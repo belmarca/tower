@@ -82,6 +82,20 @@ compiled() {   # what; runs main.scm and shows which modules have been compiled
 } >"$tmp/out"
 check again
 
+# ---- A file saved while it is being compiled, here by a macro in it: that is an error, and the next time
+# the new text counts. So the interface must not say that what was compiled is the new text.
+
+mkdir "$tmp/saved" && cd "$tmp/saved"
+echo '(define-macro (save file) (begin (%run-command (string-append "cp " file ".new " file ".scm")) 1))' >save.scm
+echo '(use "m.scm") (print (answer) " " (part))' >main.scm
+echo '(export answer part) (include "save.scm") (include "part.scm") (define (answer) (save "m"))' >m.scm
+echo '(export answer part) (include "save.scm") (include "part.scm") (define (answer) 2)' >m.new
+echo '(define (part) 1)' >part.scm
+for i in 1 2; do "$tower" run main.scm; done >"$tmp/out" 2>&1
+echo '(define (part) (save "part"))' >part.scm; echo '(define (part) 3)' >part.new      # the same with an included file
+for i in 1 2; do "$tower" run main.scm; done >>"$tmp/out" 2>&1
+check saved
+
 # ---- Mistakes: main.scm is the argument, m.scm the input
 
 mkdir "$tmp/mistakes" && cd "$tmp/mistakes"

@@ -24,9 +24,11 @@
   (if (or library? (string-suffix? "lib/r7rs/" (directory-of path))) (string-append "lib/" (file-name-of path))
       (path-in-module path)))
 
-;; The core forms of all top-level forms in the file.
+;; The core forms of all top-level forms in the file. It is read only once: what the interface of
+;; a module says about the file must be true of what we compile, even if somebody saves it now.
 (define (expand-file path library?)
-  (let ((port (open-input-file path)) (directory (directory-of path)) (previous source-file) (previous-path path-being-read))
+  (let* ((text (read-file path)) (port (%make-input path #f text (string-length text)))
+         (directory (directory-of path)) (previous source-file) (previous-path path-being-read))
     (define (include file library?)
       (let ((full (if (char=? (string-ref file 0) #\/) file (string-append directory file))))
         (if (and (not library?) (library-file? full)) '()
@@ -38,10 +40,9 @@
       (let ((form (read-with-positions port
                     (lambda (pair line) (set! source-lines (cons (cons pair line) source-lines))))))
         (if (eof-object? form)
-            (begin (close-input-port port)
-                   (set! source-file previous)
+            (begin (set! source-file previous)
                    (set! path-being-read previous-path)
-                   (if (not library?) (note-source! path))
+                   (if (not library?) (note-source! path text))
                    (append-map (lambda (l) l) (reverse items)))
             (let ((new (expand-top form library? include)))
               (if (not (or library? (opening-form? form))) (set! unit-begun? #t))
