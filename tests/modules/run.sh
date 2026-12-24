@@ -1,0 +1,160 @@
+#!/bin/sh
+# Test modules (docs/MODULES.md): programs in several files, compiled at once and
+# separately, run, and used in the REPL; what is compiled again after a change; that
+# output is reproducible; mistakes; several compilers at the same time.
+#
+#     run.sh            check
+#     run.sh --accept   the current output becomes the expected one
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+tower=$root/bin/tower
+tmp=$(mktemp -d) || exit 1
+trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
+unset TOWER_CACHE
+failed=0
+fail() { failed=$((failed + 1)); echo "FAILED: $1"; }
+
+check() {   # name; compares $tmp/out with the expected output
+    if [ "$accept" ]; then cp "$tmp/out" "$here/$1.expected"
+    elif diff "$here/$1.expected" "$tmp/out"; then echo "modules: $1 ok"
+    else fail "$1"; fi
+}
+[ "$1" = --accept ] && accept=1
+
+for d in all trace host repl; do cp -r "$here/$d" "$tmp/$d"; done
+rm -rf "$tmp"/*/.tower
+
+# ---- The same in the three modes
+
+for d in all trace host; do
+    cd "$tmp/$d"
+    "$tower" main.scm -o whole >"$tmp/out" 2>&1 && ./whole one "two words" >"$tmp/out" 2>&1; echo "status $?" >>"$tmp/out"
+    check $d
+    "$tower" run main.scm one "two words" >run.out 2>&1; echo "status $?" >>run.out
+    cmp run.out "$tmp/out" || fail "tower run, $d"
+    "$tower" -s main.scm -o separate 2>"$tmp/log" && ./separate one "two words" >separate.out 2>&1; echo "status $?" >>separate.out
+    cmp separate.out "$tmp/out" || { fail "tower -s, $d"; cat "$tmp/log"; }
+done
+
+# ---- The REPL: redefinitions, changed files
+
+cd "$tmp/repl" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//; /^  [0-9]* in .*(src\//d' >"$tmp/out"
+check repl
+
+# ---- The same bytes in another directory, in another order, with other things there
+
+mkdir -p "$tmp/other/place" && cp -r "$here/all" "$tmp/other/place/all" && cd "$tmp/other/place/all" && rm -rf .tower
+for f in shapes facade counter macros; do
+    echo "(use \"$f.scm\")" >one.scm; "$tower" run one.scm >/dev/null 2>&1 || fail "$f alone"
+done
+"$tower" run main.scm >/dev/null 2>&1
+for f in .tower/* a/.tower/* b/.tower/*; do cmp "$f" "$tmp/all/$f" || fail "not reproducible: $f"; done
+echo "modules: reproducible"
+
+# ---- What is compiled again
+
+mkdir "$tmp/again" && cd "$tmp/again"
+echo '(use "b.scm") (use "c.scm") (print (b 1) " " (c 1) " " (big 1))' >main.scm
+echo '(export a big) (include "part.scm") (define (a x) (+ x 1))' >a.scm
+echo '(define (big x) (if (> x 100) (big (- x 1)) (list x x)))' >part.scm
+echo '(use "a.scm") (export b) (define (b x) (a (a x)))' >b.scm
+echo '(use "a.scm") (export c big) (define (c x) (list (big x)))' >c.scm
+compiled() {   # what; runs main.scm and shows which modules have been compiled
+    touch "$tmp/before"; sleep 0.02
+    result=$("$tower" run main.scm 2>&1)
+    echo "$1: $result; compiled:" $(find .tower -name '*.o' -newer "$tmp/before" | sed 's/.*\///; s/\.o$//' | sort)
+}
+{
+    compiled "at first"
+    compiled "nothing changed"
+    touch a.scm;                                                           compiled "touched"
+    echo ';; a comment' >>a.scm;                                           compiled "a comment"
+    echo '(define (big x) (if (> x 100) (big (- x 1)) (list x 2)))' >part.scm;  compiled "a larger procedure, in an included file"
+    sed -i 's/(+ x 1)/(+ x 10)/' a.scm;                                    compiled "a small procedure"
+    sed -i 's/(a (a x))/(a x)/' b.scm;                                     compiled "b"
+    CFLAGS=-DNOTHING compiled "other options"
+    compiled "the first options"
+    rm .tower/c.o;                                                         compiled "a file has disappeared"
+    echo broken >.tower/b.interface;                                       compiled "a damaged interface"
+    mv b.scm d.scm; echo '(export b) (define (b x) (quote b))' >b.scm;     compiled "another file"
+} >"$tmp/out"
+check again
+
+# ---- Mistakes: main.scm is the argument, m.scm the input
+
+mkdir "$tmp/mistakes" && cd "$tmp/mistakes"
+mkdir x; echo '(export f) (define (f) 1)' >x/m.scm
+echo '(use "circle2.scm") (export)' >circle1.scm; echo '(use "circle1.scm") (export)' >circle2.scm
+echo '(export f) (define (f) 1)' >other.scm; echo '(export g) (define (g) 1)' >'1.scm'
+mistake() {
+    cat >m.scm; echo "$1" >main.scm; echo "$1"
+    "$tower" -c main.scm -o main.c >whole.out 2>&1 && echo "  ACCEPTED in whole"
+    "$tower" run main.scm >run.out 2>&1 && echo "  ACCEPTED by run"
+    sed 's/^/  /' whole.out
+    head -1 run.out | cmp -s whole.out || { echo "  tower run:"; sed 's/^/  /' run.out; }
+}
+{
+    mistake '(use "none.scm")' </dev/null
+    mistake '(use m.scm)' </dev/null
+    mistake '(use "m.scm") (f)' <<'M'
+(define (f) 1)
+M
+    mistake '(use "m.scm" f g)' <<'M'
+(export f) (define (f) 1) (define (g) 2)
+M
+    mistake '(use "m.scm") (f)' <<'M'
+(export f g) (define (f) 1)
+M
+    mistake '(use "m.scm") (use "other.scm")' <<'M'
+(export f) (define (f) 2)
+M
+    mistake '(use "circle1.scm")' </dev/null
+    mistake '(use "m.scm") (use "x/m.scm" f)' <<'M'
+(export g) (define (g) 2)
+M
+    mistake '(use "1.scm")' </dev/null
+    mistake '(use "m.scm") (set! level 1)' <<'M'
+(export level) (define level 0)
+M
+    mistake '(use "m.scm") (define (f x) (with-side x))' <<'M'
+(export with-side) (define (side x) x)
+(define (expansion x) `(list (side ,x)))
+(define-macro (with-side x) (expansion x))
+M
+    mistake '(use "m.scm") (twice 1)' <<'M'
+(use "other.scm") (export twice)
+(define-macro (twice x) (list 'list (f) x))
+M
+} >"$tmp/out"
+check mistakes
+
+# What only warns: numbers of arguments, checked with the interface
+echo '(export f) (define (f x) (if (> x 0) (f (- x 1)) x))' >m.scm; echo '(use "m.scm") (define (g) (f 1 2))' >main.scm
+"$tower" run main.scm 2>&1 | grep -q 'm#f' || fail "no warning about the number of arguments"
+
+# ---- Where the files go
+
+mkdir "$tmp/fixed" "$tmp/cache" && cp "$tmp/again"/*.scm "$tmp/fixed" && chmod a-w "$tmp/fixed" && cd "$tmp/fixed"
+if [ "$(id -u)" != 0 ]; then
+    "$tower" run main.scm >"$tmp/out" 2>&1 && fail "writes to a directory that cannot be written"
+    grep -q 'cannot write.*TOWER_CACHE' "$tmp/out" || { fail "no advice about TOWER_CACHE"; cat "$tmp/out"; }
+fi
+export TOWER_CACHE="$tmp/cache/new directory"
+"$tower" run main.scm >"$tmp/out" 2>&1; "$tower" -s main.scm -o "$tmp/cached" && "$tmp/cached" | cmp - "$tmp/out" || fail "TOWER_CACHE"
+[ "$(ls "$TOWER_CACHE"/*.interface | wc -l)" = 3 ] || { fail "files in TOWER_CACHE"; ls "$TOWER_CACHE"; }
+unset TOWER_CACHE
+echo "modules: TOWER_CACHE ok"
+
+# ---- Several compilers at the same time, from nothing and after changes
+
+cd "$tmp/again" && "$tower" run main.scm >"$tmp/expected" 2>&1
+for i in 1 2 3 4 5; do
+    case $i in 1|2) rm -r .tower ;; *) echo ";; change $i" >>a.scm; echo ";; change $i" >>c.scm ;; esac
+    for j in 1 2 3; do { "$tower" run main.scm >"$tmp/out.$j" 2>&1; } & done; wait
+    for j in 1 2 3; do cmp "$tmp/out.$j" "$tmp/expected" || { fail "at the same time"; cat "$tmp/out.$j"; }; done
+done
+ls .tower | grep new && fail "directories left behind"
+echo "modules: several compilers at the same time ok"
+
+[ $failed = 0 ] && echo "modules: all tests passed"
+exit $failed

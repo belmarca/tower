@@ -98,8 +98,14 @@ word host_take_string(const void *bytes, size_t length, int owned)
 
 word host_type[HOST_TYPES], host_export[HOST_TYPES];
 
-void host_set_type(int i, word descriptor)  { host_type[i] = descriptor; }
-void host_set_export(int i, word procedure) { host_export[i] = procedure; }
+/* The numbers of modules start from the end of the tables: see module.c. Have they met those of the program? */
+static void set_once(word *place, word w)
+{
+    if (*place && *place != w) fatal("too many host types or procedures for the host");
+    *place = w;
+}
+void host_set_type(int i, word descriptor)  { set_once(&host_type[i], descriptor); }
+void host_set_export(int i, word procedure) { set_once(&host_export[i], procedure); }
 
 /*
 ** Values to release when nobody refers to them anymore. The collector finds

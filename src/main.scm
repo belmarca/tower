@@ -5,6 +5,9 @@
 ;;     tower --run program.scm argument ...
 ;;     tower --debug program.scm argument ...
 ;;     tower --profile program.scm argument ...
+;;     tower --separate program.scm program         an executable from modules, see run.scm
+;;     tower --module file.scm                      only compile this module
+;;     tower --compile-library library.c
 
 (include "../lib/all.scm")
 (include "../lib/eval.scm")
@@ -21,6 +24,7 @@
 (include "image.scm")
 (include "backend-c.scm")
 (include "host-c.scm")
+(include "modules.scm")
 (include "compile.scm")
 (include "run.scm")
 (include "repl.scm")
@@ -29,8 +33,11 @@
 
 (define (report c) (write-string (string-append "error: " (condition->string c) "\n") stderr))
 
-(define run (program-runner compile-program report 'run:command-line (lambda (path arguments) arguments)))
+(define run (program-runner compile-program report 'command-line (lambda (path arguments) arguments)))
 
 (main compile-file report repl
-      (list (cons "--run" run) (cons "--debug" (debugger run)) (cons "--profile" (profiler run)))
+      (list (cons "--run" run) (cons "--debug" (debugger run)) (cons "--profile" (profiler run))
+            (cons "--separate" (program-linker compile-program report))
+            (cons "--module" (module-compiler report))
+            (cons "--compile-library" (library-compiler compile-library)))
       (command-line))
