@@ -27,8 +27,9 @@ Newest entries at the bottom. Times are local (EST).
 - 02:36 DECISION (user): aim for R7RS-small, with compliance tests. Plan: the core language stays small and
   byte-oriented; R7RS is a language layer hosted on top of it, once the core is self-hosting.
 - 02:36 Watcher installed: every ~20 minutes when idle, resume from this log and the roadmap.
-- 02:58 DONE (draft) `src/prims.scm expand.scm optimize.scm lower.scm improve.scm`: source to improved IR. Not yet run.
-- 02:58 DECISION (user): C is the only target for now; green threads and SMP are part of the design from the start.
+- 02:42 DONE (draft) `src/prims.scm expand.scm optimize.scm lower.scm improve.scm`: source to improved IR. Not yet run.
+- 02:42 DECISION (user): C is the only target for now; green threads and SMP are part of the design from the start.
   Consequences: the runtime core is C (`runtime/c`), written with the same macros as compiler output; allocation regions are
   per processor; the space test compares against a per-processor `reserve`, so it doubles as preemption and stop-the-world.
-- 02:58 DECISION: dropped the "low-level dialect" (raw loads and stores in the language) from the first version: fewer moving parts.
+- 02:42 DECISION: dropped the "low-level dialect" (raw loads and stores in the language) from the first version: fewer moving parts.
+- 02:46 DONE (draft) liveness, static data image, C back end, vm.h. START C runtime (GC, continuations, I/O).

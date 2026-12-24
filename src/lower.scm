@@ -219,6 +219,7 @@
 (define return-k '(return))
 (define void-atom (list 'quote (void)))
 (define current-fn #f)
+(define current-self #f)                 ; the variable holding its own closure
 (define pending-fns '())                 ; procedures still to be generated
 
 (define (atom? s) (or (record? s) (memq (car s) '(quote proc))))
@@ -272,7 +273,7 @@
 (define (variable-value v)
   (let ((f (var-fn v)))
     (cond ((and f (static-closure? f)) (list 'proc (fn-label f)))
-          ((and f (eq? f current-fn)) '(self))
+          ((and f (eq? f current-fn)) current-self)
           (else (or (var-type v) v)))))
 
 (define (with-captured vars f)
@@ -492,6 +493,7 @@
 
 (define (generate f)
   (set! current-fn f)
+  (set! current-self (new-var 'self))
   (let* ((closure? (eq? (fn-mode f) 'closure)) (frees (fn-frees f)))
     (for-each (lambda (v) (set-var-type! v #f)) frees)
     (let ((params '()))
@@ -504,7 +506,7 @@
               (if closure? params (append params frees))
               (fn-rest f)
               (if closure? (length frees) 0)
-              (if closure? (load-frees frees code) code)
+              (if (and closure? (pair? frees)) (list 'let current-self '(self) (load-frees frees code)) code)
               (list (fn-name f) (source-params f) (map var-name frees) (fn-source f) '()))))))
 
 (define (load-frees frees code)

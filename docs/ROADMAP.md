@@ -23,12 +23,17 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [ ] REPL, nested REPL on error, continue with a replacement value
 - [ ] Incremental native compilation inside the REPL
 
-## 4. R7RS-small
+## 4. Host interface (FFI)
+- [ ] Call host code, not "C code": a neutral signature plus one body per target, for example
+      `(define-host (hypot double double) double (c "hypot"))`; a JS target would add `(js "Math.hypot")`
+- [ ] Inline host code, host types (opaque handles), callbacks from the host
+
+## 5. R7RS-small
 - [ ] syntax-rules, define-library/import, define-record-type, values, dynamic-wind, parameterize, guard,
       case-lambda, bytevectors, Unicode strings, ports, the rest
 - [ ] Compliance test suite, section by section, with an honest table of what passes
 
-## 5. Quality
+## 6. Quality
 - [ ] Benchmarks against C (and Gambit), results in `bench/RESULTS.md`
 - [ ] Fuzzing: reader, compiler (differential between hosts), GC stress
 - [ ] Documentation: README, design overview, how to add a back end
