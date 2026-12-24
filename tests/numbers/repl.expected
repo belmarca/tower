@@ -1,7 +1,14 @@
 Type ,help for help.
 > > error: fixnum overflow: 20 121645100408832000
+  0 in f (typed:1): n = 20
 1> error: unbound variable: 1/2
 2> 2> error: fixnum overflow: 20 121645100408832000
+  0 in f (typed:1): n = 20
+  1 in f (typed:1): n = 21
+  2 in f (typed:1): n = 22
+  3 in f (typed:1): n = 23
+  4 in f (typed:1): n = 24
+  5 in f (typed:1): n = 25
 3> 3> 15511210043330985984000000
 3> 1/4
 3> compiled 1 procedure

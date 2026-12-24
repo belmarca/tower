@@ -186,7 +186,39 @@ numbers, and divides some of
 
 ## Measurements
 
-@MEASUREMENTS@
+On a Ryzen 7 PRO 6850U, always with much else running (load 20 to 50): differences below some 20 % mean nothing here.
+Minimum of several runs, interleaved.
+
+**Files without the form** pay nothing. The C of the 17 programs in bench/ is the same as before, but for numbers of
+lines and variables. Seven of them were run step by step: the same number of instructions, to the last one. The
+executable is larger by at most 1 KB, two procedures of the runtime.
+
+**The programs of bench/ with the form**, though none needs it; processor time relative to that without:
+
+| | |
+|---|---|
+| fib 1.4, ack 0.8, nqueens 1.0, sieve 1.2, fannkuch 1.2, quicksort 1.1, list-ops 1.1, word-count 1.1, closures 1.0, bytecode 1.0, binary-trees 1.2 | fixnums |
+| sha256 2.5 | bitwise operations: a third possible result after each |
+| nbody 1.7, matmul 4.1, spectral-norm 4.0, mandelbrot 5.7 | flonums |
+
+The executable is about twice as large (fib: 509 KB, then 995), compiling takes 1.7 to 2.2 times the processor time, and some
+100 000 instructions more run at the start. That flonums suffer is not in the nature of things: see Open.
+
+**Large numbers**, milliseconds (`tests/numbers/bench/`):
+
+| | Tower | Python 3.14 | Gambit | GMP, from C |
+|---|--:|--:|--:|--:|
+| 20000!, one factor after the other | 182 | 134 | 168 | 45 |
+| 100000!, by halves | 82 | 275 | 129 | 30 |
+| to decimal, 456574 digits | 189 | 266 | 340 | 48 |
+| and back | 97 | 229 | 124 | 24 |
+| fibonacci(10 million) | 302 | 3885 | 399 | 115 |
+| to decimal, 2 million digits | 1359 | | 2299 | 362 |
+| 3000 digits of pi, one by one | 577 | 434 | 720 | 79 |
+| ten powers modulo 2048 bits | 142 | 379 | 1251 | 49 |
+| three powers modulo 4096 bits | 306 | 805 | 2013 | 94 |
+
+In Gambit, the modular power is a loop in the test, with `modulo`. Python was not asked for 2 million decimal digits.
 
 ## Open
 
@@ -194,6 +226,7 @@ numbers, and divides some of
 - Products and divisions run to the end on one processor. They let other threads run in between, as all loops do.
 - Printing computes the transforms of the powers and their inverses again for each division. Keeping them should
   save about a third of the time for huge numbers: a guess.
-- A sum in a loop whose operands have unknown types is not known to be a flonum in exact programs, so it does not stay in a
-  register. R7RS programs know better (`src/r7rs.scm` multiplies by `1.`); it costs code.
+- Loops with flonums. If the type of an operand is unknown, that of the sum is, too, and it does not stay in a register. R7RS
+  programs do better: the loop that takes 8 times as long here takes 1.8 times as long there. What `src/r7rs.scm` does
+  should be possible here as well. This matters most if exact numbers should ever become the default.
 - The seed does not know large integers. A program that needs them is not run by it.

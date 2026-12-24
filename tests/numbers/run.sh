@@ -53,7 +53,7 @@ unbound variable: nosuch
 unbound variable: 1/2
 END
 # In the debugger, what is typed has the numbers of the program, and its variables.
-echo "(exact-numbers) (define (square x) (list 'mine x)) (define (f x) (car x)) (f (expt 2 70))" >"$tmp/stop.scm"
+echo "(exact-numbers) (define (square x) (list 'mine x)) (define (f x) (list (error \"stop\") x)) (f (expt 2 70))" >"$tmp/stop.scm"
 printf '(* x x)\n(square 1/2)\n(exact-integer-sqrt x)\n' | "$root/bin/tower" debug "$tmp/stop.scm" 2>&1 | grep '^[0-9]*> ' | tr '\n' ' ' >"$tmp/out"
 grep -qF '1> 1393796574908163946345982392040522594123776 1> (mine 1/2) 1> (34359738368 . 0)' "$tmp/out" || { fail "debugger"; cat "$tmp/out"; }
 echo "numbers: run and REPL done"
