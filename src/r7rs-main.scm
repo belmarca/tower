@@ -27,6 +27,7 @@
 (include "r7rs-names.scm")
 (include "r7rs-syntax.scm")
 (include "r7rs.scm")
+(include "../lib/r7rs/environments.scm")
 (include "r7rs-compile.scm")
 (include "driver.scm")
 
@@ -39,7 +40,7 @@
       (lambda (files) (usage))          ; no REPL yet
       (list (cons "--run" run)
             (cons "--profile" (profiler run))
-            (cons "--separate" (program-linker compile-r7rs-program r7:report))
+            (cons "--separate" (program-linker compile-r7rs-separate r7:report))
             (cons "--compile-library" (library-compiler compile-r7rs-library))
             (cons "--debug" (lambda (path arguments)
                               (write-string "The debugger does not know R7RS yet.\n" stderr)
