@@ -158,6 +158,8 @@ static const char *kind_name(int kind)
 
 static _Noreturn void leave(int status);
 static int  log_ended(void);
+static int  searching(void);
+static _Noreturn void finish_search(void);
 
 /* The next event must be of this kind. False if there is none, and we shall stop. */
 static int get_event(int kind)
@@ -290,8 +292,11 @@ static _Noreturn void leave(int status)
 /* The recorded run was killed here. A debugger stops at the next test. */
 static int log_ended(void)
 {
-    if (!ended) fprintf(stderr, "replay: the log ends here, at time %ld\n", now());
-    if (!shared) leave(71);
+    if (!shared) {
+        fprintf(stderr, "replay: the log ends here, at time %ld\n", now());
+        leave(71);
+    }
+    if (searching()) finish_search();
     ended = 1;
     request.kind = RUN, request.stop = now();
     arm();
@@ -839,6 +844,7 @@ int replay_exit_stops(int status)
         leave(71);
     }
     if (!shared) return 0;
+    if (searching()) finish_search();
     reason = AT_EXIT, exit_status = status;
     return stop_here();
 }
