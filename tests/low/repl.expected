@@ -37,4 +37,9 @@ SEGMENT(f_four_times) {
 
 3> 193485963
 3> error: string-copy!: bad argument: 1 3
+4> #t
+4> 4> 10
+4> 4> (3 1)
+4> 4> (7)
+4> 3
 4> 3> 2> 1> > 

@@ -20,3 +20,11 @@
 ,c four-times
 (string-hash "abc")
 (string-copy! 1 2 3 4 5)
+(%string=? "a" "a")
+(use "tests/low/modules/bits.scm")
+(bits-in "abc")
+(define-primitive (g (x value)) value (word->fixnum (popcount (fixnum->word x))))
+(map g '(7 8))
+(define (g x) (list x))
+(g 7)
+(bits#bits-in "a")

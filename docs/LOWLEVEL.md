@@ -145,6 +145,16 @@ A macro of some 25 lines makes the interpreter from it, a low-level procedure th
 and the stack effect are not comments: they generate the loads, the stores, and the movement of `pc` and `sp`. The
 assembler, the disassembler and the manual (`vm manual`) read the same table.
 
+## In modules
+
+Low-level procedures belong to a module ([MODULES.md](MODULES.md)) like variables and macros. `(export popcount)` exports
+one, others stay private, and two modules can use the same name for different ones: the primitive is really called
+`bits#popcount`. The same goes for the accessors of a layout.
+
+Others need the definition itself, as with a macro, since it becomes part of their code. So the interface of a module
+contains its low-level procedures, in the core language, and each C file has its own copy of those it uses, as an `inline`
+function. The price is also that of a macro: changing the body of one recompiles the modules that use this module.
+
 ## How it relates to `define-host`
 
 [`define-host`](HOST.md) is for what belongs to somebody else: a body in the language of the host, whose arguments
@@ -200,8 +210,6 @@ GCC makes one jump table of each of the first two. Why the first is faster we di
 - Atomic operations, and orders of memory. Without them neither the scheduler nor the parallel collector can move.
 - Words of 16 and 32 bits: a row each in the table, when something needs them. Constants of more than 61 bits.
 - Calling host code from low-level code. One would allow a `define-host` function whose types are words.
-- At the prompt of the REPL, the primitives of `lib/low.scm` itself (`%string=?`, `symbol-object-name`) are unknown.
-  Compiled code and new low-level procedures can use them.
 - Calling back: low-level code cannot say "this needs a collection". It returns, with a value that says so.
 
 ## Conclusions

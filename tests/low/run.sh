@@ -1,7 +1,7 @@
 #!/bin/sh
 # Test low-level procedures (docs/LOWLEVEL.md): every operation, also with the heap
 # checked and with sanitizers, the C code in several parts, `tower run', the REPL,
-# the virtual machine in examples/, and programs that must be refused.
+# the virtual machine in examples/, modules, and programs that must be refused.
 #
 #     run.sh            check
 #     run.sh --accept   what the REPL and the example print now becomes the expected output
@@ -39,6 +39,16 @@ timeout 60 "$root/bin/tower" "$root/examples/vm.scm" -o "$tmp/vm" >"$tmp/out" 2>
     { "$tmp/vm" manual; "$tmp/vm" code; "$tmp/vm" 10000; } >"$tmp/out" 2>&1 || fail "vm.scm"
 expect vm.expected
 echo "low: example done"
+
+# In modules: the whole program at once, each module by itself, and loaded into a running system.
+export TOWER_CACHE="$tmp/cache"
+mkdir "$TOWER_CACHE"
+main="$here/modules/main.scm"
+{ JOBS=2 OPT=-O0 timeout 300 "$root/bin/tower" "$main" -o "$tmp/whole" && "$tmp/whole" &&
+  JOBS=2 OPT=-O0 timeout 600 "$root/bin/tower" -s "$main" -o "$tmp/separate" 2>"$tmp/errors" && "$tmp/separate" &&
+  timeout 120 "$root/bin/tower" run "$main"; } >"$tmp/out" 2>&1 || fail "modules"
+expect modules.expected
+echo "low: modules done"
 
 # Not compared: messages of the C compiler (on stderr), times, backtraces, the numbers of variables.
 (cd "$root" && timeout 120 bin/tower <tests/low/repl.in 2>/dev/null) |
@@ -107,6 +117,14 @@ refused 'define-primitive' <<'X'
 X
 refused 'define-primitive' <<'X'
 (define-primitive (f (x value)) value (define (g y) (+ y 1)) (word->fixnum (* 2 (g (g 1)))))
+X
+refused 'low-level procedures can only call operations on words and each other: (twice x)' <<X
+(use "$here/modules/bits.scm")
+(define-primitive (f (x word)) word (twice x))
+X
+refused 'words are only for low-level procedures' <<X
+(use "$here/modules/bits.scm")
+(print (popcount 3))
 X
 echo "low: $number errors done"
 
