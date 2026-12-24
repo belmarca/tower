@@ -51,6 +51,7 @@ struct processor {
     word *sp, *hp;              /* saved while in the runtime */
     word thread;                /* the running green thread */
     int  id;
+    int  preempt;               /* set by the ticker: let another thread run */
 };
 
 
@@ -232,6 +233,13 @@ DECLARE(rt_after_trap);
 ** points to fully initialized. (Free on x86.)
 */
 #define STORE(place, v)  __atomic_store_n(&(place), (v), __ATOMIC_RELEASE)
+
+/* Compare and swap: if the field is still `old`, make it `new`. True if done. */
+#define RECORD_CAS(r, i, old, new)  compare_and_swap(&RECORD_REF(r, i), old, new)
+static inline int compare_and_swap(word *place, word old, word new)
+{
+    return __atomic_compare_exchange_n(place, &old, new, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
 
 
 /* ---- Generic arithmetic ------------------------------------------------------------------- */

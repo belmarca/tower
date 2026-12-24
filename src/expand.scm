@@ -270,16 +270,19 @@
           (map (lambda (v b) (list v (expand-named (car b) (cadr b) env))) vars bindings)
           (expand-body body env x))))
 
-;; A body: definitions (possibly made by macros), then expressions.
+;; A body: definitions (possibly made by macros), then expressions. A name
+;; defined so far hides the macro of that name: `scope` is env with such names,
+;; whose variables do not exist yet.
 (define (expand-body body env x)
-  (let loop ((forms body) (bindings '()))
+  (let loop ((forms body) (bindings '()) (scope env))
     (check-syntax (and (pair? forms) (list? forms)) x)
-    (let ((form (expand-head (car forms) env)))
-      (cond ((and (pair? form) (eq? (car form) 'define) (not (assq 'define env)))
-             (loop (cdr forms) (cons (normalize-define form) bindings)))
-            ((and (pair? form) (eq? (car form) 'begin) (not (assq 'begin env))
+    (let ((form (expand-head (car forms) scope)))
+      (cond ((and (pair? form) (eq? (car form) 'define) (not (assq 'define scope)))
+             (let ((binding (normalize-define form)))
+               (loop (cdr forms) (cons binding bindings) (cons (cons (car binding) #f) scope))))
+            ((and (pair? form) (eq? (car form) 'begin) (not (assq 'begin scope))
                   (pair? (cdr form)) (pair? (cdr forms)))
-             (loop (append (cdr form) (cdr forms)) bindings))
+             (loop (append (cdr form) (cdr forms)) bindings scope))
             ((null? bindings) (make-begin (expand-all (cons form (cdr forms)) env)))
             (else (expand-letrec (reverse bindings) (cons form (cdr forms)) env x))))))
 

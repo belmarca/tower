@@ -4,6 +4,7 @@
 **
 **     heap.c      blocks, regions, garbage collection, stopping the world
 **     control.c   retry, call/cc, returning into the heap, apply
+**     scheduler.c green threads, processors
 **     system.c    strings, symbols, input/output, start-up
 **
 ** Rules for everybody:
@@ -30,7 +31,8 @@
 #define LARGE_WORDS   (BLOCK_WORDS / 8)                 /* objects from this size on get blocks of their own */
 
 void  heap_init(void);
-void  region_init(struct processor *P);                 /* give P its first region */
+void  start_processor(struct processor *P);             /* called by its OS thread; gives it a region */
+void  interrupt(struct processor *P);                   /* make its next space test fail */
 
 /* Make sure `words` can be allocated beyond the reserve, collect garbage if
 ** needed, let other processors stop us. Uses P->sp and P->hp. */
@@ -43,15 +45,20 @@ void  end_blocking(struct processor *P);
 
 void  add_root(word *place);                            /* a C variable holding a value */
 
-/* Call f on every word that may hold a pointer, wherever it is. */
-extern struct processor **processors;
+#define MAX_PROCESSORS 256
+extern struct processor *processors[MAX_PROCESSORS];
 extern int processor_count;
+extern void (*visit_scheduler_roots)(void (*visit)(word *));
 
 /* ---- Control ---- */
 
 DECLARE(rt_underflow);
 DECLARE(rt_restart);
+DECLARE(rt_schedule);
+DECLARE(rt_schedule_again);
+DECLARE(rt_yield);
 void  push_underflow(struct processor *P, word continuation, size_t offset);
+word  capture(word **sp, word **hp);                    /* move the stack to the heap */
 
 #define SAVE_REGISTERS()   (vm.sp = sp, vm.hp = hp)
 #define LOAD_REGISTERS()   (sp = vm.sp, hp = vm.hp)

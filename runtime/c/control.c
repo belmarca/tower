@@ -29,6 +29,10 @@ SEGMENT(rt_retry)
     SAVE_REGISTERS();
     enter_runtime(&vm, words);
     LOAD_REGISTERS();
+    if (vm.preempt && vm.thread != FALSE) {                 /* our time is over */
+        vm.preempt = 0;
+        FORWARD(rt_yield);
+    }
     RETURN(VOID);
 }
 
@@ -142,7 +146,7 @@ static int already_captured(word *sp)
 }
 
 /* Move the stack to the heap. There must be room for it: see rt_call_cc. */
-static word capture(word **spp, word **hpp)
+word capture(word **spp, word **hpp)
 {
     word *sp = *spp, *hp = *hpp, k;
     if (already_captured(sp)) return sp[1];

@@ -43,6 +43,7 @@
     ((overflow) (signal "fixnum overflow:" a b))
     ((unbound) (signal "unbound variable:" a))
     ((call) (signal "not a procedure:" a))
+    ((deadlock) (signal "deadlock: all threads are waiting for each other"))
     ((arity) (signal "wrong number of arguments:" a b))
     (else
      (let ((message (string-append (symbol-name op) ": bad argument:")))

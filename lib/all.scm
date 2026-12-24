@@ -4,6 +4,7 @@
 (include "base.scm")
 (include "dynamic.scm")
 (include "errors.scm")
+(include "threads.scm")
 (include "hash.scm")
 (include "numbers.scm")
 (include "output.scm")
