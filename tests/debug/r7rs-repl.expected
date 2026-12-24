@@ -48,7 +48,7 @@ Type ,help for help.
 > note: other compiled procedures may still use the old main:sum; ,compile again to update them
 > new
 > > > error: text-chars: bad argument: 7
-  0 in %text-length (lib/strings.scm:N)
+  0 in r7:string-length (lib/strings.scm:N)
   1 in main:weigh (typed:58): x = 7, l = (5), operand = 5
   2 in main:shadow (typed:59): x = 7, l = (5)
 1>   1 in main:weigh (typed:58): x = 7, l = (5), operand = 5

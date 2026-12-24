@@ -85,7 +85,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Cheaper calls and returns: direct functions (docs/DIRECT.md): `fib` takes 1.9 times as long as in C instead of 4.4
 - [ ] Direct functions that call closures, and those with flonums in C doubles (DIRECT.md, "Open")
 - [x] Exact integers without limit in the core language, for files that begin with `(exact-numbers)` (NUMBERS.md)
-- [~] High-level assembly embedded in the language (`define-asm` with macros)
+- [x] A low level in the same syntax: words, addresses, memory layouts (`define-primitive`, docs/LOWLEVEL.md), for
+      programs and the library; strings and symbols use it. The collector stays in C
 
 ## 7. What a newcomer missed
 
