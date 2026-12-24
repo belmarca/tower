@@ -200,7 +200,7 @@
   (let ((position (and (pair? source) (string? (car source)) (car source))))
     (make-code (spec-id!) name params rest? body source (free-variables body params) #f
                (and position (string-prefix? "lib/" position)
-                    (if (any (lambda (f) (string-prefix? f position)) '("lib/base.scm" "lib/macros.scm" "lib/wrappers.scm"))
+                    (if (any (lambda (f) (string-prefix? f position)) '("lib/base.scm" "lib/macros.scm" "lib/wrappers.scm" "lib/eval.scm"))
                         'open 'closed))
                (new-site 'list) (make-table) '())))
 
@@ -758,7 +758,7 @@
            (share! k)
            (set! spec-emitted (+ spec-emitted 1))
            (let* ((inner (deeper ctx))
-                  (a (spec-block (lambda () (yes inner (if (var? test) test (constant #t))))))
+                  (a (spec-block (lambda () (yes inner (if (and (pair? test) (eq? (car test) 'prim)) (constant #t) test)))))
                   (b (spec-block (lambda () (no inner (constant #f))))))
              (list 'if test a b)))))
   (define (branch x)
@@ -899,12 +899,19 @@
   (and (or (op-flag? op 'pure) (op-flag? op 'fails))
        (not (memq op '(symbol-value symbol-bound? %dynamic %thread %record-cas! string-hash)))))
 
+(define (apply-operation op data)
+  (case op                               ; the procedures of these names begin with 0 or 1
+    ((+) (+ (car data) (cadr data)))
+    ((*) (* (car data) (cadr data)))
+    ((%negate) (- (cadr data)))
+    (else (apply (symbol-value op) data))))
+
 (define known-names (make-table))
 ;; The value of an operation on constants; #f if it fails: then it shall do so at run time.
 (define (compute op args)
   (let* ((data (map known-datum args))
          (folded (or (fold-constants op data)
-                     (try (lambda () (list 'quote (if (eq? op '%negate) (- (cadr data)) (apply (symbol-value op) data))))
+                     (try (lambda () (list 'quote (apply-operation op data)))
                           (lambda (c) #f)))))
     (cond ((not folded) #f)
           ((eq? op 'symbol-name)

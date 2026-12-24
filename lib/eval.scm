@@ -144,22 +144,22 @@
 
 ;; The generator of a primitive takes the converted arguments. Having the
 ;; operation itself in the code, rather than a procedure to call, matters: this
-;; is most of what programs do.
-(define-macro (%primitive-generators . groups)
+;; is most of what programs do. (It is a `case', and no table, for the sake of partial
+;; evaluation: that can follow it for a known operation.)
+(define-macro (%primitive-generators op . groups)
   ;; group: ((parameter ...) op ...)
-  `(let ((t (make-table)))
+  `(case ,op
      ,@(append-map
         (lambda (group)
           (let ((params (car group)))
             (map (lambda (op)
-                   `(table-set! t ',op
-                      (lambda ,params (lambda (e) (,op ,@(map (lambda (p) (list p 'e)) params))))))
+                   `((,op) (lambda ,params (lambda (e) (,op ,@(map (lambda (p) (list p 'e)) params))))))
                  (cdr group))))
         groups)
-     t))
+     (else #f)))
 
-(define %primitives
-  (%primitive-generators
+(define (%primitive-generator op)        ; or #f
+  (%primitive-generators op
    (() void eof-object %dynamic)
    ((a) car cdr pair? null? fixnum? flonum? char? symbol? string? vector? procedure? record?
         fixnum->flonum flonum->fixnum flsqrt flfloor flonum-high flonum-low
@@ -172,12 +172,14 @@
 
 ;; Make op an operation that calls the procedure f. For the REPL, whose users can
 ;; add operations written in C.
+(define %added-primitives (make-table))
 (define (%add-primitive! op f)
-  (table-set! %primitives op (lambda args (%gen-call (lambda (e) f) args))))
+  (table-set! %added-primitives op (lambda args (%gen-call (lambda (e) f) args))))
 
 (define (%gen-primitive op args)
-  (cond ((table-ref %primitives op #f) => (lambda (generator) (apply generator args)))
+  (cond ((%primitive-generator op) => (lambda (generator) (apply generator args)))
         ((eq? op '%negate) (let ((x (cadr args))) (lambda (e) (- (x e)))))
         ((eq? op 'vector) (lambda (e) (%list->vector (%values args e))))
         ((eq? op '%record) (lambda (e) (apply %record (%values args e))))
+        ((table-ref %added-primitives op #f) => (lambda (generator) (apply generator args)))
         (else (error "eval-core: unknown primitive:" op))))
