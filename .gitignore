@@ -4,3 +4,4 @@
 *.tmp
 /.claude/
 *.o1
+__pycache__/

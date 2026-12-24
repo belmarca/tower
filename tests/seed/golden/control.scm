@@ -4,6 +4,7 @@
 (show (apply list '()) (apply list '(1 2 3)) (apply (lambda (a . b) (cons b a)) '(1 2 3)) (apply apply (list list '(1 2))))
 (define (iota n l) (if (= n 0) l (iota (- n 1) (cons n l))))
 (show (apply + (iota 200 '())))
+(show (apply list 1 '()) (apply list 1 2 '(3 4)) (apply apply (list apply + 1 '(2 (3 4)))) (apply list 1 2 (iota 100 '())))
 ; escaping continuations
 (show (call/cc (lambda (k) 1)) (call/cc (lambda (k) (k 2) 3)) (+ 1 (call/cc (lambda (k) (* 10 (k 4))))))
 (define (find p l) (call/cc (lambda (return) (let loop ((l l)) (if (pair? l) (begin (if (p (car l)) (return (car l))) (loop (cdr l))))) 'none)))

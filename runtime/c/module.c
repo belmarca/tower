@@ -92,7 +92,7 @@ SEGMENT(rt_load_module)
     link_module(m);
     word procedure;
     OBJECT(procedure, KIND_CLOSURE, 1);
-    INIT(1, 0, CODE(m->main));
+    INIT(procedure, 0, CODE(m->main));
     RETURN(procedure);
 }
 

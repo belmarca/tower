@@ -99,7 +99,7 @@ the compiled system):
     string-copy! (dst dst-start src src-start count)    memmove semantics, bounds checked
     string=? (a b)         string-hash (s) see below
     string->symbol (s) copies s    make-symbol (s) uninterned
-    apply (f list)         call/cc (f)     continuation is a 1-argument procedure
+    apply (f x ... list)   call/cc (f)     continuation is a 1-argument procedure
     %read  (fd string start count) -> bytes read, 0 at end, negative on error
     %write (fd string start count) -> bytes written, negative on error
     %open  (path mode)     mode 0 read, 1 write/create/truncate, 2 same + executable; -> fd or negative
@@ -110,6 +110,9 @@ the compiled system):
 
 `string-hash`: h = 5381; for each byte b: h = (h * 33 + b) mod 2^61 (wrapped,
 signed) then finally `h bitwise-and (2^60 - 1)`.
+
+A call can have any number of arguments if the compiler knows the procedure;
+through a variable or `apply`, compiled programs accept 255.
 
 **Library** (level C: ordinary code in `lib/`): lists, strings, hash tables,
 output, reader, printer, errors...

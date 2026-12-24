@@ -31,6 +31,25 @@
 ;; The smallest fixnum converts from a flonum.
 (check 'smallest-fixnum (flonum->fixnum -1152921504606846976.) -1152921504606846976)
 
+;; Doubles that need a box, in new objects
+(define (in-new-objects x)
+  (let ((y (* x 1e-100)) (z (* x 1e300)))
+    (list (cons y z) (vector z y z) (lambda () y))))
+(let ((l (in-new-objects 1.)))
+  (check 'boxes-in-objects (list (car l) (cadr l) ((caddr l))) '((1e-100 . 1e300) #(1e300 1e-100 1e300) 1e-100)))
+
+;; A procedure that is assigned but never used
+(check 'assigned-not-used (letrec ((f (lambda (x) x))) (set! f #t) 'ok) 'ok)
+
+;; What has been converted to a fixnum was a flonum (the IR checker did not know)
+(define (convert-and-add x) (+ (flonum->fixnum x) x))
+(check 'convert-and-add (map convert-and-add '(1.5 3.)) '(2.5 6.))
+
+;; apply accepts arguments before the list, as a value too.
+(define (apply-first-class f) (list (f list 1 '(2)) (f list 1 2 3 4 5 '(6 7)) (f + '(1 2)) (f f list 1 '((2)))))
+(check 'apply (apply-first-class apply) '((1 2) (1 2 3 4 5 6 7) 3 (1 2)))
+(check 'apply-syntax (list (apply list 1 '(2)) (apply list 1 2 3 4 5 '(6 7))) '((1 2) (1 2 3 4 5 6 7)))
+
 (check 'first-class-record (record? (apply %record (list 'type 1 2 3))) #t)
 
 ;; Arithmetic mixing fixnums, flonums in the word, and boxed ones, where the
@@ -75,6 +94,16 @@
 (check 'large-after-call
        (let loop ((i 0) (sum 0)) (if (= i 2000) sum (loop (+ i 1) (+ sum (after-call i)))))
        1999000)
+
+;; ... for 300 variables that are live in a loop, and so passed to its segment
+(define-macro (with-many-variables x inner)
+  (let ((names (map (lambda (i) (gensym "v")) (iota 300))))
+    (list 'let (map (lambda (name) (list name (list 'slow-identity x))) names)
+          (list '+ inner (cons '+ names)))))
+(define (many-live x)
+  (with-many-variables x
+    (let loop ((i 0) (sum 0)) (if (< i 1000) (loop (+ i 1) (+ sum (slow-identity i))) sum))))
+(check 'many-live-variables (many-live 2) 500100)
 
 ;; ... for the boxes of flonums with extreme exponents
 (define three (vector 0 0 0))

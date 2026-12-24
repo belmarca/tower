@@ -120,6 +120,14 @@
                ((eq? (car s) 'quote) (flonum? (cadr s)))
                ((memq (car s) '(+ - * /)) (any (lambda (a) (flonum-value? a scope)) (cdr s)))
                (else (let ((p (primitive (car s)))) (and p (eq? (primitive-result p) 'flo))))))
+       ;; After s has succeeded, operands that must be flonums are known to be.
+       (define (succeeded s scope)
+         (let ((e (and (pair? s) (table-ref checked-operations (car s) #f))))
+           (if (not e) scope
+               (let loop ((l (cdr s)) (wanted (car e)) (scope scope))
+                 (cond ((or (null? l) (null? wanted)) scope)
+                       (else (loop (cdr l) (cdr wanted)
+                                   (if (eq? (car wanted) 'flo) (cons (list 'flonum (car l)) scope) scope))))))))
        (define (shown c scope)
          (if (and (pair? c) (eq? (car c) 'flonum?)) (cons (list 'flonum (cadr c)) scope) scope))
 
@@ -132,8 +140,8 @@
 
        (define (walk t scope)
          (match t
-           (('let x s rest) (operation s scope) (holds x s scope) (walk rest (bind x scope)))
-           (('do s rest) (operation s scope) (walk rest scope))
+           (('let x s rest) (operation s scope) (holds x s scope) (walk rest (bind x (succeeded s scope))))
+           (('do s rest) (operation s scope) (walk rest (succeeded s scope)))
            (('call x f args rest . _)
             (callee f args scope) (holds x '(call) scope) (walk rest (bind x scope)))
            (('tail f args) (callee f args scope))

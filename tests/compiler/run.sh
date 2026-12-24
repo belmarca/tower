@@ -1,0 +1,14 @@
+#!/bin/sh
+# Test the compiler: first the programs that were once compiled wrongly, run by
+# the seed and compiled, also with the checks of the runtime; then some hundreds
+# of random programs. To look for new bugs: make fuzz.
+here=$(cd "$(dirname "$0")" && pwd)
+root=$here/../..
+set -e
+"$root/build/seed" "$here/regressions.scm"
+"$root/tools/compile-and-run" "$here/regressions.scm"
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 "$root/tools/compile-and-run" "$here/regressions.scm"
+"$root/tools/compile-and-run" "$here/unwinding.scm"
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 "$root/tools/compile-and-run" "$here/unwinding.scm" 20000
+if ! command -v python3 >/dev/null; then echo "python3 not found: no random programs"; exit 0; fi
+python3 "$here/fuzz/fuzz.py" --first 0 --count 200 --batch 50 --modes gc

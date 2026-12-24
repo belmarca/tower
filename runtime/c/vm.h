@@ -37,13 +37,14 @@
 /* ---- Processors --------------------------------------------------------- */
 
 #define REGISTER_ARGS  3
-#define MAX_ARGS       255
+#define MAX_ARGS       255      /* in calls through a closure */
+#define MAX_PASSED     4000     /* to known segments: arguments and live variables. See backend-c.scm */
 
 struct processor {
     word reserve;               /* see SPACE_FOR */
     word argc;                  /* arguments passed to a procedure called through its closure */
     word dynamic;               /* dynamic state of the current thread */
-    word more[MAX_ARGS];        /* arguments 4, 5... */
+    word more[MAX_PASSED];      /* arguments 4, 5... */
     /* What to retry, for the runtime: see POLL */
     word retry_segment, retry_count;
     /* The rest belongs to the runtime (runtime.c). */
@@ -173,7 +174,7 @@ DECLARE(rt_retry_return);       /* ... or return a1 again */
     do {                                                                  \
         if (!SPACE_FOR(words)) {                                          \
             vm.retry_segment = (word)(uintptr_t)(name);                   \
-            vm.retry_count = (n) | (word)(words) << 8;                    \
+            vm.retry_count = (n) | (word)(words) << 16;                   \
             FORWARD(rt_retry);                                            \
         }                                                                 \
     } while (0)
@@ -183,7 +184,7 @@ DECLARE(rt_retry_return);       /* ... or return a1 again */
 #define POLL_RETURN(words)                                                \
     do {                                                                  \
         if (!SPACE_FOR(words)) {                                          \
-            vm.retry_count = (word)(words) << 8;                          \
+            vm.retry_count = (word)(words) << 16;                         \
             FORWARD(rt_retry_return);                                     \
         }                                                                 \
     } while (0)
@@ -237,13 +238,19 @@ DECLARE(rt_after_trap);
 
 /* ---- Allocation ---------------------------------------------------------------------- */
 
-/* Space has been checked. The new object is at hp until hp moves. */
-#define CONS(x, a, d) \
-    (hp[0] = (a), hp[1] = (d), x = TAG_PTR(hp, TAG_PAIR), hp += 2, CHECK_SPACE())
+/* Space has been checked. Note that the initial values may be FLO(d), which can
+** allocate a box: in CONS they come first, and INIT finds the object by its
+** address, not by hp. */
+#define CONS(x, a, d)                                                     \
+    do {                                                                  \
+        word a_ = (a), d_ = (d);                                          \
+        hp[0] = a_, hp[1] = d_, x = TAG_PTR(hp, TAG_PAIR), hp += 2;       \
+        CHECK_SPACE();                                                    \
+    } while (0)
 
-#define OBJECT(x, kind, n)   /* the caller fills hp[-n]...hp[-1] */       \
+#define OBJECT(x, kind, n)   /* the caller fills it with INIT */         \
     (hp[0] = HEADER(kind, n), x = TAG_PTR(hp, TAG_OBJECT), hp += (n) + 1, CHECK_SPACE())
-#define INIT(n, i, v)        (hp[(i) - (n)] = (v))                      /* field i, from 0, of the last object */
+#define INIT(x, i, v)        (OBJECT_FIELD(x, (i) + 1) = (v))           /* field i, from 0 */
 
 /* A double as a value. It is boxed only if its exponent is extreme. */
 #define FLO(d)                                                            \

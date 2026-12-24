@@ -18,7 +18,7 @@
 */
 SEGMENT(rt_retry)
 {
-    size_t n = vm.retry_count & 0xFF, words = vm.retry_count >> 8;
+    size_t n = vm.retry_count & 0xFFFF, words = vm.retry_count >> 16;
     word arguments[REGISTER_ARGS] = { a1, a2, a3 };
     FRAME(n + 3, rt_restart);
     SAVED(1) = vm.retry_segment;
@@ -58,7 +58,7 @@ SEGMENT(rt_return_again)
 
 SEGMENT(rt_retry_return)
 {
-    size_t words = vm.retry_count >> 8;
+    size_t words = vm.retry_count >> 16;
     FRAME(1, rt_return_again);
     SAVED(1) = a1;
     SAVE_REGISTERS();
@@ -171,8 +171,8 @@ SEGMENT(rt_call_cc)
     word k = capture(&vm), procedure;
     sp = vm.sp;
     OBJECT(procedure, KIND_CLOSURE, 2);
-    INIT(2, 0, CODE(rt_continue));
-    INIT(2, 1, k);
+    INIT(procedure, 0, CODE(rt_continue));
+    INIT(procedure, 1, k);
     if (UNLIKELY(!IS_CLOSURE(a1))) TRAP(FALSE, intern("call", 4, &vm), a1, FIX(1));
     ARGC(1);
     JUMP1(CODE_OF(a1), a1, procedure);
@@ -194,21 +194,32 @@ SEGMENT(rt_continue)
 
 /* ---- Apply ---------------------------------------------------------------------------- */
 
-/* (apply f list) */
-SEGMENT(rt_apply)
+#define ARGUMENT(r, i)   (*((i) < REGISTER_ARGS ? &(r)[i] : &vm.more[(i) - REGISTER_ARGS]))    /* i from 0 */
+
+/* (apply f x ... list), called as a value: the number of arguments is in vm.argc. */
+SEGMENT(rt_apply_checked)
 {
-    word f = a1, l = a2, r[REGISTER_ARGS] = { 0 };
-    size_t n = 0;
+    if (vm.argc < 2) FORWARD(rt_wrong_arguments);
+    word f = a1, r[REGISTER_ARGS] = { a1, a2, a3 };
+    size_t n = vm.argc - 2;
+    word list = ARGUMENT(r, n + 1), l = list;
     if (UNLIKELY(!IS_CLOSURE(f))) TRAP(FALSE, intern("call", 4, &vm), f, FALSE);
+    for (size_t i = 0; i < n; i++) ARGUMENT(r, i) = ARGUMENT(r, i + 1);
     for (; IS_PAIR(l); l = CDR(l)) {
-        if (n == MAX_ARGS) TRAP(FALSE, intern("apply", 5, &vm), f, a2);
-        *(n < REGISTER_ARGS ? &r[n] : &vm.more[n - REGISTER_ARGS]) = CAR(l);
+        if (n == MAX_ARGS) TRAP(FALSE, intern("apply", 5, &vm), f, list);
+        ARGUMENT(r, n) = CAR(l);
         n++;
     }
-    if (l != NIL) TRAP(FALSE, intern("apply", 5, &vm), f, a2);
+    if (l != NIL) TRAP(FALSE, intern("apply", 5, &vm), f, list);
     ARGC(n);
     JUMP3(CODE_OF(f), f, r[0], r[1], r[2]);
 }
 
-CHECKED(rt_apply, 2)
+/* (apply f list), which is what the compiler makes of the other forms. */
+SEGMENT(rt_apply)
+{
+    ARGC(2);
+    FORWARD(rt_apply_checked);
+}
+
 CHECKED(rt_call_cc, 1)
