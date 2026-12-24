@@ -23,6 +23,9 @@
 (define (include-option)                 ; $top: if we are no longer in the directory where we started
   (string-append (if (string-prefix? "/" library-directory) " -I " " -I \"${top:-.}\"/") (quoted (string-append library-directory "../runtime/c")) " "))
 
+;; Says which program it was: for replay.scm.
+(define native-code-hash 0)
+
 ;; For the shell: in quotes, and quotes themselves as '\''
 (define (quoted s)
   (string-append "'" (string-append* (map (lambda (c) (if (char=? c #\') "'\\''" (string c))) (string->list s))) "'"))
@@ -30,6 +33,7 @@
 (define (write-c program path linkage)
   (let ((port (open-output-file path)))
     (set! include-source? #t)
+    (set! count-tests? (%replay 0 #f #f))
     (generate-c program port linkage)
     (close-output-port port)))
 
@@ -64,6 +68,9 @@
           (lambda (directory)
             (let ((c (string-append directory "module.c")) (so (string-append directory "module.so")))
               (write-c program c (map unit-name units))
+              (if count-tests?
+                  (set! native-code-hash
+                    (string-hash (string-append* (map read-file (cons c (map (lambda (u) (module-file (unit-path u) ".c")) units)))))))
               (if (= 0 (%run-command (string-append (compiler-command) (include-option) "-shared " (quoted c) (object-files units)
                                                     " -o " (quoted so) (link-options units))))
                   (%load-module so)

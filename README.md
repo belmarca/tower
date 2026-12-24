@@ -28,6 +28,9 @@ readable C, built from nothing but a C compiler.
   `bin/tower debug prog.scm`. There, control-C stops any loop, and shows its variables.
 - **Races are found, not awaited.** `bin/tower explore prog.scm` runs a small concurrent program
   under all schedules of its threads, and shows the first that goes wrong, step by step.
+- **Going back in time.** `bin/tower record prog.scm` writes a small log of the run, with threads; `bin/tower replay
+  prog.replay` repeats it exactly, and in `bin/tower debug --replay prog.replay`, `,back` goes back, and `,when x` goes to
+  where x got its value. [docs/REPLAY.md](docs/REPLAY.md)
 - **A profiler that costs nothing.** `bin/tower profile prog.scm` shows where the time goes,
   in the same code that you would run without it.
 - **Native code in the REPL.** `,compile` turns what you have defined into machine

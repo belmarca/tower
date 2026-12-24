@@ -106,7 +106,7 @@ extern int poked, missed;                               /* missed: a poke came w
 
 # define EXPLORING                            0
 # define MAY_NOTICE()                         1
-# define INTERRUPT_SELF()                     interrupt(&vm)
+# define INTERRUPT_SELF()                     INTERRUPT(&vm)
 # define STEP(name, n, op, x, i, old)         ((void)0)
 # define NEXT_STEP(name, n, op, x, i, old)    ((void)0)
 # define LAST_STEP()                          ((void)0)

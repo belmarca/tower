@@ -1,0 +1,13 @@
+;; A variable that a closure has captured, and that is assigned.
+(define (tick n) (if (= n 0) 0 (+ 1 (tick (- n 1)))))
+(define (make-counter)
+  (let ((n 0))
+    (lambda (d)
+      (tick 5)
+      (set! n (+ n d))
+      (if (> n 6) (error "too much" n))
+      (tick 3)
+      n)))
+(define count! (make-counter))
+(count! 3) (count! 2)
+(count! 4)

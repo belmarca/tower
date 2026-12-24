@@ -196,6 +196,11 @@ static sword transfer(int writing, int fd, word string, size_t start, size_t cou
     ssize_t n;
     if (count > BUFFER_BYTES) count = BUFFER_BYTES;
     if (writing) memcpy(buffer, STRING_BYTES(string) + start, count);
+#ifdef REPLAY
+    n = replay_transfer(writing, fd, buffer, count);
+    if (!writing && n > 0) memcpy(STRING_BYTES(string) + start, buffer, n);
+    return n;
+#endif
     host_begin(&h, "transfer", &string, 1, HOST_BLOCKS);
     host_go(&h);
     do n = writing ? write(fd, buffer, count) : read(fd, buffer, count); while (n < 0 && errno == EINTR);
@@ -237,8 +242,8 @@ SEGMENT(rt_open)
     if (n >= sizeof path) RETURN(FIX(-ENAMETOOLONG));
     memcpy(path, STRING_BYTES(a1), n);
     path[n] = 0;
-    int fd = open(path, flags[UNFIX(a2)] | O_CLOEXEC, a2 == FIX(2) ? 0777 : 0666);
-    RETURN(FIX(fd < 0 ? -errno : fd));
+    int fd = REPLAYED('o', open(path, flags[UNFIX(a2)] | O_CLOEXEC, a2 == FIX(2) ? 0777 : 0666));
+    RETURN(FIX(fd < 0 ? -REPLAYED('e', errno) : fd));
 }
 
 /* (%close fd) */
@@ -252,6 +257,12 @@ SEGMENT(rt_close)
 SEGMENT(rt_exit)
 {
     if (getenv("TOWER_STATS")) print_statistics();
+#ifdef REPLAY
+    int status = IS_FIXNUM(a1) ? (int)UNFIX(a1) : 70;
+    if (!replay_exit_stops(status)) replay_exit(status);
+    ARGC(1);
+    JUMP1(CODE_OF(replay_handler()), replay_handler(), FIX(REPLAY_STOP));
+#endif
     exit(IS_FIXNUM(a1) ? (int)UNFIX(a1) : 70);
 }
 
@@ -269,7 +280,7 @@ SEGMENT(rt_clock)
 #ifdef EXPLORE
     if (EXPLORING) RETURN(explored_clock);
 #endif
-    RETURN(FIX(clock_ns()));
+    RETURN(FIX(REPLAYED('c', clock_ns())));
 }
 
 _Thread_local struct processor vm;

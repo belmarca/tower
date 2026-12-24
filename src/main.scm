@@ -8,6 +8,9 @@
 ;;     tower --separate program.scm program         an executable from modules, see run.scm
 ;;     tower --module file.scm                      only compile this module
 ;;     tower --compile-library library.c
+;;     tower --record log seed program.scm argument ...
+;;     tower --replay log
+;;     tower --debug-replay log
 
 (include "../lib/all.scm")
 (include "../lib/eval.scm")
@@ -29,6 +32,7 @@
 (include "run.scm")
 (include "repl.scm")
 (include "profile.scm")
+(include "replay.scm")
 (include "driver.scm")
 
 (define (report c) (write-string (string-append "error: " (condition->string c) "\n") stderr))
@@ -39,5 +43,6 @@
       (list (cons "--run" run) (cons "--debug" (debugger run)) (cons "--profile" (profiler run))
             (cons "--separate" (program-linker compile-program report))
             (cons "--module" (module-compiler report))
-            (cons "--compile-library" (library-compiler compile-library)))
+            (cons "--compile-library" (library-compiler compile-library))
+            (cons "--record" (recorder run)) (cons "--replay" (replayer run #f)) (cons "--debug-replay" (replayer run #t)))
       (command-line))

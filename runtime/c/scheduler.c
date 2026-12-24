@@ -287,12 +287,21 @@ void push_from_outside(word thread, struct host_call *h)    /* the scheduler is 
 static void wake_sleepers(struct processor *P)
 {
     if (__atomic_load_n(&next_wake, __ATOMIC_RELAXED) == NEVER) return;
+#ifdef REPLAY
+    if (replay_playing()) {
+        if (!replay_optional('Z', 0)) return;
+        for (int n = (int)replay_more(0); n > 0; n--) push(P, remove_sleeper(0));
+        replay_end();
+        return;
+    }
+#endif
     word t = clock_ns();
-    if (!somebody_wakes(t)) return;
+    if (!REPLAYED_CHANCE('Z', somebody_wakes(t))) return;
     int woken = 0, elsewhere = 0;
     pthread_mutex_lock(&idle_lock);
     for (; sleeper_count && sleepers[0].when <= t; woken++) elsewhere |= push(P, remove_sleeper(0));
     pthread_mutex_unlock(&idle_lock);
+    REPLAYED_DETAIL(woken);
     if (elsewhere) wake_all();
     if (woken > 1) wake_somebody();
 }
@@ -331,6 +340,9 @@ static word own_thread(struct processor *P)
         thread = take_overflow(P, (QUEUE_SIZE - used) / 2);
     }
     P->interrupted = 0;
+#ifdef REPLAY
+    if (turn % 64 == 0) poll_files(0, 0);
+#endif
     if (!thread) thread = take(&queues[P->id]);
     if (!thread) thread = take_overflow(P, QUEUE_SIZE / 2);
     return thread ? thread : take_ready(P);
@@ -385,6 +397,15 @@ static _Thread_local int is_deadlock;
 static word next_thread(struct processor *P)
 {
     is_deadlock = 0;
+#ifdef REPLAY                                           /* there are no others */
+    for (;;) {
+        word thread = own_thread(P);
+        if (thread) return thread;
+        if (signals_pending()) return 0;
+        if (!sleeper_count && !threads_poll()) { is_deadlock = 1; return 0; }
+        if (!replay_wait(sleeper_count ? sleepers[0].when : 0)) return 0;
+    }
+#endif
     for (;;) {
         word thread = own_thread(P);
         if (!thread && __atomic_load_n(&searching, __ATOMIC_RELAXED) < 2) thread = search(P);
@@ -465,10 +486,14 @@ static void visit_threads(void (*visit)(word *))
     unlock_scheduler();
 }
 
+#ifdef REPLAY
+int others_ready(void) { return queues && (occupied(&queues[0]) || overflow_count || sleeper_count || vm.ready || vm.ready_first); }
+#endif
+
 /* How many processors? One for each core, unless TOWER_CORES says otherwise. */
 static int cores(void)
 {
-#ifdef EXPLORE
+#if defined(EXPLORE) || defined(REPLAY)
     return 1;
 #endif
     char *s = getenv("TOWER_CORES");
@@ -490,6 +515,9 @@ void start_scheduler(void)
     if (!queues) fatal("out of memory");
     memset(queues, 0, n * sizeof *queues);
     visit_scheduler_roots = visit_threads;
+#ifdef REPLAY                                           /* replay.c counts the time */
+    return;
+#endif
 #ifndef EXPLORE                                          /* there, threads run until they wait */
     if (pthread_create(&t, NULL, ticker, NULL)) fatal("cannot start an OS thread");
 #endif
@@ -534,7 +562,7 @@ SEGMENT(rt_schedule)
     __atomic_store_n(&vm.thread, FALSE, __ATOMIC_RELAXED);      /* rt_poke looks at it */
     if (EXPLORING && (vm.leaving & ~MISSED) != ON_THE_WAY && vm.leaving > (HELD | MISSED))      /* HELD: see %finish-thread */
         FAILED("a thread stops while it holds interruptions back");
-    if (vm.leaving & MISSED && !EXPLORING) interrupt(&vm);      /* it may be a signal */
+    if (vm.leaving & MISSED && !EXPLORING) INTERRUPT(&vm);      /* it may be a signal */
     vm.leaving = 0;
     vm.dynamic = NIL;
     LAST_STEP();
@@ -582,7 +610,7 @@ SEGMENT(rt_poke)
 {
     STEP(rt_poke, 1, STEP_POKE, a1, 0, FALSE);
     for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++)
-        if (__atomic_load_n(&processors[i]->thread, __ATOMIC_SEQ_CST) == a1) interrupt(processors[i]);
+        if (__atomic_load_n(&processors[i]->thread, __ATOMIC_SEQ_CST) == a1) INTERRUPT(processors[i]);
     RETURN(VOID);
 }
 
