@@ -24,7 +24,7 @@
 (define-record label name id uses info line)
 (define (new-label name line)
   (set! var-counter (+ var-counter 1))
-  (make-label name var-counter 0 #f line))
+  (make-label (or name 'lambda) var-counter 0 #f line))
 (define (copy-label l) (new-label (label-name l) (label-line l)))
 
 ;; Fields of var used here:
