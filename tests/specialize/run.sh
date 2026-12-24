@@ -9,6 +9,7 @@
 # backtrace.scm    an error in an interpreted program, in terms of that program
 # separate.scm     the interpreter in another module; as a whole program: what is left of it
 # own.scm          a program with a `specialize' of its own
+# low.scm          operations made with define-primitive
 # errors/*.scm     programs for which the compiler has to give up, or complain
 # repl.in          `specialize' with ,compile, and another language in the REPL
 # Then random programs, and the programs that examples/languages/bench measures.
@@ -32,7 +33,8 @@ for name in languages backtrace separate; do
     check $name
 done
 { bin/tower tests/specialize/separate.scm -c --explain -o "$tmp/separate.c" 2>&1
-  bin/tower run tests/specialize/own.scm; } > "$tmp/explain"
+  bin/tower run tests/specialize/own.scm
+  bin/tower tests/specialize/low.scm --explain -o "$tmp/low" 2>&1 && "$tmp/low"; } > "$tmp/explain"
 check explain
 for name in tests/specialize/errors/*.scm; do
     echo "== $(basename "$name")"

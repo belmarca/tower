@@ -124,14 +124,6 @@
 (same-for-both (let ((u (cons (opaque p) 1))) (let loop ((i (opaque 3)) (w u)) (if (= i 0) (many (car w) (car u) (eq? w u)) (loop (- i 1) (if p u (cons i 1)))))))
 (same-for-both (let ((u (list (opaque p) 1))) (publish! u) (let loop ((i (opaque 3)) (w u)) (if (= i 0) (many (car w) (car u) (eq? w u)) (loop (- i 1) (if p u (list i 1)))))))
 
-;; ---- Operations made with define-primitive are done at run time, never in advance. The compiler
-;; has a procedure of its own called list-tail-from-end, which must not be taken for this one.
-
-(define-primitive (twice (x value)) value (word->value (+ (value->word x) (value->word x))))
-(define-primitive (list-tail-from-end (x value)) value x)
-(define-primitive (put-seven! (p value)) void (store! (+ (address p) 0) (value->word 7)))
-(same (list (twice 21) (twice x) (+ (twice 3) 1) (list-tail-from-end 5) (map twice '(1 2))))
-
 ;; ---- Numbers and constants
 
 (same (let deep ((n 3) (x -0.)) (if (= n 0) x (+ (* (deep (- n 1) x) .5) x))))

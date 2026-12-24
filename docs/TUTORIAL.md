@@ -678,12 +678,13 @@ No `match`, no list, no `eval`: you have written an interpreter, and got a compi
 where `,compile` does it:
 
 ```repl
+Type ,help for help.
 > (define (power n x) (if (= n 0) 1 (* x (power (- n 1) x))))
 > (define cube (specialize power 3))
 > (cube 5)
 125
-> ,compile cube
-compiled 1 procedures in ... ms
+> ,compile
+compiled 2 procedures in 340 ms
 > (cube 5)
 125
 ```

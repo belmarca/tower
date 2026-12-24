@@ -1634,7 +1634,8 @@
 
 (define (explain name restarts result)   ; to stderr: numbers, decisions, and the residual program
   (define (say . l) (for-each (lambda (x) (display x stderr)) l) (newline stderr))
-  (define (show name e) (let ((e (readable (without-hints e)))) (show-residual (if name (list 'define name e) e))))
+  (define (show name e)                  ; not a procedure: e is only a part of the definition of name
+    (let ((e (readable (without-hints e)))) (show-residual (if (and name (lambda-form? e)) (list 'define name e) e))))
   (say "specialized in " (or name "the main program") ": " spec-steps " steps, " (length spec-versions) " versions, " restarts " restarts; " (operations result) " operations left")
   (for-each (lambda (n)
               (case (car n)
@@ -1642,7 +1643,7 @@
                 ((real) (say "  really makes the objects of a `" (cadr n) "' that change or escape" (if (caddr n) (string-append ", at " (caddr n)) "")))))
             (reverse spec-notes))
   (for-each (lambda (d) (show (cadr d) (caddr d))) (cdr result))
-  (show (and (lambda-form? (car result)) name) (car result)))     ; else e is only a part of the definition
+  (show name (car result)))
 
 ;; Without the variables that are used once, right after they get their value.
 (define (readable x)

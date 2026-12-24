@@ -67,7 +67,7 @@ nothing for you: there is no compilation at run time, except in the REPL.
 | `(define-language name (read r) (run i) (session s))` | `(name "text")` runs a program of the language; see below |
 | `--explain`; in the REPL `,explain name` | decisions, numbers, and what is left |
 
-Where nobody specializes (in the seed, in the evaluator) all of them have the meaning that the table says, too: only the speed differs. In the REPL, `(define p (specialize f 'known))` works at once, and `,compile p`
+Where nobody specializes (in the seed, in the evaluator) all of them have the meaning that the table says, too: only the speed differs. In the REPL, `(define p (specialize f 'known))` works at once, and `,compile`
 specializes it, with the values that the arguments had when `p` was defined.
 
 **Languages.** `examples/languages/small.scm` ends with
