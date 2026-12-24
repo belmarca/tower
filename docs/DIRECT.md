@@ -83,11 +83,25 @@ took 3.1 ns instead of 2.1: after the first test GCC knows that `n` is a fixnum,
 the values need not survive another call. But a recursion on flonums would stop each time. So
 after a stop that had nothing to do with space or interrupts, `f_fib` does not try again for
 1000 calls.
+This count belongs to the procedure (a static variable in its first segment), not to a thread or processor: all
+processors that call it share it. They read and write it without locking. If two count at
+the same moment, one step is lost, and the pause is a call longer or shorter: it decides only which of two correct
+ways is taken. Without a pause it is only read, so its cache line stays shared.
 
 **Which procedures?** Those that call only each other, have at most 5 parameters, 60 operations and no rest
 parameter, and hold no flonums in C doubles. Among these, those whose recursion branches: after a
 recursive call comes another one, or the next turn of a loop. What they call has a function too, but its
 first segment does not try it: a loop called by segments gains nothing.
+
+**Modules, the REPL, debuggers.** Direct functions call only what segments would jump to without looking
+at a variable: procedures of the same program or module that nobody assigns.
+
+- A procedure of another module, or of the library if that is compiled separately, is called through its global
+  variable, as before: its first segment tries its own direct version. A procedure that calls such a one has
+  no direct version, unless the whole program is compiled at once.
+- What is defined again in the REPL is seen by the same calls as before direct functions: those through the
+  variable. After `,compile`, new versions call each other. `tests/debug/native.in` and `tests/modules` test
+  both; their expected output was made by a compiler without direct functions.
 
 ## Rejected
 

@@ -144,6 +144,8 @@ SEGMENT(rt_retry_return)
 ** What they do when they cannot go on (see vm.h). The one that stops leaves a frame
 ** like those of rt_retry, to start a segment again...
 */
+static void check_stop(word *sp, word *hp) { CHECK_SPACE(); }           /* with CHECK_HEAP */
+
 word rt_stop(word *sp, segment s, word self, int n, ...)
 {
     va_list arguments;
@@ -154,6 +156,7 @@ word rt_stop(word *sp, segment s, word self, int n, ...)
     va_start(arguments, n);
     for (int i = 0; i < n; i++) SAVED(4 + i) = va_arg(arguments, word);
     va_end(arguments);
+    check_stop(sp, vm.hp);
     vm.sp = sp;
     return STOPPED;
 }
@@ -169,6 +172,7 @@ word rt_stop_returning(word *sp, word value, segment back, int n, ...)
     va_end(saved);
     LATE_FRAME(1, rt_return_again);
     SAVED(1) = value;
+    check_stop(sp, vm.hp);
     vm.sp = sp;
     return STOPPED;
 }

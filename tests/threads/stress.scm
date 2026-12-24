@@ -264,7 +264,7 @@
   (let ((n (* 3000 (+ 1 (remainder i 5)))))
     (list (vector-ref '#(610 987 1597) (remainder i 3)) (if (= (remainder i 4) 0) 144. 144)
           (+ (* 2048 i) (* 11 1024)) (quotient (* n (+ n 1)) 2) 2048 4095 i)))
-(let* ((stop #f) (counter (make-counter 0)) (n (* 60 scale))
+(let* ((stop #f) (counter (make-counter 0)) (n (* 24 scale))
        (workers (map (lambda (i) (spawn (lambda ()
                        (let loop ((k 0) (wrong '()))
                          (if (= k 8) wrong

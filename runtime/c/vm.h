@@ -345,13 +345,16 @@ __attribute__((cold)) void rt_stopped(int *pause);
 
 /* The space tests of direct functions: before the first call, and before allocating. They
 ** also notice interrupts, as those of segments do. */
-#define STACK_LEFT  LIKELY((sword)((char *)sp - (char *)vm.floor) >= (sword)__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED))
+#define STACK_ENOUGH                                                      \
+    LIKELY((sword)((char *)sp - (char *)vm.floor) >= (sword)__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED))
 #define HEAP_ENOUGH(words)                                                \
     LIKELY((sword)((char *)vm.floor - (char *)vm.hp) >= (sword)(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) + (words) * sizeof(word)))
 #ifdef CHECK_HEAP
-# define HEAP_LEFT(words)  (HEAP_ENOUGH(words) && \
-      (vm.untouched = (word)((char *)sp - (char *)vm.hp) - RESERVE_BYTES - (words) * sizeof(word), 1))
+# define UNTOUCHED(words)  (vm.untouched = (word)((char *)sp - (char *)vm.hp) - RESERVE_BYTES - (words) * sizeof(word), 1)
+# define STACK_LEFT        (STACK_ENOUGH && UNTOUCHED(0))
+# define HEAP_LEFT(words)  (HEAP_ENOUGH(words) && UNTOUCHED(words))
 #else
+# define STACK_LEFT        STACK_ENOUGH
 # define HEAP_LEFT(words)  HEAP_ENOUGH(words)
 #endif
 
