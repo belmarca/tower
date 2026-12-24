@@ -111,7 +111,7 @@ echo '(use "sub/g.scm") (include "part.scm") (print (part) (g (command-line)) (g
     twice "other arguments" p.scm three
     echo '(define (part) 2)' >part.scm;             twice "an included file" p.scm
     sed -i 's/quote h/quote new/' lib/h.scm;        twice "a module of a module" p.scm
-    echo '(define (f) (car 1)) (f)' >error.scm;     twice "the place of an error" error.scm
+    echo '(define (f n) (if (= n 0) (car 1) (+ 1 (f (- n 1))))) (print (f 1))' >error.scm;     twice "the place of an error" error.scm
     (cd sub; "$tower" run ../error.scm 2>&1)
     echo '(define (f) (nosuch)) (print 1)' >warning.scm;    twice "a warning" warning.scm
 } >"$tmp/out"
@@ -152,6 +152,25 @@ cp one.o .tower/pair.o;                          expect "the object of another c
 1()" both pairs.scm
 cp one.scm pair.scm; cp one.interface .tower/pair.interface; expect "the interface of another compiler" "one
 1()" both pairs.scm
+
+# ---- A symbol is one object, whoever has it: the main program and modules, the library, or made at run time
+
+mkdir -p "$tmp/symbols" && cd "$tmp/symbols"
+cat >m.scm <<'end'
+(export names total) (define total 7) (define (names) (list 'my-variable 'total 'nowhere-else))
+end
+cat >main.scm <<'end'
+(use "m.scm") (define my-variable 5) (define x 'list) (define l (iota 100000))
+(define (f) (set! my-variable (+ my-variable 1)) (list my-variable x 'my-variable total (eq? 'my-variable (string->symbol "my-variable")) (eq? 'new (string->symbol "new"))))
+(define (allocate n) (if (> n 0) (begin (map (lambda (i) (cons i i)) l) (allocate (- n 1)))))
+(print (f) (f) (map eq? (names) '(my-variable total nowhere-else)))
+(set! my-variable (map (lambda (i) (cons i i)) l)) (allocate 40) (print (list-tail my-variable 99999))
+end
+symbols="(6 list my-variable 7 #t #t)(7 list my-variable 7 #t #t)(#t #t #t)
+((99999 . 99999))"
+expect "symbols" "$symbols" both main.scm
+expect "symbols, tower run" "$symbols" "$tower" run main.scm
+grep -q "GLOBAL_mine SYMBOL_VALUE(OBJECT_AT" .tower/main.main.c || fail "a variable of the main program is not addressed directly"
 
 # ---- Mistakes: main.scm is the argument, m.scm the input
 
