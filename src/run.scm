@@ -71,7 +71,7 @@
               (if count-tests?
                   (set! native-code-hash
                     (string-hash (string-append* (map read-file (cons c (map (lambda (u) (module-file (unit-path u) ".c")) units)))))))
-              (if (= 0 (%run-command (string-append (compiler-command) (include-option) "-shared " (quoted c) (object-files units)
+              (if (= 0 (%run-command (string-append (compiler-command) (include-option) "-shared -Wl,-z,pack-relative-relocs " (quoted c) (object-files units)
                                                     " -o " (quoted so) (link-options units))))
                   (%load-module so)
                   'gcc-failed))))))
