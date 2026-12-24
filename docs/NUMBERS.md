@@ -46,8 +46,8 @@ recommend. The reasons against giving it to every program:
 - *Types.* Now "the sum of two fixnums is a fixnum, or an error", and one test tells all about the numbers in a loop.
   If the sum can be something else, each result has to be tested again.
 - *Code.* An error needs no code after it. A call that returns needs a segment to return to, for each operation. In
-  bench/ the library adds 20 500 lines of C to each program; the programs proper grow by up to 3600, and nbody, all
-  formulas, by 7300.
+  bench/ the library adds 20 500 lines of C to each program; the programs proper grow by up to 3300, but nbody, all
+  formulas, by 7200, and sha256 by 7600.
 - Hashing, checksums and the compiler itself want words, not integers. They use `wrap+` and friends, which stay as
   they are, in all programs.
 
@@ -190,18 +190,19 @@ On a Ryzen 7 PRO 6850U, always with much else running (load 20 to 50): differenc
 Minimum of several runs, interleaved.
 
 **Files without the form** pay nothing. The C of the 17 programs in bench/ is the same as before, but for numbers of
-lines and variables. Seven of them were run step by step: the same number of instructions, to the last one. The
-executable is larger by at most 1 KB, two procedures of the runtime.
+lines and variables. Before the last merge, seven of
+them were run step by step: the same number of instructions, to the last one. The executable is larger by at most 1 KB,
+two procedures of the runtime.
 
 **The programs of bench/ with the form**, though none needs it; processor time relative to that without:
 
 | | |
 |---|---|
-| fib 1.4, ack 0.8, nqueens 1.0, sieve 1.2, fannkuch 1.2, quicksort 1.1, list-ops 1.1, word-count 1.1, closures 1.0, bytecode 1.0, binary-trees 1.2 | fixnums |
+| fib 1.2, ack 0.8, nqueens 1.0, sieve 1.2, fannkuch 1.2, quicksort 1.1, list-ops 1.1, word-count 1.1, closures 1.0, bytecode 1.0, binary-trees 1.2 | fixnums |
 | sha256 2.5 | bitwise operations (why, has not been examined further) |
 | nbody 1.7, matmul 4.1, spectral-norm 4.0, mandelbrot 5.7 | flonums |
 
-The executable is about twice as large (fib: 509 KB, then 995), compiling takes 1.7 to 2.2 times the processor time, and some
+The executable is about twice as large (fib: 452 KB, then 855), compiling takes 1.7 to 2.2 times the processor time, and some
 100 000 instructions more run at the start. That flonums suffer is not in the nature of things: see Open.
 
 **Large numbers**, milliseconds (`tests/numbers/bench/`):
