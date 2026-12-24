@@ -61,6 +61,33 @@
           ((%refill! port) (%peek port k))
           (else -1))))
 
+;; What a byte is to the reader, as a set of bits.
+(define %delimiter 1)                   ; whitespace or ()[]";'
+(define %newline 2)
+(define %not-space 4)
+(define %in-string 8)                   ; not to be copied blindly: " \ newline
+
+(define %byte-classes
+  (let ((classes (make-string 256 %not-space)))
+    (define (add! bits bytes)
+      (for-each (lambda (b) (byte-set! classes b (bitwise-or bits (byte-ref classes b)))) bytes))
+    (byte-set! classes 32 0)
+    (add! %delimiter '(9 10 11 12 13 32 34 39 40 41 59 91 93))
+    (add! %newline '(10))
+    (add! %in-string '(10 34 92))
+    classes))
+
+(define (%byte-is? b class) (not (eq? 0 (bitwise-and class (byte-ref %byte-classes b)))))
+
+;; The smallest n >= k such that the byte n positions ahead belongs to `class',
+;; or is the end of the file. Most of the input goes through this loop.
+(define (%span port k class)
+  (let ((buffer (input-port-buffer port)) (pos (input-port-pos port)) (end (input-port-end port)))
+    (let loop ((i (+ pos k)))
+      (cond ((< i end) (if (%byte-is? (byte-ref buffer i) class) (- i pos) (loop (+ i 1))))
+            ((%refill! port) (%span port (- i pos) class))
+            (else (- i pos))))))
+
 ;; Consume a byte, which %peek has shown to exist.
 (define (%skip! port)
   (let ((pos (input-port-pos port)))
@@ -73,8 +100,11 @@
 ;; contain a newline, as we do not look at them.
 (define (%take port k)
   (let ((pos (input-port-pos port)))
-    (set-input-port-pos! port (+ pos k))
+    (%advance! port k)
     (substring (input-port-buffer port) pos (+ pos k))))
+
+(define (%advance! port k)
+  (set-input-port-pos! port (+ (input-port-pos port) k)))
 
 (define (input-port-column port)        ; of the next byte, from 1
   (+ 1 (- (input-port-pos port) (input-port-line-start port))))
@@ -90,19 +120,22 @@
     (let ((b (%peek port 0)))
       (if (< b 0) (eof-object) (begin (%skip! port) b)))))
 
-(define (peek-char . port)
-  (let ((port (%input-or-stdin port)))
-    (if (< (%peek port 0) 0)
-        (eof-object)
-        (let ((size (%char-size port)))
-          (%utf8-ref (input-port-buffer port) (input-port-pos port) size)))))
+(define (peek-char . port) (%peek-char (%input-or-stdin port)))
+
+(define (%peek-char port)
+  (let ((b (%peek port 0)))
+    (cond ((< b 0) (eof-object))
+          ((< b 128) (integer->char b))
+          (else
+           (let ((size (%char-size port))) ; first, as it can move the buffer
+             (%utf8-ref (input-port-buffer port) (input-port-pos port) size))))))
 
 (define (read-char . port)
   (let ((port (%input-or-stdin port)))
-    (let ((c (peek-char port)))
+    (let ((c (%peek-char port)))
       (cond ((eof-object? c))
             ((eq? c #\newline) (%skip! port))
-            (else (set-input-port-pos! port (+ (input-port-pos port) (%char-size port)))))
+            (else (%advance! port (%char-size port))))
       c)))
 
 ;; Size in bytes of the next character, which exists.
@@ -119,13 +152,11 @@
 ;; The next line without its newline, or eof.
 (define (read-line . port)
   (let ((port (%input-or-stdin port)))
-    (let loop ((k 0))
-      (let ((b (%peek port k)))
-        (cond ((eq? b 10)
-               (let ((line (%take port k))) (%skip! port) line))
-              ((>= b 0) (loop (+ k 1)))
-              ((= k 0) (eof-object))
-              (else (%take port k)))))))
+    (if (< (%peek port 0) 0)
+        (eof-object)
+        (let ((line (%take port (%span port 0 %newline))))
+          (if (>= (%peek port 0) 0) (%skip! port))
+          line))))
 
 ;; All that remains, as a string.
 (define (read-all . port)

@@ -1,0 +1,186 @@
+# The library
+
+Ordinary code of the language, in `lib/`. `(include "lib/all.scm")` brings in everything; the compiler drops what a
+program does not use. Names starting with `%` are internal.
+
+| file | contents | needs |
+|------|----------|-------|
+| `macros.scm` | derived forms, `match`, `gensym`, `not eqv? equal?` | primitives only |
+| `base.scm` | lists, vectors, numbers, characters, strings, symbols, `sort` | macros |
+| `dynamic.scm` | dynamic binding, parameters | base |
+| `errors.scm` | conditions, handlers, `%trap` | dynamic, output |
+| `hash.scm` | hash tables | base |
+| `numbers.scm` | numbers to and from text, `sin exp`... | base |
+| `output.scm` | output ports, `display write print` | numbers, errors |
+| `input.scm`, `reader.scm` | input ports, `read` | output |
+| `eval.scm` | `eval-core`; not in `all.scm` | all |
+
+Tests: `tests/lib/run.sh [-f] ["command that runs a program"]`. `-f` runs many more random cases.
+
+Notation: `[x]` is optional. "Error" means that `error` or `%trap` is called; see Errors.
+
+## Macros
+
+    (cond (test e ...) (test => f) (test) ... [(else e ...)])      (case e ((datum ...) e ...) ... [(else e ...)])
+    (and e ...) (or e ...) (when test e ...) (unless test e ...)
+    (let* ((x e) ...) body ...)   (do ((x init [step]) ...) (test e ...) body ...)   (while test body ...)
+    `(quasiquote ,template ,@with-vectors)        (assert e)
+    (parameterize ((p v) ...) body ...)
+
+    (define-record point x y)
+
+defines `make-point point? point-x point-y set-point-x! set-point-y!`, and `%type:point`, the descriptor
+`(%record #f 'point '(x y))`. Accessors check the type.
+
+    (match e (pattern body ...) ...)
+
+| pattern | matches |
+|---------|---------|
+| `_` `else` | anything |
+| `x` | anything, bound to `x` |
+| `1 1.5 "s" #\c #t ()` | that constant |
+| `'datum` | something `equal?` to datum |
+| `(p1 p2 ...)` `(p1 . p2)` | a list, a pair |
+| `(? pred p ...)` | a value for which `(pred value)` is true, and that matches every `p` |
+
+Clauses are tried in order. When a body starts with `(when test)` and the test, in which the pattern's variables are
+visible, is false, matching goes on with the next clause. No clause: error. Tests common to neighbouring clauses are
+done once.
+
+**Hygiene.** There is none. Expansions refer to core forms, primitives, `%` names, `error` and `equal?`: do not
+shadow `cons`, `car`, `cdr`, `eq?`, `pair?`... around a macro. `list` and `append` are safe to use as variables.
+
+`(gensym [prefix])`: a new uninterned symbol. `not eqv? equal?`. `eqv?` distinguishes `0.` from `-0.` and finds nan the
+same as itself. `equal?` looks into pairs, vectors and strings, not records.
+
+## Lists
+
+    list length append reverse append-reverse list-copy list? iota (n [start])
+    list-tail list-ref list-head (l k) last-pair last         caar ... cdddr cadddr cddddr
+    memq memv member (x l)   assq assv assoc (x alist)   delete (x l)   delete-duplicates (l)
+    map for-each (f l ...)   append-map filter remove (f l)
+    fold-left (f acc l): (f acc x)      fold-right (f acc l): (f x acc)
+    find list-index any every (pred l)
+    sort (l less?)          stable; a new list
+
+`map` calls `f` on the elements in order. With several lists, the shortest decides.
+
+## Vectors
+
+    list->vector vector->list vector-fill! (v x) vector-copy subvector (v start end)
+    vector-grow (v n)       a copy, padded with #f
+    vector-append (a b) vector-copy! (to at from start count) vector-map vector-for-each (f v)
+    vector-sort! (v less?)
+
+## Numbers
+
+    number? integer? zero? positive? negative? even? odd? nan? infinite?
+    abs min max modulo gcd expt sqrt      floor ceiling round truncate (a flonum gives a flonum)
+    exact->inexact inexact->exact (error if not an integer)
+    exp log sin cos tan atan (y [x])
+    number->string (n [radix])   string->number (s [radix])
+
+- Flonums are written with the fewest digits that read back as the same number, and read with correct rounding. Always
+  with a point or an exponent: `100.0`, `1e21`, `1e-7`, `+inf.0`, `+nan.0`. The radix applies to integers.
+- `string->number` gives `#f` if `s` is not a number, and an overflow error for integers that are not fixnums.
+- `exp log sin cos atan` were within 1 ulp of the C library in tests with `|x| < 10^5` for `sin` and `cos`, whose
+  precision degrades for large arguments (beyond 10^6 or so). `expt` with a fractional exponent: relative error up to
+  1e-13 when the result is huge.
+- `min` and `max` return one of their arguments: `(min 1 2.)` is `1`.
+
+## Characters, strings, symbols
+
+Characters are code points, strings are bytes. `string-ref` and `string-set!` deal in **bytes**, seen as characters 0 to
+255. Procedures that convert between strings and sequences of characters (`string->list`, `list->string`, `string`,
+`read-char`, `write-char`) decode and encode UTF-8. A byte that is not part of valid UTF-8 decodes as the character of
+the same number. On ASCII text it all comes to the same.
+
+    char=? char<? char-numeric? char-alphabetic? char-whitespace? char-upper-case? char-lower-case?   (ASCII)
+    char-upcase char-downcase
+    string (c ...) string-ref string-set! substring (s start end) string-copy string->list list->string
+    string-append (s ...) string-append* (list)   string-join (list separator)   string-split (s char)
+    string-index (s char [start]) string-search (s part)     position or #f
+    string-prefix? string-suffix? (part s)   string<?
+    symbol->string symbol<? symbol-append (symbol-or-string ...)
+
+`string-split` and `string-index` take an ASCII character.
+
+## Hash tables
+
+Keys are symbols, fixnums, characters, flonums, strings, booleans, `()` and lists of those, compared with `equal?`.
+Records, vectors and procedures cannot be keys: error. **Iteration is in order of insertion**; setting an existing key
+does not move it.
+
+    (make-table) (table? x) (table-count t) (table-copy t) (table-clear! t)
+    (table-ref t key default) (table-has? t key)
+    (table-set! t key value) (table-update! t key f default) (table-delete! t key)
+    (table-for-each f t)                  (f key value); f may delete keys
+    (table-keys t) (table-values t) (table->list t) (list->table alist)
+
+## Errors
+
+    (error message irritant ...)          signal a condition of kind `error'
+    (raise x)                             signal any object
+    (with-handler handler thunk)          (handler c) runs at the point of the error; its value replaces that of the
+                                          failed operation
+    (try thunk handler)                   the value of (thunk), or if it signals c, of (handler c), after unwinding
+    (condition->string c)                 one line of bounded size
+    (check-arg pred x who)                x, or an error on behalf of the symbol `who'
+
+A condition is a record with `condition-kind`, `condition-message` (a string) and `condition-irritants` (a list). The
+kind is `error`, `read` (syntax error), `overflow`, `unbound`, `call`, `arity`, or the name of the primitive or accessor
+that got bad arguments.
+
+While a handler runs, only those outside of it are in force. A condition that nobody handles goes to `(%uncaught c)`,
+which prints it on stderr and exits with status 70. It is a global variable, and can be set.
+
+## Dynamic binding
+
+    (make-parameter value [converter])    (p) gives the value; parameterize binds it
+
+Handlers, parameters and the current output are bindings `(key . value)` in the list `(%dynamic)`. Hence they are per
+thread, and right after jumps with `call/cc`.
+
+## Output
+
+The port is always optional and defaults to `(current-output)`, initially `stdout`.
+
+    (display x [port]) (write x [port]) (newline [port])
+    (write-string s [port]) (write-char c [port]) (write-byte b [port])
+    (print x ...)                         display each on the current output, then newline
+    (write-limited x port depth length)   show what is deeper or longer as ...; safe on circular data
+    stdout stderr (current-output) (with-output-to port thunk) (with-output-to-string thunk)
+    (open-output-string) (get-output-string port)
+    (open-output-file path) (open-output-executable path) (close-port port) (flush-output [port])
+    (exit [status])                       flush stdout and stderr, then exit
+
+Files and `stdout` are buffered: a program must end with `exit`, or close its files. `stderr` is flushed by each
+operation. Ports are not locked: threads that share one must see to it themselves.
+
+`write` output reads back as equal data, except for symbols that contain delimiters or look like numbers, uninterned
+symbols, procedures and records. Records are shown as `#<point x: 1 y: 2>`, with limits on what is inside, since they are
+often circular. `write` on a circular list does not end.
+
+## Input
+
+The port is optional and defaults to `stdin`.
+
+    (read-char [port]) (peek-char [port]) (read-byte [port]) (peek-byte [port])
+    (read-line [port])                    without the newline
+    (read-all [port])                     the rest, as a string
+    (read [port])                         a datum
+    (read-with-positions port note)       same, and calls (note pair line) for each pair read
+    (read-from-string s)                  list of all the data in s
+    (open-input-file path) (open-input-string s) (close-port port)
+    (read-file path) (write-file path s)
+
+All but `read-all` and `read-from-string` return an eof object at the end. The line of a pair is that where its car starts;
+for the first pair of a list, that of the parenthesis.
+
+Syntax errors have kind `read` and a message `file:line:column: ...`; columns count bytes, from 1. In strings `\xHH;` is a
+byte up to `ff`, and from `100` on the UTF-8 encoding of a character.
+
+## Evaluator
+
+`(eval-core x)`: the value of a core language expression, as produced by `src/expand.scm`. Local variables are records,
+one for each binding. Procedures made by it are ordinary procedures, with proper tail calls.
