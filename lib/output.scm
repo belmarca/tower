@@ -4,13 +4,13 @@
 ;;; file descriptor, or for string ports (fd is #f) grow it. The optional port
 ;;; argument of all procedures defaults to (current-output).
 
-(define-record output-port fd buffer fill mutex)
+(define-record output-port name fd buffer fill mutex)       ; name: for messages
 
-(define (%open-fd fd) (make-output-port fd (make-string 4096 0) 0 (new-mutex)))
+(define (%open-fd fd name) (make-output-port name fd (make-string 4096 0) 0 (new-mutex)))
 
 ;; Flushed by each operation: stderr, and stdout if it is a terminal.
-(define stdout (%open-fd 1))
-(define stderr (%open-fd 2))
+(define stdout (%open-fd 1 "stdout"))
+(define stderr (%open-fd 2 "stderr"))
 (define %at-terminal? (%terminal? 1))
 
 (define (current-output) (%dynamic-ref 'output stdout))
@@ -23,18 +23,44 @@
 
 ;;; ---------------------------------------------------------------- Files and strings
 
+;; The system could not do something with a file; error: its number, positive or negative.
+;; For example: cannot open file: "x" (No such file or directory)
+(define (%file-condition message path error)
+  (make-condition 'file message (list path (list (%error-text error)))))
+(define (%file-error message path error) (raise (%file-condition message path error)))
+
 (define (open-output-file path) (%open-output path 1))
 (define (open-output-executable path) (%open-output path 2))
 
 (define (%open-output path mode)
   (let ((fd (%open path mode)))
-    (if (< fd 0) (error "cannot write file:" path) (%open-fd fd))))
+    (if (< fd 0) (%file-error "cannot write file:" path fd) (%open-port fd path))))
+
+;; Those of files that are open: the end of the program flushes them. Several threads may
+;; change the list, so it is in a record; see %record-cas!.
+(define %open-ports (%record 'open-ports '()))
+(define (%change-open-ports! f)
+  (let* ((old (%record-ref %open-ports 1)) (new (f old)))
+    (cond ((not (%thread)) (%record-set! %open-ports 1 new))
+          ((not (%record-cas! %open-ports 1 old new)) (%change-open-ports! f)))))
+
+(define (%open-port fd name)
+  (let ((port (%open-fd fd name)))
+    (%change-open-ports! (lambda (l) (cons port l)))
+    port))
 
 (define (close-output-port port)
+  (if (output-port-fd port) (%forget-port! port))
   (flush-output port)
   (when (output-port-fd port) (%close (output-port-fd port))))
 
-(define (open-output-string) (make-output-port #f (make-string 64 0) 0 (new-mutex)))
+;; Call f with a port that writes to the file, and close it when f returns.
+(define (call-with-output-file path f)
+  (let* ((port (open-output-file path)) (value (f port)))
+    (close-output-port port)
+    value))
+
+(define (open-output-string) (make-output-port "string" #f (make-string 64 0) 0 (new-mutex)))
 
 (define (get-output-string port)
   (%claim (list port))
@@ -60,7 +86,7 @@
     (let ((written (%write (output-port-fd port) s i n)))
       (if (> written 0)
           (%write-all port s (+ i written) (- n written))
-          (begin (%unclaim port) (error "write error, file descriptor" (output-port-fd port)))))))
+          (begin (%unclaim port) (%file-error "cannot write file:" (output-port-name port) written))))))
 
 ;; Make room for n more bytes; n is at most the size of a file's buffer.
 (define (%reserve! port n)
@@ -168,7 +194,7 @@
 (define %exit-procedures '())
 (define (at-exit f) (set! %exit-procedures (cons f %exit-procedures)))
 
-;; Flush the standard ports and leave.
+;; Flush all ports and leave.
 (define (exit . code)
   (let loop ()
     (when (pair? %exit-procedures)
@@ -178,7 +204,18 @@
         (loop))))
   (flush-output stdout)
   (flush-output stderr)
+  (%flush-files flush-output)
   (%exit (if (pair? code) (car code) 0)))
+
+;; Each only once, even if that fails and we come here again.
+(define (%flush-files flush)
+  (let ((ports (%record-ref %open-ports 1)))
+    (when (pair? ports)
+      (%forget-port! (car ports))
+      (flush (car ports))
+      (%flush-files flush))))
+(define (%forget-port! port)
+  (%change-open-ports! (lambda (l) (remove (lambda (p) (eq? p port)) l))))
 
 ;;; ---------------------------------------------------------------- Printer
 
