@@ -192,6 +192,24 @@
 (check (parallel-map (lambda (i) (call-1 (lambda (x) (spin 3000000) (sleep .001) (+ (spin 3000000) x)) i)) (iota 10))
        (map (lambda (i) (+ i 1)) (iota 10)))
 
+;; A continuation of a callback that waits is of no use to other threads.
+(define inside (new-channel))
+(define go-on (new-channel))
+(define waiting
+  (spawn (lambda ()
+    (call-1 (lambda (x) (channel-send! inside (call/cc (lambda (k) k))) (channel-receive! go-on)) 1))))
+(define not-ours (channel-receive! inside))
+(check-error (not-ours 1) "the callback this continuation belongs to has ended")
+(check-error (call-1 (lambda (x) (not-ours 1)) 1) "the callback this continuation belongs to has ended")
+(channel-send! go-on 5)
+(check (thread-join waiting) 5)
+;; But all may leave for a place outside of callbacks, even one of another thread, that has left it.
+(check (let ((k #f) (n 0))
+         (let ((x (call/cc (lambda (c) (set! k c) 0))))
+           (set! n (+ n 1))
+           (if (< n 5) (call-1 (lambda (y) (k n)) 1) (list n x))))
+       '(5 4))
+
 ;; A thread that ends by an error in a callback, and one that escapes while others are on its stack.
 (check-error (thread-join (spawn (lambda () (call-1 (lambda (x) (sleep .001) (error "end" x)) 9)))) "end 9")
 
