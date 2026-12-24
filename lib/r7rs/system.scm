@@ -1,0 +1,35 @@
+;;; system.scm -- the process, its environment, and time.
+
+;; The strings that Linux shows, each ended by a zero byte, in a file of /proc.
+(define (%proc-strings path)
+  (let ((l (string-split (read-file path) #\nul)))
+    (list-head l (- (length l) 1))))
+
+(define (r7:command-line) (map utf8->text (%proc-strings "/proc/self/cmdline")))
+
+(define (r7:get-environment-variables)
+  (append-map (lambda (s)
+                (let ((i (string-index s #\=)))
+                  (if i
+                      (list (cons (utf8->text (substring s 0 i))
+                                  (utf8->text (substring s (+ i 1) (string-length s)))))
+                      '())))
+              (%proc-strings "/proc/self/environ")))
+(define (r7:get-environment-variable name)
+  (let ((entry (r7:assoc name (r7:get-environment-variables))))
+    (if entry (cdr entry) #f)))
+
+(define (%exit-status l)
+  (cond ((or (null? l) (eq? (car l) #t)) 0) ((fixnum? (car l)) (car l)) (else 1)))
+(define (r7:exit . status)
+  (%rewind! (%winds) '())               ; run what dynamic-wind promised
+  (exit (%exit-status status)))
+(define (r7:emergency-exit . status) (%exit (%exit-status status)))
+
+(define (r7:current-jiffy) (%clock))
+(define (r7:jiffies-per-second) 1000000000)
+(define (r7:current-second) (/ (fixnum->flonum (%wall-clock)) 1e6))
+
+(define (r7:features) (map string->symbol %features))
+(define %features
+  '("r7rs" "exact-closed" "ieee-float" "full-unicode" "ratios" "posix" "unix" "linux" "tower"))

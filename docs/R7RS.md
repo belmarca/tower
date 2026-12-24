@@ -1,0 +1,132 @@
+# R7RS-small on top of the core
+
+The core language differs from Scheme on purpose: strings are bytes, overflow is an
+error, macros are not hygienic, there are no libraries. R7RS is another language,
+built on the core. The core knows nothing of it and pays nothing for it.
+
+    bin/tower prog.scm -o prog          # if a line starts with (import or (define-library
+    bin/tower --r7rs prog.scm -o prog   # without imports, all the standard libraries are there
+    tests/r7rs/run.sh [-v] [section...] # the tests, by section of the report; also `make check-r7rs`
+
+## How it works
+
+    src/r7rs.scm            the front end: libraries, syntax-rules, forms -> core language
+    src/r7rs-syntax.scm     derived forms that are syntax-rules macros, mostly as in the report
+    src/r7rs-names.scm      what each standard library exports
+    src/r7rs-compile.scm    puts the front end before the passes of src/compile.scm
+    src/r7rs-main.scm       the compiler as a program: build/tower-r7rs
+    lib/r7rs/               the run-time library, written in the core language
+    runtime/c/r7rs.c        four small system calls
+
+**Two front ends, one compiler.** `src/r7rs.scm` takes the place of `src/expand.scm`
+and gives the same core language, so all later passes are shared. It is in a compiler
+of its own, `build/tower-r7rs`; `build/tower-compiler`, which bootstraps, does not
+contain it.
+
+**Names.** A global of the program is `main:x`, one of the library `(a b)` is `(a b)x`,
+a standard procedure is `r7:x`, or the core's own `x` where both agree (`car`, `map`...).
+These are the names in backtraces and in the C code. So nothing can clash, and libraries
+cost nothing at run time: imports only exist in the compiler. What a program does not
+use is not compiled into it.
+
+**Hygiene** is by renaming with compile-time environments (Clinger and Rees, *Macros
+That Work*). Expanding a macro replaces each name it inserts by an *alias*: a new
+identifier that remembers the name and the environment of the macro's definition.
+Binding forms bind aliases like other identifiers, so nothing is captured by accident.
+An alias that is not bound where it is used means what its name meant at the
+definition. Literals such as `else` are recognized by meaning, not by spelling.
+
+**Numbers.** Fixnums and flonums are those of the core. `+ - = < > <= >=` on fixnums are
+compiled in line, with a test for overflow; all else is a call. Larger integers and
+ratios are records (`lib/r7rs/numbers.scm`), made only when a result needs them. On
+a busy machine, best of three, the benchmark fib took 1.3 times as long as an R7RS program
+as it does in the core language, where overflow is an error, and list-ops 1.25 times.
+
+**Strings** are records pointing to the characters: a byte string if all of them are
+below 256, otherwise a vector of characters. So `string-ref` and `string-set!` take
+constant time, and ordinary text is compact. `string-set!` converts to the second kind
+when it must. Input, output, symbols and file names are UTF-8. **Bytevectors** are the
+core's strings.
+
+**Control.** `call/cc` is the core's (constant time) plus the list of active
+`dynamic-wind`s, part of the dynamic state with handlers and parameters. Escaping
+runs the thunks between the two states, each in the dynamic state of its own
+`dynamic-wind`. Multiple values are a record, except for exactly one.
+
+**Circular data.** `equal?`, `write` and `display` first count the steps that a simple
+traversal takes. If there are too many, they start again with a table of the objects
+seen: so they always terminate, and small data costs nothing extra.
+
+**`eval`, `load`, environments.** Programs that use them contain `lib/r7rs/eval.scm`,
+which is the same front end followed by the core's evaluator. Errors in syntax are
+then ordinary error objects.
+
+**Constants** containing strings, large numbers or cycles are made when the program
+starts; others are static data.
+
+## Tests
+
+`tests/r7rs/` has a program for each section of the report, with the examples of the
+report and more. `endings.sh` tests exit statuses and messages about mistakes. Known
+deviations are marked in the programs, and counted; `-v` shows them.
+
+The expected values are ours, from reading the report. To check them, we ran the
+programs with Gambit 4.9.7 and Guile 3.0.11 (`run.sh -w`), in copies without the
+forms for which these reject or never end a whole program: `include` within an expression,
+`...` as a literal, `(library ...)` for a missing library, `#(#\a)`, and handlers that
+return from an error.
+
+- Both agree with every value in 6.2 (numbers), 6.3 to 6.5, 6.8, 6.9 and 6.10.
+- In the other programs that ran, some 30 values differ. As we read the report, these
+  are deviations of the others. For example Gambit has no feature `r7rs`,
+  and Guile writes `|a b|` as `#{a b}#` and does not run `dynamic-wind`'s thunks again when
+  `guard` raises again.
+- **Not confirmed by another implementation**: section 5 as a whole and `endings.sh`, which
+  ran only here. Of 4.3, 6.11 and 6.12, only Guile ran most.
+
+Arithmetic was also compared with Python's, once, on 35,000 random operations on integers
+of up to 300 bits, ratios and flonums: no differences.
+
+## Deviations
+
+Things the report requires, or that a program may expect, and that are different here.
+
+- **No complex numbers.** They are optional, and `(scheme complex)` does not exist.
+  `(sqrt -1)`, `(log -1)` and `(expt -8 1/3)` are `+nan.0`.
+- **At most 255 arguments** in a call, so `(apply + list)` fails for a longer list.
+  This limit is that of the core's runtime. Use a loop.
+- **`eval` and `load` do not see the compiled program.** `(interaction-environment)`
+  has the standard libraries and what was evaluated in it, not the program's
+  definitions. Libraries that `environment` loads from files are separate instances of
+  those compiled into the program; a library defined in the program itself is unknown
+  there. Pass procedures as arguments to evaluated ones instead.
+- **`char-alphabetic?`** is true for letters (the Unicode categories L*), not for the few
+  other characters with the property Alphabetic, such as some combining marks and
+  letter-like numerals.
+- **`include`** is relative to the program or library file, even within an included file.
+
+Allowed by the report, but maybe surprising:
+
+- A name that a macro inserts in a top-level definition is renamed there too: the
+  definition is only visible to code from the same expansion. Many implementations are
+  less strict. Pass the name to the macro.
+- Definitions may come after expressions in a body, which then behaves like `letrec*`.
+- Defining an imported name replaces it in the entire program, also before the
+  definition.
+- These errors are not reported: assigning to a variable imported from a library of
+  one's own, importing two things under the same name (the last one counts), changing a
+  literal constant.
+- Errors found by string operations may name an internal procedure, like `text-chars`.
+- `(current-jiffy)` counts nanoseconds.
+
+## Not done yet
+
+- Threads, channels and records of the core are not accessible to R7RS programs. A
+  library `(tower threads)` would only need an entry in `src/r7rs-names.scm`.
+- An R7RS mode of `bin/tower` without arguments. A plain loop of `read`, `eval` in
+  `(interaction-environment)` and `write` works, as an R7RS program of ten lines. Levels on
+  error, frames and `,compile` are in `src/repl.scm`, which calls the core's reader,
+  expander and printer directly: these three would have to be parameters.
+- Unboxed arithmetic on flonums: `+` on two flonums is a call here.
+- Compiling the run-time library once instead of with each program. It is most of what gcc
+  sees: 0.7 MB of C for a program that prints a line.

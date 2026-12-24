@@ -431,6 +431,9 @@
                (if (cdr o)
                    (%enter-senders! (car o) (make-offer choice i (cadr o)))
                    (%enter-receivers! (car o) (make-offer choice i #f))))
+             ;; If the choice was made meanwhile, our thread may have cleaned the
+             ;; queues before this offer was there.
+             (if (choice-made? choice) (%withdraw! (car (vector-ref operations i)) choice))
              (loop (+ i 1)))
             ((%claim! choice) (%decide! choice i #f #t))
             (else (%schedule)))))

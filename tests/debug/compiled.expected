@@ -1,0 +1,51 @@
+Type ,help for help.
+> > > (lambda (p l)
+  (let loop ((l l) (n 0))
+    (cond ((null? l) n)
+          ((p (car l)) (loop (cdr l) (+ n 1)))
+          (else (loop (cdr l) n)))))
+> (proc fact (n) #f 0
+  (if (= n '0)
+      (return '1)
+      (let t (- n '1)
+      (call v (known fact) (t)
+      (let t (* n v) (return t))))))
+> (proc count-if (p l) #f 0
+  (loop loop (l n) (l '0)
+    (if (null? l)
+        (return n)
+        (let t (car l)
+        (call v p (t)
+        (if v
+            (let t (%cdr l)
+            (let t (%fx+ n '1) (goto loop t t)))
+            (let t (%cdr l) (goto loop t n))))))))
+> /* (fact n) */
+CHECKED(f_fact, 1)
+
+SEGMENT(f_fact) {
+    word n = a1;
+    POLL(f_fact, 1);
+    int c1; COMPARE(c1, n, ==, FIX(0), TRAP(OBJECT_AT(), SYM_eq, n, FIX(0)));
+    if (c1) {
+        RETURN(FIX(1));
+    } else {
+        word t; SUB(t, n, FIX(1), TRAP(OBJECT_AT(), BLAME(SYM__, SYM_overflow, n, FIX(1)), n, FIX(1)));
+        FRAME(1, f_fact_r1); SAVED(1) = n;
+        JUMP1(f_fact, NOTHING, t);
+    }
+}
+
+SEGMENT(f_fact_r1) {
+    word v = a1;
+    UNTESTED_RETURN(2);
+    word n = (SAVED(1));
+    POP_FRAME(1);
+    word t; MUL(t, n, v, TRAP(OBJECT_AT(), BLAME(SYM_star, SYM_overflow, n, v), n, v));
+    RETURN(t);
+}
+
+
+> filter is not a procedure defined here
+> 3628800
+> 

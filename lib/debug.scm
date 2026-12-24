@@ -171,3 +171,53 @@
          (print (cond ((fixnum? x) "fixnum ") ((flonum? x) "flonum ") ((char? x) "character ") ((boolean? x) "boolean ")
                       (else "constant "))
                 (%brief x 100)))))
+
+;;; ---------------------------------------------------------------- Pretty printing
+
+;; Write x on several lines if it is wider than 80 columns. How to lay out a form is
+;; given by (style x): (n . indent) if the first n operands stay on the line of
+;; the head, and others go below, indented; #f to align all operands.
+(define (pretty-print x . options)       ; port, style
+  (define port (if (pair? options) (car options) (current-output)))
+  (define style (if (and (pair? options) (pair? (cdr options))) (cadr options) %source-style))
+  (define (put s) (write-string s port))
+  (define (text x) (let ((p (open-output-string))) (write x p) (get-output-string p)))
+  ;; Write x at this column, followed by `closing' parentheses.
+  (define (item x column closing)
+    (let ((s (text x)))
+      (cond ((or (not (pair? x)) (<= (+ column (string-length s) closing) 80)) (put s))
+            ((and (eq? (car x) 'quote) (pair? (cdr x)) (null? (cddr x)))
+             (put "'") (item (cadr x) (+ column 1) closing))
+            (else
+             (put "(")
+             (let ((rule (and (symbol? (car x)) (style x))) (head (text (car x))))
+               (cond (rule
+                      (put head)
+                      (operands (cdr x) (car rule) (+ column (string-length head) 2) (+ column (cdr rule)) closing))
+                     ((and (symbol? (car x)) (pair? (cdr x)) (< (string-length head) 20))
+                      (let ((below (+ column (string-length head) 2)))
+                        (put head) (put " ") (item (cadr x) below 0) (below-each (cddr x) below closing)))
+                     (else (item (car x) (+ column 1) 0) (below-each (cdr x) (+ column 1) closing))))
+             (put ")")))))
+  (define (operands l n column indent closing)
+    (if (and (> n 0) (pair? l))
+        (begin (put " ")
+               (item (car l) column (if (pair? (cdr l)) 0 (+ closing 1)))
+               (operands (cdr l) (- n 1) (+ column (string-length (text (car l))) 1) indent closing))
+        (below-each l indent closing)))
+  (define (below-each l column closing)
+    (cond ((pair? l)
+           (put "\n") (put (make-string column 32))
+           (item (car l) column (if (pair? (cdr l)) 0 (+ closing 1)))
+           (below-each (cdr l) column closing))
+          ((not (null? l)) (put " . ") (put (text l)))))
+  (item x 0 0)
+  (put "\n"))
+
+(define (%source-style x)
+  (case (car x)
+    ((define lambda when unless define-macro define-record match case let* letrec with-handler) '(1 . 2))
+    ((let) (if (and (pair? (cdr x)) (symbol? (cadr x))) '(2 . 2) '(1 . 2)))
+    ((begin) '(0 . 2))
+    ((if) '(1 . 4))
+    (else #f)))

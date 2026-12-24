@@ -47,6 +47,8 @@ void  begin_blocking(struct processor *P);
 void  end_blocking(struct processor *P);
 void  let_collect(struct processor *P);                 /* wait here if somebody wants to collect garbage */
 
+size_t collection_count(void);                          /* so far */
+
 void  add_root(word *place);                            /* a C variable holding a value */
 
 #define MAX_PROCESSORS 256

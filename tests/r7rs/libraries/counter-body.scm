@@ -1,0 +1,5 @@
+(define count 0)
+(define (increment!) (set! count (+ count 1)))
+(define (current-value) count)
+(define (next!) (increment!) count)
+(define (make-counter-list n) (if (= n 0) '() (cons (next!) (make-counter-list (- n 1)))))

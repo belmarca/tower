@@ -33,18 +33,22 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [ ] Trace and advise procedures; breakpoints
 - [x] Native compilation inside the REPL (`,compile`): shared objects loaded into the running system
 - [ ] ... done automatically, in the background, for procedures that are used a lot
+- [ ] `tower run prog.scm`: compile only the program, load it next to the compiled library (0.3 s instead of seconds)
 - [ ] Modules: compile files separately, with the same mechanism (runtime/c/module.c)
-- [ ] Look at every pass of the compiler from the REPL: `,ir name`, `,c name`
+- [x] Look at what the compiler makes of a procedure, from the REPL: `,ir name`, `,c name`
 
 ## 4. Host interface (FFI)
 - [~] Call host code, not "C code": a neutral signature plus one body per target, for example
       `(define-host (hypot double double) double (c "hypot"))`; a JS target would add `(js "Math.hypot")`
 - [~] Inline host code, host types (opaque handles), callbacks from the host
 
-## 5. R7RS-small
-- [~] syntax-rules, define-library/import, define-record-type, values, dynamic-wind, parameterize, guard,
-      case-lambda, bytevectors, Unicode strings, ports, the rest
-- [~] Compliance test suite, section by section, with an honest table of what passes
+## 5. R7RS-small (docs/R7RS.md)
+- [x] A front end of its own with hygienic macros and libraries, and all the standard libraries
+      but `(scheme complex)`; large integers and ratios
+- [x] Compliance test suite, section by section, with known deviations counted
+- [ ] More than 255 arguments, for `(apply + long-list)`
+- [ ] Unboxed flonum arithmetic, a REPL, threads for R7RS programs
+- [ ] Compile the run-time library once, not with each program
 
 ## 6. Quality
 - [~] Benchmarks against C (and Gambit), results in `bench/RESULTS.md`
