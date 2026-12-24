@@ -81,6 +81,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
       (branch `generations`, docs/GENERATIONS.md and docs/MARKING.md there)
 - [ ] **Defect, in main since 7029a22:** in the REPL, `,trace` and `,break` of a library procedure miss calls from code that `,compile` made and from
       modules; being repaired on `fast-cycle` (note for modules: question 14)
+- [~] After a change in a large module, compile only the part of its C that differs (branch `parts`, being measured): 6.75 s of CPU for
+      one procedure of a 308-line module is what is felt most
 - [ ] **Defects of separate compilation** (`tower -s`), all needed before it is the default; being repaired on branch `fast-cycle`: a
       changed C header is not noticed; two compilers in one directory can leave the object of one with the interface of the other;
       `-I.` with a relative path fails.
