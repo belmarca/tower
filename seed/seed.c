@@ -2267,5 +2267,10 @@ int main(int argc, char **argv)
         arguments = cons(make_string(argv[i], n), arguments);
     }
     load(argv[1]);
+
+    /* If the program defined `exit`, as the library does, it flushes the output. */
+    reserve(SYMBOL_WORDS + STRING_WORDS(4) + PAIR_WORDS);
+    word quit = SYMBOL_VALUE(intern((const unsigned char *)"exit", 4));
+    if (IS_CLOSURE(quit)) run(quit, cons(FIX(0), NIL));
     return 0;
 }

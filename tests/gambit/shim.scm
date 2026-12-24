@@ -231,7 +231,7 @@
        fd))))
 (define (u#%close fd) (if (port fd) (begin (close-port (port fd)) (vector-set! ports fd #f) 0) -9))
 (define (u#%exit n) (##exit n))
-(define (u#%clock) (inexact->exact (floor (* 1e9 (time->seconds (current-time))))))
+(define (u#%clock) (##flonum->fixnum (##fl* 1e9 (time->seconds (current-time)))))
 
 ;; ---- Those that Gambit has already ------------------------------------------------
 (define-macro (same . names)

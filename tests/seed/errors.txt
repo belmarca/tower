@@ -11,6 +11,7 @@ foo => error: unbound variable: (unbound foo #f)
 (define %trap 5) (car 5) => error: bad argument: (car 5 #f)
 (define (%trap a) a) (car 5) => error: wrong number of arguments: (arity #<procedure %trap p:1> 3)
 (define k #f)\n(define-macro (m) (call/cc (lambda (c) (set! k c) 1)))\n(+ 1 (m))\n(k 1) => seed: continuation called outside of the top-level form or macro expansion that made it
+(define (exit n) (car n)) => error: bad argument: (car 0 #f)
 (%exit 'a) => error: bad argument: (%exit a #f)
 # reader
 ( => p:1: end of file inside the form that starts here
