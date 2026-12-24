@@ -1,0 +1,45 @@
+Type ,help for help.
+> > 294
+> (97 98)
+> > > 20
+> error: typed:10: words are only for low-level procedures: (twice 5)
+1> error: typed:11: define-primitive: no such operation: (+ value word), in (bad (s value))
+2> error: unbound variable: bad
+3> 3> 7
+3> 3> (7 #t)
+3> compiled 3 procedures
+3> #<procedure f typed:15>
+3> (7 #t)
+3> (proc four-times (x) #f 0
+  (let t (four-times x) (return t)))
+(low four-times
+     ((x value))
+     value
+     (let t (fixnum->word x)
+     (let t (twice t)
+     (let t (twice t)
+     (let t (word->fixnum t) (return t))))))
+3> /* (four-times x) */
+inline word p_four_times(word x)
+{
+    return p_word_gtfixnum(p_twice(p_twice(p_fixnum_gtword(x))));
+}
+
+/* (four-times x) */
+CHECKED(f_four_times, 1)
+
+SEGMENT(f_four_times) {
+    word x = a1;
+    word t = p_four_times(x);
+    RETURN(t);
+}
+
+
+3> 193485963
+3> error: string-copy!: bad argument: 1 3
+4> #t
+4> 4> 10
+4> 4> (3 1)
+4> 4> (7)
+4> 3
+4> 3> 2> 1> > 

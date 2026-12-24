@@ -922,8 +922,10 @@
   (if (known-compound? a)
       (spec-mistake ctx (string-append "this changes a constant with " (symbol->string op) ":") (known-datum a))))
 
+;; What define-primitive made is about memory at run time, and not here to be called.
 (define (op-foldable? op)
   (and (or (op-flag? op 'pure) (op-flag? op 'fails))
+       (not (find-low-procedure op))
        (not (memq op '(symbol-value symbol-bound? %dynamic %thread %record-cas! string-hash)))))
 
 (define (apply-operation op data)
@@ -970,6 +972,8 @@
            (if l (pe-call (car args) (cdr l) rest-site ctx k) (residual-call f args ctx k))))
         ((and (equal? f '(global string->symbol)) (= (length args) 1) (known? (car args)) (string? (known-datum (car args))))
          (continue k (constant (string->symbol (known-datum (car args))))))
+        ((and (equal? f '(global string=?)) (= (length args) 2) (every (lambda (a) (and (known? a) (string? (known-datum a)))) args))
+         (continue k (constant (string=? (known-datum (car args)) (known-datum (cadr args))))))
         ((and (equal? f '(global make-vector)) (= (length args) 2) (known? (car args))
               (fixnum? (known-datum (car args))) (<= 0 (known-datum (car args)) 256))
          (continue k (allocate 'vector (map (lambda (i) (cadr args)) (iota (known-datum (car args)))) rest-site ctx)))

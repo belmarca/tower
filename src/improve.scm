@@ -369,9 +369,9 @@
     (use-double! a))
   (define (use-double! a) (if (record? a) (set-var-refs! a (+ (var-refs a) 1))) a)
   (define (used s)
-    (let ((f (and (pair? s) (find-host-function (car s)))))
-      (if f
-          (cons (car s) (map (lambda (p a) (if (double-parameter? p) (use-double! a) (use! a))) (host-function-params f) (cdr s)))
+    (let ((params (and (pair? s) (typed-parameters (car s)))))
+      (if params
+          (cons (car s) (map (lambda (p a) (if (double-parameter? p) (use-double! a) (use! a))) params (cdr s)))
           (used-by-operation s))))
   (define (used-by-operation s)
     (map-atoms (if (and (pair? s) (or (flonum-op? (car s))

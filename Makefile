@@ -52,7 +52,7 @@ build:
 
 # ---- Tests: each can run alone; `make -j check` runs them together.
 
-CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-numbers check-cli check-tutorial check-examples check-specialize
+CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-tutorial check-examples check-specialize
 
 check: $(CHECKS)
 
@@ -76,6 +76,9 @@ check-specialize: all           # partial evaluation: residual programs, limits,
 
 check-host: all                # calling C and being called by it
 	tests/host/run.sh
+
+check-low: all                 # procedures on words and memory
+	tests/low/run.sh
 
 check-cli: all                 # bin/tower: mistakes of all kinds must give helpful messages
 	tests/cli/run.sh

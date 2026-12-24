@@ -205,9 +205,9 @@
    (() void eof-object %dynamic)
    ((a) car cdr pair? null? fixnum? bignum? ratio? flonum? char? symbol? string? vector? procedure? record?
         fixnum->flonum flonum->fixnum flsqrt flfloor flonum-high flonum-low
-        char->integer integer->char string-length string-hash vector-length
+        char->integer integer->char string-length vector-length
         symbol-value symbol-bound? symbol-name symbol-hash %set-dynamic!)
-   ((a b) cons set-car! set-cdr! eq? string=? + - * / = < > <= >= quotient remainder
+   ((a b) cons set-car! set-cdr! eq? + - * / = < > <= >= quotient remainder
           bitwise-and bitwise-or bitwise-xor shift-left shift-right wrap+ wrap- wrap*
           make-flonum byte-ref vector-ref set-symbol-value! %record? %record-ref)
    ((a b c) byte-set! vector-set! %record-set!)))
@@ -224,6 +224,7 @@
         ((eq? op 'vector) (lambda (e) (%list->vector (%values args e))))
         ((eq? op '%record) (lambda (e) (apply %record (%values args e))))
         ((table-ref %added-primitives op #f) => (lambda (generator) (apply generator args)))
+        ((symbol-bound? op) (%gen-global-call op args))      ; made with define-primitive: also a procedure
         (else (error "eval-core: unknown primitive:" op))))
 
 ;;; ---------------------------------------------------------------- For debuggers
