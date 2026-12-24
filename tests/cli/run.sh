@@ -63,7 +63,7 @@ program ends.scm <<'END'
 END
 tower ends.scm -o ends || failed=$((failed + 1))
 ends() {                                # status how text end1
-    rm -f end?; try "$1" "$3" ./ends "$2"
+    rm -f end[1-4]; try "$1" "$3" ./ends "$2"
     [ "$(cat end1),$(cat end3),$(cat end4)" = "$4,all of it,all of it" ] || { failed=$((failed + 1)); echo "FAILED: files at the end, $2"; }
 }
 ends 0 normally ''          'all of it'
@@ -73,8 +73,17 @@ ends 0 thread   ''          'all of it'
 ends 70 error   'it failed' 'all of it'
 if [ -c /dev/full ]; then
     ends 70 full 'cannot write file: "/dev/full" (No space left on device)' 'all of it'
-    rm -f end?; ./ends stdout >/dev/full 2>&1; [ "$(cat end1)" = 'all of it' ] || { failed=$((failed + 1)); echo "FAILED: files after an error of stdout"; }
+    rm -f end[1-4]; ./ends stdout >/dev/full 2>&1; [ "$(cat end1)" = 'all of it' ] || { failed=$((failed + 1)); echo "FAILED: files after an error of stdout"; }
 fi
+program ends7.scm <<'END'
+(import (scheme base) (scheme file))
+(write-string "all of it" (open-output-file "end1"))
+(error "it failed")
+END
+try 70 'it failed' tower run ends7.scm
+try 0 'all of it' cat end1
+tower ends7.scm -o ends7; rm -f end1; ./ends7 2>/dev/null
+try 0 'all of it' cat end1
 
 # Where a program is, however it is started
 mkdir -p there
@@ -157,7 +166,8 @@ if [ -c /dev/full ]; then
 fi
 
 if [ -c /dev/full ]; then
-    tower run "$here/ports.scm" >out 2>&1
+    # The last two lines: what the thread wrote cannot be flushed at the end.
+    { tower run "$here/ports.scm"; echo "status $?"; } 2>&1 | sed -E 's/(lib\/[a-z]*\.scm):[0-9]+/\1:N/' >out
     diff - out <<'END' && number=$((number + 1)) || { failed=$((failed + 1)); echo "FAILED: ports.scm"; }
 write-string: bad argument: 5
 write-char: bad argument: "a"
@@ -168,6 +178,9 @@ it failed
 and went on
 cannot write file: "/dev/full" (No space left on device)
 others can use it
+error: cannot write file: "/dev/full" (No space left on device)
+  0 in exit (lib/output.scm:N): code = (0), _ = #<output-port /dev/full>
+status 70
 END
 fi
 

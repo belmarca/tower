@@ -2,7 +2,7 @@
 ;;
 ;;   clean       inline join points used once, unroll loops that never loop,
 ;;               do the first iteration of some loops separately
-;;   specialize  infer types along every path, drop checks that cannot fail
+;;   specialize-types  infer types along every path, drop checks that cannot fail
 ;;   sweep       drop operations whose result is not used
 
 ;; ---- 1. Clean ----------------------------------------------------------------------------
@@ -371,23 +371,23 @@
       ((tail) (list 'tail (s (cadr t)) (map a (caddr t))))
       (else (cons (car t) (map a (cdr t)))))))
 
-(define (specialize t)
+(define (specialize-types t)
   (case (car t)
     ((let) (let ((s (specialize-op (caddr t))))
              (define-type! (cadr t) result-type)
              (if (cadr t) (set-var-value! (cadr t) s))
-             (list 'let (cadr t) s (specialize (cadddr t)))))
-    ((do) (let ((s (specialize-op (cadr t)))) (list 'do s (specialize (caddr t)))))
+             (list 'let (cadr t) s (specialize-types (cadddr t)))))
+    ((do) (let ((s (specialize-op (cadr t)))) (list 'do s (specialize-types (caddr t)))))
     ((call)
      (match t
        ((_ v f args rest)
         (let ((op (arithmetic-call f)))
-          (cond ((and op (on-flonums-only? args)) (specialize (list 'let v (cons op args) rest)))
+          (cond ((and op (on-flonums-only? args)) (specialize-types (list 'let v (cons op args) rest)))
                 (else (define-type! v (if (flonum-call? f args) 'flo 'any))
-                      (list 'call v f args (specialize rest))))))))
+                      (list 'call v f args (specialize-types rest))))))))
     ((if)
      (let ((s (specialize-op (tested (cadr t)))))
-       (cond ((and (pair? s) (eq? (car s) 'quote)) (specialize (if (cadr s) (caddr t) (cadddr t))))
+       (cond ((and (pair? s) (eq? (car s) 'quote)) (specialize-types (if (cadr s) (caddr t) (cadddr t))))
              (else
               (let ((mark trail))
                 (if (pair? s)
@@ -395,15 +395,15 @@
                       (cond (test (learn! (cadr s) (cdr test)))
                             ((fixnum-test? (car s)) (learn! (cadr s) 'fix) (learn! (caddr s) 'fix))
                             ((eq? (car s) '%record?) (learn! (cadr s) (or (descriptor (caddr s)) 'record))))))
-                (let ((a (specialize (caddr t))))
+                (let ((a (specialize-types (caddr t))))
                   (undo-to! mark)
-                  (let ((b (specialize (cadddr t))))
+                  (let ((b (specialize-types (cadddr t))))
                     (undo-to! mark)
                     (list 'if s a b))))))))
     ((goto)                              ; (label-info l) is (types), or (types facts mark) for a join
      (let* ((info (label-info (cadr t))) (types (map type-join (car info) (map type-of (cddr t)))))
        (cond ((and (pair? (cdr info)) (cadddr info) (any (lambda (a) (eq? (type-of a) 'flo)) (cddr t)))
-              (specialize (cons 'goto (cons (cadddr info) (cddr t)))))       ; to the version for flonums
+              (specialize-types (cons 'goto (cons (cadddr info) (cddr t)))))       ; to the version for flonums
              (else
               (set-label-info! (cadr t)
                 (if (null? (cdr info)) (list types)
@@ -419,10 +419,10 @@
             (undo-to! mark)
             (for-each (lambda (p type) (define-type! p (or type 'any))) params (car (label-info j)))
             (for-each (lambda (f) (learn! (car f) (cdr f))) (or (cadr (label-info j)) '()))
-            (specialize after))
+            (specialize-types after))
           (if f (set-label-info! f (list (map (lambda (p) #f) params) #f trail #f)))
           (set-label-info! j (list (map (lambda (p) #f) params) #f trail f))
-          (let ((body (specialize body)))
+          (let ((body (specialize-types body)))
             (cond ((not (and f (reached? f))) (list 'join j params (after-join j params after) body))
                   ((not (reached? j)) (list 'join f params (after-join f params after) body))
                   (else
@@ -438,12 +438,14 @@
     ((loop)
      (match t
        ((_ l params inits body)
-        ;; Assume the types of the initial values; widen until the jumps back agree.
-        (let try ((types (map type-of inits)) (budget split-budget))
+        ;; Assume the types of the initial values; widen until the jumps back agree. An inner
+        ;; loop starts with what it found the last time: else n nested loops take 2^n attempts.
+        (let try ((types (if (label-info l) (map type-join (car (label-info l)) (map type-of inits)) (map type-of inits)))
+                  (budget split-budget))
           (set! split-budget budget)
           (for-each define-type! params types)
           (set-label-info! l (list types))
-          (let* ((mark trail) (new (specialize body)))
+          (let* ((mark trail) (new (specialize-types body)))
             (undo-to! mark)
             (let ((found (car (label-info l))))
               (if (every-pair? eq? found types)
@@ -519,7 +521,7 @@
        (set! trail '())
        (set! split-budget (if (mentions-flonums? body) split-limit 0))
        (for-each (lambda (p) (define-type! p 'any)) params)
-       (let ((body (specialize body)))
+       (let ((body (specialize-types body)))
          (undo-to! '())                   ; that a global is bound holds on these paths only
          (let ((body (sweep body)))
            (list 'proc label params rest? nfree body

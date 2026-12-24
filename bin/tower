@@ -7,6 +7,7 @@
 #     tower prog.scm -o prog -g     with debugging symbols and sanitizers
 #     tower prog.scm -c -o prog.c   stop at the C code; without -o, print it
 #     tower prog.c   -o prog        start from the C code
+#     tower prog.scm -o prog --explain   what became of each (specialized ...)
 #     tower --r7rs prog.scm -o prog an R7RS program; implied if one of its lines
 #                                   starts with (import or (define-library
 #     tower run prog.scm arg ...    compile and run at once, without an executable;
@@ -28,7 +29,7 @@
 set -e
 root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
-optimize=${OPT:--O2} output= only_c= input= debug= link= define= r7rs= separate=
+optimize=${OPT:--O2} output= explain= only_c= input= debug= link= define= r7rs= separate=
 
 fail() { echo "tower: $*" >&2; exit 64; }
 is_r7rs() { grep -q '^(import[ (]\|^(define-library ' "$1"; }
@@ -85,6 +86,7 @@ while [ $# -gt 0 ]; do
             output=$2; shift ;;
         -g) debug=1 optimize="-O1 -g -fsanitize=address,undefined" ;;
         -c) only_c=1 ;;
+        --explain) explain=--explain ;;
         -s) separate=1 ;;
         -[ID]*) define="$define $1" ;;
         -[lL]*|*.o|*.a|*.so) link="$link $1" ;;
@@ -110,7 +112,7 @@ esac
 [ -z "$r7rs" ] || compiler=$root/build/tower-r7rs
 if [ -n "$only_c" ]; then
     check_built
-    exec "$compiler" "$input" --library "$root/lib/" ${output:+-o "$output"}
+    exec "$compiler" "$input" --library "$root/lib/" $explain ${output:+-o "$output"}
 fi
 
 output=${output:-a.out}
@@ -119,7 +121,7 @@ case $input in *.c) [ -z "$separate" ] || fail "-s is for programs, not for C" ;
 
 if [ -n "$separate" ]; then             # the compiler links, and calls us with --archive
     export OPT="$optimize" LIBRARY_CFLAGS="$CFLAGS" CFLAGS="$CFLAGS$define" LINK="$link $LDFLAGS" TOWER="$0" TOWER_COMPILER="$compiler"
-    exec "$compiler" --library "$root/lib/" --separate "$input" "$output"
+    exec "$compiler" --library "$root/lib/" $explain --separate "$input" "$output"
 fi
 
 temporary=$(mktemp -d); trap 'rm -rf "$temporary"' EXIT
@@ -128,7 +130,7 @@ case $input in
     *.c) c=$input ;;
     *)   c=$temporary/program.c
          [ -z "$debug" ] || c=$output.tower.c       # for the debugger
-         "$compiler" "$input" --library "$root/lib/" -o "$c" ;;
+         "$compiler" "$input" --library "$root/lib/" $explain -o "$c" ;;
 esac
 
 parts=$(sed -n '1s/^.*PARTS=\([0-9]*\).*/\1/p' "$c")
