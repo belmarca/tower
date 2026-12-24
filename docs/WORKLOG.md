@@ -66,3 +66,4 @@ Newest entries at the bottom. Times are local (EST).
 - 04:45 DONE (lead) the generated C is indented by its real depth.
 - 04:46 START (lead) ',ir name' and ',c name' in the REPL: see what the compiler makes of a procedure; and pretty-print in the library.
 - 04:53 DONE (lead) ',ir name', ',c name' and pretty-print; tested by reading back 1000 random data.
+- 04:53 START (lead) merging R7RS-small.
