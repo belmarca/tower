@@ -146,9 +146,12 @@
 ;; ---- Operations --------------------------------------------------------------------------------
 
 (define this-info "")                    ; C expression for the description of this procedure
+(define this-description #f)             ; the same, as data
+(define next-call-line #f)               ; what %line said, or #f
+(define blamed "")                       ; the same, or what %blame! put in its place
 
 (define (trap-c op a b)
-  (string-append "TRAP(" this-info ", " op ", " a ", " b ")"))
+  (string-append "TRAP(" blamed ", " op ", " a ", " b ")"))
 
 ;; Fixed templates: $1 $2 $3 are the operands as words, #1 #2 as doubles.
 (define op-templates
@@ -163,7 +166,7 @@
         (fixnum? t #f "IS_FIXNUM($1)") (flonum? t #f "IS_FLONUM($1)") (char? t #f "IS_CHAR($1)")
         (symbol? t #f "IS_SYMBOL($1)") (string? t #f "IS_STRING($1)") (vector? t #f "IS_VECTOR($1)")
         (procedure? t #f "IS_CLOSURE($1)") (record? t #f "IS_RECORD($1)")
-        (quotient w "BOTH_FIXNUMS($1, $2) && $2 != 0" "FIX_QUOTIENT($1, $2)")
+        (quotient w "BOTH_FIXNUMS($1, $2) && $2 != 0 && !QUOTIENT_OVERFLOWS($1, $2)" "FIX_QUOTIENT($1, $2)")
         (remainder w "BOTH_FIXNUMS($1, $2) && $2 != 0" "FIX_REMAINDER($1, $2)")
         (bitwise-and w "BOTH_FIXNUMS($1, $2)" "$1 & $2") (%fxand w #f "$1 & $2")
         (bitwise-or w "BOTH_FIXNUMS($1, $2)" "$1 | $2") (%fxor w #f "$1 | $2")
@@ -206,6 +209,7 @@
         (%thread w #f "vm.thread") (%set-thread! n #f "__atomic_store_n(&vm.thread, $1, __ATOMIC_RELAXED)")
         (%record-cas! t #f "RECORD_CAS($1, UNFIX($2), $3, $4)")
         (%dynamic w #f "vm.dynamic") (%set-dynamic! n #f "vm.dynamic = $1")
+        (%note-caller! n #f "NOTE_CALLER($1)")
         (cell-ref w #f "CELL_VALUE($1)") (cell-set! n #f "STORE(CELL_VALUE($1), $2)")
         (self w #f "self")
 
@@ -252,6 +256,10 @@
       (else (closing (+ i 1) depth))))
   (if (and (char=? (string-ref text 0) #\() (= (closing 0 0) end)) (substring text 1 end) text))
 
+;; By zero, or too large?
+(define (blame-division-c op a b)
+  (string-append "QUOTIENT_OVERFLOWS(" (atom-c a) ", " (atom-c b) ") ? " (constant-c 'overflow) " : " (constant-c op)))
+
 ;; The operation as the program knows it, for error messages.
 (define (blame-c op args)
   (case op
@@ -259,6 +267,7 @@
     ((%byte-ref) (constant-c 'byte-ref))
     ((%vector-set!) (constant-c 'vector-set!))
     ((%byte-set!) (constant-c 'byte-set!))
+    ((quotient) (blame-division-c op (car args) (cadr args)))
     ((symbol-value)
      (string-append "IS_SYMBOL(" (atom-c (car args)) ") ? " (constant-c 'unbound) " : " (constant-c op)))
     (else (constant-c op))))
@@ -279,8 +288,10 @@
       (trap-c (or kind (constant-c '-)) (atom-c b) "FALSE")
       (trap-c (or kind (constant-c op)) (atom-c a) (atom-c b))))
 (define (arithmetic-trap op a b)
-  (failed-arithmetic-c (string-append "BLAME(" (constant-c (if (eq? op '%negate) '- op)) ", "
-                                      (constant-c (if (eq? op '/) op 'overflow)) ", " (atom-c a) ", " (atom-c b) ")")
+  (failed-arithmetic-c (if (eq? op '/)
+                           (blame-division-c op a b)
+                           (string-append "BLAME(" (constant-c (if (eq? op '%negate) '- op)) ", "
+                                          (constant-c 'overflow) ", " (atom-c a) ", " (atom-c b) ")"))
                        op a b))
 
 ;; An operand of arithmetic on doubles, as a C expression. If its type is not
@@ -413,8 +424,9 @@
 (define inline-labels '())               ; ((label . used?) ...): C labels in the current function
 
 (define debug-entries '())               ; rows of code_table: (name info saved)
-(define (add-debug-entry! name vars)
-  (set! debug-entries (cons (list name this-info (word-c (image-constant! c-image (map var-name vars)))) debug-entries)))
+(define (add-debug-entry! name vars line)
+  (define info (if line (word-c (image-constant! c-image (vector-append this-description (vector line)))) this-info))
+  (set! debug-entries (cons (list name info (word-c (image-constant! c-image (map var-name vars)))) debug-entries)))
 
 (define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
 
@@ -476,6 +488,7 @@
                  (case (car s)
                    ((cons cell) 2)
                    ((closure vector %record) (length s))
+                   ((%note-caller!) 2)
                    (else (if (op-flag? (car s) 'alloc) (result) 0)))))))
 
 ;; A flonum held as a C double becomes a word again where it is stored or
@@ -528,17 +541,18 @@
           ((name kind vars body)
            (set! declarations (cons name declarations))
            (emit "\nSEGMENT(" name ") {\n")
+           (set! blamed this-info)
            (case kind
              ((entry tested-entry)
               (enter-with vars)
               (let ((cost (segment-cost body)))
                 (set-extra-space! cost)
-                (if (or (> cost 0) (eq? kind 'tested-entry)) (emit-entry-poll name vars)))
+                (if (or (> cost 0) (eq? kind 'tested-entry)) (emit-entry-poll name vars #f)))
               (emit-tail body))
              ((loop)                     ; body: (label params . code)
               (enter-with vars)
               (set-extra-space! (segment-cost (cddr body)))
-              (emit-entry-poll name vars)
+              (emit-entry-poll name vars (label-line (car body)))
               (emit-loop-body (car body) (cadr body) (cddr body)))
              ((return)                   ; vars: (result . saved)
               (if (car vars)
@@ -560,8 +574,8 @@
 
 ;; If the test fails, the variables are saved in a frame (rt_retry in control.c):
 ;; name them, for debuggers.
-(define (emit-entry-poll name vars)
-  (add-debug-entry! name vars)
+(define (emit-entry-poll name vars line)
+  (add-debug-entry! name vars line)
   (if (= extra-space 0)
       (emit "    POLL(" name ", " (length vars) ");\n")
       (emit "    POLL_MORE(" name ", " (length vars) ", " extra-space ");\n")))
@@ -589,7 +603,16 @@
 (define (emit-tail t)
   (case (car t)
     ((let) (if (not (and low-level? (becomes-expression? t))) (emit-op (cadr t) (caddr t))) (emit-tail (cadddr t)))
-    ((do) (emit-op #f (cadr t)) (emit-tail (caddr t)))
+    ((do)
+     (cond ((eq? (car (cadr t)) '%blame!)  ; until the end of the segment, or of this branch
+            (let ((before blamed))
+              (set! blamed (atom-c (cadr (cadr t))))
+              (emit-tail (caddr t))
+              (set! blamed before)))
+           ((eq? (car (cadr t)) '%line)
+            (let ((where (cadr (cadr t)))) (set! next-call-line (and (constant? where) (cadr where))))
+            (emit-tail (caddr t)))
+           (else (emit-op #f (cadr t)) (emit-tail (caddr t)))))
     ((return) (if low-level? (emit-low-return (cadr t)) (emit "    RETURN(" (atom-c (cadr t)) ");\n")))
     ((if)
      (let loop ((t t) (start "    if ("))
@@ -695,8 +718,9 @@
     (if (not known)
         (begin
           (set! return-points (cons (cons t back) return-points))
-          (add-debug-entry! back live)
+          (add-debug-entry! back live next-call-line)
           (request-segment! back 'return (cons (cadr t) live) (list-ref t 4))))
+    (set! next-call-line #f)
     (let ((values (map atom-c live)))    ; flonums may be boxed: before moving sp
       (emit "    FRAME(" (length live) ", " back ");")
       (let loop ((l values) (i 1))
@@ -802,10 +826,10 @@
     ((_ label params rest? nfree body info)
      (let ((name (procedure-name label)))
        (set! this-procedure name)
-       (set! this-info (word-c (image-constant! c-image
-                                 (vector (or (car info) 'lambda) (cadr info) (caddr info)
-                                         (car (cadddr info))      ; position
-                                         (and include-source? (cdr (cadddr info)))))))
+       (set! this-description (vector (or (car info) 'lambda) (cadr info) (caddr info)
+                                      (car (cadddr info))         ; position
+                                      (and include-source? (cdr (cadddr info)))))
+       (set! this-info (word-c (image-constant! c-image this-description)))
        (set! return-points '())
        (set! label-segments '())
        (set! label-code '())
@@ -851,7 +875,6 @@
   (set! declarations '()) (set! debug-entries '()) (set! part-count 1) (set! segment-count 0)
   (set! constant-words '()))
 
-;; module?: make code to be loaded into a running program (runtime/c/module.c).
 ;; Indent the code of the procedures by the depth of its braces, so that nobody who
 ;; emits a line has to know how deep it is. Only the ends of a line count: one that
 ;; starts with } closes a block, one that ends with { opens one. Labels stand out by
@@ -874,8 +897,11 @@
                        (substring code from stop) "\n")
                  (loop (+ stop 1) (if (byte-is? (- stop 1) #\{) (+ depth 1) depth)))))))))
 
-(define (generate-c program out . module?)
-  (define for-module? (and (pair? module?) (car module?)))
+;; linkage: nothing for a whole program. For code that is linked to a system with the
+;; library (runtime/c/module.c): the name of this module; or if it is a program,
+;; the list of the names of modules it needs, in the order in which they run.
+(define (generate-c program out . linkage)
+  (define for-module? (pair? linkage))
   (reset-backend!)
   (if for-module? (set! part-size 1000000000))
   (set! c-image (new-image (cadr program)))
@@ -929,7 +955,26 @@
       (emit "    0};\nconst long symbols_size = " (table-count (image-symbols c-image)) ";\n"))
     (emit "\nconst struct code_info code_table[] = {\n")
     (for-each (lambda (e) (emit "    {" (car e) ", " (cadr e) ", " (caddr e) "},\n")) (reverse debug-entries))
-    (emit "    {0, 0, 0}};\nconst long code_table_size = " (length debug-entries) ";\n" (if for-module? "MODULE;\n" "") "#endif\n"
+    (emit "    {0, 0, 0}};\nconst long code_table_size = " (length debug-entries) ";\n" (if for-module? (module-table-c (car linkage)) "") "#endif\n"
           "\n#if IN_PART(1)\n")
     (emit-indented code)
     (if (= part-count 1) (emit "\n#endif\n"))))
+
+(define (module-table-c linkage)
+  (define (name module) (string-append "module_" (exact-c-name module)))
+  (if (symbol? linkage)
+      (string-append "MODULE(" (name linkage)
+                     (if (host-code-used?)
+                         (string-append ", &first_host_type, " (number->string host-type-count)
+                                        ", &first_host_export, " (number->string host-export-count))
+                         "")
+                     ");\n")
+      (string-append (string-append* (map (lambda (m) (string-append "extern struct module " (name m) ";\n")) linkage))
+                     "static MODULE(this_module);\nLINKED_MODULES("
+                     (commas (map (lambda (n) (string-append "&" n)) (append (map name linkage) '("this_module")))) ");\n")))
+
+;; Unlike c-name, never the same for different symbols.
+(define (exact-c-name symbol)
+  (string-append*
+   (map (lambda (c) (if (or (char-alphabetic? c) (char-numeric? c)) (string c) (string-append "_" (hex (char->integer c) 2) "_")))
+        (string->list (symbol->string symbol)))))

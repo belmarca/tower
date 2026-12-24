@@ -1,0 +1,11 @@
+;; Backtraces, and what procedures know about themselves, across modules.
+(use "tree.scm")
+(define (depth-of x) (+ 1 (depth x)))
+(define (show f) (print (procedure-name f) " " (procedure-parameters f) " " f))
+(show fold-tree)
+(show depth)
+(show depth-of)
+(print (try (lambda () (fold-tree max 'none)) condition->string))
+(print (depth-of (make-node (make-node #f 1 #f) 2 #f)))
+(print (command-line))
+(depth-of (make-node (make-node 'leaf 1 #f) 2 #f))

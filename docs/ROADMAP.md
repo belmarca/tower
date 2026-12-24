@@ -24,23 +24,23 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] What are the named threads doing? Also shown when there is a deadlock
 - [x] Interrupt a thread, raise an error in it, end it (`thread-interrupt!`, `thread-raise!`); control-C
       and deadlocks reach the main thread while it waits
-- [ ] The same without losing a mutex or value that was on its way to the thread; for threads
-      that wait inside a callback
 
 ## 3. Introspection
 - [x] Backtraces with variable values, `describe`, source and position of procedures
 - [x] REPL (`bin/tower` alone), nested levels on error, expressions in the context of any
       frame, continue with a replacement value
-- [ ] Interpreted procedures whose last operation is a primitive are missing in backtraces
+- [x] Backtraces show interpreted procedures wherever the error is, with all variables; tail calls stay proper
 - [x] The same for native programs: `tower debug prog.scm` starts the REPL when it fails
 - [x] Interrupt a running program (control-C), look at the variables of the loop it is in, go on
 - [x] A sampling profiler, `tower profile prog.scm`, with the same mechanism
-- [ ] The debugger for R7RS programs; the profiler by line, and as a flame graph
-- [ ] Trace and advise procedures; breakpoints
+- [x] The profiler by line, as stacks for flame graphs, and in the REPL (`,profile`)
+- [ ] The debugger for R7RS programs; there the profiler knows the lines of procedures and loops, not of calls
+- [x] Trace and advise procedures (`,trace name`, `advise`)
+- [x] Breakpoints at procedures and lines, going on step by step (`,break`, `,step`, `,next`)
 - [x] Native compilation inside the REPL (`,compile`): shared objects loaded into the running system
-- [ ] ... done automatically, in the background, for procedures that are used a lot
+- [~] ... done automatically, in the background, for procedures that are used a lot
 - [x] `tower run prog.scm`: compile only the program, load it next to the compiled library (0.1 s for a small one)
-- [ ] Modules: compile files separately, with the same mechanism (runtime/c/module.c)
+- [x] Modules: compile files separately, with the same mechanism (docs/MODULES.md); executables with a library compiled once
 - [x] Look at what the compiler makes of a procedure, from the REPL: `,ir name`, `,c name`
 
 ## 4. Host interface (FFI)
@@ -56,7 +56,10 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Threads for R7RS programs: `(tower threads)`
 - [x] Flonum arithmetic in line, and in registers where possible
 - [ ] A REPL
-- [ ] Compile the run-time library once, not with each program
+- [x] Compile the run-time library once, not with each program: `tower -s`
+- [ ] Compile `define-library` files separately, as modules. Idea: do not write their hygienic macros to the interface,
+      but expand an imported library again from its source, which gives exports, macros and what can be inlined; only
+      optimizing and generating code happens once. The commands in src/run.scm need the front end as a parameter.
 
 ## 6. Quality
 - [~] Benchmarks against C (and Gambit), results in `bench/RESULTS.md`
@@ -66,7 +69,14 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] A checker for the IR (src/ir-check.scm), always on
 
 ## Experiments to try
-- [ ] Generational GC
+- [~] Generational GC (branch generations)
+- [~] Partial evaluation: compilers from interpreters (branch specialize)
+- [~] Threads that move between processes; heap images (branch mobile)
+- [~] All schedules of a threaded program, up to a number of switches; replay, and step backwards
+      (branch replay). It has found three bugs in `thread-interrupt!` that no stress test showed
+- [~] Types of fields and parameters over a whole program (branch field-types: done, to be decided)
+- [~] Cheaper calls and returns: `fib` takes 5 times as long as in C (branch calls)
+- [~] Exact integers without limit in the core language (branch numbers)
 - [~] A low level in the same syntax: words, addresses, memory layouts (`define-primitive`, docs/LOWLEVEL.md). A
       prototype: strings and symbols use it. To decide: does more of the runtime move there?
 

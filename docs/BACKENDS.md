@@ -13,17 +13,20 @@ not: `live.scm` (which variables does each call have to save?) and `image.scm`
 
 ## What a target provides
 
-**1. A code generator**, `src/backend-X.scm`: a procedure `(generate-X program port)`,
+**1. A code generator**, `src/backend-X.scm`: a procedure `(generate-X program port . linkage)`,
 where `program` is what `compile-file` returns. It walks each procedure body, which
 is made of eight kinds of tail expressions, a dozen simple operations, and the
-primitives of `src/prims.scm`. `main.scm` chooses the generator.
+primitives of `src/prims.scm`. `main.scm` chooses the generator. For modules
+([MODULES.md](MODULES.md)), the last argument says what else there is: none, the program is complete;
+a symbol, this is the module of that name; a list, the program needs these modules. In both cases
+global variables not defined here are found by name.
 
 **2. A runtime**, `runtime/X/`, with:
 
 | | in C |
 |---|---|
 | the procedures in the table `runtime-procedures` (`src/prims.scm`): strings, files, `apply`, `call/cc`... | `system.c`, `control.c` |
-| the operations on threads: `%suspend`, `%schedule`, `%ready!`, `%yield`, `%sleep-until` | `scheduler.c` |
+| the operations on threads: `%suspend`, `%schedule`, `%ready!`, `%yield`, `%sleep-until`, `%cancel-sleep`, `%wait-for-fd`, `%cancel-wait-for-fd` | `scheduler.c`, `poll.c` |
 | memory | `heap.c` |
 | `%closure-parts` and `%stack-frame`, for debuggers. A minimal version answers "unknown" | `inspect.c` |
 
@@ -34,7 +37,8 @@ The contract for primitives, in particular what each does with wrong arguments (
 needs 150 lines for them. A target without words in memory leaves them out and provides `string=?`, `string-hash` and
 `string-copy!` itself, as the seed does, in place of `lib/low.scm`.
 
-**4. A driver**: `bin/tower` knows how to turn the output into something that runs.
+**4. A driver**: `bin/tower` knows how to turn the output into something that runs; `src/run.scm`
+does it for modules. The interfaces of modules contain nothing about the target.
 
 ## What to think about first
 

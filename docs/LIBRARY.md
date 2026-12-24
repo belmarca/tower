@@ -156,7 +156,9 @@ The port is always optional and defaults to `(current-output)`, initially `stdou
     (exit [status])                       flush stdout and stderr, then exit
 
 Files and `stdout` are buffered: a program must end with `exit`, or close its files. `stderr` is flushed by each
-operation. Ports are not locked: threads that share one must see to it themselves.
+operation. What one call writes stays together, also if several threads write to one port. A thread started inside
+`with-output-to-string` writes to that string too, but only what it has written before the end is there: join it first.
+Input ports are not locked: threads that share one must see to it themselves.
 
 `write` output reads back as equal data, except for symbols that contain delimiters or look like numbers, uninterned
 symbols, procedures and records. Records are shown as `#<point x: 1 y: 2>`, with limits on what is inside, since they are
@@ -184,7 +186,10 @@ byte up to `ff`, and from `100` on the UTF-8 encoding of a character.
 ## Evaluator
 
 `(eval-core x)`: the value of a core language expression, as produced by `src/expand.scm`. Local variables are records,
-one for each binding. Procedures made by it are ordinary procedures, with proper tail calls.
+one for each binding. Procedures made by it are ordinary procedures, with proper tail calls. Backtraces show all their variables, also
+those of `let`, internal definitions, and the procedures around them. When a procedure of the library was called in tail
+position, the caller is shown too (only the last one, if there were several such calls in a row: this takes no more
+space than one).
 
 ## Threads
 
@@ -199,6 +204,7 @@ Green threads, spread over all cores. How they work: [RUNTIME.md](RUNTIME.md).
     (parallel-map f l)
 
     (new-mutex)  (mutex-lock! m)  (mutex-unlock! m)
+    (mutex-owner m)            the thread that holds it, or #f
     (with-mutex m body ...)    macro; unlocks also if body raises
     (new-waiting-room)         a condition variable
     (wait-in! room mutex)  (notify-one! room)  (notify-all! room)
@@ -214,8 +220,8 @@ Green threads, spread over all cores. How they work: [RUNTIME.md](RUNTIME.md).
       ((timeout seconds) e ...)     when nothing was possible for so long
       (else e ...))                 when nothing is possible now
 
-    (wait-for-input fd)        let others run until there is something to read;
-    (wait-for-output fd)       for host code: ports do this by themselves
+    (wait-for-input fd [seconds])   let others run until there is something to read;
+    (wait-for-output fd [seconds])  for host code: ports do this by themselves
 
     (thread-interrupt! t f)    make t call (f) now, whatever it is doing, then go on; #f if it has ended
     (thread-raise! t x)        raise x in t: ends it, unless it handles x
@@ -223,14 +229,17 @@ Green threads, spread over all cores. How they work: [RUNTIME.md](RUNTIME.md).
     (show-threads)             what the threads with a name are doing, with their frames
     (named-threads)  (thread-frames t)
 
+`wait-for-input` returns `#f` if so many seconds have passed, else `#t`: then try to read. Rarely, there is nothing
+after all, so wait again if the system says so (`EAGAIN`), as `retry` in `examples/http.scm` does.
+
 A program ends when its main thread does. If all threads wait for each other, the
 main thread gets an error of kind `deadlock`, at the place where it waits, after a report
 of what each other thread with a name is waiting for. `TOWER_CORES=n` limits the number of
 cores used.
 
 An interruption can come at any moment, like a signal in C, also on top of another one:
-`f` should not take a mutex that `t` may be holding. And if `f` does not return, a mutex or
-a value that was on its way to `t` is lost.
+`f` should not take a mutex that `t` may be holding. (Printing is safe: a thread that is writing to a port finishes
+that first.) If `f` raises an error, `with-mutex` releases what it has; after `mutex-lock!` alone, that is up to you.
 
 ## Looking inside
 
@@ -243,6 +252,29 @@ a value that was on its way to `t` is lost.
     (procedure-captured f)     ((name . value) ...): the variables it closed over
     (continuation-frames k)    list of frames, for a k made by call/cc
     (frame-name f)  (frame-position f)  (frame-variables f)
+
+    (trace f ...)              show calls and results from now on; returns the names of all traced procedures
+    (untrace f ...)            stop it; for all without arguments
+    (advise f g)               calls (f x ...) become (g next x ...), where next is what f was; g can look at
+                               arguments and result, change them, call next or not
+    (unadvise f)               undo that. There can be several, the last one gets the call first
+
+    > (define (fact n) (if (= n 0) 1 (* n (fact (- n 1)))))
+    > (trace 'fact)
+    > (fact 2)
+    (fact 2)
+    | (fact 1)
+    | | (fact 0)
+    | | = 1
+    | = 1
+    = 2
+    > (advise 'fact (lambda (fact n) (if (< n 0) (error "negative:" n) (fact n))))
+
+`f` is the name of a global procedure, or its value. Each thread has an indentation of its own, and
+if it is not the main thread, its name or a number in front. A traced procedure does not make
+proper tail calls, since its result has yet to be shown; one with advice does, if `g` does.
+
+Which calls are seen, and what can be done with the REPL and `tower debug`: [DEBUGGING.md](DEBUGGING.md).
 
 A frame shows the variables that are still needed after the call returns: the
 others are gone, in compiled code. All this information is in tables that running

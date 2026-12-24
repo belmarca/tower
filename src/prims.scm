@@ -70,13 +70,15 @@
     (%record-ref 2 any pure) (%record-set! 3 none)
     (void 0 any pure) (eof-object 0 any pure)
     (%dynamic 0 any fails) (%set-dynamic! 1 none)
+    (%blame! 1 none) (%note-caller! 1 none)                  ; for debuggers: see lib/eval.scm
+    (%line 1 none)                       ; the call that follows is here: see src/expand.scm
     (%thread 0 any fails) (%set-thread! 1 none) (%record-cas! 4 bool test fails)))
 
 ;; Procedures provided by the target's runtime: (name number-of-arguments).
 (define runtime-procedures
   '((make-vector 2) (%make-record 2) (make-string 2)
     (string->symbol 1) (make-symbol 1) (apply 2) (call/cc 1)
-    (%suspend 1) (%schedule 0) (%on-stack 2) (%poke 1) (%ready! 1) (%yield 0) (%sleep-until 2) (%cancel-sleep 1) (%wait-for-fd 3) (%core-count 0)
+    (%suspend 1) (%schedule 0) (%poke 1) (%ready! 1) (%yield 0) (%sleep-until 2) (%cancel-sleep 1) (%wait-for-fd 4) (%cancel-wait-for-fd 2) (%core-count 0)
     (%read 4) (%write 4) (%open 2) (%close 1) (%exit 1) (%clock 0)
     (%stack-frame 2) (%closure-parts 1)
     (%load-module 1) (%run-command 1) (%temporary-directory 0) (command-line 0) (%on-signal 2)

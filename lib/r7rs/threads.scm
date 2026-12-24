@@ -35,12 +35,20 @@
 
 (define (r7:sleep seconds) (sleep (r7:inexact seconds)))
 
-;; Unlocks also when the thunk is left by an exception or a continuation.
+;; Unlocks also when the thunk is left by an exception or a continuation, and locks again
+;; when a continuation enters it again. An interruption may raise an exception anywhere in
+;; here: so we lock and unlock inside of dynamic-wind, and `after' looks at what is left to do.
 (define (%call-with-mutex m thunk)
-  (r7:dynamic-wind (lambda () (mutex-lock! m)) thunk (lambda () (mutex-unlock! m))))
+  (let ((entered #f))
+    (r7:dynamic-wind
+      (lambda () (if entered (%keep! m)))
+      (lambda ()
+        (mutex-lock! m)
+        (set! entered #t)
+        (let ((result (thunk))) (mutex-unlock! m) result))
+      (lambda () (%release! m)))))
 
 ;; The mutex is not ours while we wait. Whoever makes us leave from here, by an exception
-;; or a continuation, will find it locked, as `with-mutex' expects.
+;; or a continuation, will find it locked, as those inside of `with-mutex' expect.
 (define (r7:wait-in! room m)
-  (%with-binding 'winds (cons (vector (lambda () (mutex-unlock! m)) (lambda () (mutex-lock! m)) (%dynamic)) (%winds))
-    (lambda () (wait-in! room m))))
+  (r7:dynamic-wind (lambda () #f) (lambda () (%wait-in! room m)) (lambda () (%keep! m))))

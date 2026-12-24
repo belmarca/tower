@@ -130,6 +130,28 @@
            (thread-interrupt! t (lambda () (leave 'left)))
            (note (thread-join t)))))
        => '(out left))
+;; ... anywhere around a mutex, by many threads: nobody who has ended holds it
+(check (let ((m (new-mutex)) (room (new-waiting-room)) (started (new-channel 12)))
+         (define (body i)
+           (guard (e (#t e))
+             (channel-send! started i)
+             (let loop ()
+               (with-mutex m (thread-yield) (if (= 0 (modulo i 3)) (wait-in! room m)) (thread-yield))
+               (loop))))
+         (define (round n)
+           (let ((l (map (lambda (i) (spawn (lambda () (body i)))) (iota 12))))
+             (times 12 (lambda (i) (channel-receive! started)))
+             (times (modulo n 40) (lambda (i) (thread-yield)))
+             (for-each (lambda (t) (with-mutex m (notify-all! room)) (thread-raise! t 'enough) (if (odd? n) (thread-yield))) l)
+             (let ((results (map thread-join l))) (with-mutex m (if (equal? results (map (lambda (t) 'enough) l)) 0 1)))))
+         (sum (map round (iota 200))))
+       => 0)
+;; An error inside of with-mutex finds the mutex locked, also if it comes while waiting
+(check (let* ((m (new-mutex)) (room (new-waiting-room)) (c (new-channel))
+              (t (spawn (lambda () (with-mutex m (channel-send! c 'ready) (guard (e (#t (eq? (mutex-owner m) (current-thread)))) (wait-in! room m)))))))
+         (channel-receive! c) (with-mutex m 'it-waits) (thread-raise! t 'stop)
+         (list (thread-join t) (mutex-owner m)))
+       => '(#t #f))
 (check (thread-raise! (let ((t (spawn (lambda () 1)))) (thread-join t) t) 'late) => #f)
 
 ;; ---- Parameters and current ports

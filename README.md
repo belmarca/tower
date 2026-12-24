@@ -8,26 +8,32 @@ readable C, built from nothing but a C compiler.
     $ bin/tower                   # read, evaluate, print
     $ bin/tower run prog.scm      # compile and run, at once
     $ bin/tower prog.scm -o prog  # a native program
+    $ bin/tower -s prog.scm -o prog      # the same, compiling only what has changed
 
 - **Bootstraps from source.** `seed/seed.c`, a simple interpreter, runs the compiler
   on its own source. The result compiles itself again, and must produce the same
   bytes. No binary or generated file is in the repository.
+  `make reproduce` checks that every C compiler you have leads to the same bytes, in any directory.
 - **Fast programs.** Procedures become C functions that tail-call each other with
   everything in registers; floating point values that do not escape are plain
   doubles. Compared with C: [bench/](bench/README.md).
 - **Readable C.** The generated code is written with a small set of macros,
   explained in [runtime/c/word.h](runtime/c/word.h) and `vm.h`. See for yourself:
   `bin/tower -c prog.scm -o prog.c`.
-- **Green threads on all cores.** Starting one costs about 100 ns; a hundred
+- **Green threads on all cores.** Starting one and waiting for its end takes about 100 ns; a hundred
   thousand at once are no problem. Channels, mutexes, futures.
 - **Nothing is hidden.** Backtraces show the variables of optimized code. After an
   error, the REPL runs inside the failed computation: look at any frame, evaluate
   expressions there, or return a value and let it go on. The same for native programs:
   `bin/tower debug prog.scm`. There, control-C stops any loop, and shows its variables.
+  Traces, breakpoints, going on line by line: [DEBUGGING](docs/DEBUGGING.md).
 - **A profiler that costs nothing.** `bin/tower profile prog.scm` shows where the time goes,
-  in the same code that you would run without it.
+  by procedure and by line, in the same code that you would run without it; `-o file`
+  is for flame graphs. `,profile expression` in the REPL.
 - **Native code in the REPL.** `,compile` turns what you have defined into machine
   code in a fraction of a second, and loads it into the running system.
+- **Modules without build files.** Files that `(use "other.scm")` are compiled together, for the fastest code, or
+  separately, when they have changed; small procedures are inlined in either case ([docs/MODULES.md](docs/MODULES.md)).
 - **First-class continuations in constant time**, recursion limited by memory only,
   and a parallel garbage collector.
 - **Runs standard Scheme too.** R7RS-small, with hygienic macros and libraries, is a layer
@@ -58,7 +64,7 @@ readable C, built from nothing but a C compiler.
 | | |
 |---|---|
 | `seed/`      | the interpreter in C that starts everything |
-| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `low`, `live`, `backend-c`; the REPL |
+| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `low`, `live`, `backend-c`; modules; the REPL |
 | `lib/`       | the library, in the language itself |
 | `runtime/c/` | memory, continuations, threads, system calls |
 | `tests/`     | tests and fuzzers for each part |
@@ -70,12 +76,14 @@ readable C, built from nothing but a C compiler.
 
 - [LANGUAGE](docs/LANGUAGE.md): syntax, core forms, primitives, errors
 - [LIBRARY](docs/LIBRARY.md): what programs can use
+- [MODULES](docs/MODULES.md): programs in several files, compiled together or separately
 - [VALUES](docs/VALUES.md): how data is represented
 - [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target
 - [HOST](docs/HOST.md): calling C, and being called by it
 - [LOWLEVEL](docs/LOWLEVEL.md): words, addresses and memory, in the same language
 - [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads
 - [R7RS](docs/R7RS.md): standard Scheme programs, built on top: how, and what deviates
+- [DEBUGGING](docs/DEBUGGING.md): backtraces, traces, breakpoints, profiles
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened
 
 ## Requirements

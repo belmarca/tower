@@ -66,7 +66,7 @@
 
 ;; For the expander: what may stand at the head of a form in a low-level procedure?
 (define (low-operation? op)
-  (or (eq? op 'void) (and (assq op low-operations) #t) (and (find-low-procedure op) #t)))
+  (or (eq? op 'void) (and (assq op low-operations) #t)))
 
 ;; (type . operation) of op on operands of these types, or #f. Operations are also
 ;; found by the name they have in the result: see check-low-procedure.
@@ -172,56 +172,78 @@
 
 (define (expand-define-primitive form)   ; ((name (parameter type) ...) result e ...)
   (define (type? x) (memq x '(word double value)))
-  (define (text x) (with-output-to-string (lambda () (display " ") (write (ir->datum x)))))
   (define (bad message) (syntax-error (string-append "define-primitive: " message) (if (pair? form) (car form) form)))
   (if (not (and (list? form) (>= (length form) 3) (list? (car form)) (pair? (car form)) (symbol? (caar form))
                 (every (lambda (p) (and (list? p) (= (length p) 2) (symbol? (car p)))) (cdar form))))
       (bad "expected (name (parameter type) ...) result body ..., not"))
-  (let* ((name (caar form)) (result (cadr form)) (params (map (lambda (p) (cons (car p) (cadr p))) (cdar form)))
-         (types (cons result (map cdr params))) (previous (find-low-procedure name)) (description (primitive name)))
-    (define (declare! vars body . flags)
-      (table-set! low-procedures name (make-low-procedure name params result source-file vars body))
-      (apply add-primitive!
-             (append (list name (length params) (kind-of-result result)) (if (eq? result 'double) '(alloc) '())
-                     (if (memq 'word types) '(low) '()) flags)))
-    (if (not (and (every type? (cdr types)) (or (type? result) (eq? result 'void))))
+  (let* ((short (caar form)) (result (cadr form)) (params (map (lambda (p) (cons (car p) (cadr p))) (cdar form)))
+         (types (map cdr params)) (ours? (not (in-library? source-file)))
+         (name (if ours? (global-of short) short)) (previous (find-low-procedure name)))
+    (if (not (and (every type? types) (or (type? result) (eq? result 'void))))
         (bad "types are word, double and value, for a result also void:"))
-    ;; Others may call the one that exists. But the library is expanded again each time.
-    (if (and description (not (and previous (or (in-library? source-file)
-                                                (and interactive? (not (in-library? (low-procedure-file previous))))))))
+    ;; The library is expanded again each time; other names can be reused only in the REPL.
+    (if (and ours? (or (and (primitive short) (not (find-low-procedure short)))
+                       (and previous (or (not interactive?) (in-library? (low-procedure-file previous))))))
         (bad "this primitive exists already:"))
-    (declare! #f #f)                     ; it may call itself
-    (set! low-level? #t)
-    (with-handler
-     (lambda (c)
-       (set! low-level? #f)
-       (table-set! low-procedures name previous)
-       (table-set! primitive-table name description)
-       (raise c))
-     (lambda ()
-       (let* ((lambda-form (expand-lambda name (map car params) (cddr form) '() (cons 'define-primitive form)))
-              (procs (lower-procedure name (simplify-top (untangle lambda-form)))))
-         (if (pair? (cdr procs)) (bad "a local procedure is neither a loop nor called from just one place, in"))
-         (match (car procs)
-           ((_ label vars rest? nfree body info)
-            (for-each forget! vars)
-            (let ((body (clean body)))
-              (assign-parameter-types! vars params)
-              (let ((body (sweep (assign-types body result
-                                   (lambda (what . where) (bad (string-append* (append (list what) (map text where) '(", in")))))))))
-                (if (without-effects? body) (declare! vars body 'pure 'reads) (declare! vars body)))))))))
-    (set! low-level? #f)
-    (if (not (in-library? source-file)) (set! new-low-procedures (cons name new-low-procedures)))
+    (when ours? (define-here! (list short)) (table-delete! user-globals short))
+    (define-low-procedure! name params result
+      (lambda ()
+        (let ((body (expand-lambda short (map car params) (cddr form) '() (cons 'define-primitive form))))
+          (if ours? (set! program-primitives (cons (list name params result (core->datum body)) program-primitives)))
+          body))
+      bad)
+    (if ours? (set! new-low-procedures (cons name new-low-procedures)))
     ;; As a value it is an ordinary procedure, like other primitives.
-    (if (memq 'word types) '(begin)
-        (let ((call (cons name (map car params)))) (list 'define-wrapper call call)))))
+    (if (memq 'word (cons result types)) '(begin)
+        (let ((call (cons short (map car params)))) (list 'define-wrapper call call)))))
+(register-macro! 'define-primitive (lambda form (expand-define-primitive form)))
 
 (define new-low-procedures '())          ; of the user, for the REPL, which has to load them
 
+;; make-body: returns its core form, a lambda; bad: reports a mistake
+(define (define-low-procedure! name params result make-body bad)
+  (define previous (find-low-procedure name))
+  (define description (primitive name))
+  (define (declare! vars body . flags)
+    (table-set! low-procedures name (make-low-procedure name params result source-file vars body))
+    (apply add-primitive!
+           (append (list name (length params) (kind-of-result result)) (if (eq? result 'double) '(alloc) '())
+                   (if (memq 'word (cons result (map cdr params))) '(low) '()) flags)))
+  (define (text x) (with-output-to-string (lambda () (display " ") (write (ir->datum x)))))
+  (define (complain what . where) (bad (string-append* (append (list what) (map text where) '(", in")))))
+  (declare! #f #f)                       ; it may call itself
+  (set! low-level? #t)
+  (with-handler
+   (lambda (c)
+     (set! low-level? #f)
+     (table-set! low-procedures name previous)
+     (table-set! primitive-table name description)
+     (raise c))
+   (lambda ()
+     (let ((procs (lower-procedure name (simplify-top (untangle (make-body))))))
+       (if (pair? (cdr procs)) (bad "a local procedure is neither a loop nor called from just one place, in"))
+       (match (car procs)
+         ((_ label vars rest? nfree body info)
+          (for-each forget! vars)
+          (let ((body (clean body)))
+            (assign-parameter-types! vars params)
+            (let ((body (sweep (assign-types body result complain))))
+              (if (without-effects? body) (declare! vars body 'pure 'reads) (declare! vars body)))))))))
+  (set! low-level? #f))
+
+;; Those of a module (modules.scm), as others see them: ((name params result core form as data) ...)
+(define program-primitives '())          ; of the file being compiled, latest first
+(define (make-primitives-known! l)
+  (for-each
+   (lambda (p)
+     (match p
+       ((name params result body)
+        (define-low-procedure! name params result (lambda () (datum->core body))
+                               (lambda (message) (error (string-append "define-primitive: " message) name))))))
+   l))
+
 (define (assign-parameter-types! vars params)
   (for-each (lambda (v p) (set-var-type! v (cdr p)) (set-var-info! v (eq? (cdr p) 'double))) vars params))
-
-(register-macro! 'define-primitive (lambda form (expand-define-primitive form)))
 
 ;; ---- For the passes that follow ------------------------------------------------------------------------
 

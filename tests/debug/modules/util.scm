@@ -1,0 +1,10 @@
+(export add work)
+(define (add a b)
+  (if (< b 0)
+      (error "negative:" b)
+      (+ a b)))
+(define (work n)
+  (let loop ((i 0) (s 0))
+    (if (= i n)
+        s
+        (loop (+ i 1) (bitwise-xor s (remainder i 7))))))
