@@ -10,6 +10,7 @@
 (include "optimize.scm")
 (include "lower.scm")
 (include "improve.scm")
+(include "ir-check.scm")
 (include "live.scm")
 (include "image.scm")
 (include "backend-c.scm")
@@ -37,11 +38,25 @@
   (write-string "usage: tower program.scm [-o program.c] [--library dir/] [--ir] [--source]\n" stderr)
   (exit 64))
 
+;; Mistakes in the program get a message; only our own mistakes get a backtrace.
+(define (compile path)
+  (let ((program
+         (with-handler
+          (lambda (c)
+            (if (and (condition? c) (memq (condition-kind c) '(error read)))
+                (begin (write-string (string-append "error: " (condition->string c) "\n") stderr)
+                       (exit 65))
+                (raise c)))
+          (lambda () (compile-file path)))))
+    (check-program program)
+    program))
+
 (define (main arguments)
   (let loop ((l arguments) (input #f) (output #f) (ir? #f))
     (cond ((null? l)
            (if (not input) (usage))
-           (let ((program (compile-file input)) (port (if output (open-output-file output) stdout)))
+           (let* ((program (compile input))
+                  (port (if output (open-output-file output) stdout)))
              (if ir?
                  (for-each (lambda (p) (write (ir->datum p) port) (newline port)) (cddr program))
                  (generate-c program port))
