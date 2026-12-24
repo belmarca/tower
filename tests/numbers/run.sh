@@ -5,7 +5,7 @@
 # sanitizers. With -f, more and larger numbers.
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..
-count=600 rounds=1 largest=700
+count=600 rounds=1 largest=701
 [ "$1" = -f ] && count=5000 rounds=5 largest=5000
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT

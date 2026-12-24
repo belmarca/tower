@@ -24,7 +24,8 @@ recommend. The reasons against giving it to every program:
 - *Types.* Now "the sum of two fixnums is a fixnum, or an error", and one test tells all about the numbers in a loop.
   If the sum can be something else, each result has to be tested again.
 - *Code.* An error needs no code after it. A call that returns needs a segment to return to, for each operation. In
-  bench/ the programs proper grow by 200 to 3300 lines of C, and nbody, all formulas, by 7000.
+  bench/ the library adds 20 500 lines of C to each program; the programs proper grow by up to 3600, and nbody, all
+  formulas, by 7300.
 - Hashing, checksums and the compiler itself want words, not integers. They use `wrap+` and friends, which stay as
   they are, in all programs.
 
@@ -138,10 +139,11 @@ square is exact, `inexact->exact` gives a ratio, `max` with a flonum is a flonum
 
 ## Tests
 
-`tests/numbers/run.sh`, part of `make check`. `compare.py` asks for some 30000 results on random numbers and compares them
+`tests/numbers/run.sh`, part of `make check`. `compare.py` asks for some 39000 results on random numbers and compares them
 with Python's integers and fractions: sizes around each threshold, values around powers of 2 and 2^60, long runs
 of zeros and ones, conversions half way between two flonums. `numbers.scm` tests what is described above, and laws of arithmetic, on
-many threads at once. Both also with collections all the time, and the second with sanitizers. `run.sh -f` goes up to 30000 digits.
+many threads at once. Both also with collections all the time, and the second with sanitizers. `run.sh -f` takes more numbers, and divides some of
+30000 digits.
 
 ## Measurements
 

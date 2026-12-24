@@ -11,10 +11,11 @@ from fractions import Fraction
 
 sys.set_int_max_str_digits(0)
 calculator, seed, count = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-largest = int(sys.argv[4]) if len(sys.argv) > 4 else 700
+largest = int(sys.argv[4]) if len(sys.argv) > 4 else 701
 R = random.Random(seed)
 # digits: small ones; and where algorithms change (lib/digits.scm, lib/integers.scm)
-SIZES = [1] * 6 + [2] * 6 + [3, 4, 5, 8, 13, 23, 24, 25, 39, 40, 41, 49, 50, 51, 99, 101, 149, 151, 299, 301, 650]
+SIZES = [1] * 6 + [2] * 6 + [3, 4, 5, 8, 13, 24, 29, 30, 31, 47, 48, 49, 50, 51, 79, 80, 81, 99, 101, 149, 151, 301, 650,
+                             699, 700, 701, 999, 1001, 1400]
 SPECIAL = [0, 1, 2, 3, 10, 2**30, 2**53 - 1, 2**53, 2**53 + 1, 2**59, 2**60 - 1, 2**60, 2**60 + 1, 2**61, 2**119,
            2**120 - 1, 2**120, 2**120 + 1, 2**180, 10**18, 10**36]
 
