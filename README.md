@@ -58,7 +58,7 @@ readable C, built from nothing but a C compiler.
 | | |
 |---|---|
 | `seed/`      | the interpreter in C that starts everything |
-| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `live`, `backend-c`; the REPL |
+| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `live`, `backend-c`, `direct`; the REPL |
 | `lib/`       | the library, in the language itself |
 | `runtime/c/` | memory, continuations, threads, system calls |
 | `tests/`     | tests and fuzzers for each part |
@@ -73,7 +73,7 @@ readable C, built from nothing but a C compiler.
 - [VALUES](docs/VALUES.md): how data is represented
 - [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target
 - [HOST](docs/HOST.md): calling C, and being called by it
-- [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads
+- [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads; [DIRECT](docs/DIRECT.md): fast calls
 - [R7RS](docs/R7RS.md): standard Scheme programs, built on top: how, and what deviates
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened
 

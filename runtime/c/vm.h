@@ -5,7 +5,8 @@
 ** Generated code is a set of *segments*: C functions that never return to
 ** their caller, but jump to the next segment with a guaranteed tail call. A
 ** procedure is one segment, plus one for each place a call returns to. The C
-** stack stays empty; our own stack is at `sp`.
+** stack stays empty; our own stack is at `sp`. (Some procedures have another
+** version that does use the C stack: see "Direct functions".)
 **
 ** The virtual machine's registers are the parameters of every segment, which
 ** GCC keeps in machine registers throughout:
@@ -42,6 +43,8 @@
 
 struct processor {
     word reserve;               /* see SPACE_FOR */
+    word *floor;                /* see TRY_DIRECT */
+    word direct_bytes;          /* the same */
     word argc;                  /* arguments passed to a procedure called through its closure */
     word dynamic;               /* dynamic state of the current thread */
     word more[MAX_PASSED];      /* arguments 4, 5... */
@@ -275,6 +278,90 @@ DECLARE(rt_after_trap);
         w_; })
 
 
+/* ---- Direct functions ------------------------------------------------------------------------ */
+
+/*
+** Some procedures also become an ordinary C function d_..., which calls others
+** with the calls of C: this is faster than segments. See docs/DIRECT.md.
+**
+**     inline word d_f(word *sp, word x)
+**
+** Here `sp` is where our own stack would end, but nothing is written there. When
+** something happens that such functions cannot do, they stop: they leave on our stack a
+** frame that starts the current segment again, and return STOPPED. The callers see
+** this, save the frames that they did not push before, each at its `sp`, and return
+** STOPPED too. Then the segments go on as if they had come here themselves.
+**
+** STOP_AT(segment, self, n, arguments) is for a segment that is jumped to,
+** STOP_RETURNING(value, segment, n, saved words) for one that is returned to.
+*/
+#define STOPPED  ((word)TAG_CODE)                           /* not a value */
+
+__attribute__((cold, noinline)) word rt_stop(word *sp, segment s, word self, int n, ...);
+__attribute__((cold, noinline)) word rt_stop_returning(word *sp, word value, segment back, int n, ...);
+__attribute__((cold)) void rt_stopped(int *pause);
+#define STOP_AT(...)         return rt_stop(sp, __VA_ARGS__)
+#define STOP_RETURNING(...)  return rt_stop_returning(sp, __VA_ARGS__)
+#define LATE_FRAME(n, back)  (sp -= (n) + 1, sp[0] = CODE(back))        /* for a caller; then SAVED(i) */
+
+/*
+** Call a direct function from the first segment of its procedure, and return what it
+** returns. Without enough space for this to be worthwhile, or if there is an
+** interrupt, do nothing: the segments will care about it. Nor if the function
+** met something else than fixnums not long ago: to try and stop each time would be slow.
+**
+** `floor` divides the space between the frames that would be on the stack, above it, and
+** the heap. This also limits how deep the C stack gets, and what has to be saved at
+** once if a function stops: at most DIRECT_BYTES. That is 1/32 of the C stack, as a
+** frame there takes up to about 10 times as much as on ours.
+*/
+#if defined(__OPTIMIZE__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+# define DIRECT_BYTES   (vm.direct_bytes)
+#else                                                       /* the frames of C are much larger */
+# define DIRECT_BYTES   (vm.direct_bytes / 8)
+#endif
+#define DIRECT_PAUSE    1000                                /* calls */
+#define DIRECT_MINIMUM  1024                                /* bytes for frames: less is not worthwhile */
+
+#define TRY_DIRECT(call)                                                  \
+    do {                                                                  \
+        static int pause_;                  /* so many calls without it */ \
+        int p_ = __atomic_load_n(&pause_, __ATOMIC_RELAXED);              \
+        word room_ = SPACE_LEFT / 2 & ~(word)7;                           \
+        if (room_ > DIRECT_BYTES) room_ = DIRECT_BYTES;                   \
+        if (UNLIKELY(p_)) __atomic_store_n(&pause_, p_ - 1, __ATOMIC_RELAXED); \
+        else if (LIKELY((sword)room_ >= (sword)(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) + DIRECT_MINIMUM))) { \
+            vm.floor = (word *)((char *)sp - room_);                      \
+            vm.hp = hp;                                                   \
+            word result_ = call;                                          \
+            hp = vm.hp;                                                   \
+            if (LIKELY(result_ != STOPPED)) RETURN(result_);              \
+            rt_stopped(&pause_);                                          \
+            sp = vm.sp;                                                   \
+            RETURN(VOID);                   /* to the frame of rt_stop */ \
+        }                                                                 \
+    } while (0)
+
+/* The space tests of direct functions: before the first call, and before allocating. They
+** also notice interrupts, as those of segments do. */
+#define STACK_LEFT  LIKELY((sword)((char *)sp - (char *)vm.floor) >= (sword)__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED))
+#define HEAP_ENOUGH(words)                                                \
+    LIKELY((sword)((char *)vm.floor - (char *)vm.hp) >= (sword)(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) + (words) * sizeof(word)))
+#ifdef CHECK_HEAP
+# define HEAP_LEFT(words)  (HEAP_ENOUGH(words) && \
+      (vm.untouched = (word)((char *)sp - (char *)vm.hp) - RESERVE_BYTES - (words) * sizeof(word), 1))
+#else
+# define HEAP_LEFT(words)  HEAP_ENOUGH(words)
+#endif
+
+/* The end of the heap is in memory, but the macros above expect it in a variable. */
+#define WITH_HP(...)    do { word *hp = vm.hp; __VA_ARGS__; vm.hp = hp; } while (0)
+
+/* The word of a double, or else, if it needs a box, do what follows. */
+#define UNBOXED(d, ...) \
+    __extension__({ word w_ = flonum_encode(d); if (UNLIKELY(!IS_FLONUM_WORD(w_))) __VA_ARGS__; w_; })
+
+
 /* ---- Stores ------------------------------------------------------------------------------ */
 
 /*
@@ -403,6 +490,28 @@ static inline word string_hash(word s) { return hash_bytes(STRING_BYTES(s), STRI
             c = p_ operator q_;                                           \
         }                                                                 \
     } while (0)
+
+/* The same in direct functions (see below). They stop if there are no two fixnums: this makes
+** them small, so that GCC inlines a few levels of recursion, and all that follows
+** knows that these are fixnums. */
+#define DIRECT_ARITHMETIC(x, a, b, OVERFLOWS, stop)                       \
+    do {                                                                  \
+        word a_ = (a), b_ = (b), r_;                                      \
+        if (!BOTH_FIXNUMS(a_, b_) || UNLIKELY(OVERFLOWS(a_, b_, &r_))) stop; \
+        x = r_;                                                           \
+    } while (0)
+#define DIRECT_ADD(x, a, b, stop)  DIRECT_ARITHMETIC(x, a, b, FIX_ADD_OVERFLOWS, stop)
+#define DIRECT_SUB(x, a, b, stop)  DIRECT_ARITHMETIC(x, a, b, FIX_SUB_OVERFLOWS, stop)
+#define DIRECT_MUL(x, a, b, stop)  DIRECT_ARITHMETIC(x, a, b, FIX_MUL_OVERFLOWS, stop)
+#define DIRECT_DIV(x, a, b, stop)                                         \
+    do { word r_ = rt_divide(a, b); if (UNLIKELY(r_ == STOPPED)) stop; x = r_; } while (0)
+#define DIRECT_COMPARE(c, a, operator, b, stop)                           \
+    do {                                                                  \
+        word a_ = (a), b_ = (b);                                          \
+        if (!BOTH_FIXNUMS(a_, b_)) stop;                                  \
+        c = (sword)a_ operator (sword)b_;                                 \
+    } while (0)
+word rt_divide(word a, word b);                             /* or STOPPED */
 
 /* What to blame when fixnum arithmetic fails: the size of the result? */
 #define BLAME(op, overflow, a, b)  (BOTH_FIXNUMS(a, b) && (op) != (overflow) ? (overflow) : (op))

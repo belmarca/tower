@@ -385,7 +385,7 @@ struct c_stack {
     void *fiber;
 #endif
 };
-#define C_STACK_BYTES  ((size_t)8 << 20)                    /* of addresses: memory is used on demand */
+#define C_STACK_BYTES  MAX_C_STACK                          /* of addresses: memory is used on demand */
 
 /* The sanitizers want to know about it. `arrive` is called on the new stack. */
 static _Thread_local struct c_stack *left;

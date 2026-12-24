@@ -1,0 +1,111 @@
+# Calls and returns: direct functions
+
+fib took five times as long as in C, ack almost four times, and most other programs one to three
+times. This is about where that time goes, and about the direct functions that remove most
+of it: ordinary C functions that call each other with the calls of C, and that can turn into
+segments (RUNTIME.md) at any moment.
+
+## Where the time went
+
+Small copies of the generated C, changed by hand and timed alone: ns per call, with all that
+comes with it. (The machine was busy: compare within a column.)
+
+| | fib | ack |
+|---|--:|--:|
+| segments, as generated | 5.8 - 7.0 | 3.1 - 3.8 |
+| returns compare the address with the two known return points, and jump there directly | 7.1 | |
+| a C function with the same tests, on the C stack | 3.5 - 4.6 | 4.1 - 4.4 |
+| the same, and GCC may inline the recursion in itself (`inline`) | 2.0 - 2.4 | 2.4 - 2.7 |
+| C | 1.1 - 1.4 | 0.9 - 1.2 |
+| C without inlining of the recursion | 3.1 - 3.3 | |
+
+- **The indirect jump of a return is not the problem here.** A mispredicted one costs about 10.7 ns (a
+  leaf returning to 8 places at random: 12.8 ns, in turn: 3.4 ns), more than all the rest of
+  a call. But the processor predicts those of fib and ack well.
+- **It is the work around a call.** About 45 instructions for one call of fib: store the frame,
+  load it again, two loads for the space test, moves to and from fixed registers. In C most calls
+  do not exist: GCC inlines several levels of the recursion. It cannot inline a segment, as what follows
+  the call is another function.
+- **Type tests cost little**: without them, ack gains less than 10%. So types of results
+  would not have helped much.
+
+## How it works
+
+    inline word d_fib(word *sp, word n) {
+        int c; DIRECT_COMPARE(c, n, <, FIX(2), goto stop_1);
+        if (c) {
+            return n;
+        } else {
+            word t; DIRECT_SUB(t, n, FIX(1), goto stop_1);
+            if (!STACK_LEFT) goto stop_1;
+            word v = d_fib(sp - 2, t);
+            if (UNLIKELY(v == STOPPED)) { LATE_FRAME(1, f_fib_r1); SAVED(1) = n; return STOPPED; }
+            ...
+          stop_3:
+            STOP_RETURNING(v, f_fib_r1, 1, n);
+        }
+      stop_1:
+        STOP_AT(f_fib_slow, NOTHING, 1, n);
+    }
+
+The segments of fib are still there. `f_fib`, the first one, calls `d_fib` and returns what it returns. So nobody
+who calls fib needs to know.
+
+**Stopping.** Whatever is not simple (no space, an interrupt, a wrong type, an overflow, a flonum) is left to
+the segments. The function pushes a frame that starts the current segment again, from its
+beginning, and returns `STOPPED`, which is not a value. Each caller sees this, pushes the frame that
+the segments would have pushed for this call, and returns `STOPPED` as well. Back in
+`f_fib`, our stack looks as if direct functions did not exist, and we return to its top.
+
+`sp` is a parameter: where the stack would end, had the frames been pushed. So each frame can be written to its
+final place, innermost first, and the space test is the usual one.
+
+**What this keeps.**
+
+- *call/cc, threads, collections, errors, backtraces with variables* only ever see our own stack:
+  direct functions call nothing but direct functions, so all of this is done by segments. A
+  capture still takes constant time.
+- *Interrupts* make the space test fail, as always. There is a test before the first call in a
+  segment of the function, before it allocates, and before a loop or a tail call to itself that
+  has not made any of these. So every cycle has one.
+- *Proper tail calls*: to itself a `goto`, to another a `musttail`.
+- *Effects happen once.* The current segment starts again, so there must be no effect in it before a point where it
+  may stop. A procedure where this is not so has no direct version.
+
+**The depth** of the C stack is limited: `vm.floor` divides the space of the region, and leaves at most 1/32 of
+the size of the C stack for frames (256 KB of 8 MB), as a frame of C takes up to about 10 times
+the space of ours. Deeper recursion stops, and starts again with a C stack that is empty.
+What was pushed at a stop is popped by segments. So each frame is written at most once, and
+stopping adds a constant to the cost of a call.
+
+**Fixnums only.** Arithmetic on anything else stops. If instead it called a function for flonums and went on, fib
+took 3.1 ns instead of 2.1: after the first test GCC knows that `n` is a fixnum, and
+the values need not survive another call. But a recursion on flonums would stop each time. So
+after a stop that had nothing to do with space or interrupts, `f_fib` does not try again for
+1000 calls.
+
+**Which procedures?** Those that call only each other, have at most 5 parameters, 150 operations and no rest
+parameter, and hold no flonums in C doubles. Among these, those whose recursion branches: after a
+recursive call comes another one, or the next turn of a loop. And what they call.
+
+## Rejected
+
+- **Direct versions for all recursive procedures.** Copying a list by recursion gains nothing (0.82 to 1.03 of the
+  time): allocation and memory dominate. The machine code of the compiler grew by 15%; now by RESULT-SIZE.
+- **The C stack as the only stack**: capture would have to copy or walk C frames, with
+  unknown layouts. Here C's frames never need to be understood, as each function saves its own.
+- **`call` and `ret` on our own stack**: with `rsp` as `sp`, returns would be predicted. But C cannot express it, return
+  addresses on the stack would have no tag, and signals need another stack. And
+  prediction is not what costs, see above.
+- **The depth of the C stack as the test** (the address of the frame) instead of `sp`: not faster, and the
+  frames must be collected elsewhere and copied.
+- **One word for the limit** instead of `floor` and `reserve`: no gain, and an interrupt could get lost.
+- **Recursion inlined into itself by our compiler** (PERFORMANCE.md, "Not decided"): GCC does it now.
+
+## Open
+
+- Flonums in C doubles, and allocation after an effect, exclude a procedure. Both could be done: split the
+  segment there.
+- Calls to unknown procedures (closures) exclude it as well. A closure could have a second entry
+  point, direct; then functions that call their arguments gain too. It would take a word in each code address's
+  neighbourhood, and a protocol for STOPPED across them. Not tried.
