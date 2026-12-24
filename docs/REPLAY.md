@@ -297,8 +297,10 @@ Memory: recording and replaying take what an ordinary run takes (binary-trees: 4
 The debugger at the end of the same run, with all its copies: 214 MB. While it follows an object back, it also notes
 each move of an object of the same size: at most 256 MB, then it gives up and says so (not tested).
 
-The C code generated for programs that are not recorded, and the machine code of the runtime for them, are
-the same bytes as without all this.
+Programs that are not recorded or explored pay nearly nothing: compared with the same version without all this, an
+executable is 64 bytes larger, all in `scheduler.c`, where exploration cut functions into pieces; the machine code of all other files
+of the runtime is the same. The generated C of `bench/fib.scm` differs in line numbers of `lib/threads.scm` and in `%spin` and `%any`, two tiny
+procedures there. Each benchmark's C is 245 bytes longer.
 
 ### Tests
 
