@@ -22,12 +22,12 @@ much longer, about 35 minutes of processor time.
   `make reproduce` checks that every C compiler you have leads to the same bytes, in any directory.
 - **Fast programs.** Procedures become C functions that tail-call each other with
   everything in registers; floating point values that do not escape are plain
-  doubles. The programs in [bench/](bench/README.md) compare it with C: say `make bench`, since
-  the results stored there are older than the compiler, and have no column for it.
+  doubles. Sixteen small programs take twice the time of C, compiled with `gcc -O2`, on average
+  (from 0.4 to 7 times): [results](bench/RESULTS.md), and [what they mean](bench/README.md).
 - **Readable C.** The generated code is written with a small set of macros,
   explained in [runtime/c/word.h](runtime/c/word.h) and `vm.h`. See for yourself:
   `bin/tower -c prog.scm -o prog.c`.
-- **Green threads on all cores.** Starting one costs about 100 ns (`bench/threads.scm`); a hundred
+- **Green threads on all cores.** Starting one and waiting for its end takes about 100 ns; a hundred
   thousand at once are no problem. Channels, mutexes, futures.
 - **Nothing is hidden.** Backtraces show the variables of optimized code. After an
   error, the REPL runs inside the failed computation: look at any frame, evaluate

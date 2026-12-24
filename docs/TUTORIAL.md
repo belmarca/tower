@@ -225,6 +225,10 @@ is there space on the stack and in the heap, is the time slice of the thread ove
 processor want to collect, was control-C typed? The second segment is where the loop goes on
 after such an interruption.
 
+How fast is this? Sixteen small programs take, on average, twice the time of the same in C with `gcc -O2`, which
+checks neither types nor bounds nor overflow. [The table](../bench/RESULTS.md), and [what to keep in
+mind](../bench/README.md#fairness-and-what-to-keep-in-mind).
+
 ## 4. Continuations, and deep recursion
 
 `call/cc` takes constant time, whatever the depth of the stack. So a generator can be made
@@ -257,8 +261,9 @@ collector takes care of it:
 
 ## 5. Threads
 
-`spawn` starts a green thread, which runs on any core. They are cheap: it takes a fraction of a
-microsecond. Threads talk through channels.
+`spawn` starts a green thread, which runs on any core. They are cheap: to
+start one and wait for its end takes about 100 ns, to send a message and get an answer about 200
+([figures](../bench/README.md#threads)). Threads talk through channels.
 
 ```repl
 > (define c (new-channel))

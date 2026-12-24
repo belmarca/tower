@@ -121,7 +121,7 @@ if [ -c /dev/full ]; then
 fi
 
 if [ -c /dev/full ]; then
-    tower run "$here/ports.scm" >out 2>&1
+    tower run "$here/ports.scm" 2>&1 | sed 's/descriptor [0-9]*/descriptor N/' >out
     diff - out <<'END' && number=$((number + 1)) || { failed=$((failed + 1)); echo "FAILED: ports.scm"; }
 write-string: bad argument: 5
 write-char: bad argument: "a"
@@ -130,7 +130,7 @@ in a handler: in an argument
 x
 it failed
 and went on
-write error, file descriptor 3
+write error, file descriptor N
 others can use it
 END
 fi

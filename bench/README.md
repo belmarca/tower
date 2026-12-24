@@ -115,6 +115,23 @@ decimal constants correctly, or nearly.
 - *Gambit shim* (only with `--check`) interprets the programs with
   `tests/gambit/run.scm`. It is slow, but independent of our compiler.
 
+## Threads
+
+`bench/threads.scm`, best of three runs on a quiet machine with 8 cores, 16 with hyperthreads (2026-12-24, 0dca27a):
+
+| each | 1 processor | 4 | 16 |
+|---|--:|--:|--:|
+| spawn and join, one at a time | 60 ns | 82 ns | 101 ns |
+| 100000 threads alive at once | 496 ns | 336 ns | 565 ns |
+| yield, between two threads | 18 ns | 11 ns | 16 ns |
+| message through a channel, there and back | 126 ns | 183 ns | 225 ns |
+| message through a channel with room for 1000 | 24 ns | 104 ns | 116 ns |
+| mutex, lock and unlock | 5 ns | 5 ns | 6 ns |
+| fib 32 by 64 threads (computing) | 13.98 ms | 4.32 ms | 2.41 ms |
+| trees of 2^16 by 640 threads (allocating) | 0.93 ms | 0.35 ms | 0.27 ms |
+
+Threads that only talk to each other gain nothing from more processors: what they share has to travel.
+
 ## Adding a program
 
 Write `NAME.scm` and `NAME.c`, and add a line with a small size for `--check` to
