@@ -243,6 +243,18 @@
 (define not-yet (list 1 2))
 (check 'bound-later (list (vector-ref (read-first) 1) (vector-ref (read-second) 0)) '((1 2) (1 2)))
 
+;; The least fixnum divided by -1 is not a fixnum.
+(define least-fixnum -1152921504606846976)
+(define (division-errors a b)
+  (map (lambda (divide) (try (lambda () (divide a b)) (lambda (c) (list (condition-kind c) (condition-irritants c)))))
+       (list (lambda (a b) (/ a b)) (lambda (a b) (quotient a b)) (lambda (a b) (remainder a b)))))
+(check 'least-fixnum (map (lambda (b) (division-errors least-fixnum b)) '(-1 0 1))
+       (list (list (list 'overflow (list least-fixnum -1)) (list 'overflow (list least-fixnum -1)) 0)
+             (list (list '/ (list least-fixnum 0)) (list 'quotient (list least-fixnum 0)) (list 'remainder (list least-fixnum 0)))
+             (list least-fixnum least-fixnum 0)))
+(check 'least-fixnum-constants (map trapped (list (lambda () (quotient -1152921504606846976 -1)) (lambda () (/ -1152921504606846976 -1))))
+       '(trapped trapped))
+
 (display (if (= failures 0) "regressions: all good" "regressions: FAILURES"))
 (newline)
 (exit (if (= failures 0) 0 1))
