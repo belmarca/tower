@@ -86,6 +86,27 @@ stops 70 'fatal: ' <<'X'
   (c "pthread_t t; pthread_create(&t, NULL, run, (void *)g); pthread_join(t, NULL);"))
 (f (lambda () 1))
 X
+# Crashes in C: which procedure it was, and what was printed before is there.
+crash='(host-declare (c "#include <stdlib.h>" "static int down(int n) { volatile char a[999]; a[n % 999] = 1; return down(n + 1) + a[5]; }"))
+(define-host (fine) int (c "return 1;"))
+(define-host (poke (n int)) int (c "return *(volatile int *)(long)n = 5;"))
+(define-host (slow (n int)) int blocking (c "return *(volatile int *)(long)n;"))
+(define-host (deep (n int)) int (c "down"))
+(define-host (stop) void (c "abort"))
+(define-host (each (f (function () void))) void (c "f(); abort();"))
+(fine)
+(print "printed" " before")'
+crashes() {                             # status message expression
+    echo "$crash $3" >"$tmp/crash.scm"
+    try "$1" "error: $2 (" <"$tmp/crash.scm"
+    grep -q '^printed before$' "$tmp/out" || fail "error $number: output is lost"
+}
+crashes 139 'segmentation fault, in or after the host procedure poke' '(poke 16)'
+crashes 139 'segmentation fault, in or after the host procedure slow' '(slow 16)'
+crashes 139 'segmentation fault, in or after the host procedure deep' '(deep 1)'
+crashes 134 'abort, in or after the host procedure stop' '(stop)'
+crashes 134 'abort, in or after the host procedure each' '(each (lambda () (fine)))'
+crashes 139 'segmentation fault, in or after the host procedure poke' '(thread-join (spawn (lambda () (poke 16))))'
 # The output of C is there even if we end by an error.
 stops 70 'printed by C' <<'X'
 (host-declare (c "#include <stdio.h>"))

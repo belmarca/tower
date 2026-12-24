@@ -61,6 +61,7 @@ struct processor {
     int  denied;                /* there was no room for a large object, so we collect: see ALLOCATE */
     int  leaving;               /* if not 0, the thread is not interrupted: see HOLD */
     struct host_call *host;     /* the last host call in progress, see hostcall.h */
+    const char *calling;        /* the last host function called: see HOST_CALLING */
     word levels;                /* number of callbacks so far */
     struct host_call *parked;   /* those whose callback waits, each on a C stack of its own */
     struct host_call *ready;    /* among them, those that can go on; others add to this list */

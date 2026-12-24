@@ -510,6 +510,7 @@ static void *run_processor(void *unused)
     P->dynamic = NIL;
     P->thread = FALSE;
     start_processor(P);
+    host_start_processor();
     rt_schedule(P->sp, P->hp, FALSE, FALSE, FALSE, FALSE);
     return unused;
 }

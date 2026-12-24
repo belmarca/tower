@@ -350,7 +350,7 @@
 (define (load-host-code!)
   (let* ((old (car loaded-host-code))
          (new (let loop ((l host-functions)) (if (eq? l old) '() (cons (car l) (loop (cdr l))))))
-         (setters (if (or setters-loaded? (and (null? new) (null? host-exports))) '() '((%host-set-type . 2) (%host-set-export . 2))))
+         (setters (if (or setters-loaded? (and (null? new) (null? host-exports))) '() '((%host-set-type . 2) (%host-set-export . 2) (%host-watch . 1))))
          (operations (append setters (map (lambda (f) (cons (host-function-op f) (length (host-function-params f)))) new))))
     (define (native-name op) (symbol-append 'native op))
     (define (wrapper op)

@@ -375,7 +375,7 @@
                          (and (pair? x)
                               (case (car x)
                                 ((quote) (or (pair? (cadr x)) (vector? (cadr x))))     ; must stay one object
-                                ((prim global) (or (find-host-function (cadr x)) (memq (cadr x) '(%host-set-type %host-set-export))))
+                                ((prim global) (or (find-host-function (cadr x)) (memq (cadr x) '(%host-set-type %host-set-export %host-watch))))
                                 (else #f))))
                        e))))
 

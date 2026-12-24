@@ -10,6 +10,9 @@
 
 ;; Flushed by each operation: stderr, and stdout if it is a terminal.
 (define stdout (%open-fd 1))
+;; Should host code crash, the runtime writes what is left in the buffer of this port. (Programs may
+;; have a `stdout' of their own.)
+(define %host-output stdout)
 (define stderr (%open-fd 2))
 (define %at-terminal? (%terminal? 1))
 

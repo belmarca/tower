@@ -127,6 +127,20 @@ non-blocking calls and `(wait-for-input fd)`, as `examples/http.scm` does. If an
 
 `bin/tower` also passes on `-l -L -I -D` and files `.o .a .so`.
 
+### Crashes
+
+A wrong pointer in C can end the whole program. Then it says where that was, as far as it can know:
+
+```
+error: segmentation fault, in or after the host procedure poke (prog.scm:3)
+```
+
+This is the last host procedure that this processor has called. If that one has returned, it may still be the one to
+blame, for having written where it should not. What was printed before is written, unless another thread is printing, or
+may be moving things: a `blocking` call does not stop the others. The buffers of other files are lost. The exit
+status and the core dump are those of the crash. So with `gdb` or a sanitizer, you see what you would see
+without us. A program that has a handler of its own for the signal, installed by its C code, keeps that.
+
 ### In the REPL
 
 All of this can be typed at the REPL. It takes a moment, as the C compiler runs:
@@ -337,6 +351,11 @@ of another level cannot be entered at once: the C frames in between must go. `rt
 `host_call`, and returns to C, as if the callback were over. There, the generated function finds the note, and
 either returns the `if-escape` value, or does a `longjmp` to `call_h_f`. That returns to its segment, which starts
 again with `rt_continue`, one level further out.
+
+**Crashes.** Before each call, the name of the procedure is stored in the processor (`vm.calling`), one instruction. The
+handler of the signals runs on a stack of its own, as that of C may be what is used up. It only calls `write`, first
+for the message. Then it reads the buffer of `stdout`, which nobody can move: a collection waits for all processors that are not in a `blocking`
+call. During the handler the signal is blocked; so if memory is in such a state that this crashes too, the system ends the program.
 
 **Waiting in a callback.** The host call is *parked*: the processor switches to another C stack (`swapcontext`),
 made when first needed, and runs other threads there. When the thread is made ready, it goes to a list of that
