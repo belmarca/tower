@@ -128,13 +128,13 @@ When a primitive fails, the implementation calls the global procedure `%trap`:
 | calling a non-procedure | `(%trap 'call f nargs)` |
 | wrong argument count | `(%trap 'arity f nargs)` |
 
-If `%trap` returns, its value is used as the result of the failed operation
-(the C backend is allowed not to support returning). `%trap` is defined in
+`%trap` must not return: a failed primitive has no other result. `%trap` is defined in
 `lib/errors.scm` and gives the user-visible API:
 
     (error message irritant ...)            signal an error
     (with-handler handler thunk)            handler is called with a condition, at the point of the error,
-                                            stack intact; if it returns, its value replaces the failed operation
+                                            stack intact; if it returns, so does `error` (a primitive
+                                            that failed cannot be resumed: then a second error is signaled)
     (try thunk handler)                     like with-handler, but handler's value is the value of `try`
 
 If `%trap` itself is not defined yet, the seed prints the error and exits with status 70.

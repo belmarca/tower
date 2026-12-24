@@ -68,7 +68,7 @@
 
 ;; Procedures provided by the target's runtime: (name number-of-arguments).
 (define runtime-procedures
-  '((make-vector 2) (make-string 2) (string-copy! 5) (string=? 2) (string-hash 1)
+  '((make-vector 2) (%make-record 2) (make-string 2) (string-copy! 5) (string=? 2) (string-hash 1)
     (string->symbol 1) (make-symbol 1) (apply 2) (call/cc 1)
     (%read 4) (%write 4) (%open 2) (%close 1) (%exit 1) (%clock 0) (command-line 0)))
 

@@ -23,6 +23,13 @@
 
 #include "word.h"
 
+/* Is part n of the generated file to be compiled? See `part-size` in backend-c.scm. */
+#ifdef PART
+# define IN_PART(n)  (PART == (n))
+#else
+# define IN_PART(n)  1
+#endif
+
 #define LIKELY(c)    __builtin_expect(!!(c), 1)
 #define UNLIKELY(c)  __builtin_expect(!!(c), 0)
 
@@ -310,7 +317,7 @@ struct doubles { double p, q; } rt_to_doubles(word a, word b);
 #define FLONUM_LOW(d)         FIX(double_to_bits(d) & 0xFFFFFFFF)
 #define MAKE_DOUBLE(h, l)     bits_to_double((word)UNFIX(h) << 32 | (word)UNFIX(l))
 #define HALF_OK(n)            ((n) <= FIX(0xFFFFFFFF))
-#define FITS_FIXNUM(d)        ((d) > -1152921504606846977.0 && (d) < 1152921504606846976.0)
+#define FITS_FIXNUM(d)        ((d) >= -1152921504606846976.0 && (d) < 1152921504606846976.0)
 #define BYTE_OK(b)            ((b) <= FIX(255) && IS_FIXNUM(b))
 #define BYTE_AT(s, i)         (STRING_BYTES(s)[UNFIX(i)])
 #define ELEMENT_AT(v, i)      (*(word *)((char *)&OBJECT_FIELD(v, 1) + (i)))    /* a fixnum is a byte offset */

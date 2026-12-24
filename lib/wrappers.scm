@@ -34,3 +34,8 @@
 (%define-reduce /)
 
 (define-wrapper (vector . l) (list->vector l))
+
+(define-wrapper (%record type . l)
+  (let ((r (%make-record type (length l))))
+    (let loop ((i 1) (l l))
+      (if (null? l) r (begin (%record-set! r i (car l)) (loop (+ i 1) (cdr l)))))))

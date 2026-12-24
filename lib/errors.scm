@@ -3,9 +3,9 @@
 ;;; The handlers in force are a list, innermost first, kept in the dynamic state
 ;;; (see dynamic.scm): so each thread has its own, and continuations restore
 ;;; them. A handler is called at the point of the error, on top of its stack,
-;;; and with only the handlers outside of it in force. If it returns, its value
-;;; stands for that of the operation that failed. To unwind the stack instead is
-;;; the business of `try'.
+;;; and with only the handlers outside of it in force. If it returns, so does
+;;; the call to `error' or `raise'; but errors in primitives cannot be resumed.
+;;; To unwind the stack instead is the business of `try'.
 
 (define-record condition
   kind          ; error (from `error'), read (syntax error), overflow, unbound,
@@ -27,8 +27,17 @@
 (define (error message . irritants)
   (raise (make-condition 'error message irritants)))
 
-;; Called by the implementation when a primitive fails.
+;; Called by the implementation when a primitive fails. Does not return: compiled
+;; code has nowhere to put another result. If the handler does return, that is an
+;; error too, for the handlers outside of it.
 (define (%trap op a b)
+  (%signal-trap op a b)
+  (let ((outer (if (pair? (%handlers)) (cdr (%handlers)) '()))
+        (c (make-condition 'returned "handler returned from an error in" (list op))))
+    (%with-binding 'handlers outer (lambda () (raise c)))
+    (%uncaught c)))
+
+(define (%signal-trap op a b)
   (define (signal message . irritants) (raise (make-condition op message irritants)))
   (case op
     ((overflow) (signal "fixnum overflow:" a b))

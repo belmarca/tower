@@ -40,3 +40,4 @@ Newest entries at the bottom. Times are local (EST).
 - 03:09 DONE (subagent) standard library with tests, merged. It found 6 bugs in the compiler: next on my list.
 - 03:10 MILESTONE stage 1: the compiler compiled itself; the native compiler takes 0.02 s for fib. Output differs from the Gambit-hosted one in one place, investigating.
 - 03:11 MILESTONE self-hosting: stage1.c (made on Gambit) == stage2.c (made by the native compiler), byte for byte. The compiler compiles itself in 0.2 s. gcc then needs 20 s.
+- 03:11 MILESTONE seed route: the C seed interpreter runs the compiler from source and produces the same bytes as the Gambit route, in 1.8 s. Bootstrapping needs only gcc.

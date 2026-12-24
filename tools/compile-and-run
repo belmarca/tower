@@ -1,16 +1,13 @@
 #!/bin/sh
-# Compile a program with our compiler, itself running on Gambit, and run it:
+# Compile a program and run it:
 #
 #     tools/compile-and-run program.scm arg...
 #
-# Set COMPILER to use another compiler (a command that takes program -o file.c).
 # Exit status 99 means that compilation failed.
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-program=$(realpath "$1") || exit 99; shift
+program=$1; shift
 tmp=$(mktemp -d) || exit 99
 trap 'rm -rf "$tmp"' EXIT
-cd "$root" || exit 99                   # the compiler looks for lib/ here
-${COMPILER:-tests/gambit/run.scm src/main.scm} "$program" -o "$tmp/program.c" >&2 &&
-    ${CC:-cc} ${CFLAGS:--O1} -I runtime/c -o "$tmp/program" "$tmp/program.c" runtime/c/*.c -lm >&2 || exit 99
+"$root/bin/tower" "$program" -o "$tmp/program" || exit 99
 "$tmp/program" "$@"

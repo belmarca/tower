@@ -121,8 +121,8 @@ does not move it.
 
     (error message irritant ...)          signal a condition of kind `error'
     (raise x)                             signal any object
-    (with-handler handler thunk)          (handler c) runs at the point of the error; its value replaces that of the
-                                          failed operation
+    (with-handler handler thunk)          (handler c) runs at the point of the error; if it returns, `raise' and
+                                          `error' do too; if a primitive failed, that is another error
     (try thunk handler)                   the value of (thunk), or if it signals c, of (handler c), after unwinding
     (condition->string c)                 one line of bounded size
     (check-arg pred x who)                x, or an error on behalf of the symbol `who'

@@ -144,7 +144,8 @@
                  (else (fold-operands op args))))
           ((memq op '(- /))
            (cond ((= n 0) (syntax-error "missing operands" x))
-                 ((= n 1) (list 'prim op (list 'quote (if (eq? op '-) 0 1)) (car args)))
+                 ((= n 1)                ; (- x) is not (- 0 x) if x is 0.
+                  (if (eq? op '-) (list 'prim '* ''-1 (car args)) (list 'prim '/ ''1 (car args))))
                  (else (fold-operands op args))))
           ((memq op '(= < > <= >=))
            (if (< n 2) (syntax-error "missing operands" x) (chain-comparison op args)))

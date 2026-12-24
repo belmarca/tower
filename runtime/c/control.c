@@ -83,11 +83,10 @@ SEGMENT(rt_wrong_arguments)
     TRAP(self, intern("arity", 5, &vm), self, FIX(vm.argc));
 }
 
-/* If %trap returns, its value is the value of the procedure that failed. */
+/* The library's %trap does not return. This frame is there for backtraces. */
 SEGMENT(rt_after_trap)
 {
-    POP_FRAME(1);
-    RETURN(a1);
+    fatal("returned from %trap");
 }
 
 

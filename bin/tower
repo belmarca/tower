@@ -4,25 +4,41 @@
 #     tower prog.scm -o prog        compile
 #     tower prog.scm -o prog -g     with debugging symbols and sanitizers
 #     tower prog.scm -c -o prog.c   stop at the C code
+#     tower prog.c   -o prog        start from the C code
 #
-# The compiler itself is $TOWER_COMPILER, by default build/tower-compiler.
+# Environment: CC, CFLAGS (added), OPT (-O2), JOBS (C compilers to run at once),
+# TOWER_COMPILER (by default build/tower-compiler).
 set -e
 root=$(cd "$(dirname "$0")/.." && pwd)
 compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
-flags="-O2" output=a.out only_c= input=
+optimize=${OPT:--O2} output=a.out only_c= input= debug=
 while [ $# -gt 0 ]; do
     case $1 in
         -o) output=$2; shift ;;
-        -g) flags="-O1 -g -fsanitize=address,undefined" ;;
+        -g) debug=1 optimize="-O1 -g -fsanitize=address,undefined" ;;
         -c) only_c=1 ;;
         *)  input=$1 ;;
     esac
     shift
 done
-[ -n "$input" ] || { sed -n '2,9s/^# \{0,1\}//p' "$0" >&2; exit 64; }
+[ -n "$input" ] || { sed -n '2,10s/^# \{0,1\}//p' "$0" >&2; exit 64; }
 if [ -n "$only_c" ]; then exec $compiler "$input" --library "$root/lib/" -o "$output"; fi
-$compiler "$input" --library "$root/lib/" -o "$output.c"
-# The optimized runtime is compiled once, by make.
+
+case $input in
+    *.c) c=$input ;;
+    *)   c=$output.c; $compiler "$input" --library "$root/lib/" -o "$c" ;;
+esac
+
+# The runtime with default options is compiled once, by make.
 runtime=$root/build/runtime.a
-[ "$flags" = "-O2" ] && [ -z "$CFLAGS" ] && [ -f "$runtime" ] || runtime=$(echo "$root"/runtime/c/*.c)
-exec ${CC:-gcc} -std=gnu23 $flags $CFLAGS -w -I"$root/runtime/c" "$output.c" $runtime -o "$output" -lpthread -lm
+[ -z "$debug$CFLAGS" ] && [ -f "$runtime" ] || runtime=$(echo "$root"/runtime/c/*.c)
+cc="${CC:-gcc} -std=gnu23 $optimize $CFLAGS -w -I$root/runtime/c"
+parts=$(sed -n '1s/^.*PARTS=\([0-9]*\).*/\1/p' "$c")
+
+if [ "$parts" = 1 ]; then
+    exec $cc "$c" $runtime -o "$output" -lpthread -lm
+fi
+objects=$(seq -f "$output.%g.o" 0 "$parts")
+trap 'rm -f $objects' EXIT
+seq 0 "$parts" | xargs -P "${JOBS:-$(nproc)}" -I{} $cc -DPART={} -c "$c" -o "$output.{}.o"
+$cc $objects $runtime -o "$output" -lpthread -lm

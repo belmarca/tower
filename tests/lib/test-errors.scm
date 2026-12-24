@@ -22,7 +22,9 @@
 (check (message (lambda () (raise '(any object)))) "(any object)")
 
 ;; with-handler: the value of the handler replaces that of the operation
-(check (with-handler (lambda (c) 41) (lambda () (+ 1 (car 5)))) 42)
+(check (condition-kind (try (lambda () (with-handler (lambda (c) 41) (lambda () (+ 1 (car 5)))))
+                            (lambda (c) c)))
+       'returned)                       ; errors in primitives cannot be resumed
 (check (with-handler (lambda (c) 41) (lambda () (+ 1 (error "x")))) 42)
 (check (with-handler (lambda (c) (* 2 c)) (lambda () (+ 1 (raise 5)))) 11)
 (check (with-handler (lambda (c) 1) (lambda () 5)) 5)

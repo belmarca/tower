@@ -1,25 +1,67 @@
-# make            build the compiler (build/tower-compiler) and the runtime
-# make check      run the tests
+# make            build the compiler, starting from nothing but a C compiler
+# make check      run all the tests
 # make bench      measure against C, write bench/RESULTS.md
 # make clean
+#
+# The bootstrap: our interpreter written in C (seed/) runs the compiler, from
+# source, on itself. That gives stage1.c, and from it a native compiler. This
+# one compiles the compiler again, giving stage2.c, which must be the same.
 
 CC      = gcc
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
 RUNTIME = heap control system
 
-runtime: build/runtime.a
+COMPILER = $(wildcard src/*.scm lib/*.scm)
+HEADERS  = $(wildcard runtime/c/*.h)
+
+all: build/tower-compiler
+
+build/tower-compiler: build/stage1.c build/runtime.a bin/tower
+	bin/tower build/stage1.c -o $@.new
+	./$@.new src/main.scm --library lib/ -o build/stage2.c
+	cmp build/stage1.c build/stage2.c
+	mv $@.new $@
+
+build/stage1.c: build/seed $(COMPILER)
+	build/seed src/main.scm src/main.scm --library lib/ -o $@
+
+build/seed: seed/seed.c | build
+	$(CC) -std=gnu11 -O2 -Wall -Wextra $< -o $@ -lm
 
 build/runtime.a: $(RUNTIME:%=build/%.o)
 	rm -f $@
 	ar rcs $@ $^
 
-build/%.o: runtime/c/%.c runtime/c/word.h runtime/c/vm.h runtime/c/runtime.h | build
+build/%.o: runtime/c/%.c $(HEADERS) | build
 	$(CC) $(CFLAGS) -c $< -o $@
 
 build:
 	mkdir -p build
 
+# ---- Tests: each can run alone; `make -j check` runs them together.
+
+CHECKS = check-library check-programs check-seed
+
+check: $(CHECKS)
+
+check-library: all             # the library's own tests, compiled
+	tests/lib/run.sh tools/compile-and-run
+
+check-programs: all            # the benchmark programs give the same results as in C
+	bench/run.py --check -i c-O2,tower-c
+
+check-seed: build/seed
+	tests/seed/run.sh
+
+# The compiler run by Gambit, if you have it, must also give the same bytes.
+check-gambit: all
+	tests/gambit/run.scm src/main.scm src/main.scm --library lib/ -o build/stage1-gambit.c
+	cmp build/stage1.c build/stage1-gambit.c
+
+bench: all
+	bench/run.py
+
 clean:
 	rm -rf build
 
-.PHONY: runtime clean
+.PHONY: all check $(CHECKS) check-gambit bench clean

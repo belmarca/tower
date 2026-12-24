@@ -55,6 +55,18 @@ SEGMENT(rt_make_vector)
     RETURN(v);
 }
 
+/* (%make-record type n): n fields besides the type, all #f */
+SEGMENT(rt_make_record)
+{
+    if (!COUNT_OK(a2)) FAIL("%make-record", a1, a2);
+    size_t n = UNFIX(a2) + 1;
+    word r;
+    ALLOCATE(r, rt_make_record, 2, HEADER(KIND_RECORD, n), n);
+    OBJECT_FIELD(r, 1) = a1;
+    for (size_t i = 2; i <= n; i++) OBJECT_FIELD(r, i) = FALSE;
+    RETURN(r);
+}
+
 /* (make-string n byte) */
 SEGMENT(rt_make_string)
 {
@@ -303,6 +315,7 @@ SEGMENT(rt_command_line)
 
 CHECKED(rt_make_vector, 2)
 CHECKED(rt_make_string, 2)
+CHECKED(rt_make_record, 2)
 CHECKED(rt_string_copyX, 5)
 CHECKED(rt_stringeqP, 2)
 CHECKED(rt_string_hash, 1)
