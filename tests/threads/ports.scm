@@ -61,4 +61,23 @@
 (define (fill) (try (lambda () (write-string "x" full) (flush-output full) 'written) (lambda (c) 'error)))
 (check (if (memq 'error (parallel-map (lambda (i) (fill)) (iota 20))) #t #f) #t)
 
+;; An operation that fails leaves the port to others, and the thread can go on, and be interrupted.
+(define (kind thunk) (try (lambda () (thunk) 'nothing) condition-kind))
+(define (bad-arguments)
+  (list (kind (lambda () (write-string 5 port))) (kind (lambda () (write-char "a" port))) (kind (lambda () (write-byte 256 port)))
+        (kind (lambda () (write-byte #\a port))) (kind (lambda () (display 1 'port))) (kind (lambda () (write-limited 1 port 'deep 5))) (thread-pending (current-thread))
+        (mutex-owner (output-port-mutex port))))
+(check (thread-join (spawn bad-arguments)) '(write-string write-char write-byte write-byte output-port-mutex write-limited #f #f))
+(check (bad-arguments) '(write-string write-char write-byte write-byte output-port-mutex write-limited #f #f))
+
+;; A thread that is ending can print, and stays closed to interruptions.
+(check (thread-join (spawn (lambda ()
+                             (let ((me (current-thread)))
+                               (set-thread-pending! me 'closed)
+                               (write-string "last words" port)
+                               (let ((pending (thread-pending me)))
+                                 (set-thread-pending! me #f)
+                                 (list pending (mutex-owner (output-port-mutex port))))))))
+       '(closed #f))
+
 (finish)

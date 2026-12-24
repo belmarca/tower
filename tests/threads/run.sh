@@ -71,6 +71,15 @@ done
 echo '(channel-receive! (new-channel))' >"$tmp/alone.scm"
 "$root/bin/tower" "$tmp/alone.scm" -o "$tmp/alone" && timeout 20 "$tmp/alone" >"$tmp/out" 2>&1
 grep -q '^error: deadlock' "$tmp/out" || { failed=$((failed + 1)); echo "FAILED: alone"; }
+# The main thread cannot be told of a deadlock while it is busy printing. That cannot happen
+# unless somebody takes the mutex of a port, as here; once, this went round and round.
+cat >"$tmp/busy.scm" <<'END'
+(define port (open-output-file "/dev/null"))
+(thread-join (spawn (lambda () (mutex-lock! (output-port-mutex port)))))
+(write-string "x" port)
+END
+"$root/bin/tower" "$tmp/busy.scm" -o "$tmp/busy" && timeout 20 "$tmp/busy" >"$tmp/out" 2>&1
+[ $? = 70 ] && grep -q '^error: deadlock' "$tmp/out" || { failed=$((failed + 1)); echo "FAILED: busy"; head -20 "$tmp/out"; }
 
 [ $failed = 0 ] && echo "threads: all tests passed"
 exit $((failed > 0))

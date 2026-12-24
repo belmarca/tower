@@ -37,13 +37,13 @@
 (define (get-output-string port)
   (%claim (list port))
   (let ((s (substring (output-port-buffer port) 0 (output-port-fill port))))
-    (%release port)
+    (%unclaim port)
     s))
 
 ;;; ---------------------------------------------------------------- Buffering
 
 (define (flush-output . port)
-  (let ((port (%claim port))) (%flush port) (%release port)))
+  (let ((port (%claim port))) (%flush port) (%unclaim port)))
 
 (define (%flush port)
   (when (output-port-fd port)
@@ -58,7 +58,7 @@
     (let ((written (%write (output-port-fd port) s i n)))
       (if (> written 0)
           (%write-all port s (+ i written) (- n written))
-          (begin (%release port) (error "write error, file descriptor" (output-port-fd port)))))))
+          (begin (%unclaim port) (error "write error, file descriptor" (output-port-fd port)))))))
 
 ;; Make room for n more bytes; n is at most the size of a file's buffer.
 (define (%reserve! port n)
@@ -101,33 +101,41 @@
 
 ;; The port to use, given the optional argument. If there are several threads, a
 ;; port is claimed by one until the operation is done, so that what is written by
-;; one call stays together. Whoever has claimed it is not interrupted meanwhile: what
+;; one call stays together. Whoever has claimed it is busy (see interrupt.scm): what
 ;; `thread-interrupt!' calls may never return, or print to the same port.
+;;
+;; Nothing may fail while we have it, or it would never be free again. So arguments are
+;; checked before; and a write error first gives it back. Nor do we wait for anything but
+;; the system. So a port cannot be part of a deadlock.
 (define (%claim l)
   (let ((port (if (pair? l) (car l) (current-output))))
-    (if (%thread) (%lock-port port (%thread)))
+    (if (%thread) (%lock-port (output-port-mutex port) (%thread)))
     port))
-(define (%lock-port port me)
-  (if (%record-cas! me %thread:pending #f %busy)
-      (mutex-lock! (output-port-mutex port))
-      (let ((f (thread-pending me)))    ; somebody has just asked
-        (if (%record-cas! me %thread:pending f #f) (f))
-        (%lock-port port me))))
+(define (%lock-port mutex me)
+  (let ((f (thread-pending me)))
+    (cond ((procedure? f)               ; somebody has just asked
+           (if (%record-cas! me %thread:pending f #f) (f))
+           (%lock-port mutex me))
+          ((or f (%record-cas! me %thread:pending #f %busy)) (mutex-lock! mutex))      ; f: 'closed, and stays so
+          (else (%lock-port mutex me)))))
 
 ;; If we have claimed it, that is: an interruption may have started the first thread.
-(define (%release port)
-  (let ((me (%thread)))
-    (if (and me (pair? (thread-pending me)))
-        (begin (mutex-unlock! (output-port-mutex port)) (%not-busy! me)))))
+(define (%unclaim port)
+  (when (and (%thread) (%mine? (output-port-mutex port)))
+    (mutex-unlock! (output-port-mutex port))
+    (if (pair? (thread-pending (%thread))) (%not-busy! (%thread)))))
 (define (%done port)
   (when (eq? port stderr) (%flush port))
-  (%release port))
+  (%unclaim port))
 
 (define (write-byte b . port)
+  (check-arg (lambda (b) (and (fixnum? b) (<= 0 b) (<= b 255))) b 'write-byte)
   (let ((port (%claim port))) (%put-byte b port) (%done port)))
 (define (write-char c . port)
+  (check-arg char? c 'write-char)
   (let ((port (%claim port))) (%put-char c port) (%done port)))
 (define (write-string s . port)
+  (check-arg string? s 'write-string)
   (let ((port (%claim port))) (%put-string s port) (%done port)))
 (define (newline . port)
   (let ((port (%claim port))) (%put-byte 10 port) (%done port)))
@@ -140,6 +148,8 @@
 ;; Like write, but data nested deeper than depth, and the elements of a list or
 ;; vector after the first `length', are shown as `...'. Safe on circular data.
 (define (write-limited x port depth length)
+  (check-arg fixnum? depth 'write-limited)
+  (check-arg fixnum? length 'write-limited)
   (%claim (list port))
   (%print x port #t depth length)
   (%done port))

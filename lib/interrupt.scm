@@ -87,9 +87,11 @@
 
 ;; Called by a processor when all threads wait for each other: that is an error of the
 ;; main thread, where it is waiting. If its handler returns, it goes on waiting.
-;; Returns #f if we cannot interrupt it.
+;; Returns #f if we cannot interrupt it: then the program ends. If it were busy, it would never
+;; look at our request, and we would come back here for ever; but see `%claim'.
 (define (%report-deadlock)
   (and %main-thread
+       (not (pair? (thread-pending %main-thread)))
        (thread-interrupt! %main-thread
          (lambda ()
            (for-each (lambda (t) (if (not (eq? t %main-thread)) (%show-thread t stderr))) (named-threads))

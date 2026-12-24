@@ -132,6 +132,18 @@ deadlock can be explained: "thread one waits for a mutex held by thread two".
 (The first design left the interrupted thread in its queue, and let a stand-in run on its
 stack. It was three times as complicated, took four bugs to get right, and could lose a mutex.)
 
+**What an interruption cannot tear apart.** It may raise an error, so it could end a thread halfway
+through anything. There are two ways to keep it out; in both, it waits, and nothing is lost.
+Between `%hold!` and `%let-go!` the *processor* does not interrupt what it runs, and does not switch threads. That costs two
+instructions, but nothing in between may wait, fail, or call procedures of the user. It is for the few steps
+in which a thread changes the state of others: take one out of a queue, make it ready.
+A *thread* that is *busy* (`%busy`, `lib/interrupt.scm`) may wait, on whatever processor: requests are kept in a list in its
+`pending` field, and it serves them itself, with `%not-busy!`. That costs two compare-and-swaps. It is for
+printing, which waits for the port and for the system. It must not fail either, before it is no longer
+busy; and it may only wait for what comes without anybody's interrupting it, since a deadlock could not be reported to it.
+A thread that is ending has `closed` in that field: it can print, and is not interrupted any more. All the rest needs neither,
+but cleans up after errors, as `with-mutex` does.
+
 A program must protect data it shares (with mutexes, or better, by sending it
 through channels). Races cannot corrupt memory: objects are published with release
 stores, so whoever sees a pointer sees an initialized object.

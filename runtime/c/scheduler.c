@@ -415,8 +415,8 @@ static int somebody_ready(void)
 /* We hold idle_lock. */
 static int something_to_watch(void) { return sleeper_count || threads_poll(); }
 
-/* Be the watchman. We hold idle_lock, but not while we wait. Returns how many files are ready, for poll_wake. */
-static int watch(void)
+/* We hold idle_lock, but not while we wait. Returns how many files are ready, for poll_wake. */
+static int be_watchman(void)
 {
     watch_until = next_wake;
     __atomic_store_n(&watching, 1, __ATOMIC_RELAXED);
@@ -459,7 +459,7 @@ static word next_thread(struct processor *P)
             found = occupied(&queues[i]);
         if (!found) {
             if (!watching && something_to_watch())
-                ready = watch();
+                ready = be_watchman();
             else if (idle == __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE) && !something_to_watch() && !somebody_ready())
                 deadlock = 1;
             else
