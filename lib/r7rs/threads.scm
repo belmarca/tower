@@ -7,7 +7,8 @@
 ;; A thread inherits parameters, among them the current ports. It is not inside of
 ;; the calls to dynamic-wind that its parent is in: to leave those is up to the
 ;; parent. An exception that nobody handles leaves its own, and ends it.
-(define (r7:spawn thunk . name)
+(define (r7:spawn thunk . name) (%r7-spawn thunk name %report-failure))
+(define (%r7-spawn thunk name report)
   (%with-binding 'winds '()
     (lambda ()
       (let ((outside (%dynamic)))
@@ -17,23 +18,24 @@
             ;; The handlers of this thread, not those of its parent.
             (let ((handlers (%handlers)))
               (%set-dynamic! (cons (cons 'handlers handlers) outside))))
-          %report-failure)))))
+          report)))))
 
 (define (%report-failure t x)
-  (let ((name (thread-name t)))
-    (r7:write-string (utf8->text (string-append "error in thread" (if name (string-append " " (%name->string name)) "")
-                                                ": " (%exception->string x) "\n"))
-                     (r7:current-error-port))))
+  (r7:write-string (utf8->text (string-append (%failure-title t) (%exception->string x) "\n"
+                                              (%frames->string (%without-threads (%without-control (call/cc error-frames))))))
+                   (r7:current-error-port)))
 
 (define (r7:thread-join t)
   (%wait-for-end t)
-  (if (thread-ok? t) (thread-result t) (r7:raise (thread-result t))))
+  (if (thread-ok? t) (thread-result t)
+      (%with-binding 'failed-thread t (lambda () (r7:raise (thread-result t))))))
 (define (r7:touch t) (r7:thread-join t))
 
-;; f is applied like by `map', each time in a thread of its own.
+;; f is applied like by `map', each time in a thread of its own. An error is reported, or handled,
+;; only here: see `%spawn-helper'.
 (define (r7:parallel-map f . lists)
   (map r7:thread-join
-       (apply map (lambda args (r7:spawn (lambda () (apply f args)))) lists)))
+       (apply map (lambda args (%r7-spawn (lambda () (apply f args)) '() %keep-failure)) lists)))
 
 (define (r7:sleep seconds) (sleep (r7:inexact seconds)))
 

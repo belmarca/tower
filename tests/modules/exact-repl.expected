@@ -8,7 +8,7 @@ Type ,help for help.
 1> 1> 2305843009213693951/2
 1> 1> compiled 2 procedures
 1> 1267650600228229401497970855976228229401496703205376
-1> 1> error: +: bad argument: 1 1267650600228229401496703205376
+1> 1> error: +: not both fixnums or flonums: 1 1267650600228229401496703205376
   0 in add (plain.scm:5)
 2> #t
 2> (square 3)

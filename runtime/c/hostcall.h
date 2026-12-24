@@ -43,6 +43,7 @@
 struct host_call {
     struct host_call *previous;             /* the calls below on the C stack */
     const char *procedure;                  /* identifies the function called */
+    const char *calling;                    /* the same with its position, for vm.calling */
     word *value;                            /* its arguments: roots */
     int count;
     int flags;
@@ -100,6 +101,15 @@ void  host_unpin(struct host_pin *pin, word string, int writes);
     } while (0)
 DECLARE(rt_host_failed);
 word  host_fail(word op, word value, word where);      /* have it call %trap; returns UNBOUND */
+
+/*
+** Before each call of a host function: if it crashes, we can say which one it was. We cannot
+** know if it has returned before the crash; but if what follows crashes, it is most likely
+** because of what it did.
+*/
+#define HOST_CALLING(name)  ((void)(vm.calling = (name)))
+void  host_watch(word ports);               /* be prepared for crashes */
+void  host_start_processor(void);           /* the same, by each other processor */
 
 /* Each call that calls back takes some of the C stack. */
 #define HOST_DEPTH     1000

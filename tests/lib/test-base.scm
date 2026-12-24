@@ -108,7 +108,7 @@
 (check (map round '(0.5 1.5 2.5 -1.5 -2.5 1.4 1.6 0.49999999999999994 4503599627370497. 7)) '(0. 2. 2. -2. -2. 1. 2. 0. 4503599627370497. 7))
 (check (list (exact->inexact 3) (exact->inexact 2.5) (eqv? (exact->inexact -0.) -0.)) '(3. 2.5 #t))
 (check (list (inexact->exact 3.) (inexact->exact -7) (inexact->exact -1152921504606846976.)) (list 3 -7 low))
-(check-error (inexact->exact 1.5) "inexact->exact: bad argument: 1.5")
+(check-error (inexact->exact 1.5) "inexact->exact: not possible for this number: 1.5")
 (check-error (inexact->exact 1e30) "flonum->fixnum")
 
 ;; Characters

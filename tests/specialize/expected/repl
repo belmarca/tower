@@ -28,5 +28,5 @@ small> error: small: unknown variable y
   2 in fail (examples/languages/small.scm:62): args = (y), f = #<procedure examples/languages/small.scm:101>, x = (fact y), env = ((#f (fact y)) (#f (set! x ...) x) (#f (define x 5)) (x #...
   3 in fail (examples/languages/small.scm:24): rest = (), x = (fact y), l = ((fact y)), forms = ((fact y)), return = #<procedure examples/languages/small.scm:22>, env = ((#f (fact y)) (#f (set! x ...) x) (#f (define x 5)) (x #...
 1> 3
-1> small> small> > 4
+1> small> > 4
 > 

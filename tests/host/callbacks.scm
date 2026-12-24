@@ -97,7 +97,7 @@
                5)
        5)
 ;; Errors, handled outside, inside, and without unwinding.
-(check (try (lambda () (call-1 (lambda (x) (car x)) 1)) condition->string) "car: bad argument: 1")
+(check (try (lambda () (call-1 (lambda (x) (car x)) 1)) condition->string) "car: not a pair: 1")
 (check (call-1 (lambda (x) (try (lambda () (car x)) (lambda (c) 17))) 1) 17)
 (check (with-handler (lambda (c) (note (condition->string c)) 'ignored)
          (lambda () (call-1 (lambda (x) (raise 'something) (+ x 1)) 1)))

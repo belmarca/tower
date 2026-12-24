@@ -29,10 +29,10 @@
 #include "explore.h"
 
 /* The fields of threads: see lib/threads.scm. */
-#define THREAD_RESUME(t)     RECORD_REF(t, 1)
-#define THREAD_SLOT(t)       RECORD_REF(t, 2)
-#define THREAD_PENDING(t)    RECORD_REF(t, 7)
-#define THREAD_WAITS_FOR(t)  RECORD_REF(t, 8)
+#define THREAD_RESUME(t)     RECORD_REF(t, thread_resume)
+#define THREAD_SLOT(t)       RECORD_REF(t, thread_slot)
+#define THREAD_PENDING(t)    RECORD_REF(t, thread_pending)
+#define THREAD_WAITS_FOR(t)  RECORD_REF(t, thread_waits_for)
 
 /*
 ** What THREAD_RESUME can be:
@@ -539,6 +539,7 @@ static void *run_processor(void *unused)
     P->dynamic = NIL;
     P->thread = FALSE;
     start_processor(P);
+    host_start_processor();
     rt_schedule(P->sp, P->hp, FALSE, FALSE, FALSE, FALSE);
     return unused;
 }
