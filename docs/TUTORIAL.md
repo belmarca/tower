@@ -14,7 +14,8 @@ Times, and the numbers in names like `x.123`, will be different for you.
 7. [Programs: run, debug, profile](#7-programs-run-debug-profile)
 8. [Modules](#8-modules)
 9. [Standard Scheme](#9-standard-scheme)
-10. [The bootstrap](#10-the-bootstrap)
+10. [An interpreter that disappears](#10-an-interpreter-that-disappears)
+11. [The bootstrap](#11-the-bootstrap)
 
 Build it first, with `make -j8`. For line editing and history in the REPL, install `rlwrap`:
 `bin/tower` uses it if it is there. Below, `tower` is `bin/tower`; put it in your path, or
@@ -640,7 +641,57 @@ error: /: bad argument: 0 0
 
 What differs from the report is listed in [R7RS.md](R7RS.md#deviations).
 
-## 10. The bootstrap
+## 10. An interpreter that disappears
+
+An interpreter for a small language is quickly written. This one is for arithmetic with one
+variable, `x`, and calls of the program itself:
+
+```scheme arith.scm
+(define (run program x)
+  (let eval ((e program))
+    (match e
+      ('x x)
+      (('+ a b) (+ (eval a) (eval b)))
+      (('- a b) (- (eval a) (eval b)))
+      (('* a b) (* (eval a) (eval b)))
+      (('if0 a b c) (if (= (eval a) 0) (eval b) (eval c)))
+      (('self a) (run program (eval a)))
+      (_ e))))
+
+(define factorial (specialize run '(if0 x 1 (* x (self (- x 1))))))
+(print (factorial 10))
+```
+
+`(specialize run program)` is a procedure that takes the other arguments of `run`. As the program is known,
+the compiler can do all that depends on it only, in advance. `--explain` shows what is left:
+
+```sh
+$ tower arith.scm -o arith --explain
+specialized in factorial: ... steps, ... versions, 0 restarts; ... operations left
+(define (run~1 x) (if (= x 0) 1 (* x (run~1 (- x 1)))))
+(define (factorial x) (run~1 x))
+$ ./arith
+3628800
+```
+
+No `match`, no list, no `eval`: you have written an interpreter, and got a compiler. It works in the REPL too,
+where `,compile` does it:
+
+```repl
+> (define (power n x) (if (= n 0) 1 (* x (power (- n 1) x))))
+> (define cube (specialize power 3))
+> (cube 5)
+125
+> ,compile cube
+compiled 1 procedures in ... ms
+> (cube 5)
+125
+```
+
+`examples/languages/` has larger ones, among them regular expressions, and a functional language in which one can write whole
+files (`#lang small`). [SPECIALIZE.md](SPECIALIZE.md) says when this is worth it, how it works, and where it ends.
+
+## 11. The bootstrap
 
 The repository contains no generated code. `make` compiles `seed/seed.c`, an interpreter for the core
 language, which runs the compiler, from source, on itself. This gives `build/stage1.c`. From that,
