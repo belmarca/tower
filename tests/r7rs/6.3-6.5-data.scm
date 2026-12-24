@@ -39,6 +39,8 @@
 (check (map list? '((a b c) () (a . b))) => '(#t #t #f))
 (check (make-list 2 3) => '(3 3))
 (check (length (make-list 5)) => 5)
+(check-error (make-list -1 'x))           ; not an endless list
+(check-error (make-list 1.5 'x))
 (check (list 'a (+ 3 4) 'c) => '(a 7 c))
 (check (list) => '())
 (check (map length '((a b c) (a (b) (c d e)) ())) => '(3 3 0))
