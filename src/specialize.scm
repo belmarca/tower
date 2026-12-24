@@ -62,7 +62,16 @@
 
 ;; A procedure at one place of the interpreted program: the same code, with the same
 ;; compound constants among its arguments.
-(define-record point widen procs versions)
+(define-record point
+  widen         ; what to forget about the arguments: paths
+  procs         ; groups of versions that must be procedures
+  live          ; number of versions
+  groups)       ; hash of the tokens -> ((tokens version ...) ...)
+
+(define (versions-like point hash tokens)          ; the group, which may be new
+  (let* ((l (table-ref (point-groups point) hash '()))
+         (g (find (lambda (g) (same-tokens? (car g) tokens)) l)))
+    (or g (let ((g (list tokens))) (table-set! (point-groups point) hash (cons g l)) g))))
 
 ;; ---- The state of the residual program at the current point ---------------------------
 
@@ -973,7 +982,9 @@
 (define (forget-version! v)              ; the latest one
   (set-version-dead?! v #t)
   (let ((p (version-point v)))
-    (if (and p (pair? (point-versions p)) (eq? (car (point-versions p)) v)) (set-point-versions! p (cdr (point-versions p))))))
+    (if p (let ((g (versions-like p (version-hash v) (version-tokens v))))
+            (if (memq v (cdr g))
+                (begin (set-cdr! g (cdr (memq v (cdr g)))) (set-point-live! p (- (point-live p) 1))))))))
 
 (define (find-version l hash tokens extra)
   (find (lambda (v) (and (= (version-hash v) hash) (not (version-dead? v)) (same-tokens? (version-tokens v) tokens)
@@ -986,7 +997,7 @@
          (ids (append (compound-ids args) (compound-ids (captured f))))
          (ids (if (and (null? ids) (ctx-node ctx)) (list (known-id (ctx-node ctx))) ids)))
     (or (table-ref (code-points c) ids #f)
-        (let ((p (make-point '() '() '())))
+        (let ((p (make-point '() '() 0 (make-table))))
           (table-set! (code-points c) ids p)
           p))))
 (define (compound-ids l) (map known-id (filter known-compound? l)))
@@ -1023,8 +1034,9 @@
       (walk-start!)
       (walk! f ctx)
       (for-each (lambda (a) (walk! a ctx)) args))
-    (define (run! v ctx k)
-      (set-point-versions! point (cons v (point-versions point)))
+    (define (run! v ctx k group)
+      (set-cdr! group (cons v (cdr group)))
+      (set-point-live! point (+ (point-live point) 1))
       (let ((args (map renewed args))
             (ctx (make-ctx (ctx-shared ctx) (version-id v) (ctx-depth ctx) (cons v (ctx-stack ctx)) node)))
         (set-version-args! v args)
@@ -1036,15 +1048,14 @@
       (if (not (version-cost v)) (set-version-cost! v (- spec-emitted (version-emitted v)))))
     (walk-call! #f)
     (let* ((tokens walk-tokens) (hash walk-hash) (vars walk-variables) (touched? walk-touched?)
-           (same (filter (lambda (v) (and (= (version-hash v) hash) (not (version-dead? v)) (same-tokens? (version-tokens v) tokens)))
-                         (point-versions point))))
+           (group (versions-like point hash tokens)) (same (cdr group)))
       ;; A version that returns its result, for whoever calls it.
       (define (procedure extra ctx)
         (or (find (lambda (v) (and (not (version-kont v)) (equal-extra? (version-extra v) extra))) same)
             (begin
               (let ((v (new-version name #f tokens hash extra vars f args ctx point escape)))
                 (check-progress v ctx)
-                (run! v ctx #f)
+                (run! v ctx #f group)
                 v))))
       ;; ... and for which all objects it gets are shared with others
       (define (independent-procedure)
@@ -1055,7 +1066,7 @@
           (freeze! (cons f args))
           (if spec-callcc? (set! spec-frozen-before (spec-id!)))
           (continue k (spec-emit! 'v (cons 'goto (cons v vars))))))
-      (define procedure? (any (lambda (t) (same-tokens? t tokens)) (point-procs point)))
+      (define procedure? (memq group (point-procs point)))
       (cond
        ((and procedure? (return? k)) (cons 'goto (cons (independent-procedure) vars)))
        (procedure? (call-procedure))
@@ -1063,7 +1074,7 @@
        ((and (not (return? k))
              (find (lambda (v) (and (memq v (ctx-stack ctx)) (not (eq? (version-kont v) k)))) same))
         => (lambda (v)
-             (set-point-procs! point (cons tokens (point-procs point)))
+             (set-point-procs! point (cons group (point-procs point)))
              ((version-escape v) 'again)))
        ((return? k)
         (let ((extra (if touched? (begin (walk-call! ctx) (list '() walk-hash walk-tokens)) '(() 0 ()))))
@@ -1083,7 +1094,7 @@
                 (let ((v (new-version name k tokens hash extra vars f args ctx point escape)))
                   (check-progress v ctx)
                   (set-kont-watched! k (cons v (kont-watched k)))
-                  (run! v ctx k)
+                  (run! v ctx k group)
                   (cons 'goto (cons v vars))))))))))) 
 
 (define (equal-extra? a b)
@@ -1119,7 +1130,7 @@
           ((> (car p) 0) (var-name (list-ref (code-params (clo-code f)) (- (car p) 1))))
           (else 'procedure)))
   (set! spec-version-count (+ spec-version-count 1))
-  (let ((previous (if (null? (point-versions point)) #f (find (lambda (u) (eq? (version-point u) point)) (ctx-stack ctx)))))
+  (let ((previous (if (= (point-live point) 0) #f (find (lambda (u) (eq? (version-point u) point)) (ctx-stack ctx)))))
     (set-version-previous! v previous)
     (if previous (set-version-nesting! v (+ (version-nesting previous) 1)))
     (if (> spec-version-count spec-versions-limit) (spec-give-up "too many versions" (cons v (ctx-stack ctx)) ctx))
@@ -1546,12 +1557,17 @@
       (let ((code (call/cc attempt)))
         (if (eq? code 'restart) (again (+ n 1))
             (let ((result (assemble code name)))
-              (if spec-explain? (explain name n))
+              (if spec-explain? (explain name n (operations result)))
               result))))))
 
-(define (explain name restarts)
+(define (operations x)                   ; how many are there in a piece of core language?
+  (cond ((not (pair? x)) 0)
+        ((eq? (car x) 'quote) 0)
+        (else (fold-left (lambda (n y) (+ n (operations y))) (if (memq (car x) '(prim call if lambda)) 1 0) x))))
+
+(define (explain name restarts size)
   (define (say . l) (for-each (lambda (x) (display x stderr)) l) (newline stderr))
-  (say "specialized in " (or name "the main program") ": " spec-steps " steps, " (length spec-versions) " versions, " restarts " restarts")
+  (say "specialized in " (or name "the main program") ": " spec-steps " steps, " (length spec-versions) " versions, " restarts " restarts; " size " operations left")
   (for-each (lambda (n)
               (case (car n)
                 ((forget) (say "  forgets " (caddr n) " of " (cadr n) (if (cadddr n) (string-append ", at " (cadddr n)) "")))

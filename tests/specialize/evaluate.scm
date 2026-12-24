@@ -16,7 +16,7 @@
 (export-library)
 ;; Of the back end, which is not here:
 (define runtime-procedures '())
-(define (runtime-procedure? name) #f)
+(define (runtime-procedure? name) (= (global-defs (global-info name)) 0))
 (define global-variables #f)
 (define bound-globals #f)
 
@@ -37,7 +37,10 @@
                 (cons 'string=? string=?)))
 
 (define (evaluate-program path)
-  (let* ((library (expand-library)) (program (expand-file path #f)))
+  (let* ((library (expand-library)) (program (expand-file path #f))
+         (both (filter (lambda (n) (memq n (defined-names program))) (defined-names library)))
+         (library (separate-names library program)))
+    (for-each (lambda (n) (set-symbol-value! (symbol-append 'lib: n) (symbol-value n))) both)
     (reset-globals! library)
     (for-each register-item! library)
     (let ((program (map register-item! program)))
