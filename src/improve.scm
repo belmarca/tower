@@ -374,6 +374,11 @@
           (cond ((and op (on-flonums-only? args)) (specialize-types (list 'let v (cons op args) rest)))
                 (else (define-type! v (if (flonum-call? f args) 'flo 'any))
                       (list 'call v f args (specialize-types rest))))))))
+    ;; Never a tail call: if it is an error, the backtrace tells where, and the operands (see also live.scm).
+    ((tail)
+     (if (arithmetic-call (cadr t))
+         (let ((v (new-var 'result))) (specialize-types (list 'call v (cadr t) (caddr t) (list 'return v))))
+         t))
     ((if)
      (let ((s (specialize-op (tested (cadr t)))))
        (cond ((and (pair? s) (eq? (car s) 'quote)) (specialize-types (if (cadr s) (caddr t) (cadddr t))))
