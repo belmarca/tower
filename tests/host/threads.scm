@@ -127,4 +127,34 @@
 (set! computing #f)
 (for-each thread-join computers)
 
+;; Waiting for a limited time.
+(define (milliseconds thunk) (let ((start (%clock))) (thunk) (quotient (- (%clock) start) 1000000)))
+(let* ((p (make-pipe*)) (b (make-string 8 0)))
+  (check (wait-for-input (car p) .02) #f)
+  (check (wait-for-input (car p) 0) #f)
+  (check (wait-for-input (car p) -1) #f)
+  (check (>= (milliseconds (lambda () (wait-for-input (car p) .05))) 50) #t)
+  (check (wait-for-output (cadr p) .02) #t)
+  (spawn (lambda () (sleep .02) (write-all (cadr p) "x")))
+  (check (< (milliseconds (lambda () (check (wait-for-input (car p) 60) #t))) 30000) #t)
+  (check (read-some (car p) b) 1)
+  ;; Two wait for the same, one of them not for long.
+  (let ((t (spawn (lambda () (wait-for-input (car p) 60)))) (u (spawn (lambda () (wait-for-input (car p) .01)))))
+    (check (thread-join u) #f)
+    (write-all (cadr p) "x")
+    (check (thread-join t) #t))
+  (close-it (car p)) (close-it (cadr p)))
+;; What we wait for comes at about the time when we give up. Every byte must arrive,
+;; and nobody be woken twice.
+(define (close-call i)
+  (let* ((p (make-pipe*)) (b (make-string 8 0))
+         (t (spawn (lambda ()
+                     (let loop ((k 0) (late 0))
+                       (cond ((= k 100) late)
+                             ((wait-for-input (car p) .001) (loop (+ k (max 0 (read-some (car p) b))) late))      ; perhaps woken in vain
+                             (else (loop k (+ late 1)))))))))
+    (times 100 (lambda (k) (sleep .001) (write-all (cadr p) "x")))
+    (let ((late (thread-join t))) (close-it (car p)) (close-it (cadr p)) (>= late 0))))
+(check (every (lambda (x) x) (parallel-map close-call (iota 50))) #t)
+
 (finish)

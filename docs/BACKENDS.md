@@ -23,7 +23,7 @@ primitives of `src/prims.scm`. `main.scm` chooses the generator.
 | | in C |
 |---|---|
 | the procedures in the table `runtime-procedures` (`src/prims.scm`): strings, files, `apply`, `call/cc`... | `system.c`, `control.c` |
-| the operations on threads: `%suspend`, `%schedule`, `%ready!`, `%yield`, `%sleep-until` | `scheduler.c` |
+| the operations on threads: `%suspend`, `%schedule`, `%ready!`, `%yield`, `%sleep-until`, `%cancel-sleep`, `%wait-for-fd` | `scheduler.c`, `poll.c` |
 | memory | `heap.c` |
 | `%closure-parts` and `%stack-frame`, for debuggers. A minimal version answers "unknown" | `inspect.c` |
 

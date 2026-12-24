@@ -87,8 +87,14 @@ struct host_call *waits_in(word thread);                /* inside a callback? Se
 void  push_from_outside(word thread, struct host_call *h);  /* make it ready, holding the lock; h: what waits_in said */
 void  wake_somebody(void);                              /* then, without the lock, this */
 
+void  sleep_until(word when, word thread, int fd);      /* wake it then, holding the lock */
+int   stop_waiting(int fd, word thread);                /* was it waiting for fd? Holding the lock */
 int   threads_poll(void);                               /* how many threads wait for files? Holding the lock */
 void  poll_closed(int fd);
+void  start_polling(void);
+int   poll_files(word until);                           /* wait for some; how many are ready? */
+int   poll_now(void);                                   /* how many are ready now? */
+void  poll_alarm(int on);                               /* poll_files shall return */
 void  visit_waiters(void (*visit)(word *));
 
 /* ---- Modules ---- */

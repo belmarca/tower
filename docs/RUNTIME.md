@@ -87,10 +87,12 @@ with one more primitive: compare-and-swap on a record field.
   microseconds: threads that talk to each other stay together (this made a round
   trip through a channel 25 times faster).
 - A ticker interrupts processors every 5 ms if others are waiting.
-- Before giving up, a processor searches for some 50 microseconds, and only then
+- Before giving up, a processor searches for some 10 microseconds, and only then
   asks the operating system to put it to sleep.
-- A thread that waits for input or output does not occupy a processor: an OS thread
-  asks the system which files are ready (`runtime/c/poll.c`).
+- A thread that waits for input or output does not occupy a processor. A processor that has
+  nothing else to do asks the system which files are ready (`runtime/c/poll.c`). If all are
+  idle, one of them, the watchman, waits for files and for the first thread that sleeps; if all
+  are busy, the ticker asks.
 - What does not fit in a queue goes to a list that all share. It is looked at now and
   then even by a processor whose own queue is never empty, or some threads could wait forever.
 - A thread that waits inside a callback from C keeps the C stack it is on, and goes on only on that

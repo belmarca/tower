@@ -215,14 +215,17 @@ Green threads, spread over all cores. How they work: [RUNTIME.md](RUNTIME.md).
       ((timeout seconds) e ...)     when nothing was possible for so long
       (else e ...))                 when nothing is possible now
 
-    (wait-for-input fd)        let others run until there is something to read;
-    (wait-for-output fd)       for host code: ports do this by themselves
+    (wait-for-input fd [seconds])   let others run until there is something to read;
+    (wait-for-output fd [seconds])  for host code: ports do this by themselves
 
     (thread-interrupt! t f)    make t call (f) now, whatever it is doing, then go on; #f if it has ended
     (thread-raise! t x)        raise x in t: ends it, unless it handles x
 
     (show-threads)             what the threads with a name are doing, with their frames
     (named-threads)  (thread-frames t)
+
+`wait-for-input` returns `#f` if so many seconds have passed, else `#t`: then try to read. Rarely, there is nothing
+after all, so wait again if the system says so (`EAGAIN`), as `retry` in `examples/http.scm` does.
 
 A program ends when its main thread does. If all threads wait for each other, the
 main thread gets an error of kind `deadlock`, at the place where it waits, after a report

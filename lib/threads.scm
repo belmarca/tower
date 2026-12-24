@@ -96,20 +96,27 @@
 
 (define (thread-yield) (if (%thread) (%yield) #f))
 
+(define (%from-now seconds) (+ (%clock) (inexact->exact (floor (* seconds 1000000000)))))
+
 (define (sleep seconds)
-  (let ((until (+ (%clock) (inexact->exact (floor (* seconds 1000000000))))))
+  (let ((until (%from-now seconds)))
     (current-thread)
     (%suspend (lambda (me) (%sleep-until me until) (%schedule)))))
 
 ;;; ---------------------------------------------------------------- Files
 
 ;; Let others run until there is something to read from the file descriptor fd, or
-;; room to write to it. For host code; ports do this by themselves.
-(define (wait-for-input fd) (%wait-for fd #f))
-(define (wait-for-output fd) (%wait-for fd #t))
-(define (%wait-for fd write?)
-  (current-thread)
-  (%suspend (lambda (me) (if (%wait-for-fd fd write? me) (%schedule)))))
+;; room to write to it; or until so many seconds have passed: then the result is #f.
+;; Rarely, it is #t in vain: be prepared to wait again. For host code; ports do this
+;; by themselves.
+(define (wait-for-input fd . seconds) (%wait-for fd #f seconds))
+(define (wait-for-output fd . seconds) (%wait-for fd #t seconds))
+(define (%wait-for fd write? seconds)
+  (let ((until (if (pair? seconds) (%from-now (car seconds)) #f)))
+    (current-thread)
+    (if (eq? (%suspend (lambda (me) (if (%wait-for-fd fd write? me until) (%schedule) 'ready))) 'ready)
+        #t
+        (or (not until) (%cancel-sleep (%thread))))))
 
 ;;; ---------------------------------------------------------------- Who is there?
 
@@ -433,7 +440,7 @@
 (define (%select operations seconds else?)
   (define me (current-thread))
   (define n (vector-length operations))
-  (define until (if seconds (+ (%clock) (inexact->exact (floor (* seconds 1000000000)))) #f))
+  (define until (if seconds (%from-now seconds) #f))
 
   (define (try-one i)
     (let* ((o (vector-ref operations i)) (c (car o)))
