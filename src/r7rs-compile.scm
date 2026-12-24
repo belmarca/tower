@@ -34,6 +34,20 @@
       (warn "unbound variable:" symbol))))
 
 (define (compile-r7rs-file path)          ; returns the IR
+  (expand-r7rs-file path
+    (lambda (library literals program exported)
+      ;; Literals come with the library: they are there before the program starts.
+      (compile-items (append library literals) (cons '(set-global! %uncaught (global r7:uncaught)) program) exported))))
+
+;; For `tower run': we have the library already, see src/run.scm.
+(define (compile-r7rs-program path)
+  (expand-r7rs-file path
+    (lambda (library literals program exported)
+      (compile-module library (rename-globals (append literals program) '(r7:command-line) "run:")))))
+
+;; Give the parts of the program to f, as core language: the library, definitions of
+;; literals, the program with its own libraries; and names needed at run time.
+(define (expand-r7rs-file path f)
   (define (library-file name) (expand-file (string-append library-directory "r7rs/" name) #t))
   (let* ((core (expand-library)) (r7rs (library-file "all.scm"))
          (library (append (separate-names core r7rs) r7rs))
@@ -46,13 +60,10 @@
           (import! (map car r7rs-libraries) main))
       (let* ((items (expand-program forms main))
              (evaluator (if (uses-eval? items) (library-file "eval.scm") '())))
-        ;; Literals come with the library: they are there before the program starts.
-        (compile-items (append library (reverse literal-items))
-                       (append '((set-global! %uncaught (global r7:uncaught)))
-                               evaluator
-                               (reverse library-items)
-                               items)
-                       (if (null? evaluator) '() (standard-globals)))))))
+        (f library
+           (reverse literal-items)
+           (append evaluator (reverse library-items) items)
+           (if (null? evaluator) '() (standard-globals)))))))
 
 ;; Does the program, or a library it uses, refer to a procedure of lib/r7rs/eval.scm?
 (define (uses-eval? items)

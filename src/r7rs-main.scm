@@ -1,10 +1,12 @@
 ;; The compiler for R7RS programs, a program of its own (see docs/R7RS.md):
 ;;
 ;;     tower-r7rs program.scm -o program.c [--library dir/] [--ir]
+;;     tower-r7rs --run program.scm argument ...
 
 (include "../lib/all.scm")
 (include "../lib/eval.scm")
 (include "../lib/r7rs/all.scm")
+(hide-program)                          ; what follows; programs that we run use the above
 (include "prims.scm")
 (include "expand.scm")
 (include "host.scm")
@@ -17,6 +19,7 @@
 (include "host-c.scm")
 (include "ir-check.scm")
 (include "compile.scm")
+(include "run.scm")
 (include "r7rs-names.scm")
 (include "r7rs-syntax.scm")
 (include "r7rs.scm")
@@ -24,4 +27,8 @@
 (include "driver.scm")
 
 (set! %uncaught r7:uncaught)
-(main compile-r7rs-file r7:report (lambda (files) (usage)) (lambda (path arguments) (usage)) (command-line)) ; no REPL yet
+(main compile-r7rs-file r7:report
+      (lambda (files) (usage))          ; no REPL yet
+      (program-runner compile-r7rs-program r7:report 'run:r7:command-line
+                      (lambda (path arguments) (map utf8->text (cons path arguments))))
+      (command-line))

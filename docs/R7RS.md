@@ -6,6 +6,7 @@ built on the core. The core knows nothing of it and pays nothing for it.
 
     bin/tower prog.scm -o prog          # if a line starts with (import or (define-library
     bin/tower --r7rs prog.scm -o prog   # without imports, all the standard libraries are there
+    bin/tower run prog.scm arg ...      # compile and run at once (0.3 s)
     tests/r7rs/run.sh [-v] [section...] # the tests, by section of the report; also `make check-r7rs`
 
 ## How it works
@@ -128,5 +129,6 @@ Allowed by the report, but maybe surprising:
   error, frames and `,compile` are in `src/repl.scm`, which calls the core's reader,
   expander and printer directly: these three would have to be parameters.
 - Unboxed arithmetic on flonums: `+` on two flonums is a call here.
-- Compiling the run-time library once instead of with each program. It is most of what gcc
-  sees: 0.7 MB of C for a program that prints a line.
+- Compiling the run-time library once instead of with each executable. It is most of what
+  gcc sees: 0.7 MB of C for a program that prints a line. (`tower run` does not have this
+  problem: the library is in the compiler, `build/tower-r7rs`.)

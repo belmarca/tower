@@ -11,6 +11,8 @@
 #
 #     tests/r7rs/run.sh -w "guile --r7rs --no-auto-compile -x .sld -L tests/r7rs"
 #     tests/r7rs/run.sh -w "gsi -:r7rs,search=tests/r7rs"
+#
+# -w "$PWD/bin/tower run" tests that way to run programs.
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -33,7 +35,7 @@ exec >"$tmp/\$section.out" 2>&1
 if [ "\$section" = endings ]; then
     "\$1" || echo "status \$?"
 elif [ -n "$with" ]; then
-    timeout 60 $with "\$1" "$tmp" </dev/null || echo "status \$?"
+    cd "$here"; TOWER_TEST=yes timeout 60 $with "\$1" "$tmp" </dev/null || echo "status \$?"
 else
     OPT=\${OPT:--O1} timeout 300 "$root/bin/tower" "\$1" -o "$tmp/\$section" &&
     cd "$here" &&                       # where eval finds libraries
