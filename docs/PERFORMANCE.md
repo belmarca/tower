@@ -17,8 +17,14 @@ use the hardware counters).
 | recursion made a loop, specialization for a known procedure argument | matmul | 1.04 | 0.70 | 0.28 |
 | | list-ops | 0.53 | 0.43 | 0.59 |
 | | spectral-norm | 2.12 | 1.91 | 0.26 |
+| returns that take no more space than the frame they pop do not test for it | fib | 2.54 | 2.36 | 0.40 |
+| | ack | 1.13 | 0.95 | 0.25 |
+| procedures that only compute are inlined up to a size of 40, not 14 | sha256 | 6.40 | 3.03 | 0.79 |
+| | spectral-norm | 1.88 | 0.61 | 0.26 |
+| loops up to a size of 150, not 40, have their first iteration done separately | sha256 | 3.03 | 2.43 | 0.79 |
+| | spectral-norm | 0.61 | 0.55 | 0.26 |
 
-The last five rows were measured under a heavy load (10 and more), two or three
+All rows from the sixth on were measured under a heavy load (10 and more), two or three
 runs each: trust the direction, not the digits.
 
 ## Why it works
@@ -41,9 +47,16 @@ runs each: trust the direction, not the digits.
   its own copy, and there the call to `f` is inlined. The library needs no
   special versions of anything. The compiler's own C code grew by 9%, its speed
   did not change.
+- **Leaves.** What a call costs is mostly what surrounds it: a frame, saved variables, types
+  forgotten. A procedure without calls and allocation is worth more inline than its
+  size tells. The compiler's C code grew by 0.4%; raising the limit for all
+  procedures to 28 would have cost 8%, for less.
 
 ## Dead ends
 
 - **Leaving garbage in unused argument registers**, instead of zeroing them with three
   `xor`: GCC then copies some live register into them. One instruction saved per
   jump, not three.
+- **A higher inline limit for all procedures** (20, 28, 40): the C code of the compiler grows by
+  2.5%, 8%, 9%. Of sha256, spectral-norm, nbody and bytecode only the first two gain,
+  and these gain as much from the limit for leaves.

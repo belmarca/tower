@@ -88,8 +88,9 @@ variants below. `src/prims.scm` is the authoritative table.
     %car %cdr %set-car! %set-cdr!
     %fx+ %fx- %fx*                (overflow)
     %fx= %fx< %fx> %fx<= %fx>=    test
-    %fxand %fxor %fxxor
-    %fl+ %fl- %fl* %fl/           result flonum
+    %fxand %fxor %fxxor %wrap+ %wrap- %wrap*
+    %shift-left %shift-right      (the count is a constant from 0 to 60)
+    %fl+ %fl- %fl* %fl/ %flsqrt %flfloor %fixnum->flonum      result flonum
     %fl= %fl< %fl> %fl<= %fl>=    test
     %vector-ref %vector-set!      (vector and fixnum known; bounds)
     %byte-ref %byte-set!          (string and fixnum index known; bounds, and byte must be a fixnum 0..255)
@@ -97,6 +98,12 @@ variants below. `src/prims.scm` is the authoritative table.
 
 `eq? pair? null? fixnum? ... = < > <= >= %record? symbol-bound?` are tests. In a value
 context a test gives `#t`/`#f`.
+
+**Host calls.** `(%host:name A ...)` calls a function that the program declares with `define-host` (HOST.md), if that
+is as simple as an operation. The front end adds these to the table of primitives as it meets the declarations;
+`find-host-function` (`src/host.scm`) gives the types and the text. Operands are of any type, and checked by the
+operation. Those for parameters of type `double` or `float` are only used as doubles. Other host calls are calls of
+runtime procedures, `(known %host:name)`.
 
 `(%tail-apply f l)` and other names that are not primitives of level A or B do not appear as operations.
 

@@ -69,3 +69,6 @@ Newest entries at the bottom. Times are local (EST).
 - 04:53 START (lead) merging R7RS-small.
 - 04:58 DONE merged R7RS-small: 798 compliance checks pass, 2 marked deviations, 0 failures; the same expected values agree with Gambit and Guile in most sections. Costs about 1.3x the core language on fib and list-ops (busy machine). It also brought fixes for a select that left dead offers, and for eq? on copied constants.
 - 04:58 QUESTION for the user: running Chibi's R7RS test suite here as an independent check was blocked by the permission settings; it has not been run. To decide in the morning.
+- 04:58 START (lead) 'tower run prog.scm': compile only the program, load it into a process that has the library.
+- 05:12 DONE (lead) 'tower run prog.scm arg ...': 0.1 s from source to output for a small program. All benchmarks and library tests give the same output that way.
+- 05:12 START (lead) merging the host interface and the new optimizations.

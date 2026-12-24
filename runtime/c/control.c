@@ -29,7 +29,7 @@ SEGMENT(rt_retry)
     SAVE_REGISTERS();
     enter_runtime(&vm, words);
     LOAD_REGISTERS();
-    if (__atomic_load_n(&vm.preempt, __ATOMIC_RELAXED) && vm.thread != FALSE && !vm.leaving) {
+    if (__atomic_load_n(&vm.preempt, __ATOMIC_RELAXED) && vm.thread != FALSE && !vm.leaving && !CURRENT_LEVEL) {
         __atomic_store_n(&vm.preempt, 0, __ATOMIC_RELAXED);
         JUMP0(rt_yield, NOTHING);                           /* our time is over; `self` may have moved */
     }
@@ -174,18 +174,39 @@ SEGMENT(rt_call_cc)
     vm.sp = sp;
     word k = capture(&vm), procedure;
     sp = vm.sp;
-    OBJECT(procedure, KIND_CLOSURE, 2);
+    OBJECT(procedure, KIND_CLOSURE, 3);
     INIT(procedure, 0, CODE(rt_continue));
     INIT(procedure, 1, k);
+    INIT(procedure, 2, CURRENT_LEVEL);
     if (UNLIKELY(!IS_CLOSURE(a1))) TRAP(FALSE, intern("call", 4, &vm), a1, FIX(1));
     ARGC(1);
     JUMP1(CODE_OF(a1), a1, procedure);
 }
 
-/* Calling a continuation: drop the stack, return into the captured one. */
+/*
+** Calling a continuation: drop the stack, return into the captured one.
+**
+** If it was captured outside of the callback we are in, the host functions below
+** us on the C stack must go first. So we return to C, with a note for the
+** callback, which will end the host call; then its segment comes back here
+** (rt_host_failed). This repeats until we are at the right level.
+*/
 SEGMENT(rt_continue)
 {
     if (vm.argc != 1) FORWARD(rt_wrong_arguments);
+    word level = CLOSURE_VAR(self, 1);
+    if (UNLIKELY(level != CURRENT_LEVEL)) {
+        struct host_call *h = vm.host;
+        if (level != 0) {                                   /* is that callback still in progress? */
+            while (h && h->level != level) h = h->previous;
+            if (!h) TRAP(FALSE, intern("callback-over", 13, &vm), self, FALSE);
+        }
+        vm.host->escape = self;
+        vm.host->escape_value = a1;
+        vm.sp = vm.high;
+        vm.hp = hp;
+        return 0;
+    }
     word k = CLOSURE_VAR(self, 0);
     vm.sp = vm.high;
     push_underflow(&vm, k, 0);

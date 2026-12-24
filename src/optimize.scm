@@ -142,6 +142,7 @@
 ;; ---- Simplification ------------------------------------------------------------------------------
 
 (define inline-limit 14)
+(define leaf-limit 40)                   ; for procedures that only compute
 (define specialize-limit 80)
 (define specialize-depth 0)              ; how many specialized calls we are inside of
 
@@ -281,8 +282,14 @@
 (define (self? x name) (and (pair? x) (eq? (car x) 'global) (eq? (cadr x) name)))
 
 ;; Worth inlining: small, not recursive, and neither creates closures nor loops.
+;; It may be bigger if it calls nothing and allocates nothing: then a call would
+;; cost more than the work, and inside its caller the types of things are known.
 (define (small? e name)
-  (within? e inline-limit
+  (within? e (if (core-any? (lambda (x) (and (pair? x) (or (eq? (car x) 'call)
+                                                           (and (eq? (car x) 'prim) (memq (cadr x) '(cons vector %record))))))
+                            e)
+                 inline-limit
+                 leaf-limit)
            (lambda (x) (or (self? x name)
                            (and (pair? x) (or (eq? (car x) 'letrec)
                                               (and (eq? (car x) 'lambda) (not (eq? x e)))))))))

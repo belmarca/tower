@@ -159,6 +159,29 @@
 (check 'peeled-bounds (list (sum-from (vector 1 2 3) 0) (trapped (lambda () (sum-from (vector 1 2) 0)))
                             (trapped (lambda () (sum-from (vector 1 2 3) -1)))) '(6 trapped trapped))
 
+;; Leaf procedures are inlined; shifts by a constant and wrapping operations then lose their tests.
+(define (rotate x n) (bitwise-and (bitwise-or (shift-right x n) (shift-left x (- 32 n))) #xffffffff))
+(define (mix x y) (bitwise-xor (rotate x 7) (bitwise-xor (rotate y 18) (shift-right (wrap+ x y) 3))))
+(check 'leaves (let loop ((i 0) (x 1) (y 2)) (if (= i 100) (list x y) (loop (+ i 1) (mix x y) (bitwise-and (wrap* x 31) #xffffffff))))
+       '(2405897579 1284838772))
+(define (shifts x) (list (shift-right x 0) (shift-right x 60) (shift-left x 0) (shift-left x 60) (shift-right (shift-left x 58) 58)))
+(check 'shift-limits (map shifts '(1 -1 5)) '((1 0 1 -1152921504606846976 1) (-1 -1 -1 -1152921504606846976 -1) (5 0 5 -1152921504606846976 -3)))
+(check 'bad-shifts
+       (map trapped (list (lambda () (let ((x (car '(1)))) (+ x 0) (shift-left x 61))) (lambda () (let ((x (car '(1)))) (+ x 0) (shift-right x -1)))
+                          (lambda () (rotate 'a 7)) (lambda () (rotate 1 33)) (lambda () (rotate 1.5 3))))
+       '(trapped trapped trapped trapped trapped))
+
+;; Flonum operations on constants that are not flonums: an error, but when running.
+(check 'not-a-flonum (map trapped (list (lambda () (flsqrt 4)) (lambda () (+ 1.5 (flfloor -1))) (lambda () (flonum-high 'a))))
+       '(trapped trapped trapped))
+;; Tests whose result goes through a variable.
+(define (first-or-tag l) (let ((p (pair? l)) (n (null? l))) (let ((r (if p (car l) (if n 'empty 'other)))) (list p n r))))
+(check 'test-in-variable (map first-or-tag '((1 2) () 3)) '((#t #f 1) (#f #t empty) (#f #f other)))
+(check 'negated-test (map (lambda (l) (cond ((not (pair? l)) l) ((not (fixnum? (car l))) 'no) (else (+ (car l) 1)))) '((1) (a) b)) '(2 no b))
+
+(define (roots x n) (let ((a (* x x 1.5)) (k (remainder n 7))) (list (flsqrt a) (flfloor a) (+ (flfloor a) 0.5) (fixnum->flonum k))))
+(check 'known-flonums (map (lambda (x) (roots x 9)) '(2.0 1e-170)) '((2.449489742783178 6.0 6.5 2.0) (0.0 0.0 0.5 2.0)))
+
 (display (if (= failures 0) "regressions: all good" "regressions: FAILURES"))
 (newline)
 (exit (if (= failures 0) 0 1))

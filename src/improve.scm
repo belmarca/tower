@@ -91,7 +91,7 @@
 
 ;; Is this a small innermost loop, without calls, that indexes a vector or
 ;; string which is always the same?
-(define peel-limit 40)
+(define peel-limit 150)
 (define (worth-peeling? params body)
   (let ((size 0) (bound params) (found #f))
     (define (see! s)
@@ -187,9 +187,10 @@
         (set-car! (pair any) %set-car!) (set-cdr! (pair any) %set-cdr!)
         (quotient (fix fix) #f) (remainder (fix fix) #f)
         (bitwise-and (fix fix) %fxand) (bitwise-or (fix fix) %fxor) (bitwise-xor (fix fix) %fxxor)
-        (shift-left (fix fix) #f) (shift-right (fix fix) #f)
-        (wrap+ (fix fix) #f) (wrap- (fix fix) #f) (wrap* (fix fix) #f)
-        (fixnum->flonum (fix) #f) (flonum->fixnum (flo) #f) (flsqrt (flo) #f) (flfloor (flo) #f)
+        (shift-left (fix count) %shift-left) (shift-right (fix count) %shift-right)
+        (wrap+ (fix fix) %wrap+) (wrap- (fix fix) %wrap-) (wrap* (fix fix) %wrap*)
+        (fixnum->flonum (fix) %fixnum->flonum) (flonum->fixnum (flo) #f)
+        (flsqrt (flo) %flsqrt) (flfloor (flo) %flfloor)
         (flonum-high (flo) #f) (flonum-low (flo) #f) (make-flonum (fix fix) #f)
         (char->integer (char) #f) (integer->char (fix) #f)
         (string-length (string) %string-length)
@@ -208,6 +209,12 @@
   '((pair? . pair) (null? . null) (fixnum? . fix) (flonum? . flo) (char? . char) (symbol? . symbol)
     (string? . string) (vector? . vector) (procedure? . closure) (record? . record)))
 
+;; Is atom a known to be what is wanted? A `count` is a number of bits to shift by.
+(define (proves? a wanted)
+  (if (eq? wanted 'count)
+      (and (pair? a) (eq? (car a) 'quote) (fixnum? (cadr a)) (<= 0 (cadr a) 60))
+      (type-fits? (type-of a) wanted)))
+
 ;; Returns the improved operation, learns what its success implies, and leaves
 ;; the type of its result here:
 (define result-type 'any)
@@ -222,8 +229,8 @@
               ((table-ref checked-operations op #f) =>
                (lambda (e)
                  (let* ((args (cdr s)) (wanted (car e))
-                        (proven? (every-pair? (lambda (a w) (type-fits? (type-of a) w)) args wanted)))
-                   (for-each learn! args wanted)
+                        (proven? (every-pair? proves? args wanted)))
+                   (for-each (lambda (a w) (learn! a (if (eq? w 'count) 'fix w))) args wanted)
                    (result! (primitive-result (primitive op))
                             (if (and proven? (cadr e)) (cons (cadr e) args) s)))))
               ((eq? op '%record?)
@@ -273,6 +280,14 @@
 (define (define-type! v type)
   (if v (begin (set-var-type! v type) (set-var-info! v (eq? type 'flo)) (set-var-value! v #f))))
 
+;; What `if` tests: for a variable whose value is a test, that test. Then the
+;; branches know what it tells, and most often the variable is not needed.
+(define (tested s)
+  (let ((value (and (record? s) (var-value s))))
+    (if (and (pair? value) (or (eq? (car value) 'quote) (and (op-flag? (car value) 'test) (op-flag? (car value) 'pure))))
+        value
+        s)))
+
 (define (specialize t)
   (case (car t)
     ((let) (let ((s (specialize-op (caddr t))))
@@ -283,7 +298,7 @@
     ((call) (define-type! (cadr t) 'any)
             (list 'call (cadr t) (caddr t) (cadddr t) (specialize (list-ref t 4))))
     ((if)
-     (let ((s (specialize-op (cadr t))))
+     (let ((s (specialize-op (tested (cadr t)))))
        (cond ((and (pair? s) (eq? (car s) 'quote)) (specialize (if (cadr s) (caddr t) (cadddr t))))
              (else
               (let ((mark trail))
@@ -331,7 +346,7 @@
 (define (double-atom? a)
   (if (record? a) (var-info a) (flonum? (cadr a))))
 (define (arithmetic? op) (and (assq op arithmetic-variants) #t))
-(define flonum-ops (map caddr arithmetic-variants))
+(define flonum-ops (append '(%flsqrt %flfloor) (map caddr arithmetic-variants)))   ; they take doubles
 (define (flonum-op? op) (memq op flonum-ops))
 
 ;; ---- 3. Sweep ---------------------------------------------------------------------------------
@@ -345,6 +360,11 @@
     (use-double! a))
   (define (use-double! a) (if (record? a) (set-var-refs! a (+ (var-refs a) 1))) a)
   (define (used s)
+    (let ((f (and (pair? s) (find-host-function (car s)))))
+      (if f
+          (cons (car s) (map (lambda (p a) (if (double-parameter? p) (use-double! a) (use! a))) (host-function-params f) (cdr s)))
+          (used-by-operation s))))
+  (define (used-by-operation s)
     (map-atoms (if (and (pair? s) (or (flonum-op? (car s))
                                       (and (arithmetic? (car s)) (any double-atom? (cdr s)))))
                    use-double! use!)
