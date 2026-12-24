@@ -68,6 +68,12 @@ def outcomes(command, address_space=None, timeout=TIMEOUT):
             return results
 
 
+def kind_of_problem(message):
+    """The first line of a message of the compiler, without names and numbers."""
+    lines = [l for l in message.split('\n') if 'rror' in l] or [message]
+    return re.sub(r'\S*\d\S*|\(proc .*|%main', '', lines[0][lines[0].index('rror') if 'rror' in lines[0] else 0:])
+
+
 class Fuzzer:
     def __init__(self, options):
         self.options = options
@@ -120,9 +126,9 @@ class Fuzzer:
 
     # ---- Reduction
 
-    def reduce(self, number, mode, compiles):
-        """The smallest forms found that still give a difference. Each step tries many
-        candidates at once, as cases of one program."""
+    def reduce(self, number, mode, problem=None):
+        """The smallest forms found that still give a difference (or, when compiling, the
+        same problem). Each step tries many candidates at once, as cases of one program."""
         best = Generator(number).case()
         for step in range(60):
             candidates = sorted(smaller(best), key=size)
@@ -134,7 +140,8 @@ class Fuzzer:
                     unique.append(c)
             found = None
             for i in range(0, len(unique), 150):
-                found = self.first_failing(unique[i:i + 150], f'reduce-{number}-{mode}', mode, compiles)
+                find = self.first_rejected if problem else self.first_different
+                found = find(unique[i:i + 150], f'reduce-{number}', problem or mode)
                 if found:
                     break
             if not found:
@@ -142,17 +149,27 @@ class Fuzzer:
             best = found
         return best
 
-    def first_failing(self, candidates, name, mode, compiles):
+    def first_different(self, candidates, name, mode):
         cases = list(enumerate(candidates))
         try:
             bad = {n for n, _, _ in self.differences(cases, name, mode, 10)}
-            return next((c for n, c in cases if n in bad), None) if compiles else None
-        except (ValueError, subprocess.TimeoutExpired):
+            return next((c for n, c in cases if n in bad), None)
+        except (ValueError, subprocess.TimeoutExpired):     # some candidate does not compile
             if len(candidates) == 1:
-                return None if compiles else candidates[0]
+                return None
             half = len(candidates) // 2
-            return (self.first_failing(candidates[:half], name, mode, compiles)
-                    or self.first_failing(candidates[half:], name, mode, compiles))
+            return (self.first_different(candidates[:half], name, mode)
+                    or self.first_different(candidates[half:], name, mode))
+
+    def first_rejected(self, candidates, name, problem):
+        for c in candidates:
+            path = f'{self.dir}/{name}.scm'
+            with open(path, 'w') as f:
+                f.write(program([(0, c)]))
+            r = subprocess.run([ROOT + '/bin/tower', '-c', path, '-o', path + '.c'], timeout=60, preexec_fn=limits(None),
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            if r.returncode and kind_of_problem(r.stdout.decode('utf-8', 'replace')) == problem:
+                return c
 
 
 # ---- Smaller programs -----------------------------------------------------------------
@@ -299,7 +316,7 @@ def main():
         def reduce(item):
             number, (mode, a, b) = item
             forms = Generator(number).case() if options.no_reduce or 'TIMEOUT for the batch' in b else \
-                fuzzer.reduce(number, mode, 'NOT COMPILE' not in b)
+                fuzzer.reduce(number, mode, kind_of_problem(b) if 'NOT COMPILE' in b else None)
             path = f'{fuzzer.dir}/failure-{number}.scm'
             with open(path, 'w') as f:
                 f.write(program([(number, forms)]))
