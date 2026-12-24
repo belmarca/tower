@@ -88,8 +88,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Partial evaluation: compilers from interpreters (docs/SPECIALIZE.md)
 - [ ] ... of interpreters in a module compiled separately; in R7RS programs
 - [~] Threads that move between processes; heap images (branch mobile)
-- [~] All schedules of a threaded program, up to a number of switches; replay, and step backwards
-      (branch replay). It has found three bugs in `thread-interrupt!` that no stress test showed
+- [x] All schedules of a threaded program, up to a number of switches; replay, and step backwards (docs/REPLAY.md).
+      It has found three bugs in `thread-interrupt!` that no stress test showed
 - [~] Types of fields and parameters over a whole program (branch field-types: done, to be decided)
 - [x] Cheaper calls and returns: direct functions (docs/DIRECT.md): `fib` takes 1.9 times as long as in C instead of 4.4
 - [ ] Direct functions that call closures, and those with flonums in C doubles (DIRECT.md, "Open")
