@@ -116,3 +116,4 @@ Newest entries at the bottom. Times are local (EST).
 - 11:44 START again specialize (partial evaluation). Reviewed r7rs-once: R7RS REPL and debugger in 116 lines
 - 11:54 MERGED memory-limit (9e01099: too much memory is an error like others) and r7rs-once (5d96287: REPL and debugger for R7RS; check-r7rs takes 1.5 minutes instead of 6). Everything passes. DEAD END (measured): waking more than 64 threads at once in poll_wake gains nothing; idle-poll saves 14-42% of CPU time for a server
 - 11:55 Reviewed newcomer (tutorial whose examples are tested, clear command line, warnings with positions); being checked. START idea: a second round with a real program
+- 12:04 MERGED 97fa513: definitions in the REPL could not use string=? and string-hash, since 05:50 or so (the evaluator did not know two new primitives). A test compares both lists now, and the fuzzer also runs programs in the evaluator
