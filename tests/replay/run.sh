@@ -38,6 +38,15 @@ for seed in 1 2 3; do
 done
 echo "replay: interrupt done"
 
+# Too little memory, noticed by collections that are elsewhere the next time: here, as there is more.
+TOWER_MEMORY=200 timeout 60 bin/tower record -s 1 -o "$tmp/log" tests/replay/memory.scm > "$tmp/recorded" 2>&1
+[ "$(grep -c ': memory$' "$tmp/recorded")" = 3 ] || { fail "memory.scm"; cat "$tmp/recorded"; }
+for m in 200 300; do
+    TOWER_MEMORY=$m timeout 60 bin/tower replay "$tmp/log" > "$tmp/replayed" 2>&1 || fail "memory.scm: replay"
+    cmp "$tmp/recorded" "$tmp/replayed" || fail "memory.scm: another result"
+done
+echo "replay: memory done"
+
 # A program with a race: some seeds fail, some do not; and each run is the same again.
 good=0 bad=0
 for seed in 1 2 3 4 5 6; do

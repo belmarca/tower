@@ -208,7 +208,9 @@ does determine. The log is the sequence of these results, and nothing about thre
 follow. Each event has the time since the one before, so that a replay notices at once if it is not the
 same run; output is not kept, but a checksum of it is. Things that may happen but mostly do
 not (a file is ready, a sleeper is due) are logged only when they happen, with the number of the
-place. A control-C is the only thing that comes at an arbitrary time; the log says at which.
+place. Two things come at an arbitrary time, and the log says at which: a control-C, and the error that there is
+too little memory. The latter is noticed by a collection, and a replay may collect at other tests; so there the collector
+has no say, and `TOWER_MEMORY` may be larger than it was.
 
 **Another seed, another run.** The lengths of the slices are pseudo-random, from 2^10 to 2^20
 tests. The seed is in the log; `-s seed` chooses it. The same seed and the same input give the same run: trying
@@ -305,7 +307,7 @@ is recorded, then replayed 20 times: same output, same time of each event. A dea
 looking at each test must not change the run. A program with a race gives good and
 bad results with different seeds, and the same one for the same log. A loop without end is interrupted and looked at.
 `tests/replay/back.in` is a session with the debugger. Interruptions, a limited wait
-for input and a program with a module are replayed, too. All of it takes 32 s of CPU time.
+for input, errors for too little memory and a program with a module are replayed, too. All of it takes 32 s of CPU time.
 
 The same tests pass with blocks of 32 KB, which means collections all the time, and `CHECK_HEAP`; the debugger's answers are the same.
 They also pass with the address and undefined behaviour sanitizers in the runtime (not in the generated code), without a report.

@@ -437,9 +437,10 @@ static void collect(struct processor *P)
     check_heap("after");
     free(stacks);
     size_t minimum = MINIMUM_BLOCKS * processor_count;
-    if (live > enough) P->exhausted = 1;
 #ifdef REPLAY
-    if (live > enough) replay_soon();
+    if (live > enough) replay_exhausted();
+#else
+    if (live > enough) P->exhausted = 1;
 #endif
     enough = live <= MAY_SURVIVE ? MAY_SURVIVE : live + (most_blocks / 2 - live) / 2;
     blocks_limit = blocks_used + (live > minimum ? live : minimum);
@@ -587,6 +588,10 @@ int room_for(struct processor *P, size_t words)
 {
     pthread_mutex_lock(&heap_lock);
     int ok = blocks_used + words / BLOCK_WORDS < most_blocks / 2;
+#ifdef REPLAY
+    ok = !REPLAYED_CHANCE('m', !ok);
+    if (!ok) replay_end();
+#endif
     if (!ok) blocks_limit = 0, set_reserve(P, HUGE_RESERVE);
     pthread_mutex_unlock(&heap_lock);
     return ok;

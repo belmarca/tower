@@ -51,6 +51,7 @@ static long start, armed;                               /* at time `start`, ther
 static long slice_end;
 static word seed, random_state;                         /* 0: all slices have the same length */
 static volatile sig_atomic_t signals, in_event;
+static int exhausted;                                   /* too little memory, and the program does not know yet */
 
 static long now(void)
 {
@@ -152,6 +153,7 @@ static const char *kind_name(int kind)
     case 'I': return "waited";
     case 'E': return "called exit";
     case 'S': return "was interrupted";
+    case 'M': case 'm': return "had not enough memory";
     default:  return "made another system call";
     }
 }
@@ -175,8 +177,10 @@ static int get_event(int kind)
     return 1;
 }
 
-/* We have read an event. The next may be a control-C, that came at any time: we have to be there. */
-void replay_end(void) { if (mode == PLAY && *at == 'S') arm(); }
+/* We have read an event. The next may be a control-C, that came at any time, or the end of
+** the memory: we have to be there. */
+static int at_any_time(void) { return *at == 'S' || *at == 'M'; }
+void replay_end(void) { if (mode == PLAY && at_any_time()) arm(); }
 
 sword replay_put(int kind, sword value)
 {
@@ -690,7 +694,7 @@ static void arm(void)
         long c = next_checkpoint();
         if (c < next) next = c;
         if (request.stop < next) next = request.stop;
-        if (*at == 'S' && time_of_next() < next) next = time_of_next();
+        if (at_any_time() && time_of_next() < next) next = time_of_next();
         if (looking(t)) next = t;
         else if (request.kind == STEP ? request.after < next : searching() && request.kind != FOLLOW && request.from < next)
             next = request.kind == STEP ? request.after : request.from;
@@ -701,7 +705,7 @@ static void arm(void)
     armed = next - t;
     vm.fuel = armed;
     in_event = 0;
-    if (signals && mode != PLAY) armed = vm.fuel = 0;   /* it came just now */
+    if ((signals || exhausted) && mode != PLAY) armed = vm.fuel = event_done == t;  /* it came just now; one event at a time */
 }
 
 /* A control-C. If the program does not notice it, another one ends it. */
@@ -737,6 +741,13 @@ void replay_soon(void)
     if (vm.fuel > 0) armed -= vm.fuel, vm.fuel = 0;
 }
 
+void replay_exhausted(void)
+{
+    if (mode == PLAY) return;
+    exhausted = 1;
+    replay_soon();
+}
+
 int replay_event(int returning)
 {
     int todo = REPLAY_GO_ON;
@@ -759,11 +770,18 @@ int replay_event(int returning)
             get_event('S');
             serve_interrupt();
             todo |= REPLAY_SERVE;
+        } else if (*at == 'M' && time_of_next() == t) {
+            get_event('M');
+            vm.exhausted = 1;
         }
     } else if (signals && event_done != t) {
         if (mode == RECORD) put_event('S');
         serve_interrupt();
         todo |= REPLAY_SERVE;
+    } else if (exhausted && event_done != t) {
+        if (mode == RECORD) put_event('M');
+        exhausted = 0;
+        vm.exhausted = 1;
     }
     if (signals_pending() || interruption_pending(&vm) || vm.exhausted) todo |= REPLAY_SERVE;
     if (t >= slice_end || mode == LIVE) {

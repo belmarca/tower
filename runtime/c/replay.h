@@ -46,6 +46,10 @@ word  replay_handler(void);
 void  replay_soon(void);
 # define INTERRUPT(P)  replay_soon()
 
+/* A collection finds that the program needs too much memory. A replay may collect at other
+** places, so the log says when the program gets to know. */
+void  replay_exhausted(void);
+
 void  replay_signal(void);                              /* called by the signal handler */
 int   replay_wait(word until);                          /* all threads wait. False: a signal came */
 

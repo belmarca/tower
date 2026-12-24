@@ -33,6 +33,11 @@ try 64 'is a directory'               tower run .
 try 64 'usage: tower run'             tower run
 try 64 'unknown option --nosuch'      tower --nosuch one.scm
 try 64 'unknown option --nosuch'      tower run --nosuch
+try 64 'usage: tower record'          tower record
+try 64 'cannot read nosuch.scm'       tower record -s 1 nosuch.scm
+try 64 'usage: tower replay'          tower replay
+try 64 'cannot read nosuch.replay'    tower debug --replay nosuch.replay
+try 64 'usage: tower explore'         tower explore
 try 64 '-o needs'                     tower one.scm -o
 try 64 'which program?'               tower -o x
 try 64 'one program at a time'        tower one.scm two.scm
