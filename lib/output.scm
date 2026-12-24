@@ -8,8 +8,10 @@
 
 (define (%open-fd fd) (make-output-port fd (make-string 4096 0) 0 (new-mutex)))
 
+;; Flushed by each operation: stderr, and stdout if it is a terminal.
 (define stdout (%open-fd 1))
-(define stderr (%open-fd 2))            ; flushed by each operation
+(define stderr (%open-fd 2))
+(define %at-terminal? (%terminal? 1))
 
 (define (current-output) (%dynamic-ref 'output stdout))
 (define (with-output-to port thunk) (%with-binding 'output port thunk))
@@ -46,16 +48,17 @@
   (when (output-port-fd port)
     (let ((n (output-port-fill port)))
       (set-output-port-fill! port 0)    ; first, so that an error does not repeat
-      (%write-all (output-port-fd port) (output-port-buffer port) 0 n))))
+      (%write-all port (output-port-buffer port) 0 n))))
 
 ;; Write n bytes of s from i on: the system may take them in several bites.
-(define (%write-all fd s i n)
+(define (%write-all port s i n)
   (when (> n 0)
-    (if (%thread) (wait-for-output fd))
-    (let ((written (%write fd s i n)))
-      (if (> written 0)
-          (%write-all fd s (+ i written) (- n written))
-          (error "write error, file descriptor" fd)))))
+    (let ((fd (output-port-fd port)))
+      (if (%thread) (wait-for-output fd))
+      (let ((written (%write fd s i n)))
+        (cond ((> written 0) (%write-all port s (+ i written) (- n written)))
+              (else (%release port)     ; or this thread's end would leave it claimed
+                    (error "write error, file descriptor" fd)))))))
 
 ;; Make room for n more bytes; n is at most the size of a file's buffer.
 (define (%reserve! port n)
@@ -78,7 +81,7 @@
 (define (%put-substring s start end port)
   (let ((n (- end start)))
     (if (and (output-port-fd port) (> n (string-length (output-port-buffer port))))
-        (begin (%flush port) (%write-all (output-port-fd port) s start n))
+        (begin (%flush port) (%write-all port s start n))
         (begin
           (%reserve! port n)
           (let ((fill (output-port-fill port)))
@@ -98,23 +101,33 @@
 
 ;; The port to use, given the optional argument. If there are several threads, a
 ;; port is claimed by one until the operation is done, so that what is written by
-;; one call stays together.
+;; one call stays together. An operation that ends in an error, or is interrupted,
+;; leaves the port claimed. So the next one of the same thread, maybe that of the
+;; error's handler, does not wait, and releases it.
 (define (%claim l)
-  (let ((port (if (pair? l) (car l) (current-output))))
-    (if (%thread) (if (output-port-mutex port) (mutex-lock! (output-port-mutex port))))
+  (let ((port (if (pair? l) (car l) (current-output))) (me (%thread)))
+    (if me
+        (let ((m (output-port-mutex port)))
+          (if (and m (not (eq? (mutex-owner m) me)))
+              (begin (mutex-lock! m) (set-mutex-owner! m me)))))
     port))
 (define (%release port)
-  (if (%thread) (if (output-port-mutex port) (mutex-unlock! (output-port-mutex port)))))
+  (let ((me (%thread)))
+    (if me
+        (let ((m (output-port-mutex port)))
+          (if (and m (eq? (mutex-owner m) me))
+              (begin (set-mutex-owner! m #f) (mutex-unlock! m)))))))
 (define (%done port)
-  (when (eq? port stderr) (%flush port))
+  (when (or (eq? port stderr) (and %at-terminal? (eq? port stdout))) (%flush port))
   (%release port))
 
+;; Errors in arguments come first, before other threads would have to wait.
 (define (write-byte b . port)
-  (let ((port (%claim port))) (%put-byte b port) (%done port)))
+  (let ((b (check-arg fixnum? b 'write-byte)) (port (%claim port))) (%put-byte b port) (%done port)))
 (define (write-char c . port)
-  (let ((port (%claim port))) (%put-char c port) (%done port)))
+  (let ((c (check-arg char? c 'write-char)) (port (%claim port))) (%put-char c port) (%done port)))
 (define (write-string s . port)
-  (let ((port (%claim port))) (%put-string s port) (%done port)))
+  (let ((s (check-arg string? s 'write-string)) (port (%claim port))) (%put-string s port) (%done port)))
 (define (newline . port)
   (let ((port (%claim port))) (%put-byte 10 port) (%done port)))
 

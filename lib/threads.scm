@@ -176,9 +176,10 @@
 ;;; ---------------------------------------------------------------- Mutexes
 
 (define-record mutex
-  state)        ; #f: free; #t: locked; a queue: locked, and these threads wait
+  state         ; #f: free; #t: locked; a queue: locked, and these threads wait
+  owner)        ; for ports: the thread that claimed it (output.scm)
 
-(define (new-mutex) (make-mutex #f))
+(define (new-mutex) (make-mutex #f #f))
 
 (define (mutex-lock! m)
   (define (wait me)                     ; returns if we got it after all
