@@ -299,11 +299,12 @@
 ;; result. (Without this, one such call in a loop would spoil all its types.) If both are known to be
 ;; flonums, or one is a small constant, there is no need for the call.
 (define (arithmetic-call f)              ; the operation, or #f
-  (let* ((name (cond ((and (pair? f) (eq? (car f) 'known)) (cadr f))
-                     ((and (record? f) (pair? (var-value f)) (memq (car (var-value f)) '(global %global))) (cadr (var-value f)))
-                     (else #f)))
-         (entry (any (lambda (e) (and (eq? (cadr e) name) e)) exact-operations)))
+  (let* ((name (called-name f)) (entry (any (lambda (e) (and (eq? (cadr e) name) e)) exact-operations)))
     (and entry (list-ref entry 4))))
+(define (called-name f)                  ; with tower -s, the library's procedures are not known, but globals
+  (cond ((and (pair? f) (eq? (car f) 'known)) (cadr f))
+        ((and (record? f) (pair? (var-value f)) (memq (car (var-value f)) '(global %global))) (cadr (var-value f)))
+        (else #f)))
 (define (flonum-call? f args)
   (and (memq (arithmetic-call f) '(+ - * /)) (any (lambda (a) (eq? (type-of a) 'flo)) args)))
 (define (on-flonums-only? args)

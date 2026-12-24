@@ -30,7 +30,7 @@
 ;; Is this the procedure for what arithmetic hardly ever meets, integers of any size and ratios? We do
 ;; not call it, but stop. So for direct functions this is no call.
 (define (exact-procedure? f)
-  (and (pair? f) (eq? (car f) 'known) (rare-operation? (cadr f))))
+  (rare-operation? (called-name f)))
 (define (exact-arithmetic? t)
   (some-part? (lambda (t) (case (car t) ((call) (exact-procedure? (caddr t))) ((tail) (exact-procedure? (cadr t))) (else #f))) t))
 (define (as-double? v) (and v (flonum-var? v)))        ; there is no variable if nobody uses the result
