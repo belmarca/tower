@@ -1,0 +1,328 @@
+;; The expander: source forms -> the core language.
+;;
+;; It resolves names, runs macros, and rewrites n-ary arithmetic. In its output
+;; every form is one of:
+;;
+;;   (quote d)                     x           a local variable: a `var` record
+;;   (global g)                    (set-local! x e)     (set-global! g e)
+;;   (if a b c)                    (begin e e ...)
+;;   (let ((x e) ...) e)           (letrec ((x e) ...) e)      evaluated in order
+;;   (lambda name (x ...) rest? e source)
+;;   (prim op e ...)               (call f e ...)
+
+;; ---- Variables ------------------------------------------------------------------
+
+;; Every binding gets its own record, so later passes never worry about names
+;; and can keep notes in the fields.
+(define-record var
+  name id
+  refs          ; number of references       (count pass)
+  sets          ; number of assignments      (count pass)
+  value         ; what it is bound to, or a replacement; varies by pass
+  info          ; for the pass or back end currently running
+  type)         ; types.scm
+
+(define var-counter 0)
+(define (new-var name)
+  (set! var-counter (+ var-counter 1))
+  (make-var name var-counter 0 0 #f #f #f))
+(define (copy-var x) (new-var (var-name x)))
+
+;; ---- Error messages ----------------------------------------------------------------
+
+;; Line of each pair of the top-level form being compiled: ((pair . line) ...)
+(define source-lines '())
+(define source-file "")
+
+(define (syntax-error message form)
+  (let ((at (and (pair? form) (assq form source-lines))))
+    (error (string-append source-file
+                          (if at (string-append ":" (number->string (cdr at))) "")
+                          ": " message)
+           form)))
+
+(define (check-syntax ok? form)
+  (if (not ok?) (syntax-error "bad syntax" form)))
+
+;; ---- Macros --------------------------------------------------------------------------
+
+;; name -> procedure, or (params body ...) until it is first used.
+(define macro-table (make-table))
+
+;; Macros run while compiling, and may call functions defined in the program.
+;; Such a function gets a second life at compile time, under the global name
+;; `macro:f` so that it cannot clobber one of the compiler's own functions.
+(define macro-helpers (make-table))      ; name -> source lambda
+
+(define (register-macro! name procedure) (table-set! macro-table name procedure))
+
+(define (find-macro name)
+  (let ((m (table-ref macro-table name #f)))
+    (if (pair? m)
+        (let ((p (eval-at-compile-time (cons 'lambda m))))
+          (table-set! macro-table name p)
+          p)
+        m)))
+
+(define (eval-at-compile-time form)
+  (eval-core (link-helpers (expand form '()))))
+
+(define (link-helpers x)
+  (cond ((not (pair? x)) x)
+        ((eq? (car x) 'quote) x)
+        ((and (eq? (car x) 'global) (table-ref macro-helpers (cadr x) #f))
+         (list 'global (macro-helper (cadr x))))
+        ((and (eq? (car x) 'set-global!) (table-ref macro-helpers (cadr x) #f))
+         (list 'set-global! (macro-helper (cadr x)) (link-helpers (caddr x))))
+        ((eq? (car x) 'lambda)
+         (match x (('lambda name params rest? body source)
+                   (list 'lambda name params rest? (link-helpers body) #f))))
+        (else (cons (link-helpers (car x)) (link-helpers (cdr x))))))
+
+(define (macro-helper name)
+  (let ((alias (symbol-append 'macro: name)))
+    (if (not (symbol-bound? alias))
+        (begin
+          (set-symbol-value! alias #f)   ; stops the recursion
+          (set-symbol-value! alias (eval-at-compile-time (table-ref macro-helpers name #f)))))
+    alias))
+
+;; ---- Expressions ------------------------------------------------------------------------
+
+;; env: ((name . var) ...). A local variable shadows macros and core forms.
+(define (expand x env)
+  (cond ((symbol? x) (expand-name x env))
+        ((pair? x)
+         (let ((head (car x)))
+           (if (and (symbol? head) (not (assq head env)))
+               (let ((form (table-ref core-forms head #f)))
+                 (if form
+                     (form x env)
+                     (let ((macro (find-macro head)))
+                       (if macro
+                           (expand (expand-macro macro x) env)
+                           (expand-call x env)))))
+               (expand-call x env))))
+        ((null? x) (syntax-error "() is not an expression, quote it" x))
+        (else (list 'quote x))))
+
+(define (expand-macro macro x)
+  (check-syntax (list? x) x)
+  (apply macro (cdr x)))
+
+(define (expand-name x env)
+  (let ((local (assq x env)))
+    (cond (local (cdr local))
+          ((or (table-ref core-forms x #f) (table-ref macro-table x #f))
+           (syntax-error "this is syntax, not a variable" x))
+          (else (list 'global x)))))
+
+(define (expand-all l env) (map (lambda (x) (expand x env)) l))
+
+(define (expand-call x env)
+  (check-syntax (list? x) x)
+  (let ((op (car x)))
+    (if (and (symbol? op) (not (assq op env)) (primitive op) (not (table-ref user-globals op #f)))
+        (expand-primitive op x (expand-all (cdr x) env))
+        (cons 'call (cons (expand op env) (expand-all (cdr x) env))))))
+
+;; Programs may define a global with the name of a primitive, which wins.
+(define user-globals (make-table))
+
+;; ---- Primitives and n-ary arithmetic -----------------------------------------------------
+
+(define (expand-primitive op x args)
+  (let ((n (length args)) (expected (primitive-args (primitive op))))
+    (cond ((or (not expected) (= n expected)) (cons 'prim (cons op args)))
+          ((memq op '(+ * bitwise-or bitwise-xor bitwise-and))
+           (cond ((= n 0) (list 'quote (case op ((*) 1) ((bitwise-and) -1) (else 0))))
+                 ((= n 1) (list 'prim op (car args) (list 'quote (case op ((*) 1) ((bitwise-and) -1) (else 0)))))
+                 (else (fold-operands op args))))
+          ((memq op '(- /))
+           (cond ((= n 0) (syntax-error "missing operands" x))
+                 ((= n 1) (list 'prim op (list 'quote (if (eq? op '-) 0 1)) (car args)))
+                 (else (fold-operands op args))))
+          ((memq op '(= < > <= >=))
+           (if (< n 2) (syntax-error "missing operands" x) (chain-comparison op args)))
+          (else (syntax-error (string-append "wrong number of operands for "
+                                             (symbol->string op)) x)))))
+
+(define (fold-operands op args)
+  (fold-left (lambda (acc arg) (list 'prim op acc arg))
+             (list 'prim op (car args) (cadr args))
+             (cddr args)))
+
+;; (< a b c) evaluates all its operands once, then compares pairwise.
+(define (chain-comparison op args)
+  (let* ((vars (map (lambda (a) (new-var 'operand)) args))
+         (body (let loop ((v vars))
+                 (let ((test (list 'prim op (car v) (cadr v))))
+                   (if (null? (cddr v)) test
+                       (list 'if test (loop (cdr v)) ''#f))))))
+    (list 'let (map list vars args) body)))
+
+;; ---- Core forms ----------------------------------------------------------------------------
+
+(define core-forms (make-table))
+(define (define-core-form name f) (table-set! core-forms name f))
+
+(define void-constant '(prim void))
+
+(define-core-form 'quote
+  (lambda (x env) (check-syntax (= (length x) 2) x) x))
+
+(define-core-form 'if
+  (lambda (x env)
+    (match x
+      ((_ a b)   (list 'if (expand a env) (expand b env) void-constant))
+      ((_ a b c) (list 'if (expand a env) (expand b env) (expand c env)))
+      (_ (syntax-error "bad if" x)))))
+
+(define-core-form 'set!
+  (lambda (x env)
+    (check-syntax (and (= (length x) 3) (symbol? (cadr x))) x)
+    (let ((local (assq (cadr x) env)) (value (expand (caddr x) env)))
+      (if local
+          (list 'set-local! (cdr local) value)
+          (list 'set-global! (cadr x) value)))))
+
+(define-core-form 'begin
+  (lambda (x env)
+    (check-syntax (pair? (cdr x)) x)
+    (make-begin (expand-all (cdr x) env))))
+
+(define (make-begin l) (if (null? (cdr l)) (car l) (cons 'begin l)))
+
+(define-core-form 'lambda
+  (lambda (x env)
+    (check-syntax (and (list? x) (>= (length x) 3)) x)
+    (expand-lambda #f (cadr x) (cddr x) env x)))
+
+(define (expand-lambda name params body env source)
+  (let loop ((p params) (names '()))
+    (cond ((pair? p)
+           (check-syntax (and (symbol? (car p)) (not (memq (car p) names))) source)
+           (loop (cdr p) (cons (car p) names)))
+          (else
+           (check-syntax (or (null? p) (symbol? p)) source)
+           (let* ((names (reverse (if (null? p) names (cons p names))))
+                  (vars (map new-var names)))
+             (list 'lambda name vars (not (null? p))
+                   (expand-body body (append (map cons names vars) env) source)
+                   source))))))
+
+;; Name a lambda after the variable it is bound to: for people reading
+;; backtraces and generated code.
+(define (expand-named name x env)
+  (let ((e (expand x env)))
+    (match e
+      (('lambda #f params rest? body source) (list 'lambda name params rest? body source))
+      (_ e))))
+
+(define-core-form 'let
+  (lambda (x env)
+    (check-syntax (and (list? x) (>= (length x) 3)) x)
+    (if (symbol? (cadr x))
+        (expand-named-let x env)
+        (let ((bindings (cadr x)))
+          (check-bindings bindings x)
+          (if (null? bindings)
+              (expand-body (cddr x) env x)
+              (let* ((values (map (lambda (b) (expand-named (car b) (cadr b) env)) bindings))
+                     (vars (map (lambda (b) (new-var (car b))) bindings)))
+                (list 'let (map list vars values)
+                      (expand-body (cddr x) (append (map cons (map car bindings) vars) env) x))))))))
+
+(define (check-bindings bindings x)
+  (check-syntax (and (list? bindings)
+                     (let loop ((b bindings))
+                       (or (null? b)
+                           (and (pair? (car b)) (symbol? (caar b)) (pair? (cdar b)) (null? (cddar b))
+                                (loop (cdr b))))))
+                x))
+
+(define (expand-named-let x env)
+  (let ((name (cadr x)) (bindings (caddr x)) (body (cdddr x)))
+    (check-bindings bindings x)
+    (check-syntax (pair? body) x)
+    (let* ((inits (expand-all (map cadr bindings) env))      ; outside the scope of `name`
+           (loop (new-var name)))
+      (list 'letrec
+            (list (list loop (expand-lambda name (map car bindings) body
+                                            (cons (cons name loop) env) x)))
+            (cons 'call (cons loop inits))))))
+
+(define-core-form 'letrec
+  (lambda (x env)
+    (check-syntax (and (list? x) (>= (length x) 3)) x)
+    (check-bindings (cadr x) x)
+    (expand-letrec (cadr x) (cddr x) env x)))
+
+(define (expand-letrec bindings body env x)
+  (let* ((vars (map (lambda (b) (new-var (car b))) bindings))
+         (env (append (map cons (map car bindings) vars) env)))
+    (list 'letrec
+          (map (lambda (v b) (list v (expand-named (car b) (cadr b) env))) vars bindings)
+          (expand-body body env x))))
+
+;; A body: definitions (possibly made by macros), then expressions.
+(define (expand-body body env x)
+  (let loop ((forms body) (bindings '()))
+    (check-syntax (and (pair? forms) (list? forms)) x)
+    (let ((form (expand-head (car forms) env)))
+      (cond ((and (pair? form) (eq? (car form) 'define) (not (assq 'define env)))
+             (loop (cdr forms) (cons (normalize-define form) bindings)))
+            ((and (pair? form) (eq? (car form) 'begin) (not (assq 'begin env))
+                  (pair? (cdr form)) (pair? (cdr forms)))
+             (loop (append (cdr form) (cdr forms)) bindings))
+            ((null? bindings) (make-begin (expand-all (cons form (cdr forms)) env)))
+            (else (expand-letrec (reverse bindings) (cons form (cdr forms)) env x))))))
+
+;; Expand macros until the head of the form is not a macro.
+(define (expand-head x env)
+  (if (and (pair? x) (symbol? (car x)) (not (assq (car x) env)))
+      (let ((macro (find-macro (car x))))
+        (if macro (expand-head (expand-macro macro x) env) x))
+      x))
+
+;; (define (f . params) body ...) or (define x e)  ->  (name expression)
+(define (normalize-define x)
+  (check-syntax (and (list? x) (>= (length x) 3)) x)
+  (cond ((pair? (cadr x))
+         (check-syntax (symbol? (caadr x)) x)
+         (list (caadr x) (cons 'lambda (cons (cdadr x) (cddr x)))))
+        (else
+         (check-syntax (and (symbol? (cadr x)) (null? (cdddr x))) x)
+         (cdr x))))
+
+(for-each
+ (lambda (name)
+   (define-core-form name
+     (lambda (x env) (syntax-error "only allowed at the start of a body or at top level" x))))
+ '(define define-macro include))
+
+;; ---- Programs ----------------------------------------------------------------------------------
+
+;; Expand one top-level form. Returns a list of core forms in which a
+;; definition is (define g e). `library?` forms do not count as the user's own.
+(define (expand-top form library? read-forms)
+  (let ((form (expand-head form '())))
+    (match form
+      (('begin . forms)
+       (append-map (lambda (f) (expand-top f library? read-forms)) forms))
+      (('define-macro (name . params) . body)
+       (table-set! macro-table name (cons params body))
+       '())
+      (('define-macro . _) (syntax-error "bad define-macro" form))
+      (('include path) (read-forms path library?))
+      (('define-wrapper . rest)           ; lib/wrappers.scm: primitives as procedures
+       (list (expand-definition (normalize-define form))))
+      (('define . rest)
+       (let ((d (normalize-define form)))
+         (if (primitive (car d)) (table-set! user-globals (car d) #t))
+         (if (not library?) (table-set! macro-helpers (car d) (cadr d)))
+         (list (expand-definition d))))
+      (_ (list (expand form '()))))))
+
+(define (expand-definition d)
+  (list 'define (car d) (expand-named (car d) (cadr d) '())))

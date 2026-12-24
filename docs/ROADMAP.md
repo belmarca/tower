@@ -8,13 +8,15 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [~] Standard library
 - [~] Front end: expand, optimize, lower, type specialization
 - [ ] C back end + `vm.h`
-- [ ] Low-level runtime in the language: allocation, GC, call/cc, system calls
+- [ ] C runtime: allocation, GC, call/cc, system calls
 - [ ] Driver, Makefile, bootstrap to a fixed point (seed -> stage 1 -> stage 2 = stage 3)
 
-## 2. Targets
-- [ ] x86-64: own assembler, direct ELF output (no gcc, as or ld)
-- [ ] JavaScript
-- [ ] Diverse double-compilation: seed, Gambit, C, x86-64 and JS hosts must all produce identical bytes
+## 2. Threads and multiple cores
+- [ ] Runtime with per-processor regions, stop-the-world GC, preemption by a single test
+- [ ] Green threads: spawn, yield, join, sleep, mutexes, condition variables, channels
+- [ ] SMP: green threads scheduled over all cores, with work stealing; futures, parallel map
+- [ ] Proof that it works: stress tests, speedup measurements
+- [ ] Parallel GC
 
 ## 3. Introspection
 - [ ] Backtraces with variable values, `describe`, source of procedures
@@ -34,3 +36,6 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 ## Experiments to try
 - [ ] Generational GC
 - [ ] High-level assembly embedded in the language (`define-asm` with macros)
+
+## Later (the design allows for it, the user asked not to build it yet)
+- Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.
