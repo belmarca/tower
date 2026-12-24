@@ -18,10 +18,13 @@ done
 variant() {                             # name flags program
     ${CC:-gcc} -std=gnu23 -w -I"$root/runtime/c" $2 "$tmp/$3.c" "$root"/runtime/c/*.c -o "$tmp/$1" -lpthread -lm
 }
-variant plain -O2 numbers & variant calculator -O2 calculator & wait
-variant tiny "-O1 -DBLOCK_BYTES=32768 -DCHECK_HEAP" numbers &
-variant calculator-tiny "-O1 -DBLOCK_BYTES=32768 -DCHECK_HEAP" calculator & wait
-variant addresses "-O1 -g -fsanitize=address,undefined" numbers & variant races "-O1 -g -fsanitize=thread" numbers & wait
+# One after the other: each takes GCC up to 600 MB.
+variant plain -O2 numbers
+variant tiny "-O1 -DBLOCK_BYTES=32768 -DCHECK_HEAP" numbers
+variant addresses "-O1 -g -fsanitize=address,undefined" numbers
+variant races "-O1 -g -fsanitize=thread" numbers
+variant calculator -O2 calculator
+variant calculator-tiny "-O1 -DBLOCK_BYTES=32768 -DCHECK_HEAP" calculator
 
 export TSAN_OPTIONS="suppressions=$root/tests/threads/tsan.supp"
 for v in plain tiny addresses races; do
@@ -34,6 +37,11 @@ timeout 120 "$root/bin/tower" run "$here/numbers.scm" >"$tmp/out" 2>&1 || { fail
 timeout 60 "$root/bin/tower" <"$here/repl.in" 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/repl"
 [ "$1" = --accept ] && cp "$tmp/repl" "$here/repl.expected"
 diff "$here/repl.expected" "$tmp/repl" || fail REPL
+# Without the form there are no such numbers; and it must come first.
+printf '(print (quote 1/2)) (print (symbol? (quote 1/2)))' >"$tmp/core.scm"
+[ "$("$root/bin/tower" run "$tmp/core.scm" | tr '\n' ' ')" = "1/2 #t " ] || fail "1/2 in a program without exact numbers"
+printf '(define x 1)\n(exact-numbers)\n' >"$tmp/late.scm"
+"$root/bin/tower" -c "$tmp/late.scm" -o "$tmp/late.c" 2>&1 | grep -q "must be the first form" || fail "(exact-numbers) in the middle"
 echo "numbers: run and REPL done"
 
 command -v python3 >/dev/null || { echo "python3 not found: nothing to compare with"; exit $failed; }

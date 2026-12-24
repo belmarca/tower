@@ -7,8 +7,8 @@ Type ,help for help.
 3> compiled 1 procedure
 3> 265252859812191058636308480000000
 3> integer of 108 bits 265252859812191058636308480000000
-3> error: unbound variable: 1/3
-4> 4> mine
-4> error: vector-ref: bad argument: #(1) 15511210043330985984000000
-5> error: unbound variable: n
-6> 5> 4> 3> 2> 1> > 
+3> ratio 1/3
+3> 3> mine
+3> error: vector-ref: bad argument: #(1) 15511210043330985984000000
+4> error: unbound variable: n
+5> 4> 3> 2> 1> > 

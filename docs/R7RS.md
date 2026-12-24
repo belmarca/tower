@@ -39,7 +39,7 @@ definition. Literals such as `else` are recognized by meaning, not by spelling.
 
 **Numbers.** Fixnums and flonums are those of the core. `+ - * / sqrt inexact = < > <= >=` are
 compiled in line for them, with tests of the types and for overflow; all else is a call. Larger integers and
-ratios are records (`lib/r7rs/numbers.scm`), made only when a result needs them. Nested
+ratios are those of `lib/exact.scm` ([NUMBERS](NUMBERS.md)), made only when a result needs them. Nested
 arithmetic, as in `(+ (* a b) c)`, tests once whether all operands are flonums, and then
 computes with doubles in registers. A variable of a loop that starts as a flonum and is only
 changed by arithmetic stays in a register. Seconds of CPU time, best of five, on a busy machine:
@@ -81,7 +81,7 @@ So `eval` costs nothing there, while an executable with it takes some 10 s more 
 below. All else in the run-time library is made for several threads: output of one
 call to `write` stays together, and `eval` expands for one thread at a time.
 
-**Constants** containing strings, large numbers or cycles are made when the program
+**Constants** containing strings or cycles are made when the program
 starts; others are static data.
 
 ## (tower threads)

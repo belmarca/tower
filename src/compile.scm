@@ -91,8 +91,11 @@
 
 ;; numbers: exact, library, or #f; see `numbers-wanted'
 (define (expand-library numbers)
-  (set! %exact-syntax? #f)
-  (let ((library (expand-core-library))) (if numbers (add-exact-numbers library) library)))
+  (let ((exact? %exact-syntax?))         ; true in a REPL whose user wants exact numbers
+    (set! %exact-syntax? #f)
+    (let* ((core (expand-core-library)) (library (if numbers (add-exact-numbers core) core)))
+      (set! %exact-syntax? exact?)
+      library)))
 (define (expand-core-library)
   (append (expand-file (string-append library-directory "all.scm") #t)
           (expand-file (string-append library-directory "eval.scm") #t)

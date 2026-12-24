@@ -1,0 +1,158 @@
+# Exact numbers of any size
+
+Fixnums have 61 bits, and overflow is an error, never a wrong answer. A program that starts with
+
+    (exact-numbers)
+
+gets more: where a fixnum would overflow, computation goes on with an integer of any size, and `/` on integers gives
+an exact ratio.
+
+    (exact-numbers)
+    (define (fact n) (if (= n 0) 1 (* n (fact (- n 1)))))
+    (print (fact 25) " " (/ (fact 20) (fact 22)) " " (+ 1/3 1/6))      ; 15511210043330985984000000 1/462 1/2
+
+Programs without this form are compiled to the same C as before. R7RS programs, which must have such numbers, use the
+same library.
+
+## Where it belongs
+
+**The core language keeps its fixnums; the rest is an option of a program.** That is what is implemented, and what we
+recommend. The reasons against giving it to every program:
+
+- *Size.* Any `+` could need the whole library, so every program would contain it: 360 KB of machine code, as much as
+  all of a small program now. This would hold for the compiler, too, and for the seed: it would need large integers in C.
+- *Types.* Now "the sum of two fixnums is a fixnum, or an error", and one test tells all about the numbers in a loop.
+  If the sum can be something else, each result has to be tested again.
+- *Code.* An error needs no code after it. A call that returns needs a segment to return to, for each operation. In
+  bench/ the programs proper grow by 200 to 3300 lines of C, and nbody, all formulas, by 7000.
+- Hashing, checksums and the compiler itself want words, not integers. They use `wrap+` and friends, which stay as
+  they are, in all programs.
+
+What the other choices would change:
+
+- **For everybody**: `(exact-numbers)` becomes the default, and a form `(fixnums-only)` gives what we have now; the
+  compiler, and perhaps bench/, would use it. In the code, only `numbers-wanted` in `src/exact.scm` changes. All
+  programs would have the costs above, and those measured below.
+- **Only in R7RS programs**: remove `src/exact.scm` but for the hooks, and the form. `lib/exact.scm` stays, as R7RS needs it.
+
+The form must come first because it changes how the rest is read: without it, `1/3` is a symbol.
+
+## How it works
+
+`lib/exact.scm` defines a procedure `exact:x` for each name `x` with another meaning: `exact:+`, `exact:quotient`,
+`exact:sqrt`... After the program is expanded, `src/exact.scm` replaces the global names, unless the program defines
+them itself. `(+ a b)` becomes
+
+    (if (%sum-fits? a b) (%wrap+ a b)          ; both are fixnums, and so is the sum
+        (if (and (flonum? a) (flonum? b)) (+ a b)
+            (%exact+ a b)))
+
+The existing passes do the rest: a test whose outcome is known from the types disappears. After `%sum-fits?` both
+are known to be fixnums.
+
+The library's own procedures (`length`, `vector-ref`...) go on using fixnums. A few of them meet the new objects:
+printing, `eqv?`, hashing, reading, `describe`. For these the core has procedures that know nothing, such as
+`(%same-number? a b)`, always `#f`; in an exact program `exact:%same-number?` takes its place. So the core pays nothing,
+and does not refer to the numbers.
+
+The compiler contains the exact library, for `tower run` and the REPL. There, evaluating `(exact-numbers)` switches it
+on for what is typed from then on.
+
+**Less code after rare calls** (`src/backend-c.scm`). After a call the program continues in another segment, which
+contained all that follows in the procedure: for n operations in a row, n segments with n, n - 1, n - 2... operations.
+Now a segment reached only by returning from exact arithmetic does its own operation, and then jumps. That took 7200 of
+14200 additional lines from nbody. It holds for R7RS programs as well.
+
+## Representation
+
+| kind | object | fields |
+|---|---|---|
+| 18, 19 | integer that is no fixnum: positive, negative | digits of the absolute value in base 2^60, the least significant first |
+| 7 | ratio | `[numerator][denominator]`, reduced, the denominator at least 2 |
+
+Every number has one representation: no digit is 0 at the top, and what fits in a fixnum is a fixnum. Digits are stored
+as fixnums. That costs 3 bits of 64, and in exchange all of the arithmetic is written in Tower; reading a digit is
+reading a word. Kinds from 16 on are not scanned by the collector.
+
+Sign and magnitude, rather than two's complement, since multiplication and division, where the time goes, want
+magnitudes. The bitwise operations convert, with carries, in the same pass that computes the result.
+
+*Rejected*: 64-bit digits (untagged words in registers would break the first invariant of VALUES.md, and each
+operation would be a primitive); 30-bit digits (no new primitive needed, but four times as many products); lists
+of digits, as before in R7RS programs.
+
+### The primitive for products
+
+The one thing that cannot be said with fixnums is the high half of a product. We propose
+
+    (%low-digit a b c d e f)    (%high-digit a b c d e f)
+
+the two digits, in base 2^60, of a b + c d + e + f. All are digits, except that f, like the high part of the result, may be
+twice as large: it is the carry from one digit to the next. The definition says nothing of C or of registers. With
+128-bit arithmetic it is two multiplications and four additions; a target without it computes the same with products of
+30-bit halves; in JavaScript, with BigInt.
+
+Two products, since then one pass over a number does the work of two, with one carry instead of two and half of the
+loads and stores. Measured, with 60 digits, per product: 4.4 ns with one, 2.6 ns with two (GMP, in assembly: 1.0 ns).
+The compiler sees two operations with the same operands; GCC computes the product once.
+
+`%make-digits`, `%finish-digits!`, `%digit-ref`... access the objects. `%sum-fits?`, `%difference-fits?`, `%product-fits?`
+tell if both operands are fixnums and the result is one, too.
+
+## Algorithms
+
+`lib/digits.scm`: natural numbers as ranges of digits, without any check. `lib/integers.scm`: signed integers.
+`lib/exact.scm`: ratios, flonums, and the names. Thresholds are in digits, measured by `tests/numbers/tune.scm`.
+
+- **Multiplication**: by hand, two digits at a time; from 48 (squares: 80) Karatsuba; from 700 transforms. These are
+  number-theoretic: modulo three primes of 58 bits, with Shoup's multiplication and Harvey's lazy reduction, sizes
+  2^k and 3 2^(k-1), and the Chinese remainder theorem at the end. They are exact: no rounding error to be
+  analysed, as there would be with flonums. The primes have roots of unity of order 2^40, so no number that fits in
+  memory is too large. Toom-3 was not written: it would only serve between some 200 and 700 digits, and win little there.
+- **Division**: by a digit, with its inverse (Möller and Granlund); by hand; from 50 recursive (Burnikel and Ziegler);
+  from 4000 with an inverse found by Newton's method, or from 1000 if the divisor is used many times.
+- **Text**: divide by 10^(18 2^k), whose inverses are computed once; below 30 digits, 18 decimal digits at a time.
+  Reading is the same the other way round. In radix 2, 4, 8, 16 and 32 a digit is a whole number of characters.
+- **gcd**: Lehmer's, with cofactors of 30 bits. It is quadratic.
+- **Square root**: Zimmermann's, one division of half the size. **Powers**: squaring, with factors 2 taken out before.
+- **Modular powers** (`expt-mod`): windows of up to 5 bits, with Montgomery's reduction if the modulus is odd and
+  below 150 digits; otherwise division by a prepared divisor. *They are not for secrets*: time depends on the data.
+- **Ratios**: sums and products with the small divisors of Knuth, 4.5.1.
+- **To flonums** all conversions are correctly rounded, also to subnormal numbers. Comparisons of an exact number with a flonum
+  are exact, so `=` stays transitive.
+
+## What programs see
+
+The names of LIBRARY.md with the meaning that R7RS gives them: `quotient` takes integers of any size, `sqrt` of a
+square is exact, `inexact->exact` gives a ratio, `max` with a flonum is a flonum. And new ones:
+
+    exact inexact exact? inexact? rational? exact-integer?      numerator denominator rationalize
+    lcm square floor-quotient                exact-integer-sqrt (n) -> (s . n - s^2)
+    expt-mod (a n m)                         asin acos finite?
+    bitwise-not arithmetic-shift (n s)       integer-length bit-count bit-set? (i n)       in two's complement, of any length
+
+- `wrap+ wrap- wrap* shift-left shift-right` remain operations on words, and `fixnum?` tells what is one.
+- Lengths and indices are fixnums. An index that is not one is an error, like any bad index.
+- `string->number` and the reader know `1/3`, and `string->number` also `#e1.5` and `#xff`.
+- `expt` with an exponent beyond the fixnums is an error, except for the bases 0, 1 and -1.
+
+## Tests
+
+`tests/numbers/run.sh`, part of `make check`. `compare.py` asks for some 30000 results on random numbers and compares them
+with Python's integers and fractions: sizes around each threshold, values around powers of 2 and 2^60, long runs
+of zeros and ones, conversions half way between two flonums. `numbers.scm` tests what is described above, and laws of arithmetic, on
+many threads at once. Both also with collections all the time, and the second with sanitizers. `run.sh -f` goes up to 30000 digits.
+
+## Measurements
+
+@MEASUREMENTS@
+
+## Open
+
+- gcd of huge numbers (half-gcd): ratios with more than some 10000 digits are slow.
+- Products and divisions run to the end on one processor. They let other threads run in between, as all loops do.
+- Printing computes the transforms of the powers and their inverses again for each division. Keeping them should
+  save about a third of the time for huge numbers: a guess.
+- A sum in a loop whose operands have unknown types is not known to be a flonum in exact programs, so it does not stay in a
+  register. R7RS programs know better (`src/r7rs.scm` multiplies by `1.`); it costs code.
+- The seed does not know large integers. A program that needs them is not run by it.
