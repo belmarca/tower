@@ -14,7 +14,7 @@ New here? Take the [tour](docs/TUTORIAL.md), twenty minutes.
 
 The build takes some 400 seconds of processor time, nearly all of them in gcc. It starts as many C
 compilers at once as there are cores, whatever `-j` says; `JOBS=4 make` limits it. The tests take
-much longer, about 35 minutes of processor time.
+much longer, about an hour of processor time.
 
 - **Bootstraps from source.** `seed/seed.c`, a simple interpreter, runs the compiler
   on its own source. The result compiles itself again, and must produce the same

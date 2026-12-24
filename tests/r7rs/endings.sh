@@ -92,7 +92,7 @@ ending 70 'error: car: not a pair: 1
   1 in lambda (e.scm:3)
   2 in %map1
   3 in %main' '(import (scheme base) (tower threads))
-(define (first l) (let ((x (car l))) (+ x (car x))))
+(define (first l) (if (null? l) (first (list 0)) (let ((x (car l))) (+ x (car x)))))
 (for-each write-u8 (parallel-map (lambda (l) (+ 1 (first l))) (list (list 1))))'
 # Warnings say where, errors use the names of the program.
 ending 70 'e.scm:3: warning: unbound variable: missing

@@ -169,6 +169,13 @@ define changes the library's variable. Names starting with `%` belong to the
 system; defining one replaces it (for example `%uncaught`, what to do with an error
 that nobody handles).
 
+Macros work in the order of the text. At top level as in bodies, **a definition wins over a macro of that name from there on**, whether the macro is from the
+library, a module or the same file; and a `define-macro` wins over an earlier definition. So a program can have an `assert` of its own. What stands before the definition, also in
+the bodies of procedures, has already been expanded with the macro. A later `use` does not take away what the file itself has defined.
+The macros of the library and of modules are not disturbed: what they expand to goes on meaning the library's and the module's own names.
+One limit: such a macro does not recognize a name that the program has redefined if it looks for it in its operands with `eq?`, as a keyword.
+Core forms cannot be redefined.
+
 Macros are not hygienic. A macro's expansion sees the names of the place where it is
 used; use `gensym` for the variables it introduces.
 

@@ -4,7 +4,7 @@
 ;;; Here are only the names that R7RS programs know them by, and what R7RS has besides.
 ;;;
 ;;; The compiler (src/r7rs.scm) emits the fixnum and flonum cases of + - < = ... in line,
-;;; and calls the procedures %r7+ %r7- %r7< %r7=... for the others.
+;;; and calls the procedures %exact+ %exact- %exact< %exact=... for the others.
 
 ;; (%exact-names (f . parameters) ...): the procedure r7:f is exact:f.
 (define-macro (%exact-names . headers)
@@ -17,15 +17,6 @@
              headers)))
 (define (%rest-arguments params) (if (pair? params) (cons (car params) (%rest-arguments (cdr params))) (list params)))
 
-(define (%r7+ a b) (%exact+ a b))
-(define (%r7- a b) (%exact- a b))
-(define (%r7* a b) (%exact* a b))
-(define (%r7/ a b) (%exact/ a b))
-(define (%r7= a b) (%exact= a b))
-(define (%r7< a b) (%exact< a b))
-(define (%r7> a b) (%exact> a b))
-(define (%r7<= a b) (%exact<= a b))
-(define (%r7>= a b) (%exact>= a b))
 
 (%exact-names
   (+ . l) (* . l) (- a . l) (/ a . l) (= a . l) (< a . l) (> a . l) (<= a . l) (>= a . l)

@@ -1,0 +1,12 @@
+(mine 1)(cond (1 2))(yes (no #f))lowthe-symbol(no #f)
+(mine 5)(x yes)2while(when (mine 2) unless yes)
+((mine 1) (mine 0))
+(mine 1)1
+(mine x)
+(special yes)
+(shapes-area 1)(main-area 2)((main-area 3))(double (shapes-area 4) (shapes-area 4))(double (shapes-area (main-area 5)) (shapes-area (main-area 5)))
+(mine 6)yes((shapes-when (mine 8)) (shapes-assert (mine 8)) (mine 8))((shapes-area 1) (double (shapes-area 2) (shapes-area 2)) (shapes-assert 3) (shapes-when 4) ((shapes-when 5) (shapes-assert 5) 5))((first-area 1) (first-plain 2) (double (shapes-area 3) (shapes-area 3)) ((first-area 4)))
+(((private-helper (def helper 1)) (private-assert (def helper 1)) (private-unless #f (def helper 1))) (private-size 2) (is-when (is-red 1) other) none pair (same pair (def when 3)) 2 (def and 1) (def red 2) (1 2))
+(macro 1)(procedure 2)(procedure 3)(macro 4)
+(main-macro 1)(double (shapes-area 2) (shapes-area 2))(main-unless 3)((shapes-when 4) (shapes-assert 4) 4)
+status 0

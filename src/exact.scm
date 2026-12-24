@@ -49,7 +49,7 @@
 ;; It knows nothing of the program, whose macros may have been defined already.
 (define (expand-exact-part!)
   (let ((saved (this-state)) (lines source-lines) (names (or library-names (cons macro-table user-globals))))
-    (set-state! (list #f "" #f '() '() (make-table) (table-copy (car names)) '() (make-table) #f (table-copy (cdr names)) '() #f #f '()))
+    (set-state! (list #f "" #f '() '() (make-table) (table-copy (car names)) '() (make-table) #f (table-copy (cdr names)) '() #f #f '() '() '()))
     (let ((items (expand-file (string-append library-directory "exact.scm") #t)))
       (set-state! saved)
       (set! source-lines lines)
@@ -145,11 +145,7 @@
              (define (cases a b)
                (let* ((call (list 'call (list 'global slow) a b))
                       (flonum-constant? (or (is? flonum? a) (is? flonum? b)))
-                      (general (cond ((not on-flonums) call)
-                                     (flonum-constant? ; so the result is a flonum, too, if it is a number
-                                      (list 'if (both 'flonum? a b) (prim on-flonums a b)
-                                            (if (memq op '(+ - * /)) (prim '* call ''1.) call)))
-                                     ((or (is? fixnum? a) (is? fixnum? b)) call)
+                      (general (cond ((or (not on-flonums) (is? fixnum? a) (is? fixnum? b)) call)
                                      (else (list 'if (both 'flonum? a b) (prim on-flonums a b) call)))))
                  (cond ((or flonum-constant? (not on-fixnums)) general)
                        ((eq? easy? '%divides?)
