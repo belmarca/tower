@@ -313,35 +313,23 @@
 
 ;; Exact arithmetic gives a flonum on one path and another number on the others, where they join. Then what
 ;; follows gets a version of its own for flonums: there, all that is computed from this one is a flonum, too, and
-;; stays in a register. The other version is not split again, and there is a limit to what is copied.
+;; stays in a register. In each procedure, not more than so many operations are copied.
 (define split-limit 400)
 (define split-budget 0)
 (define (worth-splitting? params after body)
-  (and (pair? params) (<= (tail-size after) split-budget) (some-call? arithmetic-call body)))
-;; Programs with integers only should not pay for this. (All exact arithmetic tests for flonums, that tells nothing.)
+  (define (index? t)                     ; is a parameter used as one? Then it is no flonum.
+    (let* ((s (case (car t) ((let) (caddr t)) ((do if) (cadr t)) (else #f))) (e (and (pair? s) (table-ref checked-operations (car s) #f))))
+      (and e (not (every-pair? (lambda (a wanted) (not (and (eq? wanted 'fix) (memq a params)))) (cdr s) (car e))))))
+  (and (pair? params) (<= (tail-size after) split-budget)
+       (some-part? (lambda (t) (and (eq? (car t) 'call) (arithmetic-call (caddr t)))) body)
+       (not (some-part? index? after))))
+
+;; Programs with integers only should not pay for this. (That arithmetic tests for flonums tells nothing: it always does.)
 (define (mentions-flonums? t)
-  (define (constant? a) (and (pair? a) (eq? (car a) 'quote) (flonum? (cadr a))))
-  (define (s? s)
-    (or (constant? s) (and (pair? s) (not (memq (car s) '(quote proc free global %global closure)))
-                           (or (and (memq (car s) '(flsqrt flfloor fixnum->flonum flonum->fixnum)) #t) (any constant? (cdr s))))))
-  (case (car t)
-    ((let) (or (s? (caddr t)) (mentions-flonums? (cadddr t))))
-    ((do) (or (s? (cadr t)) (mentions-flonums? (caddr t))))
-    ((call) (or (any constant? (cadddr t)) (mentions-flonums? (list-ref t 4))))
-    ((if) (or (s? (cadr t)) (mentions-flonums? (caddr t)) (mentions-flonums? (cadddr t))))
-    ((join) (or (mentions-flonums? (cadddr t)) (mentions-flonums? (list-ref t 4))))
-    ((loop) (or (any constant? (cadddr t)) (mentions-flonums? (list-ref t 4))))
-    ((tail) (any constant? (caddr t)))
-    (else (any constant? (cdr t)))))
-(define (some-call? p t)
-  (case (car t)
-    ((let) (some-call? p (cadddr t)))
-    ((do) (some-call? p (caddr t)))
-    ((call) (or (p (caddr t)) (some-call? p (list-ref t 4))))
-    ((if) (or (some-call? p (caddr t)) (some-call? p (cadddr t))))
-    ((join) (or (some-call? p (cadddr t)) (some-call? p (list-ref t 4))))
-    ((loop) (some-call? p (list-ref t 4)))
-    (else #f)))
+  (cond ((not (pair? t)) #f)
+        ((eq? (car t) 'quote) (flonum? (cadr t)))
+        ((memq (car t) '(flsqrt flfloor fixnum->flonum flonum->fixnum)) #t)
+        (else (or (mentions-flonums? (car t)) (mentions-flonums? (cdr t))))))
 ;; How many operations? Too many if there is a loop: it finds out its types itself.
 (define (tail-size t)
   (case (car t)
@@ -429,13 +417,9 @@
                   (else
                    (set! split-budget (- split-budget (tail-size after)))
                    (let* ((copy (copy-tail (list 'loop f params '() after)))
-                          (on-flonums (after-join f (caddr copy) (list-ref copy 4)))
-                          (budget split-budget))
-                     (set! split-budget 0)
-                     (let ((other (after-join j params after)))
-                       (set! split-budget budget)
-                       (list 'join f (caddr copy) on-flonums
-                             (list 'join j params other body)))))))))))
+                          (on-flonums (after-join f (caddr copy) (list-ref copy 4))))
+                     (list 'join f (caddr copy) on-flonums
+                           (list 'join j params (after-join j params after) body))))))))))
     ((loop)
      (match t
        ((_ l params inits body)
