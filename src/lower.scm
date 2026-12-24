@@ -437,7 +437,7 @@
                        ;; %trap does not return: whatever comes next is unreachable.
                        (lambda (atoms) (call (list 'known (global-name g)) atoms (if (eq? (global-name g) '%trap) return-k k))))))
                  (begin
-                   (warn "wrong number of arguments in call to" (global-name g))
+                   (if (not (memq (global-name g) warned)) (warn "wrong number of arguments in call to" (global-name g)))
                    (lower-atoms args (lambda (atoms) (call (list 'proc (global-name g)) atoms k)))))))
           ((and g (runtime-procedure? (global-name g)) (= (length args) (cadr (assq (global-name g) runtime-procedures))))
            (lower-atoms args (lambda (atoms) (call (list 'known (global-name g)) atoms k))))

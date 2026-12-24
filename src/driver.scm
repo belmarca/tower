@@ -12,7 +12,7 @@
                 (filter (lambda (form) (if (pair? form) (eq? (car form) 'define-macro) #f))
                         (read-from-string (read-file path)))))
          paths)))
-(builtin-macros "lib/macros.scm" "lib/dynamic.scm")
+(builtin-macros "lib/macros.scm" "lib/dynamic.scm" "lib/threads.scm")
 
 (export-library)
 
@@ -42,7 +42,7 @@
     (cond ((null? l)
            (if (not input) (usage))
            (let* ((program (compile input compile-file report))
-                  (port (if output (open-output-file output) stdout)))
+                  (port (if output (or-exit report (lambda () (open-output-file output))) stdout)))
              (if ir?
                  (for-each (lambda (p) (write (ir->datum p) port) (newline port)) (cddr program))
                  (generate-c program port))

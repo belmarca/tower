@@ -105,9 +105,53 @@
 (define (static-procedures names)
   (map (lambda (n) (cons n n)) (filter (lambda (n) (global-procedure? (global-info n))) names)))
 
+;; Expand a program, and warn about variables that nobody defines, and calls with a
+;; wrong number of arguments. library: its definitions, if we have them; known?: is
+;; there a variable of this name in any case?
+(define (expand-program-file path library known?)
+  (set! global-uses '())
+  (set! note-uses? #t)
+  (let ((program (expand-file path #f)))
+    (set! note-uses? #f)
+    (check-uses program library known?)
+    program))
+
+(define warned '())                      ; names; one warning for each is enough
+(define (check-uses program library known?)
+  (define values (make-table))           ; global variable -> its value, or #f if it changes
+  (define (define-all! items)
+    (let ((new (make-table)))
+      (for-each (lambda (i) (if (eq? (car i) 'define) (table-set! new (cadr i) (if (table-has? new (cadr i)) #f (caddr i))))) items)
+      (table-for-each (lambda (name e) (if (not (table-has? values name)) (table-set! values name e))) new)))
+  (define (assignments! x)
+    (if (and (pair? x) (eq? (car x) 'set-global!)) (table-set! values (cadr x) #f))
+    (for-each-core assignments! x))
+  (define (warn-at use . l)
+    (set! warned (cons (vector-ref use 0) warned))
+    (write-string (string-append (place (vector-ref use 2) (vector-ref use 3) (vector-ref use 4)) ": warning: "
+                                 (string-append* l) "\n") stderr))
+  (define (check use)
+    (let ((name (vector-ref use 0)) (nargs (vector-ref use 1)))
+      (cond ((memq name warned))
+            ((table-has? values name)
+             (match (table-ref values name #f)
+               (('lambda _ params rest? . _)
+                (let ((n (- (length params) (if rest? 1 0))))
+                  (if (and nargs (or (< nargs n) (and (not rest?) (> nargs n))))
+                      (warn-at use (symbol->string name) " takes " (if rest? "at least " "") (number->string n)
+                               (if (= n 1) " argument" " arguments") ", here it gets " (number->string nargs)))))
+               (_ #f)))
+            ((not (known? name)) (warn-at use "unbound variable: " (symbol->string name))))))
+  (define-all! program)
+  (define-all! library)
+  (for-each (lambda (i) (assignments! (if (eq? (car i) 'define) (caddr i) i))) program)
+  (for-each check (reverse global-uses)))
+
+(define (built-in? name) (or (primitive name) (assq name runtime-procedures) (eq? name 'apply)))
+
 (define (compile-file path)              ; returns the IR
   (let* ((library (expand-library))
-         (program (expand-file path #f))
+         (program (expand-program-file path library built-in?))
          (hidden (hidden-part program))
          (public (if hidden (defined-names (list-head program (- (length program) (length hidden)))) '()))
          (export? (exports-library? program))

@@ -37,7 +37,7 @@
 ;; we cannot do it the other way around, as `separate-names' does: the library is
 ;; already there. Names starting with % belong to the system, and are replaced.
 (define (compile-program path)
-  (let* ((program (expand-file path #f))
+  (let* ((program (expand-program-file path '() (lambda (name) (or (symbol-bound? name) (built-in? name)))))
          (ours (filter (lambda (n) (and (symbol-bound? n) (not (string-prefix? "%" (symbol->string n)))))
                        (defined-names program))))
     (compile-definitions (rename-globals program (cons 'command-line ours) "run:"))))
