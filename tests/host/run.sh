@@ -37,6 +37,15 @@ done
 JOBS=2 timeout 120 "$root/bin/tower" "$here/parts.scm" -o "$tmp/parts" >"$tmp/out" 2>&1 && "$tmp/parts" >"$tmp/out" 2>&1 || fail "parts"
 grep -q 'PARTS=1 ' "$tmp/parts.c" && fail "parts.scm is compiled in one part"
 
+# The examples.
+example() { timeout 60 "$root/bin/tower" "$root/examples/$1.scm" -o "$tmp/$1" >"$tmp/out" 2>&1; }
+example sort && printf 'pear\nfig\napple\n' | "$tmp/sort" | tr '\n' ' ' >"$tmp/out" && grep -q '^apple fig pear $' "$tmp/out" || fail "sort.scm"
+example http || fail "http.scm"
+if [ -f /usr/include/zlib.h ]; then
+    example gzip && "$tmp/gzip" <"$here/types.scm" | gunzip | cmp - "$here/types.scm" >"$tmp/out" 2>&1 || fail "gzip.scm"
+fi
+echo "host: examples done"
+
 # ---- Errors
 
 # The program on the standard input must stop with this status and message.

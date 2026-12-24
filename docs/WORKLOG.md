@@ -49,3 +49,12 @@ Newest entries at the bottom. Times are local (EST).
 - 03:25 RESULT channel round trip on 16 cores 3882 -> 146 ns, spawn+join 2612 -> 119 ns: idle processors search a few microseconds and steal only what has waited. START parallel garbage collection.
 - 03:28 IDEA capture the stack in place: write a continuation header below it and go on below, instead of copying. call/cc, thread switches and stack overflow become O(1). (list-ops did 192 collections, 12.5 GB copied, because of deep stacks.)
 - 03:31 RESULT stacks captured in place: list-ops 10.9 s -> 0.40 s (C: 0.52), GC copies 588 MB instead of 12.5 GB. Allocation in 16 threads now 3.6x faster than on one. make check passes with thread and address sanitizers. Wrote docs/RUNTIME.md.
+- 03:34 START (lead) introspection: backtraces with values, describe, REPL with nested error levels. START (subagent) host interface.
+- 03:41 DONE (lead) introspection: backtraces with source positions and variable values from optimized code at no run-time cost; describe; REPL with nested error levels, evaluation inside any frame, ,return. New rule: a program that defines a library name gets its own variable. Tests cached and run in parallel.
+- 03:44 DONE README, docs. check-programs 100 s -> 25 s. START (lead) a checker for the IR.
+- 03:46 DONE IR checker, always on: no errors in the compiler, benchmarks and tests. Mistakes in user programs now give one line with the position, no compiler backtrace.
+- 03:50 DONE merged a first part of perf (matmul 2.5x, nbody 2.5x, mandelbrot 3.6x faster). The IR checker found an undocumented change of the IR's meaning in the merge: now documented and checked.
+- 04:01 DONE (lead) select over channels with timeouts; overview of named threads; deadlock reports show who waits where; docs/BACKENDS.md. A timer started before its thread's stack was saved crashed some runs: fixed, and the scheduler now detects threads made ready twice.
+- 04:04 DONE merged: correct space tests (6 bugs, now checked mechanically under CHECK_HEAP), loop peeling, specialization on known procedures ((map f l) becomes a plain loop). START (lead) benchmark run.
+- 04:07 RESULT interim benchmarks (busy machine): geometric mean 2.41x C -O2. Best: binary-trees 0.57, mandelbrot 0.98, list-ops 1.18. Worst: sha256 6.9, spectral-norm 6.9, nbody 6.5. Next (lead): memory footprint.
+- 04:11 DONE (lead) threads waiting for files, pipes, sockets do not occupy a processor (epoll, runtime/c/poll.c).

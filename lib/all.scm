@@ -11,3 +11,4 @@
 (include "output.scm")
 (include "input.scm")
 (include "reader.scm")
+(include "debug.scm")

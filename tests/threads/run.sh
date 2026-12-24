@@ -8,15 +8,18 @@ rounds=2; [ "$1" = -f ] && rounds=30
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 "$root/bin/tower" -c "$here/stress.scm" -o "$tmp/stress.c" || exit 1
+"$root/bin/tower" -c "$here/input.scm" -o "$tmp/input.c" || exit 1
 
-variant() {                             # name flags
-    ${CC:-gcc} -std=gnu23 -w -I"$root/runtime/c" $2 "$tmp/stress.c" "$root"/runtime/c/*.c -o "$tmp/$1" -lpthread -lm
+variant() {                             # name flags [program]
+    ${CC:-gcc} -std=gnu23 -w -I"$root/runtime/c" $2 "$tmp/${3:-stress}.c" "$root"/runtime/c/*.c -o "$tmp/$1" -lpthread -lm
 }
 variant plain -O2 &
 variant tiny "-O2 -DBLOCK_BYTES=32768" &
 variant checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" &
 variant addresses "-O1 -g -fsanitize=address,undefined" &
 variant races "-O1 -g -fsanitize=thread" &
+variant input-plain -O2 input &
+variant input-races "-O1 -g -fsanitize=thread" input &
 wait
 
 export TSAN_OPTIONS="suppressions=$here/tsan.supp"
@@ -34,5 +37,20 @@ for v in plain tiny checked addresses races; do
     done
     echo "threads: $v done"
 done
+# While one thread waits for slow input, the others go on.
+for v in input-plain input-races; do
+    for cores in 1 4; do
+        for i in 1 2 3; do echo "line $i"; sleep 0.15; done | TOWER_CORES=$cores timeout 60 "$tmp/$v" >"$tmp/out" 2>&1
+        if [ "$(tail -n 2 "$tmp/out" | tr '\n' ' ')" != "lines: 3 ticks: many " ]; then
+            failed=$((failed + 1)); echo "FAILED: $v, cores: $cores"; head -20 "$tmp/out"
+        fi
+    done
+    echo "threads: $v done"
+done
+# The only thread there ever was waits.
+echo '(channel-receive! (new-channel))' >"$tmp/alone.scm"
+"$root/bin/tower" "$tmp/alone.scm" -o "$tmp/alone" && timeout 20 "$tmp/alone" >"$tmp/out" 2>&1
+grep -q '^error: deadlock' "$tmp/out" || { failed=$((failed + 1)); echo "FAILED: alone"; }
+
 [ $failed = 0 ] && echo "threads: all tests passed"
 exit $((failed > 0))

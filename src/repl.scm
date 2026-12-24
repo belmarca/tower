@@ -1,0 +1,126 @@
+;; Read, evaluate, print; and look around when something goes wrong.
+;;
+;; After an error we are still *inside* of the program: its stack is there, and
+;; this loop runs on top of it. One can look at the frames, evaluate expressions
+;; using the variables of a frame, and leave the level with ,q or, if the error
+;; came from `error' or `raise', make that call return a value with ,return.
+
+(define repl-help "
+  expression          evaluate it (at an error level, the variables of the
+                      selected frame can be used)
+  ,b                  backtrace
+  ,f n                select frame n, show its variables
+  ,d expression       describe the value: procedures, records, anything
+  ,s name             source of a procedure
+  ,m expression       expand the macro call at its head, once
+  ,time expression    how long does it take?
+  ,load \"file\"        evaluate a file
+  ,return expression  make the call to `error' return this value
+  ,q                  leave this level (or end of file: control-D)
+")
+
+(define (repl) 
+  (write-string "Type ,help for help.\n")
+  (repl-level 0 '() #f)
+  (newline))
+
+;; frames: of the program that was interrupted; resume: returns a value to it
+(define (repl-level level frames resume)
+  (define selected #f)
+  (define (select! n)
+    (if (and (fixnum? n) (<= 0 n) (< n (length frames)))
+        (begin (set! selected (list-ref frames n)) (%show-frame n selected stdout))
+        (print "there are " (length frames) " frames")))
+  (define (value x) (evaluate x (if selected (frame-variables selected) '())))
+  (define (argument) (read-with-lines stdin))
+  (define (command name)
+    (case name
+      ((help h) (write-string repl-help))
+      ((b) (show-frames frames stdout))
+      ((f) (select! (argument)))
+      ((d) (describe (value (argument))))
+      ((s) (let ((f (value (argument)))) (write (procedure-source f)) (newline)))
+      ((m) (write (expand-once (argument))) (newline))
+      ((time) (let* ((x (argument)) (start (%clock)) (v (value x)) (ns (- (%clock) start)))
+                (show v)
+                (print "(" (quotient ns 1000) " microseconds)")))
+      ((load) (load-file (argument)))
+      ((return) (let ((v (value (argument))))
+                  (if resume (resume v) (print "there is nothing to return to"))))
+      (else (print "unknown command, try ,help"))))
+  (define (step x)
+    (match x
+      (('unquote name) (command name) #t)
+      (_ (show (value x)) #t)))
+  (if (pair? frames) (set! selected (car frames)))
+  (let loop ()
+    (write-string (if (= level 0) "> " (string-append (number->string level) "> ")))
+    (flush-output)
+    (let ((go-on?
+           (call/cc
+            (lambda (leave)
+              (with-handler (lambda (c) (error-level c (+ level 1) leave))
+                (lambda ()
+                  (let ((x (read-with-lines stdin)))
+                    (cond ((eof-object? x) #f)
+                          ((equal? x ',q) #f)
+                          (else (step x))))))))))
+      (if go-on? (loop) #f))))
+
+;; Called at the point of the error, by the handler: what we return is returned
+;; by the call to `error'. `leave' goes back to the previous level.
+(define (error-level c level leave)
+  (flush-output stdout)
+  (print "error: " (condition->string c))
+  (if (and (condition? c) (eq? (condition-kind c) 'read))
+      (begin (read-line stdin) (leave #t)))
+  (let ((frames (program-frames (call/cc error-frames))))
+    (show-frames frames stdout)
+    (call/cc (lambda (return)
+      (repl-level level frames return)
+      (leave #t)))))
+
+;; Of all the frames, those of the program: up to the first of ours. (The very
+;; first is `error-level' itself.)
+(define (program-frames l)
+  (define (mine? f) (%frame-from? f '("src/repl.scm")))
+  (let loop ((l (if (and (pair? l) (mine? (car l))) (cdr l) l)))
+    (if (or (null? l) (mine? (car l))) '() (cons (car l) (loop (cdr l))))))
+
+(define (show v) (if (not (void? v)) (begin (write-limited v stdout 20 200) (newline))))
+
+(define (expand-once x)
+  (let ((macro (and (pair? x) (symbol? (car x)) (find-macro (car x)))))
+    (if macro (expand-macro macro x) x)))
+
+;; Read, and remember where things are, for `procedure-position'.
+(define (read-with-lines port)
+  (set! source-lines '())
+  (read-with-positions port (lambda (pair line) (set! source-lines (cons (cons pair line) source-lines)))))
+
+;; The value of x, a definition or an expression that can use the variables given
+;; as a list ((name . value) ...).
+(define (evaluate x variables)
+  (if (or (null? variables)
+          (let ((x (expand-head x '())))
+            (and (pair? x) (memq (car x) '(begin define define-macro include)))))
+      (evaluate-items (expand-top x #f load-items))
+      (let* ((distinct (remove-shadowed variables)) (vars (map (lambda (v) (new-var (car v))) distinct))
+             (body (expand x (map (lambda (v var) (cons (car v) var)) distinct vars))))
+        (apply (eval-core (list 'lambda #f vars #f body #f)) (map cdr distinct)))))
+(define (remove-shadowed l)
+  (cond ((null? l) '()) (else (cons (car l) (remove-shadowed (filter (lambda (v) (not (eq? (car v) (caar l)))) (cdr l)))))))
+
+(define (evaluate-items l)               ; the value of the last one
+  (cond ((null? l) (void))
+        ((null? (cdr l)) (evaluate-item (car l)))
+        (else (evaluate-item (car l)) (evaluate-items (cdr l)))))
+
+(define (evaluate-item item)
+  (match item
+    (('define name e) (set-symbol-value! name (eval-core e)) (void))
+    (_ (eval-core item))))
+
+(define (load-file path)
+  (evaluate-items (expand-file path #f)))
+(define (load-items path library?) (load-file path) '())

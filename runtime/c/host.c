@@ -315,7 +315,8 @@ static void host_trap(struct host_callback *c, const char *op, word value)
     c->word[0] = value;
     c->count = 1;
     make_room();
-    word *sp = vm.sp, *hp = vm.hp, where;
+    HOST_REGISTERS();
+    word where;
     const char *text[] = { c->where->procedure, part, c->where->type };
     OBJECT(where, KIND_VECTOR, 3);
     for (int i = 0; i < 3; i++) VECTOR_REF(where, i) = intern(text[i], strlen(text[i]), &vm);
@@ -328,7 +329,8 @@ void host_run(struct host_callback *c)
 {
     if (c->failed) return;
     make_room();
-    word *sp = vm.sp, *hp = vm.hp, f = c->word[0], *a = c->word;
+    HOST_REGISTERS();
+    word f = c->word[0], *a = c->word;
     int n = c->count - 1;
     FRAME(0, rt_callback_end);
     for (int i = REGISTER_ARGS + 1; i <= n; i++) MORE(i) = a[i];
@@ -483,7 +485,7 @@ void host_pass_unsigned(struct host_callback *c, uint64_t n)
 void host_pass_double(struct host_callback *c, double d)
 {
     if (c->failed) return;
-    word *hp = vm.hp;
+    HOST_REGISTERS();
     pass(c, FLO(d));
     vm.hp = hp;
 }
@@ -501,7 +503,7 @@ void host_pass_pointer(struct host_callback *c, const void *p, int type, bool ma
 {
     if (c->failed) return;
     if (p) {
-        word *hp = vm.hp;
+        HOST_REGISTERS();
         pass(c, HOST_VALUE(p, type));
         vm.hp = hp;
     } else if (maybe) pass(c, FALSE);

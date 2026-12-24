@@ -5,6 +5,8 @@
 **     heap.c      blocks, regions, garbage collection, stopping the world
 **     control.c   retry, call/cc, returning into the heap, apply
 **     scheduler.c green threads, processors
+**     inspect.c   for debuggers: what is in a closure, in a stack
+**     poll.c      threads waiting for files
 **     host.c      host calls that block or call back, host values
 **     system.c    strings, symbols, input/output, start-up
 **
@@ -65,7 +67,24 @@ void  push_underflow(struct processor *P, word continuation, size_t offset);
 word  capture(struct processor *P);                     /* turn the stack into a continuation */
 
 #define SAVE_REGISTERS()   (vm.sp = sp, vm.hp = hp)
-#define LOAD_REGISTERS()   (sp = vm.sp, hp = vm.hp)
+#ifdef CHECK_HEAP                                       /* a new region: the last test means nothing here */
+# define LOAD_REGISTERS()  (sp = vm.sp, hp = vm.hp, vm.untouched = 0)
+#else
+# define LOAD_REGISTERS()  (sp = vm.sp, hp = vm.hp)
+#endif
+
+/* ---- Scheduler, for poll.c ---- */
+
+void  start_scheduler(void);                            /* if that has not been done */
+void  lock_scheduler(void);
+void  unlock_scheduler(void);
+struct host_call *waits_in(word thread);                /* inside a callback? See hostcall.h */
+void  push_from_outside(word thread, struct host_call *h);  /* make it ready, holding the lock; h: what waits_in said */
+void  wake_somebody(void);                              /* then, without the lock, this */
+
+int   threads_poll(void);                               /* how many threads wait for files? Holding the lock */
+void  poll_closing(int fd);
+void  visit_waiters(void (*visit)(word *));
 
 /* ---- System ---- */
 
@@ -81,6 +100,13 @@ _Noreturn void fatal(const char *message);
 #else
 # define PAUSE()  __asm__ volatile("" ::: "memory")
 #endif
+
+/* A continuation: a header, the dynamic state, then stack words. */
+#define STACK_IMAGE(k)    (&OBJECT_FIELD(k, 2))
+#define IMAGE_WORDS(k)    (COUNT_OF(k) - 1)
+
+DECLARE(rt_continue);
+DECLARE(rt_after_trap);
 
 #define UNDERFLOW_WORDS  3                              /* size of an underflow frame */
 

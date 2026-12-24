@@ -9,7 +9,7 @@
 
 CC      = gcc
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
-RUNTIME = heap control scheduler system host
+RUNTIME = heap control scheduler poll system inspect host
 
 COMPILER = $(wildcard src/*.scm lib/*.scm)
 HEADERS  = $(wildcard runtime/c/*.h)
@@ -40,7 +40,7 @@ build:
 
 # ---- Tests: each can run alone; `make -j check` runs them together.
 
-CHECKS = check-library check-programs check-seed check-threads check-regressions
+CHECKS = check-library check-programs check-seed check-threads check-regressions check-debug check-host
 
 check: $(CHECKS)
 
@@ -54,7 +54,15 @@ check-seed: build/seed
 	tests/seed/run.sh
 
 check-regressions: all
+	build/seed tests/compiler/regressions.scm
 	tools/compile-and-run tests/compiler/regressions.scm
+	CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 tools/compile-and-run tests/compiler/regressions.scm
+
+check-debug: all                # backtraces, descriptions of values, the REPL
+	tests/debug/run.sh
+
+check-host: all                # calling C and being called by it
+	tests/host/run.sh
 
 check-threads: all
 	tests/threads/run.sh

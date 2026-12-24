@@ -21,8 +21,10 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 BENCH = Path(__file__).resolve().parent
@@ -104,13 +106,14 @@ def build_launcher():
 
 def run_once(command, cpu, timeout):
     """Run a command. Returns its measurements, with its output if it succeeded."""
-    report = BUILD / "launch.result"
+    report = BUILD / f"launch.result.{threading.get_ident()}"      # several may run at once
     report.unlink(missing_ok=True)
     done = subprocess.run([LAUNCH, str(cpu), str(timeout), report, *command], cwd=ROOT,
                           stdin=subprocess.DEVNULL, capture_output=True)
     if done.returncode or not report.exists():
         return failure("crashed", "launch: " + done.stderr.decode(errors="replace"))
     status, timed_out, wall, user, system, rss = map(int, report.read_text().split())
+    report.unlink()
     if timed_out:
         return failure("timeout", f"killed after {timeout} s")
     code = os.waitstatus_to_exitcode(status)
@@ -347,11 +350,14 @@ def main():
     build_launcher()
     results = {}
     failed = bool(options.implementations and missing)
-    for name in programs:
+
+    def run_program(name):
+        """All implementations of one program. Returns whether all went well."""
         program = config["programs"][name]
         original = results.get(program.get("variant_of"), {})
         results[name] = {}
         expected = None
+        good = True
         # The baseline goes first: its output is the reference.
         for key in sorted(keys, key=lambda k: k != baseline):
             implementation = config["implementations"][key]
@@ -366,7 +372,17 @@ def main():
                     expected = output
             results[name][key] = result
             progress(name, key, result, options.check)
-            failed = failed or result["status"] != OK
+            good = good and result["status"] == OK
+        return good
+
+    # Measure one program at a time; when only checking outputs, several, with
+    # variants after the programs whose results they reuse.
+    workers = min(5, os.cpu_count() or 1) if options.check else 1
+    variants = [n for n in programs if "variant_of" in config["programs"][n]]
+    originals = [n for n in programs if n not in variants]
+    for group in ([originals, variants] if options.check else [programs]):
+        with ThreadPoolExecutor(workers) as pool:
+            failed = not all(list(pool.map(run_program, group))) or failed
 
     if options.check:
         print("FAILED" if failed else "all outputs agree")

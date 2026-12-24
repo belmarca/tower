@@ -1,6 +1,7 @@
 ;; Improving the IR, one procedure at a time. Three passes:
 ;;
-;;   clean       inline join points used once, unroll loops that never loop
+;;   clean       inline join points used once, unroll loops that never loop,
+;;               do the first iteration of some loops separately
 ;;   specialize  infer types along every path, drop checks that cannot fail
 ;;   sweep       drop operations whose result is not used
 
@@ -9,6 +10,13 @@
 ;; (var-type v) is the atom replacing v, if any.
 (define (resolve a) (if (record? a) (or (var-type a) a) a))
 (define (forget! v) (set-var-type! v #f))
+
+;; Clean can also make a copy, in which every variable and label is a new one.
+(define copying? #f)
+(define (binding v)                      ; the variable to bind in the output instead of v
+  (cond ((not v) v)
+        (copying? (set-var-type! v (copy-var v)) (var-type v))
+        (else (forget! v) v)))
 
 (define (map-atoms f s)
   (cond ((record? s) (f s))
@@ -20,43 +28,91 @@
            ((known) (cons 'known (cons (cadr s) (map f (cddr s)))))
            (else (cons (car s) (map f (cdr s))))))))
 
+;; (label-info l) is #f, or the label replacing l, or (params after depth) if
+;; gotos are to be replaced by the code they lead to. That is not done from
+;; inside a loop: a loop should not contain what comes after it.
+(define loop-depth 0)
+
 (define (clean t)
   (case (car t)
-    ((let) (forget! (cadr t)) (list 'let (cadr t) (map-atoms resolve (caddr t)) (clean (cadddr t))))
+    ((let) (let* ((s (map-atoms resolve (caddr t))) (v (binding (cadr t)))) (list 'let v s (clean (cadddr t)))))
     ((do) (list 'do (map-atoms resolve (cadr t)) (clean (caddr t))))
-    ((call) (forget! (cadr t))
-            (list 'call (cadr t) (map-atoms resolve (caddr t)) (map resolve (cadddr t)) (clean (list-ref t 4))))
+    ((call)
+     (let* ((f (map-atoms resolve (caddr t))) (args (map resolve (cadddr t))) (v (binding (cadr t))))
+       (list 'call v f args (clean (list-ref t 4)))))
     ((tail) (list 'tail (map-atoms resolve (cadr t)) (map resolve (caddr t))))
     ((return tail-apply return-to) (cons (car t) (map resolve (cdr t))))
     ((if) (let* ((s (map-atoms resolve (cadr t))) (a (clean (caddr t)))) (list 'if s a (clean (cadddr t)))))
     ((join)
      (match t
        ((_ j params after body)
-        (cond ((or (<= (label-uses j) 1) (trivial? after))
-               (set-label-info! j (cons params after))
-               (clean body))
-              (else
-               (for-each forget! params)
-               (let ((body (clean body)))
-                 (list 'join j params (clean after) body)))))))
+        (set-label-info! j (cond ((or (<= (label-uses j) 1) (trivial? after)) (list params after loop-depth))
+                                 (copying? (new-label (label-name j)))
+                                 (else #f)))
+        (let ((body (clean body)) (info (label-info j)))
+          (if (pair? info) body
+              (let ((params (map binding params)))
+                (list 'join (or info j) params (clean after) body)))))))
     ((loop)
      (match t
        ((_ l params inits body)
         (let ((inits (map resolve inits)))
-          (if (= (label-uses l) 0)
-              (begin (for-each set-var-type! params inits) (clean body))
-              (begin (for-each forget! params) (list 'loop l params inits (clean body))))))))
+          (cond ((= (label-uses l) 0) (for-each set-var-type! params inits) (clean body))
+                ((and (not copying?) (worth-peeling? params body)) (peel l params inits body))
+                (else (clean-loop l params inits body)))))))
     ((goto)
-     (let ((inline (label-info (cadr t))) (args (map resolve (cddr t))))
-       (if inline
-           (begin (for-each set-var-type! (car inline) args) (clean (cdr inline)))
-           (cons 'goto (cons (cadr t) args)))))))
+     (let ((info (label-info (cadr t))) (args (map resolve (cddr t))))
+       (cond ((label? info) (cons 'goto (cons info args)))
+             ((and info (or (= (caddr info) loop-depth) (trivial? (cadr info))))
+              (for-each set-var-type! (car info) args)
+              (clean (cadr info)))
+             (else (set-label-info! (cadr t) #f)
+                   (cons 'goto (cons (cadr t) args))))))))
+
+(define (clean-loop l params inits body)
+  (set-label-info! l (and copying? (new-label (label-name l))))
+  (set! loop-depth (+ loop-depth 1))
+  (let* ((params (map binding params)) (body (clean body)))
+    (set! loop-depth (- loop-depth 1))
+    (list 'loop (or (label-info l) l) params inits body)))
+
+;; Do the first iteration separately, then loop: what it learned about the
+;; types of variables needs no checking in the others.
+(define (peel l params inits body)
+  (let ((again (new-label (label-name l))) (next (map copy-var params)))
+    (for-each set-var-type! params inits)
+    (set-label-info! l again)
+    (set! copying? #t)
+    (set! loop-depth (+ loop-depth 1))
+    (let ((first (clean body)))
+      (set! copying? #f)
+      (set! loop-depth (- loop-depth 1))
+      (list 'join again next (clean-loop l params next body) first))))
+
+;; Is this a small innermost loop, without calls, that indexes a vector or
+;; string which is always the same?
+(define peel-limit 40)
+(define (worth-peeling? params body)
+  (let ((size 0) (bound params) (found #f))
+    (define (see! s)
+      (set! size (+ size 1))
+      (if (and (pair? s) (memq (car s) '(vector-ref vector-set! byte-ref byte-set!)) (not (memq (cadr s) bound)))
+          (set! found #t)))
+    (and (let walk ((t body))
+           (case (car t)
+             ((let) (see! (caddr t)) (set! bound (cons (cadr t) bound)) (walk (cadddr t)))
+             ((do) (see! (cadr t)) (walk (caddr t)))
+             ((if) (and (walk (caddr t)) (walk (cadddr t))))
+             ((join) (set! bound (append (caddr t) bound)) (and (walk (cadddr t)) (walk (list-ref t 4))))
+             ((loop call) #f)
+             (else #t)))
+         found (<= size peel-limit))))
 
 ;; Cheaper to repeat than to jump to.
 (define (trivial? t)
   (case (car t)
     ((return) #t)
-    ((goto) (let ((inline (label-info (cadr t)))) (or (not inline) (trivial? (cdr inline)))))
+    ((goto) (let ((info (label-info (cadr t)))) (or (not (pair? info)) (trivial? (cadr info)))))
     (else #f)))
 
 ;; ---- 2. Specialize -------------------------------------------------------------------------
@@ -64,19 +120,44 @@
 ;; Types: any, num (fix or flo), fix flo pair null string vector symbol char
 ;; bool closure record. During this pass (var-type v) is what is known about v
 ;; at the current point; `trail` lets us undo it when leaving a branch.
+;;
+;; A global that never changes is represented by a variable of its own: its type
+;; is `bound` once its value has been read. The same variable also serves as the
+;; type of the records whose descriptor is the value of this global.
+
+(define global-variables (make-table))
+(define (global-variable name)
+  (or (table-ref global-variables name #f)
+      (let ((v (new-var name)))
+        (table-set! global-variables name v)
+        v)))
+(define (record-type? type) (or (eq? type 'record) (var? type)))
 
 (define trail '())
 (define (learn! a type)
   (if (record? a)
       (let ((old (var-type a)))
-        (if (not (or (eq? old type) (and (eq? type 'num) (memq old '(fix flo))) (eq? type 'any)))
+        (if (not (and old (type-fits? old type)))
             (begin (set! trail (cons (cons a old) trail))
-                   (set-var-type! a type))))))
+                   (set-var-type! a type)
+                   ;; A fixnum can only be computed from fixnums.
+                   (if (and (eq? type 'fix) (pair? (var-value a)) (arithmetic? (car (var-value a))))
+                       (for-each (lambda (x) (learn! x 'fix)) (cdr (var-value a)))))))))
 (define (undo-to! mark)
   (if (not (eq? trail mark))
       (begin (set-var-type! (caar trail) (cdar trail))
              (set! trail (cdr trail))
              (undo-to! mark))))
+
+;; What has been learned since the trail was `mark`: ((variable . type) ...)
+(define (facts-since mark)
+  (let loop ((l trail) (facts '()))
+    (cond ((eq? l mark) facts)
+          ((assq (caar l) facts) (loop (cdr l) facts))
+          (else (loop (cdr l) (cons (cons (caar l) (var-type (caar l))) facts))))))
+(define (common-facts a b)
+  (filter (lambda (f) (not (eq? (cdr f) 'any)))
+          (map (lambda (f) (let ((g (assq (car f) b))) (cons (car f) (if g (type-join (cdr f) (cdr g)) 'any)))) a)))
 
 (define (type-of a)
   (cond ((record? a) (or (var-type a) 'any))
@@ -90,10 +171,12 @@
 (define (type-join a b)
   (cond ((eq? a b) a) ((not a) b) ((not b) a)
         ((and (memq a '(fix flo num)) (memq b '(fix flo num))) 'num)
+        ((and (record-type? a) (record-type? b)) 'record)
         (else 'any)))
 
 (define (type-fits? type wanted)
-  (or (eq? wanted 'any) (eq? type wanted) (and (eq? wanted 'num) (memq type '(fix flo)))))
+  (or (eq? wanted 'any) (eq? type wanted) (and (eq? wanted 'num) (memq type '(fix flo)))
+      (and (eq? wanted 'record) (var? type))))
 
 ;; Operations that check their operands: the types they need, and the variant
 ;; that does not check.
@@ -143,16 +226,30 @@
                    (for-each learn! args wanted)
                    (result! (primitive-result (primitive op))
                             (if (and proven? (cadr e)) (cons (cadr e) args) s)))))
+              ((eq? op '%record?)
+               (let ((wanted (descriptor (caddr s))) (type (type-of (cadr s))))
+                 (result! 'bool (if (and wanted (eq? type wanted)) ''#t s))))
+              ((eq? op '%record) (result! (or (descriptor (cadr s)) 'record) s))
+              ((and (eq? op 'global) (global-fixed? (global-info (cadr s))))
+               (let ((known? (eq? (type-of (global-variable (cadr s))) 'bound)))
+                 (learn! (global-variable (cadr s)) 'bound)
+                 (result! 'any (if known? (list '%global (cadr s)) s))))
               ((memq op '(closure self)) (result! 'closure s))
               ((primitive op) => (lambda (p) (result! (primitive-result p) s)))
               (else (result! 'any s))))))
+
+;; If atom a is the value of a global that never changes, the variable standing for that global.
+(define (descriptor a)
+  (let ((s (and (record? a) (var-value a))))
+    (and (pair? s) (memq (car s) '(global %global)) (global-fixed? (global-info (cadr s)))
+         (global-variable (cadr s)))))
 
 (define (every-pair? p a b) (or (null? a) (and (p (car a) (car b)) (every-pair? p (cdr a) (cdr b)))))
 
 ;; Does something of this type satisfy the test? yes, no, or #f: unknown.
 (define (decided? type tested)
   (cond ((eq? type 'any) #f)
-        ((eq? type tested) 'yes)
+        ((or (eq? type tested) (and (eq? tested 'record) (var? type))) 'yes)
         ((and (eq? type 'num) (memq tested '(fix flo))) #f)
         (else 'no)))
 
@@ -172,13 +269,15 @@
 (define (flonum-constant a) (list 'quote (+ 0.0 (cadr a))))
 
 ;; Variables defined with type flo are marked in var-info for the back ends.
+;; (var-value v) is the operation that computed v, or #f if not known.
 (define (define-type! v type)
-  (if v (begin (set-var-type! v type) (set-var-info! v (eq? type 'flo)))))
+  (if v (begin (set-var-type! v type) (set-var-info! v (eq? type 'flo)) (set-var-value! v #f))))
 
 (define (specialize t)
   (case (car t)
     ((let) (let ((s (specialize-op (caddr t))))
              (define-type! (cadr t) result-type)
+             (if (cadr t) (set-var-value! (cadr t) s))
              (list 'let (cadr t) s (specialize (cadddr t)))))
     ((do) (let ((s (specialize-op (cadr t)))) (list 'do s (specialize (caddr t)))))
     ((call) (define-type! (cadr t) 'any)
@@ -191,23 +290,27 @@
                 (if (pair? s)
                     (let ((test (assq (car s) type-tests)))
                       (cond (test (learn! (cadr s) (cdr test)))
-                            ((eq? (car s) '%record?) (learn! (cadr s) 'record)))))
+                            ((eq? (car s) '%record?) (learn! (cadr s) (or (descriptor (caddr s)) 'record))))))
                 (let ((a (specialize (caddr t))))
                   (undo-to! mark)
                   (let ((b (specialize (cadddr t))))
                     (undo-to! mark)
                     (list 'if s a b))))))))
-    ((goto)
-     (let ((l (cadr t)))
-       (set-label-info! l (map type-join (label-info l) (map type-of (cddr t))))
+    ((goto)                              ; (label-info l) is (types), or (types facts mark) for a join
+     (let* ((info (label-info (cadr t))) (types (map type-join (car info) (map type-of (cddr t)))))
+       (set-label-info! (cadr t)
+         (if (null? (cdr info)) (list types)
+             (let ((facts (facts-since (caddr info))))
+               (list types (if (cadr info) (common-facts (cadr info) facts) facts) (caddr info)))))
        t))
     ((join)
      (match t
        ((_ j params after body)
-        (set-label-info! j (map (lambda (p) #f) params))
+        (set-label-info! j (list (map (lambda (p) #f) params) #f trail))
         (let* ((mark trail) (body (specialize body)))
           (undo-to! mark)
-          (for-each (lambda (p type) (define-type! p (or type 'any))) params (label-info j))
+          (for-each (lambda (p type) (define-type! p (or type 'any))) params (car (label-info j)))
+          (for-each (lambda (f) (learn! (car f) (cdr f))) (or (cadr (label-info j)) '()))
           (list 'join j params (specialize after) body)))))
     ((loop)
      (match t
@@ -215,22 +318,43 @@
         ;; Assume the types of the initial values; widen until the jumps back agree.
         (let try ((types (map type-of inits)))
           (for-each define-type! params types)
-          (set-label-info! l types)
+          (set-label-info! l (list types))
           (let* ((mark trail) (new (specialize body)))
             (undo-to! mark)
-            (let ((found (label-info l)))
+            (let ((found (car (label-info l))))
               (if (every-pair? eq? found types)
                   (list 'loop l params inits new)
                   (try found))))))))
     (else t)))
 
+;; Is this atom held as a double? Arithmetic with one of them is done on doubles.
+(define (double-atom? a)
+  (if (record? a) (var-info a) (flonum? (cadr a))))
+(define (arithmetic? op) (and (assq op arithmetic-variants) #t))
+(define flonum-ops (map caddr arithmetic-variants))
+(define (flonum-op? op) (memq op flonum-ops))
+
 ;; ---- 3. Sweep ---------------------------------------------------------------------------------
 
 ;; From the end backwards, so that when we reach a binding we have seen all its uses.
+;; var-sets counts those that need the value as a word. When a number is only
+;; ever used as a double, it can be one from the start.
 (define (sweep t)
-  (define (use! a) (if (record? a) (set-var-refs! a (+ (var-refs a) 1))) a)
-  (define (used s) (map-atoms use! s))
-  (define (fresh! v) (if v (set-var-refs! v 0)))
+  (define (use! a)
+    (if (record? a) (set-var-sets! a (+ (var-sets a) 1)))
+    (use-double! a))
+  (define (use-double! a) (if (record? a) (set-var-refs! a (+ (var-refs a) 1))) a)
+  (define (used s)
+    (let ((f (and (pair? s) (find-host-function (car s)))))
+      (if f
+          (cons (car s) (map (lambda (p a) (if (double-parameter? p) (use-double! a) (use! a))) (host-function-params f) (cdr s)))
+          (used-by-operation s))))
+  (define (used-by-operation s)
+    (map-atoms (if (and (pair? s) (or (flonum-op? (car s))
+                                      (and (arithmetic? (car s)) (any double-atom? (cdr s)))))
+                   use-double! use!)
+               s))
+  (define (fresh! v) (if v (begin (set-var-refs! v 0) (set-var-sets! v 0))))
   (define (droppable-op? s) (or (atom? s) (memq (car s) '(free self %global closure cell cell-ref)) (op-droppable? (car s))))
   (let walk ((t t))
     (case (car t)
@@ -238,7 +362,9 @@
        (let ((v (cadr t)) (s (caddr t)))
          (fresh! v)
          (let ((rest (walk (cadddr t))))
-           (cond ((> (var-refs v) 0) (list 'let v (used s) rest))
+           (cond ((> (var-refs v) 0)
+                  (if (and (= (var-sets v) 0) (pair? s) (memq (car s) '(+ - * /))) (set-var-info! v #t))
+                  (list 'let v (used s) rest))
                  ((droppable-op? s) rest)
                  (else (list 'let #f (used s) rest))))))
       ((do) (let ((rest (walk (caddr t))))

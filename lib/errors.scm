@@ -43,7 +43,9 @@
     ((overflow) (signal "fixnum overflow:" a b))
     ((unbound) (signal "unbound variable:" a))
     ((call) (signal "not a procedure:" a))
-    ((deadlock) (signal "deadlock: all threads are waiting for each other"))
+    ((deadlock)
+     (show-threads stderr)
+     (signal "deadlock: all threads are waiting for each other"))
     ((arity) (signal "wrong number of arguments:" a b))
     ((host-argument host-null host-overflow) (raise (%host-condition op a b)))
     ((host-depth) (signal "too many host calls inside of each other"))
@@ -88,4 +90,7 @@
   (write-string "error: " stderr)
   (write-string (condition->string c) stderr)
   (newline stderr)
+  (%show-stack)
   (%exit 70))
+
+(define (%show-stack) (show-frames (call/cc error-frames) stderr))

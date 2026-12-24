@@ -1,0 +1,25 @@
+#!/bin/sh
+# Backtraces, descriptions and the REPL: compare what they print with *.expected.
+#
+#     run.sh            check
+#     run.sh --accept   the current output becomes the expected one
+cd "$(dirname "$0")/../.." || exit 1
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+failures=0
+
+check() {   # name; compares $tmp/name with the expected output
+    if [ "$accept" ]; then cp "$tmp/$1" "tests/debug/$1.expected"
+    elif diff "tests/debug/$1.expected" "$tmp/$1"; then echo "$1: ok"
+    else echo "$1: FAILED"; failures=1; fi
+}
+[ "$1" = --accept ] && accept=1
+
+for name in backtrace names deadlock; do
+    bin/tower tests/debug/$name.scm -o "$tmp/program" || exit 1
+    timeout 20 "$tmp/program" > "$tmp/$name" 2>&1
+    check $name
+done
+timeout 20 build/tower-compiler --repl < tests/debug/repl.in > "$tmp/repl" 2>&1
+check repl
+[ $failures = 0 ] && echo "debugging: all tests passed"
+exit $failures

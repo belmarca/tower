@@ -225,6 +225,19 @@
                  (constant-c (if (eq? op '/) op 'overflow)) ", " (atom-c a) ", " (atom-c b) "), "
                  (atom-c a) ", " (atom-c b) ")"))
 
+;; An operand of arithmetic on doubles, as a C expression. If its type is not
+;; known, emit a conversion first.
+(define (operand-double-c op a b other)
+  (cond ((double-atom? other) (atom-double-c other))
+        (else
+         (let ((d (string-append "d" (number->string (next-temporary)))))
+           (emit "    double " d "; TO_DOUBLE(" d ", " (atom-c other) ", "
+                 (trap-c (constant-c op) (atom-c a) (atom-c b)) ");\n")
+           d))))
+(define (double-operation-c s operator)
+  (let* ((a (cadr s)) (b (caddr s)) (p (operand-double-c (car s) a b a)))
+    (string-append p " " operator " " (operand-double-c (car s) a b b))))
+
 ;; Emit code for x = s; x may be #f.
 (define (emit-op x s)
   (define (target) (if x (string-append (declare-c x) " = ") "    (void)"))
@@ -259,11 +272,13 @@
               (result (car e) (fill (caddr e) args)))))
        ((assq op arithmetic-ops) =>
         (lambda (e)
-          (let ((r (if (and x (not (flonum-var? x))) (var-c x) (string-append "r" (number->string (next-temporary))))))
-            (emit "    word " r "; " (cdr e) "(" r ", " (atom-c (car args)) ", " (atom-c (cadr args)) ", "
-                  (arithmetic-trap op (car args) (cadr args)) ");\n")
-            (cond ((not x) (emit "    (void)" r ";\n"))
-                  ((flonum-var? x) (emit "    " (declare-c x) " = flonum_value(" r ");\n"))))))
+          (if (any double-atom? args)
+              (result 'd (double-operation-c s (symbol->string op)))
+              (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))) (double? (and x (flonum-var? x))))
+                (emit (if double? "    double " "    word ") r "; " (cdr e) (if double? "_DOUBLE(" "(") r ", "
+                      (atom-c (car args)) ", " (atom-c (cadr args)) ", "
+                      (arithmetic-trap op (car args) (cadr args)) ");\n")
+                (if (not x) (emit "    (void)" r ";\n"))))))
        ((assq op fixnum-ops) =>
         (lambda (e)
           (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))))
@@ -302,6 +317,10 @@
 
 ;; Generic comparisons need a statement first. Returns the condition.
 (define (emit-comparison s)
+  (if (any double-atom? (cdr s))
+      (double-operation-c s (cdr (assq (car s) comparison-ops)))
+      (emit-word-comparison s)))
+(define (emit-word-comparison s)
   (let ((c (string-append "c" (number->string (next-temporary)))) (a (cadr s)) (b (caddr s)))
     (emit "    int " c "; COMPARE(" c ", " (atom-c a) ", " (cdr (assq (car s) comparison-ops)) ", " (atom-c b) ", "
           (trap-c (constant-c (car s)) (atom-c a) (atom-c b)) ");\n")
@@ -331,29 +350,75 @@
 
 (define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
 
-;; Words a segment may allocate, at most, and whether it pushes a frame.
-(define (allocation s)
-  (cond ((atom? s) 0)
-        ((find-host-function (car s)) => host-call-words)
-        (else (case (car s)
-                ((cons cell) 2)
-                ((closure) (length s))
-                ((vector %record) (length s))
-                (else (if (op-flag? (car s) 'alloc) 2 0))))))
-(define (segment-cost t)                 ; words, or more than any limit if a frame is pushed
+;; Space: at most how many words does a segment take, on the heap and on the
+;; stack? If that is 0 it needs no space test, except for procedures in
+;; `always-tests?`.
+(define (segment-cost t)
   (case (car t)
-    ((let) (+ (allocation (caddr t)) (segment-cost (cadddr t))))
-    ((do) (+ (allocation (cadr t)) (segment-cost (caddr t))))
-    ((call) (+ 1 (length (list-ref t 5))))
-    ((if) (+ 0 (max (segment-cost (caddr t)) (segment-cost (cadddr t)))))
+    ((let) (+ (operation-cost (cadr t) (caddr t)) (segment-cost (cadddr t))))
+    ((do) (+ (operation-cost #f (cadr t)) (segment-cost (caddr t))))
+    ((call) (+ 1 (length (list-ref t 5)) (boxes (cadddr t)) (boxes (list-ref t 5))))
+    ((tail) (boxes (caddr t)))
+    ((return) (boxes (cdr t)))
+    ((goto) (+ (boxes (cddr t)) (boxes (label-info (cadr t)))))
+    ((if) (+ (operation-cost #f (cadr t)) (max (segment-cost (caddr t)) (segment-cost (cadddr t)))))
     ((join) (+ (segment-cost (cadddr t)) (segment-cost (list-ref t 4))))
-    ((loop) (segment-cost (list-ref t 4)))
+    ((loop) (+ (boxes (cadddr t)) (boxes (caddr t)) (boxes (label-info (cadr t))) (segment-cost (list-ref t 4))))
     (else 0)))
 
-(define (emit-poll cost poll poll-more)
-  (cond ((= cost 0) #f)
-        ((< cost 400) (emit "    " poll ";\n"))
-        (else (emit "    " poll-more ";\n"))))
+;; There must be a test in every cycle of calls, or other threads could wait
+;; forever. A cycle has a call that pushes a frame, which costs, or else consists
+;; of tail calls: so procedures that make some always test. Those of the runtime
+;; just return, except for apply. The other case is a rest parameter: its list
+;; was allocated without a test, relying on this one.
+(define (always-tests? rest? body)
+  (or rest?
+      (let tail-calls? ((t body))
+        (case (car t)
+          ((tail) (let ((f (cadr t)))
+                    (not (and (pair? f) (eq? (car f) 'known) (not (eq? (cadr f) 'apply))
+                              (runtime-procedure? (cadr f))))))
+          ((tail-apply) #t)
+          ((let) (tail-calls? (cadddr t)))
+          ((do) (tail-calls? (caddr t)))
+          ((if) (or (tail-calls? (caddr t)) (tail-calls? (cadddr t))))
+          ((join) (or (tail-calls? (cadddr t)) (tail-calls? (list-ref t 4))))
+          ((loop) (tail-calls? (list-ref t 4)))
+          (else #f)))))                  ; what follows a call is in another segment
+
+(define (operation-cost x s)             ; for x = s
+  (define (result) (if (and x (flonum-var? x)) 0 2))
+  (cond ((atom? s) (boxes (list s)))
+        ((op-flag? (car s) 'test) (if (or (arithmetic? (car s)) (flonum-op? (car s))) 0 (boxes (cdr s))))
+        ((or (arithmetic? (car s)) (flonum-op? (car s))) (result))
+        ((find-host-function (car s)) => (lambda (f) (+ (boxes (cdr s)) (host-call-words f))))
+        (else (+ (boxes (cdr s))
+                 (case (car s)
+                   ((cons cell) 2)
+                   ((closure vector %record) (length s))
+                   (else (if (op-flag? (car s) 'alloc) (result) 0)))))))
+
+;; A flonum held as a C double becomes a word again where it is stored or
+;; passed. If its exponent is extreme, this takes a box: 2 words.
+(define (boxes atoms)
+  (fold-left (lambda (n a) (if (and (var? a) (flonum-var? a)) (+ n 2) n)) 0 atoms))
+
+;; What the space tests of the current segment must ask for. All of them, also
+;; those of loops, use the total: any code of the segment may come next.
+(define extra-space 0)
+(define free-space 240)                  ; needs no asking: see RESERVE in vm.h
+(define (set-extra-space! cost) (set! extra-space (if (<= cost free-space) 0 cost)))
+
+;; Does going around a loop use space? What it takes to leave it does not count:
+;; the test at the start of the segment has made sure of that.
+(define (iteration-allocates? t)
+  (case (car t)
+    ((let) (or (> (operation-cost (cadr t) (caddr t)) 0) (iteration-allocates? (cadddr t))))
+    ((do) (or (> (operation-cost #f (cadr t)) 0) (iteration-allocates? (caddr t))))
+    ((if) (or (> (operation-cost #f (cadr t)) 0) (iteration-allocates? (caddr t)) (iteration-allocates? (cadddr t))))
+    ((join) (or (iteration-allocates? (cadddr t)) (iteration-allocates? (list-ref t 4))))
+    ((loop) (iteration-allocates? (list-ref t 4)))
+    (else #f)))
 
 (define (enter-with vars)                ; variables arrive in argument registers
   (let loop ((l vars) (i 1))
@@ -383,22 +448,23 @@
            (set! declarations (cons name declarations))
            (emit "\nSEGMENT(" name ") {\n")
            (case kind
-             ((entry)
+             ((entry tested-entry)
               (enter-with vars)
-              (let ((cost (segment-cost body))
-                    (args (string-append "(" name ", " (number->string (length vars)))))
-                (emit-poll cost (string-append "POLL" args ")")
-                           (string-append "POLL_MORE" args ", " (number->string cost) ")")))
+              (let ((cost (segment-cost body)))
+                (set-extra-space! cost)
+                (if (or (> cost 0) (eq? kind 'tested-entry)) (emit-entry-poll name vars)))
               (emit-tail body))
              ((loop)                     ; body: (label params . code)
               (enter-with vars)
-              (emit "    POLL(" name ", " (length vars) ");\n")
+              (set-extra-space! (segment-cost (cddr body)))
+              (emit-entry-poll name vars)
               (emit-loop-body (car body) (cadr body) (cddr body)))
              ((return)                   ; vars: (result . saved)
               (if (car vars)
                   (emit "    " (declare-c (car vars)) " = " (if (flonum-var? (car vars)) "flonum_value(a1)" "a1") ";\n"))
               (let ((cost (segment-cost body)))
-                (emit-poll cost "POLL_RETURN()" "POLL_RETURN()"))
+                (set-extra-space! cost)
+                (if (> cost 0) (emit "    POLL_RETURN(" extra-space ");\n")))
               (let loop ((l (cdr vars)) (i 1))
                 (if (pair? l)
                     (begin (emit "    " (declare-c (car l)) " = "
@@ -408,6 +474,11 @@
               (emit-tail body)))
            (emit "}\n")))
         (generate-segments!))))
+
+(define (emit-entry-poll name vars)
+  (if (= extra-space 0)
+      (emit "    POLL(" name ", " (length vars) ");\n")
+      (emit "    POLL_MORE(" name ", " (length vars) ", " extra-space ");\n")))
 
 (define (request-segment! name kind vars body)
   (set! pending (append pending (list (list name kind vars body)))))
@@ -475,7 +546,9 @@
   (let ((entry (cons l #f)))
     (set! inline-labels (cons entry inline-labels))
     ;; To let others run, leave this function and start again in the loop's own.
-    (emit "  " (label-c l) ":\n    if (!SPACE_OK) {\n")
+    (emit "  " (label-c l) ":\n    if (!")
+    (if (iteration-allocates? body) (emit "SPACE_FOR(" extra-space ")") (emit "NO_INTERRUPT"))
+    (emit ") {\n")
     (jump-to-label-segment l params)
     (emit "    }\n    {\n")
     (emit-tail body)
@@ -542,7 +615,9 @@
 
 (define (emit-call f args)
   (let ((values (map atom-c args)))
-    (cond ((and (pair? f) (eq? (car f) 'known))
+    (cond ((equal? f '(known %trap))        ; with a frame that says where
+           (emit "    " (apply trap-c values) ";\n"))
+          ((and (pair? f) (eq? (car f) 'known))
            (emit-jump (procedure-name (cadr f)) (if (pair? (cddr f)) (atom-c (caddr f)) "NOTHING") values))
           (else
            (let ((fc (atom-c f)))
@@ -562,7 +637,8 @@
        (set! this-procedure name)
        (set! this-info (word-c (image-constant! c-image
                                  (vector (or (car info) 'lambda) (cadr info) (caddr info)
-                                         (and include-source? (cadddr info))))))
+                                         (car (cadddr info))      ; position
+                                         (and include-source? (cdr (cadddr info)))))))
        (set! return-points '())
        (set! label-segments '())
        (set! label-code '())
@@ -571,7 +647,7 @@
        (set! debug-entries (cons (list (string-append name "_checked") this-info "FALSE") debug-entries))
        (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
        (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n")
-       (request-segment! name 'entry params (annotate-live body))
+       (request-segment! name (if (always-tests? rest? body) 'tested-entry 'entry) params (annotate-live body))
        (generate-segments!)))))
 
 (define (comment-text label params)

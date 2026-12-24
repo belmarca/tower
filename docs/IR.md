@@ -1,7 +1,7 @@
 # The intermediate representation
 
 The front end turns a whole program into one S-expression in this language;
-back ends turn it into C, x86-64 or JavaScript. It is deliberately small: a
+back ends turn it into code (into C, today; see BACKENDS.md). It is deliberately small: a
 back end is a tree walk. It can be printed (`--ir`), read back, and is checked
 by `src/ir-check.scm`.
 
@@ -23,8 +23,12 @@ all operands are atoms, and evaluation order is the order of the text.
   has label `foo`.
 - `rest?` is `#t` if the last param receives a list of the extra arguments.
 - `nfree` is the number of captured variables; the body reads them with `(free i)`.
-- `flo-vars` lists variables proven to always hold a flonum. A back end may
-  keep those as raw doubles in registers (or ignore this).
+- `flo-vars` lists variables proven to always hold a flonum, so that a back end can
+  keep them as raw doubles in registers. It also lists some results of `+ - * /`
+  that may be fixnums: those whose every use converts them to a double anyway
+  (flonum operations, or arithmetic with another operand known to be a flonum). A
+  back end that keeps `flo-vars` as doubles converts those at once; one that
+  ignores the list is right too.
 - `name` is a symbol or #f, `source-params` and `free-names` lists of symbols for
   humans, `source` the original form or #f.
 
@@ -93,6 +97,12 @@ variants below. `src/prims.scm` is the authoritative table.
 
 `eq? pair? null? fixnum? ... = < > <= >= %record? symbol-bound?` are tests. In a value
 context a test gives `#t`/`#f`.
+
+**Host calls.** `(%host:name A ...)` calls a function that the program declares with `define-host` (HOST.md), if that
+is as simple as an operation. The front end adds these to the table of primitives as it meets the declarations;
+`find-host-function` (`src/host.scm`) gives the types and the text. Operands are of any type, and checked by the
+operation. Those for parameters of type `double` or `float` are only used as doubles. Other host calls are calls of
+runtime procedures, `(known %host:name)`.
 
 `(%tail-apply f l)` and other names that are not primitives of level A or B do not appear as operations.
 

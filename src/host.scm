@@ -45,6 +45,10 @@
 
 (define (find-host-function op)
   (table-ref host-function-table op #f))
+
+;; Is this parameter, a (name . type), a C double, so that a number passed to it
+;; needs no tag? For improve.scm and ir-check.scm.
+(define (double-parameter? p) (and (memq (cdr p) '(double float)) #t))
 (define host-function-table (make-table))
 
 ;; ---- Types -----------------------------------------------------------------------------------
@@ -332,3 +336,10 @@
   (lambda bodies
     (set! host-links (cons (host-code-text (select-body bodies bodies)) host-links))
     '(begin)))
+
+;; The REPL evaluates programs without a back end.
+(define (refuse-host-code!)
+  (for-each
+   (lambda (name)
+     (register-macro! name (lambda form (syntax-error "host code must be compiled, it does not work in the REPL:" (cons name form)))))
+   '(define-host define-host-constant define-host-type define-host-struct define-for-host host-declare host-link)))

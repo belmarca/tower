@@ -56,7 +56,6 @@ stops 70 'hypot*: y is not of type double: a' <<'X'
 (hypot* 1. 'a)
 X
 stops 70 'deadlock' <<'X'
-(include-library)
 (define-host (call (f (function () void))) void (c "f()"))
 (call (lambda () (channel-receive! (new-channel))))
 X

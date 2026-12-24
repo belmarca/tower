@@ -49,6 +49,7 @@
             (set-input-port-pos! port 0)
             (set-input-port-end! port unread)
             (set-input-port-line-start! port (- (input-port-line-start port) pos))
+            (if (%thread) (wait-for-input (input-port-fd port)))
             (let ((n (%read (input-port-fd port) new unread (- (string-length new) unread))))
               (cond ((< n 0) (error "cannot read file:" (input-port-name port)))
                     ((= n 0) #f)

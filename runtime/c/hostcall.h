@@ -78,12 +78,22 @@ struct host_pin { unsigned char *at; size_t length; int copied; };
 struct host_pin host_pin(word string);      /* or #f */
 void  host_unpin(struct host_pin *pin, word string, int writes);
 
+/* Space tests done before a call mean nothing after it: there may be a new region. See CHECK_SPACE. */
+#ifdef CHECK_HEAP
+# define HOST_FORGET_TEST()  ((void)(vm.untouched = 0))
+#else
+# define HOST_FORGET_TEST()  ((void)0)
+#endif
+/* For C functions that allocate like segments. */
+#define HOST_REGISTERS()     word *sp = vm.sp, *hp = vm.hp; (void)sp; HOST_FORGET_TEST()
+
 /* What a segment does with a call: UNBOUND instead of a value says that it failed, or that we are escaping. */
 #define HOST_SEGMENT(call)                                                \
     do {                                                                  \
         vm.sp = sp, vm.hp = hp;                                           \
         word r_ = (call);                                                 \
         sp = vm.sp, hp = vm.hp;                                           \
+        HOST_FORGET_TEST();                                               \
         if (UNLIKELY(r_ == UNBOUND)) FORWARD(rt_host_failed);             \
         RETURN(r_);                                                       \
     } while (0)

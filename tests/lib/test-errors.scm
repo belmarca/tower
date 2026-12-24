@@ -15,7 +15,7 @@
 (check (message (lambda () (* 4294967296 4294967296))) "fixnum overflow: 4294967296 4294967296")
 (check (message (lambda () (symbol-value 'no-such-variable))) "unbound variable: no-such-variable")
 (check (message (lambda () (5 6))) "not a procedure: 5")
-(check (message (lambda () ((lambda (x) x)))) "wrong number of arguments: #<procedure> 0")
+(check (string-prefix? "wrong number of arguments: #<procedure" (message (lambda () ((lambda (x) x))))) #t)
 (check (message (lambda () (error "msg:" 'a "b" '(1 #\c)))) "msg: a \"b\" (1 #\\c)")
 (check (message (lambda () (error 'who "msg"))) "who \"msg\"")
 (check (message (lambda () (error "big:" (iota 1000)))) "big: (0 1 2 3 4 5 6 7 8 9 10 11 ...)")

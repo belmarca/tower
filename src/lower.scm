@@ -434,7 +434,8 @@
                  (lower-atoms args
                    (lambda (atoms)
                      (with-rest-list atoms params rest?
-                       (lambda (atoms) (call (list 'known (global-name g)) atoms k)))))
+                       ;; %trap does not return: whatever comes next is unreachable.
+                       (lambda (atoms) (call (list 'known (global-name g)) atoms (if (eq? (global-name g) '%trap) return-k k))))))
                  (begin
                    (warn "wrong number of arguments in call to" (global-name g))
                    (lower-atoms args (lambda (atoms) (call (list 'proc (global-name g)) atoms k)))))))
@@ -536,5 +537,5 @@
          (body (map (lambda (i) (if (eq? (car i) 'define) (cons 'set-global! (cdr i)) i)) rest)))
     (append (lower-procedure '%main
                              (list 'lambda '%main '() #f
-                                   (if (null? body) void-constant (make-begin body)) #f))
+                                   (if (null? body) void-constant (make-begin body)) '(#f . #f)))
             procs)))

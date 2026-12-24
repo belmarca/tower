@@ -181,6 +181,8 @@
               (##fxand h max-fix))))
       (trap 'string-hash s #f)))
 
+(define (u#%closure-parts f) (vector #f))  ; we know nothing about it
+
 ;; ---- Symbols and records -------------------------------------------------------
 (define (u#symbol-name s) (if (symbol? s) (symbol->string s) (trap 'symbol-name s #f)))
 (define (u#symbol-hash s) (u#string-hash (u#symbol-name s)))

@@ -526,7 +526,7 @@
                        (fail (constant-c 'host-null) "FALSE" (where-c f 'result result)))
                    ";\n")))
           (else
-           (emit "    word *hp = vm.hp;\n")
+           (emit "    HOST_REGISTERS();\n")
            (emit "    result = " (as-word (emit-results f "r" fail)) ";\n    vm.hp = hp;\n")))
     (if calls-back? (emit "    }\n"))
     (emit "failed:\n")

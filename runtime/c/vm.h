@@ -40,7 +40,7 @@
 #define MAX_ARGS       255
 
 struct processor {
-    word reserve;               /* see SPACE_OK */
+    word reserve;               /* see SPACE_FOR */
     word argc;                  /* arguments passed to a procedure called through its closure */
     word dynamic;               /* dynamic state of the current thread */
     word more[MAX_ARGS];        /* arguments 4, 5... */
@@ -60,6 +60,9 @@ struct processor {
     struct host_call *ready_first;      /* the same, oldest first; our own */
     unsigned turn;              /* counts threads run, to look everywhere from time to time: see own_thread */
     struct c_stack *idle_stacks;
+#ifdef CHECK_HEAP
+    word untouched;             /* see CHECK_SPACE */
+#endif
 };
 
 
@@ -122,7 +125,7 @@ typedef CONVENTION word (*segment)(REGISTERS);
 /* ---- Frames --------------------------------------------------------------- */
 
 /* A frame: the address to return to at sp[0], then n saved words. */
-#define FRAME(n, back)   (sp -= (n) + 1, sp[0] = CODE(back))
+#define FRAME(n, back)   (sp -= (n) + 1, CHECK_SPACE(), sp[0] = CODE(back))
 #define SAVED(i)         (sp[i])                         /* i from 1 */
 #define POP_FRAME(n)     (sp += (n) + 1)
 
@@ -130,39 +133,62 @@ typedef CONVENTION word (*segment)(REGISTERS);
 /* ---- Space and interrupts ---------------------------------------------------- */
 
 /*
-** Heap and stack grow toward each other. This test, done on entry by every
-** segment that allocates or pushes, and by every loop, makes sure there are
-** RESERVE words between them. One test catches four things: the heap is full,
-** the stack is full, the time slice of this green thread is over, another
-** processor wants to collect garbage. In the last two cases, someone has set
-** vm.reserve to a huge value.
+** Heap and stack grow toward each other. A test makes sure there are RESERVE
+** words between them. It catches four things: the heap is full, the stack is
+** full, the time slice of this green thread is over, another processor wants
+** to collect garbage. In the last two cases, someone has set vm.reserve to a
+** huge value.
+**
+** The rule: a segment tests on entry if it allocates or pushes a frame; so does
+** a procedure that makes a tail call or has a rest parameter; a loop tests each
+** time around. In this way only a bounded amount of work and space lies between
+** two tests. What fits in the reserve: 240 words for the segment (more must be asked for: `words`
+** below), then 510 for the rest list of the procedure it calls, then 259 for
+** the frame of rt_retry, and 5 for `capture`. With -DCHECK_HEAP, everything
+** that takes space verifies that the last test allowed for it: see CHECK_SPACE.
 */
 #define RESERVE        1024                                /* words */
 #define RESERVE_BYTES  ((word)RESERVE * sizeof(word))
 
 #define SPACE_LEFT     ((word)((char *)sp - (char *)hp))
-#define SPACE_OK       LIKELY((sword)SPACE_LEFT >= (sword)__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED))
+#define ENOUGH(words)  LIKELY((sword)SPACE_LEFT >= (sword)(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) \
+                                                          + (words) * sizeof(word)))
 
-DECLARE(rt_retry);              /* in runtime.c: do what is needed, then start `segment` again... */
+#ifdef CHECK_HEAP
+/* What the last test found beyond what it guarantees must stay untouched, and
+** 5 words must be left for `capture`. */
+# define SPACE_FOR(words)  (ENOUGH(words) && (vm.untouched = SPACE_LEFT - RESERVE_BYTES - (words) * sizeof(word), 1))
+# define CHECK_SPACE()     ((sword)(SPACE_LEFT - 5 * sizeof(word)) < (sword)vm.untouched ? space_error(__func__) : (void)0)
+_Noreturn void space_error(const char *segment);
+#else
+# define SPACE_FOR(words)  ENOUGH(words)
+# define CHECK_SPACE()     ((void)0)
+#endif
+
+/* Enough for a loop that uses no space: has someone changed the reserve? */
+#define NO_INTERRUPT   LIKELY(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) == RESERVE_BYTES)
+
+DECLARE(rt_retry);              /* in control.c: do what is needed, then start `segment` again... */
 DECLARE(rt_retry_return);       /* ... or return a1 again */
 
-#define POLL(name, n)                                                     \
-    do {                                                                  \
-        if (!SPACE_OK) {                                                  \
-            vm.retry_segment = (word)(uintptr_t)(name);                   \
-            vm.retry_count = (n);                                         \
-            FORWARD(rt_retry);                                            \
-        }                                                                 \
-    } while (0)
-#define POLL_RETURN()  do { if (!SPACE_OK) FORWARD(rt_retry_return); } while (0)
-
-/* For the rare segment that may allocate more than the reserve allows for. */
+/* The test on entry to segment `name`, which has n arguments. `words` is what
+** it needs beyond the reserve: usually 0. */
 #define POLL_MORE(name, n, words)                                         \
     do {                                                                  \
-        if (UNLIKELY(SPACE_LEFT < RESERVE_BYTES + (words) * sizeof(word))) { \
+        if (!SPACE_FOR(words)) {                                          \
             vm.retry_segment = (word)(uintptr_t)(name);                   \
             vm.retry_count = (n) | (word)(words) << 8;                    \
             FORWARD(rt_retry);                                            \
+        }                                                                 \
+    } while (0)
+#define POLL(name, n)  POLL_MORE(name, n, 0)
+
+/* The same for a segment that is returned to. */
+#define POLL_RETURN(words)                                                \
+    do {                                                                  \
+        if (!SPACE_FOR(words)) {                                          \
+            vm.retry_count = (word)(words) << 8;                          \
+            FORWARD(rt_retry_return);                                     \
         }                                                                 \
     } while (0)
 
@@ -214,10 +240,10 @@ DECLARE(rt_after_trap);
 
 /* Space has been checked. The new object is at hp until hp moves. */
 #define CONS(x, a, d) \
-    (hp[0] = (a), hp[1] = (d), x = TAG_PTR(hp, TAG_PAIR), hp += 2)
+    (hp[0] = (a), hp[1] = (d), x = TAG_PTR(hp, TAG_PAIR), hp += 2, CHECK_SPACE())
 
 #define OBJECT(x, kind, n)   /* the caller fills hp[-n]...hp[-1] */       \
-    (hp[0] = HEADER(kind, n), x = TAG_PTR(hp, TAG_OBJECT), hp += (n) + 1)
+    (hp[0] = HEADER(kind, n), x = TAG_PTR(hp, TAG_OBJECT), hp += (n) + 1, CHECK_SPACE())
 #define INIT(n, i, v)        (hp[(i) - (n)] = (v))                      /* field i, from 0, of the last object */
 
 /* A double as a value. It is boxed only if its exponent is extreme. */
@@ -229,6 +255,7 @@ DECLARE(rt_after_trap);
             memcpy(hp + 1, &d_, 8);                                       \
             w_ = TAG_PTR(hp, TAG_OBJECT);                                 \
             hp += 2;                                                      \
+            CHECK_SPACE();                                                \
         }                                                                 \
         w_; })
 
@@ -256,6 +283,7 @@ static inline int compare_and_swap(word *place, word old, word new)
 #define BOTH_FIXNUMS(a, b)  LIKELY((((a) | (b)) & TAG_MASK) == 0)
 
 #define BOTH_FLONUMS(a, b)  LIKELY(IS_FLONUM_WORD(a) && IS_FLONUM_WORD(b))
+int    rt_is_number(word w);
 int    rt_both_numbers(word a, word b);
 struct doubles { double p, q; } rt_to_doubles(word a, word b);
 
@@ -282,9 +310,34 @@ struct doubles { double p, q; } rt_to_doubles(word a, word b);
         x = r_;                                                           \
     } while (0)
 
-#define ADD(x, a, b, fail)  ARITHMETIC(x, a, b, FIX_ADD_OVERFLOWS, +, fail)
-#define SUB(x, a, b, fail)  ARITHMETIC(x, a, b, FIX_SUB_OVERFLOWS, -, fail)
-#define MUL(x, a, b, fail)  ARITHMETIC(x, a, b, FIX_MUL_OVERFLOWS, *, fail)
+#define ADD(x, a, b, ...)  ARITHMETIC(x, a, b, FIX_ADD_OVERFLOWS, +, __VA_ARGS__)
+#define SUB(x, a, b, ...)  ARITHMETIC(x, a, b, FIX_SUB_OVERFLOWS, -, __VA_ARGS__)
+#define MUL(x, a, b, ...)  ARITHMETIC(x, a, b, FIX_MUL_OVERFLOWS, *, __VA_ARGS__)
+
+/* The same when x is a C double: for results that are only used as doubles. */
+#define ARITHMETIC_DOUBLE(x, a, b, GENERIC, operator, ...)                \
+    do {                                                                  \
+        word v_ = (a), w_ = (b);                                          \
+        if (BOTH_FLONUMS(v_, w_)) x = flonum_decode(v_) operator flonum_decode(w_); \
+        else { word n_; GENERIC(n_, v_, w_, __VA_ARGS__); x = number_value(n_); } \
+    } while (0)
+
+#define ADD_DOUBLE(x, a, b, ...)  ARITHMETIC_DOUBLE(x, a, b, ADD, +, __VA_ARGS__)
+#define SUB_DOUBLE(x, a, b, ...)  ARITHMETIC_DOUBLE(x, a, b, SUB, -, __VA_ARGS__)
+#define MUL_DOUBLE(x, a, b, ...)  ARITHMETIC_DOUBLE(x, a, b, MUL, *, __VA_ARGS__)
+#define DIV_DOUBLE(x, a, b, ...)  ARITHMETIC_DOUBLE(x, a, b, DIV, /, __VA_ARGS__)
+
+/* The value of any number as a double. */
+static inline double number_value(word w) { return IS_FIXNUM(w) ? (double)UNFIX(w) : flonum_value(w); }
+
+/* Set the double d to the value of w, or else do what follows. */
+#define TO_DOUBLE(d, w, ...)                                              \
+    do {                                                                  \
+        word w_ = (w);                                                    \
+        if (LIKELY(IS_FLONUM_WORD(w_))) d = flonum_decode(w_);            \
+        else if (rt_is_number(w_)) d = number_value(w_);                  \
+        else __VA_ARGS__;                                                 \
+    } while (0)
 
 /* Two operands known to be fixnums. */
 #define FIX_OP(x, a, b, OVERFLOWS, fail) \
@@ -344,7 +397,7 @@ struct doubles { double p, q; } rt_to_doubles(word a, word b);
 /* Describes the segments: which procedure they belong to, what they save. */
 struct code_info {
     segment code;
-    word info;          /* #(name parameters captured source) */
+    word info;          /* #(name parameters captured position source) */
     word saved;         /* list of names of the saved variables, or #f for an entry point */
 };
 extern const struct code_info code_table[];

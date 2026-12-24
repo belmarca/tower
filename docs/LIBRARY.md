@@ -184,3 +184,56 @@ byte up to `ff`, and from `100` on the UTF-8 encoding of a character.
 
 `(eval-core x)`: the value of a core language expression, as produced by `src/expand.scm`. Local variables are records,
 one for each binding. Procedures made by it are ordinary procedures, with proper tail calls.
+
+## Threads
+
+Green threads, spread over all cores. How they work: [RUNTIME.md](RUNTIME.md).
+
+    (spawn f [name])           start a thread that calls (f); returns the thread
+    (thread-join t)            wait for its end; its value, or raise what it raised
+    (current-thread)  (thread-yield)  (sleep seconds)
+    (future expression)        macro: compute it in another thread
+    (touch f)                  its value, waiting if needed
+    (parallel e ...)           macro: evaluate all at the same time; list of the values
+    (parallel-map f l)
+
+    (new-mutex)  (mutex-lock! m)  (mutex-unlock! m)
+    (with-mutex m body ...)    macro; unlocks also if body raises
+    (new-waiting-room)         a condition variable
+    (wait-in! room mutex)  (notify-one! room)  (notify-all! room)
+
+    (new-channel [capacity])   without capacity, a sender waits for a receiver
+    (channel-send! c x)  (channel-receive! c)
+    (channel-close! c)         receivers get the end-of-file object after the last value
+    (channel-for-each f c)
+
+    (select                    macro: do the first of these that is possible
+      ((receive x c) e ...)
+      ((send c value) e ...)
+      ((timeout seconds) e ...)     when nothing was possible for so long
+      (else e ...))                 when nothing is possible now
+
+    (wait-for-input fd)        let others run until there is something to read;
+    (wait-for-output fd)       for host code: ports do this by themselves
+
+    (show-threads)             what the threads with a name are doing, with their frames
+    (named-threads)  (thread-frames t)
+
+A program ends when its main thread does. If all threads wait for each other, the
+main thread gets an error of kind `deadlock`, after a report of what each named
+thread is waiting for. `TOWER_CORES=n` limits the number of
+cores used.
+
+## Looking inside
+
+    (backtrace)                show where we are, with the values of variables
+    (describe x)               show what is known about any object
+    (procedure-name f)  (procedure-parameters f)  (procedure-position f)
+    (procedure-source f)       for evaluated procedures, or programs compiled with --source
+    (procedure-captured f)     ((name . value) ...): the variables it closed over
+    (continuation-frames k)    list of frames, for a k made by call/cc
+    (frame-name f)  (frame-position f)  (frame-variables f)
+
+A frame shows the variables that are still needed after the call returns: the
+others are gone, in compiled code. All this information is in tables that running
+programs never touch, so it costs nothing until it is asked for.
