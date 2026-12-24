@@ -153,7 +153,7 @@
         (fixnum? t #f "IS_FIXNUM($1)") (flonum? t #f "IS_FLONUM($1)") (char? t #f "IS_CHAR($1)")
         (symbol? t #f "IS_SYMBOL($1)") (string? t #f "IS_STRING($1)") (vector? t #f "IS_VECTOR($1)")
         (procedure? t #f "IS_CLOSURE($1)") (record? t #f "IS_RECORD($1)")
-        (quotient w "BOTH_FIXNUMS($1, $2) && $2 != 0" "FIX_QUOTIENT($1, $2)")
+        (quotient w "BOTH_FIXNUMS($1, $2) && $2 != 0 && !QUOTIENT_OVERFLOWS($1, $2)" "FIX_QUOTIENT($1, $2)")
         (remainder w "BOTH_FIXNUMS($1, $2) && $2 != 0" "FIX_REMAINDER($1, $2)")
         (bitwise-and w "BOTH_FIXNUMS($1, $2)" "$1 & $2") (%fxand w #f "$1 & $2")
         (bitwise-or w "BOTH_FIXNUMS($1, $2)" "$1 | $2") (%fxor w #f "$1 | $2")
@@ -222,6 +222,8 @@
     ((%byte-set!) (constant-c 'byte-set!))
     ((symbol-value)
      (string-append "IS_SYMBOL(" (atom-c (car args)) ") ? " (constant-c 'unbound) " : " (constant-c op)))
+    ((quotient)
+     (string-append "QUOTIENT_OVERFLOWS(" (atom-c (car args)) ", " (atom-c (cadr args)) ") ? " (constant-c 'overflow) " : " (constant-c op)))
     (else (constant-c op))))
 
 (define (emit-check op check args)

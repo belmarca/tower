@@ -14,6 +14,8 @@
 (check (map string->number '("0" "-0" "+5" "-12" "1152921504606846975" "-1152921504606846976" "007")) (list 0 0 5 -12 high low 7))
 (check (map string->number '("1.5" "-.5" "5." "1e3" "1E+3" "1.5e-3" "+inf.0" "-inf.0" "-0.")) '(1.5 -0.5 5. 1000. 1000. .0015 +inf.0 -inf.0 -0.))
 (check (nan? (string->number "+nan.0")) #t)
+(check-error (quotient low (car '(-1))) "fixnum overflow")
+(check (list (quotient low (car '(1))) (remainder low (car '(-1))) (quotient high (car '(-1)))) (list low 0 (+ low 1)))
 (check (filter string->number '("" "+" "-" "." "-." "+-1" "1e" "1e+" "e5" ".e5" "1.2.3" "1x" "abc" "--1" "1e5.5" " 1" "1 " "+inf" "inf" "0x10" "1/2")) '())
 (check (map (lambda (s) (string->number s 16)) '("ff" "-FF" "10" "g" "1.5" "")) '(255 -255 16 #f #f #f))
 (check (string->number "1e1" 16) 481)
