@@ -11,3 +11,6 @@
 (define t (spawn (lambda () (sleep 1000))))
 (begin (thread-raise! t "enough") (try (lambda () (thread-join t)) (lambda (x) (list 'ended x))))
 (thread-interrupt! t (lambda () 1))
+(define m (new-mutex))
+(define (locked x) (with-mutex m (* 2 x)))
+(list (locked 4) (touch (future 3)) (parallel 1 2) (select ((receive x c) x) (else 'nothing)))

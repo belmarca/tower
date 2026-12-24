@@ -307,7 +307,7 @@ word *rt_drop_note(word *sp);
 #define RECORD_CAS(r, i, old, new)  compare_and_swap(&RECORD_REF(r, i), old, new)
 static inline int compare_and_swap(word *place, word old, word new)
 {
-    return __atomic_compare_exchange_n(place, &old, new, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+    return __atomic_compare_exchange_n(place, &old, new, 0, __ATOMIC_SEQ_CST, __ATOMIC_ACQUIRE);
 }
 
 
