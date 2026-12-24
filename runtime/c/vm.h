@@ -136,6 +136,9 @@ typedef CONVENTION word (*segment)(REGISTERS);
 #define SPACE_LEFT     ((word)((char *)sp - (char *)hp))
 #define SPACE_OK       LIKELY((sword)SPACE_LEFT >= (sword)__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED))
 
+/* Enough for a loop that uses no space: has someone changed the reserve? */
+#define NO_INTERRUPT   LIKELY(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) == RESERVE_BYTES)
+
 DECLARE(rt_retry);              /* in runtime.c: do what is needed, then start `segment` again... */
 DECLARE(rt_retry_return);       /* ... or return a1 again */
 
@@ -249,6 +252,7 @@ static inline int compare_and_swap(word *place, word old, word new)
 #define BOTH_FIXNUMS(a, b)  LIKELY((((a) | (b)) & TAG_MASK) == 0)
 
 #define BOTH_FLONUMS(a, b)  LIKELY(IS_FLONUM_WORD(a) && IS_FLONUM_WORD(b))
+int    rt_is_number(word w);
 int    rt_both_numbers(word a, word b);
 struct doubles { double p, q; } rt_to_doubles(word a, word b);
 
@@ -275,9 +279,34 @@ struct doubles { double p, q; } rt_to_doubles(word a, word b);
         x = r_;                                                           \
     } while (0)
 
-#define ADD(x, a, b, fail)  ARITHMETIC(x, a, b, FIX_ADD_OVERFLOWS, +, fail)
-#define SUB(x, a, b, fail)  ARITHMETIC(x, a, b, FIX_SUB_OVERFLOWS, -, fail)
-#define MUL(x, a, b, fail)  ARITHMETIC(x, a, b, FIX_MUL_OVERFLOWS, *, fail)
+#define ADD(x, a, b, ...)  ARITHMETIC(x, a, b, FIX_ADD_OVERFLOWS, +, __VA_ARGS__)
+#define SUB(x, a, b, ...)  ARITHMETIC(x, a, b, FIX_SUB_OVERFLOWS, -, __VA_ARGS__)
+#define MUL(x, a, b, ...)  ARITHMETIC(x, a, b, FIX_MUL_OVERFLOWS, *, __VA_ARGS__)
+
+/* The same when x is a C double: for results that are only used as doubles. */
+#define ARITHMETIC_DOUBLE(x, a, b, GENERIC, operator, ...)                \
+    do {                                                                  \
+        word v_ = (a), w_ = (b);                                          \
+        if (BOTH_FLONUMS(v_, w_)) x = flonum_decode(v_) operator flonum_decode(w_); \
+        else { word n_; GENERIC(n_, v_, w_, __VA_ARGS__); x = number_value(n_); } \
+    } while (0)
+
+#define ADD_DOUBLE(x, a, b, ...)  ARITHMETIC_DOUBLE(x, a, b, ADD, +, __VA_ARGS__)
+#define SUB_DOUBLE(x, a, b, ...)  ARITHMETIC_DOUBLE(x, a, b, SUB, -, __VA_ARGS__)
+#define MUL_DOUBLE(x, a, b, ...)  ARITHMETIC_DOUBLE(x, a, b, MUL, *, __VA_ARGS__)
+#define DIV_DOUBLE(x, a, b, ...)  ARITHMETIC_DOUBLE(x, a, b, DIV, /, __VA_ARGS__)
+
+/* The value of any number as a double. */
+static inline double number_value(word w) { return IS_FIXNUM(w) ? (double)UNFIX(w) : flonum_value(w); }
+
+/* Set the double d to the value of w, or else do what follows. */
+#define TO_DOUBLE(d, w, ...)                                              \
+    do {                                                                  \
+        word w_ = (w);                                                    \
+        if (LIKELY(IS_FLONUM_WORD(w_))) d = flonum_decode(w_);            \
+        else if (rt_is_number(w_)) d = number_value(w_);                  \
+        else __VA_ARGS__;                                                 \
+    } while (0)
 
 /* Two operands known to be fixnums. */
 #define FIX_OP(x, a, b, OVERFLOWS, fail) \

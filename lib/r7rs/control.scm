@@ -96,14 +96,17 @@
 (define (r7:uncaught x)
   (set! %uncaught (lambda (x) (%exit 70)))    ; if reporting fails too
   (flush-output stdout)
+  (r7:report x)
+  (show-frames (filter (lambda (f) (not (%frame-from? f '("lib/control.scm")))) (call/cc error-frames)) stderr)
+  (%exit 70))
+
+(define (r7:report x)
   (write-string "error: " stderr)
   (cond ((condition? x)
          (%write-datum (r7:error-object-message x) stderr #f)
          (for-each (lambda (i) (write-char #\space stderr) (%write-datum i stderr #t)) (condition-irritants x)))
         (else (write-string "uncaught exception: " stderr) (%write-datum x stderr #t)))
-  (newline stderr)
-  (show-frames (filter (lambda (f) (not (%frame-from? f '("lib/control.scm")))) (call/cc error-frames)) stderr)
-  (%exit 70))
+  (newline stderr))
 
 ;;; ---------------------------------------------------------------- Parameters
 

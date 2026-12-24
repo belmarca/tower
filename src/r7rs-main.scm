@@ -13,6 +13,7 @@
 (include "live.scm")
 (include "image.scm")
 (include "backend-c.scm")
+(include "ir-check.scm")
 (include "compile.scm")
 (include "r7rs-names.scm")
 (include "r7rs-syntax.scm")
@@ -21,4 +22,4 @@
 (include "driver.scm")
 
 (set! %uncaught r7:uncaught)
-(main compile-r7rs-file (command-line))
+(main compile-r7rs-file r7:report (command-line))

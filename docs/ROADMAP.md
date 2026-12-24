@@ -46,8 +46,9 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 ## 6. Quality
 - [~] Benchmarks against C (and Gambit), results in `bench/RESULTS.md`
 - [~] Fuzzing: reader (done), compiler against interpreter, GC stress (done for threads)
-- [ ] README, how to add a back end
-- [ ] A checker for the IR between passes
+- [x] README
+- [ ] How to add a back end
+- [x] A checker for the IR (src/ir-check.scm), always on
 
 ## Experiments to try
 - [ ] Generational GC

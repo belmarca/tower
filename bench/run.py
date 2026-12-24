@@ -21,6 +21,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
@@ -105,13 +106,14 @@ def build_launcher():
 
 def run_once(command, cpu, timeout):
     """Run a command. Returns its measurements, with its output if it succeeded."""
-    report = BUILD / "launch.result"
+    report = BUILD / f"launch.result.{threading.get_ident()}"      # several may run at once
     report.unlink(missing_ok=True)
     done = subprocess.run([LAUNCH, str(cpu), str(timeout), report, *command], cwd=ROOT,
                           stdin=subprocess.DEVNULL, capture_output=True)
     if done.returncode or not report.exists():
         return failure("crashed", "launch: " + done.stderr.decode(errors="replace"))
     status, timed_out, wall, user, system, rss = map(int, report.read_text().split())
+    report.unlink()
     if timed_out:
         return failure("timeout", f"killed after {timeout} s")
     code = os.waitstatus_to_exitcode(status)

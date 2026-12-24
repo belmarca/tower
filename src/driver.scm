@@ -21,12 +21,25 @@
   (write-string "usage: tower program.scm [-o program.c] [--library dir/] [--ir] [--source]\n" stderr)
   (exit 64))
 
-;; compile: path -> IR
-(define (main compile arguments)
+;; Mistakes in the program get a message; only our own mistakes get a backtrace.
+(define (compile path compile-file report)
+  (let ((program
+         (with-handler
+          (lambda (c)
+            (if (and (condition? c) (memq (condition-kind c) '(error read file syntax)))
+                (begin (report c) (exit 65))
+                (raise c)))
+          (lambda () (compile-file path)))))
+    (check-program program)
+    program))
+
+;; compile-file: path -> IR; report: writes the message of a condition to stderr
+(define (main compile-file report arguments)
   (let loop ((l arguments) (input #f) (output #f) (ir? #f))
     (cond ((null? l)
            (if (not input) (usage))
-           (let ((program (compile input)) (port (if output (open-output-file output) stdout)))
+           (let* ((program (compile input compile-file report))
+                  (port (if output (open-output-file output) stdout)))
              (if ir?
                  (for-each (lambda (p) (write (ir->datum p) port) (newline port)) (cddr program))
                  (generate-c program port))
