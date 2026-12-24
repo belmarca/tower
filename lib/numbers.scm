@@ -405,7 +405,8 @@
 (define (sin x)
   (%reduce-angle (exact->inexact x)
     (lambda (quadrant r e)
-      (cond ((= quadrant 0) (%sin-reduced r e))
+      (cond ((= x 0) (exact->inexact x)) ; keep the sign of -0.
+            ((= quadrant 0) (%sin-reduced r e))
             ((= quadrant 1) (%cos-reduced r e))
             ((= quadrant 2) (- (%sin-reduced r e)))
             (else (- (%cos-reduced r e)))))))
@@ -437,7 +438,8 @@
 ;; Reduce to |x| < 7/16 with atan x = atan c + atan ((x - c) / (1 + x c)). The
 ;; constants atan c have a high and a low part.
 (define (%atan x)
-  (cond ((< x 0) (- (%atan (- x))))
+  (cond ((= x 0) x)                     ; keep the sign of -0.
+        ((< x 0) (- (%atan (- x))))
         ((< x 0.4375) (- x (* x (%atan-tail x))))
         ((< x 0.6875)
          (%atan-from 4.63647609000806093515e-01 2.26987774529616870924e-17

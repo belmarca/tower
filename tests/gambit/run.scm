@@ -28,7 +28,7 @@
 
 (load (compiled-shim))
 
-(define core '(quote if set! lambda begin let letrec define define-macro))
+(define core '(quote if set! lambda begin let letrec* define define-macro))
 
 (define (load-program path)
   (for-each (lambda (form) (eval-top form (path-directory path)))
@@ -50,6 +50,7 @@
 
 (eval '(##namespace ("u#")))
 (eval `(##namespace ("" ,@core)))
+(eval '(define-macro (letrec . l) (cons 'letrec* l))) ; our letrec is letrec*
 (with-traps
  (lambda ()
    (load-program program)

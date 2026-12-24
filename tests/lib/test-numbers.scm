@@ -29,6 +29,7 @@
 (check (sqrt high) 1073741824.)
 (check (list (exp 0) (exp -inf.0) (exp +inf.0) (exp 1000) (exp -1000)) '(1. 0. +inf.0 +inf.0 0.))
 (check (list (log 1) (log 0) (log +inf.0) (nan? (log -1))) '(0. -inf.0 +inf.0 #t))
+(check (map (lambda (f) (f -0.)) (list sin atan)) '(-0. -0.))
 (check (list (sin 0) (cos 0) (atan 0) (atan 1) (atan +inf.0) (atan -inf.0))
        '(0. 1. 0. .7853981633974483 1.5707963267948966 -1.5707963267948966))
 (check (map nan? (list (exp +nan.0) (log +nan.0) (sin +nan.0) (cos +inf.0) (atan +nan.0))) '(#t #t #t #t #t))
