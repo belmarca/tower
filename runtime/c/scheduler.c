@@ -603,7 +603,9 @@ SEGMENT(rt_poke)
 SEGMENT(rt_stay)                                        /* f returned a1: we go on */
 {
     /* Our stack is saved, so somebody may have parked us meanwhile: then it is no longer
-    ** ours. Whoever has it will go on in our place, with the value of f. */
+    ** ours. Whoever has it will go on in our place, with the value of f. We may have to wait
+    ** for them here, and they for a collection: so there must be a test. */
+    POLL(rt_stay, 1);
     STEP(rt_stay, 1, STEP_READ, vm.thread, 1, FALSE);
     a2 = __atomic_load_n(&THREAD_RESUME(vm.thread), __ATOMIC_ACQUIRE);
     NEXT_STEP(rt_stay_resume, 2, STEP_CAS, IS_RECORD(a2) ? a2 : vm.thread, IS_RECORD(a2) ? 3 : 1, IS_RECORD(a2) ? FALSE : a2);

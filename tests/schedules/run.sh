@@ -1,0 +1,81 @@
+#!/bin/sh
+# Run the operations on threads under all schedules, with a time limit for each. Then
+# put old bugs back, in a copy, and see that they are found: those of scheduler.c. With -f:
+# more time, and also the bugs of the library.
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+seconds=0.7 programs=60 bugs=c
+[ "$1" = -f ] && seconds=30 programs=1000 bugs=all
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+failed=0
+[ -f "$root/build/explore.a" ] || make -s -C "$root" build/explore.a || exit 1
+
+# An explored program that goes wrong can use much memory. Its heap is limited to 512 MB
+# (runtime/c/heap.c); where systemd can do it, so is all the rest.
+limited() {
+    if systemd-run --user --scope -q true 2>/dev/null; then
+        systemd-run --user --scope -q -p MemoryMax=1000M -p MemorySwapMax=0 timeout 900 "$@"
+    else
+        timeout 900 "$@"
+    fi
+}
+
+cc="${CC:-gcc} -std=gnu23 -w -O1 -DEXPLORE -I$root/runtime/c"
+object() {                              # name program library: to be linked with explore.a
+    "$root/build/tower-compiler" --steps "$here/$2.scm" --library "$3" -o "$tmp/$1.c" && $cc -c "$tmp/$1.c" -o "$tmp/$1.o"
+}
+link() { $cc "$@" "$root/build/explore.a" -lpthread -lm; }
+object operations operations "$root/lib/" & object reduction reduction "$root/lib/" & wait
+link "$tmp/operations.o" -o "$tmp/operations" && link "$tmp/reduction.o" -o "$tmp/reduction" || exit 1
+for test in "operations $seconds" "reduction $programs"; do
+    limited "$tmp/"$test >"$tmp/out" 2>&1 || { failed=$((failed + 1)); echo "FAILED: $test"; head -c 20000 "$tmp/out"; }
+    [ "$1" = -f ] && cat "$tmp/out"
+    echo "schedules: $(grep -c ': ok' "$tmp/out") checks passed, $(grep -c 'ok: all' "$tmp/out") of them under all schedules. $(tail -n 1 "$tmp/out")"
+done
+
+# A bug: its name, a check that must find it, the file, what to change there, by sed.
+bug() {
+    case $bugs/$3 in all/*|c/*.c) ;; *) return ;; esac
+    if [ "$3" = scheduler.c ]; then
+        sed "$4" "$root/runtime/c/$3" >"$tmp/$3"
+        ! cmp -s "$tmp/$3" "$root/runtime/c/$3" && $cc -c "$tmp/$3" -o "$tmp/bug.o" && link "$tmp/operations.o" "$tmp/bug.o" -o "$tmp/bug"
+    else
+        rm -rf "$tmp/lib"; cp -r "$root/lib" "$tmp/" && sed -i "$4" "$tmp/lib/$3"
+        ! cmp -s "$tmp/lib/$3" "$root/lib/$3" && object bug operations "$tmp/lib/" && link "$tmp/bug.o" -o "$tmp/bug"
+    fi || { failed=$((failed + 1)); echo "FAILED: cannot put back the bug $1"; return; }
+    start=$(date +%s%N)
+    limited "$tmp/bug" 20 "$2" >"$tmp/out" 2>&1
+    ms=$((($(date +%s%N) - start) / 1000000))
+    [ -z "$KEEP" ] || cp "$tmp/out" "$KEEP/$1"
+    if grep -q "BAD SCHEDULE" "$tmp/out"; then
+        echo "found the bug $1 in $ms ms: $(grep -m 1 'BAD SCHEDULE' "$tmp/out" | cut -c1-200)"
+    else
+        failed=$((failed + 1)); echo "FAILED: the bug $1 was not found"; tail -n 5 "$tmp/out"
+    fi
+}
+
+# %suspend goes on without looking who has its stack now: two processors on one stack.
+bug stay-parked "suspending for nothing" scheduler.c \
+    's|if (!compare_and_swap(&THREAD_RESUME(vm.thread), a2, FALSE)) FORWARD(rt_stay);|STORE(THREAD_RESUME(vm.thread), FALSE);|; s|^    if (!IS_RECORD(a2)) {$|    if (1) {|'
+# A thread that was parked just when %suspend returned forgot what it was to return.
+bug again-lost "suspending for nothing" scheduler.c \
+    's|FALSE, a1 == FALSE ? TRUE : a1)|FALSE, TRUE)|'
+# select: the timer started before the stack of its thread was saved.
+bug timer-too-early "select: timeout" threads.scm \
+    's|(%suspend (lambda (me) (if until (%sleep-until timer until)) (make-offers choice)))|(if until (%sleep-until timer until)) (%suspend (lambda (me) (make-offers choice)))|'
+# select: an offer made just after the choice stayed in the queue.
+bug offer-left "select: timeout" threads.scm \
+    's|(if (choice-made? choice) (%withdraw! .*$||'
+# An interruption could come before a new thread had its handlers.
+bug too-early "raise:" threads.scm \
+    "s|(if (pair? name) (car name) #f) 'closed)|(if (pair? name) (car name) #f) #f)|"
+# The time slice of a processor that was leaving its thread could end.
+bug leaving "time slices" scheduler.c \
+    's|vm.leaving = 1;|vm.leaving = 0;|'
+# An interruption that is noticed too late, or never: the request is not taken back.
+bug not-taken-back "interrupt: a receiver" interrupt.scm \
+    's|((or (thread-resume t) (eq? (thread-waiting t) #t))|((eq? (thread-waiting t) #t)|'
+
+[ $failed = 0 ] && echo "schedules: all tests passed"
+exit $((failed > 0))

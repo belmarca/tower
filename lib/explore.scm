@@ -53,9 +53,7 @@
   leaving?      ; somebody else may run its thread already
   clock         ; which steps have happened before its next one: see Order
   children      ; number of contexts it has created
-  poked?        ; its thread must notice interruptions before it waits
-  seen)         ; for %op:await, the latest first: (place . changes) for what it has looked at,
-                ; the changes being those by others until then; (#f . at) where it has waited
+  poked?)       ; its thread must notice interruptions before it waits
 
 (define %contexts '())                  ; those that have not ended, the latest first
 (define %context-count 0)
@@ -72,7 +70,7 @@
 
 (define (%new-context! creator op go object field)
   (let ((c (make-%context %context-count (%new-id creator) go op object field #f %at #f #f
-                          (if creator (%context-clock creator) (vector)) 0 #f '())))
+                          (if creator (%context-clock creator) (vector)) 0 #f)))
     (set! %context-count (+ %context-count 1))
     (set! %contexts (cons c %contexts))
     c))
@@ -84,8 +82,16 @@
 
 ;; A thread that waits in a loop for a change may only go on when another one has changed
 ;; something it has looked at since it last waited there: else it would do the same again.
+;; What a thread has seen, or a context without one: (it entry ...), the latest first. An entry is
+;; (place . changes), the changes being those by others until then; or (#f . at) where it waited.
+(define %seen '())
+(define (%seen-by c)
+  (let ((key (if (and (%context-thread c) (not (%context-leaving? c))) (%context-thread c) c)))
+    (or (assq key %seen) (begin (set! %seen (cons (list key) %seen)) (car %seen)))))
+(define (%see! seen entry) (set-cdr! seen (cons entry (cdr seen))))
+
 (define (%news c)
-  (let loop ((l (%context-seen c)) (news '()))
+  (let loop ((l (cdr (%seen-by c))) (news '()))
     (cond ((or (null? l) (and (not (caar l)) (eq? (cdar l) (%context-at c)))) news)
           ((or (not (caar l)) (= (%place-changes (caar l)) (cdar l))) (loop (cdr l) news))
           (else (loop (cdr l) (cons (car l) news))))))
@@ -170,7 +176,7 @@
   (let* ((n %step-count) (await? (and (= (%context-op c) %op:await) (= alternative 0)))
          (effects (if await? '() (%effects c alternative)))
          (conflicts (if await? (map (lambda (s) (%place-last-change (car s))) (%news c)) (%conflicts c effects)))
-         (before (%context-clock c)) (index (%context-index c))
+         (before (%context-clock c)) (index (%context-index c)) (seen (%seen-by c))
          (clock (fold-left (lambda (clock i) (%merge clock (vector-ref %step-clocks i)))
                            (%merge before (make-vector (+ index 1) 0)) conflicts)))
     (vector-set! clock index (+ n 1))
@@ -198,10 +204,10 @@
                              (set-%place-readers! p '()))
                       (set-%place-readers! p (cons n (%place-readers p))))
                   (if (cdr e)
-                      (for-each (lambda (s) (if (eq? (car s) p) (set-cdr! s (+ (cdr s) 1)))) (%context-seen c))   ; that was us
-                      (set-%context-seen! c (cons (cons p (%place-changes p)) (%context-seen c))))))
+                      (for-each (lambda (s) (if (eq? (car s) p) (set-cdr! s (+ (cdr s) 1)))) (cdr seen))   ; that was us
+                      (%see! seen (cons p (%place-changes p))))))
               effects)
-    (if await? (set-%context-seen! c (cons (cons #f (%context-at c)) (%context-seen c))))
+    (if await? (%see! seen (cons #f (%context-at c))))
     (set! %last-effects effects)))
 (define %last-effects '())
 
@@ -234,6 +240,7 @@
 
 (define %bound #f)                      ; number of preemptions allowed; #f: any
 (define %cut? #f)                       ; has the bound excluded anything?
+(define %reduce? #t)                    ; #f: try really all schedules, to test the reduction
 
 (define (%cost node id) (+ (%node-preemptions node) (if (and (%node-last node) (not (= id (%node-last node)))) 1 0)))
 
@@ -268,7 +275,7 @@
 (define (%new-node! n)
   (let* ((previous (if (= n 0) #f (vector-ref %nodes (- n 1))))
          (enabled (reverse (map %context-id (filter %enabled? %contexts))))
-         (sleep (if (or %bound (not previous)) '()
+         (sleep (if (or %bound (not previous) (not %reduce?)) '()
                     (filter (lambda (id)
                               (let ((c (%find-context id))) (and c (not (= id (%node-id previous))) (not (%woken? c)))))
                             (append (%node-sleep previous) (%node-done previous)))))
@@ -280,7 +287,7 @@
            (id (cond (forced (car forced)) ((and last (memv last l)) last) (else (car l)))))
       (if (= n (vector-length %nodes)) (set! %nodes (vector-grow %nodes (* 2 n))))
       (vector-set! %nodes n
-        (make-%node id (if forced (cdr forced) #f) (if forced '() #f) (list id) '() sleep enabled last
+        (make-%node id (if forced (cdr forced) #f) (if forced '() #f) (if %reduce? (list id) enabled) '() (if %reduce? sleep '()) enabled last
                     (if previous (%cost previous (%node-id previous)) 0)))
       (set! %node-count (+ n 1)))))
 
@@ -401,12 +408,13 @@
               (set! %context-count 0)
               (set! %step-count 0)
               (set! %places '())
+              (set! %seen '())
               (set! %interruptions? #f)
               (set! %time 1000000000)
               (set! %ticks-left ticks)
               (set! %spawned (list main))
               (set! %main-thread main)
-              (set! %report-thread-error (lambda (t c) ((failed t) c)))
+              (set! %report-thread-error (lambda (t c) (if (not %errors?) ((failed t) c))))
               (set-registry-threads! %registry '())
               (%set-clock! %time)
               (set! %running
@@ -428,6 +436,7 @@
 ;; Nobody can go on.
 (define %leave-threads? #f)
 (define %expected? #f)
+(define %errors? #f)
 (define (%outcome)
   (define (ended? t) (eq? (thread-waiting t) #t))
   (cond ((pair? %contexts) 'spins)
@@ -438,11 +447,7 @@
 
 ;; What the library calls otherwise: any of n; and wait for a change.
 (define (%step-any n) (%step %op:choose n 0 #f))
-(define (%step-spin)
-  (let ((seen (%context-seen %running)) (t (%thread)))
-    (%yield)                            ; from here on, in another context
-    (set-%context-seen! %running (filter (lambda (s) (not (and (car s) (eq? (%place-object (car s)) t)))) seen))
-    (%step %op:await #f 0 #f)))
+(define (%step-spin) (%yield) (%step %op:await #f 0 #f))
 
 ;;; ---------------------------------------------------------------- All runs
 
@@ -454,6 +459,7 @@
 ;;     'preemptions n     no more than n; default: 0, 1, 2, then all schedules
 ;;     'limit n           stop after so many runs (default 1000000)
 ;;     'seconds n         or after so long (default 60)
+;;     'errors #t         an error that ends a thread is not a failure, unless it is the first thread
 ;;     'leave-threads #t  threads may still be waiting at the end
 ;;     'schedule l        only this one, as printed by a report
 ;;     'quiet #t          print nothing
@@ -472,7 +478,6 @@
   (define runs 0)
   (define (say . l) (if (not quiet?) (begin (apply print l) (flush-output))))
   (define (time) (string-append (number->string (quotient (- (%clock) start) 1000000)) " ms"))
-  (define (schedules n) (string-append (number->string n) (if (= n 1) " schedule" " schedules")))
 
   ;; All schedules with at most `bound' preemptions: 'done, 'cut if there are more, 'stopped, or the outcome of a bad one.
   (define (explore bound)
@@ -490,12 +495,13 @@
     (let ((message (%describe-outcome outcome)))
       (if (not quiet?)
           (begin
-            (print "BAD SCHEDULE, number " runs " (" (time) "): " message)
+            (print "BAD SCHEDULE, found in run " runs " (" (time) "): " message)
             (%show-schedule thunk ticks outcome)))
       message))
 
   (let ((saved (list %main-thread %report-thread-error (registry-threads %registry) %any %spin)))
     (set! %expected? (option 'expect #f))
+    (set! %errors? (option 'errors #f))
     (set! %leave-threads? (option 'leave-threads #f))
     (set! %forced (option 'schedule '()))
     (set! %any %step-any)
@@ -507,13 +513,14 @@
                                  (let ((o (%run thunk ticks))) (set! runs 1) (if o (list o) 'done)))
                           (explore bound))))
                (cond ((pair? r) (bad (car r)))
-                     ((eq? r 'done) (say "ok, all " (schedules runs) " (" (time) ")") #t)
+                     ((eq? r 'done) (say "ok: all schedules, in " runs " runs (" (time) ")") #t)
                      ((eq? r 'stopped)
-                      (say "ok so far: stopped after " (schedules runs) ", " (time)
-                           (cond ((eqv? bound 0) "") (bound (string-append "; all with fewer than " (number->string bound) " preemptions"))
-                                 (only "") (else "; all with at most 2 preemptions")))
+                      (say "ok so far: stopped after " runs " runs (" (time) ")"
+                           (let ((complete (cond (only #f) (bound (- bound 1)) (else 2))))        ; the last bound we came through
+                             (if (and complete (>= complete 0))
+                                 (string-append "; all schedules with at most " (number->string complete) " preemptions") "")))
                       #t)
-                     (only (say "ok, all " (schedules runs) " with at most " only " preemptions (" (time) ")") #t)
+                     (only (say "ok: all schedules with at most " only " preemptions, in " runs " runs (" (time) ")") #t)
                      (else (loop (if (< bound 2) (+ bound 1) #f))))))))
       (set! %forced '())
       (set! %main-thread (car saved))
