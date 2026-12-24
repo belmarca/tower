@@ -7,6 +7,8 @@ built on the core. The core knows nothing of it and pays nothing for it.
     bin/tower prog.scm -o prog          # if a line starts with (import or (define-library
     bin/tower --r7rs prog.scm -o prog   # without imports, all the standard libraries are there
     bin/tower run prog.scm arg ...      # compile and run at once (0.3 s)
+    bin/tower --r7rs                    # the REPL, with all the standard libraries
+    bin/tower debug prog.scm arg ...    # an error starts the REPL, inside the failed computation
     tests/r7rs/run.sh [-v] [section...] # the tests, by section of the report; also `make check-r7rs`
 
 ## How it works
@@ -15,6 +17,7 @@ built on the core. The core knows nothing of it and pays nothing for it.
     src/r7rs-syntax.scm     derived forms that are syntax-rules macros, mostly as in the report
     src/r7rs-names.scm      what each standard library exports
     src/r7rs-compile.scm    puts the front end before the passes of src/compile.scm
+    src/r7rs-repl.scm       the REPL and the debugger: src/repl.scm with other procedures for some parts
     src/r7rs-main.scm       the compiler as a program: build/tower-r7rs
     lib/r7rs/               the run-time library, written in the core language
     runtime/c/r7rs.c        four small system calls
@@ -129,11 +132,46 @@ What is particular to R7RS programs (`lib/r7rs/threads.scm`):
 - Two threads that force the same promise at the same time may both compute it. Pairs,
   strings and vectors that several threads change need a mutex.
 
+## The REPL and the debugger
+
+They are those of the core (`,help` lists the commands), with what depends on the
+language replaced: reading, expanding, writing. What is typed is at the top level of the
+program, after its imports: its definitions, macros and libraries are there, those of the
+file with `tower debug`, and more can be imported at any time.
+
+    1> error: +: bad argument: "five" 6
+      0 in %arithmetic (lib/numbers.scm:156)
+      1 in main:sum (prog.scm:6): v = 6, operand = "five"
+      2 in main:report (prog.scm:7)
+    1> ,f 1
+    1> (list "it is" operand)
+    ("it is" "five")
+    1> (import (only (stack) items))
+
+- Expressions see the variables of the selected frame that the compiled code still needs. The
+  value of an inner expression that waits for the others is called `operand`.
+- `,trace` and `,break` take names as the program knows them, also of imported procedures. With `tower debug`
+  they see all calls in the program and its libraries, as do new definitions typed there.
+- The front end does not mark lines: `,break prog.scm:12` is an error, `,next` just goes on, and `,step` goes on to
+  the next call of a procedure of the program or its libraries.
+- Definitions, `import` and `define-library` typed at an error level are global, as at level 0.
+- `,return` lets `raise` and `error` return, which in R7RS they never do by themselves.
+- `,q` leaves the failed computation as an escape does: the third argument of its `dynamic-wind`s is called.
+- Names of globals are shown in full, `main:sum`, but typed as in the program: `,d sum`.
+- `(interaction-environment)` is the top level in the REPL; in `tower debug` it is as in a compiled
+  program (see *Deviations*).
+
 ## Tests
 
 `tests/r7rs/` has a program for each section of the report, with the examples of the
 report and more. `endings.sh` tests exit statuses and messages about mistakes. Known
 deviations are marked in the programs, and counted; `-v` shows them.
+
+They run with `tower run`, where the library is compiled already, as a part of
+`build/tower-r7rs`. To make an executable of each took 478 s of processor time, most of
+it for compiling the library again and again; now it is 122 s. Executables are
+made of the programs `tower-*`, which contain threads and the evaluator, and of three endings; `run.sh -x`
+makes them of all.
 
 The expected values are ours, from reading the report. To check them, we ran the
 programs with Gambit 4.9.7 and Guile 3.0.11 (`run.sh -w`), in copies without the
@@ -186,9 +224,8 @@ Allowed by the report, but maybe surprising:
 
 ## Not done yet
 
-- An R7RS mode of `bin/tower` without arguments. A plain loop of `read`, `eval` in
-  `(interaction-environment)` and `write` works, as an R7RS program of ten lines. Levels on
-  error, frames and `,compile` are in `src/repl.scm`, which calls the core's reader,
-  expander and printer directly: these three would have to be parameters.
 - Compiling libraries (`define-library`) separately. `bin/tower -s` compiles the run-time library only once, which is most of what
   gcc sees (0.7 MB of C for a program that prints a line), but a program and its libraries are compiled together.
+  Programs lose little speed by `-s`, as library procedures are still inlined (whole / `-s`, CPU s, best of 15): mandelbrot
+  0.147 / 0.144, fib 0.441 / 0.502, nbody 0.191 / 0.201, matmul 0.054 / 0.047. Differences of this size
+  also come from the placement of the code alone (docs/PERFORMANCE.md).

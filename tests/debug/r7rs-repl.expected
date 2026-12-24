@@ -1,0 +1,80 @@
+Type ,help for help.
+> 5/6
+> > 7/2
+> > > > > ("é" 1 #u8(1 2))
+> (let ((t t)) (set! t u) (set! u t))
+> (lambda (l) (if (null? l) 0 (+ (car l) (sum (cdr l)))))
+> procedure main:sum (l), from typed:2
+(lambda (l) (if (null? l) 0 (+ (car l) (sum (cdr l)))))
+> > #<point x: 1 y: "a">
+> 1
+"two"
+> > (3 2)
+> > > #0=(1 2 . #0#)
+> #(#\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a #\a)
+> error: +: bad argument: "x" 4
+  0 in %arithmetic (lib/numbers.scm:N)
+  1 in main:sum (typed:2): l = ("x" 4), operand = 4
+  2 in main:sum (typed:2): l = (2 "x" 4), operand = 2
+  3 in main:sum (typed:2): l = (1 2 "x" 4), operand = 1
+1>   0 in %arithmetic (lib/numbers.scm:N)
+  1 in main:sum (typed:2): l = ("x" 4), operand = 4
+  2 in main:sum (typed:2): l = (2 "x" 4), operand = 2
+  3 in main:sum (typed:2): l = (1 2 "x" 4), operand = 1
+1>   2 in main:sum (typed:2): l = (2 "x" 4), operand = 2
+1> 3
+1> 1> (at level (2 "x" 4) "é")
+1> > error: need a number "here" x
+1> 42
+> error: uncaught exception: c
+1> 42
+> error: uncaught exception: (1 "2")
+1> > in error: car: bad argument: ()
+  0 in lambda (typed:31)
+1> out > (caught "inside")
+> error: handler returned from raise: x
+  0 in lambda (typed:34)
+1> > > error: typed:37: bad syntax: (if 1)
+1> > error: typed:39: bad syntax: (if)
+  0 in r7:eval (lib/environments.scm:N)
+1> > > 42
+> > > ("2" 1)
+> > > 42
+> error: typed:48: library not found: (no such library)
+1> > error: unbound variable: main:undefined-thing
+1> > error: cannot open file: "no-such-file.scm"
+1> > compiled 8 procedures
+> 6
+> note: other compiled procedures may still use the old main:sum; ,compile again to update them
+> new
+> > > error: text-chars: bad argument: 7
+  0 in %text-length (lib/strings.scm:N)
+  1 in main:weigh (typed:58): x = 7, l = (5), operand = 5
+  2 in main:shadow (typed:59): x = 7, l = (5)
+1>   1 in main:weigh (typed:58): x = 7, l = (5), operand = 5
+1> 7
+1> > > traced: (main:product r7:string-append)
+> (main:product (2 1/2))
+| (main:product (1/2))
+| | (main:product ())
+| | = 1
+| = 1/2
+= 1
+1
+> (r7:string-append "a" "é")
+= "aé"
+"aé"
+> traced: ()
+> breakpoints: (main:product)
+> stopped at a call of main:product
+  0 in main:product (typed:64): l = (3 4)
+1> (3 4)
+1> stopped at a call of main:product
+  0 in main:product (typed:64): l = (4)
+1>   0 in main:product (typed:64): l = (4)
+  1 in main:product (typed:64): l = (3 4), operand = 3
+1> breakpoints: ()
+1> 12
+> #\ß
+> (typed data)
+> status 3

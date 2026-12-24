@@ -1,0 +1,17 @@
+,f 0
+(< count limit)
+(set! count 1000000000001)
+,go
+,f 1
+(list "it is" operand)
+(for y in (list v operand) (write y))
+(stack:items)
+(import (only (stack) items))
+(eq? (items) (stack:items))
+(define (sum l) (length l))
+(sum (list v v v))
+(report (make-row "d" '(1 2)))
+(sum 1)
+,q
+,b
+,q

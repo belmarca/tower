@@ -44,6 +44,7 @@ void  look_again(struct processor *P);                  /* after enter_runtime o
 ** needed, let other processors stop us. Uses P->sp and P->hp. */
 void  enter_runtime(struct processor *P, size_t words);
 
+int   room_for(struct processor *P, size_t words);      /* see ALLOCATE in system.c */
 word *allocate_large(struct processor *P, size_t words);  /* may be called after enter_runtime; never moves anything */
 
 void  begin_blocking(struct processor *P);

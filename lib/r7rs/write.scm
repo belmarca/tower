@@ -133,6 +133,30 @@
       (put ">")))
   (print x))
 
+;;; ---------------------------------------------------------------- For debuggers
+
+;; In place of the core's %brief (lib/debug.scm): how values look in backtraces.
+(define (%brief x n)
+  (let ((port (open-output-string)))
+    (%print-datum (%shortened x 3 8) port #t #f)
+    (let ((s (utf8->text (get-output-string port))))
+      (text->utf8 (if (> (r7:string-length s) n) (r7:string-append (r7:substring s 0 (- n 3)) (utf8->text "...")) s)))))
+
+;; A copy of x, with ... for what is deeper or longer.
+(define (%shortened x depth length)
+  (define (elements l n)
+    (cond ((and (= n 0) (pair? l)) '(...))
+          ((pair? l) (cons (%shortened (car l) (- depth 1) length) (elements (cdr l) (- n 1))))
+          ((null? l) '())
+          (else (%shortened l (- depth 1) length))))
+  (cond ((not (or (pair? x) (vector? x))) x)
+        ((= depth 0) '...)
+        ((pair? x) (elements x length))
+        (else
+         (let ((n (min length (vector-length x))))
+           (list->vector (append (map (lambda (i) (%shortened (vector-ref x i) (- depth 1) length)) (iota n))
+                                 (if (< n (vector-length x)) '(...) '())))))))
+
 ;;; ---------------------------------------------------------------- Literals
 
 (define %character-names

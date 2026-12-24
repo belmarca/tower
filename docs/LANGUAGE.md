@@ -40,7 +40,8 @@ Only `#f` is false.
 - `(define ...)` at the start of a body behaves like `letrec*`. `letrec` is `letrec*`.
 - `(if #f #f)`, `set!` and `define` return void.
 - **Evaluation order is defined**: operator, then operands, left to right; let bindings in order.
-- Tail calls are proper. Recursion depth is limited only by memory.
+- Tail calls are proper. Recursion depth is limited only by memory; when that is used up, there is an error that can be handled
+  (kind `memory`, see RUNTIME.md).
 - A macro is a procedure from the unevaluated operands to a new form.
   Unhygienic; use `(gensym)`. The result is expanded again. A local variable
   shadows a macro or core form of the same name.

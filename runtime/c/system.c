@@ -35,6 +35,12 @@ struct doubles rt_to_doubles(word a, word b) { return (struct doubles){ number_v
             hp += (n) + 1;                                                  \
         } else {                                                            \
             POLL(name, args);                                               \
+            if (UNLIKELY(!room_for(&vm, (n) + 1))) {                        \
+                if (vm.denied) { vm.denied = 0; FAIL("memory", FIX((n) >> 17), FALSE); } \
+                vm.denied = 1;                                              \
+                POLL(name, args);           /* fails, so we will be back */ \
+            }                                                               \
+            vm.denied = 0;                                                  \
             object = TAG_PTR(allocate_large(&vm, (n) + 1), TAG_OBJECT);       \
         }                                                                   \
         HEADER_OF(object) = (header);                                       \
