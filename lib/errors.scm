@@ -153,9 +153,9 @@
   (%report-error "error: " c (%whole-stack c (call/cc error-frames)))
   (%exit 70))
 
-;; In one piece, as other threads may be doing the same.
+;; In one piece, as other threads may be doing the same. What fails is left out.
 (define (%report-error title c frames)
-  (let ((message (string-append title (condition->string c) "\n")))
-    (write-string (string-append message (try (lambda () (with-output-to-string (lambda () (show-frames frames (current-output)))))
-                                              (lambda (c) "")))
-                  stderr)))
+  (write-string (string-append title (%if-possible (lambda () (condition->string c))) "\n" (%frames->string frames)) stderr))
+(define (%frames->string frames)
+  (%if-possible (lambda () (with-output-to-string (lambda () (show-frames frames (current-output)))))))
+(define (%if-possible thunk) (try thunk (lambda (c) "")))

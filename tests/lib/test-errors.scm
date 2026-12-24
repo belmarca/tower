@@ -28,8 +28,10 @@
 (define (at-least-one a . l) a)
 (define (call f . args) (apply f args))
 (define (ending s mark) (let loop ((i 0)) (if (string-prefix? mark (substring s i (string-length s))) (substring s i (string-length s)) (loop (+ i 1)))))
-(check (ending (message (lambda () (call two 1))) "takes") "takes 2 arguments (a b), got 1")
-(check (ending (message (lambda () (call at-least-one))) "takes") "takes at least 1 argument (a . l), got 0")
+(define described? (procedure-parameters two))         ; not by Gambit
+(check (ending (message (lambda () (call two 1))) (if described? "takes" "got")) (if described? "takes 2 arguments (a b), got 1" "got 1"))
+(check (ending (message (lambda () (call at-least-one))) (if described? "takes" "got"))
+       (if described? "takes at least 1 argument (a . l), got 0" "got 0"))
 (check (try (lambda () (call two 1)) condition-irritants) (list two 1))
 (check (string-prefix? "wrong number of arguments: #<procedure" (message (lambda () ((lambda (x) x))))) #t)
 (check (message (lambda () (error "msg:" 'a "b" '(1 #\c)))) "msg: a \"b\" (1 #\\c)")
