@@ -45,6 +45,15 @@
 (define (convert-and-add x) (+ (flonum->fixnum x) x))
 (check 'convert-and-add (map convert-and-add '(1.5 3.)) '(2.5 6.))
 
+;; Errors name the operation of the program, not the one with fewer checks
+(define (fill-too-far! v)
+  (let loop ((i 0)) (if (<= i (vector-length v)) (begin (vector-set! v i 7) (loop (+ i 1))))))
+(define (fill-bytes-too-far! s)
+  (let loop ((i 0)) (if (<= i (string-length s)) (begin (byte-set! s i 65) (loop (+ i 1))))))
+(check 'names-in-errors (list (try (lambda () (fill-too-far! (vector 1 2 3))) condition-kind)
+                              (try (lambda () (fill-bytes-too-far! (string-copy "abc"))) condition-kind))
+       '(vector-set! byte-set!))
+
 ;; A flonum operation on another constant is an error when it runs, not before
 (check 'flonum-constant (try (lambda () (flfloor -1)) condition-kind) 'flfloor)
 

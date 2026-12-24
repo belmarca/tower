@@ -12,6 +12,8 @@ difference stays) and written to DIR/failure-N.scm.
 
 Modes: plain is -O1; gc has tiny blocks, hence many collections, and checks the
 whole heap around each one; asan has the sanitizers of GCC, also with tiny blocks.
+In the REPL: module loads the definitions and compiles them with ,compile; eval
+only loads them, so that the evaluator runs them. No C compiler: many more cases.
 """
 import argparse, os, re, resource, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -22,14 +24,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 MODES = {'plain': '', 'gc': '-DCHECK_HEAP -DBLOCK_BYTES=32768',
          'asan': '-g -fsanitize=address,undefined -DBLOCK_BYTES=32768'}
+REPL_MODES = ('module', 'eval')
 TIMEOUT = 60
 HEADER = f'(include "{ROOT}/lib/all.scm")\n(include "{HERE}/prelude.scm")\n'
 
 
-def program(cases):
+def program(cases, run=True):
     """cases: pairs (number, forms)."""
     return HEADER + ''.join(
-        '\n' + ''.join(text(form, number) + '\n' for form in forms) + f'(run-test {number} test.{number})\n'
+        '\n' + ''.join(text(form, number) + '\n' for form in forms)
+        + (f'(run-test {number} test.{number})\n' if run else '')
         for number, forms in cases)
 
 
@@ -41,24 +45,26 @@ def limits(address_space):
     return set_limits
 
 
-def outcomes(command, address_space=None, timeout=TIMEOUT):
-    """Run a program to its end, starting again after each case that kills it. {number: outcome}"""
+def outcomes(command, address_space=None, timeout=TIMEOUT, input=None):
+    """Run a program to its end, starting again after each case that kills it. {number: outcome}
+    input: from the first case to run, what it reads."""
     results, start, slow = {}, 0, 0
-    env = {**os.environ, 'ASAN_OPTIONS': 'detect_leaks=0:hard_rss_limit_mb=3000', 'UBSAN_OPTIONS': 'halt_on_error=1'}
+    env = {**os.environ, 'CFLAGS': '-O1', 'ASAN_OPTIONS': 'detect_leaks=0:hard_rss_limit_mb=3000', 'UBSAN_OPTIONS': 'halt_on_error=1'}
     while True:
         try:
-            r = subprocess.run(command + [str(start)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            r = subprocess.run(command + ([] if input else [str(start)]), input=input(start) if input else b'', stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                timeout=timeout, preexec_fn=limits(address_space), env=env)
             out, status, err = r.stdout, r.returncode, r.stderr
         except subprocess.TimeoutExpired as e:
             out, status, err = e.stdout or b'', 'timeout', e.stderr or b''
-        parts = re.split(rb'^test (\d+)\n', out, flags=re.M)
+        ended = out.find(b'\nthe end\n')          # only in the REPL, which says more after it
+        parts = re.split(rb'^test (\d+)\n', out if ended < 0 else out[:ended + 1], flags=re.M)
         for number, outcome in zip(parts[1::2], parts[2::2]):
             results[int(number)] = outcome.decode('utf-8', 'replace')
         if status == 0:
             return results
         if len(parts) < 3:                      # nothing ran: a problem of the whole program
-            return {**results, 'broken': f'status {status}: ' + err.decode('utf-8', 'replace')[-2000:]}
+            return {**results, 'broken': f'status {status}: ' + (err or out).decode('utf-8', 'replace')[-2000:]}
         last = int(parts[-2])
         results[last] = 'TIMEOUT' if status == 'timeout' else \
             f'DIED, status {status}: ' + err.decode('utf-8', 'replace')[:1500]
@@ -76,7 +82,8 @@ def kind_of_problem(message):
 
 def normal(outcome):
     """What the two may do differently: (- x) is (* -1 x) for the compiler, and errors say so."""
-    return re.sub(r'\(\* "\*: bad argument:" \(-1 ', '(- "-: bad argument:" (0 ', outcome)
+    outcome = outcome.replace('(* "*: bad argument:" (-1', '(- "-: bad argument:" (0')
+    return outcome.replace('fixnum overflow:" (-1 -1152921504606846976)', 'fixnum overflow:" (0 -1152921504606846976)')
 
 
 class Fuzzer:
@@ -92,18 +99,34 @@ class Fuzzer:
         errors = [l for l in r.stdout.decode('utf-8', 'replace').split('\n') if not l.startswith('warning: ')]
         return None if r.returncode == 0 else '\n'.join(errors)[-2000:]
 
+    def in_repl(self, cases, path, mode, timeout):
+        """The outcomes of the cases when their definitions are loaded into the REPL."""
+        with open(path + '-definitions.scm', 'w') as f:
+            f.write(program(cases, run=False))
+        def input(start):
+            with open(path + '-run.scm', 'w') as f:
+                f.write(f'(set! first-test {start})\n(newline)\n'
+                        + ''.join(f'(run-test {n} test.{n})\n' for n, _ in cases) + '(display "the end\\n")\n')
+            return (f',load "{path}-definitions.scm"\n' + (',compile\n' if mode == 'module' else '')
+                    + f',load "{path}-run.scm"\n').encode()
+        got = outcomes([ROOT + '/build/tower-compiler', '--library', ROOT + '/lib/', '--repl'], None, timeout, input)
+        if 'broken' in got:
+            raise ValueError(got['broken'])
+        return got
+
     def differences(self, cases, name, mode, timeout=TIMEOUT):
         """[(number, seed's outcome, compiled outcome)], or raises ValueError if it does not compile."""
         path = f'{self.dir}/{name}'
         with open(path + '.scm', 'w') as f:
             f.write(program(cases))
-        problem = self.compile(path + '.scm', path, mode)
-        if problem is not None:
-            raise ValueError(problem)
+        if mode not in REPL_MODES:
+            problem = self.compile(path + '.scm', path, mode)
+            if problem is not None:
+                raise ValueError(problem)
         expected = outcomes([ROOT + '/build/seed', path + '.scm'], 4 << 30, timeout)
         if 'broken' in expected:
             raise ValueError('the seed: ' + expected['broken'])
-        got = outcomes([path], None, 2 * timeout)
+        got = self.in_repl(cases, path, mode, 3 * timeout) if mode in REPL_MODES else outcomes([path], None, 2 * timeout)
         different, self.skipped = [], 0
         for number, _ in cases:
             a, b = expected.get(number), got.get(number, got.get('broken', 'MISSING'))
@@ -111,7 +134,7 @@ class Fuzzer:
                 continue                        # too big a program
             if normal(a) != normal(b):
                 different.append((number, a, b))
-        for suffix in ['', '.c', '.scm']:
+        for suffix in ['', '.c', '.scm', '-definitions.scm', '-run.scm']:
             if os.path.exists(path + suffix) and not different:
                 os.remove(path + suffix)
         return different
@@ -145,8 +168,8 @@ class Fuzzer:
                     unique.append(c)
             found = None
             for i in range(0, len(unique), 150):
-                find = self.first_rejected if problem else self.first_different
-                found = find(unique[i:i + 150], f'reduce-{number}', problem or mode)
+                find = self.first_rejected if problem and mode not in REPL_MODES else self.first_different
+                found = find(unique[i:i + 150], f'reduce-{number}-{mode}', problem if find == self.first_rejected else mode)
                 if found:
                     break
             if not found:
