@@ -108,7 +108,7 @@
 (check (map round '(0.5 1.5 2.5 -1.5 -2.5 1.4 1.6 0.49999999999999994 4503599627370497. 7)) '(0. 2. 2. -2. -2. 1. 2. 0. 4503599627370497. 7))
 (check (list (exact->inexact 3) (exact->inexact 2.5) (eqv? (exact->inexact -0.) -0.)) '(3. 2.5 #t))
 (check (list (inexact->exact 3.) (inexact->exact -7) (inexact->exact -1152921504606846976.)) (list 3 -7 low))
-(check-error (inexact->exact 1.5) "inexact->exact: bad argument: 1.5")
+(check-error (inexact->exact 1.5) "inexact->exact: not possible for this number: 1.5")
 (check-error (inexact->exact 1e30) "flonum->fixnum")
 
 ;; Characters
@@ -134,6 +134,16 @@
 (check (list (string-index "hello" #\l) (string-index "hello" #\l 3) (string-index "hello" #\l 4) (string-index "" #\a)) '(2 3 #f #f))
 (check (map (lambda (x) (string-search "hello" x)) '("l" "llo" "" "hello" "hellos" "x")) '(2 2 0 0 #f #f))
 (check (map (lambda (start) (string-search "hello" "l" start)) '(0 3 4 5)) '(2 3 #f #f))
+(check (map (lambda (start) (string-search "hello" "" start)) '(0 5 6)) '(0 5 #f))
+;; Every position in strings around the size of a few words, also next to bytes that differ in one bit.
+(let ((s (make-string 40 97)))
+  (check (map (lambda (at) (let ((s (string-copy s))) (byte-set! s at 98) (list (string-index s #\b) (string-index s #\b at) (string-index s #\b (+ at 1)) (string-search s "ab") (string-search s "ba")))) (iota 40))
+         (map (lambda (at) (list at at #f (if (= at 0) #f (- at 1)) (if (= at 39) #f at))) (iota 40)))
+  (for-each (lambda (b)
+              (check (map (lambda (n) (string-index (string-append (make-string n b) "x") #\x)) (iota 30)) (iota 30))
+              (check (map (lambda (n) (string-index (make-string n b) #\x)) (iota 30)) (map (lambda (n) #f) (iota 30))))
+            '(0 1 119 121 128 247 248 249 255))
+  (check (map (lambda (b) (string-index (string-append "0123456789" (make-string 1 b) "~") (integer->char b))) '(0 1 127 128 129 254 255)) '(10 10 10 10 10 10 10)))
 (check (map string-trim '("" " " " a b\t\n" "a" "\r\na")) '("" "" "a b" "a" "a"))
 (check (map (lambda (x) (string-prefix? x "hello")) '("" "he" "hello" "hellos" "el")) '(#t #t #t #f #f))
 (check (map (lambda (x) (string-suffix? x "hello")) '("" "lo" "hello" "shello" "el")) '(#t #t #t #f #f))

@@ -8,10 +8,14 @@
 #include <time.h>
 #include <unistd.h>
 #include "runtime.h"
+#include "explore.h"
 
 _Noreturn void fatal(const char *message)
 {
     fprintf(stderr, "fatal: %s\n", message);
+#ifdef REPLAY
+    replay_exit(70);                                        /* there may be other processes */
+#endif
     exit(70);
 }
 
@@ -217,6 +221,11 @@ static sword transfer(int writing, int fd, word string, size_t start, size_t cou
     ssize_t n;
     if (count > BUFFER_BYTES) count = BUFFER_BYTES;
     if (writing) memcpy(buffer, STRING_BYTES(string) + start, count);
+#ifdef REPLAY
+    n = replay_transfer(writing, fd, buffer, count);
+    if (!writing && n > 0) memcpy(STRING_BYTES(string) + start, buffer, n);
+    return n;
+#endif
     host_begin(&h, "transfer", &string, 1, HOST_BLOCKS);
     host_go(&h);
     do n = writing ? write(fd, buffer, count) : read(fd, buffer, count); while (n < 0 && errno == EINTR);
@@ -278,8 +287,8 @@ SEGMENT(rt_open)
     char path[PATH_BYTES];
     int error = c_path(a1, path);
     if (error) RETURN(FIX(error));
-    int fd = open(path, flags[UNFIX(a2)] | O_CLOEXEC, a2 == FIX(2) ? 0777 : 0666);
-    RETURN(FIX(fd < 0 ? -errno : fd));
+    int fd = REPLAYED('o', open(path, flags[UNFIX(a2)] | O_CLOEXEC, a2 == FIX(2) ? 0777 : 0666));
+    RETURN(FIX(fd < 0 ? -REPLAYED('e', errno) : fd));
 }
 
 /* (%close fd) */
@@ -293,6 +302,12 @@ SEGMENT(rt_close)
 SEGMENT(rt_exit)
 {
     if (getenv("TOWER_STATS")) print_statistics();
+#ifdef REPLAY
+    int status = IS_FIXNUM(a1) ? (int)UNFIX(a1) : 70;
+    if (!replay_exit_stops(status)) replay_exit(status);
+    ARGC(1);
+    JUMP1(CODE_OF(replay_handler()), replay_handler(), FIX(REPLAY_STOP));
+#endif
     exit(IS_FIXNUM(a1) ? (int)UNFIX(a1) : 70);
 }
 
@@ -312,7 +327,11 @@ word clock_ns(void)
 /* (%clock): nanoseconds */
 SEGMENT(rt_clock)
 {
-    RETURN(FIX(clock_ns()));
+    STEP(rt_clock, 0, STEP_CLOCK, FALSE, 0, FALSE);
+#ifdef EXPLORE
+    if (EXPLORING) RETURN(explored_clock);
+#endif
+    RETURN(FIX(REPLAYED('c', clock_ns())));
 }
 
 _Thread_local struct processor vm;

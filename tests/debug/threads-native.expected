@@ -1,8 +1,8 @@
 4 7 10
 too large: 10
 error: too large: 20
-  0 in lambda (tests/debug/threads.scm:3): _ = #<procedure display lib/output.scm:N>
+  0 in lambda (tests/debug/threads.scm:3)
   1 in text (tests/debug/threads.scm:3): _ = #<output-port string>
-  2 in %map1 (lib/macros.scm:N): l = (#<thread resume: #<procedure lambda lib/threads.scm:N> ...
-  3 in texts (tests/debug/threads.scm:4): _ = #<procedure string-join lib/base.scm:N>
-  4 in %main: _ = #<procedure print lib/output.scm:N>
+  2 in %map1 (lib/macros.scm:N): l = (#<thread, ended by an error>)
+  3 in texts (tests/debug/threads.scm:4)
+  4 in %main

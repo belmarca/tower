@@ -87,19 +87,22 @@
               body)))
         (lambda () result))))))
 
+(set! %hidden-prefixes '("main:"))       ; for the names of variables: see src/r7rs-compile.scm
+
 ;; What happens to an exception that nobody handles.
 (define (r7:uncaught x)
   (set! %uncaught (lambda (x) (%exit 70)))    ; if reporting fails too
-  (let ((frames (filter (lambda (f) (not (%frame-from? f '("lib/control.scm")))) (call/cc error-frames))))
+  (let ((frames (%whole-stack x (%without-control (call/cc error-frames)))))
     (%end-with-error (lambda () (r7:report x) (show-frames frames stderr)))))
 
+(define (%without-control frames) (filter (lambda (f) (not (%frame-from? f '("lib/control.scm")))) frames))
 (define (r7:report x) (write-string (string-append "error: " (%exception->string x) "\n") stderr))
 
 (define (%exception->string x)          ; of the core
   (let ((port (open-output-string)))
     (cond ((condition? x)
            (%write-datum (r7:error-object-message x) port #f)
-           (for-each (lambda (i) (write-char #\space port) (%write-datum i port #t)) (condition-irritants x)))
+           (for-each (lambda (i) (write-char #\space port) (%write-datum i port #t)) (%irritants-to-show x)))
           (else (write-string "uncaught exception: " port) (%write-datum x port #t)))
     (get-output-string port)))
 

@@ -4,7 +4,7 @@ twice
 twice
 3
 sum (l)
-error: +: bad argument: x 0
+error: +: not both numbers: x 0
   0 in sum (tests/debug/run.scm:10)
   1 in sum (tests/debug/run.scm:10): _ = 2
   2 in sum (tests/debug/run.scm:10): _ = 1

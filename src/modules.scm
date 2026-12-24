@@ -73,8 +73,8 @@
       (substring path (string-length this-directory) (string-length path))
       path))
 
-(define (note-source! path)
-  (if this-unit (set! sources (cons (cons (path-in-module path) (content-hash (read-file path))) sources))))
+(define (note-source! path text)
+  (if this-unit (set! sources (cons (cons (path-in-module path) (content-hash text)) sources))))
 
 ;; FNV-1a, with 61 bits.
 (define (content-hash s)
@@ -229,10 +229,8 @@
   (for-each (lambda (n) (if (eq? (global-of n) n) (table-delete! imports n) (table-set! imports n (global-of n)))) names))
 (define (meaning name) (table-ref imports name name))
 (define (short-name name)                ; as it was written, of a variable defined here
-  (let ((s (symbol->string (without-run name))) (prefix (if this-unit (string-append (symbol->string this-unit) "#") "")))
+  (let ((s (symbol->string (%without-prefix name))) (prefix (if this-unit (string-append (symbol->string this-unit) "#") "")))
     (string->symbol (if (string-prefix? prefix s) (substring s (string-length prefix) (string-length s)) s))))
-(define (without-run name)               ; for messages
-  (let ((s (symbol->string name))) (if (string-prefix? "run:" s) (string->symbol (substring s 4 (string-length s))) name)))
 
 (define (resolve-names items names defined where)      ; where: for error messages
   (let ((items (replace-globals items names)) (units (used-units)))
@@ -405,7 +403,7 @@
                          (and (pair? x)
                               (case (car x)
                                 ((quote) (or (pair? (cadr x)) (vector? (cadr x))))     ; must stay one object
-                                ((prim global) (or (find-host-function (cadr x)) (memq (cadr x) '(%host-set-type %host-set-export))))
+                                ((prim global) (or (find-host-function (cadr x)) (memq (cadr x) '(%host-set-type %host-set-export %host-watch))))
                                 (else #f))))
                        e))))
 

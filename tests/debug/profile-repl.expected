@@ -17,6 +17,6 @@ most fib (typed:2)
 
     own    all  line
 most typed:4 
-> error: car: bad argument: done
+> error: car: not a pair: done
 1> error: unbound variable: n
 2> 1> > 

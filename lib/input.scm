@@ -44,6 +44,7 @@
 ;; Read more bytes after those in the buffer, keeping what is unread. Return #f
 ;; at the end of the file.
 (define (%refill! port)
+  (if (and (%thread) (input-port-fd port)) (wait-for-input (input-port-fd port)))  ; first: an interruption may read, too
   (if (not (input-port-fd port))
       #f
       (let ((buffer (input-port-buffer port)) (pos (input-port-pos port)))
@@ -55,7 +56,6 @@
             (set-input-port-pos! port 0)
             (set-input-port-end! port unread)
             (set-input-port-line-start! port (- (input-port-line-start port) pos))
-            (if (%thread) (wait-for-input (input-port-fd port)))
             (let ((n (%read (input-port-fd port) new unread (- (string-length new) unread))))
               (cond ((< n 0) (%file-error "cannot read file:" (input-port-name port) n))
                     ((= n 0) #f)
@@ -70,9 +70,8 @@
 
 ;; What a byte is to the reader, as a set of bits.
 (define %delimiter 1)                   ; whitespace or ()[]";'
-(define %newline 2)
-(define %not-space 4)
-(define %in-string 8)                   ; not to be copied blindly: " \ newline
+(define %not-space 2)
+(define %in-string 4)                   ; not to be copied blindly: " \ newline
 
 (define %byte-classes
   (let ((classes (make-string 256 %not-space)))
@@ -80,7 +79,6 @@
       (for-each (lambda (b) (byte-set! classes b (bitwise-or bits (byte-ref classes b)))) bytes))
     (byte-set! classes 32 0)
     (add! %delimiter '(9 10 11 12 13 32 34 39 40 41 59 91 93))
-    (add! %newline '(10))
     (add! %in-string '(10 34 92))
     classes))
 
@@ -94,6 +92,11 @@
       (cond ((< i end) (if (%byte-is? (byte-ref buffer i) class) (- i pos) (loop (+ i 1))))
             ((%refill! port) (%span port (- i pos) class))
             (else (- i pos))))))
+
+;; How many bytes remain before the end of the line, or of the file; k of them have been seen.
+(define (%line-length port k)
+  (let* ((pos (input-port-pos port)) (end (input-port-end port)) (i (%find-byte (input-port-buffer port) 10 (+ pos k) end)))
+    (cond (i (- i pos)) ((%refill! port) (%line-length port (- end pos))) (else (- end pos)))))
 
 ;; Consume a byte, which %peek has shown to exist.
 (define (%skip! port)
@@ -161,7 +164,7 @@
   (let ((port (%input-or-stdin port)))
     (if (< (%peek port 0) 0)
         (eof-object)
-        (let ((line (%take port (%span port 0 %newline))))
+        (let ((line (%take port (%line-length port 0))))
           (if (>= (%peek port 0) 0) (%skip! port))
           line))))
 

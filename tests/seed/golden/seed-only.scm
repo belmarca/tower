@@ -42,4 +42,5 @@
 (show (flsqrt 4) (flfloor 1) (flonum-high 1) (flonum-low 'a) (make-flonum -1 0) (make-flonum 0 4294967296) (set-car! 1 2) (set-cdr! '() 3))
 (show (%read 'a "" 0 0) (%write 1 "abc" 2 2) (%open 5 0) (%open "x" 3) (%close "a") (%exit 'a))
 (show (string-copy! (make-string 2 0) 1 "abc" 0 2) (string-copy! "abc" 0 "abc" 2 2) (string-copy! "abc" -1 "abc" 0 0) (string-copy! "a" 0 "abc" 0 -1))
+(show (%find-byte 'a 97 0 1) (%find-byte "abc" #\a 0 3) (%find-byte "abc" 97 -1 3) (%find-byte "abc" 97 0 4) (%find-byte "abc" 97 0 #f))
 (show (apply + '(1 2 x 4)) (apply < '(1 x 3)) (apply < '(3 2 x)) (+ 1 'x 3))

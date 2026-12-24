@@ -1,0 +1,32 @@
+(string-ref "abc" 10)
+(define (f a b) (list a b))
+(f 1)
+,q
+,q
+(f (if) 2)
+(let ((x 1) (x 2)) x)
+(define (g y y) y)
+(define (h) (define x 1) (define x 2) x)
+(match 5 (a))
+(define-macro (second-of x) (list 'quote (car (cdr x))))
+(f 1 (second-of 5))
+,q
+,m (second-of 5)
+,q
+,load "nosuch.scm"
+,s 5
+,s car
+,s print
+,s f
+(read-line)
+a line for it
+(list (read-line) 5)
+another
+(define t (make-table))
+(table-set! t 'a 1)
+(list t stdout stdin (open-output-string) (new-mutex) (new-channel) (new-waiting-room))
+,d t
+(list (make-string 300 0) "a\0b" "abc\0\0\0\0\0" "a\0")
+(define (wait buffer) (+ 1 (car buffer)))
+(wait (make-string 100 0))
+,q

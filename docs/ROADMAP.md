@@ -20,6 +20,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] `select` over several channels, with timeouts
 - [x] Input and output that suspends the green thread and not the processor (epoll)
 - [x] Remove the timers of finished `select`s from the sleepers, rather than let them expire
+- [x] All schedules of small programs, checked one by one: `tower explore`, `make check-schedules` (docs/REPLAY.md)
+- [ ] The same for the queues of the processors, their sleep, and the order of stores in memory
 - [ ] Mutexes that spin a little when their owner is running
 - [x] What are the named threads doing? Also shown when there is a deadlock
 - [x] Interrupt a thread, raise an error in it, end it (`thread-interrupt!`, `thread-raise!`); control-C
@@ -80,15 +82,14 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [ ] **Defects of separate compilation** (`tower -s`), all needed before it is the default; being repaired on branch `fast-cycle`: a
       changed C header is not noticed; two compilers in one directory can leave the object of one with the interface of the other;
       `-I.` with a relative path fails.
-- [ ] **Defect:** a file saved while `tower -s` compiles it leaves an old object that counts as up to date; `rm -r .tower` helps.
-      Being repaired on branch `seed`; needed before `-s` is the default.
+- [x] A file saved while `tower -s` compiles it is no longer taken for up to date.
 - [x] Memory that ends again after an error is an error again, at every limit, and near the end a program gets slower only within bounds.
 - [x] Allocate more before the first collections when much is alive (`MINIMUM_BLOCKS`): half of the gain, for one number (branch `nursery`)
 - [x] Partial evaluation: compilers from interpreters (docs/SPECIALIZE.md)
-- [ ] ... of interpreters in a module compiled separately; in R7RS programs
+- [ ] ... of interpreters in a module compiled separately; in R7RS programs (`(tower specialize)` has the forms, without the effect)
 - [~] Threads that move between processes; heap images (branch mobile)
-- [~] All schedules of a threaded program, up to a number of switches; replay, and step backwards
-      (branch replay). It has found three bugs in `thread-interrupt!` that no stress test showed
+- [x] All schedules of a threaded program, up to a number of switches; replay, and step backwards (docs/REPLAY.md).
+      It has found three bugs in `thread-interrupt!` that no stress test showed
 - [~] Types of fields and parameters over a whole program (branch field-types: done, to be decided)
 - [x] Cheaper calls and returns: direct functions (docs/DIRECT.md): `fib` takes 1.9 times as long as in C instead of 4.4
 - [ ] Direct functions that call closures, and those with flonums in C doubles (DIRECT.md, "Open")
@@ -144,6 +145,9 @@ Nothing waits for these; each says what is the case until you decide.
    machine nbody went from 7.9 to 3.0 times C with this word as the only difference in the program (`bench/nbody-flonum.scm`), and
    from 6234 to 2344 instructions for a step. One word more for each such record. nbody as it is written gains nothing, as nothing is
    inferred. It is not merged before you decide. Is such an optional word welcome in the language?
+12. **Memory of threaded programs on many cores.** Small heaps are collected less often now, which made binary-trees a quarter faster (0.42
+    to 0.31 s) and 200000 waiting threads too (10.9 to 7.8 s). The price: with 16 busy cores `threads` takes 268 MB instead of 189, and the waiting
+    threads 504 instead of 363. `USUAL_BLOCKS` in heap.c sets this. Acceptable, or should memory count more?
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.

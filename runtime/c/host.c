@@ -6,8 +6,10 @@
 ** programs must follow.
 */
 #define _GNU_SOURCE
+#include <signal.h>
 #include <sys/mman.h>
 #include <ucontext.h>
+#include <unistd.h>
 #include "host.h"
 #include "runtime.h"
 #ifdef __SANITIZE_ADDRESS__
@@ -173,6 +175,80 @@ void host_release_values(void)
 }
 
 
+/* ---- Crashes --------------------------------------------------------------------------------- */
+
+/*
+** When host code crashes, the system would only say how. We also say where, and write what is
+** left in the buffers of the output ports. A signal handler can do little: `write` is allowed,
+** and reading memory if nobody changes it at the same time. No collection can be going on, as
+** those wait for all processors: except for us if we are in a call that blocks. What the crash
+** has destroyed is another matter. So first comes the message; should the rest crash too, that is
+** the end, as the signal is blocked now.
+**
+** Afterwards the signal has its usual effect: the exit status and a core dump are those of the crash.
+*/
+static word watched = FALSE;                                /* (stdout . a record of the list of open files) */
+
+static void say(const char *s) { if (write(2, s, strlen(s)) < 0) return; }
+
+/* What the port has not written yet, unless somebody is using it. */
+static void rescue(word port)
+{
+    word buffer = RECORD_REF(port, output_port_buffer);
+    size_t n = UNFIX(RECORD_REF(port, output_port_fill));
+    if (n == 0) return;
+    if (RECORD_REF(RECORD_REF(port, output_port_mutex), mutex_state) != FALSE) { say("some output is lost\n"); return; }
+    for (size_t i = 0; i < n && n <= STRING_LENGTH(buffer); ) {
+        ssize_t written = write(UNFIX(RECORD_REF(port, output_port_fd)), STRING_BYTES(buffer) + i, n - i);
+        if (written <= 0) break;
+        i += written;
+    }
+}
+
+static void crashed(int signal, siginfo_t *info, void *context)
+{
+    (void)context;
+    say("error: ");
+    say(signal == SIGSEGV ? "segmentation fault" : signal == SIGBUS ? "bus error" : signal == SIGILL ? "illegal instruction"
+        : signal == SIGFPE ? "arithmetic exception" : "abort");
+    if (!vm.low) say(", in an OS thread that is not one of ours");
+    if (vm.calling) say(", in or after the host procedure "), say(vm.calling);
+    say("\n");
+    if (!vm.low || (vm.host && vm.host->blocked && __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE) > 1))
+        say("output that was not yet written is lost\n");       /* others may be moving it */
+    else {
+        rescue(CAR(watched));
+        for (word l = RECORD_REF(CDR(watched), 1); l != NIL; l = CDR(l)) rescue(CAR(l));
+    }
+    if (info->si_code <= 0) raise(signal);                  /* sent by somebody: it would not happen again by itself */
+}
+
+/* The stack may be what is too small. */
+static void crash_stack(void)
+{
+    size_t size = 65536;
+    stack_t stack = { .ss_sp = allocate(size), .ss_size = size }, before;
+    if (!sigaltstack(NULL, &before) && !(before.ss_flags & SS_DISABLE)) free(stack.ss_sp);
+    else sigaltstack(&stack, NULL);
+}
+
+void host_start_processor(void) { if (watched != FALSE) crash_stack(); }
+
+void host_watch(word ports)
+{
+    static const int signals[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT };
+    if (watched != FALSE) return;
+    watched = ports;
+    add_root(&watched);
+    crash_stack();
+    for (size_t i = 0; i < sizeof signals / sizeof *signals; i++) {
+        struct sigaction action = { .sa_sigaction = crashed, .sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESETHAND }, before;
+        /* Leave those alone that somebody else cares about, such as a sanitizer. */
+        if (!sigaction(signals[i], NULL, &before) && before.sa_handler == SIG_DFL) sigaction(signals[i], &action, NULL);
+    }
+}
+
+
 /* ---- Calls that block or call back ---------------------------------------------------------- */
 
 static void visit_calls(struct host_call *h, void (*visit)(word *))
@@ -199,6 +275,7 @@ void host_begin(struct host_call *h, const char *procedure, word *value, int cou
 {
     h->previous = vm.host;
     h->procedure = procedure;
+    h->calling = vm.calling;
     h->value = value;
     h->count = count;
     h->flags = flags;
@@ -312,6 +389,7 @@ SEGMENT(rt_callback_end)
 
 static void after_run(struct host_callback *c, word result)
 {
+    vm.calling = c->call->calling;                          /* back in that one */
     c->failed = c->call->escape != 0;
     c->word[0] = result;
     c->count = 1;

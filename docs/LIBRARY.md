@@ -309,6 +309,11 @@ main thread gets an error of kind `deadlock`, at the place where it waits, after
 of what each other thread with a name is waiting for. `TOWER_CORES=n` limits the number of
 cores used.
 
+    (check-schedules f option value ...)   call (f) under all schedules of its threads, up to a limit
+
+For small programs run by `bin/tower explore`: shows the first schedule that gives a wrong result, an error or
+a deadlock, step by step. See [REPLAY.md](REPLAY.md).
+
 An interruption can come at any moment, like a signal in C, also on top of another one:
 `f` should not take a mutex that `t` may be holding. (Printing is safe: a thread that is writing to a port finishes
 that first.) What is guaranteed if `f` raises an error:

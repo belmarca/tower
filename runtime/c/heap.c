@@ -20,7 +20,11 @@
 #include <unistd.h>
 #include "runtime.h"
 
+#ifdef EXPLORE
+#define HEAP_BLOCKS  ((size_t)1 << 9)                       /* 512 MB: nothing explored needs more, unless it is stuck */
+#else
 #define HEAP_BLOCKS  ((size_t)1 << 16)                      /* 64 GB of addresses, not of memory */
+#endif
 
 enum { FREE, SMALL, LARGE, MORE };
 
@@ -94,7 +98,8 @@ void heap_init(void)
     most_blocks = (megabytes << 20) / BLOCK_BYTES;
     if (most_blocks > HEAP_BLOCKS) most_blocks = HEAP_BLOCKS;
     if (most_blocks < 16 * MINIMUM_BLOCKS) most_blocks = 16 * MINIMUM_BLOCKS;
-    spare = most_blocks / 32 > 4 ? most_blocks / 32 : 4;
+    size_t least = ((size_t)4 << 20) / BLOCK_BYTES;         /* the report of an error takes that much */
+    spare = most_blocks / 32 > least ? most_blocks / 32 : least;
     enough = may_survive();
 }
 
@@ -273,6 +278,9 @@ static inline __attribute__((always_inline)) word forward(struct worker *w, word
     else if (!__atomic_compare_exchange_n(p, &first, moved, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
         return tag == TAG_PAIR ? TAG_PTR(MOVED_ADDRESS(first), TAG_PAIR) : first;
     w->next += n;
+#ifdef REPLAY
+    if (UNLIKELY(replay_header) && (first == replay_header || tag == TAG_PAIR)) replay_copied(to, p);
+#endif
     return v;
 }
 
@@ -282,7 +290,10 @@ static void scan(struct worker *w, word *p, word *end)
     while (p < end) {
         word v = *p;
         if (IS_HEADER(v) && HEADER_KIND(v) >= KIND_RAW) p += OBJECT_WORDS(v);
-        else *p++ = forward(w, v);
+        else {
+            if (IN_HEAP(v)) *p = forward(w, v);             /* with any tag: most words are no such pointers */
+            p++;
+        }
     }
 }
 
@@ -407,6 +418,18 @@ static word survivor(word v)
     return IS_HEADER(*p) ? 0 : *p;
 }
 
+#ifdef REPLAY
+/* The same for any value. */
+static word new_value(word v)
+{
+    if (TAG_OF(v) == TAG_OBJECT) return survivor(v);
+    if (TAG_OF(v) != TAG_PAIR) return v;
+    word *p = UNTAG_PTR(v, TAG_PAIR);
+    if (!IN_HEAP(p) || !block[BLOCK_OF(p)].old) return v;
+    return IS_MOVED(*p) ? TAG_PTR(MOVED_ADDRESS(*p), TAG_PAIR) : 0;
+}
+#endif
+
 /* All other processors are stopped, and we, P, hold heap_lock. */
 static void collect(struct processor *P)
 {
@@ -438,6 +461,9 @@ static void collect(struct processor *P)
     collecting = 0;
     while (helpers) pthread_cond_wait(&stopped, &heap_lock);
     host_values_survive(survivor);
+#ifdef REPLAY
+    replay_collected(new_value);
+#endif
 
     /* Free what was not reached. */
     int dead = 0;                                           /* is the large object we are in? */
@@ -463,10 +489,16 @@ static void collect(struct processor *P)
     if (space < live) space = live;
     blocks_limit = blocks_used + space;
     size_t most = most_alive(), may = may_survive();
-    if (live > most && enough >= most) fatal("out of memory (the limit is TOWER_MEMORY, in MB)");   /* after the last error */
+    if (live > most && enough >= most && MAY_END(live > most_blocks)) fatal(NO_MEMORY);     /* after the last error */
     size_t next = live > most ? most : live > may ? live + (most - live) / 2 : may;
-    if (live > enough) P->exhausted = 1, enough = next;
-    else if (enough > next) enough = next;                  /* some of it has died */
+    if (live > enough) {
+        enough = next;
+#ifdef REPLAY
+        replay_exhausted();
+#else
+        P->exhausted = 1;
+#endif
+    } else if (enough > next) enough = next;                  /* some of it has died */
     /* Collect before everything is full, so that there is an error first; but what is left
     ** must be used, also if that takes a collection for every few blocks. */
     size_t last = enough + (most - enough) / 2;
@@ -612,6 +644,10 @@ int room_for(struct processor *P, size_t words)
 {
     pthread_mutex_lock(&heap_lock);
     int ok = blocks_used + words / BLOCK_WORDS < most_alive();
+#ifdef REPLAY
+    ok = !REPLAYED_CHANCE('m', !ok);
+    if (!ok) replay_end();
+#endif
     if (!ok) blocks_limit = 0, set_reserve(P, HUGE_RESERVE);
     pthread_mutex_unlock(&heap_lock);
     return ok;
@@ -652,5 +688,20 @@ void start_processor(struct processor *P)
     if (blocks_limit > most_alive()) blocks_limit = most_alive();
     pthread_mutex_unlock(&heap_lock);
 }
+
+#ifdef REPLAY
+/* Has the object at p been allocated? */
+int object_exists(word *p)
+{
+    if (!IN_HEAP(p)) return 1;
+    size_t b = BLOCK_OF(p);
+    return (block[b].use == SMALL && !(p >= vm.hp && p < vm.sp && p >= vm.low && p < vm.low + BLOCK_WORDS)) || block[b].use == LARGE;
+}
+
+size_t heap_bytes(void) { return blocks_used * BLOCK_BYTES; }
+
+/* While a debugger looks around, objects shall stay where they are, if possible. */
+void keep_objects_in_place(void) { blocks_limit += ((size_t)1 << 30) / BLOCK_BYTES; }
+#endif
 
 void interrupt(struct processor *P) { set_reserve(P, HUGE_RESERVE); }
