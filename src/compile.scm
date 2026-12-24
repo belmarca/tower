@@ -133,6 +133,7 @@
 
 ;; Warn about variables that nobody defines, and calls with a wrong number of arguments,
 ;; in the file just expanded: these are its items, before the names have been resolved.
+;; Not if the library has not been expanded: the debugger reads the source of a module again.
 (define warned '())                      ; full names; one warning for each is enough
 (define (check-uses items)
   (define values (make-table))
@@ -166,7 +167,7 @@
   (for-each (lambda (u) (note-values! values (unit-items u))) (used-units))
   (for-each (lambda (i) (assignments! (if (eq? (car i) 'define) (caddr i) i)))
             (append items (append-map unit-items (used-units))))
-  (for-each check (reverse global-uses)))
+  (if (> (table-count library-values) 0) (for-each check (reverse global-uses))))
 
 (define (warned? name)                   ; `tower run' may have renamed it: see run.scm
   (any (lambda (w) (or (eq? w name) (eq? (symbol-append 'run: w) name))) warned))

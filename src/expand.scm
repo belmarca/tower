@@ -68,6 +68,7 @@
 (define imports (make-table))            ; name -> its name in the module that defines it
 (define top-forms (make-table))          ; name -> procedure from a top-level form to a list of core forms
 (define (note-macro! name source) #f)    ; called for each macro of the program
+(define (note-definition! name x) #f)    ; and for each definition, for src/debugger.scm
 
 (define (register-macro! name procedure) (table-set! macro-table name procedure))
 
@@ -106,33 +107,58 @@
           (set-symbol-value! alias (if (procedure? helper) (eval-core (link-helpers (helper))) (eval-at-compile-time helper)))))
     alias))
 
+;; ---- Lines ---------------------------------------------------------------------------------
+
+;; Lines are not part of the core language. But if this is set, to a procedure (mark x line
+;; outer e), then e, what x became, is replaced by what that returns, for each pair x. line is
+;; that of x, outer that of the expression around it, or #f. The debugger does so, to run
+;; a procedure line by line (src/debugger.scm), and the profiler.
+(define mark-line #f)
+(define current-line #f)                 ; that of the expression around
+
+(define (expand-marked x env)
+  (let* ((at (assq x source-lines)) (outer current-line) (line (if at (cdr at) outer)))
+    (set! current-line line)
+    (let ((e (expand-form x env)))
+      (set! current-line outer)
+      (if line (mark-line x line outer e) e))))
+
+;; For the profiler (src/profile.scm): (begin (prim %line '"file:line") call), for all calls outside
+;; of the library. That makes no code. It adds the line to the description of the place that
+;; the call returns to. See simplify-marked and lower.
+(define (mark-call x line outer e)
+  (if (and (pair? e) (eq? (car e) 'call) (not (string-prefix? "lib/" source-file)))
+      (list 'begin (list 'prim '%line (list 'quote (string-append source-file ":" (number->string line)))) e)
+      e))
+(define (marked-call? x)
+  (and (pair? x) (eq? (car x) 'begin) (pair? (cadr x)) (eq? (car (cadr x)) 'prim) (eq? (cadr (cadr x)) '%line)))
+(define (without-marks x) (if (marked-call? x) (without-marks (caddr x)) (map-core without-marks x)))
+
 ;; ---- Expressions ------------------------------------------------------------------------
 
 ;; env: ((name . var) ...). A local variable shadows macros and core forms.
 (define (expand x env)
-  (if (pair? x)
-      (let ((outside enclosing))
-        (set! enclosing (cons x outside))
-        (let ((e (expand-form x env)))
-          (set! enclosing outside)
-          e))
-      (expand-form x env)))
-
-(define (expand-form x env)
   (cond ((symbol? x) (expand-name x env))
         ((pair? x)
-         (let ((head (car x)))
-           (if (and (symbol? head) (not (assq head env)))
-               (let ((form (table-ref core-forms head #f)))
-                 (if form
-                     (form x env)
-                     (let ((macro (find-macro head)))
-                       (if macro
-                           (expand (expand-macro macro x) env)
-                           (expand-call x env)))))
-               (expand-call x env))))
+         (let ((outside enclosing))
+           (set! enclosing (cons x outside))
+           (let ((e (if mark-line (expand-marked x env) (expand-form x env))))
+             (set! enclosing outside)
+             e)))
         ((null? x) (syntax-error "() is not an expression, quote it" x))
         (else (list 'quote x))))
+
+(define (expand-form x env)
+  (let ((head (car x)))
+    (if (and (symbol? head) (not (assq head env)))
+        (let ((form (table-ref core-forms head #f)))
+          (if form
+              (form x env)
+              (let ((macro (find-macro head)))
+                (if macro
+                    (expand (expand-macro macro x) env)
+                    (expand-call x env)))))
+        (expand-call x env))))
 
 (define (expand-macro macro x)
   (check-syntax (list? x) x)
@@ -245,10 +271,11 @@
           (else
            (check-syntax (or (null? p) (symbol? p)) source)
            (let* ((names (reverse (if (null? p) names (cons p names))))
-                  (vars (map new-var names)))
-             (list 'lambda name vars (not (null? p))
-                   (expand-body body (append (map cons names vars) env) source)
-                   (cons (source-position source) source)))))))
+                  (vars (map new-var names)) (line current-line))
+             (set! current-line #f)      ; the body starts anew
+             (let ((body (expand-body body (append (map cons names vars) env) source)))
+               (set! current-line line)
+               (list 'lambda name vars (not (null? p)) body (cons (source-position source) source))))))))
 
 ;; "file:line" of a (lambda ...) form, or #f. For one made by `define`, the reader
 ;; knows nothing: then it is the position of the first part it does know.
@@ -371,7 +398,7 @@
       (('define . rest)
        (let ((d (normalize-define form)))
          (if (or (primitive (car d)) (eq? (car d) 'apply)) (table-set! user-globals (car d) #t))
-         (if (not library?) (table-set! macro-helpers (car d) (cadr d)))
+         (if (not library?) (begin (table-set! macro-helpers (car d) (cadr d)) (note-definition! (car d) (cadr d))))
          (list (expand-definition d))))
       (((? symbol? name) . _)
        ;; Not if the program has a procedure of this name.

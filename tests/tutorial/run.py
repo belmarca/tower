@@ -9,8 +9,8 @@ The blocks of the text, by the word after the three quotes:
     scheme NAME       a file, written to a temporary directory where all else runs
     sh                commands after "$ ", each followed by what it prints
     repl              what one sees in the REPL: what follows a prompt is typed, ^C is
-                      control-C. All blocks are one session, up to one with ",q"
-    repl COMMAND      the same with another program that has our prompt
+                      control-C. All blocks are one session, until the program ends
+    repl COMMAND      a new session, with another program that has our prompt
 
 In the expected output, "..." stands for anything: any number of lines, if it is alone
 on its line. Times, and the numbers of the compiler's variables, are not compared."""
@@ -34,6 +34,7 @@ class Session:
             os.chdir(directory)
             os.environ["TERM"] = "dumb"
             os.execvp("sh", ["sh", "-c", "exec " + command])
+        self.ended = False
         self.start = self.read()
 
     def read(self):
@@ -47,7 +48,8 @@ class Session:
             except OSError:
                 data = b""
             text += data.decode(errors="replace").replace("\r\n", "\n")
-            if not data or PROMPT.search(text):
+            self.ended = not data
+            if self.ended or PROMPT.search(text):
                 return text
         raise SystemExit(f"no prompt after {LIMIT} s: {text!r}")
 
@@ -156,14 +158,17 @@ def main():
                 Path(directory, argument).write_text("\n".join(lines) + "\n")
             elif kind == "sh":
                 seen = run_commands(lines, directory, environment)
-            elif kind == "repl" and skip:         # it depends on what failed
+            elif kind == "repl" and skip and not argument:     # it depends on what failed
                 skip = "> ,q" not in lines
                 continue
             elif kind == "repl":
+                skip = False
+                if argument and session:
+                    raise SystemExit(f"line {start}: the session before has not ended")
                 if not session:
                     session = Session(argument or repl, directory)
                 seen = run_session(session, lines)
-                if "> ,q" in lines:
+                if session.ended:
                     session.close()
                     session = None
             else:

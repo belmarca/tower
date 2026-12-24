@@ -3,7 +3,7 @@ error: +: bad argument: five 6
   0 in sum (tests/debug/debug.scm:4)
   1 in sum (tests/debug/debug.scm:4): _ = 4
   2 in mean (tests/debug/debug.scm:5): row = #<row b>
-  3 in report (tests/debug/debug.scm:7): t = b, t = #<procedure print lib/output.scm:N>
+  3 in report (tests/debug/debug.scm:7): _ = b, _ = #<procedure print lib/output.scm:N>
   4 in for-each (lib/base.scm:N): f = #<procedure report tests/debug/debug.scm:7>, l = (#<row b> #<row c>)
   5 in %main
 1>   2 in mean (tests/debug/debug.scm:5): row = #<row b>

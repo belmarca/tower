@@ -38,7 +38,7 @@ done
 
 # ---- The REPL: redefinitions, changed files
 
-cd "$tmp/repl" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//; /^  [0-9]* in .*(src\//d; s/\((lib\/[a-z-]*\.scm\|<procedure lambda src\/[a-z-]*\.scm\):[0-9]*/\1:N/g' >"$tmp/out"
+cd "$tmp/repl" && "$tower" <repl.in 2>&1 | sed -E 's/ in [0-9]* ms$//; /^  [0-9]* in .*\(src\//d; s/((src|lib)\/[a-z0-9\/]*\.scm):[0-9]+/\1:N/g' >"$tmp/out"
 check repl
 
 # ---- The same bytes in another directory, in another order, with other things there

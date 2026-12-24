@@ -84,6 +84,8 @@ exactly the number of arguments shown, and are also first-class values.
     void eof-object              no arguments
     %dynamic  %set-dynamic!      () (v)  one word of dynamic state (error handlers, parameters). Each thread has its
                                  own; call/cc captures it and invoking the continuation restores it. Initially ()
+    %blame!  %note-caller!       (x)  for debuggers, no effect on the program: see lib/eval.scm
+    %line                        (x)  the same: where the call that follows is, see src/expand.scm
 
 `/` on two fixnums gives a fixnum if exact, otherwise a flonum. Division of
 fixnums by zero is an error, and so is `(/ -1152921504606846976 -1)`, an overflow; flonum division follows IEEE.

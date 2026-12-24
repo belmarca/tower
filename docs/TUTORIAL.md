@@ -29,22 +29,20 @@ Type ,help for help.
 > (define (sum l) (if (null? l) 0 (+ (car l) (sum (cdr l)))))
 > (sum '(1 2 3))
 6
-> (define (average l) (let ((s (sum l))) (/ s (length l))))
-> ,compile
-compiled 2 procedures in 307 ms
+> (define (average l)
+    (let ((s (sum l)))
+      (/ s (length l))))
 > (average '(1 2 x 4))
 error: +: bad argument: x 4
-  0 in sum (typed:...)
-  1 in sum (typed:...): _ = 2
-  2 in sum (typed:...): _ = 1
+  0 in sum (typed:...): l = (x 4)
+  1 in sum (typed:...): l = (2 x 4)
+  2 in sum (typed:...): l = (1 2 x 4)
   3 in average (typed:...): l = (1 2 x 4)
 ```
 
 The number in the prompt says that we are *inside* the computation that failed. Its stack is
-still there: the lines after the message are frames, innermost first, with the variables that are
-still needed. `_` is a value that has no name in the program: here the `(car l)` that waits for the
-addition. Expressions typed now can use the variables of a frame, the innermost one or another
-selected with `,f`. `,b` shows the frames again.
+still there: the lines after the message are frames, innermost first, with their variables. Expressions typed
+now can use the variables of a frame, the innermost one or another selected with `,f`. `,b` shows the frames again.
 
 ```repl
 1> ,f 3
@@ -56,10 +54,6 @@ selected with `,f`. `,b` shows the frames again.
 1> ,q
 ```
 
-(`,compile` made machine code of the two procedures: see [section 3](#3-what-the-compiler-makes-of-it).
-Without it, the interpreter runs them, and today it does not show those that fail in their last
-operation, like `sum`.)
-
 `,q` leaves the level. An error signaled by `error` can also be answered: `,return` gives a
 value to the caller of `error`, and the program goes on.
 
@@ -70,8 +64,51 @@ error: I need a number, not x
 42
 ```
 
-Control-C is an error like the others, but one from which one can go on, with `,go`.
-Here is a loop that never ends:
+`,trace` shows the calls of a procedure, and what they return.
+
+```repl
+> ,trace sum
+traced: (sum)
+> (average '(4 5 6))
+(sum (4 5 6))
+| (sum (5 6))
+| | (sum (6))
+| | | (sum ())
+| | | = 0
+| | = 6
+| = 11
+= 15
+5
+> ,untrace
+traced: ()
+```
+
+`,break` stops at them, and so before anything went wrong. From there, `,step` goes to the next call or
+line, `,next` to the next line, and `,go` lets the program run on.
+
+```repl
+> ,break average
+breakpoints: (average)
+> (average '(4 5 6))
+stopped at a call of average
+  0 in average (typed:...): l = (4 5 6)
+1> ,next
+stopped at typed:4: (let ((s ...)) (/ s (length l)))
+  0 in average (typed:...): l = (4 5 6)
+1> ,next
+stopped at typed:5: (/ s (length l))
+  0 in average (typed:...): l = (4 5 6), s = 15
+1> s
+15
+1> ,go
+5
+> ,unbreak
+breakpoints: ()
+```
+
+Procedures typed at the prompt are interpreted. `,compile` makes machine code of them, with gcc
+([section 3](#3-what-the-compiler-makes-of-it)). Control-C is an error like the others, but one from
+which one can go on, with `,go`. Here is a loop that never ends:
 
 ```repl
 > (define (spin i) (spin (+ i 1)))
@@ -116,6 +153,7 @@ There are records, pattern matching, and hash tables that remember the order of 
 #<point x: 3 y: 4>
 > (point-x '(3 4))
 error: point-x: bad argument: (3 4)
+  0 in point-x (typed:...): r = (3 4)
 1> ,q
 > (define (simplify e)
     (match e
@@ -325,6 +363,7 @@ takes.
 > (hypot 3 "4")
 error: hypot: y is not of type double: "4"
   0 in native%host:hypot
+  1 in hypot (typed:...): x = 3, y = "4"
 1> ,q
 > (define-host (count-byte (s bytes) (b uint8)) size
     (c "size_t n = 0;"
@@ -383,10 +422,12 @@ error: >: bad argument: ("cat" . 1) ("the" . 3)
   1 in %merge! (lib/base.scm:...): a = (("the" . 3)), b = (("cat" . 1)), less? = #<procedure lambda words.scm:14>, head = (0), tail = (0)
   2 in take (lib/base.scm:...): rest = (("and" . 2) ("dog" . 1) ("bird" . 1)), n = 5, half = 2
   3 in report (words.scm:12): _ = #<procedure print lib/output.scm:...>
+  4 in %main
 ```
 
 The backtrace is that of optimized machine code: some procedures are inlined, and have
-no frame. `tower debug` starts the REPL instead of ending. It is the one of section 1, so the
+no frame, and only variables that are still needed are there. `_` is a value that has no name in the program:
+here the procedure `print`, which waits for its arguments. `tower debug` starts the REPL instead of ending. It is the one of section 1, so the
 variables of the program can be used:
 
 ```repl tower debug words.scm input
@@ -396,6 +437,7 @@ error: >: bad argument: ("cat" . 1) ("the" . 3)
   1 in %merge! (lib/base.scm:...): a = (("the" . 3)), b = (("cat" . 1)), less? = #<procedure lambda words.scm:14>, head = (0), tail = (0)
   2 in take (lib/base.scm:...): rest = (("and" . 2) ("dog" . 1) ("bird" . 1)), n = 5, half = 2
   3 in report (words.scm:12): _ = #<procedure print lib/output.scm:...>
+  4 in %main
 1> ,q
 ```
 
@@ -412,6 +454,30 @@ $ tower words.scm -c | wc -l    # the C code
 ...
 ```
 
+To stop somewhere before it goes wrong, say so at the start: `-b` with a procedure or a line, `-t` with a
+procedure to trace. Lines are run by the interpreter, and only in the procedure where you ask for them; the rest
+of the program remains compiled.
+
+```repl tower debug -b words.scm:9 -t longest words.scm input
+(longest ("the" "cat" "and" "dog" "bird"))
+stopped at words.scm:9: (car words)
+  0 in longest (words.scm:8): words = ("the" "cat" "and" "dog" "bird")
+1> ,b
+  0 in longest (words.scm:8): words = ("the" "cat" "and" "dog" "bird")
+  1 in report (words.scm:12): _ = #<hash-table entries: #("the" 3 "cat" 1 "and" 2 "dog" 1 ...., _ = 5, _ = #<procedure print lib/output.scm:...>
+  2 in %main
+1> words
+("the" "cat" "and" "dog" "bird")
+1> ,unbreak
+breakpoints: ()
+1> ,go
+= "bird"
+5 words, the longest is bird
+most frequent: the
+```
+
+More of this in [DEBUGGING.md](DEBUGGING.md): advice, stepping, threads, and which calls are not seen.
+
 The profiler looks at the stack at regular intervals, at the next `POLL`. The program is the
 same as without it, and as fast.
 
@@ -426,16 +492,23 @@ same as without it, and as fast.
 $ tower profile slow.scm
 6142234
 
-... ms of processor time, ... collections
+... samples
+
     own    all  procedure
-   72.1%   72.1%  prime? (slow.scm:1)
+   69.1%   69.1%  prime? (slow.scm:1)
 ...
-    1.5%   73.6%  filter (lib/base.scm:...)
+    2.2%   71.3%  filter (lib/base.scm:...)
+...
+
+    own    all  line
+   69.1%   69.1%  slow.scm:1: (define (prime? n) (let loop ((d 2)) (cond ((> (* d d) n)...
+...
+    0.2%   79.2%  slow.scm:2: (define (primes-below n) (filter prime? (iota (- n 2) 2)))
 ...
 ```
 
-`own` is the time in the procedure itself, `all` includes what it calls. The percentages are right, but
-do not trust the total: most Linux kernels let the clock tick every 4 ms, not every one as assumed.
+`own` is the time in the procedure itself, `all` includes what it calls. There are 250 samples
+in a second on many systems, so a program should run for a second or more. `-o stacks` writes them for flame graphs.
 
 ## 8. Modules
 
@@ -468,28 +541,37 @@ A file that says what it exports is a module. Others `use` it, all of it or some
 
 ```sh
 $ tower run rpn.scm 3 4 + 5 '*'
+35
 $ ls .tower
+stack.c
+stack.interface
+stack.o
 ```
 
 `stack.scm` was compiled by itself: next time, only what has changed is compiled again. The interface is
-text, and contains what other modules may inline. `tower -s` makes an executable from the same objects, in a
-fraction of the time that it takes to compile the whole program at once, which `tower` without `-s` does, for the fastest code.
-(The very first `-s` also compiles the library.)
+text, and contains what other modules may inline. `tower -s` makes an executable from the same objects, which takes
+a fraction of the time. Without `-s`, `tower` compiles the whole program at once, for the fastest code. (The very
+first `-s` also compiles the library.)
 
 ```sh
 $ tower -s rpn.scm -o rpn
+...
 $ ./rpn 1 2 -
+-1
 ```
 
 There is no hidden state: the variable `stack-items` of the module is the global variable
 `stack#stack-items`, also in the REPL, whether it is exported or not.
 
-```repl tower
+```repl
+Type ,help for help.
 > (use "stack.scm")
 > (define s (new-stack))
 > (push! s 'something)
 > (stack#stack-items s)
+(something)
 > stack-items
+error: unbound variable: stack-items
 1> ,q
 > ,q
 ```

@@ -136,9 +136,12 @@
 ;; ---- Operations --------------------------------------------------------------------------------
 
 (define this-info "")                    ; C expression for the description of this procedure
+(define this-description #f)             ; the same, as data
+(define next-call-line #f)               ; what %line said, or #f
+(define blamed "")                       ; the same, or what %blame! put in its place
 
 (define (trap-c op a b)
-  (string-append "TRAP(" this-info ", " op ", " a ", " b ")"))
+  (string-append "TRAP(" blamed ", " op ", " a ", " b ")"))
 
 ;; Fixed templates: $1 $2 $3 are the operands as words, #1 #2 as doubles.
 (define op-templates
@@ -197,6 +200,7 @@
         (%thread w #f "vm.thread") (%set-thread! n #f "__atomic_store_n(&vm.thread, $1, __ATOMIC_RELAXED)")
         (%record-cas! t #f "RECORD_CAS($1, UNFIX($2), $3, $4)")
         (%dynamic w #f "vm.dynamic") (%set-dynamic! n #f "vm.dynamic = $1")
+        (%note-caller! n #f "NOTE_CALLER($1)")
         (cell-ref w #f "CELL_VALUE($1)") (cell-set! n #f "STORE(CELL_VALUE($1), $2)")
         (self w #f "self")))
     t))
@@ -373,8 +377,9 @@
 (define inline-labels '())               ; ((label . used?) ...): C labels in the current function
 
 (define debug-entries '())               ; rows of code_table: (name info saved)
-(define (add-debug-entry! name vars)
-  (set! debug-entries (cons (list name this-info (word-c (image-constant! c-image (map name-for-people vars)))) debug-entries)))
+(define (add-debug-entry! name vars line)
+  (define info (if line (word-c (image-constant! c-image (vector-append this-description (vector line)))) this-info))
+  (set! debug-entries (cons (list name info (word-c (image-constant! c-image (map name-for-people vars)))) debug-entries)))
 
 (define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
 
@@ -436,6 +441,7 @@
                  (case (car s)
                    ((cons cell) 2)
                    ((closure vector %record) (length s))
+                   ((%note-caller!) 2)
                    (else (if (op-flag? (car s) 'alloc) (result) 0)))))))
 
 ;; A flonum held as a C double becomes a word again where it is stored or
@@ -488,17 +494,18 @@
           ((name kind vars body)
            (set! declarations (cons name declarations))
            (emit "\nSEGMENT(" name ") {\n")
+           (set! blamed this-info)
            (case kind
              ((entry tested-entry)
               (enter-with vars)
               (let ((cost (segment-cost body)))
                 (set-extra-space! cost)
-                (if (or (> cost 0) (eq? kind 'tested-entry)) (emit-entry-poll name vars)))
+                (if (or (> cost 0) (eq? kind 'tested-entry)) (emit-entry-poll name vars #f)))
               (emit-tail body))
              ((loop)                     ; body: (label params . code)
               (enter-with vars)
               (set-extra-space! (segment-cost (cddr body)))
-              (emit-entry-poll name vars)
+              (emit-entry-poll name vars (label-line (car body)))
               (emit-loop-body (car body) (cadr body) (cddr body)))
              ((return)                   ; vars: (result . saved)
               (if (car vars)
@@ -520,8 +527,8 @@
 
 ;; If the test fails, the variables are saved in a frame (rt_retry in control.c):
 ;; name them, for debuggers.
-(define (emit-entry-poll name vars)
-  (add-debug-entry! name vars)
+(define (emit-entry-poll name vars line)
+  (add-debug-entry! name vars line)
   (if (= extra-space 0)
       (emit "    POLL(" name ", " (length vars) ");\n")
       (emit "    POLL_MORE(" name ", " (length vars) ", " extra-space ");\n")))
@@ -549,7 +556,16 @@
 (define (emit-tail t)
   (case (car t)
     ((let) (emit-op (cadr t) (caddr t)) (emit-tail (cadddr t)))
-    ((do) (emit-op #f (cadr t)) (emit-tail (caddr t)))
+    ((do)
+     (cond ((eq? (car (cadr t)) '%blame!)  ; until the end of the segment, or of this branch
+            (let ((before blamed))
+              (set! blamed (atom-c (cadr (cadr t))))
+              (emit-tail (caddr t))
+              (set! blamed before)))
+           ((eq? (car (cadr t)) '%line)
+            (let ((where (cadr (cadr t)))) (set! next-call-line (and (constant? where) (cadr where))))
+            (emit-tail (caddr t)))
+           (else (emit-op #f (cadr t)) (emit-tail (caddr t)))))
     ((return) (emit "    RETURN(" (atom-c (cadr t)) ");\n"))
     ((if)
      (let ((c (condition-c (cadr t))))
@@ -649,8 +665,9 @@
     (if (not known)
         (begin
           (set! return-points (cons (cons t back) return-points))
-          (add-debug-entry! back live)
+          (add-debug-entry! back live next-call-line)
           (request-segment! back 'return (cons (cadr t) live) (list-ref t 4))))
+    (set! next-call-line #f)
     (let ((values (map atom-c live)))    ; flonums may be boxed: before moving sp
       (emit "    FRAME(" (length live) ", " back ");")
       (let loop ((l values) (i 1))
@@ -682,10 +699,10 @@
     ((_ label params rest? nfree body info)
      (let ((name (procedure-name label)))
        (set! this-procedure name)
-       (set! this-info (word-c (image-constant! c-image
-                                 (vector (or (car info) 'lambda) (cadr info) (caddr info)
-                                         (car (cadddr info))      ; position
-                                         (and include-source? (cdr (cadddr info)))))))
+       (set! this-description (vector (or (car info) 'lambda) (cadr info) (caddr info)
+                                      (car (cadddr info))         ; position
+                                      (and include-source? (cdr (cadddr info)))))
+       (set! this-info (word-c (image-constant! c-image this-description)))
        (set! return-points '())
        (set! label-segments '())
        (set! label-code '())

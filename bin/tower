@@ -12,8 +12,10 @@
 #     tower run prog.scm arg ...    compile and run at once, without an executable;
 #                                   for scripts: #!/usr/bin/env -S tower run
 #     tower debug prog.scm arg ...  the same, but an error starts the REPL, inside of
-#                                   the failed computation
-#     tower profile prog.scm arg... the same, and show where the time goes
+#                                   the failed computation. Before prog.scm: -b name or
+#                                   -b prog.scm:12 to stop there, -t name to show all calls
+#     tower profile prog.scm arg... the same, and show where the time goes, by procedure and
+#                                   line; with -o file: write stacks, for flame graphs
 #     tower                         read, evaluate, print
 #
 # Options for the C compiler, for programs using host code (docs/HOST.md), are
@@ -40,12 +42,20 @@ case $1 in
     -h|--help) sed -n '/^set -e/q; 2,$s/^# \{0,1\}//p' "$0"; exit ;;
     run|debug|profile)
         command=--$1; shift
-        case $1 in
+        program= previous=              # after options that all have an argument
+        for word; do
+            case $previous in -?) previous=; continue ;; esac
+            case $command$word in
+                --debug-[bt]|--profile-o) previous=$word ;;
+                *) program=$word; break ;;
+            esac
+        done
+        case $program in
             '') fail "usage: tower ${command#--} prog.scm argument ..." ;;
-            -*) fail "unknown option $1; usage: tower ${command#--} prog.scm argument ..." ;;
+            -*) fail "unknown option $program (tower --help shows them all)" ;;
         esac
-        check_input "$1"
-        ! is_r7rs "$1" || compiler=$root/build/tower-r7rs
+        check_input "$program"
+        ! is_r7rs "$program" || compiler=$root/build/tower-r7rs
         check_built
         exec "$compiler" --library "$root/lib/" "$command" "$@" ;;
 esac

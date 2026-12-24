@@ -53,7 +53,9 @@
 ;; Modules are loaded only once, unless they have changed: ((path . hash of the interface file) ...)
 (define loaded-units '())
 (define (unit-version u) (cons (unit-path u) (content-hash (read-file (module-file (unit-path u) ".interface")))))
-(define (units-to-load units) (filter (lambda (u) (not (member (unit-version u) loaded-units))) units))
+(define program-units '())               ; names of those that are part of the program, for the debugger
+(define (units-to-load units)
+  (filter (lambda (u) (not (or (memq (unit-name u) program-units) (member (unit-version u) loaded-units)))) units))
 
 ;; The same, but return a list of procedures that run them.
 (define (native-code program needed)
@@ -118,6 +120,7 @@
     (or-exit report
       (lambda ()
         (let ((library (expand-library)))
+          (set! mark-line mark-call)     ; for the profiler
           (set! library-names (cons macro-table user-globals))
           (start-unit! path)
           (let* ((unit (parameterize ((units-in-progress (cons path waiting))) (compile-unit path)))
@@ -169,15 +172,23 @@
 
 ;; ---- tower run program.scm argument ... -----------------------------------------------------
 
-;; Names that the program defines and the library uses too get a prefix, in the
-;; program. Here we cannot do it the other way around, as `separate-names' does: the
-;; library is already there. Names starting with % belong to the system, and are replaced.
+;; What the program defines gets another name if the library has it too (see global-of in
+;; modules.scm). Here we cannot do it the other way around, as `separate-names' does: the
+;; library is already there.
+;;
+;; For the debugger, the modules are not compiled separately: all is one program from source, so
+;; that its calls can be open (see open-calls?) and all sources are known.
+(define from-source? #f)
 (define (compile-program path)
-  (set! unit-of-file unit-from-interface)
-  (let* ((library (expand-library)) (program (expand-main path))
-         (theirs (append (defined-names library) (map car runtime-procedures))))
-    (compile-module (append library (append-map unit-items (used-units)))
-                    (then-exit (rename-globals program (shared-names theirs program) "run:")))))
+  (if (not from-source?) (set! unit-of-file unit-from-interface))
+  (let ((library (expand-library)))
+    (set! names-taken (append (defined-names library) (map car runtime-procedures)))
+    (let* ((program (expand-main path)) (units (used-units)) (modules (append-map unit-items units)))
+      (cond (from-source?
+             (set! program-units (map unit-name units))
+             (set! unit-of-file unit-from-interface)     ; for those that are used later
+             (compile-module library (then-exit (append modules program))))
+            (else (compile-module (append library modules) (then-exit program)))))))
 
 (define (on-start) #f)                  ; called when the program is compiled and loaded
 
