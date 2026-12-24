@@ -73,8 +73,8 @@
       (substring path (string-length this-directory) (string-length path))
       path))
 
-(define (note-source! path)
-  (if this-unit (set! sources (cons (cons (path-in-module path) (content-hash (read-file path))) sources))))
+(define (note-source! path text)
+  (if this-unit (set! sources (cons (cons (path-in-module path) (content-hash text)) sources))))
 
 ;; FNV-1a, with 61 bits.
 (define (content-hash s)
@@ -180,10 +180,6 @@
         (let ((unit (parameterize ((units-in-progress (cons path above))) (unit-of-file path form))))
           (table-set! known-units path unit)
           unit))))
-
-(define (file-exists? path)
-  (let ((fd (%open path 0)))
-    (and (>= fd 0) (begin (%close fd) #t))))
 
 ;; The file as seen from the directory, without any "x/../" and "./".
 (define (path-from directory file)

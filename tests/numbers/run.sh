@@ -40,6 +40,10 @@ diff "$here/repl.expected" "$tmp/repl" || fail REPL
 # Without the form there are no such numbers; and it must come first.
 printf '(print (quote 1/2)) (print (symbol? (quote 1/2)))' >"$tmp/core.scm"
 [ "$("$root/bin/tower" run "$tmp/core.scm" | tr '\n' ' ')" = "1/2 #t " ] || fail "1/2 in a program without exact numbers"
+# A module without them can call, by itself or inlined, what the library with them replaces.
+mkdir "$tmp/hooks"; echo '(export same?) (define (same? a b) (%same-number? a b))' >"$tmp/hooks/m.scm"
+echo '(exact-numbers) (use "m.scm") (print (same? 1/2 1/2) (same? 1/2 1/3))' >"$tmp/hooks/main.scm"
+[ "$("$root/bin/tower" run "$tmp/hooks/main.scm" 2>&1)" = "#t#f" ] || fail "a module without exact numbers in a program with them"
 printf '(define x 1)\n(exact-numbers)\n' >"$tmp/late.scm"
 "$root/bin/tower" -c "$tmp/late.scm" -o "$tmp/late.c" 2>&1 | grep -q "must be the first form" || fail "(exact-numbers) in the middle"
 # Warnings know the names that the form brings, and their arguments; without it, they are unbound.

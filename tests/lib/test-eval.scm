@@ -132,7 +132,7 @@
 ;; All operations of the compiler that programs can write must be known to the evaluator.
 (include "../../src/prims.scm")
 (check (filter (lambda (name)
-                 (not (or (char=? (string-ref (symbol->string name) 0) #\%) (eq? name 'vector) (table-ref %primitives name #f))))
+                 (not (or (char=? (string-ref (symbol->string name) 0) #\%) (eq? name 'vector) (%primitive-generator name))))
                (map car primitive-list))
        '())
 

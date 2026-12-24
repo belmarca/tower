@@ -42,7 +42,7 @@ Type ,help for help.
 > > > 42
 > error: typed:48: library not found: (no such library)
 1> > error: unbound variable: main:undefined-thing
-1> > error: cannot open file: "no-such-file.scm"
+1> > error: cannot open file: "no-such-file.scm" (No such file or directory)
 1> > compiled 8 procedures
 > 6
 > note: other compiled procedures may still use the old main:sum; ,compile again to update them

@@ -77,8 +77,11 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Generational GC: works and is measured, not merged (question 9). Marking old objects in place, against the longest pauses: a plan
       with measurements says no: short pauses make other programs 10 to 15% slower, and the memory cannot be promised
       (branch `generations`, docs/GENERATIONS.md and docs/MARKING.md there)
-- [ ] **Defect:** after one out-of-memory error the next exhaustion can end the program with `fatal` instead of an error, depending on
-      `TOWER_MEMORY` (seen with 600). Branch `memory-limit`.
+- [ ] **Defects of separate compilation** (`tower -s`), all needed before it is the default; being repaired on branch `fast-cycle`: a
+      changed C header is not noticed; two compilers in one directory can leave the object of one with the interface of the other;
+      `-I.` with a relative path fails.
+- [x] A file saved while `tower -s` compiles it is no longer taken for up to date.
+- [x] Memory that ends again after an error is an error again, at every limit, and near the end a program gets slower only within bounds.
 - [x] Allocate more before the first collections when much is alive (`MINIMUM_BLOCKS`): half of the gain, for one number (branch `nursery`)
 - [x] Partial evaluation: compilers from interpreters (docs/SPECIALIZE.md)
 - [ ] ... of interpreters in a module compiled separately; in R7RS programs
@@ -135,10 +138,11 @@ Nothing waits for these; each says what is the case until you decide.
 10. **The low level** (LOWLEVEL.md): it is a feature for all programs, though a mistake in it can corrupt memory, as only host code could
    before. The seed does not know it, so the compiler cannot use it for itself (some 100 lines of C would change that). The
    collector stays in C. Agreed?
-11. **Flonum fields** (FLONUMS.md, on branch `calls`): `(define-record body (flonum x y z))` would store these fields as raw doubles; storing
-   anything else there is an error. The word is optional, and without it nothing changes. Measured with C changed by hand on a busy machine:
-   nbody from 7.9 to 2.9 times C. nbody as it is written gains nothing, as nothing is inferred. It is being built on branch
-   `raw-fields` and not merged before you decide. Is such an optional word welcome in the language?
+11. **Flonum fields** (docs/FLONUMS.md on branch `raw-fields`): `(define-record body (flonum x y z))` stores these fields as raw doubles;
+   storing anything else there is an error. The word is optional, and without it nothing changes. It is built and works: on a busy
+   machine nbody went from 7.9 to 3.0 times C with this word as the only difference in the program (`bench/nbody-flonum.scm`), and
+   from 6234 to 2344 instructions for a step. One word more for each such record. nbody as it is written gains nothing, as nothing is
+   inferred. It is not merged before you decide. Is such an optional word welcome in the language?
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.
