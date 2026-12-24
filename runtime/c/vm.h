@@ -40,7 +40,7 @@
 #define MAX_ARGS       255
 
 struct processor {
-    word reserve;               /* see SPACE_OK */
+    word reserve;               /* see SPACE_FOR */
     word argc;                  /* arguments passed to a procedure called through its closure */
     word dynamic;               /* dynamic state of the current thread */
     word more[MAX_ARGS];        /* arguments 4, 5... */
@@ -53,6 +53,9 @@ struct processor {
     int  id;
     int  preempt;               /* set by the ticker: let another thread run */
     int  leaving;               /* `thread` may already be running elsewhere: see rt_suspend */
+#ifdef CHECK_HEAP
+    word untouched;             /* see CHECK_SPACE */
+#endif
 };
 
 
@@ -115,7 +118,7 @@ typedef CONVENTION word (*segment)(REGISTERS);
 /* ---- Frames --------------------------------------------------------------- */
 
 /* A frame: the address to return to at sp[0], then n saved words. */
-#define FRAME(n, back)   (sp -= (n) + 1, sp[0] = CODE(back))
+#define FRAME(n, back)   (sp -= (n) + 1, CHECK_SPACE(), sp[0] = CODE(back))
 #define SAVED(i)         (sp[i])                         /* i from 1 */
 #define POP_FRAME(n)     (sp += (n) + 1)
 
@@ -123,39 +126,58 @@ typedef CONVENTION word (*segment)(REGISTERS);
 /* ---- Space and interrupts ---------------------------------------------------- */
 
 /*
-** Heap and stack grow toward each other. This test, done on entry by every
-** segment that allocates or pushes, and by every loop, makes sure there are
-** RESERVE words between them. One test catches four things: the heap is full,
-** the stack is full, the time slice of this green thread is over, another
-** processor wants to collect garbage. In the last two cases, someone has set
-** vm.reserve to a huge value.
+** Heap and stack grow toward each other. A test makes sure there are RESERVE
+** words between them. It catches four things: the heap is full, the stack is
+** full, the time slice of this green thread is over, another processor wants
+** to collect garbage. In the last two cases, someone has set vm.reserve to a
+** huge value.
+**
+** The rule: a segment tests on entry if it allocates, pushes a frame, makes a
+** tail call or has a rest parameter; a loop tests each time around. In this way
+** only a bounded amount of work and space lies between two tests. What fits in
+** the reserve: 250 words for the segment (more must be asked for: `words`
+** below), then 510 for the rest list of the procedure it calls, or 259 for the
+** frame of rt_retry. With -DCHECK_HEAP, everything that takes space verifies
+** that the last test allowed for it: see CHECK_SPACE.
 */
 #define RESERVE        1024                                /* words */
 #define RESERVE_BYTES  ((word)RESERVE * sizeof(word))
 
 #define SPACE_LEFT     ((word)((char *)sp - (char *)hp))
-#define SPACE_OK       LIKELY((sword)SPACE_LEFT >= (sword)__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED))
+#define ENOUGH(words)  LIKELY((sword)SPACE_LEFT >= (sword)(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) \
+                                                          + (words) * sizeof(word)))
 
-DECLARE(rt_retry);              /* in runtime.c: do what is needed, then start `segment` again... */
+#ifdef CHECK_HEAP
+/* What the last test found beyond what it guarantees must stay untouched. */
+# define SPACE_FOR(words)  (ENOUGH(words) && (vm.untouched = SPACE_LEFT - RESERVE_BYTES - (words) * sizeof(word), 1))
+# define CHECK_SPACE()     ((sword)SPACE_LEFT < (sword)vm.untouched ? space_error(__func__) : (void)0)
+_Noreturn void space_error(const char *segment);
+#else
+# define SPACE_FOR(words)  ENOUGH(words)
+# define CHECK_SPACE()     ((void)0)
+#endif
+
+DECLARE(rt_retry);              /* in control.c: do what is needed, then start `segment` again... */
 DECLARE(rt_retry_return);       /* ... or return a1 again */
 
-#define POLL(name, n)                                                     \
-    do {                                                                  \
-        if (!SPACE_OK) {                                                  \
-            vm.retry_segment = (word)(uintptr_t)(name);                   \
-            vm.retry_count = (n);                                         \
-            FORWARD(rt_retry);                                            \
-        }                                                                 \
-    } while (0)
-#define POLL_RETURN()  do { if (!SPACE_OK) FORWARD(rt_retry_return); } while (0)
-
-/* For the rare segment that may allocate more than the reserve allows for. */
+/* The test on entry to segment `name`, which has n arguments. `words` is what
+** it needs beyond the reserve: usually 0. */
 #define POLL_MORE(name, n, words)                                         \
     do {                                                                  \
-        if (UNLIKELY(SPACE_LEFT < RESERVE_BYTES + (words) * sizeof(word))) { \
+        if (!SPACE_FOR(words)) {                                          \
             vm.retry_segment = (word)(uintptr_t)(name);                   \
             vm.retry_count = (n) | (word)(words) << 8;                    \
             FORWARD(rt_retry);                                            \
+        }                                                                 \
+    } while (0)
+#define POLL(name, n)  POLL_MORE(name, n, 0)
+
+/* The same for a segment that is returned to. */
+#define POLL_RETURN(words)                                                \
+    do {                                                                  \
+        if (!SPACE_FOR(words)) {                                          \
+            vm.retry_count = (word)(words) << 8;                          \
+            FORWARD(rt_retry_return);                                     \
         }                                                                 \
     } while (0)
 
@@ -207,10 +229,10 @@ DECLARE(rt_after_trap);
 
 /* Space has been checked. The new object is at hp until hp moves. */
 #define CONS(x, a, d) \
-    (hp[0] = (a), hp[1] = (d), x = TAG_PTR(hp, TAG_PAIR), hp += 2)
+    (hp[0] = (a), hp[1] = (d), x = TAG_PTR(hp, TAG_PAIR), hp += 2, CHECK_SPACE())
 
 #define OBJECT(x, kind, n)   /* the caller fills hp[-n]...hp[-1] */       \
-    (hp[0] = HEADER(kind, n), x = TAG_PTR(hp, TAG_OBJECT), hp += (n) + 1)
+    (hp[0] = HEADER(kind, n), x = TAG_PTR(hp, TAG_OBJECT), hp += (n) + 1, CHECK_SPACE())
 #define INIT(n, i, v)        (hp[(i) - (n)] = (v))                      /* field i, from 0, of the last object */
 
 /* A double as a value. It is boxed only if its exponent is extreme. */
@@ -222,6 +244,7 @@ DECLARE(rt_after_trap);
             memcpy(hp + 1, &d_, 8);                                       \
             w_ = TAG_PTR(hp, TAG_OBJECT);                                 \
             hp += 2;                                                      \
+            CHECK_SPACE();                                                \
         }                                                                 \
         w_; })
 

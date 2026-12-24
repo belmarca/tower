@@ -327,28 +327,42 @@
 
 (define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
 
-;; Words a segment may allocate, at most, and whether it pushes a frame.
-(define (allocation s)
-  (cond ((atom? s) 0)
-        (else (case (car s)
-                ((cons cell) 2)
-                ((closure) (length s))
-                ((vector %record) (length s))
-                (else (if (op-flag? (car s) 'alloc) 2 0))))))
-(define (segment-cost t)                 ; words, or more than any limit if a frame is pushed
+;; Space: at most how many words does a segment take, on the heap and on the
+;; stack? If that is 0 it needs no space test. A tail call counts too, although
+;; it takes nothing: there must be a test in every cycle of calls, or other
+;; threads could wait forever.
+(define (segment-cost t)
   (case (car t)
-    ((let) (+ (allocation (caddr t)) (segment-cost (cadddr t))))
-    ((do) (+ (allocation (cadr t)) (segment-cost (caddr t))))
-    ((call) (+ 1 (length (list-ref t 5))))
-    ((if) (+ 0 (max (segment-cost (caddr t)) (segment-cost (cadddr t)))))
+    ((let) (+ (operation-cost (caddr t)) (segment-cost (cadddr t))))
+    ((do) (+ (operation-cost (cadr t)) (segment-cost (caddr t))))
+    ((call) (+ 1 (length (list-ref t 5)) (boxes (caddr t)) (boxes (cadddr t)) (boxes (list-ref t 5))))
+    ((tail) (+ 1 (boxes (cadr t)) (boxes (caddr t))))
+    ((return) (boxes (cdr t)))
+    ((goto) (+ (boxes (cddr t)) (boxes (label-info (cadr t)))))
+    ((if) (+ (operation-cost (cadr t)) (max (segment-cost (caddr t)) (segment-cost (cadddr t)))))
     ((join) (+ (segment-cost (cadddr t)) (segment-cost (list-ref t 4))))
-    ((loop) (segment-cost (list-ref t 4)))
+    ((loop) (+ (boxes (cadddr t)) (boxes (caddr t)) (boxes (label-info (cadr t))) (segment-cost (list-ref t 4))))
     (else 0)))
 
-(define (emit-poll cost poll poll-more)
-  (cond ((= cost 0) #f)
-        ((< cost 400) (emit "    " poll ";\n"))
-        (else (emit "    " poll-more ";\n"))))
+(define (operation-cost s)
+  (if (atom? s) (boxes (list s))
+      (let ((op (car s)))
+        (+ (case op
+             ((cell) 2)
+             ((closure vector %record) (length s))
+             (else (if (op-flag? op 'alloc) 2 0)))
+           (if (string-prefix? "%fl" (symbol->string op)) 0 (boxes (cdr s)))))))
+
+;; A flonum held as a C double becomes a word again where it is stored or
+;; passed. If its exponent is extreme, this takes a box: 2 words.
+(define (boxes atoms)
+  (fold-left (lambda (n a) (if (and (var? a) (flonum-var? a)) (+ n 2) n)) 0 atoms))
+
+;; What the space tests of the current segment must ask for. All of them, also
+;; those of loops, use the total: any code of the segment may come next.
+(define extra-space 0)
+(define free-space 250)                  ; needs no asking: see RESERVE in vm.h
+(define (set-extra-space! cost) (set! extra-space (if (<= cost free-space) 0 cost)))
 
 (define (enter-with vars)                ; variables arrive in argument registers
   (let loop ((l vars) (i 1))
@@ -378,22 +392,23 @@
            (set! declarations (cons name declarations))
            (emit "\nSEGMENT(" name ") {\n")
            (case kind
-             ((entry)
+             ((entry entry-with-rest)
               (enter-with vars)
-              (let ((cost (segment-cost body))
-                    (args (string-append "(" name ", " (number->string (length vars)))))
-                (emit-poll cost (string-append "POLL" args ")")
-                           (string-append "POLL_MORE" args ", " (number->string cost) ")")))
+              (let ((cost (segment-cost body)))
+                (set-extra-space! cost)
+                (if (or (> cost 0) (eq? kind 'entry-with-rest)) (emit-entry-poll name vars)))
               (emit-tail body))
              ((loop)                     ; body: (label params . code)
               (enter-with vars)
-              (emit "    POLL(" name ", " (length vars) ");\n")
+              (set-extra-space! (segment-cost (cddr body)))
+              (emit-entry-poll name vars)
               (emit-loop-body (car body) (cadr body) (cddr body)))
              ((return)                   ; vars: (result . saved)
               (if (car vars)
                   (emit "    " (declare-c (car vars)) " = " (if (flonum-var? (car vars)) "flonum_value(a1)" "a1") ";\n"))
               (let ((cost (segment-cost body)))
-                (emit-poll cost "POLL_RETURN()" "POLL_RETURN()"))
+                (set-extra-space! cost)
+                (if (> cost 0) (emit "    POLL_RETURN(" extra-space ");\n")))
               (let loop ((l (cdr vars)) (i 1))
                 (if (pair? l)
                     (begin (emit "    " (declare-c (car l)) " = "
@@ -403,6 +418,11 @@
               (emit-tail body)))
            (emit "}\n")))
         (generate-segments!))))
+
+(define (emit-entry-poll name vars)
+  (if (= extra-space 0)
+      (emit "    POLL(" name ", " (length vars) ");\n")
+      (emit "    POLL_MORE(" name ", " (length vars) ", " extra-space ");\n")))
 
 (define (request-segment! name kind vars body)
   (set! pending (append pending (list (list name kind vars body)))))
@@ -470,7 +490,7 @@
   (let ((entry (cons l #f)))
     (set! inline-labels (cons entry inline-labels))
     ;; To let others run, leave this function and start again in the loop's own.
-    (emit "  " (label-c l) ":\n    if (!SPACE_OK) {\n")
+    (emit "  " (label-c l) ":\n    if (!SPACE_FOR(" extra-space ")) {\n")
     (jump-to-label-segment l params)
     (emit "    }\n    {\n")
     (emit-tail body)
@@ -566,7 +586,7 @@
        (set! debug-entries (cons (list (string-append name "_checked") this-info "FALSE") debug-entries))
        (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
        (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n")
-       (request-segment! name 'entry params (annotate-live body))
+       (request-segment! name (if rest? 'entry-with-rest 'entry) params (annotate-live body))
        (generate-segments!)))))
 
 (define (comment-text label params)
