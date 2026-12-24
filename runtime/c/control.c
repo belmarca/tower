@@ -31,7 +31,7 @@ SEGMENT(rt_retry)
     LOAD_REGISTERS();
     if (__atomic_load_n(&vm.preempt, __ATOMIC_RELAXED) && vm.thread != FALSE && !vm.leaving) {
         __atomic_store_n(&vm.preempt, 0, __ATOMIC_RELAXED);
-        FORWARD(rt_yield);                                  /* our time is over */
+        JUMP0(rt_yield, NOTHING);                           /* our time is over; `self` may have moved */
     }
     RETURN(VOID);
 }
@@ -58,22 +58,24 @@ SEGMENT(rt_return_again)
 
 SEGMENT(rt_retry_return)
 {
+    size_t words = vm.retry_count >> 8;
     FRAME(1, rt_return_again);
     SAVED(1) = a1;
     SAVE_REGISTERS();
-    enter_runtime(&vm, 0);
+    enter_runtime(&vm, words);
     LOAD_REGISTERS();
     RETURN(VOID);
 }
 
-/* The space test comes again after the runtime made room, so arguments of a
-** procedure with a rest parameter are collected only once there is space. */
+/* Arguments of a procedure with a rest parameter. There is no test here: this
+** fits in the reserve, and `s` begins with a test, which makes room for the
+** next time. */
 SEGMENT(rt_collect_rest)
 {
     size_t n = vm.retry_count, argc = vm.argc;
     word r[REGISTER_ARGS] = { a1, a2, a3 }, rest = NIL;
     segment s = (segment)(uintptr_t)vm.retry_segment;
-    for (size_t i = argc; i > n; i--)                       /* at most 255 pairs: within the reserve */
+    for (size_t i = argc; i > n; i--)                       /* at most 255 pairs */
         CONS(rest, i <= REGISTER_ARGS ? r[i - 1] : MORE(i), rest);
     *(n < REGISTER_ARGS ? &r[n] : &MORE(n + 1)) = rest;
     JUMP3(s, self, r[0], r[1], r[2]);
@@ -86,6 +88,14 @@ SEGMENT(rt_wrong_arguments)
 {
     TRAP(self, intern("arity", 5, &vm), self, FIX(vm.argc));
 }
+
+#ifdef CHECK_HEAP
+_Noreturn void space_error(const char *segment)
+{
+    fprintf(stderr, "%s: takes more space than the last test allowed for\n", segment);
+    abort();
+}
+#endif
 
 /* The library's %trap does not return. This frame is there for backtraces. */
 SEGMENT(rt_after_trap)
@@ -110,11 +120,10 @@ SEGMENT(rt_after_trap)
 */
 void push_underflow(struct processor *P, word continuation, size_t offset)
 {
-    word *sp = P->sp;
-    FRAME(2, rt_underflow);
+    word *sp = P->sp -= UNDERFLOW_WORDS;
+    sp[0] = CODE(rt_underflow);
     SAVED(1) = continuation;
     SAVED(2) = FIX(offset);
-    P->sp = sp;
 }
 
 SEGMENT(rt_underflow)

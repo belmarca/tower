@@ -1,4 +1,7 @@
 ;; Programs that were once compiled wrongly. Each check prints nothing if good.
+;; The seed can run this file too, and must agree.
+
+(include "../../lib/all.scm")
 
 (define failures 0)
 (define (check name got wanted)
@@ -51,6 +54,57 @@
 (define (name-of x) (if (cat? x) (cat-name x) (dog-name x)))
 (check 'record-types (list (name-of (make-cat 'tom)) (name-of (make-dog 'rex))) '(tom rex))
 (check 'wrong-record (trapped (lambda () (name-of (vector 1 2)))) 'trapped)
+
+;; Space tests. Each of these used more than the last test had made sure of. With
+;; -DCHECK_HEAP that is an error each time, not only where memory runs out.
+
+;; ... in a procedure that allocates nothing but its rest list
+(define (dig . l) (if (pair? (car l)) (apply dig (car l)) (car l)))
+(define (nest n l) (if (= n 0) l (nest (- n 1) (list l))))
+(check 'rest-lists (dig (nest 100000 'bottom)) 'bottom)
+
+;; ... in the body of a loop, and after a call
+(define-macro (large-vector x) (cons 'vector (map (lambda (i) (if (even? i) x i)) (iota 1400))))
+(define (in-loop n)
+  (let loop ((i 0) (sum 0))
+    (if (= i n) sum
+        (let ((v (large-vector i))) (loop (+ i 1) (+ sum (vector-ref v (remainder i 1400))))))))
+(check 'large-loop-body (in-loop 2000) 1579000)
+(define (slow-identity x) (if (> x 1000000) (slow-identity (- x 1)) x))
+(define (after-call x) (let ((x (slow-identity x))) (vector-ref (large-vector x) 1398)))
+(check 'large-after-call
+       (let loop ((i 0) (sum 0)) (if (= i 2000) sum (loop (+ i 1) (+ sum (after-call i)))))
+       1999000)
+
+;; ... for the boxes of flonums with extreme exponents
+(define three (vector 0 0 0))
+(define (box-while-returning n x)
+  (if (= n 0) 0
+      (let ((y (* x 1e-100)))
+        (box-while-returning (- n 1) x)
+        (vector-set! three 0 y) (vector-set! three 1 y) (vector-set! three 2 y)
+        y)))
+(for-each (lambda (n) (check 'boxed-flonums (box-while-returning n 1.) 1e-100)) (iota 200 5000))
+;; Procedures specialized for a procedure they are given, and recursion made a loop.
+(define (count-if ok? l n) (if (null? l) n (count-if ok? (cdr l) (if (ok? (car l)) (+ n 1) n))))
+(check 'specialized-loop (let ((k 3)) (count-if (lambda (x) (< x k)) '(1 2 3 4 1) 0)) 3)
+(define (transform f l) (if (null? l) '() (cons (f (car l)) (transform f (cdr l)))))
+(check 'specialized-twice (list (transform (lambda (x) (* x x)) '(1 2 3)) (transform car '((a) (b)))) '((1 4 9) (a b)))
+(check 'nested (transform (lambda (l) (transform (lambda (x) (+ x (length l))) l)) '((1) (2 3))) '((2) (4 5)))
+(define (alternate f g l) (if (null? l) '() (cons (f (car l)) (alternate g f (cdr l)))))   ; f changes
+(check 'changing-parameter (alternate - (lambda (x) (* x 10)) '(1 2 3)) '(-1 20 -3))
+(define trace '())
+(define (note x) (set! trace (cons x trace)) x)
+(check 'map-order (begin (map (lambda (x y) (+ x y)) (list (note 1) (note 2)) (list (note 3) (note 4))) (reverse trace)) '(1 2 3 4))
+(check 'several-lists (map cons '(1 2) '(3 4)) '((1 . 3) (2 . 4)))
+(define (escaping f n) (if (= n 0) (list f) (escaping f (- n 1))))
+(check 'procedure-kept ((car (escaping (lambda (x) (+ x 1)) 2)) 1) 2)
+(define (find-first ok? v)              ; the first iteration of this loop is done separately
+  (let loop ((i 0)) (cond ((= i (vector-length v)) #f) ((ok? (vector-ref v i)) i) (else (loop (+ i 1))))))
+(check 'peeled (map (lambda (v) (find-first symbol? v)) (list (vector) (vector 'a) (vector 1 2 'b) (vector 1))) '(#f 0 2 #f))
+(define (sum-from v i) (let loop ((i i) (sum 0)) (if (< i 3) (loop (+ i 1) (+ sum (vector-ref v i))) sum)))
+(check 'peeled-bounds (list (sum-from (vector 1 2 3) 0) (trapped (lambda () (sum-from (vector 1 2) 0)))
+                            (trapped (lambda () (sum-from (vector 1 2 3) -1)))) '(6 trapped trapped))
 
 (display (if (= failures 0) "regressions: all good" "regressions: FAILURES"))
 (newline)

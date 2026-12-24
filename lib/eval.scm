@@ -28,9 +28,7 @@
                    (%gen body (append-reverse (map car bindings) vars))))
         (('lambda name params rest? body source)
          (%gen-lambda (length params) rest? (%gen body (append-reverse params (cons #f vars)))
-                      (make-evaluated (vector name (if (pair? source) (caddr source) '()) '()
-                                              (if (pair? source) (car source) #f)
-                                              (if (pair? source) (cdr source) #f)))))
+                      (make-evaluated (%description-of name source))))
         (('letrec bindings body)
          (let ((vars (append-reverse (map car bindings) vars)))
            (%gen-letrec (%gen-all (map cadr bindings) vars) (%gen body vars))))
@@ -96,6 +94,13 @@
               (body new)))))))
 
 ;;; ---------------------------------------------------------------- Procedures
+
+;; source: the lambda expression, with its position before it if that is known;
+;; or #f.
+(define (%description-of name source)
+  (let* ((position (if (and (pair? source) (or (string? (car source)) (not (car source)))) (car source) #f))
+         (form (if (and (pair? source) (not (eq? (car source) 'lambda))) (cdr source) source)))
+    (vector name (if (pair? form) (cadr form) '()) '() position form)))
 
 ;; For debuggers, the description of a procedure (see debug.scm) is part of the
 ;; environment of its body, below the parameters.

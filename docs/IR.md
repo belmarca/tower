@@ -1,7 +1,7 @@
 # The intermediate representation
 
 The front end turns a whole program into one S-expression in this language;
-back ends turn it into C, x86-64 or JavaScript. It is deliberately small: a
+back ends turn it into code (into C, today; see BACKENDS.md). It is deliberately small: a
 back end is a tree walk. It can be printed (`--ir`), read back, and is checked
 by `src/ir-check.scm`.
 

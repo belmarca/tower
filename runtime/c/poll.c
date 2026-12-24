@@ -1,0 +1,146 @@
+/*
+** poll.c - threads waiting for files, pipes, sockets, terminals
+** =============================================================
+**
+** A green thread that reads from a pipe should not stop the processor it runs
+** on. So before reading, lib/input.scm asks for the file descriptor to be
+** ready:
+**
+**     (%wait-for-fd fd write? thread)
+**
+** adds the suspended thread to those waiting for fd, and returns #t; or returns
+** #f if there is no need to wait: fd is ready, is a file on disk, or is not
+** valid, in which case the operation itself will say so.
+**
+** An OS thread of its own, started when first needed, asks the operating system
+** (epoll) which descriptors are ready, and makes their threads ready.
+**
+** Locks: idle_lock of scheduler.c protects everything here. The collector takes
+** it too, as our OS thread is not a processor and does not stop for it.
+*/
+#include "runtime.h"
+#include <errno.h>
+#include <poll.h>
+#include <sys/epoll.h>
+#include <unistd.h>
+
+/* All threads waiting for one descriptor form a list, linked by index. */
+static struct waiter { word thread; int next; short events; } *waiters;
+static int waiter_count, waiter_size, free_waiters = -1;    /* free_waiters: list of unused ones */
+static int *first;                                      /* first[fd]: its list, or -1 */
+static int first_size;
+static int waiting;                                     /* number of threads */
+static int epoll = -1;
+
+int threads_poll(void) { return waiting; }
+
+static void *grow(void *p, int *size, int wanted, size_t each)
+{
+    while (*size < wanted) *size = 2 * *size + 64;
+    p = realloc(p, *size * each);
+    if (!p) fatal("out of memory");
+    return p;
+}
+
+/* Tell the system what the threads in the list of fd wait for. False if it is a
+** descriptor that never makes anybody wait. */
+static int watch(int fd)
+{
+    struct epoll_event e = { .events = EPOLLONESHOT, .data.fd = fd };
+    for (int i = first[fd]; i >= 0; i = waiters[i].next) e.events |= waiters[i].events;
+    return epoll_ctl(epoll, EPOLL_CTL_MOD, fd, &e) == 0
+        || (errno == ENOENT && epoll_ctl(epoll, EPOLL_CTL_ADD, fd, &e) == 0);
+}
+
+/* Make ready the threads waiting for one of these events on fd. */
+static void wake_waiters(int fd, unsigned events)
+{
+    if (events & (EPOLLERR | EPOLLHUP)) events |= EPOLLIN | EPOLLOUT;
+    for (int *link = &first[fd]; *link >= 0; ) {
+        int i = *link;
+        if (waiters[i].events & events) {
+            *link = waiters[i].next;
+            push_from_outside(waiters[i].thread);
+            waiters[i].thread = FALSE;
+            waiters[i].next = free_waiters;
+            free_waiters = i;
+            __atomic_store_n(&waiting, waiting - 1, __ATOMIC_RELAXED);
+        } else
+            link = &waiters[i].next;
+    }
+}
+
+static void *poller(void *unused)
+{
+    struct epoll_event e[64];
+    for (;;) {
+        int n = epoll_wait(epoll, e, 64, -1);
+        if (n < 0 && errno != EINTR) fatal("epoll_wait failed");
+        lock_scheduler();
+        for (int i = 0; i < n; i++) {
+            wake_waiters(e[i].data.fd, e[i].events);
+            if (first[e[i].data.fd] >= 0) watch(e[i].data.fd);
+        }
+        unlock_scheduler();
+        if (n > 0) wake_somebody();
+    }
+    return unused;
+}
+
+/* fd is about to be closed: whoever waits for it will find out when trying. */
+void poll_closing(int fd)
+{
+    if (!__atomic_load_n(&waiting, __ATOMIC_RELAXED)) return;
+    lock_scheduler();
+    if (fd >= 0 && fd < first_size) wake_waiters(fd, EPOLLIN | EPOLLOUT);
+    unlock_scheduler();
+    wake_somebody();
+}
+
+/* For the collector. */
+void visit_waiters(void (*visit)(word *))
+{
+    for (int i = 0; i < waiter_count; i++) visit(&waiters[i].thread);
+}
+
+SEGMENT(rt_wait_for_fd)
+{
+    if (!IS_FIXNUM(a1)) TRAP(FALSE, intern("%wait-for-fd", 12, &vm), a1, a2);
+    int fd = (int)UNFIX(a1);
+    short events = a2 == FALSE ? POLLIN : POLLOUT;      /* the same numbers as EPOLLIN and EPOLLOUT */
+    struct pollfd p = { .fd = fd, .events = events };
+    if (fd < 0 || poll(&p, 1, 0) != 0) RETURN(FALSE);
+
+    start_scheduler();
+    lock_scheduler();
+    if (epoll < 0) {
+        pthread_t t;
+        epoll = epoll_create1(EPOLL_CLOEXEC);
+        if (epoll < 0 || pthread_create(&t, NULL, poller, NULL)) fatal("cannot wait for files");
+    }
+    if (fd >= first_size) {
+        int old = first_size;
+        first = grow(first, &first_size, fd + 1, sizeof *first);
+        for (int i = old; i < first_size; i++) first[i] = -1;
+    }
+    int i = free_waiters;
+    if (i >= 0) free_waiters = waiters[i].next;
+    else {
+        if (waiter_count == waiter_size) waiters = grow(waiters, &waiter_size, waiter_count + 1, sizeof *waiters);
+        i = waiter_count++;
+    }
+    waiters[i] = (struct waiter){ a3, first[fd], events };
+    first[fd] = i;
+    __atomic_store_n(&waiting, waiting + 1, __ATOMIC_RELAXED);
+    int watched = watch(fd);
+    if (!watched) {                                     /* undo */
+        first[fd] = waiters[i].next;
+        waiters[i] = (struct waiter){ FALSE, free_waiters, 0 };
+        free_waiters = i;
+        __atomic_store_n(&waiting, waiting - 1, __ATOMIC_RELAXED);
+    }
+    unlock_scheduler();
+    RETURN(watched ? TRUE : FALSE);
+}
+
+CHECKED(rt_wait_for_fd, 3)

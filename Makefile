@@ -9,7 +9,7 @@
 
 CC      = gcc
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
-RUNTIME = heap control scheduler system inspect r7rs
+RUNTIME = heap control scheduler poll system inspect r7rs
 
 COMPILER = $(filter-out src/r7rs%, $(wildcard src/*.scm)) $(wildcard lib/*.scm)
 R7RS     = $(wildcard src/r7rs*.scm lib/r7rs/*.scm)
@@ -27,8 +27,9 @@ build/stage1.c: build/seed $(COMPILER)
 	build/seed src/main.scm src/main.scm --library lib/ -o $@
 
 # The compiler for R7RS programs: the same with another front end (docs/R7RS.md).
+# With -O2, it takes twice as long to build and is not any faster.
 build/tower-r7rs: build/tower-compiler $(R7RS)
-	bin/tower src/r7rs-main.scm -o $@
+	OPT=-O1 bin/tower src/r7rs-main.scm -o $@
 
 build/seed: seed/seed.c | build
 	$(CC) -std=gnu11 -O2 -Wall -Wextra $< -o $@ -lm
@@ -59,7 +60,9 @@ check-seed: build/seed
 	tests/seed/run.sh
 
 check-regressions: all
+	build/seed tests/compiler/regressions.scm
 	tools/compile-and-run tests/compiler/regressions.scm
+	CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 tools/compile-and-run tests/compiler/regressions.scm
 
 check-debug: all                # backtraces, descriptions of values, the REPL
 	tests/debug/run.sh

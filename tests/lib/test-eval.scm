@@ -46,11 +46,20 @@
 
 (define (run x) (eval-core (core x '())))
 
+;; The message of a condition, with every #<procedure ...> as #<procedure>: the
+;; compiler and the evaluator know different things about them.
+(define (message-of c)
+  (let loop ((l (string->list (condition->string c))) (inside? #f) (acc '()))
+    (cond ((null? l) (list->string (reverse acc)))
+          ((string-prefix? "#<procedure" (list->string l)) (loop (list-tail l 11) #t (append (reverse (string->list "#<procedure")) acc)))
+          ((and inside? (not (char=? (car l) #\>))) (loop (cdr l) #t acc))
+          (else (loop (cdr l) #f (cons (car l) acc))))))
+
 (define-macro (agree . programs)
   `(begin ,@(map (lambda (e)
                    `(check-value ',e
-                                 (try (lambda () (run ',e)) condition->string)
-                                 (try (lambda () ,e) condition->string)))
+                                 (try (lambda () (run ',e)) message-of)
+                                 (try (lambda () ,e) message-of)))
                  programs)))
 
 (define global-variable 10)
@@ -122,6 +131,6 @@
 (check (run '(letrec ((loop (lambda (i) (if (= i 0) 'done (loop (- i 1)))))) (loop 300000))) 'done)
 (check-error (eval-core '(nonsense)) "eval-core: not a core expression: (nonsense)")
 (check-error (eval-core '(prim nonsense)) "eval-core: unknown primitive: nonsense")
-(check-error (eval-core (make-variable 'x)) "eval-core: variable out of scope: #<variable name: x>")
+(check-error (eval-core (make-variable 'x)) "eval-core: variable out of scope: #<variable x>")
 
 (finish)
