@@ -126,6 +126,9 @@ Nothing waits for these; each says what is the case until you decide.
 9. **Generational collector** (branch `generations`, some 160 lines in the runtime): with 300 MB of live data, typical pauses
    go from 200 ms to 2-4 ms, and the compiler compiles itself in 0.66 s instead of 0.78. But the longest pause stays, programs that
    mostly write into vectors take 15% longer or more, and programs of many threads gain nothing. Now: not merged.
+10. **The low level** (LOWLEVEL.md): it is a feature for all programs, though a mistake in it can corrupt memory, as only host code could
+   before. The seed does not know it, so the compiler cannot use it for itself (some 100 lines of C would change that). The
+   collector stays in C. Agreed?
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.
