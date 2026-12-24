@@ -22,6 +22,9 @@ done
 # also when run without making an executable; it is known by a path, here
 timeout 60 bin/tower run tests/debug/run.scm one "two words" > "$tmp/run" 2>&1; echo "status $?" >> "$tmp/run"
 check run
+# ... and in the debugger
+timeout 60 bin/tower debug tests/debug/debug.scm < tests/debug/debug.in > "$tmp/debug" 2>&1; echo "status $?" >> "$tmp/debug"
+check debug
 timeout 20 build/tower-compiler --repl < tests/debug/repl.in > "$tmp/repl" 2>&1
 check repl
 timeout 60 bin/tower < tests/debug/native.in 2>&1 | sed 's/ in [0-9]* ms$//' > "$tmp/native"

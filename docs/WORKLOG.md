@@ -72,3 +72,7 @@ Newest entries at the bottom. Times are local (EST).
 - 04:58 START (lead) 'tower run prog.scm': compile only the program, load it into a process that has the library.
 - 05:12 DONE (lead) 'tower run prog.scm arg ...': 0.1 s from source to output for a small program. All benchmarks and library tests give the same output that way.
 - 05:12 START (lead) merging the host interface and the new optimizations.
+- 05:41 DONE merged the host interface, the optimizations of leaf procedures, 'tower run' for R7RS and scripts. Everything passes, but one full check took 5:40 with a load of 30-40.
+- 05:41 FOUND the thread sanitizer reported a race in 2 of 12 runs of a host test: not a race, it did not know about the ordering of our plain loads. Told it, in its builds only: 0 of 24.
+- 05:41 START (lead) 'tower debug prog.scm': an error starts the REPL inside of the failed computation.
+- 05:42 DONE (lead) 'tower debug': works on optimized native code; ',return 41' makes the failed program go on.

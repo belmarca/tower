@@ -29,7 +29,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] REPL (`bin/tower` alone), nested levels on error, expressions in the context of any
       frame, continue with a replacement value
 - [ ] Interpreted procedures whose last operation is a primitive are missing in backtraces
-- [ ] Start this debugger in a compiled program when it fails, if asked to
+- [x] The same for native programs: `tower debug prog.scm` starts the REPL when it fails
+- [ ] ... for R7RS programs; interrupt a running program (control-C) to look at it
 - [ ] Trace and advise procedures; breakpoints
 - [x] Native compilation inside the REPL (`,compile`): shared objects loaded into the running system
 - [ ] ... done automatically, in the background, for procedures that are used a lot

@@ -22,7 +22,10 @@
   ,q                  leave this level (or end of file: control-D)
 ")
 
-(define (repl) 
+(define (repl files)                     ; loads the files first
+  (set! source-file "typed")
+  (set! interactive? #t)                 ; see host.scm
+  (for-each load-file files)
   (write-string "Type ,help for help.\n")
   (repl-level 0 '() #f)
   (newline))
@@ -92,6 +95,16 @@
   (define (mine? f) (%frame-from? f '("src/repl.scm")))
   (let loop ((l (if (and (pair? l) (mine? (car l))) (cdr l) l)))
     (if (or (null? l) (mine? (car l))) '() (cons (car l) (loop (cdr l))))))
+
+;; Like run, a procedure that runs a program; but an error that the program does not
+;; handle starts the REPL right there.
+(define (debugger run)
+  (lambda (path arguments)
+    (set! interactive? #t)
+    (set! %uncaught (lambda (c)
+                      (set! source-file "typed")
+                      (error-level c 1 (lambda (x) (exit 70)))))
+    (run path arguments)))
 
 (define (show v) (if (not (void? v)) (begin (write-limited v stdout 20 200) (newline))))
 
