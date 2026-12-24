@@ -312,12 +312,13 @@ __attribute__((cold)) void rt_stopped(int *pause);
 **
 ** `floor` divides the space between the frames that would be on the stack, above it, and
 ** the heap. This also limits how deep the C stack gets, and what has to be saved at
-** once if a function stops: at most DIRECT_BYTES. That is 1/32 of the C stack, as a
-** frame there takes up to about 10 times as much as on ours.
+** once if a function stops: at most DIRECT_BYTES. That is 1/16 of the C stack, as a
+** frame there takes up to 13 times as much as on ours, but usually less than 8
+** (gcc -fstack-usage).
 */
 #if defined(__OPTIMIZE__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
 # define DIRECT_BYTES   (vm.direct_bytes)
-#else                                                       /* the frames of C are much larger */
+#else                                                       /* the frames of C are much larger: up to 67 times */
 # define DIRECT_BYTES   (vm.direct_bytes / 8)
 #endif
 #define DIRECT_PAUSE    1000                                /* calls */
@@ -327,7 +328,7 @@ __attribute__((cold)) void rt_stopped(int *pause);
     do {                                                                  \
         static int pause_;                  /* so many calls without it */ \
         int p_ = __atomic_load_n(&pause_, __ATOMIC_RELAXED);              \
-        word room_ = SPACE_LEFT / 2 & ~(word)7;                           \
+        word room_ = SPACE_LEFT / 2 & ~(word)7;    /* so there is as much for the heap */ \
         if (room_ > DIRECT_BYTES) room_ = DIRECT_BYTES;                   \
         if (UNLIKELY(p_)) __atomic_store_n(&pause_, p_ - 1, __ATOMIC_RELAXED); \
         else if (LIKELY((sword)room_ >= (sword)(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) + DIRECT_MINIMUM))) { \

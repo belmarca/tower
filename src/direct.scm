@@ -14,7 +14,7 @@
 ;; ---- Which procedures? ------------------------------------------------------------------
 
 (define direct-args 5)                   ; at most so many: with sp, those that C passes in registers
-(define direct-size 150)                 ; operations at most. This bounds the frames on the C stack
+(define direct-size 60)                  ; operations at most. In more, a call matters little; and it bounds the C stack
 
 (define (may-stop? s)                    ; operation s
   (and (pair? s)
@@ -81,8 +81,10 @@
                   (else #f)))
               t))
 
-(define direct-table (make-table))       ; label -> #t, for those that have a direct version
-(define (direct-procedure? label) (table-ref direct-table label #f))
+;; label -> 'entry if its first segment tries the direct version, 'inner if only other direct
+;; functions call this. (A loop like memq gains nothing when segments call it.)
+(define direct-table (make-table))
+(define (direct-version label) (table-ref direct-table label #f))
 
 ;; All that can be, by giving up those that cannot until nothing changes. Of these,
 ;; those whose recursion branches, and what they call.
@@ -96,8 +98,8 @@
           (and (not (table-ref seen l #f))
                (begin (table-set! seen l #t) (any visit (or (able? l) '())))))))
   (define (choose! l)
-    (if (and (able? l) (not (direct-procedure? l)))
-        (begin (table-set! direct-table l #t) (for-each choose! (able? l)))))
+    (if (and (able? l) (not (direct-version l)))
+        (begin (table-set! direct-table l 'inner) (for-each choose! (able? l)))))
   (set! direct-table (make-table))
   (for-each (lambda (p)
               (define calls '())
@@ -109,7 +111,8 @@
       (if (< (length rest) (length l))
           (again rest)
           (for-each (lambda (p)
-                      (if (branches? (list-ref p 5) (lambda (label) (reaches? label (cadr p)))) (choose! (cadr p))))
+                      (if (branches? (list-ref p 5) (lambda (label) (reaches? label (cadr p))))
+                          (begin (choose! (cadr p)) (table-set! direct-table (cadr p) 'entry))))
                     rest)))))
 
 ;; ---- Their code ----------------------------------------------------------------------------
@@ -171,7 +174,7 @@
      (emit "    if (" (condition-c (cadr t)) ") {\n") (emit-direct (caddr t) tested? space?)
      (emit "    } else {\n") (emit-direct (cadddr t) tested? space?) (emit "    }\n"))
     ((tail)
-     (cond ((not (direct-procedure? (callee t))) (emit "    " (stop-c) ";\n"))         ; %trap
+     (cond ((not (direct-version (callee t))) (emit "    " (stop-c) ";\n"))         ; %trap
            ((and (eq? (callee t) direct-label) (not direct-self))
             (if (not (or tested? space?)) (test-interrupt (stop-at direct-start "NOTHING" (map atom-c (caddr t)))))
             (assign-parallel direct-params (caddr t))
@@ -237,8 +240,8 @@
       (if called? (in-segment (stop-at-label j params) after #f)
           (emit-direct after (or tested? effect?) #f)))))
 
-;; The function for a procedure whose segments start with `start`, and its first segment,
-;; which tries the function.
+;; The function for a procedure whose segments start with `start`, and if this is not `name`, a
+;; segment `name` that tries the function first.
 (define (emit-direct-procedure name label start params closure? body)
   (define port c-out)
   (define self (if closure? "self" "NOTHING"))
@@ -253,8 +256,9 @@
   (let ((function (get-output-string c-out)))
     (set! c-out port)
     (emit "\ninline " declaration " {\n" (if start-used? "  start:;\n" "") function "}\n"))
-  (emit "\nSEGMENT(" name ") {\n")
-  (enter-with params)
-  (emit "    TRY_DIRECT(" (direct-name label) "(" (commas (cons "sp" args)) "));\n")
-  (emit-jump start "self" (map var-c params))
-  (emit "}\n"))
+  (when (not (eq? name start))
+    (emit "\nSEGMENT(" name ") {\n")
+    (enter-with params)
+    (emit "    TRY_DIRECT(" (direct-name label) "(" (commas (cons "sp" args)) "));\n")
+    (emit-jump start "self" (map var-c params))
+    (emit "}\n")))

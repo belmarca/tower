@@ -700,10 +700,10 @@
        (set! debug-entries (cons (list (string-append name "_checked") this-info "FALSE") debug-entries))
        (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
        (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n")
-       (let* ((body (annotate-live body)) (direct? (direct-procedure? label))
-              (entry (if direct? (new-segment-name "slow") name)))
+       (let* ((body (annotate-live body)) (direct (direct-version label))
+              (entry (if (eq? direct 'entry) (new-segment-name "slow") name)))
          (request-segment! entry (if (always-tests? rest? body) 'tested-entry 'entry) params body)
-         (if direct?
+         (if direct
              (emit-direct-procedure name label entry params (> nfree 0) body))
          (generate-segments!))))))
 

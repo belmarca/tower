@@ -72,9 +72,9 @@ final place, innermost first, and the space test is the usual one.
 - *Effects happen once.* The current segment starts again, so there must be no effect in it before a point where it
   may stop. A procedure where this is not so has no direct version.
 
-**The depth** of the C stack is limited: `vm.floor` divides the space of the region, and leaves at most 1/32 of
-the size of the C stack for frames (256 KB of 8 MB), as a frame of C takes up to about 10 times
-the space of ours. Deeper recursion stops, and starts again with a C stack that is empty.
+**The depth** of the C stack is limited: `vm.floor` divides the space of the region, and leaves at most 1/16 of
+the size of the C stack for frames (512 KB of 8 MB), as a frame of C takes up to 13 times
+the space of ours, by `gcc -fstack-usage` (67 times without optimization: then the limit is 1/128). Deeper recursion stops, and starts again with a C stack that is empty.
 What was pushed at a stop is popped by segments. So each frame is written at most once, and
 stopping adds a constant to the cost of a call.
 
@@ -84,22 +84,25 @@ the values need not survive another call. But a recursion on flonums would stop 
 after a stop that had nothing to do with space or interrupts, `f_fib` does not try again for
 1000 calls.
 
-**Which procedures?** Those that call only each other, have at most 5 parameters, 150 operations and no rest
+**Which procedures?** Those that call only each other, have at most 5 parameters, 60 operations and no rest
 parameter, and hold no flonums in C doubles. Among these, those whose recursion branches: after a
-recursive call comes another one, or the next turn of a loop. And what they call.
+recursive call comes another one, or the next turn of a loop. What they call has a function too, but its
+first segment does not try it: a loop called by segments gains nothing.
 
 ## Rejected
 
 - **Direct versions for all recursive procedures.** Copying a list by recursion gains nothing (0.82 to 1.03 of the
-  time): allocation and memory dominate. The machine code of the compiler grew by 15%; now by RESULT-SIZE.
+  time): allocation and memory dominate. The machine code of the compiler grew by 15%; now by 5%, most
+  of it the new source, not direct functions.
 - **The C stack as the only stack**: capture would have to copy or walk C frames, with
   unknown layouts. Here C's frames never need to be understood, as each function saves its own.
 - **`call` and `ret` on our own stack**: with `rsp` as `sp`, returns would be predicted. But C cannot express it, return
   addresses on the stack would have no tag, and signals need another stack. And
   prediction is not what costs, see above.
-- **The depth of the C stack as the test** (the address of the frame) instead of `sp`: not faster, and the
+- **The depth of the C stack as the space test** (the address of the frame) instead of `sp`: not faster, and the
   frames must be collected elsewhere and copied.
-- **One word for the limit** instead of `floor` and `reserve`: no gain, and an interrupt could get lost.
+- **One word for the limit** instead of `floor` and `reserve`: no clear gain, and an interrupt that comes while the
+  limit is being set would get lost, unless there is a fence.
 - **Recursion inlined into itself by our compiler** (PERFORMANCE.md, "Not decided"): GCC does it now.
 
 ## Open
