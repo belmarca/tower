@@ -260,6 +260,12 @@ SEGMENT(rt_exit)
     exit(IS_FIXNUM(a1) ? (int)UNFIX(a1) : 70);
 }
 
+/* (%terminal? fd): is a person watching? */
+SEGMENT(rt_terminalP)
+{
+    RETURN(IS_FIXNUM(a1) && isatty((int)UNFIX(a1)) ? TRUE : FALSE);
+}
+
 word clock_ns(void)
 {
     struct timespec t;
@@ -309,6 +315,7 @@ CHECKED(rt_open, 2)
 CHECKED(rt_close, 1)
 CHECKED(rt_exit, 1)
 CHECKED(rt_clock, 0)
+CHECKED(rt_terminalP, 1)
 CHECKED(rt_command_line, 0)
 
 

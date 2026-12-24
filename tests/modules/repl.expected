@@ -47,7 +47,8 @@ Type ,help for help.
   6 in deep (shapes.scm:14)
   7 in deep (shapes.scm:14)
 5> 5> 0
-5> 5> (here new-scale)
+5> client.scm:3: warning: unbound variable: square
+5> (here new-scale)
 5> error: unbound variable: square
   0 in square-of-area (client.scm:3)
 6> 5> 4> 3> 2> 1> > 

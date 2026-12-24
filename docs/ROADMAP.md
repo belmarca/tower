@@ -46,7 +46,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 
 ## 4. Host interface (FFI)
 - [x] Call host code, not "C code": a neutral signature plus one body per target (HOST.md), for example
-      `(define-host (hypot double double) double (c "hypot"))`; a JS target would add `(js "Math.hypot")`
+      `(define-host (hypot (x double) (y double)) double (c "hypot"))`; a JS target would add `(js "Math.hypot")`
 - [x] Inline host code, host types (opaque handles), structures, callbacks from the host
 - [ ] Callbacks from OS threads that a library made; more processors when many block; host code in R7RS programs
 
@@ -61,6 +61,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [ ] Compile `define-library` files separately, as modules. Idea: do not write their hygienic macros to the interface,
       but expand an imported library again from its source, which gives exports, macros and what can be inlined; only
       optimizing and generating code happens once. The commands in src/run.scm need the front end as a parameter.
+- [ ] `,m` in the R7RS REPL: show which names a macro has introduced; now a new `tmp` and the user's look the same
+- [ ] Backtraces of R7RS programs: start at the first frame of the program, as for arithmetic (`%ratio` is ours)
 
 ## 6. Quality
 - [~] Benchmarks against C (and Gambit), results in `bench/RESULTS.md`

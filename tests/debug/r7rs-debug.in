@@ -4,12 +4,12 @@
 ,go
 ,f 1
 (list "it is" operand)
-(for y in (list v operand) (write y))
+(for y in (list 6 operand) (write y))
 (stack:items)
 (import (only (stack) items))
 (eq? (items) (stack:items))
 (define (sum l) (length l))
-(sum (list v v v))
+(sum (list operand operand operand))
 (report (make-row "d" '(1 2)))
 (sum 1)
 ,q

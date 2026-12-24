@@ -89,7 +89,7 @@ exactly the number of arguments shown, and are also first-class values.
     %line                        (x)  the same: where the call that follows is, see src/expand.scm
 
 `/` on two fixnums gives a fixnum if exact, otherwise a flonum. Division of
-fixnums by zero is an error; flonum division follows IEEE.
+fixnums by zero is an error, and so is `(/ -1152921504606846976 -1)`, an overflow; flonum division follows IEEE.
 
 n-ary use: `(+ a b c)`, `(- a)`, `(< a b c)`, `(bitwise-or a b c)`, etc. are
 accepted *in operator position*; the expander rewrites them to nested binary
@@ -110,6 +110,7 @@ the compiled system):
     %close (fd)
     %exit (code)           immediately
     %clock ()              nanoseconds, monotonic, fixnum
+    %terminal? (fd)        is it a terminal?
     command-line ()        list of strings: program arguments, without the program name
 
 `string-hash`: h = 5381; for each byte b: h = (h * 33 + b) mod 2^61 (wrapped,
