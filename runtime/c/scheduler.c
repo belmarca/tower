@@ -1,0 +1,450 @@
+/*
+** scheduler.c - green threads on several cores
+** ============================================
+**
+** A green thread is a record of the language (lib/threads.scm), whose first
+** field, `resume`, says how to go on: a continuation, or for a new thread a
+** closure to call. Everything else about threads (join, mutexes, channels...)
+** is written in the language, with these operations:
+**
+**     (%suspend f)   save the stack in the current thread, then call (f thread).
+**                    If f returns, the thread just goes on. Otherwise f has put
+**                    the thread where somebody will find it, and calls:
+**     (%schedule)    abandon the stack and run some other thread
+**     (%ready! t)    let t run again
+**     (%yield)       let others run
+**     (%sleep ns)    let others run for some time
+**
+** Saving the stack makes it an object of the heap. From then on any processor
+** can run the thread, even before the one that saved it has called %schedule.
+**
+** There is a processor (an OS thread) for each core, started when the first
+** green thread is. Each has a queue of threads ready to run; when it is empty,
+** the processor steals from the others, and when nothing is found, sleeps.
+*/
+#define _GNU_SOURCE
+#include <time.h>
+#include <unistd.h>
+#include "runtime.h"
+
+#define THREAD_RESUME(t)  OBJECT_FIELD(t, 2)            /* field 1 is the record's type */
+
+
+/* ---- Queues ------------------------------------------------------------------------ */
+
+/*
+** The threads ready to run on a processor: slots head..tail-1, modulo the size.
+** Only the owner adds, at the tail. Everybody takes from the head, by moving it
+** with compare-and-swap. A slot is not reused before the head has passed it, so
+** if the swap succeeds, what was read before from the slot was good.
+*/
+#define QUEUE_SIZE 256
+
+struct queue {
+    _Alignas(64) size_t head;
+    _Alignas(64) size_t tail;
+    word slot[QUEUE_SIZE];
+};
+
+static struct queue *queues;                            /* one for each processor */
+
+/* Threads that did not fit in the queue of their processor; a stack. */
+static word  *overflow;
+static size_t overflow_count, overflow_size;
+static pthread_mutex_t overflow_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void push(struct processor *P, word thread)
+{
+    struct queue *q = &queues[P->id];
+    size_t head = __atomic_load_n(&q->head, __ATOMIC_ACQUIRE);
+    if (q->tail - head < QUEUE_SIZE) {
+        __atomic_store_n(&q->slot[q->tail % QUEUE_SIZE], thread, __ATOMIC_RELAXED);
+        __atomic_store_n(&q->tail, q->tail + 1, __ATOMIC_RELEASE);
+        return;
+    }
+    pthread_mutex_lock(&overflow_lock);
+    if (overflow_count == overflow_size) {
+        overflow = realloc(overflow, (overflow_size = 2 * overflow_size + 1024) * sizeof(word));
+        if (!overflow) fatal("out of memory");
+    }
+    overflow[overflow_count] = thread;
+    __atomic_store_n(&overflow_count, overflow_count + 1, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&overflow_lock);
+}
+
+/* Take a thread from q; 0 if there is none. */
+static word take(struct queue *q)
+{
+    size_t head = __atomic_load_n(&q->head, __ATOMIC_ACQUIRE);
+    for (;;) {
+        if (head == __atomic_load_n(&q->tail, __ATOMIC_ACQUIRE)) return 0;
+        word thread = __atomic_load_n(&q->slot[head % QUEUE_SIZE], __ATOMIC_RELAXED);
+        if (__atomic_compare_exchange_n(&q->head, &head, head + 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+            return thread;
+    }
+}
+
+/* Move some of the overflow to our queue, and take one. */
+static word take_overflow(struct processor *P)
+{
+    word thread = 0;
+    if (__atomic_load_n(&overflow_count, __ATOMIC_ACQUIRE) == 0) return 0;
+    pthread_mutex_lock(&overflow_lock);
+    for (int i = 0; i < QUEUE_SIZE / 2 && overflow_count; i++) {
+        word t = overflow[overflow_count - 1];
+        __atomic_store_n(&overflow_count, overflow_count - 1, __ATOMIC_RELEASE);
+        if (thread) {
+            struct queue *q = &queues[P->id];           /* there is room: ours was empty */
+            __atomic_store_n(&q->slot[q->tail % QUEUE_SIZE], t, __ATOMIC_RELAXED);
+            __atomic_store_n(&q->tail, q->tail + 1, __ATOMIC_RELEASE);
+        } else
+            thread = t;
+    }
+    pthread_mutex_unlock(&overflow_lock);
+    return thread;
+}
+
+/* Is there something in q? */
+static int occupied(struct queue *q)
+{
+    return __atomic_load_n(&q->head, __ATOMIC_ACQUIRE) != __atomic_load_n(&q->tail, __ATOMIC_ACQUIRE);
+}
+
+/* Take half of what another processor has. */
+static word steal_from(struct processor *P, struct queue *victim)
+{
+    word thread = take(victim);
+    size_t more = (__atomic_load_n(&victim->tail, __ATOMIC_RELAXED) - __atomic_load_n(&victim->head, __ATOMIC_RELAXED)) / 2;
+    for (size_t i = 0; thread && i < more && i < QUEUE_SIZE / 2; i++) {
+        word t = take(victim);
+        if (!t) break;
+        push(P, t);
+    }
+    return thread;
+}
+
+
+/* ---- Sleeping threads ------------------------------------------------------------------ */
+
+/* A binary heap: the first to wake up is at 0. Protected by idle_lock, except
+** next_wake: the time of the first, or a time that never comes. */
+static struct sleeper { word when, thread; } *sleepers;
+static size_t sleeper_count, sleeper_size;
+#define NEVER  (~(word)0)
+static word next_wake = NEVER;
+
+static void set_next_wake(void)
+{
+    __atomic_store_n(&next_wake, sleeper_count ? sleepers[0].when : NEVER, __ATOMIC_RELAXED);
+}
+static int somebody_wakes(word time) { return __atomic_load_n(&next_wake, __ATOMIC_RELAXED) <= time; }
+
+static void add_sleeper(word when, word thread)
+{
+    if (sleeper_count == sleeper_size) {
+        sleepers = realloc(sleepers, (sleeper_size = 2 * sleeper_size + 64) * sizeof *sleepers);
+        if (!sleepers) fatal("out of memory");
+    }
+    size_t i = sleeper_count++;
+    for (; i > 0 && sleepers[(i - 1) / 2].when > when; i = (i - 1) / 2) sleepers[i] = sleepers[(i - 1) / 2];
+    sleepers[i] = (struct sleeper){ when, thread };
+    set_next_wake();
+}
+
+static word remove_first_sleeper(void)
+{
+    word thread = sleepers[0].thread;
+    size_t n = --sleeper_count, i = 0;
+    struct sleeper last = sleepers[n];
+    for (size_t child; (child = 2 * i + 1) < n; i = child) {
+        if (child + 1 < n && sleepers[child + 1].when < sleepers[child].when) child++;
+        if (last.when <= sleepers[child].when) break;
+        sleepers[i] = sleepers[child];
+    }
+    sleepers[i] = last;
+    set_next_wake();
+    return thread;
+}
+
+
+/* ---- Finding something to do --------------------------------------------------------------- */
+
+/*
+** A processor with an empty queue first searches: it looks at the queues of the
+** others for some microseconds. If it finds nothing it sleeps, that is, becomes
+** idle. Waking up an idle processor takes a system call, so we only do it if
+** nobody is searching.
+*/
+static pthread_mutex_t idle_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t  work;                            /* signaled when there is some */
+static int idle, searching;                             /* numbers of processors */
+
+/* Call after adding a thread to a queue. */
+static void wake_somebody(void)
+{
+    /* Either we see that a processor is idle or searching, or it sees the thread
+    ** we added when it looks at the queues one last time: hence this fence, and
+    ** its counterparts in search() and next_thread(). */
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&searching, __ATOMIC_RELAXED) || !__atomic_load_n(&idle, __ATOMIC_RELAXED)) return;
+    pthread_mutex_lock(&idle_lock);
+    pthread_cond_signal(&work);
+    pthread_mutex_unlock(&idle_lock);
+}
+
+/* Threads whose time has come go to our queue. */
+static void wake_sleepers(struct processor *P)
+{
+    if (__atomic_load_n(&next_wake, __ATOMIC_RELAXED) == NEVER) return;
+    word t = clock_ns();
+    if (!somebody_wakes(t)) return;
+    int woken = 0;
+    pthread_mutex_lock(&idle_lock);
+    for (; sleeper_count && sleepers[0].when <= t; woken++) push(P, remove_first_sleeper());
+    pthread_mutex_unlock(&idle_lock);
+    if (woken > 1) wake_somebody();
+}
+
+/* What P can run without asking others. */
+static word own_thread(struct processor *P)
+{
+    wake_sleepers(P);
+    word thread = take(&queues[P->id]);
+    return thread ? thread : take_overflow(P);
+}
+
+/*
+** Look for something to steal, but only take what has been waiting since the
+** last time we looked. Threads that communicate wake each other up all the time;
+** the one that is ready will run in a moment, where its data is. Moving it to
+** another processor would only slow it down.
+*/
+#define ROUNDS  20
+#define PAUSES  128                                     /* between rounds; 2 to 5 microseconds */
+
+static word search(struct processor *P)
+{
+    size_t seen[MAX_PROCESSORS];
+    word thread = 0;
+    __atomic_add_fetch(&searching, 1, __ATOMIC_SEQ_CST);
+    for (int round = 0; round < ROUNDS && !thread; round++) {
+        int n = __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE);
+        for (int i = 1; i < n && !thread; i++) {
+            int v = (P->id + i) % n;
+            size_t head = __atomic_load_n(&queues[v].head, __ATOMIC_ACQUIRE);
+            if (round && seen[v] == head && occupied(&queues[v])) thread = steal_from(P, &queues[v]);
+            seen[v] = head;
+        }
+        if (!thread) {
+            for (int i = 0; i < PAUSES; i++) PAUSE();
+            let_collect(P);
+            thread = own_thread(P);
+        }
+    }
+    int others = __atomic_sub_fetch(&searching, 1, __ATOMIC_SEQ_CST);
+    if (thread && !others) wake_somebody();             /* there may be more where this came from */
+    return thread;
+}
+
+/* The next thread to run on P, or 0 if all are waiting for each other. Our stack must be empty: we may have to wait,
+** and there may be collections meanwhile. */
+static word next_thread(struct processor *P)
+{
+    for (;;) {
+        word thread = own_thread(P);
+        if (!thread && __atomic_load_n(&searching, __ATOMIC_RELAXED) < 2) thread = search(P);
+        if (thread) return thread;
+
+        begin_blocking(P);
+        pthread_mutex_lock(&idle_lock);
+        __atomic_store_n(&idle, idle + 1, __ATOMIC_RELAXED);
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+        int deadlock = 0, found = __atomic_load_n(&overflow_count, __ATOMIC_ACQUIRE) > 0;
+        for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE) && !found; i++)
+            found = occupied(&queues[i]);
+        if (!found) {
+            if (sleeper_count) {
+                word when = sleepers[0].when;
+                struct timespec t = { when / 1000000000, when % 1000000000 };
+                pthread_cond_timedwait(&work, &idle_lock, &t);
+            } else if (idle == __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE))
+                deadlock = 1;
+            else
+                pthread_cond_wait(&work, &idle_lock);
+        }
+        __atomic_store_n(&idle, idle - 1, __ATOMIC_RELAXED);
+        pthread_mutex_unlock(&idle_lock);
+        end_blocking(P);
+        if (deadlock) return 0;
+    }
+}
+
+
+/* ---- Processors ------------------------------------------------------------------------------- */
+
+#define TIME_SLICE  5000000                             /* nanoseconds */
+
+/* An OS thread of its own: from time to time, interrupt processors that have
+** something else to do. They will notice at their next test for space. */
+static void *ticker(void *unused)
+{
+    struct timespec slice = { 0, TIME_SLICE };
+    for (;;) {
+        nanosleep(&slice, NULL);
+        int due = somebody_wakes(clock_ns());
+        for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++) {
+            struct queue *q = &queues[i];
+            if (due || __atomic_load_n(&overflow_count, __ATOMIC_RELAXED)
+                || __atomic_load_n(&q->head, __ATOMIC_RELAXED) != __atomic_load_n(&q->tail, __ATOMIC_RELAXED)) {
+                __atomic_store_n(&processors[i]->preempt, 1, __ATOMIC_RELAXED);
+                interrupt(processors[i]);
+            }
+        }
+    }
+    return unused;
+}
+
+static void *run_processor(void *unused)
+{
+    struct processor *P = &vm;
+    P->dynamic = NIL;
+    P->thread = FALSE;
+    start_processor(P);
+    rt_schedule(P->sp, P->hp, FALSE, FALSE, FALSE, FALSE);
+    return unused;
+}
+
+static void visit_threads(void (*visit)(word *))
+{
+    for (int i = 0; i < processor_count; i++)
+        for (size_t j = queues[i].head; j != queues[i].tail; j++) visit(&queues[i].slot[j % QUEUE_SIZE]);
+    for (size_t i = 0; i < overflow_count; i++) visit(&overflow[i]);
+    for (size_t i = 0; i < sleeper_count; i++) visit(&sleepers[i].thread);
+}
+
+/* How many processors? One for each core, unless TOWER_CORES says otherwise. */
+static int cores(void)
+{
+    char *s = getenv("TOWER_CORES");
+    long n = s && *s ? strtol(s, NULL, 10) : sysconf(_SC_NPROCESSORS_ONLN);
+    return n < 1 ? 1 : n > MAX_PROCESSORS ? MAX_PROCESSORS : (int)n;
+}
+
+/* Called once, by the first processor, when it starts the first thread. */
+static void start_scheduler(void)
+{
+    int n = cores();
+    pthread_t t;
+    pthread_condattr_t a;
+    pthread_condattr_init(&a);
+    pthread_condattr_setclock(&a, CLOCK_MONOTONIC);
+    pthread_cond_init(&work, &a);
+    queues = aligned_alloc(64, n * sizeof *queues);
+    if (!queues) fatal("out of memory");
+    memset(queues, 0, n * sizeof *queues);
+    visit_scheduler_roots = visit_threads;
+    if (pthread_create(&t, NULL, ticker, NULL)) fatal("cannot start an OS thread");
+    for (int i = 1; i < n; i++)
+        if (pthread_create(&t, NULL, run_processor, NULL)) fatal("cannot start an OS thread");
+}
+
+
+/* ---- The operations --------------------------------------------------------------------------------- */
+
+/* Drop the stack, run another thread. */
+SEGMENT(rt_schedule)
+{
+    sp = vm.high;
+    vm.thread = FALSE;
+    vm.leaving = 0;
+    vm.dynamic = NIL;
+    SAVE_REGISTERS();
+    word thread = next_thread(&vm);
+    LOAD_REGISTERS();
+    if (!thread) TRAP(FALSE, intern("deadlock", 8, &vm), FALSE, FALSE);
+    sp = vm.high;
+    vm.thread = thread;
+    word resume = THREAD_RESUME(thread);
+    THREAD_RESUME(thread) = FALSE;                      /* do not keep an old stack alive */
+    if (IS_CLOSURE(resume)) {
+        FRAME(0, rt_schedule_again);
+        ARGC(0);
+        JUMP0(CODE_OF(resume), resume);
+    }
+    vm.sp = sp;
+    push_underflow(&vm, resume, 0);
+    sp = vm.sp;
+    vm.dynamic = OBJECT_FIELD(resume, 1);
+    RETURN(VOID);
+}
+
+/* What a new thread returns to. */
+SEGMENT(rt_schedule_again) { FORWARD(rt_schedule); }
+
+/*
+** (%suspend f)
+**
+** As soon as f has shown the thread to others, one of them may run it, while we
+** are still on our way to %schedule. If our time slice ended just then, we would
+** put the thread in our queue, and it would run twice. So as long as we are
+** `leaving`, we are not interrupted.
+*/
+SEGMENT(rt_stay)                                        /* f returned */
+{
+    vm.leaving = 0;
+    POP_FRAME(0);
+    RETURN(a1);
+}
+
+SEGMENT(rt_suspend)
+{
+    POLL(rt_suspend, 1);
+    vm.sp = sp;
+    STORE(THREAD_RESUME(vm.thread), capture(&vm));
+    sp = vm.sp;
+    vm.leaving = 1;
+    FRAME(0, rt_stay);
+    ARGC(1);
+    JUMP1(CODE_OF(a1), a1, vm.thread);
+}
+
+/* (%ready! thread) */
+SEGMENT(rt_readyX)
+{
+    if (!queues) start_scheduler();
+    push(&vm, a1);
+    wake_somebody();
+    RETURN(VOID);
+}
+
+/* (%yield) */
+SEGMENT(rt_yield)
+{
+    if (!queues) RETURN(VOID);
+    POLL(rt_yield, 0);
+    vm.sp = sp;
+    STORE(THREAD_RESUME(vm.thread), capture(&vm));
+    push(&vm, vm.thread);
+    FORWARD(rt_schedule);
+}
+
+/* (%sleep-until thread nanoseconds): puts a suspended thread to sleep. */
+SEGMENT(rt_sleep_until)
+{
+    if (!queues) start_scheduler();
+    pthread_mutex_lock(&idle_lock);
+    add_sleeper(UNFIX(a2), a1);
+    pthread_cond_signal(&work);                         /* somebody may have to wait for less long */
+    pthread_mutex_unlock(&idle_lock);
+    RETURN(VOID);
+}
+
+/* (%core-count) */
+SEGMENT(rt_core_count) { RETURN(FIX(cores())); }
+
+CHECKED(rt_schedule, 0)
+CHECKED(rt_suspend, 1)
+CHECKED(rt_readyX, 1)
+CHECKED(rt_yield, 0)
+CHECKED(rt_sleep_until, 2)
+CHECKED(rt_core_count, 0)

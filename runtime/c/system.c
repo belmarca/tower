@@ -9,8 +9,6 @@
 #include <unistd.h>
 #include "runtime.h"
 
-void processor_started(struct processor *P);
-
 _Noreturn void fatal(const char *message)
 {
     fprintf(stderr, "fatal: %s\n", message);
@@ -278,15 +276,21 @@ SEGMENT(rt_close)
 /* (%exit code) */
 SEGMENT(rt_exit)
 {
+    if (getenv("TOWER_STATS")) print_statistics();
     _exit(IS_FIXNUM(a1) ? (int)UNFIX(a1) : 70);
+}
+
+word clock_ns(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (word)t.tv_sec * 1000000000 + t.tv_nsec;
 }
 
 /* (%clock): nanoseconds */
 SEGMENT(rt_clock)
 {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    RETURN(FIX((word)t.tv_sec * 1000000000 + t.tv_nsec));
+    RETURN(FIX(clock_ns()));
 }
 
 _Thread_local struct processor vm;
@@ -344,14 +348,9 @@ int main(int argc, char **argv)
     arguments = argv;
     heap_init();
     struct processor *P = &vm;
-    processors = malloc(sizeof *processors);
-    if (!processors) fatal("out of memory");
-    processors[0] = P;
-    processor_count = 1;
     P->dynamic = NIL;
     P->thread = FALSE;
-    region_init(P);
-    processor_started(P);
+    start_processor(P);
     word *sp = P->sp, *hp = P->hp;
     FRAME(0, rt_end);
     f_main(sp, hp, FALSE, 0, 0, 0);

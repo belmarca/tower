@@ -126,6 +126,11 @@ _Static_assert(sizeof(double) == 8, "word.h: doubles must be IEEE binary64");
 #define UNBOUND  ((word)0x55)    /* in a global with no value yet  */
 #define MOVED    ((word)0x65)    /* GC only: "a forwarding address follows" */
 
+/* GC only: a first word saying where a pair has moved, in the bits above the 0x65. */
+#define MOVED_TO(p)       ((word)(uintptr_t)(p) << 8 | MOVED)
+#define IS_MOVED(w)       (((w) & 0xFF) == MOVED)
+#define MOVED_ADDRESS(w)  ((word *)(uintptr_t)((w) >> 8))
+
 #define LOW_BYTE(w)  ((word)(w) & 0xFF)
 #define BOOL(c)      ((c) ? TRUE : FALSE)      /* C condition -> value */
 

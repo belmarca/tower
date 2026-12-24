@@ -9,7 +9,7 @@
 
 CC      = gcc
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
-RUNTIME = heap control system
+RUNTIME = heap control scheduler system
 
 COMPILER = $(wildcard src/*.scm lib/*.scm)
 HEADERS  = $(wildcard runtime/c/*.h)
@@ -40,7 +40,7 @@ build:
 
 # ---- Tests: each can run alone; `make -j check` runs them together.
 
-CHECKS = check-library check-programs check-seed
+CHECKS = check-library check-programs check-seed check-threads check-regressions
 
 check: $(CHECKS)
 
@@ -52,6 +52,12 @@ check-programs: all            # the benchmark programs give the same results as
 
 check-seed: build/seed
 	tests/seed/run.sh
+
+check-regressions: all
+	tools/compile-and-run tests/compiler/regressions.scm
+
+check-threads: all
+	tests/threads/run.sh
 
 # The compiler run by Gambit, if you have it, must also give the same bytes.
 check-gambit: all

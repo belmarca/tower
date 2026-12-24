@@ -245,6 +245,7 @@
 ;; ---- Dynamic state: one word, saved and restored by continuations ------------------
 (define dynamic '())
 (define (u#%dynamic) dynamic)
+(define (u#%thread) #f)
 (define (u#%set-dynamic! v) (set! dynamic v) (void))
 (define (u#call/cc f)
   (let ((saved dynamic))
