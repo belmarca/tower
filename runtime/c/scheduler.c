@@ -27,7 +27,22 @@
 #include <unistd.h>
 #include "runtime.h"
 
-#define THREAD_RESUME(t)  OBJECT_FIELD(t, 2)            /* field 1 is the record's type */
+#define THREAD_RESUME(t)  RECORD_REF(t, 1)
+#define THREAD_SLOT(t)    RECORD_REF(t, 2)
+
+/*
+** What THREAD_RESUME can be:
+**
+**     #f              the thread is running, or has ended
+**     a closure       it is new: call this
+**     a continuation  return to it
+**     a vector        [continuation, host call]: it waits inside a callback, on the
+**                     C stack of that call
+**     a record        it was interrupted while it waited, and another thread uses its
+**                     stack now: see `parked` in lib/threads.scm. If it is woken, we
+**                     only write that down.
+*/
+#define PARKED_WOKEN(p)   RECORD_REF(p, 3)
 
 
 /* ---- Queues ------------------------------------------------------------------------ */
@@ -164,7 +179,8 @@ static word steal_from(struct processor *P, struct queue *victim)
 /* ---- Sleeping threads ------------------------------------------------------------------ */
 
 /* A binary heap: the first to wake up is at 0. Protected by idle_lock, except
-** next_wake: the time of the first, or a time that never comes. */
+** next_wake: the time of the first, or a time that never comes. Each thread knows
+** its place, in its slot, so that a timer that is no longer needed can be removed. */
 static struct sleeper { word when, thread; } *sleepers;
 static size_t sleeper_count, sleeper_size;
 #define NEVER  (~(word)0)
@@ -176,29 +192,43 @@ static void set_next_wake(void)
 }
 static int somebody_wakes(word time) { return __atomic_load_n(&next_wake, __ATOMIC_RELAXED) <= time; }
 
+static void place(size_t i, struct sleeper s)
+{
+    sleepers[i] = s;
+    STORE(THREAD_SLOT(s.thread), FIX(i));
+}
+
+/* Put s at i, where there is a hole, or closer to the first. */
+static void move_up(size_t i, struct sleeper s)
+{
+    for (; i > 0 && sleepers[(i - 1) / 2].when > s.when; i = (i - 1) / 2) place(i, sleepers[(i - 1) / 2]);
+    place(i, s);
+}
+
 static void add_sleeper(word when, word thread)
 {
     if (sleeper_count == sleeper_size) {
         sleepers = realloc(sleepers, (sleeper_size = 2 * sleeper_size + 64) * sizeof *sleepers);
         if (!sleepers) fatal("out of memory");
     }
-    size_t i = sleeper_count++;
-    for (; i > 0 && sleepers[(i - 1) / 2].when > when; i = (i - 1) / 2) sleepers[i] = sleepers[(i - 1) / 2];
-    sleepers[i] = (struct sleeper){ when, thread };
+    move_up(sleeper_count++, (struct sleeper){ when, thread });
     set_next_wake();
 }
 
-static word remove_first_sleeper(void)
+static word remove_sleeper(size_t i)
 {
-    word thread = sleepers[0].thread;
-    size_t n = --sleeper_count, i = 0;
+    word thread = sleepers[i].thread;
+    size_t n = --sleeper_count;
     struct sleeper last = sleepers[n];
-    for (size_t child; (child = 2 * i + 1) < n; i = child) {
-        if (child + 1 < n && sleepers[child + 1].when < sleepers[child].when) child++;
-        if (last.when <= sleepers[child].when) break;
-        sleepers[i] = sleepers[child];
+    if (i < n) {
+        for (size_t child; (child = 2 * i + 1) < n; i = child) {
+            if (child + 1 < n && sleepers[child + 1].when < sleepers[child].when) child++;
+            if (last.when <= sleepers[child].when) break;
+            place(i, sleepers[child]);
+        }
+        move_up(i, last);
     }
-    sleepers[i] = last;
+    STORE(THREAD_SLOT(thread), FALSE);
     set_next_wake();
     return thread;
 }
@@ -260,7 +290,7 @@ static void wake_sleepers(struct processor *P)
     if (!somebody_wakes(t)) return;
     int woken = 0, elsewhere = 0;
     pthread_mutex_lock(&idle_lock);
-    for (; sleeper_count && sleepers[0].when <= t; woken++) elsewhere |= push(P, remove_first_sleeper());
+    for (; sleeper_count && sleepers[0].when <= t; woken++) elsewhere |= push(P, remove_sleeper(0));
     pthread_mutex_unlock(&idle_lock);
     if (elsewhere) wake_all();
     if (woken > 1) wake_somebody();
@@ -281,12 +311,25 @@ static word take_ready(struct processor *P)
     return h->thread;
 }
 
-/* What P can run without asking others. Our queue may never be empty, so now and then something else goes first. */
+/*
+** What P can run without asking others. Our queue may never be empty, so now and
+** then something else goes first. Most turns are short, and then the overflow,
+** which has a lock, can wait for 64 of them. But if threads compute, each turn is
+** a whole time slice, and those that poll.c woke up are in the overflow: we look
+** there sooner, and take as many as we have room for.
+*/
 static word own_thread(struct processor *P)
 {
     wake_sleepers(P);
     unsigned turn = P->turn++;
-    word thread = turn % 2 ? take_ready(P) : turn % 64 ? 0 : take_overflow(P, 0);
+    word thread = 0;
+    if (turn % 2) thread = take_ready(P);
+    else if (turn % (P->interrupted ? 4 : 64) == 0) {
+        struct queue *q = &queues[P->id];
+        size_t used = q->tail - __atomic_load_n(&q->head, __ATOMIC_ACQUIRE);        /* others only take from it */
+        thread = take_overflow(P, (QUEUE_SIZE - used) / 2);
+    }
+    P->interrupted = 0;
     if (!thread) thread = take(&queues[P->id]);
     if (!thread) thread = take_overflow(P, QUEUE_SIZE / 2);
     return thread ? thread : take_ready(P);
@@ -341,6 +384,7 @@ static word next_thread(struct processor *P)
         word thread = own_thread(P);
         if (!thread && __atomic_load_n(&searching, __ATOMIC_RELAXED) < 2) thread = search(P);
         if (thread) return thread;
+        if (signals_pending()) return 0;                /* whoever they are for may be waiting */
 
         begin_blocking(P);
         pthread_mutex_lock(&idle_lock);
@@ -380,6 +424,7 @@ static void *ticker(void *unused)
     for (;;) {
         nanosleep(&slice, NULL);
         int due = somebody_wakes(clock_ns());
+        if (signals_pending()) wake_somebody();         /* if all wait, nobody else would see them */
         for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++) {
             struct queue *q = &queues[i];
             if (due || __atomic_load_n(&overflow_count, __ATOMIC_RELAXED)
@@ -468,18 +513,30 @@ SEGMENT(rt_schedule)
 {
     start_scheduler();                                  /* the only thread may be the first to wait */
     sp = vm.high;
-    vm.thread = FALSE;
+    __atomic_store_n(&vm.thread, FALSE, __ATOMIC_RELAXED);      /* rt_poke looks at it */
     vm.leaving = 0;
     vm.dynamic = NIL;
     SAVE_REGISTERS();
     word thread = thread_to_run();
     LOAD_REGISTERS();
-    if (!thread) TRAP(FALSE, intern("deadlock", 8, &vm), FALSE, FALSE);
     sp = vm.high;
-    vm.thread = thread;
-    word resume = THREAD_RESUME(thread);
+    if (!thread) {
+        FRAME(0, rt_schedule_again);
+        if (signals_pending()) FORWARD(rt_serve_signals);
+        TRAP(FALSE, intern("deadlock", 8, &vm), FALSE, FALSE);
+    }
+    word resume = __atomic_load_n(&THREAD_RESUME(thread), __ATOMIC_ACQUIRE);
     if (resume == FALSE) fatal("a thread was made ready while it was running");
-    THREAD_RESUME(thread) = FALSE;                      /* do not keep an old stack alive */
+    if (IS_RECORD(resume)) {                            /* parked; if just now it is no longer, try again */
+        if (!compare_and_swap(&PARKED_WOKEN(resume), FALSE, TRUE)) push(&vm, thread);
+        FORWARD(rt_schedule);
+    }
+    /* Do not keep an old stack alive. And somebody may be about to park the thread. */
+    if (!compare_and_swap(&THREAD_RESUME(thread), resume, FALSE)) {
+        push(&vm, thread);
+        FORWARD(rt_schedule);
+    }
+    __atomic_store_n(&vm.thread, thread, __ATOMIC_RELAXED);
     if (IS_VECTOR(resume)) resume = VECTOR_REF(resume, 0);
     if (IS_CLOSURE(resume)) {
         FRAME(0, rt_schedule_again);
@@ -496,6 +553,26 @@ SEGMENT(rt_schedule)
 /* What a new thread returns to. */
 SEGMENT(rt_schedule_again) { FORWARD(rt_schedule); }
 
+/* (%on-stack k f): leave the stack, go back to that of a thread, k, and call (f) on top of it. */
+SEGMENT(rt_on_stack)
+{
+    POLL(rt_on_stack, 2);
+    vm.sp = vm.high;
+    push_underflow(&vm, a1, 0);
+    sp = vm.sp;
+    vm.dynamic = OBJECT_FIELD(a1, 1);
+    ARGC(0);
+    JUMP0(CODE_OF(a2), a2);
+}
+
+/* (%poke thread): if it is running, it shall look at its pending field, soon. */
+SEGMENT(rt_poke)
+{
+    for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++)
+        if (__atomic_load_n(&processors[i]->thread, __ATOMIC_RELAXED) == a1) interrupt(processors[i]);
+    RETURN(VOID);
+}
+
 /*
 ** (%suspend f)
 **
@@ -504,8 +581,19 @@ SEGMENT(rt_schedule_again) { FORWARD(rt_schedule); }
 ** put the thread in our queue, and it would run twice. So as long as we are
 ** `leaving`, we are not interrupted.
 */
-SEGMENT(rt_stay)                                        /* f returned */
+SEGMENT(rt_stay)                                        /* f returned: we go on */
 {
+    /* Our stack is saved, so somebody may have parked us meanwhile: then it is no longer
+    ** ours. Whoever has it will go on in our place, with the value of f. */
+    for (;;) {
+        word resume = __atomic_load_n(&THREAD_RESUME(vm.thread), __ATOMIC_ACQUIRE);
+        if (!IS_RECORD(resume)) {
+            if (compare_and_swap(&THREAD_RESUME(vm.thread), resume, FALSE)) break;
+        } else if (compare_and_swap(&PARKED_WOKEN(resume), FALSE, a1 == FALSE ? TRUE : a1))
+            FORWARD(rt_schedule);
+        else
+            PAUSE();                                    /* it is about to give our stack back */
+    }
     vm.leaving = 0;
     POP_FRAME(0);
     RETURN(a1);
@@ -566,6 +654,16 @@ SEGMENT(rt_sleep_until)
     RETURN(VOID);
 }
 
+/* (%cancel-sleep thread): if it is still asleep, it will not wake up. */
+SEGMENT(rt_cancel_sleep)
+{
+    pthread_mutex_lock(&idle_lock);
+    word i = THREAD_SLOT(a1);
+    if (IS_FIXNUM(i) && (size_t)UNFIX(i) < sleeper_count && sleepers[UNFIX(i)].thread == a1) remove_sleeper(UNFIX(i));
+    pthread_mutex_unlock(&idle_lock);
+    RETURN(VOID);
+}
+
 /* (%core-count) */
 SEGMENT(rt_core_count) { RETURN(FIX(cores())); }
 
@@ -575,3 +673,6 @@ CHECKED(rt_readyX, 1)
 CHECKED(rt_yield, 0)
 CHECKED(rt_sleep_until, 2)
 CHECKED(rt_core_count, 0)
+CHECKED(rt_cancel_sleep, 1)
+CHECKED(rt_on_stack, 2)
+CHECKED(rt_poke, 1)

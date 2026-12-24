@@ -65,6 +65,7 @@ DECLARE(rt_underflow);
 DECLARE(rt_restart);
 DECLARE(rt_schedule);
 DECLARE(rt_schedule_again);
+DECLARE(rt_serve_signals);
 DECLARE(rt_yield);
 void  push_underflow(struct processor *P, word continuation, size_t offset);
 word  capture(struct processor *P);                     /* turn the stack into a continuation */
@@ -78,6 +79,7 @@ word  capture(struct processor *P);                     /* turn the stack into a
 
 /* ---- Scheduler, for poll.c ---- */
 
+int   signals_pending(void);                            /* has something happened that nobody has served? */
 void  start_scheduler(void);                            /* if that has not been done */
 void  lock_scheduler(void);
 void  unlock_scheduler(void);
@@ -86,7 +88,7 @@ void  push_from_outside(word thread, struct host_call *h);  /* make it ready, ho
 void  wake_somebody(void);                              /* then, without the lock, this */
 
 int   threads_poll(void);                               /* how many threads wait for files? Holding the lock */
-void  poll_closing(int fd);
+void  poll_closed(int fd);
 void  visit_waiters(void (*visit)(word *));
 
 /* ---- Modules ---- */

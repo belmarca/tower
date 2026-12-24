@@ -90,14 +90,22 @@
   (let ((frames (program-frames (call/cc error-frames) (and (condition? c) (eq? (condition-kind c) 'interrupt)))))
     (show-frames frames stdout)
     (call/cc (lambda (return)
-      (repl-level level frames return)
+      (repl-level level frames (if (can-return? c) return #f))
       (leave #t)))))
 
-;; From now on, control-C starts an error level.
+;; Is there something that waits for a value? Not in a primitive that has failed.
+(define (can-return? c)
+  (not (and (condition? c) (not (memq (condition-kind c) '(error interrupt deadlock))))))
+
+;; From now on, control-C starts an error level: on top of our thread, whichever
+;; thread the system calls.
 (define (interruptible! level leave)
-  (%on-signal 0 (lambda (n)
-                  (error-level (make-condition 'interrupt "interrupted; ,go to go on" '()) level leave)
-                  (interruptible! level leave))))
+  (let ((us (current-thread)))
+    (define (interrupted)
+      (error-level (make-condition 'interrupt "interrupted; ,go to go on" '()) level leave)
+      (listen))
+    (define (listen) (%on-signal 0 (lambda (n) (thread-interrupt! us interrupted))))
+    (listen)))
 
 ;; Of all the frames, those of the program: up to the first of ours. The very first
 ;; is `error-level' itself; if this is an interruption, the next is its handler.

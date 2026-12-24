@@ -32,6 +32,9 @@ timeout 60 bin/tower profile tests/debug/profile.scm 2>&1 | awk '/%/ { if ($1 + 
 check profile
 timeout 20 build/tower-compiler --repl < tests/debug/repl.in > "$tmp/repl" 2>&1
 check repl
+# Deadlocks, threads that are interrupted, errors one cannot return to
+timeout 20 build/tower-compiler --repl < tests/debug/waiting.in > "$tmp/waiting" 2>&1; echo "status $?" >> "$tmp/waiting"
+check waiting
 timeout 60 bin/tower < tests/debug/native.in 2>&1 | sed 's/ in [0-9]* ms$//' > "$tmp/native"
 check native
 # without the numbers of variables, which change with the library

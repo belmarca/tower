@@ -2,7 +2,7 @@
 
 (include "../lib/check.scm")
 
-(host-declare (c "#include <fcntl.h>" "#include <stdatomic.h>" "#include <string.h>" "#include <unistd.h>"))
+(host-declare (c "#include <errno.h>" "#include <fcntl.h>" "#include <stdatomic.h>" "#include <string.h>" "#include <sys/timerfd.h>" "#include <unistd.h>"))
 
 (define (churn n) (if (> n 0) (begin (make-string 1000 n) (churn (- n 1)))))
 (define (times n f) (if (> n 0) (begin (f n) (times (- n 1) f))))
@@ -85,5 +85,46 @@
     (close-it (car p)) (close-it (cadr p))
     (string=? (substring b 0 n) text)))
 (check (every (lambda (x) x) (parallel-map read-in-callback (iota 100))) #t)
+
+;; Closing a descriptor wakes up the thread that waits for it, also if it had just begun.
+(define-host (make-pipe*) (list (from int) (to int))
+  (c "int p[2]; if (pipe2(p, O_NONBLOCK)) abort(); *from = p[0]; *to = p[1];"))
+(define-host (would-wait? (fd int)) bool (c "char c; return read(fd, &c, 1) < 0 && errno == EAGAIN;"))
+(define (close-while-waiting i)
+  (let* ((p (make-pipe*))
+         (t (spawn (lambda () (let loop () (if (would-wait? (car p)) (begin (wait-for-input (car p)) (loop))))))))
+    (times (* 37 (remainder i 100)) (lambda (i) (thread-yield)))
+    (%close (car p))
+    (thread-join t)
+    (%close (cadr p))))
+(times 1000 close-while-waiting)
+
+;; Threads that are nearly always in blocking calls let the others run too.
+(define-host (nap (us int)) int blocking (c "usleep"))
+(define napping #t)
+(define nappers
+  (map (lambda (i) (spawn (lambda () (let loop () (if napping (begin (nap 1000) (loop)))))))
+       (iota (* 2 (%core-count)))))
+(sleep .05)
+(set! napping #f)
+(check (length (map thread-join nappers)) (* 2 (%core-count)))
+
+;; Threads that compute all the time leave some to those that wait for files: with
+;; as many of them as this, 50 waits once took 64 time slices each, over 16 seconds.
+(define-host (make-timer) int
+  (c "int fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC);"
+     "struct itimerspec ms = { { 0, 1000000 }, { 0, 1000000 } };"
+     "timerfd_settime(fd, 0, &ms, NULL);"
+     "return fd;"))
+(define computing #t)
+(define computers
+  (map (lambda (i) (spawn (lambda () (let loop () (if computing (loop)))))) (iota (* 2 (%core-count)))))
+(define start (%clock))
+(let ((fd (make-timer)) (b (make-string 8 0)))
+  (times 50 (lambda (i) (wait-for-input fd) (read-some fd b)))
+  (close-it fd))
+(check (< (- (%clock) start) 8000000000) #t)
+(set! computing #f)
+(for-each thread-join computers)
 
 (finish)

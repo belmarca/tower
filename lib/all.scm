@@ -6,6 +6,7 @@
 (include "errors.scm")
 (include "host.scm")
 (include "threads.scm")
+(include "interrupt.scm")
 (include "hash.scm")
 (include "numbers.scm")
 (include "output.scm")

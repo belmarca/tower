@@ -45,7 +45,15 @@ SEGMENT(rt_on_signal)
     RETURN(VOID);
 }
 
-/* Call the handlers. The stack must be complete: whatever is on top will be returned to. */
+/* The fields of threads: see lib/threads.scm. */
+#define THREAD_PENDING(t)  RECORD_REF(t, 7)
+
+int signals_pending(void)
+{
+    return __atomic_load_n(&events[0].count, __ATOMIC_RELAXED) || __atomic_load_n(&events[1].count, __ATOMIC_RELAXED);
+}
+
+/* Call the handlers, and what others have asked our thread to do. The stack must be complete: whatever is on top will be returned to. */
 #define SERVE_SIGNALS()                                                                     \
     do {                                                                                    \
         for (struct event *e = events; e < events + 2 && !vm.leaving; e++)                  \
@@ -55,6 +63,10 @@ SEGMENT(rt_on_signal)
                 ARGC(1);                                                                    \
                 JUMP1(CODE_OF(e->handler), e->handler, FIX(n));                             \
             }                                                                               \
+        if (vm.thread != FALSE && !vm.leaving && UNLIKELY(IS_CLOSURE(THREAD_PENDING(vm.thread)))) { \
+            word f = THREAD_PENDING(vm.thread);                                             \
+            if (compare_and_swap(&THREAD_PENDING(vm.thread), f, FALSE)) { ARGC(0); JUMP0(CODE_OF(f), f); } \
+        }                                                                                   \
     } while (0)
 
 /*
@@ -81,8 +93,16 @@ SEGMENT(rt_retry)
     SERVE_SIGNALS();
     if (__atomic_load_n(&vm.preempt, __ATOMIC_RELAXED) && vm.thread != FALSE && !vm.leaving && !CURRENT_LEVEL) {
         __atomic_store_n(&vm.preempt, 0, __ATOMIC_RELAXED);
+        vm.interrupted = 1;
         JUMP0(rt_yield, NOTHING);                           /* our time is over; `self` may have moved */
     }
+    RETURN(VOID);
+}
+
+/* For a processor without a thread. */
+SEGMENT(rt_serve_signals)
+{
+    SERVE_SIGNALS();
     RETURN(VOID);
 }
 

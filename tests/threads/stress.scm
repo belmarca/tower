@@ -5,7 +5,7 @@
 (define failures 0)
 (define (check name got wanted)
   (if (equal? got wanted)
-      (print "ok " name)
+      (begin (print "ok " name) (flush-output))
       (begin (set! failures (+ failures 1))
              (print "FAILED " name)
              (write-limited (list 'got got 'wanted wanted) stdout 4 20)
@@ -206,6 +206,83 @@
          (for-each thread-join busy)
          total)
        1999000)
+
+(define-record counter value)
+(define (count! c)
+  (let ((v (counter-value c))) (if (not (%record-cas! c 1 v (+ v 1))) (count! c))))
+
+;; Interruptions that return leave no trace: threads that wait for values, compute,
+;; sleep or yield are interrupted all the time, and nothing is lost
+(let* ((c (new-channel 1)) (n (* 300 scale)) (stop #f) (counter (make-counter 0))
+       (receivers (map (lambda (i) (spawn (lambda ()
+                         (let loop ((total 0))
+                           (let ((x (channel-receive! c)))
+                             (if (eof-object? x) total
+                                 (begin (if (= (remainder x 16) 0) (sleep 0.0001))
+                                        (loop (+ total x)))))))))
+                       (iota 3)))
+       (senders (map (lambda (i) (spawn (lambda () (times n (lambda (j) (sum (iota 20)) (channel-send! c (+ (* i n) j)))))))
+                     (iota 3)))
+       (victims (append receivers senders))
+       (interrupters
+        (map (lambda (i) (spawn (lambda ()
+               (let loop ((l victims) (done 0))
+                 (cond (stop done)
+                       ((null? l) (thread-yield) (loop victims done))
+                       (else
+                        (loop (cdr l)
+                              (if (thread-interrupt! (car l) (lambda () (count! counter)))
+                                  (+ done 1) done))))))))
+             (iota 2))))
+  (for-each thread-join senders)
+  (channel-close! c)
+  (let ((total (sum (map thread-join receivers))) (all (* 3 n)))
+    (set! stop #t)
+    (check "interruptions change nothing" total (quotient (* all (- all 1)) 2))
+    (let ((wanted (sum (map thread-join interrupters))))
+      (check "each interruption happens once" (counter-value counter) wanted))))
+
+;; A deadlock is an error of the main thread, which can go on. (A timer that
+;; is no longer needed does not hide it.)
+(let ((c (new-channel 1)))
+  (channel-send! c 1)
+  (spawn (lambda () (sleep 0.01) (channel-send! c 2)))
+  (check "select cancels its timer"
+         (list (channel-receive! c) (select ((receive x c) x) ((timeout 1000) 'late)))
+         '(1 2)))
+(check "deadlock"
+       (map (lambda (i) (try (lambda () (channel-receive! (new-channel))) condition-kind)) '(1 2 3))
+       '(deadlock deadlock deadlock))
+
+;; Interruptions that do not return: threads ended while they wait, sleep or run
+(define (endless i)
+  (case (remainder i 4)
+    ((0) (channel-receive! (new-channel)))
+    ((1) (sleep 1000))
+    ((2) (let loop ((n 0)) (loop (wrap+ n 1))))
+    (else (select ((receive x (new-channel)) x) ((timeout 1000) 0)))))
+(check "threads can be ended"
+       (let* ((started (new-channel 200))
+              (l (map (lambda (i) (spawn (lambda ()
+                        (try (lambda () (channel-send! started i) (endless i)) (lambda (c) (cons c i))))))
+                      (iota 200))))
+         (times 200 (lambda (i) (channel-receive! started)))
+         (for-each (lambda (t) (thread-raise! t 'enough)) l)
+         (map thread-join l))
+       (map (lambda (i) (cons 'enough i)) (iota 200)))
+
+;; Interrupt an interruption that waits; then all go on
+(check "interruptions inside of each other"
+       (let* ((c (new-channel 1)) (inner (new-channel)) (log (new-channel 10))
+              (t (spawn (lambda () (channel-receive! c)))))
+         (thread-interrupt! t (lambda () (channel-send! log (list 'first (channel-receive! inner)))))
+         (thread-interrupt! t (lambda () (channel-send! log 'second)))
+         (let ((second (channel-receive! log)))
+           (channel-send! c 'value)     ; while it cannot take it
+           (channel-send! inner 1)
+           (let* ((first (channel-receive! log)) (value (thread-join t)))
+             (list second first value (thread-interrupt! t (lambda () #f))))))
+       '(second (first 1) value #f))
 
 (print (if (= failures 0) "threads: all good" "threads: FAILURES"))
 (exit (if (= failures 0) 0 1))

@@ -87,8 +87,10 @@ static void *poller(void *unused)
     return unused;
 }
 
-/* fd is about to be closed: whoever waits for it will find out when trying. */
-void poll_closing(int fd)
+/* fd has just been closed: whoever waits for it will find out when trying. Not
+** before: they could try too soon, and wait again. The number may already belong
+** to another file, for which others wait; then these try once in vain. */
+void poll_closed(int fd)
 {
     if (!__atomic_load_n(&waiting, __ATOMIC_RELAXED)) return;
     lock_scheduler();

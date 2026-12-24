@@ -1,0 +1,14 @@
+(define c (new-channel))
+(define (wait-for-value name) (list name (channel-receive! c)))
+(wait-for-value 'first)
+(car 1)
+,go
+,return 2
+,q
+(begin (spawn (lambda () (channel-send! c 'late))) 'spawned)
+,go
+(+ 1 2)
+(define t (spawn (lambda () (sleep 1000))))
+(thread-raise! t "enough")
+(try (lambda () (thread-join t)) (lambda (x) (list 'ended x)))
+(thread-interrupt! t (lambda () 1))

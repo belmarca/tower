@@ -19,10 +19,13 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Parallel GC
 - [x] `select` over several channels, with timeouts
 - [x] Input and output that suspends the green thread and not the processor (epoll)
-- [ ] Remove the timers of finished `select`s from the sleepers, rather than let them expire
+- [x] Remove the timers of finished `select`s from the sleepers, rather than let them expire
 - [ ] Mutexes that spin a little when their owner is running
 - [x] What are the named threads doing? Also shown when there is a deadlock
-- [ ] Kill a thread, or raise an error in it
+- [x] Interrupt a thread, raise an error in it, end it (`thread-interrupt!`, `thread-raise!`); control-C
+      and deadlocks reach the main thread while it waits
+- [ ] The same without losing a mutex or value that was on its way to the thread; for threads
+      that wait inside a callback
 
 ## 3. Introspection
 - [x] Backtraces with variable values, `describe`, source and position of procedures
