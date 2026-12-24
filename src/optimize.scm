@@ -240,7 +240,7 @@
                   (let ((e (global-value g)))
                     (if (and (not (list-ref e 3))
                              (= (length args) (length (caddr e)))
-                             (small? e))
+                             (small? e (global-name g)))
                         (apply-lambda (copy-core e) args)
                         (cons 'call (cons f args)))))
                  (else (cons 'call (cons (simplify f) args))))))
@@ -254,13 +254,14 @@
         (loop (cdr params) (cdr args)
               (bind-variable (car params) (car args) #t kept)))))
 
-;; Worth inlining: small, and neither creates closures nor loops.
-(define (small? e)
+;; Worth inlining: small, not recursive, and neither creates closures nor loops.
+(define (small? e name)
   (let ((budget inline-limit))
     (not (core-any? (lambda (x)
                       (set! budget (- budget 1))
                       (or (< budget 0)
-                          (and (pair? x) (or (memq (car x) '(letrec))
+                          (and (pair? x) (or (eq? (car x) 'letrec)
+                                             (and (eq? (car x) 'global) (eq? (cadr x) name))
                                              (and (eq? (car x) 'lambda) (not (eq? x e)))))))
                     e))))
 

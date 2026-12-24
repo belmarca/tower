@@ -301,7 +301,7 @@
                     (lower (cadr x)
                            (list 'test (lambda () (lower (caddr x) k)) (lambda () (lower (cadddr x) k)))))))
         ((let)
-         (let ((v (caaadr x)))
+         (let ((v (caar (cadr x))))
            (lower (cadar (cadr x))
                   (list 'bind (lambda (s) (bind-value v s (lambda () (lower (caddr x) k))))))))
         ((fix) (lower-fix (cadr x) (caddr x) k))
