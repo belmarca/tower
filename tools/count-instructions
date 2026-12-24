@@ -1,0 +1,21 @@
+#!/bin/sh
+# How many more instructions does a program execute for a larger problem? On a busy machine
+# this says more than times: the load and the placement of the code do not matter.
+#
+#     tools/count-instructions 4 6 program ...
+#
+# prints for each program the instructions with argument 6 less those with argument 4, so
+# that its start does not count. Choose small arguments: 30 000 instructions take a second.
+root=$(cd "$(dirname "$0")/.." && pwd)
+[ $# -ge 3 ] || { sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 2; }
+counter=$root/build/count-instructions
+mkdir -p "$root/build"
+[ "$counter" -nt "$0.c" ] || ${CC:-gcc} -O2 -Wall "$0.c" -o "$counter" || exit 1
+# Both on one core: otherwise each step waits for the scheduler.
+core=$(taskset -cp $$ | sed 's/.*[ ,-]//')
+count() { TOWER_CORES=1 taskset -c "$core" "$counter" "$@" 2>&1 >/dev/null | tail -n 1; }
+small=$1; large=$2; shift 2
+for program; do
+    case $program in */*) ;; *) program=./$program ;; esac
+    echo "$(($(count "$program" "$large") - $(count "$program" "$small"))) $program"
+done
