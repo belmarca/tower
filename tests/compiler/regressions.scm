@@ -52,6 +52,27 @@
 (check 'record-types (list (name-of (make-cat 'tom)) (name-of (make-dog 'rex))) '(tom rex))
 (check 'wrong-record (trapped (lambda () (name-of (vector 1 2)))) 'trapped)
 
+;; Procedures specialized for a procedure they are given, and recursion made a loop.
+(define (count-if ok? l n) (if (null? l) n (count-if ok? (cdr l) (if (ok? (car l)) (+ n 1) n))))
+(check 'specialized-loop (let ((k 3)) (count-if (lambda (x) (< x k)) '(1 2 3 4 1) 0)) 3)
+(define (transform f l) (if (null? l) '() (cons (f (car l)) (transform f (cdr l)))))
+(check 'specialized-twice (list (transform (lambda (x) (* x x)) '(1 2 3)) (transform car '((a) (b)))) '((1 4 9) (a b)))
+(check 'nested (transform (lambda (l) (transform (lambda (x) (+ x (length l))) l)) '((1) (2 3))) '((2) (4 5)))
+(define (alternate f g l) (if (null? l) '() (cons (f (car l)) (alternate g f (cdr l)))))   ; f changes
+(check 'changing-parameter (alternate - (lambda (x) (* x 10)) '(1 2 3)) '(-1 20 -3))
+(define trace '())
+(define (note x) (set! trace (cons x trace)) x)
+(check 'map-order (begin (map (lambda (x y) (+ x y)) (list (note 1) (note 2)) (list (note 3) (note 4))) (reverse trace)) '(1 2 3 4))
+(check 'several-lists (map cons '(1 2) '(3 4)) '((1 . 3) (2 . 4)))
+(define (escaping f n) (if (= n 0) (list f) (escaping f (- n 1))))
+(check 'procedure-kept ((car (escaping (lambda (x) (+ x 1)) 2)) 1) 2)
+(define (find-first ok? v)              ; the first iteration of this loop is done separately
+  (let loop ((i 0)) (cond ((= i (vector-length v)) #f) ((ok? (vector-ref v i)) i) (else (loop (+ i 1))))))
+(check 'peeled (map (lambda (v) (find-first symbol? v)) (list (vector) (vector 'a) (vector 1 2 'b) (vector 1))) '(#f 0 2 #f))
+(define (sum-from v i) (let loop ((i i) (sum 0)) (if (< i 3) (loop (+ i 1) (+ sum (vector-ref v i))) sum)))
+(check 'peeled-bounds (list (sum-from (vector 1 2 3) 0) (trapped (lambda () (sum-from (vector 1 2) 0)))
+                            (trapped (lambda () (sum-from (vector 1 2 3) -1)))) '(6 trapped trapped))
+
 (display (if (= failures 0) "regressions: all good" "regressions: FAILURES"))
 (newline)
 (exit (if (= failures 0) 0 1))

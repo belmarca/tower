@@ -142,9 +142,12 @@
 ;; ---- Simplification ------------------------------------------------------------------------------
 
 (define inline-limit 14)
+(define specialize-limit 80)
+(define specialize-depth 0)              ; how many specialized calls we are inside of
 
 ;; During this pass (var-value v) is #f, or an atom to replace v by, or
-;; (inline . lambda) for a procedure called from just one place.
+;; (inline . lambda) for a procedure called from just one place, or
+;; (copy . lambda) for one already simplified, to be copied where it is called.
 
 (define (simplify x)
   (cond ((record? x)
@@ -190,6 +193,10 @@
                         (and (pair? e) (eq? (car e) 'global) (global-procedure? (global-info (cadr e))))))
                (set-var-value! v e)
                kept)
+              ((and simplified? (lambda-form? e) (not (list-ref e 3)) (= (var-sets v) 0) (> (var-refs v) 0)
+                    (eqv-fixnum? (var-refs v) (var-info v)) (or (= (var-refs v) 1) (small? e #f)))
+               (set-var-value! v (cons 'copy e))
+               kept)
               ((and (= (var-refs v) 0) (= (var-sets v) 0) (droppable? e)) kept)
               (else (cons (list v e) kept))))))
 
@@ -230,6 +237,10 @@
                     (if (= (length args) (length (caddr e)))
                         (apply-lambda e args)
                         (cons 'call (cons (simplify e) args)))))
+                 ((and (pair? v) (eq? (car v) 'copy))
+                  (if (= (length args) (length (caddr (cdr v))))
+                      (apply-lambda (counted-copy (cdr v)) args)
+                      (cons 'call (cons (cdr v) args))))
                  (else (simplify-call v args)))))
         ((and (lambda-form? f) (not (list-ref f 3)) (= (length args) (length (caddr f))))
          (apply-lambda f args))
@@ -237,12 +248,15 @@
          (let ((g (global-info (cadr f))))
            (cond ((and (global-procedure? g) (not (eq? (global-state g) 'busy)))
                   (simplify-global! g)
-                  (let ((e (global-value g)))
-                    (if (and (not (list-ref e 3))
-                             (= (length args) (length (caddr e)))
-                             (small? e (global-name g)))
-                        (apply-lambda (copy-core e) args)
-                        (cons 'call (cons f args)))))
+                  (let* ((e (global-value g)) (all (if (list-ref e 3) (gather-rest args (caddr e)) args)))
+                    (cond ((not (= (length all) (length (caddr e)))) (cons 'call (cons f args)))
+                          ((small? e (global-name g)) (apply-lambda (counted-copy e) all))
+                          ((worth-specializing? e (global-name g) all)
+                           (set! specialize-depth (+ specialize-depth 1))
+                           (let ((x (apply-lambda (counted-copy e) all)))
+                             (set! specialize-depth (- specialize-depth 1))
+                             x))
+                          (else (cons 'call (cons f args))))))
                  (else (cons 'call (cons (simplify f) args))))))
         (else (cons 'call (cons (simplify f) args)))))
 
@@ -254,16 +268,102 @@
         (loop (cdr params) (cdr args)
               (bind-variable (car params) (car args) #t kept)))))
 
+;; Arguments for a rest parameter become one, a list. No change if there are too few.
+(define (gather-rest args params)
+  (let ((n (- (length params) 1)))
+    (if (< (length args) n) args
+        (append (list-head args n)
+                (list (fold-right (lambda (a l) (list 'prim 'cons a l)) ''() (list-tail args n)))))))
+
+;; Is e at most this big, with no part that satisfies `bad?`?
+(define (within? e budget bad?)
+  (not (core-any? (lambda (x) (set! budget (- budget 1)) (or (< budget 0) (bad? x))) e)))
+(define (self? x name) (and (pair? x) (eq? (car x) 'global) (eq? (cadr x) name)))
+
 ;; Worth inlining: small, not recursive, and neither creates closures nor loops.
 (define (small? e name)
-  (let ((budget inline-limit))
-    (not (core-any? (lambda (x)
-                      (set! budget (- budget 1))
-                      (or (< budget 0)
-                          (and (pair? x) (or (eq? (car x) 'letrec)
-                                             (and (eq? (car x) 'global) (eq? (cadr x) name))
-                                             (and (eq? (car x) 'lambda) (not (eq? x e)))))))
-                    e))))
+  (within? e inline-limit
+           (lambda (x) (or (self? x name)
+                           (and (pair? x) (or (eq? (car x) 'letrec)
+                                              (and (eq? (car x) 'lambda) (not (eq? x e)))))))))
+
+;; Also worth it: a bigger one, even with loops, that calls a procedure we give
+;; it, when we know which. It gets a version of its own, like a C++ template.
+(define (worth-specializing? e name args)
+  (and (< specialize-depth 4)
+       (or (not (list-ref e 3)) (equal? (last args) ''()))      ; (map f l), not (map f l m)
+       (any (lambda (b) (and (known-procedure? (cdr b)) (applies? e (car b)))) (map cons (caddr e) args))
+       (within? e specialize-limit (lambda (x) (self? x name)))))
+(define (known-procedure? x)
+  (or (lambda-form? x) (and (pair? x) (eq? (car x) 'global) (global-procedure? (global-info (cadr x))))))
+
+;; Does e call its variable p, or give it to a global procedure that will?
+(define (applies? e p)
+  (define (through? e p depth)
+    (core-any? (lambda (x)
+                 (and (pair? x) (eq? (car x) 'call)
+                      (or (eq? (cadr x) p)
+                          (and (memq p (cddr x)) (< depth 3) (pair? (cadr x)) (eq? (car (cadr x)) 'global)
+                               (let ((g (global-info (cadr (cadr x)))))
+                                 (and (global-procedure? g)
+                                      (= (length (cddr x)) (length (caddr (global-value g))))
+                                      (any (lambda (b) (and (eq? (cdr b) p) (through? (global-value g) (car b) (+ depth 1))))
+                                           (map cons (caddr (global-value g)) (cddr x)))))))))
+               e))
+  (through? e p 0))
+
+;; A copy, with exact counts for the variables inside.
+(define (counted-copy e)
+  (let ((e (copy-core e))) (count! e) e))
+
+;; ---- Loops ---------------------------------------------------------------------------------------
+
+;; A global procedure that calls itself becomes one that contains a loop:
+;;
+;;     (define (f p x) ... (f p y) ...)  =>  (define (f p x') (let loop ((x x')) ... (loop y) ...))
+;;
+;; when these are all tail calls, or when p, which never changes, is a procedure
+;; it calls: then f can be specialized for a given p.
+(define (loopify name e)
+  (let* ((params (caddr e)) (body (list-ref e 4)) (calls '()) (all-tail? #t) (other? #f))
+    (define (walk x tail?)
+      (cond ((not (pair? x)) #f)
+            ((self? x name) (set! other? #t))
+            (else
+             (case (car x)
+               ((if) (walk (cadr x) #f) (walk (caddr x) tail?) (walk (cadddr x) tail?))
+               ((begin) (let loop ((l (cdr x)))
+                          (walk (car l) (and tail? (null? (cdr l))))
+                          (if (pair? (cdr l)) (loop (cdr l)))))
+               ((let) (for-each (lambda (b) (walk (cadr b) #f)) (cadr x)) (walk (caddr x) tail?))
+               ((letrec) (for-each (lambda (b) (walk (cadr b) #f)) (cadr x)) (walk (caddr x) tail?))
+               ((call)
+                (if (and (self? (cadr x) name) (= (length (cddr x)) (length params)))
+                    (begin (set! calls (cons (cddr x) calls))
+                           (if (not tail?) (set! all-tail? #f)))
+                    (walk (cadr x) #f))
+                (for-each (lambda (a) (walk a #f)) (cddr x)))
+               (else (for-each-core (lambda (e) (walk e #f)) x))))))
+    (define (fixed? p)
+      (and (= (var-sets p) 0)
+           (every (lambda (args) (eq? p (cdr (assq p (map cons params args))))) calls)))
+    (if (not (list-ref e 3)) (walk body #t))
+    (if (or (null? calls) other?
+            (not (or all-tail? (any (lambda (p) (and (fixed? p) (applies? e p))) params))))
+        e
+        (let* ((loop (new-var name)) (varying (filter (lambda (p) (not (fixed? p))) params))
+               (outer (map (lambda (p) (if (memq p varying) (copy-var p) p)) params)))
+          (define (select args of) ; those for the varying parameters
+            (map cdr (filter (lambda (b) (memq (car b) varying)) (map cons of args))))
+          (define (redirect x)
+            (let ((x (map-core redirect x)))
+              (if (and (pair? x) (eq? (car x) 'call) (self? (cadr x) name))
+                  (cons 'call (cons loop (select (cddr x) params)))
+                  x)))
+          (list 'lambda (cadr e) outer #f
+                (list 'letrec (list (list loop (list 'lambda name varying #f (redirect body) (list-ref e 5))))
+                      (cons 'call (cons loop (select outer params))))
+                (list-ref e 5))))))
 
 ;; A copy with fresh variables. Counts are copied along.
 (define (copy-core x)
@@ -335,7 +435,8 @@
   (if (eq? (global-state g) 'new)
       (begin
         (set-global-state! g 'busy)
-        (set-global-value! g (simplify-top (global-value g)))
+        (let ((e (simplify-top (global-value g))))
+          (set-global-value! g (if (lambda-form? e) (loopify (global-name g) e) e)))
         (set-global-state! g 'done))))
 
 (define (simplify-top x)
