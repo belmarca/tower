@@ -457,14 +457,22 @@
 (define (set-extra-space! cost) (set! extra-space (if (<= cost free-space) 0 cost)))
 
 ;; Does going around a loop use space? What it takes to leave it does not count:
-;; the test at the start of the segment has made sure of that.
-(define (iteration-allocates? t)
+;; the test at the start of the segment has made sure of that. targets: the labels
+;; from this loop inwards, with their parameters. A double that is passed to one
+;; that is a word may need a box.
+(define (iteration-allocates? t targets)
+  (define (allocates? t) (iteration-allocates? t targets))
+  (define (boxes-for? params args)
+    (any (lambda (m) (and (not (flonum-var? (car m))) (> (boxes (cdr m)) 0))) (map list params args)))
   (case (car t)
-    ((let) (or (> (operation-cost (cadr t) (caddr t)) 0) (iteration-allocates? (cadddr t))))
-    ((do) (or (> (operation-cost #f (cadr t)) 0) (iteration-allocates? (caddr t))))
-    ((if) (or (> (operation-cost #f (cadr t)) 0) (iteration-allocates? (caddr t)) (iteration-allocates? (cadddr t))))
-    ((join) (or (iteration-allocates? (cadddr t)) (iteration-allocates? (list-ref t 4))))
-    ((loop) (iteration-allocates? (list-ref t 4)))
+    ((let) (or (> (operation-cost (cadr t) (caddr t)) 0) (allocates? (cadddr t))))
+    ((do) (or (> (operation-cost #f (cadr t)) 0) (allocates? (caddr t))))
+    ((if) (or (> (operation-cost #f (cadr t)) 0) (allocates? (caddr t)) (allocates? (cadddr t))))
+    ((goto) (let ((target (assq (cadr t) targets))) (and target (boxes-for? (cdr target) (cddr t)))))
+    ((join) (or (allocates? (cadddr t))
+                (iteration-allocates? (list-ref t 4) (cons (cons (cadr t) (caddr t)) targets))))
+    ((loop) (or (boxes-for? (caddr t) (cadddr t))
+                (iteration-allocates? (list-ref t 4) (cons (cons (cadr t) (caddr t)) targets))))
     (else #f)))
 
 (define (enter-with vars)                ; variables arrive in argument registers
@@ -610,7 +618,7 @@
     (set! inline-labels (cons entry inline-labels))
     ;; To let others run, leave this function and start again in the loop's own.
     (emit "  " (label-c l) ":\n    if (!")
-    (if (iteration-allocates? body) (emit "SPACE_FOR(" extra-space ")") (emit "NO_INTERRUPT"))
+    (if (iteration-allocates? body (list (cons l params))) (emit "SPACE_FOR(" extra-space ")") (emit "NO_INTERRUPT"))
     (emit ") {\n")
     (jump-to-label-segment l params)
     (emit "    }\n    {\n")
