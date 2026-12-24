@@ -77,9 +77,9 @@
 (define (%end-thread t ok? result)
   (let loop ()
     (let ((f (thread-pending t)))
-      (if (not (%record-cas! t %thread:pending f (if f #f 'closed)))
+      (if (not (%record-cas! t %thread:pending f (if (procedure? f) #f 'closed)))
           (loop)
-          (if f (begin (f) (loop))))))
+          (if (procedure? f) (begin (f) (loop))))))
   (%finish-thread t ok? result))
 
 ;; The outermost handler of a thread. Outside of it there is itself again, so whatever goes
@@ -91,7 +91,7 @@
           ((not (%record-cas! t %thread:pending f 'closed)) (%fail-thread t c on-error))
           (else
            (on-error t c)
-           (if f (f))                   ; it had arrived before
+           (if (procedure? f) (f))      ; it had arrived before
            (%finish-thread t #f c)))))
 
 ;; Only once: nothing can fail here, and we hold interruptions back until we are gone, or a
@@ -135,7 +135,7 @@
       (let ((value (enter me)))
         ;; From here on, somebody else may already be running `me'.
         (cond ((not (eq? value #t)) (set-thread-waits-for! me #f) value)
-              (else (if (thread-pending me) (%wake-early! me)) (%schedule)))))))
+              (else (if (procedure? (thread-pending me)) (%wake-early! me)) (%schedule)))))))
 
 (define (thread-yield) (if (%thread) (%yield) #f))
 

@@ -73,11 +73,15 @@ Other events:
   thread's own look at the field has asked for a test to fail: then it notices before it waits. Every step of a
   thread therefore *reads* `pending`, as far as dependence is concerned. A processor says that it runs a thread, then looks
   at `pending`; `thread-interrupt!` writes `pending`, then looks who runs. These are four steps, tried in all orders.
-- **Time slices** matter only to those who look at `resume` of a thread that runs, that is, to `thread-interrupt!`. With
-  `'ticks n`, up to n times a thread that is not `leaving` goes back to the queue at any step.
+- **Held back.** Between `%hold!` and `%let-go!`, and while others may already run the thread, there are no interruptions. If
+  one is asked for meanwhile, the worst is assumed: a space test has failed in vain, and only `%let-go!` can bring it back.
+  To wait, or to end, with a section still open is reported.
+- **Signals.** With `'signal f`, any thread that runs may call `(f)` at any step, once.
+- **Time slices** can end anywhere, but to those who do not hold interruptions back that only means that they go on later.
+  With `'ticks n`, up to n times a thread goes back to the queue at any step, so that this is checked too.
 - **Time.** `%clock` gives a time that moves only when a timer ends. The timer of a sleeping thread is a context of its own, so it
   may end at once, or after everything else. Timers can end in any order: a real thread can always be woken late.
-- **Loops that wait** (`%spin`, `PAUSE` in `rt_stay`) would make schedules without end. Such a loop goes on only when another
+- **Loops that wait** (`%spin`) would make schedules without end. Such a loop goes on only when another
   context has changed something that it has looked at since it was there the last time. If that never happens, it is an error.
 - **`%any`**, the operation that `select` tries first, is a choice: all are tried.
 
@@ -147,9 +151,10 @@ these bugs, so this shows that such bugs are found, not that all are.
 - The forgotten request and the overwritten value were seen in the code, and shown with an ordinary program. The
   exploration then found both without help.
 - That `wait-in!` releases the mutex twice was found by the exploration. It was not tried with real processors.
-- Open: an error that ends a sender, just after it has taken a receiver out of the queue, leaves the receiver asleep forever.
-  Suspected from the code, found by the exploration. With real processors: 3 of 20000 times on 16 cores, never on 4.
-- Open: a second error for a thread whose handler is running ends the whole program. Found by the exploration, while looking
+- An error that ended a sender, just after it had taken a receiver out of the queue, left the receiver asleep forever.
+  Suspected from the code, found by the exploration. With real processors: 3 of 20000 times on 16 cores, never on 1, 2 or 4.
+  This led to `%hold!` and `%let-go!`, see RUNTIME.md.
+- A second error for a thread whose handler was running ended the whole program. Found by the exploration, while looking
   for something else; easy to show with real processors.
 
 `tests/schedules/channels.scm` does not depend on what we thought of: random programs of 2 or 3 threads that send, receive,

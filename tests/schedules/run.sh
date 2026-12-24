@@ -68,7 +68,7 @@ bug leaving "time slices" scheduler.c \
     's|vm.leaving = ON_THE_WAY;|vm.leaving = 0;|; s|LET_GO(ON_THE_WAY);|vm.leaving = 0;|'
 # One who waits enters the queue, but does not look whether it is to be interrupted.
 bug no-look-back "raise: ends a wait for a value" threads.scm \
-    's|(if (thread-pending me) (%wake-early! me))||'
+    's|(if (procedure? (thread-pending me)) (%wake-early! me))||'
 # select: the timer started before the stack of its thread was saved.
 bug timer-too-early "select: timeout" threads.scm \
     's|(%wait choice (lambda (me) (if until (%sleep-until (choice-timer choice) until)) (make-offers choice)))|(if until (%sleep-until (choice-timer choice) until)) (%wait choice (lambda (me) (make-offers choice)))|'
