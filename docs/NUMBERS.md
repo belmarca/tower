@@ -14,6 +14,28 @@ an exact ratio.
 Programs without this form are compiled to the same C as before. R7RS programs, which must have such numbers, use the
 same library.
 
+## Which numbers does a program have?
+
+There are three worlds. Which one a text is in, its file says:
+
+| | core | core, `(exact-numbers)` | R7RS |
+|---|---|---|---|
+| chosen by | nothing | this form, first in the file | an `(import ...)`, or `--r7rs` |
+| holds for | the file, program or module | the file, program or module | the whole program |
+| `(* 10000000000 1000000000)` | error: fixnum overflow | 10000000000000000000 | 10000000000000000000 |
+| `(/ 1 3)` | 0.3333333333333333 | 1/3 | 1/3 |
+| `(quote 1/3)` | a symbol | a number | a number |
+| in the REPL | as it starts | after typing the form, for what is typed from then on | `tower --r7rs` |
+| executable, fib | 452 KB | 855 KB | 1174 KB |
+| compiling it, processor time | 9 s | 17 s | 27 s |
+| running fib, relative | 1 | 1.1 | 1.3 |
+| running a loop with flonums, relative | 1 | 8 | 1.8 |
+
+The last lines: `(fib 38)` and the inner loop of bench/mandelbrot, the same text in the three worlds, on a busy machine; minimum
+of 5 runs. The loop is the worst case that we know; see [Measurements](#measurements).
+
+In the REPL, definitions made before the form keep their arithmetic until they are typed again.
+
 ## Where it belongs
 
 **The core language keeps its fixnums; the rest is an option of a file.** That is what is implemented, and what we

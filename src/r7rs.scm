@@ -201,7 +201,7 @@
       (prim '>= (prim 'bitwise-and (prim 'bitwise-xor result a) other) ''0))
     ;; Are a and b in [-2^29, 2^29)? Then this is in [0, 2^30).
     (define (both-small a b result)
-      (let ((x (new-var 'x)) (middle ''536870912))
+      (let ((x (new-var 'operand)) (middle ''536870912))
         (list 'let (list (list x (prim 'bitwise-or (prim 'wrap+ a middle) (prim 'wrap+ b middle))))
               (list 'if (prim '>= x ''0) (prim '< x ''1073741824) ''#f))))
     (define (comparison name op)
@@ -242,7 +242,7 @@
 (define (expand-arithmetic x env)
   (define bindings '())                  ; ((variable expression) ...), latest first
   (define (bind e)
-    (let ((v (new-var 'x))) (set! bindings (cons (list v e) bindings)) v))
+    (let ((v (new-var 'operand))) (set! bindings (cons (list v e) bindings)) v))
   (define (constant? t) (and (pair? t) (eq? (car t) 'quote)))
   (define (operand x)
     (let ((entry (operation-of x env)))
@@ -293,7 +293,7 @@
     (cond ((not (memq (operation-global operation) '(%r7+ %r7- %r7* %r7/))) call)
           ((any flonum-constant? atoms) (as-flonum call))
           ((null? (cdr tests)) call)
-          (else (let ((result (new-var 'x)))
+          (else (let ((result (new-var 'operand)))
                   (list 'let (list (list result call))
                         (list 'if (list 'if (car tests) ''#t (cadr tests)) (as-flonum result) result)))))))
 
@@ -303,7 +303,7 @@
       t
       (let* ((operation (car t))
              (operands (map (lambda (t) (one-by-one t flonums?)) (cdr t)))
-             (atoms (map (lambda (t e) (if (nested? t) (new-var 'x) e)) (cdr t) operands))
+             (atoms (map (lambda (t e) (if (nested? t) (new-var 'operand) e)) (cdr t) operands))
              (variables (filter var? atoms))
              (general (slow-call operation atoms))
              (otherwise (if flonums?
@@ -479,7 +479,18 @@
              (list 'lambda #f vars (not (null? l))
                    (expand-r7rs-body body (make-scope (map cons ids vars) env) x)
                    ;; What debuggers see: the position, and the source without the body.
-                   (list (position-of (cons x body)) 'lambda (strip formals) '...)))))))
+                   (append (list (position-of (cons x body)) 'lambda (strip formals)) (if keep-source? (core-source (strip body)) '(...)))))))))
+(define keep-source? #f)                 ; for the REPL and the debugger
+
+;; x as the core can print it, and keep it as static data: it has other strings.
+(define (core-source x)
+  (define (walk x)
+    (cond ((pair? x) (cons (walk (car x)) (walk (cdr x))))
+          ((vector? x) (list->vector (map walk (vector->list x))))
+          ((text? x) (text->utf8 x))
+          ((record? x) '...)
+          (else x)))
+  (if (circular? x) '(...) (walk x)))
 
 (define (variables-for ids) (map (lambda (id) (new-var (identifier-symbol id))) ids))
 

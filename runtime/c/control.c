@@ -13,11 +13,11 @@
 
 /*
 ** (%on-signal which f): call f when something happens outside: when the user types
-** control-C (which = 0), or for each millisecond of processor time (1; for
-** profilers). A signal can come at any moment; so it only makes the next space
-** tests fail, and the processor that is the first to come here calls (f n), on top
-** of what it was doing: n signals have come since the last call. When f returns,
-** the program goes on. If f is #f, there are no more calls.
+** control-C (which = 0), or for each tick of processor time (1; for profilers):
+** 1 ms if the system can do that, or 4 or 10. A signal can come at any moment; so it
+** only makes the next space tests fail, and the processor that is the first to come
+** here calls (f n), on top of what it was doing: n signals have come since the last
+** call. When f returns, the program goes on. If f is #f, there are no more calls.
 **
 ** Two control-C without any test between them end the program: it is stuck,
 ** perhaps in C.
@@ -47,6 +47,11 @@ SEGMENT(rt_on_signal)
 
 #define THREAD_PENDING(t)  RECORD_REF(t, 7)              /* see lib/threads.scm */
 
+int interruption_pending(struct processor *P)
+{
+    return P->thread != FALSE && IS_CLOSURE(__atomic_load_n(&THREAD_PENDING(P->thread), __ATOMIC_SEQ_CST));
+}
+
 int signals_pending(void)
 {
     return __atomic_load_n(&events[0].count, __ATOMIC_RELAXED) || __atomic_load_n(&events[1].count, __ATOMIC_RELAXED);
@@ -55,14 +60,16 @@ int signals_pending(void)
 /* Call the handlers, and what others have asked our thread to do. The stack must be complete: whatever is on top will be returned to. */
 #define SERVE_SIGNALS()                                                                     \
     do {                                                                                    \
-        for (struct event *e = events; e < events + 2 && !vm.leaving; e++)                  \
+        if (vm.leaving) { vm.leaving |= MISSED; break; }                                    \
+        if (UNLIKELY(vm.exhausted)) { vm.exhausted = 0; TRAP(FALSE, intern("memory", 6, &vm), FALSE, FALSE); } \
+        for (struct event *e = events; e < events + 2; e++)                                 \
             if (UNLIKELY(__atomic_load_n(&e->count, __ATOMIC_RELAXED))) {                   \
                 int n = __atomic_exchange_n(&e->count, 0, __ATOMIC_RELAXED);                \
                 if (!n) continue;                       /* another processor was faster */  \
                 ARGC(1);                                                                    \
                 JUMP1(CODE_OF(e->handler), e->handler, FIX(n));                             \
             }                                                                               \
-        if (vm.thread != FALSE && !vm.leaving && UNLIKELY(IS_CLOSURE(THREAD_PENDING(vm.thread)))) { \
+        if (vm.thread != FALSE && UNLIKELY(IS_CLOSURE(THREAD_PENDING(vm.thread)))) { \
             word f = THREAD_PENDING(vm.thread);                                             \
             if (compare_and_swap(&THREAD_PENDING(vm.thread), f, FALSE)) { ARGC(0); JUMP0(CODE_OF(f), f); } \
         }                                                                                   \
@@ -217,6 +224,26 @@ SEGMENT(rt_underflow)
     sp -= to - from;
     memcpy(sp, image + from, (to - from) * sizeof(word));
     RETURN(a1);
+}
+
+/* What NOTE_CALLER leaves. */
+SEGMENT(rt_note)
+{
+    POP_FRAME(1);
+    RETURN(a1);
+}
+
+/* On top of the stack is an underflow frame. If it leads to a note, skip that; if it
+** leads to another underflow frame, which is so when a note was skipped before,
+** take its place. So a loop that captures its stack each time does not make a chain. */
+word *rt_drop_note(word *sp)
+{
+    for (;;) {
+        word *there = STACK_IMAGE(SAVED(1)) + UNFIX(SAVED(2));
+        if (there[0] == CODE(rt_note)) SAVED(2) += FIX(2);
+        else if (there[0] == CODE(rt_underflow)) SAVED(1) = there[1], SAVED(2) = there[2];
+        else return sp;
+    }
 }
 
 /* Turn the stack into a continuation. This takes five words: any space test

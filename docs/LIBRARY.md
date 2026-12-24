@@ -14,7 +14,7 @@ program does not use. Names starting with `%` are internal.
 | `output.scm` | output ports, `display write print` | numbers, errors |
 | `input.scm`, `reader.scm` | input ports, `read` | output |
 | `eval.scm` | `eval-core`; not in `all.scm` | all |
-| `exact.scm`, `integers.scm`, `digits.scm` | integers of any size and ratios, for programs that start with `(exact-numbers)`: see NUMBERS.md; not in `all.scm` | all |
+| `exact.scm`, `integers.scm`, `digits.scm` | integers of any size and ratios, for files that start with `(exact-numbers)`: see NUMBERS.md; not in `all.scm` | all |
 
 Tests: `tests/lib/run.sh [-f] ["command that runs a program"]`. `-f` runs many more random cases.
 
@@ -66,6 +66,9 @@ same as itself. `equal?` looks into pairs, vectors and strings, not records.
 
 `map` calls `f` on the elements in order. With several lists, the shortest decides.
 
+Beware: these procedures stop at the end of a list with `pair?`, and do not report an improper list, or something
+that is no list at all: `(map car 5)`, `(reverse 5)` and `(sort 5 <)` are `()`. `length` and `list-ref` do report it.
+
 ## Vectors
 
     list->vector vector->list vector-fill! (v x) vector-copy subvector (v start end)
@@ -88,7 +91,7 @@ same as itself. `equal?` looks into pairs, vectors and strings, not records.
   precision degrades for large arguments (beyond 10^6 or so). `expt` with a fractional exponent: relative error up to
   1e-13 when the result is huge.
 - `min` and `max` return one of their arguments: `(min 1 2.)` is `1`.
-- In a program that starts with `(exact-numbers)`, integers have any size, `/` gives exact ratios, all these
+- In a file that starts with `(exact-numbers)`, integers have any size, `/` gives exact ratios, all these
   follow R7RS, and there are more of them: see [NUMBERS](NUMBERS.md).
 
 ## Characters, strings, symbols
@@ -157,9 +160,10 @@ The port is always optional and defaults to `(current-output)`, initially `stdou
     (open-output-file path) (open-output-executable path) (close-port port) (flush-output [port])
     (exit [status])                       flush stdout and stderr, then exit
 
-Files and `stdout` are buffered: a program must end with `exit`, or close its files. `stderr` is flushed by each
-operation. What one call writes stays together, also if several threads write to one port. A thread started inside
-`with-output-to-string` writes to that string too, but only what it has written before the end is there: join it first.
+Files and `stdout` are buffered. `stdout` is flushed when the program ends, and by each operation if it is a terminal;
+`stderr` by each operation. Files are not flushed at the end: close them. What one call writes stays together, also if
+several threads write to one port. A thread started inside `with-output-to-string` writes to that string too, but only
+what it has written before the end is there: join it first.
 Input ports are not locked: threads that share one must see to it themselves.
 
 `write` output reads back as equal data, except for symbols that contain delimiters or look like numbers, uninterned
@@ -188,7 +192,10 @@ byte up to `ff`, and from `100` on the UTF-8 encoding of a character.
 ## Evaluator
 
 `(eval-core x)`: the value of a core language expression, as produced by `src/expand.scm`. Local variables are records,
-one for each binding. Procedures made by it are ordinary procedures, with proper tail calls.
+one for each binding. Procedures made by it are ordinary procedures, with proper tail calls. Backtraces show all their variables, also
+those of `let`, internal definitions, and the procedures around them. When a procedure of the library was called in tail
+position, the caller is shown too (only the last one, if there were several such calls in a row: this takes no more
+space than one).
 
 ## Threads
 
@@ -238,7 +245,17 @@ cores used.
 
 An interruption can come at any moment, like a signal in C, also on top of another one:
 `f` should not take a mutex that `t` may be holding. (Printing is safe: a thread that is writing to a port finishes
-that first.) If `f` raises an error, `with-mutex` releases what it has; after `mutex-lock!` alone, that is up to you.
+that first.) What is guaranteed if `f` raises an error:
+
+- `with-mutex` releases the mutex if it has it, and `wait-in!` has it again when the error leaves it.
+  After `mutex-lock!` alone, that is up to you.
+- Operations of this section are done for the other threads completely or not at all: nobody is left
+  waiting because the thread that was about to wake it has been ended.
+- An error that nobody handles ends its thread, once, and never the program, even if others follow.
+
+What is not: a value or notification that was on its way to `t` itself is lost. And if a second error
+comes while the first is on its way to its handler, a clean-up between the two can be left out:
+a mutex may then stay locked.
 
 ## Looking inside
 
@@ -251,6 +268,29 @@ that first.) If `f` raises an error, `with-mutex` releases what it has; after `m
     (procedure-captured f)     ((name . value) ...): the variables it closed over
     (continuation-frames k)    list of frames, for a k made by call/cc
     (frame-name f)  (frame-position f)  (frame-variables f)
+
+    (trace f ...)              show calls and results from now on; returns the names of all traced procedures
+    (untrace f ...)            stop it; for all without arguments
+    (advise f g)               calls (f x ...) become (g next x ...), where next is what f was; g can look at
+                               arguments and result, change them, call next or not
+    (unadvise f)               undo that. There can be several, the last one gets the call first
+
+    > (define (fact n) (if (= n 0) 1 (* n (fact (- n 1)))))
+    > (trace 'fact)
+    > (fact 2)
+    (fact 2)
+    | (fact 1)
+    | | (fact 0)
+    | | = 1
+    | = 1
+    = 2
+    > (advise 'fact (lambda (fact n) (if (< n 0) (error "negative:" n) (fact n))))
+
+`f` is the name of a global procedure, or its value. Each thread has an indentation of its own, and
+if it is not the main thread, its name or a number in front. A traced procedure does not make
+proper tail calls, since its result has yet to be shown; one with advice does, if `g` does.
+
+Which calls are seen, and what can be done with the REPL and `tower debug`: [DEBUGGING.md](DEBUGGING.md).
 
 A frame shows the variables that are still needed after the call returns: the
 others are gone, in compiled code. All this information is in tables that running

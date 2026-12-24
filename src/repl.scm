@@ -3,7 +3,15 @@
 ;; After an error we are still *inside* of the program: its stack is there, and
 ;; this loop runs on top of it. One can look at the frames, evaluate expressions
 ;; using the variables of a frame, and leave the level with ,q or, if the error
-;; came from `error' or `raise', make that call return a value with ,return.
+;; came from `error' or `raise', make that call return a value with ,return. An
+;; interruption or a breakpoint (src/debugger.scm) leads to the same place.
+;;
+;; src/r7rs-repl.scm replaces what depends on the language: these, and `evaluate',
+;; `read-with-lines', `show' and others.
+(define (error-message c) (condition->string c))
+(define (show-source x) (pretty-print x stdout))
+(define (returning c) #f)                ; the call that has raised c is about to return
+(define (leaving leave) leave)           ; what to do to leave a level, given what the REPL does
 
 (define repl-help "
   expression          evaluate it (at an error level, the variables of the
@@ -14,28 +22,40 @@
   ,s name             source of a procedure
   ,m expression       expand the macro call at its head, once
   ,time expression    how long does it take?
+  ,profile expression  where does it spend its time? (,compile first: then by line)
+  ,trace name ...     show the calls of these procedures, and the results; without
+                      a name: which ones are traced?
+  ,untrace name ...   stop that; without a name: for all
   ,load \"file\"        evaluate a file
   (use \"file\")        load a module, or what has changed of the modules in use
   (exact-numbers)     from now on, integers of any size and ratios in what you type
   ,compile            turn all procedures defined so far into machine code
   ,ir name            what the compiler makes of a procedure defined here:
   ,c name             its intermediate representation, and its C code
-  ,return expression  make the call to `error' return this value
-  ,go                 after an interruption (control-C): go on
+  ,return expression  make the call to `error', or one at a breakpoint, return this value
+  ,go                 after an interruption (control-C) or at a breakpoint: go on
+  ,break place ...    stop when this procedure is called, or at a line: file.scm:12;
+                      without a place: show the breakpoints
+  ,unbreak place ...  remove them; without a place: all
+  ,step               go on to the next call, or line of a procedure entered this way
+  ,next               go on to the next line, not stopping in calls
   ,q                  leave this level (or end of file: control-D)
 ")
 
 (define (repl files)                     ; loads the files first
   (set! source-file "typed")
-  (set! interactive? #t)                 ; see host.scm
+  (remember-library-names!)
+  (prepare-debugger!)
+  (set! mark-line mark-call)             ; for ,profile
   (set! unit-of-file unit-from-interface)
   (for-each load-file files)
   (write-string "Type ,help for help.\n")
-  (repl-level 0 '() #f)
+  (repl-level 0 '() #f #f #f)
   (newline))
 
-;; frames: of the program that was interrupted; resume: returns a value to it
-(define (repl-level level frames resume)
+;; frames: of the program that was interrupted; resume: returns a value to it, or #f; go: lets
+;; it go on, or #f
+(define (repl-level level frames guest? resume go)
   (define selected #f)
   (define (select! n)
     (if (and (fixnum? n) (<= 0 n) (< n (length frames)))
@@ -43,24 +63,41 @@
         (print "there are " (length frames) " frames")))
   (define (value x) (evaluate x (if selected (frame-variables selected) '())))
   (define (argument) (read-with-lines stdin))
+  (define (arguments) (read-from-string (read-line stdin)))    ; the rest of the line
+  (define (go-on prepare) (if go (begin (prepare) (go)) (print "nothing was interrupted")))
   (define (command name)
     (case name
       ((help h) (write-string repl-help))
       ((b) (show-frames frames stdout))
       ((f) (select! (argument)))
       ((d) (describe (value (argument))))
-      ((s) (pretty-print (procedure-source (value (argument))) stdout))
-      ((m) (pretty-print (expand-once (argument)) stdout))
+      ((s) (show-source (procedure-source (value (argument)))))
+      ((m) (show-source (expand-once (argument))))
       ((time) (let* ((x (argument)) (start (%clock)) (v (value x)) (ns (- (%clock) start)))
                 (show v)
                 (print "(" (quotient ns 1000) " microseconds)")))
+      ((profile) (let ((x (argument)))
+                   (start-profile!)
+                   (let ((v (value x)))
+                     (stop-profile!)
+                     (show v)
+                     (show-profile stdout))))
+      ((trace) (let ((names (map meaning (arguments))))
+                 (note-direct-calls names)
+                 (for-each-possible trace names)
+                 (print "traced: " (map without-run (trace)))))
+      ((untrace) (print "traced: " (map without-run (apply untrace (map meaning (arguments))))))
       ((load) (load-file (argument)))
       ((compile) (compile-definitions-here!))
       ((ir) (show-ir (argument)))
       ((c) (show-c (argument)))
       ((return) (let ((v (value (argument))))
                   (if resume (resume v) (print "there is nothing to return to"))))
-      ((go) (if resume (resume (void)) (print "nothing was interrupted")))
+      ((go) (go-on void))
+      ((step) (go-on (lambda () (step! #t))))
+      ((next) (go-on (lambda () (step! #f))))
+      ((break) (for-each-possible break-at! (arguments)) (show-breakpoints))
+      ((unbreak) (let ((l (arguments))) (if (null? l) (remove-all-breakpoints!) (for-each remove-breakpoint! l))) (show-breakpoints))
       (else (print "unknown command, try ,help"))))
   (define (step x)
     (match x
@@ -68,66 +105,99 @@
       (_ (show (value x)) #t)))
   (if (pair? frames) (set! selected (car frames)))
   (let loop ()
+    (if (not guest?) (claim-terminal!))
+    (if (stepping?) (stop-stepping!))    ; the program has ended before
     (write-string (if (= level 0) "> " (string-append (number->string level) "> ")))
     (flush-output)
     (let ((go-on?
            (call/cc
             (lambda (leave)
-              (with-handler (lambda (c) (error-level c (+ level 1) leave))
+              (set! here (make-place (current-thread) (+ level 1) (leaving leave)))
+              (with-handler error-level
                 (lambda ()
                   (%on-signal 0 (lambda (n) #f))         ; while we read
                   (let ((x (read-with-lines stdin)))
-                    (interruptible! (+ level 1) leave)
+                    (if (not guest?) (release-terminal!))
+                    (listen!)
                     (cond ((eof-object? x) #f)
                           ((equal? x ',q) #f)
                           (else (step x))))))))))
       (if go-on? (loop) #f))))
 
+;; Where to go when something happens: who talks to the user, the number that the next level
+;; will have, and a procedure that goes back to the present one.
+(define-record place thread level leave)
+(define here (make-place #f 1 #f))
+
 ;; Called at the point of the error, by the handler: what we return is returned
-;; by the call to `error'. `leave' goes back to the previous level.
-(define (error-level c level leave)
-  (flush-output stdout)
-  (print "error: " (condition->string c))
-  (if (and (condition? c) (eq? (condition-kind c) 'read))
-      (begin (read-line stdin) (leave #t)))
-  (let ((frames (program-frames (call/cc error-frames) (and (condition? c) (eq? (condition-kind c) 'interrupt)))))
-    (show-frames frames stdout)
-    (call/cc (lambda (return)
-      (repl-level level frames (if (can-return? c) return #f))
-      (leave #t)))))
+;; by the call to `error'.
+(define (error-level c)
+  (define (kind? k) (and (condition? c) (eq? (condition-kind c) k)))
+  (let ((text (string-append "error: " (error-message c))))
+    (flush-output stdout)
+    (if (kind? 'read) (begin (print text) (read-line stdin) ((place-leave here) #t)))
+    (let* ((frames (program-frames (call/cc error-frames) (if (kind? 'interrupt) 2 1)))
+           (value (enter-level text frames frames #f (can-return? c) (can-return? c))))
+      (returning c)
+      (if value (car value) (void)))))
 
 ;; Is there something that waits for a value? Not in a primitive that has failed.
 (define (can-return? c)
   (not (and (condition? c) (not (memq (condition-kind c) '(error interrupt deadlock))))))
 
-;; From now on, control-C starts an error level: on top of our thread, whichever
+;; Start a level on top of the computation. shown: the frames to show now. guest?: are we in
+;; another thread than the REPL? Returns a list of the value given with ,return, or #f after
+;; ,go: if these are allowed.
+(define (enter-level text frames shown guest? return? go?)
+  (let ((before here))
+    (stop-profile!)                      ; what the user does now does not belong to it
+    (flush-output stdout)
+    (print (if guest? (%thread-label (current-thread)) "") text)
+    (show-frames shown stdout)
+    (if guest? (claim-terminal!))
+    (let ((value (call/cc (lambda (return)
+                   (%with-binding 'tracing #f          ; what is evaluated here is not part of the program
+                     (lambda ()
+                       (repl-level (place-level before) frames guest?
+                                   (and return? (lambda (v) (return (list v)))) (and go? (lambda () (return #f))))))
+                   ((if guest? end-this-thread (place-leave before)) #t)))))
+      (if guest? (release-terminal!))
+      (set! here before)
+      (listen!)
+      value)))
+
+;; Another thread than the main one can stop at a breakpoint. Then it has to wait until nobody
+;; reads what the user types, and the main thread waits for it.
+(define terminal (new-mutex))
+(define terminal-owner #f)
+(define (claim-terminal!)
+  (if (not (eq? terminal-owner (current-thread)))    ; so it is after a syntax error
+      (begin (mutex-lock! terminal) (set! terminal-owner (current-thread)))))
+(define (release-terminal!)
+  (set! terminal-owner #f)
+  (mutex-unlock! terminal))
+(define (end-this-thread x)
+  (release-terminal!)
+  (%end-thread (current-thread) #f "ended by the user"))
+
+;; From now on, control-C starts an error level on top of our thread, whichever
 ;; thread the system calls.
-(define (interruptible! level leave)
-  (let ((us (current-thread)))
-    (define (interrupted)
-      (error-level (make-condition 'interrupt "interrupted; ,go to go on" '()) level leave)
-      (listen))
-    (define (listen) (%on-signal 0 (lambda (n) (thread-interrupt! us interrupted))))
-    (listen)))
+(define (listen!)
+  (let ((us (place-thread here)))
+    (define (interrupted) (error-level (make-condition 'interrupt "interrupted; ,go to go on" '())) (void))
+    (%on-signal 0 (lambda (n) (thread-interrupt! us interrupted)))))
 
-;; Of all the frames, those of the program: up to the first of ours. The very first
-;; is `error-level' itself; if this is an interruption, the next is its handler.
-(define (program-frames l interruption?)
-  (define (mine? f) (%frame-from? f '("src/repl.scm")))
-  (define (theirs l) (if (or (null? l) (mine? (car l))) '() (cons (car l) (theirs (cdr l)))))
-  (define (skip l) (if (and (pair? l) (mine? (car l))) (cdr l) l))
-  (theirs (if interruption? (skip (skip l)) (skip l))))
+;; Of all the frames, those of the program: without the first ones, `ours' at most, which are
+;; of this file, and up to the next one of this file.
+(define (program-frames l ours)
+  (define (ours? f) (%frame-from? f '("src/repl.scm" "src/r7rs-repl.scm")))
+  (define (theirs l) (if (or (null? l) (ours? (car l))) '() (cons (car l) (theirs (cdr l)))))
+  (define (skip l n) (if (and (> n 0) (pair? l) (ours? (car l))) (skip (cdr l) (- n 1)) l))
+  (theirs (skip (filter (lambda (f) (not (%frame-from? f '("src/debugger.scm")))) l) ours)))
 
-;; Like run, a procedure that runs a program; but an error that the program does not
-;; handle starts the REPL right there.
-(define (debugger run)
-  (lambda (path arguments)
-    (set! interactive? #t)
-    (set! %uncaught (lambda (c)
-                      (set! source-file "typed")
-                      (error-level c 1 (lambda (x) (exit 70)))))
-    (interruptible! 1 (lambda (x) (exit 70)))
-    (run path arguments)))
+;; Like for-each, but an error only gives a message.
+(define (for-each-possible f l)
+  (for-each (lambda (x) (try (lambda () (f x)) (lambda (c) (print "error: " (condition->string c))))) l))
 
 (define (show v) (if (not (void? v)) (begin (write-limited v stdout 20 200) (newline))))
 
@@ -147,31 +217,40 @@
     (if (or (null? variables) (and (pair? x) (memq (car x) '(begin define define-macro include use))))
         (evaluate-items (expand-top x #f load-items))
         (let* ((distinct (remove-shadowed variables)) (vars (map (lambda (v) (new-var (car v))) distinct))
-               (body (expand x (map (lambda (v var) (cons (car v) var)) distinct vars))))
+               (body (expand-ours x (map (lambda (v var) (cons (car v) var)) distinct vars))))
           (load-host-code!)
-          (apply (eval-core (exact-form-here (list 'lambda #f vars #f (car (resolve-names (list body) imports '() source-file)) #f) #f))
-                 (map cdr distinct))))))
+          (eval-core (exact-form-here (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) (without-marks body)) #f))))))
+(define (expand-ours x env) (car (resolve-names (list (expand x env)) imports '() source-file)))
 (define (remove-shadowed l)
   (cond ((null? l) '()) (else (cons (car l) (remove-shadowed (filter (lambda (v) (not (eq? (car v) (caar l)))) (cdr l)))))))
 
 (define (evaluate-items l)               ; the value of the last one
   (load-modules!)
   (load-host-code!)
-  (for-each (lambda (n) (table-delete! imports n) (table-set! own-globals n #t)) (defined-names l))      ; what is defined here wins
-  (fold-left (lambda (value item) (evaluate-item item)) (void) (resolve-names l imports (defined-names l) source-file)))
+  (let ((names (defined-names l)))
+    (define-here! names)
+    (fold-left (lambda (value item) (evaluate-item item)) (void) (resolve-names l imports names source-file))))
 
 ;; Those that (use "file") has found since the last time.
 (define (load-modules!)
   (set! known-units (make-table))        ; look at the files again next time
-  (if (pair? (units-to-load (used-units))) (load-native (compile-module '() '()) (used-units))))
+  (let ((new (units-to-load (used-units))))
+    (when (pair? new)
+      (load-native (compile-module '() '()) (used-units))
+      (for-each forget-sources! new)
+      (%renew-all-advice!))))
+(define (module-of name)                 ; the unit in use whose variable this is, or #f
+  (find (lambda (u) (string-prefix? (string-append (symbol-name (unit-name u)) "#") (symbol-name name))) (used-units)))
 
 (define (evaluate-item item)
   (match item
     (('define name e)
      (remember-definition! name (exact-form-here (copy-core e) #t))
-     (set-symbol-value! name (eval-core (exact-form-here e #f)))
+     (forget-lines-of! name)
+     (set-symbol-value! name (eval-core (exact-form-here (without-marks e) #f)))
+     (%renew-all-advice!)
      (void))
-    (_ (eval-core (exact-form-here item #f)))))
+    (_ (eval-core (exact-form-here (without-marks item) #f)))))
 
 (define (load-file path)
   (evaluate-items (expand-file path #f)))
@@ -183,7 +262,8 @@
 (define definitions '())
 (define (remember-definition! name e)
   (let ((old (assq name definitions)))
-    (cond ((any (lambda (u) (string-prefix? (string-append (symbol-name (unit-name u)) "#") (symbol-name name))) (used-units))
+    (cond (open-calls? #f)
+          ((module-of name)
            (print "note: procedures of modules may still use the old " name "; change the file and (use) it again to update them"))
           ((and old (caddr old))
            (print "note: other compiled procedures may still use the old " name "; ,compile again to update them")))
@@ -194,10 +274,21 @@
 (define (compile-definitions-here!)
   (if (null? definitions) (print "there is nothing to compile")
       (let ((l (reverse definitions)) (start (%clock)))
-        (load-native (compile-definitions (definitions-to-compile)) '())
+        (load-native (compile-definitions (definitions-to-compile copy-core)) '())
+        (%renew-all-advice!)
         (set! definitions (map (lambda (d) (list (car d) (cadr d) #t)) definitions))
         (print "compiled " (length l) (if (= (length l) 1) " procedure" " procedures")
                " in " (quotient (- (%clock) start) 1000000) " ms"))))
+
+;; Advice (lib/advice.scm) does not reach the calls that compiled procedures make to each other.
+(define (note-direct-calls names)
+  (for-each (lambda (name)
+              (let ((d (assq name definitions)))
+                (if (and (primitive name) (not (table-ref user-globals name #f)))
+                    (print "note: " name " is a primitive; only its use as a value is seen, not (" name " ...)"))
+                (if (and (not open-calls?) (or (and d (caddr d)) (module-of name)))
+                    (print "note: " (without-run name) " is compiled; calls from procedures compiled with it are not seen"))))
+            names))
 
 ;; Host code (see host.scm) is always compiled. To the evaluator, a call of a host
 ;; function is an operation it does not know, %host:f, or a call of a procedure of
@@ -231,10 +322,11 @@
           (set! loaded-host-code (all-host-code))))))
 
 (define (compile-definitions program)
-  (compile-module (append (expand-library (exact-program?)) (append-map (lambda (u) (map copy-item (unit-items u))) (used-units))) program))
+  (compile-module (append (expand-library (exact-program?)) (append-map (lambda (u) (map (copy-item copy-core) (unit-items u))) (used-units))) program))
 
-(define (definitions-to-compile) (map (lambda (d) (copy-item (list 'define (car d) (cadr d)))) (reverse definitions)))
-(define (copy-item i) (list (car i) (cadr i) (copy-core (caddr i))))    ; the compiler changes its input
+;; copy: copy-core or more; the compiler changes its input.
+(define (definitions-to-compile copy) (map (lambda (d) ((copy-item copy) (list 'define (car d) (cadr d)))) (reverse definitions)))
+(define (copy-item copy) (lambda (i) (list (car i) (cadr i) (copy (caddr i)))))
 
 ;; ---- Looking at compiled code -------------------------------------------------------------
 
@@ -244,8 +336,9 @@
 
 ;; Compile what is defined here, and give the result to f; if name is part of that.
 (define (with-compiled name f)
-  (if (assq name definitions)
-      (f (compile-definitions (definitions-to-compile)) (symbol->string name))
+  (if (assq (meaning name) definitions)
+      (f (compile-definitions (definitions-to-compile (lambda (e) (copy-core (without-marks e)))))
+         (symbol->string (meaning name)))
       (print name " is not a procedure defined here")))
 
 (define (show-ir name)

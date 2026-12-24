@@ -34,6 +34,9 @@
 
 ;; Does the file being compiled need the exact numbers in the library, itself or for a module?
 (define (exact-program?) (or %exact-syntax? (any unit-exact? (used-units))))
+;; What follows this form may use the procedures of lib/exact.scm: they are known to `check-uses'.
+(table-set! top-forms 'exact-library
+  (lambda (form) (if (not exact-part) (expand-exact-part!)) (list '(call (global exact-library)))))
 (define (exact-library-wanted? items) (member '(call (global exact-library)) items))
 
 ;; ---- The library ---------------------------------------------------------------------------
@@ -46,12 +49,13 @@
 ;; It knows nothing of the program, whose macros may have been defined already.
 (define (expand-exact-part!)
   (let ((saved (this-state)) (lines source-lines) (names (or library-names (cons macro-table user-globals))))
-    (set-state! (list #f "" #f '() '() (make-table) (table-copy (car names)) '() (make-table) #f (table-copy (cdr names)) #f #f))
+    (set-state! (list #f "" #f '() '() (make-table) (table-copy (car names)) '() (make-table) #f (table-copy (cdr names)) '() #f #f))
     (let ((items (expand-file (string-append library-directory "exact.scm") #t)))
       (set-state! saved)
       (set! source-lines lines)
       (set! exact-part (replace-globals items (table-from (map (lambda (h) (cons (exact-variation h) h)) hooks))))
-      (set! exact-names (table-from (map (lambda (n) (cons n #t)) (defined-names exact-part)))))))
+      (set! exact-names (table-from (map (lambda (n) (cons n #t)) (defined-names exact-part))))
+      (note-values! library-values exact-part))))        ; for check-uses
 (define (table-from l)
   (let ((t (make-table))) (for-each (lambda (e) (table-set! t (car e) (cdr e))) l) t))
 
@@ -76,13 +80,21 @@
 
 ;; ---- The file -----------------------------------------------------------------------------
 
-;; The items of the file just expanded, with its names resolved; `ours' are defined by it.
-(define (exact-items items ours)
+;; Names that the program defines, or that have been typed in the REPL. Those of modules never are the
+;; library's: they have been replaced by full names.
+(define own-globals (make-table))
+(define (own? name) (and (not this-unit) (table-ref own-globals name #f)))
+
+;; The items of the file just expanded, with its names resolved.
+(define (exact-items items)
   (if (not %exact-syntax?) items
-      (let ((own (table-from (map (lambda (n) (cons n #t)) ours))))
+      (begin
         (if (not exact-names) (expand-exact-part!))
-        (map (lambda (i) (exact-form i (lambda (n variation) (and (table-ref exact-names variation #f) (not (table-ref own n #f)))) #t))
+        (map (lambda (i) (exact-form i (lambda (n variation) (and (table-ref exact-names variation #f) (not (own? n)))) #t))
              items))))
+(define (exact-name name)                ; what this global variable of the library is, in this file
+  (let ((variation (exact-variation name)))
+    (if (and %exact-syntax? exact-names (table-ref exact-names variation #f)) variation name)))
 
 ;; replaced?: does the library's variation take the place of this name? inline?: do the common
 ;; cases without a call.
@@ -98,11 +110,8 @@
   (walk x))
 
 ;; For the REPL, once the form (exact-numbers) has been evaluated: the library is here.
-(define own-globals (make-table))        ; names defined there
 (define (exact-form-here x inline?)
-  (if %exact-syntax?
-      (exact-form x (lambda (n variation) (and (symbol-bound? variation) (not (table-ref own-globals n #f)))) inline?)
-      x))
+  (if %exact-syntax? (exact-form x (lambda (n variation) (and (symbol-bound? variation) (not (own? n)))) inline?) x))
 
 ;; op: (procedure for all cases, test whether two fixnums are an easy case, and what to do
 ;; then, or #f; the operation on two flonums, or #f)

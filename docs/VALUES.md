@@ -1,7 +1,7 @@
 # Values and memory layout
 
-Every value is one 64-bit word. This layout is shared by the C and x86-64
-backends (the JavaScript backend uses native JS values instead).
+Every value is one 64-bit word. This is the layout of the C target, the only one today
+(see [BACKENDS.md](BACKENDS.md)), and of the seed. Both take it from `runtime/c/word.h`.
 
 ## Tags
 

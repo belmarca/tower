@@ -1,0 +1,47 @@
+Type ,help for help.
+> > > note: shapes#area is compiled; calls from procedures compiled with it are not seen
+traced: (shapes#area)
+> (area #<square side: 3>)
+= 9
+9
+> 5
+> traced: ()
+> note: shapes#area is compiled; calls from procedures compiled with it are not seen
+breakpoints: (shapes#area)
+> stopped at a call of area
+  0 in area (shapes.scm:6): s = #<square side: 4>
+1> stopped at shapes.scm:6: (let ((n ...)) (* n n))
+  0 in area (shapes.scm:6): s = #<square side: 4>
+1> stopped at shapes.scm:7: (* n n)
+  0 in area (shapes.scm:6): s = #<square side: 4>, n = 4
+1> 4
+1> stopped after the call of area, which returns 16
+1> 16
+> breakpoints: ()
+> note: shapes#total is compiled; calls from procedures compiled with it are not seen
+note: shapes#area is compiled; calls from procedures compiled with it are not seen
+breakpoints: (shapes.scm:14 shapes.scm:7)
+> stopped at shapes.scm:14: (add sum (area (car l)))
+  0 in loop (shapes.scm:10): l = (#<square side: 1> #<square side: 2>), sum = 0
+1> stopped at a call of area
+  0 in area (shapes.scm:6): s = #<square side: 1>
+1> stopped at shapes.scm:6: (let ((n ...)) (* n n))
+  0 in area (shapes.scm:6): s = #<square side: 1>
+1> stopped at a call of side
+  0 in side (shapes.scm:4): s = #<square side: 1>
+1> stopped at shapes.scm:4: (square-side s)
+  0 in side (shapes.scm:4): s = #<square side: 1>
+1> breakpoints: ()
+1> 5
+> note: procedures of modules may still use the old shapes#area; change the file and (use) it again to update them
+> 1
+> note: shapes#total is compiled; calls from procedures compiled with it are not seen
+note: util#add is compiled; calls from procedures compiled with it are not seen
+breakpoints: (shapes#total util#add)
+> stopped at a call of total
+  0 in total (shapes.scm:10): l = ()
+1> 0
+> stopped at a call of add
+  0 in add (util.scm:3): a = 1, b = -2
+1> error: negative: -2
+1> > 

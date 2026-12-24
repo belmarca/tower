@@ -13,3 +13,4 @@
 (include "input.scm")
 (include "reader.scm")
 (include "debug.scm")
+(include "advice.scm")

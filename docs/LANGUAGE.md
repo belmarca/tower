@@ -40,7 +40,8 @@ Only `#f` is false.
 - `(define ...)` at the start of a body behaves like `letrec*`. `letrec` is `letrec*`.
 - `(if #f #f)`, `set!` and `define` return void.
 - **Evaluation order is defined**: operator, then operands, left to right; let bindings in order.
-- Tail calls are proper. Recursion depth is limited only by memory.
+- Tail calls are proper. Recursion depth is limited only by memory; when that is used up, there is an error that can be handled
+  (kind `memory`, see RUNTIME.md).
 - A macro is a procedure from the unevaluated operands to a new form.
   Unhygienic; use `(gensym)`. The result is expanded again. A local variable
   shadows a macro or core form of the same name.
@@ -84,11 +85,13 @@ exactly the number of arguments shown, and are also first-class values.
     void eof-object              no arguments
     %dynamic  %set-dynamic!      () (v)  one word of dynamic state (error handlers, parameters). Each thread has its
                                  own; call/cc captures it and invoking the continuation restores it. Initially ()
+    %blame!  %note-caller!       (x)  for debuggers, no effect on the program: see lib/eval.scm
+    %line                        (x)  the same: where the call that follows is, see src/expand.scm
 
 `/` on two fixnums gives a fixnum if exact, otherwise a flonum. Division of
-fixnums by zero is an error; flonum division follows IEEE.
+fixnums by zero is an error, and so is `(/ -1152921504606846976 -1)`, an overflow; flonum division follows IEEE.
 
-A program whose first form is `(exact-numbers)` has integers of any size and ratios
+A file whose first form is `(exact-numbers)` has integers of any size and ratios
 instead of overflow: see NUMBERS.md.
 
 n-ary use: `(+ a b c)`, `(- a)`, `(< a b c)`, `(bitwise-or a b c)`, etc. are
@@ -110,6 +113,7 @@ the compiled system):
     %close (fd)
     %exit (code)           immediately
     %clock ()              nanoseconds, monotonic, fixnum
+    %terminal? (fd)        is it a terminal?
     command-line ()        list of strings: program arguments, without the program name
 
 `string-hash`: h = 5381; for each byte b: h = (h * 33 + b) mod 2^61 (wrapped,

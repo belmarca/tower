@@ -19,11 +19,11 @@ Type ,help for help.
 > compiled 4 procedures
 > new
 > error: typed: cannot assign to a variable of a module that never does so itself: shapes#unit
-  0 in for-each (lib/base.scm:114): f = #<procedure lambda src/modules.scm:225>, l = (shapes#unit)
+  0 in for-each (lib/base.scm:N): f = #<procedure lambda src/modules.scm:N>, l = (shapes#unit)
 1> 1> (3 3)
 1> error: typed:27: there is no file missing.scm (use "missing.scm")
 2> error: typed:28: shapes.scm does not export nothing (use "shapes.scm" nothing)
-  0 in for-each (lib/base.scm:114): f = #<procedure lambda src/modules.scm:107>, l = (nothing)
+  0 in for-each (lib/base.scm:N): f = #<procedure lambda src/modules.scm:N>, l = (nothing)
 3> error: car: bad argument: 0
   0 in deep (shapes.scm:14)
   1 in deep (shapes.scm:14)
@@ -47,7 +47,8 @@ Type ,help for help.
   6 in deep (shapes.scm:14)
   7 in deep (shapes.scm:14)
 5> 5> 0
-5> 5> (here new-scale)
+5> client.scm:3: warning: unbound variable: square
+5> (here new-scale)
 5> error: unbound variable: square
   0 in square-of-area (client.scm:3)
 6> 5> 4> 3> 2> 1> > 

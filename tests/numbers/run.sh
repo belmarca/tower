@@ -42,6 +42,20 @@ printf '(print (quote 1/2)) (print (symbol? (quote 1/2)))' >"$tmp/core.scm"
 [ "$("$root/bin/tower" run "$tmp/core.scm" | tr '\n' ' ')" = "1/2 #t " ] || fail "1/2 in a program without exact numbers"
 printf '(define x 1)\n(exact-numbers)\n' >"$tmp/late.scm"
 "$root/bin/tower" -c "$tmp/late.scm" -o "$tmp/late.c" 2>&1 | grep -q "must be the first form" || fail "(exact-numbers) in the middle"
+# Warnings know the names that the form brings, and their arguments; without it, they are unbound.
+uses='(define (f) (exact-integer-sqrt 5)) (define (g) (exact-integer-sqrt 1 2)) (define (h) (nosuch 1/2)) (define (square) 1) (square)'
+for form in '(exact-numbers)' ''; do echo "$form $uses" >"$tmp/uses.scm"; "$root/bin/tower" -c "$tmp/uses.scm" -o "$tmp/uses.c" 2>&1 | sed 's/^.*warning: //'; done >"$tmp/out"
+diff - "$tmp/out" <<'END' || fail "warnings"
+exact-integer-sqrt takes 1 argument, here it gets 2
+unbound variable: nosuch
+unbound variable: exact-integer-sqrt
+unbound variable: nosuch
+unbound variable: 1/2
+END
+# In the debugger, what is typed has the numbers of the program, and its variables.
+echo "(exact-numbers) (define (square x) (list 'mine x)) (define (f x) (car x)) (f (expt 2 70))" >"$tmp/stop.scm"
+printf '(* x x)\n(square 1/2)\n(exact-integer-sqrt x)\n' | "$root/bin/tower" debug "$tmp/stop.scm" 2>&1 | grep '^[0-9]*> ' | tr '\n' ' ' >"$tmp/out"
+grep -qF '1> 1393796574908163946345982392040522594123776 1> (mine 1/2) 1> (34359738368 . 0)' "$tmp/out" || { fail "debugger"; cat "$tmp/out"; }
 echo "numbers: run and REPL done"
 
 command -v python3 >/dev/null || { echo "python3 not found: nothing to compare with"; exit $failed; }

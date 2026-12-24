@@ -29,13 +29,15 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Backtraces with variable values, `describe`, source and position of procedures
 - [x] REPL (`bin/tower` alone), nested levels on error, expressions in the context of any
       frame, continue with a replacement value
-- [~] Interpreted procedures whose last operation is a primitive are missing in backtraces (branch introspection)
+- [x] Backtraces show interpreted procedures wherever the error is, with all variables; tail calls stay proper
 - [x] The same for native programs: `tower debug prog.scm` starts the REPL when it fails
 - [x] Interrupt a running program (control-C), look at the variables of the loop it is in, go on
 - [x] A sampling profiler, `tower profile prog.scm`, with the same mechanism
-- [ ] The debugger for R7RS programs
-- [~] The profiler by line, and as a flame graph (branch introspection)
-- [~] Trace and advise procedures; breakpoints (branch introspection)
+- [x] The profiler by line, as stacks for flame graphs, and in the REPL (`,profile`)
+- [x] The debugger for R7RS programs
+- [ ] Lines in R7RS programs: breakpoints and steps (`,break file:12`, `,next`); the profiler knows the lines of procedures and loops, not of calls
+- [x] Trace and advise procedures (`,trace name`, `advise`)
+- [x] Breakpoints at procedures and lines, going on step by step (`,break`, `,step`, `,next`)
 - [x] Native compilation inside the REPL (`,compile`): shared objects loaded into the running system
 - [~] ... done automatically, in the background, for procedures that are used a lot
 - [x] `tower run prog.scm`: compile only the program, load it next to the compiled library (0.1 s for a small one)
@@ -44,7 +46,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 
 ## 4. Host interface (FFI)
 - [x] Call host code, not "C code": a neutral signature plus one body per target (HOST.md), for example
-      `(define-host (hypot double double) double (c "hypot"))`; a JS target would add `(js "Math.hypot")`
+      `(define-host (hypot (x double) (y double)) double (c "hypot"))`; a JS target would add `(js "Math.hypot")`
 - [x] Inline host code, host types (opaque handles), structures, callbacks from the host
 - [ ] Callbacks from OS threads that a library made; more processors when many block; host code in R7RS programs
 
@@ -55,8 +57,13 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Threads for R7RS programs: `(tower threads)`
 - [x] Fast integers of any size, also for core programs that start with `(exact-numbers)` (NUMBERS.md)
 - [x] Flonum arithmetic in line, and in registers where possible
-- [ ] A REPL
-- [x] Compile the run-time library once, not with each program: `tower -s`
+- [x] A REPL, with the commands of the core's: `tower --r7rs`
+- [x] Compile the run-time library once, not with each program: `tower -s`; the test suite uses it with `tower run`
+- [ ] Compile `define-library` files separately, as modules. Idea: do not write their hygienic macros to the interface,
+      but expand an imported library again from its source, which gives exports, macros and what can be inlined; only
+      optimizing and generating code happens once. The commands in src/run.scm need the front end as a parameter.
+- [ ] `,m` in the R7RS REPL: show which names a macro has introduced; now a new `tmp` and the user's look the same
+- [ ] Backtraces of R7RS programs: start at the first frame of the program, as for arithmetic (`%ratio` is ours)
 
 ## 6. Quality
 - [~] Benchmarks against C (and Gambit), results in `bench/RESULTS.md`
@@ -75,6 +82,26 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [~] Cheaper calls and returns: `fib` takes 5 times as long as in C (branch calls)
 - [~] Exact integers without limit in the core language (branch numbers)
 - [~] High-level assembly embedded in the language (`define-asm` with macros)
+
+## Questions for you
+
+Nothing waits for these; each says what is the case until you decide.
+
+1. **Types of record fields over the whole program** (branch `field-types`, 199 lines, tested before modules came): nbody takes
+   39% less time, ack 18%, the other 14 programs the same. Not merged. I would leave it out unless records with
+   floating-point numbers matter to you.
+2. **Exact integers without limit** (branch `numbers`): in the core language, or only in R7RS? Now: `fixnum overflow` is an error.
+3. **`tower -s` by default?** It compiles what has changed, in about a second instead of 7 to 12, and costs 0 to 5% of
+   speed on average. Now: whole programs, `-s` on request.
+4. **`.tower/` next to the sources**, or one cache for each user? Now: next to the sources, or `TOWER_CACHE`.
+5. **Exporting a record**: a short way to export all procedures of a `define-record`? And renaming on import?
+   Now: list the names; full names like `shapes#area` always work.
+6. **Host calls that block** (reading a disk, waiting in a library): spare processors for them (branch `blocking-pool`)?
+   Now: such a call keeps its processor, the others go on.
+7. **Host interface:** should `longjmp` over our frames be supported by default or on request; should `host-link` know
+   pkg-config; may foreign OS threads call us back; are host values released when the program ends? See HOST.md.
+8. **Chibi's test suite for R7RS** as an independent check: it is somebody else's code, and running it here was
+   blocked by the permission settings. Our own 960 checks pass, with one known deviation. Not run.
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.
