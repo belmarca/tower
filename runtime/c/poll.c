@@ -11,14 +11,11 @@
 ** adds the suspended thread to those waiting for fd, and returns #t; or returns
 ** #f if there is no need to wait: fd is ready, is a file on disk, or is not
 ** valid, in which case the operation itself will say so. If `until` is not #f, the
-** thread is a sleeper too, and wakes up at that time at the latest. If fd is ready
-** first, it is still among the sleepers when it goes on, and must do %cancel-sleep.
+** thread is also a sleeper, until then. Whoever wakes it takes it out of both places.
 **
-** Which descriptors are ready is a question to the operating system (epoll),
-** asked by the scheduler: see poll_files.
-**
-** Locks: idle_lock of scheduler.c protects everything here. The collector takes
-** it too, as those who ask do not stop for it.
+** The operating system (epoll) knows which descriptors are ready. Processors that have
+** nothing else to do ask it: see "Finding something to do" in scheduler.c, whose
+** idle_lock protects everything here.
 */
 #include "runtime.h"
 #include <errno.h>
@@ -28,14 +25,14 @@
 #include <unistd.h>
 
 /* All threads waiting for one descriptor form a list, linked by index. */
-static struct waiter { word thread; struct host_call *host; int next; short events; } *waiters;
+static struct waiter { word thread; int next; short events; } *waiters;
 static int waiter_count, waiter_size, free_waiters = -1;    /* free_waiters: list of unused ones */
 static int *first;                                      /* first[fd]: its list, or -1 */
 static int first_size;
 static int waiting;                                     /* number of threads */
 static int epoll = -1, alarm_fd;                        /* alarm_fd: ready if poll_files shall return */
 
-int threads_poll(void) { return waiting; }
+int threads_poll(void) { return __atomic_load_n(&waiting, __ATOMIC_RELAXED); }
 
 static void *grow(void *p, int *size, int wanted, size_t each)
 {
@@ -55,12 +52,12 @@ static int watch(int fd)
         || (errno == ENOENT && epoll_ctl(epoll, EPOLL_CTL_ADD, fd, &e) == 0);
 }
 
-/* Remove the first of the list that starts at link. */
+/* Take the waiter *link out of its list. */
 static void remove_waiter(int *link)
 {
     int i = *link;
     *link = waiters[i].next;
-    waiters[i] = (struct waiter){ FALSE, NULL, free_waiters, 0 };
+    waiters[i] = (struct waiter){ FALSE, free_waiters, 0 };
     free_waiters = i;
     __atomic_store_n(&waiting, waiting - 1, __ATOMIC_RELAXED);
 }
@@ -72,8 +69,10 @@ static void wake_waiters(int fd, unsigned events)
     for (int *link = &first[fd]; *link >= 0; ) {
         struct waiter *w = &waiters[*link];
         if (w->events & events) {
-            push_from_outside(w->thread, w->host);
+            word thread = w->thread;
             remove_waiter(link);
+            cancel_sleep(thread);
+            make_ready(thread);
         } else
             link = &w->next;
     }
@@ -81,6 +80,7 @@ static void wake_waiters(int fd, unsigned events)
 
 int stop_waiting(int fd, word thread)
 {
+    if (fd < 0 || fd >= first_size) return 0;
     for (int *link = &first[fd]; *link >= 0; link = &waiters[*link].next)
         if (waiters[*link].thread == thread) return remove_waiter(link), 1;
     return 0;
@@ -95,36 +95,41 @@ void start_polling(void)
     if (epoll < 0 || alarm_fd < 0 || epoll_ctl(epoll, EPOLL_CTL_ADD, alarm_fd, &e)) fatal("cannot wait for files");
 }
 
-/* Make ready the threads whose descriptors are. If there are none, wait for so long, or
-** for ever if `time` is NULL, or until poll_alarm. */
+static _Thread_local struct epoll_event ready[64];      /* what the system has told this processor */
+
 static int poll_for(const struct timespec *time)
 {
-    struct epoll_event e[64];
-    int n = epoll_pwait2(epoll, e, 64, time, NULL), found = 0;
+    int n = epoll_pwait2(epoll, ready, 64, time, NULL);
     if (n < 0 && errno != EINTR) fatal("epoll_pwait2 failed");
-    if (n <= 0) return 0;
-    lock_scheduler();
-    for (int i = 0; i < n; i++) {
-        int fd = e[i].data.fd;
-        if (fd == alarm_fd) continue;
-        wake_waiters(fd, e[i].events);
-        if (first[fd] >= 0) watch(fd);
-        found++;
-    }
-    unlock_scheduler();
-    return found;
+    return n < 0 ? 0 : n;
 }
 
-/* Called without the lock; and as this takes time, the collector must not wait for us. */
+/* This can take long, so the collector must not wait for us, and we do not touch any
+** thread. That is for poll_wake, afterwards. */
 int poll_files(word until)
 {
-    word now = until == ~(word)0 ? 0 : clock_ns(), left = until > now ? until - now : 0;
-    return poll_for(now ? &(struct timespec){ left / 1000000000, left % 1000000000 } : NULL);
+    if (until == ~(word)0) return poll_for(NULL);
+    word now = clock_ns(), left = until > now ? until - now : 0;
+    return poll_for(&(struct timespec){ left / 1000000000, left % 1000000000 });
 }
 
-int poll_now(void)
+void poll_wake(int n)
 {
-    return __atomic_load_n(&waiting, __ATOMIC_RELAXED) ? poll_for(&(struct timespec){ 0, 0 }) : 0;
+    lock_scheduler();
+    for (int i = 0; i < n; i++) {
+        int fd = ready[i].data.fd;
+        if (fd == alarm_fd) continue;
+        wake_waiters(fd, ready[i].events);
+        if (first[fd] >= 0) watch(fd);
+    }
+    unlock_scheduler();
+    if (n > 1) wake_somebody();                         /* the first is for us */
+}
+
+void poll_now(void)
+{
+    int n = threads_poll() ? poll_for(&(struct timespec){ 0, 0 }) : 0;
+    if (n) poll_wake(n);
 }
 
 /* Only the scheduler's watchman waits, so only it turns the alarm off, holding the lock. */
@@ -135,16 +140,18 @@ void poll_alarm(int on)
     (void)r;
 }
 
-/* fd has just been closed: whoever waits for it will find out when trying. Not
-** before: they could try too soon, and wait again. The number may already belong
-** to another file, for which others wait; then these try once in vain. */
-void poll_closed(int fd)
+/* Close fd. Whoever waits for it will find out when trying: so we close it before
+** waking them, or they could try too soon, and wait again. And nobody may begin to wait in
+** between: hence the lock. */
+int poll_close(int fd)
 {
-    if (!__atomic_load_n(&waiting, __ATOMIC_RELAXED)) return;
+    if (epoll < 0) return close(fd);                    /* there is only one thread */
     lock_scheduler();
+    int r = close(fd);
     if (fd >= 0 && fd < first_size) wake_waiters(fd, EPOLLIN | EPOLLOUT);
     unlock_scheduler();
     wake_somebody();
+    return r;
 }
 
 /* For the collector. */
@@ -175,7 +182,7 @@ SEGMENT(rt_wait_for_fd)
         if (waiter_count == waiter_size) waiters = grow(waiters, &waiter_size, waiter_count + 1, sizeof *waiters);
         i = waiter_count++;
     }
-    waiters[i] = (struct waiter){ a3, waits_in(a3), first[fd], events };
+    waiters[i] = (struct waiter){ a3, first[fd], events };
     first[fd] = i;
     __atomic_store_n(&waiting, waiting + 1, __ATOMIC_RELAXED);
     int watched = watch(fd);
@@ -185,4 +192,15 @@ SEGMENT(rt_wait_for_fd)
     RETURN(watched ? TRUE : FALSE);
 }
 
+/* (%cancel-wait-for-fd fd thread): if it is still waiting, nobody will wake it. Was it? */
+SEGMENT(rt_cancel_wait_for_fd)
+{
+    lock_scheduler();
+    int found = stop_waiting((int)UNFIX(a1), a2);
+    if (found) cancel_sleep(a2);
+    unlock_scheduler();
+    RETURN(BOOL(found));
+}
+
 CHECKED(rt_wait_for_fd, 4)
+CHECKED(rt_cancel_wait_for_fd, 2)

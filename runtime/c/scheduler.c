@@ -27,8 +27,11 @@
 #include <unistd.h>
 #include "runtime.h"
 
-#define THREAD_RESUME(t)  RECORD_REF(t, 1)
-#define THREAD_SLOT(t)    RECORD_REF(t, 2)
+/* The fields of threads: see lib/threads.scm. */
+#define THREAD_RESUME(t)     RECORD_REF(t, 1)
+#define THREAD_SLOT(t)       RECORD_REF(t, 2)
+#define THREAD_PENDING(t)    RECORD_REF(t, 7)
+#define THREAD_WAITS_FOR(t)  RECORD_REF(t, 8)
 
 /*
 ** What THREAD_RESUME can be:
@@ -38,11 +41,7 @@
 **     a continuation  return to it
 **     a vector        [continuation, host call]: it waits inside a callback, on the
 **                     C stack of that call
-**     a record        it was interrupted while it waited, and another thread uses its
-**                     stack now: see `parked` in lib/threads.scm. If it is woken, we
-**                     only write that down.
 */
-#define PARKED_WOKEN(p)   RECORD_REF(p, 3)
 
 
 /* ---- Queues ------------------------------------------------------------------------ */
@@ -74,13 +73,12 @@ static pthread_mutex_t overflow_lock = PTHREAD_MUTEX_INITIALIZER;
 ** hostcall.h). Such a thread resumes with a vector #(continuation host-call), and
 ** instead of a queue goes to the list `ready` of that processor.
 */
-struct host_call *waits_in(word thread)
+static struct host_call *waits_in(word thread)
 {
     word resume = THREAD_RESUME(thread);
     return IS_VECTOR(resume) ? (struct host_call *)AT_ADDRESS(VECTOR_REF(resume, 1)) : NULL;
 }
 
-/* May be used by an OS thread that is not a processor. */
 static void push_ready(struct host_call *h)
 {
     struct host_call **ready = &h->processor->ready;        /* h may be gone as soon as it is in the list */
@@ -180,8 +178,9 @@ static word steal_from(struct processor *P, struct queue *victim)
 
 /* A binary heap: the first to wake up is at 0. Protected by idle_lock, except
 ** next_wake: the time of the first, or a time that never comes. Each thread knows
-** its place, in its slot, so that a timer that is no longer needed can be removed. */
-static struct sleeper { word when, thread; int fd; } *sleepers;     /* fd: what it is waiting for, or -1 */
+** its place, in its slot, so that a timer that is no longer needed can be removed.
+** Some also wait for a file, fd; for the others it is -1. */
+static struct sleeper { word when, thread; int fd; } *sleepers;
 static size_t sleeper_count, sleeper_size;
 #define NEVER  (~(word)0)
 static word next_wake = NEVER;
@@ -233,6 +232,14 @@ static word remove_sleeper(size_t i)
     return thread;
 }
 
+int cancel_sleep(word thread)
+{
+    word i = THREAD_SLOT(thread);
+    if (!IS_FIXNUM(i) || (size_t)UNFIX(i) >= sleeper_count || sleepers[UNFIX(i)].thread != thread) return 0;
+    remove_sleeper(UNFIX(i));
+    return 1;
+}
+
 
 /* ---- Finding something to do --------------------------------------------------------------- */
 
@@ -252,6 +259,9 @@ static pthread_cond_t  work = PTHREAD_COND_INITIALIZER; /* signaled when there i
 static int idle, searching;                             /* numbers of processors */
 static int watching, alarmed;                           /* is there a watchman? told to wake up? */
 static word watch_until;                                /* when it will wake up by itself */
+
+void lock_scheduler(void)           { pthread_mutex_lock(&idle_lock); }
+void unlock_scheduler(void)         { pthread_mutex_unlock(&idle_lock); }
 
 /* We hold idle_lock. */
 static void wake_watchman(void)
@@ -274,47 +284,46 @@ void wake_somebody(void)
 }
 
 /* We hold idle_lock. */
-static void wake_all(void)
+void make_ready(word thread)
 {
-    pthread_cond_broadcast(&work);
-    wake_watchman();
+    if (push(&vm, thread)) {                                /* only one processor will do, but which? */
+        pthread_cond_broadcast(&work);
+        wake_watchman();
+    }
 }
 
-/*
-** For poll_files, which may run during a collection: it must not look into objects.
-** If the thread waits inside a callback, h is its host call; poll.c asked for it,
-** with waits_in, when the wait began.
-*/
-void lock_scheduler(void)           { pthread_mutex_lock(&idle_lock); }
-void unlock_scheduler(void)         { pthread_mutex_unlock(&idle_lock); }
-void push_from_outside(word thread, struct host_call *h)    /* the scheduler is locked */
+void sleep_until(word when, word thread, int fd)
 {
-    if (h) {
-        push_ready(h);
-        wake_all();                                         /* only one processor will do */
-    } else
-        push_overflow(thread);
+    add_sleeper(when, thread, fd);
+    if (when < watch_until) wake_watchman();
 }
 
-#define COARSE  20000000                                /* nanoseconds; by how much it can be late, and more */
-
-/* Threads whose time has come go to our queue. */
-static void wake_sleepers(struct processor *P)
+/* The exact time can take microseconds to read. This is somewhat later, by less than 20 ms. */
+static word about_now(void)
 {
-    if (__atomic_load_n(&next_wake, __ATOMIC_RELAXED) == NEVER) return;
-    struct timespec coarse;                                 /* the exact time can take microseconds to read */
-    clock_gettime(CLOCK_MONOTONIC_COARSE, &coarse);
-    if (!somebody_wakes(coarse.tv_sec * 1000000000 + coarse.tv_nsec + COARSE)) return;
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC_COARSE, &t);
+    return (word)t.tv_sec * 1000000000 + t.tv_nsec + 20000000;
+}
+
+/* Threads whose time has come go to our queue. If one waits for a file as well, `%wait` shall not
+** return the number of that file. */
+static void wake_sleepers(void)
+{
+    if (__atomic_load_n(&next_wake, __ATOMIC_RELAXED) == NEVER || !somebody_wakes(about_now())) return;
     word t = clock_ns();
     if (!somebody_wakes(t)) return;
-    int woken = 0, elsewhere = 0;
+    int woken = 0;
     pthread_mutex_lock(&idle_lock);
-    while (sleeper_count && sleepers[0].when <= t) {
+    for (; sleeper_count && sleepers[0].when <= t; woken++) {
         int fd = sleepers[0].fd;
         word thread = remove_sleeper(0);
-        if (fd < 0 || stop_waiting(fd, thread)) woken++, elsewhere |= push(P, thread);  /* or it is awake already */
+        if (fd >= 0) {
+            stop_waiting(fd, thread);
+            STORE(THREAD_WAITS_FOR(thread), FALSE);
+        }
+        make_ready(thread);
     }
-    if (elsewhere) wake_all();
     pthread_mutex_unlock(&idle_lock);
     if (woken > 1) wake_somebody();
 }
@@ -343,7 +352,7 @@ static word take_ready(struct processor *P)
 */
 static word own_thread(struct processor *P)
 {
-    wake_sleepers(P);
+    wake_sleepers();
     unsigned turn = P->turn++;
     word thread = 0;
     if (turn % 2) thread = take_ready(P);
@@ -363,7 +372,7 @@ static word own_thread(struct processor *P)
 ** last time we looked. Threads that communicate wake each other up all the time;
 ** the one that is ready will run in a moment, where its data is. Moving it to
 ** another processor would only slow it down. (Searching longer than this takes CPU
-** time from others, up to a quarter of all in a web server.)
+** time from others: with 20 rounds, a quarter of all in a web server on 16 cores.)
 */
 #define ROUNDS  2
 #define PAUSES  128                                     /* between rounds; 2 to 5 microseconds */
@@ -403,7 +412,7 @@ static int somebody_ready(void)
 /* We hold idle_lock. */
 static int something_to_watch(void) { return sleeper_count || threads_poll(); }
 
-/* Be the watchman. We hold idle_lock, but not while we wait. Returns the number of files that are ready. */
+/* Be the watchman. We hold idle_lock, but not while we wait. Returns how many files are ready, for poll_wake. */
 static int watch(void)
 {
     watch_until = next_wake;
@@ -421,11 +430,12 @@ static int watch(void)
 static word next_thread(struct processor *P)
 {
     for (;;) {
+        /* If all are busy, somebody has to ask for files, too. */
+        if (P->interrupted && !__atomic_load_n(&watching, __ATOMIC_RELAXED)) poll_now();
         word thread = own_thread(P);
         if (!thread && !__atomic_load_n(&watching, __ATOMIC_RELAXED)) {
-            int ready = poll_now();
-            if (ready) thread = own_thread(P);
-            if (ready > 1) wake_somebody();
+            poll_now();
+            thread = own_thread(P);
         }
         if (!thread && processor_count > 1 && __atomic_load_n(&searching, __ATOMIC_RELAXED) < 2) thread = search(P);
         if (thread) return thread;
@@ -451,7 +461,7 @@ static word next_thread(struct processor *P)
         pthread_mutex_unlock(&idle_lock);
         end_blocking(P);
         if (deadlock) return 0;
-        if (ready > 1) wake_somebody();
+        if (ready) poll_wake(ready);
     }
 }
 
@@ -469,15 +479,13 @@ static void *ticker(void *unused)
         nanosleep(&slice, NULL);
         int due = somebody_wakes(clock_ns());
         if (signals_pending()) wake_somebody();         /* if all wait, nobody else would see them */
-        if (!__atomic_load_n(&watching, __ATOMIC_RELAXED)) {
-            if (poll_now()) wake_somebody();            /* if all are busy, nobody else would ask */
-            pthread_mutex_lock(&idle_lock);
-            if (!watching && something_to_watch()) pthread_cond_signal(&work);
-            pthread_mutex_unlock(&idle_lock);
-        }
+        pthread_mutex_lock(&idle_lock);
+        int unwatched = !watching && something_to_watch();
+        if (unwatched) pthread_cond_signal(&work);      /* the next watchman, if somebody is idle */
+        pthread_mutex_unlock(&idle_lock);
         for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++) {
             struct queue *q = &queues[i];
-            if (due || __atomic_load_n(&overflow_count, __ATOMIC_RELAXED)
+            if (due || unwatched || __atomic_load_n(&overflow_count, __ATOMIC_RELAXED)
                 || __atomic_load_n(&processors[i]->ready, __ATOMIC_RELAXED)
                 || __atomic_load_n(&q->head, __ATOMIC_RELAXED) != __atomic_load_n(&q->tail, __ATOMIC_RELAXED)) {
                 __atomic_store_n(&processors[i]->preempt, 1, __ATOMIC_RELAXED);
@@ -500,14 +508,12 @@ static void *run_processor(void *unused)
 
 static void visit_threads(void (*visit)(word *))
 {
-    /* The processors are stopped; the lock is for the OS thread of poll.c. */
-    lock_scheduler();
+    /* The processors are stopped, or idle: then they do not touch any thread. */
     visit_waiters(visit);
     for (int i = 0; i < processor_count; i++)
         for (size_t j = queues[i].head; j != queues[i].tail; j++) visit(&queues[i].slot[j % QUEUE_SIZE]);
     for (size_t i = 0; i < overflow_count; i++) visit(&OVERFLOW(i));
     for (size_t i = 0; i < sleeper_count; i++) visit(&sleepers[i].thread);
-    unlock_scheduler();
 }
 
 /* How many processors? One for each core, unless TOWER_CORES says otherwise. */
@@ -572,18 +578,13 @@ SEGMENT(rt_schedule)
         if (signals_pending()) FORWARD(rt_serve_signals);
         TRAP(FALSE, intern("deadlock", 8, &vm), FALSE, FALSE);
     }
-    word resume = __atomic_load_n(&THREAD_RESUME(thread), __ATOMIC_ACQUIRE);
+    word resume = THREAD_RESUME(thread);
     if (resume == FALSE) fatal("a thread was made ready while it was running");
-    if (IS_RECORD(resume)) {                            /* parked; if just now it is no longer, try again */
-        if (!compare_and_swap(&PARKED_WOKEN(resume), FALSE, TRUE)) push(&vm, thread);
-        FORWARD(rt_schedule);
-    }
-    /* Do not keep an old stack alive. And somebody may be about to park the thread. */
-    if (!compare_and_swap(&THREAD_RESUME(thread), resume, FALSE)) {
-        push(&vm, thread);
-        FORWARD(rt_schedule);
-    }
-    __atomic_store_n(&vm.thread, thread, __ATOMIC_RELAXED);
+    THREAD_RESUME(thread) = FALSE;                      /* do not keep an old stack alive */
+    /* First we say who is running, then look whether it is to be interrupted. Those who interrupt
+    ** threads do it the other way round (rt_poke), so one of us will see the other. */
+    __atomic_exchange_n(&vm.thread, thread, __ATOMIC_SEQ_CST);
+    if (IS_CLOSURE(__atomic_load_n(&THREAD_PENDING(thread), __ATOMIC_SEQ_CST))) interrupt(&vm);
     if (IS_VECTOR(resume)) resume = VECTOR_REF(resume, 0);
     if (IS_CLOSURE(resume)) {
         FRAME(0, rt_schedule_again);
@@ -594,29 +595,19 @@ SEGMENT(rt_schedule)
     push_underflow(&vm, resume, 0);
     sp = vm.sp;
     vm.dynamic = OBJECT_FIELD(resume, 1);
-    RETURN(VOID);
+    word why = THREAD_WAITS_FOR(thread);                /* or 'again: see %wait in lib/threads.scm */
+    STORE(THREAD_WAITS_FOR(thread), FALSE);
+    RETURN(why == FALSE ? VOID : why);
 }
 
 /* What a new thread returns to. */
 SEGMENT(rt_schedule_again) { FORWARD(rt_schedule); }
 
-/* (%on-stack k f): leave the stack, go back to that of a thread, k, and call (f) on top of it. */
-SEGMENT(rt_on_stack)
-{
-    POLL(rt_on_stack, 2);
-    vm.sp = vm.high;
-    push_underflow(&vm, a1, 0);
-    sp = vm.sp;
-    vm.dynamic = OBJECT_FIELD(a1, 1);
-    ARGC(0);
-    JUMP0(CODE_OF(a2), a2);
-}
-
 /* (%poke thread): if it is running, it shall look at its pending field, soon. */
 SEGMENT(rt_poke)
 {
     for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++)
-        if (__atomic_load_n(&processors[i]->thread, __ATOMIC_RELAXED) == a1) interrupt(processors[i]);
+        if (__atomic_load_n(&processors[i]->thread, __ATOMIC_SEQ_CST) == a1) interrupt(processors[i]);
     RETURN(VOID);
 }
 
@@ -630,17 +621,7 @@ SEGMENT(rt_poke)
 */
 SEGMENT(rt_stay)                                        /* f returned: we go on */
 {
-    /* Our stack is saved, so somebody may have parked us meanwhile: then it is no longer
-    ** ours. Whoever has it will go on in our place, with the value of f. */
-    for (;;) {
-        word resume = __atomic_load_n(&THREAD_RESUME(vm.thread), __ATOMIC_ACQUIRE);
-        if (!IS_RECORD(resume)) {
-            if (compare_and_swap(&THREAD_RESUME(vm.thread), resume, FALSE)) break;
-        } else if (compare_and_swap(&PARKED_WOKEN(resume), FALSE, a1 == FALSE ? TRUE : a1))
-            FORWARD(rt_schedule);
-        else
-            PAUSE();                                    /* it is about to give our stack back */
-    }
+    THREAD_RESUME(vm.thread) = FALSE;
     vm.leaving = 0;
     POP_FRAME(0);
     RETURN(a1);
@@ -675,9 +656,10 @@ SEGMENT(rt_suspend)
 SEGMENT(rt_readyX)
 {
     start_scheduler();
-    if (push(&vm, a1)) {
+    if (push(&vm, a1)) {                                /* to a processor that may be idle */
         pthread_mutex_lock(&idle_lock);
-        wake_all();
+        pthread_cond_broadcast(&work);
+        wake_watchman();
         pthread_mutex_unlock(&idle_lock);
     } else
         wake_somebody();
@@ -694,12 +676,6 @@ SEGMENT(rt_yield)
     FORWARD(rt_schedule);
 }
 
-void sleep_until(word when, word thread, int fd)
-{
-    add_sleeper(when, thread, fd);
-    if (when < watch_until) wake_watchman();
-}
-
 /* (%sleep-until thread nanoseconds): puts a suspended thread to sleep. */
 SEGMENT(rt_sleep_until)
 {
@@ -714,11 +690,9 @@ SEGMENT(rt_sleep_until)
 SEGMENT(rt_cancel_sleep)
 {
     pthread_mutex_lock(&idle_lock);
-    word i = THREAD_SLOT(a1);
-    int asleep = IS_FIXNUM(i) && (size_t)UNFIX(i) < sleeper_count && sleepers[UNFIX(i)].thread == a1;
-    if (asleep) remove_sleeper(UNFIX(i));
+    int asleep = cancel_sleep(a1);
     pthread_mutex_unlock(&idle_lock);
-    RETURN(asleep ? TRUE : FALSE);
+    RETURN(BOOL(asleep));
 }
 
 /* (%core-count) */
@@ -731,5 +705,4 @@ CHECKED(rt_yield, 0)
 CHECKED(rt_sleep_until, 2)
 CHECKED(rt_core_count, 0)
 CHECKED(rt_cancel_sleep, 1)
-CHECKED(rt_on_stack, 2)
 CHECKED(rt_poke, 1)
