@@ -68,6 +68,10 @@ same as itself. `equal?` looks into pairs, vectors and strings, not records.
 
 `map` calls `f` on the elements in order. With several lists, the shortest decides.
 
+`(specialize f a ...)`: a procedure `p`, such that `(p b ...)` is `(f a ... b ...)`. If the program of an interpreter is among
+the `a`, the compiler makes a compiled program of it; `(define-language name (read r) (run i))` is based on that. See
+SPECIALIZE.md.
+
 Beware: these procedures stop at the end of a list with `pair?`, and do not report an improper list, or something
 that is no list at all: `(map car 5)`, `(reverse 5)` and `(sort 5 <)` are `()`. `length` and `list-ref` do report it.
 
@@ -223,7 +227,7 @@ byte up to `ff`, and from `100` on the UTF-8 encoding of a character.
 `file-type`, `file-size` and `file-time` are `#f` if there is no such file. Symbolic links are followed.
 
 All that the system refuses is an error of kind `file`, which says what, where and why; so do the procedures that open,
-read and write files. Its irritants are the path, and a list of one symbol, the reason:
+read and write files. Its irritants are the path, and the reason as a list of words, which are symbols:
 
     > (rename-file "a" "b")
     error: cannot rename file: "a" (No such file or directory)

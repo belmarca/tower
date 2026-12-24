@@ -57,8 +57,6 @@
 (define (remember-library-names!) (set! library-names (cons (table-copy macro-table) (table-copy user-globals))))
 
 (define (full-name name) (if this-unit (symbol-append this-unit "#" name) name))
-(define (short-name name)                ; the other way round, for a name of this module
-  (let ((s (symbol->string name))) (string->symbol (substring s (+ 1 (string-length (symbol->string this-unit))) (string-length s)))))
 
 ;; Macros can be called by their full names, too.
 (set! note-macro!
@@ -230,6 +228,9 @@
   (if (not this-unit) (for-each (lambda (n) (table-set! own-globals n #t)) names))
   (for-each (lambda (n) (if (eq? (global-of n) n) (table-delete! imports n) (table-set! imports n (global-of n)))) names))
 (define (meaning name) (table-ref imports name name))
+(define (short-name name)                ; as it was written, of a variable defined here
+  (let ((s (symbol->string (%without-prefix name))) (prefix (if this-unit (string-append (symbol->string this-unit) "#") "")))
+    (string->symbol (if (string-prefix? prefix s) (substring s (string-length prefix) (string-length s)) s))))
 
 (define (resolve-names items names defined where)      ; where: for error messages
   (let ((items (replace-globals items names)) (units (used-units)))

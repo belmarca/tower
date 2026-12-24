@@ -64,7 +64,7 @@
            (signal message a))))))
 
 ;; Global variables of a program may have a prefix that keeps them apart from the library's.
-(define %hidden-prefixes '("run:"))      ; see src/modules.scm; and lib/r7rs/control.scm
+(define %hidden-prefixes '("run:" "program:"))       ; see src/run.scm and compile.scm; and lib/r7rs/control.scm
 (define (%without-prefix name)
   (let* ((s (symbol-name name)) (prefix (find (lambda (p) (string-prefix? p s)) %hidden-prefixes)))
     (if prefix (string->symbol (substring s (string-length prefix) (string-length s))) name)))
@@ -172,14 +172,20 @@
 ;; What to do with a condition that no handler takes. A program can replace it,
 ;; say to enter a debugger: the stack is still that of the error.
 (define (%uncaught c)
-  ;; Should reporting fail too, leave without another attempt.
+  ;; Should something fail that is not in a `try', leave without another attempt.
   (set! %uncaught (lambda (c) (%exit 70)))
-  (try (lambda () (flush-output stdout)) (lambda (c) #f))
-  (%report-error "error: " c (%whole-stack c (call/cc error-frames)))
-  (%flush-files-anyway)
+  (let ((frames (%whole-stack c (call/cc error-frames))))
+    (%end-with-error (lambda () (%report-error "error: " c frames)))))
+
+;; Files are to be complete, even if nobody can read the report.
+(define (%end-with-error report)
+  (define (attempt f) (try f (lambda (c) #f)))
+  (attempt (lambda () (flush-output stdout)))
+  (attempt report)
+  (%flush-files (lambda (port)
+                  (try (lambda () (flush-output port))
+                       (lambda (c) (attempt (lambda () (%report-error "error: " c '())))))))
   (%exit 70))
-(define (%flush-files-anyway)
-  (%flush-files (lambda (port) (try (lambda () (flush-output port)) (lambda (c) (%report-error "error: " c '()))))))
 
 ;; In one piece, as other threads may be doing the same. What fails is left out.
 (define (%report-error title c frames)

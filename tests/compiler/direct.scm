@@ -115,6 +115,12 @@
   (check 'again x (+ (total 2000) (- times 1)))
   (if (< times 4) (resume times)))
 
+;; ---- More space at once than the reserve of 1024 words: the test must ask for it
+(define-macro (wide n x) (cons 'vector (map (lambda (i) x) (iota n))))
+(define (wide-tree d i) (if (= d 0) (wide 1100 i) (cons (wide-tree (- d 1) i) (wide-tree (- d 1) (+ i 1)))))
+(define (sum-wide t)
+  (if (pair? t) (+ (sum-wide (car t)) (sum-wide (cdr t))) (+ (vector-ref t 0) (vector-ref t 1099))))
+
 ;; ---- Threads: a long computation lets others run; so does a loop that calls
 (define (count-calls n) (if (= n 0) 1 (+ (count-calls (- n 1)) (count-calls (- n 1)))))
 (define flag (vector #f))
@@ -136,6 +142,7 @@
 (for-each (lambda (n) (check-sums n) (check-lists n) (check-effects n)) '(1 10 500 1000 5000))
 (let ((n (size-argument 200000))) (check-sums n) (check-lists n) (check-effects n))
 (check-trees 16 10)
+(check 'wide (sum-wide (wide-tree 8 1)) 2560)
 (check-threads 26)
 (display (if (= failures 0) "direct: all good" "direct: FAILURES"))
 (newline)

@@ -36,6 +36,16 @@ for d in all trace host exact borrowed; do
     cmp separate.out "$tmp/out" || { fail "tower -s, $d"; cat "$tmp/log"; }
 done
 
+# Partial evaluation (docs/SPECIALIZE.md): in one file it is the same as always, and --explain says so
+cd "$tmp"
+cat >known.scm <<'END'
+(define (power n x) (if (= n 0) 1 (* x (power (- n 1) x))))
+(define cube (specialize power 3))
+(print (cube 5))
+END
+"$tower" -s known.scm -o known --explain >out 2>&1; ./known >>out
+sed 1d out | tr '\n' ' ' | grep -qF '(define (cube x) (* x (* x (* x 1)))) 125' || { fail "tower -s --explain"; cat out; }
+
 # ---- The REPL: redefinitions, changed files
 
 cd "$tmp/repl" && "$tower" <repl.in 2>&1 | sed -E 's/ in [0-9]* ms$//; /^  [0-9]* in .*\(src\//d; s/((src|lib)\/[a-z0-9\/]*\.scm):[0-9]+/\1:N/g' >"$tmp/out"

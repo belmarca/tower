@@ -43,7 +43,7 @@
 (define (r7rs-library-file name) (expand-file (string-append library-directory "r7rs/" name) #t))
 (define (r7rs-library core)
   (let ((r7rs (r7rs-library-file "all.scm")))
-    (append (separate-names core r7rs) r7rs)))
+    (append (without-definitions '(%brief) (separate-names core r7rs)) r7rs)))      ; it has its own: lib/r7rs/write.scm
 
 (define (note-program! module items) (void))         ; for the debugger: its top level, and all core forms
 

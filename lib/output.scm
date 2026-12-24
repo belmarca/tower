@@ -25,8 +25,9 @@
 
 ;; The system could not do something with a file; error: its number, positive or negative.
 ;; For example: cannot open file: "x" (No such file or directory)
+;; The reason is a list of words, that all printers show in the same way.
 (define (%file-condition message path error)
-  (make-condition 'file message (list path (list (%error-text error)))))
+  (make-condition 'file message (list path (map string->symbol (string-split (symbol-name (%error-text error)) #\space)))))
 (define (%file-error message path error) (raise (%file-condition message path error)))
 
 (define (open-output-file path) (%open-output path 1))

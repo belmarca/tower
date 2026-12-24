@@ -26,6 +26,7 @@ TOWER_MEMORY=400 timeout 120 "$tmp/program" 2>&1 | sed -E 's/n = -?[0-9.]+/n = N
 check memory
 TOWER_MEMORY=400 timeout 120 build/tower-compiler --repl < tests/debug/memory.in 2>&1 | sed -E 's/n = -?[0-9.]+/n = N/' > "$tmp/memory-repl"
 check memory-repl
+tests/debug/limits.sh || failures=1
 # also when run without making an executable; it is known by a path, here
 timeout 120 bin/tower run tests/debug/run.scm one "two words" > "$tmp/run" 2>&1; echo "status $?" >> "$tmp/run"
 check run
