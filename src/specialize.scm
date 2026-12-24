@@ -37,7 +37,9 @@
 (define-record code id name params rest? body source frees leaf library site points forget)
 
 ;; What to do with a value. fn: symbolic value -> code; #f: return it.
-(define-record kont fn roots next ctx state id frozen shared? tiny? versions
+(define-record kont fn roots next ctx
+  home          ; the version whose code we were making: whose variables fn can use
+  state id frozen shared? tiny? versions
   watched)      ; versions that go on with it: when it is used, we know what they cost
 
 (define-record ctx
@@ -45,7 +47,6 @@
   epoch         ; objects older than this were made in another version
   depth         ; how many undecided tests we are behind
   stack         ; versions of the calls we are in, latest first
-  home          ; the version whose code we are making
   node)         ; where we are in the interpreted program: a known, or #f
 
 ;; A procedure or label of the residual program.
@@ -68,6 +69,7 @@
 (define spec-frozen '())       ; objects that others have seen
 (define spec-frozen-before 0)  ; ... and all older than this
 (define spec-pending '())      ; ((var . operation) ...) latest first: code not yet wrapped up
+(define spec-home #f)          ; the version whose code we are making
 (define spec-cache '())        ; ((clo . var) ...): closures that this block has made
 
 (define spec-ids 0)
@@ -107,12 +109,12 @@
 ;; Run f, which makes the code of one block, and leave the state as it was.
 (define (spec-block f)
   (let ((state spec-state) (frozen spec-frozen) (before spec-frozen-before)
-        (pending spec-pending) (cache spec-cache))
+        (pending spec-pending) (cache spec-cache) (home spec-home))
     (set! spec-pending '())
     (let* ((code (f))
            (code (fold-left (lambda (code b) (list 'let (list (list (car b) (cdr b))) code)) code spec-pending)))
       (set! spec-state state) (set! spec-frozen frozen) (set! spec-frozen-before before)
-      (set! spec-pending pending) (set! spec-cache cache)
+      (set! spec-pending pending) (set! spec-cache cache) (set! spec-home home)
       code)))
 
 (define (spec-emit! name e)              ; -> the variable that holds the value
@@ -309,7 +311,7 @@
   (let ((result #f) (now (spec-id!)) (emitted spec-emitted))
     (spec-block
      (lambda ()
-       (let ((ctx (make-ctx now now 0 '() #f #f)))
+       (let ((ctx (make-ctx now now 0 '() #f)))
          (pe (prepare e #f) '() ctx
              (new-kont (lambda (v) (if (and (= spec-emitted emitted) (obj? v)) (set! result (copy v))) (list 'quote #f))
                        '() (return-kont ctx) ctx)))))
@@ -430,7 +432,7 @@
                 (body (spec-block
                        (lambda ()
                          (set! spec-cache '())
-                         (let ((ctx (make-ctx now now (+ (ctx-depth ctx) 1) (ctx-stack ctx) (ctx-home ctx) (ctx-node ctx))))
+                         (let ((ctx (make-ctx now now (+ (ctx-depth ctx) 1) (ctx-stack ctx) (ctx-node ctx))))
                            (call-version f params ctx (return-kont ctx))))))
                 (v (spec-emit! (or name 'procedure)
                                (list 'lambda name params (code-rest? c) body
@@ -542,8 +544,8 @@
 ;; roots: the environments and values that fn uses, so that we can tell which objects
 ;; are still of interest.
 (define (new-kont fn roots next ctx)
-  (make-kont fn roots next ctx spec-state (spec-id!) spec-frozen #f #f '() '()))
-(define (return-kont ctx) (make-kont #f '() #f ctx '() 0 '() #f #f '() '()))
+  (make-kont fn roots next ctx spec-home spec-state (spec-id!) spec-frozen #f #f '() '()))
+(define (return-kont ctx) (make-kont #f '() #f ctx spec-home '() 0 '() #f #f '() '()))
 (define (return? k) (not (kont-fn k)))
 
 ;; The code to do with v what k says.
@@ -577,7 +579,7 @@
                (set-kont-versions! k (cons new (kont-versions k)))
                (let ((v (renewed v)))
                  (set-version-body! new
-                   (spec-block (lambda () (set! spec-cache '()) ((kont-fn k) v)))))
+                   (spec-block (lambda () (set! spec-cache '()) (set! spec-home new) ((kont-fn k) v)))))
                (cons 'goto (cons new vars)))))))
   (find-or-make v #f))
 
@@ -731,7 +733,7 @@
             (pe test env ctx both))))))
 
 (define (deeper ctx)
-  (make-ctx (ctx-shared ctx) (ctx-epoch ctx) (+ (ctx-depth ctx) 1) (ctx-stack ctx) (ctx-home ctx) (ctx-node ctx)))
+  (make-ctx (ctx-shared ctx) (ctx-epoch ctx) (+ (ctx-depth ctx) 1) (ctx-stack ctx) (ctx-node ctx)))
 
 ;; What the author of an interpreter wants us to know.
 (define (hint kind l ctx)
@@ -927,7 +929,7 @@
 
 (define (new-version name k tokens hash extra params f args ctx point escape)
   (let ((v (make-version (spec-id!) name k tokens hash extra params #f f args spec-state (ctx-depth ctx)
-                         spec-emitted #f (ctx-home ctx) (ctx-node ctx) point #f escape #f 0 0 0 #f)))
+                         spec-emitted #f (and k (kont-home k)) (ctx-node ctx) point #f escape #f 0 0 0 #f)))
     (set! spec-versions (cons v spec-versions))
     v))
 
@@ -954,7 +956,7 @@
 
 (define (call-version f args ctx k)
   (let ((state spec-state) (frozen spec-frozen) (before spec-frozen-before)
-        (pending spec-pending) (cache spec-cache) (busy busy-objects))
+        (pending spec-pending) (cache spec-cache) (home spec-home) (busy busy-objects))
     (let again ()
       (let* ((first (+ spec-ids 1))
              (code (call/cc (lambda (escape) (attempt-call f args ctx k escape)))))
@@ -967,7 +969,7 @@
                            (set! spec-versions (cdr spec-versions))
                            (loop))))
               (set! spec-state state) (set! spec-frozen frozen) (set! spec-frozen-before before)
-              (set! spec-pending pending) (set! spec-cache cache) (set! busy-objects busy)
+              (set! spec-pending pending) (set! spec-cache cache) (set! spec-home home) (set! busy-objects busy)
               (again))
             code)))))
 
@@ -987,11 +989,11 @@
     (define (run! v ctx k)
       (set-point-versions! point (cons v (point-versions point)))
       (let ((args (map renewed args))
-            (ctx (make-ctx (ctx-shared ctx) (version-id v) (ctx-depth ctx) (cons v (ctx-stack ctx)) v node)))
+            (ctx (make-ctx (ctx-shared ctx) (version-id v) (ctx-depth ctx) (cons v (ctx-stack ctx)) node)))
         (set-version-args! v args)
         (set-version-body! v
           (spec-block (lambda ()
-                        (set! spec-cache '())
+                        (set! spec-cache '()) (set! spec-home v)
                         (pe (code-body (clo-code f)) (bind-parameters f args ctx) ctx (or k (return-kont ctx)))))))
       (if (not (version-cost v)) (set-version-cost! v (- spec-emitted (version-emitted v)))))
     (walk-call! #f)
@@ -1004,13 +1006,12 @@
             (begin
               (let ((v (new-version name #f tokens hash extra vars f args ctx point escape)))
                 (check-progress v ctx)
-                (set-version-home! v #f)
                 (run! v ctx #f)
                 v))))
       ;; ... and for which all objects it gets are shared with others
       (define (independent-procedure)
         (let ((now (spec-id!)))
-          (procedure '(() 0 ()) (make-ctx now now (ctx-depth ctx) (ctx-stack ctx) #f node))))
+          (procedure '(() 0 ()) (make-ctx now now (ctx-depth ctx) (ctx-stack ctx) node))))
       (define (call-procedure)
         (let ((v (independent-procedure)))
           (freeze! (cons f args))
@@ -1043,7 +1044,6 @@
               (begin
                 (let ((v (new-version name k tokens hash extra vars f args ctx point escape)))
                   (check-progress v ctx)
-                  (set-version-home! v (ctx-home (kont-ctx k)))
                   (set-kont-watched! k (cons v (kont-watched k)))
                   (run! v ctx k)
                   (cons 'goto (cons v vars))))))))))) 
@@ -1501,8 +1501,8 @@
       (set! spec-versions '()) (set! spec-version-count 0)
       (for-each (lambda (g) (table-delete! global-symbols g) (table-set! global-symbols g (list 'global g))) changing-globals)
       (set! spec-state '()) (set! spec-frozen '()) (set! spec-frozen-before 0)
-      (set! spec-pending '()) (set! spec-cache '()) (set! busy-objects '())
-      (let ((ctx (make-ctx 0 0 0 '() #f #f)))
+      (set! spec-pending '()) (set! spec-cache '()) (set! spec-home #f) (set! busy-objects '())
+      (let ((ctx (make-ctx 0 0 0 '() #f)))
         (spec-block (lambda () (pe x (map (lambda (v) (cons v v)) free) ctx (return-kont ctx))))))
     (for-each (lambda (v)
                 (if (> (var-sets v) 0)
