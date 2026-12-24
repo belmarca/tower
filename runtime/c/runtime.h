@@ -23,7 +23,9 @@
 
 /* ---- Heap ---- */
 
+#ifndef BLOCK_BYTES                                     /* tests make it small, to collect often */
 #define BLOCK_BYTES   ((size_t)1 << 20)                 /* a power of two */
+#endif
 #define BLOCK_WORDS   (BLOCK_BYTES / sizeof(word))
 #define LARGE_WORDS   (BLOCK_WORDS / 8)                 /* objects from this size on get blocks of their own */
 
@@ -51,8 +53,8 @@ DECLARE(rt_underflow);
 DECLARE(rt_restart);
 void  push_underflow(struct processor *P, word continuation, size_t offset);
 
-#define SAVE_REGISTERS()   (P->sp = sp, P->hp = hp)
-#define LOAD_REGISTERS()   (sp = P->sp, hp = P->hp)
+#define SAVE_REGISTERS()   (vm.sp = sp, vm.hp = hp)
+#define LOAD_REGISTERS()   (sp = vm.sp, hp = vm.hp)
 
 /* ---- System ---- */
 

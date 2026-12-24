@@ -1,0 +1,28 @@
+#!/bin/sh
+# tower - compile a program to an executable
+#
+#     tower prog.scm -o prog        compile
+#     tower prog.scm -o prog -g     with debugging symbols and sanitizers
+#     tower prog.scm -c -o prog.c   stop at the C code
+#
+# The compiler itself is $TOWER_COMPILER, by default build/tower-compiler.
+set -e
+root=$(cd "$(dirname "$0")/.." && pwd)
+compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
+flags="-O2" output=a.out only_c= input=
+while [ $# -gt 0 ]; do
+    case $1 in
+        -o) output=$2; shift ;;
+        -g) flags="-O1 -g -fsanitize=address,undefined" ;;
+        -c) only_c=1 ;;
+        *)  input=$1 ;;
+    esac
+    shift
+done
+[ -n "$input" ] || { sed -n '2,9s/^# \{0,1\}//p' "$0" >&2; exit 64; }
+if [ -n "$only_c" ]; then exec $compiler "$input" --library "$root/lib/" -o "$output"; fi
+$compiler "$input" --library "$root/lib/" -o "$output.c"
+# The optimized runtime is compiled once, by make.
+runtime=$root/build/runtime.a
+[ "$flags" = "-O2" ] && [ -z "$CFLAGS" ] && [ -f "$runtime" ] || runtime=$(echo "$root"/runtime/c/*.c)
+exec ${CC:-gcc} -std=gnu23 $flags $CFLAGS -w -I"$root/runtime/c" "$output.c" $runtime -o "$output" -lpthread -lm

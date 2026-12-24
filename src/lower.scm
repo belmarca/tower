@@ -532,7 +532,7 @@
   (let* ((procs (append-map (lambda (i) (lower-procedure (cadr i) (caddr i))) (filter procedure-item? items)))
          (rest (filter (lambda (i) (not (procedure-item? i))) items))
          (body (map (lambda (i) (if (eq? (car i) 'define) (cons 'set-global! (cdr i)) i)) rest)))
-    (append (lower-procedure 'main
-                             (list 'lambda 'main '() #f
+    (append (lower-procedure '%main
+                             (list 'lambda '%main '() #f
                                    (if (null? body) void-constant (make-begin body)) #f))
             procs)))

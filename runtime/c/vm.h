@@ -10,12 +10,13 @@
 ** The virtual machine's registers are the parameters of every segment, which
 ** GCC keeps in machine registers throughout:
 **
-**     P        the processor (the state of one OS thread, see struct processor)
 **     sp       top of the stack, which grows down
 **     hp       next free word of the heap, which grows up
 **     self     the closure being called
-**     a1..a8   arguments; a1 is also the value being returned.
-**              Arguments beyond 8 are in P->more[].
+**     a1 a2 a3 arguments; a1 is also the value being returned
+**
+** The rest of the state is in `vm`, a variable of each OS thread: a program
+** using several cores has as many virtual machines, which share their heap.
 */
 #ifndef VM_H
 #define VM_H
@@ -28,14 +29,14 @@
 
 /* ---- Processors --------------------------------------------------------- */
 
-#define REGISTER_ARGS  8
+#define REGISTER_ARGS  3
 #define MAX_ARGS       255
 
 struct processor {
     word reserve;               /* see SPACE_OK */
     word argc;                  /* arguments passed to a procedure called through its closure */
     word dynamic;               /* dynamic state of the current thread */
-    word more[MAX_ARGS];        /* arguments 9, 10... */
+    word more[MAX_ARGS];        /* arguments 4, 5... */
     /* What to retry, for the runtime: see POLL */
     word retry_segment, retry_count;
     /* The rest belongs to the runtime (runtime.c). */
@@ -48,11 +49,15 @@ struct processor {
 
 /* ---- Segments ------------------------------------------------------------ */
 
-#define REGISTERS   struct processor *P, word *sp, word *hp, word self, \
-                    word a1, word a2, word a3, word a4, word a5, word a6, word a7, word a8
+/* The processor we run on. An OS thread is a processor, so this is a variable
+** of the thread: on x86-64, reached through %fs in a single instruction. */
+extern _Thread_local struct processor vm;
 
-/* preserve_none passes 12 arguments in registers on x86-64, all we need. */
-#if defined(__x86_64__) && defined(__has_attribute)
+#define REGISTERS   word *sp, word *hp, word self, word a1, word a2, word a3
+
+/* With preserve_none, GCC passes 6 arguments in registers, none of which has
+** to be saved by anybody. */
+#if defined(__has_attribute)
 # if __has_attribute(preserve_none)
 #  define CONVENTION  __attribute__((preserve_none, aligned(16)))
 # endif
@@ -73,34 +78,29 @@ typedef CONVENTION word (*segment)(REGISTERS);
 #define CODE(name)      ((word)(uintptr_t)(name) + TAG_CODE)
 #define SEGMENT_OF(c)   ((segment)(uintptr_t)((c) - TAG_CODE))
 
-/* A register whose content does not matter: costs no instruction. */
-static inline word any(void) { word x; __asm__("" : "=r"(x)); return x; }
+/* What to leave in registers nobody will look at. */
+#define NOTHING  FIX(0)
 
 #define GOTO  __attribute__((musttail)) return
 
-/* Jump to a segment with n arguments. S is what to put in `self`. */
-#define JUMP0(f, S)                       GOTO f(P, sp, hp, S, any(), any(), any(), any(), any(), any(), any(), any())
-#define JUMP1(f, S, a)                    GOTO f(P, sp, hp, S, a, any(), any(), any(), any(), any(), any(), any())
-#define JUMP2(f, S, a, b)                 GOTO f(P, sp, hp, S, a, b, any(), any(), any(), any(), any(), any())
-#define JUMP3(f, S, a, b, c)              GOTO f(P, sp, hp, S, a, b, c, any(), any(), any(), any(), any())
-#define JUMP4(f, S, a, b, c, d)           GOTO f(P, sp, hp, S, a, b, c, d, any(), any(), any(), any())
-#define JUMP5(f, S, a, b, c, d, e)        GOTO f(P, sp, hp, S, a, b, c, d, e, any(), any(), any())
-#define JUMP6(f, S, a, b, c, d, e, g)     GOTO f(P, sp, hp, S, a, b, c, d, e, g, any(), any())
-#define JUMP7(f, S, a, b, c, d, e, g, h)  GOTO f(P, sp, hp, S, a, b, c, d, e, g, h, any())
-#define JUMP8(f, S, a, b, c, d, e, g, h, i)  GOTO f(P, sp, hp, S, a, b, c, d, e, g, h, i)
+/* Jump to a segment with n arguments in registers. S is what to put in `self`. */
+#define JUMP0(f, S)           GOTO f(sp, hp, S, NOTHING, NOTHING, NOTHING)
+#define JUMP1(f, S, a)        GOTO f(sp, hp, S, a, NOTHING, NOTHING)
+#define JUMP2(f, S, a, b)     GOTO f(sp, hp, S, a, b, NOTHING)
+#define JUMP3(f, S, a, b, c)  GOTO f(sp, hp, S, a, b, c)
 
 /* Jump leaving all registers as they are. */
-#define FORWARD(f)  GOTO f(P, sp, hp, self, a1, a2, a3, a4, a5, a6, a7, a8)
+#define FORWARD(f)  GOTO f(sp, hp, self, a1, a2, a3)
 
-/* The i-th argument, i > 8, for the callee; and in the callee. */
-#define MORE(i)     (P->more[(i) - REGISTER_ARGS - 1])
+/* The i-th argument, i > 3, for the callee; and in the callee. */
+#define MORE(i)     (vm.more[(i) - REGISTER_ARGS - 1])
 
 /* Call through a closure: the callee will check the number of arguments. */
 #define CODE_OF(f)  SEGMENT_OF(CLOSURE_CODE(f))
-#define ARGC(n)     (P->argc = (n))
+#define ARGC(n)     (vm.argc = (n))
 
 /* Return: jump to the segment whose address is on top of the stack. */
-#define RETURN(x)   JUMP1(SEGMENT_OF(sp[0]), any(), x)
+#define RETURN(x)   JUMP1(SEGMENT_OF(sp[0]), NOTHING, x)
 
 
 /* ---- Frames --------------------------------------------------------------- */
@@ -119,13 +119,13 @@ static inline word any(void) { word x; __asm__("" : "=r"(x)); return x; }
 ** RESERVE words between them. One test catches four things: the heap is full,
 ** the stack is full, the time slice of this green thread is over, another
 ** processor wants to collect garbage. In the last two cases, someone has set
-** P->reserve to a huge value.
+** vm.reserve to a huge value.
 */
 #define RESERVE        1024                                /* words */
 #define RESERVE_BYTES  ((word)RESERVE * sizeof(word))
 
 #define SPACE_LEFT     ((word)((char *)sp - (char *)hp))
-#define SPACE_OK       LIKELY((sword)SPACE_LEFT >= (sword)__atomic_load_n(&P->reserve, __ATOMIC_RELAXED))
+#define SPACE_OK       LIKELY((sword)SPACE_LEFT >= (sword)__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED))
 
 DECLARE(rt_retry);              /* in runtime.c: do what is needed, then start `segment` again... */
 DECLARE(rt_retry_return);       /* ... or return a1 again */
@@ -133,8 +133,8 @@ DECLARE(rt_retry_return);       /* ... or return a1 again */
 #define POLL(name, n)                                                     \
     do {                                                                  \
         if (!SPACE_OK) {                                                  \
-            P->retry_segment = (word)(uintptr_t)(name);                   \
-            P->retry_count = (n);                                         \
+            vm.retry_segment = (word)(uintptr_t)(name);                   \
+            vm.retry_count = (n);                                         \
             FORWARD(rt_retry);                                            \
         }                                                                 \
     } while (0)
@@ -144,8 +144,8 @@ DECLARE(rt_retry_return);       /* ... or return a1 again */
 #define POLL_MORE(name, n, words)                                         \
     do {                                                                  \
         if (UNLIKELY(SPACE_LEFT < RESERVE_BYTES + (words) * sizeof(word))) { \
-            P->retry_segment = (word)(uintptr_t)(name);                   \
-            P->retry_count = (n) | (word)(words) << 8;                    \
+            vm.retry_segment = (word)(uintptr_t)(name);                   \
+            vm.retry_count = (n) | (word)(words) << 8;                    \
             FORWARD(rt_retry);                                            \
         }                                                                 \
     } while (0)
@@ -162,16 +162,16 @@ DECLARE(rt_collect_rest);
 
 #define CHECKED(name, n)                                                  \
     SEGMENT(name##_checked) {                                             \
-        if (UNLIKELY(P->argc != (n))) FORWARD(rt_wrong_arguments);        \
+        if (UNLIKELY(vm.argc != (n))) FORWARD(rt_wrong_arguments);        \
         FORWARD(name);                                                    \
     }
 
 /* With a rest parameter, in addition to n required ones. */
 #define CHECKED_REST(name, n)                                             \
     SEGMENT(name##_checked) {                                             \
-        if (UNLIKELY(P->argc < (n))) FORWARD(rt_wrong_arguments);         \
-        P->retry_segment = (word)(uintptr_t)(name);                       \
-        P->retry_count = (n);                                             \
+        if (UNLIKELY(vm.argc < (n))) FORWARD(rt_wrong_arguments);         \
+        vm.retry_segment = (word)(uintptr_t)(name);                       \
+        vm.retry_count = (n);                                             \
         FORWARD(rt_collect_rest);                                         \
     }
 
@@ -232,29 +232,30 @@ DECLARE(rt_after_trap);
 /* Two fixnums are the case to be fast at. Otherwise both must be numbers. */
 #define BOTH_FIXNUMS(a, b)  LIKELY((((a) | (b)) & TAG_MASK) == 0)
 
-int rt_two_doubles(word a, word b, double *x, double *y);   /* false if one is not a number */
+#define BOTH_FLONUMS(a, b)  LIKELY(IS_FLONUM_WORD(a) && IS_FLONUM_WORD(b))
+int    rt_both_numbers(word a, word b);
+struct doubles { double p, q; } rt_to_doubles(word a, word b);
 
-static inline int two_doubles(word a, word b, double *x, double *y)
-{
-    if (LIKELY(IS_FLONUM_WORD(a) && IS_FLONUM_WORD(b))) {
-        *x = flonum_decode(a); *y = flonum_decode(b);
-        return 1;
-    }
-    return rt_two_doubles(a, b, x, y);
-}
+/* Set the doubles x and y to the values of a and b, or else do what follows. */
+#define TWO_DOUBLES(x, y, a, b, ...)                                      \
+    if (BOTH_FLONUMS(a, b)) x = flonum_decode(a), y = flonum_decode(b);   \
+    else if (rt_both_numbers(a, b)) {                                     \
+        struct doubles d_ = rt_to_doubles(a, b); x = d_.p, y = d_.q;      \
+    }                                                                     \
+    else __VA_ARGS__
 
 /* The last argument is a statement, run if an operand is not a number or on
 ** overflow. (It is `...` because it may contain commas once expanded.) */
 #define ARITHMETIC(x, a, b, OVERFLOWS, operator, ...)                     \
     do {                                                                  \
-        word a_ = (a), b_ = (b), r_; int ok_;                             \
-        if (BOTH_FIXNUMS(a_, b_)) ok_ = !OVERFLOWS(a_, b_, &r_);          \
-        else {                                                            \
+        word a_ = (a), b_ = (b), r_;                                      \
+        if (BOTH_FIXNUMS(a_, b_)) {                                       \
+            if (UNLIKELY(OVERFLOWS(a_, b_, &r_))) __VA_ARGS__;            \
+        } else {                                                          \
             double p_, q_;                                                \
-            ok_ = two_doubles(a_, b_, &p_, &q_);                          \
-            if (LIKELY(ok_)) r_ = FLO(p_ operator q_);                    \
+            TWO_DOUBLES(p_, q_, a_, b_, __VA_ARGS__);                     \
+            r_ = FLO(p_ operator q_);                                     \
         }                                                                 \
-        if (UNLIKELY(!ok_)) __VA_ARGS__;                                  \
         x = r_;                                                           \
     } while (0)
 
@@ -267,30 +268,29 @@ static inline int two_doubles(word a, word b, double *x, double *y)
     do { word r_; if (UNLIKELY(OVERFLOWS(a, b, &r_))) fail; x = r_; } while (0)
 
 /* Fixnums divide exactly or give a flonum. */
-#define DIV(x, a, b, fail)                                                \
+#define DIV(x, a, b, ...)                                                 \
     do {                                                                  \
-        word a_ = (a), b_ = (b), r_; int ok_ = 1;                         \
+        word a_ = (a), b_ = (b), r_;                                      \
         if (BOTH_FIXNUMS(a_, b_)) {                                       \
-            if (b_ == 0 || (a_ == FIX(FIX_MIN) && b_ == FIX(-1))) ok_ = 0; \
-            else if ((sword)a_ % (sword)b_ == 0) r_ = FIX((sword)a_ / (sword)b_); \
+            if (b_ == 0 || (a_ == FIX(FIX_MIN) && b_ == FIX(-1))) __VA_ARGS__; \
+            if ((sword)a_ % (sword)b_ == 0) r_ = FIX((sword)a_ / (sword)b_); \
             else r_ = FLO((double)UNFIX(a_) / (double)UNFIX(b_));         \
         } else {                                                          \
             double p_, q_;                                                \
-            ok_ = two_doubles(a_, b_, &p_, &q_);                          \
-            if (LIKELY(ok_)) r_ = FLO(p_ / q_);                           \
+            TWO_DOUBLES(p_, q_, a_, b_, __VA_ARGS__);                     \
+            r_ = FLO(p_ / q_);                                            \
         }                                                                 \
-        if (UNLIKELY(!ok_)) fail;                                         \
         x = r_;                                                           \
     } while (0)
 
 /* Sets the C integer c to the result of the comparison. */
-#define COMPARE(c, a, operator, b, fail)                                  \
+#define COMPARE(c, a, operator, b, ...)                                   \
     do {                                                                  \
         word a_ = (a), b_ = (b);                                          \
         if (BOTH_FIXNUMS(a_, b_)) c = (sword)a_ operator (sword)b_;       \
         else {                                                            \
             double p_, q_;                                                \
-            if (UNLIKELY(!two_doubles(a_, b_, &p_, &q_))) fail;           \
+            TWO_DOUBLES(p_, q_, a_, b_, __VA_ARGS__);                     \
             c = p_ operator q_;                                           \
         }                                                                 \
     } while (0)

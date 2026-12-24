@@ -18,18 +18,21 @@
 
 ;; (check expression expected-value)
 (define-macro (check e expected)
-  `(check-value ',e (try (lambda () ,e) (lambda (c) (list 'error: (condition->string c)))) ,expected))
+  `(check-value ',e (try (lambda () ,e) (lambda (c) (list 'error (condition->string c)))) ,expected))
 
 ;; (check-error expression text): it must signal an error whose message contains text.
 (define-macro (check-error e text)
   `(let ((message (try (lambda () (list 'value: ,e)) condition->string)))
      (set! checks (+ checks 1))
      (unless (and (string? message) (string-search message ,text))
-       (fail! ',e (list 'error: ,text) message))))
+       (fail! ',e (list 'error ,text) message))))
 
 (define (finish)
   (print checks " checks, " failures " failures")
   (exit (if (= failures 0) 0 1)))
+
+;; Given the argument "full", do the tests that are long or strain the system.
+(define full? (member "full" (command-line)))
 
 ;;; ---------------------------------------------------------------- Random data
 

@@ -28,12 +28,16 @@
 
 (load (compiled-shim))
 
-(define core '(quote if set! lambda begin let letrec define define-macro))
+(define core '(quote if set! lambda begin let letrec* define define-macro))
 
 (define (load-program path)
   (for-each (lambda (form) (eval-top form (path-directory path)))
             (call-with-input-file (list path: path char-encoding: 'ISO-8859-1)
-              (lambda (port) (read-all port)))))
+              (lambda (port)
+                ;; To us, foo: is a symbol like any other.
+                (input-port-readtable-set! port
+                  (readtable-keywords-allowed?-set (input-port-readtable port) #f))
+                (read-all port)))))
 
 (define (eval-top form dir)
   (cond ((and (pair? form) (eq? (car form) 'include))
@@ -50,6 +54,7 @@
 
 (eval '(##namespace ("u#")))
 (eval `(##namespace ("" ,@core)))
+(eval '(define-macro (letrec . l) (cons 'letrec* l))) ; our letrec is letrec*
 (with-traps
  (lambda ()
    (load-program program)

@@ -183,7 +183,7 @@
         (symbol-name w "IS_SYMBOL($1)" "SYMBOL_NAME($1)") (symbol-hash w "IS_SYMBOL($1)" "SYMBOL_HASH($1)")
         (%record? t #f "IS_RECORD($1) && RECORD_TYPE($1) == $2")
         (void w #f "VOID") (eof-object w #f "EOFVAL")
-        (%dynamic w #f "P->dynamic") (%set-dynamic! n #f "P->dynamic = $1")
+        (%dynamic w #f "vm.dynamic") (%set-dynamic! n #f "vm.dynamic = $1")
         (cell-ref w #f "CELL_VALUE($1)") (cell-set! n #f "STORE(CELL_VALUE($1), $2)")
         (self w #f "self")))
     t))
@@ -342,17 +342,19 @@
 (define (enter-with vars)                ; variables arrive in argument registers
   (let loop ((l vars) (i 1))
     (if (pair? l)
-        (let ((source (if (<= i 8) (string-append "a" (number->string i)) (string-append "MORE(" (number->string i) ")"))))
+        (let ((source (if (<= i register-args) (string-append "a" (number->string i)) (string-append "MORE(" (number->string i) ")"))))
           (emit "    " (declare-c (car l)) " = "
                 (if (flonum-var? (car l)) (string-append "flonum_value(" source ")") source) ";\n")
           (loop (cdr l) (+ i 1))))))
 
+(define register-args 3)                 ; REGISTER_ARGS in vm.h
+
 (define (emit-jump f self args)          ; args: C expressions
   (let ((n (length args)))
-    (let loop ((l (if (> n 8) (list-tail args 8) '())) (i 9))
+    (let loop ((l (if (> n register-args) (list-tail args register-args) '())) (i (+ register-args 1)))
       (if (pair? l) (begin (emit "    MORE(" i ") = " (car l) ";\n") (loop (cdr l) (+ i 1)))))
-    (emit "    JUMP" (min n 8) "(" f ", " self)
-    (for-each (lambda (a) (emit ", " a)) (if (> n 8) (list-head args 8) args))
+    (emit "    JUMP" (min n register-args) "(" f ", " self)
+    (for-each (lambda (a) (emit ", " a)) (if (> n register-args) (list-head args register-args) args))
     (emit ");\n")))
 
 (define (generate-segments!)
@@ -367,9 +369,10 @@
            (case kind
              ((entry)
               (enter-with vars)
-              (let ((cost (segment-cost body)) (n (number->string (length vars))))
-                (emit-poll cost (string-append "POLL(" name ", " n ")")
-                           (string-append "POLL_MORE(" name ", " n ", " (number->string cost) ")")))
+              (let ((cost (segment-cost body))
+                    (args (string-append "(" name ", " (number->string (length vars)))))
+                (emit-poll cost (string-append "POLL" args ")")
+                           (string-append "POLL_MORE" args ", " (number->string cost) ")")))
               (emit-tail body))
              ((loop)                     ; body: (label params . code)
               (enter-with vars)
@@ -406,7 +409,7 @@
           name))))
 
 (define (jump-to-label-segment l args)
-  (emit-jump (label-segment l) "any()" (append (map atom-c args) (map atom-c (label-info l)))))
+  (emit-jump (label-segment l) "NOTHING" (append (map atom-c args) (map atom-c (label-info l)))))
 
 ;; ---- Tail expressions --------------------------------------------------------------------------------
 
@@ -524,7 +527,7 @@
 (define (emit-call f args)
   (let ((values (map atom-c args)))
     (cond ((and (pair? f) (eq? (car f) 'known))
-           (emit-jump (procedure-name (cadr f)) (if (pair? (cddr f)) (atom-c (caddr f)) "any()") values))
+           (emit-jump (procedure-name (cadr f)) (if (pair? (cddr f)) (atom-c (caddr f)) "NOTHING") values))
           (else
            (let ((fc (atom-c f)))
              (emit "    if (UNLIKELY(!IS_CLOSURE(" fc "))) "
@@ -566,7 +569,7 @@
   (set! c-image (new-image (cadr program)))
   (set! c-out (open-output-string))
   (procedure-name '%trap)                ; claim the names vm.h expects
-  (procedure-name 'main)
+  (procedure-name '%main)
   (for-each (lambda (s) (symbol-c (car s))) (cadr program))
   (for-each emit-procedure (cddr program))
   (let ((code (get-output-string c-out)))

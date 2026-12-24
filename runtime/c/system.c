@@ -17,16 +17,13 @@ _Noreturn void fatal(const char *message)
     exit(70);
 }
 
-#define FAIL(name, a, b)  TRAP(FALSE, intern(name, sizeof name - 1, P), a, b)
+#define FAIL(name, a, b)  TRAP(FALSE, intern(name, sizeof name - 1, &vm), a, b)
 
-/* For ARITHMETIC in vm.h: convert two numbers to doubles, if they are numbers. */
-int rt_two_doubles(word a, word b, double *x, double *y)
-{
-    if (!(IS_FIXNUM(a) || IS_FLONUM(a)) || !(IS_FIXNUM(b) || IS_FLONUM(b))) return 0;
-    *x = IS_FIXNUM(a) ? (double)UNFIX(a) : flonum_value(a);
-    *y = IS_FIXNUM(b) ? (double)UNFIX(b) : flonum_value(b);
-    return 1;
-}
+/* For TWO_DOUBLES in vm.h. */
+#define IS_NUMBER(w)  (IS_FIXNUM(w) || IS_FLONUM(w))
+int    rt_both_numbers(word a, word b) { return IS_NUMBER(a) && IS_NUMBER(b); }
+static double to_double(word w)        { return IS_FIXNUM(w) ? (double)UNFIX(w) : flonum_value(w); }
+struct doubles rt_to_doubles(word a, word b) { return (struct doubles){ to_double(a), to_double(b) }; }
 
 
 /* ---- Vectors and strings ------------------------------------------------------------ */
@@ -40,7 +37,7 @@ int rt_two_doubles(word a, word b, double *x, double *y)
             hp += (n) + 1;                                                  \
         } else {                                                            \
             POLL(name, args);                                               \
-            object = TAG_PTR(allocate_large(P, (n) + 1), TAG_OBJECT);       \
+            object = TAG_PTR(allocate_large(&vm, (n) + 1), TAG_OBJECT);       \
         }                                                                   \
         HEADER_OF(object) = (header);                                       \
     } while (0)
@@ -73,6 +70,7 @@ SEGMENT(rt_make_string)
 /* (string-copy! to to-start from from-start count) */
 SEGMENT(rt_string_copyX)
 {
+    word a4 = MORE(4), a5 = MORE(5);
     if (!IS_STRING(a1) || !IS_STRING(a3) || !COUNT_OK(a2) || !COUNT_OK(a4) || !COUNT_OK(a5)
         || a2 + a5 > FIX(STRING_LENGTH(a1)) || a4 + a5 > FIX(STRING_LENGTH(a3)))
         FAIL("string-copy!", a1, a3);
@@ -175,7 +173,7 @@ word intern(const char *bytes, size_t n, struct processor *P)
 SEGMENT(rt_string_gtsymbol)
 {
     if (!IS_STRING(a1)) FAIL("string->symbol", a1, FALSE);
-    RETURN(intern((char *)STRING_BYTES(a1), STRING_LENGTH(a1), P));
+    RETURN(intern((char *)STRING_BYTES(a1), STRING_LENGTH(a1), &vm));
 }
 
 /* (make-symbol s): a new symbol, not in the table. */
@@ -224,7 +222,7 @@ static sword transfer(struct processor *P, int writing, int fd, size_t start, si
         FRAME(1, rt_after_trap);                                            \
         SAVED(1) = a2;                                                      \
         SAVE_REGISTERS();                                                   \
-        sword n_ = transfer(P, writing, (int)UNFIX(a1), UNFIX(a3), UNFIX(a4)); \
+        sword n_ = transfer(&vm, writing, (int)UNFIX(a1), UNFIX(a3), UNFIX(a4)); \
         LOAD_REGISTERS();                                                   \
         POP_FRAME(1);                                                       \
         RETURN(FIX(n_));                                                    \
@@ -233,11 +231,13 @@ static sword transfer(struct processor *P, int writing, int fd, size_t start, si
 /* (%read fd string start count)   (%write fd string start count) */
 SEGMENT(rt_read)
 {
+    word a4 = MORE(4);
     if (!IS_FIXNUM(a1) || !RANGE_OK(a2, a3, a4)) FAIL("%read", a1, a2);
     TRANSFER(0);
 }
 SEGMENT(rt_write)
 {
+    word a4 = MORE(4);
     if (!IS_FIXNUM(a1) || !RANGE_OK(a2, a3, a4)) FAIL("%write", a1, a2);
     TRANSFER(1);
 }
@@ -276,6 +276,8 @@ SEGMENT(rt_clock)
     clock_gettime(CLOCK_MONOTONIC, &t);
     RETURN(FIX((word)t.tv_sec * 1000000000 + t.tv_nsec));
 }
+
+_Thread_local struct processor vm;
 
 static int arguments_count;
 static char **arguments;
@@ -328,9 +330,9 @@ int main(int argc, char **argv)
     arguments_count = argc;
     arguments = argv;
     heap_init();
-    struct processor *P = calloc(1, sizeof *P);
+    struct processor *P = &vm;
     processors = malloc(sizeof *processors);
-    if (!P || !processors) fatal("out of memory");
+    if (!processors) fatal("out of memory");
     processors[0] = P;
     processor_count = 1;
     P->dynamic = NIL;
@@ -339,5 +341,5 @@ int main(int argc, char **argv)
     processor_started(P);
     word *sp = P->sp, *hp = P->hp;
     FRAME(0, rt_end);
-    f_main(P, sp, hp, FALSE, 0, 0, 0, 0, 0, 0, 0, 0);
+    f_main(sp, hp, FALSE, 0, 0, 0);
 }
