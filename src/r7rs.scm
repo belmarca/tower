@@ -831,8 +831,9 @@
 ;; and definitions (define g e), as src/optimize.scm wants them.
 (define (expand-top-level forms module)
   (define (define! id)
-    (let ((meaning (lookup id module)))
-      ;; Defined again, or for the first time (perhaps replacing an import)?
+    ;; Defined again, or for the first time (perhaps replacing an import)? An
+    ;; alias that is not itself defined is a new variable, whatever its name means.
+    (let ((meaning (if (or (symbol? id) (assq id (module-aliases module))) (lookup id module) #f)))
       (if (and (pair? meaning) (string-prefix? (module-name module) (symbol-name (cdr meaning))))
           (cdr meaning)
           (let ((g (module-global (if (symbol? id) id

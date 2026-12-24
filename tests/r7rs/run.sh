@@ -1,0 +1,65 @@
+#!/bin/sh
+# R7RS compliance tests, by section of the report:
+#
+#     tests/r7rs/run.sh [-v] [section...]          for example: run.sh 4.3 6.2
+#     tests/r7rs/run.sh -w "command" [section...]  run them with another Scheme
+#
+# -v shows the known deviations. JOBS programs run at a time (4).
+# To check the tests themselves:
+#
+#     tests/r7rs/run.sh -w "guile --r7rs -x .sld -L tests/r7rs"
+#     tests/r7rs/run.sh -w "gsi -:r7rs,search=tests/r7rs"
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+verbose= with=
+while :; do
+    case $1 in
+        -v) verbose=1; shift ;;
+        -w) with=$2; shift 2 ;;
+        *)  break ;;
+    esac
+done
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+
+# Run one test program, leave its output in $tmp/section.out. The tests of
+# files work in $tmp, given as argument.
+cat >"$tmp/one" <<END
+section=\$(basename "\$1" .scm)
+exec >"$tmp/\$section.out" 2>&1
+if [ -n "$with" ]; then
+    timeout 60 $with "\$1" "$tmp" </dev/null || echo "status \$?"
+else
+    OPT=\${OPT:--O1} timeout 300 "$root/bin/tower" "\$1" -o "$tmp/\$section" &&
+    TOWER_TEST=yes timeout 60 "$tmp/\$section" "$tmp" </dev/null || echo "status \$?"
+fi
+END
+
+files=
+for f in "$here"/[0-9]*.scm; do
+    [ $# = 0 ] && files="$files $f"
+    for s in "$@"; do case $(basename "$f") in "$s"*) files="$files $f" ;; esac; done
+done
+jobs=${JOBS:-4}
+printf "%s\n" $files | JOBS=1 xargs -P "$jobs" -I{} sh "$tmp/one" {}
+
+passed=0 deviations=0 failed=0
+printf '%-22s %7s %11s %7s\n' section passed deviations failed
+for f in $files; do
+    section=$(basename "$f" .scm)
+    out=$tmp/$section.out
+    counts=$(sed -n 's/^\([0-9]*\) passed, \([0-9]*\) known deviations, \([0-9]*\) failed$/\1 \2 \3/p' "$out")
+    if [ -n "$counts" ]; then
+        set -- $counts
+        printf '%-22s %7s %11s %7s\n' "$section" $1 $2 $3
+        passed=$((passed + $1)) deviations=$((deviations + $2)) failed=$((failed + $3))
+        grep -v ' passed, ' "$out" | if [ -n "$verbose" ]; then cat; else grep -v '^  known deviation'; fi
+    else
+        printf '%-22s did not finish\n' "$section"
+        failed=$((failed + 1))
+        tail -n 20 "$out" | sed 's/^/    /'
+    fi
+done
+printf '%-22s %7s %11s %7s\n' total $passed $deviations $failed
+[ $failed = 0 ]

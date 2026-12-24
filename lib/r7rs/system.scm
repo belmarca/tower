@@ -28,7 +28,7 @@
 
 (define (r7:current-jiffy) (%clock))
 (define (r7:jiffies-per-second) 1000000000)
-(define (r7:current-second) (/ (fixnum->flonum (%wall-clock)) 1e9))
+(define (r7:current-second) (/ (fixnum->flonum (%wall-clock)) 1e6))
 
 (define (r7:features) (map string->symbol %features))
 (define %features

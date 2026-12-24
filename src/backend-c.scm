@@ -78,7 +78,13 @@
         ((null? d) "NIL")
         ((char? d) (string-append "MAKE_CHAR(" (number->string (char->integer d)) ")"))
         ((symbol? d) (string-append "SYM_" (symbol-c d)))
-        (else (word-c (image-constant! c-image d)))))
+        ;; Optimizations copy constants around: all copies must stay the same object.
+        ((assq d constant-words) => cdr)
+        (else
+         (let ((c (word-c (image-constant! c-image d))))
+           (if (or (pair? d) (vector? d)) (set! constant-words (cons (cons d c) constant-words)))
+           c))))
+(define constant-words '())              ; ((pair or vector . C expression) ...)
 
 (define (hex n digits)
   (let loop ((n n) (k digits) (acc '()))

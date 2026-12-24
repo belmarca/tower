@@ -32,7 +32,7 @@
   (if (%ascii? c)
       (char-whitespace? c)
       (let ((n (char->integer c)))
-        (or (memv n '(#x85 #xA0 #x1680 #x2028 #x2029 #x202F #x205F #x3000)) (<= #x2000 n #x200A)))))
+        (if (or (memv n '(#x85 #xA0 #x1680 #x2028 #x2029 #x202F #x205F #x3000)) (<= #x2000 n #x200A)) #t #f))))
 
 (define (r7:char-upcase c) (if (%ascii? c) (char-upcase c) (%convert-char %to-upper c)))
 (define (r7:char-downcase c) (if (%ascii? c) (char-downcase c) (%convert-char %to-lower c)))

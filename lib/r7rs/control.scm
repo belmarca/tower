@@ -34,6 +34,7 @@
        (f (lambda l
             (%rewind! (%winds) winds)
             (k (%list->values l))))))))
+(define (r7:call-with-current-continuation f) (r7:call/cc f))
 
 ;; Leave the winds of `from' that are not in `to', innermost first, then enter
 ;; those of `to' that are not in `from', outermost first. Both lists share a tail.

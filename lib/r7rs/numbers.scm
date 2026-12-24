@@ -19,6 +19,8 @@
 (define (%integer-exact? x) (or (fixnum? x) (bignum? x)))
 (define (%exact? x) (or (fixnum? x) (bignum? x) (ratnum? x)))
 (define (r7:number? x) (or (fixnum? x) (flonum? x) (bignum? x) (ratnum? x)))
+(define (r7:complex? x) (r7:number? x))
+(define (r7:real? x) (r7:number? x))
 
 (define (%check-number x who) (if (r7:number? x) x (%trap who x #f)))
 
