@@ -31,7 +31,9 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [ ] Interpreted procedures whose last operation is a primitive are missing in backtraces
 - [ ] Start this debugger in a compiled program when it fails, if asked to
 - [ ] Trace and advise procedures; breakpoints
-- [ ] Incremental native compilation inside the REPL
+- [x] Native compilation inside the REPL (`,compile`): shared objects loaded into the running system
+- [ ] ... done automatically, in the background, for procedures that are used a lot
+- [ ] Modules: compile files separately, with the same mechanism (runtime/c/module.c)
 - [ ] Look at every pass of the compiler from the REPL: `,ir name`, `,c name`
 
 ## 4. Host interface (FFI)

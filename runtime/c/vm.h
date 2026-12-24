@@ -404,9 +404,26 @@ extern const long code_table_size;
 
 extern word data[];     /* static data: constants, symbols and with them the global variables */
 extern const long data_size;
+#ifdef FOR_MODULE
+extern word symbols[];     /* those of the running program, once linked */
+#else
 extern const word symbols[];
+#endif
 extern const long symbols_size;
 
 DECLARE(f_main);
+
+/* The same for code loaded into a running program: see module.c. */
+struct module {
+    word *data;     long data_size;
+    word *symbols;  long symbols_size;
+    const struct code_info *code;  long code_size;
+    segment main;
+    struct module *next;
+};
+#define MODULE                                                            \
+    __attribute__((visibility("default"))) struct module the_module = {   \
+        data, sizeof data / sizeof data[0], symbols, sizeof symbols / sizeof symbols[0] - 1, \
+        code_table, sizeof code_table / sizeof code_table[0] - 1, f_main, 0 }
 
 #endif
