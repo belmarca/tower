@@ -16,7 +16,7 @@ a: 2
 | | | | (sum ())
 | | | | = 0
 | | | = 6
-error: +: bad argument: five 6
+error: +: not both numbers: five 6
   0 in sum (tests/debug/debug.scm:4)
   1 in sum (tests/debug/debug.scm:4): _ = 4
   2 in mean (tests/debug/debug.scm:5): row = #<row b>

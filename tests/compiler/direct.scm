@@ -19,7 +19,7 @@
 
 (define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
 (check 'fib (map fib (list 20 20. 21)) '(6765 6765. 10946))
-(check 'fib-error (message (lambda () (fib 'a))) "<: bad argument: a 2")
+(check 'fib-error (message (lambda () (fib 'a))) "<: not both numbers: a 2")
 
 (define (ack m n)
   (cond ((= m 0) (+ n 1)) ((= n 0) (ack (- m 1) 1)) (else (ack (- m 1) (ack m (- n 1))))))

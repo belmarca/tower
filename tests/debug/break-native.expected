@@ -14,7 +14,7 @@ stopped at a call of mean
 1> breakpoints: ()
 1> breakpoints: (tests/debug/debug.scm:7)
 1> a: 2
-error: +: bad argument: five 6
+error: +: not both numbers: five 6
   0 in sum (tests/debug/debug.scm:4)
   1 in sum (tests/debug/debug.scm:4): _ = 4
   2 in mean (tests/debug/debug.scm:5): row = #<row b>

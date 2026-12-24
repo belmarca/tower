@@ -2,7 +2,7 @@ Type ,help for help.
 > > > error: deadlock: all threads are waiting for each other
   0 in channel-receive! (lib/threads.scm:N): _ = #<thread main>, c = #<channel state: #((()) 0 (()) (()) #t) capacity: 0>
   1 in wait-for-value (typed:2): name = first
-1> error: car: bad argument: 1
+1> error: car: not a pair: 1
 2> nothing was interrupted
 2> there is nothing to return to
 2> 1> spawned

@@ -10,7 +10,7 @@ prepared, and programs do not pay for what they do not use.
 
     > (define (average l) (let ((n (length l))) (/ (apply + l) n)))
     > (average '())
-    error: /: bad argument: 0 0
+    error: /: division by zero: 0 0
       0 in average (typed:1): l = (), n = 0
     1> n
     0

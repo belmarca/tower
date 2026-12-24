@@ -33,7 +33,7 @@ Type ,help for help.
     (let ((s (sum l)))
       (/ s (length l))))
 > (average '(1 2 x 4))
-error: +: bad argument: x 4
+error: +: not both numbers: x 4
   0 in sum (typed:...): l = (x 4)
   1 in sum (typed:...): l = (2 x 4)
   2 in sum (typed:...): l = (1 2 x 4)
@@ -426,7 +426,7 @@ Put this in a file `words.scm`. It counts the words of a line, and has a mistake
 $ echo "the cat and the dog and the bird" >input
 $ tower run words.scm input
 5 words, the longest is bird
-error: >: bad argument: ("cat" . 1) ("the" . 3)
+error: >: not both numbers: ("cat" . 1) ("the" . 3)
   0 in lambda (words.scm:14)
   1 in %merge! (lib/base.scm:...): a = (("the" . 3)), b = (("cat" . 1)), less? = #<procedure lambda words.scm:14>, head = (0), tail = (0)
   2 in take (lib/base.scm:...): rest = (("and" . 2) ("dog" . 1) ("bird" . 1)), n = 5, half = 2
@@ -441,7 +441,7 @@ variables of the program can be used:
 
 ```repl tower debug words.scm input
 5 words, the longest is bird
-error: >: bad argument: ("cat" . 1) ("the" . 3)
+error: >: not both numbers: ("cat" . 1) ("the" . 3)
   0 in lambda (words.scm:14)
   1 in %merge! (lib/base.scm:...): a = (("the" . 3)), b = (("cat" . 1)), less? = #<procedure lambda words.scm:14>, head = (0), tail = (0)
   2 in take (lib/base.scm:...): rest = (("and" . 2) ("dog" . 1) ("bird" . 1)), n = 5, half = 2
@@ -625,7 +625,7 @@ Type ,help for help.
 > (mean 1 2 1/2)
 7/6
 > (mean)
-error: /: bad argument: 0 0
+error: /: division by zero: 0 0
   0 in %ratio (lib/numbers.scm:...)
   1 in main:mean (typed:...): l = (), operand = 0
 1> ,f 1

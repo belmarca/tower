@@ -139,7 +139,7 @@ language replaced: reading, expanding, writing. What is typed is at the top leve
 program, after its imports: its definitions, macros and libraries are there, those of the
 file with `tower debug`, and more can be imported at any time.
 
-    1> error: +: bad argument: "five" 6
+    1> error: +: not both numbers: "five" 6
       0 in %arithmetic (lib/numbers.scm:156)
       1 in main:sum (prog.scm:6): v = 6, operand = "five"
       2 in main:report (prog.scm:7)

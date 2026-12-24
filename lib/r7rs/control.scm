@@ -108,7 +108,7 @@
   (let ((port (open-output-string)))
     (cond ((condition? x)
            (%write-datum (r7:error-object-message x) port #f)
-           (for-each (lambda (i) (write-char #\space port) (%write-datum i port #t)) (condition-irritants x)))
+           (for-each (lambda (i) (write-char #\space port) (%write-datum i port #t)) (%irritants-to-show x)))
           (else (write-string "uncaught exception: " port) (%write-datum x port #t)))
     (get-output-string port)))
 

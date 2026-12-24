@@ -48,14 +48,72 @@
     ((deadlock)
      (if (not a) (show-threads stderr))
      (signal "deadlock: all threads are waiting for each other"))
-    ((arity) (signal "wrong number of arguments:" a b))
+    ((arity) (signal (%arity-message a b) a b))
     ((host-argument host-null host-overflow) (raise (%host-condition op a b)))
     ((host-depth) (signal "too many host calls inside of each other"))
     ((callback-over) (signal "the callback this continuation belongs to has ended"))
     (else
-     (let ((message (string-append (symbol-name op) ": bad argument:")))
-       ;; b is #f for operations with one operand.
-       (if b (signal message a b) (signal message a))))))
+     (let ((message (%what-is-wrong op a b)))
+       ;; b is #f for operations with one operand; but it may also be the second one.
+       (if (or b (case op
+                   ((+ - * /) (%number? a))
+                   ((= < > <= >= quotient remainder string=? vector-ref vector-set! byte-ref byte-set!
+                     bitwise-and bitwise-or bitwise-xor shift-left shift-right wrap+ wrap- wrap*) #t)
+                   (else #f)))
+           (signal message a b)
+           (signal message a))))))
+
+(define (%number? x) (or (fixnum? x) (flonum? x)))
+
+;; What a primitive has to say about its operands. Two of them are known to programs by other
+;; names, for which the library has procedures; and what is left of these after inlining is only the
+;; primitive.
+(define (%what-is-wrong op a b)
+  (define (says . parts) (string-append* (append (list (symbol-name op) ": ") parts (list ":"))))
+  (define (not-a what) (says "not " what))
+  (define (index what ok?)
+    (cond ((not ok?) (not-a what))
+          ((not (fixnum? b)) (says "not an index"))
+          ((or (< b 0) (>= b (if (vector? a) (vector-length a) (string-length a)))) (says "index out of range"))
+          (else (says "not a byte, for this place"))))
+  (define (both ok? what otherwise) (says (if (and (ok? a) (ok? b)) otherwise (string-append "not both " what))))
+  (case op
+    ((car cdr set-car! set-cdr!) (not-a "a pair"))
+    ((vector-ref vector-set!) (index "a vector" (vector? a)))
+    ((byte-ref) (set! op 'string-ref/byte-ref) (index "a string" (string? a)))
+    ((byte-set!) (set! op 'string-set!/byte-set!) (index "a string" (string? a)))
+    ((symbol-name) (set! op 'symbol->string/symbol-name) (not-a "a symbol"))
+    ((symbol-value set-symbol-value! symbol-bound? symbol-hash) (not-a "a symbol"))
+    ((string-length string-hash) (not-a "a string"))
+    ((string=?) (not-a "both strings"))
+    ((vector-length) (not-a "a vector"))
+    ((char->integer) (not-a "a character"))
+    ((integer->char) (not-a "the number of a character"))
+    ((+ - * / = < > <= >=)
+     (if (or b (%number? a)) (both %number? "numbers" "division by zero") (not-a "a number")))
+    ((quotient remainder) (both fixnum? "fixnums" "division by zero"))
+    ((bitwise-and bitwise-or bitwise-xor wrap+ wrap- wrap*) (not-a "both fixnums"))
+    ((shift-left shift-right) (both fixnum? "fixnums" "cannot shift by so many bits"))
+    (else (says "bad argument"))))
+
+(define (%arity-message f got)
+  (define (required p n) (if (pair? p) (required (cdr p) (+ n 1)) n))
+  (define (last-part p) (if (pair? p) (last-part (cdr p)) p))
+  (let ((p (procedure-parameters f)) (port (open-output-string)))
+    (define (put s) (write-string s port))
+    (put "wrong number of arguments: ")
+    (put (procedure->string f))
+    (when (%description f)
+      (let ((n (required p 0)))
+        (put " takes ")
+        (if (not (null? (last-part p))) (put "at least "))
+        (put (number->string n))
+        (put (if (= n 1) " argument" " arguments"))
+        (if (not (null? p)) (begin (put " ") (write-limited p port 4 12)))
+        (put ",")))
+    (put " got ")
+    (put (number->string got))
+    (get-output-string port)))
 
 ;;; ---------------------------------------------------------------- Handling
 
@@ -79,9 +137,12 @@
     (cond ((condition? c)
            (display (condition-message c) port)
            (for-each (lambda (x) (write-char #\space port) (write-limited x port 4 12))
-                     (condition-irritants c)))
+                     (%irritants-to-show c)))
           (else (write-limited c port 4 12)))
     (get-output-string port)))
+
+;; Some are part of the message already.
+(define (%irritants-to-show c) (if (eq? (condition-kind c) 'arity) '() (condition-irritants c)))
 
 ;; What to do with a condition that no handler takes. A program can replace it,
 ;; say to enter a debugger: the stack is still that of the error.
