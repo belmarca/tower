@@ -20,6 +20,11 @@ the segment's arguments are saved in a frame that will start the segment again
 points where anything can happen to a program, and code between two tests can use
 untagged pointers and half-initialized objects freely.
 
+Procedures whose recursion is a tree, like fib, are also compiled to ordinary C functions,
+which call each other on the stack of C. They have the same tests. When one fails, or anything else happens
+that they do not know about, they put on our stack the frames that they did not push,
+and segments go on from there. So the rest of this document applies to them as well: see DIRECT.md.
+
 ## The stack is an object waiting to happen
 
 A continuation is a heap object: a header, the dynamic state, and stack words. To

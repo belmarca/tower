@@ -136,12 +136,14 @@
 ;; ---- Operations --------------------------------------------------------------------------------
 
 (define this-info "")                    ; C expression for the description of this procedure
-(define this-description #f)             ; the same, as data
+(define this-description '())            ; its elements, as static data; one of them may be the whole source
+(define info-by-line '())                ; ((line . C expression for the description with this line) ...)
 (define next-call-line #f)               ; what %line said, or #f
 (define blamed "")                       ; the same, or what %blame! put in its place
 
 (define (trap-c op a b)
-  (string-append "TRAP(" blamed ", " op ", " a ", " b ")"))
+  (if current-stop (stop-c)              ; and do it again: see direct.scm
+      (string-append "TRAP(" blamed ", " op ", " a ", " b ")")))
 
 ;; Fixed templates: $1 $2 $3 are the operands as words, #1 #2 as doubles.
 (define op-templates
@@ -275,14 +277,15 @@
   (define (result kind text)             ; store an expression of the given kind in x
     (if x
         (emit "    " (declare-c x) " = "
-              (cond ((eq? kind 'd) (if (flonum-var? x) text (string-append "FLO(" text ")")))
+              (cond ((and (eq? kind 'd) current-stop) (string-append "UNBOXED(" text ", " (stop-c) ")"))
+                    ((eq? kind 'd) (if (flonum-var? x) text (string-append "FLO(" text ")")))
                     ((eq? kind 't) (string-append "BOOL(" text ")"))
                     ((flonum-var? x) (string-append "flonum_value(" text ")"))
                     (else text))
               ";\n")))
   (define (object kind words)            ; words: C expressions
     (let ((n (length words)) (name (if x (var-c x) "ignored")))
-      (emit "    word " name "; OBJECT(" name ", " kind ", " n ");")
+      (emit "    word " name "; " (if current-stop "WITH_HP(" "") "OBJECT(" name ", " kind ", " n ")" (if current-stop ")" "") ";")
       (let loop ((i 0) (l words))
         (if (pair? l) (begin (emit " INIT(" name ", " i ", " (car l) ");") (loop (+ i 1) (cdr l)))))
       (emit "\n")))
@@ -306,7 +309,7 @@
           (if (any double-atom? args)
               (result 'd (double-operation-c s (if (eq? op '%negate) "*" (symbol->string op))))
               (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))) (double? (and x (flonum-var? x))))
-                (emit (if double? "    double " "    word ") r "; " (cdr e) (if double? "_DOUBLE(" "(") r ", "
+                (emit (if double? "    double " "    word ") r "; " (if current-stop "DIRECT_" "") (cdr e) (if double? "_DOUBLE(" "(") r ", "
                       (atom-c (car args)) ", " (atom-c (cadr args)) ", "
                       (arithmetic-trap op (car args) (cadr args)) ");\n")
                 (if (not x) (emit "    (void)" r ";\n"))))))
@@ -319,7 +322,8 @@
        (else
         (case op
           ((cons) (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))))
-                    (emit "    word " r "; CONS(" r ", " (atom-c (car args)) ", " (atom-c (cadr args)) ");\n")))
+                    (emit "    word " r "; " (if current-stop "WITH_HP(" "") "CONS(" r ", " (atom-c (car args)) ", " (atom-c (cadr args)) ")"
+                          (if current-stop ")" "") ";\n")))
           ((vector) (object "KIND_VECTOR" (map atom-c args)))
           ((%record) (object "KIND_RECORD" (map atom-c args)))
           ((cell) (object "KIND_CELL" (map atom-c args)))
@@ -353,7 +357,7 @@
       (emit-word-comparison s)))
 (define (emit-word-comparison s)
   (let ((c (string-append "c" (number->string (next-temporary)))) (a (cadr s)) (b (caddr s)))
-    (emit "    int " c "; COMPARE(" c ", " (atom-c a) ", " (cdr (assq (car s) comparison-ops)) ", " (atom-c b) ", "
+    (emit "    int " c "; " (if current-stop "DIRECT_" "") "COMPARE(" c ", " (atom-c a) ", " (cdr (assq (car s) comparison-ops)) ", " (atom-c b) ", "
           (trap-c (constant-c (car s)) (atom-c a) (atom-c b)) ");\n")
     c))
 
@@ -374,12 +378,19 @@
 (define return-points '())               ; ((live . name) ...): identity of a call -> its return segment
 (define segment-count 0)
 (define label-segments '())              ; ((label . name) ...) already requested
-(define label-code '())                  ; ((label params . body) ...) of all labels seen
+(define label-code '())                  ; ((label loop? params . body) ...) of all labels seen
+(define (know-label! l loop? params body)
+  (set! label-code (cons (cons l (cons loop? (cons params body))) label-code)))
 (define inline-labels '())               ; ((label . used?) ...): C labels in the current function
 
 (define debug-entries '())               ; rows of code_table: (name info saved)
+(define (info-with line)
+  (if (not (assv line info-by-line))
+      (set! info-by-line (cons (cons line (word-c (image-object! c-image 2 (append this-description (list (image-constant! c-image line))))))
+                               info-by-line)))
+  (cdr (assv line info-by-line)))
 (define (add-debug-entry! name vars line)
-  (define info (if line (word-c (image-constant! c-image (vector-append this-description (vector line)))) this-info))
+  (define info (if line (info-with line) this-info))
   (set! debug-entries (cons (list name info (word-c (image-constant! c-image (map name-for-people vars)))) debug-entries)))
 
 (define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
@@ -457,14 +468,22 @@
 (define (set-extra-space! cost) (set! extra-space (if (<= cost free-space) 0 cost)))
 
 ;; Does going around a loop use space? What it takes to leave it does not count:
-;; the test at the start of the segment has made sure of that.
-(define (iteration-allocates? t)
+;; the test at the start of the segment has made sure of that. targets: the labels
+;; from this loop inwards, with their parameters. A double that is passed to one
+;; that is a word may need a box.
+(define (iteration-allocates? t targets)
+  (define (allocates? t) (iteration-allocates? t targets))
+  (define (boxes-for? params args)
+    (any (lambda (m) (and (not (flonum-var? (car m))) (> (boxes (cdr m)) 0))) (map list params args)))
   (case (car t)
-    ((let) (or (> (operation-cost (cadr t) (caddr t)) 0) (iteration-allocates? (cadddr t))))
-    ((do) (or (> (operation-cost #f (cadr t)) 0) (iteration-allocates? (caddr t))))
-    ((if) (or (> (operation-cost #f (cadr t)) 0) (iteration-allocates? (caddr t)) (iteration-allocates? (cadddr t))))
-    ((join) (or (iteration-allocates? (cadddr t)) (iteration-allocates? (list-ref t 4))))
-    ((loop) (iteration-allocates? (list-ref t 4)))
+    ((let) (or (> (operation-cost (cadr t) (caddr t)) 0) (allocates? (cadddr t))))
+    ((do) (or (> (operation-cost #f (cadr t)) 0) (allocates? (caddr t))))
+    ((if) (or (> (operation-cost #f (cadr t)) 0) (allocates? (caddr t)) (allocates? (cadddr t))))
+    ((goto) (let ((target (assq (cadr t) targets))) (and target (boxes-for? (cdr target) (cddr t)))))
+    ((join) (or (allocates? (cadddr t))
+                (iteration-allocates? (list-ref t 4) (cons (cons (cadr t) (caddr t)) targets))))
+    ((loop) (or (boxes-for? (caddr t) (cadddr t))
+                (iteration-allocates? (list-ref t 4) (cons (cons (cadr t) (caddr t)) targets))))
     (else #f)))
 
 (define (enter-with vars)                ; variables arrive in argument registers
@@ -582,7 +601,7 @@
     ((join)
      (match t
        ((_ j params after body)
-        (set! label-code (cons (cons j (cons #f (cons params after))) label-code))
+        (know-label! j #f params after)
         (let ((entry (cons j #f)))
           (set! inline-labels (cons entry inline-labels))
           (for-each (lambda (p) (emit "    " (declare-c p) ";\n")) params)
@@ -593,7 +612,7 @@
     ((loop)
      (match t
        ((_ l params inits body)
-        (set! label-code (cons (cons l (cons #t (cons params body))) label-code))
+        (know-label! l #t params body)
         (if (loops-after-call? l body)
             (jump-to-label-segment l inits)
             (begin
@@ -615,7 +634,7 @@
     (set! inline-labels (cons entry inline-labels))
     ;; To let others run, leave this function and start again in the loop's own.
     (emit "  " (label-c l) ":\n    if (!")
-    (if (iteration-allocates? body) (emit "SPACE_FOR(" extra-space ")") (emit "NO_INTERRUPT"))
+    (if (iteration-allocates? body (list (cons l params))) (emit "SPACE_FOR(" extra-space ")") (emit "NO_INTERRUPT"))
     (emit ") {\n")
     (jump-to-label-segment l params)
     (emit "    }\n    {\n")
@@ -637,15 +656,19 @@
       ((loop) (walk (list-ref t 4) (or called (contains-call? (list-ref t 4)))))
       ((goto) (and called (eq? (cadr t) l)))
       (else #f))))
-(define (contains-call? t)
-  (case (car t)
-    ((let) (contains-call? (cadddr t)))
-    ((do) (contains-call? (caddr t)))
-    ((call) #t)
-    ((if) (or (contains-call? (caddr t)) (contains-call? (cadddr t))))
-    ((join) (or (contains-call? (cadddr t)) (contains-call? (list-ref t 4))))
-    ((loop) (contains-call? (list-ref t 4)))
-    (else #f)))
+(define (contains-call? t) (some-part? (lambda (t) (eq? (car t) 'call)) t))
+
+;; Is (test? p) true for t or a tail expression p inside of it?
+(define (some-part? test? t)
+  (define (some? t) (some-part? test? t))
+  (or (test? t)
+      (case (car t)
+        ((let) (some? (cadddr t)))
+        ((do) (some? (caddr t)))
+        ((call loop) (some? (list-ref t 4)))
+        ((if) (or (some? (caddr t)) (some? (cadddr t))))
+        ((join) (or (some? (cadddr t)) (some? (list-ref t 4))))
+        (else #f))))
 
 ;; params = args, as if all at once.
 (define (assign-parallel params args)
@@ -666,19 +689,23 @@
 
 ;; Push the frame for (call x F args T live).
 (define (emit-frame t)
-  (let* ((live (list-ref t 5)) (known (assq-node t return-points))
-         (back (or known (new-segment-name (string-append "r" (number->string (next-segment)))))))
-    (if (not known)
-        (begin
-          (set! return-points (cons (cons t back) return-points))
-          (add-debug-entry! back live next-call-line)
-          (request-segment! back 'return (cons (cadr t) live) (list-ref t 4))))
+  (let ((live (list-ref t 5)) (back (return-segment t)))
     (set! next-call-line #f)
     (let ((values (map atom-c live)))    ; flonums may be boxed: before moving sp
       (emit "    FRAME(" (length live) ", " back ");")
-      (let loop ((l values) (i 1))
-        (if (pair? l) (begin (emit " SAVED(" i ") = " (car l) ";") (loop (cdr l) (+ i 1)))))
+      (emit-saved values)
       (emit "\n"))))
+(define (emit-saved values)
+  (let loop ((l values) (i 1))
+    (if (pair? l) (begin (emit " SAVED(" i ") = " (car l) ";") (loop (cdr l) (+ i 1))))))
+;; The name of the segment it returns to.
+(define (return-segment t)
+  (or (assq-node t return-points)
+      (let ((back (new-segment-name (string-append "r" (number->string (next-segment))))) (live (list-ref t 5)))
+        (set! return-points (cons (cons t back) return-points))
+        (add-debug-entry! back live next-call-line)
+        (request-segment! back 'return (cons (cadr t) live) (list-ref t 4))
+        back)))
 (define (assq-node t l) (let ((e (assq t l))) (and e (cdr e))))
 (define (next-segment) (set! segment-count (+ segment-count 1)) segment-count)
 
@@ -705,10 +732,12 @@
     ((_ label params rest? nfree body info)
      (let ((name (procedure-name label)))
        (set! this-procedure name)
-       (set! this-description (vector (or (car info) 'lambda) (cadr info) (caddr info)
-                                      (car (cadddr info))         ; position
-                                      (and include-source? (cdr (cadddr info)))))
-       (set! this-info (word-c (image-constant! c-image this-description)))
+       (set! this-description (map (lambda (d) (image-constant! c-image d))
+                                   (list (or (car info) 'lambda) (cadr info) (caddr info)
+                                         (car (cadddr info))         ; position
+                                         (and include-source? (cdr (cadddr info))))))
+       (set! this-info (word-c (image-object! c-image 2 this-description)))
+       (set! info-by-line '())
        (set! return-points '())
        (set! label-segments '())
        (set! label-code '())
@@ -717,8 +746,12 @@
        (set! debug-entries (cons (list (string-append name "_checked") this-info "FALSE") debug-entries))
        (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
        (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n")
-       (request-segment! name (if (always-tests? rest? body) 'tested-entry 'entry) params (annotate-live body))
-       (generate-segments!)))))
+       (let* ((body (annotate-live body)) (direct (direct-version label))
+              (entry (if (eq? direct 'entry) (new-segment-name "slow") name)))
+         (request-segment! entry (if (always-tests? rest? body) 'tested-entry 'entry) params body)
+         (if direct
+             (emit-direct-procedure name label entry params (> nfree 0) body))
+         (generate-segments!))))))
 
 (define (comment-text label params)
   (let ((p (open-output-string)))
@@ -751,7 +784,7 @@
 (define (reset-backend!)
   (set! used-names (make-table)) (set! procedure-names (make-table)) (set! symbol-names (make-table))
   (set! declarations '()) (set! debug-entries '()) (set! part-count 1) (set! segment-count 0)
-  (set! constant-words '()))
+  (set! constant-words '()) (set! direct-names (make-table)) (set! direct-declarations '()))
 
 ;; Indent the code of the procedures by the depth of its braces, so that nobody who
 ;; emits a line has to know how deep it is. Only the ends of a line count: one that
@@ -786,6 +819,8 @@
   (set! c-out (open-output-string))
   (procedure-name '%trap)                ; claim the names vm.h expects
   (procedure-name '%main)
+  ;; None if steps are explored, or the tests of segments are a clock: see docs/REPLAY.md.
+  (find-direct-procedures! (if (or steps? count-tests?) '() (cddr program)))
   (for-each (lambda (s) (symbol-c (car s))) (cadr program))
   (emit-host-segments (if for-module? (used-host-functions program) host-functions))
   (emit-procedures (cddr program))
@@ -814,6 +849,7 @@
       (for-each (lambda (name) (emit "DECLARE(" name ");\n")) (reverse declarations))
       (for-each (lambda (e) (emit "DECLARE(" (procedure-name (car e)) "_checked);\n"))
                 (filter (lambda (e) (table-ref procedure-names (car e) #f)) (table->list procedure-names)))
+      (for-each (lambda (d) (emit "extern " d ";\n")) (reverse direct-declarations))
       (emit "\n#if IN_PART(0)\nword data[] = {")
       (let loop ((l words) (i 0))
         (if (pair? l)

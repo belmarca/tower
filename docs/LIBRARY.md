@@ -96,13 +96,15 @@ that is no list at all: `(map car 5)`, `(reverse 5)` and `(sort 5 <)` are `()`. 
 Characters are code points, strings are bytes. `string-ref` and `string-set!` deal in **bytes**, seen as characters 0 to
 255. Procedures that convert between strings and sequences of characters (`string->list`, `list->string`, `string`,
 `read-char`, `write-char`) decode and encode UTF-8. A byte that is not part of valid UTF-8 decodes as the character of
-the same number. On ASCII text it all comes to the same.
+the same number. On ASCII text it all comes to the same. Beware of mixing the two: `(write-char (string-ref s i))` encodes
+a byte above 127 once more; there, use `write-byte`, or `string->list` first.
 
     char=? char<? char-numeric? char-alphabetic? char-whitespace? char-upper-case? char-lower-case?   (ASCII)
     char-upcase char-downcase
     string (c ...) string-ref string-set! substring (s start end) string-copy string->list list->string
     string-append (s ...) string-append* (list)   string-join (list separator)   string-split (s char)
-    string-index (s char [start]) string-search (s part)     position or #f
+    string-index (s char [start]) string-search (s part [start])     position or #f
+    string-trim (s)         without white space (ASCII) at both ends
     string-prefix? string-suffix? (part s)   string<?
     symbol->string symbol<? symbol-append (symbol-or-string ...)
 

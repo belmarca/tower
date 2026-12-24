@@ -26,6 +26,7 @@
 (include "live.scm")
 (include "image.scm")
 (include "backend-c.scm")
+(include "direct.scm")
 (include "host-c.scm")
 (include "modules.scm")
 (include "compile.scm")

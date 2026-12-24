@@ -36,6 +36,7 @@
 #define BLOCK_BYTES   ((size_t)1 << 20)                 /* a power of two */
 #endif
 #define BLOCK_WORDS   (BLOCK_BYTES / sizeof(word))
+#define MAX_C_STACK   ((size_t)8 << 20)                 /* what we use of one: see TRY_DIRECT in vm.h */
 #define LARGE_WORDS   (BLOCK_WORDS / 8)                 /* objects from this size on get blocks of their own */
 
 void  heap_init(void);

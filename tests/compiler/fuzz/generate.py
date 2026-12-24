@@ -21,6 +21,8 @@ flonums, changing literals, reading a letrec variable before its value.
 """
 import random
 
+from everyday import Everyday
+
 DATA = ['int', 'int', 'int', 'flo', 'num', 'bool', 'sym', 'chr', 'str', 'vec', 'lst', 'lst', 'rec', 'any']
 INTS = ['0', '1', '2', '3', '5', '7', '-1', '-3', '10', '100', '255', '-4096']
 BIG_INTS = ['1152921504606846975', '-1152921504606846976', '1152921504606846974', '536870912', '-536870913', '4294967296']
@@ -48,13 +50,13 @@ def is_fun(type):
     return isinstance(type, tuple)
 
 
-class Generator:
+class Generator(Everyday):
     def __init__(self, number):
         self.rng = random.Random(number)
         self.counter = 0
         self.globals = {}                       # name -> type
         self.assignable = set()                 # variables, local or global, that set! may change
-        self.definitions = []
+        self.with_ks, self.makers = [], []      # global procedures, see everyday.py
 
     # ---- Choices
 
@@ -289,7 +291,7 @@ class Generator:
             (.6, again), (.4, parameter), (.5, when_not_false), (.8, lambda: self.unpack(T, env, size)),
             (1.5, lambda: self.closure_group(T, env, size)), (1, lambda: self.assigned_procedure(T, env, size)), (3.5, lambda: self.scan(T, env, size)), (1.2, lambda: self.guarded_loop(T, env, size)),
             (.6, lambda: self.resumed_loop(T, env, size)), (1.5, lambda: self.partial_facts(T, env, size)),
-            (.8, lambda: self.assigned_parameters(T, env, size)))
+            (.8, lambda: self.assigned_parameters(T, env, size)), (5, lambda: self.everyday(T, env, size)))
 
     def hide(self, env, *names):
         """env where the names are bound to something that is not for use."""
@@ -1005,7 +1007,7 @@ class Generator:
             forms = self.any_case()
             if size(forms) < 1500:
                 return forms
-            self.globals, self.assignable = {}, set()
+            self.globals, self.assignable, self.with_ks, self.makers = {}, set(), [], []
 
     def higher_order(self):
         """A global procedure that calls its parameter: the compiler makes a copy for each known
@@ -1110,6 +1112,10 @@ class Generator:
                 self.assignable.add(name)
         if self.chance(.2):
             out += self.read_early()
+        if self.chance(.35):
+            out += self.top_level()
+        for _ in range(self.pick([0, 1, 1, 2])):
+            out.append(self.pick([self.global_with_continuations, self.global_returning])())
         for _ in range(self.rng.randint(0, 3)):                     # procedures, some recursive
             self.counter += 1
             name, t, size = f'f{self.counter}@', self.fun_type(), self.rng.randint(1, 18)
@@ -1138,6 +1144,7 @@ class Generator:
         # What needs luck to show a mistake gets more chances here, where it always runs.
         values += [self.pick([self.partial_facts, self.partial_facts, self.closure_group, self.assigned_procedure, self.assigned_parameters, self.scan])('int', {}, 4)
                    for _ in range(self.pick([1, 2, 3]))]
+        values += [['attempt', ['lambda', [], self.pick([self.with_continuations, self.returned_procedure])({})]] for _ in range(2)]
         values += [['attempt', ['lambda', [], [name, ['lambda', ['z'], ['small', ['+', 'z', '1']]], '1', '4', "'()"]]]
                    for name in self.globals if name.startswith('on')]
         variables = [v for v, t in self.globals.items() if not is_fun(t)]
