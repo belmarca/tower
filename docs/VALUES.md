@@ -41,7 +41,7 @@ of **bytes**. Kinds are < 32, so `header >> 13` is exactly the *tagged fixnum*
 | 2 | vector | elements |
 | 3 | record | `[type descriptor][field]...` |
 | 4 | symbol | `[value][name string][hash fixnum]` |
-| 5 | continuation | copied stack words |
+| 5 | continuation | `[dynamic state][stack word]...` |
 | 6 | cell | `[value]`, for captured variables that are assigned |
 | 16 | string | raw bytes, padded to 8 (kinds >= 16 hold raw data: the GC does not look inside) |
 | 17 | flonum | one raw double (only for doubles that do not fit in a word) |
@@ -70,11 +70,17 @@ masking: bit `(w & 31)` of `0xC8C8C8C8`.
    breaking rule 1: adding fixnum 1 moves one word forward.
 3. **On the stack, tag `100` always marks a return address.** The stack can be
    cut into frames, and scanned precisely by the GC, with no stack maps.
-4. Heap and stack share one region: the heap grows up, the stack grows down.
-   One comparison detects both heap exhaustion and stack overflow, and
-   recursion depth is limited only by memory.
+4. Each processor (OS thread) allocates in its own region, shared by heap and stack: the heap grows up, the
+   stack grows down, and no lock is ever needed to allocate.
 
       lo                                                         hi
       +------------------+----------- - - ----------+------------+
       | heap ---->    hp |          free            | sp <-- stack |
       +------------------+----------- - - ----------+------------+
+
+   One test, `sp - hp < processor->reserve`, detects heap exhaustion *and*
+   stack overflow. To interrupt a processor (to switch green threads, or to
+   stop the world for a GC) another one sets its `reserve` to a huge value: the same test fails.
+5. A stack that is captured (`call/cc`, thread switch, region full) moves to the heap as a continuation
+   object, and an *underflow frame* is left at the bottom of the now empty stack. Returning into it brings back
+   a few frames at a time. So switching threads costs only the frames pushed since the last switch, whatever the depth.

@@ -1,0 +1,34 @@
+# Work log
+
+Newest entries at the bottom. Times are local (EST).
+
+| tag | meaning |
+|-----|---------|
+| START / DONE | a task begins / ends |
+| WAIT | blocked on something |
+| DEAD END | tried, abandoned, and why |
+| EXPERIMENT | a measurement or a try-out, with its result |
+| DECISION | a design choice worth remembering |
+
+## 2026-12-24
+
+- 02:15 START specification: value layout, language, IR (`docs/VALUES.md`, `LANGUAGE.md`, `IR.md`).
+- 02:15 DECISION: one front end, one small IR, several back ends (C, x86-64 ELF, JavaScript). The runtime
+  (GC, I/O, printer) is written in the language itself, so a new target needs only a back end.
+- 02:15 DECISION: heap and stack grow toward each other. One comparison checks both.
+- 02:15 DECISION: everything on the stack is tagged, return addresses too, so the GC needs no stack maps.
+- 02:15 DECISION: flonums live in the word (float self-tagging, Melancon/Serrano/Feeley 2025).
+- 02:29 DONE specification.
+- 02:31 DONE Gambit shim: run our programs on Gambit until our own seed exists; later a second bootstrap route.
+- 02:32 START (subagent, branch `seed`) C seed interpreter, `runtime/c/word.h`, reader fuzzer.
+- 02:32 START (subagent, branch `lib`) standard library, `lib/`.
+- 02:32 START (subagent, branch `bench`) benchmark suite against C.
+- 02:33 START (lead) compiler front end: primitive table, expander, optimizer.
+- 02:36 DECISION (user): aim for R7RS-small, with compliance tests. Plan: the core language stays small and
+  byte-oriented; R7RS is a language layer hosted on top of it, once the core is self-hosting.
+- 02:36 Watcher installed: every ~20 minutes when idle, resume from this log and the roadmap.
+- 02:58 DONE (draft) `src/prims.scm expand.scm optimize.scm lower.scm improve.scm`: source to improved IR. Not yet run.
+- 02:58 DECISION (user): C is the only target for now; green threads and SMP are part of the design from the start.
+  Consequences: the runtime core is C (`runtime/c`), written with the same macros as compiler output; allocation regions are
+  per processor; the space test compares against a per-processor `reserve`, so it doubles as preemption and stop-the-world.
+- 02:58 DECISION: dropped the "low-level dialect" (raw loads and stores in the language) from the first version: fewer moving parts.

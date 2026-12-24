@@ -1,0 +1,87 @@
+;; The primitive table: everything the compiler knows about each operation.
+;;
+;;   (name nargs result flag ...)
+;;
+;; nargs   number of arguments, or #f for any number
+;; result  type of the result, see types.scm: any fix flo pair string vector
+;;         symbol char bool closure null record none
+;; flags   test    is a condition; as a value gives #t/#f
+;;         pure    no effect, cannot fail: can be dropped if unused, and folded
+;;         fails   no effect, but may trap
+;;         alloc   allocates a small, fixed amount
+;; An operation with neither pure nor fails has an effect.
+
+(define primitive-list
+  '(;; Pairs
+    (cons 2 pair pure alloc)
+    (car 1 any fails) (cdr 1 any fails)
+    (set-car! 2 none) (set-cdr! 2 none)
+    (%car 1 any pure) (%cdr 1 any pure)
+    (%set-car! 2 none) (%set-cdr! 2 none)
+
+    ;; Types
+    (eq? 2 bool test pure)
+    (pair? 1 bool test pure) (null? 1 bool test pure)
+    (fixnum? 1 bool test pure) (flonum? 1 bool test pure)
+    (char? 1 bool test pure) (symbol? 1 bool test pure)
+    (string? 1 bool test pure) (vector? 1 bool test pure)
+    (procedure? 1 bool test pure) (record? 1 bool test pure)
+
+    ;; Generic arithmetic
+    (+ 2 num fails alloc) (- 2 num fails alloc) (* 2 num fails alloc) (/ 2 num fails alloc)
+    (= 2 bool test fails) (< 2 bool test fails) (> 2 bool test fails)
+    (<= 2 bool test fails) (>= 2 bool test fails)
+
+    ;; Fixnums
+    (quotient 2 fix fails) (remainder 2 fix fails)
+    (bitwise-and 2 fix fails) (bitwise-or 2 fix fails) (bitwise-xor 2 fix fails)
+    (shift-left 2 fix fails) (shift-right 2 fix fails)
+    (wrap+ 2 fix fails) (wrap- 2 fix fails) (wrap* 2 fix fails)
+    (%fx+ 2 fix fails) (%fx- 2 fix fails) (%fx* 2 fix fails)
+    (%fx= 2 bool test pure) (%fx< 2 bool test pure) (%fx> 2 bool test pure)
+    (%fx<= 2 bool test pure) (%fx>= 2 bool test pure)
+    (%fxand 2 fix pure) (%fxor 2 fix pure) (%fxxor 2 fix pure)
+
+    ;; Flonums
+    (fixnum->flonum 1 flo fails alloc) (flonum->fixnum 1 fix fails)
+    (flsqrt 1 flo fails alloc) (flfloor 1 flo fails alloc)
+    (flonum-high 1 fix fails) (flonum-low 1 fix fails) (make-flonum 2 flo fails alloc)
+    (%fl+ 2 flo pure alloc) (%fl- 2 flo pure alloc) (%fl* 2 flo pure alloc) (%fl/ 2 flo pure alloc)
+    (%fl= 2 bool test pure) (%fl< 2 bool test pure) (%fl> 2 bool test pure)
+    (%fl<= 2 bool test pure) (%fl>= 2 bool test pure)
+
+    ;; Characters, strings, vectors
+    (char->integer 1 fix fails) (integer->char 1 char fails)
+    (string-length 1 fix fails) (byte-ref 2 fix fails) (byte-set! 3 none)
+    (vector-length 1 fix fails) (vector-ref 2 any fails) (vector-set! 3 none)
+    (vector #f vector pure alloc)
+    (%string-length 1 fix pure) (%byte-ref 2 fix fails) (%byte-set! 3 none)
+    (%vector-length 1 fix pure) (%vector-ref 2 any fails) (%vector-set! 3 none)
+
+    ;; Symbols and records
+    (symbol-value 1 any fails) (set-symbol-value! 2 none) (symbol-bound? 1 bool test fails)
+    (symbol-name 1 string fails) (symbol-hash 1 fix fails)
+    (%record #f record pure alloc) (%record? 2 bool test pure)
+    (%record-ref 2 any pure) (%record-set! 3 none)
+    (void 0 any pure) (eof-object 0 any pure)
+    (%dynamic 0 any fails) (%set-dynamic! 1 none)))
+
+;; Procedures provided by the target's runtime: (name number-of-arguments).
+(define runtime-procedures
+  '((make-vector 2) (make-string 2) (string-copy! 5) (string=? 2) (string-hash 1)
+    (string->symbol 1) (make-symbol 1) (apply 2) (call/cc 1)
+    (%read 4) (%write 4) (%open 2) (%close 1) (%exit 1) (%clock 0) (command-line 0)))
+
+(define primitive-table
+  (let ((t (make-table)))
+    (for-each (lambda (p) (table-set! t (car p) (cdr p))) primitive-list)
+    t))
+
+(define (primitive name) (table-ref primitive-table name #f))
+(define (primitive-args p) (car p))
+(define (primitive-result p) (cadr p))
+(define (primitive-flag? p flag) (memq flag (cddr p)))
+(define (op-flag? op flag)
+  (let ((p (primitive op))) (and p (primitive-flag? p flag))))
+;; Can a call to op be deleted when its result is not used?
+(define (op-droppable? op) (op-flag? op 'pure))
