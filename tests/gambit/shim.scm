@@ -139,6 +139,9 @@
 
 (define (u#fixnum? x) (fix? x))
 (define (u#flonum? x) (##flonum? x))
+;; Exact numbers beyond fixnums exist only in lib/exact.scm, which nobody runs here.
+(define (u#bignum? x) #f)
+(define (u#ratio? x) #f)
 (define (u#fixnum->flonum x) (if (fix? x) (##fixnum->flonum x) (trap 'fixnum->flonum x #f)))
 (define (u#flonum->fixnum x)
   (if (and (##flonum? x) (##fl<= -1152921504606846976. x) (##fl< x 1152921504606846976.))

@@ -15,6 +15,7 @@ program does not use. Names starting with `%` are internal.
 | `input.scm`, `reader.scm` | input ports, `read` | output |
 | `files.scm` | files, directories, the environment, other programs | input |
 | `eval.scm` | `eval-core`; not in `all.scm` | all |
+| `low.scm` | strings in memory; `for` and `define-layout` for low-level procedures ([LOWLEVEL.md](LOWLEVEL.md)); only for the compiler | macros |
 | `exact.scm`, `integers.scm`, `digits.scm` | integers of any size and ratios, for files that start with `(exact-numbers)`: see NUMBERS.md; not in `all.scm` | all |
 
 Tests: `tests/lib/run.sh [-f] ["command that runs a program"]`. `-f` runs many more random cases.

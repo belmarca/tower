@@ -9,6 +9,7 @@
 ;;         pure    no effect, cannot fail: can be dropped if unused, and folded
 ;;         fails   no effect, but may trap
 ;;         alloc   allocates a small, fixed amount
+;;         low     only for low-level procedures; low.scm adds those operations
 ;; An operation with neither pure nor fails has an effect.
 
 (define primitive-list
@@ -63,7 +64,7 @@
 
     ;; Characters, strings, vectors
     (char->integer 1 fix fails) (integer->char 1 char fails)
-    (string=? 2 bool test fails) (string-hash 1 fix fails) (string-length 1 fix fails) (byte-ref 2 fix fails) (byte-set! 3 none)
+    (string-length 1 fix fails) (byte-ref 2 fix fails) (byte-set! 3 none)
     (vector-length 1 fix fails) (vector-ref 2 any fails) (vector-set! 3 none)
     (vector #f vector pure alloc)
     (%string-length 1 fix pure) (%byte-ref 2 fix fails) (%byte-set! 3 none)
@@ -83,7 +84,7 @@
 
 ;; Procedures provided by the target's runtime: (name number-of-arguments).
 (define runtime-procedures
-  '((make-vector 2) (%make-record 2) (make-string 2) (string-copy! 5) (%make-digits 1) (%finish-digits! 3)
+  '((make-vector 2) (%make-record 2) (make-string 2) (%make-digits 1) (%finish-digits! 3)
     (string->symbol 1) (make-symbol 1) (apply 2) (call/cc 1)
     (%suspend 1) (%schedule 0) (%poke 1) (%ready! 1) (%yield 0) (%sleep-until 2) (%cancel-sleep 1) (%wait-for-fd 4) (%cancel-wait-for-fd 2) (%core-count 0)
     (%read 4) (%write 4) (%open 2) (%close 1) (%error-text 1) (%exit 1) (%clock 0) (%terminal? 1)

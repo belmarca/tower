@@ -56,10 +56,13 @@ with tempfile.TemporaryDirectory() as tmp:
 ''')
     status, _, err = run([ROOT + '/bin/tower', path, '-o', tmp + '/program'], 600, 1500, env={**os.environ, 'OPT': '-O0', 'JOBS': '1'})
     check(f'compiling: {status} {err[-300:]}', status == 0)
-    for name, command in ('seed', [ROOT + '/build/seed', path]), ('compiled', [tmp + '/program']):
+    # A compiled program knows its limit (TOWER_MEMORY), and ends the case itself.
+    memory_error = 'error #<condition (memory "out of memory" ())>\n'
+    for name, command, too_much in (('seed', [ROOT + '/build/seed', path], 'STOPPED: too much memory'),
+                                    ('compiled', [tmp + '/program'], memory_error)):
         got = outcomes(command, timeout=3, memory=200)
         check(f'{name}: {got}', got == {0: 'value first\n', 1: 'STOPPED: too much output', 2: 'value second\n',
-                                        3: 'STOPPED: too much memory', 4: 'STOPPED: timeout', 5: 'value last\n'})
+                                        3: too_much, 4: 'STOPPED: timeout', 5: 'value last\n'})
 
 check('our own memory', resource.getrusage(resource.RUSAGE_SELF).ru_maxrss < 200 << 10)      # KB
 print('limits: ' + (f'{failures} failures' if failures else 'all good'))

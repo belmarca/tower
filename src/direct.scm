@@ -156,15 +156,15 @@
   (string-append "STOP_AT(" (commas (cons segment (cons self (cons (number->string (length args)) args)))) ")"))
 (define (stop-at-label l args) (stop-at (label-segment l) "NOTHING" (append (map atom-c args) (map atom-c (label-info l)))))
 
-;; The words that t may allocate before its next call or loop.
+;; The words that operation s allocates; and those of t before its next call or loop.
+(define (words-of s)
+  (if (pair? s)
+      (case (car s) ((cons cell) 2) ((closure vector %record %ratio) (length s)) (else 0))
+      0))
 (define (allocates t)
-  (define (words s)
-    (if (pair? s)
-        (case (car s) ((cons cell) 2) ((closure vector %record %ratio) (length s)) (else 0))
-        0))
   (case (car t)
-    ((let) (+ (words (caddr t)) (allocates (cadddr t))))
-    ((do) (+ (words (cadr t)) (allocates (caddr t))))
+    ((let) (+ (words-of (caddr t)) (allocates (cadddr t))))
+    ((do) (+ (words-of (cadr t)) (allocates (caddr t))))
     ((if) (max (allocates (caddr t)) (allocates (cadddr t))))
     ((join) (allocates (list-ref t 4)))
     (else 0)))
@@ -259,8 +259,25 @@
       (if called? (in-segment (stop-at-label j params) after #f)
           (emit-direct after (or tested? effect?) #f)))))
 
+;; The paths through t that return without a call, an effect or allocation, for a segment. Elsewhere
+;; go to `recursive`. (equal? and hash are mostly called with leaves: these need no function.)
+(define (emit-leaves t)
+  (define (leaf? t)
+    (case (car t)
+      ((return) #t)
+      ((let) (and (simple? (caddr t)) (leaf? (cadddr t))))
+      ((if) (or (leaf? (caddr t)) (leaf? (cadddr t))))
+      (else #f)))
+  (define (simple? s) (and (not (effect? s)) (= (words-of s) 0)))
+  (cond ((not (leaf? t)) (emit "    " (stop-c) ";\n"))
+        ((eq? (car t) 'let) (emit-op (cadr t) (caddr t)) (emit-leaves (cadddr t)))
+        ((eq? (car t) 'if)
+         (emit "    if (" (condition-c (cadr t)) ") {\n") (emit-leaves (caddr t))
+         (emit "    } else {\n") (emit-leaves (cadddr t)) (emit "    }\n"))
+        (else (emit "    RETURN(" (atom-c (cadr t)) ");\n"))))
+
 ;; The function for a procedure whose segments start with `start`, and if this is not `name`, a
-;; segment `name` that tries the function first.
+;; segment `name` that tries the function first, unless the call is a leaf.
 (define (emit-direct-procedure name label start params closure? body)
   (define port c-out)
   (define self (if closure? "self" "NOTHING"))
@@ -278,6 +295,9 @@
   (when (not (eq? name start))
     (emit "\nSEGMENT(" name ") {\n")
     (enter-with params)
-    (emit "    TRY_DIRECT(" (direct-name label) "(" (commas (cons "sp" args)) "));\n")
+    (set! current-stop (list "recursive"))
+    (emit-leaves body)
+    (set! current-stop #f)
+    (emit "  recursive:\n    TRY_DIRECT(" (direct-name label) "(" (commas (cons "sp" args)) "));\n")
     (emit-jump start "self" (map var-c params))
     (emit "}\n")))

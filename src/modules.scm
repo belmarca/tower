@@ -11,6 +11,7 @@
   exports       ; ((name . full name) ...), of variables and macros
   macros        ; ((full name core form . private names of the module in its expansions) ...)
   helpers       ; ((full name . core form) ...), what macros call when they run
+  primitives    ; low-level procedures: see make-primitives-known!
   items         ; its definitions; from an interface, only what others need to know
   links         ; what its host code wants to be linked with
   uses          ; units, in order
@@ -29,20 +30,22 @@
 
 (define (this-state)
   (list this-unit this-directory exported-names units-used sources imports
-        macro-table program-macros macro-helpers helper-prefix user-globals global-uses %exact-syntax? unit-begun?))
+        macro-table program-macros macro-helpers helper-prefix user-globals global-uses %exact-syntax? unit-begun?
+        program-primitives))
 (define (set-state! l)
   (match l
-    ((name directory exported used files names macros new-macros helpers prefix globals uses exact? begun?)
+    ((name directory exported used files names macros new-macros helpers prefix globals uses exact? begun? primitives)
      (set! this-unit name) (set! this-directory directory) (set! exported-names exported) (set! units-used used)
      (set! sources files) (set! imports names)
      (set! macro-table macros) (set! program-macros new-macros)
      (set! macro-helpers helpers) (set! helper-prefix prefix) (set! user-globals globals)
-     (set! global-uses uses) (set! %exact-syntax? exact?) (set! unit-begun? begun?))))
+     (set! global-uses uses) (set! %exact-syntax? exact?) (set! unit-begun? begun?)
+     (set! program-primitives primitives))))
 
 ;; Start a module: it sees the library, and nothing of the file that uses it.
 (define (start-unit! path)
   (set-state! (list #f (directory-of path) #f '() '() (make-table)
-                    (table-copy (car library-names)) '() (make-table) #f (table-copy (cdr library-names)) '() #f #f))
+                    (table-copy (car library-names)) '() (make-table) #f (table-copy (cdr library-names)) '() #f #f '()))
   (name-unit! (default-name path)))
 (define (name-unit! name)
   (set! this-unit name)
@@ -54,6 +57,8 @@
 (define (remember-library-names!) (set! library-names (cons (table-copy macro-table) (table-copy user-globals))))
 
 (define (full-name name) (if this-unit (symbol-append this-unit "#" name) name))
+(define (short-name name)                ; the other way round, for a name of this module
+  (let ((s (symbol->string name))) (string->symbol (substring s (+ 1 (string-length (symbol->string this-unit))) (string-length s)))))
 
 ;; Macros can be called by their full names, too.
 (set! note-macro!
@@ -109,7 +114,7 @@
                 (if (not (assq n (unit-exports unit))) (syntax-error (string-append (cadr form) " does not export " (symbol->string n)) form)))
               names)
     (set! units-used (cons used (filter (lambda (u) (not (string=? (unit-path (cdr u)) (unit-path unit)))) units-used)))
-    (for-each make-macros-known! (all-units (list unit)))
+    (for-each (lambda (u) (make-macros-known! u) (make-primitives-known! (unit-primitives u))) (all-units (list unit)))
     (for-each (lambda (e) (if (or (null? names) (memq (car e) names)) (import-name! (car e) (cdr e) form)))
               (unit-exports unit))
     '()))
@@ -263,7 +268,8 @@
   (let* ((defined (defined-names items)) (names (begin (define-here! defined) imports))
          (macros (map (lambda (m) (cons (car m) (expand (cons 'lambda (cdr m)) '()))) (unique-names program-macros)))
          (helpers (helpers-of (map cdr macros) path))
-         (ours (append defined (map car macros)))
+         (primitives (reverse program-primitives))
+         (ours (append defined (map car macros) (map (lambda (p) (short-name (car p))) primitives)))
          (exports (map (lambda (n)
                          (cons n (cond ((memq n ours) (full-name n))
                                        ((table-ref imports n #f))
@@ -284,7 +290,7 @@
         (delete-duplicates (append-map in-core (cons (cdr macro) (map cdr (helpers-of (list (cdr macro)) path)))))))
     (make-unit this-unit path exports
                (map (lambda (full macro) (cons (car full) (cons (cdr full) (private macro)))) (full macros) macros)
-               (full helpers) (exact-items (resolve-names items names defined path)) (reverse host-links)
+               (full helpers) primitives (exact-items (resolve-names items names defined path)) (reverse host-links)
                (map cdr (reverse units-used)) (exact-program?) #f)))
 
 (define (unique-names l)                 ; the first of each name; in reverse
@@ -319,6 +325,7 @@
     (line (cons 'exports (unit-exports unit)))
     (line (cons 'links (unit-links unit)))
     (for-each (lambda (m) (line (append (list 'macro (car m) (core->datum (cadr m))) (cddr m)))) (unit-macros unit))
+    (for-each (lambda (p) (line (cons 'primitive p))) (unit-primitives unit))
     (for-each (lambda (h) (line (list 'helper (car h) (core->datum (cdr h))))) (unit-helpers unit))
     (for-each (lambda (i) (line (list (car i) (cadr i) (core->datum (caddr i)))))
               (interface-items (defined-names (unit-items unit)) (map cdr (unit-exports unit))))
@@ -326,7 +333,7 @@
 
 ;; The unit from this text; but `uses' are (path . hash).
 (define (interface->unit path text)
-  (let ((unit (make-unit #f path '() '() '() '() '() '() #f (content-hash text))))
+  (let ((unit (make-unit #f path '() '() '() '() '() '() '() #f (content-hash text))))
     (for-each
      (lambda (x)
        (case (car x)
@@ -335,6 +342,7 @@
          ((exports) (set-unit-exports! unit (cdr x)))
          ((links) (set-unit-links! unit (cdr x)))
          ((macro) (set-unit-macros! unit (cons (cons (cadr x) (cons (datum->core (caddr x)) (cdddr x))) (unit-macros unit))))
+         ((primitive) (set-unit-primitives! unit (append (unit-primitives unit) (list (cdr x)))))
          ((helper) (set-unit-helpers! unit (cons (cons (cadr x) (datum->core (caddr x))) (unit-helpers unit))))
          (else (set-unit-items! unit (cons (list (car x) (cadr x) (datum->core (caddr x))) (unit-items unit))))))
      (read-exactly text))
