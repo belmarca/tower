@@ -4,48 +4,56 @@
 ;;   x  1  "s"  #t  (quote d)  (if a b c)  (lambda (x ...) e ...)  (let ((x e) ...) e ...)
 ;;   (begin e ...)  (set! x e)  (f e ...)  (define x e)  (define (f x ...) e ...)
 ;;
-;; An ordinary interpreter, with three things in mind for when it is specialized:
+;; An ordinary interpreter, with four things in mind for when it is specialized:
 ;;   - The environment is a list ((name boxed? . value) ...): the names are known, so the
 ;;     list disappears, and only the values that are not known remain, as variables.
+;;   - Defined procedures are in it as text, ((#f . definitions) ...), and become a procedure
+;;     when one looks them up. So each call of a defined procedure is a known call. (In a box
+;;     that is filled later, it would be a load, a test and a call of something unknown.)
 ;;   - Only variables that are assigned to somewhere have a box. To find out, the interpreter
 ;;     looks through the program each time; when that is known, it costs nothing.
 ;;   - Procedures are procedures of Tower, with a fixed number of parameters.
 
-(define (run-small program)
-  (run-forms (sort-definitions program) small-primitives (lambda (value env) value)))
+(define (run-small program) (run-forms program small-primitives (lambda (value env) value)))
 
 ;; For the REPL: what was defined stays.
 (define (small-session)
   (let ((env small-primitives))
-    (lambda (program)
-      (run-forms (sort-definitions program) env (lambda (value new) (set! env new) value)))))
+    (lambda (program) (run-forms program env (lambda (value new) (set! env new) value)))))
 
-;; Definitions of procedures first: they can refer to each other, and to all variables.
-(define (sort-definitions program)
-  (define (procedure? x) (match x (('define (f . _) . _) #t) (_ #f)))
-  (append (filter procedure? program) (remove procedure? program)))
-
-(define (run-forms forms env return)   ; return: gets the value and the environment
-  ;; All defined names get a box, which is filled when we come to the definition.
-  (let ((env (append (map (lambda (name) (binding name #t (void)))
-                          (append-map (lambda (x) (match x
-                                                    (('define (f . _) . _) (list f))
-                                                    (('define x _) (list x))
-                                                    (_ '())))
-                                      forms))
-                     env)))
-    (define (define! name value) (set-box-value! (cddr (assq name env)) (as-named name value)))
-    (let loop ((forms forms) (value (void)))
-      (match forms
+(define (run-forms forms env return)     ; return: gets the value and the environment
+  (define (variables l)                  ; a box for each, which is filled when we come to the definition
+    (match l
+      (() env)
+      ((('define (f . _) . _) . rest) (variables rest))
+      ((('define x _) . rest) (cons (binding x #t (void)) (variables rest)))
+      ((_ . rest) (variables rest))))
+  (let ((env (cons (cons #f forms) (variables forms))))
+    (let loop ((l forms) (value (void)))
+      (match l
         (() (return value env))
-        ((('define (f . params) . body) . rest)
-         (define! f (make-procedure f params body env))
-         (loop rest (void)))
+        ((('define (f . _) . _) . rest) (loop rest value))
         ((('define x e) . rest)
-         (define! x (evaluate-small e env))
+         (set-box-value! (box-of x env) (as-named x (evaluate-small e env)))
          (loop rest (void)))
-        ((x) (return (evaluate-small x env) env))
         ((x . rest) (loop rest (evaluate-small x env)))))))
+
+(define (look-up x env)
+  (match env
+    (() (error "small: unknown variable" x))
+    (((#f . forms) . rest)
+     (let ((d (definition-of x forms)))
+       (if d (make-procedure x (cdadr d) (cddr d) env) (look-up x rest))))
+    (((name boxed? . value) . rest)
+     (cond ((not (eq? name x)) (look-up x rest)) (boxed? (box-value value)) (else value)))))
+(define (definition-of x forms)          ; (define (x parameter ...) expression ...)
+  (match forms
+    (() #f)
+    ((('define (f . _) . _) . rest) (if (eq? f x) (car forms) (definition-of x rest)))
+    ((_ . rest) (definition-of x rest))))
+(define (box-of x env)
+  (let ((b (assq x env)))
+    (if (and b (cadr b)) (cddr b) (error "small: only a variable can be assigned to:" x))))
 
 (define-record box value)
 (define (binding name boxed? value)
@@ -53,11 +61,7 @@
 
 (define (evaluate-small x env)
   (match x
-    ((? symbol?)
-     (let ((b (assq x env)))
-       (cond ((not b) (error "small: unknown variable" x))
-             ((cadr b) (box-value (cddr b)))
-             (else (cddr b)))))
+    ((? symbol?) (look-up x env))
     (('quote d) d)
     (('if a b c) (if (evaluate-small a env) (evaluate-small b env) (evaluate-small c env)))
     (('lambda params . body) (make-procedure 'lambda params body env))
@@ -65,7 +69,7 @@
      (let ((values (map (lambda (b) (evaluate-small (cadr b) env)) bindings)))
        (evaluate-body body (extend (map car bindings) values body env))))
     (('begin . body) (evaluate-body body env))
-    (('set! x e) (set-box-value! (cddr (assq x env)) (evaluate-small e env)))
+    (('set! x e) (set-box-value! (box-of x env) (evaluate-small e env)))
     ((f . args)
      (let ((f (evaluate-small f env)))
        (apply f (map (lambda (a) (evaluate-small a env)) args))))

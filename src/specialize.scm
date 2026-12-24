@@ -111,6 +111,8 @@
 (define spec-size-limit 200000)          ; operations in the residual program, with what is thrown away
 (define spec-versions-limit 20000)       ; versions of all procedures
 (define spec-version-limit 1000)         ; at one point, inside of each other: then all but indexes is forgotten
+(define spec-crowd-limit 128)            ; versions at one point that differ in a number
+(define spec-round-size 2000)            ; what such a round may cost: variables, objects, constants made
 (define spec-round-limit 64)             ; rounds of a loop over numbers that are done at compile time
 (define spec-variety-limit 16)           ; versions inside of each other that differ in what is not an index
 (define spec-join-limit 8)
@@ -1128,13 +1130,13 @@
             (debug "widen" (version-name v) (and (ctx-node ctx) (known-position (ctx-node ctx)))
                    (map (lambda (d) (cons (car d) (map (lambda (x) (if (var? x) (var-name x) x)) (cdr d)))) (compare previous))
                    (map (lambda (a) (outline a 6)) (version-args previous)) "=>" (map (lambda (a) (outline a 6)) args)
-                   "new" (length new) "in" (map version-name (list-head (ctx-stack ctx) (min 12 (length (ctx-stack ctx))))))
+                   "new" (length new) (map (lambda (p) (map (lambda (x) (if (var? x) (var-name x) x)) p)) new) "in" (map version-name (list-head (ctx-stack ctx) (min 12 (length (ctx-stack ctx))))))
             (spec-note! 'forget (version-name v) (map path-name new)
                         (and (ctx-node ctx) (known-position (ctx-node ctx))))
             (set-point-widen! point (append new (point-widen point)))
             ((version-escape (outermost previous)) 'again)))))
   (define (path-name p)
-    (cond ((var? (last p)) (var-name (last p)))
+    (cond ((find var? (reverse p)) => var-name)
           ((> (car p) 0) (var-name (list-ref (code-params (clo-code f)) (- (car p) 1))))
           (else 'procedure)))
   (set! spec-version-count (+ spec-version-count 1))
@@ -1151,10 +1153,13 @@
                                      (if (and (differs? '(number symbol shape code lost found))
                                               (> (version-emitted v) (version-emitted previous)))
                                          1 0)))
-          (let ((many? (> (version-variety v) spec-variety-limit)))
-            (if (or many? (> (version-rounds v) spec-round-limit) (> (ctx-depth ctx) (version-depth previous)))
+          (let ((many? (> (version-variety v) spec-variety-limit))
+                (undecided? (> (ctx-depth ctx) (version-depth previous))))       ; is there a test between the two?
+            (if (or many? undecided? (> (version-rounds v) spec-round-limit) (> (point-live point) spec-crowd-limit)
+                    (> (- (version-id v) (version-id previous)) spec-round-size))
                 (widen-kinds! '(number)))
-            (widen-kinds! '(lost found))
+            ;; Going down a known list, one finds known and unknown things. That is no loop.
+            (if (or many? (not (differs? '(shape symbol code index)))) (widen-kinds! '(lost found)))
             (if (or many? (> (version-nesting v) spec-version-limit)) (widen-kinds! '(shape symbol code))))))))
 
 ;; Paths can get longer and longer: then forget the whole argument.
@@ -1171,19 +1176,22 @@
   (let ((then (version-state v)) (found '()))
     (define (contents-then o) (let ((e (assq o then))) (if e (cdr e) (obj-fields o))))
     (define (add! kind path) (set! found (cons (cons kind (reverse path)) found)))
+    ;; Where a number was: other things in that place shall stay known. (It may be a place in
+    ;; a list that a procedure walks along, and then it is a place of all elements.)
+    (define (at x path) (if (known-number? x) (cons 'number path) path))
     (define (real c) (if (and (obj? c) (not (eq? (obj-kind c) 'variable))) (let ((x (contents c))) (if (var? x) x c)) c))
     (define (real-then c) (if (and (obj? c) (not (eq? (obj-kind c) 'variable))) (let ((x (contents-then c))) (if (var? x) x c)) c))
     (define (compare a b path)
       (let ((a (real-then a)) (b (real b)))
         (cond ((and (var? a) (var? b)) #f)
-              ((var? a) (if (known-scalar? b) (add! 'found path) (add! 'shape path)))
-              ((var? b) (add! 'lost path))
+              ((var? a) (if (known-scalar? b) (add! 'found (at b path)) (add! 'shape path)))
+              ((var? b) (add! 'lost (at a path)))
               ((and (known? a) (known? b))
                (cond ((and (known-id a) (known-id b)) (if (not (eq? a b)) (add! 'code path)))
                      ((or (known-id a) (known-id b)) (add! 'shape path))
                      ((eqv? (known-datum a) (known-datum b)) #f)
-                     ((and (number? (known-datum a)) (number? (known-datum b)))
-                      (add! (if (known-used? a) 'index 'number) path))
+                     ((and (known-number? a) (known-number? b))
+                      (add! (if (known-used? a) 'index 'number) (at b path)))
                      (else (add! 'symbol path))))
               ((and (clo? a) (clo? b))
                (cond ((or (clo-global a) (clo-global b)) (if (not (eq? (clo-global a) (clo-global b))) (add! 'code path)))
@@ -1217,8 +1225,10 @@
     (cond ((null? l) '())
           ((= i 0) (cons (widen (car l) (cdr p) ctx) (cdr l)))
           (else (cons (car l) (loop (cdr l) (- i 1)))))))
+(define (known-number? v) (and (known-scalar? v) (number? (known-datum v))))
 (define (widen v p ctx)
   (cond ((null? p) (if (var? v) v (forget v ctx)))
+        ((eq? (car p) 'number) (if (known-number? v) (forget v ctx) v))
         ((and (obj? v) (fixnum? (car p)) (pair? (contents v)) (< (car p) (length (contents v))))
          (let* ((c (contents v)) (new (widen-list c p ctx)))
            (if (not (every (lambda (x) x) (map eq? c new))) (set-contents! v new))
