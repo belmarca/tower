@@ -45,6 +45,9 @@
 (define (convert-and-add x) (+ (flonum->fixnum x) x))
 (check 'convert-and-add (map convert-and-add '(1.5 3.)) '(2.5 6.))
 
+;; A flonum operation on another constant is an error when it runs, not before
+(check 'flonum-constant (try (lambda () (flfloor -1)) condition-kind) 'flfloor)
+
 ;; apply accepts arguments before the list, as a value too.
 (define (apply-first-class f) (list (f list 1 '(2)) (f list 1 2 3 4 5 '(6 7)) (f + '(1 2)) (f f list 1 '((2)))))
 (check 'apply (apply-first-class apply) '((1 2) (1 2 3 4 5 6 7) 3 (1 2)))

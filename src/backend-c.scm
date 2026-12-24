@@ -121,7 +121,8 @@
 ;; ... or double, for one known to hold a flonum.
 (define (atom-double-c a)
   (cond ((record? a) (if (flonum-var? a) (var-c a) (string-append "flonum_value(" (var-c a) ")")))
-        (else (double-c (cadr a)))))
+        ((flonum? (cadr a)) (double-c (cadr a)))
+        (else "0.0")))                   ; never used: a check fails before
 
 (define (declare-c v) (string-append (if (flonum-var? v) "double " "word ") (var-c v)))
 (define (as-variable v a) (if (flonum-var? v) (atom-double-c a) (atom-c a)))

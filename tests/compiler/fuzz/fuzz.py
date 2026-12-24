@@ -74,6 +74,11 @@ def kind_of_problem(message):
     return re.sub(r'\S*\d\S*|\(proc .*|%main', '', lines[0][lines[0].index('rror') if 'rror' in lines[0] else 0:])
 
 
+def normal(outcome):
+    """What the two may do differently: (- x) is (* -1 x) for the compiler, and errors say so."""
+    return re.sub(r'\(\* "\*: bad argument:" \(-1 ', '(- "-: bad argument:" (0 ', outcome)
+
+
 class Fuzzer:
     def __init__(self, options):
         self.options = options
@@ -104,7 +109,7 @@ class Fuzzer:
             a, b = expected.get(number), got.get(number, got.get('broken', 'MISSING'))
             if a is None or a == 'TIMEOUT' or 'out of memory' in a:
                 continue                        # too big a program
-            if a != b:
+            if normal(a) != normal(b):
                 different.append((number, a, b))
         for suffix in ['', '.c', '.scm']:
             if os.path.exists(path + suffix) and not different:

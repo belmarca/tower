@@ -417,6 +417,8 @@ class Generator:
         start, stop, step = ('0', ['>=', i, n], ['+', i, '1']) if up else (n, ['=', i, '0'], ['-', i, '1'])
 
         def jump(s):
+            if self.chance(.3):                 # only move variables around
+                return [name, step] + [self.pick([a for a, u in zip(accs, types) if u == t]) for t in types]
             return [name, step] + [['small' if t in ('int', 'num') else 'cut' if t == 'lst' else 'begin', self.expr(t, inner, max(1, s // (len(types) or 1)))]
                                    for t in types]
 
