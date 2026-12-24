@@ -56,6 +56,9 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Flonum arithmetic in line, and in registers where possible
 - [ ] A REPL
 - [x] Compile the run-time library once, not with each program: `tower -s`
+- [ ] Compile `define-library` files separately, as modules. Idea: do not write their hygienic macros to the interface,
+      but expand an imported library again from its source, which gives exports, macros and what can be inlined; only
+      optimizing and generating code happens once. The commands in src/run.scm need the front end as a parameter.
 
 ## 6. Quality
 - [~] Benchmarks against C (and Gambit), results in `bench/RESULTS.md`
