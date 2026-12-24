@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Does the fuzzer find bugs? Plant some in a copy of the system and see.
 
-    planted.py                  all of them; takes an hour or so
+    planted.py                  all of them; takes some hours
     planted.py name...          these
     planted.py --list           what they are
 
@@ -19,6 +19,7 @@ import collections, os, re, shutil, sys
 from fuzz import COMPILER_MEMORY, ROOT
 from limited import run, stop_all_on_signals
 
+JOBS = os.environ.get('JOBS', '2')
 BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('parallel-assignment', 'variables of a loop that are exchanged are assigned one after the other', 'src/backend-c.scm',
      '(if clash?\n', '(if #f\n'),
@@ -79,12 +80,22 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '"    if (!HEAP_LEFT(" words "))', '"    if (!HEAP_LEFT(" 1 "))', 'direct'),
     ('returned-value', 'the value of the last call is lost when a direct function stops', 'runtime/c/control.c',
      'LATE_FRAME(1, rt_return_again);\n    SAVED(1) = value;', 'LATE_FRAME(1, rt_return_again);\n    SAVED(1) = NIL;', 'direct'),
+    ('macro-scope', 'what a local macro inserts means the global variable, not the one around the macro', 'src/r7rs.scm',
+     '(else (lookup (alias-name id) (alias-environment id)))', '(else (lookup (alias-name id) env))', 'r7rs-eval'),
+    ('macro-literals', 'literals of macros are recognized by spelling', 'src/r7rs.scm',
+     '(same-identifier? x use-env p env)', '(eq? (identifier-symbol x) (identifier-symbol p))', 'r7rs-eval'),
+    ('lost-carry', 'the sum of two big integers has no digit more than they', 'lib/integers.scm',
+     '(%add-carry! r bn (%+ an 1) (%add-digits!', '(%add-carry! r bn an (%add-digits!', 'r7rs-eval'),
+    ('wind-order', 'a jump into several dynamic-winds enters the inner ones first', 'lib/r7rs/control.scm',
+     '(enter (cdr l)) (run (car l) 0)', '(run (car l) 0) (enter (cdr l))', 'r7rs-eval'),
+    ('wind-state', 'the ends of dynamic-wind see the parameters of the place that is left', 'lib/r7rs/control.scm',
+     '    (%set-dynamic! (vector-ref wind 2))\n', '', 'r7rs-eval'),
 ]
 
 
 def plant(bug):
     """A copy of the system with the bug, ready to run. Returns its path, or what happened."""
-    name, _, file, old, new, *_ = bug
+    name, _, file, old, new, *mode = bug
     copy = f'{ROOT}/build/planted/{name}'
     shutil.rmtree(copy, ignore_errors=True)
     for part in ('bin', 'lib', 'runtime', 'src', 'tests/compiler/fuzz'):
@@ -102,7 +113,12 @@ def plant(bug):
 
     def command(*c):
         os.chdir(copy)
-        return run(c, 900, COMPILER_MEMORY, env={**os.environ, 'OPT': '-O1', 'JOBS': '2', 'LDFLAGS': '-rdynamic'})
+        return run(c, 900, COMPILER_MEMORY, env={**os.environ, 'OPT': '-O1', 'JOBS': JOBS, 'LDFLAGS': '-rdynamic'})
+    if mode == ['r7rs-eval']:                   # not in the compiler itself
+        for built in ('tower-compiler', 'runtime.a'):
+            shutil.copy(f'{ROOT}/build/{built}', copy + '/build')
+        status, out, err = command('bin/tower', 'src/r7rs-main.scm', '-o', 'build/tower-r7rs')
+        return copy, None if status == 0 else f'cannot be planted: {status}: ' + (out + err).decode('utf-8', 'replace')[-300:]
     status, out, err = command('build/seed', 'src/main.scm', 'src/main.scm', '--library', 'lib/', '-o', 'build/self.c')
     if status != 0:
         return None, 'caught: the compiler does not compile itself: ' + (out + err).decode('utf-8', 'replace').split('\n')[0][:100]
@@ -118,7 +134,7 @@ def hunt(copy, mode='gc'):
     done = 0
     for count in (30, 90, 360):
         status, out, err = run([copy + '/tests/compiler/fuzz/fuzz.py', '--first', str(done), '--count', str(count), '--batch', '10' if done == 0 else '30',
-                                '--modes', 'gc' if mode == 'direct' else mode, '--timeout', '10', '--jobs', '2', '--no-reduce'] + (['--direct'] if mode == 'direct' else []), 7200, 4 * COMPILER_MEMORY)
+                                '--modes', 'gc' if mode == 'direct' else mode, '--timeout', '10', '--jobs', JOBS, '--no-reduce'] + (['--direct'] if mode == 'direct' else []), 7200, 4 * COMPILER_MEMORY)
         done += count
         if status not in (0, 1):
             return f'the fuzzer itself failed: {status}: ' + err.decode('utf-8', 'replace')[-300:]

@@ -132,6 +132,12 @@ decimal constants correctly, or nearly.
 
 Threads that only talk to each other gain nothing from more processors: what they share has to travel.
 
+## Counting instructions
+
+On a busy machine, times of small differences say little, and ratios to C cannot be compared with those of a
+quiet one. `tools/count-instructions 4 6 PROGRAM...` prints how many more instructions each program executes for argument
+6 than for 4. It goes step by step, so only small problems are possible.
+
 ## Adding a program
 
 Write `NAME.scm` and `NAME.c`, and add a line with a small size for `--check` to
