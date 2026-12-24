@@ -22,6 +22,7 @@
 (define (squares l) (map (lambda (x) (* x x)) l))
 ,compile
 (squares (iota 10))
+(constants)
 (squares '(1 2 x))
 ,q
 (define (fib n) n)

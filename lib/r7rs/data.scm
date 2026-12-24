@@ -1,0 +1,201 @@
+;;; data.scm -- equivalence, lists, vectors, bytevectors, and tables of objects.
+
+;;; ---------------------------------------------------------------- Tables of objects
+
+;; A table whose keys are any objects, compared with eq?. The hash value of an
+;; object is its address: %fxand does not check its operands, and clears the
+;; tag of a pointer, which leaves a fixnum (docs/VALUES.md, rule 2). Since the
+;; garbage collector moves objects, a table is rebuilt when there has been a
+;; collection since it was filled.
+(define-record identity-table
+  keys values                           ; open addressing; free slots have the key #f
+  count
+  collections)                          ; (%gc-count) when the keys were placed
+
+(define (make-identities) (make-identity-table (make-vector 16 #f) (make-vector 16 #f) 0 (%gc-count)))
+
+(define (%address x) (%fxand x -1))
+
+;; The slot of x, or the free one where it would go.
+(define (%find-slot keys x)
+  (let ((mask (- (vector-length keys) 1)))
+    (let loop ((i (bitwise-and (%mix (%address x)) mask)))
+      (let ((k (vector-ref keys i)))
+        (if (or (eq? k x) (eq? k #f)) i (loop (bitwise-and (+ i 1) mask)))))))
+
+(define (%identity-slot t x)
+  (if (not (eq? (identity-table-collections t) (%gc-count)))
+      (%place-again! t (vector-length (identity-table-keys t))))
+  (let ((slot (%find-slot (identity-table-keys t) x)))
+    ;; In case x or the keys moved while we were searching.
+    (if (eq? (identity-table-collections t) (%gc-count)) slot (%identity-slot t x))))
+
+(define (%place-again! t size)
+  (let ((old-keys (identity-table-keys t)) (old-values (identity-table-values t))
+        (keys (make-vector size #f)) (values (make-vector size #f)))
+    (set-identity-table-collections! t (%gc-count))
+    (do ((i 0 (+ i 1))) ((= i (vector-length old-keys)))
+      (let ((k (vector-ref old-keys i)))
+        (when k
+          (let ((slot (%find-slot keys k)))
+            (vector-set! keys slot k)
+            (vector-set! values slot (vector-ref old-values i))))))
+    (set-identity-table-keys! t keys)
+    (set-identity-table-values! t values)))
+
+(define (identity-ref t x default)
+  (let ((slot (%identity-slot t x)))
+    (if (vector-ref (identity-table-keys t) slot) (vector-ref (identity-table-values t) slot) default)))
+
+(define (identity-set! t x value)
+  (if (>= (* 2 (identity-table-count t)) (vector-length (identity-table-keys t)))
+      (%place-again! t (* 2 (vector-length (identity-table-keys t)))))
+  (let ((slot (%identity-slot t x)))
+    (if (not (vector-ref (identity-table-keys t) slot))
+        (set-identity-table-count! t (+ (identity-table-count t) 1)))
+    (vector-set! (identity-table-keys t) slot x)
+    (vector-set! (identity-table-values t) slot value)))
+
+;;; ---------------------------------------------------------------- Equivalence
+
+(define (r7:eqv? a b)
+  (cond ((eq? a b) #t)
+        ((flonum? a) (eqv? a b))
+        ((bignum? a) (and (bignum? b) (eq? 0 (%order 'eqv? a b))))
+        ((ratnum? a) (and (ratnum? b) (eq? 0 (%order 'eqv? a b))))
+        (else #f)))
+
+;; equal? must terminate on circular data. Nearly all data is small, so first
+;; compare while counting steps. If that takes too long, there may be a cycle:
+;; start again and remember the pairs of objects that we have assumed equal.
+(define (r7:equal? a b)
+  (let ((left (%equal-steps a b 1000000)))
+    (cond ((not left) #f)
+          ((> left 0) #t)
+          (else (%equal-graphs? a b (make-identities))))))
+
+(define (%equal-leaves? a b)
+  (cond ((text? a) (and (text? b) (%text=? a b)))
+        ((string? a) (and (string? b) (string=? a b)))
+        (else (r7:eqv? a b))))
+
+;; #f if a and b differ. Otherwise the number of steps left of the n we had: if
+;; it is 0, we do not know.
+(define (%equal-steps a b n)
+  (cond ((or (eq? a b) (= n 0)) n)
+        ((pair? a)
+         (and (pair? b)
+              (let ((n (%equal-steps (car a) (car b) (- n 1))))
+                (and n (%equal-steps (cdr a) (cdr b) n)))))
+        ((vector? a)
+         (and (vector? b)
+              (= (vector-length a) (vector-length b))
+              (let loop ((i 0) (n (- n 1)))
+                (if (or (not n) (= n 0) (= i (vector-length a)))
+                    n
+                    (loop (+ i 1) (%equal-steps (vector-ref a i) (vector-ref b i) n))))))
+        (else (and (%equal-leaves? a b) n))))
+
+;; Objects assumed equal are in the same class. A class is a tree, whose nodes
+;; know their parent. Each comparison of two pairs or vectors merges two
+;; classes, so there are fewer of them than there are objects.
+(define (%equal-graphs? a b parents)
+  (define (root x)
+    (let ((parent (identity-ref parents x #f)))
+      (if parent
+          (let ((r (root parent))) (identity-set! parents x r) r)
+          x)))
+  (define (same-class? a b)             ; if not, now they are
+    (let ((ra (root a)) (rb (root b)))
+      (or (eq? ra rb) (begin (identity-set! parents ra rb) #f))))
+  (let equal ((a a) (b b))
+    (cond ((eq? a b) #t)
+          ((pair? a)
+           (and (pair? b)
+                (or (same-class? a b) (and (equal (car a) (car b)) (equal (cdr a) (cdr b))))))
+          ((vector? a)
+           (and (vector? b)
+                (= (vector-length a) (vector-length b))
+                (or (same-class? a b)
+                    (let loop ((i 0))
+                      (or (= i (vector-length a))
+                          (and (equal (vector-ref a i) (vector-ref b i)) (loop (+ i 1))))))))
+          (else (%equal-leaves? a b)))))
+
+;;; ---------------------------------------------------------------- Lists
+
+(define (r7:make-list n . fill)
+  (let ((x (if (pair? fill) (car fill) (void))))
+    (let loop ((n n) (l '())) (if (= n 0) l (loop (- n 1) (cons x l))))))
+
+(define (r7:list-set! l k x) (set-car! (list-tail l k) x))
+
+;; member and assoc take an optional predicate.
+(define (r7:memv x l)
+  (and (pair? l) (if (r7:eqv? x (car l)) l (r7:memv x (cdr l)))))
+(define (r7:assv x l)
+  (and (pair? l) (if (r7:eqv? x (caar l)) (car l) (r7:assv x (cdr l)))))
+(define (r7:member x l . same?)
+  (let ((same? (if (pair? same?) (car same?) r7:equal?)))
+    (let loop ((l l)) (and (pair? l) (if (same? x (car l)) l (loop (cdr l)))))))
+(define (r7:assoc x l . same?)
+  (let ((same? (if (pair? same?) (car same?) r7:equal?)))
+    (let loop ((l l)) (and (pair? l) (if (same? x (caar l)) (car l) (loop (cdr l)))))))
+
+(define (r7:apply f a . l)
+  (apply f (let loop ((a a) (l l)) (if (null? l) a (cons a (loop (car l) (cdr l)))))))
+
+;; Compositions of three and four car and cdr that the core does not have.
+(define (r7:caaaar x) (car (caaar x)))
+(define (r7:caaadr x) (car (caadr x)))
+(define (r7:caadar x) (car (cadar x)))
+(define (r7:caaddr x) (car (caddr x)))
+(define (r7:cadaar x) (car (cdaar x)))
+(define (r7:cadadr x) (car (cdadr x)))
+(define (r7:caddar x) (car (cddar x)))
+(define (r7:cdaaar x) (cdr (caaar x)))
+(define (r7:cdaadr x) (cdr (caadr x)))
+(define (r7:cdadar x) (cdr (cadar x)))
+(define (r7:cdaddr x) (cdr (caddr x)))
+(define (r7:cddaar x) (cdr (cdaar x)))
+(define (r7:cddadr x) (cdr (cdadr x)))
+(define (r7:cdddar x) (cdr (cddar x)))
+
+;;; ---------------------------------------------------------------- Vectors
+
+(define (r7:make-vector n . fill) (make-vector n (if (pair? fill) (car fill) (void))))
+(define (r7:vector->list v . range)
+  (%with-range 'vector->list range (vector-length v)
+    (lambda (start end)
+      (let loop ((i (- end 1)) (l '())) (if (< i start) l (loop (- i 1) (cons (vector-ref v i) l)))))))
+(define (r7:vector-copy v . range)
+  (%with-range 'vector-copy range (vector-length v) (lambda (start end) (subvector v start end))))
+(define (r7:vector-copy! to at from . range)
+  (%with-range 'vector-copy! range (vector-length from)
+    (lambda (start end)
+      (if (not (and (fixnum? at) (<= 0 at (- (vector-length to) (- end start))))) (%trap 'vector-copy! at start))
+      (vector-copy! to at from start (- end start)))))
+(define (r7:vector-fill! v x . range)
+  (%with-range 'vector-fill! range (vector-length v)
+    (lambda (start end) (do ((i start (+ i 1))) ((= i end)) (vector-set! v i x)))))
+(define (r7:vector-append . l) (list->vector (append-map vector->list l)))
+(define (r7:vector-map f v . more) (list->vector (apply map f (map vector->list (cons v more)))))
+(define (r7:vector-for-each f v . more)
+  (if (null? more) (vector-for-each f v) (apply for-each f (map vector->list (cons v more)))))
+
+;;; ---------------------------------------------------------------- Bytevectors: core strings
+
+(define (r7:bytevector? x) (string? x))
+(define (r7:make-bytevector n . fill) (make-string n (if (pair? fill) (car fill) 0)))
+(define (r7:bytevector . l)
+  (let ((b (make-string (length l) 0)))
+    (let loop ((i 0) (l l)) (if (null? l) b (begin (byte-set! b i (car l)) (loop (+ i 1) (cdr l)))))))
+(define (r7:bytevector-length b) (string-length b))
+(define (r7:bytevector-u8-ref b i) (byte-ref b i))
+(define (r7:bytevector-u8-set! b i x) (byte-set! b i x))
+(define (r7:bytevector-append . l) (string-append* l))
+(define (r7:bytevector-copy b . range)
+  (%with-range 'bytevector-copy range (string-length b) (lambda (start end) (substring b start end))))
+(define (r7:bytevector-copy! to at from . range)
+  (%with-range 'bytevector-copy! range (string-length from)
+    (lambda (start end) (string-copy! to at from start (- end start)))))
