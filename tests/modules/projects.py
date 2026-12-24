@@ -24,7 +24,7 @@ library often have different things of one name. See `Project` for what a step c
 A project that goes wrong is reduced: steps, modules and definitions are removed for as long as it
 goes wrong in the same way. It is left in the directory failure-N, with a script to repeat it.
 """
-import argparse, copy, filecmp, os, random, re, shutil, sys, threading, time
+import argparse, copy, os, random, re, shutil, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,6 +42,14 @@ FILES = ['util', 'shapes', 'data', 'core']
 #   ('own', id)             the full name, in the expansion of a macro
 #   ('new', id, {field: form})      a record; fields may have been added since
 #   ('host', id)            a definition in C: its value is in a header, or an option of the C compiler
+
+
+def settled(path):
+    """What is in a compiled file, but for the hashes of texts: they are not brought up to date after a
+    change of comments. The hash after each of them, of what the reader makes of the text, must be right."""
+    with open(path, 'rb') as f:
+        data = f.read()
+    return data if path.endswith(('.o', '.c', '.so')) else re.sub(rb'(\("[^"]*" )-?\d+ (-?\d+\))', rb'\1\2', data)
 
 
 def walk(form, visit):
@@ -606,7 +614,8 @@ class Tester:
                 continue
             if built[0] != 0:
                 raise Wrong('does not build', f'{where}: status {built[0]}\n' + built[2].decode('utf-8', 'replace')[-1500:])
-            if kind in ('touch', 'old', 'nothing') and k > 0 and (states[k - 1][1] or ['first'])[0] not in ('relative', 'break') and any(os.stat(f'{work}/{p}').st_mtime_ns != t for p, t in before.items() if p.endswith('.o')):
+            if kind in ('touch', 'old', 'nothing') and k > 0 and (states[k - 1][1] or ['first'])[0] not in ('relative', 'break') and any(os.stat(f'{work}/{p}').st_mtime_ns != t for p, t in before.items()
+                    if p.endswith('.o') and not p.endswith('.main.o')):     # which has the path of the main program as it was given
                 raise Wrong('compiled again for nothing', where)
             with open(directory + '/flat.scm', 'w') as f:
                 f.write(Text(state, True).one_file(self.tree))
@@ -632,7 +641,7 @@ class Tester:
         if built[0] != 0 or again[0] != 0:
             raise Wrong('does not build from nothing', f'{where}: {built[0]} {again[0]}\n' + (built[2] + again[2]).decode('utf-8', 'replace')[-1500:])
         for p in compiled_files(new):
-            if not os.path.exists(f'{work}/{p}') or not filecmp.cmp(f'{work}/{p}', f'{new}/{p}', shallow=False):
+            if not os.path.exists(f'{work}/{p}') or settled(f'{work}/{p}') != settled(f'{new}/{p}'):
                 raise Wrong('not as from nothing: ' + os.path.splitext(p)[1], f'{where}: {p}')
         if self.outcome(self.program(new)) != separate:
             raise Wrong('another result from nothing', where)

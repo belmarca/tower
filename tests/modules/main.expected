@@ -2,11 +2,11 @@
 1(h (three))g1
 2(h ())g1
 2(new ())g1
-error: car: bad argument: 1
+error: car: not a pair: 1
   0 in f (error.scm:1)
   1 in f (error.scm:1)
   2 in %main
-error: car: bad argument: 1
+error: car: not a pair: 1
   0 in f (../error.scm:1)
   1 in f (../error.scm:1)
   2 in %main
