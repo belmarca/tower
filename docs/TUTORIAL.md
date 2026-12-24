@@ -563,9 +563,9 @@ $ ls .tower/stack*
 `stack.scm` was compiled by itself: next time, only what has changed is compiled again. (The main program is
 kept there, too. The directory can be deleted at any time.) The interface is
 text, and contains what other modules may inline. An executable is made from the same objects, and from the library,
-which is compiled only once. All of the library is in it, 2 MB. `tower --whole` compiles the
+which is compiled only once. All of the library is in it, 1.4 MB. `tower --whole` compiles the
 program and what it needs of the library at once: that takes many times as long, and gives an executable of
-0.5 MB, as fast as the other.
+0.4 MB, as fast as the other.
 
 ```sh
 $ tower rpn.scm -o rpn

@@ -7,7 +7,7 @@ readable C, built from nothing but a C compiler.
     $ bin/tower                   # read, evaluate, print
     $ bin/tower run prog.scm      # compile and run, at once
     $ bin/tower prog.scm -o prog  # a native program, compiling only what has changed
-    $ bin/tower --whole prog.scm -o prog     # all at once: slower to build, but smaller (fib: 0.55 MB, not 2.0)
+    $ bin/tower --whole prog.scm -o prog     # all at once: slower to build, but smaller (fib: 0.44 MB, not 1.4)
     $ make -j6 check              # all tests
 
 New here? Take the [tour](docs/TUTORIAL.md), twenty minutes.
@@ -111,6 +111,10 @@ much longer, about 35 minutes of processor time.
 Linux on x86-64, GCC 15 or later (for `musttail` and `preserve_none`), make. gcc is also needed to
 *use* the system: `tower run`, `,compile` and host code call it. If `rlwrap` is installed, the REPL has
 line editing and history.
+
+Executables need glibc 2.36 or later where they run, as the addresses in them are written in a compact form, which makes them a quarter
+to a third smaller. For an older system: `LDFLAGS=-Wl,-z,nopack-relative-relocs bin/tower ...`. GNU ld knows this form since 2.38;
+an older one warns and does without. If `LDFLAGS` chooses another linker (`-fuse-ld=...`), it is not asked for the compact form.
 
 The tests and benchmarks need Python 3.11 and the sanitizers of GCC (packages `libasan` and
 `libtsan`, where they are not part of gcc). Some tests are only done if zlib is there. For

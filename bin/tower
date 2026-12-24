@@ -5,7 +5,7 @@
 #                                   modules (docs/MODULES.md), and the library just once
 #     tower --whole prog.scm -o prog   all at once, with the library: takes longer, for a
 #                                   smaller executable, or if the program changes the library
-#                                   (fib: 0.55 MB instead of 2.0)
+#                                   (fib: 0.44 MB instead of 1.4)
 #     tower prog.scm -o prog -g     for gdb: all at once, with symbols, sanitizers and -O1, so
 #                                   it is slow at other places than the usual program
 #     tower prog.scm -c -o prog.c   stop at the C code; without -o, print it
@@ -39,6 +39,10 @@
 set -e
 root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
+# Our static data are full of addresses. The loader has to be told where: in 24 bytes for each of them, or like this
+# in a small fraction of it. LDFLAGS comes later, so it can say -Wl,-z,nopack-relative-relocs.
+relocations=-Wl,-z,pack-relative-relocs
+case $LDFLAGS in *-fuse-ld=*) relocations= ;; esac   # gold does not know it, and stops
 optimize=${OPT:--O2} output= explain= only_c= input= debug= link= define= r7rs= whole=
 
 fail() { echo "tower: $*" >&2; exit 64; }
@@ -172,7 +176,7 @@ output=${output:-a.out}
 case $input in *.c) whole=1 ;; *) check_built; ! hides "$input" || whole=1 ;; esac
 
 if [ -z "$whole$debug$steps" ]; then    # the compiler links, and calls us with --archive
-    export OPT="$optimize" LIBRARY_CFLAGS="$CFLAGS" CFLAGS="$CFLAGS$define" LINK="$link $LDFLAGS" TOWER="$0" TOWER_COMPILER="$compiler"
+    export OPT="$optimize" LIBRARY_CFLAGS="$CFLAGS" CFLAGS="$CFLAGS$define" LINK="$relocations $link $LDFLAGS" TOWER="$0" TOWER_COMPILER="$compiler"
     exec "$compiler" --library "$root/lib/" $explain --separate "$input" "$output"
 fi
 
@@ -186,7 +190,7 @@ case $input in
 esac
 
 parts=$(sed -n '1s/^.*PARTS=\([0-9]*\).*/\1/p' "$c")
-link="$define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
+link="$relocations $define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
 flags="-std=gnu23 -fno-math-errno $optimize $CFLAGS -w ${steps:+-DEXPLORE}"
 cc() { ${CC:-gcc} $flags -I"$root/runtime/c" "$@"; }
 if [ "$parts" = 1 ]; then cc $link -c "$c" -o "$temporary/0.o"

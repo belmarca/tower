@@ -75,7 +75,7 @@
   (if count-tests?
       (set! native-code-hash
         (string-hash (string-append* (map read-file (cons (string-append file ".c") (map (lambda (u) (module-file (unit-path u) ".c")) units)))))))
-  (%run-command (string-append (compiler-command) (include-option) "-shared " (quoted (string-append file ".c")) (object-files (map unit-path units))
+  (%run-command (string-append (compiler-command) (include-option) "-shared -Wl,-z,pack-relative-relocs " (quoted (string-append file ".c")) (object-files (map unit-path units))
                                " -o " (quoted (string-append file ".so")) (link-options units))))
 (define (load-shared file)
   (let ((result (%load-module file)))
