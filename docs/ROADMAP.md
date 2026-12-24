@@ -110,6 +110,8 @@ problems were fixed on the way; these remain, the most annoying first.
 - [~] A file that is not closed loses its data; `string-replace`, `let-values`, files as strings (branch `example`)
 - [~] Messages name the primitive, not the procedure called; long backtraces; details of the REPL (branch `messages`)
 - [ ] `(write-char (string-ref s i))` breaks text beyond ASCII, as strings are bytes: a decision about the language
+- [ ] Tables that keep the hash of each key (branch `table-hash`, built, not fully checked): word-count with a million words 0.75 to
+      0.65 s, nothing for the compiler, and entries take half as much memory again. Only if large tables of strings matter
 - [ ] Regular expressions, `format`; optional and keyword arguments; records as keys of tables
 
 ## Questions for you
