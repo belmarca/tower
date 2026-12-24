@@ -91,7 +91,10 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 
 From writing a tutorial and a real program (examples/site) with nothing but the documentation. Thirteen kinds of
 problems were fixed on the way; these remain, the most annoying first.
-- [~] The edit-run cycle: 16 s after a comment in a module of 300 lines changed, nearly all of it gcc (branch `fast-cycle`)
+- [~] **Fast builds**, which the user wants as a goal of its own, without slower programs (branch `fast-cycle`). Nearly all the
+      time is gcc's: 2.9 s for `fib`, as the library is compiled with each program. `tower -s` compiles it once, and is then
+      faster than Gambit, but programs are 0 to 5% slower. So: remove that loss, then make it the default. Also: 16 s after
+      a comment in a module of 300 lines changed
 - [~] Files and the system: directories, times, environment, other programs (lib/files.scm; branch `example`)
 - [~] A file that is not closed loses its data; `string-replace`, `let-values`, files as strings (branch `example`)
 - [~] Messages name the primitive, not the procedure called; long backtraces; details of the REPL (branch `messages`)
@@ -107,8 +110,8 @@ Nothing waits for these; each says what is the case until you decide.
    floating-point numbers matter to you.
 2. **Exact integers without limit** are a choice for each file, `(exact-numbers)`, and always there in R7RS (NUMBERS.md). As
    the default, programs with floating-point numbers would take 2 to 5 times as long, and executables would double. Agreed?
-3. **`tower -s` by default?** It compiles what has changed, in about a second instead of 7 to 12, and costs 0 to 5% of
-   speed on average. Now: whole programs, `-s` on request.
+3. **`tower -s` by default?** Decided (13:44): builds must be fast, but not at the price of run-time speed. So it becomes the default
+   as soon as it costs nothing: see section 7.
 4. **`.tower/` next to the sources**, or one cache for each user? Now: next to the sources, or `TOWER_CACHE`.
 5. **Exporting a record**: a short way to export all procedures of a `define-record`? And renaming on import?
    Now: list the names; full names like `shapes#area` always work.
