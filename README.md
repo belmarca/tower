@@ -20,7 +20,7 @@ readable C, built from nothing but a C compiler.
 - **Readable C.** The generated code is written with a small set of macros,
   explained in [runtime/c/word.h](runtime/c/word.h) and `vm.h`. See for yourself:
   `bin/tower -c prog.scm -o prog.c`.
-- **Green threads on all cores.** Starting one costs about 100 ns; a hundred
+- **Green threads on all cores.** Starting one and waiting for its end takes about 100 ns; a hundred
   thousand at once are no problem. Channels, mutexes, futures.
 - **Nothing is hidden.** Backtraces show the variables of optimized code. After an
   error, the REPL runs inside the failed computation: look at any frame, evaluate

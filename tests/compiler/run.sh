@@ -4,11 +4,19 @@
 # of random programs. To look for new bugs: make fuzz.
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..
+export JOBS="${JOBS:-3}"
 set -e
-"$root/build/seed" "$here/regressions.scm"
-"$root/tools/compile-and-run" "$here/regressions.scm"
-CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 "$root/tools/compile-and-run" "$here/regressions.scm"
-"$root/tools/compile-and-run" "$here/unwinding.scm"
-CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 "$root/tools/compile-and-run" "$here/unwinding.scm" 20000
+
+# A program that is compiled wrongly may do anything. For each: 10 minutes with
+# compilation, 2 GB, and 1 MB of output.
+if command -v python3 >/dev/null; then limited="$here/fuzz/limited.py 600 2000"
+else limited="timeout 600"; fi
+
+$limited "$root/build/seed" "$here/regressions.scm"
+$limited "$root/tools/compile-and-run" "$here/regressions.scm"
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
+$limited "$root/tools/compile-and-run" "$here/unwinding.scm"
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/unwinding.scm" 20000
 if ! command -v python3 >/dev/null; then echo "python3 not found: no random programs"; exit 0; fi
-python3 "$here/fuzz/fuzz.py" --first 0 --count 120 --batch 30 --modes gc
+python3 "$here/fuzz/test_limits.py"
+python3 "$here/fuzz/fuzz.py" --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc
