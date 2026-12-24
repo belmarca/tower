@@ -63,12 +63,17 @@ for seed in 1 2 3 4; do
 done
 echo "replay: deadlock done"
 
-# The debugger. The times of the steps change with the library.
+# The debugger. The times of the steps change with the library, and the numbers of its lines.
 timeout 60 bin/tower record -s 1 -o "$tmp/log" tests/replay/back.scm > "$tmp/recorded" 2>&1
-timeout 120 bin/tower debug --replay "$tmp/log" < tests/replay/back.in 2>&1 | sed 's/at time [0-9]*/at time T/' > "$tmp/back"
+timeout 120 bin/tower debug --replay "$tmp/log" < tests/replay/back.in 2>&1 | 
+    sed 's/at time [0-9]*/at time T/; s#\(lib/[a-z0-9]*\.scm\):[0-9]*#\1#g' > "$tmp/back"
 if [ "$1" = --accept ]; then cp "$tmp/back" tests/replay/back.expected
 elif diff tests/replay/back.expected "$tmp/back"; then echo "replay: back done"
 else fail back; fi
+
+timeout 60 bin/tower record -o "$tmp/log" tests/replay/captured.scm > "$tmp/recorded" 2>&1
+printf ',when n\n,q\n' | timeout 60 bin/tower debug --replay "$tmp/log" > "$tmp/replayed" 2>&1
+grep -q 'n is still 5 here' "$tmp/replayed" && [ "$(grep -c 'd = 4' "$tmp/replayed")" = 1 ] || { fail "captured variable"; cat "$tmp/replayed"; }
 
 [ $failures = 0 ] && echo "replay: all tests passed"
 exit $failures

@@ -930,7 +930,7 @@ static void start_run(int debug, word f)
 }
 
 /* The operations. */
-enum { CAN, OPEN_RECORD, OPEN_LOG, START, ARRIVE, GO_LIVE, TIME, MESSAGE, TEXT, GO, LOCAL_IS, SEARCH_LOCAL, SEARCH_PLACE, VALUE };
+enum { CAN, OPEN_RECORD, OPEN_LOG, START, ARRIVE, GO_LIVE, TIME, MESSAGE, TEXT, GO, LOCAL_IS, SEARCH_LOCAL, SEARCH_PLACE, VALUE, HAS_CELL };
 
 SEGMENT(rt_replay)
 {
@@ -987,6 +987,8 @@ SEGMENT(rt_replay)
         break;
     }
     case SEARCH_LOCAL: pass_on();
+
+    case HAS_CELL: result = BOOL(IS_CELL(a2)); break;   /* a variable that closures share, and that is assigned */
 
     case SEARCH_PLACE:                                  /* field a3 (from 0) of the object a2 */
         request = (struct request){ .kind = FOLLOW, .stop = start, .begin = start, .origin = start, .after = -1, .first = -1,
