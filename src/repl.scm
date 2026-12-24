@@ -26,6 +26,7 @@
   ,compile            turn all procedures defined so far into machine code
   ,ir name            what the compiler makes of a procedure defined here:
   ,c name             its intermediate representation, and its C code
+  ,explain name       what is left of a definition with (specialize ...)
   ,return expression  make the call to `error', or one at a breakpoint, return this value
   ,go                 after an interruption (control-C) or at a breakpoint: go on
   ,break place ...    stop when this procedure is called, or at a line: file.scm:12;
@@ -91,6 +92,7 @@
       ((compile) (compile-definitions-here!))
       ((ir) (show-ir (argument)))
       ((c) (show-c (argument)))
+      ((explain) (explain-definition (argument)))
       ((return) (let ((v (value (argument))))
                   (if resume (resume v) (print "there is nothing to return to"))))
       ((go) (go-on void))
@@ -259,10 +261,11 @@
 
 (define (evaluate-item item)
   (match item
-    (('define name e)
-     (remember-definition! name e)
-     (forget-lines-of! name)
-     (set-symbol-value! name (eval-core (without-marks e)))
+    (('define name marked)
+     (let* ((e (without-marks marked)) (special? (specialize-form? e)) (e (if special? (with-known-values e) e)))
+       (remember-definition! name (if special? e marked))
+       (forget-lines-of! name)
+       (set-symbol-value! name (eval-core e)))
      (%renew-all-advice!)
      (void))
     (_ (eval-core (without-marks item)))))
@@ -283,7 +286,18 @@
           ((and old (caddr old))
            (print "note: other compiled procedures may still use the old " name "; ,compile again to update them")))
     (set! definitions (filter (lambda (d) (not (eq? (car d) name))) definitions))
-    (if (lambda-form? e) (set! definitions (cons (list name e #f) definitions)))))
+    (if (or (lambda-form? e) (specialize-form? e)) (set! definitions (cons (list name e #f) definitions)))))
+
+;; (define p (specialize f a ...)): ,compile takes the values that the arguments have now. So
+;; they become constants, if they can be written.
+(define (specialize-form? e)
+  (match e (('specialized ('call ('global '%partial) f . _)) #t) (_ #f)))
+(define (with-known-values e)
+  (define (data? x)
+    (cond ((pair? x) (and (data? (car x)) (data? (cdr x)))) ((vector? x) (every data? (vector->list x)))
+          (else (not (or (procedure? x) (record? x) (void? x) (eof-object? x))))))
+  (define (known a) (let ((v (eval-core a))) (if (data? v) (list 'quote v) a)))
+  (match e (('specialized ('call partial f . l)) (list 'specialized (cons 'call (cons partial (cons f (map known l))))))))
 
 ;; Compile them all, as one unit: then they can call each other directly.
 (define (compile-definitions-here!)
@@ -354,6 +368,11 @@
   (if (assq name definitions)
       (f (compile-definitions (definitions-to-compile (lambda (e) (copy-core (without-marks e))))) (symbol->string name))
       (print name " is not a procedure defined here")))
+
+(define (explain-definition name)
+  (set! spec-explain? name)
+  (with-compiled name (lambda (program name) #f))
+  (set! spec-explain? #f))
 
 (define (show-ir name)
   (define (style x)

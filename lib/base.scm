@@ -50,6 +50,7 @@
           ((null? p) n)
           (else (%trap 'length l #f)))))
 
+(define (%partial f . known) (lambda more (apply f (append known more))))      ; see `specialize' in macros.scm
 (define (append . lists)
   (let loop ((l lists))
     (cond ((null? l) '())

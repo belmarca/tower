@@ -48,16 +48,19 @@ def main():
             path = f'{build}/{name}-{variant.replace(" ", "-")}'
             with open(path + '.scm', 'w') as f:
                 f.write(common + section)
+            if o.check:                         # compile and run, without the library: much faster
+                programs[name, variant] = [ROOT + '/bin/tower', 'run', path + '.scm']
+                continue
             compile_times[name, variant] = min(
-                run([compiler, path + '.scm', '--library', ROOT + '/lib/', '-o', path + '.c'])[1] for _ in range(1 if o.check else 2))
+                run([compiler, path + '.scm', '--library', ROOT + '/lib/', '-o', path + '.c'])[1] for _ in range(2))
             run([ROOT + '/bin/tower', path + '.c', '-o', path], env=env)
-            programs[name, variant] = path
+            programs[name, variant] = [path]
             sizes[name, variant] = text_size(path)
         path = f'{build}/{name}-c'
         run(['gcc', '-O2', f'{HERE}/{name}.c', '-o', path])
-        programs[name, 'C'] = path
+        programs[name, 'C'] = [path]
         sizes[name, 'C'] = text_size(path)
-    outputs = {k: run([path])[0] for k, path in programs.items()}
+    outputs = {k: run(command)[0] for k, command in programs.items()}
     wrong = [f'{n}: {v} prints something else than C' for n, v in outputs if outputs[n, v] != outputs[n, 'C']]
     if wrong:
         sys.exit('\n'.join(wrong))
@@ -66,8 +69,8 @@ def main():
         return
     times = {k: [] for k in programs}
     for _ in range(o.rounds):
-        for k, path in programs.items():
-            times[k].append(run([path])[1])
+        for k, command in programs.items():
+            times[k].append(run(command)[1])
     empty = f'{build}/empty'
     with open(empty + '.scm', 'w') as f:
         f.write('(print 1)\n')

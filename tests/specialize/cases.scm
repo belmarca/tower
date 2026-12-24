@@ -2,6 +2,8 @@
 ;; and without it and compares the results, or the errors. Compiled, and run by the seed,
 ;; where `specialized' does nothing.
 
+(include "../../lib/all.scm")            ; for the seed
+
 (define failures 0)
 (define tests 0)
 (define-macro (same e . more)            ; more: definitions that e uses

@@ -92,7 +92,7 @@
 (define spec-restart #f)       ; escape: start again, with what we have learned
 (define spec-callcc? #f)       ; does the program use call/cc?
 (define spec-notes '())        ; decisions, for --explain
-(define spec-explain? #f)
+(define spec-explain? #f)                 ; #t, or the name of a definition
 (define spec-debug? #f)
 ;; A symbolic value, for people.
 (define (outline v depth)
@@ -937,7 +937,8 @@
 
 ;; rest-site: for the list of the arguments that a rest parameter gets
 (define (pe-call f args rest-site ctx k)
-  (cond ((clo? f)
+  (cond ((and (clo? f) (eq? (clo-global f) '%partial) (partial args)) => (lambda (v) (continue k v)))
+        ((clo? f)
          (let ((c (clo-code f)))
            (cond ((not (if (code-rest? c) (>= (length args) (- (length (code-params c)) 1)) (= (length args) (length (code-params c)))))
                   (residual-call f args ctx k))
@@ -953,6 +954,16 @@
               (fixnum? (known-datum (car args))) (<= 0 (known-datum (car args)) 256))
          (continue k (allocate 'vector (map (lambda (i) (cadr args)) (iota (known-datum (car args)))) rest-site ctx)))
         (else (residual-call f args ctx k))))
+
+;; The value of (%partial f a ...), as a procedure with the remaining parameters of f; or #f if
+;; their number is not known.
+(define (partial args)
+  (let* ((c (and (clo? (car args)) (clo-code (car args)))) (n (length (cdr args))))
+    (if (not (and c (not (code-rest? c)) (<= n (length (code-params c))))) #f
+        (let* ((vars (map (lambda (x) (new-var 'known)) args)) (params (map copy-var (list-tail (code-params c) n)))
+               (name (or (clo-name (car args)) (code-name c))))
+          (make-clo (prepare (list 'lambda name params #f (cons 'call (append vars params)) (code-source c)) #f)
+                    (map cons vars args) (spec-id!) #f name 0)))))
 
 (define (gather c args site ctx)
   (let ((n (- (length (code-params c)) 1)))
@@ -1305,74 +1316,74 @@
 ;; (every way to it leads through that), as deep inside as possible: the compiler proper
 ;; makes loops and joins of those. All others become global procedures.
 
-(define-record unit name params rest? source
+(define-record piece name params rest? source
   names         ; variables of the versions -> ours
   body
-  callers       ; ((unit . arguments) ...) one for each jump or call
-  targets       ; units it mentions
+  callers       ; ((piece . arguments) ...) one for each jump or call
+  targets       ; pieces it mentions
   entry?        ; called, not only jumped to
   order idom    ; in the graph
-  inside        ; the units it dominates directly, if several jumps lead there
+  inside        ; the pieces it dominates directly, if several jumps lead there
   variable      ; what calls it, once it is known: a var or (global g)
   dropped)      ; parameters whose value is the same for all callers
-(define (new-unit name params rest? source names)
-  (make-unit name params rest? source names #f '() '() #f #f #f '() #f '()))
+(define (new-piece name params rest? source names)
+  (make-piece name params rest? source names #f '() '() #f #f #f '() #f '()))
 
 (define (assemble code name)             ; -> (code . global definitions)
-  (define units '())                     ; latest first
+  (define pieces '())                     ; latest first
   (define todo '())
-  (define (add! u code) (set! units (cons u units)) (set! todo (cons (cons u code) todo)) u)
-  (define (unit-of v)
+  (define (add! u code) (set! pieces (cons u pieces)) (set! todo (cons (cons u code) todo)) u)
+  (define (piece-of v)
     (or (version-entry v)
         (let* ((params (map copy-var (version-params v)))
-               (u (new-unit (version-name v) params #f (version-source v)
+               (u (new-piece (version-name v) params #f (version-source v)
                             (append (map cons (version-params v) params)
-                                    (if (version-home v) (unit-names (unit-of (version-home v))) '())))))
+                                    (if (version-home v) (piece-names (piece-of (version-home v))) '())))))
           (set-version-entry! v u)
           (add! u (version-body v)))))
-  ;; Text of unit u, with its own names, in which jumps refer to units.
+  ;; Text of piece u, with its own names, in which jumps refer to pieces.
   (define (link x u tail?)
-    (define (atom a) (if (var? a) (let ((e (assq a (unit-names u)))) (if e (cdr e) a)) a))
+    (define (atom a) (if (var? a) (let ((e (assq a (piece-names u)))) (if e (cdr e) a)) a))
     (cond ((not (pair? x)) (atom x))
           (else
            (case (car x)
              ((let) (let ((b (caadr x))) (list 'let (list (list (car b) (link (cadr b) u #f))) (link (caddr x) u tail?))))
              ((if) (let* ((test (link (cadr x) u #f)) (a (link (caddr x) u tail?))) (list 'if test a (link (cadddr x) u tail?))))
              ((goto)
-              (let ((to (unit-of (cadr x))) (args (map atom (cddr x))))
-                (set-unit-callers! to (cons (cons u args) (unit-callers to)))
-                (if (not (memq to (unit-targets u))) (set-unit-targets! u (cons to (unit-targets u))))
-                (if (not tail?) (set-unit-entry?! to #t))
+              (let ((to (piece-of (cadr x))) (args (map atom (cddr x))))
+                (set-piece-callers! to (cons (cons u args) (piece-callers to)))
+                (if (not (memq to (piece-targets u))) (set-piece-targets! u (cons to (piece-targets u))))
+                (if (not tail?) (set-piece-entry?! to #t))
                 (cons 'goto (cons to args))))
              ((lambda)
               (match x (('lambda name params rest? body source)
-                        (let ((l (new-unit name params rest? source (unit-names u))))
-                          (set-unit-entry?! l #t)
-                          (list 'unit (add! l body))))))
+                        (let ((l (new-piece name params rest? source (piece-names u))))
+                          (set-piece-entry?! l #t)
+                          (list 'piece (add! l body))))))
              ((prim) (cons 'prim (cons (cadr x) (map atom (cddr x)))))
              ((call) (cons 'call (map atom (cdr x))))
              ((set-global!) (list 'set-global! (cadr x) (atom (caddr x))))
              (else x)))))
-  (let ((root (new-unit name '() #f #f '())))
-    (set-unit-entry?! root #t)
+  (let ((root (new-piece name '() #f #f '())))
+    (set-piece-entry?! root #t)
     (add! root code)
     (let loop ()
       (if (pair? todo)
           (let ((next (car todo)))
             (set! todo (cdr todo))
-            (set-unit-body! (car next) (link (cdr next) (car next) #t))
+            (set-piece-body! (car next) (link (cdr next) (car next) #t))
             (loop))))
-    (find-dominators! (reverse units))
-    (let* ((shared (filter (lambda (u) (and (not (unit-idom u)) (pair? (unit-callers u)) (pair? (cdr (unit-callers u))))) (reverse units))))
-      (for-each (lambda (u) (set-unit-variable! u (list 'global (global-version-name (unit-name u))))) shared)
-      (for-each (lambda (v) (let ((u (unit-idom v))) (if (and (unit? u) (not (reached-once? v))) (set-unit-inside! u (cons v (unit-inside u))))))
-                (reverse units))
+    (find-dominators! (reverse pieces))
+    (let* ((shared (filter (lambda (u) (and (not (piece-idom u)) (pair? (piece-callers u)) (pair? (cdr (piece-callers u))))) (reverse pieces))))
+      (for-each (lambda (u) (set-piece-variable! u (list 'global (global-version-name (piece-name u))))) shared)
+      (for-each (lambda (v) (let ((u (piece-idom v))) (if (and (piece? u) (not (reached-once? v))) (set-piece-inside! u (cons v (piece-inside u))))))
+                (reverse pieces))
       (let* ((main (build root)) (bodies (map build shared)))
-        (drop-unused-parameters! units (cons main bodies))
+        (drop-unused-parameters! pieces (cons main bodies))
         (cons (finish main)
               (map (lambda (u body)
-                     (list 'define (cadr (unit-variable u))
-                           (finish (list 'lambda (unit-name u) u #f body (unit-source u)))))
+                     (list 'define (cadr (piece-variable u))
+                           (finish (list 'lambda (piece-name u) u #f body (piece-source u)))))
                    shared bodies))))))
 
 (define (version-source v)
@@ -1387,37 +1398,37 @@
   (let ((new (full-name (symbol-append name '~ (string->symbol (number->string (table-ref version-names name 0)))))))
     (if (= (global-defs (global-info new)) 0) new (global-version-name name))))
 
-;; unit-order: a number such that who jumps to a unit most often comes before it.
-;; unit-idom: the unit that dominates it; #f for those that are entered from outside.
-(define (find-dominators! units)
+;; piece-order: a number such that who jumps to a piece most often comes before it.
+;; piece-idom: the piece that dominates it; #f for those that are entered from outside.
+(define (find-dominators! pieces)
   (define order '())
   (define (visit u)
-    (if (not (unit-order u))
-        (begin (set-unit-order! u 0)
-               (for-each visit (unit-targets u))
+    (if (not (piece-order u))
+        (begin (set-piece-order! u 0)
+               (for-each visit (piece-targets u))
                (set! order (cons u order)))))
-  (for-each (lambda (u) (if (unit-entry? u) (visit u))) (reverse units))
-  (let loop ((l order) (n 1)) (if (pair? l) (begin (set-unit-order! (car l) n) (loop (cdr l) (+ n 1)))))
+  (for-each (lambda (u) (if (piece-entry? u) (visit u))) (reverse pieces))
+  (let loop ((l order) (n 1)) (if (pair? l) (begin (set-piece-order! (car l) n) (loop (cdr l) (+ n 1)))))
   ;; Cooper, Harvey, Kennedy: A Simple, Fast Dominance Algorithm. idom is #t: not known yet.
-  (for-each (lambda (u) (set-unit-idom! u (if (unit-entry? u) #f #t))) order)
+  (for-each (lambda (u) (set-piece-idom! u (if (piece-entry? u) #f #t))) order)
   (let again ()
     (let ((changed #f))
       (define (common a b)               ; #f is the root of all
         (cond ((eq? a b) a) ((or (not a) (not b)) #f)
-              ((> (unit-order a) (unit-order b)) (common (unit-idom a) b))
-              (else (common a (unit-idom b)))))
+              ((> (piece-order a) (piece-order b)) (common (piece-idom a) b))
+              (else (common a (piece-idom b)))))
       (for-each
        (lambda (u)
-         (if (not (unit-entry? u))
-             (let ((new (let loop ((l (unit-callers u)) (new #t))
+         (if (not (piece-entry? u))
+             (let ((new (let loop ((l (piece-callers u)) (new #t))
                           (cond ((null? l) new)
-                                ((eq? (unit-idom (caar l)) #t) (loop (cdr l) new))
+                                ((eq? (piece-idom (caar l)) #t) (loop (cdr l) new))
                                 (else (loop (cdr l) (if (eq? new #t) (caar l) (common new (caar l)))))))))
-               (if (not (eq? new (unit-idom u))) (begin (set! changed #t) (set-unit-idom! u new))))))
+               (if (not (eq? new (piece-idom u))) (begin (set! changed #t) (set-piece-idom! u new))))))
        order)
       (if changed (again)))))
 
-(define (reached-once? u) (null? (cdr (unit-callers u))))
+(define (reached-once? u) (null? (cdr (piece-callers u))))
 
 ;; The text of u with all that it dominates inside.
 (define (build u)
@@ -1426,27 +1437,27 @@
         (case (car x)
           ((let) (let ((b (caadr x))) (list 'let (list (list (car b) (expand (cadr b)))) (expand (caddr x)))))
           ((if) (let ((a (expand (caddr x)))) (list 'if (cadr x) a (expand (cadddr x)))))
-          ((unit) (let ((l (cadr x))) (list 'lambda (unit-name l) (unit-params l) (unit-rest? l) (build l) (unit-source l))))
+          ((piece) (let ((l (cadr x))) (list 'lambda (piece-name l) (piece-params l) (piece-rest? l) (build l) (piece-source l))))
           ((goto)
            (let ((to (cadr x)))
              (if (reached-once? to)
-                 (begin (for-each (lambda (p a) (set-var-value! p a)) (unit-params to) (cddr x))
+                 (begin (for-each (lambda (p a) (set-var-value! p a)) (piece-params to) (cddr x))
                         (build to))
                  x)))
           (else x))))
-  (let* ((inside (sort (unit-inside u) (lambda (a b) (< (unit-order a) (unit-order b)))))
-         (body (expand (unit-body u))))
-    (fold-left place body (groups inside u))))
+  (let* ((inside (sort (piece-inside u) (lambda (a b) (< (piece-order a) (piece-order b)))))
+         (body (expand (piece-body u))))
+    (fold-left place-in body (groups inside u))))
 
-;; Units that jump to each other, though neither dominates the other, stay together.
+;; Pieces that jump to each other, though neither dominates the other, stay together.
 (define (groups l u)
-  (define (sibling v) (cond ((not v) #f) ((memq v l) v) ((eq? v u) #f) (else (sibling (unit-idom v)))))
+  (define (sibling v) (cond ((not v) #f) ((memq v l) v) ((eq? v u) #f) (else (sibling (piece-idom v)))))
   (define (last-caller v)                ; the last of the siblings from which v is reached
-    (fold-left (lambda (n c) (let ((s (sibling (car c)))) (if s (max n (unit-order s)) n))) (unit-order v) (unit-callers v)))
+    (fold-left (lambda (n c) (let ((s (sibling (car c)))) (if s (max n (piece-order s)) n))) (piece-order v) (piece-callers v)))
   (let loop ((l l))
     (if (null? l) '()
         (let grow ((group (list (car l))) (rest (cdr l)) (end (last-caller (car l))))
-          (if (and (pair? rest) (<= (unit-order (car rest)) end))
+          (if (and (pair? rest) (<= (piece-order (car rest)) end))
               (grow (cons (car rest) group) (cdr rest) (max end (last-caller (car rest))))
               (cons (reverse group) (loop rest)))))))
 
@@ -1461,16 +1472,16 @@
           ((goto) (if (memq (cadr x) group) 1 0))
           (else 0)))))
 
-;; Define the units of the group in x: at the innermost place from which all of them can be seen.
-(define (place x group)
+;; Define the pieces of the group in x: at the innermost place from which all of them can be seen.
+(define (place-in x group)
   (let* ((bodies (map (lambda (u) (build u)) group))
-         (total (fold-left (lambda (n u) (+ n (length (unit-callers u)))) 0 group))
+         (total (fold-left (lambda (n u) (+ n (length (piece-callers u)))) 0 group))
          (outside (- total (fold-left (lambda (n b) (+ n (jumps-to group b))) 0 bodies))))
     (define (here x)
       (if (null? (cdr group)) (drop-parameters! (car group) x))
-      (for-each (lambda (u) (set-unit-variable! u (new-var (unit-name u)))) group)
+      (for-each (lambda (u) (set-piece-variable! u (new-var (piece-name u)))) group)
       (list 'letrec
-            (map (lambda (u body) (list (unit-variable u) (list 'lambda (unit-name u) u #f body (unit-source u)))) group bodies)
+            (map (lambda (u body) (list (piece-variable u) (list 'lambda (piece-name u) u #f body (piece-source u)))) group bodies)
             x))
     (let descend ((x x))
       (case (if (pair? x) (car x) #f)
@@ -1492,31 +1503,31 @@
 
 ;; A parameter that is always given the same value, one that can be seen from here, x.
 (define (drop-parameters! u x)
-  (let ((mark (- 0 (unit-order u))))
+  (let ((mark (- 0 (piece-order u))))
     (let loop ((x x))                    ; mark the variables bound inside
       (if (pair? x)
           (case (car x)
             ((let) (set-var-info! (car (caadr x)) mark) (loop (cadr (caadr x))) (loop (caddr x)))
             ((if) (loop (caddr x)) (loop (cadddr x)))
             ((letrec) (for-each (lambda (b) (let ((l (cadr b)))
-                                              (if (unit? (caddr l)) (for-each (lambda (p) (set-var-info! p mark)) (unit-params (caddr l))))
+                                              (if (piece? (caddr l)) (for-each (lambda (p) (set-var-info! p mark)) (piece-params (caddr l))))
                                               (loop (list-ref l 4)))) (cadr x))
                       (loop (caddr x))))))
-    (let loop ((params (unit-params u)) (i 0))
+    (let loop ((params (piece-params u)) (i 0))
       (if (pair? params)
           (let* ((p (car params))
                  (values (filter (lambda (a) (not (eq? a p)))
-                                 (map (lambda (c) (resolved (list-ref (cdr c) i))) (unit-callers u))))
+                                 (map (lambda (c) (resolved (list-ref (cdr c) i))) (piece-callers u))))
                  (v (and (pair? values) (car values))))
             (if (and v (every (lambda (w) (or (eq? v w) (and (pair? v) (pair? w) (eq? (car v) (car w)) (eqv? (cadr v) (cadr w))))) values)
                      (not (and (var? v) (eqv? (var-info v) mark))))
-                (begin (set-var-value! p v) (set-unit-dropped! u (cons p (unit-dropped u)))))
+                (begin (set-var-value! p v) (set-piece-dropped! u (cons p (piece-dropped u)))))
             (loop (cdr params) (+ i 1)))))))
 
 ;; What nobody looks at need not be passed: say, what a stack machine leaves above the top
-;; of its stack. A parameter is used if it occurs elsewhere than as an argument of a unit, or
+;; of its stack. A parameter is used if it occurs elsewhere than as an argument of a piece, or
 ;; as one for a used parameter.
-(define (drop-unused-parameters! units texts)
+(define (drop-unused-parameters! pieces texts)
   ;; Until a parameter is known to be used, its var-type lists what is passed for it.
   (define (use! a)
     (let ((v (resolved a)))
@@ -1529,7 +1540,7 @@
         (case (car x)
           ((goto)
            (for-each (lambda (p a) (if (eq? (var-info p) 'used) (use! a) (set-var-type! p (cons a (or (var-type p) '())))))
-                     (unit-params (cadr x)) (cddr x)))
+                     (piece-params (cadr x)) (cddr x)))
           ((let letrec) (for-each (lambda (b) (walk (cadr b))) (cadr x)) (walk (caddr x)))
           ((lambda) (walk (list-ref x 4)))
           ((quote global) #f)
@@ -1540,10 +1551,10 @@
   (for-each (lambda (u)
               (for-each (lambda (p)
                           (set-var-type! p #f)
-                          (if (not (or (eq? (var-info p) 'used) (memq p (unit-dropped u)))) (set-unit-dropped! u (cons p (unit-dropped u)))))
-                        (unit-params u)))
-            (filter (lambda (u) (not (unit-lambda? u))) units)))
-(define (unit-lambda? u) (null? (unit-callers u)))         ; or the main program
+                          (if (not (or (eq? (var-info p) 'used) (memq p (piece-dropped u)))) (set-piece-dropped! u (cons p (piece-dropped u)))))
+                        (piece-params u)))
+            (filter (lambda (u) (not (piece-lambda? u))) pieces)))
+(define (piece-lambda? u) (null? (piece-callers u)))         ; or the main program
 
 ;; Core language again.
 (define (finish x)
@@ -1551,15 +1562,15 @@
       (case (car x)
         ((goto)
          (let ((u (cadr x)))
-           (cons 'call (cons (unit-variable u)
-                             (let loop ((params (unit-params u)) (args (cddr x)))
+           (cons 'call (cons (piece-variable u)
+                             (let loop ((params (piece-params u)) (args (cddr x)))
                                (cond ((null? params) '())
-                                     ((memq (car params) (unit-dropped u)) (loop (cdr params) (cdr args)))
+                                     ((memq (car params) (piece-dropped u)) (loop (cdr params) (cdr args)))
                                      (else (cons (resolved (car args)) (loop (cdr params) (cdr args))))))))))
         ((lambda)
          (match x (('lambda name params rest? body source)
                    (list 'lambda name
-                         (if (unit? params) (filter (lambda (p) (not (memq p (unit-dropped params)))) (unit-params params)) params)
+                         (if (piece? params) (filter (lambda (p) (not (memq p (piece-dropped params)))) (piece-params params)) params)
                          rest? (finish body) source))))
         (else (map-core finish x)))))
 
@@ -1587,7 +1598,7 @@
       (let ((code (call/cc attempt)))
         (if (eq? code 'restart) (again (+ n 1))
             (let ((result (assemble code name)))
-              (if spec-explain? (explain name n (operations result)))
+              (if (memq spec-explain? (list #t name)) (explain name n result))
               result))))))
 
 (define (operations x)                   ; how many are there in a piece of core language?
@@ -1595,18 +1606,69 @@
         ((eq? (car x) 'quote) 0)
         (else (fold-left (lambda (n y) (+ n (operations y))) (if (memq (car x) '(prim call if lambda)) 1 0) x))))
 
-(define (explain name restarts size)
+(define (explain name restarts result)   ; to stderr: numbers, decisions, and the residual program
   (define (say . l) (for-each (lambda (x) (display x stderr)) l) (newline stderr))
-  (say "specialized in " (or name "the main program") ": " spec-steps " steps, " (length spec-versions) " versions, " restarts " restarts; " size " operations left")
+  (define (show name e)                  ; the optimizer removes many a variable that is used once
+    (let ((e (without-hints (copy-core e)))) (count! e) (let ((e (simplify e))) (show-residual (if name (list 'define name e) e)))))
+  (say "specialized in " (or name "the main program") ": " spec-steps " steps, " (length spec-versions) " versions, " restarts " restarts; " (operations result) " operations left")
   (for-each (lambda (n)
               (case (car n)
                 ((forget) (say "  forgets " (caddr n) " of " (cadr n) (if (cadddr n) (string-append ", at " (cadddr n)) "")))
                 ((real) (say "  really makes the objects of a `" (cadr n) "' that change or escape" (if (caddr n) (string-append ", at " (caddr n)) "")))))
-            (reverse spec-notes)))
+            (reverse spec-notes))
+  (for-each (lambda (d) (show (cadr d) (caddr d))) (cdr result))
+  (show name (car result)))
+
+;; Core language as a program one can read.
+(define (show-residual item)
+  (pretty-print (residual->datum item) stderr))
+(define (residual->datum item)
+  (define taken (make-table))            ; name -> how many variables have it
+  (define names '())
+  (define (name-of v)
+    (cond ((assq v names) => cdr)
+          (else
+           (table-update! taken (var-name v) (lambda (n) (+ n 1)) 0)
+           (let* ((n (table-ref taken (var-name v) 0))
+                  (name (if (= n 1) (string->symbol (symbol->string (var-name v)))
+                            (string->symbol (string-append (symbol->string (var-name v)) "." (number->string n))))))
+             (set! names (cons (cons v name) names))
+             name))))
+  (define (body x) (match (show x) (('begin . l) l) (y (list y))))
+  (define (parameters l rest?) (cond ((null? l) '()) ((and rest? (null? (cdr l))) (name-of (car l))) (else (cons (name-of (car l)) (parameters (cdr l) rest?)))))
+  (define (show x)
+    (match x
+      ((? record?) (name-of x))
+      (('quote d) (if (or (pair? d) (symbol? d) (null? d) (vector? d)) x d))
+      (('global g) g)
+      (('prim '%car a) (list 'car (show a)))
+      (('prim '%cdr a) (list 'cdr (show a)))
+      (('prim '%negate m a) (list '- (show a)))
+      (('prim op . l) (cons op (map show l)))
+      (('call . l) (map show l))
+      (('lambda name params rest? e source) (cons 'lambda (cons (parameters params rest?) (body e))))
+      (('letrec bindings e)
+       (append (list 'letrec (map (lambda (b) (list (name-of (car b)) (show (cadr b)))) bindings)) (body e)))
+      (('let ((v e)) rest)
+       (if (eq? (var-name v) 'ignored) (cons 'begin (cons (show e) (body rest)))
+           (let ((binding (list (name-of v) (show e))))
+             (match (show rest)
+               (('let* bindings . l) (append (list 'let* (cons binding bindings)) l))
+               (('begin . l) (append (list 'let* (list binding)) l))
+               (y (list 'let* (list binding) y))))))
+      ((kind . l) (cons kind (map show l)))
+      (_ x)))
+  (match item
+    (('define name ('lambda _ params rest? e source)) (cons 'define (cons (cons name (parameters params rest?)) (body e))))
+    (('define name e) (list 'define name (show e)))
+    (_ (show item))))
 
 (define (mentions-specialized? item)     ; or a hint, or neither
   (core-any? (lambda (x) (and (pair? x) (memq (car x) '(specialized hint)) #t))
              (if (and (pair? item) (eq? (car item) 'define)) (caddr item) item)))
+
+(define (without-hints x)
+  (if (and (pair? x) (memq (car x) '(hint specialized))) (without-hints (last x)) (map-core without-hints x)))
 
 ;; The items of a program, with (specialized e) replaced. Definitions that this makes go
 ;; through register-item!, and hints disappear.
@@ -1619,8 +1681,12 @@
              (set! new (append new (cdr result)))
              (car result)))
           (else (map-core (lambda (y) (walk y name)) x))))
-  (define (without-hints x)
-    (if (and (pair? x) (memq (car x) '(hint specialized))) (without-hints (last x)) (map-core without-hints x)))
+  ;; A procedure defined as (define p (specialized ...)) is called p.
+  (define (named result name e)
+    (let ((e (if (marked-call? e) (caddr e) e)))
+      (if (and name (pair? e) (eq? (car e) 'specialized) (lambda-form? result))
+          (cons 'lambda (cons (short-name name) (cddr result)))
+          result)))
   (define (replace item f)
     (if (and (pair? item) (eq? (car item) 'define))
         (let ((e (f (caddr item) (cadr item))))
@@ -1636,7 +1702,7 @@
     (set! spec-callcc? (and (mentions? '(call/cc)) #t))
     (set! spec-set-pairs? (and (mentions? '(set-car! set-cdr!)) #t)))
   (let ((done (map (lambda (i) (if (mentions-specialized? i)
-                                   (replace i (lambda (e name) (count! e) (walk e name)))
+                                   (replace i (lambda (e name) (count! e) (named (walk e name) name e)))
                                    i))
                    items)))
     (set! spec-versions '())

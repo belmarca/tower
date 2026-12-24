@@ -1,0 +1,25 @@
+(define (power n x) (if (= n 0) 1 (* x (power (- n 1) x))))
+(define five (+ 2 3))
+(define p (specialize power five))
+(p 2)
+,explain p
+,compile
+(p 2)
+p
+(load "examples/languages/regexp.scm")
+(define find-date (specialize search-regexp (parse-regexp "[0-9]+-[0-9]+")))
+(find-date "am 24-12" 0)
+,compile
+(find-date "am 24-12" 0)
+(find-date "am 24.12" 0)
+(load "examples/languages/small.scm")
+,in small
+(define (fact n)
+  (if (= n 0) 1 (* n (fact (- n 1)))))
+(fact 10)
+(define x 5)
+(set! x (+ x 1)) x
+(fact y)
+,out
+(+ 1 2)
+,q
