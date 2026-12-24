@@ -33,13 +33,13 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] The same for native programs: `tower debug prog.scm` starts the REPL when it fails
 - [x] Interrupt a running program (control-C), look at the variables of the loop it is in, go on
 - [x] A sampling profiler, `tower profile prog.scm`, with the same mechanism
-- [ ] The debugger for R7RS programs
+- [x] The debugger for R7RS programs
 - [~] The profiler by line, and as a flame graph (branch introspection)
 - [~] Trace and advise procedures; breakpoints (branch introspection)
 - [x] Native compilation inside the REPL (`,compile`): shared objects loaded into the running system
 - [~] ... done automatically, in the background, for procedures that are used a lot
 - [x] `tower run prog.scm`: compile only the program, load it next to the compiled library (0.1 s for a small one)
-- [~] Modules: compile files separately, with the same mechanism (runtime/c/module.c)
+- [x] Modules: compile files separately, with the same mechanism (docs/MODULES.md); executables with a library compiled once
 - [x] Look at what the compiler makes of a procedure, from the REPL: `,ir name`, `,c name`
 
 ## 4. Host interface (FFI)
@@ -54,8 +54,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Compliance test suite, section by section, with known deviations counted
 - [x] Threads for R7RS programs: `(tower threads)`
 - [x] Flonum arithmetic in line, and in registers where possible
-- [ ] A REPL
-- [x] The test suite uses the library that is compiled already (`tower run`); executables: `tower -s` (branch modules)
+- [x] A REPL, with the commands of the core's: `tower --r7rs`
+- [x] Compile the run-time library once, not with each program: `tower -s`; the test suite uses it with `tower run`
 
 ## 6. Quality
 - [~] Benchmarks against C (and Gambit), results in `bench/RESULTS.md`

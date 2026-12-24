@@ -41,5 +41,10 @@ check native
 # without the numbers of variables, which change with the library
 timeout 120 bin/tower < tests/debug/compiled.in 2>&1 | sed -E 's/([a-z?])[._][0-9]+/\1/g; s/AT\([0-9]+/AT(/g' > "$tmp/compiled"
 check compiled
+# R7RS programs; (stack) is a library of the program, found next to it, or where we are.
+OPT=-O1 timeout 120 bin/tower debug tests/debug/r7rs-debug.scm < tests/debug/r7rs-debug.in > "$tmp/r7rs-debug" 2>&1; echo "status $?" >> "$tmp/r7rs-debug"
+check r7rs-debug
+(cd tests/debug && timeout 120 ../../bin/tower --r7rs < r7rs-repl.in; echo "status $?") 2>&1 | sed 's/ in [0-9]* ms$//' > "$tmp/r7rs-repl"
+check r7rs-repl
 [ $failures = 0 ] && echo "debugging: all tests passed"
 exit $failures

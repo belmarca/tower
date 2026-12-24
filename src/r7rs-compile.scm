@@ -37,7 +37,8 @@
   (expand-r7rs-file path #t
     (lambda (library literals program exported)
       ;; Literals come with the library: they are there before the program starts.
-      (compile-items (append library literals) (cons '(set-global! %uncaught (global r7:uncaught)) program) exported))))
+      (compile-items (append library literals) (then-exit (set-uncaught program)) exported))))
+(define (set-uncaught program) (cons '(set-global! %uncaught (global r7:uncaught)) program))
 
 (define (r7rs-library-file name) (expand-file (string-append library-directory "r7rs/" name) #t))
 (define (r7rs-library core)
@@ -46,12 +47,20 @@
 
 (define (note-program! module) (void))   ; for the debugger: its top level, all expanded
 
-;; For `tower run': we have the library already, see src/run.scm.
+;; For `tower run': we have the library already, see src/run.scm. Errors go where they
+;; go in this process: to the report, or to the debugger.
 (define (compile-r7rs-program path)
   (expand-r7rs-file path #f
     (lambda (library literals program exported)
       (provide-eval)
-      (compile-module library (rename-globals (append literals program) '(r7:command-line) "run:")))))
+      (compile-module library (then-exit (append literals program))))))
+
+;; The same for `tower -s', where the library does not contain our front end.
+(define (compile-r7rs-separate path)
+  (expand-r7rs-file path #t
+    (lambda (library literals program exported)
+      (compile-module library (then-exit (append literals (set-uncaught program)))))))
+(define (compile-r7rs-library) (compile-library-items (r7rs-library (expand-library))))
 
 ;; The front end has done its work for the compiler. From now on it is that of the
 ;; program's `eval', which must find it as in an executable: knowing nothing of the

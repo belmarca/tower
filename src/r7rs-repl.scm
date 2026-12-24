@@ -84,7 +84,8 @@
 
 (set! program-frames
   (let ((core-frames program-frames))
-    (lambda (l interruption?) (filter (lambda (f) (not (%frame-from? f '("lib/control.scm")))) (core-frames l interruption?)))))
+    (lambda (l interruption?)
+      (filter (lambda (f) (not (%frame-from? f '("lib/control.scm" "src/r7rs.scm")))) (core-frames l interruption?)))))
 
 ;; ---- Starting -------------------------------------------------------------------------------------
 

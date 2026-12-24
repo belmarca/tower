@@ -14,12 +14,13 @@
 (define-values (q r) (floor/ 17 5))
 (list q r)
 (define c (list 1 2)) (set-cdr! (cdr c) c) c
+(make-vector 1000 #\a)
 (sum '(1 2 "x" 4))
 ,b
 ,f 2
 (length l)
 (swap! t u)
-(list 'at 'level t)
+(let ((t l)) (list 'at 'level t u))
 ,q
 (* 2 (error "need a number" "here" 'x))
 ,return 21
@@ -32,18 +33,28 @@
 (guard (e (#t (list 'caught (error-object-message e)))) (error "inside"))
 (with-exception-handler (lambda (e) 'returns) (lambda () (raise 'x)))
 ,q
-(if)
+(define-syntax bad (syntax-rules () ((_ a) (if a))))
+(bad 1)
 ,q
 (eval '(if) (interaction-environment))
 ,q
-(eval '(* 6 7) (environment '(scheme base)))
-)
-(import (only (libraries counter) next! value))
-(begin (next!) (next!)) (value)
+(eval '(define from-eval 42) (interaction-environment))
+from-eval
+(import (prefix (stack) stack:))
+(begin (stack:push! 1) (stack:push! "2")) (stack:items)
+(define-library (my library) (export twice) (import (scheme base)) (begin (define (twice x) (* 2 x))))
+(import (rename (my library) (twice two-times)))
+(two-times 21)
 (import (no such library))
 ,q
 undefined-thing
 ,q
+,load "no-such-file.scm"
+,q
 ,compile
 (sum '(1 2 3))
-,q
+(define (sum l) 'new)
+(sum '(1 2 3))
+(char-upcase (read-char))ß(read)
+(typed data)
+(exit 3)

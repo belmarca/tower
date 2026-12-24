@@ -17,8 +17,6 @@ ending() {                              # status output program [x]
         got=$({ timeout 300 "$root/bin/tower" --r7rs e.scm -o e && timeout 10 ./e; } 2>&1; echo "status $?")
     else
         got=$(timeout 60 "$root/bin/tower" run e.scm 2>&1; echo "status $?")
-        # Here the last expression is a tail call: %main has no frame any more.
-        set -- "$1" "$(printf '%s\n' "$2" | sed '/^  [0-9]* in %main$/d')" "$3"
     fi
     got=$(printf '%s\n' "$got" | sed 's/ (lib\/.*//')     # the lines of the library will change
     if [ "$got" = "$2
