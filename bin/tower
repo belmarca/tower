@@ -26,7 +26,7 @@
 set -e
 root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
-optimize=${OPT:--O2} output=a.out only_c= input= debug= link= r7rs= separate=
+optimize=${OPT:--O2} output=a.out only_c= input= debug= link= define= r7rs= separate=
 is_r7rs() { grep -q '^(import[ (]\|^(define-library ' "$1"; }
 
 case $1 in run|debug|profile) ;; *) false ;; esac && if [ $# -gt 1 ]; then
@@ -40,7 +40,8 @@ while [ $# -gt 0 ]; do
         -g) debug=1 optimize="-O1 -g -fsanitize=address,undefined" ;;
         -c) only_c=1 ;;
         -s) separate=1 ;;
-        -[lLID]*|*.o|*.a|*.so) link="$link $1" ;;
+        -[ID]*) define="$define $1" ;;
+        -[lL]*|*.o|*.a|*.so) link="$link $1" ;;
         --r7rs) r7rs=1 ;;
         *)  input=$1 ;;
     esac
@@ -71,7 +72,7 @@ if [ -n "$separate" ]; then
         mv "$new/library.a" "$library"
         rm -rf "$new"
     fi
-    OPT=$optimize LINK="$library $link $LDFLAGS" exec $compiler --library "$root/lib/" --separate "$input" "$output"
+    OPT=$optimize CFLAGS="$CFLAGS$define" LINK="$library $link $LDFLAGS" exec $compiler --library "$root/lib/" --separate "$input" "$output"
 fi
 
 case $input in
@@ -84,7 +85,7 @@ runtime=$root/build/runtime.a
 [ -z "$debug$CFLAGS" ] && [ -f "$runtime" ] || runtime=$(echo "$root"/runtime/c/*.c)
 cc="${CC:-gcc} -std=gnu23 -fno-math-errno $optimize $CFLAGS -w -I$root/runtime/c"
 parts=$(sed -n '1s/^.*PARTS=\([0-9]*\).*/\1/p' "$c")
-link="$link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
+link="$define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
 
 if [ "$parts" = 1 ]; then
     exec $cc "$c" $runtime -o "$output" $link

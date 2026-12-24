@@ -78,13 +78,16 @@
         ((and (eq? (car x) 'global) (table-ref macro-helpers (cadr x) #f))
          (list 'global (macro-helper (cadr x))))
         ((and (eq? (car x) 'global) (table-ref imports (cadr x) #f))
-         (error (string-append source-file ": a macro cannot call a procedure of another module:") (cadr x)))
+         (imported-helper (cadr x) source-file))
         ((and (eq? (car x) 'set-global!) (table-ref macro-helpers (cadr x) #f))
          (list 'set-global! (macro-helper (cadr x)) (link-helpers (caddr x))))
         ((eq? (car x) 'lambda)
          (match x (('lambda name params rest? body source)
                    (list 'lambda name params rest? (link-helpers body) #f))))
         (else (cons (link-helpers (car x)) (link-helpers (cdr x))))))
+
+(define (imported-helper name where)
+  (error (string-append where ": a macro cannot use a variable of another module while it runs; include that file:") name))
 
 (define (macro-helper name)
   (let ((alias (symbol-append helper-prefix name)) (helper (table-ref macro-helpers name #f)))

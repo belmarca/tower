@@ -101,8 +101,9 @@
     (define (place x) (path-from directory (car x)))
     (define (unit-at x) (find-unit (place x) file))
     (and (file-exists? file) (file-exists? (module-file path ".o"))
-         (let* ((text (read-file file)) (end (string-index text #\newline)) (made (car (read-from-string (substring text 0 end)))))
-           (and (equal? made (made-from (map (lambda (s) (cons (car s) (hash-of (place s)))) (last made))))
+         (let* ((text (read-file file)) (end (or (string-index text #\newline) 0)) (made (read-from-string (substring text 0 end))))
+           (and (pair? made) (list? (car made)) (= (length (car made)) 4)      ; undamaged
+                (equal? (car made) (made-from (map (lambda (s) (cons (car s) (hash-of (place s)))) (last (car made)))))
                 ;; Only now, when we know that it still uses the same modules
                 (let ((unit (interface->unit path (substring text (+ end 1) (string-length text)))))
                   (and (every (lambda (u) (and (file-exists? (place u)) (equal? (unit-hash (unit-at u)) (cdr u)))) (unit-uses unit))

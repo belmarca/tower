@@ -14,17 +14,17 @@
   items         ; its definitions; from an interface, only what others need to know
   links         ; what its host code wants to be linked with
   uses          ; units, in order
-  hash)         ; of all of this
+  hash)         ; of the interface
 
 ;; ---- The file being compiled -----------------------------------------------------------
 
 (define this-unit #f)                    ; its name; #f for the main program
 (define this-directory "")               ; with the / at the end
 (define exported-names #f)               ; #f if there is no `export' so far
-(define units-used '())                  ; latest first
+(define units-used '())                  ; ((path as written . unit) ...), latest first
 (define sources '())                     ; the files read: ((path in module . hash) ...)
 (define program-macros '())              ; ((name params body ...) ...), latest first
-(define path-being-read "")                  ; of the file being read, which may be included
+(define path-being-read "")              ; of the file being read, which may be included
 
 (define (this-state)
   (list this-unit this-directory exported-names units-used sources imports
@@ -41,10 +41,8 @@
 (define (start-unit! path)
   (set-state! (list #f (directory-of path) #f '() '() (make-table)
                     (table-copy (car library-names)) '() (make-table) #f (table-copy (cdr library-names))))
-  (name-unit! (default-name path) path))
-(define (name-unit! name form)
-  (if (not (equal? (read-from-string (symbol->string name)) (list name)))
-      (syntax-error "this file name is not a symbol; choose one with (module-name name)" form))
+  (name-unit! (default-name path)))
+(define (name-unit! name)
   (set! this-unit name)
   (set! helper-prefix (string-append "macro:" (symbol->string name) "#")))
 (define (default-name path)              ; without directory and extension
@@ -90,21 +88,24 @@
 (define (choose-name! form)
   (check-syntax (and (list? form) (= (length form) 2) (symbol? (cadr form))) form)
   (if (pair? program-macros) (syntax-error "must come before the macros" form))
-  (if this-unit (name-unit! (cadr form) form))
+  (if this-unit (name-unit! (cadr form)))
   '())
 (table-set! top-forms 'module-name choose-name!)
 
 (define (use-module! form)
+  (define (entry path) (cons path (find-unit (path-from "" path) form)))
   (check-syntax (and (list? form) (pair? (cdr form)) (string? (cadr form)) (not (string=? (cadr form) ""))
                      (every symbol? (cddr form)))
                 form)
   (if interactive?                       ; those used before may have changed since
-      (set! units-used (map (lambda (u) (find-unit (unit-path u) form)) units-used)))
-  (let ((unit (find-unit (path-from (directory-of path-being-read) (cadr form)) form)) (names (cddr form)))
+      (set! units-used (map (lambda (u) (entry (car u))) units-used)))
+  (let* ((used (entry (if (char=? (string-ref (cadr form) 0) #\/) (cadr form)
+                          (string-append (directory-of path-being-read) (cadr form)))))
+         (unit (cdr used)) (names (cddr form)))
     (for-each (lambda (n)
                 (if (not (assq n (unit-exports unit))) (syntax-error (string-append (cadr form) " does not export " (symbol->string n)) form)))
               names)
-    (set! units-used (cons unit (filter (lambda (u) (not (string=? (unit-path u) (unit-path unit)))) units-used)))
+    (set! units-used (cons used (filter (lambda (u) (not (string=? (unit-path (cdr u)) (unit-path unit)))) units-used)))
     (for-each make-macros-known! (all-units (list unit)))
     (for-each (lambda (e) (if (or (null? names) (memq (car e) names)) (import-name! (car e) (cdr e) form)))
               (unit-exports unit))
@@ -138,10 +139,10 @@
 ;; contain the name, which its module does not export. Not a mistake if it is, say, a local
 ;; variable; but then it does not appear in the core forms as a global one.
 (define private-names (make-table))
-(define (check-private-name name)
+(define (check-private-name name where)
   (let ((macro (table-ref private-names name #f)))
     (if (and macro (not (symbol-bound? name)))           ; as a variable of the library
-        (error (string-append path-being-read ": the expansion of the macro " (symbol->string macro) " mentions "
+        (error (string-append where ": the expansion of the macro " (symbol->string macro) " mentions "
                               (symbol->string name) ", which its module does not export: export it, or write ,(own-name "
                               (symbol->string name) ") in the macro")))))
 
@@ -156,7 +157,7 @@
                                      (unit-path u) "; give one of them another, with (module-name name) at its start"))))))
     (for-each visit units)
     (reverse found)))
-(define (used-units) (all-units (reverse units-used)))
+(define (used-units) (all-units (map cdr (reverse units-used))))
 
 ;; ---- Finding a module ------------------------------------------------------------------------
 
@@ -192,13 +193,14 @@
 (define (expand-main path)
   (set! library-names (cons (table-copy macro-table) (table-copy user-globals)))
   (let ((items (expand-file path #f)))
-    (resolve-names items (resolver (defined-names items)) (defined-names items))))
+    (resolve-names items (resolver (defined-names items)) (defined-names items) path)))
 
 (define (unit-from-source path form)
-  (let ((saved (this-state)))
+  (let ((saved (this-state)) (lines source-lines))
     (start-unit! path)
     (let ((unit (finish-unit path (expand-file path #f))))
       (set-state! saved)
+      (set! source-lines lines)
       unit)))
 (set! unit-of-file unit-from-source)
 
@@ -207,13 +209,13 @@
     (for-each (lambda (n) (if this-unit (table-set! names n (full-name n)) (table-delete! names n))) defined)
     names))
 
-(define (resolve-names items names defined)
+(define (resolve-names items names defined where)      ; where: for error messages
   (let ((items (replace-globals items names)) (units (used-units)))
     (if (> (table-count private-names) 0)
         (let ((ours (make-table)))
           (define (walk x)
             (when (pair? x)
-              (if (and (memq (car x) '(global set-global!)) (not (table-ref ours (cadr x) #f))) (check-private-name (cadr x)))
+              (if (and (memq (car x) '(global set-global!)) (not (table-ref ours (cadr x) #f))) (check-private-name (cadr x) where))
               (for-each-core walk x)))
           (for-each (lambda (n) (table-set! ours n #t)) defined)
           (for-each (lambda (i) (walk (if (eq? (car i) 'define) (caddr i) i))) items)))
@@ -221,7 +223,7 @@
      (lambda (n)
        (let ((unit (find (lambda (u) (any (lambda (i) (and (eq? (car i) 'define) (eq? (cadr i) n))) (unit-items u))) units)))
          (if (and unit (not (memq n (assigned-names (unit-items unit)))))
-             (error (string-append path-being-read ": cannot assign to a variable of a module that never does so itself:") n))))
+             (error (string-append where ": cannot assign to a variable of a module that never does so itself:") n))))
      (assigned-names items))
     items))
 
@@ -235,11 +237,13 @@
     names))
 
 (define (finish-unit path items)
+  (if (not (equal? (read-from-string (symbol->string this-unit)) (list this-unit)))
+      (error (string-append path ": the name of this file is not a symbol; choose one with (module-name name) at the start")))
   (if (not exported-names)
       (error (string-append path " is not a module, as it has no (export name ...): include it instead")))
   (let* ((defined (defined-names items)) (names (resolver defined))
          (macros (map (lambda (m) (cons (car m) (expand (cons 'lambda (cdr m)) '()))) (unique-names program-macros)))
-         (helpers (helpers-of (map cdr macros)))
+         (helpers (helpers-of (map cdr macros) path))
          (ours (append defined (map car macros)))
          (exports (map (lambda (n)
                          (cons n (cond ((memq n ours) (full-name n))
@@ -258,23 +262,23 @@
               (if (and (pair? x) (eq? (car x) 'quote)) (set! found (append found (in-datum (cadr x)))) (for-each-core walk x)))
             (walk x)
             found))
-        (delete-duplicates (append-map in-core (cons (cdr macro) (map cdr (helpers-of (list (cdr macro)))))))))
+        (delete-duplicates (append-map in-core (cons (cdr macro) (map cdr (helpers-of (list (cdr macro)) path)))))))
     (make-unit this-unit path exports
                (map (lambda (full macro) (cons (car full) (cons (cdr full) (private macro)))) (full macros) macros)
-               (full helpers) (resolve-names items names defined) (reverse host-links)
-               (reverse units-used)
-               (list sources (map unit-hash units-used)))))
+               (full helpers) (resolve-names items names defined path) (reverse host-links)
+               (map cdr (reverse units-used)) #f)))
 
 (define (unique-names l)                 ; the first of each name; in reverse
   (fold-left (lambda (acc e) (if (assq (car e) acc) acc (cons e acc))) '() l))
 
 ;; ((name . core form) ...) for the definitions of this module that these core forms need when they run.
-(define (helpers-of forms)
+(define (helpers-of forms where)
   (let ((found '()))
     (define (visit x)
       (when (pair? x)
         (if (memq (car x) '(global set-global!))
             (let ((helper (table-ref macro-helpers (cadr x) #f)))
+              (if (and (not helper) (table-ref imports (cadr x) #f)) (imported-helper (cadr x) where))
               (when (and helper (not (procedure? helper)) (not (assq (cadr x) found)))
                 (let ((core (expand helper '())))
                   (set! found (cons (cons (cadr x) core) found))
@@ -285,12 +289,13 @@
 
 ;; ---- Interfaces ------------------------------------------------------------------------------------
 
-;; What others need to know about the module just optimized, as text. `unit' has all of its items.
+;; What others need to know about the module just optimized, as text. `unit' has all of
+;; its items; it is still the one being compiled.
 (define (interface-text unit)
   (let ((port (open-output-string)))
     (define (line x) (write x port) (newline port))
     (line (list 'module (unit-name unit)))
-    (line (cons 'uses (map (lambda (u) (cons (path-in-module (unit-path u)) (unit-hash u))) (unit-uses unit))))
+    (line (cons 'uses (map (lambda (u) (cons (path-in-module (car u)) (unit-hash (cdr u)))) (reverse units-used))))
     (line (cons 'exports (unit-exports unit)))
     (line (cons 'links (unit-links unit)))
     (for-each (lambda (m) (line (append (list 'macro (car m) (core->datum (cadr m))) (cddr m)))) (unit-macros unit))

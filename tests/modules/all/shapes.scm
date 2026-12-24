@@ -1,0 +1,5 @@
+(export area make-square square? square-side set-square-side! shapes-made norm)
+(include "shapes-parts.scm")
+(define shapes-made (list "square"))
+(define (norm x y) (flsqrt (+ 0. (* x x) (* y y))))
+(print "shapes starts")

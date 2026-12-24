@@ -3,5 +3,6 @@
 *.o
 *.tmp
 /.claude/
+.tower/
 *.o1
 __pycache__/

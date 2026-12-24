@@ -147,7 +147,7 @@
         (let* ((distinct (remove-shadowed variables)) (vars (map (lambda (v) (new-var (car v))) distinct))
                (body (expand x (map (lambda (v var) (cons (car v) var)) distinct vars))))
           (load-host-code!)
-          (apply (eval-core (list 'lambda #f vars #f (car (resolve-names (list body) imports '())) #f)) (map cdr distinct))))))
+          (apply (eval-core (list 'lambda #f vars #f (car (resolve-names (list body) imports '() source-file)) #f)) (map cdr distinct))))))
 (define (remove-shadowed l)
   (cond ((null? l) '()) (else (cons (car l) (remove-shadowed (filter (lambda (v) (not (eq? (car v) (caar l)))) (cdr l)))))))
 
@@ -155,7 +155,7 @@
   (load-modules!)
   (load-host-code!)
   (for-each (lambda (n) (table-delete! imports n)) (defined-names l))      ; what is defined here wins
-  (fold-left (lambda (value item) (evaluate-item item)) (void) (resolve-names l imports (defined-names l))))
+  (fold-left (lambda (value item) (evaluate-item item)) (void) (resolve-names l imports (defined-names l) source-file)))
 
 ;; Those that (use "file") has found since the last time.
 (define (load-modules!)
@@ -180,8 +180,10 @@
 (define definitions '())
 (define (remember-definition! name e)
   (let ((old (assq name definitions)))
-    (if (or (and old (caddr old)) (any (lambda (u) (string-prefix? (string-append (symbol-name (unit-name u)) "#") (symbol-name name))) (used-units)))
-        (print "note: other compiled procedures may still use the old " name "; ,compile again to update them"))
+    (cond ((any (lambda (u) (string-prefix? (string-append (symbol-name (unit-name u)) "#") (symbol-name name))) (used-units))
+           (print "note: procedures of modules may still use the old " name "; change the file and (use) it again to update them"))
+          ((and old (caddr old))
+           (print "note: other compiled procedures may still use the old " name "; ,compile again to update them")))
     (set! definitions (filter (lambda (d) (not (eq? (car d) name))) definitions))
     (if (lambda-form? e) (set! definitions (cons (list name e #f) definitions)))))
 
