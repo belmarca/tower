@@ -52,6 +52,7 @@ struct processor {
     word thread;                /* the running green thread */
     int  id;
     int  preempt;               /* set by the ticker: let another thread run */
+    int  leaving;               /* `thread` may already be running elsewhere: see rt_suspend */
 };
 
 

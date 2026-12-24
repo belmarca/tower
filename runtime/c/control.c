@@ -29,9 +29,9 @@ SEGMENT(rt_retry)
     SAVE_REGISTERS();
     enter_runtime(&vm, words);
     LOAD_REGISTERS();
-    if (vm.preempt && vm.thread != FALSE) {                 /* our time is over */
-        vm.preempt = 0;
-        FORWARD(rt_yield);
+    if (__atomic_load_n(&vm.preempt, __ATOMIC_RELAXED) && vm.thread != FALSE && !vm.leaving) {
+        __atomic_store_n(&vm.preempt, 0, __ATOMIC_RELAXED);
+        FORWARD(rt_yield);                                  /* our time is over */
     }
     RETURN(VOID);
 }
@@ -191,6 +191,7 @@ SEGMENT(rt_continue)
     push_underflow(&vm, k, 0);
     sp = vm.sp;
     vm.dynamic = OBJECT_FIELD(k, 1);
+    vm.leaving = 0;
     RETURN(a1);
 }
 

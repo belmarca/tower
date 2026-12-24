@@ -226,14 +226,14 @@ static word next_thread(struct processor *P)
         __atomic_store_n(&idle, idle + 1, __ATOMIC_RELAXED);
         __atomic_thread_fence(__ATOMIC_SEQ_CST);
         int deadlock = 0, found = __atomic_load_n(&overflow_count, __ATOMIC_ACQUIRE) > 0;
-        for (int i = 0; i < processor_count && !found; i++)
+        for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE) && !found; i++)
             found = __atomic_load_n(&queues[i].head, __ATOMIC_ACQUIRE) != __atomic_load_n(&queues[i].tail, __ATOMIC_ACQUIRE);
         if (!found) {
             if (sleeper_count) {
                 word when = sleepers[0].when;
                 struct timespec t = { when / 1000000000, when % 1000000000 };
                 pthread_cond_timedwait(&work, &idle_lock, &t);
-            } else if (idle == processor_count)
+            } else if (idle == __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE))
                 deadlock = 1;
             else
                 pthread_cond_wait(&work, &idle_lock);
@@ -292,7 +292,7 @@ static void visit_threads(void (*visit)(word *))
 static int cores(void)
 {
     char *s = getenv("TOWER_CORES");
-    long n = s ? strtol(s, NULL, 10) : sysconf(_SC_NPROCESSORS_ONLN);
+    long n = s && *s ? strtol(s, NULL, 10) : sysconf(_SC_NPROCESSORS_ONLN);
     return n < 1 ? 1 : n > MAX_PROCESSORS ? MAX_PROCESSORS : (int)n;
 }
 
@@ -322,6 +322,7 @@ SEGMENT(rt_schedule)
 {
     sp = vm.high;
     vm.thread = FALSE;
+    vm.leaving = 0;
     vm.dynamic = NIL;
     SAVE_REGISTERS();
     word thread = next_thread(&vm);
@@ -346,12 +347,28 @@ SEGMENT(rt_schedule)
 /* What a new thread returns to. */
 SEGMENT(rt_schedule_again) { FORWARD(rt_schedule); }
 
-/* (%suspend f) */
+/*
+** (%suspend f)
+**
+** As soon as f has shown the thread to others, one of them may run it, while we
+** are still on our way to %schedule. If our time slice ended just then, we would
+** put the thread in our queue, and it would run twice. So as long as we are
+** `leaving`, we are not interrupted.
+*/
+SEGMENT(rt_stay)                                        /* f returned */
+{
+    vm.leaving = 0;
+    POP_FRAME(0);
+    RETURN(a1);
+}
+
 SEGMENT(rt_suspend)
 {
     size_t n = vm.high - sp;
     if (n + 2 < LARGE_WORDS) POLL_MORE(rt_suspend, 1, n + 8); else POLL(rt_suspend, 1);
     STORE(THREAD_RESUME(vm.thread), capture(&sp, &hp));
+    vm.leaving = 1;
+    FRAME(0, rt_stay);
     ARGC(1);
     JUMP1(CODE_OF(a1), a1, vm.thread);
 }
