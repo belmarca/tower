@@ -2,7 +2,7 @@
 
 (include "../lib/check.scm")
 
-(host-declare (c "#include <fcntl.h>" "#include <stdatomic.h>" "#include <string.h>" "#include <unistd.h>"))
+(host-declare (c "#include <fcntl.h>" "#include <stdatomic.h>" "#include <string.h>" "#include <sys/timerfd.h>" "#include <unistd.h>"))
 
 (define (churn n) (if (> n 0) (begin (make-string 1000 n) (churn (- n 1)))))
 (define (times n f) (if (> n 0) (begin (f n) (times (- n 1) f))))
@@ -95,5 +95,23 @@
 (sleep .05)
 (set! napping #f)
 (check (length (map thread-join nappers)) (* 2 (%core-count)))
+
+;; Threads that compute all the time leave some to those that wait for files: with
+;; as many of them as this, 50 waits once took 64 time slices each, over 16 seconds.
+(define-host (make-timer) int
+  (c "int fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC);"
+     "struct itimerspec ms = { { 0, 1000000 }, { 0, 1000000 } };"
+     "timerfd_settime(fd, 0, &ms, NULL);"
+     "return fd;"))
+(define computing #t)
+(define computers
+  (map (lambda (i) (spawn (lambda () (let loop () (if computing (loop)))))) (iota (* 2 (%core-count)))))
+(define start (%clock))
+(let ((fd (make-timer)) (b (make-string 8 0)))
+  (times 50 (lambda (i) (wait-for-input fd) (read-some fd b)))
+  (close-it fd))
+(check (< (- (%clock) start) 8000000000) #t)
+(set! computing #f)
+(for-each thread-join computers)
 
 (finish)

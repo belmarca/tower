@@ -281,12 +281,25 @@ static word take_ready(struct processor *P)
     return h->thread;
 }
 
-/* What P can run without asking others. Our queue may never be empty, so now and then something else goes first. */
+/*
+** What P can run without asking others. Our queue may never be empty, so now and
+** then something else goes first. Most turns are short, and then the overflow,
+** which has a lock, can wait for 64 of them. But if threads compute, each turn is
+** a whole time slice, and those that poll.c woke up are in the overflow: we look
+** there sooner, and take as many as we have room for.
+*/
 static word own_thread(struct processor *P)
 {
     wake_sleepers(P);
     unsigned turn = P->turn++;
-    word thread = turn % 2 ? take_ready(P) : turn % 64 ? 0 : take_overflow(P, 0);
+    word thread = 0;
+    if (turn % 2) thread = take_ready(P);
+    else if (turn % (P->interrupted ? 4 : 64) == 0) {
+        struct queue *q = &queues[P->id];
+        size_t used = q->tail - __atomic_load_n(&q->head, __ATOMIC_ACQUIRE);        /* others only take from it */
+        thread = take_overflow(P, (QUEUE_SIZE - used) / 2);
+    }
+    P->interrupted = 0;
     if (!thread) thread = take(&queues[P->id]);
     if (!thread) thread = take_overflow(P, QUEUE_SIZE / 2);
     return thread ? thread : take_ready(P);

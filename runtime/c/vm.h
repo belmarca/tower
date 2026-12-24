@@ -60,6 +60,7 @@ struct processor {
     struct host_call *ready;    /* among them, those that can go on; others add to this list */
     struct host_call *ready_first;      /* the same, oldest first; our own */
     unsigned turn;              /* counts threads run, to look everywhere from time to time: see own_thread */
+    int  interrupted;           /* the last thread did not stop by itself: it used all of its time */
     struct c_stack *idle_stacks;
 #ifdef CHECK_HEAP
     word untouched;             /* see CHECK_SPACE */

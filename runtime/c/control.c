@@ -31,6 +31,7 @@ SEGMENT(rt_retry)
     LOAD_REGISTERS();
     if (__atomic_load_n(&vm.preempt, __ATOMIC_RELAXED) && vm.thread != FALSE && !vm.leaving && !CURRENT_LEVEL) {
         __atomic_store_n(&vm.preempt, 0, __ATOMIC_RELAXED);
+        vm.interrupted = 1;
         JUMP0(rt_yield, NOTHING);                           /* our time is over; `self` may have moved */
     }
     RETURN(VOID);
