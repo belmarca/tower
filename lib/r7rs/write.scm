@@ -7,12 +7,16 @@
 (define (r7:write x . p) (%write-datum x (%output p #t 'write) #t))
 (define (r7:display x . p) (%write-datum x (%output p #t 'display) #f))
 (define (r7:write-shared x . p)
-  (let ((port (%output p #t 'write-shared))) (%print-datum x port #t (%find-labels x #t)) (%done port)))
+  (%write-labelled x (%output p #t 'write-shared) #t (%find-labels x #t)))
 (define (r7:write-simple x . p)
-  (let ((port (%output p #t 'write-simple))) (%print-datum x port #t #f) (%done port)))
+  (%write-labelled x (%output p #t 'write-simple) #t #f))
 
 (define (%write-datum x port slashify?)
-  (%print-datum x port slashify? (if (> (%steps-left x 10000) 0) #f (%find-labels x #f)))
+  (%write-labelled x port slashify? (if (> (%steps-left x 10000) 0) #f (%find-labels x #f))))
+
+(define (%write-labelled x port slashify? labels)
+  (%claim (list port))
+  (%print-datum x port slashify? labels)
   (%done port))
 
 ;;; ---------------------------------------------------------------- Labels

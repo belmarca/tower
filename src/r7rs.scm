@@ -786,8 +786,11 @@
 
 ;; The global variables of library (a b) are named (a b)x. No symbol of the core
 ;; contains a parenthesis.
+;; The start of the names of a library's globals. A program with `eval` sets
+;; `instance`, so that libraries loaded then do not touch those compiled into it.
+(define instance "")
 (define (library-prefix name)
-  (string-append "(" (string-join (map (lambda (x) (if (symbol? x) (symbol-name x) (number->string x))) name) " ") ")"))
+  (string-append instance "(" (string-join (map (lambda (x) (if (symbol? x) (symbol-name x) (number->string x))) name) " ") ")"))
 
 ;; An import set -> ((name . meaning) ...)
 (define (import-set x)

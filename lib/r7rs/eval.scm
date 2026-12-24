@@ -9,6 +9,7 @@
 (include "../../src/r7rs-syntax.scm")
 (include "../../src/r7rs.scm")
 
+(set! instance "eval:")
 (define %environments 0)
 
 ;; The import sets are those of an import declaration.

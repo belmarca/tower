@@ -6,10 +6,8 @@
 #
 # -v shows the known deviations. JOBS programs run at a time (4).
 #
-# To check the tests themselves, run them with others. Not everything works there,
-# and what does not must be judged by the report. Gambit agrees with all but a few
-# of the expected values, Guile likewise; both reject some programs as a whole
-# because of one form (docs/R7RS.md tells which).
+# To check the tests themselves, run them with others. Not everything works there:
+# some reject a whole program because of one form. docs/R7RS.md tells how they compare.
 #
 #     tests/r7rs/run.sh -w "guile --r7rs --no-auto-compile -x .sld -L tests/r7rs"
 #     tests/r7rs/run.sh -w "gsi -:r7rs,search=tests/r7rs"
@@ -38,6 +36,7 @@ elif [ -n "$with" ]; then
     timeout 60 $with "\$1" "$tmp" </dev/null || echo "status \$?"
 else
     OPT=\${OPT:--O1} timeout 300 "$root/bin/tower" "\$1" -o "$tmp/\$section" &&
+    cd "$here" &&                       # where eval finds libraries
     TOWER_TEST=yes timeout 60 "$tmp/\$section" "$tmp" </dev/null || echo "status \$?"
 fi
 END

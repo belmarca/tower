@@ -45,6 +45,11 @@
          (eval '(let-syntax ((m (syntax-rules () ((_ x) (syntax-error "bad argument" x))))) (m 1)) env))
        => #t)
 
+;; A library in a file, loaded at run time, is not the instance we have imported
+(import (prefix (libraries counter) counter:))
+(counter:next!)
+(check (let ((e (environment '(scheme base) '(libraries counter)))) (list (eval '(begin (next!) (next!)) e) (counter:value))) => '(2 1))
+
 ;; load
 (define path (string-append (list-ref (command-line) 1) "/loaded.scm"))
 (call-with-output-file path
