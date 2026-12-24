@@ -111,3 +111,4 @@ Newest entries at the bottom. Times are local (EST).
 - 11:08 START checking lead + introspection (eeadfc3) + modules (b643a21) in advance
 - 11:16 MERGED introspection (eeadfc3: complete backtraces of interpreted code, trace, advice, breakpoints at procedures and lines, stepping, profiles by line and for flame graphs) and modules (b643a21: figures: -s costs 2% of speed). Checked in advance, everything passes; tried by hand with modules.
 - 11:27 DEAD END (small) checking the thread fixes (616d940): an error while a thread is ending skips the outer clean-ups of dynamic-wind in R7RS threads; back to its author. EXPERIMENT memory-limit: running out of memory as an ordinary error, never more than half of the machine's memory.
+- 11:35 DONE modules (459e409, figures). START again generations and low-level. memory-limit (9e01099) is ready for the check. Checking lead + thread fixes (2976af8) + fuzzer (b8dfb8c)
