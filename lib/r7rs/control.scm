@@ -97,10 +97,8 @@
 ;; What happens to an exception that nobody handles.
 (define (r7:uncaught x)
   (set! %uncaught (lambda (x) (%exit 70)))    ; if reporting fails too
-  (flush-output stdout)
-  (r7:report x)
-  (show-frames (filter (lambda (f) (not (%frame-from? f '("lib/control.scm")))) (call/cc error-frames)) stderr)
-  (%exit 70))
+  (let ((frames (filter (lambda (f) (not (%frame-from? f '("lib/control.scm")))) (call/cc error-frames))))
+    (%end-with-error (lambda () (r7:report x) (show-frames frames stderr)))))
 
 (define (r7:report x) (write-string (string-append "error: " (%exception->string x) "\n") stderr))
 

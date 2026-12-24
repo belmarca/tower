@@ -115,7 +115,7 @@
 ;; they are. It shares our input and output. Returns its status: 0 means success; if a
 ;; signal has ended it, 128 + the signal.
 (define (run-program program . arguments)
-  (%finish (%start (cons program arguments) #f 'run-program)))
+  (%finish-program (%start (cons program arguments) #f 'run-program)))
 
 ;; The same, but returns (status output).
 (define (program-output program . arguments)
@@ -123,7 +123,7 @@
          (port (%make-input program (caddr started) (make-string 4096 0) 0))
          (output (read-all port)))
     (close-port port)
-    (list (%finish started) output)))
+    (list (%finish-program started) output)))
 
 ;; Returns a list: the process, a file descriptor that can be read when it has ended, and
 ;; if output?, one for what it writes.
@@ -133,7 +133,7 @@
   (%checked (%start-program words output?) "cannot run program:" (car words)))
 
 ;; Only when it has ended do we make the system wait for it, so other threads can go on.
-(define (%finish started)
+(define (%finish-program started)
   (let ((ended (cadr started)))
     (if (and (%thread) (>= ended 0)) (wait-for-input ended))
     (let ((status (%wait-for-program (car started))))

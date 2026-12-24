@@ -86,11 +86,19 @@
 ;; What to do with a condition that no handler takes. A program can replace it,
 ;; say to enter a debugger: the stack is still that of the error.
 (define (%uncaught c)
-  ;; Should reporting fail too, leave without another attempt.
+  ;; Should something fail that is not in a `try', leave without another attempt.
   (set! %uncaught (lambda (c) (%exit 70)))
-  (try (lambda () (flush-output stdout)) (lambda (c) #f))
-  (%report-error "error: " c (%whole-stack c (call/cc error-frames)))
-  (%flush-files (lambda (port) (try (lambda () (flush-output port)) (lambda (c) (%report-error "error: " c '())))))
+  (let ((frames (%whole-stack c (call/cc error-frames))))
+    (%end-with-error (lambda () (%report-error "error: " c frames)))))
+
+;; Files are to be complete, even if nobody can read the report.
+(define (%end-with-error report)
+  (define (attempt f) (try f (lambda (c) #f)))
+  (attempt (lambda () (flush-output stdout)))
+  (attempt report)
+  (%flush-files (lambda (port)
+                  (try (lambda () (flush-output port))
+                       (lambda (c) (attempt (lambda () (%report-error "error: " c '())))))))
   (%exit 70))
 
 ;; In one piece, as other threads may be doing the same. What fails is left out.

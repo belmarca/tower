@@ -120,7 +120,10 @@
   (set! globals (make-table))
   (set! global-variables (make-table))
   (set! bound-globals (make-table))
-  (for-each (lambda (n) (table-set! bound-globals n #t)) (defined-names library)))
+  (for-each (lambda (n)                  ; two files with procedures of their own, but one name
+              (if (table-has? bound-globals n) (error "the library defines this twice:" n))
+              (table-set! bound-globals n #t))
+            (defined-names library)))
 
 ;; (name . label) for those of the names whose value is a known procedure.
 (define (static-procedures names)

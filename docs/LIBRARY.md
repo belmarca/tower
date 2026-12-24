@@ -223,7 +223,7 @@ byte up to `ff`, and from `100` on the UTF-8 encoding of a character.
 `file-type`, `file-size` and `file-time` are `#f` if there is no such file. Symbolic links are followed.
 
 All that the system refuses is an error of kind `file`, which says what, where and why; so do the procedures that open,
-read and write files. Its irritants are the path, and a list of one symbol, the reason:
+read and write files. Its irritants are the path, and the reason as a list of words, which are symbols:
 
     > (rename-file "a" "b")
     error: cannot rename file: "a" (No such file or directory)
