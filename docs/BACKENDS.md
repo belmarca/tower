@@ -34,8 +34,9 @@ The contract for primitives, in particular what each does with wrong arguments (
 `%trap`), is in [LANGUAGE.md](LANGUAGE.md). The tests in `tests/lib` check it.
 
 **3. Low-level procedures** ([LOWLEVEL.md](LOWLEVEL.md)), some thirty operations on words and memory. The C target
-needs 150 lines for them. A target without words in memory leaves them out and provides `string=?`, `string-hash` and
-`string-copy!` itself, as the seed does, in place of `lib/low.scm`.
+needs 150 lines for them. A target without words in memory leaves them out and provides `string=?`, `string-hash`,
+`string-copy!` and `%find-byte` itself, as the seed does, in place of `lib/low.scm`; for R7RS programs also `%utf8->chars`
+and `%chars->utf8`, in place of `lib/r7rs/utf-8.scm`.
 
 **4. A driver**: `bin/tower` knows how to turn the output into something that runs; `src/run.scm`
 does it for modules. The interfaces of modules contain nothing about the target.

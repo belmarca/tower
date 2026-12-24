@@ -104,6 +104,8 @@ primitives written in the language itself, see [LOWLEVEL.md](LOWLEVEL.md)):
 
     string=? (a b)         string-hash (s) see below
     string-copy! (dst dst-start src src-start count)    memmove semantics, bounds checked
+    %find-byte (s byte start end)    position of the first such byte from start up to end, or #f;
+                                     0 <= start and end <= length, but end may be before start
 
 **Runtime procedures** (level B: in C):
 
