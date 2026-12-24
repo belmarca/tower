@@ -44,6 +44,11 @@ grep -q 'PARTS=1 ' "$tmp/parts.c" && fail "parts.scm is compiled in one part"
 example() { timeout 60 "$root/bin/tower" "$root/examples/$1.scm" -o "$tmp/$1" >"$tmp/out" 2>&1; }
 example sort && printf 'pear\nfig\napple\n' | "$tmp/sort" | tr '\n' ' ' >"$tmp/out" && grep -q '^apple fig pear $' "$tmp/out" || fail "sort.scm"
 example http || fail "http.scm"
+if command -v python3 >/dev/null; then
+    "$tmp/http" 0 1 >"$tmp/address" 2>&1 & server=$!
+    timeout 60 python3 "$here/http-clients.py" "$tmp/address" >"$tmp/out" 2>&1 || fail "http.scm, clients"
+    kill $server
+fi
 if [ -f /usr/include/zlib.h ]; then
     example gzip && "$tmp/gzip" <"$here/types.scm" | gunzip | cmp - "$here/types.scm" >"$tmp/out" 2>&1 || fail "gzip.scm"
 fi
