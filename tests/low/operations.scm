@@ -165,6 +165,17 @@
     (else (if (and (> (fixnum->word n) 10) (not (= (fixnum->word n) 12))) '(large) #\?))))
 (check 'classify (map classify '(0 2 -1 5 12 13)) '(small small "negative" #\? #\? (large)))
 
+;; In direct functions (docs/DIRECT.md). They start a segment again if a double needs a box;
+;; then the effect must not happen twice.
+(define counter (make-string 1 0))
+(define-primitive (count-up! (s value)) double
+  (let ((p (string-object-bytes s))) (store-byte! p (+ (load-byte p) 1)) 1e300))
+(define (leaves n) (if (= n 0) (count-up! counter) (begin (leaves (- n 1)) (leaves (- n 1)))))
+(check 'leaves (list (leaves 6) (byte-ref counter 0)) '(1e300 64))
+(define-primitive (next-word (n value)) value (word->fixnum (+ (fixnum->word n) 1)))
+(define (count-leaves n) (if (= n 0) (next-word n) (+ (count-leaves (- n 1)) (count-leaves (- n 1)))))
+(check 'count-leaves (count-leaves 15) 32768)
+
 ;; ---- The strings of the library
 
 (define (slow-equal? a b)

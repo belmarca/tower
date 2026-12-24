@@ -23,6 +23,15 @@ int    rt_is_number(word w)            { return IS_NUMBER(w); }
 int    rt_both_numbers(word a, word b) { return IS_NUMBER(a) && IS_NUMBER(b); }
 struct doubles rt_to_doubles(word a, word b) { return (struct doubles){ number_value(a), number_value(b) }; }
 
+/* a / b, or STOPPED if it is an error or the result needs a box. */
+word rt_divide(word a, word b)
+{
+    if (!rt_both_numbers(a, b) || (IS_FIXNUM(a) && b == FIX(0)) || (a == FIX(FIX_MIN) && b == FIX(-1))) return STOPPED;
+    if (IS_FIXNUM(a) && IS_FIXNUM(b) && (sword)a % (sword)b == 0) return FIX((sword)a / (sword)b);
+    word w = flonum_encode(number_value(a) / number_value(b));
+    return IS_FLONUM_WORD(w) ? w : STOPPED;
+}
+
 
 /* ---- Vectors and strings ------------------------------------------------------------ */
 

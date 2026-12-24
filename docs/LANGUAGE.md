@@ -92,9 +92,9 @@ fixnums by zero is an error, and so is `(/ -1152921504606846976 -1)`, an overflo
 
 n-ary use: `(+ a b c)`, `(- a)`, `(< a b c)`, `(bitwise-or a b c)`, etc. are
 accepted *in operator position*; the expander rewrites them to nested binary
-operations. The seed must accept them too. As first-class values `+ - * = <
-> <= >=` are variadic procedures (defined in the library as `(define (+ . xs)
-...)`-style wrappers by the compiler, natively in the seed).
+operations. The seed must accept them too. As first-class values `+ - * = < > <= >=`
+are variadic procedures (the compiler adds wrappers like `(define (+ . xs)
+...)` to the library, in the seed they are native).
 
 **Procedures on strings** (in C in the seed; in the compiled system in `lib/low.scm`, on top of
 primitives written in the language itself, see [LOWLEVEL.md](LOWLEVEL.md)):
