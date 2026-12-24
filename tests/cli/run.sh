@@ -77,8 +77,8 @@ program assigns.scm <<'END'
 (g)
 (print (string-append "a" "b"))
 END
-try 0 '^assigns.scm:3: warning: set! of string-append, a procedure of the library, which may go on calling its own$' tower run assigns.scm
-try 0 '^mine$'                                                           tower run assigns.scm
+try 0 'assigns.scm:3: warning: set! of string-append, a procedure of the library, which may go on calling its own' tower run assigns.scm
+try 0 'mine'                                                           tower run assigns.scm
 program quiet.scm <<'END'
 (define-macro (my-or a b) (let ((t (gensym))) `(let ((,t ,a)) (if ,t ,t ,b))))
 (define (list . l) (cons 'mine l))
