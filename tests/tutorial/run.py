@@ -133,10 +133,12 @@ def same(expected, seen):
 
 def main():
     show = sys.argv[1:] == ["--show"]
+    os.environ["TOWER_MEMORY"] = "1000"             # section 4 uses it all
     environment = dict(os.environ, PATH=f"{ROOT}/bin:{os.environ['PATH']}")
     environment["TOWER"] = str(ROOT)
     os.environ["PATH"] = environment["PATH"]
-    repl = f"{ROOT}/build/tower-compiler --library {ROOT}/lib/ --repl"     # without rlwrap
+    repls = {"": f"{ROOT}/build/tower-compiler --library {ROOT}/lib/ --repl",      # without rlwrap
+             "tower --r7rs": f"{ROOT}/build/tower-r7rs --library {ROOT}/lib/ --repl"}
     directory = tempfile.mkdtemp()
     session, blocks, failures, skip = None, 0, 0, False
     text = TEXT.read_text().split("\n")
@@ -166,7 +168,7 @@ def main():
                 if argument and session:
                     raise SystemExit(f"line {start}: the session before has not ended")
                 if not session:
-                    session = Session(argument or repl, directory)
+                    session = Session(repls.get(argument, argument), directory)
                 seen = run_session(session, lines)
                 if session.ended:
                     session.close()

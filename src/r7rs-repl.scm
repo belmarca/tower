@@ -1,0 +1,116 @@
+;; The REPL and the debugger for R7RS programs: src/repl.scm with other procedures
+;; for what depends on the language. What is typed is expanded by src/r7rs.scm, in the
+;; environment of the program: with its imports, macros and definitions.
+
+;; The front end serves two masters. For the program's `eval' it knows only the standard
+;; libraries (see `provide-eval'); for us, also those that the program has loaded. This is our
+;; side: ((exports loading library-root instance) . module), where module is the program's top level.
+(define our-world #f)
+
+(define (in-our-world thunk)
+  (define (world) (list library-exports loading library-root instance))
+  (define (enter! w)
+    (set! library-exports (car w)) (set! loading (cadr w)) (set! library-root (caddr w)) (set! instance (cadddr w)))
+  (%expanding
+   (lambda ()
+     (let ((theirs (world)))
+       (define (leave!) (set-car! our-world (world)) (enter! theirs))
+       (enter! (car our-world))
+       (let ((result (try thunk (lambda (c) (leave!) (r7:raise c)))))
+         (leave!)
+         result)))))
+
+;; ---- Read, evaluate, print --------------------------------------------------------------------
+
+(define typed-forms                      ; its port is also that of (current-input-port)
+  (make-reader stdin (lambda (pair line) (identity-set! source-places pair (cons "typed" line))) #f '()))
+(set! read-with-lines (lambda (port) (%read-next typed-forms)))
+
+(set! evaluate
+  (lambda (x variables)
+    (if (or (null? variables) (top-level-form? x))
+        (evaluate-items (in-our-world (lambda () (expand-with-libraries (list x) (cdr our-world)))))
+        (let* ((distinct (remove-shadowed variables)) (vars (variables-for (map car distinct)))
+               (scope (make-scope (map (lambda (v var) (cons (car v) var)) distinct vars) (cdr our-world)))
+               (body (in-our-world (lambda () (expand-r7rs x scope)))))
+          (eval-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) body))))))
+
+(define (top-level-form? x)
+  (and (pair? x) (memq (car x) '(begin define define-values define-record-type define-syntax import define-library include)) #t))
+
+(set! load-file
+  (lambda (path)
+    (let ((path (if (text? path) (text->utf8 path) path)) (saved source-file))
+      (set! source-file path)
+      (for-each (lambda (x) (evaluate x '())) (read-source-file path #f))
+      (set! source-file saved))))
+
+(set! show
+  (lambda (v)
+    (for-each (lambda (v)
+                (when (not (void? v))
+                  ;; Labels for cycles; but not all of what is large
+                  (%write-datum (if (or (> (%steps-left v 1000) 0) (%find-labels v #f)) v (%shortened v 20 200)) stdout #t)
+                  (newline)))
+              (%values->list v))))
+
+(set! expand-once
+  (lambda (x)
+    (let ((meaning (and (pair? x) (identifier? (car x)) (lookup (car x) (cdr our-world)))))
+      (if (macro? meaning) (strip (in-our-world (lambda () ((macro-transformer meaning) x (cdr our-world))))) x))))
+
+(set! show-source (lambda (x) (pretty-print (core-source x) stdout)))
+
+;; Typed as f, it is main:f in the core, or something imported.
+(set! meaning
+  (lambda (name)
+    (let ((m (lookup name (cdr our-world))))
+      (if (and (pair? m) (eq? (car m) 'global)) (cdr m) (module-global name (cdr our-world))))))
+(set! compile-definitions (lambda (program) (compile-module (r7rs-library (expand-library)) program)))
+
+;; ---- Errors --------------------------------------------------------------------------------------
+
+(set! error-message %exception->string)
+
+;; `raise' and `error' do not return in R7RS; but they do if ,return says so.
+(set! returning (lambda (c) (set! %returned c)))
+
+;; Leaving what has failed also leaves its calls to dynamic-wind.
+(set! leaving
+  (lambda (leave)
+    (let ((outside (%winds)))
+      (lambda (x) (%rewind! (%winds) outside) (leave x)))))
+
+(set! program-frames
+  (let ((core-frames program-frames))
+    (lambda (l ours)
+      (filter (lambda (f) (not (%frame-from? f '("lib/control.scm" "src/r7rs.scm")))) (core-frames l ours)))))
+
+;; The front end does not mark lines, so ,step only stops at calls: of all that the program
+;; and its libraries define, or that was typed.
+(define program-names '())
+(set! steppable-names
+  (lambda ()
+    (filter (lambda (n) (and (symbol-bound? n) (procedure? (symbol-value n))))
+            (delete-duplicates (append program-names (map car definitions))))))
+
+;; ---- Starting -------------------------------------------------------------------------------------
+
+(define (debug-r7rs run)
+  (let ((debug (debugger run)))
+    (lambda (path arguments)
+      (set! keep-source? #t)
+      (set! note-program!
+        (lambda (module items)
+          (set! program-names (defined-names items))
+          (set! our-world (cons (list library-exports loading library-root instance) module))))
+      (debug path arguments))))
+
+(define (r7rs-repl files)
+  (let ((module (new-module "main:" #f)))
+    (import! (map car r7rs-libraries) module)
+    (set! keep-source? #t)
+    (set! our-world (cons (list library-exports '() "" "") module))
+    (provide-eval)
+    (set! %interaction-environment module)
+    (repl files)))

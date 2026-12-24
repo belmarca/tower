@@ -16,7 +16,7 @@
 #                                   -b prog.scm:12 to stop there, -t name to show all calls
 #     tower profile prog.scm arg... the same, and show where the time goes, by procedure and
 #                                   line; with -o file: write stacks, for flame graphs
-#     tower                         read, evaluate, print
+#     tower                         read, evaluate, print; tower --r7rs: the same for R7RS
 #
 # Options for the C compiler, for programs using host code (docs/HOST.md), are
 # passed on: -lNAME -LDIR -IDIR -DNAME, and files *.o *.a *.so. A program can also
@@ -76,8 +76,9 @@ while [ $# -gt 0 ]; do
     shift
 done
 if [ -z "$input" ]; then
-    [ -z "$output$only_c$debug$link$define$r7rs$separate" ] || fail "which program? (tower --help shows how to use this command)"
+    [ -z "$output$only_c$debug$link$define$separate" ] || fail "which program? (tower --help shows how to use this command)"
     check_built
+    [ -z "$r7rs" ] || compiler=$root/build/tower-r7rs
     edit=                               # line editing and history, if we can
     [ -t 0 ] && command -v rlwrap >/dev/null && edit="rlwrap -C tower"
     exec $edit "$compiler" --library "$root/lib/" --repl

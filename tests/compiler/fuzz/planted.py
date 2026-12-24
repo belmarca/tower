@@ -6,8 +6,8 @@
     planted.py --list           what they are
 
 Each is planted in a scratch copy of the working tree, in build/planted/, whose
-compiler is then built by the good one, and fuzzed in mode gc until something
-shows: 30 programs, 90 more, then 360 more. A bug that is not caught means that
+compiler is then built by the good one, and fuzzed, mostly in mode gc, until
+something shows: 30 programs, 90 more, then 360 more. A bug that is not caught means that
 the programs lack something: extend generate.py. After a change of generate.py,
 run this again, and put the results into README.md.
 
@@ -19,7 +19,7 @@ import collections, os, re, shutil, sys
 from fuzz import COMPILER_MEMORY, ROOT
 from limited import run, stop_all_on_signals
 
-BUGS = [    # name, what goes wrong, file, text, its replacement
+BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('parallel-assignment', 'variables of a loop that are exchanged are assigned one after the other', 'src/backend-c.scm',
      '(if clash?\n', '(if #f\n'),
     ('test-facts', 'what a test shows is believed in its other branch too', 'src/improve.scm',
@@ -32,7 +32,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement
      "(done (if fix-op 'fix 'num) (if fix-op (list fix-op a b) s))", "(done 'fix (if fix-op (list fix-op a b) s))"),
     ('closure-cycles', 'closures that contain each other are left incomplete', 'src/lower.scm',
      '((memq (car frees) later)\n', '((and #f (memq (car frees) later))\n'),
-    ('parameter-cells', 'assigned parameters of recursive procedures get no cell', 'src/lower.scm',
+    ('parameter-cells', 'assigned parameters of procedures that are not loops, but call themselves in tail position, get no cell', 'src/lower.scm',
      '(if (assigned? p)\n                         (let ((raw', '(if (and (assigned? p) (not (fn-recursive current-fn)))\n                         (let ((raw'),
     ('lifted-variables', 'assigned variables that a local procedure needs are not passed on', 'src/lower.scm',
      '(for-each (lambda (v) (capture! v f)) (fn-frees g))',
@@ -55,18 +55,29 @@ BUGS = [    # name, what goes wrong, file, text, its replacement
      '(to - from < 32 || TAG_OF(image[to]) != TAG_CODE)', '(to - from < 32)'),
     ('restart-arguments', 'arguments after the third are lost when a procedure waits for a collection', 'runtime/c/control.c',
      '*(i < REGISTER_ARGS ? &r[i] : &vm.more[i - REGISTER_ARGS]) = SAVED(4 + i);', 'if (i < REGISTER_ARGS) r[i] = SAVED(4 + i);'),
+    ('module-names', 'variables of different modules with one name are the same', 'src/modules.scm',
+     '(if this-unit (symbol-append this-unit "#" name) name)', 'name', 'separate'),
+    ('imported-names', 'an imported name wins over the definition of the module itself', 'src/modules.scm',
+     '(if this-unit (table-set! names n (full-name n)) (table-delete! names n))',
+     '(if this-unit (if (not (table-ref names n #f)) (table-set! names n (full-name n))) (table-delete! names n))', 'separate'),
+    ('interface-variables', 'different variables of one name become one, in what other modules inline', 'src/modules.scm',
+     '(number->string (table-count names))', '"0"', 'separate'),
+    ('interface-assigned', 'interfaces give the first value of variables that are assigned', 'src/modules.scm',
+     '(not (global-fixed? g))', '#f', 'separate'),
 ]
 
 
 def plant(bug):
     """A copy of the system with the bug, ready to run. Returns its path, or what happened."""
-    name, _, file, old, new = bug
+    name, _, file, old, new, *_ = bug
     copy = f'{ROOT}/build/planted/{name}'
     shutil.rmtree(copy, ignore_errors=True)
     for part in ('bin', 'lib', 'runtime', 'src', 'tests/compiler/fuzz'):
         shutil.copytree(f'{ROOT}/{part}', f'{copy}/{part}', ignore=shutil.ignore_patterns('__pycache__'))
     os.makedirs(copy + '/build')
     shutil.copy(ROOT + '/build/seed', copy + '/build')
+    with open(copy + '/build/version', 'w') as f:
+        f.write(name + '\n')                    # of the compiler, for its modules
     with open(f'{copy}/{file}') as f:
         source = f.read()
     if source.count(old) != 1:
@@ -76,7 +87,7 @@ def plant(bug):
 
     def command(*c):
         os.chdir(copy)
-        return run(c, 900, COMPILER_MEMORY, env={**os.environ, 'OPT': '-O1', 'JOBS': '2'})
+        return run(c, 900, COMPILER_MEMORY, env={**os.environ, 'OPT': '-O1', 'JOBS': '2', 'LDFLAGS': '-rdynamic'})
     status, out, err = command('build/seed', 'src/main.scm', 'src/main.scm', '--library', 'lib/', '-o', 'build/self.c')
     if status != 0:
         return None, 'caught: the compiler does not compile itself: ' + (out + err).decode('utf-8', 'replace').split('\n')[0][:100]
@@ -88,11 +99,11 @@ def plant(bug):
     return copy, None
 
 
-def hunt(copy):
+def hunt(copy, mode='gc'):
     done = 0
     for count in (30, 90, 360):
         status, out, err = run([copy + '/tests/compiler/fuzz/fuzz.py', '--first', str(done), '--count', str(count), '--batch', '10' if done == 0 else '30',
-                                '--modes', 'gc', '--no-reduce'], 7200, 4 * COMPILER_MEMORY)
+                                '--modes', mode, '--timeout', '10', '--jobs', '2', '--no-reduce'], 7200, 4 * COMPILER_MEMORY)
         done += count
         if status not in (0, 1):
             return f'the fuzzer itself failed: {status}: ' + err.decode('utf-8', 'replace')[-300:]
@@ -121,7 +132,7 @@ def main():
     for bug in BUGS:
         if bug[0] in names:
             copy, result = plant(bug)
-            result = result or hunt(copy)
+            result = result or hunt(copy, *bug[5:])
             missed += not result.startswith('caught')
             print(f'{bug[0]:22}{result}', flush=True)
             os.chdir(ROOT)
