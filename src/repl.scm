@@ -184,28 +184,8 @@
           (set! setters-loaded? #t)
           (set! loaded-host-code (all-host-code))))))
 
-(define compiler-command
-  "${CC:-gcc} -std=gnu23 -O2 $CFLAGS -w -fno-math-errno -shared -fPIC -fno-plt -fvisibility=hidden -ftls-model=initial-exec -DFOR_MODULE")
-
 (define (definitions-to-compile)          ; copies: the compiler changes its input
   (map (lambda (d) (list 'define (car d) (copy-core (cadr d)))) (reverse definitions)))
-
-(define (load-native program)
-  (let* ((directory (symbol->string (%temporary-directory)))
-         (file (string-append directory "/module")) (port (open-output-file (string-append file ".c"))))
-    ;; For the shell: in quotes, and quotes themselves as '\\''
-    (define (quoted s)
-      (string-append "'" (string-append* (map (lambda (c) (if (char=? c #\') "'\\''" (string c))) (string->list s))) "'"))
-    (check-program program)
-    (set! include-source? #t)
-    (generate-c program port #t)
-    (close-output-port port)
-    (let* ((status (%run-command (string-append compiler-command " -I " (quoted (string-append library-directory "../runtime/c"))
-                                                " " (quoted (string-append file ".c")) " -o " (quoted (string-append file ".so"))
-                                                (string-append* (map (lambda (l) (string-append " " l)) (reverse host-links))))))
-           (main (if (= status 0) (%load-module (string-append file ".so")) 'gcc-failed)))
-      (%run-command (string-append "rm -r " (quoted directory)))
-      (if (symbol? main) (error "cannot load native code:" main) (main)))))
 
 ;; ---- Looking at compiled code -------------------------------------------------------------
 

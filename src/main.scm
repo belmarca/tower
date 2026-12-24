@@ -6,6 +6,7 @@
 
 (include "../lib/all.scm")
 (include "../lib/eval.scm")
+(hide-program)                          ; what follows
 (include "prims.scm")
 (include "expand.scm")
 (include "host.scm")
@@ -18,9 +19,9 @@
 (include "backend-c.scm")
 (include "host-c.scm")
 (include "compile.scm")
+(include "run.scm")
 (include "repl.scm")
 (include "driver.scm")
-(include "run.scm")
 
 (define (report c) (write-string (string-append "error: " (condition->string c) "\n") stderr))
 
@@ -30,4 +31,6 @@
   (for-each load-file files)
   (repl))
 
-(main compile-file report start-repl run-program (command-line))
+(main compile-file report start-repl
+      (program-runner compile-program report 'run:command-line (lambda (path arguments) arguments))
+      (command-line))

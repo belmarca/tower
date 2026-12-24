@@ -6,6 +6,7 @@ readable C, built from nothing but a C compiler.
     $ make -j8                    # 2300 lines of C interpret the compiler, which compiles itself
     $ make -j6 check              # all tests
     $ bin/tower                   # read, evaluate, print
+    $ bin/tower run prog.scm      # compile and run, at once
     $ bin/tower prog.scm -o prog  # a native program
 
 - **Bootstraps from source.** `seed/seed.c`, a simple interpreter, runs the compiler
@@ -27,7 +28,7 @@ readable C, built from nothing but a C compiler.
 - **First-class continuations in constant time**, recursion limited by memory only,
   and a parallel garbage collector.
 - **Runs standard Scheme too.** R7RS-small, with hygienic macros and libraries, is a layer
-  on top: `bin/tower --r7rs`.
+  on top ([docs/R7RS.md](docs/R7RS.md)). Programs starting with an `import` are compiled that way.
 
 ## An example
 

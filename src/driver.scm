@@ -15,7 +15,6 @@
 (builtin-macros "lib/macros.scm" "lib/dynamic.scm")
 
 (export-library)
-(hide-program)
 
 (define (usage)
   (write-string "usage: tower program.scm [-o program.c] [--library dir/] [--ir] [--source]\n" stderr)
