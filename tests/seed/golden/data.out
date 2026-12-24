@@ -32,6 +32,7 @@ record? (0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0)
 "ababcd"
 "cdefef"
 "cdefef"
+1 4 #f #f #f #f #f #f
 #t #f #t #f
 5381 177670 51241913140712073
 abc #t #f

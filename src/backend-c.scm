@@ -587,16 +587,16 @@
            (emit "\nSEGMENT(" name ") {\n")
            (set! blamed this-info)
            (case kind
-             ((entry tested-entry)
+             ((entry tested-entry join)
               (enter-with vars)
               (let ((cost (segment-cost body)))
                 (set-extra-space! cost)
-                (if (or (> cost 0) (eq? kind 'tested-entry)) (emit-entry-poll name vars #f)))
+                (if (or (> cost 0) (eq? kind 'tested-entry)) (emit-entry-poll name vars #f (eq? kind 'join))))
               (emit-tail body))
              ((loop)                     ; body: (label params . code)
               (enter-with vars)
               (set-extra-space! (segment-cost (cddr body)))
-              (emit-entry-poll name vars (label-line (car body)))
+              (emit-entry-poll name vars (label-line (car body)) #t)
               (emit-loop-body (car body) (cadr body) (cddr body)))
              ((return)                   ; vars: (result . saved)
               (if (car vars)
@@ -616,13 +616,18 @@
            (emit "}\n")))
         (generate-segments!))))
 
+;; To record and replay runs, the tests that a program passes are counted: see REPLAY in
+;; vm.h. Those of loops and joins are not, and need another name.
+(define count-tests? #f)
+
 ;; If the test fails, the variables are saved in a frame (rt_retry in control.c):
 ;; name them, for debuggers.
-(define (emit-entry-poll name vars line)
+(define (emit-entry-poll name vars line label?)
   (add-debug-entry! name vars line)
+  (emit "    " (if (and label? count-tests?) "LABEL_" ""))
   (if (= extra-space 0)
-      (emit "    POLL(" name ", " (length vars) ");\n")
-      (emit "    POLL_MORE(" name ", " (length vars) ", " extra-space ");\n")))
+      (emit "POLL(" name ", " (length vars) ");\n")
+      (emit "POLL_MORE(" name ", " (length vars) ", " extra-space ");\n")))
 
 (define (request-segment! name kind vars body rare?)
   (set! pending (append pending (list (list name kind vars body rare?)))))
@@ -634,7 +639,7 @@
     (if known (cdr known)
         (let* ((code (cdr (assq l label-code))) (name (new-segment-name (label-c l))))
           (set! label-segments (cons (cons l name) label-segments))
-          (request-segment! name (if (car code) 'loop 'entry)
+          (request-segment! name (if (car code) 'loop 'join)
                             (append (cadr code) (label-info l))
                             (if (car code) (cons l (cdr code)) (cddr code))
                             (and rare? (not (car code))))
@@ -983,7 +988,8 @@
   (procedure-name '%trap)                ; claim the names vm.h expects
   (procedure-name '%main)
   (for-each low-procedure-c '(%hash-bytes %find-symbol))
-  (find-direct-procedures! (remove low? (cddr program)))
+  ;; None if steps are explored, or the tests of segments are a clock: see docs/REPLAY.md.
+  (find-direct-procedures! (if (or steps? count-tests?) '() (remove low? (cddr program))))
   (for-each (lambda (s) (symbol-c (car s))) (cadr program))
   (emit-host-segments (if for-module? (used-host-functions program) host-functions))
   (emit-procedures (remove low? (cddr program)))

@@ -329,4 +329,38 @@
 (check (let ((l (parallel-map (lambda (i) (factorial 200)) (iota 30)))) (equal? l (map (lambda (i) (factorial 200)) (iota 30)))) => #t)
 (check (parallel-map (lambda (i) (string->symbol (string-append "new λ" (number->string (quotient i 10))))) (iota 20))
        => (append (make-list 10 '|new λ0|) (make-list 10 '|new λ1|)))
+
+;; ---- Strings that change while others convert them
+;; The size of the result is measured first, then it is filled: that must be the same string, or
+;; the second pass writes past the end. Two threads change the size as fast as they can.
+(define (while-changing change! convert)  ; the list of what convert returns, 20 times in each of 3 threads
+  (let* ((stop #f)
+         (busy (map (lambda (k) (spawn (lambda () (let loop ((i k)) (if (not stop) (begin (change! i) (loop (+ i 1)))))))) '(0 1)))
+         (results (parallel-map (lambda (k) (let loop ((n 20) (l '())) (if (= n 0) l (loop (- n 1) (cons (convert) l))))) '(1 2 3))))
+    (set! stop #t)
+    (for-each thread-join busy)
+    (apply append results)))
+(define (every? ok? l) (or (null? l) (and (ok? (car l)) (every? ok? (cdr l)))))
+(define size 20000)
+(define wide (make-string size #\λ))
+(check (every? (lambda (bytes)            ; each character is one of two, and none is lost
+                 (let ((s (utf8->string bytes)))
+                   (and (= (string-length s) size) (every? (lambda (c) (memv c '(#\a #\λ #\😀))) (string->list s)))))
+               (while-changing (lambda (i) (string-set! wide (modulo (* i 7) size) (if (even? (quotient i size)) #\😀 #\a)))
+                               (lambda () (string->utf8 wide))))
+       => #t)
+(define compact (make-string size #\a))
+(check (every? (lambda (bytes) (= (string-length (utf8->string bytes)) size))
+               (while-changing (lambda (i) (string-set! compact (modulo (* i 7) size) (if (even? (quotient i size)) #\é #\a)))
+                               (lambda () (string->utf8 compact))))
+       => #t)
+(define bytes (make-bytevector size 97))
+(check (every? (lambda (s) (every? (lambda (c) (memv c '(#\a #\é #\xC3 #\xA9))) (string->list s)))
+               (while-changing (lambda (i)
+                                 (let ((at (* 2 (modulo (* i 7) (quotient size 2)))) (on? (even? (quotient i size))))
+                                   (bytevector-u8-set! bytes at (if on? #xC3 97))
+                                   (bytevector-u8-set! bytes (+ at 1) (if on? #xA9 97))))
+                               (lambda () (utf8->string bytes))))
+       => #t)
+
 (finish)

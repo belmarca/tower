@@ -71,23 +71,23 @@
     (if (eq? (vector-ref parts 0) 'continuation) (%frames-of (vector-ref parts 1) most) '())))
 
 (define (%frames-of k most)             ; k: the object with the stack
-  (define (add f k i call)
+  (define (add shown f call)
     (if most (set! most (- most 1)))
-    (cons f (frames k i call)))
+    (cons shown (next f call)))
+  (define (next f call) (frames (vector-ref f 3) (vector-ref f 2) call))
   (define (frames k i call)             ; call: what %disguised-frame said about the frame before
     (let* ((f (%stack-frame k i)) (info (and f (vector-ref f 0))) (seen (and info %disguised-frame (%disguised-frame f call))))
       (cond ((or (not f) (eq? most 0)) '())
-            ((eq? (vector-ref f 1) #t) (frames (vector-ref f 3) (vector-ref f 4) call))
-            ((pair? seen) (add (cdr seen) k (vector-ref f 2) (car seen)))
-            ((or seen (not info)) (frames k (vector-ref f 2) call))
+            ((pair? seen) (add (cdr seen) f (car seen)))
+            ((or seen (not info)) (next f call))
             ((procedure? info)          ; was called with a wrong number of arguments
-             (add (make-frame (or (%description info) (vector #f '() '() #f #f)) '()) k (vector-ref f 2) #f))
+             (add (make-frame (or (%description info) (vector #f '() '() #f #f)) '()) f #f))
             (else
-             (add (make-frame info (%saved-variables f)) k (vector-ref f 2) #f)))))
+             (add (make-frame info (%saved-variables f)) f #f)))))
   (frames k 0 #f))
 
 (define (%saved-variables f)            ; of what %stack-frame returns
-  (let loop ((names (vector-ref f 1)) (i 3))
+  (let loop ((names (vector-ref f 1)) (i 5))
     (if (null? names) '() (cons (cons (car names) (vector-ref f i)) (loop (cdr names) (+ i 1))))))
 
 ;;; ---------------------------------------------------------------- Showing

@@ -4,7 +4,8 @@ Below the language with pairs, closures and a collector there is a smaller one: 
 loads and stores. It has the same syntax, the same macros and the same compiler. Nothing in it allocates, collects,
 checks a type or fails. Parts of the runtime can be written in it once, instead of once for each host.
 
-This is a prototype. Strings (`lib/low.scm`) and a small virtual machine (`examples/vm.scm`) use it.
+This is a prototype. Strings (`lib/low.scm`), UTF-8 for R7RS (`lib/r7rs/utf-8.scm`) and a small virtual machine
+(`examples/vm.scm`) use it.
 
 ## In one example
 
@@ -173,8 +174,8 @@ places: both add an operation to the table of primitives, and both are native co
 runtime also takes from the library.
 
 *The seed does not know about any of this*, and did not change. It has to run the compiler, and the compiler contains no
-low-level code: it only translates it. `string=?`, `string-hash` and `string-copy!` are part of the contract in
-[LANGUAGE.md](LANGUAGE.md); the seed implements them in C, Gambit in Scheme, and the compiled system in `lib/low.scm`,
+low-level code: it only translates it. `string=?`, `string-hash`, `string-copy!` and `%find-byte` are part of the contract
+in [LANGUAGE.md](LANGUAGE.md); the seed implements them in C, Gambit in Scheme, and the compiled system in `lib/low.scm`,
 which only the compiler loads. This works as long as low-level code implements what the seed also has. If the *compiler*
 is to use a low-level procedure of its own, the seed needs an interpreter for words. In C that would be simple, some 100
 lines (an estimate), as everything is a word and the types can be ignored except for `double`.
@@ -207,6 +208,28 @@ The machine of `examples/vm.scm`, on the Collatz sequences up to 300000 (process
 | `bench/bytecode.scm`: a similar machine in the ordinary language, with vectors and all checks | 3.1 |
 
 GCC makes one jump table of each of the first two.
+
+Searching bytes and converting UTF-8, in MB/s, against ordinary code that does the same without lists. Texts of 0.6 to 1
+MB; the best of 20 interleaved runs, on a busy machine: numbers of the same code differed by up to a third, in some
+rows by more.
+
+| | before | ordinary | low level |
+|---|--:|--:|--:|
+| `string-index`, far away | 515 | 563 | 7400 |
+| `string-search`, first byte rare | 71 | 539 | 8200 |
+| `string-search`, first byte common | 65 | 250 | 400 |
+| `string-split` into lines of 50 bytes | 336 | 324 | 746 |
+| `read-line`, lines of 50 bytes | 127 | 210 | 302 |
+| `utf8->string`, ASCII | 438 | 417 | 976 |
+| `utf8->string`, Latin-1 | 26 | 76 | 209 |
+| `utf8->string`, characters above 255 | 33 | 67 | 115 |
+| `string->utf8`, ASCII | 453 | 438 | 1033 |
+| `string->utf8`, Latin-1 | 97 | 73 | 293 |
+| `string->utf8`, characters above 255 | 110 | 105 | 143 |
+
+`%find-byte` only reads, within a range that is checked. `%utf8-decode!` and `%utf8-encode!` write, into a string of
+the size that another pass has found: they are right as long as nothing changes the characters in between, so they get
+a copy that no other thread can see.
 
 ## What is missing
 

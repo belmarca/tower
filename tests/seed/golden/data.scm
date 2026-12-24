@@ -43,6 +43,7 @@
 (string-copy! o 0 "abcdef" 0 6)
 (string-copy! o 0 o 2 4) (show o)
 (string-copy! o 6 "" 0 0) (show o)
+(show (%find-byte "abcab" 98 0 5) (%find-byte "abcab" 98 2 5) (%find-byte "abcab" 98 2 4) (%find-byte "abcab" 98 5 5) (%find-byte "abcab" 98 7 5) (%find-byte "" 0 0 0) (%find-byte "abc" 353 0 3) (%find-byte "abc" 97 0 -1))
 (show (string=? "abc" "abc") (string=? "abc" "abd") (string=? "" "") (string=? "a" "ab"))
 (show (string-hash "") (string-hash "a") (string-hash "hello world, this is a long string"))
 ; symbols

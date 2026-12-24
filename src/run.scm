@@ -21,6 +21,9 @@
 (define (runtime-directory) (string-append library-directory "../runtime/c"))
 (define (include-option) (string-append " -I " (quoted (runtime-directory)) " "))
 
+;; Says which program it was: for replay.scm.
+(define native-code-hash 0)
+
 ;; For the shell: in quotes, and quotes themselves as '\''
 (define (quoted s)
   (string-append "'" (string-append* (map (lambda (c) (if (char=? c #\') "'\\''" (string c))) (string->list s))) "'"))
@@ -28,6 +31,7 @@
 (define (write-c program path linkage)
   (let ((port (open-output-file path)))
     (set! include-source? #t)
+    (set! count-tests? (%replay 0 #f #f))
     (generate-c program port linkage)
     (close-output-port port)))
 
@@ -68,6 +72,9 @@
     result))
 (define (shared-object program units file)               ; file.c, then file.so; the exit status of gcc
   (write-c program (string-append file ".c") (map unit-name units))
+  (if count-tests?
+      (set! native-code-hash
+        (string-hash (string-append* (map read-file (cons (string-append file ".c") (map (lambda (u) (module-file (unit-path u) ".c")) units)))))))
   (%run-command (string-append (compiler-command) (include-option) "-shared " (quoted (string-append file ".c")) (object-files (map unit-path units))
                                " -o " (quoted (string-append file ".so")) (link-options units))))
 (define (load-shared file)
@@ -281,7 +288,7 @@
 ;; path -> IR. The value of the global variable `name', which programs call to get their
 ;; arguments, will be the procedure (command-line path arguments).
 (define (program-runner compile-program report name command-line)
-  (define (keep?) (not (or from-source? mark-line)))        ; not for the debugger and the profiler
+  (define (keep?) (not (or from-source? mark-line (%replay 0 #f #f))))   ; not for the debugger, the profiler and replay
   (define (parts path)
     (if (and (keep?) (cached-program path ".run" ".run.so" #f)) (load-shared (module-file path ".run.so"))
         (let ((program (compile path compile-program report)) (units (used-units)))
