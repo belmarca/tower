@@ -83,8 +83,10 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
       with measurements says no: short pauses make other programs 10 to 15% slower, and the memory cannot be promised
       (branch `generations`, docs/GENERATIONS.md and docs/MARKING.md there)
 - [x] `,trace` and `,break` of library procedures see calls from code that `,compile` made; for modules there is a note (question 14)
-- [~] After a change in a large module, compile only the part of its C that differs (branch `parts`, being measured): 6.75 s of CPU for
-      one procedure of a 308-line module is what is felt most
+- [~] After a change in a large module, compile only the part of its C that differs (branch `parts`). Measured with a prototype: one procedure
+      of a 308-line module takes gcc 0.8 s instead of 5.2, inserted lines 0.3; programs execute the same instructions if direct functions that
+      gcc inlines are repeated in each part; a module compiled for the first time costs 4 to 10% more. Needs: numbers of variables per
+      procedure, names instead of offsets for constants, only the declarations that a part uses
 - [ ] **Defects of separate compilation** (`tower -s`), all needed before it is the default; being repaired on branch `fast-cycle`: a
       changed C header is not noticed; two compilers in one directory can leave the object of one with the interface of the other;
       `-I.` with a relative path fails.
