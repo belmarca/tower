@@ -93,9 +93,16 @@
 ;;; ---------------------------------------------------------------- number->string
 
 (define (number->string x . radix)
-  (cond ((fixnum? x) (%fixnum->string x (if (pair? radix) (car radix) 10)))
-        ((flonum? x) (%flonum->string x))
-        (else (%trap 'number->string x #f))))
+  (let ((radix (%radix radix 'number->string x)))
+    (cond ((fixnum? x) (%fixnum->string x radix))
+          ((and (flonum? x) (= radix 10)) (%flonum->string x))
+          (else (%trap 'number->string x (if (= radix 10) #f radix))))))
+
+;; l: the optional argument for the radix. x: the other one, for the error.
+(define (%radix l who x)
+  (cond ((null? l) 10)
+        ((and (fixnum? (car l)) (<= 2 (car l)) (<= (car l) 36)) (car l))
+        (else (%trap who x (car l)))))
 
 (define (%fixnum->string n radix)
   ;; On negative numbers, as the smallest fixnum has no opposite.
@@ -205,7 +212,7 @@
 ;; The number written in s, or #f if s is not the syntax of a number. Integers
 ;; that are not fixnums are an overflow error.
 (define (string->number s . radix)
-  (let ((radix (if (pair? radix) (car radix) 10)) (end (string-length s)))
+  (let ((radix (%radix radix 'string->number s)) (end (string-length s)))
     (define (digits? i)                 ; non-empty, up to the end
       (let loop ((j i))
         (if (= j end) (> j i) (and (%digit (byte-ref s j) radix) (loop (+ j 1))))))

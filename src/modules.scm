@@ -181,10 +181,6 @@
           (table-set! known-units path unit)
           unit))))
 
-(define (file-exists? path)
-  (let ((fd (%open path 0)))
-    (and (>= fd 0) (begin (%close fd) #t))))
-
 ;; The file as seen from the directory, without any "x/../" and "./".
 (define (path-from directory file)
   (let loop ((parts (string-split (if (char=? (string-ref file 0) #\/) file (string-append directory file)) #\/)) (kept '()))

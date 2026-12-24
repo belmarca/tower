@@ -214,4 +214,4 @@
 (define (r7:number->string x . radix)
   (make-text (exact:number->string x (if (pair? radix) (car radix) 10))))
 (define (r7:string->number t . radix)
-  (%parse-number (text->utf8 t) (if (pair? radix) (car radix) 10)))
+  (let ((s (text->utf8 t))) (%parse-number s (%radix radix 'string->number s))))

@@ -183,6 +183,19 @@
 (check (string->number "123456789012345678901234567890") => 123456789012345678901234567890)
 (check 1e2 => 100.0)
 (check #x10 => 16)
+;; Every radix, for inexact numbers, too
+(check (map (lambda (x) (number->string x 2)) '(1.5 -.375 0. -0. +inf.0)) => '("#i11/10" "#i-11/1000" "#i0" "#i-0" "+inf.0"))
+(check (number->string 1e10 2) => "#i1001010100000010111110010000000000")
+(define (written? x radix) (eqv? x (string->number (number->string x radix) radix)))
+(check (map (lambda (x) (map (lambda (radix) (written? x radix)) '(2 3 8 10 16 36)))
+            (list 1e10 1.5 -1.5 .1 0. -0. 5e-324 1.7976931348623157e308 +inf.0 -inf.0 5 -1/3 (expt 2 200)))
+       => (make-list 13 (make-list 6 #t)))
+(define (refuses? f) (guard (e ((error-object? e) #t)) (f) #f))
+(check (map (lambda (radix) (list (refuses? (lambda () (number->string 5 radix))) (refuses? (lambda () (number->string 1.5 radix)))
+                                  (refuses? (lambda () (string->number "11" radix)))))
+            (list 1 0 -1 37 10. (expt 2 70)))
+       => (make-list 6 '(#t #t #t)))
+
 ;; Overflow in the middle of a recursion that branches
 (define (leaves n x) (if (< n 2) x (+ (leaves (- n 1) x) (leaves (- n 2) x))))
 (define (try-leaves k) (let ((x (expt 2 k))) (list (= (leaves 20 0) 0) (= (leaves 20 x) (* 10946 x)) (= (leaves 20 (- 1 x)) (* 10946 (- 1 x))))))
