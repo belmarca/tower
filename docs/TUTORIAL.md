@@ -1,0 +1,483 @@
+# A tour
+
+Twenty minutes, for somebody who knows Scheme and wants to see what is different here, and
+what is inside. Everything below was run: `make check-tutorial` runs it again and compares.
+In the transcripts, `...` stands for output that was left out or differs from run to run.
+Times, and the numbers in names like `x.123`, will be different for you.
+
+1. [The REPL, and errors](#1-the-repl-and-errors)
+2. [The language](#2-the-language)
+3. [What the compiler makes of it](#3-what-the-compiler-makes-of-it)
+4. [Continuations, and deep recursion](#4-continuations-and-deep-recursion)
+5. [Threads](#5-threads)
+6. [C](#6-c)
+7. [Programs: run, debug, profile](#7-programs-run-debug-profile)
+8. [Standard Scheme](#8-standard-scheme)
+9. [The bootstrap](#9-the-bootstrap)
+
+Build it first, with `make -j8`. For line editing and history in the REPL, install `rlwrap`:
+`bin/tower` uses it if it is there. Below, `tower` is `bin/tower`; put it in your path, or
+make a link to it.
+
+## 1. The REPL, and errors
+
+Start `tower`, without arguments.
+
+```repl
+Type ,help for help.
+> (define (sum l) (if (null? l) 0 (+ (car l) (sum (cdr l)))))
+> (sum '(1 2 3))
+6
+> (define (average l) (let ((s (sum l))) (/ s (length l))))
+> ,compile
+compiled 2 procedures in 307 ms
+> (average '(1 2 x 4))
+error: +: bad argument: x 4
+  0 in sum (typed:...)
+  1 in sum (typed:...): _ = 2
+  2 in sum (typed:...): _ = 1
+  3 in average (typed:...): l = (1 2 x 4)
+```
+
+The number in the prompt says that we are *inside* the computation that failed. Its stack is
+still there: the lines after the message are frames, innermost first, with the variables that are
+still needed. `_` is a value that has no name in the program: here the `(car l)` that waits for the
+addition. Expressions typed now can use the variables of a frame, the innermost one or another
+selected with `,f`. `,b` shows the frames again.
+
+```repl
+1> ,f 3
+  3 in average (typed:...): l = (1 2 x 4)
+1> (length l)
+4
+1> (map number? l)
+(#t #t #f #t)
+1> ,q
+```
+
+(`,compile` made machine code of the two procedures: see [section 3](#3-what-the-compiler-makes-of-it).
+Without it, the interpreter runs them, and today it does not show those that fail in their last
+operation, like `sum`.)
+
+`,q` leaves the level. An error signaled by `error` can also be answered: `,return` gives a
+value to the caller of `error`, and the program goes on.
+
+```repl
+> (* 2 (error "I need a number, not" 'x))
+error: I need a number, not x
+1> ,return 21
+42
+```
+
+Control-C is an error like the others, but one from which one can go on, with `,go`.
+Here is a loop that never ends:
+
+```repl
+> (define (spin i) (spin (+ i 1)))
+> ,compile
+compiled 3 procedures in 340 ms
+> (spin 0)
+^C
+error: interrupted; ,go to go on
+  0 in spin (typed:...): i = ...
+1> (quotient i i)
+1
+1> ,q
+```
+
+## 2. The language
+
+It is a small Scheme: lexical scope, proper tail calls, `call/cc`, only `#f` is false. What is
+different, on purpose:
+
+```repl
+> (* 1000000000 1000000000)
+1000000000000000000
+> (* 10000000000 1000000000)
+error: fixnum overflow: 10000000000 1000000000
+1> ,q
+> (list (/ 6 3) (/ 1 3) (exact->inexact 7))
+(2 0.3333333333333333 7.0)
+> (string-length "été")
+5
+> (string->list "été")
+(#\xe9 #\t #\xe9)
+```
+
+Fixnums have 61 bits, and overflow is an error: never a wrong answer, and never a bignum.
+Strings are sequences of bytes, UTF-8 by convention. Operands are evaluated from left to right.
+There are records, pattern matching, and hash tables that remember the order of insertion:
+
+```repl
+> (define-record point x y)
+> (define p (make-point 3 4))
+> p
+#<point x: 3 y: 4>
+> (point-x '(3 4))
+error: point-x: bad argument: (3 4)
+1> ,q
+> (define (simplify e)
+    (match e
+      (('+ 0 x) (simplify x))
+      (('* 1 x) (simplify x))
+      ((op a b) (list op (simplify a) (simplify b)))
+      (_ e)))
+> (simplify '(+ (* 1 a) (+ 0 b)))
+(+ a b)
+> (define t (make-table))
+> (for-each (lambda (w) (table-update! t w (lambda (n) (+ n 1)) 0)) '(to be or not to be))
+> (table->list t)
+((to . 2) (be . 2) (or . 1) (not . 1))
+```
+
+Macros are procedures from forms to forms. They are not hygienic (those of R7RS programs are,
+see below); `,m` shows one expansion.
+
+```repl
+> (define-macro (swap! a b) (let ((t (gensym))) `(let ((,t ,a)) (set! ,a ,b) (set! ,b ,t))))
+> ,m (swap! x y)
+(let ((g... x)) (set! x y) (set! y g...))
+```
+
+`,d` describes any object, and `,s` shows the source of a procedure. All of the library is in
+[LIBRARY.md](LIBRARY.md), the language in [LANGUAGE.md](LANGUAGE.md).
+
+```repl
+> ,d simplify
+procedure simplify (e), from typed:...
+(lambda (e) (match e (('+ 0 x) (simplify x)) (('* 1 x) (simplify x)) ((op a b) (list op (simplify a) (simplify b))) (_ e)))
+> ,d p
+record point
+  x = 3
+  y = 4
+```
+
+## 3. What the compiler makes of it
+
+What we type is evaluated by an interpreter. `,compile` turns all procedures defined so far
+into machine code, and replaces them in the running system.
+
+```repl
+> (define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
+> ,time (fib 27)
+196418
+(70932 microseconds)
+> ,compile
+compiled 11 procedures in 810 ms
+> ,time (fib 27)
+196418
+(4289 microseconds)
+```
+
+In between, there is an intermediate language, small enough to be described in
+[a few pages](IR.md), and C. Both can be looked at:
+
+```repl
+> (define (sum-of-squares l) (fold-left (lambda (s x) (+ s (* x x))) 0 l))
+> ,ir sum-of-squares
+(proc sum-of-squares (l.5747) #f 0
+  (loop fold-left.8592 (acc.8517 l.8518) ('0 l.5747)
+    (if (pair? l.8518)
+        (let x.8520 (%car l.8518)
+        (let t.8593 (* x.8520 x.8520)
+        (let t.8594 (+ acc.8517 t.8593)
+        (let t.8595 (%cdr l.8518) (goto fold-left.8592 t.8594 t.8595)))))
+        (return acc.8517))))
+> ,c sum-of-squares
+/* (sum-of-squares l) */
+CHECKED(f_sum_of_squares, 1)
+
+SEGMENT(f_sum_of_squares) {
+    word l_8634 = a1;
+    POLL(f_sum_of_squares, 1);
+    word acc_11404 = FIX(0);
+    word l_11405 = l_8634;
+  fold_left_11479:
+    if (!SPACE_FOR(0)) {
+        JUMP2(f_sum_of_squares_fold_left_11479, NOTHING, acc_11404, l_11405);
+    }
+    {
+        if (IS_PAIR(l_11405)) {
+            word x_11407 = CAR(l_11405);
+            word t_11480; MUL(t_11480, x_11407, x_11407, TRAP(OBJECT_AT(974), BLAME(SYM_star, SYM_overflow, x_11407, x_11407), x_11407, x_11407));
+            word t_11481; ADD(t_11481, acc_11404, t_11480, TRAP(OBJECT_AT(974), BLAME(SYM_plus, SYM_overflow, acc_11404, t_11480), acc_11404, t_11480));
+            word t_11482 = CDR(l_11405);
+            acc_11404 = t_11481;
+            l_11405 = t_11482;
+            goto fold_left_11479;
+        } else {
+            RETURN(acc_11404);
+        }
+    }
+}
+
+SEGMENT(f_sum_of_squares_fold_left_11479) {
+...
+```
+
+Note what is not there: no call of `fold-left`, no closure, and no call of the `lambda`. The
+procedure is a loop. `SEGMENT`, `POLL`, `JUMP` and the others are explained at the
+start of `runtime/c/vm.h`: a procedure is one or several C functions, *segments*, that jump to
+each other with the stack pointer, the heap pointer and the arguments in registers. `POLL`, at the
+start of a segment, and `SPACE_FOR`, in each round of a loop, are a single comparison, for all of:
+is there space on the stack and in the heap, is the time slice of the thread over, does another
+processor want to collect, was control-C typed? The second segment is where the loop goes on
+after such an interruption.
+
+## 4. Continuations, and deep recursion
+
+`call/cc` takes constant time, whatever the depth of the stack. So a generator can be made
+of it:
+
+```repl
+> (define (make-generator walk)
+    (define return #f)
+    (define (next) (walk yield) (return (eof-object)))
+    (define (yield x) (call/cc (lambda (k) (set! next (lambda () (k #f))) (return x))))
+    (lambda () (call/cc (lambda (k) (set! return k) (next)))))
+> (define (walk-tree tree)
+    (lambda (yield)
+      (let walk ((t tree))
+        (cond ((pair? t) (walk (car t)) (walk (cdr t)))
+              ((not (null? t)) (yield t))))))
+> (define leaf (make-generator (walk-tree '((1 2) (3 (4))))))
+> (list (leaf) (leaf) (leaf) (leaf) (leaf))
+(1 2 3 4 #<eof>)
+```
+
+There is no stack to overflow. When it does not fit in its block, it goes to the heap, where the
+collector takes care of it:
+
+```repl
+> (define (count n) (if (= n 0) 0 (+ 1 (count (- n 1)))))
+> (count 5000000)
+5000000
+```
+
+## 5. Threads
+
+`spawn` starts a green thread, which runs on any core. They are cheap: it takes a fraction of a
+microsecond. Threads talk through channels.
+
+```repl
+> (define c (new-channel))
+> (define producer (spawn (lambda () (for-each (lambda (i) (channel-send! c (* i i))) (iota 5)) (channel-close! c)) 'producer))
+> (channel-for-each print c)
+0
+1
+4
+9
+16
+> (thread-join (spawn (lambda () (+ 1 2))))
+3
+> (parallel (* 1 2) (* 3 4))
+(2 12)
+> (length (parallel-map (lambda (i) (spawn (lambda () i))) (iota 100000)))
+100000
+```
+
+`select` waits for several things at once:
+
+```repl
+> (define quiet (new-channel))
+> (select ((receive x quiet) (list 'got x)) ((timeout 0.1) 'nothing-came))
+nothing-came
+```
+
+An error in a thread is raised again by `thread-join`. If all threads wait for each other, that is
+an error too, where the main thread waits; and one sees what the others are doing:
+
+```repl
+> (define waiter (spawn (lambda () (channel-receive! quiet)) 'waiter))
+> (channel-receive! quiet)
+thread waiter:
+  0 in channel-receive! (lib/threads.scm:...): _ = #<thread waiter>, c = #<channel ...
+  1 in lambda (lib/threads.scm:...): t = #<thread waiter>
+error: deadlock: all threads are waiting for each other
+  0 in channel-receive! (lib/threads.scm:...): _ = #<thread main>, c = #<channel ...
+1> ,q
+```
+
+## 6. C
+
+`define-host` makes a procedure of a C function, an expression, or some statements. Arguments
+and results are checked and converted. It works in the REPL too, where it takes as long as gcc
+takes.
+
+```repl
+> (host-declare (c "#include <math.h>" "#include <stdlib.h>"))
+> (define-host (hypot (x double) (y double)) double (c "hypot"))
+> (hypot 3 4)
+5.0
+> (hypot 3 "4")
+error: hypot: y is not of type double: "4"
+  0 in native%host:hypot
+1> ,q
+> (define-host (count-byte (s bytes) (b uint8)) size
+    (c "size_t n = 0;"
+       "for (size_t i = 0; i < s_length; i++) n += s[i] == b;"
+       "return n;"))
+> (count-byte "banana" 97)
+3
+```
+
+C can call us. Here `qsort` calls a closure, which could do anything: escape, signal an error,
+wait for another thread.
+
+```repl
+> (define-host (sort-bytes! (s buffer) (compare (function ((ref uint8) (ref uint8)) int))) void
+    (c "qsort(s, s_length, 1, (int (*)(const void *, const void *))compare);"))
+> (define text (string-copy "the quick brown fox"))
+> (sort-bytes! text -)
+> text
+"   bcefhiknooqrtuwx"
+> ,q
+```
+
+Types with a release function, structures, callbacks, blocking calls: [HOST.md](HOST.md).
+
+## 7. Programs: run, debug, profile
+
+Put this in a file `words.scm`. It counts the words of a line, and has a mistake.
+
+```scheme words.scm
+(define (count-words text)
+  (let ((t (make-table)))
+    (for-each (lambda (w) (table-update! t w (lambda (n) (+ n 1)) 0))
+              (string-split text #\space))
+    t))
+
+(define (longest words)
+  (fold-left (lambda (best w) (if (> (string-length w) (string-length best)) w best))
+             (car words) (cdr words)))
+
+(define (report path)
+  (let ((t (count-words (read-line (open-input-file path)))))
+    (print (table-count t) " words, the longest is " (longest (table-keys t)))
+    (print "most frequent: " (caar (sort (table->list t) (lambda (a b) (> a b)))))))
+
+(report (car (command-line)))
+```
+
+`tower run` compiles it, loads it, and runs it; the library is compiled already, so that is quick.
+
+```sh
+$ echo "the cat and the dog and the bird" >input
+$ tower run words.scm input
+5 words, the longest is bird
+error: >: bad argument: ("cat" . 1) ("the" . 3)
+  0 in lambda (words.scm:14)
+  1 in %merge! (lib/base.scm:...): a = (("the" . 3)), b = (("cat" . 1)), less? = #<procedure lambda words.scm:14>, head = (0), tail = (0)
+  2 in take (lib/base.scm:...): rest = (("and" . 2) ("dog" . 1) ("bird" . 1)), n = 5, half = 2
+  3 in report (words.scm:12): _ = #<procedure print lib/output.scm:...>
+```
+
+The backtrace is that of optimized machine code: some procedures are inlined, and have
+no frame. `tower debug` starts the REPL instead of ending. It is the one of section 1, so the
+variables of the program can be used:
+
+```repl tower debug words.scm input
+5 words, the longest is bird
+error: >: bad argument: ("cat" . 1) ("the" . 3)
+  0 in lambda (words.scm:14)
+  1 in %merge! (lib/base.scm:...): a = (("the" . 3)), b = (("cat" . 1)), less? = #<procedure lambda words.scm:14>, head = (0), tail = (0)
+  2 in take (lib/base.scm:...): rest = (("and" . 2) ("dog" . 1) ("bird" . 1)), n = 5, half = 2
+  3 in report (words.scm:12): _ = #<procedure print lib/output.scm:...>
+1> ,q
+```
+
+`sort` compares pairs, so it should be `(> (cdr a) (cdr b))`. Correct it, and make a
+program that needs nothing of all this, not even a library of ours:
+
+```sh
+$ sed -i 's/(> a b)/(> (cdr a) (cdr b))/' words.scm
+$ tower words.scm -o words
+$ ./words input
+5 words, the longest is bird
+most frequent: the
+$ tower words.scm -c | wc -l    # the C code
+...
+```
+
+The profiler looks at the stack at regular intervals, at the next `POLL`. The program is the
+same as without it, and as fast.
+
+```scheme slow.scm
+(define (prime? n) (let loop ((d 2)) (cond ((> (* d d) n) #t) ((= (remainder n d) 0) #f) (else (loop (+ d 1))))))
+(define (primes-below n) (filter prime? (iota (- n 2) 2)))
+(define (digits n) (map (lambda (c) (- (char->integer c) 48)) (string->list (number->string n))))
+(print (apply + (append-map digits (primes-below 3000000))))
+```
+
+```sh
+$ tower profile slow.scm
+6142234
+
+... ms of processor time, ... collections
+    own    all  procedure
+   72.1%   72.1%  prime? (slow.scm:1)
+...
+    1.5%   73.6%  filter (lib/base.scm:...)
+...
+```
+
+`own` is the time in the procedure itself, `all` includes what it calls. The percentages are right, but
+do not trust the total: most Linux kernels let the clock tick every 4 ms, not every one as assumed.
+
+## 8. Standard Scheme
+
+A program that starts with an `import` is an R7RS program: hygienic macros, libraries, strings of
+characters, exact integers of any size and ratios. It is another front end for the same compiler.
+
+```scheme fact.scm
+(import (scheme base) (scheme write))
+
+(define-syntax swap!
+  (syntax-rules () ((_ a b) (let ((tmp a)) (set! a b) (set! b tmp)))))
+
+(define (fact n) (if (= n 0) 1 (* n (fact (- n 1)))))
+
+(let ((tmp 1) (other (/ (fact 30) (fact 28) 4)))
+  (swap! tmp other)
+  (write (list tmp other (string-length "été")))
+  (newline))
+```
+
+```sh
+$ tower run fact.scm
+(435/2 1 3)
+```
+
+The REPL and the debugger do not know R7RS yet. What differs from the report is listed in
+[R7RS.md](R7RS.md#deviations).
+
+## 9. The bootstrap
+
+The repository contains no generated code. `make` compiles `seed/seed.c`, an interpreter for the core
+language, which runs the compiler, from source, on itself. This gives `build/stage1.c`. From that,
+gcc makes a compiler, which compiles itself again: `build/stage2.c` must be the same, byte for byte,
+or `make` stops.
+
+One can go through it by hand, here for a small program: first the seed, then the compiler itself.
+`$TOWER` is the directory of the repository.
+
+```sh
+$ cd "$TOWER" && echo '(print (map (lambda (x) (* x x)) (iota 5)))' >build/squares.scm
+$ cd "$TOWER" && build/seed src/main.scm build/squares.scm --library lib/ -o build/squares-1.c
+$ cd "$TOWER" && build/tower-compiler build/squares.scm --library lib/ -o build/squares-2.c
+$ cd "$TOWER" && cmp build/squares-1.c build/squares-2.c && bin/tower build/squares-2.c -o build/squares && build/squares
+(0 1 4 9 16)
+```
+
+To change the compiler, edit `src/`, and say `make`. The passes are, in this order, `expand`,
+`optimize`, `lower`, `improve` and `backend-c`; `src/compile.scm` puts them together. `--ir` stops
+before the last one:
+
+```sh
+$ cd "$TOWER" && build/tower-compiler build/squares.scm --library lib/ --ir | head -c 300
+(proc %main () #f 0 (let t.4292 (%record '#f 'condition '(kind message irritants)) (do ...
+```
+
+From here: [IR.md](IR.md), [RUNTIME.md](RUNTIME.md) on the stack, the collector and the threads,
+and [VALUES.md](VALUES.md) on how a word says what it is.
+

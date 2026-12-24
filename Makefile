@@ -74,7 +74,7 @@ check-cli: all                 # bin/tower: mistakes of all kinds must give help
 	tests/cli/run.sh
 
 check-tutorial: all            # the examples of docs/TUTORIAL.md
-	tests/tutorial/run.sh
+	tests/tutorial/run.py
 
 check-threads: all
 	tests/threads/run.sh
