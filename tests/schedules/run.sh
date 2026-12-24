@@ -36,6 +36,13 @@ for test in "operations $runs" "reduction $programs" "channels $programs 0 $runs
     case $test in operations*) echo "operations: $(grep -c ': ok' "$tmp/out") checks passed, $(grep -c 'ok: all schedules, in' "$tmp/out") of them under all schedules" ;; *) tail -n 1 "$tmp/out" ;; esac
 done
 
+# The report: the lines of the library may change, and the time.
+(cd "$here" && "$root/build/tower-compiler" --steps count.scm --library "$root/lib/" -o "$tmp/count.c") &&
+    $cc -c "$tmp/count.c" -o "$tmp/count.o" && link "$tmp/count.o" -o "$tmp/count" || exit 1
+limited "$tmp/count" 2>&1 | sed 's/([0-9]* ms)/(N ms)/; s#\(lib/[a-z]*\.scm\):[0-9]*#\1#' >"$tmp/out"
+if diff "$here/count.expected" "$tmp/out"; then echo "report: ok"
+else failed=$((failed + 1)); echo "FAILED: the report has changed"; fi
+
 # A bug: its name, a check that must find it, the file, what to change there, by sed.
 bug() {
     case $bugs/$3 in all/*|c/*.c) ;; *) return ;; esac

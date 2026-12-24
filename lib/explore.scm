@@ -345,7 +345,7 @@
 ;; in runtime/c/vm.h, a number.
 (define (%explorer op object field old leaving poked?)
   (let ((c %running))
-    (if %trace? (%finish-line!))
+    (if %trace? (%tell %finish-line!))
     (cond ((= op %op:end) (%end-context! c) (%resume! (%choose!)))
           ((= op %op:failed) (%leave! (list 'failed (symbol->string object))))
           ((and (< op 3) (not (record? object)) (not (vector? object)) (not (symbol? object))) 0)     ; an error, soon
@@ -396,7 +396,7 @@
             (set-%node-alternative! node (car l))
             (set-%node-others! node (cdr l))))
       (set! %alternative (%node-alternative node))
-      (if %trace? (%start-line! c %alternative))
+      (if %trace? (%tell (lambda () (%start-line! c %alternative))))
       (%perform! c %alternative)
       (let ((op (%context-op c)))
         (cond ((= %alternative %notice) (set-%context-poked?! c #f))
@@ -416,7 +416,7 @@
                        (%set-clock! %time)
                        (%ready! (%context-object c))
                        (%start-ready! c)))
-            (if %trace? (%finish-line!))
+            (if %trace? (%tell %finish-line!))
             (%end-context! c)
             (%choose!))
           c))))
@@ -442,6 +442,7 @@
               (set! %spawned (list main))
               (set! %main-thread main)
               (set! %failed '())
+              (set! %uncaught (lambda (c) ((failed (%thread)) c)))         ; it would have ended the program
               (set! %report-thread-error
                 (lambda (t c)           ; twice for one thread is always wrong
                   (if (or (not %errors?) (memq t %failed)) ((failed t) c) (set! %failed (cons t %failed)))))
@@ -532,7 +533,7 @@
             (%show-schedule thunk ticks outcome)))
       message))
 
-  (let ((saved (list %main-thread %report-thread-error (registry-threads %registry) %any %spin)))
+  (let ((saved (list %main-thread %report-thread-error (registry-threads %registry) %any %spin %uncaught)))
     (set! %expected? (option 'expect #f))
     (set! %errors? (option 'errors #f))
     (set! %leave-threads? (option 'leave-threads #f))
@@ -562,6 +563,7 @@
       (set-registry-threads! %registry (caddr saved))
       (set! %any (cadddr saved))
       (set! %spin (list-ref saved 4))
+      (set! %uncaught (list-ref saved 5))
       result)))
 
 ;;; ---------------------------------------------------------------- Reports
@@ -570,16 +572,16 @@
   (cond ((eq? outcome 'deadlock) "deadlock, or a lost wake-up: nobody can go on")
         ((eq? outcome 'waits)
          (string-append "at the end, "
-                        (string-join (map %thread-label (filter (lambda (t) (not (eq? (thread-waiting t) #t))) (reverse %spawned))) " and ")
+                        (string-join (map %label-of-thread (filter (lambda (t) (not (eq? (thread-waiting t) #t))) (reverse %spawned))) " and ")
                         " still waits"))
         ((eq? outcome 'spins) "a thread waits in a loop for something that never happens")
         ((eq? outcome 'endless) (string-append "no end after " (number->string %step-limit) " steps"))
         ((eq? outcome 'changes) "the program does not do the same thing each time: it must create all that it changes itself")
         ((eq? (car outcome) 'failed) (cadr outcome))
         ((eq? (car outcome) 'result) (string-append "wrong result: " (%brief (cadr outcome) 200)))
-        (else (string-append "error in " (%thread-label (cadr outcome)) ": " (condition->string (caddr outcome))))))
+        (else (string-append "error in " (%label-of-thread (cadr outcome)) ": " (condition->string (caddr outcome))))))
 
-(define (%thread-label t)
+(define (%label-of-thread t)
   (if (thread-name t) (%name->string (thread-name t)) (%object-label t)))
 
 ;; Objects get numbers as they appear: "channel 1".
@@ -599,7 +601,7 @@
            (fixnum? x) (flonum? x) (char? x) (eof-object? x) (void? x))))
 (define (%value->string x depth)
   (define (all l) (string-join (map (lambda (x) (%value->string x (- depth 1))) l) " "))
-  (cond ((and (record? x) (thread? x)) (string-append "<" (%thread-label x) ">"))
+  (cond ((and (record? x) (thread? x)) (string-append "<" (%label-of-thread x) ">"))
         ((record? x) (string-append "<" (%object-label x) ">"))
         ((procedure? x) (let ((name (procedure-name x))) (if name (string-append "<procedure " (symbol->string name) ">") "<procedure>")))
         ((and (vector? x) (> depth 0) (< (vector-length x) 8)) (string-append "#(" (all (vector->list x)) ")"))
@@ -631,7 +633,7 @@
     (cond ((symbol? object) (symbol->string object))
           ((vector? object) (string-append (%object-label object) "[" (%brief field 20) "]"))
           ((symbol? type) (%object-label object))      ; a variable
-          (else (string-append (if (thread? object) (%thread-label object) (%object-label object))
+          (else (string-append (if (thread? object) (%label-of-thread object) (%object-label object))
                                "." (symbol->string (list-ref (%record-ref type 2) (- field 1))))))))
 
 (define (%step->string c op object old value alternative)
@@ -642,32 +644,41 @@
         ((= op %op:write) "sets")
         ((= op %op:cas) (if (eq? value old) "swaps" "fails to swap"))
         ((= op %op:suspend) "saves its stack:")
-        ((= op %op:poke) (string-append "pokes " (%thread-label object)))
-        ((= op %op:sleep) (string-append "starts the timer of " (%thread-label object)))
-        ((= op %op:cancel) (string-append "cancels the timer of " (%thread-label object)))
-        ((= op %op:wake) (string-append "wakes " (%thread-label object)))
+        ((= op %op:poke) (string-append "pokes " (%label-of-thread object)))
+        ((= op %op:sleep) (string-append "starts the timer of " (%label-of-thread object)))
+        ((= op %op:cancel) (string-append "cancels the timer of " (%label-of-thread object)))
+        ((= op %op:wake) (string-append "wakes " (%label-of-thread object)))
         ((= op %op:clock) "reads the clock")
         ((= op %op:await) "sees a change")
         ((= op %op:let-go) (if (%context-missed? c) "can be interrupted again: somebody has asked for it" "starts"))
-        ((= op %op:run) (string-append "runs " (%thread-label object)))
-        ((= op %op:look) (string-append "looks whether to interrupt " (%thread-label object) (if (procedure? (thread-pending object)) ": yes" ": no")))
+        ((= op %op:run) (string-append "runs " (%label-of-thread object)))
+        ((= op %op:look) (string-append "looks whether to interrupt " (%label-of-thread object) (if (procedure? (thread-pending object)) ": yes" ": no")))
         ((= op %op:choose) (string-append "chooses " (number->string alternative)))
         (else "starts")))
+
+;; To make strings we write to a port, and whoever does that locks it, and sees to what is pending for
+;; its thread: so there must be none. And the place of the program stays the last one we have seen.
+(define (%tell f)
+  (let ((t (%thread)) (at %at))
+    (%set-thread! #f)
+    (f)
+    (set! %at at)
+    (%set-thread! t)))
 
 (define (%start-line! c alternative)
   (let* ((op (%context-op c)) (object (%context-object c)) (field (%context-field c)) (t (%context-thread c))
          (place? (and (<= op %op:suspend) (>= alternative 0))) (value (%place-value c))
          (new? (if (= op %op:start)
-                   (begin (%thread-label object)
-                          (set! %labels (cons (cons c (string-append "a processor for " (%thread-label object))) %labels)))))
+                   (begin (%label-of-thread object)
+                          (set! %labels (cons (cons c (string-append "a processor for " (%label-of-thread object))) %labels)))))
          (frame (if (eq? c %running) (find (lambda (f) (not (%frame-from? f '("lib/explore.scm")))) %trace-frames) #f)))
     (set! %trace
       (cons (make-%line c
                         (cond ((= op %op:wake) "a timer")
                               ((and (not t) (assq c %labels)) => cdr)
                               ((not t) "a processor")
-                              ((%context-leaving? c) (string-append (%thread-label t) ", on the way out"))
-                              (else (%thread-label t)))
+                              ((%context-leaving? c) (string-append (%label-of-thread t) ", on the way out"))
+                              (else (%label-of-thread t)))
                         (%step->string c op object (%context-old c) value alternative)
                         (if place? (%place object field) #f) (if place? (%place-name object field) #f)
                         (%value->string value 3) #f
@@ -718,7 +729,7 @@
     (if (symbol? outcome)
         (for-each (lambda (t)
                     (if (and (not (eq? (thread-waiting t) #t)) (pair? (thread-frames t)))
-                        (frames (string-append (%thread-label t) " waits:") (thread-frames t))))
+                        (frames (string-append (%label-of-thread t) " waits:") (thread-frames t))))
                   (reverse %spawned)))
     (print "to repeat it: 'schedule '" (%schedule->list))))
 
