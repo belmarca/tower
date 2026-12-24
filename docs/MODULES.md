@@ -60,7 +60,7 @@ For `shapes.scm` the compiler writes, in the directory `.tower` next to it:
     shapes.interface   what other modules need to know
 
 If the environment variable `TOWER_CACHE` names a directory, everything goes there instead, for sources in places that
-cannot be written. The file names then contain a hash of the source: `shapes-123456789.o`. Files are written elsewhere
+cannot be written. (So does the compiled library, if Tower's own `build/` cannot be written.) The file names then contain a hash of the source: `shapes-123456789.o`. Files are written elsewhere
 and then renamed, so several compilers can work on the same modules: at worst they do the same work twice.
 (But two that use different options at the same time each undo what the other did, and may give up. Give them different
 caches.)

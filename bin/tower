@@ -62,7 +62,9 @@ if [ -n "$only_c" ]; then exec $compiler "$input" --library "$root/lib/" -o "$ou
 # The library and the runtime, for each set of options compiled when they are first needed.
 if [ -n "$separate" ]; then
     options=$(echo "$CC $optimize $CFLAGS" | cksum | cut -d' ' -f1)
-    library=$root/build/$(basename "$compiler")-library-$options.a
+    place=$root/build
+    [ -w "$place" ] || [ -z "$TOWER_CACHE" ] || { mkdir -p "$TOWER_CACHE"; place=$(cd "$TOWER_CACHE" && pwd); }
+    library=$place/$(basename "$compiler")-library-$options.a
     if [ ! "$library" -nt "$compiler" ] || [ ! "$library" -nt "$root/build/runtime.a" ]; then
         echo "tower: compiling the library, once" >&2
         new=$(mktemp -d "$library.XXXXXX")

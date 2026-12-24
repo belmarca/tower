@@ -168,6 +168,7 @@
 
 (define (lower-module library items)
   (for-each check-calls items)
-  (for-each (lambda (n) (set-global-defs! (global-info n) 0)) (defined-names library))
+  ;; Except for %trap, which every target provides: `lower-call' knows that it does not return.
+  (for-each (lambda (n) (if (not (eq? n '%trap)) (set-global-defs! (global-info n) 0))) (defined-names library))
   (let ((procs (lower-program items)))
     (cons 'program (cons (static-procedures (defined-names items)) (map improve procs)))))

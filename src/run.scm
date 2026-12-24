@@ -20,7 +20,8 @@
   (string-append (environment-variable "CC" "gcc") " -std=gnu23 " (environment-variable "OPT" "-O2") " "
                  (environment-variable "CFLAGS" "")
                  " -w -fno-math-errno -fPIC -fno-plt -fvisibility=hidden -ftls-model=initial-exec -DFOR_MODULE"))
-(define (include-option) (string-append " -I " (quoted (string-append library-directory "../runtime/c")) " "))
+(define (include-option)                 ; $top: if we are no longer in the directory where we started
+  (string-append (if (string-prefix? "/" library-directory) " -I " " -I \"${top:-.}\"/") (quoted (string-append library-directory "../runtime/c")) " "))
 
 ;; For the shell: in quotes, and quotes themselves as '\''
 (define (quoted s)
@@ -149,7 +150,7 @@
 ;; local, or else modules linked together could not define the same C names.
 (define (compile-object directory file shell)
   (let ((c (quoted (string-append file ".c"))) (o (quoted (string-append file ".o"))))
-    (shell "cd " (quoted directory) " && " (compiler-command) (include-option) "-c -o ./" o " ./" c " && objcopy --localize-hidden ./" o)))
+    (shell "top=$PWD && cd " (quoted directory) " && " (compiler-command) (include-option) "-c -o ./" o " ./" c " && objcopy --localize-hidden ./" o)))
 
 ;; ---- tower -s program.scm -o program ---------------------------------------------------------------------
 
