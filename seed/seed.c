@@ -839,6 +839,7 @@ enum { INLINE, FOLDS, CHAINS, SPREAD, CONTROL };
     P(IS_STRING, "string?", 1, INLINE)    P(IS_VECTOR, "vector?", 1, INLINE)  \
     P(IS_PROCEDURE, "procedure?", 1, INLINE)                                  \
     P(IS_RECORD, "record?", 1, INLINE)                                        \
+    P(IS_BIGNUM, "bignum?", 1, INLINE)    P(IS_RATIO, "ratio?", 1, INLINE)    \
     P(QUOTIENT, "quotient", 2, INLINE)    P(REMAINDER, "remainder", 2, INLINE) \
     P(SHL, "shift-left", 2, INLINE)       P(SHR, "shift-right", 2, INLINE)    \
     P(WRAP_ADD, "wrap+", 2, INLINE)       P(WRAP_SUB, "wrap-", 2, INLINE)     \
@@ -1999,6 +2000,8 @@ static word run(word f, word args)
     case OP_IS_STRING:    acc = BOOL(IS_STRING(acc)); NEXT;
     case OP_IS_VECTOR:    acc = BOOL(IS_VECTOR(acc)); NEXT;
     case OP_IS_RECORD:    acc = BOOL(IS_RECORD(acc)); NEXT;
+    case OP_IS_BIGNUM:    acc = BOOL(IS_BIGNUM(acc)); NEXT;
+    case OP_IS_RATIO:     acc = BOOL(IS_RATIO(acc)); NEXT;
     case OP_IS_PROCEDURE: acc = BOOL(IS_CLOSURE(acc) || IS_CONTINUATION(acc)); NEXT;
     case OP_VOID:         acc = VOID; NEXT;
     case OP_EOF:          acc = EOFVAL; NEXT;

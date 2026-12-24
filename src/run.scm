@@ -119,12 +119,12 @@
     (set! unit-of-file unit-from-interface)
     (or-exit report
       (lambda ()
-        (let ((library (expand-library)))
+        (let ((core (expand-core-library)))
           (set! mark-line mark-call)     ; for the profiler
           (set! library-names (cons macro-table user-globals))
           (start-unit! path)
           (let* ((unit (parameterize ((units-in-progress (cons path waiting))) (compile-unit path)))
-                 (library (append library (append-map unit-items (used-units))))
+                 (library (append (if (exact-program?) (add-exact-part core) core) (append-map unit-items (used-units))))
                  (items (optimize-module library (unit-items unit)))
                  (made (with-output-to-string (lambda () (write (made-from sources)))))
                  (interface (string-append made "\n" (interface-text unit)))
@@ -157,9 +157,10 @@
 
 ;; ---- tower -s program.scm -o program ---------------------------------------------------------------------
 
-;; An executable from separately compiled modules. In the environment, bin/tower gives us LIBRARY,
-;; the library that it has compiled, and LINK, options.
-(define (program-linker compile-program report)
+;; An executable from separately compiled modules. In the environment, bin/tower gives us LINK,
+;; options, and TOWER, itself: `tower --archive exact' or `plain' says where the library is, with exact
+;; numbers or without, after compiling it if necessary. exact?: which one does the program need?
+(define (program-linker compile-program exact? report)
   (lambda (path arguments)
     (let ((program (compile path compile-program report)) (units (used-units)))
       (define (shell . parts) (if (not (= 0 (%run-command (string-append* parts)))) (exit 65)))
@@ -167,7 +168,8 @@
        (lambda (directory)
          (write-c program (string-append directory "program.c") (map unit-name units))
          (compile-object directory "program" shell)
-         (shell (compiler-command) " " (quoted (string-append directory "program.o")) (object-files units) " \"$LIBRARY\" $LINK" (link-options units)
+         (shell "library=$(CFLAGS=$LIBRARY_CFLAGS \"$TOWER\" --archive " (if (exact?) "exact" "plain") ") && "
+                (compiler-command) " " (quoted (string-append directory "program.o")) (object-files units) " \"$library\" $LINK" (link-options units)
                 " -lpthread -lm -o " (quoted (car arguments))))))))
 
 ;; ---- tower run program.scm argument ... -----------------------------------------------------
@@ -181,9 +183,10 @@
 (define from-source? #f)
 (define (compile-program path)
   (if (not from-source?) (set! unit-of-file unit-from-interface))
-  (let ((library (expand-library)))
-    (set! names-taken (append (defined-names library) (map car runtime-procedures)))
-    (let* ((program (expand-main path)) (units (used-units)) (modules (append-map unit-items units)))
+  (let ((core (expand-core-library)))
+    (set! names-taken (append (defined-names core) (map car runtime-procedures)))
+    (let* ((program (expand-main path)) (units (used-units)) (modules (append-map unit-items units))
+           (library (if (exact-program?) (add-exact-part core) core)))
       (cond (from-source?
              (set! program-units (map unit-name units))
              (set! unit-of-file unit-from-interface)     ; for those that are used later

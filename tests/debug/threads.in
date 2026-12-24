@@ -1,0 +1,7 @@
+x
+(print "here " x)
+(car x)
+,q
+,return 100
+,go
+(car x)

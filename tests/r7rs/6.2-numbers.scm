@@ -19,6 +19,26 @@
 (check (exact->string (- (expt 2 200) (expt 2 199))) => (exact->string (expt 2 199)))
 (check (let loop ((i 0) (x 1)) (if (= i 100) x (loop (+ i 1) (* x -3)))) => (expt -3 100))
 
+;; Large numbers, computed by Python
+(define a (+ (expt 3 400) 7))
+(define b (expt 7 150))
+(check (quotient a b) => 12128187032448006039648119297136651727627895246102243188306571398)
+(check (modulo (- a) b) => 1705789343821359271776355298015805717290252825712819426133587056221461597858400624540572025065995697352149494807383247043399343)
+(check (gcd (* a 30030) (* b 510510)) => 30030)
+(check (let-values (((s r) (exact-integer-sqrt a))) (list (= a (+ (* s s) r)) (modulo s 1000003))) => '(#t 333986))
+(check (string->number (number->string a)) => a)
+(check (string->number (number->string (- a) 16) 16) => (- a))
+(check (modulo a 1000000007) => 978888745)
+(check (* (/ a b) (/ b a)) => 1)
+(check (inexact (/ a (expt 3 401))) => 0.3333333333333333)
+(check (exact .1) => 3602879701896397/36028797018963968)
+(check (eqv? (expt 7 150) b) => #t)
+(check (equal? (list (/ a b)) (list (/ (* 2 a) (* 2 b)))) => #t)
+(check (- (sqrt (* a a)) a) => 0)
+(check (floor (/ (- a) b)) => -12128187032448006039648119297136651727627895246102243188306571399)
+(check (round 7/2) => 4)
+(check '(123456789012345678901234567890 -1/3) => (list (+ (* 1234567890123456789 100000000000) 1234567890) (/ 1 -3)))
+
 ;; 6.2.6 Numerical operations
 (check (map number? (list 3 3.5 1/2 'a "1")) => '(#t #t #t #f #f))
 (check (map complex? '(3 3.5 a)) => '(#t #t #f))
@@ -163,4 +183,9 @@
 (check (string->number "123456789012345678901234567890") => 123456789012345678901234567890)
 (check 1e2 => 100.0)
 (check #x10 => 16)
+;; Overflow in the middle of a recursion that branches
+(define (leaves n x) (if (< n 2) x (+ (leaves (- n 1) x) (leaves (- n 2) x))))
+(define (try-leaves k) (let ((x (expt 2 k))) (list (= (leaves 20 0) 0) (= (leaves 20 x) (* 10946 x)) (= (leaves 20 (- 1 x)) (* 10946 (- 1 x))))))
+(let loop ((k 40)) (if (< k 64) (begin (check (try-leaves k) => '(#t #t #t)) (loop (+ k 1)))))
+(check (map (lambda (x) (= (leaves 20 x) (* 10946 x))) '(1/3 1.5)) => '(#t #t))
 (finish)

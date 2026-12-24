@@ -88,6 +88,11 @@ processors that call it share it. They read and write it without locking. If two
 the same moment, one step is lost, and the pause is a call longer or shorter: it decides only which of two correct
 ways is taken. Without a pause it is only read, so its cache line stays shared.
 
+**Exact numbers** (NUMBERS.md, and R7RS programs). There a `+` is a test for two fixnums whose sum is one, a test for two
+flonums, and else a call of `%exact+`. A direct function takes the first way and stops at the others, so such a call
+does not exclude a procedure. The segment starts again, meets the same numbers, and goes the other way:
+`(fib 100)` would be right, too, wherever in the recursion the first large integer appears (tests/numbers/numbers.scm).
+
 **Which procedures?** Those that call only each other, have at most 5 parameters, 60 operations and no rest
 parameter, and hold no flonums in C doubles. Among these, those whose recursion branches: after a
 recursive call comes another one, or the next turn of a loop. What they call has a function too, but its

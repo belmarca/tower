@@ -55,6 +55,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
       but `(scheme complex)`; large integers and ratios
 - [x] Compliance test suite, section by section, with known deviations counted
 - [x] Threads for R7RS programs: `(tower threads)`
+- [x] Fast integers of any size, also for core programs that start with `(exact-numbers)` (NUMBERS.md)
 - [x] Flonum arithmetic in line, and in registers where possible
 - [x] A REPL, with the commands of the core's: `tower --r7rs`
 - [x] Compile the run-time library once, not with each program: `tower -s`; the test suite uses it with `tower run`

@@ -143,6 +143,8 @@ error: fixnum overflow: 10000000000 1000000000
 ```
 
 Fixnums have 61 bits, and overflow is an error: never a wrong answer, and never a bignum.
+A file that starts with `(exact-numbers)` has integers of any size and ratios instead, for what is written
+in it; typed here, the form holds for what is typed after it. What that costs is in [NUMBERS.md](NUMBERS.md).
 Strings are sequences of bytes, UTF-8 by convention. Operands are evaluated from left to right.
 There are records, pattern matching, and hash tables that remember the order of insertion:
 
@@ -626,7 +628,7 @@ Type ,help for help.
 7/6
 > (mean)
 error: /: bad argument: 0 0
-  0 in %ratio (lib/numbers.scm:...)
+  0 in %exact/ (lib/exact.scm:...)
   1 in main:mean (typed:...): l = (), operand = 0
 1> ,f 1
   1 in main:mean (typed:...): l = (), operand = 0
