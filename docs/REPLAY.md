@@ -138,8 +138,9 @@ then with the reduction. The sets of possible results must be equal.
 `tests/schedules/operations.scm` calls each operation of the two files from two or three threads.
 `tests/schedules/run.sh` runs it in `make check` (300 schedules for each check; 55 s of CPU time with everything that
 follows), then puts old bugs back into a copy of the source and looks if they are found: those of `scheduler.c`. `make
-explore` does the same with 100000 schedules for each check, 1000 random programs and all of these bugs, which takes
-long:
+explore` does the same with 100000 schedules for each check, 1000 random programs and all of these bugs. That took
+74 minutes of CPU time, 92 minutes on a busy machine (at 0435301): 29 of the 58 checks ended with all schedules
+done, the others stopped at 100000; nothing new was found, and all of the bugs below were:
 
 | bug put back | file | found in run | after |
 |---|---|---|---|

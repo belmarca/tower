@@ -76,9 +76,10 @@ int signals_pending(void)
         for (struct event *e = events; e < events + 2; e++)                                 \
             if (UNLIKELY(__atomic_load_n(&e->count, __ATOMIC_RELAXED))) {                   \
                 int n = __atomic_exchange_n(&e->count, 0, __ATOMIC_RELAXED);                \
-                if (!n) continue;                       /* another processor was faster */  \
+                word handler = __atomic_load_n(&e->handler, __ATOMIC_RELAXED);              \
+                if (!n || handler == FALSE) continue;   /* another processor was faster; or it came while rt_on_signal removed the handler */ \
                 ARGC(1);                                                                    \
-                JUMP1(CODE_OF(e->handler), e->handler, FIX(n));                             \
+                JUMP1(CODE_OF(handler), handler, FIX(n));                                   \
             }                                                                               \
         if (vm.thread != FALSE && MAY_NOTICE() && UNLIKELY(IS_CLOSURE(THREAD_PENDING(vm.thread)))) { \
             word f = THREAD_PENDING(vm.thread);                                             \

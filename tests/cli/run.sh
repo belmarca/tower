@@ -43,7 +43,7 @@ try 64 'which program?'               tower -o x
 try 64 'one program at a time'        tower one.scm two.scm
 try 64 'cannot write in /nonexistent' tower one.scm -o /nonexistent/x
 try 65 'cannot write file'            tower one.scm -c -o /nonexistent/x.c
-try 70 'make a directory in /nonexistent' env TMPDIR=/nonexistent tower run one.scm
+try 70 'make a directory in /nonexistent' env TMPDIR=/nonexistent tower debug one.scm
 try 0  'SEGMENT'                      tower one.scm -c
 
 # A file next to the program that has the name of our C code is not ours.
