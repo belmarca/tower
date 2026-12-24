@@ -230,6 +230,34 @@
 (define-macro (assert e)
   `(if ,e (if #f #f) (error "assertion failed:" ',e)))
 
+;; Partial evaluation (docs/SPECIALIZE.md) changes how fast something is, not what it
+;; does. So whoever does not know about it can do without; the compiler knows better.
+(define-macro (specialized e) e)
+(define-macro (as-known e) e)
+(define-macro (as-unknown e) e)
+(define-macro (as-named name e) e)
+
+;; (define-language name (read reader) (run interpreter)): name becomes a macro, such that
+;;   (name "text" value ...)  is the interpreter applied to the program that the text is, and
+;;                            the values. The text is read by the compiler, and what is left
+;;                            of the interpreter after partial evaluation is compiled
+;;   (name 'data value ...)   the same for a program that is data already
+;;   (name e value ...)       if the text is known at run time only, then it is interpreted
+;;   (name)                   a procedure that interprets texts, for the REPL: ,in name
+;; Reader: a procedure, text -> data; read-program if there is none. Interpreter: any
+;; expression. With (session make) as well, (make) is the interpreter of a REPL: it can
+;; remember definitions. A file whose first line is "#lang name" is a program in the
+;; language that name.scm defines.
+(define-macro (define-language name . clauses)
+  (define (clause key default)
+    (let ((c (assq key clauses))) (if c (cadr c) default)))
+  (let ((read (clause 'read 'read-program)) (run (clause 'run #f)) (session (clause 'session #f)))
+    (if (not run) (error "define-language: there is no (run interpreter):" name))
+    `(define-macro (,name . arguments)
+       (if (null? arguments)
+           '(let ((run ,(if session (list session) run))) (lambda (text) (run (,read text))))
+           (%language-call ,read ',read ',run (car arguments) (cdr arguments))))))
+
 ;;; ---------------------------------------------------------------- Case
 
 ;; A test that variable v holds the constant d. eq? is enough for everything

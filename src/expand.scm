@@ -9,6 +9,7 @@
 ;;   (let ((x e) ...) e)           (letrec ((x e) ...) e)      evaluated in order
 ;;   (lambda name (x ...) rest? e source)
 ;;   (prim op e ...)               (call f e ...)
+;;   (specialized e)               (hint kind e ...)           until specialize.scm has seen them
 
 ;; ---- Variables ------------------------------------------------------------------
 
@@ -153,6 +154,7 @@
         ((null? x) (syntax-error "() is not an expression, quote it" x))
         (else (list 'quote x))))
 
+(define macro-line #f)                   ; where the last call of a macro that we know of is
 (define (expand-form x env)
   (let ((head (car x)))
     (if (and (symbol? head) (not (assq head env)))
@@ -167,6 +169,7 @@
 
 (define (expand-macro macro x)
   (check-syntax (list? x) x)
+  (let ((at (assq x source-lines))) (if at (set! macro-line (cdr at))))
   (apply macro (cdr x)))
 
 (define (expand-name x env)
@@ -259,7 +262,21 @@
 (define void-constant '(prim void))
 
 (define-core-form 'quote
-  (lambda (x env) (check-syntax (= (length x) 2) x) x))
+  (lambda (x env)
+    (check-syntax (= (length x) 2) x)
+    (if (and (pair? (cadr x)) (not (string-prefix? "lib/" source-file)))
+        (set! quoted-lines
+              (cons (cons (cadr x)
+                          (cons source-file
+                                ;; A program in another language: its lines are counted from
+                                ;; the one where the text begins.
+                                (if (eq? (cadr x) (car (%program-places)))
+                                    (map (lambda (p) (cons (car p) (+ (cdr p) (- (or macro-line 1) 1)))) (cdr (%program-places)))
+                                    source-lines)))
+                    quoted-lines)))
+    x))
+;; Where constants come from, for specialize.scm: ((datum file (pair . line) ...) ...)
+(define quoted-lines '())
 
 ;; (include-string "file"): what is in the file, now, as a constant.
 (define-core-form 'include-string
@@ -389,7 +406,7 @@
 
 ;; Expand macros until the head of the form is not a macro.
 (define (expand-head x env)
-  (if (and (pair? x) (symbol? (car x)) (not (assq (car x) env)))
+  (if (and (pair? x) (symbol? (car x)) (not (assq (car x) env)) (not (table-ref core-forms (car x) #f)))
       (let ((macro (find-macro (car x))))
         (if macro (expand-head (expand-macro macro x) env) x))
       x))
@@ -409,6 +426,15 @@
    (define-core-form name
      (lambda (x env) (syntax-error "only allowed at the start of a body or at top level" x))))
  '(define define-macro include))
+
+;; Partial evaluation, see specialize.scm: (specialized e), and hints for it.
+(define-core-form 'specialized
+  (lambda (x env) (check-syntax (= (length x) 2) x) (list 'specialized (expand (cadr x) env))))
+(define (define-hint name kind)
+  (define-core-form name (lambda (x env) (cons 'hint (cons kind (expand-all (cdr x) env))))))
+(define-hint 'as-known 'known)
+(define-hint 'as-unknown 'unknown)
+(define-hint 'as-named 'named)
 
 ;; ---- Programs ----------------------------------------------------------------------------------
 

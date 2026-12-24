@@ -1,0 +1,3 @@
+warning: not specialized, for its code is in a module compiled separately (see docs/SPECIALIZE.md): interpreter#run
+3628800 (101 2)
+status 0

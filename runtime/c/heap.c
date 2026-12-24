@@ -43,14 +43,22 @@ static size_t first_free;                                   /* no free block bef
 /*
 ** A program that needs too much memory gets an error, which it can handle like others:
 ** the system would kill it, or somebody else. We never use more than `most_blocks`. As the
-** next collection may have to copy everything, only half of them can be filled. What
-** survives a collection may take 3/4 of that half, and the rest is for whoever handles the
-** error. If that does not free anything, there is another error when half of the
-** rest is gone, and so on.
+** next collection may have to copy everything, only half of them can be filled, with
+** a reserve. What survives a collection may take 3/4 of that, and the rest is for whoever handles
+** the error. If that does not free anything, there is another error when half of the
+** rest is gone, and so on:
+**
+**     | what survives without an error | 1st error ... | 2nd ... | ... | last error | regions |
+**     0                       may_survive()                         most_alive()   most_blocks / 2
+**
+** After each collection at least `spare` blocks can be allocated before the next one: whoever handles
+** an error has that much, and a program that lives on just below the end does not copy everything
+** for a few objects only. If the last error did not help either, the program ends: there is no room
+** to raise another one.
 */
 static size_t most_blocks;
-static size_t enough;                                       /* error if more survives */
-#define MAY_SURVIVE  (most_blocks / 8 * 3)
+static size_t enough;                                       /* error if more survives; rises only with an error */
+static size_t spare;                                        /* so we copy at most 16 times what is allocated */
 
 static pthread_mutex_t heap_lock = PTHREAD_MUTEX_INITIALIZER;   /* protects all of the above */
 
@@ -61,6 +69,17 @@ void (*visit_scheduler_roots)(void (*visit)(word *));
 #define BLOCK_START(b)   (heap + (b) * BLOCK_WORDS)
 #define IN_HEAP(p)       ((word)((char *)(p) - (char *)heap) < HEAP_BLOCKS * BLOCK_BYTES)
 #define BLOCK_OF(p)      ((word)((char *)(p) - (char *)heap) / BLOCK_BYTES)
+
+/* What can be alive, so that each processor has a region besides, and there is room for two times
+** `spare`: until we see that it is too much, and after the last error. (However small the limit
+** is, they must be able to do something.) */
+static size_t most_alive(void)
+{
+    size_t half = most_blocks / 2, needed = processor_count + 2 * spare, least = 2 * processor_count;
+    return half > needed + least ? half - needed : least;
+}
+
+static size_t may_survive(void) { return most_alive() - most_alive() / 4; }
 
 void heap_init(void)
 {
@@ -75,9 +94,9 @@ void heap_init(void)
     most_blocks = (megabytes << 20) / BLOCK_BYTES;
     if (most_blocks > HEAP_BLOCKS) most_blocks = HEAP_BLOCKS;
     if (most_blocks < 16 * MINIMUM_BLOCKS) most_blocks = 16 * MINIMUM_BLOCKS;
-    enough = MAY_SURVIVE;
+    spare = most_blocks / 32 > 4 ? most_blocks / 32 : 4;
+    enough = may_survive();
 }
-
 
 /* ---- Blocks ------------------------------------------------------------------- */
 
@@ -147,6 +166,7 @@ struct ranges { struct range *at; size_t count, size; };
 struct worker {
     word *scan, *next, *end;                                /* the block being copied into */
     struct ranges grey;
+    struct ranges holes;                                    /* room left in others, where something did not fit */
 };
 
 static pthread_mutex_t collect_lock = PTHREAD_MUTEX_INITIALIZER;    /* for the following, and taking blocks */
@@ -183,16 +203,31 @@ static void push_large(struct worker *w, word *p, size_t words)
         push_grey(w, p + i, p + (words - i < RANGE_WORDS ? words : i + RANGE_WORDS));
 }
 
+/*
+** Large objects, like pieces of a deep stack, often do not fit into what is left of a block. We come
+** back to that for smaller ones: otherwise the copy could take much more room than the original.
+*/
+static void change_block(struct worker *w, size_t n)
+{
+    if (w->next) block[BLOCK_OF(w->end - 1)].end = w->next;
+    if (w->scan < w->next) push_grey(w, w->scan, w->next);
+    if ((size_t)(w->end - w->next) >= BLOCK_WORDS / 64) push_range(&w->holes, w->next, w->end);
+    for (size_t i = w->holes.count; i-- > 0; ) {
+        struct range hole = w->holes.at[i];
+        if ((size_t)(hole.end - hole.start) < n) continue;
+        w->holes.at[i] = w->holes.at[--w->holes.count];
+        w->scan = w->next = hole.start, w->end = hole.end;
+        return;
+    }
+    pthread_mutex_lock(&collect_lock);
+    w->scan = w->next = BLOCK_START(take_blocks(1, SMALL));
+    pthread_mutex_unlock(&collect_lock);
+    w->end = w->next + BLOCK_WORDS;
+}
+
 static word *make_room(struct worker *w, size_t n)
 {
-    if ((size_t)(w->end - w->next) < n) {
-        if (w->next) block[BLOCK_OF(w->end - 1)].end = w->next;
-        if (w->scan < w->next) push_grey(w, w->scan, w->next);
-        pthread_mutex_lock(&collect_lock);
-        w->scan = w->next = BLOCK_START(take_blocks(1, SMALL));
-        pthread_mutex_unlock(&collect_lock);
-        w->end = w->next + BLOCK_WORDS;
-    }
+    if ((size_t)(w->end - w->next) < n) change_block(w, n);
     return w->next;
 }
 
@@ -203,8 +238,11 @@ static word *make_room(struct worker *w, size_t n)
 **
 ** Two workers may come to the same object. Both copy it, then try to put the new
 ** address in the old object. The one who is late takes back its copy.
+**
+** The collector spends most of its time here. gcc finds this too large to put it into `scan`, but then
+** copying takes 1.2 to 1.5 times as long.
 */
-static word forward(struct worker *w, word v)
+static inline __attribute__((always_inline)) word forward(struct worker *w, word v)
 {
     word tag = TAG_OF(v);
     if (tag != TAG_PAIR && tag != TAG_OBJECT) return v;
@@ -286,6 +324,7 @@ static void work_on(struct worker *w)
     }
     if (w->next) block[BLOCK_OF(w->end - 1)].end = w->next;
     w->scan = w->next = w->end = NULL;
+    w->holes.count = 0;
 }
 
 static void new_region(struct processor *P)
@@ -422,13 +461,17 @@ static void collect(struct processor *P)
     if (space > usual) space = usual;
     if (space < least) space = least;
     if (space < live) space = live;
-    if (live > enough) P->exhausted = 1;
-    enough = live <= MAY_SURVIVE ? MAY_SURVIVE : live + (most_blocks / 2 - live) / 2;
     blocks_limit = blocks_used + space;
-    /* Collect once more between `enough` and the end, so that there is an error first. */
-    size_t last = enough + (most_blocks / 2 - enough) / 2;
+    size_t most = most_alive(), may = may_survive();
+    if (live > most && enough >= most) fatal("out of memory (the limit is TOWER_MEMORY, in MB)");   /* after the last error */
+    size_t next = live > most ? most : live > may ? live + (most - live) / 2 : may;
+    if (live > enough) P->exhausted = 1, enough = next;
+    else if (enough > next) enough = next;                  /* some of it has died */
+    /* Collect before everything is full, so that there is an error first; but what is left
+    ** must be used, also if that takes a collection for every few blocks. */
+    size_t last = enough + (most - enough) / 2;
+    if (last < blocks_used + spare) last = blocks_used + spare;
     if (blocks_limit > last) blocks_limit = last;
-    if (blocks_used >= blocks_limit) fatal("out of memory (the limit is TOWER_MEMORY, in MB)");
     /* Until the end of the next collection we will need this much again: what is
     ** allocated before it, and what it copies. Getting memory from the system is
     ** slower than copying to it. */
@@ -568,7 +611,7 @@ int never_moves(word object)
 int room_for(struct processor *P, size_t words)
 {
     pthread_mutex_lock(&heap_lock);
-    int ok = blocks_used + words / BLOCK_WORDS < most_blocks / 2;
+    int ok = blocks_used + words / BLOCK_WORDS < most_alive();
     if (!ok) blocks_limit = 0, set_reserve(P, HUGE_RESERVE);
     pthread_mutex_unlock(&heap_lock);
     return ok;
@@ -605,6 +648,8 @@ void start_processor(struct processor *P)
     P->id = processor_count;
     processors[P->id] = P;
     __atomic_store_n(&processor_count, processor_count + 1, __ATOMIC_RELEASE);
+    if (enough > may_survive()) enough = may_survive();     /* less, now that there is one more */
+    if (blocks_limit > most_alive()) blocks_limit = most_alive();
     pthread_mutex_unlock(&heap_lock);
 }
 
