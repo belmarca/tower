@@ -287,7 +287,7 @@ class Generator:
             (3, lambda: self.letrec(T, env, size)), (4, lambda: self.loop(T, env, size)),
             (1.2, escape), (1.5, case), (2, lambda: self.match(T, env, size)), (1, try_), (.5, handler),
             (.6, again), (.4, parameter), (.5, when_not_false), (.8, lambda: self.unpack(T, env, size)),
-            (1.5, lambda: self.closure_group(T, env, size)), (3.5, lambda: self.scan(T, env, size)), (1.2, lambda: self.guarded_loop(T, env, size)),
+            (1.5, lambda: self.closure_group(T, env, size)), (1, lambda: self.assigned_procedure(T, env, size)), (3.5, lambda: self.scan(T, env, size)), (1.2, lambda: self.guarded_loop(T, env, size)),
             (.6, lambda: self.resumed_loop(T, env, size)))
 
     def hide(self, env, *names):
@@ -386,6 +386,21 @@ class Generator:
         n = self.pick([1, 1, 2, 2, 3])
         _, _, bindings, inner = self.recursive_group(env, a, n, lambda f, formals, body: [f, ['lambda', formals] + body])
         return ['letrec', bindings] + [self.expr(type, inner, b)]
+
+    def assigned_procedure(self, type, env, size):
+        """A local procedure that gets another value, before or after the only call."""
+        self.counter += 1
+        f = f'changing{self.counter}'
+        t = self.fun_type()
+        t = (t[0], t[1], t[2], type)
+        a, b, c = self.split(size, 3)
+        inner = self.hide(env, f)
+        change = ['set!', f, self.procedure(t, inner, a, force_lambda=True)]
+        if self.chance(.4):
+            change = ['if', self.test(inner, 2), change]
+        call = self.call(f, t, inner, c)
+        body = self.pick([[change, call], [['let', [['r', call]], change, 'r']], [change, ['note!', call], call]])
+        return [self.pick(['let', 'let', 'letrec']), [[f, self.procedure(t, inner, b, force_lambda=True)]]] + body
 
     def closure_group(self, type, env, size):
         """Procedures of one letrec that know each other as values, not only to call: closures
@@ -515,7 +530,7 @@ class Generator:
                 (.4, lambda: ['flsqrt', e('flo')]),
                 unknown and (2, lambda: (lambda v: ['if', ['flonum?', v], v, e('flo')])(self.pick(unknown))))
         if type == 'num':
-            return self.weighted((3, lambda: [self.pick('+-*'), e('num'), e('num')]), (1, choose), (1, lambda: e('int')), (1, lambda: e('flo')))
+            return self.weighted((3, lambda: [self.pick('+-*'), e('num'), e('num')]), (1, choose), (.7, lambda: ['/', e('int'), e('int')]), (1, lambda: e('int')), (1, lambda: e('flo')))
         return self.weighted((3, lambda: e(self.pick(['int', 'flo', 'num']))), (1, choose), (.5, lambda: ['cons', e('any'), "'()"]))
 
     def tiny_test(self, vars, depth):
@@ -717,6 +732,7 @@ class Generator:
         return self.weighted(
             (5, lambda: [self.pick('+-*')] + self.exprs(['num', 'num'], env, size)),
             (1.5, lambda: ['/', self.expr('num', env, size // 2), self.pick(['2', '3', '4.', '-7'])]),
+            (1, lambda: [self.pick(['+', '-', '*', 'max']), ['/', self.expr('int', env, size // 2), self.pick(['2', '3', '-1', '7'])], self.expr('int', env, size // 2)]),
             (2, lambda: self.expr('int', env, size)), (2, lambda: self.expr('flo', env, size)),
             (1, lambda: ['max'] + self.exprs(['num', 'num'], env, size)))
 
@@ -1016,10 +1032,14 @@ class Generator:
             self.globals[name] = t
             if self.chance(.35):
                 out.append(self.higher_order())
+        changes = []
+        for name, t in self.globals.items():                        # the compiler must not trust these
+            if is_fun(t) and not any(p == 'count' or p == 'small-count' or is_fun(p) for p in t[1]) and self.chance(.12):
+                changes.append(['set!', name, ['lambda', self.lambda_parts(t, {}, 5)[0], self.simple(t[3], {})]])
         # Several values, and in the end the variables: what goes wrong should show.
         values = [self.expr(self.binding_type(), {}, self.pick([5, 15, 30, 50])) for _ in range(self.rng.randint(1, 3))]
         variables = [v for v, t in self.globals.items() if not is_fun(t)]
-        out.append(['define', ['test@']] + self.effects({}, 6) + [['list'] + values + variables])
+        out.append(['define', ['test@']] + self.effects({}, 6) + changes + [['list'] + values + variables])
         return out
 
 
