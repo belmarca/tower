@@ -158,7 +158,10 @@
            (('let x s rest) (operation s scope) (holds x s scope) (walk rest (bind x (succeeded s scope))))
            (('do s rest) (operation s scope) (walk rest (succeeded s scope)))
            (('call x f args rest . _)
-            (callee f args scope) (holds x '(call) scope) (walk rest (bind x scope)))
+            (callee f args scope)
+            (if (not (and (arithmetic-call? f) (any (lambda (a) (flonum-value? a scope)) args)))   ; see improve.scm
+                (holds x '(call) scope))
+            (walk rest (bind x scope)))
            (('tail f args) (callee f args scope))
            (('return a) (atom a scope))
            (('if c a b) (condition c scope) (walk a (shown c scope)) (walk b scope))

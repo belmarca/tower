@@ -298,7 +298,8 @@
 
 ;; Arithmetic with exact numbers (src/exact.scm) without what it does if the operands or the result
 ;; are no fixnums. Or else no procedure that adds something would be small.
-(define (usual-part e)
+(define (usual-part e) (if exact-names (usual-part-of e) e))
+(define (usual-part-of e)
   (define (unusual? x)
     (match x
       (('call ('global name) . _) (rare-operation? name))
@@ -306,8 +307,8 @@
       (('prim '* x _) (unusual? x))
       (_ #f)))
   (match e
-    (('if _ x (? unusual? _)) (usual-part x))
-    (_ (map-core usual-part e))))
+    (('if _ x (? unusual? _)) (usual-part-of x))
+    (_ (map-core usual-part-of e))))
 
 ;; Is e at most this big, with no part that satisfies `bad?`?
 (define (within? e budget bad?)
@@ -319,7 +320,7 @@
 ;; cost more than the work, and inside its caller the types of things are known. (A
 ;; call of %trap does not count: it is not made if all goes well.)
 (define (small? e name)
-  (small-as-written? (if exact-names (usual-part e) e) name))
+  (small-as-written? (usual-part e) name))
 (define (small-as-written? e name)
   (within? e (if (core-any? (lambda (x) (and (pair? x) (or (and (eq? (car x) 'call) (not (self? (cadr x) '%trap)))
                                                            (and (eq? (car x) 'prim) (memq (cadr x) '(cons vector %record))))))
@@ -336,7 +337,7 @@
   (and (< specialize-depth 4)
        (or (not (list-ref e 3)) (equal? (last args) ''()))      ; (map f l), not (map f l m)
        (any (lambda (b) (and (known-procedure? (cdr b)) (applies? e (car b)))) (map cons (caddr e) args))
-       (within? e specialize-limit (lambda (x) (self? x name)))))
+       (within? (usual-part e) specialize-limit (lambda (x) (self? x name)))))
 (define (known-procedure? x)
   (or (lambda-form? x) (and (pair? x) (eq? (car x) 'global) (known-global? (global-info (cadr x))))))
 

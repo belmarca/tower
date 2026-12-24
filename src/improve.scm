@@ -295,6 +295,15 @@
         value
         s)))
 
+;; Arithmetic on numbers of any kind: if one operand is a flonum, so is the result. (As for + and so
+;; on, in specialize-arithmetic. Without this, one such call in a loop would spoil all its types.)
+(define (flonum-call? f args) (and (arithmetic-call? f) (any (lambda (a) (eq? (type-of a) 'flo)) args)))
+(define (arithmetic-call? f)
+  (let ((name (cond ((and (pair? f) (eq? (car f) 'known)) (cadr f))
+                    ((and (record? f) (pair? (var-value f)) (memq (car (var-value f)) '(global %global))) (cadr (var-value f)))
+                    (else #f))))
+    (and (memq name '(%exact+ %exact- %exact* %exact/ %r7+ %r7- %r7* %r7/)) #t)))
+
 (define (specialize t)
   (case (car t)
     ((let) (let ((s (specialize-op (caddr t))))
@@ -302,7 +311,7 @@
              (if (cadr t) (set-var-value! (cadr t) s))
              (list 'let (cadr t) s (specialize (cadddr t)))))
     ((do) (let ((s (specialize-op (cadr t)))) (list 'do s (specialize (caddr t)))))
-    ((call) (define-type! (cadr t) 'any)
+    ((call) (define-type! (cadr t) (if (flonum-call? (caddr t) (cadddr t)) 'flo 'any))
             (list 'call (cadr t) (caddr t) (cadddr t) (specialize (list-ref t 4))))
     ((if)
      (let ((s (specialize-op (tested (cadr t)))))
@@ -429,7 +438,7 @@
     (case (car t)
       ((let) (walk (cadddr t) (add (cadr t) acc)))
       ((do) (walk (caddr t) acc))
-      ((call) (walk (list-ref t 4) acc))
+      ((call) (walk (list-ref t 4) (add (cadr t) acc)))
       ((if) (walk (cadddr t) (walk (caddr t) acc)))
       ((join) (walk (list-ref t 4) (walk (cadddr t) (fold-left (lambda (acc v) (add v acc)) acc (caddr t)))))
       ((loop) (walk (list-ref t 4) (fold-left (lambda (acc v) (add v acc)) acc (caddr t))))
