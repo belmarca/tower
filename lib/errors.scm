@@ -92,9 +92,9 @@
   (%report-error "error: " c (%whole-stack c (call/cc error-frames)))
   (%exit 70))
 
-;; In one piece, as other threads may be doing the same.
+;; In one piece, as other threads may be doing the same. What fails is left out.
 (define (%report-error title c frames)
-  (let ((message (string-append title (condition->string c) "\n")))
-    (write-string (string-append message (try (lambda () (with-output-to-string (lambda () (show-frames frames (current-output)))))
-                                              (lambda (c) "")))
-                  stderr)))
+  (define (text thunk) (try thunk (lambda (c) "")))
+  (write-string (string-append title (text (lambda () (condition->string c))) "\n"
+                               (text (lambda () (with-output-to-string (lambda () (show-frames frames (current-output)))))))
+                stderr))
