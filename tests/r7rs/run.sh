@@ -39,7 +39,7 @@ elif [ -n "$with" ]; then
 else
     OPT=\${OPT:--O1} timeout 300 "$root/bin/tower" "\$1" -o "$tmp/\$section" &&
     cd "$here" &&                       # where eval finds libraries
-    case \$section in tower-threads)    # on several numbers of cores; show the first that fails, or the last
+    case \$section in tower-*)          # on several numbers of cores; show the first that fails, or the last
         for cores in 1 3; do
             TOWER_CORES=\$cores timeout 60 "$tmp/\$section" >"$tmp/cores" 2>&1 </dev/null ||
                 { status=\$?; cat "$tmp/cores"; echo "status \$status, cores: \$cores"; exit; }

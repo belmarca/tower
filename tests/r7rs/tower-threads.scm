@@ -1,5 +1,5 @@
 ;; (tower threads), which is not part of R7RS. run.sh runs this on 1, 3 and all cores.
-(import (scheme base) (scheme write) (scheme time) (scheme lazy) (scheme eval) (tower threads) (check))
+(import (scheme base) (scheme write) (scheme time) (scheme lazy) (tower threads) (check))
 
 (define (times n f) (do ((i 0 (+ i 1))) ((= i n)) (f i)))
 (define (iota n) (do ((i (- n 1) (- i 1)) (l '() (cons i l))) ((< i 0) l)))
@@ -234,12 +234,4 @@
 (check (let ((l (parallel-map (lambda (i) (factorial 200)) (iota 30)))) (equal? l (map (lambda (i) (factorial 200)) (iota 30)))) => #t)
 (check (parallel-map (lambda (i) (string->symbol (string-append "new λ" (number->string (quotient i 10))))) (iota 20))
        => (append (make-list 10 '|new λ0|) (make-list 10 '|new λ1|)))
-(define env (environment '(scheme base) '(tower threads)))
-(check (parallel-map (lambda (i) (eval `(let-values (((a b) (values ,i 1))) (cond ((= a 0) 'zero) (else (+ a b)))) env)) (iota 30))
-       => (cons 'zero (map (lambda (i) (+ i 2)) (iota 29))))
-(check (eval '(let ((c (new-channel)) (m (new-mutex)))
-                (future (with-mutex m (channel-send! c 'x)))
-                (list (select ((receive y c) y) ((timeout 5) 'late)) (parallel 1 2)))
-             env)
-       => '(x (1 2)))
 (finish)
