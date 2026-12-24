@@ -47,7 +47,7 @@
     (cond ((null? l)
            (if (not input) (usage))
            (let* ((program (compile input compile-file report))
-                  (port (if output (open-output-file output) stdout)))
+                  (port (if output (or-exit report (lambda () (open-output-file output))) stdout)))
              (if ir?
                  (for-each (lambda (p) (write (ir->datum p) port) (newline port)) (cddr program))
                  (generate-c program port))

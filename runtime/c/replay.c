@@ -765,7 +765,7 @@ int replay_event(int returning)
         serve_interrupt();
         todo |= REPLAY_SERVE;
     }
-    if (signals_pending() || interruption_pending(&vm)) todo |= REPLAY_SERVE;
+    if (signals_pending() || interruption_pending(&vm) || vm.exhausted) todo |= REPLAY_SERVE;
     if (t >= slice_end || mode == LIVE) {
         next_slice(t);
         ask_files(0, 0);

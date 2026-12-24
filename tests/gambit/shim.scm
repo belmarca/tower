@@ -251,6 +251,7 @@
 (define dynamic '())
 (define (u#%dynamic) dynamic)
 (define (u#%thread) #f)
+(define (u#%terminal? fd) #f)
 (define (u#%blame! x) (void))              ; these two are for debuggers
 (define (u#%note-caller! x) (void))
 (define (u#%set-dynamic! v) (set! dynamic v) (void))

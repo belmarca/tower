@@ -71,6 +71,7 @@ int signals_pending(void)
 #define SERVE_SIGNALS()                                                                     \
     do {                                                                                    \
         if (vm.leaving) { vm.leaving |= MISSED; break; }                                    \
+        if (UNLIKELY(vm.exhausted)) { vm.exhausted = 0; TRAP(FALSE, intern("memory", 6, &vm), FALSE, FALSE); } \
         for (struct event *e = events; e < events + 2; e++)                                 \
             if (UNLIKELY(__atomic_load_n(&e->count, __ATOMIC_RELAXED))) {                   \
                 int n = __atomic_exchange_n(&e->count, 0, __ATOMIC_RELAXED);                \

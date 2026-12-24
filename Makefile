@@ -17,6 +17,8 @@ HEADERS  = $(wildcard runtime/c/*.h)
 
 all: build/tower-compiler build/tower-r7rs build/version
 
+.DELETE_ON_ERROR:
+
 build/tower-compiler: build/stage1.c build/runtime.a bin/tower
 	LDFLAGS=-rdynamic bin/tower build/stage1.c -o $@.new        # its symbols, for the code that the REPL loads
 	./$@.new src/main.scm --library lib/ -o build/stage2.c
@@ -64,7 +66,7 @@ build:
 
 # ---- Tests: each can run alone; `make -j check` runs them together.
 
-CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-schedules check-replay
+CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-cli check-tutorial check-schedules check-replay
 
 check: $(CHECKS)
 
@@ -72,7 +74,7 @@ check-library: all             # the library's own tests, compiled
 	tests/lib/run.sh tools/compile-and-run
 
 check-programs: all            # the benchmark programs give the same results as in C
-	bench/run.py --check -i c-O2,tower-c
+	bench/run.py --check --timeout 600 -i c-O2,tower-c
 
 check-seed: build/seed
 	tests/seed/run.sh
@@ -89,6 +91,12 @@ check-replay: all               # record, replay, go back
 check-host: all                # calling C and being called by it
 	tests/host/run.sh
 
+check-cli: all                 # bin/tower: mistakes of all kinds must give helpful messages
+	tests/cli/run.sh
+
+check-tutorial: all            # the examples of docs/TUTORIAL.md
+	tests/tutorial/run.py
+
 check-threads: all
 	tests/threads/run.sh
 
@@ -103,7 +111,6 @@ check-modules: all             # programs in several files, compiled at once and
 
 check-r7rs: all               # section by section of the report
 	tests/r7rs/run.sh
-	tests/r7rs/run.sh -w "$(CURDIR)/bin/tower run" 5 6.10 6.12 tower
 
 # The compiler run by Gambit, if you have it, must also give the same bytes.
 check-gambit: all

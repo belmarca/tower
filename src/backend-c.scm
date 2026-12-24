@@ -380,7 +380,7 @@
 (define debug-entries '())               ; rows of code_table: (name info saved)
 (define (add-debug-entry! name vars line)
   (define info (if line (word-c (image-constant! c-image (vector-append this-description (vector line)))) this-info))
-  (set! debug-entries (cons (list name info (word-c (image-constant! c-image (map var-name vars)))) debug-entries)))
+  (set! debug-entries (cons (list name info (word-c (image-constant! c-image (map name-for-people vars)))) debug-entries)))
 
 (define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
 

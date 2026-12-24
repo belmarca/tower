@@ -57,6 +57,8 @@ struct processor {
     word thread;                /* the running green thread */
     int  id;
     int  preempt;               /* set by the ticker: let another thread run */
+    int  exhausted;             /* a collection has found that the program needs too much memory: see heap.c */
+    int  denied;                /* there was no room for a large object, so we collect: see ALLOCATE */
     int  leaving;               /* if not 0, the thread is not interrupted: see HOLD */
     struct host_call *host;     /* the last host call in progress, see hostcall.h */
     word levels;                /* number of callbacks so far */

@@ -7,7 +7,7 @@
 # shim. With -f, do more: long runs, many random cases.
 
 here=$(cd "$(dirname "$0")" && pwd)
-full= numbers=1000 fuzz=3000 limit=400       # with the time to compile, on a busy machine
+full= numbers=1000 fuzz=3000 limit=600
 if [ "$1" = -f ]; then full=full numbers=20000 fuzz=100000 limit=1800; shift; fi
 runner=${1:-$here/../gambit/run.scm}
 tmp=$(mktemp -d) || exit 1

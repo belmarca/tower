@@ -1,7 +1,7 @@
 # The runtime
 
 How compiled programs run: stack, continuations, memory, threads. The C code
-(`runtime/c/`, about 1500 lines with its comments) follows this document closely.
+(`runtime/c/`, about 4000 lines with its comments; a fifth is for host code) follows this document closely.
 
 ## One region, one test
 
@@ -68,6 +68,14 @@ with the new address by compare-and-swap.
 The next collection happens when as much has been allocated as was found alive (at
 least a few MB for each processor), so the cost of collection is proportional to
 that of allocation.
+
+A program that needs too much memory gets an error of kind `memory` in the thread whose allocation led to
+the collection, at that place, like an interruption. There `try` can catch it, and the REPL
+starts a level. The limit is half of the memory of the machine, or `TOWER_MEMORY` in MB: that is all the
+heap ever takes, including the copy during a collection. So the error comes when 3/8 of it survive a
+collection; the rest is for whoever handles it (heap.c, `most_blocks`). The error frees
+nothing if nobody lets go, and only one thread gets it at a time: if many run away at once, memory may still end, and so does
+the program. `(make-vector 1000000000 0)` (8 GB) gets the error at once, if there is no room.
 
 `TOWER_STATS=1` prints what the collector did. Compiling with `-DCHECK_HEAP`
 verifies the entire heap before and after each collection; with
