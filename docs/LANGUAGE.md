@@ -34,6 +34,7 @@ Only `#f` is false.
     (define x e)  (define (f . params) body...)
     (define-macro (name . params) body...)     ; top level only
     (include "file")                           ; top level only, relative to the including file
+    (use "file" [name...])  (export name...)  (module-name name)     ; top level only, see MODULES.md
 
 - `params` is a list, dotted list or symbol (rest arguments).
 - `(define ...)` at the start of a body behaves like `letrec*`. `letrec` is `letrec*`.
