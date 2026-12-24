@@ -30,6 +30,28 @@
 
 (check 'first-class-record (record? (apply %record (list 'type 1 2 3))) #t)
 
+;; Arithmetic mixing fixnums, flonums in the word, and boxed ones, where the
+;; compiler knows some of the types and keeps doubles unboxed.
+(define (sum-products l)                 ; the product may be a fixnum, but is only used as a double
+  (let loop ((l l) (sum 0.0))
+    (if (null? l) sum (loop (cdr l) (+ sum (* (car (car l)) (cdr (car l))))))))
+(check 'product-used-as-double (sum-products '((2 . 3) (0.5 . 4) (3 . 0.5) (1e300 . 1e-300))) 10.5)
+(check 'boxed-sum (sum-products '((1e200 . 1e100) (1 . 1))) 1e300)
+(define (trapped thunk) (try thunk (lambda (c) 'trapped)))
+(check 'overflow-used-as-double
+       (trapped (lambda () (sum-products (list (cons 1000000000000 1000000000000))))) 'trapped)
+(check 'not-a-number (trapped (lambda () (sum-products '((1 . a))))) 'trapped)
+(check 'exact-quotient-used-as-double ((lambda (a b) (+ 0.5 (/ a b))) 6 3) 2.5)
+(define (compare x) (list (< x 1.5) (= x 2.0) (> 3.0 x)))
+(check 'mixed-comparisons (map compare '(1 2 2.0 4)) '((#t #f #t) (#f #t #t) (#f #t #t) (#f #f #f)))
+
+;; Record types are remembered along a path, but not confused.
+(define-record cat name)
+(define-record dog name)
+(define (name-of x) (if (cat? x) (cat-name x) (dog-name x)))
+(check 'record-types (list (name-of (make-cat 'tom)) (name-of (make-dog 'rex))) '(tom rex))
+(check 'wrong-record (trapped (lambda () (name-of (vector 1 2)))) 'trapped)
+
 (display (if (= failures 0) "regressions: all good" "regressions: FAILURES"))
 (newline)
 (exit (if (= failures 0) 0 1))
