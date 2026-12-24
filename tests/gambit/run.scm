@@ -50,5 +50,8 @@
 
 (eval '(##namespace ("u#")))
 (eval `(##namespace ("" ,@core)))
-(with-traps (lambda () (load-program program)))
+(with-traps
+ (lambda ()
+   (load-program program)
+   (if (u#symbol-bound? 'exit) (eval '(exit)))))  ; flushes the output buffers
 (##exit 0)

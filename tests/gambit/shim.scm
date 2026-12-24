@@ -239,4 +239,12 @@
       void)
 (define (u#eof-object) #!eof)
 (define (u#apply f l) (if (list? l) (apply f l) (trap 'apply f l)))
-(define (u#call/cc f) (call-with-current-continuation f))
+
+;; ---- Dynamic state: one word, saved and restored by continuations ------------------
+(define dynamic '())
+(define (u#%dynamic) dynamic)
+(define (u#%set-dynamic! v) (set! dynamic v) (void))
+(define (u#call/cc f)
+  (let ((saved dynamic))
+    (call-with-current-continuation
+     (lambda (k) (f (lambda (v) (set! dynamic saved) (k v)))))))
