@@ -70,7 +70,6 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] A checker for the IR (src/ir-check.scm), always on
 
 ## Experiments to try
-- [~] Running out of memory as an ordinary error (branch memory-limit: done, being checked)
 - [~] Generational GC (branch generations)
 - [~] Partial evaluation: compilers from interpreters (branch specialize)
 - [~] Threads that move between processes; heap images (branch mobile)
