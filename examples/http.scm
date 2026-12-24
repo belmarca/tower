@@ -47,7 +47,7 @@
     (let loop ((text before))
       (let ((end (string-search text "\r\n\r\n")))
         (cond (end (cons (substring text 0 end) (substring text (+ end 4) (string-length text))))
-              ((> (string-length text) 65536) #f)
+              ((> (string-length text) 8192) #f)            ; too long
               (else (let ((n (retry wait-for-input fd (lambda () (try-read fd buffer)))))
                       (if (> n 0) (loop (string-append text (substring buffer 0 n))) #f))))))))
 

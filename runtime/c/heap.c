@@ -448,6 +448,8 @@ void end_blocking(struct processor *P)
     wait_while_stopped();
     running++;
     set_reserve(P, RESERVE_BYTES);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&P->preempt, __ATOMIC_RELAXED)) interrupt(P);   /* the ticker came during the call */
     pthread_mutex_unlock(&heap_lock);
     if (signals_pending()) interrupt(P);                    /* we may just have hidden the sign */
 }
