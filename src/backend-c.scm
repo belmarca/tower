@@ -362,6 +362,11 @@
     ((loop) (+ (boxes (cadddr t)) (boxes (caddr t)) (boxes (label-info (cadr t))) (segment-cost (list-ref t 4))))
     (else 0)))
 
+;; A segment that is returned to needs no test either if it takes no more than
+;; the frame it pops (whose size is the length of its vars: the return address
+;; replaces the result). It cannot be part of a cycle without one: somebody must
+;; push that frame each time, starting from the entry of a procedure, which tests.
+;;
 ;; There must be a test in every cycle of calls, or other threads could wait
 ;; forever. A cycle has a call that pushes a frame, which costs, or else consists
 ;; of tail calls: so procedures that make some always test. Those of the runtime
@@ -459,7 +464,9 @@
                   (emit "    " (declare-c (car vars)) " = " (if (flonum-var? (car vars)) "flonum_value(a1)" "a1") ";\n"))
               (let ((cost (segment-cost body)))
                 (set-extra-space! cost)
-                (if (> cost 0) (emit "    POLL_RETURN(" extra-space ");\n")))
+                (cond ((= cost 0) #f)
+                      ((<= cost (length vars)) (emit "    UNTESTED_RETURN(" cost ");\n"))
+                      (else (emit "    POLL_RETURN(" extra-space ");\n"))))
               (let loop ((l (cdr vars)) (i 1))
                 (if (pair? l)
                     (begin (emit "    " (declare-c (car l)) " = "

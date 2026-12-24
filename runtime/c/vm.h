@@ -135,7 +135,8 @@ typedef CONVENTION word (*segment)(REGISTERS);
 ** The rule: a segment tests on entry if it allocates or pushes a frame; so does
 ** a procedure that makes a tail call or has a rest parameter; a loop tests each
 ** time around. In this way only a bounded amount of work and space lies between
-** two tests. What fits in the reserve: 240 words for the segment (more must be asked for: `words`
+** two tests. A segment that is returned to needs none if it takes no more than
+** the frame it pops: the space does not shrink. What fits in the reserve: 240 words for the segment (more must be asked for: `words`
 ** below), then 510 for the rest list of the procedure it calls, then 259 for
 ** the frame of rt_retry, and 5 for `capture`. With -DCHECK_HEAP, everything
 ** that takes space verifies that the last test allowed for it: see CHECK_SPACE.
@@ -151,12 +152,14 @@ typedef CONVENTION word (*segment)(REGISTERS);
 /* What the last test found beyond what it guarantees must stay untouched, and
 ** 5 words must be left for `capture`. */
 # define SPACE_FOR(words)  (ENOUGH(words) && (vm.untouched = SPACE_LEFT - RESERVE_BYTES - (words) * sizeof(word), 1))
-# define CHECK_SPACE()     ((sword)(SPACE_LEFT - 5 * sizeof(word)) < (sword)vm.untouched ? space_error(__func__) : (void)0)
+# define CHECK_SPACE_FOR(words) \
+    ((sword)(SPACE_LEFT - ((words) + 5) * sizeof(word)) < (sword)vm.untouched ? space_error(__func__) : (void)0)
 _Noreturn void space_error(const char *segment);
 #else
 # define SPACE_FOR(words)  ENOUGH(words)
-# define CHECK_SPACE()     ((void)0)
+# define CHECK_SPACE_FOR(words)  ((void)0)
 #endif
+#define CHECK_SPACE()      CHECK_SPACE_FOR(0)
 
 /* Enough for a loop that uses no space: has someone changed the reserve? */
 #define NO_INTERRUPT   LIKELY(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) == RESERVE_BYTES)
@@ -184,6 +187,9 @@ DECLARE(rt_retry_return);       /* ... or return a1 again */
             FORWARD(rt_retry_return);                                     \
         }                                                                 \
     } while (0)
+
+/* Or when it needs no test, as it takes at most `words`, and pops as many. */
+#define UNTESTED_RETURN(words)  CHECK_SPACE_FOR(words)
 
 
 /* ---- Procedures ----------------------------------------------------------------- */
