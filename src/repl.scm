@@ -4,6 +4,13 @@
 ;; this loop runs on top of it. One can look at the frames, evaluate expressions
 ;; using the variables of a frame, and leave the level with ,q or, if the error
 ;; came from `error' or `raise', make that call return a value with ,return.
+;;
+;; src/r7rs-repl.scm replaces what depends on the language: these, and `evaluate',
+;; `read-with-lines', `show' and others.
+(define (error-message c) (condition->string c))
+(define (show-source x) (pretty-print x stdout))
+(define (definition-name name) name)     ; of the global variable that is typed as `name'
+(define (returning c) #f)                ; the call that has raised c is about to return
 
 (define repl-help "
   expression          evaluate it (at an error level, the variables of the
@@ -46,8 +53,8 @@
       ((b) (show-frames frames stdout))
       ((f) (select! (argument)))
       ((d) (describe (value (argument))))
-      ((s) (pretty-print (procedure-source (value (argument))) stdout))
-      ((m) (pretty-print (expand-once (argument)) stdout))
+      ((s) (show-source (procedure-source (value (argument)))))
+      ((m) (show-source (expand-once (argument))))
       ((time) (let* ((x (argument)) (start (%clock)) (v (value x)) (ns (- (%clock) start)))
                 (show v)
                 (print "(" (quotient ns 1000) " microseconds)")))
@@ -84,13 +91,13 @@
 ;; by the call to `error'. `leave' goes back to the previous level.
 (define (error-level c level leave)
   (flush-output stdout)
-  (print "error: " (condition->string c))
+  (print "error: " (error-message c))
   (if (and (condition? c) (eq? (condition-kind c) 'read))
       (begin (read-line stdin) (leave #t)))
   (let ((frames (program-frames (call/cc error-frames) (and (condition? c) (eq? (condition-kind c) 'interrupt)))))
     (show-frames frames stdout)
     (call/cc (lambda (return)
-      (repl-level level frames (if (can-return? c) return #f))
+      (repl-level level frames (if (can-return? c) (lambda (v) (returning c) (return v)) #f))
       (leave #t)))))
 
 ;; Is there something that waits for a value? Not in a primitive that has failed.
@@ -110,7 +117,7 @@
 ;; Of all the frames, those of the program: up to the first of ours. The very first
 ;; is `error-level' itself; if this is an interruption, the next is its handler.
 (define (program-frames l interruption?)
-  (define (mine? f) (%frame-from? f '("src/repl.scm")))
+  (define (mine? f) (%frame-from? f '("src/repl.scm" "src/r7rs-repl.scm")))
   (define (theirs l) (if (or (null? l) (mine? (car l))) '() (cons (car l) (theirs (cdr l)))))
   (define (skip l) (if (and (pair? l) (mine? (car l))) (cdr l) l))
   (theirs (if interruption? (skip (skip l)) (skip l))))
@@ -228,9 +235,10 @@
 
 ;; Compile what is defined here, and give the result to f; if name is part of that.
 (define (with-compiled name f)
-  (if (assq name definitions)
-      (f (compile-definitions (definitions-to-compile)) (symbol->string name))
-      (print name " is not a procedure defined here")))
+  (let ((full (definition-name name)))
+    (if (assq full definitions)
+        (f (compile-definitions (definitions-to-compile)) (symbol->string full))
+        (print name " is not a procedure defined here"))))
 
 (define (show-ir name)
   (define (style x)

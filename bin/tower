@@ -12,7 +12,7 @@
 #     tower debug prog.scm arg ...  the same, but an error starts the REPL, inside of
 #                                   the failed computation
 #     tower profile prog.scm arg... the same, and show where the time goes
-#     tower                         read, evaluate, print
+#     tower                         read, evaluate, print; tower --r7rs: the same for R7RS
 #
 # Options for the C compiler, for programs using host code (docs/HOST.md), are
 # passed on: -lNAME -LDIR -IDIR -DNAME, and files *.o *.a *.so. A program can also
@@ -43,6 +43,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 if [ -z "$input" ]; then
+    [ -z "$r7rs" ] || compiler=$root/build/tower-r7rs
     [ "$output" = a.out ] || { sed -n '2,22s/^# \{0,1\}//p' "$0" >&2; exit 64; }
     edit=                               # line editing and history, if we can
     [ -t 0 ] && command -v rlwrap >/dev/null && edit="rlwrap -C tower"
