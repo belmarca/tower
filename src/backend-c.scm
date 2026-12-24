@@ -27,7 +27,8 @@
   (let ((s (symbol->string symbol)))
     (let loop ((i 0) (parts '()))
       (if (= i (string-length s))
-          (string-append* (reverse parts))
+          (let ((name (string-append* (reverse parts))))
+            (if (and (> (string-length name) 0) (char-numeric? (string-ref name 0))) (string-append "_" name) name))
           (let ((c (string-ref s i)))
             (loop (+ i 1)
                   (cons (cond ((or (char-alphabetic? c) (char-numeric? c)) (substring s i (+ i 1)))
@@ -63,8 +64,21 @@
 (define low-procedure-names (make-table))
 (define declarations '())                ; segments to declare at the top
 
-(define (var-c v) (string-append (c-name (var-name v)) "_" (number->string (var-id v))))
-(define (label-c l) (string-append (c-name (label-name l)) "_" (number->string (label-id l))))
+;; Variables and labels: x_1, x_2... anew in each procedure, so that its C depends on nothing else.
+;; All other names that end in _ and a number belong to procedures and symbols; but those start with
+;; one of `global-prefixes', and no variable does.
+(define local-names (make-table))        ; id -> C identifier; and x -> how many there are
+(define (forget-local-names!) (set! local-names (make-table)) (set! temporary-counter 0))
+(define global-prefixes '("f_" "d_" "p_" "c_" "h_" "rt_" "SYM_" "GLOBAL_"))
+(define (local-name name id)
+  (or (table-ref local-names id #f)
+      (let* ((s (c-name name)) (x (if (any (lambda (p) (string-prefix? p s)) global-prefixes) (string-append "v_" s) s))
+             (n (+ (table-ref local-names x 0) 1)) (c (string-append x "_" (number->string n))))
+        (table-set! local-names x n)
+        (table-set! local-names id c)
+        c)))
+(define (var-c v) (local-name (var-name v) (var-id v)))
+(define (label-c l) (local-name (label-name l) (label-id l)))
 
 ;; ---- Constants -------------------------------------------------------------------------
 
@@ -757,9 +771,9 @@
     (if clash?
         (begin
           (emit "    {")
-          (for-each (lambda (m) (emit " " (if (flonum-var? (car m)) "double" "word") " new_" (var-c (car m)) " = "
+          (for-each (lambda (m) (emit " " (if (flonum-var? (car m)) "double" "word") " " (var-c (car m)) "_new = "
                                       (as-variable (car m) (cadr m)) ";")) moves)
-          (for-each (lambda (m) (emit " " (var-c (car m)) " = new_" (var-c (car m)) ";")) moves)
+          (for-each (lambda (m) (emit " " (var-c (car m)) " = " (var-c (car m)) "_new;")) moves)
           (emit " }\n"))
         (for-each (lambda (m) (emit "    " (var-c (car m)) " = " (as-variable (car m) (cadr m)) ";\n")) moves))))
 
@@ -817,6 +831,7 @@
 
 (define (low? p) (eq? (car p) 'low))
 (define (emit-low-procedure p)
+  (forget-local-names!)
   (match p
     ((_ name params result body)
      (emit "\n/* " (comment-text name (map (lambda (p) (var-name (car p))) params)) " */\ninline " (low-type-c result) " "
@@ -896,7 +911,7 @@
        (set! label-code '())
        (set! rare? #f)
        (set! segment-count 0)
-       (set! temporary-counter 0)
+       (forget-local-names!)
        (set! debug-entries (cons (list (string-append name "_checked") this-info "FALSE") debug-entries))
        (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
        (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n")

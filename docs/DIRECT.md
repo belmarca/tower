@@ -32,19 +32,19 @@ comes with it. (The machine was busy: compare within a column.)
 ## How it works
 
     inline word d_fib(word *sp, word n) {
-        int c; DIRECT_COMPARE(c, n, <, FIX(2), goto stop_1);
+        int c; DIRECT_COMPARE(c, n, <, FIX(2), goto stop1);
         if (c) {
             return n;
         } else {
-            word t; DIRECT_SUB(t, n, FIX(1), goto stop_1);
-            if (!STACK_LEFT) goto stop_1;
+            word t; DIRECT_SUB(t, n, FIX(1), goto stop1);
+            if (!STACK_LEFT) goto stop1;
             word v = d_fib(sp - 2, t);
             if (UNLIKELY(v == STOPPED)) { LATE_FRAME(1, f_fib_r1); SAVED(1) = n; return STOPPED; }
             ...
-          stop_3:
+          stop3:
             STOP_RETURNING(v, f_fib_r1, 1, n);
         }
-      stop_1:
+      stop1:
         STOP_AT(f_fib_slow, NOTHING, 1, n);
     }
 

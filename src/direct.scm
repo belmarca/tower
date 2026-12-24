@@ -146,7 +146,7 @@
 (define current-stop #f)                 ; (label . used?), or #f when we are not in such a function
 (define (stop-c) (set-cdr! current-stop #t) (string-append "goto " (car current-stop)))
 (define (in-segment how-to-stop t tested?)              ; emit t, which starts one
-  (let ((outer current-stop) (stop (cons (string-append "stop_" (number->string (next-temporary))) #f)))
+  (let ((outer current-stop) (stop (cons (string-append "stop" (number->string (next-temporary))) #f)))
     (set! current-stop stop)
     (emit-direct t tested? #f)
     (if (cdr stop) (emit "  " (car stop) ":\n    " how-to-stop ";\n"))
