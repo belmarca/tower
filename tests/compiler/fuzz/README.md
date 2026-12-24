@@ -41,12 +41,12 @@ programs that once failed are kept. When you fix a bug, add it there, reduced.
 | `run` | the same, by `tower run` | loading |
 | `eval` | loaded in the REPL | wrong results of the evaluator; no C compiler, thousands of programs a minute |
 | `residual` | with `--specialized`: evaluated after partial evaluation, by `tests/specialize/evaluate.scm` | wrong results of `src/specialize.scm`, without a C compiler |
+| `r7rs-eval` | in R7RS, loaded in its REPL | the front end, macros, the library, the evaluator; 2000 programs a minute |
+| `r7rs`, `r7rs-plain`, `r7rs-run` | the same, compiled with the options of `gc`, with `-O1`, by `tower run` | wrong code for what R7RS programs do |
+| `r7rs-separate`, `r7rs-asan` | the same, by `tower -s`, with the options of `gc` and `asan`. The library is compiled only once, so this is many times faster than `r7rs` | the same |
 
 With `--specialized`, the body of each program is inside of `(specialized ...)`, in any of these modes (docs/SPECIALIZE.md).
 `--no-callcc` leaves out programs with `call/cc`: without it, the partial evaluator dares more.
-
-| `r7rs-eval` | in R7RS, loaded in its REPL | the front end, macros, the library, the evaluator; 2000 programs a minute |
-| `r7rs`, `r7rs-plain`, `r7rs-run` | the same, compiled with the options of `gc`, with `-O1`, by `tower run` | wrong code for what R7RS programs do |
 
 What is compared: the value of each program or its error (kind, message and
 irritants), and the values it logged on the way, in order. Flonums are compared
@@ -129,6 +129,51 @@ list procedures do with something else than a list, a handler that returns from 
 - A program that takes more than 3000 steps of recursion, or that the seed cannot
   finish, says nothing: both stop, or it is skipped. Speed and memory use are not
   compared.
+
+## Planted bugs
+
+`planted.py` puts one bug at a time into a copy of the system, and runs up to 480 programs, in mode `gc` unless the table says
+something else. `planted.py --list` says what each one is. Without a bug, the same
+480 programs showed no difference. (macro-scope and lost-carry were tried before `r7rs.py` was last extended: the numbers may be
+others now.)
+
+| Bug | Found |
+|---|---|
+| parallel-assignment | 9 of 120, the first is number 31 |
+| test-facts, lifted-variables | the compiler does not compile itself |
+| loop-types | 6 of 30, the first is number 2 |
+| join-facts | 3 of 30, the first is number 5 |
+| quotient-type | 1 of 120, number 34 |
+| closure-cycles | 2 of 30, the first is number 8 |
+| parameter-cells | 7 of 30, the first is number 5 |
+| live-variables, loop-parameters, stack-frames | all of 30 |
+| dropped-effects | 23 of 30 |
+| assigned-procedure | 9 of 30 |
+| specialized-assigned | 4 of 30 |
+| early-reads | 2 of 30, the first is number 4 |
+| boxes | 2 of 30, the first is number 2 |
+| loop-boxes | 1 of 30, number 2 |
+| restart-arguments | 2 of 480, the first is number 185 |
+| module-names (`separate`) | 25 of 30 |
+| imported-names (`separate`) | 2 of 30, the first is number 0 |
+| interface-variables (`separate`) | 2 of 30, the first is number 1 |
+| interface-assigned (`separate`) | 21 of 30 |
+| macro-scope (`r7rs-eval`) | all of 30 |
+| lost-carry (`r7rs-eval`) | 2 of 30, the first is number 18 |
+| macro-literals (`r7rs-eval`) | 1 of 30, number 12 |
+| wind-order (`r7rs-eval`) | 5 of 120, the first is number 38 |
+| wind-state (`r7rs-eval`) | 5 of 120, the first is number 32 |
+
+Four more are in the separate compilation of modules. `../../modules/projects.py` hunts them, with random programs of several
+modules that are changed step by step and built again. Here up to 48 projects of 8 changes were tried. Without a bug,
+numbers 0 to 15 were all right. (Headers, relative `-I`, two compilers at once and killed ones are left out, `KNOWN` in `planted.py`.)
+
+| Bug | Found |
+|---|---|
+| stale-users | 1 of 4: another interface than in a build from nothing |
+| stale-includes | 2 of 4: another result |
+| stale-constants | 2 of 4: another result |
+| stale-helpers | 1 of 16, number 10: does not build |
 
 ## Planted bugs: direct functions
 
