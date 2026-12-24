@@ -59,7 +59,7 @@
            ((lambda)
             (match x (('lambda name params rest? body source)
                       (list 'lambda name params rest? (f body) source))))
-           ((prim) (cons 'prim (cons (cadr x) (map f (cddr x)))))
+           ((prim hint) (cons (car x) (cons (cadr x) (map f (cddr x)))))
            (else (cons (car x) (map f (cdr x))))))))      ; if begin call
 
 (define (for-each-core f x)
@@ -69,7 +69,7 @@
         ((set-local! set-global!) (f (caddr x)))
         ((let letrec) (for-each (lambda (b) (f (cadr b))) (cadr x)) (f (caddr x)))
         ((lambda) (f (list-ref x 4)))
-        ((prim) (for-each f (cddr x)))
+        ((prim hint) (for-each f (cddr x)))
         (else (for-each f (cdr x))))))
 
 ;; Is there a subexpression (not looking inside `quote`) satisfying p?
@@ -82,7 +82,7 @@
                ((set-local! set-global!) (loop (caddr x)))
                ((let letrec) (or (any (lambda (b) (loop (cadr b))) (cadr x)) (loop (caddr x))))
                ((lambda) (loop (list-ref x 4)))
-               ((prim) (any loop (cddr x)))
+               ((prim hint) (any loop (cddr x)))
                (else (any loop (if (marked-call? x) (cddr x) (cdr x)))))))))
 
 (define (mentions? x vars) (core-any? (lambda (e) (and (record? e) (memq e vars))) x))

@@ -68,7 +68,8 @@ nothing for you: there is no compilation at run time, except in the REPL.
 | `--explain`; in the REPL `,explain name` | decisions, numbers, and what is left |
 
 Where nobody specializes (in the seed, in the evaluator) all of them have the meaning that the table says, too: only the speed differs. In the REPL, `(define p (specialize f 'known))` works at once, and `,compile`
-specializes it, with the values that the arguments had when `p` was defined.
+specializes it, with the values that the arguments had when `p` was defined: each argument is evaluated once. What cannot be written as a constant,
+a table for instance, stays the same object, of which the compiler knows nothing.
 
 **Languages.** `examples/languages/small.scm` ends with
 
@@ -142,9 +143,10 @@ our tests that ends takes 2.9 s and 334 MB. (`tests/specialize/errors/`.)
 
 ## Limits
 
-- **The interpreter must be visible.** If it comes from a module compiled separately (`tower run`, `tower -s`) with `use`,
+- **The interpreter must be visible.** If it comes with `use` from a module compiled separately (`tower run`, `tower -s`),
   only its name is known here. The program is right, but not specialized, and the compiler warns. `include` it, or
-  compile the program as a whole.
+  compile the program as a whole. What is in one file, with what it includes, is specialized in every mode, and so are files with
+  `#lang`, which includes the language. So if `tower -s` became the default, only interpreters in modules of their own would be affected.
 - **Known data are constants.** Changing them is an error at compile time if it is seen, and otherwise undefined, as for
   every quoted constant. Lists in global variables count as constants only if the program never uses `set-car!` or `set-cdr!`.
 - A procedure that is made real in two places is two procedures: do not compare procedures with `eq?`.
@@ -162,7 +164,17 @@ Programs: nothing. The C code of the 17 programs in `bench/` is the same as befo
 names and the line numbers of `lib/base.scm`. The time to compile them is the same too (0.08 s for `fib`, 0.95 s for the compiler itself): the
 first thing we do is to look if the program mentions any of this.
 
-The compiler: SIZES
+The compiler pays. Before and after, both built from the same main (5c85348) with two jobs, one after the other:
+
+| | without | with | |
+|---|---:|---:|---:|
+| `make all`, CPU time | 299 s | 358 s | +19% |
+| machine code of the compiler | 5.92 MB | 7.04 MB | +19% |
+| its C code, `build/stage1.c` | 10.2 MB | 12.4 MB | +22% |
+
+`src/specialize.scm` has 1760 lines, a sixth of `src/`; the rest of the compiler and the library have grown by 220. What could be left out? Nothing makes it
+*much* shorter without a loss that users would notice: `--explain` in readable form is 100 lines, forgetting what grows instead of giving up about 130, positions of the
+interpreted language 50, local instead of only global procedures some 200.
 
 ## The evaluator of Tower itself, and compilers of compilers
 

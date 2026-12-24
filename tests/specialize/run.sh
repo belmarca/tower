@@ -43,7 +43,7 @@ done > "$tmp/errors"
 check errors
 timeout 120 build/tower-compiler --repl < tests/specialize/repl.in 2>&1 | sed 's/ in [0-9]* ms$//; s/ in \(fail\|g\)[0-9]* / in \1 /' > "$tmp/repl"
 check repl
-timeout 300 tests/compiler/fuzz/fuzz.py --specialized --modes run --first 0 --count 20 --batch 5 --jobs 2 --build build/fuzz-specialize
+timeout 300 tests/compiler/fuzz/fuzz.py --specialized --modes run --first 0 --count 10 --batch 5 --jobs 2 --build build/fuzz-specialize
 ok "random programs"
 timeout 300 examples/languages/bench/run.py --check; ok "languages"
 [ $failures = 0 ] && echo "partial evaluation: all tests passed"

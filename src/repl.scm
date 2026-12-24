@@ -306,16 +306,27 @@
     (set! definitions (filter (lambda (d) (not (eq? (car d) name))) definitions))
     (if (or (lambda-form? e) (specialize-form? e)) (set! definitions (cons (list name e #f) definitions)))))
 
-;; (define p (specialize f a ...)): ,compile takes the values that the arguments have now. So
-;; they become constants, if they can be written.
+;; (define p (specialize f a ...)): the definition is used twice, now and by ,compile. So we
+;; evaluate f and the arguments here, once, and put their values in place of the expressions:
+;; as constants, or if they cannot be written, in variables of their own. Names of procedures
+;; and lambda expressions stay: they have no effect, and ,compile wants to look into them.
 (define (specialize-form? e)
   (match e (('call ('global 'specialize) f . _) #t) (_ #f)))
 (define (with-known-values e)
   (define (data? x)
     (cond ((pair? x) (and (data? (car x)) (data? (cdr x)))) ((vector? x) (every data? (vector->list x)))
           (else (not (or (procedure? x) (record? x) (void? x) (eof-object? x))))))
-  (define (known a) (let ((v (eval-core (exact-form-here a #f)))) (if (data? v) (list 'quote v) a)))
-  (match e (('call g f . l) (cons 'call (cons g (cons f (map known l)))))))
+  (define (known a)
+    (if (lambda-form? a) a
+        (let ((v (eval-core (exact-form-here a #f))))
+          (cond ((data? v) (list 'quote v))
+                ((and (procedure? v) (eq? (car a) 'global)) a)
+                (else (set! value-count (+ value-count 1))
+                      (let ((name (symbol-append 'value~ (string->symbol (number->string value-count)))))
+                        (set-symbol-value! name v)
+                        (list 'global name)))))))
+  (match e (('call g . l) (cons 'call (cons g (map known l))))))
+(define value-count 0)
 
 ;; Compile them all, as one unit: then they can call each other directly.
 (define (compile-definitions-here!)

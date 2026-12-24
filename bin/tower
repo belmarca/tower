@@ -121,7 +121,7 @@ case $input in *.c) [ -z "$separate" ] || fail "-s is for programs, not for C" ;
 
 if [ -n "$separate" ]; then             # the compiler links, and calls us with --archive
     export OPT="$optimize" LIBRARY_CFLAGS="$CFLAGS" CFLAGS="$CFLAGS$define" LINK="$link $LDFLAGS" TOWER="$0" TOWER_COMPILER="$compiler"
-    exec "$compiler" --library "$root/lib/" --separate "$input" "$output"
+    exec "$compiler" --library "$root/lib/" $explain --separate "$input" "$output"
 fi
 
 temporary=$(mktemp -d); trap 'rm -rf "$temporary"' EXIT
