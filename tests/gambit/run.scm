@@ -33,7 +33,11 @@
 (define (load-program path)
   (for-each (lambda (form) (eval-top form (path-directory path)))
             (call-with-input-file (list path: path char-encoding: 'ISO-8859-1)
-              (lambda (port) (read-all port)))))
+              (lambda (port)
+                ;; To us, foo: is a symbol like any other.
+                (input-port-readtable-set! port
+                  (readtable-keywords-allowed?-set (input-port-readtable port) #f))
+                (read-all port)))))
 
 (define (eval-top form dir)
   (cond ((and (pair? form) (eq? (car form) 'include))

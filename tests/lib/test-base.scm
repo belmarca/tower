@@ -43,7 +43,7 @@
 (check (let ((l (list 1 2 3))) (let ((c (list-copy l))) (list (equal? l c) (eq? l c)))) '(#t #f))
 (check (list (iota 0) (iota 4) (iota 3 5)) '(() (0 1 2 3) (5 6 7)))
 (check (list (memq 'c '(a b c d)) (memq 'x '(a b))) '((c d) #f))
-(check (list (memv 1.5 '(1 1.5 2)) (memv "a" '("a"))) '((1.5 2) #f))
+(check (list (memv 1.5 '(1 1.5 2)) (memv (string #\a) '("a"))) '((1.5 2) #f))
 (check (list (member "b" '("a" "b" "c")) (member '(1) '(1 2))) '(("b" "c") #f))
 (check (list (assq 'b '((a 1) (b 2))) (assq 'c '((a 1)))) '((b 2) #f))
 (check (list (assv 2. '((1 a) (2. b))) (assoc "b" '(("a" . 1) ("b" . 2))) (assoc "c" '(("a" . 1)))) '((2. b) ("b" . 2) #f))

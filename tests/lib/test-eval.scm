@@ -1,5 +1,6 @@
 (include "check.scm")
 (include "../../lib/eval.scm")
+(export-library)                        ; programs find procedures by name
 
 ;; A small translator from source to core. Each program is run by eval-core, and
 ;; directly by the system the tests run on: results must agree.
@@ -53,7 +54,7 @@
                  programs)))
 
 (define global-variable 10)
-(define (global-list . l) l)
+(set-symbol-value! 'global-list (lambda l l)) ; not define: a compiler could drop it
 
 (agree
  5 'a '(1 2) "s"
