@@ -2,3 +2,4 @@
 /.worktrees/
 *.o
 *.tmp
+/.claude/
