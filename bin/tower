@@ -10,8 +10,8 @@
 #     tower run prog.scm arg ...    compile and run at once, without an executable;
 #                                   for scripts: #!/usr/bin/env -S tower run
 #     tower debug prog.scm arg ...  the same, but an error starts the REPL, inside of
-#                                   the failed computation. With -t name before prog.scm,
-#                                   show all calls of that procedure
+#                                   the failed computation. Before prog.scm: -b name or
+#                                   -b prog.scm:12 to stop there, -t name to show all calls
 #     tower profile prog.scm arg... the same, and show where the time goes
 #     tower                         read, evaluate, print
 #

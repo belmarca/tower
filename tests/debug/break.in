@@ -1,0 +1,73 @@
+(define (fact n)
+  (if (= n 0)
+      1
+      (* n
+         (fact (- n 1)))))
+,break fact
+(fact 2)
+,b
+(* n 100)
+,go
+,go
+,return 10
+,unbreak fact
+,break 5
+(fact 2)
+,b
+,go
+,go
+,unbreak
+,break fact
+(define (total l)
+  (let ((sum 0))
+    (for-each (lambda (x)
+                (set! sum (+ sum (fact x))))
+              l)
+    sum))
+(total '(1 0))
+,q
+,unbreak
+,break total
+(total '(1 0))
+,next
+,next
+,next
+sum
+,next
+,next
+,next
+(total '(1))
+,step
+,step
+,step
+,step
+,step
+,step
+,step
+,step
+,go
+(define (total l)
+  (let ((sum 0))
+    (for-each (lambda (x)
+                (set! sum (+ sum (* x x))))
+              l)
+    sum))
+,break typed:52
+(total '(3 4))
+x
+,unbreak
+,go
+,break fact
+(thread-join (spawn (lambda () (+ 1 (fact 0))) 'worker))
+,b
+,go
+(car 1)
+,go
+,q
+,break nothing-like-this typed:9999 string-append
+(string-append "a" "b")
+,return 'instead
+(try (lambda () (thread-join (spawn (lambda () (fact 0) (print 'never))))) (lambda (x) x))
+,q
+(define (total l) 0)
+,unbreak string-append

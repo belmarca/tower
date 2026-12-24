@@ -75,6 +75,7 @@ readable C, built from nothing but a C compiler.
 - [HOST](docs/HOST.md): calling C, and being called by it
 - [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads
 - [R7RS](docs/R7RS.md): standard Scheme programs, built on top: how, and what deviates
+- [DEBUGGING](docs/DEBUGGING.md): backtraces, traces, breakpoints, profiles
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened
 
 ## Requirements

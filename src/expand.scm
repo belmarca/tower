@@ -87,24 +87,48 @@
           (set-symbol-value! alias (eval-at-compile-time (table-ref macro-helpers name #f)))))
     alias))
 
+;; ---- Lines ---------------------------------------------------------------------------------
+
+;; To run a procedure line by line, the debugger (src/debugger.scm) expands it again with
+;; this set to a procedure (mark x line e): then e, what x became, is replaced by (mark x line e)
+;; for each x that starts on another line than the expression around it.
+(define mark-line #f)
+(define current-line #f)                 ; that of the expression around
+
+(define (expand-marked x env)
+  (let* ((at (assq x source-lines)) (outer current-line) (line (if at (cdr at) outer)))
+    (set! current-line line)
+    (let ((e (expand-form x env)))
+      (set! current-line outer)
+      (if (and line (not (eqv? line outer))) (mark-line x line e) e))))
+
+;; For the debugger: (name . #(expression lines file)) of the definitions that a person has
+;; written. (Those made by a macro consist of forms that the reader has not seen.)
+(define definition-sources #f)           ; or a table
+(define (remember-source! d)
+  (if (and definition-sources (pair? (cadr d)) (any (lambda (x) (and (pair? x) (assq x source-lines))) (cons (cadr d) (cadr d))))
+      (table-set! definition-sources (car d) (vector (cadr d) source-lines source-file))))
+
 ;; ---- Expressions ------------------------------------------------------------------------
 
 ;; env: ((name . var) ...). A local variable shadows macros and core forms.
 (define (expand x env)
   (cond ((symbol? x) (expand-name x env))
-        ((pair? x)
-         (let ((head (car x)))
-           (if (and (symbol? head) (not (assq head env)))
-               (let ((form (table-ref core-forms head #f)))
-                 (if form
-                     (form x env)
-                     (let ((macro (find-macro head)))
-                       (if macro
-                           (expand (expand-macro macro x) env)
-                           (expand-call x env)))))
-               (expand-call x env))))
+        ((pair? x) (if mark-line (expand-marked x env) (expand-form x env)))
         ((null? x) (syntax-error "() is not an expression, quote it" x))
         (else (list 'quote x))))
+
+(define (expand-form x env)
+  (let ((head (car x)))
+    (if (and (symbol? head) (not (assq head env)))
+        (let ((form (table-ref core-forms head #f)))
+          (if form
+              (form x env)
+              (let ((macro (find-macro head)))
+                (if macro
+                    (expand (expand-macro macro x) env)
+                    (expand-call x env)))))
+        (expand-call x env))))
 
 (define (expand-macro macro x)
   (check-syntax (list? x) x)
@@ -211,10 +235,11 @@
           (else
            (check-syntax (or (null? p) (symbol? p)) source)
            (let* ((names (reverse (if (null? p) names (cons p names))))
-                  (vars (map new-var names)))
-             (list 'lambda name vars (not (null? p))
-                   (expand-body body (append (map cons names vars) env) source)
-                   (cons (source-position source) source)))))))
+                  (vars (map new-var names)) (line current-line))
+             (set! current-line #f)      ; the body starts anew
+             (let ((body (expand-body body (append (map cons names vars) env) source)))
+               (set! current-line line)
+               (list 'lambda name vars (not (null? p)) body (cons (source-position source) source))))))))
 
 ;; "file:line" of a (lambda ...) form, or #f. For one made by `define`, the reader
 ;; knows nothing: then it is the position of the first part it does know.
@@ -335,7 +360,7 @@
       (('define . rest)
        (let ((d (normalize-define form)))
          (if (or (primitive (car d)) (eq? (car d) 'apply)) (table-set! user-globals (car d) #t))
-         (if (not library?) (table-set! macro-helpers (car d) (cadr d)))
+         (if (not library?) (begin (table-set! macro-helpers (car d) (cadr d)) (remember-source! d)))
          (list (expand-definition d))))
       (_ (list (expand form '()))))))
 

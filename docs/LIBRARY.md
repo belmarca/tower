@@ -267,16 +267,7 @@ a value that was on its way to `t` is lost.
 if it is not the main thread, its name or a number in front. A traced procedure does not make
 proper tail calls, since its result has yet to be shown; one with advice does, if `g` does.
 
-Advice reaches the calls that go through the global variable. **Not seen are calls between compiled procedures that
-were compiled together**: these go there directly, are inlined, or have become a loop. That means:
-
-| where | which calls are seen |
-|---|---|
-| evaluated code: typed in the REPL, `,load` | all, also of library procedures |
-| after `,compile` | those from evaluated code; and of library procedures, if not inlined |
-| `tower debug prog.scm` | all calls of the program's procedures (but not of those made by `define-record`); of library procedures, if not inlined |
-| `tower run`, executables | only library procedures, not inlined ones; in executables, nothing |
-| within the library | never |
+Which calls are seen, and what can be done with the REPL and `tower debug`: [DEBUGGING.md](DEBUGGING.md).
 
 A frame shows the variables that are still needed after the call returns: the
 others are gone, in compiled code. All this information is in tables that running

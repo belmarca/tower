@@ -40,6 +40,11 @@ timeout 60 build/tower-compiler --repl < tests/debug/trace.in 2>&1 | sed 's/ in 
 check trace
 timeout 60 bin/tower debug -t mean -t sum tests/debug/debug.scm < tests/debug/trace-native.in > "$tmp/trace-native" 2>&1
 check trace-native
+# Breakpoints, going on step by step
+timeout 60 build/tower-compiler --repl < tests/debug/break.in > "$tmp/break" 2>&1
+check break
+timeout 60 bin/tower debug -b mean -b debug.scm:4 tests/debug/debug.scm < tests/debug/break-native.in > "$tmp/break-native" 2>&1
+check break-native
 # Deadlocks, threads that are interrupted, errors one cannot return to
 timeout 20 build/tower-compiler --repl < tests/debug/waiting.in > "$tmp/waiting" 2>&1; echo "status $?" >> "$tmp/waiting"
 check waiting

@@ -11,7 +11,7 @@
 ;;;
 ;;; For debuggers (see debug.scm), an environment also says what its variables are:
 ;;; below the parameters of a procedure is its description, an `evaluated' record, and
-;;; below those of a `let', a `scope'. And in every frame that the evaluator has on
+;;; below those of a `let', a `%scope'. And in every frame that the evaluator has on
 ;;; the stack while something is computed, there is the environment, as the variable
 ;;; e. There are two ways to fail or wait without a frame, for which there are two
 ;;; operations, which cost next to nothing:
@@ -22,7 +22,7 @@
 ;;;                          in e, in place of the note of the previous tail call, if any
 
 (define-record evaluated info)
-(define-record scope names)
+(define-record %scope names)
 
 (define (eval-core x)
   (%add-disguise! %evaluated-procedure)
@@ -69,7 +69,7 @@
 ;; by macros, and it is not worth a word.
 (define (%scope-of vars)
   (let ((names (map (lambda (v) (%record-ref v 1)) vars)))
-    (if (any (lambda (n) (eq? n (string->symbol (symbol-name n)))) names) (make-scope names) #f)))
+    (if (any (lambda (n) (eq? n (string->symbol (symbol-name n)))) names) (make-%scope names) #f)))
 
 (define (%extend new scope vars) (append-reverse new (if scope (cons #f vars) vars)))
 
@@ -261,11 +261,11 @@
   ;; variables made by macros. mine: variables of the same procedure; inner: of those inside.
   (let loop ((e e) (values '()) (mine '()) (inner '()))
     (cond ((not (pair? e)) (append inner mine))
-          ((or (evaluated? (car e)) (scope? (car e)))
-           (let* ((names (if (scope? (car e)) (scope-names (car e)) (%parameter-names (vector-ref (evaluated-info (car e)) 1))))
+          ((or (evaluated? (car e)) (%scope? (car e)))
+           (let* ((names (if (%scope? (car e)) (%scope-names (car e)) (%parameter-names (vector-ref (evaluated-info (car e)) 1))))
                   (new (filter (lambda (v) (not (or (assq (car v) mine) (assq (car v) inner)))) (map cons names values)))
                   (mine (append new mine)))
-             (if (scope? (car e))
+             (if (%scope? (car e))
                  (loop (cdr e) '() mine inner)
                  (loop (cdr e) '() '() (append inner mine)))))
           (else (loop (cdr e) (cons (car e) values) mine inner)))))
