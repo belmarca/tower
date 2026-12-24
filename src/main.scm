@@ -27,6 +27,7 @@
 (include "compile.scm")
 (include "run.scm")
 (include "repl.scm")
+(include "debugger.scm")
 (include "profile.scm")
 (include "driver.scm")
 

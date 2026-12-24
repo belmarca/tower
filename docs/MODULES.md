@@ -103,7 +103,8 @@ same state. Paths are relative to the module, so the same sources give the same 
 
 Nothing is special. Descriptions of procedures and frames are found by code address, in the program or in one of its
 modules. Procedures have their short names and positions like `shapes.scm:5`, relative to the directory of the
-module. Separately compiled modules also contain the source of procedures.
+module. Separately compiled modules also contain the source of procedures, and for the profiler the line of each call. Traces,
+breakpoints and profiles: [DEBUGGING.md](DEBUGGING.md).
 
 ## In the REPL
 

@@ -185,7 +185,10 @@ byte up to `ff`, and from `100` on the UTF-8 encoding of a character.
 ## Evaluator
 
 `(eval-core x)`: the value of a core language expression, as produced by `src/expand.scm`. Local variables are records,
-one for each binding. Procedures made by it are ordinary procedures, with proper tail calls.
+one for each binding. Procedures made by it are ordinary procedures, with proper tail calls. Backtraces show all their variables, also
+those of `let`, internal definitions, and the procedures around them. When a procedure of the library was called in tail
+position, the caller is shown too (only the last one, if there were several such calls in a row: this takes no more
+space than one).
 
 ## Threads
 
@@ -248,6 +251,29 @@ that first.) If `f` raises an error, `with-mutex` releases what it has; after `m
     (procedure-captured f)     ((name . value) ...): the variables it closed over
     (continuation-frames k)    list of frames, for a k made by call/cc
     (frame-name f)  (frame-position f)  (frame-variables f)
+
+    (trace f ...)              show calls and results from now on; returns the names of all traced procedures
+    (untrace f ...)            stop it; for all without arguments
+    (advise f g)               calls (f x ...) become (g next x ...), where next is what f was; g can look at
+                               arguments and result, change them, call next or not
+    (unadvise f)               undo that. There can be several, the last one gets the call first
+
+    > (define (fact n) (if (= n 0) 1 (* n (fact (- n 1)))))
+    > (trace 'fact)
+    > (fact 2)
+    (fact 2)
+    | (fact 1)
+    | | (fact 0)
+    | | = 1
+    | = 1
+    = 2
+    > (advise 'fact (lambda (fact n) (if (< n 0) (error "negative:" n) (fact n))))
+
+`f` is the name of a global procedure, or its value. Each thread has an indentation of its own, and
+if it is not the main thread, its name or a number in front. A traced procedure does not make
+proper tail calls, since its result has yet to be shown; one with advice does, if `g` does.
+
+Which calls are seen, and what can be done with the REPL and `tower debug`: [DEBUGGING.md](DEBUGGING.md).
 
 A frame shows the variables that are still needed after the call returns: the
 others are gone, in compiled code. All this information is in tables that running

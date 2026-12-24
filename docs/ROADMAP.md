@@ -29,13 +29,14 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Backtraces with variable values, `describe`, source and position of procedures
 - [x] REPL (`bin/tower` alone), nested levels on error, expressions in the context of any
       frame, continue with a replacement value
-- [~] Interpreted procedures whose last operation is a primitive are missing in backtraces (branch introspection)
+- [x] Backtraces show interpreted procedures wherever the error is, with all variables; tail calls stay proper
 - [x] The same for native programs: `tower debug prog.scm` starts the REPL when it fails
 - [x] Interrupt a running program (control-C), look at the variables of the loop it is in, go on
 - [x] A sampling profiler, `tower profile prog.scm`, with the same mechanism
-- [ ] The debugger for R7RS programs
-- [~] The profiler by line, and as a flame graph (branch introspection)
-- [~] Trace and advise procedures; breakpoints (branch introspection)
+- [x] The profiler by line, as stacks for flame graphs, and in the REPL (`,profile`)
+- [ ] The debugger for R7RS programs; there the profiler knows the lines of procedures and loops, not of calls
+- [x] Trace and advise procedures (`,trace name`, `advise`)
+- [x] Breakpoints at procedures and lines, going on step by step (`,break`, `,step`, `,next`)
 - [x] Native compilation inside the REPL (`,compile`): shared objects loaded into the running system
 - [~] ... done automatically, in the background, for procedures that are used a lot
 - [x] `tower run prog.scm`: compile only the program, load it next to the compiled library (0.1 s for a small one)
