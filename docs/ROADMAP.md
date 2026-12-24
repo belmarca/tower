@@ -78,7 +78,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [~] All schedules of a threaded program, up to a number of switches; replay, and step backwards
       (branch replay). It has found three bugs in `thread-interrupt!` that no stress test showed
 - [~] Types of fields and parameters over a whole program (branch field-types: done, to be decided)
-- [~] Cheaper calls and returns: `fib` takes 5 times as long as in C (branch calls)
+- [x] Cheaper calls and returns: direct functions (docs/DIRECT.md): `fib` takes 1.9 times as long as in C instead of 4.4
+- [ ] Direct functions that call closures, and those with flonums in C doubles (DIRECT.md, "Open")
 - [~] Exact integers without limit in the core language (branch numbers)
 - [~] High-level assembly embedded in the language (`define-asm` with macros)
 
