@@ -288,7 +288,7 @@ class Generator:
             (1.2, escape), (1.5, case), (2, lambda: self.match(T, env, size)), (1, try_), (.5, handler),
             (.6, again), (.4, parameter), (.5, when_not_false), (.8, lambda: self.unpack(T, env, size)),
             (1.5, lambda: self.closure_group(T, env, size)), (1, lambda: self.assigned_procedure(T, env, size)), (3.5, lambda: self.scan(T, env, size)), (1.2, lambda: self.guarded_loop(T, env, size)),
-            (.6, lambda: self.resumed_loop(T, env, size)))
+            (.6, lambda: self.resumed_loop(T, env, size)), (1.5, lambda: self.partial_facts(T, env, size)))
 
     def hide(self, env, *names):
         """env where the names are bound to something that is not for use."""
@@ -687,6 +687,41 @@ class Generator:
             (1, lambda: ['quote', self.pick(SYMBOLS)]), (.5, lambda: []),
             (1, lambda: ['?', self.pick(['fixnum?', 'pair?', 'flonum?', 'procedure?', 'string?', 'null?']), variable()]),
             depth and (5, pairs))
+
+    def partial_facts(self, type, env, size):
+        """Operations that prove the type of a value, on some of the paths, then others that
+        need it. Often the type is wrong: a check that is missing shows."""
+        self.counter += 1
+        u, r = f'u{self.counter}', f'r{self.counter}'
+        families = {
+            'lst': [['car', u], ['cdr', u], ['set-car!', u, '1']], 'vec': [['vector-length', u], ['vector-ref', u, '0'], ['vector-set!', u, '0', '1']],
+            'str': [['string-length', u], ['byte-ref', u, '0']], 'num': [['+', u, '1'], ['*', u, '2'], ['<', u, '3'], ['-', u]],
+            'flo': [['flfloor', u], ['+', u, '1.5'], ['*', u, u]], 'int': [['quotient', u, '3'], ['bitwise-and', u, '7'], ['+', u, '1'], ['-', '5', u]],
+            'rec': [['point-x', u], ['set-point-y!', u, '1'], ['point-z', u]], 'chr': [['char->integer', u]], 'sym': [['symbol->string', u]]}
+        tests = [['pair?', u], ['flonum?', u], ['fixnum?', u], ['vector?', u], ['string?', u], ['point?', u], ['null?', u]]
+        family = self.pick(list(families))
+        value = self.expr(family if self.chance(.55) else self.pick(DATA), env, max(1, size // 4))
+
+        def operation():
+            return self.pick(families[family if self.chance(.85) else self.pick(list(families))])
+
+        def test():
+            return self.pick([['opaque', self.pick(['#t', '#f'])], ['opaque', self.pick(['#t', '#f'])], self.pick(tests)])
+
+        def piece():
+            return self.weighted((3, operation), (2, lambda: self.pick(INTS)), (1, lambda: u), (1, lambda: ['if', test(), operation(), operation()]))
+
+        def steps(k):
+            if k == 0:
+                return operation()
+            return self.weighted(
+                (4, lambda: ['let', [['w', ['if', test(), piece(), piece()]]], ['begin', ['note!', 'w'], steps(k - 1)]]),
+                (1, lambda: ['begin', piece(), steps(k - 1)]), (1, lambda: ['if', test(), steps(k - 1), steps(k - 1)]),
+                (1, lambda: ['let', f'again{self.counter}', [['i', '0'], ['w', u]],
+                             ['if', ['<', 'i', self.pick(['1', '3'])], [f'again{self.counter}', ['+', 'i', '1'], piece()], ['begin', ['note!', 'w'], steps(k - 1)]]]))
+
+        return ['let', [[r, ['attempt', ['lambda', [], ['let', [[u, ['opaque', value]]], steps(self.rng.randint(1, 3))]]]]], ['note!', r],
+                self.expr(type, self.mark(env, r, 'any'), size // 2)]
 
     def unpack(self, type, env, size):
         """Test the type of something unknown, then use it."""
