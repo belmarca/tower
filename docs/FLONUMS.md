@@ -58,8 +58,9 @@ records, with `tower -s`, in the REPL and with `eval`.
 
     [header][type][field]... [header: raw, n][double]...
 
-- *Collector*: nothing changes. `scan` in heap.c steps over an object with raw contents wherever it meets its header. (Only the
-  test of the whole heap with CHECK_HEAP has to learn it.)
+- *Collector*: `scan` in heap.c steps over an object with raw contents wherever it meets its header. One line has to change: a
+  large object is divided into ranges for several workers, and a range must not start among raw doubles. (The test of the whole heap
+  with CHECK_HEAP has to learn it, too.)
 - *Size*: one word more per record; no boxes, even for infinities and NaN.
 - *Threads*: raw doubles are single words, so a reader sees the old value or the new one. As the type of a field never changes, no
   reader can take one for the other.
