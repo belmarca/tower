@@ -195,6 +195,24 @@
       `(let ,bindings ,@body)
       `(let (,(car bindings)) (let* ,(cdr bindings) ,@body))))
 
+;; (let-values (((x y . rest) expression) ...) body ...): the values of each expression, see
+;; `values' in base.scm. In let*-values, expressions can use the variables before them.
+(define-macro (let*-values bindings . body)
+  (let loop ((l bindings))
+    (if (pair? l)
+        `(call-with-values (lambda () ,(%cadr (car l))) (lambda ,(car (car l)) ,(loop (cdr l))))
+        `(let () ,@body))))
+(define-macro (let-values bindings . body)
+  (define renamed '())                  ; ((variable new-name) ...)
+  (define (rename formals)
+    (cond ((pair? formals) (let ((first (rename (car formals)))) (cons first (rename (cdr formals)))))
+          ((null? formals) '())
+          (else (let ((new (gensym))) (set! renamed (cons (%list formals new) renamed)) new))))
+  (if (or (null? bindings) (null? (cdr bindings)))
+      `(let*-values ,bindings ,@body)
+      (let ((bindings (%map1 (lambda (b) (%list (rename (car b)) (%cadr b))) bindings)))
+        `(let*-values ,bindings (let ,renamed ,@body)))))
+
 ;; (do ((var init [step]) ...) (test result ...) body ...)
 (define-macro (do specs end . body)
   (let ((loop (gensym "do")))
@@ -213,11 +231,16 @@
   `(if ,e (if #f #f) (error "assertion failed:" ',e)))
 
 ;; Partial evaluation (docs/SPECIALIZE.md) changes how fast something is, not what it
-;; does. So whoever does not know about it can do without; the compiler knows better.
-(define-macro (specialized e) e)
-(define-macro (as-known e) e)
-(define-macro (as-unknown e) e)
-(define-macro (as-named name e) e)
+;; does. So whoever does not know about it can do without. The compiler does not use the
+;; first four macros: it has core forms of these names.
+(define-macro (%specialized e) e)
+(define-macro (%as-known e) e)
+(define-macro (%as-unknown e) e)
+(define-macro (%as-named name e) e)
+(define-macro (specialized e) (list '%specialized e))
+(define-macro (as-known e) (list '%as-known e))
+(define-macro (as-unknown e) (list '%as-unknown e))
+(define-macro (as-named name e) (list '%as-named name e))
 
 ;; (define-language name (read reader) (run interpreter)): name becomes a macro, such that
 ;;   (name "text" value ...)  is the interpreter applied to the program that the text is, and
@@ -361,13 +384,16 @@
       `(let ,(%row-bindings row)
          (if ,test (let () ,@body) ,(%fail! fail 2)))))
   (let ((body (%row-body row)))
-    (cond ((and (pair? (car body)) (eq? (car (car body)) 'when) (pair? (cdr body)))
+    (cond ((and (pair? (car body)) (pair? (cdr body)) (%named-when? (car (car body))))
            (let ((code (guarded (%cadr (car body)) (cdr body))))
              (if (null? rest)
                  (code fail)
                  (%match-else code (lambda () (%match-rows '() rest fail))))))
           ((and (null? (%row-bindings row)) (null? (cdr body))) (car body))
           (else `(let ,(%row-bindings row) ,@body)))))
+
+;; If the program has defined `when', then this can be another symbol that looks the same.
+(define (%named-when? x) (and (symbol? x) (string=? (symbol->string x) "when")))
 
 (define (%pattern-kind p)
   (cond ((symbol? p) 'any)

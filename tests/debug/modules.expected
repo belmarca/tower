@@ -44,4 +44,7 @@ breakpoints: (shapes#total util#add)
 > stopped at a call of add
   0 in add (util.scm:3): a = 1, b = -2
 1> error: negative: -2
-1> > 
+1> > note: string-join is a procedure of the library; calls from modules are seen only by tower debug -t string-join FILE
+traced: (string-join)
+> traced: ()
+> 

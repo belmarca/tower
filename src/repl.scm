@@ -252,7 +252,12 @@
 ;; of this file, and up to the next one of this file.
 (define (program-frames l ours)
   (define (ours? f) (%frame-from? f '("src/repl.scm" "src/r7rs-repl.scm")))
-  (define (theirs l) (if (or (null? l) (ours? (car l))) '() (cons (car l) (theirs (cdr l)))))
+  (define (theirs l)                     ; changes the list, which `filter' has made
+    (if (or (null? l) (ours? (car l))) '()
+        (let loop ((last l))
+          (cond ((null? (cdr last)) l)
+                ((ours? (cadr last)) (set-cdr! last '()) l)
+                (else (loop (cdr last)))))))
   (define (skip l n) (if (and (> n 0) (pair? l) (ours? (car l))) (skip (cdr l) (- n 1)) l))
   (theirs (skip (filter (lambda (f) (not (%frame-from? f '("src/debugger.scm")))) l) ours)))
 
@@ -396,7 +401,9 @@
                 (if (and (primitive name) (not (table-ref user-globals name #f)))
                     (print "note: " name " is a primitive; only its use as a value is seen, not (" name " ...)"))
                 (if (and (not open-calls?) (or (and d (caddr d)) (module-of name)))
-                    (print "note: " (%without-prefix name) " is compiled; calls from procedures compiled with it are not seen"))))
+                    (print "note: " (%without-prefix name) " is compiled; calls from procedures compiled with it are not seen"))
+                (if (and (pair? loaded-units) (not (or (primitive name) (table-ref user-globals name #f) (module-of name))))
+                    (print "note: " name " is a procedure of the library; calls from modules are seen only by tower debug -t " name " FILE"))))
             names))
 
 ;; Host code (see host.scm) is always compiled. To the evaluator, a call of a host

@@ -76,9 +76,10 @@ int signals_pending(void)
         for (struct event *e = events; e < events + 2; e++)                                 \
             if (UNLIKELY(__atomic_load_n(&e->count, __ATOMIC_RELAXED))) {                   \
                 int n = __atomic_exchange_n(&e->count, 0, __ATOMIC_RELAXED);                \
-                if (!n) continue;                       /* another processor was faster */  \
+                word handler = __atomic_load_n(&e->handler, __ATOMIC_RELAXED);              \
+                if (!n || handler == FALSE) continue;   /* another processor was faster; or it came while rt_on_signal removed the handler */ \
                 ARGC(1);                                                                    \
-                JUMP1(CODE_OF(e->handler), e->handler, FIX(n));                             \
+                JUMP1(CODE_OF(handler), handler, FIX(n));                                   \
             }                                                                               \
         if (vm.thread != FALSE && MAY_NOTICE() && UNLIKELY(IS_CLOSURE(THREAD_PENDING(vm.thread)))) { \
             word f = THREAD_PENDING(vm.thread);                                             \
@@ -283,7 +284,8 @@ _Noreturn void space_error(const char *segment)
 /* What TRAP jumps to: self is where we were, the arguments are those of %trap. */
 SEGMENT(rt_trap)
 {
-    FRAME(1, rt_after_trap);
+    CHECK_SPACE();
+    sp[0] = CODE(rt_after_trap);
     SAVED(1) = self;
     JUMP3(f_trap, FALSE, a1, a2, a3);
 }

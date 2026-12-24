@@ -21,12 +21,12 @@ check() {   # name; compares $tmp/out with the expected output
 }
 [ "$1" = --accept ] && accept=1
 
-for d in all trace host exact borrowed repl; do cp -r "$here/$d" "$tmp/$d"; done
+for d in all trace host exact borrowed names repl; do cp -r "$here/$d" "$tmp/$d"; done
 rm -rf "$tmp"/*/.tower
 
 # ---- The same in the three modes
 
-for d in all trace host exact borrowed; do
+for d in all trace host exact borrowed names; do
     cd "$tmp/$d"
     "$tower" main.scm -o whole >"$tmp/out" 2>&1 && ./whole one "two words" >"$tmp/out" 2>&1; echo "status $?" >>"$tmp/out"
     check $d
@@ -52,6 +52,8 @@ cd "$tmp/repl" && "$tower" <repl.in 2>&1 | sed -E 's/ in [0-9]* ms$//; /^  [0-9]
 check repl
 cd "$tmp/borrowed" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/out"
 check exact-repl
+cd "$tmp/names" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/out"
+check names-repl
 
 # ---- The same bytes in another directory, in another order, with other things there
 
@@ -66,10 +68,12 @@ echo "modules: reproducible"
 # ---- What is compiled again
 
 mkdir "$tmp/again" && cd "$tmp/again"
-echo '(use "b.scm") (use "c.scm") (print (b 1) " " (c 1) " " (big 1))' >main.scm
+echo '(use "b.scm") (use "c.scm") (use "t.scm") (print (b 1) " " (c 1) " " (big 1) " " (text))' >main.scm
 echo '(export a big) (include "part.scm") (define (a x) (+ x 1))' >a.scm
 echo '(define (big x) (if (> x 100) (big (- x 1)) (list x x)))' >part.scm
 echo '(use "a.scm") (export b) (define (b x) (a (a x)))' >b.scm
+mkdir texts; echo one >texts/t.txt
+echo '(export text) (define (text) (string-trim (include-string "texts/t.txt")))' >t.scm
 echo '(use "a.scm") (export c big) (define (c x) (list (big x)))' >c.scm
 compiled() {   # what; runs main.scm and shows which modules have been compiled
     touch "$tmp/before"; sleep 0.02
@@ -84,6 +88,7 @@ compiled() {   # what; runs main.scm and shows which modules have been compiled
     echo '(define (big x) (if (> x 100) (big (- x 1)) (list x 2)))' >part.scm;  compiled "a larger procedure, in an included file"
     sed -i 's/(+ x 1)/(+ x 10)/' a.scm;                                    compiled "a small procedure"
     sed -i 's/(a (a x))/(a x)/' b.scm;                                     compiled "b"
+    echo two >texts/t.txt;                                                 compiled "an included text"
     CFLAGS=-DNOTHING compiled "other options"
     compiled "the first options"
     rm .tower/c.o;                                                         compiled "a file has disappeared"
@@ -152,6 +157,7 @@ M
 (define-macro (twice x) (list 'list (f) x))
 M
     mistake '(define x 1) (exact-numbers)' </dev/null
+    mistake '(define (let x) x)' </dev/null
     mistake '(use "m.scm") (print x)' <<'M'
 (export x) (exact-numbers) (define x 1/2)
 M
@@ -181,14 +187,14 @@ echo '(export f)
 
 # ---- Where the files go
 
-mkdir "$tmp/fixed" "$tmp/cache" && cp "$tmp/again"/*.scm "$tmp/fixed" && chmod a-w "$tmp/fixed" && cd "$tmp/fixed"
+mkdir "$tmp/fixed" "$tmp/cache" && cp -r "$tmp/again"/*.scm "$tmp/again/texts" "$tmp/fixed" && chmod a-w "$tmp/fixed" && cd "$tmp/fixed"
 if [ "$(id -u)" != 0 ]; then
     "$tower" run main.scm >"$tmp/out" 2>&1 && fail "writes to a directory that cannot be written"
     grep -q 'cannot write.*TOWER_CACHE' "$tmp/out" || { fail "no advice about TOWER_CACHE"; cat "$tmp/out"; }
 fi
 export TOWER_CACHE="$tmp/cache/new directory"
 "$tower" run main.scm >"$tmp/out" 2>&1; "$tower" -s main.scm -o "$tmp/cached" && "$tmp/cached" | cmp - "$tmp/out" || fail "TOWER_CACHE"
-[ "$(ls "$TOWER_CACHE"/*.interface | wc -l)" = 3 ] || { fail "files in TOWER_CACHE"; ls "$TOWER_CACHE"; }
+[ "$(ls "$TOWER_CACHE"/*.interface | wc -l)" = 4 ] || { fail "files in TOWER_CACHE"; ls "$TOWER_CACHE"; }
 unset TOWER_CACHE
 echo "modules: TOWER_CACHE ok"
 

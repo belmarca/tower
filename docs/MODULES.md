@@ -35,13 +35,17 @@ macro, in the REPL. It follows that two modules of a program cannot have the sam
 `(module-name b-util)`; the error message tells you so.
 
 **Macros** are exported like variables, and are as unhygienic as ever: what the expansion mentions is looked up where
-the macro is used. For what is not exported, or if the user may have another variable of that name, there is
-`own-name`, which gives the full name, whatever the module is called:
+the macro is used, except that names the module exports, and those of its own that the user or the library has as well,
+always mean the module's. For the rest of what is not exported there is `own-name`, which gives the full name,
+whatever the module is called:
 
     (define-macro (double-side s) `(* 2 (,(own-name side) ,s)))         ; (* 2 (shapes#side s))
 
 If you forget it, the compiler says which macro mentions which name. While it runs, a macro can call the procedures of
 its own module and of the library, but not those of other modules, which are not there yet; `include` those.
+
+A definition of the user wins over an imported macro of that name, from there on (see [LANGUAGE.md](LANGUAGE.md)).
+The macros of the module go on using the module's, exported or not.
 
 **Low-level procedures** ([LOWLEVEL.md](LOWLEVEL.md)) are exported like variables. Others get the whole definition, as
 of a macro.
@@ -96,7 +100,7 @@ that links a module to a running system.
 ## When is a module compiled again?
 
 The first line of an interface says what the module was made from: the version of the compiler (a hash of the compiler,
-library and runtime, made by `make`), the C compiler and its options, a hash of each source file, and a hash of the interface
+library and runtime, made by `make`), the C compiler and its options, a hash of each source file and of each file it takes in with `include-string`, and a hash of the interface
 of each module it uses. If one of them is not what it was, it is compiled again. Times do not matter.
 
 So a change that others cannot see, in the body of a larger procedure or in a comment, recompiles one module. If the
