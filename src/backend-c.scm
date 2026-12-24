@@ -358,7 +358,7 @@
                    (else (if (and (op-flag? (car s) 'alloc) (not (and x (flonum-var? x)))) 2 0)))))))
 (define (boxes l)                        ; doubles that become words may need a box
   (fold-left (lambda (n a) (if (and (var? a) (flonum-var? a)) (+ n 2) n)) 0 l))
-(define (segment-cost t)                 ; words, or more than any limit if a frame is pushed
+(define (segment-cost t)                 ; words used by the heap and the frame
   (case (car t)
     ((let) (+ (allocation (cadr t) (caddr t)) (segment-cost (cadddr t))))
     ((do) (+ (allocation #f (cadr t)) (segment-cost (caddr t))))
@@ -369,6 +369,16 @@
     ((join) (+ (segment-cost (cadddr t)) (segment-cost (list-ref t 4))))
     ((loop) (segment-cost (list-ref t 4)))
     (else 0)))
+
+;; Does going around a loop use space? What it takes to leave it does not count.
+(define (iteration-allocates? t)
+  (case (car t)
+    ((let) (or (> (allocation (cadr t) (caddr t)) 0) (iteration-allocates? (cadddr t))))
+    ((do) (or (> (allocation #f (cadr t)) 0) (iteration-allocates? (caddr t))))
+    ((if) (or (iteration-allocates? (caddr t)) (iteration-allocates? (cadddr t))))
+    ((join) (or (iteration-allocates? (cadddr t)) (iteration-allocates? (list-ref t 4))))
+    ((loop) (iteration-allocates? (list-ref t 4)))
+    (else #f)))
 
 (define (emit-poll cost poll poll-more)
   (cond ((= cost 0) #f)
@@ -495,7 +505,7 @@
   (let ((entry (cons l #f)))
     (set! inline-labels (cons entry inline-labels))
     ;; To let others run, leave this function and start again in the loop's own.
-    (emit "  " (label-c l) ":\n    if (!" (if (= (segment-cost body) 0) "NO_INTERRUPT" "SPACE_OK") ") {\n")
+    (emit "  " (label-c l) ":\n    if (!" (if (iteration-allocates? body) "SPACE_OK" "NO_INTERRUPT") ") {\n")
     (jump-to-label-segment l params)
     (emit "    }\n    {\n")
     (emit-tail body)
