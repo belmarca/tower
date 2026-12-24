@@ -59,10 +59,11 @@ whoever makes it. It captures that stack, which costs nothing, and jumps into an
 
 ### What happens inside a primitive
 
-The things that are explored are not threads but processors. After `%suspend` has saved the stack of a thread, a second
-processor can run it while the first is still on its way to `%schedule`. Several of our races were of this kind. So the unit
-is a *context*: a processor with the thread it runs, which is no more when it gets to `%schedule`. For each thread that is made
-ready there is a new context, whose first steps are those of `rt_schedule` after it has found that thread. A thread in transition thus has two contexts, "main, on the way out" and "a processor for main".
+The things that are explored are not threads but processors. After `%suspend` has saved the stack of a thread, a
+second processor can run it while the first is still on its way to `%schedule`. Several of our races were of this
+kind. So the unit is a *context*: a processor with the thread it runs, which is no more when it gets to `%schedule`.
+For each thread that is made ready there is a new context, whose first steps are those of `rt_schedule` after it has
+found that thread. A thread in transition thus has two contexts, "main, on the way out" and "a processor for main".
 
 This also removes blocking from the picture: a thread that waits is a context that has ended, and `%ready!` creates one.
 Nothing is ever "disabled", with one exception below, which keeps the search simple. As there is a processor for every ready
@@ -82,8 +83,9 @@ Other events:
 - **Signals.** With `'signal f`, any thread that runs may call `(f)` at any step, once.
 - **Time slices** can end anywhere, but to those who do not hold interruptions back that only means that they go on later.
   With `'ticks n`, up to n times a thread goes back to the queue at any step, so that this is checked too.
-- **Time.** `%clock` gives a time that moves only when a timer ends. The timer of a sleeping thread is a context of its own, so it
-  may end at once, or after everything else. Timers can end in any order: a real thread can always be woken late.
+- **Time.** `%clock` gives a time that moves only when a timer ends. The timer of a sleeping thread is a context of
+  its own, so it may end at once, or after everything else. Timers can end in any order: a real thread can always be
+  woken late.
 - **Loops that wait** (`%spin`) would make schedules without end. Such a loop goes on only when another
   context has changed something that it has looked at since it was there the last time. If that never happens, it is an error.
 - **`%any`**, the operation that `select` tries first, is a choice: all are tried.
@@ -98,10 +100,10 @@ run starts from the beginning, since undoing changes would be harder than repeat
 
 Which steps happened before which others is known from vector clocks, of one entry per context.
 
-Schedules with few preemptions come first: 0, then 1, then 2, then without a limit, as most bugs need one or two (Musuvathi and
-Qadeer, PLDI 2007), and their traces are the easiest to read. With a limit, sleep sets are not used, and for each race we also
-go back to the last place where switching was free (Coons, Musuvathi, McKinley, OOPSLA 2013).
-If a limit has excluded nothing, that was all.
+Schedules with few preemptions come first: 0, then 1, then 2, then without a limit, as most bugs need one or two
+(Musuvathi and Qadeer, PLDI 2007), and their traces are the easiest to read. With a limit, sleep sets are not used,
+and for each race we also go back to the last place where switching was free (Coons, Musuvathi, McKinley, OOPSLA
+2013). If a limit has excluded nothing, that was all.
 
 That nothing is lost is tested in `tests/schedules/reduction.scm`: random programs are run under really all schedules and
 then with the reduction. The sets of possible results must be equal.
@@ -110,21 +112,21 @@ then with the reduction. The sets of possible results must be equal.
 
 - **Weak memory.** Steps happen one after the other, in one order for all. A real processor may delay a store beyond a later
   load, also on x86. A bug that needs this is not found.
-- **Below the steps.** The queues of the processors, stealing, going to sleep and waking up (`idle_lock`, `wake_somebody`),
-  `poll.c` and the collector are not explored: `%ready!` puts the thread in a bag. A lost wake-up of an OS *processor* is not found;
-  that of a thread is.
-- **The rest of the library** (output, hash tables...) runs as a single step, and lists are taken as immutable: if a program shares
-  a table without a mutex, or uses `set-car!` on shared data, nothing is said.
+- **Below the steps.** The queues of the processors, stealing, going to sleep and waking up (`idle_lock`,
+  `wake_somebody`), `poll.c` and the collector are not explored: `%ready!` puts the thread in a bag. A lost wake-up of
+  an OS *processor* is not found; that of a thread is.
+- **The rest of the library** (output, hash tables...) runs as a single step, and lists are taken as immutable: if a
+  program shares a table without a mutex, or uses `set-car!` on shared data, nothing is said.
 - **Places without a space test.** We may interrupt a thread at every step, a compiled program only at a test. So a report
   could show something that this compiler's code never does; but no code should rely on that.
-- Threads that wait for files, idle processors (one of which watches the files), callbacks from C, threads that are `%busy` with a port,
-  and the report of a deadlock by the runtime.
+- Threads that wait for files, idle processors (one of which watches the files), callbacks from C, threads that are
+  `%busy` with a port, and the report of a deadlock by the runtime.
 - A loop without any step runs for ever; if it allocates, it ends at 512 MB, the limit of the heap in this mode.
 
 ### Alternatives
 
-- *A model of the scheduler, written in the language.* No change of the C code, but it checks the model. The first two bugs in the
-  table below are two lines of C.
+- *A model of the scheduler, written in the language.* No change of the C code, but it checks the model. The first two
+  bugs in the table below are two lines of C.
 - *Switching anywhere, on real OS threads,* by a debugger or with random delays: finds races below our steps, but every
   run costs milliseconds instead of microseconds, and there is no end that proves something.
 - *Undoing changes instead of starting again.* Saves work for long programs; ours have fifty steps.
@@ -132,10 +134,11 @@ then with the reduction. The sets of possible results must be equal.
 
 ### Results
 
-`tests/schedules/operations.scm` calls each operation of the two files from two or three threads. `tests/schedules/run.sh` runs it
-in `make check` (300 schedules for each check; 55 s of CPU time with everything that follows), then puts old bugs back into a copy of the source and
-looks if they are found: those of `scheduler.c`. `make explore` does the same with 100000 schedules for each check, 1000 random programs and
-all of these bugs, which takes long:
+`tests/schedules/operations.scm` calls each operation of the two files from two or three threads.
+`tests/schedules/run.sh` runs it in `make check` (300 schedules for each check; 55 s of CPU time with everything that
+follows), then puts old bugs back into a copy of the source and looks if they are found: those of `scheduler.c`. `make
+explore` does the same with 100000 schedules for each check, 1000 random programs and all of these bugs, which takes
+long:
 
 | bug put back | file | found in run | after |
 |---|---|---|---|
@@ -201,13 +204,13 @@ number does, are not counted, and a test repeated after a collection counts once
 the start of a segment made only for a loop or a join do not count: the program gets there by a `goto`, without
 that test, or by a restart. The compiler calls them `LABEL_POLL` in this build (`--replay-build`).
 
-**No direct functions** ([DIRECT.md](DIRECT.md)): how deep they go before they stop depends on the heap and the C stack, and the segment
-that starts again would make its tests twice. So this build, and that for exploration, is compiled without them, and a program that
-gains from them (`fib`) loses that when it is recorded.
+**No direct functions** ([DIRECT.md](DIRECT.md)): how deep they go before they stop depends on the heap and the C
+stack, and the segment that starts again would make its tests twice. So this build, and that for exploration, is
+compiled without them, and a program that gains from them (`fib`) loses that when it is recorded.
 
-**Interruptions come at a test that counts.** `thread-interrupt!`, and `%let-go!` if something came while interruptions were held
-back, take the fuel away, as a control-C does. An ordinary build makes the next test for *space* fail instead, but which one
-that is may depend on the heap.
+**Interruptions come at a test that counts.** `thread-interrupt!`, and `%let-go!` if something came while
+interruptions were held back, take the fuel away, as a control-C does. An ordinary build makes the next test for
+*space* fail instead, but which one that is may depend on the heap.
 
 **A time slice is a number of tests**, not 5 ms. There is one processor, no ticker, and no OS thread
 that waits for files: the processor itself calls `poll` between slices, and when all threads wait.
@@ -304,9 +307,9 @@ The debugger at the end of the same run, with all its copies: 214 MB. While it f
 each move of an object of the same size: at most 256 MB, then it gives up and says so (not tested).
 
 Programs that are not recorded or explored pay nearly nothing: compared with the same version without all this, an
-executable is 64 bytes larger, all in `scheduler.c`, where exploration cut functions into pieces; the machine code of all other files
-of the runtime is the same. The generated C of `bench/fib.scm` differs in line numbers of `lib/threads.scm` and in `%spin` and `%any`, two tiny
-procedures there. Each benchmark's C is 245 bytes longer.
+executable is 64 bytes larger, all in `scheduler.c`, where exploration cut functions into pieces; the machine code of
+all other files of the runtime is the same. The generated C of `bench/fib.scm` differs in line numbers of
+`lib/threads.scm` and in `%spin` and `%any`, two tiny procedures there. Each benchmark's C is 245 bytes longer.
 
 ### Tests
 
@@ -318,10 +321,11 @@ bad results with different seeds, and the same one for the same log. A loop with
 for input, errors for too little memory and a program with a module are replayed, too. All of it takes 49 s of CPU time
 (60 to 80 s on a busy machine).
 
-The same tests pass with blocks of 32 KB, which means collections all the time, and with 64 KB and `CHECK_HEAP`; these are not part of
-`make check`. They found that a backtrace took another time if the runtime had cut the stack elsewhere: now `%stack-frame` does
-not let the program see such cuts. A log recorded with ordinary blocks can be replayed with small ones. Before the last
-merges, the tests also passed with the address and undefined behaviour sanitizers in the runtime (not in the generated code).
+The same tests pass with blocks of 32 KB, which means collections all the time, and with 64 KB and `CHECK_HEAP`; these
+are not part of `make check`. They found that a backtrace took another time if the runtime had cut the stack
+elsewhere: now `%stack-frame` does not let the program see such cuts. A log recorded with ordinary blocks can be
+replayed with small ones. Before the last merges, the tests also passed with the address and undefined behaviour
+sanitizers in the runtime (not in the generated code).
 
 ## 3. Replay on several processors
 
