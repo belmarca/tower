@@ -8,12 +8,15 @@
 ;;     tower --separate program.scm program         an executable from modules, see run.scm
 ;;     tower --module file.scm                      only compile this module
 ;;     tower --compile-library library.c
+;;     tower --compile-exact-library library.c      with exact numbers of any size, docs/NUMBERS.md
 ;;     tower --record log seed program.scm argument ...
 ;;     tower --replay log
 ;;     tower --debug-replay log
 
 (include "../lib/all.scm")
 (include "../lib/eval.scm")
+(include "../lib/exact.scm")
+(exact-library)                         ; programs that we run may use exact numbers
 (hide-program)                          ; what follows
 (include "prims.scm")
 (include "expand.scm")
@@ -29,6 +32,7 @@
 (include "direct.scm")
 (include "host-c.scm")
 (include "modules.scm")
+(include "exact.scm")
 (include "compile.scm")
 (include "run.scm")
 (include "repl.scm")
@@ -43,8 +47,9 @@
 
 (main compile-file report repl
       (list (cons "--run" run) (cons "--debug" (debugger run)) (cons "--profile" (profiler run))
-            (cons "--separate" (program-linker compile-program report))
+            (cons "--separate" (program-linker compile-program exact-program? report))
             (cons "--module" (module-compiler report))
-            (cons "--compile-library" (library-compiler compile-library))
+            (cons "--compile-library" (library-compiler (lambda () (compile-library #f))))
+            (cons "--compile-exact-library" (library-compiler (lambda () (compile-library #t))))
             (cons "--record" (recorder run)) (cons "--replay" (replayer run #f)) (cons "--debug-replay" (replayer run #t)))
       (command-line))

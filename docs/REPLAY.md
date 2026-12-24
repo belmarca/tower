@@ -18,10 +18,10 @@ Stress tests find a race if it happens. Two other ways are described here:
     $ bin/tower explore count.scm
     BAD SCHEDULE, found in run 8 (0 ms): wrong result: 1
       main:
-        sets thread 1.resume: #f -> <procedure lambda>   (%spawn, lib/threads.scm)
+        sets thread 1.resume: #f -> <procedure start>   (%spawn, lib/threads.scm)
         reads count: 0   (work, count.scm:4)
       a processor for thread 1:
-        sets thread 1.resume: <procedure lambda> -> #f   (count.scm:4)
+        sets thread 1.resume: <procedure start> -> #f   (count.scm:4)
         runs thread 1   (count.scm:4)
       thread 1:
         looks whether to interrupt thread 1: no   (count.scm:4)
@@ -133,7 +133,9 @@ then with the reduction. The sets of possible results must be equal.
 ### Results
 
 `tests/schedules/operations.scm` calls each operation of the two files from two or three threads. `tests/schedules/run.sh` runs it
-in `make check`, then puts old bugs back into a copy of the source and looks if they are found (with `-f`, all of these):
+in `make check` (300 schedules for each check; 55 s of CPU time with everything that follows), then puts old bugs back into a copy of the source and
+looks if they are found: those of `scheduler.c`. `make explore` does the same with 100000 schedules for each check, 1000 random programs and
+all of these bugs, which takes long:
 
 | bug put back | file | found in run | after |
 |---|---|---|---|
@@ -313,7 +315,8 @@ is recorded, then replayed 20 times: same output, same time of each event. A dea
 looking at each test must not change the run. A program with a race gives good and
 bad results with different seeds, and the same one for the same log. A loop without end is interrupted and looked at.
 `tests/replay/back.in` is a session with the debugger. Interruptions, a limited wait
-for input, errors for too little memory and a program with a module are replayed, too. All of it takes 46 s of CPU time (a minute on a busy machine).
+for input, errors for too little memory and a program with a module are replayed, too. All of it takes 49 s of CPU time
+(60 to 80 s on a busy machine).
 
 The same tests pass with blocks of 32 KB, which means collections all the time, and with 64 KB and `CHECK_HEAP`; these are not part of
 `make check`. They found that a backtrace took another time if the runtime had cut the stack elsewhere: now `%stack-frame` does

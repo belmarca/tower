@@ -212,6 +212,6 @@
   (every (lambda (b) (eq? a b)) l))
 
 (define (r7:number->string x . radix)
-  (make-text (%number->string x (if (pair? radix) (car radix) 10))))
+  (make-text (exact:number->string x (if (pair? radix) (car radix) 10))))
 (define (r7:string->number t . radix)
   (%parse-number (text->utf8 t) (if (pair? radix) (car radix) 10)))

@@ -9,6 +9,6 @@
 (define (many n)
   (when (> n 0)
     (work 300000)
-    (work 100000)
+    (work 250000)
     (many (- n 1))))
 (many (if (null? (command-line)) 1 1000))

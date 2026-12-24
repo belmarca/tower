@@ -171,6 +171,14 @@
         (wrap* w "BOTH_FIXNUMS($1, $2)" "(word)UNFIX($1) * $2")
         (%fx= t #f "$1 == $2") (%fx< t #f "(sword)$1 < (sword)$2") (%fx> t #f "(sword)$1 > (sword)$2")
         (%fx<= t #f "(sword)$1 <= (sword)$2") (%fx>= t #f "(sword)$1 >= (sword)$2")
+        (bignum? t #f "IS_BIGNUM($1)") (ratio? t #f "IS_RATIO($1)")
+        (%numerator w #f "OBJECT_FIELD($1, 1)") (%denominator w #f "OBJECT_FIELD($1, 2)")
+        (%digit-count w #f "FIX(COUNT_OF($1))") (%negative-bignum? t #f "KIND_OF($1) == KIND_NEGATIVE")
+        (%digit-ref w #f "ELEMENT_AT($1, $2)") (%digit-set! n #f "ELEMENT_AT($1, $2) = $3")
+        (%low-digit w #f "LOW_DIGIT($1, $2, $3, $4, $5, $6)") (%high-digit w #f "HIGH_DIGIT($1, $2, $3, $4, $5, $6)")
+        (%sum-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_ADD_OVERFLOWS($1, $2, &(word){0})")
+        (%difference-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_SUB_OVERFLOWS($1, $2, &(word){0})")
+        (%product-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_MUL_OVERFLOWS($1, $2, &(word){0})")
         (%fl+ d #f "#1 + #2") (%fl- d #f "#1 - #2") (%fl* d #f "#1 * #2") (%fl/ d #f "#1 / #2")
         (%fl= t #f "#1 == #2") (%fl< t #f "#1 < #2") (%fl> t #f "#1 > #2")
         (%fl<= t #f "#1 <= #2") (%fl>= t #f "#1 >= #2")
@@ -327,6 +335,7 @@
           ((vector) (object "KIND_VECTOR" (map atom-c args)))
           ((%record) (object "KIND_RECORD" (map atom-c args)))
           ((cell) (object "KIND_CELL" (map atom-c args)))
+          ((%ratio) (object "KIND_RATIO" (map atom-c args)))
           ((closure) (object "KIND_CLOSURE"
                              (cons (string-append "CODE(" (procedure-name (car args)) "_checked)")
                                    (map atom-c (cdr args)))))
@@ -452,7 +461,7 @@
         (else (+ (boxes (cdr s))
                  (case (car s)
                    ((cons cell) 2)
-                   ((closure vector %record) (length s))
+                   ((closure vector %record %ratio) (length s))
                    ((%note-caller!) 2)
                    (else (if (op-flag? (car s) 'alloc) (result) 0)))))))
 
@@ -505,13 +514,24 @@
     (for-each (lambda (a) (emit ", " a)) (if (> n register-args) (list-head args register-args) args))
     (emit ");\n")))
 
+;; Arithmetic on numbers of any size is, most of the time, on small ones, and done in line;
+;; calls of these procedures are for the others. A segment is rare if it is only reached by
+;; returning from one of them. Then what follows a join point is not repeated there, but
+;; jumped to. If it were, a sequence of n operations would take n^2 / 2 times the code of one.
+(define rare? #f)                        ; is the current segment rare?
+(define (rarely-called? f)
+  (and (pair? f) (eq? (car f) 'known)
+       (let ((name (symbol->string (cadr f))))
+         (or (string-prefix? "%exact" name) (string-prefix? "exact:" name) (string-prefix? "%r7" name)))))
+
 (define (generate-segments!)
   (if (pair? pending)
       (let ((s (car pending)))
         (set! pending (cdr pending))
         (set! inline-labels '())
         (match s
-          ((name kind vars body)
+          ((name kind vars body is-rare?)
+           (set! rare? is-rare?)
            (set! declarations (cons name declarations))
            (emit "\nSEGMENT(" name ") {\n")
            (set! blamed this-info)
@@ -558,8 +578,8 @@
       (emit "POLL(" name ", " (length vars) ");\n")
       (emit "POLL_MORE(" name ", " (length vars) ", " extra-space ");\n")))
 
-(define (request-segment! name kind vars body)
-  (set! pending (append pending (list (list name kind vars body)))))
+(define (request-segment! name kind vars body rare?)
+  (set! pending (append pending (list (list name kind vars body rare?)))))
 
 ;; The segment for a join or loop, for jumps from other segments. Its
 ;; variables: parameters, then whatever is live there.
@@ -570,7 +590,8 @@
           (set! label-segments (cons (cons l name) label-segments))
           (request-segment! name (if (car code) 'loop 'join)
                             (append (cadr code) (label-info l))
-                            (if (car code) (cons l (cdr code)) (cddr code)))
+                            (if (car code) (cons l (cdr code)) (cddr code))
+                            (and rare? (not (car code))))
           name))))
 
 (define (jump-to-label-segment l args)
@@ -608,7 +629,8 @@
           (emit "    {\n") (emit-tail body) (emit "    }\n")
           (set! inline-labels (delete-entry entry inline-labels))
           (if (cdr entry)
-              (begin (emit "  " (label-c j) ":;\n") (emit-tail after)))))))
+              (begin (emit "  " (label-c j) ":;\n")
+                     (if rare? (jump-to-label-segment j params) (emit-tail after))))))))
     ((loop)
      (match t
        ((_ l params inits body)
@@ -704,7 +726,7 @@
       (let ((back (new-segment-name (string-append "r" (number->string (next-segment))))) (live (list-ref t 5)))
         (set! return-points (cons (cons t back) return-points))
         (add-debug-entry! back live next-call-line)
-        (request-segment! back 'return (cons (cadr t) live) (list-ref t 4))
+        (request-segment! back 'return (cons (cadr t) live) (list-ref t 4) (rarely-called? (caddr t)))
         back)))
 (define (assq-node t l) (let ((e (assq t l))) (and e (cdr e))))
 (define (next-segment) (set! segment-count (+ segment-count 1)) segment-count)
@@ -741,6 +763,7 @@
        (set! return-points '())
        (set! label-segments '())
        (set! label-code '())
+       (set! rare? #f)
        (set! segment-count 0)
        (set! temporary-counter 0)
        (set! debug-entries (cons (list (string-append name "_checked") this-info "FALSE") debug-entries))
@@ -748,7 +771,7 @@
        (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n")
        (let* ((body (annotate-live body)) (direct (direct-version label))
               (entry (if (eq? direct 'entry) (new-segment-name "slow") name)))
-         (request-segment! entry (if (always-tests? rest? body) 'tested-entry 'entry) params body)
+         (request-segment! entry (if (always-tests? rest? body) 'tested-entry 'entry) params body #f)
          (if direct
              (emit-direct-procedure name label entry params (> nfree 0) body))
          (generate-segments!))))))

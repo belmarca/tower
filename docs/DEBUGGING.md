@@ -142,7 +142,8 @@ caller, and that of the garbage collector to whoever ran next. In R7RS programs,
 
 ## Modules
 
-The variables of a [module](MODULES.md) can be used by the short name, if it is imported, or by the full one:
+The variables of a [module](MODULES.md) can be used by the short name, if it is imported, or by the full one
+(after `,break` and `,trace` the short name is enough if only one module has it):
 `,break area`, `,trace shapes#side`, `tower debug -t shapes#side main.scm`. Expressions typed at a breakpoint mean what they mean
 in the main program or the REPL, so there too it is `(shapes#side s)`. Files are named relative to the directory
 of their module: `,break shapes.scm:14`; a longer path that ends with that is understood too.

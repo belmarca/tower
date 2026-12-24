@@ -1,9 +1,9 @@
 BAD SCHEDULE, found in run 8 (N ms): wrong result: 1
   main:
-    sets thread 1.resume: #f -> <procedure lambda>   (%spawn, lib/threads.scm)
+    sets thread 1.resume: #f -> <procedure start>   (%spawn, lib/threads.scm)
     reads count: 0   (work, count.scm:4)
   a processor for thread 1:
-    sets thread 1.resume: <procedure lambda> -> #f   (count.scm:4)
+    sets thread 1.resume: <procedure start> -> #f   (count.scm:4)
     runs thread 1   (count.scm:4)
   thread 1:
     looks whether to interrupt thread 1: no   (count.scm:4)

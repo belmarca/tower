@@ -22,3 +22,7 @@
   error: main.scm: the expansion of the macro m#with-side mentions side, which its module does not export: export it, or write ,(own-name side) in the macro
 (use "m.scm") (twice 1)
   error: m.scm: a macro cannot use a variable of another module while it runs; include that file: f
+(define x 1) (exact-numbers)
+  error: main.scm:1: (exact-numbers) must be the first form of the file (exact-numbers)
+(use "m.scm") (print x)
+  error: m.scm:1: (exact-numbers) must be the first form of the file (exact-numbers)

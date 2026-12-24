@@ -85,7 +85,8 @@
       (flush-output stdout)
       (replay go-live)
       (set! source-file "typed")
-      (set! here (make-place (current-thread) 1 leave-debugger))
+      (set! %main-thread (current-thread))      ; for the levels: `,q' shall not only end this thread
+      (set! main-place (make-place 1 leave-debugger))
       (set! replay-command time-command)
       (let ((typed (replay text #f 0)))
         (set! repl-input (%make-input "stdin" 0 (string-append typed (make-string 4096 0)) (string-length typed))))
@@ -100,7 +101,7 @@
         (with-output-to stdout
           (lambda ()
             (let ((at (string-append "at time " (number->string (replay time)))))
-              (define (level text frames) (enter-level text frames frames #f #f #f))
+              (define (level text frames) (enter-level text frames frames #f #f))
               (define (frames) (drop-our-frames (error-frames stopped-stack)))
               (case why
                 ((1) (set! stopped-for-good? #t)
