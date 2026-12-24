@@ -60,3 +60,16 @@ runs each: trust the direction, not the digits.
 - **A higher inline limit for all procedures** (20, 28, 40): the C code of the compiler grows by
   2.5%, 8%, 9%. Of sha256, spectral-norm, nbody and bytecode only the first two gain,
   and these gain as much from the limit for leaves.
+- **Shifts and wrapping operations without type tests** (sha256): fewer checks to read, but no
+  difference in time, 1.07 and 1.05 s.
+- **Keeping `rbp` out of the C compiler's hands** (`-ffixed-rbp`), as segments save it only for
+  calls on their slow paths: 5% fewer instructions in ack, none in fib, no difference in
+  time beyond the noise. bytecode was 24% faster in one run and 6% in the next, with the same
+  number of instructions: that is the placement of the code, not the flag.
+
+## Not decided
+
+- **Recursion inlined into itself, once** (fib computes two levels per frame): fib 1.92 -> 1.43 s,
+  where Gambit takes 1.36 and C 0.40; ack stays the same. It is the only one of the two
+  where Gambit is faster (ack: 1.39 s, Gambit 2.40). It would take 20 lines in optimize.scm, make the C code
+  of fib twice as long, and leave frames out of backtraces.
