@@ -15,17 +15,22 @@ whole heap around each one; asan has the sanitizers of GCC, also with tiny block
 In the REPL: module loads the definitions and compiles them with ,compile;
 module-gc does it in a REPL that itself is compiled with the options of gc; eval
 only loads them, so that the evaluator runs them. No C compiler: many more cases.
+Divided over several files, see modules.py: whole compiles them at once, separate
+with tower -s and the options of gc, run with tower run.
 """
-import argparse, os, re, sys, threading
+import argparse, os, re, shutil, sys, threading
 from concurrent.futures import ThreadPoolExecutor
 
 from generate import Generator, size, text
 from limited import run, stop_all_on_signals
+from modules import defined, names, translate, write_modules
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 MODES = {'plain': '', 'gc': '-DCHECK_HEAP -DBLOCK_BYTES=32768',
          'asan': '-g -fsanitize=address,undefined -DBLOCK_BYTES=32768'}
+MODES |= {'whole': '', 'separate': MODES['gc'], 'run': ''}
+FILE_MODES = ('whole', 'separate', 'run')
 REPL_MODES = ('module', 'module-gc', 'eval')
 TIMEOUT = 60
 MEMORY, COMPILER_MEMORY = 400, 1500        # megabytes, for each process that we start, with its children
@@ -48,7 +53,7 @@ def outcomes(command, timeout=TIMEOUT, memory=MEMORY, input=None, flags=''):
     """Run a program to its end, starting again after each case that kills it, or that
     has to be stopped. {number: outcome}. input: from the first case to run, what it reads."""
     results, start, slow = {}, 0, 0
-    env = {**os.environ, 'CFLAGS': '-O1 ' + flags, 'ASAN_OPTIONS': 'detect_leaks=0', 'UBSAN_OPTIONS': 'halt_on_error=1'}
+    env = {**os.environ, 'CFLAGS': '-O1 ' + flags, 'JOBS': '1', 'ASAN_OPTIONS': 'detect_leaks=0', 'UBSAN_OPTIONS': 'halt_on_error=1'}
     while True:
         status, out, err = run(command + ([] if input else [str(start)]), timeout, memory, input(start) if input else b'', env)
         ended = out.find(b'\nthe end\n')          # only in the REPL, which says more after it
@@ -82,8 +87,9 @@ class Fuzzer:
         os.makedirs(self.dir, exist_ok=True)
 
     def compile(self, source, binary, mode):
-        env = {**os.environ, 'CFLAGS': MODES[mode], 'OPT': '-O0' if mode == 'gc' else '-O1', 'JOBS': '1'}
-        status, out, err = run([ROOT + '/bin/tower', source, '-o', binary], 900, COMPILER_MEMORY, env=env)
+        env = {**os.environ, 'CFLAGS': MODES[mode], 'OPT': '-O1' if mode in ('plain', 'asan') else '-O0', 'JOBS': '1'}
+        options = ['-s'] if mode == 'separate' else []
+        status, out, err = run([ROOT + '/bin/tower', *options, source, '-o', binary], 900, COMPILER_MEMORY, env=env)
         errors = [l for l in (out + err).decode('utf-8', 'replace').split('\n') if not l.startswith('warning: ')]
         if isinstance(status, str):
             errors.append('error: compilation stopped: ' + status)
@@ -115,20 +121,27 @@ class Fuzzer:
             system, flags = self.checked_system(), MODES['gc']
         return outcomes([system, '--library', ROOT + '/lib/', '--repl'], timeout, COMPILER_MEMORY, input, flags)
 
-    def differences(self, cases, name, mode, timeout=TIMEOUT):
+    def differences(self, cases, name, mode, timeout=None):
         """[(number, seed's outcome, compiled outcome)], or raises Broken."""
         path = f'{self.dir}/{name}'
         with open(path + '.scm', 'w') as f:
             f.write(program(cases))
-        if mode not in REPL_MODES:
-            problem = self.compile(path + '.scm', path, mode)
+        source, table = write_modules(cases, path + '-files') if mode in FILE_MODES else (path + '.scm', {})
+        if mode not in REPL_MODES and mode != 'run':
+            problem = self.compile(source, path, mode)
             if problem is not None:
                 raise Broken(problem)
+        timeout = timeout or self.options.timeout
         expected = outcomes([ROOT + '/build/seed', path + '.scm'], timeout)
-        got = self.in_repl(cases, path, mode, 3 * timeout) if mode in REPL_MODES else outcomes([path], 2 * timeout, 3 * MEMORY if mode == 'asan' else MEMORY)
+        if mode in REPL_MODES:
+            got = self.in_repl(cases, path, mode, 3 * timeout)
+        elif mode == 'run':                     # with compilation; -O0 wins over -O1
+            got = outcomes([ROOT + '/bin/tower', 'run', source], 15 * timeout, COMPILER_MEMORY, flags='-O0')
+        else:
+            got = outcomes([path], 2 * timeout, 3 * MEMORY if mode == 'asan' else MEMORY)
         different, self.skipped = [], 0
         for number, _ in cases:
-            a, b = expected.get(number), got.get(number, 'MISSING')
+            a, b = expected.get(number), translate(got.get(number, 'MISSING'), table)
             if a is None or a.startswith('STOPPED') or 'out of memory' in a:
                 continue                        # too big a program
             if a != b:
@@ -136,6 +149,8 @@ class Fuzzer:
         for suffix in ['', '.c', '.scm', '-definitions.scm', '-run.scm']:
             if os.path.exists(path + suffix) and not different:
                 os.remove(path + suffix)
+        if not different:
+            shutil.rmtree(path + '-files', ignore_errors=True)
         return different
 
     def batch(self, first, count, mode):
@@ -157,6 +172,8 @@ class Fuzzer:
         best = Generator(number).case()
         for step in range(60):
             candidates = sorted(smaller(best), key=size)
+            if mode in FILE_MODES:              # an unbound variable would be called by another name
+                candidates = [c for c in candidates if set().union(*map(names, c)) <= set(map(defined, c))]
             seen, unique = set(), []
             for c in candidates:
                 key = repr(c)
@@ -165,8 +182,8 @@ class Fuzzer:
                     unique.append(c)
             found = None
             for i in range(0, len(unique), 150):
-                find = self.first_rejected if problem and mode not in REPL_MODES else self.first_different
-                found = find(unique[i:i + 150], f'reduce-{number}-{mode}', problem if find == self.first_rejected else mode)
+                find = self.first_rejected if problem and mode not in REPL_MODES + ('run',) else self.first_different
+                found = find(unique[i:i + 150], f'reduce-{number}-{mode}', mode, *([problem] if find == self.first_rejected else []))
                 if found:
                     break
             if not found:
@@ -186,12 +203,14 @@ class Fuzzer:
             return (self.first_different(candidates[:half], name, mode)
                     or self.first_different(candidates[half:], name, mode))
 
-    def first_rejected(self, candidates, name, problem):
+    def first_rejected(self, candidates, name, mode, problem):
         for c in candidates:
             path = f'{self.dir}/{name}.scm'
             with open(path, 'w') as f:
                 f.write(program([(0, c)]))
-            status, out, err = run([ROOT + '/bin/tower', '-c', path, '-o', path + '.c'], 60, COMPILER_MEMORY)
+            source = write_modules([(0, c)], path + '-files')[0] if mode in FILE_MODES else path
+            only_c = ['-s'] if mode == 'separate' else ['-c']
+            status, out, err = run([ROOT + '/bin/tower', *only_c, source, '-o', path + '.c'], 60, COMPILER_MEMORY, env={**os.environ, 'OPT': '-O0'})
             if status and kind_of_problem((out + err).decode('utf-8', 'replace')) == problem:
                 return c
 
@@ -306,6 +325,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--first', type=int, default=0)
     p.add_argument('--count', type=int, default=400)
+    p.add_argument('--timeout', type=int, default=TIMEOUT, help='for a batch run by the seed, in seconds')
     p.add_argument('--batch', type=int, default=50)
     p.add_argument('--jobs', type=int, default=3)
     p.add_argument('--modes', default='plain,gc')
@@ -337,6 +357,8 @@ def main():
             path = f'{fuzzer.dir}/failure-{number}.scm'
             with open(path, 'w') as f:
                 f.write(program([(number, forms)]))
+            if mode in FILE_MODES:
+                write_modules([(number, forms)], f'{fuzzer.dir}/failure-{number}-files')
             return path, forms, number
         for path, forms, number in pool.map(reduce, list(failures.items())[:12]):
             print(f'\n{path}:\n' + '\n'.join(text(form, number) for form in forms), flush=True)

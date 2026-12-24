@@ -572,7 +572,10 @@ class Generator:
         kind = self.pick(['vec', 'vec', 'vec', 'str', None])
         data = [f'data{n}'] + ([f'more{n}'] if self.chance(.25) else []) if kind else []
         bindings = [[v, self.expr('any' if self.chance(.04) else kind, env, min(a, 12))] for v in data]
-        if kind == 'vec' and self.chance(.5):   # of numbers, for a change
+        long = kind == 'vec' and self.chance(.12)       # allocates more than needs no test
+        if long:
+            bindings[0][1] = ['make-vector', '700', self.pick(ODD_FLONUMS)]
+        elif kind == 'vec' and self.chance(.5):         # of numbers, for a change
             bindings[0][1] = ['vector'] + [self.pick(FLONUMS + INTS if self.chance(.8) else ODD_FLONUMS) for _ in range(self.rng.randint(1, 9))]
         length = {'vec': 'vector-length', 'str': 'string-length'}.get(kind)
         end = [length, data[-1]] if kind and self.chance(.85) else self.pick(['2', '5', '9'])
@@ -618,7 +621,10 @@ class Generator:
                 (.7, lambda: ['if', self.tiny_test(vars, 1), result(vars), body(vars, depth - 1)]),
                 kind and (.15, lambda: ['begin', ['set!', data[0], self.pick([data[-1], ['vector', '1', '2.5'], '#f'])], body(vars, depth - 1)]))
 
-        loop = ['let', name, [[i, start]] + [list(p) for p in zip(accs, inits)], ['if', more, body(vars, self.rng.randint(1, 3)), result(vars)]]
+        inside = body(vars, self.rng.randint(1, 3))
+        if long:
+            inside = ['let', [['w', ['*', [ref, data[0], i], self.pick(['1.', '.5', '-1.'])]]], ['begin', [put, data[0], i, 'w'], inside]]
+        loop = ['let', name, [[i, start]] + [list(p) for p in zip(accs, inits)], ['if', more, inside, result(vars)]]
         inner = self.mark(self.hide(env, *data), r, 'any')
         if kind:
             inner[data[0]] = kind
