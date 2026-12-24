@@ -158,6 +158,13 @@
 (define (roots x n) (let ((a (* x x 1.5)) (k (remainder n 7))) (list (flsqrt a) (flfloor a) (+ (flfloor a) 0.5) (fixnum->flonum k))))
 (check 'known-flonums (map (lambda (x) (roots x 9)) '(2.0 1e-170)) '((2.449489742783178 6.0 6.5 2.0) (0.0 0.0 0.5 2.0)))
 
+;; That one procedure has read a global does not mean that it is bound in the next.
+(define (read-first) (vector 1 not-yet 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16))
+(define (read-second) (vector not-yet 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16))
+(check 'unbound-twice (map trapped (list read-first read-second)) '(trapped trapped))
+(define not-yet (list 1 2))
+(check 'bound-later (list (vector-ref (read-first) 1) (vector-ref (read-second) 0)) '((1 2) (1 2)))
+
 (display (if (= failures 0) "regressions: all good" "regressions: FAILURES"))
 (newline)
 (exit (if (= failures 0) 0 1))
