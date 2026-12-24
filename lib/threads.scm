@@ -11,6 +11,7 @@
 ;;;     (%ready! t)          t may run again
 ;;;     (%record-cas! r i old new)
 ;;;                          if field i of r is `old', make it `new', in one step
+;;;     (%hold!) (%let-go!)  between these, the current thread is not interrupted
 ;;;
 ;;; Everything here is made of these. The pattern is always the same: the state
 ;;; of a mutex, channel... is one field, holding immutable data. To change it,
@@ -18,6 +19,11 @@
 ;;; faster, start over. A thread that has to wait makes itself part of the state,
 ;;; inside of `%suspend' (see `%wait'), so that whoever wakes it finds its stack
 ;;; saved. Whoever takes it out of the state, and nobody else, makes it ready.
+;;;
+;;; What a thread does to the state of others happens whole. An interruption may raise
+;;; an error anywhere: if that ended us after we have taken a thread out of a queue, and before we
+;;; make it ready, it would sleep forever. So `%hold!' goes before the swap, and `%let-go!' after
+;;; `%ready!'. In between, nothing may wait, fail, or call procedures of the user.
 
 (define-record thread
   resume        ; how to go on: known to the runtime, must be first
@@ -49,8 +55,9 @@
 (define (%spawn thunk name on-error)
   (let* ((parent (current-thread))      ; from now on there are threads
          (t (make-thread #f #f '() #f #f (if (pair? name) (car name) #f) 'closed #f))
-         (handler (lambda (c) (on-error t c) (%end-thread t #f c)))
-         (dynamic (cons (cons 'handlers (list handler)) (%dynamic))))
+         (handlers (list (lambda (c) (%fail-thread t c on-error))))
+         (dynamic (cons (cons 'handlers handlers) (%dynamic))))
+    (set-cdr! handlers handlers)        ; see %fail-thread
     (if (pair? name) (begin (%register! parent) (%register! t)))
     (set-thread-resume! t (lambda ()
                              (%set-dynamic! dynamic)
@@ -65,14 +72,32 @@
                                ": " (condition->string c) "\n")
                 stderr))
 
-;; For our own thread, t. Does not return. An interruption that has arrived comes first;
-;; none can come later.
+;; The three that follow are for our own thread, t, and do not return.
+;; An interruption that has arrived comes first; none can come later.
 (define (%end-thread t ok? result)
   (let loop ()
     (let ((f (thread-pending t)))
-      (if (not (%record-cas! t %thread:pending f (if f #f 'closed)))
+      (if (not (%record-cas! t %thread:pending f (if (procedure? f) #f 'closed)))
           (loop)
-          (if f (begin (f) (loop))))))
+          (if (procedure? f) (begin (f) (loop))))))
+  (%finish-thread t ok? result))
+
+;; The outermost handler of a thread. Outside of it there is itself again, so whatever goes
+;; wrong here, or is raised by an interruption, comes back here, and not to the program.
+;; Only the first time do we call on-error.
+(define (%fail-thread t c on-error)
+  (let ((f (thread-pending t)))
+    (cond ((eq? f 'closed) (%finish-thread t #f c))
+          ((not (%record-cas! t %thread:pending f 'closed)) (%fail-thread t c on-error))
+          (else
+           (on-error t c)
+           (if (procedure? f) (f))      ; it had arrived before
+           (%finish-thread t #f c)))))
+
+;; Only once: nothing can fail here, and we hold interruptions back until we are gone, or a
+;; signal handler that raises an error would bring us back here.
+(define (%finish-thread t ok? result)
+  (%hold!)
   (set-thread-ok?! t ok?)
   (set-thread-result! t result)
   (if (thread-name t) (%unregister! t))
@@ -223,7 +248,7 @@
 (define (%mine? m) (eq? (mutex-owner m) (or (%thread) #t)))
 ;; For those who clean up after an error, and cannot know how far we had got.
 (define (%keep! m) (if (not (%mine? m)) (mutex-lock! m)))
-(define (%release! m) (if (%mine? m) (mutex-unlock! m)))
+(define (%release! m) (%hold!) (if (%mine? m) (mutex-unlock! m)) (%let-go!))
 
 (define (mutex-lock! m)
   (define (enter me)                    ; #f if we got it after all
@@ -240,9 +265,10 @@
     (cond ((not state) (error "mutex-unlock!: not locked"))
           ((pair? state)
            (let* ((q (%queue-ready (cdr state))) (next (%queue-first q)) (rest (%queue-rest q)))
+             (%hold!)
              (if (%record-cas! m 1 state (if (%queue-empty? rest) next (cons next rest)))
-                 (%ready! next)
-                 (mutex-unlock! m))))
+                 (begin (%ready! next) (%let-go!))
+                 (begin (%let-go!) (mutex-unlock! m)))))
           ((not (%record-cas! m 1 state #f)) (mutex-unlock! m)))))
 
 ;; The value of the body, evaluated while holding m. An error releases it, wherever it
@@ -284,16 +310,19 @@
   (let ((state (waiting-room-queue room)))
     (if (not (%queue-empty? state))
         (let ((q (%queue-ready state)))
+          (%hold!)
           (if (%record-cas! room 1 state (%queue-rest q))
-              (%ready! (%queue-first q))
-              (notify-one! room))))))
+              (begin (%ready! (%queue-first q)) (%let-go!))
+              (begin (%let-go!) (notify-one! room)))))))
 
 (define (notify-all! room)
   (let ((state (waiting-room-queue room)))
+    (%hold!)
     (if (%record-cas! room 1 state %no-queue)
         (begin (for-each %ready! (car state))
-               (for-each %ready! (reverse (cdr state))))
-        (notify-all! room))))
+               (for-each %ready! (reverse (cdr state)))
+               (%let-go!))
+        (begin (%let-go!) (notify-all! room)))))
 
 ;;; ---------------------------------------------------------------- Channels
 
@@ -334,7 +363,8 @@
   (set-choice-again?! choice again?))
 
 ;; w was waiting and has been removed from its queue. Tell it that this is done,
-;; the value being what it receives. #f if it was dead.
+;; the value being what it receives. #f if it was dead. The caller holds interruptions back,
+;; from before it takes w out of the queue.
 (define (%complete! w value)
   (cond ((thread? w) (set-thread-slot! w value) (%ready! w) #t)
         ((%claim! (offer-choice w))
@@ -350,9 +380,11 @@
     (cond ((not (vector-ref s 4)) (error "channel-send!: channel is closed"))
           ((not (%queue-empty? receivers))
            (let ((q (%queue-ready receivers)))
-             (if (%channel-cas! c s items count senders (%queue-rest q) #t)
-                 (or (%complete! (%queue-first q) x) (%try-send c x))
-                 (%try-send c x))))
+             (%hold!)
+             (let ((done? (and (%channel-cas! c s items count senders (%queue-rest q) #t)
+                               (%complete! (%queue-first q) x))))
+               (%let-go!)
+               (or done? (%try-send c x)))))
           ((< count (channel-capacity c))
            (or (%channel-cas! c s (%queue-add items x) (+ count 1) senders receivers #t)
                (%try-send c x)))
@@ -389,25 +421,28 @@
     (cond ((and sender (thread? sender))
            ;; Take the first value; this sender's becomes the last.
            (let ((all (%queue-ready (%queue-add items (thread-slot sender)))))
+             (%hold!)
              (if (%channel-cas! c s (%queue-rest all) count (%queue-rest q) receivers open?)
-                 (begin (%ready! sender) (got (%queue-first all)))
-                 (%try-receive c me))))
+                 (begin (%ready! sender) (%let-go!) (got (%queue-first all)))
+                 (begin (%let-go!) (%try-receive c me)))))
           ((> count 0)
            (let ((items (%queue-ready items)))
+             (%hold!)
              (if (%channel-cas! c s (%queue-rest items) (- count 1) senders receivers open?)
-                 (begin (if sender (%admit-sender c)) (got (%queue-first items)))
-                 (%try-receive c me))))
+                 (begin (if sender (%admit-sender c)) (%let-go!) (got (%queue-first items)))
+                 (begin (%let-go!) (%try-receive c me)))))
           (sender                       ; an offer, and no value before it
-           (if (and (%channel-cas! c s items count (%queue-rest q) receivers open?)
-                    (%complete! sender #f))
-               (got (offer-value sender))
-               (%try-receive c me)))
+           (%hold!)
+           (let ((done? (and (%channel-cas! c s items count (%queue-rest q) receivers open?)
+                             (%complete! sender #f))))
+             (%let-go!)
+             (if done? (got (offer-value sender)) (%try-receive c me))))
           ((not open?) (got (eof-object)))
           (else #f))))
 
 ;; There is room in the channel now, and somebody may be waiting for that. The
 ;; value of an offer cannot be moved and its choice claimed in one step, so we
-;; claim the choice and let its thread send the value.
+;; claim the choice and let its thread send the value. The caller holds interruptions back.
 (define (%admit-sender c)
   (let* ((s (channel-state c)) (senders (vector-ref s 2)) (count (vector-ref s 1)))
     (if (and (< count (channel-capacity c)) (not (%queue-empty? senders)))
@@ -440,10 +475,12 @@
 ;; No more values will be sent. Those on their way can still be received.
 (define (channel-close! c)
   (let* ((s (channel-state c)) (receivers (vector-ref s 3)))
+    (%hold!)
     (if (%channel-cas! c s (vector-ref s 0) (vector-ref s 1) (vector-ref s 2) %no-queue #f)
-        (for-each (lambda (w) (%complete! w (eof-object)))
-                  (append (car receivers) (reverse (cdr receivers))))
-        (channel-close! c))))
+        (begin (for-each (lambda (w) (%complete! w (eof-object)))
+                         (append (car receivers) (reverse (cdr receivers))))
+               (%let-go!))
+        (begin (%let-go!) (channel-close! c)))))
 
 ;; Call f on each value received, until the channel is closed.
 (define (channel-for-each f c)

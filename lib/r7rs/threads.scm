@@ -14,7 +14,9 @@
         (%spawn thunk name
           (lambda (t x)
             (%rewind! (%winds) '())
-            (%set-dynamic! outside)
+            ;; The handlers of this thread, not those of its parent.
+            (let ((handlers (%handlers)))
+              (%set-dynamic! (cons (cons 'handlers handlers) outside)))
             (%report-failure t x)))))))
 
 (define (%report-failure t x)
