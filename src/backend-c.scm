@@ -46,11 +46,12 @@
           (begin (table-set! used-names name #t) name)))))
 
 (define procedure-names (make-table))    ; label -> C identifier
+(define linked-names (make-table))       ; the same for all of the library's: see library-procedures
 (define (procedure-name label)
   (or (table-ref procedure-names label #f)
       (let ((name (if (assq label runtime-procedures)
                       (string-append "rt_" (c-name label))
-                      (unique-name (string-append "f_" (c-name label))))))
+                      (or (table-ref linked-names label #f) (unique-name (string-append "f_" (c-name label)))))))
         (table-set! procedure-names label name)
         (set! declarations (cons name declarations))
         name)))
@@ -931,7 +932,7 @@
 ;; Forget the previous program.
 (define (reset-backend!)
   (set! used-names (make-table)) (set! symbol-names (make-table))
-  (set! procedure-names (make-table)) (set! low-procedure-names (make-table))
+  (set! procedure-names (make-table)) (set! linked-names (make-table)) (set! low-procedure-names (make-table))
   (set! declarations '()) (set! debug-entries '()) (set! part-count 1) (set! segment-count 0)
   (set! constant-words '()) (set! direct-names (make-table)) (set! direct-declarations '()))
 
@@ -976,6 +977,8 @@
   ;; In a module, all refer to symbols that are found when it is loaded, and may be in the heap.
   (set! c-info (if for-module? c-image (new-constant-image c-image)))
   (set! c-out (open-output-string))
+  (for-each (lambda (n) (if (not (runtime-procedure? n)) (table-set! linked-names n (unique-name (string-append "f_" (c-name n))))))
+            library-procedures)
   (procedure-name '%trap)                ; claim the names vm.h expects
   (procedure-name '%main)
   (for-each low-procedure-c '(%hash-bytes %find-symbol))

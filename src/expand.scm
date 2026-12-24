@@ -44,7 +44,8 @@
     (if at (string-append file ":" (number->string (cdr at))) file)))
 
 ;; Where the program mentions global variables, for warnings (see compile.scm):
-;; #(name number-of-arguments-or-#f enclosing source-file source-lines)
+;; #(name number-of-arguments enclosing source-file source-lines); #f if it is not called,
+;; set! if it is assigned
 (define global-uses '())
 (define note-uses? #f)
 (define (note-use! name nargs)
@@ -274,7 +275,7 @@
     (let ((local (assq (cadr x) env)) (value (expand (caddr x) env)))
       (if local
           (list 'set-local! (cdr local) value)
-          (list 'set-global! (cadr x) value)))))
+          (begin (note-use! (cadr x) 'set!) (list 'set-global! (cadr x) value))))))
 
 (define-core-form 'begin
   (lambda (x env)

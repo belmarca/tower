@@ -70,6 +70,15 @@ try 0 'warnings.scm:4: warning: unbound variable: prnt'                  tower r
 try 0 'warnings.scm:5: warning: f takes 1 argument, here it gets 2'      tower run warnings.scm
 try 0 'warnings.scm:6: warning: unbound variable: nosuch'                tower run warnings.scm
 try 0 'warnings.scm:4: warning: unbound variable: prnt'                  tower warnings.scm -c -o warnings.c
+program assigns.scm <<'END'
+(define (sort l) l)
+(set! sort reverse)
+(define (g) (set! string-append (lambda l "mine")))
+(g)
+(print (string-append "a" "b"))
+END
+try 0 '^assigns.scm:3: warning: set! of string-append, a procedure of the library, which may go on calling its own$' tower run assigns.scm
+try 0 '^mine$'                                                           tower run assigns.scm
 program quiet.scm <<'END'
 (define-macro (my-or a b) (let ((t (gensym))) `(let ((,t ,a)) (if ,t ,t ,b))))
 (define (list . l) (cons 'mine l))

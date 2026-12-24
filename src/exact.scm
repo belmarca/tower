@@ -65,6 +65,7 @@
   (if (not exact-part) (expand-exact-part!))
   (let ((exact exact-part))
     (set! exact-part #f)                 ; the optimizer changes it
+    (set! library-procedures (append library-procedures (defined-names exact)))
     (append (filter (lambda (i) (not (and (eq? (car i) 'define) (memq (cadr i) hooks)))) core) exact)))
 
 ;; The library for code that will be linked to it. Which library that is, we do not
