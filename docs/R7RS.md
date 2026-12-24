@@ -73,7 +73,9 @@ seen: so they always terminate, and small data costs nothing extra.
 
 **`eval`, `load`, environments.** Programs that use them contain `lib/r7rs/eval.scm`,
 which is the same front end followed by the core's evaluator. Errors in syntax are
-then ordinary error objects.
+then ordinary error objects. With `tower run` they use the front end that is in the compiler
+already, after it has forgotten the program: `(provide-eval)` in `src/r7rs-compile.scm`.
+So `eval` costs nothing there, while an executable with it takes some 10 s more to compile.
 
 **Threads.** The library `(tower threads)` gives programs the threads of the core: see
 below. All else in the run-time library is made for several threads: output of one

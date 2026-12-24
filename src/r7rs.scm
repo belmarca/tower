@@ -906,7 +906,6 @@
 ;; ---- Libraries -----------------------------------------------------------------------------------------
 
 ;; name -> ((external name . meaning) ...)
-(define library-exports (make-table))
 (define (library-key name)
   (check-form (and (list? name) (pair? name)
                    (every (lambda (x) (or (symbol? x) (and (fixnum? x) (>= x 0)))) name))
@@ -1039,7 +1038,11 @@
           (else (loop (cdr forms) (cons (car forms) rest))))))
 
 (expand-top-level r7rs-syntax base-module)
-(for-each (lambda (l)
-            (table-set! library-exports (car l)
-                        (map (lambda (name) (cons name (lookup name base-module))) (cdr l))))
-          (built-in-libraries))
+
+;; What the libraries known so far export: name -> ((identifier . meaning) ...)
+(define (built-in-exports)
+  (let ((exports (make-table)))
+    (for-each (lambda (l) (table-set! exports (car l) (map (lambda (name) (cons name (lookup name base-module))) (cdr l))))
+              (built-in-libraries))
+    exports))
+(define library-exports (built-in-exports))
