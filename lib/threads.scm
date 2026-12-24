@@ -111,7 +111,10 @@
 ;; The frames of a thread that is waiting or ready to run, innermost first; '()
 ;; if it is running, or has ended.
 (define (thread-frames t)
-  (let ((k (thread-resume t))) (if (procedure? k) '() (if k (%frames-of k) '()))))
+  (let ((k (thread-resume t)))
+    (cond ((or (not k) (procedure? k)) '())
+          ((vector? k) (%frames-of (vector-ref k 0)))     ; it waits inside a host callback
+          (else (%frames-of k)))))
 
 ;; Show what all named threads are doing.
 (define (show-threads . port)

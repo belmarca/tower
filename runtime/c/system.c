@@ -204,35 +204,34 @@ SEGMENT(rt_make_symbol)
 
 /*
 ** System calls may block, and while we wait another processor may collect
-** garbage and move the string. So the data goes through a buffer on the C
-** stack, and the string waits on our own stack.
+** garbage and move the string. So this is like calling a host function that
+** blocks, and the data goes through a buffer on the C stack.
 */
 #define BUFFER_BYTES 65536
 #define RANGE_OK(s, start, count) \
     (IS_STRING(s) && COUNT_OK(start) && COUNT_OK(count) && (start) + (count) <= FIX(STRING_LENGTH(s)))
 
-static sword transfer(struct processor *P, int writing, int fd, size_t start, size_t count)
+static sword transfer(int writing, int fd, word string, size_t start, size_t count)
 {
-    /* The string is in the frame at P->sp. */
+    struct host_call h;
     char buffer[BUFFER_BYTES];
     ssize_t n;
     if (count > BUFFER_BYTES) count = BUFFER_BYTES;
-    if (writing) memcpy(buffer, STRING_BYTES(P->sp[1]) + start, count);
-    begin_blocking(P);
+    if (writing) memcpy(buffer, STRING_BYTES(string) + start, count);
+    host_begin(&h, "transfer", &string, 1, HOST_BLOCKS);
+    host_go(&h);
     do n = writing ? write(fd, buffer, count) : read(fd, buffer, count); while (n < 0 && errno == EINTR);
-    end_blocking(P);
-    if (!writing && n > 0) memcpy(STRING_BYTES(P->sp[1]) + start, buffer, n);
+    host_back(&h);
+    host_end(&h, VOID);
+    if (!writing && n > 0) memcpy(STRING_BYTES(string) + start, buffer, n);
     return n;
 }
 
 #define TRANSFER(writing)                                                   \
     do {                                                                    \
-        FRAME(1, rt_after_trap);                                            \
-        SAVED(1) = a2;                                                      \
         SAVE_REGISTERS();                                                   \
-        sword n_ = transfer(&vm, writing, (int)UNFIX(a1), UNFIX(a3), UNFIX(a4)); \
+        sword n_ = transfer(writing, (int)UNFIX(a1), a2, UNFIX(a3), UNFIX(a4)); \
         LOAD_REGISTERS();                                                   \
-        POP_FRAME(1);                                                       \
         RETURN(FIX(n_));                                                    \
     } while (0)
 
@@ -276,7 +275,7 @@ SEGMENT(rt_close)
 SEGMENT(rt_exit)
 {
     if (getenv("TOWER_STATS")) print_statistics();
-    _exit(IS_FIXNUM(a1) ? (int)UNFIX(a1) : 70);
+    exit(IS_FIXNUM(a1) ? (int)UNFIX(a1) : 70);
 }
 
 word clock_ns(void)
@@ -338,7 +337,7 @@ CHECKED(rt_command_line, 0)
 /* What the main program returns to. */
 SEGMENT(rt_end)
 {
-    _exit(0);
+    exit(0);                                                /* host code may have things to do then */
 }
 
 int main(int argc, char **argv)

@@ -9,7 +9,7 @@
 
 CC      = gcc
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
-RUNTIME = heap control scheduler poll module system inspect r7rs
+RUNTIME = heap control scheduler poll module system inspect host r7rs
 
 COMPILER = $(filter-out src/r7rs%, $(wildcard src/*.scm)) $(wildcard lib/*.scm)
 R7RS     = $(wildcard src/r7rs*.scm lib/r7rs/*.scm)
@@ -46,7 +46,7 @@ build:
 
 # ---- Tests: each can run alone; `make -j check` runs them together.
 
-CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs
+CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host
 
 check: $(CHECKS)
 
@@ -64,6 +64,9 @@ check-compiler: all            # old bugs; then random programs, compiled and ru
 
 check-debug: all                # backtraces, descriptions of values, the REPL
 	tests/debug/run.sh
+
+check-host: all                # calling C and being called by it
+	tests/host/run.sh
 
 check-threads: all
 	tests/threads/run.sh

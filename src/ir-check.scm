@@ -82,9 +82,14 @@
               (let ((p (primitive (car s))))
                 (cond ((not p) (complain "no such operation:" s))
                       ((primitive-args p) (count= (cdr s) (primitive-args p) s)))
-                (if (computes-doubles? s scope)
-                    (for-each (lambda (a) (if (not (and (var? a) (memq a scope))) (atom a scope))) (cdr s))
-                    (atoms (cdr s) scope))))))))
+                (cond ((find-host-function (car s)) =>
+                       (lambda (f)
+                         (for-each (lambda (p a) (if (double-parameter? p) (number a scope) (atom a scope)))
+                                   (host-function-params f) (cdr s))))
+                      ((computes-doubles? s scope) (for-each (lambda (a) (number a scope)) (cdr s)))
+                      (else (atoms (cdr s) scope)))))))))
+       (define (number a scope)           ; needed only as a double
+         (if (not (and (var? a) (memq a scope))) (atom a scope)))
        (define (computes-doubles? s scope)
          (or (memq (car s) '(%fl+ %fl- %fl* %fl/ %fl= %fl< %fl> %fl<= %fl>=))
              (and (memq (car s) '(+ - * %negate / = < > <= >=)) (any (lambda (a) (flonum-value? a scope)) (cdr s)))))

@@ -51,7 +51,8 @@ library does not know the difference: `%record-cas!` is then an ordinary test an
 assignment.
 
 *Host code.* A program can contain code for its host, tagged with the name of the
-target. The signature is the same for all; see the host interface in ROADMAP.md.
+target. The signature is the same for all; see
+[HOST.md](HOST.md#another-target).
 
 ## A path that works
 
