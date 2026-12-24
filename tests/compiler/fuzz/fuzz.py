@@ -131,7 +131,9 @@ class Fuzzer:
         with self.lock:
             if not os.path.exists(path) or os.path.getmtime(path) < max(map(os.path.getmtime, sources)):
                 env = {**os.environ, 'OPT': '-O1', 'JOBS': str(self.options.jobs)}
-                subprocess.run([ROOT + '/bin/tower', sources[-1], '-o', path], env=env, check=True)
+                status, _, err = run([ROOT + '/bin/tower', sources[-1], '-o', path], 900, 2 * COMPILER_MEMORY, env=env)
+                if status != 0:
+                    raise SystemExit(f'the evaluator: {status}: ' + err.decode('utf-8', 'replace')[-2000:])
         return path
 
     def in_repl(self, cases, path, mode, timeout):

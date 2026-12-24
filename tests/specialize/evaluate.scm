@@ -19,6 +19,7 @@
 (define runtime-procedures '())
 (define (runtime-procedure? name) (= (global-defs (global-info name)) 0))
 (define global-variables #f)
+(define (warn . l) (void))
 (define bound-globals #f)
 
 (define-macro (builtin-macros path)
@@ -35,7 +36,7 @@
 ;; the library; but the insides of library procedures come to light here.
 (for-each (lambda (p) (%add-primitive! (car p) (cdr p)))
           (list (cons '%car car) (cons '%cdr cdr) (cons '%set-car! set-car!) (cons '%set-cdr! set-cdr!)
-                (cons 'string=? string=?)))
+                (cons '%blame! void) (cons '%note-caller! void)))
 
 (define (evaluate-program path)
   (let* ((library (expand-library)) (program (expand-file path #f))
