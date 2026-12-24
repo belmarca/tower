@@ -1,6 +1,6 @@
 ;; Compiling R7RS programs: src/r7rs.scm in front of the passes of src/compile.scm.
 
-;; Constants that contain strings, large numbers, ratios or cycles cannot be
+;; Constants that contain strings or cycles cannot be
 ;; static data. They become global variables, set when the program starts.
 (define literal-items '())
 (define literal-count 0)

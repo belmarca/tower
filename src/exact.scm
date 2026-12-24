@@ -61,6 +61,10 @@
       (if (and (not (table-ref own-globals n #f)) (available? variation)) variation n)))
   (walk x))
 
+;; For the REPL, once the form (exact-numbers) has been evaluated: the library is here.
+(define (exact-form-here x inline?)
+  (if %exact-syntax? (exact-form x symbol-bound? inline?) x))
+
 ;; op: (procedure for all cases, test whether two fixnums are an easy case, and what to do
 ;; then, or #f; the operation on two flonums, or #f)
 (define exact-operations

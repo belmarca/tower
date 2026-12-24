@@ -146,21 +146,22 @@
         (let* ((distinct (remove-shadowed variables)) (vars (map (lambda (v) (new-var (car v))) distinct))
                (body (expand x (map (lambda (v var) (cons (car v) var)) distinct vars))))
           (load-host-code!)
-          (apply (eval-core (list 'lambda #f vars #f body #f)) (map cdr distinct))))))
+          (apply (eval-core (exact-form-here (list 'lambda #f vars #f body #f) #f)) (map cdr distinct))))))
 (define (remove-shadowed l)
   (cond ((null? l) '()) (else (cons (car l) (remove-shadowed (filter (lambda (v) (not (eq? (car v) (caar l)))) (cdr l)))))))
 
 (define (evaluate-items l)               ; the value of the last one
   (load-host-code!)
+  (for-each (lambda (n) (table-set! own-globals n #t)) (defined-names l))
   (fold-left (lambda (value item) (evaluate-item item)) (void) l))
 
 (define (evaluate-item item)
   (match item
     (('define name e)
-     (remember-definition! name e)
-     (set-symbol-value! name (eval-core e))
+     (remember-definition! name (exact-form-here (copy-core e) #t))
+     (set-symbol-value! name (eval-core (exact-form-here e #f)))
      (void))
-    (_ (eval-core item))))
+    (_ (eval-core (exact-form-here item #f)))))
 
 (define (load-file path)
   (evaluate-items (expand-file path #f)))

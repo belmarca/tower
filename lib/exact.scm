@@ -138,14 +138,14 @@
 
 ;; Is (ok? x y) true of all neighbours x y in the list a . l? All are compared, even after
 ;; a failure, in order to check their types.
-(define (%chain who ok? a l)
-  (let loop ((a (%check-number a who)) (l l) (result #t))
+(define (%chain ok? a l)
+  (let loop ((a a) (l l) (result #t))
     (if (null? l) result (loop (car l) (cdr l) (if (ok? a (car l)) result #f)))))
-(define (exact:= a . l) (%chain '= %exact= a l))
-(define (exact:< a . l) (%chain '< %exact< a l))
-(define (exact:> a . l) (%chain '> %exact> a l))
-(define (exact:<= a . l) (%chain '<= %exact<= a l))
-(define (exact:>= a . l) (%chain '>= %exact>= a l))
+(define (exact:= a . l) (%chain %exact= (%check-number a '=) l))
+(define (exact:< a . l) (%chain %exact< (%check-number a '<) l))
+(define (exact:> a . l) (%chain %exact> (%check-number a '>) l))
+(define (exact:<= a . l) (%chain %exact<= (%check-number a '<=) l))
+(define (exact:>= a . l) (%chain %exact>= (%check-number a '>=) l))
 
 (define (exact:zero? x) (if (fixnum? x) (eq? x 0) (%exact= x 0)))
 (define (exact:positive? x) (if (fixnum? x) (> x 0) (%exact> x 0)))
