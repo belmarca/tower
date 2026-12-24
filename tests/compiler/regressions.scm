@@ -147,6 +147,14 @@
                           (lambda () (rotate 'a 7)) (lambda () (rotate 1 33)) (lambda () (rotate 1.5 3))))
        '(trapped trapped trapped trapped trapped))
 
+;; Flonum operations on constants that are not flonums: an error, but when running.
+(check 'not-a-flonum (map trapped (list (lambda () (flsqrt 4)) (lambda () (+ 1.5 (flfloor -1))) (lambda () (flonum-high 'a))))
+       '(trapped trapped trapped))
+;; Tests whose result goes through a variable.
+(define (first-or-tag l) (let ((p (pair? l)) (n (null? l))) (let ((r (if p (car l) (if n 'empty 'other)))) (list p n r))))
+(check 'test-in-variable (map first-or-tag '((1 2) () 3)) '((#t #f 1) (#f #t empty) (#f #f other)))
+(check 'negated-test (map (lambda (l) (cond ((not (pair? l)) l) ((not (fixnum? (car l))) 'no) (else (+ (car l) 1)))) '((1) (a) b)) '(2 no b))
+
 (display (if (= failures 0) "regressions: all good" "regressions: FAILURES"))
 (newline)
 (exit (if (= failures 0) 0 1))

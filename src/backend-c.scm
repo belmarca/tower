@@ -118,10 +118,11 @@
         ((eq? (car a) 'proc) (word-c (image-closure! c-image (cadr a))))
         (else (constant-c (cadr a)))))
 
-;; ... or double, for one known to hold a flonum.
+;; ... or double, for one known to hold a flonum. (For another constant, the code
+;; is never reached: the check before it has failed.)
 (define (atom-double-c a)
   (cond ((record? a) (if (flonum-var? a) (var-c a) (string-append "flonum_value(" (var-c a) ")")))
-        (else (double-c (cadr a)))))
+        (else (double-c (if (flonum? (cadr a)) (cadr a) 0.0)))))
 
 (define (declare-c v) (string-append (if (flonum-var? v) "double " "word ") (var-c v)))
 (define (as-variable v a) (if (flonum-var? v) (atom-double-c a) (atom-c a)))

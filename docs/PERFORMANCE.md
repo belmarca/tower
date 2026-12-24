@@ -24,7 +24,7 @@ use the hardware counters).
 | loops up to a size of 150, not 40, have their first iteration done separately | sha256 | 3.03 | 2.43 | 0.79 |
 | | spectral-norm | 0.61 | 0.55 | 0.26 |
 
-All rows from the fifth on were measured under a heavy load (10 and more), two or three
+All rows from the sixth on were measured under a heavy load (10 and more), two or three
 runs each: trust the direction, not the digits.
 
 ## Why it works
@@ -58,4 +58,5 @@ runs each: trust the direction, not the digits.
   `xor`: GCC then copies some live register into them. One instruction saved per
   jump, not three.
 - **A higher inline limit for all procedures** (20, 28, 40): the C code of the compiler grows by
-  2.5%, 8%, 9%, and only the programs with leaf procedures gain.
+  2.5%, 8%, 9%. Of sha256, spectral-norm, nbody and bytecode only the first two gain,
+  and these gain as much from the limit for leaves.

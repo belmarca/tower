@@ -279,6 +279,14 @@
 (define (define-type! v type)
   (if v (begin (set-var-type! v type) (set-var-info! v (eq? type 'flo)) (set-var-value! v #f))))
 
+;; What `if` tests: for a variable whose value is a test, that test. Then the
+;; branches know what it tells, and most often the variable is not needed.
+(define (tested s)
+  (let ((value (and (record? s) (var-value s))))
+    (if (and (pair? value) (or (eq? (car value) 'quote) (and (op-flag? (car value) 'test) (op-flag? (car value) 'pure))))
+        value
+        s)))
+
 (define (specialize t)
   (case (car t)
     ((let) (let ((s (specialize-op (caddr t))))
@@ -289,7 +297,7 @@
     ((call) (define-type! (cadr t) 'any)
             (list 'call (cadr t) (caddr t) (cadddr t) (specialize (list-ref t 4))))
     ((if)
-     (let ((s (specialize-op (cadr t))))
+     (let ((s (specialize-op (tested (cadr t)))))
        (cond ((and (pair? s) (eq? (car s) 'quote)) (specialize (if (cadr s) (caddr t) (cadddr t))))
              (else
               (let ((mark trail))
