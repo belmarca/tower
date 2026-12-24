@@ -12,10 +12,11 @@ difference stays) and written to DIR/failure-N.scm.
 
 Modes: plain is -O1; gc has tiny blocks, hence many collections, and checks the
 whole heap around each one; asan has the sanitizers of GCC, also with tiny blocks.
-In the REPL: module loads the definitions and compiles them with ,compile; eval
+In the REPL: module loads the definitions and compiles them with ,compile;
+module-gc does it in a REPL that itself is compiled with the options of gc; eval
 only loads them, so that the evaluator runs them. No C compiler: many more cases.
 """
-import argparse, os, re, resource, subprocess, sys
+import argparse, os, re, resource, subprocess, sys, threading
 from concurrent.futures import ThreadPoolExecutor
 
 from generate import Generator, size, text
@@ -24,7 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 MODES = {'plain': '', 'gc': '-DCHECK_HEAP -DBLOCK_BYTES=32768',
          'asan': '-g -fsanitize=address,undefined -DBLOCK_BYTES=32768'}
-REPL_MODES = ('module', 'eval')
+REPL_MODES = ('module', 'module-gc', 'eval')
 TIMEOUT = 60
 HEADER = f'(include "{ROOT}/lib/all.scm")\n(include "{HERE}/prelude.scm")\n'
 
@@ -45,11 +46,11 @@ def limits(address_space):
     return set_limits
 
 
-def outcomes(command, address_space=None, timeout=TIMEOUT, input=None):
+def outcomes(command, address_space=None, timeout=TIMEOUT, input=None, flags=''):
     """Run a program to its end, starting again after each case that kills it. {number: outcome}
     input: from the first case to run, what it reads."""
     results, start, slow = {}, 0, 0
-    env = {**os.environ, 'CFLAGS': '-O1', 'ASAN_OPTIONS': 'detect_leaks=0:hard_rss_limit_mb=3000', 'UBSAN_OPTIONS': 'halt_on_error=1'}
+    env = {**os.environ, 'CFLAGS': '-O1 ' + flags, 'ASAN_OPTIONS': 'detect_leaks=0:hard_rss_limit_mb=3000', 'UBSAN_OPTIONS': 'halt_on_error=1'}
     while True:
         try:
             r = subprocess.run(command + ([] if input else [str(start)]), input=input(start) if input else b'', stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -89,6 +90,7 @@ def normal(outcome):
 class Fuzzer:
     def __init__(self, options):
         self.options = options
+        self.lock = threading.Lock()
         self.dir = os.path.abspath(options.build)
         os.makedirs(self.dir, exist_ok=True)
 
@@ -99,6 +101,15 @@ class Fuzzer:
         errors = [l for l in r.stdout.decode('utf-8', 'replace').split('\n') if not l.startswith('warning: ')]
         return None if r.returncode == 0 else '\n'.join(errors)[-2000:]
 
+    def checked_system(self):
+        """The compiler, with its REPL, compiled with the options of mode gc."""
+        path, source = self.dir + '/tower-compiler-gc', ROOT + '/build/stage2.c'
+        with self.lock:
+            if not os.path.exists(path) or os.path.getmtime(path) < os.path.getmtime(ROOT + '/build/tower-compiler'):
+                env = {**os.environ, 'CFLAGS': MODES['gc'], 'OPT': '-O1', 'JOBS': str(self.options.jobs), 'LDFLAGS': '-rdynamic'}
+                subprocess.run([ROOT + '/bin/tower', source, '-o', path], env=env, check=True)
+        return path
+
     def in_repl(self, cases, path, mode, timeout):
         """The outcomes of the cases when their definitions are loaded into the REPL."""
         with open(path + '-definitions.scm', 'w') as f:
@@ -107,9 +118,12 @@ class Fuzzer:
             with open(path + '-run.scm', 'w') as f:
                 f.write(f'(set! first-test {start})\n(newline)\n'
                         + ''.join(f'(run-test {n} test.{n})\n' for n, _ in cases) + '(display "the end\\n")\n')
-            return (f',load "{path}-definitions.scm"\n' + (',compile\n' if mode == 'module' else '')
+            return (f',load "{path}-definitions.scm"\n' + (',compile\n' if mode != 'eval' else '')
                     + f',load "{path}-run.scm"\n').encode()
-        got = outcomes([ROOT + '/build/tower-compiler', '--library', ROOT + '/lib/', '--repl'], None, timeout, input)
+        system, flags = ROOT + '/build/tower-compiler', ''
+        if mode == 'module-gc':
+            system, flags = self.checked_system(), MODES['gc']
+        got = outcomes([system, '--library', ROOT + '/lib/', '--repl'], None, timeout, input, flags)
         if 'broken' in got:
             raise ValueError(got['broken'])
         return got
