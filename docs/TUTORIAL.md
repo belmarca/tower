@@ -297,6 +297,15 @@ collector takes care of it:
 5000000
 ```
 
+And when it does not fit there either, that is an error like others. A program gets half of the
+memory of the machine, or as many MB as the environment variable `TOWER_MEMORY` says: with 1000, one does not wait long.
+
+```repl
+> (define (count-badly n) (+ 1 (count-badly (- n 1))))
+> (try (lambda () (count-badly 1)) condition-kind)
+memory
+```
+
 ## 5. Threads
 
 `spawn` starts a green thread, which runs on any core. They are cheap: to
@@ -602,8 +611,25 @@ $ tower run fact.scm
 (435/2 1 3)
 ```
 
-The REPL and the debugger do not know R7RS yet. What differs from the report is listed in
-[R7RS.md](R7RS.md#deviations).
+`tower --r7rs` is a REPL for this language, with the same commands, and `tower debug` works too:
+
+```repl tower --r7rs
+Type ,help for help.
+> (define-syntax swap! (syntax-rules () ((_ a b) (let ((tmp a)) (set! a b) (set! b tmp)))))
+> (define tmp 1)
+> (define other 2)
+> (swap! tmp other)
+> (list tmp other)
+> ,m (swap! tmp other)
+> (define (mean . l) (/ (apply + l) (length l)))
+> (mean 1 2 1/2)
+> (mean)
+1> l
+1> ,q
+> ,q
+```
+
+What differs from the report is listed in [R7RS.md](R7RS.md#deviations).
 
 ## 10. The bootstrap
 
