@@ -5,6 +5,13 @@
 ;; using the variables of a frame, and leave the level with ,q or, if the error
 ;; came from `error' or `raise', make that call return a value with ,return. An
 ;; interruption or a breakpoint (src/debugger.scm) leads to the same place.
+;;
+;; src/r7rs-repl.scm replaces what depends on the language: these, and `evaluate',
+;; `read-with-lines', `show' and others.
+(define (error-message c) (condition->string c))
+(define (show-source x) (pretty-print x stdout))
+(define (returning c) #f)                ; the call that has raised c is about to return
+(define (leaving leave) leave)           ; what to do to leave a level, given what the REPL does
 
 (define repl-help "
   expression          evaluate it (at an error level, the variables of the
@@ -68,8 +75,8 @@
       ((b) (show-frames frames stdout))
       ((f) (select! (argument)))
       ((d) (describe (value (argument))))
-      ((s) (pretty-print (procedure-source (value (argument))) stdout))
-      ((m) (pretty-print (expand-once (argument)) stdout))
+      ((s) (show-source (procedure-source (value (argument)))))
+      ((m) (show-source (expand-once (argument))))
       ((time) (let* ((x (argument)) (start (%clock)) (v (value x)) (ns (- (%clock) start)))
                 (show v)
                 (print "(" (quotient ns 1000) " microseconds)")))
@@ -114,7 +121,7 @@
     (let ((go-on?
            (call/cc
             (lambda (leave)
-              (set! here (make-place (current-thread) (+ level 1) leave))
+              (set! here (make-place (current-thread) (+ level 1) (leaving leave)))
               (with-handler error-level
                 (lambda ()
                   (%on-signal 0 (lambda (n) #f))         ; while we read
@@ -137,11 +144,12 @@
 ;; by the call to `error'.
 (define (error-level c)
   (define (kind? k) (and (condition? c) (eq? (condition-kind c) k)))
-  (let ((text (string-append "error: " (condition->string c))))
+  (let ((text (string-append "error: " (error-message c))))
     (flush-output stdout)
     (if (kind? 'read) (begin (print text) (read-line stdin) ((place-leave here) #t)))
     (let* ((frames (program-frames (call/cc error-frames) (if (kind? 'interrupt) 2 1)))
            (value (enter-level text frames frames #f (can-return? c) (can-return? c))))
+      (returning c)
       (if value (car value) (void)))))
 
 ;; Is there something that waits for a value? Not in a primitive that has failed.
@@ -193,10 +201,10 @@
 ;; Of all the frames, those of the program: without the first ones, `ours' at most, which are
 ;; of this file, and up to the next one of this file.
 (define (program-frames l ours)
-  (define (from? f file) (%frame-from? f (list file)))
-  (define (theirs l) (if (or (null? l) (from? (car l) "src/repl.scm")) '() (cons (car l) (theirs (cdr l)))))
-  (define (skip l n) (if (and (> n 0) (pair? l) (from? (car l) "src/repl.scm")) (skip (cdr l) (- n 1)) l))
-  (theirs (skip (filter (lambda (f) (not (from? f "src/debugger.scm"))) l) ours)))
+  (define (ours? f) (%frame-from? f '("src/repl.scm" "src/r7rs-repl.scm")))
+  (define (theirs l) (if (or (null? l) (ours? (car l))) '() (cons (car l) (theirs (cdr l)))))
+  (define (skip l n) (if (and (> n 0) (pair? l) (ours? (car l))) (skip (cdr l) (- n 1)) l))
+  (theirs (skip (filter (lambda (f) (not (%frame-from? f '("src/debugger.scm")))) l) ours)))
 
 ;; Like for-each, but an error only gives a message.
 (define (for-each-possible f l)
@@ -365,8 +373,9 @@
 
 ;; Compile what is defined here, and give the result to f; if name is part of that.
 (define (with-compiled name f)
-  (if (assq name definitions)
-      (f (compile-definitions (definitions-to-compile (lambda (e) (copy-core (without-marks e))))) (symbol->string name))
+  (if (assq (meaning name) definitions)
+      (f (compile-definitions (definitions-to-compile (lambda (e) (copy-core (without-marks e)))))
+         (symbol->string (meaning name)))
       (print name " is not a procedure defined here")))
 
 (define (explain-definition name)

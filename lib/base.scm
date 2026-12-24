@@ -340,6 +340,7 @@
           '()))))
 
 (define (substring s start end)
+  (if (not (and (<= 0 start) (<= start end) (<= end (string-length s)))) (%trap 'substring s (list start end)))
   (let ((r (make-string (- end start) 0)))
     (string-copy! r 0 s start (- end start))
     r))

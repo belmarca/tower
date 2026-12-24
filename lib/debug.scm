@@ -59,21 +59,26 @@
 (define (frame-position f) (vector-ref (frame-info f) 3))
 
 ;; The frames of a continuation made by call/cc, innermost first.
-(define (continuation-frames k)
-  (let ((parts (%closure-parts k)))
-    (if (eq? (vector-ref parts 0) 'continuation) (%frames-of (vector-ref parts 1)) '())))
+(define (continuation-frames k) (%first-frames k #f))
 
-(define (%frames-of k)                  ; k: the object with the stack
+(define (%first-frames k most)          ; most: how many at most, #f: all
+  (let ((parts (%closure-parts k)))
+    (if (eq? (vector-ref parts 0) 'continuation) (%frames-of (vector-ref parts 1) most) '())))
+
+(define (%frames-of k most)             ; k: the object with the stack
+  (define (add f k i call)
+    (if most (set! most (- most 1)))
+    (cons f (frames k i call)))
   (define (frames k i call)             ; call: what %disguised-frame said about the frame before
     (let* ((f (%stack-frame k i)) (info (and f (vector-ref f 0))) (seen (and info %disguised-frame (%disguised-frame f call))))
-      (cond ((not f) '())
+      (cond ((or (not f) (eq? most 0)) '())
             ((eq? (vector-ref f 1) #t) (frames (vector-ref f 3) (vector-ref f 4) call))
-            ((pair? seen) (cons (cdr seen) (frames k (vector-ref f 2) (car seen))))
+            ((pair? seen) (add (cdr seen) k (vector-ref f 2) (car seen)))
             ((or seen (not info)) (frames k (vector-ref f 2) call))
             ((procedure? info)          ; was called with a wrong number of arguments
-             (cons (make-frame (or (%description info) (vector #f '() '() #f #f)) '()) (frames k (vector-ref f 2) #f)))
+             (add (make-frame (or (%description info) (vector #f '() '() #f #f)) '()) k (vector-ref f 2) #f))
             (else
-             (cons (make-frame info (%saved-variables f)) (frames k (vector-ref f 2) #f))))))
+             (add (make-frame info (%saved-variables f)) k (vector-ref f 2) #f)))))
   (frames k 0 #f))
 
 (define (%saved-variables f)            ; of what %stack-frame returns
@@ -104,13 +109,15 @@
   (let loop ((l frames) (i 0))
     (cond ((null? l) #f)
           ((and (>= i 12) (pair? (cdr l)))
-           (write-string (string-append "  ... and " (number->string (length l)) " more\n") port))
+           (let ((n (length l)))
+             (write-string (string-append "  ... and " (if (< (+ i n) (- %enough-frames 100)) (number->string n) "many") " more\n") port)))
           (else (%show-frame i (car l) port) (loop (cdr l) (+ i 1))))))
 
 ;; The frames of k, without those of the machinery that signals and handles errors,
 ;; and of whoever started the program (src/run.scm).
+(define %enough-frames 10000)           ; the stack may take most of the memory: do not list it all
 (define (error-frames k)
-  (let loop ((l (continuation-frames k)))
+  (let loop ((l (%first-frames k %enough-frames)))
     (cond ((or (null? l) (%frame-from? (car l) '("src/run.scm"))) '())
           ((%frame-from? (car l) '("lib/errors.scm" "lib/dynamic.scm" "lib/debug.scm" "lib/interrupt.scm" "lib/advice.scm")) (loop (cdr l)))
           (else (cons (car l) (loop (cdr l)))))))

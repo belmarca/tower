@@ -2,25 +2,30 @@
 # R7RS compliance tests, by section of the report:
 #
 #     tests/r7rs/run.sh [-v] [section...]          for example: run.sh 4.3 6.2
+#     tests/r7rs/run.sh -x [section...]            compile them all to executables
 #     tests/r7rs/run.sh -w "command" [section...]  run them with another Scheme
 #
 # -v shows the known deviations. JOBS programs run at a time (4).
+#
+# The sections run with `tower run', which has the library already: to compile it
+# with each program would take ten times as long as all the rest. The code of the program
+# is the same but for the calls of library procedures. Those called tower-..., about our
+# own libraries, are executables: they contain threads, and the evaluator.
 #
 # To check the tests themselves, run them with others. Not everything works there:
 # some reject a whole program because of one form. docs/R7RS.md tells how they compare.
 #
 #     tests/r7rs/run.sh -w "guile --r7rs --no-auto-compile -x .sld -L tests/r7rs"
 #     tests/r7rs/run.sh -w "gsi -:r7rs,search=tests/r7rs"
-#
-# -w "$PWD/bin/tower run" tests that way to run programs.
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-verbose= with=
+verbose= with= executables=
 while :; do
     case $1 in
         -v) verbose=1; shift ;;
         -w) with=$2; shift 2 ;;
+        -x) executables=-x; shift ;;
         *)  break ;;
     esac
 done
@@ -30,12 +35,13 @@ trap 'rm -rf "$tmp"' EXIT
 # Run one test program, leave its output in $tmp/section.out. The tests of
 # files work in $tmp, given as argument.
 cat >"$tmp/one" <<END
-section=\$(basename "\$1" .scm); section=\${section%.sh}
+section=\$(basename "\$1" .scm); section=\${section%.sh} with="$with"
+case $executables\$section in [0-9]*) [ -n "\$with" ] || with="env OPT=\${OPT:--O0} $root/bin/tower run" ;; esac
 exec >"$tmp/\$section.out" 2>&1
 if [ "\$section" = endings ]; then
-    "\$1" || echo "status \$?"
-elif [ -n "$with" ]; then
-    cd "$here"; TOWER_TEST=yes timeout 180 $with "\$1" "$tmp" </dev/null || echo "status \$?"
+    "\$1" $executables || echo "status \$?"
+elif [ -n "\$with" ]; then
+    cd "$here"; TOWER_TEST=yes timeout 180 \$with "\$1" "$tmp" </dev/null || echo "status \$?"
 else
     OPT=\${OPT:--O1} timeout 1200 "$root/bin/tower" "\$1" -o "$tmp/\$section" &&
     cd "$here" &&                       # where eval finds libraries
@@ -50,7 +56,6 @@ fi
 END
 
 files=
-# Those called tower-... are about our own libraries.
 for f in "$here"/[0-9]*.scm "$here"/tower-*.scm; do
     [ $# = 0 ] && [ -n "$with" ] && case $f in */tower-*) continue ;; esac
     [ $# = 0 ] && files="$files $f"

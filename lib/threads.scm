@@ -184,8 +184,8 @@
 (define (thread-frames t)
   (let ((k (thread-resume t)))
     (cond ((or (not k) (procedure? k)) '())
-          ((vector? k) (%frames-of (vector-ref k 0)))     ; it waits inside a host callback
-          (else (%frames-of k)))))
+          ((vector? k) (%frames-of (vector-ref k 0) %enough-frames))     ; it waits inside a host callback
+          (else (%frames-of k %enough-frames)))))
 
 ;; Show what all named threads are doing.
 (define (show-threads . port)

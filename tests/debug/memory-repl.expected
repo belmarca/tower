@@ -1,0 +1,19 @@
+Type ,help for help.
+> > error: out of memory
+  0 in deep (typed:1): n = N
+  1 in deep (typed:1): n = N
+  2 in deep (typed:1): n = N
+  3 in deep (typed:1): n = N
+  4 in deep (typed:1): n = N
+  5 in deep (typed:1): n = N
+  6 in deep (typed:1): n = N
+  7 in deep (typed:1): n = N
+  8 in deep (typed:1): n = N
+  9 in deep (typed:1): n = N
+  10 in deep (typed:1): n = N
+  11 in deep (typed:1): n = N
+  ... and many more
+1> 100001
+1> > 100001
+> error: out of memory: no room for an object of so many MB: 7629
+1> > 

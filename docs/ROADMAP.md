@@ -34,7 +34,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Interrupt a running program (control-C), look at the variables of the loop it is in, go on
 - [x] A sampling profiler, `tower profile prog.scm`, with the same mechanism
 - [x] The profiler by line, as stacks for flame graphs, and in the REPL (`,profile`)
-- [ ] The debugger for R7RS programs; there the profiler knows the lines of procedures and loops, not of calls
+- [x] The debugger for R7RS programs
+- [ ] Lines in R7RS programs: breakpoints and steps (`,break file:12`, `,next`); the profiler knows the lines of procedures and loops, not of calls
 - [x] Trace and advise procedures (`,trace name`, `advise`)
 - [x] Breakpoints at procedures and lines, going on step by step (`,break`, `,step`, `,next`)
 - [x] Native compilation inside the REPL (`,compile`): shared objects loaded into the running system
@@ -45,7 +46,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 
 ## 4. Host interface (FFI)
 - [x] Call host code, not "C code": a neutral signature plus one body per target (HOST.md), for example
-      `(define-host (hypot double double) double (c "hypot"))`; a JS target would add `(js "Math.hypot")`
+      `(define-host (hypot (x double) (y double)) double (c "hypot"))`; a JS target would add `(js "Math.hypot")`
 - [x] Inline host code, host types (opaque handles), structures, callbacks from the host
 - [ ] Callbacks from OS threads that a library made; more processors when many block; host code in R7RS programs
 
@@ -55,21 +56,22 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Compliance test suite, section by section, with known deviations counted
 - [x] Threads for R7RS programs: `(tower threads)`
 - [x] Flonum arithmetic in line, and in registers where possible
-- [ ] A REPL
-- [x] Compile the run-time library once, not with each program: `tower -s`
+- [x] A REPL, with the commands of the core's: `tower --r7rs`
+- [x] Compile the run-time library once, not with each program: `tower -s`; the test suite uses it with `tower run`
 - [ ] Compile `define-library` files separately, as modules. Idea: do not write their hygienic macros to the interface,
       but expand an imported library again from its source, which gives exports, macros and what can be inlined; only
       optimizing and generating code happens once. The commands in src/run.scm need the front end as a parameter.
+- [ ] `,m` in the R7RS REPL: show which names a macro has introduced; now a new `tmp` and the user's look the same
+- [ ] Backtraces of R7RS programs: start at the first frame of the program, as for arithmetic (`%ratio` is ours)
 
 ## 6. Quality
 - [~] Benchmarks against C (and Gambit), results in `bench/RESULTS.md`
 - [~] Fuzzing: reader (done), compiler against interpreter, GC stress (done for threads)
-- [x] README
+- [x] README, and a tutorial whose examples are run by a test (docs/TUTORIAL.md)
 - [x] How to add a back end: BACKENDS.md
 - [x] A checker for the IR (src/ir-check.scm), always on
 
 ## Experiments to try
-- [~] Running out of memory as an ordinary error (branch memory-limit: done, being checked)
 - [~] Generational GC (branch generations)
 - [~] Partial evaluation: compilers from interpreters (branch specialize)
 - [~] Threads that move between processes; heap images (branch mobile)
@@ -87,7 +89,8 @@ Nothing waits for these; each says what is the case until you decide.
 1. **Types of record fields over the whole program** (branch `field-types`, 199 lines, tested before modules came): nbody takes
    39% less time, ack 18%, the other 14 programs the same. Not merged. I would leave it out unless records with
    floating-point numbers matter to you.
-2. **Exact integers without limit** (branch `numbers`): in the core language, or only in R7RS? Now: `fixnum overflow` is an error.
+2. **Exact integers without limit** (branch `numbers`) will be a choice for each file, `(exact-numbers)`, and always there in R7RS. As
+   the default, programs with floating-point numbers would take 2 to 5 times as long, and executables would double. Agreed?
 3. **`tower -s` by default?** It compiles what has changed, in about a second instead of 7 to 12, and costs 0 to 5% of
    speed on average. Now: whole programs, `-s` on request.
 4. **`.tower/` next to the sources**, or one cache for each user? Now: next to the sources, or `TOWER_CACHE`.

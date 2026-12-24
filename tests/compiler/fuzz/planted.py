@@ -32,7 +32,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      "(done (if fix-op 'fix 'num) (if fix-op (list fix-op a b) s))", "(done 'fix (if fix-op (list fix-op a b) s))"),
     ('closure-cycles', 'closures that contain each other are left incomplete', 'src/lower.scm',
      '((memq (car frees) later)\n', '((and #f (memq (car frees) later))\n'),
-    ('parameter-cells', 'assigned parameters of recursive procedures get no cell', 'src/lower.scm',
+    ('parameter-cells', 'assigned parameters of procedures that are not loops, but call themselves in tail position, get no cell', 'src/lower.scm',
      '(if (assigned? p)\n                         (let ((raw', '(if (and (assigned? p) (not (fn-recursive current-fn)))\n                         (let ((raw'),
     ('lifted-variables', 'assigned variables that a local procedure needs are not passed on', 'src/lower.scm',
      '(for-each (lambda (v) (capture! v f)) (fn-frees g))',
