@@ -90,7 +90,7 @@
 ;; How many bytes remain before the end of the line, or of the file; k of them have been seen.
 (define (%line-length port k)
   (let* ((pos (input-port-pos port)) (end (input-port-end port)) (i (%find-byte (input-port-buffer port) 10 (+ pos k) end)))
-    (if (and (= i end) (%refill! port)) (%line-length port (- i pos)) (- i pos))))
+    (cond (i (- i pos)) ((%refill! port) (%line-length port (- end pos))) (else (- end pos)))))
 
 ;; Consume a byte, which %peek has shown to exist.
 (define (%skip! port)
