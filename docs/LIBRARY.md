@@ -85,7 +85,9 @@ that is no list at all: `(map car 5)`, `(reverse 5)` and `(sort 5 <)` are `()`. 
     number->string (n [radix])   string->number (s [radix])
 
 - Flonums are written with the fewest digits that read back as the same number, and read with correct rounding. Always
-  with a point or an exponent: `100.0`, `1e21`, `1e-7`, `+inf.0`, `+nan.0`. The radix applies to integers.
+  with a point or an exponent: `100.0`, `1e21`, `1e-7`, `+inf.0`, `+nan.0`. A radix is
+  from 2 to 36, anything else is an error, and so is a flonum in another radix than 10. With `(exact-numbers)` and in R7RS
+  programs that gives the exact value, `(number->string 1.5 2)` is `"#i11/10"`, which `string->number` reads.
 - `string->number` gives `#f` if `s` is not a number, and an overflow error for integers that are not fixnums.
 - `exp log sin cos atan` were within 1 ulp of the C library in tests with `|x| < 10^5` for `sin` and `cos`, whose
   precision degrades for large arguments (beyond 10^6 or so). `expt` with a fractional exponent: relative error up to
