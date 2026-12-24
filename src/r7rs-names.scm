@@ -76,7 +76,8 @@
   '(((tower threads)
      channel-close! channel-for-each channel-receive! channel-send! channel? current-thread future mutex-lock!
      mutex-unlock! mutex? new-channel new-mutex new-waiting-room notify-all! notify-one! parallel parallel-map
-     select sleep spawn thread-join thread-name thread-yield thread? touch wait-in! with-mutex)))
+     select sleep spawn thread-interrupt! thread-join thread-name thread-raise! thread-yield thread? touch wait-in!
+     with-mutex)))
 (define (built-in-libraries) (append r7rs-libraries tower-libraries))
 
 (define r7rs-core-names
@@ -86,7 +87,8 @@
     vector-length vector-ref vector-set! vector?
     ;; of (tower threads)
     channel-close! channel-for-each channel-receive! channel-send! channel? current-thread mutex-lock! mutex-unlock!
-    mutex? new-channel new-mutex new-waiting-room notify-all! notify-one! thread-name thread-yield thread? wait-in!))
+    mutex? new-channel new-mutex new-waiting-room notify-all! notify-one! thread-interrupt! thread-name
+    thread-raise! thread-yield thread?))
 
 ;; Procedures with a faster version for exactly two arguments. For those that
 ;; have a primitive as well, the compiler emits a test: see `arithmetic-operations`.

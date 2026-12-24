@@ -12,6 +12,7 @@ ending() {                              # status output program [option]
     printf '%s\n' "$3" >e.scm
     rm -f e
     got=$({ OPT=-O0 timeout 300 "$root/bin/tower" $4 e.scm -o e && timeout 10 ./e; } 2>&1; echo "status $?")
+    got=$(printf '%s\n' "$got" | sed 's/ (lib\/.*//')     # the lines of the library will change
     if [ "$got" = "$2
 status $1" ]; then
         passed=$((passed + 1))
@@ -61,7 +62,9 @@ ending 70 'error in thread: no: 1
 error: no: 1
   0 in %main' '(import (scheme base) (tower threads))
 (thread-join (spawn (lambda () (error "no:" 1))))'
-ending 70 'error: deadlock: all threads are waiting for each other' '(import (scheme base) (tower threads))
+ending 70 'error: deadlock: all threads are waiting for each other
+  0 in r7:thread-join
+  1 in %main' '(import (scheme base) (tower threads))
 (thread-join (spawn (lambda () (channel-receive! (new-channel)))))'
 ending 65 'error: e.scm:2: bad syntax: ((receive x))' '(import (scheme base) (tower threads))
 (select ((receive x)))'
