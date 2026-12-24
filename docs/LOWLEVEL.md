@@ -178,29 +178,31 @@ lines (an estimate), as everything is a word and the types can be ignored except
 
 ## Measurements
 
-Nanoseconds per operation, including the loop around it. The least of 12 interleaved runs of 15 rounds each, on a
-machine that was busy with other things: differences of 10 to 15% are noise, and go both ways.
+Nanoseconds per operation, including the loop around it, against the same system with these procedures in C. The least
+of 12 interleaved runs of 15 rounds each, on a machine that others used too.
 
-| | C, before | low level |
+| | in C | low level |
 |---|--:|--:|
-| `string-hash`, 8 bytes | 22.2 | 24.2 |
-| `string-hash`, 200 bytes | 262 | 272 |
-| `string=?`, equal, 8 bytes | 19.2 | 17.2 |
-| `string=?`, equal, 200 bytes | 44.3 | 37.3 |
-| `string=?`, different, 8 bytes | 18.3 | 16.6 |
-| `string-copy!`, 8 bytes | 26.3 | 25.1 |
-| `string-copy!`, 200 bytes | 28.1 | 29.8 |
-| `string->symbol`, known, 8 bytes | 63.5 | 62.1 |
+| `string-hash`, 8 bytes | 11.4 | 12.0 |
+| `string-hash`, 200 bytes | 222 | 251 |
+| `string=?`, equal, 8 bytes | 10.0 | 10.4 |
+| `string=?`, equal, 200 bytes | 20.9 | 21.6 |
+| `string=?`, different, 8 bytes | 10.0 | 10.6 |
+| `string-copy!`, 8 bytes | 13.4 | 14.0 |
+| `string-copy!`, 200 bytes | 15.9 | 16.1 |
+| `string->symbol`, known, 8 bytes | 32.3 | 33.3 |
 
-The compiler, which does little but look at symbols and strings, takes 0.84 s to translate itself, before and after.
+So nearly as fast: 1 to 7% are lost, and 13% for the hash of a long string. There GCC makes the same eight instructions
+or equivalent ones, in another order; two earlier series gave -1% and 4%. The compiler, which does little but look at
+symbols and strings, is not slower: 0.68 s to translate itself, 0.76 s before.
 
 The machine of `examples/vm.scm`, on the Collatz sequences up to 300000 (processor time):
 
 | | seconds |
 |---|--:|
-| `examples/vm.scm` | 2.4 |
+| `examples/vm.scm` | 2.2 |
 | the same machine as a `switch` in C, written by hand | 3.1 |
-| `bench/bytecode.scm`: a similar machine in the ordinary language, with vectors and all checks | 4.0 |
+| `bench/bytecode.scm`: a similar machine in the ordinary language, with vectors and all checks | 3.4 |
 
 GCC makes one jump table of each of the first two. Why the first is faster we did not find out; take it as "no slower".
 
@@ -219,7 +221,7 @@ completely: loops, layouts and a table-driven interpreter are ordinary macros, a
 written by hand and runs like it. Programs get a way to write fast code on bytes that is not C. `string=?`,
 `string-hash` and `string-copy!` also work in the REPL as in any other place; the first two had been forgotten there.
 
-**What it costs.** About 540 lines more in the compiler and library, and these concepts: a word, a type at the head of a
+**What it costs.** About 570 lines more in the compiler and library, and these concepts: a word, a type at the head of a
 procedure, and the rule that low-level code is one step. They replace 40 lines of C. As a way to save lines in the
 runtime this does not pay, and will not soon. (Some 80 lines only make the C code pretty, with expressions instead of a
 variable for each operation.) And a new target has to provide the operations before it gains three procedures.
