@@ -397,7 +397,7 @@
         e
         (let* ((loop (new-var name))
                ;; Frames show the short name of a procedure in a module (docs/MODULES.md)
-               (shown (if (and (cadr e) (string-suffix? (string-append "#" (symbol-name (cadr e))) (symbol-name name))) (cadr e) name))
+               (shown (if (and (cadr e) (string-suffix? (symbol-name (cadr e)) (symbol-name name))) (cadr e) name))
                (varying (filter (lambda (p) (not (fixed? p))) params))
                (outer (map (lambda (p) (if (memq p varying) (copy-var p) p)) params)))
           (define (select args of) ; those for the varying parameters
@@ -518,7 +518,7 @@
         (simplify-top item)))
   (let* ((library (map register-item! library))
          (program (map register-item! program))
-         (program (if (any mentions-specialized? program)
+         (program (if to-specialize?
                       (begin (find-early-reads! program) (specialize-items program))
                       program))
          (_ (if open-calls?

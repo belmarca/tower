@@ -14,7 +14,7 @@ Type ,help for help.
 > > compiled 6 procedures
 > (0 1 4 9 16 25 36 49 64 81)
 > (one "two" #(3 3.5e300) 1e300 a-new-symbol)
-> error: *: bad argument: x x
+> error: *: not both numbers: x x
   0 in lambda (typed:22)
   1 in %map1 (lib/macros.scm:N): f = #<procedure lambda typed:22>, l = (x)
   2 in %map1 (lib/macros.scm:N): _ = 4
@@ -32,7 +32,7 @@ Type ,help for help.
 > 2000
 > note: other compiled procedures may still use the old left; ,compile again to update them
 > compiled 8 procedures
-> error: car: bad argument: 0
+> error: car: not a pair: 0
   0 in left (typed:41)
   1 in left (typed:41): n = 1
   2 in left (typed:41): n = 2

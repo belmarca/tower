@@ -19,5 +19,5 @@ other other 11
 8 9 111
 square-side: bad argument: no-square
 1024 846 6765 55.0 4
-vector-length: bad argument: leaf
+vector-length: not a vector: leaf
 status 0

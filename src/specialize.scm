@@ -310,7 +310,7 @@
 (define (warn-elsewhere f args)
   (if (and (pair? f) (eq? (car f) 'global) (elsewhere? (cadr f)) (any known-compound? args) (not (memq (cadr f) warned-elsewhere)))
       (begin (set! warned-elsewhere (cons (cadr f) warned-elsewhere))
-             (warn "not specialized, for its code is in a module compiled separately (see docs/SPECIALIZE.md):" (full-name (cadr f))))))
+             (warn #f "not specialized, for its code is in a module compiled separately (see docs/SPECIALIZE.md):" (full-name (cadr f))))))
 (define warned-elsewhere '())
 
 (define (static-value e name)            ; or (global name)

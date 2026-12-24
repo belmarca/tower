@@ -84,7 +84,7 @@ wait
 job run fuzz-reader $fuzz 2
 job ending exit 3 "some output" ""
 job ending error 70 "some output" 'error: it failed: (1 "two")'
-job ending trap 70 "some output" "error: car: bad argument: 5"
+job ending trap 70 "some output" "error: car: not a pair: 5"
 job ending twice 70 "some output" "error: "
 job ending hook 9 "some output" "my hook: it failed:"
 report

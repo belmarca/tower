@@ -28,10 +28,10 @@
 
 (define unbound-names '())
 (set! warn-unbound
-  (lambda (symbol)
+  (lambda (symbol where)
     (when (not (memq symbol unbound-names))
       (set! unbound-names (cons symbol unbound-names))
-      (warn "unbound variable:" symbol))))
+      (warn where "unbound variable:" symbol))))
 
 (define (compile-r7rs-file path)          ; returns the IR
   (expand-r7rs-file path #t
@@ -74,7 +74,8 @@
   (set! source-file "")
   (set! instance "eval:")
   (set! literal (lambda (x) (list 'quote x)))
-  (set! warn-unbound (lambda (symbol) (void)))
+  (set! warn-unbound (lambda (symbol where) (void)))
+  (set! note-library (lambda (name) (void)))
   ;; We are hidden from the program (see src/r7rs-main.scm), except for these.
   (for-each (lambda (p) (set-symbol-value! (car p) (cdr p))) evaluator))
 (define evaluator                        ; the procedures of lib/r7rs/environments.scm

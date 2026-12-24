@@ -38,8 +38,8 @@ ending 1 'x' '(import (scheme base) (scheme process-context))
 (flush-output-port)
 (dynamic-wind (lambda () #f) (lambda () (emergency-exit #f)) (lambda () (write-string "not printed")))'
 ending 70 'error: it failed: "λ" (1 "a" #\b)
-  0 in main:f (e.scm:2): n = 1
-  1 in main:f (e.scm:2): n = 2
+  0 in f (e.scm:2): n = 1
+  1 in f (e.scm:2): n = 2
   2 in %main' '(import (scheme base))
 (define (f n)
   (if (= n 0) (error "it failed:" "λ" (list 1 "a" #\b)) (+ n (f (- n 1)))))
@@ -66,7 +66,8 @@ ending 4 'thread' '(import (scheme base) (scheme process-context) (tower threads
   (lambda () (write-string "main\n")))'
 ending 70 'error in thread: no: 1
 error: no: 1
-  0 in %main' '(import (scheme base) (tower threads))
+  0 in r7:thread-join
+  1 in %main' '(import (scheme base) (tower threads))
 (thread-join (spawn (lambda () (error "no:" 1))))'
 ending 70 'error: deadlock: all threads are waiting for each other
   0 in %wait-for-end
@@ -75,6 +76,40 @@ ending 70 'error: deadlock: all threads are waiting for each other
 (thread-join (spawn (lambda () (channel-receive! (new-channel)))))'
 ending 65 'error: e.scm:2: bad syntax: ((receive x))' '(import (scheme base) (tower threads))
 (select ((receive x)))'
+# What was written to a file is there after an error.
+ending 70 'error: car: not a pair: 1
+  0 in %main' '(import (scheme base) (scheme file))
+(define port (open-output-file "kept.txt"))
+(write-string "kept" port)
+(car 1)'
+ending 0 'kept' '(import (scheme base) (scheme file))
+(write-string (read-line (open-input-file "kept.txt")))
+(newline)'
+# An error in a thread of parallel-map is reported once, with the frames of that thread.
+ending 70 'error: car: not a pair: 1
+  0 in first (e.scm:2)
+  1 in lambda (e.scm:3)
+  2 in %map1
+  3 in %main' '(import (scheme base) (tower threads))
+(define (first l) (let ((x (car l))) (+ x (car x))))
+(for-each write-u8 (parallel-map (lambda (l) (+ 1 (first l))) (list (list 1))))'
+# Warnings say where, errors use the names of the program.
+ending 70 'e.scm:3: warning: unbound variable: missing
+error: unbound variable: missing
+  0 in %main' '(import (scheme base))
+(define (f)
+  (+ (missing 1) 1))
+(+ 1 (f))'
+ending 70 'e.scm:2: warning: in the procedure that starts here, wrong number of arguments in call to g
+error: wrong number of arguments: #<procedure g e.scm:4> takes 2 arguments (a b), got 1
+  0 in g (e.scm:4)
+  1 in %main' '(import (scheme base))
+(define (f)
+  (+ 1 (g 1)))
+(define (g a b) (if (> a 0) (g (- a 1) b) b))
+(+ 1 (f))'
+ending 65 "error: e.scm:2: two variables with the name \`x' in (let ((x 1) (x 2)) x)" '(import (scheme base))
+(let ((x 1) (x 2)) x)'
 # The names of (tower threads) are free if it is not imported.
 ending 0 'mine 1' '(define (sleep x) (display "mine ") (display x) (newline))
 (sleep 1)' x

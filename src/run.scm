@@ -116,9 +116,10 @@
     (define (place x) (path-from (directory-of path) (car x)))
     (define (unit-at x) (find-unit (place x) file))
     (and text
-         ;; Only now, when we know that it still uses the same modules
+         ;; Only now, when we know that it still uses the same modules. If one of them is waiting for
+         ;; this one, compile it: that tells where.
          (let ((unit (interface->unit path text)))
-           (and (every (lambda (u) (and (file-exists? (place u)) (equal? (unit-hash (unit-at u)) (cdr u)))) (unit-uses unit))
+           (and (every (lambda (u) (and (file-exists? (place u)) (not (member (place u) (units-in-progress))) (equal? (unit-hash (unit-at u)) (cdr u)))) (unit-uses unit))
                 (begin (set-unit-uses! unit (map unit-at (unit-uses unit))) unit))))))
 
 ;; What does the file with this extension, made when we compiled path, say after its first line? #f if anything

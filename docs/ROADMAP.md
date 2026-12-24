@@ -79,6 +79,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Generational GC: works and is measured, not merged (question 9). Marking old objects in place, against the longest pauses: a plan
       with measurements says no: short pauses make other programs 10 to 15% slower, and the memory cannot be promised
       (branch `generations`, docs/GENERATIONS.md and docs/MARKING.md there)
+- [ ] **Defect, in main since 7029a22:** in the REPL, `,trace` and `,break` of a library procedure miss calls from code that `,compile` made and from
+      modules; being repaired on `fast-cycle` (note for modules: question 14)
 - [ ] **Defects of separate compilation** (`tower -s`), all needed before it is the default; being repaired on branch `fast-cycle`: a
       changed C header is not noticed; two compilers in one directory can leave the object of one with the interface of the other;
       `-I.` with a relative path fails.
@@ -86,10 +88,10 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Memory that ends again after an error is an error again, at every limit, and near the end a program gets slower only within bounds.
 - [x] Allocate more before the first collections when much is alive (`MINIMUM_BLOCKS`): half of the gain, for one number (branch `nursery`)
 - [x] Partial evaluation: compilers from interpreters (docs/SPECIALIZE.md)
-- [ ] ... of interpreters in a module compiled separately; in R7RS programs
+- [ ] ... of interpreters in a module compiled separately; in R7RS programs (`(tower specialize)` has the forms, without the effect)
 - [~] Threads that move between processes; heap images (branch mobile)
-- [~] All schedules of a threaded program, up to a number of switches; replay, and step backwards
-      (branch replay). It has found three bugs in `thread-interrupt!` that no stress test showed
+- [x] All schedules of a threaded program, up to a number of switches; replay, and step backwards (docs/REPLAY.md).
+      It has found three bugs in `thread-interrupt!` that no stress test showed
 - [~] Types of fields and parameters over a whole program (branch field-types: done, to be decided)
 - [x] Cheaper calls and returns: direct functions (docs/DIRECT.md): `fib` takes 1.9 times as long as in C instead of 4.4
 - [ ] Direct functions that call closures, and those with flonums in C doubles (DIRECT.md, "Open")
@@ -110,6 +112,8 @@ problems were fixed on the way; these remain, the most annoying first.
 - [~] A file that is not closed loses its data; `string-replace`, `let-values`, files as strings (branch `example`)
 - [~] Messages name the primitive, not the procedure called; long backtraces; details of the REPL (branch `messages`)
 - [ ] `(write-char (string-ref s i))` breaks text beyond ASCII, as strings are bytes: a decision about the language
+- [ ] Tables that keep the hash of each key (branch `table-hash`, built, not fully checked): word-count with a million words 0.75 to
+      0.65 s, nothing for the compiler, and entries take half as much memory again. Only if large tables of strings matter
 - [ ] Regular expressions, `format`; optional and keyword arguments; records as keys of tables
 
 ## Questions for you
@@ -148,6 +152,11 @@ Nothing waits for these; each says what is the case until you decide.
 12. **Memory of threaded programs on many cores.** Small heaps are collected less often now, which made binary-trees a quarter faster (0.42
     to 0.31 s) and 200000 waiting threads too (10.9 to 7.8 s). The price: with 16 busy cores `threads` takes 268 MB instead of 189, and the waiting
     threads 504 instead of 363. `USUAL_BLOCKS` in heap.c sets this. Acceptable, or should memory count more?
+13. **Size of error messages.** `car: not a pair: 5` instead of `car: bad argument: 5`, and frames with names, cost every executable
+    about 50 KB (`fib` 506 to 557 KB), also those that never fail. Right for you, or an option that leaves the texts out?
+14. **Tracing library procedures in modules.** Compiled modules jump straight to the library, which makes them faster; `,trace string-join`
+    in the REPL does not see these calls then, and will say so; `tower debug -t string-join` sees them. The REPL could
+    compile modules once more for itself instead (some 15 lines, a second object for each module). Is the note enough?
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.
