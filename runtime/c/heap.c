@@ -37,7 +37,8 @@ static size_t blocks_used, blocks_limit;                    /* collect when used
 static size_t blocks_top;                                   /* no block beyond was ever used */
 static size_t first_free;                                   /* no free block before this one */
 
-#define MINIMUM_BLOCKS  4                                   /* never collect more often than every... */
+#define MINIMUM_BLOCKS  4                                   /* for each processor, never collect more often than every... */
+#define USUAL_BLOCKS    16                                  /* and hardly ever more often than every...: see `space` */
 
 /*
 ** A program that needs too much memory gets an error, which it can handle like others:
@@ -414,10 +415,16 @@ static void collect(struct processor *P)
     }
     check_heap("after");
     free(stacks);
-    size_t minimum = MINIMUM_BLOCKS * processor_count;
+    /* Collect again when as much has been allocated as is alive now; or if that is not much, up to
+    ** four times as much: more will have died, so less is copied. Programs that hardly need
+    ** any memory still get the minimum. */
+    size_t space = 4 * live, least = MINIMUM_BLOCKS * processor_count, usual = USUAL_BLOCKS * processor_count;
+    if (space > usual) space = usual;
+    if (space < least) space = least;
+    if (space < live) space = live;
     if (live > enough) P->exhausted = 1;
     enough = live <= MAY_SURVIVE ? MAY_SURVIVE : live + (most_blocks / 2 - live) / 2;
-    blocks_limit = blocks_used + (live > minimum ? live : minimum);
+    blocks_limit = blocks_used + space;
     /* Collect once more between `enough` and the end, so that there is an error first. */
     size_t last = enough + (most_blocks / 2 - enough) / 2;
     if (blocks_limit > last) blocks_limit = last;
