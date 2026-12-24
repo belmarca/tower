@@ -122,6 +122,8 @@ problems were fixed on the way; these remain, the most annoying first.
       0.65 s, nothing for the compiler, and entries take half as much memory again. Only if large tables of strings matter
 - [~] Regular expressions as a library (branch `regexp`), on `specialize`: a pattern that is known when we compile becomes a procedure for it, like the matcher in
       `examples/languages`; other patterns are interpreted by the same code. Then `format` in the same way
+- [~] **Defects of names, in main:** a macro of a module can mean a procedure of the user, if that is defined after the macro's use and has
+      the name of one that the macro needs; a user's macro called `list` can disturb the compiler; library macros call the user's `error`
 - [~] **Defects of compile time:** the library's new procedures for messages (22% for small whole programs, above); a procedure with many `assert`s
       (667 in one body: 22 s)
 - [ ] Regular expressions, `format`; optional and keyword arguments; records as keys of tables
