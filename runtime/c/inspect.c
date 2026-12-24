@@ -55,9 +55,11 @@ SEGMENT(rt_closure_parts)
 
 /*
 ** (%stack-frame k i): the frame at word i of the continuation object k, as
-** #(info names next value ...), where next is the place of the next frame; or #f
-** at the end. For an underflow frame, `names` is #t, and the values are the
-** continuation and the place where the stack goes on. A segment that was
+** #(info names next k cuts value ...), where next is the place of the next frame, in the
+** object k; or #f at the end. Where the runtime has cut the stack is no business of
+** programs: this goes on behind an underflow frame, in another object, and only counts
+** them (cuts, for tests). If callers had to do that, a replay would take
+** another time, as its stack may be cut elsewhere. A segment that was
 ** interrupted at its start, or in a loop, and is to start again, appears with its
 ** variables like the others (see rt_retry). Other frames of the runtime have #f
 ** as info, except where a primitive failed: that is the procedure, or what %blame!
@@ -65,24 +67,31 @@ SEGMENT(rt_closure_parts)
 */
 SEGMENT(rt_stack_frame)
 {
-    word *image = STACK_IMAGE(a1);
-    size_t i = UNFIX(a2), end = IMAGE_WORDS(a1), next = i + 1;
+    word *image = STACK_IMAGE(a1), k = a1;
+    size_t i = UNFIX(a2), end = IMAGE_WORDS(k), cuts = 0;
+    for (; i < end && image[i] == CODE(rt_underflow); cuts++) {
+        k = image[i + 1], i = UNFIX(image[i + 2]);
+        image = STACK_IMAGE(k), end = IMAGE_WORDS(k);
+    }
     if (i >= end) RETURN(FALSE);
+    size_t next = i + 1;
     word code = image[i], *values = image + i + 1;
     if (code == CODE(rt_restart)) code = CODE((segment)(uintptr_t)image[i + 1]), values = image + i + 4;
     const struct code_info *c = find_code(code);
     if (values != image + i + 1) next = i + 4 + UNFIX(image[i + 2]);
     else if (c) for (word l = c->saved; IS_PAIR(l); l = CDR(l)) next++;
     else while (next < end && TAG_OF(image[next]) != TAG_CODE) next++;
-    size_t skipped = values - (image + i), n = next - i - skipped + 3;
+    size_t skipped = values - (image + i), n = next - i - skipped + 5;
     POLL_MORE(rt_stack_frame, 2, n + 1);                    /* only then we keep what we have computed */
     word frame = TAG_PTR(hp, TAG_OBJECT);
     hp += n + 1;
     HEADER_OF(frame) = HEADER(KIND_VECTOR, n);
     VECTOR_REF(frame, 0) = c ? c->info : code == CODE(rt_after_trap) || code == CODE(rt_note) ? image[i + 1] : FALSE;
-    VECTOR_REF(frame, 1) = c ? c->saved : code == CODE(rt_underflow) ? TRUE : code == CODE(rt_note) ? FALSE : NIL;
+    VECTOR_REF(frame, 1) = c ? c->saved : code == CODE(rt_note) ? FALSE : NIL;
     VECTOR_REF(frame, 2) = FIX(next);
-    for (size_t j = 3; j < n; j++) VECTOR_REF(frame, j) = value_of(values[j - 3]);
+    VECTOR_REF(frame, 3) = k;
+    VECTOR_REF(frame, 4) = FIX(cuts);
+    for (size_t j = 5; j < n; j++) VECTOR_REF(frame, j) = value_of(values[j - 5]);
     RETURN(frame);
 }
 
