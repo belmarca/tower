@@ -43,6 +43,9 @@
 
 struct processor {
     word reserve;               /* see SPACE_FOR */
+#ifdef REPLAY
+    long fuel;                  /* tests to pass before the next event: see replay.c */
+#endif
     word *floor;                /* see TRY_DIRECT */
     word direct_bytes;          /* the same */
     word argc;                  /* arguments passed to a procedure called through its closure */
@@ -181,27 +184,50 @@ typedef CONVENTION word (*segment)(REGISTERS);
 #ifdef CHECK_HEAP
 /* What the last test found beyond what it guarantees must stay untouched, and
 ** 5 words must be left for `capture`. */
-# define SPACE_FOR(words)  (ENOUGH(words) && (vm.untouched = SPACE_LEFT - RESERVE_BYTES - (words) * sizeof(word), 1))
+# define SPACE_LEFT_FOR(words)  (ENOUGH(words) && (vm.untouched = SPACE_LEFT - RESERVE_BYTES - (words) * sizeof(word), 1))
 # define CHECK_SPACE_FOR(words) \
     ((sword)(SPACE_LEFT - ((words) + 5) * sizeof(word)) < (sword)vm.untouched ? space_error(__func__) : (void)0)
 _Noreturn void space_error(const char *segment);
 #else
-# define SPACE_FOR(words)  ENOUGH(words)
+# define SPACE_LEFT_FOR(words)  ENOUGH(words)
 # define CHECK_SPACE_FOR(words)  ((void)0)
 #endif
 #define CHECK_SPACE()      CHECK_SPACE_FOR(0)
+#define SPACE_FOR(words)   SPACE_LEFT_FOR(words)
 
 /* Enough for a loop that uses no space: has someone changed the reserve? */
 #define NO_INTERRUPT   LIKELY(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) == RESERVE_BYTES)
+
+/*
+** With -DREPLAY, for programs whose run is recorded or replayed (replay.c): the
+** tests passed by generated code are counted, down from vm.fuel, in a single
+** instruction, so that a signal cannot come in the middle. When there is no fuel
+** left, the test fails. The runtime's own tests do not count: how often they are made
+** depends on where stacks happen to be cut. For the same reason, tests at the start of
+** a segment made for a loop or join do not: it only runs if we did not get there by a
+** goto. The compiler calls them LABEL_POLL when asked to (--replay-build).
+*/
+#if defined(REPLAY) && !defined(TESTS_DO_NOT_COUNT)
+# define COUNTED() \
+    __extension__({ int out_; __asm__("subq $1, %0" : "+m"(vm.fuel), "=@ccs"(out_)); LIKELY(!out_); })
+# undef  SPACE_FOR
+# define SPACE_FOR(words)   (SPACE_LEFT_FOR(words) && COUNTED())
+# undef  NO_INTERRUPT
+# define NO_INTERRUPT \
+    (LIKELY(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) == RESERVE_BYTES) && COUNTED())
+# define LABEL_POLL_MORE(name, n, words)  POLL_IF(!(SPACE_LEFT_FOR(words) && LIKELY(vm.fuel >= 0)), name, n, words)
+# define LABEL_POLL(name, n)              LABEL_POLL_MORE(name, n, 0)
+#endif
 
 DECLARE(rt_retry);              /* in control.c: do what is needed, then start `segment` again... */
 DECLARE(rt_retry_return);       /* ... or return a1 again */
 
 /* The test on entry to segment `name`, which has n arguments. `words` is what
 ** it needs beyond the reserve: usually 0. */
-#define POLL_MORE(name, n, words)                                         \
+#define POLL_MORE(name, n, words)  POLL_IF(!SPACE_FOR(words), name, n, words)
+#define POLL_IF(failed, name, n, words)                                   \
     do {                                                                  \
-        if (!SPACE_FOR(words)) {                                          \
+        if (failed) {                                                     \
             vm.retry_segment = (word)(uintptr_t)(name);                   \
             vm.retry_count = (n) | (word)(words) << 16;                   \
             FORWARD(rt_retry);                                            \
@@ -250,19 +276,15 @@ DECLARE(rt_collect_rest);
 /* ---- Failures ---------------------------------------------------------------------- */
 
 /*
-** Call (%trap op a b). First push a frame that says in which procedure we are
-** (its closure or description) so that it shows up in backtraces.
+** Call (%trap op a b). `where` says in which procedure we are (its closure or
+** description): rt_trap, in control.c, first pushes a frame with it, so that it shows
+** up in backtraces. There are many of these, so all they do is one jump.
 */
+DECLARE(rt_trap);
 DECLARE(f_trap);                /* %trap, in lib/errors.scm */
 DECLARE(rt_after_trap);
 
-#define TRAP(where, op, a, b)                                             \
-    do {                                                                  \
-        word a_ = (a), b_ = (b);                                          \
-        FRAME(1, rt_after_trap);                                          \
-        SAVED(1) = (where);                                               \
-        JUMP3(f_trap, FALSE, op, a_, b_);                                 \
-    } while (0)
+#define TRAP(where, op, a, b)  GOTO rt_trap(sp, hp, where, op, a, b)
 
 /*
 ** A tail call leaves no trace of the procedure that made it. The evaluator (lib/eval.scm)
@@ -612,6 +634,8 @@ extern const long code_table_size;
 
 extern word data[];     /* static data: constants, symbols and with them the global variables */
 extern const long data_size;
+extern const word info[];       /* the descriptions of procedures: refers to nothing but static data, and nobody
+                                ** can change it, so the collector does not look at it. (A module has them in `data`.) */
 #ifdef FOR_MODULE
 extern word symbols[];     /* those of the running program, once linked */
 #else

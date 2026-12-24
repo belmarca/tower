@@ -21,7 +21,7 @@
 #include "runtime.h"
 
 #define FAIL(name, a, b)  TRAP(FALSE, intern(name, sizeof name - 1, &vm), a, b)
-#define RESULT(call)      RETURN(FIX((call) < 0 ? -errno : 0))
+#define RESULT(call)      RETURN(FIX(REPLAYED('u', (call) < 0 ? -errno : 0)))
 
 /* A new string with the bytes at p; there must be room for it. */
 #define NEW_STRING(s, p, bytes)                                             \
@@ -51,19 +51,30 @@ SEGMENT(rt_change_files)
     }
 }
 
+static sword file_status(const char *path, word what)
+{
+    struct stat s;
+    if (stat(path, &s) < 0) return -errno;
+    if (what == FIX(0)) return S_ISREG(s.st_mode) ? 0 : S_ISDIR(s.st_mode) ? 1 : 2;
+    if (what == FIX(1)) return s.st_size;
+    sword t = (sword)s.st_mtim.tv_sec * 1000000 + s.st_mtim.tv_nsec / 1000;
+    return t < 0 ? 0 : t;
+}
+
 /* (%file-status path what): 0 the type: 0 file, 1 directory, 2 other; 1 the size;
 ** 2 when it was changed, in microseconds since 1970 */
 SEGMENT(rt_file_status)
 {
     char path[PATH_BYTES];
-    struct stat s;
     int error = c_path(a1, path);
     if (error) RETURN(FIX(error));
-    if (stat(path, &s) < 0) RETURN(FIX(-errno));
-    if (a2 == FIX(0)) RETURN(FIX(S_ISREG(s.st_mode) ? 0 : S_ISDIR(s.st_mode) ? 1 : 2));
-    if (a2 == FIX(1)) RETURN(FIX(s.st_size));
-    sword t = (sword)s.st_mtim.tv_sec * 1000000 + s.st_mtim.tv_nsec / 1000;
-    RETURN(FIX(t < 0 ? 0 : t));
+    RETURN(FIX(REPLAYED('s', file_status(path, a2))));
+}
+
+static sword open_directory(const char *path)
+{
+    DIR *d = opendir(path);
+    return d ? (sword)(uintptr_t)d : -errno;
 }
 
 /* (%open-directory path): something for %next-entry */
@@ -72,24 +83,33 @@ SEGMENT(rt_open_directory)
     char path[PATH_BYTES];
     int error = c_path(a1, path);
     if (error) RETURN(FIX(error));
-    DIR *d = opendir(path);
-    RETURN(FIX(d ? (sword)(uintptr_t)d : -errno));
+    RETURN(FIX(REPLAYED('d', open_directory(path))));
+}
+
+/* The length of the next name, which goes to `name`; at the end, 0 or an error. */
+static sword next_entry(DIR *d, char name[NAME_MAX + 1])
+{
+    errno = 0;
+    struct dirent *e = readdir(d);
+    if (!e) {
+        int error = errno;
+        closedir(d);
+        return -error;
+    }
+    size_t n = strnlen(e->d_name, NAME_MAX);
+    memcpy(name, e->d_name, n);
+    return n;
 }
 
 /* (%next-entry directory): a name; or how reading ended, 0 or an error, and then it is closed */
 SEGMENT(rt_next_entry)
 {
     POLL_MORE(rt_next_entry, 1, 2 + BYTES_TO_WORDS(NAME_MAX + 1));
-    DIR *d = (DIR *)(uintptr_t)UNFIX(a1);
-    errno = 0;
-    struct dirent *e = readdir(d);
-    if (!e) {
-        int error = errno;
-        closedir(d);
-        RETURN(FIX(-error));
-    }
+    char name[NAME_MAX + 1];
+    sword n = REPLAYED_BYTES('n', name, next_entry((DIR *)(uintptr_t)UNFIX(a1), name));
+    if (n <= 0) RETURN(FIX(n));
     word s;
-    NEW_STRING(s, e->d_name, strnlen(e->d_name, NAME_MAX));
+    NEW_STRING(s, name, n);
     RETURN(s);
 }
 
@@ -100,10 +120,47 @@ SEGMENT(rt_real_path)
     char path[PATH_BYTES], real[PATH_MAX];
     int error = c_path(a1, path);
     if (error) RETURN(FIX(error));
-    if (!realpath(path, real)) RETURN(FIX(-errno));
+    sword n = REPLAYED_BYTES('p', real, realpath(path, real) ? (sword)strlen(real) : -errno);
+    if (n <= 0) RETURN(FIX(n));
     word s;
-    NEW_STRING(s, real, strlen(real));
+    NEW_STRING(s, real, n);
     RETURN(s);
+}
+
+/* Returns the process, or an error. fd: see `ended` and `output` below. */
+static sword start_program(char **words, int output, int fd[2])
+{
+    extern char **environ;
+    int ends[2] = { -1, -1 };
+    if (output && pipe2(ends, O_CLOEXEC) < 0) return -errno;
+
+    /* What we do about signals is not for others. */
+    posix_spawnattr_t attributes;
+    posix_spawn_file_actions_t actions;
+    sigset_t none, usual;
+    sigemptyset(&none);
+    sigemptyset(&usual);
+    sigaddset(&usual, SIGINT);
+    sigaddset(&usual, SIGPROF);
+    posix_spawnattr_init(&attributes);
+    posix_spawnattr_setsigmask(&attributes, &none);
+    posix_spawnattr_setsigdefault(&attributes, &usual);
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
+    posix_spawn_file_actions_init(&actions);
+    if (ends[1] >= 0) posix_spawn_file_actions_adddup2(&actions, ends[1], 1);
+
+    pid_t process;
+    int error = posix_spawnp(&process, words[0], &actions, &attributes, words, environ);
+    posix_spawn_file_actions_destroy(&actions);
+    posix_spawnattr_destroy(&attributes);
+    if (ends[1] >= 0) close(ends[1]);
+    if (error) {
+        if (ends[0] >= 0) close(ends[0]);
+        return -error;
+    }
+    fd[0] = syscall(SYS_pidfd_open, process, 0);
+    fd[1] = ends[0];
+    return process;
 }
 
 /* (%start-program words output?): run the program (car words), looked up in PATH, without a
@@ -113,7 +170,6 @@ SEGMENT(rt_real_path)
 SEGMENT(rt_start_program)
 {
     POLL(rt_start_program, 2);
-    extern char **environ;
     size_t count = 0, bytes = 0;
     word l;
     for (l = a1; IS_PAIR(l); l = CDR(l)) {
@@ -138,55 +194,37 @@ SEGMENT(rt_start_program)
     }
     words[count] = NULL;
 
-    int ends[2] = { -1, -1 };
-    if (a2 != FALSE && pipe2(ends, O_CLOEXEC) < 0) { free(words); RETURN(FIX(-errno)); }
-
-    /* What we do about signals is not for others. */
-    posix_spawnattr_t attributes;
-    posix_spawn_file_actions_t actions;
-    sigset_t none, usual;
-    sigemptyset(&none);
-    sigemptyset(&usual);
-    sigaddset(&usual, SIGINT);
-    sigaddset(&usual, SIGPROF);
-    posix_spawnattr_init(&attributes);
-    posix_spawnattr_setsigmask(&attributes, &none);
-    posix_spawnattr_setsigdefault(&attributes, &usual);
-    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
-    posix_spawn_file_actions_init(&actions);
-    if (ends[1] >= 0) posix_spawn_file_actions_adddup2(&actions, ends[1], 1);
-
-    pid_t process;
-    int error = posix_spawnp(&process, words[0], &actions, &attributes, words, environ);
-    posix_spawn_file_actions_destroy(&actions);
-    posix_spawnattr_destroy(&attributes);
+    int fd[2] = { -1, -1 };
+    sword process = REPLAYED('g', start_program(words, a2 != FALSE, fd));
     free(words);
-    if (ends[1] >= 0) close(ends[1]);
-    if (error) {
-        if (ends[0] >= 0) close(ends[0]);
-        RETURN(FIX(-error));
-    }
+    if (process < 0) RETURN(FIX(process));
+    sword ended = REPLAYED('g', fd[0]), output = REPLAYED('g', fd[1]);
     word result;
-    CONS(result, FIX(ends[0]), NIL);
-    CONS(result, FIX(syscall(SYS_pidfd_open, process, 0)), result);
+    CONS(result, FIX(output), NIL);
+    CONS(result, FIX(ended), result);
     CONS(result, FIX(process), result);
     RETURN(result);
+}
+
+static sword wait_for(pid_t process)
+{
+    int status = 0;
+    pid_t ended;
+    do ended = waitpid(process, &status, 0); while (ended < 0 && errno == EINTR);
+    return ended < 0 ? -errno : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status);
 }
 
 /* (%wait-for-program process): its exit status, or like the shell, 128 + the signal that ended it */
 SEGMENT(rt_wait_for_program)
 {
     if (!IS_FIXNUM(a1)) FAIL("%wait-for-program", a1, FALSE);
-    pid_t process = (pid_t)UNFIX(a1), ended;
-    int status = 0, error;
+    pid_t process = (pid_t)UNFIX(a1);
     SAVE_REGISTERS();
     begin_blocking(&vm);
-    do ended = waitpid(process, &status, 0); while (ended < 0 && errno == EINTR);
-    error = errno;
+    sword status = REPLAYED('G', wait_for(process));
     end_blocking(&vm);
     LOAD_REGISTERS();
-    if (ended < 0) RETURN(FIX(-error));
-    RETURN(FIX(WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status)));
+    RETURN(FIX(status));
 }
 
 CHECKED(rt_change_files, 3)

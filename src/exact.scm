@@ -65,6 +65,7 @@
   (if (not exact-part) (expand-exact-part!))
   (let ((exact exact-part))
     (set! exact-part #f)                 ; the optimizer changes it
+    (set! library-procedures (append library-procedures (defined-names (without-definitions hooks exact))))
     (append (without-definitions hooks core) exact)))
 (define (without-definitions names items)
   (filter (lambda (i) (not (and (eq? (car i) 'define) (memq (cadr i) names)))) items))

@@ -1,0 +1,12 @@
+;; withdraws without a lock: fails in some runs.
+(define-record account balance)
+(define a (make-account 100))
+(define (think n) (if (> n 0) (think (- n 1)) #f))
+(define (withdraw! n)
+  (let ((b (account-balance a)))
+    (think 4000)
+    (if (>= b n) (set-account-balance! a (- b n)))))
+(define threads (map (lambda (i) (spawn (lambda () (think (* i 10000)) (withdraw! 10)))) (iota 10)))
+(for-each thread-join threads)
+(if (not (= (account-balance a) 0)) (error "money is left:" (account-balance a)))
+(print "fine")

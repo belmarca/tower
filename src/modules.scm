@@ -73,8 +73,8 @@
       (substring path (string-length this-directory) (string-length path))
       path))
 
-(define (note-source! path)
-  (if this-unit (set! sources (cons (cons (path-in-module path) (content-hash (read-file path))) sources))))
+(define (note-source! path text)
+  (if this-unit (set! sources (cons (cons (path-in-module path) (content-hash text)) sources))))
 
 ;; FNV-1a, with 61 bits.
 (define (content-hash s)

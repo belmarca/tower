@@ -433,14 +433,15 @@ error: >: bad argument: ("cat" . 1) ("the" . 3)
   0 in lambda (words.scm:14)
   1 in %merge! (lib/base.scm:...): a = (("the" . 3)), b = (("cat" . 1)), less? = #<procedure lambda words.scm:14>, head = (0), tail = (0)
   2 in take (lib/base.scm:...): rest = (("and" . 2) ("dog" . 1) ("bird" . 1)), n = 5, half = 2
-  3 in report (words.scm:12): _ = #<procedure print lib/output.scm:...>
+  3 in report (words.scm:12)
   4 in %main
 ```
 
 The backtrace is that of optimized machine code: some procedures are inlined, and have
-no frame, and only variables that are still needed are there. `_` is a value that has no name in the program:
-here the procedure `print`, which waits for its arguments. `tower debug` starts the REPL instead of ending. It is the one of section 1, so the
-variables of the program can be used:
+no frame, and only variables that are still needed are there. `tower debug` starts the REPL instead of ending. It
+is the one of section 1, so the variables of the program can be used. (`_` is a value that has no name in the
+program: here the procedure `print`, which waits for its arguments. Elsewhere we jump to procedures of the
+library without looking at their variables; the debugger may replace them.)
 
 ```repl tower debug words.scm input
 5 words, the longest is bird

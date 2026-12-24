@@ -108,9 +108,8 @@
                 (let ((p (table-ref procs (cadr f) #f)))
                   (cond ((and (not p) (eq? (cadr f) '%trap)) (count= args 3 (cons f args)))      ; in a module
                         ((not p)
-                         (if (runtime-procedure? (cadr f))
-                             (count= args (cadr (assq (cadr f) runtime-procedures)) (cons f args))
-                             (complain "no such procedure:" f)))
+                         (cond ((runtime-procedure? (cadr f)) (count= args (cadr (assq (cadr f) runtime-procedures)) (cons f args)))
+                               ((not (global-linked? (global-info (cadr f)))) (complain "no such procedure:" f))))
                         (else
                          (count= args (length (caddr p)) (cons f args))
                          (if (not (eq? (> (list-ref p 4) 0) (pair? (cddr f))))

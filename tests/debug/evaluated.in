@@ -32,7 +32,7 @@ l
 (define (hold c) (list c (car 'no)))
 (hold circular)
 ,q
-(define (depth) (call/cc (lambda (k) (let loop ((k (vector-ref (%closure-parts k) 1)) (i 0) (n 0)) (let ((f (%stack-frame k i))) (cond ((not f) n) ((eq? (vector-ref f 1) #t) (loop (vector-ref f 3) (vector-ref f 4) (+ n 1))) (else (loop k (vector-ref f 2) (+ n 1)))))))))
+(define (depth) (call/cc (lambda (k) (let loop ((k (vector-ref (%closure-parts k) 1)) (i 0) (n 0)) (let ((f (%stack-frame k i))) (if f (loop (vector-ref f 3) (vector-ref f 2) (+ n 1 (vector-ref f 4))) n))))))
 (define (flat?) (< (depth) 100))
 (define (loop-1 n) (if (= n 0) (flat?) (call/cc (lambda (k) (loop-1 (- n 1))))))
 (define (loop-2 n) (if (= n 0) (flat?) (apply loop-2 (list (- n 1)))))
