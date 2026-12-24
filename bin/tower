@@ -24,7 +24,9 @@ while [ $# -gt 0 ]; do
 done
 if [ -z "$input" ]; then
     [ "$output" = a.out ] || { sed -n '2,11s/^# \{0,1\}//p' "$0" >&2; exit 64; }
-    exec $(command -v rlwrap && echo -- "-m -q\"") $compiler --repl
+    edit=                               # line editing and history, if we can
+    [ -t 0 ] && command -v rlwrap >/dev/null && edit="rlwrap -C tower"
+    exec $edit $compiler --repl
 fi
 if [ -n "$only_c" ]; then exec $compiler "$input" --library "$root/lib/" -o "$output"; fi
 
