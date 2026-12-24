@@ -1,0 +1,69 @@
+;; Liveness: which variables will still be needed?
+;;
+;; Annotates a procedure body for the back end:
+;;   (call x F args T)  becomes  (call x F args T live)  the variables T needs, except x
+;;   (label-info l)     becomes the variables needed at join or loop l, besides
+;;                      its parameters
+
+;; Sets are lists without duplicates. While walking up the tree, a set may
+;; also contain labels, standing for whatever is live there.
+(define (adjoin x set) (if (memq x set) set (cons x set)))
+(define (union a b) (fold-left (lambda (set x) (adjoin x set)) b a))
+(define (without x set) (if (memq x set) (delete x set) set))
+(define (without-all l set) (fold-left (lambda (set x) (without x set)) set l))
+
+(define (add-atoms l set)
+  (fold-left (lambda (set a) (if (record? a) (adjoin a set) set)) set l))
+(define (add-operands s set)             ; the variables read by operation s
+  (cond ((record? s) (adjoin s set))
+        ((memq (car s) '(quote proc free self global %global)) set)
+        (else (add-atoms (cdr s) set))))
+
+(define live-out '())                    ; second result of `annotate`
+
+(define (annotate t)
+  (define (result set t) (set! live-out set) t)
+  (case (car t)
+    ((let) (let ((rest (annotate (cadddr t))))
+             (result (add-operands (caddr t) (without (cadr t) live-out))
+                     (list 'let (cadr t) (caddr t) rest))))
+    ((do) (let ((rest (annotate (caddr t))))
+            (result (add-operands (cadr t) live-out) (list 'do (cadr t) rest))))
+    ((call) (let* ((rest (annotate (list-ref t 4))) (live (without (cadr t) live-out)))
+              (result (add-operands (caddr t) (add-atoms (cadddr t) live))
+                      (list 'call (cadr t) (caddr t) (cadddr t) rest live))))
+    ((tail) (result (add-operands (cadr t) (add-atoms (caddr t) '())) t))
+    ((return) (result (add-atoms (cdr t) '()) t))
+    ((goto) (result (add-atoms (cddr t) (list (cadr t))) t))
+    ((if) (let* ((a (annotate (caddr t))) (la live-out) (b (annotate (cadddr t))))
+            (result (add-operands (cadr t) (union la live-out)) (list 'if (cadr t) a b))))
+    ((join) (match t
+              ((_ j params after body)
+               (let* ((after (annotate after)) (la (without-all params live-out)) (body (annotate body)))
+                 (set-label-info! j la)
+                 (result (if (memq j live-out) (union la (without j live-out)) live-out)
+                         (list 'join j params after body))))))
+    ((loop) (match t
+              ((_ l params inits body)
+               (let* ((body (annotate body)) (live (without l (without-all params live-out))))
+                 (set-label-info! l live)
+                 (result (add-atoms inits live) (list 'loop l params inits body))))))))
+
+;; Replace labels in the sets by what is live there. Outer labels come first,
+;; so by the time a label is met its own set holds only variables.
+(define (expand-labels! t)
+  (define (expanded set)
+    (fold-left (lambda (acc x) (if (label? x) (union (label-info x) acc) (adjoin x acc))) '() set))
+  (let walk ((t t))
+    (case (car t)
+      ((let) (walk (cadddr t)))
+      ((do) (walk (caddr t)))
+      ((call) (set-car! (list-tail t 5) (expanded (list-ref t 5))) (walk (list-ref t 4)))
+      ((if) (walk (caddr t)) (walk (cadddr t)))
+      ((join) (set-label-info! (cadr t) (expanded (label-info (cadr t))))
+              (walk (cadddr t)) (walk (list-ref t 4)))
+      ((loop) (set-label-info! (cadr t) (expanded (label-info (cadr t))))
+              (walk (list-ref t 4))))))
+
+(define (annotate-live t)
+  (let ((t (annotate t))) (expand-labels! t) t))

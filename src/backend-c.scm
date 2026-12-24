@@ -1,0 +1,603 @@
+;; The C back end: IR -> C, written with the macros of runtime/c/vm.h.
+;;
+;; A procedure becomes several C functions ("segments") linked by tail calls:
+;; one for its entry, one for each place a call returns to, and one for each
+;; loop or join point that has to be reached from another segment. Inside a
+;; segment, loops and joins are plain C labels.
+
+;; ---- Output --------------------------------------------------------------------------
+
+(define c-out #f)                        ; the code being generated goes to this port
+
+(define (emit . parts)
+  (for-each (lambda (p)
+              (cond ((string? p) (write-string p c-out))
+                    ((fixnum? p) (write-string (number->string p) c-out))
+                    ((symbol? p) (write-string (symbol->string p) c-out))
+                    (else (error "emit" p))))
+            parts))
+
+(define (commas l) (string-join l ", "))
+
+;; ---- Names ----------------------------------------------------------------------------
+
+;; Turn a symbol into (part of) a C identifier, readable but unambiguous enough;
+;; the callers make it unique.
+(define (c-name symbol)
+  (let ((s (symbol->string symbol)))
+    (let loop ((i 0) (parts '()))
+      (if (= i (string-length s))
+          (string-append* (reverse parts))
+          (let ((c (string-ref s i)))
+            (loop (+ i 1)
+                  (cons (cond ((or (char-alphabetic? c) (char-numeric? c)) (substring s i (+ i 1)))
+                              ((assv c '((#\- . "_") (#\_ . "_") (#\? . "P") (#\! . "X") (#\/ . "__") (#\> . "gt")
+                                         (#\< . "lt") (#\= . "eq") (#\+ . "plus") (#\* . "star")
+                                         (#\% . "") (#\: . "_") (#\. . "_")))
+                               => cdr)
+                              (else "_"))
+                        parts)))))))
+
+(define (assv c l) (assoc c l))
+
+(define used-names (make-table))         ; C identifier -> #t
+(define (unique-name base)
+  (let loop ((n 1))
+    (let ((name (if (= n 1) base (string-append base "_" (number->string n)))))
+      (if (table-ref used-names name #f) (loop (+ n 1))
+          (begin (table-set! used-names name #t) name)))))
+
+(define procedure-names (make-table))    ; label -> C identifier
+(define (procedure-name label)
+  (or (table-ref procedure-names label #f)
+      (let ((name (if (assq label runtime-procedures)
+                      (string-append "rt_" (c-name label))
+                      (unique-name (string-append "f_" (c-name label))))))
+        (table-set! procedure-names label name)
+        (set! declarations (cons name declarations))
+        name)))
+(define declarations '())                ; segments to declare at the top
+
+(define (var-c v) (string-append (c-name (var-name v)) "_" (number->string (var-id v))))
+(define (label-c l) (string-append (c-name (label-name l)) "_" (number->string (label-id l))))
+
+;; ---- Constants -------------------------------------------------------------------------
+
+(define c-image #f)
+(define symbol-names (make-table))       ; symbol -> suffix used in SYM_x and GLOBAL_x
+
+(define (symbol-c s)
+  (or (table-ref symbol-names s #f)
+      (let ((name (unique-name (c-name s))))
+        (image-symbol! c-image s)
+        (table-set! symbol-names s name)
+        name)))
+
+(define (constant-c d)
+  (cond ((fixnum? d) (string-append "FIX(" (number->string d) (if (< -1000000000 d 1000000000) ")" "LL)")))
+        ((eq? d #t) "TRUE")
+        ((eq? d #f) "FALSE")
+        ((null? d) "NIL")
+        ((char? d) (string-append "MAKE_CHAR(" (number->string (char->integer d)) ")"))
+        ((symbol? d) (string-append "SYM_" (symbol-c d)))
+        (else (word-c (image-constant! c-image d)))))
+
+(define (hex n digits)
+  (let loop ((n n) (k digits) (acc '()))
+    (if (= k 0) (string-append* acc)
+        (loop (shift-right n 4) (- k 1)
+              (cons (let ((d (bitwise-and n 15))) (substring "0123456789ABCDEF" d (+ d 1))) acc)))))
+
+;; A word of the image as a C expression.
+(define (word-c w)
+  (match w
+    (('pointer index tag) (string-append (if (= tag 1) "PAIR(" "OBJECT_AT(") (number->string index) ")"))
+    (('code label) (string-append "CODE(" (procedure-name label) "_checked)"))
+    (('raw 0 5) "FALSE")
+    (('raw 0 21) "TRUE")
+    (('raw 0 37) "NIL")
+    (('raw 0 53) "VOID")
+    (('raw 0 69) "EOFVAL")
+    (('raw 0 85) "UNBOUND")
+    (('raw high low)
+     (string-append "0x" (if (= high 0) "" (hex high 8)) (hex low 8) "u"))))
+
+(define (double-c d)
+  (let ((high (flonum-high d)))
+    (if (= (bitwise-and (shift-right high 20) 2047) 2047)      ; infinity or NaN
+        (string-append "bits_to_double(0x" (hex high 8) (hex (flonum-low d) 8) "u)")
+        (let ((s (number->string d)))
+          (string-append (if (char=? (string-ref s 0) #\.) "0" "") s)))))
+
+;; ---- Atoms ---------------------------------------------------------------------------------
+
+(define flonum-vars '())                 ; variables of this procedure held as C doubles
+(define (flonum-var? v) (and (var-info v) #t))
+
+;; An atom as a C expression of type word...
+(define (atom-c a)
+  (cond ((record? a) (if (flonum-var? a) (string-append "FLO(" (var-c a) ")") (var-c a)))
+        ((eq? (car a) 'proc) (word-c (image-closure! c-image (cadr a))))
+        (else (constant-c (cadr a)))))
+
+;; ... or double, for one known to hold a flonum.
+(define (atom-double-c a)
+  (cond ((record? a) (if (flonum-var? a) (var-c a) (string-append "flonum_value(" (var-c a) ")")))
+        (else (double-c (cadr a)))))
+
+(define (declare-c v) (string-append (if (flonum-var? v) "double " "word ") (var-c v)))
+(define (as-variable v a) (if (flonum-var? v) (atom-double-c a) (atom-c a)))
+
+;; ---- Operations --------------------------------------------------------------------------------
+
+(define this-info "")                    ; C expression for the description of this procedure
+
+(define (trap-c op a b)
+  (string-append "TRAP(" this-info ", " op ", " a ", " b ")"))
+
+;; Fixed templates: $1 $2 $3 are the operands as words, #1 #2 as doubles.
+(define op-templates
+  (let ((t (make-table)))
+    (for-each (lambda (e) (table-set! t (car e) (cdr e)))
+      '(;; (op result check template). result: w word, d double, t test, n nothing
+        (%car w #f "CAR($1)") (%cdr w #f "CDR($1)")
+        (car w "IS_PAIR($1)" "CAR($1)") (cdr w "IS_PAIR($1)" "CDR($1)")
+        (%set-car! n #f "STORE(CAR($1), $2)") (%set-cdr! n #f "STORE(CDR($1), $2)")
+        (set-car! n "IS_PAIR($1)" "STORE(CAR($1), $2)") (set-cdr! n "IS_PAIR($1)" "STORE(CDR($1), $2)")
+        (eq? t #f "$1 == $2") (pair? t #f "IS_PAIR($1)") (null? t #f "$1 == NIL")
+        (fixnum? t #f "IS_FIXNUM($1)") (flonum? t #f "IS_FLONUM($1)") (char? t #f "IS_CHAR($1)")
+        (symbol? t #f "IS_SYMBOL($1)") (string? t #f "IS_STRING($1)") (vector? t #f "IS_VECTOR($1)")
+        (procedure? t #f "IS_CLOSURE($1)") (record? t #f "IS_RECORD($1)")
+        (quotient w "BOTH_FIXNUMS($1, $2) && $2 != 0" "FIX_QUOTIENT($1, $2)")
+        (remainder w "BOTH_FIXNUMS($1, $2) && $2 != 0" "FIX_REMAINDER($1, $2)")
+        (bitwise-and w "BOTH_FIXNUMS($1, $2)" "$1 & $2") (%fxand w #f "$1 & $2")
+        (bitwise-or w "BOTH_FIXNUMS($1, $2)" "$1 | $2") (%fxor w #f "$1 | $2")
+        (bitwise-xor w "BOTH_FIXNUMS($1, $2)" "$1 ^ $2") (%fxxor w #f "$1 ^ $2")
+        (shift-left w "BOTH_FIXNUMS($1, $2) && SHIFT_OK($2)" "SHIFT_LEFT($1, $2)")
+        (shift-right w "BOTH_FIXNUMS($1, $2) && SHIFT_OK($2)" "SHIFT_RIGHT($1, $2)")
+        (wrap+ w "BOTH_FIXNUMS($1, $2)" "$1 + $2") (wrap- w "BOTH_FIXNUMS($1, $2)" "$1 - $2")
+        (wrap* w "BOTH_FIXNUMS($1, $2)" "(word)UNFIX($1) * $2")
+        (%fx= t #f "$1 == $2") (%fx< t #f "(sword)$1 < (sword)$2") (%fx> t #f "(sword)$1 > (sword)$2")
+        (%fx<= t #f "(sword)$1 <= (sword)$2") (%fx>= t #f "(sword)$1 >= (sword)$2")
+        (%fl+ d #f "#1 + #2") (%fl- d #f "#1 - #2") (%fl* d #f "#1 * #2") (%fl/ d #f "#1 / #2")
+        (%fl= t #f "#1 == #2") (%fl< t #f "#1 < #2") (%fl> t #f "#1 > #2")
+        (%fl<= t #f "#1 <= #2") (%fl>= t #f "#1 >= #2")
+        (fixnum->flonum d "IS_FIXNUM($1)" "(double)UNFIX($1)")
+        (flonum->fixnum w "IS_FLONUM($1) && FITS_FIXNUM(#1)" "FIX((sword)#1)")
+        (flsqrt d "IS_FLONUM($1)" "__builtin_sqrt(#1)") (flfloor d "IS_FLONUM($1)" "__builtin_floor(#1)")
+        (flonum-high w "IS_FLONUM($1)" "FLONUM_HIGH(#1)") (flonum-low w "IS_FLONUM($1)" "FLONUM_LOW(#1)")
+        (make-flonum d "BOTH_FIXNUMS($1, $2) && HALF_OK($1) && HALF_OK($2)" "MAKE_DOUBLE($1, $2)")
+        (char->integer w "IS_CHAR($1)" "FIX(CHAR_CODE($1))")
+        (integer->char w "IS_FIXNUM($1) && $1 <= FIX(CHAR_MAX_CODE)" "MAKE_CHAR(UNFIX($1))")
+        (string-length w "IS_STRING($1)" "FIX(STRING_LENGTH($1))") (%string-length w #f "FIX(STRING_LENGTH($1))")
+        (byte-ref w "IS_STRING($1) && IS_FIXNUM($2) && UNFIX($2) >= 0 && (word)UNFIX($2) < STRING_LENGTH($1)" "FIX(BYTE_AT($1, $2))")
+        (%byte-ref w "(word)$2 < FIX(STRING_LENGTH($1))" "FIX(BYTE_AT($1, $2))")
+        (byte-set! n "IS_STRING($1) && IS_FIXNUM($2) && (word)$2 < FIX(STRING_LENGTH($1)) && BYTE_OK($3)" "BYTE_AT($1, $2) = (unsigned char)UNFIX($3)")
+        (%byte-set! n "(word)$2 < FIX(STRING_LENGTH($1)) && $3 <= FIX(255)" "BYTE_AT($1, $2) = (unsigned char)UNFIX($3)")
+        (vector-length w "IS_VECTOR($1)" "FIX(COUNT_OF($1))") (%vector-length w #f "FIX(COUNT_OF($1))")
+        (vector-ref w "IS_VECTOR($1) && INDEX_OK($1, $2)" "ELEMENT_AT($1, $2)")
+        (%vector-ref w "(word)$2 < HEADER_COUNT_FIX(HEADER_OF($1))" "ELEMENT_AT($1, $2)")
+        (vector-set! n "IS_VECTOR($1) && INDEX_OK($1, $2)" "STORE(ELEMENT_AT($1, $2), $3)")
+        (%vector-set! n "(word)$2 < HEADER_COUNT_FIX(HEADER_OF($1))" "STORE(ELEMENT_AT($1, $2), $3)")
+        (symbol-value w "IS_SYMBOL($1) && SYMBOL_VALUE($1) != UNBOUND" "SYMBOL_VALUE($1)")
+        (set-symbol-value! n "IS_SYMBOL($1)" "STORE(SYMBOL_VALUE($1), $2)")
+        (symbol-bound? t "IS_SYMBOL($1)" "SYMBOL_VALUE($1) != UNBOUND")
+        (symbol-name w "IS_SYMBOL($1)" "SYMBOL_NAME($1)") (symbol-hash w "IS_SYMBOL($1)" "SYMBOL_HASH($1)")
+        (%record? t #f "IS_RECORD($1) && RECORD_TYPE($1) == $2")
+        (void w #f "VOID") (eof-object w #f "EOFVAL")
+        (%dynamic w #f "P->dynamic") (%set-dynamic! n #f "P->dynamic = $1")
+        (cell-ref w #f "CELL_VALUE($1)") (cell-set! n #f "STORE(CELL_VALUE($1), $2)")
+        (self w #f "self")))
+    t))
+
+(define (fill template args)
+  (let ((n (string-length template)))
+    (let loop ((i 0) (start 0) (parts '()))
+      (cond ((= i n) (string-append* (reverse (cons (substring template start n) parts))))
+            ((and (memv-char? (string-ref template i)) (< (+ i 1) n) (char-numeric? (string-ref template (+ i 1))))
+             (let ((a (list-ref args (- (byte-ref template (+ i 1)) 49))))
+               (loop (+ i 2) (+ i 2)
+                     (cons (if (char=? (string-ref template i) #\$) (atom-c a) (atom-double-c a))
+                           (cons (substring template start i) parts)))))
+            (else (loop (+ i 1) start parts))))))
+(define (memv-char? c) (or (char=? c #\$) (char=? c #\#)))
+
+(define (emit-check op check args)
+  (if check
+      (emit "    if (UNLIKELY(!(" (fill check args) "))) "
+            (trap-c (constant-c op) (atom-c (car args)) (if (pair? (cdr args)) (atom-c (cadr args)) "FALSE")) ";\n")))
+
+(define arithmetic-ops '((+ . "ADD") (- . "SUB") (* . "MUL") (/ . "DIV")))
+(define fixnum-ops '((%fx+ + . "FIX_ADD_OVERFLOWS") (%fx- - . "FIX_SUB_OVERFLOWS") (%fx* * . "FIX_MUL_OVERFLOWS")))
+(define comparison-ops '((= . "==") (< . "<") (> . ">") (<= . "<=") (>= . ">=")))
+
+(define (arithmetic-trap op a b)
+  (string-append "TRAP(" this-info ", BLAME(" (constant-c op) ", "
+                 (constant-c (if (eq? op '/) op 'overflow)) ", " (atom-c a) ", " (atom-c b) "), "
+                 (atom-c a) ", " (atom-c b) ")"))
+
+;; Emit code for x = s; x may be #f.
+(define (emit-op x s)
+  (define (target) (if x (string-append (declare-c x) " = ") "    (void)"))
+  (define (result kind text)             ; store an expression of the given kind in x
+    (if x
+        (emit "    " (declare-c x) " = "
+              (cond ((eq? kind 'd) (if (flonum-var? x) text (string-append "FLO(" text ")")))
+                    ((eq? kind 't) (string-append "BOOL(" text ")"))
+                    ((flonum-var? x) (string-append "flonum_value(" text ")"))
+                    (else text))
+              ";\n")))
+  (define (object kind words)            ; words: C expressions
+    (let ((n (length words)) (name (if x (var-c x) "ignored")))
+      (emit "    word " name "; OBJECT(" name ", " kind ", " n ");")
+      (let loop ((i 0) (l words))
+        (if (pair? l) (begin (emit " INIT(" n ", " i ", " (car l) ");") (loop (+ i 1) (cdr l)))))
+      (emit "\n")))
+  (cond
+   ((atom? s) (result 'w (if (and x (flonum-var? x)) (atom-c s) (atom-c s))))
+   (else
+    (let ((op (car s)) (args (cdr s)))
+      (cond
+       ((table-ref op-templates op #f) =>
+        (lambda (e)
+          (emit-check op (cadr e) args)
+          (if (eq? (car e) 'n)
+              (emit "    " (fill (caddr e) args) ";\n")
+              (result (car e) (fill (caddr e) args)))))
+       ((assq op arithmetic-ops) =>
+        (lambda (e)
+          (let ((r (if (and x (not (flonum-var? x))) (var-c x) (string-append "r" (number->string (next-temporary))))))
+            (emit "    word " r "; " (cdr e) "(" r ", " (atom-c (car args)) ", " (atom-c (cadr args)) ", "
+                  (arithmetic-trap op (car args) (cadr args)) ");\n")
+            (cond ((not x) (emit "    (void)" r ";\n"))
+                  ((flonum-var? x) (emit "    " (declare-c x) " = flonum_value(" r ");\n"))))))
+       ((assq op fixnum-ops) =>
+        (lambda (e)
+          (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))))
+            (emit "    word " r "; FIX_OP(" r ", " (atom-c (car args)) ", " (atom-c (cadr args)) ", " (cddr e) ", "
+                  (trap-c (constant-c 'overflow) (atom-c (car args)) (atom-c (cadr args))) ");\n"))))
+       ((assq op comparison-ops) (result 't (emit-comparison s)))
+       (else
+        (case op
+          ((cons) (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))))
+                    (emit "    word " r "; CONS(" r ", " (atom-c (car args)) ", " (atom-c (cadr args)) ");\n")))
+          ((vector) (object "KIND_VECTOR" (map atom-c args)))
+          ((%record) (object "KIND_RECORD" (map atom-c args)))
+          ((cell) (object "KIND_CELL" (map atom-c args)))
+          ((closure) (object "KIND_CLOSURE"
+                             (cons (string-append "CODE(" (procedure-name (car args)) "_checked)")
+                                   (map atom-c (cdr args)))))
+          ((closure-set!)
+           (emit "    CLOSURE_VAR(" (atom-c (car args)) ", " (cadr args) ") = " (atom-c (caddr args)) ";\n"))
+          ((free) (result 'w (string-append "CLOSURE_VAR(self, " (number->string (car args)) ")")))
+          ((%record-ref) (result 'w (record-field args)))
+          ((%record-set!) (emit "    STORE(" (record-field args) ", " (atom-c (caddr args)) ");\n"))
+          ((%global) (result 'w (string-append "GLOBAL_" (symbol-c (car args)))))
+          ((global)
+           (let ((g (string-append "GLOBAL_" (symbol-c (car args)))))
+             (emit "    if (UNLIKELY(" g " == UNBOUND)) " (trap-c (constant-c 'unbound) (constant-c (car args)) "FALSE") ";\n")
+             (result 'w g)))
+          ((set-global!)
+           (emit "    STORE(GLOBAL_" (symbol-c (car args)) ", " (atom-c (cadr args)) ");\n"))
+          (else (error "C back end: unknown operation" op)))))))))
+
+(define (record-field args)
+  (string-append "RECORD_REF(" (atom-c (car args)) ", UNFIX(" (atom-c (cadr args)) "))"))
+
+(define temporary-counter 0)
+(define (next-temporary) (set! temporary-counter (+ temporary-counter 1)) temporary-counter)
+
+;; Generic comparisons need a statement first. Returns the condition.
+(define (emit-comparison s)
+  (let ((c (string-append "c" (number->string (next-temporary)))) (a (cadr s)) (b (caddr s)))
+    (emit "    int " c "; COMPARE(" c ", " (atom-c a) ", " (cdr (assq (car s) comparison-ops)) ", " (atom-c b) ", "
+          (trap-c (constant-c (car s)) (atom-c a) (atom-c b)) ");\n")
+    c))
+
+;; Emit what must come before testing s, and return the C condition.
+(define (condition-c s)
+  (cond ((atom? s) (string-append (atom-c s) " != FALSE"))
+        ((assq (car s) comparison-ops) (emit-comparison s))
+        (else
+         (let ((e (table-ref op-templates (car s) #f)))
+           (emit-check (car s) (cadr e) (cdr s))
+           (fill (caddr e) (cdr s))))))
+
+;; ---- Segments --------------------------------------------------------------------------------------
+
+;; Segments still to be generated for the current procedure: (name kind variables body)
+(define pending '())
+(define this-procedure "")               ; C name
+(define return-points '())               ; ((live . name) ...): identity of a call -> its return segment
+(define segment-count 0)
+(define label-segments '())              ; ((label . name) ...) already requested
+(define label-code '())                  ; ((label params . body) ...) of all labels seen
+(define inline-labels '())               ; ((label . used?) ...): C labels in the current function
+
+(define debug-entries '())               ; rows of code_table: (name info saved)
+
+(define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
+
+;; Words a segment may allocate, at most, and whether it pushes a frame.
+(define (allocation s)
+  (cond ((atom? s) 0)
+        (else (case (car s)
+                ((cons cell) 2)
+                ((closure) (length s))
+                ((vector %record) (length s))
+                (else (if (op-flag? (car s) 'alloc) 2 0))))))
+(define (segment-cost t)                 ; words, or more than any limit if a frame is pushed
+  (case (car t)
+    ((let) (+ (allocation (caddr t)) (segment-cost (cadddr t))))
+    ((do) (+ (allocation (cadr t)) (segment-cost (caddr t))))
+    ((call) (+ 1 (length (list-ref t 5))))
+    ((if) (+ 0 (max (segment-cost (caddr t)) (segment-cost (cadddr t)))))
+    ((join) (+ (segment-cost (cadddr t)) (segment-cost (list-ref t 4))))
+    ((loop) (segment-cost (list-ref t 4)))
+    (else 0)))
+
+(define (emit-poll cost poll poll-more)
+  (cond ((= cost 0) #f)
+        ((< cost 400) (emit "    " poll ";\n"))
+        (else (emit "    " poll-more ";\n"))))
+
+(define (enter-with vars)                ; variables arrive in argument registers
+  (let loop ((l vars) (i 1))
+    (if (pair? l)
+        (let ((source (if (<= i 8) (string-append "a" (number->string i)) (string-append "MORE(" (number->string i) ")"))))
+          (emit "    " (declare-c (car l)) " = "
+                (if (flonum-var? (car l)) (string-append "flonum_value(" source ")") source) ";\n")
+          (loop (cdr l) (+ i 1))))))
+
+(define (emit-jump f self args)          ; args: C expressions
+  (let ((n (length args)))
+    (let loop ((l (if (> n 8) (list-tail args 8) '())) (i 9))
+      (if (pair? l) (begin (emit "    MORE(" i ") = " (car l) ";\n") (loop (cdr l) (+ i 1)))))
+    (emit "    JUMP" (min n 8) "(" f ", " self)
+    (for-each (lambda (a) (emit ", " a)) (if (> n 8) (list-head* args 8) args))
+    (emit ");\n")))
+
+(define (generate-segments!)
+  (if (pair? pending)
+      (let ((s (car pending)))
+        (set! pending (cdr pending))
+        (set! inline-labels '())
+        (match s
+          ((name kind vars body)
+           (set! declarations (cons name declarations))
+           (emit "\nSEGMENT(" name ") {\n    UNUSED_REGISTERS;\n")
+           (case kind
+             ((entry)
+              (enter-with vars)
+              (let ((cost (segment-cost body)) (n (number->string (length vars))))
+                (emit-poll cost (string-append "POLL(" name ", " n ")")
+                           (string-append "POLL_MORE(" name ", " n ", " (number->string cost) ")")))
+              (emit-tail body))
+             ((loop)                     ; body: (label params . code)
+              (enter-with vars)
+              (emit "    POLL(" name ", " (length vars) ");\n")
+              (emit-loop-body (car body) (cadr body) (cddr body)))
+             ((return)                   ; vars: (result . saved)
+              (if (car vars)
+                  (emit "    " (declare-c (car vars)) " = " (if (flonum-var? (car vars)) "flonum_value(a1)" "a1") ";\n"))
+              (let ((cost (segment-cost body)))
+                (emit-poll cost "POLL_RETURN()" "POLL_RETURN()"))
+              (let loop ((l (cdr vars)) (i 1))
+                (if (pair? l)
+                    (begin (emit "    " (declare-c (car l)) " = "
+                                 (if (flonum-var? (car l)) "flonum_value(" "(") "SAVED(" i "));\n")
+                           (loop (cdr l) (+ i 1)))))
+              (emit "    POP_FRAME(" (length (cdr vars)) ");\n")
+              (emit-tail body)))
+           (emit "}\n")))
+        (generate-segments!))))
+
+(define (request-segment! name kind vars body)
+  (set! pending (append pending (list (list name kind vars body)))))
+
+;; The segment for a join or loop, for jumps from other segments. Its
+;; variables: parameters, then whatever is live there.
+(define (label-segment l)
+  (let ((known (assq l label-segments)))
+    (if known (cdr known)
+        (let* ((code (cdr (assq l label-code))) (name (new-segment-name (label-c l))))
+          (set! label-segments (cons (cons l name) label-segments))
+          (request-segment! name (if (car code) 'loop 'entry)
+                            (append (cadr code) (label-info l))
+                            (if (car code) (cons l (cdr code)) (cddr code)))
+          name))))
+
+(define (jump-to-label-segment l args)
+  (emit-jump (label-segment l) "any()" (append (map atom-c args) (map atom-c (label-info l)))))
+
+;; ---- Tail expressions --------------------------------------------------------------------------------
+
+(define (emit-tail t)
+  (case (car t)
+    ((let) (emit-op (cadr t) (caddr t)) (emit-tail (cadddr t)))
+    ((do) (emit-op #f (cadr t)) (emit-tail (caddr t)))
+    ((return) (emit "    RETURN(" (atom-c (cadr t)) ");\n"))
+    ((if)
+     (let ((c (condition-c (cadr t))))
+       (emit "    if (" c ") {\n") (emit-tail (caddr t))
+       (emit "    } else {\n") (emit-tail (cadddr t)) (emit "    }\n")))
+    ((tail) (emit-call (cadr t) (caddr t)))
+    ((call) (emit-frame t) (emit-call (caddr t) (cadddr t)))
+    ((join)
+     (match t
+       ((_ j params after body)
+        (set! label-code (cons (cons j (cons #f (cons params after))) label-code))
+        (let ((entry (cons j #f)))
+          (set! inline-labels (cons entry inline-labels))
+          (for-each (lambda (p) (emit "    " (declare-c p) ";\n")) params)
+          (emit "    {\n") (emit-tail body) (emit "    }\n")
+          (set! inline-labels (delete-entry entry inline-labels))
+          (if (cdr entry)
+              (begin (emit "  " (label-c j) ":;\n") (emit-tail after)))))))
+    ((loop)
+     (match t
+       ((_ l params inits body)
+        (set! label-code (cons (cons l (cons #t (cons params body))) label-code))
+        (if (loops-after-call? l body)
+            (jump-to-label-segment l inits)
+            (begin
+              (for-each (lambda (p a) (emit "    " (declare-c p) " = " (as-variable p a) ";\n")) params inits)
+              (emit-loop-body l params body))))))
+    ((goto)
+     (let* ((l (cadr t)) (entry (assq l inline-labels)))
+       (if entry
+           (begin
+             (set-cdr! entry #t)
+             (assign-parallel (cadr (cdr (assq l label-code))) (cddr t))
+             (emit "    goto " (label-c l) ";\n"))
+           (jump-to-label-segment l (cddr t)))))))
+
+(define (delete-entry entry l) (if (eq? (car l) entry) (cdr l) (cons (car l) (delete-entry entry (cdr l)))))
+
+(define (emit-loop-body l params body)
+  (let ((entry (cons l #f)))
+    (set! inline-labels (cons entry inline-labels))
+    ;; To let others run, leave this function and start again in the loop's own.
+    (emit "  " (label-c l) ":\n    if (!SPACE_OK) {\n")
+    (jump-to-label-segment l params)
+    (emit "    }\n    {\n")
+    (emit-tail body)
+    (emit "    }\n")
+    (set! inline-labels (delete-entry entry inline-labels))))
+
+;; Does some path of the loop go through a call before starting over?
+(define (loops-after-call? l t)
+  (let walk ((t t) (called #f))
+    (case (car t)
+      ((let) (walk (cadddr t) called))
+      ((do) (walk (caddr t) called))
+      ((call) (walk (list-ref t 4) #t))
+      ((if) (or (walk (caddr t) called) (walk (cadddr t) called)))
+      ((join) (or (walk (list-ref t 4) called)
+                  ;; Conservative: the join may be reached after a call.
+                  (walk (cadddr t) (or called (contains-call? (list-ref t 4))))))
+      ((loop) (walk (list-ref t 4) (or called (contains-call? (list-ref t 4)))))
+      ((goto) (and called (eq? (cadr t) l)))
+      (else #f))))
+(define (contains-call? t)
+  (case (car t)
+    ((let) (contains-call? (cadddr t)))
+    ((do) (contains-call? (caddr t)))
+    ((call) #t)
+    ((if) (or (contains-call? (caddr t)) (contains-call? (cadddr t))))
+    ((join) (or (contains-call? (cadddr t)) (contains-call? (list-ref t 4))))
+    ((loop) (contains-call? (list-ref t 4)))
+    (else #f)))
+
+;; params = args, as if all at once.
+(define (assign-parallel params args)
+  (let* ((moves (filter (lambda (m) (not (eq? (car m) (cadr m)))) (map list params args)))
+         (clash? (let loop ((l moves) (written '()))
+                   (and (pair? l) (or (and (memq (cadr (car l)) written) #t)
+                                      (loop (cdr l) (cons (car (car l)) written)))))))
+    (if clash?
+        (begin
+          (emit "    {")
+          (for-each (lambda (m) (emit " " (if (flonum-var? (car m)) "double" "word") " new_" (var-c (car m)) " = "
+                                      (as-variable (car m) (cadr m)) ";")) moves)
+          (for-each (lambda (m) (emit " " (var-c (car m)) " = new_" (var-c (car m)) ";")) moves)
+          (emit " }\n"))
+        (for-each (lambda (m) (emit "    " (var-c (car m)) " = " (as-variable (car m) (cadr m)) ";\n")) moves))))
+
+;; ---- Calls ------------------------------------------------------------------------------------------------
+
+;; Push the frame for (call x F args T live).
+(define (emit-frame t)
+  (let* ((live (list-ref t 5)) (known (assq-node t return-points))
+         (back (or known (new-segment-name (string-append "r" (number->string (next-segment)))))))
+    (if (not known)
+        (begin
+          (set! return-points (cons (cons t back) return-points))
+          (set! debug-entries (cons (list back this-info (word-c (image-constant! c-image (map var-name live)))) debug-entries))
+          (request-segment! back 'return (cons (cadr t) live) (list-ref t 4))))
+    (let ((values (map atom-c live)))    ; flonums may be boxed: before moving sp
+      (emit "    FRAME(" (length live) ", " back ");")
+      (let loop ((l values) (i 1))
+        (if (pair? l) (begin (emit " SAVED(" i ") = " (car l) ";") (loop (cdr l) (+ i 1)))))
+      (emit "\n"))))
+(define (assq-node t l) (let ((e (assq t l))) (and e (cdr e))))
+(define (next-segment) (set! segment-count (+ segment-count 1)) segment-count)
+
+(define (emit-call f args)
+  (let ((values (map atom-c args)))
+    (cond ((and (pair? f) (eq? (car f) 'known))
+           (emit-jump (procedure-name (cadr f)) (if (pair? (cddr f)) (atom-c (caddr f)) "any()") values))
+          (else
+           (let ((fc (atom-c f)))
+             (emit "    if (UNLIKELY(!IS_CLOSURE(" fc "))) "
+                   (trap-c (constant-c 'call) fc (string-append "FIX(" (number->string (length args)) ")")) ";\n")
+             (emit "    ARGC(" (length args) ");\n")
+             (emit-jump (string-append "CODE_OF(" fc ")") fc values))))))
+
+;; ---- Procedures ----------------------------------------------------------------------------------------------
+
+(define include-source? #f)
+
+(define (emit-procedure proc)
+  (match proc
+    ((_ label params rest? nfree body info)
+     (let ((name (procedure-name label)))
+       (set! this-procedure name)
+       (set! this-info (word-c (image-constant! c-image
+                                 (vector (or (car info) 'lambda) (cadr info) (caddr info)
+                                         (and include-source? (cadddr info))))))
+       (set! return-points '())
+       (set! label-segments '())
+       (set! label-code '())
+       (set! segment-count 0)
+       (set! temporary-counter 0)
+       (set! debug-entries (cons (list (string-append name "_checked") this-info "FALSE") debug-entries))
+       (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
+       (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n")
+       (request-segment! name 'entry params (annotate-live body))
+       (generate-segments!)))))
+
+(define (comment-text label params)
+  (let ((p (open-output-string)))
+    (write (cons label params) p)
+    (string-join (string-split (get-output-string p) #\*) "+")))
+
+;; ---- The whole file ------------------------------------------------------------------------------------------------
+
+(define (generate-c program out)
+  (set! c-image (new-image (cadr program)))
+  (set! c-out (open-output-string))
+  (for-each (lambda (s) (symbol-c (car s))) (cadr program))
+  (for-each emit-procedure (cddr program))
+  (let ((code (get-output-string c-out)))
+    (set! c-out out)
+    (emit "/* Generated by the compiler. The macros are explained in runtime/c/vm.h. */\n"
+          "#include \"vm.h\"\n\n"
+          "#define PAIR(i)       ((word)(uintptr_t)&data[i] + TAG_PAIR)\n"
+          "#define OBJECT_AT(i)  ((word)(uintptr_t)&data[i] + TAG_OBJECT)\n\n")
+    ;; Printing constants may reveal new closures, so do that before the declarations.
+    (let ((words (let loop ((i 0) (acc '()))
+                   (if (= i (image-size c-image)) (reverse acc)
+                       (loop (+ i 1) (cons (word-c (vector-ref (image-words c-image) i)) acc))))))
+      (for-each (lambda (l)
+                  (let ((name (table-ref symbol-names l #f)) (at (cadr (table-ref (image-symbols c-image) l #f))))
+                    (emit "#define SYM_" name " OBJECT_AT(" at ")\n#define GLOBAL_" name " data[" (+ at 1) "]\n")))
+                (table-keys symbol-names))
+      (emit "\n")
+      (for-each (lambda (name) (emit "DECLARE(" name ");\n")) (reverse declarations))
+      (for-each (lambda (e) (emit "DECLARE(" (procedure-name (car e)) "_checked);\n"))
+                (filter (lambda (e) (table-ref procedure-names (car e) #f)) (table->list procedure-names)))
+      (emit "\nword data[] = {")
+      (let loop ((l words) (i 0))
+        (if (pair? l)
+            (begin (if (= (remainder i 4) 0) (emit "\n    "))
+                   (emit (car l) ", ")
+                   (loop (cdr l) (+ i 1)))))
+      (emit "\n    0};\nconst long data_size = " (length words) ";\n")
+      (emit "\nconst word symbols[] = {\n")
+      (for-each (lambda (e) (emit "    " (word-c (cdr e)) ",\n")) (table->list (image-symbols c-image)))
+      (emit "    0};\nconst long symbols_size = " (table-count (image-symbols c-image)) ";\n"))
+    (emit code)
+    (emit "\n\nconst struct code_info code_table[] = {\n")
+    (for-each (lambda (e) (emit "    {" (car e) ", " (cadr e) ", " (caddr e) "},\n")) (reverse debug-entries))
+    (emit "    {0, 0, 0}};\nconst long code_table_size = " (length debug-entries) ";\n")))

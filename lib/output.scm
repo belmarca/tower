@@ -1,0 +1,280 @@
+;;; output.scm -- output ports and the printer.
+;;;
+;;; An output port is a buffer and what to do when it is full: write it to a
+;;; file descriptor, or for string ports (fd is #f) grow it. The optional port
+;;; argument of all procedures defaults to (current-output).
+
+(define-record output-port fd buffer fill)
+
+(define (%open-fd fd) (make-output-port fd (make-string 4096 0) 0))
+
+(define stdout (%open-fd 1))
+(define stderr (%open-fd 2))            ; flushed by each operation
+
+(define (current-output) (%dynamic-ref 'output stdout))
+(define (with-output-to port thunk) (%with-binding 'output port thunk))
+
+(define (with-output-to-string thunk)
+  (let ((port (open-output-string)))
+    (with-output-to port thunk)
+    (get-output-string port)))
+
+;;; ---------------------------------------------------------------- Files and strings
+
+(define (open-output-file path) (%open-output path 1))
+(define (open-output-executable path) (%open-output path 2))
+
+(define (%open-output path mode)
+  (let ((fd (%open path mode)))
+    (if (< fd 0) (error "cannot write file:" path) (%open-fd fd))))
+
+(define (close-output-port port)
+  (flush-output port)
+  (when (output-port-fd port) (%close (output-port-fd port))))
+
+(define (open-output-string) (make-output-port #f (make-string 64 0) 0))
+
+(define (get-output-string port)
+  (substring (output-port-buffer port) 0 (output-port-fill port)))
+
+;;; ---------------------------------------------------------------- Buffering
+
+(define (flush-output . port)
+  (let ((port (%port-or-current port)))
+    (when (output-port-fd port)
+      (let ((n (output-port-fill port)))
+        (set-output-port-fill! port 0)  ; first, so that an error does not repeat
+        (%write-all (output-port-fd port) (output-port-buffer port) 0 n)))))
+
+;; Write n bytes of s from i on: the system may take them in several bites.
+(define (%write-all fd s i n)
+  (when (> n 0)
+    (let ((written (%write fd s i n)))
+      (if (> written 0)
+          (%write-all fd s (+ i written) (- n written))
+          (error "write error, file descriptor" fd)))))
+
+;; Make room for n more bytes; n is at most the size of a file's buffer.
+(define (%reserve! port n)
+  (let ((buffer (output-port-buffer port)) (fill (output-port-fill port)))
+    (when (> (+ fill n) (string-length buffer))
+      (if (output-port-fd port)
+          (flush-output port)
+          (let ((new (make-string (* 2 (+ fill n)) 0)))
+            (string-copy! new 0 buffer 0 fill)
+            (set-output-port-buffer! port new))))))
+
+(define (%put-byte b port)
+  (%reserve! port 1)
+  (let ((fill (output-port-fill port)))
+    (byte-set! (output-port-buffer port) fill b)
+    (set-output-port-fill! port (+ fill 1))))
+
+(define (%put-string s port) (%put-substring s 0 (string-length s) port))
+
+(define (%put-substring s start end port)
+  (let ((n (- end start)))
+    (if (and (output-port-fd port) (> n (string-length (output-port-buffer port))))
+        (begin (flush-output port) (%write-all (output-port-fd port) s start n))
+        (begin
+          (%reserve! port n)
+          (let ((fill (output-port-fill port)))
+            (string-copy! (output-port-buffer port) fill s start n)
+            (set-output-port-fill! port (+ fill n)))))))
+
+(define (%put-char c port)
+  (let ((n (char->integer c)))
+    (if (< n 128)
+        (%put-byte n port)
+        (begin
+          (%reserve! port 4)
+          (set-output-port-fill! port
+            (%utf8-put! (output-port-buffer port) (output-port-fill port) c))))))
+
+;;; ---------------------------------------------------------------- Public procedures
+
+(define (%port-or-current l) (if (pair? l) (car l) (current-output)))
+(define (%done port) (when (eq? port stderr) (flush-output port)))
+
+(define (write-byte b . port)
+  (let ((port (%port-or-current port))) (%put-byte b port) (%done port)))
+(define (write-char c . port)
+  (let ((port (%port-or-current port))) (%put-char c port) (%done port)))
+(define (write-string s . port)
+  (let ((port (%port-or-current port))) (%put-string s port) (%done port)))
+(define (newline . port)
+  (let ((port (%port-or-current port))) (%put-byte 10 port) (%done port)))
+
+(define (display x . port)
+  (let ((port (%port-or-current port))) (%print x port #f %no-limit %no-limit) (%done port)))
+(define (write x . port)
+  (let ((port (%port-or-current port))) (%print x port #t %no-limit %no-limit) (%done port)))
+
+;; Like write, but data nested deeper than depth, and the elements of a list or
+;; vector after the first `length', are shown as `...'. Safe on circular data.
+(define (write-limited x port depth length)
+  (%print x port #t depth length)
+  (%done port))
+
+;; Display the arguments one after the other, then a newline.
+(define (print . l)
+  (let ((port (current-output)))
+    (for-each (lambda (x) (%print x port #f %no-limit %no-limit)) l)
+    (newline port)))
+
+;; Flush the standard ports and leave.
+(define (exit . code)
+  (flush-output stdout)
+  (flush-output stderr)
+  (%exit (if (pair? code) (car code) 0)))
+
+;;; ---------------------------------------------------------------- Printer
+
+(define %no-limit 1000000000000)
+
+;; `slashify?' distinguishes write from display.
+(define (%print x port slashify? depth length)
+  (cond ((string? x) (if slashify? (%write-string-literal x port) (%put-string x port)))
+        ((symbol? x) (%put-string (symbol-name x) port))
+        ((fixnum? x) (%print-fixnum x port))
+        ((pair? x)
+         (cond ((<= depth 0) (%put-string "..." port))
+               ((%abbreviation x)
+                => (lambda (prefix)
+                     (%put-string prefix port)
+                     (%print (cadr x) port slashify? depth length)))
+               (else (%print-list x port slashify? (- depth 1) length))))
+        ((null? x) (%put-string "()" port))
+        ((char? x) (if slashify? (%write-char-literal x port) (%put-char x port)))
+        ((eq? x #t) (%put-string "#t" port))
+        ((eq? x #f) (%put-string "#f" port))
+        ((flonum? x) (%put-string (number->string x) port))
+        ((vector? x)
+         (if (<= depth 0)
+             (%put-string "..." port)
+             (%print-vector x port slashify? (- depth 1) length)))
+        ((record? x) (%print-record x port depth length))
+        ((procedure? x) (%put-string "#<procedure>" port))
+        ((void? x) (%put-string "#<void>" port))
+        ((eof-object? x) (%put-string "#<eof>" port))
+        (else (%put-string "#<unknown>" port))))
+
+;; The digits, by recursion. We work on negative numbers, as the absolute value
+;; of the smallest fixnum is not a fixnum.
+(define (%print-fixnum n port)
+  (define (digits n)                    ; n <= 0
+    (when (< n -9) (digits (quotient n 10)))
+    (%put-byte (- 48 (remainder n 10)) port))
+  (if (< n 0)
+      (begin (%put-byte 45 port) (digits n))
+      (digits (- n))))
+
+(define (%print-list x port slashify? depth length)
+  (%put-byte 40 port)
+  (let loop ((x x) (left length))
+    (if (<= left 0)
+        (%put-string "..." port)
+        (begin
+          (%print (car x) port slashify? depth length)
+          (let ((rest (cdr x)))
+            (cond ((pair? rest) (%put-byte 32 port) (loop rest (- left 1)))
+                  ((null? rest))
+                  (else
+                   (%put-string " . " port)
+                   (%print rest port slashify? depth length)))))))
+  (%put-byte 41 port))
+
+;; The prefix ' for x = (quote y), and so on; or #f.
+(define (%abbreviation x)
+  (and (symbol? (car x)) (pair? (cdr x)) (null? (cddr x))
+       (case (car x)
+         ((quote) "'")
+         ((quasiquote) "`")
+         ((unquote) (if (%starts-with-at? (cadr x)) #f ",")) ; ,@x means something else
+         ((unquote-splicing) ",@")
+         (else #f))))
+
+(define (%starts-with-at? x)
+  (and (symbol? x) (string-prefix? "@" (symbol-name x))))
+
+(define (%print-vector v port slashify? depth length)
+  (%put-string "#(" port)
+  (let ((n (vector-length v)))
+    (let loop ((i 0))
+      (when (< i n)
+        (when (> i 0) (%put-byte 32 port))
+        (if (>= i length)
+            (%put-string "..." port)
+            (begin
+              (%print (vector-ref v i) port slashify? depth length)
+              (loop (+ i 1)))))))
+  (%put-byte 41 port))
+
+;; #<point x: 1 y: 2>. Records cannot be read back, and in practice are often
+;; part of cycles: so limits always apply below a record.
+(define (%print-record r port depth length)
+  (let ((type (%record-ref r 0)) (depth (min depth 3)) (length (min length 12)))
+    (cond ((<= depth 0) (%put-string "#<...>" port))
+          ((%type-descriptor? type)
+           (%put-string "#<" port)
+           (%put-string (symbol-name (%record-ref type 1)) port)
+           (let loop ((fields (%record-ref type 2)) (i 1))
+             (when (pair? fields)
+               (%put-byte 32 port)
+               (%put-string (symbol-name (car fields)) port)
+               (%put-string ": " port)
+               (%print (%record-ref r i) port #t (- depth 1) length)
+               (loop (cdr fields) (+ i 1))))
+           (%put-byte 62 port))
+          ((%type-descriptor? r)
+           (%put-string "#<type " port)
+           (%put-string (symbol-name (%record-ref r 1)) port)
+           (%put-byte 62 port))
+          (else (%put-string "#<record>" port)))))
+
+;; Made by define-record: a record of type #f.
+(define (%type-descriptor? x) (and (record? x) (eq? (%record-ref x 0) #f)))
+
+;;; ---------------------------------------------------------------- Literals
+
+(define %char-names
+  '((#\space . "space") (#\newline . "newline") (#\tab . "tab") (#\return . "return")
+    (#\nul . "nul")))
+
+(define (%write-char-literal c port)
+  (%put-string "#\\" port)
+  (let ((name (assq c %char-names)) (n (char->integer c)))
+    (cond (name (%put-string (cdr name) port))
+          ((and (< 32 n) (< n 127)) (%put-byte n port))
+          (else (%put-byte 120 port) (%put-string (number->string n 16) port)))))
+
+;; Control characters, and bytes that are not UTF-8, are escaped. The rest is
+;; copied in runs.
+(define (%write-string-literal s port)
+  (let ((end (string-length s)))
+    (%put-byte 34 port)
+    (let loop ((start 0) (i 0))         ; bytes from start to i are still to be output
+      (if (= i end)
+          (%put-substring s start end port)
+          (let ((size (%utf8-size s i)))
+            (let ((escape (if (= size 1) (%string-escape (byte-ref s i)) #f)))
+              (if escape
+                  (begin
+                    (%put-substring s start i port)
+                    (%put-string escape port)
+                    (loop (+ i 1) (+ i 1)))
+                  (loop start (+ i size)))))))
+    (%put-byte 34 port)))
+
+(define (%string-escape b)
+  (case b
+    ((34) "\\\"")
+    ((92) "\\\\")
+    ((10) "\\n")
+    ((9) "\\t")
+    ((13) "\\r")
+    ((0) "\\0")
+    (else
+     (if (and (<= 32 b) (< b 127))
+         #f
+         (string-append "\\x" (number->string b 16) ";")))))

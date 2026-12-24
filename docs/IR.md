@@ -5,10 +5,17 @@ back ends turn it into C, x86-64 or JavaScript. It is deliberately small: a
 back end is a tree walk. It can be printed (`--ir`), read back, and is checked
 by `src/ir-check.scm`.
 
-All variables are unique within a procedure (`x.12`). All calls are explicit,
+In memory, variables are `var` records and join/loop labels are `label` records
+(see `src/expand.scm`, `src/lower.scm`); they are printed as `x.12`. Both have an
+`info` field that the running back end may use freely. A record may appear in
+several procedures, but means something only within one, so process one
+procedure at a time. Procedure labels are symbols.
+
+All variables are unique within a procedure. All calls are explicit,
 all operands are atoms, and evaluation order is the order of the text.
 
-    program := (program proc ...)            the procedure labelled `main` is the entry point
+    program := (program statics proc ...)    the procedure labelled `main` is the entry point
+    statics := ((g . label) ...)             globals that must hold the closure (proc label) from the start
     proc    := (proc label (param ...) rest? nfree T info)
     info    := (name source-params free-names source flo-vars)
 
@@ -31,6 +38,7 @@ all operands are atoms, and evaluation order is the order of the text.
 
     S := A
        | (free i)                       captured variable i of the current closure
+       | (self)                         the current closure
        | (global g)                     value of a global, traps ('unbound) if unbound
        | (%global g)                    same, known to be bound
        | (set-global! g A)              result unused
@@ -50,8 +58,6 @@ all operands are atoms, and evaluation order is the order of the text.
        | (join j (x ...) T1 T2)         run T2, in which (goto j A ...) binds x... and runs T1
        | (loop l (x ...) (A ...) T)     bind x... and run T, in which (goto l A ...) starts over
        | (goto j A ...)
-       | (tail-apply A A)               tail call A1 with the elements of list A2 as arguments
-       | (return-to A A)                set the stack pointer to address A1, then return A2
 
     F := A                              unknown procedure: check it is one, pass the argument count
        | (known label)                  direct call; nfree = 0. Argument count already checked, and
@@ -88,43 +94,23 @@ variants below. `src/prims.scm` is the authoritative table.
 `eq? pair? null? fixnum? ... = < > <= >= %record? symbol-bound?` are tests. In a value
 context a test gives `#t`/`#f`.
 
-**Raw** (the low-level dialect; used by `lib/low.scm`, never checked). An
-"address" is an 8-aligned machine address seen as a fixnum (see VALUES.md):
-
-    (%load a i)  (%store! a i v)       word at address a + i words
-    (%load8 a i) (%store8! a i b)      byte at address a + i bytes (i, b fixnums)
-    (%tag x)                           low 3 bits, as a fixnum
-    (%address x)                       x with its tag bits cleared: an address
-    (%with-tag a t)                    address a, tag t (t is a constant fixnum)
-    (%header kind count)               build a header word
-    (%header? w) (%header-kind w) (%header-count w)     test; fixnum; fixnum
-    (%word<? a b)                      unsigned comparison, test
-    (%free-pointer) (%set-free-pointer! a)      the heap pointer
-    (%stack-pointer)                   address of the top stack word; in a procedure that has made no
-                                       non-tail call, that word is its return address
-    (%static-start) (%static-end)      bounds of the static data (GC roots: walk it like the heap)
-    (%syscall n a b c d e f)           Linux system call, all arguments and the result fixnums (integers)
+`(%tail-apply f l)` and other names that are not primitives of level A or B do not appear as operations.
 
 ## Duties of a back end
 
-- **Known names.** The runtime is ordinary code in the same program. Back ends
-  call these labels: `%trap` (3 args) when a check fails, `%gc` (1 arg: words
-  needed beyond the reserve) when space is short, `main` at startup.
-- **Startup.** Set globals `%heap-low`, `%heap-high` (addresses) to a first region
-  (zeroed static memory, 1 MB), `%argv` to the address of the C `argc, argv...` words;
-  stack pointer at `%heap-high`, heap pointer at `%heap-low`; call `main`; then
-  call `%exit` with 0.
-- **Space checks.** Between heap pointer and stack pointer there must always be
-  `RESERVE` = 512 words. A back end checks before a stretch of code
-  that allocates or pushes; a stretch must use less than half the reserve. If the check fails,
-  save all live registers on the stack as an ordinary frame, call `%gc` with 0,
-  restore, go on.
-- **Frames.** A frame is `saved words..., return address (tag 100)` with the return
-  address at the lowest address. All words are tagged values.
-- **Arguments.** How arguments are passed is the back end's business; at least
-  255 must be supported.
-- **Debug table.** If the program uses the global `%code-table`, set it to a
-  static vector with 3 elements per code address, in increasing address order:
-  `code, info, slots`. For a procedure entry `slots` is `#f`; for a return
-  address it is the list of names of the saved words, from the lowest address
-  up. `info` is a vector `#(name source-params free-names source)`, shared by all entries of a procedure.
+- **Runtime procedures** (level B in LANGUAGE.md: `make-vector`, `call/cc`, `%write`...) are provided by the
+  target's runtime, as procedures with fixed labels, called like any other: `(known make-vector)`. The table is
+  `runtime-procedures` in `src/prims.scm`.
+- **Known names.** `%trap` (3 args) is an ordinary procedure of the program, tail called when a check fails, after
+  pushing the live variables as a frame so that they can be inspected.
+- **Space and interrupts.** Every procedure that pushes a frame or allocates, and every loop, starts with the test
+  described in VALUES.md (rule 4). If it fails, all live values go to the stack as a *retry frame*, and the runtime
+  is entered; when it returns into the retry frame, the procedure or loop starts again with those values. A stretch
+  of code between two tests must use less than half the reserve (1024 words).
+- **Frames.** A frame is `return address, saved words...`, from the lowest address up.
+  All words are tagged; only return addresses have tag 100.
+- **Arguments.** How arguments are passed is the back end's business; at least 255 must be supported.
+- **Debug information.** From the code address of a closure or frame, the runtime can find the `info` of its procedure
+  and the names of the saved variables.
+
+Liveness, needed by all of this, is computed once for every back end by `src/live.scm`.

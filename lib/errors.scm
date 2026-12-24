@@ -1,0 +1,78 @@
+;;; errors.scm -- conditions, handlers, and the %trap entry point.
+;;;
+;;; The handlers in force are a list, innermost first, kept in the dynamic state
+;;; (see dynamic.scm): so each thread has its own, and continuations restore
+;;; them. A handler is called at the point of the error, on top of its stack,
+;;; and with only the handlers outside of it in force. If it returns, its value
+;;; stands for that of the operation that failed. To unwind the stack instead is
+;;; the business of `try'.
+
+(define-record condition
+  kind          ; error (from `error'), read (syntax error), overflow, unbound,
+                ; call, arity; or the name of the primitive that failed
+  message       ; a string
+  irritants)    ; list of objects
+
+(define (%handlers) (%dynamic-ref 'handlers '()))
+
+;;; ---------------------------------------------------------------- Signalling
+
+;; Pass any object, usually a condition, to the innermost handler.
+(define (raise c)
+  (let ((handlers (%handlers)))
+    (if (null? handlers)
+        (%uncaught c)
+        (%with-binding 'handlers (cdr handlers) (lambda () ((car handlers) c))))))
+
+(define (error message . irritants)
+  (raise (make-condition 'error message irritants)))
+
+;; Called by the implementation when a primitive fails.
+(define (%trap op a b)
+  (define (signal message . irritants) (raise (make-condition op message irritants)))
+  (case op
+    ((overflow) (signal "fixnum overflow:" a b))
+    ((unbound) (signal "unbound variable:" a))
+    ((call) (signal "not a procedure:" a))
+    ((arity) (signal "wrong number of arguments:" a b))
+    (else
+     (let ((message (string-append (symbol-name op) ": bad argument:")))
+       ;; b is #f for operations with one operand.
+       (if b (signal message a b) (signal message a))))))
+
+;;; ---------------------------------------------------------------- Handling
+
+(define (with-handler handler thunk)
+  (%with-binding 'handlers (cons handler (%handlers)) thunk))
+
+;; The value of (thunk) or, if it signals c, of (handler c), called after
+;; unwinding to here. The continuation receives what remains to be done, as a
+;; thunk: so the handler runs outside of the `call/cc', in tail position.
+(define (try thunk handler)
+  ((call/cc
+    (lambda (k)
+      (let ((value (with-handler (lambda (c) (k (lambda () (handler c)))) thunk)))
+        (lambda () value))))))
+
+;;; ---------------------------------------------------------------- Reporting
+
+;; One line of bounded size, whatever the irritants: "message irritant ...".
+(define (condition->string c)
+  (let ((port (open-output-string)))
+    (cond ((condition? c)
+           (display (condition-message c) port)
+           (for-each (lambda (x) (write-char #\space port) (write-limited x port 4 12))
+                     (condition-irritants c)))
+          (else (write-limited c port 4 12)))
+    (get-output-string port)))
+
+;; What to do with a condition that no handler takes. A program can replace it,
+;; say to enter a debugger: the stack is still that of the error.
+(define (%uncaught c)
+  ;; Should reporting fail too, leave without another attempt.
+  (set! %uncaught (lambda (c) (%exit 70)))
+  (flush-output stdout)
+  (write-string "error: " stderr)
+  (write-string (condition->string c) stderr)
+  (newline stderr)
+  (%exit 70))
