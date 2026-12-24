@@ -29,6 +29,10 @@ SEGMENT(rt_retry)
     SAVE_REGISTERS();
     enter_runtime(&vm, words);
     LOAD_REGISTERS();
+    if (__atomic_load_n(&vm.preempt, __ATOMIC_RELAXED) && vm.thread != FALSE && !vm.leaving) {
+        __atomic_store_n(&vm.preempt, 0, __ATOMIC_RELAXED);
+        FORWARD(rt_yield);                                  /* our time is over */
+    }
     RETURN(VOID);
 }
 
@@ -142,7 +146,7 @@ static int already_captured(word *sp)
 }
 
 /* Move the stack to the heap. There must be room for it: see rt_call_cc. */
-static word capture(word **spp, word **hpp)
+word capture(word **spp, word **hpp)
 {
     word *sp = *spp, *hp = *hpp, k;
     if (already_captured(sp)) return sp[1];
@@ -187,6 +191,7 @@ SEGMENT(rt_continue)
     push_underflow(&vm, k, 0);
     sp = vm.sp;
     vm.dynamic = OBJECT_FIELD(k, 1);
+    vm.leaving = 0;
     RETURN(a1);
 }
 

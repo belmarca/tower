@@ -41,3 +41,8 @@ Newest entries at the bottom. Times are local (EST).
 - 03:10 MILESTONE stage 1: the compiler compiled itself; the native compiler takes 0.02 s for fib. Output differs from the Gambit-hosted one in one place, investigating.
 - 03:11 MILESTONE self-hosting: stage1.c (made on Gambit) == stage2.c (made by the native compiler), byte for byte. The compiler compiles itself in 0.2 s. gcc then needs 20 s.
 - 03:11 MILESTONE seed route: the C seed interpreter runs the compiler from source and produces the same bytes as the Gambit route, in 1.8 s. Bootstrapping needs only gcc.
+- 03:15 MILESTONE 'make' goes from only gcc to a self-hosted compiler in 12 s: seed -> stage1 -> stage2, identical. All suites pass (library 44000 checks compiled, benchmark programs = C, seed, Gambit route).
+- 03:15 START (lead) green threads and SMP. START (subagents) R7RS-small layer; performance.
+- 03:15 DONE (subagent) seed interpreter merged: 116 tests, 8M reader inputs and 20000 random programs fuzzed. Found that local definitions do not shadow macros: fixing.
+- 03:20 MILESTONE green threads on several cores: spawn/join, channels, mutexes, preemption, work stealing, deadlock detection. First program runs. Now stress tests.
+- 03:24 RESULT threads on 1 core: spawn+join 75 ns, yield 30 ns, channel round trip 114 ns, mutex 6 ns. On 16: computing scales, but round trips take 3.9 us (kernel wake-ups) and allocation does not scale (sequential collector). Working on both.

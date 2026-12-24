@@ -9,8 +9,6 @@
 #include <unistd.h>
 #include "runtime.h"
 
-void processor_started(struct processor *P);
-
 _Noreturn void fatal(const char *message)
 {
     fprintf(stderr, "fatal: %s\n", message);
@@ -344,14 +342,9 @@ int main(int argc, char **argv)
     arguments = argv;
     heap_init();
     struct processor *P = &vm;
-    processors = malloc(sizeof *processors);
-    if (!processors) fatal("out of memory");
-    processors[0] = P;
-    processor_count = 1;
     P->dynamic = NIL;
     P->thread = FALSE;
-    region_init(P);
-    processor_started(P);
+    start_processor(P);
     word *sp = P->sp, *hp = P->hp;
     FRAME(0, rt_end);
     f_main(sp, hp, FALSE, 0, 0, 0);

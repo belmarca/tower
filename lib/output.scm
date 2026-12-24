@@ -4,9 +4,9 @@
 ;;; file descriptor, or for string ports (fd is #f) grow it. The optional port
 ;;; argument of all procedures defaults to (current-output).
 
-(define-record output-port fd buffer fill)
+(define-record output-port fd buffer fill mutex)
 
-(define (%open-fd fd) (make-output-port fd (make-string 4096 0) 0))
+(define (%open-fd fd) (make-output-port fd (make-string 4096 0) 0 (new-mutex)))
 
 (define stdout (%open-fd 1))
 (define stderr (%open-fd 2))            ; flushed by each operation
@@ -32,7 +32,7 @@
   (flush-output port)
   (when (output-port-fd port) (%close (output-port-fd port))))
 
-(define (open-output-string) (make-output-port #f (make-string 64 0) 0))
+(define (open-output-string) (make-output-port #f (make-string 64 0) 0 #f))
 
 (define (get-output-string port)
   (substring (output-port-buffer port) 0 (output-port-fill port)))
@@ -40,11 +40,13 @@
 ;;; ---------------------------------------------------------------- Buffering
 
 (define (flush-output . port)
-  (let ((port (%port-or-current port)))
-    (when (output-port-fd port)
-      (let ((n (output-port-fill port)))
-        (set-output-port-fill! port 0)  ; first, so that an error does not repeat
-        (%write-all (output-port-fd port) (output-port-buffer port) 0 n)))))
+  (let ((port (%claim port))) (%flush port) (%release port)))
+
+(define (%flush port)
+  (when (output-port-fd port)
+    (let ((n (output-port-fill port)))
+      (set-output-port-fill! port 0)    ; first, so that an error does not repeat
+      (%write-all (output-port-fd port) (output-port-buffer port) 0 n))))
 
 ;; Write n bytes of s from i on: the system may take them in several bites.
 (define (%write-all fd s i n)
@@ -59,7 +61,7 @@
   (let ((buffer (output-port-buffer port)) (fill (output-port-fill port)))
     (when (> (+ fill n) (string-length buffer))
       (if (output-port-fd port)
-          (flush-output port)
+          (%flush port)
           (let ((new (make-string (* 2 (+ fill n)) 0)))
             (string-copy! new 0 buffer 0 fill)
             (set-output-port-buffer! port new))))))
@@ -75,7 +77,7 @@
 (define (%put-substring s start end port)
   (let ((n (- end start)))
     (if (and (output-port-fd port) (> n (string-length (output-port-buffer port))))
-        (begin (flush-output port) (%write-all (output-port-fd port) s start n))
+        (begin (%flush port) (%write-all (output-port-fd port) s start n))
         (begin
           (%reserve! port n)
           (let ((fill (output-port-fill port)))
@@ -93,34 +95,46 @@
 
 ;;; ---------------------------------------------------------------- Public procedures
 
-(define (%port-or-current l) (if (pair? l) (car l) (current-output)))
-(define (%done port) (when (eq? port stderr) (flush-output port)))
+;; The port to use, given the optional argument. If there are several threads, a
+;; port is claimed by one until the operation is done, so that what is written by
+;; one call stays together.
+(define (%claim l)
+  (let ((port (if (pair? l) (car l) (current-output))))
+    (if (%thread) (if (output-port-mutex port) (mutex-lock! (output-port-mutex port))))
+    port))
+(define (%release port)
+  (if (%thread) (if (output-port-mutex port) (mutex-unlock! (output-port-mutex port)))))
+(define (%done port)
+  (when (eq? port stderr) (%flush port))
+  (%release port))
 
 (define (write-byte b . port)
-  (let ((port (%port-or-current port))) (%put-byte b port) (%done port)))
+  (let ((port (%claim port))) (%put-byte b port) (%done port)))
 (define (write-char c . port)
-  (let ((port (%port-or-current port))) (%put-char c port) (%done port)))
+  (let ((port (%claim port))) (%put-char c port) (%done port)))
 (define (write-string s . port)
-  (let ((port (%port-or-current port))) (%put-string s port) (%done port)))
+  (let ((port (%claim port))) (%put-string s port) (%done port)))
 (define (newline . port)
-  (let ((port (%port-or-current port))) (%put-byte 10 port) (%done port)))
+  (let ((port (%claim port))) (%put-byte 10 port) (%done port)))
 
 (define (display x . port)
-  (let ((port (%port-or-current port))) (%print x port #f %no-limit %no-limit) (%done port)))
+  (let ((port (%claim port))) (%print x port #f %no-limit %no-limit) (%done port)))
 (define (write x . port)
-  (let ((port (%port-or-current port))) (%print x port #t %no-limit %no-limit) (%done port)))
+  (let ((port (%claim port))) (%print x port #t %no-limit %no-limit) (%done port)))
 
 ;; Like write, but data nested deeper than depth, and the elements of a list or
 ;; vector after the first `length', are shown as `...'. Safe on circular data.
 (define (write-limited x port depth length)
+  (%claim (list port))
   (%print x port #t depth length)
   (%done port))
 
 ;; Display the arguments one after the other, then a newline.
 (define (print . l)
-  (let ((port (current-output)))
+  (let ((port (%claim '())))
     (for-each (lambda (x) (%print x port #f %no-limit %no-limit)) l)
-    (newline port)))
+    (%put-byte 10 port)
+    (%done port)))
 
 ;; Flush the standard ports and leave.
 (define (exit . code)

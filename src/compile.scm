@@ -44,7 +44,7 @@
        (if (or (not n) (memq name '(+ - * / = < > <= >= bitwise-and bitwise-or bitwise-xor))
                (string-prefix? "%fx" (symbol-name name)) (string-prefix? "%fl" (symbol-name name)))
            '()
-           (let ((params (list-head '(a b c) n)))
+           (let ((params (list-head '(a b c d) n)))
              (expand-top (list 'define-wrapper (cons name params) (cons name params)) #t #f)))))
    primitive-list))
 

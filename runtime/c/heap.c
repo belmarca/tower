@@ -40,8 +40,9 @@ static size_t first_free;                                   /* no free block bef
 
 static pthread_mutex_t heap_lock = PTHREAD_MUTEX_INITIALIZER;   /* protects all of the above */
 
-struct processor **processors;
+struct processor *processors[MAX_PROCESSORS];
 int processor_count;
+void (*visit_scheduler_roots)(void (*visit)(word *));
 
 #define BLOCK_START(b)   (heap + (b) * BLOCK_WORDS)
 #define IN_HEAP(p)       ((word)((char *)(p) - (char *)heap) < HEAP_BLOCKS * BLOCK_BYTES)
@@ -212,13 +213,6 @@ static void new_region(struct processor *P)
     P->high = P->sp = P->low + BLOCK_WORDS;
 }
 
-void region_init(struct processor *P)
-{
-    pthread_mutex_lock(&heap_lock);
-    new_region(P);
-    pthread_mutex_unlock(&heap_lock);
-}
-
 #ifdef CHECK_HEAP
 /*
 ** For debugging: is every word of the heap valid? Objects follow each other in
@@ -264,6 +258,8 @@ static void check_heap(const char *when)
 #define check_heap(when)  ((void)0)
 #endif
 
+static void forward_place(word *place) { *place = forward(*place); }
+
 static void collect(void)
 {
     for (int i = 0; i < processor_count; i++) block[BLOCK_OF(processors[i]->low)].end = processors[i]->hp;
@@ -274,12 +270,14 @@ static void collect(void)
 
     word *stacks = malloc(processor_count * sizeof(word));
     if (!stacks) fatal("out of memory");
-    for (int i = 0; i < processor_count; i++) stacks[i] = save_stack(processors[i]);
+    for (int i = 0; i < processor_count; i++) 
+        stacks[i] = processors[i]->sp < processors[i]->high ? save_stack(processors[i]) : FALSE;
     for (int i = 0; i < processor_count; i++) {
         processors[i]->dynamic = forward(processors[i]->dynamic);
         processors[i]->thread = forward(processors[i]->thread);
     }
-    for (size_t i = 0; i < root_count; i++) *roots[i] = forward(*roots[i]);
+    for (size_t i = 0; i < root_count; i++) forward_place(roots[i]);
+    if (visit_scheduler_roots) visit_scheduler_roots(forward_place);
     scan(data, data + data_size);
 
     /* Scan what has been copied, which may copy more, until nothing is grey. */
@@ -304,13 +302,14 @@ static void collect(void)
     size_t live = blocks_used;
     for (int i = 0; i < processor_count; i++) {
         new_region(processors[i]);
-        push_underflow(processors[i], stacks[i], 0);
+        if (stacks[i] != FALSE) push_underflow(processors[i], stacks[i], 0);
         block[BLOCK_OF(processors[i]->low)].end = processors[i]->hp;
     }
     if (copy_next) block[BLOCK_OF(copy_end - 1)].end = copy_next;
     check_heap("after");
     free(stacks);
-    blocks_limit = blocks_used + (live > MINIMUM_BLOCKS ? live : MINIMUM_BLOCKS);
+    size_t minimum = MINIMUM_BLOCKS * processor_count;
+    blocks_limit = blocks_used + (live > minimum ? live : minimum);
     release_memory(blocks_limit - blocks_used);
 }
 
@@ -347,6 +346,14 @@ void end_blocking(struct processor *P)
     pthread_mutex_unlock(&heap_lock);
 }
 
+void let_collect(struct processor *P)
+{
+    if (__atomic_load_n(&P->reserve, __ATOMIC_RELAXED) == HUGE_RESERVE) {
+        begin_blocking(P);
+        end_blocking(P);
+    }
+}
+
 static void stop_and_collect(void)
 {
     stop = 1;
@@ -368,9 +375,10 @@ void enter_runtime(struct processor *P, size_t words)
         while (stop) pthread_cond_wait(&resumed, &heap_lock);
         running++;
     }
-    if ((size_t)(P->sp - P->hp) < RESERVE + words) {
+    int full = blocks_used > blocks_limit;                  /* see allocate_large */
+    if (full || (size_t)(P->sp - P->hp) < RESERVE + words) {
         size_t stack = P->high - P->sp;
-        if (blocks_used + 1 > blocks_limit || stack > BLOCK_WORDS / 4)
+        if (full || blocks_used + 1 > blocks_limit || stack > BLOCK_WORDS / 4)
             stop_and_collect();
         else {
             /* Go on in a new region, taking the (small) stack along. */
@@ -396,12 +404,18 @@ word *allocate_large(struct processor *P, size_t words)
     return BLOCK_START(b);
 }
 
-/* Called by each processor when it starts. */
-void processor_started(struct processor *P)
+/* Called by each processor's OS thread when it starts. */
+void start_processor(struct processor *P)
 {
     pthread_mutex_lock(&heap_lock);
     while (stop) pthread_cond_wait(&resumed, &heap_lock);
     running++;
     set_reserve(P, RESERVE_BYTES);
+    new_region(P);
+    P->id = processor_count;
+    processors[P->id] = P;
+    __atomic_store_n(&processor_count, processor_count + 1, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&heap_lock);
 }
+
+void interrupt(struct processor *P) { set_reserve(P, HUGE_RESERVE); }

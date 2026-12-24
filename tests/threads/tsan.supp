@@ -1,0 +1,6 @@
+# Generated code (f_...) reads fields that other threads replace with a release
+# store or compare-and-swap (STORE and RECORD_CAS in vm.h). It uses plain loads:
+# what matters is that the object pointed to is seen initialized, and as its
+# address comes from that load, processors guarantee it. We look for races within
+# the runtime (rt_... and below).
+race:^f_
