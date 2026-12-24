@@ -38,9 +38,10 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Look at what the compiler makes of a procedure, from the REPL: `,ir name`, `,c name`
 
 ## 4. Host interface (FFI)
-- [~] Call host code, not "C code": a neutral signature plus one body per target, for example
+- [x] Call host code, not "C code": a neutral signature plus one body per target (HOST.md), for example
       `(define-host (hypot double double) double (c "hypot"))`; a JS target would add `(js "Math.hypot")`
-- [~] Inline host code, host types (opaque handles), callbacks from the host
+- [x] Inline host code, host types (opaque handles), structures, callbacks from the host
+- [ ] Callbacks from OS threads that a library made; more processors when many block; host code in R7RS programs
 
 ## 5. R7RS-small (docs/R7RS.md)
 - [x] A front end of its own with hygienic macros and libraries, and all the standard libraries

@@ -98,6 +98,12 @@ variants below. `src/prims.scm` is the authoritative table.
 `eq? pair? null? fixnum? ... = < > <= >= %record? symbol-bound?` are tests. In a value
 context a test gives `#t`/`#f`.
 
+**Host calls.** `(%host:name A ...)` calls a function that the program declares with `define-host` (HOST.md), if that
+is as simple as an operation. The front end adds these to the table of primitives as it meets the declarations;
+`find-host-function` (`src/host.scm`) gives the types and the text. Operands are of any type, and checked by the
+operation. Those for parameters of type `double` or `float` are only used as doubles. Other host calls are calls of
+runtime procedures, `(known %host:name)`.
+
 `(%tail-apply f l)` and other names that are not primitives of level A or B do not appear as operations.
 
 ## Duties of a back end

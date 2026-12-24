@@ -8,12 +8,13 @@
 **     inspect.c   for debuggers: what is in a closure, in a stack
 **     poll.c      threads waiting for files
 **     module.c    adding compiled code to a running program
+**     host.c      host calls that block or call back, host values
 **     system.c    strings, symbols, input/output, start-up
 **
 ** Rules for everybody:
 **
 **  - Memory only moves in `enter_runtime` (heap.c). Before calling it, every
-**    live value must be on the stack or in P->root[].
+**    live value must be on the stack or in a host_call (hostcall.h).
 **  - Between entering and leaving a `blocking` section (heap.c), a processor
 **    counts as stopped: it must not touch the heap at all.
 */
@@ -24,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "vm.h"
+#include "hostcall.h"
 
 /* ---- Heap ---- */
 
@@ -45,6 +47,7 @@ word *allocate_large(struct processor *P, size_t words);  /* may be called after
 
 void  begin_blocking(struct processor *P);
 void  end_blocking(struct processor *P);
+int   never_moves(word object);                         /* static, or large */
 void  let_collect(struct processor *P);                 /* wait here if somebody wants to collect garbage */
 
 size_t collection_count(void);                          /* so far */
@@ -78,7 +81,8 @@ word  capture(struct processor *P);                     /* turn the stack into a
 void  start_scheduler(void);                            /* if that has not been done */
 void  lock_scheduler(void);
 void  unlock_scheduler(void);
-void  push_from_outside(word thread);                   /* make it ready; holding the lock */
+struct host_call *waits_in(word thread);                /* inside a callback? See hostcall.h */
+void  push_from_outside(word thread, struct host_call *h);  /* make it ready, holding the lock; h: what waits_in said */
 void  wake_somebody(void);                              /* then, without the lock, this */
 
 int   threads_poll(void);                               /* how many threads wait for files? Holding the lock */

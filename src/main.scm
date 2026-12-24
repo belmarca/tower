@@ -8,6 +8,7 @@
 (include "../lib/eval.scm")
 (include "prims.scm")
 (include "expand.scm")
+(include "host.scm")
 (include "optimize.scm")
 (include "lower.scm")
 (include "improve.scm")
@@ -15,6 +16,7 @@
 (include "live.scm")
 (include "image.scm")
 (include "backend-c.scm")
+(include "host-c.scm")
 (include "compile.scm")
 (include "repl.scm")
 (include "driver.scm")
@@ -24,6 +26,7 @@
 
 (define (start-repl files)
   (set! source-file "typed")
+  (set! interactive? #t)                 ; see host.scm
   (for-each load-file files)
   (repl))
 

@@ -185,13 +185,24 @@
          (let ((late (select ((receive x c) x) ((timeout 0.02) 'late))) (ns (- (%clock) start)))
            (list late (>= ns 20000000)
                  (select ((receive x c) x) (else 'nothing))
-                 (vector-ref (channel-state c) 3))))
+                 (begin (sleep 0.01) (vector-ref (channel-state c) 3)))))     ; the last offer may come and go after the timeout
        '(late #t nothing (())))
 ;; Waiting in a loop made of tail calls must let others run (and collect)
 (define done (vector #f))
 (define (wait-until-done) (if (vector-ref done 0) 'done (wait-until-done)))
 (spawn (lambda () (iota 100000) (vector-set! done 0 #t)))
 (check "tail calls can be interrupted" (wait-until-done) 'done)
+
+;; More ready threads than fit in a queue, next to some that are always ready:
+;; everybody must have a turn, also on a single core
+(check "no starvation"
+       (let* ((stop #f)
+              (busy (map (lambda (i) (spawn (lambda () (let loop () (if (not stop) (begin (thread-yield) (loop))))))) (iota 3)))
+              (total (sum (map thread-join (map (lambda (i) (spawn (lambda () i))) (iota 2000))))))
+         (set! stop #t)
+         (for-each thread-join busy)
+         total)
+       1999000)
 
 (print (if (= failures 0) "threads: all good" "threads: FAILURES"))
 (exit (if (= failures 0) 0 1))

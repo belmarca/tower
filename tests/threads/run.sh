@@ -47,5 +47,10 @@ for v in input-plain input-races; do
     done
     echo "threads: $v done"
 done
+# The only thread there ever was waits.
+echo '(channel-receive! (new-channel))' >"$tmp/alone.scm"
+"$root/bin/tower" "$tmp/alone.scm" -o "$tmp/alone" && timeout 20 "$tmp/alone" >"$tmp/out" 2>&1
+grep -q '^error: deadlock' "$tmp/out" || { failed=$((failed + 1)); echo "FAILED: alone"; }
+
 [ $failed = 0 ] && echo "threads: all tests passed"
 exit $((failed > 0))

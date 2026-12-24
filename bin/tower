@@ -10,25 +10,30 @@
 #     tower run prog.scm arg ...    compile and run at once, without an executable
 #     tower                         read, evaluate, print
 #
+# Options for the C compiler, for programs using host code (docs/HOST.md), are
+# passed on: -lNAME -LDIR -IDIR -DNAME, and files *.o *.a *.so. A program can also
+# ask for libraries itself, with (host-link (c "-lz")).
+#
 # Environment: CC, CFLAGS (added), LDFLAGS, OPT (-O2),
 # JOBS (C compilers to run at once), TOWER_COMPILER (build/tower-compiler; not for R7RS).
 set -e
 root=$(cd "$(dirname "$0")/.." && pwd)
 compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
 if [ "$1" = run ] && [ $# -gt 1 ]; then shift; exec "$compiler" --library "$root/lib/" --run "$@"; fi
-optimize=${OPT:--O2} output=a.out only_c= input= debug= r7rs=
+optimize=${OPT:--O2} output=a.out only_c= input= debug= link= r7rs=
 while [ $# -gt 0 ]; do
     case $1 in
         -o) output=$2; shift ;;
         -g) debug=1 optimize="-O1 -g -fsanitize=address,undefined" ;;
         -c) only_c=1 ;;
+        -[lLID]*|*.o|*.a|*.so) link="$link $1" ;;
         --r7rs) r7rs=1 ;;
         *)  input=$1 ;;
     esac
     shift
 done
 if [ -z "$input" ]; then
-    [ "$output" = a.out ] || { sed -n '2,14s/^# \{0,1\}//p' "$0" >&2; exit 64; }
+    [ "$output" = a.out ] || { sed -n '2,18s/^# \{0,1\}//p' "$0" >&2; exit 64; }
     edit=                               # line editing and history, if we can
     [ -t 0 ] && command -v rlwrap >/dev/null && edit="rlwrap -C tower"
     exec $edit $compiler --library "$root/lib/" --repl
@@ -49,11 +54,12 @@ runtime=$root/build/runtime.a
 [ -z "$debug$CFLAGS" ] && [ -f "$runtime" ] || runtime=$(echo "$root"/runtime/c/*.c)
 cc="${CC:-gcc} -std=gnu23 -fno-math-errno $optimize $CFLAGS -w -I$root/runtime/c"
 parts=$(sed -n '1s/^.*PARTS=\([0-9]*\).*/\1/p' "$c")
+link="$link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
 
 if [ "$parts" = 1 ]; then
-    exec $cc "$c" $runtime -o "$output" $LDFLAGS -lpthread -lm
+    exec $cc "$c" $runtime -o "$output" $link
 fi
 objects=$(seq -f "$output.%g.o" 0 "$parts")
 trap 'rm -f $objects' EXIT
-seq 0 "$parts" | xargs -P "${JOBS:-$(nproc)}" -I{} $cc -DPART={} -c "$c" -o "$output.{}.o"
-$cc $objects $runtime -o "$output" $LDFLAGS -lpthread -lm
+seq 0 "$parts" | xargs -P "${JOBS:-$(nproc)}" -I{} $cc $link -DPART={} -c "$c" -o "$output.{}.o"
+$cc $objects $runtime -o "$output" $link
