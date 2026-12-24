@@ -71,6 +71,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] A checker for the IR (src/ir-check.scm), always on
 
 ## Experiments to try
+- [~] Running out of memory as an ordinary error (branch memory-limit: done, being checked)
 - [~] Generational GC (branch generations)
 - [~] Partial evaluation: compilers from interpreters (branch specialize)
 - [~] Threads that move between processes; heap images (branch mobile)
@@ -80,6 +81,26 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [~] Cheaper calls and returns: `fib` takes 5 times as long as in C (branch calls)
 - [~] Exact integers without limit in the core language (branch numbers)
 - [~] High-level assembly embedded in the language (`define-asm` with macros)
+
+## Questions for you
+
+Nothing waits for these; each says what is the case until you decide.
+
+1. **Types of record fields over the whole program** (branch `field-types`, 199 lines, tested before modules came): nbody takes
+   39% less time, ack 18%, the other 14 programs the same. Not merged. I would leave it out unless records with
+   floating-point numbers matter to you.
+2. **Exact integers without limit** (branch `numbers`): in the core language, or only in R7RS? Now: `fixnum overflow` is an error.
+3. **`tower -s` by default?** It compiles what has changed, in about a second instead of 7 to 12, and costs 0 to 5% of
+   speed on average. Now: whole programs, `-s` on request.
+4. **`.tower/` next to the sources**, or one cache for each user? Now: next to the sources, or `TOWER_CACHE`.
+5. **Exporting a record**: a short way to export all procedures of a `define-record`? And renaming on import?
+   Now: list the names; full names like `shapes#area` always work.
+6. **Host calls that block** (reading a disk, waiting in a library): spare processors for them (branch `blocking-pool`)?
+   Now: such a call keeps its processor, the others go on.
+7. **Host interface:** should `longjmp` over our frames be supported by default or on request; should `host-link` know
+   pkg-config; may foreign OS threads call us back; are host values released when the program ends? See HOST.md.
+8. **Chibi's test suite for R7RS** as an independent check: it is somebody else's code, and running it here was
+   blocked by the permission settings. Our own 960 checks pass, with one known deviation. Not run.
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.

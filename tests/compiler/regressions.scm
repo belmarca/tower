@@ -268,6 +268,17 @@
     (f 1)))
 (check 'assigned-procedure (map changing '(#t #f)) '((new 1) (old 1)))
 
+;; A loop that allocates nothing but the boxes of the doubles it stores.
+(define (store-products v x)
+  (let ((x (+ x 0.5)))
+    (let loop ((i 0))
+      (if (< i (vector-length v))
+          (let ((y (* x 1e-100))) (vector-set! v i y) (loop (+ i 1)))
+          v))))
+(check 'only-boxes (let ((v (store-products (make-vector 100000 0) 1.5)))
+                     (let loop ((i 0)) (if (= i 100000) 'same (if (= (vector-ref v i) 2e-100) (loop (+ i 1)) i))))
+       'same)
+
 ;; A parameter that calls pass on as it is, but that is assigned: each call has its own.
 (define (passed-on f p n l)
   (if (= n 0)
