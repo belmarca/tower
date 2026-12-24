@@ -409,9 +409,11 @@
      (let ((body (clean body)))
        (set! trail '())
        (for-each (lambda (p) (define-type! p 'any)) params)
-       (let ((body (sweep (specialize body))))
-         (list 'proc label params rest? nfree body
-               (append (list-head info 4) (list (flonum-variables body)))))))))
+       (let ((body (specialize body)))
+         (undo-to! '())                   ; that a global is bound holds on these paths only
+         (let ((body (sweep body)))
+           (list 'proc label params rest? nfree body
+                 (append (list-head info 4) (list (flonum-variables body))))))))))
 
 (define (flonum-variables t)
   (let walk ((t t) (acc '()))
