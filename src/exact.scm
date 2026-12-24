@@ -65,7 +65,9 @@
   (if (not exact-part) (expand-exact-part!))
   (let ((exact exact-part))
     (set! exact-part #f)                 ; the optimizer changes it
-    (append (filter (lambda (i) (not (and (eq? (car i) 'define) (memq (cadr i) hooks)))) core) exact)))
+    (append (without-definitions hooks core) exact)))
+(define (without-definitions names items)
+  (filter (lambda (i) (not (and (eq? (car i) 'define) (memq (cadr i) names)))) items))
 
 ;; The library for code that will be linked to it. Which library that is, we do not
 ;; know: a module without exact numbers can be used in a program that has them. So the

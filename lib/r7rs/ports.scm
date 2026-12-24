@@ -43,15 +43,15 @@
 
 ;;; ---------------------------------------------------------------- Files
 
-(define (%file-error message path) (r7:raise (make-condition 'file message (list path))))
+(define (%r7-file-error message path error) (r7:raise (%file-condition message path error)))
 
 (define (%open-file path mode)          ; -> file descriptor
   (let ((fd (%open (text->utf8 path) mode)))
-    (if (< fd 0) (%file-error (if (= mode 0) "cannot open file:" "cannot write file:") path) fd)))
+    (if (< fd 0) (%r7-file-error (if (= mode 0) "cannot open file:" "cannot write file:") path fd) fd)))
 
 (define (%open-input-port path textual?)
   (%make-port (%make-input (text->utf8 path) (%open-file path 0) (make-string 4096 0) 0) textual?))
-(define (%open-output-port path textual?) (%make-port (%open-fd (%open-file path 1)) textual?))
+(define (%open-output-port path textual?) (%make-port (%open-port (%open-file path 1) (text->utf8 path)) textual?))
 
 (define (r7:open-input-file path) (%open-input-port path #t))
 (define (r7:open-binary-input-file path) (%open-input-port path #f))
@@ -85,7 +85,8 @@
     (if (>= fd 0) (%close fd))
     (not (memv fd '(-2 -20)))))         ; ENOENT, ENOTDIR
 (define (r7:delete-file path)
-  (if (< (%unlink (text->utf8 path)) 0) (%file-error "cannot delete file:" path)))
+  (let ((result (%change-files 0 (text->utf8 path) "")))
+    (if (< result 0) (%r7-file-error "cannot delete file:" path result))))
 
 ;;; ---------------------------------------------------------------- Strings and bytevectors
 

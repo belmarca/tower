@@ -1,0 +1,39 @@
+(define (power n x) (if (= n 0) 1 (* x (power (- n 1) x))))
+(define five (+ 2 3))
+(define p (specialize power five))
+(p 2)
+,explain p
+,compile
+(p 2)
+p
+(define (count! t f x) (table-set! t x (+ 1 (table-ref t x 0))) (f (table-ref t x 0)))
+(define (new x) (print "new " x) x)
+(define (square x) (* x x))
+(define c (specialize (new count!) (new (make-table)) (new square)))
+(define d (specialize count! (new (make-table)) square))
+(list (c 'a) (c 'a) (c 'b) (d 'a))
+,compile
+(list (c 'a) (c 'a) (c 'b) (d 'a))
+(define d (specialize count! (make-table) (lambda (n) (list 'seen n))))
+(d 'a)
+,compile
+(list (d 'a) (d 'b) (c 'a))
+,load "examples/languages/regexp.scm"
+(define find-date (specialize search-regexp (parse-regexp "[0-9]+-[0-9]+")))
+(find-date "am 24-12" 0)
+,compile
+(find-date "am 24-12" 0)
+(find-date "am 24.12" 0)
+,load "examples/languages/small.scm"
+,in small
+(define (fact n)
+  (if (= n 0) 1 (* n (fact (- n 1)))))
+(fact 10)
+(define x 5)
+(set! x (+ x 1)) x
+(fact y)
+(+ 1 2)
+,q
+,out
+(+ 1 3)
+,q

@@ -47,6 +47,9 @@ Only `#f` is false.
   shadows a macro or core form of the same name.
 - `begin` at top level splices, so macros can expand to several definitions.
 
+`(specialized e)`, `(as-known e)`, `(as-unknown e)`, `(as-named name e)` have the value of `e`; the compiler evaluates `e` in
+advance as far as it can. A file whose first line is `#lang name` is written in the language that `name.scm` defines. See SPECIALIZE.md.
+
 Everything else (`cond case and or when unless let* do quasiquote
 define-record while assert match`...) is a macro in `lib/macros.scm`, written
 using only the core forms above.

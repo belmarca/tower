@@ -342,6 +342,16 @@
 (check 'least-fixnum-constants (map trapped (list (lambda () (quotient -1152921504606846976 -1)) (lambda () (/ -1152921504606846976 -1))))
        '(trapped trapped))
 
+;; Three local procedures that call each other in a circle, and are entered in several places:
+;; not a loop. (The compiler used to look for pairs only, and did not end.)
+(define (circle next)
+  (letrec ((a (lambda (x) (if (next) (b (+ x 1)) (list 'a x))))
+           (b (lambda (x) (if (next) (c (* x 2)) (list 'b x))))
+           (c (lambda (x) (if (next) (a (- x 3)) (list 'c x)))))
+    (if (next) (a 10) (if (next) (b 20) (c 30)))))
+(define (answers . l) (lambda () (let ((x (car l))) (set! l (cdr l)) x)))
+(check 'circle (list (circle (answers #t #t #t #t #t #f)) (circle (answers #f #t #t #f)) (circle (answers #f #f #t #t #f)))
+       '((b 20) (c 40) (b 28)))
 ;; A continuation without a name that is called from two places, and becomes a label.
 (define (split-name s k)
   (let ((i (string-index s #\#))) (if i (k (substring s 0 i) (substring s i (string-length s))) (k s ""))))

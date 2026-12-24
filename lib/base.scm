@@ -50,6 +50,9 @@
           ((null? p) n)
           (else (%trap 'length l #f)))))
 
+;; (specialize f a ...): a procedure p, such that (p b ...) is (f a ... b ...). The compiler makes
+;; code for it, that of f with these arguments: see docs/SPECIALIZE.md. Without it, this will do.
+(define (specialize f . known) (lambda more (apply f (append known more))))
 (define (append . lists)
   (let loop ((l lists))
     (cond ((null? l) '())
