@@ -304,6 +304,12 @@
 (check 'least-fixnum-constants (map trapped (list (lambda () (quotient -1152921504606846976 -1)) (lambda () (/ -1152921504606846976 -1))))
        '(trapped trapped))
 
+;; A continuation without a name that is called from two places, and becomes a label.
+(define (split-name s k)
+  (let ((i (string-index s #\#))) (if i (k (substring s 0 i) (substring s i (string-length s))) (k s ""))))
+(define (name-splitter x) (lambda (s) (split-name s (lambda (a b) (string-append (string-append a x) b)))))
+(check 'label-without-name (map (name-splitter "x") '("a#b" "c")) '("ax#b" "cx"))
+
 (display (if (= failures 0) "regressions: all good" "regressions: FAILURES"))
 (newline)
 (exit (if (= failures 0) 0 1))
