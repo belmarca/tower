@@ -315,5 +315,25 @@
              (list second first value (thread-interrupt! t (lambda () #f))))))
        '(second (first 1) value #f))
 
+;; An interruption that arrives while its thread is about to wait, and then finds that it
+;; need not: it is noticed all the same, although the thread never waits after that
+(check "a request that comes at a bad moment"
+       (let* ((inside #f) (asked #f) (noticed #f)
+              (until (lambda (done? seconds)
+                       (let ((end (+ (%clock) (* seconds 1000000000))))
+                         (let loop () (cond ((done?) #t) ((> (%clock) end) #f) (else (loop)))))))
+              (t (spawn (lambda ()
+                   (%suspend (lambda (me)
+                     (set! inside #t)
+                     (until (lambda () asked) 1)        ; with one processor, that does not happen
+                     (until (lambda () #f) 0.01)
+                     'no-need-to-wait))
+                   (until (lambda () noticed) 5)))))
+         (until (lambda () (thread-yield) inside) 5)
+         (thread-interrupt! t (lambda () (set! noticed #t)))
+         (set! asked #t)
+         (thread-join t))
+       #t)
+
 (print (if (= failures 0) "threads: all good" "threads: FAILURES"))
 (exit (if (= failures 0) 0 1))

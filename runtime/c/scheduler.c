@@ -569,6 +569,8 @@ SEGMENT(rt_stay)                                        /* f returned: we go on 
 {
     THREAD_RESUME(vm.thread) = FALSE;
     vm.leaving = 0;
+    /* A space test may have failed meanwhile for the sake of an interruption, in vain. */
+    if (IS_CLOSURE(__atomic_load_n(&THREAD_PENDING(vm.thread), __ATOMIC_SEQ_CST)) || signals_pending()) interrupt(&vm);
     POP_FRAME(0);
     RETURN(a1);
 }
