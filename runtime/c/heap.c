@@ -591,6 +591,10 @@ void start_processor(struct processor *P)
     running++;
     set_reserve(P, RESERVE_BYTES);
     new_region(P);
+    pthread_attr_t usual;
+    size_t c_stack = 0;                                     /* how large is it? The main one is like the others */
+    if (!pthread_attr_init(&usual)) pthread_attr_getstacksize(&usual, &c_stack);
+    P->direct_bytes = (c_stack < MAX_C_STACK ? c_stack : MAX_C_STACK) / 16 & ~(size_t)7;
     P->id = processor_count;
     processors[P->id] = P;
     __atomic_store_n(&processor_count, processor_count + 1, __ATOMIC_RELEASE);

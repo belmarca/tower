@@ -108,6 +108,30 @@
 ;; Evaluation order: from the left, each once
 (check (let* ((l '()) (note (lambda (x) (set! l (cons x l)) x))) (+ (note 1) (* (note 2) (note 3)) (note 1/2)) (reverse l)) '(1 2 3 1/2))
 
+;; Direct functions (docs/DIRECT.md) stop where a number leaves the fixnums, in the middle of a recursion, and
+;; segments go on. The leaves decide how deep that is, and in which of the calls.
+(define (leaves n x) (if (< n 2) x (+ (leaves (- n 1) x) (leaves (- n 2) x))))
+(define (product a b) (if (= a b) a (let ((m (quotient (+ a b) 2))) (* (product a m) (product (+ m 1) b)))))
+(define visits 0)
+(define (visit! n x)
+  (if (= n 0) x (let ((m (- n 1))) (set! visits (+ visits 1)) (- (visit! m x) (- (visit! m x))))))
+(define (loops n x) (if (= n 0) x (let loop ((i 0) (sum 0)) (if (= i 3) sum (loop (+ i 1) (+ sum (loops (- n 1) x)))))))
+(define (listed n x) (if (= n 0) (list x) (let* ((l (listed (- n 1) x)) (r (listed (- n 1) (+ x x)))) (cons (+ (car l) (car r)) r))))
+(define numbers-to-try
+  (append (append-map (lambda (i) (list (expt 2 i) (- (expt 2 i)) (- (expt 2 i) 1))) (iota 64))
+          (list 1/3 -7/2 1.5 (expt 2. 900) (expt 10 40))))
+(define (recursions-right? x)
+  (and (= (leaves 20 0) 0)               ; fixnums only
+       (= (leaves 20 x) (* 10946 x))
+       (= (visit! 11 x) (* 2048 x))
+       (= (loops 6 x) (* 729 x))
+       (= (car (listed 8 x)) (* 6561 x))
+       (= (leaves 5.5 x) (* 8 x))))      ; not even n is a fixnum
+(check (filter (lambda (x) (not (recursions-right? x))) numbers-to-try) '())
+(check visits (* 2047 (length numbers-to-try)))         ; each effect once
+(check (map (lambda (n) (product 1 n)) (iota 60 1)) (map (lambda (n) (let loop ((i 1) (p 1)) (if (> i n) p (loop (+ i 1) (* p i))))) (iota 60 1)))
+(check (every (lambda (x) x) (parallel-map (lambda (x) (= (leaves 20 x) (* 10946 x))) numbers-to-try)) #t)
+
 ;; Properties, also with many threads at once
 (define (random-integer size)
   (let loop ((i 0) (n 0)) (if (< i size) (loop (+ i 1) (+ (* n 1073741824) (random 1073741824))) (if (= 0 (random 2)) n (- n)))))

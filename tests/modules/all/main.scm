@@ -5,6 +5,7 @@
 (use "facade.scm")
 (use "macros.scm")
 (use "prims.scm")
+(use "trees.scm")
 
 (print "main starts")
 
@@ -48,3 +49,9 @@
 (c) (c)
 (print (c) " " (thread-join (spawn (lambda () (c)))) " " (sum-of (get-count) limit))
 (print (try (lambda () (area 'no-square)) condition->string))
+
+;; Recursion here that calls a recursive procedure of another module; errors far down in there
+(define (forest n) (if (< n 1) 0 (+ (leaves (tree n)) (forest (- n 1)) (forest (- n 2)))))
+(define (mine n) (if (< n 2) n (+ (mine (- n 1)) (mine (- n 2)))))
+(print (count-leaves 10) " " (forest 8) " " (mine 20) " " (mine 10.) " " (lengths '(#(1) #(2 3) . #(4))))
+(print (try (lambda () (lengths (list (vector 1) (tree 3)))) condition->string))

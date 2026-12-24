@@ -1,10 +1,13 @@
 ;; Running out of memory is an error like others: try catches it, in any thread, again and again.
 (define (deep n) (+ 1 (deep (+ n 1))))
+(define (wide n) (+ 1 (wide (+ n 1)) (wide 0)))         ; has a direct version (docs/DIRECT.md)
+(define (tree n) (cons (tree (+ n 1)) (tree 0)))
 (define (long l) (long (cons (if (null? l) 1 (car l)) l)))
 (define (kind thunk) (try thunk condition-kind))
 (define (check what x) (print what ": " x))
 (let loop ((i 0))
   (if (< i 4) (begin (check "recursion" (kind (lambda () (deep 0)))) (loop (+ i 1)))))
+(check "tree of calls" (list (kind (lambda () (wide 0))) (kind (lambda () (tree 0)))))
 (check "list" (kind (lambda () (long '()))))
 (check "vector" (kind (lambda () (make-vector 1000000000 0))))
 ;; Large objects that do not survive are no problem.
@@ -13,6 +16,8 @@
 ;; What others hold stays intact.
 (define kept (iota 100000))
 (define t (spawn (lambda () (kind (lambda () (deep 0))))))
+(define u (spawn (lambda () (kind (lambda () (wide 0))))))
 (check "thread" (thread-join t))
+(check "thread" (thread-join u))
 (check "kept" (apply + kept))
 (deep 0)

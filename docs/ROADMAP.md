@@ -68,7 +68,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 ## 6. Quality
 - [~] Benchmarks against C (and Gambit), results in `bench/RESULTS.md`
 - [~] Fuzzing: reader (done), compiler against interpreter, GC stress (done for threads)
-- [x] README
+- [x] README, and a tutorial whose examples are run by a test (docs/TUTORIAL.md)
 - [x] How to add a back end: BACKENDS.md
 - [x] A checker for the IR (src/ir-check.scm), always on
 
@@ -79,7 +79,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [~] All schedules of a threaded program, up to a number of switches; replay, and step backwards
       (branch replay). It has found three bugs in `thread-interrupt!` that no stress test showed
 - [~] Types of fields and parameters over a whole program (branch field-types: done, to be decided)
-- [~] Cheaper calls and returns: `fib` takes 5 times as long as in C (branch calls)
+- [x] Cheaper calls and returns: direct functions (docs/DIRECT.md): `fib` takes 1.9 times as long as in C instead of 4.4
+- [ ] Direct functions that call closures, and those with flonums in C doubles (DIRECT.md, "Open")
 - [~] Exact integers without limit in the core language (branch numbers)
 - [~] High-level assembly embedded in the language (`define-asm` with macros)
 
@@ -90,7 +91,8 @@ Nothing waits for these; each says what is the case until you decide.
 1. **Types of record fields over the whole program** (branch `field-types`, 199 lines, tested before modules came): nbody takes
    39% less time, ack 18%, the other 14 programs the same. Not merged. I would leave it out unless records with
    floating-point numbers matter to you.
-2. **Exact integers without limit** (branch `numbers`): in the core language, or only in R7RS? Now: `fixnum overflow` is an error.
+2. **Exact integers without limit** (branch `numbers`) will be a choice for each file, `(exact-numbers)`, and always there in R7RS. As
+   the default, programs with floating-point numbers would take 2 to 5 times as long, and executables would double. Agreed?
 3. **`tower -s` by default?** It compiles what has changed, in about a second instead of 7 to 12, and costs 0 to 5% of
    speed on average. Now: whole programs, `-s` on request.
 4. **`.tower/` next to the sources**, or one cache for each user? Now: next to the sources, or `TOWER_CACHE`.

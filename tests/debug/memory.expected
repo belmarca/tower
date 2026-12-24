@@ -2,9 +2,11 @@ recursion: memory
 recursion: memory
 recursion: memory
 recursion: memory
+tree of calls: (memory memory)
 list: memory
 vector: memory
 garbage: 150000000
+thread: memory
 thread: memory
 kept: 4999950000
 error: out of memory

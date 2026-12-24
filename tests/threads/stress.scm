@@ -242,6 +242,49 @@
     (let ((wanted (sum (map thread-join interrupters))))
       (check "each interruption happens once" (counter-value counter) wanted))))
 
+;; Procedures with direct versions (docs/DIRECT.md) in all threads at once: time slices end, others
+;; ask for a collection and interrupt, while the calls are on the stack of C. One of them
+;; meets flonums, so all threads share its pause. `mark!' would show an effect that happens twice.
+(define (direct-fib n) (if (< n 2) n (+ (direct-fib (- n 1)) (direct-fib (- n 2)))))
+(define (direct-tree d x) (if (= d 0) x (cons (direct-tree (- d 1) x) (direct-tree (- d 1) (+ x 1)))))
+(define (tree-sum t) (if (pair? t) (+ (tree-sum (car t)) (tree-sum (cdr t))) t))
+(define (deep-sum n) (if (= n 0) 0 (+ n (deep-sum (- n 1)))))
+(define (mark! v d)
+  (let ((x (+ 1 (vector-ref v 0))) (e (- d 1)))
+    (if (= d 0)
+        (begin (vector-set! v 0 x) 1)
+        (begin (vector-set! v 0 x) (+ (mark! v e) (mark! v e))))))
+(define (deep-pairs n t) (if (= n 0) (tree-sum t) (- (deep-pairs (- n 1) (cons 1 t)) (deep-pairs 0 0) 1)))
+(define (direct-work i)
+  (let ((v (vector 0)))
+    (list (direct-fib (+ 15 (remainder i 3))) (direct-fib (if (= (remainder i 4) 0) 12. 12))
+          (tree-sum (direct-tree 11 i)) (deep-sum (* 3000 (+ 1 (remainder i 5))))
+          (mark! v 11) (vector-ref v 0) (deep-pairs 2000 i))))
+(define (work-results i)                 ; the same, computed by formulas
+  (let ((n (* 3000 (+ 1 (remainder i 5)))))
+    (list (vector-ref '#(610 987 1597) (remainder i 3)) (if (= (remainder i 4) 0) 144. 144)
+          (+ (* 2048 i) (* 11 1024)) (quotient (* n (+ n 1)) 2) 2048 4095 i)))
+(let* ((stop #f) (counter (make-counter 0)) (n (* 24 scale))
+       (workers (map (lambda (i) (spawn (lambda ()
+                       (let loop ((k 0) (wrong '()))
+                         (if (= k 8) wrong
+                             (let ((got (direct-work (+ i k))) (wanted (work-results (+ i k))))
+                               (loop (+ k 1) (if (equal? got wanted) wrong (list got 'wanted wanted)))))))))
+                     (iota n)))
+       (interrupters
+        (map (lambda (i) (spawn (lambda ()
+               (let loop ((l workers) (done 0))
+                 (cond (stop done)
+                       ((null? l) (thread-yield) (loop workers done))
+                       (else (loop (cdr l) (if (thread-interrupt! (car l) (lambda () (direct-fib 5) (count! counter)))
+                                               (+ done 1) done))))))))
+             (iota 2)))
+       (wrong (filter pair? (map thread-join workers))))
+  (set! stop #t)
+  (check "direct functions" (if (null? wrong) '() (car wrong)) '())
+  (let ((wanted (sum (map thread-join interrupters))))
+    (check "direct functions: each interruption happens once" (counter-value counter) wanted)))
+
 ;; A deadlock is an error of the main thread, which can go on. (A timer that
 ;; is no longer needed does not hide it.)
 (let ((c (new-channel 1)))

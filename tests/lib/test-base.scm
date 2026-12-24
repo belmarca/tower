@@ -133,6 +133,8 @@
 (check (map (lambda (s) (string-split s #\,)) '("" "a" "a,,b" ",")) '(("") ("a") ("a" "" "b") ("" "")))
 (check (list (string-index "hello" #\l) (string-index "hello" #\l 3) (string-index "hello" #\l 4) (string-index "" #\a)) '(2 3 #f #f))
 (check (map (lambda (x) (string-search "hello" x)) '("l" "llo" "" "hello" "hellos" "x")) '(2 2 0 0 #f #f))
+(check (map (lambda (start) (string-search "hello" "l" start)) '(0 3 4 5)) '(2 3 #f #f))
+(check (map string-trim '("" " " " a b\t\n" "a" "\r\na")) '("" "" "a b" "a" "a"))
 (check (map (lambda (x) (string-prefix? x "hello")) '("" "he" "hello" "hellos" "el")) '(#t #t #t #f #f))
 (check (map (lambda (x) (string-suffix? x "hello")) '("" "lo" "hello" "shello" "el")) '(#t #t #t #f #f))
 (check (map (lambda (p) (string<? (car p) (cadr p))) '(("a" "b") ("b" "a") ("a" "a") ("a" "ab") ("ab" "a") ("" "a") ("" "")))

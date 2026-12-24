@@ -183,4 +183,9 @@
 (check (string->number "123456789012345678901234567890") => 123456789012345678901234567890)
 (check 1e2 => 100.0)
 (check #x10 => 16)
+;; Overflow in the middle of a recursion that branches
+(define (leaves n x) (if (< n 2) x (+ (leaves (- n 1) x) (leaves (- n 2) x))))
+(define (try-leaves k) (let ((x (expt 2 k))) (list (= (leaves 20 0) 0) (= (leaves 20 x) (* 10946 x)) (= (leaves 20 (- 1 x)) (* 10946 (- 1 x))))))
+(let loop ((k 40)) (if (< k 64) (begin (check (try-leaves k) => '(#t #t #t)) (loop (+ k 1)))))
+(check (map (lambda (x) (= (leaves 20 x) (* 10946 x))) '(1/3 1.5)) => '(#t #t))
 (finish)

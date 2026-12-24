@@ -96,9 +96,9 @@ instead of overflow: see NUMBERS.md.
 
 n-ary use: `(+ a b c)`, `(- a)`, `(< a b c)`, `(bitwise-or a b c)`, etc. are
 accepted *in operator position*; the expander rewrites them to nested binary
-operations. The seed must accept them too. As first-class values `+ - * = <
-> <= >=` are variadic procedures (defined in the library as `(define (+ . xs)
-...)`-style wrappers by the compiler, natively in the seed).
+operations. The seed must accept them too. As first-class values `+ - * = < > <= >=`
+are variadic procedures (the compiler adds wrappers like `(define (+ . xs)
+...)` to the library, in the seed they are native).
 
 **Runtime procedures** (level B: in C in the seed, in the low-level dialect in
 the compiled system):
