@@ -1,0 +1,305 @@
+/*
+** word.h - how values are laid out in memory
+** ==========================================
+**
+** Every value is one 64-bit word. There are no C structs: all layout is
+** decided here, by the macros below. (The prose version is docs/VALUES.md.)
+**
+** Heap objects start at addresses that are multiples of 8, so the low 3 bits
+** of a pointer to one are always 000. We store a type tag in those free bits:
+**
+**      63                                            3 2   0
+**     +-----------------------------------------------+-----+
+**     |                   payload                     | tag |
+**     +-----------------------------------------------+-----+
+**
+**     tag   meaning     payload
+**     000   fixnum      signed 61-bit integer
+**     001   pair        address of 2 words: [car][cdr]
+**     010   object      address of a header word, followed by fields
+**     011   flonum      \
+**     110   flonum       > a double, rotated so that its exponent is the tag
+**     111   flonum      /
+**     100   code        a code address: closure entry or return address
+**     101   constant    (), #f, #t, characters, object headers...
+**
+** This file only describes; it never allocates and has no state. It is shared
+** by the seed interpreter and by the output of the C back end.
+**
+** Conventions: `w` is always a tagged word, `p` a raw address, `n` and `i` C
+** integers. Macros evaluate their arguments once, except the type predicates
+** marked (*), which must be given a variable, not an expression.
+*/
+#ifndef WORD_H
+#define WORD_H
+
+#include <stdint.h>
+#include <string.h>
+
+typedef uint64_t word;    /* any value, or raw bits      */
+typedef int64_t  sword;   /* the same bits, read as signed */
+
+_Static_assert(sizeof(void *) == 8, "word.h: a pointer must fit exactly in a word");
+_Static_assert(sizeof(double) == 8, "word.h: doubles must be IEEE binary64");
+
+
+/* ---- Tags ------------------------------------------------------------- */
+
+#define TAG_BITS      3
+#define TAG_MASK      ((word)7)                /* ...00111 */
+
+#define TAG_FIXNUM    ((word)0)
+#define TAG_PAIR      ((word)1)
+#define TAG_OBJECT    ((word)2)
+#define TAG_CODE      ((word)4)
+#define TAG_CONSTANT  ((word)5)
+                                               /* 3, 6 and 7: see Flonums */
+
+#define TAG_OF(w)       ((word)(w) & TAG_MASK)      /* keep only the low 3 bits */
+#define HAS_TAG(w, tag) (TAG_OF(w) == (tag))
+
+
+/* ---- Shifted values: payload is a number, stored above the tag --------- */
+
+/* Make room for the tag, then fill it in:   n  ->  nnn...n ttt */
+#define SHIFT_IN(n, tag)  (((word)(n) << TAG_BITS) | (tag))
+
+/* Drop the tag. Signed shift, so negative numbers stay negative. */
+#define SHIFT_OUT(w)      ((sword)(w) >> TAG_BITS)
+
+
+/* ---- Pointers: payload is an address, nothing is shifted --------------- */
+
+/* The low bits of p are 000, so adding the tag just fills them in. */
+#define TAG_PTR(p, tag)    ((word)(uintptr_t)(p) + (tag))
+
+/* Subtract the tag (rather than masking) because we already know which one
+** it is. The C compiler folds it into the load:  car = [reg - 1]. */
+#define UNTAG_PTR(w, tag)  ((word *)(uintptr_t)((w) - (tag)))
+
+/* Word number i of the object that w points to. Can be read or assigned. */
+#define FIELD(w, tag, i)   (UNTAG_PTR(w, tag)[i])
+
+
+/* ---- Fixnums ----------------------------------------------------------- */
+
+#define FIX(n)        SHIFT_IN(n, TAG_FIXNUM)  /* C integer -> value */
+#define UNFIX(w)      SHIFT_OUT(w)             /* value -> C integer */
+#define IS_FIXNUM(w)  HAS_TAG(w, TAG_FIXNUM)
+
+#define FIX_MAX       (((sword)1 << 60) - 1)
+#define FIX_MIN       (-FIX_MAX - 1)
+
+/*
+** The tag of fixnums is 000, so most arithmetic needs no untagging:
+**
+**     FIX(a) + FIX(b) == FIX(a + b)        FIX(a) < FIX(b)  iff  a < b
+**
+** and the 64-bit overflow flag is exactly the 61-bit overflow we must detect.
+** Each of these stores its result in *r, and is true if it did not fit.
+*/
+#define FIX_ADD_OVERFLOWS(a, b, r)  __builtin_add_overflow((sword)(a), (sword)(b), (sword *)(r))
+#define FIX_SUB_OVERFLOWS(a, b, r)  __builtin_sub_overflow((sword)(a), (sword)(b), (sword *)(r))
+#define FIX_MUL_OVERFLOWS(a, b, r)  __builtin_mul_overflow(UNFIX(a), (sword)(b), (sword *)(r))
+
+/* An address that is a multiple of 8 *is* a fixnum, counting in words. */
+#define ADDRESS(p)      ((word)(uintptr_t)(p))
+#define AT_ADDRESS(w)   ((word *)(uintptr_t)(w))
+
+
+/* ---- Constants: tag 101 ------------------------------------------------ */
+
+/*
+** The low byte tells constants apart. Its top 5 bits count upwards:
+**
+**     0000 0101  0x05  #f              0101 0101  0x55  unbound
+**     0001 0101  0x15  #t              0110 0101  0x65  moved
+**     0010 0101  0x25  ()              1000 0101  0x85  character
+**     0011 0101  0x35  void            0000 1101  0x0D  object header
+**     0100 0101  0x45  eof
+*/
+#define FALSE    ((word)0x05)
+#define TRUE     ((word)0x15)
+#define NIL      ((word)0x25)
+#define VOID     ((word)0x35)
+#define EOFVAL   ((word)0x45)    /* not EOF: stdio.h has that name */
+#define UNBOUND  ((word)0x55)    /* in a global with no value yet  */
+#define MOVED    ((word)0x65)    /* GC only: "a forwarding address follows" */
+
+#define LOW_BYTE(w)  ((word)(w) & 0xFF)
+#define BOOL(c)      ((c) ? TRUE : FALSE)      /* C condition -> value */
+
+/* Characters: the code point sits above the low byte. */
+#define CHAR_BYTE      ((word)0x85)
+#define MAKE_CHAR(n)   (((word)(n) << 8) | CHAR_BYTE)
+#define CHAR_CODE(w)   ((sword)((word)(w) >> 8))
+#define IS_CHAR(w)     (LOW_BYTE(w) == CHAR_BYTE)
+#define CHAR_MAX_CODE  0x10FFFF
+
+
+/* ---- Pairs:  [car][cdr], no header ------------------------------------- */
+
+#define PAIR_WORDS   2
+#define IS_PAIR(w)   HAS_TAG(w, TAG_PAIR)
+#define CAR(w)       FIELD(w, TAG_PAIR, 0)
+#define CDR(w)       FIELD(w, TAG_PAIR, 1)
+
+
+/* ---- Objects:  [header][field 1][field 2]... --------------------------- */
+
+/*
+** The header says what kind of object this is, and how much follows:
+**
+**      63                          16 15       8 7        0
+**     +------------------------------+----------+----------+
+**     |            count             |   kind   |   0x0D   |
+**     +------------------------------+----------+----------+
+**
+** `count` is a number of words, except for strings: a number of bytes.
+** A header is itself a constant (tag 101), distinct from any value a program
+** can hold, so the heap can be walked from object to object: a word that is a
+** header starts an object, any other word starts a pair.
+*/
+#define HEADER_BYTE       ((word)0x0D)
+#define HEADER(kind, n)   (((word)(n) << 16) | ((word)(kind) << 8) | HEADER_BYTE)
+
+#define IS_HEADER(w)      (LOW_BYTE(w) == HEADER_BYTE)
+#define HEADER_KIND(h)    (((word)(h) >> 8) & 0xFF)
+#define HEADER_COUNT(h)   ((word)(h) >> 16)
+
+/*
+** The same count as a tagged fixnum, in one shift: since kinds are < 32, the
+** three bits that land in the tag are the zeros on top of the kind.
+*/
+#define HEADER_COUNT_FIX(h)  ((word)(h) >> 13)
+
+/* Kinds. From KIND_RAW on, fields are raw bits: the GC must not look inside. */
+#define KIND_CLOSURE       1    /* [code][free variable]...    */
+#define KIND_VECTOR        2    /* [element]...                */
+#define KIND_RECORD        3    /* [type descriptor][field]... */
+#define KIND_SYMBOL        4    /* [value][name][hash]         */
+#define KIND_CONTINUATION  5    /* [saved stack word]...       */
+#define KIND_CELL          6    /* [value]                     */
+#define KIND_RAW          16
+#define KIND_STRING       16    /* bytes, padded to a word     */
+#define KIND_FLONUM       17    /* one raw double              */
+
+/* Field 0 is the header, so the fields proper are numbered from 1. */
+#define OBJECT_FIELD(w, i)  FIELD(w, TAG_OBJECT, i)
+#define HEADER_OF(w)        OBJECT_FIELD(w, 0)
+#define KIND_OF(w)          HEADER_KIND(HEADER_OF(w))
+#define COUNT_OF(w)         HEADER_COUNT(HEADER_OF(w))
+
+/* (*) Checks the tag first: only objects have a header to look at. */
+#define HAS_KIND(w, kind)   (HAS_TAG(w, TAG_OBJECT) && KIND_OF(w) == (kind))
+
+/* Number of whole words needed for n bytes. */
+#define BYTES_TO_WORDS(n)   (((word)(n) + 7) >> 3)
+
+/* Size in words of the object that header h introduces, header included. */
+#define OBJECT_WORDS(h) \
+    (1 + (HEADER_KIND(h) == KIND_STRING ? BYTES_TO_WORDS(HEADER_COUNT(h)) : HEADER_COUNT(h)))
+
+#define IS_CLOSURE(w)       HAS_KIND(w, KIND_CLOSURE)          /* (*) */
+#define CLOSURE_CODE(w)     OBJECT_FIELD(w, 1)
+#define CLOSURE_VAR(w, i)   OBJECT_FIELD(w, 2 + (i))           /* i from 0 */
+
+#define IS_VECTOR(w)        HAS_KIND(w, KIND_VECTOR)           /* (*) */
+#define VECTOR_REF(w, i)    OBJECT_FIELD(w, 1 + (i))           /* i from 0 */
+
+#define IS_RECORD(w)        HAS_KIND(w, KIND_RECORD)           /* (*) */
+#define RECORD_TYPE(w)      OBJECT_FIELD(w, 1)
+#define RECORD_REF(w, i)    OBJECT_FIELD(w, 1 + (i))           /* i = 0 is the type */
+
+#define IS_SYMBOL(w)        HAS_KIND(w, KIND_SYMBOL)           /* (*) */
+#define SYMBOL_FIELDS       3
+#define SYMBOL_VALUE(w)     OBJECT_FIELD(w, 1)                 /* the global of that name */
+#define SYMBOL_NAME(w)      OBJECT_FIELD(w, 2)                 /* a string */
+#define SYMBOL_HASH(w)      OBJECT_FIELD(w, 3)                 /* a fixnum */
+
+#define IS_CONTINUATION(w)  HAS_KIND(w, KIND_CONTINUATION)     /* (*) */
+#define IS_CELL(w)          HAS_KIND(w, KIND_CELL)             /* (*) */
+#define CELL_VALUE(w)       OBJECT_FIELD(w, 1)
+
+/* Strings are bytes: no terminator, and the padding is zeroed on allocation. */
+#define IS_STRING(w)        HAS_KIND(w, KIND_STRING)           /* (*) */
+#define STRING_BYTES(w)     ((unsigned char *)&OBJECT_FIELD(w, 1))
+#define STRING_LENGTH(w)    COUNT_OF(w)
+
+
+/* ---- Bounds checks ------------------------------------------------------ */
+
+/*
+** Is the tagged word i a valid index for the object w? One comparison answers
+** three questions. As an unsigned number, a negative fixnum is huge. And with
+** the count as a tagged fixnum, `i < count` compares all 64 bits, so the only
+** thing left to check is the tag of i.
+*/
+#define INDEX_OK(w, i)  (IS_FIXNUM(i) && (word)(i) < HEADER_COUNT_FIX(HEADER_OF(w)))    /* (*) */
+
+
+/* ---- Flonums: "float self-tagging" --------------------------------------- */
+
+/*
+** After Melancon, Serrano and Feeley, "Float Self-Tagging" (2025).
+**
+** A double is [sign 1][exponent 11][mantissa 52]. The top 3 bits of the
+** exponent of nearly every double met in practice are 011 (magnitudes just
+** below 2), 100 (2 and above) or 000 (zero). Adding 3 to those three bits
+** gives 110, 111 and 011: three tags nobody else uses. Rotating the word left
+** by 4 brings them (and the sign, just above) down to where tags live:
+**
+**      63  62    60 59                     0
+**     +---+--------+------------------------+
+**     | s |  eee   |      everything else   |      the bits of the double
+**     +---+--------+------------------------+
+**                                                  + (3 << 60), rotate by 4
+**      63                       4   3  2   0
+**     +--------------------------+---+-----+
+**     |      everything else     | s | tag |       the tagged word
+**     +--------------------------+---+-----+
+**
+** So 0.0 and magnitudes from 2^-255 to 2^257 cost no memory at all. The rest
+** (infinities, NaN, the very large and some of the very small) is boxed: kind 17.
+*/
+#define FLONUM_BIAS    ((word)3 << 60)
+#define FLONUM_ROTATE  4
+
+/* Bit t is set if t is a flonum tag (3, 6 or 7), repeated so that the low 5
+** bits of w can be used directly as a shift count: that is what `bt` does. */
+#define FLONUM_TAGS    ((uint32_t)0xC8C8C8C8)
+#define IS_FLONUM_WORD(w)  ((FLONUM_TAGS >> ((w) & 31)) & 1)
+#define IS_FLONUM_BOX(w)   HAS_KIND(w, KIND_FLONUM)                   /* (*) */
+#define IS_FLONUM(w)       (IS_FLONUM_WORD(w) || IS_FLONUM_BOX(w))    /* (*) */
+#define FLONUM_BOX_BITS(w) OBJECT_FIELD(w, 1)
+
+#define FLONUM_WORDS   2        /* header, bits: the size of a box */
+
+#define ROTATE_LEFT(x, n)   (((x) << (n)) | ((x) >> (64 - (n))))
+#define ROTATE_RIGHT(x, n)  (((x) >> (n)) | ((x) << (64 - (n))))
+
+/* Reinterpreting a double as bits is the one thing a macro cannot do well.
+** memcpy is the portable way to say it; it compiles to a single `movq`. */
+static inline word   double_to_bits(double d) { word b;   memcpy(&b, &d, 8); return b; }
+static inline double bits_to_double(word b)   { double d; memcpy(&d, &b, 8); return d; }
+
+/* If IS_FLONUM_WORD of the result is false, this double needs a box. */
+static inline word flonum_encode(double d)
+{
+    word b = double_to_bits(d) + FLONUM_BIAS;
+    return ROTATE_LEFT(b, FLONUM_ROTATE);
+}
+
+/* The double in a self-tagged word. */
+static inline double flonum_decode(word w)
+{
+    return bits_to_double(ROTATE_RIGHT(w, FLONUM_ROTATE) - FLONUM_BIAS);
+}
+
+/* The double in any flonum. */
+static inline double flonum_value(word w)
+{
+    return IS_FLONUM_WORD(w) ? flonum_decode(w) : bits_to_double(FLONUM_BOX_BITS(w));
+}
+
+#endif
