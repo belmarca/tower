@@ -32,6 +32,9 @@ timeout 60 bin/tower profile tests/debug/profile.scm 2>&1 | awk '/%/ { if ($1 + 
 check profile
 timeout 20 build/tower-compiler --repl < tests/debug/repl.in > "$tmp/repl" 2>&1
 check repl
+# The variables of interpreted procedures, wherever the error is; tail calls stay proper
+timeout 60 build/tower-compiler --repl < tests/debug/evaluated.in > "$tmp/evaluated" 2>&1
+check evaluated
 # Deadlocks, threads that are interrupted, errors one cannot return to
 timeout 20 build/tower-compiler --repl < tests/debug/waiting.in > "$tmp/waiting" 2>&1; echo "status $?" >> "$tmp/waiting"
 check waiting

@@ -183,7 +183,10 @@ byte up to `ff`, and from `100` on the UTF-8 encoding of a character.
 ## Evaluator
 
 `(eval-core x)`: the value of a core language expression, as produced by `src/expand.scm`. Local variables are records,
-one for each binding. Procedures made by it are ordinary procedures, with proper tail calls.
+one for each binding. Procedures made by it are ordinary procedures, with proper tail calls. Backtraces show all their variables, also
+those of `let`, internal definitions, and the procedures around them. When a procedure of the library was called in tail
+position, the caller is shown too (only the last one, if there were several such calls in a row: this takes no more
+space than one).
 
 ## Threads
 

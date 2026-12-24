@@ -13,11 +13,14 @@
 ;;; ---------------------------------------------------------------- Procedures
 
 (define (%description f)                ; or #f
-  (let ((parts (%closure-parts f)))
-    (let ((e (%evaluated-part parts)))
-      (cond (e (evaluated-info e))
-            ((vector? (vector-ref parts 0)) (vector-ref parts 0))
-            (else #f)))))
+  (let* ((parts (%closure-parts f)) (evaluated (and %evaluator ((car %evaluator) parts))))
+    (cond (evaluated (car evaluated))
+          ((vector? (vector-ref parts 0)) (vector-ref parts 0))
+          (else #f))))
+
+;; Procedures and frames made by `eval-core' look like the evaluator's own. It sets
+;; this when it is used, to a pair of procedures that know better: see eval.scm.
+(define %evaluator #f)
 
 (define (%part f i) (let ((d (%description f))) (if d (vector-ref d i) #f)))
 
@@ -35,21 +38,10 @@
 
 ;; The variables f has captured, with their values: ((name . value) ...)
 (define (procedure-captured f)
-  (let* ((parts (%closure-parts f)) (info (vector-ref parts 0)) (e (%evaluated-part parts)))
-    (cond (e '())
-          ((vector? info)
-           (let loop ((names (vector-ref info 2)) (i 1))
-             (if (null? names) '()
-                 (cons (cons (car names) (vector-ref parts i)) (loop (cdr names) (+ i 1))))))
+  (let* ((parts (%closure-parts f)) (info (vector-ref parts 0)) (evaluated (and %evaluator ((car %evaluator) parts))))
+    (cond (evaluated (cdr evaluated))
+          ((vector? info) (map cons (vector-ref info 2) (cdr (vector->list parts))))
           (else '()))))
-
-;; Among the parts of a closure or the variables of a frame, the one that eval
-;; left to be found here, if any.
-(define (%evaluated-part parts)
-  (let loop ((i 1))
-    (cond ((>= i (vector-length parts)) #f)
-          ((evaluated? (vector-ref parts i)) (vector-ref parts i))
-          (else (loop (+ i 1))))))
 
 ;;; ---------------------------------------------------------------- Stacks
 
@@ -65,49 +57,21 @@
     (if (eq? (vector-ref parts 0) 'continuation) (%frames-of (vector-ref parts 1)) '())))
 
 (define (%frames-of k)                  ; k: the object with the stack
-  (define (frames k i previous)         ; previous: environment of the last interpreted frame
-    (let ((f (%stack-frame k i)))
+  (define (frames k i call)             ; call: what the evaluator said about the frame before, if it was his
+    (let* ((f (%stack-frame k i)) (info (and f (vector-ref f 0))) (seen (and info %evaluator ((cdr %evaluator) f call))))
       (cond ((not f) '())
-            ((eq? (vector-ref f 1) #t) (frames (vector-ref f 3) (vector-ref f 4) previous))
-            ((not (vector-ref f 0)) (frames k (vector-ref f 2) previous))
-            ((%frame-environment f)
-             ;; The interpreter has several frames for one of the program.
-             => (lambda (e)
-                  (let ((rest (frames k (vector-ref f 2) e)))
-                    (if (eq? e previous) rest
-                        (cons (make-frame (evaluated-info (car e)) (%evaluated-variables e f)) rest)))))
-            ((%interpreter? (vector-ref f 0)) (frames k (vector-ref f 2) previous))
+            ((eq? (vector-ref f 1) #t) (frames (vector-ref f 3) (vector-ref f 4) call))
+            ((pair? seen) (cons (cdr seen) (frames k (vector-ref f 2) (car seen))))
+            ((or seen (not info)) (frames k (vector-ref f 2) call))
+            ((procedure? info)          ; was called with a wrong number of arguments
+             (cons (make-frame (or (%description info) (vector #f '() '() #f #f)) '()) (frames k (vector-ref f 2) #f)))
             (else
-             (cons (make-frame (vector-ref f 0)
-                               (let loop ((names (vector-ref f 1)) (i 3))
-                                 (if (null? names) '()
-                                     (cons (cons (car names) (vector-ref f i)) (loop (cdr names) (+ i 1))))))
-                   (frames k (vector-ref f 2) #f))))))
+             (cons (make-frame info (%saved-variables f)) (frames k (vector-ref f 2) #f))))))
   (frames k 0 #f))
 
-(define (%interpreter? info)
-  (let ((position (vector-ref info 3))) (if position (string-prefix? "lib/eval.scm" position) #f)))
-
-;; If f is a frame of the interpreter, the part of its environment that starts
-;; with the description of the procedure being interpreted.
-(define (%frame-environment f)
-  (if (%interpreter? (vector-ref f 0))
-      (let loop ((i 3))
-        (if (< i (vector-length f)) (or (%find-evaluated (vector-ref f i)) (loop (+ i 1))) #f))
-      #f))
-(define (%find-evaluated e)
-  (cond ((not (pair? e)) #f) ((evaluated? (car e)) e) (else (%find-evaluated (cdr e)))))
-
-;; The parameters are the values just before the description.
-(define (%evaluated-variables e f)
-  (let ((names (%parameter-names (vector-ref (evaluated-info (car e)) 1))))
-    (let loop ((i 3))
-      (let ((env (vector-ref f i)))
-        (if (and (pair? env) (eq? (%find-evaluated env) e))
-            (let ((n (- (length env) (length e) (length names))))
-              (if (< n 0) '() (map cons names (reverse (list-head (list-tail env n) (length names))))))
-            (loop (+ i 1)))))))
-(define (%parameter-names p) (cond ((pair? p) (cons (car p) (%parameter-names (cdr p)))) ((null? p) '()) (else (list p))))
+(define (%saved-variables f)            ; of what %stack-frame returns
+  (let loop ((names (vector-ref f 1)) (i 3))
+    (if (null? names) '() (cons (cons (car names) (vector-ref f i)) (loop (cdr names) (+ i 1))))))
 
 ;;; ---------------------------------------------------------------- Showing
 
@@ -119,11 +83,15 @@
 (define (%show-frame i f port)
   (write-string (string-append "  " (number->string i) " in " (symbol->string (or (frame-name f) 'lambda))) port)
   (if (frame-position f) (write-string (string-append " (" (frame-position f) ")") port))
-  (let loop ((l (frame-variables f)) (separator ": "))
+  (let loop ((l (filter %worth-showing? (frame-variables f))) (separator ": "))
     (if (pair? l)
         (begin (write-string (string-append separator (symbol->string (caar l)) " = " (%brief (cdar l) 60)) port)
                (loop (cdr l) ", "))))
   (newline port))
+
+;; Not a local procedure under its own name, nor what has no value yet.
+(define (%worth-showing? v)
+  (not (or (eq? (cdr v) (void)) (and (procedure? (cdr v)) (eq? (procedure-name (cdr v)) (car v))))))
 
 (define (show-frames frames port)
   (let loop ((l frames) (i 0))

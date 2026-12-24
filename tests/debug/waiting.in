@@ -9,6 +9,5 @@
 ,go
 (+ 1 2)
 (define t (spawn (lambda () (sleep 1000))))
-(thread-raise! t "enough")
-(try (lambda () (thread-join t)) (lambda (x) (list 'ended x)))
+(begin (thread-raise! t "enough") (try (lambda () (thread-join t)) (lambda (x) (list 'ended x))))
 (thread-interrupt! t (lambda () 1))

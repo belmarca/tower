@@ -146,7 +146,7 @@
         (let* ((distinct (remove-shadowed variables)) (vars (map (lambda (v) (new-var (car v))) distinct))
                (body (expand x (map (lambda (v var) (cons (car v) var)) distinct vars))))
           (load-host-code!)
-          (apply (eval-core (list 'lambda #f vars #f body #f)) (map cdr distinct))))))
+          (eval-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) body))))))
 (define (remove-shadowed l)
   (cond ((null? l) '()) (else (cons (car l) (remove-shadowed (filter (lambda (v) (not (eq? (car v) (caar l)))) (cdr l)))))))
 

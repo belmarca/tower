@@ -221,6 +221,26 @@ SEGMENT(rt_underflow)
     RETURN(a1);
 }
 
+/* What NOTE_CALLER leaves. */
+SEGMENT(rt_note)
+{
+    POP_FRAME(1);
+    RETURN(a1);
+}
+
+/* On top of the stack is an underflow frame. If it leads to a note, skip that; if it
+** leads to another underflow frame, which is so when a note was skipped before,
+** take its place. So a loop that captures its stack each time does not make a chain. */
+word *rt_drop_note(word *sp)
+{
+    for (;;) {
+        word *there = STACK_IMAGE(SAVED(1)) + UNFIX(SAVED(2));
+        if (there[0] == CODE(rt_note)) SAVED(2) += FIX(2);
+        else if (there[0] == CODE(rt_underflow)) SAVED(1) = there[1], SAVED(2) = there[2];
+        else return sp;
+    }
+}
+
 /* Turn the stack into a continuation. This takes five words: any space test
 ** done since the last allocation was enough. */
 word capture(struct processor *P)

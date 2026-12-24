@@ -1,0 +1,45 @@
+(define (f name) (list name (car 1)))
+(f 'x)
+,f 0
+name
+,q
+(define (last-is-library l) (length l))
+(last-is-library '(1 . 2))
+,f 1
+l
+,q
+(define (sum-up l) (let* ((n (length l)) (m (+ n 1))) (define (up i) (if (= i m) (vector-ref l i) (up (+ i 1)))) (up 0)))
+(sum-up '(1 2))
+(list i m n l)
+,q
+(define (two a b) a)
+(define (call-two x) (two x))
+(call-two 4)
+,q
+(define (each l) (for-each (lambda (x) (string-length x)) l))
+(each '("a" b))
+,q
+(define (shadow x) (let ((y (list x))) (let ((x 'inner)) (or (memq x y) (set! no-such (vector-ref y 0))))))
+(shadow 1)
+(list x y)
+,q
+(define (adder n) (lambda (x) (+ x n)))
+,d (adder 5)
+((adder 5) 'a)
+,q
+(define circular (list 1 2))
+(set-cdr! (cdr circular) circular)
+(define (hold c) (list c (car 'no)))
+(hold circular)
+,q
+(define (depth) (call/cc (lambda (k) (let loop ((k (vector-ref (%closure-parts k) 1)) (i 0) (n 0)) (let ((f (%stack-frame k i))) (cond ((not f) n) ((eq? (vector-ref f 1) #t) (loop (vector-ref f 3) (vector-ref f 4) (+ n 1))) (else (loop k (vector-ref f 2) (+ n 1)))))))))
+(define (flat?) (< (depth) 100))
+(define (loop-1 n) (if (= n 0) (flat?) (call/cc (lambda (k) (loop-1 (- n 1))))))
+(define (loop-2 n) (if (= n 0) (flat?) (apply loop-2 (list (- n 1)))))
+(define (loop-3 n) (if (= n 0) (flat?) (begin (thread-yield) (loop-2 1) (loop-3 (- n 1)))))
+(define (loop-4 n) (if (= n 0) (flat?) (try (lambda () (car n)) (lambda (c) (loop-4 (- n 1))))))
+(define (loop-5 n) (cond ((= n 0) (flat?)) ((= (remainder n 2) 0) (build-list 100) (loop-5 (- n 1))) (else (loop-1 1) (loop-5 (- n 1)))))
+(define (build-list n) (if (= n 0) '() (cons n (build-list (- n 1)))))
+(map (lambda (loop) (loop 100000)) (list loop-1 loop-2 loop-3 loop-4 loop-5))
+(define (not-flat n) (if (= n 0) (flat?) (not (not-flat (- n 1)))))
+(not-flat 1000)

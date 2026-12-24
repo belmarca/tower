@@ -31,7 +31,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Backtraces with variable values, `describe`, source and position of procedures
 - [x] REPL (`bin/tower` alone), nested levels on error, expressions in the context of any
       frame, continue with a replacement value
-- [ ] Interpreted procedures whose last operation is a primitive are missing in backtraces
+- [x] Backtraces show interpreted procedures wherever the error is, with all variables; tail calls stay proper
 - [x] The same for native programs: `tower debug prog.scm` starts the REPL when it fails
 - [x] Interrupt a running program (control-C), look at the variables of the loop it is in, go on
 - [x] A sampling profiler, `tower profile prog.scm`, with the same mechanism
