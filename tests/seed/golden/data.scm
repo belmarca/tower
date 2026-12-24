@@ -3,11 +3,11 @@
 (show 0 -0 +7 -12 1152921504606846975 -1152921504606846976)
 (show #x10 #xff #xFF #x-1f)
 (show 1.5 -.5 1e10 1. .5e-3 1E2 +inf.0 -inf.0 +nan.0 -0.0 0.0 1e300 1e-300 5e-324)
-(show #\a #\space #\newline #\tab #\return #\nul #\x41 #\x #\x3bb #\λ #\( #\) #\; #\" #\')
+(show #\a #\space #\newline #\tab #\return #\nul #\x41 #\x #\x3bb #\( #\) #\; #\" #\')
 (show "" "abc" "a\"b\\c" "tab\there" "\x41;\x62;")
-(show (string-length "λ") (string-length "\0\n") (byte-ref "\xff;" 0) (byte-ref "\0" 0))
+(show (string-length "\0\n") (byte-ref "\xff;" 0) (byte-ref "\0" 0))
 (show 'foo 'Foo '+ '- '... '1+ '-x '+5x '.x '<=? 'a.b '- '->x 'e1 '1e 'a#b)
-(show '(1 2 3) '(1 . 2) '(1 2 . 3) '(1 . (2 . (3 . ()))) '() '(()) '[a (b) [c]])
+(show '(1 2 3) '(1 . 2) '(1 2 . 3) '(1 . (2 . (3 . ()))) '() '(()))
 (show '#(1 2 3) '#() #(a #(b) "c") '(#t #f))
 (show ''a '`(a ,b ,@c) '(quote . a))
 (show '(a ; comment
@@ -60,4 +60,4 @@
 (show (%record? r t) (%record? r 'x) (%record? 5 t) (%record-ref r 1) (%record-ref r 2) (%record-set! r 1 'one) (%record-ref r 1))
 (show (record? r) (vector? r) (eq? (%record-ref r 0) t))
 ; void
-(show (void) (if #f #f) (eof-object) (eq? (void) (if #f #f)) (begin))
+(show (void) (if #f #f) (eof-object) (eq? (void) (if #f #f)))

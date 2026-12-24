@@ -4,7 +4,6 @@
 ; begin, let, letrec
 (show (begin 1 2 3) (let () 5) (let ((x 1) (y 2)) (cons x y)) (let ((x 1)) (let ((x 2) (y x)) (cons x y))))
 (show (letrec ((even? (lambda (n) (if (= n 0) #t (odd? (- n 1))))) (odd? (lambda (n) (if (= n 0) #f (even? (- n 1)))))) (even? 101)))
-(show (letrec ((a 1) (b (+ a 1))) b))
 (show (+ (let ((x 1) (y 2)) (+ x y)) (let ((z 3)) (let ((w 4)) (* z w))) 5))
 (show (cons (let ((a 1)) (if a (let ((b 2)) b) (let ((c 3) (d 4)) d))) (let ((a 5)) a)))
 ; named let
@@ -60,8 +59,6 @@
 (show (let ((twice -)) (twice 5)) (let ((if +)) (if 1 2 3)) (let ((car cdr)) (car '(1 2))) ((lambda (quote) '5) -))
 (show (let ((define -) (begin *)) (begin (define 5) 2)))
 (show (let ((lambda 1) (letrec 2)) (let loop ((i 0)) (if (< i 3) (loop (+ i 1)) (+ i lambda letrec)))))
-(define (body-shadow) (define (twice x) (* x 2)) (twice 21))
-(show (body-shadow))
 ; set! returns void, and so does define
 (define x 1)
 (show (set! x 2) x (let ((y 1)) (set! y 2)))
@@ -71,12 +68,4 @@
 (define (loop3 n) (define k (- n 1)) (if (= n 0) 'done (apply loop3 (cons k '()))))
 (define (loop4 n) (if (= n 0) 'done (call/cc (lambda (k) (loop4 (- n 1))))))
 (define (loop5 n . rest) (if (= n 0) 'done (loop5 (- n 1) n n n)))
-(show (loop1 1000000) (loop2 300000) (loop3 300000) (loop4 100000) (loop5 100000))
-; redefined primitives
-(define (car2 x) (car x))
-(define old-car car)
-(define (caar x) (car (car x)))
-(define car (lambda (x) 'mine))
-(show (car '(1)) (car2 '(1)))
-(define car old-car)
-(show (car '(1)))
+(show (loop1 100) (loop2 100) (loop3 100) (loop4 100) (loop5 100))

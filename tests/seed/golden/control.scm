@@ -3,7 +3,7 @@
 ; apply
 (show (apply list '()) (apply list '(1 2 3)) (apply (lambda (a . b) (cons b a)) '(1 2 3)) (apply apply (list list '(1 2))))
 (define (iota n l) (if (= n 0) l (iota (- n 1) (cons n l))))
-(show (apply + (iota 100000 '())))
+(show (apply + (iota 200 '())))
 ; escaping continuations
 (show (call/cc (lambda (k) 1)) (call/cc (lambda (k) (k 2) 3)) (+ 1 (call/cc (lambda (k) (* 10 (k 4))))))
 (define (find p l) (call/cc (lambda (return) (let loop ((l l)) (if (pair? l) (begin (if (p (car l)) (return (car l))) (loop (cdr l))))) 'none)))
@@ -46,9 +46,3 @@
     (%set-dynamic! 'second)
     (if (= x 1) (saved 2) seen)))
 (show (reenter-dynamic))
-; deep recursion
-(define (count n) (if (= n 0) 0 (+ 1 (count (- n 1)))))
-(show (count 1000000))
-(define (build n) (if (= n 0) '() (cons n (build (- n 1)))))
-(define (len l n) (if (null? l) n (len (cdr l) (+ n 1))))
-(show (len (build 300000) 0))

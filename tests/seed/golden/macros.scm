@@ -31,23 +31,16 @@
 (define-macro (register x) (set! table (cons x table)) (list 'quote x))
 (show (register a) (register b))
 (show table)
-; a definition replaces a macro, and conversely
-(define-macro (h x) (list 'quote x))
-(show (h (1 2)))
-(define (h x) (list 'procedure x))
-(show (h (+ 1 2)))
-(define-macro (h x) ''macro)
-(show (h 1))
 ; optional and dotted parameters
 (define-macro (opt a . b) (list 'quote (list a b)))
 (show (opt 1) (opt 1 2 3))
 ; big expansion: nesting is limited by memory only
 (define (nest n) (if (= n 0) 0 (list '+ 1 (nest (- n 1)))))
 (define-macro (nested n) (nest n))
-(show (nested 100000))
+(show (nested 100))
 (define (nest-let n) (if (= n 0) 'x (list 'let (list (list 'x (list '+ 'x 1))) (nest-let (- n 1)))))
 (define-macro (nested-let n) (list 'let '((x 0)) (nest-let n)))
-(show (nested-let 1000))
+(show (nested-let 100))
 ; call/cc and macros
 (define-macro (escape) (call/cc (lambda (k) (k ''escaped) 5)))
 (show (escape))

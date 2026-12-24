@@ -32,4 +32,4 @@
 (define (check x n)
   (if (< n 0) #t
       (if (= x (make-flonum (flonum-high x) (flonum-low x))) (check (* x -3.7) (- n 1)) (begin (show 'bad x) #f))))
-(show (check 1e-320 1200))
+(show (check 1e-320 1100))

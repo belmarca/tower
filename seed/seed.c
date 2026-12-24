@@ -29,7 +29,8 @@
 ** to allocate first calls reserve(n), which guarantees n words, and may move
 ** everything. The rule for C code is thus: *no C variable holds a heap value
 ** across a reserve() or a run()*. Set SEED_GC_STRESS=0 in the environment to
-** collect at every reserve() and to verify that no reservation is too small.
+** collect at every reserve(), and to verify that no reservation is too small;
+** SEED_GC_STRESS=n to collect every n words or so.
 */
 #include <errno.h>
 #include <fcntl.h>
@@ -149,7 +150,7 @@ static word fn = FALSE, scope = NIL;          /* compiler state, see part 6 */
 #define MIN_ROOM ((size_t)1 << 17)            /* at least 1 MB between collections */
 
 static word *heap, *hp, *heap_end;
-static long  gc_stress = -1;                  /* if >= 0: words allowed between collections */
+static long  gc_stress = -1;                  /* testing: if >= 0, replaces MIN_ROOM */
 
 /* Move the object w points to, unless that is done already; return its new address.
 ** Anything that is not a pointer is returned as is. */
@@ -224,7 +225,7 @@ static void collect(size_t need)
 /* Guarantee that the next n words can be allocated. EVERYTHING MAY MOVE. */
 static void reserve(size_t n)
 {
-    if ((size_t)(heap_end - hp) < n || gc_stress >= 0) collect(n);
+    if ((size_t)(heap_end - hp) < n || gc_stress == 0) collect(n);
 }
 
 /* The same, keeping the C variable *x up to date. */
@@ -1108,13 +1109,22 @@ static long check_bindings(word bindings, word form)
     return n;
 }
 
-/* (a b), (a . b) or b: returns the number of parameters, without the last if dotted. */
+/* Is name among the first n elements of list? */
+static int among_first(word name, word list, long n)
+{
+    for (; n > 0; n--, list = CDR(list)) if (CAR(list) == name) return 1;
+    return 0;
+}
+
+/* (a b), (a . b) or b: returns the number of variables. */
 static long check_parameters(word params, word form)
 {
     long n = 0;
-    for (; IS_PAIR(params); params = CDR(params), n++)
-        if (!IS_SYMBOL(CAR(params))) syntax_error("bad parameter list", form);
-    if (params != NIL && !IS_SYMBOL(params)) syntax_error("bad parameter list", form);
+    for (word p = params; p != NIL; p = IS_PAIR(p) ? CDR(p) : NIL, n++) {
+        word name = IS_PAIR(p) ? CAR(p) : p;
+        if (!IS_SYMBOL(name)) syntax_error("bad parameter list", form);
+        if (among_first(name, params, n)) syntax_error("duplicate parameter", form);
+    }
     return n;
 }
 
@@ -1215,7 +1225,7 @@ static void begin_lambda(word params, word name, word form)
     long n = check_parameters(params, form);
     int slot = 0;
     push(name);
-    reserve_keeping(1 + FN_FIELDS + (n + 1) * VAR_WORDS, &params);
+    reserve_keeping(1 + FN_FIELDS + n * VAR_WORDS, &params);
     name = pop();
 
     emit2(OP_CLOSURE, 0);
@@ -1622,7 +1632,7 @@ static word run(word f, word args)
 
 #define RESERVE(n)                                                           \
     do {                                                                     \
-        if ((size_t)(heap_end - hp) < (size_t)(n) || gc_stress >= 0) {       \
+        if ((size_t)(heap_end - hp) < (size_t)(n) || gc_stress == 0) {       \
             *sp++ = acc; stack_top = sp; collect(n); acc = *--sp;            \
         }                                                                    \
     } while (0)
@@ -1648,6 +1658,7 @@ static word run(word f, word args)
     case OP_CONSTANT:   acc = constants[*pc++]; NEXT;
     case OP_GLOBAL:
         a = constants[*pc++];
+    global_ref:
         acc = SYMBOL_VALUE(a);
         if (acc == UNBOUND) TRAP_AS(constants[K_UNBOUND], a, FALSE);
         NEXT;
@@ -1825,8 +1836,8 @@ static word run(word f, word args)
             if (inverse) goto bad_arity;
             goto do_return;
         }
-        /* The neutral element of flonum addition is -0.0, not 0.0. */
-        if (n == 1 && unit == FIX(0) && IS_FLONUM(fp[0])) unit = flonum_encode(-0.0);
+        /* (- 0.) is -0., and so is (- -0. 0.), but not (- 0 0.) */
+        if (n == 1 && inverse && unit == FIX(0) && IS_FLONUM(fp[0])) unit = flonum_encode(-0.0);
         *sp++ = FIX(2);
         *sp++ = n == 1 && inverse ? unit : fp[0];
         acc = n > 1 ? fp[1] : inverse ? fp[0] : unit;
@@ -1887,12 +1898,6 @@ static word run(word f, word args)
         if (a == FIX(FIX_MIN) && b == FIX(-1)) TRAP_AS(constants[K_OVERFLOW], a, b);
         acc = FIX(UNFIX(a) / UNFIX(b));
         NEXT;
-    case OP_REMAINDER:
-        a = *--sp;
-        b = acc;
-        CHECK(BOTH_FIXNUMS(a, b) && b != FIX(0), a, b);
-        acc = FIX(UNFIX(a) % UNFIX(b));
-        NEXT;
 
 #define COMPARISON(operator)                                                 \
         a = *--sp;                                                           \
@@ -1908,42 +1913,37 @@ static word run(word f, word args)
     case OP_LE: COMPARISON(<=);
     case OP_GE: COMPARISON(>=);
 
-/* These work on the tagged words directly: the tag is 000. */
-#define ON_FIXNUMS(expression)                                               \
-        a = *--sp;                                                           \
-        b = acc;                                                             \
-        CHECK(BOTH_FIXNUMS(a, b), a, b);                                     \
-        acc = (expression);                                                  \
-        NEXT
+/*
+** Most other primitives have one of three shapes: a check, then
+**
+**     UNARY     an expression of acc
+**     BINARY    an expression of a and b
+**     UPDATE    storing acc in a place that depends on a and b
+*/
+#define UNARY(ok, result) \
+        CHECK(ok, acc, FALSE); acc = (result); NEXT
+#define BINARY(ok, result) \
+        a = *--sp; b = acc; CHECK(ok, a, b); acc = (result); NEXT
+#define UPDATE(ok, place) \
+        sp -= 2; a = sp[0]; b = sp[1]; CHECK(ok, a, b); place = acc; acc = VOID; NEXT
 
-    case OP_AND:      ON_FIXNUMS(a & b);
-    case OP_OR:       ON_FIXNUMS(a | b);
-    case OP_XOR:      ON_FIXNUMS(a ^ b);
-    case OP_WRAP_ADD: ON_FIXNUMS(a + b);
-    case OP_WRAP_SUB: ON_FIXNUMS(a - b);
-    case OP_WRAP_MUL: ON_FIXNUMS((word)UNFIX(a) * b);
+    /* These work on tagged words directly, the tag being 000. As an unsigned
+    ** number, a negative one is huge: `<=` checks both bounds. */
+    case OP_AND:       BINARY(BOTH_FIXNUMS(a, b), a & b);
+    case OP_OR:        BINARY(BOTH_FIXNUMS(a, b), a | b);
+    case OP_XOR:       BINARY(BOTH_FIXNUMS(a, b), a ^ b);
+    case OP_WRAP_ADD:  BINARY(BOTH_FIXNUMS(a, b), a + b);
+    case OP_WRAP_SUB:  BINARY(BOTH_FIXNUMS(a, b), a - b);
+    case OP_WRAP_MUL:  BINARY(BOTH_FIXNUMS(a, b), (word)UNFIX(a) * b);
+    case OP_REMAINDER: BINARY(BOTH_FIXNUMS(a, b) && b != FIX(0), FIX(UNFIX(a) % UNFIX(b)));
+    case OP_SHL:       BINARY(BOTH_FIXNUMS(a, b) && b <= FIX(60), a << UNFIX(b));
+    case OP_SHR:       BINARY(BOTH_FIXNUMS(a, b) && b <= FIX(60), FIX(UNFIX(a) >> UNFIX(b)));
 
-/* As an unsigned number, a negative count is huge. */
-#define SHIFT(expression)                                                    \
-        a = *--sp;                                                           \
-        b = acc;                                                             \
-        CHECK(BOTH_FIXNUMS(a, b) && b <= FIX(60), a, b);                     \
-        acc = (expression);                                                  \
-        NEXT
-
-    case OP_SHL: SHIFT(a << UNFIX(b));
-    case OP_SHR: SHIFT(FIX(UNFIX(a) >> UNFIX(b)));
-
-    case OP_FIX_TO_FLO:
-        CHECK(IS_FIXNUM(acc), acc, FALSE);
-        acc = flonum((double)UNFIX(acc));     /* always fits in a word */
-        NEXT;
-    case OP_FLO_TO_FIX:
-        CHECK(IS_FLONUM(acc), acc, FALSE);
-        x = trunc(flonum_value(acc));
-        CHECK(x >= (double)FIX_MIN && x < -(double)FIX_MIN, acc, FALSE);    /* false for NaN */
-        acc = FIX((sword)x);
-        NEXT;
+    case OP_FIX_TO_FLO:                       /* always fits in a word: no need to reserve */
+        UNARY(IS_FIXNUM(acc), flonum((double)UNFIX(acc)));
+    case OP_FLO_TO_FIX:                       /* the bounds are exact, and exclude NaN */
+        x = IS_FLONUM(acc) ? trunc(flonum_value(acc)) : NAN;
+        UNARY(x >= (double)FIX_MIN && x < -(double)FIX_MIN, FIX((sword)x));
     case OP_FLSQRT:
         CHECK(IS_FLONUM(acc), acc, FALSE);
         RETURN_FLONUM(sqrt(flonum_value(acc)));
@@ -1952,18 +1952,13 @@ static word run(word f, word args)
         CHECK(IS_FLONUM(acc), acc, FALSE);
         RETURN_FLONUM(floor(flonum_value(acc)));
         NEXT;
-    case OP_FLONUM_HIGH:
-        CHECK(IS_FLONUM(acc), acc, FALSE);
-        acc = FIX(double_to_bits(flonum_value(acc)) >> 32);
-        NEXT;
-    case OP_FLONUM_LOW:
-        CHECK(IS_FLONUM(acc), acc, FALSE);
-        acc = FIX(double_to_bits(flonum_value(acc)) & 0xFFFFFFFF);
-        NEXT;
+    case OP_FLONUM_HIGH: UNARY(IS_FLONUM(acc), FIX(double_to_bits(flonum_value(acc)) >> 32));
+    case OP_FLONUM_LOW:  UNARY(IS_FLONUM(acc), FIX(double_to_bits(flonum_value(acc)) & 0xFFFFFFFF));
     case OP_MAKE_FLONUM:
         a = *--sp;
-        CHECK(BOTH_FIXNUMS(a, acc) && a <= FIX(0xFFFFFFFF) && acc <= FIX(0xFFFFFFFF), a, acc);
-        RETURN_FLONUM(bits_to_double((word)UNFIX(a) << 32 | (word)UNFIX(acc)));
+        b = acc;
+        CHECK(BOTH_FIXNUMS(a, b) && a <= FIX(0xFFFFFFFF) && b <= FIX(0xFFFFFFFF), a, b);
+        RETURN_FLONUM(bits_to_double((word)UNFIX(a) << 32 | (word)UNFIX(b)));
         NEXT;
 
     /* ---- Types ---- */
@@ -1985,10 +1980,10 @@ static word run(word f, word args)
     /* ---- Pairs, vectors, records ---- */
 
     case OP_CONS:    RESERVE(PAIR_WORDS); acc = cons(sp[-1], acc); sp--; NEXT;
-    case OP_CAR:     CHECK(IS_PAIR(acc), acc, FALSE); acc = CAR(acc); NEXT;
-    case OP_CDR:     CHECK(IS_PAIR(acc), acc, FALSE); acc = CDR(acc); NEXT;
-    case OP_SET_CAR: a = *--sp; CHECK(IS_PAIR(a), a, acc); CAR(a) = acc; acc = VOID; NEXT;
-    case OP_SET_CDR: a = *--sp; CHECK(IS_PAIR(a), a, acc); CDR(a) = acc; acc = VOID; NEXT;
+    case OP_CAR:     UNARY(IS_PAIR(acc), CAR(acc));
+    case OP_CDR:     UNARY(IS_PAIR(acc), CDR(acc));
+    case OP_SET_CAR: BINARY(IS_PAIR(a), (CAR(a) = b, VOID));
+    case OP_SET_CDR: BINARY(IS_PAIR(a), (CDR(a) = b, VOID));
 
     case OP_VECTOR: case OP_RECORD:           /* the arguments are the fields */
         n = sp - fp;
@@ -2004,60 +1999,22 @@ static word run(word f, word args)
         for (long i = 0; i < UNFIX(a); i++) VECTOR_REF(b, i) = acc;
         acc = b;
         NEXT;
-    case OP_VECTOR_LENGTH:
-        CHECK(IS_VECTOR(acc), acc, FALSE);
-        acc = HEADER_COUNT_FIX(HEADER_OF(acc));
-        NEXT;
-    case OP_VECTOR_REF:
-        a = *--sp;
-        CHECK(IS_VECTOR(a) && INDEX_OK(a, acc), a, acc);
-        acc = VECTOR_REF(a, UNFIX(acc));
-        NEXT;
-    case OP_VECTOR_SET:
-        sp -= 2;
-        a = sp[0];
-        b = sp[1];
-        CHECK(IS_VECTOR(a) && INDEX_OK(a, b), a, b);
-        VECTOR_REF(a, UNFIX(b)) = acc;
-        acc = VOID;
-        NEXT;
-    case OP_RECORD_IS:
-        a = *--sp;
-        acc = BOOL(IS_RECORD(a) && RECORD_TYPE(a) == acc);
-        NEXT;
-    case OP_RECORD_REF:                       /* the language lets us skip these checks */
-        a = *--sp;
-        CHECK(IS_RECORD(a) && INDEX_OK(a, acc), a, acc);
-        acc = RECORD_REF(a, UNFIX(acc));
-        NEXT;
-    case OP_RECORD_SET:
-        sp -= 2;
-        a = sp[0];
-        b = sp[1];
-        CHECK(IS_RECORD(a) && INDEX_OK(a, b), a, b);
-        RECORD_REF(a, UNFIX(b)) = acc;
-        acc = VOID;
-        NEXT;
+    case OP_VECTOR_LENGTH: UNARY(IS_VECTOR(acc), HEADER_COUNT_FIX(HEADER_OF(acc)));
+    case OP_VECTOR_REF:    BINARY(IS_VECTOR(a) && INDEX_OK(a, b), VECTOR_REF(a, UNFIX(b)));
+    case OP_VECTOR_SET:    UPDATE(IS_VECTOR(a) && INDEX_OK(a, b), VECTOR_REF(a, UNFIX(b)));
+    case OP_RECORD_IS:     BINARY(1, BOOL(IS_RECORD(a) && RECORD_TYPE(a) == b));
+    /* The language does not require these two checks. They are cheap here. */
+    case OP_RECORD_REF:    BINARY(IS_RECORD(a) && INDEX_OK(a, b), RECORD_REF(a, UNFIX(b)));
+    case OP_RECORD_SET:    UPDATE(IS_RECORD(a) && INDEX_OK(a, b), RECORD_REF(a, UNFIX(b)));
 
     /* ---- Characters, strings, symbols ---- */
 
-    case OP_CHAR_TO_INT:
-        CHECK(IS_CHAR(acc), acc, FALSE);
-        acc = FIX(CHAR_CODE(acc));
-        NEXT;
-    case OP_INT_TO_CHAR:
-        CHECK(IS_FIXNUM(acc) && acc <= FIX(CHAR_MAX_CODE), acc, FALSE);
-        acc = MAKE_CHAR(UNFIX(acc));
-        NEXT;
-    case OP_STRING_LENGTH:
-        CHECK(IS_STRING(acc), acc, FALSE);
-        acc = HEADER_COUNT_FIX(HEADER_OF(acc));
-        NEXT;
-    case OP_BYTE_REF:
-        a = *--sp;
-        CHECK(IS_STRING(a) && INDEX_OK(a, acc), a, acc);
-        acc = FIX(STRING_BYTES(a)[UNFIX(acc)]);
-        NEXT;
+    case OP_CHAR_TO_INT:   UNARY(IS_CHAR(acc), FIX(CHAR_CODE(acc)));
+    case OP_INT_TO_CHAR:   UNARY(IS_FIXNUM(acc) && acc <= FIX(CHAR_MAX_CODE), MAKE_CHAR(UNFIX(acc)));
+    case OP_STRING_LENGTH: UNARY(IS_STRING(acc), HEADER_COUNT_FIX(HEADER_OF(acc)));
+    case OP_STRING_HASH:   UNARY(IS_STRING(acc), hash_bytes(STRING_BYTES(acc), STRING_LENGTH(acc)));
+    case OP_STRING_EQUAL:  BINARY(IS_STRING(a) && IS_STRING(b), BOOL(strings_equal(a, b)));
+    case OP_BYTE_REF:      BINARY(IS_STRING(a) && INDEX_OK(a, b), FIX(STRING_BYTES(a)[UNFIX(b)]));
     case OP_BYTE_SET:
         sp -= 2;
         a = sp[0];
@@ -2080,43 +2037,19 @@ static word run(word f, word args)
         memmove(STRING_BYTES(sp[0]) + UNFIX(sp[1]), STRING_BYTES(sp[2]) + UNFIX(sp[3]), UNFIX(acc));
         acc = VOID;
         NEXT;
-    case OP_STRING_EQUAL:
-        a = *--sp;
-        CHECK(IS_STRING(a) && IS_STRING(acc), a, acc);
-        acc = BOOL(strings_equal(a, acc));
-        NEXT;
-    case OP_STRING_HASH:
-        CHECK(IS_STRING(acc), acc, FALSE);
-        acc = hash_bytes(STRING_BYTES(acc), STRING_LENGTH(acc));
-        NEXT;
     case OP_STRING_TO_SYMBOL: case OP_MAKE_SYMBOL:
         CHECK(IS_STRING(acc), acc, FALSE);
         RESERVE(SYMBOL_WORDS + STRING_WORDS(STRING_LENGTH(acc)));
         acc = (op == OP_MAKE_SYMBOL ? make_symbol : intern)(STRING_BYTES(acc), STRING_LENGTH(acc));
         NEXT;
-    case OP_SYMBOL_NAME:
-        CHECK(IS_SYMBOL(acc), acc, FALSE);
-        acc = SYMBOL_NAME(acc);
-        NEXT;
-    case OP_SYMBOL_HASH:
-        CHECK(IS_SYMBOL(acc), acc, FALSE);
-        acc = SYMBOL_HASH(acc);
-        NEXT;
+    case OP_SYMBOL_NAME:      UNARY(IS_SYMBOL(acc), SYMBOL_NAME(acc));
+    case OP_SYMBOL_HASH:      UNARY(IS_SYMBOL(acc), SYMBOL_HASH(acc));
+    case OP_SYMBOL_BOUND:     UNARY(IS_SYMBOL(acc), BOOL(SYMBOL_VALUE(acc) != UNBOUND));
+    case OP_SET_SYMBOL_VALUE: BINARY(IS_SYMBOL(a), (SYMBOL_VALUE(a) = b, VOID));
     case OP_SYMBOL_VALUE:
         CHECK(IS_SYMBOL(acc), acc, FALSE);
-        if (SYMBOL_VALUE(acc) == UNBOUND) TRAP_AS(constants[K_UNBOUND], acc, FALSE);
-        acc = SYMBOL_VALUE(acc);
-        NEXT;
-    case OP_SET_SYMBOL_VALUE:
-        a = *--sp;
-        CHECK(IS_SYMBOL(a), a, acc);
-        SYMBOL_VALUE(a) = acc;
-        acc = VOID;
-        NEXT;
-    case OP_SYMBOL_BOUND:
-        CHECK(IS_SYMBOL(acc), acc, FALSE);
-        acc = BOOL(SYMBOL_VALUE(acc) != UNBOUND);
-        NEXT;
+        a = acc;
+        goto global_ref;
 
     /* ---- System ---- */
 
@@ -2131,15 +2064,8 @@ static word run(word f, word args)
                                           : write(UNFIX(sp[0]), bytes, UNFIX(acc)));
         NEXT;
     }
-    case OP_OPEN:
-        a = *--sp;
-        CHECK(IS_STRING(a) && IS_FIXNUM(acc) && acc <= FIX(2), a, acc);
-        acc = open_file(a, acc);
-        NEXT;
-    case OP_CLOSE:
-        CHECK(IS_FIXNUM(acc), acc, FALSE);
-        acc = system_result(close(UNFIX(acc)));
-        NEXT;
+    case OP_OPEN:  BINARY(IS_STRING(a) && IS_FIXNUM(b) && b <= FIX(2), open_file(a, b));
+    case OP_CLOSE: UNARY(IS_FIXNUM(acc), system_result(close(UNFIX(acc))));
     case OP_EXIT:
         CHECK(IS_FIXNUM(acc), acc, FALSE);
         exit(UNFIX(acc) & 0xFF);

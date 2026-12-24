@@ -1,5 +1,5 @@
 (include "../show.scm")
-(show (command-line))
+(show (car (command-line)) (car (cdr (cdr (command-line)))))
 (define path (car (cdr (command-line))))
 (define fd (%open path 1))
 (show (>= fd 0) (%write fd "hello world" 0 11) (%write fd "abc" 1 0) (%close fd))
