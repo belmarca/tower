@@ -549,6 +549,14 @@ void start_scheduler(void)
 }
 
 
+/* The end of a section in which a space test has failed in vain: let the next one fail again. */
+void let_in(void)
+{
+    vm.leaving = 0;
+    interrupt(&vm);
+}
+
+
 /* ---- The operations --------------------------------------------------------------------------------- */
 
 /*
@@ -575,6 +583,7 @@ SEGMENT(rt_schedule)
     start_scheduler();                                  /* the only thread may be the first to wait */
     sp = vm.high;
     __atomic_store_n(&vm.thread, FALSE, __ATOMIC_RELAXED);      /* rt_poke looks at it */
+    if (vm.leaving & MISSED) interrupt(&vm);            /* it may be a signal */
     vm.leaving = 0;
     vm.dynamic = NIL;
     SAVE_REGISTERS();
@@ -630,9 +639,7 @@ SEGMENT(rt_poke)
 SEGMENT(rt_stay)                                        /* f returned: we go on */
 {
     THREAD_RESUME(vm.thread) = FALSE;
-    vm.leaving = 0;
-    /* A space test may have failed meanwhile for the sake of an interruption, in vain. */
-    if (IS_CLOSURE(__atomic_load_n(&THREAD_PENDING(vm.thread), __ATOMIC_SEQ_CST)) || signals_pending()) interrupt(&vm);
+    LET_GO(ON_THE_WAY);
     POP_FRAME(0);
     RETURN(a1);
 }
@@ -656,7 +663,7 @@ SEGMENT(rt_suspend)
 {
     POLL(rt_suspend, 1);
     SAVE_THREAD();
-    vm.leaving = 1;
+    vm.leaving = ON_THE_WAY;
     FRAME(0, rt_stay);
     ARGC(1);
     JUMP1(CODE_OF(a1), a1, vm.thread);

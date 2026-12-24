@@ -34,12 +34,21 @@
 (define source-lines '())
 (define source-file "")
 
-(define (syntax-error message form)
-  (let ((at (and (pair? form) (assq form source-lines))))
-    (error (string-append source-file
-                          (if at (string-append ":" (number->string (cdr at))) "")
-                          ": " message)
-           form)))
+;; The form being expanded, and those around it, innermost first. If a macro has made
+;; it, the first of them that has a line.
+(define enclosing '())
+
+(define (syntax-error message form) (error (string-append (place (cons form enclosing) source-file source-lines) ": " message) form))
+(define (place forms file lines)
+  (let ((at (any (lambda (x) (assq x lines)) forms)))
+    (if at (string-append file ":" (number->string (cdr at))) file)))
+
+;; Where the program mentions global variables, for warnings (see compile.scm):
+;; #(name number-of-arguments-or-#f enclosing source-file source-lines)
+(define global-uses '())
+(define note-uses? #f)
+(define (note-use! name nargs)
+  (if note-uses? (set! global-uses (cons (vector name nargs enclosing source-file source-lines) global-uses))))
 
 (define (check-syntax ok? form)
   (if (not ok?) (syntax-error "bad syntax" form)))
@@ -135,7 +144,12 @@
 ;; env: ((name . var) ...). A local variable shadows macros and core forms.
 (define (expand x env)
   (cond ((symbol? x) (expand-name x env))
-        ((pair? x) (if (and mark-line (not low-level?)) (expand-marked x env) (expand-form x env)))
+        ((pair? x)
+         (let ((outside enclosing))
+           (set! enclosing (cons x outside))
+           (let ((e (if (and mark-line (not low-level?)) (expand-marked x env) (expand-form x env))))
+             (set! enclosing outside)
+             e)))
         ((null? x) (syntax-error "() is not an expression, quote it" x))
         (else (list 'quote x))))
 
@@ -161,7 +175,10 @@
           ((or (table-ref core-forms x #f) (table-ref macro-table x #f))
            (syntax-error "this is syntax, not a variable" x))
           (low-level? (syntax-error "a low-level procedure has only its own variables, not" x))
-          (else (list 'global x)))))
+          (else
+           (primitive-of x x)            ; an error, if it is on words
+           (note-use! x #f)
+           (list 'global x)))))
 
 (define (expand-all l env) (map (lambda (x) (expand x env)) l))
 
@@ -174,14 +191,14 @@
                       (let loop ((l (cddr x))) (if (null? (cdr l)) (car l) (list 'cons (car l) (loop (cdr l))))))))
     (cond ((and low-level? (eq? op 'not) (not (assq op env)) (= (length x) 2))     ; elsewhere, a procedure
            (list 'if (expand (cadr x) env) ''#f ''#t))
-          ((and (symbol? op) (not (assq op env)) (operation-of op x)) =>
+          ((and (symbol? op) (not (assq op env)) (primitive-of op x)) =>
            (lambda (op) (expand-primitive op x (expand-all (cdr x) env))))
-          (else (cons 'call (cons (expand op env) (expand-all (cdr x) env)))))))
+          (else (cons 'call (cons (expand-operator op x env) (expand-all (cdr x) env)))))))
 
 ;; The operation that op stands for in the call x, or #f. Operations made with define-primitive
 ;; (low.scm) belong to a module, like variables. In low-level procedures there are others than
 ;; elsewhere, and there is nothing else to call.
-(define (operation-of op x)
+(define (primitive-of op x)
   (let* ((library? (in-library? source-file)) (name (if library? op (table-ref imports op op)))
          (ours? (table-ref user-globals op #f)) (p (if ours? #f (find-low-procedure name)))
          (low (and p (or (not library?) (in-library? (low-procedure-file p))) name)))
@@ -191,6 +208,12 @@
           (low (if (op-flag? low 'low) (syntax-error "words are only for low-level procedures:" x) low))
           (else (and (not p) (not ours?) (primitive op) (not (op-flag? op 'low)) op)))))
 (define low-level? #f)                   ; is this the body of a low-level procedure?
+
+(define (expand-operator op x env)
+  (cond ((or (not (symbol? op)) (assq op env)) (expand op env))
+        ((memq op '(define-syntax let-syntax letrec-syntax define-record-type define-values let-values let*-values))
+         (syntax-error (string-append "`" (symbol->string op) "' is for R7RS programs, which start with an (import ...)") x))
+        (else (note-use! op (- (length x) 1)) (list 'global op))))
 
 ;; Programs may define a global with the name of a primitive, which wins.
 (define user-globals (make-table))
@@ -384,6 +407,7 @@
 ;; Expand one top-level form. Returns a list of core forms in which a
 ;; definition is (define g e). `library?` forms do not count as the user's own.
 (define (expand-top form library? read-forms)
+  (set! enclosing (list form))
   (let ((form (expand-head form '())))
     (match form
       (('begin . forms)

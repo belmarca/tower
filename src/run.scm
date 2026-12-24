@@ -123,7 +123,7 @@
           (set! mark-line mark-call)     ; for the profiler
           (set! library-names (cons macro-table user-globals))
           (start-unit! path)
-          (let* ((unit (parameterize ((units-in-progress (cons path waiting))) (finish-unit path (expand-file path #f))))
+          (let* ((unit (parameterize ((units-in-progress (cons path waiting))) (compile-unit path)))
                  (library (append library (append-map unit-items (used-units))))
                  (items (optimize-module library (unit-items unit)))
                  (made (with-output-to-string (lambda () (write (made-from sources)))))

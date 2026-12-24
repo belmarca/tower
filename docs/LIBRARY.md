@@ -66,6 +66,9 @@ same as itself. `equal?` looks into pairs, vectors and strings, not records.
 
 `map` calls `f` on the elements in order. With several lists, the shortest decides.
 
+Beware: these procedures stop at the end of a list with `pair?`, and do not report an improper list, or something
+that is no list at all: `(map car 5)`, `(reverse 5)` and `(sort 5 <)` are `()`. `length` and `list-ref` do report it.
+
 ## Vectors
 
     list->vector vector->list vector-fill! (v x) vector-copy subvector (v start end)
@@ -155,9 +158,10 @@ The port is always optional and defaults to `(current-output)`, initially `stdou
     (open-output-file path) (open-output-executable path) (close-port port) (flush-output [port])
     (exit [status])                       flush stdout and stderr, then exit
 
-Files and `stdout` are buffered: a program must end with `exit`, or close its files. `stderr` is flushed by each
-operation. What one call writes stays together, also if several threads write to one port. A thread started inside
-`with-output-to-string` writes to that string too, but only what it has written before the end is there: join it first.
+Files and `stdout` are buffered. `stdout` is flushed when the program ends, and by each operation if it is a terminal;
+`stderr` by each operation. Files are not flushed at the end: close them. What one call writes stays together, also if
+several threads write to one port. A thread started inside `with-output-to-string` writes to that string too, but only
+what it has written before the end is there: join it first.
 Input ports are not locked: threads that share one must see to it themselves.
 
 `write` output reads back as equal data, except for symbols that contain delimiters or look like numbers, uninterned
@@ -239,7 +243,17 @@ cores used.
 
 An interruption can come at any moment, like a signal in C, also on top of another one:
 `f` should not take a mutex that `t` may be holding. (Printing is safe: a thread that is writing to a port finishes
-that first.) If `f` raises an error, `with-mutex` releases what it has; after `mutex-lock!` alone, that is up to you.
+that first.) What is guaranteed if `f` raises an error:
+
+- `with-mutex` releases the mutex if it has it, and `wait-in!` has it again when the error leaves it.
+  After `mutex-lock!` alone, that is up to you.
+- Operations of this section are done for the other threads completely or not at all: nobody is left
+  waiting because the thread that was about to wake it has been ended.
+- An error that nobody handles ends its thread, once, and never the program, even if others follow.
+
+What is not: a value or notification that was on its way to `t` itself is lost. And if a second error
+comes while the first is on its way to its handler, a clean-up between the two can be left out:
+a mutex may then stay locked.
 
 ## Looking inside
 

@@ -2,6 +2,8 @@
 ;;
 ;;     tower-r7rs program.scm -o program.c [--library dir/] [--ir]
 ;;     tower-r7rs --run program.scm argument ...
+;;     tower-r7rs --debug program.scm argument ...
+;;     tower-r7rs --repl [file ...]
 ;;     tower-r7rs --separate program.scm program
 ;;     tower-r7rs --compile-library library.c
 
@@ -25,11 +27,14 @@
 (include "compile.scm")
 (include "run.scm")
 (include "profile.scm")
+(include "repl.scm")
+(include "debugger.scm")
 (include "r7rs-names.scm")
 (include "r7rs-syntax.scm")
 (include "r7rs.scm")
 (include "../lib/r7rs/environments.scm")
 (include "r7rs-compile.scm")
+(include "r7rs-repl.scm")
 (include "driver.scm")
 
 (set! %uncaught r7:uncaught)
@@ -38,12 +43,10 @@
                   (lambda (path arguments) (map utf8->text (cons path arguments)))))
 
 (main compile-r7rs-file r7:report
-      (lambda (files) (usage))          ; no REPL yet
+      r7rs-repl
       (list (cons "--run" run)
             (cons "--profile" (profiler run))
             (cons "--separate" (program-linker compile-r7rs-separate r7:report))
             (cons "--compile-library" (library-compiler compile-r7rs-library))
-            (cons "--debug" (lambda (path arguments)
-                              (write-string "The debugger does not know R7RS yet.\n" stderr)
-                              (exit 64))))
+            (cons "--debug" (debug-r7rs run)))
       (command-line))

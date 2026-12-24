@@ -208,6 +208,7 @@
         (void w #f "VOID") (eof-object w #f "EOFVAL")
         (%thread w #f "vm.thread") (%set-thread! n #f "__atomic_store_n(&vm.thread, $1, __ATOMIC_RELAXED)")
         (%record-cas! t #f "RECORD_CAS($1, UNFIX($2), $3, $4)")
+        (%hold! n #f "HOLD()") (%let-go! n #f "LET_GO(HELD)")
         (%dynamic w #f "vm.dynamic") (%set-dynamic! n #f "vm.dynamic = $1")
         (%note-caller! n #f "NOTE_CALLER($1)")
         (cell-ref w #f "CELL_VALUE($1)") (cell-set! n #f "STORE(CELL_VALUE($1), $2)")
@@ -426,7 +427,7 @@
 (define debug-entries '())               ; rows of code_table: (name info saved)
 (define (add-debug-entry! name vars line)
   (define info (if line (word-c (image-constant! c-image (vector-append this-description (vector line)))) this-info))
-  (set! debug-entries (cons (list name info (word-c (image-constant! c-image (map var-name vars)))) debug-entries)))
+  (set! debug-entries (cons (list name info (word-c (image-constant! c-image (map name-for-people vars)))) debug-entries)))
 
 (define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
 

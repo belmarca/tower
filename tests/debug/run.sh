@@ -20,6 +20,12 @@ for name in backtrace names deadlock; do
     timeout 120 "$tmp/program" > "$tmp/$name" 2>&1
     check $name
 done
+# Too much memory, in a program and in the REPL. (How deep it was does not matter.)
+bin/tower tests/debug/memory.scm -o "$tmp/program" || exit 1
+TOWER_MEMORY=400 timeout 120 "$tmp/program" 2>&1 | sed -E 's/n = -?[0-9.]+/n = N/' > "$tmp/memory"
+check memory
+TOWER_MEMORY=400 timeout 120 build/tower-compiler --repl < tests/debug/memory.in 2>&1 | sed -E 's/n = -?[0-9.]+/n = N/' > "$tmp/memory-repl"
+check memory-repl
 # also when run without making an executable; it is known by a path, here
 timeout 120 bin/tower run tests/debug/run.scm one "two words" > "$tmp/run" 2>&1; echo "status $?" >> "$tmp/run"
 check run
@@ -35,7 +41,7 @@ check profile
 # The same as stacks. Are all well-formed? Two of the lines, compared:
 timeout 120 bin/tower profile -o "$tmp/stacks" tests/debug/profile.scm > /dev/null 2>&1
 awk '!/^[^ ;]+( \([^ ;]*\))?(;[^ ;]+( \([^ ;]*\))?)* [0-9]+$/ { print "bad: " $0 }
-     /profile.scm:15\);work / { first += $NF } /profile.scm:16\);work / { second += $NF }
+     /profile.scm:16\);work / { first += $NF } /profile.scm:17\);work / { second += $NF }
      END { print (second > 0 && first > 2 * second && first < 5 * second) ? "good" : first " " second }' "$tmp/stacks" > "$tmp/profile-stacks"
 check profile-stacks
 # ... and in the REPL, where we look at the inner procedure and its first call
@@ -76,5 +82,10 @@ check native
 # without the numbers of variables, which change with the library
 timeout 120 bin/tower < tests/debug/compiled.in 2>&1 | sed -E 's/([a-z?])[._][0-9]+/\1/g; s/AT\([0-9]+/AT(/g' > "$tmp/compiled"
 check compiled
+# R7RS programs; (stack) is a library of the program, found next to it, or where we are.
+OPT=-O1 timeout 120 bin/tower debug -t report tests/debug/r7rs-debug.scm < tests/debug/r7rs-debug.in > "$tmp/r7rs-debug" 2>&1; echo "status $?" >> "$tmp/r7rs-debug"
+check r7rs-debug
+(cd tests/debug && timeout 120 ../../bin/tower --r7rs < r7rs-repl.in; echo "status $?") 2>&1 | sed 's/ in [0-9]* ms$//' > "$tmp/r7rs-repl"
+check r7rs-repl
 [ $failures = 0 ] && echo "debugging: all tests passed"
 exit $failures

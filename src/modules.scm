@@ -29,20 +29,21 @@
 
 (define (this-state)
   (list this-unit this-directory exported-names units-used sources imports
-        macro-table program-macros macro-helpers helper-prefix user-globals program-primitives))
+        macro-table program-macros macro-helpers helper-prefix user-globals global-uses
+        program-primitives))
 (define (set-state! l)
   (match l
-    ((name directory exported used files names macros new-macros helpers prefix globals primitives)
+    ((name directory exported used files names macros new-macros helpers prefix globals uses primitives)
      (set! this-unit name) (set! this-directory directory) (set! exported-names exported) (set! units-used used)
      (set! sources files) (set! imports names)
      (set! macro-table macros) (set! program-macros new-macros)
      (set! macro-helpers helpers) (set! helper-prefix prefix) (set! user-globals globals)
-     (set! program-primitives primitives))))
+     (set! global-uses uses) (set! program-primitives primitives))))
 
 ;; Start a module: it sees the library, and nothing of the file that uses it.
 (define (start-unit! path)
   (set-state! (list #f (directory-of path) #f '() '() (make-table)
-                    (table-copy (car library-names)) '() (make-table) #f (table-copy (cdr library-names)) '()))
+                    (table-copy (car library-names)) '() (make-table) #f (table-copy (cdr library-names)) '() '()))
   (name-unit! (default-name path)))
 (define (name-unit! name)
   (set! this-unit name)
@@ -197,18 +198,24 @@
 ;; The items of the main program. The names it uses are resolved, its own stay as they are.
 (define (expand-main path)
   (remember-library-names!)
-  (let ((items (expand-file path #f)))
+  (let ((items (expand-program-file path)))
     (define-here! (defined-names items))
-    (resolve-names items imports (defined-names items) path)))
+    (let ((resolved (resolve-names items imports (defined-names items) path)))
+      (check-uses items)
+      resolved)))
 
 (define (unit-from-source path form)
   (let ((saved (this-state)) (lines source-lines))
     (start-unit! path)
-    (let ((unit (finish-unit path (expand-file path #f))))
+    (let ((unit (compile-unit path)))
       (set-state! saved)
       (set! source-lines lines)
       unit)))
 (set! unit-of-file unit-from-source)
+(define (compile-unit path)              ; after `start-unit!'
+  (let* ((items (expand-program-file path)) (unit (finish-unit path items)))
+    (check-uses items)
+    unit))
 
 ;; The variable that a definition of this name makes. names-taken: names that a program needs
 ;; to avoid, since it is loaded into a process where they exist; this is done by `tower run',

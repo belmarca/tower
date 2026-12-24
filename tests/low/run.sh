@@ -30,9 +30,10 @@ done
 timeout 120 "$root/bin/tower" run "$here/operations.scm" >"$tmp/out" 2>&1 || fail "tower run operations.scm"
 # In several parts. With -O0 nothing is inlined: each part needs the external definitions.
 { echo "(export-library)"; cat "$here/operations.scm"; } >"$tmp/large.scm"
-JOBS=2 OPT=-O0 timeout 300 "$root/bin/tower" "$tmp/large.scm" -o "$tmp/large" >"$tmp/out" 2>&1 &&
+timeout 60 "$root/bin/tower" -c "$tmp/large.scm" -o "$tmp/large.c" >"$tmp/out" 2>&1 &&
+    JOBS=2 OPT=-O0 timeout 300 "$root/bin/tower" "$tmp/large.c" -o "$tmp/large" >"$tmp/out" 2>&1 &&
     "$tmp/large" >"$tmp/out" 2>&1 || fail "operations in several parts"
-grep -q 'PARTS=1 ' "$tmp/large.c" && fail "large.scm is compiled in one part"
+grep -q 'PARTS=[2-9]' "$tmp/large.c" || fail "large.scm is compiled in one part"
 echo "low: operations done"
 
 timeout 60 "$root/bin/tower" "$root/examples/vm.scm" -o "$tmp/vm" >"$tmp/out" 2>&1 &&
@@ -125,6 +126,14 @@ X
 refused 'words are only for low-level procedures' <<X
 (use "$here/modules/bits.scm")
 (print (popcount 3))
+X
+refused 'words are only for low-level procedures' <<X
+(use "$here/modules/bits.scm")
+(print (map popcount '(3)))
+X
+refused 'e.scm:2: define-primitive: no such operation: (+ value word)' <<'X'
+
+(define-primitive (f (x value)) value (+ x 1))
 X
 echo "low: $number errors done"
 

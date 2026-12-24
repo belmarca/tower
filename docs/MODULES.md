@@ -122,34 +122,38 @@ your own definitions, `,compile` again brings all up to date; for modules, chang
 
 ## What it costs
 
-CPU time, the minimum of 5 interleaved builds on a busy machine (Ryzen 6850U; gcc 16, `-O2`). `tests/modules/all` has a main
-program and 7 modules, all small:
+CPU time, the minimum of 7 interleaved builds (Ryzen 6850U, gcc 16, `-O2`). `tests/modules/all` has a main program and 7
+modules, all small:
 
 | | `print` one line | `tests/modules/all` |
 |---|---|---|
-| whole program | 9.6 s | 11.7 s |
-| `-s`, no module compiled yet | 0.34 s | 2.7 s |
-| `-s`, one module changed, but not its interface | | 1.3 s |
-| `-s`, an interface changed that others use | | 1.7 s |
-| `-s`, nothing changed (the main program is always compiled) | | 1.0 s |
-| `tower run` | 0.23 s | |
-| size of the executable, whole and `-s` | 0.45 and 1.7 MB | 0.53 and 1.8 MB |
+| whole program | 7.3 s | 9.2 s |
+| `-s`, no module compiled yet | 0.28 s | 2.1 s |
+| `-s`, one module changed, but not its interface | | 0.95 s |
+| `-s`, an interface changed that others use | | 1.4 s |
+| `-s`, nothing changed (the main program is always compiled) | | 0.75 s |
+| `tower run` | 0.14 s | |
+| size of the executable, whole and `-s` | 0.47 and 1.7 MB | 0.55 and 1.9 MB |
 
-The very first `-s` compiles the library, which takes 45 s of CPU time, again after each change of Tower or for other C options.
-Both kinds of executables start in 3 ms.
+The very first `-s` compiles the library, which takes 41 s of CPU time; again after each change of Tower, and for other C
+options.
 
-What is lost in speed, on programs of `bench/`: time with `-s` divided by that of the whole program, CPU time, the minimum of
-5 interleaved runs.
+Speed, on the programs of `bench/`: the time with `-s` divided by that of the whole program, CPU time on one core, the minimum of 9
+interleaved runs.
 
 | | | | | | |
 |---|---|---|---|---|---|
-| fannkuch 0.95 | sha256 0.99 | matmul 1.00 | bytecode 1.00 | spectral-norm 1.00 | word-count 1.01 |
-| quicksort 1.01 | nqueens 1.01 | nbody 1.02 | sieve 1.02 | closures 1.03 | list-ops 1.03 |
-| mandelbrot 1.03 | ack 1.07 | fib 1.14 | binary-trees 1.22 | | |
+| spectral-norm 0.89 | ack 0.92 | matmul 0.94 | mandelbrot 0.99 | nbody 1.00 | quicksort 1.00 |
+| sha256 1.00 | sieve 1.01 | fannkuch 1.02 | bytecode 1.03 | fib 1.05 | closures 1.14 |
+| word-count 1.17 | nqueens 1.20 | list-ops 1.26 | binary-trees 1.29 | | |
 
-Where the code is placed moves small programs by up to 20% ([PERFORMANCE.md](PERFORMANCE.md)), so only the whole table
-says something: about 2%. The loop of fib is the same, instruction by instruction, in both executables; binary-trees took 0.90 of the
-time in an earlier series of runs. These are programs in one file, so they show the cost of a separate library. When the inner loop calls
-small and recursive procedures of another module, and gives a closure to one that loops, it is 1.10. What a module
-cannot have is what needs to see all callers: a call to another module that is not inlined loads a global variable, checks that
-it is a procedure, and passes the number of arguments, instead of jumping to a known address.
+The mean is 1.05; in another series, on a busier machine, it was 1.03. Do not read much into one line: where code is placed
+moves small programs by up to 20% ([PERFORMANCE.md](PERFORMANCE.md)), and nqueens was 1.01 in the other series, ack 1.07. The loop
+of fib is the same in both executables, instruction by instruction.
+
+These programs are single files, so this is the cost of a separate library. Part of it is the garbage collector:
+each collection also scans the constants of the whole library, 340 KB instead of 90. With the same number of
+collections, copying the same amount, closures spent about twice as long in them. Calls between modules cost more: a program whose
+inner loops call small and recursive procedures of another module, and give a closure to one that loops, takes 1.18
+times as long. Such a call, if it is not inlined, loads a global variable, checks that it is a procedure, and passes the
+number of arguments, instead of jumping to a known address.

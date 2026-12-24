@@ -10,15 +10,15 @@ Type ,help for help.
 3> compiled 3 procedures
 3> #<procedure f typed:15>
 3> (7 #t)
-3> (low four-times
+3> (proc four-times (x) #f 0
+  (let t (four-times x) (return t)))
+(low four-times
      ((x value))
      value
      (let t (fixnum->word x)
      (let t (twice t)
      (let t (twice t)
      (let t (word->fixnum t) (return t))))))
-(proc four-times (x) #f 0
-  (let t (four-times x) (return t)))
 3> /* (four-times x) */
 inline word p_four_times(word x)
 {

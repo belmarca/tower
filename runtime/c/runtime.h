@@ -38,11 +38,13 @@
 void  heap_init(void);
 void  start_processor(struct processor *P);             /* called by its OS thread; gives it a region */
 void  interrupt(struct processor *P);                   /* make its next space test fail */
+void  look_again(struct processor *P);                  /* after enter_runtime or end_blocking, unless SERVE_SIGNALS follows */
 
 /* Make sure `words` can be allocated beyond the reserve, collect garbage if
 ** needed, let other processors stop us. Uses P->sp and P->hp. */
 void  enter_runtime(struct processor *P, size_t words);
 
+int   room_for(struct processor *P, size_t words);      /* see ALLOCATE in system.c */
 word *allocate_large(struct processor *P, size_t words);  /* may be called after enter_runtime; never moves anything */
 
 void  begin_blocking(struct processor *P);
@@ -79,6 +81,7 @@ word  capture(struct processor *P);                     /* turn the stack into a
 
 /* ---- Scheduler, for poll.c ---- */
 
+int   interruption_pending(struct processor *P);        /* does another thread want to interrupt the one on P? */
 int   signals_pending(void);                            /* has something happened that nobody has served? */
 void  start_scheduler(void);                            /* if that has not been done */
 void  lock_scheduler(void);

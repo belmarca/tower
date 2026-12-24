@@ -20,7 +20,7 @@ words that is for all targets, and in our own language, see [LOWLEVEL.md](LOWLEV
 (host-declare (c "#include <math.h>"))
 (define-host (hypot (x double) (y double)) double (c "hypot"))
 
-(hypot 3 4)      ; => 5.
+(hypot 3 4)      ; => 5.0
 (hypot 'a 4)     ; error: hypot: x is not of type double: a
 ```
 
@@ -78,7 +78,7 @@ A structure is a type with fields:
 
 (define p (make-point 1. 2.))
 (set-point-x! p 5.)
-(point-x p)     ; => 5.
+(point-x p)     ; => 5.0
 ```
 
 ### Being called

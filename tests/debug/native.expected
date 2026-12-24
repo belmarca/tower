@@ -17,8 +17,8 @@ Type ,help for help.
 > error: *: bad argument: x x
   0 in lambda (typed:22)
   1 in %map1 (lib/macros.scm:N): f = #<procedure lambda typed:22>, l = (x)
-  2 in %map1 (lib/macros.scm:N): v = 4
-  3 in %map1 (lib/macros.scm:N): v = 1
+  2 in %map1 (lib/macros.scm:N): _ = 4
+  3 in %map1 (lib/macros.scm:N): _ = 1
 1> > note: other compiled procedures may still use the old fib; ,compile again to update them
 > 20
 > 

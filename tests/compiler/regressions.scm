@@ -268,6 +268,23 @@
     (f 1)))
 (check 'assigned-procedure (map changing '(#t #f)) '((new 1) (old 1)))
 
+;; Variables of a loop that are exchanged, rotated, or computed from each other.
+(define (exchange a b n) (if (= n 0) (list a b) (exchange b a (- n 1))))
+(define (rotate-three a b c n) (let loop ((a a) (b b) (c c) (n n)) (if (= n 0) (list a b c) (loop b c a (- n 1)))))
+(define (fibonacci n) (let loop ((a 0.) (b 1.) (n n)) (if (= n 0) a (loop b (+ a b) (- n 1)))))
+(check 'parallel-assignment (list (exchange 'x 'y 3) (rotate-three 1 2.5 'z 4) (fibonacci 10)) '((y x) (2.5 z 1) 55.))
+
+;; A loop that allocates nothing but the boxes of the doubles it stores.
+(define (store-products v x)
+  (let ((x (+ x 0.5)))
+    (let loop ((i 0))
+      (if (< i (vector-length v))
+          (let ((y (* x 1e-100))) (vector-set! v i y) (loop (+ i 1)))
+          v))))
+(check 'only-boxes (let ((v (store-products (make-vector 100000 0) 1.5)))
+                     (let loop ((i 0)) (if (= i 100000) 'same (if (= (vector-ref v i) 2e-100) (loop (+ i 1)) i))))
+       'same)
+
 ;; A parameter that calls pass on as it is, but that is assigned: each call has its own.
 (define (passed-on f p n l)
   (if (= n 0)
@@ -277,6 +294,14 @@
   (if (= n 0) '() (let ((r (passed-on-and-back f p (- n 1)))) (set! p (f (+ p n))) (cons p r))))
 (define (one-more x) (+ x 1))
 (check 'passed-on (list (passed-on one-more 1 3 '()) (passed-on-and-back one-more 1 3)) '((4 3 2) (5 4 3)))
+
+;; Assigned parameters of a local procedure with calls to itself in tail position, and others.
+(define (assigned-parameters n)
+  (let again ((n n) (x 1))
+    (cond ((= n 0) (list x))
+          ((= (remainder n 2) 0) (set! x (* x 10)) (again (- n 1) x))
+          (else (set! x (+ x n)) (let ((r (again (- n 1) x))) (set! x (- x)) (cons x r))))))
+(check 'assigned-parameters (map assigned-parameters '(4 5)) '((-13 -131 131) (-6 -63 -631 631)))
 
 ;; Two fixnums do not always have a quotient that is one.
 (define (divided a b)
@@ -303,6 +328,12 @@
              (list least-fixnum least-fixnum 0)))
 (check 'least-fixnum-constants (map trapped (list (lambda () (quotient -1152921504606846976 -1)) (lambda () (/ -1152921504606846976 -1))))
        '(trapped trapped))
+
+;; A continuation without a name that is called from two places, and becomes a label.
+(define (split-name s k)
+  (let ((i (string-index s #\#))) (if i (k (substring s 0 i) (substring s i (string-length s))) (k s ""))))
+(define (name-splitter x) (lambda (s) (split-name s (lambda (a b) (string-append (string-append a x) b)))))
+(check 'label-without-name (map (name-splitter "x") '("a#b" "c")) '("ax#b" "cx"))
 
 (display (if (= failures 0) "regressions: all good" "regressions: FAILURES"))
 (newline)
