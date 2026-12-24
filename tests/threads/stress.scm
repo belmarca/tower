@@ -335,5 +335,17 @@
          (thread-join t))
        #t)
 
+;; An interruption that receives something itself, just when its thread has been given a value
+(check "a value on its way survives an interruption"
+       (map (lambda (i)
+              (let* ((c (new-channel)) (inner (new-channel 1)) (t (spawn (lambda () (channel-receive! c)))))
+                (channel-send! inner 'other)
+                (thread-yield)
+                (channel-send! c i)
+                (thread-interrupt! t (lambda () (channel-receive! inner)))
+                (thread-join t)))
+            (iota 100))
+       (iota 100))
+
 (print (if (= failures 0) "threads: all good" "threads: FAILURES"))
 (exit (if (= failures 0) 0 1))
