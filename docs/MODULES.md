@@ -119,4 +119,34 @@ your own definitions, `,compile` again brings all up to date; for modules, chang
 
 ## What it costs
 
-(To be measured on a quiet machine.)
+CPU time, the minimum of 5 interleaved builds on a busy machine (Ryzen 6850U; gcc 16, `-O2`). `tests/modules/all` has a main
+program and 7 modules, all small:
+
+| | `print` one line | `tests/modules/all` |
+|---|---|---|
+| whole program | 9.6 s | 11.7 s |
+| `-s`, no module compiled yet | 0.34 s | 2.7 s |
+| `-s`, one module changed, but not its interface | | 1.3 s |
+| `-s`, an interface changed that others use | | 1.7 s |
+| `-s`, nothing changed (the main program is always compiled) | | 1.0 s |
+| `tower run` | 0.23 s | |
+| size of the executable, whole and `-s` | 0.45 and 1.7 MB | 0.53 and 1.8 MB |
+
+The very first `-s` compiles the library, which takes 45 s of CPU time, again after each change of Tower or for other C options.
+Both kinds of executables start in 3 ms.
+
+What is lost in speed, on programs of `bench/`: time with `-s` divided by that of the whole program, CPU time, the minimum of
+5 interleaved runs.
+
+| | | | | | |
+|---|---|---|---|---|---|
+| fannkuch 0.95 | sha256 0.99 | matmul 1.00 | bytecode 1.00 | spectral-norm 1.00 | word-count 1.01 |
+| quicksort 1.01 | nqueens 1.01 | nbody 1.02 | sieve 1.02 | closures 1.03 | list-ops 1.03 |
+| mandelbrot 1.03 | ack 1.07 | fib 1.14 | binary-trees 1.22 | | |
+
+Where the code is placed moves small programs by up to 20% ([PERFORMANCE.md](PERFORMANCE.md)), so only the whole table
+says something: about 2%. The loop of fib is the same, instruction by instruction, in both executables; binary-trees took 0.90 of the
+time in an earlier series of runs. These are programs in one file, so they show the cost of a separate library. When the inner loop calls
+small and recursive procedures of another module, and gives a closure to one that loops, it is 1.10. What a module
+cannot have is what needs to see all callers: a call to another module that is not inlined loads a global variable, checks that
+it is a procedure, and passes the number of arguments, instead of jumping to a known address.
