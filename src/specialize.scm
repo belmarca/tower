@@ -24,12 +24,14 @@
 (define-record obj kind id fields site mark)
 (define-record clo code env id global name mark)
 
-;; A place in the program that makes objects. Decisions are made for all of them.
+;; A place in the program that makes objects. Decisions are made for all of them; but
+;; those made for different places of the interpreted program are kept apart.
 (define-record site op
   touched?      ; are they ever changed, or do they escape?
   keyed?        ; has a version been made that depends on that?
   real?         ; then do not even try: make them in the residual program
-  global)       ; the variable whose initial value this is part of
+  global        ; the variable whose initial value this is part of
+  places)       ; ((node . site) ...): this site, for one place of the interpreted program
 
 ;; A lambda expression.
 (define-record code id name params rest? body source frees leaf library site points forget)
@@ -79,6 +81,17 @@
 (define spec-callcc? #f)       ; does the program use call/cc?
 (define spec-notes '())        ; decisions, for --explain
 (define spec-explain? #f)
+(define spec-debug? #f)
+;; A symbolic value, for people.
+(define (outline v depth)
+  (cond ((var? v) (var-name v))
+        ((known? v) (%brief (known-datum v) 30))
+        ((clo? v) (list 'procedure (or (clo-name v) (code-name (clo-code v)))))
+        ((obj? v) (let ((c (contents v)))
+                    (cond ((var? c) (list 'real (var-name c))) ((= depth 0) '...)
+                          (else (cons (obj-kind v) (map (lambda (x) (outline x (- depth 1))) c))))))
+        (else v)))
+(define (debug . l) (if spec-debug? (begin (for-each (lambda (x) (display x stderr) (display " " stderr)) l) (newline stderr))))
 
 ;; Limits. Whatever the program, one of them ends the work, with a message that says what
 ;; kept changing: see spec-give-up.
@@ -122,7 +135,7 @@
 
 (define (spec-simple? x) (or (record? x) (memq (car x) '(global sprim))))
 
-(define (new-site op) (make-site op #f #f #f #f))
+(define (new-site op) (make-site op #f #f #f #f '()))
 
 (define (prepare x lines)
   (define (walk x)
@@ -169,7 +182,7 @@
 ;; An assigned variable is an object with one field.
 (define (note-variable! v)
   (set-var-value! v #f)
-  (set-var-info! v (if (> (var-sets v) 0) (make-site 'variable #t #f #f #f) #f)))
+  (set-var-info! v (if (> (var-sets v) 0) (make-site 'variable #t #f #f #f '()) #f)))
 
 (define (new-code name params rest? body source)
   (let ((position (and (pair? source) (string? (car source)) (car source))))
@@ -284,7 +297,7 @@
 ;; are taken for constant only if the program itself has no set-car! or set-cdr!.
 (define (static-value e name)            ; or (global name)
   (define nothing (list 'global name))
-  (define site (make-site 'cons #f #f #f name))
+  (define site (make-site 'cons #f #f #f name '()))
   (define ok? #t)
   (define (copy v)
     (cond ((and (obj? v) (eq? (obj-kind v) 'pair) (pair? (contents v)))
@@ -323,11 +336,20 @@
         (begin
           (if (site-global s) (set! changing-globals (cons (site-global s) changing-globals)))
           (set-site-real?! s #t)
+          (debug "real" (outline o 4) (and (ctx-node ctx) (known-position (ctx-node ctx))) "shared" (and (shared? o ctx) #t)
+                 "in" (map version-name (list-head (ctx-stack ctx) (min 12 (length (ctx-stack ctx))))))
           (spec-note! 'real (site-op s) (and (ctx-node ctx) (known-position (ctx-node ctx))))
           (spec-restart 'restart)))))
 
+(define (site-at site node)
+  (cond ((not node) site)
+        ((assq node (site-places site)) => cdr)
+        (else (let ((s (make-site (site-op site) (site-touched? site) #f #f #f '())))
+                (set-site-places! site (cons (cons node s) (site-places site)))
+                s))))
+
 (define (allocate kind fields site ctx)
-  (let ((o (make-obj kind (spec-id!) fields site 0)))
+  (let* ((site (site-at site (ctx-node ctx))) (o (make-obj kind (spec-id!) fields site 0)))
     (cond ((not (site-real? site)) o)
           (else
            (let ((v (spec-emit! kind (allocation kind (map (lambda (f) (materialize f ctx)) fields)))))
@@ -526,13 +548,13 @@
 
 ;; The code to do with v what k says.
 (define (continue k v)
+  (for-each (lambda (v) (if (not (version-cost v)) (set-version-cost! v (- spec-emitted (version-emitted v)))))
+            (kont-watched k))
+  (set-kont-watched! k '())
   (cond ((return? k) (materialize v (kont-ctx k)))
         ((kont-tiny? k) ((kont-fn k) v))
-        (else
-         (for-each (lambda (v) (if (not (version-cost v)) (set-version-cost! v (- spec-emitted (version-emitted v)))))
-                   (kont-watched k))
-         (set-kont-watched! k '())
-         (if (kont-shared? k) (join k (force-test v)) ((kont-fn k) (force-test v))))))
+        ((kont-shared? k) (join k (force-test v)))
+        (else ((kont-fn k) (force-test v)))))
 
 ;; From now on, k can be reached in several ways: its code becomes a label (or a few, if
 ;; what is known differs). Those reached only once are put back in place by `assemble'.
@@ -1050,6 +1072,10 @@
                 (filter (lambda (p) (not (member p (point-widen point)))) (map (lambda (p) (shorten p point)) paths)))))
       (if (pair? new)
           (begin
+            (debug "widen" (version-name v) (and (ctx-node ctx) (known-position (ctx-node ctx)))
+                   (map (lambda (d) (cons (car d) (map (lambda (x) (if (var? x) (var-name x) x)) (cdr d)))) (or (compare previous) '()))
+                   (map (lambda (a) (outline a 6)) (version-args previous)) "=>" (map (lambda (a) (outline a 6)) args)
+                   "new" (length new) "in" (map version-name (list-head (ctx-stack ctx) (min 12 (length (ctx-stack ctx))))))
             (spec-note! 'forget (version-name v) (map path-name new)
                         (and (ctx-node ctx) (known-position (ctx-node ctx))))
             (set-point-widen! point (append new (point-widen point)))
@@ -1472,7 +1498,7 @@
     (define (attempt restart)
       (set! spec-restart restart)
       (for-each forget-version! spec-versions)
-      (set! spec-versions '())
+      (set! spec-versions '()) (set! spec-version-count 0)
       (for-each (lambda (g) (table-delete! global-symbols g) (table-set! global-symbols g (list 'global g))) changing-globals)
       (set! spec-state '()) (set! spec-frozen '()) (set! spec-frozen-before 0)
       (set! spec-pending '()) (set! spec-cache '()) (set! busy-objects '())
@@ -1482,7 +1508,7 @@
                 (if (> (var-sets v) 0)
                     (error "specialized: this variable is changed, use a copy:" (var-name v))))
               free)
-    (set! spec-steps 0) (set! spec-emitted-before spec-emitted) (set! spec-version-count 0)
+    (set! spec-steps 0) (set! spec-emitted-before spec-emitted)
     (let again ((n 0))
       (let ((code (call/cc attempt)))
         (if (eq? code 'restart) (again (+ n 1))
