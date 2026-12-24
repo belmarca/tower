@@ -304,7 +304,6 @@
     (match x
       (('call ('global name) . _) (rare-operation? name))
       (('if _ _ x) (unusual? x))
-      (('prim '* x _) (unusual? x))
       (_ #f)))
   (match e
     (('if _ x (? unusual? _)) (usual-part-of x))

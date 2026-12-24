@@ -159,7 +159,7 @@
            (('do s rest) (operation s scope) (walk rest (succeeded s scope)))
            (('call x f args rest . _)
             (callee f args scope)
-            (if (not (and (arithmetic-call? f) (any (lambda (a) (flonum-value? a scope)) args)))   ; see improve.scm
+            (if (not (and (memq (arithmetic-call f) '(+ - * /)) (any (lambda (a) (flonum-value? a scope)) args)))   ; see improve.scm
                 (holds x '(call) scope))
             (walk rest (bind x scope)))
            (('tail f args) (callee f args scope))
@@ -167,7 +167,7 @@
            (('if c a b) (condition c scope) (walk a (shown c scope)) (walk b scope))
            (('join j params after body)
             (walk body (cons (list j params) scope))
-            (walk after (append (table-ref shown-at (label-id j) '()) (bind-all params scope))))
+            (walk after (append (filter (lambda (f) (not (member f scope))) (table-ref shown-at (label-id j) '())) (bind-all params scope))))
            (('loop l params inits body)
             (atoms inits scope)
             (count= inits (length params) (list 'loop l params))
