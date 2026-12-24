@@ -114,6 +114,9 @@
     (bitwise-and %exact-and #f bitwise-and #f) (bitwise-or %exact-or #f bitwise-or #f)
     (bitwise-xor %exact-xor #f bitwise-xor #f)))
 
+;; Only called when something is no fixnum.
+(define (rare-operation? name) (any (lambda (entry) (eq? (cadr entry) name)) exact-operations))
+
 (define (operation op args inline? new-name)
   (define (prim . l) (cons 'prim l))
   (define (both test a b) (list 'if (prim test a) (prim test b) ''#f))
