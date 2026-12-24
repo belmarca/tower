@@ -34,9 +34,14 @@
 (define (procedure-name f)              ; a symbol; #f if it has none
   (let ((parts (%closure-parts f)))
     (if (symbol? (vector-ref parts 0)) (vector-ref parts 0) (%part f 0))))
-(define (procedure-parameters f) (%part f 1))
+(define (procedure-parameters f) (%copy (%part f 1)))
 (define (procedure-position f) (%part f 3))
-(define (procedure-source f) (%part f 4))
+(define (procedure-source f) (%copy (%part f 4)))
+;; Those of compiled procedures are in memory that cannot be written; callers get their own.
+(define (%copy x)
+  (cond ((pair? x) (cons (%copy (car x)) (%copy (cdr x))))
+        ((vector? x) (list->vector (map %copy (vector->list x))))
+        (else x)))
 
 (define (procedure->string f)           ; for example "#<procedure fib math.scm:12>"
   (let ((name (procedure-name f)) (position (procedure-position f)))
@@ -66,23 +71,23 @@
     (if (eq? (vector-ref parts 0) 'continuation) (%frames-of (vector-ref parts 1) most) '())))
 
 (define (%frames-of k most)             ; k: the object with the stack
-  (define (add f k i call)
+  (define (add shown f call)
     (if most (set! most (- most 1)))
-    (cons f (frames k i call)))
+    (cons shown (next f call)))
+  (define (next f call) (frames (vector-ref f 3) (vector-ref f 2) call))
   (define (frames k i call)             ; call: what %disguised-frame said about the frame before
     (let* ((f (%stack-frame k i)) (info (and f (vector-ref f 0))) (seen (and info %disguised-frame (%disguised-frame f call))))
       (cond ((or (not f) (eq? most 0)) '())
-            ((eq? (vector-ref f 1) #t) (frames (vector-ref f 3) (vector-ref f 4) call))
-            ((pair? seen) (add (cdr seen) k (vector-ref f 2) (car seen)))
-            ((or seen (not info)) (frames k (vector-ref f 2) call))
+            ((pair? seen) (add (cdr seen) f (car seen)))
+            ((or seen (not info)) (next f call))
             ((procedure? info)          ; was called with a wrong number of arguments
-             (add (make-frame (or (%description info) (vector #f '() '() #f #f)) '()) k (vector-ref f 2) #f))
+             (add (make-frame (or (%description info) (vector #f '() '() #f #f)) '()) f #f))
             (else
-             (add (make-frame info (%saved-variables f)) k (vector-ref f 2) #f)))))
+             (add (make-frame info (%saved-variables f)) f #f)))))
   (frames k 0 #f))
 
 (define (%saved-variables f)            ; of what %stack-frame returns
-  (let loop ((names (vector-ref f 1)) (i 3))
+  (let loop ((names (vector-ref f 1)) (i 5))
     (if (null? names) '() (cons (cons (car names) (vector-ref f i)) (loop (cdr names) (+ i 1))))))
 
 ;;; ---------------------------------------------------------------- Showing
@@ -115,7 +120,7 @@
 
 ;; The frames of k, without those of the machinery that signals and handles errors,
 ;; and of whoever started the program (src/run.scm).
-(define %enough-frames 10000)           ; the stack may take most of the memory: do not list it all
+(define %enough-frames 1000)            ; when memory has ended, there are a few MB for this list
 (define (error-frames k)
   (let loop ((l (%first-frames k %enough-frames)))
     (cond ((or (null? l) (%frame-from? (car l) '("src/run.scm"))) '())

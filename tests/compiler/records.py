@@ -8,13 +8,14 @@ read = lambda path: open(os.path.join(root, path)).read()
 library = ''.join(re.sub(r';.*', '', read(path)) for path in sorted(glob.glob(root + '/lib/*.scm')))
 c_name = lambda name: name.replace('-', '_')
 
-position = {}
+position, records = {}, set()
 for name, fields in re.findall(r'\(define-record ([^\s()]+)([^()]*)\)', library):
+    records.add(name)
     for i, field in enumerate(fields.split()): position[c_name(name + '_' + field)] = i + 1
 
 enum = re.search(r'tests/compiler/records.py.*?enum \{(.*?)\}', read('runtime/c/runtime.h'), re.S).group(1)
 used = re.findall(r'(\w+) = (\d+)', enum)
-used += [(c_name(r + '_' + f), n) for r, f, n in re.findall(r'\(define %([\w-]+):([\w-]+) (\d+)\)', library)]
+used += [(c_name(r + '_' + f), n) for r, f, n in re.findall(r'\(define %([\w-]+):([\w-]+) (\d+)\)', library) if r in records]
 wrong = [(name, n) for name, n in used if position.get(name) != int(n)]
 for name, n in wrong: print('FAILED: %s is field %s, not %s' % (name, position.get(name), n))
 if len(used) < 5: sys.exit('FAILED: found only %d numbers of fields' % len(used))

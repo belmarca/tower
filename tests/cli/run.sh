@@ -33,6 +33,11 @@ try 64 'is a directory'               tower run .
 try 64 'usage: tower run'             tower run
 try 64 'unknown option --nosuch'      tower --nosuch one.scm
 try 64 'unknown option --nosuch'      tower run --nosuch
+try 64 'usage: tower record'          tower record
+try 64 'cannot read nosuch.scm'       tower record -s 1 nosuch.scm
+try 64 'usage: tower replay'          tower replay
+try 64 'cannot read nosuch.replay'    tower debug --replay nosuch.replay
+try 64 'usage: tower explore'         tower explore
 try 64 '-o needs'                     tower one.scm -o
 try 64 'which program?'               tower -o x
 try 64 'one program at a time'        tower one.scm two.scm
@@ -115,6 +120,15 @@ try 0 'warnings.scm:4: warning: unbound variable: prnt'                  tower r
 try 0 'warnings.scm:5: warning: f takes 1 argument, here it gets 2'      tower run warnings.scm
 try 0 'warnings.scm:6: warning: unbound variable: nosuch'                tower run warnings.scm
 try 0 'warnings.scm:4: warning: unbound variable: prnt'                  tower warnings.scm -c -o warnings.c
+program assigns.scm <<'END'
+(define (sort l) l)
+(set! sort reverse)
+(define (g) (set! string-append (lambda l "mine")))
+(g)
+(print (string-append "a" "b"))
+END
+try 0 'assigns.scm:3: warning: set! of string-append, a procedure of the library, which may go on calling its own' tower run assigns.scm
+try 0 'mine'                                                           tower run assigns.scm
 program quiet.scm <<'END'
 (define-macro (my-or a b) (let ((t (gensym))) `(let ((,t ,a)) (if ,t ,t ,b))))
 (define (list . l) (cons 'mine l))

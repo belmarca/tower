@@ -26,6 +26,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "runtime.h"
+#include "explore.h"
 
 /* The fields of threads: see lib/threads.scm. */
 #define THREAD_RESUME(t)     RECORD_REF(t, thread_resume)
@@ -105,6 +106,7 @@ static void push_overflow(word thread)
 /* Returns true if another processor must be told, with wake_all. */
 static int push(struct processor *P, word thread)
 {
+    if (EXPLORING) return push_overflow(thread), 0;     /* for rt_made_ready */
     struct host_call *h = waits_in(thread);
     if (h) {
         struct processor *owner = h->processor;
@@ -309,26 +311,41 @@ static word about_now(void)
     return (word)t.tv_sec * 1000000000 + t.tv_nsec + 20000000;
 }
 
-/* Threads whose time has come go to our queue. If one waits for a file as well, `%wait` shall not
-** return the number of that file. */
+/* The first sleeper goes to our queue. If it waits for a file as well, `%wait` shall not return the number of that file. */
+static void wake_first(void)
+{
+    int fd = sleepers[0].fd;
+    word thread = remove_sleeper(0);
+    if (fd >= 0) {
+        stop_waiting(fd, thread);
+        STORE(THREAD_WAITS_FOR(thread), FALSE);
+    }
+    make_ready(thread);
+}
+
+/* All whose time has come. */
 static void wake_sleepers(void)
 {
-    if (__atomic_load_n(&next_wake, __ATOMIC_RELAXED) == NEVER || !somebody_wakes(about_now())) return;
+    int woken = 0;
+    if (__atomic_load_n(&next_wake, __ATOMIC_RELAXED) == NEVER) return;
+#ifdef REPLAY                                           /* the log says how many */
+    word t = clock_ns();
+    if (!replay_optional('Z', somebody_wakes(t))) return;
+    if (replay_playing()) for (woken = (int)replay_more(0); woken > 0; woken--) wake_first();
+    else {
+        for (; sleeper_count && sleepers[0].when <= t; woken++) wake_first();
+        replay_more(woken);
+    }
+    replay_end();
+#else
+    if (!somebody_wakes(about_now())) return;
     word t = clock_ns();
     if (!somebody_wakes(t)) return;
-    int woken = 0;
     pthread_mutex_lock(&idle_lock);
-    for (; sleeper_count && sleepers[0].when <= t; woken++) {
-        int fd = sleepers[0].fd;
-        word thread = remove_sleeper(0);
-        if (fd >= 0) {
-            stop_waiting(fd, thread);
-            STORE(THREAD_WAITS_FOR(thread), FALSE);
-        }
-        make_ready(thread);
-    }
+    for (; sleeper_count && sleepers[0].when <= t; woken++) wake_first();
     pthread_mutex_unlock(&idle_lock);
     if (woken > 1) wake_somebody();
+#endif
 }
 
 /* A thread that waited inside a callback on P and can go on, or 0. */
@@ -365,6 +382,9 @@ static word own_thread(struct processor *P)
         thread = take_overflow(P, (QUEUE_SIZE - used) / 2);
     }
     P->interrupted = 0;
+#ifdef REPLAY
+    if (turn % 64 == 0) ask_files(0, 0);
+#endif
     if (!thread) thread = take(&queues[P->id]);
     if (!thread) thread = take_overflow(P, QUEUE_SIZE / 2);
     return thread ? thread : take_ready(P);
@@ -436,6 +456,15 @@ static _Thread_local int is_deadlock;
 static word next_thread(struct processor *P)
 {
     is_deadlock = 0;
+#ifdef REPLAY                                           /* there are no others */
+    for (;;) {
+        word thread = own_thread(P);
+        if (thread) return thread;
+        if (signals_pending()) return 0;
+        if (!sleeper_count && !threads_poll()) { is_deadlock = 1; return 0; }
+        if (!replay_wait(sleeper_count ? sleepers[0].when : 0)) return 0;
+    }
+#endif
     for (;;) {
         /* If all are busy, somebody has to ask for files, too. */
         if (P->interrupted && !__atomic_load_n(&watching, __ATOMIC_RELAXED)) poll_now();
@@ -480,7 +509,7 @@ static word next_thread(struct processor *P)
 
 /* An OS thread of its own: from time to time, interrupt processors that have
 ** something else to do. They will notice at their next test for space. */
-static void *ticker(void *unused)
+[[maybe_unused]] static void *ticker(void *unused)
 {
     struct timespec slice = { 0, TIME_SLICE };
     for (;;) {
@@ -525,9 +554,16 @@ static void visit_threads(void (*visit)(word *))
     for (size_t i = 0; i < sleeper_count; i++) visit(&sleepers[i].thread);
 }
 
+#ifdef REPLAY
+int others_ready(void) { return queues && (occupied(&queues[0]) || overflow_count || sleeper_count || vm.ready || vm.ready_first); }
+#endif
+
 /* How many processors? One for each core, unless TOWER_CORES says otherwise. */
 static int cores(void)
 {
+#if defined(EXPLORE) || defined(REPLAY)
+    return 1;
+#endif
     char *s = getenv("TOWER_CORES");
     long n = s && *s ? strtol(s, NULL, 10) : sysconf(_SC_NPROCESSORS_ONLN);
     return n < 1 ? 1 : n > MAX_PROCESSORS ? MAX_PROCESSORS : (int)n;
@@ -543,8 +579,13 @@ void start_scheduler(void)
     if (!queues) fatal("out of memory");
     memset(queues, 0, n * sizeof *queues);
     visit_scheduler_roots = visit_threads;
+#ifdef REPLAY                                           /* replay.c counts the time */
+    return;
+#endif
     start_polling();
+#ifndef EXPLORE                                          /* there, threads run until they wait */
     if (pthread_create(&t, NULL, ticker, NULL)) fatal("cannot start an OS thread");
+#endif
     for (int i = 1; i < n; i++)
         if (pthread_create(&t, NULL, run_processor, NULL)) fatal("cannot start an OS thread");
 }
@@ -554,7 +595,7 @@ void start_scheduler(void)
 void let_in(void)
 {
     vm.leaving = 0;
-    interrupt(&vm);
+    INTERRUPT_SELF();
 }
 
 
@@ -584,38 +625,46 @@ SEGMENT(rt_schedule)
     start_scheduler();                                  /* the only thread may be the first to wait */
     sp = vm.high;
     __atomic_store_n(&vm.thread, FALSE, __ATOMIC_RELAXED);      /* rt_poke looks at it */
-    if (vm.leaving & MISSED) interrupt(&vm);            /* it may be a signal */
+    if (EXPLORING && (vm.leaving & ~MISSED) != ON_THE_WAY && vm.leaving > (HELD | MISSED))      /* HELD: see %finish-thread */
+        FAILED("a thread stops while it holds interruptions back");
+    if (vm.leaving & MISSED && !EXPLORING) INTERRUPT(&vm);      /* it may be a signal */
     vm.leaving = 0;
     vm.dynamic = NIL;
+    LAST_STEP();
     SAVE_REGISTERS();
-    word thread = thread_to_run();
+    a1 = thread_to_run();
     LOAD_REGISTERS();
     sp = vm.high;
-    if (!thread) {
+    if (!a1) {
         FRAME(0, rt_schedule_again);
         if (!is_deadlock) FORWARD(rt_serve_signals);
         TRAP(FALSE, intern("deadlock", 8, &vm), FALSE, FALSE);
     }
-    word resume = THREAD_RESUME(thread);
-    if (resume == FALSE) fatal("a thread was made ready while it was running");
-    THREAD_RESUME(thread) = FALSE;                      /* do not keep an old stack alive */
+    /* Thread a1 is ours: its stack, and what it was waiting for or 'again (see %wait in lib/threads.scm). */
+    NEXT_STEP(rt_run, 1, STEP_WRITE, a1, 1, FALSE);
+    a2 = THREAD_RESUME(a1);
+    if (a2 == FALSE) FAILED("a thread was made ready while it was running");
+    THREAD_RESUME(a1) = FALSE;                          /* do not keep an old stack alive */
+    NEXT_STEP(rt_run_why, 2, STEP_WRITE, a1, 8, FALSE);
+    a3 = THREAD_WAITS_FOR(a1);
+    STORE(THREAD_WAITS_FOR(a1), FALSE);
     /* First we say who is running, then look whether it is to be interrupted. Those who interrupt
     ** threads do it the other way round (rt_poke), so one of us will see the other. */
-    __atomic_exchange_n(&vm.thread, thread, __ATOMIC_SEQ_CST);
-    if (IS_CLOSURE(__atomic_load_n(&THREAD_PENDING(thread), __ATOMIC_SEQ_CST))) interrupt(&vm);
-    if (IS_VECTOR(resume)) resume = VECTOR_REF(resume, 0);
-    if (IS_CLOSURE(resume)) {
+    NEXT_STEP(rt_run_thread, 3, STEP_RUN, a1, 0, FALSE);
+    __atomic_exchange_n(&vm.thread, a1, __ATOMIC_SEQ_CST);
+    NEXT_STEP(rt_run_look, 3, STEP_LOOK, a1, 7, FALSE);
+    if (IS_CLOSURE(__atomic_load_n(&THREAD_PENDING(a1), __ATOMIC_SEQ_CST))) INTERRUPT_SELF();
+    if (IS_VECTOR(a2)) a2 = VECTOR_REF(a2, 0);
+    if (IS_CLOSURE(a2)) {
         FRAME(0, rt_schedule_again);
         ARGC(0);
-        JUMP0(CODE_OF(resume), resume);
+        JUMP0(CODE_OF(a2), a2);
     }
     vm.sp = sp;
-    push_underflow(&vm, resume, 0);
+    push_underflow(&vm, a2, 0);
     sp = vm.sp;
-    vm.dynamic = OBJECT_FIELD(resume, 1);
-    word why = THREAD_WAITS_FOR(thread);                /* or 'again: see %wait in lib/threads.scm */
-    STORE(THREAD_WAITS_FOR(thread), FALSE);
-    RETURN(why == FALSE ? VOID : why);
+    vm.dynamic = OBJECT_FIELD(a2, 1);
+    RETURN(a3 == FALSE ? VOID : a3);
 }
 
 /* What a new thread returns to. */
@@ -624,8 +673,9 @@ SEGMENT(rt_schedule_again) { FORWARD(rt_schedule); }
 /* (%poke thread): if it is running, it shall look at its pending field, soon. */
 SEGMENT(rt_poke)
 {
+    STEP(rt_poke, 1, STEP_POKE, a1, 0, FALSE);
     for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++)
-        if (__atomic_load_n(&processors[i]->thread, __ATOMIC_SEQ_CST) == a1) interrupt(processors[i]);
+        if (__atomic_load_n(&processors[i]->thread, __ATOMIC_SEQ_CST) == a1) INTERRUPT(processors[i]);
     RETURN(VOID);
 }
 
@@ -639,9 +689,12 @@ SEGMENT(rt_poke)
 */
 SEGMENT(rt_stay)                                        /* f returned: we go on */
 {
-    THREAD_RESUME(vm.thread) = FALSE;
-    LET_GO(ON_THE_WAY);
     POP_FRAME(0);
+    NEXT_STEP(rt_stay_here, 1, STEP_WRITE, vm.thread, 1, FALSE);
+    if (EXPLORING && THREAD_RESUME(vm.thread) == FALSE) FAILED("a thread runs on two processors");
+    THREAD_RESUME(vm.thread) = FALSE;
+    NEXT_STEP(rt_stay_let_go, 1, STEP_LET_GO, vm.thread, 0, FALSE);
+    LET_GO(ON_THE_WAY);
     RETURN(a1);
 }
 
@@ -663,6 +716,8 @@ SEGMENT(rt_stay)                                        /* f returned: we go on 
 SEGMENT(rt_suspend)
 {
     POLL(rt_suspend, 1);
+    STEP(rt_suspend, 1, STEP_SUSPEND, vm.thread, 1, FALSE);
+    if (EXPLORING && vm.leaving) FAILED("a thread waits while it holds interruptions back");
     SAVE_THREAD();
     vm.leaving = ON_THE_WAY;
     FRAME(0, rt_stay);
@@ -689,6 +744,7 @@ SEGMENT(rt_yield)
 {
     if (!queues) RETURN(VOID);
     POLL(rt_yield, 0);
+    STEP(rt_yield, 0, STEP_SUSPEND, vm.thread, 1, FALSE);
     SAVE_THREAD();
     push(&vm, vm.thread);
     FORWARD(rt_schedule);
@@ -697,6 +753,7 @@ SEGMENT(rt_yield)
 /* (%sleep-until thread nanoseconds): puts a suspended thread to sleep. */
 SEGMENT(rt_sleep_until)
 {
+    STEP(rt_sleep_until, 2, STEP_SLEEP, a1, UNFIX(a2), FALSE);
     start_scheduler();
     pthread_mutex_lock(&idle_lock);
     sleep_until(UNFIX(a2), a1, -1);
@@ -707,6 +764,7 @@ SEGMENT(rt_sleep_until)
 /* (%cancel-sleep thread): if it is still asleep, it will not wake up. Was it? */
 SEGMENT(rt_cancel_sleep)
 {
+    STEP(rt_cancel_sleep, 1, STEP_CANCEL_SLEEP, a1, 0, FALSE);
     pthread_mutex_lock(&idle_lock);
     int asleep = cancel_sleep(a1);
     pthread_mutex_unlock(&idle_lock);
@@ -715,6 +773,33 @@ SEGMENT(rt_cancel_sleep)
 
 /* (%core-count) */
 SEGMENT(rt_core_count) { RETURN(FIX(cores())); }
+
+#ifdef EXPLORE                                          /* for lib/explore.scm */
+
+/* (%run-ready thread): a processor of its own for a thread that is ready; drops the stack. */
+SEGMENT(rt_run_ready)
+{
+    sp = vm.high;
+    vm.thread = FALSE, vm.leaving = 0;
+    FORWARD(rt_run);
+}
+
+/* (%made-ready): one of the threads made ready since the last call, or #f. */
+SEGMENT(rt_made_ready)
+{
+    word thread = take_overflow(&vm, 0);
+    RETURN(thread ? thread : FALSE);
+}
+
+/* (%wake thread): if it is asleep, no longer. Was it? */
+SEGMENT(rt_wake)
+{
+    RETURN(BOOL(cancel_sleep(a1)));
+}
+CHECKED(rt_run_ready, 1)
+CHECKED(rt_made_ready, 0)
+CHECKED(rt_wake, 1)
+#endif
 
 CHECKED(rt_schedule, 0)
 CHECKED(rt_suspend, 1)

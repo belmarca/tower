@@ -45,6 +45,10 @@
   ,q                  leave this level (or end of file: control-D)
 ")
 
+(define repl-input stdin)
+(define replay-command #f)               ; more commands, see replay.scm
+(define repl-frames '())                 ; those that ,f selects from
+
 (define (repl files)                     ; loads the files first
   (set! source-file "typed")
   (expand-core-library)                  ; makes its low-level procedures known: see low.scm
@@ -69,10 +73,12 @@
         (begin (set! selected (list-ref frames n)) (%show-frame n selected stdout))
         (print "there are " (length frames) " frames")))
   (define (value x) (skip-end-of-line!) (evaluate x (if selected (frame-variables selected) '())))
-  (define (argument) (read-with-lines stdin))
-  (define (arguments) (read-from-string (read-line stdin)))    ; the rest of the line
+  (define (argument) (read-with-lines repl-input))
+  (define (arguments) (read-from-string (read-line repl-input)))    ; the rest of the line
   (define (go-on prepare) (skip-end-of-line!) (if go (begin (prepare) (go)) (print "nothing was interrupted")))
   (define (command name)
+    (if (not (and replay-command (replay-command name selected argument value))) (usual-command name)))
+  (define (usual-command name)
     (case name
       ((help h) (write-string repl-help))
       ((b) (show-frames frames stdout))
@@ -96,7 +102,7 @@
       ((untrace) (print "traced: " (map %without-prefix (apply untrace (map procedure-meant (arguments))))))
       ((load) (load-file (argument)))
       ((in) (let ((name (argument)))
-              (read-line stdin)
+              (read-line repl-input)
               (set! run (evaluate (list name) '()))
               (set! language name)))
       ((compile) (compile-definitions-here!))
@@ -115,6 +121,7 @@
     (match x
       (('unquote name) (command name) #t)
       (_ (show (value x)) #t)))
+  (set! repl-frames frames)
   (if (pair? frames) (set! selected (car frames)))
   (let loop ()
     (if (not guest?) (claim-terminal!))
@@ -128,7 +135,7 @@
                   (forget-line-if-interrupted! leave)      ; first, as control-C may come right after the prompt
                   (write-string (string-append (if language (symbol->string language) "") (if (= level 0) "" (number->string level)) "> "))
                   (flush-output)
-                  (let ((x (if language (read-line stdin) (read-with-lines stdin))))
+                  (let ((x (if language (read-line repl-input) (read-with-lines repl-input))))
                     (if (not guest?) (release-terminal!))
                     (listen! (current-thread))
                     (cond ((eof-object? x) #f)
@@ -146,11 +153,11 @@
 ;; What has been read ends here, unless there is more on the line: so (read-line) gets the next one.
 (define (skip-end-of-line!)
   (let loop ((n 0))
-    (let ((i (+ (input-port-pos stdin) n)))
-      (if (< i (input-port-end stdin))   ; we do not wait for more
-          (case (byte-ref (input-port-buffer stdin) i)
+    (let ((i (+ (input-port-pos repl-input) n)))
+      (if (< i (input-port-end repl-input))   ; we do not wait for more
+          (case (byte-ref (input-port-buffer repl-input) i)
             ((32) (loop (+ n 1)))
-            ((10) (%advance! stdin n) (%skip! stdin)))))))
+            ((10) (%advance! repl-input n) (%skip! repl-input)))))))
 
 ;; Where to go when something happens: the number that the next level will have, and a procedure
 ;; that goes back to the present one. The main thread has its own; of the others, only one at a
@@ -166,7 +173,7 @@
 ;; by the call to `error'.
 (define (error-level c)
   (define (kind? k) (and (condition? c) (eq? (condition-kind c) k)))
-  (if (kind? 'read) (begin (only-message c) (read-line stdin) ((place-leave (here)) #t)))
+  (if (kind? 'read) (begin (only-message c) (read-line repl-input) ((place-leave (here)) #t)))
   (error-level-with c (%whole-stack c (program-frames (call/cc error-frames) (if (kind? 'interrupt) 2 1)))))
 (define (error-level-with c frames)
   (let ((value (enter-level (error-text c) frames frames (can-return? c) (can-return? c))))
@@ -264,7 +271,7 @@
     (if (not (eq? value run-text)) (show value)
         (begin
           (write-string "  ") (flush-output)
-          (let ((line (read-line stdin)))
+          (let ((line (read-line repl-input)))
             (if (string? line) (run-text run (string-append text "\n" line)) (run text)))))))
 
 (define (show v) (if (not (void? v)) (begin (write-limited v stdout 20 200) (newline))))

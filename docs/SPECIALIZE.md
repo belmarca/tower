@@ -39,14 +39,14 @@ pages in `examples/languages/`; `bench/run.py` there measures.
 
 | | interpreted | specialized | by hand, Tower | by hand, C | specialized / by hand |
 |---|---:|---:|---:|---:|---:|
-| `regexp`: dates in 2 MB of text, 10 times | 1.421 (57) | 0.223 (62) | 0.357 (65) | 0.074 | 0.62 |
-| `format`: 200000 lines with columns and lists | 0.340 (24) | 0.309 (29) | 0.293 (27) | 0.146 | 1.06 |
-| `vm`: a stack machine, unchanged from `bench/bytecode.scm` | 4.937 (15) | 0.246 (20) | 0.167 (17) | 0.073 | 1.47 |
-| `brainfuck` | 0.732 (32) | 0.080 (50) | 0.085 (57) | 0.010 | 0.95 |
-| `small`: a functional language with closures | 30.898 (39) | 0.086 (42) | 0.076 (48) | 0.605 | 1.13 |
-| `rec`: written in Small, so two interpreters | 28.938 (85) | 0.004 (75) | 0.004 (75) | 0.002 | 0.99 |
+| `regexp`: dates in 2 MB of text, 10 times | 1.378 (56) | 0.238 (62) | 0.349 (64) | 0.080 | 0.68 |
+| `format`: 200000 lines with columns and lists | 0.372 (21) | 0.334 (26) | 0.316 (24) | 0.143 | 1.06 |
+| `vm`: a stack machine, unchanged from `bench/bytecode.scm` | 4.432 (15) | 0.244 (20) | 0.164 (17) | 0.071 | 1.49 |
+| `brainfuck` | 0.769 (32) | 0.079 (50) | 0.080 (57) | 0.010 | 0.98 |
+| `small`: a functional language with closures | 27.305 (53) | 0.085 (58) | 0.090 (64) | 0.620 | 0.95 |
+| `rec`: written in Small, so two interpreters | 32.798 (100) | 0.004 (93) | 0.004 (93) | 0.002 | 0.95 |
 
-So: 6 to 360 times faster than interpreting when interpreting is what takes the time, about as fast as what you would
+So: 6 to 320 times faster than interpreting when interpreting is what takes the time, about as fast as what you would
 write by hand, and still 2 to 8 times slower than C, as other programs in this language are. (The C version of `small` allocates
 with `malloc`, which is why it is slow.) `format` gains almost nothing: it spends its time on output. `rec` is too
 short to compare the last three columns; its residual program is the same as the one written by hand.
@@ -80,7 +80,7 @@ Then `(small "(define (f x) ...) (print (f 5))")` is a program of Small inside o
 show the lines and names of the interpreted program, if it was read by `read-program`, the default, or by a reader
 that calls `note-place!`:
 
-    error: car: bad argument: 6
+    error: car: not a pair: 6
       0 in sum (average.scm:3)
       1 in sum (average.scm:3): x = 5
 
@@ -161,7 +161,8 @@ our tests that ends takes 2.9 s and 334 MB. (`tests/specialize/errors/`.)
 ## What it costs those who do not use it
 
 Programs: nothing. The C code of the 17 programs in `bench/` is the same as before, but for the numbers in generated
-names and the line numbers of `lib/base.scm`. The time to compile them is the same too (0.08 s for `fib`, 0.95 s for the compiler itself): the
+names and the line numbers of `lib/base.scm` (in `spectral-norm` a boundary between two parts of the file moves by one procedure, as the names have become longer).
+Compiling them takes 2 to 4% longer (`fib` 0.104 s instead of 0.100, the compiler itself 1.63 s instead of 1.57): the
 first thing we do is to look if the program mentions any of this.
 
 The compiler pays. Before and after, both built from the same main (5c85348) with two jobs, one after the other:

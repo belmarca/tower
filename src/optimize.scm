@@ -13,12 +13,13 @@
   early?      ; may be read before its definition has run
   state       ; new, busy, done
   used        ; reached from the main program
-  open?)      ; a procedure that may be replaced while the program runs: see open-calls?
+  open?       ; a procedure that may be replaced while the program runs: see open-calls?
+  linked?)    ; a procedure of the library that this module will be linked to: see `lower-module'
 
 (define globals (make-table))
 (define (global-info name)
   (or (table-ref globals name #f)
-      (let ((g (make-global name #f 0 0 #f 'new #f #f)))
+      (let ((g (make-global name #f 0 0 #f 'new #f #f #f)))
         (table-set! globals name g)
         g)))
 
