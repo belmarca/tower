@@ -150,3 +150,8 @@ that nobody handles).
 
 Macros are not hygienic. A macro's expansion sees the names of the place where it is
 used; use `gensym` for the variables it introduces.
+
+## Host code
+
+Compiled programs can call code of the host, C for the C target, and be called by it: `define-host` and
+related forms, described in [HOST.md](HOST.md).
