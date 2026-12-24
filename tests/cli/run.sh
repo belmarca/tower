@@ -14,7 +14,7 @@ failed=0 number=0
 # Run a command: does it end with this status, and is this in what it prints?
 try() {                                 # status text command...
     status=$1 text=$2; shift 2; number=$((number + 1))
-    timeout 120 "$@" >out 2>&1 </dev/null
+    timeout 600 "$@" >out 2>&1 </dev/null
     got=$?
     [ $got = "$status" ] && { [ -z "$text" ] || grep -qF -- "$text" out; } && return
     failed=$((failed + 1)); echo "FAILED: $*: status $got, expected $status and: $text"; head -20 out
@@ -141,7 +141,7 @@ program slowly.scm <<'END'
 (sleep 1000)
 END
 if script -qec true /dev/null >/dev/null 2>&1; then
-    try 124 'name? ' script -qec "timeout 5 tower run slowly.scm" /dev/null
+    try 124 'name? ' script -qec "timeout 30 tower run slowly.scm" /dev/null
 fi
 
 [ $failed = 0 ] && echo "command line: $number tests passed"

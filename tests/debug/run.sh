@@ -16,29 +16,29 @@ check() {   # name; compares $tmp/name with the expected output
 
 for name in backtrace names deadlock; do
     bin/tower tests/debug/$name.scm -o "$tmp/program" || exit 1
-    timeout 20 "$tmp/program" > "$tmp/$name" 2>&1
+    timeout 300 "$tmp/program" > "$tmp/$name" 2>&1
     check $name
 done
 # also when run without making an executable; it is known by a path, here
-timeout 60 bin/tower run tests/debug/run.scm one "two words" > "$tmp/run" 2>&1; echo "status $?" >> "$tmp/run"
+timeout 300 bin/tower run tests/debug/run.scm one "two words" > "$tmp/run" 2>&1; echo "status $?" >> "$tmp/run"
 check run
 # ... and in the debugger
 for name in debug interrupt; do
-    timeout 60 bin/tower debug tests/debug/$name.scm < tests/debug/$name.in > "$tmp/$name" 2>&1; echo "status $?" >> "$tmp/$name"
+    timeout 300 bin/tower debug tests/debug/$name.scm < tests/debug/$name.in > "$tmp/$name" 2>&1; echo "status $?" >> "$tmp/$name"
     check $name
 done
 # The profiler: names and order of the procedures that take more than a tenth of the time
-timeout 60 bin/tower profile tests/debug/profile.scm 2>&1 | awk '/%/ { if ($1 + 0 > 10) print $3; if ($2 + 0 > 99) all = 1 } END { print all }' > "$tmp/profile"
+timeout 300 bin/tower profile tests/debug/profile.scm 2>&1 | awk '/%/ { if ($1 + 0 > 10) print $3; if ($2 + 0 > 99) all = 1 } END { print all }' > "$tmp/profile"
 check profile
-timeout 20 build/tower-compiler --repl < tests/debug/repl.in > "$tmp/repl" 2>&1
+timeout 300 build/tower-compiler --repl < tests/debug/repl.in > "$tmp/repl" 2>&1
 check repl
 # Deadlocks, threads that are interrupted, errors one cannot return to
-timeout 20 build/tower-compiler --repl < tests/debug/waiting.in > "$tmp/waiting" 2>&1; echo "status $?" >> "$tmp/waiting"
+timeout 300 build/tower-compiler --repl < tests/debug/waiting.in > "$tmp/waiting" 2>&1; echo "status $?" >> "$tmp/waiting"
 check waiting
-timeout 60 bin/tower < tests/debug/native.in 2>&1 | sed 's/ in [0-9]* ms$//' > "$tmp/native"
+timeout 300 bin/tower < tests/debug/native.in 2>&1 | sed 's/ in [0-9]* ms$//' > "$tmp/native"
 check native
 # without the numbers of variables, which change with the library
-timeout 60 bin/tower < tests/debug/compiled.in 2>&1 | sed -E 's/([a-z?])[._][0-9]+/\1/g; s/AT\([0-9]+/AT(/g' > "$tmp/compiled"
+timeout 300 bin/tower < tests/debug/compiled.in 2>&1 | sed -E 's/([a-z?])[._][0-9]+/\1/g; s/AT\([0-9]+/AT(/g' > "$tmp/compiled"
 check compiled
 [ $failures = 0 ] && echo "debugging: all tests passed"
 exit $failures

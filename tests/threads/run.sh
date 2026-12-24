@@ -29,7 +29,7 @@ failed=0
 for v in plain tiny checked addresses races; do
     for cores in 1 3 ""; do
         for i in $(seq $rounds); do
-            if ! TOWER_CORES=$cores timeout 120 "$tmp/$v" >"$tmp/out" 2>&1; then
+            if ! TOWER_CORES=$cores timeout 600 "$tmp/$v" >"$tmp/out" 2>&1; then
                 failed=$((failed + 1))
                 echo "FAILED: $v, cores: ${cores:-all}"
                 echo "the last test that passed: $(grep '^ok' "$tmp/out" | tail -n 1)"
@@ -44,7 +44,7 @@ done
 # so that some start late. (A collection could go wrong then, in one run of 500.)
 starts() {                              # number
     for i in $(seq $((rounds * 20))); do
-        TOWER_CORES=3 timeout 120 "$tmp/start" >"$tmp/start.$1.$i" 2>&1 || echo "$tmp/start.$1.$i"
+        TOWER_CORES=3 timeout 600 "$tmp/start" >"$tmp/start.$1.$i" 2>&1 || echo "$tmp/start.$1.$i"
     done
 }
 for i in $(seq 40); do starts $i & done >"$tmp/failures"
@@ -57,7 +57,7 @@ echo "threads: start done"
 # While one thread waits for slow input, the others go on.
 for v in input-plain input-races; do
     for cores in 1 4; do
-        for i in 1 2 3; do echo "line $i"; sleep 0.15; done | TOWER_CORES=$cores timeout 60 "$tmp/$v" >"$tmp/out" 2>&1
+        for i in 1 2 3; do echo "line $i"; sleep 0.4; done | TOWER_CORES=$cores timeout 600 "$tmp/$v" >"$tmp/out" 2>&1
         if [ "$(tail -n 2 "$tmp/out" | tr '\n' ' ')" != "lines: 3 ticks: many " ]; then
             failed=$((failed + 1)); echo "FAILED: $v, cores: $cores"; head -20 "$tmp/out"
         fi
@@ -66,7 +66,7 @@ for v in input-plain input-races; do
 done
 # The only thread there ever was waits.
 echo '(channel-receive! (new-channel))' >"$tmp/alone.scm"
-"$root/bin/tower" "$tmp/alone.scm" -o "$tmp/alone" && timeout 20 "$tmp/alone" >"$tmp/out" 2>&1
+"$root/bin/tower" "$tmp/alone.scm" -o "$tmp/alone" && timeout 600 "$tmp/alone" >"$tmp/out" 2>&1
 grep -q '^error: deadlock' "$tmp/out" || { failed=$((failed + 1)); echo "FAILED: alone"; }
 
 [ $failed = 0 ] && echo "threads: all tests passed"

@@ -17,7 +17,7 @@ much longer, about an hour of processor time.
 
 - **Bootstraps from source.** `seed/seed.c`, a simple interpreter, runs the compiler
   on its own source. The result compiles itself again, and must produce the same
-  bytes. No binary or generated file is in the repository.
+  bytes. No binary or generated code is in the repository.
 - **Fast programs.** Procedures become C functions that tail-call each other with
   everything in registers; floating point values that do not escape are plain
   doubles. The programs in [bench/](bench/README.md) compare it with C: say `make bench`, since
