@@ -84,7 +84,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [~] Types of fields and parameters over a whole program (branch field-types: done, to be decided)
 - [x] Cheaper calls and returns: direct functions (docs/DIRECT.md): `fib` takes 1.9 times as long as in C instead of 4.4
 - [ ] Direct functions that call closures, and those with flonums in C doubles (DIRECT.md, "Open")
-- [~] Exact integers without limit in the core language (branch numbers)
+- [x] Exact integers without limit in the core language, for files that begin with `(exact-numbers)` (NUMBERS.md)
 - [~] High-level assembly embedded in the language (`define-asm` with macros)
 
 ## 7. What a newcomer missed
@@ -105,7 +105,7 @@ Nothing waits for these; each says what is the case until you decide.
 1. **Types of record fields over the whole program** (branch `field-types`, 199 lines, tested before modules came): nbody takes
    39% less time, ack 18%, the other 14 programs the same. Not merged. I would leave it out unless records with
    floating-point numbers matter to you.
-2. **Exact integers without limit** (branch `numbers`) will be a choice for each file, `(exact-numbers)`, and always there in R7RS. As
+2. **Exact integers without limit** are a choice for each file, `(exact-numbers)`, and always there in R7RS (NUMBERS.md). As
    the default, programs with floating-point numbers would take 2 to 5 times as long, and executables would double. Agreed?
 3. **`tower -s` by default?** It compiles what has changed, in about a second instead of 7 to 12, and costs 0 to 5% of
    speed on average. Now: whole programs, `-s` on request.
@@ -117,7 +117,7 @@ Nothing waits for these; each says what is the case until you decide.
 7. **Host interface:** should `longjmp` over our frames be supported by default or on request; should `host-link` know
    pkg-config; may foreign OS threads call us back; are host values released when the program ends? See HOST.md.
 8. **Chibi's test suite for R7RS** as an independent check: it is somebody else's code, and running it here was
-   blocked by the permission settings. Our own 960 checks pass, with one known deviation. Not run.
+   blocked by the permission settings. Our own 1001 checks pass, with one known deviation. Not run.
 9. **Generational collector** (branch `generations`, some 160 lines in the runtime): with 300 MB of live data, typical pauses
    go from 200 ms to 2-4 ms, and the compiler compiles itself in 0.66 s instead of 0.78. But the longest pause stays, programs that
    mostly write into vectors take up to 14% longer, and programs of many threads gain nothing. Now: not merged.
