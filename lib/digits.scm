@@ -534,3 +534,168 @@
           (loop (%+ e 1)
                 (%low-digit t3 72036979270746112 0 0 high carry)
                 (%high-digit t3 72036979270746112 0 0 high carry))))))
+
+;;; ---------------------------------------------------------------- Division
+
+;; Divisors must be normalized: their highest bit, of weight 2^59 in the last digit,
+;; is set. The callers shift both operands, which does not change the quotient.
+
+;; floor((2^120 - 1) / d) - 2^60 for a normalized digit d: a long division in base
+;; 2^30, as our only division is that of fixnums.
+(define (%invert-digit d)
+  (let ((d1 (%shift-right d 30)) (d0 (%fxand d 1073741823)))
+    (define (step u next)               ; the digit q of (u 2^30 + next) / d; u < d
+      (let loop ((q (quotient u d1)) (r (remainder u d1)))
+        (if (if (%< 1073741823 q) #t (%< (%+ (%shift-left r 30) next) (%* q d0)))
+            (let ((r (%+ r d1))) (if (%< 1073741823 r) (%- q 1) (loop (%- q 1) r)))
+            q)))
+    (let* ((u (%- 1152921504606846975 d)) (q1 (step u 1073741823))
+           (rest (%- (%+ (%shift-left u 30) 1073741823) (%* q1 d))))
+      (%+ (%shift-left q1 30) (step rest 1073741823)))))
+
+;; (%let-division (q r) (high low d inverse) body): divide the two digits high low by d,
+;; where high < d: Möller and Granlund, "Improved division by invariant integers" (2011).
+(define-macro (%let-division names operands body)
+  (let ((q (car names)) (r (cadr names)) (high (car operands)) (low (cadr operands))
+        (d (caddr operands)) (inverse (car (cdddr operands))) (part (gensym)))
+    `(let* ((,part (%low-digit ,inverse ,high 0 0 ,low 0))
+            (,q (%digit (%+ (%high-digit ,inverse ,high 0 0 ,low 0) ,high 1)))
+            (,r (%digit (%- ,low (%* ,q ,d))))
+            (,q (if (%< ,part ,r) (%digit (%- ,q 1)) ,q))
+            (,r (if (%< ,part ,r) (%digit (%+ ,r ,d)) ,r)))
+       (let* ((,q (if (%< ,r ,d) ,q (%+ ,q 1))) (,r (if (%< ,r ,d) ,r (%- ,r ,d))))
+         ,body))))
+
+;; q = a / d, for any digit d > 0. Returns the remainder. q may be a.
+(define (%divide-by-digit! q i a j n d)
+  (let* ((s (%- 60 (%digit-bits d))) (down (%- 60 s)) (d (%shift-left d s)) (inverse (%invert-digit d)))
+    (let loop ((e (%- n 1)) (x (%digit-ref a (%+ j n -1))) (r (%shift-right (%digit-ref a (%+ j n -1)) down)))
+      (let* ((next (if (%< 0 e) (%digit-ref a (%+ j e -1)) 0))
+             (low (%fxor (%digit (%shift-left x s)) (%shift-right next down))))
+        (%let-division (y r) (r low d inverse)
+          (begin
+            (%digit-set! q (%+ i e) y)
+            (if (%< 0 e) (loop (%- e 1) next r) (%shift-right r s))))))))
+
+;; From here on, dividing a by b means: a[j, j + an) must be less than b 2^(60 (an - bn)).
+;; The quotient, of an - bn digits, goes to q, and the remainder replaces the first bn
+;; digits of a; the others become 0.
+
+;; By hand, a digit of the quotient at a time. bn >= 2.
+(define (%divide-simply! q i a j an b k bn)
+  (let* ((d (%digit-ref b (%+ k bn -1))) (d0 (%digit-ref b (%+ k bn -2))) (inverse (%invert-digit d)))
+    (let loop ((e (%- (%- an bn) 1)))
+      (if (%< e 0) #f
+          (let* ((at (%+ j e)) (top (%+ at bn)) (u (%digit-ref a top)) (u1 (%digit-ref a (%- top 1)))
+                 (u0 (%digit-ref a (%- top 2)))
+                 (y (if (%< u d)
+                        (%let-division (y r) (u u1 d inverse)
+                          ;; Look at one more digit: then y is right, or rarely 1 too large.
+                          (let correct ((y y) (r r))
+                            (let ((high (%high-digit y d0 0 0 0 0)))
+                              (if (if (eq? high r) (%< u0 (%low-digit y d0 0 0 0 0)) (%< r high))
+                                  (let ((r (%+ r d))) (if (%< r 0) (%- y 1) (correct (%- y 1) r)))
+                                  y))))
+                        1152921504606846975))
+                 (borrow (%subtract-product! a at b k bn y)))
+            (%digit-set! a top 0)
+            (%digit-set! q (%+ i e)
+              (if (%< u borrow)
+                  (begin (%add-digits! a at a at b k bn 0) (%- y 1))
+                  y))
+            (loop (%- e 1)))))))
+
+(define %recursive-division-from 50)
+(define %inversion-from 1500)
+
+(define (%divide! q i a j an b k bn)
+  (let ((m (%- an bn)))
+    (cond ((if (%< m %recursive-division-from) #t (%< bn %recursive-division-from))
+           (%divide-simply! q i a j an b k bn))
+          ((%< bn m)                    ; bn digits at a time
+           (let ((inverse (if (%< bn %inversion-from) #f (%invert b k bn))))
+             (let loop ((m m) (n (let ((r (remainder m bn))) (if (eq? r 0) bn r))))
+               (if (%< 0 m)
+                   (let ((at (%- m n)))
+                     (if (if inverse (eq? n bn) #f)
+                         (%divide-by-inverse! q (%+ i at) a (%+ j at) b k bn inverse)
+                         (%divide! q (%+ i at) a (%+ j at) (%+ n bn) b k bn))
+                     (loop at bn))))))
+          (else
+           ;; Burnikel and Ziegler (1998): find half of the digits, ignoring the last h
+           ;; digits of b; subtract what we ignored; do it again.
+           (let ((h (%half m)))
+             (%divide-half! q (%+ i h) (%- m h) a (%+ j h) b k bn h)
+             (%divide-half! q i h a j b k bn h))))))
+
+;; Find m digits of a / b, where a has bn + m digits.
+(define (%divide-half! q i m a j b k bn h)
+  (let* ((n (%- bn h)) (at (%+ j h))    ; the parts of a and b that we divide
+         (carry
+          (if (eq? (%compare-digits a (%+ at m) b (%+ k h) n) 0)
+              ;; The quotient would be 2^(60 m): take one less.
+              (begin
+                (%loop (e i (%+ i m)) (%digit-set! q e 1152921504606846975))
+                (%clear-digits! a (%+ at m) n)
+                (%add-carry! a (%+ at n) (%+ at n m) (%add-digits! a at a at b (%+ k h) n 0))
+                (let ((c (%digit-ref a (%+ at n)))) (%digit-set! a (%+ at n) 0) c))
+              (begin (%divide! q i a at (%+ n m) b (%+ k h) n) 0)))
+         (t (%make-digits (%+ m h))))
+    (if (%< m h) (%multiply! t 0 b k h q i m) (%multiply! t 0 q i m b k h))
+    (let correct ((rest (%- carry (%subtract-borrow! a (%+ j m h) (%+ j bn) (%subtract-digits! a j a j t 0 (%+ m h) 0)))))
+      (if (%< rest 0)
+          (begin
+            (%subtract-borrow! q i (%+ i m) 1)
+            (correct (%+ rest (%add-digits! a j a j b k bn 0))))))))
+
+;;; ---------------------------------------------------------------- Division by multiplication
+
+;; An approximation of 2^(120 n) / b, at most 3 too large or too small, of n + 1 digits. From
+;; one, v, of half the precision, a step of Newton's method makes v + v (1 - b v).
+(define (%invert b k n)
+  (if (%< n (%* 2 %recursive-division-from))
+      (let ((a (%make-digits (%+ n n 1))) (q (%make-digits (%+ n 1))))
+        (%loop (e 0 (%+ n n)) (%digit-set! a e 1152921504606846975))
+        (%divide! q 0 a 0 (%+ n n 1) b k n)
+        q)
+      (let* ((h (%+ (%half (%+ n 1)) 1)) (l (%- n h)) (v (%invert b (%+ k l) h))
+             (p (%make-digits (%+ n h 1))) (r (%make-digits (%+ n 1))))
+        ;; The error: p = b v - 2^(60 (n + h)), small, positive or not
+        (%multiply! p 0 b k n v 0 (%+ h 1))
+        (let ((negative? (eq? (%digit-ref p (%+ n h)) 0)))
+          (if negative? (%negate-digits! p 0 (%+ n h)))
+          ;; Its digits from h - 1 on matter; there are l + 2.
+          (let* ((m (%+ l 2)) (t (%make-digits (%+ h 1 m))))
+            (%multiply! t 0 v 0 (%+ h 1) p (%- h 1) m)
+            (%copy-digits! r l v 0 (%+ h 1))
+            (if negative?
+                (%add-carry! r m (%+ n 1) (%add-digits! r 0 r 0 t (%+ h 1) m 0))
+                (%subtract-borrow! r m (%+ n 1) (%subtract-digits! r 0 r 0 t (%+ h 1) m 0)))
+            r)))))
+
+(define (%negate-digits! r i n)         ; r = 2^(60 n) - r
+  (let loop ((e 0) (borrow 0))
+    (if (%< e n)
+        (let ((s (%- (%- 0 (%digit-ref r (%+ i e))) borrow)))
+          (%digit-set! r (%+ i e) (%digit s))
+          (loop (%+ e 1) (%carry s))))))
+
+;; Divide 2 n digits by n digits, given the inverse of b.
+(define (%divide-by-inverse! q i a j b k n inverse)
+  (let ((t (%make-digits (%+ n n 2))))
+    (%multiply! t 0 a (%+ j n -1) (%+ n 1) inverse 0 (%+ n 1))
+    (if (eq? (%digit-ref t (%+ n n 1)) 0)
+        (%copy-digits! q i t (%+ n 1) n)
+        (%loop (e i (%+ i n)) (%digit-set! q e 1152921504606846975)))
+    ;; What remains is small, so its last n + 1 digits are enough to know it.
+    (%multiply! t 0 q i n b k n)
+    (let correct ((top (%- (%- (%digit-ref a (%+ j n)) (%digit-ref t n)) (%subtract-digits! a j a j t 0 n 0))))
+      (let ((top (%digit top)))
+        (cond ((%< 576460752303423487 top) ; negative
+               (%subtract-borrow! q i (%+ i n) 1)
+               (correct (%+ top (%add-digits! a j a j b k n 0))))
+              ((if (eq? top 0) (%< (%compare-digits a j b k n) 0) #f))
+              (else
+               (%add-carry! q i (%+ i n) 1)
+               (correct (%- top (%subtract-digits! a j a j b k n 0)))))))
+    (%clear-digits! a (%+ j n) n)))
