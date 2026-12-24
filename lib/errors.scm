@@ -8,7 +8,7 @@
 ;;; To unwind the stack instead is the business of `try'.
 
 (define-record condition
-  kind          ; error (from `error'), read (syntax error), overflow, unbound,
+  kind          ; error (from `error'), read (syntax error), overflow, memory, unbound,
                 ; call, arity; or the name of the primitive that failed
   message       ; a string
   irritants)    ; list of objects
@@ -43,6 +43,7 @@
   (case op
     ((overflow) (if b (signal "fixnum overflow:" a b) (signal "fixnum overflow:" a)))      ; or (- a)
     ((unbound) (signal "unbound variable:" a))
+    ((memory) (if a (signal "out of memory: no room for an object of so many MB:" a) (signal "out of memory")))
     ((call) (signal "not a procedure:" a))
     ((deadlock)
      (if (not a) (show-threads stderr))
