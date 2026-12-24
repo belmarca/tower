@@ -1,0 +1,729 @@
+"""Random programs that stress what a compiler gets wrong.
+
+    case = Generator(number).case()
+
+A case is a list of top-level definitions, the last being (define (test@) ...).
+Forms are Python lists of forms and strings. In global names, "@" stands for the
+number of the case, so that many cases fit in one program: see `text`.
+
+Programs are typed when generated, except on purpose: a type says what an
+expression most probably returns. Types:
+
+    int flo num bool sym chr str vec lst rec any     data; vec and lst hold anything
+    ('fun', (type ...), rest?, type)                 procedures
+    count                                            the argument that makes recursion end
+
+Recursion ends by construction, since a procedure that can call itself gets a
+smaller count each time; what escapes this (procedures stored in data) is caught
+by (tick). Where the language leaves something open we stay away: eq? on
+flonums, changing literals, reading a letrec variable before its value.
+"""
+import random
+
+DATA = ['int', 'int', 'int', 'flo', 'num', 'bool', 'sym', 'chr', 'str', 'vec', 'lst', 'lst', 'rec', 'any']
+INTS = ['0', '1', '2', '3', '5', '7', '-1', '-3', '10', '100', '255', '-4096']
+BIG_INTS = ['1152921504606846975', '-1152921504606846976', '1152921504606846974', '536870912', '-536870913', '4294967296']
+FLONUMS = ['0.', '1.', '.5', '-1.5', '2.25', '3.', '100.', '-7.']
+ODD_FLONUMS = ['-0.', '1e300', '1e100', '1e-100', '3e-150', '1e-300', '-1e200', '4.9e-324', '1.7976931348623157e308', '+inf.0', '-inf.0', '+nan.0',
+               '1152921504606846976.', '-1152921504606846976.', '9007199254740993.']
+SYMBOLS = ['a', 'b', 'foo', 'bar', 'x']
+CHARS = ['#\\a', '#\\Z', '#\\space', '#\\0', '#\\x3bb']
+STRINGS = ['""', '"a"', '"abc"', '"hello world"', '"b"']
+NAMES = ['a', 'b', 'c', 'd', 'e', 'x', 'y', 'z', 'u', 'v', 'w', 'p', 'q', 'r', 's', 't', 'i', 'j', 'k', 'l', 'm', 'n']
+
+
+def text(form, number):
+    """The source text of a form of the case with the given number."""
+    if isinstance(form, str):
+        return form.replace('@', f'.{number}') if form[0] != '"' and form[0] != '#' else form
+    return '(' + ' '.join(text(f, number) for f in form) + ')'
+
+
+def is_fun(type):
+    return isinstance(type, tuple)
+
+
+class Generator:
+    def __init__(self, number):
+        self.rng = random.Random(number)
+        self.counter = 0
+        self.globals = {}                       # name -> type
+        self.assignable = set()                 # variables, local or global, that set! may change
+        self.definitions = []
+
+    # ---- Choices
+
+    def chance(self, p):
+        return self.rng.random() < p
+
+    def pick(self, l):
+        return self.rng.choice(l)
+
+    def weighted(self, *choices):
+        """Call one of the (weight, function) pairs."""
+        choices = [c for c in choices if c]
+        n = self.rng.uniform(0, sum(w for w, _ in choices))
+        for w, f in choices:
+            n -= w
+            if n <= 0:
+                return f()
+        return choices[-1][1]()
+
+    def fresh(self, base=None):
+        """A local name. Usually an ordinary one, that may hide another variable."""
+        if base is None and self.chance(.6):
+            return self.pick(NAMES)
+        self.counter += 1
+        return f'{base or self.pick(NAMES)}{self.counter}'
+
+    def variables(self, env, *types):
+        everything = {**self.globals, **env}
+        return [v for v, t in everything.items() if t in types]
+
+    def functions(self, env, result=None):
+        everything = {**self.globals, **env}
+        return [(v, t) for v, t in everything.items() if is_fun(t) and (result is None or t[3] == result)]
+
+    def mark(self, env, name, type, assignable=None):
+        """env with one more variable."""
+        new = dict(env)
+        new[name] = type
+        self.assignable.discard(name)
+        if type != 'count' and (self.chance(.35) if assignable is None else assignable):
+            self.assignable.add(name)
+        return new
+
+    def fun_type(self, depth=1):
+        params = tuple(self.pick(DATA) if depth == 0 or self.chance(.85) else self.fun_type(0)
+                       for _ in range(self.pick([0, 1, 1, 1, 2, 2, 3, 4, 5, 7])))
+        return ('fun', params, self.chance(.15), self.pick(DATA))
+
+    # ---- Expressions
+
+    def expr(self, type, env, size):
+        """An expression that (most probably) returns a value of the type. size: about how many forms."""
+        if type == 'count':
+            counts = self.variables(env, 'count')
+            return ['-', self.latest(env, counts), '1'] if counts else self.pick(['0', '1', '2', '3', '5'])
+        if self.chance(.004):                   # a mistake
+            type = self.pick(DATA)
+        if is_fun(type):
+            return self.procedure(type, env, size)
+        if size <= 1 or self.chance(.03):
+            return self.simple(type, env)
+        if self.chance(.5):
+            return self.common(type, env, size)
+        return getattr(self, 'make_' + type)(env, size)
+
+    def latest(self, env, names):
+        """The innermost of the variables that count down: calls must use this one."""
+        return [n for n in env if n in names][-1]
+
+    def split(self, size, n):
+        """Sizes for n subexpressions."""
+        size = max(size - 1, n)
+        cuts = sorted(self.rng.randint(0, size) for _ in range(n - 1)) if n > 1 else []
+        return [b - a for a, b in zip([0] + cuts, cuts + [size])]
+
+    def exprs(self, types, env, size):
+        return [self.expr(t, env, s) for t, s in zip(types, self.split(size, len(types)))] if types else []
+
+    def simple(self, type, env):
+        variables = self.variables(env, type)
+        if variables and self.chance(.75):
+            return self.pick(variables)
+        if type == 'num':
+            type = self.pick(['int', 'flo'])
+        if type == 'any':
+            everything = self.variables(env, 'int', 'flo', 'num', 'bool', 'sym', 'chr', 'str', 'vec', 'lst', 'rec')
+            if everything and self.chance(.6):
+                return self.pick(everything)
+            type = self.pick(DATA[:-1])
+            if type == 'num':
+                type = 'flo'
+        return {
+            'int': lambda: self.pick(BIG_INTS if self.chance(.04) else INTS),
+            'flo': lambda: self.pick(ODD_FLONUMS if self.chance(.15) else FLONUMS),
+            'bool': lambda: self.pick(['#t', '#f']),
+            'sym': lambda: ['quote', self.pick(SYMBOLS)],
+            'chr': lambda: self.pick(CHARS),
+            'str': lambda: ['string-copy', self.pick(STRINGS)],
+            'vec': lambda: ['vector'] + [self.pick(INTS) for _ in range(self.rng.randint(0, 3))],
+            'lst': lambda: self.pick([['quote', []], ['list', '1', '2'], ['list', self.pick(INTS)], ['list', '1', '.5', "'a"]]),
+            'rec': lambda: ['make-point', '1', '2.5', "'()"],
+        }[type]()
+
+    def common(self, type, env, size):
+        """Forms that can return anything."""
+        T = type
+        calls = self.functions(env, T)
+
+        def if_():
+            a, b, c = self.split(size, 3)
+            return ['if', self.test(env, a), self.expr(T, env, b), self.expr(T, env, c)]
+
+        def cond():
+            n = self.rng.randint(1, 3)
+            sizes = self.split(size, 2 * n + 1)
+            clauses = []
+            for i in range(n):
+                if self.chance(.12):            # (cond (test => receiver))
+                    clauses.append([self.expr('int', env, sizes[2 * i]), '=>',
+                                    self.procedure(('fun', ('any',), False, T), env, sizes[2 * i + 1])])
+                else:
+                    clauses.append([self.test(env, sizes[2 * i])] + self.body(T, env, sizes[2 * i + 1]))
+            return ['cond'] + clauses + [['else', self.expr(T, env, sizes[-1])]]
+
+        def let():
+            n = self.rng.randint(1, 3)
+            types = [self.binding_type() for _ in range(n)]
+            sizes = self.split(size, n + 1)
+            values = [self.expr(t, env, s) for t, s in zip(types, sizes)]
+            names = [self.fresh() for _ in range(n)]
+            if len(set(names)) < n:
+                names = [self.fresh('v') for _ in range(n)]
+            inner = env
+            for name, t in zip(names, types):
+                inner = self.mark(inner, name, t)
+            return ['let', [list(b) for b in zip(names, values)]] + self.body(T, inner, sizes[-1])
+
+        def let_star():
+            n = self.rng.randint(1, 4)
+            sizes = self.split(size, n + 1)
+            bindings, inner = [], env
+            for i in range(n):
+                t, name = self.binding_type(), self.fresh()
+                bindings.append([name, self.expr(t, inner, sizes[i])])
+                inner = self.mark(inner, name, t)
+            return ['let*', bindings] + self.body(T, inner, sizes[-1])
+
+        def begin():
+            return ['begin'] + self.effects(env, size // 2) + [self.expr(T, env, size // 2)]
+
+        def call():
+            f, t = self.pick(calls)
+            return self.call(f, t, env, size)
+
+        def call_unknown():                     # through a value the compiler cannot see
+            f, t = self.pick(calls)
+            return self.call(['opaque', f], t, env, size)
+
+        def call_new():
+            t = self.fun_type()
+            t = (t[0], t[1], t[2], T)
+            a, b = self.split(size, 2)
+            return self.call(self.procedure(t, env, a, force_lambda=True), t, env, b)
+
+        def apply_():
+            f, t = self.pick(calls)
+            if 'count' in t[1]:
+                return self.call(f, t, env, size)
+            return ['apply', f, ['list'] + self.exprs(t[1], env, size)]
+
+        def escape():
+            k = self.fresh('k')
+            inner = self.mark(env, k, ('fun', (T,), False, self.pick(DATA)), False)
+            return ['call/cc', ['lambda', [k]] + self.body(T, inner, size - 2)]
+
+        def case():
+            kind = self.pick(['int', 'sym', 'chr', 'str', 'any'])
+            pool = {'int': INTS + BIG_INTS, 'sym': SYMBOLS, 'chr': CHARS, 'str': STRINGS,
+                    'any': INTS + SYMBOLS + CHARS + STRINGS + ['#t', '#f', '1.', '.5']}[kind]
+            n = self.rng.randint(1, 4)
+            sizes = self.split(size, n + 2)
+            data = self.rng.sample(pool, min(len(pool), 2 * n))
+            clauses = [[data[2 * i:2 * i + self.rng.randint(1, 2)] or ['zzz']] + self.body(T, env, sizes[i]) for i in range(n)]
+            return ['case', self.expr(kind, env, sizes[-1])] + clauses + [['else', self.expr(T, env, sizes[-2])]]
+
+        def try_():
+            c = self.fresh('c')
+            a, b = self.split(size, 2)
+            thunk = ['lambda', []] + self.body(T, env, a)
+            if self.chance(.4):                 # make sure something happens, sometimes deep inside
+                thunk = ['lambda', [], self.trap(env), self.expr(T, env, a)]
+            return ['try', thunk, ['lambda', [c]] + self.body(T, self.mark(env, c, 'any'), b)]
+
+        def handler():
+            c = self.fresh('c')
+            a, b = self.split(size, 2)
+            inner = self.mark(env, c, 'any')
+            return ['with-handler', ['lambda', [c]] + self.body(T, inner, a),
+                    ['lambda', [], ['if', self.test(env, 1), ['error', '"went wrong"', self.simple('any', env)],
+                                    self.expr(T, env, b)]]]
+
+        def again():                            # come back to a continuation twice
+            n, k = self.fresh('again'), self.fresh('saved')
+            v = self.fresh()
+            a, b, c = self.split(size, 3)
+            inner = self.mark(self.hide(env, n, k), v, T)
+            return ['let', [[n, '0'], [k, '#f']],
+                    ['let', [[v, ['call/cc', ['lambda', ['k'], ['set!', k, 'k'], self.expr(T, self.hide(env, 'k'), a)]]]],
+                     ['set!', n, ['+', n, '1']], ['tick'],
+                     ['if', ['<', n, self.pick(['2', '3'])],
+                      [k, self.expr(T, inner, b)],
+                      self.expr(T, inner, c)]]]
+
+        def parameter():
+            p = self.fresh('param')
+            a, b = self.split(size, 2)
+            inner = self.mark(env, p, ('fun', (), False, T), False)
+            return ['let', [[p, ['make-parameter', self.simple(T, env)]]],
+                    ['parameterize', [[p, self.expr(T, env, a)]]] + self.body(T, inner, b)]
+
+        def when_not_false():
+            v = self.fresh('t')
+            return ['let', [[v, self.expr(T, env, size // 2)]], ['if', v, v, self.expr(T, env, size // 2)]]
+
+        return self.weighted(
+            (5, if_), (2, cond), (5, let), (3, let_star), (3, begin),
+            calls and (5, call), calls and (1.5, call_unknown), calls and (1, apply_), (2, call_new),
+            (3, lambda: self.letrec(T, env, size)), (4, lambda: self.loop(T, env, size)),
+            (1.2, escape), (1.5, case), (2, lambda: self.match(T, env, size)), (1, try_), (.5, handler),
+            (.6, again), (.4, parameter), (.5, when_not_false), (.8, lambda: self.unpack(T, env, size)))
+
+    def hide(self, env, *names):
+        """env where the names are bound to something that is not for use."""
+        new = dict(env)
+        for n in names:
+            new.pop(n, None)
+            new[n] = 'hidden'
+        return new
+
+    def binding_type(self):
+        return self.fun_type() if self.chance(.25) else self.pick(DATA)
+
+    def body(self, type, env, size):
+        """A list of forms: possibly definitions and effects, then the value."""
+        if size > 6 and self.chance(.12):
+            return self.define_inside(type, env, size)
+        if self.chance(.25):
+            return self.effects(env, size // 3) + [self.expr(type, env, size - size // 3)]
+        return [self.expr(type, env, size)]
+
+    # ---- Procedures
+
+    def lambda_parts(self, type, env, size, count=None):
+        """The parameters and body of a procedure of the type. count: whether the first is a count."""
+        _, params, rest, result = type
+        names = []
+        for t in params:
+            name = self.fresh('n') if t == 'count' else self.fresh()
+            while name in names:
+                name = self.fresh('v')
+            names.append(name)
+        inner = env
+        for name, t in zip(names, params):
+            inner = self.mark({k: v for k, v in inner.items() if k != name}, name, t)
+        formals = names
+        if rest:
+            r = self.fresh('rest')
+            inner = self.mark(inner, r, 'lst')
+            formals = names + ['.', r] if names else r
+        return formals, names, inner
+
+    def procedure(self, type, env, size, force_lambda=False):
+        """An expression whose value is a procedure of this type."""
+        candidates = [v for v, t in {**self.globals, **env}.items() if t == type]
+        if candidates and not force_lambda and self.chance(.6):
+            return self.pick(candidates)
+        if not force_lambda and type[1:] in [(('int',), False, 'int'), (('num',), False, 'num')] and self.chance(.3):
+            return self.pick(['-', 'small', 'abs', ['curry', '+', '1'], ['compose', 'small', '-']])
+        if not force_lambda and len(type[1]) == 2 and type[2:] == (False, 'num') and self.chance(.5):
+            return self.pick(['+', '-', '*'])
+        if not force_lambda and size > 5 and self.chance(.15):      # a procedure that returns it
+            v = self.fresh()
+            t = self.pick(DATA)
+            inner = self.mark(env, v, t)
+            return [['lambda', [v]] + self.effects(inner, 2) + [self.procedure(type, inner, size - 4)], self.expr(t, env, 3)]
+        formals, names, inner = self.lambda_parts(type, env, size)
+        return ['lambda', formals] + self.body(type[3], inner, size - 1)
+
+    def call(self, f, type, env, size):
+        _, params, rest, _ = type
+        args = self.exprs(params, env, size)
+        if rest:
+            args += [self.expr('any', env, 1) for _ in range(self.pick([0, 0, 1, 2, 3, 6]))]
+        if self.chance(.004):                   # wrong number of arguments
+            args = args[1:] if args and self.chance(.5) else args + ['0']
+        return [f] + args
+
+    def recursive_group(self, env, size, n, forms):
+        """n procedures that can call each other. Returns their names, types, definitions, and
+        the environment to use them in. forms(name, formals, body) makes each definition."""
+        types, names = [], []
+        for _ in range(n):
+            t = self.fun_type()
+            types.append(('fun', ('count',) + t[1], t[2], t[3]))
+            self.counter += 1
+            names.append(f'{self.pick(["f", "g", "h", "walk", "even", "odd"])}{self.counter}')
+        outside = env
+        for name, t in zip(names, types):
+            outside = self.mark(outside, name, t, self.chance(.05))
+        definitions = []
+        for name, t, s in zip(names, types, self.split(size, n)):
+            # Inside, only the count of this procedure may be used, hence no other one is visible.
+            inside = {k: ('hidden' if v == 'count' else v) for k, v in outside.items()}
+            formals, params, inner = self.lambda_parts(t, inside, s)
+            a, b = self.split(s, 2)
+            body = [['if', ['<=', params[0], '0'], self.expr(t[3], self.hide(inner, *names, params[0]), min(a, 5)),
+                     ['begin', ['tick'], self.expr(t[3], inner, b)]]]
+            if self.chance(.3):
+                body = self.effects(self.hide(inner, *names), 3) + body
+            definitions.append(forms(name, formals, body))
+        return names, types, definitions, outside
+
+    def letrec(self, type, env, size):
+        a, b = self.split(size, 2)
+        n = self.pick([1, 1, 2, 2, 3])
+        _, _, bindings, inner = self.recursive_group(env, a, n, lambda f, formals, body: [f, ['lambda', formals] + body])
+        return ['letrec', bindings] + [self.expr(type, inner, b)]
+
+    def define_inside(self, type, env, size):
+        a, b = self.split(size, 2)
+        definitions, inner = [], env
+        for _ in range(self.rng.randint(0, 2)):
+            t = self.pick(DATA)
+            v = self.fresh('d')
+            definitions.append(['define', v, self.expr(t, inner, 3)])
+            inner = self.mark(inner, v, t)
+        _, _, procedures, inner = self.recursive_group(
+            inner, a, self.rng.randint(1, 2), lambda f, formals, body: ['define', self.header(f, formals)] + body)
+        return [['let', [], *definitions, *procedures, *self.effects(inner, 2), self.expr(type, inner, b)]]
+
+    def header(self, name, formals):
+        return [name] + formals if isinstance(formals, list) else [name, '.', formals]
+
+    def loop(self, type, env, size):
+        """A named let with a counter and accumulators, whose types may change on the way."""
+        self.counter += 1
+        name = f'loop{self.counter}'
+        i = self.fresh('i')
+        types = [self.pick(['int', 'num', 'flo', 'lst', 'any', 'num', type if not is_fun(type) else 'int'])
+                 for _ in range(self.pick([0, 1, 1, 2, 2, 3, 5]))]
+        accs = [self.fresh('acc') for _ in types]
+        sizes = self.split(size, len(types) + 3)
+        inits = [self.expr('int' if t == 'num' and self.chance(.5) else t, env, min(s, 4)) for t, s in zip(types, sizes)]
+        inner = self.hide(env, i)
+        inner[i] = 'int'
+        self.assignable.discard(i)
+        for acc, t in zip(accs, types):
+            inner = self.mark(inner, acc, t)
+        up = self.chance(.5)
+        n = self.pick(['1', '2', '3', '4', '8', '20'])
+        start, stop, step = ('0', ['>=', i, n], ['+', i, '1']) if up else (n, ['=', i, '0'], ['-', i, '1'])
+
+        def jump(s):
+            return [name, step] + [['small' if t in ('int', 'num') else 'cut' if t == 'lst' else 'begin', self.expr(t, inner, max(1, s // (len(types) or 1)))]
+                                   for t in types]
+
+        def result(s):
+            return self.expr(type, inner, s)
+
+        def around(s):                          # a call that is not in tail position
+            v = self.fresh('sub')
+            after = self.mark(inner, v, type)
+            return ['let', [[v, jump(s // 2)]]] + self.body(type, after, s // 2)
+
+        def choose(s, depth):
+            if depth == 0 or s < 6:
+                return jump(s) if self.chance(.8) else around(s)
+            t, a, b = self.split(s, 3)
+            return self.weighted(
+                (3, lambda: ['if', self.test(inner, t), choose(a, depth - 1), choose(b, depth - 1)]),
+                (2, lambda: ['begin'] + self.effects(inner, t) + [choose(a + b, depth - 1)]),
+                (.7, lambda: ['if', self.test(inner, t), result(a), choose(b, depth - 1)]),
+                (1, lambda: self.let_around(inner, t, lambda e: choose(a + b, depth - 1))))
+
+        body = [['if', stop, result(sizes[-2]), ['begin', ['tick'], choose(sizes[-1], 2)]]]
+        if self.chance(.2):
+            body = self.effects(inner, 2) + body
+        return ['let', name, [[i, start]] + [list(b) for b in zip(accs, inits)]] + body
+
+    def let_around(self, env, size, inner):
+        v, t = self.fresh('w'), self.binding_type()
+        return ['let', [[v, self.expr(t, env, size)]], inner(self.mark(env, v, t))]
+
+    # ---- Taking data apart
+
+    def match(self, type, env, size):
+        n = self.rng.randint(1, 4)
+        sizes = self.split(size, n + 2)
+        clauses = []
+        for i in range(n):
+            names = []
+            pattern = self.pattern(2, names)
+            inner = env
+            for name in names:
+                inner = self.mark(inner, name, 'any')
+            guard = [['when', self.test(inner, 2)]] if self.chance(.25) else []
+            clauses.append([pattern] + guard + self.body(type, inner, sizes[i]))
+        subject = self.expr(self.pick(['lst', 'lst', 'any', 'int']), env, sizes[-1])
+        return ['match', subject] + clauses + [['_', self.expr(type, env, sizes[-2])]]
+
+    def pattern(self, depth, names):
+        def variable():
+            self.counter += 1
+            names.append(f'{self.pick(NAMES)}{self.counter}')
+            return names[-1]
+        def pairs():
+            p = [self.pattern(depth - 1, names) for _ in range(self.rng.randint(1, 4))]
+            return p + ['.', variable()] if self.chance(.3) else p
+        return self.weighted(
+            (3, variable), (1, lambda: '_'), (1, lambda: self.pick(['1', '2', '0', '#t', '"a"', '#\\a', '1.'])),
+            (1, lambda: ['quote', self.pick(SYMBOLS)]), (.5, lambda: []),
+            (1, lambda: ['?', self.pick(['fixnum?', 'pair?', 'flonum?', 'procedure?', 'string?', 'null?']), variable()]),
+            depth and (5, pairs))
+
+    def unpack(self, type, env, size):
+        """Test the type of something unknown, then use it."""
+        a, b, c = self.split(size, 3)
+        v = self.fresh('u')
+        test, t = self.pick([('fixnum?', 'int'), ('flonum?', 'flo'), ('pair?', 'pair'), ('vector?', 'vec'),
+                             ('string?', 'str'), ('symbol?', 'sym'), ('char?', 'chr'), ('point?', 'rec'), ('null?', 'lst')])
+        yes = self.mark(env, v, 'lst' if t == 'pair' else t, False)
+        extra = [['note!', ['car', v]], ['set-cdr!', v, ['quote', []]]] if t == 'pair' and self.chance(.3) else []
+        return ['let', [[v, self.expr('any', env, a)]],
+                ['if', [test, v], ['begin'] + extra + [self.expr(type, yes, b)], self.expr(type, self.mark(env, v, 'any'), c)]]
+
+    # ---- One type at a time
+
+    def make_int(self, env, size):
+        e = lambda t='int', s=None: self.expr(t, env, s or size // 2)
+        two = lambda op: [op] + self.exprs(['int', 'int'], env, size)
+        return self.weighted(
+            (6, lambda: two(self.pick(['+', '-', '+', '-', '*']))),
+            (1, lambda: ['+'] + self.exprs(['int'] * 3, env, size)),
+            (1, lambda: ['-', e(s=size - 1)]),
+            (2, lambda: ['small', two('*')]),
+            (1.5, lambda: [self.pick(['quotient', 'remainder']), e(), self.pick(['1', '3', '-7', '1000', e()])]),
+            (2, lambda: two(self.pick(['bitwise-and', 'bitwise-or', 'bitwise-xor', 'wrap+', 'wrap-', 'wrap*']))),
+            (1, lambda: [self.pick(['shift-left', 'shift-right']), e(), self.pick(['0', '1', '4', '33', '60'])]),
+            (1, lambda: ['vector-length', e('vec', size - 1)]), (1, lambda: ['string-length', e('str', size - 1)]),
+            (1, lambda: ['length', e('lst', size - 1)]), (.7, lambda: ['char->integer', e('chr', size - 1)]),
+            (.6, lambda: ['flonum->fixnum', ['flfloor', e('flo', size - 2)]]),
+            (.7, lambda: self.pick(self.variables({}, 'int') or ['4'])),
+            (.5, lambda: ['fold-left', '+', '0', ['filter', 'fixnum?', e('lst')]]),
+            (.4, lambda: ['churn', self.pick(['100', '1000', '3000'])]),
+            (.5, lambda: ['let', [['s', e('str')]], ['if', ['<', '0', ['string-length', 's']], ['byte-ref', 's', '0'], '0']]))
+
+    def make_flo(self, env, size):
+        e = lambda t='flo', s=None: self.expr(t, env, s or size // 2)
+        return self.weighted(
+            (6, lambda: [self.pick('+-*/')] + self.exprs(['flo', 'flo'], env, size)),
+            (3, lambda: [self.pick('+-*')] + self.exprs(self.pick([['flo', 'int'], ['int', 'flo'], ['num', 'flo']]), env, size)),
+            (1, lambda: ['fixnum->flonum', e('int', size - 1)]), (.7, lambda: ['flfloor', e(s=size - 1)]),
+            (.5, lambda: ['flsqrt', e(s=size - 1)]), (.7, lambda: ['-', e(s=size - 1)]))
+
+    def make_num(self, env, size):
+        return self.weighted(
+            (5, lambda: [self.pick('+-*')] + self.exprs(['num', 'num'], env, size)),
+            (1.5, lambda: ['/', self.expr('num', env, size // 2), self.pick(['2', '3', '4.', '-7'])]),
+            (2, lambda: self.expr('int', env, size)), (2, lambda: self.expr('flo', env, size)),
+            (1, lambda: ['max'] + self.exprs(['num', 'num'], env, size)))
+
+    def make_bool(self, env, size):
+        return self.test(env, size)
+
+    def test(self, env, size):
+        if size <= 1:
+            return self.weighted((3, lambda: self.simple('bool', env)),
+                                 (3, lambda: ['<', self.simple('int', env), self.simple('int', env)]),
+                                 (2, lambda: [self.pick(['pair?', 'null?', 'fixnum?', 'procedure?']), self.simple('any', env)]))
+        compare = ['=', '<', '>', '<=', '>=']
+        tests = lambda n: [self.test(env, s) for s in self.split(size, n)]
+        return self.weighted(
+            (3, lambda: [self.pick(compare)] + self.exprs(['int', 'int'], env, size)),
+            (2, lambda: [self.pick(compare)] + self.exprs(['num', 'num'], env, size)),
+            (1, lambda: [self.pick(compare)] + self.exprs(['flo', self.pick(['flo', 'int'])], env, size)),
+            (.7, lambda: [self.pick(compare)] + self.exprs(['int'] * 3, env, size)),
+            (3, lambda: [self.pick(['and', 'or'])] + tests(self.rng.randint(2, 3))), (2, lambda: ['not'] + tests(1)),
+            (2, lambda: [self.pick(['pair?', 'null?', 'fixnum?', 'flonum?', 'symbol?', 'string?', 'vector?', 'char?', 'procedure?', 'record?', 'point?']),
+                         self.expr('any', env, size - 1)]),
+            (1, lambda: ['eq?'] + self.exprs(['sym', 'sym'], env, size)),
+            (1, lambda: ['equal?'] + [self.simple('lst', env), self.simple('any', env)]),
+            (1, lambda: ['if'] + tests(3)), (1.5, lambda: self.common('bool', env, size)),
+            (.5, lambda: [self.pick(['any', 'every']), self.pick(['fixnum?', 'pair?', self.procedure(('fun', ('any',), False, 'bool'), env, size // 2)]),
+                          self.expr('lst', env, size // 2)]))
+
+    def make_sym(self, env, size):
+        return self.weighted((2, lambda: ['string->symbol', self.expr('str', env, size - 1)]),
+                             (1, lambda: self.simple('sym', env)), (2, lambda: self.common('sym', env, size)))
+
+    def make_chr(self, env, size):
+        return self.weighted((2, lambda: ['integer->char', ['bitwise-and', self.expr('int', env, size - 2), '127']]),
+                             (1, lambda: self.simple('chr', env)), (2, lambda: self.common('chr', env, size)))
+
+    def make_str(self, env, size):
+        return self.weighted(
+            (3, lambda: ['cut-string', ['string-append'] + self.exprs(['str'] * self.rng.randint(1, 3), env, size)]),
+            (1, lambda: ['number->string', self.expr('int', env, size - 1)]),
+            (1, lambda: ['symbol->string', self.expr('sym', env, size - 1)]),
+            (1, lambda: ['make-string', self.pick(['0', '3', '9', '70']), self.pick(['65', '48'])]),
+            (.7, lambda: ['condition->string', self.simple('any', env)]))
+
+    def make_vec(self, env, size):
+        items = lambda: [self.pick(DATA) for _ in range(self.pick([0, 1, 2, 3, 4, 9]))]
+        return self.weighted(
+            (3, lambda: ['vector'] + self.exprs(items(), env, size)),
+            (1, lambda: ['make-vector', self.pick(['0', '1', '5', '30', '700']), self.expr('any', env, size - 1)]),
+            (1, lambda: ['list->vector', self.expr('lst', env, size - 1)]),
+            (1, lambda: ['vector-map', self.procedure(('fun', ('any',), False, 'any'), env, size // 2), self.expr('vec', env, size // 2)]))
+
+    def make_lst(self, env, size):
+        half = size // 2
+        items = lambda: [self.binding_type() for _ in range(self.pick([0, 1, 2, 3, 4, 9]))]
+        f = lambda t='any': self.procedure(('fun', ('any',), False, t), env, half)
+        return self.weighted(
+            (3, lambda: ['cons', self.expr(self.binding_type(), env, half), self.expr('lst', env, half)]),
+            (3, lambda: ['list'] + self.exprs(items(), env, size)),
+            (1, lambda: ['cut', ['append'] + self.exprs(['lst', 'lst'], env, size)]),
+            (2, lambda: ['map', f(), self.expr('lst', env, half)]), (1, lambda: ['filter', f('bool'), self.expr('lst', env, half)]),
+            (1, lambda: ['reverse', self.expr('lst', env, size - 1)]), (.7, lambda: ['vector->list', self.expr('vec', env, size - 1)]),
+            (.7, lambda: ['cut', ['iota', self.pick(['0', '3', '10'])]]),
+            (.7, lambda: self.generate_values(env, size)),
+            (1.5, lambda: self.closures_from_loop(env, size)),
+            (.7, lambda: ['quasiquote', [self.pick(SYMBOLS), ['unquote', self.expr('any', env, half)], ['unquote-splicing', self.expr('lst', env, half)], '1']]))
+
+    def generate_values(self, env, size):
+        y, g = self.fresh('yield'), self.fresh('gen')
+        inner = self.mark(env, y, ('fun', ('any',), False, 'any'), False)
+        body = [[y, self.expr('any', inner, max(1, size // 3))] for _ in range(self.rng.randint(1, 3))]
+        if self.chance(.5):
+            body = [['for-each', y, self.expr('lst', env, size // 3)]] + body
+        n = self.rng.randint(1, 4)
+        return ['let', [[g, ['generator', ['lambda', [y]] + body]]], ['list'] + [[g]] * n]
+
+    def closures_from_loop(self, env, size):
+        """Each iteration makes closures over its own variables; then call them all, in order."""
+        self.counter += 1
+        name, i, l, v = f'loop{self.counter}', f'i{self.counter}', f'l{self.counter}', f'v{self.counter}'
+        inner = self.hide(env, i, l, v)
+        inner[i] = 'int'
+        self.assignable.discard(i)
+        inner = self.mark(inner, v, 'int')
+        thunk = ['lambda', []] + self.effects(inner, 2) + [self.expr('any', inner, size // 2)]
+        make = [name, ['-', i, '1'], ['cons', thunk, l]]
+        if self.chance(.4):
+            make = ['begin', ['set!', v, ['+', v, '1']], make]
+        return ['let', name, [[i, self.pick(['1', '3', '5'])], [l, ['quote', []]]],
+                ['if', ['=', i, '0'],
+                 ['map', ['lambda', ['f'], self.pick([['f'], ['begin', ['f'], ['f']]])], l],
+                 ['let', [[v, ['small', ['*', i, self.expr('int', env, 2)]]]], make]]]
+
+    def make_rec(self, env, size):
+        return ['make-point'] + self.exprs([self.pick(DATA) for _ in range(3)], env, size)
+
+    def make_any(self, env, size):
+        index = lambda: self.pick(['0', '0', '1', '2', ['bitwise-and', self.expr('int', env, 2), '1']])
+        return self.weighted(
+            (4, lambda: self.expr(self.pick(DATA[:-1]), env, size)),
+            (1, lambda: self.procedure(self.fun_type(), env, size)),
+            (1, lambda: ['let', [['v', self.expr('vec', env, size - 3)]],
+                         ['if', ['<', '1', ['vector-length', 'v']], ['vector-ref', 'v', ['bitwise-and', self.expr('int', self.hide(env, 'v'), 1), '1']], '#f']]),
+            (1, lambda: ['let', [['l', self.expr('lst', env, size - 3)]], ['if', ['pair?', 'l'], [self.pick(['car', 'cdr']), 'l'], "'none"]]),
+            (.15, lambda: [self.pick(['car', 'cdr']), self.expr('lst', env, size - 1)]),
+            (.15, lambda: ['vector-ref', self.expr('vec', env, size - 2), index()]),
+            (1.5, lambda: [self.pick(['point-x', 'point-y', 'point-z']), self.expr('rec', env, size - 1)]),
+            (.7, lambda: ['note!', self.expr('any', env, size - 1)]),
+            (1, lambda: self.deep(env, size)))
+
+    def deep(self, env, size):
+        """Recursion deep enough to overflow a region, with work to do on the way back."""
+        self.counter += 1
+        name, n = f'deep{self.counter}', f'n{self.counter}'
+        inner = self.hide(env, n)
+        v = self.pick([v for v in env if env[v] in ('int', 'flo', 'num')] or ['1'])
+        bottom = self.trap(env) if self.chance(.2) else self.pick([v, '0', '1.', ['churn', '500'], ['vector-length', ['make-vector', '100', '0']]])
+        back = self.pick([['+', n, [name, ['-', n, '1']]], ['small', ['+', [name, ['-', n, '1']], v]],
+                          ['let', [['r', [name, ['-', n, '1']]]], ['if', ['fixnum?', 'r'], ['bitwise-xor', 'r', n], ['-', 'r', n]]]])
+        return ['let', name, [[n, self.pick(['10', '300', '2000', '9000'])]], ['if', ['=', n, '0'], bottom, back]]
+
+    # ---- Effects
+
+    def effects(self, env, size):
+        return [self.effect(env, max(1, size // 2)) for _ in range(self.pick([1, 1, 2]))]
+
+    def effect(self, env, size):
+        here = {**self.globals, **env}
+        assigned = [v for v in here if v in self.assignable and here[v] != 'hidden']
+        vecs, lsts = self.variables(env, 'vec'), self.variables(env, 'lst')
+        recs, strs = self.variables(env, 'rec'), self.variables(env, 'str')
+
+        def assign():
+            v = self.pick(assigned)
+            return ['set!', v, self.expr(here[v], env, size)]
+
+        def bump():
+            v = self.pick([v for v in assigned if here[v] == 'int'] or [None])
+            return ['set!', v, ['+', v, '1']] if v else self.effect(env, size)
+
+        def store():
+            v = self.pick(vecs)
+            return ['if', ['<', '1', ['vector-length', v]], ['vector-set!', v, self.pick(['0', '1']), self.expr('any', env, size)]]
+
+        def store_pair():
+            v = self.pick(lsts)
+            return ['if', ['pair?', v], ['set-car!', v, self.expr('any', env, size)]]
+
+        def store_byte():
+            v = self.pick(strs)
+            return ['if', ['<', '0', ['string-length', v]], ['byte-set!', v, '0', ['bitwise-and', self.expr('int', env, size), '127']]]
+
+        return self.weighted(
+            assigned and (6, assign), assigned and (3, bump), vecs and (2, store), lsts and (1, store_pair),
+            recs and (2, lambda: [self.pick(['set-point-x!', 'set-point-z!']), self.pick(recs), self.expr('any', env, size)]),
+            strs and (1, store_byte),
+            (3, lambda: ['note!', self.expr(self.pick(DATA), env, size)]),
+            (1, lambda: ['when', self.test(env, size), self.effect(env, size)]),
+            (.5, lambda: ['for-each', self.procedure(('fun', ('any',), False, 'any'), env, size), self.simple('lst', env)]),
+            (.2, lambda: ['churn', self.pick(['200', '2000'])]))
+
+    def trap(self, env):
+        """Something that fails, unless we are lucky."""
+        x = self.simple('any', env)
+        return self.pick([
+            ['car', x], ['vector-ref', ['vector', '1', '2'], self.simple('int', env)], ['+', '1', x], ['vector-length', x],
+            ['error', '"on purpose"', x], ['raise', x], ['point-y', x], ['set-point-y!', x, '1'], ['quotient', '1', '0'],
+            ['*', '1152921504606846975', self.simple('int', env)], ['+', '1152921504606846975', self.simple('int', env)],
+            ['unbound-variable', x], [x, '1'], ['byte-ref', '"abc"', self.simple('int', env)], ['set-car!', x, '1'],
+            ['string-length', x], ['<', x, '1'], ['char->integer', x], [['lambda', ['a', 'b'], 'a'], x],
+            ['apply', ['opaque', 'cons'], ['list', x]], ['vector-set!', ['opaque', x], '0', '1'],
+            ['shift-left', '1', self.simple('int', env)], ['flonum->fixnum', self.simple('flo', env)]])
+
+    # ---- The whole case
+
+    def case(self):
+        out = []
+        for _ in range(self.rng.randint(0, 3)):                     # variables
+            self.counter += 1
+            name, t = f'g{self.counter}@', self.pick(DATA)
+            out.append(['define', name, self.simple(t, {})])
+            self.globals[name] = t
+            if self.chance(.7):
+                self.assignable.add(name)
+        for _ in range(self.rng.randint(0, 3)):                     # procedures, some recursive
+            self.counter += 1
+            name, t, size = f'f{self.counter}@', self.fun_type(), self.rng.randint(1, 25)
+            if self.chance(.4):
+                t = ('fun', ('count',) + t[1], t[2], t[3])
+                formals, params, inner = self.lambda_parts(t, {}, size)
+                self.globals[name] = t
+                rest = self.expr(t[3], inner, size)
+                del self.globals[name]
+                body = [['if', ['<=', params[0], '0'], self.expr(t[3], self.hide(inner, params[0]), 3), ['begin', ['tick'], rest]]]
+            else:
+                formals, params, inner = self.lambda_parts(t, {}, size)
+                body = self.body(t[3], inner, size)
+            out.append(['define', self.header(name, formals)] + body)
+            self.globals[name] = t
+        # Several values, and in the end the variables: what goes wrong should show.
+        values = [self.expr(self.binding_type(), {}, self.pick([5, 15, 30, 50])) for _ in range(self.rng.randint(1, 3))]
+        variables = [v for v, t in self.globals.items() if not is_fun(t)]
+        out.append(['define', ['test@']] + self.effects({}, 6) + [['list'] + values + variables])
+        return out
+
+
+if __name__ == '__main__':
+    import sys
+    for number in map(int, sys.argv[1:]):
+        print('\n'.join(text(form, number) for form in Generator(number).case()))

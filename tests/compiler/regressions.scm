@@ -1,4 +1,7 @@
 ;; Programs that were once compiled wrongly. Each check prints nothing if good.
+;; The seed can run this file too, and must agree.
+
+(include "../../lib/all.scm")
 
 (define failures 0)
 (define (check name got wanted)
@@ -51,6 +54,37 @@
 (define (name-of x) (if (cat? x) (cat-name x) (dog-name x)))
 (check 'record-types (list (name-of (make-cat 'tom)) (name-of (make-dog 'rex))) '(tom rex))
 (check 'wrong-record (trapped (lambda () (name-of (vector 1 2)))) 'trapped)
+
+;; Space tests. Each of these used more than the last test had made sure of. With
+;; -DCHECK_HEAP that is an error each time, not only where memory runs out.
+
+;; ... in a procedure that allocates nothing but its rest list
+(define (dig . l) (if (pair? (car l)) (apply dig (car l)) (car l)))
+(define (nest n l) (if (= n 0) l (nest (- n 1) (list l))))
+(check 'rest-lists (dig (nest 100000 'bottom)) 'bottom)
+
+;; ... in the body of a loop, and after a call
+(define-macro (large-vector x) (cons 'vector (map (lambda (i) (if (even? i) x i)) (iota 1400))))
+(define (in-loop n)
+  (let loop ((i 0) (sum 0))
+    (if (= i n) sum
+        (let ((v (large-vector i))) (loop (+ i 1) (+ sum (vector-ref v (remainder i 1400))))))))
+(check 'large-loop-body (in-loop 2000) 1579000)
+(define (slow-identity x) (if (> x 1000000) (slow-identity (- x 1)) x))
+(define (after-call x) (let ((x (slow-identity x))) (vector-ref (large-vector x) 1398)))
+(check 'large-after-call
+       (let loop ((i 0) (sum 0)) (if (= i 2000) sum (loop (+ i 1) (+ sum (after-call i)))))
+       1999000)
+
+;; ... for the boxes of flonums with extreme exponents
+(define three (vector 0 0 0))
+(define (box-while-returning n x)
+  (if (= n 0) 0
+      (let ((y (* x 1e-100)))
+        (box-while-returning (- n 1) x)
+        (vector-set! three 0 y) (vector-set! three 1 y) (vector-set! three 2 y)
+        y)))
+(for-each (lambda (n) (check 'boxed-flonums (box-while-returning n 1.) 1e-100)) (iota 200 5000))
 
 (display (if (= failures 0) "regressions: all good" "regressions: FAILURES"))
 (newline)

@@ -63,7 +63,11 @@ void  push_underflow(struct processor *P, word continuation, size_t offset);
 word  capture(struct processor *P);                     /* turn the stack into a continuation */
 
 #define SAVE_REGISTERS()   (vm.sp = sp, vm.hp = hp)
-#define LOAD_REGISTERS()   (sp = vm.sp, hp = vm.hp)
+#ifdef CHECK_HEAP                                       /* a new region: the last test means nothing here */
+# define LOAD_REGISTERS()  (sp = vm.sp, hp = vm.hp, vm.untouched = 0)
+#else
+# define LOAD_REGISTERS()  (sp = vm.sp, hp = vm.hp)
+#endif
 
 /* ---- System ---- */
 
