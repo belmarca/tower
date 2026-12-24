@@ -43,6 +43,15 @@ the rest. This one mechanism gives us:
 - **a precise collector without stack maps**: at a collection, the stacks are
   captured, and then there are only objects.
 
+**Notes.** After a tail call, nothing on the stack tells who made it: that is the point of
+tail calls. But when `(define (f l) (length l))` fails in `length`, one wants to see `f` and
+its variables. So the evaluator puts a *note* on the stack before a tail call, a frame that
+does nothing when it is returned to, or replaces the note that is there already. Hence there
+is never more than one between two real frames, and loops take no space. The top of the stack
+may also be an underflow frame, under which there is a note in the continuation: it is skipped
+by moving the offset (`rt_drop_note`). Without this, a loop would leave a note behind at each
+collection.
+
 ## Collection
 
 The heap is a range of addresses divided into blocks of 1 MB. Collection copies
@@ -121,6 +130,12 @@ One subtlety, which the tests found: once a thread has made itself visible to
 others, another processor may be running it while the first is still on its way to
 do something else. The first must not be interrupted then, or it would queue the
 thread a second time. See `rt_suspend`.
+
+What a thread does to the state of others happens whole. When it has taken a thread out of a queue, it must make
+it ready: an interruption that raised an error in between would leave that one asleep forever. So
+between `%hold!` and `%let-go!` there are no interruptions, and the time slice does not end. That is a counter in the
+processor (`leaving`, in `vm.h`), added to and subtracted from by two instructions in the compiled code. A space test that
+fails there still lets a collection happen; otherwise it leaves a mark, and `%let-go!` makes another test fail.
 
 **Interrupting a thread** (`thread-interrupt!`, `lib/interrupt.scm`) makes it call a
 procedure on top of its stack. Control-C in the REPL, the report of a deadlock, and

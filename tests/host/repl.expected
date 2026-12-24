@@ -2,6 +2,7 @@ Type ,help for help.
 > > > 5.0
 > error: hyp: x is not of type double: a
   0 in native%host:hyp
+  1 in hyp (typed:2): x = a, y = 4
 1> > > #f
 > error: cannot load native code: gcc-failed
 1> 1> 1> 1> 1> (7.0 #t)

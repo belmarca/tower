@@ -47,7 +47,7 @@
      (match t
        ((_ j params after body)
         (set-label-info! j (cond ((or (<= (label-uses j) 1) (trivial? after)) (list params after loop-depth))
-                                 (copying? (new-label (label-name j)))
+                                 (copying? (copy-label j))
                                  (else #f)))
         (let ((body (clean body)) (info (label-info j)))
           (if (pair? info) body
@@ -70,7 +70,7 @@
                    (cons 'goto (cons (cadr t) args))))))))
 
 (define (clean-loop l params inits body)
-  (set-label-info! l (and copying? (new-label (label-name l))))
+  (set-label-info! l (and copying? (copy-label l)))
   (set! loop-depth (+ loop-depth 1))
   (let* ((params (map binding params)) (body (clean body)))
     (set! loop-depth (- loop-depth 1))
@@ -79,7 +79,7 @@
 ;; Do the first iteration separately, then loop: what it learned about the
 ;; types of variables needs no checking in the others.
 (define (peel l params inits body)
-  (let ((again (new-label (label-name l))) (next (map copy-var params)))
+  (let ((again (copy-label l)) (next (map copy-var params)))
     (for-each set-var-type! params inits)
     (set-label-info! l again)
     (set! copying? #t)

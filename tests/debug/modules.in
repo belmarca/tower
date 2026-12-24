@@ -1,0 +1,30 @@
+(use "geo/shapes.scm")
+(use "util.scm")
+,trace area
+(area (make-square 3))
+(total (list (make-square 1) (make-square 2)))
+,untrace
+,break area
+(area (make-square 4))
+,next
+,next
+n
+,next
+,go
+,unbreak
+,break shapes.scm:14 geo/shapes.scm:7
+(total (list (make-square 1) (make-square 2)))
+,step
+,step
+,step
+,step
+,unbreak
+,go
+(define (shapes#area s) 100)
+(total (list (make-square 1)))
+,break shapes#total util#add
+(total '())
+,go
+(add 1 -2)
+,go
+,q

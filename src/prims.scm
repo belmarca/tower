@@ -69,7 +69,10 @@
     (%record-ref 2 any pure) (%record-set! 3 none)
     (void 0 any pure) (eof-object 0 any pure)
     (%dynamic 0 any fails) (%set-dynamic! 1 none)
-    (%thread 0 any fails) (%set-thread! 1 none) (%record-cas! 4 bool test fails)))
+    (%blame! 1 none) (%note-caller! 1 none)                  ; for debuggers: see lib/eval.scm
+    (%line 1 none)                       ; the call that follows is here: see src/expand.scm
+    (%thread 0 any fails) (%set-thread! 1 none) (%record-cas! 4 bool test fails)
+    (%hold! 0 none) (%let-go! 0 none)))  ; no interruptions between these: HOLD in runtime/c/vm.h
 
 ;; Procedures provided by the target's runtime: (name number-of-arguments).
 (define runtime-procedures

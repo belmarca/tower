@@ -442,16 +442,21 @@ void begin_blocking(struct processor *P)
     pthread_mutex_unlock(&heap_lock);
 }
 
+/* We may just have hidden the sign that somebody wants something of P. */
+void look_again(struct processor *P)
+{
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&P->preempt, __ATOMIC_RELAXED) || signals_pending() || interruption_pending(P)) interrupt(P);
+}
+
 void end_blocking(struct processor *P)
 {
     pthread_mutex_lock(&heap_lock);
     wait_while_stopped();
     running++;
     set_reserve(P, RESERVE_BYTES);
-    __atomic_thread_fence(__ATOMIC_SEQ_CST);
-    if (__atomic_load_n(&P->preempt, __ATOMIC_RELAXED)) interrupt(P);   /* the ticker came during the call */
     pthread_mutex_unlock(&heap_lock);
-    if (signals_pending()) interrupt(P);                    /* we may just have hidden the sign */
+    look_again(P);
 }
 
 void let_collect(struct processor *P)
