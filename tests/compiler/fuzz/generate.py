@@ -911,6 +911,50 @@ class Generator:
         self.globals[name] = ('fun', (type,) + (('lst',) if over_list else ('small-count', given)) + (('any',) if accumulates else ()), False, returns)
         return ['define', [name] + params, ['if', ['pair?', l] if over_list else ['<', '0', n], again, done]]
 
+    def read_early(self):
+        """Globals that procedures read before the definitions have run, and after. Each read
+        must test for that, whatever other procedures or other paths have read before."""
+        self.counter += 1
+        n = self.counter
+        late = [f'late{n}.{k}@' for k in range(self.pick([1, 1, 2, 3]))]
+        types = [self.pick(['int', 'flo', 'num', 'any', 'lst', 'vec']) for _ in late]
+        reads = lambda: self.pick(late)
+        def use():
+            v = reads()
+            return self.pick([v, v, ['+', v, '1'], ['list', v, reads()], ['if', ['pair?', v], ['car', v], v], ['eq?', v, "'a"],
+                              ['if', 'x', v, "'no"], ['if', 'x', "'no", ['list', v, v]], ['begin', v, "'read"],
+                              ['if', ['if', 'x', v, '#f'], reads(), v], ['let', [['y', v]], ['if', 'x', 'y', '0']],
+                              ['map', ['lambda', ['y'], ['if', 'y', v, 'y']], ['list', 'x', '#t']], [['lambda', [], v]],
+                              ['let', 'loop', [['i', '0'], ['s', '0']], ['if', ['<', 'i', '3'], ['loop', ['+', 'i', '1'], ['+', 's', v]], 's']],
+                              ['vector-length', v]])
+        out, readers, results = [], [], []
+        def procedures(count):
+            for _ in range(count):
+                name = f'reader{n}.{len(readers)}@'
+                body = [use()] if self.chance(.6) or not readers else [self.pick([
+                    ['list', [self.pick(readers), 'x'], use()], ['begin', ['attempt', ['lambda', [], [self.pick(readers), 'x']]], use()]])]
+                out.append(['define', [name, 'x']] + body)
+                readers.append(name)
+        def calls():
+            name = f'early{n}.{len(results)}@'
+            chosen = [self.pick(readers) for _ in range(self.rng.randint(1, 4))]
+            out.append(['define', name, ['list'] + [['attempt', ['lambda', [], [f, self.pick(['#t', '#f'])]]] for f in chosen]])
+            results.append(name)
+        procedures(self.rng.randint(2, 4))
+        calls()
+        for name, t in zip(late, types):
+            out.append(['define', name, self.simple(t, {})])
+            if self.chance(.3):
+                procedures(1)
+            if self.chance(.6):
+                calls()
+        calls()
+        if self.chance(.2):                     # then the compiler does not know its value
+            out.append(['define', [f'change{n}@'], ['set!', reads(), '0']])
+        for name, t in zip(late + results, types + ['lst'] * len(results)):
+            self.globals[name] = t
+        return out
+
     def any_case(self):
         out = []
         for _ in range(self.rng.randint(0, 3)):                     # variables
@@ -920,6 +964,8 @@ class Generator:
             self.globals[name] = t
             if self.chance(.7):
                 self.assignable.add(name)
+        if self.chance(.2):
+            out += self.read_early()
         for _ in range(self.rng.randint(0, 3)):                     # procedures, some recursive
             self.counter += 1
             name, t, size = f'f{self.counter}@', self.fun_type(), self.rng.randint(1, 25)

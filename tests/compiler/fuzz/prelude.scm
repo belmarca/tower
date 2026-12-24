@@ -58,6 +58,10 @@
 (define (compose f g) (lambda (x) (f (g x))))
 (define (curry f x) (lambda (y) (f x y)))
 
+;; For calls made before all globals have their values: the result, or the error as data.
+(define (attempt thunk)
+  (try thunk (lambda (c) (if (condition? c) (list 'failed (condition-kind c) (condition-irritants c)) c))))
+
 ;; Allocate a lot, keeping some: collections happen here and in what is called.
 (define garbage '())
 (define (churn n)
