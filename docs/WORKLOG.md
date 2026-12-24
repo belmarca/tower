@@ -113,3 +113,4 @@ Newest entries at the bottom. Times are local (EST).
 - 11:27 DEAD END (small) checking the thread fixes (616d940): an error while a thread is ending skips the outer clean-ups of dynamic-wind in R7RS threads; back to its author. EXPERIMENT memory-limit: running out of memory as an ordinary error, never more than half of the machine's memory.
 - 11:35 DONE modules (459e409, figures). START again generations and low-level. memory-limit (9e01099) is ready for the check. Checking lead + thread fixes (2976af8) + fuzzer (b8dfb8c)
 - 11:43 MERGED the last two known bugs of thread-interrupt!/thread-raise! (2976af8: what a thread does to the state of others happens whole; interruptions during blocking host calls are no longer forgotten) and the fuzzer with modules (b8dfb8c). Everything passes. Next check: memory-limit (9e01099) + r7rs-once (5d96287)
+- 11:44 START again specialize (partial evaluation). Reviewed r7rs-once: R7RS REPL and debugger in 116 lines
