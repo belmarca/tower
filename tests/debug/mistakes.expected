@@ -1,0 +1,32 @@
+Type ,help for help.
+> error: string-ref/byte-ref: index out of range: "abc" 10
+  0 in string-ref (lib/base.scm:N)
+1> 1> error: wrong number of arguments: #<procedure f typed:2> takes 2 arguments (a b), got 1
+  0 in f (typed:2)
+2> 1> > error: typed:6: bad if (if)
+> error: typed:7: two variables with the name `x' in (let ((x 1) (x 2)) x)
+> error: typed:8: two variables with the name `y' in (lambda (y y) y)
+> error: typed:9: two variables with the name `x' in (lambda () (define x 1) (define x 2) x)
+> typed:10: in the expansion of (match 5 (a))
+error: car: not a pair: ()
+> > error: cdr: not a pair: 5
+  0 in second-of (typed:11): x = 5
+1> > error: cdr: not a pair: 5
+  0 in second-of (typed:11): x = 5
+1> > error: cannot open file: "nosuch.scm" (No such file or directory)
+> 5 is not a procedure, but 5
+> car is a primitive, which the compiler knows
+> the source of #<procedure print lib/output.scm:N> has not been kept
+> (lambda (a b) (list a b))
+> "a line for it"
+> ("another" 5)
+> > > (#<table 1 entry> #<output-port stdout> #<input-port stdin> #<output-port string> #<mutex, free> #<channel with 0 items> #<waiting-room>)
+> record hash-table
+  entries = #(a 1 #f #f #f #f #f #f)
+  index = #(-1 -1 -1 -1 -1 -1 0 -1)
+  used = 2
+  count = 1
+> ("\0..." "a\0b" "abc\0..." "a\0")
+> > error: car: not a pair: "\0..."
+  0 in wait (typed:30): buffer = "\0..."
+1> > 

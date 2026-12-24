@@ -1,0 +1,24 @@
+Type ,help for help.
+> ^C
+> ^C
+> ^C
+> (+ 1
+^C
+> (* 6 7)
+42
+> (let loop () (loop))
+^Cerror: interrupted; ,go to go on
+  0 in loop (typed:3)
+1> ^C
+1> ,q
+> (read-line)
+^Cerror: interrupted; ,go to go on
+  0 in %wait-for (lib/threads.scm:N): until = #f, write? = #f, fd = 0
+  1 in %refill! (lib/input.scm:N): port = #<input-port stdin>
+  2 in %peek (lib/input.scm:N): k = 0, port = #<input-port stdin>
+  3 in read-line (lib/input.scm:N): _ = #<input-port stdin>
+1> ,go
+a line
+"a line"
+> 
+status 0

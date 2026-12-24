@@ -80,7 +80,7 @@ Then `(small "(define (f x) ...) (print (f 5))")` is a program of Small inside o
 show the lines and names of the interpreted program, if it was read by `read-program`, the default, or by a reader
 that calls `note-place!`:
 
-    error: car: bad argument: 6
+    error: car: not a pair: 6
       0 in sum (average.scm:3)
       1 in sum (average.scm:3): x = 5
 

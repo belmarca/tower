@@ -77,15 +77,25 @@
 (define (find-macro name)
   (let ((m (table-ref macro-table name #f)))
     (if (pair? m)
-        (let ((p (eval-at-compile-time (cons 'lambda m))))
+        (let ((p (in-its-file name (lambda () (eval-at-compile-time (cons 'lambda m) name)))))
           (table-set! macro-table name p)
           p)
         m)))
 
-(define (eval-at-compile-time form)
+;; Macros are expanded when they are first used. Their frames in the REPL should show where they are from.
+(define macro-places (make-table))       ; name -> (source-file . source-lines)
+(define (in-its-file name thunk)
+  (let ((place (table-ref macro-places name #f)) (file source-file) (lines source-lines))
+    (define (set-place! file lines) (set! source-file file) (set! source-lines lines))
+    (if place (set-place! (car place) (cdr place)))
+    (let ((result (thunk)))
+      (set-place! file lines)
+      result)))
+
+(define (eval-at-compile-time form . name)
   (let ((outside low-level?))
     (set! low-level? #f)                 ; macros are not, even if we met this one there
-    (let ((code (link-helpers (expand form '()))))
+    (let ((code (link-helpers (expand-named (if (pair? name) (car name) #f) form '()))))
       (set! low-level? outside)
       (eval-core code))))
 
@@ -100,7 +110,8 @@
          (list 'set-global! (macro-helper (cadr x)) (link-helpers (caddr x))))
         ((eq? (car x) 'lambda)
          (match x (('lambda name params rest? body source)
-                   (list 'lambda name params rest? (link-helpers body) #f))))
+                   (list 'lambda name params rest? (link-helpers body)
+                         (if (pair? source) (list (car source)) #f)))))       ; its position will do
         (else (cons (link-helpers (car x)) (link-helpers (cdr x))))))
 
 (define (imported-helper name where)
@@ -376,12 +387,13 @@
 (define (expand-lambda name params body env source)
   (let loop ((p params) (names '()))
     (cond ((pair? p)
-           (check-syntax (and (symbol? (car p)) (not (memq (car p) names))) source)
+           (check-syntax (symbol? (car p)) source)
            (loop (cdr p) (cons (car p) names)))
           (else
            (check-syntax (or (null? p) (symbol? p)) source)
            (let* ((names (reverse (if (null? p) names (cons p names))))
                   (vars (map new-var names)) (line current-line))
+             (check-distinct names source)
              (set! current-line #f)      ; the body starts anew
              (let ((body (expand-body body (append (map cons names vars) env) source)))
                (set! current-line line)
@@ -422,7 +434,15 @@
                        (or (null? b)
                            (and (pair? (car b)) (symbol? (caar b)) (pair? (cdar b)) (null? (cddar b))
                                 (loop (cdr b))))))
-                x))
+                x)
+  (check-distinct (map car bindings) x))
+
+;; The names of variables bound at the same time.
+(define (check-distinct names form)
+  (when (pair? names)
+    (if (memq (car names) (cdr names))
+        (syntax-error (string-append "two variables with the name `" (symbol->string (car names)) "' in") form))
+    (check-distinct (cdr names) form)))
 
 (define (expand-named-let x env)
   (let ((name (cadr x)) (bindings (caddr x)) (body (cdddr x)))
@@ -442,6 +462,7 @@
     (expand-letrec (cadr x) (cddr x) env x)))
 
 (define (expand-letrec bindings body env x)
+  (check-distinct (map car bindings) x)
   (let* ((vars (map (lambda (b) (new-var (car b))) bindings))
          (env (append (map cons (map car bindings) vars) env)))
     (list 'letrec
@@ -514,6 +535,7 @@
       (('define-macro (name . params) . body)
        (if (not library?) (take-name! name #t))
        (table-set! macro-table name (cons params body))
+       (table-set! macro-places name (cons source-file source-lines))
        (if (not library?) (note-macro! name (cons params body)))
        '())
       (('define-macro . _) (syntax-error "bad define-macro" form))

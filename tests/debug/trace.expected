@@ -40,7 +40,7 @@ Type ,help for help.
 > (fact a)
 caught
 > (fact a)
-error: =: bad argument: a 0
+error: =: not both numbers: a 0
   0 in fact (typed:8): n = a
 1> (fact 0)
 = 1
