@@ -1,0 +1,40 @@
+(define (fact n) (if (= n 0) 1 (* n (fact (- n 1)))))
+,trace fact
+(fact 3)
+(define (twice f x) (f (f x)))
+,trace twice map
+(twice (lambda (l) (map fact l)) '(1 0))
+,untrace twice map
+(define (fact n) (if (= n 0) 1 (* n (fact (- n 1)) 1)))
+(fact 1)
+(try (lambda () (fact 'a)) (lambda (c) 'caught))
+(fact 'a)
+(fact 0)
+,q
+(begin (thread-join (spawn (lambda () (fact 1)))) (thread-join (spawn (lambda () (fact 1)) 'worker)) (fact 0))
+(define (down n) (if (= n 0) 'end (begin (if (> n 1) (untrace down)) (down (- n 1)))))
+(begin (trace 'down) (down 3))
+,untrace
+(define (deep n) (if (= n 0) 'end (car (list (deep (- n 1))))))
+,trace deep
+(deep 17)
+,untrace
+(advise 'fact (lambda (fact n) (if (< n 0) (error "negative:" n) (fact n))))
+(fact 5)
+(fact -1)
+,q
+,d fact
+(advise fact (lambda (next . args) (write args) (apply next args)) 'log)
+(fact 2)
+(unadvise 'fact)
+(unadvise 'fact 'log)
+fact
+(trace 'nothing)
+,q
+(define (count n) (if (= n 0) 'proper (count (- n 1))))
+(advise count (lambda (next n) (next n)))
+(count 1000000)
+,compile
+,trace fact
+(fact 2)
+,s fact

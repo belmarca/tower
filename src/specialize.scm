@@ -833,6 +833,8 @@
     ((vector) (if (<= (length args) 256) (allocate 'vector args site ctx) (residual)))
     ((%record) (allocate 'record args site ctx))
     ((void) (constant (void)))
+    ;; Notes of the evaluator for debuggers. They need its environments, which shall disappear.
+    ((%blame! %note-caller!) (constant (void)))
     ((eof-object) (constant (eof-object)))
     ((car cdr)
      (let ((i (if (eq? op 'car) 0 1)))
@@ -1380,9 +1382,10 @@
 (define (clo-code* v) (and (version-clo v) (clo-code (version-clo v))))
 
 (define version-names (make-table))
-(define (global-version-name name)
+(define (global-version-name name)       ; name~1, or in a module, module#name~1
   (table-update! version-names name (lambda (n) (+ n 1)) 0)
-  (symbol-append name '~ (string->symbol (number->string (table-ref version-names name 0)))))
+  (let ((new (full-name (symbol-append name '~ (string->symbol (number->string (table-ref version-names name 0)))))))
+    (if (= (global-defs (global-info new)) 0) new (global-version-name name))))
 
 ;; unit-order: a number such that who jumps to a unit most often comes before it.
 ;; unit-idom: the unit that dominates it; #f for those that are entered from outside.

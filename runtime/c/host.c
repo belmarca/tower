@@ -71,6 +71,7 @@ word host_new_string(const void *bytes, size_t length)
             /* The bytes may be in a string that is about to move. */
             void *copy = memcpy(allocate(length + 1), bytes, length);
             enter_runtime(&vm, n + 1);
+            look_again(&vm);
             s = host_new_string(copy, length);
             free(copy);
             return s;
@@ -97,8 +98,14 @@ word host_take_string(const void *bytes, size_t length, int owned)
 
 word host_type[HOST_TYPES], host_export[HOST_TYPES];
 
-void host_set_type(int i, word descriptor)  { host_type[i] = descriptor; }
-void host_set_export(int i, word procedure) { host_export[i] = procedure; }
+/* The numbers of modules start from the end of the tables: see module.c. Have they met those of the program? */
+static void set_once(word *place, word w)
+{
+    if (*place && *place != w) fatal("too many host types or procedures for the host");
+    *place = w;
+}
+void host_set_type(int i, word descriptor)  { set_once(&host_type[i], descriptor); }
+void host_set_export(int i, word procedure) { set_once(&host_export[i], procedure); }
 
 /*
 ** Values to release when nobody refers to them anymore. The collector finds
@@ -206,8 +213,10 @@ void host_begin(struct host_call *h, const char *procedure, word *value, int cou
 /* Collect garbage or whatever else is needed. Everything is in our roots and on the stack. */
 static void make_room(void)
 {
-    if ((sword)((char *)vm.sp - (char *)vm.hp) < (sword)__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED))
+    if ((sword)((char *)vm.sp - (char *)vm.hp) < (sword)__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED)) {
         enter_runtime(&vm, 0);
+        look_again(&vm);
+    }
 }
 
 word host_end(struct host_call *h, word result)

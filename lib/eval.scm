@@ -8,43 +8,72 @@
 ;;; The environment is the list of the values of the local variables, innermost
 ;;; first. Conversion knows it as a list of the variables themselves (records,
 ;;; unique for each binding), so that a variable becomes an index.
+;;;
+;;; For debuggers (see debug.scm), an environment also says what its variables are:
+;;; below the parameters of a procedure is its description, an `evaluated' record, and
+;;; below those of a `let', a `%scope'. And in every frame that the evaluator has on
+;;; the stack while something is computed, there is the environment, as the variable
+;;; e. There are two ways to fail or wait without a frame, for which there are two
+;;; operations, which cost next to nothing:
+;;;
+;;;     (%blame! e)          if the primitive that follows fails, that is reported
+;;;                          to have happened in e, instead of in this file
+;;;     (%note-caller! e)    a tail call follows: leave a note on the stack that it was made
+;;;                          in e, in place of the note of the previous tail call, if any
 
-(define (eval-core x) ((%gen x '()) '()))
+(define-record evaluated info)
+(define-record %scope names)
 
-;; Convert expression x, in the scope of the variables `vars'.
-(define (%gen x vars)
+(define (eval-core x)
+  (%add-disguise! %evaluated-procedure)
+  (set! %disguised-frame %evaluated-frame)
+  ((%gen x '() #f) '()))
+
+;; Convert expression x, in the scope of the variables `vars'. tail?: is it in tail
+;; position of a procedure?
+(define (%gen x vars tail?)
   (if (record? x)
       (%gen-local (%variable-index x vars))
       (match x
         (('quote d) (lambda (e) d))
-        (('global g) (lambda (e) (symbol-value g)))
+        (('global g) (lambda (e) (%blame! e) (symbol-value g)))
         (('prim op . args) (%gen-primitive op (%gen-all args vars)))
-        (('call f . args) (%gen-call (%gen f vars) (%gen-all args vars)))
+        (('call ('global g) . args) ((if tail? %gen-global-tail-call %gen-global-call) g (%gen-all args vars)))
+        (('call f . args) ((if tail? %gen-tail-call %gen-call) (%gen f vars #f) (%gen-all args vars)))
         (('if a b c)
-         (let ((a (%gen a vars)) (b (%gen b vars)) (c (%gen c vars)))
+         (let ((a (%gen a vars #f)) (b (%gen b vars tail?)) (c (%gen c vars tail?)))
            (lambda (e) (if (a e) (b e) (c e)))))
         (('let bindings body)
-         (%gen-let (%gen-all (map cadr bindings) vars)
-                   (%gen body (append-reverse (map car bindings) vars))))
+         (let ((scope (%scope-of (map car bindings))))
+           (%gen-let (%gen-all (map cadr bindings) vars) scope
+                     (%gen body (%extend (map car bindings) scope vars) tail?))))
         (('lambda name params rest? body source)
-         (%gen-lambda (length params) rest? (%gen body (append-reverse params (cons #f vars)))
-                      (make-evaluated (%description-of name source))))
+         (let ((d (make-evaluated (%description-of name params rest? source))))
+           (%gen-lambda (length params) rest? (%gen body (%extend params d vars) #t) d)))
         (('letrec bindings body)
-         (let ((vars (append-reverse (map car bindings) vars)))
-           (%gen-letrec (%gen-all (map cadr bindings) vars) (%gen body vars))))
-        (('begin . l) (%gen-begin (%gen-all l vars)))
+         (let* ((scope (%scope-of (map car bindings))) (vars (%extend (map car bindings) scope vars)))
+           (%gen-letrec (%gen-all (map cadr bindings) vars) scope (%gen body vars tail?))))
+        (('begin . l) (%gen-begin l vars tail?))
         (('set-local! x v)
-         (let ((i (%variable-index x vars)) (v (%gen v vars)))
+         (let ((i (%variable-index x vars)) (v (%gen v vars #f)))
            (lambda (e) (let ((value (v e))) (set-car! (list-tail e i) value)))))
         (('set-global! g v)
-         (let ((v (%gen v vars))) (lambda (e) (set-symbol-value! g (v e)))))
-        (('specialized x) (%gen x vars))
-        (('hint . l) (%gen (last l) vars))
+         (let ((v (%gen v vars #f))) (lambda (e) (let ((value (v e))) (%blame! e) (set-symbol-value! g value)))))
+        (('specialized x) (%gen x vars tail?))
+        (('hint . l) (%gen (last l) vars tail?))
         (_ (error "eval-core: not a core expression:" x)))))
 
-(define (%gen-all l vars) (map (lambda (x) (%gen x vars)) l))
+(define (%gen-all l vars) (map (lambda (x) (%gen x vars #f)) l))
 
 ;;; ---------------------------------------------------------------- Variables
+
+;; What says in the environment what these variables are; or #f, if they are all made
+;; by macros, and it is not worth a word.
+(define (%scope-of vars)
+  (let ((names (map (lambda (v) (%record-ref v 1)) vars)))
+    (if (any (lambda (n) (eq? n (string->symbol (symbol-name n)))) names) (make-%scope names) #f)))
+
+(define (%extend new scope vars) (append-reverse new (if scope (cons #f vars) vars)))
 
 (define (%variable-index x vars)
   (let loop ((l vars) (i 0))
@@ -64,52 +93,56 @@
 
 ;;; ---------------------------------------------------------------- Sequences and bindings
 
-(define (%gen-begin l)
-  (let ((first (car l)))
-    (if (null? (cdr l))
-        first
-        (let ((rest (%gen-begin (cdr l))))
-          (lambda (e) (first e) (rest e))))))
+(define (%gen-begin l vars tail?)
+  (if (null? (cdr l))
+      (%gen (car l) vars tail?)
+      (let ((first (%gen (car l) vars #f)) (rest (%gen-begin (cdr l) vars tail?)))
+        (lambda (e) (first e) (rest e)))))
 
-;; Evaluate the expressions of l in environment e, and push the values on env.
-(define (%push-values l e env)
-  (if (null? l) env (%push-values (cdr l) e (cons ((car l) e) env))))
+;; Evaluate the expressions of l in environment e, and push the values on new.
+(define (%push-values l e new)
+  (if (null? l) new (%push-values (cdr l) e (cons ((car l) e) new))))
 
-(define (%gen-let inits body)
-  (if (and (pair? inits) (null? (cdr inits)))
-      (let ((init (car inits)))
-        (lambda (e) (body (cons (init e) e))))
-      (lambda (e) (body (%push-values inits e e)))))
+(define (%gen-let inits scope body)
+  (cond ((not (and (pair? inits) (null? (cdr inits))))
+         (lambda (e) (body (%push-values inits e (if scope (cons scope e) e)))))
+        (scope
+         (let ((init (car inits)))
+           (lambda (e) (body (cons (init e) (cons scope e))))))
+        (else
+         (let ((init (car inits)))
+           (lambda (e) (body (cons (init e) e)))))))
 
 ;; Push a void for each variable, then replace them in order.
-(define (%gen-letrec inits body)
+(define (%gen-letrec inits scope body)
   (let ((n (length inits)))
     (lambda (e)
-      (let loop ((k n) (new e))
+      (let loop ((k n) (e (if scope (cons scope e) e)))
         (if (> k 0)
-            (loop (- k 1) (cons (void) new))
+            (loop (- k 1) (cons (void) e))
             (begin
               (let set ((l inits) (i (- n 1)))
                 (when (pair? l)
-                  (let ((value ((car l) new))) (set-car! (list-tail new i) value))
+                  (let ((value ((car l) e))) (set-car! (list-tail e i) value))
                   (set (cdr l) (- i 1))))
-              (body new)))))))
+              (body e)))))))
 
 ;;; ---------------------------------------------------------------- Procedures
 
-;; source: the lambda expression, with its position before it if that is known;
-;; or #f.
-(define (%description-of name source)
+;; source: the expression it was made from, with its position before it if that is known;
+;; or #f. It may be a named let, so the names of the parameters come from the variables.
+(define (%description-of name params rest? source)
+  (define (names l)
+    (cond ((null? l) '())
+          ((and rest? (null? (cdr l))) (%record-ref (car l) 1))
+          (else (cons (%record-ref (car l) 1) (names (cdr l))))))
   (let* ((position (if (and (pair? source) (or (string? (car source)) (not (car source)))) (car source) #f))
          (form (if (and (pair? source) (not (eq? (car source) 'lambda))) (cdr source) source)))
-    (vector name (if (pair? form) (cadr form) '()) '() position form)))
-
-;; For debuggers, the description of a procedure (see debug.scm) is part of the
-;; environment of its body, below the parameters.
-(define-record evaluated info)
+    (vector name (names params) '() position form)))
 
 ;; n parameters, the last of which receives a list if rest? is true. With a
-;; fixed, small number of them, the system checks argument counts for us.
+;; fixed, small number of them, the system checks argument counts for us. d: the description,
+;; for the environment.
 (define (%gen-lambda n rest? body d)
   (define (general e)
     (define (f . args)
@@ -127,15 +160,22 @@
     ((4) (lambda (e) (lambda (a b c z) (body (cons z (cons c (cons b (cons a (cons d e)))))))))
     (else general)))
 
-(define (%gen-call f args)
-  (match args
-    (() (lambda (e) ((f e))))
-    ((a) (lambda (e) ((f e) (a e))))
-    ((a b) (lambda (e) ((f e) (a e) (b e))))
-    ((a b c) (lambda (e) ((f e) (a e) (b e) (c e))))
-    ((a b c d) (lambda (e) ((f e) (a e) (b e) (c e) (d e))))
-    (_ (lambda (e)
-         (let ((f (f e))) (apply f (%values args e)))))))
+;; Calls of a global variable, or of the value of any expression; in tail position with a
+;; note. The macro gets the operator, in which f is what the generator was given, and what
+;; to do between evaluating the arguments and the call.
+(define-macro (%define-call-generator name operator . before)
+  `(define (,name f args)
+     (match args
+       (() (lambda (e) (let ((f ,operator)) ,@before (f))))
+       ((a) (lambda (e) (let* ((f ,operator) (a (a e))) ,@before (f a))))
+       ((a b) (lambda (e) (let* ((f ,operator) (a (a e)) (b (b e))) ,@before (f a b))))
+       ((a b c) (lambda (e) (let* ((f ,operator) (a (a e)) (b (b e)) (c (c e))) ,@before (f a b c))))
+       ((a b c d) (lambda (e) (let* ((f ,operator) (a (a e)) (b (b e)) (c (c e)) (d (d e))) ,@before (f a b c d))))
+       (_ (lambda (e) (let* ((f ,operator) (args (%values args e))) ,@before (apply f args)))))))
+(%define-call-generator %gen-call (f e) (%blame! e))
+(%define-call-generator %gen-tail-call (f e) (%blame! e) (%note-caller! e))
+(%define-call-generator %gen-global-call (begin (%blame! e) (symbol-value f)) (%blame! e))
+(%define-call-generator %gen-global-tail-call (begin (%blame! e) (symbol-value f)) (%blame! e) (%note-caller! e))
 
 (define (%values l e)
   (if (null? l) '() (let ((x ((car l) e))) (cons x (%values (cdr l) e)))))
@@ -153,7 +193,9 @@
         (lambda (group)
           (let ((params (car group)))
             (map (lambda (op)
-                   `((,op) (lambda ,params (lambda (e) (,op ,@(map (lambda (p) (list p 'e)) params))))))
+                   `((,op)
+                      (lambda ,params
+                        (lambda (e) (let* ,(map (lambda (p) (list p (list p 'e))) params) (%blame! e) (,op ,@params))))))
                  (cdr group))))
         groups)
      (else #f)))
@@ -174,12 +216,66 @@
 ;; add operations written in C.
 (define %added-primitives (make-table))
 (define (%add-primitive! op f)
-  (table-set! %added-primitives op (lambda args (%gen-call (lambda (e) f) args))))
+  (table-set! %added-primitives op (lambda args (%gen-tail-call (lambda (e) f) args))))
 
 (define (%gen-primitive op args)
   (cond ((%primitive-generator op) => (lambda (generator) (apply generator args)))
-        ((eq? op '%negate) (let ((x (cadr args))) (lambda (e) (- (x e)))))
+        ((eq? op '%negate) (let ((x (cadr args))) (lambda (e) (let ((x (x e))) (%blame! e) (- x)))))
         ((eq? op 'vector) (lambda (e) (%list->vector (%values args e))))
         ((eq? op '%record) (lambda (e) (apply %record (%values args e))))
         ((table-ref %added-primitives op #f) => (lambda (generator) (apply generator args)))
         (else (error "eval-core: unknown primitive:" op))))
+
+;;; ---------------------------------------------------------------- For debuggers
+
+;; What debug.scm needs to know about procedures and frames of ours. First, given the
+;; result of %closure-parts: #f, or (description . captured variables).
+(define (%evaluated-procedure parts)
+  (define (part name)                   ; its value
+    (let loop ((names (vector-ref (vector-ref parts 0) 2)) (i 1))
+      (cond ((null? names) #f) ((eq? (car names) name) (vector-ref parts i)) (else (loop (cdr names) (+ i 1))))))
+  (and (%evaluator? (vector-ref parts 0))
+       (let ((d (part 'd)))
+         (and (evaluated? d) (cons (evaluated-info d) (%environment-variables (part 'e)))))))
+
+(define (%evaluator? info)
+  (and (vector? info) (vector-ref info 3) (string-prefix? "lib/eval.scm" (vector-ref info 3))))
+
+;; Given a frame, as returned by %stack-frame: #f if it is none of ours; #t if it is, but
+;; nothing to show; or (call . frame). We may have several frames for one call of a
+;; procedure; the first one knows most variables. inner: the call that belongs to the frame
+;; before, or #f if that was none of ours.
+;;
+;; Of a tail call from one evaluated procedure to another we say nothing: there would be one in
+;; each loop.
+(define (%evaluated-frame f inner)
+  (define (saved-e)
+    (let ((e (assq 'e (%saved-variables f)))) (if e (cdr e) #f)))
+  (let* ((info (vector-ref f 0)) (note? (not (vector-ref f 1)))
+         (e (cond ((or (pair? info) (null? info)) info) ((%evaluator? info) (saved-e)) (else (void))))
+         (call (%innermost-call e)))
+    (cond ((void? e) #f)
+          ((or (not call) (eq? call inner) (and note? inner)) #t)
+          (else (cons call (make-frame (evaluated-info (car call)) (%environment-variables e)))))))
+
+;; The part of an environment that starts with the description of the innermost
+;; procedure. There is only one such pair for each call.
+(define (%innermost-call e)
+  (cond ((not (pair? e)) #f) ((evaluated? (car e)) e) (else (%innermost-call (cdr e)))))
+
+;; The variables in an environment as ((name . value) ...): those of the innermost
+;; procedure first, then those of the ones around it. What is shadowed is left out.
+(define (%environment-variables e)
+  ;; values: those since the last description, in the order of its names; more may follow, of
+  ;; variables made by macros. mine: variables of the same procedure; inner: of those inside.
+  (let loop ((e e) (values '()) (mine '()) (inner '()))
+    (cond ((not (pair? e)) (append inner mine))
+          ((or (evaluated? (car e)) (%scope? (car e)))
+           (let* ((names (if (%scope? (car e)) (%scope-names (car e)) (%parameter-names (vector-ref (evaluated-info (car e)) 1))))
+                  (new (filter (lambda (v) (not (or (assq (car v) mine) (assq (car v) inner)))) (map cons names values)))
+                  (mine (append new mine)))
+             (if (%scope? (car e))
+                 (loop (cdr e) '() mine inner)
+                 (loop (cdr e) '() '() (append inner mine)))))
+          (else (loop (cdr e) (cons (car e) values) mine inner)))))
+(define (%parameter-names p) (cond ((pair? p) (cons (car p) (%parameter-names (cdr p)))) ((null? p) '()) (else (list p))))

@@ -73,7 +73,9 @@ seen: so they always terminate, and small data costs nothing extra.
 
 **`eval`, `load`, environments.** Programs that use them contain `lib/r7rs/eval.scm`,
 which is the same front end followed by the core's evaluator. Errors in syntax are
-then ordinary error objects.
+then ordinary error objects. With `tower run` they use the front end that is in the compiler
+already, after it has forgotten the program: `(provide-eval)` in `src/r7rs-compile.scm`.
+So `eval` costs nothing there, while an executable with it takes some 10 s more to compile.
 
 **Threads.** The library `(tower threads)` gives programs the threads of the core: see
 below. All else in the run-time library is made for several threads: output of one
@@ -91,7 +93,7 @@ it imports nothing else.
     (import (scheme base) (scheme write) (tower threads))
 
     (spawn thunk [name])  (thread-join t)  (current-thread)  (thread-yield)  (sleep seconds)
-    (thread? x)  (thread-name t)
+    (thread? x)  (thread-name t)  (thread-interrupt! t f)  (thread-raise! t x)
     (future e ...)  (touch t)  (parallel e ...)  (parallel-map f list ...)
     (new-mutex)  (mutex-lock! m)  (mutex-unlock! m)  (with-mutex m e ...)  (mutex? x)
     (new-waiting-room)  (wait-in! room m)  (notify-one! room)  (notify-all! room)
@@ -106,6 +108,16 @@ What is particular to R7RS programs (`lib/r7rs/threads.scm`):
 - An exception that a thread does not handle leaves the `dynamic-wind`s the thread is in, is
   reported on its `current-error-port`, and ends it. `thread-join` raises the same object
   in the thread that waits.
+- `thread-raise!` raises any object in another thread, as `raise-continuable` does there: a
+  handler that returns lets the thread go on with what it was doing. Without a handler, the
+  thread leaves its `dynamic-wind`s and ends, as above.
+- If all threads wait for each other, that is an exception of the main thread, at the place
+  where it waits: an error object, which `guard` can catch. As long as a thread sleeps
+  there is no deadlock, not even if it was made to leave its `sleep`: that time has to pass.
+- An interruption can come between any two steps, so also just before `with-mutex` has
+  noted that it holds the mutex, or in the last steps of `wait-in!`. And a mutex handed
+  to a thread that has been made to leave the queue for it is lost: the next one to lock it
+  waits forever. So `thread-raise!` is for ending threads, not for everyday control.
 - `with-mutex` is a `dynamic-wind`: the mutex is unlocked however the body is left, and
   locked again if a continuation enters it again.
 - `exit` ends the program from any thread. It runs what that thread's `dynamic-wind`s
@@ -178,6 +190,5 @@ Allowed by the report, but maybe surprising:
   `(interaction-environment)` and `write` works, as an R7RS program of ten lines. Levels on
   error, frames and `,compile` are in `src/repl.scm`, which calls the core's reader,
   expander and printer directly: these three would have to be parameters.
-- Compiling the run-time library once instead of with each executable. It is most of what
-  gcc sees: 0.7 MB of C for a program that prints a line. (`tower run` does not have this
-  problem: the library is in the compiler, `build/tower-r7rs`.)
+- Compiling libraries (`define-library`) separately. `bin/tower -s` compiles the run-time library only once, which is most of what
+  gcc sees (0.7 MB of C for a program that prints a line), but a program and its libraries are compiled together.

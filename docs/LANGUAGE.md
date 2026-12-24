@@ -34,6 +34,7 @@ Only `#f` is false.
     (define x e)  (define (f . params) body...)
     (define-macro (name . params) body...)     ; top level only
     (include "file")                           ; top level only, relative to the including file
+    (use "file" [name...])  (export name...)  (module-name name)     ; top level only, see MODULES.md
 
 - `params` is a list, dotted list or symbol (rest arguments).
 - `(define ...)` at the start of a body behaves like `letrec*`. `letrec` is `letrec*`.
@@ -83,6 +84,8 @@ exactly the number of arguments shown, and are also first-class values.
     void eof-object              no arguments
     %dynamic  %set-dynamic!      () (v)  one word of dynamic state (error handlers, parameters). Each thread has its
                                  own; call/cc captures it and invoking the continuation restores it. Initially ()
+    %blame!  %note-caller!       (x)  for debuggers, no effect on the program: see lib/eval.scm
+    %line                        (x)  the same: where the call that follows is, see src/expand.scm
 
 `/` on two fixnums gives a fixnum if exact, otherwise a flonum. Division of
 fixnums by zero is an error; flonum division follows IEEE.

@@ -12,12 +12,13 @@
   defs sets   ; how many (define g ...) and (set! g ...) in the program
   early?      ; may be read before its definition has run
   state       ; new, busy, done
-  used)       ; reached from the main program
+  used        ; reached from the main program
+  open?)      ; a procedure that may be replaced while the program runs: see open-calls?
 
 (define globals (make-table))
 (define (global-info name)
   (or (table-ref globals name #f)
-      (let ((g (make-global name #f 0 0 #f 'new #f)))
+      (let ((g (make-global name #f 0 0 #f 'new #f #f)))
         (table-set! globals name g)
         g)))
 
@@ -25,6 +26,16 @@
 (define (global-fixed? g) (and (= (global-defs g) 1) (= (global-sets g) 0) (not (global-early? g))))
 (define (lambda-form? x) (and (pair? x) (eq? (car x) 'lambda)))
 (define (global-procedure? g) (and (global-fixed? g) (lambda-form? (global-value g))))
+;; Does a call of it go to the procedure we know?
+(define (known-global? g) (and (global-procedure? g) (not (global-open? g))))
+
+;; For `tower debug': all calls of procedures of the program look at the global variable,
+;; so that traces and breakpoints (lib/advice.scm) see them, and one can replace a procedure
+;; while the program runs. What define-record makes is still inlined.
+(define open-calls? #f)
+(define (stays-open? x)
+  (and (lambda-form? x)
+       (not (core-any? (lambda (x) (and (pair? x) (eq? (car x) 'prim) (memq (cadr x) '(%record %record?)))) x))))
 
 (define (constant? x) (and (pair? x) (eq? (car x) 'quote)))
 ;; A constant that may be duplicated: no identity to preserve, no space used.
@@ -64,7 +75,7 @@
 ;; Is there a subexpression (not looking inside `quote`) satisfying p?
 (define (core-any? p x)
   (let loop ((x x))
-    (or (p x)
+    (or (and (not (marked-call? x)) (p x))         ; marks do not count
         (and (pair? x)
              (case (car x)
                ((quote global) #f)
@@ -72,7 +83,7 @@
                ((let letrec) (or (any (lambda (b) (loop (cadr b))) (cadr x)) (loop (caddr x))))
                ((lambda) (loop (list-ref x 4)))
                ((prim) (any loop (cddr x)))
-               (else (any loop (cdr x))))))))
+               (else (any loop (if (marked-call? x) (cddr x) (cdr x)))))))))
 
 (define (mentions? x vars) (core-any? (lambda (e) (and (record? e) (memq e vars))) x))
 
@@ -162,7 +173,7 @@
             (let ((g (global-info (cadr x))))
               (if (and (global-fixed? g) (small-constant? (global-value g))) (global-value g) x)))
            ((if) (simplify-if (simplify (cadr x)) (caddr x) (cadddr x)))
-           ((begin) (simplify-begin (cdr x)))
+           ((begin) (if (marked-call? x) (mark-calls (cadr x) (simplify (caddr x))) (simplify-begin (cdr x))))
            ((let)
             (let loop ((b (cadr x)) (kept '()))
               (if (null? b)
@@ -192,7 +203,7 @@
         (cond ((and (= (var-sets v) 0)
                     (or (small-constant? e)
                         (and (record? e) (= (var-sets e) 0))
-                        (and (pair? e) (eq? (car e) 'global) (global-procedure? (global-info (cadr e))))))
+                        (and (pair? e) (eq? (car e) 'global) (known-global? (global-info (cadr e))))))
                (set-var-value! v e)
                kept)
               ((and simplified? (lambda-form? e) (not (list-ref e 3)) (= (var-sets v) 0) (> (var-refs v) 0)
@@ -230,6 +241,13 @@
             ((droppable? e) (loop (cdr l) kept))
             (else (loop (cdr l) (cons e kept)))))))
 
+;; Of a marked call we may have made anything. If it was one of a library procedure, and was
+;; inlined, then the calls in there are seen as coming from this line.
+(define (mark-calls mark x)
+  (cond ((or (not (pair? x)) (marked-call? x)) x)
+        ((eq? (car x) 'call) (list 'begin mark (map-core (lambda (x) (mark-calls mark x)) x)))
+        (else (map-core (lambda (x) (mark-calls mark x)) x))))
+
 (define (simplify-call f args)
   (cond ((record? f)
          (let ((v (var-value f)))
@@ -248,7 +266,7 @@
          (apply-lambda f args))
         ((eq? (car f) 'global)
          (let ((g (global-info (cadr f))))
-           (cond ((and (global-procedure? g) (not (eq? (global-state g) 'busy)))
+           (cond ((and (known-global? g) (not (eq? (global-state g) 'busy)))
                   (simplify-global! g)
                   (let* ((e (global-value g)) (all (if (list-ref e 3) (gather-rest args (caddr e)) args)))
                     (cond ((not (= (length all) (length (caddr e)))) (cons 'call (cons f args)))
@@ -303,7 +321,7 @@
        (any (lambda (b) (and (known-procedure? (cdr b)) (applies? e (car b)))) (map cons (caddr e) args))
        (within? e specialize-limit (lambda (x) (self? x name)))))
 (define (known-procedure? x)
-  (or (lambda-form? x) (and (pair? x) (eq? (car x) 'global) (global-procedure? (global-info (cadr x))))))
+  (or (lambda-form? x) (and (pair? x) (eq? (car x) 'global) (known-global? (global-info (cadr x))))))
 
 ;; Does e call its variable p, or give it to a global procedure that will?
 (define (applies? e p)
@@ -313,7 +331,7 @@
                       (or (eq? (cadr x) p)
                           (and (memq p (cddr x)) (< depth 3) (pair? (cadr x)) (eq? (car (cadr x)) 'global)
                                (let ((g (global-info (cadr (cadr x)))))
-                                 (and (global-procedure? g)
+                                 (and (known-global? g)
                                       (= (length (cddr x)) (length (caddr (global-value g))))
                                       (any (lambda (b) (and (eq? (cdr b) p) (through? (global-value g) (car b) (+ depth 1))))
                                            (map cons (caddr (global-value g)) (cddr x)))))))))
@@ -359,7 +377,10 @@
     (if (or (null? calls) other?
             (not (or all-tail? (any (lambda (p) (and (fixed? p) (applies? e p))) params))))
         e
-        (let* ((loop (new-var name)) (varying (filter (lambda (p) (not (fixed? p))) params))
+        (let* ((loop (new-var name))
+               ;; Frames show the short name of a procedure in a module (docs/MODULES.md)
+               (shown (if (and (cadr e) (string-suffix? (string-append "#" (symbol-name (cadr e))) (symbol-name name))) (cadr e) name))
+               (varying (filter (lambda (p) (not (fixed? p))) params))
                (outer (map (lambda (p) (if (memq p varying) (copy-var p) p)) params)))
           (define (select args of) ; those for the varying parameters
             (map cdr (filter (lambda (b) (memq (car b) varying)) (map cons of args))))
@@ -369,7 +390,7 @@
                   (cons 'call (cons loop (select (cddr x) params)))
                   x)))
           (list 'lambda (cadr e) outer #f
-                (list 'letrec (list (list loop (list 'lambda name varying #f (redirect body) (list-ref e 5))))
+                (list 'letrec (list (list loop (list 'lambda shown varying #f (redirect body) (list-ref e 5))))
                       (cons 'call (cons loop (select outer params))))
                 (list-ref e 5))))))
 
@@ -444,7 +465,7 @@
       (begin
         (set-global-state! g 'busy)
         (let ((e (simplify-top (global-value g))))
-          (set-global-value! g (if (lambda-form? e) (loopify (global-name g) e) e)))
+          (set-global-value! g (if (and (lambda-form? e) (not (global-open? g))) (loopify (global-name g) e) e)))
         (set-global-state! g 'done))))
 
 (define (simplify-top x)
@@ -469,6 +490,10 @@
 ;;
 ;; Returns the list of items the program needs, in order.
 (define (optimize library program roots)
+  (let ((parts (optimize-parts library program roots))) (append (car parts) (cdr parts))))
+
+;; The same as (library items . program items)
+(define (optimize-parts library program roots)
   (define (simplify-item item)
     (if (and (pair? item) (eq? (car item) 'define))
         (let ((g (global-info (cadr item))))
@@ -481,6 +506,9 @@
          (program (if (any mentions-specialized? program)
                       (begin (find-early-reads! program) (specialize-items program))
                       program))
+         (_ (if open-calls?
+                (for-each (lambda (i) (if (and (eq? (car i) 'define) (stays-open? (caddr i))) (set-global-open?! (global-info (cadr i)) #t)))
+                          program)))
          (program (begin (find-early-reads! program) (map simplify-item program)))
          (table (make-table)))
     ;; Library definitions by name. If there are several, all are needed.
@@ -509,7 +537,7 @@
       (for-each (lambda (item) (visit (if (eq? (car item) 'define) (caddr item) item))) program)
       ;; Library items in their original order: definitions that are needed,
       ;; and never expressions, which library files must not contain.
-      (append
+      (cons
        (append-map (lambda (item)
                      (if (eq? (car item) 'define)
                          (let ((items (table-ref kept (cadr item) '())))

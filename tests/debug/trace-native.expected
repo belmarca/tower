@@ -1,0 +1,47 @@
+(mean #<row a>)
+| (sum (1 2 3))
+| | (sum (2 3))
+| | | (sum (3))
+| | | | (sum ())
+| | | | = 0
+| | | = 3
+| | = 5
+| = 6
+= 2
+a: 2
+(mean #<row b>)
+| (sum (4 five 6))
+| | (sum (five 6))
+| | | (sum (6))
+| | | | (sum ())
+| | | | = 0
+| | | = 6
+error: +: bad argument: five 6
+  0 in sum (tests/debug/debug.scm:4)
+  1 in sum (tests/debug/debug.scm:4): t = 4
+  2 in mean (tests/debug/debug.scm:5): row = #<row b>
+  3 in report (tests/debug/debug.scm:7): t = b, t = #<procedure print lib/output.scm:N>
+  4 in for-each (lib/base.scm:N): f = #<procedure report tests/debug/debug.scm:7>, l = (#<row b> #<row c>)
+  5 in %main
+1> 1> traced: (mean)
+1> (mean #<row a>)
+= 2
+a: 2
+(mean #<row b>)
+= 5
+b: 5
+(mean #<row c>)
+= 8
+c: 8
+1> traced: (mean report map)
+1> (map #<procedure report tests/debug/debug.scm:7> (#<row a>))
+| (report #<row a>)
+| | (mean #<row a>)
+| | = 2
+a: 2
+| = #<void>
+= (#<void>)
+(#<void>)
+1> procedure sum (l), from typed:1
+(lambda (l) (if (null? l) 0 (+ (if (fixnum? (car l)) (car l) 5) (sum (cdr l)))))
+1> 

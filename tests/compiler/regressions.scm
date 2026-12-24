@@ -243,6 +243,78 @@
 (define not-yet (list 1 2))
 (check 'bound-later (list (vector-ref (read-first) 1) (vector-ref (read-second) 0)) '((1 2) (1 2)))
 
+;; What an operation proves on one path to a join does not hold on the other. (Nothing
+;; went wrong here yet, but random programs seldom show it.)
+(define seen 0)
+(define (see! x) (set! seen x))
+(define joins
+  (list (lambda (x c) (see! (if c (car x) 1)) (cdr x))
+        (lambda (x c) (let ((w (if c (car x) 1))) (see! w) (cdr x)))
+        (lambda (x c) (let ((w (if c 1 (car x)))) (see! w) (cdr x)))
+        (lambda (x c) (if c (see! (cdr x)) (see! 1)) (car x))
+        (lambda (x c) (if c (see! 1) (see! (cdr x))) (car x))
+        (lambda (x c) (let ((w (if c (vector-length x) 1))) (see! w) (vector-ref x 0)))
+        (lambda (x c) (let ((w (if c 1 (vector-length x)))) (see! w) (vector-ref x 0)))
+        (lambda (x c) (let ((w (if c (string-length x) 1))) (see! w) (byte-ref x 0)))
+        (lambda (x c) (let ((w (if c 1 (string-length x)))) (see! w) (byte-ref x 0)))))
+(check 'facts-at-joins
+       (map (lambda (x) (map (lambda (f) (list (trapped (lambda () (f x #f))) (trapped (lambda () (f x #t))))) joins)) (list 5 'a 1.5))
+       (map (lambda (x) (map (lambda (f) '(trapped trapped)) joins)) '(1 2 3)))
+
+;; A local procedure that is called once is not inlined when it is assigned.
+(define (changing c)
+  (let ((f (lambda (x) (list 'old x))))
+    (if c (set! f (lambda (x) (list 'new x))))
+    (f 1)))
+(check 'assigned-procedure (map changing '(#t #f)) '((new 1) (old 1)))
+
+;; A loop that allocates nothing but the boxes of the doubles it stores.
+(define (store-products v x)
+  (let ((x (+ x 0.5)))
+    (let loop ((i 0))
+      (if (< i (vector-length v))
+          (let ((y (* x 1e-100))) (vector-set! v i y) (loop (+ i 1)))
+          v))))
+(check 'only-boxes (let ((v (store-products (make-vector 100000 0) 1.5)))
+                     (let loop ((i 0)) (if (= i 100000) 'same (if (= (vector-ref v i) 2e-100) (loop (+ i 1)) i))))
+       'same)
+
+;; A parameter that calls pass on as it is, but that is assigned: each call has its own.
+(define (passed-on f p n l)
+  (if (= n 0)
+      (map (lambda (g) (g)) l)
+      (begin (set! p (f p)) (passed-on f p (- n 1) (cons (lambda () p) l)))))
+(define (passed-on-and-back f p n)
+  (if (= n 0) '() (let ((r (passed-on-and-back f p (- n 1)))) (set! p (f (+ p n))) (cons p r))))
+(define (one-more x) (+ x 1))
+(check 'passed-on (list (passed-on one-more 1 3 '()) (passed-on-and-back one-more 1 3)) '((4 3 2) (5 4 3)))
+
+;; Two fixnums do not always have a quotient that is one.
+(define (divided a b)
+  (if (and (fixnum? a) (fixnum? b))
+      (let ((q (/ a b))) (list (+ q 1) (* q q) (< q 4) (trapped (lambda () (bitwise-and q 1)))))
+      'other))
+(check 'divided (map (lambda (b) (divided 7 b)) '(1 2)) '((8 49 #f 1) (4.5 12.25 #t trapped)))
+
+;; Closures that contain each other.
+(define (members n)
+  (letrec ((even (lambda (k) (if (= k 0) (list 'even n) ((car (list odd even)) (- k 1)))))
+           (odd (lambda (k) (if (= k 0) (list 'odd n) ((car (list even odd)) (- k 1))))))
+    (list even odd)))
+(check 'closure-cycles (map (lambda (f) (f 5)) (members 'x)) '((odd x) (even x)))
+
+;; The least fixnum divided by -1 is not a fixnum.
+(define least-fixnum -1152921504606846976)
+(define (division-errors a b)
+  (map (lambda (divide) (try (lambda () (divide a b)) (lambda (c) (list (condition-kind c) (condition-irritants c)))))
+       (list (lambda (a b) (/ a b)) (lambda (a b) (quotient a b)) (lambda (a b) (remainder a b)))))
+(check 'least-fixnum (map (lambda (b) (division-errors least-fixnum b)) '(-1 0 1))
+       (list (list (list 'overflow (list least-fixnum -1)) (list 'overflow (list least-fixnum -1)) 0)
+             (list (list '/ (list least-fixnum 0)) (list 'quotient (list least-fixnum 0)) (list 'remainder (list least-fixnum 0)))
+             (list least-fixnum least-fixnum 0)))
+(check 'least-fixnum-constants (map trapped (list (lambda () (quotient -1152921504606846976 -1)) (lambda () (/ -1152921504606846976 -1))))
+       '(trapped trapped))
+
 (display (if (= failures 0) "regressions: all good" "regressions: FAILURES"))
 (newline)
 (exit (if (= failures 0) 0 1))

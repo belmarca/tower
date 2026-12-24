@@ -1,0 +1,53 @@
+Type ,help for help.
+> > > 9
+> 81
+> 49
+> #<procedure side shapes.scm:8>
+> 4
+> > my-area
+> 81
+> > 25
+> compiled 2 procedures
+> 25
+> note: procedures of modules may still use the old shapes#scale; change the file and (use) it again to update them
+> (scaled 20)
+> (here 2000)
+> note: procedures of modules may still use the old shapes#square; change the file and (use) it again to update them
+> new
+> 81
+> 25
+> compiled 4 procedures
+> new
+> error: typed: cannot assign to a variable of a module that never does so itself: shapes#unit
+  0 in for-each (lib/base.scm:N): f = #<procedure lambda src/modules.scm:N>, l = (shapes#unit)
+1> 1> (3 3)
+1> error: typed:27: there is no file missing.scm (use "missing.scm")
+2> error: typed:28: shapes.scm does not export nothing (use "shapes.scm" nothing)
+  0 in for-each (lib/base.scm:N): f = #<procedure lambda src/modules.scm:N>, l = (nothing)
+3> error: car: bad argument: 0
+  0 in deep (shapes.scm:14)
+  1 in deep (shapes.scm:14)
+  2 in deep (shapes.scm:14)
+  3 in deep (shapes.scm:14)
+4> error: car: bad argument: 0
+  0 in deep (shapes.scm:14)
+  1 in deep (shapes.scm:14)
+  2 in deep (shapes.scm:14)
+  3 in deep (shapes.scm:14)
+  4 in deep (shapes.scm:14)
+  5 in deep (shapes.scm:14)
+  6 in deep (shapes.scm:14)
+  7 in deep (shapes.scm:14)
+5>   0 in deep (shapes.scm:14)
+  1 in deep (shapes.scm:14)
+  2 in deep (shapes.scm:14)
+  3 in deep (shapes.scm:14)
+  4 in deep (shapes.scm:14)
+  5 in deep (shapes.scm:14)
+  6 in deep (shapes.scm:14)
+  7 in deep (shapes.scm:14)
+5> 5> 0
+5> 5> (here new-scale)
+5> error: unbound variable: square
+  0 in square-of-area (client.scm:3)
+6> 5> 4> 3> 2> 1> > 

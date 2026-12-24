@@ -13,24 +13,31 @@ of cases makes one program, in which each case prints "test N" and its outcome.
 When outcomes differ, the case is reduced (parts are removed for as long as the
 difference stays) and written to DIR/failure-N.scm.
 
-Modes: plain is -O1; gc has tiny blocks, hence many collections, and checks the
+Modes: plain is -O1; gc is -O0, for speed, and has tiny blocks, hence many collections, and checks the
 whole heap around each one; asan has the sanitizers of GCC, also with tiny blocks.
 In the REPL: module loads the definitions and compiles them with ,compile;
 module-gc does it in a REPL that itself is compiled with the options of gc; eval
 only loads them, so that the evaluator runs them. No C compiler: many more cases.
 residual, with --specialized: the evaluator runs what the partial evaluator has left.
+Divided over several files, see modules.py: whole compiles them at once, separate
+with tower -s and the options of gc, run with tower run.
 """
-import argparse, os, re, resource, subprocess, sys, threading
+import argparse, os, re, shutil, sys, threading
 from concurrent.futures import ThreadPoolExecutor
 
 from generate import Generator, size, text
+from limited import run, stop_all_on_signals
+from modules import defined, names, translate, write_modules
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 MODES = {'plain': '', 'gc': '-DCHECK_HEAP -DBLOCK_BYTES=32768',
          'asan': '-g -fsanitize=address,undefined -DBLOCK_BYTES=32768'}
+MODES |= {'whole': '', 'separate': MODES['gc'], 'run': ''}
+FILE_MODES = ('whole', 'separate', 'run')
 REPL_MODES = ('module', 'module-gc', 'eval')
 TIMEOUT = 60
+MEMORY, COMPILER_MEMORY = 400, 1500        # megabytes, for each process that we start, with its children
 HEADER = f'(include "{ROOT}/lib/all.scm")\n(include "{HERE}/prelude.scm")\n'
 
 
@@ -53,26 +60,17 @@ def case(number, options):
     return forms
 
 
-def limits(address_space):
-    def set_limits():
-        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        if address_space:
-            resource.setrlimit(resource.RLIMIT_AS, (address_space, address_space))
-    return set_limits
+class Broken(Exception):
+    """No outcome at all: the program does not compile, or it does not start."""
 
 
-def outcomes(command, address_space=None, timeout=TIMEOUT, input=None, flags=''):
-    """Run a program to its end, starting again after each case that kills it. {number: outcome}
-    input: from the first case to run, what it reads."""
+def outcomes(command, timeout=TIMEOUT, memory=MEMORY, input=None, flags=''):
+    """Run a program to its end, starting again after each case that kills it, or that
+    has to be stopped. {number: outcome}. input: from the first case to run, what it reads."""
     results, start, slow = {}, 0, 0
-    env = {**os.environ, 'CFLAGS': '-O1 ' + flags, 'ASAN_OPTIONS': 'detect_leaks=0:hard_rss_limit_mb=3000', 'UBSAN_OPTIONS': 'halt_on_error=1'}
+    env = {**os.environ, 'CFLAGS': '-O1 ' + flags, 'JOBS': '1', 'ASAN_OPTIONS': 'detect_leaks=0', 'UBSAN_OPTIONS': 'halt_on_error=1'}
     while True:
-        try:
-            r = subprocess.run(command + ([] if input else [str(start)]), input=input(start) if input else b'', stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               timeout=timeout, preexec_fn=limits(address_space), env=env)
-            out, status, err = r.stdout, r.returncode, r.stderr
-        except subprocess.TimeoutExpired as e:
-            out, status, err = e.stdout or b'', 'timeout', e.stderr or b''
+        status, out, err = run(command + ([] if input else [str(start)]), timeout, memory, input(start) if input else b'', env)
         ended = out.find(b'\nthe end\n')          # only in the REPL, which says more after it
         parts = re.split(rb'^test (\d+)\n', out if ended < 0 else out[:ended + 1], flags=re.M)
         for number, outcome in zip(parts[1::2], parts[2::2]):
@@ -80,9 +78,9 @@ def outcomes(command, address_space=None, timeout=TIMEOUT, input=None, flags='')
         if status == 0:
             return results
         if len(parts) < 3:                      # nothing ran: a problem of the whole program
-            return {**results, 'broken': f'status {status}: ' + (err or out).decode('utf-8', 'replace')[-2000:]}
+            raise Broken(f'status {status}: ' + (err or out).decode('utf-8', 'replace')[-2000:])
         last = int(parts[-2])
-        results[last] = 'TIMEOUT' if status == 'timeout' else \
+        results[last] = 'STOPPED: ' + status if isinstance(status, str) else \
             f'DIED, status {status}: ' + err.decode('utf-8', 'replace')[:1500]
         start = last + 1
         slow += status == 'timeout'
@@ -104,11 +102,13 @@ class Fuzzer:
         os.makedirs(self.dir, exist_ok=True)
 
     def compile(self, source, binary, mode):
-        env = {**os.environ, 'CFLAGS': MODES[mode], 'OPT': '-O1', 'JOBS': '1'}
-        r = subprocess.run([ROOT + '/bin/tower', source, '-o', binary], env=env, timeout=900, preexec_fn=limits(None),
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        errors = [l for l in r.stdout.decode('utf-8', 'replace').split('\n') if not l.startswith('warning: ')]
-        return None if r.returncode == 0 else '\n'.join(errors)[-2000:]
+        env = {**os.environ, 'CFLAGS': MODES[mode], 'OPT': '-O1' if mode in ('plain', 'asan') else '-O0', 'JOBS': '1'}
+        options = ['-s'] if mode == 'separate' else []
+        status, out, err = run([ROOT + '/bin/tower', *options, source, '-o', binary], 900, COMPILER_MEMORY, env=env)
+        errors = [l for l in (out + err).decode('utf-8', 'replace').split('\n') if not l.startswith('warning: ')]
+        if isinstance(status, str):
+            errors.append('error: compilation stopped: ' + status)
+        return None if status == 0 else '\n'.join(errors)[-2000:]
 
     def checked_system(self):
         """The compiler, with its REPL, compiled with the options of mode gc."""
@@ -116,7 +116,9 @@ class Fuzzer:
         with self.lock:
             if not os.path.exists(path) or os.path.getmtime(path) < os.path.getmtime(ROOT + '/build/tower-compiler'):
                 env = {**os.environ, 'CFLAGS': MODES['gc'], 'OPT': '-O1', 'JOBS': str(self.options.jobs), 'LDFLAGS': '-rdynamic'}
-                subprocess.run([ROOT + '/bin/tower', source, '-o', path], env=env, check=True)
+                status, _, err = run([ROOT + '/bin/tower', source, '-o', path], 900, 2 * COMPILER_MEMORY, env=env)
+                if status != 0:
+                    raise Broken(f'the checked compiler: {status}: ' + err.decode('utf-8', 'replace')[-2000:])
         return path
 
     def evaluator(self):
@@ -142,41 +144,40 @@ class Fuzzer:
         system, flags = ROOT + '/build/tower-compiler', ''
         if mode == 'module-gc':
             system, flags = self.checked_system(), MODES['gc']
-        got = outcomes([system, '--library', ROOT + '/lib/', '--repl'], None, timeout, input, flags)
-        if 'broken' in got:
-            raise ValueError(got['broken'])
-        return got
+        return outcomes([system, '--library', ROOT + '/lib/', '--repl'], timeout, COMPILER_MEMORY, input, flags)
 
-    def differences(self, cases, name, mode, timeout=TIMEOUT):
-        """[(number, seed's outcome, compiled outcome)], or raises ValueError if it does not compile."""
+    def differences(self, cases, name, mode, timeout=None):
+        """[(number, seed's outcome, compiled outcome)], or raises Broken."""
         path = f'{self.dir}/{name}'
         with open(path + '.scm', 'w') as f:
             f.write(program(cases))
-        if mode not in REPL_MODES and mode != 'residual':
-            problem = self.compile(path + '.scm', path, mode)
+        source, table = write_modules(cases, path + '-files') if mode in FILE_MODES else (path + '.scm', {})
+        if mode not in REPL_MODES and mode not in ('run', 'residual'):
+            problem = self.compile(source, path, mode)
             if problem is not None:
-                raise ValueError(problem)
-        expected = outcomes([ROOT + '/build/seed', path + '.scm'], 4 << 30, timeout)
-        if 'broken' in expected:
-            raise ValueError('the seed: ' + expected['broken'])
+                raise Broken(problem)
+        timeout = timeout or self.options.timeout
+        expected = outcomes([ROOT + '/build/seed', path + '.scm'], timeout)
         if mode in REPL_MODES:
             got = self.in_repl(cases, path, mode, 3 * timeout)
+        elif mode == 'run':                     # with compilation; -O0 wins over -O1
+            got = outcomes([ROOT + '/bin/tower', 'run', source], 15 * timeout, COMPILER_MEMORY, flags='-O0')
         elif mode == 'residual':
-            got = outcomes([self.evaluator(), ROOT + '/lib/', path + '.scm'], None, 2 * timeout)
-            if 'broken' in got:
-                raise ValueError(got['broken'])
+            got = outcomes([self.evaluator(), ROOT + '/lib/', path + '.scm'], 2 * timeout)
         else:
-            got = outcomes([path], None, 2 * timeout)
+            got = outcomes([path], 2 * timeout, 3 * MEMORY if mode == 'asan' else MEMORY)
         different, self.skipped = [], 0
         for number, _ in cases:
-            a, b = expected.get(number), got.get(number, got.get('broken', 'MISSING'))
-            if a is None or a == 'TIMEOUT' or 'out of memory' in a:
+            a, b = expected.get(number), translate(got.get(number, 'MISSING'), table)
+            if a is None or a.startswith('STOPPED') or 'out of memory' in a:
                 continue                        # too big a program
             if a != b:
                 different.append((number, a, b))
         for suffix in ['', '.c', '.scm', '-definitions.scm', '-run.scm']:
             if os.path.exists(path + suffix) and not different:
                 os.remove(path + suffix)
+        if not different:
+            shutil.rmtree(path + '-files', ignore_errors=True)
         return different
 
     def batch(self, first, count, mode):
@@ -186,13 +187,11 @@ class Fuzzer:
         name = f'batch-{first}-{mode}'
         try:
             return [(n, mode, a, b) for n, a, b in self.differences(cases, name, mode)]
-        except ValueError as e:
+        except Broken as e:
             if count == 1:
                 return [(first, mode, 'a program', 'DOES NOT COMPILE: ' + str(e))]
             half = count // 2
             return self.batch(first, half, mode) + self.batch(first + half, count - half, mode)
-        except subprocess.TimeoutExpired:
-            return [(first, mode, 'a program', 'COMPILATION TIMEOUT for the batch')]
 
     # ---- Reduction
 
@@ -202,6 +201,8 @@ class Fuzzer:
         best = case(number, self.options)
         for step in range(60):
             candidates = sorted(smaller(best), key=size)
+            if mode in FILE_MODES:              # an unbound variable would be called by another name
+                candidates = [c for c in candidates if set().union(*map(names, c)) <= set(map(defined, c))]
             seen, unique = set(), []
             for c in candidates:
                 key = repr(c)
@@ -210,8 +211,8 @@ class Fuzzer:
                     unique.append(c)
             found = None
             for i in range(0, len(unique), 150):
-                find = self.first_rejected if problem and mode not in REPL_MODES and mode != 'residual' else self.first_different
-                found = find(unique[i:i + 150], f'reduce-{number}-{mode}', problem if find == self.first_rejected else mode)
+                find = self.first_rejected if problem and mode not in REPL_MODES + ('run', 'residual') else self.first_different
+                found = find(unique[i:i + 150], f'reduce-{number}-{mode}', mode, *([problem] if find == self.first_rejected else []))
                 if found:
                     break
             if not found:
@@ -224,21 +225,22 @@ class Fuzzer:
         try:
             bad = {n for n, _, _ in self.differences(cases, name, mode, 10)}
             return next((c for n, c in cases if n in bad), None)
-        except (ValueError, subprocess.TimeoutExpired):     # some candidate does not compile
+        except Broken:                          # some candidate does not compile
             if len(candidates) == 1:
                 return None
             half = len(candidates) // 2
             return (self.first_different(candidates[:half], name, mode)
                     or self.first_different(candidates[half:], name, mode))
 
-    def first_rejected(self, candidates, name, problem):
+    def first_rejected(self, candidates, name, mode, problem):
         for c in candidates:
             path = f'{self.dir}/{name}.scm'
             with open(path, 'w') as f:
                 f.write(program([(0, c)]))
-            r = subprocess.run([ROOT + '/bin/tower', '-c', path, '-o', path + '.c'], timeout=60, preexec_fn=limits(None),
-                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            if r.returncode and kind_of_problem(r.stdout.decode('utf-8', 'replace')) == problem:
+            source = write_modules([(0, c)], path + '-files')[0] if mode in FILE_MODES else path
+            only_c = ['-s'] if mode == 'separate' else ['-c']
+            status, out, err = run([ROOT + '/bin/tower', *only_c, source, '-o', path + '.c'], 60, COMPILER_MEMORY, env={**os.environ, 'OPT': '-O0'})
+            if status and kind_of_problem((out + err).decode('utf-8', 'replace')) == problem:
                 return c
 
 
@@ -352,8 +354,9 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--first', type=int, default=0)
     p.add_argument('--count', type=int, default=400)
-    p.add_argument('--batch', type=int, default=200)
-    p.add_argument('--jobs', type=int, default=4)
+    p.add_argument('--timeout', type=int, default=TIMEOUT, help='for a batch run by the seed, in seconds')
+    p.add_argument('--batch', type=int, default=50)
+    p.add_argument('--jobs', type=int, default=3)
     p.add_argument('--modes', default='plain,gc')
     p.add_argument('--build', default=ROOT + '/build/fuzz-compiler')
     p.add_argument('--no-reduce', action='store_true')
@@ -371,6 +374,7 @@ def main():
             prelude = re.sub(r'\n;; A procedure that returns, one at a time.*?(?=\n;; ----)', '', f.read(), flags=re.S)
         HEADER = f'(include "{ROOT}/lib/all.scm")\n' + prelude
 
+    stop_all_on_signals()
     fuzzer = Fuzzer(options)
     work = [(first, min(options.batch, options.first + options.count - first), mode)
             for first in range(options.first, options.first + options.count, options.batch)
@@ -385,11 +389,13 @@ def main():
 
         def reduce(item):
             number, (mode, a, b) = item
-            forms = case(number, options) if options.no_reduce or 'TIMEOUT for the batch' in b else \
+            forms = case(number, options) if options.no_reduce else \
                 fuzzer.reduce(number, mode, kind_of_problem(b) if 'NOT COMPILE' in b else None)
             path = f'{fuzzer.dir}/failure-{number}.scm'
             with open(path, 'w') as f:
                 f.write(program([(number, forms)]))
+            if mode in FILE_MODES:
+                write_modules([(number, forms)], f'{fuzzer.dir}/failure-{number}-files')
             return path, forms, number
         for path, forms, number in pool.map(reduce, list(failures.items())[:12]):
             print(f'\n{path}:\n' + '\n'.join(text(form, number) for form in forms), flush=True)
