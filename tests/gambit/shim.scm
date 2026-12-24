@@ -78,7 +78,10 @@
                        (if (null? l) acc (loop (,op acc (car l)) (cdr l))))))))))
 
 (define-arith + ##fx+? ##fl+ 0 (op+ a 0))
-(define-arith - ##fx-? ##fl- 0 (if (##flonum? a) (##fl- a) (op- 0 a)))
+(define-arith - ##fx-? ##fl- 0 
+  (cond ((##flonum? a) (##fl- a))
+        ((not (fix? a)) (trap '- a #f))
+        (else (or (##fx-? a) (trap 'overflow a #f)))))
 (define-arith * ##fx*? ##fl* 1 (op* a 1))
 
 ;; The quotient, or #f if it overflows, which takes the smallest fixnum and -1.
