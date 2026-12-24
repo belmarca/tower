@@ -80,4 +80,14 @@
                  (lambda (var reraise) (cond clause ... (else result1 result2 ...)))))
         ((_ (var clause ...) body1 body2 ...)
          (%guard (lambda () body1 body2 ...)
-                 (lambda (var reraise) (cond clause ... (else (reraise))))))))))
+                 (lambda (var reraise) (cond clause ... (else (reraise))))))))
+
+    ;; Of (tower threads); `select' is in src/r7rs.scm.
+    (define-syntax future
+      (syntax-rules () ((_ body1 body2 ...) (spawn (lambda () body1 body2 ...)))))
+
+    (define-syntax parallel
+      (syntax-rules () ((_ e ...) (map thread-join (list (future e) ...)))))
+
+    (define-syntax with-mutex
+      (syntax-rules () ((_ m body1 body2 ...) (%call-with-mutex m (lambda () body1 body2 ...)))))))

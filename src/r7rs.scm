@@ -305,7 +305,7 @@
                                    (cons 'global (if (memq name r7rs-core-names) name (symbol-append "r7:" name)))
                                    base-module)))
                       (cdr l)))
-          r7rs-libraries)
+          (built-in-libraries))
 
 (define-special 'quote
   (lambda (x env) (check-form (and (list? x) (= (length x) 2)) x) (literal (strip (cadr x)))))
@@ -523,6 +523,37 @@
   (cond ((pair? l) (cons (rename-formals (car l) new) (rename-formals (cdr l) new)))
         ((null? l) l)
         (else (cdr (assq l new)))))
+
+;; (select clause ...) of (tower threads): see lib/threads.scm, whose `%select' does
+;; the work. The names of the clauses are recognized by their spelling: they mean
+;; nothing elsewhere, and a program may well have a variable `timeout'.
+(define-r7rs-macro 'select
+  (lambda (x env)
+    (let ((chosen (base 'chosen)) (operations '()) (limit #f) (else? #f))
+      (define (operation! channel value)
+        (set! operations (cons (list (base 'cons) channel value) operations))
+        (- (length operations) 1))
+      (define (is? c name n)            ; ((name x ...) e ...) with n elements in the first list
+        (and (list? (car c)) (= (length (car c)) n) (identifier? (caar c)) (eq? (identifier-symbol (caar c)) name)))
+      ;; -> clause of `cond'
+      (define (clause c)
+        (define (when-chosen tag bindings)
+          (list (list (base 'eq?) (list (base 'car) chosen) (list (base 'quote) tag))
+                (cons (base 'let) (cons bindings (if (null? (cdr c)) (list (list (base 'if) #f #f)) (cdr c))))))
+        (check-length c 1)
+        (cond ((is? c 'receive 3)
+               (when-chosen (operation! (caddr (car c)) #f) (list (list (cadr (car c)) (list (base 'cdr) chosen)))))
+              ((is? c 'send 3)
+               (when-chosen (operation! (cadr (car c)) (list (base 'list) (caddr (car c)))) '()))
+              ((and (is? c 'timeout 2) (not limit)) (set! limit (cadr (car c))) (when-chosen 'timeout '()))
+              ((and (identifier? (car c)) (eq? (identifier-symbol (car c)) 'else)) (set! else? #t) (when-chosen 'else '()))
+              (else (check-form #f c))))
+      (check-length x 2)
+      (let ((clauses (map clause (cdr x))))
+        (list (base 'let)
+              (list (list chosen (list (base '%select) (cons (base 'vector) (reverse operations))
+                                       (if limit (list (base 'inexact) limit) #f) else?)))
+              (cons (base 'cond) clauses))))))
 
 ;; Choose the first clause that accepts the number of arguments.
 (define-r7rs-macro 'case-lambda
@@ -880,4 +911,4 @@
 (for-each (lambda (l)
             (table-set! library-exports (car l)
                         (map (lambda (name) (cons name (lookup name base-module))) (cdr l))))
-          r7rs-libraries)
+          (built-in-libraries))

@@ -62,8 +62,47 @@ seen: so they always terminate, and small data costs nothing extra.
 which is the same front end followed by the core's evaluator. Errors in syntax are
 then ordinary error objects.
 
+**Threads.** The library `(tower threads)` gives programs the threads of the core: see
+below. All else in the run-time library is made for several threads: output of one
+call to `write` stays together, and `eval` expands for one thread at a time.
+
 **Constants** containing strings, large numbers or cycles are made when the program
 starts; others are static data.
+
+## (tower threads)
+
+Threads are cheap and run on all cores ([RUNTIME.md](RUNTIME.md)). The names are those of the
+core's library, described in [LIBRARY.md](LIBRARY.md). A program has to import them, also if
+it imports nothing else.
+
+    (import (scheme base) (scheme write) (tower threads))
+
+    (spawn thunk [name])  (thread-join t)  (current-thread)  (thread-yield)  (sleep seconds)
+    (thread? x)  (thread-name t)
+    (future e ...)  (touch t)  (parallel e ...)  (parallel-map f list ...)
+    (new-mutex)  (mutex-lock! m)  (mutex-unlock! m)  (with-mutex m e ...)  (mutex? x)
+    (new-waiting-room)  (wait-in! room m)  (notify-one! room)  (notify-all! room)
+    (new-channel [capacity])  (channel-send! c x)  (channel-receive! c)  (channel-close! c)
+    (channel-for-each f c)  (channel? x)
+    (select ((receive x c) e ...) ((send c x) e ...) ((timeout seconds) e ...) (else e ...))
+
+What is particular to R7RS programs (`lib/r7rs/threads.scm`):
+
+- A thread inherits the parameters of its parent, and with them the current ports, but
+  neither its exception handlers nor its `dynamic-wind`s.
+- An exception that a thread does not handle leaves the `dynamic-wind`s the thread is in, is
+  reported on its `current-error-port`, and ends it. `thread-join` raises the same object
+  in the thread that waits.
+- `with-mutex` is a `dynamic-wind`: the mutex is unlocked however the body is left, and
+  locked again if a continuation enters it again.
+- `exit` ends the program from any thread. It runs what that thread's `dynamic-wind`s
+  promised, not those of others.
+- `receive`, `send`, `timeout` and `else` in `select` are recognized by their spelling, so a
+  variable may be called `timeout`. A list of clauses can have one `timeout`.
+- A continuation belongs to the thread that made it. Calling it in another one, that
+  thread goes on with a copy of the first one's work; this is hardly ever useful.
+- Two threads that force the same promise at the same time may both compute it. Pairs,
+  strings and vectors that several threads change need a mutex.
 
 ## Tests
 
@@ -122,8 +161,6 @@ Allowed by the report, but maybe surprising:
 
 ## Not done yet
 
-- Threads, channels and records of the core are not accessible to R7RS programs. A
-  library `(tower threads)` would only need an entry in `src/r7rs-names.scm`.
 - An R7RS mode of `bin/tower` without arguments. A plain loop of `read`, `eval` in
   `(interaction-environment)` and `write` works, as an R7RS program of ten lines. Levels on
   error, frames and `,compile` are in `src/repl.scm`, which calls the core's reader,

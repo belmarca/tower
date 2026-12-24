@@ -9,6 +9,9 @@
 (include "../../src/r7rs-syntax.scm")
 (include "../../src/r7rs.scm")
 
+;; The expander has global variables: it serves one thread at a time.
+(define %expander (new-mutex))
+
 (set! instance "eval:")
 (define %environments 0)
 
@@ -16,7 +19,7 @@
 (define (r7:environment . sets)
   (set! %environments (+ %environments 1))
   (let ((module (new-module (string-append "environment" (number->string %environments) ":") #f)))
-    (import! sets module)
+    (%call-with-mutex %expander (lambda () (import! sets module)))
     module))
 
 (define %interaction-environment #f)
@@ -37,9 +40,11 @@
         (set-symbol-value! (cadr item) (eval-core (caddr item)))
         (eval-core item)))
   (check-arg module? environment 'eval)
-  (let* ((items (expand-program (list x) environment)) (libraries (reverse library-items)))
-    (set! library-items '())
-    (for-each run libraries)
+  (let ((items (%call-with-mutex %expander
+                 (lambda ()
+                   (let* ((items (expand-program (list x) environment)) (libraries (reverse library-items)))
+                     (set! library-items '())
+                     (append libraries items))))))
     (fold-left (lambda (result item) (run item)) (void) items)))
 
 (define (r7:load path . environment)

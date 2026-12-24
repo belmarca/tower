@@ -100,13 +100,15 @@
   (show-frames (filter (lambda (f) (not (%frame-from? f '("lib/control.scm")))) (call/cc error-frames)) stderr)
   (%exit 70))
 
-(define (r7:report x)
-  (write-string "error: " stderr)
-  (cond ((condition? x)
-         (%write-datum (r7:error-object-message x) stderr #f)
-         (for-each (lambda (i) (write-char #\space stderr) (%write-datum i stderr #t)) (condition-irritants x)))
-        (else (write-string "uncaught exception: " stderr) (%write-datum x stderr #t)))
-  (newline stderr))
+(define (r7:report x) (write-string (string-append "error: " (%exception->string x) "\n") stderr))
+
+(define (%exception->string x)          ; of the core
+  (let ((port (open-output-string)))
+    (cond ((condition? x)
+           (%write-datum (r7:error-object-message x) port #f)
+           (for-each (lambda (i) (write-char #\space port) (%write-datum i port #t)) (condition-irritants x)))
+          (else (write-string "uncaught exception: " port) (%write-datum x port #t)))
+    (get-output-string port)))
 
 ;;; ---------------------------------------------------------------- Parameters
 
@@ -123,12 +125,16 @@
 
 ;;; ---------------------------------------------------------------- Promises
 
-;; The content of a promise is a pair (done? . value or thunk), which promises
-;; that depend on each other come to share, as in the report.
-(define-record promise content)
+;; A promise has a box, which promises that depend on each other come to share, as
+;; in the report. In the box is a pair (done? . value or thunk), never changed but
+;; replaced, in one step: so several threads can force the same promise. If they
+;; do so at the same time, each may compute the value; the first one counts.
+(define-record promise box)
+(define-record promise-box state)
 
-(define (%delay-force thunk) (make-promise (cons #f thunk)))
-(define (%eager value) (make-promise (cons #t value)))
+(define (%new-promise done? x) (make-promise (make-promise-box (cons done? x))))
+(define (%delay-force thunk) (%new-promise #f thunk))
+(define (%eager value) (%new-promise #t value))
 (define (r7:make-promise x) (if (promise? x) x (%eager x)))
 (define (r7:promise? x) (promise? x))
 
@@ -136,12 +142,11 @@
   (if (not (promise? p))
       p
       (let loop ()
-        (let ((content (promise-content p)))
-          (if (car content)
-              (cdr content)
-              (let ((next ((cdr content))) (content (promise-content p)))
-                (when (not (car content)) ; the thunk may have forced p itself
-                  (set-car! content (car (promise-content next)))
-                  (set-cdr! content (cdr (promise-content next)))
-                  (set-promise-content! next content))
+        (let ((state (promise-box-state (promise-box p))))
+          (if (car state)
+              (cdr state)
+              (let ((next ((cdr state))) (box (promise-box p)))
+                ;; Unless the thunk has forced p itself, or another thread has:
+                (if (%record-cas! box 1 state (promise-box-state (promise-box next)))
+                    (set-promise-box! next box))
                 (loop)))))))
