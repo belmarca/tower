@@ -6,8 +6,8 @@ readable C, built from nothing but a C compiler.
     $ make -j8                    # 2300 lines of C interpret the compiler, which compiles itself
     $ bin/tower                   # read, evaluate, print
     $ bin/tower run prog.scm      # compile and run, at once
-    $ bin/tower prog.scm -o prog  # a native program
-    $ bin/tower -s prog.scm -o prog      # the same, compiling only what has changed
+    $ bin/tower prog.scm -o prog  # a native program, compiling only what has changed
+    $ bin/tower --whole prog.scm -o prog     # all at once: slower to build, but smaller (fib: 0.55 MB, not 2.0)
     $ make -j6 check              # all tests
 
 New here? Take the [tour](docs/TUTORIAL.md), twenty minutes.

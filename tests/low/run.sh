@@ -45,8 +45,8 @@ echo "low: example done"
 export TOWER_CACHE="$tmp/cache"
 mkdir "$TOWER_CACHE"
 main="$here/modules/main.scm"
-{ JOBS=2 OPT=-O0 timeout 300 "$root/bin/tower" "$main" -o "$tmp/whole" && "$tmp/whole" &&
-  JOBS=2 OPT=-O0 timeout 600 "$root/bin/tower" -s "$main" -o "$tmp/separate" 2>"$tmp/errors" && "$tmp/separate" &&
+{ JOBS=2 OPT=-O0 timeout 300 "$root/bin/tower" --whole "$main" -o "$tmp/whole" && "$tmp/whole" &&
+  JOBS=2 OPT=-O0 timeout 600 "$root/bin/tower" "$main" -o "$tmp/separate" 2>"$tmp/errors" && "$tmp/separate" &&
   timeout 120 "$root/bin/tower" run "$main"; } >"$tmp/out" 2>&1 || fail "modules"
 expect modules.expected
 echo "low: modules done"

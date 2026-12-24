@@ -55,7 +55,7 @@
 ;; Modules are loaded only once, unless they have changed: ((path . hash of the interface file) ...)
 (define loaded-units '())
 (define (unit-version u) (cons (unit-path u) (table-ref interfaces-read (module-file (unit-path u) ".interface") #f)))
-(define interfaces-read (make-table))    ; file -> hash of its text as we have read it; it may have changed since
+(define interfaces-read (make-table))    ; file -> hash of what it says, without the sources, as we have read it
 (define program-units '())               ; names of those that are part of the program, for the debugger
 (define (units-to-load units)
   (filter (lambda (u) (not (or (memq (unit-name u) program-units) (member (unit-version u) loaded-units)))) units))
@@ -131,11 +131,12 @@
   (let ((file (module-file path extension)))
     (and (file-exists? file)
          (let* ((text (read-file file)) (end (or (string-index text #\newline) 0)) (made (read-from-string (substring text 0 end))))
-           (table-set! interfaces-read file (content-hash text))
            (and (pair? made) (list? (car made)) (= (length (car made)) 5)      ; undamaged
                 (equal? (car made) (made-from (list-ref (car made) 3) (if object (hash-of (module-file path object)) (last (car made)))))
                 (every same? (list-ref (car made) 3))
-                (substring text (+ end 1) (string-length text)))))))
+                (let ((rest (substring text (+ end 1) (string-length text))))
+                  (table-set! interfaces-read file (content-hash (string-append (number->string (last (car made))) " " rest)))
+                  rest))))))
 
 ;; tower-compiler --module path other ...: compile it; the others are the modules waiting
 ;; for this one.

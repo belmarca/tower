@@ -127,7 +127,7 @@ class Fuzzer:
 
     def compile(self, source, binary, mode):
         env = {**os.environ, 'CFLAGS': MODES[mode], 'OPT': '-O1' if mode in ('plain', 'asan') else '-O0', 'JOBS': '1'}
-        options = ['-s'] if mode == 'separate' else []
+        options = [] if mode == 'separate' else ['--whole']
         status, out, err = run([ROOT + '/bin/tower', *options, source, '-o', binary], 900, COMPILER_MEMORY, env=env)
         errors = [l for l in (out + err).decode('utf-8', 'replace').split('\n') if not l.startswith('warning: ')]
         if isinstance(status, str):

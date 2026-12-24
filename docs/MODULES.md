@@ -10,9 +10,9 @@ A module is a file that says what it exports. Another file uses it:
     (define-macro (with-square s . body)
       `(let ((it (make-square ,s))) ,@body))
 
-    $ tower main.scm -o main        # the whole program at once, as ever: the fastest code
-    $ tower -s main.scm -o main     # each module by itself, and the library only once: the fastest build
-    $ tower run main.scm            # the same modules, loaded into a process that has the library
+    $ tower main.scm -o main            # each module by itself, if it has changed; the library only once
+    $ tower run main.scm                # the same modules, loaded into a process that has the library
+    $ tower --whole main.scm -o main    # the whole program at once: a smaller executable, but a slow build
 
 ## The language
 
@@ -56,8 +56,12 @@ names of C: do not define a C function `helper` in two modules.
 
 The program means the same in all three modes, but for this, and for one thing: a program that assigns a variable of
 the *library*, like `(set! condition->string ...)`, changes what the library itself calls, and what other modules call, only
-if all is compiled together. The compiler warns. (`%uncaught`, which is there to be replaced, always works. `tower
+if all is compiled together (`tower --whole`). The compiler warns. (`%uncaught`, which is there to be replaced, always works. `tower
 debug` can trace and stop in all procedures: there, all calls look at the variable.)
+
+A main program with `(hide-program)` at the start of a line is always compiled as a whole. The form says which variables code that
+the program evaluates may see: those before it, but not those after it. When modules are linked, all of them can be found by name.
+A program that must be whole for another reason can use the form for that.
 
 ## What is recorded
 
@@ -68,7 +72,7 @@ For `shapes.scm` the compiler writes, in the directory `.tower` next to it:
     shapes.interface   what other modules need to know
 
 For the main program, `main.scm`, there are three files `main.run*` from `tower run`, the last of them the shared object with all
-modules in it, and three files `main.main*` from `tower -s`. So a program that has not changed starts without compiling anything,
+modules in it, and three files `main.main*` from `tower main.scm`. So a program that has not changed starts without compiling anything,
 not even the library's macros are read. (Always compiled again are main programs with host code or C options of
 their own, those with warnings, so that you see them again, and R7RS programs.)
 

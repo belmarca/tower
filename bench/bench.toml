@@ -36,11 +36,20 @@ build = ["gcc -std=c11 -O0 -ffp-contract=off -o {out} {src} -lm"]
 run = "{out}"
 artifact = "{out}"
 
+# From nothing: without the file that says that it is compiled already. The library is compiled once.
 [implementations.tower-c]
 label = "Tower (C)"
 language = "scm"
 requires = ["{root}/build/tower-compiler", "gcc"]
-build = ["{root}/bin/tower {src} -o {out}"]
+build = ["rm -f {bench}/.tower/{name}.main", "{root}/bin/tower {src} -o {out}"]
+run = "{out}"
+artifact = "{out}"
+
+[implementations.tower-whole]
+label = "Tower, --whole"
+language = "scm"
+requires = ["{root}/build/tower-compiler", "gcc"]
+build = ["{root}/bin/tower --whole {src} -o {out}"]
 run = "{out}"
 artifact = "{out}"
 

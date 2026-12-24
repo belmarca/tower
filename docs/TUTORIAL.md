@@ -458,6 +458,7 @@ program that needs nothing of all this, not even a library of ours:
 ```sh
 $ sed -i 's/(> a b)/(> (cdr a) (cdr b))/' words.scm
 $ tower words.scm -o words
+...
 $ ./words input
 5 words, the longest is bird
 most frequent: the
@@ -561,13 +562,16 @@ $ ls .tower/stack*
 
 `stack.scm` was compiled by itself: next time, only what has changed is compiled again. (The main program is
 kept there, too. The directory can be deleted at any time.) The interface is
-text, and contains what other modules may inline. `tower -s` makes an executable from the same objects, which takes
-a fraction of the time. Without `-s`, `tower` compiles the whole program at once, for the fastest code. (The very
-first `-s` also compiles the library.)
+text, and contains what other modules may inline. An executable is made from the same objects, and from the library,
+which is compiled only once. All of the library is in it, 2 MB. `tower --whole` compiles the
+program and what it needs of the library at once: that takes many times as long, and gives an executable of
+0.5 MB, as fast as the other.
 
 ```sh
-$ tower -s rpn.scm -o rpn
-...
+$ tower rpn.scm -o rpn
+$ ./rpn 1 2 -
+-1
+$ tower --whole rpn.scm -o rpn
 $ ./rpn 1 2 -
 -1
 ```

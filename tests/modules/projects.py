@@ -105,6 +105,9 @@ class Text:
                     raise Clash
                 seen.update({n: exported[n] for n in wanted})
                 lines.append(f'(use "{path}" {" ".join(wanted)})')
+        for d in self.own(i):                   # the macro would win, against `define', too
+            if d['spec'][0] != 'macro' and any(n in seen and self.defs[seen[n]]['spec'][0] == 'macro' for n in self.names(d['id'])):
+                raise Clash
         return lines, seen
 
     def own(self, i):
@@ -634,7 +637,7 @@ class Tester:
         if self.outcome(self.program(new)) != separate:
             raise Wrong('another result from nothing', where)
         if self.options.whole:
-            whole = self.tower(new, 'main.scm', '-o', 'whole', *options, OPT='-O0')
+            whole = self.tower(new, '--whole', 'main.scm', '-o', 'whole', *options, OPT='-O0')
             self.count('whole programs')
             got = self.outcome(self.program(new, 'whole')) if whole[0] == 0 else f'status {whole[0]}\n' + whole[2].decode('utf-8', 'replace')[-1500:]
             if got != separate:
