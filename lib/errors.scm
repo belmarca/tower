@@ -42,7 +42,7 @@
   (define (signal message . irritants) (raise (make-condition op message irritants)))
   (case op
     ((overflow) (if b (signal "fixnum overflow:" a b) (signal "fixnum overflow:" a)))      ; or (- a)
-    ((unbound) (signal "unbound variable:" a))
+    ((unbound) (signal "unbound variable:" (%without-prefix a)))
     ((memory) (if a (signal "out of memory: no room for an object of so many MB:" a) (signal "out of memory")))
     ((call) (signal "not a procedure:" a))
     ((deadlock)
@@ -62,6 +62,12 @@
                    (else #f)))
            (signal message a b)
            (signal message a))))))
+
+;; Global variables of a program may have a prefix that keeps them apart from the library's.
+(define %hidden-prefixes '("run:"))      ; see src/modules.scm; and lib/r7rs/control.scm
+(define (%without-prefix name)
+  (let* ((s (symbol-name name)) (prefix (find (lambda (p) (string-prefix? p s)) %hidden-prefixes)))
+    (if prefix (string->symbol (substring s (string-length prefix) (string-length s))) name)))
 
 (define (%number? x) (or (fixnum? x) (flonum? x)))
 

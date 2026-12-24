@@ -94,14 +94,17 @@
               body)))
         (lambda () result))))))
 
+(set! %hidden-prefixes '("main:"))       ; for the names of variables: see src/r7rs-compile.scm
+
 ;; What happens to an exception that nobody handles.
 (define (r7:uncaught x)
   (set! %uncaught (lambda (x) (%exit 70)))    ; if reporting fails too
   (flush-output stdout)
   (r7:report x)
-  (show-frames (filter (lambda (f) (not (%frame-from? f '("lib/control.scm")))) (call/cc error-frames)) stderr)
+  (show-frames (%whole-stack x (%without-control (call/cc error-frames))) stderr)
   (%exit 70))
 
+(define (%without-control frames) (filter (lambda (f) (not (%frame-from? f '("lib/control.scm")))) frames))
 (define (r7:report x) (write-string (string-append "error: " (%exception->string x) "\n") stderr))
 
 (define (%exception->string x)          ; of the core

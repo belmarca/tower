@@ -453,7 +453,7 @@
                        ;; %trap does not return: whatever comes next is unreachable.
                        (lambda (atoms) (call (list 'known (global-name g)) atoms (if (eq? (global-name g) '%trap) return-k k))))))
                  (begin
-                   (warn-arguments (global-name g))
+                   (warn-arguments (global-name g) (fn-source current-fn))
                    (lower-atoms args (lambda (atoms) (call (list 'proc (global-name g)) atoms k)))))))
           ((and g (runtime-procedure? (global-name g)) (= (length args) (cadr (assq (global-name g) runtime-procedures))))
            (lower-atoms args (lambda (atoms) (call (list 'known (global-name g)) atoms k))))
@@ -483,8 +483,12 @@
 ;; Library variables are initialized before anything can use them.
 (define bound-globals (make-table))
 
-(define (warn-arguments name) (if (not (warned? name)) (warn "wrong number of arguments in call to" name)))
-(define (warn message what)
+;; source: of the procedure in which the call is.
+(define (warn-arguments name source)
+  (if (not (warned? name))
+      (warn (and (pair? source) (car source)) "in the procedure that starts here, wrong number of arguments in call to" (%without-prefix name))))
+(define (warn where message what)        ; where: "file:line" or #f
+  (if where (write-string (string-append where ": ") stderr))
   (write-string "warning: " stderr) (write-string message stderr)
   (write-string " " stderr) (write what stderr) (newline stderr))
 

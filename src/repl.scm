@@ -85,8 +85,8 @@
       ((trace) (let ((names (map procedure-meant (arguments))))
                  (note-direct-calls names)
                  (for-each-possible trace names)
-                 (print "traced: " (map without-run (trace)))))
-      ((untrace) (print "traced: " (map without-run (apply untrace (map procedure-meant (arguments))))))
+                 (print "traced: " (map %without-prefix (trace)))))
+      ((untrace) (print "traced: " (map %without-prefix (apply untrace (map procedure-meant (arguments))))))
       ((load) (load-file (argument)))
       ((compile) (compile-definitions-here!))
       ((ir) (show-ir (argument)))
@@ -337,7 +337,7 @@
                 (if (and (primitive name) (not (table-ref user-globals name #f)))
                     (print "note: " name " is a primitive; only its use as a value is seen, not (" name " ...)"))
                 (if (and (not open-calls?) (or (and d (caddr d)) (module-of name)))
-                    (print "note: " (without-run name) " is compiled; calls from procedures compiled with it are not seen"))))
+                    (print "note: " (%without-prefix name) " is compiled; calls from procedures compiled with it are not seen"))))
             names))
 
 ;; Host code (see host.scm) is always compiled. To the evaluator, a call of a host

@@ -1,36 +1,36 @@
 error: uncaught exception: (enough waiting)
-  0 in main:wait (tests/debug/r7rs-debug.scm:14): limit = 1000000000000
+  0 in wait (tests/debug/r7rs-debug.scm:14): limit = 1000000000000
   1 in %main
-1>   0 in main:wait (tests/debug/r7rs-debug.scm:14): limit = 1000000000000
+1>   0 in wait (tests/debug/r7rs-debug.scm:14): limit = 1000000000000
 1> #t
 1> 1> 1000000000001
 start
-(main:report #<row name: "a" numbers: ...>)
+(report #<row name: "a" numbers: ...>)
 a: 3/2
 = #<void>
-(main:report #<row name: "b" numbers: ...>)
-b: error: +: bad argument: "five" 6
+(report #<row name: "b" numbers: ...>)
+b: error: +: not both numbers: "five" 6
   0 in %arithmetic (lib/numbers.scm:N)
-  1 in main:sum (tests/debug/r7rs-debug.scm:6): _ = 6, operand = "five"
-  2 in main:sum (tests/debug/r7rs-debug.scm:6): operand = 1
-  3 in main:report (tests/debug/r7rs-debug.scm:7)
+  1 in sum (tests/debug/r7rs-debug.scm:6): _ = 6, operand = "five"
+  2 in sum (tests/debug/r7rs-debug.scm:6): operand = 1
+  3 in report (tests/debug/r7rs-debug.scm:7)
   4 in for-each (lib/base.scm:N): f = #<procedure lambda tests/debug/r7rs-debug.scm:22>, l = (#<row name: "b" numbers: ...> #<row name: "c" numbers: ()>)
   5 in %main
-1>   1 in main:sum (tests/debug/r7rs-debug.scm:6): _ = 6, operand = "five"
+1>   1 in sum (tests/debug/r7rs-debug.scm:6): _ = 6, operand = "five"
 1> ("it is" "five")
 1> 6"five"1> ("b" "a")
 1> 1> #t
 1> 1> 3
-1> (main:report #<row name: "d" numbers: ...>)
+1> (report #<row name: "d" numbers: ...>)
 d: 2
 = #<void>
 1> error: length: bad argument: 1
   0 in length (lib/base.scm:N)
-  1 in main:sum (typed:11): l = 1
+  1 in sum (typed:11): l = 1
 2> 1>   0 in %arithmetic (lib/numbers.scm:N)
-  1 in main:sum (tests/debug/r7rs-debug.scm:6): _ = 6, operand = "five"
-  2 in main:sum (tests/debug/r7rs-debug.scm:6): operand = 1
-  3 in main:report (tests/debug/r7rs-debug.scm:7)
+  1 in sum (tests/debug/r7rs-debug.scm:6): _ = 6, operand = "five"
+  2 in sum (tests/debug/r7rs-debug.scm:6): operand = 1
+  3 in report (tests/debug/r7rs-debug.scm:7)
   4 in for-each (lib/base.scm:N): f = #<procedure lambda tests/debug/r7rs-debug.scm:22>, l = (#<row name: "b" numbers: ...> #<row name: "c" numbers: ()>)
   5 in %main
 1> status 70

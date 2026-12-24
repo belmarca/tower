@@ -20,6 +20,14 @@ Expressions can use the variables of the selected frame; `,f 2` selects another 
 makes the call to `error` return `x`, and the program goes on. Evaluated procedures have all of their
 variables; compiled ones those that are still needed after the call.
 
+`_ = 5` is a value that has no name in the program: the result of an inner expression, say, that waits for
+the others. Large things of the library have a short form, here and where the REPL prints a result:
+`#<table 5 entries>`, `#<mutex held by ann>`, `#<output-port stdout>`; and `"abc\0..."` ends with many zeros. `,d x` shows
+all the fields of a record, and `write` and `print` do in programs.
+
+A mistake in what you type, such as `(if)`, is only a message: nothing has run, so there is no new level.
+Control-C stops what is running; at the prompt, it drops the line that you have begun.
+
 Tail calls are proper, so procedures that made one are gone. There is one exception, which takes no space: the
 last evaluated procedure that called a compiled one in tail position is shown.
 

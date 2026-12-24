@@ -10,7 +10,7 @@
 1> [3] error: car: not a pair: 3
 2> 1> error: "ended by the user"
   0 in thread-join (lib/threads.scm:N): saved = ()
-  1 in %map1 (lib/macros.scm:N): l = (#<thread, ended by an error>)
+  1 in %map1 (lib/macros.scm:N): l = (#<thread 3>)
   2 in texts (tests/debug/threads.scm:4)
   3 in %main: _ = "101", _ = "7"
 1> exit status 70

@@ -69,16 +69,16 @@
     t))
 
 (define (%report-thread-error t c)
-  (%report-error (string-append "error in thread" (if (thread-name t) (string-append " " (%name->string (thread-name t))) "") ": ")
-                 c (%without-threads (call/cc error-frames))))
+  (%report-error (%failure-title t) c (%without-threads (call/cc error-frames))))
+(define (%failure-title t)
+  (string-append "error in thread" (if (thread-name t) (string-append " " (%name->string (thread-name t))) "") ": "))
 
 ;; A thread for somebody who will join it: an error is reported, or handled, only there. We keep a
 ;; procedure that returns the frames of the stack that failed, for %whole-stack.
-(define (%spawn-helper thunk)
-  (%spawn thunk '() (lambda () #f)
-          (lambda (t c)
-            (let ((inner (%origin c)))
-              (call/cc (lambda (k) (set-thread-resume! t (lambda () (append (inner) (%without-threads (error-frames k)))))))))))
+(define (%spawn-helper thunk) (%spawn thunk '() (lambda () #f) %keep-failure))
+(define (%keep-failure t c)
+  (let ((inner (%origin c)))
+    (call/cc (lambda (k) (set-thread-resume! t (lambda () (append (inner) (%without-threads (error-frames k)))))))))
 ;; If c came out of such a thread, by `thread-join': that procedure.
 (define (%origin c)
   (let ((t (%dynamic-ref 'failed-thread #f)))

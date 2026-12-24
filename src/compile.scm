@@ -234,17 +234,17 @@
   (list-tail-from-end (optimize library program '()) (length program)))
 (define (list-tail-from-end l n) (list-tail l (- (length l) n)))
 
-(define (check-calls x)                  ; of procedures that are not ours; `lower-call' looks at the others
+(define (check-calls x source)           ; of procedures that are not ours; `lower-call' looks at the others
   (match x
     (('call ('global name) . args)
      (when (and (table-ref bound-globals name #f) (global-procedure? (global-info name))))
      (let ((f (global-value (global-info name))))
-       (if (not (argument-count-ok? args (caddr f) (list-ref f 3))) (warn-arguments name))))
+       (if (not (argument-count-ok? args (caddr f) (list-ref f 3))) (warn-arguments name source))))
     (_ #f))
-  (for-each-core check-calls x))
+  (let ((source (if (lambda-form? x) (list-ref x 5) source))) (for-each-core (lambda (x) (check-calls x source)) x)))
 
 (define (lower-module library items)
-  (for-each check-calls items)
+  (for-each (lambda (i) (check-calls i #f)) items)
   ;; Except for %trap, which every target provides: `lower-call' knows that it does not return.
   (for-each (lambda (n) (if (not (eq? n '%trap)) (set-global-defs! (global-info n) 0))) (defined-names library))
   (let ((procs (lower-program items)))

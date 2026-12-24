@@ -146,10 +146,10 @@
 ;; run time, unless it is defined in the meantime (by a later `eval`).
 (define (unbound-global x env)
   (let ((module (let loop ((env env)) (if (scope? env) (loop (scope-parent env)) env))))
-    (warn-unbound (identifier-symbol x))
+    (warn-unbound (identifier-symbol x) (position-of '()))
     (module-global (identifier-symbol x) module)))
 
-(define (warn-unbound symbol) (void))    ; the compiler says something (src/r7rs-compile.scm)
+(define (warn-unbound symbol where) (void))    ; the compiler says something (src/r7rs-compile.scm)
 
 (define (module-global symbol module)
   (string->symbol (string-append (module-name module) (symbol-name symbol))))
@@ -416,7 +416,7 @@
 (define (expand-value v x env)
   (let ((e (within x (lambda () (expand-r7rs x env)))))
     (if (and v (pair? e) (eq? (car e) 'lambda) (not (cadr e)))
-        (cons 'lambda (cons (if (var? v) (var-name v) v) (cddr e)))
+        (cons 'lambda (cons (if (var? v) (var-name v) (%without-prefix v)) (cddr e)))
         e)))
 
 ;; ---- The forms -------------------------------------------------------------------------------

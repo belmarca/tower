@@ -227,8 +227,6 @@
 (define (define-here! names)
   (for-each (lambda (n) (if (eq? (global-of n) n) (table-delete! imports n) (table-set! imports n (global-of n)))) names))
 (define (meaning name) (table-ref imports name name))
-(define (without-run name)               ; for messages
-  (let ((s (symbol->string name))) (if (string-prefix? "run:" s) (string->symbol (substring s 4 (string-length s))) name)))
 
 (define (resolve-names items names defined where)      ; where: for error messages
   (let ((items (replace-globals items names)) (units (used-units)))

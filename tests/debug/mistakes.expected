@@ -20,7 +20,7 @@ error: car: not a pair: ()
 > (lambda (a b) (list a b))
 > "a line for it"
 > ("another" 5)
-> > > (#<table 1 entry> #<output-port stdout> #<input-port stdin> #<output-port, string of 0 bytes> #<mutex, free> #<channel, 0 waiting> #<waiting-room>)
+> > > (#<table 1 entry> #<output-port stdout> #<input-port stdin> #<output-port, string of 0 bytes> #<mutex, free> #<channel with 0 items> #<waiting-room>)
 > record hash-table
   entries = #(a 1 #f #f #f #f #f #f)
   index = #(-1 -1 -1 -1 -1 -1 0 -1)

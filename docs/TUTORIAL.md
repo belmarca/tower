@@ -348,10 +348,10 @@ an error too, where the main thread waits; and one sees who waits for whom, with
         (bob (spawn (lambda () (take-both right left)) 'bob)))
     (thread-join ann))
 thread ann waits for a mutex held by thread bob:
-  0 in mutex-lock! (lib/threads.scm:...): m = #<mutex state: (#<thread bob> () #<thread ann>)>
+  0 in mutex-lock! (lib/threads.scm:...): m = #<mutex held by bob>
 ...
 thread bob waits for a mutex held by thread ann:
-  0 in mutex-lock! (lib/threads.scm:...): m = #<mutex state: (#<thread ann> () #<thread bob>)>
+  0 in mutex-lock! (lib/threads.scm:...): m = #<mutex held by ann>
 ...
 error: deadlock: all threads are waiting for each other
 ...
@@ -430,13 +430,12 @@ error: >: not both numbers: ("cat" . 1) ("the" . 3)
   0 in lambda (words.scm:14)
   1 in %merge! (lib/base.scm:...): a = (("the" . 3)), b = (("cat" . 1)), less? = #<procedure lambda words.scm:14>, head = (0), tail = (0)
   2 in take (lib/base.scm:...): rest = (("and" . 2) ("dog" . 1) ("bird" . 1)), n = 5, half = 2
-  3 in report (words.scm:12): _ = #<procedure print lib/output.scm:...>
+  3 in report (words.scm:12)
   4 in %main
 ```
 
 The backtrace is that of optimized machine code: some procedures are inlined, and have
-no frame, and only variables that are still needed are there. `_` is a value that has no name in the program:
-here the procedure `print`, which waits for its arguments. `tower debug` starts the REPL instead of ending. It is the one of section 1, so the
+no frame, and only variables that are still needed are there. `tower debug` starts the REPL instead of ending. It is the one of section 1, so the
 variables of the program can be used:
 
 ```repl tower debug words.scm input
@@ -445,7 +444,7 @@ error: >: not both numbers: ("cat" . 1) ("the" . 3)
   0 in lambda (words.scm:14)
   1 in %merge! (lib/base.scm:...): a = (("the" . 3)), b = (("cat" . 1)), less? = #<procedure lambda words.scm:14>, head = (0), tail = (0)
   2 in take (lib/base.scm:...): rest = (("and" . 2) ("dog" . 1) ("bird" . 1)), n = 5, half = 2
-  3 in report (words.scm:12): _ = #<procedure print lib/output.scm:...>
+  3 in report (words.scm:12)
   4 in %main
 1> ,q
 ```
@@ -473,7 +472,7 @@ stopped at words.scm:9: (car words)
   0 in longest (words.scm:8): words = ("the" "cat" "and" "dog" "bird")
 1> ,b
   0 in longest (words.scm:8): words = ("the" "cat" "and" "dog" "bird")
-  1 in report (words.scm:12): _ = #<hash-table entries: #("the" 3 "cat" 1 "and" 2 "dog" 1 ...., _ = 5, _ = #<procedure print lib/output.scm:...>
+  1 in report (words.scm:12): _ = #<table 5 entries>, _ = 5
   2 in %main
 1> words
 ("the" "cat" "and" "dog" "bird")
@@ -627,9 +626,9 @@ Type ,help for help.
 > (mean)
 error: /: division by zero: 0 0
   0 in %ratio (lib/numbers.scm:...)
-  1 in main:mean (typed:...): l = (), operand = 0
+  1 in mean (typed:...): l = (), operand = 0
 1> ,f 1
-  1 in main:mean (typed:...): l = (), operand = 0
+  1 in mean (typed:...): l = (), operand = 0
 1> l
 ()
 1> ,q

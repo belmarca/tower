@@ -285,30 +285,32 @@
            (%put-byte 62 port))
           (else (%put-string "#<record>" port)))))
 
-;; With a limit, output is for a person who wants to know which one it is: things
-;; that have a name are shown by name, and those of the library by what matters about them.
+;; With a limit, output is for a person who wants to know which one it is.
 (define (%print-record x port depth length)
-  (let* ((people? (< depth 1000000)) (name (if people? (%record-name x) #f)) (short (if (and people? (not name)) (%short-form x) #f)))
-    (cond (name
-           (%put-string "#<" port)
-           (%print (%record-ref (%record-ref x 0) 1) port #f depth length)
-           (%put-byte 32 port)
-           (%print name port #f depth length)
-           (%put-byte 62 port))
-          (short (%put-string "#<" port) (%put-string short port) (%put-byte 62 port))
-          (else (%print-whole-record x port depth length)))))
+  (let ((short (if (< depth 1000000) (%short-form x) #f)))
+    (if short
+        (begin (%put-string "#<" port) (%put-string short port) (%put-byte 62 port))
+        (%print-whole-record x port depth length))))
 
-;; `describe' shows all the fields.
+;; Things that have a name are shown by name, and those of the library by what matters about
+;; them; #f for others. (`describe' shows all the fields.)
 (define (%short-form x)
+  (cond ((%record-name x)
+         => (lambda (name)
+              (string-append (symbol-name (%record-ref (%record-ref x 0) 1)) " " (if (symbol? name) (symbol-name name) name))))
+        (else (%library-form x))))
+(define (%library-form x)
   (cond ((hash-table? x)
          (let ((n (hash-table-count x))) (string-append "table " (number->string n) (if (= n 1) " entry" " entries"))))
+        ((input-port? x) (string-append "input-port " (input-port-name x)))
         ((output-port? x)
          (cond ((eq? x stdout) "output-port stdout")
                ((eq? x stderr) "output-port stderr")
                ((output-port-fd x) (string-append "output-port, file descriptor " (number->string (output-port-fd x))))
                (else (string-append "output-port, string of " (number->string (output-port-fill x)) " bytes"))))
         ((thread? x)
-         (cond ((not (eq? (thread-waiting x) #t)) "thread")
+         (cond ((thread-name x) (string-append "thread " (%name->string (thread-name x))))
+               ((not (eq? (thread-waiting x) #t)) "thread")
                ((thread-ok? x) "thread, has ended")
                (else "thread, ended by an error")))
         ((mutex? x)
