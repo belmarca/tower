@@ -45,7 +45,7 @@
   (let ((r7rs (r7rs-library-file "all.scm")))
     (append (separate-names core r7rs) r7rs)))
 
-(define (note-program! module) (void))   ; for the debugger: its top level, all expanded
+(define (note-program! module items) (void))         ; for the debugger: its top level, and all core forms
 
 ;; For `tower run': we have the library already, see src/run.scm. Errors go where they
 ;; go in this process: to the report, or to the debugger.
@@ -96,7 +96,7 @@
           (import! (map car r7rs-libraries) main))
       (let* ((items (expand-program forms main))
              (eval-items (if (and with-eval? (uses-eval? items)) (r7rs-library-file "eval.scm") '())))
-        (note-program! main)
+        (note-program! main (append library-items items))
         (f library
            (reverse literal-items)
            (append eval-items (reverse library-items) items)

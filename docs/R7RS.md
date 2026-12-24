@@ -141,14 +141,19 @@ file with `tower debug`, and more can be imported at any time.
 
     1> error: +: bad argument: "five" 6
       0 in %arithmetic (lib/numbers.scm:156)
-      1 in main:sum (prog.scm:6): v = 6, x = "five"
+      1 in main:sum (prog.scm:6): v = 6, operand = "five"
       2 in main:report (prog.scm:7)
     1> ,f 1
-    1> (list "x is" x)
-    ("x is" "five")
+    1> (list "it is" operand)
+    ("it is" "five")
     1> (import (only (stack) items))
 
-- Expressions see the variables of the selected frame that the compiled code still needs.
+- Expressions see the variables of the selected frame that the compiled code still needs. The
+  value of an inner expression that waits for the others is called `operand`.
+- `,trace` and `,break` take names as the program knows them, also of imported procedures. With `tower debug`
+  they see all calls in the program and its libraries, as do new definitions typed there.
+- The front end does not mark lines: `,break prog.scm:12` is an error, `,next` just goes on, and `,step` goes on to
+  the next call of a procedure of the program or its libraries.
 - Definitions, `import` and `define-library` typed at an error level are global, as at level 0.
 - `,return` lets `raise` and `error` return, which in R7RS they never do by themselves.
 - `,q` leaves the failed computation as an escape does: the third argument of its `dynamic-wind`s is called.

@@ -499,6 +499,7 @@
     (set! declarations (cons segment declarations))
     (set! temporary-counter 0)
     (set! this-info (word-c (image-constant! c-image (vector (host-function-name f) (map car params) '() #f))))
+    (set! blamed this-info)
 
     ;; The call. While it blocks we may not look at our values, so all conversions come first.
     (emit "\n\n/* " (comment-text (host-function-name f) (map car params)) " */\n"

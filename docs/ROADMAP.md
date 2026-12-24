@@ -29,13 +29,15 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Backtraces with variable values, `describe`, source and position of procedures
 - [x] REPL (`bin/tower` alone), nested levels on error, expressions in the context of any
       frame, continue with a replacement value
-- [~] Interpreted procedures whose last operation is a primitive are missing in backtraces (branch introspection)
+- [x] Backtraces show interpreted procedures wherever the error is, with all variables; tail calls stay proper
 - [x] The same for native programs: `tower debug prog.scm` starts the REPL when it fails
 - [x] Interrupt a running program (control-C), look at the variables of the loop it is in, go on
 - [x] A sampling profiler, `tower profile prog.scm`, with the same mechanism
+- [x] The profiler by line, as stacks for flame graphs, and in the REPL (`,profile`)
 - [x] The debugger for R7RS programs
-- [~] The profiler by line, and as a flame graph (branch introspection)
-- [~] Trace and advise procedures; breakpoints (branch introspection)
+- [ ] Lines in R7RS programs: breakpoints and steps (`,break file:12`, `,next`); the profiler knows the lines of procedures and loops, not of calls
+- [x] Trace and advise procedures (`,trace name`, `advise`)
+- [x] Breakpoints at procedures and lines, going on step by step (`,break`, `,step`, `,next`)
 - [x] Native compilation inside the REPL (`,compile`): shared objects loaded into the running system
 - [~] ... done automatically, in the background, for procedures that are used a lot
 - [x] `tower run prog.scm`: compile only the program, load it next to the compiled library (0.1 s for a small one)
@@ -56,6 +58,9 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Flonum arithmetic in line, and in registers where possible
 - [x] A REPL, with the commands of the core's: `tower --r7rs`
 - [x] Compile the run-time library once, not with each program: `tower -s`; the test suite uses it with `tower run`
+- [ ] Compile `define-library` files separately, as modules. Idea: do not write their hygienic macros to the interface,
+      but expand an imported library again from its source, which gives exports, macros and what can be inlined; only
+      optimizing and generating code happens once. The commands in src/run.scm need the front end as a parameter.
 
 ## 6. Quality
 - [~] Benchmarks against C (and Gambit), results in `bench/RESULTS.md`

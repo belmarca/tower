@@ -55,6 +55,24 @@ undefined-thing
 (sum '(1 2 3))
 (define (sum l) 'new)
 (sum '(1 2 3))
+(define (weigh x l) (+ (* 2 (car l)) (string-length x)))
+(define (shadow x l) (+ (+ 1 (weigh x l)) (+ x (weigh "a" '()))))
+(shadow 7 '(5))
+,f 1
+x
+,q
+(define (product l) (if (null? l) 1 (* (car l) (product (cdr l)))))
+,trace product string-append
+(product '(2 1/2))
+(string-append "a" "é")
+,untrace
+,break product
+(product '(3 4))
+l
+,step
+,b
+,unbreak product
+,go
 (char-upcase (read-char))ß(read)
 (typed data)
 (exit 3)

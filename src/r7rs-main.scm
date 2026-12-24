@@ -27,6 +27,7 @@
 (include "run.scm")
 (include "profile.scm")
 (include "repl.scm")
+(include "debugger.scm")
 (include "r7rs-names.scm")
 (include "r7rs-syntax.scm")
 (include "r7rs.scm")

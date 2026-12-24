@@ -28,15 +28,12 @@
 
 (set! evaluate
   (lambda (x variables)
-    ;; For `leave', below: those outside of what we are going to do.
-    (%with-binding 'winds-outside (%winds)
-      (lambda ()
-        (if (or (null? variables) (top-level-form? x))
-            (evaluate-items (in-our-world (lambda () (expand-with-libraries (list x) (cdr our-world)))))
-            (let* ((distinct (remove-shadowed variables)) (vars (variables-for (map car distinct)))
-                   (scope (make-scope (map (lambda (v var) (cons (car v) var)) distinct vars) (cdr our-world)))
-                   (body (in-our-world (lambda () (expand-r7rs x scope)))))
-              (apply (eval-core (list 'lambda #f vars #f body #f)) (map cdr distinct))))))))
+    (if (or (null? variables) (top-level-form? x))
+        (evaluate-items (in-our-world (lambda () (expand-with-libraries (list x) (cdr our-world)))))
+        (let* ((distinct (remove-shadowed variables)) (vars (variables-for (map car distinct)))
+               (scope (make-scope (map (lambda (v var) (cons (car v) var)) distinct vars) (cdr our-world)))
+               (body (in-our-world (lambda () (expand-r7rs x scope)))))
+          (eval-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) body))))))
 
 (define (top-level-form? x)
   (and (pair? x) (memq (car x) '(begin define define-values define-record-type define-syntax import define-library include)) #t))
@@ -64,8 +61,11 @@
 
 (set! show-source (lambda (x) (pretty-print (core-source x) stdout)))
 
-;; Typed as f, it is main:f in the core.
-(set! definition-name (lambda (name) (module-global name (cdr our-world))))
+;; Typed as f, it is main:f in the core, or something imported.
+(set! meaning
+  (lambda (name)
+    (let ((m (lookup name (cdr our-world))))
+      (if (and (pair? m) (eq? (car m) 'global)) (cdr m) (module-global name (cdr our-world))))))
 (set! compile-definitions (lambda (program) (compile-module (r7rs-library (expand-library)) program)))
 
 ;; ---- Errors --------------------------------------------------------------------------------------
@@ -76,16 +76,23 @@
 (set! returning (lambda (c) (set! %returned c)))
 
 ;; Leaving what has failed also leaves its calls to dynamic-wind.
-(set! error-level
-  (let ((core-level error-level))
-    (lambda (c level leave)
-      (let ((outside (%dynamic-ref 'winds-outside #f)))
-        (core-level c level (lambda (x) (if outside (%rewind! (%winds) outside)) (leave x)))))))
+(set! leaving
+  (lambda (leave)
+    (let ((outside (%winds)))
+      (lambda (x) (%rewind! (%winds) outside) (leave x)))))
 
 (set! program-frames
   (let ((core-frames program-frames))
-    (lambda (l interruption?)
-      (filter (lambda (f) (not (%frame-from? f '("lib/control.scm" "src/r7rs.scm")))) (core-frames l interruption?)))))
+    (lambda (l ours)
+      (filter (lambda (f) (not (%frame-from? f '("lib/control.scm" "src/r7rs.scm")))) (core-frames l ours)))))
+
+;; The front end does not mark lines, so ,step only stops at calls: of all that the program
+;; and its libraries define, or that was typed.
+(define program-names '())
+(set! steppable-names
+  (lambda ()
+    (filter (lambda (n) (and (symbol-bound? n) (procedure? (symbol-value n))))
+            (delete-duplicates (append program-names (map car definitions))))))
 
 ;; ---- Starting -------------------------------------------------------------------------------------
 
@@ -94,7 +101,9 @@
     (lambda (path arguments)
       (set! keep-source? #t)
       (set! note-program!
-        (lambda (module) (set! our-world (cons (list library-exports loading library-root instance) module))))
+        (lambda (module items)
+          (set! program-names (defined-names items))
+          (set! our-world (cons (list library-exports loading library-root instance) module))))
       (debug path arguments))))
 
 (define (r7rs-repl files)

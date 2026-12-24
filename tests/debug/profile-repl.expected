@@ -1,0 +1,22 @@
+Type ,help for help.
+> > > done
+
+N samples
+
+    own    all  procedure
+most fib (typed:2)
+
+    own    all  line
+> compiled 2 procedures
+> done
+
+N samples
+
+    own    all  procedure
+most fib (typed:2)
+
+    own    all  line
+most typed:4 
+> error: car: bad argument: done
+1> error: unbound variable: n
+2> 1> > 
