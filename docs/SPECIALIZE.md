@@ -80,7 +80,7 @@ Then `(small "(define (f x) ...) (print (f 5))")` is a program of Small inside o
 show the lines and names of the interpreted program, if it was read by `read-program`, the default, or by a reader
 that calls `note-place!`:
 
-    error: car: bad argument: 6
+    error: car: not a pair: 6
       0 in sum (average.scm:3)
       1 in sum (average.scm:3): x = 5
 
@@ -157,6 +157,8 @@ our tests that ends takes 2.9 s and 334 MB. (`tests/specialize/errors/`.)
   the residual program, in their order, and an object given to one of them is a real one from then on.
 - What an interpreter looks up at run time, stays. An environment that is a hash table, or a variable in a box that is filled later,
   costs what it costs. `small.scm` says at its beginning what it does so that nothing of it remains.
+- **R7RS programs are not specialized.** `tower-r7rs`, the compiler for them, does not contain the partial evaluator. With `(import (tower specialize))`
+  a program gets `specialize`, `specialized`, `as-known`, `as-unknown` and `as-named` with their plain meaning, and the compiler says so.
 
 ## What it costs those who do not use it
 
@@ -219,5 +221,5 @@ From memory, without looking the papers up:
 the limits and their messages; the REPL; random programs. `tests/compiler/fuzz/fuzz.py --specialized --modes ...` makes more random ones: each is a
 program of the compiler fuzzer inside of `(specialized ...)`, and must do what the seed says without it.
 
-Open: `(specialize ...)` in R7RS programs (nothing prevents it, nobody has tried); the source of an interpreter in the interface of a module;
+Open: R7RS programs; the source of an interpreter in the interface of a module;
 sharing between the residual programs of several `specialized` in one program: each has its own versions.
