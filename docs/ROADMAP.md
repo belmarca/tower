@@ -84,7 +84,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Memory that ends again after an error is an error again, at every limit, and near the end a program gets slower only within bounds.
 - [x] Allocate more before the first collections when much is alive (`MINIMUM_BLOCKS`): half of the gain, for one number (branch `nursery`)
 - [x] Partial evaluation: compilers from interpreters (docs/SPECIALIZE.md)
-- [ ] ... of interpreters in a module compiled separately; in R7RS programs
+- [ ] ... of interpreters in a module compiled separately; in R7RS programs (`(tower specialize)` has the forms, without the effect)
 - [~] Threads that move between processes; heap images (branch mobile)
 - [~] All schedules of a threaded program, up to a number of switches; replay, and step backwards
       (branch replay). It has found three bugs in `thread-interrupt!` that no stress test showed

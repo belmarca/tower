@@ -17,7 +17,6 @@
 (include "expand.scm")
 (include "host.scm")
 (include "optimize.scm")
-(include "specialize.scm")
 (include "lower.scm")
 (include "improve.scm")
 (include "low.scm")
@@ -40,6 +39,7 @@
 (include "../lib/r7rs/environments.scm")
 (include "r7rs-compile.scm")
 (include "r7rs-repl.scm")
+(include "r7rs-specialize.scm")
 (include "driver.scm")
 
 (set! %uncaught r7:uncaught)

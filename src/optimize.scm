@@ -518,7 +518,7 @@
         (simplify-top item)))
   (let* ((library (map register-item! library))
          (program (map register-item! program))
-         (program (if (any mentions-specialized? program)
+         (program (if to-specialize?
                       (begin (find-early-reads! program) (specialize-items program))
                       program))
          (_ (if open-calls?

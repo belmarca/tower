@@ -217,7 +217,10 @@
   (cond ((or (not (symbol? op)) (assq op env)) (expand op env))
         ((memq op '(define-syntax let-syntax letrec-syntax define-record-type define-values let-values let*-values))
          (syntax-error (string-append "`" (symbol->string op) "' is for R7RS programs, which start with an (import ...)") x))
-        (else (note-use! op (- (length x) 1)) (list 'global op))))
+        (else
+         (if (eq? op 'specialize) (set! to-specialize? #t))
+         (note-use! op (- (length x) 1))
+         (list 'global op))))
 
 ;; Programs may define a global with the name of a primitive, which wins.
 (define user-globals (make-table))
@@ -421,10 +424,13 @@
  '(define define-macro include))
 
 ;; Partial evaluation, see specialize.scm: (specialized e), and hints for it.
+(define to-specialize? #f)               ; has there been anything for specialize.scm?
 (define-core-form 'specialized
-  (lambda (x env) (check-syntax (= (length x) 2) x) (list 'specialized (expand (cadr x) env))))
+  (lambda (x env)
+    (set! to-specialize? #t)
+    (check-syntax (= (length x) 2) x) (list 'specialized (expand (cadr x) env))))
 (define (define-hint name kind)
-  (define-core-form name (lambda (x env) (cons 'hint (cons kind (expand-all (cdr x) env))))))
+  (define-core-form name (lambda (x env) (set! to-specialize? #t) (cons 'hint (cons kind (expand-all (cdr x) env))))))
 (define-hint 'as-known 'known)
 (define-hint 'as-unknown 'unknown)
 (define-hint 'as-named 'named)

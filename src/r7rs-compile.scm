@@ -74,6 +74,7 @@
   (set! instance "eval:")
   (set! literal (lambda (x) (list 'quote x)))
   (set! warn-unbound (lambda (symbol) (void)))
+  (set! note-library (lambda (name) (void)))
   ;; We are hidden from the program (see src/r7rs-main.scm), except for these.
   (for-each (lambda (p) (set-symbol-value! (car p) (cdr p))) evaluator))
 (define evaluator                        ; the procedures of lib/r7rs/environments.scm
