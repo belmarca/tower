@@ -60,7 +60,7 @@
            ((lambda)
             (match x (('lambda name params rest? body source)
                       (list 'lambda name params rest? (f body) source))))
-           ((prim) (cons 'prim (cons (cadr x) (map f (cddr x)))))
+           ((prim hint) (cons (car x) (cons (cadr x) (map f (cddr x)))))
            (else (cons (car x) (map f (cdr x))))))))      ; if begin call
 
 (define (for-each-core f x)
@@ -70,7 +70,7 @@
         ((set-local! set-global!) (f (caddr x)))
         ((let letrec) (for-each (lambda (b) (f (cadr b))) (cadr x)) (f (caddr x)))
         ((lambda) (f (list-ref x 4)))
-        ((prim) (for-each f (cddr x)))
+        ((prim hint) (for-each f (cddr x)))
         (else (for-each f (cdr x))))))
 
 ;; Is there a subexpression (not looking inside `quote`) satisfying p?
@@ -83,7 +83,7 @@
                ((set-local! set-global!) (loop (caddr x)))
                ((let letrec) (or (any (lambda (b) (loop (cadr b))) (cadr x)) (loop (caddr x))))
                ((lambda) (loop (list-ref x 4)))
-               ((prim) (any loop (cddr x)))
+               ((prim hint) (any loop (cddr x)))
                (else (any loop (if (marked-call? x) (cddr x) (cdr x)))))))))
 
 (define (mentions? x vars) (core-any? (lambda (e) (and (record? e) (memq e vars))) x))
@@ -487,22 +487,28 @@
   (count! x)
   (simplify x))
 
+;; Note what the item defines and assigns, before anything is done with it.
+(define (register-item! item)
+  (if (and (pair? item) (eq? (car item) 'define))
+      (let ((g (global-info (cadr item))) (e (untangle (caddr item))))
+        (set-global-defs! g (+ (global-defs g) 1))
+        (set-global-value! g e)
+        (count-assignments! e)
+        (list 'define (cadr item) e))
+      (let ((e (untangle item)))
+        (count-assignments! e)
+        e)))
+
 ;; items: (define g e) and expressions, in order. `library` holds the items of
 ;; library files, whose definitions are dropped when unused (their
 ;; initializers must not have effects that matter).
 ;;
 ;; Returns the list of items the program needs, in order.
 (define (optimize library program roots)
-  (define (register! item)
-    (if (and (pair? item) (eq? (car item) 'define))
-        (let ((g (global-info (cadr item))) (e (untangle (caddr item))))
-          (set-global-defs! g (+ (global-defs g) 1))
-          (set-global-value! g e)
-          (count-assignments! e)
-          (list 'define (cadr item) e))
-        (let ((e (untangle item)))
-          (count-assignments! e)
-          e)))
+  (let ((parts (optimize-parts library program roots))) (append (car parts) (cdr parts))))
+
+;; The same as (library items . program items)
+(define (optimize-parts library program roots)
   (define (simplify-item item)
     (if (and (pair? item) (eq? (car item) 'define))
         (let ((g (global-info (cadr item))))
@@ -510,8 +516,11 @@
               (begin (simplify-global! g) (list 'define (cadr item) (global-value g)))
               (list 'define (cadr item) (simplify-top (caddr item)))))
         (simplify-top item)))
-  (let* ((library (map register! library))
-         (program (map register! program))
+  (let* ((library (map register-item! library))
+         (program (map register-item! program))
+         (program (if (any mentions-specialized? program)
+                      (begin (find-early-reads! program) (specialize-items program))
+                      program))
          (_ (if open-calls?
                 (for-each (lambda (i) (if (and (eq? (car i) 'define) (stays-open? (caddr i))) (set-global-open?! (global-info (cadr i)) #t)))
                           program)))
@@ -543,7 +552,7 @@
       (for-each (lambda (item) (visit (if (eq? (car item) 'define) (caddr item) item))) program)
       ;; Library items in their original order: definitions that are needed,
       ;; and never expressions, which library files must not contain.
-      (append
+      (cons
        (append-map (lambda (item)
                      (if (eq? (car item) 'define)
                          (let ((items (table-ref kept (cadr item) '())))

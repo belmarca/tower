@@ -1,0 +1,16 @@
+;; The example of docs/SPECIALIZE.md, as a module.
+(export run count-to)
+(define (run program x)
+  (let eval ((e program))
+    (match e
+      ('x x)
+      (('+ a b) (+ (eval a) (eval b)))
+      (('- a b) (- (eval a) (eval b)))
+      (('* a b) (* (eval a) (eval b)))
+      (('if0 a b c) (if (= (eval a) 0) (eval b) (eval c)))
+      (('self a) (run program (eval a)))
+      (_ e))))
+(define log '())
+(define (count-to n)
+  (set! log '())
+  (let loop ((i 0)) (if (< i n) (begin (if (= (remainder i 16) 0) (set! log (cons (vector i n) log))) (loop (+ i 1))) n)))

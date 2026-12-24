@@ -1,8 +1,7 @@
 ;;; pages.scm -- from files to files: titles, links, menus.
 
-(export make-site)
+(export make-site source-files)
 
-(use "files.scm")
 (use "markdown.scm")
 
 (define-record page file title document)         ; file: relative to the source
@@ -36,7 +35,7 @@
 
 ;; What a link in the file `from' means, relative to the source: "a/b.md", "../c.md" -> "c.md"
 (define (resolve from address)
-  (let loop ((parts (string-split (path-join (directory-of from) address) #\/)) (kept '()))
+  (let loop ((parts (string-split (path-join (path-directory from) address) #\/)) (kept '()))
     (cond ((null? parts) (string-join (reverse kept) "/"))
           ((member (car parts) '("." "")) (loop (cdr parts) kept))
           ((and (string=? (car parts) "..") (pair? kept) (not (string=? (car kept) ".."))) (loop (cdr parts) (cdr kept)))
@@ -90,13 +89,17 @@
   (define (index? p) (string=? (target-file (page-file p)) "index.html"))
   (append (filter index? pages) (remove index? pages)))
 
+;; Names starting with a dot are not for us.
+(define (source-files source)
+  (list-files source (lambda (path) (not (string-prefix? "." (path-file path))))))
+
 ;; Returns the number of bad links.
 (define (make-site source target title template)
-  (let* ((files (list-files source)) (all (make-table)) (anchors (make-table))
+  (let* ((files (source-files source)) (all (make-table)) (anchors (make-table))
          (pages (index-first (parallel-map (lambda (f) (read-page source f)) (filter markdown? files)))))
     (define (output file text)
       (let ((path (path-join target file)))
-        (make-directories! (directory-of path))
+        (make-directories (path-directory path))
         (write-file path text)))
     (define (write-page p)
       (output (target-file (page-file p))

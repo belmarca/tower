@@ -330,10 +330,13 @@
 
 ;;; ---------------------------------------------------------------- Numbers to text
 
+;; Points and exponents are for radix 10. In others, a flonum is written as the integer or ratio
+;; that it is, with #i: 1.5 is #i11/10 in radix 2.
 (define (exact:number->string x . radix)
-  (let ((radix (if (pair? radix) (car radix) 10)))
+  (let ((radix (%radix radix 'number->string x)))
     (cond ((%integer? x) (%integer->string x radix))
-          ((flonum? x) (%flonum->string x))
+          ((and (flonum? x) (or (eq? radix 10) (not (exact:finite? x)))) (%flonum->string x))
+          ((flonum? x) (string-append (if (%negative-sign? x) "#i-" "#i") (exact:number->string (exact:abs (exact:exact x)) radix)))
           ((ratio? x) (string-append (%integer->string (%numerator x) radix) "/" (%integer->string (%denominator x) radix)))
           (else (%trap 'number->string x #f)))))
 
@@ -342,7 +345,7 @@
 ;; The number written in s, or #f. Syntax: [#x #b #o #d] [#e #i] then an integer, ratio,
 ;; decimal number, infinity or nan.
 (define (exact:string->number s . radix)
-  (%parse-number s (if (pair? radix) (car radix) 10)))
+  (%parse-number s (%radix radix 'string->number s)))
 
 (define (%parse-number s radix)
   (let loop ((s (%ascii-downcase s)) (radix radix) (exactness #f))
@@ -356,10 +359,11 @@
             ((#\e #\i) (if exactness #f (loop rest radix (string-ref s 1))))
             (else #f)))
         (let ((x (or (%parse-ratio s radix)
-                     (and (= radix 10)
-                          (if (eq? exactness #\e) (%parse-exact-decimal s) (%parse-flonum s))))))
+                     (cond ((not (= radix 10)) (if (member s '("+inf.0" "-inf.0" "+nan.0" "-nan.0")) (%parse-flonum s) #f))
+                           ((eq? exactness #\e) (%parse-exact-decimal s))
+                           (else (%parse-flonum s))))))
           (cond ((not x) #f)
-                ((eq? exactness #\i) (exact:inexact x))
+                ((eq? exactness #\i) (if (and (eq? x 0) (eq? (byte-ref s 0) 45)) -0. (exact:inexact x)))
                 ((and (eq? exactness #\e) (flonum? x)) (if (exact:finite? x) (exact:exact x) #f))
                 (else x))))))
 

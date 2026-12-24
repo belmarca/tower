@@ -8,14 +8,13 @@
 ;;; -p: the page around the text, instead of page.scm. {{title}} {{site}} {{menu}} {{content}} are replaced.
 ;;; -w: go on, and make the site again when a file changes.
 
-(use "files.scm")
 (use "pages.scm")
 (use "page.scm")
 
 (define (usage) (write-string "usage: site [-t TITLE] [-p PAGE.html] [-w] SOURCE TARGET\n" stderr) (exit 64))
 
 (define (watch source make)
-  (define (state) (map (lambda (f) (cons f (file-time (path-join source f)))) (list-files source)))
+  (define (state) (map (lambda (f) (cons f (file-time (path-join source f)))) (source-files source)))
   (let loop ((before #f))
     (let ((now (state)))
       (unless (equal? now before) (try make (lambda (c) (print (condition->string c)))))

@@ -875,6 +875,7 @@ enum { INLINE, FOLDS, CHAINS, SPREAD, CONTROL };
     P(MAKE_SYMBOL, "make-symbol", 1, INLINE)                                  \
     P(READ, "%read", 4, INLINE)           P(WRITE, "%write", 4, INLINE)       \
     P(OPEN, "%open", 2, INLINE)           P(CLOSE, "%close", 1, INLINE)       \
+    P(ERROR_TEXT, "%error-text", 1, INLINE)                                   \
     P(DYNAMIC, "%dynamic", 0, INLINE)     P(SET_DYNAMIC, "%set-dynamic!", 1, INLINE) \
     P(THREAD, "%thread", 0, INLINE)                                         \
     P(TERMINAL, "%terminal?", 1, INLINE)                                      \
@@ -2105,6 +2106,13 @@ static word run(word f, word args)
     case OP_EXIT:
         CHECK(IS_FIXNUM(acc), acc, FALSE);
         exit(UNFIX(acc) & 0xFF);
+    case OP_ERROR_TEXT: {
+        CHECK(IS_FIXNUM(acc), acc, FALSE);
+        const char *text = strerror(abs((int)UNFIX(acc)));
+        RESERVE(SYMBOL_WORDS + STRING_WORDS(strlen(text)));
+        acc = intern((const unsigned char *)text, strlen(text));
+        NEXT;
+    }
     case OP_TERMINAL: acc = IS_FIXNUM(acc) && isatty(UNFIX(acc)) ? TRUE : FALSE; NEXT;
     case OP_CLOCK: {
         struct timespec t;
