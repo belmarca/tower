@@ -87,11 +87,34 @@
                (+ (string-object-bytes from) (fixnum->word from-start))
                (fixnum->word count)))
 
+;; The first position from i to end where there is a byte b, or end. Eight bytes at a time:
+;; x has a zero byte where the word has b, and only then a bit is left at the end of
+;; (x - 01..01) & ~x & 80..80.
+(define-primitive (%find-from (p word) (b word) (i word) (end word)) word
+  (let* ((ones #x0101010101010101) (bs (* ones b)))
+    (let loop ((i i))
+      (cond ((>= i end) end)
+            ((and (= (bitwise-and i 7) 0) (<= (+ i 8) end)
+                  (let ((x (bitwise-xor (load (+ p i)) bs)))
+                    (= (bitwise-and (bitwise-and (- x ones) (bitwise-xor x -1)) (shift-left ones 7)) 0)))
+             (loop (+ i 8)))
+            ((= (load-byte (+ p i)) b) i)
+            (else (loop (+ i 1)))))))
+
+(define-primitive (%find-in-string (s value) (b value) (start value) (end value)) value
+  (let* ((end (fixnum->word end)) (i (%find-from (string-object-bytes s) (fixnum->word b) (fixnum->word start) end)))
+    (if (< i end) (word->fixnum i) #f)))
+
 ;; The procedures for everybody check their arguments, in the ordinary language.
 
 (define (string-hash s) (if (string? s) (%string-hash s) (%trap 'string-hash s #f)))
 (define (string=? a b)
   (if (if (string? a) (string? b) #f) (%string=? a b) (%trap 'string=? a b)))
+
+(define (%find-byte s b start end)
+  (if (and (string? s) (fixnum? b) (fixnum? start) (<= 0 start) (fixnum? end) (<= end (string-length s)))
+      (%find-in-string s b start end)
+      (%trap '%find-byte s start)))
 
 (define (%range? s start count)          ; count is not negative
   (and (string? s) (fixnum? start) (<= 0 start) (<= count (- (string-length s) start))))

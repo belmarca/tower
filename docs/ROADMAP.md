@@ -20,6 +20,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] `select` over several channels, with timeouts
 - [x] Input and output that suspends the green thread and not the processor (epoll)
 - [x] Remove the timers of finished `select`s from the sleepers, rather than let them expire
+- [x] All schedules of small programs, checked one by one: `tower explore`, `make check-schedules` (docs/REPLAY.md)
+- [ ] The same for the queues of the processors, their sleep, and the order of stores in memory
 - [ ] Mutexes that spin a little when their owner is running
 - [x] What are the named threads doing? Also shown when there is a deadlock
 - [x] Interrupt a thread, raise an error in it, end it (`thread-interrupt!`, `thread-raise!`); control-C
