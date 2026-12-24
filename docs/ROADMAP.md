@@ -33,7 +33,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [ ] Trace and advise procedures; breakpoints
 - [x] Native compilation inside the REPL (`,compile`): shared objects loaded into the running system
 - [ ] ... done automatically, in the background, for procedures that are used a lot
-- [ ] `tower run prog.scm`: compile only the program, load it next to the compiled library (0.3 s instead of seconds)
+- [x] `tower run prog.scm`: compile only the program, load it next to the compiled library (0.1 s for a small one)
 - [ ] Modules: compile files separately, with the same mechanism (runtime/c/module.c)
 - [x] Look at what the compiler makes of a procedure, from the REPL: `,ir name`, `,c name`
 

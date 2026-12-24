@@ -2,6 +2,7 @@
 ;;
 ;;     tower program.scm -o program.c [--library dir/] [--ir] [--source]
 ;;     tower --repl [file.scm]
+;;     tower --run program.scm argument ...
 
 (include "../lib/all.scm")
 (include "../lib/eval.scm")
@@ -17,6 +18,7 @@
 (include "compile.scm")
 (include "repl.scm")
 (include "driver.scm")
+(include "run.scm")
 
 (define (report c) (write-string (string-append "error: " (condition->string c) "\n") stderr))
 
@@ -25,4 +27,4 @@
   (for-each load-file files)
   (repl))
 
-(main compile-file report start-repl (command-line))
+(main compile-file report start-repl run-program (command-line))

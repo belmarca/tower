@@ -22,4 +22,4 @@
 (include "driver.scm")
 
 (set! %uncaught r7:uncaught)
-(main compile-r7rs-file r7:report (lambda (files) (usage)) (command-line)) ; no REPL yet
+(main compile-r7rs-file r7:report (lambda (files) (usage)) (lambda (path arguments) (usage)) (command-line)) ; no REPL yet

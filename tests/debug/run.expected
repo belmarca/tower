@@ -1,0 +1,11 @@
+(mine 1) mine (one two words)
+#<point x: 1 y: 2> (0 1 4 9 16)
+twice
+twice
+3
+sum (l)
+error: +: bad argument: x 0
+  0 in sum (tests/debug/run.scm:10)
+  1 in sum (tests/debug/run.scm:10): t = 2
+  2 in sum (tests/debug/run.scm:10): t = 1
+status 70
