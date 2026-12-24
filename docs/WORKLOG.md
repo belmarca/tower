@@ -64,3 +64,5 @@ Newest entries at the bottom. Times are local (EST).
 - 04:35 DONE (lead) the collector keeps the memory it will copy to next time, instead of giving it back and faulting it in again: collection time -30%, system time -65%, same peak.
 - 04:41 MEASURED compiling a trivial program: 0.06 s for us, 6 s of CPU for gcc -O2 (busy machine), as each program recompiles the library's C. PLAN after the R7RS merge: 'tower run prog.scm', compiling only the program and loading it into a process that has the library.
 - 04:45 DONE (lead) the generated C is indented by its real depth.
+- 04:46 START (lead) ',ir name' and ',c name' in the REPL: see what the compiler makes of a procedure; and pretty-print in the library.
+- 04:53 DONE (lead) ',ir name', ',c name' and pretty-print; tested by reading back 1000 random data.

@@ -1,0 +1,8 @@
+(define (fact n) (if (= n 0) 1 (* n (fact (- n 1)))))
+(define (count-if p l) (let loop ((l l) (n 0)) (cond ((null? l) n) ((p (car l)) (loop (cdr l) (+ n 1))) (else (loop (cdr l) n)))))
+,s count-if
+,ir fact
+,ir count-if
+,c fact
+,ir filter
+(fact 10)
