@@ -846,7 +846,8 @@
 
 ;; Forget the previous program.
 (define (reset-backend!)
-  (set! used-names (make-table)) (set! procedure-names (make-table)) (set! low-procedure-names (make-table)) (set! symbol-names (make-table))
+  (set! used-names (make-table)) (set! symbol-names (make-table))
+  (set! procedure-names (make-table)) (set! low-procedure-names (make-table))
   (set! declarations '()) (set! debug-entries '()) (set! part-count 1) (set! segment-count 0)
   (set! constant-words '()))
 

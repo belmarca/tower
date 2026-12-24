@@ -39,9 +39,13 @@ timeout 60 "$root/bin/tower" "$root/examples/vm.scm" -o "$tmp/vm" >"$tmp/out" 2>
 expect vm.expected
 echo "low: example done"
 
-# Messages of the C compiler (on stderr) and times are not compared.
-(cd "$root" && timeout 120 bin/tower <tests/low/repl.in 2>/dev/null) | sed 's/ in [0-9]* ms$//' >"$tmp/out"
+# Not compared: messages of the C compiler (on stderr), times, backtraces, the numbers of variables.
+(cd "$root" && timeout 120 bin/tower <tests/low/repl.in 2>/dev/null) |
+    sed -e 's/ in [0-9]* ms$//' -e '/^  [0-9]* in /d' -e 's/[._][0-9][0-9][0-9][0-9]*//g' >"$tmp/out"
 expect repl.expected
+# The low-level procedures of the library are there from the start: nothing to compile.
+echo '(list (string=? "a" "a") (string->symbol "b"))' | CC=false timeout 60 "$root/bin/tower" >"$tmp/out" 2>&1
+grep -q '(#t b)' "$tmp/out" || fail "the REPL needs a C compiler"
 echo "low: REPL done"
 
 # ---- Programs that must be refused

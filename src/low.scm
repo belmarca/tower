@@ -172,6 +172,7 @@
 
 (define (expand-define-primitive form)   ; ((name (parameter type) ...) result e ...)
   (define (type? x) (memq x '(word double value)))
+  (define (text x) (with-output-to-string (lambda () (display " ") (write (ir->datum x)))))
   (define (bad message) (syntax-error (string-append "define-primitive: " message) (if (pair? form) (car form) form)))
   (if (not (and (list? form) (>= (length form) 3) (list? (car form)) (pair? (car form)) (symbol? (caar form))
                 (every (lambda (p) (and (list? p) (= (length p) 2) (symbol? (car p)))) (cdar form))))
@@ -207,18 +208,15 @@
             (let ((body (clean body)))
               (assign-parameter-types! vars params)
               (let ((body (sweep (assign-types body result
-                                   (lambda (what . where)
-                                     (bad (string-append what (with-output-to-string
-                                                               (lambda () (for-each (lambda (x) (display " ") (write (ir->datum x))) where)))
-                                                         ", in")))))))
+                                   (lambda (what . where) (bad (string-append* (append (list what) (map text where) '(", in")))))))))
                 (if (without-effects? body) (declare! vars body 'pure 'reads) (declare! vars body)))))))))
     (set! low-level? #f)
-    (set! new-low-procedures (cons name new-low-procedures))
+    (if (not (in-library? source-file)) (set! new-low-procedures (cons name new-low-procedures)))
     ;; As a value it is an ordinary procedure, like other primitives.
     (if (memq 'word types) '(begin)
         (let ((call (cons name (map car params)))) (list 'define-wrapper call call)))))
 
-(define new-low-procedures '())          ; for the REPL, which has to load them
+(define new-low-procedures '())          ; of the user, for the REPL, which has to load them
 
 (define (assign-parameter-types! vars params)
   (for-each (lambda (v p) (set-var-type! v (cdr p)) (set-var-info! v (eq? (cdr p) 'double))) vars params))

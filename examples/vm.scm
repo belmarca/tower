@@ -46,7 +46,8 @@
            (while (> steps 0)
              (set! steps (- steps 1))
              (case (load-byte pc)
-               ,@(map (lambda (n i) `((,n) ,(instruction-code (cadr i) (caddr i) (list-ref i 4)))) numbers instructions)))
+               ,@(map (lambda (n i) `((,n) ,(instruction-code (cadr i) (caddr i) (list-ref i 4))))
+                      numbers instructions)))
            (set-machine-pc! m (- pc code))
            (set-machine-sp! m (- sp stack)))))))
 
@@ -110,10 +111,11 @@
     s))
 
 (define (disassemble code)
+  (define (operand at) (string-append " " (number->string (byte-ref code at))))
   (let loop ((at 0))
     (when (< at (string-length code))
       (let* ((i (list-ref instructions (byte-ref code at))) (n (length (caddr i))))
-        (print at ": " (cadr i) (string-append* (map (lambda (k) (string-append " " (number->string (byte-ref code (+ at k))))) (iota n 1))))
+        (print at ": " (cadr i) (string-append* (map (lambda (k) (operand (+ at k))) (iota n 1))))
         (loop (+ at n 1))))))
 
 (define (print-manual)
