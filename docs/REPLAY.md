@@ -114,7 +114,8 @@ then with the reduction. The sets of possible results must be equal.
   a table without a mutex, or uses `set-car!` on shared data, nothing is said.
 - **Places without a space test.** We may interrupt a thread at every step, a compiled program only at a test. So a report
   could show something that this compiler's code never does; but no code should rely on that.
-- Threads that wait for files, callbacks from C, and the report of a deadlock by the runtime.
+- Threads that wait for files, idle processors (one of which watches the files), callbacks from C, threads that are `%busy` with a port,
+  and the report of a deadlock by the runtime.
 - A loop without any step runs for ever; if it allocates, it ends at 512 MB, the limit of the heap in this mode.
 
 ### Alternatives
@@ -134,14 +135,16 @@ in `make check`, then puts old bugs back into a copy of the source and looks if 
 | bug put back | file | found in run | after |
 |---|---|---|---|
 | a request that came while the thread was `leaving` is forgotten (*) | scheduler.c | 55 | 10 ms |
-| a thread that is woken does not look at `pending` | scheduler.c | 1 | 184 ms |
-| the time slice of a thread that is `leaving` can end | scheduler.c | 243 | 19 ms |
-| a thread that waits does not look at `pending` | threads.scm | 13 | 1 ms |
-| `select` starts its timer before its stack is saved | threads.scm | 23 | 1 ms |
+| a thread that is woken does not look at `pending` | scheduler.c | 1 | 165 ms |
+| the time slice of a thread that is `leaving` can end | scheduler.c | 140 | 23 ms |
+| a thread that waits does not look at `pending` | threads.scm | 13 | 2 ms |
+| `select` starts its timer before its stack is saved | threads.scm | 23 | 2 ms |
 | `select` leaves an offer made after the choice | threads.scm | 8 | < 1 ms |
 | a new thread can be interrupted before it has its handlers | threads.scm | 1 | < 1 ms |
-| `wait-in!` releases the mutex twice (*) | threads.scm | 23 | 7 ms |
-| an interruption overwrites a value that was just given (*) | interrupt.scm | 19 | 7 ms |
+| `wait-in!` releases the mutex twice (*) | threads.scm | 34 | 7 ms |
+| an interruption overwrites a value that was just given (*) | interrupt.scm | 19 | 1 ms |
+| an error ends a thread that has taken another out of a queue (*) | threads.scm | 1097 | 290 ms |
+| a second error for a thread reaches the program (*) | threads.scm | 75 | 10 ms |
 
 The time is that of the search, on a busy machine; to compile the test takes much longer. Most checks were written knowing
 these bugs, so this shows that such bugs are found, not that all are.
@@ -157,9 +160,14 @@ these bugs, so this shows that such bugs are found, not that all are.
 - A second error for a thread whose handler was running ended the whole program. Found by the exploration, while looking
   for something else; easy to show with real processors.
 
+A sixth one is out of its reach, and was seen in the code: an interruption that came during a blocking host call was
+forgotten. And our first correction of the second error broke `dynamic-wind` of R7RS threads, which the tests of
+the report found: the exploration only knows what a check asks for.
+
 `tests/schedules/channels.scm` does not depend on what we thought of: random programs of 2 or 3 threads that send, receive,
-select and close are compared with a small model of channels in which each operation happens at once. With the library before that change, 440 programs gave no
-result that the model does not allow; 269 of them were run under all schedules, the others under the first 2000.
+select and close are compared with a small model of channels in which each operation happens at once. 440 programs gave no
+result that the model does not allow; 269 of them were run under all schedules, the others under the first 2000. (That was
+before `%hold!`; `make check` runs 25 programs with the library as it is.)
 
 ## 2. Recording, replaying, going back
 
@@ -228,6 +236,10 @@ not about space never enters the collector.
 
 ### Commands of the debugger
 
+The levels, frames and expressions are those of `tower debug` ([DEBUGGING.md](DEBUGGING.md)). But there are no breakpoints or
+traces: they would be another run, and `tower debug` compiles calls in another way, while this must be the code that was
+recorded.
+
 `,go` to the error or the end; `,back n`, `,step n` in steps (tests in code of the program, not of
 the library); `,to time`; `,when x`, `,when (point-x p)`, `(vector-ref v i)`, `(car l)`, `(cdr l)`.
 All others as in the REPL. The debugger also stops where the program ends, or was interrupted: a loop
@@ -292,7 +304,8 @@ the same bytes as without all this.
 is recorded, then replayed 20 times: same output, same time of each event. A deadlock is searched from its first step on:
 looking at each test must not change the run. A program with a race gives good and
 bad results with different seeds, and the same one for the same log. A loop without end is interrupted and looked at.
-`tests/replay/back.in` is a session with the debugger. All of it takes 25 s of CPU time and 70 MB.
+`tests/replay/back.in` is a session with the debugger. Interruptions, a limited wait
+for input and a program with a module are replayed, too. All of it takes 32 s of CPU time.
 
 The same tests pass with blocks of 32 KB, which means collections all the time, and `CHECK_HEAP`; the debugger's answers are the same.
 They also pass with the address and undefined behaviour sanitizers in the runtime (not in the generated code), without a report.
