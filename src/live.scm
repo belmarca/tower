@@ -1,7 +1,8 @@
 ;; Liveness: which variables will still be needed?
 ;;
 ;; Annotates a procedure body for the back end:
-;;   (call x F args T)  becomes  (call x F args T live)  the variables T needs, except x
+;;   (call x F args T)  becomes  (call x F args T live)  the variables T needs, except x;
+;;                      for exact arithmetic the operands, too, so that the debugger can show them
 ;;   (label-info l)     becomes the variables needed at join or loop l, besides
 ;;                      its parameters
 
@@ -31,7 +32,8 @@
             (result (add-operands (cadr t) live-out) (list 'do (cadr t) rest))))
     ((call) (let* ((rest (annotate (list-ref t 4))) (live (without (cadr t) live-out)))
               (result (add-operands (caddr t) (add-atoms (cadddr t) live))
-                      (list 'call (cadr t) (caddr t) (cadddr t) rest live))))
+                      (list 'call (cadr t) (caddr t) (cadddr t) rest
+                            (if (exact-procedure? (caddr t)) (add-atoms (cadddr t) live) live)))))
     ((tail) (result (add-operands (cadr t) (add-atoms (caddr t) '())) t))
     ((return) (result (add-atoms (cdr t) '()) t))
     ((goto) (result (add-atoms (cddr t) (list (cadr t))) t))
