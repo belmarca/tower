@@ -164,10 +164,12 @@ our tests that ends takes 2.9 s and 334 MB. (`tests/specialize/errors/`.)
 
 Programs: nothing. The C code of the 17 programs in `bench/` is the same as before, but for the numbers in generated
 names and the line numbers of `lib/base.scm` (in `spectral-norm` a boundary between two parts of the file moves by one procedure, as the names have become longer).
-Compiling them takes 2 to 4% longer (`fib` 0.104 s instead of 0.100, the compiler itself 1.63 s instead of 1.57): the
-first thing we do is to look if the program mentions any of this.
+Compiling them takes 1% longer. In instructions of the compiler, counted in each basic block, without the garbage collector (it runs once more
+or less by chance, which is 5%): `fib` 243.7 million instead of 241.5, `sha256` 273.8 instead of 271.5, the compiler itself 3209 instead of 3186.
+For `fib`, what is left is reading a longer library.
 
-The compiler pays. Before and after, both built from the same main (5c85348) with two jobs, one after the other:
+The compiler pays. Before and after, both built from the same main (5c85348) with two jobs, one after the other. (Since then `tower-r7rs` has been built without
+the partial evaluator, which saved 26 s of 359, measured in the same way.)
 
 | | without | with | |
 |---|---:|---:|---:|
