@@ -92,6 +92,7 @@
 (define spec-restart #f)       ; escape: start again, with what we have learned
 (define spec-callcc? #f)       ; does the program use call/cc?
 (define spec-notes '())        ; decisions, for --explain
+(define spec-subject #f)       ; the definition that the expression is in, or #f
 (define spec-explain? #f)                 ; #t, or the name of a definition
 
 ;; Limits. Whatever the program, one of them ends the work, with a message that says what
@@ -327,7 +328,7 @@
 (define (set-contents! o x)
   (set-obj-changed?! o #t)
   (set! spec-state (cons (cons o x) spec-state)))
-(define (static? o) (and (site-global (obj-site o)) (not (obj-changed? o))))     ; part of a global variable, and like a constant
+(define (never-changed? o) (and (site-global (obj-site o)) (not (obj-changed? o))))     ; part of a global variable, and like a constant
 
 (define (shared? o ctx)
   (or (< (obj-id o) (ctx-shared ctx)) (< (obj-id o) spec-frozen-before) (memq o spec-frozen)
@@ -517,7 +518,7 @@
                 (set-clo-mark! v (walk-mark!))
                 (token! 6) (token! (code-id (clo-code v)))
                 (for-each (lambda (x) (walk! (value-of x (clo-env v)) ctx)) (code-frees (clo-code v))))))
-        ((and (obj? v) (static? v)) (token! 3) (token! (obj-id v)))
+        ((and (obj? v) (never-changed? v)) (token! 3) (token! (obj-id v)))
         ((obj? v)
          (let ((c (contents v)))
            (cond ((and (var? c) (not (eq? (obj-kind v) 'variable))) (set! walk-real (cons v walk-real)) (walk-variable! c))
@@ -608,7 +609,7 @@
                             (set-clo-env! f (map (lambda (y) (cons y (replace (value-of y (clo-env x))))) (code-frees (clo-code x))))
                             f))))
                   ((obj? x)
-                   (if (not (or (static? x) (assq x done)))
+                   (if (not (or (never-changed? x) (assq x done)))
                        (begin
                          (set! done (cons (cons x x) done))
                          (let* ((c (contents x)) (d (if (var? c) (replace c) (map replace c))))
@@ -782,8 +783,7 @@
     ((unknown) (forget (car l) ctx))
     ((known)
      (if (or (var? (car l)) (pair? (car l)))
-         (error (string-append "specialized: as-known: this value is not known"
-                               (let ((p (and (ctx-node ctx) (known-position (ctx-node ctx))))) (if p (string-append ", at " p) "")))))
+         (spec-mistake ctx "as-known: this value is not known"))
      (if (known? (car l)) (index! (car l)))
      (car l))
     ((named)
@@ -887,9 +887,20 @@
         ((and (clo? v) (clo-global v)) (list 'global (clo-global v)))
         (else v)))
 
+;; Say where: in which procedure of the interpreter, and of the interpreted program.
+(define (spec-mistake ctx message . irritants)
+  (let* ((v (and ctx (find (lambda (v) (code-position (clo-code (version-clo v)))) (ctx-stack ctx))))
+         (code (and v (clo-code (version-clo v)))) (node (and ctx (ctx-node ctx) (known-position (ctx-node ctx)))))
+    (apply error (string-append "specialized: in "
+                                (cond (code (string-append (symbol->string (or (code-name code) 'lambda)) " (" (code-position code) ")"))
+                                      (spec-subject (symbol->string spec-subject))
+                                      (else "the main program"))
+                                (if node (string-append ", at " node) "") ": " message)
+           irritants)))
+
 (define (check-constant a op ctx)
   (if (known-compound? a)
-      (error (string-append "specialized: this changes a constant, so it is none: " (symbol->string op)) (known-datum a))))
+      (spec-mistake ctx (string-append "this changes a constant with " (symbol->string op) ":") (known-datum a))))
 
 (define (op-foldable? op)
   (and (or (op-flag? op 'pure) (op-flag? op 'fails))
@@ -1205,7 +1216,7 @@
                       (set-clo-mark! a (walk-mark!))
                       (for-each (lambda (x) (compare (value-of x (clo-env a)) (value-of x (clo-env b)) (cons x path)))
                                 (code-frees (clo-code a))))))
-              ((and (obj? a) (obj? b) (static? a) (static? b)) (if (not (eq? a b)) (add! 'shape path)))
+              ((and (obj? a) (obj? b) (never-changed? a) (never-changed? b)) (if (not (eq? a b)) (add! 'shape path)))
               ((and (obj? a) (obj? b) (eq? (obj-kind a) (obj-kind b)))
                (let ((x (contents-then a)) (y (contents b)))
                  (cond ((> (obj-mark a) walk-serial) #f)
@@ -1562,6 +1573,7 @@
 ;; Free variables stand for themselves. Returns (code . global definitions).
 (define (specialize-expression e name)
   (count! e)
+  (set! spec-subject name) (set! spec-steps 0) (set! spec-emitted-before spec-emitted)
   (let* ((x (prepare e #f)) (free (free-variables x '())))
     (define (attempt restart)
       (set! spec-restart restart)
@@ -1574,9 +1586,8 @@
         (spec-block (lambda () (pe x (map (lambda (v) (cons v v)) free) ctx (return-kont ctx))))))
     (for-each (lambda (v)
                 (if (> (var-sets v) 0)
-                    (error "specialized: this variable is changed, use a copy:" (var-name v))))
+                    (spec-mistake #f "a variable from outside that is assigned somewhere; use a copy of it:" (var-name v))))
               free)
-    (set! spec-steps 0) (set! spec-emitted-before spec-emitted)
     (let again ((n 0))
       (let ((code (call/cc attempt)))
         (if (eq? code 'restart) (again (+ n 1))
