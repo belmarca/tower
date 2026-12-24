@@ -89,8 +89,7 @@
 (define (stop text first value?)
   (stop-stepping!)
   (let ((frames (append first (program-frames (call/cc error-frames) 0))))
-    (enter-level (string-append "stopped " text) frames (if (pair? frames) (list-head frames 1) '())
-                 (not (eq? (current-thread) (place-thread here))) value? #t)))
+    (enter-level (string-append "stopped " text) frames (if (pair? frames) (list-head frames 1) '()) value? #t)))
 
 ;; Advice that stops when the procedure is called: always, or when stepping. Then we may be
 ;; asked to go on by lines.
@@ -124,9 +123,19 @@
 ;; file of the program.
 (define main-file "typed")
 
+;; A name given to ,break or ,trace. If it means nothing here, but one module has a procedure of
+;; this name, that one.
+(define (procedure-meant name)
+  (define (full unit) (symbol-append (unit-name unit) "#" name))
+  (let ((here (if (symbol? name) (meaning name) name)))
+    (if (or (not (symbol? name)) (symbol-bound? here)) here
+        (match (filter symbol-bound? (map full (used-units)))
+          ((there) there)
+          (_ here)))))
+
 (define (break-at! at)
   (cond ((file-and-line at) => (lambda (l) (break-at-line! (car l) (cdr l))))
-        (else (let ((name (%global-procedure-name (meaning at))))
+        (else (let ((name (%global-procedure-name (procedure-meant at))))
                 (note-direct-calls (list name))
                 (advise name (call-advice name) 'break)))))
 
@@ -166,7 +175,7 @@
     (if l
         (set! line-breakpoints
           (filter (lambda (b) (not (same-place? (car b) (string-append (car l) ":" (number->string (cdr l)))))) line-breakpoints))
-        (unadvise (meaning at) 'break)))
+        (unadvise (procedure-meant at) 'break)))
   (remove-lines!))
 ;; The names of files in modules are relative to the directory of the module.
 (define (same-place? full s)
@@ -201,8 +210,8 @@
     (set! from-source? #t)
     (at-start! (lambda () (set! source-file "typed")))
     (set! %uncaught error-level)
-    (set! here (make-place (current-thread) 1 (lambda (x) (exit 70))))
-    (listen!)
+    (set! main-place (make-place 1 (lambda (x) (exit 70))))
+    (listen! (current-thread))
     (run path arguments))
   (define (at-start! f)
     (let ((before on-start))
@@ -212,7 +221,7 @@
     (define (option f)
       (let ((x (car (read-from-string (car arguments))))) (at-start! (lambda () (f x))))
       (options (cadr arguments) (cddr arguments)))
-    (cond ((option? "-t") (option (lambda (x) (trace (meaning x)))))
+    (cond ((option? "-t") (option (lambda (x) (trace (procedure-meant x)))))
           ((option? "-b") (option break-at!))
           (else (start path arguments))))
   options)
