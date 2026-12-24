@@ -74,9 +74,10 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] A checker for the IR (src/ir-check.scm), always on
 
 ## Experiments to try
-- [~] Generational GC: works and is measured (branch `generations`, docs/GENERATIONS.md there). Not merged: see question 9.
-      Next: old objects marked in place instead of copied, which would also shorten the longest pauses; a design first
-- [ ] Allocate more before the first collections when much is alive (`MINIMUM_BLOCKS`): half of the gain, for one number
+- [x] Generational GC: works and is measured, not merged (question 9). Marking old objects in place, against the longest pauses: a plan
+      with measurements says no: short pauses make other programs 10 to 15% slower, and the memory cannot be promised
+      (branch `generations`, docs/GENERATIONS.md and docs/MARKING.md there)
+- [~] Allocate more before the first collections when much is alive (`MINIMUM_BLOCKS`): half of the gain, for one number (branch `nursery`)
 - [~] Partial evaluation: compilers from interpreters (branch specialize)
 - [~] Threads that move between processes; heap images (branch mobile)
 - [~] All schedules of a threaded program, up to a number of switches; replay, and step backwards
@@ -123,7 +124,7 @@ Nothing waits for these; each says what is the case until you decide.
    blocked by the permission settings. Our own 1001 checks pass, with one known deviation. Not run.
 9. **Generational collector** (branch `generations`, some 160 lines in the runtime): with 300 MB of live data, typical pauses
    go from 200 ms to 2-4 ms, and the compiler compiles itself in 0.66 s instead of 0.78. But the longest pause stays, programs that
-   mostly write into vectors take up to 14% longer, and programs of many threads gain nothing. Now: not merged.
+   mostly write into vectors take 15% longer or more, and programs of many threads gain nothing. Now: not merged.
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.
