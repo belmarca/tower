@@ -40,7 +40,7 @@ build:
 
 # ---- Tests: each can run alone; `make -j check` runs them together.
 
-CHECKS = check-library check-programs check-seed check-threads check-regressions check-debug
+CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug
 
 check: $(CHECKS)
 
@@ -53,10 +53,8 @@ check-programs: all            # the benchmark programs give the same results as
 check-seed: build/seed
 	tests/seed/run.sh
 
-check-regressions: all
-	build/seed tests/compiler/regressions.scm
-	tools/compile-and-run tests/compiler/regressions.scm
-	CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 tools/compile-and-run tests/compiler/regressions.scm
+check-compiler: all            # old bugs; then random programs, compiled and run by the seed
+	tests/compiler/run.sh
 
 check-debug: all                # backtraces, descriptions of values, the REPL
 	tests/debug/run.sh
@@ -69,10 +67,17 @@ check-gambit: all
 	tests/gambit/run.scm src/main.scm src/main.scm --library lib/ -o build/stage1-gambit.c
 	cmp build/stage1.c build/stage1-gambit.c
 
+# More random programs. The same numbers are always the same programs, so go on
+# where the last run stopped: make fuzz FIRST=100000 COUNT=5000
+FIRST = 10000
+COUNT = 2000
+fuzz: all
+	tests/compiler/fuzz/run.sh $(FIRST) $(COUNT)
+
 bench: all
 	bench/run.py
 
 clean:
 	rm -rf build
 
-.PHONY: all check $(CHECKS) check-gambit bench clean
+.PHONY: all check $(CHECKS) check-gambit fuzz bench clean

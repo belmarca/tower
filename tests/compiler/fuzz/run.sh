@@ -1,0 +1,12 @@
+#!/bin/sh
+# Look for bugs in the compiler: run.sh [first [count]]
+#
+# Every program is compiled in two ways, see fuzz.py; every eighth also with
+# sanitizers. Programs that go wrong are reduced, printed, and left in
+# build/fuzz-compiler/failure-N.scm.
+here=$(cd "$(dirname "$0")" && pwd)
+first=${1:-10000} count=${2:-2000}
+status=0
+"$here/fuzz.py" --first "$first" --count "$count" --modes plain,gc || status=1
+"$here/fuzz.py" --first "$first" --count $((count / 8)) --batch 100 --modes asan || status=1
+exit $status
