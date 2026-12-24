@@ -87,7 +87,8 @@ Nothing waits for these; each says what is the case until you decide.
 1. **Types of record fields over the whole program** (branch `field-types`, 199 lines, tested before modules came): nbody takes
    39% less time, ack 18%, the other 14 programs the same. Not merged. I would leave it out unless records with
    floating-point numbers matter to you.
-2. **Exact integers without limit** (branch `numbers`): in the core language, or only in R7RS? Now: `fixnum overflow` is an error.
+2. **Exact integers without limit** (branch `numbers`) will be a choice for each file, `(exact-numbers)`, and always there in R7RS. As
+   the default, programs with floating-point numbers would take 2 to 5 times as long, and executables would double. Agreed?
 3. **`tower -s` by default?** It compiles what has changed, in about a second instead of 7 to 12, and costs 0 to 5% of
    speed on average. Now: whole programs, `-s` on request.
 4. **`.tower/` next to the sources**, or one cache for each user? Now: next to the sources, or `TOWER_CACHE`.
