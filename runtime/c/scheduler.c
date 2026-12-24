@@ -27,8 +27,11 @@
 #include <unistd.h>
 #include "runtime.h"
 
-#define THREAD_RESUME(t)  RECORD_REF(t, 1)
-#define THREAD_SLOT(t)    RECORD_REF(t, 2)
+/* The fields of threads: see lib/threads.scm. */
+#define THREAD_RESUME(t)     RECORD_REF(t, 1)
+#define THREAD_SLOT(t)       RECORD_REF(t, 2)
+#define THREAD_PENDING(t)    RECORD_REF(t, 7)
+#define THREAD_WAITS_FOR(t)  RECORD_REF(t, 8)
 
 /*
 ** What THREAD_RESUME can be:
@@ -38,11 +41,7 @@
 **     a continuation  return to it
 **     a vector        [continuation, host call]: it waits inside a callback, on the
 **                     C stack of that call
-**     a record        it was interrupted while it waited, and another thread uses its
-**                     stack now: see `parked` in lib/threads.scm. If it is woken, we
-**                     only write that down.
 */
-#define PARKED_WOKEN(p)   RECORD_REF(p, 3)
 
 
 /* ---- Queues ------------------------------------------------------------------------ */
@@ -376,10 +375,14 @@ static int somebody_ready(void)
     return 0;
 }
 
-/* The next thread to run on P, or 0 if all are waiting for each other. Our stack must be empty: we may have to wait,
-** and there may be collections meanwhile. */
+/* Why did next_thread return 0? Another processor may serve the signals before we do, so we cannot find out later. */
+static _Thread_local int is_deadlock;
+
+/* The next thread to run on P, or 0 if there are signals, or if all are waiting for each other. Our stack must be
+** empty: we may have to wait, and there may be collections meanwhile. */
 static word next_thread(struct processor *P)
 {
+    is_deadlock = 0;
     for (;;) {
         word thread = own_thread(P);
         if (!thread && __atomic_load_n(&searching, __ATOMIC_RELAXED) < 2) thread = search(P);
@@ -407,7 +410,7 @@ static word next_thread(struct processor *P)
         __atomic_store_n(&idle, idle - 1, __ATOMIC_RELAXED);
         pthread_mutex_unlock(&idle_lock);
         end_blocking(P);
-        if (deadlock) return 0;
+        if (deadlock) { is_deadlock = 1; return 0; }
     }
 }
 
@@ -522,21 +525,16 @@ SEGMENT(rt_schedule)
     sp = vm.high;
     if (!thread) {
         FRAME(0, rt_schedule_again);
-        if (signals_pending()) FORWARD(rt_serve_signals);
+        if (!is_deadlock) FORWARD(rt_serve_signals);
         TRAP(FALSE, intern("deadlock", 8, &vm), FALSE, FALSE);
     }
-    word resume = __atomic_load_n(&THREAD_RESUME(thread), __ATOMIC_ACQUIRE);
+    word resume = THREAD_RESUME(thread);
     if (resume == FALSE) fatal("a thread was made ready while it was running");
-    if (IS_RECORD(resume)) {                            /* parked; if just now it is no longer, try again */
-        if (!compare_and_swap(&PARKED_WOKEN(resume), FALSE, TRUE)) push(&vm, thread);
-        FORWARD(rt_schedule);
-    }
-    /* Do not keep an old stack alive. And somebody may be about to park the thread. */
-    if (!compare_and_swap(&THREAD_RESUME(thread), resume, FALSE)) {
-        push(&vm, thread);
-        FORWARD(rt_schedule);
-    }
-    __atomic_store_n(&vm.thread, thread, __ATOMIC_RELAXED);
+    THREAD_RESUME(thread) = FALSE;                      /* do not keep an old stack alive */
+    /* First we say who is running, then look whether it is to be interrupted. Those who interrupt
+    ** threads do it the other way round (rt_poke), so one of us will see the other. */
+    __atomic_exchange_n(&vm.thread, thread, __ATOMIC_SEQ_CST);
+    if (IS_CLOSURE(__atomic_load_n(&THREAD_PENDING(thread), __ATOMIC_SEQ_CST))) interrupt(&vm);
     if (IS_VECTOR(resume)) resume = VECTOR_REF(resume, 0);
     if (IS_CLOSURE(resume)) {
         FRAME(0, rt_schedule_again);
@@ -547,29 +545,19 @@ SEGMENT(rt_schedule)
     push_underflow(&vm, resume, 0);
     sp = vm.sp;
     vm.dynamic = OBJECT_FIELD(resume, 1);
-    RETURN(VOID);
+    word why = THREAD_WAITS_FOR(thread);                /* or 'again: see %wait in lib/threads.scm */
+    STORE(THREAD_WAITS_FOR(thread), FALSE);
+    RETURN(why == FALSE ? VOID : why);
 }
 
 /* What a new thread returns to. */
 SEGMENT(rt_schedule_again) { FORWARD(rt_schedule); }
 
-/* (%on-stack k f): leave the stack, go back to that of a thread, k, and call (f) on top of it. */
-SEGMENT(rt_on_stack)
-{
-    POLL(rt_on_stack, 2);
-    vm.sp = vm.high;
-    push_underflow(&vm, a1, 0);
-    sp = vm.sp;
-    vm.dynamic = OBJECT_FIELD(a1, 1);
-    ARGC(0);
-    JUMP0(CODE_OF(a2), a2);
-}
-
 /* (%poke thread): if it is running, it shall look at its pending field, soon. */
 SEGMENT(rt_poke)
 {
     for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++)
-        if (__atomic_load_n(&processors[i]->thread, __ATOMIC_RELAXED) == a1) interrupt(processors[i]);
+        if (__atomic_load_n(&processors[i]->thread, __ATOMIC_SEQ_CST) == a1) interrupt(processors[i]);
     RETURN(VOID);
 }
 
@@ -583,18 +571,10 @@ SEGMENT(rt_poke)
 */
 SEGMENT(rt_stay)                                        /* f returned: we go on */
 {
-    /* Our stack is saved, so somebody may have parked us meanwhile: then it is no longer
-    ** ours. Whoever has it will go on in our place, with the value of f. */
-    for (;;) {
-        word resume = __atomic_load_n(&THREAD_RESUME(vm.thread), __ATOMIC_ACQUIRE);
-        if (!IS_RECORD(resume)) {
-            if (compare_and_swap(&THREAD_RESUME(vm.thread), resume, FALSE)) break;
-        } else if (compare_and_swap(&PARKED_WOKEN(resume), FALSE, a1 == FALSE ? TRUE : a1))
-            FORWARD(rt_schedule);
-        else
-            PAUSE();                                    /* it is about to give our stack back */
-    }
+    THREAD_RESUME(vm.thread) = FALSE;
     vm.leaving = 0;
+    /* A space test may have failed meanwhile for the sake of an interruption, in vain. */
+    if (IS_CLOSURE(__atomic_load_n(&THREAD_PENDING(vm.thread), __ATOMIC_SEQ_CST)) || signals_pending()) interrupt(&vm);
     POP_FRAME(0);
     RETURN(a1);
 }
@@ -654,14 +634,15 @@ SEGMENT(rt_sleep_until)
     RETURN(VOID);
 }
 
-/* (%cancel-sleep thread): if it is still asleep, it will not wake up. */
+/* (%cancel-sleep thread): if it is still asleep, it will not wake up. Was it? */
 SEGMENT(rt_cancel_sleep)
 {
     pthread_mutex_lock(&idle_lock);
     word i = THREAD_SLOT(a1);
-    if (IS_FIXNUM(i) && (size_t)UNFIX(i) < sleeper_count && sleepers[UNFIX(i)].thread == a1) remove_sleeper(UNFIX(i));
+    int asleep = IS_FIXNUM(i) && (size_t)UNFIX(i) < sleeper_count && sleepers[UNFIX(i)].thread == a1;
+    if (asleep) remove_sleeper(UNFIX(i));
     pthread_mutex_unlock(&idle_lock);
-    RETURN(VOID);
+    RETURN(BOOL(asleep));
 }
 
 /* (%core-count) */
@@ -674,5 +655,4 @@ CHECKED(rt_yield, 0)
 CHECKED(rt_sleep_until, 2)
 CHECKED(rt_core_count, 0)
 CHECKED(rt_cancel_sleep, 1)
-CHECKED(rt_on_stack, 2)
 CHECKED(rt_poke, 1)
