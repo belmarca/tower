@@ -214,6 +214,9 @@ static word forward(struct worker *w, word v)
     else if (!__atomic_compare_exchange_n(p, &first, moved, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
         return tag == TAG_PAIR ? TAG_PTR(MOVED_ADDRESS(first), TAG_PAIR) : first;
     w->next += n;
+#ifdef REPLAY
+    if (UNLIKELY(replay_header) && (first == replay_header || tag == TAG_PAIR)) replay_copied(to, p);
+#endif
     return v;
 }
 
@@ -347,6 +350,18 @@ static word survivor(word v)
     return IS_HEADER(*p) ? 0 : *p;
 }
 
+#ifdef REPLAY
+/* The same for any value. */
+static word new_value(word v)
+{
+    if (TAG_OF(v) == TAG_OBJECT) return survivor(v);
+    if (TAG_OF(v) != TAG_PAIR) return v;
+    word *p = UNTAG_PTR(v, TAG_PAIR);
+    if (!IN_HEAP(p) || !block[BLOCK_OF(p)].old) return v;
+    return IS_MOVED(*p) ? TAG_PTR(MOVED_ADDRESS(*p), TAG_PAIR) : 0;
+}
+#endif
+
 /* All other processors are stopped, and we hold heap_lock. */
 static void collect(void)
 {
@@ -378,6 +393,9 @@ static void collect(void)
     collecting = 0;
     while (helpers) pthread_cond_wait(&stopped, &heap_lock);
     host_values_survive(survivor);
+#ifdef REPLAY
+    replay_collected(new_value);
+#endif
 
     /* Free what was not reached. */
     int dead = 0;                                           /* is the large object we are in? */
@@ -555,5 +573,20 @@ void start_processor(struct processor *P)
     __atomic_store_n(&processor_count, processor_count + 1, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&heap_lock);
 }
+
+#ifdef REPLAY
+/* Has the object at p been allocated? */
+int object_exists(word *p)
+{
+    if (!IN_HEAP(p)) return 1;
+    size_t b = BLOCK_OF(p);
+    return (block[b].use == SMALL && !(p >= vm.hp && p < vm.sp && p >= vm.low && p < vm.low + BLOCK_WORDS)) || block[b].use == LARGE;
+}
+
+size_t heap_bytes(void) { return blocks_used * BLOCK_BYTES; }
+
+/* While a debugger looks around, objects shall stay where they are, if possible. */
+void keep_objects_in_place(void) { blocks_limit += ((size_t)1 << 30) / BLOCK_BYTES; }
+#endif
 
 void interrupt(struct processor *P) { set_reserve(P, HUGE_RESERVE); }

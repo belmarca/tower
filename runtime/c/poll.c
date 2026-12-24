@@ -18,6 +18,7 @@
 ** Locks: idle_lock of scheduler.c protects everything here. The collector takes
 ** it too, as our OS thread is not a processor and does not stop for it.
 */
+#define _GNU_SOURCE
 #include "runtime.h"
 #include <errno.h>
 #include <poll.h>
@@ -70,6 +71,50 @@ static void wake_waiters(int fd, unsigned events)
     }
 }
 
+#ifdef REPLAY
+/* The same without another OS thread, where replay.c asks for it. */
+int poll_files(int wait, word until)
+{
+    static struct pollfd *p;
+    static int size;
+    int n = 0, ready;
+    if (!waiting && !wait) return 0;
+    if (replay_playing()) {
+        if (wait ? (ready = (int)replay_get('I')) < 0 : !replay_optional('P', 0)) return -1;
+        if (!wait) ready = (int)replay_more(0);
+        for (int i = 0; i < ready; i++) {
+            int fd = (int)replay_more(0);
+            wake_waiters(fd, (unsigned)replay_more(0));
+        }
+        replay_end();
+        return ready;
+    }
+    for (int fd = 0; fd < first_size; fd++) {
+        if (first[fd] < 0) continue;
+        if (n == size) p = grow(p, &size, n + 1, sizeof *p);
+        p[n] = (struct pollfd){ .fd = fd };
+        for (int i = first[fd]; i >= 0; i = waiters[i].next) p[n].events |= waiters[i].events;
+        n++;
+    }
+    struct timespec t = { 0 };
+    word now = clock_ns();
+    if (until > now) t = (struct timespec){ (until - now) / 1000000000, (until - now) % 1000000000 };
+    ready = ppoll(p, n, wait && !until ? NULL : &t, NULL);
+    if (ready < 0 && errno != EINTR) fatal("poll failed");
+    if (wait) replay_put('I', ready);
+    else if (!replay_optional('P', ready > 0)) return 0;
+    else replay_more(ready);
+    if (ready < 0) return -1;
+    for (int i = 0; i < n; i++)
+        if (p[i].revents) {
+            replay_more(p[i].fd);
+            replay_more(p[i].revents);
+            wake_waiters(p[i].fd, p[i].revents);
+        }
+    return ready;
+}
+#endif
+
 static void *poller(void *unused)
 {
     struct epoll_event e[64];
@@ -99,6 +144,12 @@ void poll_closed(int fd)
     wake_somebody();
 }
 
+#ifdef REPLAY
+# define EPOLL 0
+#else
+# define EPOLL 1
+#endif
+
 /* For the collector. */
 void visit_waiters(void (*visit)(word *))
 {
@@ -111,11 +162,11 @@ SEGMENT(rt_wait_for_fd)
     int fd = (int)UNFIX(a1);
     short events = a2 == FALSE ? POLLIN : POLLOUT;      /* the same numbers as EPOLLIN and EPOLLOUT */
     struct pollfd p = { .fd = fd, .events = events };
-    if (fd < 0 || poll(&p, 1, 0) != 0) RETURN(FALSE);
+    if (REPLAYED('f', fd < 0 || poll(&p, 1, 0) != 0)) RETURN(FALSE);
 
     start_scheduler();
     lock_scheduler();
-    if (epoll < 0) {
+    if (epoll < 0 && EPOLL) {
         pthread_t t;
         epoll = epoll_create1(EPOLL_CLOEXEC);
         if (epoll < 0 || pthread_create(&t, NULL, poller, NULL)) fatal("cannot wait for files");
@@ -134,7 +185,7 @@ SEGMENT(rt_wait_for_fd)
     waiters[i] = (struct waiter){ a3, waits_in(a3), first[fd], events };
     first[fd] = i;
     __atomic_store_n(&waiting, waiting + 1, __ATOMIC_RELAXED);
-    int watched = watch(fd);
+    int watched = EPOLL ? watch(fd) : 1;
     if (!watched) {                                     /* undo */
         first[fd] = waiters[i].next;
         waiters[i] = (struct waiter){ FALSE, NULL, free_waiters, 0 };

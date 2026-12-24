@@ -23,6 +23,10 @@
   ,q                  leave this level (or end of file: control-D)
 ")
 
+(define repl-input stdin)
+(define replay-command #f)               ; more commands, see replay.scm
+(define repl-frames '())                 ; those that ,f selects from
+
 (define (repl files)                     ; loads the files first
   (set! source-file "typed")
   (set! interactive? #t)                 ; see host.scm
@@ -39,8 +43,10 @@
         (begin (set! selected (list-ref frames n)) (%show-frame n selected stdout))
         (print "there are " (length frames) " frames")))
   (define (value x) (evaluate x (if selected (frame-variables selected) '())))
-  (define (argument) (read-with-lines stdin))
+  (define (argument) (read-with-lines repl-input))
   (define (command name)
+    (if (not (and replay-command (replay-command name selected argument value))) (usual-command name)))
+  (define (usual-command name)
     (case name
       ((help h) (write-string repl-help))
       ((b) (show-frames frames stdout))
@@ -63,6 +69,7 @@
     (match x
       (('unquote name) (command name) #t)
       (_ (show (value x)) #t)))
+  (set! repl-frames frames)
   (if (pair? frames) (set! selected (car frames)))
   (let loop ()
     (write-string (if (= level 0) "> " (string-append (number->string level) "> ")))
@@ -73,7 +80,7 @@
               (with-handler (lambda (c) (error-level c (+ level 1) leave))
                 (lambda ()
                   (%on-signal 0 (lambda (n) #f))         ; while we read
-                  (let ((x (read-with-lines stdin)))
+                  (let ((x (read-with-lines repl-input)))
                     (interruptible! (+ level 1) leave)
                     (cond ((eof-object? x) #f)
                           ((equal? x ',q) #f)
@@ -86,7 +93,7 @@
   (flush-output stdout)
   (print "error: " (condition->string c))
   (if (and (condition? c) (eq? (condition-kind c) 'read))
-      (begin (read-line stdin) (leave #t)))
+      (begin (read-line repl-input) (leave #t)))
   (let ((frames (program-frames (call/cc error-frames) (and (condition? c) (eq? (condition-kind c) 'interrupt)))))
     (show-frames frames stdout)
     (call/cc (lambda (return)

@@ -482,16 +482,16 @@
            (set! declarations (cons name declarations))
            (emit "\nSEGMENT(" name ") {\n")
            (case kind
-             ((entry tested-entry)
+             ((entry tested-entry join)
               (enter-with vars)
               (let ((cost (segment-cost body)))
                 (set-extra-space! cost)
-                (if (or (> cost 0) (eq? kind 'tested-entry)) (emit-entry-poll name vars)))
+                (if (or (> cost 0) (eq? kind 'tested-entry)) (emit-entry-poll name vars (eq? kind 'join))))
               (emit-tail body))
              ((loop)                     ; body: (label params . code)
               (enter-with vars)
               (set-extra-space! (segment-cost (cddr body)))
-              (emit-entry-poll name vars)
+              (emit-entry-poll name vars #t)
               (emit-loop-body (car body) (cadr body) (cddr body)))
              ((return)                   ; vars: (result . saved)
               (if (car vars)
@@ -511,13 +511,18 @@
            (emit "}\n")))
         (generate-segments!))))
 
+;; To record and replay runs, the tests that a program passes are counted: see REPLAY in
+;; vm.h. Those of loops and joins are not, and need another name.
+(define count-tests? #f)
+
 ;; If the test fails, the variables are saved in a frame (rt_retry in control.c):
 ;; name them, for debuggers.
-(define (emit-entry-poll name vars)
+(define (emit-entry-poll name vars label?)
   (add-debug-entry! name vars)
+  (emit "    " (if (and label? count-tests?) "LABEL_" ""))
   (if (= extra-space 0)
-      (emit "    POLL(" name ", " (length vars) ");\n")
-      (emit "    POLL_MORE(" name ", " (length vars) ", " extra-space ");\n")))
+      (emit "POLL(" name ", " (length vars) ");\n")
+      (emit "POLL_MORE(" name ", " (length vars) ", " extra-space ");\n")))
 
 (define (request-segment! name kind vars body)
   (set! pending (append pending (list (list name kind vars body)))))
@@ -529,7 +534,7 @@
     (if known (cdr known)
         (let* ((code (cdr (assq l label-code))) (name (new-segment-name (label-c l))))
           (set! label-segments (cons (cons l name) label-segments))
-          (request-segment! name (if (car code) 'loop 'entry)
+          (request-segment! name (if (car code) 'loop 'join)
                             (append (cadr code) (label-info l))
                             (if (car code) (cons l (cdr code)) (cddr code)))
           name))))

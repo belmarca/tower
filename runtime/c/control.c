@@ -26,6 +26,9 @@ static struct event { word handler; int count; } events[2] = { { FALSE, 0 }, { F
 
 static void on_signal(int signal)
 {
+#ifdef REPLAY
+    if (signal == SIGINT) { replay_signal(); return; }
+#endif
     struct event *e = &events[signal == SIGPROF];
     if (__atomic_fetch_add(&e->count, 1, __ATOMIC_RELAXED) && signal == SIGINT) _exit(130);
     for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++) interrupt(processors[i]);
@@ -47,6 +50,12 @@ SEGMENT(rt_on_signal)
 
 /* The fields of threads: see lib/threads.scm. */
 #define THREAD_PENDING(t)  RECORD_REF(t, 7)
+
+#ifdef REPLAY
+/* A control-C is served where replay.c says. */
+void interrupt_later(int n) { events[0].count += n; }
+int  interrupt_handled(void) { return events[0].handler != FALSE; }
+#endif
 
 int signals_pending(void)
 {
@@ -70,6 +79,41 @@ int signals_pending(void)
     } while (0)
 
 /*
+** A program that is recorded or replayed is only interrupted when it has no more
+** fuel (replay.c); other tests that fail are about space, and may fail at other places
+** the next time.
+*/
+#ifdef REPLAY
+# define TEST_FAILED(words)                                                                  \
+    int fuel_ = vm.fuel >= 0;                                                               \
+    int space_ = SPACE_LEFT >= vm.reserve + (words) * sizeof(word)
+# define ENTER_RUNTIME(words, returning)                                                    \
+    do {                                                                                    \
+        if (fuel_) replay_observe(returning);                                               \
+        /* An event must not change when we collect: our frame has taken some space. */    \
+        if (fuel_ || !space_) enter_runtime(&vm, words);                                    \
+    } while (0)
+# define HANDLE_EVENT(returning)                                                            \
+    do {                                                                                    \
+        if (fuel_) RETURN(VOID);                                                            \
+        SAVE_REGISTERS();                                                                   \
+        int what = replay_event(returning);                                                 \
+        if (what & REPLAY_STOP) {                                                           \
+            word handler = replay_handler();                                                \
+            ARGC(1);                                                                        \
+            JUMP1(CODE_OF(handler), handler, FIX(0));                                       \
+        }                                                                                   \
+        if (what & REPLAY_SERVE) SERVE_SIGNALS();                                           \
+        if (what & REPLAY_YIELD && vm.thread != FALSE && !vm.leaving && !CURRENT_LEVEL) JUMP0(rt_yield, NOTHING); \
+        RETURN(VOID);                                                                       \
+    } while (0)
+#else
+# define TEST_FAILED(words)                 ((void)0)
+# define ENTER_RUNTIME(words, returning)    enter_runtime(&vm, words)
+# define HANDLE_EVENT(returning)  ((void)0)
+#endif
+
+/*
 ** A segment whose space test failed comes here with its arguments still in the
 ** registers. We push them as a frame that starts the segment again, then let
 ** the runtime do its work: collect garbage, let another thread run... The
@@ -81,6 +125,7 @@ SEGMENT(rt_retry)
 {
     size_t n = vm.retry_count & 0xFFFF, words = vm.retry_count >> 16;
     word arguments[REGISTER_ARGS] = { a1, a2, a3 };
+    TEST_FAILED(words);
     FRAME(n + 3, rt_restart);
     SAVED(1) = vm.retry_segment;
     SAVED(2) = FIX(n);
@@ -88,8 +133,9 @@ SEGMENT(rt_retry)
     for (size_t i = 0; i < n; i++)
         SAVED(4 + i) = i < REGISTER_ARGS ? arguments[i] : vm.more[i - REGISTER_ARGS];
     SAVE_REGISTERS();
-    enter_runtime(&vm, words);
+    ENTER_RUNTIME(words, 0);
     LOAD_REGISTERS();
+    HANDLE_EVENT(0);
     SERVE_SIGNALS();
     if (__atomic_load_n(&vm.preempt, __ATOMIC_RELAXED) && vm.thread != FALSE && !vm.leaving && !CURRENT_LEVEL) {
         __atomic_store_n(&vm.preempt, 0, __ATOMIC_RELAXED);
@@ -129,11 +175,13 @@ SEGMENT(rt_return_again)
 SEGMENT(rt_retry_return)
 {
     size_t words = vm.retry_count >> 16;
+    TEST_FAILED(words);
     FRAME(1, rt_return_again);
     SAVED(1) = a1;
     SAVE_REGISTERS();
-    enter_runtime(&vm, words);
+    ENTER_RUNTIME(words, 1);
     LOAD_REGISTERS();
+    HANDLE_EVENT(1);
     SERVE_SIGNALS();
     RETURN(VOID);
 }

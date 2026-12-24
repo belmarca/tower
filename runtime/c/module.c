@@ -103,7 +103,7 @@ SEGMENT(rt_run_command)
     if (!command) TRAP(FALSE, intern("%run-command", 12, &vm), a1, FALSE);
     SAVE_REGISTERS();
     begin_blocking(&vm);
-    int status = system(command);
+    int status = REPLAYED('!', system(command));
     end_blocking(&vm);
     LOAD_REGISTERS();
     free(command);

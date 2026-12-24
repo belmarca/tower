@@ -1,0 +1,64 @@
+#!/bin/sh
+# Record programs and replay them; go back in time in the debugger.
+#
+#     run.sh            check
+#     run.sh --accept   the current output of the debugger becomes the expected one
+cd "$(dirname "$0")/../.." || exit 1
+[ "$TOWER_REPLAY" ] || make -s build/tower-replay || exit 1
+
+# A replay that goes wrong can use much memory, and there are copies of it: where systemd can
+# do it, all of them together get no more than 1 GB.
+if [ ! "$LIMITED" ] && systemd-run --user --scope -q true 2>/dev/null; then
+    LIMITED=1 exec systemd-run --user --scope -q -p MemoryMax=1000M -p MemorySwapMax=0 timeout 900 "$0" "$@"
+fi
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+failures=0
+fail() { echo "FAILED: $*"; failures=1; }
+
+# Threads, slow input, the clock, timeouts: each replay prints the same, the clock included.
+# (`tower replay' checks the time of each system call, and all output, by itself.)
+: > "$tmp/recorded"
+{ while ! grep -q ready "$tmp/recorded"; do sleep 0.02; done; for i in 1 2 3; do echo "line $i"; sleep 0.05; done; } |
+    timeout 60 bin/tower record -o "$tmp/log" tests/replay/threads.scm > "$tmp/recorded" 2>&1
+grep -q '^counter: ' "$tmp/recorded" || { fail "threads.scm"; cat "$tmp/recorded"; }
+for i in $(seq 20); do
+    timeout 60 bin/tower replay "$tmp/log" > "$tmp/replayed" 2>&1 < /dev/null || fail "replay $i"
+    cmp -s "$tmp/recorded" "$tmp/replayed" || { fail "replay $i is different"; diff "$tmp/recorded" "$tmp/replayed" | head -5; break; }
+done
+echo "replay: threads done"
+
+# A program with a race: some seeds fail, some do not; and each run is the same again.
+good=0 bad=0
+for seed in 1 2 3 4 5 6; do
+    timeout 60 bin/tower record -s $seed -o "$tmp/log$seed" tests/replay/race.scm > "$tmp/recorded" 2>&1
+    status=$?
+    if [ $status = 0 ]; then good=$((good + 1)); else bad=$((bad + 1)); fi
+    timeout 60 bin/tower replay "$tmp/log$seed" > "$tmp/replayed" 2>&1
+    [ $? = $status ] && cmp -s "$tmp/recorded" "$tmp/replayed" || fail "race, seed $seed: another result"
+done
+[ $good -gt 0 ] && [ $bad -gt 0 ] || fail "race: $good good and $bad bad runs, I expected both"
+echo "replay: race done"
+
+# A loop without end, control-C, and what it was doing.
+cat > "$tmp/hangs.scm" <<'END'
+(define (collatz n) (if (= n 1) 'done (collatz (if (even? n) (quotient n 2) (+ (* 3 n) 5)))))
+(print "start") (flush-output)
+(collatz 27)
+END
+timeout 60 bin/tower record -o "$tmp/log" "$tmp/hangs.scm" > "$tmp/recorded" 2>&1 & recorder=$!
+for i in $(seq 100); do grep -q . "$tmp/recorded" && break; sleep 0.1; done
+sleep 0.5
+kill -INT $recorder             # timeout passes it on
+wait $recorder; [ $? = 130 ] || fail "control-C: status"
+printf ',back 3\n,q\n' | timeout 60 bin/tower debug --replay "$tmp/log" > "$tmp/replayed" 2>&1
+[ "$(grep -c 'in collatz (.*): n = ' "$tmp/replayed")" = 2 ] || { fail "control-C"; cat "$tmp/replayed"; }
+
+# The debugger. The times of the steps change with the library.
+timeout 60 bin/tower record -s 1 -o "$tmp/log" tests/replay/back.scm > "$tmp/recorded" 2>&1
+timeout 120 bin/tower debug --replay "$tmp/log" < tests/replay/back.in 2>&1 | sed 's/at time [0-9]*/at time T/' > "$tmp/back"
+if [ "$1" = --accept ]; then cp "$tmp/back" tests/replay/back.expected
+elif diff tests/replay/back.expected "$tmp/back"; then echo "replay: back done"
+else fail back; fi
+
+[ $failures = 0 ] && echo "replay: all tests passed"
+exit $failures

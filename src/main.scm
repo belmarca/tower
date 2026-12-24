@@ -5,6 +5,9 @@
 ;;     tower --run program.scm argument ...
 ;;     tower --debug program.scm argument ...
 ;;     tower --profile program.scm argument ...
+;;     tower --record log seed program.scm argument ...
+;;     tower --replay log
+;;     tower --debug-replay log
 
 (include "../lib/all.scm")
 (include "../lib/eval.scm")
@@ -24,6 +27,7 @@
 (include "run.scm")
 (include "repl.scm")
 (include "profile.scm")
+(include "replay.scm")
 (include "driver.scm")
 
 (define (report c) (write-string (string-append "error: " (condition->string c) "\n") stderr))
@@ -31,5 +35,6 @@
 (define run (program-runner compile-program report 'run:command-line (lambda (path arguments) arguments)))
 
 (main compile-file report repl
-      (list (cons "--run" run) (cons "--debug" (debugger run)) (cons "--profile" (profiler run)))
+      (list (cons "--run" run) (cons "--debug" (debugger run)) (cons "--profile" (profiler run))
+            (cons "--record" (recorder run)) (cons "--replay" (replayer run #f)) (cons "--debug-replay" (replayer run #t)))
       (command-line))

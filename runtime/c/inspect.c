@@ -17,7 +17,10 @@ static const struct code_info *search_code(word code)
 }
 
 /* The tables are long, but debuggers and profilers ask for the same few. */
-static const struct code_info *find_code(word code)
+#ifndef REPLAY
+static
+#endif
+const struct code_info *find_code(word code)
 {
     static _Thread_local struct { word code; const struct code_info *info; } found[256];
     size_t i = (code >> 4) % 256;

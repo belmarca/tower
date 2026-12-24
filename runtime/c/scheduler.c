@@ -286,12 +286,21 @@ void push_from_outside(word thread, struct host_call *h)    /* the scheduler is 
 static void wake_sleepers(struct processor *P)
 {
     if (__atomic_load_n(&next_wake, __ATOMIC_RELAXED) == NEVER) return;
+#ifdef REPLAY
+    if (replay_playing()) {
+        if (!replay_optional('Z', 0)) return;
+        for (int n = (int)replay_more(0); n > 0; n--) push(P, remove_sleeper(0));
+        replay_end();
+        return;
+    }
+#endif
     word t = clock_ns();
-    if (!somebody_wakes(t)) return;
+    if (!REPLAYED_CHANCE('Z', somebody_wakes(t))) return;
     int woken = 0, elsewhere = 0;
     pthread_mutex_lock(&idle_lock);
     for (; sleeper_count && sleepers[0].when <= t; woken++) elsewhere |= push(P, remove_sleeper(0));
     pthread_mutex_unlock(&idle_lock);
+    REPLAYED_DETAIL(woken);
     if (elsewhere) wake_all();
     if (woken > 1) wake_somebody();
 }
@@ -330,6 +339,9 @@ static word own_thread(struct processor *P)
         thread = take_overflow(P, (QUEUE_SIZE - used) / 2);
     }
     P->interrupted = 0;
+#ifdef REPLAY
+    if (turn % 64 == 0) poll_files(0, 0);
+#endif
     if (!thread) thread = take(&queues[P->id]);
     if (!thread) thread = take_overflow(P, QUEUE_SIZE / 2);
     return thread ? thread : take_ready(P);
@@ -380,6 +392,14 @@ static int somebody_ready(void)
 ** and there may be collections meanwhile. */
 static word next_thread(struct processor *P)
 {
+#ifdef REPLAY                                           /* there are no others */
+    for (;;) {
+        word thread = own_thread(P);
+        if (thread) return thread;
+        if (signals_pending() || (!sleeper_count && !threads_poll())) return 0;
+        if (!replay_wait(sleeper_count ? sleepers[0].when : 0)) return 0;
+    }
+#endif
     for (;;) {
         word thread = own_thread(P);
         if (!thread && __atomic_load_n(&searching, __ATOMIC_RELAXED) < 2) thread = search(P);
@@ -460,9 +480,16 @@ static void visit_threads(void (*visit)(word *))
     unlock_scheduler();
 }
 
+#ifdef REPLAY
+int others_ready(void) { return queues && (occupied(&queues[0]) || overflow_count || sleeper_count || vm.ready || vm.ready_first); }
+#endif
+
 /* How many processors? One for each core, unless TOWER_CORES says otherwise. */
 static int cores(void)
 {
+#ifdef REPLAY
+    return 1;
+#endif
     char *s = getenv("TOWER_CORES");
     long n = s && *s ? strtol(s, NULL, 10) : sysconf(_SC_NPROCESSORS_ONLN);
     return n < 1 ? 1 : n > MAX_PROCESSORS ? MAX_PROCESSORS : (int)n;
@@ -482,6 +509,9 @@ void start_scheduler(void)
     if (!queues) fatal("out of memory");
     memset(queues, 0, n * sizeof *queues);
     visit_scheduler_roots = visit_threads;
+#ifdef REPLAY                                           /* replay.c counts the time */
+    return;
+#endif
     if (pthread_create(&t, NULL, ticker, NULL)) fatal("cannot start an OS thread");
     for (int i = 1; i < n; i++)
         if (pthread_create(&t, NULL, run_processor, NULL)) fatal("cannot start an OS thread");

@@ -1,0 +1,200 @@
+;; tower record, tower replay, tower debug --replay
+;;
+;; Record a run of a program, do the same again, and look at any moment of it. The work
+;; is done by the runtime (runtime/c/replay.c), if it was compiled with -DREPLAY: then
+;; there is an exact time, the number of space tests the program has passed. Here are
+;; the commands of the debugger.
+;;
+;; When the program stops, we are in a copy of the process that is thrown away
+;; afterwards. So whatever one does here does not disturb the run: going on, or
+;; back, is done by another copy, which starts from a checkpoint.
+
+(define-macro (replay operation . arguments)
+  (let ((all '(can open-record open-log start arrive go-live time message text go local-is search-local search-place place)))
+    `(%replay ,(list-index (lambda (x) (eq? x operation)) all)
+              ,(if (pair? arguments) (car arguments) #f)
+              ,(if (and (pair? arguments) (pair? (cdr arguments))) (cadr arguments) #f))))
+
+(define (replay-error . text)
+  (for-each (lambda (s) (display s stderr)) (append text '("\n")))
+  (%exit 71))
+
+(define (check-can-replay)
+  (if (not (replay can)) (replay-error "this tower-compiler cannot record: use bin/tower")))
+
+;; Start the time of the run, just before the program. After this, all of them do the same.
+(define (start-run debug?) (current-thread) (replay start debug? stopped-at-test))
+
+;; The log starts with: the program, its arguments, and a number made from the C code.
+(define (recorder run)
+  (lambda (log seed+program)
+    (let ((path (cadr seed+program)) (arguments (cddr seed+program)) (seed (string->number (car seed+program))))
+      (check-can-replay)
+      (set! on-start
+        (lambda ()
+          (let ((text (with-output-to-string (lambda () (write (list path arguments native-code-hash))))))
+            (if (not (replay open-record (cons log text) seed)) (replay-error "cannot write the log " log)))
+          (start-run #f)))
+      (run path arguments))))
+
+(define (replayer run debug?)
+  (lambda (log ignored)
+    (check-can-replay)
+    (let ((text (replay open-log log)))
+      (if (not text) (replay-error log " is not a log made by tower record"))
+      (match (car (read-from-string text))
+        ((path arguments hash)
+         (set! on-start
+           (lambda ()
+             (if (not (= hash native-code-hash))
+                 (replay-error "the program, or the compiler, has changed since " log " was recorded"))
+             (if debug? (prepare-debugger!))
+             (start-run debug?)))
+         (run path arguments))))))
+
+;; ---- The debugger ----------------------------------------------------------------------------
+
+(define stopped-stack #f)                ; the continuation where the program stopped
+(define stopped-for-good? #f)            ; it does not go on after this
+(define stopped-status 70)
+
+(define (prepare-debugger!)
+  (let ((us (current-thread)))
+    (set! interactive? #t)
+    (set! %uncaught
+      (lambda (c)
+        (stop!)
+        (set! stopped-for-good? #t)
+        (tell-message)
+        (print "at time " (replay time))
+        (error-level c 1 leave-debugger)))
+    (%on-signal 0 (lambda (n) (thread-interrupt! us stopped-at-test)))))
+
+(define (leave-debugger x) (flush-output stdout) (%exit stopped-status))
+
+;; The program has stopped: from now on, we use the real system. Returns the reason, or
+;; #f if it shall not stop here.
+(define (stop!)
+  (let ((why (replay arrive)))
+    (when why
+      ;; Should it be in the middle of some output: nobody else will finish that.
+      (set-mutex-state! (output-port-mutex stdout) #f)
+      (set-mutex-state! (output-port-mutex stderr) #f)
+      (flush-output stdout)
+      (replay go-live)
+      (set! source-file "typed")
+      (set! replay-command time-command)
+      (let ((typed (replay text #f 0)))
+        (set! repl-input (%make-input "stdin" 0 (string-append typed (make-string 4096 0)) (string-length typed))))
+      (call/cc (lambda (k) (set! stopped-stack k))))
+    why))
+
+;; Called by the runtime: at a test for space, on top of what the program was doing; or
+;; instead of ending the program.
+(define (stopped-at-test . why)
+  (let ((why (stop!)))
+    (if why
+        (with-output-to stdout
+          (lambda ()
+            (case why
+              ((1) (set! stopped-for-good? #t)
+                   (set! stopped-status (replay time #t))
+                   (print "the program has ended with status " stopped-status ", at time " (replay time)))
+              ((2) (set! stopped-for-good? #t) (print "at time " (replay time) ", the end of the log"))
+              (else (tell-message) (print "at time " (replay time))))
+            (let ((frames (if (eq? why 1) '() (drop-our-frames (error-frames stopped-stack)))))
+              (show-frames frames stdout)
+              (repl-level 1 frames #f)
+              (leave-debugger #f)))))))
+
+(define (drop-our-frames l)
+  (if (and (pair? l) (%frame-from? (car l) '("src/replay.scm" "src/repl.scm"))) (drop-our-frames (cdr l)) l))
+
+;; What came out of the search that brought us here?
+(define (tell-message)
+  (let ((message (replay message)) (what (replay text #f 1)))
+    (case message
+      ((1) (print "there is nothing before"))
+      ((2) (if (string=? what "") #f (print what " got this value here:")))
+      ((3) (print what " has had this value since the start of the program"))
+      ((4) (print what " is still " (%brief (place-value) 60) " here; it changes right after this:"))
+      ((5) (print what ": the object that holds it is made right after this:"))
+      ((6) (print "this is the first step of the program"))
+      ((8) (print "there are too many objects like this one: I cannot follow it"))
+      ((7) (print what " is not defined yet; it is right after this:")))))
+(define (place-value) (replay place))
+
+(define (go! operation a b what)
+  (let ((port repl-input))
+    (replay text (substring (input-port-buffer port) (input-port-pos port) (input-port-end port)) 0)
+    (replay text what 1)
+    (flush-output stdout)
+    (%replay operation a b)))
+
+(define replay-help "
+  The program was recorded, and can be seen at any time of its run:
+
+  ,go                 go on, to the next error or the end
+  ,back n             go back n steps of the program: calls, returns, times around a loop
+  ,step n             go on for n steps
+  ,to time            go to this time
+  ,when x             go to where the variable x of the selected frame, or the global x,
+                      got the value it has
+  ,when (f e)         the same for a field of a record, (vector-ref e i), (car e), (cdr e)
+
+  What you change here is forgotten then.
+")
+
+;; The commands that are different here. True if this was one.
+(define (time-command name selected argument value)
+  (case name
+    ((go) (if stopped-for-good? (print "this is the end of the run") (go! 9 0 #f "")) #t)
+    ((return) (print "this program was recorded: it did not get another value here") #t)
+    ((back) (go! 9 (- (steps (argument))) #f "") #t)
+    ((step) (if stopped-for-good? (print "this is the end of the run") (go! 9 (steps (argument)) #f "")) #t)
+    ((to) (go! 9 (steps (argument)) #t "") #t)
+    ((when) (go-when (argument) selected value) #t)
+    ((help h) (write-string replay-help) #f)
+    (else #f)))
+(define (steps n) (if (and (fixnum? n) (> n 0)) n 1))
+
+(define (go-when x selected value)
+  (define (place! object i) (go! 12 object i (%brief x 60)))
+  (match x
+    (('vector-ref v i) (place! (value v) (value i)))
+    (('car e) (place! (check-arg pair? (value e) 'car) 0))
+    (('cdr e) (place! (check-arg pair? (value e) 'cdr) 1))
+    ((accessor e)
+     (let* ((r (value e)) (i (and (record? r) (field-number accessor r))))
+       (if i (place! r i) (print "I can follow fields of records, elements of vectors, car and cdr"))))
+    ((? symbol?)
+     (let ((local (and selected (assq x (frame-variables selected)))))
+       (cond (local
+              (let ((place (frame-place selected)))
+                (replay local-is place x)
+                (go! 11 #f #f (symbol->string x))))
+             ((symbol-bound? x) (place! x 0))
+             (else (print x " is not a variable here")))))
+    (_ (print "I can follow variables and fields"))))
+
+(define (field-number accessor r)        ; point-x -> 1, for a record of type point
+  (let ((type (%record-ref r 0)))
+    (and (record? type)
+         (let loop ((names (%record-ref type 2)) (i 1))
+           (cond ((null? names) #f)
+                 ((eq? accessor (symbol-append (%record-ref type 1) '- (car names))) i)
+                 (else (loop (cdr names) (+ i 1))))))))
+
+;; Where the selected frame is on the stack: (continuation . word). Frames do not know,
+;; so look for one of the same procedure; there may be several, in the same order.
+(define (frame-place selected)
+  (define (same l) (filter (lambda (f) (eq? (frame-info f) (frame-info selected))) l))
+  (define (position x l) (if (eq? x (car l)) 0 (+ 1 (position x (cdr l)))))
+  (define (places k i)
+    (let ((f (%stack-frame k i)))
+      (cond ((not f) '())
+            ((eq? (vector-ref f 1) #t) (places (vector-ref f 3) (vector-ref f 4)))
+            ((eq? (vector-ref f 0) (frame-info selected)) (cons (cons k i) (places k (vector-ref f 2))))
+            (else (places k (vector-ref f 2))))))
+  (list-ref (places (vector-ref (%closure-parts stopped-stack) 1) 0)
+            (position selected (same repl-frames))))

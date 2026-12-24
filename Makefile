@@ -9,7 +9,7 @@
 
 CC      = gcc
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
-RUNTIME = heap control scheduler poll module system inspect host r7rs
+RUNTIME = heap control scheduler poll module system inspect host r7rs replay
 
 COMPILER = $(filter-out src/r7rs%, $(wildcard src/*.scm)) $(wildcard lib/*.scm)
 R7RS     = $(wildcard src/r7rs*.scm lib/r7rs/*.scm)
@@ -31,6 +31,12 @@ build/stage1.c: build/seed $(COMPILER)
 build/tower-r7rs: build/tower-compiler $(R7RS)
 	OPT=-O1 LDFLAGS=-rdynamic bin/tower src/r7rs-main.scm -o $@
 
+# To record and replay runs of programs (docs/REPLAY.md). bin/tower makes it when it is needed.
+build/tower-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADERS)
+	build/tower-compiler src/main.scm --library lib/ --replay-build -o build/replay.c
+	CFLAGS="$$CFLAGS -DREPLAY" LDFLAGS=-rdynamic bin/tower build/replay.c -o $@.new
+	mv $@.new $@
+
 build/seed: seed/seed.c | build
 	$(CC) -std=gnu11 -O2 -Wall -Wextra $< -o $@ -lm
 
@@ -46,7 +52,7 @@ build:
 
 # ---- Tests: each can run alone; `make -j check` runs them together.
 
-CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host
+CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-replay
 
 check: $(CHECKS)
 
@@ -64,6 +70,9 @@ check-compiler: all            # old bugs; then random programs, compiled and ru
 
 check-debug: all                # backtraces, descriptions of values, the REPL
 	tests/debug/run.sh
+
+check-replay: all               # record, replay, go back
+	tests/replay/run.sh
 
 check-host: all                # calling C and being called by it
 	tests/host/run.sh

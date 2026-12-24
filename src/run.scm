@@ -10,6 +10,9 @@
 (define compiler-command
   "${CC:-gcc} -std=gnu23 -O2 $CFLAGS -w -fno-math-errno -shared -fPIC -fno-plt -fvisibility=hidden -ftls-model=initial-exec -DFOR_MODULE")
 
+;; Says which program it was: for replay.scm.
+(define native-code-hash 0)
+
 ;; Compile the IR to a shared object, load it, and run its top-level expressions.
 (define (load-native program) ((native-code program)))
 
@@ -22,8 +25,10 @@
       (string-append "'" (string-append* (map (lambda (c) (if (char=? c #\') "'\\''" (string c))) (string->list s))) "'"))
     (check-program program)
     (set! include-source? #t)
+    (set! count-tests? (%replay 0 #f #f))
     (generate-c program port #t)
     (close-output-port port)
+    (if count-tests? (set! native-code-hash (string-hash (read-file (string-append file ".c")))))
     (let* ((status (%run-command (string-append compiler-command " -I " (quoted (string-append library-directory "../runtime/c"))
                                                 " " (quoted (string-append file ".c")) " -o " (quoted (string-append file ".so"))
                                                 (string-append* (map (lambda (l) (string-append " " l)) (reverse host-links))))))
