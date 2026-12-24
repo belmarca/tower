@@ -2,10 +2,10 @@
 ** module.c - adding compiled code to a running program
 ** ====================================================
 **
-** A module is generated C like any other, compiled as a shared object. It
-** differs in one thing: its symbols, and with them its global variables, must be
-** those of the running program. So the generated macros SYM_x and GLOBAL_x go
-** through the table `symbols`, and when loading the module we
+** A module is generated C like any other, compiled separately. It differs in one
+** thing: its symbols, and with them its global variables, must be those of the
+** running program. So the generated macros SYM_x and GLOBAL_x go through the
+** table `symbols`, and when linking the module we
 **
 **   1. look up each of its symbols by name, and put the one found in the table;
 **   2. make the module's constants refer to those symbols too;
@@ -13,11 +13,34 @@
 **
 ** From then on its constants are static data like those of the program itself.
 ** Modules are never unloaded.
+**
+** They come in groups: a program and the modules it uses, in the order in which
+** they must run, listed in `linked_modules`. A group is a shared object, loaded
+** by `tower run` and the REPL; or part of the executable, whose main program is
+** then just the library. See docs/MODULES.md.
 */
 #include "runtime.h"
 #include <dlfcn.h>
 
-static struct module *modules;
+static struct module *modules;                          /* all, the last one first */
+extern struct module *const linked_modules[] __attribute__((weak));     /* those in the executable, if any */
+
+/*
+** The compiler numbers the host types of a module from 1, and its exports from 0,
+** without knowing about others. The runtime needs numbers that are unique in the
+** program: a module that knows how many it has gets them from the end of the
+** tables. (A program, or what is typed into the REPL, uses those at the start.)
+*/
+static void number_host_objects(struct module *m)
+{
+    static int types = HOST_TYPES, exports = HOST_TYPES;
+    if (!m->first_host_type) return;
+    types -= m->host_types;
+    exports -= m->host_exports;
+    if (types <= 0 || exports < 0) fatal("the modules have too many host types or procedures for the host");
+    *m->first_host_type = types - 1;
+    *m->first_host_export = exports;
+}
 
 /* Is w a symbol in the static data of m? */
 static int own_symbol(struct module *m, word w)
@@ -42,6 +65,7 @@ static void link_module(struct module *m)
             if (own_symbol(m, *p)) *p = SYMBOL_VALUE(*p);
             p++;
         }
+    number_host_objects(m);
     m->next = modules;
     __atomic_store_n(&modules, m, __ATOMIC_RELEASE);
 }
@@ -75,8 +99,22 @@ static char *c_string(word s)
     return copy;
 }
 
-/* (%load-module path): the procedure to call to run its top level, or a symbol
-** saying what went wrong. */
+/* What a main program returns to. (Most never do, but call `exit`.) The library, as
+** the main program of an executable made of modules, does: then their turn comes. */
+SEGMENT(rt_end)
+{
+    static struct module *const *next;                      /* only the main thread comes here */
+    if (!next && linked_modules) {
+        for (next = linked_modules; *next; next++) link_module(*next);
+        next = linked_modules;
+    }
+    if (!next || !*next) exit(0);                           /* host code may have things to do then */
+    segment run = (*next++)->main;                          /* it will return to us again: sp stays */
+    JUMP0(run, FALSE);
+}
+
+/* (%load-module path): link the modules in a shared object. A list of procedures to
+** call, in this order, to run them; or a symbol saying what went wrong. */
 SEGMENT(rt_load_module)
 {
     POLL(rt_load_module, 1);
@@ -84,16 +122,23 @@ SEGMENT(rt_load_module)
     if (!path) TRAP(FALSE, intern("%load-module", 12, &vm), a1, FALSE);
     void *library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     free(path);
-    struct module *m = library ? dlsym(library, "the_module") : NULL;
-    if (!m) {
+    struct module *const *first = library ? dlsym(library, "linked_modules") : NULL;
+    if (!first) {
         const char *message = dlerror();
         RETURN(intern(message, strlen(message), &vm));
     }
-    link_module(m);
-    word procedure;
-    OBJECT(procedure, KIND_CLOSURE, 1);
-    INIT(procedure, 0, CODE(m->main));
-    RETURN(procedure);
+    long count = 0;
+    while (first[count]) count++;
+    POLL_MORE(rt_load_module, 1, 4 * count);                /* if we start again, nothing has happened yet */
+    for (long i = 0; i < count; i++) link_module(first[i]);
+    word all = NIL;
+    while (count-- > 0) {
+        word run;
+        OBJECT(run, KIND_CLOSURE, 1);
+        INIT(run, 0, CODE(first[count]->main));
+        CONS(all, run, all);
+    }
+    RETURN(all);
 }
 
 /* (%run-command text): run it with the shell; returns its exit status. */

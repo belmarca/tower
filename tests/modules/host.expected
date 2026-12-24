@@ -1,0 +1,7 @@
+2 5.0 7 (1.0 2.0 3.0)
+3000 5.0 7
+(#t #f) (#f #t)
+norm: p is not of type point: 
+unbox: b is not of type box: 
+(2.0 0.0) 42
+status 0

@@ -1,0 +1,12 @@
+fold-tree (f tree) #<procedure>
+depth (tree) #<procedure>
+depth-of (x) #<procedure>
+not a node: none
+3
+(one two words)
+error: not a node: leaf
+  0 in fold-tree (tree.scm:6): tree = leaf
+  1 in fold-tree (tree.scm:6): tree = #<node left: leaf value: 1 right: #f>
+  2 in fold-tree (tree.scm:6): tree = #<node left: #<node left: leaf value: 1 right: #f> value:...
+  3 in %main
+status 70
