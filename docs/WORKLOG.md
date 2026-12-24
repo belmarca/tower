@@ -67,3 +67,5 @@ Newest entries at the bottom. Times are local (EST).
 - 04:46 START (lead) ',ir name' and ',c name' in the REPL: see what the compiler makes of a procedure; and pretty-print in the library.
 - 04:53 DONE (lead) ',ir name', ',c name' and pretty-print; tested by reading back 1000 random data.
 - 04:53 START (lead) merging R7RS-small.
+- 04:58 DONE merged R7RS-small: 798 compliance checks pass, 2 marked deviations, 0 failures; the same expected values agree with Gambit and Guile in most sections. Costs about 1.3x the core language on fib and list-ops (busy machine). It also brought fixes for a select that left dead offers, and for eq? on copied constants.
+- 04:58 QUESTION for the user: running Chibi's R7RS test suite here as an independent check was blocked by the permission settings; it has not been run. To decide in the morning.

@@ -461,6 +461,8 @@ void let_collect(struct processor *P)
 
 static struct { size_t collections, blocks_copied, most_blocks; word stopping, collecting, longest; } statistics;
 
+size_t collection_count(void) { return statistics.collections; }
+
 void print_statistics(void)
 {
     fprintf(stderr, "collections: %zu, %.1f ms (longest %.2f ms, waiting for others to stop %.1f ms); "

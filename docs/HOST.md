@@ -232,6 +232,8 @@ avoid.
   which moves. Either let the procedure be a closure, or keep a table and pass the index.
 - `any` is refused in calls that block or call back, because the value may move during the call. In others, do not
   keep it.
+- R7RS programs (`import`) cannot use these forms yet: their strings are not strings of bytes, and names are resolved
+  differently.
 - Macros run in the compiler, so they cannot call host functions of the program. The seed interpreter does not know
   these forms.
 - `CFLAGS=... bin/tower` adds options. `bin/tower -g` checks host code too, with the address and undefined
@@ -239,22 +241,23 @@ avoid.
 
 ### Costs
 
-Nanoseconds per call, on a busy machine: only good for comparison. In parentheses, Gambit's `c-lambda` and
-`c-define` in the same program.
+Nanoseconds for each turn of a loop that makes the call, the best of several runs on a busy machine: good for
+comparison only. The last column is the same with Gambit's `c-lambda` and `c-define`.
 
-| | |
-|---|---|
-| empty function of two doubles, called from C in a loop | 3 |
-| the same called with known flonums | 4 (39) |
-| the same, arguments of unknown type | 15 |
-| `int` to `int` | 4 (28) |
-| `strlen` of 12 bytes | 23 (94) |
-| short string to string | 45 |
-| `blocking` | 100 |
-| call that can call back | 46 |
-| one callback | 46 (200) |
-| escape from a callback | 190 |
-| callback that waits, and others run | 170 |
+| | in C | here | Gambit |
+|---|---|---|---|
+| empty loop | | 0.6 | |
+| function that adds two doubles, arguments known to be flonums | 1.5 | 2.2 | 14 |
+| the same, arguments of unknown type | | 5.7 | |
+| `hypot`, arguments known to be flonums | 19 | 19 | 25 |
+| `int` to `int` | 1.5 | 2.0 | 12 |
+| `strlen` of 12 bytes | | 11 | 36 |
+| 12 bytes in, string out | | 23 | |
+| `blocking` | | 33 | |
+| call that can call back, but does not | | 18 | |
+| each callback | | 19 | 96 |
+| call, and escape from its callback | | 68 | |
+| call whose callback waits, so that other threads run | | 680 | |
 
 ## Callbacks: the rules
 
@@ -342,9 +345,9 @@ processor, instead of a queue from which others could take it; when its turn com
 are taken out, and the processor that started the collection calls their release functions, after the others have
 gone on.
 
-**The REPL** evaluates programs without a back end. For each new operation `%host:f`, it compiles a procedure that does just
-that, loads it as a module (`runtime/c/module.c`), and tells the evaluator that this is how to do `%host:f`. The rest of
-the program is evaluated as always.
+**The REPL** evaluates programs without a back end. For each new operation `%host:f`, it compiles a procedure that
+does just that, loads it as a module (`runtime/c/module.c`), and tells the evaluator that this is how to do
+`%host:f`. The rest of the program is evaluated as always.
 
 **Building.** The options of `host-link` are in a comment on the second line of the C file, where `bin/tower` finds
 them.
@@ -401,7 +404,7 @@ for a target with its own stack; it can refuse what it cannot do, with an error.
 - **Callbacks can wait**, each on its own C stack. The first version ran other threads on top of the same stack.
   That was simpler, but a thread could only go on after all those above it, so correct programs could end in a
   deadlock. Forbidding to wait would mean that a callback cannot use a mutex, nor print, one day.
-- **`blocking` is explicit.** Doing it for all calls would cost 100 ns for each. Guessing is not possible.
+- **`blocking` is explicit.** Doing it for all calls would cost 30 ns for each. Guessing is not possible.
 - **Fatal errors** for callbacks at the wrong time, instead of undefined behaviour or a mechanism that would queue
   them. The latter could be added for OS threads made by libraries (audio, for example).
 - **Copies.** Strings shorter than 128 KB may move, so calls that block or call back copy them. Not copying would

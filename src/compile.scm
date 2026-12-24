@@ -108,20 +108,22 @@
          (program (expand-file path #f))
          (export? (exports-library? program))
          (program (if (hides-program? program) (rename-globals program (defined-names program) "program:") program))
-         (library (separate-names library program))
-         (names (defined-names library)))
-    (reset-globals! library)
-    (let* ((items (optimize library (append program (list '(call (global exit) '0)))
-                            (append '(%trap) (if export? names '()))))
-           (procs (lower-program items)))
-      (cons 'program
-            (cons (if export?
-                      (append
-                       (map (lambda (p) (cons (car p) (car p)))
-                            (filter (lambda (p) (runtime-procedure? (car p))) runtime-procedures))
-                       (static-procedures names))
-                      '())
-                  (map improve procs))))))
+         (library (separate-names library program)))
+    (compile-items library program (if export? (defined-names library) '()))))
+
+;; exported: names of globals to be kept, and found by name at run time.
+(define (compile-items library program exported)
+  (reset-globals! library)
+  (let* ((items (optimize library (append program (list '(call (global exit) '0))) (cons '%trap exported)))
+         (procs (lower-program items)))
+    (cons 'program
+          (cons (if (null? exported)
+                    '()
+                    (append
+                     (map (lambda (p) (cons (car p) (car p)))
+                          (filter (lambda (p) (runtime-procedure? (car p))) runtime-procedures))
+                     (static-procedures exported)))
+                (map improve procs)))))
 
 ;; The IR of definitions to be loaded into this running system, which has the
 ;; library already. Its procedures can still be inlined in ours; after that they

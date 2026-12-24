@@ -78,7 +78,13 @@
         ((null? d) "NIL")
         ((char? d) (string-append "MAKE_CHAR(" (number->string (char->integer d)) ")"))
         ((symbol? d) (string-append "SYM_" (symbol-c d)))
-        (else (word-c (image-constant! c-image d)))))
+        ;; Optimizations copy constants around: all copies must stay the same object.
+        ((assq d constant-words) => cdr)
+        (else
+         (let ((c (word-c (image-constant! c-image d))))
+           (if (or (pair? d) (vector? d)) (set! constant-words (cons (cons d c) constant-words)))
+           c))))
+(define constant-words '())              ; ((pair or vector . C expression) ...)
 
 (define (hex n digits)
   (let loop ((n n) (k digits) (acc '()))
@@ -696,7 +702,8 @@
 ;; Forget the previous program.
 (define (reset-backend!)
   (set! used-names (make-table)) (set! procedure-names (make-table)) (set! symbol-names (make-table))
-  (set! declarations '()) (set! debug-entries '()) (set! part-count 1) (set! segment-count 0))
+  (set! declarations '()) (set! debug-entries '()) (set! part-count 1) (set! segment-count 0)
+  (set! constant-words '()))
 
 ;; module?: make code to be loaded into a running program (runtime/c/module.c).
 ;; Indent the code of the procedures by the depth of its braces, so that nobody who

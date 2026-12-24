@@ -5,34 +5,41 @@
 #     tower prog.scm -o prog -g     with debugging symbols and sanitizers
 #     tower prog.scm -c -o prog.c   stop at the C code
 #     tower prog.c   -o prog        start from the C code
+#     tower --r7rs prog.scm -o prog an R7RS program; implied if one of its lines
+#                                   starts with (import or (define-library
 #     tower                         read, evaluate, print
 #
 # Options for the C compiler, for programs using host code (docs/HOST.md), are
 # passed on: -lNAME -LDIR -IDIR -DNAME, and files *.o *.a *.so. A program can also
 # ask for libraries itself, with (host-link (c "-lz")).
 #
-# Environment: CC, CFLAGS (added), LDFLAGS, OPT (-O2), JOBS (C compilers to run at once),
-# TOWER_COMPILER (by default build/tower-compiler).
+# Environment: CC, CFLAGS (added), LDFLAGS, OPT (-O2),
+# JOBS (C compilers to run at once), TOWER_COMPILER (build/tower-compiler; not for R7RS).
 set -e
 root=$(cd "$(dirname "$0")/.." && pwd)
 compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
-optimize=${OPT:--O2} output=a.out only_c= input= debug= link=
+optimize=${OPT:--O2} output=a.out only_c= input= debug= link= r7rs=
 while [ $# -gt 0 ]; do
     case $1 in
         -o) output=$2; shift ;;
         -g) debug=1 optimize="-O1 -g -fsanitize=address,undefined" ;;
         -c) only_c=1 ;;
         -[lLID]*|*.o|*.a|*.so) link="$link $1" ;;
+        --r7rs) r7rs=1 ;;
         *)  input=$1 ;;
     esac
     shift
 done
 if [ -z "$input" ]; then
-    [ "$output" = a.out ] || { sed -n '2,15s/^# \{0,1\}//p' "$0" >&2; exit 64; }
+    [ "$output" = a.out ] || { sed -n '2,17s/^# \{0,1\}//p' "$0" >&2; exit 64; }
     edit=                               # line editing and history, if we can
     [ -t 0 ] && command -v rlwrap >/dev/null && edit="rlwrap -C tower"
     exec $edit $compiler --library "$root/lib/" --repl
 fi
+case $input in *.c) ;; *)
+    ! grep -q '^(import[ (]\|^(define-library ' "$input" || r7rs=1 ;;
+esac
+[ -z "$r7rs" ] || compiler=$root/build/tower-r7rs
 if [ -n "$only_c" ]; then exec $compiler "$input" --library "$root/lib/" -o "$output"; fi
 
 case $input in

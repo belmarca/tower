@@ -41,12 +41,15 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Call host code, not "C code": a neutral signature plus one body per target (HOST.md), for example
       `(define-host (hypot double double) double (c "hypot"))`; a JS target would add `(js "Math.hypot")`
 - [x] Inline host code, host types (opaque handles), structures, callbacks from the host
-- [ ] Callbacks from OS threads that a library made; more processors when many block
+- [ ] Callbacks from OS threads that a library made; more processors when many block; host code in R7RS programs
 
-## 5. R7RS-small
-- [~] syntax-rules, define-library/import, define-record-type, values, dynamic-wind, parameterize, guard,
-      case-lambda, bytevectors, Unicode strings, ports, the rest
-- [~] Compliance test suite, section by section, with an honest table of what passes
+## 5. R7RS-small (docs/R7RS.md)
+- [x] A front end of its own with hygienic macros and libraries, and all the standard libraries
+      but `(scheme complex)`; large integers and ratios
+- [x] Compliance test suite, section by section, with known deviations counted
+- [ ] More than 255 arguments, for `(apply + long-list)`
+- [ ] Unboxed flonum arithmetic, a REPL, threads for R7RS programs
+- [ ] Compile the run-time library once, not with each program
 
 ## 6. Quality
 - [~] Benchmarks against C (and Gambit), results in `bench/RESULTS.md`

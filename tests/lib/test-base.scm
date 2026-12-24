@@ -179,4 +179,7 @@
 (check (check-arg string? "a" 'foo) "a")
 (check-error (check-arg string? 5 'foo) "foo: bad argument: 5")
 
+;; A constant is one object, wherever the compiler copies it.
+(check (let ((x '(a)) (y '#(b))) (list (eq? x x) (eq? y y))) '(#t #t))
+
 (finish)
