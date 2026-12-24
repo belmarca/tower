@@ -296,7 +296,6 @@
         (append (list-head args n)
                 (list (fold-right (lambda (a l) (list 'prim 'cons a l)) ''() (list-tail args n)))))))
 
-;; Is e at most this big, with no part that satisfies `bad?`?
 ;; Arithmetic with exact numbers (src/exact.scm) without what it does if the operands or the result
 ;; are no fixnums. Or else no procedure that adds something would be small.
 (define (usual-part e)
@@ -310,6 +309,7 @@
     (('if _ x (? unusual? _)) (usual-part x))
     (_ (map-core usual-part e))))
 
+;; Is e at most this big, with no part that satisfies `bad?`?
 (define (within? e budget bad?)
   (not (core-any? (lambda (x) (set! budget (- budget 1)) (or (< budget 0) (bad? x))) e)))
 (define (self? x name) (and (pair? x) (eq? (car x) 'global) (eq? (cadr x) name)))
