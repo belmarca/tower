@@ -119,4 +119,4 @@ your own definitions, `,compile` again brings all up to date; for modules, chang
 
 ## What it costs
 
-@@COST@@
+(To be measured on a quiet machine.)
