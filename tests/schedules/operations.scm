@@ -1,10 +1,10 @@
 ;; Every operation of lib/threads.scm and lib/interrupt.scm, by two or three threads, under
-;; all schedules, or as many as the time allows. Arguments: seconds for each check
-;; (default 1), then parts of names, to run only these checks.
+;; all schedules, or as many as allowed. Arguments: number of runs for each check
+;; (default 3000), then parts of names, to run only these checks.
 ;;
 ;; A check returns what remains when all threads have ended, `expect' looks at it.
 
-(define seconds (if (pair? (command-line)) (string->number (car (command-line))) 1))
+(define limit (if (pair? (command-line)) (string->number (car (command-line))) 3000))
 (define wanted (if (pair? (command-line)) (cdr (command-line)) '()))
 (define failures 0)
 
@@ -12,7 +12,7 @@
   (if (or (null? wanted) (any (lambda (w) (string-search name w)) wanted))
       (begin
         (write-string (string-append name ": "))
-        (if (not (eq? #t (apply check-schedules thunk (append options (list 'seconds seconds)))))
+        (if (not (eq? #t (apply check-schedules thunk (append options (list 'limit limit 'seconds 600)))))
             (set! failures (+ failures 1))))))
 
 (define (is value) (lambda (x) (equal? x value)))

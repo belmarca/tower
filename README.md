@@ -24,6 +24,8 @@ readable C, built from nothing but a C compiler.
   error, the REPL runs inside the failed computation: look at any frame, evaluate
   expressions there, or return a value and let it go on. The same for native programs:
   `bin/tower debug prog.scm`. There, control-C stops any loop, and shows its variables.
+- **Races are found, not awaited.** `bin/tower explore prog.scm` runs a small concurrent program
+  under all schedules of its threads, and shows the first that goes wrong, step by step.
 - **A profiler that costs nothing.** `bin/tower profile prog.scm` shows where the time goes,
   in the same code that you would run without it.
 - **Native code in the REPL.** `,compile` turns what you have defined into machine
@@ -74,6 +76,7 @@ readable C, built from nothing but a C compiler.
 - [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target
 - [HOST](docs/HOST.md): calling C, and being called by it
 - [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads
+- [REPLAY](docs/REPLAY.md): checking concurrent programs under all schedules
 - [R7RS](docs/R7RS.md): standard Scheme programs, built on top: how, and what deviates
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened
 

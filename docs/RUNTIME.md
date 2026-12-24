@@ -98,6 +98,8 @@ with one more primitive: compare-and-swap on a record field.
 - If all threads wait for each other, that is an error in the main thread, raised where
   it is waiting: with a backtrace, and a handler can take it.
 - One thread can interrupt another, whatever it is doing: see below.
+- `STEP` and `NEXT_STEP` in `scheduler.c` are for the exploration of all schedules, [REPLAY.md](REPLAY.md).
+  Otherwise they are empty. `make check-schedules` tests this file and `lib/threads.scm` in that way.
 
 The state of a mutex or channel is one field holding immutable data. A change
 computes the new state, then compare-and-swaps. Since a thread is saved *before* it

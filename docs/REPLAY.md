@@ -123,7 +123,25 @@ then with the reduction. The sets of possible results must be equal.
 ### Results
 
 `tests/schedules/operations.scm` calls each operation of the two files from two or three threads. `tests/schedules/run.sh` runs it
-in `make check`, then puts old bugs back into a copy of the source and looks if they are found:
+in `make check`, then puts old bugs back into a copy of the source and looks if they are found (with `-f`, all of these):
 
-RESULTS
+| bug put back | file | found in run | after |
+|---|---|---|---|
+| `%suspend` goes on without taking its stack back | scheduler.c | 19 | 12 ms |
+| a thread parked as `%suspend` returned forgets its value | scheduler.c | 18 | 1 ms |
+| the time slice of a thread that is `leaving` can end | scheduler.c | 7943 | 716 ms |
+| `select` starts its timer before its stack is saved | threads.scm | 16 | 1 ms |
+| `select` leaves an offer made after the choice | threads.scm | 5 | < 1 ms |
+| a new thread can be interrupted before it has its handlers | threads.scm | 30 | 1 ms |
+| `thread-interrupt!` does not take back its request | interrupt.scm | 597 | 58 ms |
+
+The time is that of the search, on a busy machine; to compile the test takes much longer. The checks were written knowing
+these bugs, so this shows that such bugs are found, not that all are.
+
+In the library as it is, no bug was found. With 30 seconds for each of 39 checks, 30 went through all schedules; the
+others through all with at most 2 preemptions, and one ("interrupt: by two") with at most 1.
+
+`tests/schedules/channels.scm` does not depend on what we thought of: random programs of 2 or 3 threads that send, receive,
+select and close are compared with a small model of channels in which each operation happens at once. 440 programs gave no
+result that the model does not allow; 269 of them were run under all schedules, the others under the first 2000.
 

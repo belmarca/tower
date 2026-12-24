@@ -1,11 +1,11 @@
 #!/bin/sh
-# Run the operations on threads under all schedules, with a time limit for each. Then
+# Run the operations on threads under all schedules, up to some number of them. Then
 # put old bugs back, in a copy, and see that they are found: those of scheduler.c. With -f:
 # more time, and also the bugs of the library.
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-seconds=0.7 programs=60 bugs=c
-[ "$1" = -f ] && seconds=30 programs=1000 bugs=all
+runs=3000 programs=60 bugs=c
+[ "$1" = -f ] && runs=200000 programs=1000 bugs=all
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 failed=0
@@ -27,11 +27,13 @@ object() {                              # name program library: to be linked wit
 }
 link() { $cc "$@" "$root/build/explore.a" -lpthread -lm; }
 object operations operations "$root/lib/" & object reduction reduction "$root/lib/" & wait
-link "$tmp/operations.o" -o "$tmp/operations" && link "$tmp/reduction.o" -o "$tmp/reduction" || exit 1
-for test in "operations $seconds" "reduction $programs"; do
+object channels channels "$root/lib/"
+link "$tmp/operations.o" -o "$tmp/operations" && link "$tmp/reduction.o" -o "$tmp/reduction" &&
+    link "$tmp/channels.o" -o "$tmp/channels" || exit 1
+for test in "operations $runs" "reduction $programs" "channels $programs 0 $runs"; do
     limited "$tmp/"$test >"$tmp/out" 2>&1 || { failed=$((failed + 1)); echo "FAILED: $test"; head -c 20000 "$tmp/out"; }
     [ "$1" = -f ] && cat "$tmp/out"
-    echo "schedules: $(grep -c ': ok' "$tmp/out") checks passed, $(grep -c 'ok: all' "$tmp/out") of them under all schedules. $(tail -n 1 "$tmp/out")"
+    case $test in operations*) echo "operations: $(grep -c ': ok' "$tmp/out") checks passed, $(grep -c 'ok: all schedules, in' "$tmp/out") of them under all schedules" ;; *) tail -n 1 "$tmp/out" ;; esac
 done
 
 # A bug: its name, a check that must find it, the file, what to change there, by sed.
@@ -45,7 +47,7 @@ bug() {
         ! cmp -s "$tmp/lib/$3" "$root/lib/$3" && object bug operations "$tmp/lib/" && link "$tmp/bug.o" -o "$tmp/bug"
     fi || { failed=$((failed + 1)); echo "FAILED: cannot put back the bug $1"; return; }
     start=$(date +%s%N)
-    limited "$tmp/bug" 20 "$2" >"$tmp/out" 2>&1
+    limited "$tmp/bug" 100000 "$2" >"$tmp/out" 2>&1
     ms=$((($(date +%s%N) - start) / 1000000))
     [ -z "$KEEP" ] || cp "$tmp/out" "$KEEP/$1"
     if grep -q "BAD SCHEDULE" "$tmp/out"; then

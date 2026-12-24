@@ -54,7 +54,7 @@ build:
 
 # ---- Tests: each can run alone; `make -j check` runs them together.
 
-CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host
+CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-schedules
 
 check: $(CHECKS)
 
@@ -78,6 +78,9 @@ check-host: all                # calling C and being called by it
 
 check-threads: all
 	tests/threads/run.sh
+
+check-schedules: all build/explore.a   # the operations on threads, in every order; see docs/REPLAY.md
+	tests/schedules/run.sh
 
 check-r7rs: all               # section by section of the report
 	tests/r7rs/run.sh

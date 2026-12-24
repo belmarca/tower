@@ -604,7 +604,7 @@ SEGMENT(rt_stay)                                        /* f returned a1: we go 
 {
     /* Our stack is saved, so somebody may have parked us meanwhile: then it is no longer
     ** ours. Whoever has it will go on in our place, with the value of f. We may have to wait
-    ** for them here, and they for a collection: so there must be a test. */
+    ** for them here. The test lets a collection go on meanwhile, should they need one. */
     POLL(rt_stay, 1);
     STEP(rt_stay, 1, STEP_READ, vm.thread, 1, FALSE);
     a2 = __atomic_load_n(&THREAD_RESUME(vm.thread), __ATOMIC_ACQUIRE);
