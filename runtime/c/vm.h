@@ -411,7 +411,6 @@ static inline word string_hash(word s) { return hash_bytes(STRING_BYTES(s), STRI
 /* ---- Checked operations ---------------------------------------------------------------- */
 
 #define FIX_QUOTIENT(a, b)    FIX((sword)(a) / (sword)(b))
-#define QUOTIENT_OVERFLOWS(a, b)  ((a) == FIX(FIX_MIN) && (b) == FIX(-1))
 #define FIX_REMAINDER(a, b)   ((word)((sword)(a) % (sword)(b)))
 #define SHIFT_LEFT(a, n)      ((a) << UNFIX(n))
 #define SHIFT_RIGHT(a, n)     ((word)((sword)(a) >> UNFIX(n)) & ~TAG_MASK)
