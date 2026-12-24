@@ -4,6 +4,8 @@
 **
 **     heap.c      blocks, regions, garbage collection, stopping the world
 **     control.c   retry, call/cc, returning into the heap, apply
+**     scheduler.c green threads, processors
+**     inspect.c   for debuggers: what is in a closure, in a stack
 **     system.c    strings, symbols, input/output, start-up
 **
 ** Rules for everybody:
@@ -30,7 +32,8 @@
 #define LARGE_WORDS   (BLOCK_WORDS / 8)                 /* objects from this size on get blocks of their own */
 
 void  heap_init(void);
-void  region_init(struct processor *P);                 /* give P its first region */
+void  start_processor(struct processor *P);             /* called by its OS thread; gives it a region */
+void  interrupt(struct processor *P);                   /* make its next space test fail */
 
 /* Make sure `words` can be allocated beyond the reserve, collect garbage if
 ** needed, let other processors stop us. Uses P->sp and P->hp. */
@@ -40,28 +43,51 @@ word *allocate_large(struct processor *P, size_t words);  /* may be called after
 
 void  begin_blocking(struct processor *P);
 void  end_blocking(struct processor *P);
+void  let_collect(struct processor *P);                 /* wait here if somebody wants to collect garbage */
 
-extern long gc_count;                                   /* collections so far */
+size_t collection_count(void);                          /* so far */
 
 void  add_root(word *place);                            /* a C variable holding a value */
 
-/* Call f on every word that may hold a pointer, wherever it is. */
-extern struct processor **processors;
+#define MAX_PROCESSORS 256
+extern struct processor *processors[MAX_PROCESSORS];
 extern int processor_count;
+extern void (*visit_scheduler_roots)(void (*visit)(word *));
 
 /* ---- Control ---- */
 
 DECLARE(rt_underflow);
 DECLARE(rt_restart);
+DECLARE(rt_schedule);
+DECLARE(rt_schedule_again);
+DECLARE(rt_yield);
 void  push_underflow(struct processor *P, word continuation, size_t offset);
+word  capture(struct processor *P);                     /* turn the stack into a continuation */
 
 #define SAVE_REGISTERS()   (vm.sp = sp, vm.hp = hp)
 #define LOAD_REGISTERS()   (sp = vm.sp, hp = vm.hp)
 
 /* ---- System ---- */
 
+word  clock_ns(void);
+void  print_statistics(void);                           /* about the collector; at exit if TOWER_STATS is set */
+
 word  intern(const char *bytes, size_t length, struct processor *P);     /* may allocate, within the reserve or in malloc memory */
 _Noreturn void fatal(const char *message);
+
+/* For loops waiting for another processor. */
+#if defined(__x86_64__)
+# define PAUSE()  __builtin_ia32_pause()
+#else
+# define PAUSE()  __asm__ volatile("" ::: "memory")
+#endif
+
+/* A continuation: a header, the dynamic state, then stack words. */
+#define STACK_IMAGE(k)    (&OBJECT_FIELD(k, 2))
+#define IMAGE_WORDS(k)    (COUNT_OF(k) - 1)
+
+DECLARE(rt_continue);
+DECLARE(rt_after_trap);
 
 #define UNDERFLOW_WORDS  3                              /* size of an underflow frame */
 

@@ -3,40 +3,51 @@
 Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 
 ## 1. Self-hosting core
-- [x] Specifications
-- [~] C seed interpreter
-- [~] Standard library
-- [~] Front end: expand, optimize, lower, type specialization
-- [ ] C back end + `vm.h`
-- [ ] C runtime: allocation, GC, call/cc, system calls
-- [ ] Driver, Makefile, bootstrap to a fixed point (seed -> stage 1 -> stage 2 = stage 3)
+- [x] Specifications: VALUES, LANGUAGE, IR, LIBRARY
+- [x] C seed interpreter, which runs the compiler from source
+- [x] Standard library
+- [x] Front end: expand, optimize, lower, improve
+- [x] C back end and runtime: allocation, GC, call/cc in constant time, system calls
+- [x] Driver, Makefile, bootstrap to a fixed point; the same bytes when hosted by Gambit
+- [~] Performance of compiled code (docs/PERFORMANCE.md)
 
-## 2. Threads and multiple cores
-- [ ] Runtime with per-processor regions, stop-the-world GC, preemption by a single test
-- [ ] Green threads: spawn, yield, join, sleep, mutexes, condition variables, channels
-- [ ] SMP: green threads scheduled over all cores, with work stealing; futures, parallel map
-- [ ] Proof that it works: stress tests, speedup measurements
-- [ ] Parallel GC
+## 2. Threads and multiple cores (docs/RUNTIME.md)
+- [x] A region per processor, one test for space, preemption and collection
+- [x] Green threads: spawn, yield, join, sleep, mutexes, waiting rooms, channels
+- [x] All cores, with work stealing; futures, parallel map; deadlock detection
+- [x] Stress tests, tiny heaps, address and thread sanitizers, `bench/threads.scm`
+- [x] Parallel GC
+- [ ] `select` over several channels, with timeouts
+- [ ] Input and output that suspends the green thread and not the processor (epoll)
+- [ ] Mutexes that spin a little when their owner is running
+- [ ] Names, states and backtraces of all threads: "what is my program doing?"
+- [ ] Kill a thread, or raise an error in it
 
 ## 3. Introspection
-- [ ] Backtraces with variable values, `describe`, source of procedures
-- [ ] REPL, nested REPL on error, continue with a replacement value
+- [x] Backtraces with variable values, `describe`, source and position of procedures
+- [x] REPL (`bin/tower` alone), nested levels on error, expressions in the context of any
+      frame, continue with a replacement value
+- [ ] Interpreted procedures whose last operation is a primitive are missing in backtraces
+- [ ] Start this debugger in a compiled program when it fails, if asked to
+- [ ] Trace and advise procedures; breakpoints
 - [ ] Incremental native compilation inside the REPL
+- [ ] Look at every pass of the compiler from the REPL: `,ir name`, `,c name`
 
 ## 4. Host interface (FFI)
-- [ ] Call host code, not "C code": a neutral signature plus one body per target, for example
+- [~] Call host code, not "C code": a neutral signature plus one body per target, for example
       `(define-host (hypot double double) double (c "hypot"))`; a JS target would add `(js "Math.hypot")`
-- [ ] Inline host code, host types (opaque handles), callbacks from the host
+- [~] Inline host code, host types (opaque handles), callbacks from the host
 
 ## 5. R7RS-small
-- [ ] syntax-rules, define-library/import, define-record-type, values, dynamic-wind, parameterize, guard,
+- [~] syntax-rules, define-library/import, define-record-type, values, dynamic-wind, parameterize, guard,
       case-lambda, bytevectors, Unicode strings, ports, the rest
-- [ ] Compliance test suite, section by section, with an honest table of what passes
+- [~] Compliance test suite, section by section, with an honest table of what passes
 
 ## 6. Quality
-- [ ] Benchmarks against C (and Gambit), results in `bench/RESULTS.md`
-- [ ] Fuzzing: reader, compiler (differential between hosts), GC stress
-- [ ] Documentation: README, design overview, how to add a back end
+- [~] Benchmarks against C (and Gambit), results in `bench/RESULTS.md`
+- [~] Fuzzing: reader (done), compiler against interpreter, GC stress (done for threads)
+- [ ] README, how to add a back end
+- [ ] A checker for the IR between passes
 
 ## Experiments to try
 - [ ] Generational GC

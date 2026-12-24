@@ -189,6 +189,8 @@
         (symbol-name w "IS_SYMBOL($1)" "SYMBOL_NAME($1)") (symbol-hash w "IS_SYMBOL($1)" "SYMBOL_HASH($1)")
         (%record? t #f "IS_RECORD($1) && RECORD_TYPE($1) == $2")
         (void w #f "VOID") (eof-object w #f "EOFVAL")
+        (%thread w #f "vm.thread") (%set-thread! n #f "vm.thread = $1")
+        (%record-cas! t #f "RECORD_CAS($1, UNFIX($2), $3, $4)")
         (%dynamic w #f "vm.dynamic") (%set-dynamic! n #f "vm.dynamic = $1")
         (cell-ref w #f "CELL_VALUE($1)") (cell-set! n #f "STORE(CELL_VALUE($1), $2)")
         (self w #f "self")))
@@ -561,7 +563,8 @@
        (set! this-procedure name)
        (set! this-info (word-c (image-constant! c-image
                                  (vector (or (car info) 'lambda) (cadr info) (caddr info)
-                                         (and include-source? (cadddr info))))))
+                                         (car (cadddr info))      ; position
+                                         (and include-source? (cdr (cadddr info)))))))
        (set! return-points '())
        (set! label-segments '())
        (set! label-code '())

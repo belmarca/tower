@@ -27,7 +27,7 @@
             (expand-file full library?))))
     (let loop ((items '()))
       (set! source-lines '())
-      (set! source-file path)
+      (set! source-file (if library? (string-append "lib/" (file-name-of path)) path))
       (let ((form (read-with-positions port
                     (lambda (pair line) (set! source-lines (cons (cons pair line) source-lines))))))
         (if (eof-object? form)
@@ -44,9 +44,37 @@
        (if (or (not n) (memq name '(+ - * / = < > <= >= bitwise-and bitwise-or bitwise-xor))
                (string-prefix? "%fx" (symbol-name name)) (string-prefix? "%fl" (symbol-name name)))
            '()
-           (let ((params (list-head '(a b c) n)))
+           (let ((params (list-head '(a b c d) n)))
              (expand-top (list 'define-wrapper (cons name params) (cons name params)) #t #f)))))
    primitive-list))
+
+;; ---- Two variables with one name ----------------------------------------------------------
+
+;; When a program defines a name that the library defines too, it gets a variable
+;; of its own, and the library goes on using the one it knows, under the name
+;; lib:name. To change the library's variable, use set!. Names starting with %
+;; belong to the system: defining one replaces it.
+(define (separate-names library program)
+  (let ((mine (make-table)))
+    (for-each (lambda (n) (if (not (string-prefix? "%" (symbol-name n))) (table-set! mine n #t)))
+              (defined-names program))
+    (rename-globals library
+                    (filter (lambda (n) (table-ref mine n #f)) (defined-names library))
+                    "lib:")))
+
+(define (defined-names items) (map cadr (filter (lambda (i) (eq? (car i) 'define)) items)))
+
+(define (rename-globals items names prefix)
+  (let ((new (make-table)))
+    (for-each (lambda (n) (table-set! new n (string->symbol (string-append prefix (symbol->string n))))) names)
+    (let ((new-name (lambda (n) (table-ref new n n))))
+      (define (rename x)
+        (match x
+          (('global name) (list 'global (new-name name)))
+          (('set-global! name e) (list 'set-global! (new-name name) (rename e)))
+          (('define name e) (list 'define (new-name name) (rename e)))
+          (_ (map-core rename x))))
+      (if (null? names) items (map rename items)))))
 
 ;; ---- Compiling --------------------------------------------------------------------------
 
@@ -54,26 +82,32 @@
 ;; procedure, to be found by name at run time: for programs that use `eval-core`.
 (define (exports-library? items) (member '(call (global export-library)) items))
 
+;; With (hide-program), code evaluated later does not see the program's own
+;; variables: a REPL whose users can call their procedures as they like.
+(define (hides-program? items) (member '(call (global hide-program)) items))
+
 (define (core-library)
   (append (expand-file (string-append library-directory "all.scm") #t)
           (expand-file (string-append library-directory "eval.scm") #t)
           (expand-file (string-append library-directory "wrappers.scm") #t)
           (fixed-wrappers)))
 
-(define (names-defined items) (map cadr (filter (lambda (i) (eq? (car i) 'define)) items)))
-
 (define (compile-file path)              ; returns the IR
-  (let* ((library (core-library)) (program (expand-file path #f)))
-    (compile-items library program (if (exports-library? program) (names-defined library) '()))))
+  (let* ((library (core-library))
+         (program (expand-file path #f))
+         (library (separate-names library program))
+         (program (if (hides-program? program) (rename-globals program (defined-names program) "program:") program)))
+    (compile-items library program (if (exports-library? program) (defined-names library) '()))))
 
-;; exported: names of globals to be kept and found by name at run time.
+;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
-  (for-each (lambda (n) (table-set! bound-globals n #t)) (names-defined library))
+  (for-each (lambda (n) (table-set! bound-globals n #t)) (defined-names library))
   (let* ((program (append program (list '(call (global exit) '0))))
          (items (optimize library program (cons '%trap exported)))
          (procs (lower-program items)))
     (cons 'program
-          (cons (if (null? exported) '()
+          (cons (if (null? exported)
+                    '()
                     (append
                      (map (lambda (p) (cons (car p) (car p))) (filter (lambda (p) (runtime-procedure? (car p))) runtime-procedures))
                      (map (lambda (n) (cons n n))

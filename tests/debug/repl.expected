@@ -1,0 +1,25 @@
+Type ,help for help.
+> 3
+> > 6
+> > (let ((t x)) (set! x y) (set! y t))
+> procedure sum (l), from typed:2
+(lambda (l) (if (null? l) 0 (+ (car l) (sum (cdr l)))))
+> > error: +: bad argument: x 4
+  0 in check-all (typed:7): name = test, l = (1 2 x 4)
+1>   0 in check-all (typed:7): name = test, l = (1 2 x 4)
+1> there are 1 frames
+1> 4
+1> there are 1 frames
+1> test
+1> > error: need a number here
+1> 42
+> > record point
+  x = 1
+  y = "a"
+> (0 1 4 9 16)
+> procedure map (f l . more), from lib/base.scm:105
+> error: unbound variable: undefined-thing
+1> > error: car: bad argument: ()
+1> > error: stdin:25:1: unexpected )
+> #(1 "two" #\3)
+> 

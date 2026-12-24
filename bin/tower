@@ -7,11 +7,13 @@
 #     tower prog.c   -o prog        start from the C code
 #     tower --r7rs prog.scm -o prog an R7RS program; implied if its first line of code
 #                                   starts with (import or (define-library
+#     tower                         read, evaluate, print
 #
 # Environment: CC, CFLAGS (added), OPT (-O2), JOBS (C compilers to run at once),
 # TOWER_COMPILER (by default build/tower-compiler; not for R7RS programs).
 set -e
 root=$(cd "$(dirname "$0")/.." && pwd)
+compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
 optimize=${OPT:--O2} output=a.out only_c= input= debug= r7rs=
 while [ $# -gt 0 ]; do
     case $1 in
@@ -23,15 +25,16 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-[ -n "$input" ] || { sed -n '2,12s/^# \{0,1\}//p' "$0" >&2; exit 64; }
+if [ -z "$input" ]; then
+    [ "$output" = a.out ] || { sed -n '2,13s/^# \{0,1\}//p' "$0" >&2; exit 64; }
+    edit=                               # line editing and history, if we can
+    [ -t 0 ] && command -v rlwrap >/dev/null && edit="rlwrap -C tower"
+    exec $edit $compiler --repl
+fi
 case $input in *.c) ;; *)
     grep -v '^[[:space:]]*\(;.*\|#!.*\)\{0,1\}$' "$input" | head -n 1 | grep -q '^(import\|^(define-library' && r7rs=1 ;;
 esac
-if [ -n "$r7rs" ]; then
-    compiler=$root/build/tower-r7rs
-else
-    compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
-fi
+[ -z "$r7rs" ] || compiler=$root/build/tower-r7rs
 if [ -n "$only_c" ]; then exec $compiler "$input" --library "$root/lib/" -o "$output"; fi
 
 case $input in

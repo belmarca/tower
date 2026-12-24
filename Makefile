@@ -9,7 +9,7 @@
 
 CC      = gcc
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
-RUNTIME = heap control system r7rs
+RUNTIME = heap control scheduler system inspect r7rs
 
 COMPILER = $(filter-out src/r7rs%, $(wildcard src/*.scm)) $(wildcard lib/*.scm)
 R7RS     = $(wildcard src/r7rs*.scm lib/r7rs/*.scm)
@@ -45,7 +45,7 @@ build:
 
 # ---- Tests: each can run alone; `make -j check` runs them together.
 
-CHECKS = check-library check-programs check-seed check-r7rs
+CHECKS = check-library check-programs check-seed check-threads check-regressions check-debug check-r7rs
 
 check: $(CHECKS)
 
@@ -57,6 +57,15 @@ check-programs: all            # the benchmark programs give the same results as
 
 check-seed: build/seed
 	tests/seed/run.sh
+
+check-regressions: all
+	tools/compile-and-run tests/compiler/regressions.scm
+
+check-debug: all                # backtraces, descriptions of values, the REPL
+	tests/debug/run.sh
+
+check-threads: all
+	tests/threads/run.sh
 
 check-r7rs: all               # section by section of the report
 	tests/r7rs/run.sh

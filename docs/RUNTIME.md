@@ -1,0 +1,97 @@
+# The runtime
+
+How compiled programs run: stack, continuations, memory, threads. The C code
+(`runtime/c/`, about 1500 lines with its comments) follows this document closely.
+
+## One region, one test
+
+Each processor allocates objects from the bottom of a 1 MB *region*, and pushes
+frames from the top:
+
+    low        hp ->            <- sp          high
+     [ objects  |      free      |  stack frames ]
+
+One comparison, `sp - hp < reserve`, made at the start of segments that allocate
+or push, detects four things: the heap is full, the stack is full, the time slice
+of the thread is over, another processor wants to collect garbage. In the last
+two cases somebody has changed `reserve` to a huge number. When the test fails,
+the segment's arguments are saved in a frame that will start the segment again
+(`rt_retry`), and the runtime does whatever is needed. So there are no other
+points where anything can happen to a program, and code between two tests can use
+untagged pointers and half-initialized objects freely.
+
+## The stack is an object waiting to happen
+
+A continuation is a heap object: a header, the dynamic state, and stack words. To
+capture the current one, we write a header and the dynamic state *just below the
+stack, where it is*, and go on below that:
+
+    before:   [ free           | frame | frame | frame ]
+                               sp                      high
+
+    after:    [ free   | underflow | header dynamic frame | frame | frame ]
+                       sp          high
+
+Nothing is copied. The *underflow frame* contains a pointer to the continuation;
+returning into it copies a few frames back, and leaves another underflow frame for
+the rest. This one mechanism gives us:
+
+- `call/cc` in constant time, whatever the depth;
+- **deep recursion**: when stack and heap meet, capture the stack, continue in a
+  new region. There is no limit but memory, and no "stack overflow";
+- **green threads**: a thread that is not running is just a continuation;
+- **a precise collector without stack maps**: at a collection, the stacks are
+  captured, and then there are only objects.
+
+## Collection
+
+The heap is a range of addresses divided into blocks of 1 MB. Collection copies
+what is reachable to fresh blocks. Large objects have blocks of their own and stay
+where they are. Every word says itself if it is a pointer, so all the collector
+needs to know about objects is their size, which their header tells (pairs have
+none: whatever does not start with a header is a pair).
+
+Processors that stop for a collection help with it. What is still to be scanned is
+represented by ranges of addresses, which the workers share when somebody has
+nothing to do. To claim an object, a worker copies it, then replaces its first word
+with the new address by compare-and-swap.
+
+The next collection happens when as much has been allocated as was found alive (at
+least a few MB for each processor), so the cost of collection is proportional to
+that of allocation.
+
+`TOWER_STATS=1` prints what the collector did. Compiling with `-DCHECK_HEAP`
+verifies the entire heap before and after each collection; with
+`-DBLOCK_BYTES=32768`, there are hundreds of times more of them. The tests do both.
+
+## Threads
+
+C knows four operations (`runtime/c/scheduler.c`): save the current thread, make a
+thread ready, run another one, sleep. All the rest (join, mutexes, condition
+variables, channels, futures) is written in the language, in `lib/threads.scm`,
+with one more primitive: compare-and-swap on a record field.
+
+- There is an OS thread, or *processor*, for each core, started when the program
+  first spawns a thread. Sequential programs pay nothing. `TOWER_CORES=n` limits it.
+- Each processor has a queue of ready threads, without locks. Those with nothing to
+  do steal from others, but only threads that have been ready for a few
+  microseconds: threads that talk to each other stay together (this made a round
+  trip through a channel 25 times faster).
+- A ticker interrupts processors every 5 ms if others are waiting.
+- Before giving up, a processor searches for some 50 microseconds, and only then
+  asks the operating system to put it to sleep.
+- If all threads wait for each other, the program ends with an error saying so.
+
+The state of a mutex or channel is one field holding immutable data. A change
+computes the new state, then compare-and-swaps. Since a thread is saved *before* it
+adds itself to a list of waiting threads, there is no window in which a wake-up can
+be lost.
+
+One subtlety, which the tests found: once a thread has made itself visible to
+others, another processor may be running it while the first is still on its way to
+do something else. The first must not be interrupted then, or it would queue the
+thread a second time. See `rt_suspend`.
+
+A program must protect data it shares (with mutexes, or better, by sending it
+through channels). Races cannot corrupt memory: objects are published with release
+stores, so whoever sees a pointer sees an initialized object.

@@ -43,7 +43,7 @@ SEGMENT(rt_wall_clock)
 /* (%gc-count): how many garbage collections there have been, i.e. how often addresses changed */
 SEGMENT(rt_gc_count)
 {
-    RETURN(FIX(gc_count));
+    RETURN(FIX((word)collection_count()));
 }
 
 CHECKED(rt_unlink, 1)

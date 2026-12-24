@@ -102,6 +102,7 @@
          (for-each (lambda (i) (write-char #\space stderr) (%write-datum i stderr #t)) (condition-irritants x)))
         (else (write-string "uncaught exception: " stderr) (%write-datum x stderr #t)))
   (newline stderr)
+  (show-frames (filter (lambda (f) (not (%frame-from? f '("lib/control.scm")))) (call/cc error-frames)) stderr)
   (%exit 70))
 
 ;;; ---------------------------------------------------------------- Parameters

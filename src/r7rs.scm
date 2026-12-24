@@ -87,14 +87,18 @@
 ;; position in the source, so errors refer to the use that made them.
 (define macro-uses '())
 
+;; Where the pairs read come from: pair -> (path . line)
+(define source-places (make-identities))
+
+;; "file:line" of the first of the forms that has a position, or #f
+(define (position-of forms)
+  (let ((place (any (lambda (x) (and (pair? x) (identity-ref source-places x #f))) (append forms macro-uses))))
+    (and place (string-append (car place) ":" (number->string (cdr place))))))
+
 (define (r7rs-error message form)
-  (let ((place (find (lambda (x) (assq x source-lines)) (cons form macro-uses))))
-    (r7:raise
-     (make-condition 'syntax
-                     (string-append source-file
-                                    (if place (string-append ":" (number->string (cdr (assq place source-lines)))) "")
-                                    ": " message)
-                     (list (strip form))))))
+  (r7:raise (make-condition 'syntax
+                            (string-append (or (position-of (list form)) source-file) ": " message)
+                            (list (strip form)))))
 
 (define (check-form ok? form) (if (not ok?) (r7rs-error "bad syntax:" form)))
 (define (check-length form least)        ; a list of at least that many elements
@@ -332,7 +336,8 @@
            (let* ((ids (reverse (if (null? l) ids (cons l ids)))) (vars (variables-for ids)))
              (list 'lambda #f vars (not (null? l))
                    (expand-r7rs-body body (make-scope (map cons ids vars) env) x)
-                   #f))))))
+                   ;; What debuggers see: the position, and the source without the body.
+                   (list (position-of (cons x body)) 'lambda (strip formals) '...)))))))
 
 (define (variables-for ids) (map (lambda (id) (new-var (identifier-symbol id))) ids))
 
@@ -407,10 +412,10 @@
   (let loop ((i (string-length path)))
     (cond ((= i 0) "") ((eq? (string-ref path (- i 1)) #\/) (substring path 0 i)) (else (loop (- i 1))))))
 
-;; All the forms of a file. Their positions are added to `source-lines`.
+;; All the forms of a file. Their positions are added to `source-places`.
 (define (read-source-file path fold?)
   (let* ((port (%make-input path (%open-file (utf8->text path) 0) (make-string 4096 0) 0))
-         (note (lambda (pair line) (set! source-lines (cons (cons pair line) source-lines))))
+         (note (lambda (pair line) (identity-set! source-places pair (cons path line))))
          (reader (make-reader port note fold? '())))
     (let loop ((forms '()))
       (let ((x (%read-next reader)))

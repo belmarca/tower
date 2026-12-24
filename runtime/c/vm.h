@@ -51,6 +51,8 @@ struct processor {
     word *sp, *hp;              /* saved while in the runtime */
     word thread;                /* the running green thread */
     int  id;
+    int  preempt;               /* set by the ticker: let another thread run */
+    int  leaving;               /* `thread` may already be running elsewhere: see rt_suspend */
 };
 
 
@@ -233,6 +235,13 @@ DECLARE(rt_after_trap);
 */
 #define STORE(place, v)  __atomic_store_n(&(place), (v), __ATOMIC_RELEASE)
 
+/* Compare and swap: if the field is still `old`, make it `new`. True if done. */
+#define RECORD_CAS(r, i, old, new)  compare_and_swap(&RECORD_REF(r, i), old, new)
+static inline int compare_and_swap(word *place, word old, word new)
+{
+    return __atomic_compare_exchange_n(place, &old, new, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
 
 /* ---- Generic arithmetic ------------------------------------------------------------------- */
 
@@ -328,7 +337,7 @@ struct doubles { double p, q; } rt_to_doubles(word a, word b);
 /* Describes the segments: which procedure they belong to, what they save. */
 struct code_info {
     segment code;
-    word info;          /* #(name parameters captured source) */
+    word info;          /* #(name parameters captured position source) */
     word saved;         /* list of names of the saved variables, or #f for an entry point */
 };
 extern const struct code_info code_table[];

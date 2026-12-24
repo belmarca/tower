@@ -36,8 +36,9 @@
 
 (define (compile-r7rs-file path)          ; returns the IR
   (define (library-file name) (expand-file (string-append library-directory "r7rs/" name) #t))
-  (let ((library (append (core-library) (library-file "all.scm"))) (main (new-module "main:" #f)))
-    (set! source-lines '())
+  (let* ((core (core-library)) (r7rs (library-file "all.scm"))
+         (library (append (separate-names core r7rs) r7rs))
+         (main (new-module "main:" #f)))
     (set! library-root (directory-of path))
     (set! source-file path)
     (let ((forms (read-source-file path #f)))
