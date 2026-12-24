@@ -67,7 +67,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 ## 6. Quality
 - [~] Benchmarks against C (and Gambit), results in `bench/RESULTS.md`
 - [~] Fuzzing: reader (done), compiler against interpreter, GC stress (done for threads)
-- [x] README
+- [x] README, and a tutorial whose examples are run by a test (docs/TUTORIAL.md)
 - [x] How to add a back end: BACKENDS.md
 - [x] A checker for the IR (src/ir-check.scm), always on
 
