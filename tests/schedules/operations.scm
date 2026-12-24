@@ -320,14 +320,15 @@
       (thread-raise! t 'enough)
       (list (end-of t) (mutex-state m))))
   'errors #t 'expect (one-of '(1 #f) '(enough #f)))
-;; The error ends a sender that has taken the receiver out of the queue already.
+;; The error ends a sender that has taken the receiver out of the queue already. (That was found
+;; after 1091 runs.)
 (check "raise: a sender that hands over a value"
   (lambda ()
     (let* ((c (new-channel 1)) (r (spawn (lambda () (channel-receive! c)))) (t (spawn (lambda () (channel-send! c 1)))))
       (thread-raise! t 'enough)
       (channel-send! c 2)               ; whatever happened to 1, the receiver gets a value
       (thread-join r)))
-  'errors #t 'expect (one-of 1 2))
+  'limit (max limit 3000) 'errors #t 'expect (one-of 1 2))
 ;; The handler of a signal raises an error, in any thread but the main one. Those who are left can go on.
 (define (interrupted) (if (not (eq? (current-thread) %main-thread)) (raise 'signal)))
 (check "signal: around a mutex"
