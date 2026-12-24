@@ -308,7 +308,8 @@ static void collect(void)
     if (copy_next) block[BLOCK_OF(copy_end - 1)].end = copy_next;
     check_heap("after");
     free(stacks);
-    blocks_limit = blocks_used + (live > MINIMUM_BLOCKS ? live : MINIMUM_BLOCKS);
+    size_t minimum = MINIMUM_BLOCKS * processor_count;
+    blocks_limit = blocks_used + (live > minimum ? live : minimum);
     release_memory(blocks_limit - blocks_used);
 }
 
@@ -343,6 +344,14 @@ void end_blocking(struct processor *P)
     running++;
     set_reserve(P, RESERVE_BYTES);
     pthread_mutex_unlock(&heap_lock);
+}
+
+void let_collect(struct processor *P)
+{
+    if (__atomic_load_n(&P->reserve, __ATOMIC_RELAXED) == HUGE_RESERVE) {
+        begin_blocking(P);
+        end_blocking(P);
+    }
 }
 
 static void stop_and_collect(void)

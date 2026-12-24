@@ -104,23 +104,23 @@ static word take_overflow(struct processor *P)
     return thread;
 }
 
-/* Take half of what another processor has. */
-static word steal(struct processor *P)
+/* Is there something in q? */
+static int occupied(struct queue *q)
 {
-    int n = __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE);
-    for (int i = 1; i < n; i++) {
-        struct queue *victim = &queues[(P->id + i) % n];
-        word thread = take(victim);
-        if (!thread) continue;
-        size_t more = (__atomic_load_n(&victim->tail, __ATOMIC_RELAXED) - __atomic_load_n(&victim->head, __ATOMIC_RELAXED)) / 2;
-        while (more-- > 0 && more < QUEUE_SIZE / 2) {
-            word t = take(victim);
-            if (!t) break;
-            push(P, t);
-        }
-        return thread;
+    return __atomic_load_n(&q->head, __ATOMIC_ACQUIRE) != __atomic_load_n(&q->tail, __ATOMIC_ACQUIRE);
+}
+
+/* Take half of what another processor has. */
+static word steal_from(struct processor *P, struct queue *victim)
+{
+    word thread = take(victim);
+    size_t more = (__atomic_load_n(&victim->tail, __ATOMIC_RELAXED) - __atomic_load_n(&victim->head, __ATOMIC_RELAXED)) / 2;
+    for (size_t i = 0; thread && i < more && i < QUEUE_SIZE / 2; i++) {
+        word t = take(victim);
+        if (!t) break;
+        push(P, t);
     }
-    return 0;
+    return thread;
 }
 
 
@@ -176,17 +176,24 @@ static word remove_first_sleeper(void)
 
 /* ---- Finding something to do --------------------------------------------------------------- */
 
+/*
+** A processor with an empty queue first searches: it looks at the queues of the
+** others for some microseconds. If it finds nothing it sleeps, that is, becomes
+** idle. Waking up an idle processor takes a system call, so we only do it if
+** nobody is searching.
+*/
 static pthread_mutex_t idle_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  work;                            /* signaled when there is some */
-static int idle;                                        /* processors waiting for it */
+static int idle, searching;                             /* numbers of processors */
 
 /* Call after adding a thread to a queue. */
 static void wake_somebody(void)
 {
-    /* Either we see that a processor is idle, or it sees the thread we added
-    ** when it looks at the queues one last time: hence the two fences. */
+    /* Either we see that a processor is idle or searching, or it sees the thread
+    ** we added when it looks at the queues one last time: hence this fence, and
+    ** its counterparts in search() and next_thread(). */
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
-    if (__atomic_load_n(&idle, __ATOMIC_RELAXED) == 0) return;
+    if (__atomic_load_n(&searching, __ATOMIC_RELAXED) || !__atomic_load_n(&idle, __ATOMIC_RELAXED)) return;
     pthread_mutex_lock(&idle_lock);
     pthread_cond_signal(&work);
     pthread_mutex_unlock(&idle_lock);
@@ -205,12 +212,45 @@ static void wake_sleepers(struct processor *P)
     if (woken > 1) wake_somebody();
 }
 
-static word look_everywhere(struct processor *P)
+/* What P can run without asking others. */
+static word own_thread(struct processor *P)
 {
-    word thread;
     wake_sleepers(P);
-    if ((thread = take(&queues[P->id])) || (thread = take_overflow(P))) return thread;
-    return steal(P);
+    word thread = take(&queues[P->id]);
+    return thread ? thread : take_overflow(P);
+}
+
+/*
+** Look for something to steal, but only take what has been waiting since the
+** last time we looked. Threads that communicate wake each other up all the time;
+** the one that is ready will run in a moment, where its data is. Moving it to
+** another processor would only slow it down.
+*/
+#define ROUNDS  20
+#define PAUSES  128                                     /* between rounds; 2 to 5 microseconds */
+
+static word search(struct processor *P)
+{
+    size_t seen[MAX_PROCESSORS];
+    word thread = 0;
+    __atomic_add_fetch(&searching, 1, __ATOMIC_SEQ_CST);
+    for (int round = 0; round < ROUNDS && !thread; round++) {
+        int n = __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE);
+        for (int i = 1; i < n && !thread; i++) {
+            int v = (P->id + i) % n;
+            size_t head = __atomic_load_n(&queues[v].head, __ATOMIC_ACQUIRE);
+            if (round && seen[v] == head && occupied(&queues[v])) thread = steal_from(P, &queues[v]);
+            seen[v] = head;
+        }
+        if (!thread) {
+            for (int i = 0; i < PAUSES; i++) PAUSE();
+            let_collect(P);
+            thread = own_thread(P);
+        }
+    }
+    int others = __atomic_sub_fetch(&searching, 1, __ATOMIC_SEQ_CST);
+    if (thread && !others) wake_somebody();             /* there may be more where this came from */
+    return thread;
 }
 
 /* The next thread to run on P, or 0 if all are waiting for each other. Our stack must be empty: we may have to wait,
@@ -218,7 +258,8 @@ static word look_everywhere(struct processor *P)
 static word next_thread(struct processor *P)
 {
     for (;;) {
-        word thread = look_everywhere(P);
+        word thread = own_thread(P);
+        if (!thread && __atomic_load_n(&searching, __ATOMIC_RELAXED) < 2) thread = search(P);
         if (thread) return thread;
 
         begin_blocking(P);
@@ -227,7 +268,7 @@ static word next_thread(struct processor *P)
         __atomic_thread_fence(__ATOMIC_SEQ_CST);
         int deadlock = 0, found = __atomic_load_n(&overflow_count, __ATOMIC_ACQUIRE) > 0;
         for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE) && !found; i++)
-            found = __atomic_load_n(&queues[i].head, __ATOMIC_ACQUIRE) != __atomic_load_n(&queues[i].tail, __ATOMIC_ACQUIRE);
+            found = occupied(&queues[i]);
         if (!found) {
             if (sleeper_count) {
                 word when = sleepers[0].when;

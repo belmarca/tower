@@ -42,6 +42,7 @@ word *allocate_large(struct processor *P, size_t words);  /* may be called after
 
 void  begin_blocking(struct processor *P);
 void  end_blocking(struct processor *P);
+void  let_collect(struct processor *P);                 /* wait here if somebody wants to collect garbage */
 
 void  add_root(word *place);                            /* a C variable holding a value */
 
@@ -67,6 +68,13 @@ word  capture(word **sp, word **hp);                    /* move the stack to the
 
 word  intern(const char *bytes, size_t length, struct processor *P);     /* may allocate, within the reserve or in malloc memory */
 _Noreturn void fatal(const char *message);
+
+/* For loops waiting for another processor. */
+#if defined(__x86_64__)
+# define PAUSE()  __builtin_ia32_pause()
+#else
+# define PAUSE()  __asm__ volatile("" ::: "memory")
+#endif
 
 #define UNDERFLOW_WORDS  3                              /* size of an underflow frame */
 
