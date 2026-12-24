@@ -85,6 +85,15 @@ try 0 'all of it' cat end1
 tower ends7.scm -o ends7; rm -f end1; ./ends7 2>/dev/null
 try 0 'all of it' cat end1
 
+# The text of a file, when compiled
+mkdir -p texts; printf 'a "b"\\\n\377' >texts/some.txt
+echo '(define s (include-string "texts/some.txt")) (print (string-length s) (byte-ref s 7)) (write s)' >text.scm
+try 0 '8255' tower run text.scm
+try 0 '' tower text.scm -o text
+rm texts/some.txt
+try 0 '"a \"b\"\\\n\xff;"' ./text
+try 65 'text.scm:1: cannot open file: "texts/some.txt" (No such file or directory)' tower text.scm -o text
+
 # Where a program is, however it is started
 mkdir -p there
 echo '(print (program-directory))' >there/where.scm

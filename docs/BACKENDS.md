@@ -27,6 +27,7 @@ global variables not defined here are found by name.
 |---|---|
 | the procedures in the table `runtime-procedures` (`src/prims.scm`): strings, files, `apply`, `call/cc`... | `system.c`, `control.c` |
 | for `lib/files.scm`: `%change-files`... `%wait-for-program` | `files.c` |
+| the environment, as the file `/proc/self/environ`, and the program itself, `/proc/self/exe`: only Linux has them; `lib/files.scm` and `lib/r7rs/system.scm` read them | Linux |
 | the operations on threads: `%suspend`, `%schedule`, `%ready!`, `%yield`, `%sleep-until`, `%cancel-sleep`, `%wait-for-fd`, `%cancel-wait-for-fd` | `scheduler.c`, `poll.c` |
 | memory | `heap.c` |
 | `%closure-parts` and `%stack-frame`, for debuggers. A minimal version answers "unknown" | `inspect.c` |

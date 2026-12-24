@@ -97,6 +97,18 @@
 (define (assoc x l)
   (if (pair? l) (if (equal? x (caar l)) (car l) (assoc x (cdr l))) #f))
 
+;;; ---------------------------------------------------------------- Multiple values
+
+;; Several values, or none, travel as one: a record that call-with-values opens.
+(define-record multiple values)
+(define (%list->values l) (if (and (pair? l) (null? (cdr l))) (car l) (make-multiple l)))
+(define (%values->list x) (if (multiple? x) (multiple-values x) (list x)))
+
+(define (values . l) (%list->values l))
+(define (call-with-values producer consumer)
+  (let ((x (producer)))
+    (if (multiple? x) (apply consumer (multiple-values x)) (consumer x))))
+
 ;;; ---------------------------------------------------------------- Higher order
 
 ;; Elements are processed first to last. With several lists, stop with the
@@ -364,13 +376,30 @@
        (cons (car strings)
              (append-map (lambda (s) (list separator s)) (cdr strings))))))
 
-;; Split at each occurrence of an (ASCII) character: "a,,b" -> ("a" "" "b").
-(define (string-split s c)
+;; Split at each occurrence of an (ASCII) character or a string: "a,,b" -> ("a" "" "b").
+(define (string-split s separator)
+  (if (char? separator)
+      (%split s 1 (lambda (start) (string-index s separator start)))
+      (%split s (string-length (%check-part separator 'string-split)) (lambda (start) (string-search s separator start)))))
+(define (%split s n next)               ; (next start): where the next separator is, n bytes long
   (let loop ((start 0))
-    (let ((i (string-index s c start)))
+    (let ((i (next start)))
       (if i
-          (cons (substring s start i) (loop (+ i 1)))
+          (cons (substring s start i) (loop (+ i n)))
           (list (substring s start (string-length s)))))))
+(define (%check-part s who) (check-arg (lambda (s) (and (string? s) (> (string-length s) 0))) s who))
+
+;; With all occurrences of the string `old' replaced.
+(define (string-replace s old new)
+  (string-join (%split s (string-length (%check-part old 'string-replace)) (lambda (start) (string-search s old start))) new))
+
+;; Only the letters of ASCII change: all bytes of the others are above 127.
+(define (string-upcase s) (%map-string char-upcase s))
+(define (string-downcase s) (%map-string char-downcase s))
+(define (%map-string f s)
+  (let* ((n (string-length s)) (r (make-string n 0)))
+    (let loop ((i 0))
+      (if (= i n) r (begin (string-set! r i (f (string-ref s i))) (loop (+ i 1)))))))
 
 ;; Index of the first occurrence of an (ASCII) character at or after start, or #f.
 (define (string-index s c . start)

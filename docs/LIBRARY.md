@@ -29,6 +29,7 @@ Notation: `[x]` is optional. "Error" means that `error` or `%trap` is called; se
     (let* ((x e) ...) body ...)   (do ((x init [step]) ...) (test e ...) body ...)   (while test body ...)
     `(quasiquote ,template ,@with-vectors)        (assert e)
     (parameterize ((p v) ...) body ...)
+    (let-values (((x y) e) ((z . rest) e) ...) body ...)   let*-values
 
     (define-record point x y)
 
@@ -71,6 +72,13 @@ same as itself. `equal?` looks into pairs, vectors and strings, not records.
 Beware: these procedures stop at the end of a list with `pair?`, and do not report an improper list, or something
 that is no list at all: `(map car 5)`, `(reverse 5)` and `(sort 5 <)` are `()`. `length` and `list-ref` do report it.
 
+## Multiple values
+
+    (values x ...)                    returns them all to call-with-values, let-values or let*-values
+    (call-with-values producer f)     (f x ...)
+
+`(values x)` is `x`. Another number of values is one object, for those who expect a single value.
+
 ## Vectors
 
     list->vector vector->list vector-fill! (v x) vector-copy subvector (v start end)
@@ -109,13 +117,16 @@ a byte above 127 once more; there, use `write-byte`, or `string->list` first.
     char=? char<? char-numeric? char-alphabetic? char-whitespace? char-upper-case? char-lower-case?   (ASCII)
     char-upcase char-downcase
     string (c ...) string-ref string-set! substring (s start end) string-copy string->list list->string
-    string-append (s ...) string-append* (list)   string-join (list separator)   string-split (s char)
+    string-append (s ...) string-append* (list)   string-join (list separator)   string-split (s separator)
     string-index (s char [start]) string-search (s part [start])     position or #f
+    string-replace (s old new)      all occurrences of the string `old'
+    string-upcase string-downcase   only ASCII letters change
     string-trim (s)         without white space (ASCII) at both ends
     string-prefix? string-suffix? (part s)   string<?
     symbol->string symbol<? symbol-append (symbol-or-string ...)
 
-`string-split` and `string-index` take an ASCII character.
+`string-index` takes an ASCII character, `string-split` one or a string. The text of a file, put into the program when it is
+compiled: `(include-string "file")`, see [LANGUAGE.md](LANGUAGE.md).
 
 ## Hash tables
 

@@ -184,4 +184,25 @@
 ;; A constant is one object, wherever the compiler copies it.
 (check (let ((x '(a)) (y '#(b))) (list (eq? x x) (eq? y y))) '(#t #t))
 
+
+(check (map (lambda (s) (string-split s ", ")) '("a, b, c" ", a" "" ",," "a, , ")) '(("a" "b" "c") ("" "a") ("") (",,") ("a" "" "")))
+(check (string-split "a--b---c" "--") '("a" "b" "-c"))
+(check-error (string-split "abc" "") "string-split: bad argument: \"\"")
+(check (map (lambda (s) (string-replace s "ab" "x")) '("ab" "aabb" "abab" "" "ba" "a")) '("x" "axb" "xx" "" "ba" "a"))
+(check (string-replace "a.b.c" "." "...") "a...b...c")
+(check (string-replace "aaa" "aa" "a") "aa")
+(check-error (string-replace "abc" "" "x") "string-replace: bad argument: \"\"")
+(check (string-upcase "aZ[`{ \xe9; \x3bb;") (string-append "AZ[`{ " "\xe9; \x3bb;"))
+(check (string-downcase "aZ[`{@ \xc9;") (string-append "az[`{@ " "\xc9;"))
+
+(check (let-values (((a b) (values 1 2)) (l (values 3 4)) ((c . d) (values 5 6 7)) ((e) 8)) (list a b l c d e)) '(1 2 (3 4) 5 (6 7) 8))
+(check (let ((a 1) (b 2)) (let-values (((a b) (values b a)) ((c) a)) (define d 9) (list a b c d))) '(2 1 1 9))
+(check (let ((a 1) (b 2)) (let*-values (((a b) (values b a)) ((c) a)) (list a b c))) '(2 1 2))
+(check (let-values () 1) 1)
+(check (let-values ((() (values))) 1) 1)
+(check (call-with-values (lambda () (values)) list) '())
+(check (call-with-values (lambda () 1) list) '(1))
+(check-error (let-values (((a b) (values 1 2 3))) a) "wrong number of arguments")
+(check-error (let-values (((a b) 1)) a) "wrong number of arguments")
+
 (finish)

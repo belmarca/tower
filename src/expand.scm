@@ -211,7 +211,7 @@
 
 (define (expand-operator op x env)
   (cond ((or (not (symbol? op)) (assq op env)) (expand op env))
-        ((memq op '(define-syntax let-syntax letrec-syntax define-record-type define-values let-values let*-values))
+        ((memq op '(define-syntax let-syntax letrec-syntax define-record-type define-values))
          (syntax-error (string-append "`" (symbol->string op) "' is for R7RS programs, which start with an (import ...)") x))
         (else (note-use! op (- (length x) 1)) (list 'global op))))
 
@@ -260,6 +260,14 @@
 
 (define-core-form 'quote
   (lambda (x env) (check-syntax (= (length x) 2) x) x))
+
+;; (include-string "file"): what is in the file, now, as a constant.
+(define-core-form 'include-string
+  (lambda (x env)
+    (check-syntax (and (= (length x) 2) (string? (cadr x)) (not (string=? (cadr x) ""))) x)
+    (let ((path (included-path (cadr x))))
+      (list 'quote (try (lambda () (let ((text (read-file path))) (note-source! path) text))
+                        (lambda (c) (syntax-error (condition->string c) x)))))))
 
 (define-core-form 'if
   (lambda (x env)

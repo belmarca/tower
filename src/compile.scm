@@ -18,6 +18,10 @@
   (and (member (file-name-of path) '("all.scm" "eval.scm" "exact.scm"))
        (string-suffix? "lib/" (directory-of path))))
 
+;; The file that the one we are reading calls so.
+(define (included-path file)
+  (if (char=? (string-ref file 0) #\/) file (string-append (directory-of path-being-read) file)))
+
 ;; What positions call a file: those of the library, wherever it is, lib/name.scm. The R7RS
 ;; library is a part of the program when we compile the compiler for R7RS.
 (define (source-name path library?)
@@ -26,9 +30,9 @@
 
 ;; The core forms of all top-level forms in the file.
 (define (expand-file path library?)
-  (let ((port (open-input-file path)) (directory (directory-of path)) (previous source-file) (previous-path path-being-read))
+  (let ((port (open-input-file path)) (previous source-file) (previous-path path-being-read))
     (define (include file library?)
-      (let ((full (if (char=? (string-ref file 0) #\/) file (string-append directory file))))
+      (let ((full (included-path file)))
         (if (and (not library?) (library-file? full)) '()
             (expand-file full library?))))
     (let loop ((items '()))
