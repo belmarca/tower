@@ -31,21 +31,21 @@
 (define (this-state)
   (list this-unit this-directory exported-names units-used sources imports
         macro-table program-macros macro-helpers helper-prefix user-globals global-uses %exact-syntax? unit-begun?
-        program-primitives))
+        program-primitives taken long-names))
 (define (set-state! l)
   (match l
-    ((name directory exported used files names macros new-macros helpers prefix globals uses exact? begun? primitives)
+    ((name directory exported used files names macros new-macros helpers prefix globals uses exact? begun? primitives others changed)
      (set! this-unit name) (set! this-directory directory) (set! exported-names exported) (set! units-used used)
      (set! sources files) (set! imports names)
      (set! macro-table macros) (set! program-macros new-macros)
      (set! macro-helpers helpers) (set! helper-prefix prefix) (set! user-globals globals)
      (set! global-uses uses) (set! %exact-syntax? exact?) (set! unit-begun? begun?)
-     (set! program-primitives primitives))))
+     (set! program-primitives primitives) (set! taken others) (set! long-names changed))))
 
 ;; Start a module: it sees the library, and nothing of the file that uses it.
 (define (start-unit! path)
   (set-state! (list #f (directory-of path) #f '() '() (make-table)
-                    (table-copy (car library-names)) '() (make-table) #f (table-copy (cdr library-names)) '() #f #f '()))
+                    (table-copy (car library-names)) '() (make-table) #f (table-copy (cdr library-names)) '() #f #f '() '() '()))
   (name-unit! (default-name path)))
 (define (name-unit! name)
   (set! this-unit name)
@@ -53,7 +53,6 @@
 (define (default-name path)              ; without directory and extension
   (let* ((file (file-name-of path)) (dot (string-index file #\. 1)))
     (string->symbol (if dot (substring file 0 dot) file))))
-(define library-names #f)                ; macro-table and user-globals without those of the program
 (define (remember-library-names!) (set! library-names (cons (table-copy macro-table) (table-copy user-globals))))
 
 (define (full-name name) (if this-unit (symbol-append this-unit "#" name) name))
@@ -63,6 +62,10 @@
   (lambda (name source)
     (set! program-macros (cons (cons name source) program-macros))
     (if this-unit (table-set! macro-table (full-name name) source))))
+(set! forget-macro!
+  (lambda (name)
+    (set! program-macros (filter (lambda (m) (not (eq? (car m) name))) program-macros))
+    (if this-unit (table-delete! macro-table (full-name name)))))
 
 ;; For names in expansions: ,(own-name x) is x of the module this is written in.
 (register-macro! 'own-name (lambda (name) (list 'quote (full-name name))))
@@ -124,9 +127,26 @@
         (syntax-error (string-append "this would import two variables with one name, " (symbol->string old) " and "
                                      (symbol->string full) "; say which names you want")
                       form))
+    ;; What the file has defined itself before this stays; but in the REPL the latest wins.
+    (when (or interactive? (not (defined-here? name)))
+      (if (not (eq? old full)) (take-name! name (and macro #t)))
+      (if macro (table-set! macro-table name macro)))
     (table-set! imports name full)
-    (if macro (table-set! macro-table name macro))
     (if (or (primitive name) (eq? name 'apply)) (table-set! user-globals name #t))))
+
+;; So far, by the file that is being read.
+(define (defined-here? name) (or (table-ref macro-helpers name #f) (assq name program-macros)))
+
+;; ((name . full name) ...): what this macro of the unit may mention, but means something else here.
+(define (theirs unit macro)
+  (define (full name) (symbol-append (unit-name unit) "#" name))
+  (let ((names (append
+                (filter (lambda (e) (or (defined-here? (car e)) (of-library? (car e)) (not (eq? (meaning (car e)) (cdr e)))))
+                        (unit-exports unit))
+                (map (lambda (n) (cons n (full n)))
+                     (filter (lambda (n) (or (defined-here? n) (of-library? n))) (cddr macro))))))
+    (for-each (lambda (n) (if (not (assq (cdr n) long-names)) (set! long-names (cons (cons (cdr n) (car n)) long-names)))) names)
+    (append names taken)))
 
 ;; Under their full names, as expansions can mention those.
 (define (make-macros-known! unit)
@@ -137,7 +157,8 @@
                     (when (not procedure)
                       (set! procedure (eval-core (link-helpers (cadr m))))
                       (for-each (lambda (n) (table-set! private-names n (car m))) (cddr m)))
-                    (apply procedure form)))))
+                    (let ((names (theirs unit m)))
+                      (if (null? names) (apply procedure form) (expand-with names procedure form)))))))
             (unit-macros unit))
   (for-each (lambda (h) (table-set! macro-helpers (car h) (lambda () (cdr h)))) (unit-helpers unit)))
 

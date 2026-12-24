@@ -21,12 +21,12 @@ check() {   # name; compares $tmp/out with the expected output
 }
 [ "$1" = --accept ] && accept=1
 
-for d in all trace host exact borrowed repl; do cp -r "$here/$d" "$tmp/$d"; done
+for d in all trace host exact borrowed names repl; do cp -r "$here/$d" "$tmp/$d"; done
 rm -rf "$tmp"/*/.tower
 
 # ---- The same in the three modes
 
-for d in all trace host exact borrowed; do
+for d in all trace host exact borrowed names; do
     cd "$tmp/$d"
     "$tower" main.scm -o whole >"$tmp/out" 2>&1 && ./whole one "two words" >"$tmp/out" 2>&1; echo "status $?" >>"$tmp/out"
     check $d
@@ -52,6 +52,8 @@ cd "$tmp/repl" && "$tower" <repl.in 2>&1 | sed -E 's/ in [0-9]* ms$//; /^  [0-9]
 check repl
 cd "$tmp/borrowed" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/out"
 check exact-repl
+cd "$tmp/names" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/out"
+check names-repl
 
 # ---- The same bytes in another directory, in another order, with other things there
 
@@ -152,6 +154,7 @@ M
 (define-macro (twice x) (list 'list (f) x))
 M
     mistake '(define x 1) (exact-numbers)' </dev/null
+    mistake '(define (let x) x)' </dev/null
     mistake '(use "m.scm") (print x)' <<'M'
 (export x) (exact-numbers) (define x 1/2)
 M

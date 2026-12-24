@@ -171,7 +171,69 @@
 (define (expand-macro macro x)
   (check-syntax (list? x) x)
   (let ((at (assq x source-lines))) (if at (set! macro-line (cdr at))))
-  (apply macro (cdr x)))
+  (if (and (pair? taken) (library-macro? (car x)))
+      (expand-with taken macro (cdr x))
+      (apply macro (cdr x))))
+
+;; ---- Definitions with the name of a macro ---------------------------------------------------------
+
+;; At top level, too, the later definition wins, from there on, also over a macro of the library
+;; or of a module. But their macros go on using what they always did: after a program has defined
+;; `when', the library's macro has another symbol that looks the same, and its macros expand to
+;; that. Those of a module m expand to m#name, if name is something else here (see `theirs'
+;; in modules.scm).
+(define taken '())                       ; ((when . that symbol) ...)
+(define long-names '())                     ; ((m#name . name) ...), as far as they were needed
+(define library-names #f)                ; (macro-table . user-globals) without the program's; or #f
+(define (of-library? name) (and library-names (table-ref (car library-names) name #f) #t))
+(define (library-macro? name)
+  (if (assq name taken) #f (or (of-library? name) (any (lambda (t) (eq? (cdr t) name)) taken))))
+
+;; The file defines this name, as a macro or as something else; or imports it.
+(define (take-name! name macro?)
+  (if (table-ref core-forms name #f) (syntax-error "cannot redefine a core form:" name))
+  (when (and (of-library? name) (not (assq name taken)))
+    ;; Macros not used so far are still source, in which names have the library's meaning.
+    (if (null? taken) (for-each (lambda (e) (find-macro (car e))) (table->list (car library-names))))
+    (let ((alias (make-symbol (symbol->string name))))
+      (table-set! macro-table alias (find-macro name))
+      (set! taken (cons (cons name alias) taken))))
+  (when (not macro?)
+    (table-delete! macro-table name)
+    (forget-macro! name)))
+(define (forget-macro! name) (void))     ; see modules.scm
+
+;; Apply a macro to which some names mean something else than to the program: names is
+;; ((name . full name) ...). In its operands, it gets others in their place: uninterned symbols
+;; that look the same. So those left in the expansion are its own.
+(define (expand-with names macro operands)
+  (define ours (map (lambda (n) (cons (car n) (make-symbol (symbol->string (car n))))) names))
+  (define copies '())                    ; ((copy . original) ...): the original has a line
+  (define (rebuilt x a d) (if (and (eq? a (car x)) (eq? d (cdr x))) x (cons a d)))
+  (define (hide x)
+    (cond ((assq x ours) => cdr)
+          ((pair? x)
+           (let ((new (rebuilt x (hide (car x)) (hide (cdr x)))))
+             (if (not (eq? new x)) (set! copies (cons (cons new x) copies)))
+             new))
+          (else x)))
+  (define (show x quoted?)
+    (cond ((assq x copies) => cdr)
+          ((pair? x) (let ((quoted? (or quoted? (eq? (car x) 'quote)))) (rebuilt x (show (car x) quoted?) (show (cdr x) quoted?))))
+          ((find (lambda (o) (eq? (cdr o) x)) ours) => car)
+          ((and (not quoted?) (assq x names)) => cdr)
+          (else x)))
+  (show (apply macro (hide operands)) #f))
+
+;; Some of these names turn out to be data, as in (case x ((when) ...)).
+(define (short-names x)
+  (cond ((and (null? taken) (null? long-names)) x)
+        ((pair? x)
+         (let ((a (short-names (car x))) (d (short-names (cdr x)))) (if (and (eq? a (car x)) (eq? d (cdr x))) x (cons a d))))
+        ((not (symbol? x)) x)
+        ((assq x long-names) => cdr)
+        ((find (lambda (t) (eq? (cdr t) x)) taken) => car)
+        (else x)))
 
 (define (expand-name x env)
   (let ((local (assq x env)))
@@ -268,6 +330,7 @@
 (define-core-form 'quote
   (lambda (x env)
     (check-syntax (= (length x) 2) x)
+    (let ((datum (short-names (cadr x)))) (if (not (eq? datum (cadr x))) (set! x (list 'quote datum))))
     (if (and (pair? (cadr x)) (not (string-prefix? "lib/" source-file)))
         (set! quoted-lines
               (cons (cons (cadr x)
@@ -423,17 +486,18 @@
      (lambda (x env) (syntax-error "only allowed at the start of a body or at top level" x))))
  '(define define-macro include))
 
-;; Partial evaluation, see specialize.scm: (specialized e), and hints for it.
+;; Partial evaluation, see specialize.scm: (specialized e), and hints for it. Without the %,
+;; they are macros (lib/macros.scm).
 (define to-specialize? #f)               ; has there been anything for specialize.scm?
-(define-core-form 'specialized
+(define-core-form '%specialized
   (lambda (x env)
     (set! to-specialize? #t)
     (check-syntax (= (length x) 2) x) (list 'specialized (expand (cadr x) env))))
 (define (define-hint name kind)
   (define-core-form name (lambda (x env) (set! to-specialize? #t) (cons 'hint (cons kind (expand-all (cdr x) env))))))
-(define-hint 'as-known 'known)
-(define-hint 'as-unknown 'unknown)
-(define-hint 'as-named 'named)
+(define-hint '%as-known 'known)
+(define-hint '%as-unknown 'unknown)
+(define-hint '%as-named 'named)
 
 ;; ---- Programs ----------------------------------------------------------------------------------
 
@@ -446,6 +510,7 @@
       (('begin . forms)
        (append-map (lambda (f) (expand-top f library? read-forms)) forms))
       (('define-macro (name . params) . body)
+       (if (not library?) (take-name! name #t))
        (table-set! macro-table name (cons params body))
        (if (not library?) (note-macro! name (cons params body)))
        '())
@@ -457,7 +522,7 @@
        (let ((d (normalize-define form)))
          (if (or (primitive (car d)) (find-low-procedure (table-ref imports (car d) #f)) (eq? (car d) 'apply))
              (table-set! user-globals (car d) #t))
-         (if (not library?) (begin (table-set! macro-helpers (car d) (cadr d)) (note-definition! (car d) (cadr d))))
+         (if (not library?) (begin (take-name! (car d) #f) (table-set! macro-helpers (car d) (cadr d)) (note-definition! (car d) (cadr d))))
          (list (expand-definition d))))
       (((? symbol? name) . _)
        ;; Not if the program has a procedure of this name.

@@ -185,7 +185,7 @@
     (if (and ours? (or (and (primitive short) (not (find-low-procedure short)))
                        (and previous (or (not interactive?) (in-library? (low-procedure-file previous))))))
         (bad "this primitive exists already:"))
-    (when ours? (define-here! (list short)) (table-delete! user-globals short))
+    (when ours? (take-name! short #f) (define-here! (list short)) (table-delete! user-globals short))
     (define-low-procedure! name params result
       (lambda ()
         (let ((body (expand-lambda short (map car params) (cddr form) '() (cons 'define-primitive form))))
