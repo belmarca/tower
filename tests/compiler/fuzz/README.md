@@ -37,7 +37,7 @@ bit by bit.
 
 ## What the programs contain
 
-- Closures: over assigned variables, made in loops, mutually recursive, returned
+- Closures: over assigned variables, made in loops, that contain each other, returned
   and stored in data. Calls to known, unknown and first-class procedures, with
   up to 7 parameters, rest parameters, `apply`, a wrong number of arguments.
 - Named `let` in tail position or not, nested, with accumulators that change

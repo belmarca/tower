@@ -287,7 +287,7 @@ class Generator:
             (3, lambda: self.letrec(T, env, size)), (4, lambda: self.loop(T, env, size)),
             (1.2, escape), (1.5, case), (2, lambda: self.match(T, env, size)), (1, try_), (.5, handler),
             (.6, again), (.4, parameter), (.5, when_not_false), (.8, lambda: self.unpack(T, env, size)),
-            (3.5, lambda: self.scan(T, env, size)), (1.2, lambda: self.guarded_loop(T, env, size)),
+            (1.5, lambda: self.closure_group(T, env, size)), (3.5, lambda: self.scan(T, env, size)), (1.2, lambda: self.guarded_loop(T, env, size)),
             (.6, lambda: self.resumed_loop(T, env, size)))
 
     def hide(self, env, *names):
@@ -386,6 +386,39 @@ class Generator:
         n = self.pick([1, 1, 2, 2, 3])
         _, _, bindings, inner = self.recursive_group(env, a, n, lambda f, formals, body: [f, ['lambda', formals] + body])
         return ['letrec', bindings] + [self.expr(type, inner, b)]
+
+    def closure_group(self, type, env, size):
+        """Procedures of one letrec that know each other as values, not only to call: closures
+        that contain each other, and the variables around them."""
+        self.counter += 1
+        n = self.counter
+        names = [f'member{n}.{k}' for k in range(self.pick([1, 2, 2, 3]))]
+        a, b = self.split(size, 2)
+        t = self.pick(DATA)
+        shared = f'shared{n}'
+        around = self.mark(self.hide(env, *names), shared, 'int', True)
+        members = []
+        for name in names:
+            inner = self.mark(self.hide(around, 'n'), 'x', t)
+            other = lambda: self.pick(names)
+            through = self.pick([
+                ['opaque', other()], ['if', self.test(inner, 2), other(), other()],
+                ['vector-ref', ['vector'] + names, ['remainder', 'n', str(len(names))]], ['car', ['list', other(), other()]], other()])
+            again = [through, ['-', 'n', '1'], self.expr(t, inner, 3)]
+            if self.chance(.2):
+                again = ['apply', other(), ['list', ['-', 'n', '1'], 'x']]
+            if self.chance(.4):
+                again = ['begin', ['set!', shared, ['+', shared, 'n']], again]
+            if self.chance(.3):
+                again = ['let', [['r', again]], ['list', shared, 'r', self.simple('any', self.hide(inner, 'r'))]]
+            members.append([name, ['lambda', ['n', 'x'],
+                                   ['if', ['<', 'n', '1'], self.expr('any', inner, max(2, a // len(names))), ['begin', ['tick'], again]]]])
+        r = f'r{n}'
+        use = self.pick([['map', ['lambda', ['p'], ['p', '3', self.simple(t, env)]], ['list'] + names],
+                         [self.pick(names), '4', self.expr(t, around, 2)],
+                         ['let', [['v', ['vector'] + names]], [['vector-ref', 'v', '0'], '2', self.simple(t, self.hide(env, 'v'))]]])
+        return ['let', [[shared, '1']],
+                ['let', [[r, ['letrec', members, use]]], ['note!', r], self.expr(type, self.mark(around, r, 'any'), b)]]
 
     def define_inside(self, type, env, size):
         a, b = self.split(size, 2)
