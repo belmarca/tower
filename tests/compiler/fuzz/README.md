@@ -21,6 +21,7 @@ programs that once failed are kept. When you fix a bug, add it there, reduced.
 | `prelude.scm` | what these programs use: bounded printing, step limit, runner |
 | `fuzz.py` | compiles and runs them in batches, compares, reduces |
 | `everyday.py` | the part of the generator for what people write |
+| `r7rs.py`, `macros.py`, `prelude-r7rs.scm` | programs in R7RS, see below |
 | `coverage.py`, `constructs.scm` | list the constructs that people write and random programs do not contain |
 | `modules.py` | divides a program over several files |
 | `limited.py` | runs a program with limits of time, memory and output |
@@ -44,12 +45,15 @@ programs that once failed are kept. When you fix a bug, add it there, reduced.
 With `--specialized`, the body of each program is inside of `(specialized ...)`, in any of these modes (docs/SPECIALIZE.md).
 `--no-callcc` leaves out programs with `call/cc`: without it, the partial evaluator dares more.
 
+| `r7rs-eval` | in R7RS, loaded in its REPL | the front end, macros, the library, the evaluator; 2000 programs a minute |
+| `r7rs`, `r7rs-plain`, `r7rs-run` | the same, compiled with the options of `gc`, with `-O1`, by `tower run` | wrong code for what R7RS programs do |
+
 What is compared: the value of each program or its error (kind, message and
 irritants), and the values it logged on the way, in order. Flonums are compared
 bit by bit.
 
-Each program that is started has limits of time, memory (400 MB; the C compiler
-1.5 GB) and output (1 MB), see `limited.py`: a program that is compiled wrongly
+Each program that is started has limits of time, memory (300 MB; compiled
+programs 900 MB, the C compiler 1.5 GB) and output (1 MB), see `limited.py`: a program that is compiled wrongly
 may do anything. `test_limits.py` tests that. With 3 jobs, count on less than 2 GB.
 
 ## What the programs contain
@@ -89,12 +93,35 @@ before the optimizer and after it. It prints what random programs never contain,
 most common first; `coverage.py pair` only the pairs of a form and the one around
 it. Run it when a bug was found by an ordinary program and not by the fuzzer.
 
+## R7RS
+
+These programs are compared with Gambit (`gsi -:r7rs`). Without it, the evaluator and
+compiled code are compared, which have the front end and the library in common.
+They contain:
+
+- Numbers: exact integers around the limits of fixnums and far beyond, ratios, flonums, all of them
+  given to the same procedure, and loops whose variables change from one to the other.
+- Control: `call/cc` with ways back into what was left, `dynamic-wind`, `guard`,
+  `raise`, `raise-continuable`, handlers, `parameterize`, promises, several values, one
+  inside of the other. A trace tells the order of events.
+- Macros: ellipses, also nested; literals, recursion, definitions, `let-syntax`. We expand
+  each use by hand, too, with a name of its own for each variable. In the version with the
+  macro, names clash as much as they may: a variable of the program is called `if`, `=>`
+  or like one that the macro binds. A line `MACRO` says that the two differ. Gambit, which is
+  not hygienic, gets the expansion only.
+- Data: strings beyond ASCII, characters, vectors, bytevectors, lists, records; also with wrong arguments.
+
+The programs avoid what the report leaves open, as far as others differ from us there: the
+order of evaluation of arguments, the sign of a zero, `(* 0 x)` for a flonum `x`, what
+list procedures do with something else than a list, a handler that returns from `raise`.
+
 ## What they do not contain
 
 - Threads, channels, ports, files, `define-macro`, `include`, `%` operations.
 - Large procedures: a program has at most 1500 forms, more than 255 live
   variables or 30 arguments never happen.
-- The R7RS layer, bytevectors, hash tables (the seed runs all of the library as
+- In R7RS: input and output except for string ports, `eval`, libraries, `syntax-rules` with another ellipsis.
+- Hash tables (the seed runs all of the library as
   source, so an error in the library itself is never seen here).
 - What the language leaves open, where the two do differ: `eq?` of flonums,
   changed literals, a `letrec` variable read before its value, continuations

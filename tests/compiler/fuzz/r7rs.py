@@ -37,6 +37,8 @@ class R7RSGenerator(Macros, Generator):
         self.counter += 1
         return f'{base}{self.counter}'
 
+    core = False
+
     # ---- Numbers. Types: int (exact integer), exact, flo, num, bool
     # The sign of a zero is open where exact and inexact numbers meet: nothing may depend on it.
 
@@ -66,8 +68,8 @@ class R7RSGenerator(Macros, Generator):
                 (1, lambda: [self.pick(['gcd', 'lcm', 'max', 'min']), e('int'), e('int')]), (1, lambda: ['expt', e('int'), self.pick(['0', '1', '2', '3', '7'])]),
                 (1, lambda: [self.pick(['numerator', 'denominator', 'floor', 'ceiling', 'round', 'truncate']), e('exact')]),
                 (.7, lambda: ['exact', [self.pick(['floor', 'round', 'truncate', 'ceiling']), e('num')]]),
-                (.5, lambda: ['call-with-values', ['lambda', [], ['exact-integer-sqrt', ['abs', e('int')]]], ['lambda', ['s', 'r'], self.pick(['s', 'r'])]]),
-                (.4, lambda: ['let-values', [[['q', 'r'], [self.pick(['floor/', 'truncate/']), e('int'), nonzero()]]], self.pick(['q', 'r', ['-', 'q', 'r']])]))
+                not self.core and (.5, lambda: ['call-with-values', ['lambda', [], ['exact-integer-sqrt', ['abs', e('int')]]], ['lambda', ['s', 'r'], self.pick(['s', 'r'])]]),
+                not self.core and (.4, lambda: ['let-values', [[['q', 'r'], [self.pick(['floor/', 'truncate/']), e('int'), nonzero()]]], self.pick(['q', 'r', ['-', 'q', 'r']])]))
         if type == 'exact':
             return self.weighted(*common, (3, lambda: ['/', e('exact'), self.pick([nonzero(), e('exact')])]), (1, lambda: e('int')),
                 (1, lambda: ['exact', e('flo')]), (.6, lambda: ['expt', e('exact'), self.pick(['0', '2', '3'])]), (.5, lambda: [self.pick(['max', 'min']), e('exact'), e('exact')]))
@@ -307,3 +309,13 @@ class R7RSGenerator(Macros, Generator):
                     lambda: ['digit-value', e('chr')], lambda: ['apply', '+', e('int'), e('lst')], lambda: ['let', [['n', '0']], ['string-for-each', ['lambda', ['a', 'b'], ['set!', 'n', ['+', 'n', ['char->integer', 'a']]]], e('str'), e('str')], 'n']],
             'sym': [lambda: ['string->symbol', e('str')]],
         }[type])()
+
+
+class ExactGenerator(R7RSGenerator):
+    """Only numbers, and what is both R7RS and the core language with (exact-numbers)."""
+    core = True
+
+    def case(self):
+        self.definitions, self.results = [], []
+        self.numbers_part()
+        return self.definitions + [['define', ['test@'], ['list'] + self.results]]

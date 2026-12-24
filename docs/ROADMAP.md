@@ -77,7 +77,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Generational GC: works and is measured, not merged (question 9). Marking old objects in place, against the longest pauses: a plan
       with measurements says no: short pauses make other programs 10 to 15% slower, and the memory cannot be promised
       (branch `generations`, docs/GENERATIONS.md and docs/MARKING.md there)
-- [~] Allocate more before the first collections when much is alive (`MINIMUM_BLOCKS`): half of the gain, for one number (branch `nursery`)
+- [x] Allocate more before the first collections when much is alive (`MINIMUM_BLOCKS`): half of the gain, for one number (branch `nursery`)
 - [x] Partial evaluation: compilers from interpreters (docs/SPECIALIZE.md)
 - [ ] ... of interpreters in a module compiled separately; in R7RS programs
 - [~] Threads that move between processes; heap images (branch mobile)

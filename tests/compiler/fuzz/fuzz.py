@@ -10,8 +10,9 @@
 
 --direct: other programs, for direct functions, see direct.py.
 R7RS programs, see r7rs.py, are compared with Gambit (or if there is no gsi, with the
-evaluator): r7rs compiles them with the options of gc, r7rs-plain with -O1, r7rs-run
+evaluator, or for r7rs-eval with tower run): r7rs compiles them with the options of gc, r7rs-plain with -O1, r7rs-run
 uses tower run, and r7rs-eval the evaluator, through the REPL: no C compiler here either.
+exact and exact-run are core programs with (exact-numbers); the same as R7RS programs are run by Gambit.
 
 Case N always is the same program. As the C compiler is the slow part, a batch
 of cases makes one program, in which each case prints "test N" and its outcome.
@@ -34,7 +35,7 @@ from direct import DirectGenerator
 from generate import Generator, size, text
 from limited import run, stop_all_on_signals
 from modules import defined, names, translate, write_modules
-from r7rs import R7RSGenerator
+from r7rs import ExactGenerator, R7RSGenerator
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
@@ -44,17 +45,26 @@ MODES |= {'whole': '', 'separate': MODES['gc'], 'run': ''}
 FILE_MODES = ('whole', 'separate', 'run')
 MODES |= {'r7rs': MODES['gc'], 'r7rs-plain': '', 'r7rs-run': '', 'r7rs-eval': ''}
 R7RS_MODES = ('r7rs', 'r7rs-plain', 'r7rs-run', 'r7rs-eval')
+MODES |= {'exact': MODES['gc'], 'exact-run': ''}
+EXACT_MODES = ('exact', 'exact-run')
+RUN_MODES = ('run', 'r7rs-run', 'exact-run')
 GAMBIT = shutil.which('gsi')
 REPL_MODES = ('module', 'module-gc', 'eval')
-NOT_COMPILED = REPL_MODES + ('run', 'residual', 'r7rs-run', 'r7rs-eval')     # not by us, before they run
+NOT_COMPILED = REPL_MODES + RUN_MODES + ('residual', 'r7rs-eval')     # not by us, before they run
 TIMEOUT = 60
-MEMORY, COMPILER_MEMORY = 400, 1500        # megabytes, for each process that we start, with its children
+# Megabytes for each process that we start, with its children. A compiled program gives up
+# when 3/8 of its limit (TOWER_MEMORY) are alive: it must be able to keep what the seed can.
+MEMORY, COMPILED_MEMORY, COMPILER_MEMORY = 300, 900, 1500
 HEADER = f'(include "{ROOT}/lib/all.scm")\n(include "{HERE}/prelude.scm")\n'
 
 
-def program(cases, run=True, r7rs=False):
+def program(cases, run=True, mode=''):
     """cases: pairs (number, forms)."""
-    header = open(HERE + '/prelude-r7rs.scm').read() + '(newline)\n' if r7rs else HEADER
+    header, r7rs = HEADER, mode in R7RS_MODES
+    if r7rs:
+        header = open(HERE + '/prelude-r7rs.scm').read() + '(newline)\n'
+    elif mode in EXACT_MODES:
+        header = f'(exact-numbers)\n(include "{ROOT}/lib/all.scm")\n(include "{HERE}/prelude-exact.scm")\n'
     return header + ''.join(
         '\n' + ''.join(text(form, number) + '\n' for form in forms)
         + (f'(run-test {number} test.{number})\n' if run else '')
@@ -63,7 +73,7 @@ def program(cases, run=True, r7rs=False):
 
 def case(number, mode, options):
     """The program with this number; None if it is not wanted."""
-    generator = R7RSGenerator if mode in R7RS_MODES else DirectGenerator if options.direct else Generator
+    generator = R7RSGenerator if mode in R7RS_MODES else ExactGenerator if mode in EXACT_MODES else DirectGenerator if options.direct else Generator
     forms = generator(number).case()
     if options.no_callcc and re.search(r'call/cc|\(generator ', ' '.join(text(f, number) for f in forms)):
         return None
@@ -170,35 +180,45 @@ class Fuzzer:
         """[(number, seed's outcome, compiled outcome)], or raises Broken."""
         path = f'{self.dir}/{name}'
         with open(path + '.scm', 'w') as f:
-            f.write(program(cases, r7rs=mode in R7RS_MODES))
+            f.write(program(cases, mode=mode))
         source, table = write_modules(cases, path + '-files') if mode in FILE_MODES else (path + '.scm', {})
         if mode not in NOT_COMPILED:
             problem = self.compile(source, path, mode)
             if problem is not None:
                 raise Broken(problem)
         timeout = timeout or self.options.timeout
-        if mode in R7RS_MODES:
-            expected = outcomes([GAMBIT, '-:r7rs', path + '.scm'], timeout, r7rs=True) if GAMBIT else self.r7rs_eval(path, timeout)
+        numbered = mode in R7RS_MODES + EXACT_MODES
+        if mode in EXACT_MODES:
+            with open(path + '-r7rs.scm', 'w') as f:
+                f.write(program(cases, mode='r7rs'))
+            expected = outcomes([GAMBIT, '-:r7rs', path + '-r7rs.scm'], timeout, r7rs=True) if GAMBIT else self.r7rs_eval(path + '-r7rs', timeout)
+        elif mode in R7RS_MODES:
+            if GAMBIT:
+                expected = outcomes([GAMBIT, '-:r7rs', path + '.scm'], timeout, r7rs=True)
+            elif mode != 'r7rs-eval':
+                expected = self.r7rs_eval(path, timeout)
+            else:
+                expected = outcomes([ROOT + '/bin/tower', 'run', path + '.scm'], 15 * timeout, COMPILER_MEMORY, flags='-O0', r7rs=True)
         else:
             expected = outcomes([ROOT + '/build/seed', path + '.scm'], timeout)
         if mode == 'r7rs-eval':
             got = self.r7rs_eval(path, timeout)
         elif mode == 'residual':
-            got = outcomes([self.evaluator(), ROOT + '/lib/', path + '.scm'], 2 * timeout)
+            got = outcomes([self.evaluator(), ROOT + '/lib/', path + '.scm'], 2 * timeout, COMPILER_MEMORY)
         elif mode in REPL_MODES:
             got = self.in_repl(cases, path, mode, 3 * timeout)
-        elif mode in ('run', 'r7rs-run'):       # with compilation; -O0 wins over -O1
-            got = outcomes([ROOT + '/bin/tower', 'run', source], 15 * timeout, COMPILER_MEMORY, flags='-O0', r7rs=mode in R7RS_MODES)
+        elif mode in RUN_MODES:                 # with compilation; -O0 wins over -O1
+            got = outcomes([ROOT + '/bin/tower', 'run', source], 15 * timeout, COMPILER_MEMORY, flags='-O0', r7rs=numbered)
         else:
-            got = outcomes([path], 2 * timeout, 3 * MEMORY if mode == 'asan' else MEMORY, r7rs=mode in R7RS_MODES)
+            got = outcomes([path], 2 * timeout, COMPILED_MEMORY, r7rs=numbered)
         different, self.skipped = [], 0
         for number, _ in cases:
             a, b = expected.get(number), translate(got.get(number, 'MISSING'), table)
             if a is None or a.startswith('STOPPED') or 'out of memory' in a:
                 continue                        # too big a program
-            if a != b:
+            if a != b or '\nMACRO ' in '\n' + b:   # by hand and by the macro, see macros.py
                 different.append((number, a, b))
-        for suffix in ['', '.c', '.scm', '-definitions.scm', '-run.scm']:
+        for suffix in ['', '.c', '.scm', '-definitions.scm', '-run.scm', '-r7rs.scm']:
             if os.path.exists(path + suffix) and not different:
                 os.remove(path + suffix)
         if not different:
@@ -261,7 +281,7 @@ class Fuzzer:
         for c in candidates:
             path = f'{self.dir}/{name}.scm'
             with open(path, 'w') as f:
-                f.write(program([(0, c)], r7rs=mode in R7RS_MODES))
+                f.write(program([(0, c)], mode=mode))
             source = write_modules([(0, c)], path + '-files')[0] if mode in FILE_MODES else path
             only_c = ['-s'] if mode == 'separate' else ['-c']
             status, out, err = run([ROOT + '/bin/tower', *only_c, source, '-o', path + '.c'], 60, COMPILER_MEMORY, env={**os.environ, 'OPT': '-O0'})
@@ -396,7 +416,7 @@ def main():
     options = p.parse_args()
     if options.show is not None:
         mode = options.modes.split(',')[0]
-        print(program([(options.show, case(options.show, mode, options))], r7rs=mode in R7RS_MODES))
+        print(program([(options.show, case(options.show, mode, options))], mode=mode))
         return 0
 
     if options.no_callcc:                       # nor in what the programs use
@@ -424,7 +444,7 @@ def main():
                 fuzzer.reduce(number, mode, kind_of_problem(b) if 'NOT COMPILE' in b else None)
             path = f'{fuzzer.dir}/failure-{number}.scm'
             with open(path, 'w') as f:
-                f.write(program([(number, forms)], r7rs=mode in R7RS_MODES))
+                f.write(program([(number, forms)], mode=mode))
             if mode in FILE_MODES:
                 write_modules([(number, forms)], f'{fuzzer.dir}/failure-{number}-files')
             return path, forms, number
