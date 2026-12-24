@@ -86,4 +86,14 @@
     (string=? (substring b 0 n) text)))
 (check (every (lambda (x) x) (parallel-map read-in-callback (iota 100))) #t)
 
+;; Threads that are nearly always in blocking calls let the others run too.
+(define-host (nap (us int)) int blocking (c "usleep"))
+(define napping #t)
+(define nappers
+  (map (lambda (i) (spawn (lambda () (let loop () (if napping (begin (nap 1000) (loop)))))))
+       (iota (* 2 (%core-count)))))
+(sleep .05)
+(set! napping #f)
+(check (length (map thread-join nappers)) (* 2 (%core-count)))
+
 (finish)
