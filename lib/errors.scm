@@ -45,6 +45,9 @@
     ((call) (signal "not a procedure:" a))
     ((deadlock) (signal "deadlock: all threads are waiting for each other"))
     ((arity) (signal "wrong number of arguments:" a b))
+    ((host-argument host-null host-overflow) (raise (%host-condition op a b)))
+    ((host-depth) (signal "too many host calls inside of each other"))
+    ((callback-over) (signal "the callback this continuation belongs to has ended"))
     (else
      (let ((message (string-append (symbol-name op) ": bad argument:")))
        ;; b is #f for operations with one operand.

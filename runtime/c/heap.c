@@ -337,6 +337,15 @@ static pthread_cond_t stopped = PTHREAD_COND_INITIALIZER, resumed = PTHREAD_COND
 
 static void forward_place(word *place) { *place = forward(&worker, *place); }
 
+/* When everything reachable has been copied: the new value of object v, or 0 if it was not reached. */
+static word survivor(word v)
+{
+    word *p = UNTAG_PTR(v, TAG_OBJECT);
+    if (!IN_HEAP(p) || !block[BLOCK_OF(p)].old) return v;
+    if (block[BLOCK_OF(p)].use == LARGE) return block[BLOCK_OF(p)].marked ? v : 0;
+    return IS_HEADER(*p) ? 0 : *p;
+}
+
 /* All other processors are stopped, and we hold heap_lock. */
 static void collect(void)
 {
@@ -354,6 +363,7 @@ static void collect(void)
     }
     for (size_t i = 0; i < root_count; i++) forward_place(roots[i]);
     if (visit_scheduler_roots) visit_scheduler_roots(forward_place);
+    host_visit_roots(forward_place);
     scan(&worker, data, data + data_size);
 
     /* Let the others help. */
@@ -365,6 +375,7 @@ static void collect(void)
     pthread_mutex_lock(&heap_lock);
     collecting = 0;
     while (helpers) pthread_cond_wait(&stopped, &heap_lock);
+    host_values_survive(survivor);
 
     /* Free what was not reached. */
     int dead = 0;                                           /* is the large object we are in? */
@@ -495,6 +506,14 @@ void enter_runtime(struct processor *P, size_t words)
     }
     pthread_mutex_unlock(&heap_lock);
     if ((size_t)(P->sp - P->hp) < RESERVE + words) fatal("object too large for a region");
+    host_release_values();
+}
+
+/* Will the collector leave this object where it is? */
+int never_moves(word object)
+{
+    word *p = UNTAG_PTR(object, TAG_OBJECT);
+    return !IN_HEAP(p) || block[BLOCK_OF(p)].use == LARGE;
 }
 
 word *allocate_large(struct processor *P, size_t words)

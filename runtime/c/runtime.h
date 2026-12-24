@@ -5,12 +5,13 @@
 **     heap.c      blocks, regions, garbage collection, stopping the world
 **     control.c   retry, call/cc, returning into the heap, apply
 **     scheduler.c green threads, processors
+**     host.c      host calls that block or call back, host values
 **     system.c    strings, symbols, input/output, start-up
 **
 ** Rules for everybody:
 **
 **  - Memory only moves in `enter_runtime` (heap.c). Before calling it, every
-**    live value must be on the stack or in P->root[].
+**    live value must be on the stack or in a host_call (hostcall.h).
 **  - Between entering and leaving a `blocking` section (heap.c), a processor
 **    counts as stopped: it must not touch the heap at all.
 */
@@ -21,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "vm.h"
+#include "hostcall.h"
 
 /* ---- Heap ---- */
 
@@ -42,6 +44,7 @@ word *allocate_large(struct processor *P, size_t words);  /* may be called after
 
 void  begin_blocking(struct processor *P);
 void  end_blocking(struct processor *P);
+int   never_moves(word object);                         /* static, or large */
 void  let_collect(struct processor *P);                 /* wait here if somebody wants to collect garbage */
 
 void  add_root(word *place);                            /* a C variable holding a value */

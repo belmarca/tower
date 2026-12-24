@@ -53,6 +53,9 @@ struct processor {
     int  id;
     int  preempt;               /* set by the ticker: let another thread run */
     int  leaving;               /* `thread` may already be running elsewhere: see rt_suspend */
+    struct host_call *host;     /* the last host call in progress, see hostcall.h */
+    word levels;                /* number of callbacks so far */
+    int  waiting_ready;         /* how many threads that waited inside a callback here can go on */
 };
 
 
