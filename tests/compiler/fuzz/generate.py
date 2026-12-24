@@ -720,7 +720,20 @@ class Generator:
                 (1, lambda: ['let', f'again{self.counter}', [['i', '0'], ['w', u]],
                              ['if', ['<', 'i', self.pick(['1', '3'])], [f'again{self.counter}', ['+', 'i', '1'], piece()], ['begin', ['note!', 'w'], steps(k - 1)]]]))
 
-        return ['let', [[r, ['attempt', ['lambda', [], ['let', [[u, ['opaque', value]]], steps(self.rng.randint(1, 3))]]]]], ['note!', r],
+        def direct():
+            """Proven only on the path that is not taken, then used."""
+            taken = self.chance(.5)
+            idle = self.weighted((3, lambda: self.pick(INTS)), (1, lambda: ['begin', ['note!', '1'], '2']))
+            paths = [idle, self.pick(families[family])] if taken else [self.pick(families[family]), idle]
+            after = steps(0) if self.chance(.2) else self.pick(families[family])
+            return ['let', [['w', ['if', ['opaque', '#t' if taken else '#f']] + paths]], ['begin', ['note!', 'w'], after]]
+
+        if self.chance(.5):
+            value = self.expr(self.pick([t for t in DATA if t != family]), env, 3)
+            body = direct()
+        else:
+            body = steps(self.rng.randint(1, 3))
+        return ['let', [[r, ['attempt', ['lambda', [], ['let', [[u, ['opaque', value]]], body]]]]], ['note!', r],
                 self.expr(type, self.mark(env, r, 'any'), size // 2)]
 
     def unpack(self, type, env, size):

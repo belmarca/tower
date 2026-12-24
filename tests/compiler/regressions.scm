@@ -243,6 +243,24 @@
 (define not-yet (list 1 2))
 (check 'bound-later (list (vector-ref (read-first) 1) (vector-ref (read-second) 0)) '((1 2) (1 2)))
 
+;; What an operation proves on one path to a join does not hold on the other. (Nothing
+;; went wrong here yet, but random programs seldom show it.)
+(define seen 0)
+(define (see! x) (set! seen x))
+(define joins
+  (list (lambda (x c) (see! (if c (car x) 1)) (cdr x))
+        (lambda (x c) (let ((w (if c (car x) 1))) (see! w) (cdr x)))
+        (lambda (x c) (let ((w (if c 1 (car x)))) (see! w) (cdr x)))
+        (lambda (x c) (if c (see! (cdr x)) (see! 1)) (car x))
+        (lambda (x c) (if c (see! 1) (see! (cdr x))) (car x))
+        (lambda (x c) (let ((w (if c (vector-length x) 1))) (see! w) (vector-ref x 0)))
+        (lambda (x c) (let ((w (if c 1 (vector-length x)))) (see! w) (vector-ref x 0)))
+        (lambda (x c) (let ((w (if c (string-length x) 1))) (see! w) (byte-ref x 0)))
+        (lambda (x c) (let ((w (if c 1 (string-length x)))) (see! w) (byte-ref x 0)))))
+(check 'facts-at-joins
+       (map (lambda (x) (map (lambda (f) (list (trapped (lambda () (f x #f))) (trapped (lambda () (f x #t))))) joins)) (list 5 'a 1.5))
+       (map (lambda (x) (map (lambda (f) '(trapped trapped)) joins)) '(1 2 3)))
+
 ;; The least fixnum divided by -1 is not a fixnum.
 (define least-fixnum -1152921504606846976)
 (define (division-errors a b)
