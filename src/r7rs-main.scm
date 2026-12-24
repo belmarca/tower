@@ -2,6 +2,8 @@
 ;;
 ;;     tower-r7rs program.scm -o program.c [--library dir/] [--ir]
 ;;     tower-r7rs --run program.scm argument ...
+;;     tower-r7rs --separate program.scm program
+;;     tower-r7rs --compile-library library.c
 
 (include "../lib/all.scm")
 (include "../lib/eval.scm")
@@ -20,6 +22,7 @@
 (include "backend-c.scm")
 (include "host-c.scm")
 (include "ir-check.scm")
+(include "modules.scm")
 (include "exact.scm")
 (include "compile.scm")
 (include "run.scm")
@@ -33,13 +36,15 @@
 
 (set! %uncaught r7:uncaught)
 (define run
-  (program-runner compile-r7rs-program r7:report 'run:r7:command-line
+  (program-runner compile-r7rs-program r7:report 'r7:command-line
                   (lambda (path arguments) (map utf8->text (cons path arguments)))))
 
 (main compile-r7rs-file r7:report
       (lambda (files) (usage))          ; no REPL yet
       (list (cons "--run" run)
             (cons "--profile" (profiler run))
+            (cons "--separate" (program-linker compile-r7rs-separate (lambda () #f) r7:report))
+            (cons "--compile-library" (library-compiler compile-r7rs-library))
             (cons "--debug" (lambda (path arguments)
                               (write-string "The debugger does not know R7RS yet.\n" stderr)
                               (exit 64))))

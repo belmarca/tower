@@ -1,0 +1,8 @@
+(export count limit next! get-count make-counter shadowed)
+(print "counter starts")
+(define limit 100)
+(define count 0)
+(define (next!) (set! count (+ count 1)) count)
+(define (get-count) count)
+(define (shadowed) 'of-counter)
+(define (make-counter n) (lambda () (set! n (+ n 1)) n))

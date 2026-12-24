@@ -39,7 +39,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Native compilation inside the REPL (`,compile`): shared objects loaded into the running system
 - [~] ... done automatically, in the background, for procedures that are used a lot
 - [x] `tower run prog.scm`: compile only the program, load it next to the compiled library (0.1 s for a small one)
-- [~] Modules: compile files separately, with the same mechanism (runtime/c/module.c)
+- [x] Modules: compile files separately, with the same mechanism (docs/MODULES.md); executables with a library compiled once
 - [x] Look at what the compiler makes of a procedure, from the REPL: `,ir name`, `,c name`
 
 ## 4. Host interface (FFI)
@@ -56,7 +56,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Fast integers of any size, also for core programs that start with `(exact-numbers)` (NUMBERS.md)
 - [x] Flonum arithmetic in line, and in registers where possible
 - [ ] A REPL
-- [ ] Compile the run-time library once, not with each program: the test suite spends most of its time on this
+- [x] Compile the run-time library once, not with each program: `tower -s`
 
 ## 6. Quality
 - [~] Benchmarks against C (and Gambit), results in `bench/RESULTS.md`

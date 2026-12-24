@@ -65,7 +65,8 @@ all operands are atoms, and evaluation order is the order of the text.
 
     F := A                              unknown procedure: check it is one, pass the argument count
        | (known label)                  direct call; nfree = 0. Argument count already checked, and
-                                        rest arguments already consed: exactly one A per param
+                                        rest arguments already consed: exactly one A per param.
+                                        In a module, `%trap` is the program's
        | (known label A)                direct call with closure A (callee has nfree > 0)
 
     C := A                              true unless #f

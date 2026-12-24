@@ -359,7 +359,10 @@
     (if (or (null? calls) other?
             (not (or all-tail? (any (lambda (p) (and (fixed? p) (applies? e p))) params))))
         e
-        (let* ((loop (new-var name)) (varying (filter (lambda (p) (not (fixed? p))) params))
+        (let* ((loop (new-var name))
+               ;; Frames show the short name of a procedure in a module (docs/MODULES.md)
+               (shown (if (and (cadr e) (string-suffix? (string-append "#" (symbol-name (cadr e))) (symbol-name name))) (cadr e) name))
+               (varying (filter (lambda (p) (not (fixed? p))) params))
                (outer (map (lambda (p) (if (memq p varying) (copy-var p) p)) params)))
           (define (select args of) ; those for the varying parameters
             (map cdr (filter (lambda (b) (memq (car b) varying)) (map cons of args))))
@@ -369,7 +372,7 @@
                   (cons 'call (cons loop (select (cddr x) params)))
                   x)))
           (list 'lambda (cadr e) outer #f
-                (list 'letrec (list (list loop (list 'lambda name varying #f (redirect body) (list-ref e 5))))
+                (list 'letrec (list (list loop (list 'lambda shown varying #f (redirect body) (list-ref e 5))))
                       (cons 'call (cons loop (select outer params))))
                 (list-ref e 5))))))
 

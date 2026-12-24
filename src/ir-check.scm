@@ -103,7 +103,8 @@
          (cond ((and (pair? f) (eq? (car f) 'known))
                 (atoms (cddr f) scope)
                 (let ((p (table-ref procs (cadr f) #f)))
-                  (cond ((not p)
+                  (cond ((and (not p) (eq? (cadr f) '%trap)) (count= args 3 (cons f args)))      ; in a module
+                        ((not p)
                          (if (runtime-procedure? (cadr f))
                              (count= args (cadr (assq (cadr f) runtime-procedures)) (cons f args))
                              (complain "no such procedure:" f)))
