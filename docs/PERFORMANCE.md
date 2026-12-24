@@ -23,6 +23,7 @@ use the hardware counters).
 | | spectral-norm | 1.88 | 0.61 | 0.26 |
 | loops up to a size of 150, not 40, have their first iteration done separately | sha256 | 3.03 | 2.43 | 0.79 |
 | | spectral-norm | 0.61 | 0.55 | 0.26 |
+| procedures whose recursion is a tree also become C functions, see [DIRECT.md](DIRECT.md); fib 38 | fib | 0.67 | 0.31 | 0.17 |
 
 All rows from the sixth on were measured under a heavy load (10 and more), two or three
 runs each: trust the direction, not the digits.
@@ -78,10 +79,3 @@ by itself. Count instructions, or compare at equal offsets.
   calls on their slow paths: 5% fewer instructions in ack, none in fib, no difference in
   time beyond the noise. bytecode was 24% faster in one run and 6% in the next, with the same
   number of instructions: that is the placement of the code, not the flag.
-
-## Not decided
-
-- **Recursion inlined into itself, once** (fib computes two levels per frame): fib 1.92 -> 1.43 s,
-  where Gambit takes 1.36 and C 0.40; ack stays the same. It is the only one of the two
-  where Gambit is faster (ack: 1.39 s, Gambit 2.40). It would take 20 lines in optimize.scm, make the C code
-  of fib twice as long, and leave frames out of backtraces.

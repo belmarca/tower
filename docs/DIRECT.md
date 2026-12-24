@@ -93,6 +93,10 @@ flonums, and else a call of `%exact+`. A direct function takes the first way and
 does not exclude a procedure. The segment starts again, meets the same numbers, and goes the other way:
 `(fib 100)` would be right, too, wherever in the recursion the first large integer appears (tests/numbers/numbers.scm).
 
+**Leaves.** `equal?` and `hash` recurse as a tree, but are mostly called with strings and symbols. So the first
+segment itself follows the paths that return without a call, an effect or allocation, and tries the direct function
+only for the others. Without this, word-count executed 8.3% more instructions than before; with it 1.4% fewer.
+
 **Which procedures?** Those that call only each other, have at most 5 parameters, 60 operations and no rest
 parameter, and hold no flonums in C doubles. Among these, those whose recursion branches: after a
 recursive call comes another one, or the next turn of a loop. What they call has a function too, but its
@@ -108,6 +112,62 @@ at a variable: procedures of the same program or module that nobody assigns.
   variable. After `,compile`, new versions call each other. `tests/debug/native.in` and `tests/modules` test
   both; their expected output was made by a compiler without direct functions.
 
+## Measurements
+
+Of the 17 programs in bench/, the generated C of 12 is the same as before. The others: CPU time, minimum of 7 interleaved
+runs, on a busy machine; the mean for code that starts 0, 16, 32 and 48 bytes after a multiple of 64, as placement alone
+can make a difference of 20%. (The first segments of fib, ack, nqueens and binary-trees did not yet care about leaves.)
+
+| | before, times C | after | after / before | instructions |
+|---|--:|--:|--:|--:|
+| fib | 4.43 | 1.55 | 0.35 | |
+| ack | 4.27 | 2.50 | 0.59 | |
+| nqueens | 2.34 | 1.62 | 0.69 | 0.57 |
+| binary-trees | 0.43 | 0.40 | 0.92 | 0.84 |
+| word-count | 3.44 | 3.40 | 0.99 | 0.99 |
+
+fib: minimum of 3 runs, word-count of 5. ack recurses 32000 deep, so it stops again and again. Instructions: `tools/count-instructions`, small sizes.
+
+The compiler: C code 7.85 to 8.22 MB (+4.7%), of which direct functions are 1.0% and the rest is their
+source; machine code +4.0%; processor time to build it 248 to 259 s (+4.5%, one run each). It is not slower: 1.18 and 1.19 s to compile
+itself.
+
+An interruption waits until the direct functions have left their frames: 5 microseconds as before when the
+stack is shallow, 30 to 110 in recursion 20000 deep (medians, busy machine).
+
+## Closures: designed, measured by hand, not built
+
+Direct functions cannot call unknown procedures. Those that take procedures, and the evaluator (lib/eval.scm), which consists of
+closures, gain nothing. A design that would change this:
+
+- **Finding the function.** One word before each `_checked` segment, where closures point to: the address of the direct
+  function plus n + 1, for n arguments; 0 if there is none. Functions are aligned to 16 bytes, so one load gives the
+  address and checks the number of arguments. Closures do not grow; each procedure takes 16 bytes more. C cannot
+  say this: it takes a line of `asm` before the segment, `-fno-toplevel-reorder`, and an address relative to its place,
+  as executables and modules can be loaded anywhere.
+- **The call.** `v = f(sp - n, closure, arguments)`, if the word fits; if not, stop. Then the segment makes the call.
+- **STOPPED** needs nothing new. Whoever is called leaves its frames, returns `STOPPED`, and the caller adds its own,
+  known or not. A tail call is a `musttail` with the same `sp`.
+- **Tests.** Any call may now be part of a cycle, so each function that makes one tests for space first.
+- **Which procedures?** Every one whose calls could be direct: far more than now. And what calls a procedure without
+  a direct version stops each time, until it pauses.
+
+We changed the generated C by hand: fib run by the evaluator, 8 kinds of closures; and quicksort with a `less?` that is known only at
+run time. Median of the ratios of time in 10 to 40 rounds, each with four placements, in random order:
+
+| time, relative to segments | evaluator | quicksort |
+|---|--:|--:|
+| address and number of arguments in two words | 0.90 | 0.94 |
+| in one word, as above | 0.87 | 0.91 |
+| also one word for the limit, instead of `floor` and `reserve` | 0.86 | 0.96 |
+| no tests for closures, arguments and space (wrong) | 0.65 | 0.87 |
+| C with function pointers and no tests at all | 0.47 | 0.37 |
+
+**So it is not worth it**: 4 to 14%, for a second version of many procedures, whose size we have not even counted. An
+unknown call cannot be inlined, and inlining made about half of the difference for fib; and the tests that a dynamic
+language needs are most of what is left. The evaluator would gain more from fewer closure calls: variables and constants as
+operands without a call of their own, for example. That is a guess.
+
 ## Rejected
 
 - **Direct versions for all recursive procedures.** Copying a list by recursion gains nothing (0.82 to 1.03 of the
@@ -122,12 +182,9 @@ at a variable: procedures of the same program or module that nobody assigns.
   frames must be collected elsewhere and copied.
 - **One word for the limit** instead of `floor` and `reserve`: no clear gain, and an interrupt that comes while the
   limit is being set would get lost, unless there is a fence.
-- **Recursion inlined into itself by our compiler** (PERFORMANCE.md, "Not decided"): GCC does it now.
+- **Recursion inlined into itself by our compiler** (once planned in PERFORMANCE.md): GCC does it now.
 
 ## Open
 
 - Flonums in C doubles, and allocation after an effect, exclude a procedure. Both could be done: split the
   segment there.
-- Calls to unknown procedures (closures) exclude it as well. A closure could have a second entry
-  point, direct; then functions that call their arguments gain too. It would take a word in each code address's
-  neighbourhood, and a protocol for STOPPED across them. Not tried.
