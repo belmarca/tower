@@ -111,27 +111,33 @@ void add_root(word *place)
 
 /* ---- The collector ------------------------------------------------------------------ */
 
-static word  *copy_next, *copy_end;                         /* free space in the last block copied into */
-static size_t *grey;                                        /* blocks to scan: copied into, or large and marked */
+/*
+** Copied objects whose fields are still to be forwarded are `grey`. They are
+** ranges of addresses: [copy_scan, copy_next) in the block being copied into,
+** and those on the stack `grey`, from blocks filled before and large objects.
+*/
+struct range { word *start, *end; };
+
+static word  *copy_scan, *copy_next, *copy_end;             /* the block being copied into */
+static struct range *grey;
 static size_t grey_count, grey_size;
 
-static void add_grey(size_t b)
+static void push_grey(word *start, word *end)
 {
     if (grey_count == grey_size) {
         grey = realloc(grey, (grey_size = 2 * grey_size + 64) * sizeof *grey);
         if (!grey) fatal("out of memory");
     }
-    grey[grey_count++] = b;
+    grey[grey_count++] = (struct range){ start, end };
 }
 
 static word *copy_words(const word *from, size_t n)
 {
     if ((size_t)(copy_end - copy_next) < n) {
         if (copy_next) block[BLOCK_OF(copy_end - 1)].end = copy_next;
-        size_t b = take_blocks(1, SMALL);
-        copy_next = BLOCK_START(b);
+        if (copy_scan < copy_next) push_grey(copy_scan, copy_next);
+        copy_scan = copy_next = BLOCK_START(take_blocks(1, SMALL));
         copy_end = copy_next + BLOCK_WORDS;
-        add_grey(b);
     }
     word *to = copy_next;
     copy_next += n;
@@ -152,7 +158,7 @@ static word forward(word w)
     if (!IN_HEAP(p)) return w;                              /* static data */
     size_t b = BLOCK_OF(p);
     if (block[b].use == LARGE) {
-        if (!block[b].marked) { block[b].marked = 1; add_grey(b); }
+        if (!block[b].marked) { block[b].marked = 1; push_grey(p, p + (size_t)block[b].end); }
         return w;
     }
     if (!block[b].old) return w;                            /* already the new address */
@@ -168,14 +174,13 @@ static word forward(word w)
 }
 
 /* Forward all words from p to end: a sequence of whole objects. */
-static word *scan(word *p, word *end)
+static void scan(word *p, word *end)
 {
     while (p < end) {
         word w = *p;
         if (IS_HEADER(w) && HEADER_KIND(w) >= KIND_RAW) p += OBJECT_WORDS(w);
         else *p++ = forward(w);
     }
-    return p;
 }
 
 /*
@@ -191,8 +196,8 @@ static word save_stack(struct processor *P)
     } else {
         size_t b = take_blocks((n + 2 + BLOCK_WORDS - 1) / BLOCK_WORDS, LARGE);
         block[b].end = (word *)(n + 2);
-        add_grey(b);
         to = BLOCK_START(b);
+        push_grey(to, to + n + 2);
         memcpy(to + 2, P->sp, n * sizeof(word));
     }
     to[0] = header;
@@ -214,11 +219,58 @@ void region_init(struct processor *P)
     pthread_mutex_unlock(&heap_lock);
 }
 
+#ifdef CHECK_HEAP
+/*
+** For debugging: is every word of the heap valid? Objects follow each other in
+** small blocks, so we can note where each one starts, and then verify that all
+** pointers lead to such a place.
+*/
+static unsigned char *starts;                               /* a bit for each word of the heap */
+
+static void check_word(const char *when, word *at, word w)
+{
+    word tag = TAG_OF(w), *p = UNTAG_PTR(w, tag);
+    if ((tag != TAG_PAIR && tag != TAG_OBJECT) || !IN_HEAP(p)) return;
+    size_t i = p - heap, b = BLOCK_OF(p);
+    if (block[b].use == LARGE ? p == BLOCK_START(b) : block[b].use == SMALL && (starts[i / 8] >> i % 8 & 1)
+        && IS_HEADER(*p) == (tag == TAG_OBJECT)) return;
+    fprintf(stderr, "heap check %s collection: bad pointer %lx in word %p of block %zu (use %d)\n",
+            when, (long)w, (void *)at, BLOCK_OF(at), block[BLOCK_OF(at)].use);
+    abort();
+}
+
+static void check_heap(const char *when)
+{
+    size_t bytes = HEAP_BLOCKS * BLOCK_WORDS / 8;
+    if (!starts) starts = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    madvise(starts, bytes, MADV_DONTNEED);
+    for (int pass = 0; pass < 2; pass++)
+        for (size_t b = 0; b < blocks_top; b++) {
+            if (block[b].use != SMALL && block[b].use != LARGE) continue;
+            word *p = BLOCK_START(b), *end = block[b].use == SMALL ? block[b].end : p + (size_t)block[b].end;
+            while (p < end) {
+                size_t n = IS_HEADER(*p) ? OBJECT_WORDS(*p) : PAIR_WORDS, i = p - heap;
+                if (pass == 0) starts[i / 8] |= 1 << i % 8;
+                else if (!IS_HEADER(*p) || HEADER_KIND(*p) < KIND_RAW)
+                    for (size_t j = 0; j < n; j++) check_word(when, p + j, p[j]);
+                p += n;
+            }
+        }
+    for (int i = 0; i < processor_count; i++)
+        for (word *p = processors[i]->sp; p < processors[i]->high; p++) check_word(when, p, *p);
+    for (size_t i = 0; i < root_count; i++) check_word(when, roots[i], *roots[i]);
+}
+#else
+#define check_heap(when)  ((void)0)
+#endif
+
 static void collect(void)
 {
+    for (int i = 0; i < processor_count; i++) block[BLOCK_OF(processors[i]->low)].end = processors[i]->hp;
+    check_heap("before");
     for (size_t b = 0; b < blocks_top; b++) block[b].old = 1, block[b].marked = 0;
     grey_count = 0;
-    copy_next = copy_end = NULL;
+    copy_scan = copy_next = copy_end = NULL;
 
     word *stacks = malloc(processor_count * sizeof(word));
     if (!stacks) fatal("out of memory");
@@ -230,29 +282,33 @@ static void collect(void)
     for (size_t i = 0; i < root_count; i++) *roots[i] = forward(*roots[i]);
     scan(data, data + data_size);
 
-    /* Cheney: scan what has been copied, which may copy more. */
-    for (size_t g = 0; g < grey_count; g++) {
-        size_t b = grey[g];
-        word *p = BLOCK_START(b);
-        if (block[b].use == LARGE) scan(p, p + (size_t)block[b].end);
-        else
-            while (p < (block[b].end = BLOCK_OF(copy_end - 1) == b ? copy_next : block[b].end))
-                p = scan(p, block[b].end);
-    }
+    /* Scan what has been copied, which may copy more, until nothing is grey. */
+    for (;;)
+        if (copy_scan < copy_next) {
+            word *start = copy_scan;
+            copy_scan = copy_next;                          /* before: `scan` may change block */
+            scan(start, copy_scan);
+        } else if (grey_count) {
+            struct range r = grey[--grey_count];
+            scan(r.start, r.end);
+        } else break;
 
-    for (size_t b = 0; b < blocks_top; b++)
-        if (block[b].old && block[b].use != FREE) {
-            if (block[b].use == SMALL) free_block(b);
-            else if (block[b].use == LARGE && !block[b].marked)
-                do free_block(b++); while (b < blocks_top && block[b].use == MORE && block[b].old);
-            if (block[b].use != FREE) continue;
-        }
+    /* Free what was not reached. */
+    int dead = 0;                                           /* is the large object we are in? */
+    for (size_t b = 0; b < blocks_top; b++) {
+        if (!block[b].old || block[b].use == FREE) continue;
+        if (block[b].use != MORE) dead = block[b].use == SMALL || !block[b].marked;
+        if (dead) free_block(b);
+    }
 
     size_t live = blocks_used;
     for (int i = 0; i < processor_count; i++) {
         new_region(processors[i]);
         push_underflow(processors[i], stacks[i], 0);
+        block[BLOCK_OF(processors[i]->low)].end = processors[i]->hp;
     }
+    if (copy_next) block[BLOCK_OF(copy_end - 1)].end = copy_next;
+    check_heap("after");
     free(stacks);
     blocks_limit = blocks_used + (live > MINIMUM_BLOCKS ? live : MINIMUM_BLOCKS);
     release_memory(blocks_limit - blocks_used);

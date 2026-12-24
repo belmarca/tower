@@ -130,6 +130,16 @@ static inline word any(void) { word x; __asm__("" : "=r"(x)); return x; }
 DECLARE(rt_retry);              /* in runtime.c: do what is needed, then start `segment` again... */
 DECLARE(rt_retry_return);       /* ... or return a1 again */
 
+/*
+** To start again, a segment needs its n arguments, and `self` only if it is
+** WITH_SELF. Otherwise callers may leave garbage there: it must not be saved,
+** as the collector would take it for a value.
+*/
+#define WITH_SELF  ((word)1 << 8)
+#define RETRY_ARGS(count)   ((count) & 0xFF)
+#define RETRY_SELF(count)   ((count) & WITH_SELF)
+#define RETRY_WORDS(count)  ((count) >> 9)
+
 #define POLL(name, n)                                                     \
     do {                                                                  \
         if (!SPACE_OK) {                                                  \
@@ -145,7 +155,7 @@ DECLARE(rt_retry_return);       /* ... or return a1 again */
     do {                                                                  \
         if (UNLIKELY(SPACE_LEFT < RESERVE_BYTES + (words) * sizeof(word))) { \
             P->retry_segment = (word)(uintptr_t)(name);                   \
-            P->retry_count = (n) | (word)(words) << 8;                    \
+            P->retry_count = (n) | (word)(words) << 9;                    \
             FORWARD(rt_retry);                                            \
         }                                                                 \
     } while (0)
