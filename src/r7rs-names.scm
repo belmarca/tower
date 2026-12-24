@@ -89,7 +89,7 @@
     mutex? new-channel new-mutex new-waiting-room notify-all! notify-one! thread-name thread-yield thread? wait-in!))
 
 ;; Procedures with a faster version for exactly two arguments. For those that
-;; have a primitive as well, the compiler emits a test: see `fixnum-cases`.
+;; have a primitive as well, the compiler emits a test: see `arithmetic-operations`.
 (define r7rs-binary-versions
   '((r7:+ . %r7+) (r7:- . %r7-) (r7:* . %r7*) (r7:/ . %r7/) (r7:= . %r7=) (r7:< . %r7<) (r7:> . %r7>)
     (r7:<= . %r7<=) (r7:>= . %r7>=) (r7:char=? . char=?) (r7:char<? . char<?) (r7:string=? . %text=?)

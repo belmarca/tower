@@ -37,11 +37,24 @@ Binding forms bind aliases like other identifiers, so nothing is captured by acc
 An alias that is not bound where it is used means what its name meant at the
 definition. Literals such as `else` are recognized by meaning, not by spelling.
 
-**Numbers.** Fixnums and flonums are those of the core. `+ - = < > <= >=` on fixnums are
-compiled in line, with a test for overflow; all else is a call. Larger integers and
-ratios are records (`lib/r7rs/numbers.scm`), made only when a result needs them. On
-a busy machine, best of three, the benchmark fib took 1.3 times as long as an R7RS program
-as it does in the core language, where overflow is an error, and list-ops 1.25 times.
+**Numbers.** Fixnums and flonums are those of the core. `+ - * / sqrt inexact = < > <= >=` are
+compiled in line for them, with tests of the types and for overflow; all else is a call. Larger integers and
+ratios are records (`lib/r7rs/numbers.scm`), made only when a result needs them. Nested
+arithmetic, as in `(+ (* a b) c)`, tests once whether all operands are flonums, and then
+computes with doubles in registers. A variable of a loop that starts as a flonum and is only
+changed by arithmetic stays in a register. Seconds of CPU time, best of five, on a busy machine:
+
+| | core language | R7RS | R7RS, flonums not in line |
+|---|---|---|---|
+| nbody | 0.30 | 0.33 | 0.88 |
+| mandelbrot | 0.09 | 0.09 | 1.93 |
+| matmul | 0.08 | 0.14 | 0.48 |
+| spectral-norm | 0.07 | 0.36 | 1.04 |
+| fib | 0.17 | 0.21 | 0.19 |
+
+This has a price. Programs full of arithmetic on variables of unknown type become larger: nbody takes 27 s
+of CPU time to compile instead of 20. And where a sum is returned, as in fib, there is a test for
+space, since a flonum might have to be boxed: five more instructions, also for fixnums.
 
 **Strings** are records pointing to the characters: a byte string if all of them are
 below 256, otherwise a vector of characters. So `string-ref` and `string-set!` take
@@ -165,7 +178,6 @@ Allowed by the report, but maybe surprising:
   `(interaction-environment)` and `write` works, as an R7RS program of ten lines. Levels on
   error, frames and `,compile` are in `src/repl.scm`, which calls the core's reader,
   expander and printer directly: these three would have to be parameters.
-- Unboxed arithmetic on flonums: `+` on two flonums is a call here.
 - Compiling the run-time library once instead of with each executable. It is most of what
   gcc sees: 0.7 MB of C for a program that prints a line. (`tower run` does not have this
   problem: the library is in the compiler, `build/tower-r7rs`.)
