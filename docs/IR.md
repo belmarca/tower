@@ -14,10 +14,11 @@ procedure at a time. Procedure labels are symbols.
 All variables are unique within a procedure. All calls are explicit,
 all operands are atoms, and evaluation order is the order of the text.
 
-    program := (program statics proc ...)    the procedure labelled `main` is the entry point
+    program := (program statics low ... proc ...)    the procedure labelled `main` is the entry point
     statics := ((g . label) ...)             globals that must hold the closure (proc label) from the start
     proc    := (proc label (param ...) rest? nfree T info)
     info    := (name source-params free-names source flo-vars)
+    low     := (low name ((param type) ...) type T)       a low-level procedure: see the end
 
 - `label` is a unique symbol. A global procedure `foo` that is never assigned
   has label `foo`.
@@ -100,6 +101,13 @@ its errors are those of `(- x)`.
     %byte-ref %byte-set!          (string and fixnum index known; bounds, and byte must be a fixnum 0..255)
     %vector-length %string-length
 
+**Large integers** (NUMBERS.md; unchecked):
+
+    %low-digit %high-digit        (a b c d e f) the digits in base 2^60 of a b + c d + e + f
+    %sum-fits? %difference-fits? %product-fits?      test: two fixnums (anything else: no), and the result is one
+    %digit-count %digit-ref %digit-set! %negative-bignum?      of a large integer
+    %ratio %numerator %denominator
+
 `eq? pair? null? fixnum? ... = < > <= >= %record? symbol-bound?` are tests. In a value
 context a test gives `#t`/`#f`.
 
@@ -110,6 +118,19 @@ operation. Those for parameters of type `double` or `float` are only used as dou
 runtime procedures, `(known %host:name)`.
 
 `(%tail-apply f l)` and other names that are not primitives of level A or B do not appear as operations.
+
+## Low-level procedures
+
+`(low name ((param type) ...) result T)` is the definition of an operation, `(name A ...)`, that the program made
+with `define-primitive` ([LOWLEVEL.md](LOWLEVEL.md)). Each stands behind those that it calls. In the body T:
+
+- Variables are words, doubles or values: `var-type`. A `(quote n)` with a fixnum n is a word, with a flonum a double.
+  A join parameter of type `mixed` is never used.
+- There is no `call`, `tail`, `closure`, `global` or anything else that needs the stack, the heap or an interrupt.
+- `(cell A)` is just a variable that is assigned.
+- The operations are those of the table `low-operations` in `src/low.scm`, for example `%word+`, `%word<` (test), `load`,
+  and other low-level procedures. They have the flag `low` in the table of primitives, and ordinary procedures cannot
+  contain them, except for low-level procedures without words in their signature.
 
 ## Duties of a back end
 

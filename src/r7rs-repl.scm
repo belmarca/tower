@@ -66,7 +66,7 @@
   (lambda (name)
     (let ((m (lookup name (cdr our-world))))
       (if (and (pair? m) (eq? (car m) 'global)) (cdr m) (module-global name (cdr our-world))))))
-(set! compile-definitions (lambda (program) (compile-module (r7rs-library (expand-library)) program)))
+(set! compile-definitions (lambda (program) (compile-module (r7rs-library (expand-library #t)) program)))
 
 ;; ---- Errors --------------------------------------------------------------------------------------
 

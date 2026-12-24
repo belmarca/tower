@@ -14,6 +14,8 @@ program does not use. Names starting with `%` are internal.
 | `output.scm` | output ports, `display write print` | numbers, errors |
 | `input.scm`, `reader.scm` | input ports, `read` | output |
 | `eval.scm` | `eval-core`; not in `all.scm` | all |
+| `low.scm` | strings in memory; `for` and `define-layout` for low-level procedures ([LOWLEVEL.md](LOWLEVEL.md)); only for the compiler | macros |
+| `exact.scm`, `integers.scm`, `digits.scm` | integers of any size and ratios, for files that start with `(exact-numbers)`: see NUMBERS.md; not in `all.scm` | all |
 
 Tests: `tests/lib/run.sh [-f] ["command that runs a program"]`. `-f` runs many more random cases.
 
@@ -90,6 +92,8 @@ that is no list at all: `(map car 5)`, `(reverse 5)` and `(sort 5 <)` are `()`. 
   precision degrades for large arguments (beyond 10^6 or so). `expt` with a fractional exponent: relative error up to
   1e-13 when the result is huge.
 - `min` and `max` return one of their arguments: `(min 1 2.)` is `1`.
+- In a file that starts with `(exact-numbers)`, integers have any size, `/` gives exact ratios, all these
+  follow R7RS, and there are more of them: see [NUMBERS](NUMBERS.md).
 
 ## Characters, strings, symbols
 

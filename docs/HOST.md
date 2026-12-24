@@ -2,7 +2,8 @@
 
 A program can call code written in the language of its *host*, and be called by it. For the C target, the only one
 today, that is C: libraries, the operating system, or a few lines written in place. Nothing in the interface is
-about C, except the text of the bodies, which is tagged with the name of the target.
+about C, except the text of the bodies, which is tagged with the name of the target. (To write fast code on bytes and
+words that is for all targets, and in our own language, see [LOWLEVEL.md](LOWLEVEL.md).)
 
 1. [Tutorial](#tutorial)
 2. [Reference](#reference)

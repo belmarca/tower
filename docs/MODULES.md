@@ -43,6 +43,13 @@ the macro is used. For what is not exported, or if the user may have another var
 If you forget it, the compiler says which macro mentions which name. While it runs, a macro can call the procedures of
 its own module and of the library, but not those of other modules, which are not there yet; `include` those.
 
+**Low-level procedures** ([LOWLEVEL.md](LOWLEVEL.md)) are exported like variables. Others get the whole definition, as
+of a macro.
+
+**Exact numbers** ([NUMBERS.md](NUMBERS.md)): a module that starts with `(exact-numbers)` computes with integers of any size,
+whatever the files do that use it, and they can use its results. In interfaces, numbers have the syntax of such files; a constant that
+would be misread, like a symbol `1/2`, is written in another way.
+
 **Host code** ([HOST.md](HOST.md)): host types are known in their own module only; other modules can pass the values
 around. Compiled separately, each module is a C file of its own. In the whole program they share one, and with it all
 names of C: do not define a C function `helper` in two modules.
@@ -66,7 +73,7 @@ and then renamed, so several compilers can work on the same modules: at worst th
 caches.)
 
 The interface is text, a few S-expressions: the *exports*, the *macros* with the procedures they call, already
-expanded, and *items*: the module's definitions in the core language (`src/expand.scm`), as the optimizer left them,
+expanded, the *primitives* made with `define-primitive`, and *items*: the module's definitions in the core language (`src/expand.scm`), as the optimizer left them,
 but only as far as this is of use to others:
 
     (define shapes#area (lambda area (0:s) #f (prim * ...) #f))      small enough to be inlined: all of it

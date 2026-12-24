@@ -473,24 +473,6 @@ struct doubles { double p, q; } rt_to_doubles(word a, word b);
 /* The value of any number as a double. */
 static inline double number_value(word w) { return IS_FIXNUM(w) ? (double)UNFIX(w) : flonum_value(w); }
 
-/* The words of a string, with its length in the header; its padding is always zero. */
-static inline int strings_equal(word a, word b)
-{
-    if (HEADER_OF(a) != HEADER_OF(b)) return 0;
-    for (size_t i = OBJECT_WORDS(HEADER_OF(a)) - 1; i > 0; i--)
-        if (OBJECT_FIELD(a, i) != OBJECT_FIELD(b, i)) return 0;
-    return 1;
-}
-
-/* h = h * 33 + byte, wrapped to 61 bits as a signed number, then made positive. */
-static inline word hash_bytes(const unsigned char *s, size_t n)
-{
-    word h = FIX(5381);
-    for (size_t i = 0; i < n; i++) h = h * 33 + FIX(s[i]);
-    return h & FIX(FIX_MAX);
-}
-static inline word string_hash(word s) { return hash_bytes(STRING_BYTES(s), STRING_LENGTH(s)); }
-
 /* Set the double d to the value of w, or else do what follows. */
 #define TO_DOUBLE(d, w, ...)                                              \
     do {                                                                  \
@@ -522,6 +504,25 @@ static inline word string_hash(word s) { return hash_bytes(STRING_BYTES(s), STRI
         }                                                                 \
         x = r_;                                                           \
     } while (0)
+
+/*
+** The sum of products a * b + c * d + e + f, where all are digits in base 2^60
+** except f, which may be up to 2 * 2^60 - 1, as a fixnum that has wrapped. So is the
+** high part of the result, which can be the next f. Tagged digits are digits * 8, and
+** so is this sum: the bits of its high part start in the first half, at the last one.
+**
+** Nearly always, both parts are needed: that they come from the halves of a union, and
+** not from a conversion, keeps GCC from multiplying twice.
+*/
+union digit_sum { unsigned __int128 all; word half[2]; };
+static inline union digit_sum digit_sum(word a, word b, word c, word d, word e, word f)
+{
+    return (union digit_sum){ (unsigned __int128)(a >> TAG_BITS) * b + (unsigned __int128)(c >> TAG_BITS) * d + e + f };
+}
+static inline word low_digit(union digit_sum s)   { return s.half[0] & DIGIT_MASK; }
+static inline word high_digit(union digit_sum s)  { return s.half[1] << 4 | (s.half[0] >> 60 & 8); }
+#define LOW_DIGIT(a, b, c, d, e, f)   low_digit(digit_sum(a, b, c, d, e, f))
+#define HIGH_DIGIT(a, b, c, d, e, f)  high_digit(digit_sum(a, b, c, d, e, f))
 
 /* Sets the C integer c to the result of the comparison. */
 #define COMPARE(c, a, operator, b, ...)                                   \
@@ -576,6 +577,27 @@ word rt_divide(word a, word b);                             /* or STOPPED */
 #define BYTE_OK(b)            ((b) <= FIX(255) && IS_FIXNUM(b))
 #define BYTE_AT(s, i)         (STRING_BYTES(s)[UNFIX(i)])
 #define ELEMENT_AT(v, i)      (*(word *)((char *)&OBJECT_FIELD(v, 1) + (i)))    /* a fixnum is a byte offset */
+
+
+/* ---- Words, in low-level procedures ------------------------------------------------------------ */
+
+/* See docs/LOWLEVEL.md. Here a and b are untagged. All arithmetic is on `word`, which is
+** unsigned, so that it wraps; what depends on the sign says so. */
+#define WORD_QUOTIENT(a, b)     ((word)((sword)(a) / (sword)(b)))
+#define WORD_REMAINDER(a, b)    ((word)((sword)(a) % (sword)(b)))
+#define WORD_SHIFT_RIGHT(a, n)  ((word)((sword)(a) >> (n)))
+
+/* Memory at address p. It may hold anything, whatever C thinks it is. */
+typedef word   __attribute__((may_alias)) any_word;
+typedef double __attribute__((may_alias)) any_double;
+#ifndef __SANITIZE_THREAD__
+# define SEEN(p)  (p)
+#else
+# define SEEN(p)  ((word)(uintptr_t)seen((word *)(uintptr_t)((p) & ~TAG_MASK)) | ((p) & TAG_MASK))      /* see FIELD */
+#endif
+#define WORD_AT(p)          (*(any_word *)(uintptr_t)SEEN(p))
+#define DOUBLE_AT(p)        (*(any_double *)(uintptr_t)SEEN(p))
+#define BYTE_AT_ADDRESS(p)  (*(unsigned char *)(uintptr_t)SEEN(p))
 
 
 /* ---- What the generated file provides ---------------------------------------------------------- */

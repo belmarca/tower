@@ -484,14 +484,13 @@
                    (append (list (position-of (cons x body)) 'lambda (strip formals)) (if keep-source? (core-source (strip body)) '(...)))))))))
 (define keep-source? #f)                 ; for the REPL and the debugger
 
-;; x as the core can print it, and keep it as static data: it has other strings, and
-;; no large numbers and ratios.
+;; x as the core can print it, and keep it as static data: it has other strings.
 (define (core-source x)
   (define (walk x)
     (cond ((pair? x) (cons (walk (car x)) (walk (cdr x))))
           ((vector? x) (list->vector (map walk (vector->list x))))
           ((text? x) (text->utf8 x))
-          ((record? x) (if (r7:number? x) (string->symbol (%number->string x 10)) '...))
+          ((record? x) '...)
           (else x)))
   (if (circular? x) '(...) (walk x)))
 

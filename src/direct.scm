@@ -7,7 +7,7 @@
 ;; pushed. Then the segments go on.
 ;;
 ;; It stops for whatever is not simple: the space or the time is over, there is an
-;; error, a flonum needs a box. The segment we would be in starts again, and does all
+;; error, a flonum needs a box, a number is not a fixnum (src/exact.scm). The segment we would be in starts again, and does all
 ;; of this in the usual way. So there must be no effect between the start of a
 ;; segment and a point where the function may stop: it would happen twice.
 
@@ -27,6 +27,15 @@
 (define (contains-effect? t)
   (some-part? (lambda (t) (case (car t) ((let) (effect? (caddr t))) ((do) (effect? (cadr t))) (else #f))) t))
 
+;; Is this the procedure for what arithmetic hardly ever meets, integers of any size and ratios? We do
+;; not call it, but stop. So for direct functions this is no call.
+(define (exact-procedure? f)
+  (and (pair? f) (eq? (car f) 'known) (or (rare-operation? (cadr f)) (string-prefix? "%r7" (symbol->string (cadr f))))))
+(define (exact-arithmetic? t)
+  (some-part? (lambda (t) (case (car t) ((call) (exact-procedure? (caddr t))) ((tail) (exact-procedure? (cadr t))) (else #f))) t))
+(define (as-double? v) (and v (flonum-var? v)))        ; there is no variable if nobody uses the result
+(define (really-calls? t) (some-part? (lambda (t) (and (eq? (car t) 'call) (not (exact-procedure? (caddr t))))) t))
+
 ;; Can this procedure be direct, if those are for which (direct? label) is true?
 (define (can-be-direct? proc direct?)
   (define count 0)
@@ -40,22 +49,26 @@
       (not (or (and dirty (may-stop? s))
                (and (pair? s) (or (memq (car s) '(%record-cas! %line %blame! %note-caller!)) (find-host-function (car s)))))))
     (case (car t)
-      ((let) (and (operation (caddr t)) (walk (cadddr t) (or dirty (effect? (caddr t))))))
+      ((let) (if (as-double? (cadr t)) (not dirty)      ; in exact arithmetic: it stops
+              (and (operation (caddr t)) (walk (cadddr t) (or dirty (effect? (caddr t)))))))
       ((do) (and (operation (cadr t)) (walk (caddr t) (or dirty (effect? (cadr t))))))
-      ((call) (and (callee? (caddr t)) (walk (list-ref t 4) #f)))
-      ((tail) (or (callee? (cadr t)) (and (not dirty) (equal? (cadr t) '(known %trap)))))
+      ((call) (if (exact-procedure? (caddr t)) (not dirty) (and (callee? (caddr t)) (walk (list-ref t 4) #f))))
+      ((tail) (or (callee? (cadr t)) (and (not dirty) (or (exact-procedure? (cadr t)) (equal? (cadr t) '(known %trap))))))
       ((if) (and (operation (cadr t)) (walk (caddr t) dirty) (walk (cadddr t) dirty)))
       ((join) (let ((body (list-ref t 4)))
-                (and (walk body dirty)
-                     (walk (cadddr t) (and (not (contains-call? body)) (or dirty (contains-effect? body)))))))
-      ((loop) (walk (list-ref t 4) #f))
+                (and (not (any as-double? (caddr t)))
+                     (walk body dirty)
+                     (walk (cadddr t) (and (not (really-calls? body)) (or dirty (contains-effect? body)))))))
+      ((loop) (and (not (any as-double? (caddr t))) (walk (list-ref t 4) #f)))
       ((return goto) #t)
       (else #f)))
   (match proc
     ((_ label params rest? nfree body info)
      (and (not rest?)
           (<= (+ (length params) (min nfree 1)) direct-args)
-          (null? (list-ref info 4))      ; no flonums as C doubles: saving them may take a box
+          ;; No flonums as C doubles: saving them may take a box. Exact arithmetic has them after its test
+          ;; for fixnums, and there we stop.
+          (or (null? (list-ref info 4)) (and (exact-arithmetic? body) (not (any as-double? params))))
           (walk body #f)
           (<= count direct-size)))))
 
@@ -103,6 +116,7 @@
     (if (and (able? l) (not (direct-version l)))
         (begin (table-set! direct-table l 'inner) (for-each choose! (able? l)))))
   (set! direct-table (make-table))
+  (set! procs (filter (lambda (p) (not (exact-procedure? (list 'known (cadr p))))) procs))
   (for-each (lambda (p)
               (define calls '())
               (some-part? (lambda (t) (if (callee t) (set! calls (cons (callee t) calls))) #f) (list-ref p 5))
@@ -142,15 +156,15 @@
   (string-append "STOP_AT(" (commas (cons segment (cons self (cons (number->string (length args)) args)))) ")"))
 (define (stop-at-label l args) (stop-at (label-segment l) "NOTHING" (append (map atom-c args) (map atom-c (label-info l)))))
 
-;; The words that t may allocate before its next call or loop.
+;; The words that operation s allocates; and those of t before its next call or loop.
+(define (words-of s)
+  (if (pair? s)
+      (case (car s) ((cons cell) 2) ((closure vector %record %ratio) (length s)) (else 0))
+      0))
 (define (allocates t)
-  (define (words s)
-    (if (pair? s)
-        (case (car s) ((cons cell) 2) ((closure vector %record) (length s)) (else 0))
-        0))
   (case (car t)
-    ((let) (+ (words (caddr t)) (allocates (cadddr t))))
-    ((do) (+ (words (cadr t)) (allocates (caddr t))))
+    ((let) (+ (words-of (caddr t)) (allocates (cadddr t))))
+    ((do) (+ (words-of (cadr t)) (allocates (caddr t))))
     ((if) (max (allocates (caddr t)) (allocates (cadddr t))))
     ((join) (allocates (list-ref t 4)))
     (else 0)))
@@ -169,14 +183,15 @@
 ;; space?: there has been a test for space on the heap.
 (define (emit-direct t tested? space?)
   (case (car t)
-    ((let) (emit-direct-operation (cadr t) (caddr t) (cadddr t) t tested? space?))
+    ((let) (if (as-double? (cadr t)) (emit "    " (stop-c) ";\n")
+               (emit-direct-operation (cadr t) (caddr t) (cadddr t) t tested? space?)))
     ((do) (emit-direct-operation #f (cadr t) (caddr t) t tested? space?))
     ((return) (emit "    return " (atom-c (cadr t)) ";\n"))
     ((if)
      (emit "    if (" (condition-c (cadr t)) ") {\n") (emit-direct (caddr t) tested? space?)
      (emit "    } else {\n") (emit-direct (cadddr t) tested? space?) (emit "    }\n"))
     ((tail)
-     (cond ((not (direct-version (callee t))) (emit "    " (stop-c) ";\n"))         ; %trap
+     (cond ((not (direct-version (callee t))) (emit "    " (stop-c) ";\n"))         ; %trap, or rare
            ((and (eq? (callee t) direct-label) (not direct-self))
             (if (not (or tested? space?)) (test-interrupt (stop-at direct-start "NOTHING" (map atom-c (caddr t)))))
             (assign-parallel direct-params (caddr t))
@@ -185,7 +200,9 @@
            (else
             (test-stack tested?)
             (emit "    GOTO " (direct-call-c (cadr t) "sp" (caddr t)) ";\n"))))
-    ((call) (test-stack tested?) (emit-direct-call (cadr t) t (map atom-c (list-ref t 5))))
+    ((call)
+     (cond ((exact-procedure? (caddr t)) (emit "    " (stop-c) ";\n"))
+           (else (test-stack tested?) (emit-direct-call (cadr t) t (map atom-c (list-ref t 5))))))
     ((join) (emit-direct-join (cadr t) (caddr t) (cadddr t) (list-ref t 4) tested? space?))
     ((loop)
      (let* ((l (cadr t)) (params (caddr t)) (body (list-ref t 4)) (entry (cons l #f)))
@@ -229,7 +246,7 @@
                 (list-ref t 4) #t)))
 
 (define (emit-direct-join j params after body tested? space?)
-  (let* ((entry (cons j #f)) (called? (contains-call? body)) (effect? (and (not called?) (contains-effect? body))))
+  (let* ((entry (cons j #f)) (called? (really-calls? body)) (effect? (and (not called?) (contains-effect? body))))
     (know-label! j #f params after)
     (if effect? (test-stack tested?))
     (set! inline-labels (cons entry inline-labels))
@@ -242,8 +259,25 @@
       (if called? (in-segment (stop-at-label j params) after #f)
           (emit-direct after (or tested? effect?) #f)))))
 
+;; The paths through t that return without a call, an effect or allocation, for a segment. Elsewhere
+;; go to `recursive`. (equal? and hash are mostly called with leaves: these need no function.)
+(define (emit-leaves t)
+  (define (leaf? t)
+    (case (car t)
+      ((return) #t)
+      ((let) (and (simple? (caddr t)) (leaf? (cadddr t))))
+      ((if) (or (leaf? (caddr t)) (leaf? (cadddr t))))
+      (else #f)))
+  (define (simple? s) (and (not (effect? s)) (= (words-of s) 0)))
+  (cond ((not (leaf? t)) (emit "    " (stop-c) ";\n"))
+        ((eq? (car t) 'let) (emit-op (cadr t) (caddr t)) (emit-leaves (cadddr t)))
+        ((eq? (car t) 'if)
+         (emit "    if (" (condition-c (cadr t)) ") {\n") (emit-leaves (caddr t))
+         (emit "    } else {\n") (emit-leaves (cadddr t)) (emit "    }\n"))
+        (else (emit "    RETURN(" (atom-c (cadr t)) ");\n"))))
+
 ;; The function for a procedure whose segments start with `start`, and if this is not `name`, a
-;; segment `name` that tries the function first.
+;; segment `name` that tries the function first, unless the call is a leaf.
 (define (emit-direct-procedure name label start params closure? body)
   (define port c-out)
   (define self (if closure? "self" "NOTHING"))
@@ -261,6 +295,9 @@
   (when (not (eq? name start))
     (emit "\nSEGMENT(" name ") {\n")
     (enter-with params)
-    (emit "    TRY_DIRECT(" (direct-name label) "(" (commas (cons "sp" args)) "));\n")
+    (set! current-stop (list "recursive"))
+    (emit-leaves body)
+    (set! current-stop #f)
+    (emit "  recursive:\n    TRY_DIRECT(" (direct-name label) "(" (commas (cons "sp" args)) "));\n")
     (emit-jump start "self" (map var-c params))
     (emit "}\n")))

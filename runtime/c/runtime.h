@@ -117,6 +117,10 @@ void  print_statistics(void);                           /* about the collector; 
 word  intern(const char *bytes, size_t length, struct processor *P);     /* may allocate, within the reserve or in malloc memory */
 _Noreturn void fatal(const char *message);
 
+/* Low-level procedures of the library, in every program: see lib/low.scm. */
+word  p_hash_bytes(word bytes, word n);
+word  p_find_symbol(word table, word mask, word name, word n, word hash);     /* the address of its place */
+
 /* For loops waiting for another processor. */
 #if defined(__x86_64__)
 # define PAUSE()  __builtin_ia32_pause()

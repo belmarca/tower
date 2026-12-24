@@ -56,9 +56,9 @@
      (let ((message (%what-is-wrong op a b)))
        ;; b is #f for operations with one operand; but it may also be the second one.
        (if (or b (case op
-                   ((+ - * /) (%number? a))
-                   ((= < > <= >= quotient remainder string=? vector-ref vector-set! byte-ref byte-set!
-                     bitwise-and bitwise-or bitwise-xor shift-left shift-right wrap+ wrap- wrap*) #t)
+                   ((+ - * / = < > <= >=) (%number? a))
+                   ((quotient remainder bitwise-and bitwise-or bitwise-xor) (%whole? a))
+                   ((string=? vector-ref vector-set! byte-ref byte-set! shift-left shift-right wrap+ wrap- wrap*) #t)
                    (else #f)))
            (signal message a b)
            (signal message a))))))
@@ -69,11 +69,13 @@
   (let* ((s (symbol-name name)) (prefix (find (lambda (p) (string-prefix? p s)) %hidden-prefixes)))
     (if prefix (string->symbol (substring s (string-length prefix) (string-length s))) name)))
 
-(define (%number? x) (or (fixnum? x) (flonum? x)))
+;; Also those of lib/exact.scm, which not every program has.
+(define (%whole? x) (or (fixnum? x) (bignum? x)))
+(define (%number? x) (or (%whole? x) (flonum? x) (ratio? x)))
 
 ;; What a primitive has to say about its operands. Two of them are known to programs by other
 ;; names, for which the library has procedures; and what is left of these after inlining is only the
-;; primitive.
+;; primitive. The operations on exact numbers check one operand after the other.
 (define (%what-is-wrong op a b)
   (define (says . parts) (string-append* (append (list (symbol-name op) ": ") parts (list ":"))))
   (define (not-a what) (says "not " what))
@@ -96,9 +98,24 @@
     ((char->integer) (not-a "a character"))
     ((integer->char) (not-a "the number of a character"))
     ((+ - * / = < > <= >=)
-     (if (or b (%number? a)) (both %number? "numbers" "division by zero") (not-a "a number")))
-    ((quotient remainder) (both fixnum? "fixnums" "division by zero"))
-    ((bitwise-and bitwise-or bitwise-xor wrap+ wrap- wrap*) (not-a "both fixnums"))
+     (cond ((and (not b) (not (%number? a))) (not-a "a number"))
+           ((and (eq? op '/) (eq? b 0) (%number? a)) (says "division by zero"))
+           (else (both %number? "numbers" "not both fixnums or flonums"))))
+    ((quotient remainder modulo floor-quotient)
+     (cond ((and (not b) (not (%whole? a))) (not-a "an integer"))
+           ((and (eq? b 0) (%whole? a)) (says "division by zero"))
+           (else (not-a "both fixnums"))))
+    ((bitwise-and bitwise-or bitwise-xor) (not-a (if (or b (%whole? a)) "both fixnums" "an integer")))
+    ((wrap+ wrap- wrap*) (not-a "both fixnums"))
+    ((expt)
+     (cond ((not (%number? a)) (not-a "a number"))
+           ((eq? a 0) (says "division by zero"))
+           (else (says "the result is too large"))))
+    ((max min abs exact inexact exact->inexact inexact->exact exact? inexact? finite? infinite? nan? floor ceiling
+      round truncate numerator denominator number->string)
+     (not-a (if (%number? a) "possible for this number" "a number")))
+    ((gcd lcm odd? even? bitwise-not integer-length bit-count arithmetic-shift bit-set? exact-integer-sqrt)
+     (not-a (if (%whole? a) "possible for this number" "an integer")))
     ((shift-left shift-right) (both fixnum? "fixnums" "cannot shift by so many bits"))
     (else (says "bad argument"))))
 

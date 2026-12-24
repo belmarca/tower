@@ -42,7 +42,7 @@
 (define (small-constant? x)
   (and (constant? x)
        (let ((d (cadr x)))
-         (not (or (pair? d) (string? d) (vector? d))))))
+         (not (or (pair? d) (string? d) (vector? d) (bignum? d) (ratio? d))))))
 
 ;; ---- Walking ---------------------------------------------------------------------------
 
@@ -269,7 +269,8 @@
            (cond ((and (known-global? g) (not (eq? (global-state g) 'busy)))
                   (simplify-global! g)
                   (let* ((e (global-value g)) (all (if (list-ref e 3) (gather-rest args (caddr e)) args)))
-                    (cond ((not (= (length all) (length (caddr e)))) (cons 'call (cons f args)))
+                    (cond ((or (not (= (length all) (length (caddr e)))) (and exact-names (rare-operation? (global-name g))))
+                           (cons 'call (cons f args)))
                           ((small? e (global-name g)) (apply-lambda (counted-copy e) all))
                           ((worth-specializing? e (global-name g) all)
                            (set! specialize-depth (+ specialize-depth 1))
@@ -295,6 +296,19 @@
         (append (list-head args n)
                 (list (fold-right (lambda (a l) (list 'prim 'cons a l)) ''() (list-tail args n)))))))
 
+;; Arithmetic with exact numbers (src/exact.scm) without what it does if the operands or the result
+;; are no fixnums. Or else no procedure that adds something would be small.
+(define (usual-part e)
+  (define (unusual? x)
+    (match x
+      (('call ('global name) . _) (rare-operation? name))
+      (('if _ _ x) (unusual? x))
+      (('prim '* x _) (unusual? x))
+      (_ #f)))
+  (match e
+    (('if _ x (? unusual? _)) (usual-part x))
+    (_ (map-core usual-part e))))
+
 ;; Is e at most this big, with no part that satisfies `bad?`?
 (define (within? e budget bad?)
   (not (core-any? (lambda (x) (set! budget (- budget 1)) (or (< budget 0) (bad? x))) e)))
@@ -302,9 +316,12 @@
 
 ;; Worth inlining: small, not recursive, and neither creates closures nor loops.
 ;; It may be bigger if it calls nothing and allocates nothing: then a call would
-;; cost more than the work, and inside its caller the types of things are known.
+;; cost more than the work, and inside its caller the types of things are known. (A
+;; call of %trap does not count: it is not made if all goes well.)
 (define (small? e name)
-  (within? e (if (core-any? (lambda (x) (and (pair? x) (or (eq? (car x) 'call)
+  (small-as-written? (if exact-names (usual-part e) e) name))
+(define (small-as-written? e name)
+  (within? e (if (core-any? (lambda (x) (and (pair? x) (or (and (eq? (car x) 'call) (not (self? (cadr x) '%trap)))
                                                            (and (eq? (car x) 'prim) (memq (cadr x) '(cons vector %record))))))
                             e)
                  inline-limit

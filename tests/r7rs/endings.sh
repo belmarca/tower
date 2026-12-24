@@ -87,16 +87,14 @@ ending 70 'error: car: not a pair: 1
 # Warnings say where, errors use the names of the program.
 ending 70 'e.scm:3: warning: unbound variable: missing
 error: unbound variable: missing
-  0 in f (e.scm:2)
-  1 in %main' '(import (scheme base))
+  0 in %main' '(import (scheme base))
 (define (f)
   (+ (missing 1) 1))
 (+ 1 (f))'
 ending 70 'e.scm:2: warning: in the procedure that starts here, wrong number of arguments in call to g
 error: wrong number of arguments: #<procedure g e.scm:4> takes 2 arguments (a b), got 1
   0 in g (e.scm:4)
-  1 in f (e.scm:2)
-  2 in %main' '(import (scheme base))
+  1 in %main' '(import (scheme base))
 (define (f)
   (+ 1 (g 1)))
 (define (g a b) (if (> a 0) (g (- a 1) b) b))

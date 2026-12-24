@@ -53,6 +53,12 @@
 (define (double-parameter? p) (and (memq (cdr p) '(double float)) #t))
 (define host-function-table (make-table))
 
+;; The parameters of an operation declared with types, ((name . type) ...), or #f.
+(define (typed-parameters op)
+  (cond ((find-host-function op) => host-function-params)
+        ((find-low-procedure op) => low-procedure-params)
+        (else #f)))
+
 ;; ---- Types -----------------------------------------------------------------------------------
 
 ;; A type is a symbol, or a list:
