@@ -247,10 +247,10 @@
   (cons 'goto (cons label args)))
 
 ;; Our own variables look like those of the program in the IR and in C. In backtraces
-;; they appear as _, like those of macros: nobody shall take our t for the t of the program.
+;; they appear as _: nobody shall take our t for the t of the program.
 (define temporary-t (make-symbol "t"))
 (define temporary-v (make-symbol "v"))
-(define (name-for-people v) (if (interned? (var-name v)) (var-name v) '_))
+(define (name-for-people v) (if (memq (var-name v) (list temporary-t temporary-v)) '_ (var-name v)))
 
 ;; Give s a name unless it is an atom, then continue with (f atom).
 (define (named s f)
