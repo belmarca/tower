@@ -1,6 +1,9 @@
 ;; Section 2: lexical conventions
 (import (scheme base) (scheme read) (scheme write) (check))
 
+(define (cdddr x) (cdr (cddr x)))
+(define (caddr x) (car (cddr x)))
+
 (define (read-string-datum s) (read (open-input-string s)))
 (define-syntax check-read
   (syntax-rules () ((_ text expected) (check (read-string-datum text) => expected))))

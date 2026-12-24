@@ -29,7 +29,9 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] REPL (`bin/tower` alone), nested levels on error, expressions in the context of any
       frame, continue with a replacement value
 - [ ] Interpreted procedures whose last operation is a primitive are missing in backtraces
-- [ ] Start this debugger in a compiled program when it fails, if asked to
+- [x] The same for native programs: `tower debug prog.scm` starts the REPL when it fails
+- [x] Interrupt a running program (control-C), look at the variables of the loop it is in, go on
+- [ ] The debugger for R7RS programs
 - [ ] Trace and advise procedures; breakpoints
 - [x] Native compilation inside the REPL (`,compile`): shared objects loaded into the running system
 - [ ] ... done automatically, in the background, for procedures that are used a lot
@@ -47,7 +49,6 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] A front end of its own with hygienic macros and libraries, and all the standard libraries
       but `(scheme complex)`; large integers and ratios
 - [x] Compliance test suite, section by section, with known deviations counted
-- [ ] More than 255 arguments, for `(apply + long-list)`
 - [ ] Unboxed flonum arithmetic, a REPL, threads for R7RS programs
 - [ ] Compile the run-time library once, not with each program
 

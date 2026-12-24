@@ -31,4 +31,7 @@
       (lambda (files) (usage))          ; no REPL yet
       (program-runner compile-r7rs-program r7:report 'run:r7:command-line
                       (lambda (path arguments) (map utf8->text (cons path arguments))))
+      (lambda (path arguments)
+        (write-string "The debugger does not know R7RS yet.\n" stderr)
+        (exit 64))
       (command-line))

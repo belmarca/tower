@@ -1,0 +1,8 @@
+,f 2
+row
+(row-numbers row)
+(sum '(1 2))
+(sum (row-numbers row))
+,b
+,q
+,q

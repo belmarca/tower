@@ -94,8 +94,8 @@ Things the report requires, or that a program may expect, and that are different
 
 - **No complex numbers.** They are optional, and `(scheme complex)` does not exist.
   `(sqrt -1)`, `(log -1)` and `(expt -8 1/3)` are `+nan.0`.
-- **At most 255 arguments** in a call, so `(apply + list)` fails for a longer list.
-  This limit is that of the core's runtime. Use a loop.
+- **At most 255 arguments** written out in one call. `apply` takes lists of any length for
+  procedures with a rest parameter.
 - **`eval` and `load` do not see the compiled program.** `(interaction-environment)`
   has the standard libraries and what was evaluated in it, not the program's
   definitions. Libraries that `environment` loads from files are separate instances of

@@ -22,7 +22,8 @@ readable C, built from nothing but a C compiler.
   thousand at once are no problem. Channels, mutexes, futures.
 - **Nothing is hidden.** Backtraces show the variables of optimized code. After an
   error, the REPL runs inside the failed computation: look at any frame, evaluate
-  expressions there, or return a value and let it go on.
+  expressions there, or return a value and let it go on. The same for native programs:
+  `bin/tower debug prog.scm`.
 - **Native code in the REPL.** `,compile` turns what you have defined into machine
   code in a fraction of a second, and loads it into the running system.
 - **First-class continuations in constant time**, recursion limited by memory only,

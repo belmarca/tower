@@ -3,6 +3,7 @@
 ;;     tower program.scm -o program.c [--library dir/] [--ir] [--source]
 ;;     tower --repl [file.scm]
 ;;     tower --run program.scm argument ...
+;;     tower --debug program.scm argument ...
 
 (include "../lib/all.scm")
 (include "../lib/eval.scm")
@@ -25,12 +26,7 @@
 
 (define (report c) (write-string (string-append "error: " (condition->string c) "\n") stderr))
 
-(define (start-repl files)
-  (set! source-file "typed")
-  (set! interactive? #t)                 ; see host.scm
-  (for-each load-file files)
-  (repl))
+(define run (program-runner compile-program report 'run:command-line (lambda (path arguments) arguments)))
 
-(main compile-file report start-repl
-      (program-runner compile-program report 'run:command-line (lambda (path arguments) arguments))
+(main compile-file report repl run (debugger run)
       (command-line))
