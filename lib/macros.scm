@@ -211,6 +211,13 @@
 (define-macro (assert e)
   `(if ,e (if #f #f) (error "assertion failed:" ',e)))
 
+;; Partial evaluation (docs/SPECIALIZE.md) changes how fast something is, not what it
+;; does. So whoever does not know about it can do without; the compiler knows better.
+(define-macro (specialized e) e)
+(define-macro (as-known e) e)
+(define-macro (as-unknown e) e)
+(define-macro (as-named name e) e)
+
 ;;; ---------------------------------------------------------------- Case
 
 ;; A test that variable v holds the constant d. eq? is enough for everything

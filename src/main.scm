@@ -13,6 +13,7 @@
 (include "expand.scm")
 (include "host.scm")
 (include "optimize.scm")
+(include "specialize.scm")
 (include "lower.scm")
 (include "improve.scm")
 (include "ir-check.scm")

@@ -38,6 +38,8 @@
            (lambda (e) (let ((value (v e))) (set-car! (list-tail e i) value)))))
         (('set-global! g v)
          (let ((v (%gen v vars))) (lambda (e) (set-symbol-value! g (v e)))))
+        (('specialized x) (%gen x vars))
+        (('hint . l) (%gen (last l) vars))
         (_ (error "eval-core: not a core expression:" x)))))
 
 (define (%gen-all l vars) (map (lambda (x) (%gen x vars)) l))

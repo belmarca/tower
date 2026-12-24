@@ -476,6 +476,7 @@
         (simplify-top item)))
   (let* ((library (map register! library))
          (program (map register! program))
+         (program (begin (find-early-reads! program) (if (any mentions-specialized? program) (specialize-items program register!) program)))
          (program (begin (find-early-reads! program) (map simplify-item program)))
          (table (make-table)))
     ;; Library definitions by name. If there are several, all are needed.
