@@ -48,16 +48,16 @@ while [ $# -gt 0 ]; do
     shift
 done
 if [ -z "$input" ]; then
-    [ "$output" = a.out ] || { sed -n '2,24s/^# \{0,1\}//p' "$0" >&2; exit 64; }
+    [ "$output" = a.out ] || { sed -n '2,25s/^# \{0,1\}//p' "$0" >&2; exit 64; }
     edit=                               # line editing and history, if we can
     [ -t 0 ] && command -v rlwrap >/dev/null && edit="rlwrap -C tower"
-    exec $edit $compiler --library "$root/lib/" --repl
+    exec $edit "$compiler" --library "$root/lib/" --repl
 fi
 case $input in *.c) ;; *)
     ! is_r7rs "$input" || r7rs=1 ;;
 esac
 [ -z "$r7rs" ] || compiler=$root/build/tower-r7rs
-if [ -n "$only_c" ]; then exec $compiler "$input" --library "$root/lib/" -o "$output"; fi
+if [ -n "$only_c" ]; then exec "$compiler" "$input" --library "$root/lib/" -o "$output"; fi
 
 # The library and the runtime, for each set of options compiled when they are first needed.
 if [ -n "$separate" ]; then
@@ -69,36 +69,38 @@ if [ -n "$separate" ]; then
         echo "tower: compiling the library, once" >&2
         new=$(mktemp -d "$library.XXXXXX")
         trap 'rm -rf "$new"' EXIT
-        $compiler --library "$root/lib/" --compile-library "$new/library.c"
+        "$compiler" --library "$root/lib/" --compile-library "$new/library.c"
         OPT=$optimize "$0" ${debug:+-g} "$new/library.c" -o "$new/library.a"
         mv "$new/library.a" "$library"
         rm -rf "$new"
     fi
-    OPT=$optimize CFLAGS="$CFLAGS$define" LINK="$library $link $LDFLAGS" exec $compiler --library "$root/lib/" --separate "$input" "$output"
+    export OPT="$optimize" CFLAGS="$CFLAGS$define" LIBRARY="$library" LINK="$link $LDFLAGS"
+    exec "$compiler" --library "$root/lib/" --separate "$input" "$output"
 fi
 
 case $input in
     *.c) c=$input ;;
-    *)   c=$output.c; $compiler "$input" --library "$root/lib/" -o "$c" ;;
+    *)   c=$output.c; "$compiler" "$input" --library "$root/lib/" -o "$c" ;;
 esac
 
 # The runtime with default options is compiled once, by make.
-runtime=$root/build/runtime.a
-[ -z "$debug$CFLAGS" ] && [ -f "$runtime" ] || runtime=$(echo "$root"/runtime/c/*.c)
-cc="${CC:-gcc} -std=gnu23 -fno-math-errno $optimize $CFLAGS -w -I$root/runtime/c"
+if [ -z "$debug$CFLAGS" ] && [ -f "$root/build/runtime.a" ]; then set -- "$root/build/runtime.a"
+else set -- "$root"/runtime/c/*.c; fi
+flags="-std=gnu23 -fno-math-errno $optimize $CFLAGS -w"
 parts=$(sed -n '1s/^.*PARTS=\([0-9]*\).*/\1/p' "$c")
 link="$define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
 
-if [ "$parts" = 1 ]; then
-    exec $cc "$c" $runtime -o "$output" $link
+if [ "$parts" = 1 ]; then set -- "$c" "$@"
+else
+    trap 'for i in $(seq 0 $parts); do rm -f "$output.$i.o"; done' EXIT
+    seq 0 "$parts" | xargs -P "${JOBS:-$(nproc)}" -I{} \
+        ${CC:-gcc} $flags -I"$root/runtime/c" $link -DPART={} -c "$c" -o "$output.{}.o"
+    for i in $(seq "$parts" -1 0); do set -- "$output.$i.o" "$@"; done
 fi
-objects=$(seq -f "$output.%g.o" 0 "$parts")
 case $output in *.a)                    # for -s, above
-    seq 0 "$parts" | xargs -P "${JOBS:-$(nproc)}" -I{} $cc -DPART={} -c "$c" -o "$output.{}.o"
     cd "$(dirname "$output")"
-    for f in "$root"/runtime/c/*.c; do $cc -c "$f"; done
-    exec ar rcs "$output" *.o ;;
+    ${CC:-gcc} $flags -c "$root"/runtime/c/*.c
+    ar rcs "$output" *.o
+    exit ;;
 esac
-trap 'rm -f $objects' EXIT
-seq 0 "$parts" | xargs -P "${JOBS:-$(nproc)}" -I{} $cc $link -DPART={} -c "$c" -o "$output.{}.o"
-$cc $objects $runtime -o "$output" $link
+${CC:-gcc} $flags -I"$root/runtime/c" "$@" -o "$output" $link

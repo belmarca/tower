@@ -154,8 +154,8 @@
 
 ;; ---- tower -s program.scm -o program ---------------------------------------------------------------------
 
-;; An executable from separately compiled modules. LINK in the environment: the library,
-;; compiled by bin/tower, and other things to link with.
+;; An executable from separately compiled modules. In the environment, bin/tower gives us LIBRARY,
+;; the library that it has compiled, and LINK, options.
 (define (program-linker compile-program report)
   (lambda (path arguments)
     (let ((program (compile path compile-program report)) (units (used-units)))
@@ -164,7 +164,7 @@
        (lambda (directory)
          (write-c program (string-append directory "program.c") (map unit-name units))
          (compile-object directory "program" shell)
-         (shell (compiler-command) " " (quoted (string-append directory "program.o")) (object-files units) " $LINK" (link-options units)
+         (shell (compiler-command) " " (quoted (string-append directory "program.o")) (object-files units) " \"$LIBRARY\" $LINK" (link-options units)
                 " -lpthread -lm -o " (quoted (car arguments))))))))
 
 ;; ---- tower run program.scm argument ... -----------------------------------------------------
