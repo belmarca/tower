@@ -18,7 +18,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Stress tests, tiny heaps, address and thread sanitizers, `bench/threads.scm`
 - [x] Parallel GC
 - [x] `select` over several channels, with timeouts
-- [ ] Input and output that suspends the green thread and not the processor (epoll)
+- [x] Input and output that suspends the green thread and not the processor (epoll)
 - [ ] Remove the timers of finished `select`s from the sleepers, rather than let them expire
 - [ ] Mutexes that spin a little when their owner is running
 - [x] What are the named threads doing? Also shown when there is a deadlock

@@ -268,6 +268,7 @@ SEGMENT(rt_open)
 SEGMENT(rt_close)
 {
     if (!IS_FIXNUM(a1)) FAIL("%close", a1, FALSE);
+    poll_closing((int)UNFIX(a1));
     RETURN(FIX(close((int)UNFIX(a1))));
 }
 

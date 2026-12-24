@@ -81,6 +81,16 @@
     (current-thread)
     (%suspend (lambda (me) (%sleep-until me until) (%schedule)))))
 
+;;; ---------------------------------------------------------------- Files
+
+;; Let others run until there is something to read from the file descriptor fd, or
+;; room to write to it. For host code; ports do this by themselves.
+(define (wait-for-input fd) (%wait-for fd #f))
+(define (wait-for-output fd) (%wait-for fd #t))
+(define (%wait-for fd write?)
+  (current-thread)
+  (%suspend (lambda (me) (if (%wait-for-fd fd write? me) (%schedule)))))
+
 ;;; ---------------------------------------------------------------- Who is there?
 
 ;; The threads that have a name, and the main one. The others would cost time to

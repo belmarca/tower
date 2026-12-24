@@ -80,6 +80,8 @@ with one more primitive: compare-and-swap on a record field.
 - A ticker interrupts processors every 5 ms if others are waiting.
 - Before giving up, a processor searches for some 50 microseconds, and only then
   asks the operating system to put it to sleep.
+- A thread that waits for input or output does not occupy a processor: an OS thread
+  asks the system which files are ready (`runtime/c/poll.c`).
 - If all threads wait for each other, the program ends with an error saying so.
 
 The state of a mutex or channel is one field holding immutable data. A change

@@ -51,6 +51,7 @@
 ;; Write n bytes of s from i on: the system may take them in several bites.
 (define (%write-all fd s i n)
   (when (> n 0)
+    (if (%thread) (wait-for-output fd))
     (let ((written (%write fd s i n)))
       (if (> written 0)
           (%write-all fd s (+ i written) (- n written))

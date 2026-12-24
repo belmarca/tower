@@ -6,6 +6,7 @@
 **     control.c   retry, call/cc, returning into the heap, apply
 **     scheduler.c green threads, processors
 **     inspect.c   for debuggers: what is in a closure, in a stack
+**     poll.c      threads waiting for files
 **     system.c    strings, symbols, input/output, start-up
 **
 ** Rules for everybody:
@@ -68,6 +69,18 @@ word  capture(struct processor *P);                     /* turn the stack into a
 #else
 # define LOAD_REGISTERS()  (sp = vm.sp, hp = vm.hp)
 #endif
+
+/* ---- Scheduler, for poll.c ---- */
+
+void  start_scheduler(void);                            /* if that has not been done */
+void  lock_scheduler(void);
+void  unlock_scheduler(void);
+void  push_from_outside(word thread);                   /* make it ready; holding the lock */
+void  wake_somebody(void);                              /* then, without the lock, this */
+
+int   threads_poll(void);                               /* how many threads wait for files? Holding the lock */
+void  poll_closing(int fd);
+void  visit_waiters(void (*visit)(word *));
 
 /* ---- System ---- */
 

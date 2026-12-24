@@ -213,6 +213,9 @@ Green threads, spread over all cores. How they work: [RUNTIME.md](RUNTIME.md).
       ((timeout seconds) e ...)     when nothing was possible for so long
       (else e ...))                 when nothing is possible now
 
+    (wait-for-input fd)        let others run until there is something to read;
+    (wait-for-output fd)       for host code: ports do this by themselves
+
     (show-threads)             what the threads with a name are doing, with their frames
     (named-threads)  (thread-frames t)
 

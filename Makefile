@@ -9,7 +9,7 @@
 
 CC      = gcc
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
-RUNTIME = heap control scheduler system inspect
+RUNTIME = heap control scheduler poll system inspect
 
 COMPILER = $(wildcard src/*.scm lib/*.scm)
 HEADERS  = $(wildcard runtime/c/*.h)
