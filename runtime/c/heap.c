@@ -336,6 +336,7 @@ static int collecting, helpers;                             /* protected by heap
 static pthread_cond_t stopped = PTHREAD_COND_INITIALIZER, resumed = PTHREAD_COND_INITIALIZER;
 
 static void forward_place(word *place) { *place = forward(&worker, *place); }
+static void scan_static(word *start, word *end) { scan(&worker, start, end); }
 
 /* When everything reachable has been copied: the new value of object v, or 0 if it was not reached. */
 static word survivor(word v)
@@ -365,6 +366,7 @@ static void collect(void)
     if (visit_scheduler_roots) visit_scheduler_roots(forward_place);
     host_visit_roots(forward_place);
     scan(&worker, data, data + data_size);
+    visit_modules(scan_static);
 
     /* Let the others help. */
     working = 1;

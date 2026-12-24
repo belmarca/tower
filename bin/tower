@@ -11,7 +11,7 @@
 # passed on: -lNAME -LDIR -IDIR -DNAME, and files *.o *.a *.so. A program can also
 # ask for libraries itself, with (host-link (c "-lz")).
 #
-# Environment: CC, CFLAGS (added), OPT (-O2), JOBS (C compilers to run at once),
+# Environment: CC, CFLAGS (added), LDFLAGS, OPT (-O2), JOBS (C compilers to run at once),
 # TOWER_COMPILER (by default build/tower-compiler).
 set -e
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -31,7 +31,7 @@ if [ -z "$input" ]; then
     [ "$output" = a.out ] || { sed -n '2,15s/^# \{0,1\}//p' "$0" >&2; exit 64; }
     edit=                               # line editing and history, if we can
     [ -t 0 ] && command -v rlwrap >/dev/null && edit="rlwrap -C tower"
-    exec $edit $compiler --repl
+    exec $edit $compiler --library "$root/lib/" --repl
 fi
 if [ -n "$only_c" ]; then exec $compiler "$input" --library "$root/lib/" -o "$output"; fi
 
@@ -45,7 +45,7 @@ runtime=$root/build/runtime.a
 [ -z "$debug$CFLAGS" ] && [ -f "$runtime" ] || runtime=$(echo "$root"/runtime/c/*.c)
 cc="${CC:-gcc} -std=gnu23 -fno-math-errno $optimize $CFLAGS -w -I$root/runtime/c"
 parts=$(sed -n '1s/^.*PARTS=\([0-9]*\).*/\1/p' "$c")
-link="$link $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
+link="$link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
 
 if [ "$parts" = 1 ]; then
     exec $cc "$c" $runtime -o "$output" $link

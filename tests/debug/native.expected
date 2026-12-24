@@ -1,0 +1,23 @@
+Type ,help for help.
+> > > > > > > > > compiled 5 procedures
+> 6765
+> 200
+> (one "two" #(3 3.5e300) 1e300 a-new-symbol)
+> > 200
+> (one "two" #(3 3.5e300) 1e300 a-new-symbol)
+> #t
+> #t
+> "hello, world"
+> > "goodbye, world"
+> procedure fib (n), from typed:1
+(lambda (n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
+> > compiled 6 procedures
+> (0 1 4 9 16 25 36 49 64 81)
+> error: *: bad argument: x x
+  0 in lambda (typed:22)
+  1 in %map1 (lib/macros.scm:29): f = #<procedure lambda typed:22>, l = (x)
+  2 in %map1 (lib/macros.scm:29): v = 4
+  3 in %map1 (lib/macros.scm:29): v = 1
+1> > note: other compiled procedures may still use the old fib; ,compile again to update them
+> 20
+> 

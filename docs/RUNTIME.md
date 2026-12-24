@@ -64,6 +64,15 @@ that of allocation.
 verifies the entire heap before and after each collection; with
 `-DBLOCK_BYTES=32768`, there are hundreds of times more of them. The tests do both.
 
+## Code loaded while running
+
+`,compile` in the REPL runs the same compiler on the definitions typed so far, has
+gcc make a shared object, and loads it (`runtime/c/module.c`). Library procedures can
+be inlined in it. Everything else it shares with the running system goes through
+global variables, that is, through symbols: loading replaces the module's symbols by
+those already there. So compiled and evaluated procedures mix freely. The module's
+constants become part of what the collector scans.
+
 ## Threads
 
 C knows four operations (`runtime/c/scheduler.c`): save the current thread, make a

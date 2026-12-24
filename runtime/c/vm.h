@@ -37,13 +37,14 @@
 /* ---- Processors --------------------------------------------------------- */
 
 #define REGISTER_ARGS  3
-#define MAX_ARGS       255
+#define MAX_ARGS       255      /* in calls through a closure */
+#define MAX_PASSED     4000     /* to known segments: arguments and live variables. See backend-c.scm */
 
 struct processor {
     word reserve;               /* see SPACE_FOR */
     word argc;                  /* arguments passed to a procedure called through its closure */
     word dynamic;               /* dynamic state of the current thread */
-    word more[MAX_ARGS];        /* arguments 4, 5... */
+    word more[MAX_PASSED];      /* arguments 4, 5... */
     /* What to retry, for the runtime: see POLL */
     word retry_segment, retry_count;
     /* The rest belongs to the runtime (runtime.c). */
@@ -142,7 +143,8 @@ typedef CONVENTION word (*segment)(REGISTERS);
 ** The rule: a segment tests on entry if it allocates or pushes a frame; so does
 ** a procedure that makes a tail call or has a rest parameter; a loop tests each
 ** time around. In this way only a bounded amount of work and space lies between
-** two tests. What fits in the reserve: 240 words for the segment (more must be asked for: `words`
+** two tests. A segment that is returned to needs none if it takes no more than
+** the frame it pops: the space does not shrink. What fits in the reserve: 240 words for the segment (more must be asked for: `words`
 ** below), then 510 for the rest list of the procedure it calls, then 259 for
 ** the frame of rt_retry, and 5 for `capture`. With -DCHECK_HEAP, everything
 ** that takes space verifies that the last test allowed for it: see CHECK_SPACE.
@@ -158,12 +160,14 @@ typedef CONVENTION word (*segment)(REGISTERS);
 /* What the last test found beyond what it guarantees must stay untouched, and
 ** 5 words must be left for `capture`. */
 # define SPACE_FOR(words)  (ENOUGH(words) && (vm.untouched = SPACE_LEFT - RESERVE_BYTES - (words) * sizeof(word), 1))
-# define CHECK_SPACE()     ((sword)(SPACE_LEFT - 5 * sizeof(word)) < (sword)vm.untouched ? space_error(__func__) : (void)0)
+# define CHECK_SPACE_FOR(words) \
+    ((sword)(SPACE_LEFT - ((words) + 5) * sizeof(word)) < (sword)vm.untouched ? space_error(__func__) : (void)0)
 _Noreturn void space_error(const char *segment);
 #else
 # define SPACE_FOR(words)  ENOUGH(words)
-# define CHECK_SPACE()     ((void)0)
+# define CHECK_SPACE_FOR(words)  ((void)0)
 #endif
+#define CHECK_SPACE()      CHECK_SPACE_FOR(0)
 
 /* Enough for a loop that uses no space: has someone changed the reserve? */
 #define NO_INTERRUPT   LIKELY(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) == RESERVE_BYTES)
@@ -177,7 +181,7 @@ DECLARE(rt_retry_return);       /* ... or return a1 again */
     do {                                                                  \
         if (!SPACE_FOR(words)) {                                          \
             vm.retry_segment = (word)(uintptr_t)(name);                   \
-            vm.retry_count = (n) | (word)(words) << 8;                    \
+            vm.retry_count = (n) | (word)(words) << 16;                   \
             FORWARD(rt_retry);                                            \
         }                                                                 \
     } while (0)
@@ -187,10 +191,13 @@ DECLARE(rt_retry_return);       /* ... or return a1 again */
 #define POLL_RETURN(words)                                                \
     do {                                                                  \
         if (!SPACE_FOR(words)) {                                          \
-            vm.retry_count = (word)(words) << 8;                          \
+            vm.retry_count = (word)(words) << 16;                         \
             FORWARD(rt_retry_return);                                     \
         }                                                                 \
     } while (0)
+
+/* Or when it needs no test, as it takes at most `words`, and pops as many. */
+#define UNTESTED_RETURN(words)  CHECK_SPACE_FOR(words)
 
 
 /* ---- Procedures ----------------------------------------------------------------- */
@@ -238,13 +245,19 @@ DECLARE(rt_after_trap);
 
 /* ---- Allocation ---------------------------------------------------------------------- */
 
-/* Space has been checked. The new object is at hp until hp moves. */
-#define CONS(x, a, d) \
-    (hp[0] = (a), hp[1] = (d), x = TAG_PTR(hp, TAG_PAIR), hp += 2, CHECK_SPACE())
+/* Space has been checked. Note that the initial values may be FLO(d), which can
+** allocate a box: in CONS they come first, and INIT finds the object by its
+** address, not by hp. */
+#define CONS(x, a, d)                                                     \
+    do {                                                                  \
+        word a_ = (a), d_ = (d);                                          \
+        hp[0] = a_, hp[1] = d_, x = TAG_PTR(hp, TAG_PAIR), hp += 2;       \
+        CHECK_SPACE();                                                    \
+    } while (0)
 
-#define OBJECT(x, kind, n)   /* the caller fills hp[-n]...hp[-1] */       \
+#define OBJECT(x, kind, n)   /* the caller fills it with INIT */         \
     (hp[0] = HEADER(kind, n), x = TAG_PTR(hp, TAG_OBJECT), hp += (n) + 1, CHECK_SPACE())
-#define INIT(n, i, v)        (hp[(i) - (n)] = (v))                      /* field i, from 0, of the last object */
+#define INIT(x, i, v)        (OBJECT_FIELD(x, (i) + 1) = (v))           /* field i, from 0 */
 
 /* A double as a value. It is boxed only if its exponent is extreme. */
 #define FLO(d)                                                            \
@@ -405,9 +418,26 @@ extern const long code_table_size;
 
 extern word data[];     /* static data: constants, symbols and with them the global variables */
 extern const long data_size;
+#ifdef FOR_MODULE
+extern word symbols[];     /* those of the running program, once linked */
+#else
 extern const word symbols[];
+#endif
 extern const long symbols_size;
 
 DECLARE(f_main);
+
+/* The same for code loaded into a running program: see module.c. */
+struct module {
+    word *data;     long data_size;
+    word *symbols;  long symbols_size;
+    const struct code_info *code;  long code_size;
+    segment main;
+    struct module *next;
+};
+#define MODULE                                                            \
+    __attribute__((visibility("default"))) struct module the_module = {   \
+        data, sizeof data / sizeof data[0], symbols, sizeof symbols / sizeof symbols[0] - 1, \
+        code_table, sizeof code_table / sizeof code_table[0] - 1, f_main, 0 }
 
 #endif

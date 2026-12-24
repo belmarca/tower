@@ -67,7 +67,7 @@ word host_new_string(const void *bytes, size_t length)
     if (n + 1 >= LARGE_WORDS)
         to = allocate_large(&vm, n + 1);
     else {
-        if (vm.hp + n + 1 + RESERVE / 2 > vm.sp) {
+        if (vm.hp + n + 1 + RESERVE > vm.sp) {
             /* The bytes may be in a string that is about to move. */
             void *copy = memcpy(allocate(length + 1), bytes, length);
             enter_runtime(&vm, n + 1);
@@ -203,8 +203,21 @@ void host_begin(struct host_call *h, const char *procedure, word *value, int cou
     vm.host = h;
 }
 
+/* Collect garbage or whatever else is needed. Everything is in our roots and on the stack. */
+static void make_room(void)
+{
+    if ((sword)((char *)vm.sp - (char *)vm.hp) < (sword)__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED))
+        enter_runtime(&vm, 0);
+}
+
 word host_end(struct host_call *h, word result)
 {
+    if (h->flags & HOST_CALLS_BACK && !h->escape && result != UNBOUND) {
+        /* Callbacks have used some of the space our segment tested for. Those who are returned to rely on it. */
+        h->value = &result;
+        h->count = 1;
+        make_room();
+    }
     vm.host = h->previous;
     if (!h->escape) return result;
     vm.more[0] = h->escape;
@@ -248,13 +261,6 @@ static _Noreturn void refuse(const struct host_where *where, const char *problem
 {
     fprintf(stderr, "fatal: %s: call of %s %s\n", where->procedure, where->part, problem);
     exit(70);
-}
-
-/* Collect garbage or whatever else is needed. Everything is in our roots and on the stack. */
-static void make_room(void)
-{
-    if ((sword)((char *)vm.sp - (char *)vm.hp) < (sword)__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED))
-        enter_runtime(&vm, 0);
 }
 
 /*

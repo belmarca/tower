@@ -520,8 +520,8 @@ SEGMENT(rt_stay)                                        /* f returned */
         if (CURRENT_LEVEL) {                                                \
             vm.host->thread = vm.thread;                                    \
             OBJECT(resume_, KIND_VECTOR, 2);                                \
-            INIT(2, 0, k_);                                                 \
-            INIT(2, 1, ADDRESS(vm.host));                                   \
+            INIT(resume_, 0, k_);                                           \
+            INIT(resume_, 1, ADDRESS(vm.host));                             \
         }                                                                   \
         STORE(THREAD_RESUME(vm.thread), resume_);                           \
     } while (0)

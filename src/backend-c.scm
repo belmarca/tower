@@ -253,7 +253,7 @@
     (let ((n (length words)) (name (if x (var-c x) "ignored")))
       (emit "    word " name "; OBJECT(" name ", " kind ", " n ");")
       (let loop ((i 0) (l words))
-        (if (pair? l) (begin (emit " INIT(" n ", " i ", " (car l) ");") (loop (+ i 1) (cdr l)))))
+        (if (pair? l) (begin (emit " INIT(" name ", " i ", " (car l) ");") (loop (+ i 1) (cdr l)))))
       (emit "\n")))
   (cond
    ((atom? s) (result 'w (if (and x (flonum-var? x)) (atom-c s) (atom-c s))))
@@ -357,15 +357,27 @@
   (case (car t)
     ((let) (+ (operation-cost (cadr t) (caddr t)) (segment-cost (cadddr t))))
     ((do) (+ (operation-cost #f (cadr t)) (segment-cost (caddr t))))
-    ((call) (+ 1 (length (list-ref t 5)) (boxes (cadddr t)) (boxes (list-ref t 5))))
-    ((tail) (boxes (caddr t)))
+    ((call) (+ 1 (length (list-ref t 5)) (passing (length (cadddr t))) (boxes (cadddr t)) (boxes (list-ref t 5))))
+    ((tail) (+ (passing (length (caddr t))) (boxes (caddr t))))
     ((return) (boxes (cdr t)))
-    ((goto) (+ (boxes (cddr t)) (boxes (label-info (cadr t)))))
+    ((goto) (+ (passing (+ (length (cddr t)) (length (label-info (cadr t))))) (boxes (cddr t)) (boxes (label-info (cadr t)))))
     ((if) (+ (operation-cost #f (cadr t)) (max (segment-cost (caddr t)) (segment-cost (cadddr t)))))
     ((join) (+ (segment-cost (cadddr t)) (segment-cost (list-ref t 4))))
-    ((loop) (+ (boxes (cadddr t)) (boxes (caddr t)) (boxes (label-info (cadr t))) (segment-cost (list-ref t 4))))
+    ((loop) (+ (passing (+ (length (cadddr t)) (length (label-info (cadr t)))))
+               (boxes (cadddr t)) (boxes (caddr t)) (boxes (label-info (cadr t))) (segment-cost (list-ref t 4))))
     (else 0)))
 
+;; If the segment we jump to has no space, it saves its arguments in a frame. The
+;; reserve allows for 255 of them.
+(define (passing n) (if (<= n max-arguments) 0 n))
+(define max-arguments 255)               ; MAX_ARGS in vm.h
+(define max-passed 4000)                 ; MAX_PASSED
+
+;; A segment that is returned to needs no test either if it takes no more than
+;; the frame it pops (whose size is the length of its vars: the return address
+;; replaces the result). It cannot be part of a cycle without one: somebody must
+;; push that frame each time, starting from the entry of a procedure, which tests.
+;;
 ;; There must be a test in every cycle of calls, or other threads could wait
 ;; forever. A cycle has a call that pushes a frame, which costs, or else consists
 ;; of tail calls: so procedures that make some always test. Those of the runtime
@@ -432,6 +444,7 @@
 
 (define (emit-jump f self args)          ; args: C expressions
   (let ((n (length args)))
+    (if (> n max-passed) (error "procedure too large: too many variables live at once in" this-procedure))
     (let loop ((l (if (> n register-args) (list-tail args register-args) '())) (i (+ register-args 1)))
       (if (pair? l) (begin (emit "    MORE(" i ") = " (car l) ";\n") (loop (cdr l) (+ i 1)))))
     (emit "    JUMP" (min n register-args) "(" f ", " self)
@@ -464,7 +477,9 @@
                   (emit "    " (declare-c (car vars)) " = " (if (flonum-var? (car vars)) "flonum_value(a1)" "a1") ";\n"))
               (let ((cost (segment-cost body)))
                 (set-extra-space! cost)
-                (if (> cost 0) (emit "    POLL_RETURN(" extra-space ");\n")))
+                (cond ((= cost 0) #f)
+                      ((<= cost (length vars)) (emit "    UNTESTED_RETURN(" cost ");\n"))
+                      (else (emit "    POLL_RETURN(" extra-space ");\n"))))
               (let loop ((l (cdr vars)) (i 1))
                 (if (pair? l)
                     (begin (emit "    " (declare-c (car l)) " = "
@@ -621,6 +636,7 @@
            (emit-jump (procedure-name (cadr f)) (if (pair? (cddr f)) (atom-c (caddr f)) "NOTHING") values))
           (else
            (let ((fc (atom-c f)))
+             (if (> (length args) max-arguments) (error "call with more than 255 arguments in" this-procedure))
              (emit "    if (UNLIKELY(!IS_CLOSURE(" fc "))) "
                    (trap-c (constant-c 'call) fc (string-append "FIX(" (number->string (length args)) ")")) ";\n")
              (emit "    ARGC(" (length args) ");\n")
@@ -677,7 +693,16 @@
 
 ;; ---- The whole file ------------------------------------------------------------------------------------------------
 
-(define (generate-c program out)
+;; Forget the previous program.
+(define (reset-backend!)
+  (set! used-names (make-table)) (set! procedure-names (make-table)) (set! symbol-names (make-table))
+  (set! declarations '()) (set! debug-entries '()) (set! part-count 1) (set! segment-count 0))
+
+;; module?: make code to be loaded into a running program (runtime/c/module.c).
+(define (generate-c program out . module?)
+  (define for-module? (and (pair? module?) (car module?)))
+  (reset-backend!)
+  (if for-module? (set! part-size 1000000000))
   (set! c-image (new-image (cadr program)))
   (set! c-out (open-output-string))
   (procedure-name '%trap)                ; claim the names vm.h expects
@@ -696,10 +721,16 @@
     (let ((words (let loop ((i 0) (acc '()))
                    (if (= i (image-size c-image)) (reverse acc)
                        (loop (+ i 1) (cons (word-c (vector-ref (image-words c-image) i)) acc))))))
-      (for-each (lambda (l)
-                  (let ((name (table-ref symbol-names l #f)) (at (cadr (table-ref (image-symbols c-image) l #f))))
-                    (emit "#define SYM_" name " OBJECT_AT(" at ")\n#define GLOBAL_" name " data[" (+ at 1) "]\n")))
-                (table-keys symbol-names))
+      (if for-module?
+          (let loop ((l (table->list (image-symbols c-image))) (i 0))
+            (if (pair? l)
+                (let ((name (table-ref symbol-names (caar l) #f)))
+                  (if name (emit "#define SYM_" name " symbols[" i "]\n#define GLOBAL_" name " SYMBOL_VALUE(symbols[" i "])\n"))
+                  (loop (cdr l) (+ i 1)))))
+          (for-each (lambda (l)
+                      (let ((name (table-ref symbol-names l #f)) (at (cadr (table-ref (image-symbols c-image) l #f))))
+                        (emit "#define SYM_" name " OBJECT_AT(" at ")\n#define GLOBAL_" name " data[" (+ at 1) "]\n")))
+                    (table-keys symbol-names)))
       (emit "\n")
       (for-each (lambda (name) (emit "DECLARE(" name ");\n")) (reverse declarations))
       (for-each (lambda (e) (emit "DECLARE(" (procedure-name (car e)) "_checked);\n"))
@@ -711,10 +742,10 @@
                    (emit (car l) ", ")
                    (loop (cdr l) (+ i 1)))))
       (emit "\n    0};\nconst long data_size = " (length words) ";\n")
-      (emit "\nconst word symbols[] = {\n")
+      (emit "\n" (if for-module? "" "const ") "word symbols[] = {\n")
       (for-each (lambda (e) (emit "    " (word-c (cdr e)) ",\n")) (table->list (image-symbols c-image)))
       (emit "    0};\nconst long symbols_size = " (table-count (image-symbols c-image)) ";\n"))
     (emit "\nconst struct code_info code_table[] = {\n")
     (for-each (lambda (e) (emit "    {" (car e) ", " (cadr e) ", " (caddr e) "},\n")) (reverse debug-entries))
-    (emit "    {0, 0, 0}};\nconst long code_table_size = " (length debug-entries) ";\n#endif\n"
+    (emit "    {0, 0, 0}};\nconst long code_table_size = " (length debug-entries) ";\n" (if for-module? "MODULE;\n" "") "#endif\n"
           "\n#if IN_PART(1)\n" code (if (= part-count 1) "\n#endif\n" ""))))

@@ -154,7 +154,7 @@ void  host_manage(word w, void (*release)(void *));
     __extension__({                                                       \
         word p_ = FIX((uintptr_t)(p)), v_;                                \
         OBJECT(v_, KIND_RECORD, 2);                                       \
-        INIT(2, 0, host_type[type]); INIT(2, 1, p_);                      \
+        INIT(v_, 0, host_type[type]); INIT(v_, 1, p_);                    \
         v_; })
 
 /* A new string, wherever the bytes are. May collect garbage: vm.sp and vm.hp must be right. */
