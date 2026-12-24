@@ -45,7 +45,7 @@ procedure that gets each call, and decides what to do with it. The first argumen
 
     > (advise 'fact (lambda (fact n) (if (< n 0) (error "negative:" n) (fact n))))
     > (define calls 0)
-    > (advise 'cons (lambda (next . args) (set! calls (+ calls 1)) (apply next args)))
+    > (advise 'append (lambda (next . args) (set! calls (+ calls 1)) (apply next args)))
     > (unadvise 'fact)
 
 If the procedure is defined again, it keeps its traces and advice.
@@ -67,10 +67,13 @@ If the procedure is defined again, it keeps its traces and advice.
     stopped at typed:3: (for-each (lambda (x) (set! sum ...)) l)
       0 in total (typed:2): l = (1 2), sum = 0
     1> ,step
+    stopped at typed:3: (set! sum (+ sum (fact x)))
+      0 in lambda (typed:3): x = 1, l = (1 2), sum = 0
+    1> ,step
     stopped at a call of fact
       0 in fact (typed:1): n = 1
     1> ,go
-    5
+    3
 
 | | |
 |---|---|
@@ -149,9 +152,12 @@ into a loop.
 | `tower run`, executables | `tower run`: of library procedures, if not inlined. Executables: none |
 | within the library | never; so one can trace what the REPL itself uses |
 
+Primitives such as `car`, `cons` and `+` are operations, not calls, wherever they are called by name; only their use as
+values, as in `(map car l)`, is seen. `,trace` and `,break` tell you so.
+
 Local procedures have no global variable. They can be seen in line by line mode only.
 
 For all this to work, `tower debug` compiles calls of the program's procedures as calls of whatever the global variable
-contains: nothing is inlined, and tail recursive procedures are not loops. That costs time, between 10% and
-60% in most of our benchmarks, but a factor of 5 in one that consists of tiny procedures (sha256). `tower run` does not
-do that.
+contains: nothing is inlined, and tail recursive procedures are not loops. That costs time. Of four benchmarks
+measured, quicksort and nqueens take 15% longer, fib 60%, and sha256, which consists of tiny procedures, more than
+5 times as long. `tower run` does not do that.

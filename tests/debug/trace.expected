@@ -112,7 +112,7 @@ end
 > fact
 > #<procedure fact typed:8>
 > error: not a global procedure that can be found by name: nothing
-  0 in for-each (lib/base.scm:114): f = #<procedure lambda lib/advice.scm:89>, l = (nothing)
+  0 in for-each (lib/base.scm:114): f = #<procedure lambda lib/advice.scm:94>, l = (nothing)
 1> > > count
 > proper
 > compiled 5 procedures

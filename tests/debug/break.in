@@ -52,6 +52,7 @@ sum
                 (set! sum (+ sum (* x x))))
               l)
     sum))
+,unbreak total
 ,break typed:52
 (total '(3 4))
 x
@@ -64,6 +65,10 @@ x
 (car 1)
 ,go
 ,q
+,break car
+(map car (list (list 1)))
+,go
+,unbreak car
 ,break nothing-like-this typed:9999 string-append
 (string-append "a" "b")
 ,return 'instead
@@ -71,3 +76,20 @@ x
 ,q
 (define (total l) 0)
 ,unbreak string-append
+;; A traced procedure is still traced when it has a breakpoint at a line; variables of a loop
+(define (sum-to n)
+  (let loop ((i 0) (sum 0))
+    (if (> i n)
+        sum
+        (loop (+ i 1)
+              (+ sum (fact i))))))
+,unbreak
+,trace sum-to
+,break 85 sum-to
+(sum-to 2)
+,go
+,go
+(+ sum i)
+,step
+,unbreak
+,go

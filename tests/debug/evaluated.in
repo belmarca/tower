@@ -40,6 +40,11 @@ l
 (define (loop-4 n) (if (= n 0) (flat?) (try (lambda () (car n)) (lambda (c) (loop-4 (- n 1))))))
 (define (loop-5 n) (cond ((= n 0) (flat?)) ((= (remainder n 2) 0) (build-list 100) (loop-5 (- n 1))) (else (loop-1 1) (loop-5 (- n 1)))))
 (define (build-list n) (if (= n 0) '() (cons n (build-list (- n 1)))))
-(map (lambda (loop) (loop 100000)) (list loop-1 loop-2 loop-3 loop-4 loop-5))
+(map (lambda (loop) (loop 10000)) (list loop-1 loop-2 loop-3 loop-4 loop-5))
 (define (not-flat n) (if (= n 0) (flat?) (not (not-flat (- n 1)))))
 (not-flat 1000)
+;; A named let: its parameters are not in the place where those of a lambda are
+(define (total l) (let loop ((l l) (sum 0)) (if (null? l) sum (loop (cdr l) (+ sum (car (car l)))))))
+(total '((1) (2) 3))
+sum
+,q

@@ -255,6 +255,8 @@
 (define (note-direct-calls names)
   (for-each (lambda (name)
               (let ((d (assq name definitions)))
+                (if (and (primitive name) (not (table-ref user-globals name #f)))
+                    (print "note: " name " is a primitive; only its use as a value is seen, not (" name " ...)"))
                 (if (and d (caddr d))
                     (print "note: " name " is compiled; calls from procedures compiled with it are not seen"))))
             names))

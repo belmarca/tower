@@ -20,7 +20,7 @@
   wrapper                               ; the value of the variable now
   layers)                               ; ((key . g) ...), the first one gets the call first
 
-(define %advice-table (make-table))          ; name -> %advised
+(define %advice-table (make-table))     ; name -> %advised
 
 (define (%advice-wrapper a)
   (define (call layers args)
@@ -48,10 +48,11 @@
 
 ;; Give x, a procedure or its name, another layer of advice. key says who wants it, so
 ;; that it can be removed or replaced alone.
-(define (advise x g . key)
-  (let* ((name (%global-procedure-name x)) (key (if (pair? key) (car key) (list 'advice)))
-         (a (or (table-ref %advice-table name #f) (make-%advised name #f #f '()))))
-    (set-%advised-layers! a (cons (cons key g) (filter (lambda (l) (not (eq? (car l) key))) (%advised-layers a))))
+(define (advise x g . key) (%add-advice! x g (if (pair? key) (car key) (list 'advice)) cons))
+;; add: puts the layer in front of the others, or elsewhere.
+(define (%add-advice! x g key add)
+  (let* ((name (%global-procedure-name x)) (a (or (table-ref %advice-table name #f) (make-%advised name #f #f '()))))
+    (set-%advised-layers! a (add (cons key g) (filter (lambda (l) (not (eq? (car l) key))) (%advised-layers a))))
     (when (not (%advised-wrapper a))
       (%add-disguise! %advised-procedure)
       (set-%advised-wrapper! a (%advice-wrapper a))
@@ -70,6 +71,10 @@
         (set-symbol-value! name (%advised-original a))
         (table-delete! %advice-table name)))
     name))
+
+;; The procedure of this name, without its advice.
+(define (%original name)
+  (let ((a (table-ref %advice-table name #f))) (if a (%advised-original a) (symbol-value name))))
 
 ;; Somebody may have given the variable a new value: then that gets the advice.
 (define (%renew-advice! a)
@@ -104,7 +109,7 @@
                                      (and (not (%tracing-thread outer)) (eq? t %main-thread))))
                       (%tracing-depth outer)
                       0)))
-      (%trace-line depth (%brief (cons (or (procedure-name next) name) args) 200))
+      (%trace-line depth (%brief (cons (or (procedure-name (%original name)) name) args) 200))
       (let ((value (%with-binding 'tracing (make-%tracing t (+ depth 1)) (lambda () (apply next args)))))
         (%trace-line depth (string-append "= " (%brief value 200)))
         value))))
