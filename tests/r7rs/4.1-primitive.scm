@@ -62,7 +62,5 @@
 (check included-variable => 'included)
 (check (+ 1 (include "included-expression.scm")) => 43)
 
-;; An argument list has at most 255 elements
-(deviation "at most 255 arguments" (check (apply + (make-list 1000 1)) => 1000))
 
 (finish)

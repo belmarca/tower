@@ -37,7 +37,7 @@
 /* ---- Processors --------------------------------------------------------- */
 
 #define REGISTER_ARGS  3
-#define MAX_ARGS       255      /* in calls through a closure */
+#define MAX_ARGS       255      /* in calls through a closure; `apply` keeps the others in a list */
 #define MAX_PASSED     4000     /* to known segments: arguments and live variables. See backend-c.scm */
 
 struct processor {
@@ -47,6 +47,7 @@ struct processor {
     word more[MAX_PASSED];      /* arguments 4, 5... */
     /* What to retry, for the runtime: see POLL */
     word retry_segment, retry_count;
+    word more_list;             /* the arguments after the first MAX_ARGS: see rt_apply_long */
     /* The rest belongs to the runtime (runtime.c). */
     word *low, *high;           /* the region: heap and stack */
     word *sp, *hp;              /* saved while in the runtime */

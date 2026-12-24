@@ -60,6 +60,30 @@
 (check 'product-used-as-double (sum-products '((2 . 3) (0.5 . 4) (3 . 0.5) (1e300 . 1e-300))) 10.5)
 (check 'boxed-sum (sum-products '((1e200 . 1e100) (1 . 1))) 1e300)
 (define (trapped thunk) (try thunk (lambda (c) 'trapped)))
+
+;; Lists too long to be passed as arguments: a rest parameter gets a copy.
+(define (count-and-last . l) (cons (length l) (if (pair? l) (list-ref l (- (length l) 1)) #f)))
+(define (some-required a b c d . l) (list a b c d (length l) (if (pair? l) (car l) #f)))
+(check 'apply-lengths (map (lambda (n) (apply count-and-last (iota n))) '(0 254 255 256 257 511 512 767 768 100000))
+       '((0 . #f) (254 . 253) (255 . 254) (256 . 255) (257 . 256) (511 . 510) (512 . 511) (767 . 766) (768 . 767)
+         (100000 . 99999)))
+(check 'apply-required (map (lambda (n) (apply some-required (iota n))) '(4 255 256 1000))
+       '((0 1 2 3 0 #f) (0 1 2 3 251 4) (0 1 2 3 252 4) (0 1 2 3 996 4)))
+(check 'apply-more-before (apply some-required 'a 'b (iota 1000)) '(a b 0 1 998 2))
+(check 'apply-long-sum (apply + (iota 1000)) 499500)
+(let* ((l (iota 1000)) (copy (apply list l)))
+  (check 'apply-long-copies (begin (set-car! copy 'x) (set-car! (list-tail copy 500) 'x) (set-cdr! (list-tail copy 998) '())
+                                   (list (equal? l (iota 1000)) (length copy)))
+         '(#t 999)))
+(check 'apply-long-fails
+       (list (trapped (lambda () (apply (lambda (a b) a) (iota 1000))))
+             (trapped (lambda () (apply list (append (iota 1000) 5))))
+             (trapped (lambda () (apply 5 (iota 1000)))))
+       '(trapped trapped trapped))
+;; in a tail position, and with collections while the list is copied
+(define (apply-loop n l) (if (= n 0) (length l) (apply (lambda l (apply-loop (- n 1) l)) l)))
+(check 'apply-long-loop (apply-loop 30 (iota 3000)) 3000)
+
 (check 'overflow-used-as-double
        (trapped (lambda () (sum-products (list (cons 1000000000000 1000000000000))))) 'trapped)
 (check 'not-a-number (trapped (lambda () (sum-products '((1 . a))))) 'trapped)

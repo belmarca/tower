@@ -75,6 +75,10 @@ SEGMENT(rt_collect_rest)
     size_t n = vm.retry_count, argc = vm.argc;
     word r[REGISTER_ARGS] = { a1, a2, a3 }, rest = NIL;
     segment s = (segment)(uintptr_t)vm.retry_segment;
+    if (UNLIKELY(argc > MAX_ARGS)) {
+        if (n > MAX_ARGS) FORWARD(rt_wrong_arguments);
+        argc = MAX_ARGS, rest = vm.more_list;
+    }
     for (size_t i = argc; i > n; i--)                       /* at most 255 pairs */
         CONS(rest, i <= REGISTER_ARGS ? r[i - 1] : MORE(i), rest);
     *(n < REGISTER_ARGS ? &r[n] : &MORE(n + 1)) = rest;
@@ -196,17 +200,59 @@ SEGMENT(rt_continue)
 
 #define ARGUMENT(r, i)   (*((i) < REGISTER_ARGS ? &(r)[i] : &vm.more[(i) - REGISTER_ARGS]))    /* i from 0 */
 
+/*
+** More arguments than we can pass. Only a rest parameter can receive them, as a
+** list, so we copy the list, and pass the first MAX_ARGS elements as usual and
+** the pairs after them in vm.more_list. The callee compares vm.argc, the true
+** number, as always; so calls with fewer arguments do not pay for this.
+**
+** a1 is the procedure, a2 the list, copied up to and including the pair a3.
+** MORE(4) is the number of pairs copied. MORE(5) is a pair we have met, or #f:
+** meeting it again means that the list is circular.
+*/
+#define APPLY_CHUNK  256                                    /* pairs to copy after each test for space */
+
+SEGMENT(rt_apply_long)
+{
+    POLL_MORE(rt_apply_long, 5, 2 * APPLY_CHUNK);
+    word l = CDR(a3), r[REGISTER_ARGS] = { 0 };
+    size_t n = UNFIX(MORE(4));
+    for (int i = 0; i < APPLY_CHUNK && IS_PAIR(l); i++) {
+        if (l == MORE(5)) TRAP(FALSE, intern("apply", 5, &vm), a1, l);
+        if ((n & (n - 1)) == 0) MORE(5) = l;                /* now and then, twice as late each time */
+        word copy;
+        CONS(copy, CAR(l), CDR(l));
+        STORE(CDR(a3), copy);
+        a3 = copy, l = CDR(copy), n++;
+    }
+    MORE(4) = FIX(n);
+    if (IS_PAIR(l)) FORWARD(rt_apply_long);
+    if (l != NIL) TRAP(FALSE, intern("apply", 5, &vm), a1, a2);
+    for (int i = 0; i < MAX_ARGS; i++, a2 = CDR(a2)) ARGUMENT(r, i) = CAR(a2);
+    vm.more_list = a2;
+    ARGC(n);
+    JUMP3(CODE_OF(a1), a1, r[0], r[1], r[2]);
+}
+
 /* (apply f x ... list), called as a value: the number of arguments is in vm.argc. */
 SEGMENT(rt_apply_checked)
 {
-    if (vm.argc < 2) FORWARD(rt_wrong_arguments);
+    if (vm.argc < 2 || vm.argc > MAX_ARGS) FORWARD(rt_wrong_arguments);
     word f = a1, r[REGISTER_ARGS] = { a1, a2, a3 };
     size_t n = vm.argc - 2;
     word list = ARGUMENT(r, n + 1), l = list;
     if (UNLIKELY(!IS_CLOSURE(f))) TRAP(FALSE, intern("call", 4, &vm), f, FALSE);
     for (size_t i = 0; i < n; i++) ARGUMENT(r, i) = ARGUMENT(r, i + 1);
     for (; IS_PAIR(l); l = CDR(l)) {
-        if (n == MAX_ARGS) TRAP(FALSE, intern("apply", 5, &vm), f, list);
+        if (UNLIKELY(n == MAX_ARGS)) {                      /* put them back, on a list of our own */
+            word last = FALSE;
+            while (n--) {
+                CONS(l, ARGUMENT(r, n), l);
+                if (last == FALSE) last = l;
+            }
+            MORE(4) = FIX(MAX_ARGS), MORE(5) = FALSE;
+            JUMP3(rt_apply_long, FALSE, f, l, last);
+        }
         ARGUMENT(r, n) = CAR(l);
         n++;
     }

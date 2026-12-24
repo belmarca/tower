@@ -112,7 +112,8 @@ the compiled system):
 signed) then finally `h bitwise-and (2^60 - 1)`.
 
 A call can have any number of arguments if the compiler knows the procedure;
-through a variable or `apply`, compiled programs accept 255.
+through a variable, compiled programs accept 255. `apply` accepts a list of any length
+if the procedure has a rest parameter (and at most 255 required ones).
 
 **Library** (level C: ordinary code in `lib/`): lists, strings, hash tables,
 output, reader, printer, errors...
