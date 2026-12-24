@@ -404,6 +404,17 @@
 (define free-space 240)                  ; needs no asking: see RESERVE in vm.h
 (define (set-extra-space! cost) (set! extra-space (if (<= cost free-space) 0 cost)))
 
+;; Does going around a loop use space? What it takes to leave it does not count:
+;; the test at the start of the segment has made sure of that.
+(define (iteration-allocates? t)
+  (case (car t)
+    ((let) (or (> (operation-cost (cadr t) (caddr t)) 0) (iteration-allocates? (cadddr t))))
+    ((do) (or (> (operation-cost #f (cadr t)) 0) (iteration-allocates? (caddr t))))
+    ((if) (or (> (operation-cost #f (cadr t)) 0) (iteration-allocates? (caddr t)) (iteration-allocates? (cadddr t))))
+    ((join) (or (iteration-allocates? (cadddr t)) (iteration-allocates? (list-ref t 4))))
+    ((loop) (iteration-allocates? (list-ref t 4)))
+    (else #f)))
+
 (define (enter-with vars)                ; variables arrive in argument registers
   (let loop ((l vars) (i 1))
     (if (pair? l)
@@ -531,7 +542,7 @@
     (set! inline-labels (cons entry inline-labels))
     ;; To let others run, leave this function and start again in the loop's own.
     (emit "  " (label-c l) ":\n    if (!")
-    (if (= (segment-cost body) 0) (emit "NO_INTERRUPT") (emit "SPACE_FOR(" extra-space ")"))
+    (if (iteration-allocates? body) (emit "SPACE_FOR(" extra-space ")") (emit "NO_INTERRUPT"))
     (emit ") {\n")
     (jump-to-label-segment l params)
     (emit "    }\n    {\n")
