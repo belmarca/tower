@@ -1,0 +1,4 @@
+README.md: link to nowhere: missing.md
+README.md: link to nowhere: more/second.md#part-three
+2 pages, 1 other files, 2 bad links
+exit status 1
