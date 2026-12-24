@@ -82,8 +82,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Generational GC: works and is measured, not merged (question 9). Marking old objects in place, against the longest pauses: a plan
       with measurements says no: short pauses make other programs 10 to 15% slower, and the memory cannot be promised
       (branch `generations`, docs/GENERATIONS.md and docs/MARKING.md there)
-- [ ] **Defect, in main since 7029a22:** in the REPL, `,trace` and `,break` of a library procedure miss calls from code that `,compile` made and from
-      modules; being repaired on `fast-cycle` (note for modules: question 14)
+- [x] `,trace` and `,break` of library procedures see calls from code that `,compile` made; for modules there is a note (question 14)
 - [~] After a change in a large module, compile only the part of its C that differs (branch `parts`, being measured): 6.75 s of CPU for
       one procedure of a 308-line module is what is felt most
 - [ ] **Defects of separate compilation** (`tower -s`), all needed before it is the default; being repaired on branch `fast-cycle`: a
