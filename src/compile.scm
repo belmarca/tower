@@ -249,7 +249,26 @@
 
 ;; The library alone, for executables made of modules that are linked to it.
 (define (compile-library exact?) (compile-library-items (expand-library exact?)))
-(define (compile-library-items library) (compile-items library '() (defined-names library)))
+(define (compile-library-items library)
+  (note-library-symbols! library)
+  (compile-items library '() (defined-names library)))
+
+;; The main program of an executable refers to its own symbols, so its global variables, by address; but
+;; if the library mentions a symbol, the one of the library is taken (see link_module in runtime/c/module.c).
+;; Which are they? Those written in its source, names of primitives, and some that the compiler makes, as
+;; a123 in patterns; generate-c makes sure of that when it compiles the library. A table if we need to
+;; know, else #f.
+(define library-symbols #f)
+(define (note-library-symbols! items)
+  (set! library-symbols (make-table))
+  (let note ((x items))
+    (cond ((pair? x) (note (car x)) (note (cdr x)))
+          ((symbol? x) (table-set! library-symbols x #t))
+          ((vector? x) (note (vector->list x))))))
+(define (of-the-library? symbol)
+  (let ((name (symbol-name symbol)))
+    (or (table-has? library-symbols symbol) (built-in? symbol) (memq symbol '(%main self))
+        (and (string-prefix? "a" name) (string->number (substring name 1 (string-length name)))))))
 
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)

@@ -236,6 +236,7 @@
     (define (link-cached l)
       (link (module-file path ".main.o") (car l) (map (lambda (m) (path-from (directory-of path) (car m))) (cdr l)) ""))
     (set! main-directory (directory-of path))
+    (set! for-executable? #t)
     (let ((l (or-exit report (lambda () (cached-program path ".main" ".main.o" ".o")))))
       (if l (link-cached l)
           (let ((program (compile path compile-program report)) (units (used-units)))
@@ -258,12 +259,14 @@
 ;; For the debugger, the modules are not compiled separately: all is one program from source, so
 ;; that its calls can be open (see open-calls?) and all sources are known.
 (define from-source? #f)
+(define for-executable? #f)
 (define (compile-program path)
   (if (not from-source?) (set! unit-of-file unit-from-interface))
   (let ((core (expand-core-library)))
     (set! names-taken (append (defined-names core) (map car runtime-procedures)))
     (let* ((program (expand-main path)) (units (used-units)) (modules (append-map unit-items units))
            (library (if (exact-program?) (add-exact-part core) core)))
+      (if for-executable? (note-library-symbols! library))
       (cond (from-source?
              (set! program-units (map unit-name units))
              (set! unit-of-file unit-from-interface)     ; for those that are used later

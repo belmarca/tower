@@ -976,7 +976,9 @@
   (if for-module? (set! part-size 1000000000))
   (set! c-image (new-image (cadr program) for-module?))
   (set! c-out (open-output-string))
-  (for-each (lambda (n) (if (not (runtime-procedure? n)) (table-set! linked-names n (unique-name (string-append "f_" (c-name n))))))
+  (for-each (lambda (n)
+              (if (table-has? linked-names n) (error "the library defines this twice:" n))
+              (if (not (runtime-procedure? n)) (table-set! linked-names n (unique-name (string-append "f_" (c-name n))))))
             library-procedures)
   (procedure-name '%trap)                ; claim the names vm.h expects
   (procedure-name '%main)
@@ -1002,12 +1004,17 @@
                              "#define INFO_AT(i)    ((word)(uintptr_t)&info[i] + TAG_OBJECT)\n"))
           "\n")
     ;; Printing constants may reveal new closures, so do that before the declarations.
+    (if (and library-symbols (not for-module?))
+        (let ((others (remove of-the-library? (table-keys (image-symbols c-image)))))
+          (if (pair? others) (error "not from the source of the library, but from the compiler:" others))))
     (let ((words (words-c (image-data c-image))) (names (words-c (image-names c-image))) (info (words-c (image-info c-image))))
       (if for-module?
           (let loop ((l (table->list (image-symbols c-image))) (i 0))
             (if (pair? l)
                 (let ((name (table-ref symbol-names (caar l) #f)))
-                  (if name (emit "#define SYM_" name " symbols[" i "]\n#define GLOBAL_" name " SYMBOL_VALUE(symbols[" i "])\n"))
+                  (if name
+                      (let ((s (if (and library-symbols (not (of-the-library? (caar l)))) (word-c (cdar l)) (string-append "symbols[" (number->string i) "]"))))
+                        (emit "#define SYM_" name " " s "\n#define GLOBAL_" name " SYMBOL_VALUE(" s ")\n")))
                   (loop (cdr l) (+ i 1)))))
           (for-each (lambda (l)
                       (let ((name (table-ref symbol-names l #f)) (at (cadr (table-ref (image-symbols c-image) l #f))))
