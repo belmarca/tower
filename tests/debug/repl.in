@@ -22,6 +22,5 @@ name
 ,q
 (car '())
 ,q
-(define-host (f (x int)) int (c "x"))
 )
 (vector 1 "two" #\3)

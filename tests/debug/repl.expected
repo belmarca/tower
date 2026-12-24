@@ -20,9 +20,6 @@ Type ,help for help.
 > procedure map (f l . more), from lib/base.scm:105
 > error: unbound variable: undefined-thing
 1> > error: car: bad argument: ()
-1> > error: typed: host code must be compiled, it does not work in the REPL: (define-host (f (x int)) int (c "x"))
-  0 in expand-head (src/expand.scm:298): env = ()
-  1 in program:expand-top (src/expand.scm:324): read-forms = #<procedure load-items src/repl.scm:126>, library? = #f
-1> error: stdin:26:1: unexpected )
-1> #(1 "two" #\3)
-1> > 
+1> > error: stdin:25:1: unexpected )
+> #(1 "two" #\3)
+> 

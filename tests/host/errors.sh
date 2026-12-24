@@ -93,3 +93,9 @@ stops 70 'printed by C' <<'X'
 (say "printed by C")
 (car 1)
 X
+
+# ---- In the REPL
+
+number=$((number + 1))
+echo '(define-host (f (x int)) int (c "x"))' | timeout 20 "$root/bin/tower" >"$tmp/out" 2>&1
+grep -qF 'host code must be compiled' "$tmp/out" || fail "error $number: REPL"
