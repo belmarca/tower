@@ -150,9 +150,14 @@ echo '#define ANSWER 2' >other.h;                expect "a changed header" 2 bot
 mv mine.h other.h 'include dir'; ln -s 'include dir' inc
 expect "another relative directory" 2 both main.scm -Iinc
 kept "$tower" -s main.scm -o p -Iinc || fail "compiled again: a module with a header"
+mkdir 'include dir/deep' other; ln -s "$PWD/include dir/deep" other/link       # other/link/.. is the include dir, not other
+expect "a directory behind a link" 2 both main.scm -Iother/link/..
+kept "$tower" -s main.scm -o p -Iother/link/.. || fail "compiled again: a header behind a link"
+cp .tower/m.interface m.interface; rm .tower/m.*; "$tower" "$PWD/main.scm" -o p -Iother/link/..
+cmp .tower/m.interface m.interface || fail "the interface depends on how the main program was named"
 expect "a relative object" 9 both whole.scm -Iinc seven.o
 expect "a relative library" 9 both whole.scm -Iinc -Llibs -lseven
-expect "the same in a whole program" 9 sh -c '"$0" whole.scm -Iinc -Llibs -lseven -o p && ./p' "$tower"
+expect "the same in a whole program" 9 sh -c '"$0" --whole whole.scm -Iinc -Llibs -lseven -o p && ./p' "$tower"
 
 echo '(export f) (define (f) 1)' >pair.scm; echo '(use "pair.scm") (define (g) (f)) (print (g) (list-tail (list f g) 2))' >pairs.scm
 sed -i 's/(f) 1/(f) (print "one") 1/' pair.scm;  "$tower" -s pairs.scm -o p; cp .tower/pair.o one.o; cp .tower/pair.interface one.interface; cp pair.scm one.scm

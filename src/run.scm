@@ -126,7 +126,7 @@
 ;; has changed since. object: the extension of what was made with it; #f if that is not needed.
 (define (unchanged-since path extension object)
   (define (same? source)
-    (let* ((file (path-from (directory-of path) (car source))) (text (if (file-exists? file) (read-file file) "")))
+    (let* ((file (if (string-prefix? "/" (car source)) (car source) (path-from (directory-of path) (car source)))) (text (if (file-exists? file) (read-file file) "")))
       (or (equal? (content-hash text) (cadr source)) (and (caddr source) (equal? (data-hash text) (caddr source))))))
   (let ((file (module-file path extension)))
     (and (file-exists? file)
@@ -165,7 +165,7 @@
 
 ;; Make files next to those of path: (f directory base-name shell) writes them, and returns the names of the
 ;; headers used. Others may be reading the old ones or making the same: so f gets a directory of our own,
-;; and then they are renamed. Last comes the file that says what they were made from, then `text'. object:
+;; and then they are renamed. (Headers are recorded with their full names, however path was given.) Last comes the file that says what they were made from, then `text'. object:
 ;; the extension of what it goes with. A failure leaves the old files, which are out of date, as they
 ;; were. Returns #f if we cannot write there.
 (define (make-files path last-extension object text f)
@@ -178,7 +178,7 @@
         (error "cannot compile" path)))
     (and (= 0 (%run-command (string-append "{ mkdir -p " (quoted directory) " && rm -rf " (quoted new) " && mkdir " (quoted new) "; } 2>/dev/null")))
          (let* ((headers (f new base shell)) (object (hash-of (string-append new base object)))
-                (entries (map (lambda (h) (list (relative-path (directory-of path) (car h)) (cdr h) #f)) headers))
+                (entries (map (lambda (h) (list (if (string-prefix? "/" (car h)) (car h) (string-append (setting "PWD" "") "/" (car h))) (cdr h) #f)) headers))
                 (made (made-from (append entries sources) object)))
            (shell "cd " (quoted new) " && mv -- " (quoted base) ".* ..")
            (write-file (string-append new last) (string-append (with-output-to-string (lambda () (write made))) "\n" text))
