@@ -186,8 +186,8 @@ SEGMENT(rt_continue)
     if (UNLIKELY(level != CURRENT_LEVEL)) {
         struct host_call *h = vm.host;
         if (level != 0) {                                   /* is that callback still in progress? */
-            while (h && !h->waiting && h->level != level) h = h->previous;
-            if (!h || h->waiting) TRAP(FALSE, intern("callback-over", 13, &vm), self, FALSE);
+            while (h && h->level != level) h = h->previous;
+            if (!h) TRAP(FALSE, intern("callback-over", 13, &vm), self, FALSE);
         }
         vm.host->escape = self;
         vm.host->escape_value = a1;

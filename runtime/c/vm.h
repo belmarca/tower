@@ -55,7 +55,11 @@ struct processor {
     int  leaving;               /* `thread` may already be running elsewhere: see rt_suspend */
     struct host_call *host;     /* the last host call in progress, see hostcall.h */
     word levels;                /* number of callbacks so far */
-    int  waiting_ready;         /* how many threads that waited inside a callback here can go on */
+    struct host_call *parked;   /* those whose callback waits, each on a C stack of its own */
+    struct host_call *ready;    /* among them, those that can go on; others add to this list */
+    struct host_call *ready_first;      /* the same, oldest first; our own */
+    unsigned turn;              /* counts threads run, to look everywhere from time to time: see own_thread */
+    struct c_stack *idle_stacks;
 };
 
 

@@ -5,8 +5,17 @@
 ** See hostcall.h for the big picture, and docs/HOST.md for the rules that
 ** programs must follow.
 */
+#define _GNU_SOURCE
+#include <sys/mman.h>
+#include <ucontext.h>
 #include "host.h"
 #include "runtime.h"
+#ifdef __SANITIZE_ADDRESS__
+# include <sanitizer/common_interface_defs.h>
+#endif
+#ifdef __SANITIZE_THREAD__
+# include <sanitizer/tsan_interface.h>
+#endif
 
 _Static_assert(HOST_MAX_PASSED <= MAX_ARGS, "callbacks pass their arguments like everybody");
 
@@ -159,17 +168,24 @@ void host_release_values(void)
 
 /* ---- Calls that block or call back ---------------------------------------------------------- */
 
+static void visit_calls(struct host_call *h, void (*visit)(word *))
+{
+    for (; h; h = h->previous) {
+        for (int j = 0; j < h->count; j++) visit(&h->value[j]);
+        for (int j = 0; h->passed && j < *h->passed_count; j++) visit(&h->passed[j]);
+        visit(&h->escape);
+        visit(&h->escape_value);
+        visit(&h->thread);
+    }
+}
+
 void host_visit_roots(void (*visit)(word *))
 {
     for (int i = 0; i < HOST_TYPES; i++) visit(&host_type[i]), visit(&host_export[i]);
-    for (int i = 0; i < processor_count; i++)
-        for (struct host_call *h = processors[i]->host; h; h = h->previous) {
-            for (int j = 0; j < h->count; j++) visit(&h->value[j]);
-            for (int j = 0; h->passed && j < *h->passed_count; j++) visit(&h->passed[j]);
-            visit(&h->escape);
-            visit(&h->escape_value);
-            visit(&h->thread);
-        }
+    for (int i = 0; i < processor_count; i++) {
+        visit_calls(processors[i]->host, visit);
+        for (struct host_call *h = processors[i]->parked; h; h = h->next_parked) visit_calls(h, visit);
+    }
 }
 
 void host_begin(struct host_call *h, const char *procedure, word *value, int count, int flags)
@@ -180,7 +196,7 @@ void host_begin(struct host_call *h, const char *procedure, word *value, int cou
     h->count = count;
     h->flags = flags;
     h->depth = vm.host ? vm.host->depth + 1 : 0;
-    h->blocked = h->waiting = h->ready = 0;
+    h->blocked = 0;
     h->level = h->escape = h->escape_value = h->thread = 0;
     h->passed = NULL;
     h->processor = &vm;
@@ -341,6 +357,110 @@ bool host_leave(struct host_callback *c, bool returns)
         host_go(h);
     }
     return !c->failed;
+}
+
+
+/* ---- Waiting inside a callback ------------------------------------------------------------------------- */
+
+/*
+** C stacks. A processor starts with the one of its OS thread, and makes others as
+** needed. Each is in one of three states: in use; parked, below a callback that
+** waits; or idle, and then it was left in host_continue, with nothing on it.
+*/
+struct c_stack {
+    ucontext_t context;
+    struct c_stack *next_idle;
+#ifdef __SANITIZE_ADDRESS__
+    void *fake; const void *bottom; size_t size;
+#endif
+#ifdef __SANITIZE_THREAD__
+    void *fiber;
+#endif
+};
+#define C_STACK_BYTES  ((size_t)8 << 20)                    /* of addresses: memory is used on demand */
+
+/* The sanitizers want to know about it. `arrive` is called on the new stack. */
+static _Thread_local struct c_stack *left;
+
+static void arrive(void *fake)
+{
+#ifdef __SANITIZE_ADDRESS__
+    __sanitizer_finish_switch_fiber(fake, &left->bottom, &left->size);
+#endif
+    (void)fake;
+}
+
+/* Leave this C stack, whose description goes to `from`, for another. Returns when somebody comes back. */
+static void switch_stack(struct c_stack *from, struct c_stack *to)
+{
+    left = from;
+#ifdef __SANITIZE_ADDRESS__
+    __sanitizer_start_switch_fiber(&from->fake, to->bottom, to->size);
+#endif
+#ifdef __SANITIZE_THREAD__
+    from->fiber = __tsan_get_current_fiber();
+    __tsan_switch_to_fiber(to->fiber, 0);
+#endif
+    if (swapcontext(&from->context, &to->context)) fatal("cannot switch C stacks");
+#ifdef __SANITIZE_ADDRESS__
+    arrive(from->fake);
+#endif
+}
+
+static void run_new_stack(void)
+{
+    arrive(NULL);
+    rt_schedule(vm.sp, vm.hp, FALSE, FALSE, FALSE, FALSE);
+}
+
+/* The description of a new stack is at its top. Below everything, a page that cannot be used. */
+static struct c_stack *new_stack(void)
+{
+    char *p = mmap(NULL, C_STACK_BYTES, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_STACK, -1, 0);
+    if (p == MAP_FAILED || mprotect(p, 4096, PROT_NONE)) fatal("too many threads wait inside of callbacks");
+    struct c_stack *s = (struct c_stack *)(p + C_STACK_BYTES - (sizeof *s + 63) / 64 * 64);
+    getcontext(&s->context);
+    s->context.uc_stack.ss_sp = p + 4096;
+    s->context.uc_stack.ss_size = (char *)s - (p + 4096);
+    s->context.uc_link = NULL;
+    makecontext(&s->context, run_new_stack, 0);
+#ifdef __SANITIZE_ADDRESS__
+    s->bottom = p + 4096;
+    s->size = C_STACK_BYTES - 4096;
+#endif
+#ifdef __SANITIZE_THREAD__
+    s->fiber = __tsan_create_fiber(0);
+#endif
+    return s;
+}
+
+word host_wait(void)
+{
+    struct host_call *h = vm.host;
+    struct c_stack here, *other = vm.idle_stacks;
+    if (other) vm.idle_stacks = other->next_idle;
+    else other = new_stack();
+    h->stack = &here;
+    h->next_parked = vm.parked;
+    h->parked_at = &vm.parked;
+    if (vm.parked) vm.parked->parked_at = &h->next_parked;
+    vm.parked = h;
+    vm.host = NULL;
+    switch_stack(&here, other);
+    vm.host = h;
+    *h->parked_at = h->next_parked;
+    if (h->next_parked) h->next_parked->parked_at = h->parked_at;
+    word thread = h->thread;
+    h->thread = 0;
+    return thread;
+}
+
+void host_continue(struct host_call *h)
+{
+    struct c_stack here;
+    here.next_idle = vm.idle_stacks;
+    vm.idle_stacks = &here;
+    switch_stack(&here, h->stack);
 }
 
 

@@ -28,7 +28,6 @@
 #include "runtime.h"
 
 #define THREAD_RESUME(t)  OBJECT_FIELD(t, 2)            /* field 1 is the record's type */
-#define YIELDS            2                             /* value of `waiting` in a host_call: see own_thread */
 
 
 /* ---- Queues ------------------------------------------------------------------------ */
@@ -49,15 +48,16 @@ struct queue {
 
 static struct queue *queues;                            /* one for each processor */
 
-/* Threads that did not fit in the queue of their processor; a stack. */
+/* Threads that did not fit in the queue of their processor; the first is the oldest. */
 static word  *overflow;
-static size_t overflow_count, overflow_size;
+static size_t overflow_first, overflow_count, overflow_size;
+#define OVERFLOW(i)  overflow[(overflow_first + (i)) % overflow_size]
 static pthread_mutex_t overflow_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /*
 ** Only one processor can continue a thread suspended inside a callback (see
 ** hostcall.h). Such a thread resumes with a vector #(continuation host-call), and
-** does not go through the queues: we set `ready` in the host call.
+** instead of a queue goes to the list `ready` of that processor.
 */
 static struct host_call *waits_in(word thread)
 {
@@ -70,9 +70,9 @@ static int push(struct processor *P, word thread)
 {
     struct host_call *h = waits_in(thread);
     if (h) {
-        struct processor *owner = h->processor;             /* h may be gone as soon as it is ready */
-        __atomic_add_fetch(&owner->waiting_ready, 1, __ATOMIC_RELAXED);
-        __atomic_store_n(&h->ready, 1, __ATOMIC_RELEASE);
+        struct processor *owner = h->processor;             /* h may be gone as soon as it is in the list */
+        h->next_ready = __atomic_load_n(&owner->ready, __ATOMIC_RELAXED);
+        while (!__atomic_compare_exchange_n(&owner->ready, &h->next_ready, h, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) ;
         return owner != P;
     }
     struct queue *q = &queues[P->id];
@@ -84,10 +84,14 @@ static int push(struct processor *P, word thread)
     }
     pthread_mutex_lock(&overflow_lock);
     if (overflow_count == overflow_size) {
-        overflow = realloc(overflow, (overflow_size = 2 * overflow_size + 1024) * sizeof(word));
-        if (!overflow) fatal("out of memory");
+        size_t size = 2 * overflow_size + 1024;
+        word *larger = malloc(size * sizeof(word));
+        if (!larger) fatal("out of memory");
+        for (size_t i = 0; i < overflow_count; i++) larger[i] = OVERFLOW(i);
+        free(overflow);
+        overflow = larger, overflow_first = 0, overflow_size = size;
     }
-    overflow[overflow_count] = thread;
+    OVERFLOW(overflow_count) = thread;
     __atomic_store_n(&overflow_count, overflow_count + 1, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&overflow_lock);
     return 0;
@@ -105,17 +109,18 @@ static word take(struct queue *q)
     }
 }
 
-/* Move some of the overflow to our queue, and take one. */
-static word take_overflow(struct processor *P)
+/* Take one of the overflow, and move up to `more` others to our queue, where there must be room. */
+static word take_overflow(struct processor *P, int more)
 {
     word thread = 0;
     if (__atomic_load_n(&overflow_count, __ATOMIC_ACQUIRE) == 0) return 0;
     pthread_mutex_lock(&overflow_lock);
-    for (int i = 0; i < QUEUE_SIZE / 2 && overflow_count; i++) {
-        word t = overflow[overflow_count - 1];
+    for (int i = 0; i <= more && overflow_count; i++) {
+        word t = OVERFLOW(0);
+        overflow_first = (overflow_first + 1) % overflow_size;
         __atomic_store_n(&overflow_count, overflow_count - 1, __ATOMIC_RELEASE);
         if (thread) {
-            struct queue *q = &queues[P->id];           /* there is room: ours was empty */
+            struct queue *q = &queues[P->id];
             __atomic_store_n(&q->slot[q->tail % QUEUE_SIZE], t, __ATOMIC_RELAXED);
             __atomic_store_n(&q->tail, q->tail + 1, __ATOMIC_RELEASE);
         } else
@@ -234,22 +239,30 @@ static void wake_sleepers(struct processor *P)
     if (woken > 1) wake_somebody();
 }
 
-/* Can the thread that waits in the last callback of P go on? */
-static int callback_ready(struct processor *P)
+/* A thread that waited inside a callback on P and can go on, or 0. */
+static word take_ready(struct processor *P)
 {
-    return P->host && __atomic_load_n(&P->host->ready, __ATOMIC_ACQUIRE);
+    if (!P->ready_first && __atomic_load_n(&P->ready, __ATOMIC_RELAXED))
+        for (struct host_call *h = __atomic_exchange_n(&P->ready, NULL, __ATOMIC_ACQ_REL), *next; h; h = next) {
+            next = h->next_ready;                           /* reverse them */
+            h->next_ready = P->ready_first;
+            P->ready_first = h;
+        }
+    struct host_call *h = P->ready_first;
+    if (!h) return 0;
+    P->ready_first = h->next_ready;
+    return h->thread;
 }
 
-/* What P can run without asking others. */
+/* What P can run without asking others. Our queue may never be empty, so now and then something else goes first. */
 static word own_thread(struct processor *P)
 {
     wake_sleepers(P);
-    int yields = P->host && P->host->waiting == YIELDS;     /* then another one goes first, if there is one */
-    if (yields) P->host->waiting = 1;
-    else if (callback_ready(P)) return P->host->thread;
-    word thread = take(&queues[P->id]);
-    if (!thread) thread = take_overflow(P);
-    return !thread && yields ? P->host->thread : thread;
+    unsigned turn = P->turn++;
+    word thread = turn % 2 ? take_ready(P) : turn % 64 ? 0 : take_overflow(P, 0);
+    if (!thread) thread = take(&queues[P->id]);
+    if (!thread) thread = take_overflow(P, QUEUE_SIZE / 2);
+    return thread ? thread : take_ready(P);
 }
 
 /*
@@ -285,6 +298,14 @@ static word search(struct processor *P)
     return thread;
 }
 
+/* Is there a thread that will go on inside a callback, once its processor has woken up? */
+static int somebody_ready(void)
+{
+    for (int i = 0; i < processor_count; i++)
+        if (__atomic_load_n(&processors[i]->ready, __ATOMIC_ACQUIRE)) return 1;
+    return 0;
+}
+
 /* The next thread to run on P, or 0 if all are waiting for each other. Our stack must be empty: we may have to wait,
 ** and there may be collections meanwhile. */
 static word next_thread(struct processor *P)
@@ -298,7 +319,8 @@ static word next_thread(struct processor *P)
         pthread_mutex_lock(&idle_lock);
         __atomic_store_n(&idle, idle + 1, __ATOMIC_RELAXED);
         __atomic_thread_fence(__ATOMIC_SEQ_CST);
-        int deadlock = 0, found = __atomic_load_n(&overflow_count, __ATOMIC_ACQUIRE) > 0 || callback_ready(P);
+        int deadlock = 0, found = __atomic_load_n(&overflow_count, __ATOMIC_ACQUIRE) > 0
+                                  || __atomic_load_n(&vm.ready, __ATOMIC_ACQUIRE);
         for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE) && !found; i++)
             found = occupied(&queues[i]);
         if (!found) {
@@ -306,7 +328,7 @@ static word next_thread(struct processor *P)
                 word when = sleepers[0].when;
                 struct timespec t = { when / 1000000000, when % 1000000000 };
                 pthread_cond_timedwait(&work, &idle_lock, &t);
-            } else if (idle == __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE))
+            } else if (idle == __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE) && !somebody_ready())
                 deadlock = 1;
             else
                 pthread_cond_wait(&work, &idle_lock);
@@ -334,7 +356,7 @@ static void *ticker(void *unused)
         for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++) {
             struct queue *q = &queues[i];
             if (due || __atomic_load_n(&overflow_count, __ATOMIC_RELAXED)
-                || __atomic_load_n(&processors[i]->waiting_ready, __ATOMIC_RELAXED)
+                || __atomic_load_n(&processors[i]->ready, __ATOMIC_RELAXED)
                 || __atomic_load_n(&q->head, __ATOMIC_RELAXED) != __atomic_load_n(&q->tail, __ATOMIC_RELAXED)) {
                 __atomic_store_n(&processors[i]->preempt, 1, __ATOMIC_RELAXED);
                 interrupt(processors[i]);
@@ -358,7 +380,7 @@ static void visit_threads(void (*visit)(word *))
 {
     for (int i = 0; i < processor_count; i++)
         for (size_t j = queues[i].head; j != queues[i].tail; j++) visit(&queues[i].slot[j % QUEUE_SIZE]);
-    for (size_t i = 0; i < overflow_count; i++) visit(&overflow[i]);
+    for (size_t i = 0; i < overflow_count; i++) visit(&OVERFLOW(i));
     for (size_t i = 0; i < sleeper_count; i++) visit(&sleepers[i].thread);
 }
 
@@ -394,30 +416,37 @@ static void start_scheduler(void)
 /*
 ** Drop the stack, run another thread.
 **
-** If we are in a callback, the others run on top of the C stack of the host
-** function. Our thread can go on when vm.host is again what it is now.
+** If we are in a callback, the others run on another C stack, and host_wait
+** returns when our thread can go on. If the next thread is one that waited inside
+** a callback, it is up to host_wait, on the C stack of that callback, to return it:
+** we stay here until this C stack is needed again.
 */
+static word thread_to_run(void)
+{
+    if (vm.host) return host_wait();
+    for (;;) {
+        word thread = next_thread(&vm);
+        struct host_call *h = thread ? waits_in(thread) : NULL;
+        if (!h) return thread;
+        host_continue(h);
+    }
+}
+
 SEGMENT(rt_schedule)
 {
-    if (vm.host && !vm.host->waiting) vm.host->waiting = 1;
     sp = vm.high;
     vm.thread = FALSE;
     vm.leaving = 0;
     vm.dynamic = NIL;
     SAVE_REGISTERS();
-    word thread = next_thread(&vm);
+    word thread = thread_to_run();
     LOAD_REGISTERS();
     if (!thread) TRAP(FALSE, intern("deadlock", 8, &vm), FALSE, FALSE);
     sp = vm.high;
     vm.thread = thread;
     word resume = THREAD_RESUME(thread);
     THREAD_RESUME(thread) = FALSE;                      /* do not keep an old stack alive */
-    if (IS_VECTOR(resume)) {                            /* back to our callback */
-        vm.host->waiting = vm.host->ready = 0;
-        vm.host->thread = 0;
-        __atomic_sub_fetch(&vm.waiting_ready, 1, __ATOMIC_RELAXED);
-        resume = VECTOR_REF(resume, 0);
-    }
+    if (IS_VECTOR(resume)) resume = VECTOR_REF(resume, 0);
     if (IS_CLOSURE(resume)) {
         FRAME(0, rt_schedule_again);
         ARGC(0);
@@ -488,7 +517,6 @@ SEGMENT(rt_yield)
     if (!queues) RETURN(VOID);
     POLL(rt_yield, 0);
     SAVE_THREAD();
-    if (CURRENT_LEVEL) vm.host->waiting = YIELDS;
     push(&vm, vm.thread);
     FORWARD(rt_schedule);
 }

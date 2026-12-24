@@ -1,0 +1,74 @@
+;;; threads.scm -- host calls by many threads at once, some of which block.
+
+(include "../lib/check.scm")
+
+(host-declare (c "#include <fcntl.h>" "#include <stdatomic.h>" "#include <string.h>" "#include <unistd.h>"))
+
+(define (churn n) (if (> n 0) (begin (make-string 1000 n) (churn (- n 1)))))
+(define (times n f) (if (> n 0) (begin (f n) (times (- n 1) f))))
+
+;;; ---------------------------------------------------------------- Blocking while others collect
+
+(define-host (make-pipe) (list (from int) (to int)) (c "int p[2]; if (pipe(p)) abort(); *from = p[0]; *to = p[1];"))
+(define-host (read-some (fd int) (to buffer)) ssize blocking (c "read"))
+(define-host (write-all (fd int) (from bytes)) ssize blocking (c "write"))
+(define-host (close-it (fd int)) int (c "close"))
+(define-host (slow-copy (s string) (microseconds int)) (owned string) blocking (c "usleep(microseconds); return strdup(s);"))
+(define-host (slow-fill! (small buffer) (large buffer) (x char)) void blocking
+  (c "usleep(2000); memset(small, x, small_length); memset(large, x, large_length);"))
+
+;; A single processor that waits stops the whole program, so the other end
+;; of a pipe must already have written what we read.
+(define (through-pipe i)
+  (let* ((p (make-pipe)) (text (string-append "message number " (number->string i))) (b (make-string 100 0)))
+    (write-all (cadr p) text)
+    (churn 20)
+    (let ((n (read-some (car p) b)))
+      (close-it (car p)) (close-it (cadr p))
+      (string=? (substring b 0 n) text))))
+
+(define stop #f)
+(define garbage (map (lambda (i) (spawn (lambda () (let loop () (if (not stop) (begin (churn 100) (thread-yield) (loop))))))) (iota 3)))
+
+(check (every (lambda (x) x) (parallel-map through-pipe (iota 300))) #t)
+(check (parallel-map (lambda (i) (slow-copy (string-append "text " (number->string i)) (* 10 i))) (iota 50))
+       (map (lambda (i) (string-append "text " (number->string i))) (iota 50)))
+(check (every (lambda (x) x)
+              (parallel-map (lambda (i)
+                              (let ((a (make-string 24 0)) (b (make-string 300000 0)) (c (integer->char (+ 65 i))))
+                                (slow-fill! a b c)
+                                (and (= (byte-ref a 23) (+ 65 i)) (= (byte-ref b 299999) (+ 65 i)))))
+                            (iota 20)))
+       #t)
+
+;;; ---------------------------------------------------------------- Direct calls, values released by the collector
+
+(host-declare (c "static atomic_int live;" "static void drop(int *p) { atomic_fetch_sub(&live, 1); free(p); }"))
+(define-host-type box (c "int *") (release (c "drop")))
+(define-host (new-box (n int)) box (c "int *p = malloc(sizeof *p); *p = n; atomic_fetch_add(&live, 1); return p;"))
+(define-host (unbox (b box)) int (c "*b"))
+(define-host (live) int (c "atomic_load(&live)"))
+(define (boxes k)
+  (let loop ((i 0) (kept '()))
+    (if (< i 2000)
+        (loop (+ i 1) (let ((b (new-box i))) (cond ((= 0 (remainder i 100)) (cons b kept)) ((= 1 (remainder i 3)) (host-release! b) kept) (else kept))))
+        (map unbox kept))))
+(check (every (lambda (l) (equal? l (reverse (map (lambda (i) (* i 100)) (iota 20))))) (parallel-map boxes (iota 20))) #t)
+(let loop ((n 0)) (if (and (> (live) 50) (< n 2000)) (begin (times 50 (lambda (i) (make-vector 10000 0))) (loop (+ n 1)))))
+(check (<= (live) 50) #t)
+
+;; The same value released by two threads: only one does it.
+(define (race) (let ((b (new-box 1))) (thread-join (spawn (lambda () (host-release! b)))) (host-release! b) (host-released? b)))
+(check (parallel-map (lambda (i) (race)) (iota 100)) (map (lambda (i) #t) (iota 100)))
+
+(set! stop #t)
+(for-each thread-join garbage)
+
+;; All threads waiting inside of callbacks, for one that is not.
+(define-host (call (f (function () int))) int (c "f()"))
+(define gate (new-channel))
+(define waiting (map (lambda (i) (spawn (lambda () (call (lambda () (channel-receive! gate)))))) (iota 100)))
+(for-each (lambda (i) (channel-send! gate i)) (iota 100))
+(check (fold-left + 0 (map thread-join waiting)) 4950)
+
+(finish)

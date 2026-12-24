@@ -34,9 +34,10 @@
 ** remember the level they were captured at. To go to a continuation of an
 ** outer level we must abandon the host functions in between: that is an *escape*.
 **
-** When a thread has to wait inside a callback, the processor runs others
-** meanwhile, on top of the same C stack. As we cannot leave that stack, only this
-** processor can continue the thread, once its host call is again the last one.
+** When a thread has to wait inside a callback, its host call is *parked*: the
+** processor leaves the C stack as it is, and runs other threads on another one.
+** Only this processor can continue the thread, as C code may rely on being always
+** run by the same OS thread.
 */
 struct host_call {
     struct host_call *previous;             /* the calls below on the C stack */
@@ -50,10 +51,11 @@ struct host_call {
     word *passed;                           /* arguments of the callback: roots */
     const int *passed_count;
     word escape, escape_value;              /* escape: a continuation to go to, or 0 */
-    int waiting;                            /* the callback waits, and other threads run */
-    int ready;                              /* it can go on */
-    word thread;                            /* the thread waiting */
     struct processor *processor;
+    word thread;                            /* while it waits: the thread */
+    struct c_stack *stack;                  /* where to go to continue it */
+    struct host_call *next_parked, **parked_at;
+    struct host_call *next_ready;
     jmp_buf back;                           /* where to go to abandon the host function */
 };
 
@@ -61,7 +63,7 @@ struct host_call {
 #define HOST_CALLS_BACK  2
 
 /* The level of the code that is running. */
-#define CURRENT_LEVEL  (vm.host && !vm.host->waiting ? vm.host->level : 0)
+#define CURRENT_LEVEL  (vm.host ? vm.host->level : 0)
 
 void  host_begin(struct host_call *h, const char *procedure, word *value, int count, int flags);
 word  host_end(struct host_call *h, word result);
@@ -153,6 +155,8 @@ word  host_take_string(const void *bytes, size_t length, int owned);    /* if ow
 /* ---- For the runtime ------------------------------------------------------------------- */
 
 DECLARE(rt_continue);
+word  host_wait(void);                      /* park the last host call; returns when its thread can go on: that thread */
+void  host_continue(struct host_call *h);   /* go to its C stack; returns when somebody needs this one */
 void  host_visit_roots(void (*visit)(word *));
 void  host_values_survive(word (*survivor)(word));    /* at the end of a collection */
 void  host_release_values(void);                      /* after it */

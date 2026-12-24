@@ -82,7 +82,8 @@
 (define (line-directive code)            ; so that the C compiler's messages refer to the program
   (if (host-code-line code)
       (string-append "#line " (number->string (host-code-line code)) " " (c-string-literal (host-code-file code)) "\n")
-      ""))
+      generated-line))
+(define generated-line "#line 1 \"generated code\"\n")
 
 ;; The name of a parameter in C: foo-bar is foo_bar.
 (define c-keywords
@@ -153,15 +154,16 @@
   (string-append "HOST_FUNCTION " (neutral-result f) " " (c-function-name (c-of f)) "("
                  (or-void (map (lambda (p) (string-append (car p) (cdr p))) (neutral-parameters f))) ")"))
 
-;; The text of the program as the body of a function.
+;; The text of the program as the body of a function. A name is a function to call,
+;; unless it is that of a parameter.
 (define (emit-body code result arguments constant?)
-  (let* ((text (host-code-text code)) (kind (if constant? 'expression (c-text-kind text)))
+  (let* ((text (host-code-text code)) (kind (if (or constant? (member text arguments)) 'expression (c-text-kind text)))
          (expression (if (eq? kind 'name) (string-append text "(" (commas arguments) ")") text)))
     (emit "{\n" (line-directive code)
           (cond ((eq? kind 'statements) text)
                 ((eq? result 'void) (string-append expression ";"))
                 (else (string-append "return " expression ";")))
-          "\n}\n")))
+          "\n" generated-line "}\n")))
 
 (define (emit-host-function f)
   (let* ((c (c-of f)) (name (c-function-name c)) (params (host-function-params f)) (result (host-function-result f))
@@ -171,7 +173,8 @@
                                   (let ((c (parameter-c (car p))))
                                     (if (memq (type-base (cdr p)) '(bytes buffer)) (list c (string-append c "_length")) (list c))))
                                 params))
-         (outputs (map (lambda (r) (parameter-c (car r))) results)))
+         (outputs (map (lambda (r) (parameter-c (car r))) results))
+         (direct? (not (c-function-segment c))))
     (define (emit-text)
       (emit-body (host-function-body f) (if (pair? results) 'void result) (append arguments outputs)
                  (memq 'constant (host-function-flags f))))
@@ -188,12 +191,16 @@
                              (map (lambda (r o) (string-append (c-type (cadr r)) " *" o)) results outputs)))
             ")\n")
       (emit-text)
-      ;; Copies of strings are on the C stack: they must not end up in a segment, by inlining.
-      (if (any (lambda (p) (eq? (type-base (cdr p)) 'string)) params) (emit "__attribute__((noinline)) "))
+      ;; In a direct call, copies of strings are made here, on the C stack: this must not be inlined
+      ;; into a segment. In others they are made by call_f, as the result may be a part of them.
+      (if (and direct? (any (lambda (p) (eq? (type-base (cdr p)) 'string)) params)) (emit "__attribute__((noinline)) "))
       (emit (neutral-prototype f) "\n{\n")
       (for-each (lambda (p)
                   (if (eq? (type-base (cdr p)) 'string)
-                      (let ((c (parameter-c (car p)))) (emit "    HOST_STRING(" c ", " c "_at, " c "_length);\n"))))
+                      (let ((c (parameter-c (car p))))
+                        (if direct?
+                            (emit "    HOST_STRING(" c ", " c "_at, " c "_length);\n")
+                            (emit "    const char *" c " = " c "_at;\n")))))
                 params)
       (for-each (lambda (r o) (emit "    " (c-type (cadr r)) " " o " = 0;\n")) results outputs)
       (let ((call (string-append body "("
@@ -314,7 +321,7 @@
                      functions)
                 (emit "#include \"word.h\"\n"))
             (for-each (lambda (d) (emit (line-directive d) (host-code-text d) "\n")) (reverse host-declarations))
-            (emit "#line 1 \"generated code\"\n")
+            (emit generated-line)
             (for-each (lambda (e) (emit (export-prototype e) ";\n")) (reverse host-exports))
             (for-each (lambda (t)
                         (if (host-type-release t)
@@ -325,7 +332,7 @@
                       types)
             (for-each emit-export (reverse host-exports))
             (for-each emit-host-function functions)
-            (emit "#endif\n#line 1 \"generated code\"\n\n")))))))
+            (emit "#endif\n\n")))))))
 
 ;; For bin/tower: what to give to the C compiler and linker.
 (define (link-comment)
@@ -493,10 +500,14 @@
     (let ((arguments
            (append-map (lambda (l) l) (map
             (lambda (i type)
-              (cond ((and guarded? (bytes? type))
-                     (emit "    struct host_pin " ((numbered "pin") i) " = host_pin(" (value i) ");\n")
-                     (list (string-append ((numbered "pin") i) ".at") (string-append ((numbered "pin") i) ".length")))
-                    ((bytes? type) (convert-c type (value i)))
+              (cond ((bytes? type)
+                     (let* ((pin ((numbered "pin") i))
+                            (place (if guarded? (list (string-append pin ".at") (string-append pin ".length")) (convert-c type (value i)))))
+                       (if guarded? (emit "    struct host_pin " pin " = host_pin(" (value i) ");\n"))
+                       (cond ((eq? (type-base type) 'string)
+                              (emit "    HOST_STRING(" ((numbered "s") i) ", " (commas place) ");\n")
+                              (list ((numbered "s") i) (cadr place)))
+                             (else place))))
                     (else
                      (emit "    " (if (type-is? (type-base type) 'function) "bool" (neutral-type type)) " " ((numbered "a") i) " = "
                            (car (convert-c type (value i))) ";\n")
