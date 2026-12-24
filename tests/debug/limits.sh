@@ -1,5 +1,5 @@
 #!/bin/sh
-# Memory may end at any moment, also while an earlier error still holds much of it: so try many limits. Each result
+# Memory may end at any moment, also while an earlier error still holds much of it: so try several limits. Each result
 # must be right or an error; the program must go on (status 0), and stay within the limit but for its own 40 MB.
 #
 #     limits.sh [compiler]
@@ -26,9 +26,8 @@ try() {   # megabytes; the rest is for env
               exit bad || status || !errors || !peak || peak > most }' "$tmp" ||
         { echo "limits: FAILED at $limit MB $*, status $status"; failures=1; }
 }
-for limit in 200 250 300 350 400 450 500 550 600 650 700 750 800; do
-    try $limit
-    try $((limit + 25)) TOWER_CORES=1
-done
+# Places where an earlier collector failed, each in one of its ways (docs/RUNTIME.md says what the limit means).
+for limit in 100 200 280 400 560 680; do try $limit; done
+for limit in 220 340 620; do try $limit TOWER_CORES=1; done
 [ $failures = 0 ] && echo "limits: ok"
 exit $failures
