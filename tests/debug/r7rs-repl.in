@@ -1,0 +1,78 @@
+(+ 1/2 1/3)
+(define (sum l) (if (null? l) 0 (+ (car l) (sum (cdr l)))))
+(sum '(1 2 1/2))
+(define-syntax swap! (syntax-rules () ((_ a b) (let ((t a)) (set! a b) (set! b t)))))
+(define t 1) (define u "é")
+(swap! t u)
+(list t u #u8(1 2))
+,m (swap! t u)
+,s sum
+,d sum
+(define-record-type point (make-point x y) point? (x px) (y py))
+(make-point 1 "a")
+(values 1 "two")
+(define-values (q r) (floor/ 17 5))
+(list q r)
+(define c (list 1 2)) (set-cdr! (cdr c) c) c
+(make-vector 1000 #\a)
+(sum '(1 2 "x" 4))
+,b
+,f 2
+(length l)
+(swap! t u)
+(let ((t l)) (list 'at 'level t u))
+,q
+(* 2 (error "need a number" "here" 'x))
+,return 21
+(+ 1 (raise-continuable 'c))
+,return 41
+(raise (list 1 "2"))
+,q
+(dynamic-wind (lambda () (display "in ")) (lambda () (car '())) (lambda () (display "out ")))
+,q
+(guard (e (#t (list 'caught (error-object-message e)))) (error "inside"))
+(with-exception-handler (lambda (e) 'returns) (lambda () (raise 'x)))
+,q
+(define-syntax bad (syntax-rules () ((_ a) (if a))))
+(bad 1)
+,q
+(eval '(if) (interaction-environment))
+,q
+(eval '(define from-eval 42) (interaction-environment))
+from-eval
+(import (prefix (stack) stack:))
+(begin (stack:push! 1) (stack:push! "2")) (stack:items)
+(define-library (my library) (export twice) (import (scheme base)) (begin (define (twice x) (* 2 x))))
+(import (rename (my library) (twice two-times)))
+(two-times 21)
+(import (no such library))
+,q
+undefined-thing
+,q
+,load "no-such-file.scm"
+,q
+,compile
+(sum '(1 2 3))
+(define (sum l) 'new)
+(sum '(1 2 3))
+(define (weigh x l) (+ (* 2 (car l)) (string-length x)))
+(define (shadow x l) (+ (+ 1 (weigh x l)) (+ x (weigh "a" '()))))
+(shadow 7 '(5))
+,f 1
+x
+,q
+(define (product l) (if (null? l) 1 (* (car l) (product (cdr l)))))
+,trace product string-append
+(product '(2 1/2))
+(string-append "a" "é")
+,untrace
+,break product
+(product '(3 4))
+l
+,step
+,b
+,unbreak product
+,go
+(char-upcase (read-char))ß(read)
+(typed data)
+(exit 3)
