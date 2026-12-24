@@ -8,6 +8,8 @@
 
 (include "../lib/all.scm")
 (include "../lib/eval.scm")
+(include "../lib/exact.scm")
+(exact-library)                         ; programs that we run may use exact numbers
 (hide-program)                          ; what follows
 (include "prims.scm")
 (include "expand.scm")
@@ -20,6 +22,7 @@
 (include "image.scm")
 (include "backend-c.scm")
 (include "host-c.scm")
+(include "exact.scm")
 (include "compile.scm")
 (include "run.scm")
 (include "repl.scm")

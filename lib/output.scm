@@ -183,7 +183,8 @@
          (%put-string (if (< depth 1000000) (procedure->string x) "#<procedure>") port))
         ((void? x) (%put-string "#<void>" port))
         ((eof-object? x) (%put-string "#<eof>" port))
-        (else (%put-string "#<unknown>" port))))
+        (else (%put-string (or (%other->string x) "#<unknown>") port))))
+(define (%other->string x) #f)          ; for exact numbers: see lib/exact.scm
 
 ;; The digits, by recursion. We work on negative numbers, as the absolute value
 ;; of the smallest fixnum is not a fixnum.

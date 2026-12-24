@@ -5,6 +5,8 @@
 
 (include "../lib/all.scm")
 (include "../lib/eval.scm")
+(include "../lib/exact.scm")
+(exact-library)
 (include "../lib/r7rs/all.scm")
 (hide-program)                          ; what follows; programs that we run use the above
 (include "prims.scm")
@@ -18,6 +20,7 @@
 (include "backend-c.scm")
 (include "host-c.scm")
 (include "ir-check.scm")
+(include "exact.scm")
 (include "compile.scm")
 (include "run.scm")
 (include "profile.scm")

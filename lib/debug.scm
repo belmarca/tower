@@ -173,8 +173,11 @@
          (if (symbol-bound? x) (begin (write-string "its value: ") (describe (symbol-value x)))))
         (else
          (print (cond ((fixnum? x) "fixnum ") ((flonum? x) "flonum ") ((char? x) "character ") ((boolean? x) "boolean ")
-                      (else "constant "))
+                      (else (%kind-of-other x)))
                 (%brief x 100)))))
+
+;; For exact numbers: see lib/exact.scm.
+(define (%kind-of-other x) "constant ")
 
 ;;; ---------------------------------------------------------------- Pretty printing
 

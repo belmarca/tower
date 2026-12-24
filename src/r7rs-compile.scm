@@ -49,7 +49,7 @@
 ;; literals, the program with its own libraries; and names needed at run time.
 (define (expand-r7rs-file path f)
   (define (library-file name) (expand-file (string-append library-directory "r7rs/" name) #t))
-  (let* ((core (expand-library)) (r7rs (library-file "all.scm"))
+  (let* ((core (expand-library 'library)) (r7rs (library-file "all.scm"))
          (library (append (separate-names core r7rs) r7rs))
          (main (new-module "main:" #f)))
     (set! library-root (directory-of path))

@@ -15,7 +15,7 @@
 ;; Library files a program may include explicitly, so that it can also run on a
 ;; system that does not load the library by itself. For us, they are no news.
 (define (library-file? path)
-  (and (member (file-name-of path) '("all.scm" "eval.scm"))
+  (and (member (file-name-of path) '("all.scm" "eval.scm" "exact.scm"))
        (string-suffix? "lib/" (directory-of path))))
 
 ;; The core forms of all top-level forms in the file.
@@ -30,6 +30,7 @@
       (set! source-file (if library? (string-append "lib/" (file-name-of path)) path))
       (let ((form (read-with-positions port
                     (lambda (pair line) (set! source-lines (cons (cons pair line) source-lines))))))
+        (if (and (equal? form '(exact-numbers)) (not library?)) (exact-numbers)) ; so we read them, from here on
         (if (eof-object? form)
             (begin (close-input-port port)
                    (set! source-file previous)
@@ -88,7 +89,11 @@
 ;; from there on, or #f.
 (define (hidden-part items) (member '(call (global hide-program)) items))
 
-(define (expand-library)
+;; numbers: exact, library, or #f; see `numbers-wanted'
+(define (expand-library numbers)
+  (set! %exact-syntax? #f)
+  (let ((library (expand-core-library))) (if numbers (add-exact-numbers library) library)))
+(define (expand-core-library)
   (append (expand-file (string-append library-directory "all.scm") #t)
           (expand-file (string-append library-directory "eval.scm") #t)
           (expand-file (string-append library-directory "wrappers.scm") #t)
@@ -106,14 +111,25 @@
   (map (lambda (n) (cons n n)) (filter (lambda (n) (global-procedure? (global-info n))) names)))
 
 (define (compile-file path)              ; returns the IR
-  (let* ((library (expand-library))
-         (program (expand-file path #f))
+  (let* ((numbers (numbers-wanted path))
+         (library (expand-library numbers))
+         (program (expand-program-file path numbers library))
          (hidden (hidden-part program))
          (public (if hidden (defined-names (list-head program (- (length program) (length hidden)))) '()))
          (export? (exports-library? program))
          (program (if hidden (rename-globals program (defined-names hidden) "program:") program))
          (library (separate-names library program)))
     (compile-items library program (append public (if export? (defined-names library) '())))))
+
+;; The program, using the numbers it wants.
+(define (expand-program-file path numbers library)
+  (let ((program (expand-file path #f)))
+    (check-numbers program numbers)
+    (if (eq? numbers 'exact)
+        (let ((names (make-table)))
+          (for-each (lambda (n) (table-set! names n #t)) (defined-names library))
+          (use-exact-numbers program (lambda (n) (table-ref names n #f)) #t))
+        program)))
 
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
@@ -132,7 +148,7 @@
 ;; The IR of definitions to be loaded into this running system, which has the
 ;; library already. Its procedures can still be inlined in ours; after that they
 ;; are global variables like any other.
-(define (compile-definitions program) (compile-module (expand-library) program))
+(define (compile-definitions program) (compile-module (expand-library 'library) program))
 (define (compile-module library program)
   (reset-globals! library)
   (let ((items (list-tail-from-end (optimize library program '()) (length program))))

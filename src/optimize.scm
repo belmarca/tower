@@ -31,7 +31,7 @@
 (define (small-constant? x)
   (and (constant? x)
        (let ((d (cadr x)))
-         (not (or (pair? d) (string? d) (vector? d))))))
+         (not (or (pair? d) (string? d) (vector? d) (bignum? d) (ratio? d))))))
 
 ;; ---- Walking ---------------------------------------------------------------------------
 
