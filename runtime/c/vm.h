@@ -147,11 +147,8 @@ typedef CONVENTION word (*segment)(REGISTERS);
 
 /* ---- Frames --------------------------------------------------------------- */
 
-/* gcc must not know how x was computed: else it may keep what it was computed from in a register, too. */
-#define ONLY(x)          __asm__("" : "+r"(x))
-
 /* A frame: the address to return to at sp[0], then n saved words. */
-#define FRAME(n, back)   ({ sp -= (n) + 1; ONLY(sp); CHECK_SPACE(); sp[0] = CODE(back); })
+#define FRAME(n, back)   (sp -= (n) + 1, CHECK_SPACE(), sp[0] = CODE(back))
 #define SAVED(i)         (sp[i])                         /* i from 1 */
 #define POP_FRAME(n)     (sp += (n) + 1)
 
@@ -255,13 +252,15 @@ DECLARE(rt_collect_rest);
 /*
 ** Call (%trap op a b). `where` says in which procedure we are (its closure or
 ** description): rt_trap, in control.c, first pushes a frame with it, so that it shows
-** up in backtraces. There are many of these, so all they do is one jump.
+** up in backtraces. There are many of these, so all they do is one jump. The room for
+** the frame is taken here: if the value of sp were one that the usual path needs too, gcc
+** would compute it before the test, and then need a register more.
 */
 DECLARE(rt_trap);
 DECLARE(f_trap);                /* %trap, in lib/errors.scm */
 DECLARE(rt_after_trap);
 
-#define TRAP(where, op, a, b)  GOTO rt_trap(sp, hp, where, op, a, b)
+#define TRAP(where, op, a, b)  GOTO rt_trap(sp - 2, hp, where, op, a, b)
 
 /*
 ** A tail call leaves no trace of the procedure that made it. The evaluator (lib/eval.scm)
