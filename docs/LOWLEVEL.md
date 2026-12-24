@@ -192,7 +192,7 @@ The machine of `examples/vm.scm`, on the Collatz sequences up to 300000 (process
 | the same machine as a `switch` in C, written by hand | 3.1 |
 | `bench/bytecode.scm`: a similar machine in the ordinary language, with vectors and all checks | 4.0 |
 
-That it is faster than the C version is luck with GCC's choices and not a merit; we did not look for the reason.
+GCC makes one jump table of each of the first two. Why the first is faster we did not find out; take it as "no slower".
 
 ## What is missing
 
