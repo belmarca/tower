@@ -21,7 +21,7 @@
 ;;   (prim op a ...)  a test not yet made: only `if' sees these
 
 (define-record known datum id parts lines used? from)
-(define-record obj kind id fields site mark)
+(define-record obj kind id fields site mark changed?)
 (define-record clo code env id global name mark)
 
 ;; A place in the program that makes objects. Decisions are made for all of them; but
@@ -316,7 +316,7 @@
   (define ok? #t)
   (define (copy v)
     (cond ((and (obj? v) (eq? (obj-kind v) 'pair) (pair? (contents v)))
-           (make-obj 'pair (spec-id!) (map copy (contents v)) site 0))
+           (make-obj 'pair (spec-id!) (map copy (contents v)) site 0 #f))
           ((or (known? v) (pair? v) (and (clo? v) (or (clo-global v) (every (lambda (x) (known? x)) (captured v))))) v)
           (else (set! ok? #f) v)))
   (table-set! global-symbols name nothing)         ; in case it refers to itself
@@ -333,8 +333,12 @@
 
 ;; ---- Objects --------------------------------------------------------------------------------------
 
-(define (contents o) (let ((e (assq o spec-state))) (if e (cdr e) (obj-fields o))))
-(define (set-contents! o x) (set! spec-state (cons (cons o x) spec-state)))
+(define (contents o)
+  (let ((e (and (obj-changed? o) (assq o spec-state)))) (if e (cdr e) (obj-fields o))))
+(define (set-contents! o x)
+  (set-obj-changed?! o #t)
+  (set! spec-state (cons (cons o x) spec-state)))
+(define (static? o) (and (site-global (obj-site o)) (not (obj-changed? o))))     ; part of a global variable, and like a constant
 
 (define (shared? o ctx)
   (or (< (obj-id o) (ctx-shared ctx)) (< (obj-id o) spec-frozen-before) (memq o spec-frozen)
@@ -364,7 +368,7 @@
                 s))))
 
 (define (allocate kind fields site ctx)
-  (let* ((site (site-at site (ctx-node ctx))) (o (make-obj kind (spec-id!) fields site 0)))
+  (let* ((site (site-at site (ctx-node ctx))) (o (make-obj kind (spec-id!) fields site 0 #f)))
     (cond ((not (site-real? site)) o)
           (else
            (let ((v (spec-emit! kind (allocation kind (map (lambda (f) (materialize f ctx)) fields)))))
@@ -526,6 +530,7 @@
                 (set-clo-mark! v (walk-mark!))
                 (token! 6) (token! (code-id (clo-code v)))
                 (for-each (lambda (x) (walk! (value-of x (clo-env v)) ctx)) (code-frees (clo-code v))))))
+        ((and (obj? v) (static? v)) (token! 3) (token! (obj-id v)))
         ((obj? v)
          (let ((c (contents v)))
            (cond ((and (var? c) (not (eq? (obj-kind v) 'variable))) (set! walk-real (cons v walk-real)) (walk-variable! c))
@@ -616,7 +621,7 @@
                             (set-clo-env! f (map (lambda (y) (cons y (replace (value-of y (clo-env x))))) (code-frees (clo-code x))))
                             f))))
                   ((obj? x)
-                   (if (not (assq x done))
+                   (if (not (or (static? x) (assq x done)))
                        (begin
                          (set! done (cons (cons x x) done))
                          (let* ((c (contents x)) (d (if (var? c) (replace c) (map replace c))))
@@ -921,7 +926,10 @@
                (let ((v (constant (cadr folded)))) (table-set! known-names (car data) v) v)))
           (else
            (if (eq? op 'byte-ref) (index! (cadr args)))
-           (let ((v (constant (cadr folded)))) (set-known-from! v args) v)))))
+           (let ((v (constant (cadr folded))))
+             ;; If v is small enough for an index, so are the args. (Not so after a remainder.)
+             (if (memq op '(+ - * quotient shift-left shift-right)) (set-known-from! v args))
+             v)))))
 
 ;; ---- Calls --------------------------------------------------------------------------------------------------------
 
@@ -1174,7 +1182,7 @@
 ;;   lost     what was known then is not known now                  found    the other way around, a number
 (define (differences v f args)
   (let ((then (version-state v)) (found '()))
-    (define (contents-then o) (let ((e (assq o then))) (if e (cdr e) (obj-fields o))))
+    (define (contents-then o) (let ((e (and (obj-changed? o) (assq o then)))) (if e (cdr e) (obj-fields o))))
     (define (add! kind path) (set! found (cons (cons kind (reverse path)) found)))
     ;; Where a number was: other things in that place shall stay known. (It may be a place in
     ;; a list that a procedure walks along, and then it is a place of all elements.)
@@ -1201,6 +1209,7 @@
                       (set-clo-mark! a (walk-mark!))
                       (for-each (lambda (x) (compare (value-of x (clo-env a)) (value-of x (clo-env b)) (cons x path)))
                                 (code-frees (clo-code a))))))
+              ((and (obj? a) (obj? b) (static? a) (static? b)) (if (not (eq? a b)) (add! 'shape path)))
               ((and (obj? a) (obj? b) (eq? (obj-kind a) (obj-kind b)))
                (let ((x (contents-then a)) (y (contents b)))
                  (cond ((> (obj-mark a) walk-serial) #f)
