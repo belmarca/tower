@@ -166,6 +166,14 @@
         (wrap* w "BOTH_FIXNUMS($1, $2)" "(word)UNFIX($1) * $2")
         (%fx= t #f "$1 == $2") (%fx< t #f "(sword)$1 < (sword)$2") (%fx> t #f "(sword)$1 > (sword)$2")
         (%fx<= t #f "(sword)$1 <= (sword)$2") (%fx>= t #f "(sword)$1 >= (sword)$2")
+        (bignum? t #f "IS_BIGNUM($1)") (ratio? t #f "IS_RATIO($1)")
+        (%numerator w #f "OBJECT_FIELD($1, 1)") (%denominator w #f "OBJECT_FIELD($1, 2)")
+        (%digit-count w #f "FIX(COUNT_OF($1))") (%negative-bignum? t #f "KIND_OF($1) == KIND_NEGATIVE")
+        (%digit-ref w #f "ELEMENT_AT($1, $2)") (%digit-set! n #f "ELEMENT_AT($1, $2) = $3")
+        (%low-digit w #f "LOW_DIGIT($1, $2, $3, $4, $5, $6)") (%high-digit w #f "HIGH_DIGIT($1, $2, $3, $4, $5, $6)")
+        (%sum-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_ADD_OVERFLOWS($1, $2, &(word){0})")
+        (%difference-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_SUB_OVERFLOWS($1, $2, &(word){0})")
+        (%product-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_MUL_OVERFLOWS($1, $2, &(word){0})")
         (%fl+ d #f "#1 + #2") (%fl- d #f "#1 - #2") (%fl* d #f "#1 * #2") (%fl/ d #f "#1 / #2")
         (%fl= t #f "#1 == #2") (%fl< t #f "#1 < #2") (%fl> t #f "#1 > #2")
         (%fl<= t #f "#1 <= #2") (%fl>= t #f "#1 >= #2")
@@ -311,6 +319,7 @@
           ((vector) (object "KIND_VECTOR" (map atom-c args)))
           ((%record) (object "KIND_RECORD" (map atom-c args)))
           ((cell) (object "KIND_CELL" (map atom-c args)))
+          ((%ratio) (object "KIND_RATIO" (map atom-c args)))
           ((closure) (object "KIND_CLOSURE"
                              (cons (string-append "CODE(" (procedure-name (car args)) "_checked)")
                                    (map atom-c (cdr args)))))
@@ -428,7 +437,7 @@
         (else (+ (boxes (cdr s))
                  (case (car s)
                    ((cons cell) 2)
-                   ((closure vector %record) (length s))
+                   ((closure vector %record %ratio) (length s))
                    (else (if (op-flag? (car s) 'alloc) (result) 0)))))))
 
 ;; A flonum held as a C double becomes a word again where it is stored or
