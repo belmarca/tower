@@ -396,7 +396,9 @@
                 (if (and (primitive name) (not (table-ref user-globals name #f)))
                     (print "note: " name " is a primitive; only its use as a value is seen, not (" name " ...)"))
                 (if (and (not open-calls?) (or (and d (caddr d)) (module-of name)))
-                    (print "note: " (%without-prefix name) " is compiled; calls from procedures compiled with it are not seen"))))
+                    (print "note: " (%without-prefix name) " is compiled; calls from procedures compiled with it are not seen"))
+                (if (and (pair? loaded-units) (not (or (primitive name) (table-ref user-globals name #f) (module-of name))))
+                    (print "note: " name " is a procedure of the library; calls from modules are seen only by tower debug -t " name " FILE"))))
             names))
 
 ;; Host code (see host.scm) is always compiled. To the evaluator, a call of a host

@@ -288,10 +288,11 @@
   (let ((source (if (lambda-form? x) (list-ref x 5) source))) (for-each-core (lambda (x) (check-calls x source)) x)))
 
 ;; Calls of the library's procedures go straight to them, unless this code assigns the variable, or in
-;; the debugger. (Not so those of other modules, which can be loaded again: there we look at the variable.)
+;; the debugger and the REPL, whose users may want to trace them. (Not so those of other modules, which can
+;; be loaded again: there we look at the variable.)
 (define (lower-module library items)
   (for-each (lambda (i) (check-calls i #f)) items)
-  (if (not open-calls?)
+  (if (not (or open-calls? interactive?))
       (for-each (lambda (n) (let ((g (global-info n))) (if (global-procedure? g) (set-global-linked?! g #t)))) library-procedures))
   ;; Except for %trap, which every target provides: `lower-call' knows that it does not return.
   (for-each (lambda (n) (if (not (eq? n '%trap)) (set-global-defs! (global-info n) 0))) (defined-names library))
