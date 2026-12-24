@@ -88,29 +88,6 @@ SEGMENT(rt_string_copyX)
     RETURN(VOID);
 }
 
-/* (string=? a b) */
-SEGMENT(rt_stringeqP)
-{
-    if (!IS_STRING(a1) || !IS_STRING(a2)) FAIL("string=?", a1, a2);
-    RETURN(BOOL(HEADER_OF(a1) == HEADER_OF(a2)
-                && memcmp(STRING_BYTES(a1), STRING_BYTES(a2), STRING_LENGTH(a1)) == 0));
-}
-
-/* h = h * 33 + byte, wrapped to 61 bits as a signed number, then made positive. */
-static word hash_bytes(const unsigned char *s, size_t n)
-{
-    word h = FIX(5381);
-    for (size_t i = 0; i < n; i++) h = h * 33 + FIX(s[i]);
-    return h & FIX(FIX_MAX);
-}
-
-/* (string-hash s) */
-SEGMENT(rt_string_hash)
-{
-    if (!IS_STRING(a1)) FAIL("string-hash", a1, FALSE);
-    RETURN(hash_bytes(STRING_BYTES(a1), STRING_LENGTH(a1)));
-}
-
 
 /* ---- Symbols ----------------------------------------------------------------------------- */
 
@@ -319,8 +296,6 @@ CHECKED(rt_make_vector, 2)
 CHECKED(rt_make_string, 2)
 CHECKED(rt_make_record, 2)
 CHECKED(rt_string_copyX, 5)
-CHECKED(rt_stringeqP, 2)
-CHECKED(rt_string_hash, 1)
 CHECKED(rt_string_gtsymbol, 1)
 CHECKED(rt_make_symbol, 1)
 CHECKED(rt_read, 4)
