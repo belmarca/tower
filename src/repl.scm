@@ -14,6 +14,8 @@
   ,s name             source of a procedure
   ,m expression       expand the macro call at its head, once
   ,time expression    how long does it take?
+  ,in name            go on in another language, defined with define-language;
+                      ,out ends that
   ,load \"file\"        evaluate a file
   ,compile            turn all procedures defined so far into machine code
   ,ir name            what the compiler makes of a procedure defined here:
@@ -34,6 +36,8 @@
 ;; frames: of the program that was interrupted; resume: returns a value to it
 (define (repl-level level frames resume)
   (define selected #f)
+  (define language #f)                   ; its name, after ,in name
+  (define run #f)                        ; ... and a procedure from texts to values
   (define (select! n)
     (if (and (fixnum? n) (<= 0 n) (< n (length frames)))
         (begin (set! selected (list-ref frames n)) (%show-frame n selected stdout))
@@ -52,6 +56,10 @@
                 (show v)
                 (print "(" (quotient ns 1000) " microseconds)")))
       ((load) (load-file (argument)))
+      ((in) (let ((name (argument)))
+              (read-line stdin)
+              (set! run (evaluate (list name) '()))
+              (set! language name)))
       ((compile) (compile-definitions-here!))
       ((ir) (show-ir (argument)))
       ((c) (show-c (argument)))
@@ -65,7 +73,7 @@
       (_ (show (value x)) #t)))
   (if (pair? frames) (set! selected (car frames)))
   (let loop ()
-    (write-string (if (= level 0) "> " (string-append (number->string level) "> ")))
+    (write-string (string-append (if language (symbol->string language) "") (if (= level 0) "" (number->string level)) "> "))
     (flush-output)
     (let ((go-on?
            (call/cc
@@ -73,10 +81,12 @@
               (with-handler (lambda (c) (error-level c (+ level 1) leave))
                 (lambda ()
                   (%on-signal 0 (lambda (n) #f))         ; while we read
-                  (let ((x (read-with-lines stdin)))
+                  (let ((x (if language (read-line stdin) (read-with-lines stdin))))
                     (interruptible! (+ level 1) leave)
                     (cond ((eof-object? x) #f)
                           ((equal? x ',q) #f)
+                          ((and language (string=? x ",out")) (set! language #f) #t)
+                          (language (run-text run x) #t)
                           (else (step x))))))))))
       (if go-on? (loop) #f))))
 
@@ -125,6 +135,20 @@
                       (error-level c 1 (lambda (x) (exit 70)))))
     (interruptible! 1 (lambda (x) (exit 70)))
     (run path arguments)))
+
+;; Run a program in another language, of which we have read the first line. If it ends too
+;; early for its reader, the next line belongs to it.
+(define (run-text run text)
+  (define (too-early? c)
+    (and (condition? c) (eq? (condition-kind c) 'read) (string-search (condition-message c) "end of file")))
+  (let ((value (call/cc (lambda (more)
+                          (with-handler (lambda (c) (if (too-early? c) (more run-text) (raise c)))
+                            (lambda () (run text)))))))
+    (if (not (eq? value run-text)) (show value)
+        (begin
+          (write-string "  ") (flush-output)
+          (let ((line (read-line stdin)))
+            (if (string? line) (run-text run (string-append text "\n" line)) (run text)))))))
 
 (define (show v) (if (not (void? v)) (begin (write-limited v stdout 20 200) (newline))))
 

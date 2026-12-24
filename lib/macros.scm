@@ -224,16 +224,20 @@
 ;;                            of the interpreter after partial evaluation is compiled
 ;;   (name 'data value ...)   the same for a program that is data already
 ;;   (name e value ...)       if the text is known at run time only, then it is interpreted
+;;   (name)                   a procedure that interprets texts, for the REPL: ,in name
 ;; Reader: a procedure, text -> data; read-program if there is none. Interpreter: any
-;; expression. A file whose first line is "#lang name" is a program in the language
-;; that name.scm defines.
+;; expression. With (session make) as well, (make) is the interpreter of a REPL: it can
+;; remember definitions. A file whose first line is "#lang name" is a program in the
+;; language that name.scm defines.
 (define-macro (define-language name . clauses)
   (define (clause key default)
     (let ((c (assq key clauses))) (if c (cadr c) default)))
-  (let ((read (clause 'read 'read-program)) (run (clause 'run #f)))
+  (let ((read (clause 'read 'read-program)) (run (clause 'run #f)) (session (clause 'session #f)))
     (if (not run) (error "define-language: there is no (run interpreter):" name))
-    `(define-macro (,name program . values)
-       (%language-call ,read ',read ',run program values))))
+    `(define-macro (,name . arguments)
+       (if (null? arguments)
+           '(let ((run ,(if session (list session) run))) (lambda (text) (run (,read text))))
+           (%language-call ,read ',read ',run (car arguments) (cdr arguments))))))
 
 ;;; ---------------------------------------------------------------- Case
 

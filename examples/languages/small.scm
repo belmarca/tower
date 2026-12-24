@@ -11,14 +11,21 @@
 ;;     looks through the program each time; when that is known, it costs nothing.
 ;;   - Procedures are procedures of Tower, with a fixed number of parameters.
 
-(define (run-small program) (run-forms (sort-definitions program) small-primitives))
+(define (run-small program)
+  (run-forms (sort-definitions program) small-primitives (lambda (value env) value)))
+
+;; For the REPL: what was defined stays.
+(define (small-session)
+  (let ((env small-primitives))
+    (lambda (program)
+      (run-forms (sort-definitions program) env (lambda (value new) (set! env new) value)))))
 
 ;; Definitions of procedures first: they can refer to each other, and to all variables.
 (define (sort-definitions program)
   (define (procedure? x) (match x (('define (f . _) . _) #t) (_ #f)))
   (append (filter procedure? program) (remove procedure? program)))
 
-(define (run-forms forms env)
+(define (run-forms forms env return)   ; return: gets the value and the environment
   ;; All defined names get a box, which is filled when we come to the definition.
   (let ((env (append (map (lambda (name) (binding name #t (void)))
                           (append-map (lambda (x) (match x
@@ -30,14 +37,14 @@
     (define (define! name value) (set-box-value! (cddr (assq name env)) (as-named name value)))
     (let loop ((forms forms) (value (void)))
       (match forms
-        (() value)
+        (() (return value env))
         ((('define (f . params) . body) . rest)
          (define! f (make-procedure f params body env))
          (loop rest (void)))
         ((('define x e) . rest)
          (define! x (evaluate-small e env))
          (loop rest (void)))
-        ((x) (evaluate-small x env))
+        ((x) (return (evaluate-small x env) env))
         ((x . rest) (loop rest (evaluate-small x env)))))))
 
 (define-record box value)
@@ -102,4 +109,4 @@
         (binding 'vector-ref #f vector-ref) (binding 'vector-set! #f vector-set!) (binding 'make-vector #f (lambda (n x) (make-vector n x)))
         (binding 'print #f (lambda (x) (print x)))))
 
-(define-language small (run run-small))
+(define-language small (run run-small) (session small-session))
