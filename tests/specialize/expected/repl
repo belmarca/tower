@@ -1,12 +1,23 @@
 Type ,help for help.
 > > > > 32
 > specialized in p: 19 steps, 7 versions, 0 restarts; 7 operations left
-(lambda (x) (* x (* x (* x (* x (* x 1))))))
+(define (p x) (* x (* x (* x (* x (* x 1))))))
 > compiled 2 procedures
 > 32
 > #<procedure p typed:1>
+> > > > new #<procedure>
+new #<hash-table entries: #(#f #f #f #f #f #f #f #f) index: #(-1 -1 -1 -1 -1 -1 -1 -1) used: 0 count: 0>
+new #<procedure>
+> new #<hash-table entries: #(#f #f #f #f #f #f #f #f) index: #(-1 -1 -1 -1 -1 -1 -1 -1) used: 0 count: 0>
+> (1 4 1 1)
+> compiled 7 procedures
+> (9 16 4 4)
+> note: other compiled procedures may still use the old d; ,compile again to update them
+> (seen 1)
+> compiled 7 procedures
+> ((seen 2) (seen 1) 25)
 > > > 8
-> compiled 9 procedures
+> compiled 14 procedures
 > 8
 > #f
 > > small>   small> 3628800

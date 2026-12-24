@@ -1,6 +1,6 @@
 specialized in factorial: 228 steps, 11 versions, 0 restarts; 10 operations left
 (define (run~1 x) (if (= x 0) 1 (* x (run~1 (- x 1)))))
-(lambda (x) (run~1 x))
+(define (factorial x) (run~1 x))
 specialized in f: 352 steps, 9 versions, 0 restarts; 35 operations left
   forgets (i) of loop
 (begin
@@ -39,3 +39,16 @@ specialized in f: 352 steps, 9 versions, 0 restarts; 35 operations left
                                (loop.2 i.3))))))))
       (loop i))))
 mine 6
+specialized in f: 103 steps, 9 versions, 0 restarts; 6 operations left
+(define (f x) (+ (twice 21) (+ (twice x) (small-fixnum? 5))))
+specialized in g: 14 steps, 3 versions, 0 restarts; 15 operations left
+(define (g)
+  (let* ((pair (cons 1 2)))
+    (set-pair-object-head! pair 7)
+    (cons 1
+          (cons (car pair)
+                (cons (cdr pair)
+                      (cons (cons (twice (car pair))
+                                  (cons (twice (cdr pair)) '()))
+                            '()))))))
+55 (1 7 2 (14 4))
