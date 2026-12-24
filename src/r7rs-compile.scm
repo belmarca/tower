@@ -34,20 +34,42 @@
       (warn "unbound variable:" symbol))))
 
 (define (compile-r7rs-file path)          ; returns the IR
-  (expand-r7rs-file path
+  (expand-r7rs-file path #t
     (lambda (library literals program exported)
       ;; Literals come with the library: they are there before the program starts.
       (compile-items (append library literals) (cons '(set-global! %uncaught (global r7:uncaught)) program) exported))))
 
 ;; For `tower run': we have the library already, see src/run.scm.
 (define (compile-r7rs-program path)
-  (expand-r7rs-file path
+  (expand-r7rs-file path #f
     (lambda (library literals program exported)
+      (provide-eval)
       (compile-module library (rename-globals (append literals program) '(r7:command-line) "run:")))))
+
+;; The front end has done its work for the compiler. From now on it is that of the
+;; program's `eval', which must find it as in an executable: knowing nothing of the
+;; program, making constants that are ordinary objects.
+(define (provide-eval)
+  (set! library-exports (built-in-exports))
+  (set! library-items '())
+  (set! loading '())
+  (set! library-root "")
+  (set! source-file "")
+  (set! instance "eval:")
+  (set! literal (lambda (x) (list 'quote x)))
+  (set! warn-unbound (lambda (symbol) (void)))
+  ;; We are hidden from the program (see src/r7rs-main.scm), except for these.
+  (for-each (lambda (p) (set-symbol-value! (car p) (cdr p))) evaluator))
+(define evaluator                        ; the procedures of lib/r7rs/environments.scm
+  (list (cons 'r7:eval r7:eval) (cons 'r7:load r7:load) (cons 'r7:environment r7:environment)
+        (cons 'r7:interaction-environment r7:interaction-environment)
+        (cons 'r7:null-environment r7:null-environment)
+        (cons 'r7:scheme-report-environment r7:scheme-report-environment)))
 
 ;; Give the parts of the program to f, as core language: the library, definitions of
 ;; literals, the program with its own libraries; and names needed at run time.
-(define (expand-r7rs-file path f)
+;; with-eval?: a program that uses `eval' contains lib/r7rs/eval.scm.
+(define (expand-r7rs-file path with-eval? f)
   (define (library-file name) (expand-file (string-append library-directory "r7rs/" name) #t))
   (let* ((core (expand-library)) (r7rs (library-file "all.scm"))
          (library (append (separate-names core r7rs) r7rs))
@@ -59,17 +81,16 @@
       (if (not (any (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms))
           (import! (map car r7rs-libraries) main))
       (let* ((items (expand-program forms main))
-             (evaluator (if (uses-eval? items) (library-file "eval.scm") '())))
+             (eval-items (if (and with-eval? (uses-eval? items)) (library-file "eval.scm") '())))
         (f library
            (reverse literal-items)
-           (append evaluator (reverse library-items) items)
-           (if (null? evaluator) '() (standard-globals)))))))
+           (append eval-items (reverse library-items) items)
+           (if (null? eval-items) '() (standard-globals)))))))
 
 ;; Does the program, or a library it uses, refer to a procedure of lib/r7rs/eval.scm?
 (define (uses-eval? items)
-  (define names '(r7:eval r7:environment r7:interaction-environment r7:load r7:null-environment r7:scheme-report-environment))
   (define (refers? x)
-    (core-any? (lambda (e) (and (pair? e) (eq? (car e) 'global) (memq (cadr e) names)))
+    (core-any? (lambda (e) (and (pair? e) (eq? (car e) 'global) (assq (cadr e) evaluator)))
                (if (eq? (car x) 'define) (caddr x) x)))
   (any refers? (append library-items items)))
 
