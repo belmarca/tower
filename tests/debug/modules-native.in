@@ -9,6 +9,7 @@
 (shapes#side s)
 (last (list 1 (make-square 5)))
 (define (last l) (make-square 100))
+last
 (define (shapes#area s) (list 'area (shapes#side s)))
 ,unbreak
 ,go

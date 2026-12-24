@@ -22,7 +22,8 @@ stopped at shapes.scm:7: (* n n)
 = 3
 3
 1> #<square side: 5>
-1> 1> 1> breakpoints: ()
+1> 1> #<procedure last typed:11>
+1> 1> breakpoints: ()
 1> total 13
 (side #<square side: 100>)
 = 100
