@@ -111,6 +111,9 @@ the compiled system):
 `string-hash`: h = 5381; for each byte b: h = (h * 33 + b) mod 2^61 (wrapped,
 signed) then finally `h bitwise-and (2^60 - 1)`.
 
+A call can have any number of arguments if the compiler knows the procedure;
+through a variable or `apply`, compiled programs accept 255.
+
 **Library** (level C: ordinary code in `lib/`): lists, strings, hash tables,
 output, reader, printer, errors...
 

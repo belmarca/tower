@@ -95,6 +95,16 @@
        (let loop ((i 0) (sum 0)) (if (= i 2000) sum (loop (+ i 1) (+ sum (after-call i)))))
        1999000)
 
+;; ... for 300 variables that are live in a loop, and so passed to its segment
+(define-macro (with-many-variables x inner)
+  (let ((names (map (lambda (i) (gensym "v")) (iota 300))))
+    (list 'let (map (lambda (name) (list name (list 'slow-identity x))) names)
+          (list '+ inner (cons '+ names)))))
+(define (many-live x)
+  (with-many-variables x
+    (let loop ((i 0) (sum 0)) (if (< i 1000) (loop (+ i 1) (+ sum (slow-identity i))) sum))))
+(check 'many-live-variables (many-live 2) 500100)
+
 ;; ... for the boxes of flonums with extreme exponents
 (define three (vector 0 0 0))
 (define (box-while-returning n x)

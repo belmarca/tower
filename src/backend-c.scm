@@ -353,14 +353,21 @@
   (case (car t)
     ((let) (+ (operation-cost (cadr t) (caddr t)) (segment-cost (cadddr t))))
     ((do) (+ (operation-cost #f (cadr t)) (segment-cost (caddr t))))
-    ((call) (+ 1 (length (list-ref t 5)) (boxes (cadddr t)) (boxes (list-ref t 5))))
-    ((tail) (boxes (caddr t)))
+    ((call) (+ 1 (length (list-ref t 5)) (passing (length (cadddr t))) (boxes (cadddr t)) (boxes (list-ref t 5))))
+    ((tail) (+ (passing (length (caddr t))) (boxes (caddr t))))
     ((return) (boxes (cdr t)))
-    ((goto) (+ (boxes (cddr t)) (boxes (label-info (cadr t)))))
+    ((goto) (+ (passing (+ (length (cddr t)) (length (label-info (cadr t))))) (boxes (cddr t)) (boxes (label-info (cadr t)))))
     ((if) (+ (operation-cost #f (cadr t)) (max (segment-cost (caddr t)) (segment-cost (cadddr t)))))
     ((join) (+ (segment-cost (cadddr t)) (segment-cost (list-ref t 4))))
-    ((loop) (+ (boxes (cadddr t)) (boxes (caddr t)) (boxes (label-info (cadr t))) (segment-cost (list-ref t 4))))
+    ((loop) (+ (passing (+ (length (cadddr t)) (length (label-info (cadr t)))))
+               (boxes (cadddr t)) (boxes (caddr t)) (boxes (label-info (cadr t))) (segment-cost (list-ref t 4))))
     (else 0)))
+
+;; If the segment we jump to has no space, it saves its arguments in a frame. The
+;; reserve allows for 255 of them.
+(define (passing n) (if (<= n max-arguments) 0 n))
+(define max-arguments 255)               ; MAX_ARGS in vm.h
+(define max-passed 4000)                 ; MAX_PASSED
 
 ;; There must be a test in every cycle of calls, or other threads could wait
 ;; forever. A cycle has a call that pushes a frame, which costs, or else consists
@@ -416,6 +423,7 @@
 
 (define (emit-jump f self args)          ; args: C expressions
   (let ((n (length args)))
+    (if (> n max-passed) (error "procedure too large: too many variables live at once in" this-procedure))
     (let loop ((l (if (> n register-args) (list-tail args register-args) '())) (i (+ register-args 1)))
       (if (pair? l) (begin (emit "    MORE(" i ") = " (car l) ";\n") (loop (cdr l) (+ i 1)))))
     (emit "    JUMP" (min n register-args) "(" f ", " self)
@@ -605,6 +613,7 @@
            (emit-jump (procedure-name (cadr f)) (if (pair? (cddr f)) (atom-c (caddr f)) "NOTHING") values))
           (else
            (let ((fc (atom-c f)))
+             (if (> (length args) max-arguments) (error "call with more than 255 arguments in" this-procedure))
              (emit "    if (UNLIKELY(!IS_CLOSURE(" fc "))) "
                    (trap-c (constant-c 'call) fc (string-append "FIX(" (number->string (length args)) ")")) ";\n")
              (emit "    ARGC(" (length args) ");\n")

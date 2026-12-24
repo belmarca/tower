@@ -18,7 +18,7 @@
 */
 SEGMENT(rt_retry)
 {
-    size_t n = vm.retry_count & 0xFF, words = vm.retry_count >> 8;
+    size_t n = vm.retry_count & 0xFFFF, words = vm.retry_count >> 16;
     word arguments[REGISTER_ARGS] = { a1, a2, a3 };
     FRAME(n + 3, rt_restart);
     SAVED(1) = vm.retry_segment;
@@ -58,7 +58,7 @@ SEGMENT(rt_return_again)
 
 SEGMENT(rt_retry_return)
 {
-    size_t words = vm.retry_count >> 8;
+    size_t words = vm.retry_count >> 16;
     FRAME(1, rt_return_again);
     SAVED(1) = a1;
     SAVE_REGISTERS();

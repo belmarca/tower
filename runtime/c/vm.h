@@ -37,13 +37,14 @@
 /* ---- Processors --------------------------------------------------------- */
 
 #define REGISTER_ARGS  3
-#define MAX_ARGS       255
+#define MAX_ARGS       255      /* in calls through a closure */
+#define MAX_PASSED     4000     /* to known segments: arguments and live variables. See backend-c.scm */
 
 struct processor {
     word reserve;               /* see SPACE_FOR */
     word argc;                  /* arguments passed to a procedure called through its closure */
     word dynamic;               /* dynamic state of the current thread */
-    word more[MAX_ARGS];        /* arguments 4, 5... */
+    word more[MAX_PASSED];      /* arguments 4, 5... */
     /* What to retry, for the runtime: see POLL */
     word retry_segment, retry_count;
     /* The rest belongs to the runtime (runtime.c). */
@@ -170,7 +171,7 @@ DECLARE(rt_retry_return);       /* ... or return a1 again */
     do {                                                                  \
         if (!SPACE_FOR(words)) {                                          \
             vm.retry_segment = (word)(uintptr_t)(name);                   \
-            vm.retry_count = (n) | (word)(words) << 8;                    \
+            vm.retry_count = (n) | (word)(words) << 16;                   \
             FORWARD(rt_retry);                                            \
         }                                                                 \
     } while (0)
@@ -180,7 +181,7 @@ DECLARE(rt_retry_return);       /* ... or return a1 again */
 #define POLL_RETURN(words)                                                \
     do {                                                                  \
         if (!SPACE_FOR(words)) {                                          \
-            vm.retry_count = (word)(words) << 8;                          \
+            vm.retry_count = (word)(words) << 16;                         \
             FORWARD(rt_retry_return);                                     \
         }                                                                 \
     } while (0)
