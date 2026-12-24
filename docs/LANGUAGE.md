@@ -99,7 +99,7 @@ the compiled system):
     string-copy! (dst dst-start src src-start count)    memmove semantics, bounds checked
     string=? (a b)         string-hash (s) see below
     string->symbol (s) copies s    make-symbol (s) uninterned
-    apply (f list)         call/cc (f)     continuation is a 1-argument procedure
+    apply (f x ... list)   call/cc (f)     continuation is a 1-argument procedure
     %read  (fd string start count) -> bytes read, 0 at end, negative on error
     %write (fd string start count) -> bytes written, negative on error
     %open  (path mode)     mode 0 read, 1 write/create/truncate, 2 same + executable; -> fd or negative

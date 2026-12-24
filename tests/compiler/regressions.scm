@@ -31,6 +31,11 @@
 ;; The smallest fixnum converts from a flonum.
 (check 'smallest-fixnum (flonum->fixnum -1152921504606846976.) -1152921504606846976)
 
+;; apply accepts arguments before the list, as a value too.
+(define (apply-first-class f) (list (f list 1 '(2)) (f list 1 2 3 4 5 '(6 7)) (f + '(1 2)) (f f list 1 '((2)))))
+(check 'apply (apply-first-class apply) '((1 2) (1 2 3 4 5 6 7) 3 (1 2)))
+(check 'apply-syntax (list (apply list 1 '(2)) (apply list 1 2 3 4 5 '(6 7))) '((1 2) (1 2 3 4 5 6 7)))
+
 (check 'first-class-record (record? (apply %record (list 'type 1 2 3))) #t)
 
 ;; Arithmetic mixing fixnums, flonums in the word, and boxed ones, where the

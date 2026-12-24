@@ -240,7 +240,7 @@
       char->integer integer->char string-length vector-length vector-ref vector-set! vector make-vector
       void)
 (define (u#eof-object) #!eof)
-(define (u#apply f l) (if (list? l) (apply f l) (trap 'apply f l)))
+(define (u#apply f x . l) (let ((l (apply cons* x l))) (if (list? l) (apply f l) (trap 'apply f l))))
 
 ;; ---- Dynamic state: one word, saved and restored by continuations ------------------
 (define dynamic '())

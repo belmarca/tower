@@ -1803,9 +1803,10 @@ static word run(word f, word args)
         n = 3;
         goto enter;
 
-    case OP_APPLY:                            /* fp[0]: procedure, fp[1]: list */
+    case OP_APPLY: {                          /* fp[0]: procedure, arguments, sp[-1]: list of more */
+        size_t given = sp - fp - 2;
         a = fp[0];
-        b = fp[1];
+        b = sp[-1];
         n = length(b);
         CHECK(n >= 0, a, b);
         if (stack_end - sp < n + STACK_SLACK) {
@@ -1814,9 +1815,11 @@ static word run(word f, word args)
             grow_stack(n);
             fp = stack + frame;
         }
-        fp[-1] = a;
-        for (sp = fp; b != NIL; b = CDR(b)) *sp++ = CAR(b);
+        memmove(fp - 1, fp, (given + 1) * sizeof(word));
+        for (sp = fp + given; b != NIL; b = CDR(b)) *sp++ = CAR(b);
+        n += given;
         goto enter;
+    }
     case OP_CALLCC: {                         /* fp[0]: procedure */
         size_t count = fp - 1 - stack;        /* up to our return address and saved fp */
         RESERVE(2 + count);
@@ -2231,7 +2234,7 @@ static void initialize(void)
         SYMBOL_VALUE(constants[K_PRIMITIVES + i]) = f;
 
         emit(variadic ? 0 : arity);                                          /* H_ARITY */
-        emit(variadic || kind == SPREAD ? REST_ON_STACK : REST_NONE);        /* H_REST  */
+        emit(variadic || kind == SPREAD || op == OP_APPLY ? REST_ON_STACK : REST_NONE);        /* H_REST  */
         emit(arity + 4);                                                     /* H_DEPTH */
         emit(K_PRIMITIVES + i);                                              /* H_NAME  */
         emit(-op);                                                           /* H_WHERE */
