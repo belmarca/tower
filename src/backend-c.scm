@@ -68,6 +68,7 @@
 ;; ---- Constants -------------------------------------------------------------------------
 
 (define c-image #f)
+(define c-info #f)                       ; for the descriptions of procedures, see `generate-c'
 (define symbol-names (make-table))       ; symbol -> suffix used in SYM_x and GLOBAL_x
 
 (define (symbol-c s)
@@ -104,6 +105,7 @@
 (define (word-c w)
   (match w
     (('pointer index tag) (string-append (if (= tag 1) "PAIR(" "OBJECT_AT(") (number->string index) ")"))
+    (('constant-pointer index tag) (string-append (if (= tag 1) "INFO_PAIR(" "INFO_AT(") (number->string index) ")"))
     (('code label) (string-append "CODE(" (procedure-name label) "_checked)"))
     (('raw 0 5) "FALSE")
     (('raw 0 21) "TRUE")
@@ -442,12 +444,12 @@
 (define debug-entries '())               ; rows of code_table: (name info saved)
 (define (info-with line)
   (if (not (assv line info-by-line))
-      (set! info-by-line (cons (cons line (word-c (image-object! c-image 2 (append this-description (list (image-constant! c-image line))))))
+      (set! info-by-line (cons (cons line (word-c (image-object! c-info 2 (append this-description (list (image-constant! c-info line))))))
                                info-by-line)))
   (cdr (assv line info-by-line)))
 (define (add-debug-entry! name vars line)
   (define info (if line (info-with line) this-info))
-  (set! debug-entries (cons (list name info (word-c (image-constant! c-image (map name-for-people vars)))) debug-entries)))
+  (set! debug-entries (cons (list name info (word-c (image-constant! c-info (map name-for-people vars)))) debug-entries)))
 
 (define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
 
@@ -877,11 +879,11 @@
     ((_ label params rest? nfree body info)
      (let ((name (procedure-name label)))
        (set! this-procedure name)
-       (set! this-description (map (lambda (d) (image-constant! c-image d))
+       (set! this-description (map (lambda (d) (image-constant! c-info d))
                                    (list (or (car info) 'lambda) (cadr info) (caddr info)
                                          (car (cadddr info))         ; position
                                          (and include-source? (cdr (cadddr info))))))
-       (set! this-info (word-c (image-object! c-image 2 this-description)))
+       (set! this-info (word-c (image-object! c-info 2 this-description)))
        (set! info-by-line '())
        (set! return-points '())
        (set! label-segments '())
@@ -955,6 +957,14 @@
                        (substring code from stop) "\n")
                  (loop (+ stop 1) (if (byte-is? (- stop 1) #\{) (+ depth 1) depth)))))))))
 
+(define (words-c img) (map (lambda (i) (word-c (vector-ref (image-words img) i))) (iota (image-size img))))
+(define (emit-words l)                   ; four in a line
+  (let loop ((l l) (i 0))
+    (if (pair? l)
+        (begin (if (= (remainder i 4) 0) (emit "\n    "))
+               (emit (car l) ", ")
+               (loop (cdr l) (+ i 1))))))
+
 ;; linkage: nothing for a whole program. For code that is linked to a system with the
 ;; library (runtime/c/module.c): the name of this module; or if it is a program,
 ;; the list of the names of modules it needs, in the order in which they run.
@@ -963,6 +973,8 @@
   (reset-backend!)
   (if for-module? (set! part-size 1000000000))
   (set! c-image (new-image (cadr program)))
+  ;; In a module, all refer to symbols that are found when it is loaded, and may be in the heap.
+  (set! c-info (if for-module? c-image (new-constant-image c-image)))
   (set! c-out (open-output-string))
   (procedure-name '%trap)                ; claim the names vm.h expects
   (procedure-name '%main)
@@ -981,11 +993,13 @@
           (host-prologue-c)
           "#include \"vm.h\"\n" (if (host-code-used?) "#include \"hostcall.h\"\n\n" "\n")
           "#define PAIR(i)       ((word)(uintptr_t)&data[i] + TAG_PAIR)\n"
-          "#define OBJECT_AT(i)  ((word)(uintptr_t)&data[i] + TAG_OBJECT)\n\n")
+          "#define OBJECT_AT(i)  ((word)(uintptr_t)&data[i] + TAG_OBJECT)\n"
+          (if for-module? ""
+              (string-append "#define INFO_PAIR(i)  ((word)(uintptr_t)&info[i] + TAG_PAIR)\n"
+                             "#define INFO_AT(i)    ((word)(uintptr_t)&info[i] + TAG_OBJECT)\n"))
+          "\n")
     ;; Printing constants may reveal new closures, so do that before the declarations.
-    (let ((words (let loop ((i 0) (acc '()))
-                   (if (= i (image-size c-image)) (reverse acc)
-                       (loop (+ i 1) (cons (word-c (vector-ref (image-words c-image) i)) acc))))))
+    (let ((words (words-c c-image)))
       (if for-module?
           (let loop ((l (table->list (image-symbols c-image))) (i 0))
             (if (pair? l)
@@ -1004,12 +1018,12 @@
       (emit-indented low-level-code)
       (for-each (lambda (d) (emit "extern " d ";\n")) (reverse direct-declarations))
       (emit "\n#if IN_PART(0)\n" (string-append* (map low-prototype (filter low? (cddr program)))) "\nword data[] = {")
-      (let loop ((l words) (i 0))
-        (if (pair? l)
-            (begin (if (= (remainder i 4) 0) (emit "\n    "))
-                   (emit (car l) ", ")
-                   (loop (cdr l) (+ i 1)))))
+      (emit-words words)
       (emit "\n    0};\nconst long data_size = " (length words) ";\n")
+      (when (not for-module?)
+        (emit "\nconst word info[] = {")
+        (emit-words (words-c c-info))
+        (emit "\n    0};\n"))
       (emit "\n" (if for-module? "" "const ") "word symbols[] = {\n")
       (for-each (lambda (e) (emit "    " (word-c (cdr e)) ",\n")) (table->list (image-symbols c-image)))
       (emit "    0};\nconst long symbols_size = " (table-count (image-symbols c-image)) ";\n"))

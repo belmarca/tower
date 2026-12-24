@@ -608,6 +608,8 @@ extern const long code_table_size;
 
 extern word data[];     /* static data: constants, symbols and with them the global variables */
 extern const long data_size;
+extern const word info[];       /* the descriptions of procedures: refers to nothing but static data, and nobody
+                                ** can change it, so the collector does not look at it. (A module has them in `data`.) */
 #ifdef FOR_MODULE
 extern word symbols[];     /* those of the running program, once linked */
 #else
