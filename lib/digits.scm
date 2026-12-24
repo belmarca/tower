@@ -19,7 +19,7 @@
 
 ;; For s = a + b + 0 or 1, which wraps, or a - b - 0 or 1: the digit, and what to
 ;; carry to or borrow from the next one. In both cases the sign tells.
-(define-macro (%digit s) `(%fxand ,s 1152921504606846975))
+(define-macro (%digit-of s) `(%fxand ,s 1152921504606846975))
 (define-macro (%carry s) `(%wrap- 0 (%shift-right ,s 60)))
 
 ;; (%loop (var from to) body ...): a loop over indices
@@ -64,7 +64,7 @@
     (let loop ((e 0) (carry 0))
       (if (%< e n)
           (let ((x (%digit-ref a (%+ j e))))
-            (%digit-set! r (%+ i e) (%fxor (%digit (%shift-left x s)) carry))
+            (%digit-set! r (%+ i e) (%fxor (%digit-of (%shift-left x s)) carry))
             (loop (%+ e 1) (%shift-right x down)))
           carry))))
 
@@ -75,7 +75,7 @@
     (let loop ((e 0) (x (%digit-ref a j)))
       (if (%< e n)
           (let ((next (if (%< e last) (%digit-ref a (%+ j e 1)) above)))
-            (%digit-set! r (%+ i e) (%fxor (%shift-right x s) (%digit (%shift-left next up))))
+            (%digit-set! r (%+ i e) (%fxor (%shift-right x s) (%digit-of (%shift-left next up))))
             (loop (%+ e 1) next))))))
 
 ;;; ---------------------------------------------------------------- Addition
@@ -85,7 +85,7 @@
   (let loop ((e 0) (carry carry))
     (if (%< e n)
         (let ((s (%+ (%digit-ref a (%+ j e)) (%digit-ref b (%+ k e)) carry)))
-          (%digit-set! r (%+ i e) (%digit s))
+          (%digit-set! r (%+ i e) (%digit-of s))
           (loop (%+ e 1) (%carry s)))
         carry)))
 
@@ -94,7 +94,7 @@
   (let loop ((e 0) (borrow borrow))
     (if (%< e n)
         (let ((s (%- (%- (%digit-ref a (%+ j e)) (%digit-ref b (%+ k e))) borrow)))
-          (%digit-set! r (%+ i e) (%digit s))
+          (%digit-set! r (%+ i e) (%digit-of s))
           (loop (%+ e 1) (%carry s)))
         borrow)))
 
@@ -102,13 +102,13 @@
 (define (%add-carry! r i end carry)
   (if (if (eq? carry 0) #f (%< i end))
       (let ((s (%+ (%digit-ref r i) carry)))
-        (%digit-set! r i (%digit s))
+        (%digit-set! r i (%digit-of s))
         (%add-carry! r (%+ i 1) end (%carry s)))
       carry))
 (define (%subtract-borrow! r i end borrow)
   (if (if (eq? borrow 0) #f (%< i end))
       (let ((s (%- (%digit-ref r i) borrow)))
-        (%digit-set! r i (%digit s))
+        (%digit-set! r i (%digit-of s))
         (%subtract-borrow! r (%+ i 1) end (%carry s)))
       borrow))
 
@@ -140,7 +140,7 @@
   (let loop ((e 0) (carry 0))
     (if (%< e n)
         (let* ((x (%digit-ref a (%+ j e))) (s (%- (%digit-ref r (%+ i e)) (%low-digit x m 0 0 0 carry))))
-          (%digit-set! r (%+ i e) (%digit s))
+          (%digit-set! r (%+ i e) (%digit-of s))
           (loop (%+ e 1) (%+ (%high-digit x m 0 0 0 carry) (%carry s))))
         carry)))
 
@@ -173,7 +173,21 @@
            (if square? (%square-simply! r i a j an) (%multiply-simply! r i a j an b k bn)))
           ((%< bn (if square? %square-transform-from %transform-from))
            (%multiply-with! r i a j an b k bn (%make-digits (%+ (%* 2 an) 128)) 0))
+          ((%< (%* 4 bn) an) (%multiply-in-pieces! r i a j an b k bn (%* 2 bn)))
           (else (%multiply-by-transform! r i a j an b k bn)))))
+
+;; For b much shorter than a: multiply it by `size' digits of a at a time.
+(define (%multiply-in-pieces! r i a j an b k bn size)
+  (%clear-digits! r i (%+ an bn))
+  (let ((t (%make-digits (%+ size bn))))
+    (let loop ((e 0))
+      (if (%< e an)
+          (let* ((left (%- an e)) (n (if (%< size left) size left)) (at (%+ i e)))
+            (if (%< n bn)
+                (%multiply! t 0 b k bn a (%+ j e) n)
+                (%multiply! t 0 a (%+ j e) n b k bn))
+            (%add-carry! r (%+ at bn n) (%+ i an bn) (%add-digits! r at r at t 0 (%+ bn n) 0))
+            (loop (%+ e n)))))))
 
 (define (%same-range? a j an b k bn)
   (if (eq? a b) (if (eq? j k) (eq? an bn) #f) #f))
@@ -220,18 +234,7 @@
   (cond ((%< bn (if (%same-range? a j an b k bn) %square-karatsuba-from %karatsuba-from))
          (%multiply! r i a j an b k bn))
         ((%< (%half (%+ an 1)) bn) (%multiply-karatsuba! r i a j an b k bn t ti))
-        (else
-         ;; b is much shorter: cut a in pieces of the same size.
-         (%clear-digits! r i (%+ an bn))
-         (let ((t (%make-digits (%* 2 bn))))
-           (let loop ((e 0))
-             (if (%< e an)
-                 (let* ((left (%- an e)) (n (if (%< bn left) bn left)) (at (%+ i e)))
-                   (if (%< n bn)
-                       (%multiply! t 0 b k bn a (%+ j e) n)
-                       (%multiply! t 0 a (%+ j e) n b k bn))
-                   (%add-carry! r (%+ at bn n) (%+ i an bn) (%add-digits! r at r at t 0 (%+ bn n) 0))
-                   (loop (%+ e n)))))))))
+        (else (%multiply-in-pieces! r i a j an b k bn bn))))
 
 ;; With a = a0 + a1 x, b = b0 + b1 x, where x = 2^(60 h):
 ;;
@@ -303,7 +306,7 @@
 
 ;; floor(w 2^60 / p), given floor(2^117 / p). The estimate is a little too small.
 (define (%shoup w p inverse)
-  (let* ((q (%fxor (%digit (%shift-left (%high-digit w inverse 0 0 0 0) 3))
+  (let* ((q (%fxor (%digit-of (%shift-left (%high-digit w inverse 0 0 0 0) 3))
                    (%shift-right (%low-digit w inverse 0 0 0 0) 57))))
     (let loop ((q q) (r (%- (%shift-left w 60) (%* q p))))
       (if (%< r p) q (loop (%+ q 1) (%- r p))))))
@@ -490,7 +493,7 @@
     (%loop (e 0 (%+ n more))
       (let* ((u (%digit-ref x e)) (v (%digit-ref y e)) (u (%below u pp)) (v (%below v pp))
              ;; Subtract the multiple of p that has the same low digit: 1/p is 2 - p.
-             (q (%low-digit (%low-digit u v 0 0 0 0) (%digit (%- 2 p)) 0 0 0 0))
+             (q (%low-digit (%low-digit u v 0 0 0 0) (%digit-of (%- 2 p)) 0 0 0 0))
              (t (%+ (%- (%high-digit u v 0 0 0 0) (%high-digit q p 0 0 0 0)) p)))
         (%digit-set! x e (%below t pp))))
     (%transform-back! x 0 n 0 roots p)
@@ -559,10 +562,10 @@
   (let ((q (car names)) (r (cadr names)) (high (car operands)) (low (cadr operands))
         (d (caddr operands)) (inverse (car (cdddr operands))) (part (gensym)))
     `(let* ((,part (%low-digit ,inverse ,high 0 0 ,low 0))
-            (,q (%digit (%+ (%high-digit ,inverse ,high 0 0 ,low 0) ,high 1)))
-            (,r (%digit (%- ,low (%* ,q ,d))))
-            (,q (if (%< ,part ,r) (%digit (%- ,q 1)) ,q))
-            (,r (if (%< ,part ,r) (%digit (%+ ,r ,d)) ,r)))
+            (,q (%digit-of (%+ (%high-digit ,inverse ,high 0 0 ,low 0) ,high 1)))
+            (,r (%digit-of (%- ,low (%* ,q ,d))))
+            (,q (if (%< ,part ,r) (%digit-of (%- ,q 1)) ,q))
+            (,r (if (%< ,part ,r) (%digit-of (%+ ,r ,d)) ,r)))
        (let* ((,q (if (%< ,r ,d) ,q (%+ ,q 1))) (,r (if (%< ,r ,d) ,r (%- ,r ,d))))
          ,body))))
 
@@ -571,7 +574,7 @@
   (let* ((s (%- 60 (%digit-bits d))) (down (%- 60 s)) (d (%shift-left d s)) (inverse (%invert-digit d)))
     (let loop ((e (%- n 1)) (x (%digit-ref a (%+ j n -1))) (r (%shift-right (%digit-ref a (%+ j n -1)) down)))
       (let* ((next (if (%< 0 e) (%digit-ref a (%+ j e -1)) 0))
-             (low (%fxor (%digit (%shift-left x s)) (%shift-right next down))))
+             (low (%fxor (%digit-of (%shift-left x s)) (%shift-right next down))))
         (%let-division (y r) (r low d inverse)
           (begin
             (%digit-set! q (%+ i e) y)
@@ -605,31 +608,43 @@
                   y))
             (loop (%- e 1)))))))
 
+;; Sizes, in digits, from which on these are faster than what comes before.
 (define %recursive-division-from 50)
-(define %inversion-from 1500)
+(define %inversion-from 4000)           ; where the inverse is used once
+(define %repeated-inversion-from 1000)   ; or often
 
-(define (%divide! q i a j an b k bn)
+;; inverse: of b, made by %invert, or #f
+(define (%divide! q i a j an b k bn inverse)
   (let ((m (%- an bn)))
     (cond ((if (%< m %recursive-division-from) #t (%< bn %recursive-division-from))
            (%divide-simply! q i a j an b k bn))
           ((%< bn m)                    ; bn digits at a time
-           (let ((inverse (if (%< bn %inversion-from) #f (%invert b k bn))))
+           (let ((inverse (cond (inverse inverse) ((%< bn %repeated-inversion-from) #f) (else (%invert b k bn)))))
              (let loop ((m m) (n (let ((r (remainder m bn))) (if (eq? r 0) bn r))))
                (if (%< 0 m)
                    (let ((at (%- m n)))
-                     (if (if inverse (eq? n bn) #f)
-                         (%divide-by-inverse! q (%+ i at) a (%+ j at) b k bn inverse)
-                         (%divide! q (%+ i at) a (%+ j at) (%+ n bn) b k bn))
+                     (%divide! q (%+ i at) a (%+ j at) (%+ n bn) b k bn inverse)
                      (loop at bn))))))
-          (else
-           ;; Burnikel and Ziegler (1998): find half of the digits, ignoring the last h
-           ;; digits of b; subtract what we ignored; do it again.
+          ;; Without the last digits of b, the quotient is nearly the same.
+          ((%< (%+ m (%shift-right m 2)) bn) (%divide-part! q i m a j b k bn (%- bn m)))
+          (inverse
+           (if (eq? m bn)
+               (%divide-by-inverse! q i a j b k bn inverse)
+               (let ((a2 (%make-digits (%* 2 bn))) (q2 (%make-digits bn)))
+                 (%copy-digits! a2 0 a j an)
+                 (%divide-by-inverse! q2 0 a2 0 b k bn inverse)
+                 (%copy-digits! q i q2 0 m)
+                 (%copy-digits! a j a2 0 an))))
+          ((%< bn %inversion-from)
+           ;; Burnikel and Ziegler (1998): half of the digits, and then the others.
            (let ((h (%half m)))
-             (%divide-half! q (%+ i h) (%- m h) a (%+ j h) b k bn h)
-             (%divide-half! q i h a j b k bn h))))))
+             (%divide-part! q (%+ i h) (%- m h) a (%+ j h) b k bn h)
+             (%divide-part! q i h a j b k bn h)))
+          (else (%divide! q i a j an b k bn (%invert b k bn))))))
 
-;; Find m digits of a / b, where a has bn + m digits.
-(define (%divide-half! q i m a j b k bn h)
+;; Find m digits of a / b, where a has bn + m digits: ignore the last h digits of b, then
+;; subtract what we ignored, times the quotient, and correct that if it is too much.
+(define (%divide-part! q i m a j b k bn h)
   (let* ((n (%- bn h)) (at (%+ j h))    ; the parts of a and b that we divide
          (carry
           (if (eq? (%compare-digits a (%+ at m) b (%+ k h) n) 0)
@@ -639,7 +654,7 @@
                 (%clear-digits! a (%+ at m) n)
                 (%add-carry! a (%+ at n) (%+ at n m) (%add-digits! a at a at b (%+ k h) n 0))
                 (let ((c (%digit-ref a (%+ at n)))) (%digit-set! a (%+ at n) 0) c))
-              (begin (%divide! q i a at (%+ n m) b (%+ k h) n) 0)))
+              (begin (%divide! q i a at (%+ n m) b (%+ k h) n #f) 0)))
          (t (%make-digits (%+ m h))))
     (if (%< m h) (%multiply! t 0 b k h q i m) (%multiply! t 0 q i m b k h))
     (let correct ((rest (%- carry (%subtract-borrow! a (%+ j m h) (%+ j bn) (%subtract-digits! a j a j t 0 (%+ m h) 0)))))
@@ -656,7 +671,7 @@
   (if (%< n (%* 2 %recursive-division-from))
       (let ((a (%make-digits (%+ n n 1))) (q (%make-digits (%+ n 1))))
         (%loop (e 0 (%+ n n)) (%digit-set! a e 1152921504606846975))
-        (%divide! q 0 a 0 (%+ n n 1) b k n)
+        (%divide! q 0 a 0 (%+ n n 1) b k n #f)
         q)
       (let* ((h (%+ (%half (%+ n 1)) 1)) (l (%- n h)) (v (%invert b (%+ k l) h))
              (p (%make-digits (%+ n h 1))) (r (%make-digits (%+ n 1))))
@@ -677,7 +692,7 @@
   (let loop ((e 0) (borrow 0))
     (if (%< e n)
         (let ((s (%- (%- 0 (%digit-ref r (%+ i e))) borrow)))
-          (%digit-set! r (%+ i e) (%digit s))
+          (%digit-set! r (%+ i e) (%digit-of s))
           (loop (%+ e 1) (%carry s))))))
 
 ;; Divide 2 n digits by n digits, given the inverse of b.
@@ -690,7 +705,7 @@
     ;; What remains is small, so its last n + 1 digits are enough to know it.
     (%multiply! t 0 q i n b k n)
     (let correct ((top (%- (%- (%digit-ref a (%+ j n)) (%digit-ref t n)) (%subtract-digits! a j a j t 0 n 0))))
-      (let ((top (%digit top)))
+      (let ((top (%digit-of top)))
         (cond ((%< 576460752303423487 top) ; negative
                (%subtract-borrow! q i (%+ i n) 1)
                (correct (%+ top (%add-digits! a j a j b k n 0))))
