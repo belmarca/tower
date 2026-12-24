@@ -208,6 +208,8 @@
   (case op
     ((%vector-ref) (constant-c 'vector-ref))
     ((%byte-ref) (constant-c 'byte-ref))
+    ((%vector-set!) (constant-c 'vector-set!))
+    ((%byte-set!) (constant-c 'byte-set!))
     ((symbol-value)
      (string-append "IS_SYMBOL(" (atom-c (car args)) ") ? " (constant-c 'unbound) " : " (constant-c op)))
     (else (constant-c op))))
