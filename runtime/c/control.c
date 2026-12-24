@@ -47,6 +47,11 @@ SEGMENT(rt_on_signal)
 
 #define THREAD_PENDING(t)  RECORD_REF(t, 7)              /* see lib/threads.scm */
 
+int interruption_pending(struct processor *P)
+{
+    return P->thread != FALSE && IS_CLOSURE(__atomic_load_n(&THREAD_PENDING(P->thread), __ATOMIC_SEQ_CST));
+}
+
 int signals_pending(void)
 {
     return __atomic_load_n(&events[0].count, __ATOMIC_RELAXED) || __atomic_load_n(&events[1].count, __ATOMIC_RELAXED);
