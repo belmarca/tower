@@ -100,3 +100,4 @@ Newest entries at the bottom. Times are local (EST).
 - 09:03 main is now 3b60980 (checked as e5eaabb: everything passes; R7RS 960 + 190). START check-gambit
 - 09:05 STOP check-gambit: same bytes. main and its build/ in the main checkout are current. WAITING for: modules (merging lead, then checks), newcomer (tutorial), seed (fuzzer), replay (two known bugs of thread-interrupt!), full run of tools/reproduce.
 - 09:05 Reviewed modules (a9a6303): good, waits for its agent's checks. Removed the worktrees and branches of finished work (bench, lib, host, http-stress, perf, r7rs), all in main.
+- 09:06 Reviewed idle-poll (041b817: good; three questions to its agent: 'closed taken for a procedure, endless deadlock reports for a busy main thread, latencies) and introspection (4e03beb: excellent). Planned order of merging: modules, introspection, newcomer, seed, then replay and idle-poll, which both change threads.
