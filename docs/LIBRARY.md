@@ -235,7 +235,17 @@ cores used.
 
 An interruption can come at any moment, like a signal in C, also on top of another one:
 `f` should not take a mutex that `t` may be holding. (Printing is safe: a thread that is writing to a port finishes
-that first.) If `f` raises an error, `with-mutex` releases what it has; after `mutex-lock!` alone, that is up to you.
+that first.) What is guaranteed if `f` raises an error:
+
+- `with-mutex` releases the mutex if it has it, and `wait-in!` has it again when the error leaves it.
+  After `mutex-lock!` alone, that is up to you.
+- Operations of this section are done for the other threads completely or not at all: nobody is left
+  waiting because the thread that was about to wake it has been ended.
+- An error that nobody handles ends its thread, once, and never the program, even if others follow.
+
+What is not: a value or notification that was on its way to `t` itself is lost. And if a second error
+comes while the first is on its way to its handler, a clean-up between the two can be left out:
+a mutex may then stay locked.
 
 ## Looking inside
 

@@ -55,8 +55,9 @@
 (define (%spawn thunk name on-error)
   (let* ((parent (current-thread))      ; from now on there are threads
          (t (make-thread #f #f '() #f #f (if (pair? name) (car name) #f) 'closed #f))
-         (handler (lambda (c) (on-error t c) (%end-thread t #f c)))
-         (dynamic (cons (cons 'handlers (list handler)) (%dynamic))))
+         (handlers (list (lambda (c) (%fail-thread t c on-error))))
+         (dynamic (cons (cons 'handlers handlers) (%dynamic))))
+    (set-cdr! handlers handlers)        ; see %fail-thread
     (if (pair? name) (begin (%register! parent) (%register! t)))
     (set-thread-resume! t (lambda ()
                              (%set-dynamic! dynamic)
@@ -71,14 +72,32 @@
                                ": " (condition->string c) "\n")
                 stderr))
 
-;; For our own thread, t. Does not return. An interruption that has arrived comes first;
-;; none can come later.
+;; The three that follow are for our own thread, t, and do not return.
+;; An interruption that has arrived comes first; none can come later.
 (define (%end-thread t ok? result)
   (let loop ()
     (let ((f (thread-pending t)))
-      (if (not (%record-cas! t %thread:pending f (if f #f 'closed)))
+      (if (not (%record-cas! t %thread:pending f (if (procedure? f) #f 'closed)))
           (loop)
-          (if f (begin (f) (loop))))))
+          (if (procedure? f) (begin (f) (loop))))))
+  (%finish-thread t ok? result))
+
+;; The outermost handler of a thread. Outside of it there is itself again, so whatever goes
+;; wrong here, or is raised by an interruption, comes back here, and not to the program.
+;; Only the first time do we call on-error.
+(define (%fail-thread t c on-error)
+  (let ((f (thread-pending t)))
+    (cond ((eq? f 'closed) (%finish-thread t #f c))
+          ((not (%record-cas! t %thread:pending f 'closed)) (%fail-thread t c on-error))
+          (else
+           (on-error t c)
+           (if (procedure? f) (f))      ; it had arrived before
+           (%finish-thread t #f c)))))
+
+;; Only once: nothing can fail here, and we hold interruptions back until we are gone, or a
+;; signal handler that raises an error would bring us back here.
+(define (%finish-thread t ok? result)
+  (%hold!)
   (set-thread-ok?! t ok?)
   (set-thread-result! t result)
   (if (thread-name t) (%unregister! t))
