@@ -93,17 +93,6 @@
 (define spec-callcc? #f)       ; does the program use call/cc?
 (define spec-notes '())        ; decisions, for --explain
 (define spec-explain? #f)                 ; #t, or the name of a definition
-(define spec-debug? #f)
-;; A symbolic value, for people.
-(define (outline v depth)
-  (cond ((var? v) (var-name v))
-        ((known? v) (%brief (known-datum v) 30))
-        ((clo? v) (list 'procedure (or (clo-name v) (code-name (clo-code v)))))
-        ((obj? v) (let ((c (contents v)))
-                    (cond ((var? c) (list 'real (var-name c))) ((= depth 0) '...)
-                          (else (cons (obj-kind v) (map (lambda (x) (outline x (- depth 1))) c))))))
-        (else v)))
-(define (debug . l) (if spec-debug? (begin (for-each (lambda (x) (display x stderr) (display " " stderr)) l) (newline stderr))))
 
 ;; Limits. Whatever the program, one of them ends the work, with a message that says what
 ;; kept changing: see spec-give-up.
@@ -355,8 +344,6 @@
         (begin
           (if (site-global s) (set! changing-globals (cons (site-global s) changing-globals)))
           (set-site-real?! s #t)
-          (debug "real" (outline o 4) (and (ctx-node ctx) (known-position (ctx-node ctx))) "shared" (and (shared? o ctx) #t)
-                 "in" (map version-name (list-head (ctx-stack ctx) (min 12 (length (ctx-stack ctx))))))
           (spec-note! 'real (site-op s) (and (ctx-node ctx) (known-position (ctx-node ctx))))
           (spec-restart 'restart)))))
 
@@ -1148,10 +1135,6 @@
                 (filter (lambda (p) (not (member p (point-widen point)))) (map (lambda (p) (shorten p point)) paths)))))
       (if (pair? new)
           (begin
-            (debug "widen" (version-name v) (and (ctx-node ctx) (known-position (ctx-node ctx)))
-                   (map (lambda (d) (cons (car d) (map (lambda (x) (if (var? x) (var-name x) x)) (cdr d)))) (compare previous))
-                   (map (lambda (a) (outline a 6)) (version-args previous)) "=>" (map (lambda (a) (outline a 6)) args)
-                   "new" (length new) (map (lambda (p) (map (lambda (x) (if (var? x) (var-name x) x)) p)) new) "in" (map version-name (list-head (ctx-stack ctx) (min 12 (length (ctx-stack ctx))))))
             (spec-note! 'forget (version-name v) (map path-name new)
                         (and (ctx-node ctx) (known-position (ctx-node ctx))))
             (set-point-widen! point (append new (point-widen point)))
@@ -1598,7 +1581,7 @@
       (let ((code (call/cc attempt)))
         (if (eq? code 'restart) (again (+ n 1))
             (let ((result (assemble code name)))
-              (if (memq spec-explain? (list #t name)) (explain name n result))
+              (if (and spec-explain? (memq spec-explain? (list #t name))) (explain name n result))
               result))))))
 
 (define (operations x)                   ; how many are there in a piece of core language?
@@ -1608,8 +1591,7 @@
 
 (define (explain name restarts result)   ; to stderr: numbers, decisions, and the residual program
   (define (say . l) (for-each (lambda (x) (display x stderr)) l) (newline stderr))
-  (define (show name e)                  ; the optimizer removes many a variable that is used once
-    (let ((e (without-hints (copy-core e)))) (count! e) (let ((e (simplify e))) (show-residual (if name (list 'define name e) e)))))
+  (define (show name e) (let ((e (readable (without-hints e)))) (show-residual (if name (list 'define name e) e))))
   (say "specialized in " (or name "the main program") ": " spec-steps " steps, " (length spec-versions) " versions, " restarts " restarts; " (operations result) " operations left")
   (for-each (lambda (n)
               (case (car n)
@@ -1618,6 +1600,27 @@
             (reverse spec-notes))
   (for-each (lambda (d) (show (cadr d) (caddr d))) (cdr result))
   (show name (car result)))
+
+;; Without the variables that are used once, right after they get their value.
+(define (readable x)
+  (define (uses v x) (let ((n 0)) (let count ((x x)) (if (eq? x v) (set! n (+ n 1)) (for-each-core count x))) n))
+  (define (first-use? v x)               ; is v the first thing that x uses, but for variables and constants?
+    (cond ((eq? x v) #t)
+          ((not (pair? x)) #f)
+          (else
+           (case (car x)
+             ((prim call) (let loop ((l (if (eq? (car x) 'prim) (cddr x) (cdr x))))
+                            (cond ((null? l) #f) ((first-use? v (car l)) #t)
+                                  ((or (record? (car l)) (memq (car (car l)) '(quote global))) (loop (cdr l)))
+                                  (else #f))))
+             ((if set-global!) (first-use? v (if (eq? (car x) 'if) (cadr x) (caddr x))))
+             ((let) (first-use? v (cadr (caadr x))))
+             (else #f)))))
+  (define (put e v x) (if (eq? x v) e (map-core (lambda (y) (put e v y)) x)))
+  (let ((x (map-core readable x)))
+    (match x
+      (('let ((v e)) body) (if (and (= (uses v body) 1) (first-use? v body)) (put e v body) x))
+      (_ x))))
 
 ;; Core language as a program one can read.
 (define (show-residual item)
@@ -1683,7 +1686,8 @@
           (else (map-core (lambda (y) (walk y name)) x))))
   ;; A procedure defined as (define p (specialized ...)) is called p.
   (define (named result name e)
-    (let ((e (if (marked-call? e) (caddr e) e)))
+    (let ((e (if (marked-call? e) (caddr e) e))
+          (result (match result (('let ((v f)) w) (if (and (eq? v w) (lambda-form? f)) f result)) (_ result))))
       (if (and name (pair? e) (eq? (car e) 'specialized) (lambda-form? result))
           (cons 'lambda (cons (short-name name) (cddr result)))
           result)))

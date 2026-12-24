@@ -330,8 +330,9 @@
     ((loop)
      (match t
        ((_ l params inits body)
-        ;; Assume the types of the initial values; widen until the jumps back agree.
-        (let try ((types (map type-of inits)))
+        ;; Assume the types of the initial values; widen until the jumps back agree. An inner
+        ;; loop starts with what it found the last time: else n nested loops take 2^n attempts.
+        (let try ((types (if (label-info l) (map type-join (car (label-info l)) (map type-of inits)) (map type-of inits))))
           (for-each define-type! params types)
           (set-label-info! l (list types))
           (let* ((mark trail) (new (specialize-types body)))

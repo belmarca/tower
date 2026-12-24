@@ -1,10 +1,9 @@
 #lang ../../examples/languages/small
-(define (last l)
-  (if (null? (cdr l))
-      (car l)
-      (last (cdr l))))
-(define (go l)
-  (+ 1
-     (last l)))
-(print (go (cons 1 (cons 2 (quote ())))))
-(print (+ 1 (go 5)))
+(define (sum l)
+  (if (null? l) 0
+      (+ (car l) (sum (cdr l)))))
+(define (average l n)
+  (quotient (sum l)
+            n))
+(print (average (cons 1 (cons 5 (quote ()))) 2))
+(print (+ 1 (average (cons 1 (cons 5 6)) 2)))
