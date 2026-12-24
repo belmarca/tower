@@ -38,9 +38,9 @@ definition. Literals such as `else` are recognized by meaning, not by spelling.
 
 **Numbers.** Fixnums and flonums are those of the core. `+ - = < > <= >=` on fixnums are
 compiled in line, with a test for overflow; all else is a call. Larger integers and
-ratios are records (`lib/r7rs/numbers.scm`), made only when a result needs them. In
-one measurement, on a busy machine, `(fib 38)` took 0.67 s, and 0.35 s in the core
-language, where overflow is an error.
+ratios are records (`lib/r7rs/numbers.scm`), made only when a result needs them. On
+a busy machine, best of three, the benchmark fib took 1.3 times as long as an R7RS program
+as it does in the core language, where overflow is an error, and list-ops 1.25 times.
 
 **Strings** are records pointing to the characters: a byte string if all of them are
 below 256, otherwise a vector of characters. So `string-ref` and `string-set!` take
@@ -123,7 +123,10 @@ Allowed by the report, but maybe surprising:
 
 - Threads, channels and records of the core are not accessible to R7RS programs. A
   library `(tower threads)` would only need an entry in `src/r7rs-names.scm`.
-- A REPL for R7RS. `src/repl.scm` would work with `r7:eval` in place of the core's.
+- An R7RS mode of `bin/tower` without arguments. A plain loop of `read`, `eval` in
+  `(interaction-environment)` and `write` works, as an R7RS program of ten lines. Levels on
+  error, frames and `,compile` are in `src/repl.scm`, which calls the core's reader,
+  expander and printer directly: these three would have to be parameters.
 - Unboxed arithmetic on flonums: `+` on two flonums is a call here.
 - Compiling the run-time library once instead of with each program. It is most of what gcc
   sees: 0.7 MB of C for a program that prints a line.
