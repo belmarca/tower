@@ -118,6 +118,8 @@ problems were fixed on the way; these remain, the most annoying first.
 - [ ] `(write-char (string-ref s i))` breaks text beyond ASCII, as strings are bytes: a decision about the language
 - [ ] Tables that keep the hash of each key (branch `table-hash`, built, not fully checked): word-count with a million words 0.75 to
       0.65 s, nothing for the compiler, and entries take half as much memory again. Only if large tables of strings matter
+- [ ] Regular expressions as a library, on `specialize`: a pattern that is known when we compile becomes a procedure for it, like the matcher in
+      `examples/languages`; other patterns are interpreted by the same code. Then `format` in the same way
 - [ ] Regular expressions, `format`; optional and keyword arguments; records as keys of tables
 
 ## Questions for you

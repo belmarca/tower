@@ -12,7 +12,7 @@ readable C, built from nothing but a C compiler.
 
 New here? Take the [tour](docs/TUTORIAL.md), twenty minutes.
 
-The build takes some 200 seconds of processor time, all but 10 of them in gcc. It starts as many C
+The build takes some 330 seconds of processor time, nearly all of them in gcc. It starts as many C
 compilers at once as there are cores, whatever `-j` says; `JOBS=4 make` limits it. The tests take
 much longer, about 35 minutes of processor time.
 
