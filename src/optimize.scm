@@ -284,9 +284,10 @@
 
 ;; Worth inlining: small, not recursive, and neither creates closures nor loops.
 ;; It may be bigger if it calls nothing and allocates nothing: then a call would
-;; cost more than the work, and inside its caller the types of things are known.
+;; cost more than the work, and inside its caller the types of things are known. (A
+;; call of %trap does not count: it is not made if all goes well.)
 (define (small? e name)
-  (within? e (if (core-any? (lambda (x) (and (pair? x) (or (eq? (car x) 'call)
+  (within? e (if (core-any? (lambda (x) (and (pair? x) (or (and (eq? (car x) 'call) (not (self? (cadr x) '%trap)))
                                                            (and (eq? (car x) 'prim) (memq (cadr x) '(cons vector %record))))))
                             e)
                  inline-limit
