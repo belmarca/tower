@@ -18,12 +18,12 @@
 */
 SEGMENT(rt_retry)
 {
-    size_t n = P->retry_count & 0xFF, words = P->retry_count >> 8;
+    size_t n = RETRY_ARGS(P->retry_count), words = RETRY_WORDS(P->retry_count);
     word arguments[REGISTER_ARGS] = { a1, a2, a3, a4, a5, a6, a7, a8 };
     FRAME(n + 3, rt_restart);
     SAVED(1) = P->retry_segment;
     SAVED(2) = FIX(n);
-    SAVED(3) = self;
+    SAVED(3) = RETRY_SELF(P->retry_count) ? self : FALSE;
     for (size_t i = 0; i < n; i++)
         SAVED(4 + i) = i < REGISTER_ARGS ? arguments[i] : P->more[i - REGISTER_ARGS];
     SAVE_REGISTERS();

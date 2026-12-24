@@ -23,7 +23,9 @@
 
 /* ---- Heap ---- */
 
+#ifndef BLOCK_BYTES                                     /* tests make it small, to collect often */
 #define BLOCK_BYTES   ((size_t)1 << 20)                 /* a power of two */
+#endif
 #define BLOCK_WORDS   (BLOCK_BYTES / sizeof(word))
 #define LARGE_WORDS   (BLOCK_WORDS / 8)                 /* objects from this size on get blocks of their own */
 
