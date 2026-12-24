@@ -22,6 +22,10 @@ int   replay_playing(void);
 sword replay_get(int kind);                             /* the value of this event in the log */
 sword replay_put(int kind, sword value);                /* returns value */
 
+/* The same for a call that puts e bytes at `buffer`, if e > 0. */
+# define REPLAYED_BYTES(kind, buffer, e)  replay_bytes(kind, buffer, replay_playing() ? 0 : (e))
+sword replay_bytes(int kind, char *buffer, sword n);    /* returns n */
+
 # define REPLAYED_CHANCE(kind, happens)  replay_optional(kind, happens)
 # define REPLAYED_DETAIL(value)          (replay_more(value), replay_end())
 
@@ -72,6 +76,7 @@ const struct code_info *find_code(word code);
 
 # define INTERRUPT(P)         interrupt(P)
 # define REPLAYED(kind, e)    (e)
+# define REPLAYED_BYTES(kind, buffer, e)  (e)
 # define REPLAYED_CHANCE(kind, happens)  (happens)
 # define REPLAYED_DETAIL(value)  ((void)0)
 

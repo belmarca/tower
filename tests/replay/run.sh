@@ -49,6 +49,19 @@ for m in 200 300; do
 done
 echo "replay: memory done"
 
+# Files and other programs: the replay does without them, and changes nothing.
+mkdir "$tmp/files"; echo 1 > "$tmp/files/one"; echo 22 > "$tmp/files/two"
+timeout 60 bin/tower record -s 1 -o "$tmp/log" tests/replay/files.scm "$tmp/files" > "$tmp/recorded" 2>&1
+grep -q '^status: 3 (137 x' "$tmp/recorded" && [ -f "$tmp/files/a/b/three" ] && [ ! -e "$tmp/files/two" ] &&
+    [ "$(grep -c '^files: \|^sizes: (2 3)\|^contents: (0 1$\|^cannot \|^program: replay' "$tmp/recorded")" = 8 ] || { fail "files.scm"; cat "$tmp/recorded"; }
+for i in 1 2; do                        # with other files there; without the directory
+    if [ $i = 1 ]; then echo 333 > "$tmp/files/two"; before=$(ls -lR --full-time "$tmp/files"); else rm -r "$tmp/files"; before=; fi
+    timeout 60 bin/tower replay "$tmp/log" > "$tmp/replayed" 2>&1 || fail "files.scm: replay $i"
+    cmp "$tmp/recorded" "$tmp/replayed" || fail "files.scm: another result"
+    [ "$(ls -lR --full-time "$tmp/files" 2>/dev/null)" = "$before" ] || fail "files.scm: the replay has changed files"
+done
+echo "replay: files done"
+
 # A program with a race: some seeds fail, some do not; and each run is the same again.
 good=0 bad=0
 for seed in 1 2 3 4 5 6; do

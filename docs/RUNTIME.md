@@ -70,9 +70,10 @@ represented by ranges of addresses, which the workers share when somebody has
 nothing to do. To claim an object, a worker copies it, then replaces its first word
 with the new address by compare-and-swap.
 
-The next collection happens when as much has been allocated as was found alive (at
-least a few MB for each processor), so the cost of collection is proportional to
-that of allocation.
+The next collection happens when as much has been allocated as was found alive, so the cost of collection is
+proportional to that of allocation. If less than 16 MB for each processor are alive, it waits for four times as much, up to these 16 MB,
+and at least for 4: copying a small heap often costs more than it saves, but a program that needs hardly any
+memory shall not take 16 MB more.
 
 A program that needs too much memory gets an error of kind `memory` in the thread whose allocation led to
 the collection, at that place, like an interruption. There `try` can catch it, and the REPL

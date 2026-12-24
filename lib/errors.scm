@@ -88,8 +88,9 @@
 (define (%uncaught c)
   ;; Should reporting fail too, leave without another attempt.
   (set! %uncaught (lambda (c) (%exit 70)))
-  (flush-output stdout)
+  (try (lambda () (flush-output stdout)) (lambda (c) #f))
   (%report-error "error: " c (%whole-stack c (call/cc error-frames)))
+  (%flush-files (lambda (port) (try (lambda () (flush-output port)) (lambda (c) (%report-error "error: " c '())))))
   (%exit 70))
 
 ;; In one piece, as other threads may be doing the same. What fails is left out.

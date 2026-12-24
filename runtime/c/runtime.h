@@ -60,6 +60,9 @@ size_t collection_count(void);                          /* so far */
 
 void  add_root(word *place);                            /* a C variable holding a value */
 
+#define PATH_BYTES 4096
+int   c_path(word string, char path[PATH_BYTES]);       /* 0, or -errno if it cannot name a file */
+
 #define MAX_PROCESSORS 256
 extern struct processor *processors[MAX_PROCESSORS];
 extern int processor_count;

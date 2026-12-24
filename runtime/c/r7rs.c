@@ -3,26 +3,11 @@
 ** ================================================================
 */
 #define _GNU_SOURCE
-#include <errno.h>
 #include <poll.h>
-#include <string.h>
 #include <time.h>
-#include <unistd.h>
 #include "runtime.h"
 
 #define FAIL(name, a)  TRAP(FALSE, intern(name, sizeof name - 1, &vm), a, FALSE)
-
-/* (%unlink path): 0, or negative on error */
-SEGMENT(rt_unlink)
-{
-    if (!IS_STRING(a1)) FAIL("%unlink", a1);
-    char path[4096];
-    size_t n = STRING_LENGTH(a1);
-    if (n >= sizeof path) RETURN(FIX(-ENAMETOOLONG));
-    memcpy(path, STRING_BYTES(a1), n);
-    path[n] = 0;
-    RETURN(FIX(REPLAYED('u', unlink(path) < 0 ? -errno : 0)));
-}
 
 /* (%ready? fd): can we read without waiting? */
 SEGMENT(rt_readyP)
@@ -46,7 +31,6 @@ SEGMENT(rt_gc_count)
     RETURN(FIX((word)collection_count()));
 }
 
-CHECKED(rt_unlink, 1)
 CHECKED(rt_readyP, 1)
 CHECKED(rt_wall_clock, 0)
 CHECKED(rt_gc_count, 0)

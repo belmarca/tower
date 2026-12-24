@@ -152,6 +152,11 @@ static const char *kind_name(int kind)
     case 'f': case '?': return "asked if a file is ready";
     case 'I': return "waited";
     case 'E': return "called exit";
+    case 'u': return "changed files";
+    case 's': return "asked about a file";
+    case 'd': case 'n': return "read a directory";
+    case 'p': return "asked for a path";
+    case 'g': case 'G': case '!': return "ran a program";
     case 'S': return "was interrupted";
     case 'M': case 'm': return "had not enough memory";
     default:  return "made another system call";
@@ -831,6 +836,21 @@ static void show(int fd, const char *buffer, long n)
         if (k > 0) skip += k;
     }
     if (written[fd] > *shown) *shown = written[fd];
+}
+
+sword replay_bytes(int kind, char *buffer, sword n)
+{
+    if (mode == PLAY) {
+        if (!get_event(kind)) return 0;
+        n = get_signed();
+        if (n > 0) memcpy(buffer, at, n), at += n;
+        replay_end();
+    } else if (mode == RECORD) {
+        put_event(kind);
+        put_signed(n);
+        for (sword i = 0; i < n; i++) put_byte((unsigned char)buffer[i]);
+    }
+    return n;
 }
 
 sword replay_transfer(int writing, int fd, char *buffer, size_t count)

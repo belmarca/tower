@@ -32,7 +32,7 @@
       (check-can-replay)
       (set! on-start
         (lambda ()
-          (let ((text (with-output-to-string (lambda () (write (list path arguments native-code-hash))))))
+          (let ((text (with-output-to-string (lambda () (write (list path arguments native-code-hash %at-terminal?))))))
             (if (not (replay open-record (cons log text) seed)) (replay-error "cannot write the log " log)))
           (start-run #f)))
       (run path arguments))))
@@ -43,11 +43,12 @@
     (let ((text (replay open-log log)))
       (if (not text) (replay-error log " is not a log made by tower record"))
       (match (car (read-from-string text))
-        ((path arguments hash)
+        ((path arguments hash terminal?)
          (set! on-start
            (lambda ()
              (if (not (= hash native-code-hash))
                  (replay-error "the program, or the compiler, has changed since " log " was recorded"))
+             (set! %at-terminal? terminal?)          ; output was shown at once, or was not
              (if debug? (prepare-replay!))
              (start-run debug?)))
          (run path arguments))))))

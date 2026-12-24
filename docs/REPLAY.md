@@ -274,7 +274,9 @@ without end can be recorded, stopped with control-C, and looked at backwards.
 
 - Results of `define-host` functions are not recorded: they are called again. That is right for pure ones,
   wrong for those that ask the system.
-- Files are not opened when replaying, and programs that are run (`%run-command`) are not run.
+- When replaying, files and directories are not touched, and other programs (`run-program`, `program-output`) are not run: all
+  answers of the system, the output that `program-output` returns and the status come from the log. What a program
+  started by `run-program` wrote to our terminal by itself is not shown again.
 - R7RS programs; programs compiled to an executable. Only `tower record`.
 - The program and compiler must be the same: the log has a checksum of the C code, and refuses another.
 - Reads of a file that block without being announced (`poll` says a file on disk is always ready) stop all threads.
@@ -319,7 +321,8 @@ is recorded, then replayed 20 times: same output, same time of each event. A dea
 looking at each test must not change the run. A program with a race gives good and
 bad results with different seeds, and the same one for the same log. A loop without end is interrupted and looked at.
 `tests/replay/back.in` is a session with the debugger. Interruptions, a limited wait
-for input, errors for too little memory and a program with a module are replayed, too. All of it takes 49 s of CPU time
+for input, errors for too little memory and a program with a module are replayed, too. One that lists
+directories, changes files and runs programs is replayed with other files there, then without its directory. All of it takes 49 s of CPU time
 (60 to 80 s on a busy machine).
 
 The same tests pass with blocks of 32 KB, which means collections all the time, and with 64 KB and `CHECK_HEAP`; these
