@@ -45,3 +45,8 @@
 ,q
 (set! right (lambda (n) 1))
 (right 2)
+(define (sentence l) (string-join l " "))
+,compile
+,trace string-join
+(sentence '("a" "b"))
+,untrace
