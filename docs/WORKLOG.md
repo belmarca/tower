@@ -53,3 +53,4 @@ Newest entries at the bottom. Times are local (EST).
 - 03:41 DONE (lead) introspection: backtraces with source positions and variable values from optimized code at no run-time cost; describe; REPL with nested error levels, evaluation inside any frame, ,return. New rule: a program that defines a library name gets its own variable. Tests cached and run in parallel.
 - 03:44 DONE README, docs. check-programs 100 s -> 25 s. START (lead) a checker for the IR.
 - 03:46 DONE IR checker, always on: no errors in the compiler, benchmarks and tests. Mistakes in user programs now give one line with the position, no compiler backtrace.
+- 03:50 DONE merged a first part of perf (matmul 2.5x, nbody 2.5x, mandelbrot 3.6x faster). The IR checker found an undocumented change of the IR's meaning in the merge: now documented and checked.
