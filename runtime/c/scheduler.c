@@ -407,7 +407,7 @@ static word search(struct processor *P)
 /* Is there a thread that will go on inside a callback, once its processor has woken up? */
 static int somebody_ready(void)
 {
-    for (int i = 0; i < processor_count; i++)
+    for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++)
         if (__atomic_load_n(&processors[i]->ready, __ATOMIC_ACQUIRE)) return 1;
     return 0;
 }
@@ -440,7 +440,8 @@ static word next_thread(struct processor *P)
             poll_now();
             thread = own_thread(P);
         }
-        if (!thread && processor_count > 1 && __atomic_load_n(&searching, __ATOMIC_RELAXED) < 2) thread = search(P);
+        if (!thread && __atomic_load_n(&processor_count, __ATOMIC_RELAXED) > 1 && __atomic_load_n(&searching, __ATOMIC_RELAXED) < 2)
+            thread = search(P);
         if (thread) return thread;
         if (signals_pending()) return 0;                /* whoever they are for may be waiting */
 

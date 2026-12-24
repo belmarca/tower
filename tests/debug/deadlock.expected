@@ -1,13 +1,13 @@
 thread one waits for a mutex held by thread two:
-  0 in mutex-lock! (lib/threads.scm:217): m = #<mutex state: (#<thread two> () #<thread one>)>
-  1 in lambda (lib/threads.scm:241): to = #<mutex state: (#<thread two> () #<thread one>)>, amount = 10
-  2 in lambda (lib/threads.scm:241): from = #<mutex state: (#<thread one> () #<thread two>)>
+  0 in mutex-lock! (lib/threads.scm:224): m = #<mutex state: (#<thread two> () #<thread one>)>
+  1 in lambda (lib/threads.scm:248): to = #<mutex state: (#<thread two> () #<thread one>)>, amount = 10
+  2 in lambda (lib/threads.scm:248): from = #<mutex state: (#<thread one> () #<thread two>)>
   3 in transfer (tests/debug/deadlock.scm:5)
   4 in lambda (lib/threads.scm:55): t = #<thread one>
 thread two waits for a mutex held by thread one:
-  0 in mutex-lock! (lib/threads.scm:217): m = #<mutex state: (#<thread one> () #<thread two>)>
-  1 in lambda (lib/threads.scm:241): to = #<mutex state: (#<thread one> () #<thread two>)>, amount = 20
-  2 in lambda (lib/threads.scm:241): from = #<mutex state: (#<thread two> () #<thread one>)>
+  0 in mutex-lock! (lib/threads.scm:224): m = #<mutex state: (#<thread one> () #<thread two>)>
+  1 in lambda (lib/threads.scm:248): to = #<mutex state: (#<thread one> () #<thread two>)>, amount = 20
+  2 in lambda (lib/threads.scm:248): from = #<mutex state: (#<thread two> () #<thread one>)>
   3 in transfer (tests/debug/deadlock.scm:5)
   4 in lambda (lib/threads.scm:55): t = #<thread two>
 error: deadlock: all threads are waiting for each other
