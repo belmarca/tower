@@ -38,7 +38,7 @@ done
 
 # The C code in several parts.
 JOBS=2 timeout 120 "$root/bin/tower" "$here/parts.scm" -o "$tmp/parts" >"$tmp/out" 2>&1 && "$tmp/parts" >"$tmp/out" 2>&1 || fail "parts"
-grep -q 'PARTS=1 ' "$tmp/parts.c" && fail "parts.scm is compiled in one part"
+timeout 60 "$root/bin/tower" -c "$here/parts.scm" -o "$tmp/parts.c" && ! grep -q 'PARTS=1 ' "$tmp/parts.c" || fail "parts.scm is compiled in one part"
 
 # The examples.
 example() { timeout 60 "$root/bin/tower" "$root/examples/$1.scm" -o "$tmp/$1" >"$tmp/out" 2>&1; }

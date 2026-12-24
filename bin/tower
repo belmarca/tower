@@ -3,7 +3,7 @@
 #
 #     tower prog.scm -o prog        compile
 #     tower prog.scm -o prog -g     with debugging symbols and sanitizers
-#     tower prog.scm -c -o prog.c   stop at the C code
+#     tower prog.scm -c -o prog.c   stop at the C code; without -o, print it
 #     tower prog.c   -o prog        start from the C code
 #     tower --r7rs prog.scm -o prog an R7RS program; implied if one of its lines
 #                                   starts with (import or (define-library
@@ -23,53 +23,83 @@
 set -e
 root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
-optimize=${OPT:--O2} output=a.out only_c= input= debug= link= r7rs=
-is_r7rs() { grep -q '^(import[ (]\|^(define-library ' "$1"; }
+optimize=${OPT:--O2} output= only_c= input= debug= link= r7rs=
 
-case $1 in run|debug|profile) ;; *) false ;; esac && if [ $# -gt 1 ]; then
-    command=--$1; shift
-    ! is_r7rs "$1" || compiler=$root/build/tower-r7rs
-    exec "$compiler" --library "$root/lib/" $command "$@"
-fi
+fail() { echo "tower: $*" >&2; exit 64; }
+is_r7rs() { grep -q '^(import[ (]\|^(define-library ' "$1"; }
+check_input() {
+    [ ! -d "$1" ] || fail "$1 is a directory"
+    [ -r "$1" ] || fail "cannot read $1 (tower --help shows how to use this command)"
+}
+check_built() { [ -x "$compiler" ] || fail "$compiler does not exist yet: run make in $root"; }
+
+case $1 in
+    -h|--help) sed -n '/^set -e/q; 2,$s/^# \{0,1\}//p' "$0"; exit ;;
+    run|debug|profile)
+        command=--$1; shift
+        case $1 in
+            '') fail "usage: tower ${command#--} prog.scm argument ..." ;;
+            -*) fail "unknown option $1; usage: tower ${command#--} prog.scm argument ..." ;;
+        esac
+        check_input "$1"
+        ! is_r7rs "$1" || compiler=$root/build/tower-r7rs
+        check_built
+        exec "$compiler" --library "$root/lib/" "$command" "$@" ;;
+esac
 while [ $# -gt 0 ]; do
     case $1 in
-        -o) output=$2; shift ;;
+        -o) [ $# -gt 1 ] || fail "-o needs the name of a file"
+            output=$2; shift ;;
         -g) debug=1 optimize="-O1 -g -fsanitize=address,undefined" ;;
         -c) only_c=1 ;;
         -[lLID]*|*.o|*.a|*.so) link="$link $1" ;;
         --r7rs) r7rs=1 ;;
-        *)  input=$1 ;;
+        -*) fail "unknown option $1 (tower --help shows them all)" ;;
+        *)  [ -z "$input" ] || fail "one program at a time: $input or $1? (To run a program with arguments: tower run)"
+            input=$1 ;;
     esac
     shift
 done
 if [ -z "$input" ]; then
-    [ "$output" = a.out ] || { sed -n '2,22s/^# \{0,1\}//p' "$0" >&2; exit 64; }
+    [ -z "$output$only_c$debug$link$r7rs" ] || fail "which program? (tower --help shows how to use this command)"
+    check_built
     edit=                               # line editing and history, if we can
     [ -t 0 ] && command -v rlwrap >/dev/null && edit="rlwrap -C tower"
-    exec $edit $compiler --library "$root/lib/" --repl
+    exec $edit "$compiler" --library "$root/lib/" --repl
 fi
+check_input "$input"
 case $input in *.c) ;; *)
     ! is_r7rs "$input" || r7rs=1 ;;
 esac
 [ -z "$r7rs" ] || compiler=$root/build/tower-r7rs
-if [ -n "$only_c" ]; then exec $compiler "$input" --library "$root/lib/" -o "$output"; fi
+if [ -n "$only_c" ]; then
+    check_built
+    exec "$compiler" "$input" --library "$root/lib/" ${output:+-o "$output"}
+fi
 
+output=${output:-a.out}
+[ -w "$(dirname "$output")" ] || fail "cannot write in $(dirname "$output")"
+temporary=$(mktemp -d); trap 'rm -rf "$temporary"' EXIT
+trap 'exit 130' INT TERM
 case $input in
     *.c) c=$input ;;
-    *)   c=$output.c; $compiler "$input" --library "$root/lib/" -o "$c" ;;
+    *)   check_built
+         c=$temporary/program.c
+         [ -z "$debug" ] || c=$output.tower.c       # for the debugger
+         "$compiler" "$input" --library "$root/lib/" -o "$c" ;;
 esac
 
-# The runtime with default options is compiled once, by make.
-runtime=$root/build/runtime.a
-[ -z "$debug$CFLAGS" ] && [ -f "$runtime" ] || runtime=$(echo "$root"/runtime/c/*.c)
-cc="${CC:-gcc} -std=gnu23 -fno-math-errno $optimize $CFLAGS -w -I$root/runtime/c"
 parts=$(sed -n '1s/^.*PARTS=\([0-9]*\).*/\1/p' "$c")
 link="$link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
+# The runtime with default options is compiled once, by make.
+set -- "$root/build/runtime.a"
+[ -z "$debug$CFLAGS" ] && [ -f "$1" ] || set -- "$root"/runtime/c/*.c
+cc() { ${CC:-gcc} -std=gnu23 -fno-math-errno $optimize $CFLAGS -w -I"$root/runtime/c" "$@"; }
 
 if [ "$parts" = 1 ]; then
-    exec $cc "$c" $runtime -o "$output" $link
+    cc "$c" "$@" -o "$output" $link
+else
+    seq 0 "$parts" | xargs -P "${JOBS:-$(nproc)}" -I{} \
+        ${CC:-gcc} -std=gnu23 -fno-math-errno $optimize $CFLAGS -w -I"$root/runtime/c" $link -DPART={} -c "$c" -o "$temporary/{}.o"
+    cc "$temporary"/*.o "$@" -o "$output" $link
 fi
-objects=$(seq -f "$output.%g.o" 0 "$parts")
-trap 'rm -f $objects' EXIT
-seq 0 "$parts" | xargs -P "${JOBS:-$(nproc)}" -I{} $cc $link -DPART={} -c "$c" -o "$output.{}.o"
-$cc $objects $runtime -o "$output" $link

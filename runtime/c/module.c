@@ -16,6 +16,8 @@
 */
 #include "runtime.h"
 #include <dlfcn.h>
+#include <errno.h>
+#include <string.h>
 
 static struct module *modules;
 
@@ -116,7 +118,10 @@ SEGMENT(rt_temporary_directory)
     char path[4096];
     const char *parent = getenv("TMPDIR");
     snprintf(path, sizeof path, "%s/tower-XXXXXX", parent && *parent ? parent : "/tmp");
-    if (!mkdtemp(path)) fatal("cannot make a temporary directory");
+    if (!mkdtemp(path)) {
+        fprintf(stderr, "fatal: cannot make a directory in %s: %s\n", parent && *parent ? parent : "/tmp", strerror(errno));
+        exit(70);
+    }
     RETURN(intern(path, strlen(path), &vm));
 }
 
