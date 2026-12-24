@@ -4,7 +4,7 @@ Type ,help for help.
   0 in native%host:hyp
   1 in hyp (typed:2): x = a, y = 4
 1> > > #f
-> error: cannot load native code: gcc-failed
+> error: cannot load native code: gcc failed
 1> 1> 1> 1> 1> (7.0 #t)
 1> 1> 42
 1> 5
@@ -12,7 +12,7 @@ Type ,help for help.
 1> 7.280109889280518
 1> 1> 1> 8
 1> 1> 2147483647
-1> error: cannot load native code: gcc-failed
+1> error: cannot load native code: gcc failed
 2> 2> 2> 12
 2> 2> 2> 2> 2> 2> (#t #t)
 2> loaded 10
