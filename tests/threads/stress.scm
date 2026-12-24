@@ -271,6 +271,37 @@
          (map thread-join l))
        (map (lambda (i) (cons 'enough i)) (iota 200)))
 
+;; Threads that are ended while they wait for a mutex, have it, or wait without it for
+;; a notification: it is free afterwards, and those who are left get it
+(check "threads can be ended around a mutex"
+       (let* ((m (new-mutex)) (room (new-waiting-room)) (counter (make-counter 0)) (started (new-channel 60))
+              (body (lambda (i) (lambda ()
+                      (channel-send! started i)
+                      (let loop ()
+                        (with-mutex m
+                          (thread-yield)
+                          (if (= (remainder i 3) 0) (wait-in! room m))
+                          (thread-yield))
+                        (loop)))))
+              (l (map (lambda (i) (spawn (lambda () (try (body i) (lambda (c) (count! counter) c))))) (iota 60))))
+         (times 60 (lambda (i) (channel-receive! started)))
+         (for-each (lambda (t) (thread-raise! t 'enough) (thread-yield)) l)
+         (list (every (lambda (x) (eq? x 'enough)) (map thread-join l))
+               (counter-value counter)
+               (with-mutex m 'free)
+               (mutex-owner m)))
+       '(#t 60 free #f))
+
+;; The timer of a thread that was ended in its sleep does not hide a deadlock
+(check "nothing is left of a sleep"
+       (let ((t (spawn (lambda () (try (lambda () (sleep 1000)) (lambda (c) c))))) (start (%clock)))
+         (sleep 0.01)
+         (thread-raise! t 'up)
+         (list (thread-join t)
+               (try (lambda () (channel-receive! (new-channel))) condition-kind)
+               (< (- (%clock) start) 100000000000)))
+       '(up deadlock #t))
+
 ;; Interrupt an interruption that waits; then all go on
 (check "interruptions inside of each other"
        (let* ((c (new-channel 1)) (inner (new-channel)) (log (new-channel 10))

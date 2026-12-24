@@ -118,15 +118,17 @@ thread a second time. See `rt_suspend`.
 
 **Interrupting a thread** (`thread-interrupt!`, `lib/interrupt.scm`) makes it call a
 procedure on top of its stack. Control-C in the REPL, the report of a deadlock, and
-`thread-raise!`, which can end a thread, are made of it. If the thread is running, we
-leave the procedure in its `pending` field, where it looks at the next space test. A
-waiting thread is harder: it is in the queue of some channel or mutex, which we do not
-know, and whoever finds it there will wake it. So it stays there, *parked*, and a
-stand-in calls the procedure on its stack. Being woken only leaves a note then. If the
-procedure returns, the thread gets its stack back; if it does not, the stand-in goes on
-in its place, and nobody will miss the other. The stress test interrupts threads that
-wait, compute and sleep, tens of thousands of times, also interruptions by others, and
-checks that no value is lost or seen twice.
+`thread-raise!`, which can end a thread, are made of it. The procedure goes into the
+thread's `pending` field, where it looks at the next space test. If the thread is waiting,
+it must also be woken. Every thread that waits says for what, in its field `waits-for`:
+so we can take it out of the queue of that mutex, channel, timer or file. Whoever takes a
+thread out of a queue, and nobody else, makes it ready; so either we do, or somebody else
+has just done it. The operation that was waiting finds that it was woken for nothing,
+and starts over, after the interruption. Nothing is left behind in a queue, and a
+deadlock can be explained: "thread one waits for a mutex held by thread two".
+
+(The first design left the interrupted thread in its queue, and let a stand-in run on its
+stack. It was three times as complicated, took four bugs to get right, and could lose a mutex.)
 
 A program must protect data it shares (with mutexes, or better, by sending it
 through channels). Races cannot corrupt memory: objects are published with release
