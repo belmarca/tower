@@ -49,6 +49,25 @@ ending 65 'error: e.scm:4: bad syntax: (if)' '(import (scheme base))
 ending 65 'error: e.scm:1: library not found: (no such library)' '(import (no such library))'
 ending 65 'error: e.scm:2:1: end of file in the list that starts here' '(import (scheme base))
 (let ((x 1)) (display x)'
+# Threads: any of them can end the program. Leaving runs only what that thread is inside of.
+ending 4 'thread' '(import (scheme base) (scheme process-context) (tower threads))
+(dynamic-wind
+  (lambda () #f)
+  (lambda ()
+    (thread-join (spawn (lambda ()
+      (dynamic-wind (lambda () #f) (lambda () (exit 4)) (lambda () (write-string "thread\n")))))))
+  (lambda () (write-string "main\n")))'
+ending 70 'error in thread: no: 1
+error: no: 1
+  0 in %main' '(import (scheme base) (tower threads))
+(thread-join (spawn (lambda () (error "no:" 1))))'
+ending 70 'error: deadlock: all threads are waiting for each other' '(import (scheme base) (tower threads))
+(thread-join (spawn (lambda () (channel-receive! (new-channel)))))'
+ending 65 'error: e.scm:2: bad syntax: ((receive x))' '(import (scheme base) (tower threads))
+(select ((receive x)))'
+# The names of (tower threads) are free if it is not imported.
+ending 0 'mine 1' '(define (sleep x) (display "mine ") (display x) (newline))
+(sleep 1)' --r7rs
 # Without imports, everything is there.
 ending 0 '(ab 3)' '(display (list (string-append "a" "b") (eval (quote (+ 1 2)) (interaction-environment))))
 (newline)' --r7rs

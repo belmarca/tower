@@ -81,4 +81,4 @@
            (append-map (lambda (l)
                          (append-map (lambda (e) (if (pair? (cdr e)) (list (cddr e)) '()))
                                      (table-ref library-exports (car l) '())))
-                       r7rs-libraries))))
+                       (built-in-libraries)))))
