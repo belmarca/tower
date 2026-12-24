@@ -1,6 +1,6 @@
 # Exact numbers of any size
 
-Fixnums have 61 bits, and overflow is an error, never a wrong answer. A program that starts with
+Fixnums have 61 bits, and overflow is an error, never a wrong answer. A file, program or module, that starts with
 
     (exact-numbers)
 
@@ -16,7 +16,7 @@ same library.
 
 ## Where it belongs
 
-**The core language keeps its fixnums; the rest is an option of a program.** That is what is implemented, and what we
+**The core language keeps its fixnums; the rest is an option of a file.** That is what is implemented, and what we
 recommend. The reasons against giving it to every program:
 
 - *Size.* Any `+` could need the whole library, so every program would contain it: 360 KB of machine code, as much as
@@ -32,11 +32,25 @@ recommend. The reasons against giving it to every program:
 What the other choices would change:
 
 - **For everybody**: `(exact-numbers)` becomes the default, and a form `(fixnums-only)` gives what we have now; the
-  compiler, and perhaps bench/, would use it. In the code, only `numbers-wanted` in `src/exact.scm` changes. All
-  programs would have the costs above, and those measured below.
+  compiler, and perhaps bench/, would use it. In the code, only the default of `%exact-syntax?` for a new file changes
+  (`start-unit!` in `src/modules.scm`, and the main program). All programs would have the costs above, and those measured below.
 - **Only in R7RS programs**: remove `src/exact.scm` but for the hooks, and the form. `lib/exact.scm` stays, as R7RS needs it.
 
 The form must come first because it changes how the rest is read: without it, `1/3` is a symbol.
+
+### Modules
+
+Each file chooses for its own arithmetic: that of the text written in it, also where another module inlines it. Any file can
+keep, compare, print and pass on any object. So a program with fixnums can use a module that computes with large integers; if
+it adds 1 to such an integer itself, that is an error. *Rejected*: the main program decides for all. Then a module would be
+compiled twice, and its author could not know what `+` does.
+
+- The library is the one with exact numbers if any file of the program wants them. `tower -s` compiles two
+  libraries, each when first needed, and links the smaller one if it can.
+- What is *read* at run time by `read` is up to the main program; `string->number` belongs to the file, like `+`.
+- An exported integer that is no fixnum, or a ratio, stays one object, found through its variable. Fixnums are
+  copied, and folded with others: if that overflows, by the rule of the file where the `+` is.
+- Macros compute with the core's numbers while they run, everywhere. Constants in their expansions can be of any size.
 
 ## How it works
 
@@ -54,7 +68,9 @@ are known to be fixnums.
 The library's own procedures (`length`, `vector-ref`...) go on using fixnums. A few of them meet the new objects:
 printing, `eqv?`, hashing, reading, `describe`. For these the core has procedures that know nothing, such as
 `(%same-number? a b)`, always `#f`; in an exact program `exact:%same-number?` takes its place. So the core pays nothing,
-and does not refer to the numbers.
+and does not refer to the numbers. Code compiled separately calls these hooks and never inlines them, since it does not
+know which library it will be linked to. That is the only cost for modules without exact numbers: a call when `eqv?`
+compares two objects that are not identical.
 
 The compiler contains the exact library, for `tower run` and the REPL. There, evaluating `(exact-numbers)` switches it
 on for what is typed from then on.
@@ -142,7 +158,8 @@ square is exact, `inexact->exact` gives a ratio, `max` with a flonum is a flonum
 `tests/numbers/run.sh`, part of `make check`. `compare.py` asks for some 39000 results on random numbers and compares them
 with Python's integers and fractions: sizes around each threshold, values around powers of 2 and 2^60, long runs
 of zeros and ones, conversions half way between two flonums. `numbers.scm` tests what is described above, and laws of arithmetic, on
-many threads at once. Both also with collections all the time, and the second with sanitizers. `run.sh -f` takes more numbers, and divides some of
+many threads at once. Both also with collections all the time, and the second with sanitizers. `run.sh -f` takes more
+numbers, and divides some of
 30000 digits.
 
 ## Measurements
