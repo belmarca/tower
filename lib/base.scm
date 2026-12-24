@@ -364,25 +364,34 @@
        (cons (car strings)
              (append-map (lambda (s) (list separator s)) (cdr strings))))))
 
+;; The position of the first byte b of s from start to end, or if there is none, end or more.
+(define (%find-byte s b start end)
+  (if (not (and (string? s) (fixnum? start) (fixnum? end))) (%trap 'byte-ref s start))
+  (let loop ((i start))
+    (cond ((>= i end) i) ((eq? (byte-ref s i) b) i) (else (loop (+ i 1))))))
+
 ;; Split at each occurrence of an (ASCII) character: "a,,b" -> ("a" "" "b").
 (define (string-split s c)
-  (let loop ((start 0))
-    (let ((i (string-index s c start)))
-      (if i
-          (cons (substring s start i) (loop (+ i 1)))
-          (list (substring s start (string-length s)))))))
+  (let ((n (string-length s)) (b (char->integer c)))
+    (let loop ((start 0))
+      (let ((i (%find-byte s b start n)))
+        (if (< i n)
+            (cons (substring s start i) (loop (+ i 1)))
+            (list (substring s start n)))))))
 
 ;; Index of the first occurrence of an (ASCII) character at or after start, or #f.
 (define (string-index s c . start)
-  (let ((n (string-length s)) (b (char->integer c)))
-    (let loop ((i (if (pair? start) (car start) 0)))
-      (cond ((>= i n) #f) ((eq? (byte-ref s i) b) i) (else (loop (+ i 1)))))))
+  (let* ((n (string-length s)) (i (%find-byte s (char->integer c) (if (pair? start) (car start) 0) n)))
+    (if (< i n) i #f)))
 
 ;; Index of the first occurrence of string x in s, at `start' or later, or #f.
 (define (string-search s x . start)
-  (let ((last (- (string-length s) (string-length x))))
-    (let loop ((i (if (pair? start) (car start) 0)))
-      (cond ((> i last) #f) ((%string-at? s i x) i) (else (loop (+ i 1)))))))
+  (let ((start (if (pair? start) (car start) 0)) (end (+ (- (string-length s) (string-length x)) 1)))
+    (if (= (string-length x) 0)
+        (if (< start end) start #f)
+        (let loop ((i start))
+          (let ((i (%find-byte s (byte-ref x 0) i end)))
+            (cond ((>= i end) #f) ((%string-at? s i x) i) (else (loop (+ i 1)))))))))
 
 ;; Without white space at both ends.
 (define (string-trim s)

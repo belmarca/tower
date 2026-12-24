@@ -60,7 +60,7 @@
           ((and (eq? next 33) (equal? start '(1 . 1))) (%skip-line port) #t)
           (else #f))))
 
-(define (%skip-line port) (%advance! port (%span port 0 %newline)))
+(define (%skip-line port) (%advance! port (%line-length port 0)))
 
 (define (%skip-block port)              ; at #|; these comments nest
   (define start (%position port))
