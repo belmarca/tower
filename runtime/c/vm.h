@@ -450,17 +450,23 @@ extern const long symbols_size;
 
 DECLARE(f_main);
 
-/* The same for code loaded into a running program: see module.c. */
+/* The same for a module: see module.c. */
 struct module {
     word *data;     long data_size;
     word *symbols;  long symbols_size;
     const struct code_info *code;  long code_size;
     segment main;
+    int *first_host_type, host_types;       /* see number_host_objects */
+    int *first_host_export, host_exports;
     struct module *next;
 };
-#define MODULE                                                            \
-    __attribute__((visibility("default"))) struct module the_module = {   \
+#define MODULE(name, ...)                                                 \
+    __attribute__((visibility("default"))) struct module name = {         \
         data, sizeof data / sizeof data[0], symbols, sizeof symbols / sizeof symbols[0] - 1, \
-        code_table, sizeof code_table / sizeof code_table[0] - 1, f_main, 0 }
+        code_table, sizeof code_table / sizeof code_table[0] - 1, f_main __VA_OPT__(,) __VA_ARGS__ }
+
+/* A program and the modules it uses, in the order in which they run. */
+#define LINKED_MODULES(...)                                               \
+    __attribute__((visibility("default"))) struct module *const linked_modules[] = { __VA_ARGS__, 0 }
 
 #endif

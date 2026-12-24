@@ -12,8 +12,9 @@ Times, and the numbers in names like `x.123`, will be different for you.
 5. [Threads](#5-threads)
 6. [C](#6-c)
 7. [Programs: run, debug, profile](#7-programs-run-debug-profile)
-8. [Standard Scheme](#8-standard-scheme)
-9. [The bootstrap](#9-the-bootstrap)
+8. [Modules](#8-modules)
+9. [Standard Scheme](#9-standard-scheme)
+10. [The bootstrap](#10-the-bootstrap)
 
 Build it first, with `make -j8`. For line editing and history in the REPL, install `rlwrap`:
 `bin/tower` uses it if it is there. Below, `tower` is `bin/tower`; put it in your path, or
@@ -431,7 +432,66 @@ $ tower profile slow.scm
 `own` is the time in the procedure itself, `all` includes what it calls. The percentages are right, but
 do not trust the total: most Linux kernels let the clock tick every 4 ms, not every one as assumed.
 
-## 8. Standard Scheme
+## 8. Modules
+
+A file that says what it exports is a module. Others `use` it, all of it or some names:
+
+```scheme stack.scm
+(export new-stack push! pop!)
+(define-record stack items)
+(define (new-stack) (make-stack '()))
+(define (push! s x) (set-stack-items! s (cons x (stack-items s))))
+(define (pop! s)
+  (let ((l (stack-items s)))
+    (set-stack-items! s (cdr l))
+    (car l)))
+```
+
+```scheme rpn.scm
+(use "stack.scm")
+(define (apply-operator op a b)
+  (case op ((+) (+ a b)) ((-) (- a b)) ((*) (* a b)) (else (error "unknown operator" op))))
+(define (calculate tokens)
+  (let ((s (new-stack)))
+    (for-each (lambda (token)
+                (push! s (or (string->number token)
+                             (let* ((b (pop! s)) (a (pop! s))) (apply-operator (string->symbol token) a b)))))
+              tokens)
+    (pop! s)))
+(print (calculate (command-line)))
+```
+
+```sh
+$ tower run rpn.scm 3 4 + 5 '*'
+$ ls .tower
+```
+
+`stack.scm` was compiled by itself: next time, only what has changed is compiled again. The interface is
+text, and contains what other modules may inline. `tower -s` makes an executable from the same objects, in a
+fraction of the time that it takes to compile the whole program at once, which `tower` without `-s` does, for the fastest code.
+(The very first `-s` also compiles the library.)
+
+```sh
+$ tower -s rpn.scm -o rpn
+$ ./rpn 1 2 -
+```
+
+There is no hidden state: the variable `stack-items` of the module is the global variable
+`stack#stack-items`, also in the REPL, whether it is exported or not.
+
+```repl tower
+> (use "stack.scm")
+> (define s (new-stack))
+> (push! s 'something)
+> (stack#stack-items s)
+> stack-items
+1> ,q
+> ,q
+```
+
+Macros can be exported too. All of this is in [MODULES.md](MODULES.md).
+
+## 9. Standard Scheme
 
 A program that starts with an `import` is an R7RS program: hygienic macros, libraries, strings of
 characters, exact integers of any size and ratios. It is another front end for the same compiler.
@@ -458,7 +518,7 @@ $ tower run fact.scm
 The REPL and the debugger do not know R7RS yet. What differs from the report is listed in
 [R7RS.md](R7RS.md#deviations).
 
-## 9. The bootstrap
+## 10. The bootstrap
 
 The repository contains no generated code. `make` compiles `seed/seed.c`, an interpreter for the core
 language, which runs the compiler, from source, on itself. This gives `build/stage1.c`. From that,

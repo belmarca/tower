@@ -20,19 +20,22 @@
 
 ;; The core forms of all top-level forms in the file.
 (define (expand-file path library?)
-  (let ((port (open-input-file path)) (directory (directory-of path)) (previous source-file))
+  (let ((port (open-input-file path)) (directory (directory-of path)) (previous source-file) (previous-path path-being-read))
     (define (include file library?)
       (let ((full (if (char=? (string-ref file 0) #\/) file (string-append directory file))))
         (if (and (not library?) (library-file? full)) '()
             (expand-file full library?))))
     (let loop ((items '()))
       (set! source-lines '())
-      (set! source-file (if library? (string-append "lib/" (file-name-of path)) path))
+      (set! path-being-read path)
+      (set! source-file (if library? (string-append "lib/" (file-name-of path)) (path-in-module path)))
       (let ((form (read-with-positions port
                     (lambda (pair line) (set! source-lines (cons (cons pair line) source-lines))))))
         (if (eof-object? form)
             (begin (close-input-port port)
                    (set! source-file previous)
+                   (set! path-being-read previous-path)
+                   (if (not library?) (note-source! path))
                    (append-map (lambda (l) l) (reverse items)))
             (loop (cons (expand-top form library? include) items)))))))
 
@@ -55,26 +58,30 @@
 ;; lib:name. To change the library's variable, use set!. Names starting with %
 ;; belong to the system: defining one replaces it.
 (define (separate-names library program)
+  (rename-globals library (shared-names (defined-names library) program) "lib:"))
+
+(define (shared-names names program)     ; those that the program defines too
   (let ((mine (make-table)))
     (for-each (lambda (n) (if (not (string-prefix? "%" (symbol-name n))) (table-set! mine n #t)))
               (defined-names program))
-    (rename-globals library
-                    (filter (lambda (n) (table-ref mine n #f)) (defined-names library))
-                    "lib:")))
+    (filter (lambda (n) (table-ref mine n #f)) names)))
 
 (define (defined-names items) (map cadr (filter (lambda (i) (eq? (car i) 'define)) items)))
 
 (define (rename-globals items names prefix)
   (let ((new (make-table)))
     (for-each (lambda (n) (table-set! new n (string->symbol (string-append prefix (symbol->string n))))) names)
-    (let ((new-name (lambda (n) (table-ref new n n))))
-      (define (rename x)
-        (match x
-          (('global name) (list 'global (new-name name)))
-          (('set-global! name e) (list 'set-global! (new-name name) (rename e)))
-          (('define name e) (list 'define (new-name name) (rename e)))
-          (_ (map-core rename x))))
-      (if (null? names) items (map rename items)))))
+    (replace-globals items new)))
+
+(define (replace-globals items new)      ; new: name -> new name
+  (define (new-name n) (table-ref new n n))
+  (define (rename x)
+    (match x
+      (('global name) (list 'global (new-name name)))
+      (('set-global! name e) (list 'set-global! (new-name name) (rename e)))
+      (('define name e) (list 'define (new-name name) (rename e)))
+      (_ (map-core rename x))))
+  (if (= (table-count new) 0) items (map rename items)))
 
 ;; ---- Compiling --------------------------------------------------------------------------
 
@@ -89,10 +96,13 @@
 (define (hidden-part items) (member '(call (global hide-program)) items))
 
 (define (expand-library)
-  (append (expand-file (string-append library-directory "all.scm") #t)
-          (expand-file (string-append library-directory "eval.scm") #t)
-          (expand-file (string-append library-directory "wrappers.scm") #t)
-          (fixed-wrappers)))
+  (let ((items (append (expand-file (string-append library-directory "all.scm") #t)
+                       (expand-file (string-append library-directory "eval.scm") #t)
+                       (expand-file (string-append library-directory "wrappers.scm") #t)
+                       (fixed-wrappers))))
+    (set! library-values (make-table))   ; for check-uses, below
+    (note-values! library-values items)
+    items))
 
 ;; Forget what we know about the global variables of the previous program.
 (define (reset-globals! library)
@@ -105,64 +115,86 @@
 (define (static-procedures names)
   (map (lambda (n) (cons n n)) (filter (lambda (n) (global-procedure? (global-info n))) names)))
 
-;; Expand a program, and warn about variables that nobody defines, and calls with a
-;; wrong number of arguments. library: its definitions, if we have them; known?: is
-;; there a variable of this name in any case?
-(define (expand-program-file path library known?)
-  (set! global-uses '())
-  (set! note-uses? #t)
-  (let ((program (expand-file path #f)))
-    (set! note-uses? #f)
-    (check-uses program library known?)
-    program))
+;; Expand a file of the program, noting the global variables it mentions for `check-uses'.
+(define (expand-program-file path)
+  (let ((before note-uses?))
+    (set! global-uses '())
+    (set! note-uses? #t)
+    (let ((items (expand-file path #f)))
+      (set! note-uses? before)
+      items)))
 
-(define warned '())                      ; names; one warning for each is enough
-(define (check-uses program library known?)
-  (define values (make-table))           ; global variable -> its value, or #f if it changes
-  (define (define-all! items)
-    (let ((new (make-table)))
-      (for-each (lambda (i) (if (eq? (car i) 'define) (table-set! new (cadr i) (if (table-has? new (cadr i)) #f (caddr i))))) items)
-      (table-for-each (lambda (name e) (if (not (table-has? values name)) (table-set! values name e))) new)))
+(define library-values (make-table))     ; see `note-values!'
+(define (note-values! values items)      ; global variable -> its value, or #f if it changes
+  (for-each (lambda (i)
+              (if (eq? (car i) 'define)
+                  (table-set! values (cadr i) (if (table-has? values (cadr i)) #f (caddr i)))))
+            items))
+
+;; Warn about variables that nobody defines, and calls with a wrong number of arguments,
+;; in the file just expanded: these are its items, before the names have been resolved.
+(define warned '())                      ; full names; one warning for each is enough
+(define (check-uses items)
+  (define values (make-table))
+  (define own (make-table))              ; name or full name -> name
+  (define (resolve name) (or (table-ref own name #f) (table-ref imports name name)))
+  ;; In expansions of macros. An interface does not describe all variables of its module.
+  (define (of-a-module? text) (any (lambda (u) (string-prefix? (string-append (symbol->string (unit-name u)) "#") text)) (used-units)))
   (define (assignments! x)
-    (if (and (pair? x) (eq? (car x) 'set-global!)) (table-set! values (cadr x) #f))
+    (if (and (pair? x) (eq? (car x) 'set-global!)) (table-set! values (resolve (cadr x)) #f))
     (for-each-core assignments! x))
   (define (warn-at use . l)
-    (set! warned (cons (vector-ref use 0) warned))
     (write-string (string-append (place (vector-ref use 2) (vector-ref use 3) (vector-ref use 4)) ": warning: "
                                  (string-append* l) "\n") stderr))
   (define (check use)
-    (let ((name (vector-ref use 0)) (nargs (vector-ref use 1)))
-      (cond ((memq name warned))
-            ((table-has? values name)
-             (match (table-ref values name #f)
+    (let* ((written (vector-ref use 0)) (nargs (vector-ref use 1)) (name (resolve written)) (text (symbol->string written)))
+      (define (wrong! . l)
+        (set! warned (cons (if (table-has? own written) (full-name name) name) warned))
+        (apply warn-at use l))
+      (cond ((warned? name))
+            ((or (table-has? values name) (table-has? library-values name))
+             (match (table-ref values name (table-ref library-values name #f))
                (('lambda _ params rest? . _)
                 (let ((n (- (length params) (if rest? 1 0))))
                   (if (and nargs (or (< nargs n) (and (not rest?) (> nargs n))))
-                      (warn-at use (symbol->string name) " takes " (if rest? "at least " "") (number->string n)
-                               (if (= n 1) " argument" " arguments") ", here it gets " (number->string nargs)))))
+                      (wrong! text " takes " (if rest? "at least " "") (number->string n)
+                              (if (= n 1) " argument" " arguments") ", here it gets " (number->string nargs)))))
                (_ #f)))
-            ((not (known? name)) (warn-at use "unbound variable: " (symbol->string name))))))
-  (define-all! program)
-  (define-all! library)
-  (for-each (lambda (i) (assignments! (if (eq? (car i) 'define) (caddr i) i))) program)
+            ((not (or (built-in? name) (of-a-module? text))) (wrong! "unbound variable: " text)))))
+  (for-each (lambda (n) (table-set! own n n) (table-set! own (full-name n) n)) (defined-names items))
+  (note-values! values items)
+  (for-each (lambda (u) (note-values! values (unit-items u))) (used-units))
+  (for-each (lambda (i) (assignments! (if (eq? (car i) 'define) (caddr i) i)))
+            (append items (append-map unit-items (used-units))))
   (for-each check (reverse global-uses)))
+
+(define (warned? name)                   ; `tower run' may have renamed it: see run.scm
+  (any (lambda (w) (or (eq? w name) (eq? (symbol-append 'run: w) name))) warned))
 
 (define (built-in? name) (or (primitive name) (assq name runtime-procedures) (eq? name 'apply)))
 
 (define (compile-file path)              ; returns the IR
   (let* ((library (expand-library))
-         (program (expand-program-file path library built-in?))
+         (program (expand-main path))
          (hidden (hidden-part program))
          (public (if hidden (defined-names (list-head program (- (length program) (length hidden)))) '()))
          (export? (exports-library? program))
          (program (if hidden (rename-globals program (defined-names hidden) "program:") program))
-         (library (separate-names library program)))
-    (compile-items library program (append public (if export? (defined-names library) '())))))
+         (shared (shared-names (defined-names library) program))
+         (library (rename-globals library shared "lib:"))
+         (modules (rename-globals (append-map unit-items (used-units)) shared "lib:")))
+    (compile-items library (then-exit (append modules program))
+                   (append public (if export? (append (defined-names modules) (defined-names library)) '())))))
+(define (then-exit program) (append program (list '(call (global exit) '0))))
+
+;; The library alone, for executables made of modules that are linked to it.
+(define (compile-library) (compile-library-items (expand-library)))
+(define (compile-library-items library) (compile-items library '() (defined-names library)))
 
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
   (reset-globals! library)
-  (let* ((items (optimize library (append program (list '(call (global exit) '0))) (cons '%trap exported)))
+  (let* ((items (optimize library program (cons '%trap exported)))
          (procs (lower-program items)))
     (cons 'program
           (cons (if (null? exported)
@@ -173,14 +205,31 @@
                      (static-procedures exported)))
                 (map improve procs)))))
 
-;; The IR of definitions to be loaded into this running system, which has the
-;; library already. Its procedures can still be inlined in ours; after that they
-;; are global variables like any other.
-(define (compile-definitions program) (compile-module (expand-library) program))
+;; The IR of code to be linked to a system that has the library already, and maybe
+;; modules, described by the items in `library' too. These procedures can still be
+;; inlined in ours; after that they are global variables like any other.
 (define (compile-module library program)
+  (lower-module library (optimize-module library program)))
+
+(define (optimize-module library program)
   (reset-globals! library)
-  (let ((items (list-tail-from-end (optimize library program '()) (length program))))
-    (for-each (lambda (n) (set-global-defs! (global-info n) 0)) (defined-names library))
-    (let ((procs (lower-program items)))
-      (cons 'program (cons (static-procedures (defined-names items)) (map improve procs))))))
+  ;; `tower run' sets these variables.
+  (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))
+  (list-tail-from-end (optimize library program '()) (length program)))
 (define (list-tail-from-end l n) (list-tail l (- (length l) n)))
+
+(define (check-calls x)                  ; of procedures that are not ours; `lower-call' looks at the others
+  (match x
+    (('call ('global name) . args)
+     (when (and (table-ref bound-globals name #f) (global-procedure? (global-info name))))
+     (let ((f (global-value (global-info name))))
+       (if (not (argument-count-ok? args (caddr f) (list-ref f 3))) (warn-arguments name))))
+    (_ #f))
+  (for-each-core check-calls x))
+
+(define (lower-module library items)
+  (for-each check-calls items)
+  ;; Except for %trap, which every target provides: `lower-call' knows that it does not return.
+  (for-each (lambda (n) (if (not (eq? n '%trap)) (set-global-defs! (global-info n) 0))) (defined-names library))
+  (let ((procs (lower-program items)))
+    (cons 'program (cons (static-procedures (defined-names items)) (map improve procs)))))

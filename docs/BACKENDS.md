@@ -13,10 +13,13 @@ not: `live.scm` (which variables does each call have to save?) and `image.scm`
 
 ## What a target provides
 
-**1. A code generator**, `src/backend-X.scm`: a procedure `(generate-X program port)`,
+**1. A code generator**, `src/backend-X.scm`: a procedure `(generate-X program port . linkage)`,
 where `program` is what `compile-file` returns. It walks each procedure body, which
 is made of nine kinds of tail expressions, a dozen simple operations, and the
-primitives of `src/prims.scm`. `main.scm` chooses the generator.
+primitives of `src/prims.scm`. `main.scm` chooses the generator. For modules
+([MODULES.md](MODULES.md)), the last argument says what else there is: none, the program is complete;
+a symbol, this is the module of that name; a list, the program needs these modules. In both cases
+global variables not defined here are found by name.
 
 **2. A runtime**, `runtime/X/`, with:
 
@@ -30,7 +33,8 @@ primitives of `src/prims.scm`. `main.scm` chooses the generator.
 The contract for primitives, in particular what each does with wrong arguments (call
 `%trap`), is in [LANGUAGE.md](LANGUAGE.md). The tests in `tests/lib` check it.
 
-**3. A driver**: `bin/tower` knows how to turn the output into something that runs.
+**3. A driver**: `bin/tower` knows how to turn the output into something that runs; `src/run.scm`
+does it for modules. The interfaces of modules contain nothing about the target.
 
 ## What to think about first
 

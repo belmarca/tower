@@ -1,0 +1,21 @@
+counter starts
+a/util starts
+b/util starts
+shapes starts
+facade starts
+macros starts (secret (secret 0))
+main starts
+100 0 1 2 2
+11 11 11
+name-in-a (name-in-b 11) 8
+(my-filter 1) (2 4) mine of-counter
+9 #t 3 (9 16)
+25 #t 1
+(10000 20000 30000) 0 6 9
+5.0 5.0
+9 25 ((x . 100) (x . 100) (x . 100)) (secret (secret 7)) positive
+other other 11
+(quotient 7 2 1) ((quotient 9 2 1) (quotient 8 3 2)) (apply f x)
+8 9 111
+square-side: bad argument: no-square
+status 0

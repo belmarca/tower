@@ -350,6 +350,9 @@ gone on.
 does just that, loads it as a module (`runtime/c/module.c`), and tells the evaluator that this is how to do
 `%host:f`. The rest of the program is evaluated as always.
 
+**Modules.** Host types and procedures called by C have numbers, which are small constants in the C code. A module
+compiled separately starts from 0, and learns when it is linked where its numbers begin (`runtime/c/module.c`).
+
 **Building.** The options of `host-link` are in a comment on the second line of the C file, where `bin/tower` finds
 them.
 
