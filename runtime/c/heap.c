@@ -282,10 +282,7 @@ static void scan(struct worker *w, word *p, word *end)
     while (p < end) {
         word v = *p;
         if (IS_HEADER(v) && HEADER_KIND(v) >= KIND_RAW) p += OBJECT_WORDS(v);
-        else {
-            if (IN_HEAP(v)) *p = forward(w, v);             /* with any tag: most words are no such pointers */
-            p++;
-        }
+        else *p++ = forward(w, v);
     }
 }
 
@@ -429,7 +426,7 @@ static void collect(struct processor *P)
     if (visit_scheduler_roots) visit_scheduler_roots(forward_place);
     host_visit_roots(forward_place);
     scan(&worker, data, data + data_size);
-    for (long i = 0; i < symbols_size; i++) scan(&worker, &SYMBOL_VALUE(symbols[i]), &SYMBOL_VALUE(symbols[i]) + 1);
+    for (long i = 0; i < symbols_size; i++) forward_place(&SYMBOL_VALUE(symbols[i]));
     visit_modules(scan_static);
 
     /* Let the others help. */
