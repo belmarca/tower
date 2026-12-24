@@ -27,6 +27,9 @@ for name in debug interrupt; do
     timeout 60 bin/tower debug tests/debug/$name.scm < tests/debug/$name.in > "$tmp/$name" 2>&1; echo "status $?" >> "$tmp/$name"
     check $name
 done
+# The profiler: names and order of the procedures that take more than a tenth of the time
+timeout 60 bin/tower profile tests/debug/profile.scm 2>&1 | awk '/%/ { if ($1 + 0 > 10) print $3; if ($2 + 0 > 99) all = 1 } END { print all }' > "$tmp/profile"
+check profile
 timeout 20 build/tower-compiler --repl < tests/debug/repl.in > "$tmp/repl" 2>&1
 check repl
 timeout 60 bin/tower < tests/debug/native.in 2>&1 | sed 's/ in [0-9]* ms$//' > "$tmp/native"

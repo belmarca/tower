@@ -9,11 +9,20 @@
 */
 #include "runtime.h"
 
-static const struct code_info *find_code(word code)
+static const struct code_info *search_code(word code)
 {
     for (long i = 0; i < code_table_size; i++)
         if (CODE(code_table[i].code) == code) return &code_table[i];
     return find_module_code(code);
+}
+
+/* The tables are long, but debuggers and profilers ask for the same few. */
+static const struct code_info *find_code(word code)
+{
+    static _Thread_local struct { word code; const struct code_info *info; } found[256];
+    size_t i = (code >> 4) % 256;
+    if (found[i].code != code || !found[i].info) found[i].code = code, found[i].info = search_code(code);
+    return found[i].info;
 }
 
 /*

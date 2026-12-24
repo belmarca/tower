@@ -11,7 +11,7 @@ REPL.
     tests/compiler/fuzz/fuzz.py --show 153                           print it
 
 A number always gives the same program, until `generate.py` changes. `make
-check-compiler` runs numbers 0 to 199, after `../regressions.scm`, where the
+check-compiler` runs numbers 0 to 119, after `../regressions.scm`, where the
 programs that once failed are kept. When you fix a bug, add it there, reduced.
 
 | File | |
@@ -53,6 +53,7 @@ bit by bit.
 - `call/cc`: escapes, also out of loops and `for-each`; continuations called
   again, also to go back into a loop; generators. `try`, `with-handler` and
   `raise`, with some thirty ways to fail, in deep recursion and in loops.
+- Globals that several procedures read before their definition has run.
 - `set!` of globals and parameters, records, `parameterize`, recursion to a
   depth of 9000, and enough garbage for many collections.
 

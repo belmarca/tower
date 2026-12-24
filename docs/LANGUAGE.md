@@ -71,6 +71,7 @@ exactly the number of arguments shown, and are also first-class values.
     make-flonum                  (high low) inverse
     char->integer integer->char
     string-length byte-ref byte-set!      (s i) (s i byte)
+    string=? (a b)         string-hash (s) see below
     vector-length vector-ref vector-set!
     vector                       any number of arguments
     symbol-value set-symbol-value!   (sym) (sym v) global variable by name; reading unbound is an error
@@ -97,7 +98,6 @@ the compiled system):
 
     make-vector (n fill)   make-string (n byte)
     string-copy! (dst dst-start src src-start count)    memmove semantics, bounds checked
-    string=? (a b)         string-hash (s) see below
     string->symbol (s) copies s    make-symbol (s) uninterned
     apply (f x ... list)   call/cc (f)     continuation is a 1-argument procedure
     %read  (fd string start count) -> bytes read, 0 at end, negative on error
@@ -128,7 +128,7 @@ When a primitive fails, the implementation calls the global procedure `%trap`:
 |---|---|
 | primitive given bad arguments | `(%trap 'car 5 #f)`, `(%trap '+ 1 "x")`, `(%trap 'vector-ref v i)`, `(%trap 'vector-set! v i)` |
 | fixnum overflow | `(%trap 'overflow a b)`, for `(- a)`: `(%trap 'overflow a #f)` |
-| unbound global | `(%trap 'unbound 'name #f)` |
+| global that is unbound, or not yet defined | `(%trap 'unbound 'name #f)` |
 | calling a non-procedure | `(%trap 'call f nargs)` |
 | wrong argument count | `(%trap 'arity f nargs)` |
 

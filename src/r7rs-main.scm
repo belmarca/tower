@@ -20,6 +20,7 @@
 (include "ir-check.scm")
 (include "compile.scm")
 (include "run.scm")
+(include "profile.scm")
 (include "r7rs-names.scm")
 (include "r7rs-syntax.scm")
 (include "r7rs.scm")
@@ -27,11 +28,15 @@
 (include "driver.scm")
 
 (set! %uncaught r7:uncaught)
+(define run
+  (program-runner compile-r7rs-program r7:report 'run:r7:command-line
+                  (lambda (path arguments) (map utf8->text (cons path arguments)))))
+
 (main compile-r7rs-file r7:report
       (lambda (files) (usage))          ; no REPL yet
-      (program-runner compile-r7rs-program r7:report 'run:r7:command-line
-                      (lambda (path arguments) (map utf8->text (cons path arguments))))
-      (lambda (path arguments)
-        (write-string "The debugger does not know R7RS yet.\n" stderr)
-        (exit 64))
+      (list (cons "--run" run)
+            (cons "--profile" (profiler run))
+            (cons "--debug" (lambda (path arguments)
+                              (write-string "The debugger does not know R7RS yet.\n" stderr)
+                              (exit 64))))
       (command-line))

@@ -137,8 +137,18 @@
     (%put-byte 10 port)
     (%done port)))
 
+;; When the program ends normally or calls exit, call f, the latest one first.
+(define %exit-procedures '())
+(define (at-exit f) (set! %exit-procedures (cons f %exit-procedures)))
+
 ;; Flush the standard ports and leave.
 (define (exit . code)
+  (let loop ()
+    (when (pair? %exit-procedures)
+      (let ((f (car %exit-procedures)))
+        (set! %exit-procedures (cdr %exit-procedures))
+        (f)
+        (loop))))
   (flush-output stdout)
   (flush-output stderr)
   (%exit (if (pair? code) (car code) 0)))

@@ -344,6 +344,24 @@ struct doubles { double p, q; } rt_to_doubles(word a, word b);
 /* The value of any number as a double. */
 static inline double number_value(word w) { return IS_FIXNUM(w) ? (double)UNFIX(w) : flonum_value(w); }
 
+/* The words of a string, with its length in the header; its padding is always zero. */
+static inline int strings_equal(word a, word b)
+{
+    if (HEADER_OF(a) != HEADER_OF(b)) return 0;
+    for (size_t i = OBJECT_WORDS(HEADER_OF(a)) - 1; i > 0; i--)
+        if (OBJECT_FIELD(a, i) != OBJECT_FIELD(b, i)) return 0;
+    return 1;
+}
+
+/* h = h * 33 + byte, wrapped to 61 bits as a signed number, then made positive. */
+static inline word hash_bytes(const unsigned char *s, size_t n)
+{
+    word h = FIX(5381);
+    for (size_t i = 0; i < n; i++) h = h * 33 + FIX(s[i]);
+    return h & FIX(FIX_MAX);
+}
+static inline word string_hash(word s) { return hash_bytes(STRING_BYTES(s), STRING_LENGTH(s)); }
+
 /* Set the double d to the value of w, or else do what follows. */
 #define TO_DOUBLE(d, w, ...)                                              \
     do {                                                                  \

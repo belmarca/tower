@@ -42,6 +42,8 @@
                        (defined-names program))))
     (compile-definitions (rename-globals program (cons 'command-line ours) "run:"))))
 
+(define (on-start) #f)                  ; called when the program is compiled and loaded
+
 ;; A procedure to run the program in a file with some arguments. compile-program:
 ;; path -> IR, in which the variable `command-line' has another name; it is set to
 ;; the procedure (command-line path arguments).
@@ -49,5 +51,6 @@
   (lambda (path arguments)
     (set-symbol-value! name (lambda () (command-line path arguments)))
     (let ((main (or-exit report (lambda () (native-code (compile path compile-program report))))))
+      (on-start)
       (main)                            ; error-frames knows that the program's stack starts here
       (exit 0))))

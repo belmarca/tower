@@ -5,46 +5,56 @@
 ** Retrying after a failed space test, continuations, apply.
 */
 #include <signal.h>
+#include <sys/time.h>
 #include <unistd.h>
 #include "runtime.h"
 
 /* ---- Retry --------------------------------------------------------------------- */
 
 /*
-** (%on-interrupt f): from now on, when the user interrupts the program (control-C),
-** the processor that is the first to fail a space test calls f, on top of what it
-** is doing; when f returns, that goes on. With #f, control-C ends the program as
-** usual. It also does if the previous one has not been noticed: something is
-** stuck, perhaps in C.
+** (%on-signal which f): call f when something happens outside: when the user types
+** control-C (which = 0), or for each millisecond of processor time (1; for
+** profilers). A signal can come at any moment; so it only makes the next space
+** tests fail, and the processor that is the first to come here calls (f n), on top
+** of what it was doing: n signals have come since the last call. When f returns,
+** the program goes on. If f is #f, there are no more calls.
+**
+** Two control-C without any test between them end the program: it is stuck,
+** perhaps in C.
 */
-static word user_handler = FALSE;
-static int  user_waits;                                     /* a control-C was not noticed yet */
+static struct event { word handler; int count; } events[2] = { { FALSE, 0 }, { FALSE, 0 } };
 
-static void on_control_c(int signal)
+static void on_signal(int signal)
 {
-    if (__atomic_exchange_n(&user_waits, 1, __ATOMIC_RELAXED)) _exit(130);
+    struct event *e = &events[signal == SIGPROF];
+    if (__atomic_fetch_add(&e->count, 1, __ATOMIC_RELAXED) && signal == SIGINT) _exit(130);
     for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++) interrupt(processors[i]);
 }
 
-SEGMENT(rt_on_interrupt)
+SEGMENT(rt_on_signal)
 {
-    static int known;                                       /* to the collector */
-    if (!known) add_root(&user_handler), known = 1;
-    user_handler = a1;
-    __atomic_store_n(&user_waits, 0, __ATOMIC_RELAXED);
-    struct sigaction action = { .sa_handler = a1 == FALSE ? SIG_DFL : on_control_c, .sa_flags = SA_RESTART };
-    sigaction(SIGINT, &action, NULL);
+    static int known;                                       /* are the handlers, to the collector? */
+    if (!known) add_root(&events[0].handler), add_root(&events[1].handler), known = 1;
+    int which = a1 == FIX(1), on = a2 != FALSE;
+    struct event *e = &events[which];
+    e->handler = a2;
+    __atomic_store_n(&e->count, 0, __ATOMIC_RELAXED);
+    struct sigaction action = { .sa_handler = on ? on_signal : which ? SIG_IGN : SIG_DFL, .sa_flags = SA_RESTART };
+    sigaction(which ? SIGPROF : SIGINT, &action, NULL);
+    if (which) setitimer(ITIMER_PROF, &(struct itimerval){ { 0, on * 1000 }, { 0, on * 1000 } }, NULL);
     RETURN(VOID);
 }
 
-/* The stack must be complete: whatever is on top will be returned to. */
-#define SERVE_USER()                                                                        \
+/* Call the handlers. The stack must be complete: whatever is on top will be returned to. */
+#define SERVE_SIGNALS()                                                                     \
     do {                                                                                    \
-        if (UNLIKELY(__atomic_load_n(&user_waits, __ATOMIC_RELAXED)) && !vm.leaving         \
-            && __atomic_exchange_n(&user_waits, 0, __ATOMIC_RELAXED)) {                     \
-            ARGC(0);                                                                        \
-            JUMP0(CODE_OF(user_handler), user_handler);                                     \
-        }                                                                                   \
+        for (struct event *e = events; e < events + 2 && !vm.leaving; e++)                  \
+            if (UNLIKELY(__atomic_load_n(&e->count, __ATOMIC_RELAXED))) {                   \
+                int n = __atomic_exchange_n(&e->count, 0, __ATOMIC_RELAXED);                \
+                if (!n) continue;                       /* another processor was faster */  \
+                ARGC(1);                                                                    \
+                JUMP1(CODE_OF(e->handler), e->handler, FIX(n));                             \
+            }                                                                               \
     } while (0)
 
 /*
@@ -68,7 +78,7 @@ SEGMENT(rt_retry)
     SAVE_REGISTERS();
     enter_runtime(&vm, words);
     LOAD_REGISTERS();
-    SERVE_USER();
+    SERVE_SIGNALS();
     if (__atomic_load_n(&vm.preempt, __ATOMIC_RELAXED) && vm.thread != FALSE && !vm.leaving && !CURRENT_LEVEL) {
         __atomic_store_n(&vm.preempt, 0, __ATOMIC_RELAXED);
         JUMP0(rt_yield, NOTHING);                           /* our time is over; `self` may have moved */
@@ -104,7 +114,7 @@ SEGMENT(rt_retry_return)
     SAVE_REGISTERS();
     enter_runtime(&vm, words);
     LOAD_REGISTERS();
-    SERVE_USER();
+    SERVE_SIGNALS();
     RETURN(VOID);
 }
 
@@ -331,4 +341,4 @@ SEGMENT(rt_apply)
 }
 
 CHECKED(rt_call_cc, 1)
-CHECKED(rt_on_interrupt, 1)
+CHECKED(rt_on_signal, 2)
