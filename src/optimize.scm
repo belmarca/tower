@@ -167,7 +167,7 @@
                   (finish-let kept (simplify (caddr x)))
                   (loop (cdr b) (bind-variable (caar b) (cadar b) #f kept)))))
            ((letrec)
-            (let* ((live (filter (lambda (b) (> (var-refs (car b)) 0)) (cadr x)))
+            (let* ((live (filter (lambda (b) (or (> (var-refs (car b)) 0) (> (var-sets (car b)) 0))) (cadr x)))
                    (once (filter (lambda (b) (single-call? (car b) (cadr b))) live)))
               ;; A lone procedure that does not call itself is just a let.
               (if (and (pair? once) (null? (cdr live))
