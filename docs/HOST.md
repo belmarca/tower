@@ -116,7 +116,8 @@ longer, say so:
 ```
 
 Now others can collect garbage meanwhile. The processor is still occupied. To wait for thousands of sockets, use
-non-blocking calls and `(wait-for-input fd)`, as `examples/http.scm` does.
+non-blocking calls and `(wait-for-input fd)`, as `examples/http.scm` does. If another thread may be waiting for
+`fd`, close it with `(%close fd)`, which wakes that thread up; `close` in C does not.
 
 ### Libraries
 
