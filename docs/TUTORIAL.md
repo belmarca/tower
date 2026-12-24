@@ -620,11 +620,18 @@ Type ,help for help.
 > (define other 2)
 > (swap! tmp other)
 > (list tmp other)
-> ,m (swap! tmp other)
+(2 1)
 > (define (mean . l) (/ (apply + l) (length l)))
 > (mean 1 2 1/2)
+7/6
 > (mean)
+error: /: bad argument: 0 0
+  0 in %ratio (lib/numbers.scm:...)
+  1 in main:mean (typed:...): l = (), operand = 0
+1> ,f 1
+  1 in main:mean (typed:...): l = (), operand = 0
 1> l
+()
 1> ,q
 > ,q
 ```
