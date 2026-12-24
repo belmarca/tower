@@ -16,6 +16,8 @@
   ,time expression    how long does it take?
   ,load \"file\"        evaluate a file
   ,compile            turn all procedures defined so far into machine code
+  ,ir name            what the compiler makes of a procedure defined here:
+  ,c name             its intermediate representation, and its C code
   ,return expression  make the call to `error' return this value
   ,q                  leave this level (or end of file: control-D)
 ")
@@ -40,13 +42,15 @@
       ((b) (show-frames frames stdout))
       ((f) (select! (argument)))
       ((d) (describe (value (argument))))
-      ((s) (let ((f (value (argument)))) (write (procedure-source f)) (newline)))
-      ((m) (write (expand-once (argument))) (newline))
+      ((s) (pretty-print (procedure-source (value (argument))) stdout))
+      ((m) (pretty-print (expand-once (argument)) stdout))
       ((time) (let* ((x (argument)) (start (%clock)) (v (value x)) (ns (- (%clock) start)))
                 (show v)
                 (print "(" (quotient ns 1000) " microseconds)")))
       ((load) (load-file (argument)))
       ((compile) (compile-definitions-here!))
+      ((ir) (show-ir (argument)))
+      ((c) (show-c (argument)))
       ((return) (let ((v (value (argument))))
                   (if resume (resume v) (print "there is nothing to return to"))))
       (else (print "unknown command, try ,help"))))
@@ -144,7 +148,7 @@
 (define (compile-definitions-here!)
   (if (null? definitions) (print "there is nothing to compile")
       (let ((l (reverse definitions)) (start (%clock)))
-        (load-native (map (lambda (d) (list 'define (car d) (copy-core (cadr d)))) l))
+        (load-native (compile-definitions (definitions-to-compile)))
         (set! definitions (map (lambda (d) (list (car d) (cadr d) #t)) definitions))
         (print "compiled " (length l) (if (= (length l) 1) " procedure" " procedures")
                " in " (quotient (- (%clock) start) 1000000) " ms"))))
@@ -183,9 +187,11 @@
 (define compiler-command
   "${CC:-gcc} -std=gnu23 -O2 $CFLAGS -w -fno-math-errno -shared -fPIC -fno-plt -fvisibility=hidden -ftls-model=initial-exec -DFOR_MODULE")
 
-(define (load-native items)
-  (let* ((program (compile-definitions items))
-         (directory (symbol->string (%temporary-directory)))
+(define (definitions-to-compile)          ; copies: the compiler changes its input
+  (map (lambda (d) (list 'define (car d) (copy-core (cadr d)))) (reverse definitions)))
+
+(define (load-native program)
+  (let* ((directory (symbol->string (%temporary-directory)))
          (file (string-append directory "/module")) (port (open-output-file (string-append file ".c"))))
     ;; For the shell: in quotes, and quotes themselves as '\\''
     (define (quoted s)
@@ -200,3 +206,50 @@
            (main (if (= status 0) (%load-module (string-append file ".so")) 'gcc-failed)))
       (%run-command (string-append "rm -r " (quoted directory)))
       (if (symbol? main) (error "cannot load native code:" main) (main)))))
+
+;; ---- Looking at compiled code -------------------------------------------------------------
+
+;; Procedures made from the one called name: itself, and name/inner ones.
+(define (made-from? label name)
+  (or (string=? label name) (string-prefix? (string-append name "/") label)))
+
+;; Compile what is defined here, and give the result to f; if name is part of that.
+(define (with-compiled name f)
+  (if (assq name definitions)
+      (f (compile-definitions (definitions-to-compile)) (symbol->string name))
+      (print name " is not a procedure defined here")))
+
+(define (show-ir name)
+  (define (style x)
+    (case (car x)
+      ((proc) '(4 . 2))
+      ((let) '(2 . 0))                    ; what follows is below, not inside
+      ((do) '(1 . 0))
+      ((call) '(3 . 0))
+      ((if) '(1 . 4))
+      ((loop) '(3 . 2))
+      ((join) '(2 . 2))
+      (else #f)))
+  (with-compiled name
+    (lambda (program name)
+      (for-each (lambda (proc)
+                  (if (made-from? (symbol->string (cadr proc)) name)
+                      (pretty-print (ir->datum (list-head proc 6)) stdout style)))   ; without the info
+                (cddr program)))))
+
+;; In the C code, the segments of a procedure follow a comment: /* (name parameter ...) */
+(define (show-c name)
+  (define (comment-name line)            ; or #f
+    (and (string-prefix? "/* (" line)
+         (let ((space (string-index line #\space 4)) (end (or (string-index line #\) 4) 4)))
+           (substring line 4 (if space (min space end) end)))))
+  (with-compiled name
+    (lambda (program name)
+      (let ((port (open-output-string)))
+        (generate-c program port #t)
+        (let loop ((lines (string-split (get-output-string port) #\newline)) (ours? #f))
+          (if (pair? lines)
+              (let* ((made (comment-name (car lines)))
+                     (ours? (if made (made-from? made name) (and ours? (not (string-prefix? "#" (car lines)))))))
+                (if ours? (print (car lines)))
+                (loop (cdr lines) ours?))))))))

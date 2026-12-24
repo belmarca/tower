@@ -33,8 +33,9 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [ ] Trace and advise procedures; breakpoints
 - [x] Native compilation inside the REPL (`,compile`): shared objects loaded into the running system
 - [ ] ... done automatically, in the background, for procedures that are used a lot
+- [ ] `tower run prog.scm`: compile only the program, load it next to the compiled library (0.3 s instead of seconds)
 - [ ] Modules: compile files separately, with the same mechanism (runtime/c/module.c)
-- [ ] Look at every pass of the compiler from the REPL: `,ir name`, `,c name`
+- [x] Look at what the compiler makes of a procedure, from the REPL: `,ir name`, `,c name`
 
 ## 4. Host interface (FFI)
 - [x] Call host code, not "C code": a neutral signature plus one body per target (HOST.md), for example

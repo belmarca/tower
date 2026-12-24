@@ -157,6 +157,14 @@
 (do ((i 0 (+ i 1))) ((= i 3000))
   (let ((x (random-datum 4)))
     (check-value 'write-read (read-from-string (written x)) (list x))))
+;; ... and pretty-print, which only adds white space
+(define (pretty x) (let ((p (open-output-string))) (pretty-print x p) (get-output-string p)))
+(do ((i 0 (+ i 1))) ((= i 1000))
+  (let ((x (list 'let (random-datum 5) (random-datum 6) (cons 'if (random-datum 5)))))
+    (check-value 'pretty (read-from-string (pretty x)) (list x))))
+(check (pretty '(define (f x) x)) "(define (f x) x)\n")
+(check (pretty '(define (process-everything items) (if (null? items) (finish-the-work) (process-everything (cdr items)))))
+       "(define (process-everything items)\n  (if (null? items) (finish-the-work) (process-everything (cdr items))))\n")
 
 (%close (%open temporary 1))            ; leave it empty
 (finish)
