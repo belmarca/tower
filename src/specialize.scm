@@ -484,14 +484,15 @@
 (define walk-hash 0)
 (define walk-variables '())
 (define walk-count 0)
-(define walk-objects '())
+(define walk-objects '())                ; the virtual ones, and assigned variables
+(define walk-real '())                   ; those that have become real
 (define walk-touched? #f)                ; is there one that is changed somewhere?
 (define shared-token (vector 'shared))
 
 (define (walk-start!)
   (set! walk-serial (+ walk-serial 1048576))
   (set! walk-tokens '()) (set! walk-hash 5381)
-  (set! walk-variables '()) (set! walk-count 0) (set! walk-objects '())
+  (set! walk-variables '()) (set! walk-count 0) (set! walk-objects '()) (set! walk-real '())
   (set! walk-touched? #f))
 
 (define (token! x)
@@ -525,7 +526,7 @@
                 (for-each (lambda (x) (walk! (value-of x (clo-env v)) ctx)) (code-frees (clo-code v))))))
         ((obj? v)
          (let ((c (contents v)))
-           (cond ((and (var? c) (not (eq? (obj-kind v) 'variable))) (walk-variable! c))
+           (cond ((and (var? c) (not (eq? (obj-kind v) 'variable))) (set! walk-real (cons v walk-real)) (walk-variable! c))
                  ((> (obj-mark v) walk-serial) (token! 5) (token! (- (obj-mark v) walk-serial)))
                  (else
                   (set-obj-mark! v (walk-mark!))
@@ -645,14 +646,14 @@
                          (else (loop (cdr l) found))))))
     (if (null? changed) '()
         (let ((tokens walk-tokens) (hash walk-hash) (vars walk-variables) (count walk-count)
-              (objects walk-objects) (serial walk-serial))
+              (objects walk-objects) (real walk-real) (serial walk-serial))
           (set! walk-serial (+ walk-serial 524288))        ; marks of the outer walk stay valid
           (let loop ((k k))
             (if (not (return? k))
                 (begin (for-each walk-root! (kont-roots k)) (loop (kont-next k)))))
-          (let ((live (filter (lambda (o) (or (memq o walk-objects))) changed)))
+          (let ((live (filter (lambda (o) (or (memq o walk-objects) (memq o walk-real))) changed)))
             (set! walk-tokens tokens) (set! walk-hash hash) (set! walk-variables vars) (set! walk-count count)
-            (set! walk-objects objects) (set! walk-serial (+ walk-serial 524288))
+            (set! walk-objects objects) (set! walk-real real) (set! walk-serial (+ walk-serial 524288))
             live)))))
 (define (walk-root! r)                   ; an environment, or a list of values
   (for-each (lambda (x) (walk! (if (pair? x) (if (eq? (car x) 'global) x (cdr x)) x) #f)) r))
@@ -766,7 +767,7 @@
     (if (spec-simple? test)
         (decide (pe-simple test env ctx) yes no)
         ;; If the test has branches itself, each may lead to both of ours: labels.
-        (let ((both (new-kont #t '() k ctx)) (branch-ctx ctx))
+        (let ((both (new-kont #t (list env) k ctx)) (branch-ctx ctx))
           (define (label branch)
             (let ((label (new-kont (lambda (value) (branch branch-ctx value)) (list env) k ctx)))
               (lambda (ctx value)
