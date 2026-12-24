@@ -9,6 +9,9 @@
 ;; An error that ends a thread is reported. Not here:
 (define (quietly thunk) (parameterize ((current-error-port (open-output-string))) (thunk)))
 
+(define (traced f)                       ; f gets a procedure to note something, the result is what was noted
+  (let ((l '())) (f (lambda (x) (set! l (cons x l)))) (reverse l)))
+
 ;; ---- Threads and their results
 (check (thread-join (spawn (lambda () (* 2 21)))) => 42)
 (check (let ((t (spawn (lambda () 1) 'one))) (list (thread? t) (thread-name t) (thread-join t) (thread-join t)))
@@ -57,6 +60,100 @@
          (get-output-string port))
        => "error in thread worker: bad λ: \"a\" 1/2\nerror in thread: uncaught exception: (1 \"2\")\n")
 
+;; ---- Deadlocks are errors of the main thread, where it waits.
+;; (Before the threads that sleep for long: as long as one does, there is no deadlock.)
+(define (deadlock thunk)
+  (guard (e ((error-object? e) (error-object-message e))) (thunk)))
+(define all-wait "deadlock: all threads are waiting for each other")
+(check (deadlock (lambda () (channel-receive! (new-channel)))) => all-wait)
+(check (deadlock (lambda () (thread-join (spawn (lambda () (channel-receive! (new-channel))))))) => all-wait)
+(check (deadlock (lambda () (let ((m (new-mutex)) (room (new-waiting-room))) (with-mutex m (wait-in! room m))))) => all-wait)
+(check (traced (lambda (note)
+         (note (deadlock (lambda ()
+           (dynamic-wind (lambda () (note 'in)) (lambda () (channel-receive! (new-channel))) (lambda () (note 'out))))))))
+       => (list 'in 'out all-wait))
+
+;; ---- Interrupting threads
+;; A thread that waits, or computes, or has not begun
+(define (raise-in thunk)                 ; -> what thread-join raises
+  (let ((t (quietly (lambda () (spawn thunk)))))
+    (sleep 1/100)
+    (thread-raise! t 'stop)
+    (guard (e (#t (list 'raised e))) (thread-join t))))
+(check (raise-in (lambda () (channel-receive! (new-channel)))) => '(raised stop))
+(check (raise-in (lambda () (sleep 100))) => '(raised stop))
+(check (raise-in (lambda () (let loop ((i 0)) (loop (+ i 1))))) => '(raised stop))
+(check (raise-in (lambda () (select ((timeout 100) 'late)))) => '(raised stop))
+(check (raise-in (lambda () (guard (e (#t (list 'caught e))) (sleep 100)))) => '(caught stop))
+(check (raise-in (lambda () (guard (e ((number? e) 'wrong)) (sleep 100)))) => '(raised stop))
+(check (let ((l (quietly (lambda () (map (lambda (i) (spawn (lambda () (sleep 100)))) (iota 100))))))
+         (for-each (lambda (t) (thread-raise! t 'stop)) l) ; at once
+         (map (lambda (t) (guard (e (#t e)) (thread-join t))) l))
+       => (make-list 100 'stop))
+;; it leaves its dynamic-winds, innermost first, before it ends; and releases mutexes
+(check (traced (lambda (note)
+         (raise-in (lambda ()
+           (dynamic-wind
+             (lambda () (note 'in))
+             (lambda () (dynamic-wind (lambda () (note 'in2)) (lambda () (sleep 100)) (lambda () (note 'out2))))
+             (lambda () (note 'out)))))
+         (note 'joined)))
+       => '(in in2 out2 out joined))
+(check (let ((m (new-mutex))) (raise-in (lambda () (with-mutex m (sleep 100)))) (with-mutex m 'free)) => 'free)
+(check (let ((m (new-mutex)) (room (new-waiting-room)))
+         (raise-in (lambda () (with-mutex m (wait-in! room m))))
+         (with-mutex m 'free))
+       => 'free)
+;; an error while leaving takes the place of the first one, and the rest is still left
+(check (traced (lambda (note)
+         (note (raise-in (lambda ()
+           (dynamic-wind (lambda () #f)
+                         (lambda () (dynamic-wind (lambda () #f) (lambda () (sleep 100)) (lambda () (raise 'second))))
+                         (lambda () (note 'out))))))))
+       => '(out (raised second)))
+;; if the handler returns, or the procedure given, the thread goes on
+(check (raise-in (lambda () (with-exception-handler (lambda (e) 0) (lambda () (sleep 1/20) 'went-on)))) => 'went-on)
+(check (let* ((p (make-parameter 'outside)) (seen #f)
+              (t (spawn (lambda () (parameterize ((p 'inside)) (sleep 1/20) 'went-on)))))
+         (sleep 1/100)
+         (thread-interrupt! t (lambda () (set! seen (p))))
+         (list (thread-join t) seen))
+       => '(went-on inside))
+;; a continuation of the thread, used by the procedure
+(check (traced (lambda (note)
+         (let* ((leave #f)
+                (t (spawn (lambda ()
+                            (call/cc (lambda (k)
+                              (set! leave k)
+                              (dynamic-wind (lambda () #f) (lambda () (sleep 100)) (lambda () (note 'out)))))))))
+           (sleep 1/100)
+           (thread-interrupt! t (lambda () (leave 'left)))
+           (note (thread-join t)))))
+       => '(out left))
+;; ... anywhere around a mutex, by many threads: nobody who has ended holds it
+(check (let ((m (new-mutex)) (room (new-waiting-room)) (started (new-channel 12)))
+         (define (body i)
+           (guard (e (#t e))
+             (channel-send! started i)
+             (let loop ()
+               (with-mutex m (thread-yield) (if (= 0 (modulo i 3)) (wait-in! room m)) (thread-yield))
+               (loop))))
+         (define (round n)
+           (let ((l (map (lambda (i) (spawn (lambda () (body i)))) (iota 12))))
+             (times 12 (lambda (i) (channel-receive! started)))
+             (times (modulo n 40) (lambda (i) (thread-yield)))
+             (for-each (lambda (t) (with-mutex m (notify-all! room)) (thread-raise! t 'enough) (if (odd? n) (thread-yield))) l)
+             (let ((results (map thread-join l))) (with-mutex m (if (equal? results (map (lambda (t) 'enough) l)) 0 1)))))
+         (sum (map round (iota 200))))
+       => 0)
+;; An error inside of with-mutex finds the mutex locked, also if it comes while waiting
+(check (let* ((m (new-mutex)) (room (new-waiting-room)) (c (new-channel))
+              (t (spawn (lambda () (with-mutex m (channel-send! c 'ready) (guard (e (#t (eq? (mutex-owner m) (current-thread)))) (wait-in! room m)))))))
+         (channel-receive! c) (with-mutex m 'it-waits) (thread-raise! t 'stop)
+         (list (thread-join t) (mutex-owner m)))
+       => '(#t #f))
+(check (thread-raise! (let ((t (spawn (lambda () 1)))) (thread-join t) t) 'late) => #f)
+
 ;; ---- Parameters and current ports
 (define p (make-parameter 1 (lambda (x) (* x 10))))
 (check (parameterize ((p 2))
@@ -79,8 +176,6 @@
        => 800)
 
 ;; ---- dynamic-wind and continuations
-(define (traced f)                       ; f gets a procedure to note something, the result is what was noted
-  (let ((l '())) (f (lambda (x) (set! l (cons x l)))) (reverse l)))
 (check (traced (lambda (note)
          (dynamic-wind
            (lambda () (note 'in))

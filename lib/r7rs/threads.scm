@@ -4,30 +4,28 @@
 ;;; What differs is what surrounds the body of a thread: exceptions, dynamic-wind
 ;;; and numbers are those of R7RS.
 
-;; What a thread that ended with an exception gives to `thread-join'.
-(define-record failure object)
-
 ;; A thread inherits parameters, among them the current ports. It is not inside of
 ;; the calls to dynamic-wind that its parent is in: to leave those is up to the
-;; parent. An exception ends the thread after leaving its own.
+;; parent. An exception that nobody handles leaves its own, and ends it.
 (define (r7:spawn thunk . name)
-  (define (run)
-    ((r7:call/cc
-      (lambda (leave)
-        (let ((result (with-handler (lambda (x) (leave (lambda () (%fail x)))) thunk)))
-          (lambda () result))))))
-  (%with-binding 'winds '() (lambda () (apply spawn run name))))
+  (%with-binding 'winds '()
+    (lambda ()
+      (let ((outside (%dynamic)))
+        (%spawn thunk name
+          (lambda (t x)
+            (%rewind! (%winds) '())
+            (%set-dynamic! outside)
+            (%report-failure t x)))))))
 
-(define (%fail x)
-  (let ((name (thread-name (current-thread))))
+(define (%report-failure t x)
+  (let ((name (thread-name t)))
     (r7:write-string (utf8->text (string-append "error in thread" (if name (string-append " " (%name->string name)) "")
                                                 ": " (%exception->string x) "\n"))
-                     (r7:current-error-port))
-    (make-failure x)))
+                     (r7:current-error-port))))
 
 (define (r7:thread-join t)
-  (let ((result (thread-join t)))
-    (if (failure? result) (r7:raise (failure-object result)) result)))
+  (%wait-for-end t)
+  (if (thread-ok? t) (thread-result t) (r7:raise (thread-result t))))
 (define (r7:touch t) (r7:thread-join t))
 
 ;; f is applied like by `map', each time in a thread of its own.
@@ -37,6 +35,20 @@
 
 (define (r7:sleep seconds) (sleep (r7:inexact seconds)))
 
-;; Unlocks also when the thunk is left by an exception or a continuation.
+;; Unlocks also when the thunk is left by an exception or a continuation, and locks again
+;; when a continuation enters it again. An interruption may raise an exception anywhere in
+;; here: so we lock and unlock inside of dynamic-wind, and `after' looks at what is left to do.
 (define (%call-with-mutex m thunk)
-  (r7:dynamic-wind (lambda () (mutex-lock! m)) thunk (lambda () (mutex-unlock! m))))
+  (let ((entered #f))
+    (r7:dynamic-wind
+      (lambda () (if entered (%keep! m)))
+      (lambda ()
+        (mutex-lock! m)
+        (set! entered #t)
+        (let ((result (thunk))) (mutex-unlock! m) result))
+      (lambda () (%release! m)))))
+
+;; The mutex is not ours while we wait. Whoever makes us leave from here, by an exception
+;; or a continuation, will find it locked, as those inside of `with-mutex' expect.
+(define (r7:wait-in! room m)
+  (r7:dynamic-wind (lambda () #f) (lambda () (%wait-in! room m)) (lambda () (%keep! m))))

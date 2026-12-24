@@ -24,23 +24,22 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] What are the named threads doing? Also shown when there is a deadlock
 - [x] Interrupt a thread, raise an error in it, end it (`thread-interrupt!`, `thread-raise!`); control-C
       and deadlocks reach the main thread while it waits
-- [ ] The same without losing a mutex or value that was on its way to the thread; for threads
-      that wait inside a callback
 
 ## 3. Introspection
 - [x] Backtraces with variable values, `describe`, source and position of procedures
 - [x] REPL (`bin/tower` alone), nested levels on error, expressions in the context of any
       frame, continue with a replacement value
-- [ ] Interpreted procedures whose last operation is a primitive are missing in backtraces
+- [~] Interpreted procedures whose last operation is a primitive are missing in backtraces (branch introspection)
 - [x] The same for native programs: `tower debug prog.scm` starts the REPL when it fails
 - [x] Interrupt a running program (control-C), look at the variables of the loop it is in, go on
 - [x] A sampling profiler, `tower profile prog.scm`, with the same mechanism
-- [ ] The debugger for R7RS programs; the profiler by line, and as a flame graph
-- [ ] Trace and advise procedures; breakpoints
+- [ ] The debugger for R7RS programs
+- [~] The profiler by line, and as a flame graph (branch introspection)
+- [~] Trace and advise procedures; breakpoints (branch introspection)
 - [x] Native compilation inside the REPL (`,compile`): shared objects loaded into the running system
-- [ ] ... done automatically, in the background, for procedures that are used a lot
+- [~] ... done automatically, in the background, for procedures that are used a lot
 - [x] `tower run prog.scm`: compile only the program, load it next to the compiled library (0.1 s for a small one)
-- [ ] Modules: compile files separately, with the same mechanism (runtime/c/module.c)
+- [~] Modules: compile files separately, with the same mechanism (runtime/c/module.c)
 - [x] Look at what the compiler makes of a procedure, from the REPL: `,ir name`, `,c name`
 
 ## 4. Host interface (FFI)
@@ -56,7 +55,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Threads for R7RS programs: `(tower threads)`
 - [x] Flonum arithmetic in line, and in registers where possible
 - [ ] A REPL
-- [ ] Compile the run-time library once, not with each program
+- [ ] Compile the run-time library once, not with each program: the test suite spends most of its time on this
 
 ## 6. Quality
 - [~] Benchmarks against C (and Gambit), results in `bench/RESULTS.md`
@@ -66,8 +65,15 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] A checker for the IR (src/ir-check.scm), always on
 
 ## Experiments to try
-- [ ] Generational GC
-- [ ] High-level assembly embedded in the language (`define-asm` with macros)
+- [~] Generational GC (branch generations)
+- [~] Partial evaluation: compilers from interpreters (branch specialize)
+- [~] Threads that move between processes; heap images (branch mobile)
+- [~] All schedules of a threaded program, up to a number of switches; replay, and step backwards
+      (branch replay). It has found three bugs in `thread-interrupt!` that no stress test showed
+- [~] Types of fields and parameters over a whole program (branch field-types: done, to be decided)
+- [~] Cheaper calls and returns: `fib` takes 5 times as long as in C (branch calls)
+- [~] Exact integers without limit in the core language (branch numbers)
+- [~] High-level assembly embedded in the language (`define-asm` with macros)
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.

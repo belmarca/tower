@@ -13,11 +13,12 @@ New here? Take the [tour](docs/TUTORIAL.md), twenty minutes.
 
 The build takes some 200 seconds of processor time, all but 10 of them in gcc. It starts as many C
 compilers at once as there are cores, whatever `-j` says; `JOBS=4 make` limits it. The tests take
-much longer, about an hour of processor time.
+much longer, about 35 minutes of processor time.
 
 - **Bootstraps from source.** `seed/seed.c`, a simple interpreter, runs the compiler
   on its own source. The result compiles itself again, and must produce the same
   bytes. No binary or generated code is in the repository.
+  `make reproduce` checks that every C compiler you have leads to the same bytes, in any directory.
 - **Fast programs.** Procedures become C functions that tail-call each other with
   everything in registers; floating point values that do not escape are plain
   doubles. The programs in [bench/](bench/README.md) compare it with C: say `make bench`, since

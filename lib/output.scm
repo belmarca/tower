@@ -105,18 +105,12 @@
 ;; leaves the port claimed. So the next one of the same thread, maybe that of the
 ;; error's handler, does not wait, and releases it.
 (define (%claim l)
-  (let ((port (if (pair? l) (car l) (current-output))) (me (%thread)))
-    (if me
-        (let ((m (output-port-mutex port)))
-          (if (and m (not (eq? (mutex-owner m) me)))
-              (begin (mutex-lock! m) (set-mutex-owner! m me)))))
+  (let* ((port (if (pair? l) (car l) (current-output))) (m (output-port-mutex port)))
+    (if (and m (%thread)) (%keep! m))
     port))
 (define (%release port)
-  (let ((me (%thread)))
-    (if me
-        (let ((m (output-port-mutex port)))
-          (if (and m (eq? (mutex-owner m) me))
-              (begin (set-mutex-owner! m #f) (mutex-unlock! m)))))))
+  (let ((m (output-port-mutex port)))
+    (if (and m (%thread)) (%release! m))))
 (define (%done port)
   (when (or (eq? port stderr) (and %at-terminal? (eq? port stdout))) (%flush port))
   (%release port))

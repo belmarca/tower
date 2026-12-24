@@ -202,6 +202,7 @@ Green threads, spread over all cores. How they work: [RUNTIME.md](RUNTIME.md).
     (parallel-map f l)
 
     (new-mutex)  (mutex-lock! m)  (mutex-unlock! m)
+    (mutex-owner m)            the thread that holds it, or #f
     (with-mutex m body ...)    macro; unlocks also if body raises
     (new-waiting-room)         a condition variable
     (wait-in! room mutex)  (notify-one! room)  (notify-all! room)
@@ -232,8 +233,8 @@ of what each other thread with a name is waiting for. `TOWER_CORES=n` limits the
 cores used.
 
 An interruption can come at any moment, like a signal in C, also on top of another one:
-`f` should not take a mutex that `t` may be holding. And if `f` does not return, a mutex or
-a value that was on its way to `t` is lost.
+`f` should not take a mutex that `t` may be holding. If `f` raises an error, `with-mutex`
+releases what it has; after `mutex-lock!` alone, that is up to you.
 
 ## Looking inside
 

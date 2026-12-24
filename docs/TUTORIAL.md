@@ -285,16 +285,23 @@ nothing-came
 ```
 
 An error in a thread is raised again by `thread-join`. If all threads wait for each other, that is
-an error too, where the main thread waits; and one sees what the others are doing:
+an error too, where the main thread waits; and one sees who waits for whom, with their frames:
 
 ```repl
-> (define waiter (spawn (lambda () (channel-receive! quiet)) 'waiter))
-> (channel-receive! quiet)
-thread waiter:
-  0 in channel-receive! (lib/threads.scm:...): _ = #<thread waiter>, c = #<channel ...
-  1 in lambda (lib/threads.scm:...): t = #<thread waiter>
+> (define left (new-mutex))
+> (define right (new-mutex))
+> (define (take-both a b) (with-mutex a (sleep 0.5) (with-mutex b 'done)))
+> (let ((ann (spawn (lambda () (take-both left right)) 'ann))
+        (bob (spawn (lambda () (take-both right left)) 'bob)))
+    (thread-join ann))
+thread ann waits for a mutex held by thread bob:
+  0 in mutex-lock! (lib/threads.scm:...): m = #<mutex state: (#<thread bob> () #<thread ann>)>
+...
+thread bob waits for a mutex held by thread ann:
+  0 in mutex-lock! (lib/threads.scm:...): m = #<mutex state: (#<thread ann> () #<thread bob>)>
+...
 error: deadlock: all threads are waiting for each other
-  0 in channel-receive! (lib/threads.scm:...): _ = #<thread main>, c = #<channel ...
+...
 1> ,q
 ```
 

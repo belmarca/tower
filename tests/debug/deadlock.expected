@@ -1,11 +1,16 @@
-thread one:
-  0 in lambda (tests/debug/deadlock.scm:6): to = #<mutex state: (() #<thread one>) owner: #f>, thunk = #<procedure lambda tests/debug/deadlock.scm:7>
-  1 in transfer (tests/debug/deadlock.scm:5): from = #<mutex state: (() #<thread two>) owner: #f>
-  2 in lambda (lib/threads.scm:52): t = #<thread one>
-thread two:
-  0 in lambda (tests/debug/deadlock.scm:6): to = #<mutex state: (() #<thread two>) owner: #f>, thunk = #<procedure lambda tests/debug/deadlock.scm:7>
-  1 in transfer (tests/debug/deadlock.scm:5): from = #<mutex state: (() #<thread one>) owner: #f>
-  2 in lambda (lib/threads.scm:52): t = #<thread two>
+thread one waits for a mutex held by thread two:
+  0 in mutex-lock! (lib/threads.scm:N): m = #<mutex state: (#<thread two> () #<thread one>)>
+  1 in lambda (lib/threads.scm:N): to = #<mutex state: (#<thread two> () #<thread one>)>, amount = 10
+  2 in lambda (lib/threads.scm:N): from = #<mutex state: (#<thread one> () #<thread two>)>
+  3 in transfer (tests/debug/deadlock.scm:5)
+  4 in lambda (lib/threads.scm:N): t = #<thread one>
+thread two waits for a mutex held by thread one:
+  0 in mutex-lock! (lib/threads.scm:N): m = #<mutex state: (#<thread one> () #<thread two>)>
+  1 in lambda (lib/threads.scm:N): to = #<mutex state: (#<thread one> () #<thread two>)>, amount = 20
+  2 in lambda (lib/threads.scm:N): from = #<mutex state: (#<thread two> () #<thread one>)>
+  3 in transfer (tests/debug/deadlock.scm:5)
+  4 in lambda (lib/threads.scm:N): t = #<thread two>
 error: deadlock: all threads are waiting for each other
-  0 in thread-join (lib/threads.scm:87): t = #<thread one>
-  1 in %main
+  0 in %wait-for-end (lib/threads.scm:N): t = #<thread one>
+  1 in thread-join (lib/threads.scm:N): t = #<thread one>
+  2 in %main
