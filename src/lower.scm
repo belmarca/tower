@@ -537,5 +537,5 @@
          (body (map (lambda (i) (if (eq? (car i) 'define) (cons 'set-global! (cdr i)) i)) rest)))
     (append (lower-procedure '%main
                              (list 'lambda '%main '() #f
-                                   (if (null? body) void-constant (make-begin body)) #f))
+                                   (if (null? body) void-constant (make-begin body)) '(#f . #f)))
             procs)))

@@ -1,0 +1,6 @@
+(define (filter l f) (print "mine") l)
+(define (procedure-name x) (print "mine too") 'x)
+(print (filter '(1 2) odd?))
+(describe car)
+(define (g x) (vector-ref x 5))
+(g (vector 1 2))

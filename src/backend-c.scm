@@ -594,7 +594,8 @@
        (set! this-procedure name)
        (set! this-info (word-c (image-constant! c-image
                                  (vector (or (car info) 'lambda) (cadr info) (caddr info)
-                                         (and include-source? (cadddr info))))))
+                                         (car (cadddr info))      ; position
+                                         (and include-source? (cdr (cadddr info)))))))
        (set! return-points '())
        (set! label-segments '())
        (set! label-code '())

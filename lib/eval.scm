@@ -27,7 +27,10 @@
          (%gen-let (%gen-all (map cadr bindings) vars)
                    (%gen body (append-reverse (map car bindings) vars))))
         (('lambda name params rest? body source)
-         (%gen-lambda (length params) rest? (%gen body (append-reverse params vars))))
+         (%gen-lambda (length params) rest? (%gen body (append-reverse params (cons #f vars)))
+                      (make-evaluated (vector name (if (pair? source) (caddr source) '()) '()
+                                              (if (pair? source) (car source) #f)
+                                              (if (pair? source) (cdr source) #f)))))
         (('letrec bindings body)
          (let ((vars (append-reverse (map car bindings) vars)))
            (%gen-letrec (%gen-all (map cadr bindings) vars) (%gen body vars))))
@@ -94,23 +97,27 @@
 
 ;;; ---------------------------------------------------------------- Procedures
 
+;; For debuggers, the description of a procedure (see debug.scm) is part of the
+;; environment of its body, below the parameters.
+(define-record evaluated info)
+
 ;; n parameters, the last of which receives a list if rest? is true. With a
 ;; fixed, small number of them, the system checks argument counts for us.
-(define (%gen-lambda n rest? body)
+(define (%gen-lambda n rest? body d)
   (define (general e)
     (define (f . args)
-      (let loop ((l args) (k n) (new e))
+      (let loop ((l args) (k n) (new (cons d e)))
         (cond ((and rest? (= k 1)) (body (cons l new)))
               ((and (pair? l) (> k 0)) (loop (cdr l) (- k 1) (cons (car l) new)))
               ((and (null? l) (= k 0)) (body new))
               (else (%trap 'arity f (length args))))))
     f)
   (case (if rest? -1 n)
-    ((0) (lambda (e) (lambda () (body e))))
-    ((1) (lambda (e) (lambda (a) (body (cons a e)))))
-    ((2) (lambda (e) (lambda (a b) (body (cons b (cons a e))))))
-    ((3) (lambda (e) (lambda (a b c) (body (cons c (cons b (cons a e)))))))
-    ((4) (lambda (e) (lambda (a b c d) (body (cons d (cons c (cons b (cons a e))))))))
+    ((0) (lambda (e) (lambda () (body (cons d e)))))
+    ((1) (lambda (e) (lambda (a) (body (cons a (cons d e))))))
+    ((2) (lambda (e) (lambda (a b) (body (cons b (cons a (cons d e)))))))
+    ((3) (lambda (e) (lambda (a b c) (body (cons c (cons b (cons a (cons d e))))))))
+    ((4) (lambda (e) (lambda (a b c z) (body (cons z (cons c (cons b (cons a (cons d e)))))))))
     (else general)))
 
 (define (%gen-call f args)

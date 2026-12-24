@@ -49,3 +49,8 @@ Newest entries at the bottom. Times are local (EST).
 - 03:25 RESULT channel round trip on 16 cores 3882 -> 146 ns, spawn+join 2612 -> 119 ns: idle processors search a few microseconds and steal only what has waited. START parallel garbage collection.
 - 03:28 IDEA capture the stack in place: write a continuation header below it and go on below, instead of copying. call/cc, thread switches and stack overflow become O(1). (list-ops did 192 collections, 12.5 GB copied, because of deep stacks.)
 - 03:31 RESULT stacks captured in place: list-ops 10.9 s -> 0.40 s (C: 0.52), GC copies 588 MB instead of 12.5 GB. Allocation in 16 threads now 3.6x faster than on one. make check passes with thread and address sanitizers. Wrote docs/RUNTIME.md.
+- 03:34 START (lead) introspection: backtraces with values, describe, REPL with nested error levels. START (subagent) host interface.
+- 03:41 DONE (lead) introspection: backtraces with source positions and variable values from optimized code at no run-time cost; describe; REPL with nested error levels, evaluation inside any frame, ,return. New rule: a program that defines a library name gets its own variable. Tests cached and run in parallel.
+- 03:44 DONE README, docs. check-programs 100 s -> 25 s. START (lead) a checker for the IR.
+- 03:46 DONE IR checker, always on: no errors in the compiler, benchmarks and tests. Mistakes in user programs now give one line with the position, no compiler backtrace.
+- 03:50 DONE merged a first part of perf (matmul 2.5x, nbody 2.5x, mandelbrot 3.6x faster). The IR checker found an undocumented change of the IR's meaning in the merge: now documented and checked.

@@ -214,7 +214,14 @@
                   (vars (map new-var names)))
              (list 'lambda name vars (not (null? p))
                    (expand-body body (append (map cons names vars) env) source)
-                   source))))))
+                   (cons (source-position source) source)))))))
+
+;; "file:line" of a (lambda ...) form, or #f. For one made by `define`, the reader
+;; knows nothing: then it is the position of the first part it does know.
+(define (source-position source)
+  (let ((at (or (any (lambda (x) (and (pair? x) (assq x source-lines))) (cons source (cddr source)))
+                (and (pair? source-lines) (last source-lines)))))  ; made by a macro: where the form is
+    (and at (string-append source-file ":" (number->string (cdr at))))))
 
 ;; Name a lambda after the variable it is bound to: for people reading
 ;; backtraces and generated code.

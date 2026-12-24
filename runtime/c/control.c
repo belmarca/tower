@@ -108,9 +108,6 @@ SEGMENT(rt_after_trap)
 ** in the continuation, a few at a time. So capturing costs next to nothing, and
 ** resuming does not depend on how deep the stack is.
 */
-#define STACK_IMAGE(k)    (&OBJECT_FIELD(k, 2))
-#define IMAGE_WORDS(k)    (COUNT_OF(k) - 1)
-
 void push_underflow(struct processor *P, word continuation, size_t offset)
 {
     word *sp = P->sp;
@@ -154,8 +151,6 @@ word capture(struct processor *P)
     push_underflow(P, k, 0);
     return k;
 }
-
-DECLARE(rt_continue);
 
 /* (call/cc f) */
 SEGMENT(rt_call_cc)

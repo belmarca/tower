@@ -3,11 +3,21 @@
 #
 #     tools/compile-and-run program.scm arg...
 #
-# Exit status 99 means that compilation failed.
+# The compiled program is kept in build/programs, until it, the compiler, the
+# library or the runtime change. Exit status 99 means that compilation failed.
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 program=$1; shift
-tmp=$(mktemp -d) || exit 99
-trap 'rm -rf "$tmp"' EXIT
-"$root/bin/tower" "$program" -o "$tmp/program" || exit 99
-"$tmp/program" "$@"
+source=$(cd "$(dirname "$program")" && pwd)/$(basename "$program") || exit 99
+compiled=$root/build/programs/$(echo "${source#"$root"/}" | tr / -)
+mkdir -p "$root/build/programs"
+
+# Anything newer than the compiled program? (Files it includes are next to it.)
+if [ ! -x "$compiled" ] || [ -n "$(find "$(dirname "$source")"/*.scm "$root"/lib/*.scm "$root"/runtime/c \
+        "$root"/build/tower-compiler "$root"/build/runtime.a -newer "$compiled" -print | head -n 1)" ]; then
+    # Others may be doing the same: finish elsewhere, then move it into place.
+    new=$(mktemp "$compiled.XXXXXX") || exit 99
+    "$root/bin/tower" "$program" -o "$new" || { rm -f "$new"; exit 99; }
+    mv "$new" "$compiled"
+fi
+"$compiled" "$@"

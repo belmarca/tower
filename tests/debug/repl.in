@@ -1,0 +1,26 @@
+(+ 1 2)
+(define (sum l) (if (null? l) 0 (+ (car l) (sum (cdr l)))))
+(sum '(1 2 3))
+(define-macro (swap a b) `(let ((t ,a)) (set! ,a ,b) (set! ,b t)))
+,m (swap x y)
+,d sum
+(define (check-all name l) (let ((s (sum l))) (list name s)))
+(check-all 'test '(1 2 x 4))
+,b
+,f 2
+(length l)
+,f 3
+name
+,q
+(* 2 (error "need a number" 'here))
+,return 21
+(define-record point x y)
+,d (make-point 1 "a")
+(map (lambda (x) (* x x)) (iota 5))
+,d map
+(undefined-thing 1)
+,q
+(car '())
+,q
+)
+(vector 1 "two" #\3)

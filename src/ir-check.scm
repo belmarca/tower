@@ -1,0 +1,155 @@
+;; Is this a program in the language of docs/IR.md? For people changing the
+;; compiler: it always runs after the last pass, and takes no noticeable time. It
+;; reads like the grammar.
+;;
+;; Checked: the shape of everything; that variables are bound once, before their
+;; use, on every path; that direct calls, closures and gotos give their targets
+;; what these expect; that variables said to hold flonums always do, or else hold
+;; numbers that are never needed except as doubles.
+
+(define (check-program program)
+  (let ((procs (make-table)) (count 0))
+    (define (wrong what . where)
+      (set! count (+ count 1))
+      (write-string "IR error: " stderr) (write-string what stderr)
+      (for-each (lambda (x) (write-string " " stderr) (write-limited (ir->datum x) stderr 4 12)) where)
+      (newline stderr))
+    (for-each (lambda (p)
+                (if (table-ref procs (cadr p) #f) (wrong "two procedures named" (cadr p)))
+                (table-set! procs (cadr p) p))
+              (cddr program))
+    (for-each (lambda (s)
+                (let ((p (table-ref procs (cdr s) #f)))
+                  (if (not (or (and p (= (list-ref p 4) 0)) (runtime-procedure? (cdr s))))
+                      (wrong "a static variable without its procedure" s))))
+              (cadr program))
+    (if (not (table-ref procs '%main #f)) (wrong "no %main"))
+    (for-each (lambda (p) (check-procedure p procs wrong)) (cddr program))
+    (if (> count 0) (error "errors in the intermediate representation:" count))))
+
+(define (check-procedure proc procs wrong)
+  (match proc
+    ((_ name params rest? nfree body info)
+     (let ((flonums (list-ref info 4)) (bound (make-table)) (doubles (make-table)))
+
+       (define (complain what . where) (apply wrong (cons (string-append (symbol->string name) ": " what) where)))
+
+       ;; scope: the variables and labels that can be used here
+       (define (bind x scope)
+         (cond ((not x) scope)
+               ((not (var? x)) (complain "not a variable:" x) scope)
+               (else (if (table-ref bound (var-id x) #f) (complain "bound twice:" x))
+                     (table-set! bound (var-id x) #t)
+                     (cons x scope))))
+       (define (bind-all l scope) (fold-left (lambda (scope x) (bind x scope)) scope l))
+
+       (define (atom a scope)
+         (cond ((var? a)
+                (if (not (memq a scope)) (complain "used where it is not bound:" a))
+                (if (table-ref doubles (var-id a) #f) (complain "maybe a fixnum, converted, but needed as it is:" a)))
+               ((and (pair? a) (eq? (car a) 'quote)))
+               ((and (pair? a) (eq? (car a) 'proc)) (target (cadr a) 0 a))
+               (else (complain "not an atom:" a))))
+       (define (atoms l scope) (for-each (lambda (a) (atom a scope)) l))
+
+       ;; A procedure of the program with n captured variables. Returns it, or #f.
+       (define (target label n where)
+         (let ((p (table-ref procs label #f)))
+           (cond (p (if (not (= n (list-ref p 4))) (complain "wrong number of captured variables:" where)) p)
+                 ((and (= n 0) (runtime-procedure? label)) #f)
+                 (else (complain "no such procedure:" where) #f))))
+
+       (define (count= l n where) (if (not (= (length l) n)) (complain "wrong number of operands:" where)))
+       (define (index i where)
+         (if (not (and (fixnum? i) (<= 0 i) (< i nfree))) (complain "no such captured variable:" where)))
+
+       (define (operation s scope)
+         (cond
+          ((or (var? s) (not (pair? s))) (atom s scope))
+          (else
+           (case (car s)
+             ((quote proc) (atom s scope))
+             ((free) (index (cadr s) s))
+             ((self) (count= s 1 s))
+             ((global %global) (if (not (symbol? (cadr s))) (complain "not a name:" s)))
+             ((set-global!) (count= s 3 s) (atom (caddr s) scope))
+             ((closure) (target (cadr s) (length (cddr s)) s) (atoms (cddr s) scope))
+             ((closure-set!) (count= s 4 s) (atom (cadr s) scope) (atom (cadddr s) scope)
+              (if (not (fixnum? (caddr s))) (complain "not an index:" s)))
+             ((cell cell-ref) (count= s 2 s) (atoms (cdr s) scope))
+             ((cell-set!) (count= s 3 s) (atoms (cdr s) scope))
+             (else
+              (let ((p (primitive (car s))))
+                (cond ((not p) (complain "no such operation:" s))
+                      ((primitive-args p) (count= (cdr s) (primitive-args p) s)))
+                (if (computes-doubles? s scope)
+                    (for-each (lambda (a) (if (not (and (var? a) (memq a scope))) (atom a scope))) (cdr s))
+                    (atoms (cdr s) scope))))))))
+       (define (computes-doubles? s scope)
+         (or (memq (car s) '(%fl+ %fl- %fl* %fl/ %fl= %fl< %fl> %fl<= %fl>=))
+             (and (memq (car s) '(+ - * / = < > <= >=)) (any (lambda (a) (flonum-value? a scope)) (cdr s)))))
+
+       (define (condition c scope)
+         (operation c scope)
+         (if (and (pair? c) (not (op-flag? (car c) 'test))) (complain "not a test:" c)))
+
+       (define (callee f args scope)
+         (atoms args scope)
+         (cond ((and (pair? f) (eq? (car f) 'known))
+                (atoms (cddr f) scope)
+                (let ((p (table-ref procs (cadr f) #f)))
+                  (cond ((not p)
+                         (if (runtime-procedure? (cadr f))
+                             (count= args (cadr (assq (cadr f) runtime-procedures)) (cons f args))
+                             (complain "no such procedure:" f)))
+                        (else
+                         (count= args (length (caddr p)) (cons f args))
+                         (if (not (eq? (> (list-ref p 4) 0) (pair? (cddr f))))
+                             (complain "closure missing, or not needed:" f))))))
+               (else (atom f scope))))
+
+       ;; x is about to hold the value of s. Besides its variables, a scope tells
+       ;; what tests have shown: (flonum x).
+       (define (holds x s scope)
+         (cond ((not (and (var? x) (memq x flonums))))
+               ((flonum-value? s scope))
+               ((and (pair? s) (memq (car s) '(+ - * /))) (table-set! doubles (var-id x) #t))
+               (else (complain "said to hold a flonum, but gets" x s))))
+       (define (flonum-value? s scope)
+         (cond ((var? s) (or (and (memq s flonums) (not (table-ref doubles (var-id s) #f))) (member (list 'flonum s) scope)))
+               ((eq? (car s) 'quote) (flonum? (cadr s)))
+               ((memq (car s) '(+ - * /)) (any (lambda (a) (flonum-value? a scope)) (cdr s)))
+               (else (let ((p (primitive (car s)))) (and p (eq? (primitive-result p) 'flo))))))
+       (define (shown c scope)
+         (if (and (pair? c) (eq? (car c) 'flonum?)) (cons (list 'flonum (cadr c)) scope) scope))
+
+       (define (jump t scope)             ; labels are in the scope as (label params)
+         (let ((l (assq (cadr t) (filter pair? scope))))
+           (cond ((not l) (complain "goto a label out of scope:" t))
+                 (else (count= (cddr t) (length (cadr l)) t)
+                       (if (= (length (cddr t)) (length (cadr l))) (for-each (lambda (x a) (holds x a scope)) (cadr l) (cddr t)))))
+           (atoms (cddr t) scope)))
+
+       (define (walk t scope)
+         (match t
+           (('let x s rest) (operation s scope) (holds x s scope) (walk rest (bind x scope)))
+           (('do s rest) (operation s scope) (walk rest scope))
+           (('call x f args rest . _)
+            (callee f args scope) (holds x '(call) scope) (walk rest (bind x scope)))
+           (('tail f args) (callee f args scope))
+           (('return a) (atom a scope))
+           (('if c a b) (condition c scope) (walk a (shown c scope)) (walk b scope))
+           (('join j params after body)
+            (walk after (bind-all params scope))
+            (walk body (cons (list j params) scope)))
+           (('loop l params inits body)
+            (atoms inits scope)
+            (count= inits (length params) (list 'loop l params))
+            (if (= (length inits) (length params)) (for-each (lambda (x a) (holds x a scope)) params inits))
+            (walk body (cons (list l params) (bind-all params scope))))
+           (('goto . _) (jump t scope))
+           (_ (complain "not a tail expression:" t))))
+
+       (for-each (lambda (p) (holds p '(call) '())) params)
+       (walk body (bind-all params '()))))
+    (_ (wrong "not a procedure:" proc))))

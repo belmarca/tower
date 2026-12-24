@@ -85,4 +85,7 @@
   (write-string "error: " stderr)
   (write-string (condition->string c) stderr)
   (newline stderr)
+  (%show-stack)
   (%exit 70))
+
+(define (%show-stack) (show-frames (call/cc error-frames) stderr))
