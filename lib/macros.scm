@@ -127,7 +127,8 @@
          (and (flonum? b)
               (eq? (flonum-low a) (flonum-low b))
               (eq? (flonum-high a) (flonum-high b))))
-        (else #f)))
+        (else (%same-number? a b))))
+(define (%same-number? a b) #f)         ; for exact numbers: see lib/exact.scm
 
 ;; Structural on pairs, vectors and strings. Loops on circular data.
 (define (equal? a b)

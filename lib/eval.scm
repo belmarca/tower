@@ -203,7 +203,7 @@
 (define (%primitive-generator op)        ; or #f
   (%primitive-generators op
    (() void eof-object %dynamic)
-   ((a) car cdr pair? null? fixnum? flonum? char? symbol? string? vector? procedure? record?
+   ((a) car cdr pair? null? fixnum? bignum? ratio? flonum? char? symbol? string? vector? procedure? record?
         fixnum->flonum flonum->fixnum flsqrt flfloor flonum-high flonum-low
         char->integer integer->char string-length string-hash vector-length
         symbol-value symbol-bound? symbol-name symbol-hash %set-dynamic!)

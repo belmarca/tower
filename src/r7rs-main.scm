@@ -9,6 +9,8 @@
 
 (include "../lib/all.scm")
 (include "../lib/eval.scm")
+(include "../lib/exact.scm")
+(exact-library)
 (include "../lib/r7rs/all.scm")
 (hide-program)                          ; what follows; programs that we run use the above
 (include "prims.scm")
@@ -25,6 +27,7 @@
 (include "host-c.scm")
 (include "ir-check.scm")
 (include "modules.scm")
+(include "exact.scm")
 (include "compile.scm")
 (include "run.scm")
 (include "profile.scm")
@@ -47,7 +50,7 @@
       r7rs-repl
       (list (cons "--run" run)
             (cons "--profile" (profiler run))
-            (cons "--separate" (program-linker compile-r7rs-separate r7:report))
+            (cons "--separate" (program-linker compile-r7rs-separate (lambda () #f) r7:report))
             (cons "--compile-library" (library-compiler compile-r7rs-library))
             (cons "--debug" (debug-r7rs run)))
       (command-line))

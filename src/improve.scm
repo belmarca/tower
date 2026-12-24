@@ -207,7 +207,11 @@
 
 (define type-tests
   '((pair? . pair) (null? . null) (fixnum? . fix) (flonum? . flo) (char? . char) (symbol? . symbol)
-    (string? . string) (vector? . vector) (procedure? . closure) (record? . record)))
+    (string? . string) (vector? . vector) (procedure? . closure) (record? . record)
+    (bignum? . bignum) (ratio? . ratio)))
+
+;; These tell that both operands are fixnums.
+(define (fixnum-test? op) (memq op '(%sum-fits? %difference-fits? %product-fits?)))
 
 ;; Is atom a known to be what is wanted? A `count` is a number of bits to shift by.
 (define (proves? a wanted)
@@ -233,6 +237,9 @@
                    (for-each (lambda (a w) (learn! a (if (eq? w 'count) 'fix w))) args wanted)
                    (result! (primitive-result (primitive op))
                             (if (and proven? (cadr e)) (cons (cadr e) args) s)))))
+              ((and (fixnum-test? op)
+                    (any (lambda (a) (eq? (decided? (type-of a) 'fix) 'no)) (cdr s)))
+               (result! 'bool ''#f))
               ((eq? op '%record?)
                (let ((wanted (descriptor (caddr s))) (type (type-of (cadr s))))
                  (result! 'bool (if (and wanted (eq? type wanted)) ''#t s))))
@@ -305,6 +312,7 @@
                 (if (pair? s)
                     (let ((test (assq (car s) type-tests)))
                       (cond (test (learn! (cadr s) (cdr test)))
+                            ((fixnum-test? (car s)) (learn! (cadr s) 'fix) (learn! (caddr s) 'fix))
                             ((eq? (car s) '%record?) (learn! (cadr s) (or (descriptor (caddr s)) 'record))))))
                 (let ((a (specialize-types (caddr t))))
                   (undo-to! mark)

@@ -79,7 +79,7 @@
     (cond ((text? x) (if slashify? (%write-text x port) (put (text->utf8 x))))
           ((symbol? x) (if slashify? (%write-symbol x port) (put (symbol-name x))))
           ((char? x) (if slashify? (%write-character x port) (%put-char x port)))
-          ((r7:number? x) (put (%number->string x 10)))
+          ((r7:number? x) (put (exact:number->string x)))
           ((pair? x) (if (not (print-label x)) (print-pair x)))
           ((vector? x)
            (when (not (print-label x))
