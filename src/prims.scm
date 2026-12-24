@@ -41,12 +41,15 @@
     (%fx= 2 bool test pure) (%fx< 2 bool test pure) (%fx> 2 bool test pure)
     (%fx<= 2 bool test pure) (%fx>= 2 bool test pure)
     (%fxand 2 fix pure) (%fxor 2 fix pure) (%fxxor 2 fix pure)
+    (%shift-left 2 fix pure) (%shift-right 2 fix pure)
+    (%wrap+ 2 fix pure) (%wrap- 2 fix pure) (%wrap* 2 fix pure)
 
     ;; Flonums
     (fixnum->flonum 1 flo fails alloc) (flonum->fixnum 1 fix fails)
     (flsqrt 1 flo fails alloc) (flfloor 1 flo fails alloc)
     (flonum-high 1 fix fails) (flonum-low 1 fix fails) (make-flonum 2 flo fails alloc)
     (%fl+ 2 flo pure alloc) (%fl- 2 flo pure alloc) (%fl* 2 flo pure alloc) (%fl/ 2 flo pure alloc)
+    (%fixnum->flonum 1 flo pure alloc) (%flsqrt 1 flo pure alloc) (%flfloor 1 flo pure alloc)
     (%fl= 2 bool test pure) (%fl< 2 bool test pure) (%fl> 2 bool test pure)
     (%fl<= 2 bool test pure) (%fl>= 2 bool test pure)
 

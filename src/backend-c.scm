@@ -124,10 +124,11 @@
         ((eq? (car a) 'proc) (word-c (image-closure! c-image (cadr a))))
         (else (constant-c (cadr a)))))
 
-;; ... or double, for one known to hold a flonum.
+;; ... or double, for one known to hold a flonum. (For another constant, the code
+;; is never reached: the check before it has failed.)
 (define (atom-double-c a)
   (cond ((record? a) (if (flonum-var? a) (var-c a) (string-append "flonum_value(" (var-c a) ")")))
-        (else (double-c (cadr a)))))
+        (else (double-c (if (flonum? (cadr a)) (cadr a) 0.0)))))
 
 (define (declare-c v) (string-append (if (flonum-var? v) "double " "word ") (var-c v)))
 (define (as-variable v a) (if (flonum-var? v) (atom-double-c a) (atom-c a)))
@@ -159,6 +160,8 @@
         (bitwise-xor w "BOTH_FIXNUMS($1, $2)" "$1 ^ $2") (%fxxor w #f "$1 ^ $2")
         (shift-left w "BOTH_FIXNUMS($1, $2) && SHIFT_OK($2)" "SHIFT_LEFT($1, $2)")
         (shift-right w "BOTH_FIXNUMS($1, $2) && SHIFT_OK($2)" "SHIFT_RIGHT($1, $2)")
+        (%shift-left w #f "SHIFT_LEFT($1, $2)") (%shift-right w #f "SHIFT_RIGHT($1, $2)")
+        (%wrap+ w #f "$1 + $2") (%wrap- w #f "$1 - $2") (%wrap* w #f "(word)UNFIX($1) * $2")
         (wrap+ w "BOTH_FIXNUMS($1, $2)" "$1 + $2") (wrap- w "BOTH_FIXNUMS($1, $2)" "$1 - $2")
         (wrap* w "BOTH_FIXNUMS($1, $2)" "(word)UNFIX($1) * $2")
         (%fx= t #f "$1 == $2") (%fx< t #f "(sword)$1 < (sword)$2") (%fx> t #f "(sword)$1 > (sword)$2")
@@ -168,6 +171,7 @@
         (%fl<= t #f "#1 <= #2") (%fl>= t #f "#1 >= #2")
         (fixnum->flonum d "IS_FIXNUM($1)" "(double)UNFIX($1)")
         (flonum->fixnum w "IS_FLONUM($1) && FITS_FIXNUM(#1)" "FIX((sword)#1)")
+        (%fixnum->flonum d #f "(double)UNFIX($1)") (%flsqrt d #f "__builtin_sqrt(#1)") (%flfloor d #f "__builtin_floor(#1)")
         (flsqrt d "IS_FLONUM($1)" "__builtin_sqrt(#1)") (flfloor d "IS_FLONUM($1)" "__builtin_floor(#1)")
         (flonum-high w "IS_FLONUM($1)" "FLONUM_HIGH(#1)") (flonum-low w "IS_FLONUM($1)" "FLONUM_LOW(#1)")
         (make-flonum d "BOTH_FIXNUMS($1, $2) && HALF_OK($1) && HALF_OK($2)" "MAKE_DOUBLE($1, $2)")
