@@ -169,8 +169,8 @@ SEGMENT(rt_call_cc)
     word k = capture(&vm), procedure;
     sp = vm.sp;
     OBJECT(procedure, KIND_CLOSURE, 2);
-    INIT(2, 0, CODE(rt_continue));
-    INIT(2, 1, k);
+    INIT(procedure, 0, CODE(rt_continue));
+    INIT(procedure, 1, k);
     if (UNLIKELY(!IS_CLOSURE(a1))) TRAP(FALSE, intern("call", 4, &vm), a1, FIX(1));
     ARGC(1);
     JUMP1(CODE_OF(a1), a1, procedure);

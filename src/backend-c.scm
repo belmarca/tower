@@ -253,7 +253,7 @@
     (let ((n (length words)) (name (if x (var-c x) "ignored")))
       (emit "    word " name "; OBJECT(" name ", " kind ", " n ");")
       (let loop ((i 0) (l words))
-        (if (pair? l) (begin (emit " INIT(" n ", " i ", " (car l) ");") (loop (+ i 1) (cdr l)))))
+        (if (pair? l) (begin (emit " INIT(" name ", " i ", " (car l) ");") (loop (+ i 1) (cdr l)))))
       (emit "\n")))
   (cond
    ((atom? s) (result 'w (if (and x (flonum-var? x)) (atom-c s) (atom-c s))))
