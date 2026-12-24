@@ -82,7 +82,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
       `-I.` with a relative path fails.
 - [ ] **Defect:** a file saved while `tower -s` compiles it leaves an old object that counts as up to date; `rm -r .tower` helps.
       Being repaired on branch `seed`; needed before `-s` is the default.
-- [x] Memory that ends again after an error is an error again, at every limit; near the end a program must not get too slow (branch `memory-limit`).
+- [x] Memory that ends again after an error is an error again, at every limit, and near the end a program gets slower only within bounds.
 - [x] Allocate more before the first collections when much is alive (`MINIMUM_BLOCKS`): half of the gain, for one number (branch `nursery`)
 - [x] Partial evaluation: compilers from interpreters (docs/SPECIALIZE.md)
 - [ ] ... of interpreters in a module compiled separately; in R7RS programs
