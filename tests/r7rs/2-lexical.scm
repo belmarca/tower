@@ -53,6 +53,8 @@
 (check (map char->integer '(#\alarm #\backspace #\delete #\escape #\null #\return #\tab)) => '(7 8 127 27 0 13 9))
 
 ;; 2.4 Datum labels
+(define (cdddr x) (cdr (cddr x)))
+(define (caddr x) (car (cddr x)))
 (let ((x (read-string-datum "#0=(a b . #0#)")))
   (check (list (car x) (cadr x) (eq? x (cddr x))) => '(a b #t)))
 (let ((x (read-string-datum "(#1=(x) #1# #1#)")))
@@ -65,9 +67,6 @@
   (check (eq? x (cdddr x)) => #t))
 (let ((x (read-string-datum "#0=(#1=(#0# . #1#) #0#)")))
   (check (and (eq? x (cadr x)) (eq? x (caar x)) (eq? (car x) (cdar x))) => #t))
-
-(define (cdddr x) (cdr (cddr x)))
-(define (caddr x) (car (cddr x)))
 
 ;; Errors
 (define-syntax check-read-error
