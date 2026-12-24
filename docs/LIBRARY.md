@@ -189,7 +189,7 @@ one for each binding. Procedures made by it are ordinary procedures, with proper
 
 Green threads, spread over all cores. How they work: [RUNTIME.md](RUNTIME.md).
 
-    (spawn f)                  start a thread that calls (f); returns the thread
+    (spawn f [name])           start a thread that calls (f); returns the thread
     (thread-join t)            wait for its end; its value, or raise what it raised
     (current-thread)  (thread-yield)  (sleep seconds)
     (future expression)        macro: compute it in another thread
@@ -207,8 +207,21 @@ Green threads, spread over all cores. How they work: [RUNTIME.md](RUNTIME.md).
     (channel-close! c)         receivers get the end-of-file object after the last value
     (channel-for-each f c)
 
+    (select                    macro: do the first of these that is possible
+      ((receive x c) e ...)
+      ((send c value) e ...)
+      ((timeout seconds) e ...)     when nothing was possible for so long
+      (else e ...))                 when nothing is possible now
+
+    (wait-for-input fd)        let others run until there is something to read;
+    (wait-for-output fd)       for host code: ports do this by themselves
+
+    (show-threads)             what the threads with a name are doing, with their frames
+    (named-threads)  (thread-frames t)
+
 A program ends when its main thread does. If all threads wait for each other, the
-main thread gets an error of kind `deadlock`. `TOWER_CORES=n` limits the number of
+main thread gets an error of kind `deadlock`, after a report of what each named
+thread is waiting for. `TOWER_CORES=n` limits the number of
 cores used.
 
 ## Looking inside

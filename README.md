@@ -22,6 +22,8 @@ readable C, built from nothing but a C compiler.
 - **Nothing is hidden.** Backtraces show the variables of optimized code. After an
   error, the REPL runs inside the failed computation: look at any frame, evaluate
   expressions there, or return a value and let it go on.
+- **Native code in the REPL.** `,compile` turns what you have defined into machine
+  code in a fraction of a second, and loads it into the running system.
 - **First-class continuations in constant time**, recursion limited by memory only,
   and a parallel garbage collector.
 
@@ -62,7 +64,7 @@ readable C, built from nothing but a C compiler.
 - [LANGUAGE](docs/LANGUAGE.md): syntax, core forms, primitives, errors
 - [LIBRARY](docs/LIBRARY.md): what programs can use
 - [VALUES](docs/VALUES.md): how data is represented
-- [IR](docs/IR.md): what the compiler gives to a back end; the place to add another target
+- [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target
 - [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened
 

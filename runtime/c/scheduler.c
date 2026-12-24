@@ -53,15 +53,8 @@ static word  *overflow;
 static size_t overflow_count, overflow_size;
 static pthread_mutex_t overflow_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static void push(struct processor *P, word thread)
+static void push_overflow(word thread)
 {
-    struct queue *q = &queues[P->id];
-    size_t head = __atomic_load_n(&q->head, __ATOMIC_ACQUIRE);
-    if (q->tail - head < QUEUE_SIZE) {
-        __atomic_store_n(&q->slot[q->tail % QUEUE_SIZE], thread, __ATOMIC_RELAXED);
-        __atomic_store_n(&q->tail, q->tail + 1, __ATOMIC_RELEASE);
-        return;
-    }
     pthread_mutex_lock(&overflow_lock);
     if (overflow_count == overflow_size) {
         overflow = realloc(overflow, (overflow_size = 2 * overflow_size + 1024) * sizeof(word));
@@ -70,6 +63,17 @@ static void push(struct processor *P, word thread)
     overflow[overflow_count] = thread;
     __atomic_store_n(&overflow_count, overflow_count + 1, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&overflow_lock);
+}
+
+static void push(struct processor *P, word thread)
+{
+    struct queue *q = &queues[P->id];
+    size_t head = __atomic_load_n(&q->head, __ATOMIC_ACQUIRE);
+    if (q->tail - head < QUEUE_SIZE) {
+        __atomic_store_n(&q->slot[q->tail % QUEUE_SIZE], thread, __ATOMIC_RELAXED);
+        __atomic_store_n(&q->tail, q->tail + 1, __ATOMIC_RELEASE);
+    } else
+        push_overflow(thread);
 }
 
 /* Take a thread from q; 0 if there is none. */
@@ -180,7 +184,7 @@ static pthread_cond_t  work;                            /* signaled when there i
 static int idle, searching;                             /* numbers of processors */
 
 /* Call after adding a thread to a queue. */
-static void wake_somebody(void)
+void wake_somebody(void)
 {
     /* Either we see that a processor is idle or searching, or it sees the thread
     ** we added when it looks at the queues one last time: hence this fence, and
@@ -191,6 +195,11 @@ static void wake_somebody(void)
     pthread_cond_signal(&work);
     pthread_mutex_unlock(&idle_lock);
 }
+
+/* For poll.c. */
+void lock_scheduler(void)           { pthread_mutex_lock(&idle_lock); }
+void unlock_scheduler(void)         { pthread_mutex_unlock(&idle_lock); }
+void push_from_outside(word thread) { push_overflow(thread); }
 
 /* Threads whose time has come go to our queue. */
 static void wake_sleepers(struct processor *P)
@@ -267,7 +276,7 @@ static word next_thread(struct processor *P)
                 word when = sleepers[0].when;
                 struct timespec t = { when / 1000000000, when % 1000000000 };
                 pthread_cond_timedwait(&work, &idle_lock, &t);
-            } else if (idle == __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE))
+            } else if (idle == __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE) && !threads_poll())
                 deadlock = 1;
             else
                 pthread_cond_wait(&work, &idle_lock);
@@ -316,10 +325,14 @@ static void *run_processor(void *unused)
 
 static void visit_threads(void (*visit)(word *))
 {
+    /* The processors are stopped; the lock is for the OS thread of poll.c. */
+    lock_scheduler();
+    visit_waiters(visit);
     for (int i = 0; i < processor_count; i++)
         for (size_t j = queues[i].head; j != queues[i].tail; j++) visit(&queues[i].slot[j % QUEUE_SIZE]);
     for (size_t i = 0; i < overflow_count; i++) visit(&overflow[i]);
     for (size_t i = 0; i < sleeper_count; i++) visit(&sleepers[i].thread);
+    unlock_scheduler();
 }
 
 /* How many processors? One for each core, unless TOWER_CORES says otherwise. */
@@ -331,8 +344,9 @@ static int cores(void)
 }
 
 /* Called once, by the first processor, when it starts the first thread. */
-static void start_scheduler(void)
+void start_scheduler(void)
 {
+    if (queues) return;
     int n = cores();
     pthread_t t;
     pthread_condattr_t a;
@@ -365,6 +379,7 @@ SEGMENT(rt_schedule)
     sp = vm.high;
     vm.thread = thread;
     word resume = THREAD_RESUME(thread);
+    if (resume == FALSE) fatal("a thread was made ready while it was running");
     THREAD_RESUME(thread) = FALSE;                      /* do not keep an old stack alive */
     if (IS_CLOSURE(resume)) {
         FRAME(0, rt_schedule_again);
@@ -411,7 +426,7 @@ SEGMENT(rt_suspend)
 /* (%ready! thread) */
 SEGMENT(rt_readyX)
 {
-    if (!queues) start_scheduler();
+    start_scheduler();
     push(&vm, a1);
     wake_somebody();
     RETURN(VOID);
@@ -431,7 +446,7 @@ SEGMENT(rt_yield)
 /* (%sleep-until thread nanoseconds): puts a suspended thread to sleep. */
 SEGMENT(rt_sleep_until)
 {
-    if (!queues) start_scheduler();
+    start_scheduler();
     pthread_mutex_lock(&idle_lock);
     add_sleeper(UNFIX(a2), a1);
     pthread_cond_signal(&work);                         /* somebody may have to wait for less long */

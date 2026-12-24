@@ -9,7 +9,7 @@
 
 CC      = gcc
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
-RUNTIME = heap control scheduler system inspect
+RUNTIME = heap control scheduler poll module system inspect
 
 COMPILER = $(wildcard src/*.scm lib/*.scm)
 HEADERS  = $(wildcard runtime/c/*.h)
@@ -17,7 +17,7 @@ HEADERS  = $(wildcard runtime/c/*.h)
 all: build/tower-compiler
 
 build/tower-compiler: build/stage1.c build/runtime.a bin/tower
-	bin/tower build/stage1.c -o $@.new
+	LDFLAGS=-rdynamic bin/tower build/stage1.c -o $@.new        # its symbols, for the code that the REPL loads
 	./$@.new src/main.scm --library lib/ -o build/stage2.c
 	cmp build/stage1.c build/stage2.c
 	mv $@.new $@

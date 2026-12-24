@@ -336,6 +336,7 @@ static int collecting, helpers;                             /* protected by heap
 static pthread_cond_t stopped = PTHREAD_COND_INITIALIZER, resumed = PTHREAD_COND_INITIALIZER;
 
 static void forward_place(word *place) { *place = forward(&worker, *place); }
+static void scan_static(word *start, word *end) { scan(&worker, start, end); }
 
 /* All other processors are stopped, and we hold heap_lock. */
 static void collect(void)
@@ -355,6 +356,7 @@ static void collect(void)
     for (size_t i = 0; i < root_count; i++) forward_place(roots[i]);
     if (visit_scheduler_roots) visit_scheduler_roots(forward_place);
     scan(&worker, data, data + data_size);
+    visit_modules(scan_static);
 
     /* Let the others help. */
     working = 1;

@@ -125,6 +125,68 @@
          (every (lambda (x) (equal? x (car l))) l))
        #t)
 
+;; Select: every value sent arrives once, whoever offers and whoever waits
+(define (receive-by-select channels)     ; until the first is closed
+  (let loop ((total 0) (count 0))
+    (select
+     ((receive x (car channels))
+      (if (eof-object? x) (cons total count) (loop (+ total x) (+ count 1))))
+     ((receive x (cadr channels)) (loop (+ total x) (+ count 1))))))
+(for-each
+ (lambda (capacity)
+   (let* ((a (new-channel capacity)) (b (new-channel capacity)) (n (* 300 scale))
+          (consumers
+           (append
+            (map (lambda (i) (spawn (lambda () (receive-by-select (list a b))))) (iota 3))
+            (map (lambda (i) (spawn (lambda ()
+                   (let loop ((total 0) (count 0))
+                     (let ((x (channel-receive! a)))
+                       (if (eof-object? x) (cons total count) (loop (+ total x) (+ count 1))))))))
+                 (iota 2))))
+          (producers
+           (append
+            ;; send to whichever takes it first
+            (map (lambda (i) (spawn (lambda ()
+                   (times n (lambda (j)
+                     (select ((send a (+ (* i n) j)) 1) ((send b (+ (* i n) j)) 2)))))))
+                 (iota 4))
+            (map (lambda (i) (spawn (lambda ()
+                   (times n (lambda (j) (channel-send! (if (even? j) a b) (+ (* (+ i 4) n) j)))))))
+                 (iota 2)))))
+     (for-each thread-join producers)
+     ;; b may still have values on their way: only then close a.
+     (let drain ((extra 0) (count 0))
+       (select
+        ((receive x b) (drain (+ extra x) (+ count 1)))
+        (else
+         (channel-close! a)
+         (let ((l (map thread-join consumers)) (all (* 6 n)))
+           (check (string-append "select, capacity " (number->string capacity))
+                  (cons (+ extra (sum (map car l))) (+ count (sum (map cdr l))))
+                  (cons (quotient (* all (- all 1)) 2) all))))))))
+ '(0 1 10))
+
+;; Both sides select; and one that offers to send and receive on one channel
+(let* ((c (new-channel)) (n (* 500 scale))
+       (l (map (lambda (i) (spawn (lambda ()
+                 (let loop ((left n) (got 0) (sent 0))
+                   (if (= left 0) (cons got sent)
+                       (select ((send c 1) (loop (- left 1) got (+ sent 1)))
+                               ((receive x c) (loop (- left 1) (+ got x) sent))
+                               ;; the last one may have no partner left
+                               ((timeout 0.2) (cons got sent))))))))
+               (iota 6)))
+       (r (map thread-join l)))
+  (check "select on both sides" (sum (map car r)) (sum (map cdr r))))
+
+(check "select: timeout, else, nothing left behind"
+       (let ((c (new-channel)) (start (%clock)))
+         (times 100 (lambda (i) (select ((receive x c) x) ((timeout 0.0001) 'late))))
+         (let ((late (select ((receive x c) x) ((timeout 0.02) 'late))) (ns (- (%clock) start)))
+           (list late (>= ns 20000000)
+                 (select ((receive x c) x) (else 'nothing))
+                 (vector-ref (channel-state c) 3))))
+       '(late #t nothing (())))
 ;; Waiting in a loop made of tail calls must let others run (and collect)
 (define done (vector #f))
 (define (wait-until-done) (if (vector-ref done 0) 'done (wait-until-done)))

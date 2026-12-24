@@ -54,3 +54,9 @@ Newest entries at the bottom. Times are local (EST).
 - 03:44 DONE README, docs. check-programs 100 s -> 25 s. START (lead) a checker for the IR.
 - 03:46 DONE IR checker, always on: no errors in the compiler, benchmarks and tests. Mistakes in user programs now give one line with the position, no compiler backtrace.
 - 03:50 DONE merged a first part of perf (matmul 2.5x, nbody 2.5x, mandelbrot 3.6x faster). The IR checker found an undocumented change of the IR's meaning in the merge: now documented and checked.
+- 04:01 DONE (lead) select over channels with timeouts; overview of named threads; deadlock reports show who waits where; docs/BACKENDS.md. A timer started before its thread's stack was saved crashed some runs: fixed, and the scheduler now detects threads made ready twice.
+- 04:04 DONE merged: correct space tests (6 bugs, now checked mechanically under CHECK_HEAP), loop peeling, specialization on known procedures ((map f l) becomes a plain loop). START (lead) benchmark run.
+- 04:07 RESULT interim benchmarks (busy machine): geometric mean 2.41x C -O2. Best: binary-trees 0.57, mandelbrot 0.98, list-ops 1.18. Worst: sha256 6.9, spectral-norm 6.9, nbody 6.5. Next (lead): memory footprint.
+- 04:11 DONE (lead) threads waiting for files, pipes, sockets do not occupy a processor (epoll, runtime/c/poll.c).
+- 04:12 START (lead) native compilation inside the REPL: load generated C as a shared object into the running system.
+- 04:20 DONE (lead) native code in the REPL: ,compile makes a shared object of the definitions typed so far (0.3 s) and links it to the running system's symbols. fib 19x faster than evaluated. Passes with the heap checked at each collection. Also fixed: our test cache ignored compiler flags, so the heap-checked regressions, added to 'make check' at 04:03, ran without the checks until now.

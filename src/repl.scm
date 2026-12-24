@@ -15,6 +15,7 @@
   ,m expression       expand the macro call at its head, once
   ,time expression    how long does it take?
   ,load \"file\"        evaluate a file
+  ,compile            turn all procedures defined so far into machine code
   ,return expression  make the call to `error' return this value
   ,q                  leave this level (or end of file: control-D)
 ")
@@ -45,6 +46,7 @@
                 (show v)
                 (print "(" (quotient ns 1000) " microseconds)")))
       ((load) (load-file (argument)))
+      ((compile) (compile-definitions-here!))
       ((return) (let ((v (value (argument))))
                   (if resume (resume v) (print "there is nothing to return to"))))
       (else (print "unknown command, try ,help"))))
@@ -118,9 +120,52 @@
 
 (define (evaluate-item item)
   (match item
-    (('define name e) (set-symbol-value! name (eval-core e)) (void))
+    (('define name e)
+     (remember-definition! name e)
+     (set-symbol-value! name (eval-core e))
+     (void))
     (_ (eval-core item))))
 
 (define (load-file path)
   (evaluate-items (expand-file path #f)))
 (define (load-items path library?) (load-file path) '())
+
+;; ---- Native code -----------------------------------------------------------------------
+
+;; Procedures defined here, latest first: (name core-form compiled?)
+(define definitions '())
+(define (remember-definition! name e)
+  (let ((old (assq name definitions)))
+    (if (and old (caddr old))
+        (print "note: other compiled procedures may still use the old " name "; ,compile again to update them"))
+    (set! definitions (filter (lambda (d) (not (eq? (car d) name))) definitions))
+    (if (lambda-form? e) (set! definitions (cons (list name e #f) definitions)))))
+
+;; Compile them all, as one unit: then they can call each other directly.
+(define (compile-definitions-here!)
+  (if (null? definitions) (print "there is nothing to compile")
+      (let ((l (reverse definitions)) (start (%clock)))
+        (load-native (map (lambda (d) (list 'define (car d) (copy-core (cadr d)))) l))
+        (set! definitions (map (lambda (d) (list (car d) (cadr d) #t)) definitions))
+        (print "compiled " (length l) (if (= (length l) 1) " procedure" " procedures")
+               " in " (quotient (- (%clock) start) 1000000) " ms"))))
+
+(define compiler-command
+  "${CC:-gcc} -std=gnu23 -O2 $CFLAGS -w -fno-math-errno -shared -fPIC -fno-plt -fvisibility=hidden -ftls-model=initial-exec -DFOR_MODULE")
+
+(define (load-native items)
+  (let* ((program (compile-definitions items))
+         (directory (symbol->string (%temporary-directory)))
+         (file (string-append directory "/module")) (port (open-output-file (string-append file ".c"))))
+    ;; For the shell: in quotes, and quotes themselves as '\\''
+    (define (quoted s)
+      (string-append "'" (string-append* (map (lambda (c) (if (char=? c #\') "'\\''" (string c))) (string->list s))) "'"))
+    (check-program program)
+    (set! include-source? #t)
+    (generate-c program port #t)
+    (close-output-port port)
+    (let* ((status (%run-command (string-append compiler-command " -I " (quoted (string-append library-directory "../runtime/c"))
+                                                " " (quoted (string-append file ".c")) " -o " (quoted (string-append file ".so")))))
+           (main (if (= status 0) (%load-module (string-append file ".so")) 'gcc-failed)))
+      (%run-command (string-append "rm -r " (quoted directory)))
+      (if (symbol? main) (error "cannot load native code:" main) (main)))))

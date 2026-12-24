@@ -370,6 +370,11 @@
 (define max-arguments 255)               ; MAX_ARGS in vm.h
 (define max-passed 4000)                 ; MAX_PASSED
 
+;; A segment that is returned to needs no test either if it takes no more than
+;; the frame it pops (whose size is the length of its vars: the return address
+;; replaces the result). It cannot be part of a cycle without one: somebody must
+;; push that frame each time, starting from the entry of a procedure, which tests.
+;;
 ;; There must be a test in every cycle of calls, or other threads could wait
 ;; forever. A cycle has a call that pushes a frame, which costs, or else consists
 ;; of tail calls: so procedures that make some always test. Those of the runtime
@@ -411,6 +416,17 @@
 (define extra-space 0)
 (define free-space 240)                  ; needs no asking: see RESERVE in vm.h
 (define (set-extra-space! cost) (set! extra-space (if (<= cost free-space) 0 cost)))
+
+;; Does going around a loop use space? What it takes to leave it does not count:
+;; the test at the start of the segment has made sure of that.
+(define (iteration-allocates? t)
+  (case (car t)
+    ((let) (or (> (operation-cost (cadr t) (caddr t)) 0) (iteration-allocates? (cadddr t))))
+    ((do) (or (> (operation-cost #f (cadr t)) 0) (iteration-allocates? (caddr t))))
+    ((if) (or (> (operation-cost #f (cadr t)) 0) (iteration-allocates? (caddr t)) (iteration-allocates? (cadddr t))))
+    ((join) (or (iteration-allocates? (cadddr t)) (iteration-allocates? (list-ref t 4))))
+    ((loop) (iteration-allocates? (list-ref t 4)))
+    (else #f)))
 
 (define (enter-with vars)                ; variables arrive in argument registers
   (let loop ((l vars) (i 1))
@@ -457,7 +473,9 @@
                   (emit "    " (declare-c (car vars)) " = " (if (flonum-var? (car vars)) "flonum_value(a1)" "a1") ";\n"))
               (let ((cost (segment-cost body)))
                 (set-extra-space! cost)
-                (if (> cost 0) (emit "    POLL_RETURN(" extra-space ");\n")))
+                (cond ((= cost 0) #f)
+                      ((<= cost (length vars)) (emit "    UNTESTED_RETURN(" cost ");\n"))
+                      (else (emit "    POLL_RETURN(" extra-space ");\n"))))
               (let loop ((l (cdr vars)) (i 1))
                 (if (pair? l)
                     (begin (emit "    " (declare-c (car l)) " = "
@@ -540,7 +558,7 @@
     (set! inline-labels (cons entry inline-labels))
     ;; To let others run, leave this function and start again in the loop's own.
     (emit "  " (label-c l) ":\n    if (!")
-    (if (= (segment-cost body) 0) (emit "NO_INTERRUPT") (emit "SPACE_FOR(" extra-space ")"))
+    (if (iteration-allocates? body) (emit "SPACE_FOR(" extra-space ")") (emit "NO_INTERRUPT"))
     (emit ") {\n")
     (jump-to-label-segment l params)
     (emit "    }\n    {\n")
@@ -671,7 +689,16 @@
 
 ;; ---- The whole file ------------------------------------------------------------------------------------------------
 
-(define (generate-c program out)
+;; Forget the previous program.
+(define (reset-backend!)
+  (set! used-names (make-table)) (set! procedure-names (make-table)) (set! symbol-names (make-table))
+  (set! declarations '()) (set! debug-entries '()) (set! part-count 1) (set! segment-count 0))
+
+;; module?: make code to be loaded into a running program (runtime/c/module.c).
+(define (generate-c program out . module?)
+  (define for-module? (and (pair? module?) (car module?)))
+  (reset-backend!)
+  (if for-module? (set! part-size 1000000000))
   (set! c-image (new-image (cadr program)))
   (set! c-out (open-output-string))
   (procedure-name '%trap)                ; claim the names vm.h expects
@@ -688,10 +715,16 @@
     (let ((words (let loop ((i 0) (acc '()))
                    (if (= i (image-size c-image)) (reverse acc)
                        (loop (+ i 1) (cons (word-c (vector-ref (image-words c-image) i)) acc))))))
-      (for-each (lambda (l)
-                  (let ((name (table-ref symbol-names l #f)) (at (cadr (table-ref (image-symbols c-image) l #f))))
-                    (emit "#define SYM_" name " OBJECT_AT(" at ")\n#define GLOBAL_" name " data[" (+ at 1) "]\n")))
-                (table-keys symbol-names))
+      (if for-module?
+          (let loop ((l (table->list (image-symbols c-image))) (i 0))
+            (if (pair? l)
+                (let ((name (table-ref symbol-names (caar l) #f)))
+                  (if name (emit "#define SYM_" name " symbols[" i "]\n#define GLOBAL_" name " SYMBOL_VALUE(symbols[" i "])\n"))
+                  (loop (cdr l) (+ i 1)))))
+          (for-each (lambda (l)
+                      (let ((name (table-ref symbol-names l #f)) (at (cadr (table-ref (image-symbols c-image) l #f))))
+                        (emit "#define SYM_" name " OBJECT_AT(" at ")\n#define GLOBAL_" name " data[" (+ at 1) "]\n")))
+                    (table-keys symbol-names)))
       (emit "\n")
       (for-each (lambda (name) (emit "DECLARE(" name ");\n")) (reverse declarations))
       (for-each (lambda (e) (emit "DECLARE(" (procedure-name (car e)) "_checked);\n"))
@@ -703,10 +736,10 @@
                    (emit (car l) ", ")
                    (loop (cdr l) (+ i 1)))))
       (emit "\n    0};\nconst long data_size = " (length words) ";\n")
-      (emit "\nconst word symbols[] = {\n")
+      (emit "\n" (if for-module? "" "const ") "word symbols[] = {\n")
       (for-each (lambda (e) (emit "    " (word-c (cdr e)) ",\n")) (table->list (image-symbols c-image)))
       (emit "    0};\nconst long symbols_size = " (table-count (image-symbols c-image)) ";\n"))
     (emit "\nconst struct code_info code_table[] = {\n")
     (for-each (lambda (e) (emit "    {" (car e) ", " (cadr e) ", " (caddr e) "},\n")) (reverse debug-entries))
-    (emit "    {0, 0, 0}};\nconst long code_table_size = " (length debug-entries) ";\n#endif\n"
+    (emit "    {0, 0, 0}};\nconst long code_table_size = " (length debug-entries) ";\n" (if for-module? "MODULE;\n" "") "#endif\n"
           "\n#if IN_PART(1)\n" code (if (= part-count 1) "\n#endif\n" ""))))

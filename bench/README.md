@@ -16,8 +16,8 @@ partial run) do what they say. The exit status is 1 if any program fails, prints
 something else than the C version, or if an implementation asked for with `-i` is
 missing.
 
-Implementations are command templates in [bench.toml](bench.toml). **The
-`tower-*` entries are placeholders** until the compiler driver exists.
+Implementations are command templates in [bench.toml](bench.toml); `tower-c` is
+ours.
 
 ## The programs
 

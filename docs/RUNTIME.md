@@ -64,6 +64,15 @@ that of allocation.
 verifies the entire heap before and after each collection; with
 `-DBLOCK_BYTES=32768`, there are hundreds of times more of them. The tests do both.
 
+## Code loaded while running
+
+`,compile` in the REPL runs the same compiler on the definitions typed so far, has
+gcc make a shared object, and loads it (`runtime/c/module.c`). Library procedures can
+be inlined in it. Everything else it shares with the running system goes through
+global variables, that is, through symbols: loading replaces the module's symbols by
+those already there. So compiled and evaluated procedures mix freely. The module's
+constants become part of what the collector scans.
+
 ## Threads
 
 C knows four operations (`runtime/c/scheduler.c`): save the current thread, make a
@@ -80,12 +89,21 @@ with one more primitive: compare-and-swap on a record field.
 - A ticker interrupts processors every 5 ms if others are waiting.
 - Before giving up, a processor searches for some 50 microseconds, and only then
   asks the operating system to put it to sleep.
+- A thread that waits for input or output does not occupy a processor: an OS thread
+  asks the system which files are ready (`runtime/c/poll.c`).
 - If all threads wait for each other, the program ends with an error saying so.
 
 The state of a mutex or channel is one field holding immutable data. A change
 computes the new state, then compare-and-swaps. Since a thread is saved *before* it
 adds itself to a list of waiting threads, there is no window in which a wake-up can
 be lost.
+
+`select` waits in several channels at once. What it leaves in their queues are
+*offers*, sharing one *choice*, which is claimed by compare-and-swap: by whoever
+accepts an offer first, by the timer, or by the thread itself, if it finds while
+making its offers that something is possible after all; then it starts over. This
+way nobody ever needs to claim two choices at once, which is where such designs get
+complicated.
 
 One subtlety, which the tests found: once a thread has made itself visible to
 others, another processor may be running it while the first is still on its way to

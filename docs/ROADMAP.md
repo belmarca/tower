@@ -17,10 +17,11 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] All cores, with work stealing; futures, parallel map; deadlock detection
 - [x] Stress tests, tiny heaps, address and thread sanitizers, `bench/threads.scm`
 - [x] Parallel GC
-- [ ] `select` over several channels, with timeouts
-- [ ] Input and output that suspends the green thread and not the processor (epoll)
+- [x] `select` over several channels, with timeouts
+- [x] Input and output that suspends the green thread and not the processor (epoll)
+- [ ] Remove the timers of finished `select`s from the sleepers, rather than let them expire
 - [ ] Mutexes that spin a little when their owner is running
-- [ ] Names, states and backtraces of all threads: "what is my program doing?"
+- [x] What are the named threads doing? Also shown when there is a deadlock
 - [ ] Kill a thread, or raise an error in it
 
 ## 3. Introspection
@@ -30,7 +31,9 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [ ] Interpreted procedures whose last operation is a primitive are missing in backtraces
 - [ ] Start this debugger in a compiled program when it fails, if asked to
 - [ ] Trace and advise procedures; breakpoints
-- [ ] Incremental native compilation inside the REPL
+- [x] Native compilation inside the REPL (`,compile`): shared objects loaded into the running system
+- [ ] ... done automatically, in the background, for procedures that are used a lot
+- [ ] Modules: compile files separately, with the same mechanism (runtime/c/module.c)
 - [ ] Look at every pass of the compiler from the REPL: `,ir name`, `,c name`
 
 ## 4. Host interface (FFI)
@@ -47,7 +50,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [~] Benchmarks against C (and Gambit), results in `bench/RESULTS.md`
 - [~] Fuzzing: reader (done), compiler against interpreter, GC stress (done for threads)
 - [x] README
-- [ ] How to add a back end
+- [x] How to add a back end: BACKENDS.md
 - [x] A checker for the IR (src/ir-check.scm), always on
 
 ## Experiments to try
