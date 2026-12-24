@@ -240,10 +240,16 @@
   (set-label-uses! label (+ (label-uses label) 1))
   (cons 'goto (cons label args)))
 
+;; Our own variables look like those of the program in the IR and in C. In backtraces
+;; they appear as _: nobody shall take our t for the t of the program.
+(define temporary-t (make-symbol "t"))
+(define temporary-v (make-symbol "v"))
+(define (name-for-people v) (if (memq (var-name v) (list temporary-t temporary-v)) '_ (var-name v)))
+
 ;; Give s a name unless it is an atom, then continue with (f atom).
 (define (named s f)
   (if (atom? s) (f s)
-      (let ((t (new-var 't))) (list 'let t s (f t)))))
+      (let ((t (new-var temporary-t))) (list 'let t s (f t)))))
 
 (define (effect s k) (list 'do s (deliver void-atom k)))
 
@@ -251,7 +257,7 @@
 (define (share k f)
   (case (car k)
     ((bind)
-     (let* ((j (new-label 'join #f)) (v (new-var 'v)) (rest ((cadr k) v)))
+     (let* ((j (new-label 'join #f)) (v (new-var temporary-v)) (rest ((cadr k) v)))
        (list 'join j (list v) rest (f (list 'goto j)))))
     ((test)
      (if (pair? (cdddr k)) (f k)
@@ -419,7 +425,7 @@
   (define mark call-mark)
   (define (call f atoms k)
     (if (eq? (car k) 'return) (list 'tail f atoms)
-        (let* ((v (new-var 'v)) (code (list 'call v f atoms (deliver v k))))
+        (let* ((v (new-var temporary-v)) (code (list 'call v f atoms (deliver v k))))
           (if mark (list 'do (cdr mark) code) code))))
   (set! call-mark #f)
   (let ((f (and (record? op) (var-fn op)))
@@ -477,7 +483,7 @@
 ;; Library variables are initialized before anything can use them.
 (define bound-globals (make-table))
 
-(define (warn-arguments name) (warn "wrong number of arguments in call to" name))
+(define (warn-arguments name) (if (not (warned? name)) (warn "wrong number of arguments in call to" name)))
 (define (warn message what)
   (write-string "warning: " stderr) (write-string message stderr)
   (write-string " " stderr) (write what stderr) (newline stderr))

@@ -79,7 +79,7 @@
   '((make-vector 2) (%make-record 2) (make-string 2) (string-copy! 5)
     (string->symbol 1) (make-symbol 1) (apply 2) (call/cc 1)
     (%suspend 1) (%schedule 0) (%poke 1) (%ready! 1) (%yield 0) (%sleep-until 2) (%cancel-sleep 1) (%wait-for-fd 4) (%cancel-wait-for-fd 2) (%core-count 0)
-    (%read 4) (%write 4) (%open 2) (%close 1) (%exit 1) (%clock 0)
+    (%read 4) (%write 4) (%open 2) (%close 1) (%exit 1) (%clock 0) (%terminal? 1)
     (%stack-frame 2) (%closure-parts 1)
     (%load-module 1) (%run-command 1) (%temporary-directory 0) (command-line 0) (%on-signal 2)
     (%unlink 1) (%ready? 1) (%wall-clock 0) (%gc-count 0))) ; for lib/r7rs/
