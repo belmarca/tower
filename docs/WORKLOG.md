@@ -33,3 +33,6 @@ Newest entries at the bottom. Times are local (EST).
   per processor; the space test compares against a per-processor `reserve`, so it doubles as preemption and stop-the-world.
 - 02:42 DECISION: dropped the "low-level dialect" (raw loads and stores in the language) from the first version: fewer moving parts.
 - 02:46 DONE (draft) liveness, static data image, C back end, vm.h. START C runtime (GC, continuations, I/O).
+- 02:51 DONE (subagent) benchmark suite, 16 programs, merged. Geometric mean vs C -O2: gcc -O0 2.67x, Gambit 3.55x (safe mode, noisy machine).
+- 02:51 START (lead) first compilations: fib through the compiler running on Gambit.
+- 02:53 MILESTONE first native program: fib compiled by our compiler (running on Gambit) gives the right answer. fib(40) 0.94 s.

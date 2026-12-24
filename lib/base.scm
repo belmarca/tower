@@ -3,7 +3,7 @@
 ;;; Conventions. Procedures stop at the end of a list with `pair?', so an
 ;;; improper tail is mostly ignored rather than reported. Wrong argument types
 ;;; are normally caught by the primitives underneath. Optional arguments are
-;;; shown in [brackets]. `not' is in macros.scm.
+;;; shown in [brackets]. `not', `eqv?' and `equal?' are in macros.scm.
 
 ;;; ---------------------------------------------------------------- Constants
 
@@ -250,33 +250,6 @@
       (let ((n (flonum->fixnum x)))
         (if (= n x) n (%trap 'inexact->exact x #f)))))
 
-;;; ---------------------------------------------------------------- Equality
-
-;; Identical numbers, or the same object. Unlike =, tells 0. from -0., and nan
-;; is equal to itself: what one wants for constants.
-(define (eqv? a b)
-  (cond ((eq? a b) #t)
-        ((flonum? a)
-         (and (flonum? b)
-              (eq? (flonum-low a) (flonum-low b))
-              (eq? (flonum-high a) (flonum-high b))))
-        (else #f)))
-
-;; Structural on pairs, vectors and strings. Loops on circular data.
-(define (equal? a b)
-  (cond ((eq? a b) #t)
-        ((pair? a)
-         (and (pair? b) (equal? (car a) (car b)) (equal? (cdr a) (cdr b))))
-        ((string? a) (and (string? b) (string=? a b)))
-        ((vector? a)
-         (and (vector? b)
-              (let ((n (vector-length a)))
-                (and (= n (vector-length b))
-                     (let loop ((i 0))
-                       (or (= i n)
-                           (and (equal? (vector-ref a i) (vector-ref b i)) (loop (+ i 1)))))))))
-        (else (eqv? a b))))
-
 ;;; ---------------------------------------------------------------- Characters
 
 ;; Classification and case mapping know ASCII only.
@@ -482,3 +455,7 @@
 
 ;; Return x if it satisfies ok?, otherwise signal a type error on behalf of `who'.
 (define (check-arg ok? x who) (if (ok? x) x (%trap who x #f)))
+
+;; Does nothing by itself; seeing it, the compiler keeps the whole library, for
+;; programs that look up procedures by name (src/compile.scm).
+(define (export-library) (void))

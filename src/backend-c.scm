@@ -31,14 +31,12 @@
           (let ((c (string-ref s i)))
             (loop (+ i 1)
                   (cons (cond ((or (char-alphabetic? c) (char-numeric? c)) (substring s i (+ i 1)))
-                              ((assv c '((#\- . "_") (#\_ . "_") (#\? . "P") (#\! . "X") (#\/ . "__") (#\> . "gt")
+                              ((assv c '((#\- . "_") (#\_ . "_") (#\? . "P") (#\! . "X") (#\/ . "_") (#\> . "gt")
                                          (#\< . "lt") (#\= . "eq") (#\+ . "plus") (#\* . "star")
                                          (#\% . "") (#\: . "_") (#\. . "_")))
                                => cdr)
                               (else "_"))
                         parts)))))))
-
-(define (assv c l) (assoc c l))
 
 (define used-names (make-table))         ; C identifier -> #t
 (define (unique-name base)
@@ -354,7 +352,7 @@
     (let loop ((l (if (> n 8) (list-tail args 8) '())) (i 9))
       (if (pair? l) (begin (emit "    MORE(" i ") = " (car l) ";\n") (loop (cdr l) (+ i 1)))))
     (emit "    JUMP" (min n 8) "(" f ", " self)
-    (for-each (lambda (a) (emit ", " a)) (if (> n 8) (list-head* args 8) args))
+    (for-each (lambda (a) (emit ", " a)) (if (> n 8) (list-head args 8) args))
     (emit ");\n")))
 
 (define (generate-segments!)
@@ -365,7 +363,7 @@
         (match s
           ((name kind vars body)
            (set! declarations (cons name declarations))
-           (emit "\nSEGMENT(" name ") {\n    UNUSED_REGISTERS;\n")
+           (emit "\nSEGMENT(" name ") {\n")
            (case kind
              ((entry)
               (enter-with vars)
@@ -567,6 +565,8 @@
 (define (generate-c program out)
   (set! c-image (new-image (cadr program)))
   (set! c-out (open-output-string))
+  (procedure-name '%trap)                ; claim the names vm.h expects
+  (procedure-name 'main)
   (for-each (lambda (s) (symbol-c (car s))) (cadr program))
   (for-each emit-procedure (cddr program))
   (let ((code (get-output-string c-out)))

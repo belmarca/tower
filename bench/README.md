@@ -1,0 +1,124 @@
+# Benchmarks
+
+Pairs of programs, `NAME.scm` in our language and `NAME.c`, that do the same
+work with the same algorithm and, as far as is natural, the same data
+structures. Both take the problem size as an optional argument, have the same
+default, and print the same result.
+
+    bench/run.py                     measure everything, write RESULTS.md and results.json
+    bench/run.py fib sieve           only these programs (prints a table, writes no files)
+    bench/run.py -i c-O2,tower-c     only these implementations (likewise)
+    bench/run.py --check             small sizes, compare outputs only: a correctness test
+    bench/run.py --list              what there is, and what is missing on this machine
+
+`--runs N`, `--timeout SECONDS`, `--cpu N` and `--save` (write the files after a
+partial run) do what they say. The exit status is 1 if any program fails, prints
+something else than the C version, or if an implementation asked for with `-i` is
+missing.
+
+Implementations are command templates in [bench.toml](bench.toml). **The
+`tower-*` entries are placeholders** until the compiler driver exists.
+
+## The programs
+
+| program | what it exercises |
+|---|---|
+| fib | calls, fixnum `+ - <` |
+| ack | calls in tail and non-tail position; recursion some 32000 frames deep |
+| nqueens | short lists, backtracking |
+| sieve | byte string: strided writes, then a scan; 50 MB |
+| matmul | long vectors of flonums, dot products |
+| nbody | flonum fields of mutable records |
+| mandelbrot | flonum loop variables, no memory |
+| spectral-norm | integer to flonum conversion, division, calls of a procedure argument |
+| fannkuch | tiny vectors of small fixnums |
+| quicksort | large vector of fixnums, recursion, unpredictable branches |
+| binary-trees | allocation and garbage collection with a live heap |
+| binary-trees-arena | the same, against a C version with a bump allocator |
+| list-ops | library `map` and `reverse`, closures passed to them; lists of 10^6 elements, non-tail recursion as deep |
+| sha256 | bitwise operations and additions modulo 2^32, byte access |
+| word-count | writing a byte string, `substring`, hash table with string keys |
+| closures | Church numerals: creating closures, calling unknown procedures |
+| bytecode | `case` dispatch, small vectors, an interpreter loop |
+
+## How it measures
+
+- Every program is run N times (5 by default) and the **minimum** of each
+  quantity is reported: noise only ever adds time.
+- Runs are pinned to one CPU, so a concurrent garbage collector gets no help
+  from other cores. Builds are not pinned.
+- Times are for the whole process, startup included. Startup matters for
+  implementations with a large runtime: subtract the time of a trivial program
+  if you care.
+- `support/launch.c` starts the programs and calls `wait4`, not Python: Linux
+  counts the memory of the process that calls `exec` towards the peak of the new
+  one, so nothing would seem to use less than Python's own memory.
+  What it cannot remove is its own size, about 1.5 MiB.
+- The first run also checks the output against C -O2, and so do the others.
+- The geometric mean is over the programs an implementation completed; if some
+  are missing it says how many it covers, and such means are not comparable
+  with each other. `binary-trees-arena` does not count.
+
+## Fairness, and what to keep in mind
+
+**C is not checked.** Our language checks types, bounds and overflow. The C
+programs do not, and use 64-bit `long` where we have 61-bit fixnums.
+
+**What gcc -O2 does to these programs** (seen in gcc 16's output):
+
+- `fib`: gcc inlines the recursion into itself several levels deep, so the C
+  program makes far fewer calls than the Scheme one. The ratio is about gcc's
+  inliner as much as about the cost of a call. Compare with C -O0 too, which
+  makes every call but keeps all variables in memory.
+- `ack`: the tail calls become loops; only the inner call remains.
+- `nbody`, `sieve` (the initial fill) and small parts of others are vectorized
+  automatically with SSE2. The dot products in `matmul` and `spectral-norm` are
+  not: that would change the rounding.
+- `list-ops`: the function pointers are resolved at compile time; no indirect
+  call is left. `spectral-norm` has a separate C function for each of the two
+  matrices where the Scheme program passes a procedure.
+
+**Differences between the two versions:**
+
+- `binary-trees`: C calls `malloc` and `free` for every node, which is the
+  direct translation, but a C programmer who knows the lifetimes would use an
+  arena. `binary-trees-arena.c` does, and is nearly ten times faster. The truth
+  about garbage collection lies between the two.
+- `list-ops`: the C version frees its lists after each round.
+- `word-count`: C looks words up in place and copies a word only when it is new.
+  The Scheme program allocates a `substring` for each word and looks it up
+  twice (`table-ref`, then `table-set!`), as one would write it. This measures
+  our library's hash table as much as the compiler.
+- `closures`: in C, structs with a function pointer and captured values, in an
+  arena that is emptied after each round.
+- `sha256`: C has 32-bit unsigned integers; we mask fixnums.
+
+**Flonum results** are printed as scaled, truncated integers, so that they do
+not depend on how an implementation prints flonums. Expressions associate the
+same way in both languages and C is compiled with `-ffp-contract=off` (no fused
+multiply-add), so the doubles are identical. `nbody` needs a reader that rounds
+decimal constants correctly, or nearly.
+
+**The other columns** are for orientation, not a contest:
+
+- *Gambit gsc* and *Guile* run the same source behind a prelude in `support/`
+  that defines our primitives with theirs. Both keep all safety checks and have
+  bignums instead of overflow errors. Byte strings become `u8vector`s and
+  bytevectors. gsc runs with its default C compiler options here, `-O1
+  -march=native` and a few more, not the `-O2` of the C programs.
+- *Guile* is not measured by default, because it is slow here: about 100 times
+  slower than C on the flonum programs, and 63 times on `sha256`. Pinning is not
+  the reason (`mandelbrot` hardly gains from more cores); beyond that the cause
+  was not investigated, so do not read too much into its numbers. Its hash
+  tables get a hash function written in Scheme, because with the built-in one
+  `word-count` on bytevectors did not finish in two minutes.
+- *Gambit shim* (only with `--check`) interprets the programs with
+  `tests/gambit/run.scm`. It is slow, but independent of our compiler.
+
+## Adding a program
+
+Write `NAME.scm` and `NAME.c`, and add a line with a small size for `--check` to
+`bench.toml`. Use only what `docs/LANGUAGE.md` describes, do not `include`
+anything (the compiler driver adds the library), and print something that
+depends on all of the work. Defaults should keep C -O2 busy for some 0.2 s or
+more.

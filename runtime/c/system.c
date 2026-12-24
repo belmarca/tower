@@ -1,0 +1,343 @@
+/*
+** system.c - strings, symbols, input/output, start-up
+** ===================================================
+*/
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <time.h>
+#include <unistd.h>
+#include "runtime.h"
+
+void processor_started(struct processor *P);
+
+_Noreturn void fatal(const char *message)
+{
+    fprintf(stderr, "fatal: %s\n", message);
+    exit(70);
+}
+
+#define FAIL(name, a, b)  TRAP(FALSE, intern(name, sizeof name - 1, P), a, b)
+
+/* For ARITHMETIC in vm.h: convert two numbers to doubles, if they are numbers. */
+int rt_two_doubles(word a, word b, double *x, double *y)
+{
+    if (!(IS_FIXNUM(a) || IS_FLONUM(a)) || !(IS_FIXNUM(b) || IS_FLONUM(b))) return 0;
+    *x = IS_FIXNUM(a) ? (double)UNFIX(a) : flonum_value(a);
+    *y = IS_FIXNUM(b) ? (double)UNFIX(b) : flonum_value(b);
+    return 1;
+}
+
+
+/* ---- Vectors and strings ------------------------------------------------------------ */
+
+/* Space for an object of n words besides its header: at hp, or in blocks of its own. */
+#define ALLOCATE(object, name, args, header, n)                             \
+    do {                                                                    \
+        if ((n) + 1 < LARGE_WORDS) {                                        \
+            POLL_MORE(name, args, (n) + 1);                                 \
+            object = TAG_PTR(hp, TAG_OBJECT);                               \
+            hp += (n) + 1;                                                  \
+        } else {                                                            \
+            POLL(name, args);                                               \
+            object = TAG_PTR(allocate_large(P, (n) + 1), TAG_OBJECT);       \
+        }                                                                   \
+        HEADER_OF(object) = (header);                                       \
+    } while (0)
+
+#define COUNT_OK(n)  (IS_FIXNUM(n) && (n) < FIX((word)1 << 32))
+
+/* (make-vector n fill) */
+SEGMENT(rt_make_vector)
+{
+    if (!COUNT_OK(a1)) FAIL("make-vector", a1, a2);
+    size_t n = UNFIX(a1);
+    word v;
+    ALLOCATE(v, rt_make_vector, 2, HEADER(KIND_VECTOR, n), n);
+    for (size_t i = 0; i < n; i++) VECTOR_REF(v, i) = a2;
+    RETURN(v);
+}
+
+/* (make-string n byte) */
+SEGMENT(rt_make_string)
+{
+    if (!COUNT_OK(a1) || !BYTE_OK(a2)) FAIL("make-string", a1, a2);
+    size_t bytes = UNFIX(a1), n = BYTES_TO_WORDS(bytes);
+    word s;
+    ALLOCATE(s, rt_make_string, 2, HEADER(KIND_STRING, bytes), n);
+    if (n) OBJECT_FIELD(s, n) = 0;                          /* the padding is always zero */
+    memset(STRING_BYTES(s), (int)UNFIX(a2), bytes);
+    RETURN(s);
+}
+
+/* (string-copy! to to-start from from-start count) */
+SEGMENT(rt_string_copyX)
+{
+    if (!IS_STRING(a1) || !IS_STRING(a3) || !COUNT_OK(a2) || !COUNT_OK(a4) || !COUNT_OK(a5)
+        || a2 + a5 > FIX(STRING_LENGTH(a1)) || a4 + a5 > FIX(STRING_LENGTH(a3)))
+        FAIL("string-copy!", a1, a3);
+    memmove(STRING_BYTES(a1) + UNFIX(a2), STRING_BYTES(a3) + UNFIX(a4), UNFIX(a5));
+    RETURN(VOID);
+}
+
+/* (string=? a b) */
+SEGMENT(rt_stringeqP)
+{
+    if (!IS_STRING(a1) || !IS_STRING(a2)) FAIL("string=?", a1, a2);
+    RETURN(BOOL(HEADER_OF(a1) == HEADER_OF(a2)
+                && memcmp(STRING_BYTES(a1), STRING_BYTES(a2), STRING_LENGTH(a1)) == 0));
+}
+
+/* h = h * 33 + byte, wrapped to 61 bits as a signed number, then made positive. */
+static word hash_bytes(const unsigned char *s, size_t n)
+{
+    word h = FIX(5381);
+    for (size_t i = 0; i < n; i++) h = h * 33 + FIX(s[i]);
+    return h & FIX(FIX_MAX);
+}
+
+/* (string-hash s) */
+SEGMENT(rt_string_hash)
+{
+    if (!IS_STRING(a1)) FAIL("string-hash", a1, FALSE);
+    RETURN(hash_bytes(STRING_BYTES(a1), STRING_LENGTH(a1)));
+}
+
+
+/* ---- Symbols ----------------------------------------------------------------------------- */
+
+/*
+** The table of interned symbols: open addressing, never shrinks. Symbols made
+** at run time live in malloc memory, like the static ones outside the heap:
+** they never move and are never freed. Their value slots are roots.
+*/
+static word  *symbol_table;
+static size_t symbol_slots, symbol_count;
+static pthread_mutex_t symbol_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static word *find_symbol(const void *bytes, size_t n, word hash)
+{
+    size_t i = UNFIX(hash) & (symbol_slots - 1);
+    for (;; i = (i + 1) & (symbol_slots - 1)) {
+        word s = symbol_table[i];
+        if (s == 0 || (SYMBOL_HASH(s) == hash && STRING_LENGTH(SYMBOL_NAME(s)) == n
+                       && memcmp(STRING_BYTES(SYMBOL_NAME(s)), bytes, n) == 0))
+            return &symbol_table[i];
+    }
+}
+
+static void insert_symbol(word s)
+{
+    word name = SYMBOL_NAME(s);
+    if (2 * (symbol_count + 1) > symbol_slots) {
+        word *old = symbol_table;
+        size_t old_slots = symbol_slots;
+        symbol_slots = symbol_slots ? 2 * symbol_slots : 1024;
+        symbol_table = calloc(symbol_slots, sizeof(word));
+        if (!symbol_table) fatal("out of memory");
+        for (size_t i = 0; i < old_slots; i++)
+            if (old[i])
+                *find_symbol(STRING_BYTES(SYMBOL_NAME(old[i])), STRING_LENGTH(SYMBOL_NAME(old[i])),
+                             SYMBOL_HASH(old[i])) = old[i];
+        free(old);
+    }
+    word *slot = find_symbol(STRING_BYTES(name), STRING_LENGTH(name), SYMBOL_HASH(s));
+    if (*slot == 0) { *slot = s; symbol_count++; }
+}
+
+word intern(const char *bytes, size_t n, struct processor *P)
+{
+    (void)P;
+    word hash = hash_bytes((const unsigned char *)bytes, n);
+    pthread_mutex_lock(&symbol_lock);
+    if (symbol_count == 0)
+        for (long i = 0; i < symbols_size; i++) insert_symbol(symbols[i]);
+    word s = symbol_slots ? *find_symbol(bytes, n, hash) : 0;
+    if (s == 0) {
+        size_t name_words = 1 + BYTES_TO_WORDS(n);
+        word *p = calloc(1 + SYMBOL_FIELDS + name_words, sizeof(word)), *name = p + 1 + SYMBOL_FIELDS;
+        if (!p) fatal("out of memory");
+        name[0] = HEADER(KIND_STRING, n);
+        memcpy(name + 1, bytes, n);
+        p[0] = HEADER(KIND_SYMBOL, SYMBOL_FIELDS);
+        s = TAG_PTR(p, TAG_OBJECT);
+        SYMBOL_VALUE(s) = UNBOUND;
+        SYMBOL_NAME(s) = TAG_PTR(name, TAG_OBJECT);
+        SYMBOL_HASH(s) = hash;
+        insert_symbol(s);
+        add_root(&SYMBOL_VALUE(s));
+    }
+    pthread_mutex_unlock(&symbol_lock);
+    return s;
+}
+
+/* (string->symbol s) */
+SEGMENT(rt_string_gtsymbol)
+{
+    if (!IS_STRING(a1)) FAIL("string->symbol", a1, FALSE);
+    RETURN(intern((char *)STRING_BYTES(a1), STRING_LENGTH(a1), P));
+}
+
+/* (make-symbol s): a new symbol, not in the table. */
+SEGMENT(rt_make_symbol)
+{
+    if (!IS_STRING(a1)) FAIL("make-symbol", a1, FALSE);
+    POLL(rt_make_symbol, 1);
+    word s;
+    OBJECT(s, KIND_SYMBOL, SYMBOL_FIELDS);
+    SYMBOL_VALUE(s) = UNBOUND;
+    SYMBOL_NAME(s) = a1;
+    SYMBOL_HASH(s) = hash_bytes(STRING_BYTES(a1), STRING_LENGTH(a1));
+    RETURN(s);
+}
+
+
+/* ---- Files ----------------------------------------------------------------------------------- */
+
+/*
+** System calls may block, and while we wait another processor may collect
+** garbage and move the string. So the data goes through a buffer on the C
+** stack, and the string waits on our own stack.
+*/
+#define BUFFER_BYTES 65536
+#define RANGE_OK(s, start, count) \
+    (IS_STRING(s) && COUNT_OK(start) && COUNT_OK(count) && (start) + (count) <= FIX(STRING_LENGTH(s)))
+
+DECLARE(rt_after_trap);
+
+static sword transfer(struct processor *P, int writing, int fd, size_t start, size_t count)
+{
+    /* The string is in the frame at P->sp. */
+    char buffer[BUFFER_BYTES];
+    ssize_t n;
+    if (count > BUFFER_BYTES) count = BUFFER_BYTES;
+    if (writing) memcpy(buffer, STRING_BYTES(P->sp[1]) + start, count);
+    begin_blocking(P);
+    do n = writing ? write(fd, buffer, count) : read(fd, buffer, count); while (n < 0 && errno == EINTR);
+    end_blocking(P);
+    if (!writing && n > 0) memcpy(STRING_BYTES(P->sp[1]) + start, buffer, n);
+    return n;
+}
+
+#define TRANSFER(writing)                                                   \
+    do {                                                                    \
+        FRAME(1, rt_after_trap);                                            \
+        SAVED(1) = a2;                                                      \
+        SAVE_REGISTERS();                                                   \
+        sword n_ = transfer(P, writing, (int)UNFIX(a1), UNFIX(a3), UNFIX(a4)); \
+        LOAD_REGISTERS();                                                   \
+        POP_FRAME(1);                                                       \
+        RETURN(FIX(n_));                                                    \
+    } while (0)
+
+/* (%read fd string start count)   (%write fd string start count) */
+SEGMENT(rt_read)
+{
+    if (!IS_FIXNUM(a1) || !RANGE_OK(a2, a3, a4)) FAIL("%read", a1, a2);
+    TRANSFER(0);
+}
+SEGMENT(rt_write)
+{
+    if (!IS_FIXNUM(a1) || !RANGE_OK(a2, a3, a4)) FAIL("%write", a1, a2);
+    TRANSFER(1);
+}
+
+/* (%open path mode): 0 read, 1 write, 2 write an executable */
+SEGMENT(rt_open)
+{
+    static const int flags[] = { O_RDONLY, O_WRONLY | O_CREAT | O_TRUNC, O_WRONLY | O_CREAT | O_TRUNC };
+    if (!IS_STRING(a1) || !IS_FIXNUM(a2) || a2 > FIX(2)) FAIL("%open", a1, a2);
+    char path[4096];
+    size_t n = STRING_LENGTH(a1);
+    if (n >= sizeof path) RETURN(FIX(-ENAMETOOLONG));
+    memcpy(path, STRING_BYTES(a1), n);
+    path[n] = 0;
+    int fd = open(path, flags[UNFIX(a2)] | O_CLOEXEC, a2 == FIX(2) ? 0777 : 0666);
+    RETURN(FIX(fd < 0 ? -errno : fd));
+}
+
+/* (%close fd) */
+SEGMENT(rt_close)
+{
+    if (!IS_FIXNUM(a1)) FAIL("%close", a1, FALSE);
+    RETURN(FIX(close((int)UNFIX(a1))));
+}
+
+/* (%exit code) */
+SEGMENT(rt_exit)
+{
+    _exit(IS_FIXNUM(a1) ? (int)UNFIX(a1) : 70);
+}
+
+/* (%clock): nanoseconds */
+SEGMENT(rt_clock)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    RETURN(FIX((word)t.tv_sec * 1000000000 + t.tv_nsec));
+}
+
+static int arguments_count;
+static char **arguments;
+
+/* (command-line) */
+SEGMENT(rt_command_line)
+{
+    size_t words = 0;
+    for (int i = 1; i < arguments_count; i++) words += 8 + BYTES_TO_WORDS(strlen(arguments[i]));
+    POLL_MORE(rt_command_line, 0, words);
+    word l = NIL;
+    for (int i = arguments_count - 1; i > 0; i--) {
+        size_t bytes = strlen(arguments[i]), n = BYTES_TO_WORDS(bytes);
+        word s;
+        OBJECT(s, KIND_STRING, n);
+        HEADER_OF(s) = HEADER(KIND_STRING, bytes);
+        if (n) OBJECT_FIELD(s, n) = 0;
+        memcpy(STRING_BYTES(s), arguments[i], bytes);
+        CONS(l, s, l);
+    }
+    RETURN(l);
+}
+
+CHECKED(rt_make_vector, 2)
+CHECKED(rt_make_string, 2)
+CHECKED(rt_string_copyX, 5)
+CHECKED(rt_stringeqP, 2)
+CHECKED(rt_string_hash, 1)
+CHECKED(rt_string_gtsymbol, 1)
+CHECKED(rt_make_symbol, 1)
+CHECKED(rt_read, 4)
+CHECKED(rt_write, 4)
+CHECKED(rt_open, 2)
+CHECKED(rt_close, 1)
+CHECKED(rt_exit, 1)
+CHECKED(rt_clock, 0)
+CHECKED(rt_command_line, 0)
+
+
+/* ---- Start-up ------------------------------------------------------------------------------------ */
+
+/* What the main program returns to. */
+SEGMENT(rt_end)
+{
+    _exit(0);
+}
+
+int main(int argc, char **argv)
+{
+    arguments_count = argc;
+    arguments = argv;
+    heap_init();
+    struct processor *P = calloc(1, sizeof *P);
+    processors = malloc(sizeof *processors);
+    if (!P || !processors) fatal("out of memory");
+    processors[0] = P;
+    processor_count = 1;
+    P->dynamic = NIL;
+    P->thread = FALSE;
+    region_init(P);
+    processor_started(P);
+    word *sp = P->sp, *hp = P->hp;
+    FRAME(0, rt_end);
+    f_main(P, sp, hp, FALSE, 0, 0, 0, 0, 0, 0, 0, 0);
+}

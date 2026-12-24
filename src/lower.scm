@@ -126,7 +126,7 @@
     (or (eq? ctx home)
         (and (fn? ctx) (goto? ctx) (reaches? (fn-home ctx) home))))
   (define (called-within? f g)           ; is f called from inside g, looking through gotos?
-    (any? (lambda (ctx)
+    (any (lambda (ctx)
             (let loop ((c ctx)) (and (fn? c) (or (eq? c g) (and (goto? c) (loop (fn-home c)))))))
           (fn-calls f)))
   (for-each (lambda (f)
@@ -136,7 +136,7 @@
   ;; The IR has loops but no mutually recursive labels.
   (for-each (lambda (f)
               (if (and (goto? f)
-                       (any? (lambda (g) (and (not (eq? f g)) (eq? (fn-home f) (fn-home g))
+                       (any (lambda (g) (and (not (eq? f g)) (eq? (fn-home f) (fn-home g))
                                               (goto? g) (called-within? f g) (called-within? g f)))
                              fns))
                   (set-fn-mode! f 'lift)))
@@ -145,7 +145,7 @@
     (let ((changed #f))
       (for-each (lambda (f)
                   (if (and (goto? f)
-                           (not (every? (lambda (ctx) (reaches? ctx (fn-home f))) (fn-calls f))))
+                           (not (every (lambda (ctx) (reaches? ctx (fn-home f))) (fn-calls f))))
                       (begin (set-fn-mode! f 'lift) (set! changed #t))))
                 fns)
       (if changed (loop)))))
@@ -301,7 +301,7 @@
                     (lower (cadr x)
                            (list 'test (lambda () (lower (caddr x) k)) (lambda () (lower (cadddr x) k)))))))
         ((let)
-         (let ((v (caaadr x)))
+         (let ((v (caar (cadr x))))
            (lower (cadar (cadr x))
                   (list 'bind (lambda (s) (bind-value v s (lambda () (lower (caddr x) k))))))))
         ((fix) (lower-fix (cadr x) (caddr x) k))
@@ -340,11 +340,11 @@
 ;; Order gotos so that each comes after those it calls.
 (define (callees-first fs)
   (define (calls? f g)                   ; is g called from inside f?
-    (any? (lambda (ctx) (let loop ((c ctx)) (and (fn? c) (or (eq? c f) (and (eq? (fn-mode c) 'goto) (loop (fn-home c)))))))
+    (any (lambda (ctx) (let loop ((c ctx)) (and (fn? c) (or (eq? c f) (and (eq? (fn-mode c) 'goto) (loop (fn-home c)))))))
           (fn-calls g)))
   (let loop ((left fs) (done '()))
     (if (null? left) (reverse done)
-        (let ((next (find (lambda (f) (not (any? (lambda (g) (and (not (eq? f g)) (calls? f g))) left))) left)))
+        (let ((next (find (lambda (f) (not (any (lambda (g) (and (not (eq? f g)) (calls? f g))) left))) left)))
           (loop (delete next left) (cons next done))))))
 
 (define (lower-gotos fs body k)
@@ -436,6 +436,8 @@
                  (begin
                    (warn "wrong number of arguments in call to" (global-name g))
                    (lower-atoms args (lambda (atoms) (call (list 'proc (global-name g)) atoms k)))))))
+          ((and g (runtime-procedure? (global-name g)) (= (length args) (cadr (assq (global-name g) runtime-procedures))))
+           (lower-atoms args (lambda (atoms) (call (list 'known (global-name g)) atoms k))))
           (else
            (lower-atom op (lambda (fa) (lower-atoms args (lambda (atoms) (call fa atoms k)))))))))
 
@@ -447,19 +449,22 @@
 ;; A known callee with a rest parameter receives it as a ready-made list.
 (define (with-rest-list atoms params rest? f)
   (if (not rest?) (f atoms)
-      (let* ((n (- (length params) 1)) (fixed (list-head* atoms n)))
+      (let* ((n (- (length params) 1)) (fixed (list-head atoms n)))
         (let loop ((l (reverse (list-tail atoms n))) (acc ''()))
           (if (null? l)
               (f (append fixed (list acc)))
               (named (list 'cons (car l) acc) (lambda (a) (loop (cdr l) a))))))))
 
-(define (list-head* l n) (if (= n 0) '() (cons (car l) (list-head* (cdr l) (- n 1)))))
-
 (define (global-value-op name)
   (let ((g (global-info name)))
-    (cond ((global-procedure? g) (list 'proc name))
+    (cond ((or (global-procedure? g) (runtime-procedure? name)) (list 'proc name))
           ((table-ref bound-globals name #f) (list '%global name))
           (else (list 'global name)))))
+
+;; Provided by the runtime, unless the program has its own definition.
+(define (runtime-procedure? name)
+  (and (assq name runtime-procedures) (= (global-defs (global-info name)) 0)
+       (= (global-sets (global-info name)) 0)))
 
 ;; Library variables are initialized before anything can use them.
 (define bound-globals (make-table))

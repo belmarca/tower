@@ -1,0 +1,117 @@
+# What bench/run.py runs, and how.
+#
+# An implementation is a set of command templates, split into words like a shell
+# would but run without one, from the root of the repository.
+#
+#   label     column heading
+#   language  "c" or "scm": which source file to use
+#   prelude   file put in front of the program (optional)
+#   requires  programs (looked up in PATH) and files (if they contain a "/")
+#             without which the implementation counts as missing
+#   build     list of commands (optional)
+#   run       command; the harness appends the problem size when it gives one
+#   artifact  file whose size is reported (optional)
+#   check     take part in `run.py --check` by default
+#   measure   take part in measurements by default
+#
+# Placeholders: {root} the repository, {bench} this directory, {name} the
+# program, {src} its source file (with the prelude), {out} a path without
+# extension for what the build makes.
+
+baseline = "c-O2"
+
+[implementations.c-O2]
+label = "C -O2"
+language = "c"
+requires = ["gcc"]
+build = ["gcc -std=c11 -O2 -ffp-contract=off -o {out} {src} -lm"]
+run = "{out}"
+artifact = "{out}"
+
+[implementations.c-O0]
+label = "C -O0"
+language = "c"
+requires = ["gcc"]
+build = ["gcc -std=c11 -O0 -ffp-contract=off -o {out} {src} -lm"]
+run = "{out}"
+artifact = "{out}"
+
+# The three entries for our own compiler are placeholders: adjust the commands
+# once the driver exists. Until {root}/build/tower exists they are "missing".
+
+[implementations.tower-c]
+label = "Tower (C)"
+language = "scm"
+requires = ["{root}/build/tower", "gcc"]
+build = ["{root}/build/tower -t c -o {out}.c {src}", "gcc -O2 -o {out} {out}.c -lm"]
+run = "{out}"
+artifact = "{out}"
+
+[implementations.tower-x64]
+label = "Tower (x64)"
+language = "scm"
+requires = ["{root}/build/tower"]
+build = ["{root}/build/tower -t x64 -o {out} {src}"]
+run = "{out}"
+artifact = "{out}"
+
+[implementations.tower-js]
+label = "Tower (JS)"
+language = "scm"
+requires = ["{root}/build/tower", "node"]
+build = ["{root}/build/tower -t js -o {out}.js {src}"]
+run = "node {out}.js"
+artifact = "{out}.js"
+
+[implementations.gambit]
+label = "Gambit gsc"
+language = "scm"
+prelude = "support/gambit-native.scm"
+requires = ["gsc"]
+build = ["gsc -exe -o {out} {src}"]
+run = "{out}"
+artifact = "{out}"
+
+[implementations.guile]
+label = "Guile"
+language = "scm"
+prelude = "support/guile.scm"
+requires = ["guile", "guild"]
+build = ["guild compile -O2 -o {out}.go {src}"]
+run = "guile --no-auto-compile -c '(load-compiled \"{out}.go\")'"
+artifact = "{out}.go"
+measure = false                 # takes minutes; ask for it with -i
+
+# The programs as they are, interpreted, with our primitives emulated by
+# tests/gambit/run.scm. Far too slow to measure.
+[implementations.gambit-shim]
+label = "Gambit shim"
+language = "scm"
+prelude = "support/gambit-shim.scm"
+requires = ["gsi", "{root}/tests/gambit/run.scm"]
+run = "{root}/tests/gambit/run.scm {src}"
+measure = false
+
+# Programs, with the problem size for --check. The default sizes are in the
+# programs themselves. `variant_of`: only the C source differs; the other
+# languages' results are those of the original, and the program does not count
+# in the geometric mean.
+
+[programs]
+fib = { check = 15 }
+ack = { check = 3 }
+nqueens = { check = 6 }
+sieve = { check = 5000 }
+matmul = { check = 12 }
+nbody = { check = 100 }
+mandelbrot = { check = 16 }
+spectral-norm = { check = 12 }
+fannkuch = { check = 6 }
+quicksort = { check = 2000 }
+binary-trees = { check = 6 }
+binary-trees-arena = { check = 6, variant_of = "binary-trees" }
+list-ops = { check = 500 }
+sha256 = { check = 1 }
+word-count = { check = 1000 }
+closures = { check = 60 }
+bytecode = { check = 60 }

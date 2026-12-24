@@ -68,13 +68,10 @@
              (case (car x)
                ((quote global) #f)
                ((set-local! set-global!) (loop (caddr x)))
-               ((let letrec) (or (any? (lambda (b) (loop (cadr b))) (cadr x)) (loop (caddr x))))
+               ((let letrec) (or (any (lambda (b) (loop (cadr b))) (cadr x)) (loop (caddr x))))
                ((lambda) (loop (list-ref x 4)))
-               ((prim) (any? loop (cddr x)))
-               (else (any? loop (cdr x))))))))
-
-(define (any? p l) (and (pair? l) (or (p (car l)) (any? p (cdr l)))))
-(define (every? p l) (or (null? l) (and (p (car l)) (every? p (cdr l)))))
+               ((prim) (any loop (cddr x)))
+               (else (any loop (cdr x))))))))
 
 (define (mentions? x vars) (core-any? (lambda (e) (and (record? e) (memq e vars))) x))
 
@@ -100,7 +97,7 @@
                   (pending (cons (car value)
                                  (map car (filter (lambda (b) (not (lambda-form? (cadr b)))) rest))))
                   (early (filter (lambda (v) (or (mentions? (cadr value) (list v))
-                                                 (any? (lambda (b) (mentions? (cadr b) (list v))) needed)))
+                                                 (any (lambda (b) (mentions? (cadr b) (list v))) needed)))
                                  pending)))
              (if (null? early)
                  (let ((inner (list 'let (list value) (untangle-letrec rest body))))
@@ -123,8 +120,6 @@
         (let ((new (filter (lambda (l) (and (not (memq l found)) (mentions? (cadr (car work)) (list (car l)))))
                            lambdas)))
           (loop (append new found) (append new (cdr work)))))))
-
-(define (find p l) (and (pair? l) (if (p (car l)) (car l) (find p (cdr l)))))
 
 ;; ---- Counting references ----------------------------------------------------------------------
 
@@ -212,7 +207,7 @@
       (case (car x)
         ((quote lambda) #t)
         ((global) (global-fixed? (global-info (cadr x))))
-        ((prim) (and (op-droppable? (cadr x)) (every? droppable? (cddr x))))
+        ((prim) (and (op-droppable? (cadr x)) (every droppable? (cddr x))))
         (else #f))))
 
 (define (simplify-if test a b)
@@ -245,7 +240,7 @@
                   (let ((e (global-value g)))
                     (if (and (not (list-ref e 3))
                              (= (length args) (length (caddr e)))
-                             (small? e))
+                             (small? e (global-name g)))
                         (apply-lambda (copy-core e) args)
                         (cons 'call (cons f args)))))
                  (else (cons 'call (cons (simplify f) args))))))
@@ -259,13 +254,14 @@
         (loop (cdr params) (cdr args)
               (bind-variable (car params) (car args) #t kept)))))
 
-;; Worth inlining: small, and neither creates closures nor loops.
-(define (small? e)
+;; Worth inlining: small, not recursive, and neither creates closures nor loops.
+(define (small? e name)
   (let ((budget inline-limit))
     (not (core-any? (lambda (x)
                       (set! budget (- budget 1))
                       (or (< budget 0)
-                          (and (pair? x) (or (memq (car x) '(letrec))
+                          (and (pair? x) (or (eq? (car x) 'letrec)
+                                             (and (eq? (car x) 'global) (eq? (cadr x) name))
                                              (and (eq? (car x) 'lambda) (not (eq? x e)))))))
                     e))))
 
@@ -295,7 +291,7 @@
 (define (small-fixnum? x) (and (fixnum? x) (< -536870912 x 536870912)))
 
 (define (simplify-prim op args)
-  (let ((folded (and (every? constant? args) (fold-constants op (map cadr args)))))
+  (let ((folded (and (every constant? args) (fold-constants op (map cadr args)))))
     (if folded folded (cons 'prim (cons op args)))))
 
 ;; Returns a quote form, or #f if op cannot be evaluated now.

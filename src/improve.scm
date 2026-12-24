@@ -270,7 +270,7 @@
        (for-each (lambda (p) (define-type! p 'any)) params)
        (let ((body (sweep (specialize body))))
          (list 'proc label params rest? nfree body
-               (append (list-head* info 4) (list (flonum-variables body)))))))))
+               (append (list-head info 4) (list (flonum-variables body)))))))))
 
 (define (flonum-variables t)
   (let walk ((t t) (acc '()))

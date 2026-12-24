@@ -61,9 +61,6 @@ struct processor {
 # define CONVENTION   __attribute__((aligned(16)))
 #endif
 
-#define UNUSED_REGISTERS  (void)P, (void)sp, (void)hp, (void)self, (void)a1, (void)a2, \
-                          (void)a3, (void)a4, (void)a5, (void)a6, (void)a7, (void)a8
-
 typedef CONVENTION word (*segment)(REGISTERS);
 #define DECLARE(name)   CONVENTION word name(REGISTERS)
 #define SEGMENT(name)   CONVENTION word name(REGISTERS)
@@ -246,8 +243,9 @@ static inline int two_doubles(word a, word b, double *x, double *y)
     return rt_two_doubles(a, b, x, y);
 }
 
-/* `fail` is a statement, run if an operand is not a number or on overflow. */
-#define ARITHMETIC(x, a, b, OVERFLOWS, operator, fail)                    \
+/* The last argument is a statement, run if an operand is not a number or on
+** overflow. (It is `...` because it may contain commas once expanded.) */
+#define ARITHMETIC(x, a, b, OVERFLOWS, operator, ...)                     \
     do {                                                                  \
         word a_ = (a), b_ = (b), r_; int ok_;                             \
         if (BOTH_FIXNUMS(a_, b_)) ok_ = !OVERFLOWS(a_, b_, &r_);          \
@@ -256,7 +254,7 @@ static inline int two_doubles(word a, word b, double *x, double *y)
             ok_ = two_doubles(a_, b_, &p_, &q_);                          \
             if (LIKELY(ok_)) r_ = FLO(p_ operator q_);                    \
         }                                                                 \
-        if (UNLIKELY(!ok_)) fail;                                         \
+        if (UNLIKELY(!ok_)) __VA_ARGS__;                                  \
         x = r_;                                                           \
     } while (0)
 
