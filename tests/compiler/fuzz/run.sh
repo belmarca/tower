@@ -9,6 +9,6 @@ first=${1:-10000} count=${2:-2000}
 status=0
 "$here/fuzz.py" --first "$first" --count "$count" --modes plain,gc || status=1
 "$here/fuzz.py" --first "$first" --count $((count * 10)) --modes eval || status=1
-"$here/fuzz.py" --first "$first" --count $((count / 8)) --batch 100 --modes asan || status=1
+"$here/fuzz.py" --first "$first" --count $((count / 8)) --batch 25 --modes asan || status=1
 "$here/fuzz.py" --first "$first" --count $((count / 8)) --batch 25 --modes module,module-gc || status=1
 exit $status

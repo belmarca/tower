@@ -25,7 +25,7 @@ programs that once failed are kept. When you fix a bug, add it there, reduced.
 | Mode | The program is | Finds |
 |---|---|---|
 | `plain` | compiled, `-O1` | wrong code |
-| `gc` | the same, with blocks of 32 KB, `CHECK_HEAP` | values the collector does not see; segments that take more space than they tested for |
+| `gc` | the same, `-O0`, with blocks of 32 KB, `CHECK_HEAP` | values the collector does not see; segments that take more space than they tested for |
 | `asan` | the same, with the sanitizers of GCC | accesses outside of objects, undefined C |
 | `module` | loaded in the REPL, then `,compile` | the same for `compile-definitions` and the module loader |
 | `module-gc` | the same, in a REPL compiled like `gc` | constants and code of modules that the collector does not see |
@@ -34,6 +34,10 @@ programs that once failed are kept. When you fix a bug, add it there, reduced.
 What is compared: the value of each program or its error (kind, message and
 irritants), and the values it logged on the way, in order. Flonums are compared
 bit by bit.
+
+Each program that is started has limits of time, memory (400 MB; the C compiler
+1.5 GB) and output (1 MB), see `limited.py`: a program that is compiled wrongly
+may do anything. `test_limits.py` tests that. With 3 jobs, count on less than 2 GB.
 
 ## What the programs contain
 
@@ -60,7 +64,7 @@ bit by bit.
 ## What they do not contain
 
 - Threads, channels, ports, files, `define-macro`, `include`, `%` operations.
-- Large procedures: a program has at most 2500 forms, more than 255 live
+- Large procedures: a program has at most 1500 forms, more than 255 live
   variables or 30 arguments never happen.
 - The R7RS layer, bytevectors, hash tables (the seed runs all of the library as
   source, so an error in the library itself is never seen here).

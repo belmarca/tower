@@ -958,7 +958,7 @@ class Generator:
     def case(self):
         while True:                             # a few would be enormous
             forms = self.any_case()
-            if size(forms) < 2500:
+            if size(forms) < 1500:
                 return forms
             self.globals, self.assignable = {}, set()
 
@@ -1052,7 +1052,7 @@ class Generator:
             out += self.read_early()
         for _ in range(self.rng.randint(0, 3)):                     # procedures, some recursive
             self.counter += 1
-            name, t, size = f'f{self.counter}@', self.fun_type(), self.rng.randint(1, 25)
+            name, t, size = f'f{self.counter}@', self.fun_type(), self.rng.randint(1, 18)
             if self.chance(.4):
                 t = ('fun', ('count',) + t[1], t[2], t[3])
                 formals, params, inner = self.lambda_parts(t, {}, size)
@@ -1072,7 +1072,7 @@ class Generator:
             if is_fun(t) and not any(p == 'count' or p == 'small-count' or is_fun(p) for p in t[1]) and self.chance(.12):
                 changes.append(['set!', name, ['lambda', self.lambda_parts(t, {}, 5)[0], self.simple(t[3], {})]])
         # Several values, and in the end the variables: what goes wrong should show.
-        values = [self.expr(self.binding_type(), {}, self.pick([5, 15, 30, 50])) for _ in range(self.rng.randint(1, 3))]
+        values = [self.expr(self.binding_type(), {}, self.pick([5, 10, 20, 35])) for _ in range(self.rng.randint(1, 3))]
         variables = [v for v, t in self.globals.items() if not is_fun(t)]
         out.append(['define', ['test@']] + self.effects({}, 6) + changes + [['list'] + values + variables])
         return out
