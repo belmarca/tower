@@ -209,9 +209,14 @@
   state)        ; #f: free; a thread: locked by it; (thread . queue): and these wait
 
 (define (new-mutex) (make-mutex #f))
-;; Who holds it? #t if that was before there were threads.
-(define (mutex-owner m) (let ((state (mutex-state m))) (if (pair? state) (car state) state)))
-(define (%mine? m) (let ((owner (mutex-owner m))) (if owner (or (eq? owner #t) (eq? owner (%thread))) #f)))
+;; Who holds it? What was locked before there were threads (#t) belongs to the main thread.
+(define (mutex-owner m)
+  (let* ((state (mutex-state m)) (owner (if (pair? state) (car state) state)))
+    (if (eq? owner #t) (or %main-thread #t) owner)))
+(define (%mine? m) (eq? (mutex-owner m) (or (%thread) #t)))
+;; For those who clean up after an error, and cannot know how far we had got.
+(define (%keep! m) (if (not (%mine? m)) (mutex-lock! m)))
+(define (%release! m) (if (%mine? m) (mutex-unlock! m)))
 
 (define (mutex-lock! m)
   (define (enter me)                    ; #f if we got it after all
@@ -241,7 +246,7 @@
   (try (lambda ()
          (mutex-lock! m)
          (let ((value (thunk))) (mutex-unlock! m) value))
-       (lambda (c) (if (%mine? m) (mutex-unlock! m)) (raise c))))
+       (lambda (c) (%release! m) (raise c))))
 
 ;;; ---------------------------------------------------------------- Conditions
 
@@ -250,14 +255,22 @@
 (define (new-waiting-room) (make-waiting-room %no-queue))
 
 ;; Release m and wait to be notified, then take m again. As usual, test what you
-;; are waiting for in a loop.
+;; are waiting for in a loop. We have m again also if an error makes us leave.
 (define (wait-in! room m)
+  (try (lambda () (%wait-in! room m)) (lambda (c) (%keep! m) (raise c))))
+(define (%wait-in! room m)
+  ;; As soon as we are in the room, somebody can wake us, and we may run elsewhere before
+  ;; we have got to unlocking m here. So we stop being its owner before that.
+  (define (leave-to! owner)
+    (let ((state (mutex-state m)))
+      (if (not (%record-cas! m 1 state (if (pair? state) (cons owner (cdr state)) owner))) (leave-to! owner))))
   (define (enter me)
     (let ((q (waiting-room-queue room)))
       (if (%record-cas! room 1 q (%queue-add q me))
           (begin (mutex-unlock! m) #t)
           (enter me))))
-  (%wait room enter)                    ; if we are woken for another reason, that does no harm
+  (if (not (%mine? m)) (error "wait-in!: this thread has not locked the mutex"))
+  (%wait room (lambda (me) (leave-to! room) (enter me)))        ; to be woken for another reason does no harm
   (mutex-lock! m))
 
 (define (notify-one! room)

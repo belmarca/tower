@@ -292,6 +292,17 @@
                (mutex-owner m)))
        '(#t 60 free #f))
 
+;; An error inside of with-mutex finds the mutex locked, also if it comes while waiting
+(check "wait-in! gives the mutex back when it is left by an error"
+       (let* ((m (new-mutex)) (room (new-waiting-room)) (c (new-channel))
+              (t (spawn (lambda ()
+                   (with-mutex m
+                     (channel-send! c 'ready)
+                     (try (lambda () (wait-in! room m)) (lambda (e) (eq? (mutex-owner m) (current-thread)))))))))
+         (channel-receive! c) (with-mutex m 'it-waits) (thread-raise! t 'stop)
+         (list (thread-join t) (mutex-owner m)))
+       '(#t #f))
+
 ;; The timer of a thread that was ended in its sleep does not hide a deadlock
 (check "nothing is left of a sleep"
        (let ((t (spawn (lambda () (try (lambda () (sleep 1000)) (lambda (c) c))))) (start (%clock)))
