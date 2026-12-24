@@ -24,7 +24,6 @@ readable C, built from nothing but a C compiler.
   expressions there, or return a value and let it go on.
 - **First-class continuations in constant time**, recursion limited by memory only,
   and a parallel garbage collector.
-
 - **Runs standard Scheme too.** R7RS-small, with hygienic macros and libraries, is a layer
   on top: `bin/tower --r7rs`.
 
