@@ -81,13 +81,16 @@
   (for-each thread-join l)
   (check "preemption" #t #t))
 
-;; Sleeping: in order of duration
-(let* ((c (new-channel 100)))
-  (for-each thread-join
-            (map (lambda (i) (spawn (lambda () (sleep (* i .02)) (channel-send! c i)))) '(5 1 4 2 3 0)))
-  (channel-close! c)
-  (check "sleep" (let loop () (let ((x (channel-receive! c))) (if (eof-object? x) '() (cons x (loop)))))
-         '(0 1 2 3 4 5)))
+;; Sleeping: never less than asked. (In which order they wake up is up to the
+;; load of the machine: a thread may start late.)
+(check "sleep"
+       (map thread-join
+            (map (lambda (i) (spawn (lambda ()
+                   (let ((start (%clock)))
+                     (sleep (* i .02))
+                     (if (>= (- (%clock) start) (* i 20000000)) i 'too-early)))))
+                 '(5 1 4 2 3 0)))
+       '(5 1 4 2 3 0))
 
 ;; Condition variables: a barrier, many times
 (let* ((n 8) (m (new-mutex)) (room (new-waiting-room)) (here 0) (round 0))

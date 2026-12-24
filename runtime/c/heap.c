@@ -534,11 +534,16 @@ word *allocate_large(struct processor *P, size_t words)
     return BLOCK_START(b);
 }
 
-/* Called by each processor's OS thread when it starts. */
+/*
+** Called by each processor's OS thread when it starts. If there is a collection,
+** we only wait for its end: it does not know about us yet, and may be copying
+** as if it were `alone`, without atomic operations. Were we to help, there could be
+** two copies of one object.
+*/
 void start_processor(struct processor *P)
 {
     pthread_mutex_lock(&heap_lock);
-    wait_while_stopped();
+    while (stop) pthread_cond_wait(&resumed, &heap_lock);
     running++;
     set_reserve(P, RESERVE_BYTES);
     new_region(P);
