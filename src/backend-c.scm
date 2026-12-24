@@ -347,21 +347,40 @@
 (define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
 
 ;; Space: at most how many words does a segment take, on the heap and on the
-;; stack? If that is 0 it needs no space test. A tail call counts too, although
-;; it takes nothing: there must be a test in every cycle of calls, or other
-;; threads could wait forever.
+;; stack? If that is 0 it needs no space test, except for procedures in
+;; `always-tests?`.
 (define (segment-cost t)
   (case (car t)
     ((let) (+ (operation-cost (cadr t) (caddr t)) (segment-cost (cadddr t))))
     ((do) (+ (operation-cost #f (cadr t)) (segment-cost (caddr t))))
     ((call) (+ 1 (length (list-ref t 5)) (boxes (cadddr t)) (boxes (list-ref t 5))))
-    ((tail) (+ 1 (boxes (caddr t))))
+    ((tail) (boxes (caddr t)))
     ((return) (boxes (cdr t)))
     ((goto) (+ (boxes (cddr t)) (boxes (label-info (cadr t)))))
     ((if) (+ (operation-cost #f (cadr t)) (max (segment-cost (caddr t)) (segment-cost (cadddr t)))))
     ((join) (+ (segment-cost (cadddr t)) (segment-cost (list-ref t 4))))
     ((loop) (+ (boxes (cadddr t)) (boxes (caddr t)) (boxes (label-info (cadr t))) (segment-cost (list-ref t 4))))
     (else 0)))
+
+;; There must be a test in every cycle of calls, or other threads could wait
+;; forever. A cycle has a call that pushes a frame, which costs, or else consists
+;; of tail calls: so procedures that make some always test. Those of the runtime
+;; just return, except for apply. The other case is a rest parameter: its list
+;; was allocated without a test, relying on this one.
+(define (always-tests? rest? body)
+  (or rest?
+      (let tail-calls? ((t body))
+        (case (car t)
+          ((tail) (let ((f (cadr t)))
+                    (not (and (pair? f) (eq? (car f) 'known) (not (eq? (cadr f) 'apply))
+                              (runtime-procedure? (cadr f))))))
+          ((tail-apply) #t)
+          ((let) (tail-calls? (cadddr t)))
+          ((do) (tail-calls? (caddr t)))
+          ((if) (or (tail-calls? (caddr t)) (tail-calls? (cadddr t))))
+          ((join) (or (tail-calls? (cadddr t)) (tail-calls? (list-ref t 4))))
+          ((loop) (tail-calls? (list-ref t 4)))
+          (else #f)))))                  ; what follows a call is in another segment
 
 (define (operation-cost x s)             ; for x = s
   (define (result) (if (and x (flonum-var? x)) 0 2))
@@ -413,11 +432,11 @@
            (set! declarations (cons name declarations))
            (emit "\nSEGMENT(" name ") {\n")
            (case kind
-             ((entry entry-with-rest)
+             ((entry tested-entry)
               (enter-with vars)
               (let ((cost (segment-cost body)))
                 (set-extra-space! cost)
-                (if (or (> cost 0) (eq? kind 'entry-with-rest)) (emit-entry-poll name vars)))
+                (if (or (> cost 0) (eq? kind 'tested-entry)) (emit-entry-poll name vars)))
               (emit-tail body))
              ((loop)                     ; body: (label params . code)
               (enter-with vars)
@@ -612,7 +631,7 @@
        (set! debug-entries (cons (list (string-append name "_checked") this-info "FALSE") debug-entries))
        (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
        (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n")
-       (request-segment! name (if rest? 'entry-with-rest 'entry) params (annotate-live body))
+       (request-segment! name (if (always-tests? rest? body) 'tested-entry 'entry) params (annotate-live body))
        (generate-segments!)))))
 
 (define (comment-text label params)

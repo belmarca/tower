@@ -132,10 +132,10 @@ typedef CONVENTION word (*segment)(REGISTERS);
 ** to collect garbage. In the last two cases, someone has set vm.reserve to a
 ** huge value.
 **
-** The rule: a segment tests on entry if it allocates, pushes a frame, makes a
-** tail call or has a rest parameter; a loop tests each time around. In this way
-** only a bounded amount of work and space lies between two tests. What fits in
-** the reserve: 240 words for the segment (more must be asked for: `words`
+** The rule: a segment tests on entry if it allocates or pushes a frame; so does
+** a procedure that makes a tail call or has a rest parameter; a loop tests each
+** time around. In this way only a bounded amount of work and space lies between
+** two tests. What fits in the reserve: 240 words for the segment (more must be asked for: `words`
 ** below), then 510 for the rest list of the procedure it calls, then 259 for
 ** the frame of rt_retry, and 5 for `capture`. With -DCHECK_HEAP, everything
 ** that takes space verifies that the last test allowed for it: see CHECK_SPACE.
