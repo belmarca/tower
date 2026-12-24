@@ -117,10 +117,11 @@
     (define (unit-at x) (find-unit (place x) file))
     (and text
          ;; Only now, when we know that it still uses the same modules. If one of them is waiting for
-         ;; this one, compile it: that tells where.
-         (let ((unit (interface->unit path text)))
-           (and (every (lambda (u) (and (file-exists? (place u)) (not (member (place u) (units-in-progress))) (equal? (unit-hash (unit-at u)) (cdr u)))) (unit-uses unit))
-                (begin (set-unit-uses! unit (map unit-at (unit-uses unit))) unit))))))
+         ;; this one, compile it: that tells where. The unit comes after those it uses, and only if it is current,
+         ;; as it has variables: their numbers are in our C, which must not depend on what was compiled before.
+         (let* ((data (read-exactly text)) (uses (cdr (assq 'uses data))))
+           (and (every (lambda (u) (and (file-exists? (place u)) (not (member (place u) (units-in-progress))) (equal? (unit-hash (unit-at u)) (cdr u)))) uses)
+                (interface->unit path (content-hash text) data (map unit-at uses)))))))
 
 ;; What does the file with this extension, made when we compiled path, say after its first line? #f if anything
 ;; has changed since. object: the extension of what was made with it; #f if that is not needed.

@@ -350,21 +350,21 @@
               (interface-items (defined-names (unit-items unit)) (map cdr (unit-exports unit))))
     (get-output-string port)))
 
-;; The unit from this text; but `uses' are (path . hash).
-(define (interface->unit path text)
-  (let ((unit (make-unit #f path '() '() '() '() '() '() '() #f (content-hash text))))
+;; The unit from the data in this file, whose hash is given; uses: the units that it names.
+(define (interface->unit path hash data uses)
+  (let ((unit (make-unit #f path '() '() '() '() '() '() '() #f hash)))
     (for-each
      (lambda (x)
        (case (car x)
          ((module) (set-unit-name! unit (cadr x)) (set-unit-exact?! unit (caddr x)))
-         ((uses) (set-unit-uses! unit (cdr x)))
+         ((uses) (set-unit-uses! unit uses))
          ((exports) (set-unit-exports! unit (cdr x)))
          ((links) (set-unit-links! unit (cdr x)))
          ((macro) (set-unit-macros! unit (cons (cons (cadr x) (cons (datum->core (caddr x)) (cdddr x))) (unit-macros unit))))
          ((primitive) (set-unit-primitives! unit (append (unit-primitives unit) (list (cdr x)))))
          ((helper) (set-unit-helpers! unit (cons (cons (cadr x) (datum->core (caddr x))) (unit-helpers unit))))
          (else (set-unit-items! unit (cons (list (car x) (cadr x) (datum->core (caddr x))) (unit-items unit))))))
-     (read-exactly text))
+     data)
     unit))
 
 (define (read-exactly text) (with-exact-syntax #t (lambda () (read-from-string text))))

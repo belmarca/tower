@@ -73,6 +73,10 @@ echo '(use "a.scm") (export b) (define (b x) (a (a x)))' >b.scm
 mkdir texts; echo one >texts/t.txt
 echo '(export text) (define (text) (string-trim (include-string "texts/t.txt")))' >t.scm
 echo '(use "a.scm") (export c big) (define (c x) (list (big x)))' >c.scm
+as_from_nothing() {     # is all C what it would be if nothing had been compiled before?
+    cp -r . ../nothing; rm -r ../nothing/.tower
+    (cd ../nothing && "$tower" run main.scm >/dev/null 2>&1; for f in .tower/*.c; do cmp "$f" "../again/$f"; done); rm -r ../nothing
+}
 compiled() {   # what; runs main.scm and shows what has been compiled
     touch "$tmp/before"; sleep 0.02
     result=$("$tower" run main.scm 2>&1)
@@ -85,7 +89,7 @@ compiled() {   # what; runs main.scm and shows what has been compiled
     sed -i 's/(define (a x)/ ( define  (a x) #| " |#/; $a ;; more' a.scm;  compiled "comments and blanks"
     sed -i '1i\\' a.scm;                                                   compiled "all one line further down"
     echo '(define (big x) (if (> x 100) (big (- x 1)) (list x 2)))' >part.scm;  compiled "a larger procedure, in an included file"
-    sed -i 's/(+ x 1)/(+ x 10)/' a.scm;                                    compiled "a small procedure"
+    sed -i 's/(+ x 1)/(+ x 10)/' a.scm;                                    compiled "a small procedure"; as_from_nothing
     sed -i 's/(a (a x))/(a x)/' b.scm;                                     compiled "b"
     echo "one ; more" >texts/t.txt;                                        compiled "an included text, after a semicolon"
     echo two >texts/t.txt;                                                 compiled "an included text"
