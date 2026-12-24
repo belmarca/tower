@@ -20,6 +20,7 @@ from fuzz import COMPILER_MEMORY, ROOT
 from limited import run, stop_all_on_signals
 
 JOBS = os.environ.get('JOBS', '2')
+KNOWN = 'header,two,interrupt,relative'         # steps of projects.py that go wrong without any planted bug
 BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('parallel-assignment', 'variables of a loop that are exchanged are assigned one after the other', 'src/backend-c.scm',
      '(if clash?\n', '(if #f\n'),
@@ -90,6 +91,15 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '(enter (cdr l)) (run (car l) 0)', '(run (car l) 0) (enter (cdr l))', 'r7rs-eval'),
     ('wind-state', 'the ends of dynamic-wind see the parameters of the place that is left', 'lib/r7rs/control.scm',
      '    (%set-dynamic! (vector-ref wind 2))\n', '', 'r7rs-eval'),
+    # Separate compilation: hunted with tests/modules/projects.py
+    ('stale-users', 'a module is not compiled again when the interface of one that it uses has changed', 'src/run.scm',
+     '(equal? (unit-hash (unit-at u)) (cdr u))', '(unit-at u)', 'projects'),
+    ('stale-includes', 'an interface does not record which files were included', 'src/modules.scm',
+     '(if this-unit (set! sources', '(if (and this-unit (string=? path-being-read "")) (set! sources', 'projects'),
+    ('stale-constants', 'an interface gives the first value of a variable that its module assigns', 'src/modules.scm',
+     '(cond ((not (global-fixed? g))\n', '(cond ((and (not (global-fixed? g)) (not (small-constant? e)))\n', 'projects'),
+    ('stale-helpers', 'an interface leaves out what a macro needs when it runs', 'src/modules.scm',
+     "(set! found (cons (cons (cadr x) core) found))\n                  (visit core)", "(visit core)", 'projects'),
 ]
 
 
@@ -120,6 +130,8 @@ def plant(bug):
         status, out, err = command('bin/tower', 'src/r7rs-main.scm', '-o', 'build/tower-r7rs')
         return copy, None if status == 0 else f'cannot be planted: {status}: ' + (out + err).decode('utf-8', 'replace')[-300:]
     status, out, err = command('build/seed', 'src/main.scm', 'src/main.scm', '--library', 'lib/', '-o', 'build/self.c')
+    if status != 0 and b'cannot write' in out + err:         # is another planted.py at work here?
+        return None, 'cannot be planted: ' + (out + err).decode('utf-8', 'replace')[-300:]
     if status != 0:
         return None, 'caught: the compiler does not compile itself: ' + (out + err).decode('utf-8', 'replace').split('\n')[0][:100]
     for c in ([ROOT + '/build/tower-compiler', 'src/main.scm', '--library', 'lib/', '-o', 'build/compiler.c'],
@@ -130,7 +142,24 @@ def plant(bug):
     return copy, None
 
 
+def hunt_projects(copy):
+    done = 0
+    for count in (4, 12, 32):
+        status, out, err = run([ROOT + '/tests/modules/projects.py', '--tree', copy, '--build', copy + '/build/projects', '--first', str(done), '--count', str(count),
+                                '--quick', '--jobs', JOBS, '--no-reduce', '--without', KNOWN], 7200, 4 * COMPILER_MEMORY)
+        done += count
+        if status not in (0, 1):
+            return f'the tester itself failed: {status}: ' + err.decode('utf-8', 'replace')[-300:]
+        found = re.findall(r'^project (\d+): (.*)', out.decode('utf-8', 'replace'), flags=re.M)
+        if found:
+            kinds = collections.Counter(what for _, what in found)
+            return f'caught: {len(found)} of {done} projects, the first is number {found[0][0]} (' + ', '.join(f'{k}: {n}' for k, n in kinds.items()) + ')'
+    return f'NOT CAUGHT in {done} projects'
+
+
 def hunt(copy, mode='gc'):
+    if mode == 'projects':
+        return hunt_projects(copy)
     done = 0
     for count in (30, 90, 360):
         status, out, err = run([copy + '/tests/compiler/fuzz/fuzz.py', '--first', str(done), '--count', str(count), '--batch', '10' if done == 0 else '30',
