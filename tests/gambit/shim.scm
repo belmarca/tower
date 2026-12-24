@@ -54,12 +54,15 @@
          (display-exception e ##stderr-port)
          (##exit 71))))
 
-;; ---- Fixnums (61 bits; Gambit has 62) and flonums -------------------------------
+;; ---- Fixnums (61 bits; Gambit has 61 or 62, depending on its version) and flonums ----
 (define max-fix 1152921504606846975)
 (define min-fix -1152921504606846976)
 (define (fix? x) (##fixnum? x))
 (define (fits? n) (and (fx<= min-fix n) (fx<= n max-fix)))
-(define (wrap n) (##fxarithmetic-shift-right (##fxwraparithmetic-shift-left n 1) 1))
+(define wrap
+  (if (##eq? ##max-fixnum max-fix)
+      (lambda (n) n)
+      (lambda (n) (##fxarithmetic-shift-right (##fxwraparithmetic-shift-left n 1) 1))))
 (define (->fl x) (if (fix? x) (##fixnum->flonum x) x))
 (define (num? x) (or (fix? x) (##flonum? x)))
 
@@ -78,16 +81,19 @@
                        (if (null? l) acc (loop (,op acc (car l)) (cdr l))))))))))
 (define-macro (macro-absent-obj) '(##type-cast -6 2))
 
-(define-arith + ##fx+ ##fl+ 0 (op+ a 0))
-(define-arith - ##fx- ##fl- 0 (if (##flonum? a) (##fl- a) (op- 0 a)))
+(define-arith + ##fx+? ##fl+ 0 (op+ a 0))
+(define-arith - ##fx-? ##fl- 0 (if (##flonum? a) (##fl- a) (op- 0 a)))
 (define-arith * ##fx*? ##fl* 1 (op* a 1))
+
+(define (exact-quotient a b)
+  (if (and (eq? a min-fix) (eq? b -1)) (trap 'overflow a b) (##fxquotient a b)))
 
 (define (u#/ a #!optional (b (macro-absent-obj)) #!rest l)
   (define (div a b)
     (cond ((and (fix? a) (fix? b))
            (cond ((eq? b 0) (trap '/ a b))
                  ((eq? 0 (##fxremainder a b))
-                  (let ((q (##fxquotient a b))) (if (fits? q) q (trap 'overflow a b))))
+                  (exact-quotient a b))
                  (else (##fl/ (->fl a) (->fl b)))))
           ((and (num? a) (num? b)) (##fl/ (->fl a) (->fl b)))
           (else (trap '/ a b))))
@@ -123,8 +129,7 @@
 (define-macro (define-fix2 name ok? e)
   `(define (,(string->symbol (string-append "u#" (symbol->string name))) a b)
      (if (and (fix? a) (fix? b) ,ok?) ,e (trap ',name a b))))
-(define-fix2 quotient (not (eq? b 0))
-  (let ((q (##fxquotient a b))) (if (fits? q) q (trap 'overflow a b))))
+(define-fix2 quotient (not (eq? b 0)) (exact-quotient a b))
 (define-fix2 remainder (not (eq? b 0)) (##fxremainder a b))
 (define-fix2 shift-left (and (fx<= 0 b) (fx<= b 60)) (wrap (##fxwraparithmetic-shift-left a b)))
 (define-fix2 shift-right (and (fx<= 0 b) (fx<= b 60)) (##fxarithmetic-shift-right a b))
@@ -229,7 +234,7 @@
        fd))))
 (define (u#%close fd) (if (port fd) (begin (close-port (port fd)) (vector-set! ports fd #f) 0) -9))
 (define (u#%exit n) (##exit n))
-(define (u#%clock) (inexact->exact (floor (* 1e9 (time->seconds (current-time))))))
+(define (u#%clock) (##flonum->fixnum (##fl* 1e9 (time->seconds (current-time)))))
 
 ;; ---- Those that Gambit has already ------------------------------------------------
 (define-macro (same . names)
