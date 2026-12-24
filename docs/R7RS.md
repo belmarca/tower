@@ -163,8 +163,8 @@ report and more. `endings.sh` tests exit statuses and messages about mistakes. K
 deviations are marked in the programs, and counted; `-v` shows them.
 
 They run with `tower run`, where the library is compiled already, as a part of
-`build/tower-r7rs`. To make an executable of each took 508 s of processor time, five sixths of
-it for compiling the library again and again; now it is 211 s. Executables are
+`build/tower-r7rs`. To make an executable of each took 478 s of processor time, most of
+it for compiling the library again and again; now it is 122 s. Executables are
 made of the programs `tower-*`, which contain threads and the evaluator, and of three endings; `run.sh -x`
 makes them of all.
 
@@ -221,3 +221,6 @@ Allowed by the report, but maybe surprising:
 
 - Compiling libraries (`define-library`) separately. `bin/tower -s` compiles the run-time library only once, which is most of what
   gcc sees (0.7 MB of C for a program that prints a line), but a program and its libraries are compiled together.
+  Programs lose little speed by `-s`, as library procedures are still inlined (whole / `-s`, CPU s, best of 15): mandelbrot
+  0.147 / 0.144, fib 0.441 / 0.502, nbody 0.191 / 0.201, matmul 0.054 / 0.047. Differences of this size
+  also come from the placement of the code alone (docs/PERFORMANCE.md).
