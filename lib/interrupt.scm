@@ -49,7 +49,7 @@
       (cond ((not (eq? (thread-pending t) f)) #t)
             ((or (thread-resume t) (eq? (thread-waiting t) #t))
              (not (%record-cas! t %thread:pending f #f)))
-            (else (%poke t) (thread-yield) (wait))))
+            (else (%poke t) (%spin) (wait))))
     (if (%record-cas! t %thread:pending #f f) (wait) #f))
   (define (try-now x)                   ; x stands for t. Returns #f if we must try again.
     (let ((how (thread-resume x)))      ; first this, then:
@@ -61,7 +61,7 @@
   (cond ((eq? t (%thread)) (f) #t)
         ((eq? (thread-waiting t) #t) #f)
         ((try-now t) #t)
-        (else (thread-yield) (thread-interrupt! t f))))
+        (else (%spin) (thread-interrupt! t f))))
 
 ;; Raise c in thread t.
 (define (thread-raise! t c) (thread-interrupt! t (lambda () (raise c))))

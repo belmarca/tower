@@ -9,6 +9,7 @@
 (hide-program)                          ; what follows; programs that we run use the above
 (include "prims.scm")
 (include "expand.scm")
+(include "steps.scm")
 (include "host.scm")
 (include "optimize.scm")
 (include "lower.scm")

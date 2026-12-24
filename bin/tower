@@ -12,6 +12,7 @@
 #     tower debug prog.scm arg ...  the same, but an error starts the REPL, inside of
 #                                   the failed computation
 #     tower profile prog.scm arg... the same, and show where the time goes
+#     tower explore prog.scm arg... run a program that calls check-schedules: docs/REPLAY.md
 #     tower                         read, evaluate, print
 #
 # Options for the C compiler, for programs using host code (docs/HOST.md), are
@@ -31,6 +32,14 @@ case $1 in run|debug|profile) ;; *) false ;; esac && if [ $# -gt 1 ]; then
     ! is_r7rs "$1" || compiler=$root/build/tower-r7rs
     exec "$compiler" --library "$root/lib/" $command "$@"
 fi
+if [ "$1" = explore ] && [ $# -gt 1 ]; then
+    program=$2; shift 2
+    tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+    OPT=${OPT:--O1} "$0" --steps "$program" -o "$tmp/program"
+    status=0; "$tmp/program" "$@" || status=$?
+    exit $status
+fi
+steps=                                  # is this for the exploration of schedules?
 while [ $# -gt 0 ]; do
     case $1 in
         -o) output=$2; shift ;;
@@ -38,12 +47,13 @@ while [ $# -gt 0 ]; do
         -c) only_c=1 ;;
         -[lLID]*|*.o|*.a|*.so) link="$link $1" ;;
         --r7rs) r7rs=1 ;;
+        --steps) steps=--steps ;;
         *)  input=$1 ;;
     esac
     shift
 done
 if [ -z "$input" ]; then
-    [ "$output" = a.out ] || { sed -n '2,22s/^# \{0,1\}//p' "$0" >&2; exit 64; }
+    [ "$output" = a.out ] || { sed -n '2,23s/^# \{0,1\}//p' "$0" >&2; exit 64; }
     edit=                               # line editing and history, if we can
     [ -t 0 ] && command -v rlwrap >/dev/null && edit="rlwrap -C tower"
     exec $edit $compiler --library "$root/lib/" --repl
@@ -52,17 +62,18 @@ case $input in *.c) ;; *)
     ! is_r7rs "$input" || r7rs=1 ;;
 esac
 [ -z "$r7rs" ] || compiler=$root/build/tower-r7rs
-if [ -n "$only_c" ]; then exec $compiler "$input" --library "$root/lib/" -o "$output"; fi
+if [ -n "$only_c" ]; then exec $compiler "$input" $steps --library "$root/lib/" -o "$output"; fi
 
 case $input in
     *.c) c=$input ;;
-    *)   c=$output.c; $compiler "$input" --library "$root/lib/" -o "$c" ;;
+    *)   c=$output.c; $compiler "$input" $steps --library "$root/lib/" -o "$c" ;;
 esac
 
 # The runtime with default options is compiled once, by make.
 runtime=$root/build/runtime.a
+[ -z "$steps" ] || runtime=$root/build/explore.a
 [ -z "$debug$CFLAGS" ] && [ -f "$runtime" ] || runtime=$(echo "$root"/runtime/c/*.c)
-cc="${CC:-gcc} -std=gnu23 -fno-math-errno $optimize $CFLAGS -w -I$root/runtime/c"
+cc="${CC:-gcc} -std=gnu23 -fno-math-errno $optimize $CFLAGS -w -I$root/runtime/c ${steps:+-DEXPLORE}"
 parts=$(sed -n '1s/^.*PARTS=\([0-9]*\).*/\1/p' "$c")
 link="$link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
 

@@ -8,6 +8,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "runtime.h"
+#include "explore.h"
 
 _Noreturn void fatal(const char *message)
 {
@@ -266,6 +267,10 @@ word clock_ns(void)
 /* (%clock): nanoseconds */
 SEGMENT(rt_clock)
 {
+    STEP(rt_clock, 0, STEP_CLOCK, FALSE, 0, FALSE);
+#ifdef EXPLORE
+    if (EXPLORING) RETURN(explored_clock);
+#endif
     RETURN(FIX(clock_ns()));
 }
 

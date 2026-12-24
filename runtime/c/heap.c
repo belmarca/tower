@@ -19,7 +19,11 @@
 #include <sys/mman.h>
 #include "runtime.h"
 
+#ifdef EXPLORE
+#define HEAP_BLOCKS  ((size_t)1 << 9)                       /* 512 MB: nothing explored needs more, unless it is stuck */
+#else
 #define HEAP_BLOCKS  ((size_t)1 << 16)                      /* 64 GB of addresses, not of memory */
+#endif
 
 enum { FREE, SMALL, LARGE, MORE };
 

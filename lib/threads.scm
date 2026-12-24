@@ -95,6 +95,11 @@
 
 (define (thread-yield) (if (%thread) (%yield) #f))
 
+;; In a loop that waits for a change made by another thread; and any of 0 ... n - 1.
+;; When schedules are explored (explore.scm), these are other procedures.
+(define (%spin) (thread-yield))
+(define (%any n) (remainder (quotient (%clock) 64) n))
+
 (define (sleep seconds)
   (let ((until (+ (%clock) (inexact->exact (floor (* seconds 1000000000))))))
     (current-thread)
@@ -477,7 +482,7 @@
           (or (try-one (choice-clause choice)) (go))      ; this one first: we were asked to
           (cons (choice-clause choice) (choice-value choice)))))
   (define (go)
-    (cond ((if (= n 0) #f (try-all (remainder (quotient (%clock) 64) n) n)))
+    (cond ((if (= n 0) #f (try-all (%any n) n)))
           (else? '(else))
           ((and until (>= (%clock) until)) '(timeout))
           (else (wait))))

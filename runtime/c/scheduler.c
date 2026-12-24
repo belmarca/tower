@@ -26,6 +26,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "runtime.h"
+#include "explore.h"
 
 #define THREAD_RESUME(t)  RECORD_REF(t, 1)
 #define THREAD_SLOT(t)    RECORD_REF(t, 2)
@@ -107,6 +108,7 @@ static void push_overflow(word thread)
 /* Returns true if another processor must be told, with wake_all. */
 static int push(struct processor *P, word thread)
 {
+    if (EXPLORING) return push_overflow(thread), 0;     /* for rt_made_ready */
     struct host_call *h = waits_in(thread);
     if (h) {
         struct processor *owner = h->processor;
@@ -418,7 +420,7 @@ static word next_thread(struct processor *P)
 
 /* An OS thread of its own: from time to time, interrupt processors that have
 ** something else to do. They will notice at their next test for space. */
-static void *ticker(void *unused)
+[[maybe_unused]] static void *ticker(void *unused)
 {
     struct timespec slice = { 0, TIME_SLICE };
     for (;;) {
@@ -463,6 +465,9 @@ static void visit_threads(void (*visit)(word *))
 /* How many processors? One for each core, unless TOWER_CORES says otherwise. */
 static int cores(void)
 {
+#ifdef EXPLORE
+    return 1;
+#endif
     char *s = getenv("TOWER_CORES");
     long n = s && *s ? strtol(s, NULL, 10) : sysconf(_SC_NPROCESSORS_ONLN);
     return n < 1 ? 1 : n > MAX_PROCESSORS ? MAX_PROCESSORS : (int)n;
@@ -482,7 +487,9 @@ void start_scheduler(void)
     if (!queues) fatal("out of memory");
     memset(queues, 0, n * sizeof *queues);
     visit_scheduler_roots = visit_threads;
+#ifndef EXPLORE                                          /* there, threads run until they wait */
     if (pthread_create(&t, NULL, ticker, NULL)) fatal("cannot start an OS thread");
+#endif
     for (int i = 1; i < n; i++)
         if (pthread_create(&t, NULL, run_processor, NULL)) fatal("cannot start an OS thread");
 }
@@ -509,6 +516,8 @@ static word thread_to_run(void)
     }
 }
 
+DECLARE(rt_run_later);
+
 SEGMENT(rt_schedule)
 {
     start_scheduler();                                  /* the only thread may be the first to wait */
@@ -516,38 +525,47 @@ SEGMENT(rt_schedule)
     __atomic_store_n(&vm.thread, FALSE, __ATOMIC_RELAXED);      /* rt_poke looks at it */
     vm.leaving = 0;
     vm.dynamic = NIL;
+    LAST_STEP();
     SAVE_REGISTERS();
-    word thread = thread_to_run();
+    a1 = thread_to_run();
     LOAD_REGISTERS();
     sp = vm.high;
-    if (!thread) {
+    if (!a1) {
         FRAME(0, rt_schedule_again);
         if (signals_pending()) FORWARD(rt_serve_signals);
         TRAP(FALSE, intern("deadlock", 8, &vm), FALSE, FALSE);
     }
-    word resume = __atomic_load_n(&THREAD_RESUME(thread), __ATOMIC_ACQUIRE);
-    if (resume == FALSE) fatal("a thread was made ready while it was running");
-    if (IS_RECORD(resume)) {                            /* parked; if just now it is no longer, try again */
-        if (!compare_and_swap(&PARKED_WOKEN(resume), FALSE, TRUE)) push(&vm, thread);
-        FORWARD(rt_schedule);
+    /* Thread a1 is ours. */
+    NEXT_STEP(rt_run, 1, STEP_READ, a1, 1, FALSE);
+    a2 = __atomic_load_n(&THREAD_RESUME(a1), __ATOMIC_ACQUIRE);
+    if (a2 == FALSE) FAILED("a thread was made ready while it was running");
+    NEXT_STEP(rt_run_resume, 2, STEP_CAS, IS_RECORD(a2) ? a2 : a1, IS_RECORD(a2) ? 3 : 1, IS_RECORD(a2) ? FALSE : a2);
+    if (IS_RECORD(a2)) {                                /* parked; if just now it is no longer, try again */
+        if (compare_and_swap(&PARKED_WOKEN(a2), FALSE, TRUE)) FORWARD(rt_schedule);
+        FORWARD(rt_run_later);
     }
     /* Do not keep an old stack alive. And somebody may be about to park the thread. */
-    if (!compare_and_swap(&THREAD_RESUME(thread), resume, FALSE)) {
-        push(&vm, thread);
-        FORWARD(rt_schedule);
-    }
-    __atomic_store_n(&vm.thread, thread, __ATOMIC_RELAXED);
-    if (IS_VECTOR(resume)) resume = VECTOR_REF(resume, 0);
-    if (IS_CLOSURE(resume)) {
+    if (!compare_and_swap(&THREAD_RESUME(a1), a2, FALSE)) FORWARD(rt_run_later);
+    __atomic_store_n(&vm.thread, a1, __ATOMIC_RELAXED);
+    if (IS_VECTOR(a2)) a2 = VECTOR_REF(a2, 0);
+    if (IS_CLOSURE(a2)) {
         FRAME(0, rt_schedule_again);
         ARGC(0);
-        JUMP0(CODE_OF(resume), resume);
+        JUMP0(CODE_OF(a2), a2);
     }
     vm.sp = sp;
-    push_underflow(&vm, resume, 0);
+    push_underflow(&vm, a2, 0);
     sp = vm.sp;
-    vm.dynamic = OBJECT_FIELD(resume, 1);
+    vm.dynamic = OBJECT_FIELD(a2, 1);
     RETURN(VOID);
+}
+
+/* Thread a1 is ready, but somebody is changing how it goes on, just now. */
+SEGMENT(rt_run_later)
+{
+    STEP(rt_run_later, 1, STEP_AWAIT, FALSE, 0, FALSE);
+    push(&vm, a1);
+    FORWARD(rt_schedule);
 }
 
 /* What a new thread returns to. */
@@ -568,6 +586,7 @@ SEGMENT(rt_on_stack)
 /* (%poke thread): if it is running, it shall look at its pending field, soon. */
 SEGMENT(rt_poke)
 {
+    STEP(rt_poke, 1, STEP_POKE, a1, 0, FALSE);
     for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++)
         if (__atomic_load_n(&processors[i]->thread, __ATOMIC_RELAXED) == a1) interrupt(processors[i]);
     RETURN(VOID);
@@ -581,23 +600,25 @@ SEGMENT(rt_poke)
 ** put the thread in our queue, and it would run twice. So as long as we are
 ** `leaving`, we are not interrupted.
 */
-SEGMENT(rt_stay)                                        /* f returned: we go on */
+SEGMENT(rt_stay)                                        /* f returned a1: we go on */
 {
     /* Our stack is saved, so somebody may have parked us meanwhile: then it is no longer
     ** ours. Whoever has it will go on in our place, with the value of f. */
-    for (;;) {
-        word resume = __atomic_load_n(&THREAD_RESUME(vm.thread), __ATOMIC_ACQUIRE);
-        if (!IS_RECORD(resume)) {
-            if (compare_and_swap(&THREAD_RESUME(vm.thread), resume, FALSE)) break;
-        } else if (compare_and_swap(&PARKED_WOKEN(resume), FALSE, a1 == FALSE ? TRUE : a1))
-            FORWARD(rt_schedule);
-        else
-            PAUSE();                                    /* it is about to give our stack back */
+    STEP(rt_stay, 1, STEP_READ, vm.thread, 1, FALSE);
+    a2 = __atomic_load_n(&THREAD_RESUME(vm.thread), __ATOMIC_ACQUIRE);
+    NEXT_STEP(rt_stay_resume, 2, STEP_CAS, IS_RECORD(a2) ? a2 : vm.thread, IS_RECORD(a2) ? 3 : 1, IS_RECORD(a2) ? FALSE : a2);
+    if (!IS_RECORD(a2)) {
+        if (!compare_and_swap(&THREAD_RESUME(vm.thread), a2, FALSE)) FORWARD(rt_stay);
+        vm.leaving = 0;
+        RETURN(a1);
     }
-    vm.leaving = 0;
-    POP_FRAME(0);
-    RETURN(a1);
+    if (compare_and_swap(&PARKED_WOKEN(a2), FALSE, a1 == FALSE ? TRUE : a1)) FORWARD(rt_schedule);
+    PAUSE();                                            /* it is about to give our stack back */
+    NEXT_STEP(rt_stay_wait, 1, STEP_AWAIT, FALSE, 0, FALSE);
+    FORWARD(rt_stay);
 }
+
+SEGMENT(rt_suspended) { POP_FRAME(0); FORWARD(rt_stay); }
 
 /* Save the stack in the current thread. */
 #define SAVE_THREAD()                                                       \
@@ -617,9 +638,10 @@ SEGMENT(rt_stay)                                        /* f returned: we go on 
 SEGMENT(rt_suspend)
 {
     POLL(rt_suspend, 1);
+    STEP(rt_suspend, 1, STEP_SUSPEND, vm.thread, 1, FALSE);
     SAVE_THREAD();
     vm.leaving = 1;
-    FRAME(0, rt_stay);
+    FRAME(0, rt_suspended);
     ARGC(1);
     JUMP1(CODE_OF(a1), a1, vm.thread);
 }
@@ -638,6 +660,7 @@ SEGMENT(rt_yield)
 {
     if (!queues) RETURN(VOID);
     POLL(rt_yield, 0);
+    STEP(rt_yield, 0, STEP_SUSPEND, vm.thread, 1, FALSE);
     SAVE_THREAD();
     push(&vm, vm.thread);
     FORWARD(rt_schedule);
@@ -646,6 +669,7 @@ SEGMENT(rt_yield)
 /* (%sleep-until thread nanoseconds): puts a suspended thread to sleep. */
 SEGMENT(rt_sleep_until)
 {
+    STEP(rt_sleep_until, 2, STEP_SLEEP, a1, UNFIX(a2), FALSE);
     start_scheduler();
     pthread_mutex_lock(&idle_lock);
     add_sleeper(UNFIX(a2), a1);
@@ -657,6 +681,7 @@ SEGMENT(rt_sleep_until)
 /* (%cancel-sleep thread): if it is still asleep, it will not wake up. */
 SEGMENT(rt_cancel_sleep)
 {
+    STEP(rt_cancel_sleep, 1, STEP_CANCEL_SLEEP, a1, 0, FALSE);
     pthread_mutex_lock(&idle_lock);
     word i = THREAD_SLOT(a1);
     if (IS_FIXNUM(i) && (size_t)UNFIX(i) < sleeper_count && sleepers[UNFIX(i)].thread == a1) remove_sleeper(UNFIX(i));
@@ -666,6 +691,36 @@ SEGMENT(rt_cancel_sleep)
 
 /* (%core-count) */
 SEGMENT(rt_core_count) { RETURN(FIX(cores())); }
+
+#ifdef EXPLORE                                          /* for lib/explore.scm */
+
+/* (%run-ready thread): a processor of its own for a thread that is ready; drops the stack. */
+SEGMENT(rt_run_ready)
+{
+    sp = vm.high;
+    vm.thread = FALSE, vm.leaving = 0;
+    FORWARD(rt_run);
+}
+
+/* (%made-ready): one of the threads made ready since the last call, or #f. */
+SEGMENT(rt_made_ready)
+{
+    word thread = take_overflow(&vm, 0);
+    RETURN(thread ? thread : FALSE);
+}
+
+/* (%wake thread): if it is asleep, no longer. Was it? */
+SEGMENT(rt_wake)
+{
+    word i = THREAD_SLOT(a1);
+    int asleep = IS_FIXNUM(i) && (size_t)UNFIX(i) < sleeper_count && sleepers[UNFIX(i)].thread == a1;
+    if (asleep) remove_sleeper(UNFIX(i));
+    RETURN(asleep ? TRUE : FALSE);
+}
+CHECKED(rt_run_ready, 1)
+CHECKED(rt_made_ready, 0)
+CHECKED(rt_wake, 1)
+#endif
 
 CHECKED(rt_schedule, 0)
 CHECKED(rt_suspend, 1)

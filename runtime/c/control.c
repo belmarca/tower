@@ -8,6 +8,7 @@
 #include <sys/time.h>
 #include <unistd.h>
 #include "runtime.h"
+#include "explore.h"
 
 /* ---- Retry --------------------------------------------------------------------- */
 
@@ -63,7 +64,7 @@ int signals_pending(void)
                 ARGC(1);                                                                    \
                 JUMP1(CODE_OF(e->handler), e->handler, FIX(n));                             \
             }                                                                               \
-        if (vm.thread != FALSE && !vm.leaving && UNLIKELY(IS_CLOSURE(THREAD_PENDING(vm.thread)))) { \
+        if (vm.thread != FALSE && !vm.leaving && MAY_NOTICE() && UNLIKELY(IS_CLOSURE(THREAD_PENDING(vm.thread)))) { \
             word f = THREAD_PENDING(vm.thread);                                             \
             if (compare_and_swap(&THREAD_PENDING(vm.thread), f, FALSE)) { ARGC(0); JUMP0(CODE_OF(f), f); } \
         }                                                                                   \

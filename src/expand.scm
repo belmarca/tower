@@ -97,7 +97,7 @@
            (if (and (symbol? head) (not (assq head env)))
                (let ((form (table-ref core-forms head #f)))
                  (if form
-                     (form x env)
+                     (if (and announcing? (memq head '(if set!))) (add-position (form x env) x) (form x env))
                      (let ((macro (find-macro head)))
                        (if macro
                            (expand (expand-macro macro x) env)
@@ -126,9 +126,10 @@
     (if (and (eq? op 'apply) (not (assq op env)) (not (table-ref user-globals op #f)) (> (length x) 3))
         (set! x (list 'apply (cadr x)
                       (let loop ((l (cddr x))) (if (null? (cdr l)) (car l) (list 'cons (car l) (loop (cdr l))))))))
-    (if (and (symbol? op) (not (assq op env)) (primitive op) (not (table-ref user-globals op #f)))
-        (expand-primitive op x (expand-all (cdr x) env))
-        (cons 'call (cons (expand op env) (expand-all (cdr x) env))))))
+    (let ((e (if (and (symbol? op) (not (assq op env)) (primitive op) (not (table-ref user-globals op #f)))
+                 (expand-primitive op x (expand-all (cdr x) env))
+                 (cons 'call (cons (expand op env) (expand-all (cdr x) env))))))
+      (if announcing? (add-step e x) e))))      ; see steps.scm
 
 ;; Programs may define a global with the name of a primitive, which wins.
 (define user-globals (make-table))
@@ -321,6 +322,7 @@
 ;; Expand one top-level form. Returns a list of core forms in which a
 ;; definition is (define g e). `library?` forms do not count as the user's own.
 (define (expand-top form library? read-forms)
+  (if (and announcing? (pair? form) (eq? (car form) 'define-record)) (register-accessors! form))
   (let ((form (expand-head form '())))
     (match form
       (('begin . forms)

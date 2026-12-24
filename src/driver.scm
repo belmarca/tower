@@ -53,6 +53,8 @@
           ((string=? (car l) "--repl") (start-repl (cdr l)))
           ((and (assoc (car l) commands) (pair? (cdr l))) ((cdr (assoc (car l) commands)) (cadr l) (cddr l)))
           ((string=? (car l) "--ir") (loop (cdr l) input output #t))
+          ((string=? (car l) "--steps") (set! steps? #t) (for-each (lambda (p) (apply add-runtime-procedure! p)) step-procedures)
+           (loop (cdr l) input output ir?))
           ((string=? (car l) "--source") (set! include-source? #t) (loop (cdr l) input output ir?))
           (else (loop (cdr l) (car l) output ir?)))))
 

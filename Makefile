@@ -38,6 +38,14 @@ build/runtime.a: $(RUNTIME:%=build/%.o)
 	rm -f $@
 	ar rcs $@ $^
 
+# The runtime for `tower explore`: docs/REPLAY.md.
+build/explore.a: $(RUNTIME:%=build/%.explore.o) build/explore.explore.o
+	rm -f $@
+	ar rcs $@ $^
+
+build/%.explore.o: runtime/c/%.c $(HEADERS) | build
+	$(CC) $(CFLAGS) -DEXPLORE -c $< -o $@
+
 build/%.o: runtime/c/%.c $(HEADERS) | build
 	$(CC) $(CFLAGS) -c $< -o $@
 
