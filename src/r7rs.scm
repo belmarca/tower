@@ -259,12 +259,13 @@
   (define (node operation l)
     (if (every constant? l) (bind (one-by-one (cons operation (map bind l)) #t)) (cons operation l)))
   (let* ((t (tree x (operation-of x env))) (variables (if (pair? t) (delete-duplicates (tree-variables t)) '())))
-    (list 'let (reverse bindings)
-          (cond ((not (pair? t)) t)
-                ((not (any nested? (cdr t))) (one-by-one t #t))
-                (else (list 'if (all-true (map (lambda (v) (list 'prim 'flonum? v)) variables))
-                            (on-flonums t)
-                            (one-by-one t #f)))))))
+    (fold-left (lambda (body binding) (list 'let (list binding) body))
+               (cond ((not (pair? t)) t)
+                     ((not (any nested? (cdr t))) (one-by-one t #t))
+                     (else (list 'if (all-true (map (lambda (v) (list 'prim 'flonum? v)) variables))
+                                 (on-flonums t)
+                                 (one-by-one t #f))))
+               bindings)))
 
 ;; Numbers that can take part in arithmetic on flonums, also in comparisons.
 (define (exact-as-flonum? x) (or (flonum? x) (and (fixnum? x) (<= -9007199254740992 x 9007199254740992))))
@@ -905,7 +906,6 @@
 ;; ---- Libraries -----------------------------------------------------------------------------------------
 
 ;; name -> ((external name . meaning) ...)
-(define library-exports (make-table))
 (define (library-key name)
   (check-form (and (list? name) (pair? name)
                    (every (lambda (x) (or (symbol? x) (and (fixnum? x) (>= x 0)))) name))
@@ -1038,7 +1038,11 @@
           (else (loop (cdr forms) (cons (car forms) rest))))))
 
 (expand-top-level r7rs-syntax base-module)
-(for-each (lambda (l)
-            (table-set! library-exports (car l)
-                        (map (lambda (name) (cons name (lookup name base-module))) (cdr l))))
-          (built-in-libraries))
+
+;; What the libraries known so far export: name -> ((identifier . meaning) ...)
+(define (built-in-exports)
+  (let ((exports (make-table)))
+    (for-each (lambda (l) (table-set! exports (car l) (map (lambda (name) (cons name (lookup name base-module))) (cdr l))))
+              (built-in-libraries))
+    exports))
+(define library-exports (built-in-exports))

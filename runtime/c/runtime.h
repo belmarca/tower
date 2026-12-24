@@ -92,7 +92,7 @@ void  push_from_outside(word thread, struct host_call *h);  /* make it ready, ho
 void  wake_somebody(void);                              /* then, without the lock, this */
 
 int   threads_poll(void);                               /* how many threads wait for files? Holding the lock */
-void  poll_closed(int fd);
+int   poll_close(int fd);                               /* and wake those who wait for it */
 void  visit_waiters(void (*visit)(word *));
 
 /* ---- Modules ---- */

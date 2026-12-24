@@ -249,9 +249,7 @@ SEGMENT(rt_open)
 SEGMENT(rt_close)
 {
     if (!IS_FIXNUM(a1)) FAIL("%close", a1, FALSE);
-    int r = REPLAYED('x', close((int)UNFIX(a1)));
-    poll_closed((int)UNFIX(a1));
-    RETURN(FIX(r));
+    RETURN(FIX(poll_close((int)UNFIX(a1))));
 }
 
 /* (%exit code) */

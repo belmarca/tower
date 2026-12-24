@@ -33,6 +33,12 @@ static int first_size;
 static int waiting;                                     /* number of threads */
 static int epoll = -1;
 
+#ifdef REPLAY                                           /* the processor itself asks: poll_files */
+# define EPOLL 0
+#else
+# define EPOLL 1
+#endif
+
 int threads_poll(void) { return waiting; }
 
 static void *grow(void *p, int *size, int wanted, size_t each)
@@ -53,21 +59,27 @@ static int watch(int fd)
         || (errno == ENOENT && epoll_ctl(epoll, EPOLL_CTL_ADD, fd, &e) == 0);
 }
 
+/* Take the waiter *link out of its list. */
+static void remove_waiter(int *link)
+{
+    int i = *link;
+    *link = waiters[i].next;
+    waiters[i] = (struct waiter){ FALSE, NULL, free_waiters, 0 };
+    free_waiters = i;
+    __atomic_store_n(&waiting, waiting - 1, __ATOMIC_RELAXED);
+}
+
 /* Make ready the threads waiting for one of these events on fd. */
 static void wake_waiters(int fd, unsigned events)
 {
     if (events & (EPOLLERR | EPOLLHUP)) events |= EPOLLIN | EPOLLOUT;
     for (int *link = &first[fd]; *link >= 0; ) {
-        int i = *link;
-        if (waiters[i].events & events) {
-            *link = waiters[i].next;
-            push_from_outside(waiters[i].thread, waiters[i].host);
-            waiters[i].thread = FALSE;
-            waiters[i].next = free_waiters;
-            free_waiters = i;
-            __atomic_store_n(&waiting, waiting - 1, __ATOMIC_RELAXED);
+        struct waiter *w = &waiters[*link];
+        if (w->events & events) {
+            push_from_outside(w->thread, w->host);
+            remove_waiter(link);
         } else
-            link = &waiters[i].next;
+            link = &w->next;
     }
 }
 
@@ -132,23 +144,19 @@ static void *poller(void *unused)
     return unused;
 }
 
-/* fd has just been closed: whoever waits for it will find out when trying. Not
-** before: they could try too soon, and wait again. The number may already belong
-** to another file, for which others wait; then these try once in vain. */
-void poll_closed(int fd)
+/* Close fd. Whoever waits for it will find out when trying: so we close it before
+** waking them, or they could try too soon, and wait again. And nobody may begin to wait in
+** between: hence the lock. */
+int poll_close(int fd)
 {
-    if (!__atomic_load_n(&waiting, __ATOMIC_RELAXED)) return;
+    if (EPOLL && __atomic_load_n(&epoll, __ATOMIC_ACQUIRE) < 0) return close(fd);
     lock_scheduler();
+    int r = REPLAYED('x', close(fd));
     if (fd >= 0 && fd < first_size) wake_waiters(fd, EPOLLIN | EPOLLOUT);
     unlock_scheduler();
     wake_somebody();
+    return r;
 }
-
-#ifdef REPLAY
-# define EPOLL 0
-#else
-# define EPOLL 1
-#endif
 
 /* For the collector. */
 void visit_waiters(void (*visit)(word *))
@@ -168,7 +176,7 @@ SEGMENT(rt_wait_for_fd)
     lock_scheduler();
     if (epoll < 0 && EPOLL) {
         pthread_t t;
-        epoll = epoll_create1(EPOLL_CLOEXEC);
+        __atomic_store_n(&epoll, epoll_create1(EPOLL_CLOEXEC), __ATOMIC_RELEASE);
         if (epoll < 0 || pthread_create(&t, NULL, poller, NULL)) fatal("cannot wait for files");
     }
     if (fd >= first_size) {
@@ -186,14 +194,22 @@ SEGMENT(rt_wait_for_fd)
     first[fd] = i;
     __atomic_store_n(&waiting, waiting + 1, __ATOMIC_RELAXED);
     int watched = EPOLL ? watch(fd) : 1;
-    if (!watched) {                                     /* undo */
-        first[fd] = waiters[i].next;
-        waiters[i] = (struct waiter){ FALSE, NULL, free_waiters, 0 };
-        free_waiters = i;
-        __atomic_store_n(&waiting, waiting - 1, __ATOMIC_RELAXED);
-    }
+    if (!watched) remove_waiter(&first[fd]);
     unlock_scheduler();
     RETURN(watched ? TRUE : FALSE);
 }
 
+/* (%cancel-wait-for-fd fd thread): if it is still waiting, nobody will wake it. Was it? */
+SEGMENT(rt_cancel_wait_for_fd)
+{
+    int fd = (int)UNFIX(a1), found = 0;
+    lock_scheduler();
+    if (fd >= 0 && fd < first_size)
+        for (int *link = &first[fd]; *link >= 0 && !found; link = &waiters[*link].next)
+            if (waiters[*link].thread == a2) { remove_waiter(link); found = 1; break; }
+    unlock_scheduler();
+    RETURN(BOOL(found));
+}
+
 CHECKED(rt_wait_for_fd, 3)
+CHECKED(rt_cancel_wait_for_fd, 2)
