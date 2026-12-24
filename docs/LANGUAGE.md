@@ -34,6 +34,7 @@ Only `#f` is false.
     (define x e)  (define (f . params) body...)
     (define-macro (name . params) body...)     ; top level only
     (include "file")                           ; top level only, relative to the including file
+    (use "file" [name...])  (export name...)  (module-name name)     ; top level only, see MODULES.md
 
 - `params` is a list, dotted list or symbol (rest arguments).
 - `(define ...)` at the start of a body behaves like `letrec*`. `letrec` is `letrec*`.
@@ -71,6 +72,7 @@ exactly the number of arguments shown, and are also first-class values.
     make-flonum                  (high low) inverse
     char->integer integer->char
     string-length byte-ref byte-set!      (s i) (s i byte)
+    string=? (a b)         string-hash (s) see below
     vector-length vector-ref vector-set!
     vector                       any number of arguments
     symbol-value set-symbol-value!   (sym) (sym v) global variable by name; reading unbound is an error
@@ -97,7 +99,6 @@ the compiled system):
 
     make-vector (n fill)   make-string (n byte)
     string-copy! (dst dst-start src src-start count)    memmove semantics, bounds checked
-    string=? (a b)         string-hash (s) see below
     string->symbol (s) copies s    make-symbol (s) uninterned
     apply (f x ... list)   call/cc (f)     continuation is a 1-argument procedure
     %read  (fd string start count) -> bytes read, 0 at end, negative on error

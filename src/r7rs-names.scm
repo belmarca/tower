@@ -1,4 +1,4 @@
-;; What the standard libraries of R7RS export.
+;; What the libraries export: the standard ones of R7RS, and ours.
 ;;
 ;; A name stands for a derived form of src/r7rs-syntax.scm or src/r7rs.scm if
 ;; there is one, for the global of the core if it is in `r7rs-core-names`, and
@@ -71,14 +71,28 @@
     ((scheme time) current-jiffy current-second jiffies-per-second)
     ((scheme write) display write write-shared write-simple)))
 
+;; These have to be imported: a program without any import gets the standard ones only.
+(define tower-libraries
+  '(((tower threads)
+     channel-close! channel-for-each channel-receive! channel-send! channel? current-thread future mutex-lock!
+     mutex-owner mutex-unlock! mutex? new-channel new-mutex new-waiting-room notify-all! notify-one! parallel parallel-map
+     select sleep spawn thread-interrupt! thread-join thread-name thread-raise! thread-yield thread? touch wait-in!
+     with-mutex)))
+(define (built-in-libraries) (append r7rs-libraries tower-libraries))
+
 (define r7rs-core-names
   '(append assq boolean? caaar caadr caar cadar cadddr caddr cadr car cdaar cdadr cdar cddar cddddr cdddr cddr cdr
     char->integer char? cons eof-object eof-object? eq? for-each integer->char length list list->vector list-copy
     list-ref list-tail list? map memq not null? pair? procedure? reverse set-car! set-cdr! symbol? vector
-    vector-length vector-ref vector-set! vector?))
+    vector-length vector-ref vector-set! vector?
+    ;; of (tower threads)
+    channel-close! channel-for-each channel-receive! channel-send! channel? current-thread mutex-lock! mutex-owner
+    mutex-unlock!
+    mutex? new-channel new-mutex new-waiting-room notify-all! notify-one! thread-interrupt! thread-name
+    thread-raise! thread-yield thread?))
 
 ;; Procedures with a faster version for exactly two arguments. For those that
-;; have a primitive as well, the compiler emits a test: see `fixnum-cases`.
+;; have a primitive as well, the compiler emits a test: see `arithmetic-operations`.
 (define r7rs-binary-versions
   '((r7:+ . %r7+) (r7:- . %r7-) (r7:* . %r7*) (r7:/ . %r7/) (r7:= . %r7=) (r7:< . %r7<) (r7:> . %r7>)
     (r7:<= . %r7<=) (r7:>= . %r7>=) (r7:char=? . char=?) (r7:char<? . char<?) (r7:string=? . %text=?)
@@ -86,4 +100,4 @@
 
 ;; Globals that expansions refer to, besides the standard ones: `eval` must be
 ;; able to find them.
-(define r7rs-internal-names '(%delay-force %eager %guard %parameterize %trap %record))
+(define r7rs-internal-names '(%call-with-mutex %delay-force %eager %guard %parameterize %record %select %trap))

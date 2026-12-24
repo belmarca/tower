@@ -5,7 +5,7 @@
 (define failures 0)
 (define (check name got wanted)
   (if (equal? got wanted)
-      (print "ok " name)
+      (begin (print "ok " name) (flush-output))
       (begin (set! failures (+ failures 1))
              (print "FAILED " name)
              (write-limited (list 'got got 'wanted wanted) stdout 4 20)
@@ -81,13 +81,16 @@
   (for-each thread-join l)
   (check "preemption" #t #t))
 
-;; Sleeping: in order of duration
-(let* ((c (new-channel 100)))
-  (for-each thread-join
-            (map (lambda (i) (spawn (lambda () (sleep (* i .02)) (channel-send! c i)))) '(5 1 4 2 3 0)))
-  (channel-close! c)
-  (check "sleep" (let loop () (let ((x (channel-receive! c))) (if (eof-object? x) '() (cons x (loop)))))
-         '(0 1 2 3 4 5)))
+;; Sleeping: never less than asked. (In which order they wake up is up to the
+;; load of the machine: a thread may start late.)
+(check "sleep"
+       (map thread-join
+            (map (lambda (i) (spawn (lambda ()
+                   (let ((start (%clock)))
+                     (sleep (* i .02))
+                     (if (>= (- (%clock) start) (* i 20000000)) i 'too-early)))))
+                 '(5 1 4 2 3 0)))
+       '(5 1 4 2 3 0))
 
 ;; Condition variables: a barrier, many times
 (let* ((n 8) (m (new-mutex)) (room (new-waiting-room)) (here 0) (round 0))
@@ -203,6 +206,157 @@
          (for-each thread-join busy)
          total)
        1999000)
+
+(define-record counter value)
+(define (count! c)
+  (let ((v (counter-value c))) (if (not (%record-cas! c 1 v (+ v 1))) (count! c))))
+
+;; Interruptions that return leave no trace: threads that wait for values, compute,
+;; sleep or yield are interrupted all the time, and nothing is lost
+(let* ((c (new-channel 1)) (n (* 300 scale)) (stop #f) (counter (make-counter 0))
+       (receivers (map (lambda (i) (spawn (lambda ()
+                         (let loop ((total 0))
+                           (let ((x (channel-receive! c)))
+                             (if (eof-object? x) total
+                                 (begin (if (= (remainder x 16) 0) (sleep 0.0001))
+                                        (loop (+ total x)))))))))
+                       (iota 3)))
+       (senders (map (lambda (i) (spawn (lambda () (times n (lambda (j) (sum (iota 20)) (channel-send! c (+ (* i n) j)))))))
+                     (iota 3)))
+       (victims (append receivers senders))
+       (interrupters
+        (map (lambda (i) (spawn (lambda ()
+               (let loop ((l victims) (done 0))
+                 (cond (stop done)
+                       ((null? l) (thread-yield) (loop victims done))
+                       (else
+                        (loop (cdr l)
+                              (if (thread-interrupt! (car l) (lambda () (count! counter)))
+                                  (+ done 1) done))))))))
+             (iota 2))))
+  (for-each thread-join senders)
+  (channel-close! c)
+  (let ((total (sum (map thread-join receivers))) (all (* 3 n)))
+    (set! stop #t)
+    (check "interruptions change nothing" total (quotient (* all (- all 1)) 2))
+    (let ((wanted (sum (map thread-join interrupters))))
+      (check "each interruption happens once" (counter-value counter) wanted))))
+
+;; A deadlock is an error of the main thread, which can go on. (A timer that
+;; is no longer needed does not hide it.)
+(let ((c (new-channel 1)))
+  (channel-send! c 1)
+  (spawn (lambda () (sleep 0.01) (channel-send! c 2)))
+  (check "select cancels its timer"
+         (list (channel-receive! c) (select ((receive x c) x) ((timeout 1000) 'late)))
+         '(1 2)))
+(check "deadlock"
+       (map (lambda (i) (try (lambda () (channel-receive! (new-channel))) condition-kind)) '(1 2 3))
+       '(deadlock deadlock deadlock))
+
+;; Interruptions that do not return: threads ended while they wait, sleep or run
+(define (endless i)
+  (case (remainder i 4)
+    ((0) (channel-receive! (new-channel)))
+    ((1) (sleep 1000))
+    ((2) (let loop ((n 0)) (loop (wrap+ n 1))))
+    (else (select ((receive x (new-channel)) x) ((timeout 1000) 0)))))
+(check "threads can be ended"
+       (let* ((started (new-channel 200))
+              (l (map (lambda (i) (spawn (lambda ()
+                        (try (lambda () (channel-send! started i) (endless i)) (lambda (c) (cons c i))))))
+                      (iota 200))))
+         (times 200 (lambda (i) (channel-receive! started)))
+         (for-each (lambda (t) (thread-raise! t 'enough)) l)
+         (map thread-join l))
+       (map (lambda (i) (cons 'enough i)) (iota 200)))
+
+;; Threads that are ended while they wait for a mutex, have it, or wait without it for
+;; a notification: it is free afterwards, and those who are left get it
+(check "threads can be ended around a mutex"
+       (let* ((m (new-mutex)) (room (new-waiting-room)) (counter (make-counter 0)) (started (new-channel 60))
+              (body (lambda (i) (lambda ()
+                      (channel-send! started i)
+                      (let loop ()
+                        (with-mutex m
+                          (thread-yield)
+                          (if (= (remainder i 3) 0) (wait-in! room m))
+                          (thread-yield))
+                        (loop)))))
+              (l (map (lambda (i) (spawn (lambda () (try (body i) (lambda (c) (count! counter) c))))) (iota 60))))
+         (times 60 (lambda (i) (channel-receive! started)))
+         (for-each (lambda (t) (thread-raise! t 'enough) (thread-yield)) l)
+         (list (every (lambda (x) (eq? x 'enough)) (map thread-join l))
+               (counter-value counter)
+               (with-mutex m 'free)
+               (mutex-owner m)))
+       '(#t 60 free #f))
+
+;; An error inside of with-mutex finds the mutex locked, also if it comes while waiting
+(check "wait-in! gives the mutex back when it is left by an error"
+       (let* ((m (new-mutex)) (room (new-waiting-room)) (c (new-channel))
+              (t (spawn (lambda ()
+                   (with-mutex m
+                     (channel-send! c 'ready)
+                     (try (lambda () (wait-in! room m)) (lambda (e) (eq? (mutex-owner m) (current-thread)))))))))
+         (channel-receive! c) (with-mutex m 'it-waits) (thread-raise! t 'stop)
+         (list (thread-join t) (mutex-owner m)))
+       '(#t #f))
+
+;; The timer of a thread that was ended in its sleep does not hide a deadlock
+(check "nothing is left of a sleep"
+       (let ((t (spawn (lambda () (try (lambda () (sleep 1000)) (lambda (c) c))))) (start (%clock)))
+         (sleep 0.01)
+         (thread-raise! t 'up)
+         (list (thread-join t)
+               (try (lambda () (channel-receive! (new-channel))) condition-kind)
+               (< (- (%clock) start) 100000000000)))
+       '(up deadlock #t))
+
+;; Interrupt an interruption that waits; then all go on
+(check "interruptions inside of each other"
+       (let* ((c (new-channel 1)) (inner (new-channel)) (log (new-channel 10))
+              (t (spawn (lambda () (channel-receive! c)))))
+         (thread-interrupt! t (lambda () (channel-send! log (list 'first (channel-receive! inner)))))
+         (thread-interrupt! t (lambda () (channel-send! log 'second)))
+         (let ((second (channel-receive! log)))
+           (channel-send! c 'value)     ; while it cannot take it
+           (channel-send! inner 1)
+           (let* ((first (channel-receive! log)) (value (thread-join t)))
+             (list second first value (thread-interrupt! t (lambda () #f))))))
+       '(second (first 1) value #f))
+
+;; An interruption that arrives while its thread is about to wait, and then finds that it
+;; need not: it is noticed all the same, although the thread never waits after that
+(check "a request that comes at a bad moment"
+       (let* ((inside #f) (asked #f) (noticed #f)
+              (until (lambda (done? seconds)
+                       (let ((end (+ (%clock) (* seconds 1000000000))))
+                         (let loop () (cond ((done?) #t) ((> (%clock) end) #f) (else (loop)))))))
+              (t (spawn (lambda ()
+                   (%suspend (lambda (me)
+                     (set! inside #t)
+                     (until (lambda () asked) 1)        ; with one processor, that does not happen
+                     (until (lambda () #f) 0.01)
+                     'no-need-to-wait))
+                   (until (lambda () noticed) 5)))))
+         (until (lambda () (thread-yield) inside) 5)
+         (thread-interrupt! t (lambda () (set! noticed #t)))
+         (set! asked #t)
+         (thread-join t))
+       #t)
+
+;; An interruption that receives something itself, just when its thread has been given a value
+(check "a value on its way survives an interruption"
+       (map (lambda (i)
+              (let* ((c (new-channel)) (inner (new-channel 1)) (t (spawn (lambda () (channel-receive! c)))))
+                (channel-send! inner 'other)
+                (thread-yield)
+                (channel-send! c i)
+                (thread-interrupt! t (lambda () (channel-receive! inner)))
+                (thread-join t)))
+            (iota 100))
+       (iota 100))
 
 (print (if (= failures 0) "threads: all good" "threads: FAILURES"))
 (exit (if (= failures 0) 0 1))

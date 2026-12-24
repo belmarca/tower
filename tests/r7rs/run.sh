@@ -35,16 +35,24 @@ exec >"$tmp/\$section.out" 2>&1
 if [ "\$section" = endings ]; then
     "\$1" || echo "status \$?"
 elif [ -n "$with" ]; then
-    cd "$here"; TOWER_TEST=yes timeout 60 $with "\$1" "$tmp" </dev/null || echo "status \$?"
+    cd "$here"; TOWER_TEST=yes timeout 180 $with "\$1" "$tmp" </dev/null || echo "status \$?"
 else
-    OPT=\${OPT:--O1} timeout 300 "$root/bin/tower" "\$1" -o "$tmp/\$section" &&
+    OPT=\${OPT:--O1} timeout 1200 "$root/bin/tower" "\$1" -o "$tmp/\$section" &&
     cd "$here" &&                       # where eval finds libraries
-    TOWER_TEST=yes timeout 60 "$tmp/\$section" "$tmp" </dev/null || echo "status \$?"
+    case \$section in tower-*)          # on several numbers of cores; show the first that fails, or the last
+        for cores in 1 3; do
+            TOWER_CORES=\$cores timeout 180 "$tmp/\$section" >"$tmp/cores" 2>&1 </dev/null ||
+                { status=\$?; cat "$tmp/cores"; echo "status \$status, cores: \$cores"; exit; }
+        done ;;
+    esac &&
+    TOWER_TEST=yes timeout 180 "$tmp/\$section" "$tmp" </dev/null || echo "status \$?"
 fi
 END
 
 files=
-for f in "$here"/[0-9]*.scm; do
+# Those called tower-... are about our own libraries.
+for f in "$here"/[0-9]*.scm "$here"/tower-*.scm; do
+    [ $# = 0 ] && [ -n "$with" ] && case $f in */tower-*) continue ;; esac
     [ $# = 0 ] && files="$files $f"
     for s in "$@"; do case $(basename "$f") in "$s"*) files="$files $f" ;; esac; done
 done

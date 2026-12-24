@@ -2,7 +2,7 @@
 
 (include "../lib/check.scm")
 
-(host-declare (c "#include <fcntl.h>" "#include <stdatomic.h>" "#include <string.h>" "#include <unistd.h>"))
+(host-declare (c "#include <errno.h>" "#include <fcntl.h>" "#include <stdatomic.h>" "#include <string.h>" "#include <sys/timerfd.h>" "#include <unistd.h>"))
 
 (define (churn n) (if (> n 0) (begin (make-string 1000 n) (churn (- n 1)))))
 (define (times n f) (if (> n 0) (begin (f n) (times (- n 1) f))))
@@ -71,8 +71,7 @@
 (for-each (lambda (i) (channel-send! gate i)) (iota 100))
 (check (fold-left + 0 (map thread-join waiting)) 4950)
 
-;; The same, waiting for pipes: the thread that finds out which are ready is not
-;; a processor, and may do so during a collection.
+;; The same, waiting for pipes: often another processor finds out which are ready.
 (define-host (write-later (fd int) (from bytes)) int blocking (c "usleep(500); return write(fd, from, from_length);"))
 (define (read-in-callback i)
   (let* ((p (make-pipe)) (text (number->string i)) (b (make-string 100 0)) (n 0))
@@ -85,5 +84,114 @@
     (close-it (car p)) (close-it (cadr p))
     (string=? (substring b 0 n) text)))
 (check (every (lambda (x) x) (parallel-map read-in-callback (iota 100))) #t)
+
+;; Closing a descriptor wakes up the thread that waits for it, also if it had just begun.
+(define-host (make-pipe*) (list (from int) (to int))
+  (c "int p[2]; if (pipe2(p, O_NONBLOCK)) abort(); *from = p[0]; *to = p[1];"))
+(define-host (would-wait? (fd int)) bool (c "char c; return read(fd, &c, 1) < 0 && errno == EAGAIN;"))
+(define (close-while-waiting i)
+  (let* ((p (make-pipe*))
+         (t (spawn (lambda () (let loop () (if (would-wait? (car p)) (begin (wait-for-input (car p)) (loop))))))))
+    (times (* 37 (remainder i 100)) (lambda (i) (thread-yield)))
+    (%close (car p))
+    (thread-join t)
+    (%close (cadr p))))
+(times 1000 close-while-waiting)
+
+;; Threads that are nearly always in blocking calls let the others run too.
+(define-host (nap (us int)) int blocking (c "usleep"))
+(define napping #t)
+(define nappers
+  (map (lambda (i) (spawn (lambda () (let loop () (if napping (begin (nap 1000) (loop)))))))
+       (iota (* 2 (%core-count)))))
+(sleep .05)
+(set! napping #f)
+(check (length (map thread-join nappers)) (* 2 (%core-count)))
+
+;; Threads that compute all the time leave some to those that wait for files: with
+;; as many of them as this, 50 waits once took 64 time slices each, over 16 seconds.
+(define-host (make-timer) int
+  (c "int fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC);"
+     "struct itimerspec ms = { { 0, 1000000 }, { 0, 1000000 } };"
+     "timerfd_settime(fd, 0, &ms, NULL);"
+     "return fd;"))
+(define computing #t)
+(define computers
+  (map (lambda (i) (spawn (lambda () (let loop () (if computing (loop)))))) (iota (* 2 (%core-count)))))
+(define start (%clock))
+(let ((fd (make-timer)) (b (make-string 8 0)))
+  (times 50 (lambda (i) (wait-for-input fd) (read-some fd b)))
+  (close-it fd))
+(check (< (- (%clock) start) 8000000000) #t)
+(set! computing #f)
+(for-each thread-join computers)
+
+;; Waiting for a limited time.
+(define (milliseconds thunk) (let ((start (%clock))) (thunk) (quotient (- (%clock) start) 1000000)))
+(let* ((p (make-pipe*)) (b (make-string 8 0)))
+  (check (wait-for-input (car p) .02) #f)
+  (check (wait-for-input (car p) 0) #f)
+  (check (wait-for-input (car p) -1) #f)
+  (check (>= (milliseconds (lambda () (wait-for-input (car p) .05))) 50) #t)
+  (check (wait-for-output (cadr p) .02) #t)
+  (spawn (lambda () (sleep .02) (write-all (cadr p) "x")))
+  (check (< (milliseconds (lambda () (check (wait-for-input (car p) 60) #t))) 30000) #t)
+  (check (read-some (car p) b) 1)
+  ;; Two wait for the same, one of them not for long.
+  (let ((t (spawn (lambda () (wait-for-input (car p) 60)))) (u (spawn (lambda () (wait-for-input (car p) .01)))))
+    (check (thread-join u) #f)
+    (write-all (cadr p) "x")
+    (check (thread-join t) #t))
+  (close-it (car p)) (close-it (cadr p)))
+;; What we wait for comes at about the time when we give up. Every byte must arrive,
+;; and nobody be woken twice.
+(define (close-call i)
+  (let* ((p (make-pipe*)) (b (make-string 8 0))
+         (t (spawn (lambda ()
+                     (let loop ((k 0) (late 0))
+                       (cond ((= k 100) late)
+                             ((wait-for-input (car p) .001) (loop (+ k (max 0 (read-some (car p) b))) late))      ; perhaps woken in vain
+                             (else (loop k (+ late 1)))))))))
+    (times 100 (lambda (k) (sleep .001) (write-all (cadr p) "x")))
+    (let ((late (thread-join t))) (close-it (car p)) (close-it (cadr p)) (>= late 0))))
+(check (every (lambda (x) x) (parallel-map close-call (iota 50))) #t)
+
+;; Interrupted, they wait again, but not for longer; and one who is told to stop, stops.
+(let* ((p (make-pipe*)) (b (make-string 8 0)) (calls 0)
+       (wait (lambda (seconds) (spawn (lambda () (try (lambda () (wait-for-input (car p) seconds)) (lambda (c) c))))))
+       (t (wait .1)) (start (%clock)))
+  (let loop () (if (thread-interrupt! t (lambda () (set! calls (+ calls 1)))) (begin (sleep .001) (loop))))
+  (check (thread-join t) #f)
+  (check (and (> calls 0) (< (- (%clock) start) 30000000000)) #t)
+  (let ((t (wait 1000)))
+    (sleep .01)
+    (thread-raise! t 'enough)
+    (check (thread-join t) 'enough)
+    ;; nothing is left of it, or this would not be a deadlock
+    (check (try (lambda () (channel-receive! (new-channel))) condition-kind) 'deadlock))
+  ;; Who interrupts a thread may be slow, and believe that it still sleeps.
+  (let ((t (wait 1000)))
+    (sleep .01)
+    (check (%cancel-sleep t) #t)
+    (check (%cancel-wait-for-fd (car p) t) #f)
+    (set-thread-waits-for! t 'again)
+    (%ready! t)
+    (sleep .01)
+    (write-all (cadr p) "x")
+    (check (thread-join t) #t))
+  (close-it (car p)) (close-it (cadr p)))
+;; Sleeping and waiting in turns, and interrupted all the time: every byte arrives.
+(define (disturbed i)
+  (let* ((p (make-pipe*)) (b (make-string 1 0))
+         (t (spawn (lambda ()
+                     (let loop ((k 0))
+                       (if (< k 100)
+                           (begin (sleep .0001)
+                                  (loop (if (wait-for-input (car p) .0005) (+ k (max 0 (read-some (car p) b))) k)))
+                           k)))))
+         (u (spawn (lambda () (let loop () (if (thread-interrupt! t (lambda () #f)) (begin (thread-yield) (loop))))))))
+    (times 100 (lambda (k) (if (= 0 (remainder k 4)) (sleep .0005)) (write-all (cadr p) "x")))
+    (let ((k (thread-join t))) (thread-join u) (close-it (car p)) (close-it (cadr p)) k)))
+(check (parallel-map disturbed (iota 20)) (map (lambda (i) 100) (iota 20)))
 
 (finish)

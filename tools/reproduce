@@ -1,0 +1,69 @@
+#!/bin/sh
+# reproduce - is the compiler the same, wherever and however it is built?
+#
+#     tools/reproduce [C compiler ...]          default: every gcc and clang there is
+#
+# 1. The seed, built by each C compiler, without optimization and with, runs the
+#    compiler on itself. If a C compiler had a bug, or a backdoor, that changes
+#    ours, all of them would have to have the same one. If Gambit is there, it does
+#    the same: a second route that shares no line of C with the first.
+# 2. The whole bootstrap is repeated from the sources alone in two directories with
+#    names of different length, with other file dates, another language, time zone and
+#    number of cores: the executables, too, must be the same. (GCC does not care where
+#    it is; the name of the directory has spaces, for our own scripts.)
+# Every result is compared byte by byte. Takes some minutes. JOBS=2 at once.
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$root/build/reproduce
+copy() {                                # directory: the sources, and nothing else
+    mkdir -p "$1"
+    tar cf - -C "$root" Makefile bin lib runtime seed src tests/gambit tools | tar xf - -C "$1"
+}
+rm -rf "$work"
+copy "$work/a"                          # all that follows is made from this one copy:
+root=$work/a                            # somebody may be changing the sources
+cd "$root" || exit 1
+jobs=${JOBS:-2}
+
+if [ $# = 0 ]; then
+    for c in gcc gcc-13 gcc-14 gcc-15 gcc-16 clang tcc; do command -v $c >/dev/null && set -- "$@" $c; done
+fi
+
+# ---- 1. Different C compilers
+from_seed() {                           # compiler optimization
+    name=$work/$(basename "$1")$2
+    "$1" -std=gnu11 "$2" -o "$name.seed" seed/seed.c -lm 2>"$name.log" &&
+        "$name.seed" src/main.scm src/main.scm --library lib/ -o "$name.c" >>"$name.log" 2>&1 || echo "FAILED: see $name.log"
+}
+running=0
+for c in "$@"; do
+    for o in -O0 -O2; do
+        from_seed "$c" $o &
+        running=$((running + 1)); [ $((running % jobs)) = 0 ] && wait
+    done
+done
+wait
+if command -v gsi >/dev/null; then
+    tests/gambit/run.scm src/main.scm src/main.scm --library lib/ -o "$work/gambit.c" >"$work/gambit.log" 2>&1
+fi
+
+# ---- 2. Different circumstances
+copy "$work/another/directory with a long name"
+find "$work/another" -exec touch -d '2001-02-03 04:05' {} +
+( cd "$work/a" && make -j"$jobs" build/tower-compiler ) >"$work/a.log" 2>&1
+( cd "$work/another/directory with a long name" &&
+  LC_ALL=tr_TR.UTF-8 TZ=Asia/Kathmandu TOWER_CORES=1 HOME=/nonexistent make build/tower-compiler ) >"$work/another.log" 2>&1
+
+# ---- Compare
+failed=0
+same() {                                # what file reference
+    if cmp -s "$2" "$3"; then echo "same: $1"; else echo "DIFFERENT: $1"; failed=1; fi
+}
+reference=$work/a/build/stage1.c
+for f in "$work"/*.c; do same "C code, $(basename "$f" .c)" "$f" "$reference"; done
+same "C code, compiled by itself" "$work/a/build/stage2.c" "$reference"
+b="$work/another/directory with a long name/build"
+same "C code, elsewhere" "$b/stage2.c" "$reference"
+same "executable, elsewhere" "$b/tower-compiler" "$work/a/build/tower-compiler"
+sha256sum <"$reference" | sed 's/ .*//; s/^/stage1.c  /'
+[ $failed = 0 ] && rm -rf "$work"
+exit $failed

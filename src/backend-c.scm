@@ -177,6 +177,7 @@
         (make-flonum d "BOTH_FIXNUMS($1, $2) && HALF_OK($1) && HALF_OK($2)" "MAKE_DOUBLE($1, $2)")
         (char->integer w "IS_CHAR($1)" "FIX(CHAR_CODE($1))")
         (integer->char w "IS_FIXNUM($1) && $1 <= FIX(CHAR_MAX_CODE)" "MAKE_CHAR(UNFIX($1))")
+        (string=? t "IS_STRING($1) && IS_STRING($2)" "strings_equal($1, $2)") (string-hash w "IS_STRING($1)" "string_hash($1)")
         (string-length w "IS_STRING($1)" "FIX(STRING_LENGTH($1))") (%string-length w #f "FIX(STRING_LENGTH($1))")
         (byte-ref w "IS_STRING($1) && IS_FIXNUM($2) && UNFIX($2) >= 0 && (word)UNFIX($2) < STRING_LENGTH($1)" "FIX(BYTE_AT($1, $2))")
         (%byte-ref w "(word)$2 < FIX(STRING_LENGTH($1))" "FIX(BYTE_AT($1, $2))")
@@ -193,7 +194,7 @@
         (symbol-name w "IS_SYMBOL($1)" "SYMBOL_NAME($1)") (symbol-hash w "IS_SYMBOL($1)" "SYMBOL_HASH($1)")
         (%record? t #f "IS_RECORD($1) && RECORD_TYPE($1) == $2")
         (void w #f "VOID") (eof-object w #f "EOFVAL")
-        (%thread w #f "vm.thread") (%set-thread! n #f "vm.thread = $1")
+        (%thread w #f "vm.thread") (%set-thread! n #f "__atomic_store_n(&vm.thread, $1, __ATOMIC_RELAXED)")
         (%record-cas! t #f "RECORD_CAS($1, UNFIX($2), $3, $4)")
         (%dynamic w #f "vm.dynamic") (%set-dynamic! n #f "vm.dynamic = $1")
         (cell-ref w #f "CELL_VALUE($1)") (cell-set! n #f "STORE(CELL_VALUE($1), $2)")
@@ -729,7 +730,6 @@
   (set! declarations '()) (set! debug-entries '()) (set! part-count 1) (set! segment-count 0)
   (set! constant-words '()))
 
-;; module?: make code to be loaded into a running program (runtime/c/module.c).
 ;; Indent the code of the procedures by the depth of its braces, so that nobody who
 ;; emits a line has to know how deep it is. Only the ends of a line count: one that
 ;; starts with } closes a block, one that ends with { opens one. Labels stand out by
@@ -752,8 +752,11 @@
                        (substring code from stop) "\n")
                  (loop (+ stop 1) (if (byte-is? (- stop 1) #\{) (+ depth 1) depth)))))))))
 
-(define (generate-c program out . module?)
-  (define for-module? (and (pair? module?) (car module?)))
+;; linkage: nothing for a whole program. For code that is linked to a system with the
+;; library (runtime/c/module.c): the name of this module; or if it is a program,
+;; the list of the names of modules it needs, in the order in which they run.
+(define (generate-c program out . linkage)
+  (define for-module? (pair? linkage))
   (reset-backend!)
   (if for-module? (set! part-size 1000000000))
   (set! c-image (new-image (cadr program)))
@@ -800,7 +803,26 @@
       (emit "    0};\nconst long symbols_size = " (table-count (image-symbols c-image)) ";\n"))
     (emit "\nconst struct code_info code_table[] = {\n")
     (for-each (lambda (e) (emit "    {" (car e) ", " (cadr e) ", " (caddr e) "},\n")) (reverse debug-entries))
-    (emit "    {0, 0, 0}};\nconst long code_table_size = " (length debug-entries) ";\n" (if for-module? "MODULE;\n" "") "#endif\n"
+    (emit "    {0, 0, 0}};\nconst long code_table_size = " (length debug-entries) ";\n" (if for-module? (module-table-c (car linkage)) "") "#endif\n"
           "\n#if IN_PART(1)\n")
     (emit-indented code)
     (if (= part-count 1) (emit "\n#endif\n"))))
+
+(define (module-table-c linkage)
+  (define (name module) (string-append "module_" (exact-c-name module)))
+  (if (symbol? linkage)
+      (string-append "MODULE(" (name linkage)
+                     (if (host-code-used?)
+                         (string-append ", &first_host_type, " (number->string host-type-count)
+                                        ", &first_host_export, " (number->string host-export-count))
+                         "")
+                     ");\n")
+      (string-append (string-append* (map (lambda (m) (string-append "extern struct module " (name m) ";\n")) linkage))
+                     "static MODULE(this_module);\nLINKED_MODULES("
+                     (commas (map (lambda (n) (string-append "&" n)) (append (map name linkage) '("this_module")))) ");\n")))
+
+;; Unlike c-name, never the same for different symbols.
+(define (exact-c-name symbol)
+  (string-append*
+   (map (lambda (c) (if (or (char-alphabetic? c) (char-numeric? c)) (string c) (string-append "_" (hex (char->integer c) 2) "_")))
+        (string->list (symbol->string symbol)))))

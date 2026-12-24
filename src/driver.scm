@@ -1,18 +1,17 @@
 ;; The command line of the compilers: src/main.scm and src/r7rs-main.scm.
 
 ;; The library's macros are part of the compiler. This macro turns each
-;; (define-macro (name . params) body ...) of a file into code that registers
-;; the macro when the compiler starts, as an already compiled procedure.
-(define-macro (builtin-macros . paths)
+;; (define-macro (name . params) body ...) of the files that lib/all.scm includes into
+;; code that registers the macro when the compiler starts, as a compiled procedure.
+(define-macro (library-macros directory)
+  (define (forms file) (read-from-string (read-file (string-append directory file))))
   (cons 'begin
         (append-map
-         (lambda (path)
-           (map (lambda (form)
-                  `(register-macro! ',(caadr form) (lambda ,(cdadr form) . ,(cddr form))))
-                (filter (lambda (form) (if (pair? form) (eq? (car form) 'define-macro) #f))
-                        (read-from-string (read-file path)))))
-         paths)))
-(builtin-macros "lib/macros.scm" "lib/dynamic.scm")
+         (lambda (inclusion)
+           (map (lambda (form) `(register-macro! ',(caadr form) (lambda ,(cdadr form) . ,(cddr form))))
+                (filter (lambda (form) (if (pair? form) (eq? (car form) 'define-macro) #f)) (forms (cadr inclusion)))))
+         (forms "all.scm"))))
+(library-macros "lib/")
 
 (export-library)
 
@@ -34,9 +33,16 @@
     (check-program program)
     program))
 
+(define (library-compiler compile-library)     ; f: -> IR
+  (lambda (path rest)
+    (let ((port (open-output-file path)))
+      (generate-c (compile-library) port)
+      (close-output-port port))))
+
 ;; compile-file: path -> IR; report: writes the message of a condition to stderr;
-;; start-repl: gets the files to load first; run and debug: get a path and arguments
-(define (main compile-file report start-repl run debug arguments)
+;; start-repl: gets the files to load first; commands: ((option . f) ...), where f
+;; gets the path of a program and its arguments
+(define (main compile-file report start-repl commands arguments)
   (let loop ((l arguments) (input #f) (output #f) (ir? #f))
     (cond ((null? l)
            (if (not input) (usage))
@@ -50,8 +56,7 @@
           ((and (string=? (car l) "--library") (pair? (cdr l)))
            (set! library-directory (cadr l)) (loop (cddr l) input output ir?))
           ((string=? (car l) "--repl") (start-repl (cdr l)))
-          ((and (string=? (car l) "--run") (pair? (cdr l))) (run (cadr l) (cddr l)))
-          ((and (string=? (car l) "--debug") (pair? (cdr l))) (debug (cadr l) (cddr l)))
+          ((and (assoc (car l) commands) (pair? (cdr l))) ((cdr (assoc (car l) commands)) (cadr l) (cddr l)))
           ((string=? (car l) "--ir") (loop (cdr l) input output #t))
           ((string=? (car l) "--source") (set! include-source? #t) (loop (cdr l) input output ir?))
           (else (loop (cdr l) (car l) output ir?)))))

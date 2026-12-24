@@ -1,0 +1,7 @@
+(use "../counter.scm")
+(export b-name twice evens)
+(define (name) (list 'name-in-b (get-count)))
+(define (b-name) (name))
+(define (twice x) (* 2 x))
+(define (evens l) 'not-imported)
+(print "b/util starts")

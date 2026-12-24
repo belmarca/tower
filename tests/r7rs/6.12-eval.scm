@@ -2,6 +2,7 @@
 (import (scheme base) (scheme eval) (scheme repl) (scheme load) (scheme file) (scheme write) (scheme process-context) (check))
 
 (check (eval '(* 7 3) (environment '(scheme base))) => 21)
+(check (eval '(list (+ 1 2 .5) (- (* 2 3)) (/ 6 4) (< (* 2 2) 5)) (environment '(scheme base))) => '(3.5 -6 3/2 #t))
 (check (let ((f (eval '(lambda (f x) (f x x)) (environment '(scheme base))))) (f + 10)) => 20)
 (check (eval '(let loop ((i 0) (l '())) (if (= i 3) l (loop (+ i 1) (cons i l)))) (environment '(scheme base))) => '(2 1 0))
 (check (eval '(p:car (p:quote (1 2))) (environment '(prefix (only (scheme base) car quote) p:))) => 1)

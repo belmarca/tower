@@ -9,6 +9,8 @@ tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 "$root/bin/tower" -c "$here/stress.scm" -o "$tmp/stress.c" || exit 1
 "$root/bin/tower" -c "$here/input.scm" -o "$tmp/input.c" || exit 1
+"$root/bin/tower" -c "$here/start.scm" -o "$tmp/start.c" || exit 1
+"$root/bin/tower" -c "$here/ports.scm" -o "$tmp/ports.c" || exit 1
 
 variant() {                             # name flags [program]
     ${CC:-gcc} -std=gnu23 -w -I"$root/runtime/c" $2 "$tmp/${3:-stress}.c" "$root"/runtime/c/*.c -o "$tmp/$1" -lpthread -lm
@@ -18,25 +20,43 @@ variant tiny "-O2 -DBLOCK_BYTES=32768" &
 variant checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" &
 variant addresses "-O1 -g -fsanitize=address,undefined" &
 variant races "-O1 -g -fsanitize=thread" &
+variant start "-O2 -DBLOCK_BYTES=32768" start &
 variant input-plain -O2 input &
 variant input-races "-O1 -g -fsanitize=thread" input &
+variant ports-tiny "-O2 -DBLOCK_BYTES=32768" ports &
+variant ports-races "-O1 -g -fsanitize=thread" ports &
 wait
 
 export TSAN_OPTIONS="suppressions=$here/tsan.supp"
 failed=0
-for v in plain tiny checked addresses races; do
+for v in plain tiny checked addresses races ports-tiny ports-races; do
     for cores in 1 3 ""; do
         for i in $(seq $rounds); do
             if ! TOWER_CORES=$cores timeout 120 "$tmp/$v" >"$tmp/out" 2>&1; then
                 failed=$((failed + 1))
                 echo "FAILED: $v, cores: ${cores:-all}"
+                echo "the last test that passed: $(grep '^ok' "$tmp/out" | tail -n 1)"
                 grep -v '^ok' "$tmp/out" | head -20
             fi
-            case $v in checked|addresses|races) break ;; esac
+            case $v in checked|addresses|*races) break ;; esac
         done
     done
     echo "threads: $v done"
 done
+# While the processors start: many processes at once, more than there are cores,
+# so that some start late. (A collection could go wrong then, in one run of 500.)
+starts() {                              # number
+    for i in $(seq $((rounds * 20))); do
+        TOWER_CORES=3 timeout 120 "$tmp/start" >"$tmp/start.$1.$i" 2>&1 || echo "$tmp/start.$1.$i"
+    done
+}
+for i in $(seq 40); do starts $i & done >"$tmp/failures"
+wait
+if [ -s "$tmp/failures" ]; then
+    failed=$((failed + 1)); echo "FAILED: start, $(wc -l <"$tmp/failures") of $((rounds * 800)) runs"
+    head -20 "$(head -n 1 "$tmp/failures")"
+fi
+echo "threads: start done"
 # While one thread waits for slow input, the others go on.
 for v in input-plain input-races; do
     for cores in 1 4; do
@@ -51,6 +71,15 @@ done
 echo '(channel-receive! (new-channel))' >"$tmp/alone.scm"
 "$root/bin/tower" "$tmp/alone.scm" -o "$tmp/alone" && timeout 20 "$tmp/alone" >"$tmp/out" 2>&1
 grep -q '^error: deadlock' "$tmp/out" || { failed=$((failed + 1)); echo "FAILED: alone"; }
+# The main thread cannot be told of a deadlock while it is busy printing. That cannot happen
+# unless somebody takes the mutex of a port, as here; once, this went round and round.
+cat >"$tmp/busy.scm" <<'END'
+(define port (open-output-file "/dev/null"))
+(thread-join (spawn (lambda () (mutex-lock! (output-port-mutex port)))))
+(write-string "x" port)
+END
+"$root/bin/tower" "$tmp/busy.scm" -o "$tmp/busy" && timeout 20 "$tmp/busy" >"$tmp/out" 2>&1
+[ $? = 70 ] && grep -q '^error: deadlock' "$tmp/out" || { failed=$((failed + 1)); echo "FAILED: busy"; head -20 "$tmp/out"; }
 
 [ $failed = 0 ] && echo "threads: all tests passed"
 exit $((failed > 0))

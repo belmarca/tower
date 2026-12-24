@@ -37,11 +37,24 @@ Binding forms bind aliases like other identifiers, so nothing is captured by acc
 An alias that is not bound where it is used means what its name meant at the
 definition. Literals such as `else` are recognized by meaning, not by spelling.
 
-**Numbers.** Fixnums and flonums are those of the core. `+ - = < > <= >=` on fixnums are
-compiled in line, with a test for overflow; all else is a call. Larger integers and
-ratios are records (`lib/r7rs/numbers.scm`), made only when a result needs them. On
-a busy machine, best of three, the benchmark fib took 1.3 times as long as an R7RS program
-as it does in the core language, where overflow is an error, and list-ops 1.25 times.
+**Numbers.** Fixnums and flonums are those of the core. `+ - * / sqrt inexact = < > <= >=` are
+compiled in line for them, with tests of the types and for overflow; all else is a call. Larger integers and
+ratios are records (`lib/r7rs/numbers.scm`), made only when a result needs them. Nested
+arithmetic, as in `(+ (* a b) c)`, tests once whether all operands are flonums, and then
+computes with doubles in registers. A variable of a loop that starts as a flonum and is only
+changed by arithmetic stays in a register. Seconds of CPU time, best of five, on a busy machine:
+
+| | core language | R7RS | R7RS, flonums not in line |
+|---|---|---|---|
+| nbody | 0.30 | 0.33 | 0.88 |
+| mandelbrot | 0.09 | 0.09 | 1.93 |
+| matmul | 0.08 | 0.14 | 0.48 |
+| spectral-norm | 0.07 | 0.36 | 1.04 |
+| fib | 0.17 | 0.21 | 0.19 |
+
+This has a price. Programs full of arithmetic on variables of unknown type become larger: nbody takes 27 s
+of CPU time to compile instead of 20. And where a sum is returned, as in fib, there is a test for
+space, since a flonum might have to be boxed: five more instructions, also for fixnums.
 
 **Strings** are records pointing to the characters: a byte string if all of them are
 below 256, otherwise a vector of characters. So `string-ref` and `string-set!` take
@@ -60,10 +73,61 @@ seen: so they always terminate, and small data costs nothing extra.
 
 **`eval`, `load`, environments.** Programs that use them contain `lib/r7rs/eval.scm`,
 which is the same front end followed by the core's evaluator. Errors in syntax are
-then ordinary error objects.
+then ordinary error objects. With `tower run` they use the front end that is in the compiler
+already, after it has forgotten the program: `(provide-eval)` in `src/r7rs-compile.scm`.
+So `eval` costs nothing there, while an executable with it takes some 10 s more to compile.
+
+**Threads.** The library `(tower threads)` gives programs the threads of the core: see
+below. All else in the run-time library is made for several threads: output of one
+call to `write` stays together, and `eval` expands for one thread at a time.
 
 **Constants** containing strings, large numbers or cycles are made when the program
 starts; others are static data.
+
+## (tower threads)
+
+Threads are cheap and run on all cores ([RUNTIME.md](RUNTIME.md)). The names are those of the
+core's library, described in [LIBRARY.md](LIBRARY.md). A program has to import them, also if
+it imports nothing else.
+
+    (import (scheme base) (scheme write) (tower threads))
+
+    (spawn thunk [name])  (thread-join t)  (current-thread)  (thread-yield)  (sleep seconds)
+    (thread? x)  (thread-name t)  (thread-interrupt! t f)  (thread-raise! t x)
+    (future e ...)  (touch t)  (parallel e ...)  (parallel-map f list ...)
+    (new-mutex)  (mutex-lock! m)  (mutex-unlock! m)  (with-mutex m e ...)  (mutex? x)
+    (new-waiting-room)  (wait-in! room m)  (notify-one! room)  (notify-all! room)
+    (new-channel [capacity])  (channel-send! c x)  (channel-receive! c)  (channel-close! c)
+    (channel-for-each f c)  (channel? x)
+    (select ((receive x c) e ...) ((send c x) e ...) ((timeout seconds) e ...) (else e ...))
+
+What is particular to R7RS programs (`lib/r7rs/threads.scm`):
+
+- A thread inherits the parameters of its parent, and with them the current ports, but
+  neither its exception handlers nor its `dynamic-wind`s.
+- An exception that a thread does not handle leaves the `dynamic-wind`s the thread is in, is
+  reported on its `current-error-port`, and ends it. `thread-join` raises the same object
+  in the thread that waits.
+- `thread-raise!` raises any object in another thread, as `raise-continuable` does there: a
+  handler that returns lets the thread go on with what it was doing. Without a handler, the
+  thread leaves its `dynamic-wind`s and ends, as above.
+- If all threads wait for each other, that is an exception of the main thread, at the place
+  where it waits: an error object, which `guard` can catch. As long as a thread sleeps
+  there is no deadlock, not even if it was made to leave its `sleep`: that time has to pass.
+- An interruption can come between any two steps, so also just before `with-mutex` has
+  noted that it holds the mutex, or in the last steps of `wait-in!`. And a mutex handed
+  to a thread that has been made to leave the queue for it is lost: the next one to lock it
+  waits forever. So `thread-raise!` is for ending threads, not for everyday control.
+- `with-mutex` is a `dynamic-wind`: the mutex is unlocked however the body is left, and
+  locked again if a continuation enters it again.
+- `exit` ends the program from any thread. It runs what that thread's `dynamic-wind`s
+  promised, not those of others.
+- `receive`, `send`, `timeout` and `else` in `select` are recognized by their spelling, so a
+  variable may be called `timeout`. A list of clauses can have one `timeout`.
+- A continuation belongs to the thread that made it. Calling it in another one, that
+  thread goes on with a copy of the first one's work; this is hardly ever useful.
+- Two threads that force the same promise at the same time may both compute it. Pairs,
+  strings and vectors that several threads change need a mutex.
 
 ## Tests
 
@@ -122,13 +186,9 @@ Allowed by the report, but maybe surprising:
 
 ## Not done yet
 
-- Threads, channels and records of the core are not accessible to R7RS programs. A
-  library `(tower threads)` would only need an entry in `src/r7rs-names.scm`.
 - An R7RS mode of `bin/tower` without arguments. A plain loop of `read`, `eval` in
   `(interaction-environment)` and `write` works, as an R7RS program of ten lines. Levels on
   error, frames and `,compile` are in `src/repl.scm`, which calls the core's reader,
   expander and printer directly: these three would have to be parameters.
-- Unboxed arithmetic on flonums: `+` on two flonums is a call here.
-- Compiling the run-time library once instead of with each executable. It is most of what
-  gcc sees: 0.7 MB of C for a program that prints a line. (`tower run` does not have this
-  problem: the library is in the compiler, `build/tower-r7rs`.)
+- Compiling libraries (`define-library`) separately. `bin/tower -s` compiles the run-time library only once, which is most of what
+  gcc sees (0.7 MB of C for a program that prints a line), but a program and its libraries are compiled together.

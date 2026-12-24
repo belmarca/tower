@@ -18,6 +18,7 @@
 #include <math.h>
 #include <setjmp.h>
 #include <stdbool.h>
+#include "host.h"
 #include "vm.h"
 
 /* ---- Host calls in progress ------------------------------------------------------ */
@@ -130,12 +131,16 @@ extern word host_type[HOST_TYPES];          /* type descriptors, numbered by the
 extern word host_export[];                  /* procedures that C can call */
 void  host_set_type(int i, word descriptor);
 void  host_set_export(int i, word procedure);
+#ifdef FOR_MODULE
+# define host_set_type(i, descriptor)   host_set_type(HOST_TYPE_NUMBER(i), descriptor)
+# define host_set_export(i, procedure)  host_set_export(first_host_export + (i), procedure)
+#endif
 
 static inline int host_is(word w, int type)
 {
     if (!IS_RECORD(w)) return 0;
     word t = RECORD_TYPE(w);
-    if (type != HOST_POINTER_TYPE ? t != host_type[type] : !IS_RECORD(t) || RECORD_TYPE(t) != TRUE) return 0;
+    if (type != HOST_POINTER_TYPE ? t != host_type[HOST_TYPE_NUMBER(type)] : !IS_RECORD(t) || RECORD_TYPE(t) != TRUE) return 0;
     return HOST_ADDRESS(w) != NULL;
 }
 static inline void *host_address(word w) { return w == FALSE ? NULL : HOST_ADDRESS(w); }
@@ -154,7 +159,7 @@ void  host_manage(word w, void (*release)(void *));
     __extension__({                                                       \
         word p_ = FIX((uintptr_t)(p)), v_;                                \
         OBJECT(v_, KIND_RECORD, 2);                                       \
-        INIT(v_, 0, host_type[type]); INIT(v_, 1, p_);                    \
+        INIT(v_, 0, host_type[HOST_TYPE_NUMBER(type)]); INIT(v_, 1, p_);  \
         v_; })
 
 /* A new string, wherever the bytes are. May collect garbage: vm.sp and vm.hp must be right. */

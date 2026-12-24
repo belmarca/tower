@@ -2,6 +2,9 @@
 ;;;
 ;;;     bin/tower examples/http.scm -o http && ./http 8080
 ;;;
+;;; A client that does not send all of its request within 10 seconds, or takes nothing
+;;; of the answer for so long, is dropped; a second argument is another number of seconds.
+;;;
 ;;; No call blocks. The sockets are non-blocking: a thread that has to wait calls
 ;;; wait-for-input or wait-for-output, and then others run.
 
@@ -30,25 +33,30 @@
 (define-host (close-socket (fd int)) int (c "close"))
 (define-host (error-text (code int)) string (c "strerror(-code)"))
 
-;; Do it until it need not wait. The result may be a negative error code.
-(define (retry wait fd operation)
-  (let ((r (operation)))
-    (if (= r again) (begin (wait fd) (retry wait fd operation)) r)))
+(define patience 10)
 
+;; Do it until it need not wait, or until (wait) gives up. The result may be a
+;; negative error code; in the second case, it is `again'.
+(define (retry wait operation)
+  (let ((r (operation)))
+    (if (and (= r again) (wait)) (retry wait operation) r)))
+
+;; Was all of it written?
 (define (write-socket fd text)
   (let loop ((start 0))
-    (if (< start (string-length text))
-        (let ((n (retry wait-for-output fd (lambda () (try-write fd text start)))))
-          (if (>= n 0) (loop (+ start n)))))))
+    (or (= start (string-length text))
+        (let ((n (retry (lambda () (wait-for-output fd patience)) (lambda () (try-write fd text start)))))
+          (and (>= n 0) (loop (+ start n)))))))
 
 ;; The next request, up to the empty line that ends it, and what follows it; or #f.
 (define (read-request fd before)
-  (let ((buffer (make-string 4096 0)))
+  (let ((buffer (make-string 4096 0)) (until (+ (%clock) (* patience 1000000000))))
+    (define (wait) (wait-for-input fd (/ (- until (%clock)) 1e9)))
     (let loop ((text before))
       (let ((end (string-search text "\r\n\r\n")))
         (cond (end (cons (substring text 0 end) (substring text (+ end 4) (string-length text))))
-              ((> (string-length text) 65536) #f)
-              (else (let ((n (retry wait-for-input fd (lambda () (try-read fd buffer)))))
+              ((> (string-length text) 8192) #f)            ; too long
+              (else (let ((n (retry wait (lambda () (try-read fd buffer)))))
                       (if (> n 0) (loop (string-append text (substring buffer 0 n))) #f))))))))
 
 (define (respond status body)
@@ -65,7 +73,7 @@
 (define (serve fd)
   (let loop ((before ""))
     (let ((request (read-request fd before)))
-      (if request (begin (write-socket fd (answer (car request))) (loop (cdr request))))))
+      (if (and request (write-socket fd (answer (car request)))) (loop (cdr request)))))
   (close-socket fd))
 
 (define (check-result r) (if (< r 0) (error (error-text r)) r))
@@ -75,8 +83,10 @@
     (print "http://localhost:" (port-of server) "/")
     (flush-output)
     (let loop ()
-      (let ((fd (retry wait-for-input server (lambda () (try-accept server)))))
+      (let ((fd (retry (lambda () (wait-for-input server)) (lambda () (try-accept server)))))
         (if (>= fd 0) (spawn (lambda () (serve fd))) (sleep .01))      ; too many files open, perhaps
         (loop)))))
 
-(main (if (pair? (command-line)) (string->number (car (command-line))) 8080))
+(let ((arguments (map string->number (command-line))))
+  (if (= (length arguments) 2) (set! patience (cadr arguments)))
+  (main (if (pair? arguments) (car arguments) 8080)))

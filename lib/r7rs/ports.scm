@@ -90,11 +90,12 @@
 ;;; ---------------------------------------------------------------- Strings and bytevectors
 
 (define (r7:open-input-string t) (%make-port (open-input-string (text->utf8 t)) #t))
-(define (r7:open-output-string) (%make-port (open-output-string) #t))
+(define (%open-accumulator textual?) (%make-port (open-output-string) textual?))
+(define (r7:open-output-string) (%open-accumulator #t))
 (define (r7:get-output-string p) (utf8->text (%accumulated p #t 'get-output-string)))
 (define (r7:open-input-bytevector b)
   (%make-port (open-input-string (check-arg string? b 'open-input-bytevector)) #f))
-(define (r7:open-output-bytevector) (%make-port (open-output-string) #f))
+(define (r7:open-output-bytevector) (%open-accumulator #f))
 (define (r7:get-output-bytevector p) (%accumulated p #f 'get-output-bytevector))
 
 (define (%accumulated p textual? who)

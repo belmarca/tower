@@ -137,7 +137,7 @@
 (define (error-frames k)
   (let loop ((l (continuation-frames k)))
     (cond ((or (null? l) (%frame-from? (car l) '("src/run.scm"))) '())
-          ((%frame-from? (car l) '("lib/errors.scm" "lib/dynamic.scm" "lib/debug.scm")) (loop (cdr l)))
+          ((%frame-from? (car l) '("lib/errors.scm" "lib/dynamic.scm" "lib/debug.scm" "lib/interrupt.scm")) (loop (cdr l)))
           (else (cons (car l) (loop (cdr l)))))))
 
 (define (%frame-from? f files)

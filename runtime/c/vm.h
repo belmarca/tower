@@ -61,6 +61,7 @@ struct processor {
     struct host_call *ready;    /* among them, those that can go on; others add to this list */
     struct host_call *ready_first;      /* the same, oldest first; our own */
     unsigned turn;              /* counts threads run, to look everywhere from time to time: see own_thread */
+    int  interrupted;           /* the last thread did not stop by itself: it used all of its time */
     struct c_stack *idle_stacks;
 #ifdef CHECK_HEAP
     word untouched;             /* see CHECK_SPACE */
@@ -287,7 +288,7 @@ DECLARE(rt_after_trap);
 #define RECORD_CAS(r, i, old, new)  compare_and_swap(&RECORD_REF(r, i), old, new)
 static inline int compare_and_swap(word *place, word old, word new)
 {
-    return __atomic_compare_exchange_n(place, &old, new, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+    return __atomic_compare_exchange_n(place, &old, new, 0, __ATOMIC_SEQ_CST, __ATOMIC_ACQUIRE);
 }
 
 
@@ -343,6 +344,24 @@ struct doubles { double p, q; } rt_to_doubles(word a, word b);
 
 /* The value of any number as a double. */
 static inline double number_value(word w) { return IS_FIXNUM(w) ? (double)UNFIX(w) : flonum_value(w); }
+
+/* The words of a string, with its length in the header; its padding is always zero. */
+static inline int strings_equal(word a, word b)
+{
+    if (HEADER_OF(a) != HEADER_OF(b)) return 0;
+    for (size_t i = OBJECT_WORDS(HEADER_OF(a)) - 1; i > 0; i--)
+        if (OBJECT_FIELD(a, i) != OBJECT_FIELD(b, i)) return 0;
+    return 1;
+}
+
+/* h = h * 33 + byte, wrapped to 61 bits as a signed number, then made positive. */
+static inline word hash_bytes(const unsigned char *s, size_t n)
+{
+    word h = FIX(5381);
+    for (size_t i = 0; i < n; i++) h = h * 33 + FIX(s[i]);
+    return h & FIX(FIX_MAX);
+}
+static inline word string_hash(word s) { return hash_bytes(STRING_BYTES(s), STRING_LENGTH(s)); }
 
 /* Set the double d to the value of w, or else do what follows. */
 #define TO_DOUBLE(d, w, ...)                                              \
@@ -431,17 +450,23 @@ extern const long symbols_size;
 
 DECLARE(f_main);
 
-/* The same for code loaded into a running program: see module.c. */
+/* The same for a module: see module.c. */
 struct module {
     word *data;     long data_size;
     word *symbols;  long symbols_size;
     const struct code_info *code;  long code_size;
     segment main;
+    int *first_host_type, host_types;       /* see number_host_objects */
+    int *first_host_export, host_exports;
     struct module *next;
 };
-#define MODULE                                                            \
-    __attribute__((visibility("default"))) struct module the_module = {   \
+#define MODULE(name, ...)                                                 \
+    __attribute__((visibility("default"))) struct module name = {         \
         data, sizeof data / sizeof data[0], symbols, sizeof symbols / sizeof symbols[0] - 1, \
-        code_table, sizeof code_table / sizeof code_table[0] - 1, f_main, 0 }
+        code_table, sizeof code_table / sizeof code_table[0] - 1, f_main __VA_OPT__(,) __VA_ARGS__ }
+
+/* A program and the modules it uses, in the order in which they run. */
+#define LINKED_MODULES(...)                                               \
+    __attribute__((visibility("default"))) struct module *const linked_modules[] = { __VA_ARGS__, 0 }
 
 #endif

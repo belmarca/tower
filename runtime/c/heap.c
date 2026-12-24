@@ -448,7 +448,10 @@ void end_blocking(struct processor *P)
     wait_while_stopped();
     running++;
     set_reserve(P, RESERVE_BYTES);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&P->preempt, __ATOMIC_RELAXED)) interrupt(P);   /* the ticker came during the call */
     pthread_mutex_unlock(&heap_lock);
+    if (signals_pending()) interrupt(P);                    /* we may just have hidden the sign */
 }
 
 void let_collect(struct processor *P)
@@ -534,11 +537,16 @@ word *allocate_large(struct processor *P, size_t words)
     return BLOCK_START(b);
 }
 
-/* Called by each processor's OS thread when it starts. */
+/*
+** Called by each processor's OS thread when it starts. If there is a collection,
+** we only wait for its end: it does not know about us yet, and may be copying
+** as if it were `alone`, without atomic operations. Were we to help, there could be
+** two copies of one object.
+*/
 void start_processor(struct processor *P)
 {
     pthread_mutex_lock(&heap_lock);
-    wait_while_stopped();
+    while (stop) pthread_cond_wait(&resumed, &heap_lock);
     running++;
     set_reserve(P, RESERVE_BYTES);
     new_region(P);
