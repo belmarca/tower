@@ -40,6 +40,8 @@ for v in flonums flonums-tiny flonums-separate; do
     timeout 300 "$tmp/$v" >"$tmp/out" 2>&1 || { fail "$v" $?; tail -n 20 "$tmp/out"; }
 done
 echo "numbers: loops with flonums done"
+"$root/bin/tower" -s "$here/space.scm" -o "$tmp/space" || exit 1
+[ "$(TOWER_MEMORY=20 TOWER_CORES=1 timeout 60 "$tmp/space" 2>&1)" = "7682401271709541633 2361183241434822606848 0" ] || fail "a loop needs more and more memory"
 timeout 300 "$root/bin/tower" run "$here/numbers.scm" >"$tmp/out" 2>&1 || { fail "tower run" $?; tail -n 20 "$tmp/out"; }
 timeout 60 "$root/bin/tower" <"$here/repl.in" >"$tmp/raw" 2>&1; status=$?
 sed 's/ in [0-9]* ms$//' "$tmp/raw" >"$tmp/repl"
