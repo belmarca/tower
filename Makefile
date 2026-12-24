@@ -9,12 +9,13 @@
 
 CC      = gcc
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
-RUNTIME = heap control system
+RUNTIME = heap control system r7rs
 
-COMPILER = $(wildcard src/*.scm lib/*.scm)
+COMPILER = $(filter-out src/r7rs%, $(wildcard src/*.scm)) $(wildcard lib/*.scm)
+R7RS     = $(wildcard src/r7rs*.scm lib/r7rs/*.scm)
 HEADERS  = $(wildcard runtime/c/*.h)
 
-all: build/tower-compiler
+all: build/tower-compiler build/tower-r7rs
 
 build/tower-compiler: build/stage1.c build/runtime.a bin/tower
 	bin/tower build/stage1.c -o $@.new
@@ -24,6 +25,10 @@ build/tower-compiler: build/stage1.c build/runtime.a bin/tower
 
 build/stage1.c: build/seed $(COMPILER)
 	build/seed src/main.scm src/main.scm --library lib/ -o $@
+
+# The compiler for R7RS programs: the same with another front end (docs/R7RS.md).
+build/tower-r7rs: build/tower-compiler $(R7RS)
+	bin/tower src/r7rs-main.scm -o $@
 
 build/seed: seed/seed.c | build
 	$(CC) -std=gnu11 -O2 -Wall -Wextra $< -o $@ -lm
@@ -40,7 +45,7 @@ build:
 
 # ---- Tests: each can run alone; `make -j check` runs them together.
 
-CHECKS = check-library check-programs check-seed
+CHECKS = check-library check-programs check-seed check-r7rs
 
 check: $(CHECKS)
 
@@ -52,6 +57,9 @@ check-programs: all            # the benchmark programs give the same results as
 
 check-seed: build/seed
 	tests/seed/run.sh
+
+check-r7rs: all               # section by section of the report
+	tests/r7rs/run.sh
 
 # The compiler run by Gambit, if you have it, must also give the same bytes.
 check-gambit: all

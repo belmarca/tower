@@ -70,7 +70,8 @@
 (define runtime-procedures
   '((make-vector 2) (%make-record 2) (make-string 2) (string-copy! 5) (string=? 2) (string-hash 1)
     (string->symbol 1) (make-symbol 1) (apply 2) (call/cc 1)
-    (%read 4) (%write 4) (%open 2) (%close 1) (%exit 1) (%clock 0) (command-line 0)))
+    (%read 4) (%write 4) (%open 2) (%close 1) (%exit 1) (%clock 0) (command-line 0)
+    (%unlink 1) (%ready? 1) (%wall-clock 0) (%gc-count 0))) ; for lib/r7rs/
 
 (define primitive-table
   (let ((t (make-table)))

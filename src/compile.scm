@@ -54,24 +54,28 @@
 ;; procedure, to be found by name at run time: for programs that use `eval-core`.
 (define (exports-library? items) (member '(call (global export-library)) items))
 
+(define (core-library)
+  (append (expand-file (string-append library-directory "all.scm") #t)
+          (expand-file (string-append library-directory "eval.scm") #t)
+          (expand-file (string-append library-directory "wrappers.scm") #t)
+          (fixed-wrappers)))
+
+(define (names-defined items) (map cadr (filter (lambda (i) (eq? (car i) 'define)) items)))
+
 (define (compile-file path)              ; returns the IR
-  (let* ((library (append (expand-file (string-append library-directory "all.scm") #t)
-                          (expand-file (string-append library-directory "eval.scm") #t)
-                          (expand-file (string-append library-directory "wrappers.scm") #t)
-                          (fixed-wrappers)))
-         (program (expand-file path #f))
-         (export? (exports-library? program))
-         (names (map cadr (filter (lambda (i) (eq? (car i) 'define)) library)))
-         (roots (append '(%trap) (if export? names '())))
-         (items (append program (list '(call (global exit) '0)))))
-    (for-each (lambda (n) (table-set! bound-globals n #t)) names)
-    (let* ((items (optimize library items roots))
-           (procs (lower-program items)))
-      (cons 'program
-            (cons (if export?
-                      (append
-                       (map (lambda (p) (cons (car p) (car p))) (filter (lambda (p) (runtime-procedure? (car p))) runtime-procedures))
-                       (map (lambda (n) (cons n n))
-                            (filter (lambda (n) (global-procedure? (global-info n))) names)))
-                      '())
-                  (map improve procs))))))
+  (let* ((library (core-library)) (program (expand-file path #f)))
+    (compile-items library program (if (exports-library? program) (names-defined library) '()))))
+
+;; exported: names of globals to be kept and found by name at run time.
+(define (compile-items library program exported)
+  (for-each (lambda (n) (table-set! bound-globals n #t)) (names-defined library))
+  (let* ((program (append program (list '(call (global exit) '0))))
+         (items (optimize library program (cons '%trap exported)))
+         (procs (lower-program items)))
+    (cons 'program
+          (cons (if (null? exported) '()
+                    (append
+                     (map (lambda (p) (cons (car p) (car p))) (filter (lambda (p) (runtime-procedure? (car p))) runtime-procedures))
+                     (map (lambda (n) (cons n n))
+                          (filter (lambda (n) (global-procedure? (global-info n))) exported))))
+                (map improve procs)))))

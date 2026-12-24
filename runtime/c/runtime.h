@@ -41,6 +41,8 @@ word *allocate_large(struct processor *P, size_t words);  /* may be called after
 void  begin_blocking(struct processor *P);
 void  end_blocking(struct processor *P);
 
+extern long gc_count;                                   /* collections so far */
+
 void  add_root(word *place);                            /* a C variable holding a value */
 
 /* Call f on every word that may hold a pointer, wherever it is. */

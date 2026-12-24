@@ -270,11 +270,12 @@
           (map (lambda (v b) (list v (expand-named (car b) (cadr b) env))) vars bindings)
           (expand-body body env x))))
 
-;; A body: definitions (possibly made by macros), then expressions.
+;; A body: definitions (possibly made by macros), then expressions. The names
+;; defined so far already shadow macros in the forms that follow.
 (define (expand-body body env x)
   (let loop ((forms body) (bindings '()))
     (check-syntax (and (pair? forms) (list? forms)) x)
-    (let ((form (expand-head (car forms) env)))
+    (let ((form (expand-head (car forms) (append bindings env))))
       (cond ((and (pair? form) (eq? (car form) 'define) (not (assq 'define env)))
              (loop (cdr forms) (cons (normalize-define form) bindings)))
             ((and (pair? form) (eq? (car form) 'begin) (not (assq 'begin env))

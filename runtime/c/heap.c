@@ -264,8 +264,11 @@ static void check_heap(const char *when)
 #define check_heap(when)  ((void)0)
 #endif
 
+long gc_count;
+
 static void collect(void)
 {
+    gc_count++;
     for (int i = 0; i < processor_count; i++) block[BLOCK_OF(processors[i]->low)].end = processors[i]->hp;
     check_heap("before");
     for (size_t b = 0; b < blocks_top; b++) block[b].old = 1, block[b].marked = 0;
