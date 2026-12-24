@@ -183,28 +183,27 @@ of 12 interleaved runs of 15 rounds each, on a machine that others used too.
 
 | | in C | low level |
 |---|--:|--:|
-| `string-hash`, 8 bytes | 11.4 | 12.0 |
-| `string-hash`, 200 bytes | 222 | 251 |
-| `string=?`, equal, 8 bytes | 10.0 | 10.4 |
-| `string=?`, equal, 200 bytes | 20.9 | 21.6 |
-| `string=?`, different, 8 bytes | 10.0 | 10.6 |
-| `string-copy!`, 8 bytes | 13.4 | 14.0 |
-| `string-copy!`, 200 bytes | 15.9 | 16.1 |
-| `string->symbol`, known, 8 bytes | 32.3 | 33.3 |
+| `string-hash`, 8 bytes | 11.0 | 10.3 |
+| `string-hash`, 200 bytes | 218 | 211 |
+| `string=?`, equal, 8 bytes | 9.6 | 9.4 |
+| `string=?`, equal, 200 bytes | 20.1 | 20.8 |
+| `string=?`, different, 8 bytes | 9.2 | 10.5 |
+| `string-copy!`, 8 bytes | 12.3 | 13.5 |
+| `string-copy!`, 200 bytes | 14.3 | 16.2 |
+| `string->symbol`, known, 8 bytes | 29.1 | 31.2 |
 
-So nearly as fast: 1 to 7% are lost, and 13% for the hash of a long string. There GCC makes the same eight instructions
-or equivalent ones, in another order; two earlier series gave -1% and 4%. The compiler, which does little but look at
-symbols and strings, is not slower: 0.68 s to translate itself, 0.76 s before.
+Between 6% faster and 15% slower. Single numbers mean less than that: in an earlier series the hash of 200 bytes was 13%
+slower instead of 3% faster, and `string-copy!` of 200 bytes 1% slower instead of 14%.
 
 The machine of `examples/vm.scm`, on the Collatz sequences up to 300000 (processor time):
 
 | | seconds |
 |---|--:|
-| `examples/vm.scm` | 2.2 |
-| the same machine as a `switch` in C, written by hand | 3.1 |
-| `bench/bytecode.scm`: a similar machine in the ordinary language, with vectors and all checks | 3.4 |
+| the machine as a `switch` in C, written by hand | 2.2 |
+| `examples/vm.scm` | 2.4 |
+| `bench/bytecode.scm`: a similar machine in the ordinary language, with vectors and all checks | 3.1 |
 
-GCC makes one jump table of each of the first two. Why the first is faster we did not find out; take it as "no slower".
+GCC makes one jump table of each of the first two.
 
 ## What is missing
 
@@ -218,8 +217,8 @@ GCC makes one jump table of each of the first two. Why the first is faster we di
 
 **What is gained.** The low level that was missing exists, in the same syntax, with one new form. Macros carry over
 completely: loops, layouts and a table-driven interpreter are ordinary macros, and their C code reads like code
-written by hand and runs like it. Programs get a way to write fast code on bytes that is not C. `string=?`,
-`string-hash` and `string-copy!` also work in the REPL as in any other place; the first two had been forgotten there.
+written by hand and runs like it. Programs get a way to write fast code on bytes
+that is not C, and the REPL and the evaluator can call the result like any procedure.
 
 **What it costs.** About 570 lines more in the compiler and library, and these concepts: a word, a type at the head of a
 procedure, and the rule that low-level code is one step. They replace 40 lines of C. As a way to save lines in the
