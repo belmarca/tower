@@ -47,6 +47,15 @@ for m in 200 300; do
     TOWER_MEMORY=$m timeout 60 bin/tower replay "$tmp/log" > "$tmp/replayed" 2>&1 || fail "memory.scm: replay"
     cmp "$tmp/recorded" "$tmp/replayed" || fail "memory.scm: another result"
 done
+# If the errors do not help, the program ends: there, and not where a replay collects.
+TOWER_MEMORY=100 timeout 60 bin/tower record -s 1 -o "$tmp/log" tests/replay/exhausted.scm > "$tmp/recorded" 2>&1
+[ $? = 70 ] && grep -q '^error 2: memory' "$tmp/recorded" && grep -q '^fatal: out of memory' "$tmp/recorded" || { fail "exhausted.scm"; cat "$tmp/recorded"; }
+for m in 100 200 1000; do
+    TOWER_MEMORY=$m timeout 60 bin/tower replay "$tmp/log" > "$tmp/replayed" 2>&1; [ $? = 70 ] || fail "exhausted.scm: status"
+    cmp "$tmp/recorded" "$tmp/replayed" || fail "exhausted.scm: another result"
+done
+printf ',back\nerrors\n,q\n' | TOWER_MEMORY=100 timeout 60 bin/tower debug --replay "$tmp/log" > "$tmp/replayed" 2>&1
+[ "$(grep -c '^fatal: out of memory\| in grow (' "$tmp/replayed")" = 3 ] || { fail "exhausted.scm: debug"; cat "$tmp/replayed"; }
 echo "replay: memory done"
 
 # Files and other programs: the replay does without them, and changes nothing.

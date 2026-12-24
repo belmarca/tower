@@ -13,6 +13,9 @@
 _Noreturn void fatal(const char *message)
 {
     fprintf(stderr, "fatal: %s\n", message);
+#ifdef REPLAY
+    replay_exit(70);                                        /* there may be other processes */
+#endif
     exit(70);
 }
 

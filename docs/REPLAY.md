@@ -221,9 +221,10 @@ does determine. The log is the sequence of these results, and nothing about thre
 follow. Each event has the time since the one before, so that a replay notices at once if it is not the
 same run; output is not kept, but a checksum of it is. Things that may happen but mostly do
 not (a file is ready, a sleeper is due) are logged only when they happen, with the number of the
-place. Two things come at an arbitrary time, and the log says at which: a control-C, and the error that there is
-too little memory. The latter is noticed by a collection, and a replay may collect at other tests; so there the collector
-has no say, and `TOWER_MEMORY` may be larger than it was.
+place. Three things come at an arbitrary time, and the log says at which: a control-C, the error that there is
+too little memory, and the end of a program that such errors did not help. A collection notices the last two, and
+a replay may collect at other tests; so there the collector has no say, and `TOWER_MEMORY` may be larger than it was. (Only
+what takes twice the limit ends a replay by itself.)
 
 **Another seed, another run.** The lengths of the slices are pseudo-random, from 2^10 to 2^20
 tests. The seed is in the log; `-s seed` chooses it. The same seed and the same input give the same run: trying

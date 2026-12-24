@@ -482,7 +482,7 @@ static void collect(struct processor *P)
     if (space < live) space = live;
     blocks_limit = blocks_used + space;
     size_t most = most_alive(), may = may_survive();
-    if (live > most && enough >= most) fatal("out of memory (the limit is TOWER_MEMORY, in MB)");   /* after the last error */
+    if (live > most && enough >= most && MAY_END(live > most_blocks)) fatal(NO_MEMORY);     /* after the last error */
     size_t next = live > most ? most : live > may ? live + (most - live) / 2 : may;
     if (live > enough) {
         enough = next;

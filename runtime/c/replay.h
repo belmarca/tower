@@ -54,6 +54,10 @@ void  replay_soon(void);
 ** places, so the log says when the program gets to know. */
 void  replay_exhausted(void);
 
+/* The same for the end, if that did not help. A replay goes on until then with up to twice the memory. */
+int   replay_no_memory(int too_much);
+# define MAY_END(too_much)  replay_no_memory(too_much)
+
 void  replay_signal(void);                              /* called by the signal handler */
 int   replay_wait(word until);                          /* all threads wait. False: a signal came */
 
@@ -75,6 +79,7 @@ const struct code_info *find_code(word code);
 #else
 
 # define INTERRUPT(P)         interrupt(P)
+# define MAY_END(too_much)    1
 # define REPLAYED(kind, e)    (e)
 # define REPLAYED_BYTES(kind, buffer, e)  (e)
 # define REPLAYED_CHANCE(kind, happens)  (happens)

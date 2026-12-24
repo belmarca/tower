@@ -98,7 +98,7 @@ static void put_byte(int b)
         size_t used = at - record;
         if (ftruncate(record_file, record_size + CHUNK)) fatal("cannot write the log");
         record = mremap(record, record_size, record_size + CHUNK, MREMAP_MAYMOVE);
-        if (record == MAP_FAILED) fatal("cannot write the log");
+        if (record == MAP_FAILED) record = 0, fatal("cannot write the log");
         record_size += CHUNK;
         at = record + used;
     }
@@ -159,6 +159,7 @@ static const char *kind_name(int kind)
     case 'g': case 'G': case '!': return "ran a program";
     case 'S': return "was interrupted";
     case 'M': case 'm': return "had not enough memory";
+    case 'F': return "ended for lack of memory";
     default:  return "made another system call";
     }
 }
@@ -187,7 +188,7 @@ static int get_event(int kind)
 
 /* We have read an event. The next may be a control-C, that came at any time, or the end of
 ** the memory: we have to be there. */
-static int at_any_time(void) { return *at == 'S' || *at == 'M'; }
+static int at_any_time(void) { return *at == 'S' || *at == 'M' || *at == 'F'; }
 void replay_end(void) { if (mode == PLAY && at_any_time()) arm(); }
 
 sword replay_put(int kind, sword value)
@@ -756,6 +757,12 @@ void replay_exhausted(void)
     replay_soon();
 }
 
+int replay_no_memory(int too_much)
+{
+    if (mode == RECORD) put_event('F');
+    return mode == RECORD || mode == OFF || too_much;
+}
+
 int replay_event(int returning)
 {
     int todo = REPLAY_GO_ON;
@@ -764,7 +771,8 @@ int replay_event(int returning)
     t = now();
     if (mode == FLUSHING) { vm.fuel = armed; return todo; }
     if (mode == PLAY) {
-        if (*at && time_of_next() < t) other_run("goes on");
+        int over = *at == 'F' && time_of_next() <= t;       /* it ended after this test, or the one before */
+        if (*at && time_of_next() < t && !over) other_run("goes on");
         if (looking(t) && t < request.stop && look_at(returning, t)) return stop_here();
         if (t >= request.stop) {
             if (searching()) finish_search();
@@ -774,6 +782,13 @@ int replay_event(int returning)
             make_checkpoint(t);                         /* maybe we are now another copy, with another request */
             if (t >= request.stop) return stop_here();
             if (looking(t) && look_at(returning, t)) return stop_here();
+        }
+        if (over) {
+            if (searching()) finish_search();
+            if (!shared) fatal(NO_MEMORY);
+            fprintf(stderr, "fatal: %s\n", NO_MEMORY);
+            ended = 1;
+            return stop_here();
         }
         if (*at == 'S' && time_of_next() == t) {
             get_event('S');

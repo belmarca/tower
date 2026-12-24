@@ -123,6 +123,7 @@ void  print_statistics(void);                           /* about the collector; 
 
 word  intern(const char *bytes, size_t length, struct processor *P);     /* may allocate, within the reserve or in malloc memory */
 _Noreturn void fatal(const char *message);
+#define NO_MEMORY  "out of memory (the limit is TOWER_MEMORY, in MB)"
 
 /* Low-level procedures of the library, in every program: see lib/low.scm. */
 word  p_hash_bytes(word bytes, word n);
