@@ -20,6 +20,12 @@ for name in backtrace names deadlock; do
     timeout 120 "$tmp/program" > "$tmp/$name" 2>&1
     check $name
 done
+# Too much memory, in a program and in the REPL. (How deep it was does not matter.)
+bin/tower tests/debug/memory.scm -o "$tmp/program" || exit 1
+TOWER_MEMORY=400 timeout 120 "$tmp/program" 2>&1 | sed -E 's/n = -?[0-9.]+/n = N/' > "$tmp/memory"
+check memory
+TOWER_MEMORY=400 timeout 120 build/tower-compiler --repl < tests/debug/memory.in 2>&1 | sed -E 's/n = -?[0-9.]+/n = N/' > "$tmp/memory-repl"
+check memory-repl
 # also when run without making an executable; it is known by a path, here
 timeout 120 bin/tower run tests/debug/run.scm one "two words" > "$tmp/run" 2>&1; echo "status $?" >> "$tmp/run"
 check run
