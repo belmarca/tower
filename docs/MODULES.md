@@ -113,12 +113,13 @@ that links a module to a running system.
 ## When is a module compiled again?
 
 The first line of an interface says what the module was made from: the version of the compiler (a hash of the compiler,
-library and runtime, made by `make`), the C compiler and its options, a hash of each source file and of each C header (those
-of the system excepted), and a hash of the interface of each module it uses. If one of them is not what it was, it is compiled
-again. Times do not matter. The line also has a hash of the object, and is written last: an object and an interface that two
-compilers have left there at the same time are not taken for a pair. The records of main programs are of the same kind.
+library and runtime, made by `make`), the C compiler and its options, a hash of each source file, of each file it takes in with
+`include-string` and of each C header (those of the system excepted), and a hash of the interface of each module it uses. If one
+of them is not what it was, it is compiled again. Times do not matter. The line also has a hash of the object, and is written last:
+an object and an interface that two compilers have left there at the same time are not taken for a pair. The records of main
+programs are of the same kind.
 
-Comments and blanks may change, as long as everything stays on its line. For this there is a second hash of each source, of the
+Comments and blanks may change, as long as everything stays on its line. For this there is a second hash of each file with Scheme, of the
 data that the reader makes of it and their lines; it is needed only if the first one differs. (With `TOWER_CACHE`, whose
 file names depend on the text, a new comment does cost a compilation.)
 
@@ -133,7 +134,7 @@ same state. Paths are relative to the module, so the same sources give the same 
 
 Nothing is special. Descriptions of procedures and frames are found by code address, in the program or in one of its
 modules. Procedures have their short names and positions like `shapes.scm:5`, relative to the directory of the
-module. Separately compiled modules also contain the source of procedures, and for the profiler the line of each call. Traces,
+module. Separately compiled modules and main programs also contain the source of procedures, which `describe` shows, and for the profiler the line of each call. Traces,
 breakpoints and profiles: [DEBUGGING.md](DEBUGGING.md).
 
 ## In the REPL

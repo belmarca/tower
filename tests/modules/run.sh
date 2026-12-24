@@ -28,7 +28,7 @@ rm -rf "$tmp"/*/.tower
 
 for d in all trace host exact borrowed; do
     cd "$tmp/$d"
-    "$tower" main.scm -o whole >"$tmp/out" 2>&1 && ./whole one "two words" >"$tmp/out" 2>&1; echo "status $?" >>"$tmp/out"
+    "$tower" --whole main.scm -o whole >"$tmp/out" 2>&1 && ./whole one "two words" >"$tmp/out" 2>&1; echo "status $?" >>"$tmp/out"
     check $d
     "$tower" run main.scm one "two words" >run.out 2>&1; echo "status $?" >>run.out
     cmp run.out "$tmp/out" || fail "tower run, $d"
@@ -66,10 +66,12 @@ echo "modules: reproducible"
 # ---- What is compiled again
 
 mkdir "$tmp/again" && cd "$tmp/again"
-echo '(use "b.scm") (use "c.scm") (print (b 1) " " (c 1) " " (big 1))' >main.scm
+echo '(use "b.scm") (use "c.scm") (use "t.scm") (print (b 1) " " (c 1) " " (big 1) " " (text))' >main.scm
 echo '(export a big) (include "part.scm") (define (a x) (+ x 1))' >a.scm
 echo '(define (big x) (if (> x 100) (big (- x 1)) (list x x)))' >part.scm
 echo '(use "a.scm") (export b) (define (b x) (a (a x)))' >b.scm
+mkdir texts; echo one >texts/t.txt
+echo '(export text) (define (text) (string-trim (include-string "texts/t.txt")))' >t.scm
 echo '(use "a.scm") (export c big) (define (c x) (list (big x)))' >c.scm
 compiled() {   # what; runs main.scm and shows what has been compiled
     touch "$tmp/before"; sleep 0.02
@@ -85,6 +87,8 @@ compiled() {   # what; runs main.scm and shows what has been compiled
     echo '(define (big x) (if (> x 100) (big (- x 1)) (list x 2)))' >part.scm;  compiled "a larger procedure, in an included file"
     sed -i 's/(+ x 1)/(+ x 10)/' a.scm;                                    compiled "a small procedure"
     sed -i 's/(a (a x))/(a x)/' b.scm;                                     compiled "b"
+    echo "one ; more" >texts/t.txt;                                        compiled "an included text, after a semicolon"
+    echo two >texts/t.txt;                                                 compiled "an included text"
     CFLAGS=-DNOTHING compiled "other options"
     compiled "the first options"
     rm .tower/c.o;                                                         compiled "a file has disappeared"
@@ -244,6 +248,16 @@ M
 } >"$tmp/out"
 check mistakes
 
+# A circle is reported at its (use ...), also if a module still has an interface from before
+mkdir "$tmp/circle" && cd "$tmp/circle"
+echo '(export a) (define (a) 1)' >a.scm; echo '(use "a.scm") (export b) (define (b) (a))' >b.scm
+echo '(use "a.scm") (use "b.scm") (print (b))' >main.scm
+"$tower" run main.scm >"$tmp/out" 2>&1
+echo '(use "b.scm") (export a) (define (a) 1)' >a.scm
+"$tower" run main.scm 2>&1 | head -1 >>"$tmp/out"
+printf '1\nerror: b.scm:1: modules use each other: a.scm b.scm a.scm (use "a.scm")\n' | diff - "$tmp/out" || fail "a circle with an old interface"
+cd "$tmp/mistakes"
+
 # What only warns: numbers of arguments, checked with the interface
 echo '(export f) (define (f x) (if (> x 0) (f (- x 1)) x))' >m.scm; echo '(use "m.scm") (define (g) (f 1 2))' >main.scm
 for how in 'run main.scm' '-c main.scm' '-s main.scm -o x'; do
@@ -257,14 +271,14 @@ echo '(export f)
 
 # ---- Where the files go
 
-mkdir "$tmp/fixed" "$tmp/cache" && cp "$tmp/again"/*.scm "$tmp/fixed" && chmod a-w "$tmp/fixed" && cd "$tmp/fixed"
+mkdir "$tmp/fixed" "$tmp/cache" && cp -r "$tmp/again"/*.scm "$tmp/again/texts" "$tmp/fixed" && chmod a-w "$tmp/fixed" && cd "$tmp/fixed"
 if [ "$(id -u)" != 0 ]; then
     "$tower" run main.scm >"$tmp/out" 2>&1 && fail "writes to a directory that cannot be written"
     grep -q 'cannot write.*TOWER_CACHE' "$tmp/out" || { fail "no advice about TOWER_CACHE"; cat "$tmp/out"; }
 fi
 export TOWER_CACHE="$tmp/cache/new directory"
 "$tower" run main.scm >"$tmp/out" 2>&1; "$tower" -s main.scm -o "$tmp/cached" && "$tmp/cached" | cmp - "$tmp/out" || fail "TOWER_CACHE"
-[ "$(ls "$TOWER_CACHE"/*.interface | wc -l)" = 3 ] || { fail "files in TOWER_CACHE"; ls "$TOWER_CACHE"; }
+[ "$(ls "$TOWER_CACHE"/*.interface | wc -l)" = 4 ] || { fail "files in TOWER_CACHE"; ls "$TOWER_CACHE"; }
 unset TOWER_CACHE
 echo "modules: TOWER_CACHE ok"
 
@@ -287,6 +301,10 @@ for i in 1 2 3 4 5; do
 done
 ls .tower | grep new && fail "directories left behind"
 echo "modules: several compilers at the same time ok"
+
+# ---- Random programs of several modules, changed step by step (see projects.py, which can do much more)
+
+"$here/projects.py" --tree "$root" --build "$tmp/projects" --quick --no-reduce --jobs 3 --first 100 --count 3 --steps 6 || fail "random programs of several modules"
 
 [ $failed = 0 ] && echo "modules: all tests passed"
 exit $failed

@@ -138,6 +138,9 @@ On a busy machine, times of small differences say little, and ratios to C cannot
 quiet one. `tools/count-instructions 4 6 PROGRAM...` prints how many more instructions each program executes for argument
 6 than for 4. It goes step by step, so only small problems are possible.
 
+For larger ones, and for the compiler itself, there is `tools/count-blocks PROGRAM.scm ARGUMENT ...`: it compiles the program
+so that it counts its instructions, those of libc excepted, and prints them on stderr. The top of the file says how.
+
 ## Adding a program
 
 Write `NAME.scm` and `NAME.c`, and add a line with a small size for `--check` to

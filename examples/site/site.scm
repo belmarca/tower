@@ -5,11 +5,12 @@
 ;;;
 ;;; Each .md file becomes a page, with a menu of all pages; other files are copied. Links
 ;;; between pages are checked, and those to nowhere reported: then the exit status is 1.
-;;; -p: the page around the text, instead of page.scm. {{title}} {{site}} {{menu}} {{content}} are replaced.
+;;; -p: the page around the text, instead of page.html. {{title}} {{site}} {{menu}} {{content}} are replaced.
 ;;; -w: go on, and make the site again when a file changes.
 
 (use "pages.scm")
-(use "page.scm")
+
+(define standard-page (include-string "page.html"))
 
 (define (usage) (write-string "usage: site [-t TITLE] [-p PAGE.html] [-w] SOURCE TARGET\n" stderr) (exit 64))
 

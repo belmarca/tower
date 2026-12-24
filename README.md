@@ -12,7 +12,7 @@ readable C, built from nothing but a C compiler.
 
 New here? Take the [tour](docs/TUTORIAL.md), twenty minutes.
 
-The build takes some 200 seconds of processor time, all but 10 of them in gcc. It starts as many C
+The build takes some 330 seconds of processor time, nearly all of them in gcc. It starts as many C
 compilers at once as there are cores, whatever `-j` says; `JOBS=4 make` limits it. The tests take
 much longer, about 35 minutes of processor time.
 
@@ -83,7 +83,7 @@ much longer, about 35 minutes of processor time.
 | `lib/`       | the library, in the language itself |
 | `runtime/c/` | memory, continuations, threads, system calls |
 | `tests/`     | tests and fuzzers for each part |
-| `examples/`  | programs that use C libraries: sorting, compression, a web server; `site`: Markdown to web pages, four modules; a virtual machine from one table; `languages`: interpreters that disappear |
+| `examples/`  | programs that use C libraries: sorting, compression, a web server; `site`: Markdown to web pages, three modules; a virtual machine from one table; `languages`: interpreters that disappear |
 | `bench/`     | programs in this language and in C |
 | `docs/`      | see below |
 

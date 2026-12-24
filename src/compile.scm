@@ -18,6 +18,10 @@
   (and (member (file-name-of path) '("all.scm" "eval.scm" "exact.scm"))
        (string-suffix? "lib/" (directory-of path))))
 
+;; The file that the one we are reading calls so.
+(define (included-path file)
+  (if (char=? (string-ref file 0) #\/) file (string-append (directory-of path-being-read) file)))
+
 ;; What positions call a file: those of the library, wherever it is, lib/name.scm. The R7RS
 ;; library is a part of the program when we compile the compiler for R7RS.
 (define (source-name path library?)
@@ -29,7 +33,7 @@
 (define (expand-file path library?)
   (let* ((text (read-file path)) (language (if library? #f (language-of text)))
          (items (if language (expand-language path text language) (expand-text path text library?))))
-    (if (not library?) (note-source! path text))
+    (if (not library?) (note-source! path text (not language)))
     items))
 
 ;; A first line "#lang name" says that the rest is a program in another language, which
@@ -45,18 +49,20 @@
                                   #f))
          (form (list (string->symbol (file-name-of language))
                      (substring text (+ 6 (string-length language)) (string-length text))))
-         (previous source-file))
+         (previous source-file) (previous-path path-being-read))
     (set! source-file path)
+    (set! path-being-read path)
     (set! source-lines (list (cons form 1)))
     (let ((program (expand-top form #f #f)))
       (set! source-file previous)
+      (set! path-being-read previous-path)
       (append definition program))))
 
 (define (expand-text path text library?)
   (let ((port (%make-input path #f text (string-length text)))
-        (directory (directory-of path)) (previous source-file) (previous-path path-being-read))
+        (previous source-file) (previous-path path-being-read))
     (define (include file library?)
-      (let ((full (if (char=? (string-ref file 0) #\/) file (string-append directory file))))
+      (let ((full (included-path file)))
         (if (and (not library?) (library-file? full)) '()
             (expand-file full library?))))
     (let loop ((items '()))

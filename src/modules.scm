@@ -78,8 +78,9 @@
           (else (string-append (string-append* (map (lambda (d) "../") (cdr from))) (string-join to "/"))))))
 
 (define main-directory #f)               ; if the sources of the main program are wanted too: see `cached-program'
-(define (note-source! path text)
-  (define (note! name) (set! sources (cons (list name (content-hash text) (data-hash text)) sources)))
+;; scheme?: or is it just a text, in which nothing is a comment?
+(define (note-source! path text scheme?)
+  (define (note! name) (set! sources (cons (list name (content-hash text) (and scheme? (data-hash text))) sources)))
   (cond (this-unit (note! (path-in-module path)))
         (main-directory (note! (relative-path main-directory path)))))
 
