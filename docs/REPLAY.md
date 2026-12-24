@@ -312,7 +312,7 @@ is recorded, then replayed 20 times: same output, same time of each event. A dea
 looking at each test must not change the run. A program with a race gives good and
 bad results with different seeds, and the same one for the same log. A loop without end is interrupted and looked at.
 `tests/replay/back.in` is a session with the debugger. Interruptions, a limited wait
-for input, errors for too little memory and a program with a module are replayed, too. All of it takes 32 s of CPU time.
+for input, errors for too little memory and a program with a module are replayed, too. All of it takes 46 s of CPU time (a minute on a busy machine).
 
 The same tests pass with blocks of 32 KB, which means collections all the time, and `CHECK_HEAP`; the debugger's answers are the same.
 They also pass with the address and undefined behaviour sanitizers in the runtime (not in the generated code), without a report.
