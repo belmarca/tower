@@ -71,8 +71,7 @@
 (for-each (lambda (i) (channel-send! gate i)) (iota 100))
 (check (fold-left + 0 (map thread-join waiting)) 4950)
 
-;; The same, waiting for pipes: the thread that finds out which are ready is not
-;; a processor, and may do so during a collection.
+;; The same, waiting for pipes: often another processor finds out which are ready.
 (define-host (write-later (fd int) (from bytes)) int blocking (c "usleep(500); return write(fd, from, from_length);"))
 (define (read-in-callback i)
   (let* ((p (make-pipe)) (text (number->string i)) (b (make-string 100 0)) (n 0))
