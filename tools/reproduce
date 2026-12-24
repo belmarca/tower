@@ -5,7 +5,7 @@
 #
 # 1. The seed, built by each C compiler, without optimization and with, runs the
 #    compiler on itself. If a C compiler had a bug, or a backdoor, that changes
-#    ours, two of them would have to have the same one. If Gambit is there, it does
+#    ours, all of them would have to have the same one. If Gambit is there, it does
 #    the same: a second route that shares no line of C with the first.
 # 2. The whole bootstrap is repeated from the sources alone in two directories with
 #    names of different length, with other file dates, another language, time zone and

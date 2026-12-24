@@ -75,7 +75,7 @@
 (define tower-libraries
   '(((tower threads)
      channel-close! channel-for-each channel-receive! channel-send! channel? current-thread future mutex-lock!
-     mutex-unlock! mutex? new-channel new-mutex new-waiting-room notify-all! notify-one! parallel parallel-map
+     mutex-owner mutex-unlock! mutex? new-channel new-mutex new-waiting-room notify-all! notify-one! parallel parallel-map
      select sleep spawn thread-interrupt! thread-join thread-name thread-raise! thread-yield thread? touch wait-in!
      with-mutex)))
 (define (built-in-libraries) (append r7rs-libraries tower-libraries))
@@ -86,7 +86,8 @@
     list-ref list-tail list? map memq not null? pair? procedure? reverse set-car! set-cdr! symbol? vector
     vector-length vector-ref vector-set! vector?
     ;; of (tower threads)
-    channel-close! channel-for-each channel-receive! channel-send! channel? current-thread mutex-lock! mutex-unlock!
+    channel-close! channel-for-each channel-receive! channel-send! channel? current-thread mutex-lock! mutex-owner
+    mutex-unlock!
     mutex? new-channel new-mutex new-waiting-room notify-all! notify-one! thread-interrupt! thread-name
     thread-raise! thread-yield thread?))
 

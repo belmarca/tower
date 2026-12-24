@@ -63,8 +63,9 @@ error: no: 1
   0 in %main' '(import (scheme base) (tower threads))
 (thread-join (spawn (lambda () (error "no:" 1))))'
 ending 70 'error: deadlock: all threads are waiting for each other
-  0 in r7:thread-join
-  1 in %main' '(import (scheme base) (tower threads))
+  0 in %wait-for-end
+  1 in r7:thread-join
+  2 in %main' '(import (scheme base) (tower threads))
 (thread-join (spawn (lambda () (channel-receive! (new-channel)))))'
 ending 65 'error: e.scm:2: bad syntax: ((receive x))' '(import (scheme base) (tower threads))
 (select ((receive x)))'

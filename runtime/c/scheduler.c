@@ -428,10 +428,14 @@ static int watch(void)
     return ready;
 }
 
-/* The next thread to run on P, or 0 if all are waiting for each other. Our stack must be empty: we may have to wait,
-** and there may be collections meanwhile. */
+/* Why did next_thread return 0? Another processor may serve the signals before we do, so we cannot find out later. */
+static _Thread_local int is_deadlock;
+
+/* The next thread to run on P, or 0 if there are signals, or if all are waiting for each other. Our stack must be
+** empty: we may have to wait, and there may be collections meanwhile. */
 static word next_thread(struct processor *P)
 {
+    is_deadlock = 0;
     for (;;) {
         /* If all are busy, somebody has to ask for files, too. */
         if (P->interrupted && !__atomic_load_n(&watching, __ATOMIC_RELAXED)) poll_now();
@@ -464,7 +468,7 @@ static word next_thread(struct processor *P)
         __atomic_store_n(&idle, idle - 1, __ATOMIC_RELAXED);
         pthread_mutex_unlock(&idle_lock);
         end_blocking(P);
-        if (deadlock) return 0;
+        if (deadlock) { is_deadlock = 1; return 0; }
         if (ready) poll_wake(ready);
     }
 }
@@ -579,7 +583,7 @@ SEGMENT(rt_schedule)
     sp = vm.high;
     if (!thread) {
         FRAME(0, rt_schedule_again);
-        if (signals_pending()) FORWARD(rt_serve_signals);
+        if (!is_deadlock) FORWARD(rt_serve_signals);
         TRAP(FALSE, intern("deadlock", 8, &vm), FALSE, FALSE);
     }
     word resume = THREAD_RESUME(thread);
@@ -627,6 +631,8 @@ SEGMENT(rt_stay)                                        /* f returned: we go on 
 {
     THREAD_RESUME(vm.thread) = FALSE;
     vm.leaving = 0;
+    /* A space test may have failed meanwhile for the sake of an interruption, in vain. */
+    if (IS_CLOSURE(__atomic_load_n(&THREAD_PENDING(vm.thread), __ATOMIC_SEQ_CST)) || signals_pending()) interrupt(&vm);
     POP_FRAME(0);
     RETURN(a1);
 }
