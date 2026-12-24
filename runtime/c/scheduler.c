@@ -365,6 +365,7 @@ SEGMENT(rt_schedule)
     sp = vm.high;
     vm.thread = thread;
     word resume = THREAD_RESUME(thread);
+    if (resume == FALSE) fatal("a thread was made ready while it was running");
     THREAD_RESUME(thread) = FALSE;                      /* do not keep an old stack alive */
     if (IS_CLOSURE(resume)) {
         FRAME(0, rt_schedule_again);

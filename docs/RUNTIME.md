@@ -87,6 +87,13 @@ computes the new state, then compare-and-swaps. Since a thread is saved *before*
 adds itself to a list of waiting threads, there is no window in which a wake-up can
 be lost.
 
+`select` waits in several channels at once. What it leaves in their queues are
+*offers*, sharing one *choice*, which is claimed by compare-and-swap: by whoever
+accepts an offer first, by the timer, or by the thread itself, if it finds while
+making its offers that something is possible after all; then it starts over. This
+way nobody ever needs to claim two choices at once, which is where such designs get
+complicated.
+
 One subtlety, which the tests found: once a thread has made itself visible to
 others, another processor may be running it while the first is still on its way to
 do something else. The first must not be interrupted then, or it would queue the

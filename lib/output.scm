@@ -168,7 +168,8 @@
              (%put-string "..." port)
              (%print-vector x port slashify? (- depth 1) length)))
         ((record? x) (%print-record x port depth length))
-        ((procedure? x) (%put-string "#<procedure>" port))
+        ((procedure? x)
+         (%put-string (if (< depth 1000000) (procedure->string x) "#<procedure>") port))
         ((void? x) (%put-string "#<void>" port))
         ((eof-object? x) (%put-string "#<eof>" port))
         (else (%put-string "#<unknown>" port))))
@@ -226,7 +227,7 @@
 
 ;; #<point x: 1 y: 2>. Records cannot be read back, and in practice are often
 ;; part of cycles: so limits always apply below a record.
-(define (%print-record r port depth length)
+(define (%print-whole-record r port depth length)
   (let ((type (%record-ref r 0)) (depth (min depth 3)) (length (min length 12)))
     (cond ((<= depth 0) (%put-string "#<...>" port))
           ((%type-descriptor? type)
@@ -245,6 +246,27 @@
            (%put-string (symbol-name (%record-ref r 1)) port)
            (%put-byte 62 port))
           (else (%put-string "#<record>" port)))))
+
+;; With a limit, output is for a person who wants to know which one it is: things
+;; that have a name are shown by name.
+(define (%print-record x port depth length)
+  (let ((name (if (< depth 1000000) (%record-name x) #f)))
+    (if name
+        (begin (%put-string "#<" port)
+               (%print (%record-ref (%record-ref x 0) 1) port #f depth length)
+               (%put-byte 32 port)
+               (%print name port #f depth length)
+               (%put-byte 62 port))
+        (%print-whole-record x port depth length))))
+(define (%record-name x)
+  (let ((type (%record-ref x 0)))
+    (if (%type-descriptor? type)
+        (let loop ((l (%record-ref type 2)) (i 1))
+          (cond ((not (pair? l)) #f)
+                ((eq? (car l) 'name)
+                 (let ((name (%record-ref x i))) (if (or (symbol? name) (string? name)) name #f)))
+                (else (loop (cdr l) (+ i 1)))))
+        #f)))
 
 ;; Made by define-record: a record of type #f.
 (define (%type-descriptor? x) (and (record? x) (eq? (%record-ref x 0) #f)))

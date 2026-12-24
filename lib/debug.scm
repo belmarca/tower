@@ -28,6 +28,11 @@
 (define (procedure-position f) (%part f 3))
 (define (procedure-source f) (%part f 4))
 
+(define (procedure->string f)           ; for example "#<procedure fib math.scm:12>"
+  (let ((name (procedure-name f)) (position (procedure-position f)))
+    (string-append "#<procedure" (if name (string-append " " (symbol->string name)) "")
+                   (if position (string-append " " position) "") ">")))
+
 ;; The variables f has captured, with their values: ((name . value) ...)
 (define (procedure-captured f)
   (let* ((parts (%closure-parts f)) (info (vector-ref parts 0)) (e (%evaluated-part parts)))
@@ -56,6 +61,10 @@
 
 ;; The frames of a continuation made by call/cc, innermost first.
 (define (continuation-frames k)
+  (let ((parts (%closure-parts k)))
+    (if (eq? (vector-ref parts 0) 'continuation) (%frames-of (vector-ref parts 1)) '())))
+
+(define (%frames-of k)                  ; k: the object with the stack
   (define (frames k i previous)         ; previous: environment of the last interpreted frame
     (let ((f (%stack-frame k i)))
       (cond ((not f) '())
@@ -74,8 +83,7 @@
                                  (if (null? names) '()
                                      (cons (cons (car names) (vector-ref f i)) (loop (cdr names) (+ i 1))))))
                    (frames k (vector-ref f 2) #f))))))
-  (let ((parts (%closure-parts k)))
-    (if (eq? (vector-ref parts 0) 'continuation) (frames (vector-ref parts 1) 0 #f) '())))
+  (frames k 0 #f))
 
 (define (%interpreter? info)
   (let ((position (vector-ref info 3))) (if position (string-prefix? "lib/eval.scm" position) #f)))

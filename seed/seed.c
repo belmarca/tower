@@ -865,6 +865,7 @@ enum { INLINE, FOLDS, CHAINS, SPREAD, CONTROL };
     P(RECORD_SET, "%record-set!", 3, INLINE)                                  \
     P(VOID, "void", 0, INLINE)            P(EOF, "eof-object", 0, INLINE)     \
     P(MAKE_VECTOR, "make-vector", 2, INLINE)                                  \
+    P(CLOSURE_PARTS, "%closure-parts", 1, INLINE)                             \
     P(MAKE_STRING, "make-string", 2, INLINE)                                  \
     P(STRING_COPY, "string-copy!", 5, INLINE)                                 \
     P(STRING_EQUAL, "string=?", 2, INLINE)                                    \
@@ -2002,6 +2003,11 @@ static word run(word f, word args)
         RESERVE(1 + n);
         acc = object(op == OP_VECTOR ? KIND_VECTOR : KIND_RECORD, n);
         memcpy(&OBJECT_FIELD(acc, 1), fp, n * sizeof(word));
+        NEXT;
+    case OP_CLOSURE_PARTS:                          /* we know nothing about it */
+        RESERVE(2);
+        acc = object(KIND_VECTOR, 1);
+        VECTOR_REF(acc, 0) = FALSE;
         NEXT;
     case OP_MAKE_VECTOR:
         a = *--sp;

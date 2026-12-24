@@ -1,0 +1,66 @@
+# Adding a target
+
+C is the only target today. This describes what another one would need, to keep the
+design honest: when a change makes a line here false, that is a cost to weigh.
+
+## What is shared
+
+Everything up to the IR ([IR.md](IR.md)) knows nothing about C: `expand`, `optimize`,
+`lower`, `improve`, and the checker `ir-check`, which runs on every compilation. So do
+the library (`lib/`), the evaluator and the REPL. Two more passes can be used or
+not: `live.scm` (which variables does each call have to save?) and `image.scm`
+(static data as an array of words; for targets with memory).
+
+## What a target provides
+
+**1. A code generator**, `src/backend-X.scm`: a procedure `(generate-X program port)`,
+where `program` is what `compile-file` returns. It walks each procedure body, which
+is made of eight kinds of tail expressions, a dozen simple operations, and the
+primitives of `src/prims.scm`. `main.scm` chooses the generator.
+
+**2. A runtime**, `runtime/X/`, with:
+
+| | in C |
+|---|---|
+| the procedures in the table `runtime-procedures` (`src/prims.scm`): strings, files, `apply`, `call/cc`... | `system.c`, `control.c` |
+| the operations on threads: `%suspend`, `%schedule`, `%ready!`, `%yield`, `%sleep-until` | `scheduler.c` |
+| memory | `heap.c` |
+| `%closure-parts` and `%stack-frame`, for debuggers. A minimal version answers "unknown" | `inspect.c` |
+
+The contract for primitives, in particular what each does with wrong arguments (call
+`%trap`), is in [LANGUAGE.md](LANGUAGE.md). The tests in `tests/lib` check it.
+
+**3. A driver**: `bin/tower` knows how to turn the output into something that runs.
+
+## What to think about first
+
+*Tail calls and continuations.* All calls in the IR are explicit, and `live.scm`
+gives the variables to be saved around each. A target with its own stack (JavaScript,
+for example) can either use it, and capture continuations by unwinding, or do as the C
+target does: keep frames in an array, return to a loop for each call. The first is
+fast for calls, the second for `call/cc` and threads. Loops and local join points are
+not calls at all in the IR, so the second costs less than it seems.
+
+*Numbers.* Fixnums have 61 bits and overflow is an error; flonums are another type. A
+target with only doubles needs another representation for one of the two.
+The optimizer computes with constants only when they and the result are small, so it
+does not depend on the limits of the system it runs on.
+
+*Threads.* A target without shared memory runs all green threads on one processor. The
+library does not know the difference: `%record-cas!` is then an ordinary test and
+assignment.
+
+*Host code.* A program can contain code for its host, tagged with the name of the
+target. The signature is the same for all; see the host interface in ROADMAP.md.
+
+## A path that works
+
+This is the order in which the C target was made; each step can be tested alone.
+
+1. Constants, `let`, `if`, arithmetic, `return`; one procedure.
+2. Calls, closures, `join` and `loop`. Now `bench/fib.scm` and `ack.scm` run.
+3. Data and `%trap`. `tests/lib/run.sh "command"` takes the command that runs a
+   program: start with `test-base`.
+4. Files and strings: the compiler can compile itself for the new target.
+   `make check-gambit` shows how to compare: it must produce the same bytes.
+5. `call/cc`, then threads: `tests/threads/stress.scm`.
