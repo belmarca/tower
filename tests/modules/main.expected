@@ -10,5 +10,13 @@ error: car: bad argument: 1
   0 in f (../error.scm:1)
   1 in f (../error.scm:1)
   2 in %main
+
+one
+
+ one
+
+two
+3
+two
 warning.scm:1: warning: unbound variable: nosuch
 1
