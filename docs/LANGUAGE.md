@@ -1,0 +1,138 @@
+# The language
+
+A small, strict, dynamically typed Lisp. Scheme-like, with a few deliberate
+simplifications. This document is the contract between the C seed interpreter,
+the compiler, the evaluator and the libraries.
+
+## Syntax
+
+Scheme data syntax: lists, dotted pairs, `#(vectors)`, `"strings"` (escapes
+`\n \t \r \\ \" \0 \xHH;`), characters (`#\a #\space #\newline #\tab #\return
+#\nul #\xHH`), `#t #f`, integers, `#x` hex integers, decimal flonums (`1.5
+-.5 1e10 +inf.0 -inf.0 +nan.0`), quote/quasiquote/unquote/unquote-splicing
+shorthands. Comments: `;`, `#;datum`, nested `#| |#`. `[ ]` are the same as
+`( )`. Symbols are case sensitive and end at whitespace or one of `()[]";'`.
+`|...|` symbols are not supported.
+
+## Data
+
+| type | notes |
+|------|-------|
+| fixnum | 61-bit signed. Overflow is an **error**, never a wrong answer. No bignums. |
+| flonum | IEEE double |
+| char | a code point |
+| string | a mutable sequence of **bytes** (UTF-8 by convention); also serves as byte vector |
+| symbol, pair, `()`, `#t #f`, vector, procedure, record | |
+| void, eof | `(void)`, `(eof-object)` |
+
+Only `#f` is false.
+
+## Core forms (built into every implementation)
+
+    (quote d)  (if c a [b])  (set! x e)  (lambda params body...)  (begin e...)
+    (let ((x e)...) body...)  (let name ((x e)...) body...)  (letrec ((x e)...) body...)
+    (define x e)  (define (f . params) body...)
+    (define-macro (name . params) body...)     ; top level only
+    (include "file")                           ; top level only, relative to the including file
+
+- `params` is a list, dotted list or symbol (rest arguments).
+- `(define ...)` at the start of a body behaves like `letrec*`. `letrec` is `letrec*`.
+- `(if #f #f)`, `set!` and `define` return void.
+- **Evaluation order is defined**: operator, then operands, left to right; let bindings in order.
+- Tail calls are proper. Recursion depth is limited only by memory.
+- A macro is a procedure from the unevaluated operands to a new form.
+  Unhygienic; use `(gensym)`. The result is expanded again. A local variable
+  shadows a macro or core form of the same name.
+- `begin` at top level splices, so macros can expand to several definitions.
+
+Everything else (`cond case and or when unless let* do quasiquote
+define-record while assert match`...) is a macro in `lib/macros.scm`, written
+using only the core forms above.
+
+`(define-record point x y)` defines `make-point point? point-x point-y
+set-point-x! set-point-y!`.
+
+## Primitives
+
+**Inline primitives** (level A: a compiler emits code for them; the seed
+implements them in C). All check their arguments. They may be called with
+exactly the number of arguments shown, and are also first-class values.
+
+    cons car cdr set-car! set-cdr!
+    eq? pair? null? fixnum? flonum? char? symbol? string? vector? procedure? record?
+    + - * /                      (2 args; see n-ary note) fixnum or flonum, mixed -> flonum
+    = < > <= >=                  (2 args) fixnum or flonum
+    quotient remainder           fixnums, truncating
+    bitwise-and bitwise-or bitwise-xor    (2 args) fixnums
+    shift-left shift-right       (x n), 0 <= n <= 60; left drops high bits (wraps), right is arithmetic
+    wrap+ wrap- wrap*            fixnums, result wraps modulo 2^61 (signed): for hashing
+    fixnum->flonum flonum->fixnum(truncates; error if it does not fit) flsqrt flfloor
+    flonum-high flonum-low       the top/bottom 32 bits of a double, as fixnums
+    make-flonum                  (high low) inverse
+    char->integer integer->char
+    string-length byte-ref byte-set!      (s i) (s i byte)
+    vector-length vector-ref vector-set!
+    vector                       any number of arguments
+    symbol-value set-symbol-value!   (sym) (sym v) global variable by name; reading unbound is an error
+    symbol-bound?
+    symbol-name                  -> string, do not mutate
+    symbol-hash                  -> fixnum, string-hash of the name
+    %record                      (type field ...) allocate, any number of fields
+    %record? %record-ref %record-set!   (r type) (r i) (r i v) i=0 is the type; fields start at 1; ref/set are UNCHECKED
+    void eof-object              no arguments
+
+`/` on two fixnums gives a fixnum if exact, otherwise a flonum. Division of
+fixnums by zero is an error; flonum division follows IEEE.
+
+n-ary use: `(+ a b c)`, `(- a)`, `(< a b c)`, `(bitwise-or a b c)`, etc. are
+accepted *in operator position*; the expander rewrites them to nested binary
+operations. The seed must accept them too. As first-class values `+ - * = <
+> <= >=` are variadic procedures (defined in the library as `(define (+ . xs)
+...)`-style wrappers by the compiler, natively in the seed).
+
+**Runtime procedures** (level B: in C in the seed, in the low-level dialect in
+the compiled system):
+
+    make-vector (n fill)   make-string (n byte)
+    string-copy! (dst dst-start src src-start count)    memmove semantics, bounds checked
+    string=? (a b)         string-hash (s) see below
+    string->symbol (s) copies s    make-symbol (s) uninterned
+    apply (f list)         call/cc (f)     continuation is a 1-argument procedure
+    %read  (fd string start count) -> bytes read, 0 at end, negative on error
+    %write (fd string start count) -> bytes written, negative on error
+    %open  (path mode)     mode 0 read, 1 write/create/truncate, 2 same + executable; -> fd or negative
+    %close (fd)
+    %exit (code)           immediately
+    %clock ()              nanoseconds, monotonic, fixnum
+    command-line ()        list of strings: program arguments, without the program name
+
+`string-hash`: h = 5381; for each byte b: h = (h * 33 + b) mod 2^61 (wrapped,
+signed) then finally `h bitwise-and (2^60 - 1)`.
+
+**Library** (level C: ordinary code in `lib/`): lists, strings, hash tables,
+output, reader, printer, errors...
+
+## Errors: the trap contract
+
+When a primitive fails, the implementation calls the global procedure `%trap`:
+
+    (%trap op a b)      op is a symbol, a and b the operands (#f if absent)
+
+| situation | call |
+|---|---|
+| primitive given bad arguments | `(%trap 'car 5 #f)`, `(%trap '+ 1 "x")`, `(%trap 'vector-ref v i)`, `(%trap 'vector-set! v i)` |
+| fixnum overflow | `(%trap 'overflow a b)` |
+| unbound global | `(%trap 'unbound 'name #f)` |
+| calling a non-procedure | `(%trap 'call f nargs)` |
+| wrong argument count | `(%trap 'arity f nargs)` |
+
+If `%trap` returns, its value is used as the result of the failed operation
+(the C backend is allowed not to support returning). `%trap` is defined in
+`lib/errors.scm` and gives the user-visible API:
+
+    (error message irritant ...)            signal an error
+    (with-handler handler thunk)            handler is called with a condition, at the point of the error,
+                                            stack intact; if it returns, its value replaces the failed operation
+    (try thunk handler)                     like with-handler, but handler's value is the value of `try`
+
+If `%trap` itself is not defined yet, the seed prints the error and exits with status 70.

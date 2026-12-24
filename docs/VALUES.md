@@ -1,0 +1,80 @@
+# Values and memory layout
+
+Every value is one 64-bit word. This layout is shared by the C and x86-64
+backends (the JavaScript backend uses native JS values instead).
+
+## Tags
+
+Heap objects are 8-byte aligned, so the low 3 bits are free for a tag.
+
+| low 3 bits  | meaning  | payload |
+|-------------|----------|---------|
+| `000`       | fixnum   | signed 61-bit integer, shifted left 3 |
+| `001`       | pair     | address of `[car][cdr]` (no header) |
+| `010`       | object   | address of `[header][field]...` |
+| `011` `110` `111` | flonum | an IEEE double, *in the word itself* |
+| `100`       | code     | a code address (closure entry, or return address) |
+| `101`       | constant | `()`, `#f`, characters, headers... |
+
+### Constants (`101`)
+
+| low byte | meaning |
+|----------|---------|
+| `0x05` `#f` ; `0x15` `#t` ; `0x25` `()` ; `0x35` void ; `0x45` eof ; `0x55` unbound ; `0x65` moved (GC only) | whole word |
+| `0x85` | character: `code point << 8 \| 0x85` |
+| `0x0D` | object header (never a first-class value) |
+
+### Object headers
+
+    63                          16 15       8 7        0
+    +-----------------------------+----------+----------+
+    |            count            |   kind   |   0x0D   |
+    +-----------------------------+----------+----------+
+
+`count` is the number of field words, except for strings where it is the number
+of **bytes**. Kinds are < 32, so `header >> 13` is exactly the *tagged fixnum*
+`count`: bounds checks need no untagging.
+
+| kind | object | fields |
+|------|--------|--------|
+| 1 | closure | `[code][free variable]...` |
+| 2 | vector | elements |
+| 3 | record | `[type descriptor][field]...` |
+| 4 | symbol | `[value][name string][hash fixnum]` |
+| 5 | continuation | copied stack words |
+| 6 | cell | `[value]`, for captured variables that are assigned |
+| 16 | string | raw bytes, padded to 8 (kinds >= 16 hold raw data: the GC does not look inside) |
+| 17 | flonum | one raw double (only for doubles that do not fit in a word) |
+
+### Flonums in the word ("float self-tagging")
+
+After Melancon, Serrano and Feeley, *Float Self-Tagging* (2025). The three top
+exponent bits of nearly every double in practice are `011`, `100` or `000`. We
+add 3 to those bits and rotate the word left by 4, so that they *become* the
+tag:
+
+    encode:  w = rotl(bits + (3 << 60), 4)     valid if (w & 7) is 3, 6 or 7
+    decode:  bits = rotr(w, 4) - (3 << 60)
+
+Zero, and magnitudes in 2^-255 .. 2^257, need no allocation. Everything else
+(including infinities and NaN) is boxed as kind 17. Test for the tag without
+masking: bit `(w & 31)` of `0xC8C8C8C8`.
+
+## Invariants
+
+1. **Registers, stack slots and object fields always hold tagged words.**
+   Exception: raw doubles may live in machine registers between calls, but are
+   encoded before being pushed on the stack.
+2. **An 8-aligned address *is* a fixnum** (its low bits are `000`), counting in
+   words. Low-level code, including the GC, manipulates addresses without
+   breaking rule 1: adding fixnum 1 moves one word forward.
+3. **On the stack, tag `100` always marks a return address.** The stack can be
+   cut into frames, and scanned precisely by the GC, with no stack maps.
+4. Heap and stack share one region: the heap grows up, the stack grows down.
+   One comparison detects both heap exhaustion and stack overflow, and
+   recursion depth is limited only by memory.
+
+      lo                                                         hi
+      +------------------+----------- - - ----------+------------+
+      | heap ---->    hp |          free            | sp <-- stack |
+      +------------------+----------- - - ----------+------------+
