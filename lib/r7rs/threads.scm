@@ -12,12 +12,12 @@
     (lambda ()
       (let ((outside (%dynamic)))
         (%spawn thunk name
-          (lambda (t x)
-            (%rewind! (%winds) '())
+          (lambda ()
+            (%rewind! (%winds) '())     ; an `after' that fails has been taken off already
             ;; The handlers of this thread, not those of its parent.
             (let ((handlers (%handlers)))
-              (%set-dynamic! (cons (cons 'handlers handlers) outside)))
-            (%report-failure t x)))))))
+              (%set-dynamic! (cons (cons 'handlers handlers) outside))))
+          %report-failure)))))
 
 (define (%report-failure t x)
   (let ((name (thread-name t)))
