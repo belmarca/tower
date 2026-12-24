@@ -32,7 +32,7 @@
   ok?           ; did it end normally?
   result        ; its value; or the object raised
   name
-  pending       ; what `thread-interrupt!' wants it to call; 'closed if it is too early
+  pending       ; what `thread-interrupt!' wants it to call; 'closed or 'reported if it is too early
                 ; or too late; a pair if it has to wait. Known to the runtime
   waits-for)    ; a mutex, channel, thread...: see `%wait'. Known to the runtime
 
@@ -50,12 +50,13 @@
 ;; Run (thunk) in a new thread. It inherits parameters and current ports, but
 ;; not error handlers: those belong to the stack of the parent. An error that nobody
 ;; handles ends the thread.
-(define (spawn thunk . name) (%spawn thunk name %report-thread-error))
-;; on-error: called with the thread and the error, on top of the stack that failed.
-(define (%spawn thunk name on-error)
+(define (spawn thunk . name) (%spawn thunk name (lambda () #f) %report-thread-error))
+;; For an error that nobody handles, on top of the stack that failed: first (leave), again if that raises
+;; an error itself, so it must have less to do each time; then, once, (report thread error).
+(define (%spawn thunk name leave report)
   (let* ((parent (current-thread))      ; from now on there are threads
          (t (make-thread #f #f '() #f #f (if (pair? name) (car name) #f) 'closed #f))
-         (handlers (list (lambda (c) (%fail-thread t c on-error))))
+         (handlers (list (lambda (c) (%fail-thread t c leave report))))
          (dynamic (cons (cons 'handlers handlers) (%dynamic))))
     (set-cdr! handlers handlers)        ; see %fail-thread
     (if (pair? name) (begin (%register! parent) (%register! t)))
@@ -83,14 +84,16 @@
   (%finish-thread t ok? result))
 
 ;; The outermost handler of a thread. Outside of it there is itself again, so whatever goes
-;; wrong here, or is raised by an interruption, comes back here, and not to the program.
-;; Only the first time do we call on-error.
-(define (%fail-thread t c on-error)
+;; wrong here, or is raised by an interruption, comes back here, and not to the program. The
+;; latest error counts.
+(define (%fail-thread t c leave report)
   (let ((f (thread-pending t)))
-    (cond ((eq? f 'closed) (%finish-thread t #f c))
-          ((not (%record-cas! t %thread:pending f 'closed)) (%fail-thread t c on-error))
+    (cond ((eq? f 'reported) (%finish-thread t #f c))
+          ((not (or (eq? f 'closed) (%record-cas! t %thread:pending f 'closed))) (%fail-thread t c leave report))
           (else
-           (on-error t c)
+           (leave)
+           (set-thread-pending! t 'reported)
+           (report t c)
            (if (procedure? f) (f))      ; it had arrived before
            (%finish-thread t #f c)))))
 
