@@ -1,0 +1,54 @@
+| code | instruction | stack | effect |
+|--:|---|---|---|
+| 0 | (halt) | (--) | stop, and stay here |
+| 1 | (push n) | (-- n) | push the number n |
+| 2 | (load i) | (-- x) | push variable i |
+| 3 | (store i) | (x --) | pop x into variable i |
+| 4 | (add) | (a b -- c) | c = a + b |
+| 5 | (multiply) | (a b -- c) | c = a * b |
+| 6 | (quotient) | (a b -- c) | c = a / b, truncated |
+| 7 | (remainder) | (a b -- c) | c = a - b * (a / b) |
+| 8 | (equal) | (a b -- c) | c = 1 if a = b, or else 0 |
+| 9 | (less) | (a b -- c) | c = 1 if a < b, or else 0 |
+| 10 | (jump to) | (--) | go on at address `to` |
+| 11 | (jump-if to) | (a --) | go on at address `to` if a is not 0 |
+0: push 1
+2: store 1
+4: load 0
+6: load 1
+8: less
+9: jump-if 66
+11: load 1
+13: store 2
+15: load 2
+17: push 1
+19: equal
+20: jump-if 57
+22: load 3
+24: push 1
+26: add
+27: store 3
+29: load 2
+31: push 2
+33: remainder
+34: jump-if 45
+36: load 2
+38: push 2
+40: quotient
+41: store 2
+43: jump 15
+45: load 2
+47: push 3
+49: multiply
+50: push 1
+52: add
+53: store 2
+55: jump 15
+57: load 1
+59: push 1
+61: add
+62: store 1
+64: jump 4
+66: load 3
+68: halt
+849666
