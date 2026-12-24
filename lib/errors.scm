@@ -40,7 +40,7 @@
 (define (%signal-trap op a b)
   (define (signal message . irritants) (raise (make-condition op message irritants)))
   (case op
-    ((overflow) (signal "fixnum overflow:" a b))
+    ((overflow) (if b (signal "fixnum overflow:" a b) (signal "fixnum overflow:" a)))      ; or (- a)
     ((unbound) (signal "unbound variable:" a))
     ((call) (signal "not a procedure:" a))
     ((deadlock)

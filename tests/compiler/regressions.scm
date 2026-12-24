@@ -45,6 +45,24 @@
 (define (convert-and-add x) (+ (flonum->fixnum x) x))
 (check 'convert-and-add (map convert-and-add '(1.5 3.)) '(2.5 6.))
 
+;; (- x) is neither (- 0 x) nor, in its errors, (* -1 x)
+(define (failure thunk) (try thunk (lambda (c) (cons (condition-kind c) (condition-irritants c)))))
+(define (hidden x) (vector-ref (vector x) 0))
+(define (negate x) (- x))
+(define (negate-fixnum x) (if (fixnum? x) (- x) #f))
+(define (negate-as-double x) (+ 1.5 (- x)))
+(define minus (vector-ref (vector -) 0))
+(define smallest -1152921504606846976)
+(check 'negate-zero (map (lambda (f) (/ 1. (f 0.))) (list negate minus (lambda (x) (- (* x 1.))) (lambda (x) (apply - (list x)))))
+       '(-inf.0 -inf.0 -inf.0 -inf.0))
+(check 'negate-values (list (negate 5) (negate -2.5) (minus 5) (minus -2.5) (negate-as-double 1) (negate-fixnum 7)) '(-5 2.5 -5 2.5 .5 -7))
+(check 'negate-errors
+       (map failure (list (lambda () (negate 'a)) (lambda () (minus 'a)) (lambda () (- 'a)) (lambda () (negate-as-double 'a))
+                          (lambda () (negate smallest)) (lambda () (minus smallest)) (lambda () (negate-fixnum smallest))
+                          (lambda () (* -1 (hidden 'a))) (lambda () (- 0 (hidden 'a)))))
+       (list '(- a) '(- a) '(- a) '(- a) (list 'overflow smallest) (list 'overflow smallest) (list 'overflow smallest)
+             '(* -1 a) '(- 0 a)))
+
 ;; Errors name the operation of the program, not the one with fewer checks
 (define (fill-too-far! v)
   (let loop ((i 0)) (if (<= i (vector-length v)) (begin (vector-set! v i 7) (loop (+ i 1))))))

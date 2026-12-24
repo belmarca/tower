@@ -87,7 +87,7 @@
                     (atoms (cdr s) scope))))))))
        (define (computes-doubles? s scope)
          (or (memq (car s) '(%fl+ %fl- %fl* %fl/ %fl= %fl< %fl> %fl<= %fl>=))
-             (and (memq (car s) '(+ - * / = < > <= >=)) (any (lambda (a) (flonum-value? a scope)) (cdr s)))))
+             (and (memq (car s) '(+ - * %negate / = < > <= >=)) (any (lambda (a) (flonum-value? a scope)) (cdr s)))))
 
        (define (condition c scope)
          (operation c scope)
@@ -113,12 +113,12 @@
        (define (holds x s scope)
          (cond ((not (and (var? x) (memq x flonums))))
                ((flonum-value? s scope))
-               ((and (pair? s) (memq (car s) '(+ - * /))) (table-set! doubles (var-id x) #t))
+               ((and (pair? s) (memq (car s) '(+ - * %negate /))) (table-set! doubles (var-id x) #t))
                (else (complain "said to hold a flonum, but gets" x s))))
        (define (flonum-value? s scope)
          (cond ((var? s) (or (and (memq s flonums) (not (table-ref doubles (var-id s) #f))) (member (list 'flonum s) scope)))
                ((eq? (car s) 'quote) (flonum? (cadr s)))
-               ((memq (car s) '(+ - * /)) (any (lambda (a) (flonum-value? a scope)) (cdr s)))
+               ((memq (car s) '(+ - * %negate /)) (any (lambda (a) (flonum-value? a scope)) (cdr s)))
                (else (let ((p (primitive (car s)))) (and p (eq? (primitive-result p) 'flo))))))
        ;; After s has succeeded, operands that must be flonums are known to be.
        (define (succeeded s scope)

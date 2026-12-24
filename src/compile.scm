@@ -41,7 +41,7 @@
   (append-map
    (lambda (p)
      (let ((name (car p)) (n (cadr p)))
-       (if (or (not n) (memq name '(+ - * / = < > <= >= bitwise-and bitwise-or bitwise-xor))
+       (if (or (not n) (memq name '(+ - * %negate / = < > <= >= bitwise-and bitwise-or bitwise-xor))
                (string-prefix? "%fx" (symbol-name name)) (string-prefix? "%fl" (symbol-name name)))
            '()
            (let ((params (list-head '(a b c d) n)))

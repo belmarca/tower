@@ -403,7 +403,7 @@
              (case op
                ((+) (list 'quote (+ a b)))
                ((-) (list 'quote (- a b)))
-               ((*) (list 'quote (* a b)))
+               ((* %negate) (list 'quote (* a b)))
                ((= eq?) (bool (= a b)))
                ((<) (bool (< a b)))
                ((>) (bool (> a b)))

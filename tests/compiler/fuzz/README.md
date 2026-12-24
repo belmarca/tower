@@ -65,7 +65,7 @@ bit by bit.
   source, so an error in the library itself is never seen here).
 - What the language leaves open, where the two do differ: `eq?` of flonums,
   changed literals, a `letrec` variable read before its value, continuations
-  called from another top-level form, the text of errors of `(- x)`.
+  called from another top-level form.
 - A program that takes more than 3000 steps of recursion, or that the seed cannot
   finish, says nothing: both stop, or it is skipped. Speed and memory use are not
   compared.
