@@ -451,22 +451,24 @@
   (count! x)
   (simplify x))
 
+;; Note what the item defines and assigns, before anything is done with it.
+(define (register-item! item)
+  (if (and (pair? item) (eq? (car item) 'define))
+      (let ((g (global-info (cadr item))) (e (untangle (caddr item))))
+        (set-global-defs! g (+ (global-defs g) 1))
+        (set-global-value! g e)
+        (count-assignments! e)
+        (list 'define (cadr item) e))
+      (let ((e (untangle item)))
+        (count-assignments! e)
+        e)))
+
 ;; items: (define g e) and expressions, in order. `library` holds the items of
 ;; library files, whose definitions are dropped when unused (their
 ;; initializers must not have effects that matter).
 ;;
 ;; Returns the list of items the program needs, in order.
 (define (optimize library program roots)
-  (define (register! item)
-    (if (and (pair? item) (eq? (car item) 'define))
-        (let ((g (global-info (cadr item))) (e (untangle (caddr item))))
-          (set-global-defs! g (+ (global-defs g) 1))
-          (set-global-value! g e)
-          (count-assignments! e)
-          (list 'define (cadr item) e))
-        (let ((e (untangle item)))
-          (count-assignments! e)
-          e)))
   (define (simplify-item item)
     (if (and (pair? item) (eq? (car item) 'define))
         (let ((g (global-info (cadr item))))
@@ -474,9 +476,11 @@
               (begin (simplify-global! g) (list 'define (cadr item) (global-value g)))
               (list 'define (cadr item) (simplify-top (caddr item)))))
         (simplify-top item)))
-  (let* ((library (map register! library))
-         (program (map register! program))
-         (program (begin (find-early-reads! program) (if (any mentions-specialized? program) (specialize-items program register!) program)))
+  (let* ((library (map register-item! library))
+         (program (map register-item! program))
+         (program (if (any mentions-specialized? program)
+                      (begin (find-early-reads! program) (specialize-items program))
+                      program))
          (program (begin (find-early-reads! program) (map simplify-item program)))
          (table (make-table)))
     ;; Library definitions by name. If there are several, all are needed.

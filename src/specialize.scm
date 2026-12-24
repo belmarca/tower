@@ -270,9 +270,10 @@
 (define (renewed v)                      ; the same constant, to be watched separately
   (if (known-scalar? v) (make-known (known-datum v) #f #f #f #f (list v)) v))
 
-;; "file:line" of a constant that was read from there.
+;; "file:line" of a constant that was read from there, or whose first element was.
 (define (known-position v)
-  (let* ((lines (and v (known-lines v))) (at (and lines (assq (known-datum v) (cdr lines)))))
+  (let* ((lines (and v (known-lines v))) (d (and v (known-datum v)))
+         (at (and lines (or (assq d (cdr lines)) (and (pair? d) (assq (car d) (cdr lines)))))))
     (and at (string-append (car lines) ":" (number->string (cdr at))))))
 
 ;; ---- Global variables ----------------------------------------------------------------------------
@@ -1171,7 +1172,7 @@
   (cond ((null? p) (if (var? v) v (forget v ctx)))
         ((and (obj? v) (fixnum? (car p)) (pair? (contents v)) (< (car p) (length (contents v))))
          (let* ((c (contents v)) (new (widen-list c p ctx)))
-           (if (not (every-pair? eq? c new)) (set-contents! v new))
+           (if (not (every (lambda (x) x) (map eq? c new))) (set-contents! v new))
            v))
         ((and (clo? v) (var? (car p)) (assq (car p) (clo-env v)))
          => (lambda (b)
@@ -1532,8 +1533,8 @@
              (if (and (pair? item) (eq? (car item) 'define)) (caddr item) item)))
 
 ;; The items of a program, with (specialized e) replaced. Definitions that this makes go
-;; through register!, and hints disappear.
-(define (specialize-items items register!)
+;; through register-item!, and hints disappear.
+(define (specialize-items items)
   (define new '())
   (define (walk x name)
     (cond ((not (pair? x)) x)
@@ -1563,5 +1564,5 @@
                                    i))
                    items)))
     (set! spec-versions '())
-    (append (map register! new)
+    (append (map register-item! new)
             (map (lambda (i) (replace i (lambda (e name) (without-hints e)))) done))))

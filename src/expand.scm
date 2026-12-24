@@ -107,8 +107,10 @@
         ((null? x) (syntax-error "() is not an expression, quote it" x))
         (else (list 'quote x))))
 
+(define macro-line #f)                   ; where the last call of a macro that we know of is
 (define (expand-macro macro x)
   (check-syntax (list? x) x)
+  (let ((at (assq x source-lines))) (if at (set! macro-line (cdr at))))
   (apply macro (cdr x)))
 
 (define (expand-name x env)
@@ -178,7 +180,15 @@
   (lambda (x env)
     (check-syntax (= (length x) 2) x)
     (if (and (pair? (cadr x)) (not (string-prefix? "lib/" source-file)))
-        (set! quoted-lines (cons (cons (cadr x) (cons source-file source-lines)) quoted-lines)))
+        (set! quoted-lines
+              (cons (cons (cadr x)
+                          (cons source-file
+                                ;; A program in another language: its lines are counted from
+                                ;; the one where the text begins.
+                                (if (eq? (cadr x) (car (%program-places)))
+                                    (map (lambda (p) (cons (car p) (+ (cdr p) (- (or macro-line 1) 1)))) (cdr (%program-places)))
+                                    source-lines)))
+                    quoted-lines)))
     x))
 ;; Where constants come from, for specialize.scm: ((datum file (pair . line) ...) ...)
 (define quoted-lines '())

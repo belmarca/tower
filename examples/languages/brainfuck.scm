@@ -1,24 +1,30 @@
 ;; Brainfuck: eight instructions, a tape of bytes and a pointer to one of them.
 ;;
-;; (read-brainfuck text) makes a tree of it:   (add n)  (move n)  (loop i ...)  (out)  (in)
+;;     (brainfuck "+++[>+++++<-]>.")
+;;
+;; is a program, and so is a file that begins with the line #lang brainfuck.
 
+(define-language brainfuck (read read-brainfuck) (run run-brainfuck))
+
+;; The tree of a text:   (add n)  (move n)  (loop i ...)  (out)  (in)
 (define (read-brainfuck text)
   (define at 0)
   ;; Runs of + and - (or < and >) become one instruction.
-  (define (add-to kind n l)
-    (if (and (pair? l) (eq? (caar l) kind)) (cons (list kind (+ n (cadar l))) (cdr l)) (cons (list kind n) l)))
+  (define (add-to kind n line l)
+    (if (and (pair? l) (eq? (caar l) kind)) (add-to kind (+ n (cadar l)) line (cdr l))
+        (cons (note-place! (list kind n) line) l)))
   (define (block)                        ; up to the end of the loop, or of the text
     (if (>= at (string-length text)) '()
-        (let ((c (string-ref text at)))
+        (let* ((c (string-ref text at)) (line (line-at text at)))
           (set! at (+ at 1))
           (case c
-            ((#\+) (add-to 'add 1 (block)))
-            ((#\-) (add-to 'add -1 (block)))
-            ((#\>) (add-to 'move 1 (block)))
-            ((#\<) (add-to 'move -1 (block)))
-            ((#\.) (cons '(out) (block)))
-            ((#\,) (cons '(in) (block)))
-            ((#\[) (let ((body (block))) (cons (cons 'loop body) (block))))
+            ((#\+) (add-to 'add 1 line (block)))
+            ((#\-) (add-to 'add -1 line (block)))
+            ((#\>) (add-to 'move 1 line (block)))
+            ((#\<) (add-to 'move -1 line (block)))
+            ((#\.) (cons (note-place! (list 'out) line) (block)))
+            ((#\,) (cons (note-place! (list 'in) line) (block)))
+            ((#\[) (let ((body (block))) (cons (note-place! (cons 'loop body) line) (block))))
             ((#\]) '())
             (else (block))))))
   (block))

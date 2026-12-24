@@ -60,3 +60,5 @@
 (define (write-padded s width)
   (let loop ((n (string-length s))) (if (< n width) (begin (write-string " ") (loop (+ n 1)))))
   (write-string s))
+
+(define-language format (read read-format) (run run-format))

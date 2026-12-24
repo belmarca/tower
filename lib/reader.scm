@@ -20,6 +20,59 @@
       (let ((x (read port)))
         (if (eof-object? x) '() (cons x (loop)))))))
 
+;;; ---------------------------------------------------------------- Programs in other languages
+
+;; What a reader of another language has told about the lines of the program it makes, for
+;; backtraces: (program (pair . line) ...). See define-language and docs/SPECIALIZE.md.
+(define %places #f)
+(define (%program-places) (or %places '(#f)))
+
+;; To be called by such a reader: x, a pair, comes from this line, the first being 1.
+;; Returns x. At run time, nobody listens.
+(define (note-place! x line)
+  (if (and %places (pair? x)) (set! %places (cons (cons x line) %places)))
+  x)
+
+;; The line of the character at index i. Fast if i is larger than the last time.
+(define (line-at text i)
+  (if (not (and (eq? text (vector-ref %last-line 0)) (>= i (vector-ref %last-line 1))))
+      (set! %last-line (vector text 0 1)))
+  (let loop ((j (vector-ref %last-line 1)) (line (vector-ref %last-line 2)))
+    (cond ((and (< j i) (< j (string-length text)))
+           (loop (+ j 1) (if (= (byte-ref text j) 10) (+ line 1) line)))
+          (else (set! %last-line (vector text j line)) line))))
+(define %last-line (vector #f 0 1))
+
+;; The reader of languages whose programs are lists of data.
+(define (read-program text)
+  (let ((port (open-input-string text)))
+    (let loop ((l '()))
+      (let ((x (read-with-positions port note-place!)))
+        (if (eof-object? x) (reverse l) (loop (cons x l)))))))
+
+;; What a call of a language expands to: see define-language. read: the reader; its name is
+;; read-name.
+(define (%language-call read read-name run program values)
+  (cond ((string? program)
+         (set! %places '())
+         (let* ((data (read program)) (places %places))
+           (set! %places (cons data places))
+           (%specialized-call run data values)))
+        ((and (pair? program) (eq? (car program) 'quote)) (%specialized-call run (cadr program) values))
+        (else (cons run (cons (list read-name program) values)))))
+
+;; The values are computed by the program around it, unless they are constants.
+(define (%specialized-call run program values)
+  (define (constant? x) (or (not (or (pair? x) (symbol? x))) (and (pair? x) (eq? (car x) 'quote))))
+  (let* ((names (map (lambda (x) (if (constant? x) x (gensym 'value))) values))
+         (call (list 'specialized (cons run (cons (list 'quote program) names)))))
+    (let loop ((names (reverse names)) (values (reverse values)) (bindings '()))
+      (cond ((pair? names)
+             (loop (cdr names) (cdr values)
+                   (if (eq? (car names) (car values)) bindings (cons (list (car names) (car values)) bindings))))
+            ((null? bindings) call)
+            (else (list 'let bindings call))))))
+
 ;;; ---------------------------------------------------------------- Errors
 
 ;; A position is (line . column).

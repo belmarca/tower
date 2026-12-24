@@ -18,6 +18,7 @@ whole heap around each one; asan has the sanitizers of GCC, also with tiny block
 In the REPL: module loads the definitions and compiles them with ,compile;
 module-gc does it in a REPL that itself is compiled with the options of gc; eval
 only loads them, so that the evaluator runs them. No C compiler: many more cases.
+residual, with --specialized: the evaluator runs what the partial evaluator has left.
 """
 import argparse, os, re, resource, subprocess, sys, threading
 from concurrent.futures import ThreadPoolExecutor
@@ -118,6 +119,16 @@ class Fuzzer:
                 subprocess.run([ROOT + '/bin/tower', source, '-o', path], env=env, check=True)
         return path
 
+    def evaluator(self):
+        """Specializes a program and evaluates the rest: tests/specialize/evaluate.scm."""
+        path = self.dir + '/evaluate'
+        sources = [ROOT + '/src/specialize.scm', ROOT + '/src/expand.scm', ROOT + '/src/optimize.scm', ROOT + '/tests/specialize/evaluate.scm']
+        with self.lock:
+            if not os.path.exists(path) or os.path.getmtime(path) < max(map(os.path.getmtime, sources)):
+                env = {**os.environ, 'OPT': '-O1', 'JOBS': str(self.options.jobs)}
+                subprocess.run([ROOT + '/bin/tower', sources[-1], '-o', path], env=env, check=True)
+        return path
+
     def in_repl(self, cases, path, mode, timeout):
         """The outcomes of the cases when their definitions are loaded into the REPL."""
         with open(path + '-definitions.scm', 'w') as f:
@@ -141,14 +152,21 @@ class Fuzzer:
         path = f'{self.dir}/{name}'
         with open(path + '.scm', 'w') as f:
             f.write(program(cases))
-        if mode not in REPL_MODES:
+        if mode not in REPL_MODES and mode != 'residual':
             problem = self.compile(path + '.scm', path, mode)
             if problem is not None:
                 raise ValueError(problem)
         expected = outcomes([ROOT + '/build/seed', path + '.scm'], 4 << 30, timeout)
         if 'broken' in expected:
             raise ValueError('the seed: ' + expected['broken'])
-        got = self.in_repl(cases, path, mode, 3 * timeout) if mode in REPL_MODES else outcomes([path], None, 2 * timeout)
+        if mode in REPL_MODES:
+            got = self.in_repl(cases, path, mode, 3 * timeout)
+        elif mode == 'residual':
+            got = outcomes([self.evaluator(), ROOT + '/lib/', path + '.scm'], None, 2 * timeout)
+            if 'broken' in got:
+                raise ValueError(got['broken'])
+        else:
+            got = outcomes([path], None, 2 * timeout)
         different, self.skipped = [], 0
         for number, _ in cases:
             a, b = expected.get(number), got.get(number, got.get('broken', 'MISSING'))
@@ -192,7 +210,7 @@ class Fuzzer:
                     unique.append(c)
             found = None
             for i in range(0, len(unique), 150):
-                find = self.first_rejected if problem and mode not in REPL_MODES else self.first_different
+                find = self.first_rejected if problem and mode not in REPL_MODES and mode != 'residual' else self.first_different
                 found = find(unique[i:i + 150], f'reduce-{number}-{mode}', problem if find == self.first_rejected else mode)
                 if found:
                     break
