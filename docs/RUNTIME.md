@@ -91,6 +91,10 @@ with one more primitive: compare-and-swap on a record field.
   asks the operating system to put it to sleep.
 - A thread that waits for input or output does not occupy a processor: an OS thread
   asks the system which files are ready (`runtime/c/poll.c`).
+- What does not fit in a queue goes to a list that all share. It is looked at now and
+  then even by a processor whose own queue is never empty, or some threads could wait forever.
+- A thread that waits inside a callback from C keeps the C stack it is on, and goes on only on that
+  processor. Meanwhile the processor uses another C stack. See HOST.md.
 - If all threads wait for each other, the program ends with an error saying so.
 
 The state of a mutex or channel is one field holding immutable data. A change

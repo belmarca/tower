@@ -33,14 +33,15 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [ ] Trace and advise procedures; breakpoints
 - [x] Native compilation inside the REPL (`,compile`): shared objects loaded into the running system
 - [ ] ... done automatically, in the background, for procedures that are used a lot
-- [ ] `tower run prog.scm`: compile only the program, load it next to the compiled library (0.3 s instead of seconds)
+- [x] `tower run prog.scm`: compile only the program, load it next to the compiled library (0.1 s for a small one)
 - [ ] Modules: compile files separately, with the same mechanism (runtime/c/module.c)
 - [x] Look at what the compiler makes of a procedure, from the REPL: `,ir name`, `,c name`
 
 ## 4. Host interface (FFI)
-- [~] Call host code, not "C code": a neutral signature plus one body per target, for example
+- [x] Call host code, not "C code": a neutral signature plus one body per target (HOST.md), for example
       `(define-host (hypot double double) double (c "hypot"))`; a JS target would add `(js "Math.hypot")`
-- [~] Inline host code, host types (opaque handles), callbacks from the host
+- [x] Inline host code, host types (opaque handles), structures, callbacks from the host
+- [ ] Callbacks from OS threads that a library made; more processors when many block; host code in R7RS programs
 
 ## 5. R7RS-small (docs/R7RS.md)
 - [x] A front end of its own with hygienic macros and libraries, and all the standard libraries

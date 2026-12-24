@@ -132,10 +132,14 @@
            (write-string (string-append "  ... and " (number->string (length l)) " more\n") port))
           (else (%show-frame i (car l) port) (loop (cdr l) (+ i 1))))))
 
-;; The frames of k, without those of the machinery that signals and handles errors.
+;; The frames of k, without those of the machinery that signals and handles errors,
+;; and of whoever started the program (src/run.scm).
 (define (error-frames k)
-  (filter (lambda (f) (not (%frame-from? f '("lib/errors.scm" "lib/dynamic.scm" "lib/debug.scm"))))
-          (continuation-frames k)))
+  (let loop ((l (continuation-frames k)))
+    (cond ((or (null? l) (%frame-from? (car l) '("src/run.scm"))) '())
+          ((%frame-from? (car l) '("lib/errors.scm" "lib/dynamic.scm" "lib/debug.scm")) (loop (cdr l)))
+          (else (cons (car l) (loop (cdr l)))))))
+
 (define (%frame-from? f files)
   (let ((position (frame-position f)))
     (and position (any (lambda (file) (string-prefix? file position)) files))))

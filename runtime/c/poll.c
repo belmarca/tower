@@ -25,7 +25,7 @@
 #include <unistd.h>
 
 /* All threads waiting for one descriptor form a list, linked by index. */
-static struct waiter { word thread; int next; short events; } *waiters;
+static struct waiter { word thread; struct host_call *host; int next; short events; } *waiters;
 static int waiter_count, waiter_size, free_waiters = -1;    /* free_waiters: list of unused ones */
 static int *first;                                      /* first[fd]: its list, or -1 */
 static int first_size;
@@ -60,7 +60,7 @@ static void wake_waiters(int fd, unsigned events)
         int i = *link;
         if (waiters[i].events & events) {
             *link = waiters[i].next;
-            push_from_outside(waiters[i].thread);
+            push_from_outside(waiters[i].thread, waiters[i].host);
             waiters[i].thread = FALSE;
             waiters[i].next = free_waiters;
             free_waiters = i;
@@ -129,13 +129,13 @@ SEGMENT(rt_wait_for_fd)
         if (waiter_count == waiter_size) waiters = grow(waiters, &waiter_size, waiter_count + 1, sizeof *waiters);
         i = waiter_count++;
     }
-    waiters[i] = (struct waiter){ a3, first[fd], events };
+    waiters[i] = (struct waiter){ a3, waits_in(a3), first[fd], events };
     first[fd] = i;
     __atomic_store_n(&waiting, waiting + 1, __ATOMIC_RELAXED);
     int watched = watch(fd);
     if (!watched) {                                     /* undo */
         first[fd] = waiters[i].next;
-        waiters[i] = (struct waiter){ FALSE, free_waiters, 0 };
+        waiters[i] = (struct waiter){ FALSE, NULL, free_waiters, 0 };
         free_waiters = i;
         __atomic_store_n(&waiting, waiting - 1, __ATOMIC_RELAXED);
     }

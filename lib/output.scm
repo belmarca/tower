@@ -269,8 +269,9 @@
                 (else (loop (cdr l) (+ i 1)))))
         #f)))
 
-;; Made by define-record: a record of type #f.
-(define (%type-descriptor? x) (and (record? x) (eq? (%record-ref x 0) #f)))
+;; Made by define-record: a record of type #f. Or by define-host-type: of type #t.
+(define (%type-descriptor? x)
+  (and (record? x) (let ((type (%record-ref x 0))) (or (eq? type #f) (eq? type #t)))))
 
 ;;; ---------------------------------------------------------------- Literals
 

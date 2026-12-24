@@ -86,6 +86,12 @@
     t))
 
 (define (primitive name) (table-ref primitive-table name #f))
+
+;; Programs can add operations and runtime procedures of their own: see host.scm.
+(define (add-primitive! name . description) (table-set! primitive-table name description))
+(define (add-runtime-procedure! name nargs)
+  (set! runtime-procedures (cons (list name nargs) runtime-procedures)))
+
 (define (primitive-args p) (car p))
 (define (primitive-result p) (cadr p))
 (define (primitive-flag? p flag) (memq flag (cddr p)))
