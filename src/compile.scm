@@ -82,9 +82,11 @@
 ;; procedure, to be found by name at run time: for programs that use `eval-core`.
 (define (exports-library? items) (member '(call (global export-library)) items))
 
-;; With (hide-program), code evaluated later does not see the program's own
-;; variables: a REPL whose users can call their procedures as they like.
-(define (hides-program? items) (member '(call (global hide-program)) items))
+;; With (hide-program), code evaluated or loaded later does not see the variables
+;; defined after this form: a REPL whose users can call their procedures as they
+;; like. What is defined before it is exported like the library. Returns the items
+;; from there on, or #f.
+(define (hidden-part items) (member '(call (global hide-program)) items))
 
 (define (expand-library)
   (append (expand-file (string-append library-directory "all.scm") #t)
@@ -106,10 +108,12 @@
 (define (compile-file path)              ; returns the IR
   (let* ((library (expand-library))
          (program (expand-file path #f))
+         (hidden (hidden-part program))
+         (public (if hidden (defined-names (list-head program (- (length program) (length hidden)))) '()))
          (export? (exports-library? program))
-         (program (if (hides-program? program) (rename-globals program (defined-names program) "program:") program))
+         (program (if hidden (rename-globals program (defined-names hidden) "program:") program))
          (library (separate-names library program)))
-    (compile-items library program (if export? (defined-names library) '()))))
+    (compile-items library program (append public (if export? (defined-names library) '())))))
 
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
@@ -128,11 +132,11 @@
 ;; The IR of definitions to be loaded into this running system, which has the
 ;; library already. Its procedures can still be inlined in ours; after that they
 ;; are global variables like any other.
-(define (compile-definitions program)
-  (let ((library (expand-library)))
-    (reset-globals! library)
-    (let ((items (list-tail-from-end (optimize library program '()) (length program))))
-      (for-each (lambda (n) (set-global-defs! (global-info n) 0)) (defined-names library))
-      (let ((procs (lower-program items)))
-        (cons 'program (cons (static-procedures (defined-names items)) (map improve procs)))))))
+(define (compile-definitions program) (compile-module (expand-library) program))
+(define (compile-module library program)
+  (reset-globals! library)
+  (let ((items (list-tail-from-end (optimize library program '()) (length program))))
+    (for-each (lambda (n) (set-global-defs! (global-info n) 0)) (defined-names library))
+    (let ((procs (lower-program items)))
+      (cons 'program (cons (static-procedures (defined-names items)) (map improve procs))))))
 (define (list-tail-from-end l n) (list-tail l (- (length l) n)))

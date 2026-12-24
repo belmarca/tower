@@ -29,7 +29,7 @@ build/stage1.c: build/seed $(COMPILER)
 # The compiler for R7RS programs: the same with another front end (docs/R7RS.md).
 # With -O2, it takes twice as long to build and is not any faster.
 build/tower-r7rs: build/tower-compiler $(R7RS)
-	OPT=-O1 bin/tower src/r7rs-main.scm -o $@
+	OPT=-O1 LDFLAGS=-rdynamic bin/tower src/r7rs-main.scm -o $@
 
 build/seed: seed/seed.c | build
 	$(CC) -std=gnu11 -O2 -Wall -Wextra $< -o $@ -lm
@@ -73,6 +73,7 @@ check-threads: all
 
 check-r7rs: all               # section by section of the report
 	tests/r7rs/run.sh
+	tests/r7rs/run.sh -w "$(CURDIR)/bin/tower run" 5 6.10 6.12
 
 # The compiler run by Gambit, if you have it, must also give the same bytes.
 check-gambit: all

@@ -7,7 +7,8 @@
 #     tower prog.c   -o prog        start from the C code
 #     tower --r7rs prog.scm -o prog an R7RS program; implied if one of its lines
 #                                   starts with (import or (define-library
-#     tower run prog.scm arg ...    compile and run at once, without an executable
+#     tower run prog.scm arg ...    compile and run at once, without an executable;
+#                                   for scripts: #!/usr/bin/env -S tower run
 #     tower                         read, evaluate, print
 #
 # Options for the C compiler, for programs using host code (docs/HOST.md), are
@@ -17,10 +18,16 @@
 # Environment: CC, CFLAGS (added), LDFLAGS, OPT (-O2),
 # JOBS (C compilers to run at once), TOWER_COMPILER (build/tower-compiler; not for R7RS).
 set -e
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
-if [ "$1" = run ] && [ $# -gt 1 ]; then shift; exec "$compiler" --library "$root/lib/" --run "$@"; fi
 optimize=${OPT:--O2} output=a.out only_c= input= debug= link= r7rs=
+is_r7rs() { grep -q '^(import[ (]\|^(define-library ' "$1"; }
+
+if [ "$1" = run ] && [ $# -gt 1 ]; then
+    shift
+    ! is_r7rs "$1" || compiler=$root/build/tower-r7rs
+    exec "$compiler" --library "$root/lib/" --run "$@"
+fi
 while [ $# -gt 0 ]; do
     case $1 in
         -o) output=$2; shift ;;
@@ -33,13 +40,13 @@ while [ $# -gt 0 ]; do
     shift
 done
 if [ -z "$input" ]; then
-    [ "$output" = a.out ] || { sed -n '2,18s/^# \{0,1\}//p' "$0" >&2; exit 64; }
+    [ "$output" = a.out ] || { sed -n '2,19s/^# \{0,1\}//p' "$0" >&2; exit 64; }
     edit=                               # line editing and history, if we can
     [ -t 0 ] && command -v rlwrap >/dev/null && edit="rlwrap -C tower"
     exec $edit $compiler --library "$root/lib/" --repl
 fi
 case $input in *.c) ;; *)
-    ! grep -q '^(import[ (]\|^(define-library ' "$input" || r7rs=1 ;;
+    ! is_r7rs "$input" || r7rs=1 ;;
 esac
 [ -z "$r7rs" ] || compiler=$root/build/tower-r7rs
 if [ -n "$only_c" ]; then exec $compiler "$input" --library "$root/lib/" -o "$output"; fi
