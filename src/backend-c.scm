@@ -136,7 +136,8 @@
 ;; ---- Operations --------------------------------------------------------------------------------
 
 (define this-info "")                    ; C expression for the description of this procedure
-(define this-description #f)             ; the same, as data
+(define this-description '())            ; its elements, as static data; one of them may be the whole source
+(define info-by-line '())                ; ((line . C expression for the description with this line) ...)
 (define next-call-line #f)               ; what %line said, or #f
 (define blamed "")                       ; the same, or what %blame! put in its place
 
@@ -378,8 +379,13 @@
 (define inline-labels '())               ; ((label . used?) ...): C labels in the current function
 
 (define debug-entries '())               ; rows of code_table: (name info saved)
+(define (info-with line)
+  (if (not (assv line info-by-line))
+      (set! info-by-line (cons (cons line (word-c (image-object! c-image 2 (append this-description (list (image-constant! c-image line))))))
+                               info-by-line)))
+  (cdr (assv line info-by-line)))
 (define (add-debug-entry! name vars line)
-  (define info (if line (word-c (image-constant! c-image (vector-append this-description (vector line)))) this-info))
+  (define info (if line (info-with line) this-info))
   (set! debug-entries (cons (list name info (word-c (image-constant! c-image (map name-for-people vars)))) debug-entries)))
 
 (define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
@@ -700,10 +706,12 @@
     ((_ label params rest? nfree body info)
      (let ((name (procedure-name label)))
        (set! this-procedure name)
-       (set! this-description (vector (or (car info) 'lambda) (cadr info) (caddr info)
-                                      (car (cadddr info))         ; position
-                                      (and include-source? (cdr (cadddr info)))))
-       (set! this-info (word-c (image-constant! c-image this-description)))
+       (set! this-description (map (lambda (d) (image-constant! c-image d))
+                                   (list (or (car info) 'lambda) (cadr info) (caddr info)
+                                         (car (cadddr info))         ; position
+                                         (and include-source? (cdr (cadddr info))))))
+       (set! this-info (word-c (image-object! c-image 2 this-description)))
+       (set! info-by-line '())
        (set! return-points '())
        (set! label-segments '())
        (set! label-code '())
