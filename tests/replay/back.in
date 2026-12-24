@@ -1,0 +1,15 @@
+,when divisor
+,go
+,f 1
+,when i
+,back 2
+,go
+(vector-ref v 8)
+,when (vector-ref v 8)
+,go
+(cart-total cart)
+,when (cart-total cart)
+,step 2
+,when cart
+,go
+,q

@@ -8,6 +8,7 @@
 **     inspect.c   for debuggers: what is in a closure, in a stack
 **     poll.c      threads waiting for files
 **     module.c    adding compiled code to a running program
+**     replay.c    record a run, and do the same again; does nothing without -DREPLAY
 **     host.c      host calls that block or call back, host values
 **     system.c    strings, symbols, input/output, start-up
 **
@@ -24,8 +25,10 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#define TESTS_DO_NOT_COUNT                              /* see vm.h, REPLAY */
 #include "vm.h"
 #include "hostcall.h"
+#include "replay.h"
 
 /* ---- Heap ---- */
 
@@ -69,6 +72,7 @@ extern void (*visit_scheduler_roots)(void (*visit)(word *));
 
 DECLARE(rt_underflow);
 DECLARE(rt_restart);
+DECLARE(rt_return_again);
 DECLARE(rt_schedule);
 DECLARE(rt_schedule_again);
 DECLARE(rt_serve_signals);
@@ -119,6 +123,7 @@ void  print_statistics(void);                           /* about the collector; 
 
 word  intern(const char *bytes, size_t length, struct processor *P);     /* may allocate, within the reserve or in malloc memory */
 _Noreturn void fatal(const char *message);
+#define NO_MEMORY  "out of memory (the limit is TOWER_MEMORY, in MB)"
 
 /* Low-level procedures of the library, in every program: see lib/low.scm. */
 word  p_hash_bytes(word bytes, word n);
