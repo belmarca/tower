@@ -23,7 +23,9 @@ readable C, built from nothing but a C compiler.
 - **Nothing is hidden.** Backtraces show the variables of optimized code. After an
   error, the REPL runs inside the failed computation: look at any frame, evaluate
   expressions there, or return a value and let it go on. The same for native programs:
-  `bin/tower debug prog.scm`.
+  `bin/tower debug prog.scm`. There, control-C stops any loop, and shows its variables.
+- **A profiler that costs nothing.** `bin/tower profile prog.scm` shows where the time goes,
+  in the same code that you would run without it.
 - **Native code in the REPL.** `,compile` turns what you have defined into machine
   code in a fraction of a second, and loads it into the running system.
 - **First-class continuations in constant time**, recursion limited by memory only,

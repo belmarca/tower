@@ -78,3 +78,5 @@ Newest entries at the bottom. Times are local (EST).
 - 05:42 DONE (lead) 'tower debug': works on optimized native code; ',return 41' makes the failed program go on.
 - 05:49 DONE (lead) control-C in the REPL and in 'tower debug': the running procedure, even an optimized loop, appears with its variables; ',go' goes on. Running code pays nothing: it is noticed by the existing space test.
 - 05:49 FIXED a test of R7RS that used its own caddr before defining it; now that is an error, as it should be.
+- 05:50 START (lead) 'tower profile prog.scm': a sampling profiler, using the same mechanism as control-C.
+- 05:55 DONE (lead) 'tower profile': samples each ms of processor time at the next space test; fib slows down by at most 5% while profiled. It shows 40% of word-count in equal?, on the string keys of a hash table.

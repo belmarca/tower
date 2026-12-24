@@ -31,7 +31,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [ ] Interpreted procedures whose last operation is a primitive are missing in backtraces
 - [x] The same for native programs: `tower debug prog.scm` starts the REPL when it fails
 - [x] Interrupt a running program (control-C), look at the variables of the loop it is in, go on
-- [ ] The debugger for R7RS programs
+- [x] A sampling profiler, `tower profile prog.scm`, with the same mechanism
+- [ ] The debugger for R7RS programs; the profiler by line, and as a flame graph
 - [ ] Trace and advise procedures; breakpoints
 - [x] Native compilation inside the REPL (`,compile`): shared objects loaded into the running system
 - [ ] ... done automatically, in the background, for procedures that are used a lot

@@ -4,6 +4,7 @@
 ;;     tower --repl [file.scm]
 ;;     tower --run program.scm argument ...
 ;;     tower --debug program.scm argument ...
+;;     tower --profile program.scm argument ...
 
 (include "../lib/all.scm")
 (include "../lib/eval.scm")
@@ -22,11 +23,13 @@
 (include "compile.scm")
 (include "run.scm")
 (include "repl.scm")
+(include "profile.scm")
 (include "driver.scm")
 
 (define (report c) (write-string (string-append "error: " (condition->string c) "\n") stderr))
 
 (define run (program-runner compile-program report 'run:command-line (lambda (path arguments) arguments)))
 
-(main compile-file report repl run (debugger run)
+(main compile-file report repl
+      (list (cons "--run" run) (cons "--debug" (debugger run)) (cons "--profile" (profiler run)))
       (command-line))

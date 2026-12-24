@@ -72,7 +72,7 @@
             (lambda (leave)
               (with-handler (lambda (c) (error-level c (+ level 1) leave))
                 (lambda ()
-                  (%on-interrupt (lambda () #f))         ; while we read
+                  (%on-signal 0 (lambda (n) #f))         ; while we read
                   (let ((x (read-with-lines stdin)))
                     (interruptible! (+ level 1) leave)
                     (cond ((eof-object? x) #f)
@@ -95,9 +95,9 @@
 
 ;; From now on, control-C starts an error level.
 (define (interruptible! level leave)
-  (%on-interrupt (lambda ()
-                   (error-level (make-condition 'interrupt "interrupted; ,go to go on" '()) level leave)
-                   (interruptible! level leave))))
+  (%on-signal 0 (lambda (n)
+                  (error-level (make-condition 'interrupt "interrupted; ,go to go on" '()) level leave)
+                  (interruptible! level leave))))
 
 ;; Of all the frames, those of the program: up to the first of ours. The very first
 ;; is `error-level' itself; if this is an interruption, the next is its handler.
