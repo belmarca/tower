@@ -1,0 +1,10 @@
+(export second)
+(use "private.scm" call-helpers call-size kind guarded)
+(define-record while a b)
+(define-macro (def name) `(define (,name x) (list 'def ',name x)))
+(def helper) (def when) (def red) (def and)
+(define (same x) (match x ((a b) (when (eq? a b)) 'same) ((a . b) 'pair) (_ (when x))))     ; still a side condition
+(define (second)
+  (list (call-helpers (helper 1)) (call-size 2) (map (lambda (x) (kind x)) '(when red x)) (guarded 1) (guarded '(1))
+        (map same '((1 1) (1 2) 3)) (while-b (make-while 1 2)) (and 1) (red 2)
+        (let ((and list)) (and 1 2))))
