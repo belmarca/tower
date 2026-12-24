@@ -153,6 +153,8 @@
         (bitwise-xor w "BOTH_FIXNUMS($1, $2)" "$1 ^ $2") (%fxxor w #f "$1 ^ $2")
         (shift-left w "BOTH_FIXNUMS($1, $2) && SHIFT_OK($2)" "SHIFT_LEFT($1, $2)")
         (shift-right w "BOTH_FIXNUMS($1, $2) && SHIFT_OK($2)" "SHIFT_RIGHT($1, $2)")
+        (%shift-left w #f "SHIFT_LEFT($1, $2)") (%shift-right w #f "SHIFT_RIGHT($1, $2)")
+        (%wrap+ w #f "$1 + $2") (%wrap- w #f "$1 - $2") (%wrap* w #f "(word)UNFIX($1) * $2")
         (wrap+ w "BOTH_FIXNUMS($1, $2)" "$1 + $2") (wrap- w "BOTH_FIXNUMS($1, $2)" "$1 - $2")
         (wrap* w "BOTH_FIXNUMS($1, $2)" "(word)UNFIX($1) * $2")
         (%fx= t #f "$1 == $2") (%fx< t #f "(sword)$1 < (sword)$2") (%fx> t #f "(sword)$1 > (sword)$2")

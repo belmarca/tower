@@ -91,7 +91,7 @@
 
 ;; Is this a small innermost loop, without calls, that indexes a vector or
 ;; string which is always the same?
-(define peel-limit 40)
+(define peel-limit 150)
 (define (worth-peeling? params body)
   (let ((size 0) (bound params) (found #f))
     (define (see! s)
@@ -187,8 +187,8 @@
         (set-car! (pair any) %set-car!) (set-cdr! (pair any) %set-cdr!)
         (quotient (fix fix) #f) (remainder (fix fix) #f)
         (bitwise-and (fix fix) %fxand) (bitwise-or (fix fix) %fxor) (bitwise-xor (fix fix) %fxxor)
-        (shift-left (fix fix) #f) (shift-right (fix fix) #f)
-        (wrap+ (fix fix) #f) (wrap- (fix fix) #f) (wrap* (fix fix) #f)
+        (shift-left (fix count) %shift-left) (shift-right (fix count) %shift-right)
+        (wrap+ (fix fix) %wrap+) (wrap- (fix fix) %wrap-) (wrap* (fix fix) %wrap*)
         (fixnum->flonum (fix) #f) (flonum->fixnum (flo) #f) (flsqrt (flo) #f) (flfloor (flo) #f)
         (flonum-high (flo) #f) (flonum-low (flo) #f) (make-flonum (fix fix) #f)
         (char->integer (char) #f) (integer->char (fix) #f)
@@ -208,6 +208,12 @@
   '((pair? . pair) (null? . null) (fixnum? . fix) (flonum? . flo) (char? . char) (symbol? . symbol)
     (string? . string) (vector? . vector) (procedure? . closure) (record? . record)))
 
+;; Is atom a known to be what is wanted? A `count` is a number of bits to shift by.
+(define (proves? a wanted)
+  (if (eq? wanted 'count)
+      (and (pair? a) (eq? (car a) 'quote) (fixnum? (cadr a)) (<= 0 (cadr a) 60))
+      (type-fits? (type-of a) wanted)))
+
 ;; Returns the improved operation, learns what its success implies, and leaves
 ;; the type of its result here:
 (define result-type 'any)
@@ -222,8 +228,8 @@
               ((table-ref checked-operations op #f) =>
                (lambda (e)
                  (let* ((args (cdr s)) (wanted (car e))
-                        (proven? (every-pair? (lambda (a w) (type-fits? (type-of a) w)) args wanted)))
-                   (for-each learn! args wanted)
+                        (proven? (every-pair? proves? args wanted)))
+                   (for-each (lambda (a w) (learn! a (if (eq? w 'count) 'fix w))) args wanted)
                    (result! (primitive-result (primitive op))
                             (if (and proven? (cadr e)) (cons (cadr e) args) s)))))
               ((eq? op '%record?)

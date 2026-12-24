@@ -41,6 +41,8 @@
     (%fx= 2 bool test pure) (%fx< 2 bool test pure) (%fx> 2 bool test pure)
     (%fx<= 2 bool test pure) (%fx>= 2 bool test pure)
     (%fxand 2 fix pure) (%fxor 2 fix pure) (%fxxor 2 fix pure)
+    (%shift-left 2 fix pure) (%shift-right 2 fix pure)
+    (%wrap+ 2 fix pure) (%wrap- 2 fix pure) (%wrap* 2 fix pure)
 
     ;; Flonums
     (fixnum->flonum 1 flo fails alloc) (flonum->fixnum 1 fix fails)
