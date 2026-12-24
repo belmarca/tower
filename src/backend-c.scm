@@ -78,7 +78,13 @@
         ((null? d) "NIL")
         ((char? d) (string-append "MAKE_CHAR(" (number->string (char->integer d)) ")"))
         ((symbol? d) (string-append "SYM_" (symbol-c d)))
-        (else (word-c (image-constant! c-image d)))))
+        ;; Optimizations copy constants around: all copies must stay the same object.
+        ((assq d constant-words) => cdr)
+        (else
+         (let ((c (word-c (image-constant! c-image d))))
+           (if (or (pair? d) (vector? d)) (set! constant-words (cons (cons d c) constant-words)))
+           c))))
+(define constant-words '())              ; ((pair or vector . C expression) ...)
 
 (define (hex n digits)
   (let loop ((n n) (k digits) (acc '()))
@@ -694,9 +700,32 @@
 ;; Forget the previous program.
 (define (reset-backend!)
   (set! used-names (make-table)) (set! procedure-names (make-table)) (set! symbol-names (make-table))
-  (set! declarations '()) (set! debug-entries '()) (set! part-count 1) (set! segment-count 0))
+  (set! declarations '()) (set! debug-entries '()) (set! part-count 1) (set! segment-count 0)
+  (set! constant-words '()))
 
 ;; module?: make code to be loaded into a running program (runtime/c/module.c).
+;; Indent the code of the procedures by the depth of its braces, so that nobody who
+;; emits a line has to know how deep it is. Only the ends of a line count: one that
+;; starts with } closes a block, one that ends with { opens one. Labels stand out by
+;; two columns; preprocessor lines and comments stay as they are.
+(define (emit-indented code)
+  (define end (string-length code))
+  (define (byte-is? i c) (= (byte-ref code i) (char->integer c)))
+  (define (first-non-blank i stop)
+    (if (and (< i stop) (byte-is? i #\space)) (first-non-blank (+ i 1) stop) i))
+  (let loop ((start 0) (depth 0))
+    (when (< start end)
+      (let* ((stop (or (string-index code #\newline start) end))
+             (from (first-non-blank start stop)))
+        (cond ((or (= from stop) (byte-is? from #\#) (byte-is? from #\/))
+               (emit (substring code start stop) "\n")
+               (loop (+ stop 1) depth))
+              (else
+               (let ((depth (if (byte-is? from #\}) (- depth 1) depth)))
+                 (emit (make-string (max 0 (- (* 4 depth) (if (byte-is? (- stop 1) #\:) 2 0))) 32)
+                       (substring code from stop) "\n")
+                 (loop (+ stop 1) (if (byte-is? (- stop 1) #\{) (+ depth 1) depth)))))))))
+
 (define (generate-c program out . module?)
   (define for-module? (and (pair? module?) (car module?)))
   (reset-backend!)
@@ -744,4 +773,6 @@
     (emit "\nconst struct code_info code_table[] = {\n")
     (for-each (lambda (e) (emit "    {" (car e) ", " (cadr e) ", " (caddr e) "},\n")) (reverse debug-entries))
     (emit "    {0, 0, 0}};\nconst long code_table_size = " (length debug-entries) ";\n" (if for-module? "MODULE;\n" "") "#endif\n"
-          "\n#if IN_PART(1)\n" code (if (= part-count 1) "\n#endif\n" ""))))
+          "\n#if IN_PART(1)\n")
+    (emit-indented code)
+    (if (= part-count 1) (emit "\n#endif\n"))))

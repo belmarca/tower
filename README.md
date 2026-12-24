@@ -26,6 +26,8 @@ readable C, built from nothing but a C compiler.
   code in a fraction of a second, and loads it into the running system.
 - **First-class continuations in constant time**, recursion limited by memory only,
   and a parallel garbage collector.
+- **Runs standard Scheme too.** R7RS-small, with hygienic macros and libraries, is a layer
+  on top: `bin/tower --r7rs`.
 
 ## An example
 
@@ -66,6 +68,7 @@ readable C, built from nothing but a C compiler.
 - [VALUES](docs/VALUES.md): how data is represented
 - [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target
 - [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads
+- [R7RS](docs/R7RS.md): standard Scheme programs, built on top: how, and what deviates
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened
 
 ## Requirements

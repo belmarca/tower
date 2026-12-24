@@ -228,6 +228,7 @@ cores used.
 
     (backtrace)                show where we are, with the values of variables
     (describe x)               show what is known about any object
+    (pretty-print x [port])    write x on several lines if it is wide, laid out like code
     (procedure-name f)  (procedure-parameters f)  (procedure-position f)
     (procedure-source f)       for evaluated procedures, or programs compiled with --source
     (procedure-captured f)     ((name . value) ...): the variables it closed over

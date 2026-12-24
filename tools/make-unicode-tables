@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Write lib/r7rs/unicode.scm, from the Unicode database that comes with Python:
+
+    tools/make-unicode-tables > lib/r7rs/unicode.scm
+"""
+import unicodedata
+
+CHARS = [chr(n) for n in range(0x110000) if not 0xD800 <= n < 0xE000]
+
+
+def runs(pairs):
+    """Group (character, value) pairs, in order, into runs [start, end, step, value]
+    of the same value: every step-th character from start to end, step being 1 or 2."""
+    out = []
+    for c, value in pairs:
+        n = ord(c)
+        if out and out[-1][3] == value:
+            run = out[-1]
+            gap = n - run[1]
+            if gap == run[2] or (run[0] == run[1] and gap in (1, 2)):
+                run[1], run[2] = n, gap
+                continue
+        out.append([n, n, 1, value])
+    return out
+
+
+def members(ok):
+    return runs((c, 0) for c in CHARS if ok(c))
+
+
+def mapping(f, differs_from=lambda c: c):
+    return runs((c, ord(f(c)) - ord(c)) for c in CHARS if f(c) != differs_from(c))
+
+
+def single(*functions):
+    """The first of the results of the functions on c that is one character, or c itself."""
+    return lambda c: next((f(c) for f in functions if len(f(c)) == 1), c)
+
+
+def expansions(f):
+    return [(ord(c), f'"{f(c)}"') for c in CHARS if len(f(c)) > 1]
+
+
+def table(name, comment, rows):
+    print(f"\n;; {comment}\n(define {name}\n  '#(", end="")
+    line = ""
+    for row in rows:
+        item = " ".join(map(str, row)) + " "
+        if len(line) + len(item) > 95:
+            print(line.rstrip(), end="\n     ")
+            line = ""
+        line += item
+    print(line.rstrip() + "))")
+
+
+print(f""";;; unicode.scm -- character data, from Unicode {unicodedata.unidata_version}.
+;;;
+;;; Made by tools/make-unicode-tables: do not edit. Each group of four numbers,
+;;; start end step value, gives a value to every step-th character from start to
+;;; end. See chars.scm for the use.""")
+table("%letters", "Letters. The value is 0.", members(str.isalpha))
+table("%upper-case", "Upper case. The value is 0.", members(str.isupper))
+table("%lower-case", "Lower case. The value is 0.", members(str.islower))
+table("%decimal-digits", "Decimal digits, 0 to 9. The value is 0.",
+      [r for a, b, _, _ in members(lambda c: unicodedata.category(c) == "Nd")
+       for r in [[n, n + 9, 1, 0] for n in range(a, b, 10)]])
+table("%to-upper", "To upper case: the value is what to add.", mapping(single(str.upper, str.title)))
+table("%to-lower", "To lower case.", mapping(single(str.lower)))
+table("%to-folded", "Folding, where it is not the same as lower case.",
+      mapping(single(str.casefold), single(str.lower)))
+table("%upper-expansions", "Characters that become several in upper case: character string ...",
+      expansions(str.upper))
+table("%folded-expansions", "The same for folding.", expansions(str.casefold))

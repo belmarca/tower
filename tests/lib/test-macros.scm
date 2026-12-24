@@ -171,5 +171,7 @@
       (let loop ((n (random 4)))
         (if (= n 0) (if (= 0 (random 6)) 'b '()) (cons (small-datum (- depth 1)) (loop (- n 1)))))))
 (do ((i 0 (+ i 1))) ((= i 5000)) (compare (small-datum 3)))
+;; An internal definition shadows a macro, in the very next form too.
+(check (let () (define (when a b) (list a b)) (when 1 2)) '(1 2))
 
 (finish)
