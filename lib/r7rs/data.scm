@@ -123,6 +123,7 @@
 ;;; ---------------------------------------------------------------- Lists
 
 (define (r7:make-list n . fill)
+  (if (not (and (fixnum? n) (>= n 0))) (%trap 'make-list n #f))
   (let ((x (if (pair? fill) (car fill) (void))))
     (let loop ((n n) (l '())) (if (= n 0) l (loop (- n 1) (cons x l))))))
 
