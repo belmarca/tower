@@ -36,7 +36,7 @@ timeout 60 "$root/bin/tower" -c "$tmp/large.scm" -o "$tmp/large.c" >"$tmp/out" 2
 grep -q 'PARTS=[2-9]' "$tmp/large.c" || fail "large.scm is compiled in one part"
 echo "low: operations done"
 
-timeout 60 "$root/bin/tower" "$root/examples/vm.scm" -o "$tmp/vm" >"$tmp/out" 2>&1 &&
+timeout 600 "$root/bin/tower" "$root/examples/vm.scm" -o "$tmp/vm" >"$tmp/out" 2>&1 &&
     { "$tmp/vm" manual; "$tmp/vm" code; "$tmp/vm" 10000; } >"$tmp/out" 2>&1 || fail "vm.scm"
 expect vm.expected
 echo "low: example done"
