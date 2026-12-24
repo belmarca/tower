@@ -92,7 +92,7 @@ def hunt(copy):
     done = 0
     for count in (30, 90, 360):
         status, out, err = run([copy + '/tests/compiler/fuzz/fuzz.py', '--first', str(done), '--count', str(count), '--batch', '10' if done == 0 else '30',
-                                '--modes', 'gc', '--no-reduce'], 7200, 4 * COMPILER_MEMORY)
+                                '--modes', 'gc', '--timeout', '10', '--no-reduce'], 7200, 4 * COMPILER_MEMORY)
         done += count
         if status not in (0, 1):
             return f'the fuzzer itself failed: {status}: ' + err.decode('utf-8', 'replace')[-300:]
