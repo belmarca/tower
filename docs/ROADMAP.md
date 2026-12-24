@@ -67,7 +67,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 
 ## Experiments to try
 - [ ] Generational GC
-- [ ] High-level assembly embedded in the language (`define-asm` with macros)
+- [~] A low level in the same syntax: words, addresses, memory layouts (`define-primitive`, docs/LOWLEVEL.md). A
+      prototype: strings and symbols use it. To decide: does more of the runtime move there?
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.

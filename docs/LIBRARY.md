@@ -14,6 +14,7 @@ program does not use. Names starting with `%` are internal.
 | `output.scm` | output ports, `display write print` | numbers, errors |
 | `input.scm`, `reader.scm` | input ports, `read` | output |
 | `eval.scm` | `eval-core`; not in `all.scm` | all |
+| `low.scm` | strings in memory; `for` and `define-layout` for low-level procedures ([LOWLEVEL.md](LOWLEVEL.md)); only for the compiler | macros |
 
 Tests: `tests/lib/run.sh [-f] ["command that runs a program"]`. `-f` runs many more random cases.
 

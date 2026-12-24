@@ -71,7 +71,6 @@ exactly the number of arguments shown, and are also first-class values.
     make-flonum                  (high low) inverse
     char->integer integer->char
     string-length byte-ref byte-set!      (s i) (s i byte)
-    string=? (a b)         string-hash (s) see below
     vector-length vector-ref vector-set!
     vector                       any number of arguments
     symbol-value set-symbol-value!   (sym) (sym v) global variable by name; reading unbound is an error
@@ -93,11 +92,15 @@ operations. The seed must accept them too. As first-class values `+ - * = <
 > <= >=` are variadic procedures (defined in the library as `(define (+ . xs)
 ...)`-style wrappers by the compiler, natively in the seed).
 
-**Runtime procedures** (level B: in C in the seed, in the low-level dialect in
-the compiled system):
+**Procedures on strings** (in C in the seed; in the compiled system in `lib/low.scm`, on top of
+primitives written in the language itself, see [LOWLEVEL.md](LOWLEVEL.md)):
+
+    string=? (a b)         string-hash (s) see below
+    string-copy! (dst dst-start src src-start count)    memmove semantics, bounds checked
+
+**Runtime procedures** (level B: in C):
 
     make-vector (n fill)   make-string (n byte)
-    string-copy! (dst dst-start src src-start count)    memmove semantics, bounds checked
     string->symbol (s) copies s    make-symbol (s) uninterned
     apply (f x ... list)   call/cc (f)     continuation is a 1-argument procedure
     %read  (fd string start count) -> bytes read, 0 at end, negative on error
@@ -155,7 +158,10 @@ that nobody handles).
 Macros are not hygienic. A macro's expansion sees the names of the place where it is
 used; use `gensym` for the variables it introduces.
 
-## Host code
+## New primitives, and host code
+
+`define-primitive` defines an operation on untagged words and memory, in the language itself: see
+[LOWLEVEL.md](LOWLEVEL.md). Only compiled programs and the REPL have it, not the seed.
 
 Compiled programs can call code of the host, C for the C target, and be called by it: `define-host` and
 related forms, described in [HOST.md](HOST.md).

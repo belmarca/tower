@@ -58,11 +58,11 @@ readable C, built from nothing but a C compiler.
 | | |
 |---|---|
 | `seed/`      | the interpreter in C that starts everything |
-| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `live`, `backend-c`; the REPL |
+| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `low`, `live`, `backend-c`; the REPL |
 | `lib/`       | the library, in the language itself |
 | `runtime/c/` | memory, continuations, threads, system calls |
 | `tests/`     | tests and fuzzers for each part |
-| `examples/`  | small programs that use C libraries: sorting, compression, a web server |
+| `examples/`  | small programs: C libraries (sorting, compression, a web server), a virtual machine from one table |
 | `bench/`     | programs in this language and in C |
 | `docs/`      | see below |
 
@@ -73,6 +73,7 @@ readable C, built from nothing but a C compiler.
 - [VALUES](docs/VALUES.md): how data is represented
 - [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target
 - [HOST](docs/HOST.md): calling C, and being called by it
+- [LOWLEVEL](docs/LOWLEVEL.md): words, addresses and memory, in the same language
 - [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads
 - [R7RS](docs/R7RS.md): standard Scheme programs, built on top: how, and what deviates
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened
