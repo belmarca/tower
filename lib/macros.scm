@@ -7,8 +7,8 @@
 ;;; macro may be used as soon as it is defined: the order below matters.
 ;;;
 ;;; Macros are unhygienic. To limit accidents, temporaries are gensyms, and
-;;; expansions refer only to core forms, primitives and names starting with
-;;; `%' (plus `error' and `equal?'). In particular quasiquote does not refer to
+;;; expansions refer only to core forms, primitives and names starting with `%'
+;;; (plus `error' and `equal?'). In particular quasiquote does not refer to
 ;;; `list' or `append', which programs love to use as variable names.
 
 ;;; ---------------------------------------------------------------- Helpers
@@ -117,6 +117,33 @@
 (define-macro (unless test . body)
   (%list 'if test '(if #f #f) (cons 'begin body)))
 
+;;; ---------------------------------------------------------------- Equality
+
+;; Identical numbers, or the same object. Unlike =, tells 0. from -0., and nan
+;; is equal to itself: what one wants for constants.
+(define (eqv? a b)
+  (cond ((eq? a b) #t)
+        ((flonum? a)
+         (and (flonum? b)
+              (eq? (flonum-low a) (flonum-low b))
+              (eq? (flonum-high a) (flonum-high b))))
+        (else #f)))
+
+;; Structural on pairs, vectors and strings. Loops on circular data.
+(define (equal? a b)
+  (cond ((eq? a b) #t)
+        ((pair? a)
+         (and (pair? b) (equal? (car a) (car b)) (equal? (cdr a) (cdr b))))
+        ((string? a) (and (string? b) (string=? a b)))
+        ((vector? a)
+         (and (vector? b)
+              (let ((n (vector-length a)))
+                (and (= n (vector-length b))
+                     (let loop ((i 0))
+                       (or (= i n)
+                           (and (equal? (vector-ref a i) (vector-ref b i)) (loop (+ i 1)))))))))
+        (else (eqv? a b))))
+
 ;;; ---------------------------------------------------------------- Quasiquote
 
 ;; Translate template x at nesting level `depth'. Subtemplates without unquotes
@@ -187,11 +214,10 @@
 ;;; ---------------------------------------------------------------- Case
 
 ;; A test that variable v holds the constant d. eq? is enough for everything
-;; that fits in a word.
+;; that always fits in a word.
 (define (%datum-test v d)
   (cond ((string? d) `(if (string? ,v) (string=? ,v ,d) #f))
-        ((flonum? d) `(if (flonum? ,v) (= ,v ,d) #f))
-        ((or (pair? d) (vector? d)) `(equal? ,v ',d))
+        ((or (pair? d) (vector? d) (flonum? d)) `(equal? ,v ',d))
         (else `(eq? ,v ',d))))
 
 (define-macro (case e . clauses)
@@ -383,30 +409,33 @@
 (define (%match-pair v vars rows fail)
   (define (ignored? part)
     (null? (%filter (lambda (row) (%wildcard? (part (car (%row-patterns row))))) rows #f)))
-  (let ((a (if (ignored? car) #f (gensym "a"))) (d (if (ignored? cdr) #f (gensym "d"))))
+  (let ((a (if (ignored? %car-pattern) #f (gensym "a")))
+        (d (if (ignored? %cdr-pattern) #f (gensym "d"))))
     `(let (,@(if a `((,a (car ,v))) '()) ,@(if d `((,d (cdr ,v))) '()))
        ,(%match-rows
          `(,@(if a (%list a) '()) ,@(if d (%list d) '()) ,@vars)
          (%map1 (lambda (row)
                   (let ((p (car (%row-patterns row))))
-                    (%match-row `(,@(if a (%list (car p)) '())
-                                  ,@(if d (%list (cdr p)) '())
+                    (%match-row `(,@(if a (%list (%car-pattern p)) '())
+                                  ,@(if d (%list (%cdr-pattern p)) '())
                                   ,@(cdr (%row-patterns row)))
                                 (%row-bindings row)
                                 (%row-body row))))
                 rows)
          fail))))
 
-(define (%pair-pattern? p) (and (pair? p) (not (eq? (car p) 'quote))))
-(define (%constant p) (if (pair? p) (%cadr p) p))
+;; The pattern '(a . b) is a pair pattern too: ('a . 'b).
+(define (%quoted? p) (and (pair? p) (eq? (car p) 'quote)))
+(define (%constant p) (if (%quoted? p) (%cadr p) p))
+(define (%pair-pattern? p) (pair? (%constant p)))
+(define (%car-pattern p) (if (%quoted? p) (%list 'quote (car (%cadr p))) (car p)))
+(define (%cdr-pattern p) (if (%quoted? p) (%list 'quote (cdr (%cadr p))) (cdr p)))
 
-;; Do two constant patterns certainly match the same values? A "no" for equal
-;; compound data only costs a repeated test.
+;; Do two patterns match values of the same kind: pairs, or the same constant?
 (define (%same-constant? p q)
   (if (or (%pair-pattern? p) (%pair-pattern? q))
       (and (%pair-pattern? p) (%pair-pattern? q))
-      (let ((p (%constant p)) (q (%constant q)))
-        (if (and (string? p) (string? q)) (string=? p q) (eq? p q)))))
+      (equal? (%constant p) (%constant q))))
 
 (define (%filter keep? l wanted)
   (cond ((null? l) '())
