@@ -51,6 +51,8 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '(begin (find-early-reads! program) (map', '(begin #f (map'),
     ('boxes', 'the space test forgets the boxes of doubles', 'src/backend-c.scm',
      '(if (and (var? a) (flonum-var? a)) (+ n 2) n)', 'n'),
+    ('loop-boxes', 'a loop has no space test if all it uses are boxes for its own variables', 'src/backend-c.scm',
+     '(and target (boxes-for? (cdr target) (cddr t)))', '#f'),
     ('stack-frames', 'a stack that comes back from the heap is cut in the middle of a frame', 'runtime/c/control.c',
      '(to - from < 32 || TAG_OF(image[to]) != TAG_CODE)', '(to - from < 32)'),
     ('restart-arguments', 'arguments after the third are lost when a procedure waits for a collection', 'runtime/c/control.c',
