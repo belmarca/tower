@@ -35,16 +35,14 @@
 ;;; ---------------------------------------------------------------- Blanks and tokens
 
 (define (%blank? b) (or (eq? b 32) (and (<= 9 b) (<= b 13))))
-
-;; Whitespace, one of ()[]";' or the end of the file.
-(define (%delimiter? b)
-  (or (%blank? b)
-      (eq? b 40) (eq? b 41) (eq? b 34) (eq? b 59) (eq? b 39) (eq? b 91) (eq? b 93) (eq? b -1)))
+(define (%at-delimiter? port k)         ; k bytes ahead; the end of the file is one too
+  (let ((b (%peek port k))) (or (< b 0) (%byte-is? b %delimiter))))
 
 ;; Skip whitespace and comments. Return the byte that comes next, or -1.
 (define (%skip-blanks port)
   (let ((b (%peek port 0)))
-    (cond ((%blank? b) (%skip! port) (%skip-blanks port))
+    (cond ((eq? b 32) (%advance! port (%span port 1 %not-space)) (%skip-blanks port))
+          ((%blank? b) (%skip! port) (%skip-blanks port))
           ((eq? b 59) (%skip-line port) (%skip-blanks port))
           ((and (eq? b 35) (%skip-comment? port)) (%skip-blanks port))
           (else b))))
@@ -62,9 +60,7 @@
           ((and (eq? next 33) (equal? start '(1 . 1))) (%skip-line port) #t)
           (else #f))))
 
-(define (%skip-line port)
-  (let ((b (%peek port 0)))
-    (unless (or (eq? b 10) (eq? b -1)) (%skip! port) (%skip-line port))))
+(define (%skip-line port) (%advance! port (%span port 0 %newline)))
 
 (define (%skip-block port)              ; at #|; these comments nest
   (define start (%position port))
@@ -78,8 +74,7 @@
               (else (%skip! port) (loop depth)))))))
 
 ;; Take the next k bytes and those after them, up to a delimiter.
-(define (%read-token port k)
-  (if (%delimiter? (%peek port k)) (%take port k) (%read-token port (+ k 1))))
+(define (%read-token port k) (%take port (%span port k %delimiter)))
 
 ;;; ---------------------------------------------------------------- Data
 
@@ -144,7 +139,7 @@
   (let loop ((last head))
     (let ((b (next)))
       (cond ((eq? b close))
-            ((and (eq? b 46) (%delimiter? (%peek port 1)) (not (eq? last head)))
+            ((and (eq? b 46) (%at-delimiter? port 1) (not (eq? last head)))
              (dotted-tail last))
             (else
              ;; The first pair of a list is where the list starts.
@@ -181,7 +176,7 @@
   (%take port 2)
   (let ((b (%peek port 0)))
     (cond ((eq? b -1) (bad "#\\"))
-          ((%delimiter? b) (%skip! port) (integer->char b))
+          ((%at-delimiter? port 0) (%skip! port) (integer->char b))
           (else
            (let ((size (%char-size port)))
              (let ((token (%read-token port size)))
@@ -211,7 +206,13 @@
         (cond ((eq? b 34) (%skip! port) (get-output-string out))
               ((eq? b 92) (%read-escape port out) (loop))
               ((eq? b -1) (%syntax-error port start "end of file in the string that starts here"))
-              (else (%skip! port) (%put-byte b out) (loop)))))))
+              ((eq? b 10) (%skip! port) (%put-byte b out) (loop))
+              (else                     ; copy a run of ordinary bytes
+               (let ((n (%span port 1 %in-string)))
+                 (let ((pos (input-port-pos port)))
+                   (%put-substring (input-port-buffer port) pos (+ pos n) out)
+                   (%advance! port n)
+                   (loop)))))))))
 
 ;; Backslash and what follows. \xHH; denotes a byte up to FF, since strings are
 ;; made of bytes, and the UTF-8 encoding of a character from 100 on.
