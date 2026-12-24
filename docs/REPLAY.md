@@ -117,6 +117,7 @@ then with the reduction. The sets of possible results must be equal.
   an OS *processor* is not found; that of a thread is.
 - **The rest of the library** (output, hash tables...) runs as a single step, and lists are taken as immutable: if a
   program shares a table without a mutex, or uses `set-car!` on shared data, nothing is said.
+- **Low-level procedures** ([LOWLEVEL.md](LOWLEVEL.md)) are a part of the step before them: what they do to shared data is not seen.
 - **Places without a space test.** We may interrupt a thread at every step, a compiled program only at a test. So a report
   could show something that this compiler's code never does; but no code should rely on that.
 - Threads that wait for files, idle processors (one of which watches the files), callbacks from C, threads that are

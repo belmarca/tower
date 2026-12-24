@@ -80,7 +80,12 @@
           p)
         m)))
 
-(define (eval-at-compile-time form) (eval-core (link-helpers (expand form '()))))
+(define (eval-at-compile-time form)
+  (let ((outside low-level?))
+    (set! low-level? #f)                 ; macros are not, even if we met this one there
+    (let ((code (link-helpers (expand form '()))))
+      (set! low-level? outside)
+      (eval-core code))))
 
 (define (link-helpers x)
   (cond ((not (pair? x)) x)
@@ -142,7 +147,7 @@
         ((pair? x)
          (let ((outside enclosing))
            (set! enclosing (cons x outside))
-           (let ((e (if mark-line (expand-marked x env) (expand-form x env))))
+           (let ((e (if (and mark-line (not low-level?)) (expand-marked x env) (expand-form x env))))
              (set! enclosing outside)
              e)))
         ((null? x) (syntax-error "() is not an expression, quote it" x))
@@ -169,7 +174,11 @@
     (cond (local (cdr local))
           ((or (table-ref core-forms x #f) (table-ref macro-table x #f))
            (syntax-error "this is syntax, not a variable" x))
-          (else (note-use! x #f) (list 'global x)))))
+          (low-level? (syntax-error "a low-level procedure has only its own variables, not" x))
+          (else
+           (primitive-of x x)            ; an error, if it is on words
+           (note-use! x #f)
+           (list 'global x)))))
 
 (define (expand-all l env) (map (lambda (x) (expand x env)) l))
 
@@ -180,10 +189,26 @@
     (if (and (eq? op 'apply) (not (assq op env)) (not (table-ref user-globals op #f)) (> (length x) 3))
         (set! x (list 'apply (cadr x)
                       (let loop ((l (cddr x))) (if (null? (cdr l)) (car l) (list 'cons (car l) (loop (cdr l))))))))
-    (let ((e (if (and (symbol? op) (not (assq op env)) (primitive op) (not (table-ref user-globals op #f)))
-                 (expand-primitive op x (expand-all (cdr x) env))
-                 (cons 'call (cons (expand-operator op x env) (expand-all (cdr x) env))))))
-      (if announcing? (add-step e x) e))))      ; see steps.scm
+    (let ((e (cond ((and low-level? (eq? op 'not) (not (assq op env)) (= (length x) 2))     ; elsewhere, a procedure
+                    (list 'if (expand (cadr x) env) ''#f ''#t))
+                   ((and (symbol? op) (not (assq op env)) (primitive-of op x)) =>
+                    (lambda (op) (expand-primitive op x (expand-all (cdr x) env))))
+                   (else (cons 'call (cons (expand-operator op x env) (expand-all (cdr x) env)))))))
+      (if (and announcing? (not low-level?)) (add-step e x) e))))      ; see steps.scm
+
+;; The operation that op stands for in the call x, or #f. Operations made with define-primitive
+;; (low.scm) belong to a module, like variables. In low-level procedures there are others than
+;; elsewhere, and there is nothing else to call.
+(define (primitive-of op x)
+  (let* ((library? (in-library? source-file)) (name (if library? op (table-ref imports op op)))
+         (ours? (table-ref user-globals op #f)) (p (if ours? #f (find-low-procedure name)))
+         (low (and p (or (not library?) (in-library? (low-procedure-file p))) name)))
+    (cond (low-level?
+           (or low (if (low-operation? op) op #f)
+               (syntax-error "low-level procedures can only call operations on words and each other:" x)))
+          (low (if (op-flag? low 'low) (syntax-error "words are only for low-level procedures:" x) low))
+          (else (and (not p) (not ours?) (primitive op) (not (op-flag? op 'low)) op)))))
+(define low-level? #f)                   ; is this the body of a low-level procedure?
 
 (define (expand-operator op x env)
   (cond ((or (not (symbol? op)) (assq op env)) (expand op env))
@@ -399,7 +424,8 @@
        (list (expand-definition (normalize-define form))))
       (('define . rest)
        (let ((d (normalize-define form)))
-         (if (or (primitive (car d)) (eq? (car d) 'apply)) (table-set! user-globals (car d) #t))
+         (if (or (primitive (car d)) (find-low-procedure (table-ref imports (car d) #f)) (eq? (car d) 'apply))
+             (table-set! user-globals (car d) #t))
          (if (not library?) (begin (table-set! macro-helpers (car d) (cadr d)) (note-definition! (car d) (cadr d))))
          (list (expand-definition d))))
       (((? symbol? name) . _)

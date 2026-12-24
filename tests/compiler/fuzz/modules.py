@@ -60,6 +60,13 @@ def split_case(number, forms):
     parts = cut(forms)
     home = {defined(f): i for i, part in enumerate(parts) for f in part if defined(f)}
     used = [set().union(*map(names, part)) for part in parts]
+    # A module that nobody uses does not run: use those that do more than define things.
+    acts = [any(not defined(f) for f in part) for part in parts]
+    for i in range(len(parts)):
+        for j in range(i):
+            exported = [n for n in home if home[n] == j and n in set().union(*used[j + 1:])]
+            if acts[j] and exported and not used[i].intersection(exported):
+                used[i].add(exported[0])
     short = {'test@': f'test{number}'}
     for name in [n for n in home if n != 'test@']:      # the first name that no file needs for another
         others = set().union(*(u for u in used if name in u))
@@ -78,7 +85,7 @@ def split_case(number, forms):
         for j in range(i):
             wanted = sorted(short[n] for n in needed if needed[n] == j)
             by_name = ambiguous or (i + j + len(part)) % 2
-            if wanted or not by_name:
+            if wanted or not by_name or acts[j]:
                 lines.append(f'(use "{module[j]}.scm"' + (' ' + ' '.join(wanted) if by_name else '') + ')')
         lines.append('(export' + ''.join(' ' + short[n] for n in exported) + ')')
         lines += [show(rename(f, short)) for f in part]

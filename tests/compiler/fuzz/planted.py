@@ -19,6 +19,7 @@ import collections, os, re, shutil, sys
 from fuzz import COMPILER_MEMORY, ROOT
 from limited import run, stop_all_on_signals
 
+JOBS = os.environ.get('JOBS', '2')
 BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('parallel-assignment', 'variables of a loop that are exchanged are assigned one after the other', 'src/backend-c.scm',
      '(if clash?\n', '(if #f\n'),
@@ -102,7 +103,7 @@ def plant(bug):
 
     def command(*c):
         os.chdir(copy)
-        return run(c, 900, COMPILER_MEMORY, env={**os.environ, 'OPT': '-O1', 'JOBS': '2', 'LDFLAGS': '-rdynamic'})
+        return run(c, 900, COMPILER_MEMORY, env={**os.environ, 'OPT': '-O1', 'JOBS': JOBS, 'LDFLAGS': '-rdynamic'})
     status, out, err = command('build/seed', 'src/main.scm', 'src/main.scm', '--library', 'lib/', '-o', 'build/self.c')
     if status != 0:
         return None, 'caught: the compiler does not compile itself: ' + (out + err).decode('utf-8', 'replace').split('\n')[0][:100]
@@ -118,7 +119,7 @@ def hunt(copy, mode='gc'):
     done = 0
     for count in (30, 90, 360):
         status, out, err = run([copy + '/tests/compiler/fuzz/fuzz.py', '--first', str(done), '--count', str(count), '--batch', '10' if done == 0 else '30',
-                                '--modes', 'gc' if mode == 'direct' else mode, '--timeout', '10', '--jobs', '2', '--no-reduce'] + (['--direct'] if mode == 'direct' else []), 7200, 4 * COMPILER_MEMORY)
+                                '--modes', 'gc' if mode == 'direct' else mode, '--timeout', '10', '--jobs', JOBS, '--no-reduce'] + (['--direct'] if mode == 'direct' else []), 7200, 4 * COMPILER_MEMORY)
         done += count
         if status not in (0, 1):
             return f'the fuzzer itself failed: {status}: ' + err.decode('utf-8', 'replace')[-300:]

@@ -110,6 +110,7 @@
   (let ((items (append (expand-file (string-append library-directory "all.scm") #t)
                        (if steps? (expand-file (string-append library-directory "explore.scm") #t) '())
                        (expand-file (string-append library-directory "eval.scm") #t)
+                       (expand-file (string-append library-directory "low.scm") #t)
                        (expand-file (string-append library-directory "wrappers.scm") #t)
                        (fixed-wrappers))))
     (set! library-values (make-table))   ; for check-uses, below
@@ -219,7 +220,7 @@
 (define (compile-items library program exported)
   (reset-globals! library)
   (let* ((items (optimize library program (cons '%trap exported)))
-         (procs (lower-program items)))
+         (procs (map improve (lower-program items))))
     (cons 'program
           (cons (if (null? exported)
                     '()
@@ -227,7 +228,7 @@
                      (map (lambda (p) (cons (car p) (car p)))
                           (filter (lambda (p) (runtime-procedure? (car p))) runtime-procedures))
                      (static-procedures exported)))
-                (map improve procs)))))
+                (append procs (low-procedures-used procs '(%hash-bytes %find-symbol)))))))      ; for system.c
 
 ;; The IR of code to be linked to a system that has the library already, and maybe
 ;; modules, described by the items in `library' too. These procedures can still be
@@ -255,5 +256,5 @@
   (for-each check-calls items)
   ;; Except for %trap, which every target provides: `lower-call' knows that it does not return.
   (for-each (lambda (n) (if (not (eq? n '%trap)) (set-global-defs! (global-info n) 0))) (defined-names library))
-  (let ((procs (lower-program items)))
-    (cons 'program (cons (static-procedures (defined-names items)) (map improve procs)))))
+  (let ((procs (map improve (lower-program items))))
+    (cons 'program (cons (static-procedures (defined-names items)) (append procs (low-procedures-used procs '()))))))

@@ -54,6 +54,12 @@
         (table-set! procedure-names label name)
         (set! declarations (cons name declarations))
         name)))
+(define (low-procedure-c name)           ; the same, for low-level procedures
+  (or (table-ref low-procedure-names name #f)
+      (let ((c (unique-name (string-append "p_" (c-name name)))))
+        (table-set! low-procedure-names name c)
+        c)))
+(define low-procedure-names (make-table))
 (define declarations '())                ; segments to declare at the top
 
 (define (var-c v) (string-append (c-name (var-name v)) "_" (number->string (var-id v))))
@@ -72,7 +78,9 @@
         name)))
 
 (define (constant-c d)
-  (cond ((fixnum? d) (string-append "FIX(" (number->string d) (if (< -1000000000 d 1000000000) ")" "LL)")))
+  (cond ((fixnum? d)
+         (let ((n (string-append (number->string d) (if (< -1000000000 d 1000000000) "" "LL"))))
+           (if low-level? n (string-append "FIX(" n ")"))))
         ((eq? d #t) "TRUE")
         ((eq? d #f) "FALSE")
         ((null? d) "NIL")
@@ -120,18 +128,20 @@
 
 ;; An atom as a C expression of type word...
 (define (atom-c a)
-  (cond ((record? a) (if (flonum-var? a) (string-append "FLO(" (var-c a) ")") (var-c a)))
+  (cond ((and (record? a) (expression-of a)) => low-operand-c)
+        ((record? a) (if (flonum-var? a) (string-append "FLO(" (var-c a) ")") (var-c a)))
         ((eq? (car a) 'proc) (word-c (image-closure! c-image (cadr a))))
         (else (constant-c (cadr a)))))
 
 ;; ... or double, for one known to hold a flonum. (For another constant, the code
 ;; is never reached: the check before it has failed.)
 (define (atom-double-c a)
-  (cond ((record? a) (if (flonum-var? a) (var-c a) (string-append "flonum_value(" (var-c a) ")")))
+  (cond ((and (record? a) (expression-of a)) => low-operand-c)
+        ((record? a) (if (flonum-var? a) (var-c a) (string-append "flonum_value(" (var-c a) ")")))
         (else (double-c (if (flonum? (cadr a)) (cadr a) 0.0)))))
 
 (define (declare-c v) (string-append (if (flonum-var? v) "double " "word ") (var-c v)))
-(define (as-variable v a) (if (flonum-var? v) (atom-double-c a) (atom-c a)))
+(define (as-variable v a) (without-parentheses (if (flonum-var? v) (atom-double-c a) (atom-c a))))
 
 ;; ---- Operations --------------------------------------------------------------------------------
 
@@ -190,7 +200,6 @@
         (make-flonum d "BOTH_FIXNUMS($1, $2) && HALF_OK($1) && HALF_OK($2)" "MAKE_DOUBLE($1, $2)")
         (char->integer w "IS_CHAR($1)" "FIX(CHAR_CODE($1))")
         (integer->char w "IS_FIXNUM($1) && $1 <= FIX(CHAR_MAX_CODE)" "MAKE_CHAR(UNFIX($1))")
-        (string=? t "IS_STRING($1) && IS_STRING($2)" "strings_equal($1, $2)") (string-hash w "IS_STRING($1)" "string_hash($1)")
         (string-length w "IS_STRING($1)" "FIX(STRING_LENGTH($1))") (%string-length w #f "FIX(STRING_LENGTH($1))")
         (byte-ref w "IS_STRING($1) && IS_FIXNUM($2) && UNFIX($2) >= 0 && (word)UNFIX($2) < STRING_LENGTH($1)" "FIX(BYTE_AT($1, $2))")
         (%byte-ref w "(word)$2 < FIX(STRING_LENGTH($1))" "FIX(BYTE_AT($1, $2))")
@@ -213,7 +222,22 @@
         (%dynamic w #f "vm.dynamic") (%set-dynamic! n #f "vm.dynamic = $1")
         (%note-caller! n #f "NOTE_CALLER($1)")
         (cell-ref w #f "CELL_VALUE($1)") (cell-set! n #f "STORE(CELL_VALUE($1), $2)")
-        (self w #f "self")))
+        (self w #f "self")
+
+        ;; Words, in low-level procedures
+        (%word+ w #f "$1 + $2") (%word- w #f "$1 - $2") (%word* w #f "$1 * $2")
+        (%word-quotient w #f "WORD_QUOTIENT($1, $2)") (%word-remainder w #f "WORD_REMAINDER($1, $2)")
+        (%word-and w #f "$1 & $2") (%word-or w #f "$1 | $2") (%word-xor w #f "$1 ^ $2")
+        (%word-shift-left w #f "(word)$1 << $2") (%word-shift-right w #f "WORD_SHIFT_RIGHT($1, $2)")
+        (unsigned-shift-right w #f "(word)$1 >> $2") (unsigned< t #f "(word)$1 < (word)$2")
+        (%word= t #f "$1 == $2") (%word< t #f "(sword)$1 < (sword)$2") (%word> t #f "(sword)$1 > (sword)$2")
+        (%word<= t #f "(sword)$1 <= (sword)$2") (%word>= t #f "(sword)$1 >= (sword)$2")
+        (word->double d #f "(double)(sword)$1") (double->word w #f "(word)(sword)#1")
+        (value->word w #f "$1") (word->value w #f "$1")
+        (load w #f "WORD_AT($1)") (store! n #f "WORD_AT($1) = $2")
+        (load-byte w #f "BYTE_AT_ADDRESS($1)") (store-byte! n #f "BYTE_AT_ADDRESS($1) = $2")
+        (load-double d #f "DOUBLE_AT($1)") (store-double! n #f "DOUBLE_AT($1) = #2")
+        (copy-bytes! n #f "memmove((void *)$1, (void *)$2, $3)")))
     t))
 
 (define (fill template args)
@@ -221,12 +245,27 @@
     (let loop ((i 0) (start 0) (parts '()))
       (cond ((= i n) (string-append* (reverse (cons (substring template start n) parts))))
             ((and (memv-char? (string-ref template i)) (< (+ i 1) n) (char-numeric? (string-ref template (+ i 1))))
-             (let ((a (list-ref args (- (byte-ref template (+ i 1)) 49))))
+             (let* ((a (list-ref args (- (byte-ref template (+ i 1)) 49)))
+                    (text (if (char=? (string-ref template i) #\$) (atom-c a) (atom-double-c a))))
                (loop (+ i 2) (+ i 2)
-                     (cons (if (char=? (string-ref template i) #\$) (atom-c a) (atom-double-c a))
+                     (cons (if (alone? template i (+ i 2)) (without-parentheses text) text)
                            (cons (substring template start i) parts)))))
             (else (loop (+ i 1) start parts))))))
 (define (memv-char? c) (or (char=? c #\$) (char=? c #\#)))
+
+;; Is what goes to positions i to j of the template a whole argument, or all that is assigned?
+(define (alone? template i j)
+  (and (or (= i 0) (char=? (string-ref template (- i 1)) #\()
+           (and (> i 1) (memv (string-ref template (- i 2)) '(#\, #\=)) #t))
+       (or (= j (string-length template)) (and (memv (string-ref template j) '(#\) #\,)) #t))))
+(define (without-parentheses text)       ; around all of it
+  (define end (- (string-length text) 1))
+  (define (closing i depth)              ; where the parenthesis at the start is closed
+    (case (string-ref text i)
+      ((#\() (closing (+ i 1) (+ depth 1)))
+      ((#\)) (if (= depth 1) i (closing (+ i 1) (- depth 1))))
+      (else (closing (+ i 1) depth))))
+  (if (and (char=? (string-ref text 0) #\() (= (closing 0 0) end)) (substring text 1 end) text))
 
 ;; By zero, or too large?
 (define (blame-division-c op a b)
@@ -299,9 +338,17 @@
       (emit "\n")))
   (cond
    ((atom? s) (result 'w (if (and x (flonum-var? x)) (atom-c s) (atom-c s))))
+   ((and low-level? (memq (car s) '(cell cell-ref cell-set!)))           ; a cell is a C variable
+    (if (eq? (car s) 'cell-set!)
+        (emit "    " (var-c (cadr s)) " = " (as-variable (cadr s) (caddr s)) ";\n")
+        (emit "    " (declare-c x) " = " (as-variable x (cadr s)) ";\n")))
    (else
     (let ((op (car s)) (args (cdr s)))
       (cond
+       ((find-low-procedure op) =>
+        (lambda (p)
+          (if x (result (if (eq? (low-procedure-result p) 'double) 'd 'w) (low-call-c p args))
+              (emit "    " (low-call-c p args) ";\n"))))
        ((find-host-function op) =>
         (lambda (f)
           (let ((value (emit-host-call f args)))
@@ -601,7 +648,7 @@
 
 (define (emit-tail t)
   (case (car t)
-    ((let) (emit-op (cadr t) (caddr t)) (emit-tail (cadddr t)))
+    ((let) (if (not (and low-level? (becomes-expression? t))) (emit-op (cadr t) (caddr t))) (emit-tail (cadddr t)))
     ((do)
      (cond ((eq? (car (cadr t)) '%blame!)  ; until the end of the segment, or of this branch
             (let ((before blamed))
@@ -612,11 +659,14 @@
             (let ((where (cadr (cadr t)))) (set! next-call-line (and (constant? where) (cadr where))))
             (emit-tail (caddr t)))
            (else (emit-op #f (cadr t)) (emit-tail (caddr t)))))
-    ((return) (emit "    RETURN(" (atom-c (cadr t)) ");\n"))
+    ((return) (if low-level? (emit-low-return (cadr t)) (emit "    RETURN(" (atom-c (cadr t)) ");\n")))
     ((if)
-     (let ((c (condition-c (cadr t))))
-       (emit "    if (" c ") {\n") (emit-tail (caddr t))
-       (emit "    } else {\n") (emit-tail (cadddr t)) (emit "    }\n")))
+     (let loop ((t t) (start "    if ("))
+       (let ((c (condition-c (cadr t))))
+         (emit start c ") {\n") (emit-tail (caddr t)))
+       (if (and low-level? (eq? (car (cadddr t)) 'if))      ; elsewhere, conditions can need statements
+           (loop (cadddr t) "    } else if (")
+           (begin (emit "    } else {\n") (emit-tail (cadddr t)) (emit "    }\n")))))
     ((tail) (emit-call (cadr t) (caddr t)))
     ((call) (emit-frame t) (emit-call (caddr t) (cadddr t)))
     ((join)
@@ -625,7 +675,7 @@
         (know-label! j #f params after)
         (let ((entry (cons j #f)))
           (set! inline-labels (cons entry inline-labels))
-          (for-each (lambda (p) (emit "    " (declare-c p) ";\n")) params)
+          (for-each (lambda (p) (emit "    " (declare-c p) ";\n")) (needed params))
           (emit "    {\n") (emit-tail body) (emit "    }\n")
           (set! inline-labels (delete-entry entry inline-labels))
           (if (cdr entry)
@@ -654,12 +704,15 @@
 (define (emit-loop-body l params body)
   (let ((entry (cons l #f)))
     (set! inline-labels (cons entry inline-labels))
+    (emit "  " (label-c l) ":\n")
     ;; To let others run, leave this function and start again in the loop's own.
-    (emit "  " (label-c l) ":\n    if (!")
-    (if (iteration-allocates? body (list (cons l params))) (emit "SPACE_FOR(" extra-space ")") (emit "NO_INTERRUPT"))
-    (emit ") {\n")
-    (jump-to-label-segment l params)
-    (emit "    }\n    {\n")
+    (if (not low-level?)
+        (begin
+          (emit "    if (!" (if (iteration-allocates? body (list (cons l params))) (string-append "SPACE_FOR(" (number->string extra-space) ")") "NO_INTERRUPT")
+                ") {\n")
+          (jump-to-label-segment l params)
+          (emit "    }\n")))
+    (emit "    {\n")
     (emit-tail body)
     (emit "    }\n")
     (set! inline-labels (delete-entry entry inline-labels))))
@@ -694,9 +747,9 @@
 
 ;; params = args, as if all at once.
 (define (assign-parallel params args)
-  (let* ((moves (filter (lambda (m) (not (eq? (car m) (cadr m)))) (map list params args)))
+  (let* ((moves (filter (lambda (m) (not (or (eq? (car m) (cadr m)) (null? (needed (list (car m))))))) (map list params args)))
          (clash? (let loop ((l moves) (written '()))
-                   (and (pair? l) (or (and (memq (cadr (car l)) written) #t)
+                   (and (pair? l) (or (any (lambda (x) (memq x written)) (variables-read (cadr (car l))))
                                       (loop (cdr l) (cons (car (car l)) written)))))))
     (if clash?
         (begin
@@ -744,6 +797,81 @@
                    (trap-c (constant-c 'call) fc (string-append "FIX(" (number->string (length args)) ")")) ";\n")
              (emit "    ARGC(" (length args) ");\n")
              (emit-jump (string-append "CODE_OF(" fc ")") fc values))))))
+
+;; ---- Low-level procedures ------------------------------------------------------------------------------------
+
+;; Those are plain C functions. They have neither calls that push a frame nor loops
+;; that can be interrupted, so what is above suffices for their code, with two
+;; differences while `low-level?' is true: literal numbers are words, and an operation
+;; whose result is used only once is written where it is used, if nothing gets in its way.
+
+(define (low-type-c type) (case type ((void) "void") ((double) "double") (else "word")))
+(define (low-call-c p args)
+  (string-append (low-procedure-c (low-procedure-name p)) "("
+                 (commas (map (lambda (p a) (without-parentheses (if (eq? (cdr p) 'double) (atom-double-c a) (atom-c a))))
+                              (low-procedure-params p) args))
+                 ")"))
+
+(define (low? p) (eq? (car p) 'low))
+(define (emit-low-procedure p)
+  (match p
+    ((_ name params result body)
+     (emit "\n/* " (comment-text name (map (lambda (p) (var-name (car p))) params)) " */\ninline " (low-type-c result) " "
+           (low-procedure-c name) "(" (if (null? params) "void" (commas (map (lambda (p) (declare-c (car p))) params))) ")\n{\n")
+     (set! label-code '())
+     (set! inline-labels '())
+     (set! rare? #f)
+     (set! this-result result)
+     (emit-tail body)
+     (emit "}\n"))))
+(define this-result 'void)
+(define (emit-low-return a)
+  (emit "    return"
+        (if (eq? this-result 'void) ""
+            (string-append " " (without-parentheses (if (eq? this-result 'double) (atom-double-c a) (atom-c a)))))
+        ";\n"))
+
+;; One external definition of each, for the runtime.
+(define (low-prototype p)
+  (string-append "extern " (low-type-c (cadddr p)) " " (low-procedure-c (cadr p)) "("
+                 (if (null? (caddr p)) "void" (commas (map (lambda (p) (low-type-c (cadr p))) (caddr p)))) ");\n"))
+
+;; (var-value x) is the operation to be written instead of x, or #f.
+(define (expression-of x) (and low-level? (var-value x)))
+(define (low-operand-c s)                ; in parentheses, unless it looks like a call
+  (cond ((find-low-procedure (car s)) => (lambda (p) (low-call-c p (cdr s))))
+        ((eq? (car s) 'cell-ref) (var-c (cadr s)))
+        (else
+         (let* ((e (table-ref op-templates (car s) #f)) (text (fill (caddr e) (cdr s))))
+           (cond ((eq? (car e) 't) (string-append "BOOL(" text ")"))
+                 ((and (memv (string-ref (caddr e) 0) '(#\$ #\# #\()) (not (string=? (caddr e) "$1"))) (string-append "(" text ")"))
+                 (else text))))))
+(define (variables-read a)
+  (cond ((not (record? a)) '())
+        ((expression-of a) => (lambda (s) (append-map variables-read (cdr s))))
+        (else (list a))))
+(define (reads-memory? s)
+  (or (eq? (car s) 'cell-ref) (op-flag? (car s) 'reads)
+      (any (lambda (a) (and (record? a) (expression-of a) (reads-memory? (expression-of a)))) (cdr s))))
+(define (needed params) (if low-level? (filter (lambda (p) (> (var-refs p) 0)) params) params))
+
+(define (becomes-expression? t)          ; t: (let x s rest)
+  (let ((x (cadr t)) (s (caddr t)))
+    (define (uses? s) (if (atom? s) (eq? s x) (memq x (cdr s))))
+    (define (met? t reads?)              ; do we find x before anything that changes what s reads?
+      (case (car t)
+        ((let) (or (uses? (caddr t)) (and (or (not reads?) (without-effect? (caddr t))) (met? (cadddr t) reads?))))
+        ((do) (or (uses? (cadr t)) (and (not reads?) (met? (caddr t) reads?))))
+        ((if) (or (uses? (cadr t)) (met? (caddr t) reads?) (met? (cadddr t) reads?)))
+        ((return) (eq? (cadr t) x))
+        ((goto) (memq x (cddr t)))
+        ((join) (met? (list-ref t 4) reads?))
+        ((loop) (memq x (cadddr t)))))
+    (let ((once? (and x (= (var-refs x) 1) (pair? s) (not (atom? s)) (not (eq? (car s) 'cell)) (without-effect? s)
+                      (and (met? (cadddr t) (reads-memory? s)) #t))))
+      (if x (set-var-value! x (and once? s)))
+      once?)))
+(define (without-effect? s) (or (atom? s) (memq (car s) '(cell cell-ref)) (op-droppable? (car s))))
 
 ;; ---- Procedures ----------------------------------------------------------------------------------------------
 
@@ -805,7 +933,8 @@
 
 ;; Forget the previous program.
 (define (reset-backend!)
-  (set! used-names (make-table)) (set! procedure-names (make-table)) (set! symbol-names (make-table))
+  (set! used-names (make-table)) (set! symbol-names (make-table))
+  (set! procedure-names (make-table)) (set! low-procedure-names (make-table))
   (set! declarations '()) (set! debug-entries '()) (set! part-count 1) (set! segment-count 0)
   (set! constant-words '()) (set! direct-names (make-table)) (set! direct-declarations '()))
 
@@ -842,12 +971,17 @@
   (set! c-out (open-output-string))
   (procedure-name '%trap)                ; claim the names vm.h expects
   (procedure-name '%main)
+  (for-each low-procedure-c '(%hash-bytes %find-symbol))
   ;; None if steps are explored, or the tests of segments are a clock: see docs/REPLAY.md.
-  (find-direct-procedures! (if (or steps? count-tests?) '() (cddr program)))
+  (find-direct-procedures! (if (or steps? count-tests?) '() (remove low? (cddr program))))
   (for-each (lambda (s) (symbol-c (car s))) (cadr program))
   (emit-host-segments (if for-module? (used-host-functions program) host-functions))
-  (emit-procedures (cddr program))
-  (let ((code (get-output-string c-out)))
+  (emit-procedures (remove low? (cddr program)))
+  (let ((code (get-output-string c-out))
+        (low-level-code (emitted (lambda ()
+                                   (set! low-level? #t)
+                                   (for-each emit-low-procedure (filter low? (cddr program)))
+                                   (set! low-level? #f)))))
     (set! c-out out)
     (emit "/* PARTS=" part-count ". Generated by the compiler. The macros are explained in runtime/c/vm.h. */\n"
           (host-prologue-c)
@@ -872,8 +1006,10 @@
       (for-each (lambda (name) (emit "DECLARE(" name ");\n")) (reverse declarations))
       (for-each (lambda (e) (emit "DECLARE(" (procedure-name (car e)) "_checked);\n"))
                 (filter (lambda (e) (table-ref procedure-names (car e) #f)) (table->list procedure-names)))
+      (if (> (string-length low-level-code) 0) (emit "\n/* Low-level procedures: docs/LOWLEVEL.md */\n"))
+      (emit-indented low-level-code)
       (for-each (lambda (d) (emit "extern " d ";\n")) (reverse direct-declarations))
-      (emit "\n#if IN_PART(0)\nword data[] = {")
+      (emit "\n#if IN_PART(0)\n" (string-append* (map low-prototype (filter low? (cddr program)))) "\nword data[] = {")
       (let loop ((l words) (i 0))
         (if (pair? l)
             (begin (if (= (remainder i 4) 0) (emit "\n    "))

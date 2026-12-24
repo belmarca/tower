@@ -10,7 +10,7 @@
          (lambda (inclusion)
            (map (lambda (form) `(register-macro! ',(caadr form) (lambda ,(cdadr form) . ,(cddr form))))
                 (filter (lambda (form) (if (pair? form) (eq? (car form) 'define-macro) #f)) (forms (cadr inclusion)))))
-         (forms "all.scm"))))
+         (append (forms "all.scm") '((include "low.scm"))))))
 (library-macros "lib/")
 
 (export-library)

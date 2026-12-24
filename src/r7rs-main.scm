@@ -20,6 +20,7 @@
 (include "optimize.scm")
 (include "lower.scm")
 (include "improve.scm")
+(include "low.scm")
 (include "live.scm")
 (include "image.scm")
 (include "backend-c.scm")
