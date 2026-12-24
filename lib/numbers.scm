@@ -143,7 +143,7 @@
                    (if (<= len point)
                        (string-append s (make-string (- point len) 48) ".0")
                        (string-append (substring s 0 point) "." (substring s point len))))
-                  ((and (< -7 point) (<= point 0))
+                  ((and (< -6 point) (<= point 0))
                    (string-append "0." (make-string (- point) 48) s))
                   (else
                    (string-append (substring s 0 1) (if (= len 1) "" ".") (substring s 1 len)
@@ -179,22 +179,25 @@
 ;; between 2^n and 2^(n+1). 1233/4096 is log10(2) to 5 digits.
 (define (%decimal-exponent n) (shift-right (* n 1233) 12))
 
-;; Digits of r/s, the first having weight 10^scale if it is not 0.
-(define (%generate-digits r s low narrow even? scale k)
+;; Digits of r/s, the first of weight 10^scale; it can be 0. closed?: the ends of
+;; the interval belong to it.
+(define (%generate-digits r s low narrow closed? scale k)
   (define (high low) (if (eq? narrow 0) low (%big+ low low 0)))
-  (define (inside? order) (if even? (<= order 0) (< order 0)))
+  (define (inside? order) (if closed? (<= order 0) (< order 0)))
   (define (loop r low scale n)
     (let ((q+r (%big-divide r s)))
       (let ((n (+ (* n 10) (car q+r))) (r (cdr q+r)))
         (let ((down? (inside? (%big-compare r low)))               ; n is close enough
               (up? (inside? (%big-compare s (%big+ r (high low) 0))))) ; n + 1 is
-          (cond ((and (not down?) (not up?))
-                 (loop (%big*+ r 10 0) (%big*+ low 10 0) (- scale 1) n))
-                ((and down? (or (not up?) (< (%big-compare (%big+ r r 0) s) 0))) (k n scale))
-                (else (k (+ n 1) scale)))))))
+          (cond ((and down? up?)        ; take the closest, or the even one
+                 (let ((order (%big-compare (%big+ r r 0) s)))
+                   (k (if (or (< order 0) (and (= order 0) (even? n))) n (+ n 1)) scale)))
+                (down? (k n scale))
+                (up? (k (+ n 1) scale))
+                (else (loop (%big*+ r 10 0) (%big*+ low 10 0) (- scale 1) n)))))))
   (let ((s10 (%big*+ s 10 0)))
     (if (inside? (%big-compare s10 (%big+ r (high low) 0)))
-        (%generate-digits r s10 low narrow even? (+ scale 1) k) ; scale was too low
+        (%generate-digits r s10 low narrow closed? (+ scale 1) k) ; scale was too low
         (loop r low scale 0))))
 
 ;;; ---------------------------------------------------------------- string->number
@@ -306,8 +309,8 @@
 ;;; ---------------------------------------------------------------- Elementary functions
 
 ;; Argument reduction and polynomials are those of fdlibm (Sun Microsystems,
-;; 1993). Without its last corrections, errors are around 1 ulp, against 0.5
-;; for a perfect result. sin and cos lose precision, gradually, when |x|
+;; 1993). Results differ from the correctly rounded ones by at most 1 ulp, in
+;; tests against the C library. sin and cos lose precision, gradually, when |x|
 ;; exceeds 10^6 or so.
 
 ;; c0 + z c1 + z^2 c2 ...

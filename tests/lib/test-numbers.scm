@@ -1,0 +1,81 @@
+;;; Usage: test-numbers.scm [reference data, made by gen-numbers.py]
+(include "check.scm")
+
+(define low -1152921504606846976)
+(define high 1152921504606846975)
+
+(check (map number->string (list 0 7 -7 1234567890 low high)) '("0" "7" "-7" "1234567890" "-1152921504606846976" "1152921504606846975"))
+(check (list (number->string 255 16) (number->string -255 16) (number->string 5 2) (number->string low 2) (number->string 35 36))
+       (list "ff" "-ff" "101" (string-append "-1" (make-string 60 48)) "z"))
+(check (map number->string (list 1.5 -0.5 100. 0. -0. 1e21 1e20 1e-7 1e-6 123.456 +inf.0 -inf.0 +nan.0 (/ 1 3)))
+       '("1.5" "-0.5" "100.0" "0.0" "-0.0" "1e21" "100000000000000000000.0" "1e-7" "0.000001" "123.456" "+inf.0" "-inf.0" "+nan.0" "0.3333333333333333"))
+(check-error (number->string 'a) "number->string: bad argument: a")
+
+(check (map string->number '("0" "-0" "+5" "-12" "1152921504606846975" "-1152921504606846976" "007")) (list 0 0 5 -12 high low 7))
+(check (map string->number '("1.5" "-.5" "5." "1e3" "1E+3" "1.5e-3" "+inf.0" "-inf.0" "-0.")) '(1.5 -0.5 5. 1000. 1000. .0015 +inf.0 -inf.0 -0.))
+(check (nan? (string->number "+nan.0")) #t)
+(check (filter string->number '("" "+" "-" "." "-." "+-1" "1e" "1e+" "e5" ".e5" "1.2.3" "1x" "abc" "--1" "1e5.5" " 1" "1 " "+inf" "inf" "0x10" "1/2")) '())
+(check (map (lambda (s) (string->number s 16)) '("ff" "-FF" "10" "g" "1.5" "")) '(255 -255 16 #f #f #f))
+(check (string->number "1e1" 16) 481)
+(check-error (string->number "1152921504606846976") "overflow")
+(check-error (string->number "-1152921504606846977") "overflow")
+(check-error (string->number "99999999999999999999999999") "overflow")
+(do ((i 0 (+ i 1))) ((= i 2000))
+  (let ((n (random-fixnum)) (radix (+ 2 (random 35))))
+    (check-value (list n radix) (string->number (number->string n radix) radix) n)))
+
+(check (list (nan? +nan.0) (nan? 1.) (nan? 1) (infinite? +inf.0) (infinite? -inf.0) (infinite? 1e308) (infinite? 5)) '(#t #f #f #t #t #f #f))
+(check (map sqrt '(0 1 4 2.25 1152921502459363329 2)) (list 0 1 2 1.5 1073741823 (flsqrt 2.)))
+(check (sqrt high) 1073741824.)
+(check (list (exp 0) (exp -inf.0) (exp +inf.0) (exp 1000) (exp -1000)) '(1. 0. +inf.0 +inf.0 0.))
+(check (list (log 1) (log 0) (log +inf.0) (nan? (log -1))) '(0. -inf.0 +inf.0 #t))
+(check (list (sin 0) (cos 0) (atan 0) (atan 1) (atan +inf.0) (atan -inf.0))
+       '(0. 1. 0. .7853981633974483 1.5707963267948966 -1.5707963267948966))
+(check (map nan? (list (exp +nan.0) (log +nan.0) (sin +nan.0) (cos +inf.0) (atan +nan.0))) '(#t #t #t #t #t))
+(check (list (atan 1 1) (atan 1 -1) (atan -1 -1) (atan -1 1) (atan 1 0) (atan -1 0) (atan 0 1) (atan 0 -1) (atan 0. 0.))
+       '(.7853981633974483 2.356194490192345 -2.356194490192345 -.7853981633974483 1.5707963267948966 -1.5707963267948966 0. 3.141592653589793 0.))
+(check (list (expt 10. 3) (expt 2 -3) (expt 2. 1023) (expt 2. 1024)) '(1000. .125 8.98846567431158e307 +inf.0))
+
+;; Without a reference: the text reads back as the same number
+(do ((i 0 (+ i 1))) ((= i 3000))
+  (let ((x (random-flonum))) (check-value (list 'round-trip x) (string->number (number->string x)) x)))
+
+;;; ---------------------------------------------------------------- Against the reference
+
+(define (flonum-from high low) (make-flonum (string->number high) (string->number low)))
+
+;; Distance in units in the last place: the difference of the bit patterns.
+(define (ulps x y)
+  (let ((high (- (flonum-high x) (flonum-high y))))
+    (if (> (abs high) 1)
+        1000000
+        (abs (+ (* high 4294967296) (- (flonum-low x) (flonum-low y)))))))
+
+(define functions (list (cons "exp" exp) (cons "log" log) (cons "sin" sin) (cons "cos" cos) (cons "atan" atan)))
+(define worst (make-table))
+(define different (make-table))
+
+(define (check-line line)
+  (match (string-split line #\space)
+    (("p" high low text)
+     (let ((x (flonum-from high low)))
+       (check-value (list 'number->string line) (number->string x) text)
+       (check-value (list 'string->number line) (string->number text) x)))
+    (("r" high low text)
+     (check-value (list 'string->number line) (string->number text) (flonum-from high low)))
+    (("f" name xh xl rh rl)
+     (let ((d (ulps ((cdr (assoc name functions)) (flonum-from xh xl)) (flonum-from rh rl))))
+       (set! checks (+ checks 1))
+       (when (> d (table-ref worst name 0)) (table-set! worst name d))
+       (when (> d 0) (table-update! different name (lambda (n) (+ n 1)) 0))
+       (when (> d 2) (fail! line 'at-most-2-ulp d))))))
+
+(let ((files (delete "full" (command-line))))
+  (when (pair? files)
+    (let ((port (open-input-file (car files))))
+      (let loop ()
+        (let ((line (read-line port)))
+          (unless (eof-object? line) (check-line line) (loop)))))
+    (print "largest error in ulp: " (table->list worst) ", not equal to libm: " (table->list different))))
+
+(finish)
