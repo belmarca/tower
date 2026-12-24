@@ -105,3 +105,4 @@ Newest entries at the bottom. Times are local (EST).
 - 09:36 MERGED modules (a9a6303): files compiled separately, the library once. Checked in advance as 85abd5f: everything passes but two debugger outputs, which are as good as before or better; accepted.
 - 09:38 main is 1d0bb98 (with modules). A small program of two files builds in 0.34 s with -s, 11.9 s as a whole (busy machine), once the library is there.
 - 09:42 START checking lead + seed (26688b0) + idle-poll (84a9dac) in advance
+- 09:54 STOP tools/reproduce (e5eaabb): the same C code from the seed built by gcc 13, 14, 15, 16 with -O0 and -O2, from Gambit, and from itself; the same executables in two directories with other dates, language, time zone and number of cores.
