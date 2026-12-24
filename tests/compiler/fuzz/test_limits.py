@@ -33,7 +33,8 @@ stopped('waits forever in a child, without output', ['sh', '-c', 'exec >&- 2>&-;
 stopped('ends', ['sh', '-c', 'exit 3'], 3)
 
 # When it is stopped itself, nothing goes on.
-p = subprocess.Popen([ROOT + '/tests/compiler/fuzz/limited.py', '60', '200', 'sh', '-c', 'sleep 77.125; sleep 77.125'])
+limited = [ROOT + '/tests/compiler/fuzz/limited.py', '60', '200']
+p = subprocess.Popen(limited + limited + ['sh', '-c', 'sleep 77.125; sleep 77.125'])
 time.sleep(1)
 p.terminate()
 p.wait()

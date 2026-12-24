@@ -16,7 +16,7 @@ import ctypes, os, resource, selectors, signal, subprocess, sys, time
 OUTPUT = 1 << 20
 PAGE = os.sysconf('SC_PAGE_SIZE')
 libc = ctypes.CDLL(None)
-running = set()                                 # process groups
+running = set()                                 # processes; each leads a group
 
 
 def tree(pid):
@@ -42,13 +42,23 @@ def memory(pid):
     return total
 
 
-def stop_all(signal_number, frame):
-    """Handler of signals: when we are stopped, so is all that we started."""
-    for group in list(running):
+def stop(pid):
+    """Stop the process, what is below it, and what is left of its group."""
+    for p in list(tree(pid)):
         try:
-            os.killpg(group, signal.SIGKILL)
+            os.kill(p, signal.SIGKILL)
         except ProcessLookupError:
             pass
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+def stop_all(signal_number, frame):
+    """Handler of signals: when we are stopped, so is all that we started."""
+    for pid in list(running):
+        stop(pid)
     os._exit(128 + signal_number)
 
 
@@ -102,10 +112,7 @@ def run(command, seconds, megabytes, input=b'', env=None, output=OUTPUT):
                 elif memory(p.pid) > megabytes << 20:
                     stopped = 'too much memory'
     finally:
-        try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        stop(p.pid)
         running.discard(p.pid)
         p.wait()
         for f in (p.stdin, p.stdout, p.stderr):

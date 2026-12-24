@@ -1073,6 +1073,9 @@ class Generator:
                 changes.append(['set!', name, ['lambda', self.lambda_parts(t, {}, 5)[0], self.simple(t[3], {})]])
         # Several values, and in the end the variables: what goes wrong should show.
         values = [self.expr(self.binding_type(), {}, self.pick([5, 10, 20, 35])) for _ in range(self.rng.randint(1, 3))]
+        # What needs luck to show a mistake gets more chances here, where it always runs.
+        values += [self.pick([self.partial_facts, self.partial_facts, self.closure_group, self.assigned_procedure, self.scan])('int', {}, 4)
+                   for _ in range(self.pick([1, 2, 3]))]
         variables = [v for v, t in self.globals.items() if not is_fun(t)]
         out.append(['define', ['test@']] + self.effects({}, 6) + changes + [['list'] + values + variables])
         return out
