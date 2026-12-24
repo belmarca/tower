@@ -377,10 +377,14 @@ static int somebody_ready(void)
     return 0;
 }
 
-/* The next thread to run on P, or 0 if all are waiting for each other. Our stack must be empty: we may have to wait,
-** and there may be collections meanwhile. */
+/* Why did next_thread return 0? Another processor may serve the signals before we do, so we cannot find out later. */
+static _Thread_local int is_deadlock;
+
+/* The next thread to run on P, or 0 if there are signals, or if all are waiting for each other. Our stack must be
+** empty: we may have to wait, and there may be collections meanwhile. */
 static word next_thread(struct processor *P)
 {
+    is_deadlock = 0;
     for (;;) {
         word thread = own_thread(P);
         if (!thread && __atomic_load_n(&searching, __ATOMIC_RELAXED) < 2) thread = search(P);
@@ -408,7 +412,7 @@ static word next_thread(struct processor *P)
         __atomic_store_n(&idle, idle - 1, __ATOMIC_RELAXED);
         pthread_mutex_unlock(&idle_lock);
         end_blocking(P);
-        if (deadlock) return 0;
+        if (deadlock) { is_deadlock = 1; return 0; }
     }
 }
 
@@ -529,7 +533,7 @@ SEGMENT(rt_schedule)
     sp = vm.high;
     if (!a1) {
         FRAME(0, rt_schedule_again);
-        if (signals_pending()) FORWARD(rt_serve_signals);
+        if (!is_deadlock) FORWARD(rt_serve_signals);
         TRAP(FALSE, intern("deadlock", 8, &vm), FALSE, FALSE);
     }
     /* Thread a1 is ours: its stack, and what it was waiting for or 'again (see %wait in lib/threads.scm). */

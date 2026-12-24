@@ -104,7 +104,11 @@ fuzz: all
 bench: all
 	bench/run.py
 
+# The same bytes from every C compiler, in every directory? Takes a while.
+reproduce:
+	tools/reproduce
+
 clean:
 	rm -rf build
 
-.PHONY: all check $(CHECKS) explore check-gambit fuzz bench clean
+.PHONY: all check $(CHECKS) explore check-gambit fuzz bench reproduce clean

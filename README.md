@@ -12,6 +12,7 @@ readable C, built from nothing but a C compiler.
 - **Bootstraps from source.** `seed/seed.c`, a simple interpreter, runs the compiler
   on its own source. The result compiles itself again, and must produce the same
   bytes. No binary or generated file is in the repository.
+  `make reproduce` checks that every C compiler you have leads to the same bytes, in any directory.
 - **Fast programs.** Procedures become C functions that tail-call each other with
   everything in registers; floating point values that do not escape are plain
   doubles. Compared with C: [bench/](bench/README.md).

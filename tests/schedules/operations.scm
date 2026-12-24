@@ -9,7 +9,7 @@
 (define failures 0)
 
 (define (check name thunk . options)
-  (if (or (null? wanted) (any (lambda (w) (string-search name w)) wanted))
+  (if (if (null? wanted) (not (string-prefix? "open:" name)) (any (lambda (w) (string-search name w)) wanted))
       (begin
         (write-string (string-append name ": "))
         (if (not (eq? #t (apply check-schedules thunk (append options (list 'limit limit 'seconds 600)))))
@@ -312,6 +312,23 @@
       (with-mutex m (set! ready #t) (notify-one! room))
       (list (end-of t) (mutex-state m))))
   'errors #t 'expect (one-of '(1 #f) '(enough #f)))
+;; Known bugs, not fixed yet: these checks fail, and run only when asked for (operations 3000 open).
+;; The second error comes while the first is being handled.
+(check "open: two errors around with-mutex"
+  (lambda ()
+    (let* ((m (new-mutex)) (t (spawn (lambda () (with-mutex m 1)))))
+      (thread-raise! t 'enough)
+      (thread-raise! t 'enough)
+      (list (end-of t) (mutex-state m))))
+  'errors #t 'expect (one-of '(1 #f) '(enough #f)))
+;; The error ends a sender that has taken the receiver out of the queue already.
+(check "open: a sender that hands over a value"
+  (lambda ()
+    (let* ((c (new-channel 1)) (r (spawn (lambda () (channel-receive! c)))) (t (spawn (lambda () (channel-send! c 1)))))
+      (thread-raise! t 'enough)
+      (channel-send! c 2)               ; whatever happened to 1, the receiver gets a value
+      (thread-join r)))
+  'errors #t 'expect (one-of 1 2))
 (check "raise: ends a thread that waits"
   (lambda ()
     (let ((t (spawn (lambda () (try (lambda () (channel-receive! (new-channel))) (lambda (c) c))))))

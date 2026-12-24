@@ -68,9 +68,11 @@ chosen for a while. What is lost is the order of the queue, which is no promise 
 
 Other events:
 
-- **Interruptions.** A running thread looks at its `pending` field when a space test fails. So for a thread with something
-  pending, each step has two alternatives: to notice it, or not yet. After `%poke`, it must have noticed when it suspends. Every
-  step of a thread therefore *reads* `pending`, as far as dependence is concerned.
+- **Interruptions.** A thread may notice what is in its `pending` field at any space test, so each step of a running
+  thread with something pending has two alternatives: to notice it, or not yet. We count on it only if `%poke` or the
+  thread's own look at the field has asked for a test to fail: then it notices before it waits. Every step of a
+  thread therefore *reads* `pending`, as far as dependence is concerned. A processor says that it runs a thread, then looks
+  at `pending`; `thread-interrupt!` writes `pending`, then looks who runs. These are four steps, tried in all orders.
 - **Time slices** matter only to those who look at `resume` of a thread that runs, that is, to `thread-interrupt!`. With
   `'ticks n`, up to n times a thread that is not `leaving` goes back to the queue at any step.
 - **Time.** `%clock` gives a time that moves only when a timer ends. The timer of a sleeping thread is a context of its own, so it
@@ -127,21 +129,30 @@ in `make check`, then puts old bugs back into a copy of the source and looks if 
 
 | bug put back | file | found in run | after |
 |---|---|---|---|
-| `%suspend` goes on without taking its stack back | scheduler.c | 19 | 12 ms |
-| a thread parked as `%suspend` returned forgets its value | scheduler.c | 18 | 1 ms |
-| the time slice of a thread that is `leaving` can end | scheduler.c | 7943 | 716 ms |
-| `select` starts its timer before its stack is saved | threads.scm | 16 | 1 ms |
-| `select` leaves an offer made after the choice | threads.scm | 5 | < 1 ms |
-| a new thread can be interrupted before it has its handlers | threads.scm | 30 | 1 ms |
-| `thread-interrupt!` does not take back its request | interrupt.scm | 597 | 58 ms |
+| a request that came while the thread was `leaving` is forgotten (*) | scheduler.c | 55 | 10 ms |
+| a thread that is woken does not look at `pending` | scheduler.c | 1 | 184 ms |
+| the time slice of a thread that is `leaving` can end | scheduler.c | 243 | 19 ms |
+| a thread that waits does not look at `pending` | threads.scm | 13 | 1 ms |
+| `select` starts its timer before its stack is saved | threads.scm | 23 | 1 ms |
+| `select` leaves an offer made after the choice | threads.scm | 8 | < 1 ms |
+| a new thread can be interrupted before it has its handlers | threads.scm | 1 | < 1 ms |
+| `wait-in!` releases the mutex twice (*) | threads.scm | 23 | 7 ms |
+| an interruption overwrites a value that was just given (*) | interrupt.scm | 19 | 7 ms |
 
-The time is that of the search, on a busy machine; to compile the test takes much longer. The checks were written knowing
+The time is that of the search, on a busy machine; to compile the test takes much longer. Most checks were written knowing
 these bugs, so this shows that such bugs are found, not that all are.
 
-In the library as it is, no bug was found. With 30 seconds for each of 39 checks, 30 went through all schedules; the
-others through all with at most 2 preemptions, and one ("interrupt: by two") with at most 1.
+(*) These were in the library when we began to explore the new `thread-interrupt!`, and the stress tests had not found them:
+
+- The forgotten request and the overwritten value were seen in the code, and shown with an ordinary program. The
+  exploration then found both without help.
+- That `wait-in!` releases the mutex twice was found by the exploration. It was not tried with real processors.
+- Open: an error that ends a sender, just after it has taken a receiver out of the queue, leaves the receiver asleep forever.
+  Suspected from the code, found by the exploration. With real processors: 3 of 20000 times on 16 cores, never on 4.
+- Open: a second error for a thread whose handler is running ends the whole program. Found by the exploration, while looking
+  for something else; easy to show with real processors.
 
 `tests/schedules/channels.scm` does not depend on what we thought of: random programs of 2 or 3 threads that send, receive,
-select and close are compared with a small model of channels in which each operation happens at once. 440 programs gave no
+select and close are compared with a small model of channels in which each operation happens at once. With the library before that change, 440 programs gave no
 result that the model does not allow; 269 of them were run under all schedules, the others under the first 2000.
 

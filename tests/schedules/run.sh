@@ -78,6 +78,9 @@ bug offer-left "select: timeout" threads.scm \
 # An interruption could come before a new thread had its handlers.
 bug too-early "raise: ends a thread that waits" threads.scm \
     "s|(if (pair? name) (car name) #f) 'closed #f)|(if (pair? name) (car name) #f) #f #f)|"
+# wait-in! was in the room, but still owned the mutex: it was released twice.
+bug released-twice "for a notification" threads.scm \
+    's|(leave-to! room) (enter me)|(enter me)|; s|(lambda (c) (%keep! m) (raise c))|raise|'
 # An interruption that receives a value overwrote the one that its thread had been given.
 bug slot-used-twice "just given" interrupt.scm \
     's|(f) (set-thread-slot! t slot)|(f)|'
