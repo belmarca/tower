@@ -95,11 +95,13 @@ crash='(host-declare (c "#include <stdlib.h>" "static int down(int n) { volatile
 (define-host (stop) void (c "abort"))
 (define-host (each (f (function () void))) void (c "f(); abort();"))
 (fine)
-(print "printed" " before")'
+(print "printed" " before")
+(define file (open-output-file "'$tmp/file'"))
+(write-string "to a file" file)'
 crashes() {                             # status message expression
     echo "$crash $3" >"$tmp/crash.scm"
     try "$1" "error: $2 (" <"$tmp/crash.scm"
-    grep -q '^printed before$' "$tmp/out" || fail "error $number: output is lost"
+    grep -q '^printed before$' "$tmp/out" && grep -q '^to a file$' "$tmp/file" || fail "error $number: output is lost"
 }
 crashes 139 'segmentation fault, in or after the host procedure poke' '(poke 16)'
 crashes 139 'segmentation fault, in or after the host procedure slow' '(slow 16)'

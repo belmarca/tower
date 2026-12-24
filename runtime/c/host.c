@@ -179,7 +179,7 @@ void host_release_values(void)
 
 /*
 ** When host code crashes, the system would only say how. We also say where, and write what is
-** left in the buffer of the standard output. A signal handler can do little: `write` is allowed,
+** left in the buffers of the output ports. A signal handler can do little: `write` is allowed,
 ** and reading memory if nobody changes it at the same time. No collection can be going on, as
 ** those wait for all processors: except for us if we are in a call that blocks. What the crash
 ** has destroyed is another matter. So first comes the message; should the rest crash too, that is
@@ -187,9 +187,23 @@ void host_release_values(void)
 **
 ** Afterwards the signal has its usual effect: the exit status and a core dump are those of the crash.
 */
-static word watched = FALSE;                                /* the port: #(type fd buffer fill mutex) */
+static word watched = FALSE;                                /* (stdout . a record of the list of open files) */
 
 static void say(const char *s) { if (write(2, s, strlen(s)) < 0) return; }
+
+/* What the port has not written yet, unless somebody is using it. */
+static void rescue(word port)
+{
+    word buffer = RECORD_REF(port, output_port_buffer);
+    size_t n = UNFIX(RECORD_REF(port, output_port_fill));
+    if (n == 0) return;
+    if (RECORD_REF(RECORD_REF(port, output_port_mutex), mutex_state) != FALSE) { say("some output is lost\n"); return; }
+    for (size_t i = 0; i < n && n <= STRING_LENGTH(buffer); ) {
+        ssize_t written = write(UNFIX(RECORD_REF(port, output_port_fd)), STRING_BYTES(buffer) + i, n - i);
+        if (written <= 0) break;
+        i += written;
+    }
+}
 
 static void crashed(int signal, siginfo_t *info, void *context)
 {
@@ -200,16 +214,11 @@ static void crashed(int signal, siginfo_t *info, void *context)
     if (!vm.low) say(", in an OS thread that is not one of ours");
     if (vm.calling) say(", in or after the host procedure "), say(vm.calling);
     say("\n");
-    bool ours = vm.low && !(vm.host && vm.host->blocked && __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE) > 1);
-    if (ours) ours = RECORD_REF(RECORD_REF(watched, 4), 1) == FALSE;        /* nobody is printing */
-    if (!ours) say("what was not yet written to the standard output is lost\n");
+    if (!vm.low || (vm.host && vm.host->blocked && __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE) > 1))
+        say("output that was not yet written is lost\n");       /* others may be moving it */
     else {
-        word buffer = RECORD_REF(watched, 2), fill = RECORD_REF(watched, 3);
-        for (size_t i = 0, n = UNFIX(fill); i < n && n <= STRING_LENGTH(buffer); ) {
-            ssize_t written = write(UNFIX(RECORD_REF(watched, 1)), STRING_BYTES(buffer) + i, n - i);
-            if (written <= 0) break;
-            i += written;
-        }
+        rescue(CAR(watched));
+        for (word l = RECORD_REF(CDR(watched), 1); l != NIL; l = CDR(l)) rescue(CAR(l));
     }
     if (info->si_code <= 0) raise(signal);                  /* sent by somebody: it would not happen again by itself */
 }
@@ -225,11 +234,11 @@ static void crash_stack(void)
 
 void host_start_processor(void) { if (watched != FALSE) crash_stack(); }
 
-void host_watch(word stdout_port)
+void host_watch(word ports)
 {
     static const int signals[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT };
     if (watched != FALSE) return;
-    watched = stdout_port;
+    watched = ports;
     add_root(&watched);
     crash_stack();
     for (size_t i = 0; i < sizeof signals / sizeof *signals; i++) {

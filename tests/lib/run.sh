@@ -75,6 +75,7 @@ job run test-hash
 job run test-errors
 mkdir "$tmp/io"
 job run test-io "$tmp/io"
+[ -z "$1" ] || job run test-files "$tmp/io"    # not for the Gambit shim, which cannot do this
 job run test-eval
 job run test-numbers $numbers_file
 job run fuzz-reader $fuzz 1

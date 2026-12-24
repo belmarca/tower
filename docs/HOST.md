@@ -137,8 +137,8 @@ error: segmentation fault, in or after the host procedure poke (prog.scm:3)
 ```
 
 This is the last host procedure that this processor has called. If that one has returned, it may still be the one to
-blame, for having written where it should not. What was printed before is written, unless another thread is printing, or
-may be moving things: a `blocking` call does not stop the others. The buffers of other files are lost. The exit
+blame, for having written where it should not. What was printed before is written, also to files that are open, unless
+another thread is using the port, or may be moving things: a `blocking` call does not stop the others. The exit
 status and the core dump are those of the crash. So with `gdb` or a sanitizer, you see what you would see
 without us. A program that has a handler of its own for the signal, installed by its C code, keeps that.
 
@@ -355,7 +355,7 @@ again with `rt_continue`, one level further out.
 
 **Crashes.** Before each call, the name of the procedure is stored in the processor (`vm.calling`), one instruction. The
 handler of the signals runs on a stack of its own, as that of C may be what is used up. It only calls `write`, first
-for the message. Then it reads the buffer of `stdout`, which nobody can move: a collection waits for all processors that are not in a `blocking`
+for the message. Then it reads the buffers of the ports, which nobody can move: a collection waits for all processors that are not in a `blocking`
 call. During the handler the signal is blocked; so if memory is in such a state that this crashes too, the system ends the program.
 
 **Waiting in a callback.** The host call is *parked*: the processor switches to another C stack (`swapcontext`),

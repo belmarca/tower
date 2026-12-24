@@ -102,6 +102,7 @@
   (flush-output stdout)
   (r7:report x)
   (show-frames (%whole-stack x (%without-control (call/cc error-frames))) stderr)
+  (%flush-files-anyway)
   (%exit 70))
 
 (define (%without-control frames) (filter (lambda (f) (not (%frame-from? f '("lib/control.scm")))) frames))

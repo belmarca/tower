@@ -108,7 +108,7 @@ word  host_fail(word op, word value, word where);      /* have it call %trap; re
 ** because of what it did.
 */
 #define HOST_CALLING(name)  ((void)(vm.calling = (name)))
-void  host_watch(word stdout_port);         /* be prepared for crashes */
+void  host_watch(word ports);               /* be prepared for crashes */
 void  host_start_processor(void);           /* the same, by each other processor */
 
 /* Each call that calls back takes some of the C stack. */

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Test the compiler: first the programs that were once compiled wrongly, run by
 # the seed and compiled, also with the checks of the runtime; then about a hundred
-# of random programs. To look for new bugs: make fuzz.
+# random programs, and 2000 in R7RS that need no C compiler. To look for new bugs: make fuzz.
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..
 export JOBS="${JOBS:-3}"
@@ -20,6 +20,8 @@ CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-
 $limited "$root/tools/compile-and-run" "$here/direct.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/direct.scm" 20000
 if ! command -v python3 >/dev/null; then echo "python3 not found: no random programs"; exit 0; fi
+python3 "$here/records.py"
 python3 "$here/fuzz/test_limits.py"
 python3 "$here/fuzz/fuzz.py" --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc,eval
+python3 "$here/fuzz/fuzz.py" --first 0 --count 2000 --batch 200 --jobs "$JOBS" --modes r7rs-eval
 python3 "$here/fuzz/fuzz.py" --direct --first 0 --count 60 --batch 30 --jobs "$JOBS" --modes gc

@@ -76,6 +76,15 @@ ending 70 'error: deadlock: all threads are waiting for each other
 (thread-join (spawn (lambda () (channel-receive! (new-channel)))))'
 ending 65 'error: e.scm:2: bad syntax: ((receive x))' '(import (scheme base) (tower threads))
 (select ((receive x)))'
+# What was written to a file is there after an error.
+ending 70 'error: car: not a pair: 1
+  0 in %main' '(import (scheme base) (scheme file))
+(define port (open-output-file "kept.txt"))
+(write-string "kept" port)
+(car 1)'
+ending 0 'kept' '(import (scheme base) (scheme file))
+(write-string (read-line (open-input-file "kept.txt")))
+(newline)'
 # An error in a thread of parallel-map is reported once, with the frames of that thread.
 ending 70 'error: car: not a pair: 1
   0 in first (e.scm:2)

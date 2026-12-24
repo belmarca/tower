@@ -112,8 +112,10 @@
            ((eq? a 0) (says "division by zero"))
            (else (says "the result is too large"))))
     ((max min abs exact inexact exact->inexact inexact->exact exact? inexact? finite? infinite? nan? floor ceiling
-      round truncate numerator denominator number->string)
+      round truncate numerator denominator)
      (not-a (if (%number? a) "possible for this number" "a number")))
+    ((number->string) (not-a (if (%number? a) "possible with this radix" "a number")))
+    ((string->number) (not-a (if (string? a) "possible with this radix" "a string")))
     ((gcd lcm odd? even? bitwise-not integer-length bit-count arithmetic-shift bit-set? exact-integer-sqrt)
      (not-a (if (%whole? a) "possible for this number" "an integer")))
     ((shift-left shift-right) (both fixnum? "fixnums" "cannot shift by so many bits"))
@@ -172,9 +174,12 @@
 (define (%uncaught c)
   ;; Should reporting fail too, leave without another attempt.
   (set! %uncaught (lambda (c) (%exit 70)))
-  (flush-output stdout)
+  (try (lambda () (flush-output stdout)) (lambda (c) #f))
   (%report-error "error: " c (%whole-stack c (call/cc error-frames)))
+  (%flush-files-anyway)
   (%exit 70))
+(define (%flush-files-anyway)
+  (%flush-files (lambda (port) (try (lambda () (flush-output port)) (lambda (c) (%report-error "error: " c '()))))))
 
 ;; In one piece, as other threads may be doing the same. What fails is left out.
 (define (%report-error title c frames)

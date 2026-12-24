@@ -10,17 +10,17 @@ Type ,help for help.
 > typed:10: in the expansion of (match 5 (a))
 error: car: not a pair: ()
 > > error: cdr: not a pair: 5
-  0 in second-of: x = 5
+  0 in second-of (typed:11): x = 5
 1> > error: cdr: not a pair: 5
-  0 in second-of: x = 5
-1> > error: cannot open file: "nosuch.scm"
+  0 in second-of (typed:11): x = 5
+1> > error: cannot open file: "nosuch.scm" (No such file or directory)
 > 5 is not a procedure, but 5
 > car is a primitive, which the compiler knows
 > the source of #<procedure print lib/output.scm:N> has not been kept
 > (lambda (a b) (list a b))
 > "a line for it"
 > ("another" 5)
-> > > (#<table 1 entry> #<output-port stdout> #<input-port stdin> #<output-port, string of 0 bytes> #<mutex, free> #<channel with 0 items> #<waiting-room>)
+> > > (#<table 1 entry> #<output-port stdout> #<input-port stdin> #<output-port string> #<mutex, free> #<channel with 0 items> #<waiting-room>)
 > record hash-table
   entries = #(a 1 #f #f #f #f #f #f)
   index = #(-1 -1 -1 -1 -1 -1 0 -1)

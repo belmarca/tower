@@ -170,7 +170,7 @@
   (set! current-line #f)
   (with-handler expansion-failed thunk))
 (define (expansion-failed c)
-  (define (without l files) (filter (lambda (f) (and (frame-position f) (not (%frame-from? f files)))) l))
+  (define (without l files) (filter (lambda (f) (not (%frame-from? f files))) l))
   (let* ((frames (without (program-frames (call/cc error-frames) 1) '("src/"))) (theirs (without frames '("lib/"))))
     (if (null? theirs)
         (begin
@@ -257,6 +257,7 @@
 ;; Read, and remember where things are, for `procedure-position'.
 (define (read-with-lines port)
   (set! source-lines '())
+  (set! source-file "typed")             ; an error may have left another one
   (read-with-positions port (lambda (pair line) (set! source-lines (cons (cons pair line) source-lines)))))
 
 ;; The value of x, a definition or an expression that can use the variables given

@@ -46,7 +46,7 @@ SEGMENT(rt_on_signal)
     RETURN(VOID);
 }
 
-#define THREAD_PENDING(t)  RECORD_REF(t, 7)              /* see lib/threads.scm */
+#define THREAD_PENDING(t)  RECORD_REF(t, thread_pending)
 
 int interruption_pending(struct processor *P)
 {

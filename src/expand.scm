@@ -75,10 +75,20 @@
 (define (find-macro name)
   (let ((m (table-ref macro-table name #f)))
     (if (pair? m)
-        (let ((p (eval-at-compile-time (cons 'lambda m) name)))
+        (let ((p (in-its-file name (lambda () (eval-at-compile-time (cons 'lambda m) name)))))
           (table-set! macro-table name p)
           p)
         m)))
+
+;; Macros are expanded when they are first used. Their frames in the REPL should show where they are from.
+(define macro-places (make-table))       ; name -> (source-file . source-lines)
+(define (in-its-file name thunk)
+  (let ((place (table-ref macro-places name #f)) (file source-file) (lines source-lines))
+    (define (set-place! file lines) (set! source-file file) (set! source-lines lines))
+    (if place (set-place! (car place) (cdr place)))
+    (let ((result (thunk)))
+      (set-place! file lines)
+      result)))
 
 (define (eval-at-compile-time form . name)
   (let ((outside low-level?))
@@ -98,7 +108,8 @@
          (list 'set-global! (macro-helper (cadr x)) (link-helpers (caddr x))))
         ((eq? (car x) 'lambda)
          (match x (('lambda name params rest? body source)
-                   (list 'lambda name params rest? (link-helpers body) #f))))
+                   (list 'lambda name params rest? (link-helpers body)
+                         (if (pair? source) (list (car source)) #f)))))       ; its position will do
         (else (cons (link-helpers (car x)) (link-helpers (cdr x))))))
 
 (define (imported-helper name where)
@@ -424,6 +435,7 @@
        (append-map (lambda (f) (expand-top f library? read-forms)) forms))
       (('define-macro (name . params) . body)
        (table-set! macro-table name (cons params body))
+       (table-set! macro-places name (cons source-file source-lines))
        (if (not library?) (note-macro! name (cons params body)))
        '())
       (('define-macro . _) (syntax-error "bad define-macro" form))

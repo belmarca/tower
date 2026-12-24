@@ -57,6 +57,9 @@ size_t collection_count(void);                          /* so far */
 
 void  add_root(word *place);                            /* a C variable holding a value */
 
+#define PATH_BYTES 4096
+int   c_path(word string, char path[PATH_BYTES]);       /* 0, or -errno if it cannot name a file */
+
 #define MAX_PROCESSORS 256
 extern struct processor *processors[MAX_PROCESSORS];
 extern int processor_count;
@@ -120,6 +123,14 @@ _Noreturn void fatal(const char *message);
 /* Low-level procedures of the library, in every program: see lib/low.scm. */
 word  p_hash_bytes(word bytes, word n);
 word  p_find_symbol(word table, word mask, word name, word n, word hash);     /* the address of its place */
+
+/* Where the library has the fields of records that we use. tests/compiler/records.py compares
+** this with its definitions: record_field = position. */
+enum {
+    thread_resume = 1, thread_slot = 2, thread_pending = 7, thread_waits_for = 8,
+    mutex_state = 1,
+    output_port_fd = 2, output_port_buffer = 3, output_port_fill = 4, output_port_mutex = 5,
+};
 
 /* For loops waiting for another processor. */
 #if defined(__x86_64__)

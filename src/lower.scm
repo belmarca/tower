@@ -483,10 +483,15 @@
 ;; Library variables are initialized before anything can use them.
 (define bound-globals (make-table))
 
-;; source: of the procedure in which the call is.
+;; source: of the procedure in which the call is. If that has been inlined at top level, there is
+;; none; then once is enough.
+(define calls-warned-of '())
 (define (warn-arguments name source)
-  (if (not (warned? name))
-      (warn (and (pair? source) (car source)) "in the procedure that starts here, wrong number of arguments in call to" (%without-prefix name))))
+  (let ((where (and (pair? source) (car source))))
+    (when (not (or (warned? name) (member (cons name where) calls-warned-of) (and (not where) (assq name calls-warned-of))))
+      (set! calls-warned-of (cons (cons name where) calls-warned-of))
+      (warn where (string-append (if where "in the procedure that starts here, " "") "wrong number of arguments in call to")
+            (%without-prefix name)))))
 (define (warn where message what)        ; where: "file:line" or #f
   (if where (write-string (string-append where ": ") stderr))
   (write-string "warning: " stderr) (write-string message stderr)

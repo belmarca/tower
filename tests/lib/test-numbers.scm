@@ -10,6 +10,12 @@
 (check (map number->string (list 1.5 -0.5 100. 0. -0. 1e21 1e20 1e-7 1e-6 123.456 +inf.0 -inf.0 +nan.0 (/ 1 3)))
        '("1.5" "-0.5" "100.0" "0.0" "-0.0" "1e21" "100000000000000000000.0" "1e-7" "0.000001" "123.456" "+inf.0" "-inf.0" "+nan.0" "0.3333333333333333"))
 (check-error (number->string 'a) "number->string: not a number: a")
+(for-each (lambda (radix)
+            (check-error (number->string 5 radix) "number->string: not possible with this radix: 5")
+            (check-error (string->number "5" radix) "string->number: not possible with this radix: "))
+          (list 1 0 -1 -2 37 high low 10. 'ten #f))
+(check-error (number->string 1.5 2) "number->string: not possible with this radix: 1.5 2")
+(check (number->string 1.5 10) "1.5")
 
 (check (map string->number '("0" "-0" "+5" "-12" "1152921504606846975" "-1152921504606846976" "007")) (list 0 0 5 -12 high low 7))
 (check (map string->number '("1.5" "-.5" "5." "1e3" "1E+3" "1.5e-3" "+inf.0" "-inf.0" "-0.")) '(1.5 -0.5 5. 1000. 1000. .0015 +inf.0 -inf.0 -0.))

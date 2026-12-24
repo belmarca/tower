@@ -20,7 +20,7 @@ built on the core. The core knows nothing of it and pays nothing for it.
     src/r7rs-repl.scm       the REPL and the debugger: src/repl.scm with other procedures for some parts
     src/r7rs-main.scm       the compiler as a program: build/tower-r7rs
     lib/r7rs/               the run-time library, written in the core language
-    runtime/c/r7rs.c        four small system calls
+    runtime/c/r7rs.c        three small system calls
 
 **Two front ends, one compiler.** `src/r7rs.scm` takes the place of `src/expand.scm`
 and gives the same core language, so all later passes are shared. It is in a compiler
