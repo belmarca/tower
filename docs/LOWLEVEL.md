@@ -27,10 +27,9 @@ returns one. The third is ordinary code, and checks what the others trust. This 
 inline word p_hash_bytes(word p, word n)
 {
     word h = 5381;
-    word end = n;
     word i = 0;
   loop:
-    if ((sword)i < (sword)end) {
+    if ((sword)i < (sword)n) {
         h = (h * 33) + BYTE_AT_ADDRESS(p + i);
         i = i + 1;
         goto loop;
@@ -39,7 +38,7 @@ inline word p_hash_bytes(word p, word n)
 }
 ```
 
-(without the numbers that make names unique, and two pairs of braces).
+(tidied: the real one has numbers that make names unique, some more braces, and an `else` that leaves the loop).
 
 ## One form
 
@@ -67,10 +66,12 @@ are named `let`s.
 
 | type | what it is | literals |
 |---|---|---|
-| `word` | 64 bits. Addresses, bytes and truth values from a field are words too | `5` `-1` `#xFF` |
+| `word` | 64 bits. Addresses and bytes are words too | `5` `-1` `#xFF` |
 | `double` | a floating point number | `1.5` |
 | `value` | a tagged value, that the rest of the system understands | `#t` `()` `#\a` `"text"` `'(1 2)` `'name` |
 | `void` | nothing; only as a result | |
+
+The result of a test, such as `(< a b)`, is a value, `#t` or `#f`.
 
 The language around has no types, and gets none. They are written in one place, the head of `define-primitive`.
 Inside, each type follows from the text in one pass from top to bottom: literals and parameters have one, and so does
@@ -83,7 +84,7 @@ two words is a machine addition, on two doubles that of doubles, and on a value 
 
     define-primitive: no such operation: (+ value word), in (f (x value))
 
-The check is local, about 60 lines in `src/low.scm`, and the same pass is run again by `ir-check` on the finished code:
+The check is local, about 80 lines in `src/low.scm`, and the same pass is run again by `ir-check` on the finished code:
 then there must be nothing to complain about and nothing to change. In ordinary procedures `ir-check` refuses every
 operation on words. So a raw word cannot get into a frame, a closure or a heap object, except by `word->value` or
 `store!`, which are the promises that somebody makes by hand.
@@ -102,7 +103,7 @@ operation on words. So a raw word cannot get into a frame, a closure or a heap o
 | `(load-double p) (store-double! p x)` | `*(double *)p` | `movsd` | `memory.getFloat64(p, true)` |
 | `(copy-bytes! to from n)` (may overlap) | `memmove` | `rep movsb`, or a loop | `bytes.copyWithin` |
 | `(value->word v) (word->value w)` | nothing | nothing | see below |
-| `(word->double w) (double->word x)` | casts | `cvtsi2sd cvttsd2si` | `Number`, `BigInt(Math.trunc(x))` |
+| `(word->double w) (double->word x)` (truncates; it must fit) | casts | `cvtsi2sd cvttsd2si` | `Number`, `BigInt(Math.trunc(x))` |
 | `+ - * / = < > <= >= flsqrt flfloor` on doubles | the same | `addsd`... | the same |
 | `(eq? a b)` on values | `==` | `cmp` | `===` |
 
@@ -112,7 +113,8 @@ the C compiler inlines; an assembler would see registers and labels, as the code
 
 A target whose values are not words in memory, as JavaScript with its own objects would be, can do everything but
 `value->word` and `word->value`. There, the part of `lib/low.scm` about strings makes no sense: strings are then the
-business of its runtime. That is the limit of "once for all hosts": *once for all hosts with memory*. WebAssembly is one.
+business of its runtime. That is the limit of "once for all hosts": *once for all hosts with memory*. WebAssembly is
+one.
 
 ## Abstractions are macros
 
@@ -139,7 +141,7 @@ at an address. A field of type `address`, the last, is where the rest begins.
   ...)
 ```
 
-A macro of 20 lines makes the interpreter from it, a low-level procedure that becomes one C function. The operands
+A macro of some 25 lines makes the interpreter from it, a low-level procedure that becomes one C function. The operands
 and the stack effect are not comments: they generate the loads, the stores, and the movement of `pc` and `sp`. The
 assembler, the disassembler and the manual (`vm manual`) read the same table.
 
@@ -162,11 +164,35 @@ low-level code: it only translates it. `string=?`, `string-hash` and `string-cop
 [LANGUAGE.md](LANGUAGE.md); the seed implements them in C, Gambit in Scheme, and the compiled system in `lib/low.scm`,
 which only the compiler loads. This works as long as low-level code implements what the seed also has. If the *compiler*
 is to use a low-level procedure of its own, the seed needs an interpreter for words. In C that would be simple, some 100
-lines, as everything is a word and the types can be ignored except for `double`.
+lines (an estimate), as everything is a word and the types can be ignored except for `double`.
 
 ## Measurements
 
-MEASUREMENTS
+Nanoseconds per operation, including the loop around it. The least of 12 interleaved runs of 15 rounds each, on a
+machine that was busy with other things: differences of 10 to 15% are noise, and go both ways.
+
+| | C, before | low level |
+|---|--:|--:|
+| `string-hash`, 8 bytes | 22.2 | 24.2 |
+| `string-hash`, 200 bytes | 262 | 272 |
+| `string=?`, equal, 8 bytes | 19.2 | 17.2 |
+| `string=?`, equal, 200 bytes | 44.3 | 37.3 |
+| `string=?`, different, 8 bytes | 18.3 | 16.6 |
+| `string-copy!`, 8 bytes | 26.3 | 25.1 |
+| `string-copy!`, 200 bytes | 28.1 | 29.8 |
+| `string->symbol`, known, 8 bytes | 63.5 | 62.1 |
+
+The compiler, which does little but look at symbols and strings, takes 0.84 s to translate itself, before and after.
+
+The machine of `examples/vm.scm`, on the Collatz sequences up to 300000 (processor time):
+
+| | seconds |
+|---|--:|
+| `examples/vm.scm` | 2.4 |
+| the same machine as a `switch` in C, written by hand | 3.1 |
+| `bench/bytecode.scm`: a similar machine in the ordinary language, with vectors and all checks | 4.0 |
+
+That it is faster than the C version is luck with GCC's choices and not a merit; we did not look for the reason.
 
 ## What is missing
 
@@ -174,8 +200,41 @@ MEASUREMENTS
 - Atomic operations, and orders of memory. Without them neither the scheduler nor the parallel collector can move.
 - Words of 16 and 32 bits: a row each in the table, when something needs them. Constants of more than 61 bits.
 - Calling host code from low-level code. One would allow a `define-host` function whose types are words.
+- At the prompt of the REPL, the primitives of `lib/low.scm` itself (`%string=?`, `symbol-object-name`) are unknown.
+  Compiled code and new low-level procedures can use them.
 - Calling back: low-level code cannot say "this needs a collection". It returns, with a value that says so.
 
 ## Conclusions
 
-CONCLUSIONS
+**What is gained.** The low level that was missing exists, in the same syntax, with one new form. Macros carry over
+completely: loops, layouts and a table-driven interpreter are ordinary macros, and their C code reads like code
+written by hand and runs like it. Programs get a way to write fast code on bytes that is not C. `string=?`,
+`string-hash` and `string-copy!` also work in the REPL as in any other place; the first two had been forgotten there.
+
+**What it costs.** About 540 lines more in the compiler and library, and these concepts: a word, a type at the head of a
+procedure, and the rule that low-level code is one step. They replace 40 lines of C. As a way to save lines in the
+runtime this does not pay, and will not soon. (Some 80 lines only make the C code pretty, with expressions instead of a
+variable for each operation.) And a new target has to provide the operations before it gains three procedures.
+
+**Should the runtime move there?** Not as a whole, and not now. Its parts differ:
+
+| part of `runtime/c/` | could it move? |
+|---|---|
+| strings, symbols, hashing, numbers of any kind | yes: pure work on memory. This is done, or already ordinary code |
+| `inspect.c`: what does this frame contain? | yes, it reads tables; little is gained, as it is not about speed |
+| the collector (`heap.c`) | only with global variables, atomic operations and OS threads in the low level. The heart, copying one object, would be a fair next experiment |
+| `scheduler.c`, `control.c` | no: they are about the processor's registers, OS threads and the C stack, that is, about the host |
+| system calls | no: that is what `define-host` is for |
+
+The low level is worth having for what is *new*: byte-code interpreters, parsers, codecs, checksums, matrices; and as
+the place where a second target with memory starts. Its value grows with the number of targets, and today there is
+one.
+
+**To decide.**
+
+1. Keep it? The alternative is to leave these procedures in C and to use `define-host` for speed.
+2. If so, as a feature for programs, or only for the library? A mistake in low-level code corrupts memory, and nothing
+   else in the language can do that, except `define-host`.
+3. May the compiler use it for itself? Then the seed must learn words, by our estimate some 100 lines of C.
+4. Is the collector to move one day? Then atomic operations and global variables are next, and the design has to show
+   that it can express them as simply as the rest.
