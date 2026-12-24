@@ -134,14 +134,20 @@
               (if (and (goto? f) (or (fn-rest f) (null? (fn-calls f)))) (set-fn-mode! f 'lift))
               (set-fn-recursive! f (called-within? f f)))
             fns)
-  ;; The IR has loops but no mutually recursive labels.
-  (for-each (lambda (f)
-              (if (and (goto? f)
-                       (any (lambda (g) (and (not (eq? f g)) (eq? (fn-home f) (fn-home g))
-                                              (goto? g) (called-within? f g) (called-within? g f)))
-                             fns))
-                  (set-fn-mode! f 'lift)))
-            fns)
+  ;; The IR has loops but no mutually recursive labels. We go from each goto to those next to it
+  ;; that call it; coming back to one that we are still at, we have found a cycle.
+  (let ((state (make-table)))
+    (define (visit f)
+      (table-set! state (fn-label f) 'active)
+      (for-each (lambda (ctx)
+                  (let loop ((g ctx))
+                    (cond ((or (not (fn? g)) (eq? g f) (not (goto? g))) #f)
+                          ((not (eq? (fn-home g) (fn-home f))) (loop (fn-home g)))
+                          ((eq? (table-ref state (fn-label g) #f) 'active) (set-fn-mode! g 'lift))
+                          ((not (table-ref state (fn-label g) #f)) (visit g)))))
+                (fn-calls f))
+      (table-set! state (fn-label f) 'done))
+    (for-each (lambda (f) (if (and (goto? f) (not (table-ref state (fn-label f) #f))) (visit f))) fns))
   (let loop ()
     (let ((changed #f))
       (for-each (lambda (f)
@@ -444,7 +450,7 @@
                            (call (list 'known (fn-label f)) atoms k)
                            (named (variable-value op)
                              (lambda (self) (call (list 'known (fn-label f) self) atoms k))))))))))
-          ((and g (known-global? g))
+          ((and g (or (known-global? g) (global-linked? g)))
            (let ((params (caddr (global-value g))) (rest? (list-ref (global-value g) 3)))
              (if (argument-count-ok? args params rest?)
                  (lower-atoms args
@@ -453,7 +459,7 @@
                        ;; %trap does not return: whatever comes next is unreachable.
                        (lambda (atoms) (call (list 'known (global-name g)) atoms (if (eq? (global-name g) '%trap) return-k k))))))
                  (begin
-                   (warn-arguments (global-name g))
+                   (warn-arguments (global-name g) (fn-source current-fn))
                    (lower-atoms args (lambda (atoms) (call (list 'proc (global-name g)) atoms k)))))))
           ((and g (runtime-procedure? (global-name g)) (= (length args) (cadr (assq (global-name g) runtime-procedures))))
            (lower-atoms args (lambda (atoms) (call (list 'known (global-name g)) atoms k))))
@@ -483,8 +489,17 @@
 ;; Library variables are initialized before anything can use them.
 (define bound-globals (make-table))
 
-(define (warn-arguments name) (if (not (warned? name)) (warn "wrong number of arguments in call to" name)))
-(define (warn message what)
+;; source: of the procedure in which the call is. If that has been inlined at top level, there is
+;; none; then once is enough.
+(define calls-warned-of '())
+(define (warn-arguments name source)
+  (let ((where (and (pair? source) (car source))))
+    (when (not (or (warned? name) (member (cons name where) calls-warned-of) (and (not where) (assq name calls-warned-of))))
+      (set! calls-warned-of (cons (cons name where) calls-warned-of))
+      (warn where (string-append (if where "in the procedure that starts here, " "") "wrong number of arguments in call to")
+            (%without-prefix name)))))
+(define (warn where message what)        ; where: "file:line" or #f
+  (if where (write-string (string-append where ": ") stderr))
   (write-string "warning: " stderr) (write-string message stderr)
   (write-string " " stderr) (write what stderr) (newline stderr))
 

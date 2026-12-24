@@ -8,10 +8,14 @@
 #include <time.h>
 #include <unistd.h>
 #include "runtime.h"
+#include "explore.h"
 
 _Noreturn void fatal(const char *message)
 {
     fprintf(stderr, "fatal: %s\n", message);
+#ifdef REPLAY
+    replay_exit(70);                                        /* there may be other processes */
+#endif
     exit(70);
 }
 
@@ -217,9 +221,15 @@ static sword transfer(int writing, int fd, word string, size_t start, size_t cou
     ssize_t n;
     if (count > BUFFER_BYTES) count = BUFFER_BYTES;
     if (writing) memcpy(buffer, STRING_BYTES(string) + start, count);
+#ifdef REPLAY
+    n = replay_transfer(writing, fd, buffer, count);
+    if (!writing && n > 0) memcpy(STRING_BYTES(string) + start, buffer, n);
+    return n;
+#endif
     host_begin(&h, "transfer", &string, 1, HOST_BLOCKS);
     host_go(&h);
     do n = writing ? write(fd, buffer, count) : read(fd, buffer, count); while (n < 0 && errno == EINTR);
+    if (n < 0) n = -errno;
     host_back(&h);
     host_end(&h, VOID);
     if (!writing && n > 0) memcpy(STRING_BYTES(string) + start, buffer, n);
@@ -234,7 +244,7 @@ static sword transfer(int writing, int fd, word string, size_t start, size_t cou
         RETURN(FIX(n_));                                                    \
     } while (0)
 
-/* (%read fd string start count)   (%write fd string start count) */
+/* (%read fd string start count)   (%write fd string start count): how many bytes, or -errno */
 SEGMENT(rt_read)
 {
     word a4 = MORE(4);
@@ -248,18 +258,37 @@ SEGMENT(rt_write)
     TRANSFER(1);
 }
 
+/* The name of a file for the system: 0, or -errno if s cannot be one. */
+int c_path(word s, char path[PATH_BYTES])
+{
+    if (!IS_STRING(s)) return -EINVAL;
+    size_t n = STRING_LENGTH(s);
+    if (n >= PATH_BYTES) return -ENAMETOOLONG;
+    if (memchr(STRING_BYTES(s), 0, n)) return -EINVAL;
+    memcpy(path, STRING_BYTES(s), n);
+    path[n] = 0;
+    return 0;
+}
+
+/* (%error-text n): what the system says about error number n or -n, a symbol */
+SEGMENT(rt_error_text)
+{
+    if (!IS_FIXNUM(a1)) FAIL("%error-text", a1, FALSE);
+    char buffer[256];
+    const char *text = strerror_r(abs((int)UNFIX(a1)), buffer, sizeof buffer);
+    RETURN(intern(text, strlen(text), &vm));
+}
+
 /* (%open path mode): 0 read, 1 write, 2 write an executable */
 SEGMENT(rt_open)
 {
     static const int flags[] = { O_RDONLY, O_WRONLY | O_CREAT | O_TRUNC, O_WRONLY | O_CREAT | O_TRUNC };
     if (!IS_STRING(a1) || !IS_FIXNUM(a2) || a2 > FIX(2)) FAIL("%open", a1, a2);
-    char path[4096];
-    size_t n = STRING_LENGTH(a1);
-    if (n >= sizeof path) RETURN(FIX(-ENAMETOOLONG));
-    memcpy(path, STRING_BYTES(a1), n);
-    path[n] = 0;
-    int fd = open(path, flags[UNFIX(a2)] | O_CLOEXEC, a2 == FIX(2) ? 0777 : 0666);
-    RETURN(FIX(fd < 0 ? -errno : fd));
+    char path[PATH_BYTES];
+    int error = c_path(a1, path);
+    if (error) RETURN(FIX(error));
+    int fd = REPLAYED('o', open(path, flags[UNFIX(a2)] | O_CLOEXEC, a2 == FIX(2) ? 0777 : 0666));
+    RETURN(FIX(fd < 0 ? -REPLAYED('e', errno) : fd));
 }
 
 /* (%close fd) */
@@ -273,6 +302,12 @@ SEGMENT(rt_close)
 SEGMENT(rt_exit)
 {
     if (getenv("TOWER_STATS")) print_statistics();
+#ifdef REPLAY
+    int status = IS_FIXNUM(a1) ? (int)UNFIX(a1) : 70;
+    if (!replay_exit_stops(status)) replay_exit(status);
+    ARGC(1);
+    JUMP1(CODE_OF(replay_handler()), replay_handler(), FIX(REPLAY_STOP));
+#endif
     exit(IS_FIXNUM(a1) ? (int)UNFIX(a1) : 70);
 }
 
@@ -292,7 +327,11 @@ word clock_ns(void)
 /* (%clock): nanoseconds */
 SEGMENT(rt_clock)
 {
-    RETURN(FIX(clock_ns()));
+    STEP(rt_clock, 0, STEP_CLOCK, FALSE, 0, FALSE);
+#ifdef EXPLORE
+    if (EXPLORING) RETURN(explored_clock);
+#endif
+    RETURN(FIX(REPLAYED('c', clock_ns())));
 }
 
 _Thread_local struct processor vm;
@@ -329,6 +368,7 @@ CHECKED(rt_make_symbol, 1)
 CHECKED(rt_read, 4)
 CHECKED(rt_write, 4)
 CHECKED(rt_open, 2)
+CHECKED(rt_error_text, 1)
 CHECKED(rt_close, 1)
 CHECKED(rt_exit, 1)
 CHECKED(rt_clock, 0)

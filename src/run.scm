@@ -8,20 +8,21 @@
 
 ;; ---- The C compiler ---------------------------------------------------------------------------
 
-(define (environment-variable name default)      ; default: also if it is empty
-  (let* ((start (string-append name "="))
-         (entry (find (lambda (s) (string-prefix? start s)) (string-split (read-file "/proc/self/environ") #\nul)))
-         (value (if entry (substring entry (string-length start) (string-length entry)) "")))
-    (if (string=? value "") default value)))
+(define (setting name default)           ; from the environment; default: also if it is empty
+  (let ((value (environment-variable name)))
+    (if (or (not value) (string=? value "")) default value)))
 
 ;; The same object serves for shared objects and executables. What a module
 ;; defines is hidden from others, except for its description, `struct module'.
 (define (compiler-command)
-  (string-append (environment-variable "CC" "gcc") " -std=gnu23 " (environment-variable "OPT" "-O2") " "
-                 (environment-variable "CFLAGS" "")
+  (string-append (setting "CC" "gcc") " -std=gnu23 " (setting "OPT" "-O2") " "
+                 (setting "CFLAGS" "")
                  " -w -fno-math-errno -fPIC -fno-plt -fvisibility=hidden -ftls-model=initial-exec -DFOR_MODULE"))
 (define (include-option)                 ; $top: if we are no longer in the directory where we started
   (string-append (if (string-prefix? "/" library-directory) " -I " " -I \"${top:-.}\"/") (quoted (string-append library-directory "../runtime/c")) " "))
+
+;; Says which program it was: for replay.scm.
+(define native-code-hash 0)
 
 ;; For the shell: in quotes, and quotes themselves as '\''
 (define (quoted s)
@@ -30,6 +31,7 @@
 (define (write-c program path linkage)
   (let ((port (open-output-file path)))
     (set! include-source? #t)
+    (set! count-tests? (%replay 0 #f #f))
     (generate-c program port linkage)
     (close-output-port port)))
 
@@ -66,6 +68,9 @@
           (lambda (directory)
             (let ((c (string-append directory "module.c")) (so (string-append directory "module.so")))
               (write-c program c (map unit-name units))
+              (if count-tests?
+                  (set! native-code-hash
+                    (string-hash (string-append* (map read-file (cons c (map (lambda (u) (module-file (unit-path u) ".c")) units)))))))
               (if (= 0 (%run-command (string-append (compiler-command) (include-option) "-shared " (quoted c) (object-files units)
                                                     " -o " (quoted so) (link-options units))))
                   (%load-module so)
@@ -79,7 +84,7 @@
 ;; What we make from dir/name.scm is dir/.tower/name.c, .o and .interface. If TOWER_CACHE
 ;; is a directory, they are all there, and their names contain a hash of the source.
 (define (module-file path extension)
-  (let ((cache (environment-variable "TOWER_CACHE" #f)) (name (symbol->string (default-name path))))
+  (let ((cache (setting "TOWER_CACHE" #f)) (name (symbol->string (default-name path))))
     (if cache
         (string-append cache "/" name "-" (number->string (bitwise-and (content-hash (read-file path)) #xFFFFFFFFFFFFFFF)) extension)
         (string-append (directory-of path) ".tower/" name extension))))
@@ -203,5 +208,6 @@
   (lambda (path arguments)
     (let ((parts (or-exit report (lambda () (native-code (compile path compile-program report) (used-units))))))
       (set-symbol-value! name (lambda () (command-line path arguments)))
+      (%set-program! path)
       (on-start)
       (run-all parts))))                 ; error-frames knows that the program's stack starts here

@@ -28,10 +28,10 @@
 
 (define unbound-names '())
 (set! warn-unbound
-  (lambda (symbol)
+  (lambda (symbol where)
     (when (not (memq symbol unbound-names))
       (set! unbound-names (cons symbol unbound-names))
-      (warn "unbound variable:" symbol))))
+      (warn where "unbound variable:" symbol))))
 
 (define (compile-r7rs-file path)          ; returns the IR
   (expand-r7rs-file path #t
@@ -43,7 +43,7 @@
 (define (r7rs-library-file name) (expand-file (string-append library-directory "r7rs/" name) #t))
 (define (r7rs-library core)
   (let ((r7rs (r7rs-library-file "all.scm")))
-    (append (separate-names core r7rs) r7rs)))
+    (append (without-definitions '(%brief) (separate-names core r7rs)) r7rs)))      ; it has its own: lib/r7rs/write.scm
 
 (define (note-program! module items) (void))         ; for the debugger: its top level, and all core forms
 
@@ -73,7 +73,8 @@
   (set! source-file "")
   (set! instance "eval:")
   (set! literal (lambda (x) (list 'quote x)))
-  (set! warn-unbound (lambda (symbol) (void)))
+  (set! warn-unbound (lambda (symbol where) (void)))
+  (set! note-library (lambda (name) (void)))
   ;; We are hidden from the program (see src/r7rs-main.scm), except for these.
   (for-each (lambda (p) (set-symbol-value! (car p) (cdr p))) evaluator))
 (define evaluator                        ; the procedures of lib/r7rs/environments.scm

@@ -75,6 +75,7 @@ job run test-hash
 job run test-errors
 mkdir "$tmp/io"
 job run test-io "$tmp/io"
+[ -z "$1" ] || job run test-files "$tmp/io"    # not for the Gambit shim, which cannot do this
 job run test-eval
 job run test-numbers $numbers_file
 job run fuzz-reader $fuzz 1
@@ -83,7 +84,7 @@ wait
 job run fuzz-reader $fuzz 2
 job ending exit 3 "some output" ""
 job ending error 70 "some output" 'error: it failed: (1 "two")'
-job ending trap 70 "some output" "error: car: bad argument: 5"
+job ending trap 70 "some output" "error: car: not a pair: 5"
 job ending twice 70 "some output" "error: "
 job ending hook 9 "some output" "my hook: it failed:"
 report

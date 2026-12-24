@@ -14,7 +14,8 @@ Times, and the numbers in names like `x.123`, will be different for you.
 7. [Programs: run, debug, profile](#7-programs-run-debug-profile)
 8. [Modules](#8-modules)
 9. [Standard Scheme](#9-standard-scheme)
-10. [The bootstrap](#10-the-bootstrap)
+10. [An interpreter that disappears](#10-an-interpreter-that-disappears)
+11. [The bootstrap](#11-the-bootstrap)
 
 Build it first, with `make -j8`. For line editing and history in the REPL, install `rlwrap`:
 `bin/tower` uses it if it is there. Below, `tower` is `bin/tower`; put it in your path, or
@@ -33,7 +34,7 @@ Type ,help for help.
     (let ((s (sum l)))
       (/ s (length l))))
 > (average '(1 2 x 4))
-error: +: bad argument: x 4
+error: +: not both numbers: x 4
   0 in sum (typed:...): l = (x 4)
   1 in sum (typed:...): l = (2 x 4)
   2 in sum (typed:...): l = (1 2 x 4)
@@ -350,10 +351,10 @@ an error too, where the main thread waits; and one sees who waits for whom, with
         (bob (spawn (lambda () (take-both right left)) 'bob)))
     (thread-join ann))
 thread ann waits for a mutex held by thread bob:
-  0 in mutex-lock! (lib/threads.scm:...): m = #<mutex state: (#<thread bob> () #<thread ann>)>
+  0 in mutex-lock! (lib/threads.scm:...): m = #<mutex held by bob>
 ...
 thread bob waits for a mutex held by thread ann:
-  0 in mutex-lock! (lib/threads.scm:...): m = #<mutex state: (#<thread ann> () #<thread bob>)>
+  0 in mutex-lock! (lib/threads.scm:...): m = #<mutex held by ann>
 ...
 error: deadlock: all threads are waiting for each other
 ...
@@ -428,26 +429,25 @@ Put this in a file `words.scm`. It counts the words of a line, and has a mistake
 $ echo "the cat and the dog and the bird" >input
 $ tower run words.scm input
 5 words, the longest is bird
-error: >: bad argument: ("cat" . 1) ("the" . 3)
+error: >: not both numbers: ("cat" . 1) ("the" . 3)
   0 in lambda (words.scm:14)
   1 in %merge! (lib/base.scm:...): a = (("the" . 3)), b = (("cat" . 1)), less? = #<procedure lambda words.scm:14>, head = (0), tail = (0)
   2 in take (lib/base.scm:...): rest = (("and" . 2) ("dog" . 1) ("bird" . 1)), n = 5, half = 2
-  3 in report (words.scm:12): _ = #<procedure print lib/output.scm:...>
+  3 in report (words.scm:12)
   4 in %main
 ```
 
 The backtrace is that of optimized machine code: some procedures are inlined, and have
-no frame, and only variables that are still needed are there. `_` is a value that has no name in the program:
-here the procedure `print`, which waits for its arguments. `tower debug` starts the REPL instead of ending. It is the one of section 1, so the
+no frame, and only variables that are still needed are there. `tower debug` starts the REPL instead of ending. It is the one of section 1, so the
 variables of the program can be used:
 
 ```repl tower debug words.scm input
 5 words, the longest is bird
-error: >: bad argument: ("cat" . 1) ("the" . 3)
+error: >: not both numbers: ("cat" . 1) ("the" . 3)
   0 in lambda (words.scm:14)
   1 in %merge! (lib/base.scm:...): a = (("the" . 3)), b = (("cat" . 1)), less? = #<procedure lambda words.scm:14>, head = (0), tail = (0)
   2 in take (lib/base.scm:...): rest = (("and" . 2) ("dog" . 1) ("bird" . 1)), n = 5, half = 2
-  3 in report (words.scm:12): _ = #<procedure print lib/output.scm:...>
+  3 in report (words.scm:12)
   4 in %main
 1> ,q
 ```
@@ -475,7 +475,7 @@ stopped at words.scm:9: (car words)
   0 in longest (words.scm:8): words = ("the" "cat" "and" "dog" "bird")
 1> ,b
   0 in longest (words.scm:8): words = ("the" "cat" "and" "dog" "bird")
-  1 in report (words.scm:12): _ = #<hash-table entries: #("the" 3 "cat" 1 "and" 2 "dog" 1 ...., _ = 5, _ = #<procedure print lib/output.scm:...>
+  1 in report (words.scm:12): _ = #<table 5 entries>, _ = 5
   2 in %main
 1> words
 ("the" "cat" "and" "dog" "bird")
@@ -627,11 +627,11 @@ Type ,help for help.
 > (mean 1 2 1/2)
 7/6
 > (mean)
-error: /: bad argument: 0 0
+error: /: division by zero: 0 0
   0 in %exact/ (lib/exact.scm:...)
-  1 in main:mean (typed:...): l = (), operand = 0
+  1 in mean (typed:...): l = (), operand = 0
 1> ,f 1
-  1 in main:mean (typed:...): l = (), operand = 0
+  1 in mean (typed:...): l = (), operand = 0
 1> l
 ()
 1> ,q
@@ -640,7 +640,58 @@ error: /: bad argument: 0 0
 
 What differs from the report is listed in [R7RS.md](R7RS.md#deviations).
 
-## 10. The bootstrap
+## 10. An interpreter that disappears
+
+An interpreter for a small language is quickly written. This one is for arithmetic with one
+variable, `x`, and calls of the program itself:
+
+```scheme arith.scm
+(define (run program x)
+  (let eval ((e program))
+    (match e
+      ('x x)
+      (('+ a b) (+ (eval a) (eval b)))
+      (('- a b) (- (eval a) (eval b)))
+      (('* a b) (* (eval a) (eval b)))
+      (('if0 a b c) (if (= (eval a) 0) (eval b) (eval c)))
+      (('self a) (run program (eval a)))
+      (_ e))))
+
+(define factorial (specialize run '(if0 x 1 (* x (self (- x 1))))))
+(print (factorial 10))
+```
+
+`(specialize run program)` is a procedure that takes the other arguments of `run`. As the program is known,
+the compiler can do all that depends on it only, in advance. `--explain` shows what is left:
+
+```sh
+$ tower arith.scm -o arith --explain
+specialized in factorial: ... steps, ... versions, 0 restarts; ... operations left
+(define (run~1 x) (if (= x 0) 1 (* x (run~1 (- x 1)))))
+(define (factorial x) (run~1 x))
+$ ./arith
+3628800
+```
+
+No `match`, no list, no `eval`: you have written an interpreter, and got a compiler. It works in the REPL too,
+where `,compile` does it:
+
+```repl
+Type ,help for help.
+> (define (power n x) (if (= n 0) 1 (* x (power (- n 1) x))))
+> (define cube (specialize power 3))
+> (cube 5)
+125
+> ,compile
+compiled 2 procedures in 340 ms
+> (cube 5)
+125
+```
+
+`examples/languages/` has larger ones, among them regular expressions, and a functional language in which one can write whole
+files (`#lang small`). [SPECIALIZE.md](SPECIALIZE.md) says when this is worth it, how it works, and where it ends.
+
+## 11. The bootstrap
 
 The repository contains no generated code. `make` compiles `seed/seed.c`, an interpreter for the core
 language, which runs the compiler, from source, on itself. This gives `build/stage1.c`. From that,

@@ -83,16 +83,20 @@
        '(200 77 -48 #f))
 
 ;; Errors
-(check-error (/ 1 0) "bad argument")
-(check-error (/ 1/2 0) "bad argument")
-(check-error (quotient (expt 10 30) 0) "quotient: bad argument")
-(check-error (+ 1 'a) "+: bad argument")
-(check-error (+ (expt 10 30) "x") "+: bad argument")
-(check-error (< 1/2 'a) "<: bad argument")
-(check-error (bitwise-and 1/2 1) "bitwise-and: bad argument")
-(check-error (vector-ref (vector 1 2) (expt 10 30)) "vector-ref")
+(check-error (/ 1 0) "/: division by zero: 1 0")
+(check-error (/ 1/2 0) "/: division by zero: 1/2 0")
+(check-error (quotient (expt 10 30) 0) "quotient: division by zero")
+(check-error (modulo 5 0) "modulo: division by zero: 5 0")
+(check-error (quotient 1.5 2) "quotient: not an integer: 1.5")
+(check-error (+ 1 'a) "+: not both numbers: 1 a")
+(check-error (max 'a 1) "max: not a number: a")
+(check-error (+ (expt 10 30) "x") "+: not both numbers")
+(check-error (< 1/2 'a) "<: not both numbers: 1/2 a")
+(check-error (bitwise-and 1/2 1) "bitwise-and: not an integer: 1/2")
+(check-error (vector-ref (vector 1 2) (expt 10 30)) "vector-ref: not an index")
 (check-error (exact-integer-sqrt -1) "exact-integer-sqrt")
-(check-error (expt 0 -1) "bad argument")
+(check-error (expt 0 -1) "expt: division by zero: 0 -1")
+(check-error (exact +inf.0) "exact: not possible for this number: +inf.0")
 ;; What works on words stays as it was.
 (check (wrap+ most 1) least)
 (check (shift-left most 1) -2)
@@ -107,6 +111,19 @@
 
 ;; Evaluation order: from the left, each once
 (check (let* ((l '()) (note (lambda (x) (set! l (cons x l)) x))) (+ (note 1) (* (note 2) (note 3)) (note 1/2)) (reverse l)) '(1 2 3 1/2))
+
+;; Every radix; flonums, too, in the only syntax that there is for them
+(check (map (lambda (x) (number->string x 2)) '(1.5 -.375 0. -0. +inf.0)) '("#i11/10" "#i-11/1000" "#i0" "#i-0" "+inf.0"))
+(check (number->string 1e10 2) "#i1001010100000010111110010000000000")
+(define (same-flonum? a b) (and (flonum? b) (= a b) (= (/ 1. a) (/ 1. b))))        ; not so for 0. and -0.
+(define (written? x radix) (let ((y (string->number (number->string x radix) radix))) (if (flonum? x) (same-flonum? x y) (= x y))))
+(for-each (lambda (x) (check (filter (lambda (radix) (not (written? x radix))) (iota 35 2)) '()))
+  (list 1e10 1.5 -1.5 .1 0. -0. 5e-324 -2.2250738585072014e-308 1.7976931348623157e308 +inf.0 -inf.0 5 -1/3 (expt 2 200) (- (expt 7 99))))
+(check (map (lambda (r) (nan? (string->number (number->string +nan.0 r) r))) '(2 10 36)) '(#t #t #t))
+(check (map (lambda (s) (string->number s 2)) '("1.1" "1e1" "inf.0" "#i" "#i-" "#i1/0")) '(#f #f #f #f #f #f))
+(define (refuses? f) (try (lambda () (f) #f) (lambda (e) #t)))
+(check (filter (lambda (radix) (not (and (refuses? (lambda () (number->string 5 radix))) (refuses? (lambda () (number->string 1.5 radix)))
+                                         (refuses? (lambda () (string->number "11" radix)))))) (list 1 0 -1 -2 37 10. 5/2 (expt 2 70) 'ten #f)) '())
 
 ;; Direct functions (docs/DIRECT.md) stop where a number leaves the fixnums, in the middle of a recursion, and
 ;; segments go on. The leaves decide how deep that is, and in which of the calls.

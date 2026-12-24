@@ -9,6 +9,9 @@
 ;;     tower --module file.scm                      only compile this module
 ;;     tower --compile-library library.c
 ;;     tower --compile-exact-library library.c      with exact numbers of any size, docs/NUMBERS.md
+;;     tower --record log seed program.scm argument ...
+;;     tower --replay log
+;;     tower --debug-replay log
 
 (include "../lib/all.scm")
 (include "../lib/eval.scm")
@@ -17,8 +20,10 @@
 (hide-program)                          ; what follows
 (include "prims.scm")
 (include "expand.scm")
+(include "steps.scm")
 (include "host.scm")
 (include "optimize.scm")
+(include "specialize.scm")
 (include "lower.scm")
 (include "improve.scm")
 (include "low.scm")
@@ -35,6 +40,7 @@
 (include "repl.scm")
 (include "debugger.scm")
 (include "profile.scm")
+(include "replay.scm")
 (include "driver.scm")
 
 (define (report c) (write-string (string-append "error: " (condition->string c) "\n") stderr))
@@ -46,5 +52,6 @@
             (cons "--separate" (program-linker compile-program exact-program? report))
             (cons "--module" (module-compiler report))
             (cons "--compile-library" (library-compiler (lambda () (compile-library #f))))
-            (cons "--compile-exact-library" (library-compiler (lambda () (compile-library #t)))))
+            (cons "--compile-exact-library" (library-compiler (lambda () (compile-library #t))))
+            (cons "--record" (recorder run)) (cons "--replay" (replayer run #f)) (cons "--debug-replay" (replayer run #t)))
       (command-line))

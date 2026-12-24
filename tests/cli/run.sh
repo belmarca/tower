@@ -33,6 +33,11 @@ try 64 'is a directory'               tower run .
 try 64 'usage: tower run'             tower run
 try 64 'unknown option --nosuch'      tower --nosuch one.scm
 try 64 'unknown option --nosuch'      tower run --nosuch
+try 64 'usage: tower record'          tower record
+try 64 'cannot read nosuch.scm'       tower record -s 1 nosuch.scm
+try 64 'usage: tower replay'          tower replay
+try 64 'cannot read nosuch.replay'    tower debug --replay nosuch.replay
+try 64 'usage: tower explore'         tower explore
 try 64 '-o needs'                     tower one.scm -o
 try 64 'which program?'               tower -o x
 try 64 'one program at a time'        tower one.scm two.scm
@@ -46,6 +51,51 @@ echo 'precious' >one.c
 try 0 '' tower one.scm -o one
 try 0 one ./one
 try 0 precious cat one.c
+
+# Files that are open when the program ends, in whichever way, are complete.
+program ends.scm <<'END'
+(define how (string->symbol (car (command-line))))
+(define ports (map open-output-file (list "end1" (if (eq? how 'full) "/dev/full" "end2") "end3" "end4")))
+(for-each (lambda (p) (write-string "all of it" p)) ports)
+(close-port (cadddr ports))
+(case how
+  ((normally full))
+  ((exit) (exit 0))
+  ((error) (error "it failed"))
+  ((hook) (at-exit (lambda () (write-string "." (car ports)))))
+  ((thread) (thread-join (spawn (lambda () (exit 0)))))
+  ((stdout) (print "more")))
+END
+tower ends.scm -o ends || failed=$((failed + 1))
+ends() {                                # status how text end1
+    rm -f end[1-4]; try "$1" "$3" ./ends "$2"
+    [ "$(cat end1),$(cat end3),$(cat end4)" = "$4,all of it,all of it" ] || { failed=$((failed + 1)); echo "FAILED: files at the end, $2"; }
+}
+ends 0 normally ''          'all of it'
+ends 0 exit     ''          'all of it'
+ends 0 hook     ''          'all of it.'
+ends 0 thread   ''          'all of it'
+ends 70 error   'it failed' 'all of it'
+if [ -c /dev/full ]; then
+    ends 70 full 'cannot write file: "/dev/full" (No space left on device)' 'all of it'
+    rm -f end[1-4]; ./ends stdout >/dev/full 2>&1; [ "$(cat end1)" = 'all of it' ] || { failed=$((failed + 1)); echo "FAILED: files after an error of stdout"; }
+fi
+program ends7.scm <<'END'
+(import (scheme base) (scheme file))
+(write-string "all of it" (open-output-file "end1"))
+(error "it failed")
+END
+try 70 'it failed' tower run ends7.scm
+try 0 'all of it' cat end1
+tower ends7.scm -o ends7; rm -f end1; ./ends7 2>/dev/null
+try 0 'all of it' cat end1
+
+# Where a program is, however it is started
+mkdir -p there
+echo '(print (program-directory))' >there/where.scm
+try 0 "$(realpath there)" tower run there/where.scm
+try 0 ""                    tower there/where.scm -o where
+try 0 "$(realpath .)"     sh -c 'cd / && "$OLDPWD/where"'
 
 # Names with blanks
 mkdir 'a directory'
@@ -70,6 +120,15 @@ try 0 'warnings.scm:4: warning: unbound variable: prnt'                  tower r
 try 0 'warnings.scm:5: warning: f takes 1 argument, here it gets 2'      tower run warnings.scm
 try 0 'warnings.scm:6: warning: unbound variable: nosuch'                tower run warnings.scm
 try 0 'warnings.scm:4: warning: unbound variable: prnt'                  tower warnings.scm -c -o warnings.c
+program assigns.scm <<'END'
+(define (sort l) l)
+(set! sort reverse)
+(define (g) (set! string-append (lambda l "mine")))
+(g)
+(print (string-append "a" "b"))
+END
+try 0 'assigns.scm:3: warning: set! of string-append, a procedure of the library, which may go on calling its own' tower run assigns.scm
+try 0 'mine'                                                           tower run assigns.scm
 program quiet.scm <<'END'
 (define-macro (my-or a b) (let ((t (gensym))) `(let ((,t ,a)) (if ,t ,t ,b))))
 (define (list . l) (cons 'mine l))
@@ -84,6 +143,11 @@ program made.scm <<'END'
   (cond (else)))
 END
 try 65 'made.scm:3: bad syntax' tower run made.scm
+mistake() { echo "$1" >twice.scm; try 65 "twice.scm:1: two variables with the name \`x' in" tower run twice.scm; }
+mistake '(print (let ((x 1) (y 2) (x 3)) x))'
+mistake '(define (f x . x) x)'
+mistake '(define (f) (define x 1) (define x 2) x)'
+mistake '(print (let loop ((x 1) (x 2)) x))'
 echo '(define-record-type point (make-point x) point? (x point-x))' >r7rs.scm
 try 65 "r7rs.scm:1: \`define-record-type' is for R7RS programs" tower run r7rs.scm
 
@@ -116,12 +180,13 @@ program much.scm <<'END'
 END
 [ "$(timeout 60 tower run much.scm | head -n 1)" = 0 ] || { failed=$((failed + 1)); echo "FAILED: closed pipe"; }
 if [ -c /dev/full ]; then
-    try 70 'write error' sh -c 'tower run much.scm >/dev/full'
-    try 70 'write error' sh -c 'tower run one.scm >/dev/full'
+    try 70 'cannot write file: "stdout" (No space left on device)' sh -c 'tower run much.scm >/dev/full'
+    try 70 'cannot write file: "stdout" (No space left on device)' sh -c 'tower run one.scm >/dev/full'
 fi
 
 if [ -c /dev/full ]; then
-    tower run "$here/ports.scm" 2>&1 | sed 's/descriptor [0-9]*/descriptor N/' >out
+    # The last two lines: what the thread wrote cannot be flushed at the end.
+    { tower run "$here/ports.scm"; echo "status $?"; } 2>&1 | sed -E 's/(lib\/[a-z]*\.scm):[0-9]+/\1:N/' >out
     diff - out <<'END' && number=$((number + 1)) || { failed=$((failed + 1)); echo "FAILED: ports.scm"; }
 write-string: bad argument: 5
 write-char: bad argument: "a"
@@ -130,8 +195,11 @@ in a handler: in an argument
 x
 it failed
 and went on
-write error, file descriptor N
+cannot write file: "/dev/full" (No space left on device)
 others can use it
+error: cannot write file: "/dev/full" (No space left on device)
+  0 in exit (lib/output.scm:N): code = (0), _ = #<output-port /dev/full>
+status 70
 END
 fi
 

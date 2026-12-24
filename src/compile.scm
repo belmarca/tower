@@ -27,8 +27,34 @@
 ;; The core forms of all top-level forms in the file. It is read only once: what the interface of
 ;; a module says about the file must be true of what we compile, even if somebody saves it now.
 (define (expand-file path library?)
-  (let* ((text (read-file path)) (port (%make-input path #f text (string-length text)))
-         (directory (directory-of path)) (previous source-file) (previous-path path-being-read))
+  (let* ((text (read-file path)) (language (if library? #f (language-of text)))
+         (items (if language (expand-language path text language) (expand-text path text library?))))
+    (if (not library?) (note-source! path text))
+    items))
+
+;; A first line "#lang name" says that the rest is a program in another language, which
+;; name.scm defines: with define-language, or as any macro that takes a text. As a whole:
+;;     (include "name.scm") (name "the rest")
+(define (language-of text)               ; or #f
+  (and (string-prefix? "#lang " text)
+       (substring text 6 (or (string-index text #\newline) (string-length text)))))
+
+(define (expand-language path text language)
+  (let* ((definition (expand-file (if (string-prefix? "/" language) (string-append language ".scm")
+                                      (string-append (directory-of path) language ".scm"))
+                                  #f))
+         (form (list (string->symbol (file-name-of language))
+                     (substring text (+ 6 (string-length language)) (string-length text))))
+         (previous source-file))
+    (set! source-file path)
+    (set! source-lines (list (cons form 1)))
+    (let ((program (expand-top form #f #f)))
+      (set! source-file previous)
+      (append definition program))))
+
+(define (expand-text path text library?)
+  (let ((port (%make-input path #f text (string-length text)))
+        (directory (directory-of path)) (previous source-file) (previous-path path-being-read))
     (define (include file library?)
       (let ((full (if (char=? (string-ref file 0) #\/) file (string-append directory file))))
         (if (and (not library?) (library-file? full)) '()
@@ -37,12 +63,12 @@
       (set! source-lines '())
       (set! path-being-read path)
       (set! source-file (source-name path library?))
+      (announce-steps-in! source-file library?)
       (let ((form (read-with-positions port
                     (lambda (pair line) (set! source-lines (cons (cons pair line) source-lines))))))
         (if (eof-object? form)
             (begin (set! source-file previous)
                    (set! path-being-read previous-path)
-                   (if (not library?) (note-source! path text))
                    (append-map (lambda (l) l) (reverse items)))
             (let ((new (expand-top form library? include)))
               (if (not (or library? (opening-form? form))) (set! unit-begun? #t))
@@ -106,12 +132,17 @@
 
 ;; With the exact numbers (src/exact.scm), or without.
 (define (expand-library exact?) (if exact? (add-exact-part (expand-core-library)) (expand-core-library)))
+;; What the library defines, in order. The back end gives names to these first, so a procedure has the
+;; same one in a module as in the library: a module can jump to it.
+(define library-procedures '())
 (define (expand-core-library)
   (let ((items (append (expand-file (string-append library-directory "all.scm") #t)
+                       (if steps? (expand-file (string-append library-directory "explore.scm") #t) '())
                        (expand-file (string-append library-directory "eval.scm") #t)
                        (expand-file (string-append library-directory "low.scm") #t)
                        (expand-file (string-append library-directory "wrappers.scm") #t)
                        (fixed-wrappers))))
+    (set! library-procedures (defined-names items))
     (set! library-values (make-table))   ; for check-uses, below
     (note-values! library-values items)
     items))
@@ -121,7 +152,10 @@
   (set! globals (make-table))
   (set! global-variables (make-table))
   (set! bound-globals (make-table))
-  (for-each (lambda (n) (table-set! bound-globals n #t)) (defined-names library)))
+  (for-each (lambda (n)                  ; two files with procedures of their own, but one name
+              (if (table-has? bound-globals n) (error "the library defines this twice:" n))
+              (table-set! bound-globals n #t))
+            (defined-names library)))
 
 ;; (name . label) for those of the names whose value is a known procedure.
 (define (static-procedures names)
@@ -171,6 +205,9 @@
         (set! warned (cons (if (table-has? own written) (full-name name) name) warned))
         (apply warn-at use l))
       (cond ((warned? name))
+            ((eq? nargs 'set!)
+             (if (and (not (table-has? own written)) (not (string-prefix? "%" text)) (lambda-form? (table-ref library-values name #f)))
+                 (wrong! "set! of " text ", a procedure of the library, which may go on calling its own")))
             ((or (table-has? values name) (table-has? library-values name))
              (match (table-ref values name (table-ref library-values name #f))
                (('lambda _ params rest? . _)
@@ -191,13 +228,14 @@
   (if (> (table-count library-values) 0) (for-each check (reverse global-uses))))
 
 (define (warned? name)                   ; `tower run' may have renamed it: see run.scm
-  (any (lambda (w) (or (eq? w name) (eq? (symbol-append 'run: w) name))) warned))
+  (or (memq name warned) (memq (%without-prefix name) warned)))
 
 (define (built-in? name) (or (primitive name) (assq name runtime-procedures) (eq? name 'apply)))
 
 (define (compile-file path)              ; returns the IR
   (let* ((core (expand-core-library))
          (program (expand-main path))
+         (program (if steps? (announce-variables program) program))
          (library (if (or (exact-program?) (exact-library-wanted? program)) (add-exact-part core) core))
          (hidden (hidden-part program))
          (public (if hidden (defined-names (list-head program (- (length program) (length hidden)))) '()))
@@ -238,20 +276,23 @@
   (reset-globals! library)
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))
-  (list-tail-from-end (optimize (linkable library) program '()) (length program)))
-(define (list-tail-from-end l n) (list-tail l (- (length l) n)))
+  (cdr (optimize-parts (linkable library) program '())))
 
-(define (check-calls x)                  ; of procedures that are not ours; `lower-call' looks at the others
+(define (check-calls x source)           ; of procedures that are not ours; `lower-call' looks at the others
   (match x
     (('call ('global name) . args)
      (when (and (table-ref bound-globals name #f) (global-procedure? (global-info name))))
      (let ((f (global-value (global-info name))))
-       (if (not (argument-count-ok? args (caddr f) (list-ref f 3))) (warn-arguments name))))
+       (if (not (argument-count-ok? args (caddr f) (list-ref f 3))) (warn-arguments name source))))
     (_ #f))
-  (for-each-core check-calls x))
+  (let ((source (if (lambda-form? x) (list-ref x 5) source))) (for-each-core (lambda (x) (check-calls x source)) x)))
 
+;; Calls of the library's procedures go straight to them, unless this code assigns the variable, or in
+;; the debugger. (Not so those of other modules, which can be loaded again: there we look at the variable.)
 (define (lower-module library items)
-  (for-each check-calls items)
+  (for-each (lambda (i) (check-calls i #f)) items)
+  (if (not open-calls?)
+      (for-each (lambda (n) (let ((g (global-info n))) (if (global-procedure? g) (set-global-linked?! g #t)))) library-procedures))
   ;; Except for %trap, which every target provides: `lower-call' knows that it does not return.
   (for-each (lambda (n) (if (not (eq? n '%trap)) (set-global-defs! (global-info n) 0))) (defined-names library))
   (let ((procs (map improve (lower-program items))))

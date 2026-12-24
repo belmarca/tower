@@ -2,7 +2,7 @@
 ;;
 ;;   clean       inline join points used once, unroll loops that never loop,
 ;;               do the first iteration of some loops separately
-;;   specialize  infer types along every path, drop checks that cannot fail
+;;   specialize-types  infer types along every path, drop checks that cannot fail
 ;;   sweep       drop operations whose result is not used
 
 ;; ---- 1. Clean ----------------------------------------------------------------------------
@@ -295,18 +295,18 @@
         value
         s)))
 
-(define (specialize t)
+(define (specialize-types t)
   (case (car t)
     ((let) (let ((s (specialize-op (caddr t))))
              (define-type! (cadr t) result-type)
              (if (cadr t) (set-var-value! (cadr t) s))
-             (list 'let (cadr t) s (specialize (cadddr t)))))
-    ((do) (let ((s (specialize-op (cadr t)))) (list 'do s (specialize (caddr t)))))
+             (list 'let (cadr t) s (specialize-types (cadddr t)))))
+    ((do) (let ((s (specialize-op (cadr t)))) (list 'do s (specialize-types (caddr t)))))
     ((call) (define-type! (cadr t) 'any)
-            (list 'call (cadr t) (caddr t) (cadddr t) (specialize (list-ref t 4))))
+            (list 'call (cadr t) (caddr t) (cadddr t) (specialize-types (list-ref t 4))))
     ((if)
      (let ((s (specialize-op (tested (cadr t)))))
-       (cond ((and (pair? s) (eq? (car s) 'quote)) (specialize (if (cadr s) (caddr t) (cadddr t))))
+       (cond ((and (pair? s) (eq? (car s) 'quote)) (specialize-types (if (cadr s) (caddr t) (cadddr t))))
              (else
               (let ((mark trail))
                 (if (pair? s)
@@ -314,9 +314,9 @@
                       (cond (test (learn! (cadr s) (cdr test)))
                             ((fixnum-test? (car s)) (learn! (cadr s) 'fix) (learn! (caddr s) 'fix))
                             ((eq? (car s) '%record?) (learn! (cadr s) (or (descriptor (caddr s)) 'record))))))
-                (let ((a (specialize (caddr t))))
+                (let ((a (specialize-types (caddr t))))
                   (undo-to! mark)
-                  (let ((b (specialize (cadddr t))))
+                  (let ((b (specialize-types (cadddr t))))
                     (undo-to! mark)
                     (list 'if s a b))))))))
     ((goto)                              ; (label-info l) is (types), or (types facts mark) for a join
@@ -330,19 +330,20 @@
      (match t
        ((_ j params after body)
         (set-label-info! j (list (map (lambda (p) #f) params) #f trail))
-        (let* ((mark trail) (body (specialize body)))
+        (let* ((mark trail) (body (specialize-types body)))
           (undo-to! mark)
           (for-each (lambda (p type) (define-type! p (or type 'any))) params (car (label-info j)))
           (for-each (lambda (f) (learn! (car f) (cdr f))) (or (cadr (label-info j)) '()))
-          (list 'join j params (specialize after) body)))))
+          (list 'join j params (specialize-types after) body)))))
     ((loop)
      (match t
        ((_ l params inits body)
-        ;; Assume the types of the initial values; widen until the jumps back agree.
-        (let try ((types (map type-of inits)))
+        ;; Assume the types of the initial values; widen until the jumps back agree. An inner
+        ;; loop starts with what it found the last time: else n nested loops take 2^n attempts.
+        (let try ((types (if (label-info l) (map type-join (car (label-info l)) (map type-of inits)) (map type-of inits))))
           (for-each define-type! params types)
           (set-label-info! l (list types))
-          (let* ((mark trail) (new (specialize body)))
+          (let* ((mark trail) (new (specialize-types body)))
             (undo-to! mark)
             (let ((found (car (label-info l))))
               (if (every-pair? eq? found types)
@@ -417,7 +418,7 @@
      (let ((body (clean body)))
        (set! trail '())
        (for-each (lambda (p) (define-type! p 'any)) params)
-       (let ((body (specialize body)))
+       (let ((body (specialize-types body)))
          (undo-to! '())                   ; that a global is bound holds on these paths only
          (let ((body (sweep body)))
            (list 'proc label params rest? nfree body

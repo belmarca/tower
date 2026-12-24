@@ -15,6 +15,7 @@
 (hide-program)                          ; what follows; programs that we run use the above
 (include "prims.scm")
 (include "expand.scm")
+(include "steps.scm")
 (include "host.scm")
 (include "optimize.scm")
 (include "lower.scm")
@@ -39,6 +40,7 @@
 (include "../lib/r7rs/environments.scm")
 (include "r7rs-compile.scm")
 (include "r7rs-repl.scm")
+(include "r7rs-specialize.scm")
 (include "driver.scm")
 
 (set! %uncaught r7:uncaught)

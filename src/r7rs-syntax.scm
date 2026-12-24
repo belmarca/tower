@@ -90,4 +90,10 @@
       (syntax-rules () ((_ e ...) (map thread-join (list (future e) ...)))))
 
     (define-syntax with-mutex
-      (syntax-rules () ((_ m body1 body2 ...) (%call-with-mutex m (lambda () body1 body2 ...)))))))
+      (syntax-rules () ((_ m body1 body2 ...) (%call-with-mutex m (lambda () body1 body2 ...)))))
+
+    ;; Of (tower specialize)
+    (define-syntax specialized (syntax-rules () ((_ e) e)))
+    (define-syntax as-known (syntax-rules () ((_ e) e)))
+    (define-syntax as-unknown (syntax-rules () ((_ e) e)))
+    (define-syntax as-named (syntax-rules () ((_ name e) e)))))

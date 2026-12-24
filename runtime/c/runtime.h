@@ -8,6 +8,7 @@
 **     inspect.c   for debuggers: what is in a closure, in a stack
 **     poll.c      threads waiting for files
 **     module.c    adding compiled code to a running program
+**     replay.c    record a run, and do the same again; does nothing without -DREPLAY
 **     host.c      host calls that block or call back, host values
 **     system.c    strings, symbols, input/output, start-up
 **
@@ -24,8 +25,10 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#define TESTS_DO_NOT_COUNT                              /* see vm.h, REPLAY */
 #include "vm.h"
 #include "hostcall.h"
+#include "replay.h"
 
 /* ---- Heap ---- */
 
@@ -57,6 +60,9 @@ size_t collection_count(void);                          /* so far */
 
 void  add_root(word *place);                            /* a C variable holding a value */
 
+#define PATH_BYTES 4096
+int   c_path(word string, char path[PATH_BYTES]);       /* 0, or -errno if it cannot name a file */
+
 #define MAX_PROCESSORS 256
 extern struct processor *processors[MAX_PROCESSORS];
 extern int processor_count;
@@ -66,6 +72,7 @@ extern void (*visit_scheduler_roots)(void (*visit)(word *));
 
 DECLARE(rt_underflow);
 DECLARE(rt_restart);
+DECLARE(rt_return_again);
 DECLARE(rt_schedule);
 DECLARE(rt_schedule_again);
 DECLARE(rt_serve_signals);
@@ -116,10 +123,19 @@ void  print_statistics(void);                           /* about the collector; 
 
 word  intern(const char *bytes, size_t length, struct processor *P);     /* may allocate, within the reserve or in malloc memory */
 _Noreturn void fatal(const char *message);
+#define NO_MEMORY  "out of memory (the limit is TOWER_MEMORY, in MB)"
 
 /* Low-level procedures of the library, in every program: see lib/low.scm. */
 word  p_hash_bytes(word bytes, word n);
 word  p_find_symbol(word table, word mask, word name, word n, word hash);     /* the address of its place */
+
+/* Where the library has the fields of records that we use. tests/compiler/records.py compares
+** this with its definitions: record_field = position. */
+enum {
+    thread_resume = 1, thread_slot = 2, thread_pending = 7, thread_waits_for = 8,
+    mutex_state = 1,
+    output_port_fd = 2, output_port_buffer = 3, output_port_fill = 4, output_port_mutex = 5,
+};
 
 /* For loops waiting for another processor. */
 #if defined(__x86_64__)

@@ -50,6 +50,9 @@
           ((null? p) n)
           (else (%trap 'length l #f)))))
 
+;; (specialize f a ...): a procedure p, such that (p b ...) is (f a ... b ...). The compiler makes
+;; code for it, that of f with these arguments: see docs/SPECIALIZE.md. Without it, this will do.
+(define (specialize f . known) (lambda more (apply f (append known more))))
 (define (append . lists)
   (let loop ((l lists))
     (cond ((null? l) '())
@@ -366,23 +369,25 @@
 
 ;; Split at each occurrence of an (ASCII) character: "a,,b" -> ("a" "" "b").
 (define (string-split s c)
-  (let loop ((start 0))
-    (let ((i (string-index s c start)))
-      (if i
-          (cons (substring s start i) (loop (+ i 1)))
-          (list (substring s start (string-length s)))))))
+  (let ((n (string-length s)) (b (char->integer c)))
+    (let loop ((start 0))
+      (let ((i (%find-byte s b start n)))
+        (if i
+            (cons (substring s start i) (loop (+ i 1)))
+            (list (substring s start n)))))))
 
 ;; Index of the first occurrence of an (ASCII) character at or after start, or #f.
 (define (string-index s c . start)
-  (let ((n (string-length s)) (b (char->integer c)))
-    (let loop ((i (if (pair? start) (car start) 0)))
-      (cond ((>= i n) #f) ((eq? (byte-ref s i) b) i) (else (loop (+ i 1)))))))
+  (%find-byte s (char->integer c) (if (pair? start) (car start) 0) (string-length s)))
 
 ;; Index of the first occurrence of string x in s, at `start' or later, or #f.
 (define (string-search s x . start)
-  (let ((last (- (string-length s) (string-length x))))
-    (let loop ((i (if (pair? start) (car start) 0)))
-      (cond ((> i last) #f) ((%string-at? s i x) i) (else (loop (+ i 1)))))))
+  (let ((start (if (pair? start) (car start) 0)) (end (+ (- (string-length s) (string-length x)) 1)))
+    (if (= (string-length x) 0)
+        (if (< start end) start #f)
+        (let loop ((i start))
+          (let ((i (%find-byte s (byte-ref x 0) i end)))
+            (cond ((not i) #f) ((%string-at? s i x) i) (else (loop (+ i 1)))))))))
 
 ;; Without white space at both ends.
 (define (string-trim s)

@@ -871,10 +871,12 @@ enum { INLINE, FOLDS, CHAINS, SPREAD, CONTROL };
     P(STRING_COPY, "string-copy!", 5, INLINE)                                 \
     P(STRING_EQUAL, "string=?", 2, INLINE)                                    \
     P(STRING_HASH, "string-hash", 1, INLINE)                                  \
+    P(FIND_BYTE, "%find-byte", 4, INLINE)                                     \
     P(STRING_TO_SYMBOL, "string->symbol", 1, INLINE)                          \
     P(MAKE_SYMBOL, "make-symbol", 1, INLINE)                                  \
     P(READ, "%read", 4, INLINE)           P(WRITE, "%write", 4, INLINE)       \
     P(OPEN, "%open", 2, INLINE)           P(CLOSE, "%close", 1, INLINE)       \
+    P(ERROR_TEXT, "%error-text", 1, INLINE)                                   \
     P(DYNAMIC, "%dynamic", 0, INLINE)     P(SET_DYNAMIC, "%set-dynamic!", 1, INLINE) \
     P(THREAD, "%thread", 0, INLINE)                                         \
     P(TERMINAL, "%terminal?", 1, INLINE)                                      \
@@ -2071,6 +2073,16 @@ static word run(word f, word args)
         memmove(STRING_BYTES(sp[0]) + UNFIX(sp[1]), STRING_BYTES(sp[2]) + UNFIX(sp[3]), UNFIX(acc));
         acc = VOID;
         NEXT;
+    case OP_FIND_BYTE: {                      /* string, byte, start, end */
+        sp -= 3;
+        CHECK(IS_STRING(sp[0]) && IS_FIXNUM(sp[1]) && IS_FIXNUM(sp[2]) && UNFIX(sp[2]) >= 0
+              && IS_FIXNUM(acc) && UNFIX(acc) <= (sword)STRING_LENGTH(sp[0]), sp[0], sp[2]);
+        const char *bytes = (const char *)STRING_BYTES(sp[0]), *found = NULL;
+        if (UNFIX(sp[2]) < UNFIX(acc) && sp[1] <= FIX(255))
+            found = memchr(bytes + UNFIX(sp[2]), (int)UNFIX(sp[1]), UNFIX(acc) - UNFIX(sp[2]));
+        acc = found ? FIX(found - bytes) : FALSE;
+        NEXT;
+    }
     case OP_STRING_TO_SYMBOL: case OP_MAKE_SYMBOL:
         CHECK(IS_STRING(acc), acc, FALSE);
         RESERVE(SYMBOL_WORDS + STRING_WORDS(STRING_LENGTH(acc)));
@@ -2105,6 +2117,13 @@ static word run(word f, word args)
     case OP_EXIT:
         CHECK(IS_FIXNUM(acc), acc, FALSE);
         exit(UNFIX(acc) & 0xFF);
+    case OP_ERROR_TEXT: {
+        CHECK(IS_FIXNUM(acc), acc, FALSE);
+        const char *text = strerror(abs((int)UNFIX(acc)));
+        RESERVE(SYMBOL_WORDS + STRING_WORDS(strlen(text)));
+        acc = intern((const unsigned char *)text, strlen(text));
+        NEXT;
+    }
     case OP_TERMINAL: acc = IS_FIXNUM(acc) && isatty(UNFIX(acc)) ? TRUE : FALSE; NEXT;
     case OP_CLOCK: {
         struct timespec t;

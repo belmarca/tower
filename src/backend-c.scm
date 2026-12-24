@@ -46,11 +46,12 @@
           (begin (table-set! used-names name #t) name)))))
 
 (define procedure-names (make-table))    ; label -> C identifier
+(define linked-names (make-table))       ; the same for all of the library's: see library-procedures
 (define (procedure-name label)
   (or (table-ref procedure-names label #f)
       (let ((name (if (assq label runtime-procedures)
                       (string-append "rt_" (c-name label))
-                      (unique-name (string-append "f_" (c-name label))))))
+                      (or (table-ref linked-names label #f) (unique-name (string-append "f_" (c-name label)))))))
         (table-set! procedure-names label name)
         (set! declarations (cons name declarations))
         name)))
@@ -68,6 +69,7 @@
 ;; ---- Constants -------------------------------------------------------------------------
 
 (define c-image #f)
+(define c-info #f)                       ; for the descriptions of procedures, see `generate-c'
 (define symbol-names (make-table))       ; symbol -> suffix used in SYM_x and GLOBAL_x
 
 (define (symbol-c s)
@@ -104,6 +106,7 @@
 (define (word-c w)
   (match w
     (('pointer index tag) (string-append (if (= tag 1) "PAIR(" "OBJECT_AT(") (number->string index) ")"))
+    (('constant-pointer index tag) (string-append (if (= tag 1) "INFO_PAIR(" "INFO_AT(") (number->string index) ")"))
     (('code label) (string-append "CODE(" (procedure-name label) "_checked)"))
     (('raw 0 5) "FALSE")
     (('raw 0 21) "TRUE")
@@ -442,12 +445,12 @@
 (define debug-entries '())               ; rows of code_table: (name info saved)
 (define (info-with line)
   (if (not (assv line info-by-line))
-      (set! info-by-line (cons (cons line (word-c (image-object! c-image 2 (append this-description (list (image-constant! c-image line))))))
+      (set! info-by-line (cons (cons line (word-c (image-object! c-info 2 (append this-description (list (image-constant! c-info line))))))
                                info-by-line)))
   (cdr (assv line info-by-line)))
 (define (add-debug-entry! name vars line)
   (define info (if line (info-with line) this-info))
-  (set! debug-entries (cons (list name info (word-c (image-constant! c-image (map name-for-people vars)))) debug-entries)))
+  (set! debug-entries (cons (list name info (word-c (image-constant! c-info (map name-for-people vars)))) debug-entries)))
 
 (define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
 
@@ -583,16 +586,16 @@
            (emit "\nSEGMENT(" name ") {\n")
            (set! blamed this-info)
            (case kind
-             ((entry tested-entry)
+             ((entry tested-entry join)
               (enter-with vars)
               (let ((cost (segment-cost body)))
                 (set-extra-space! cost)
-                (if (or (> cost 0) (eq? kind 'tested-entry)) (emit-entry-poll name vars #f)))
+                (if (or (> cost 0) (eq? kind 'tested-entry)) (emit-entry-poll name vars #f (eq? kind 'join))))
               (emit-tail body))
              ((loop)                     ; body: (label params . code)
               (enter-with vars)
               (set-extra-space! (segment-cost (cddr body)))
-              (emit-entry-poll name vars (label-line (car body)))
+              (emit-entry-poll name vars (label-line (car body)) #t)
               (emit-loop-body (car body) (cadr body) (cddr body)))
              ((return)                   ; vars: (result . saved)
               (if (car vars)
@@ -612,13 +615,18 @@
            (emit "}\n")))
         (generate-segments!))))
 
+;; To record and replay runs, the tests that a program passes are counted: see REPLAY in
+;; vm.h. Those of loops and joins are not, and need another name.
+(define count-tests? #f)
+
 ;; If the test fails, the variables are saved in a frame (rt_retry in control.c):
 ;; name them, for debuggers.
-(define (emit-entry-poll name vars line)
+(define (emit-entry-poll name vars line label?)
   (add-debug-entry! name vars line)
+  (emit "    " (if (and label? count-tests?) "LABEL_" ""))
   (if (= extra-space 0)
-      (emit "    POLL(" name ", " (length vars) ");\n")
-      (emit "    POLL_MORE(" name ", " (length vars) ", " extra-space ");\n")))
+      (emit "POLL(" name ", " (length vars) ");\n")
+      (emit "POLL_MORE(" name ", " (length vars) ", " extra-space ");\n")))
 
 (define (request-segment! name kind vars body rare?)
   (set! pending (append pending (list (list name kind vars body rare?)))))
@@ -630,7 +638,7 @@
     (if known (cdr known)
         (let* ((code (cdr (assq l label-code))) (name (new-segment-name (label-c l))))
           (set! label-segments (cons (cons l name) label-segments))
-          (request-segment! name (if (car code) 'loop 'entry)
+          (request-segment! name (if (car code) 'loop 'join)
                             (append (cadr code) (label-info l))
                             (if (car code) (cons l (cdr code)) (cddr code))
                             (and rare? (not (car code))))
@@ -877,11 +885,11 @@
     ((_ label params rest? nfree body info)
      (let ((name (procedure-name label)))
        (set! this-procedure name)
-       (set! this-description (map (lambda (d) (image-constant! c-image d))
+       (set! this-description (map (lambda (d) (image-constant! c-info d))
                                    (list (or (car info) 'lambda) (cadr info) (caddr info)
                                          (car (cadddr info))         ; position
                                          (and include-source? (cdr (cadddr info))))))
-       (set! this-info (word-c (image-object! c-image 2 this-description)))
+       (set! this-info (word-c (image-object! c-info 2 this-description)))
        (set! info-by-line '())
        (set! return-points '())
        (set! label-segments '())
@@ -929,7 +937,7 @@
 ;; Forget the previous program.
 (define (reset-backend!)
   (set! used-names (make-table)) (set! symbol-names (make-table))
-  (set! procedure-names (make-table)) (set! low-procedure-names (make-table))
+  (set! procedure-names (make-table)) (set! linked-names (make-table)) (set! low-procedure-names (make-table))
   (set! declarations '()) (set! debug-entries '()) (set! part-count 1) (set! segment-count 0)
   (set! constant-words '()) (set! direct-names (make-table)) (set! direct-declarations '()))
 
@@ -955,6 +963,14 @@
                        (substring code from stop) "\n")
                  (loop (+ stop 1) (if (byte-is? (- stop 1) #\{) (+ depth 1) depth)))))))))
 
+(define (words-c img) (map (lambda (i) (word-c (vector-ref (image-words img) i))) (iota (image-size img))))
+(define (emit-words l)                   ; four in a line
+  (let loop ((l l) (i 0))
+    (if (pair? l)
+        (begin (if (= (remainder i 4) 0) (emit "\n    "))
+               (emit (car l) ", ")
+               (loop (cdr l) (+ i 1))))))
+
 ;; linkage: nothing for a whole program. For code that is linked to a system with the
 ;; library (runtime/c/module.c): the name of this module; or if it is a program,
 ;; the list of the names of modules it needs, in the order in which they run.
@@ -963,11 +979,16 @@
   (reset-backend!)
   (if for-module? (set! part-size 1000000000))
   (set! c-image (new-image (cadr program)))
+  ;; In a module, all refer to symbols that are found when it is loaded, and may be in the heap.
+  (set! c-info (if for-module? c-image (new-constant-image c-image)))
   (set! c-out (open-output-string))
+  (for-each (lambda (n) (if (not (runtime-procedure? n)) (table-set! linked-names n (unique-name (string-append "f_" (c-name n))))))
+            library-procedures)
   (procedure-name '%trap)                ; claim the names vm.h expects
   (procedure-name '%main)
   (for-each low-procedure-c '(%hash-bytes %find-symbol))
-  (find-direct-procedures! (remove low? (cddr program)))
+  ;; None if steps are explored, or the tests of segments are a clock: see docs/REPLAY.md.
+  (find-direct-procedures! (if (or steps? count-tests?) '() (remove low? (cddr program))))
   (for-each (lambda (s) (symbol-c (car s))) (cadr program))
   (emit-host-segments (if for-module? (used-host-functions program) host-functions))
   (emit-procedures (remove low? (cddr program)))
@@ -981,11 +1002,13 @@
           (host-prologue-c)
           "#include \"vm.h\"\n" (if (host-code-used?) "#include \"hostcall.h\"\n\n" "\n")
           "#define PAIR(i)       ((word)(uintptr_t)&data[i] + TAG_PAIR)\n"
-          "#define OBJECT_AT(i)  ((word)(uintptr_t)&data[i] + TAG_OBJECT)\n\n")
+          "#define OBJECT_AT(i)  ((word)(uintptr_t)&data[i] + TAG_OBJECT)\n"
+          (if for-module? ""
+              (string-append "#define INFO_PAIR(i)  ((word)(uintptr_t)&info[i] + TAG_PAIR)\n"
+                             "#define INFO_AT(i)    ((word)(uintptr_t)&info[i] + TAG_OBJECT)\n"))
+          "\n")
     ;; Printing constants may reveal new closures, so do that before the declarations.
-    (let ((words (let loop ((i 0) (acc '()))
-                   (if (= i (image-size c-image)) (reverse acc)
-                       (loop (+ i 1) (cons (word-c (vector-ref (image-words c-image) i)) acc))))))
+    (let ((words (words-c c-image)))
       (if for-module?
           (let loop ((l (table->list (image-symbols c-image))) (i 0))
             (if (pair? l)
@@ -1004,12 +1027,12 @@
       (emit-indented low-level-code)
       (for-each (lambda (d) (emit "extern " d ";\n")) (reverse direct-declarations))
       (emit "\n#if IN_PART(0)\n" (string-append* (map low-prototype (filter low? (cddr program)))) "\nword data[] = {")
-      (let loop ((l words) (i 0))
-        (if (pair? l)
-            (begin (if (= (remainder i 4) 0) (emit "\n    "))
-                   (emit (car l) ", ")
-                   (loop (cdr l) (+ i 1)))))
+      (emit-words words)
       (emit "\n    0};\nconst long data_size = " (length words) ";\n")
+      (when (not for-module?)
+        (emit "\nconst word info[] = {")
+        (emit-words (words-c c-info))
+        (emit "\n    0};\n"))
       (emit "\n" (if for-module? "" "const ") "word symbols[] = {\n")
       (for-each (lambda (e) (emit "    " (word-c (cdr e)) ",\n")) (table->list (image-symbols c-image)))
       (emit "    0};\nconst long symbols_size = " (table-count (image-symbols c-image)) ";\n"))

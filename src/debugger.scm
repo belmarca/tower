@@ -193,7 +193,7 @@
   (for-each (lambda (n) (unadvise n 'break)) (%advised-with 'break)))
 
 (define (show-breakpoints)
-  (print "breakpoints: " (append (map without-run (%advised-with 'break)) (reverse (map car line-breakpoints)))))
+  (print "breakpoints: " (append (map %without-prefix (%advised-with 'break)) (reverse (map car line-breakpoints)))))
 
 ;; ---- tower debug [option ...] program.scm argument ... ------------------------------------------
 

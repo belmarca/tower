@@ -69,7 +69,7 @@ Type ,help for help.
   1 in lambda (typed:62)
   2 in start (lib/threads.scm:N): t = #<thread worker>
 1> 2
-> error: car: bad argument: 1
+> error: car: not a pair: 1
 1> nothing was interrupted
 1> > note: car is a primitive; only its use as a value is seen, not (car ...)
 breakpoints: (fact car)

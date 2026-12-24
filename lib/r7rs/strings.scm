@@ -52,23 +52,15 @@
 
 ;;; ---------------------------------------------------------------- UTF-8
 
-(define (%all-ascii? bytes start end)
-  (or (= start end) (and (< (byte-ref bytes start) 128) (%all-ascii? bytes (+ start 1) end))))
-
+;; See utf-8.scm. What it gets is a copy, which it returns if there is nothing to convert.
 (define (utf8->text bytes) (%utf8-range->text bytes 0 (string-length bytes)))
-
-(define (%utf8-range->text bytes start end)
-  (if (%all-ascii? bytes start end)
-      (make-text (substring bytes start end))
-      (%list->text (string->list (substring bytes start end)))))
-
 (define (text->utf8 t) (%text-range->utf8 t 0 (%text-length t)))
 
+;; A sequence that the end of the range cuts off is not well-formed.
+(define (%utf8-range->text bytes start end) (make-text (%utf8->chars (substring bytes start end))))
 (define (%text-range->utf8 t start end)
   (let ((chars (text-chars t)))
-    (if (and (string? chars) (%all-ascii? chars start end))
-        (substring chars start end)
-        (list->string (%text->list t start end)))))
+    (%chars->utf8 (if (string? chars) (substring chars start end) (subvector chars start end)))))
 
 (define (r7:utf8->string bytes . range)
   (%with-range 'utf8->string range (string-length bytes)
@@ -214,4 +206,4 @@
 (define (r7:number->string x . radix)
   (make-text (exact:number->string x (if (pair? radix) (car radix) 10))))
 (define (r7:string->number t . radix)
-  (%parse-number (text->utf8 t) (if (pair? radix) (car radix) 10)))
+  (let ((s (text->utf8 t))) (%parse-number s (%radix radix 'string->number s))))

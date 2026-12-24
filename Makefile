@@ -9,7 +9,7 @@
 
 CC      = gcc
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
-RUNTIME = heap control scheduler poll module system inspect host r7rs
+RUNTIME = heap control scheduler poll module system files inspect host r7rs replay
 
 COMPILER = $(filter-out src/r7rs%, $(wildcard src/*.scm)) $(wildcard lib/*.scm)
 R7RS     = $(wildcard src/r7rs*.scm lib/r7rs/*.scm)
@@ -39,12 +39,26 @@ build/tower-r7rs: build/tower-compiler build/version $(R7RS)
 build/version: build/tower-compiler $(R7RS)
 	cat build/stage1.c $(wildcard runtime/c/*) $(R7RS) | sha256sum | cut -c 1-64 > $@
 
+# To record and replay runs of programs (docs/REPLAY.md). bin/tower makes it when it is needed.
+build/tower-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADERS)
+	build/tower-compiler src/main.scm --library lib/ --replay-build -o build/replay.c
+	CFLAGS="$$CFLAGS -DREPLAY" LDFLAGS=-rdynamic bin/tower build/replay.c -o $@.new
+	mv $@.new $@
+
 build/seed: seed/seed.c | build
 	$(CC) -std=gnu11 -O2 -Wall -Wextra $< -o $@ -lm
 
 build/runtime.a: $(RUNTIME:%=build/%.o)
 	rm -f $@
 	ar rcs $@ $^
+
+# The runtime for `tower explore`: docs/REPLAY.md.
+build/explore.a: $(RUNTIME:%=build/%.explore.o) build/explore.explore.o
+	rm -f $@
+	ar rcs $@ $^
+
+build/%.explore.o: runtime/c/%.c $(HEADERS) | build
+	$(CC) $(CFLAGS) -DEXPLORE -c $< -o $@
 
 build/%.o: runtime/c/%.c $(HEADERS) | build
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -54,7 +68,7 @@ build:
 
 # ---- Tests: each can run alone; `make -j check` runs them together.
 
-CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-tutorial check-examples
+CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-tutorial check-examples check-specialize check-schedules check-replay
 
 check: $(CHECKS)
 
@@ -73,6 +87,12 @@ check-compiler: all            # old bugs; then random programs, compiled and ru
 check-debug: all                # backtraces, descriptions of values, the REPL
 	tests/debug/run.sh
 
+check-replay: all               # record, replay, go back
+	tests/replay/run.sh
+
+check-specialize: all           # partial evaluation: residual programs, limits, messages
+	tests/specialize/run.sh
+
 check-host: all                # calling C and being called by it
 	tests/host/run.sh
 
@@ -90,6 +110,12 @@ check-tutorial: all            # the examples of docs/TUTORIAL.md
 
 check-threads: all
 	tests/threads/run.sh
+
+check-schedules: all build/explore.a   # the operations on threads, in every order; see docs/REPLAY.md
+	tests/schedules/run.sh
+
+explore: all build/explore.a           # the same with many more schedules; takes long
+	tests/schedules/run.sh -f
 
 check-modules: all             # programs in several files, compiled at once and separately
 	tests/modules/run.sh
@@ -122,4 +148,4 @@ reproduce:
 clean:
 	rm -rf build
 
-.PHONY: all check $(CHECKS) check-gambit fuzz bench reproduce clean
+.PHONY: all check $(CHECKS) explore check-gambit fuzz bench reproduce clean

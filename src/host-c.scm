@@ -21,7 +21,8 @@
 
 (for-each (lambda (e) (table-set! op-templates (car e) (cdr e)))
   '((%host-set-type n #f "host_set_type(UNFIX($1), $2)")
-    (%host-set-export n #f "host_set_export(UNFIX($1), $2)")))
+    (%host-set-export n #f "host_set_export(UNFIX($1), $2)")
+    (%host-watch n #f "host_watch($1)")))
 
 ;; What generate-c needs to know about a function: its C names.
 (define-record c-function
@@ -343,6 +344,14 @@
 
 (define (next-name) (string-append "h" (number->string (next-temporary))))
 
+;; For the message if it crashes
+(define (calling-c f)
+  (let* ((code (host-function-body f)) (line (host-code-line code)))
+    (string-append "HOST_CALLING("
+                   (c-string-literal (string-append (symbol->string (host-function-name f)) " (" (host-code-file code)
+                                                    (if line (string-append ":" (number->string line)) "") ")"))
+                   ");\n")))
+
 ;; For error messages: #(procedure part type), as a constant.
 (define (where-c f part type)
   (constant-c (vector (host-function-name f) part type)))
@@ -460,6 +469,7 @@
                (host-function-params f) args))
          (call (string-append (c-function-name (c-of f)) "(" (commas (append-map (lambda (convert) (convert)) converted)) ")"))
          (c (next-name)))
+    (if (not (memq 'constant (host-function-flags f))) (emit "    " (calling-c f)))
     (if (eq? (host-function-result f) 'void)
         (begin (emit "    " call ";\n") (cons 'w "VOID"))
         (begin (emit "    " (neutral-result f) " " c " = " call ";\n")
@@ -498,13 +508,14 @@
     (table-set! procedure-names (host-function-op f) segment)
     (set! declarations (cons segment declarations))
     (set! temporary-counter 0)
-    (set! this-info (word-c (image-constant! c-image (vector (host-function-name f) (map car params) '() #f))))
+    (set! this-info (word-c (image-constant! c-info (vector (host-function-name f) (map car params) '() #f))))
     (set! blamed this-info)
 
     ;; The call. While it blocks we may not look at our values, so all conversions come first.
     (emit "\n\n/* " (comment-text (host-function-name f) (map car params)) " */\n"
           "static __attribute__((noinline)) word " call "(" (or-void (map (lambda (i) (string-append "word " ((numbered "x") i))) indices)) ")\n{\n"
           "    word value[" (max n 1) "] = { " (commas (if (= n 0) '("0") (map (numbered "x") indices))) " }, result = UNBOUND;\n")
+    (emit "    " (calling-c f))
     (if guarded?
         (emit "    struct host_call h;\n    host_begin(&h, " (c-function-id (c-of f)) ", value, " n ", "
               (string-join (append (if (memq 'blocking flags) '("HOST_BLOCKS") '()) (if calls-back? '("HOST_CALLS_BACK") '())) " | ")

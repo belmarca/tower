@@ -9,6 +9,7 @@
 ;;   (let ((x e) ...) e)           (letrec ((x e) ...) e)      evaluated in order
 ;;   (lambda name (x ...) rest? e source)
 ;;   (prim op e ...)               (call f e ...)
+;;   (specialized e)               (hint kind e ...)           until specialize.scm has seen them
 
 ;; ---- Variables ------------------------------------------------------------------
 
@@ -44,7 +45,8 @@
     (if at (string-append file ":" (number->string (cdr at))) file)))
 
 ;; Where the program mentions global variables, for warnings (see compile.scm):
-;; #(name number-of-arguments-or-#f enclosing source-file source-lines)
+;; #(name number-of-arguments enclosing source-file source-lines); #f if it is not called,
+;; set! if it is assigned
 (define global-uses '())
 (define note-uses? #f)
 (define (note-use! name nargs)
@@ -75,15 +77,25 @@
 (define (find-macro name)
   (let ((m (table-ref macro-table name #f)))
     (if (pair? m)
-        (let ((p (eval-at-compile-time (cons 'lambda m))))
+        (let ((p (in-its-file name (lambda () (eval-at-compile-time (cons 'lambda m) name)))))
           (table-set! macro-table name p)
           p)
         m)))
 
-(define (eval-at-compile-time form)
+;; Macros are expanded when they are first used. Their frames in the REPL should show where they are from.
+(define macro-places (make-table))       ; name -> (source-file . source-lines)
+(define (in-its-file name thunk)
+  (let ((place (table-ref macro-places name #f)) (file source-file) (lines source-lines))
+    (define (set-place! file lines) (set! source-file file) (set! source-lines lines))
+    (if place (set-place! (car place) (cdr place)))
+    (let ((result (thunk)))
+      (set-place! file lines)
+      result)))
+
+(define (eval-at-compile-time form . name)
   (let ((outside low-level?))
     (set! low-level? #f)                 ; macros are not, even if we met this one there
-    (let ((code (link-helpers (expand form '()))))
+    (let ((code (link-helpers (expand-named (if (pair? name) (car name) #f) form '()))))
       (set! low-level? outside)
       (eval-core code))))
 
@@ -98,7 +110,8 @@
          (list 'set-global! (macro-helper (cadr x)) (link-helpers (caddr x))))
         ((eq? (car x) 'lambda)
          (match x (('lambda name params rest? body source)
-                   (list 'lambda name params rest? (link-helpers body) #f))))
+                   (list 'lambda name params rest? (link-helpers body)
+                         (if (pair? source) (list (car source)) #f)))))       ; its position will do
         (else (cons (link-helpers (car x)) (link-helpers (cdr x))))))
 
 (define (imported-helper name where)
@@ -153,12 +166,13 @@
         ((null? x) (syntax-error "() is not an expression, quote it" x))
         (else (list 'quote x))))
 
+(define macro-line #f)                   ; where the last call of a macro that we know of is
 (define (expand-form x env)
   (let ((head (car x)))
     (if (and (symbol? head) (not (assq head env)))
         (let ((form (table-ref core-forms head #f)))
           (if form
-              (form x env)
+              (if (and announcing? (memq head '(if set!))) (add-position (form x env) x) (form x env))
               (let ((macro (find-macro head)))
                 (if macro
                     (expand (expand-macro macro x) env)
@@ -167,6 +181,7 @@
 
 (define (expand-macro macro x)
   (check-syntax (list? x) x)
+  (let ((at (assq x source-lines))) (if at (set! macro-line (cdr at))))
   (apply macro (cdr x)))
 
 (define (expand-name x env)
@@ -189,11 +204,12 @@
     (if (and (eq? op 'apply) (not (assq op env)) (not (table-ref user-globals op #f)) (> (length x) 3))
         (set! x (list 'apply (cadr x)
                       (let loop ((l (cddr x))) (if (null? (cdr l)) (car l) (list 'cons (car l) (loop (cdr l))))))))
-    (cond ((and low-level? (eq? op 'not) (not (assq op env)) (= (length x) 2))     ; elsewhere, a procedure
-           (list 'if (expand (cadr x) env) ''#f ''#t))
-          ((and (symbol? op) (not (assq op env)) (primitive-of op x)) =>
-           (lambda (op) (expand-primitive op x (expand-all (cdr x) env))))
-          (else (cons 'call (cons (expand-operator op x env) (expand-all (cdr x) env)))))))
+    (let ((e (cond ((and low-level? (eq? op 'not) (not (assq op env)) (= (length x) 2))     ; elsewhere, a procedure
+                    (list 'if (expand (cadr x) env) ''#f ''#t))
+                   ((and (symbol? op) (not (assq op env)) (primitive-of op x)) =>
+                    (lambda (op) (expand-primitive op x (expand-all (cdr x) env))))
+                   (else (cons 'call (cons (expand-operator op x env) (expand-all (cdr x) env)))))))
+      (if (and announcing? (not low-level?)) (add-step e x) e))))      ; see steps.scm
 
 ;; The operation that op stands for in the call x, or #f. Operations made with define-primitive
 ;; (low.scm) belong to a module, like variables. In low-level procedures there are others than
@@ -213,7 +229,10 @@
   (cond ((or (not (symbol? op)) (assq op env)) (expand op env))
         ((memq op '(define-syntax let-syntax letrec-syntax define-record-type define-values let-values let*-values))
          (syntax-error (string-append "`" (symbol->string op) "' is for R7RS programs, which start with an (import ...)") x))
-        (else (note-use! op (- (length x) 1)) (list 'global op))))
+        (else
+         (if (eq? op 'specialize) (set! to-specialize? #t))
+         (note-use! op (- (length x) 1))
+         (list 'global op))))
 
 ;; Programs may define a global with the name of a primitive, which wins.
 (define user-globals (make-table))
@@ -259,7 +278,21 @@
 (define void-constant '(prim void))
 
 (define-core-form 'quote
-  (lambda (x env) (check-syntax (= (length x) 2) x) x))
+  (lambda (x env)
+    (check-syntax (= (length x) 2) x)
+    (if (and (pair? (cadr x)) (not (string-prefix? "lib/" source-file)))
+        (set! quoted-lines
+              (cons (cons (cadr x)
+                          (cons source-file
+                                ;; A program in another language: its lines are counted from
+                                ;; the one where the text begins.
+                                (if (eq? (cadr x) (car (%program-places)))
+                                    (map (lambda (p) (cons (car p) (+ (cdr p) (- (or macro-line 1) 1)))) (cdr (%program-places)))
+                                    source-lines)))
+                    quoted-lines)))
+    x))
+;; Where constants come from, for specialize.scm: ((datum file (pair . line) ...) ...)
+(define quoted-lines '())
 
 (define-core-form 'if
   (lambda (x env)
@@ -274,7 +307,7 @@
     (let ((local (assq (cadr x) env)) (value (expand (caddr x) env)))
       (if local
           (list 'set-local! (cdr local) value)
-          (list 'set-global! (cadr x) value)))))
+          (begin (note-use! (cadr x) 'set!) (list 'set-global! (cadr x) value))))))
 
 (define-core-form 'begin
   (lambda (x env)
@@ -291,12 +324,13 @@
 (define (expand-lambda name params body env source)
   (let loop ((p params) (names '()))
     (cond ((pair? p)
-           (check-syntax (and (symbol? (car p)) (not (memq (car p) names))) source)
+           (check-syntax (symbol? (car p)) source)
            (loop (cdr p) (cons (car p) names)))
           (else
            (check-syntax (or (null? p) (symbol? p)) source)
            (let* ((names (reverse (if (null? p) names (cons p names))))
                   (vars (map new-var names)) (line current-line))
+             (check-distinct names source)
              (set! current-line #f)      ; the body starts anew
              (let ((body (expand-body body (append (map cons names vars) env) source)))
                (set! current-line line)
@@ -337,7 +371,15 @@
                        (or (null? b)
                            (and (pair? (car b)) (symbol? (caar b)) (pair? (cdar b)) (null? (cddar b))
                                 (loop (cdr b))))))
-                x))
+                x)
+  (check-distinct (map car bindings) x))
+
+;; The names of variables bound at the same time.
+(define (check-distinct names form)
+  (when (pair? names)
+    (if (memq (car names) (cdr names))
+        (syntax-error (string-append "two variables with the name `" (symbol->string (car names)) "' in") form))
+    (check-distinct (cdr names) form)))
 
 (define (expand-named-let x env)
   (let ((name (cadr x)) (bindings (caddr x)) (body (cdddr x)))
@@ -357,6 +399,7 @@
     (expand-letrec (cadr x) (cddr x) env x)))
 
 (define (expand-letrec bindings body env x)
+  (check-distinct (map car bindings) x)
   (let* ((vars (map (lambda (b) (new-var (car b))) bindings))
          (env (append (map cons (map car bindings) vars) env)))
     (list 'letrec
@@ -381,7 +424,7 @@
 
 ;; Expand macros until the head of the form is not a macro.
 (define (expand-head x env)
-  (if (and (pair? x) (symbol? (car x)) (not (assq (car x) env)))
+  (if (and (pair? x) (symbol? (car x)) (not (assq (car x) env)) (not (table-ref core-forms (car x) #f)))
       (let ((macro (find-macro (car x))))
         (if macro (expand-head (expand-macro macro x) env) x))
       x))
@@ -402,18 +445,32 @@
      (lambda (x env) (syntax-error "only allowed at the start of a body or at top level" x))))
  '(define define-macro include))
 
+;; Partial evaluation, see specialize.scm: (specialized e), and hints for it.
+(define to-specialize? #f)               ; has there been anything for specialize.scm?
+(define-core-form 'specialized
+  (lambda (x env)
+    (set! to-specialize? #t)
+    (check-syntax (= (length x) 2) x) (list 'specialized (expand (cadr x) env))))
+(define (define-hint name kind)
+  (define-core-form name (lambda (x env) (set! to-specialize? #t) (cons 'hint (cons kind (expand-all (cdr x) env))))))
+(define-hint 'as-known 'known)
+(define-hint 'as-unknown 'unknown)
+(define-hint 'as-named 'named)
+
 ;; ---- Programs ----------------------------------------------------------------------------------
 
 ;; Expand one top-level form. Returns a list of core forms in which a
 ;; definition is (define g e). `library?` forms do not count as the user's own.
 (define (expand-top form library? read-forms)
   (set! enclosing (list form))
+  (if (and announcing? (pair? form) (eq? (car form) 'define-record)) (register-accessors! form))
   (let ((form (expand-head form '())))
     (match form
       (('begin . forms)
        (append-map (lambda (f) (expand-top f library? read-forms)) forms))
       (('define-macro (name . params) . body)
        (table-set! macro-table name (cons params body))
+       (table-set! macro-places name (cons source-file source-lines))
        (if (not library?) (note-macro! name (cons params body)))
        '())
       (('define-macro . _) (syntax-error "bad define-macro" form))
