@@ -1,0 +1,16 @@
+(define (f n) (if (= n 0) 1 (* n (f (- n 1)))))
+(f 20)
+1/2
+(exact-numbers)
+(f 25)
+(define (f n) (if (= n 0) 1 (* n (f (- n 1)))))
+(f 25)
+(/ (f 25) (f 24) 100)
+,compile
+(f 30)
+,d (f 30)
+,d 1/3
+(define (gcd a b) 'mine)
+(gcd 1 2)
+(vector-ref (vector 1) (f 25))
+(+ n 1)

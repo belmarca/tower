@@ -43,6 +43,10 @@ the macro is used. For what is not exported, or if the user may have another var
 If you forget it, the compiler says which macro mentions which name. While it runs, a macro can call the procedures of
 its own module and of the library, but not those of other modules, which are not there yet; `include` those.
 
+**Exact numbers** ([NUMBERS.md](NUMBERS.md)): a module that starts with `(exact-numbers)` computes with integers of any size,
+whatever the files do that use it, and they can use its results. In interfaces, numbers have the syntax of such files; a constant that
+would be misread, like a symbol `1/2`, is written in another way.
+
 **Host code** ([HOST.md](HOST.md)): host types are known in their own module only; other modules can pass the values
 around. Compiled separately, each module is a C file of its own. In the whole program they share one, and with it all
 names of C: do not define a C function `helper` in two modules.

@@ -28,6 +28,7 @@
   ,untrace name ...   stop that; without a name: for all
   ,load \"file\"        evaluate a file
   (use \"file\")        load a module, or what has changed of the modules in use
+  (exact-numbers)     from now on, integers of any size and ratios in what you type
   ,compile            turn all procedures defined so far into machine code
   ,ir name            what the compiler makes of a procedure defined here:
   ,c name             its intermediate representation, and its C code
@@ -226,7 +227,7 @@
         (let* ((distinct (remove-shadowed variables)) (vars (map (lambda (v) (new-var (car v))) distinct))
                (body (expand-ours x (map (lambda (v var) (cons (car v) var)) distinct vars))))
           (load-host-code!)
-          (eval-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) (without-marks body)))))))
+          (eval-core (exact-form-here (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) (without-marks body)) #f))))))
 (define (expand-ours x env) (car (resolve-names (list (expand x env)) imports '() source-file)))
 (define (remove-shadowed l)
   (cond ((null? l) '()) (else (cons (car l) (remove-shadowed (filter (lambda (v) (not (eq? (car v) (caar l)))) (cdr l)))))))
@@ -252,12 +253,12 @@
 (define (evaluate-item item)
   (match item
     (('define name e)
-     (remember-definition! name e)
+     (remember-definition! name (exact-form-here (copy-core e) #t))
      (forget-lines-of! name)
-     (set-symbol-value! name (eval-core (without-marks e)))
+     (set-symbol-value! name (eval-core (exact-form-here (without-marks e) #f)))
      (%renew-all-advice!)
      (void))
-    (_ (eval-core (without-marks item)))))
+    (_ (eval-core (exact-form-here (without-marks item) #f)))))
 
 (define (load-file path)
   (evaluate-items (expand-file path #f)))
@@ -329,7 +330,7 @@
           (set! loaded-host-code (all-host-code))))))
 
 (define (compile-definitions program)
-  (compile-module (append (expand-library) (append-map (lambda (u) (map (copy-item copy-core) (unit-items u))) (used-units))) program))
+  (compile-module (append (expand-library (exact-program?)) (append-map (lambda (u) (map (copy-item copy-core) (unit-items u))) (used-units))) program))
 
 ;; copy: copy-core or more; the compiler changes its input.
 (define (definitions-to-compile copy) (map (lambda (d) ((copy-item copy) (list 'define (car d) (cadr d)))) (reverse definitions)))

@@ -109,8 +109,11 @@
               (else (string->symbol token)))))))
 
 (define (%token->number port start token radix)
-  (try (lambda () (string->number token radix))
+  (try (lambda () (%read-number token radix))
        (lambda (c) (%syntax-error port start (string-append "number out of range: " token)))))
+
+;; Exact numbers have a syntax of their own: see lib/exact.scm.
+(define (%read-number token radix) (string->number token radix))
 
 ;; 'x and the like: k is the length of the prefix.
 (define (%read-prefixed port note k name)

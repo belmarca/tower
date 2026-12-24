@@ -1,6 +1,6 @@
 ;; Compiling R7RS programs: src/r7rs.scm in front of the passes of src/compile.scm.
 
-;; Constants that contain strings, large numbers, ratios or cycles cannot be
+;; Constants that contain strings or cycles cannot be
 ;; static data. They become global variables, set when the program starts.
 (define literal-items '())
 (define literal-count 0)
@@ -60,7 +60,7 @@
   (expand-r7rs-file path #t
     (lambda (library literals program exported)
       (compile-module library (then-exit (append literals (set-uncaught program)))))))
-(define (compile-r7rs-library) (compile-library-items (r7rs-library (expand-library))))
+(define (compile-r7rs-library) (compile-library-items (r7rs-library (expand-library #t))))
 
 ;; The front end has done its work for the compiler. From now on it is that of the
 ;; program's `eval', which must find it as in an executable: knowing nothing of the
@@ -86,7 +86,7 @@
 ;; literals, the program with its own libraries; and names needed at run time.
 ;; with-eval?: a program that uses `eval' contains lib/r7rs/eval.scm.
 (define (expand-r7rs-file path with-eval? f)
-  (let* ((library (r7rs-library (expand-library)))
+  (let* ((library (r7rs-library (expand-library #t)))
          (main (new-module "main:" #f)))
     (set! library-root (directory-of path))
     (set! source-file path)
