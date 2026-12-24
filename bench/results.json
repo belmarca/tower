@@ -1,0 +1,659 @@
+{
+ "environment": {
+  "date": "2026-12-24 02:41",
+  "commit": "4919285",
+  "cpu": "AMD Ryzen 7 PRO 6850U with Radeon Graphics",
+  "gcc": "gcc (Debian 16.2.0-8) 16.2.0",
+  "runs": 3,
+  "load_average": 0.7,
+  "summary": "2026-12-24 02:41, commit 4919285, AMD Ryzen 7 PRO 6850U with Radeon Graphics, gcc (Debian 16.2.0-8) 16.2.0, best of 3 runs, load average at the start 0.7."
+ },
+ "results": {
+  "fib": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.05356687499443069,
+    "size_bytes": 16032,
+    "wall_s": 0.31342956,
+    "user_s": 0.31016,
+    "system_s": 0.0,
+    "rss_kib": 1528
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.041369161976035684,
+    "size_bytes": 16032,
+    "wall_s": 1.198551716,
+    "user_s": 1.198315,
+    "system_s": 0.0,
+    "rss_kib": 1572
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.4887637470383197,
+    "size_bytes": 10025400,
+    "wall_s": 1.047865288,
+    "user_s": 1.046014,
+    "system_s": 0.0,
+    "rss_kib": 10284
+   },
+   "guile": {
+    "status": "ok",
+    "build_s": 0.20285095897270367,
+    "size_bytes": 92261,
+    "wall_s": 3.804848028,
+    "user_s": 3.799175,
+    "system_s": 0.003994,
+    "rss_kib": 14420
+   }
+  },
+  "ack": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.05698798003140837,
+    "size_bytes": 16032,
+    "wall_s": 0.229308515,
+    "user_s": 0.225979,
+    "system_s": 0.0,
+    "rss_kib": 1908
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.04252908600028604,
+    "size_bytes": 16032,
+    "wall_s": 2.001734032,
+    "user_s": 2.000887,
+    "system_s": 0.0,
+    "rss_kib": 2516
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.4087708109873347,
+    "size_bytes": 10021016,
+    "wall_s": 1.512539152,
+    "user_s": 1.512276,
+    "system_s": 0.0,
+    "rss_kib": 12484
+   },
+   "guile": {
+    "status": "ok",
+    "build_s": 0.2068648060085252,
+    "size_bytes": 92301,
+    "wall_s": 1.906292754,
+    "user_s": 1.893949,
+    "system_s": 0.007999,
+    "rss_kib": 17180
+   }
+  },
+  "nqueens": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.04173666599672288,
+    "size_bytes": 16048,
+    "wall_s": 0.442704945,
+    "user_s": 0.439677,
+    "system_s": 0.0,
+    "rss_kib": 1528
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.038605681038461626,
+    "size_bytes": 16072,
+    "wall_s": 0.972710877,
+    "user_s": 0.972526,
+    "system_s": 0.0,
+    "rss_kib": 1540
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.46609116200124845,
+    "size_bytes": 10030840,
+    "wall_s": 0.824820406,
+    "user_s": 0.820021,
+    "system_s": 0.0,
+    "rss_kib": 22184
+   },
+   "guile": {
+    "status": "ok",
+    "build_s": 0.22259753296384588,
+    "size_bytes": 92917,
+    "wall_s": 1.607804759,
+    "user_s": 1.562918,
+    "system_s": 0.019992,
+    "rss_kib": 15820
+   }
+  },
+  "sieve": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.05386872700182721,
+    "size_bytes": 16160,
+    "wall_s": 0.247553153,
+    "user_s": 0.243373,
+    "system_s": 0.003989,
+    "rss_kib": 49964
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.04395021701930091,
+    "size_bytes": 16192,
+    "wall_s": 0.439365832,
+    "user_s": 0.434379,
+    "system_s": 0.003991,
+    "rss_kib": 50076
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.5546650019823574,
+    "size_bytes": 10031000,
+    "wall_s": 0.496573042,
+    "user_s": 0.488409,
+    "system_s": 0.00402,
+    "rss_kib": 59356
+   },
+   "guile": {
+    "status": "ok",
+    "build_s": 0.22500195796601474,
+    "size_bytes": 93101,
+    "wall_s": 0.622830799,
+    "user_s": 0.618432,
+    "system_s": 0.004015,
+    "rss_kib": 63092
+   }
+  },
+  "matmul": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.06634231103817001,
+    "size_bytes": 16104,
+    "wall_s": 0.231600773,
+    "user_s": 0.223405,
+    "system_s": 0.003992,
+    "rss_kib": 16640
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.041483421984594315,
+    "size_bytes": 16240,
+    "wall_s": 0.958297583,
+    "user_s": 0.952683,
+    "system_s": 0.0,
+    "rss_kib": 16564
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 1.0104797119856812,
+    "size_bytes": 10077456,
+    "wall_s": 1.555840802,
+    "user_s": 1.550339,
+    "system_s": 0.003999,
+    "rss_kib": 25916
+   },
+   "guile": {
+    "status": "ok",
+    "build_s": 0.27385894302278757,
+    "size_bytes": 96213,
+    "wall_s": 25.012755801,
+    "user_s": 24.199744,
+    "system_s": 0.803725,
+    "rss_kib": 62772
+   }
+  },
+  "nbody": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.0816997800138779,
+    "size_bytes": 16384,
+    "wall_s": 0.266910705,
+    "user_s": 0.266718,
+    "system_s": 0.0,
+    "rss_kib": 1524
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.04455008200602606,
+    "size_bytes": 16552,
+    "wall_s": 1.183272124,
+    "user_s": 1.179,
+    "system_s": 0.0,
+    "rss_kib": 1852
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 1.4842451210133731,
+    "size_bytes": 10144312,
+    "wall_s": 3.586505451,
+    "user_s": 3.581955,
+    "system_s": 0.0,
+    "rss_kib": 10696
+   },
+   "guile": {
+    "status": "ok",
+    "build_s": 0.789832676993683,
+    "size_bytes": 238437,
+    "wall_s": 33.683942553,
+    "user_s": 29.83796,
+    "system_s": 3.826606,
+    "rss_kib": 16316
+   }
+  },
+  "mandelbrot": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.048285470984410495,
+    "size_bytes": 16008,
+    "wall_s": 0.262169727,
+    "user_s": 0.261965,
+    "system_s": 0.0,
+    "rss_kib": 1572
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.04240574297728017,
+    "size_bytes": 16048,
+    "wall_s": 0.731090051,
+    "user_s": 0.728412,
+    "system_s": 0.0,
+    "rss_kib": 1524
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.6793315120157786,
+    "size_bytes": 10048528,
+    "wall_s": 1.350431948,
+    "user_s": 1.34611,
+    "system_s": 0.003994,
+    "rss_kib": 10356
+   },
+   "guile": {
+    "status": "ok",
+    "build_s": 0.24436934804543853,
+    "size_bytes": 93381,
+    "wall_s": 21.975809375,
+    "user_s": 19.27511,
+    "system_s": 2.503018,
+    "rss_kib": 16112
+   }
+  },
+  "spectral-norm": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.0697943500126712,
+    "size_bytes": 16232,
+    "wall_s": 0.202458636,
+    "user_s": 0.198334,
+    "system_s": 0.0,
+    "rss_kib": 2044
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.05078613699879497,
+    "size_bytes": 16376,
+    "wall_s": 0.594171574,
+    "user_s": 0.593357,
+    "system_s": 0.0,
+    "rss_kib": 2192
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.7063643300207332,
+    "size_bytes": 10053272,
+    "wall_s": 1.919920389,
+    "user_s": 1.913857,
+    "system_s": 0.0,
+    "rss_kib": 10572
+   },
+   "guile": {
+    "status": "ok",
+    "build_s": 0.2774444260285236,
+    "size_bytes": 95445,
+    "wall_s": 21.981220641,
+    "user_s": 19.519759,
+    "system_s": 2.25512,
+    "rss_kib": 15952
+   }
+  },
+  "fannkuch": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.05753908900078386,
+    "size_bytes": 16008,
+    "wall_s": 0.153697752,
+    "user_s": 0.153552,
+    "system_s": 0.0,
+    "rss_kib": 1544
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.039373370993416756,
+    "size_bytes": 16160,
+    "wall_s": 0.380625904,
+    "user_s": 0.380476,
+    "system_s": 0.0,
+    "rss_kib": 1536
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.6075145240174606,
+    "size_bytes": 10037360,
+    "wall_s": 0.430680311,
+    "user_s": 0.430532,
+    "system_s": 0.0,
+    "rss_kib": 10552
+   },
+   "guile": {
+    "status": "ok",
+    "build_s": 0.29495907603995875,
+    "size_bytes": 95501,
+    "wall_s": 0.914750231,
+    "user_s": 0.910315,
+    "system_s": 0.0,
+    "rss_kib": 14180
+   }
+  },
+  "quicksort": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.06406002899166197,
+    "size_bytes": 16192,
+    "wall_s": 0.359104941,
+    "user_s": 0.356092,
+    "system_s": 0.0,
+    "rss_kib": 40516
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.04308683203998953,
+    "size_bytes": 16288,
+    "wall_s": 0.52495752,
+    "user_s": 0.51673,
+    "system_s": 0.004012,
+    "rss_kib": 40520
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.6636747349984944,
+    "size_bytes": 10047552,
+    "wall_s": 0.629498462,
+    "user_s": 0.625294,
+    "system_s": 0.004008,
+    "rss_kib": 49568
+   },
+   "guile": {
+    "status": "ok",
+    "build_s": 0.2880787319736555,
+    "size_bytes": 95933,
+    "wall_s": 1.726694788,
+    "user_s": 1.715553,
+    "system_s": 0.007989,
+    "rss_kib": 53540
+   }
+  },
+  "binary-trees": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.12734419101616368,
+    "size_bytes": 20312,
+    "wall_s": 0.293243564,
+    "user_s": 0.289089,
+    "system_s": 0.0,
+    "rss_kib": 9720
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.033533172972965986,
+    "size_bytes": 16280,
+    "wall_s": 0.356815891,
+    "user_s": 0.355248,
+    "system_s": 0.0,
+    "rss_kib": 9728
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.5736271819914691,
+    "size_bytes": 10043376,
+    "wall_s": 0.154715059,
+    "user_s": 0.13297,
+    "system_s": 0.011882,
+    "rss_kib": 29516
+   },
+   "guile": {
+    "status": "ok",
+    "build_s": 0.2546238490031101,
+    "size_bytes": 93949,
+    "wall_s": 0.381558771,
+    "user_s": 0.35539,
+    "system_s": 0.023829,
+    "rss_kib": 22368
+   }
+  },
+  "binary-trees-arena": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.07541440601926297,
+    "size_bytes": 16192,
+    "wall_s": 0.031235675,
+    "user_s": 0.027377,
+    "system_s": 0.0,
+    "rss_kib": 7692
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.04311651398893446,
+    "size_bytes": 16416,
+    "wall_s": 0.079446832,
+    "user_s": 0.076717,
+    "system_s": 0.0,
+    "rss_kib": 7800
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.5736271819914691,
+    "size_bytes": 10043376,
+    "wall_s": 0.154715059,
+    "user_s": 0.13297,
+    "system_s": 0.011882,
+    "rss_kib": 29516
+   },
+   "guile": {
+    "status": "ok",
+    "build_s": 0.2546238490031101,
+    "size_bytes": 93949,
+    "wall_s": 0.381558771,
+    "user_s": 0.35539,
+    "system_s": 0.023829,
+    "rss_kib": 22368
+   }
+  },
+  "list-ops": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.05653889197856188,
+    "size_bytes": 16112,
+    "wall_s": 0.518898925,
+    "user_s": 0.478505,
+    "system_s": 0.028057,
+    "rss_kib": 79732
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.0442514349706471,
+    "size_bytes": 16464,
+    "wall_s": 0.582740839,
+    "user_s": 0.541907,
+    "system_s": 0.035978,
+    "rss_kib": 79744
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.5675782280159183,
+    "size_bytes": 10043416,
+    "wall_s": 0.439338462,
+    "user_s": 0.350505,
+    "system_s": 0.087889,
+    "rss_kib": 248320
+   },
+   "guile": {
+    "status": "ok",
+    "build_s": 0.2416997899999842,
+    "size_bytes": 94477,
+    "wall_s": 0.70851842,
+    "user_s": 0.621401,
+    "system_s": 0.071563,
+    "rss_kib": 98488
+   }
+  },
+  "sha256": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.07367368100676686,
+    "size_bytes": 16112,
+    "wall_s": 0.269358333,
+    "user_s": 0.268936,
+    "system_s": 0.0,
+    "rss_kib": 1664
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.03877050196751952,
+    "size_bytes": 16432,
+    "wall_s": 1.868386531,
+    "user_s": 1.866317,
+    "system_s": 0.0,
+    "rss_kib": 1652
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.9123036100063473,
+    "size_bytes": 10091560,
+    "wall_s": 3.101535456,
+    "user_s": 3.100321,
+    "system_s": 0.0,
+    "rss_kib": 10424
+   },
+   "guile": {
+    "status": "ok",
+    "build_s": 0.48080092103919014,
+    "size_bytes": 101789,
+    "wall_s": 16.947951291,
+    "user_s": 15.520778,
+    "system_s": 1.419339,
+    "rss_kib": 15812
+   }
+  },
+  "word-count": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.0852986199897714,
+    "size_bytes": 16352,
+    "wall_s": 0.186868513,
+    "user_s": 0.175448,
+    "system_s": 0.007945,
+    "rss_kib": 49308
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.05103888898156583,
+    "size_bytes": 16728,
+    "wall_s": 0.416849209,
+    "user_s": 0.400591,
+    "system_s": 0.007962,
+    "rss_kib": 49372
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.8812217760132626,
+    "size_bytes": 10074728,
+    "wall_s": 2.297289597,
+    "user_s": 2.252688,
+    "system_s": 0.015991,
+    "rss_kib": 100980
+   },
+   "guile": {
+    "status": "ok",
+    "build_s": 0.32123761501861736,
+    "size_bytes": 97149,
+    "wall_s": 4.092677761,
+    "user_s": 4.062886,
+    "system_s": 0.023975,
+    "rss_kib": 73836
+   }
+  },
+  "closures": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.06723857403267175,
+    "size_bytes": 16592,
+    "wall_s": 0.227670206,
+    "user_s": 0.227181,
+    "system_s": 0.0,
+    "rss_kib": 1664
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.05468152998946607,
+    "size_bytes": 16872,
+    "wall_s": 0.634651397,
+    "user_s": 0.634431,
+    "system_s": 0.0,
+    "rss_kib": 1620
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.5903403889969923,
+    "size_bytes": 10043808,
+    "wall_s": 0.469215218,
+    "user_s": 0.456887,
+    "system_s": 0.007979,
+    "rss_kib": 22264
+   },
+   "guile": {
+    "status": "ok",
+    "build_s": 0.27650567097589374,
+    "size_bytes": 95781,
+    "wall_s": 2.151585588,
+    "user_s": 1.823223,
+    "system_s": 0.308017,
+    "rss_kib": 15128
+   }
+  },
+  "bytecode": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.05295519396895543,
+    "size_bytes": 16168,
+    "wall_s": 0.335252731,
+    "user_s": 0.331105,
+    "system_s": 0.0,
+    "rss_kib": 1540
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.038286011025775224,
+    "size_bytes": 16192,
+    "wall_s": 0.536785675,
+    "user_s": 0.536567,
+    "system_s": 0.0,
+    "rss_kib": 1536
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.7397251530201174,
+    "size_bytes": 10052968,
+    "wall_s": 0.919466709,
+    "user_s": 0.917321,
+    "system_s": 0.0,
+    "rss_kib": 10612
+   },
+   "guile": {
+    "status": "ok",
+    "build_s": 0.4245525559526868,
+    "size_bytes": 95309,
+    "wall_s": 2.05025713,
+    "user_s": 2.045821,
+    "system_s": 0.004003,
+    "rss_kib": 14452
+   }
+  }
+ }
+}
