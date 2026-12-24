@@ -586,6 +586,9 @@ SEGMENT(rt_stay)                                        /* f returned: we go on 
     if (EXPLORING && THREAD_RESUME(vm.thread) == FALSE) FAILED("a thread runs on two processors");
     THREAD_RESUME(vm.thread) = FALSE;
     vm.leaving = 0;
+    /* A space test may have failed meanwhile for the sake of an interruption, in vain. */
+    NEXT_STEP(rt_stay_look, 1, STEP_LOOK, vm.thread, 7, FALSE);
+    if (IS_CLOSURE(__atomic_load_n(&THREAD_PENDING(vm.thread), __ATOMIC_SEQ_CST)) || signals_pending()) INTERRUPT_SELF();
     RETURN(a1);
 }
 

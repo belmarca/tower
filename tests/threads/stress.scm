@@ -315,5 +315,37 @@
              (list second first value (thread-interrupt! t (lambda () #f))))))
        '(second (first 1) value #f))
 
+;; An interruption that arrives while its thread is about to wait, and then finds that it
+;; need not: it is noticed all the same, although the thread never waits after that
+(check "a request that comes at a bad moment"
+       (let* ((inside #f) (asked #f) (noticed #f)
+              (until (lambda (done? seconds)
+                       (let ((end (+ (%clock) (* seconds 1000000000))))
+                         (let loop () (cond ((done?) #t) ((> (%clock) end) #f) (else (loop)))))))
+              (t (spawn (lambda ()
+                   (%suspend (lambda (me)
+                     (set! inside #t)
+                     (until (lambda () asked) 1)        ; with one processor, that does not happen
+                     (until (lambda () #f) 0.01)
+                     'no-need-to-wait))
+                   (until (lambda () noticed) 5)))))
+         (until (lambda () (thread-yield) inside) 5)
+         (thread-interrupt! t (lambda () (set! noticed #t)))
+         (set! asked #t)
+         (thread-join t))
+       #t)
+
+;; An interruption that receives something itself, just when its thread has been given a value
+(check "a value on its way survives an interruption"
+       (map (lambda (i)
+              (let* ((c (new-channel)) (inner (new-channel 1)) (t (spawn (lambda () (channel-receive! c)))))
+                (channel-send! inner 'other)
+                (thread-yield)
+                (channel-send! c i)
+                (thread-interrupt! t (lambda () (channel-receive! inner)))
+                (thread-join t)))
+            (iota 100))
+       (iota 100))
+
 (print (if (= failures 0) "threads: all good" "threads: FAILURES"))
 (exit (if (= failures 0) 0 1))

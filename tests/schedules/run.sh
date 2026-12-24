@@ -57,27 +57,30 @@ bug() {
     fi
 }
 
-# %suspend goes on without looking who has its stack now: two processors on one stack.
-bug stay-parked "suspending for nothing" scheduler.c \
-    's|if (!compare_and_swap(&THREAD_RESUME(vm.thread), a2, FALSE)) FORWARD(rt_stay);|STORE(THREAD_RESUME(vm.thread), FALSE);|; s|^    if (!IS_RECORD(a2)) {$|    if (1) {|'
-# A thread that was parked just when %suspend returned forgot what it was to return.
-bug again-lost "suspending for nothing" scheduler.c \
-    's|FALSE, a1 == FALSE ? TRUE : a1)|FALSE, TRUE)|'
+# A request that came while its thread was `leaving' was forgotten if that need not wait.
+bug forgotten "need not wait" scheduler.c \
+    's/^    if (IS_CLOSURE(.*THREAD_PENDING(vm.thread).*signals_pending()) INTERRUPT_SELF();$//'
+# A thread that is woken does not look whether it is to be interrupted.
+bug no-look "raise: ends a wait for a value" scheduler.c \
+    's/^    if (IS_CLOSURE(.*THREAD_PENDING(a1).*INTERRUPT_SELF();$//'
+# The time slice of a processor that was leaving its thread could end.
+bug leaving "time slices" scheduler.c \
+    's|vm.leaving = 1;|vm.leaving = 0;|'
+# One who waits enters the queue, but does not look whether it is to be interrupted.
+bug no-look-back "raise: ends a wait for a value" threads.scm \
+    's|(if (thread-pending me) (%wake-early! me))||'
 # select: the timer started before the stack of its thread was saved.
 bug timer-too-early "select: timeout" threads.scm \
-    's|(%suspend (lambda (me) (if until (%sleep-until timer until)) (make-offers choice)))|(if until (%sleep-until timer until)) (%suspend (lambda (me) (make-offers choice)))|'
+    's|(%wait choice (lambda (me) (if until (%sleep-until (choice-timer choice) until)) (make-offers choice)))|(if until (%sleep-until (choice-timer choice) until)) (%wait choice (lambda (me) (make-offers choice)))|'
 # select: an offer made just after the choice stayed in the queue.
 bug offer-left "select: timeout" threads.scm \
     's|(if (choice-made? choice) (%withdraw! .*$||'
 # An interruption could come before a new thread had its handlers.
-bug too-early "raise:" threads.scm \
-    "s|(if (pair? name) (car name) #f) 'closed)|(if (pair? name) (car name) #f) #f)|"
-# The time slice of a processor that was leaving its thread could end.
-bug leaving "time slices" scheduler.c \
-    's|vm.leaving = 1;|vm.leaving = 0;|'
-# An interruption that is noticed too late, or never: the request is not taken back.
-bug not-taken-back "interrupt: a receiver" interrupt.scm \
-    's|((or (thread-resume t) (eq? (thread-waiting t) #t))|((eq? (thread-waiting t) #t)|'
+bug too-early "raise: ends a thread that waits" threads.scm \
+    "s|(if (pair? name) (car name) #f) 'closed #f)|(if (pair? name) (car name) #f) #f #f)|"
+# An interruption that receives a value overwrote the one that its thread had been given.
+bug slot-used-twice "just given" interrupt.scm \
+    's|(f) (set-thread-slot! t slot)|(f)|'
 
 [ $failed = 0 ] && echo "schedules: all tests passed"
 exit $((failed > 0))
