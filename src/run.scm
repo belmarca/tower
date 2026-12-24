@@ -107,9 +107,10 @@
          (let* ((text (read-file file)) (end (or (string-index text #\newline) 0)) (made (read-from-string (substring text 0 end))))
            (and (pair? made) (list? (car made)) (= (length (car made)) 4)      ; undamaged
                 (equal? (car made) (made-from (map (lambda (s) (cons (car s) (hash-of (place s)))) (last (car made)))))
-                ;; Only now, when we know that it still uses the same modules
+                ;; Only now, when we know that it still uses the same modules. If one of them is waiting for
+                ;; this one, compile it: that tells where.
                 (let ((unit (interface->unit path (substring text (+ end 1) (string-length text)))))
-                  (and (every (lambda (u) (and (file-exists? (place u)) (equal? (unit-hash (unit-at u)) (cdr u)))) (unit-uses unit))
+                  (and (every (lambda (u) (and (file-exists? (place u)) (not (member (place u) (units-in-progress))) (equal? (unit-hash (unit-at u)) (cdr u)))) (unit-uses unit))
                        (begin (set-unit-uses! unit (map unit-at (unit-uses unit))) unit))))))))
 
 ;; tower-compiler --module path other ...: compile it; the others are the modules waiting
