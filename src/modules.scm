@@ -27,25 +27,26 @@
 (define sources '())                     ; the files read: ((path in module . hash) ...)
 (define program-macros '())              ; ((name params body ...) ...), latest first
 (define path-being-read "")              ; of the file being read, which may be included
+(define library-parts '())               ; included by (include-library "name")
 
 (define (this-state)
   (list this-unit this-directory exported-names units-used sources imports
         macro-table program-macros macro-helpers helper-prefix user-globals global-uses %exact-syntax? unit-begun?
-        program-primitives))
+        program-primitives library-parts))
 (define (set-state! l)
   (match l
-    ((name directory exported used files names macros new-macros helpers prefix globals uses exact? begun? primitives)
+    ((name directory exported used files names macros new-macros helpers prefix globals uses exact? begun? primitives parts)
      (set! this-unit name) (set! this-directory directory) (set! exported-names exported) (set! units-used used)
      (set! sources files) (set! imports names)
      (set! macro-table macros) (set! program-macros new-macros)
      (set! macro-helpers helpers) (set! helper-prefix prefix) (set! user-globals globals)
      (set! global-uses uses) (set! %exact-syntax? exact?) (set! unit-begun? begun?)
-     (set! program-primitives primitives))))
+     (set! program-primitives primitives) (set! library-parts parts))))
 
 ;; Start a module: it sees the library, and nothing of the file that uses it.
 (define (start-unit! path)
   (set-state! (list #f (directory-of path) #f '() '() (make-table)
-                    (table-copy (car library-names)) '() (make-table) #f (table-copy (cdr library-names)) '() #f #f '()))
+                    (table-copy (car library-names)) '() (make-table) #f (table-copy (cdr library-names)) '() #f #f '() '()))
   (name-unit! (default-name path)))
 (define (name-unit! name)
   (set! this-unit name)

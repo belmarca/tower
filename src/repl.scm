@@ -302,7 +302,7 @@
 ;; as a list ((name . value) ...).
 (define (evaluate x variables)
   (let ((x (if (null? variables) x (expanding (lambda () (expand-head x '()))))))
-    (if (or (null? variables) (and (pair? x) (memq (car x) '(begin define define-macro define-wrapper include use))))
+    (if (or (null? variables) (and (pair? x) (memq (car x) '(begin define define-macro define-wrapper include include-library use))))
         (evaluate-items (expanding (lambda () (expand-top x #f load-items))))
         (let* ((distinct (remove-shadowed variables)) (vars (map (lambda (v) (new-var (car v))) distinct))
                (body (expanding (lambda () (expand-ours x (map (lambda (v var) (cons (car v) var)) distinct vars))))))

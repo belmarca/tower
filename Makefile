@@ -36,8 +36,8 @@ build/tower-r7rs: build/tower-compiler build/version $(R7RS)
 
 # Compiled modules (docs/MODULES.md) are good for this compiler, library and runtime only. It never has
 # the version of another: there is none while the compiler is being replaced, and the new one comes at once.
-build/version: build/tower-compiler $(R7RS)
-	cat build/stage1.c $(wildcard runtime/c/*) $(R7RS) | sha256sum | cut -c 1-64 > $@
+build/version: build/tower-compiler $(R7RS) lib/regexp.scm
+	cat build/stage1.c $(wildcard runtime/c/*) $(R7RS) lib/regexp.scm | sha256sum | cut -c 1-64 > $@
 
 # To record and replay runs of programs (docs/REPLAY.md). bin/tower makes it when it is needed.
 build/tower-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADERS)

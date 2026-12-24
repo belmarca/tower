@@ -25,7 +25,7 @@
 ;; What positions call a file: those of the library, wherever it is, lib/name.scm. The R7RS
 ;; library is a part of the program when we compile the compiler for R7RS.
 (define (source-name path library?)
-  (if (or library? (string-suffix? "lib/r7rs/" (directory-of path))) (string-append "lib/" (file-name-of path))
+  (if (or library? (library-part? path) (string-suffix? "lib/r7rs/" (directory-of path))) (string-append "lib/" (file-name-of path))
       (path-in-module path)))
 
 ;; The core forms of all top-level forms in the file. It is read only once: what the interface of
@@ -33,8 +33,21 @@
 (define (expand-file path library?)
   (let* ((text (read-file path)) (language (if library? #f (language-of text)))
          (items (if language (expand-language path text language) (expand-text path text library?))))
-    (if (not library?) (note-source! path text))
+    (if (not (or library? (library-part? path))) (note-source! path text))
     items))
+
+;; (include-library "regexp"): a part of the library that becomes a part of the file that asks for it,
+;; once. So `specialized' can look into it, and it costs nothing if nobody asks. That it has changed is
+;; seen in build/version.
+(define (library-part? path) (string=? (directory-of path) library-directory))
+(define (include-library! form)
+  (check-syntax (and (list? form) (= (length form) 2)) form)
+  (let ((name (cadr form)))
+    (if (not (member name '("regexp"))) (syntax-error "there is no such part of the library" form))
+    (if (member name library-parts) '()
+        (begin (set! library-parts (cons name library-parts))
+               (expand-file (string-append library-directory name ".scm") #f)))))
+(table-set! top-forms 'include-library include-library!)
 
 ;; A first line "#lang name" says that the rest is a program in another language, which
 ;; name.scm defines: with define-language, or as any macro that takes a text. As a whole:
