@@ -28,6 +28,19 @@
                 ; instead the value that %suspend shall return; 'over if it goes on waiting
 (define %parked:woken 3)
 
+;; A thread that is busy with an output port shall finish that first. Its pending field
+;; is then a list: %busy, or what to call afterwards, the last first, and %busy.
+(define %busy '(busy))
+(define (%not-busy! t)
+  (let ((l (thread-pending t)))
+    (if (%record-cas! t %thread:pending l #f)
+        (let loop ((l l)) (if (not (eq? l %busy)) (begin (loop (cdr l)) ((car l)))))
+        (%not-busy! t))))
+;; Is t busy? Then it will call f.
+(define (%when-not-busy! t f)
+  (let ((l (thread-pending t)))
+    (and (pair? l) (or (%record-cas! t %thread:pending l (cons f l)) (%when-not-busy! t f)))))
+
 (define (thread-interrupt! t f)
   ;; The stack is used by us, for t, and f has returned. (From now on, whoever wants to
   ;; interrupt us will find that we have ended, and turn to t.) If t was woken
@@ -54,11 +67,12 @@
   (define (try-now x)                   ; x stands for t. Returns #f if we must try again.
     (let ((how (thread-resume x)))      ; first this, then:
       (cond ((eq? (thread-pending x) 'closed) #f)
+            ((%when-not-busy! x f) #t)
             ((not how) (ask! x))
             ((parked? how) (try-now (parked-thread how)))
             ((or (procedure? how) (vector? how)) #f)        ; not started, or inside of a host callback: wait
             (else (park! x how)))))
-  (cond ((eq? t (%thread)) (f) #t)
+  (cond ((eq? t (%thread)) (if (not (%when-not-busy! t f)) (f)) #t)
         ((eq? (thread-waiting t) #t) #f)
         ((try-now t) #t)
         (else (thread-yield) (thread-interrupt! t f))))

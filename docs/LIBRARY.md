@@ -155,7 +155,9 @@ The port is always optional and defaults to `(current-output)`, initially `stdou
     (exit [status])                       flush stdout and stderr, then exit
 
 Files and `stdout` are buffered: a program must end with `exit`, or close its files. `stderr` is flushed by each
-operation. Ports are not locked: threads that share one must see to it themselves.
+operation. What one call writes stays together, also if several threads write to one port. A thread started inside
+`with-output-to-string` writes to that string too, but only what it has written before the end is there: join it first.
+Input ports are not locked: threads that share one must see to it themselves.
 
 `write` output reads back as equal data, except for symbols that contain delimiters or look like numbers, uninterned
 symbols, procedures and records. Records are shown as `#<point x: 1 y: 2>`, with limits on what is inside, since they are
@@ -228,7 +230,8 @@ of what each other thread with a name is waiting for. `TOWER_CORES=n` limits the
 cores used.
 
 An interruption can come at any moment, like a signal in C, also on top of another one:
-`f` should not take a mutex that `t` may be holding. And if `f` does not return, a mutex or
+`f` should not take a mutex that `t` may be holding. (A thread that is writing to a port finishes that first,
+so `f` can print.) And if `f` does not return, a mutex or
 a value that was on its way to `t` is lost.
 
 ## Looking inside

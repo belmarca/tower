@@ -32,10 +32,13 @@
   (flush-output port)
   (when (output-port-fd port) (%close (output-port-fd port))))
 
-(define (open-output-string) (make-output-port #f (make-string 64 0) 0 #f))
+(define (open-output-string) (make-output-port #f (make-string 64 0) 0 (new-mutex)))
 
 (define (get-output-string port)
-  (substring (output-port-buffer port) 0 (output-port-fill port)))
+  (%claim (list port))
+  (let ((s (substring (output-port-buffer port) 0 (output-port-fill port))))
+    (%release port)
+    s))
 
 ;;; ---------------------------------------------------------------- Buffering
 
@@ -46,16 +49,16 @@
   (when (output-port-fd port)
     (let ((n (output-port-fill port)))
       (set-output-port-fill! port 0)    ; first, so that an error does not repeat
-      (%write-all (output-port-fd port) (output-port-buffer port) 0 n))))
+      (%write-all port (output-port-buffer port) 0 n))))
 
 ;; Write n bytes of s from i on: the system may take them in several bites.
-(define (%write-all fd s i n)
+(define (%write-all port s i n)
   (when (> n 0)
-    (if (%thread) (wait-for-output fd))
-    (let ((written (%write fd s i n)))
+    (if (%thread) (wait-for-output (output-port-fd port)))
+    (let ((written (%write (output-port-fd port) s i n)))
       (if (> written 0)
-          (%write-all fd s (+ i written) (- n written))
-          (error "write error, file descriptor" fd)))))
+          (%write-all port s (+ i written) (- n written))
+          (begin (%release port) (error "write error, file descriptor" (output-port-fd port)))))))
 
 ;; Make room for n more bytes; n is at most the size of a file's buffer.
 (define (%reserve! port n)
@@ -78,7 +81,7 @@
 (define (%put-substring s start end port)
   (let ((n (- end start)))
     (if (and (output-port-fd port) (> n (string-length (output-port-buffer port))))
-        (begin (%flush port) (%write-all (output-port-fd port) s start n))
+        (begin (%flush port) (%write-all port s start n))
         (begin
           (%reserve! port n)
           (let ((fill (output-port-fill port)))
@@ -98,13 +101,24 @@
 
 ;; The port to use, given the optional argument. If there are several threads, a
 ;; port is claimed by one until the operation is done, so that what is written by
-;; one call stays together.
+;; one call stays together. Whoever has claimed it is not interrupted meanwhile: what
+;; `thread-interrupt!' calls may never return, or print to the same port.
 (define (%claim l)
   (let ((port (if (pair? l) (car l) (current-output))))
-    (if (%thread) (if (output-port-mutex port) (mutex-lock! (output-port-mutex port))))
+    (if (%thread) (%lock-port port (%thread)))
     port))
+(define (%lock-port port me)
+  (if (%record-cas! me %thread:pending #f %busy)
+      (mutex-lock! (output-port-mutex port))
+      (let ((f (thread-pending me)))    ; somebody has just asked
+        (if (%record-cas! me %thread:pending f #f) (f))
+        (%lock-port port me))))
+
+;; If we have claimed it, that is: an interruption may have started the first thread.
 (define (%release port)
-  (if (%thread) (if (output-port-mutex port) (mutex-unlock! (output-port-mutex port)))))
+  (let ((me (%thread)))
+    (if (and me (pair? (thread-pending me)))
+        (begin (mutex-unlock! (output-port-mutex port)) (%not-busy! me)))))
 (define (%done port)
   (when (eq? port stderr) (%flush port))
   (%release port))

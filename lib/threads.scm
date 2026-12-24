@@ -26,7 +26,8 @@
   result        ; its value; or the object raised
   name
   pending)      ; what `thread-interrupt!' wants it to call; 'closed if it is too early
-                ; or too late. Known to the runtime
+                ; or too late; a pair if it has to wait: see interrupt.scm. Known to the
+                ; runtime
 
 (define %thread:resume 1)               ; numbers of fields
 (define %thread:waiting 3)
