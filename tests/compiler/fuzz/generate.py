@@ -288,7 +288,8 @@ class Generator:
             (1.2, escape), (1.5, case), (2, lambda: self.match(T, env, size)), (1, try_), (.5, handler),
             (.6, again), (.4, parameter), (.5, when_not_false), (.8, lambda: self.unpack(T, env, size)),
             (1.5, lambda: self.closure_group(T, env, size)), (1, lambda: self.assigned_procedure(T, env, size)), (3.5, lambda: self.scan(T, env, size)), (1.2, lambda: self.guarded_loop(T, env, size)),
-            (.6, lambda: self.resumed_loop(T, env, size)), (1.5, lambda: self.partial_facts(T, env, size)))
+            (.6, lambda: self.resumed_loop(T, env, size)), (1.5, lambda: self.partial_facts(T, env, size)),
+            (.8, lambda: self.assigned_parameters(T, env, size)))
 
     def hide(self, env, *names):
         """env where the names are bound to something that is not for use."""
@@ -401,6 +402,27 @@ class Generator:
         call = self.call(f, t, inner, c)
         body = self.pick([[change, call], [['let', [['r', call]], change, 'r']], [change, ['note!', call], call]])
         return [self.pick(['let', 'let', 'letrec']), [[f, self.procedure(t, inner, b, force_lambda=True)]]] + body
+
+    def assigned_parameters(self, type, env, size):
+        """Recursion whose parameters are assigned, before and after the inner calls."""
+        self.counter += 1
+        k = self.counter
+        name, n, x, y = f'again{k}', f'n{k}', f'x{k}', f'y{k}'
+        inner = {x: 'int', y: 'num'}
+        number = lambda: self.pick([x, x, y, n, '1', '3', '.5'])
+        change = lambda: self.pick([
+            ['set!', x, ['small', ['+', x, number()]]], ['set!', y, ['small', ['-', y, number()]]], ['set!', x, y],
+            ['if', self.test(inner, 1), ['set!', y, ['small', ['*', y, '2']]]], ['note!', self.pick([x, y])]])
+        call = [self.weighted((3, lambda: name), (1, lambda: ['opaque', name])), ['-', n, '1']] + [self.pick([x, y, ['small', ['+', x, '1']]]) for _ in range(2)]
+        after = self.pick([['list', x, y, 'r'], ['begin', change(), ['cons', self.pick([x, y]), 'r']], ['cons', ['get'], 'r'],
+                           ['begin', ['set-later', '7'], ['cons', self.pick([x, y]), 'r']]])
+        body = ['let', [['get', ['lambda', [], self.pick([x, y])]], ['set-later', ['lambda', ['z'], ['set!', self.pick([x, y]), 'z']]]],
+                ['let', [['r', call]], after]]
+        body = ['begin', ['tick']] + [change() for _ in range(self.pick([0, 1, 2]))] + [body]
+        r = f'r{k}'
+        use = ['let', name, [[n, self.pick(['2', '4', '40'])], [x, self.simple('int', env)], [y, self.pick(INTS + FLONUMS)]],
+               ['if', ['=', n, '0'], ['list', x, y], body]]
+        return ['let', [[r, use]], ['note!', r], self.expr(type, self.mark(env, r, 'any'), size // 2)]
 
     def closure_group(self, type, env, size):
         """Procedures of one letrec that know each other as values, not only to call: closures
@@ -1087,7 +1109,7 @@ class Generator:
         # Several values, and in the end the variables: what goes wrong should show.
         values = [self.expr(self.binding_type(), {}, self.pick([5, 10, 20, 35])) for _ in range(self.rng.randint(1, 3))]
         # What needs luck to show a mistake gets more chances here, where it always runs.
-        values += [self.pick([self.partial_facts, self.partial_facts, self.closure_group, self.assigned_procedure, self.scan])('int', {}, 4)
+        values += [self.pick([self.partial_facts, self.partial_facts, self.closure_group, self.assigned_procedure, self.assigned_parameters, self.scan])('int', {}, 4)
                    for _ in range(self.pick([1, 2, 3]))]
         variables = [v for v, t in self.globals.items() if not is_fun(t)]
         out.append(['define', ['test@']] + self.effects({}, 6) + changes + [['list'] + values + variables])
