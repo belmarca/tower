@@ -11,7 +11,10 @@
   "${CC:-gcc} -std=gnu23 -O2 $CFLAGS -w -fno-math-errno -shared -fPIC -fno-plt -fvisibility=hidden -ftls-model=initial-exec -DFOR_MODULE")
 
 ;; Compile the IR to a shared object, load it, and run its top-level expressions.
-(define (load-native program)
+(define (load-native program) ((native-code program)))
+
+;; The same, but return a procedure that runs them.
+(define (native-code program)
   (let* ((directory (symbol->string (%temporary-directory)))
          (file (string-append directory "/module")) (port (open-output-file (string-append file ".c"))))
     ;; For the shell: in quotes, and quotes themselves as '\\''
@@ -26,7 +29,7 @@
                                                 (string-append* (map (lambda (l) (string-append " " l)) (reverse host-links))))))
            (main (if (= status 0) (%load-module (string-append file ".so")) 'gcc-failed)))
       (%run-command (string-append "rm -r " (quoted directory)))
-      (if (symbol? main) (error "cannot load native code:" main) (main)))))
+      (if (symbol? main) (error "cannot load native code:" main) main))))
 
 ;; ---- tower run program.scm argument ... -----------------------------------------------------
 
@@ -45,5 +48,6 @@
 (define (program-runner compile-program report name command-line)
   (lambda (path arguments)
     (set-symbol-value! name (lambda () (command-line path arguments)))
-    (load-native (compile path compile-program report))  ; error-frames knows that the program's stack starts here
-    (exit 0)))
+    (let ((main (or-exit report (lambda () (native-code (compile path compile-program report))))))
+      (main)                            ; error-frames knows that the program's stack starts here
+      (exit 0))))

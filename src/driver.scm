@@ -21,14 +21,16 @@
   (exit 64))
 
 ;; Mistakes in the program get a message; only our own mistakes get a backtrace.
+(define (or-exit report f)
+  (with-handler
+   (lambda (c)
+     (if (and (condition? c) (memq (condition-kind c) '(error read file syntax)))
+         (begin (report c) (exit 65))
+         (raise c)))
+   f))
+
 (define (compile path compile-file report)
-  (let ((program
-         (with-handler
-          (lambda (c)
-            (if (and (condition? c) (memq (condition-kind c) '(error read file syntax)))
-                (begin (report c) (exit 65))
-                (raise c)))
-          (lambda () (compile-file path)))))
+  (let ((program (or-exit report (lambda () (compile-file path)))))
     (check-program program)
     program))
 

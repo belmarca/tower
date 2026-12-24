@@ -57,24 +57,18 @@ echo "host: REPL done"
 
 # ---- Errors
 
-# The program on the standard input must stop with this status and message.
+# Run the program on the standard input, compare status and message.
 number=0
-stops() {                               # status message
+try() {                                 # status message
     number=$((number + 1))
-    { cat; echo; } > "$tmp/e.scm"
-    rm -f "$tmp/e"
-    if ! timeout 60 "$root/bin/tower" "$tmp/e.scm" -o "$tmp/e" >"$tmp/out" 2>&1; then fail "error $number does not compile"; return; fi
-    timeout 20 "$tmp/e" >"$tmp/out" 2>&1 </dev/null
+    { cat; echo; echo '(write-string "It reached the end.")'; } > "$tmp/e.scm"
+    timeout 60 "$root/bin/tower" run "$tmp/e.scm" >"$tmp/out" 2>&1 </dev/null
     status=$?
-    [ $status = "$1" ] && grep -qF -- "$2" "$tmp/out" || fail "error $number: status $status, expected $1 and: $2"
+    [ $status = "$1" ] && grep -qF -- "$2" "$tmp/out" && ! grep -q '^It reached' "$tmp/out" ||
+        fail "error $number: status $status, expected $1 and: $2"
 }
-# The compiler must refuse it, with this message.
-refused() {                             # message
-    number=$((number + 1))
-    cat > "$tmp/e.scm"
-    if timeout 60 "$root/bin/tower" "$tmp/e.scm" -o "$tmp/e" >"$tmp/out" 2>&1; then fail "error $number: compiled, expected: $1"
-    else grep -qF -- "$1" "$tmp/out" || fail "error $number: expected: $1"; fi
-}
+stops() { try "$1" "$2"; }              # status message
+refused() { try 65 "$1"; }              # message; the status of all mistakes found by the compiler
 
 . "$here/errors.sh"
 echo "host: $number errors done"
