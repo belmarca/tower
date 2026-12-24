@@ -10,7 +10,7 @@
 ;; back, is done by another copy, which starts from a checkpoint.
 
 (define-macro (replay operation . arguments)
-  (let ((all '(can open-record open-log start arrive go-live time message text go local-is search-local search-place place cell?)))
+  (let ((all '(can open-record open-log start arrive go-live time message text go local-is search-local search-place place)))
     `(%replay ,(list-index (lambda (x) (eq? x operation)) all)
               ,(if (pair? arguments) (car arguments) #f)
               ,(if (and (pair? arguments) (pair? (cdr arguments))) (cadr arguments) #f))))
@@ -176,11 +176,9 @@
        (if i (place! r i) (print "I can follow fields of records, elements of vectors, car and cdr"))))
     ((? symbol?)
      (let ((local (and selected (assq x (frame-variables selected)))))
-       (cond ((and local (replay cell? (cdr local))) (place! (cdr local) 0))
-             (local
-              (let ((place (frame-place selected)))
-                (replay local-is place x)
-                (go! 11 #f #f (symbol->string x))))
+       (cond (local
+              (let ((cell (replay local-is (frame-place selected) x)))
+                (if cell (place! cell 0) (go! 11 #f #f (symbol->string x)))))
              ((symbol-bound? x) (place! x 0))
              (else (print x " is not a variable here")))))
     (_ (print "I can follow variables and fields"))))

@@ -16,21 +16,24 @@ Stress tests find a race if it happens. Two other ways are described here:
       'expect (lambda (n) (= n 2)))
 
     $ bin/tower explore count.scm
-    BAD SCHEDULE, found in run 6 (0 ms): wrong result: 1
+    BAD SCHEDULE, found in run 8 (0 ms): wrong result: 1
       main:
-        sets thread 1.resume: #f -> <procedure lambda>   (spawn, lib/threads.scm:52)
-        reads count: 0   (work, count.scm:3)
+        sets thread 1.resume: #f -> <procedure lambda>   (%spawn, lib/threads.scm)
+        reads count: 0   (work, count.scm:4)
       a processor for thread 1:
-        reads thread 1.resume: <procedure lambda>   (count.scm:3)
-        swaps thread 1.resume: <procedure lambda> -> #f   (count.scm:3)
+        sets thread 1.resume: <procedure lambda> -> #f   (count.scm:4)
+        runs thread 1   (count.scm:4)
       thread 1:
-        reads count: 0   (work, count.scm:3)
-        sets count: 0 -> 1   (work, count.scm:3)
+        looks whether to interrupt thread 1: no   (count.scm:4)
+        reads count: 0   (work, count.scm:4)
+        sets count: 0 -> 1   (work, count.scm:4)
         ...
       main:
-        sets count: 1   (work, count.scm:3)
+        sets count: 1   (count.scm:4)
         ...
-    to repeat it: 'schedule '((0 3) (1 13) (0 14))
+    to repeat it: 'schedule '((0 3) (1 15) (0 14))
+
+(This is `tests/schedules/count.scm`; `make check` compares the report.)
 
 A schedule is bad if the result is not as expected, if a thread ends with an error, if at the end somebody still waits (a
 deadlock or a lost wake-up), if a thread waits in a loop for something that never comes, or if the runtime notices that a
@@ -58,8 +61,8 @@ whoever makes it. It captures that stack, which costs nothing, and jumps into an
 
 The things that are explored are not threads but processors. After `%suspend` has saved the stack of a thread, a second
 processor can run it while the first is still on its way to `%schedule`. Several of our races were of this kind. So the unit
-is a *context*: a processor with the thread it runs, which is no more when it gets to `%schedule`. For each thread that is made ready there is a new context, whose first steps are those of `rt_schedule` after it
-has found that thread. A thread in transition thus has two contexts, "main, on the way out" and "a processor for main".
+is a *context*: a processor with the thread it runs, which is no more when it gets to `%schedule`. For each thread that is made
+ready there is a new context, whose first steps are those of `rt_schedule` after it has found that thread. A thread in transition thus has two contexts, "main, on the way out" and "a processor for main".
 
 This also removes blocking from the picture: a thread that waits is a context that has ended, and `%ready!` creates one.
 Nothing is ever "disabled", with one exception below, which keeps the search simple. As there is a processor for every ready
@@ -162,7 +165,7 @@ these bugs, so this shows that such bugs are found, not that all are.
 
 A sixth one is out of its reach, and was seen in the code: an interruption that came during a blocking host call was
 forgotten. And our first correction of the second error broke `dynamic-wind` of R7RS threads, which the tests of
-the report found: the exploration only knows what a check asks for.
+R7RS found: the exploration only knows what a check asks for.
 
 `tests/schedules/channels.scm` does not depend on what we thought of: random programs of 2 or 3 threads that send, receive,
 select and close are compared with a small model of channels in which each operation happens at once. 440 programs gave no

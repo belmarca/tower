@@ -954,7 +954,7 @@ static void start_run(int debug, word f)
 }
 
 /* The operations. */
-enum { CAN, OPEN_RECORD, OPEN_LOG, START, ARRIVE, GO_LIVE, TIME, MESSAGE, TEXT, GO, LOCAL_IS, SEARCH_LOCAL, SEARCH_PLACE, VALUE, HAS_CELL };
+enum { CAN, OPEN_RECORD, OPEN_LOG, START, ARRIVE, GO_LIVE, TIME, MESSAGE, TEXT, GO, LOCAL_IS, SEARCH_LOCAL, SEARCH_PLACE, VALUE };
 
 SEGMENT(rt_replay)
 {
@@ -999,20 +999,23 @@ SEGMENT(rt_replay)
         else if (n < 0) request.kind = BACK, request.count = -n, request.stop = start, request.after = -1;
         pass_on();
 
-    case LOCAL_IS: {                                    /* the variable a3 of the frame at word n of the continuation CAR(a2) */
+    /* The variable a3 of the frame at word n of the continuation CAR(a2). If closures share it, and it is
+    ** assigned, it is in a cell: this is the result, and the place to look at. */
+    case LOCAL_IS: {
         word k = CAR(a2);
         size_t i = UNFIX(CDR(a2));
-        word *p = STACK_IMAGE(k) + i, *end = STACK_IMAGE(k) + IMAGE_WORDS(k);
+        word *p = STACK_IMAGE(k) + i, *value = p + 1, *end = STACK_IMAGE(k) + IMAGE_WORDS(k);
         const struct code_info *c;
-        if (*p == CODE(rt_restart)) c = find_code(CODE((segment)(uintptr_t)p[1])), p += 4 + UNFIX(p[2]);
+        if (*p == CODE(rt_restart)) c = find_code(CODE((segment)(uintptr_t)p[1])), value = p + 4, p += 4 + UNFIX(p[2]);
         else c = find_code(*p), p += 1 + (c ? list_length(c->saved) : 0);
         request = (struct request){ .kind = LOCAL, .stop = start, .begin = start, .origin = start, .after = -1, .first = -1,
                                     .name = a3, .info = c ? c->info : FALSE, .base = stack_depth(p, end) };
+        word names = c ? c->saved : NIL;
+        for (; IS_PAIR(names) && CAR(names) != a3; names = CDR(names)) value++;
+        result = IS_PAIR(names) && IS_CELL(*value) ? *value : FALSE;
         break;
     }
     case SEARCH_LOCAL: pass_on();
-
-    case HAS_CELL: result = BOOL(IS_CELL(a2)); break;   /* a variable that closures share, and that is assigned */
 
     case SEARCH_PLACE:                                  /* field a3 (from 0) of the object a2 */
         request = (struct request){ .kind = FOLLOW, .stop = start, .begin = start, .origin = start, .after = -1, .first = -1,
