@@ -36,3 +36,4 @@ Newest entries at the bottom. Times are local (EST).
 - 02:51 DONE (subagent) benchmark suite, 16 programs, merged. Geometric mean vs C -O2: gcc -O0 2.67x, Gambit 3.55x (safe mode, noisy machine).
 - 02:51 START (lead) first compilations: fib through the compiler running on Gambit.
 - 02:53 MILESTONE first native program: fib compiled by our compiler (running on Gambit) gives the right answer. fib(40) 0.94 s.
+- 03:07 EXPERIMENT fib is 7x C. Cause: GCC's preserve_none passes only 6 arguments in registers (Clang: 12), the rest went through the C stack. Trying: processor in thread-local storage, registers sp hp self a1 a2 a3.

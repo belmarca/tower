@@ -18,16 +18,16 @@
 */
 SEGMENT(rt_retry)
 {
-    size_t n = RETRY_ARGS(P->retry_count), words = RETRY_WORDS(P->retry_count);
-    word arguments[REGISTER_ARGS] = { a1, a2, a3, a4, a5, a6, a7, a8 };
+    size_t n = vm.retry_count & 0xFF, words = vm.retry_count >> 8;
+    word arguments[REGISTER_ARGS] = { a1, a2, a3 };
     FRAME(n + 3, rt_restart);
-    SAVED(1) = P->retry_segment;
+    SAVED(1) = vm.retry_segment;
     SAVED(2) = FIX(n);
-    SAVED(3) = RETRY_SELF(P->retry_count) ? self : FALSE;
+    SAVED(3) = self;
     for (size_t i = 0; i < n; i++)
-        SAVED(4 + i) = i < REGISTER_ARGS ? arguments[i] : P->more[i - REGISTER_ARGS];
+        SAVED(4 + i) = i < REGISTER_ARGS ? arguments[i] : vm.more[i - REGISTER_ARGS];
     SAVE_REGISTERS();
-    enter_runtime(P, words);
+    enter_runtime(&vm, words);
     LOAD_REGISTERS();
     RETURN(VOID);
 }
@@ -39,9 +39,9 @@ SEGMENT(rt_restart)
     word r[REGISTER_ARGS] = { 0 };
     self = SAVED(3);
     for (size_t i = 0; i < n; i++)
-        *(i < REGISTER_ARGS ? &r[i] : &P->more[i - REGISTER_ARGS]) = SAVED(4 + i);
+        *(i < REGISTER_ARGS ? &r[i] : &vm.more[i - REGISTER_ARGS]) = SAVED(4 + i);
     POP_FRAME(n + 3);
-    JUMP8(s, self, r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
+    JUMP3(s, self, r[0], r[1], r[2]);
 }
 
 /* The same for a segment that was being returned to: return again. */
@@ -57,7 +57,7 @@ SEGMENT(rt_retry_return)
     FRAME(1, rt_return_again);
     SAVED(1) = a1;
     SAVE_REGISTERS();
-    enter_runtime(P, 0);
+    enter_runtime(&vm, 0);
     LOAD_REGISTERS();
     RETURN(VOID);
 }
@@ -66,13 +66,13 @@ SEGMENT(rt_retry_return)
 ** procedure with a rest parameter are collected only once there is space. */
 SEGMENT(rt_collect_rest)
 {
-    size_t n = P->retry_count, argc = P->argc;
-    word r[REGISTER_ARGS] = { a1, a2, a3, a4, a5, a6, a7, a8 }, rest = NIL;
-    segment s = (segment)(uintptr_t)P->retry_segment;
+    size_t n = vm.retry_count, argc = vm.argc;
+    word r[REGISTER_ARGS] = { a1, a2, a3 }, rest = NIL;
+    segment s = (segment)(uintptr_t)vm.retry_segment;
     for (size_t i = argc; i > n; i--)                       /* at most 255 pairs: within the reserve */
         CONS(rest, i <= REGISTER_ARGS ? r[i - 1] : MORE(i), rest);
     *(n < REGISTER_ARGS ? &r[n] : &MORE(n + 1)) = rest;
-    JUMP8(s, self, r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
+    JUMP3(s, self, r[0], r[1], r[2]);
 }
 
 
@@ -80,7 +80,7 @@ SEGMENT(rt_collect_rest)
 
 SEGMENT(rt_wrong_arguments)
 {
-    TRAP(self, intern("arity", 5, P), self, FIX(P->argc));
+    TRAP(self, intern("arity", 5, &vm), self, FIX(vm.argc));
 }
 
 /* If %trap returns, its value is the value of the procedure that failed. */
@@ -126,9 +126,9 @@ SEGMENT(rt_underflow)
     while (to < end && (to - from < 32 || TAG_OF(image[to]) != TAG_CODE)) to++;
     while (to < end && TAG_OF(image[to]) != TAG_CODE) to++;
     if (to < end) {
-        P->sp = sp;
-        push_underflow(P, k, to);
-        sp = P->sp;
+        vm.sp = sp;
+        push_underflow(&vm, k, to);
+        sp = vm.sp;
     }
     sp -= to - from;
     memcpy(sp, image + from, (to - from) * sizeof(word));
@@ -136,29 +136,29 @@ SEGMENT(rt_underflow)
 }
 
 /* Is the stack empty but for an underflow frame? Then it is already in the heap. */
-static int already_captured(struct processor *P, word *sp)
+static int already_captured(word *sp)
 {
-    return sp == P->high - UNDERFLOW_WORDS && sp[0] == CODE(rt_underflow) && sp[2] == FIX(0)
-        && OBJECT_FIELD(sp[1], 1) == P->dynamic;
+    return sp == vm.high - UNDERFLOW_WORDS && sp[0] == CODE(rt_underflow) && sp[2] == FIX(0)
+        && OBJECT_FIELD(sp[1], 1) == vm.dynamic;
 }
 
 /* Move the stack to the heap. There must be room for it: see rt_call_cc. */
-static word capture(struct processor *P, word **spp, word **hpp)
+static word capture(word **spp, word **hpp)
 {
     word *sp = *spp, *hp = *hpp, k;
-    if (already_captured(P, sp)) return sp[1];
-    size_t n = P->high - sp;
+    if (already_captured(sp)) return sp[1];
+    size_t n = vm.high - sp;
     if (n + 2 < LARGE_WORDS) {
         k = TAG_PTR(hp, TAG_OBJECT);
         hp += n + 2;
     } else
-        k = TAG_PTR(allocate_large(P, n + 2), TAG_OBJECT);
+        k = TAG_PTR(allocate_large(&vm, n + 2), TAG_OBJECT);
     HEADER_OF(k) = HEADER(KIND_CONTINUATION, n + 1);
-    OBJECT_FIELD(k, 1) = P->dynamic;
+    OBJECT_FIELD(k, 1) = vm.dynamic;
     memcpy(STACK_IMAGE(k), sp, n * sizeof(word));
-    P->sp = P->high;
-    push_underflow(P, k, 0);
-    *spp = P->sp;
+    vm.sp = vm.high;
+    push_underflow(&vm, k, 0);
+    *spp = vm.sp;
     *hpp = hp;
     return k;
 }
@@ -168,13 +168,13 @@ DECLARE(rt_continue);
 /* (call/cc f) */
 SEGMENT(rt_call_cc)
 {
-    size_t n = P->high - sp;
+    size_t n = vm.high - sp;
     if (n + 2 < LARGE_WORDS) POLL_MORE(rt_call_cc, 1, n + 8); else POLL(rt_call_cc, 1);
-    word k = capture(P, &sp, &hp), procedure;
+    word k = capture(&sp, &hp), procedure;
     OBJECT(procedure, KIND_CLOSURE, 2);
     INIT(2, 0, CODE(rt_continue));
     INIT(2, 1, k);
-    if (UNLIKELY(!IS_CLOSURE(a1))) TRAP(FALSE, intern("call", 4, P), a1, FIX(1));
+    if (UNLIKELY(!IS_CLOSURE(a1))) TRAP(FALSE, intern("call", 4, &vm), a1, FIX(1));
     ARGC(1);
     JUMP1(CODE_OF(a1), a1, procedure);
 }
@@ -182,12 +182,12 @@ SEGMENT(rt_call_cc)
 /* Calling a continuation: drop the stack, return into the captured one. */
 SEGMENT(rt_continue)
 {
-    if (P->argc != 1) FORWARD(rt_wrong_arguments);
+    if (vm.argc != 1) FORWARD(rt_wrong_arguments);
     word k = CLOSURE_VAR(self, 0);
-    P->sp = P->high;
-    push_underflow(P, k, 0);
-    sp = P->sp;
-    P->dynamic = OBJECT_FIELD(k, 1);
+    vm.sp = vm.high;
+    push_underflow(&vm, k, 0);
+    sp = vm.sp;
+    vm.dynamic = OBJECT_FIELD(k, 1);
     RETURN(a1);
 }
 
@@ -199,15 +199,15 @@ SEGMENT(rt_apply)
 {
     word f = a1, l = a2, r[REGISTER_ARGS] = { 0 };
     size_t n = 0;
-    if (UNLIKELY(!IS_CLOSURE(f))) TRAP(FALSE, intern("call", 4, P), f, FALSE);
+    if (UNLIKELY(!IS_CLOSURE(f))) TRAP(FALSE, intern("call", 4, &vm), f, FALSE);
     for (; IS_PAIR(l); l = CDR(l)) {
-        if (n == MAX_ARGS) TRAP(FALSE, intern("apply", 5, P), f, a2);
-        *(n < REGISTER_ARGS ? &r[n] : &P->more[n - REGISTER_ARGS]) = CAR(l);
+        if (n == MAX_ARGS) TRAP(FALSE, intern("apply", 5, &vm), f, a2);
+        *(n < REGISTER_ARGS ? &r[n] : &vm.more[n - REGISTER_ARGS]) = CAR(l);
         n++;
     }
-    if (l != NIL) TRAP(FALSE, intern("apply", 5, P), f, a2);
+    if (l != NIL) TRAP(FALSE, intern("apply", 5, &vm), f, a2);
     ARGC(n);
-    JUMP8(CODE_OF(f), f, r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
+    JUMP3(CODE_OF(f), f, r[0], r[1], r[2]);
 }
 
 CHECKED(rt_apply, 2)

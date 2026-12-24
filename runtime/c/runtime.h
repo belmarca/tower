@@ -53,8 +53,8 @@ DECLARE(rt_underflow);
 DECLARE(rt_restart);
 void  push_underflow(struct processor *P, word continuation, size_t offset);
 
-#define SAVE_REGISTERS()   (P->sp = sp, P->hp = hp)
-#define LOAD_REGISTERS()   (sp = P->sp, hp = P->hp)
+#define SAVE_REGISTERS()   (vm.sp = sp, vm.hp = hp)
+#define LOAD_REGISTERS()   (sp = vm.sp, hp = vm.hp)
 
 /* ---- System ---- */
 

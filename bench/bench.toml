@@ -36,32 +36,13 @@ build = ["gcc -std=c11 -O0 -ffp-contract=off -o {out} {src} -lm"]
 run = "{out}"
 artifact = "{out}"
 
-# The three entries for our own compiler are placeholders: adjust the commands
-# once the driver exists. Until {root}/build/tower exists they are "missing".
-
 [implementations.tower-c]
 label = "Tower (C)"
 language = "scm"
-requires = ["{root}/build/tower", "gcc"]
-build = ["{root}/build/tower -t c -o {out}.c {src}", "gcc -O2 -o {out} {out}.c -lm"]
+requires = ["{root}/build/tower-compiler", "gcc"]
+build = ["{root}/bin/tower {src} -o {out}"]
 run = "{out}"
 artifact = "{out}"
-
-[implementations.tower-x64]
-label = "Tower (x64)"
-language = "scm"
-requires = ["{root}/build/tower"]
-build = ["{root}/build/tower -t x64 -o {out} {src}"]
-run = "{out}"
-artifact = "{out}"
-
-[implementations.tower-js]
-label = "Tower (JS)"
-language = "scm"
-requires = ["{root}/build/tower", "node"]
-build = ["{root}/build/tower -t js -o {out}.js {src}"]
-run = "node {out}.js"
-artifact = "{out}.js"
 
 [implementations.gambit]
 label = "Gambit gsc"
