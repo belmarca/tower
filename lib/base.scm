@@ -472,3 +472,9 @@
 
 ;; Likewise: code evaluated later does not see the program's own variables.
 (define (hide-program) (void))
+
+;; Likewise: integers of any size, and ratios (src/exact.scm). The second is for programs
+;; that run others: only the library knows such numbers.
+(define (exact-numbers) (%use-exact-numbers!))
+(define (exact-library) (void))
+(define (%use-exact-numbers!) (void))

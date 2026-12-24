@@ -91,6 +91,9 @@ exactly the number of arguments shown, and are also first-class values.
 `/` on two fixnums gives a fixnum if exact, otherwise a flonum. Division of
 fixnums by zero is an error, and so is `(/ -1152921504606846976 -1)`, an overflow; flonum division follows IEEE.
 
+A file whose first form is `(exact-numbers)` has integers of any size and ratios
+instead of overflow: see NUMBERS.md.
+
 n-ary use: `(+ a b c)`, `(- a)`, `(< a b c)`, `(bitwise-or a b c)`, etc. are
 accepted *in operator position*; the expander rewrites them to nested binary
 operations. The seed must accept them too. As first-class values `+ - * = < > <= >=`

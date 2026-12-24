@@ -14,6 +14,7 @@
   items         ; its definitions; from an interface, only what others need to know
   links         ; what its host code wants to be linked with
   uses          ; units, in order
+  exact?        ; does it, or one that it uses, want exact numbers? (src/exact.scm)
   hash)         ; of the interface
 
 ;; ---- The file being compiled -----------------------------------------------------------
@@ -28,20 +29,20 @@
 
 (define (this-state)
   (list this-unit this-directory exported-names units-used sources imports
-        macro-table program-macros macro-helpers helper-prefix user-globals global-uses))
+        macro-table program-macros macro-helpers helper-prefix user-globals global-uses %exact-syntax? unit-begun?))
 (define (set-state! l)
   (match l
-    ((name directory exported used files names macros new-macros helpers prefix globals uses)
+    ((name directory exported used files names macros new-macros helpers prefix globals uses exact? begun?)
      (set! this-unit name) (set! this-directory directory) (set! exported-names exported) (set! units-used used)
      (set! sources files) (set! imports names)
      (set! macro-table macros) (set! program-macros new-macros)
      (set! macro-helpers helpers) (set! helper-prefix prefix) (set! user-globals globals)
-     (set! global-uses uses))))
+     (set! global-uses uses) (set! %exact-syntax? exact?) (set! unit-begun? begun?))))
 
 ;; Start a module: it sees the library, and nothing of the file that uses it.
 (define (start-unit! path)
   (set-state! (list #f (directory-of path) #f '() '() (make-table)
-                    (table-copy (car library-names)) '() (make-table) #f (table-copy (cdr library-names)) '()))
+                    (table-copy (car library-names)) '() (make-table) #f (table-copy (cdr library-names)) '() #f #f))
   (name-unit! (default-name path)))
 (define (name-unit! name)
   (set! this-unit name)
@@ -196,7 +197,7 @@
   (remember-library-names!)
   (let ((items (expand-program-file path)))
     (define-here! (defined-names items))
-    (let ((resolved (resolve-names items imports (defined-names items) path)))
+    (let ((resolved (exact-items (resolve-names items imports (defined-names items) path))))
       (check-uses items)
       resolved)))
 
@@ -225,6 +226,7 @@
 
 ;; `imports' says what each name means at top level. Our own definitions win.
 (define (define-here! names)
+  (if (not this-unit) (for-each (lambda (n) (table-set! own-globals n #t)) names))
   (for-each (lambda (n) (if (eq? (global-of n) n) (table-delete! imports n) (table-set! imports n (global-of n)))) names))
 (define (meaning name) (table-ref imports name name))
 (define (without-run name)               ; for messages
@@ -286,8 +288,8 @@
         (delete-duplicates (append-map in-core (cons (cdr macro) (map cdr (helpers-of (list (cdr macro)) path)))))))
     (make-unit this-unit path exports
                (map (lambda (full macro) (cons (car full) (cons (cdr full) (private macro)))) (full macros) macros)
-               (full helpers) (resolve-names items names defined path) (reverse host-links)
-               (map cdr (reverse units-used)) #f)))
+               (full helpers) (exact-items (resolve-names items names defined path)) (reverse host-links)
+               (map cdr (reverse units-used)) (exact-program?) #f)))
 
 (define (unique-names l)                 ; the first of each name; in reverse
   (fold-left (lambda (acc e) (if (assq (car e) acc) acc (cons e acc))) '() l))
@@ -311,11 +313,12 @@
 ;; ---- Interfaces ------------------------------------------------------------------------------------
 
 ;; What others need to know about the module just optimized, as text. `unit' has all of
-;; its items; it is still the one being compiled.
+;; its items; it is still the one being compiled. Numbers have the syntax of exact numbers,
+;; whether the module uses them or not.
 (define (interface-text unit)
   (let ((port (open-output-string)))
     (define (line x) (write x port) (newline port))
-    (line (list 'module (unit-name unit)))
+    (line (list 'module (unit-name unit) (unit-exact? unit)))
     (line (cons 'uses (map (lambda (u) (cons (path-in-module (car u)) (unit-hash (cdr u)))) (reverse units-used))))
     (line (cons 'exports (unit-exports unit)))
     (line (cons 'links (unit-links unit)))
@@ -327,19 +330,39 @@
 
 ;; The unit from this text; but `uses' are (path . hash).
 (define (interface->unit path text)
-  (let ((unit (make-unit #f path '() '() '() '() '() '() (content-hash text))))
+  (let ((unit (make-unit #f path '() '() '() '() '() '() #f (content-hash text))))
     (for-each
      (lambda (x)
        (case (car x)
-         ((module) (set-unit-name! unit (cadr x)))
+         ((module) (set-unit-name! unit (cadr x)) (set-unit-exact?! unit (caddr x)))
          ((uses) (set-unit-uses! unit (cdr x)))
          ((exports) (set-unit-exports! unit (cdr x)))
          ((links) (set-unit-links! unit (cdr x)))
          ((macro) (set-unit-macros! unit (cons (cons (cadr x) (cons (datum->core (caddr x)) (cdddr x))) (unit-macros unit))))
          ((helper) (set-unit-helpers! unit (cons (cons (cadr x) (datum->core (caddr x))) (unit-helpers unit))))
          (else (set-unit-items! unit (cons (list (car x) (cadr x) (datum->core (caddr x))) (unit-items unit))))))
-     (read-from-string text))
+     (read-exactly text))
     unit))
+
+(define (read-exactly text) (with-exact-syntax #t (lambda () (read-from-string text))))
+
+;; Constants that this would not read again as they were: a symbol 1/2, from a module without
+;; exact numbers. Then all symbols become #("name"), and vectors #(element ...) are #(#f element ...).
+(define (constant->datum x)              ; x: (quote value)
+  (define (encode x)
+    (cond ((symbol? x) (vector (symbol->string x)))
+          ((pair? x) (cons (encode (car x)) (encode (cdr x))))
+          ((vector? x) (list->vector (cons #f (map encode (vector->list x)))))
+          (else x)))
+  (if (equal? (read-exactly (with-output-to-string (lambda () (write (cadr x))))) (cdr x)) x
+      (list 'encoded (encode (cadr x)))))
+(define (datum->constant x)
+  (define (decode x)
+    (cond ((pair? x) (cons (decode (car x)) (decode (cdr x))))
+          ((not (vector? x)) x)
+          ((vector-ref x 0) => string->symbol)
+          (else (list->vector (map decode (cdr (vector->list x)))))))
+  (if (eq? (car x) 'encoded) (list 'quote (decode (cadr x))) x))
 
 ;; Items that say about our variables what the optimizer may use elsewhere. Those that
 ;; are not exported matter too if a procedure to be inlined mentions them.
@@ -391,7 +414,8 @@
             (let ((name (symbol-append (number->string (table-count names)) ":" (var-name v))))
               (table-set! names (var-id v) name)
               name)))
-      (lambda (source) (if (pair? source) (car source) #f)))))
+      (lambda (source) (if (pair? source) (car source) #f))
+      constant->datum)))
 (define (datum->core x)
   (let ((variables (make-table)))
     (convert-core x
@@ -401,13 +425,15 @@
                    (v (new-var (string->symbol (substring s (+ colon 1) (string-length s))))))
               (table-set! variables name v)
               v)))
-      list)))
+      list
+      datum->constant)))
 
-(define (convert-core x variable source)
+(define (convert-core x variable source constant)
   (let convert ((x x))
     (if (not (pair? x)) (variable x)
         (case (car x)
-          ((quote global) x)
+          ((quote encoded) (constant x))
+          ((global) x)
           ((set-global!) (list 'set-global! (cadr x) (convert (caddr x))))
           ((let letrec)
            (let ((bindings (map (lambda (b) (list (variable (car b)) (convert (cadr b)))) (cadr x))))

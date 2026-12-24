@@ -193,9 +193,12 @@ static inline word *seen(word *place) { (void)__atomic_load_n(place, __ATOMIC_AC
 #define KIND_SYMBOL        4    /* [value][name][hash]         */
 #define KIND_CONTINUATION  5    /* [dynamic state][stack word] */
 #define KIND_CELL          6    /* [value]                     */
+#define KIND_RATIO         7    /* [numerator][denominator]    */
 #define KIND_RAW          16
 #define KIND_STRING       16    /* bytes, padded to a word     */
 #define KIND_FLONUM       17    /* one raw double              */
+#define KIND_BIGNUM       18    /* a large integer: digits...  */
+#define KIND_NEGATIVE     19    /* ... of its absolute value   */
 
 /* Field 0 is the header, so the fields proper are numbered from 1. */
 #define OBJECT_FIELD(w, i)  FIELD(w, TAG_OBJECT, i)
@@ -235,6 +238,16 @@ static inline word *seen(word *place) { (void)__atomic_load_n(place, __ATOMIC_AC
 #define IS_CONTINUATION(w)  HAS_KIND(w, KIND_CONTINUATION)     /* (*) */
 #define IS_CELL(w)          HAS_KIND(w, KIND_CELL)             /* (*) */
 #define CELL_VALUE(w)       OBJECT_FIELD(w, 1)
+
+/*
+** Exact numbers that are not fixnums (docs/NUMBERS.md). The digits of a large
+** integer are in base 2^60, the least significant one first, each stored as the
+** fixnum it is. The last bit of the kind is the sign.
+*/
+#define DIGIT_BITS          60
+#define DIGIT_MASK          FIX(FIX_MAX)
+#define IS_RATIO(w)         HAS_KIND(w, KIND_RATIO)            /* (*) */
+#define IS_BIGNUM(w)        (HAS_TAG(w, TAG_OBJECT) && (KIND_BYTE(w) & ~1) == KIND_BIGNUM)  /* (*) */
 
 /* Strings are bytes: no terminator, and the padding is zeroed on allocation. */
 #define IS_STRING(w)        HAS_KIND(w, KIND_STRING)           /* (*) */

@@ -61,9 +61,7 @@
 (define (r7:eqv? a b)
   (cond ((eq? a b) #t)
         ((flonum? a) (eqv? a b))
-        ((bignum? a) (and (bignum? b) (eq? 0 (%order 'eqv? a b))))
-        ((ratnum? a) (and (ratnum? b) (eq? 0 (%order 'eqv? a b))))
-        (else #f)))
+        (else (%same-number? a b))))
 
 ;; equal? must terminate on circular data. Nearly all data is small, so first
 ;; compare while counting steps. If that takes too long, there may be a cycle:
