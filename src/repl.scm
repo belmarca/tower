@@ -16,6 +16,7 @@
   ,time expression    how long does it take?
   ,load \"file\"        evaluate a file
   (use \"file\")        load a module, or what has changed of the modules in use
+  (exact-numbers)     from now on, integers of any size and ratios in what you type
   ,compile            turn all procedures defined so far into machine code
   ,ir name            what the compiler makes of a procedure defined here:
   ,c name             its intermediate representation, and its C code
