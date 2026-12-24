@@ -24,24 +24,25 @@
   (if (or library? (string-suffix? "lib/r7rs/" (directory-of path))) (string-append "lib/" (file-name-of path))
       (path-in-module path)))
 
-;; The core forms of all top-level forms in the file.
+;; The core forms of all top-level forms in the file. It is read only once: what the interface of
+;; a module says about the file must be true of what we compile, even if somebody saves it now.
 (define (expand-file path library?)
-  (if (and (not library?) (language-of path)) (expand-language-file path (language-of path))
-      (expand-scheme-file path library?)))
+  (let* ((text (read-file path)) (language (if library? #f (language-of text)))
+         (items (if language (expand-language path text language) (expand-text path text library?))))
+    (if (not library?) (note-source! path text))
+    items))
 
 ;; A first line "#lang name" says that the rest is a program in another language, which
 ;; name.scm defines: with define-language, or as any macro that takes a text. As a whole:
 ;;     (include "name.scm") (name "the rest")
-(define (language-of path)               ; or #f
-  (let* ((port (open-input-file path)) (line (read-line port)))
-    (close-input-port port)
-    (and (string? line) (string-prefix? "#lang " line) (substring line 6 (string-length line)))))
+(define (language-of text)               ; or #f
+  (and (string-prefix? "#lang " text)
+       (substring text 6 (or (string-index text #\newline) (string-length text)))))
 
-(define (expand-language-file path language)
+(define (expand-language path text language)
   (let* ((definition (expand-file (if (string-prefix? "/" language) (string-append language ".scm")
                                       (string-append (directory-of path) language ".scm"))
                                   #f))
-         (text (read-file path))
          (form (list (string->symbol (file-name-of language))
                      (substring text (+ 6 (string-length language)) (string-length text))))
          (previous source-file))
@@ -51,8 +52,9 @@
       (set! source-file previous)
       (append definition program))))
 
-(define (expand-scheme-file path library?)
-  (let ((port (open-input-file path)) (directory (directory-of path)) (previous source-file) (previous-path path-being-read))
+(define (expand-text path text library?)
+  (let ((port (%make-input path #f text (string-length text)))
+        (directory (directory-of path)) (previous source-file) (previous-path path-being-read))
     (define (include file library?)
       (let ((full (if (char=? (string-ref file 0) #\/) file (string-append directory file))))
         (if (and (not library?) (library-file? full)) '()
@@ -64,10 +66,8 @@
       (let ((form (read-with-positions port
                     (lambda (pair line) (set! source-lines (cons (cons pair line) source-lines))))))
         (if (eof-object? form)
-            (begin (close-input-port port)
-                   (set! source-file previous)
+            (begin (set! source-file previous)
                    (set! path-being-read previous-path)
-                   (if (not library?) (note-source! path))
                    (append-map (lambda (l) l) (reverse items)))
             (let ((new (expand-top form library? include)))
               (if (not (or library? (opening-form? form))) (set! unit-begun? #t))

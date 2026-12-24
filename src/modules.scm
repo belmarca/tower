@@ -24,7 +24,7 @@
 (define this-directory "")               ; with the / at the end
 (define exported-names #f)               ; #f if there is no `export' so far
 (define units-used '())                  ; ((path as written . unit) ...), latest first
-(define sources '())                     ; the files read: ((path in module . hash) ...)
+(define sources '())                     ; the files read: ((path in module, hash, data-hash) ...)
 (define program-macros '())              ; ((name params body ...) ...), latest first
 (define path-being-read "")              ; of the file being read, which may be included
 
@@ -78,8 +78,8 @@
           (else (string-append (string-append* (map (lambda (d) "../") (cdr from))) (string-join to "/"))))))
 
 (define main-directory #f)               ; if the sources of the main program are wanted too: see `cached-program'
-(define (note-source! path)
-  (define (note! name) (set! sources (cons (cons name (content-hash (read-file path))) sources)))
+(define (note-source! path text)
+  (define (note! name) (set! sources (cons (list name (content-hash text) (data-hash text)) sources)))
   (cond (this-unit (note! (path-in-module path)))
         (main-directory (note! (relative-path main-directory path)))))
 
@@ -89,6 +89,18 @@
     (let loop ((i 0) (h 875011580284897061))
       (if (= i n) h
           (loop (+ i 1) (wrap* (bitwise-xor h (byte-ref s i)) 1099511628211))))))
+
+;; The same for two texts if only comments and blanks differ, and all is still on its line: of what the reader
+;; makes of it, and the lines. #f if it is not Scheme.
+(define (data-hash text)
+  (and (not (language-of text))
+       (try (lambda ()
+              (let ((port (open-input-string text)) (out (open-output-string)))
+                (let loop ()
+                  (let ((x (read-with-positions port (lambda (pair line) (write line out) (write-char #\space out)))))
+                    (write x out)
+                    (if (eof-object? x) (content-hash (get-output-string out)) (loop))))))
+            (lambda (c) #f))))
 
 ;; ---- (export name ...), (module-name name) and (use "file" name ...) -----------------------------
 

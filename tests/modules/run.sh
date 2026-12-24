@@ -80,7 +80,8 @@ compiled() {   # what; runs main.scm and shows what has been compiled
     compiled "at first"
     compiled "nothing changed"
     touch a.scm;                                                           compiled "touched"
-    echo ';; a comment' >>a.scm;                                           compiled "a comment"
+    sed -i 's/(define (a x)/ ( define  (a x) #| " |#/; $a ;; more' a.scm;  compiled "comments and blanks"
+    sed -i '1i\\' a.scm;                                                   compiled "all one line further down"
     echo '(define (big x) (if (> x 100) (big (- x 1)) (list x 2)))' >part.scm;  compiled "a larger procedure, in an included file"
     sed -i 's/(+ x 1)/(+ x 10)/' a.scm;                                    compiled "a small procedure"
     sed -i 's/(a (a x))/(a x)/' b.scm;                                     compiled "b"
@@ -113,6 +114,11 @@ echo '(use "sub/g.scm") (include "part.scm") (print (part) (g (command-line)) (g
     sed -i 's/quote h/quote new/' lib/h.scm;        twice "a module of a module" p.scm
     echo '(define (f n) (if (= n 0) (car 1) (+ 1 (f (- n 1))))) (print (f 1))' >error.scm;     twice "the place of an error" error.scm
     (cd sub; "$tower" run ../error.scm 2>&1)
+    echo '(define-macro (tiny text) (list (quote print) text))' >tiny.scm
+    printf '#lang tiny\none' >language.scm;         twice "another language" language.scm
+    printf '#lang tiny\n one' >language.scm;        twice "another language, blanks" language.scm
+    printf '#lang tiny\ntwo' >tiny.txt; cp tiny.txt language.scm;    twice "another language, changed" language.scm
+    sed -i 's/print) /print) 3 /' tiny.scm;         twice "the language changed" language.scm
     echo '(define (f) (nosuch)) (print 1)' >warning.scm;    twice "a warning" warning.scm
 } >"$tmp/out"
 check main
@@ -170,7 +176,21 @@ symbols="(6 list my-variable 7 #t #t)(7 list my-variable 7 #t #t)(#t #t #t)
 ((99999 . 99999))"
 expect "symbols" "$symbols" both main.scm
 expect "symbols, tower run" "$symbols" "$tower" run main.scm
-grep -q "GLOBAL_mine SYMBOL_VALUE(OBJECT_AT" .tower/main.main.c || fail "a variable of the main program is not addressed directly"
+grep -q "GLOBAL_my_variable SYMBOL_VALUE(OBJECT_AT" .tower/main.main.c || fail "a variable of the main program is not addressed directly"
+
+# ---- A file saved while it is being compiled, here by a macro in it: that is an error, and the next time
+# the new text counts. So the interface must not say that what was compiled is the new text.
+
+mkdir "$tmp/saved" && cd "$tmp/saved"
+echo '(define-macro (save file) (begin (%run-command (string-append "cp " file ".new " file ".scm")) 1))' >save.scm
+echo '(use "m.scm") (print (answer) " " (part))' >main.scm
+echo '(export answer part) (include "save.scm") (include "part.scm") (define (answer) (save "m"))' >m.scm
+echo '(export answer part) (include "save.scm") (include "part.scm") (define (answer) 2)' >m.new
+echo '(define (part) 1)' >part.scm
+for i in 1 2; do "$tower" run main.scm; done >"$tmp/out" 2>&1
+echo '(define (part) (save "part"))' >part.scm; echo '(define (part) 3)' >part.new      # the same with an included file
+for i in 1 2; do "$tower" run main.scm; done >>"$tmp/out" 2>&1
+check saved
 
 # ---- Mistakes: main.scm is the argument, m.scm the input
 

@@ -80,8 +80,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [ ] **Defects of separate compilation** (`tower -s`), all needed before it is the default; being repaired on branch `fast-cycle`: a
       changed C header is not noticed; two compilers in one directory can leave the object of one with the interface of the other;
       `-I.` with a relative path fails.
-- [ ] **Defect:** a file saved while `tower -s` compiles it leaves an old object that counts as up to date; `rm -r .tower` helps.
-      Being repaired on branch `seed`; needed before `-s` is the default.
+- [x] A file saved while `tower -s` compiles it is no longer taken for up to date.
 - [x] Memory that ends again after an error is an error again, at every limit, and near the end a program gets slower only within bounds.
 - [x] Allocate more before the first collections when much is alive (`MINIMUM_BLOCKS`): half of the gain, for one number (branch `nursery`)
 - [x] Partial evaluation: compilers from interpreters (docs/SPECIALIZE.md)

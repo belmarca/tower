@@ -85,7 +85,7 @@
         (string-append (directory-of path) ".tower/" name extension))))
 
 ;; The first datum of an interface says what the module was made from, and what the object is that goes
-;; with it: files are replaced one at a time, perhaps by several compilers. sources: ((file . hash) ...)
+;; with it: files are replaced one at a time, perhaps by several compilers. sources: ((file hash data-hash) ...)
 (define (made-from sources object)
   (list 'made-from (read-file (string-append library-directory "../build/version"))
         (if (relative-options? (compiler-command)) (cons (compiler-command) (setting "PWD" "")) (compiler-command))
@@ -117,14 +117,16 @@
 ;; What does the file with this extension, made when we compiled path, say after its first line? #f if anything
 ;; has changed since. object: the extension of what was made with it; #f if that is not needed.
 (define (unchanged-since path extension object)
-  (define (now source) (cons (car source) (hash-of (path-from (directory-of path) (car source)))))
+  (define (same? source)
+    (let* ((file (path-from (directory-of path) (car source))) (text (if (file-exists? file) (read-file file) "")))
+      (or (equal? (content-hash text) (cadr source)) (and (caddr source) (equal? (data-hash text) (caddr source))))))
   (let ((file (module-file path extension)))
     (and (file-exists? file)
          (let* ((text (read-file file)) (end (or (string-index text #\newline) 0)) (made (read-from-string (substring text 0 end))))
            (table-set! interfaces-read file (content-hash text))
            (and (pair? made) (list? (car made)) (= (length (car made)) 5)      ; undamaged
-                (equal? (car made) (made-from (map now (list-ref (car made) 3))
-                                              (if object (hash-of (module-file path object)) (last (car made)))))
+                (equal? (car made) (made-from (list-ref (car made) 3) (if object (hash-of (module-file path object)) (last (car made)))))
+                (every same? (list-ref (car made) 3))
                 (substring text (+ end 1) (string-length text)))))))
 
 ;; tower-compiler --module path other ...: compile it; the others are the modules waiting
@@ -167,7 +169,7 @@
         (error "cannot compile" path)))
     (and (= 0 (%run-command (string-append "{ mkdir -p " (quoted directory) " && rm -rf " (quoted new) " && mkdir " (quoted new) "; } 2>/dev/null")))
          (let* ((headers (f new base shell)) (object (hash-of (string-append new base object)))
-                (entries (map (lambda (h) (cons (relative-path (directory-of path) (car h)) (cdr h))) headers))
+                (entries (map (lambda (h) (list (relative-path (directory-of path) (car h)) (cdr h) #f)) headers))
                 (made (made-from (append entries sources) object)))
            (shell "cd " (quoted new) " && mv -- " (quoted base) ".* ..")
            (write-file (string-append new last) (string-append (with-output-to-string (lambda () (write made))) "\n" text))
