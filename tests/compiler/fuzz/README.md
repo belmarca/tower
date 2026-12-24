@@ -20,6 +20,8 @@ programs that once failed are kept. When you fix a bug, add it there, reduced.
 | `direct.py` | another one, `--direct`: procedures whose recursion is a tree, and what makes direct functions stop (docs/DIRECT.md). In the programs of `generate.py` there are almost none |
 | `prelude.scm` | what these programs use: bounded printing, step limit, runner |
 | `fuzz.py` | compiles and runs them in batches, compares, reduces |
+| `everyday.py` | the part of the generator for what people write |
+| `coverage.py`, `constructs.scm` | list the constructs that people write and random programs do not contain |
 | `modules.py` | divides a program over several files |
 | `limited.py` | runs a program with limits of time, memory and output |
 | `planted.py` | plants known bugs in a copy of the system, to see if they are found |
@@ -72,6 +74,16 @@ may do anything. `test_limits.py` tests that. With 3 jobs, count on less than 2 
   procedures, that another module assigns.
 - `set!` of globals and parameters, records, `parameterize`, recursion to a
   depth of 9000, and enough garbage for many collections.
+
+- What people write: procedures with several continuations, called from several
+  places, one inside of the other; procedures that return procedures; operators
+  that are expressions; quoted data; about a hundred procedures of the library.
+
+`coverage.py` compares this with the programs of the project: which form occurs
+where, how local procedures are used, which operations and globals are called,
+before the optimizer and after it. It prints what random programs never contain,
+most common first; `coverage.py pair` only the pairs of a form and the one around
+it. Run it when a bug was found by an ordinary program and not by the fuzzer.
 
 ## What they do not contain
 
