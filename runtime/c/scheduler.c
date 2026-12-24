@@ -232,11 +232,14 @@ static word remove_sleeper(size_t i)
     return thread;
 }
 
+/* If it waits for a file as well, it no longer does: it must not be made ready twice. */
 int cancel_sleep(word thread)
 {
     word i = THREAD_SLOT(thread);
     if (!IS_FIXNUM(i) || (size_t)UNFIX(i) >= sleeper_count || sleepers[UNFIX(i)].thread != thread) return 0;
+    int fd = sleepers[UNFIX(i)].fd;
     remove_sleeper(UNFIX(i));
+    if (fd >= 0) stop_waiting(fd, thread);
     return 1;
 }
 
