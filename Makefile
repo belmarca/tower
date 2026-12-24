@@ -54,7 +54,9 @@ check-seed: build/seed
 	tests/seed/run.sh
 
 check-regressions: all
+	build/seed tests/compiler/regressions.scm
 	tools/compile-and-run tests/compiler/regressions.scm
+	CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 tools/compile-and-run tests/compiler/regressions.scm
 
 check-threads: all
 	tests/threads/run.sh

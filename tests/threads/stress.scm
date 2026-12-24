@@ -125,5 +125,11 @@
          (every (lambda (x) (equal? x (car l))) l))
        #t)
 
+;; Waiting in a loop made of tail calls must let others run (and collect)
+(define done (vector #f))
+(define (wait-until-done) (if (vector-ref done 0) 'done (wait-until-done)))
+(spawn (lambda () (iota 100000) (vector-set! done 0 #t)))
+(check "tail calls can be interrupted" (wait-until-done) 'done)
+
 (print (if (= failures 0) "threads: all good" "threads: FAILURES"))
 (exit (if (= failures 0) 0 1))
