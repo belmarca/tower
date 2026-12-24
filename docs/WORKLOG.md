@@ -71,3 +71,4 @@ Newest entries at the bottom. Times are local (EST).
 - 04:58 QUESTION for the user: running Chibi's R7RS test suite here as an independent check was blocked by the permission settings; it has not been run. To decide in the morning.
 - 04:58 START (lead) 'tower run prog.scm': compile only the program, load it into a process that has the library.
 - 05:12 DONE (lead) 'tower run prog.scm arg ...': 0.1 s from source to output for a small program. All benchmarks and library tests give the same output that way.
+- 05:12 START (lead) merging the host interface and the new optimizations.
