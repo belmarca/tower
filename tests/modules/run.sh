@@ -152,6 +152,15 @@ export TOWER_CACHE="$tmp/cache/new directory"
 unset TOWER_CACHE
 echo "modules: TOWER_CACHE ok"
 
+# ---- A module has the source of its procedures once, not again for each call: C grows with the program
+
+mkdir "$tmp/long" && cd "$tmp/long"
+long() { echo "(export f) (define (f x)"; for i in $(seq "$1"); do echo "  (print x \"$i\" (list 'a 'b 'c x))"; done; echo "  x)"; }
+echo '(use "m.scm") (f 1)' >main.scm
+for n in 50 100; do long $n >m.scm; "$tower" run main.scm >/dev/null 2>"$tmp/out" || { fail "long"; cat "$tmp/out"; }; wc -c <.tower/m.c >$n; done
+[ "$(cat 100)" -lt $((3 * $(cat 50))) ] || fail "the C code grows too much: $(cat 50) and $(cat 100) bytes"
+echo "modules: size ok"
+
 # ---- Several compilers at the same time, from nothing and after changes
 
 cd "$tmp/again" && "$tower" run main.scm >"$tmp/expected" 2>&1

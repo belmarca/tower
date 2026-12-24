@@ -2,11 +2,13 @@
 """Differential fuzzer for the compiler: random programs, compiled and run by the seed.
 
     fuzz.py [--first N] [--count N] [--batch N] [--jobs N] [--modes plain,gc,asan]
-            [--build DIR] [--no-reduce]
+            [--build DIR] [--no-reduce] [--direct]
     fuzz.py --show N            print case N as a program
     fuzz.py --specialized ...   the same with the body of the test inside of (specialized ...);
                                 --no-callcc: leave out programs that use call/cc, for then
                                 the partial evaluator dares more
+
+--direct: other programs, for direct functions, see direct.py.
 
 Case N always is the same program. As the C compiler is the slow part, a batch
 of cases makes one program, in which each case prints "test N" and its outcome.
@@ -25,6 +27,7 @@ with tower -s and the options of gc, run with tower run.
 import argparse, os, re, shutil, sys, threading
 from concurrent.futures import ThreadPoolExecutor
 
+from direct import DirectGenerator
 from generate import Generator, size, text
 from limited import run, stop_all_on_signals
 from modules import defined, names, translate, write_modules
@@ -363,7 +366,11 @@ def main():
     p.add_argument('--show', type=int)
     p.add_argument('--specialized', action='store_true')
     p.add_argument('--no-callcc', action='store_true')
+    p.add_argument('--direct', action='store_true')
     options = p.parse_args()
+    if options.direct:
+        global Generator
+        Generator = DirectGenerator
     if options.show is not None:
         print(program([(options.show, case(options.show, options))]))
         return 0

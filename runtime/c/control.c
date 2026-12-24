@@ -5,6 +5,7 @@
 ** Retrying after a failed space test, continuations, apply.
 */
 #include <signal.h>
+#include <stdarg.h>
 #include <sys/time.h>
 #include <unistd.h>
 #include "runtime.h"
@@ -143,6 +144,58 @@ SEGMENT(rt_retry_return)
     SERVE_SIGNALS();
     RETURN(VOID);
 }
+
+/* ---- Direct functions -------------------------------------------------------------- */
+
+/*
+** What they do when they cannot go on (see vm.h). The one that stops leaves a frame
+** like those of rt_retry, to start a segment again...
+*/
+static void check_stop(word *sp, word *hp) { CHECK_SPACE(); }           /* with CHECK_HEAP */
+
+word rt_stop(word *sp, segment s, word self, int n, ...)
+{
+    va_list arguments;
+    LATE_FRAME(n + 3, rt_restart);
+    SAVED(1) = (word)(uintptr_t)s;
+    SAVED(2) = FIX(n);
+    SAVED(3) = self;
+    va_start(arguments, n);
+    for (int i = 0; i < n; i++) SAVED(4 + i) = va_arg(arguments, word);
+    va_end(arguments);
+    check_stop(sp, vm.hp);
+    vm.sp = sp;
+    return STOPPED;
+}
+
+/* ... or the frame of the segment it is in, and another that returns `value` to it. Its callers
+** then add theirs. */
+word rt_stop_returning(word *sp, word value, segment back, int n, ...)
+{
+    va_list saved;
+    LATE_FRAME(n, back);
+    va_start(saved, n);
+    for (int i = 1; i <= n; i++) SAVED(i) = va_arg(saved, word);
+    va_end(saved);
+    LATE_FRAME(1, rt_return_again);
+    SAVED(1) = value;
+    check_stop(sp, vm.hp);
+    vm.sp = sp;
+    return STOPPED;
+}
+
+/* Back in the segment that called the first of them. Did it stop for lack of space or because of
+** an interrupt? Otherwise such calls may do so each time: do not try for a while. */
+void rt_stopped(int *pause)
+{
+    int limit = __atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) != RESERVE_BYTES
+        || (char *)vm.sp - (char *)vm.floor < (sword)RESERVE_BYTES
+        || (char *)vm.floor - (char *)vm.hp < (sword)(2 * RESERVE_BYTES);
+    if (!limit) __atomic_store_n(pause, DIRECT_PAUSE, __ATOMIC_RELAXED);
+}
+
+
+/* ---- Rest parameters ------------------------------------------------------------------ */
 
 /* Arguments of a procedure with a rest parameter. There is no test here: this
 ** fits in the reserve, and `s` begins with a test, which makes room for the

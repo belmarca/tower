@@ -394,12 +394,9 @@
                       (cons 'call (cons loop (select outer params))))
                 (list-ref e 5))))))
 
-;; A copy with fresh variables. Counts are copied along.
+;; A copy with fresh variables, without counts.
 (define (copy-core x)
-  (define (fresh! v)
-    (let ((n (copy-var v)))
-      (set-var-refs! n (var-refs v)) (set-var-sets! n (var-sets v)) (set-var-info! n (var-info v))
-      (set-var-type! v n)))              ; var-type is free until types.scm
+  (define (fresh! v) (set-var-type! v (copy-var v)))     ; var-type is free until types.scm
   (define (renamed v) (or (var-type v) v))
   (let copy ((x x))
     (cond ((record? x) (renamed x))

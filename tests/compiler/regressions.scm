@@ -285,6 +285,19 @@
                      (let loop ((i 0)) (if (= i 100000) 'same (if (= (vector-ref v i) 2e-100) (loop (+ i 1)) i))))
        'same)
 
+;; The box is made on the way back to the start of the loop, where a double
+;; becomes the value of a parameter that is not always one; or of an inner loop.
+(define (boxes-on-the-way-back n x)
+  (let loop ((i 0) (a 1) (b x))
+    (if (< i n) (if (flonum? b) (loop (+ i 1) (* b 1.) b) 'no) a)))
+(define (boxes-on-the-way-in n x)
+  (let outer ((i 0) (last 0))
+    (if (< i n)
+        (let inner ((j 0) (a (* x 1.)))
+          (if (< j 1) (inner (+ j 1) (if (flonum? a) j a)) (outer (+ i 1) a)))
+        last)))
+(check 'boxes-on-the-way (list (boxes-on-the-way-back 3000000 1e300) (boxes-on-the-way-in 3000000 1e300)) '(1e300 0))
+
 ;; A parameter that calls pass on as it is, but that is assigned: each call has its own.
 (define (passed-on f p n l)
   (if (= n 0)

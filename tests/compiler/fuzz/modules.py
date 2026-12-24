@@ -37,7 +37,7 @@ def assigned(form):
 
 def cut(forms):
     """At most three lists of forms. (It depends on nothing else, for the reducer.)"""
-    home = {defined(f): i for i, f in enumerate(forms)}
+    home = {defined(f): i for i, f in enumerate(forms) if defined(f)}
     places = [p for p in range(1, len(forms))
               if all(home.get(n, 0) < p for f in forms[:p] for n in names(f))]
     if not places:
@@ -58,7 +58,7 @@ def split_case(number, forms):
     """[(module name, its text)], the last one exporting test<number>, and {full name: name
     in the program}."""
     parts = cut(forms)
-    home = {defined(f): i for i, part in enumerate(parts) for f in part}
+    home = {defined(f): i for i, part in enumerate(parts) for f in part if defined(f)}
     used = [set().union(*map(names, part)) for part in parts]
     short = {'test@': f'test{number}'}
     for name in [n for n in home if n != 'test@']:      # the first name that no file needs for another
