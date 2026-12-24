@@ -50,6 +50,10 @@
 (define-record version id name kont tokens hash extra params body clo args state depth emitted
   cost          ; operations before it goes on with kont, #f if not known yet
   home node point dead? escape
+  previous      ; the innermost version at the same point that this one is inside of, or #f
+  nesting       ; how many there are;
+  rounds        ; ... that differ from the next in a number that is no index
+  variety       ; ... or in anything but indexes, with some code made in between
   entry)        ; for `assemble'
 
 ;; A procedure at one place of the interpreted program: the same code, with the same
@@ -68,15 +72,22 @@
 (define (spec-id!) (set! spec-ids (+ spec-ids 1)) spec-ids)
 (define spec-steps 0)
 (define spec-emitted 0)
+(define spec-emitted-before 0)           ; when this expression was begun
+(define spec-version-count 0)
 (define spec-versions '())     ; all of them, latest first
 (define spec-restart #f)       ; escape: start again, with what we have learned
 (define spec-callcc? #f)       ; does the program use call/cc?
 (define spec-notes '())        ; decisions, for --explain
 (define spec-explain? #f)
 
-(define spec-step-limit 30000000)
-(define spec-version-limit 4000)         ; at one point
-(define spec-variety-limit 16)           ; versions at one point that differ in what is not an index
+;; Limits. Whatever the program, one of them ends the work, with a message that says what
+;; kept changing: see spec-give-up.
+(define spec-step-limit 5000000)         ; expressions evaluated
+(define spec-size-limit 200000)          ; operations in the residual program, with what is thrown away
+(define spec-versions-limit 20000)       ; versions of all procedures
+(define spec-version-limit 1000)         ; at one point, inside of each other: then all but indexes is forgotten
+(define spec-round-limit 64)             ; rounds of a loop over numbers that are done at compile time
+(define spec-variety-limit 16)           ; versions inside of each other that differ in what is not an index
 (define spec-join-limit 8)
 (define spec-inline-limit 24)            ; operations in a version that may be repeated for each call
 
@@ -103,7 +114,8 @@
 ;; ---- Preparing the source ----------------------------------------------------------------
 
 ;; Core -> nearly the same, easier to run:
-;;   var  known  code  (global g)  (if a b c)  (begin a b)  (let x e body)
+;;   var  known  code  (global g)  (begin a b)  (let x e body)
+;;   (if a b c x)                x: #f, or a variable that has the value of a in b and c
 ;;   (letrec ((x . code) ...) body)  (prim op site e ...)  (call site f e ...)
 ;;   (set-local! x e)  (set-global! g e)  (hint kind e ...)
 ;; `sprim' is a prim whose operands are all simple: it needs no continuation.
@@ -119,14 +131,18 @@
            (case (car x)
              ((quote) (know (cadr x) (or (assq-tail (cadr x) quoted-lines) lines)))
              ((global) x)
-             ((if) (list 'if (walk (cadr x)) (walk (caddr x)) (walk (cadddr x))))
+             ((if) (list 'if (walk (cadr x)) (walk (caddr x)) (walk (cadddr x)) #f))
              ((begin) (let loop ((l (cdr x)))
                         (if (null? (cdr l)) (walk (car l)) (let ((a (walk (car l)))) (list 'begin a (loop (cdr l)))))))
              ((let) (let loop ((l (cadr x)))
                       (if (null? l) (walk (caddr x))
-                          (let ((e (walk (cadar l))))
-                            (note-variable! (caar l))
-                            (list 'let (caar l) e (loop (cdr l)))))))
+                          (let ((v (caar l)) (e (walk (cadar l))))
+                            (note-variable! v)
+                            (let ((rest (loop (cdr l))))
+                              ;; What `or' expands to: a test whose value has a name.
+                              (if (and (pair? rest) (eq? (car rest) 'if) (eq? (cadr rest) v) (not (list-ref rest 4)))
+                                  (list 'if e (caddr rest) (cadddr rest) v)
+                                  (list 'let v e rest)))))))
              ((letrec)
               (for-each (lambda (b) (note-variable! (car b))) (cadr x))
               (let ((bindings (map (lambda (b) (cons (car b) (walk (cadr b)))) (cadr x))))
@@ -174,6 +190,9 @@
              (case (car x)
                ((global) #f)
                ((let) (walk (caddr x) bound) (walk (cadddr x) (cons (cadr x) bound)))
+               ((if) (walk (cadr x) bound)
+                     (let ((bound (if (list-ref x 4) (cons (list-ref x 4) bound) bound)))
+                       (walk (caddr x) bound) (walk (cadddr x) bound)))
                ((letrec) (let ((bound (append (map car (cadr x)) bound)))
                            (for-each (lambda (b) (walk (cdr b) bound)) (cadr x))
                            (walk (caddr x) bound)))
@@ -181,7 +200,7 @@
                ((call) (for-each (lambda (x) (walk x bound)) (cddr x)))
                ((set-local!) (use! (cadr x) bound) (walk (caddr x) bound))
                ((set-global! hint) (for-each (lambda (x) (walk x bound)) (cddr x)))
-               (else (for-each (lambda (x) (walk x bound)) (cdr x)))))))   ; if begin
+               (else (for-each (lambda (x) (walk x bound)) (cdr x)))))))   ; begin
     (reverse found)))
 
 ;; A leaf is small and calls only leaves: it can be run without further thought.
@@ -205,6 +224,7 @@
                                     (let ((g (global-symbol (cadr (caddr x)))))
                                       (or (memq (cadr (caddr x)) '(%trap error)) (and (clo? g) (leaf? (clo-code g)))))))
                        ((set-local! set-global! hint) (every ok? (cddr x)))
+                       ((if) (every ok? (list-head (cdr x) 3)))
                        (else (every ok? (cdr x)))))))
             (if (ok? (code-body c)) 'yes 'no)))))
   (eq? (code-leaf c) 'yes))
@@ -253,34 +273,35 @@
                       ((not e) #f)
                       ((lambda-form? e) (count! e) (make-clo (prepare e #f) '() (spec-id!) name #f 0))
                       ((constant? e) (prepare e #f))
-                      ((and (not (memq name changing-globals)) (list-expression? e)) (static-value e name))
-                      (else (list 'global name)))))
+                      ((or spec-set-pairs? (memq name changing-globals) (memq (cadr e) '(%record vector))) (list 'global name))
+                      (else (static-value e name)))))
         (if v (table-set! global-symbols name v))
         v)))
 
-;; Does e only build a list of constants and procedures, as for a table of the
-;; primitives of a language?
-(define (list-expression? e)
-  (and (not spec-set-pairs?)
-       (pair? e)
-       (case (car e)
-         ((quote lambda) #t)
-         ((global) (global-fixed? (global-info (cadr e))))
-         ((prim) (and (eq? (cadr e) 'cons) (every list-expression? (cddr e))))
-         ((call) (and (equal? (cadr e) '(global list)) (every list-expression? (cddr e))))
-         (else #f))))
-(define spec-set-pairs? #f)              ; does the program itself use set-car! or set-cdr!?
-
-(define (static-value e name)
+;; The initial value of a global variable, as for the table of the primitives of a language: if
+;; it is made of pairs, constants and procedures only, and nothing had to be left for run time.
+;; Vectors and records are most often there to be changed, so we do not even try. And pairs
+;; are taken for constant only if the program itself has no set-car! or set-cdr!.
+(define (static-value e name)            ; or (global name)
+  (define nothing (list 'global name))
   (define site (make-site 'cons #f #f #f name))
-  (define (pair a b) (make-obj 'pair (spec-id!) (list a b) site 0))
-  (let build ((e e))
-    (case (car e)
-      ((global) (or (global-symbol (cadr e)) e))
-      ((prim) (let ((a (build (caddr e)))) (pair a (build (cadddr e)))))
-      ((call) (fold-right pair (constant '()) (map build (cddr e))))
-      ((lambda) (count! e) (make-clo (prepare e #f) '() (spec-id!) #f #f 0))
-      (else (prepare e #f)))))
+  (define ok? #t)
+  (define (copy v)
+    (cond ((and (obj? v) (eq? (obj-kind v) 'pair) (pair? (contents v)))
+           (make-obj 'pair (spec-id!) (map copy (contents v)) site 0))
+          ((or (known? v) (pair? v) (and (clo? v) (or (clo-global v) (every (lambda (x) (known? x)) (captured v))))) v)
+          (else (set! ok? #f) v)))
+  (table-set! global-symbols name nothing)         ; in case it refers to itself
+  (count! e)
+  (let ((result #f) (now (spec-id!)) (emitted spec-emitted))
+    (spec-block
+     (lambda ()
+       (let ((ctx (make-ctx now now 0 '() #f #f)))
+         (pe (prepare e #f) '() ctx
+             (new-kont (lambda (v) (if (and (= spec-emitted emitted) (obj? v)) (set! result (copy v))) (list 'quote #f))
+                       '() (return-kont ctx) ctx)))))
+    (if (and result ok?) result nothing)))
+(define spec-set-pairs? #f)              ; does the program itself use set-car! or set-cdr!?
 
 ;; ---- Objects --------------------------------------------------------------------------------------
 
@@ -399,10 +420,7 @@
 (define (code-position c) (and (pair? (code-source c)) (car (code-source c))))
 
 ;; For a procedure of the interpreted language: where the constants it holds come from.
-(define (closure-position f)
-  (any (lambda (v) (let ((x (cdr-or-false (assq v (clo-env f)))))
-                     (and (known-compound? x) (known-position x))))
-       (code-frees (clo-code f))))
+(define (closure-position f) (any (lambda (v) (and (known-compound? v) (known-position v))) (captured f)))
 
 ;; Others will know what these values are now: they must not change any more.
 (define (freeze! values)
@@ -586,7 +604,8 @@
 
 (define (pe x env ctx k)
   (set! spec-steps (+ spec-steps 1))
-  (if (> spec-steps spec-step-limit) (spec-give-up))
+  (cond ((> spec-steps spec-step-limit) (spec-give-up "too much work" (ctx-stack ctx) ctx))
+        ((> (- spec-emitted spec-emitted-before) spec-size-limit) (spec-give-up "too much code" (ctx-stack ctx) ctx)))
   (if (spec-simple? x)
       (continue k (pe-simple x env ctx))
       (case (car x)
@@ -658,28 +677,32 @@
 (define (bind-pair v value ctx) (car (bind v value '() ctx)))
 
 (define (pe-if x env ctx k)
-  ;; yes and no make the code of a branch, given its context
+  (define test (cadr x))
+  (define name (list-ref x 4))           ; a variable that holds the value of the test, or #f
+  ;; yes and no make the code of a branch, given its context and the value of the test
   (define (decide test yes no)
-    (cond ((known? test) (if (known-datum test) (yes ctx) (no ctx)))
-          ((or (obj? test) (clo? test)) (yes ctx))
+    (cond ((known? test) (if (known-datum test) (yes ctx test) (no ctx test)))
+          ((or (obj? test) (clo? test)) (yes ctx test))
           (else
            (share! k)
            (set! spec-emitted (+ spec-emitted 1))
            (let* ((inner (deeper ctx))
-                  (a (spec-block (lambda () (yes inner))))
-                  (b (spec-block (lambda () (no inner)))))
+                  (a (spec-block (lambda () (yes inner (if (var? test) test (constant #t))))))
+                  (b (spec-block (lambda () (no inner (constant #f))))))
              (list 'if test a b)))))
-  (define (branch x) (lambda (ctx) (pe x env ctx k)))
-  (let ((test (cadr x)) (yes (branch (caddr x))) (no (branch (cadddr x))))
+  (define (branch x)
+    (lambda (ctx value) (pe x (if name (bind name (renamed value name) env ctx) env) ctx k)))
+  (let ((yes (branch (caddr x))) (no (branch (cadddr x))))
     (if (spec-simple? test)
         (decide (pe-simple test env ctx) yes no)
         ;; If the test has branches itself, each may lead to both of ours: labels.
-        (let ((both (new-kont #t '() k ctx)))
+        (let ((both (new-kont #t '() k ctx)) (branch-ctx ctx))
           (define (label branch)
-            (let ((label (new-kont (lambda (v) (branch (if (known-datum v) (deeper ctx) ctx))) (list env) k ctx)))
-              (lambda (inner)
+            (let ((label (new-kont (lambda (value) (branch branch-ctx value)) (list env) k ctx)))
+              (lambda (ctx value)
                 (if (kont-shared? both) (set-kont-shared?! label #t))
-                (continue label (constant (not (eq? inner ctx)))))))
+                (set! branch-ctx ctx)
+                (continue label (if name value (constant #t))))))
           (let ((yes (label yes)) (no (label no)))
             (set-kont-tiny?! both #t)
             (set-kont-fn! both (lambda (test) (decide test yes no)))
@@ -882,9 +905,14 @@
 
 (define (new-version name k tokens hash extra params f args ctx point escape)
   (let ((v (make-version (spec-id!) name k tokens hash extra params #f f args spec-state (ctx-depth ctx)
-                         spec-emitted #f (ctx-home ctx) (ctx-node ctx) point #f escape #f)))
+                         spec-emitted #f (ctx-home ctx) (ctx-node ctx) point #f escape #f 0 0 0 #f)))
     (set! spec-versions (cons v spec-versions))
     v))
+
+(define (forget-version! v)              ; the latest one
+  (set-version-dead?! v #t)
+  (let ((p (version-point v)))
+    (if (and p (pair? (point-versions p)) (eq? (car (point-versions p)) v)) (set-point-versions! p (cdr (point-versions p))))))
 
 (define (find-version l hash tokens extra)
   (find (lambda (v) (and (= (version-hash v) hash) (not (version-dead? v)) (same-tokens? (version-tokens v) tokens)
@@ -892,9 +920,10 @@
         l))
 
 ;; The point of the interpreted program that f and its arguments stand for.
-(define (find-point f args)
+(define (find-point f args ctx)
   (let* ((c (clo-code f))
-         (ids (append (compound-ids args) (compound-ids (map (lambda (x) (value-of x (clo-env f))) (code-frees c))))))
+         (ids (append (compound-ids args) (compound-ids (captured f))))
+         (ids (if (and (null? ids) (ctx-node ctx)) (list (known-id (ctx-node ctx))) ids)))
     (or (table-ref (code-points c) ids #f)
         (let ((p (make-point '() '() '())))
           (table-set! (code-points c) ids p)
@@ -912,7 +941,7 @@
               ;; Something was decided that makes all we did since then worthless.
               (let loop ()
                 (if (and (pair? spec-versions) (>= (version-id (car spec-versions)) first))
-                    (begin (set-version-dead?! (car spec-versions) #t)
+                    (begin (forget-version! (car spec-versions))
                            (set! spec-versions (cdr spec-versions))
                            (loop))))
               (set! spec-state state) (set! spec-frozen frozen) (set! spec-frozen-before before)
@@ -920,18 +949,21 @@
               (again))
             code)))))
 
+(define (placed? v) (and (known-compound? v) (pair? (known-datum v)) (known-lines v)))     ; is it a piece of a program?
+(define (captured f) (map (lambda (x) (value-of x (clo-env f))) (code-frees (clo-code f))))
+
 (define (attempt-call f args ctx k escape)
-  (let* ((point (find-point f args))
+  (let* ((point (find-point f args ctx))
          (widened (widen-all (cons f args) (reverse (point-widen point)) ctx))
          (f (car widened)) (args (cdr widened))
-         (node (or (find (lambda (a) (and (known-compound? a) (pair? (known-datum a)) (known-lines a))) args) (ctx-node ctx)))
+         (node (or (find placed? args) (find placed? (captured f)) (ctx-node ctx)))
          (name (or (clo-name f) (code-name (clo-code f)) 'lambda)))
     (define (walk-call! ctx)
       (walk-start!)
       (walk! f ctx)
       (for-each (lambda (a) (walk! a ctx)) args))
     (define (run! v ctx k)
-      (set-point-versions! point (cons v (filter (lambda (v) (not (version-dead? v))) (point-versions point))))
+      (set-point-versions! point (cons v (point-versions point)))
       (let ((args (map renewed args))
             (ctx (make-ctx (ctx-shared ctx) (version-id v) (ctx-depth ctx) (cons v (ctx-stack ctx)) v node)))
         (set-version-args! v args)
@@ -948,8 +980,8 @@
       (define (procedure extra ctx)
         (or (find (lambda (v) (and (not (version-kont v)) (equal-extra? (version-extra v) extra))) same)
             (begin
-              (check-progress point f args ctx escape)
               (let ((v (new-version name #f tokens hash extra vars f args ctx point escape)))
+                (check-progress v ctx)
                 (set-version-home! v #f)
                 (run! v ctx #f)
                 v))))
@@ -987,8 +1019,8 @@
                (old (find (lambda (v) (and (eq? (version-kont v) k) (equal-extra? (version-extra v) extra))) same)))
           (if old (cons 'goto (cons old vars))
               (begin
-                (check-progress point f args ctx escape)
                 (let ((v (new-version name k tokens hash extra vars f args ctx point escape)))
+                  (check-progress v ctx)
                   (set-version-home! v (ctx-home (kont-ctx k)))
                   (set-kont-watched! k (cons v (kont-watched k)))
                   (run! v ctx k)
@@ -1003,40 +1035,49 @@
 ;; any: what differs is what changes in a loop. It can be something that has as many values
 ;; as the interpreted program has parts, or something that will never stop changing. The
 ;; latter must be forgotten: `widen' holds the places, as paths into the arguments.
-(define (check-progress point f args ctx escape)
-  (let* ((live (filter (lambda (v) (not (version-dead? v))) (point-versions point)))
-         (active (filter (lambda (v) (and (eq? (version-point v) point) (not (version-dead? v)))) (ctx-stack ctx)))
-         (related (filter (lambda (e) (cdr e)) (map (lambda (v) (cons v (differences v f args))) active))))
-    (define (widen! paths)
-      (let ((new (filter (lambda (p) (not (member p (point-widen point)))) (map (lambda (p) (shorten p point)) paths))))
-        (if (pair? new)
-            (begin
-              (spec-note! 'forget (or (clo-name f) (code-name (clo-code f))) (map path-name (delete-duplicates new))
-                          (and (ctx-node ctx) (known-position (ctx-node ctx))))
-              (set-point-widen! point (append (delete-duplicates new) (point-widen point)))
-              ((if (pair? related) (version-escape (car (last related))) escape) 'again)))))
-    (define (path-name p)
-      (cond ((null? p) '?) ((var? (last p)) (var-name (last p)))
-            ((> (car p) 0) (var-name (list-ref (code-params (clo-code f)) (- (car p) 1)))) (else 'procedure)))
-    (if (pair? related)
-        (let* ((v (car (car related))) (d (cdr (car related)))
-               (behind-test? (> (ctx-depth ctx) (version-depth v)))
-               (many? (and (> (length live) spec-variety-limit) (> spec-emitted (version-emitted v)))))
-          (widen! (map cdr (filter (lambda (d)
-                                     (case (car d)
-                                       ((number) (or behind-test? many?))
-                                       ((lost found) #t)
-                                       (else #f)))
-                                   d)))))
-    ;; Too many different ones?
-    (if (> (length live) spec-variety-limit)
-        (let* ((recent (map (lambda (v) (or (differences v f args) '((code)))) (list-head live spec-variety-limit)))
-               (other (filter (lambda (d) (any (lambda (d) (not (eq? (car d) 'index))) d)) recent)))
-          (if (or (= (length other) spec-variety-limit) (> (length live) spec-version-limit))
-              (widen! (delete-duplicates
-                       (append-map (lambda (d) (map cdr (filter (lambda (d) (and (pair? (cdr d)) (or (not (eq? (car d) 'index)) (> (length live) spec-version-limit)))) d)))
-                                   (list-head recent 2)))))))
-    (if (> (length live) (* 2 spec-version-limit)) (spec-give-up))))
+(define (check-progress v ctx)
+  (define point (version-point v))
+  (define f (version-clo v))
+  (define args (version-args v))
+  (define (compare u) (differences u f args))
+  ;; The next version at this point that has the same code in the same places.
+  (define (related u n)
+    (cond ((or (not u) (= n 0)) #f) ((compare u) u) (else (related (version-previous u) (- n 1)))))
+  (define (outermost u)
+    (let loop ((best u) (u u)) (if (not u) best (loop (if (compare u) u best) (version-previous u)))))
+  (define (widen! previous paths)
+    (let ((new (delete-duplicates
+                (filter (lambda (p) (not (member p (point-widen point)))) (map (lambda (p) (shorten p point)) paths)))))
+      (if (pair? new)
+          (begin
+            (spec-note! 'forget (version-name v) (map path-name new)
+                        (and (ctx-node ctx) (known-position (ctx-node ctx))))
+            (set-point-widen! point (append new (point-widen point)))
+            ((version-escape (outermost previous)) 'again)))))
+  (define (path-name p)
+    (cond ((var? (last p)) (var-name (last p)))
+          ((> (car p) 0) (var-name (list-ref (code-params (clo-code f)) (- (car p) 1))))
+          (else 'procedure)))
+  (set! spec-version-count (+ spec-version-count 1))
+  (let* ((enclosing (if (null? (point-versions point)) #f (find (lambda (u) (eq? (version-point u) point)) (ctx-stack ctx))))
+         (previous (related enclosing 16)))
+    (set-version-previous! v enclosing)
+    (if enclosing (set-version-nesting! v (+ (version-nesting enclosing) 1)))
+    (if (> spec-version-count spec-versions-limit) (spec-give-up "too many versions" (cons v (ctx-stack ctx)) ctx))
+    (if previous
+        (let ((d (compare previous)))
+          (define (differs? kinds) (any (lambda (d) (memq (car d) kinds)) d))
+          (define (widen-kinds! kinds) (widen! previous (map cdr (filter (lambda (d) (memq (car d) kinds)) d))))
+          (set-version-rounds! v (+ (version-rounds previous) (if (differs? '(number)) 1 0)))
+          (set-version-variety! v (+ (version-variety previous)
+                                     (if (and (differs? '(number symbol shape lost found))
+                                              (> (version-emitted v) (version-emitted previous)))
+                                         1 0)))
+          (let ((many? (> (version-variety v) spec-variety-limit)))
+            (if (or many? (> (version-rounds v) spec-round-limit) (> (ctx-depth ctx) (version-depth previous)))
+                (widen-kinds! '(number)))
+            (widen-kinds! '(lost found))
+            (if (or many? (> (version-nesting v) spec-version-limit)) (widen-kinds! '(shape symbol))))))))
 
 ;; Paths can get longer and longer: then forget the whole argument.
 (define (shorten p point)
@@ -1124,14 +1165,38 @@
     (or result (let ((new (copy-clo f))) (set-clo-env! new copies) new))))
 (define (copy-clo f) (make-clo (clo-code f) (clo-env f) (spec-id!) (clo-global f) (clo-name f) 0))
 
-(define (spec-give-up)
-  (let* ((names (map version-name spec-versions))
-         (counted (map (lambda (n) (cons n (length (filter (lambda (m) (eq? m n)) names)))) (delete-duplicates names)))
-         (most (sort counted (lambda (a b) (> (cdr a) (cdr b))))))
-    (error (string-append "specialized: this does not seem to end. Versions made so far:"
-                          (string-append* (map (lambda (c) (string-append " " (symbol->string (car c)) " " (number->string (cdr c)) ";"))
-                                               (list-head most (min 5 (length most)))))
-                          " something known keeps changing; use as-unknown to forget it"))))
+;; Who is to blame? Of the calls we are in, the one that is most often inside of itself.
+(define (spec-give-up reason stack ctx)
+  (let* ((v (fold-left (lambda (best v) (if (> (version-nesting v) (if best (version-nesting best) 0)) v best)) #f stack))
+         (previous (and v (version-previous v)))
+         (code (and v (clo-code (version-clo v))))
+         (node (or (and v (version-node v)) (ctx-node ctx))))
+    (define (show x)
+      (cond ((known? x) (%brief (known-datum x) 40)) ((clo? x) "a procedure") ((obj? x) (string-append "a " (symbol->string (obj-kind x)) " made here"))
+            (else "not known")))
+    (define (changing)                   ; "n: 5, 6; ..." for the parameters that differ
+      (string-join
+       (let loop ((params (code-params code)) (new (version-args v)) (old (version-args previous)))
+         (cond ((or (null? params) (null? new) (null? old)) '())
+               ((or (eq? (car new) (car old))
+                    (and (var? (car new)) (var? (car old)))
+                    (and (known? (car new)) (known? (car old)) (eqv? (known-datum (car new)) (known-datum (car old)))))
+                (loop (cdr params) (cdr new) (cdr old)))
+               (else (cons (string-append (symbol->string (var-name (car params))) " (" (show (car old)) ", then " (show (car new)) ")")
+                           (loop (cdr params) (cdr new) (cdr old))))))
+       ", "))
+    (error (string-append
+            "specialized: gave up: " reason "."
+            (if previous
+                (let ((changes (changing)))
+                  (string-append " A call of " (symbol->string (version-name v))
+                                 (if (code-position code) (string-append " (" (code-position code) ")") "")
+                                 " is inside of " (number->string (version-nesting v)) " others, each with different arguments"
+                                 (if (and node (known-position node)) (string-append ", at " (known-position node)) "")
+                                 (if (string=? changes "") "; what differs is in the variables it has captured"
+                                     (string-append "; what keeps changing: " changes))
+                                 ". If it need not be known at compile time, forget it with as-unknown"))
+                "")))))
 
 ;; ---- Putting the versions together --------------------------------------------------------------------------------------
 
@@ -1202,10 +1267,11 @@
       (for-each (lambda (u) (set-unit-variable! u (list 'global (global-version-name (unit-name u))))) shared)
       (set! build-units units)
       (let* ((main (build root)) (bodies (map build shared)))
+        (drop-unused-parameters! units (cons main bodies))
         (cons (finish main)
               (map (lambda (u body)
                      (list 'define (cadr (unit-variable u))
-                           (list 'lambda (unit-name u) (unit-params u) #f (finish body) (unit-source u))))
+                           (finish (list 'lambda (unit-name u) u #f body (unit-source u)))))
                    shared bodies))))))
 
 (define (version-source v)
@@ -1330,7 +1396,7 @@
     (let loop ((x x))                    ; mark the variables bound inside
       (if (pair? x)
           (case (car x)
-            ((let) (set-var-info! (caaadr x) mark) (loop (cadr (caadr x))) (loop (caddr x)))
+            ((let) (set-var-info! (car (caadr x)) mark) (loop (cadr (caadr x))) (loop (caddr x)))
             ((if) (loop (caddr x)) (loop (cadddr x)))
             ((letrec) (for-each (lambda (b) (let ((l (cadr b)))
                                               (if (unit? (caddr l)) (for-each (lambda (p) (set-var-info! p mark)) (unit-params (caddr l))))
@@ -1346,6 +1412,38 @@
                      (not (and (var? v) (eqv? (var-info v) mark))))
                 (begin (set-var-value! p v) (set-unit-dropped! u (cons p (unit-dropped u)))))
             (loop (cdr params) (+ i 1)))))))
+
+;; What nobody looks at need not be passed: say, what a stack machine leaves above the top
+;; of its stack. A parameter is used if it occurs elsewhere than as an argument of a unit, or
+;; as one for a used parameter.
+(define (drop-unused-parameters! units texts)
+  ;; Until a parameter is known to be used, its var-type lists what is passed for it.
+  (define (use! a)
+    (let ((v (resolved a)))
+      (if (and (var? v) (not (eq? (var-info v) 'used)))
+          (let ((passed (or (var-type v) '())))
+            (set-var-info! v 'used) (set-var-type! v #f)
+            (for-each use! passed)))))
+  (define (walk x)
+    (if (not (pair? x)) (use! x)
+        (case (car x)
+          ((goto)
+           (for-each (lambda (p a) (if (eq? (var-info p) 'used) (use! a) (set-var-type! p (cons a (or (var-type p) '())))))
+                     (unit-params (cadr x)) (cddr x)))
+          ((let letrec) (for-each (lambda (b) (walk (cadr b))) (cadr x)) (walk (caddr x)))
+          ((lambda) (walk (list-ref x 4)))
+          ((quote global) #f)
+          ((set-global!) (walk (caddr x)))
+          ((prim) (for-each use! (cddr x)))
+          (else (for-each walk (cdr x))))))      ; if call
+  (for-each walk texts)
+  (for-each (lambda (u)
+              (for-each (lambda (p)
+                          (set-var-type! p #f)
+                          (if (not (or (eq? (var-info p) 'used) (memq p (unit-dropped u)))) (set-unit-dropped! u (cons p (unit-dropped u)))))
+                        (unit-params u)))
+            (filter (lambda (u) (not (unit-lambda? u))) units)))
+(define (unit-lambda? u) (null? (unit-callers u)))         ; or the main program
 
 ;; Core language again.
 (define (finish x)
@@ -1373,7 +1471,7 @@
   (let* ((x (prepare e #f)) (free (free-variables x '())))
     (define (attempt restart)
       (set! spec-restart restart)
-      (for-each (lambda (v) (set-version-dead?! v #t)) spec-versions)
+      (for-each forget-version! spec-versions)
       (set! spec-versions '())
       (for-each (lambda (g) (table-delete! global-symbols g) (table-set! global-symbols g (list 'global g))) changing-globals)
       (set! spec-state '()) (set! spec-frozen '()) (set! spec-frozen-before 0)
@@ -1384,7 +1482,7 @@
                 (if (> (var-sets v) 0)
                     (error "specialized: this variable is changed, use a copy:" (var-name v))))
               free)
-    (set! spec-steps 0)
+    (set! spec-steps 0) (set! spec-emitted-before spec-emitted) (set! spec-version-count 0)
     (let again ((n 0))
       (let ((code (call/cc attempt)))
         (if (eq? code 'restart) (again (+ n 1))
