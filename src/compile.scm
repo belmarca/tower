@@ -160,13 +160,15 @@
     (if (and (pair? x) (eq? (car x) 'set-global!)) (table-set! values (resolve (cadr x)) #f))
     (for-each-core assignments! x))
   (define (warn-at use . l)
+    (set! warnings? #t)
     (write-string (string-append (place (vector-ref use 2) (vector-ref use 3) (vector-ref use 4)) ": warning: "
                                  (string-append* l) "\n") stderr))
   (define (check-definition i)           ; is it the second one of this name?
     (let ((where (match (caddr i) (('lambda _ _ _ _ (position . _)) position) (_ #f))) (before (table-ref values (cadr i) #f)))
-      (if before
-          (write-string (string-append (if where (string-append where ": ") "") "warning: " (symbol->string (cadr i)) " is defined twice"
-                                       (if (string? before) (string-append ", before at " before) "") "\n") stderr))
+      (when before
+        (set! warnings? #t)
+        (write-string (string-append (if where (string-append where ": ") "") "warning: " (symbol->string (cadr i)) " is defined twice"
+                                     (if (string? before) (string-append ", before at " before) "") "\n") stderr))
       (table-set! values (cadr i) (or where #t))))
   (define (check use)
     (let* ((written (vector-ref use 0)) (nargs (vector-ref use 1)) (name (resolve written)) (text (symbol->string written)))

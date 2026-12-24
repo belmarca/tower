@@ -71,12 +71,19 @@
 
 ;; Positions in a module do not depend on where the module is.
 (define (path-in-module path)
-  (if (and this-unit (string-prefix? this-directory path))
-      (substring path (string-length this-directory) (string-length path))
-      path))
+  (if this-unit (relative-path this-directory path) path))
+;; The inverse of `path-from': both are relative to the same directory, or absolute.
+(define (relative-path directory path)
+  (let loop ((from (string-split directory #\/)) (to (string-split path #\/)))     ; from ends with ""
+    (cond ((and (pair? (cdr from)) (pair? (cdr to)) (string=? (car from) (car to))) (loop (cdr from) (cdr to)))
+          ((or (member ".." from) (not (eq? (string-prefix? "/" directory) (string-prefix? "/" path)))) path)
+          (else (string-append (string-append* (map (lambda (d) "../") (cdr from))) (string-join to "/"))))))
 
+(define main-directory #f)               ; if the sources of the main program are wanted too: see `cached-program'
 (define (note-source! path)
-  (if this-unit (set! sources (cons (cons (path-in-module path) (content-hash (read-file path))) sources))))
+  (define (note! name) (set! sources (cons (cons name (content-hash (read-file path))) sources)))
+  (cond (this-unit (note! (path-in-module path)))
+        (main-directory (note! (relative-path main-directory path)))))
 
 ;; FNV-1a, with 61 bits.
 (define (content-hash s)

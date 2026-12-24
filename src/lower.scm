@@ -484,7 +484,9 @@
 (define bound-globals (make-table))
 
 (define (warn-arguments name) (if (not (warned? name)) (warn "wrong number of arguments in call to" name)))
+(define warnings? #f)                    ; have there been any?
 (define (warn message what)
+  (set! warnings? #t)
   (write-string "warning: " stderr) (write-string message stderr)
   (write-string " " stderr) (write what stderr) (newline stderr))
 
