@@ -33,7 +33,11 @@ global variables not defined here are found by name.
 The contract for primitives, in particular what each does with wrong arguments (call
 `%trap`), is in [LANGUAGE.md](LANGUAGE.md). The tests in `tests/lib` check it.
 
-**3. A driver**: `bin/tower` knows how to turn the output into something that runs; `src/run.scm`
+**3. Low-level procedures** ([LOWLEVEL.md](LOWLEVEL.md)), some thirty operations on words and memory. The C target
+needs 150 lines for them. A target without words in memory leaves them out and provides `string=?`, `string-hash` and
+`string-copy!` itself, as the seed does, in place of `lib/low.scm`.
+
+**4. A driver**: `bin/tower` knows how to turn the output into something that runs; `src/run.scm`
 does it for modules. The interfaces of modules contain nothing about the target.
 
 ## What to think about first

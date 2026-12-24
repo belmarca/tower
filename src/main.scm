@@ -21,6 +21,7 @@
 (include "optimize.scm")
 (include "lower.scm")
 (include "improve.scm")
+(include "low.scm")
 (include "ir-check.scm")
 (include "live.scm")
 (include "image.scm")
