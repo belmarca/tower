@@ -39,6 +39,7 @@
 ;; What to do with a value. fn: symbolic value -> code; #f: return it.
 (define-record kont fn roots next ctx
   home          ; the version whose code we were making: whose variables fn can use
+  born          ; ... which are not newer than this, the number of a variable
   state id frozen shared? tiny? versions
   watched)      ; versions that go on with it: when it is used, we know what they cost
 
@@ -545,8 +546,8 @@
 ;; roots: the environments and values that fn uses, so that we can tell which objects
 ;; are still of interest.
 (define (new-kont fn roots next ctx)
-  (make-kont fn roots next ctx spec-home spec-state (spec-id!) spec-frozen #f #f '() '()))
-(define (return-kont ctx) (make-kont #f '() #f ctx spec-home '() 0 '() #f #f '() '()))
+  (make-kont fn roots next ctx spec-home var-counter spec-state (spec-id!) spec-frozen #f #f '() '()))
+(define (return-kont ctx) (make-kont #f '() #f ctx spec-home 0 '() 0 '() #f #f '() '()))
 (define (return? k) (not (kont-fn k)))
 
 ;; The code to do with v what k says.
@@ -578,11 +579,44 @@
             (else
              (let ((new (new-version 'join k tokens hash '() vars #f (list v) (kont-ctx k) #f #f)))
                (set-kont-versions! k (cons new (kont-versions k)))
-               (let ((v (renewed v)))
-                 (set-version-body! new
-                   (spec-block (lambda () (set! spec-cache '()) (set! spec-home new) ((kont-fn k) v)))))
+               (set-version-body! new
+                 (spec-block (lambda ()
+                               (set! spec-cache '()) (set! spec-home new)
+                               ((kont-fn k) (car (own-variables! new (list (renewed v)) k))))))
                (cons 'goto (cons new vars)))))))
   (find-or-make v #f))
+
+;; Inside of version v, its parameters can have other values than the variables that were
+;; passed for them the first time. But k may mean just those: then the parameter must be another
+;; variable. Returns the values with such variables replaced.
+(define (own-variables! v values k)
+  (let ((new (map (lambda (x) (if (<= (var-id x) (kont-born k)) (cons x (copy-var x)) #f)) (version-params v))))
+    (if (not (any (lambda (p) p) new)) values
+        (let ((renamed (filter (lambda (p) p) new)) (done '()))
+          (define (replace x)
+            (cond ((var? x) (let ((p (assq x renamed))) (if p (cdr p) x)))
+                  ((clo? x)
+                   (cond ((or (clo-global x) (null? (code-frees (clo-code x)))) x)
+                         ((assq x done) => cdr)
+                         (else
+                          (let ((f (make-clo (clo-code x) '() (clo-id x) #f (clo-name x) 0)))
+                            (set! done (cons (cons x f) done))
+                            (set-clo-env! f (map (lambda (y) (cons y (replace (value-of y (clo-env x))))) (code-frees (clo-code x))))
+                            f))))
+                  ((obj? x)
+                   (if (not (assq x done))
+                       (begin
+                         (set! done (cons (cons x x) done))
+                         (let* ((c (contents x)) (d (if (var? c) (replace c) (map replace c))))
+                           (if (not (if (var? c) (eq? c d) (every (lambda (x) x) (map eq? c d))))
+                               (set-contents! x d)))))
+                   x)
+                  (else x)))
+          (set-version-params! v (map (lambda (x p) (if p (cdr p) x)) (version-params v) new))
+          (let ((values (map replace values)))
+            ;; Objects that have changed are parameters as well, even if no value contains them.
+            (for-each replace (changed-objects k))
+            values)))))
 
 ;; Too many different numbers and symbols arrive here: do not look at them.
 (define (generalize v k)
@@ -997,7 +1031,8 @@
         (set-version-body! v
           (spec-block (lambda ()
                         (set! spec-cache '()) (set! spec-home v)
-                        (pe (code-body (clo-code f)) (bind-parameters f args ctx) ctx (or k (return-kont ctx)))))))
+                        (let ((own (if k (own-variables! v (cons f args) k) (cons f args))))
+                          (pe (code-body (clo-code f)) (bind-parameters (car own) (cdr own) ctx) ctx (or k (return-kont ctx))))))))
       (if (not (version-cost v)) (set-version-cost! v (- spec-emitted (version-emitted v)))))
     (walk-call! #f)
     (let* ((tokens walk-tokens) (hash walk-hash) (vars walk-variables) (touched? walk-touched?)
@@ -1065,18 +1100,14 @@
   (define f (version-clo v))
   (define args (version-args v))
   (define (compare u) (differences u f args))
-  ;; The next version at this point that has the same code in the same places.
-  (define (related u n)
-    (cond ((or (not u) (= n 0)) #f) ((compare u) u) (else (related (version-previous u) (- n 1)))))
-  (define (outermost u)
-    (let loop ((best u) (u u)) (if (not u) best (loop (if (compare u) u best) (version-previous u)))))
+  (define (outermost u) (if (version-previous u) (outermost (version-previous u)) u))
   (define (widen! previous paths)
     (let ((new (delete-duplicates
                 (filter (lambda (p) (not (member p (point-widen point)))) (map (lambda (p) (shorten p point)) paths)))))
       (if (pair? new)
           (begin
             (debug "widen" (version-name v) (and (ctx-node ctx) (known-position (ctx-node ctx)))
-                   (map (lambda (d) (cons (car d) (map (lambda (x) (if (var? x) (var-name x) x)) (cdr d)))) (or (compare previous) '()))
+                   (map (lambda (d) (cons (car d) (map (lambda (x) (if (var? x) (var-name x) x)) (cdr d)))) (compare previous))
                    (map (lambda (a) (outline a 6)) (version-args previous)) "=>" (map (lambda (a) (outline a 6)) args)
                    "new" (length new) "in" (map version-name (list-head (ctx-stack ctx) (min 12 (length (ctx-stack ctx))))))
             (spec-note! 'forget (version-name v) (map path-name new)
@@ -1088,10 +1119,9 @@
           ((> (car p) 0) (var-name (list-ref (code-params (clo-code f)) (- (car p) 1))))
           (else 'procedure)))
   (set! spec-version-count (+ spec-version-count 1))
-  (let* ((enclosing (if (null? (point-versions point)) #f (find (lambda (u) (eq? (version-point u) point)) (ctx-stack ctx))))
-         (previous (related enclosing 16)))
-    (set-version-previous! v enclosing)
-    (if enclosing (set-version-nesting! v (+ (version-nesting enclosing) 1)))
+  (let ((previous (if (null? (point-versions point)) #f (find (lambda (u) (eq? (version-point u) point)) (ctx-stack ctx)))))
+    (set-version-previous! v previous)
+    (if previous (set-version-nesting! v (+ (version-nesting previous) 1)))
     (if (> spec-version-count spec-versions-limit) (spec-give-up "too many versions" (cons v (ctx-stack ctx)) ctx))
     (if previous
         (let ((d (compare previous)))
@@ -1099,27 +1129,27 @@
           (define (widen-kinds! kinds) (widen! previous (map cdr (filter (lambda (d) (memq (car d) kinds)) d))))
           (set-version-rounds! v (+ (version-rounds previous) (if (differs? '(number)) 1 0)))
           (set-version-variety! v (+ (version-variety previous)
-                                     (if (and (differs? '(number symbol shape lost found))
+                                     (if (and (differs? '(number symbol shape code lost found))
                                               (> (version-emitted v) (version-emitted previous)))
                                          1 0)))
           (let ((many? (> (version-variety v) spec-variety-limit)))
             (if (or many? (> (version-rounds v) spec-round-limit) (> (ctx-depth ctx) (version-depth previous)))
                 (widen-kinds! '(number)))
             (widen-kinds! '(lost found))
-            (if (or many? (> (version-nesting v) spec-version-limit)) (widen-kinds! '(shape symbol))))))))
+            (if (or many? (> (version-nesting v) spec-version-limit)) (widen-kinds! '(shape symbol code))))))))
 
 ;; Paths can get longer and longer: then forget the whole argument.
 (define (shorten p point)
   (let ((same (filter (lambda (q) (eqv? (car q) (car p))) (point-widen point))))
     (if (and (> (length same) 12) (> (car p) 0)) (list (car p)) p)))
 
-;; What distinguishes version v from a call of f with args: ((kind . path) ...), or #f if
-;; they do not even have the same code in the same places. Kinds:
+;; What distinguishes version v from a call of f with args: ((kind . path) ...). Kinds:
 ;;   index    different numbers, used to look into known data       number   other numbers
 ;;   symbol   different symbols, characters...                      shape    different objects
+;;   code     different procedures, or constants from different places in the program
 ;;   lost     what was known then is not known now                  found    the other way around, a number
 (define (differences v f args)
-  (let ((then (version-state v)) (found '()) (unrelated? #f))
+  (let ((then (version-state v)) (found '()))
     (define (contents-then o) (let ((e (assq o then))) (if e (cdr e) (obj-fields o))))
     (define (add! kind path) (set! found (cons (cons kind (reverse path)) found)))
     (define (real c) (if (and (obj? c) (not (eq? (obj-kind c) 'variable))) (let ((x (contents c))) (if (var? x) x c)) c))
@@ -1130,15 +1160,15 @@
               ((var? a) (if (known-scalar? b) (add! 'found path) (add! 'shape path)))
               ((var? b) (add! 'lost path))
               ((and (known? a) (known? b))
-               (cond ((and (known-id a) (known-id b)) (if (not (eq? a b)) (set! unrelated? #t)))
+               (cond ((and (known-id a) (known-id b)) (if (not (eq? a b)) (add! 'code path)))
                      ((or (known-id a) (known-id b)) (add! 'shape path))
                      ((eqv? (known-datum a) (known-datum b)) #f)
                      ((and (number? (known-datum a)) (number? (known-datum b)))
                       (add! (if (known-used? a) 'index 'number) path))
                      (else (add! 'symbol path))))
               ((and (clo? a) (clo? b))
-               (cond ((or (clo-global a) (clo-global b)) (if (not (eq? (clo-global a) (clo-global b))) (set! unrelated? #t)))
-                     ((not (eq? (clo-code a) (clo-code b))) (set! unrelated? #t))
+               (cond ((or (clo-global a) (clo-global b)) (if (not (eq? (clo-global a) (clo-global b))) (add! 'code path)))
+                     ((not (eq? (clo-code a) (clo-code b))) (add! 'code path))
                      ((> (clo-mark a) walk-serial) #f)
                      (else
                       (set-clo-mark! a (walk-mark!))
@@ -1158,7 +1188,7 @@
     (walk-start!)
     (let loop ((a (cons (version-clo v) (version-args v))) (b (cons f args)) (i 0))
       (if (pair? a) (begin (compare (car a) (car b) (list i)) (loop (cdr a) (cdr b) (+ i 1)))))
-    (if unrelated? #f found)))
+    found))
 
 ;; values with what is at the end of each path forgotten
 (define (widen-all values paths ctx)
