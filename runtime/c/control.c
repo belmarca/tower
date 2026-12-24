@@ -261,7 +261,6 @@ SEGMENT(rt_underflow)
     size_t from = UNFIX(SAVED(2)), end = IMAGE_WORDS(k), to = from + 1;
     /* Whole frames only: a frame ends where the next return address is. */
     while (to < end && (to - from < 32 || TAG_OF(image[to]) != TAG_CODE)) to++;
-    while (to < end && TAG_OF(image[to]) != TAG_CODE) to++;
     /* Those who are returned to next rely on this test: see UNTESTED_RETURN. */
     POLL_RETURN(to - from);
     POP_FRAME(2);

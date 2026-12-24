@@ -12,6 +12,19 @@
 ;;;
 ;;; This file has a name of its own so that backtraces can leave out its frames.
 
+;; A thread that is busy with an output port shall finish that first. Its pending field
+;; is then a list: %busy, or what to call afterwards, the last first, and %busy.
+(define %busy '(busy))
+(define (%not-busy! t)
+  (let ((l (thread-pending t)))
+    (if (%record-cas! t %thread:pending l #f)
+        (let loop ((l l)) (if (not (eq? l %busy)) (begin (loop (cdr l)) ((car l)))))
+        (%not-busy! t))))
+;; Is t busy? Then it will call f.
+(define (%when-not-busy! t f)
+  (let ((l (thread-pending t)))
+    (and (pair? l) (or (%record-cas! t %thread:pending l (cons f l)) (%when-not-busy! t f)))))
+
 ;; Make thread t call (f) soon, on top of whatever it is doing, even if it is
 ;; waiting. If f returns, t goes on, or waits, as before; if f leaves by an error or a
 ;; continuation, that is what t does. Returns #f if t has ended.
@@ -24,7 +37,8 @@
       (if done? (begin (%poke t) (%wake-early! t)))
       (%let-go!)
       done?))
-  (cond ((eq? t (%thread)) (f) #t)
+  (cond ((%when-not-busy! t f) #t)
+        ((eq? t (%thread)) (f) #t)
         ((ask) #t)
         ((eq? (thread-waiting t) #t) #f)
         ((%thread) (%spin) (thread-interrupt! t f))     ; it has not started, or another one comes first
@@ -80,9 +94,11 @@
 
 ;; Called by a processor when all threads wait for each other: that is an error of the
 ;; main thread, where it is waiting. If its handler returns, it goes on waiting.
-;; Returns #f if we cannot interrupt it.
+;; Returns #f if we cannot interrupt it: then the program ends. If it were busy, it would never
+;; look at our request, and we would come back here for ever; but see `%claim'.
 (define (%report-deadlock)
   (and %main-thread
+       (not (pair? (thread-pending %main-thread)))
        (thread-interrupt! %main-thread
          (lambda ()
            (for-each (lambda (t) (if (not (eq? t %main-thread)) (%show-thread t stderr))) (named-threads))

@@ -417,12 +417,15 @@ static inline word string_hash(word s) { return hash_bytes(STRING_BYTES(s), STRI
 #define FIX_OP(x, a, b, OVERFLOWS, fail) \
     do { word r_; if (UNLIKELY(OVERFLOWS(a, b, &r_))) fail; x = r_; } while (0)
 
+/* The only quotient of fixnums that is not one. */
+#define QUOTIENT_OVERFLOWS(a, b)  ((a) == FIX(FIX_MIN) && (b) == FIX(-1))
+
 /* Fixnums divide exactly or give a flonum. */
 #define DIV(x, a, b, ...)                                                 \
     do {                                                                  \
         word a_ = (a), b_ = (b), r_;                                      \
         if (BOTH_FIXNUMS(a_, b_)) {                                       \
-            if (b_ == 0 || (a_ == FIX(FIX_MIN) && b_ == FIX(-1))) __VA_ARGS__; \
+            if (b_ == 0 || QUOTIENT_OVERFLOWS(a_, b_)) __VA_ARGS__;           \
             if ((sword)a_ % (sword)b_ == 0) r_ = FIX((sword)a_ / (sword)b_); \
             else r_ = FLO((double)UNFIX(a_) / (double)UNFIX(b_));         \
         } else {                                                          \
@@ -446,7 +449,7 @@ static inline word string_hash(word s) { return hash_bytes(STRING_BYTES(s), STRI
     } while (0)
 
 /* What to blame when fixnum arithmetic fails: the size of the result? */
-#define BLAME(op, overflow, a, b)  (BOTH_FIXNUMS(a, b) && (op) != (overflow) ? (overflow) : (op))
+#define BLAME(op, overflow, a, b)  (BOTH_FIXNUMS(a, b) ? (overflow) : (op))
 
 
 /* ---- Checked operations ---------------------------------------------------------------- */

@@ -287,8 +287,9 @@ class Generator:
             (3, lambda: self.letrec(T, env, size)), (4, lambda: self.loop(T, env, size)),
             (1.2, escape), (1.5, case), (2, lambda: self.match(T, env, size)), (1, try_), (.5, handler),
             (.6, again), (.4, parameter), (.5, when_not_false), (.8, lambda: self.unpack(T, env, size)),
-            (3.5, lambda: self.scan(T, env, size)), (1.2, lambda: self.guarded_loop(T, env, size)),
-            (.6, lambda: self.resumed_loop(T, env, size)))
+            (1.5, lambda: self.closure_group(T, env, size)), (1, lambda: self.assigned_procedure(T, env, size)), (3.5, lambda: self.scan(T, env, size)), (1.2, lambda: self.guarded_loop(T, env, size)),
+            (.6, lambda: self.resumed_loop(T, env, size)), (1.5, lambda: self.partial_facts(T, env, size)),
+            (.8, lambda: self.assigned_parameters(T, env, size)))
 
     def hide(self, env, *names):
         """env where the names are bound to something that is not for use."""
@@ -387,6 +388,75 @@ class Generator:
         _, _, bindings, inner = self.recursive_group(env, a, n, lambda f, formals, body: [f, ['lambda', formals] + body])
         return ['letrec', bindings] + [self.expr(type, inner, b)]
 
+    def assigned_procedure(self, type, env, size):
+        """A local procedure that gets another value, before or after the only call."""
+        self.counter += 1
+        f = f'changing{self.counter}'
+        t = self.fun_type()
+        t = (t[0], t[1], t[2], type)
+        a, b, c = self.split(size, 3)
+        inner = self.hide(env, f)
+        change = ['set!', f, self.procedure(t, inner, a, force_lambda=True)]
+        if self.chance(.4):
+            change = ['if', self.test(inner, 2), change]
+        call = self.call(f, t, inner, c)
+        body = self.pick([[change, call], [['let', [['r', call]], change, 'r']], [change, ['note!', call], call]])
+        return [self.pick(['let', 'let', 'letrec']), [[f, self.procedure(t, inner, b, force_lambda=True)]]] + body
+
+    def assigned_parameters(self, type, env, size):
+        """Recursion whose parameters are assigned, before and after the inner calls."""
+        self.counter += 1
+        k = self.counter
+        name, n, x, y = f'again{k}', f'n{k}', f'x{k}', f'y{k}'
+        inner = {x: 'int', y: 'num'}
+        number = lambda: self.pick([x, x, y, n, '1', '3', '.5'])
+        change = lambda: self.pick([
+            ['set!', x, ['small', ['+', x, number()]]], ['set!', y, ['small', ['-', y, number()]]], ['set!', x, y],
+            ['if', self.test(inner, 1), ['set!', y, ['small', ['*', y, '2']]]], ['note!', self.pick([x, y])]])
+        call = [self.weighted((3, lambda: name), (1, lambda: ['opaque', name])), ['-', n, '1']] + [self.pick([x, y, ['small', ['+', x, '1']]]) for _ in range(2)]
+        after = self.pick([['list', x, y, 'r'], ['begin', change(), ['cons', self.pick([x, y]), 'r']], ['cons', ['get'], 'r'],
+                           ['begin', ['set-later', '7'], ['cons', self.pick([x, y]), 'r']]])
+        body = ['let', [['get', ['lambda', [], self.pick([x, y])]], ['set-later', ['lambda', ['z'], ['set!', self.pick([x, y]), 'z']]]],
+                ['let', [['r', call]], after]]
+        body = ['begin', ['tick']] + [change() for _ in range(self.pick([0, 1, 2]))] + [body]
+        r = f'r{k}'
+        use = ['let', name, [[n, self.pick(['2', '4', '40'])], [x, self.simple('int', env)], [y, self.pick(INTS + FLONUMS)]],
+               ['if', ['=', n, '0'], ['list', x, y], body]]
+        return ['let', [[r, use]], ['note!', r], self.expr(type, self.mark(env, r, 'any'), size // 2)]
+
+    def closure_group(self, type, env, size):
+        """Procedures of one letrec that know each other as values, not only to call: closures
+        that contain each other, and the variables around them."""
+        self.counter += 1
+        n = self.counter
+        names = [f'member{n}.{k}' for k in range(self.pick([1, 2, 2, 3]))]
+        a, b = self.split(size, 2)
+        t = self.pick(DATA)
+        shared = f'shared{n}'
+        around = self.mark(self.hide(env, *names), shared, 'int', True)
+        members = []
+        for name in names:
+            inner = self.mark(self.hide(around, 'n'), 'x', t)
+            other = lambda: self.pick(names)
+            through = self.pick([
+                ['opaque', other()], ['if', self.test(inner, 2), other(), other()],
+                ['vector-ref', ['vector'] + names, ['remainder', 'n', str(len(names))]], ['car', ['list', other(), other()]], other()])
+            again = [through, ['-', 'n', '1'], self.expr(t, inner, 3)]
+            if self.chance(.2):
+                again = ['apply', other(), ['list', ['-', 'n', '1'], 'x']]
+            if self.chance(.4):
+                again = ['begin', ['set!', shared, ['+', shared, 'n']], again]
+            if self.chance(.3):
+                again = ['let', [['r', again]], ['list', shared, 'r', self.simple('any', self.hide(inner, 'r'))]]
+            members.append([name, ['lambda', ['n', 'x'],
+                                   ['if', ['<', 'n', '1'], self.expr('any', inner, max(2, a // len(names))), ['begin', ['tick'], again]]]])
+        r = f'r{n}'
+        use = self.pick([['map', ['lambda', ['p'], ['p', '3', self.simple(t, env)]], ['list'] + names],
+                         [self.pick(names), '4', self.expr(t, around, 2)],
+                         ['let', [['v', ['vector'] + names]], [['vector-ref', 'v', '0'], '2', self.simple(t, self.hide(env, 'v'))]]])
+        return ['let', [[shared, '1']],
+                ['let', [[r, ['letrec', members, use]]], ['note!', r], self.expr(type, self.mark(around, r, 'any'), b)]]
+
     def define_inside(self, type, env, size):
         a, b = self.split(size, 2)
         definitions, inner = [], env
@@ -482,7 +552,7 @@ class Generator:
                 (.4, lambda: ['flsqrt', e('flo')]),
                 unknown and (2, lambda: (lambda v: ['if', ['flonum?', v], v, e('flo')])(self.pick(unknown))))
         if type == 'num':
-            return self.weighted((3, lambda: [self.pick('+-*'), e('num'), e('num')]), (1, choose), (1, lambda: e('int')), (1, lambda: e('flo')))
+            return self.weighted((3, lambda: [self.pick('+-*'), e('num'), e('num')]), (1, choose), (.7, lambda: ['/', e('int'), e('int')]), (1, lambda: e('int')), (1, lambda: e('flo')))
         return self.weighted((3, lambda: e(self.pick(['int', 'flo', 'num']))), (1, choose), (.5, lambda: ['cons', e('any'), "'()"]))
 
     def tiny_test(self, vars, depth):
@@ -640,6 +710,54 @@ class Generator:
             (1, lambda: ['?', self.pick(['fixnum?', 'pair?', 'flonum?', 'procedure?', 'string?', 'null?']), variable()]),
             depth and (5, pairs))
 
+    def partial_facts(self, type, env, size):
+        """Operations that prove the type of a value, on some of the paths, then others that
+        need it. Often the type is wrong: a check that is missing shows."""
+        self.counter += 1
+        u, r = f'u{self.counter}', f'r{self.counter}'
+        families = {
+            'lst': [['car', u], ['cdr', u], ['set-car!', u, '1']], 'vec': [['vector-length', u], ['vector-ref', u, '0'], ['vector-set!', u, '0', '1']],
+            'str': [['string-length', u], ['byte-ref', u, '0']], 'num': [['+', u, '1'], ['*', u, '2'], ['<', u, '3'], ['-', u]],
+            'flo': [['flfloor', u], ['+', u, '1.5'], ['*', u, u]], 'int': [['quotient', u, '3'], ['bitwise-and', u, '7'], ['+', u, '1'], ['-', '5', u]],
+            'rec': [['point-x', u], ['set-point-y!', u, '1'], ['point-z', u]], 'chr': [['char->integer', u]], 'sym': [['symbol->string', u]]}
+        tests = [['pair?', u], ['flonum?', u], ['fixnum?', u], ['vector?', u], ['string?', u], ['point?', u], ['null?', u]]
+        family = self.pick(list(families))
+        value = self.expr(family if self.chance(.55) else self.pick(DATA), env, max(1, size // 4))
+
+        def operation():
+            return self.pick(families[family if self.chance(.85) else self.pick(list(families))])
+
+        def test():
+            return self.pick([['opaque', self.pick(['#t', '#f'])], ['opaque', self.pick(['#t', '#f'])], self.pick(tests)])
+
+        def piece():
+            return self.weighted((3, operation), (2, lambda: self.pick(INTS)), (1, lambda: u), (1, lambda: ['if', test(), operation(), operation()]))
+
+        def steps(k):
+            if k == 0:
+                return operation()
+            return self.weighted(
+                (4, lambda: ['let', [['w', ['if', test(), piece(), piece()]]], ['begin', ['note!', 'w'], steps(k - 1)]]),
+                (1, lambda: ['begin', piece(), steps(k - 1)]), (1, lambda: ['if', test(), steps(k - 1), steps(k - 1)]),
+                (1, lambda: ['let', f'again{self.counter}', [['i', '0'], ['w', u]],
+                             ['if', ['<', 'i', self.pick(['1', '3'])], [f'again{self.counter}', ['+', 'i', '1'], piece()], ['begin', ['note!', 'w'], steps(k - 1)]]]))
+
+        def direct():
+            """Proven only on the path that is not taken, then used."""
+            taken = self.chance(.5)
+            idle = self.weighted((3, lambda: self.pick(INTS)), (1, lambda: ['begin', ['note!', '1'], '2']))
+            paths = [idle, self.pick(families[family])] if taken else [self.pick(families[family]), idle]
+            after = steps(0) if self.chance(.2) else self.pick(families[family])
+            return ['let', [['w', ['if', ['opaque', '#t' if taken else '#f']] + paths]], ['begin', ['note!', 'w'], after]]
+
+        if self.chance(.5):
+            value = self.expr(self.pick([t for t in DATA if t != family]), env, 3)
+            body = direct()
+        else:
+            body = steps(self.rng.randint(1, 3))
+        return ['let', [[r, ['attempt', ['lambda', [], ['let', [[u, ['opaque', value]]], body]]]]], ['note!', r],
+                self.expr(type, self.mark(env, r, 'any'), size // 2)]
+
     def unpack(self, type, env, size):
         """Test the type of something unknown, then use it."""
         a, b, c = self.split(size, 3)
@@ -684,6 +802,7 @@ class Generator:
         return self.weighted(
             (5, lambda: [self.pick('+-*')] + self.exprs(['num', 'num'], env, size)),
             (1.5, lambda: ['/', self.expr('num', env, size // 2), self.pick(['2', '3', '4.', '-7'])]),
+            (1, lambda: [self.pick(['+', '-', '*', 'max']), ['/', self.expr('int', env, size // 2), self.pick(['2', '3', '-1', '7'])], self.expr('int', env, size // 2)]),
             (2, lambda: self.expr('int', env, size)), (2, lambda: self.expr('flo', env, size)),
             (1, lambda: ['max'] + self.exprs(['num', 'num'], env, size)))
 
@@ -874,7 +993,7 @@ class Generator:
     def case(self):
         while True:                             # a few would be enormous
             forms = self.any_case()
-            if size(forms) < 2500:
+            if size(forms) < 1500:
                 return forms
             self.globals, self.assignable = {}, set()
 
@@ -910,6 +1029,21 @@ class Generator:
         params = [f] + ([l] if over_list else [n, x]) + ([acc] if accumulates else [])
         self.globals[name] = ('fun', (type,) + (('lst',) if over_list else ('small-count', given)) + (('any',) if accumulates else ()), False, returns)
         return ['define', [name] + params, ['if', ['pair?', l] if over_list else ['<', '0', n], again, done]]
+
+    def passed_on(self):
+        """A global procedure that calls itself with parameters of its own as they are, but
+        assigns them. Closures and the work after the inner call show whose they are."""
+        self.counter += 1
+        name = f'on{self.counter}@'
+        type = ('fun', ('int',), False, 'int')
+        change = self.pick([['set!', 'p', ['small', ['+', ['f', 'p'], 'n']]], ['set!', 'p', ['small', ['+', 'p', '1']]],
+                            ['if', ['=', 'n', '2'], ['set!', 'p', "'two"]], ['set!', 'f', ['compose', 'f', ['lambda', ['z'], ['small', ['+', 'z', '1']]]]]])
+        keep = ['cons', self.pick([['lambda', [], 'p'], ['lambda', [], ['f', 'p']], ['lambda', [], ['set!', 'p', ['small', ['+', 'p', '1']]], 'p'], 'p']), 'l']
+        again = [name, 'f', self.pick(['p', 'p', 'p', ['small', ['+', 'p', '1']]]), ['-', 'n', '1'], keep]
+        body = self.pick([[change, again], [change, again], [['let', [['r', again]], change, ['cons', 'p', 'r']]]])
+        done = ['map', ['lambda', ['g'], ['if', ['procedure?', 'g'], ['attempt', 'g'], 'g']], 'l']
+        self.globals[name] = ('fun', (type, 'int', 'small-count', 'lst'), False, 'lst')
+        return ['define', [name, 'f', 'p', 'n', 'l'], ['if', ['<', '0', 'n'], ['begin', ['tick']] + body, done]]
 
     def read_early(self):
         """Globals that procedures read before the definitions have run, and after. Each read
@@ -968,7 +1102,7 @@ class Generator:
             out += self.read_early()
         for _ in range(self.rng.randint(0, 3)):                     # procedures, some recursive
             self.counter += 1
-            name, t, size = f'f{self.counter}@', self.fun_type(), self.rng.randint(1, 25)
+            name, t, size = f'f{self.counter}@', self.fun_type(), self.rng.randint(1, 18)
             if self.chance(.4):
                 t = ('fun', ('count',) + t[1], t[2], t[3])
                 formals, params, inner = self.lambda_parts(t, {}, size)
@@ -983,10 +1117,21 @@ class Generator:
             self.globals[name] = t
             if self.chance(.35):
                 out.append(self.higher_order())
+            if self.chance(.35):
+                out.append(self.passed_on())
+        changes = []
+        for name, t in self.globals.items():                        # the compiler must not trust these
+            if is_fun(t) and not any(p == 'count' or p == 'small-count' or is_fun(p) for p in t[1]) and self.chance(.12):
+                changes.append(['set!', name, ['lambda', self.lambda_parts(t, {}, 5)[0], self.simple(t[3], {})]])
         # Several values, and in the end the variables: what goes wrong should show.
-        values = [self.expr(self.binding_type(), {}, self.pick([5, 15, 30, 50])) for _ in range(self.rng.randint(1, 3))]
+        values = [self.expr(self.binding_type(), {}, self.pick([5, 10, 20, 35])) for _ in range(self.rng.randint(1, 3))]
+        # What needs luck to show a mistake gets more chances here, where it always runs.
+        values += [self.pick([self.partial_facts, self.partial_facts, self.closure_group, self.assigned_procedure, self.assigned_parameters, self.scan])('int', {}, 4)
+                   for _ in range(self.pick([1, 2, 3]))]
+        values += [['attempt', ['lambda', [], [name, ['lambda', ['z'], ['small', ['+', 'z', '1']]], '1', '4', "'()"]]]
+                   for name in self.globals if name.startswith('on')]
         variables = [v for v, t in self.globals.items() if not is_fun(t)]
-        out.append(['define', ['test@']] + self.effects({}, 6) + [['list'] + values + variables])
+        out.append(['define', ['test@']] + self.effects({}, 6) + changes + [['list'] + values + variables])
         return out
 
 

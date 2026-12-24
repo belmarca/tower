@@ -768,7 +768,7 @@ int replay_event(int returning)
     if (signals_pending() || interruption_pending(&vm)) todo |= REPLAY_SERVE;
     if (t >= slice_end || mode == LIVE) {
         next_slice(t);
-        poll_files(0, 0);
+        ask_files(0, 0);
         todo |= REPLAY_SERVE;
         if (others_ready()) todo |= REPLAY_YIELD;
     }
@@ -781,7 +781,7 @@ int replay_event(int returning)
 int replay_wait(word until)
 {
     if (mode != PLAY && signals) { if (mode == RECORD) replay_put('I', -1); }
-    else if (poll_files(1, until) >= 0 && !ended) return 1;
+    else if (ask_files(1, until) >= 0 && !ended) return 1;
     if (!ended) serve_interrupt(); else interrupt_later(1);
     return 0;
 }

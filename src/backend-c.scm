@@ -153,7 +153,7 @@
         (fixnum? t #f "IS_FIXNUM($1)") (flonum? t #f "IS_FLONUM($1)") (char? t #f "IS_CHAR($1)")
         (symbol? t #f "IS_SYMBOL($1)") (string? t #f "IS_STRING($1)") (vector? t #f "IS_VECTOR($1)")
         (procedure? t #f "IS_CLOSURE($1)") (record? t #f "IS_RECORD($1)")
-        (quotient w "BOTH_FIXNUMS($1, $2) && $2 != 0" "FIX_QUOTIENT($1, $2)")
+        (quotient w "BOTH_FIXNUMS($1, $2) && $2 != 0 && !QUOTIENT_OVERFLOWS($1, $2)" "FIX_QUOTIENT($1, $2)")
         (remainder w "BOTH_FIXNUMS($1, $2) && $2 != 0" "FIX_REMAINDER($1, $2)")
         (bitwise-and w "BOTH_FIXNUMS($1, $2)" "$1 & $2") (%fxand w #f "$1 & $2")
         (bitwise-or w "BOTH_FIXNUMS($1, $2)" "$1 | $2") (%fxor w #f "$1 | $2")
@@ -214,6 +214,10 @@
             (else (loop (+ i 1) start parts))))))
 (define (memv-char? c) (or (char=? c #\$) (char=? c #\#)))
 
+;; By zero, or too large?
+(define (blame-division-c op a b)
+  (string-append "QUOTIENT_OVERFLOWS(" (atom-c a) ", " (atom-c b) ") ? " (constant-c 'overflow) " : " (constant-c op)))
+
 ;; The operation as the program knows it, for error messages.
 (define (blame-c op args)
   (case op
@@ -221,6 +225,7 @@
     ((%byte-ref) (constant-c 'byte-ref))
     ((%vector-set!) (constant-c 'vector-set!))
     ((%byte-set!) (constant-c 'byte-set!))
+    ((quotient) (blame-division-c op (car args) (cadr args)))
     ((symbol-value)
      (string-append "IS_SYMBOL(" (atom-c (car args)) ") ? " (constant-c 'unbound) " : " (constant-c op)))
     (else (constant-c op))))
@@ -241,8 +246,10 @@
       (trap-c (or kind (constant-c '-)) (atom-c b) "FALSE")
       (trap-c (or kind (constant-c op)) (atom-c a) (atom-c b))))
 (define (arithmetic-trap op a b)
-  (failed-arithmetic-c (string-append "BLAME(" (constant-c (if (eq? op '%negate) '- op)) ", "
-                                      (constant-c (if (eq? op '/) op 'overflow)) ", " (atom-c a) ", " (atom-c b) ")")
+  (failed-arithmetic-c (if (eq? op '/)
+                           (blame-division-c op a b)
+                           (string-append "BLAME(" (constant-c (if (eq? op '%negate) '- op)) ", "
+                                          (constant-c 'overflow) ", " (atom-c a) ", " (atom-c b) ")"))
                        op a b))
 
 ;; An operand of arithmetic on doubles, as a C expression. If its type is not
