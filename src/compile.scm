@@ -63,6 +63,7 @@
       (set! source-lines '())
       (set! path-being-read path)
       (set! source-file (source-name path library?))
+      (announce-steps-in! source-file library?)
       (let ((form (read-with-positions port
                     (lambda (pair line) (set! source-lines (cons (cons pair line) source-lines))))))
         (if (eof-object? form)
@@ -136,6 +137,7 @@
 (define library-procedures '())
 (define (expand-core-library)
   (let ((items (append (expand-file (string-append library-directory "all.scm") #t)
+                       (if steps? (expand-file (string-append library-directory "explore.scm") #t) '())
                        (expand-file (string-append library-directory "eval.scm") #t)
                        (expand-file (string-append library-directory "low.scm") #t)
                        (expand-file (string-append library-directory "wrappers.scm") #t)
@@ -233,6 +235,7 @@
 (define (compile-file path)              ; returns the IR
   (let* ((core (expand-core-library))
          (program (expand-main path))
+         (program (if steps? (announce-variables program) program))
          (library (if (or (exact-program?) (exact-library-wanted? program)) (add-exact-part core) core))
          (hidden (hidden-part program))
          (public (if hidden (defined-names (list-head program (- (length program) (length hidden)))) '()))

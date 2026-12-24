@@ -17,6 +17,12 @@
 #                                   -b prog.scm:12 to stop there, -t name to show all calls
 #     tower profile prog.scm arg... the same, and show where the time goes, by procedure and
 #                                   line; with -o file: write stacks, for flame graphs
+#     tower explore prog.scm arg... run a program that calls check-schedules: docs/REPLAY.md
+#     tower record [-o log] [-s seed] prog.scm arg ...
+#                                   run on one processor, and write to prog.replay all
+#                                   that the program does not determine
+#     tower replay log              do exactly the same again
+#     tower debug --replay log      the same, and go back in time from an error
 #     tower                         read, evaluate, print; tower --r7rs: the same for R7RS
 #
 # Options for the C compiler, for programs using host code (docs/HOST.md), are
@@ -25,7 +31,8 @@
 #
 # Environment: CC, CFLAGS (added), LDFLAGS, OPT (-O2),
 # JOBS (C compilers to run at once), TOWER_COMPILER (build/tower-compiler; not for R7RS),
-# TOWER_CACHE (a directory for compiled modules, instead of .tower next to each).
+# TOWER_CACHE (a directory for compiled modules, instead of .tower next to each),
+# TOWER_REPLAY (build/tower-replay, the same with -DREPLAY).
 set -e
 root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
@@ -38,6 +45,12 @@ check_input() {
     [ -r "$1" ] || fail "cannot read $1 (tower --help shows how to use this command)"
 }
 check_built() { [ -x "$compiler" ] || fail "$compiler does not exist yet: run make in $root"; }
+
+# Programs that are recorded run in a compiler of their own, made the first time.
+with_replay() {
+    [ -n "$TOWER_REPLAY" ] || JOBS=${JOBS:-2} make -s -C "$root" build/tower-replay >&2
+    CFLAGS="$CFLAGS -DREPLAY" exec "${TOWER_REPLAY:-$root/build/tower-replay}" --library "$root/lib/" "$@"
+}
 
 # For -s, from the compiler: where are the library, with exact numbers or plain, and the
 # runtime? For each set of options they are compiled when first needed.
@@ -62,7 +75,32 @@ fi
 
 case $1 in
     -h|--help) sed -n '/^set -e/q; 2,$s/^# \{0,1\}//p' "$0"; exit ;;
+    record)
+        shift; log= seed=$(date +%N | sed 's/^0*//')
+        while :; do case $1 in -o) log=$2; shift 2 ;; -s) seed=$2; shift 2 ;; *) break ;; esac; done
+        [ $# -gt 0 ] || fail "usage: tower record [-o log] [-s seed] prog.scm argument ..."
+        check_input "$1"
+        ! is_r7rs "$1" || fail "R7RS programs cannot be recorded yet"
+        with_replay --record "${log:-$(basename "$1" .scm).replay}" "$seed" "$@" ;;
+    replay)
+        [ $# = 2 ] || fail "usage: tower replay log"
+        check_input "$2"
+        with_replay --replay "$2" ;;
+    explore)
+        [ $# -gt 1 ] || fail "usage: tower explore prog.scm argument ..."
+        program=$2; shift 2
+        check_input "$program"
+        ! is_r7rs "$program" || fail "the schedules of R7RS programs cannot be explored yet"
+        temporary=$(mktemp -d); trap 'rm -rf "$temporary"' EXIT
+        OPT=${OPT:--O1} "$0" --steps "$program" -o "$temporary/program"
+        status=0; "$temporary/program" "$@" || status=$?
+        exit $status ;;
     run|debug|profile)
+        if [ "$1 $2" = "debug --replay" ]; then
+            [ $# = 3 ] || fail "usage: tower debug --replay log"
+            check_input "$3"
+            with_replay --debug-replay "$3"
+        fi
         command=--$1; shift
         program= previous=              # after options that all have an argument
         for word; do
@@ -81,6 +119,7 @@ case $1 in
         check_built
         exec "$compiler" --library "$root/lib/" "$command" "$@" ;;
 esac
+steps=                                  # is this for the exploration of schedules?
 while [ $# -gt 0 ]; do
     case $1 in
         -o) [ $# -gt 1 ] || fail "-o needs the name of a file"
@@ -92,6 +131,7 @@ while [ $# -gt 0 ]; do
         -[ID]*) define="$define $1" ;;
         -[lL]*|*.o|*.a|*.so) link="$link $1" ;;
         --r7rs) r7rs=1 ;;
+        --steps) steps=--steps ;;
         -*) fail "unknown option $1 (tower --help shows them all)" ;;
         *)  [ -z "$input" ] || fail "one program at a time: $input or $1? (To run a program with arguments: tower run)"
             input=$1 ;;
@@ -113,7 +153,7 @@ esac
 [ -z "$r7rs" ] || compiler=$root/build/tower-r7rs
 if [ -n "$only_c" ]; then
     check_built
-    exec "$compiler" "$input" --library "$root/lib/" $explain ${output:+-o "$output"}
+    exec "$compiler" "$input" $steps $explain --library "$root/lib/" ${output:+-o "$output"}
 fi
 
 output=${output:-a.out}
@@ -131,12 +171,12 @@ case $input in
     *.c) c=$input ;;
     *)   c=$temporary/program.c
          [ -z "$debug" ] || c=$output.tower.c       # for the debugger
-         "$compiler" "$input" --library "$root/lib/" $explain -o "$c" ;;
+         "$compiler" "$input" $steps $explain --library "$root/lib/" -o "$c" ;;
 esac
 
 parts=$(sed -n '1s/^.*PARTS=\([0-9]*\).*/\1/p' "$c")
 link="$define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
-flags="-std=gnu23 -fno-math-errno $optimize $CFLAGS -w"
+flags="-std=gnu23 -fno-math-errno $optimize $CFLAGS -w ${steps:+-DEXPLORE}"
 cc() { ${CC:-gcc} $flags -I"$root/runtime/c" "$@"; }
 if [ "$parts" = 1 ]; then cc $link -c "$c" -o "$temporary/0.o"
 else
@@ -146,6 +186,7 @@ fi
 
 # The runtime with default options is compiled once, by make. An archive, for -s, contains it.
 runtime=$root/build/runtime.a
+[ -z "$steps" ] || runtime=$root/build/explore.a
 case $output in *.a) runtime= ;; esac
 if [ -z "$runtime" ] || [ -n "$debug$CFLAGS" ] || [ ! -f "$runtime" ]; then
     runtime=

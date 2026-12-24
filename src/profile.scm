@@ -43,10 +43,9 @@
   (let loop ((k (vector-ref (%closure-parts k) 1)) (i 0) (n frame-limit) (call #f) (l '()))
     (let* ((f (%stack-frame k i)) (info (and f (vector-ref f 0)))
            (seen (and info %disguised-frame (%disguised-frame f call))))     ; of an evaluated procedure?
-      (define (next call l) (loop k (vector-ref f 2) (- n 1) call l))
+      (define (next call l) (loop (vector-ref f 3) (vector-ref f 2) (- n 1) call l))
       (cond ((= n 0) (cons cut-off l))
             ((or (not f) (and (vector? info) (from? info '("src/run.scm" "src/repl.scm")))) l)
-            ((eq? (vector-ref f 1) #t) (loop (vector-ref f 3) (vector-ref f 4) n call l))
             ((pair? seen) (next (car seen) (cons (frame-info (cdr seen)) l)))
             (seen (next call l))
             ((and (vector? info) (not (from? info '("src/profile.scm")))) (next #f (cons info l)))

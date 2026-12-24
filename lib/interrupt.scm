@@ -41,7 +41,7 @@
         ((eq? t (%thread)) (f) #t)
         ((ask) #t)
         ((eq? (thread-waiting t) #t) #f)
-        ((%thread) (%yield) (thread-interrupt! t f))    ; it has not started, or another one comes first
+        ((%thread) (%spin) (thread-interrupt! t f))     ; it has not started, or another one comes first
         (else #f)))
 
 ;; Raise c in thread t.

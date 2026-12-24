@@ -34,6 +34,11 @@ much longer, about 35 minutes of processor time.
   expressions there, or return a value and let it go on. The same for native programs:
   `bin/tower debug prog.scm`. There, control-C stops any loop, and shows its variables.
   Traces, breakpoints, going on line by line: [DEBUGGING](docs/DEBUGGING.md).
+- **Races are found, not awaited.** `bin/tower explore prog.scm` runs a small concurrent program
+  under all schedules of its threads, and shows the first that goes wrong, step by step.
+- **Going back in time.** `bin/tower record prog.scm` writes a small log of the run, with threads; `bin/tower replay
+  prog.replay` repeats it exactly, and in `bin/tower debug --replay prog.replay`, `,back` goes back, and `,when x` goes to
+  where x got its value. [docs/REPLAY.md](docs/REPLAY.md)
 - **A profiler that costs nothing.** `bin/tower profile prog.scm` shows where the time goes,
   by procedure and by line, in the same code that you would run without it; `-o file`
   is for flame graphs. `,profile expression` in the REPL.
@@ -94,6 +99,7 @@ much longer, about 35 minutes of processor time.
 - [HOST](docs/HOST.md): calling C, and being called by it
 - [LOWLEVEL](docs/LOWLEVEL.md): words, addresses and memory, in the same language
 - [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads; [DIRECT](docs/DIRECT.md): fast calls
+- [REPLAY](docs/REPLAY.md): checking concurrent programs under all schedules
 - [R7RS](docs/R7RS.md): standard Scheme programs, built on top: how, and what deviates
 - [SPECIALIZE](docs/SPECIALIZE.md): compilers from interpreters: partial evaluation, `define-language`, `#lang`
 - [PERFORMANCE](docs/PERFORMANCE.md): what was tried to make programs faster, and what it brought

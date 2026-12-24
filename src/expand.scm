@@ -161,7 +161,7 @@
     (if (and (symbol? head) (not (assq head env)))
         (let ((form (table-ref core-forms head #f)))
           (if form
-              (form x env)
+              (if (and announcing? (memq head '(if set!))) (add-position (form x env) x) (form x env))
               (let ((macro (find-macro head)))
                 (if macro
                     (expand (expand-macro macro x) env)
@@ -255,11 +255,12 @@
     (if (and (eq? op 'apply) (not (assq op env)) (not (table-ref user-globals op #f)) (> (length x) 3))
         (set! x (list 'apply (cadr x)
                       (let loop ((l (cddr x))) (if (null? (cdr l)) (car l) (list 'cons (car l) (loop (cdr l))))))))
-    (cond ((and low-level? (eq? op 'not) (not (assq op env)) (= (length x) 2))     ; elsewhere, a procedure
-           (list 'if (expand (cadr x) env) ''#f ''#t))
-          ((and (symbol? op) (not (assq op env)) (primitive-of op x)) =>
-           (lambda (op) (expand-primitive op x (expand-all (cdr x) env))))
-          (else (cons 'call (cons (expand-operator op x env) (expand-all (cdr x) env)))))))
+    (let ((e (cond ((and low-level? (eq? op 'not) (not (assq op env)) (= (length x) 2))     ; elsewhere, a procedure
+                    (list 'if (expand (cadr x) env) ''#f ''#t))
+                   ((and (symbol? op) (not (assq op env)) (primitive-of op x)) =>
+                    (lambda (op) (expand-primitive op x (expand-all (cdr x) env))))
+                   (else (cons 'call (cons (expand-operator op x env) (expand-all (cdr x) env)))))))
+      (if (and announcing? (not low-level?)) (add-step e x) e))))      ; see steps.scm
 
 ;; The operation that op stands for in the call x, or #f. Operations made with define-primitive
 ;; (low.scm) belong to a module, like variables. In low-level procedures there are others than
@@ -505,6 +506,7 @@
 ;; definition is (define g e). `library?` forms do not count as the user's own.
 (define (expand-top form library? read-forms)
   (set! enclosing (list form))
+  (if (and announcing? (pair? form) (eq? (car form) 'define-record)) (register-accessors! form))
   (let ((form (expand-head form '())))
     (match form
       (('begin . forms)
