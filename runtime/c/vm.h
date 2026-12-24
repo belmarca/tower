@@ -61,9 +61,6 @@ struct processor {
 # define CONVENTION   __attribute__((aligned(16)))
 #endif
 
-#define UNUSED_REGISTERS  (void)P, (void)sp, (void)hp, (void)self, (void)a1, (void)a2, \
-                          (void)a3, (void)a4, (void)a5, (void)a6, (void)a7, (void)a8
-
 typedef CONVENTION word (*segment)(REGISTERS);
 #define DECLARE(name)   CONVENTION word name(REGISTERS)
 #define SEGMENT(name)   CONVENTION word name(REGISTERS)
