@@ -1030,6 +1030,21 @@ class Generator:
         self.globals[name] = ('fun', (type,) + (('lst',) if over_list else ('small-count', given)) + (('any',) if accumulates else ()), False, returns)
         return ['define', [name] + params, ['if', ['pair?', l] if over_list else ['<', '0', n], again, done]]
 
+    def passed_on(self):
+        """A global procedure that calls itself with parameters of its own as they are, but
+        assigns them. Closures and the work after the inner call show whose they are."""
+        self.counter += 1
+        name = f'on{self.counter}@'
+        type = ('fun', ('int',), False, 'int')
+        change = self.pick([['set!', 'p', ['small', ['+', ['f', 'p'], 'n']]], ['set!', 'p', ['small', ['+', 'p', '1']]],
+                            ['if', ['=', 'n', '2'], ['set!', 'p', "'two"]], ['set!', 'f', ['compose', 'f', ['lambda', ['z'], ['small', ['+', 'z', '1']]]]]])
+        keep = ['cons', self.pick([['lambda', [], 'p'], ['lambda', [], ['f', 'p']], ['lambda', [], ['set!', 'p', ['small', ['+', 'p', '1']]], 'p'], 'p']), 'l']
+        again = [name, 'f', self.pick(['p', 'p', 'p', ['small', ['+', 'p', '1']]]), ['-', 'n', '1'], keep]
+        body = self.pick([[change, again], [change, again], [['let', [['r', again]], change, ['cons', 'p', 'r']]]])
+        done = ['map', ['lambda', ['g'], ['if', ['procedure?', 'g'], ['attempt', 'g'], 'g']], 'l']
+        self.globals[name] = ('fun', (type, 'int', 'small-count', 'lst'), False, 'lst')
+        return ['define', [name, 'f', 'p', 'n', 'l'], ['if', ['<', '0', 'n'], ['begin', ['tick']] + body, done]]
+
     def read_early(self):
         """Globals that procedures read before the definitions have run, and after. Each read
         must test for that, whatever other procedures or other paths have read before."""
@@ -1102,6 +1117,8 @@ class Generator:
             self.globals[name] = t
             if self.chance(.35):
                 out.append(self.higher_order())
+            if self.chance(.35):
+                out.append(self.passed_on())
         changes = []
         for name, t in self.globals.items():                        # the compiler must not trust these
             if is_fun(t) and not any(p == 'count' or p == 'small-count' or is_fun(p) for p in t[1]) and self.chance(.12):
@@ -1111,6 +1128,8 @@ class Generator:
         # What needs luck to show a mistake gets more chances here, where it always runs.
         values += [self.pick([self.partial_facts, self.partial_facts, self.closure_group, self.assigned_procedure, self.assigned_parameters, self.scan])('int', {}, 4)
                    for _ in range(self.pick([1, 2, 3]))]
+        values += [['attempt', ['lambda', [], [name, ['lambda', ['z'], ['small', ['+', 'z', '1']]], '1', '4', "'()"]]]
+                   for name in self.globals if name.startswith('on')]
         variables = [v for v, t in self.globals.items() if not is_fun(t)]
         out.append(['define', ['test@']] + self.effects({}, 6) + changes + [['list'] + values + variables])
         return out

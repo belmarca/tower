@@ -268,6 +268,16 @@
     (f 1)))
 (check 'assigned-procedure (map changing '(#t #f)) '((new 1) (old 1)))
 
+;; A parameter that calls pass on as it is, but that is assigned: each call has its own.
+(define (passed-on f p n l)
+  (if (= n 0)
+      (map (lambda (g) (g)) l)
+      (begin (set! p (f p)) (passed-on f p (- n 1) (cons (lambda () p) l)))))
+(define (passed-on-and-back f p n)
+  (if (= n 0) '() (let ((r (passed-on-and-back f p (- n 1)))) (set! p (f (+ p n))) (cons p r))))
+(define (one-more x) (+ x 1))
+(check 'passed-on (list (passed-on one-more 1 3 '()) (passed-on-and-back one-more 1 3)) '((4 3 2) (5 4 3)))
+
 ;; Two fixnums do not always have a quotient that is one.
 (define (divided a b)
   (if (and (fixnum? a) (fixnum? b))
