@@ -10,7 +10,7 @@
   '(cons car cdr set-car! set-cdr! eq? pair? null? fixnum? flonum? char? symbol? string? vector? procedure? record?
     + - * / = < > <= >= quotient remainder bitwise-and bitwise-or bitwise-xor shift-left shift-right wrap+ wrap- wrap*
     fixnum->flonum flonum->fixnum flsqrt flfloor flonum-high flonum-low make-flonum char->integer integer->char
-    string-length byte-ref byte-set! vector-length vector-ref vector-set! vector symbol-value set-symbol-value!
+    string-length string=? string-hash byte-ref byte-set! vector-length vector-ref vector-set! vector symbol-value set-symbol-value!
     symbol-bound? symbol-name symbol-hash %record %record? %record-ref %record-set! void eof-object))
 
 (define (core x env)
@@ -126,7 +126,15 @@
  (vector (symbol-value 'global-variable) (symbol-bound? 'car-car) (symbol-name 'abc) (symbol-hash 'abc))
  (begin (set-symbol-value! 'fresh-variable 5) (symbol-value 'fresh-variable))
  (let ((r (%record 'type 1 2))) (begin (%record-set! r 1 5) (vector (%record? r 'type) (%record? r 'other) (%record-ref r 1) (record? r))))
+ (vector (string=? "ab" (string-append "a" "b")) (string=? "ab" "ac") (string-hash "ab"))
  (vector) (void) (eof-object))
+
+;; All operations of the compiler that programs can write must be known to the evaluator.
+(include "../../src/prims.scm")
+(check (filter (lambda (name)
+                 (not (or (char=? (string-ref (symbol->string name) 0) #\%) (eq? name 'vector) (table-ref %primitives name #f))))
+               (map car primitive-list))
+       '())
 
 (check (run '(letrec ((loop (lambda (i) (if (= i 0) 'done (loop (- i 1)))))) (loop 300000))) 'done)
 (check-error (eval-core '(nonsense)) "eval-core: not a core expression: (nonsense)")
