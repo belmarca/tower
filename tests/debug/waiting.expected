@@ -1,6 +1,6 @@
 Type ,help for help.
 > > > error: deadlock: all threads are waiting for each other
-  0 in channel-receive! (lib/threads.scm:381): v = #<thread main>, c = #<channel state: #((()) 0 (()) (() #<thread main>) #t) ca...
+  0 in channel-receive! (lib/threads.scm:385): v = #<thread main>, c = #<channel state: #((()) 0 (()) (() #<thread main>) #t) ca...
 1> error: car: bad argument: 1
 2> nothing was interrupted
 2> there is nothing to return to

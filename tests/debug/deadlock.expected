@@ -1,11 +1,11 @@
 thread one:
   0 in lambda (tests/debug/deadlock.scm:6): to = #<mutex state: (() #<thread one>)>, thunk = #<procedure lambda tests/debug/deadlock.scm:7>
   1 in transfer (tests/debug/deadlock.scm:5): from = #<mutex state: (() #<thread two>)>
-  2 in lambda (lib/threads.scm:52): t = #<thread one>
+  2 in lambda (lib/threads.scm:54): t = #<thread one>
 thread two:
   0 in lambda (tests/debug/deadlock.scm:6): to = #<mutex state: (() #<thread two>)>, thunk = #<procedure lambda tests/debug/deadlock.scm:7>
   1 in transfer (tests/debug/deadlock.scm:5): from = #<mutex state: (() #<thread one>)>
-  2 in lambda (lib/threads.scm:52): t = #<thread two>
+  2 in lambda (lib/threads.scm:54): t = #<thread two>
 error: deadlock: all threads are waiting for each other
-  0 in thread-join (lib/threads.scm:87): t = #<thread one>
+  0 in thread-join (lib/threads.scm:89): t = #<thread one>
   1 in %main
