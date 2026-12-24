@@ -132,6 +132,11 @@ What is particular to R7RS programs (`lib/r7rs/threads.scm`):
 - Two threads that force the same promise at the same time may both compute it. Pairs,
   strings and vectors that several threads change need a mutex.
 
+## (tower specialize)
+
+`specialize`, `specialized`, `as-known`, `as-unknown` and `as-named` of [SPECIALIZE.md](SPECIALIZE.md), so that code can be shared with programs in the
+core language. Here they only have their plain meaning: nothing is evaluated in advance, and the compiler says so once.
+
 ## The REPL and the debugger
 
 They are those of the core (`,help` lists the commands), with what depends on the

@@ -934,8 +934,11 @@
 
 (define loading '())                     ; files of libraries met so far
 
+(define (note-library name) (void))      ; for the compiler: src/r7rs-specialize.scm
+
 ;; What a library exports, after loading it from its file if necessary.
 (define (find-library name)
+  (note-library name)
   (or (table-ref library-exports (library-key name) #f)
       (let ((path (library-path name)))
         (if (not path) (r7rs-error "library not found:" name))
