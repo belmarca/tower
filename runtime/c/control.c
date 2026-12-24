@@ -107,20 +107,17 @@ SEGMENT(rt_after_trap)
 /* ---- Continuations ------------------------------------------------------------------- */
 
 /*
-** A continuation is an object holding a copy of the stack. To capture, we
-** *move* the stack to the heap, and leave an underflow frame in its place:
+** A continuation is an object holding a stack. To capture the stack, we make it
+** one *where it is*: we write the two words that such an object starts with just
+** below, and go on below that, with a stack that contains an underflow frame:
 **
-**     [CODE(rt_underflow)] [continuation] [offset]
+**     sp ->  [CODE(rt_underflow)] [continuation] [offset]
+**     high   [header] [dynamic state] [stack word]...
 **
-** Returning into it copies back the frames found at that offset in the
-** continuation, a few at a time. Therefore capturing twice does not copy
-** twice, and the cost of a thread switch does not depend on stack depth.
-**
-**     continuation: [header] [dynamic state] [stack word]...
+** Returning into the underflow frame copies back the frames found at that offset
+** in the continuation, a few at a time. So capturing costs next to nothing, and
+** resuming does not depend on how deep the stack is.
 */
-#define STACK_IMAGE(k)    (&OBJECT_FIELD(k, 2))
-#define IMAGE_WORDS(k)    (COUNT_OF(k) - 1)
-
 void push_underflow(struct processor *P, word continuation, size_t offset)
 {
     word *sp = P->sp -= UNDERFLOW_WORDS;
@@ -147,42 +144,30 @@ SEGMENT(rt_underflow)
     RETURN(a1);
 }
 
-/* Is the stack empty but for an underflow frame? Then it is already in the heap. */
-static int already_captured(word *sp)
+/* Turn the stack into a continuation. This takes five words: any space test
+** done since the last allocation was enough. */
+word capture(struct processor *P)
 {
-    return sp == vm.high - UNDERFLOW_WORDS && sp[0] == CODE(rt_underflow) && sp[2] == FIX(0)
-        && OBJECT_FIELD(sp[1], 1) == vm.dynamic;
-}
-
-/* Move the stack to the heap. There must be room for it: see rt_call_cc. */
-word capture(word **spp, word **hpp)
-{
-    word *sp = *spp, *hp = *hpp, k;
-    if (already_captured(sp)) return sp[1];
-    size_t n = vm.high - sp;
-    if (n + 2 < LARGE_WORDS) {
-        k = TAG_PTR(hp, TAG_OBJECT);
-        hp += n + 2;
-    } else
-        k = TAG_PTR(allocate_large(&vm, n + 2), TAG_OBJECT);
+    word *sp = P->sp;
+    /* Nothing but an underflow frame, at its start? Then this has been done before. */
+    if (sp == P->high - UNDERFLOW_WORDS && sp[0] == CODE(rt_underflow) && sp[2] == FIX(0)
+        && OBJECT_FIELD(sp[1], 1) == P->dynamic) return sp[1];
+    size_t n = P->high - sp;
+    word k = TAG_PTR(sp - 2, TAG_OBJECT);
     HEADER_OF(k) = HEADER(KIND_CONTINUATION, n + 1);
-    OBJECT_FIELD(k, 1) = vm.dynamic;
-    memcpy(STACK_IMAGE(k), sp, n * sizeof(word));
-    vm.sp = vm.high;
-    push_underflow(&vm, k, 0);
-    *spp = vm.sp;
-    *hpp = hp;
+    OBJECT_FIELD(k, 1) = P->dynamic;
+    P->sp = P->high = sp - 2;
+    push_underflow(P, k, 0);
     return k;
 }
-
-DECLARE(rt_continue);
 
 /* (call/cc f) */
 SEGMENT(rt_call_cc)
 {
-    size_t n = vm.high - sp;
-    if (n + 2 < LARGE_WORDS) POLL_MORE(rt_call_cc, 1, n + 8); else POLL(rt_call_cc, 1);
-    word k = capture(&sp, &hp), procedure;
+    POLL(rt_call_cc, 1);
+    vm.sp = sp;
+    word k = capture(&vm), procedure;
+    sp = vm.sp;
     OBJECT(procedure, KIND_CLOSURE, 2);
     INIT(2, 0, CODE(rt_continue));
     INIT(2, 1, k);

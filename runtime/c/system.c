@@ -19,9 +19,9 @@ _Noreturn void fatal(const char *message)
 
 /* For TWO_DOUBLES in vm.h. */
 #define IS_NUMBER(w)  (IS_FIXNUM(w) || IS_FLONUM(w))
+int    rt_is_number(word w)            { return IS_NUMBER(w); }
 int    rt_both_numbers(word a, word b) { return IS_NUMBER(a) && IS_NUMBER(b); }
-static double to_double(word w)        { return IS_FIXNUM(w) ? (double)UNFIX(w) : flonum_value(w); }
-struct doubles rt_to_doubles(word a, word b) { return (struct doubles){ to_double(a), to_double(b) }; }
+struct doubles rt_to_doubles(word a, word b) { return (struct doubles){ number_value(a), number_value(b) }; }
 
 
 /* ---- Vectors and strings ------------------------------------------------------------ */
@@ -211,8 +211,6 @@ SEGMENT(rt_make_symbol)
 #define RANGE_OK(s, start, count) \
     (IS_STRING(s) && COUNT_OK(start) && COUNT_OK(count) && (start) + (count) <= FIX(STRING_LENGTH(s)))
 
-DECLARE(rt_after_trap);
-
 static sword transfer(struct processor *P, int writing, int fd, size_t start, size_t count)
 {
     /* The string is in the frame at P->sp. */
@@ -276,15 +274,21 @@ SEGMENT(rt_close)
 /* (%exit code) */
 SEGMENT(rt_exit)
 {
+    if (getenv("TOWER_STATS")) print_statistics();
     _exit(IS_FIXNUM(a1) ? (int)UNFIX(a1) : 70);
+}
+
+word clock_ns(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (word)t.tv_sec * 1000000000 + t.tv_nsec;
 }
 
 /* (%clock): nanoseconds */
 SEGMENT(rt_clock)
 {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    RETURN(FIX((word)t.tv_sec * 1000000000 + t.tv_nsec));
+    RETURN(FIX(clock_ns()));
 }
 
 _Thread_local struct processor vm;

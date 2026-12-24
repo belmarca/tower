@@ -5,6 +5,7 @@
 #     tower prog.scm -o prog -g     with debugging symbols and sanitizers
 #     tower prog.scm -c -o prog.c   stop at the C code
 #     tower prog.c   -o prog        start from the C code
+#     tower                         read, evaluate, print
 #
 # Environment: CC, CFLAGS (added), OPT (-O2), JOBS (C compilers to run at once),
 # TOWER_COMPILER (by default build/tower-compiler).
@@ -21,7 +22,12 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-[ -n "$input" ] || { sed -n '2,10s/^# \{0,1\}//p' "$0" >&2; exit 64; }
+if [ -z "$input" ]; then
+    [ "$output" = a.out ] || { sed -n '2,11s/^# \{0,1\}//p' "$0" >&2; exit 64; }
+    edit=                               # line editing and history, if we can
+    [ -t 0 ] && command -v rlwrap >/dev/null && edit="rlwrap -C tower"
+    exec $edit $compiler --repl
+fi
 if [ -n "$only_c" ]; then exec $compiler "$input" --library "$root/lib/" -o "$output"; fi
 
 case $input in
@@ -32,7 +38,7 @@ esac
 # The runtime with default options is compiled once, by make.
 runtime=$root/build/runtime.a
 [ -z "$debug$CFLAGS" ] && [ -f "$runtime" ] || runtime=$(echo "$root"/runtime/c/*.c)
-cc="${CC:-gcc} -std=gnu23 $optimize $CFLAGS -w -I$root/runtime/c"
+cc="${CC:-gcc} -std=gnu23 -fno-math-errno $optimize $CFLAGS -w -I$root/runtime/c"
 parts=$(sed -n '1s/^.*PARTS=\([0-9]*\).*/\1/p' "$c")
 
 if [ "$parts" = 1 ]; then

@@ -23,8 +23,12 @@ all operands are atoms, and evaluation order is the order of the text.
   has label `foo`.
 - `rest?` is `#t` if the last param receives a list of the extra arguments.
 - `nfree` is the number of captured variables; the body reads them with `(free i)`.
-- `flo-vars` lists variables proven to always hold a flonum. A back end may
-  keep those as raw doubles in registers (or ignore this).
+- `flo-vars` lists variables proven to always hold a flonum, so that a back end can
+  keep them as raw doubles in registers. It also lists some results of `+ - * /`
+  that may be fixnums: those whose every use converts them to a double anyway
+  (flonum operations, or arithmetic with another operand known to be a flonum). A
+  back end that keeps `flo-vars` as doubles converts those at once; one that
+  ignores the list is right too.
 - `name` is a symbol or #f, `source-params` and `free-names` lists of symbols for
   humans, `source` the original form or #f.
 

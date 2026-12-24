@@ -126,6 +126,11 @@ _Static_assert(sizeof(double) == 8, "word.h: doubles must be IEEE binary64");
 #define UNBOUND  ((word)0x55)    /* in a global with no value yet  */
 #define MOVED    ((word)0x65)    /* GC only: "a forwarding address follows" */
 
+/* GC only: a first word saying where a pair has moved, in the bits above the 0x65. */
+#define MOVED_TO(p)       ((word)(uintptr_t)(p) << 8 | MOVED)
+#define IS_MOVED(w)       (((w) & 0xFF) == MOVED)
+#define MOVED_ADDRESS(w)  ((word *)(uintptr_t)((w) >> 8))
+
 #define LOW_BYTE(w)  ((word)(w) & 0xFF)
 #define BOOL(c)      ((c) ? TRUE : FALSE)      /* C condition -> value */
 
@@ -190,8 +195,10 @@ _Static_assert(sizeof(double) == 8, "word.h: doubles must be IEEE binary64");
 #define KIND_OF(w)          HEADER_KIND(HEADER_OF(w))
 #define COUNT_OF(w)         HEADER_COUNT(HEADER_OF(w))
 
-/* (*) Checks the tag first: only objects have a header to look at. */
-#define HAS_KIND(w, kind)   (HAS_TAG(w, TAG_OBJECT) && KIND_OF(w) == (kind))
+/* (*) Checks the tag first: only objects have a header to look at. The kind
+** is the second byte of the header: comparing that alone is one instruction. */
+#define KIND_BYTE(w)        (((unsigned char *)UNTAG_PTR(w, TAG_OBJECT))[1])
+#define HAS_KIND(w, kind)   (HAS_TAG(w, TAG_OBJECT) && KIND_BYTE(w) == (kind))
 
 /* Number of whole words needed for n bytes. */
 #define BYTES_TO_WORDS(n)   (((word)(n) + 7) >> 3)
@@ -245,15 +252,15 @@ _Static_assert(sizeof(double) == 8, "word.h: doubles must be IEEE binary64");
 **
 ** A double is [sign 1][exponent 11][mantissa 52]. The top 3 bits of the
 ** exponent of nearly every double met in practice are 011 (magnitudes just
-** below 2), 100 (2 and above) or 000 (zero). Adding 3 to those three bits
-** gives 110, 111 and 011: three tags nobody else uses. Rotating the word left
-** by 4 brings them (and the sign, just above) down to where tags live:
+** below 2), 100 (2 and above) or 000 (zero). Rotating the word left by 4
+** brings them (and the sign, just above) down to where tags live, and adding 3
+** makes them 110, 111 and 011: three tags nobody else uses.
 **
 **      63  62    60 59                     0
 **     +---+--------+------------------------+
 **     | s |  eee   |      everything else   |      the bits of the double
 **     +---+--------+------------------------+
-**                                                  + (3 << 60), rotate by 4
+**                                                  rotate by 4, + 3
 **      63                       4   3  2   0
 **     +--------------------------+---+-----+
 **     |      everything else     | s | tag |       the tagged word
@@ -262,7 +269,7 @@ _Static_assert(sizeof(double) == 8, "word.h: doubles must be IEEE binary64");
 ** So 0.0 and magnitudes from 2^-255 to 2^257 cost no memory at all. The rest
 ** (infinities, NaN, the very large and some of the very small) is boxed: kind 17.
 */
-#define FLONUM_BIAS    ((word)3 << 60)
+#define FLONUM_BIAS    ((word)3)
 #define FLONUM_ROTATE  4
 
 /* Bit t is set if t is a flonum tag (3, 6 or 7), repeated so that the low 5
@@ -286,14 +293,15 @@ static inline double bits_to_double(word b)   { double d; memcpy(&d, &b, 8); ret
 /* If IS_FLONUM_WORD of the result is false, this double needs a box. */
 static inline word flonum_encode(double d)
 {
-    word b = double_to_bits(d) + FLONUM_BIAS;
-    return ROTATE_LEFT(b, FLONUM_ROTATE);
+    word b = double_to_bits(d);
+    return ROTATE_LEFT(b, FLONUM_ROTATE) + FLONUM_BIAS;
 }
 
 /* The double in a self-tagged word. */
 static inline double flonum_decode(word w)
 {
-    return bits_to_double(ROTATE_RIGHT(w, FLONUM_ROTATE) - FLONUM_BIAS);
+    word b = w - FLONUM_BIAS;
+    return bits_to_double(ROTATE_RIGHT(b, FLONUM_ROTATE));
 }
 
 /* The double in any flonum. */

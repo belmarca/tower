@@ -20,7 +20,7 @@ Heap objects are 8-byte aligned, so the low 3 bits are free for a tag.
 
 | low byte | meaning |
 |----------|---------|
-| `0x05` `#f` ; `0x15` `#t` ; `0x25` `()` ; `0x35` void ; `0x45` eof ; `0x55` unbound ; `0x65` moved (GC only) | whole word |
+| `0x05` `#f` ; `0x15` `#t` ; `0x25` `()` ; `0x35` void ; `0x45` eof ; `0x55` unbound ; `0x65` moved (GC only; the C runtime puts an address in the bits above) | whole word |
 | `0x85` | character: `code point << 8 \| 0x85` |
 | `0x0D` | object header (never a first-class value) |
 
@@ -50,11 +50,10 @@ of **bytes**. Kinds are < 32, so `header >> 13` is exactly the *tagged fixnum*
 
 After Melancon, Serrano and Feeley, *Float Self-Tagging* (2025). The three top
 exponent bits of nearly every double in practice are `011`, `100` or `000`. We
-add 3 to those bits and rotate the word left by 4, so that they *become* the
-tag:
+rotate the word left by 4 and add 3, so that they *become* the tag:
 
-    encode:  w = rotl(bits + (3 << 60), 4)     valid if (w & 7) is 3, 6 or 7
-    decode:  bits = rotr(w, 4) - (3 << 60)
+    encode:  w = rotl(bits, 4) + 3             valid if (w & 7) is 3, 6 or 7
+    decode:  bits = rotr(w - 3, 4)
 
 Zero, and magnitudes in 2^-255 .. 2^257, need no allocation. Everything else
 (including infinities and NaN) is boxed as kind 17. Test for the tag without

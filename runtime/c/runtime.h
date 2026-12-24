@@ -5,6 +5,7 @@
 **     heap.c      blocks, regions, garbage collection, stopping the world
 **     control.c   retry, call/cc, returning into the heap, apply
 **     scheduler.c green threads, processors
+**     inspect.c   for debuggers: what is in a closure, in a stack
 **     system.c    strings, symbols, input/output, start-up
 **
 ** Rules for everybody:
@@ -59,7 +60,7 @@ DECLARE(rt_schedule);
 DECLARE(rt_schedule_again);
 DECLARE(rt_yield);
 void  push_underflow(struct processor *P, word continuation, size_t offset);
-word  capture(word **sp, word **hp);                    /* move the stack to the heap */
+word  capture(struct processor *P);                     /* turn the stack into a continuation */
 
 #define SAVE_REGISTERS()   (vm.sp = sp, vm.hp = hp)
 #ifdef CHECK_HEAP                                       /* a new region: the last test means nothing here */
@@ -70,6 +71,9 @@ word  capture(word **sp, word **hp);                    /* move the stack to the
 
 /* ---- System ---- */
 
+word  clock_ns(void);
+void  print_statistics(void);                           /* about the collector; at exit if TOWER_STATS is set */
+
 word  intern(const char *bytes, size_t length, struct processor *P);     /* may allocate, within the reserve or in malloc memory */
 _Noreturn void fatal(const char *message);
 
@@ -79,6 +83,13 @@ _Noreturn void fatal(const char *message);
 #else
 # define PAUSE()  __asm__ volatile("" ::: "memory")
 #endif
+
+/* A continuation: a header, the dynamic state, then stack words. */
+#define STACK_IMAGE(k)    (&OBJECT_FIELD(k, 2))
+#define IMAGE_WORDS(k)    (COUNT_OF(k) - 1)
+
+DECLARE(rt_continue);
+DECLARE(rt_after_trap);
 
 #define UNDERFLOW_WORDS  3                              /* size of an underflow frame */
 

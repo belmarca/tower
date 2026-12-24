@@ -135,10 +135,10 @@ typedef CONVENTION word (*segment)(REGISTERS);
 ** The rule: a segment tests on entry if it allocates, pushes a frame, makes a
 ** tail call or has a rest parameter; a loop tests each time around. In this way
 ** only a bounded amount of work and space lies between two tests. What fits in
-** the reserve: 250 words for the segment (more must be asked for: `words`
-** below), then 510 for the rest list of the procedure it calls, or 259 for the
-** frame of rt_retry. With -DCHECK_HEAP, everything that takes space verifies
-** that the last test allowed for it: see CHECK_SPACE.
+** the reserve: 240 words for the segment (more must be asked for: `words`
+** below), then 510 for the rest list of the procedure it calls, then 259 for
+** the frame of rt_retry, and 5 for `capture`. With -DCHECK_HEAP, everything
+** that takes space verifies that the last test allowed for it: see CHECK_SPACE.
 */
 #define RESERVE        1024                                /* words */
 #define RESERVE_BYTES  ((word)RESERVE * sizeof(word))
@@ -148,14 +148,18 @@ typedef CONVENTION word (*segment)(REGISTERS);
                                                           + (words) * sizeof(word)))
 
 #ifdef CHECK_HEAP
-/* What the last test found beyond what it guarantees must stay untouched. */
+/* What the last test found beyond what it guarantees must stay untouched, and
+** 5 words must be left for `capture`. */
 # define SPACE_FOR(words)  (ENOUGH(words) && (vm.untouched = SPACE_LEFT - RESERVE_BYTES - (words) * sizeof(word), 1))
-# define CHECK_SPACE()     ((sword)SPACE_LEFT < (sword)vm.untouched ? space_error(__func__) : (void)0)
+# define CHECK_SPACE()     ((sword)(SPACE_LEFT - 5 * sizeof(word)) < (sword)vm.untouched ? space_error(__func__) : (void)0)
 _Noreturn void space_error(const char *segment);
 #else
 # define SPACE_FOR(words)  ENOUGH(words)
 # define CHECK_SPACE()     ((void)0)
 #endif
+
+/* Enough for a loop that uses no space: has someone changed the reserve? */
+#define NO_INTERRUPT   LIKELY(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) == RESERVE_BYTES)
 
 DECLARE(rt_retry);              /* in control.c: do what is needed, then start `segment` again... */
 DECLARE(rt_retry_return);       /* ... or return a1 again */
@@ -272,6 +276,7 @@ static inline int compare_and_swap(word *place, word old, word new)
 #define BOTH_FIXNUMS(a, b)  LIKELY((((a) | (b)) & TAG_MASK) == 0)
 
 #define BOTH_FLONUMS(a, b)  LIKELY(IS_FLONUM_WORD(a) && IS_FLONUM_WORD(b))
+int    rt_is_number(word w);
 int    rt_both_numbers(word a, word b);
 struct doubles { double p, q; } rt_to_doubles(word a, word b);
 
@@ -298,9 +303,34 @@ struct doubles { double p, q; } rt_to_doubles(word a, word b);
         x = r_;                                                           \
     } while (0)
 
-#define ADD(x, a, b, fail)  ARITHMETIC(x, a, b, FIX_ADD_OVERFLOWS, +, fail)
-#define SUB(x, a, b, fail)  ARITHMETIC(x, a, b, FIX_SUB_OVERFLOWS, -, fail)
-#define MUL(x, a, b, fail)  ARITHMETIC(x, a, b, FIX_MUL_OVERFLOWS, *, fail)
+#define ADD(x, a, b, ...)  ARITHMETIC(x, a, b, FIX_ADD_OVERFLOWS, +, __VA_ARGS__)
+#define SUB(x, a, b, ...)  ARITHMETIC(x, a, b, FIX_SUB_OVERFLOWS, -, __VA_ARGS__)
+#define MUL(x, a, b, ...)  ARITHMETIC(x, a, b, FIX_MUL_OVERFLOWS, *, __VA_ARGS__)
+
+/* The same when x is a C double: for results that are only used as doubles. */
+#define ARITHMETIC_DOUBLE(x, a, b, GENERIC, operator, ...)                \
+    do {                                                                  \
+        word v_ = (a), w_ = (b);                                          \
+        if (BOTH_FLONUMS(v_, w_)) x = flonum_decode(v_) operator flonum_decode(w_); \
+        else { word n_; GENERIC(n_, v_, w_, __VA_ARGS__); x = number_value(n_); } \
+    } while (0)
+
+#define ADD_DOUBLE(x, a, b, ...)  ARITHMETIC_DOUBLE(x, a, b, ADD, +, __VA_ARGS__)
+#define SUB_DOUBLE(x, a, b, ...)  ARITHMETIC_DOUBLE(x, a, b, SUB, -, __VA_ARGS__)
+#define MUL_DOUBLE(x, a, b, ...)  ARITHMETIC_DOUBLE(x, a, b, MUL, *, __VA_ARGS__)
+#define DIV_DOUBLE(x, a, b, ...)  ARITHMETIC_DOUBLE(x, a, b, DIV, /, __VA_ARGS__)
+
+/* The value of any number as a double. */
+static inline double number_value(word w) { return IS_FIXNUM(w) ? (double)UNFIX(w) : flonum_value(w); }
+
+/* Set the double d to the value of w, or else do what follows. */
+#define TO_DOUBLE(d, w, ...)                                              \
+    do {                                                                  \
+        word w_ = (w);                                                    \
+        if (LIKELY(IS_FLONUM_WORD(w_))) d = flonum_decode(w_);            \
+        else if (rt_is_number(w_)) d = number_value(w_);                  \
+        else __VA_ARGS__;                                                 \
+    } while (0)
 
 /* Two operands known to be fixnums. */
 #define FIX_OP(x, a, b, OVERFLOWS, fail) \
@@ -360,7 +390,7 @@ struct doubles { double p, q; } rt_to_doubles(word a, word b);
 /* Describes the segments: which procedure they belong to, what they save. */
 struct code_info {
     segment code;
-    word info;          /* #(name parameters captured source) */
+    word info;          /* #(name parameters captured position source) */
     word saved;         /* list of names of the saved variables, or #f for an entry point */
 };
 extern const struct code_info code_table[];
