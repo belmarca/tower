@@ -276,15 +276,21 @@ SEGMENT(rt_close)
 /* (%exit code) */
 SEGMENT(rt_exit)
 {
+    if (getenv("TOWER_STATS")) print_statistics();
     _exit(IS_FIXNUM(a1) ? (int)UNFIX(a1) : 70);
+}
+
+word clock_ns(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (word)t.tv_sec * 1000000000 + t.tv_nsec;
 }
 
 /* (%clock): nanoseconds */
 SEGMENT(rt_clock)
 {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    RETURN(FIX((word)t.tv_sec * 1000000000 + t.tv_nsec));
+    RETURN(FIX(clock_ns()));
 }
 
 _Thread_local struct processor vm;

@@ -58,7 +58,7 @@ static void push(struct processor *P, word thread)
     struct queue *q = &queues[P->id];
     size_t head = __atomic_load_n(&q->head, __ATOMIC_ACQUIRE);
     if (q->tail - head < QUEUE_SIZE) {
-        q->slot[q->tail % QUEUE_SIZE] = thread;
+        __atomic_store_n(&q->slot[q->tail % QUEUE_SIZE], thread, __ATOMIC_RELAXED);
         __atomic_store_n(&q->tail, q->tail + 1, __ATOMIC_RELEASE);
         return;
     }
@@ -95,7 +95,7 @@ static word take_overflow(struct processor *P)
         __atomic_store_n(&overflow_count, overflow_count - 1, __ATOMIC_RELEASE);
         if (thread) {
             struct queue *q = &queues[P->id];           /* there is room: ours was empty */
-            q->slot[q->tail % QUEUE_SIZE] = t;
+            __atomic_store_n(&q->slot[q->tail % QUEUE_SIZE], t, __ATOMIC_RELAXED);
             __atomic_store_n(&q->tail, q->tail + 1, __ATOMIC_RELEASE);
         } else
             thread = t;
@@ -137,14 +137,7 @@ static void set_next_wake(void)
 {
     __atomic_store_n(&next_wake, sleeper_count ? sleepers[0].when : NEVER, __ATOMIC_RELAXED);
 }
-static int somebody_wakes(word now) { return __atomic_load_n(&next_wake, __ATOMIC_RELAXED) <= now; }
-
-static word now(void)                                   /* nanoseconds */
-{
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (word)t.tv_sec * 1000000000 + t.tv_nsec;
-}
+static int somebody_wakes(word time) { return __atomic_load_n(&next_wake, __ATOMIC_RELAXED) <= time; }
 
 static void add_sleeper(word when, word thread)
 {
@@ -203,7 +196,7 @@ static void wake_somebody(void)
 static void wake_sleepers(struct processor *P)
 {
     if (__atomic_load_n(&next_wake, __ATOMIC_RELAXED) == NEVER) return;
-    word t = now();
+    word t = clock_ns();
     if (!somebody_wakes(t)) return;
     int woken = 0;
     pthread_mutex_lock(&idle_lock);
@@ -298,7 +291,7 @@ static void *ticker(void *unused)
     struct timespec slice = { 0, TIME_SLICE };
     for (;;) {
         nanosleep(&slice, NULL);
-        int due = somebody_wakes(now());
+        int due = somebody_wakes(clock_ns());
         for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++) {
             struct queue *q = &queues[i];
             if (due || __atomic_load_n(&overflow_count, __ATOMIC_RELAXED)
@@ -405,9 +398,10 @@ SEGMENT(rt_stay)                                        /* f returned */
 
 SEGMENT(rt_suspend)
 {
-    size_t n = vm.high - sp;
-    if (n + 2 < LARGE_WORDS) POLL_MORE(rt_suspend, 1, n + 8); else POLL(rt_suspend, 1);
-    STORE(THREAD_RESUME(vm.thread), capture(&sp, &hp));
+    POLL(rt_suspend, 1);
+    vm.sp = sp;
+    STORE(THREAD_RESUME(vm.thread), capture(&vm));
+    sp = vm.sp;
     vm.leaving = 1;
     FRAME(0, rt_stay);
     ARGC(1);
@@ -427,9 +421,9 @@ SEGMENT(rt_readyX)
 SEGMENT(rt_yield)
 {
     if (!queues) RETURN(VOID);
-    size_t n = vm.high - sp;
-    if (n + 2 < LARGE_WORDS) POLL_MORE(rt_yield, 0, n + 8); else POLL(rt_yield, 0);
-    STORE(THREAD_RESUME(vm.thread), capture(&sp, &hp));
+    POLL(rt_yield, 0);
+    vm.sp = sp;
+    STORE(THREAD_RESUME(vm.thread), capture(&vm));
     push(&vm, vm.thread);
     FORWARD(rt_schedule);
 }

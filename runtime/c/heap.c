@@ -267,34 +267,23 @@ static void work_on(struct worker *w)
     w->scan = w->next = w->end = NULL;
 }
 
-/*
-** Move the stack of a processor to the heap as a continuation. It will find an
-** underflow frame in its place.
-*/
-static word save_stack(struct worker *w, struct processor *P)
-{
-    size_t n = P->high - P->sp;
-    word *to;
-    if (n + 2 < LARGE_WORDS) {
-        to = make_room(w, n + 2);
-        w->next += n + 2;
-    } else {
-        size_t b = take_blocks((n + 2 + BLOCK_WORDS - 1) / BLOCK_WORDS, LARGE);
-        block[b].end = (word *)(n + 2);
-        to = BLOCK_START(b);
-    }
-    to[0] = HEADER(KIND_CONTINUATION, n + 1);
-    to[1] = P->dynamic;
-    memcpy(to + 2, P->sp, n * sizeof(word));
-    if (n + 2 >= LARGE_WORDS) push_large(w, to, n + 2);
-    return TAG_PTR(to, TAG_OBJECT);
-}
-
 static void new_region(struct processor *P)
 {
     size_t b = take_blocks(1, SMALL);
     P->low = P->hp = BLOCK_START(b);
     P->high = P->sp = P->low + BLOCK_WORDS;
+    block[b].end = P->low;                                  /* no objects yet: see close_region */
+}
+
+/* Make a region look like any block, full of objects: the space between heap
+** and stack becomes a string, and the stack a continuation, which we return
+** (#f if the stack is empty). */
+static word close_region(struct processor *P)
+{
+    word stack = P->sp < P->high ? capture(P) : FALSE;
+    if (P->hp < P->high) *P->hp = HEADER(KIND_STRING, (P->high - P->hp - 1) * sizeof(word));
+    block[BLOCK_OF(P->low)].end = P->low + BLOCK_WORDS;
+    return stack;
 }
 
 #ifdef CHECK_HEAP
@@ -351,16 +340,15 @@ static void forward_place(word *place) { *place = forward(&worker, *place); }
 /* All other processors are stopped, and we hold heap_lock. */
 static void collect(void)
 {
-    for (int i = 0; i < processor_count; i++) block[BLOCK_OF(processors[i]->low)].end = processors[i]->hp;
+    word *stacks = malloc(processor_count * sizeof(word));
+    if (!stacks) fatal("out of memory");
+    for (int i = 0; i < processor_count; i++) stacks[i] = close_region(processors[i]);
     check_heap("before");
     for (size_t b = 0; b < blocks_top; b++) block[b].old = 1, block[b].marked = 0;
     alone = processor_count == 1;
 
-    word *stacks = malloc(processor_count * sizeof(word));
-    if (!stacks) fatal("out of memory");
-    for (int i = 0; i < processor_count; i++) 
-        stacks[i] = processors[i]->sp < processors[i]->high ? save_stack(&worker, processors[i]) : FALSE;
     for (int i = 0; i < processor_count; i++) {
+        forward_place(&stacks[i]);
         forward_place(&processors[i]->dynamic);
         forward_place(&processors[i]->thread);
     }
@@ -390,7 +378,6 @@ static void collect(void)
     for (int i = 0; i < processor_count; i++) {
         new_region(processors[i]);
         if (stacks[i] != FALSE) push_underflow(processors[i], stacks[i], 0);
-        block[BLOCK_OF(processors[i]->low)].end = processors[i]->hp;
     }
     check_heap("after");
     free(stacks);
@@ -456,12 +443,31 @@ void let_collect(struct processor *P)
     }
 }
 
+static struct { size_t collections, blocks_copied, most_blocks; word stopping, collecting, longest; } statistics;
+
+void print_statistics(void)
+{
+    fprintf(stderr, "collections: %zu, %.1f ms (longest %.2f ms, waiting for others to stop %.1f ms); "
+            "copied %zu MB; at most %zu MB in use; %d processors\n",
+            statistics.collections, statistics.collecting / 1e6, statistics.longest / 1e6, statistics.stopping / 1e6,
+            statistics.blocks_copied * BLOCK_BYTES >> 20, statistics.most_blocks * BLOCK_BYTES >> 20, processor_count);
+}
+
 static void stop_and_collect(void)
 {
+    word start = clock_ns(), ready;
+    if (blocks_used > statistics.most_blocks) statistics.most_blocks = blocks_used;
     stop = 1;
     for (int i = 0; i < processor_count; i++) set_reserve(processors[i], HUGE_RESERVE);
     while (running > 1) pthread_cond_wait(&stopped, &heap_lock);
+    ready = clock_ns();
     collect();
+    statistics.collections++;
+    statistics.blocks_copied += blocks_used - processor_count;
+    statistics.stopping += ready - start;
+    word all = clock_ns() - start;
+    statistics.collecting += all;
+    if (all > statistics.longest) statistics.longest = all;
     for (int i = 0; i < processor_count; i++) set_reserve(processors[i], RESERVE_BYTES);
     stop = 0;
     pthread_cond_broadcast(&resumed);
@@ -479,16 +485,12 @@ void enter_runtime(struct processor *P, size_t words)
     }
     int full = blocks_used > blocks_limit;                  /* see allocate_large */
     if (full || (size_t)(P->sp - P->hp) < RESERVE + words) {
-        size_t stack = P->high - P->sp;
-        if (full || blocks_used + 1 > blocks_limit || stack > BLOCK_WORDS / 4)
+        if (full || blocks_used + 1 > blocks_limit)
             stop_and_collect();
-        else {
-            /* Go on in a new region, taking the (small) stack along. */
-            word *old = P->sp, *old_high = P->high;
-            block[BLOCK_OF(P->low)].end = P->hp;
+        else {                                              /* go on in a new region */
+            word stack = close_region(P);
             new_region(P);
-            P->sp = P->high - (old_high - old);
-            memcpy(P->sp, old, (old_high - old) * sizeof(word));
+            if (stack != FALSE) push_underflow(P, stack, 0);
         }
     }
     pthread_mutex_unlock(&heap_lock);

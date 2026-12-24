@@ -59,12 +59,15 @@ DECLARE(rt_schedule);
 DECLARE(rt_schedule_again);
 DECLARE(rt_yield);
 void  push_underflow(struct processor *P, word continuation, size_t offset);
-word  capture(word **sp, word **hp);                    /* move the stack to the heap */
+word  capture(struct processor *P);                     /* turn the stack into a continuation */
 
 #define SAVE_REGISTERS()   (vm.sp = sp, vm.hp = hp)
 #define LOAD_REGISTERS()   (sp = vm.sp, hp = vm.hp)
 
 /* ---- System ---- */
+
+word  clock_ns(void);
+void  print_statistics(void);                           /* about the collector; at exit if TOWER_STATS is set */
 
 word  intern(const char *bytes, size_t length, struct processor *P);     /* may allocate, within the reserve or in malloc memory */
 _Noreturn void fatal(const char *message);
