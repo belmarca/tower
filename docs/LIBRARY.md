@@ -161,10 +161,13 @@ The port is always optional and defaults to `(current-output)`, initially `stdou
     stdout stderr (current-output) (with-output-to port thunk) (with-output-to-string thunk)
     (open-output-string) (get-output-string port)
     (open-output-file path) (open-output-executable path) (close-port port) (flush-output [port])
-    (exit [status])                       flush stdout and stderr, then exit
+    (call-with-output-file path f)        the value of (f port); then closes the port
+    (exit [status])                       flush all ports, then exit
 
-Files and `stdout` are buffered. `stdout` is flushed when the program ends, and by each operation if it is a terminal;
-`stderr` by each operation. Files are not flushed at the end: close them. What one call writes stays together, also if
+Files and `stdout` are buffered. `stdout` is flushed by each operation if it is a terminal, `stderr` always. All ports
+that are still open are flushed when the program ends: by itself, with `exit`, or because of an error that nobody handles.
+Not if a signal ends it, or `%exit`. If an error leaves the procedure given to `call-with-output-file`, the file stays open
+until then. What one call writes stays together, also if
 several threads write to one port. A thread started inside `with-output-to-string` writes to that string too, but only
 what it has written before the end is there: join it first.
 Input ports are not locked: threads that share one must see to it themselves.
@@ -184,6 +187,7 @@ The port is optional and defaults to `stdin`.
     (read-with-positions port note)       same, and calls (note pair line) for each pair read
     (read-from-string s)                  list of all the data in s
     (open-input-file path) (open-input-string s) (close-port port)
+    (call-with-input-file path f)         the value of (f port); then closes the port
     (read-file path) (write-file path s)
 
 All but `read-all` and `read-from-string` return an eof object at the end. The line of a pair is that where its car starts;

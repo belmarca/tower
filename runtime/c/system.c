@@ -235,6 +235,7 @@ static sword transfer(int writing, int fd, word string, size_t start, size_t cou
     host_begin(&h, "transfer", &string, 1, HOST_BLOCKS);
     host_go(&h);
     do n = writing ? write(fd, buffer, count) : read(fd, buffer, count); while (n < 0 && errno == EINTR);
+    if (n < 0) n = -errno;
     host_back(&h);
     host_end(&h, VOID);
     if (!writing && n > 0) memcpy(STRING_BYTES(string) + start, buffer, n);
@@ -249,7 +250,7 @@ static sword transfer(int writing, int fd, word string, size_t start, size_t cou
         RETURN(FIX(n_));                                                    \
     } while (0)
 
-/* (%read fd string start count)   (%write fd string start count) */
+/* (%read fd string start count)   (%write fd string start count): how many bytes, or -errno */
 SEGMENT(rt_read)
 {
     word a4 = MORE(4);

@@ -39,6 +39,9 @@
 
 (rename-file (at "a/z") (at "y"))
 (check (read-file (at "y")) "12345")
+(check (call-with-output-file (at "y") (lambda (p) (write-string "one\ntwo" p) 'value)) 'value)
+(check (call-with-input-file (at "y") (lambda (p) (list (read-line p) (read-line p)))) '("one" "two"))
+(check-error (call-with-input-file (at "none") read-line) "cannot open file: ")
 (check-error (rename-file (at "a/z") (at "y")) "cannot rename file: ")
 (check-error (delete-directory (at "a/b")) "cannot delete directory: ")
 (delete-file (at "a/b/x"))

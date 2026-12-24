@@ -28,6 +28,12 @@
 (define (close-input-port port)
   (when (input-port-fd port) (%close (input-port-fd port))))
 
+;; Call f with a port that reads the file, and close it when f returns.
+(define (call-with-input-file path f)
+  (let* ((port (open-input-file path)) (value (f port)))
+    (close-input-port port)
+    value))
+
 (define (close-port port)
   (if (input-port? port) (close-input-port port) (close-output-port port)))
 
@@ -51,7 +57,7 @@
             (set-input-port-line-start! port (- (input-port-line-start port) pos))
             (if (%thread) (wait-for-input (input-port-fd port)))
             (let ((n (%read (input-port-fd port) new unread (- (string-length new) unread))))
-              (cond ((< n 0) (error "cannot read file:" (input-port-name port)))
+              (cond ((< n 0) (%file-error "cannot read file:" (input-port-name port) n))
                     ((= n 0) #f)
                     (else (set-input-port-end! port (+ unread n)) #t))))))))
 
