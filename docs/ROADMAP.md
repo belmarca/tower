@@ -95,7 +95,8 @@ From writing a tutorial and a real program (examples/site) with nothing but the 
 problems were fixed on the way; these remain, the most annoying first.
 - [~] **Fast builds**, which the user wants as a goal of its own, without slower programs (branch `fast-cycle`). Nearly all the
       time is gcc's: 2.9 s for `fib`, as the library is compiled with each program. `tower -s` compiles it once, and is then
-      faster than Gambit, but programs are 0 to 5% slower. So: remove that loss, then make it the default. Also: 16 s after
+      faster than Gambit, but programs are 0 to 5% slower. Found: compiled code loses nothing (instructions within 1%, two of 14 programs 1 to 2%),
+      the collector does, as it scans the data of the whole library each time. So: remove that, then make it the default. Also: 16 s after
       a comment in a module of 300 lines changed
 - [~] Files and the system: directories, times, environment, other programs (lib/files.scm; branch `example`)
 - [~] A file that is not closed loses its data; `string-replace`, `let-values`, files as strings (branch `example`)
@@ -113,7 +114,9 @@ Nothing waits for these; each says what is the case until you decide.
 2. **Exact integers without limit** are a choice for each file, `(exact-numbers)`, and always there in R7RS (NUMBERS.md). As
    the default, programs with floating-point numbers would take 2 to 5 times as long, and executables would double. Agreed?
 3. **`tower -s` by default?** Decided (13:44): builds must be fast, but not at the price of run-time speed. So it becomes the default
-   as soon as it costs nothing: see section 7.
+   as soon as it costs nothing: see section 7. **Open: size.** `fib` has 2.0 MB with `-s` and 0.55 MB as a whole program (Gambit: 10),
+   since the linker cannot drop unused parts of the library. Now: accepted for the default, whole programs on request, and dividing
+   the library's data so that the linker can drop them comes afterwards.
 4. **`.tower/` next to the sources**, or one cache for each user? Now: next to the sources, or `TOWER_CACHE`.
 5. **Exporting a record**: a short way to export all procedures of a `define-record`? And renaming on import?
    Now: list the names; full names like `shapes#area` always work.
