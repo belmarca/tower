@@ -16,7 +16,7 @@ whole heap around each one; asan has the sanitizers of GCC, also with tiny block
 import argparse, os, re, resource, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
-from generate import Generator, text
+from generate import Generator, size, text
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
@@ -173,14 +173,6 @@ class Fuzzer:
 
 
 # ---- Smaller programs -----------------------------------------------------------------
-
-def size(form):
-    return 1 if isinstance(form, str) else 1 + sum(map(size, form))
-
-
-KEYWORDS = {'if', 'let', 'let*', 'letrec', 'lambda', 'set!', 'begin', 'cond', 'case', 'match', 'quote', 'quasiquote',
-            'define', 'parameterize', 'and', 'or', 'when', 'else', '=>', '?', '_', '.', 'unquote', 'unquote-splicing'}
-
 
 def subexpressions(form):
     """Paths to the places in a form that hold expressions."""

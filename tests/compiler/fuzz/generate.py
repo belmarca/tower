@@ -39,6 +39,10 @@ def text(form, number):
     return '(' + ' '.join(text(f, number) for f in form) + ')'
 
 
+def size(form):
+    return 1 if isinstance(form, str) else 1 + sum(map(size, form))
+
+
 def is_fun(type):
     return isinstance(type, tuple)
 
@@ -693,6 +697,13 @@ class Generator:
     # ---- The whole case
 
     def case(self):
+        while True:                             # a few would be enormous
+            forms = self.any_case()
+            if size(forms) < 2500:
+                return forms
+            self.globals, self.assignable = {}, set()
+
+    def any_case(self):
         out = []
         for _ in range(self.rng.randint(0, 3)):                     # variables
             self.counter += 1
