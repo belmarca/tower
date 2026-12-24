@@ -85,7 +85,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [ ] **Defect:** after one out-of-memory error the next exhaustion can end the program with `fatal` instead of an error, depending on
       `TOWER_MEMORY` (seen with 600). Branch `memory-limit`.
 - [x] Allocate more before the first collections when much is alive (`MINIMUM_BLOCKS`): half of the gain, for one number (branch `nursery`)
-- [~] Partial evaluation: compilers from interpreters (branch specialize)
+- [x] Partial evaluation: compilers from interpreters (docs/SPECIALIZE.md)
+- [ ] ... of interpreters in a module compiled separately; in R7RS programs
 - [~] Threads that move between processes; heap images (branch mobile)
 - [~] All schedules of a threaded program, up to a number of switches; replay, and step backwards
       (branch replay). It has found three bugs in `thread-interrupt!` that no stress test showed

@@ -26,10 +26,10 @@ There are three worlds. Which one a text is in, its file says:
 | `(/ 1 3)` | 0.3333333333333333 | 1/3 | 1/3 |
 | `(quote 1/3)` | a symbol | a number | a number |
 | in the REPL | as it starts | after typing the form, for what is typed from then on | `tower --r7rs` |
-| executable, fib | 452 KB | 855 KB | 1174 KB |
-| compiling it, processor time | 9 s | 17 s | 27 s |
-| running fib, relative | 1 | 1.1 | 1.3 |
-| running a loop with flonums, relative | 1 | 8 | 1.8 |
+| executable, fib | 457 KB | 859 KB | 1179 KB |
+| compiling it, processor time | 9 s | 18 s | 28 s |
+| running fib, relative | 1 | 1.0 | 1.9 |
+| running a loop with flonums, relative | 1 | 7 | 2 |
 
 The last lines: `(fib 38)` and the inner loop of bench/mandelbrot, the same text in the three worlds, on a busy machine; minimum
 of 5 runs. The loop is the worst case that we know; see [Measurements](#measurements).
@@ -198,26 +198,28 @@ two procedures of the runtime.
 
 | | |
 |---|---|
-| fib 1.2, ack 0.8, nqueens 1.0, sieve 1.2, fannkuch 1.2, quicksort 1.1, list-ops 1.1, word-count 1.1, closures 1.0, bytecode 1.0, binary-trees 1.2 | fixnums |
-| sha256 2.5 | bitwise operations (why, has not been examined further) |
-| nbody 1.7, matmul 4.1, spectral-norm 4.0, mandelbrot 5.7 | flonums |
+| fib 1.0, nqueens 1.0, binary-trees 1.0, word-count 0.9, quicksort 1.1, sieve 1.1 | fixnums |
+| ack 1.6 | fixnums; it has the same direct function, but GCC makes less of it. Not examined |
+| sha256 2.6 | bitwise operations. Not examined |
+| fannkuch 1.2, list-ops 1.1, closures 1.0, bytecode 1.0 | fixnums; measured before direct functions (DIRECT.md) |
+| nbody 1.7, matmul 4.1, spectral-norm 4.0, mandelbrot 5.7 | flonums; the same |
 
-The executable is about twice as large (fib: 452 KB, then 855), compiling takes 1.7 to 2.2 times the processor time, and some
+The executable is about twice as large (fib: 457 KB, then 859), compiling takes 1.7 to 2.2 times the processor time, and some
 100 000 instructions more run at the start. That flonums suffer is not in the nature of things: see Open.
 
 **Large numbers**, milliseconds (`tests/numbers/bench/`):
 
 | | Tower | Python 3.14 | Gambit | GMP, from C |
 |---|--:|--:|--:|--:|
-| 20000!, one factor after the other | 182 | 134 | 168 | 45 |
-| 100000!, by halves | 82 | 275 | 129 | 30 |
-| to decimal, 456574 digits | 189 | 266 | 340 | 48 |
-| and back | 97 | 229 | 124 | 24 |
-| fibonacci(10 million) | 302 | 3885 | 399 | 115 |
-| to decimal, 2 million digits | 1359 | | 2299 | 362 |
-| 3000 digits of pi, one by one | 577 | 434 | 720 | 79 |
-| ten powers modulo 2048 bits | 142 | 379 | 1251 | 49 |
-| three powers modulo 4096 bits | 306 | 805 | 2013 | 94 |
+| 20000!, one factor after the other | 173 | 131 | 201 | 44 |
+| 100000!, by halves | 86 | 256 | 157 | 27 |
+| to decimal, 456574 digits | 193 | 266 | 369 | 44 |
+| and back | 102 | 272 | 90 | 22 |
+| fibonacci(10 million) | 314 | 3295 | 258 | 105 |
+| to decimal, 2 million digits | 1223 | | 1433 | 370 |
+| 3000 digits of pi, one by one | 525 | 320 | 532 | 76 |
+| ten powers modulo 2048 bits | 153 | 311 | 878 | 44 |
+| three powers modulo 4096 bits | 253 | 700 | 1822 | 97 |
 
 In Gambit, the modular power is a loop in the test, with `modulo`. Python was not asked for 2 million decimal digits.
 
@@ -228,6 +230,6 @@ In Gambit, the modular power is a loop in the test, with `modulo`. Python was no
 - Printing computes the transforms of the powers and their inverses again for each division. Keeping them should
   save about a third of the time for huge numbers: a guess.
 - Loops with flonums. If the type of an operand is unknown, that of the sum is, too, and it does not stay in a register. R7RS
-  programs do better: the loop that takes 8 times as long here takes 1.8 times as long there. What `src/r7rs.scm` does
+  programs do better: the loop that takes 7 times as long here takes twice as long there. What `src/r7rs.scm` does
   should be possible here as well. This matters most if exact numbers should ever become the default.
 - The seed does not know large integers. A program that needs them is not run by it.

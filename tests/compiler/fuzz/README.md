@@ -40,6 +40,10 @@ programs that once failed are kept. When you fix a bug, add it there, reduced.
 | `separate` | the same, by `tower -s`, with the options of `gc` | what interfaces say; modules that the collector does not see |
 | `run` | the same, by `tower run` | loading |
 | `eval` | loaded in the REPL | wrong results of the evaluator; no C compiler, thousands of programs a minute |
+| `residual` | with `--specialized`: evaluated after partial evaluation, by `tests/specialize/evaluate.scm` | wrong results of `src/specialize.scm`, without a C compiler |
+
+With `--specialized`, the body of each program is inside of `(specialized ...)`, in any of these modes (docs/SPECIALIZE.md).
+`--no-callcc` leaves out programs with `call/cc`: without it, the partial evaluator dares more.
 
 | `r7rs-eval` | in R7RS, loaded in its REPL | the front end, macros, the library, the evaluator; 2000 programs a minute |
 | `r7rs`, `r7rs-plain`, `r7rs-run` | the same, compiled with the options of `gc`, with `-O1`, by `tower run` | wrong code for what R7RS programs do |

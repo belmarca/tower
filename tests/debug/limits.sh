@@ -1,0 +1,34 @@
+#!/bin/sh
+# Memory may end at any moment, also while an earlier error still holds much of it: so try many limits. Each result
+# must be right or an error; the program must go on (status 0), and stay within the limit but for its own 40 MB.
+#
+#     limits.sh [compiler]
+cd "$(dirname "$0")/../.." || exit 1
+compiler=${1:-build/tower-compiler} tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
+failures=0
+try() {   # megabytes; the rest is for env
+    limit=$1; shift
+    env TOWER_MEMORY="$limit" "$@" "$compiler" --library lib/ --repl < tests/debug/limits.in > "$tmp" 2>&1 &
+    # Whoever ignores the limit could take all the memory of the machine: watch it, for at most a minute.
+    tenths=0 pid=$!
+    while used=$(awk '/^VmRSS/ { print int($2 / 1024) }' /proc/$pid/status 2>/dev/null) && [ "$used" ]; do
+        [ "$used" -lt $((limit + 200)) ] && [ $tenths -lt 600 ] || kill -9 $pid
+        sleep 0.1; tenths=$((tenths + 1))
+    done
+    wait $pid; status=$?
+    awk -v status=$status -v most=$((limit + 40)) '
+        { sub(/^([0-9]*> )+/, "") }
+        /^error: out of memory$/ { errors++ }
+        /^error/ && !/^error: out of memory$/ || /^fatal/ { print; bad = 1 }
+        /^[0-9]+$/ { if ($0 !~ /^(1001|10001|50001|100001)$/) { print "wrong: " $0; bad = 1 } }
+        /^peak/ { for (i = 2; i <= NF; i++) if ($i ~ /^[0-9]+$/) peak = $i / 1024 }
+        END { if (peak > most) print "used MB: " peak
+              exit bad || status || !errors || !peak || peak > most }' "$tmp" ||
+        { echo "limits: FAILED at $limit MB $*, status $status"; failures=1; }
+}
+for limit in 200 250 300 350 400 450 500 550 600 650 700 750 800; do
+    try $limit
+    try $((limit + 25)) TOWER_CORES=1
+done
+[ $failures = 0 ] && echo "limits: ok"
+exit $failures

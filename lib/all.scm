@@ -11,6 +11,7 @@
 (include "numbers.scm")
 (include "output.scm")
 (include "input.scm")
+(include "files.scm")
 (include "reader.scm")
 (include "debug.scm")
 (include "advice.scm")
