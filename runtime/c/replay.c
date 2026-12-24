@@ -231,7 +231,7 @@ sword replay_more(sword value)
 /* ---- What is shared by all copies of the process --------------------------------------------- */
 
 #define CHECKPOINTS 14
-#define CHECKPOINT_BYTES  ((size_t)1 << 30)            /* memory for all of them, more or less */
+#define CHECKPOINT_BYTES  ((size_t)1 << 29)            /* memory for all of them, more or less */
 
 /* What a copy shall do when it wakes up. */
 enum { RUN, BACK, STEP, LOCAL, FOLLOW, PLACE };

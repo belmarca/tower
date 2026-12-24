@@ -48,10 +48,20 @@ END
 timeout 60 bin/tower record -o "$tmp/log" "$tmp/hangs.scm" > "$tmp/recorded" 2>&1 & recorder=$!
 for i in $(seq 100); do grep -q . "$tmp/recorded" && break; sleep 0.1; done
 sleep 0.5
-kill -INT $recorder             # timeout passes it on
+pkill -INT -P $recorder         # not timeout itself: sh lets it ignore the signal
 wait $recorder; [ $? = 130 ] || fail "control-C: status"
 printf ',back 3\n,q\n' | timeout 60 bin/tower debug --replay "$tmp/log" > "$tmp/replayed" 2>&1
 [ "$(grep -c 'in collatz (.*): n = ' "$tmp/replayed")" = 2 ] || { fail "control-C"; cat "$tmp/replayed"; }
+
+# Looking at each step must not change the run: search it from its start, then go on to its end.
+# This one ends with a deadlock, and its error is printed by a loop that also ends in a joining place.
+for seed in 1 2 3 4; do
+    timeout 60 bin/tower record -s $seed -o "$tmp/log" tests/replay/deadlock.scm > "$tmp/recorded" 2>&1
+    printf ',back 1\n,back 4\n,when x\n,go\n,q\n' | timeout 60 bin/tower debug --replay "$tmp/log" > "$tmp/replayed" 2>&1
+    [ "$(grep -c '^error: deadlock' "$tmp/replayed")" = 2 ] && ! grep -q 'not the run' "$tmp/replayed" ||
+        { fail "deadlock, seed $seed"; cat "$tmp/replayed"; }
+done
+echo "replay: deadlock done"
 
 # The debugger. The times of the steps change with the library.
 timeout 60 bin/tower record -s 1 -o "$tmp/log" tests/replay/back.scm > "$tmp/recorded" 2>&1
