@@ -148,6 +148,16 @@ M
 } >"$tmp/out"
 check mistakes
 
+# A circle is reported at its (use ...), also if a module still has an interface from before
+mkdir "$tmp/circle" && cd "$tmp/circle"
+echo '(export a) (define (a) 1)' >a.scm; echo '(use "a.scm") (export b) (define (b) (a))' >b.scm
+echo '(use "a.scm") (use "b.scm") (print (b))' >main.scm
+"$tower" run main.scm >"$tmp/out" 2>&1
+echo '(use "b.scm") (export a) (define (a) 1)' >a.scm
+"$tower" run main.scm 2>&1 | head -1 >>"$tmp/out"
+printf '1\nerror: b.scm:1: modules use each other: a.scm b.scm a.scm (use "a.scm")\n' | diff - "$tmp/out" || fail "a circle with an old interface"
+cd "$tmp/mistakes"
+
 # What only warns: numbers of arguments, checked with the interface
 echo '(export f) (define (f x) (if (> x 0) (f (- x 1)) x))' >m.scm; echo '(use "m.scm") (define (g) (f 1 2))' >main.scm
 for how in 'run main.scm' '-c main.scm' '-s main.scm -o x'; do
@@ -191,6 +201,12 @@ for i in 1 2 3 4 5; do
 done
 ls .tower | grep new && fail "directories left behind"
 echo "modules: several compilers at the same time ok"
+
+# ---- Random programs of several modules, changed step by step (see projects.py, which can do much more)
+
+# These steps still find known defects: headers and relative -I, and two compilers with different options
+"$here/projects.py" --tree "$root" --build "$tmp/projects" --quick --no-reduce --jobs 3 --first 100 --count 3 --steps 6 \
+    --without header,relative,two,interrupt || fail "random programs of several modules"
 
 [ $failed = 0 ] && echo "modules: all tests passed"
 exit $failed
