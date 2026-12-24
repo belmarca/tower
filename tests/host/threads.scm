@@ -109,6 +109,19 @@
 (set! napping #f)
 (check (length (map thread-join nappers)) (* 2 (%core-count)))
 
+;; Interrupted during such a call, a thread notices when the call is over, although it never waits
+;; after that.
+(let* ((inside #f) (noticed #f)
+       (t (spawn (lambda ()
+            (set! inside #t)
+            (nap 100000)
+            (let ((end (+ (%clock) 5000000000)))
+              (let loop () (cond (noticed #t) ((> (%clock) end) #f) (else (loop)))))))))
+  (let wait () (if (not inside) (begin (thread-yield) (wait))))
+  (sleep .02)
+  (thread-interrupt! t (lambda () (set! noticed #t)))
+  (check (thread-join t) #t))
+
 ;; Threads that compute all the time leave some to those that wait for files: with
 ;; as many of them as this, 50 waits once took 64 time slices each, over 16 seconds.
 (define-host (make-timer) int

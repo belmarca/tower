@@ -48,6 +48,11 @@ SEGMENT(rt_on_signal)
 
 #define THREAD_PENDING(t)  RECORD_REF(t, 7)              /* see lib/threads.scm */
 
+int interruption_pending(struct processor *P)
+{
+    return P->thread != FALSE && IS_CLOSURE(__atomic_load_n(&THREAD_PENDING(P->thread), __ATOMIC_SEQ_CST));
+}
+
 int signals_pending(void)
 {
     return __atomic_load_n(&events[0].count, __ATOMIC_RELAXED) || __atomic_load_n(&events[1].count, __ATOMIC_RELAXED);
@@ -56,14 +61,15 @@ int signals_pending(void)
 /* Call the handlers, and what others have asked our thread to do. The stack must be complete: whatever is on top will be returned to. */
 #define SERVE_SIGNALS()                                                                     \
     do {                                                                                    \
-        for (struct event *e = events; e < events + 2 && !vm.leaving; e++)                  \
+        if (vm.leaving) { vm.leaving |= MISSED; break; }                                    \
+        for (struct event *e = events; e < events + 2; e++)                                 \
             if (UNLIKELY(__atomic_load_n(&e->count, __ATOMIC_RELAXED))) {                   \
                 int n = __atomic_exchange_n(&e->count, 0, __ATOMIC_RELAXED);                \
                 if (!n) continue;                       /* another processor was faster */  \
                 ARGC(1);                                                                    \
                 JUMP1(CODE_OF(e->handler), e->handler, FIX(n));                             \
             }                                                                               \
-        if (vm.thread != FALSE && !vm.leaving && MAY_NOTICE() && UNLIKELY(IS_CLOSURE(THREAD_PENDING(vm.thread)))) { \
+        if (vm.thread != FALSE && MAY_NOTICE() && UNLIKELY(IS_CLOSURE(THREAD_PENDING(vm.thread)))) { \
             word f = THREAD_PENDING(vm.thread);                                             \
             if (compare_and_swap(&THREAD_PENDING(vm.thread), f, FALSE)) { ARGC(0); JUMP0(CODE_OF(f), f); } \
         }                                                                                   \

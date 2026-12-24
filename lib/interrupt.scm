@@ -18,10 +18,16 @@
 ;; There may be a value in the slot of t, which it has been given but has not taken yet.
 (define (thread-interrupt! t f)
   (define (interruption) (let ((slot (thread-slot t))) (f) (set-thread-slot! t slot)))
+  (define (ask)                         ; whole: or our end could leave t asleep, with a request
+    (%hold!)
+    (let ((done? (%record-cas! t %thread:pending #f interruption)))
+      (if done? (begin (%poke t) (%wake-early! t)))
+      (%let-go!)
+      done?))
   (cond ((eq? t (%thread)) (f) #t)
-        ((%record-cas! t %thread:pending #f interruption) (%poke t) (%wake-early! t) #t)
+        ((ask) #t)
         ((eq? (thread-waiting t) #t) #f)
-        ((%thread) (%spin) (thread-interrupt! t f))    ; it has not started, or another one comes first
+        ((%thread) (%spin) (thread-interrupt! t f))     ; it has not started, or another one comes first
         (else #f)))
 
 ;; Raise c in thread t.
@@ -29,7 +35,8 @@
 
 ;; If t is waiting, take it out of the state of what it waits for, and wake it: `%wait'
 ;; returns 'again. It may have been woken by somebody else just now, or not be there yet;
-;; then we do nothing: it will find what is pending by itself.
+;; then we do nothing: it will find what is pending by itself. The caller holds interruptions
+;; of its own back.
 (define (%wake-early! t)
   (let ((x (thread-waits-for t)))
     (cond ((cond ((mutex? x) (%leave-mutex! x t))

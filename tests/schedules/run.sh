@@ -57,15 +57,15 @@ bug() {
     fi
 }
 
-# A request that came while its thread was `leaving' was forgotten if that need not wait.
+# A request that came while interruptions were held back was forgotten.
 bug forgotten "need not wait" scheduler.c \
-    's/^    if (IS_CLOSURE(.*THREAD_PENDING(vm.thread).*signals_pending()) INTERRUPT_SELF();$//'
+    's/^    INTERRUPT_SELF();$//'
 # A thread that is woken does not look whether it is to be interrupted.
 bug no-look "raise: ends a wait for a value" scheduler.c \
     's/^    if (IS_CLOSURE(.*THREAD_PENDING(a1).*INTERRUPT_SELF();$//'
 # The time slice of a processor that was leaving its thread could end.
 bug leaving "time slices" scheduler.c \
-    's|vm.leaving = 1;|vm.leaving = 0;|'
+    's|vm.leaving = ON_THE_WAY;|vm.leaving = 0;|; s|LET_GO(ON_THE_WAY);|vm.leaving = 0;|'
 # One who waits enters the queue, but does not look whether it is to be interrupted.
 bug no-look-back "raise: ends a wait for a value" threads.scm \
     's|(if (thread-pending me) (%wake-early! me))||'
@@ -84,6 +84,13 @@ bug released-twice "for a notification" threads.scm \
 # An interruption that receives a value overwrote the one that its thread had been given.
 bug slot-used-twice "just given" interrupt.scm \
     's|(f) (set-thread-slot! t slot)|(f)|'
+
+# An error ended a sender that had taken the receiver out of the queue, but not woken it.
+bug half-done "hands over" threads.scm \
+    's|(%hold!)||; s|(%let-go!)|(void)|'
+# The second error for a thread came while the first was being handled: it reached the program.
+bug second-error "two errors" threads.scm \
+    's|(set-cdr! handlers handlers).*$||'
 
 [ $failed = 0 ] && echo "schedules: all tests passed"
 exit $((failed > 0))

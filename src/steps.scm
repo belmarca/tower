@@ -23,6 +23,7 @@
 (define step:read ''0)
 (define step:write ''1)
 (define step:cas ''2)
+(define step:let-go ''13)
 
 (define (step operation object field old)
   (list 'call '(global %step) operation object field old))
@@ -53,6 +54,7 @@
   (match e
     (('prim '%record-cas! r i old new)
      (with-operands (cddr e) (lambda (v) (list (step step:cas (car v) (cadr v) (caddr v)) (append '(prim %record-cas!) v)))))
+    (('prim '%let-go!) (here (list 'begin (step step:let-go '(prim %thread) ''0 ''#f) e)))
     (('prim (? (lambda (op) (memq op '(vector-ref vector-set!))) op) . operands)
      (if (string-prefix? "lib/" source-file) e       ; there they are immutable
          (with-operands operands
@@ -145,4 +147,4 @@
   (change x))
 
 ;; What runtime/c/explore.c provides, in programs compiled in this way.
-(define step-procedures '((%step 4) (%explore 1) (%run-ready 1) (%made-ready 0) (%wake 1) (%set-clock! 1)))
+(define step-procedures '((%step 4) (%explore 1) (%run-ready 1) (%made-ready 0) (%wake 1) (%set-clock! 1) (%miss! 0)))

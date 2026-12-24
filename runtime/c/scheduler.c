@@ -498,6 +498,14 @@ void start_scheduler(void)
 }
 
 
+/* The end of a section in which we could not be interrupted, but should have been. */
+void let_in(void)
+{
+    vm.leaving = 0;
+    INTERRUPT_SELF();
+}
+
+
 /* ---- The operations --------------------------------------------------------------------------------- */
 
 /*
@@ -524,6 +532,9 @@ SEGMENT(rt_schedule)
     start_scheduler();                                  /* the only thread may be the first to wait */
     sp = vm.high;
     __atomic_store_n(&vm.thread, FALSE, __ATOMIC_RELAXED);      /* rt_poke looks at it */
+    if (EXPLORING && (vm.leaving & ~MISSED) != ON_THE_WAY && vm.leaving > (HELD | MISSED))      /* HELD: see %finish-thread */
+        FAILED("a thread stops while it holds interruptions back");
+    if (vm.leaving & MISSED && !EXPLORING) interrupt(&vm);      /* it may be a signal */
     vm.leaving = 0;
     vm.dynamic = NIL;
     LAST_STEP();
@@ -589,10 +600,8 @@ SEGMENT(rt_stay)                                        /* f returned: we go on 
     NEXT_STEP(rt_stay_here, 1, STEP_WRITE, vm.thread, 1, FALSE);
     if (EXPLORING && THREAD_RESUME(vm.thread) == FALSE) FAILED("a thread runs on two processors");
     THREAD_RESUME(vm.thread) = FALSE;
-    vm.leaving = 0;
-    /* A space test may have failed meanwhile for the sake of an interruption, in vain. */
-    NEXT_STEP(rt_stay_look, 1, STEP_LOOK, vm.thread, 7, FALSE);
-    if (IS_CLOSURE(__atomic_load_n(&THREAD_PENDING(vm.thread), __ATOMIC_SEQ_CST)) || signals_pending()) INTERRUPT_SELF();
+    NEXT_STEP(rt_stay_let_go, 1, STEP_LET_GO, vm.thread, 0, FALSE);
+    LET_GO(ON_THE_WAY);
     RETURN(a1);
 }
 
@@ -615,8 +624,9 @@ SEGMENT(rt_suspend)
 {
     POLL(rt_suspend, 1);
     STEP(rt_suspend, 1, STEP_SUSPEND, vm.thread, 1, FALSE);
+    if (EXPLORING && vm.leaving) FAILED("a thread waits while it holds interruptions back");
     SAVE_THREAD();
-    vm.leaving = 1;
+    vm.leaving = ON_THE_WAY;
     FRAME(0, rt_stay);
     ARGC(1);
     JUMP1(CODE_OF(a1), a1, vm.thread);

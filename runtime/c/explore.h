@@ -42,7 +42,8 @@ enum step {
     STEP_SLEEP, STEP_CANCEL_SLEEP,                      /* field: until when */
     STEP_CLOCK,
     STEP_AWAIT,                                         /* go on when something we have seen changes */
-    STEP_RUN, STEP_LOOK                                 /* say that a thread is running; look at `pending` */
+    STEP_RUN, STEP_LOOK,                                /* say that a thread is running; look at `pending` */
+    STEP_LET_GO                                         /* interruptions may come again, see HOLD in vm.h */
 };
 
 #ifdef EXPLORE
@@ -59,7 +60,7 @@ extern int notice;
 # define MAY_NOTICE()  (!EXPLORING || (notice && !(notice = 0)))
 
 /* What interrupt(&vm) does: from now on, the thread must notice. */
-extern int poked;
+extern int poked, missed;                               /* missed: a poke came while we held it back */
 # define INTERRUPT_SELF()  do { if (EXPLORING) poked = 1; else interrupt(&vm); } while (0)
 
 # define STEP(name, n, op, x, i, expected)                                  \

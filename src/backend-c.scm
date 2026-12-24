@@ -196,6 +196,7 @@
         (void w #f "VOID") (eof-object w #f "EOFVAL")
         (%thread w #f "vm.thread") (%set-thread! n #f "__atomic_store_n(&vm.thread, $1, __ATOMIC_RELAXED)")
         (%record-cas! t #f "RECORD_CAS($1, UNFIX($2), $3, $4)")
+        (%hold! n #f "HOLD()") (%let-go! n #f "LET_GO(HELD)")
         (%dynamic w #f "vm.dynamic") (%set-dynamic! n #f "vm.dynamic = $1")
         (cell-ref w #f "CELL_VALUE($1)") (cell-set! n #f "STORE(CELL_VALUE($1), $2)")
         (self w #f "self")))

@@ -358,5 +358,22 @@
             (iota 100))
        (iota 100))
 
+;; A second error comes while the first ends the thread: that is all it does
+(let ((report %report-thread-error))
+  (set! %report-thread-error (lambda (t c) (thread-yield)))
+  (check "two errors for one thread"
+         (every (lambda (i)
+                  (let ((t (spawn (lambda () (let loop () (thread-yield) (loop))))))
+                    (thread-raise! t 'enough)
+                    (thread-raise! t 'enough)
+                    (eq? (try (lambda () (thread-join t)) (lambda (c) c)) 'enough)))
+                (iota (* 1000 scale)))
+         #t)
+  (set! %report-thread-error (lambda (t c) (error "the report fails")))
+  (check "an error in the report of an error"
+         (try (lambda () (thread-join (spawn (lambda () (raise 'enough))))) condition-message)
+         "the report fails")
+  (set! %report-thread-error report))
+
 (print (if (= failures 0) "threads: all good" "threads: FAILURES"))
 (exit (if (= failures 0) 0 1))

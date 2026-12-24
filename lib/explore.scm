@@ -38,13 +38,15 @@
 (define %op:await 10)
 (define %op:run 11)                     ; a processor says that it runs the thread
 (define %op:look 12)                    ; then it looks whether somebody wants to interrupt it
-(define %op:choose 13)                  ; any of 0 ... object - 1
-(define %op:start 14)                   ; of a new context
-(define %op:wake 15)                    ; the timer of a thread
+(define %op:let-go 13)                  ; from here on, it can be interrupted again: see HOLD in runtime/c/vm.h
+(define %op:choose 14)                  ; any of 0 ... object - 1
+(define %op:start 15)                   ; of a new context
+(define %op:wake 16)                    ; the timer of a thread
 
 ;; What a context can do at a step, besides going on, or choosing a number:
 (define %notice -1)                     ; an interruption, then the step
 (define %tick -2)                       ; let another thread have the processor, then the step
+(define %signal -3)                     ; call the handler of a signal, then the step
 
 (define-record %context
   index         ; order of creation, in this run
@@ -53,9 +55,11 @@
   op object field old at        ; its next step, and where that is in the source
   thread        ; or #f
   leaving?      ; somebody else may run its thread already
+  held?         ; it holds interruptions back
   clock         ; which steps have happened before its next one: see Order
   children      ; number of contexts it has created
-  poked?)       ; its thread must notice interruptions before it waits
+  poked?        ; its thread must notice interruptions before it waits
+  missed?)      ; it was poked while it held them back
 
 (define %contexts '())                  ; those that have not ended, the latest first
 (define %context-count 0)
@@ -71,8 +75,8 @@
         (let ((id (table-count %ids))) (table-set! %ids key id) id))))
 
 (define (%new-context! creator op go object field)
-  (let ((c (make-%context %context-count (%new-id creator) go op object field #f %at #f #f
-                          (if creator (%context-clock creator) (vector)) 0 #f)))
+  (let ((c (make-%context %context-count (%new-id creator) go op object field #f %at #f #f #f
+                          (if creator (%context-clock creator) (vector)) 0 #f #f)))
     (set! %context-count (+ %context-count 1))
     (set! %contexts (cons c %contexts))
     c))
@@ -81,7 +85,7 @@
 
 (define (%interrupted? c)               ; does its thread have an interruption to notice?
   (let ((t (%context-thread c)))
-    (and t (not (%context-leaving? c)) (not (= (%context-op c) %op:look)) (procedure? (thread-pending t)))))
+    (and t (not (%context-held? c)) (not (= (%context-op c) %op:look)) (procedure? (thread-pending t)))))
 
 ;; A thread that waits in a loop for a change may only go on when another one has changed
 ;; something it has looked at since it last waited there: else it would do the same again.
@@ -104,11 +108,13 @@
 
 ;; All that c could do now.
 (define (%alternatives c)
-  (let ((op (%context-op c)) (notice (if (%interrupted? c) (list %notice) '())))
+  (let* ((op (%context-op c)) (interrupted (if (%interrupted? c) (list %notice) '()))
+         (notice (if (and %signal-handler (not (%context-held? c)) (%context-thread c) (not (= op %op:look)))
+                     (append interrupted (list %signal)) interrupted)))
     (cond ((= op %op:choose) (iota (%context-object c)))
           ((= op %op:await) (append (if (pair? (%news c)) '(0) '()) (if (%asked? c) notice '())))
-          ((= op %op:suspend) (if (and (%context-poked? c) (pair? notice)) notice (cons 0 notice)))
-          ((and (> %ticks-left 0) (not (= op %op:look)) (%context-thread c) (not (%context-leaving? c))) (cons 0 (append notice (list %tick))))
+          ((= op %op:suspend) (if (and (%context-poked? c) (pair? interrupted)) notice (cons 0 notice)))
+          ((and (> %ticks-left 0) (not (= op %op:look)) (%context-thread c) (not (%context-held? c))) (cons 0 (append notice (list %tick))))
           (else (cons 0 notice)))))
 
 ;;; ---------------------------------------------------------------- Order
@@ -145,18 +151,20 @@
     (append
      (cond ((= alternative %notice) (list (cons (%place t %thread:pending) #t)))
            ((= alternative %tick) '())
+           ((= alternative %signal) '())
            ((= op %op:read) (list (cons (%place object field) #f)))
            ((or (= op %op:write) (= op %op:suspend)) (list (cons (%place object field) #t)))
            ((= op %op:cas) (list (cons (%place object field) (eq? (%record-ref object field) (%context-old c)))))
            ((= op %op:poke) (list (cons (%place object 'poked) #t) (cons (%place object 'running) #f)))
            ((= op %op:run) (list (cons (%place object 'running) #t)))
            ((= op %op:look) (list (cons (%place object field) #f)))
+           ((= op %op:let-go) (list (cons (%place object 'poked) #f)))
            ((or (= op %op:sleep) (= op %op:cancel)) (list (cons (%place object 'asleep) #t)))
            ((= op %op:wake) (list (cons (%place object 'asleep) #t) (cons (%place 'time 0) #t)))
            ((= op %op:clock) (list (cons (%place 'time 0) #f)))
            (else '()))
      ;; Whenever a thread runs, it may notice what others have asked it to do.
-     (if (and %interruptions? t (not (%context-leaving? c)) (not (= op %op:look)))
+     (if (and %interruptions? t (not (%context-held? c)) (not (= op %op:look)))
          (list (cons (%place t %thread:pending) #f) (cons (%place t 'poked) #f))
          '()))))
 (define %interruptions? #f)             ; in this run, has a thread changed the `pending' of another?
@@ -193,7 +201,7 @@
                (set! %step-threads (vector-grow %step-threads (* 2 n)))))
     (vector-set! %step-contexts n c)
     (vector-set! %step-clocks n clock)
-    (vector-set! %step-threads n (if (%context-leaving? c) #f (%context-thread c)))
+    (vector-set! %step-threads n (if (%context-held? c) #f (%context-thread c)))
     (set! %step-count (+ n 1))
     (if (not await?)
         (for-each (lambda (i)
@@ -330,10 +338,12 @@
 (define %spawned '())                   ; threads, the latest first
 (define %leave! #f)                     ; ends the run, with its outcome
 (define %step-limit 5000)
+(define %signal-handler #f)             ; until it has been called in this run
 (define %alternative 0)
 
-;; Called by the runtime before each step, on the stack of the context that makes it.
-(define (%explorer op object field old leaving? poked?)
+;; Called by the runtime before each step, on the stack of the context that makes it. leaving: as
+;; in runtime/c/vm.h, a number.
+(define (%explorer op object field old leaving poked?)
   (let ((c %running))
     (if %trace? (%finish-line!))
     (cond ((= op %op:end) (%end-context! c) (%resume! (%choose!)))
@@ -346,11 +356,12 @@
            (set-%context-old! c old)
            (set-%context-at! c %at)
            (set-%context-thread! c (%thread))
-           (set-%context-leaving?! c leaving?)
+           (set-%context-leaving?! c (>= leaving 256))
+           (set-%context-held?! c (> leaving 1))
            (if poked? (set-%context-poked?! c #t))
            (if %trace? (call/cc (lambda (k) (set! %trace-frames (continuation-frames k)))))
            (let ((next (%choose!)))
-             (if (eq? next c) %alternative
+             (if (eq? next c) (%answer)
                  (call/cc (lambda (k) (set-%context-go! c k) (%resume! next)))))))))
 
 (define (%resume! c)
@@ -358,7 +369,10 @@
     (set! %running c)
     (set! %at (%context-at c))
     (set-%context-go! c #f)
-    (if (= (%context-op c) %op:start) (go) (go %alternative))))
+    (if (%context-missed? c) (begin (set-%context-missed?! c #f) (%miss!)))
+    (if (= (%context-op c) %op:start) (go) (go (%answer)))))
+(define (%answer)                       ; what the runtime shall do
+  (if (= %alternative %signal) (let ((f %signal-handler)) (set! %signal-handler #f) f) %alternative))
 
 ;; New contexts for the threads that c has made ready.
 (define (%start-ready! c)
@@ -388,10 +402,10 @@
         (cond ((= %alternative %notice) (set-%context-poked?! c #f))
               ((= %alternative %tick) (set! %ticks-left (- %ticks-left 1)))
               ((= op %op:poke)
-               ;; One that is leaving may already have reacted, in vain.
+               ;; One that holds interruptions back may react at once, in vain.
                (for-each (lambda (x)
-                           (if (and (eq? (%context-thread x) (%context-object c)) (not (%context-leaving? x)))
-                               (set-%context-poked?! x #t)))
+                           (if (eq? (%context-thread x) (%context-object c))
+                               (if (%context-held? x) (set-%context-missed?! x #t) (set-%context-poked?! x #t))))
                          %contexts))
               ((= op %op:sleep)
                (%new-context! c %op:wake #f (%context-object c) (%context-field c)))))
@@ -424,11 +438,13 @@
               (set! %interruptions? #f)
               (set! %time 1000000000)
               (set! %ticks-left ticks)
+              (set! %signal-handler %signal-option)
               (set! %spawned (list main))
               (set! %main-thread main)
-              ;; When it has ended already, it runs twice.
+              (set! %failed '())
               (set! %report-thread-error
-                (lambda (t c) (if (or (not %errors?) (eq? (thread-pending t) 'closed)) ((failed t) c))))
+                (lambda (t c)           ; twice for one thread is always wrong
+                  (if (or (not %errors?) (memq t %failed)) ((failed t) c) (set! %failed (cons t %failed)))))
               (set-registry-threads! %registry '())
               (%set-clock! %time)
               (set! %running
@@ -449,8 +465,10 @@
 
 ;; Nobody can go on.
 (define %leave-threads? #f)
+(define %signal-option #f)
 (define %expected? #f)
 (define %errors? #f)
+(define %failed '())                    ; threads that an error has ended
 (define (%outcome)
   (define (ended? t) (eq? (thread-waiting t) #t))
   (cond ((pair? %contexts) 'spins)
@@ -470,6 +488,7 @@
 ;;     'expect f          (f result) must be true, for the value of (thunk)
 ;;     'ticks n           up to n times, a thread is interrupted at the end of its time slice
 ;;                        (default 0: only thread-interrupt! can notice)
+;;     'signal f          once, or never, any thread that runs calls (f) at any step
 ;;     'preemptions n     no more than n; default: 0, 1, 2, then all schedules
 ;;     'limit n           stop after so many runs (default 1000000)
 ;;     'seconds n         or after so long (default 60)
@@ -517,6 +536,7 @@
     (set! %expected? (option 'expect #f))
     (set! %errors? (option 'errors #f))
     (set! %leave-threads? (option 'leave-threads #f))
+    (set! %signal-option (option 'signal #f))
     (set! %forced (option 'schedule '()))
     (set! %any %step-any)
     (set! %spin %step-spin)
@@ -614,9 +634,10 @@
           (else (string-append (if (thread? object) (%thread-label object) (%object-label object))
                                "." (symbol->string (list-ref (%record-ref type 2) (- field 1))))))))
 
-(define (%step->string op object old value alternative)
+(define (%step->string c op object old value alternative)
   (cond ((= alternative %notice) "is interrupted")
         ((= alternative %tick) "is at the end of its time slice")
+        ((= alternative %signal) "handles the signal")
         ((= op %op:read) "reads")
         ((= op %op:write) "sets")
         ((= op %op:cas) (if (eq? value old) "swaps" "fails to swap"))
@@ -627,6 +648,7 @@
         ((= op %op:wake) (string-append "wakes " (%thread-label object)))
         ((= op %op:clock) "reads the clock")
         ((= op %op:await) "sees a change")
+        ((= op %op:let-go) (if (%context-missed? c) "can be interrupted again: somebody has asked for it" "starts"))
         ((= op %op:run) (string-append "runs " (%thread-label object)))
         ((= op %op:look) (string-append "looks whether to interrupt " (%thread-label object) (if (procedure? (thread-pending object)) ": yes" ": no")))
         ((= op %op:choose) (string-append "chooses " (number->string alternative)))
@@ -646,7 +668,7 @@
                               ((not t) "a processor")
                               ((%context-leaving? c) (string-append (%thread-label t) ", on the way out"))
                               (else (%thread-label t)))
-                        (%step->string op object (%context-old c) value alternative)
+                        (%step->string c op object (%context-old c) value alternative)
                         (if place? (%place object field) #f) (if place? (%place-name object field) #f)
                         (%value->string value 3) #f
                         (%context-at c) (if frame (frame-name frame) #f))

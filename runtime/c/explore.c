@@ -14,7 +14,7 @@
 
 word explorer = FALSE, explored_clock = FIX(0);
 struct step_here step_here;
-int notice, poked;
+int notice, poked, missed;
 
 DECLARE(rt_stepped);
 DECLARE(rt_step_again);
@@ -22,7 +22,7 @@ DECLARE(rt_step_again);
 /*
 ** (%step operation object field old): announce a step, wait for our turn. The explorer
 ** returns -1 if an interruption shall be noticed here, or -2 if the time slice ends
-** here; after that the step is announced again.
+** here, or a procedure to be called; after that the step is announced again.
 **
 **     [CODE(rt_stepped)] [thread] [leaving] [operation] [object] [field] [old]
 */
@@ -34,7 +34,7 @@ SEGMENT(rt_step)
     FRAME(6, rt_stepped);
     SAVED(1) = vm.thread, SAVED(2) = FIX(vm.leaving);
     SAVED(3) = a1, SAVED(4) = a2, SAVED(5) = a3, SAVED(6) = a4;
-    MORE(4) = a4, MORE(5) = vm.leaving ? TRUE : FALSE, MORE(6) = poked ? TRUE : FALSE;
+    MORE(4) = a4, MORE(5) = FIX(vm.leaving), MORE(6) = poked ? TRUE : FALSE;
     poked = 0;
     ARGC(6);
     JUMP3(CODE_OF(explorer), explorer, a1, a2, a3);
@@ -43,6 +43,13 @@ SEGMENT(rt_step)
 SEGMENT(rt_stepped)
 {
     vm.thread = SAVED(1), vm.leaving = (int)UNFIX(SAVED(2));
+    if (missed && vm.leaving) vm.leaving |= MISSED;
+    missed = 0;
+    if (IS_CLOSURE(a1)) {                                   /* the handler of a signal */
+        sp[0] = CODE(rt_step_again);
+        ARGC(0);
+        JUMP0(CODE_OF(a1), a1);
+    }
     if (a1 == FIX(-1) || a1 == FIX(-2)) {
         sp[0] = CODE(rt_step_again);
         if (a1 == FIX(-2)) JUMP0(rt_yield, NOTHING);
@@ -87,7 +94,7 @@ SEGMENT(rt_explore)
     if (!known) add_root(&explorer), known = 1;
     start_scheduler();
     explorer = a1;
-    poked = 0;
+    poked = missed = 0;
     step_here.passed = 0;
     RETURN(VOID);
 }
@@ -99,6 +106,14 @@ SEGMENT(rt_set_clockX)
     RETURN(VOID);
 }
 
+/* (%miss!): the context that goes on now has been poked while it held interruptions back. */
+SEGMENT(rt_missX)
+{
+    missed = 1;
+    RETURN(VOID);
+}
+
+CHECKED(rt_missX, 0)
 CHECKED(rt_step, 4)
 CHECKED(rt_explore, 1)
 CHECKED(rt_set_clockX, 1)
