@@ -198,7 +198,7 @@ executable is larger by at most 1 KB, two procedures of the runtime.
 | | |
 |---|---|
 | fib 1.4, ack 0.8, nqueens 1.0, sieve 1.2, fannkuch 1.2, quicksort 1.1, list-ops 1.1, word-count 1.1, closures 1.0, bytecode 1.0, binary-trees 1.2 | fixnums |
-| sha256 2.5 | bitwise operations: a third possible result after each |
+| sha256 2.5 | bitwise operations (why, has not been examined further) |
 | nbody 1.7, matmul 4.1, spectral-norm 4.0, mandelbrot 5.7 | flonums |
 
 The executable is about twice as large (fib: 509 KB, then 995), compiling takes 1.7 to 2.2 times the processor time, and some

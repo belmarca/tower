@@ -628,7 +628,7 @@ Type ,help for help.
 7/6
 > (mean)
 error: /: bad argument: 0 0
-  0 in %ratio (lib/numbers.scm:...)
+  0 in %exact/ (lib/exact.scm:...)
   1 in main:mean (typed:...): l = (), operand = 0
 1> ,f 1
   1 in main:mean (typed:...): l = (), operand = 0

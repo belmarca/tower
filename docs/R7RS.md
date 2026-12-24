@@ -140,7 +140,7 @@ program, after its imports: its definitions, macros and libraries are there, tho
 file with `tower debug`, and more can be imported at any time.
 
     1> error: +: bad argument: "five" 6
-      0 in %arithmetic (lib/numbers.scm:156)
+      0 in %exact+ (lib/exact.scm:83)
       1 in main:sum (prog.scm:6): v = 6, operand = "five"
       2 in main:report (prog.scm:7)
     1> ,f 1
