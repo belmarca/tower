@@ -57,6 +57,8 @@ check-regressions: all
 	build/seed tests/compiler/regressions.scm
 	tools/compile-and-run tests/compiler/regressions.scm
 	CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 tools/compile-and-run tests/compiler/regressions.scm
+	tools/compile-and-run tests/compiler/unwinding.scm
+	CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 tools/compile-and-run tests/compiler/unwinding.scm 20000
 
 check-debug: all                # backtraces, descriptions of values, the REPL
 	tests/debug/run.sh
