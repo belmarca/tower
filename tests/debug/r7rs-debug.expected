@@ -24,7 +24,7 @@ b: error: +: not both numbers: "five" 6
 1> (report #<row name: "d" numbers: ...>)
 d: 2
 = #<void>
-1> error: length: bad argument: 1
+1> error: length: not a list: 1
   0 in length (lib/base.scm:N)
   1 in sum (typed:11): l = 1
 2> 1>   0 in %exact+ (lib/exact.scm:N)

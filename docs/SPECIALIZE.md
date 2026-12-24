@@ -23,10 +23,10 @@ compiler then compiles like any other. This is called partial evaluation; `src/s
 
 `tower prog.scm -o prog --explain` shows what the compiler has made of it:
 
-    specialized in factorial: 228 steps, 11 versions, 0 restarts; 10 operations left
+    specialized in factorial: 228 steps, 11 versions, 0 restarts; 8 operations left
     (define (run~1 x) (if (= x 0) 1 (* x (run~1 (- x 1)))))
     (define (factorial x) (run~1 x))
-    specialized in square+1: 58 steps, 7 versions, 0 restarts; 4 operations left
+    specialized in square+1: 58 steps, 7 versions, 0 restarts; 3 operations left
     (define (square+1 x) (+ (* x x) 1))
 
 There is no `match`, no list and no `eval` left. The recursion of the interpreted program became a recursive

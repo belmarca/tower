@@ -224,7 +224,9 @@ In between, there is an intermediate language, small enough to be described in
         (let t.8593 (* x.8520 x.8520)
         (let t.8594 (+ acc.8517 t.8593)
         (let t.8595 (%cdr l.8518) (goto fold-left.8592 t.8594 t.8595)))))
-        (return acc.8517))))
+        (if (null? l.8518)
+            (return acc.8517)
+            (tail (known %trap) ('fold-left l.8518 '#f))))))
 > ,c sum-of-squares
 /* (sum-of-squares l) */
 CHECKED(f_sum_of_squares, 1)
@@ -248,7 +250,11 @@ SEGMENT(f_sum_of_squares) {
             l_11405 = t_11482;
             goto fold_left_11479;
         } else {
-            RETURN(acc_11404);
+            if (l_11405 == NIL) {
+                RETURN(acc_11404);
+            } else {
+                TRAP(OBJECT_AT(974), SYM_fold_left, l_11405, FALSE);
+            }
         }
     }
 }
