@@ -27,7 +27,7 @@
   result        ; its value; or the object raised
   name
   pending       ; what `thread-interrupt!' wants it to call; 'closed if it is too early
-                ; or too late. Known to the runtime
+                ; or too late; a pair if it has to wait. Known to the runtime
   waits-for)    ; a mutex, channel, thread...: see `%wait'. Known to the runtime
 
 (define %thread:waiting 3)              ; numbers of fields
@@ -110,22 +110,29 @@
       (let ((value (enter me)))
         ;; From here on, somebody else may already be running `me'.
         (cond ((not (eq? value #t)) (set-thread-waits-for! me #f) value)
-              (else (if (thread-pending me) (%wake-early! me)) (%schedule)))))))
+              (else (if (procedure? (thread-pending me)) (%wake-early! me)) (%schedule)))))))
 
 (define (thread-yield) (if (%thread) (%yield) #f))
 
+(define (%from-now seconds) (+ (%clock) (inexact->exact (floor (* seconds 1000000000)))))
+
 (define (sleep seconds)
-  (let ((until (+ (%clock) (inexact->exact (floor (* seconds 1000000000))))))
+  (let ((until (%from-now seconds)))
     (let loop () (if (eq? (%wait 'time (lambda (me) (%sleep-until me until) #t)) 'again) (loop)))))
 
 ;;; ---------------------------------------------------------------- Files
 
 ;; Let others run until there is something to read from the file descriptor fd, or
-;; room to write to it. For host code; ports do this by themselves.
-(define (wait-for-input fd) (%wait-for fd #f))
-(define (wait-for-output fd) (%wait-for fd #t))
-(define (%wait-for fd write?)
-  (if (eq? (%wait fd (lambda (me) (%wait-for-fd fd write? me))) 'again) (%wait-for fd write?)))
+;; room to write to it; or until so many seconds have passed: then the result is #f.
+;; Rarely, it is #t in vain: be prepared to wait again. For host code; ports do this
+;; by themselves.
+(define (wait-for-input fd . seconds) (%wait-for fd #f (if (pair? seconds) (%from-now (car seconds)) #f)))
+(define (wait-for-output fd . seconds) (%wait-for fd #t (if (pair? seconds) (%from-now (car seconds)) #f)))
+(define (%wait-for fd write? until)
+  (let ((woken (%wait fd (lambda (me) (or (%wait-for-fd fd write? me until) 'ready)))))
+    (if (eq? woken 'again)
+        (%wait-for fd write? until)
+        (or (eq? woken 'ready) (eq? woken fd)))))       ; else the time was over
 
 ;;; ---------------------------------------------------------------- Who is there?
 
@@ -476,7 +483,7 @@
 (define (%select operations seconds else?)
   (define me (current-thread))
   (define n (vector-length operations))
-  (define until (if seconds (+ (%clock) (inexact->exact (floor (* seconds 1000000000)))) #f))
+  (define until (if seconds (%from-now seconds) #f))
 
   (define (try-one i)
     (let* ((o (vector-ref operations i)) (c (car o)))
