@@ -954,7 +954,7 @@
   (set! used-names (make-table)) (set! symbol-names (make-table))
   (set! procedure-names (make-table)) (set! linked-names (make-table)) (set! low-procedure-names (make-table))
   (set! declarations '()) (set! debug-entries '()) (set! part-count 1) (set! segment-count 0)
-  (set! constant-words '()) (set! direct-names (make-table)) (set! direct-declarations '()))
+  (set! constant-words '()) (set! direct-names (make-table)) (set! direct-functions '()))
 
 ;; Indent the code of the procedures by the depth of its braces, so that nobody who
 ;; emits a line has to know how deep it is. Only the ends of a line count: one that
@@ -1040,8 +1040,13 @@
                 (filter (lambda (e) (table-ref procedure-names (car e) #f)) (table->list procedure-names)))
       (if (> (string-length low-level-code) 0) (emit "\n/* Low-level procedures: docs/LOWLEVEL.md */\n"))
       (emit-indented low-level-code)
-      (for-each (lambda (d) (emit "extern " d ";\n")) (reverse direct-declarations))
-      (emit "\n#if IN_PART(0)\n" (string-append* (map low-prototype (filter low? (cddr program)))) "\nword data[] = {")
+      ;; Like those, each part has all of them, so that GCC can inline them wherever they are called.
+      (if (pair? direct-functions) (emit "\n/* Direct versions of procedures: docs/DIRECT.md */\n"))
+      (for-each (lambda (d) (emit "inline " (car d) ";\n")) (reverse direct-functions))
+      (for-each (lambda (d) (emit-indented (cdr d))) (reverse direct-functions))
+      (emit "\n#if IN_PART(0)\n" (string-append* (map low-prototype (filter low? (cddr program)))))
+      (for-each (lambda (d) (emit "extern " (car d) ";\n")) (reverse direct-functions))
+      (emit "\nword data[] = {")
       (emit-words words)
       (emit "\n    0};\nconst long data_size = " (length words) ";\n")
       (when (not for-module?)
