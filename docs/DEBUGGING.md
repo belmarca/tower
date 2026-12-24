@@ -96,6 +96,45 @@ call in front of everything that starts on a new line, and given to the evaluato
 gets slower, also in a compiled program. A call that is already in progress when a breakpoint is set does not notice,
 nor does somebody who was given the procedure as a value before.
 
+## Profiles
+
+    $ cat work.scm
+    (define (work n) (let loop ((i 0) (s 0)) (if (= i n) s (loop (+ i 1) (bitwise-xor s i)))))
+    (define (both)
+      (+ (work 30000)
+         (work 10000)))
+    (define (many n) (when (> n 0) (both) (many (- n 1))))
+    (many 30000)
+    $ tower profile work.scm
+
+    657 samples
+
+        own    all  procedure
+      100.0%  100.0%  work (work.scm:1)
+        0.0%  100.0%  many (work.scm:5)
+
+        own    all  line
+      100.0%  100.0%  work.scm:1: (define (work n) (let loop ((i 0) (s 0)) (if (= i n) s (l...
+        0.0%   74.8%  work.scm:3: (+ (work 30000)
+        0.0%   25.1%  work.scm:4: (work 10000)))
+
+*own* is the time spent in a procedure or line itself, *all* includes what it calls. Here `both` has been
+inlined, so it does not appear as a procedure; but its lines do.
+
+`tower profile -o stacks prog.scm` writes one line for each stack, `outer (file:line);inner (file:line) count`.
+That is what flamegraph.pl, inferno and speedscope read:
+
+    $ tower profile -o stacks prog.scm && flamegraph.pl stacks > flame.svg
+
+In the REPL, `,profile expression` shows the same report. Evaluated procedures have the line where they are
+defined, not the lines inside; after `,compile`, those are there too.
+
+**How it works.** With each tick of processor time (4 ms on many systems, so give it a second or more), the stack is looked at,
+at the next space test. The code is exactly that of `tower run`; only the tables that describe it have one more field, the
+line. So a line that contains no call and no loop is not listed: its time belongs to the latest call before it, or to
+the loop around it, or to where the procedure starts. The time of a small procedure that never tests for space belongs to its
+caller, and that of the garbage collector to whoever ran next. In R7RS programs, only procedures and loops have lines.
+
 ## What is not seen
 
 Traces, advice and breakpoints reach the calls that go through the global variable. **Calls between

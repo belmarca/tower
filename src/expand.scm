@@ -89,9 +89,10 @@
 
 ;; ---- Lines ---------------------------------------------------------------------------------
 
-;; To run a procedure line by line, the debugger (src/debugger.scm) expands it again with
-;; this set to a procedure (mark x line e): then e, what x became, is replaced by (mark x line e)
-;; for each x that starts on another line than the expression around it.
+;; Lines are not part of the core language. But if this is set, to a procedure (mark x line
+;; outer e), then e, what x became, is replaced by what that returns, for each pair x. line is
+;; that of x, outer that of the expression around it, or #f. The debugger does so, to run
+;; a procedure line by line (src/debugger.scm), and the profiler.
 (define mark-line #f)
 (define current-line #f)                 ; that of the expression around
 
@@ -100,7 +101,18 @@
     (set! current-line line)
     (let ((e (expand-form x env)))
       (set! current-line outer)
-      (if (and line (not (eqv? line outer))) (mark-line x line e) e))))
+      (if line (mark-line x line outer e) e))))
+
+;; For the profiler (src/profile.scm): (begin (prim %line '"file:line") call), for all calls outside
+;; of the library. That makes no code. It adds the line to the description of the place that
+;; the call returns to. See simplify-marked and lower.
+(define (mark-call x line outer e)
+  (if (and (pair? e) (eq? (car e) 'call) (not (string-prefix? "lib/" source-file)))
+      (list 'begin (list 'prim '%line (list 'quote (string-append source-file ":" (number->string line)))) e)
+      e))
+(define (marked-call? x)
+  (and (pair? x) (eq? (car x) 'begin) (pair? (cadr x)) (eq? (car (cadr x)) 'prim) (eq? (cadr (cadr x)) '%line)))
+(define (without-marks x) (if (marked-call? x) (without-marks (caddr x)) (map-core without-marks x)))
 
 ;; For the debugger: (name . #(expression lines file)) of the definitions that a person has
 ;; written. (Those made by a macro consist of forms that the reader has not seen.)

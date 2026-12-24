@@ -75,7 +75,7 @@
 ;; Is there a subexpression (not looking inside `quote`) satisfying p?
 (define (core-any? p x)
   (let loop ((x x))
-    (or (p x)
+    (or (and (not (marked-call? x)) (p x))         ; marks do not count
         (and (pair? x)
              (case (car x)
                ((quote global) #f)
@@ -83,7 +83,7 @@
                ((let letrec) (or (any (lambda (b) (loop (cadr b))) (cadr x)) (loop (caddr x))))
                ((lambda) (loop (list-ref x 4)))
                ((prim) (any loop (cddr x)))
-               (else (any loop (cdr x))))))))
+               (else (any loop (if (marked-call? x) (cddr x) (cdr x)))))))))
 
 (define (mentions? x vars) (core-any? (lambda (e) (and (record? e) (memq e vars))) x))
 
@@ -173,7 +173,7 @@
             (let ((g (global-info (cadr x))))
               (if (and (global-fixed? g) (small-constant? (global-value g))) (global-value g) x)))
            ((if) (simplify-if (simplify (cadr x)) (caddr x) (cadddr x)))
-           ((begin) (simplify-begin (cdr x)))
+           ((begin) (if (marked-call? x) (mark-calls (cadr x) (simplify (caddr x))) (simplify-begin (cdr x))))
            ((let)
             (let loop ((b (cadr x)) (kept '()))
               (if (null? b)
@@ -240,6 +240,13 @@
       (cond ((null? (cdr l)) (make-begin (reverse (cons e kept))))
             ((droppable? e) (loop (cdr l) kept))
             (else (loop (cdr l) (cons e kept)))))))
+
+;; Of a marked call we may have made anything. If it was one of a library procedure, and was
+;; inlined, then the calls in there are seen as coming from this line.
+(define (mark-calls mark x)
+  (cond ((or (not (pair? x)) (marked-call? x)) x)
+        ((eq? (car x) 'call) (list 'begin mark (map-core (lambda (x) (mark-calls mark x)) x)))
+        (else (map-core (lambda (x) (mark-calls mark x)) x))))
 
 (define (simplify-call f args)
   (cond ((record? f)

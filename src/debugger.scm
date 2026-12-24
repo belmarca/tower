@@ -20,15 +20,15 @@
            (and (lambda-form? core) (begin (load-host-code!) (eval-core core)))))))
 
 (define (expand-by-lines name source)
-  (define (mark x line e)
-    (if (and (pair? e) (memq (car e) '(quote global lambda))) e
+  (define (mark x line outer e)
+    (if (or (eqv? line outer) (and (pair? e) (memq (car e) '(quote global lambda)))) e
         (list 'begin (list 'call '(global %at-line) (list 'quote (position-in source line)) (list 'quote x)) e)))
-  (let ((lines source-lines) (file source-file))
+  (let ((lines source-lines) (file source-file) (before mark-line))
     (define (set-all! l f m) (set! source-lines l) (set! source-file f) (set! mark-line m) (set! current-line #f))
     (set-all! (vector-ref source 1) (vector-ref source 2) mark)
     (let ((core (try (lambda () (car (rename-ours (list (expand-named name (vector-ref source 0) '())))))
-                     (lambda (c) (set-all! lines file #f) (raise c)))))
-      (set-all! lines file #f)
+                     (lambda (c) (set-all! lines file before) (raise c)))))
+      (set-all! lines file before)
       core)))
 (define (position-in source line) (string-append (vector-ref source 2) ":" (number->string line)))
 

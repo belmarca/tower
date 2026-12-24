@@ -12,7 +12,8 @@
 #     tower debug prog.scm arg ...  the same, but an error starts the REPL, inside of
 #                                   the failed computation. Before prog.scm: -b name or
 #                                   -b prog.scm:12 to stop there, -t name to show all calls
-#     tower profile prog.scm arg... the same, and show where the time goes
+#     tower profile prog.scm arg... the same, and show where the time goes, by procedure and
+#                                   line; with -o file: write stacks, for flame graphs
 #     tower                         read, evaluate, print
 #
 # Options for the C compiler, for programs using host code (docs/HOST.md), are
@@ -48,7 +49,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 if [ -z "$input" ]; then
-    [ "$output" = a.out ] || { sed -n '2,23s/^# \{0,1\}//p' "$0" >&2; exit 64; }
+    [ "$output" = a.out ] || { sed -n '2,24s/^# \{0,1\}//p' "$0" >&2; exit 64; }
     edit=                               # line editing and history, if we can
     [ -t 0 ] && command -v rlwrap >/dev/null && edit="rlwrap -C tower"
     exec $edit $compiler --library "$root/lib/" --repl

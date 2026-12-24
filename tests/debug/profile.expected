@@ -1,3 +1,11 @@
-slow
-quick
-1
+all %main 
+all many (tests/debug/profile.scm:19)
+all repeat (tests/debug/profile.scm:2)
+all tests/debug/profile.scm:15: (+
+all tests/debug/profile.scm:16: (work
+all tests/debug/profile.scm:2: (define
+all tests/debug/profile.scm:5: (define
+own slow (tests/debug/profile.scm:3)
+own tests/debug/profile.scm:10: (let
+own tests/debug/profile.scm:3: (define
+own work (tests/debug/profile.scm:10)

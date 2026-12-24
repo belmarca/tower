@@ -136,6 +136,8 @@
 ;; ---- Operations --------------------------------------------------------------------------------
 
 (define this-info "")                    ; C expression for the description of this procedure
+(define this-description #f)             ; the same, as data
+(define next-call-line #f)               ; what %line said, or #f
 (define blamed "")                       ; the same, or what %blame! put in its place
 
 (define (trap-c op a b)
@@ -368,8 +370,9 @@
 (define inline-labels '())               ; ((label . used?) ...): C labels in the current function
 
 (define debug-entries '())               ; rows of code_table: (name info saved)
-(define (add-debug-entry! name vars)
-  (set! debug-entries (cons (list name this-info (word-c (image-constant! c-image (map var-name vars)))) debug-entries)))
+(define (add-debug-entry! name vars line)
+  (define info (if line (word-c (image-constant! c-image (vector-append this-description (vector line)))) this-info))
+  (set! debug-entries (cons (list name info (word-c (image-constant! c-image (map var-name vars)))) debug-entries)))
 
 (define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
 
@@ -490,12 +493,12 @@
               (enter-with vars)
               (let ((cost (segment-cost body)))
                 (set-extra-space! cost)
-                (if (or (> cost 0) (eq? kind 'tested-entry)) (emit-entry-poll name vars)))
+                (if (or (> cost 0) (eq? kind 'tested-entry)) (emit-entry-poll name vars #f)))
               (emit-tail body))
              ((loop)                     ; body: (label params . code)
               (enter-with vars)
               (set-extra-space! (segment-cost (cddr body)))
-              (emit-entry-poll name vars)
+              (emit-entry-poll name vars (label-line (car body)))
               (emit-loop-body (car body) (cadr body) (cddr body)))
              ((return)                   ; vars: (result . saved)
               (if (car vars)
@@ -517,8 +520,8 @@
 
 ;; If the test fails, the variables are saved in a frame (rt_retry in control.c):
 ;; name them, for debuggers.
-(define (emit-entry-poll name vars)
-  (add-debug-entry! name vars)
+(define (emit-entry-poll name vars line)
+  (add-debug-entry! name vars line)
   (if (= extra-space 0)
       (emit "    POLL(" name ", " (length vars) ");\n")
       (emit "    POLL_MORE(" name ", " (length vars) ", " extra-space ");\n")))
@@ -552,6 +555,9 @@
               (set! blamed (atom-c (cadr (cadr t))))
               (emit-tail (caddr t))
               (set! blamed before)))
+           ((eq? (car (cadr t)) '%line)
+            (let ((where (cadr (cadr t)))) (set! next-call-line (and (constant? where) (cadr where))))
+            (emit-tail (caddr t)))
            (else (emit-op #f (cadr t)) (emit-tail (caddr t)))))
     ((return) (emit "    RETURN(" (atom-c (cadr t)) ");\n"))
     ((if)
@@ -652,8 +658,9 @@
     (if (not known)
         (begin
           (set! return-points (cons (cons t back) return-points))
-          (add-debug-entry! back live)
+          (add-debug-entry! back live next-call-line)
           (request-segment! back 'return (cons (cadr t) live) (list-ref t 4))))
+    (set! next-call-line #f)
     (let ((values (map atom-c live)))    ; flonums may be boxed: before moving sp
       (emit "    FRAME(" (length live) ", " back ");")
       (let loop ((l values) (i 1))
@@ -685,10 +692,10 @@
     ((_ label params rest? nfree body info)
      (let ((name (procedure-name label)))
        (set! this-procedure name)
-       (set! this-info (word-c (image-constant! c-image
-                                 (vector (or (car info) 'lambda) (cadr info) (caddr info)
-                                         (car (cadddr info))      ; position
-                                         (and include-source? (cdr (cadddr info)))))))
+       (set! this-description (vector (or (car info) 'lambda) (cadr info) (caddr info)
+                                      (car (cadddr info))         ; position
+                                      (and include-source? (cdr (cadddr info)))))
+       (set! this-info (word-c (image-constant! c-image this-description)))
        (set! return-points '())
        (set! label-segments '())
        (set! label-code '())

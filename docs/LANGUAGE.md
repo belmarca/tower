@@ -84,6 +84,7 @@ exactly the number of arguments shown, and are also first-class values.
     %dynamic  %set-dynamic!      () (v)  one word of dynamic state (error handlers, parameters). Each thread has its
                                  own; call/cc captures it and invoking the continuation restores it. Initially ()
     %blame!  %note-caller!       (x)  for debuggers, no effect on the program: see lib/eval.scm
+    %line                        (x)  the same: where the call that follows is, see src/expand.scm
 
 `/` on two fixnums gives a fixnum if exact, otherwise a flonum. Division of
 fixnums by zero is an error; flonum division follows IEEE.

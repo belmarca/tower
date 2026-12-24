@@ -13,11 +13,11 @@
 
 /*
 ** (%on-signal which f): call f when something happens outside: when the user types
-** control-C (which = 0), or for each millisecond of processor time (1; for
-** profilers). A signal can come at any moment; so it only makes the next space
-** tests fail, and the processor that is the first to come here calls (f n), on top
-** of what it was doing: n signals have come since the last call. When f returns,
-** the program goes on. If f is #f, there are no more calls.
+** control-C (which = 0), or for each tick of processor time (1; for profilers):
+** 1 ms if the system can do that, or 4 or 10. A signal can come at any moment; so it
+** only makes the next space tests fail, and the processor that is the first to come
+** here calls (f n), on top of what it was doing: n signals have come since the last
+** call. When f returns, the program goes on. If f is #f, there are no more calls.
 **
 ** Two control-C without any test between them end the program: it is stuck,
 ** perhaps in C.

@@ -35,7 +35,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] The same for native programs: `tower debug prog.scm` starts the REPL when it fails
 - [x] Interrupt a running program (control-C), look at the variables of the loop it is in, go on
 - [x] A sampling profiler, `tower profile prog.scm`, with the same mechanism
-- [ ] The debugger for R7RS programs; the profiler by line, and as a flame graph
+- [x] The profiler by line, as stacks for flame graphs, and in the REPL (`,profile`)
+- [ ] The debugger for R7RS programs; there the profiler knows the lines of procedures and loops, not of calls
 - [x] Trace and advise procedures (`,trace name`, `advise`)
 - [x] Breakpoints at procedures and lines, going on step by step (`,break`, `,step`, `,next`)
 - [x] Native compilation inside the REPL (`,compile`): shared objects loaded into the running system

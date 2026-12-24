@@ -15,6 +15,7 @@
   ,s name             source of a procedure
   ,m expression       expand the macro call at its head, once
   ,time expression    how long does it take?
+  ,profile expression  where does it spend its time? (,compile first: then by line)
   ,trace name ...     show the calls of these procedures, and the results; without
                       a name: which ones are traced?
   ,untrace name ...   stop that; without a name: for all
@@ -35,6 +36,7 @@
 (define (repl files)                     ; loads the files first
   (set! source-file "typed")
   (prepare-debugger!)
+  (set! mark-line mark-call)             ; for ,profile
   (for-each load-file files)
   (write-string "Type ,help for help.\n")
   (repl-level 0 '() #f #f #f)
@@ -63,6 +65,12 @@
       ((time) (let* ((x (argument)) (start (%clock)) (v (value x)) (ns (- (%clock) start)))
                 (show v)
                 (print "(" (quotient ns 1000) " microseconds)")))
+      ((profile) (let ((x (argument)))
+                   (start-profile!)
+                   (let ((v (value x)))
+                     (stop-profile!)
+                     (show v)
+                     (show-profile stdout))))
       ((trace) (let ((names (map our-name (arguments))))
                  (note-direct-calls names)
                  (for-each-possible trace names)
@@ -130,6 +138,7 @@
 ;; ,go: if these are allowed.
 (define (enter-level text frames shown guest? return? go?)
   (let ((before here))
+    (stop-profile!)                      ; what the user does now does not belong to it
     (flush-output stdout)
     (print (if guest? (%thread-label (current-thread)) "") text)
     (show-frames shown stdout)
@@ -198,7 +207,7 @@
         (let* ((distinct (remove-shadowed variables)) (vars (map (lambda (v) (new-var (car v))) distinct))
                (body (expand-ours x (map (lambda (v var) (cons (car v) var)) distinct vars))))
           (load-host-code!)
-          (eval-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) body))))))
+          (eval-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) (without-marks body)))))))
 (define (expand-ours x env) (car (rename-ours (list (expand x env)))))
 (define (remove-shadowed l)
   (cond ((null? l) '()) (else (cons (car l) (remove-shadowed (filter (lambda (v) (not (eq? (car v) (caar l)))) (cdr l)))))))
@@ -212,10 +221,10 @@
     (('define name e)
      (remember-definition! name e)
      (forget-lines-of! name)
-     (set-symbol-value! name (eval-core e))
+     (set-symbol-value! name (eval-core (without-marks e)))
      (%renew-all-advice!)
      (void))
-    (_ (eval-core item))))
+    (_ (eval-core (without-marks item)))))
 
 (define (load-file path)
   (evaluate-items (expand-file path #f)))
@@ -236,7 +245,7 @@
 (define (compile-definitions-here!)
   (if (null? definitions) (print "there is nothing to compile")
       (let ((l (reverse definitions)) (start (%clock)))
-        (load-native (compile-definitions (definitions-to-compile)))
+        (load-native (compile-definitions (definitions-to-compile copy-core)))
         (%renew-all-advice!)
         (set! definitions (map (lambda (d) (list (car d) (cadr d) #t)) definitions))
         (print "compiled " (length l) (if (= (length l) 1) " procedure" " procedures")
@@ -281,8 +290,8 @@
           (set! setters-loaded? #t)
           (set! loaded-host-code (all-host-code))))))
 
-(define (definitions-to-compile)          ; copies: the compiler changes its input
-  (map (lambda (d) (list 'define (car d) (copy-core (cadr d)))) (reverse definitions)))
+(define (definitions-to-compile copy)    ; copies: the compiler changes its input
+  (map (lambda (d) (list 'define (car d) (copy (cadr d)))) (reverse definitions)))
 
 ;; ---- Looking at compiled code -------------------------------------------------------------
 
@@ -293,7 +302,7 @@
 ;; Compile what is defined here, and give the result to f; if name is part of that.
 (define (with-compiled name f)
   (if (assq name definitions)
-      (f (compile-definitions (definitions-to-compile)) (symbol->string name))
+      (f (compile-definitions (definitions-to-compile (lambda (e) (copy-core (without-marks e))))) (symbol->string name))
       (print name " is not a procedure defined here")))
 
 (define (show-ir name)

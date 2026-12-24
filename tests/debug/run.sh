@@ -27,9 +27,20 @@ for name in debug interrupt; do
     timeout 60 bin/tower debug tests/debug/$name.scm < tests/debug/$name.in > "$tmp/$name" 2>&1; echo "status $?" >> "$tmp/$name"
     check $name
 done
-# The profiler: names and order of the procedures that take more than a tenth of the time
-timeout 60 bin/tower profile tests/debug/profile.scm 2>&1 | awk '/%/ { if ($1 + 0 > 10) print $3; if ($2 + 0 > 99) all = 1 } END { print all }' > "$tmp/profile"
+# The profiler: which procedures and lines take more than a tenth of the time?
+timeout 60 bin/tower profile tests/debug/profile.scm 2>&1 |
+    awk '/%/ { if ($1 + 0 > 7) print "own", $3, $4; else if ($2 + 0 > 9) print "all", $3, $4 }' | LC_ALL=C sort > "$tmp/profile"
 check profile
+# The same as stacks. Are all well-formed? Two of the lines, compared:
+timeout 60 bin/tower profile -o "$tmp/stacks" tests/debug/profile.scm > /dev/null 2>&1
+awk '!/^[^ ;]+( \([^ ;]*\))?(;[^ ;]+( \([^ ;]*\))?)* [0-9]+$/ { print "bad: " $0 }
+     /profile.scm:15\);work / { first += $NF } /profile.scm:16\);work / { second += $NF }
+     END { print (second > 0 && first > 2 * second && first < 5 * second) ? "good" : first " " second }' "$tmp/stacks" > "$tmp/profile-stacks"
+check profile-stacks
+# ... and in the REPL, where we look at the inner procedure and its first call
+timeout 60 build/tower-compiler --repl < tests/debug/profile-repl.in 2>&1 |
+    awk '/%/ { if ($2 + 0 > 90 && /fib|typed:4/) print "most", $3, $4; next } { gsub(/[0-9]+ samples?/, "N samples"); sub(/ in [0-9]* ms$/, ""); print }' > "$tmp/profile-repl"
+check profile-repl
 timeout 20 build/tower-compiler --repl < tests/debug/repl.in > "$tmp/repl" 2>&1
 check repl
 # The variables of interpreted procedures, wherever the error is; tail calls stay proper

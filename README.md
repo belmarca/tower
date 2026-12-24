@@ -24,8 +24,10 @@ readable C, built from nothing but a C compiler.
   error, the REPL runs inside the failed computation: look at any frame, evaluate
   expressions there, or return a value and let it go on. The same for native programs:
   `bin/tower debug prog.scm`. There, control-C stops any loop, and shows its variables.
+  Traces, breakpoints, going on line by line: [DEBUGGING](docs/DEBUGGING.md).
 - **A profiler that costs nothing.** `bin/tower profile prog.scm` shows where the time goes,
-  in the same code that you would run without it.
+  by procedure and by line, in the same code that you would run without it; `-o file`
+  is for flame graphs. `,profile expression` in the REPL.
 - **Native code in the REPL.** `,compile` turns what you have defined into machine
   code in a fraction of a second, and loads it into the running system.
 - **First-class continuations in constant time**, recursion limited by memory only,
