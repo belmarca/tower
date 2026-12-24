@@ -55,8 +55,8 @@ The interface is text, a few S-expressions: the *exports*, the *macros* with the
 expanded, and *items*: the module's definitions in the core language (`src/expand.scm`), as the optimizer left them,
 but only as far as this is of use to others:
 
-    (define shapes#area (lambda area (s.1) #f (prim * ...) ...))     small enough to be inlined: all of it
-    (define shapes#draw (lambda draw (s.1 port.2) #f (global shapes#draw) ...))    otherwise its parameters. A body
+    (define shapes#area (lambda area (0:s) #f (prim * ...) #f))      small enough to be inlined: all of it
+    (define shapes#draw (lambda draw (0:s 1:port) #f (global shapes#draw) #f))     otherwise its parameters. A body
                                                       that mentions itself is never inlined
     (define shapes#unit '1)                           a constant
     (define shapes#table (prim void))                 has a value, which never changes

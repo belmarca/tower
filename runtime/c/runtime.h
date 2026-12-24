@@ -95,6 +95,7 @@ void  visit_waiters(void (*visit)(word *));
 
 void  visit_modules(void (*visit)(word *start, word *end));
 const struct code_info *find_module_code(word code);
+DECLARE(rt_end);
 
 /* ---- System ---- */
 

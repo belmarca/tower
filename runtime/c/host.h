@@ -71,4 +71,16 @@ uint32_t    host_take_char(struct host_callback *c, uint32_t high);
 void       *host_take_pointer(struct host_callback *c, int type, bool maybe);
 bool        host_leave(struct host_callback *c, bool returns);
 
+/* The compiler numbers the host types and exports of each module separately, module.c
+** says from where on they count in the program. 0 is the type `pointer`, for all. */
+#ifdef FOR_MODULE
+static int first_host_type, first_host_export;
+# define HOST_TYPE_NUMBER(n)  ((n) ? first_host_type + (n) : 0)
+# define host_pass_pointer(c, p, type, maybe)    host_pass_pointer(c, p, HOST_TYPE_NUMBER(type), maybe)
+# define host_take_pointer(c, type, maybe)       host_take_pointer(c, HOST_TYPE_NUMBER(type), maybe)
+# define host_enter(c, where, argument, export)  host_enter(c, where, argument, first_host_export + (export))
+#else
+# define HOST_TYPE_NUMBER(n)  (n)
+#endif
+
 #endif

@@ -34,6 +34,12 @@
     (check-program program)
     program))
 
+(define (library-compiler compile-library)     ; f: -> IR
+  (lambda (path rest)
+    (let ((port (open-output-file path)))
+      (generate-c (compile-library) port)
+      (close-output-port port))))
+
 ;; compile-file: path -> IR; report: writes the message of a condition to stderr;
 ;; start-repl: gets the files to load first; commands: ((option . f) ...), where f
 ;; gets the path of a program and its arguments

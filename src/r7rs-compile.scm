@@ -37,20 +37,25 @@
   (expand-r7rs-file path
     (lambda (library literals program exported)
       ;; Literals come with the library: they are there before the program starts.
-      (compile-items (append library literals) (cons '(set-global! %uncaught (global r7:uncaught)) program) exported))))
+      (compile-items (append library literals) (then-exit (set-uncaught program)) exported))))
+(define (set-uncaught program) (cons '(set-global! %uncaught (global r7:uncaught)) program))
 
-;; For `tower run': we have the library already, see src/run.scm.
+;; For a system that has the library already, see src/run.scm.
 (define (compile-r7rs-program path)
   (expand-r7rs-file path
     (lambda (library literals program exported)
-      (compile-module library (rename-globals (append literals program) '(r7:command-line) "run:")))))
+      (compile-module library (then-exit (append literals (set-uncaught program)))))))
+(define (compile-r7rs-library) (compile-library-items (r7rs-library (expand-library))))
+
+(define (r7rs-library-file name) (expand-file (string-append library-directory "r7rs/" name) #t))
+(define (r7rs-library core)
+  (let ((r7rs (r7rs-library-file "all.scm")))
+    (append (separate-names core r7rs) r7rs)))
 
 ;; Give the parts of the program to f, as core language: the library, definitions of
 ;; literals, the program with its own libraries; and names needed at run time.
 (define (expand-r7rs-file path f)
-  (define (library-file name) (expand-file (string-append library-directory "r7rs/" name) #t))
-  (let* ((core (expand-library)) (r7rs (library-file "all.scm"))
-         (library (append (separate-names core r7rs) r7rs))
+  (let* ((library (r7rs-library (expand-library)))
          (main (new-module "main:" #f)))
     (set! library-root (directory-of path))
     (set! source-file path)
@@ -59,7 +64,7 @@
       (if (not (any (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms))
           (import! (map car r7rs-libraries) main))
       (let* ((items (expand-program forms main))
-             (evaluator (if (uses-eval? items) (library-file "eval.scm") '())))
+             (evaluator (if (uses-eval? items) (r7rs-library-file "eval.scm") '())))
         (f library
            (reverse literal-items)
            (append evaluator (reverse library-items) items)

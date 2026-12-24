@@ -26,6 +26,7 @@
 (define (repl files)                     ; loads the files first
   (set! source-file "typed")
   (set! interactive? #t)                 ; see host.scm
+  (set! unit-of-file unit-from-interface)
   (for-each load-file files)
   (write-string "Type ,help for help.\n")
   (repl-level 0 '() #f)
@@ -141,18 +142,25 @@
 ;; as a list ((name . value) ...).
 (define (evaluate x variables)
   (let ((x (if (null? variables) x (expand-head x '()))))
-    (if (or (null? variables) (and (pair? x) (memq (car x) '(begin define define-macro include))))
+    (if (or (null? variables) (and (pair? x) (memq (car x) '(begin define define-macro include use))))
         (evaluate-items (expand-top x #f load-items))
         (let* ((distinct (remove-shadowed variables)) (vars (map (lambda (v) (new-var (car v))) distinct))
                (body (expand x (map (lambda (v var) (cons (car v) var)) distinct vars))))
           (load-host-code!)
-          (apply (eval-core (list 'lambda #f vars #f body #f)) (map cdr distinct))))))
+          (apply (eval-core (list 'lambda #f vars #f (car (resolve-names (list body) imports '())) #f)) (map cdr distinct))))))
 (define (remove-shadowed l)
   (cond ((null? l) '()) (else (cons (car l) (remove-shadowed (filter (lambda (v) (not (eq? (car v) (caar l)))) (cdr l)))))))
 
 (define (evaluate-items l)               ; the value of the last one
+  (load-modules!)
   (load-host-code!)
-  (fold-left (lambda (value item) (evaluate-item item)) (void) l))
+  (for-each (lambda (n) (table-delete! imports n)) (defined-names l))      ; what is defined here wins
+  (fold-left (lambda (value item) (evaluate-item item)) (void) (resolve-names l imports (defined-names l))))
+
+;; Those that (use "file") has found since the last time.
+(define (load-modules!)
+  (set! known-units (make-table))        ; look at the files again next time
+  (if (pair? (units-to-load (used-units))) (load-native (compile-module '() '()) (used-units))))
 
 (define (evaluate-item item)
   (match item
@@ -172,7 +180,7 @@
 (define definitions '())
 (define (remember-definition! name e)
   (let ((old (assq name definitions)))
-    (if (and old (caddr old))
+    (if (or (and old (caddr old)) (any (lambda (u) (string-prefix? (string-append (symbol-name (unit-name u)) "#") (symbol-name name))) (used-units)))
         (print "note: other compiled procedures may still use the old " name "; ,compile again to update them"))
     (set! definitions (filter (lambda (d) (not (eq? (car d) name))) definitions))
     (if (lambda-form? e) (set! definitions (cons (list name e #f) definitions)))))
@@ -181,7 +189,7 @@
 (define (compile-definitions-here!)
   (if (null? definitions) (print "there is nothing to compile")
       (let ((l (reverse definitions)) (start (%clock)))
-        (load-native (compile-definitions (definitions-to-compile)))
+        (load-native (compile-definitions (definitions-to-compile)) '())
         (set! definitions (map (lambda (d) (list (car d) (cadr d) #t)) definitions))
         (print "compiled " (length l) (if (= (length l) 1) " procedure" " procedures")
                " in " (quotient (- (%clock) start) 1000000) " ms"))))
@@ -209,7 +217,7 @@
         (begin
           (with-handler
            (lambda (c) (set-all-host-code! loaded-host-code) (raise c))
-           (lambda () (load-native (compile-definitions (map wrapper operations)))))
+           (lambda () (load-native (compile-definitions (map wrapper operations)) '())))
           (for-each (lambda (op)
                       (let ((f (symbol-value (native-name (car op)))))
                         (if (primitive (car op)) (%add-primitive! (car op) f) (set-symbol-value! (car op) f))))
@@ -217,8 +225,11 @@
           (set! setters-loaded? #t)
           (set! loaded-host-code (all-host-code))))))
 
-(define (definitions-to-compile)          ; copies: the compiler changes its input
-  (map (lambda (d) (list 'define (car d) (copy-core (cadr d)))) (reverse definitions)))
+(define (compile-definitions program)
+  (compile-module (append (expand-library) (append-map (lambda (u) (map copy-item (unit-items u))) (used-units))) program))
+
+(define (definitions-to-compile) (map (lambda (d) (copy-item (list 'define (car d) (cadr d)))) (reverse definitions)))
+(define (copy-item i) (list (car i) (cadr i) (copy-core (caddr i))))    ; the compiler changes its input
 
 ;; ---- Looking at compiled code -------------------------------------------------------------
 
@@ -259,7 +270,7 @@
   (with-compiled name
     (lambda (program name)
       (let ((port (open-output-string)))
-        (generate-c program port #t)
+        (generate-c program port '())
         (let loop ((lines (string-split (get-output-string port) #\newline)) (ours? #f))
           (if (pair? lines)
               (let* ((made (comment-name (car lines)))
