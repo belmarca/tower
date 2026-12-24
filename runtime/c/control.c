@@ -4,9 +4,48 @@
 **
 ** Retrying after a failed space test, continuations, apply.
 */
+#include <signal.h>
+#include <unistd.h>
 #include "runtime.h"
 
 /* ---- Retry --------------------------------------------------------------------- */
+
+/*
+** (%on-interrupt f): from now on, when the user interrupts the program (control-C),
+** the processor that is the first to fail a space test calls f, on top of what it
+** is doing; when f returns, that goes on. With #f, control-C ends the program as
+** usual. It also does if the previous one has not been noticed: something is
+** stuck, perhaps in C.
+*/
+static word user_handler = FALSE;
+static int  user_waits;                                     /* a control-C was not noticed yet */
+
+static void on_control_c(int signal)
+{
+    if (__atomic_exchange_n(&user_waits, 1, __ATOMIC_RELAXED)) _exit(130);
+    for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++) interrupt(processors[i]);
+}
+
+SEGMENT(rt_on_interrupt)
+{
+    static int known;                                       /* to the collector */
+    if (!known) add_root(&user_handler), known = 1;
+    user_handler = a1;
+    __atomic_store_n(&user_waits, 0, __ATOMIC_RELAXED);
+    struct sigaction action = { .sa_handler = a1 == FALSE ? SIG_DFL : on_control_c, .sa_flags = SA_RESTART };
+    sigaction(SIGINT, &action, NULL);
+    RETURN(VOID);
+}
+
+/* The stack must be complete: whatever is on top will be returned to. */
+#define SERVE_USER()                                                                        \
+    do {                                                                                    \
+        if (UNLIKELY(__atomic_load_n(&user_waits, __ATOMIC_RELAXED)) && !vm.leaving         \
+            && __atomic_exchange_n(&user_waits, 0, __ATOMIC_RELAXED)) {                     \
+            ARGC(0);                                                                        \
+            JUMP0(CODE_OF(user_handler), user_handler);                                     \
+        }                                                                                   \
+    } while (0)
 
 /*
 ** A segment whose space test failed comes here with its arguments still in the
@@ -29,6 +68,7 @@ SEGMENT(rt_retry)
     SAVE_REGISTERS();
     enter_runtime(&vm, words);
     LOAD_REGISTERS();
+    SERVE_USER();
     if (__atomic_load_n(&vm.preempt, __ATOMIC_RELAXED) && vm.thread != FALSE && !vm.leaving && !CURRENT_LEVEL) {
         __atomic_store_n(&vm.preempt, 0, __ATOMIC_RELAXED);
         JUMP0(rt_yield, NOTHING);                           /* our time is over; `self` may have moved */
@@ -64,6 +104,7 @@ SEGMENT(rt_retry_return)
     SAVE_REGISTERS();
     enter_runtime(&vm, words);
     LOAD_REGISTERS();
+    SERVE_USER();
     RETURN(VOID);
 }
 
@@ -290,3 +331,4 @@ SEGMENT(rt_apply)
 }
 
 CHECKED(rt_call_cc, 1)
+CHECKED(rt_on_interrupt, 1)

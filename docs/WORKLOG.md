@@ -76,3 +76,5 @@ Newest entries at the bottom. Times are local (EST).
 - 05:41 FOUND the thread sanitizer reported a race in 2 of 12 runs of a host test: not a race, it did not know about the ordering of our plain loads. Told it, in its builds only: 0 of 24.
 - 05:41 START (lead) 'tower debug prog.scm': an error starts the REPL inside of the failed computation.
 - 05:42 DONE (lead) 'tower debug': works on optimized native code; ',return 41' makes the failed program go on.
+- 05:49 DONE (lead) control-C in the REPL and in 'tower debug': the running procedure, even an optimized loop, appears with its variables; ',go' goes on. Running code pays nothing: it is noticed by the existing space test.
+- 05:49 FIXED a test of R7RS that used its own caddr before defining it; now that is an error, as it should be.

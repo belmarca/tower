@@ -365,6 +365,8 @@
 (define inline-labels '())               ; ((label . used?) ...): C labels in the current function
 
 (define debug-entries '())               ; rows of code_table: (name info saved)
+(define (add-debug-entry! name vars)
+  (set! debug-entries (cons (list name this-info (word-c (image-constant! c-image (map var-name vars)))) debug-entries)))
 
 (define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
 
@@ -508,7 +510,10 @@
            (emit "}\n")))
         (generate-segments!))))
 
+;; If the test fails, the variables are saved in a frame (rt_retry in control.c):
+;; name them, for debuggers.
 (define (emit-entry-poll name vars)
+  (add-debug-entry! name vars)
   (if (= extra-space 0)
       (emit "    POLL(" name ", " (length vars) ");\n")
       (emit "    POLL_MORE(" name ", " (length vars) ", " extra-space ");\n")))
@@ -636,7 +641,7 @@
     (if (not known)
         (begin
           (set! return-points (cons (cons t back) return-points))
-          (set! debug-entries (cons (list back this-info (word-c (image-constant! c-image (map var-name live)))) debug-entries))
+          (add-debug-entry! back live)
           (request-segment! back 'return (cons (cadr t) live) (list-ref t 4))))
     (let ((values (map atom-c live)))    ; flonums may be boxed: before moving sp
       (emit "    FRAME(" (length live) ", " back ");")

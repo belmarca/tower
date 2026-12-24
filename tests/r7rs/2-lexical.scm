@@ -1,6 +1,9 @@
 ;; Section 2: lexical conventions
 (import (scheme base) (scheme read) (scheme write) (check))
 
+(define (cdddr x) (cdr (cddr x)))
+(define (caddr x) (car (cddr x)))
+
 (define (read-string-datum s) (read (open-input-string s)))
 (define-syntax check-read
   (syntax-rules () ((_ text expected) (check (read-string-datum text) => expected))))
@@ -65,9 +68,6 @@
   (check (eq? x (cdddr x)) => #t))
 (let ((x (read-string-datum "#0=(#1=(#0# . #1#) #0#)")))
   (check (and (eq? x (cadr x)) (eq? x (caar x)) (eq? (car x) (cdar x))) => #t))
-
-(define (cdddr x) (cdr (cddr x)))
-(define (caddr x) (car (cddr x)))
 
 ;; Errors
 (define-syntax check-read-error
