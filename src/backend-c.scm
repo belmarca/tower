@@ -225,6 +225,19 @@
                  (constant-c (if (eq? op '/) op 'overflow)) ", " (atom-c a) ", " (atom-c b) "), "
                  (atom-c a) ", " (atom-c b) ")"))
 
+;; An operand of arithmetic on doubles, as a C expression. If its type is not
+;; known, emit a conversion first.
+(define (operand-double-c op a b other)
+  (cond ((double-atom? other) (atom-double-c other))
+        (else
+         (let ((d (string-append "d" (number->string (next-temporary)))))
+           (emit "    double " d "; TO_DOUBLE(" d ", " (atom-c other) ", "
+                 (trap-c (constant-c op) (atom-c a) (atom-c b)) ");\n")
+           d))))
+(define (double-operation-c s operator)
+  (let* ((a (cadr s)) (b (caddr s)) (p (operand-double-c (car s) a b a)))
+    (string-append p " " operator " " (operand-double-c (car s) a b b))))
+
 ;; Emit code for x = s; x may be #f.
 (define (emit-op x s)
   (define (target) (if x (string-append (declare-c x) " = ") "    (void)"))
@@ -255,11 +268,13 @@
               (result (car e) (fill (caddr e) args)))))
        ((assq op arithmetic-ops) =>
         (lambda (e)
-          (let ((r (if (and x (not (flonum-var? x))) (var-c x) (string-append "r" (number->string (next-temporary))))))
-            (emit "    word " r "; " (cdr e) "(" r ", " (atom-c (car args)) ", " (atom-c (cadr args)) ", "
-                  (arithmetic-trap op (car args) (cadr args)) ");\n")
-            (cond ((not x) (emit "    (void)" r ";\n"))
-                  ((flonum-var? x) (emit "    " (declare-c x) " = flonum_value(" r ");\n"))))))
+          (if (any double-atom? args)
+              (result 'd (double-operation-c s (symbol->string op)))
+              (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))) (double? (and x (flonum-var? x))))
+                (emit (if double? "    double " "    word ") r "; " (cdr e) (if double? "_DOUBLE(" "(") r ", "
+                      (atom-c (car args)) ", " (atom-c (cadr args)) ", "
+                      (arithmetic-trap op (car args) (cadr args)) ");\n")
+                (if (not x) (emit "    (void)" r ";\n"))))))
        ((assq op fixnum-ops) =>
         (lambda (e)
           (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))))
@@ -298,6 +313,10 @@
 
 ;; Generic comparisons need a statement first. Returns the condition.
 (define (emit-comparison s)
+  (if (any double-atom? (cdr s))
+      (double-operation-c s (cdr (assq (car s) comparison-ops)))
+      (emit-word-comparison s)))
+(define (emit-word-comparison s)
   (let ((c (string-append "c" (number->string (next-temporary)))) (a (cadr s)) (b (caddr s)))
     (emit "    int " c "; COMPARE(" c ", " (atom-c a) ", " (cdr (assq (car s) comparison-ops)) ", " (atom-c b) ", "
           (trap-c (constant-c (car s)) (atom-c a) (atom-c b)) ");\n")
@@ -328,18 +347,24 @@
 (define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
 
 ;; Words a segment may allocate, at most, and whether it pushes a frame.
-(define (allocation s)
-  (cond ((atom? s) 0)
-        (else (case (car s)
-                ((cons cell) 2)
-                ((closure) (length s))
-                ((vector %record) (length s))
-                (else (if (op-flag? (car s) 'alloc) 2 0))))))
+(define (allocation x s)                 ; for x = s
+  (cond ((atom? s) (boxes (list s)))
+        ((or (arithmetic? (car s)) (flonum-op? (car s))) (if (and x (flonum-var? x)) 0 2))
+        (else (+ (boxes (cdr s))
+                 (case (car s)
+                   ((cons cell) 2)
+                   ((closure) (length s))
+                   ((vector %record) (length s))
+                   (else (if (and (op-flag? (car s) 'alloc) (not (and x (flonum-var? x)))) 2 0)))))))
+(define (boxes l)                        ; doubles that become words may need a box
+  (fold-left (lambda (n a) (if (and (var? a) (flonum-var? a)) (+ n 2) n)) 0 l))
 (define (segment-cost t)                 ; words, or more than any limit if a frame is pushed
   (case (car t)
-    ((let) (+ (allocation (caddr t)) (segment-cost (cadddr t))))
-    ((do) (+ (allocation (cadr t)) (segment-cost (caddr t))))
-    ((call) (+ 1 (length (list-ref t 5))))
+    ((let) (+ (allocation (cadr t) (caddr t)) (segment-cost (cadddr t))))
+    ((do) (+ (allocation #f (cadr t)) (segment-cost (caddr t))))
+    ((call) (+ 1 (length (list-ref t 5)) (boxes (cadddr t)) (boxes (list-ref t 5))))
+    ((tail) (boxes (caddr t)))
+    ((return) (boxes (cdr t)))
     ((if) (+ 0 (max (segment-cost (caddr t)) (segment-cost (cadddr t)))))
     ((join) (+ (segment-cost (cadddr t)) (segment-cost (list-ref t 4))))
     ((loop) (segment-cost (list-ref t 4)))
@@ -470,7 +495,7 @@
   (let ((entry (cons l #f)))
     (set! inline-labels (cons entry inline-labels))
     ;; To let others run, leave this function and start again in the loop's own.
-    (emit "  " (label-c l) ":\n    if (!SPACE_OK) {\n")
+    (emit "  " (label-c l) ":\n    if (!" (if (= (segment-cost body) 0) "NO_INTERRUPT" "SPACE_OK") ") {\n")
     (jump-to-label-segment l params)
     (emit "    }\n    {\n")
     (emit-tail body)
@@ -537,7 +562,9 @@
 
 (define (emit-call f args)
   (let ((values (map atom-c args)))
-    (cond ((and (pair? f) (eq? (car f) 'known))
+    (cond ((equal? f '(known %trap))        ; with a frame that says where
+           (emit "    " (apply trap-c values) ";\n"))
+          ((and (pair? f) (eq? (car f) 'known))
            (emit-jump (procedure-name (cadr f)) (if (pair? (cddr f)) (atom-c (caddr f)) "NOTHING") values))
           (else
            (let ((fc (atom-c f)))
