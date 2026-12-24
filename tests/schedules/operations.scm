@@ -188,6 +188,7 @@
     (let* ((me (current-thread)) (count (vector 0 0))
            (hit (lambda (t i) (if (thread-interrupt! t (lambda () (vector-set! count i 1))) 1 0)))
            (t (spawn (lambda () (hit me 0)))) (b (hit t 1)) (a (thread-join t)))
+      (let loop () (if (< (vector-ref count 0) a) (begin (thread-yield) (loop))))       ; it comes soon, not at once
       (list (= a (vector-ref count 0)) (= b (vector-ref count 1)))))
   'expect (is '(#t #t)))
 (check "interrupt: a thread in line for a mutex"
@@ -212,6 +213,105 @@
       (channel-send! inner 1)
       (list (thread-join t) (vector->list n))))
   'expect (is '(5 (1 2))))
+;; The value is in the slot of t when the interruption uses the slot too.
+(check "interrupt: a value that was just given"
+  (lambda ()
+    (let* ((c (new-channel 0)) (inner (new-channel 1)) (t (spawn (lambda () (channel-receive! c)))))
+      (channel-send! inner 1)
+      (channel-send! c 5)
+      (thread-interrupt! t (lambda () (channel-receive! inner)))
+      (thread-join t)))
+  'expect (is 5))
+;; t gets the mutex without waiting, or not; then it never waits again.
+(check "interrupt: a thread that need not wait after all"
+  (lambda ()
+    (let* ((m (new-mutex)) (noticed #f))
+      (mutex-lock! m)
+      (let ((t (spawn (lambda ()
+                        (mutex-lock! m)
+                        (let loop () (if (not noticed) (begin (%step 10 #f 0 #f) (loop))))  ; 10: wait in a loop, see explore.scm
+                        3))))
+        (thread-interrupt! t (lambda () (set! noticed #t)))
+        (mutex-unlock! m)
+        (thread-join t))))
+  'expect (is 3))
+;; The value of t, or the error that ended it: it may come at any time, even before a `try'.
+(define (end-of t) (try (lambda () (thread-join t)) (lambda (c) c)))
+;; An interrupter writes `pending', then looks at the queue; one who waits enters the queue, then
+;; looks at `pending'. If they could miss each other, t would wait forever.
+(define (check-ended name wait)         ; (wait) never returns
+  (check (string-append "raise: ends a wait for " name)
+    (lambda ()
+      (let ((t (spawn wait)))
+        (thread-raise! t 'enough)
+        (end-of t)))
+    'errors #t 'expect (is 'enough)))
+(check-ended "a value" (lambda () (channel-receive! (new-channel))))
+(check-ended "a receiver" (lambda () (channel-send! (new-channel) 1)))
+(check-ended "one of two channels" (lambda () (select ((receive x (new-channel)) x) ((send (new-channel) 1) 2))))
+(check-ended "a mutex" (lambda () (let ((m (new-mutex))) (mutex-lock! m) (mutex-lock! m))))
+(check-ended "a notification"
+             (lambda () (let ((m (new-mutex)) (room (new-waiting-room))) (with-mutex m (let loop () (wait-in! room m) (loop))))))
+(check-ended "a thread" (lambda () (thread-join (current-thread))))
+(check "raise: ends a sleep"
+  (lambda ()
+    (let ((t (spawn (lambda () (sleep 1) (sleep 1) 'late))))
+      (thread-raise! t 'enough)
+      (end-of t)))
+  'errors #t 'expect (one-of 'enough 'late))
+;; When t has been woken, it may wait for something else before the processor on which it
+;; waited first has looked at `pending'.
+(check "interrupt: between two waits"
+  (lambda ()
+    (let* ((a (new-channel 0)) (b (new-channel 0)) (n 0)
+           (t (spawn (lambda () (let* ((x (channel-receive! a)) (y (channel-receive! b))) (list x y))))))
+      (channel-send! a 1)
+      (let ((done? (thread-interrupt! t (lambda () (set! n (+ n 1))))))
+        (channel-send! b 2)
+        (list (thread-join t) (if done? 1 0) n))))
+  'expect (is '((1 2) 1 1)))
+(check "interrupt: between a wait for a mutex and one for a thread"
+  (lambda ()
+    (let* ((m (new-mutex)) (n 0) (other (spawn (lambda () 7))))
+      (mutex-lock! m)
+      (let* ((t (spawn (lambda () (with-mutex m 1) (thread-join other)))) (u (spawn (lambda () (thread-interrupt! t (lambda () (set! n (+ n 1))))))))
+        (mutex-unlock! m)
+        (list (thread-join t) (= n (if (thread-join u) 1 0)) (mutex-state m)))))
+  'expect (is '(7 #t #f)))
+;; An error may come anywhere in with-mutex: afterwards, the mutex is free.
+(check "raise: around with-mutex"
+  (lambda ()
+    (let* ((m (new-mutex)) (t (spawn (lambda () (with-mutex m 1)))))
+      (thread-raise! t 'enough)
+      (list (end-of t) (mutex-state m))))
+  'errors #t 'expect (one-of '(1 #f) '(enough #f)))
+(check "raise: a thread that gets the mutex just now"
+  (lambda ()
+    (let ((m (new-mutex)))
+      (mutex-lock! m)
+      (let ((t (spawn (lambda () (with-mutex m 1)))))
+        (let ((u (spawn (lambda () (thread-raise! t 'enough)))))
+          (mutex-unlock! m)
+          (thread-join u)
+          (list (end-of t) (mutex-state m))))))
+  'errors #t 'expect (one-of '(1 #f) '(enough #f)))
+(check "raise: the first of two in line for a mutex"
+  (lambda ()
+    (let ((m (new-mutex)))
+      (mutex-lock! m)
+      (let* ((t (spawn (lambda () (with-mutex m 1)))) (v (spawn (lambda () (with-mutex m 2)))))
+        (thread-raise! t 'enough)
+        (mutex-unlock! m)
+        (list (end-of t) (thread-join v) (mutex-state m)))))
+  'errors #t 'expect (one-of '(1 2 #f) '(enough 2 #f)))
+(check "raise: inside of wait-in!"
+  (lambda ()
+    (let* ((m (new-mutex)) (room (new-waiting-room)) (ready #f)
+           (t (spawn (lambda () (with-mutex m (let loop () (if (not ready) (begin (wait-in! room m) (loop)))) 1)))))
+      (thread-raise! t 'enough)
+      (with-mutex m (set! ready #t) (notify-one! room))
+      (list (end-of t) (mutex-state m))))
+  'errors #t 'expect (one-of '(1 #f) '(enough #f)))
 (check "raise: ends a thread that waits"
   (lambda ()
     (let ((t (spawn (lambda () (try (lambda () (channel-receive! (new-channel))) (lambda (c) c))))))

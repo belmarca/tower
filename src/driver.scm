@@ -1,18 +1,17 @@
 ;; The command line of the compilers: src/main.scm and src/r7rs-main.scm.
 
 ;; The library's macros are part of the compiler. This macro turns each
-;; (define-macro (name . params) body ...) of a file into code that registers
-;; the macro when the compiler starts, as an already compiled procedure.
-(define-macro (builtin-macros . paths)
+;; (define-macro (name . params) body ...) of the files that lib/all.scm includes into
+;; code that registers the macro when the compiler starts, as a compiled procedure.
+(define-macro (library-macros directory)
+  (define (forms file) (read-from-string (read-file (string-append directory file))))
   (cons 'begin
         (append-map
-         (lambda (path)
-           (map (lambda (form)
-                  `(register-macro! ',(caadr form) (lambda ,(cdadr form) . ,(cddr form))))
-                (filter (lambda (form) (if (pair? form) (eq? (car form) 'define-macro) #f))
-                        (read-from-string (read-file path)))))
-         paths)))
-(builtin-macros "lib/macros.scm" "lib/dynamic.scm")
+         (lambda (inclusion)
+           (map (lambda (form) `(register-macro! ',(caadr form) (lambda ,(cdadr form) . ,(cddr form))))
+                (filter (lambda (form) (if (pair? form) (eq? (car form) 'define-macro) #f)) (forms (cadr inclusion)))))
+         (forms "all.scm"))))
+(library-macros "lib/")
 
 (export-library)
 

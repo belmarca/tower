@@ -41,7 +41,8 @@ enum step {
     STEP_POKE,
     STEP_SLEEP, STEP_CANCEL_SLEEP,                      /* field: until when */
     STEP_CLOCK,
-    STEP_AWAIT                                          /* go on when something we have seen changes */
+    STEP_AWAIT,                                         /* go on when something we have seen changes */
+    STEP_RUN, STEP_LOOK                                 /* say that a thread is running; look at `pending` */
 };
 
 #ifdef EXPLORE
@@ -56,6 +57,10 @@ extern struct step_here { word operation, object, field, old; int passed; } step
 /* Interruptions are noticed where the explorer says so, not whenever a space test fails. */
 extern int notice;
 # define MAY_NOTICE()  (!EXPLORING || (notice && !(notice = 0)))
+
+/* What interrupt(&vm) does: from now on, the thread must notice. */
+extern int poked;
+# define INTERRUPT_SELF()  do { if (EXPLORING) poked = 1; else interrupt(&vm); } while (0)
 
 # define STEP(name, n, op, x, i, expected)                                  \
     do {                                                                    \
@@ -100,6 +105,7 @@ extern int notice;
 
 # define EXPLORING                            0
 # define MAY_NOTICE()                         1
+# define INTERRUPT_SELF()                     interrupt(&vm)
 # define STEP(name, n, op, x, i, old)         ((void)0)
 # define NEXT_STEP(name, n, op, x, i, old)    ((void)0)
 # define LAST_STEP()                          ((void)0)

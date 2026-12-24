@@ -26,8 +26,6 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] What are the named threads doing? Also shown when there is a deadlock
 - [x] Interrupt a thread, raise an error in it, end it (`thread-interrupt!`, `thread-raise!`); control-C
       and deadlocks reach the main thread while it waits
-- [ ] The same without losing a mutex or value that was on its way to the thread; for threads
-      that wait inside a callback
 
 ## 3. Introspection
 - [x] Backtraces with variable values, `describe`, source and position of procedures

@@ -14,7 +14,7 @@
 
 word explorer = FALSE, explored_clock = FIX(0);
 struct step_here step_here;
-int notice;
+int notice, poked;
 
 DECLARE(rt_stepped);
 DECLARE(rt_step_again);
@@ -34,8 +34,9 @@ SEGMENT(rt_step)
     FRAME(6, rt_stepped);
     SAVED(1) = vm.thread, SAVED(2) = FIX(vm.leaving);
     SAVED(3) = a1, SAVED(4) = a2, SAVED(5) = a3, SAVED(6) = a4;
-    MORE(4) = a4, MORE(5) = vm.leaving ? TRUE : FALSE;
-    ARGC(5);
+    MORE(4) = a4, MORE(5) = vm.leaving ? TRUE : FALSE, MORE(6) = poked ? TRUE : FALSE;
+    poked = 0;
+    ARGC(6);
     JUMP3(CODE_OF(explorer), explorer, a1, a2, a3);
 }
 
@@ -86,6 +87,7 @@ SEGMENT(rt_explore)
     if (!known) add_root(&explorer), known = 1;
     start_scheduler();
     explorer = a1;
+    poked = 0;
     step_here.passed = 0;
     RETURN(VOID);
 }

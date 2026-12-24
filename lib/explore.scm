@@ -36,9 +36,11 @@
 (define %op:cancel 8)
 (define %op:clock 9)
 (define %op:await 10)
-(define %op:choose 11)                  ; any of 0 ... object - 1
-(define %op:start 12)                   ; of a new context
-(define %op:wake 13)                    ; the timer of a thread
+(define %op:run 11)                     ; a processor says that it runs the thread
+(define %op:look 12)                    ; then it looks whether somebody wants to interrupt it
+(define %op:choose 13)                  ; any of 0 ... object - 1
+(define %op:start 14)                   ; of a new context
+(define %op:wake 15)                    ; the timer of a thread
 
 ;; What a context can do at a step, besides going on, or choosing a number:
 (define %notice -1)                     ; an interruption, then the step
@@ -78,7 +80,8 @@
 (define (%find-context id) (find (lambda (c) (= (%context-id c) id)) %contexts))
 
 (define (%interrupted? c)               ; does its thread have an interruption to notice?
-  (let ((t (%context-thread c))) (and t (not (%context-leaving? c)) (procedure? (thread-pending t)))))
+  (let ((t (%context-thread c)))
+    (and t (not (%context-leaving? c)) (not (= (%context-op c) %op:look)) (procedure? (thread-pending t)))))
 
 ;; A thread that waits in a loop for a change may only go on when another one has changed
 ;; something it has looked at since it last waited there: else it would do the same again.
@@ -95,15 +98,17 @@
     (cond ((or (null? l) (and (not (caar l)) (eq? (cdar l) (%context-at c)))) news)
           ((or (not (caar l)) (= (%place-changes (caar l)) (cdar l))) (loop (cdr l) news))
           (else (loop (cdr l) (cons (car l) news))))))
-(define (%enabled? c) (or (not (= (%context-op c) %op:await)) (pair? (%news c)) (%interrupted? c)))
+;; Or if it is interrupted: we count on that only if somebody has asked for a space test to fail.
+(define (%asked? c) (and (%context-poked? c) (%interrupted? c)))
+(define (%enabled? c) (or (not (= (%context-op c) %op:await)) (pair? (%news c)) (%asked? c)))
 
 ;; All that c could do now.
 (define (%alternatives c)
   (let ((op (%context-op c)) (notice (if (%interrupted? c) (list %notice) '())))
     (cond ((= op %op:choose) (iota (%context-object c)))
-          ((= op %op:await) (if (pair? (%news c)) (cons 0 notice) notice))
+          ((= op %op:await) (append (if (pair? (%news c)) '(0) '()) (if (%asked? c) notice '())))
           ((= op %op:suspend) (if (and (%context-poked? c) (pair? notice)) notice (cons 0 notice)))
-          ((and (> %ticks-left 0) (%context-thread c) (not (%context-leaving? c))) (cons 0 (append notice (list %tick))))
+          ((and (> %ticks-left 0) (not (= op %op:look)) (%context-thread c) (not (%context-leaving? c))) (cons 0 (append notice (list %tick))))
           (else (cons 0 notice)))))
 
 ;;; ---------------------------------------------------------------- Order
@@ -122,7 +127,7 @@
     (let loop ((i 0))
       (if (< i n) (begin (vector-set! r i (max (%clock-ref a i) (%clock-ref b i))) (loop (+ i 1))) r))))
 
-;; A place: a field of an object. Of a thread, there are also `poked' and `asleep'.
+;; A place: a field of an object. Of a thread, there are also `poked', `running' and `asleep'.
 (define-record %place object field changes last-change readers) ; the latter two are numbers of steps
 (define %places '())
 (define (%place object field)
@@ -143,13 +148,15 @@
            ((= op %op:read) (list (cons (%place object field) #f)))
            ((or (= op %op:write) (= op %op:suspend)) (list (cons (%place object field) #t)))
            ((= op %op:cas) (list (cons (%place object field) (eq? (%record-ref object field) (%context-old c)))))
-           ((= op %op:poke) (list (cons (%place object 'poked) #t)))
+           ((= op %op:poke) (list (cons (%place object 'poked) #t) (cons (%place object 'running) #f)))
+           ((= op %op:run) (list (cons (%place object 'running) #t)))
+           ((= op %op:look) (list (cons (%place object field) #f)))
            ((or (= op %op:sleep) (= op %op:cancel)) (list (cons (%place object 'asleep) #t)))
            ((= op %op:wake) (list (cons (%place object 'asleep) #t) (cons (%place 'time 0) #t)))
            ((= op %op:clock) (list (cons (%place 'time 0) #f)))
            (else '()))
      ;; Whenever a thread runs, it may notice what others have asked it to do.
-     (if (and %interruptions? t (not (%context-leaving? c)))
+     (if (and %interruptions? t (not (%context-leaving? c)) (not (= op %op:look)))
          (list (cons (%place t %thread:pending) #f) (cons (%place t 'poked) #f))
          '()))))
 (define %interruptions? #f)             ; in this run, has a thread changed the `pending' of another?
@@ -326,7 +333,7 @@
 (define %alternative 0)
 
 ;; Called by the runtime before each step, on the stack of the context that makes it.
-(define (%explorer op object field old leaving?)
+(define (%explorer op object field old leaving? poked?)
   (let ((c %running))
     (if %trace? (%finish-line!))
     (cond ((= op %op:end) (%end-context! c) (%resume! (%choose!)))
@@ -340,6 +347,7 @@
            (set-%context-at! c %at)
            (set-%context-thread! c (%thread))
            (set-%context-leaving?! c leaving?)
+           (if poked? (set-%context-poked?! c #t))
            (if %trace? (call/cc (lambda (k) (set! %trace-frames (continuation-frames k)))))
            (let ((next (%choose!)))
              (if (eq? next c) %alternative
@@ -380,7 +388,11 @@
         (cond ((= %alternative %notice) (set-%context-poked?! c #f))
               ((= %alternative %tick) (set! %ticks-left (- %ticks-left 1)))
               ((= op %op:poke)
-               (for-each (lambda (x) (if (eq? (%context-thread x) (%context-object c)) (set-%context-poked?! x #t))) %contexts))
+               ;; One that is leaving may already have reacted, in vain.
+               (for-each (lambda (x)
+                           (if (and (eq? (%context-thread x) (%context-object c)) (not (%context-leaving? x)))
+                               (set-%context-poked?! x #t)))
+                         %contexts))
               ((= op %op:sleep)
                (%new-context! c %op:wake #f (%context-object c) (%context-field c)))))
       (if (= (%context-op c) %op:wake)  ; that is for us to do
@@ -398,7 +410,7 @@
 ;; Run (thunk) with the schedule given by %nodes, and beyond that a new one. Returns #f
 ;; if all is well, `redundant', or what went wrong. main: the first thread.
 (define (%run thunk ticks)
-  (let ((saved-thread (%thread)) (saved-dynamic (%dynamic)) (main (make-thread #f #f '() #f #f 'main #f)))
+  (let ((saved-thread (%thread)) (saved-dynamic (%dynamic)) (main (make-thread #f #f '() #f #f 'main #f #f)))
     (define (failed t) (lambda (c) (%leave! (list 'error t c (call/cc error-frames)))))
     (let ((outcome
            (call/cc
@@ -414,7 +426,9 @@
               (set! %ticks-left ticks)
               (set! %spawned (list main))
               (set! %main-thread main)
-              (set! %report-thread-error (lambda (t c) (if (not %errors?) ((failed t) c))))
+              ;; When it has ended already, it runs twice.
+              (set! %report-thread-error
+                (lambda (t c) (if (or (not %errors?) (eq? (thread-pending t) 'closed)) ((failed t) c))))
               (set-registry-threads! %registry '())
               (%set-clock! %time)
               (set! %running
@@ -613,6 +627,8 @@
         ((= op %op:wake) (string-append "wakes " (%thread-label object)))
         ((= op %op:clock) "reads the clock")
         ((= op %op:await) "sees a change")
+        ((= op %op:run) (string-append "runs " (%thread-label object)))
+        ((= op %op:look) (string-append "looks whether to interrupt " (%thread-label object) (if (procedure? (thread-pending object)) ": yes" ": no")))
         ((= op %op:choose) (string-append "chooses " (number->string alternative)))
         (else "starts")))
 

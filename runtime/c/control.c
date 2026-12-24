@@ -46,8 +46,7 @@ SEGMENT(rt_on_signal)
     RETURN(VOID);
 }
 
-/* The fields of threads: see lib/threads.scm. */
-#define THREAD_PENDING(t)  RECORD_REF(t, 7)
+#define THREAD_PENDING(t)  RECORD_REF(t, 7)              /* see lib/threads.scm */
 
 int signals_pending(void)
 {

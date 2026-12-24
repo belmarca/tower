@@ -16,7 +16,8 @@
 ;;; of a mutex, channel... is one field, holding immutable data. To change it,
 ;;; compute the new state from the old, then compare-and-swap; if somebody was
 ;;; faster, start over. A thread that has to wait makes itself part of the state,
-;;; inside of `%suspend', so that whoever wakes it finds its stack saved.
+;;; inside of `%suspend' (see `%wait'), so that whoever wakes it finds its stack
+;;; saved. Whoever takes it out of the state, and nobody else, makes it ready.
 
 (define-record thread
   resume        ; how to go on: known to the runtime, must be first
@@ -25,17 +26,17 @@
   ok?           ; did it end normally?
   result        ; its value; or the object raised
   name
-  pending)      ; what `thread-interrupt!' wants it to call; 'closed if it is too early
+  pending       ; what `thread-interrupt!' wants it to call; 'closed if it is too early
                 ; or too late. Known to the runtime
+  waits-for)    ; a mutex, channel, thread...: see `%wait'. Known to the runtime
 
-(define %thread:resume 1)               ; numbers of fields
-(define %thread:waiting 3)
+(define %thread:waiting 3)              ; numbers of fields
 (define %thread:pending 7)
 
 (define %main-thread #f)
 (define (current-thread)
   (or (%thread)
-      (let ((t (make-thread #f #f '() #f #f 'main #f)))
+      (let ((t (make-thread #f #f '() #f #f 'main #f #f)))
         (set! %main-thread t)
         (%set-thread! t)
         t)))
@@ -43,10 +44,12 @@
 ;; Run (thunk) in a new thread. It inherits parameters and current ports, but
 ;; not error handlers: those belong to the stack of the parent. An error that nobody
 ;; handles ends the thread.
-(define (spawn thunk . name)
+(define (spawn thunk . name) (%spawn thunk name %report-thread-error))
+;; on-error: called with the thread and the error, on top of the stack that failed.
+(define (%spawn thunk name on-error)
   (let* ((parent (current-thread))      ; from now on there are threads
-         (t (make-thread #f #f '() #f #f (if (pair? name) (car name) #f) 'closed))
-         (handler (lambda (c) (%report-thread-error t c) (%end-thread t #f c)))
+         (t (make-thread #f #f '() #f #f (if (pair? name) (car name) #f) 'closed #f))
+         (handler (lambda (c) (on-error t c) (%end-thread t #f c)))
          (dynamic (cons (cons 'handlers (list handler)) (%dynamic))))
     (if (pair? name) (begin (%register! parent) (%register! t)))
     (set-thread-resume! t (lambda ()
@@ -62,12 +65,12 @@
                                ": " (condition->string c) "\n")
                 stderr))
 
-;; Does not return. An interruption that has arrived comes first; none can come later.
-;; (Our own thread may be another one than t: see interrupt.scm.)
+;; For our own thread, t. Does not return. An interruption that has arrived comes first;
+;; none can come later.
 (define (%end-thread t ok? result)
   (let loop ()
-    (let ((f (thread-pending (%thread))))
-      (if (not (%record-cas! (%thread) %thread:pending f (if f #f 'closed)))
+    (let ((f (thread-pending t)))
+      (if (not (%record-cas! t %thread:pending f (if f #f 'closed)))
           (loop)
           (if f (begin (f) (loop))))))
   (set-thread-ok?! t ok?)
@@ -84,14 +87,30 @@
 
 ;; Wait until t has ended. Returns its value, or raises what ended it.
 (define (thread-join t)
-  (define (wait me)                     ; returns if there is no need to
+  (%wait-for-end t)
+  (if (thread-ok? t) (thread-result t) (raise (thread-result t))))
+(define (%wait-for-end t)
+  (define (enter me)                    ; #f if there is no need to
     (let ((waiting (thread-waiting t)))
       (cond ((eq? waiting #t) #f)
-            ((%record-cas! t %thread:waiting waiting (cons me waiting)) (%schedule))
-            (else (wait me)))))
+            ((%record-cas! t %thread:waiting waiting (cons me waiting)))
+            (else (enter me)))))
+  (if (not (eq? (thread-waiting t) #t))
+      (if (eq? (%wait t enter) 'again) (%wait-for-end t))))
+
+;; Wait for x. (enter me) makes the current thread part of the state of x and returns #t,
+;; or returns something else at once: then there is no need to wait, and this is the
+;; value. Otherwise, when woken, returns 'again if it was only to serve an interruption
+;; (see interrupt.scm): then x does not know about us any longer, and we must start over.
+(define (%wait x enter)
   (current-thread)
-  (if (not (eq? (thread-waiting t) #t)) (%suspend wait))
-  (if (thread-ok? t) (thread-result t) (raise (thread-result t))))
+  (%suspend
+    (lambda (me)
+      (set-thread-waits-for! me x)
+      (let ((value (enter me)))
+        ;; From here on, somebody else may already be running `me'.
+        (cond ((not (eq? value #t)) (set-thread-waits-for! me #f) value)
+              (else (if (thread-pending me) (%wake-early! me)) (%schedule)))))))
 
 (define (thread-yield) (if (%thread) (%yield) #f))
 
@@ -102,8 +121,7 @@
 
 (define (sleep seconds)
   (let ((until (+ (%clock) (inexact->exact (floor (* seconds 1000000000))))))
-    (current-thread)
-    (%suspend (lambda (me) (%sleep-until me until) (%schedule)))))
+    (let loop () (if (eq? (%wait 'time (lambda (me) (%sleep-until me until) #t)) 'again) (loop)))))
 
 ;;; ---------------------------------------------------------------- Files
 
@@ -112,8 +130,7 @@
 (define (wait-for-input fd) (%wait-for fd #f))
 (define (wait-for-output fd) (%wait-for fd #t))
 (define (%wait-for fd write?)
-  (current-thread)
-  (%suspend (lambda (me) (if (%wait-for-fd fd write? me) (%schedule)))))
+  (if (eq? (%wait fd (lambda (me) (%wait-for-fd fd write? me))) 'again) (%wait-for fd write?)))
 
 ;;; ---------------------------------------------------------------- Who is there?
 
@@ -137,7 +154,6 @@
 (define (thread-frames t)
   (let ((k (thread-resume t)))
     (cond ((or (not k) (procedure? k)) '())
-          ((parked? k) (thread-frames (parked-thread k)))
           ((vector? k) (%frames-of (vector-ref k 0)))     ; it waits inside a host callback
           (else (%frames-of k)))))
 
@@ -148,10 +164,24 @@
 (define (%show-thread t port)
   (let ((frames (filter (lambda (f) (not (%frame-from? f '("lib/dynamic.scm" "lib/errors.scm")))) (thread-frames t))))
     (write-string (string-append "thread " (%name->string (thread-name t))
-                                 (cond ((eq? t (%thread)) ": this one") ((null? frames) ": running, or about to") (else ":"))
+                                 (cond ((eq? t (%thread)) ": this one")
+                                       ((thread-waits-for t) (string-append " waits for " (%waits-for-what t) ":"))
+                                       ((null? frames) ": running, or about to")
+                                       (else ": ready to run"))
                                  "\n")
                   port)
     (show-frames frames port)))
+
+(define (%waits-for-what t)
+  (let ((x (thread-waits-for t)))
+    (define (named what x) (string-append what (if (thread-name x) (%name->string (thread-name x)) "without a name")))
+    (cond ((thread? x) (named "the end of thread " x))
+          ((mutex? x) (let ((owner (mutex-owner x))) (if (thread? owner) (named "a mutex held by thread " owner) "a mutex")))
+          ((channel? x) "a channel")
+          ((choice? x) "one of several channels")
+          ((waiting-room? x) "a notification")
+          ((fixnum? x) (string-append "file descriptor " (number->string x)))
+          (else "some time to pass"))))
 
 ;;; ---------------------------------------------------------------- Futures
 
@@ -181,40 +211,42 @@
 ;;; ---------------------------------------------------------------- Mutexes
 
 (define-record mutex
-  state)        ; #f: free; #t: locked; a queue: locked, and these threads wait
+  state)        ; #f: free; a thread: locked by it; (thread . queue): and these wait
 
 (define (new-mutex) (make-mutex #f))
+;; Who holds it? #t if that was before there were threads.
+(define (mutex-owner m) (let ((state (mutex-state m))) (if (pair? state) (car state) state)))
+(define (%mine? m) (let ((owner (mutex-owner m))) (if owner (or (eq? owner #t) (eq? owner (%thread))) #f)))
 
 (define (mutex-lock! m)
-  (define (wait me)                     ; returns if we got it after all
+  (define (enter me)                    ; #f if we got it after all
     (let ((state (mutex-state m)))
-      (cond ((not state)
-             (if (not (%record-cas! m 1 #f #t)) (wait me)))
-            ((%record-cas! m 1 state (%queue-add (if (eq? state #t) %no-queue state) me))
-             (%schedule))
-            (else (wait me)))))
-  (if (not (%record-cas! m 1 #f #t))
-      (begin (current-thread) (%suspend wait))))
+      (cond ((not state) (if (%record-cas! m 1 #f me) #f (enter me)))
+            ((pair? state) (or (%record-cas! m 1 state (cons (car state) (%queue-add (cdr state) me))) (enter me)))
+            (else (or (%record-cas! m 1 state (cons state (%queue-add %no-queue me))) (enter me))))))
+  (if (not (%record-cas! m 1 #f (or (%thread) #t)))
+      (if (eq? (%wait m enter) 'again) (mutex-lock! m))))
 
 ;; If somebody waits, the mutex becomes theirs without being free in between.
 (define (mutex-unlock! m)
   (let ((state (mutex-state m)))
-    (cond ((eq? state #t)
-           (if (not (%record-cas! m 1 #t #f)) (mutex-unlock! m)))
-          ((not state) (error "mutex-unlock!: not locked"))
-          (else
-           (let* ((q (%queue-ready state)) (rest (%queue-rest q)))
-             (if (%record-cas! m 1 state (if (%queue-empty? rest) #t rest))
-                 (%ready! (%queue-first q))
-                 (mutex-unlock! m)))))))
+    (cond ((not state) (error "mutex-unlock!: not locked"))
+          ((pair? state)
+           (let* ((q (%queue-ready (cdr state))) (next (%queue-first q)) (rest (%queue-rest q)))
+             (if (%record-cas! m 1 state (if (%queue-empty? rest) next (cons next rest)))
+                 (%ready! next)
+                 (mutex-unlock! m))))
+          ((not (%record-cas! m 1 state #f)) (mutex-unlock! m)))))
 
-;; The value of the body, evaluated while holding m. An error releases it.
+;; The value of the body, evaluated while holding m. An error releases it, wherever it
+;; happens: an interruption may raise one before we have the mutex, or while the body
+;; waits for a notification without it.
 (define-macro (with-mutex m . body) `(call-with-mutex ,m (lambda () ,@body)))
 (define (call-with-mutex m thunk)
-  (mutex-lock! m)
-  (let ((value (try thunk (lambda (c) (mutex-unlock! m) (raise c)))))
-    (mutex-unlock! m)
-    value))
+  (try (lambda ()
+         (mutex-lock! m)
+         (let ((value (thunk))) (mutex-unlock! m) value))
+       (lambda (c) (if (%mine? m) (mutex-unlock! m)) (raise c))))
 
 ;;; ---------------------------------------------------------------- Conditions
 
@@ -228,10 +260,9 @@
   (define (enter me)
     (let ((q (waiting-room-queue room)))
       (if (%record-cas! room 1 q (%queue-add q me))
-          (begin (mutex-unlock! m) (%schedule))
+          (begin (mutex-unlock! m) #t)
           (enter me))))
-  (current-thread)
-  (%suspend enter)
+  (%wait room enter)                    ; if we are woken for another reason, that does no harm
   (mutex-lock! m))
 
 (define (notify-one! room)
@@ -276,9 +307,11 @@
 (define-record choice
   thread
   made?         ; claimed by changing this from #f to #t
-  clause        ; the winner; then its thread goes on
+  clause        ; the winner; then its thread goes on. #f if there is none, see %wake-early!
   value         ; what it received
-  again?)       ; nothing happened yet, but now that clause is possible: try again
+  again?        ; nothing happened yet, but now that clause is possible: try again
+  timer)        ; a thread that sleeps until it is too late, or #f
+(define (%stop-timer! choice) (if (choice-timer choice) (%cancel-sleep (choice-timer choice))))
 (define (%claim! choice) (%record-cas! choice 2 #f #t))
 (define (%decide! choice clause value again?)    ; by the one who claimed it
   (set-choice-clause! choice clause)
@@ -326,12 +359,10 @@
           (else (%enter-senders! c w)))))
 
 (define (channel-send! c x)
-  ;; %suspend returns 'again, or nothing if we have been waiting.
-  (define (wait me) (if (%enter-senders! c me) (%schedule) 'again))
+  (define (enter me) (set-thread-slot! me x) (or (%enter-senders! c me) 'again))
   (cond ((%try-send c x) (void))
-        (else
-         (set-thread-slot! (current-thread) x)
-         (if (eq? (%suspend wait) 'again) (channel-send! c x) (void)))))
+        ((eq? (%wait c enter) 'again) (channel-send! c x))
+        (else (void))))
 
 ;; Receive a value if that is possible without waiting: leaves it in the slot of
 ;; `me' and returns #t.
@@ -383,9 +414,9 @@
 
 ;; The next value; the end-of-file object if the channel is closed and empty.
 (define (channel-receive! c)
-  (define (wait me) (if (%enter-receivers! c me) (%schedule) 'again))
+  (define (enter me) (or (%enter-receivers! c me) 'again))
   (let ((me (current-thread)))
-    (cond ((and (not (%try-receive c me)) (eq? (%suspend wait) 'again)) (channel-receive! c))
+    (cond ((and (not (%try-receive c me)) (eq? (%wait c enter) 'again)) (channel-receive! c))
           (else
            (let ((value (thread-slot me)))
              (set-thread-slot! me #f)
@@ -451,10 +482,10 @@
           (else (try-all (if (= (+ i 1) n) 0 (+ i 1)) (- left 1)))))
 
   ;; Make an offer for each operation. If one is possible after all, we claim our
-  ;; own choice, unless somebody was faster, and start over.
+  ;; own choice, unless somebody was faster, and start over. Returns #t if we have to wait.
   (define (make-offers choice)
     (let loop ((i 0))
-      (cond ((or (= i n) (choice-made? choice)) (%schedule))
+      (cond ((or (= i n) (choice-made? choice)) #t)
             ((let ((o (vector-ref operations i)))
                (if (cdr o)
                    (%enter-senders! (car o) (make-offer choice i (cadr o)))
@@ -463,23 +494,24 @@
              ;; queues before this offer was there.
              (if (choice-made? choice) (%withdraw! (car (vector-ref operations i)) choice))
              (loop (+ i 1)))
-            ((%claim! choice) (%decide! choice i #f #t))
-            (else (%schedule)))))
+            ((%claim! choice) (%decide! choice i #f #t) #f)
+            (else #t))))
   ;; Its timer is a thread that has only this to do.
   (define (new-timer choice)
     (make-thread (lambda ()
                    (if (%claim! choice)
                        (begin (%decide! choice 'timeout #f #f) (%ready! me)))
                    (%schedule))
-                 #f '() #f #f #f #f))
+                 #f '() #f #f #f #f #f))
   (define (wait)
-    (let* ((choice (make-choice me #f #f #f #f)) (timer (if until (new-timer choice) #f)))
+    (let ((choice (make-choice me #f #f #f #f #f)))
+      (if until (set-choice-timer! choice (new-timer choice)))
       ;; The timer may wake us at once: so it, too, starts once our stack is saved.
-      (%suspend (lambda (me) (if until (%sleep-until timer until)) (make-offers choice)))
-      (if until (%cancel-sleep timer))
+      (%wait choice (lambda (me) (if until (%sleep-until (choice-timer choice) until)) (make-offers choice)))
+      (%stop-timer! choice)
       (let loop ((i 0)) (if (< i n) (begin (%withdraw! (car (vector-ref operations i)) choice) (loop (+ i 1)))))
       (if (choice-again? choice)
-          (or (try-one (choice-clause choice)) (go))      ; this one first: we were asked to
+          (or (if (choice-clause choice) (try-one (choice-clause choice)) #f) (go))       ; this one first: we were asked to
           (cons (choice-clause choice) (choice-value choice)))))
   (define (go)
     (cond ((if (= n 0) #f (try-all (%any n) n)))

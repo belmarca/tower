@@ -84,7 +84,7 @@ check-schedules: all build/explore.a   # the operations on threads, in every ord
 
 check-r7rs: all               # section by section of the report
 	tests/r7rs/run.sh
-	tests/r7rs/run.sh -w "$(CURDIR)/bin/tower run" 5 6.10 6.12 tower-threads
+	tests/r7rs/run.sh -w "$(CURDIR)/bin/tower run" 5 6.10 6.12 tower
 
 # The compiler run by Gambit, if you have it, must also give the same bytes.
 check-gambit: all
