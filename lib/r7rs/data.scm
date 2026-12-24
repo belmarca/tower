@@ -69,7 +69,7 @@
 ;; compare while counting steps. If that takes too long, there may be a cycle:
 ;; start again and remember the pairs of objects that we have assumed equal.
 (define (r7:equal? a b)
-  (let ((left (%equal-steps a b 10000)))
+  (let ((left (%equal-steps a b 1000000)))
     (cond ((not left) #f)
           ((> left 0) #t)
           (else (%equal-graphs? a b (make-identities))))))

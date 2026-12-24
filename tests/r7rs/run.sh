@@ -30,9 +30,11 @@ trap 'rm -rf "$tmp"' EXIT
 # Run one test program, leave its output in $tmp/section.out. The tests of
 # files work in $tmp, given as argument.
 cat >"$tmp/one" <<END
-section=\$(basename "\$1" .scm)
+section=\$(basename "\$1" .scm); section=\${section%.sh}
 exec >"$tmp/\$section.out" 2>&1
-if [ -n "$with" ]; then
+if [ "\$section" = endings ]; then
+    "\$1" || echo "status \$?"
+elif [ -n "$with" ]; then
     timeout 60 $with "\$1" "$tmp" </dev/null || echo "status \$?"
 else
     OPT=\${OPT:--O1} timeout 300 "$root/bin/tower" "\$1" -o "$tmp/\$section" &&
@@ -45,20 +47,21 @@ for f in "$here"/[0-9]*.scm; do
     [ $# = 0 ] && files="$files $f"
     for s in "$@"; do case $(basename "$f") in "$s"*) files="$files $f" ;; esac; done
 done
+[ $# = 0 ] && [ -z "$with" ] && files="$files $here/endings.sh"
 jobs=${JOBS:-4}
 printf "%s\n" $files | JOBS=1 xargs -P "$jobs" -I{} sh "$tmp/one" {}
 
 passed=0 deviations=0 failed=0
 printf '%-22s %7s %11s %7s\n' section passed deviations failed
 for f in $files; do
-    section=$(basename "$f" .scm)
+    section=$(basename "$f" .scm); section=${section%.sh}
     out=$tmp/$section.out
     counts=$(sed -n 's/^\([0-9]*\) passed, \([0-9]*\) known deviations, \([0-9]*\) failed$/\1 \2 \3/p' "$out")
     if [ -n "$counts" ]; then
         set -- $counts
         printf '%-22s %7s %11s %7s\n' "$section" $1 $2 $3
         passed=$((passed + $1)) deviations=$((deviations + $2)) failed=$((failed + $3))
-        grep -v ' passed, ' "$out" | if [ -n "$verbose" ]; then cat; else grep -v '^  known deviation'; fi
+        grep -v ' passed, ' "$out" | if [ -n "$verbose" ]; then cat; else grep -v '^  known deviation\|^warning: '; fi
     else
         printf '%-22s did not finish\n' "$section"
         failed=$((failed + 1))

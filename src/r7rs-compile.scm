@@ -57,7 +57,7 @@
 
 ;; Does the program, or a library it uses, refer to a procedure of lib/r7rs/eval.scm?
 (define (uses-eval? items)
-  (define names '(r7:eval r7:environment r7:interaction-environment r7:load))
+  (define names '(r7:eval r7:environment r7:interaction-environment r7:load r7:null-environment r7:scheme-report-environment))
   (define (refers? x)
     (core-any? (lambda (e) (and (pair? e) (eq? (car e) 'global) (memq (cadr e) names)))
                (if (eq? (car x) 'define) (caddr x) x)))

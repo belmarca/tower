@@ -5,7 +5,7 @@
 #     tower prog.scm -o prog -g     with debugging symbols and sanitizers
 #     tower prog.scm -c -o prog.c   stop at the C code
 #     tower prog.c   -o prog        start from the C code
-#     tower --r7rs prog.scm -o prog an R7RS program; implied if its first line of code
+#     tower --r7rs prog.scm -o prog an R7RS program; implied if one of its lines
 #                                   starts with (import or (define-library
 #     tower                         read, evaluate, print
 #
@@ -32,7 +32,7 @@ if [ -z "$input" ]; then
     exec $edit $compiler --repl
 fi
 case $input in *.c) ;; *)
-    grep -v '^[[:space:]]*\(;.*\|#!.*\)\{0,1\}$' "$input" | head -n 1 | grep -q '^(import\|^(define-library' && r7rs=1 ;;
+    ! grep -q '^(import[ (]\|^(define-library ' "$input" || r7rs=1 ;;
 esac
 [ -z "$r7rs" ] || compiler=$root/build/tower-r7rs
 if [ -n "$only_c" ]; then exec $compiler "$input" --library "$root/lib/" -o "$output"; fi

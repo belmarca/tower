@@ -83,16 +83,32 @@
 
 ;; ---- Errors ----------------------------------------------------------------------------
 
-;; The macro uses being expanded, innermost first: forms made by macros have no
-;; position in the source, so errors refer to the use that made them.
-(define macro-uses '())
+;; The forms we are in, innermost first: macro uses, definitions, elements of
+;; bodies. What a macro makes has no position in the source, so errors refer to
+;; the first of these forms that has one.
+(define enclosing-forms '())
+(define (within form thunk)
+  (let ((saved enclosing-forms))
+    (set! enclosing-forms (cons form saved))
+    (let ((result (thunk)))
+      (set! enclosing-forms saved)
+      result)))
 
 ;; Where the pairs read come from: pair -> (path . line)
 (define source-places (make-identities))
 
-;; "file:line" of the first of the forms that has a position, or #f
+;; Of the first of the forms that has a position: (path . line) or #f; "path:line"
+(define (place-of forms)
+  (any (lambda (x) (and (pair? x) (identity-ref source-places x #f))) (append forms enclosing-forms)))
+;; `new` replaces the form x: if it has no position, let it have that of x.
+(define (at-place-of x new)
+  (let ((place (place-of (list x))))
+    (if (and place (pair? new) (not (identity-ref source-places new #f)))
+        (identity-set! source-places new place))
+    new))
+
 (define (position-of forms)
-  (let ((place (any (lambda (x) (and (pair? x) (identity-ref source-places x #f))) (append forms macro-uses))))
+  (let ((place (place-of forms)))
     (and place (string-append (car place) ":" (number->string (cdr place))))))
 
 (define (r7rs-error message form)
@@ -112,11 +128,7 @@
          (let ((meaning (if (identifier? (car x)) (lookup (car x) env) #f)))
            (cond ((special? meaning) ((special-expander meaning) x env))
                  ((macro? meaning)
-                  (let ((saved macro-uses))
-                    (set! macro-uses (cons x saved))
-                    (let ((result (expand-r7rs ((macro-transformer meaning) x env) env)))
-                      (set! macro-uses saved)
-                      result)))
+                  (within x (lambda () (expand-r7rs ((macro-transformer meaning) x env) env))))
                  (else (expand-application x env)))))
         ((null? x) (r7rs-error "() is not an expression, quote it" x))
         (else (literal (strip x)))))
@@ -202,15 +214,14 @@
 
 ;; ---- Bodies ----------------------------------------------------------------------------------
 
-;; Expand macros until the form is something else.
+;; Expand macros until the form is something else. That will be expanded later:
+;; let it have the position of the macro use.
 (define (expand-macros x env)
   (let ((meaning (if (and (pair? x) (identifier? (car x))) (lookup (car x) env) #f)))
     (if (macro? meaning)
-        (begin
-          (set! macro-uses (cons x macro-uses))
-          (let ((result (expand-macros ((macro-transformer meaning) x env) env)))
-            (set! macro-uses (cdr macro-uses))
-            result))
+        (within x
+          (lambda ()
+            (at-place-of x (expand-macros ((macro-transformer meaning) x env) env))))
         x)))
 
 ;; Which of the forms that a body or a top level treats specially is x? Its
@@ -246,7 +257,7 @@
   (check-length x 3)
   (cond ((pair? (cadr x))
          (check-form (identifier? (caadr x)) x)
-         (cons (caadr x) (cons (base 'lambda) (cons (cdadr x) (cddr x)))))
+         (cons (caadr x) (at-place-of x (cons (base 'lambda) (cons (cdadr x) (cddr x))))))
         (else
          (check-form (and (identifier? (cadr x)) (null? (cdddr x))) x)
          (cons (cadr x) (caddr x)))))
@@ -272,7 +283,7 @@
 ;; Expand x, the value of variable v (a var record, symbol, or #f). A procedure
 ;; is given the name of the variable.
 (define (expand-value v x env)
-  (let ((e (expand-r7rs x env)))
+  (let ((e (within x (lambda () (expand-r7rs x env)))))
     (if (and v (pair? e) (eq? (car e) 'lambda) (not (cadr e)))
         (cons 'lambda (cons (if (var? v) (var-name v) v) (cddr e)))
         e)))
@@ -854,7 +865,7 @@
 ;; The forms of a program: imports, libraries, then the rest. An import may also
 ;; come later, as at a REPL.
 (define (expand-program forms module)
-  (set! macro-uses '())
+  (set! enclosing-forms '())
   (let loop ((forms forms) (rest '()))
     (define (is? name) (and (pair? (car forms)) (eq? (caar forms) name) (not (lookup name module))))
     (cond ((null? forms) (expand-top-level (reverse rest) module))

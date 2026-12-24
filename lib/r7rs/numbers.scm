@@ -146,6 +146,8 @@
            (if (>= e 0)
                (%integer (< x 0) (%big-shift f e))
                (%ratio (%integer (< x 0) f) (%integer #f (%big-shift '(1) (- e)))))))))
+(define (r7:exact->inexact x) (r7:inexact x))   ; the names of R5RS
+(define (r7:inexact->exact x) (r7:exact x))
 
 ;;; ---------------------------------------------------------------- Arithmetic
 
