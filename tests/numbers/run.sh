@@ -1,0 +1,45 @@
+#!/bin/sh
+# Exact numbers: what programs can rely on, then many random numbers compared with
+# Python's. Also run by `tower run' and by the REPL; with several threads; with the checks
+# of the runtime and tiny blocks, so that there are collections all the time; and with
+# sanitizers. With -f, more and larger numbers.
+here=$(cd "$(dirname "$0")" && pwd)
+root=$here/../..
+count=600 rounds=1 largest=700
+[ "$1" = -f ] && count=5000 rounds=5 largest=5000
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+failed=0
+fail() { failed=1; echo "FAILED: $1"; }
+
+for p in numbers calculator; do
+    "$root/bin/tower" -c "$here/$p.scm" -o "$tmp/$p.c" || exit 1
+done
+variant() {                             # name flags program
+    ${CC:-gcc} -std=gnu23 -w -I"$root/runtime/c" $2 "$tmp/$3.c" "$root"/runtime/c/*.c -o "$tmp/$1" -lpthread -lm
+}
+variant plain -O2 numbers & variant calculator -O2 calculator & wait
+variant tiny "-O1 -DBLOCK_BYTES=32768 -DCHECK_HEAP" numbers &
+variant calculator-tiny "-O1 -DBLOCK_BYTES=32768 -DCHECK_HEAP" calculator & wait
+variant addresses "-O1 -g -fsanitize=address,undefined" numbers & variant races "-O1 -g -fsanitize=thread" numbers & wait
+
+export TSAN_OPTIONS="suppressions=$root/tests/threads/tsan.supp"
+for v in plain tiny addresses races; do
+    for cores in 1 3 ""; do
+        TOWER_CORES=$cores timeout 300 "$tmp/$v" >"$tmp/out" 2>&1 || { fail "$v, cores: ${cores:-all}"; tail -n 20 "$tmp/out"; }
+    done
+    echo "numbers: $v done"
+done
+timeout 120 "$root/bin/tower" run "$here/numbers.scm" >"$tmp/out" 2>&1 || { fail "tower run"; tail -n 20 "$tmp/out"; }
+timeout 60 "$root/bin/tower" <"$here/repl.in" 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/repl"
+[ "$1" = --accept ] && cp "$tmp/repl" "$here/repl.expected"
+diff "$here/repl.expected" "$tmp/repl" || fail REPL
+echo "numbers: run and REPL done"
+
+command -v python3 >/dev/null || { echo "python3 not found: nothing to compare with"; exit $failed; }
+for seed in $(seq $rounds); do
+    timeout 600 python3 "$here/compare.py" "$tmp/calculator" "$seed" "$count" "$largest" || failed=1
+done
+timeout 600 python3 "$here/compare.py" "$tmp/calculator-tiny" 100 $((count / 4)) 300 || failed=1
+[ $failed = 0 ] && echo "numbers: all tests passed"
+exit $failed

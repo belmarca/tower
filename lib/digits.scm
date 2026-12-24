@@ -161,10 +161,10 @@
 
 ;; Sizes, in digits of the smaller factor, from which on the better algorithm for
 ;; large numbers is faster: found by tests/numbers/tune.scm.
-(define %karatsuba-from 24)
-(define %square-karatsuba-from 40)
-(define %transform-from 300)
-(define %square-transform-from 300)
+(define %karatsuba-from 48)
+(define %square-karatsuba-from 80)
+(define %transform-from 700)
+(define %square-transform-from 700)
 
 ;; r = a b, an >= bn >= 1. r has an + bn digits.
 (define (%multiply! r i a j an b k bn)

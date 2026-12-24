@@ -481,13 +481,24 @@
     (for-each (lambda (a) (emit ", " a)) (if (> n register-args) (list-head args register-args) args))
     (emit ");\n")))
 
+;; Arithmetic on numbers of any size is, most of the time, on small ones, and done in line;
+;; calls of these procedures are for the others. A segment is rare if it is only reached by
+;; returning from one of them. Then what follows a join point is not repeated there, but
+;; jumped to. If it were, a sequence of n operations would take n^2 / 2 times the code of one.
+(define rare? #f)                        ; is the current segment rare?
+(define (rarely-called? f)
+  (and (pair? f) (eq? (car f) 'known)
+       (let ((name (symbol->string (cadr f))))
+         (or (string-prefix? "%exact" name) (string-prefix? "exact:" name) (string-prefix? "%r7" name)))))
+
 (define (generate-segments!)
   (if (pair? pending)
       (let ((s (car pending)))
         (set! pending (cdr pending))
         (set! inline-labels '())
         (match s
-          ((name kind vars body)
+          ((name kind vars body is-rare?)
+           (set! rare? is-rare?)
            (set! declarations (cons name declarations))
            (emit "\nSEGMENT(" name ") {\n")
            (case kind
@@ -528,8 +539,8 @@
       (emit "    POLL(" name ", " (length vars) ");\n")
       (emit "    POLL_MORE(" name ", " (length vars) ", " extra-space ");\n")))
 
-(define (request-segment! name kind vars body)
-  (set! pending (append pending (list (list name kind vars body)))))
+(define (request-segment! name kind vars body rare?)
+  (set! pending (append pending (list (list name kind vars body rare?)))))
 
 ;; The segment for a join or loop, for jumps from other segments. Its
 ;; variables: parameters, then whatever is live there.
@@ -540,7 +551,8 @@
           (set! label-segments (cons (cons l name) label-segments))
           (request-segment! name (if (car code) 'loop 'entry)
                             (append (cadr code) (label-info l))
-                            (if (car code) (cons l (cdr code)) (cddr code)))
+                            (if (car code) (cons l (cdr code)) (cddr code))
+                            (and rare? (not (car code))))
           name))))
 
 (define (jump-to-label-segment l args)
@@ -569,7 +581,8 @@
           (emit "    {\n") (emit-tail body) (emit "    }\n")
           (set! inline-labels (delete-entry entry inline-labels))
           (if (cdr entry)
-              (begin (emit "  " (label-c j) ":;\n") (emit-tail after)))))))
+              (begin (emit "  " (label-c j) ":;\n")
+                     (if rare? (jump-to-label-segment j params) (emit-tail after))))))))
     ((loop)
      (match t
        ((_ l params inits body)
@@ -652,7 +665,7 @@
         (begin
           (set! return-points (cons (cons t back) return-points))
           (add-debug-entry! back live)
-          (request-segment! back 'return (cons (cadr t) live) (list-ref t 4))))
+          (request-segment! back 'return (cons (cadr t) live) (list-ref t 4) (rarely-called? (caddr t)))))
     (let ((values (map atom-c live)))    ; flonums may be boxed: before moving sp
       (emit "    FRAME(" (length live) ", " back ");")
       (let loop ((l values) (i 1))
@@ -696,7 +709,7 @@
        (set! debug-entries (cons (list (string-append name "_checked") this-info "FALSE") debug-entries))
        (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
        (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n")
-       (request-segment! name (if (always-tests? rest? body) 'tested-entry 'entry) params (annotate-live body))
+       (request-segment! name (if (always-tests? rest? body) 'tested-entry 'entry) params (annotate-live body) #f)
        (generate-segments!)))))
 
 (define (comment-text label params)
