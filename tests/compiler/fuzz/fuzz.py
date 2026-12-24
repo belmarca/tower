@@ -4,6 +4,9 @@
     fuzz.py [--first N] [--count N] [--batch N] [--jobs N] [--modes plain,gc,asan]
             [--build DIR] [--no-reduce]
     fuzz.py --show N            print case N as a program
+    fuzz.py --specialized ...   the same with the body of the test inside of (specialized ...);
+                                --no-callcc: leave out programs that use call/cc, for then
+                                the partial evaluator dares more
 
 Case N always is the same program. As the C compiler is the slow part, a batch
 of cases makes one program, in which each case prints "test N" and its outcome.
@@ -36,6 +39,17 @@ def program(cases, run=True):
         '\n' + ''.join(text(form, number) + '\n' for form in forms)
         + (f'(run-test {number} test.{number})\n' if run else '')
         for number, forms in cases)
+
+
+def case(number, options):
+    """The forms of a case; None if it is not wanted."""
+    forms = Generator(number).case()
+    if options.no_callcc and re.search(r'call/cc|\(generator ', ' '.join(text(f, number) for f in forms)):
+        return None
+    if options.specialized:
+        name, header, *body = forms[-1]
+        forms[-1] = [name, header, ['specialized', ['let', [], *body]]]
+    return forms
 
 
 def limits(address_space):
@@ -148,7 +162,9 @@ class Fuzzer:
         return different
 
     def batch(self, first, count, mode):
-        cases = [(n, Generator(n).case()) for n in range(first, first + count)]
+        cases = [(n, c) for n in range(first, first + count) if (c := case(n, self.options)) is not None]
+        if not cases:
+            return []
         name = f'batch-{first}-{mode}'
         try:
             return [(n, mode, a, b) for n, a, b in self.differences(cases, name, mode)]
@@ -165,7 +181,7 @@ class Fuzzer:
     def reduce(self, number, mode, problem=None):
         """The smallest forms found that still give a difference (or, when compiling, the
         same problem). Each step tries many candidates at once, as cases of one program."""
-        best = Generator(number).case()
+        best = case(number, self.options)
         for step in range(60):
             candidates = sorted(smaller(best), key=size)
             seen, unique = set(), []
@@ -324,10 +340,18 @@ def main():
     p.add_argument('--build', default=ROOT + '/build/fuzz-compiler')
     p.add_argument('--no-reduce', action='store_true')
     p.add_argument('--show', type=int)
+    p.add_argument('--specialized', action='store_true')
+    p.add_argument('--no-callcc', action='store_true')
     options = p.parse_args()
     if options.show is not None:
-        print(program([(options.show, Generator(options.show).case())]))
+        print(program([(options.show, case(options.show, options))]))
         return 0
+
+    if options.no_callcc:                       # nor in what the programs use
+        global HEADER
+        with open(HERE + '/prelude.scm') as f:
+            prelude = re.sub(r'\n;; A procedure that returns, one at a time.*?(?=\n;; ----)', '', f.read(), flags=re.S)
+        HEADER = f'(include "{ROOT}/lib/all.scm")\n' + prelude
 
     fuzzer = Fuzzer(options)
     work = [(first, min(options.batch, options.first + options.count - first), mode)
@@ -343,7 +367,7 @@ def main():
 
         def reduce(item):
             number, (mode, a, b) = item
-            forms = Generator(number).case() if options.no_reduce or 'TIMEOUT for the batch' in b else \
+            forms = case(number, options) if options.no_reduce or 'TIMEOUT for the batch' in b else \
                 fuzzer.reduce(number, mode, kind_of_problem(b) if 'NOT COMPILE' in b else None)
             path = f'{fuzzer.dir}/failure-{number}.scm'
             with open(path, 'w') as f:

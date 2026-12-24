@@ -693,10 +693,12 @@
 (define (bind-procedures bindings env ctx)
   (let* ((clos (map (lambda (b) (make-closure* (cdr b) env ctx)) bindings))
          (new (fold-left (lambda (env b) (cons b env)) env
-                         (map (lambda (b f) (if (var-info (car b)) (bind-pair (car b) f ctx) (cons (car b) f))) bindings clos))))
+                         (map (lambda (b f) (if (var-info (car b)) (bind-pair (car b) (constant #f) ctx) (cons (car b) f))) bindings clos))))
     (for-each (lambda (f) (set-clo-env! f (if (null? (code-forget (clo-code f))) new
                                               (append (list-head (clo-env f) (- (length (clo-env f)) (length env))) new))))
               clos)
+    ;; An assigned variable may have to be real, and so its value: only now is that complete.
+    (for-each (lambda (b f) (if (var-info (car b)) (set-field! (value-of (car b) new) 0 f ctx))) bindings clos)
     new))
 (define (bind-pair v value ctx) (car (bind v value '() ctx)))
 
