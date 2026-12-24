@@ -113,96 +113,180 @@ void add_root(word *place)
 /* ---- The collector ------------------------------------------------------------------ */
 
 /*
-** Copied objects whose fields are still to be forwarded are `grey`. They are
-** ranges of addresses: [copy_scan, copy_next) in the block being copied into,
-** and those on the stack `grey`, from blocks filled before and large objects.
+** Several OS threads collect together: the processor that started the collection
+** and those that stopped for it. Each is a `worker`, with a block of its own to
+** copy into. Copied objects whose fields are still to be forwarded are `grey`:
+** they are ranges of addresses, [scan, next) in the block being copied into, and
+** those on the worker's stack `grey`. Workers with nothing left take ranges from
+** `shared`, where others put some when they see that somebody is hungry.
 */
 struct range { word *start, *end; };
+struct ranges { struct range *at; size_t count, size; };
 
-static word  *copy_scan, *copy_next, *copy_end;             /* the block being copied into */
-static struct range *grey;
-static size_t grey_count, grey_size;
+struct worker {
+    word *scan, *next, *end;                                /* the block being copied into */
+    struct ranges grey;
+};
 
-static void push_grey(word *start, word *end)
+static pthread_mutex_t collect_lock = PTHREAD_MUTEX_INITIALIZER;    /* for the following, and taking blocks */
+static struct ranges shared;
+static int working;                                         /* workers that may still find grey objects */
+static int hungry;                                          /* workers looking at `shared` */
+static int alone;                                           /* only one worker: no need for atomic operations */
+
+static void push_range(struct ranges *r, word *start, word *end)
 {
-    if (grey_count == grey_size) {
-        grey = realloc(grey, (grey_size = 2 * grey_size + 64) * sizeof *grey);
-        if (!grey) fatal("out of memory");
+    if (r->count == r->size) {
+        r->at = realloc(r->at, (r->size = 2 * r->size + 64) * sizeof *r->at);
+        if (!r->at) fatal("out of memory");
     }
-    grey[grey_count++] = (struct range){ start, end };
+    r->at[r->count++] = (struct range){ start, end };
 }
 
-static word *copy_words(const word *from, size_t n)
+static void push_grey(struct worker *w, word *start, word *end)
 {
-    if ((size_t)(copy_end - copy_next) < n) {
-        if (copy_next) block[BLOCK_OF(copy_end - 1)].end = copy_next;
-        if (copy_scan < copy_next) push_grey(copy_scan, copy_next);
-        copy_scan = copy_next = BLOCK_START(take_blocks(1, SMALL));
-        copy_end = copy_next + BLOCK_WORDS;
+    if (__atomic_load_n(&hungry, __ATOMIC_RELAXED)) {
+        pthread_mutex_lock(&collect_lock);
+        push_range(&shared, start, end);
+        pthread_mutex_unlock(&collect_lock);
+    } else
+        push_range(&w->grey, start, end);
+}
+
+/* The fields of a large object: in several ranges, for several workers. */
+#define RANGE_WORDS 8192
+static void push_large(struct worker *w, word *p, size_t words)
+{
+    if (IS_HEADER(*p) && HEADER_KIND(*p) >= KIND_RAW) return;
+    for (size_t i = 0; i < words; i += RANGE_WORDS)
+        push_grey(w, p + i, p + (words - i < RANGE_WORDS ? words : i + RANGE_WORDS));
+}
+
+static word *make_room(struct worker *w, size_t n)
+{
+    if ((size_t)(w->end - w->next) < n) {
+        if (w->next) block[BLOCK_OF(w->end - 1)].end = w->next;
+        if (w->scan < w->next) push_grey(w, w->scan, w->next);
+        pthread_mutex_lock(&collect_lock);
+        w->scan = w->next = BLOCK_START(take_blocks(1, SMALL));
+        pthread_mutex_unlock(&collect_lock);
+        w->end = w->next + BLOCK_WORDS;
     }
-    word *to = copy_next;
-    copy_next += n;
-    memcpy(to, from, n * sizeof(word));
-    return to;
+    return w->next;
 }
 
 /*
-** The new value of word w. An object that has moved leaves its new address:
-** a pair has MOVED in its car and the address in its cdr; for others, the
-** header itself is replaced (a pointer cannot be mistaken for a header).
+** The new value of word v. The first word of an object that has moved says
+** where to: for a pair it is MOVED_TO(address); for others, the new value, as a
+** pointer cannot be mistaken for a header.
+**
+** Two workers may come to the same object. Both copy it, then try to put the new
+** address in the old object. The one who is late takes back its copy.
 */
-static word forward(word w)
+static word forward(struct worker *w, word v)
 {
-    word tag = TAG_OF(w);
-    if (tag != TAG_PAIR && tag != TAG_OBJECT) return w;
-    word *p = UNTAG_PTR(w, tag);
-    if (!IN_HEAP(p)) return w;                              /* static data */
+    word tag = TAG_OF(v);
+    if (tag != TAG_PAIR && tag != TAG_OBJECT) return v;
+    word *p = UNTAG_PTR(v, tag);
+    if (!IN_HEAP(p)) return v;                              /* static data */
     size_t b = BLOCK_OF(p);
+    if (!block[b].old) return v;                            /* already the new address */
     if (block[b].use == LARGE) {
-        if (!block[b].marked) { block[b].marked = 1; push_grey(p, p + (size_t)block[b].end); }
-        return w;
+        if (!__atomic_exchange_n(&block[b].marked, 1, __ATOMIC_RELAXED)) push_large(w, p, (size_t)block[b].end);
+        return v;
     }
-    if (!block[b].old) return w;                            /* already the new address */
+    word first = __atomic_load_n(p, __ATOMIC_ACQUIRE), moved, *to;
+    size_t n;
     if (tag == TAG_PAIR) {
-        if (p[0] == MOVED) return p[1];
-        word *to = copy_words(p, PAIR_WORDS);
-        p[0] = MOVED;
-        return p[1] = TAG_PTR(to, TAG_PAIR);
+        if (IS_MOVED(first)) return TAG_PTR(MOVED_ADDRESS(first), TAG_PAIR);
+        to = make_room(w, n = PAIR_WORDS);
+        to[1] = p[1];
+        moved = MOVED_TO(to);
+        v = TAG_PTR(to, TAG_PAIR);
+    } else {
+        if (!IS_HEADER(first)) return first;
+        to = make_room(w, n = OBJECT_WORDS(first));
+        memcpy(to + 1, p + 1, (n - 1) * sizeof(word));
+        moved = v = TAG_PTR(to, TAG_OBJECT);
     }
-    if (!IS_HEADER(p[0])) return p[0];
-    word *to = copy_words(p, OBJECT_WORDS(p[0]));
-    return p[0] = TAG_PTR(to, TAG_OBJECT);
+    to[0] = first;
+    if (alone) *p = moved;
+    else if (!__atomic_compare_exchange_n(p, &first, moved, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        return tag == TAG_PAIR ? TAG_PTR(MOVED_ADDRESS(first), TAG_PAIR) : first;
+    w->next += n;
+    return v;
 }
 
-/* Forward all words from p to end: a sequence of whole objects. */
-static void scan(word *p, word *end)
+/* Forward all words from p to end: whole objects, or fields of one. */
+static void scan(struct worker *w, word *p, word *end)
 {
     while (p < end) {
-        word w = *p;
-        if (IS_HEADER(w) && HEADER_KIND(w) >= KIND_RAW) p += OBJECT_WORDS(w);
-        else *p++ = forward(w);
+        word v = *p;
+        if (IS_HEADER(v) && HEADER_KIND(v) >= KIND_RAW) p += OBJECT_WORDS(v);
+        else *p++ = forward(w, v);
     }
 }
 
+/* Take a range from the shared ones, waiting for some as long as others work. */
+static int take_shared(struct range *r)
+{
+    int found = 0;
+    pthread_mutex_lock(&collect_lock);
+    working--;
+    __atomic_add_fetch(&hungry, 1, __ATOMIC_RELAXED);
+    while (!(found = shared.count > 0) && working > 0) {
+        pthread_mutex_unlock(&collect_lock);
+        for (int i = 0; i < 32; i++) PAUSE();
+        pthread_mutex_lock(&collect_lock);
+    }
+    if (found) *r = shared.at[--shared.count], working++;
+    __atomic_sub_fetch(&hungry, 1, __ATOMIC_RELAXED);
+    pthread_mutex_unlock(&collect_lock);
+    return found;
+}
+
+/* Scan what is grey, which may copy more, until nobody has anything left. */
+static void work_on(struct worker *w)
+{
+    struct range r;
+    for (;;) {
+        if (w->scan < w->next) {
+            r = (struct range){ w->scan, w->next };
+            w->scan = w->next;                              /* before scanning: it may change block */
+            if (w->grey.count && __atomic_load_n(&hungry, __ATOMIC_RELAXED)) {
+                push_grey(w, r.start, r.end);
+                continue;
+            }
+        } else if (w->grey.count)
+            r = w->grey.at[--w->grey.count];
+        else if (!take_shared(&r))
+            break;
+        scan(w, r.start, r.end);
+    }
+    if (w->next) block[BLOCK_OF(w->end - 1)].end = w->next;
+    w->scan = w->next = w->end = NULL;
+}
+
 /*
-** Move the stack of a processor to the heap as a continuation, and give the
-** processor a new region. What is left on the stack is an underflow frame.
+** Move the stack of a processor to the heap as a continuation. It will find an
+** underflow frame in its place.
 */
-static word save_stack(struct processor *P)
+static word save_stack(struct worker *w, struct processor *P)
 {
     size_t n = P->high - P->sp;
-    word header = HEADER(KIND_CONTINUATION, n + 1), *to;
+    word *to;
     if (n + 2 < LARGE_WORDS) {
-        to = copy_words(P->sp - 2, n + 2);                  /* the two words below sp are free */
+        to = make_room(w, n + 2);
+        w->next += n + 2;
     } else {
         size_t b = take_blocks((n + 2 + BLOCK_WORDS - 1) / BLOCK_WORDS, LARGE);
         block[b].end = (word *)(n + 2);
         to = BLOCK_START(b);
-        push_grey(to, to + n + 2);
-        memcpy(to + 2, P->sp, n * sizeof(word));
     }
-    to[0] = header;
+    to[0] = HEADER(KIND_CONTINUATION, n + 1);
     to[1] = P->dynamic;
+    memcpy(to + 2, P->sp, n * sizeof(word));
+    if (n + 2 >= LARGE_WORDS) push_large(w, to, n + 2);
     return TAG_PTR(to, TAG_OBJECT);
 }
 
@@ -258,38 +342,41 @@ static void check_heap(const char *when)
 #define check_heap(when)  ((void)0)
 #endif
 
-static void forward_place(word *place) { *place = forward(*place); }
+static _Thread_local struct worker worker;
+static int collecting, helpers;                             /* protected by heap_lock */
+static pthread_cond_t stopped = PTHREAD_COND_INITIALIZER, resumed = PTHREAD_COND_INITIALIZER;
 
+static void forward_place(word *place) { *place = forward(&worker, *place); }
+
+/* All other processors are stopped, and we hold heap_lock. */
 static void collect(void)
 {
     for (int i = 0; i < processor_count; i++) block[BLOCK_OF(processors[i]->low)].end = processors[i]->hp;
     check_heap("before");
     for (size_t b = 0; b < blocks_top; b++) block[b].old = 1, block[b].marked = 0;
-    grey_count = 0;
-    copy_scan = copy_next = copy_end = NULL;
+    alone = processor_count == 1;
 
     word *stacks = malloc(processor_count * sizeof(word));
     if (!stacks) fatal("out of memory");
     for (int i = 0; i < processor_count; i++) 
-        stacks[i] = processors[i]->sp < processors[i]->high ? save_stack(processors[i]) : FALSE;
+        stacks[i] = processors[i]->sp < processors[i]->high ? save_stack(&worker, processors[i]) : FALSE;
     for (int i = 0; i < processor_count; i++) {
-        processors[i]->dynamic = forward(processors[i]->dynamic);
-        processors[i]->thread = forward(processors[i]->thread);
+        forward_place(&processors[i]->dynamic);
+        forward_place(&processors[i]->thread);
     }
     for (size_t i = 0; i < root_count; i++) forward_place(roots[i]);
     if (visit_scheduler_roots) visit_scheduler_roots(forward_place);
-    scan(data, data + data_size);
+    scan(&worker, data, data + data_size);
 
-    /* Scan what has been copied, which may copy more, until nothing is grey. */
-    for (;;)
-        if (copy_scan < copy_next) {
-            word *start = copy_scan;
-            copy_scan = copy_next;                          /* before: `scan` may change block */
-            scan(start, copy_scan);
-        } else if (grey_count) {
-            struct range r = grey[--grey_count];
-            scan(r.start, r.end);
-        } else break;
+    /* Let the others help. */
+    working = 1;
+    collecting = 1;
+    pthread_cond_broadcast(&resumed);
+    pthread_mutex_unlock(&heap_lock);
+    work_on(&worker);
+    pthread_mutex_lock(&heap_lock);
+    collecting = 0;
+    while (helpers) pthread_cond_wait(&stopped, &heap_lock);
 
     /* Free what was not reached. */
     int dead = 0;                                           /* is the large object we are in? */
@@ -305,7 +392,6 @@ static void collect(void)
         if (stacks[i] != FALSE) push_underflow(processors[i], stacks[i], 0);
         block[BLOCK_OF(processors[i]->low)].end = processors[i]->hp;
     }
-    if (copy_next) block[BLOCK_OF(copy_end - 1)].end = copy_next;
     check_heap("after");
     free(stacks);
     size_t minimum = MINIMUM_BLOCKS * processor_count;
@@ -324,9 +410,25 @@ static void collect(void)
 #define HUGE_RESERVE  ((word)1 << 62)
 
 static int running, stop;
-static pthread_cond_t stopped = PTHREAD_COND_INITIALIZER, resumed = PTHREAD_COND_INITIALIZER;
 
 static void set_reserve(struct processor *P, word n) { __atomic_store_n(&P->reserve, n, __ATOMIC_RELAXED); }
+
+/* Call with heap_lock. Until the end of the collection, if there is one, help. */
+static void wait_while_stopped(void)
+{
+    while (stop) {
+        if (!collecting) { pthread_cond_wait(&resumed, &heap_lock); continue; }
+        helpers++;
+        pthread_mutex_unlock(&heap_lock);
+        pthread_mutex_lock(&collect_lock);
+        working++;
+        pthread_mutex_unlock(&collect_lock);
+        work_on(&worker);
+        pthread_mutex_lock(&heap_lock);
+        if (--helpers == 0) pthread_cond_signal(&stopped);
+        while (collecting) pthread_cond_wait(&resumed, &heap_lock);
+    }
+}
 
 void begin_blocking(struct processor *P)
 {
@@ -340,7 +442,7 @@ void begin_blocking(struct processor *P)
 void end_blocking(struct processor *P)
 {
     pthread_mutex_lock(&heap_lock);
-    while (stop) pthread_cond_wait(&resumed, &heap_lock);
+    wait_while_stopped();
     running++;
     set_reserve(P, RESERVE_BYTES);
     pthread_mutex_unlock(&heap_lock);
@@ -369,10 +471,10 @@ void enter_runtime(struct processor *P, size_t words)
 {
     pthread_mutex_lock(&heap_lock);
     set_reserve(P, RESERVE_BYTES);
-    while (stop) {                                          /* somebody else is collecting */
+    if (stop) {                                             /* somebody else is collecting */
         running--;
         pthread_cond_signal(&stopped);
-        while (stop) pthread_cond_wait(&resumed, &heap_lock);
+        wait_while_stopped();
         running++;
     }
     int full = blocks_used > blocks_limit;                  /* see allocate_large */
@@ -408,7 +510,7 @@ word *allocate_large(struct processor *P, size_t words)
 void start_processor(struct processor *P)
 {
     pthread_mutex_lock(&heap_lock);
-    while (stop) pthread_cond_wait(&resumed, &heap_lock);
+    wait_while_stopped();
     running++;
     set_reserve(P, RESERVE_BYTES);
     new_region(P);

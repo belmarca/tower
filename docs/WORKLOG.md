@@ -46,3 +46,4 @@ Newest entries at the bottom. Times are local (EST).
 - 03:15 DONE (subagent) seed interpreter merged: 116 tests, 8M reader inputs and 20000 random programs fuzzed. Found that local definitions do not shadow macros: fixing.
 - 03:20 MILESTONE green threads on several cores: spawn/join, channels, mutexes, preemption, work stealing, deadlock detection. First program runs. Now stress tests.
 - 03:24 RESULT threads on 1 core: spawn+join 75 ns, yield 30 ns, channel round trip 114 ns, mutex 6 ns. On 16: computing scales, but round trips take 3.9 us (kernel wake-ups) and allocation does not scale (sequential collector). Working on both.
+- 03:25 RESULT channel round trip on 16 cores 3882 -> 146 ns, spawn+join 2612 -> 119 ns: idle processors search a few microseconds and steal only what has waited. START parallel garbage collection.
