@@ -179,5 +179,5 @@ Allowed by the report, but maybe surprising:
   error, frames and `,compile` are in `src/repl.scm`, which calls the core's reader,
   expander and printer directly: these three would have to be parameters.
 - Compiling the run-time library once instead of with each executable. It is most of what
-  gcc sees: 0.7 MB of C for a program that prints a line. (`tower run` does not have this
+  gcc sees: 0.9 MB of C for a program that prints a line. (`tower run` does not have this
   problem: the library is in the compiler, `build/tower-r7rs`.)

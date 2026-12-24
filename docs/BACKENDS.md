@@ -15,7 +15,7 @@ not: `live.scm` (which variables does each call have to save?) and `image.scm`
 
 **1. A code generator**, `src/backend-X.scm`: a procedure `(generate-X program port)`,
 where `program` is what `compile-file` returns. It walks each procedure body, which
-is made of eight kinds of tail expressions, a dozen simple operations, and the
+is made of nine kinds of tail expressions, a dozen simple operations, and the
 primitives of `src/prims.scm`. `main.scm` chooses the generator.
 
 **2. A runtime**, `runtime/X/`, with:

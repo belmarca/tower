@@ -65,6 +65,9 @@ same as itself. `equal?` looks into pairs, vectors and strings, not records.
 
 `map` calls `f` on the elements in order. With several lists, the shortest decides.
 
+Beware: these procedures stop at the end of a list with `pair?`, and do not report an improper list, or something
+that is no list at all: `(map car 5)`, `(reverse 5)` and `(sort 5 <)` are `()`. `length` and `list-ref` do report it.
+
 ## Vectors
 
     list->vector vector->list vector-fill! (v x) vector-copy subvector (v start end)
@@ -154,8 +157,9 @@ The port is always optional and defaults to `(current-output)`, initially `stdou
     (open-output-file path) (open-output-executable path) (close-port port) (flush-output [port])
     (exit [status])                       flush stdout and stderr, then exit
 
-Files and `stdout` are buffered: a program must end with `exit`, or close its files. `stderr` is flushed by each
-operation. Ports are not locked: threads that share one must see to it themselves.
+Files and `stdout` are buffered. `stdout` is flushed when the program ends, and by each operation if it is a terminal;
+`stderr` by each operation. Files are not flushed at the end: close them. What one call of `print`, `display`... writes
+to a file, `stdout` or `stderr` stays together if there are several threads.
 
 `write` output reads back as equal data, except for symbols that contain delimiters or look like numbers, uninterned
 symbols, procedures and records. Records are shown as `#<point x: 1 y: 2>`, with limits on what is inside, since they are

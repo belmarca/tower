@@ -4,21 +4,28 @@
 readable C, built from nothing but a C compiler.
 
     $ make -j8                    # 2300 lines of C interpret the compiler, which compiles itself
-    $ make -j6 check              # all tests
     $ bin/tower                   # read, evaluate, print
     $ bin/tower run prog.scm      # compile and run, at once
     $ bin/tower prog.scm -o prog  # a native program
+    $ make -j6 check              # all tests
+
+New here? Take the [tour](docs/TUTORIAL.md), twenty minutes.
+
+The build takes some 200 seconds of processor time, all but 10 of them in gcc. It starts as many C
+compilers at once as there are cores, whatever `-j` says; `JOBS=4 make` limits it. The tests take
+much longer, about an hour of processor time.
 
 - **Bootstraps from source.** `seed/seed.c`, a simple interpreter, runs the compiler
   on its own source. The result compiles itself again, and must produce the same
   bytes. No binary or generated file is in the repository.
 - **Fast programs.** Procedures become C functions that tail-call each other with
   everything in registers; floating point values that do not escape are plain
-  doubles. Compared with C: [bench/](bench/README.md).
+  doubles. The programs in [bench/](bench/README.md) compare it with C: say `make bench`, since
+  the results stored there are older than the compiler, and have no column for it.
 - **Readable C.** The generated code is written with a small set of macros,
   explained in [runtime/c/word.h](runtime/c/word.h) and `vm.h`. See for yourself:
   `bin/tower -c prog.scm -o prog.c`.
-- **Green threads on all cores.** Starting one costs about 100 ns; a hundred
+- **Green threads on all cores.** Starting one costs about 100 ns (`bench/threads.scm`); a hundred
   thousand at once are no problem. Channels, mutexes, futures.
 - **Nothing is hidden.** Backtraces show the variables of optimized code. After an
   error, the REPL runs inside the failed computation: look at any frame, evaluate
@@ -68,6 +75,7 @@ readable C, built from nothing but a C compiler.
 
 ## Documentation
 
+- [TUTORIAL](docs/TUTORIAL.md): a tour, from the REPL to the bootstrap
 - [LANGUAGE](docs/LANGUAGE.md): syntax, core forms, primitives, errors
 - [LIBRARY](docs/LIBRARY.md): what programs can use
 - [VALUES](docs/VALUES.md): how data is represented
@@ -75,9 +83,15 @@ readable C, built from nothing but a C compiler.
 - [HOST](docs/HOST.md): calling C, and being called by it
 - [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads
 - [R7RS](docs/R7RS.md): standard Scheme programs, built on top: how, and what deviates
+- [PERFORMANCE](docs/PERFORMANCE.md): what was tried to make programs faster, and what it brought
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened
 
 ## Requirements
 
-Linux on x86-64, GCC 15 or later (for `musttail` and `preserve_none`), make. Python 3.11
-for the benchmarks.
+Linux on x86-64, GCC 15 or later (for `musttail` and `preserve_none`), make. gcc is also needed to
+*use* the system: `tower run`, `,compile` and host code call it. If `rlwrap` is installed, the REPL has
+line editing and history.
+
+The tests and benchmarks need Python 3.11 and the sanitizers of GCC (packages `libasan` and
+`libtsan`, where they are not part of gcc). Some tests are only done if zlib is there. For
+`make check-gambit`, Gambit.

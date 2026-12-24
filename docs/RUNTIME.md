@@ -1,7 +1,7 @@
 # The runtime
 
 How compiled programs run: stack, continuations, memory, threads. The C code
-(`runtime/c/`, about 1500 lines with its comments) follows this document closely.
+(`runtime/c/`, about 4000 lines with its comments; a fifth is for host code) follows this document closely.
 
 ## One region, one test
 
