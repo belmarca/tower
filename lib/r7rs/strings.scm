@@ -52,57 +52,15 @@
 
 ;;; ---------------------------------------------------------------- UTF-8
 
-(define (%all-ascii? bytes start end)
-  (or (= start end) (and (< (byte-ref bytes start) 128) (%all-ascii? bytes (+ start 1) end))))
-
+;; See utf-8.scm. What it gets is a copy, which it returns if there is nothing to convert.
 (define (utf8->text bytes) (%utf8-range->text bytes 0 (string-length bytes)))
-
-;; A sequence that the end of the range cuts off is not well-formed.
-(define (%utf8-range->text bytes start end)
-  (let ((s (substring bytes start end)))
-    (make-text (if (%all-ascii? s 0 (- end start)) s (%utf8->chars s)))))
-
-(define (%utf8->chars s)
-  (define n (string-length s))
-  ;; How many characters? Is one above 255? Then it starts with C4 or more. Most are ASCII,
-  ;; so for these there are no calls.
-  (let count ((i 0) (k 0) (wide? #f))
-    (if (< i n)
-        (let ((b (byte-ref s i)))
-          (if (< b 128)
-              (count (+ i 1) (+ k 1) wide?)
-              (let ((size (%utf8-size s i)))
-                (count (+ i size) (+ k 1) (or wide? (and (> b #xC3) (> size 1)))))))
-        (let ((chars (if wide? (make-vector k #\nul) (make-string k 0))))
-          (let fill ((i 0) (j 0))
-            (if (< i n)
-                (let ((b (byte-ref s i)))
-                  (if (< b 128)
-                      (begin
-                        (if (string? chars) (byte-set! chars j b) (vector-set! chars j (integer->char b)))
-                        (fill (+ i 1) (+ j 1)))
-                      (let* ((size (%utf8-size s i)) (c (%utf8-ref s i size)))
-                        (if (string? chars) (byte-set! chars j (char->integer c)) (vector-set! chars j c))
-                        (fill (+ i size) (+ j 1)))))
-                chars))))))
-
 (define (text->utf8 t) (%text-range->utf8 t 0 (%text-length t)))
 
+;; A sequence that the end of the range cuts off is not well-formed.
+(define (%utf8-range->text bytes start end) (make-text (%utf8->chars (substring bytes start end))))
 (define (%text-range->utf8 t start end)
   (let ((chars (text-chars t)))
-    (if (and (string? chars) (%all-ascii? chars start end))
-        (substring chars start end)
-        (let count ((i start) (n 0))
-          (if (< i end)
-              (count (+ i 1) (+ n (%utf8-width (%chars-ref chars i))))
-              (let ((bytes (make-string n 0)))
-                (let fill ((i start) (at 0))
-                  (if (< i end)
-                      (let ((c (%chars-ref chars i)))
-                        (if (%ascii? c)
-                            (begin (byte-set! bytes at (char->integer c)) (fill (+ i 1) (+ at 1)))
-                            (fill (+ i 1) (%utf8-put! bytes at c))))
-                      bytes))))))))
+    (%chars->utf8 (if (string? chars) (substring chars start end) (subvector chars start end)))))
 
 (define (r7:utf8->string bytes . range)
   (%with-range 'utf8->string range (string-length bytes)
