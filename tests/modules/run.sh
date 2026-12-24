@@ -21,12 +21,12 @@ check() {   # name; compares $tmp/out with the expected output
 }
 [ "$1" = --accept ] && accept=1
 
-for d in all trace host repl; do cp -r "$here/$d" "$tmp/$d"; done
+for d in all trace host exact borrowed repl; do cp -r "$here/$d" "$tmp/$d"; done
 rm -rf "$tmp"/*/.tower
 
 # ---- The same in the three modes
 
-for d in all trace host; do
+for d in all trace host exact borrowed; do
     cd "$tmp/$d"
     "$tower" main.scm -o whole >"$tmp/out" 2>&1 && ./whole one "two words" >"$tmp/out" 2>&1; echo "status $?" >>"$tmp/out"
     check $d
@@ -40,6 +40,8 @@ done
 
 cd "$tmp/repl" && "$tower" <repl.in 2>&1 | sed -E 's/ in [0-9]* ms$//; /^  [0-9]* in .*\(src\//d; s/((src|lib)\/[a-z0-9\/]*\.scm):[0-9]+/\1:N/g' >"$tmp/out"
 check repl
+cd "$tmp/borrowed" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/out"
+check exact-repl
 
 # ---- The same bytes in another directory, in another order, with other things there
 
@@ -125,6 +127,10 @@ M
 (use "other.scm") (export twice)
 (define-macro (twice x) (list 'list (f) x))
 M
+    mistake '(define x 1) (exact-numbers)' </dev/null
+    mistake '(use "m.scm") (print x)' <<'M'
+(export x) (exact-numbers) (define x 1/2)
+M
 } >"$tmp/out"
 check mistakes
 
@@ -151,6 +157,15 @@ export TOWER_CACHE="$tmp/cache/new directory"
 [ "$(ls "$TOWER_CACHE"/*.interface | wc -l)" = 3 ] || { fail "files in TOWER_CACHE"; ls "$TOWER_CACHE"; }
 unset TOWER_CACHE
 echo "modules: TOWER_CACHE ok"
+
+# ---- A module has the source of its procedures once, not again for each call: C grows with the program
+
+mkdir "$tmp/long" && cd "$tmp/long"
+long() { echo "(export f) (define (f x)"; for i in $(seq "$1"); do echo "  (print x \"$i\" (list 'a 'b 'c x))"; done; echo "  x)"; }
+echo '(use "m.scm") (f 1)' >main.scm
+for n in 50 100; do long $n >m.scm; "$tower" run main.scm >/dev/null 2>"$tmp/out" || { fail "long"; cat "$tmp/out"; }; wc -c <.tower/m.c >$n; done
+[ "$(cat 100)" -lt $((3 * $(cat 50))) ] || fail "the C code grows too much: $(cat 50) and $(cat 100) bytes"
+echo "modules: size ok"
 
 # ---- Several compilers at the same time, from nothing and after changes
 

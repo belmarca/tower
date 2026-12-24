@@ -136,7 +136,8 @@
 ;; ---- Operations --------------------------------------------------------------------------------
 
 (define this-info "")                    ; C expression for the description of this procedure
-(define this-description #f)             ; the same, as data
+(define this-description '())            ; its elements, as static data; one of them may be the whole source
+(define info-by-line '())                ; ((line . C expression for the description with this line) ...)
 (define next-call-line #f)               ; what %line said, or #f
 (define blamed "")                       ; the same, or what %blame! put in its place
 
@@ -170,6 +171,14 @@
         (wrap* w "BOTH_FIXNUMS($1, $2)" "(word)UNFIX($1) * $2")
         (%fx= t #f "$1 == $2") (%fx< t #f "(sword)$1 < (sword)$2") (%fx> t #f "(sword)$1 > (sword)$2")
         (%fx<= t #f "(sword)$1 <= (sword)$2") (%fx>= t #f "(sword)$1 >= (sword)$2")
+        (bignum? t #f "IS_BIGNUM($1)") (ratio? t #f "IS_RATIO($1)")
+        (%numerator w #f "OBJECT_FIELD($1, 1)") (%denominator w #f "OBJECT_FIELD($1, 2)")
+        (%digit-count w #f "FIX(COUNT_OF($1))") (%negative-bignum? t #f "KIND_OF($1) == KIND_NEGATIVE")
+        (%digit-ref w #f "ELEMENT_AT($1, $2)") (%digit-set! n #f "ELEMENT_AT($1, $2) = $3")
+        (%low-digit w #f "LOW_DIGIT($1, $2, $3, $4, $5, $6)") (%high-digit w #f "HIGH_DIGIT($1, $2, $3, $4, $5, $6)")
+        (%sum-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_ADD_OVERFLOWS($1, $2, &(word){0})")
+        (%difference-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_SUB_OVERFLOWS($1, $2, &(word){0})")
+        (%product-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_MUL_OVERFLOWS($1, $2, &(word){0})")
         (%fl+ d #f "#1 + #2") (%fl- d #f "#1 - #2") (%fl* d #f "#1 * #2") (%fl/ d #f "#1 / #2")
         (%fl= t #f "#1 == #2") (%fl< t #f "#1 < #2") (%fl> t #f "#1 > #2")
         (%fl<= t #f "#1 <= #2") (%fl>= t #f "#1 >= #2")
@@ -326,6 +335,7 @@
           ((vector) (object "KIND_VECTOR" (map atom-c args)))
           ((%record) (object "KIND_RECORD" (map atom-c args)))
           ((cell) (object "KIND_CELL" (map atom-c args)))
+          ((%ratio) (object "KIND_RATIO" (map atom-c args)))
           ((closure) (object "KIND_CLOSURE"
                              (cons (string-append "CODE(" (procedure-name (car args)) "_checked)")
                                    (map atom-c (cdr args)))))
@@ -383,8 +393,13 @@
 (define inline-labels '())               ; ((label . used?) ...): C labels in the current function
 
 (define debug-entries '())               ; rows of code_table: (name info saved)
+(define (info-with line)
+  (if (not (assv line info-by-line))
+      (set! info-by-line (cons (cons line (word-c (image-object! c-image 2 (append this-description (list (image-constant! c-image line))))))
+                               info-by-line)))
+  (cdr (assv line info-by-line)))
 (define (add-debug-entry! name vars line)
-  (define info (if line (word-c (image-constant! c-image (vector-append this-description (vector line)))) this-info))
+  (define info (if line (info-with line) this-info))
   (set! debug-entries (cons (list name info (word-c (image-constant! c-image (map name-for-people vars)))) debug-entries)))
 
 (define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
@@ -446,7 +461,7 @@
         (else (+ (boxes (cdr s))
                  (case (car s)
                    ((cons cell) 2)
-                   ((closure vector %record) (length s))
+                   ((closure vector %record %ratio) (length s))
                    ((%note-caller!) 2)
                    (else (if (op-flag? (car s) 'alloc) (result) 0)))))))
 
@@ -462,14 +477,22 @@
 (define (set-extra-space! cost) (set! extra-space (if (<= cost free-space) 0 cost)))
 
 ;; Does going around a loop use space? What it takes to leave it does not count:
-;; the test at the start of the segment has made sure of that.
-(define (iteration-allocates? t)
+;; the test at the start of the segment has made sure of that. targets: the labels
+;; from this loop inwards, with their parameters. A double that is passed to one
+;; that is a word may need a box.
+(define (iteration-allocates? t targets)
+  (define (allocates? t) (iteration-allocates? t targets))
+  (define (boxes-for? params args)
+    (any (lambda (m) (and (not (flonum-var? (car m))) (> (boxes (cdr m)) 0))) (map list params args)))
   (case (car t)
-    ((let) (or (> (operation-cost (cadr t) (caddr t)) 0) (iteration-allocates? (cadddr t))))
-    ((do) (or (> (operation-cost #f (cadr t)) 0) (iteration-allocates? (caddr t))))
-    ((if) (or (> (operation-cost #f (cadr t)) 0) (iteration-allocates? (caddr t)) (iteration-allocates? (cadddr t))))
-    ((join) (or (iteration-allocates? (cadddr t)) (iteration-allocates? (list-ref t 4))))
-    ((loop) (iteration-allocates? (list-ref t 4)))
+    ((let) (or (> (operation-cost (cadr t) (caddr t)) 0) (allocates? (cadddr t))))
+    ((do) (or (> (operation-cost #f (cadr t)) 0) (allocates? (caddr t))))
+    ((if) (or (> (operation-cost #f (cadr t)) 0) (allocates? (caddr t)) (allocates? (cadddr t))))
+    ((goto) (let ((target (assq (cadr t) targets))) (and target (boxes-for? (cdr target) (cddr t)))))
+    ((join) (or (allocates? (cadddr t))
+                (iteration-allocates? (list-ref t 4) (cons (cons (cadr t) (caddr t)) targets))))
+    ((loop) (or (boxes-for? (caddr t) (cadddr t))
+                (iteration-allocates? (list-ref t 4) (cons (cons (cadr t) (caddr t)) targets))))
     (else #f)))
 
 (define (enter-with vars)                ; variables arrive in argument registers
@@ -491,13 +514,24 @@
     (for-each (lambda (a) (emit ", " a)) (if (> n register-args) (list-head args register-args) args))
     (emit ");\n")))
 
+;; Arithmetic on numbers of any size is, most of the time, on small ones, and done in line;
+;; calls of these procedures are for the others. A segment is rare if it is only reached by
+;; returning from one of them. Then what follows a join point is not repeated there, but
+;; jumped to. If it were, a sequence of n operations would take n^2 / 2 times the code of one.
+(define rare? #f)                        ; is the current segment rare?
+(define (rarely-called? f)
+  (and (pair? f) (eq? (car f) 'known)
+       (let ((name (symbol->string (cadr f))))
+         (or (string-prefix? "%exact" name) (string-prefix? "exact:" name) (string-prefix? "%r7" name)))))
+
 (define (generate-segments!)
   (if (pair? pending)
       (let ((s (car pending)))
         (set! pending (cdr pending))
         (set! inline-labels '())
         (match s
-          ((name kind vars body)
+          ((name kind vars body is-rare?)
+           (set! rare? is-rare?)
            (set! declarations (cons name declarations))
            (emit "\nSEGMENT(" name ") {\n")
            (set! blamed this-info)
@@ -539,8 +573,8 @@
       (emit "    POLL(" name ", " (length vars) ");\n")
       (emit "    POLL_MORE(" name ", " (length vars) ", " extra-space ");\n")))
 
-(define (request-segment! name kind vars body)
-  (set! pending (append pending (list (list name kind vars body)))))
+(define (request-segment! name kind vars body rare?)
+  (set! pending (append pending (list (list name kind vars body rare?)))))
 
 ;; The segment for a join or loop, for jumps from other segments. Its
 ;; variables: parameters, then whatever is live there.
@@ -551,7 +585,8 @@
           (set! label-segments (cons (cons l name) label-segments))
           (request-segment! name (if (car code) 'loop 'entry)
                             (append (cadr code) (label-info l))
-                            (if (car code) (cons l (cdr code)) (cddr code)))
+                            (if (car code) (cons l (cdr code)) (cddr code))
+                            (and rare? (not (car code))))
           name))))
 
 (define (jump-to-label-segment l args)
@@ -589,7 +624,8 @@
           (emit "    {\n") (emit-tail body) (emit "    }\n")
           (set! inline-labels (delete-entry entry inline-labels))
           (if (cdr entry)
-              (begin (emit "  " (label-c j) ":;\n") (emit-tail after)))))))
+              (begin (emit "  " (label-c j) ":;\n")
+                     (if rare? (jump-to-label-segment j params) (emit-tail after))))))))
     ((loop)
      (match t
        ((_ l params inits body)
@@ -615,7 +651,7 @@
     (set! inline-labels (cons entry inline-labels))
     ;; To let others run, leave this function and start again in the loop's own.
     (emit "  " (label-c l) ":\n    if (!")
-    (if (iteration-allocates? body) (emit "SPACE_FOR(" extra-space ")") (emit "NO_INTERRUPT"))
+    (if (iteration-allocates? body (list (cons l params))) (emit "SPACE_FOR(" extra-space ")") (emit "NO_INTERRUPT"))
     (emit ") {\n")
     (jump-to-label-segment l params)
     (emit "    }\n    {\n")
@@ -685,7 +721,7 @@
       (let ((back (new-segment-name (string-append "r" (number->string (next-segment))))) (live (list-ref t 5)))
         (set! return-points (cons (cons t back) return-points))
         (add-debug-entry! back live next-call-line)
-        (request-segment! back 'return (cons (cadr t) live) (list-ref t 4))
+        (request-segment! back 'return (cons (cadr t) live) (list-ref t 4) (rarely-called? (caddr t)))
         back)))
 (define (assq-node t l) (let ((e (assq t l))) (and e (cdr e))))
 (define (next-segment) (set! segment-count (+ segment-count 1)) segment-count)
@@ -713,13 +749,16 @@
     ((_ label params rest? nfree body info)
      (let ((name (procedure-name label)))
        (set! this-procedure name)
-       (set! this-description (vector (or (car info) 'lambda) (cadr info) (caddr info)
-                                      (car (cadddr info))         ; position
-                                      (and include-source? (cdr (cadddr info)))))
-       (set! this-info (word-c (image-constant! c-image this-description)))
+       (set! this-description (map (lambda (d) (image-constant! c-image d))
+                                   (list (or (car info) 'lambda) (cadr info) (caddr info)
+                                         (car (cadddr info))         ; position
+                                         (and include-source? (cdr (cadddr info))))))
+       (set! this-info (word-c (image-object! c-image 2 this-description)))
+       (set! info-by-line '())
        (set! return-points '())
        (set! label-segments '())
        (set! label-code '())
+       (set! rare? #f)
        (set! segment-count 0)
        (set! temporary-counter 0)
        (set! debug-entries (cons (list (string-append name "_checked") this-info "FALSE") debug-entries))
@@ -727,7 +766,7 @@
        (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n")
        (let* ((body (annotate-live body)) (direct (direct-version label))
               (entry (if (eq? direct 'entry) (new-segment-name "slow") name)))
-         (request-segment! entry (if (always-tests? rest? body) 'tested-entry 'entry) params body)
+         (request-segment! entry (if (always-tests? rest? body) 'tested-entry 'entry) params body #f)
          (if direct
              (emit-direct-procedure name label entry params (> nfree 0) body))
          (generate-segments!))))))

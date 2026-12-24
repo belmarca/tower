@@ -14,6 +14,7 @@ program does not use. Names starting with `%` are internal.
 | `output.scm` | output ports, `display write print` | numbers, errors |
 | `input.scm`, `reader.scm` | input ports, `read` | output |
 | `eval.scm` | `eval-core`; not in `all.scm` | all |
+| `exact.scm`, `integers.scm`, `digits.scm` | integers of any size and ratios, for files that start with `(exact-numbers)`: see NUMBERS.md; not in `all.scm` | all |
 
 Tests: `tests/lib/run.sh [-f] ["command that runs a program"]`. `-f` runs many more random cases.
 
@@ -90,19 +91,23 @@ that is no list at all: `(map car 5)`, `(reverse 5)` and `(sort 5 <)` are `()`. 
   precision degrades for large arguments (beyond 10^6 or so). `expt` with a fractional exponent: relative error up to
   1e-13 when the result is huge.
 - `min` and `max` return one of their arguments: `(min 1 2.)` is `1`.
+- In a file that starts with `(exact-numbers)`, integers have any size, `/` gives exact ratios, all these
+  follow R7RS, and there are more of them: see [NUMBERS](NUMBERS.md).
 
 ## Characters, strings, symbols
 
 Characters are code points, strings are bytes. `string-ref` and `string-set!` deal in **bytes**, seen as characters 0 to
 255. Procedures that convert between strings and sequences of characters (`string->list`, `list->string`, `string`,
 `read-char`, `write-char`) decode and encode UTF-8. A byte that is not part of valid UTF-8 decodes as the character of
-the same number. On ASCII text it all comes to the same.
+the same number. On ASCII text it all comes to the same. Beware of mixing the two: `(write-char (string-ref s i))` encodes
+a byte above 127 once more; there, use `write-byte`, or `string->list` first.
 
     char=? char<? char-numeric? char-alphabetic? char-whitespace? char-upper-case? char-lower-case?   (ASCII)
     char-upcase char-downcase
     string (c ...) string-ref string-set! substring (s start end) string-copy string->list list->string
     string-append (s ...) string-append* (list)   string-join (list separator)   string-split (s char)
-    string-index (s char [start]) string-search (s part)     position or #f
+    string-index (s char [start]) string-search (s part [start])     position or #f
+    string-trim (s)         without white space (ASCII) at both ends
     string-prefix? string-suffix? (part s)   string<?
     symbol->string symbol<? symbol-append (symbol-or-string ...)
 
@@ -234,6 +239,10 @@ Green threads, spread over all cores. How they work: [RUNTIME.md](RUNTIME.md).
 
 `wait-for-input` returns `#f` if so many seconds have passed, else `#t`: then try to read. Rarely, there is nothing
 after all, so wait again if the system says so (`EAGAIN`), as `retry` in `examples/http.scm` does.
+
+An error that ends a thread is reported at once, with a backtrace, and `thread-join` raises it again. In threads made by
+`parallel` and `parallel-map` it is not reported, but only raised again: it can be handled there, and if it is not, the
+backtrace starts with the frames of the thread.
 
 A program ends when its main thread does. If all threads wait for each other, the
 main thread gets an error of kind `deadlock`, at the place where it waits, after a report

@@ -52,6 +52,7 @@
         ((string? d) (image-string! img d))
         ((pair? d) (image-list! img d))
         ((vector? d) (image-vector! img 2 (vector->list d)))
+        ((or (bignum? d) (ratio? d)) (image-number! img d))
         (else (error "cannot put this in static data" d))))
 
 (define (image-object! img kind words)   ; words: a list; may only be called with finished words
@@ -109,6 +110,13 @@
       (let ((c (image-object! img 1 (list (list 'code label)))))
         (table-set! (image-closures img) label c)
         c)))
+
+;; Integers of any size, and ratios: see docs/NUMBERS.md.
+(define (image-number! img d)
+  (if (ratio? d)
+      (image-vector! img 7 (list (%numerator d) (%denominator d)))
+      (image-object! img (if (%negative-bignum? d) 19 18)
+                     (map (lambda (i) (fixnum-word (%digit-ref d i))) (iota (%digit-count d))))))
 
 ;; Doubles whose exponent can serve as tag fit in a word, others get a box.
 (define (flonum-word img d)

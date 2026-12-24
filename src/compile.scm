@@ -15,7 +15,7 @@
 ;; Library files a program may include explicitly, so that it can also run on a
 ;; system that does not load the library by itself. For us, they are no news.
 (define (library-file? path)
-  (and (member (file-name-of path) '("all.scm" "eval.scm"))
+  (and (member (file-name-of path) '("all.scm" "eval.scm" "exact.scm"))
        (string-suffix? "lib/" (directory-of path))))
 
 ;; What positions call a file: those of the library, wherever it is, lib/name.scm. The R7RS
@@ -43,7 +43,9 @@
                    (set! path-being-read previous-path)
                    (if (not library?) (note-source! path))
                    (append-map (lambda (l) l) (reverse items)))
-            (loop (cons (expand-top form library? include) items)))))))
+            (let ((new (expand-top form library? include)))
+              (if (not (or library? (opening-form? form))) (set! unit-begun? #t))
+              (loop (cons new items))))))))
 
 ;; Procedures for the primitives that take a fixed number of arguments.
 (define (fixed-wrappers)
@@ -53,7 +55,7 @@
        (if (or (not n) (memq name '(+ - * %negate / = < > <= >= bitwise-and bitwise-or bitwise-xor))
                (string-prefix? "%fx" (symbol-name name)) (string-prefix? "%fl" (symbol-name name)))
            '()
-           (let ((params (list-head '(a b c d) n)))
+           (let ((params (list-head '(a b c d e f) n)))
              (expand-top (list 'define-wrapper (cons name params) (cons name params)) #t #f)))))
    primitive-list))
 
@@ -101,7 +103,9 @@
 ;; from there on, or #f.
 (define (hidden-part items) (member '(call (global hide-program)) items))
 
-(define (expand-library)
+;; With the exact numbers (src/exact.scm), or without.
+(define (expand-library exact?) (if exact? (add-exact-part (expand-core-library)) (expand-core-library)))
+(define (expand-core-library)
   (let ((items (append (expand-file (string-append library-directory "all.scm") #t)
                        (expand-file (string-append library-directory "eval.scm") #t)
                        (expand-file (string-append library-directory "wrappers.scm") #t)
@@ -144,7 +148,7 @@
 (define (check-uses items)
   (define values (make-table))
   (define own (make-table))              ; name or full name -> name
-  (define (resolve name) (or (table-ref own name #f) (table-ref imports name name)))
+  (define (resolve name) (or (table-ref own name #f) (table-ref imports name #f) (exact-name name)))
   ;; In expansions of macros. An interface does not describe all variables of its module.
   (define (of-a-module? text) (any (lambda (u) (string-prefix? (string-append (symbol->string (unit-name u)) "#") text)) (used-units)))
   (define (assignments! x)
@@ -153,6 +157,12 @@
   (define (warn-at use . l)
     (write-string (string-append (place (vector-ref use 2) (vector-ref use 3) (vector-ref use 4)) ": warning: "
                                  (string-append* l) "\n") stderr))
+  (define (check-definition i)           ; is it the second one of this name?
+    (let ((where (match (caddr i) (('lambda _ _ _ _ (position . _)) position) (_ #f))) (before (table-ref values (cadr i) #f)))
+      (if before
+          (write-string (string-append (if where (string-append where ": ") "") "warning: " (symbol->string (cadr i)) " is defined twice"
+                                       (if (string? before) (string-append ", before at " before) "") "\n") stderr))
+      (table-set! values (cadr i) (or where #t))))
   (define (check use)
     (let* ((written (vector-ref use 0)) (nargs (vector-ref use 1)) (name (resolve written)) (text (symbol->string written)))
       (define (wrong! . l)
@@ -168,6 +178,9 @@
                               (if (= n 1) " argument" " arguments") ", here it gets " (number->string nargs)))))
                (_ #f)))
             ((not (or (built-in? name) (of-a-module? text))) (wrong! "unbound variable: " text)))))
+  (when (> (table-count library-values) 0)
+    (for-each check-definition (filter (lambda (i) (eq? (car i) 'define)) items))
+    (table-clear! values))
   (for-each (lambda (n) (table-set! own n n) (table-set! own (full-name n) n)) (defined-names items))
   (note-values! values items)
   (for-each (lambda (u) (note-values! values (unit-items u))) (used-units))
@@ -181,8 +194,9 @@
 (define (built-in? name) (or (primitive name) (assq name runtime-procedures) (eq? name 'apply)))
 
 (define (compile-file path)              ; returns the IR
-  (let* ((library (expand-library))
+  (let* ((core (expand-core-library))
          (program (expand-main path))
+         (library (if (or (exact-program?) (exact-library-wanted? program)) (add-exact-part core) core))
          (hidden (hidden-part program))
          (public (if hidden (defined-names (list-head program (- (length program) (length hidden)))) '()))
          (export? (exports-library? program))
@@ -195,7 +209,7 @@
 (define (then-exit program) (append program (list '(call (global exit) '0))))
 
 ;; The library alone, for executables made of modules that are linked to it.
-(define (compile-library) (compile-library-items (expand-library)))
+(define (compile-library exact?) (compile-library-items (expand-library exact?)))
 (define (compile-library-items library) (compile-items library '() (defined-names library)))
 
 ;; exported: names of globals to be kept, and found by name at run time.
@@ -222,7 +236,7 @@
   (reset-globals! library)
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))
-  (list-tail-from-end (optimize library program '()) (length program)))
+  (list-tail-from-end (optimize (linkable library) program '()) (length program)))
 (define (list-tail-from-end l n) (list-tail l (- (length l) n)))
 
 (define (check-calls x)                  ; of procedures that are not ours; `lower-call' looks at the others
