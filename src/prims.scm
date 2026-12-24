@@ -49,6 +49,7 @@
     (flsqrt 1 flo fails alloc) (flfloor 1 flo fails alloc)
     (flonum-high 1 fix fails) (flonum-low 1 fix fails) (make-flonum 2 flo fails alloc)
     (%fl+ 2 flo pure alloc) (%fl- 2 flo pure alloc) (%fl* 2 flo pure alloc) (%fl/ 2 flo pure alloc)
+    (%fixnum->flonum 1 flo pure alloc) (%flsqrt 1 flo pure alloc) (%flfloor 1 flo pure alloc)
     (%fl= 2 bool test pure) (%fl< 2 bool test pure) (%fl> 2 bool test pure)
     (%fl<= 2 bool test pure) (%fl>= 2 bool test pure)
 

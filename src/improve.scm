@@ -189,7 +189,8 @@
         (bitwise-and (fix fix) %fxand) (bitwise-or (fix fix) %fxor) (bitwise-xor (fix fix) %fxxor)
         (shift-left (fix count) %shift-left) (shift-right (fix count) %shift-right)
         (wrap+ (fix fix) %wrap+) (wrap- (fix fix) %wrap-) (wrap* (fix fix) %wrap*)
-        (fixnum->flonum (fix) #f) (flonum->fixnum (flo) #f) (flsqrt (flo) #f) (flfloor (flo) #f)
+        (fixnum->flonum (fix) %fixnum->flonum) (flonum->fixnum (flo) #f)
+        (flsqrt (flo) %flsqrt) (flfloor (flo) %flfloor)
         (flonum-high (flo) #f) (flonum-low (flo) #f) (make-flonum (fix fix) #f)
         (char->integer (char) #f) (integer->char (fix) #f)
         (string-length (string) %string-length)
@@ -345,7 +346,7 @@
 (define (double-atom? a)
   (if (record? a) (var-info a) (flonum? (cadr a))))
 (define (arithmetic? op) (and (assq op arithmetic-variants) #t))
-(define flonum-ops (map caddr arithmetic-variants))
+(define flonum-ops (append '(%flsqrt %flfloor) (map caddr arithmetic-variants)))   ; they take doubles
 (define (flonum-op? op) (memq op flonum-ops))
 
 ;; ---- 3. Sweep ---------------------------------------------------------------------------------

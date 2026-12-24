@@ -90,7 +90,7 @@ variants below. `src/prims.scm` is the authoritative table.
     %fx= %fx< %fx> %fx<= %fx>=    test
     %fxand %fxor %fxxor %wrap+ %wrap- %wrap*
     %shift-left %shift-right      (the count is a constant from 0 to 60)
-    %fl+ %fl- %fl* %fl/           result flonum
+    %fl+ %fl- %fl* %fl/ %flsqrt %flfloor %fixnum->flonum      result flonum
     %fl= %fl< %fl> %fl<= %fl>=    test
     %vector-ref %vector-set!      (vector and fixnum known; bounds)
     %byte-ref %byte-set!          (string and fixnum index known; bounds, and byte must be a fixnum 0..255)

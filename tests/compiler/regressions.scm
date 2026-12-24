@@ -155,6 +155,9 @@
 (check 'test-in-variable (map first-or-tag '((1 2) () 3)) '((#t #f 1) (#f #t empty) (#f #f other)))
 (check 'negated-test (map (lambda (l) (cond ((not (pair? l)) l) ((not (fixnum? (car l))) 'no) (else (+ (car l) 1)))) '((1) (a) b)) '(2 no b))
 
+(define (roots x n) (let ((a (* x x 1.5)) (k (remainder n 7))) (list (flsqrt a) (flfloor a) (+ (flfloor a) 0.5) (fixnum->flonum k))))
+(check 'known-flonums (map (lambda (x) (roots x 9)) '(2.0 1e-170)) '((2.449489742783178 6.0 6.5 2.0) (0.0 0.0 0.5 2.0)))
+
 (display (if (= failures 0) "regressions: all good" "regressions: FAILURES"))
 (newline)
 (exit (if (= failures 0) 0 1))
