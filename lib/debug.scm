@@ -120,7 +120,7 @@
 
 ;; The frames of k, without those of the machinery that signals and handles errors,
 ;; and of whoever started the program (src/run.scm).
-(define %enough-frames 10000)           ; the stack may take most of the memory: do not list it all
+(define %enough-frames 1000)            ; when memory has ended, there are a few MB for this list
 (define (error-frames k)
   (let loop ((l (%first-frames k %enough-frames)))
     (cond ((or (null? l) (%frame-from? (car l) '("src/run.scm"))) '())
