@@ -455,3 +455,7 @@
 
 ;; Return x if it satisfies ok?, otherwise signal a type error on behalf of `who'.
 (define (check-arg ok? x who) (if (ok? x) x (%trap who x #f)))
+
+;; Does nothing by itself; seeing it, the compiler keeps the whole library, for
+;; programs that look up procedures by name (src/compile.scm).
+(define (export-library) (void))
