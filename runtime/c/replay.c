@@ -163,15 +163,18 @@ static int  log_ended(void);
 static int  searching(void);
 static _Noreturn void finish_search(void);
 
+static _Noreturn void other_run(const char *what)
+{
+    fprintf(stderr, "replay: this is not the run that was recorded: at time %ld it %s, but in the log it %s at time %ld\n",
+            now(), what, kind_name(*at), time_of_next());
+    leave(71);
+}
+
 /* The next event must be of this kind. False if there is none, and we shall stop. */
 static int get_event(int kind)
 {
     if (*at == 0) return log_ended();
-    if (*at != kind || time_of_next() != now()) {
-        fprintf(stderr, "replay: this is not the run that was recorded: at time %ld it %s, but in the log it %s at time %ld\n",
-                now(), kind_name(kind), kind_name(*at), time_of_next());
-        leave(71);
-    }
+    if (*at != kind || time_of_next() != now()) other_run(kind_name(kind));
     at++;
     event_time += get_number();
     return 1;
@@ -756,6 +759,7 @@ int replay_event(int returning)
     t = now();
     if (mode == FLUSHING) { vm.fuel = armed; return todo; }
     if (mode == PLAY) {
+        if (*at && time_of_next() < t) other_run("goes on");
         if (looking(t) && t < request.stop && look_at(returning, t)) return stop_here();
         if (t >= request.stop) {
             if (searching()) finish_search();
@@ -926,7 +930,11 @@ static word open_log(word path)
 static void start_run(int debug, word f)
 {
     start = armed = vm.fuel = 0;
+    /* The compiler has been at work, and more so if there were modules to compile. */
     vm.turn = 0;
+    vm.interrupted = vm.exhausted = exhausted = 0;
+    places = event_places = 0;
+    event_done = -1;
     request = (struct request){ .kind = RUN, .stop = LONG_MAX, .after = -1 };
     mode = record_file >= 0 ? RECORD : PLAY;
     if (mode == RECORD) {
@@ -1004,8 +1012,10 @@ SEGMENT(rt_replay)
     case LOCAL_IS: {
         word k = CAR(a2);
         size_t i = UNFIX(CDR(a2));
-        word *p = STACK_IMAGE(k) + i, *value = p + 1, *end = STACK_IMAGE(k) + IMAGE_WORDS(k);
+        word *p = STACK_IMAGE(k) + i, *end = STACK_IMAGE(k) + IMAGE_WORDS(k);
         const struct code_info *c;
+        follow_underflow(&p, &end);
+        word *value = p + 1;
         if (*p == CODE(rt_restart)) c = find_code(CODE((segment)(uintptr_t)p[1])), value = p + 4, p += 4 + UNFIX(p[2]);
         else c = find_code(*p), p += 1 + (c ? list_length(c->saved) : 0);
         request = (struct request){ .kind = LOCAL, .stop = start, .begin = start, .origin = start, .after = -1, .first = -1,

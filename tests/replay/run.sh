@@ -27,7 +27,9 @@ for i in $(seq 20); do
 done
 echo "replay: threads done"
 
-# Interruptions, a limited wait for input, and a module.
+# Interruptions, a limited wait for input, and a module: the first time, it is compiled before the run
+# starts, and not when that is replayed.
+rm -rf tests/replay/.tower
 for seed in 1 2 3; do
     sleep 1 | timeout 60 bin/tower record -s $seed -o "$tmp/log" tests/replay/interrupt.scm > "$tmp/recorded" 2>&1
     grep -q '^clock: ' "$tmp/recorded" || { fail "interrupt.scm, seed $seed"; cat "$tmp/recorded"; }

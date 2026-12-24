@@ -277,9 +277,6 @@ without end can be recorded, stopped with control-C, and looked at backwards.
 - `,when` finds the test before the write, not the line.
 - A recording that is killed (SIGKILL, no memory) has a log up to its last system call. The replay gets there, says that
   the log ends, and the debugger goes back from there (tried by hand).
-- The clock does not depend on the heap, with one exception: code that looks at its own stack, as the one that prints
-  the backtrace of an error, sees where the runtime has cut it. A log replayed by a build with blocks of 32 KB instead of
-  the usual ones is right up to the error, at the same time, and then 6 tests off. In the same build this cannot happen.
 
 ### Measured
 
@@ -318,8 +315,10 @@ bad results with different seeds, and the same one for the same log. A loop with
 `tests/replay/back.in` is a session with the debugger. Interruptions, a limited wait
 for input, errors for too little memory and a program with a module are replayed, too. All of it takes 46 s of CPU time (a minute on a busy machine).
 
-The same tests pass with blocks of 32 KB, which means collections all the time, and `CHECK_HEAP`; the debugger's answers are the same.
-They also pass with the address and undefined behaviour sanitizers in the runtime (not in the generated code), without a report.
+The same tests pass with blocks of 32 KB, which means collections all the time, and with 64 KB and `CHECK_HEAP`; these are not part of
+`make check`. They found that a backtrace took another time if the runtime had cut the stack elsewhere: now `%stack-frame` does
+not let the program see such cuts. A log recorded with ordinary blocks can be replayed with small ones. Before the last
+merges, the tests also passed with the address and undefined behaviour sanitizers in the runtime (not in the generated code).
 
 ## 3. Replay on several processors
 
