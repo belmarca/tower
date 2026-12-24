@@ -261,6 +261,27 @@
        (map (lambda (x) (map (lambda (f) (list (trapped (lambda () (f x #f))) (trapped (lambda () (f x #t))))) joins)) (list 5 'a 1.5))
        (map (lambda (x) (map (lambda (f) '(trapped trapped)) joins)) '(1 2 3)))
 
+;; A local procedure that is called once is not inlined when it is assigned.
+(define (changing c)
+  (let ((f (lambda (x) (list 'old x))))
+    (if c (set! f (lambda (x) (list 'new x))))
+    (f 1)))
+(check 'assigned-procedure (map changing '(#t #f)) '((new 1) (old 1)))
+
+;; Two fixnums do not always have a quotient that is one.
+(define (divided a b)
+  (if (and (fixnum? a) (fixnum? b))
+      (let ((q (/ a b))) (list (+ q 1) (* q q) (< q 4) (trapped (lambda () (bitwise-and q 1)))))
+      'other))
+(check 'divided (map (lambda (b) (divided 7 b)) '(1 2)) '((8 49 #f 1) (4.5 12.25 #t trapped)))
+
+;; Closures that contain each other.
+(define (members n)
+  (letrec ((even (lambda (k) (if (= k 0) (list 'even n) ((car (list odd even)) (- k 1)))))
+           (odd (lambda (k) (if (= k 0) (list 'odd n) ((car (list even odd)) (- k 1))))))
+    (list even odd)))
+(check 'closure-cycles (map (lambda (f) (f 5)) (members 'x)) '((odd x) (even x)))
+
 ;; The least fixnum divided by -1 is not a fixnum.
 (define least-fixnum -1152921504606846976)
 (define (division-errors a b)

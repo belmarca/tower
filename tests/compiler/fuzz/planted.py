@@ -6,10 +6,10 @@
     planted.py --list           what they are
 
 Each is planted in a scratch copy of the working tree, in build/planted/, whose
-compiler is then built by the good one, and fuzzed until something shows: 120
-programs, then 360 more. A bug that is not caught means that the programs lack
-something: extend generate.py. After a change of generate.py, run this again,
-and put the results into README.md.
+compiler is then built by the good one, and fuzzed in mode gc until something
+shows: 30 programs, 90 more, then 360 more. A bug that is not caught means that
+the programs lack something: extend generate.py. After a change of generate.py,
+run this again, and put the results into README.md.
 
 If the text to replace is not there any more, that is reported; find the place
 where the same mistake could be made now.
@@ -19,48 +19,48 @@ import collections, os, re, shutil, sys
 from fuzz import COMPILER_MEMORY, ROOT
 from limited import run, stop_all_on_signals
 
-BUGS = [    # name, what goes wrong, file, text, its replacement, mode
+BUGS = [    # name, what goes wrong, file, text, its replacement
     ('parallel-assignment', 'variables of a loop that are exchanged are assigned one after the other', 'src/backend-c.scm',
-     '(if clash?\n', '(if #f\n', 'plain'),
+     '(if clash?\n', '(if #f\n'),
     ('test-facts', 'what a test shows is believed in its other branch too', 'src/improve.scm',
-     '(let ((a (specialize (caddr t))))\n                  (undo-to! mark)', '(let ((a (specialize (caddr t))))\n                  #f', 'plain'),
+     '(let ((a (specialize (caddr t))))\n                  (undo-to! mark)', '(let ((a (specialize (caddr t))))\n                  #f'),
     ('loop-types', 'variables of a loop keep the types of their first values', 'src/improve.scm',
-     '(if (every-pair? eq? found types)', '(if #t', 'plain'),
+     '(if (every-pair? eq? found types)', '(if #t'),
     ('join-facts', 'what the last path to a join has shown is believed for all', 'src/improve.scm',
-     '(if (cadr info) (common-facts (cadr info) facts) facts)', 'facts', 'plain'),
+     '(if (cadr info) (common-facts (cadr info) facts) facts)', 'facts'),
     ('quotient-type', 'the quotient of two fixnums is thought to be a fixnum', 'src/improve.scm',
-     "(done (if fix-op 'fix 'num) (if fix-op (list fix-op a b) s))", "(done 'fix (if fix-op (list fix-op a b) s))", 'plain'),
+     "(done (if fix-op 'fix 'num) (if fix-op (list fix-op a b) s))", "(done 'fix (if fix-op (list fix-op a b) s))"),
     ('closure-cycles', 'closures that contain each other are left incomplete', 'src/lower.scm',
-     '((memq (car frees) later)\n', '((and #f (memq (car frees) later))\n', 'plain'),
+     '((memq (car frees) later)\n', '((and #f (memq (car frees) later))\n'),
     ('parameter-cells', 'assigned parameters of recursive procedures get no cell', 'src/lower.scm',
-     '(if (assigned? p)\n                         (let ((raw', '(if (and (assigned? p) (not (fn-recursive current-fn)))\n                         (let ((raw', 'plain'),
+     '(if (assigned? p)\n                         (let ((raw', '(if (and (assigned? p) (not (fn-recursive current-fn)))\n                         (let ((raw'),
     ('lifted-variables', 'assigned variables that a local procedure needs are not passed on', 'src/lower.scm',
      '(for-each (lambda (v) (capture! v f)) (fn-frees g))',
-     '(for-each (lambda (v) (if (not (assigned? v)) (capture! v f))) (fn-frees g))', 'plain'),
+     '(for-each (lambda (v) (if (not (assigned? v)) (capture! v f))) (fn-frees g))'),
     ('live-variables', 'what is live after a join is forgotten before it', 'src/live.scm',
-     '(if (memq j live-out) (union la (without j live-out)) live-out)', '(without j live-out)', 'plain'),
+     '(if (memq j live-out) (union la (without j live-out)) live-out)', '(without j live-out)'),
     ('dropped-effects', 'operations are dropped with their effects', 'src/optimize.scm',
-     '(op-droppable? (cadr x))', '#t', 'plain'),
+     '(op-droppable? (cadr x))', '#t'),
     ('assigned-procedure', 'a local procedure called once is inlined though it is assigned', 'src/optimize.scm',
-     '(= (var-sets v) 0) (eqv-fixnum?', '(eqv-fixnum?', 'plain'),
+     '(= (var-sets v) 0) (eqv-fixnum?', '(eqv-fixnum?'),
     ('loop-parameters', 'every parameter of a recursive procedure is thought to stay the same', 'src/optimize.scm',
-     '(every (lambda (args) (eq? p (cdr (assq p (map cons params args))))) calls)', '#t', 'plain'),
+     '(every (lambda (args) (eq? p (cdr (assq p (map cons params args))))) calls)', '#t'),
     ('specialized-assigned', 'a parameter that is assigned is thought to stay the same', 'src/optimize.scm',
-     '(= (var-sets p) 0)\n', '#t\n', 'plain'),
+     '(= (var-sets p) 0)\n', '#t\n'),
     ('early-reads', 'globals are used before their definition has run', 'src/optimize.scm',
-     '(begin (find-early-reads! program) (map', '(begin #f (map', 'plain'),
+     '(begin (find-early-reads! program) (map', '(begin #f (map'),
     ('boxes', 'the space test forgets the boxes of doubles', 'src/backend-c.scm',
-     '(if (and (var? a) (flonum-var? a)) (+ n 2) n)', 'n', 'gc'),
+     '(if (and (var? a) (flonum-var? a)) (+ n 2) n)', 'n'),
     ('stack-frames', 'a stack that comes back from the heap is cut in the middle of a frame', 'runtime/c/control.c',
-     '(to - from < 32 || TAG_OF(image[to]) != TAG_CODE)', '(to - from < 32)', 'gc'),
+     '(to - from < 32 || TAG_OF(image[to]) != TAG_CODE)', '(to - from < 32)'),
     ('restart-arguments', 'arguments after the third are lost when a procedure waits for a collection', 'runtime/c/control.c',
-     '*(i < REGISTER_ARGS ? &r[i] : &vm.more[i - REGISTER_ARGS]) = SAVED(4 + i);', 'if (i < REGISTER_ARGS) r[i] = SAVED(4 + i);', 'gc'),
+     '*(i < REGISTER_ARGS ? &r[i] : &vm.more[i - REGISTER_ARGS]) = SAVED(4 + i);', 'if (i < REGISTER_ARGS) r[i] = SAVED(4 + i);'),
 ]
 
 
 def plant(bug):
     """A copy of the system with the bug, ready to run. Returns its path, or what happened."""
-    name, _, file, old, new, _ = bug
+    name, _, file, old, new = bug
     copy = f'{ROOT}/build/planted/{name}'
     shutil.rmtree(copy, ignore_errors=True)
     for part in ('bin', 'lib', 'runtime', 'src', 'tests/compiler/fuzz'):
@@ -88,11 +88,11 @@ def plant(bug):
     return copy, None
 
 
-def hunt(copy, mode):
+def hunt(copy):
     done = 0
-    for count in (120, 360):
+    for count in (30, 90, 360):
         status, out, err = run([copy + '/tests/compiler/fuzz/fuzz.py', '--first', str(done), '--count', str(count), '--batch', '30',
-                                '--modes', mode, '--no-reduce'], 7200, 4 * COMPILER_MEMORY)
+                                '--modes', 'gc', '--no-reduce'], 7200, 4 * COMPILER_MEMORY)
         done += count
         if status not in (0, 1):
             return f'the fuzzer itself failed: {status}: ' + err.decode('utf-8', 'replace')[-300:]
@@ -109,8 +109,8 @@ def hunt(copy, mode):
 
 def main():
     if '--list' in sys.argv:
-        for name, what, file, *_, mode in BUGS:
-            print(f'{name:22}{file:24}{mode:7}{what}')
+        for name, what, file, *_ in BUGS:
+            print(f'{name:22}{file:24}{what}')
         return 0
     names = sys.argv[1:] or [b[0] for b in BUGS]
     unknown = set(names) - {b[0] for b in BUGS}
@@ -121,9 +121,9 @@ def main():
     for bug in BUGS:
         if bug[0] in names:
             copy, result = plant(bug)
-            result = result or hunt(copy, bug[5])
+            result = result or hunt(copy)
             missed += not result.startswith('caught')
-            print(f'{bug[0]:22}{bug[5]:7}{result}', flush=True)
+            print(f'{bug[0]:22}{result}', flush=True)
             os.chdir(ROOT)
             shutil.rmtree(f'{ROOT}/build/planted/{bug[0]}', ignore_errors=True)
     return 1 if missed else 0
