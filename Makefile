@@ -9,7 +9,7 @@
 
 CC      = gcc
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
-RUNTIME = heap control scheduler poll module system inspect host r7rs
+RUNTIME = heap control scheduler poll module system files inspect host r7rs
 
 COMPILER = $(filter-out src/r7rs%, $(wildcard src/*.scm)) $(wildcard lib/*.scm)
 R7RS     = $(wildcard src/r7rs*.scm lib/r7rs/*.scm)

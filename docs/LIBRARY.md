@@ -13,6 +13,7 @@ program does not use. Names starting with `%` are internal.
 | `numbers.scm` | numbers to and from text, `sin exp`... | base |
 | `output.scm` | output ports, `display write print` | numbers, errors |
 | `input.scm`, `reader.scm` | input ports, `read` | output |
+| `files.scm` | files, directories, the environment, other programs | input |
 | `eval.scm` | `eval-core`; not in `all.scm` | all |
 | `exact.scm`, `integers.scm`, `digits.scm` | integers of any size and ratios, for files that start with `(exact-numbers)`: see NUMBERS.md; not in `all.scm` | all |
 
@@ -136,8 +137,8 @@ does not move it.
     (check-arg pred x who)                x, or an error on behalf of the symbol `who'
 
 A condition is a record with `condition-kind`, `condition-message` (a string) and `condition-irritants` (a list). The
-kind is `error`, `read` (syntax error), `overflow`, `unbound`, `call`, `arity`, or the name of the primitive or accessor
-that got bad arguments.
+kind is `error`, `read` (syntax error), `file` (the system refused something), `overflow`, `unbound`, `call`, `arity`, or
+the name of the primitive or accessor that got bad arguments.
 
 While a handler runs, only those outside of it are in force. A condition that nobody handles goes to `(%uncaught c)`,
 which prints it on stderr and exits with status 70. It is a global variable, and can be set.
@@ -190,6 +191,43 @@ for the first pair of a list, that of the parenthesis.
 
 Syntax errors have kind `read` and a message `file:line:column: ...`; columns count bytes, from 1. In strings `\xHH;` is a
 byte up to `ff`, and from `100` on the UTF-8 encoding of a character.
+
+## Files and other programs
+
+    (file-exists? path)
+    (file-type path) (file-size path)     file, directory or other; bytes
+    (file-time path)                      of the last change: seconds since 1970, a flonum
+    (rename-file from to)                 replaces `to' in one step
+    (delete-file path) (delete-directory path)      the directory must be empty
+    (make-directory path)                 error if it exists
+    (make-directories path)               with those above it, unless they exist
+    (list-directory path)                 the names in it, sorted
+    (list-files directory [keep?])        all files below it, relative to it, sorted; without the files and
+                                          directories for which (keep? path) is false
+    (path-join directory path)            "a" "b/c" -> "a/b/c"; an absolute path stays as it is
+    (path-directory path) (path-file path)          "a/b/c" -> "a/b" and "c"; "c" -> "." and "c"
+
+    (environment-variable name)           its value, or #f
+    (program-directory)                   where the executable is; with `tower run', where the source is
+    (command-line)                        the arguments, a list of strings
+    (run-program name argument ...)       run it, with our input and output; returns its exit status
+    (program-output name argument ...)    returns a list: the exit status, and what it has written
+
+`file-type`, `file-size` and `file-time` are `#f` if there is no such file. Symbolic links are followed.
+
+All that the system refuses is an error of kind `file`, which says what, where and why; so do the procedures that open,
+read and write files. Its irritants are the path, and a list of one symbol, the reason:
+
+    > (rename-file "a" "b")
+    error: cannot rename file: "a" (No such file or directory)
+
+Programs are looked up in `PATH`, and get the arguments as they are: no shell is involved, so nothing has to be quoted.
+If a signal ends the program, the status is 128 + the signal. That it fails is no error here, look at the status; an
+error is that it cannot be started. Other threads go on while one waits for a program.
+
+    (match (program-output "git" "rev-parse" "HEAD")
+      ((0 commit) (string-trim commit))
+      (_ "unknown"))
 
 ## Evaluator
 

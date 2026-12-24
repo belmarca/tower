@@ -263,16 +263,35 @@ SEGMENT(rt_write)
     TRANSFER(1);
 }
 
+/* The name of a file for the system: 0, or -errno if s cannot be one. */
+int c_path(word s, char path[PATH_BYTES])
+{
+    if (!IS_STRING(s)) return -EINVAL;
+    size_t n = STRING_LENGTH(s);
+    if (n >= PATH_BYTES) return -ENAMETOOLONG;
+    if (memchr(STRING_BYTES(s), 0, n)) return -EINVAL;
+    memcpy(path, STRING_BYTES(s), n);
+    path[n] = 0;
+    return 0;
+}
+
+/* (%error-text n): what the system says about error number n or -n, a symbol */
+SEGMENT(rt_error_text)
+{
+    if (!IS_FIXNUM(a1)) FAIL("%error-text", a1, FALSE);
+    char buffer[256];
+    const char *text = strerror_r(abs((int)UNFIX(a1)), buffer, sizeof buffer);
+    RETURN(intern(text, strlen(text), &vm));
+}
+
 /* (%open path mode): 0 read, 1 write, 2 write an executable */
 SEGMENT(rt_open)
 {
     static const int flags[] = { O_RDONLY, O_WRONLY | O_CREAT | O_TRUNC, O_WRONLY | O_CREAT | O_TRUNC };
     if (!IS_STRING(a1) || !IS_FIXNUM(a2) || a2 > FIX(2)) FAIL("%open", a1, a2);
-    char path[4096];
-    size_t n = STRING_LENGTH(a1);
-    if (n >= sizeof path) RETURN(FIX(-ENAMETOOLONG));
-    memcpy(path, STRING_BYTES(a1), n);
-    path[n] = 0;
+    char path[PATH_BYTES];
+    int error = c_path(a1, path);
+    if (error) RETURN(FIX(error));
     int fd = open(path, flags[UNFIX(a2)] | O_CLOEXEC, a2 == FIX(2) ? 0777 : 0666);
     RETURN(FIX(fd < 0 ? -errno : fd));
 }
@@ -345,6 +364,7 @@ CHECKED(rt_make_symbol, 1)
 CHECKED(rt_read, 4)
 CHECKED(rt_write, 4)
 CHECKED(rt_open, 2)
+CHECKED(rt_error_text, 1)
 CHECKED(rt_close, 1)
 CHECKED(rt_exit, 1)
 CHECKED(rt_clock, 0)

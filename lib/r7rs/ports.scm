@@ -85,7 +85,7 @@
     (if (>= fd 0) (%close fd))
     (not (memv fd '(-2 -20)))))         ; ENOENT, ENOTDIR
 (define (r7:delete-file path)
-  (if (< (%unlink (text->utf8 path)) 0) (%file-error "cannot delete file:" path)))
+  (if (< (%change-files 0 (text->utf8 path) "") 0) (%file-error "cannot delete file:" path)))
 
 ;;; ---------------------------------------------------------------- Strings and bytevectors
 

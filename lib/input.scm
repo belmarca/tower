@@ -21,7 +21,7 @@
 
 (define (%open-to-read path)
   (let ((fd (%open path 0)))
-    (if (< fd 0) (error "cannot open file:" path) fd)))
+    (if (< fd 0) (%file-error "cannot open file:" path fd) fd)))
 
 (define stdin (%make-input "stdin" 0 (make-string 4096 0) 0))
 

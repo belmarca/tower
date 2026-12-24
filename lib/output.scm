@@ -23,12 +23,17 @@
 
 ;;; ---------------------------------------------------------------- Files and strings
 
+;; The system could not do something with a file; error: its number, positive or negative.
+;; For example: cannot open file: "x" (No such file or directory)
+(define (%file-error message path error)
+  (raise (make-condition 'file message (list path (list (%error-text error))))))
+
 (define (open-output-file path) (%open-output path 1))
 (define (open-output-executable path) (%open-output path 2))
 
 (define (%open-output path mode)
   (let ((fd (%open path mode)))
-    (if (< fd 0) (error "cannot write file:" path) (%open-fd fd))))
+    (if (< fd 0) (%file-error "cannot write file:" path fd) (%open-fd fd))))
 
 (define (close-output-port port)
   (flush-output port)

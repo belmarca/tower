@@ -47,6 +47,13 @@ try 0 '' tower one.scm -o one
 try 0 one ./one
 try 0 precious cat one.c
 
+# Where a program is, however it is started
+mkdir -p there
+echo '(print (program-directory))' >there/where.scm
+try 0 "$(realpath there)" tower run there/where.scm
+try 0 ""                    tower there/where.scm -o where
+try 0 "$(realpath .)"     sh -c 'cd / && "$OLDPWD/where"'
+
 # Names with blanks
 mkdir 'a directory'
 cp one.scm 'a directory/a program.scm'
