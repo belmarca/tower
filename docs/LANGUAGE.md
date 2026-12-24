@@ -127,7 +127,7 @@ When a primitive fails, the implementation calls the global procedure `%trap`:
 | situation | call |
 |---|---|
 | primitive given bad arguments | `(%trap 'car 5 #f)`, `(%trap '+ 1 "x")`, `(%trap 'vector-ref v i)`, `(%trap 'vector-set! v i)` |
-| fixnum overflow | `(%trap 'overflow a b)` |
+| fixnum overflow | `(%trap 'overflow a b)`, for `(- a)`: `(%trap 'overflow a #f)` |
 | unbound global | `(%trap 'unbound 'name #f)` |
 | calling a non-procedure | `(%trap 'call f nargs)` |
 | wrong argument count | `(%trap 'arity f nargs)` |

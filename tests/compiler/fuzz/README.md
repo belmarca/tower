@@ -1,0 +1,71 @@
+# Compiler fuzzer
+
+Random programs, run in several ways that must agree: by the seed (the
+interpreter in C, which shares no code with the compiler), compiled, and in the
+REPL.
+
+    make fuzz                           2000 programs, starting with number 10000
+    make fuzz FIRST=100000 COUNT=5000   others
+    tests/compiler/fuzz/fuzz.py --help
+    tests/compiler/fuzz/fuzz.py --first 153 --count 1 --modes gc     one, reduced if it fails
+    tests/compiler/fuzz/fuzz.py --show 153                           print it
+
+A number always gives the same program, until `generate.py` changes. `make
+check-compiler` runs numbers 0 to 199, after `../regressions.scm`, where the
+programs that once failed are kept. When you fix a bug, add it there, reduced.
+
+| File | |
+|---|---|
+| `generate.py` | makes a program from a number |
+| `prelude.scm` | what these programs use: bounded printing, step limit, runner |
+| `fuzz.py` | compiles and runs them in batches, compares, reduces |
+
+## Modes
+
+| Mode | The program is | Finds |
+|---|---|---|
+| `plain` | compiled, `-O1` | wrong code |
+| `gc` | the same, with blocks of 32 KB, `CHECK_HEAP` | values the collector does not see; segments that take more space than they tested for |
+| `asan` | the same, with the sanitizers of GCC | accesses outside of objects, undefined C |
+| `module` | loaded in the REPL, then `,compile` | the same for `compile-definitions` and the module loader |
+| `module-gc` | the same, in a REPL compiled like `gc` | constants and code of modules that the collector does not see |
+| `eval` | loaded in the REPL | wrong results of the evaluator; no C compiler, thousands of programs a minute |
+
+What is compared: the value of each program or its error (kind, message and
+irritants), and the values it logged on the way, in order. Flonums are compared
+bit by bit.
+
+## What the programs contain
+
+- Closures: over assigned variables, made in loops, mutually recursive, returned
+  and stored in data. Calls to known, unknown and first-class procedures, with
+  up to 7 parameters, rest parameters, `apply`, a wrong number of arguments.
+- Named `let` in tail position or not, nested, with accumulators that change
+  type, are exchanged, or are only moved.
+- Loops without calls over vectors, strings and numbers: the ones that are
+  peeled. Bounds that are right and wrong, elements of mixed types, stores,
+  accumulators that begin as a fixnum and continue as a double.
+- Global procedures with a procedure parameter, called with known and unknown
+  ones: these are specialized, and their recursion becomes a loop.
+- `if`, `and`, `or`, `cond`, `case` and `match` in all positions; type tests
+  followed by operations that rely on them.
+- Fixnums near the limits, doubles that need a box, infinities, NaN, `-0.`.
+- `call/cc`: escapes, also out of loops and `for-each`; continuations called
+  again, also to go back into a loop; generators. `try`, `with-handler` and
+  `raise`, with some thirty ways to fail, in deep recursion and in loops.
+- `set!` of globals and parameters, records, `parameterize`, recursion to a
+  depth of 9000, and enough garbage for many collections.
+
+## What they do not contain
+
+- Threads, channels, ports, files, `define-macro`, `include`, `%` operations.
+- Large procedures: a program has at most 2500 forms, more than 255 live
+  variables or 30 arguments never happen.
+- The R7RS layer, bytevectors, hash tables (the seed runs all of the library as
+  source, so an error in the library itself is never seen here).
+- What the language leaves open, where the two do differ: `eq?` of flonums,
+  changed literals, a `letrec` variable read before its value, continuations
+  called from another top-level form.
+- A program that takes more than 3000 steps of recursion, or that the seed cannot
+  finish, says nothing: both stop, or it is skipped. Speed and memory use are not
+  compared.

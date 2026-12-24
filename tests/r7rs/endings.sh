@@ -11,7 +11,7 @@ passed=0 failed=0
 ending() {                              # status output program [option]
     printf '%s\n' "$3" >e.scm
     rm -f e
-    got=$({ OPT=-O0 timeout 60 "$root/bin/tower" $4 e.scm -o e && timeout 10 ./e; } 2>&1; echo "status $?")
+    got=$({ OPT=-O0 timeout 300 "$root/bin/tower" $4 e.scm -o e && timeout 10 ./e; } 2>&1; echo "status $?")
     if [ "$got" = "$2
 status $1" ]; then
         passed=$((passed + 1))

@@ -12,6 +12,7 @@ expression most probably returns. Types:
     int flo num bool sym chr str vec lst rec any     data; vec and lst hold anything
     ('fun', (type ...), rest?, type)                 procedures
     count                                            the argument that makes recursion end
+    small-count                                      the same, of a procedure that calls itself once
 
 Recursion ends by construction, since a procedure that can call itself gets a
 smaller count each time; what escapes this (procedures stored in data) is caught
@@ -109,6 +110,8 @@ class Generator:
         if type == 'count':
             counts = self.variables(env, 'count')
             return ['-', self.latest(env, counts), '1'] if counts else self.pick(['0', '1', '2', '3', '5'])
+        if type == 'small-count':
+            return self.pick(['0', '1', '3', '6'])
         if self.chance(.004):                   # a mistake
             type = self.pick(DATA)
         if is_fun(type):
@@ -283,7 +286,9 @@ class Generator:
             calls and (5, call), calls and (1.5, call_unknown), calls and (1, apply_), (2, call_new),
             (3, lambda: self.letrec(T, env, size)), (4, lambda: self.loop(T, env, size)),
             (1.2, escape), (1.5, case), (2, lambda: self.match(T, env, size)), (1, try_), (.5, handler),
-            (.6, again), (.4, parameter), (.5, when_not_false), (.8, lambda: self.unpack(T, env, size)))
+            (.6, again), (.4, parameter), (.5, when_not_false), (.8, lambda: self.unpack(T, env, size)),
+            (3.5, lambda: self.scan(T, env, size)), (1.2, lambda: self.guarded_loop(T, env, size)),
+            (.6, lambda: self.resumed_loop(T, env, size)))
 
     def hide(self, env, *names):
         """env where the names are bound to something that is not for use."""
@@ -417,6 +422,8 @@ class Generator:
         start, stop, step = ('0', ['>=', i, n], ['+', i, '1']) if up else (n, ['=', i, '0'], ['-', i, '1'])
 
         def jump(s):
+            if self.chance(.3):                 # only move variables around
+                return [name, step] + [self.pick([a for a, u in zip(accs, types) if u == t]) for t in types]
             return [name, step] + [['small' if t in ('int', 'num') else 'cut' if t == 'lst' else 'begin', self.expr(t, inner, max(1, s // (len(types) or 1)))]
                                    for t in types]
 
@@ -442,6 +449,161 @@ class Generator:
         if self.chance(.2):
             body = self.effects(inner, 2) + body
         return ['let', name, [[i, start]] + [list(b) for b in zip(accs, inits)]] + body
+
+    # ---- Loops without calls: these are peeled, and their variables kept in registers as doubles
+
+    def tiny(self, type, vars, depth):
+        """An expression made of primitives only. vars: name -> type."""
+        e = lambda t: self.tiny(t, vars, depth - 1)
+        known = [v for v, t in vars.items() if t == type or (type == 'num' and t in ('int', 'flo')) or (type == 'any' and t != 'vec')]
+        if self.chance(.02):                    # a mistake
+            known = list(vars)
+        if known and self.chance(.75 if depth <= 0 else .3):
+            return self.pick(known)
+        if depth <= 0:
+            if type == 'any':
+                return self.pick(["'a", "'()", '#f', '"abc"', '1', '2.5'])
+            if type == 'num':
+                type = self.pick(['int', 'flo'])
+            return self.pick(ODD_FLONUMS if self.chance(.1) else FLONUMS) if type == 'flo' else \
+                self.pick(BIG_INTS if self.chance(.03) else INTS)
+        choose = lambda: ['if', self.tiny_test(vars, depth - 1), e(type), e(type)]
+        unknown = [v for v, t in vars.items() if t in ('any', 'num')]
+        if type == 'int':
+            return self.weighted(
+                (4, lambda: [self.pick('+-'), e('int'), e('int')]), (1, lambda: ['*', e('int'), self.pick(['2', '3', '-1'])]),
+                (1, lambda: ['bitwise-and', e('int'), self.pick(['1', '255'])]), (1, choose),
+                (.5, lambda: ['flonum->fixnum', self.pick(['1.', '-2.', e('flo')])]),
+                unknown and (2, lambda: (lambda v: ['if', ['fixnum?', v], v, e('int')])(self.pick(unknown))))
+        if type == 'flo':
+            return self.weighted(
+                (4, lambda: [self.pick('+-*/'), e('flo'), e('flo')]), (2, lambda: [self.pick('+-*'), e('flo'), e('int')]),
+                (2, lambda: [self.pick('+-*'), e('num'), e('flo')]), (1, lambda: ['fixnum->flonum', e('int')]), (1, choose),
+                (.4, lambda: ['flsqrt', e('flo')]),
+                unknown and (2, lambda: (lambda v: ['if', ['flonum?', v], v, e('flo')])(self.pick(unknown))))
+        if type == 'num':
+            return self.weighted((3, lambda: [self.pick('+-*'), e('num'), e('num')]), (1, choose), (1, lambda: e('int')), (1, lambda: e('flo')))
+        return self.weighted((3, lambda: e(self.pick(['int', 'flo', 'num']))), (1, choose), (.5, lambda: ['cons', e('any'), "'()"]))
+
+    def tiny_test(self, vars, depth):
+        unknown = [v for v, t in vars.items() if t in ('any', 'num')]
+        t = self.pick(['int', 'flo', 'num'])
+        return self.weighted(
+            (3, lambda: [self.pick(['<', '=', '>', '<=', '>=']), self.tiny(t, vars, depth), self.tiny(t, vars, 0)]),
+            unknown and (3, lambda: [self.pick(['fixnum?', 'flonum?', 'pair?', 'string?']), self.pick(unknown)]),
+            (.5, lambda: [self.pick(['and', 'or']), self.tiny_test(vars, 0), self.tiny_test(vars, 0)]))
+
+    def scan(self, type, env, size):
+        """A loop over a vector or a string, or of arithmetic alone."""
+        self.counter += 1
+        n = self.counter
+        name, i, r = f'scan{n}', f'i{n}', f'r{n}'
+        a, b = self.split(size, 2)
+        kind = self.pick(['vec', 'vec', 'vec', 'str', None])
+        data = [f'data{n}'] + ([f'more{n}'] if self.chance(.25) else []) if kind else []
+        bindings = [[v, self.expr('any' if self.chance(.04) else kind, env, min(a, 12))] for v in data]
+        if kind == 'vec' and self.chance(.5):   # of numbers, for a change
+            bindings[0][1] = ['vector'] + [self.pick(FLONUMS + INTS if self.chance(.8) else ODD_FLONUMS) for _ in range(self.rng.randint(1, 9))]
+        length = {'vec': 'vector-length', 'str': 'string-length'}.get(kind)
+        end = [length, data[-1]] if kind and self.chance(.85) else self.pick(['2', '5', '9'])
+        if self.chance(.15):
+            end = ['-', end, '1']
+        if self.chance(.3):                     # not computed again each time
+            bindings.append([f'end{n}', end])
+            end = f'end{n}'
+        types = [self.pick(['int', 'flo', 'flo', 'num', 'any']) for _ in range(self.pick([0, 1, 1, 2, 2, 3]))]
+        accs = [f'{self.pick(["sum", "x", "y"])}{n}.{k}' for k in range(len(types))]
+        vars = {i: 'int', **dict(zip(accs, types))}
+        # An accumulator may begin as a fixnum and go on as a flonum.
+        inits = [self.tiny('int' if t in ('flo', 'num') and self.chance(.25) else t, {}, 0) for t in types]
+        step = self.pick(['1', '1', '1', '2'])
+        if self.chance(.65):
+            start, more, next = '0', [self.pick(['<', '<', '<', '<', '<=']) if kind else '<', i, end], ['+', i, step]
+        else:
+            start, more, next = ['-', end, '1'], ['>=', i, self.pick(['0', '0', '0', '1', '-1'])], ['-', i, step]
+        if self.chance(.03):
+            start = '0.'
+        index = lambda: i if self.chance(.85) else self.pick(['0', ['+', i, '1'], ['-', i, '1'], ['bitwise-and', i, '1']])
+        ref, put = ('byte-ref', 'byte-set!') if kind == 'str' else ('vector-ref', 'vector-set!')
+
+        def jump(vars):
+            return [name, next] + [self.tiny(t, vars, self.rng.randint(0, 2)) for t in types]
+
+        def result(vars):
+            return self.pick(accs + [i, ['vector', i] + accs, self.tiny('any', vars, 1)])
+
+        def body(vars, depth):
+            if depth == 0:
+                return jump(vars)
+            def element():
+                self.counter += 1
+                x = f'e{self.counter}'
+                return ['let', [[x, [ref, self.pick(data), index()]]], body({**vars, x: 'int' if kind == 'str' else 'any'}, depth - 1)]
+            def store():
+                value = ['bitwise-and', self.tiny('int', vars, 1), '127'] if kind == 'str' else self.tiny('any', vars, 1)
+                return ['begin', [put, self.pick(data), index(), value], body(vars, depth - 1)]
+            return self.weighted(
+                kind and (4, element), kind and (1.5, store),
+                (2, lambda: ['if', self.tiny_test(vars, 1), body(vars, depth - 1), body(vars, depth - 1)]),
+                (.7, lambda: ['if', self.tiny_test(vars, 1), result(vars), body(vars, depth - 1)]),
+                kind and (.15, lambda: ['begin', ['set!', data[0], self.pick([data[-1], ['vector', '1', '2.5'], '#f'])], body(vars, depth - 1)]))
+
+        loop = ['let', name, [[i, start]] + [list(p) for p in zip(accs, inits)], ['if', more, body(vars, self.rng.randint(1, 3)), result(vars)]]
+        inner = self.mark(self.hide(env, *data), r, 'any')
+        if kind:
+            inner[data[0]] = kind
+            self.assignable.discard(data[0])
+        form = ['let', [[r, loop]], ['note!', r], self.expr(type, inner, b)]
+        return ['let*', bindings, form] if bindings else form
+
+    def guarded_loop(self, type, env, size):
+        """A loop that is left by a continuation, or whose iterations fail and are caught."""
+        self.counter += 1
+        n = self.counter
+        name, i, acc, k = f'guarded{n}', f'i{n}', f'acc{n}', f'k{n}'
+        inner = self.hide(env, i, acc, k)
+        inner[i] = 'int'
+        self.assignable.discard(i)
+        t = self.pick(['int', 'flo', 'num', 'any', 'lst'])
+        inner = self.mark(inner, acc, t)
+        a, b, c = self.split(size, 3)
+        count = self.pick(['2', '5', '12'])
+        cut = lambda e: ['cut', e] if t == 'lst' else ['small', e] if t in ('int', 'num') else e
+        if self.chance(.5):
+            leave = self.mark(inner, k, ('fun', (type,), False, 'any'), False)
+            step = ['begin', ['if', self.test(leave, 4), [k, self.expr(type, leave, a)]], [name, ['+', i, '1'], cut(self.expr(t, leave, b))]]
+            if self.chance(.4):                 # out of a procedure called by a procedure of the library
+                step = ['begin', ['for-each', ['lambda', ['e'], ['if', self.test(self.mark(leave, 'e', 'any', False), 3), [k, self.expr(type, leave, a)]]],
+                                  self.expr('lst', inner, 4)],
+                        [name, ['+', i, '1'], cut(self.expr(t, leave, b))]]
+            wrap = lambda loop: ['call/cc', ['lambda', [k], loop]]
+        else:
+            fails = self.pick([self.trap(inner), ['if', ['=', ['bitwise-and', i, '1'], '1'], self.trap(inner)], ['vector-ref', ['vector', '1', '2.5'], i]])
+            new = ['try', ['lambda', [], fails, self.expr(t, inner, a)], ['lambda', [k], ['note!', k], self.expr(t, inner, b)]]
+            step = [name, ['+', i, '1'], cut(new)]
+            wrap = lambda loop: loop
+        return wrap(['let', name, [[i, '0'], [acc, self.expr(t, env, 2)]],
+                     ['if', ['<', i, count], ['begin', ['tick'], step], self.expr(type, inner, c)]])
+
+    def resumed_loop(self, type, env, size):
+        """Once the loop is done, go back into the middle of it, some times."""
+        self.counter += 1
+        n = self.counter
+        name, i, acc, k, times = f'resumed{n}', f'i{n}', f'acc{n}', f'k{n}', f'times{n}'
+        inner = self.hide(env, i, acc, k, times)
+        inner[i] = 'int'
+        self.assignable.discard(i)
+        t = self.pick(['int', 'flo', 'num', 'any'])
+        inner = self.mark(inner, acc, t)
+        a, b = self.split(size, 2)
+        save = ['call/cc', ['lambda', ['c'], ['if', ['=', i, self.pick(['0', '2', '3'])], ['set!', k, 'c']], self.simple(t, self.hide(env, 'c'))]]
+        new = [self.pick('+-'), save, acc] if t != 'any' else ['begin', save, self.expr(t, inner, a)]
+        return ['let', [[k, '#f'], [times, '0']],
+                ['let', [['r', ['let', name, [[i, '0'], [acc, self.simple(t, env)]],
+                                ['if', ['<', i, '5'], ['begin', ['tick'], [name, ['+', i, '1'], new]], acc]]]],
+                 ['note!', 'r'], ['set!', times, ['+', times, '1']],
+                 ['if', ['and', k, ['<', times, '3']], [k, self.pick([times, '.5', '1e200'] if t != 'int' else [times, '7'])],
+                  self.expr(type, self.hide(env, 'r', k, times), b)]]]
 
     def let_around(self, env, size, inner):
         v, t = self.fresh('w'), self.binding_type()
@@ -563,7 +725,7 @@ class Generator:
             (1, lambda: ['number->string', self.expr('int', env, size - 1)]),
             (1, lambda: ['symbol->string', self.expr('sym', env, size - 1)]),
             (1, lambda: ['make-string', self.pick(['0', '3', '9', '70']), self.pick(['65', '48'])]),
-            (.7, lambda: ['condition->string', self.simple('any', env)]))
+            (.7, lambda: ['condition->string', self.simple(self.pick(['int', 'flo', 'str', 'sym', 'bool']), env)]))
 
     def make_vec(self, env, size):
         items = lambda: [self.pick(DATA) for _ in range(self.pick([0, 1, 2, 3, 4, 9]))]
@@ -629,7 +791,7 @@ class Generator:
             (.15, lambda: ['vector-ref', self.expr('vec', env, size - 2), index()]),
             (1.5, lambda: [self.pick(['point-x', 'point-y', 'point-z']), self.expr('rec', env, size - 1)]),
             (.7, lambda: ['note!', self.expr('any', env, size - 1)]),
-            (1, lambda: self.deep(env, size)))
+            (1, lambda: self.deep(env, size)), (.7, lambda: self.deep_flonums(env)))
 
     def deep(self, env, size):
         """Recursion deep enough to overflow a region, with work to do on the way back."""
@@ -641,6 +803,19 @@ class Generator:
         back = self.pick([['+', n, [name, ['-', n, '1']]], ['small', ['+', [name, ['-', n, '1']], v]],
                           ['let', [['r', [name, ['-', n, '1']]]], ['if', ['fixnum?', 'r'], ['bitwise-xor', 'r', n], ['-', 'r', n]]]])
         return ['let', name, [[n, self.pick(['10', '300', '2000', '9000'])]], ['if', ['=', n, '0'], bottom, back]]
+
+    def deep_flonums(self, env):
+        """Deep recursion that takes and returns doubles."""
+        self.counter += 1
+        n = self.counter
+        name, i, x = f'deep{n}', f'n{n}', f'x{n}'
+        flo = lambda depth=1: self.tiny('flo', {x: 'flo', i: 'int'}, depth)
+        again = [name, ['-', i, '1'], flo()]
+        back = self.pick([['+', again, flo()], ['*', flo(0), again], ['-', ['+', '1', again], x],
+                          ['let', [['r', again]], ['if', ['flonum?', 'r'], ['+', ['*', 'r', '.5'], x], 'r']],
+                          ['let', [['r', again]], ['if', ['<', 'r', '1e100'], ['*', 'r', '-1.5'], ['/', 'r', '1e150']]]])
+        bottom = self.pick([x, '0', '1.', '1e300', ['begin', ['churn', '500'], x], ['call/cc', ['lambda', ['k'], ['k', x]]]])
+        return ['let', name, [[i, self.pick(['3', '40', '2000', '9000'])], [x, self.pick(FLONUMS + ODD_FLONUMS)]], ['if', ['=', i, '0'], bottom, back]]
 
     # ---- Effects
 
@@ -703,6 +878,83 @@ class Generator:
                 return forms
             self.globals, self.assignable = {}, set()
 
+    def higher_order(self):
+        """A global procedure that calls its parameter: the compiler makes a copy for each known
+        procedure it is given, and turns its recursion into a loop if it can."""
+        self.counter += 1
+        name = f'h{self.counter}@'
+        given, result = self.pick(DATA), self.pick(DATA)
+        f, l, n, x = 'f', 'l', 'n', 'x'
+        over_list = self.chance(.5)
+        if over_list:
+            given = 'any'
+        type = ('fun', (given,), False, result)
+        value = [f, ['car', l]] if over_list else [f, x]
+        fixed = f if self.chance(.85) else ['lambda', ['y'], [f, 'y']]      # or a new one each time
+        accumulates = self.chance(.5)
+        acc = 'acc'
+        env = {x: given} if not over_list else {}
+        if accumulates:
+            new = self.pick([['cons', value, acc], ['begin', value, acc], ['if', value, acc, x if not over_list else ['car', l]], ['cut', ['list', acc, value]]])
+            again = [name, fixed] + ([['cdr', l]] if over_list else [['-', n, '1'], x]) + [new]
+            if self.chance(.2):                 # but not always a tail call
+                again = ['begin', again, acc]
+            done, returns = acc, 'any'
+        else:
+            again = [name, fixed] + ([['cdr', l]] if over_list else [['-', n, '1'], x])
+            again = self.pick([['cons', value, again], ['begin', ['note!', value], again], ['if', value, again, "'()"],
+                               ['let', [['v', value]], ['cons', 'v', again]], ['let', [['r', again]], ['cons', value, 'r']]])
+            done, returns = ["quote", []], 'lst'
+        if self.chance(.1):
+            again = ['begin', ['if', self.test(env, 2), ['set!', f, ['compose', f, ['lambda', ['z'], 'z']]]], again]
+        params = [f] + ([l] if over_list else [n, x]) + ([acc] if accumulates else [])
+        self.globals[name] = ('fun', (type,) + (('lst',) if over_list else ('small-count', given)) + (('any',) if accumulates else ()), False, returns)
+        return ['define', [name] + params, ['if', ['pair?', l] if over_list else ['<', '0', n], again, done]]
+
+    def read_early(self):
+        """Globals that procedures read before the definitions have run, and after. Each read
+        must test for that, whatever other procedures or other paths have read before."""
+        self.counter += 1
+        n = self.counter
+        late = [f'late{n}.{k}@' for k in range(self.pick([1, 1, 2, 3]))]
+        types = [self.pick(['int', 'flo', 'num', 'any', 'lst', 'vec']) for _ in late]
+        reads = lambda: self.pick(late)
+        def use():
+            v = reads()
+            return self.pick([v, v, ['+', v, '1'], ['list', v, reads()], ['if', ['pair?', v], ['car', v], v], ['eq?', v, "'a"],
+                              ['if', 'x', v, "'no"], ['if', 'x', "'no", ['list', v, v]], ['begin', v, "'read"],
+                              ['if', ['if', 'x', v, '#f'], reads(), v], ['let', [['y', v]], ['if', 'x', 'y', '0']],
+                              ['map', ['lambda', ['y'], ['if', 'y', v, 'y']], ['list', 'x', '#t']], [['lambda', [], v]],
+                              ['let', 'loop', [['i', '0'], ['s', '0']], ['if', ['<', 'i', '3'], ['loop', ['+', 'i', '1'], ['+', 's', v]], 's']],
+                              ['vector-length', v]])
+        out, readers, results = [], [], []
+        def procedures(count):
+            for _ in range(count):
+                name = f'reader{n}.{len(readers)}@'
+                body = [use()] if self.chance(.6) or not readers else [self.pick([
+                    ['list', [self.pick(readers), 'x'], use()], ['begin', ['attempt', ['lambda', [], [self.pick(readers), 'x']]], use()]])]
+                out.append(['define', [name, 'x']] + body)
+                readers.append(name)
+        def calls():
+            name = f'early{n}.{len(results)}@'
+            chosen = [self.pick(readers) for _ in range(self.rng.randint(1, 4))]
+            out.append(['define', name, ['list'] + [['attempt', ['lambda', [], [f, self.pick(['#t', '#f'])]]] for f in chosen]])
+            results.append(name)
+        procedures(self.rng.randint(2, 4))
+        calls()
+        for name, t in zip(late, types):
+            out.append(['define', name, self.simple(t, {})])
+            if self.chance(.3):
+                procedures(1)
+            if self.chance(.6):
+                calls()
+        calls()
+        if self.chance(.2):                     # then the compiler does not know its value
+            out.append(['define', [f'change{n}@'], ['set!', reads(), '0']])
+        for name, t in zip(late + results, types + ['lst'] * len(results)):
+            self.globals[name] = t
+        return out
+
     def any_case(self):
         out = []
         for _ in range(self.rng.randint(0, 3)):                     # variables
@@ -712,6 +964,8 @@ class Generator:
             self.globals[name] = t
             if self.chance(.7):
                 self.assignable.add(name)
+        if self.chance(.2):
+            out += self.read_early()
         for _ in range(self.rng.randint(0, 3)):                     # procedures, some recursive
             self.counter += 1
             name, t, size = f'f{self.counter}@', self.fun_type(), self.rng.randint(1, 25)
@@ -727,6 +981,8 @@ class Generator:
                 body = self.body(t[3], inner, size)
             out.append(['define', self.header(name, formals)] + body)
             self.globals[name] = t
+            if self.chance(.35):
+                out.append(self.higher_order())
         # Several values, and in the end the variables: what goes wrong should show.
         values = [self.expr(self.binding_type(), {}, self.pick([5, 15, 30, 50])) for _ in range(self.rng.randint(1, 3))]
         variables = [v for v, t in self.globals.items() if not is_fun(t)]

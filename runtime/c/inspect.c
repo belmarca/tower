@@ -39,27 +39,31 @@ SEGMENT(rt_closure_parts)
 ** (%stack-frame k i): the frame at word i of the continuation object k, as
 ** #(info names next value ...), where next is the place of the next frame; or #f
 ** at the end. For an underflow frame, `names` is #t, and the values are the
-** continuation and the place where the stack goes on. Frames of the runtime
-** have #f as info, except where a primitive failed: that is the procedure.
+** continuation and the place where the stack goes on. A segment that was
+** interrupted at its start, or in a loop, and is to start again, appears with its
+** variables like the others (see rt_retry). Other frames of the runtime have #f
+** as info, except where a primitive failed: that is the procedure.
 */
 SEGMENT(rt_stack_frame)
 {
     word *image = STACK_IMAGE(a1);
     size_t i = UNFIX(a2), end = IMAGE_WORDS(a1), next = i + 1;
     if (i >= end) RETURN(FALSE);
-    word code = image[i];
+    word code = image[i], *values = image + i + 1;
+    if (code == CODE(rt_restart)) code = CODE((segment)(uintptr_t)image[i + 1]), values = image + i + 4;
     const struct code_info *c = find_code(code);
-    if (c) for (word l = c->saved; IS_PAIR(l); l = CDR(l)) next++;
+    if (values != image + i + 1) next = i + 4 + UNFIX(image[i + 2]);
+    else if (c) for (word l = c->saved; IS_PAIR(l); l = CDR(l)) next++;
     else while (next < end && TAG_OF(image[next]) != TAG_CODE) next++;
-    size_t n = next - i - 1 + 3;
-    POLL_MORE(rt_stack_frame, 2, n + 1);
+    size_t skipped = values - (image + i), n = next - i - skipped + 3;
+    POLL_MORE(rt_stack_frame, 2, n + 1);                    /* only then we keep what we have computed */
     word frame = TAG_PTR(hp, TAG_OBJECT);
     hp += n + 1;
     HEADER_OF(frame) = HEADER(KIND_VECTOR, n);
     VECTOR_REF(frame, 0) = c ? c->info : code == CODE(rt_after_trap) ? image[i + 1] : FALSE;
     VECTOR_REF(frame, 1) = c ? c->saved : code == CODE(rt_underflow) ? TRUE : NIL;
     VECTOR_REF(frame, 2) = FIX(next);
-    for (size_t j = 3; j < n; j++) VECTOR_REF(frame, j) = image[i + j - 2];
+    for (size_t j = 3; j < n; j++) VECTOR_REF(frame, j) = values[j - 3];
     RETURN(frame);
 }
 

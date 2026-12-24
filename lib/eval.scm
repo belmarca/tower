@@ -175,6 +175,7 @@
 
 (define (%gen-primitive op args)
   (cond ((table-ref %primitives op #f) => (lambda (generator) (apply generator args)))
+        ((eq? op '%negate) (let ((x (cadr args))) (lambda (e) (- (x e)))))
         ((eq? op 'vector) (lambda (e) (%list->vector (%values args e))))
         ((eq? op '%record) (lambda (e) (apply %record (%values args e))))
         (else (error "eval-core: unknown primitive:" op))))

@@ -1852,8 +1852,16 @@ static word run(word f, word args)
             if (inverse) goto bad_arity;
             goto do_return;
         }
-        /* (- 0.) is -0., and so is (- -0. 0.), but not (- 0 0.) */
-        if (n == 1 && inverse && unit == FIX(0) && IS_FLONUM(fp[0])) unit = flonum_encode(-0.0);
+        if (n == 1 && inverse && unit == FIX(0)) {           /* (- x) is not (- 0 x) if x is 0. */
+            a = fp[0];
+            *sp++ = FIX(1);                                  /* all consumed: if %trap returns, */
+            pc += 1;                                         /* go on with FOLD_NEXT, which returns */
+            if (a == FIX(FIX_MIN)) TRAP_AS(constants[K_OVERFLOW], a, FALSE);
+            if (IS_FIXNUM(a)) acc = -a;
+            else if (IS_FLONUM(a)) RETURN_FLONUM(-flonum_value(a));
+            else TRAP_AS(constants[K_PRIMITIVES + OP_SUB - FIRST_PRIMITIVE], a, FALSE);
+            goto do_return;
+        }
         *sp++ = FIX(2);
         *sp++ = n == 1 && inverse ? unit : fp[0];
         acc = n > 1 ? fp[1] : inverse ? fp[0] : unit;

@@ -217,6 +217,8 @@
   (case op
     ((%vector-ref) (constant-c 'vector-ref))
     ((%byte-ref) (constant-c 'byte-ref))
+    ((%vector-set!) (constant-c 'vector-set!))
+    ((%byte-set!) (constant-c 'byte-set!))
     ((symbol-value)
      (string-append "IS_SYMBOL(" (atom-c (car args)) ") ? " (constant-c 'unbound) " : " (constant-c op)))
     (else (constant-c op))))
@@ -226,14 +228,20 @@
       (emit "    if (UNLIKELY(!(" (fill check args) "))) "
             (trap-c (blame-c op args) (atom-c (car args)) (if (pair? (cdr args)) (atom-c (cadr args)) "FALSE")) ";\n")))
 
-(define arithmetic-ops '((+ . "ADD") (- . "SUB") (* . "MUL") (/ . "DIV")))
-(define fixnum-ops '((%fx+ + . "FIX_ADD_OVERFLOWS") (%fx- - . "FIX_SUB_OVERFLOWS") (%fx* * . "FIX_MUL_OVERFLOWS")))
+(define arithmetic-ops '((+ . "ADD") (- . "SUB") (* . "MUL") (%negate . "MUL") (/ . "DIV")))
+(define fixnum-ops '((%fx+ + . "FIX_ADD_OVERFLOWS") (%fx- - . "FIX_SUB_OVERFLOWS") (%fx* * . "FIX_MUL_OVERFLOWS")
+                     (%fxnegate %negate . "FIX_MUL_OVERFLOWS")))
 (define comparison-ops '((= . "==") (< . "<") (> . ">") (<= . "<=") (>= . ">=")))
 
+;; kind: the name of a failed arithmetic operation, in C, or #f: that of op.
+(define (failed-arithmetic-c kind op a b)
+  (if (eq? op '%negate)                  ; the program only knows (- b)
+      (trap-c (or kind (constant-c '-)) (atom-c b) "FALSE")
+      (trap-c (or kind (constant-c op)) (atom-c a) (atom-c b))))
 (define (arithmetic-trap op a b)
-  (string-append "TRAP(" this-info ", BLAME(" (constant-c op) ", "
-                 (constant-c (if (eq? op '/) op 'overflow)) ", " (atom-c a) ", " (atom-c b) "), "
-                 (atom-c a) ", " (atom-c b) ")"))
+  (failed-arithmetic-c (string-append "BLAME(" (constant-c (if (eq? op '%negate) '- op)) ", "
+                                      (constant-c (if (eq? op '/) op 'overflow)) ", " (atom-c a) ", " (atom-c b) ")")
+                       op a b))
 
 ;; An operand of arithmetic on doubles, as a C expression. If its type is not
 ;; known, emit a conversion first.
@@ -242,7 +250,7 @@
         (else
          (let ((d (string-append "d" (number->string (next-temporary)))))
            (emit "    double " d "; TO_DOUBLE(" d ", " (atom-c other) ", "
-                 (trap-c (constant-c op) (atom-c a) (atom-c b)) ");\n")
+                 (failed-arithmetic-c #f op a b) ");\n")
            d))))
 (define (double-operation-c s operator)
   (let* ((a (cadr s)) (b (caddr s)) (p (operand-double-c (car s) a b a)))
@@ -283,7 +291,7 @@
        ((assq op arithmetic-ops) =>
         (lambda (e)
           (if (any double-atom? args)
-              (result 'd (double-operation-c s (symbol->string op)))
+              (result 'd (double-operation-c s (if (eq? op '%negate) "*" (symbol->string op))))
               (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))) (double? (and x (flonum-var? x))))
                 (emit (if double? "    double " "    word ") r "; " (cdr e) (if double? "_DOUBLE(" "(") r ", "
                       (atom-c (car args)) ", " (atom-c (cadr args)) ", "
@@ -293,7 +301,7 @@
         (lambda (e)
           (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))))
             (emit "    word " r "; FIX_OP(" r ", " (atom-c (car args)) ", " (atom-c (cadr args)) ", " (cddr e) ", "
-                  (trap-c (constant-c 'overflow) (atom-c (car args)) (atom-c (cadr args))) ");\n"))))
+                  (failed-arithmetic-c (constant-c 'overflow) (cadr e) (car args) (cadr args)) ");\n"))))
        ((assq op comparison-ops) (result 't (emit-comparison s)))
        (else
         (case op
@@ -357,6 +365,8 @@
 (define inline-labels '())               ; ((label . used?) ...): C labels in the current function
 
 (define debug-entries '())               ; rows of code_table: (name info saved)
+(define (add-debug-entry! name vars)
+  (set! debug-entries (cons (list name this-info (word-c (image-constant! c-image (map var-name vars)))) debug-entries)))
 
 (define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
 
@@ -500,7 +510,10 @@
            (emit "}\n")))
         (generate-segments!))))
 
+;; If the test fails, the variables are saved in a frame (rt_retry in control.c):
+;; name them, for debuggers.
 (define (emit-entry-poll name vars)
+  (add-debug-entry! name vars)
   (if (= extra-space 0)
       (emit "    POLL(" name ", " (length vars) ");\n")
       (emit "    POLL_MORE(" name ", " (length vars) ", " extra-space ");\n")))
@@ -628,7 +641,7 @@
     (if (not known)
         (begin
           (set! return-points (cons (cons t back) return-points))
-          (set! debug-entries (cons (list back this-info (word-c (image-constant! c-image (map var-name live)))) debug-entries))
+          (add-debug-entry! back live)
           (request-segment! back 'return (cons (cadr t) live) (list-ref t 4))))
     (let ((values (map atom-c live)))    ; flonums may be boxed: before moving sp
       (emit "    FRAME(" (length live) ", " back ");")

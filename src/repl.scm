@@ -19,10 +19,14 @@
   ,ir name            what the compiler makes of a procedure defined here:
   ,c name             its intermediate representation, and its C code
   ,return expression  make the call to `error' return this value
+  ,go                 after an interruption (control-C): go on
   ,q                  leave this level (or end of file: control-D)
 ")
 
-(define (repl) 
+(define (repl files)                     ; loads the files first
+  (set! source-file "typed")
+  (set! interactive? #t)                 ; see host.scm
+  (for-each load-file files)
   (write-string "Type ,help for help.\n")
   (repl-level 0 '() #f)
   (newline))
@@ -53,6 +57,7 @@
       ((c) (show-c (argument)))
       ((return) (let ((v (value (argument))))
                   (if resume (resume v) (print "there is nothing to return to"))))
+      ((go) (if resume (resume (void)) (print "nothing was interrupted")))
       (else (print "unknown command, try ,help"))))
   (define (step x)
     (match x
@@ -67,7 +72,9 @@
             (lambda (leave)
               (with-handler (lambda (c) (error-level c (+ level 1) leave))
                 (lambda ()
+                  (%on-interrupt (lambda () #f))         ; while we read
                   (let ((x (read-with-lines stdin)))
+                    (interruptible! (+ level 1) leave)
                     (cond ((eof-object? x) #f)
                           ((equal? x ',q) #f)
                           (else (step x))))))))))
@@ -80,18 +87,36 @@
   (print "error: " (condition->string c))
   (if (and (condition? c) (eq? (condition-kind c) 'read))
       (begin (read-line stdin) (leave #t)))
-  (let ((frames (program-frames (call/cc error-frames))))
+  (let ((frames (program-frames (call/cc error-frames) (and (condition? c) (eq? (condition-kind c) 'interrupt)))))
     (show-frames frames stdout)
     (call/cc (lambda (return)
       (repl-level level frames return)
       (leave #t)))))
 
-;; Of all the frames, those of the program: up to the first of ours. (The very
-;; first is `error-level' itself.)
-(define (program-frames l)
+;; From now on, control-C starts an error level.
+(define (interruptible! level leave)
+  (%on-interrupt (lambda ()
+                   (error-level (make-condition 'interrupt "interrupted; ,go to go on" '()) level leave)
+                   (interruptible! level leave))))
+
+;; Of all the frames, those of the program: up to the first of ours. The very first
+;; is `error-level' itself; if this is an interruption, the next is its handler.
+(define (program-frames l interruption?)
   (define (mine? f) (%frame-from? f '("src/repl.scm")))
-  (let loop ((l (if (and (pair? l) (mine? (car l))) (cdr l) l)))
-    (if (or (null? l) (mine? (car l))) '() (cons (car l) (loop (cdr l))))))
+  (define (theirs l) (if (or (null? l) (mine? (car l))) '() (cons (car l) (theirs (cdr l)))))
+  (define (skip l) (if (and (pair? l) (mine? (car l))) (cdr l) l))
+  (theirs (if interruption? (skip (skip l)) (skip l))))
+
+;; Like run, a procedure that runs a program; but an error that the program does not
+;; handle starts the REPL right there.
+(define (debugger run)
+  (lambda (path arguments)
+    (set! interactive? #t)
+    (set! %uncaught (lambda (c)
+                      (set! source-file "typed")
+                      (error-level c 1 (lambda (x) (exit 70)))))
+    (interruptible! 1 (lambda (x) (exit 70)))
+    (run path arguments)))
 
 (define (show v) (if (not (void? v)) (begin (write-limited v stdout 20 200) (newline))))
 

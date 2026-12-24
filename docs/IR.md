@@ -83,10 +83,13 @@ Those of LANGUAGE.md level A, with exactly the listed number of arguments
 (arithmetic is always binary; `vector` and `%record` take any number), plus the
 variants below. `src/prims.scm` is the authoritative table.
 
+`(- x)` is `(%negate '-1 x)`: a multiplication, as `(- 0 x)` is wrong if x is `0.`, but
+its errors are those of `(- x)`.
+
 **Type-specialized** (operand types proven; the only remaining check is the one noted):
 
     %car %cdr %set-car! %set-cdr!
-    %fx+ %fx- %fx*                (overflow)
+    %fx+ %fx- %fx* %fxnegate      (overflow)
     %fx= %fx< %fx> %fx<= %fx>=    test
     %fxand %fxor %fxxor %wrap+ %wrap- %wrap*
     %shift-left %shift-right      (the count is a constant from 0 to 60)

@@ -35,8 +35,8 @@
     program))
 
 ;; compile-file: path -> IR; report: writes the message of a condition to stderr;
-;; start-repl: gets the files to load first; run-program: gets a path and arguments
-(define (main compile-file report start-repl run-program arguments)
+;; start-repl: gets the files to load first; run and debug: get a path and arguments
+(define (main compile-file report start-repl run debug arguments)
   (let loop ((l arguments) (input #f) (output #f) (ir? #f))
     (cond ((null? l)
            (if (not input) (usage))
@@ -50,7 +50,8 @@
           ((and (string=? (car l) "--library") (pair? (cdr l)))
            (set! library-directory (cadr l)) (loop (cddr l) input output ir?))
           ((string=? (car l) "--repl") (start-repl (cdr l)))
-          ((and (string=? (car l) "--run") (pair? (cdr l))) (run-program (cadr l) (cddr l)))
+          ((and (string=? (car l) "--run") (pair? (cdr l))) (run (cadr l) (cddr l)))
+          ((and (string=? (car l) "--debug") (pair? (cdr l))) (debug (cadr l) (cddr l)))
           ((string=? (car l) "--ir") (loop (cdr l) input output #t))
           ((string=? (car l) "--source") (set! include-source? #t) (loop (cdr l) input output ir?))
           (else (loop (cdr l) (car l) output ir?)))))

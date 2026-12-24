@@ -202,7 +202,7 @@
     t))
 
 (define arithmetic-variants
-  '((+ %fx+ %fl+) (- %fx- %fl-) (* %fx* %fl*) (/ #f %fl/)
+  '((+ %fx+ %fl+) (- %fx- %fl-) (* %fx* %fl*) (%negate %fxnegate %fl*) (/ #f %fl/)
     (= %fx= %fl=) (< %fx< %fl<) (> %fx> %fl>) (<= %fx<= %fl<=) (>= %fx>= %fl>=)))
 
 (define type-tests
@@ -378,7 +378,7 @@
          (fresh! v)
          (let ((rest (walk (cadddr t))))
            (cond ((> (var-refs v) 0)
-                  (if (and (= (var-sets v) 0) (pair? s) (memq (car s) '(+ - * /))) (set-var-info! v #t))
+                  (if (and (= (var-sets v) 0) (pair? s) (memq (car s) '(+ - * %negate /))) (set-var-info! v #t))
                   (list 'let v (used s) rest))
                  ((droppable-op? s) rest)
                  (else (list 'let #f (used s) rest))))))
