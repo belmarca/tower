@@ -87,6 +87,18 @@ try 65 'made.scm:3: bad syntax' tower run made.scm
 echo '(define-record-type point (make-point x) point? (x point-x))' >r7rs.scm
 try 65 "r7rs.scm:1: \`define-record-type' is for R7RS programs" tower run r7rs.scm
 
+# ---- Variables that are assigned and captured are shown with their values
+program cells.scm <<'END'
+(define (counter n) (lambda () (set! n (+ n 1)) n))
+(define c (counter 5))
+(c)
+(describe c)
+(define (f total l) (for-each (lambda (x) (set! total (+ total x))) l) total)
+(f 40 '(1 1 x))
+END
+try 70 ' n = 6'      tower run cells.scm
+try 70 ' total = 42' tower run cells.scm
+
 # ---- The macros of the library, also where the library is not read again
 program macros.scm <<'END'
 (define c (new-channel 1))

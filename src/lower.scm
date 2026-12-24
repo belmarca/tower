@@ -239,10 +239,16 @@
   (set-label-uses! label (+ (label-uses label) 1))
   (cons 'goto (cons label args)))
 
+;; Our own variables look like those of the program in the IR and in C. In backtraces
+;; they appear as _: nobody shall take our t for the t of the program.
+(define temporary-t (make-symbol "t"))
+(define temporary-v (make-symbol "v"))
+(define (name-for-people v) (if (memq (var-name v) (list temporary-t temporary-v)) '_ (var-name v)))
+
 ;; Give s a name unless it is an atom, then continue with (f atom).
 (define (named s f)
   (if (atom? s) (f s)
-      (let ((t (new-var 't))) (list 'let t s (f t)))))
+      (let ((t (new-var temporary-t))) (list 'let t s (f t)))))
 
 (define (effect s k) (list 'do s (deliver void-atom k)))
 
@@ -250,7 +256,7 @@
 (define (share k f)
   (case (car k)
     ((bind)
-     (let* ((j (new-label 'join)) (v (new-var 'v)) (rest ((cadr k) v)))
+     (let* ((j (new-label 'join)) (v (new-var temporary-v)) (rest ((cadr k) v)))
        (list 'join j (list v) rest (f (list 'goto j)))))
     ((test)
      (if (pair? (cdddr k)) (f k)
@@ -447,7 +453,7 @@
 (define (call f atoms k)
   (case (car k)
     ((return) (list 'tail f atoms))
-    (else (let ((v (new-var 'v))) (list 'call v f atoms (deliver v k))))))
+    (else (let ((v (new-var temporary-v))) (list 'call v f atoms (deliver v k))))))
 
 ;; A known callee with a rest parameter receives it as a ready-made list.
 (define (with-rest-list atoms params rest? f)

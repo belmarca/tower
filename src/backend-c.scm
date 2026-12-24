@@ -223,7 +223,7 @@
     ((symbol-value)
      (string-append "IS_SYMBOL(" (atom-c (car args)) ") ? " (constant-c 'unbound) " : " (constant-c op)))
     ((quotient)
-     (string-append "QUOTIENT_OVERFLOWS(" (atom-c (car args)) ", " (atom-c (cadr args)) ") ? " (constant-c 'overflow) " : " (constant-c op)))
+     (division-blame-c op (car args) (cadr args)))
     (else (constant-c op))))
 
 (define (emit-check op check args)
@@ -242,9 +242,12 @@
       (trap-c (or kind (constant-c '-)) (atom-c b) "FALSE")
       (trap-c (or kind (constant-c op)) (atom-c a) (atom-c b))))
 (define (arithmetic-trap op a b)
-  (failed-arithmetic-c (string-append "BLAME(" (constant-c (if (eq? op '%negate) '- op)) ", "
-                                      (constant-c (if (eq? op '/) op 'overflow)) ", " (atom-c a) ", " (atom-c b) ")")
+  (failed-arithmetic-c (if (eq? op '/) (division-blame-c op a b)
+                           (string-append "BLAME(" (constant-c (if (eq? op '%negate) '- op)) ", " (constant-c 'overflow)
+                                          ", " (atom-c a) ", " (atom-c b) ")"))
                        op a b))
+(define (division-blame-c op a b)
+  (string-append "QUOTIENT_OVERFLOWS(" (atom-c a) ", " (atom-c b) ") ? " (constant-c 'overflow) " : " (constant-c op)))
 
 ;; An operand of arithmetic on doubles, as a C expression. If its type is not
 ;; known, emit a conversion first.
@@ -369,7 +372,7 @@
 
 (define debug-entries '())               ; rows of code_table: (name info saved)
 (define (add-debug-entry! name vars)
-  (set! debug-entries (cons (list name this-info (word-c (image-constant! c-image (map var-name vars)))) debug-entries)))
+  (set! debug-entries (cons (list name this-info (word-c (image-constant! c-image (map name-for-people vars)))) debug-entries)))
 
 (define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
 

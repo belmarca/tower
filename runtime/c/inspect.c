@@ -25,6 +25,12 @@ static const struct code_info *find_code(word code)
     return found[i].info;
 }
 
+/* The value of a captured variable. If it is assigned, it is in a cell: people do not want to see that. */
+static word value_of(word w)
+{
+    return IS_CELL(w) ? CELL_VALUE(w) : w;
+}
+
 /*
 ** (%closure-parts f): #(info variable ...), the values of the variables that the
 ** procedure f has captured. info is #(name parameters captured position source),
@@ -40,7 +46,7 @@ SEGMENT(rt_closure_parts)
     const struct code_info *c = find_code(CLOSURE_CODE(a1));
     HEADER_OF(parts) = HEADER(KIND_VECTOR, n);
     VECTOR_REF(parts, 0) = c ? c->info : CLOSURE_CODE(a1) == CODE(rt_continue) ? intern("continuation", 12, &vm) : FALSE;
-    for (size_t i = 1; i < n; i++) VECTOR_REF(parts, i) = CLOSURE_VAR(a1, i - 1);
+    for (size_t i = 1; i < n; i++) VECTOR_REF(parts, i) = value_of(CLOSURE_VAR(a1, i - 1));
     RETURN(parts);
 }
 
@@ -72,7 +78,7 @@ SEGMENT(rt_stack_frame)
     VECTOR_REF(frame, 0) = c ? c->info : code == CODE(rt_after_trap) ? image[i + 1] : FALSE;
     VECTOR_REF(frame, 1) = c ? c->saved : code == CODE(rt_underflow) ? TRUE : NIL;
     VECTOR_REF(frame, 2) = FIX(next);
-    for (size_t j = 3; j < n; j++) VECTOR_REF(frame, j) = values[j - 3];
+    for (size_t j = 3; j < n; j++) VECTOR_REF(frame, j) = value_of(values[j - 3]);
     RETURN(frame);
 }
 
