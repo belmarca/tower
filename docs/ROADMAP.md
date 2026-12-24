@@ -170,6 +170,11 @@ Nothing waits for these; each says what is the case until you decide.
     compile modules once more for itself instead (some 15 lines, a second object for each module). Is the note enough?
 15. **Time of `make check`.** The checks of thread schedules and of replay take 105 s of CPU together. Keep them there, or fewer cases, with the rest
     in `make explore` (74 minutes, on demand)? Now: they stay.
+16. **Characters above ASCII in core strings.** Strings are bytes, so `(string-ref s i)` in "é" is a half of it, and `(write-char (string-ref s i))` writes
+    wrong text without an error (R7RS programs are right). Proposal: bytes from 128 become characters of their own kind, as in Emacs, which
+    are written as that one byte: copying is right then, and searching for ASCII stays fast; `(char->integer (string-ref s i))` on
+    binary data would have to be `byte-ref`. Or leave it as it is, documented? Other ways cost more: an error for such bytes,
+    counting code points (slow), no `string-ref` at all.
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.
