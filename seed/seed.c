@@ -114,11 +114,17 @@ static void *checked(void *p)
 static word *stack, *stack_end;
 static word *stack_top;                       /* first free word */
 
+static void backtrace(void);
+
 static void grow_stack(size_t need)
 {
     size_t top = stack_top - stack, size = 2 * (stack_end - stack);
     while (size < top + need + STACK_SLACK) size = size ? 2 * size : 1024;
-    if (size > STACK_LIMIT) die("stack overflow (infinite recursion?)");
+    if (size > STACK_LIMIT) {
+        fputs("error: stack overflow (infinite recursion?)", stderr);
+        backtrace();
+        exit(EXIT_ERROR);
+    }
     stack = checked(realloc(stack, size * sizeof(word)));
     stack_end = stack + size;
     stack_top = stack + top;
@@ -1542,6 +1548,21 @@ static word compile(word x, word name, int define)
 /* 7. Virtual machine                                                       */
 /* ======================================================================== */
 
+/* The names of the procedures that were running, innermost first. */
+static void backtrace(void)
+{
+    /* Return addresses are the only stack words with tag `code`. The procedure
+    ** that was running is two words above. */
+    int shown = 0;
+    for (word *p = stack_top - 3; p >= stack && shown <= 20; p--)
+        if (HAS_TAG(*p, TAG_CODE)) {
+            fputs("\n  in ", stderr);
+            if (++shown > 20) fputs("...", stderr); else print(p[2], 0);
+        }
+    fprintf(stderr, "\n  %s the top-level form at %s:%d\n",
+            fn != FALSE ? "expanding macros in" : "in", FILE_NAME, in.form_line);
+}
+
 /* A primitive failed, and the program has not defined %trap (or not well). */
 static _Noreturn void fatal(word op, word a, word b)
 {
@@ -1554,17 +1575,7 @@ static _Noreturn void fatal(word op, word a, word b)
     print(op, 0); fputc(' ', stderr);
     print(a, 0);  fputc(' ', stderr);
     print(b, 0);  fputc(')', stderr);
-
-    /* Return addresses are the only stack words with tag `code`. The procedure
-    ** that was running is two words above. */
-    int shown = 0;
-    for (word *p = stack_top - 3; p >= stack && shown <= 20; p--)
-        if (HAS_TAG(*p, TAG_CODE)) {
-            fputs("\n  in ", stderr);
-            if (++shown > 20) fputs("...", stderr); else print(p[2], 0);
-        }
-    fprintf(stderr, "\n  %s the top-level form at %s:%d\n",
-            fn != FALSE ? "expanding macros in" : "in", FILE_NAME, in.form_line);
+    backtrace();
     exit(EXIT_ERROR);
 }
 
