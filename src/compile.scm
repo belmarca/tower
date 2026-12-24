@@ -153,6 +153,12 @@
   (define (warn-at use . l)
     (write-string (string-append (place (vector-ref use 2) (vector-ref use 3) (vector-ref use 4)) ": warning: "
                                  (string-append* l) "\n") stderr))
+  (define (check-definition i)           ; is it the second one of this name?
+    (let ((where (match (caddr i) (('lambda _ _ _ _ (position . _)) position) (_ #f))) (before (table-ref values (cadr i) #f)))
+      (if before
+          (write-string (string-append (if where (string-append where ": ") "") "warning: " (symbol->string (cadr i)) " is defined twice"
+                                       (if (string? before) (string-append ", before at " before) "") "\n") stderr))
+      (table-set! values (cadr i) (or where #t))))
   (define (check use)
     (let* ((written (vector-ref use 0)) (nargs (vector-ref use 1)) (name (resolve written)) (text (symbol->string written)))
       (define (wrong! . l)
@@ -168,6 +174,9 @@
                               (if (= n 1) " argument" " arguments") ", here it gets " (number->string nargs)))))
                (_ #f)))
             ((not (or (built-in? name) (of-a-module? text))) (wrong! "unbound variable: " text)))))
+  (when (> (table-count library-values) 0)
+    (for-each check-definition (filter (lambda (i) (eq? (car i) 'define)) items))
+    (table-clear! values))
   (for-each (lambda (n) (table-set! own n n) (table-set! own (full-name n) n)) (defined-names items))
   (note-values! values items)
   (for-each (lambda (u) (note-values! values (unit-items u))) (used-units))
