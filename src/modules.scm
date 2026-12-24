@@ -57,8 +57,6 @@
 (define (remember-library-names!) (set! library-names (cons (table-copy macro-table) (table-copy user-globals))))
 
 (define (full-name name) (if this-unit (symbol-append this-unit "#" name) name))
-(define (short-name name)                ; the other way round, for a name of this module
-  (let ((s (symbol->string name))) (string->symbol (substring s (+ 1 (string-length (symbol->string this-unit))) (string-length s)))))
 
 ;; Macros can be called by their full names, too.
 (set! note-macro!
