@@ -86,6 +86,17 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [~] Exact integers without limit in the core language (branch numbers)
 - [~] High-level assembly embedded in the language (`define-asm` with macros)
 
+## 7. What a newcomer missed
+
+From writing a tutorial and a real program (examples/site) with nothing but the documentation. Thirteen kinds of
+problems were fixed on the way; these remain, the most annoying first.
+- [~] The edit-run cycle: 16 s after a comment in a module of 300 lines changed, nearly all of it gcc (branch `fast-cycle`)
+- [~] Files and the system: directories, times, environment, other programs (lib/files.scm; branch `example`)
+- [~] A file that is not closed loses its data; `string-replace`, `let-values`, files as strings (branch `example`)
+- [~] Messages name the primitive, not the procedure called; long backtraces; details of the REPL (branch `messages`)
+- [ ] `(write-char (string-ref s i))` breaks text beyond ASCII, as strings are bytes: a decision about the language
+- [ ] Regular expressions, `format`; optional and keyword arguments; records as keys of tables
+
 ## Questions for you
 
 Nothing waits for these; each says what is the case until you decide.
