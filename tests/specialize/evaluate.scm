@@ -43,7 +43,7 @@
                 (cons '%blame! void) (cons '%note-caller! void)))
 
 (define (evaluate-program path)
-  (let* ((library (expand-library)) (program (expand-file path #f))
+  (let* ((library (expand-core-library)) (program (expand-file path #f))
          (both (filter (lambda (n) (memq n (defined-names program))) (defined-names library)))
          (library (separate-names library program)))
     (for-each (lambda (n) (set-symbol-value! (symbol-append 'lib: n) (symbol-value n))) both)
