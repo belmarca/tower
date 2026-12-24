@@ -143,6 +143,9 @@ Nothing waits for these; each says what is the case until you decide.
    machine nbody went from 7.9 to 3.0 times C with this word as the only difference in the program (`bench/nbody-flonum.scm`), and
    from 6234 to 2344 instructions for a step. One word more for each such record. nbody as it is written gains nothing, as nothing is
    inferred. It is not merged before you decide. Is such an optional word welcome in the language?
+12. **Memory of threaded programs on many cores.** Small heaps are collected less often now, which made binary-trees a quarter faster (0.42
+    to 0.31 s) and 200000 waiting threads too (10.9 to 7.8 s). The price: with 16 busy cores `threads` takes 268 MB instead of 189, and the waiting
+    threads 504 instead of 363. `USUAL_BLOCKS` in heap.c sets this. Acceptable, or should memory count more?
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.
