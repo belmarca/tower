@@ -94,7 +94,8 @@ void heap_init(void)
     most_blocks = (megabytes << 20) / BLOCK_BYTES;
     if (most_blocks > HEAP_BLOCKS) most_blocks = HEAP_BLOCKS;
     if (most_blocks < 16 * MINIMUM_BLOCKS) most_blocks = 16 * MINIMUM_BLOCKS;
-    spare = most_blocks / 32 > 4 ? most_blocks / 32 : 4;
+    size_t least = ((size_t)4 << 20) / BLOCK_BYTES;         /* the report of an error takes that much */
+    spare = most_blocks / 32 > least ? most_blocks / 32 : least;
     enough = may_survive();
 }
 
@@ -282,7 +283,10 @@ static void scan(struct worker *w, word *p, word *end)
     while (p < end) {
         word v = *p;
         if (IS_HEADER(v) && HEADER_KIND(v) >= KIND_RAW) p += OBJECT_WORDS(v);
-        else *p++ = forward(w, v);
+        else {
+            if (IN_HEAP(v)) *p = forward(w, v);             /* with any tag: most words are no such pointers */
+            p++;
+        }
     }
 }
 

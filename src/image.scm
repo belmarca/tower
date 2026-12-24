@@ -5,13 +5,19 @@
 ;;   (raw high low)        64 bits, as two 32-bit halves
 ;;   (pointer index tag)   the address of word `index` of the image, plus tag
 ;;   (code label)          the code address of a procedure
+;;
+;; A second image can hold the pairs and vectors that nobody will ever change, so that the
+;; garbage collector need not look at them. What they contain of symbols, strings, and numbers
+;; is in the first one, `main'. A pointer to one of its words is (constant-pointer index tag).
 
-(define-record image words size symbols strings closures statics)
+(define-record image words size symbols strings closures statics main)
 
 (define (new-image statics)
   (let ((t (make-table)))
     (for-each (lambda (s) (table-set! t (car s) (cdr s))) statics)
-    (make-image (make-vector 1024 #f) 0 (make-table) (make-table) (make-table) t)))
+    (make-image (make-vector 1024 #f) 0 (make-table) (make-table) (make-table) t #f)))
+(define (new-constant-image main) (let ((img (new-image '()))) (set-image-main! img main) img))
+(define (image-pointer img index tag) (list (if (image-main img) 'constant-pointer 'pointer) index tag))
 
 ;; Reserve n words; returns the index of the first.
 (define (image-allocate! img n)
@@ -39,6 +45,10 @@
 
 ;; The word representing any constant, adding what it points to to the image.
 (define (image-constant! img d)
+  (cond ((pair? d) (image-list! img d))
+        ((vector? d) (image-vector! img 2 (vector->list d)))
+        (else (image-atom! (or (image-main img) img) d))))
+(define (image-atom! img d)
   (cond ((fixnum? d) (fixnum-word d))
         ((eq? d #f) false-word)
         ((eq? d #t) true-word)
@@ -50,8 +60,6 @@
         ((flonum? d) (flonum-word img d))
         ((symbol? d) (image-symbol! img d))
         ((string? d) (image-string! img d))
-        ((pair? d) (image-list! img d))
-        ((vector? d) (image-vector! img 2 (vector->list d)))
         ((or (bignum? d) (ratio? d)) (image-number! img d))
         (else (error "cannot put this in static data" d))))
 
@@ -60,7 +68,7 @@
     (image-put! img start (header-word kind (length words)))
     (let loop ((i (+ start 1)) (l words))
       (if (pair? l) (begin (image-put! img i (car l)) (loop (+ i 1) (cdr l)))))
-    (list 'pointer start 2)))
+    (image-pointer img start 2)))
 
 (define (image-vector! img kind elements)
   (image-object! img kind (map (lambda (e) (image-constant! img e)) elements)))
@@ -71,10 +79,10 @@
       (image-put! img at (image-constant! img (car d)))
       (if (pair? (cdr d))
           (let ((next (image-allocate! img 2)))
-            (image-put! img (+ at 1) (list 'pointer next 1))
+            (image-put! img (+ at 1) (image-pointer img next 1))
             (loop next (cdr d)))
           (image-put! img (+ at 1) (image-constant! img (cdr d)))))
-    (list 'pointer first 1)))
+    (image-pointer img first 1)))
 
 (define (image-string! img s)
   (or (table-ref (image-strings img) s #f)

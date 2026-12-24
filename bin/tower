@@ -42,9 +42,10 @@ check_built() { [ -x "$compiler" ] || fail "$compiler does not exist yet: run ma
 # For -s, from the compiler: where are the library, with exact numbers or plain, and the
 # runtime? For each set of options they are compiled when first needed.
 if [ "$1" = --archive ]; then
-    options=$(echo "$CC $optimize $CFLAGS" | cksum | cut -d' ' -f1)
-    place=$root/build
-    [ -w "$place" ] || [ -z "$TOWER_CACHE" ] || { mkdir -p "$TOWER_CACHE"; place=$(cd "$TOWER_CACHE" && pwd); }
+    place=$root/build version=
+    [ -w "$place" ] || [ -z "$TOWER_CACHE" ] || {       # where other installations may have put theirs
+        mkdir -p "$TOWER_CACHE"; place=$(cd "$TOWER_CACHE" && pwd); version=$(cat "$root/build/version"); }
+    options=$(echo "$CC $optimize $CFLAGS$version" | cksum | cut -d' ' -f1)
     case $2 in exact) with=-exact ;; *) with= ;; esac
     library=$place/$(basename "$compiler")$with-library-$options.a
     if [ ! "$library" -nt "$compiler" ] || [ ! "$library" -nt "$root/build/runtime.a" ]; then
