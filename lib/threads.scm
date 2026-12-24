@@ -43,10 +43,12 @@
 ;; Run (thunk) in a new thread. It inherits parameters and current ports, but
 ;; not error handlers: those belong to the stack of the parent. An error that nobody
 ;; handles ends the thread.
-(define (spawn thunk . name)
+(define (spawn thunk . name) (%spawn thunk name %report-thread-error))
+;; on-error: called with the thread and the error, on top of the stack that failed.
+(define (%spawn thunk name on-error)
   (let* ((parent (current-thread))      ; from now on there are threads
          (t (make-thread #f #f '() #f #f (if (pair? name) (car name) #f) 'closed))
-         (handler (lambda (c) (%report-thread-error t c) (%end-thread t #f c)))
+         (handler (lambda (c) (on-error t c) (%end-thread t #f c)))
          (dynamic (cons (cons 'handlers (list handler)) (%dynamic))))
     (if (pair? name) (begin (%register! parent) (%register! t)))
     (set-thread-resume! t (lambda ()
@@ -84,14 +86,16 @@
 
 ;; Wait until t has ended. Returns its value, or raises what ended it.
 (define (thread-join t)
+  (%wait-for-end t)
+  (if (thread-ok? t) (thread-result t) (raise (thread-result t))))
+(define (%wait-for-end t)
   (define (wait me)                     ; returns if there is no need to
     (let ((waiting (thread-waiting t)))
       (cond ((eq? waiting #t) #f)
             ((%record-cas! t %thread:waiting waiting (cons me waiting)) (%schedule))
             (else (wait me)))))
   (current-thread)
-  (if (not (eq? (thread-waiting t) #t)) (%suspend wait))
-  (if (thread-ok? t) (thread-result t) (raise (thread-result t))))
+  (if (not (eq? (thread-waiting t) #t)) (%suspend wait)))
 
 (define (thread-yield) (if (%thread) (%yield) #f))
 
