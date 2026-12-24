@@ -135,12 +135,12 @@
 
 ;; A place: a field of an object. Of a thread, there are also `poked', `running' and `asleep'.
 (define-record %place object field changes last-change readers) ; the latter two are numbers of steps
-(define %places '())
+(define %shared-places '())
 (define (%place object field)
   (or (%find-place object field)
-      (let ((p (make-%place object field 0 #f '()))) (set! %places (cons p %places)) p)))
+      (let ((p (make-%place object field 0 #f '()))) (set! %shared-places (cons p %shared-places)) p)))
 (define (%find-place object field)
-  (let loop ((l %places))
+  (let loop ((l %shared-places))
     (cond ((null? l) #f)
           ((and (eq? (%place-object (car l)) object) (eq? (%place-field (car l)) field)) (car l))
           (else (loop (cdr l))))))
@@ -433,7 +433,7 @@
               (set! %contexts '())
               (set! %context-count 0)
               (set! %step-count 0)
-              (set! %places '())
+              (set! %shared-places '())
               (set! %seen '())
               (set! %interruptions? #f)
               (set! %time 1000000000)
