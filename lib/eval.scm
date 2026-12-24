@@ -25,7 +25,8 @@
 (define-record scope names)
 
 (define (eval-core x)
-  (set! %evaluator (cons %evaluated-procedure %evaluated-frame))
+  (%add-disguise! %evaluated-procedure)
+  (set! %disguised-frame %evaluated-frame)
   ((%gen x '() #f) '()))
 
 ;; Convert expression x, in the scope of the variables `vars'. tail?: is it in tail

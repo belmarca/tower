@@ -14,6 +14,9 @@
   ,s name             source of a procedure
   ,m expression       expand the macro call at its head, once
   ,time expression    how long does it take?
+  ,trace name ...     show the calls of these procedures, and the results; without
+                      a name: which ones are traced?
+  ,untrace name ...   stop that; without a name: for all
   ,load \"file\"        evaluate a file
   ,compile            turn all procedures defined so far into machine code
   ,ir name            what the compiler makes of a procedure defined here:
@@ -40,6 +43,7 @@
         (print "there are " (length frames) " frames")))
   (define (value x) (evaluate x (if selected (frame-variables selected) '())))
   (define (argument) (read-with-lines stdin))
+  (define (arguments) (read-from-string (read-line stdin)))    ; the rest of the line
   (define (command name)
     (case name
       ((help h) (write-string repl-help))
@@ -51,6 +55,8 @@
       ((time) (let* ((x (argument)) (start (%clock)) (v (value x)) (ns (- (%clock) start)))
                 (show v)
                 (print "(" (quotient ns 1000) " microseconds)")))
+      ((trace) (let ((names (map our-name (arguments)))) (note-direct-calls names) (print "traced: " (apply trace names))))
+      ((untrace) (print "traced: " (apply untrace (map our-name (arguments)))))
       ((load) (load-file (argument)))
       ((compile) (compile-definitions-here!))
       ((ir) (show-ir (argument)))
@@ -90,7 +96,8 @@
   (let ((frames (program-frames (call/cc error-frames) (and (condition? c) (eq? (condition-kind c) 'interrupt)))))
     (show-frames frames stdout)
     (call/cc (lambda (return)
-      (repl-level level frames (if (can-return? c) return #f))
+      (%with-binding 'tracing #f          ; what is evaluated here is not part of the program
+        (lambda () (repl-level level frames (if (can-return? c) return #f))))
       (leave #t)))))
 
 ;; Is there something that waits for a value? Not in a primitive that has failed.
@@ -116,15 +123,25 @@
   (theirs (if interruption? (skip (skip l)) (skip l))))
 
 ;; Like run, a procedure that runs a program; but an error that the program does not
-;; handle starts the REPL right there.
+;; handle starts the REPL right there. Before the path may come options:
+;;
+;;     -t name     trace this procedure from the start
 (define (debugger run)
-  (lambda (path arguments)
+  (define (start path arguments)
     (set! interactive? #t)
+    (set! open-calls? #t)
     (set! %uncaught (lambda (c)
                       (set! source-file "typed")
                       (error-level c 1 (lambda (x) (exit 70)))))
     (interruptible! 1 (lambda (x) (exit 70)))
-    (run path arguments)))
+    (run path arguments))
+  (define (at-start! f) (let ((before on-start)) (set! on-start (lambda () (before) (f)))))
+  (define (options path arguments)
+    (cond ((and (string=? path "-t") (pair? arguments) (pair? (cdr arguments)))
+           (at-start! (lambda () (trace (our-name (string->symbol (car arguments))))))
+           (options (cadr arguments) (cddr arguments)))
+          (else (start path arguments))))
+  options)
 
 (define (show v) (if (not (void? v)) (begin (write-limited v stdout 20 200) (newline))))
 
@@ -144,21 +161,23 @@
     (if (or (null? variables) (and (pair? x) (memq (car x) '(begin define define-macro include))))
         (evaluate-items (expand-top x #f load-items))
         (let* ((distinct (remove-shadowed variables)) (vars (map (lambda (v) (new-var (car v))) distinct))
-               (body (expand x (map (lambda (v var) (cons (car v) var)) distinct vars))))
+               (body (expand-ours x (map (lambda (v var) (cons (car v) var)) distinct vars))))
           (load-host-code!)
           (eval-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) body))))))
+(define (expand-ours x env) (car (rename-ours (list (expand x env)))))
 (define (remove-shadowed l)
   (cond ((null? l) '()) (else (cons (car l) (remove-shadowed (filter (lambda (v) (not (eq? (car v) (caar l)))) (cdr l)))))))
 
 (define (evaluate-items l)               ; the value of the last one
   (load-host-code!)
-  (fold-left (lambda (value item) (evaluate-item item)) (void) l))
+  (fold-left (lambda (value item) (evaluate-item item)) (void) (rename-ours l)))
 
 (define (evaluate-item item)
   (match item
     (('define name e)
      (remember-definition! name e)
      (set-symbol-value! name (eval-core e))
+     (%renew-all-advice!)
      (void))
     (_ (eval-core item))))
 
@@ -182,9 +201,18 @@
   (if (null? definitions) (print "there is nothing to compile")
       (let ((l (reverse definitions)) (start (%clock)))
         (load-native (compile-definitions (definitions-to-compile)))
+        (%renew-all-advice!)
         (set! definitions (map (lambda (d) (list (car d) (cadr d) #t)) definitions))
         (print "compiled " (length l) (if (= (length l) 1) " procedure" " procedures")
                " in " (quotient (- (%clock) start) 1000000) " ms"))))
+
+;; Advice (lib/advice.scm) does not reach the calls that compiled procedures make to each other.
+(define (note-direct-calls names)
+  (for-each (lambda (name)
+              (let ((d (assq name definitions)))
+                (if (and d (caddr d))
+                    (print "note: " name " is compiled; calls from procedures compiled with it are not seen"))))
+            names))
 
 ;; Host code (see host.scm) is always compiled. To the evaluator, a call of a host
 ;; function is an operation it does not know, %host:f, or a call of a procedure of

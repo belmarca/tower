@@ -36,7 +36,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Interrupt a running program (control-C), look at the variables of the loop it is in, go on
 - [x] A sampling profiler, `tower profile prog.scm`, with the same mechanism
 - [ ] The debugger for R7RS programs; the profiler by line, and as a flame graph
-- [ ] Trace and advise procedures; breakpoints
+- [x] Trace and advise procedures (`,trace name`, `advise`)
+- [ ] Breakpoints
 - [x] Native compilation inside the REPL (`,compile`): shared objects loaded into the running system
 - [ ] ... done automatically, in the background, for procedures that are used a lot
 - [x] `tower run prog.scm`: compile only the program, load it next to the compiled library (0.1 s for a small one)

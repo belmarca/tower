@@ -13,14 +13,21 @@
 ;;; ---------------------------------------------------------------- Procedures
 
 (define (%description f)                ; or #f
-  (let* ((parts (%closure-parts f)) (evaluated (and %evaluator ((car %evaluator) parts))))
-    (cond (evaluated (car evaluated))
+  (let* ((parts (%closure-parts f)) (disguised (%disguised parts)))
+    (cond (disguised (car disguised))
           ((vector? (vector-ref parts 0)) (vector-ref parts 0))
           (else #f))))
 
-;; Procedures and frames made by `eval-core' look like the evaluator's own. It sets
-;; this when it is used, to a pair of procedures that know better: see eval.scm.
-(define %evaluator #f)
+;; Procedures made by `eval-core' or `advise' look like parts of the evaluator, or of
+;; advice.scm. When these are used they add a procedure here, which gets the result of
+;; %closure-parts, and returns (description . captured variables), or #f if it is none of its own.
+(define %disguises '())
+(define (%add-disguise! f) (if (not (memq f %disguises)) (set! %disguises (cons f %disguises))))
+(define (%disguised parts)
+  (let loop ((l %disguises)) (if (null? l) #f (or ((car l) parts) (loop (cdr l))))))
+
+;; The same for frames; #f, or see %evaluated-frame in eval.scm.
+(define %disguised-frame #f)
 
 (define (%part f i) (let ((d (%description f))) (if d (vector-ref d i) #f)))
 
@@ -38,8 +45,8 @@
 
 ;; The variables f has captured, with their values: ((name . value) ...)
 (define (procedure-captured f)
-  (let* ((parts (%closure-parts f)) (info (vector-ref parts 0)) (evaluated (and %evaluator ((car %evaluator) parts))))
-    (cond (evaluated (cdr evaluated))
+  (let* ((parts (%closure-parts f)) (info (vector-ref parts 0)) (disguised (%disguised parts)))
+    (cond (disguised (cdr disguised))
           ((vector? info) (map cons (vector-ref info 2) (cdr (vector->list parts))))
           (else '()))))
 
@@ -57,8 +64,8 @@
     (if (eq? (vector-ref parts 0) 'continuation) (%frames-of (vector-ref parts 1)) '())))
 
 (define (%frames-of k)                  ; k: the object with the stack
-  (define (frames k i call)             ; call: what the evaluator said about the frame before, if it was his
-    (let* ((f (%stack-frame k i)) (info (and f (vector-ref f 0))) (seen (and info %evaluator ((cdr %evaluator) f call))))
+  (define (frames k i call)             ; call: what %disguised-frame said about the frame before
+    (let* ((f (%stack-frame k i)) (info (and f (vector-ref f 0))) (seen (and info %disguised-frame (%disguised-frame f call))))
       (cond ((not f) '())
             ((eq? (vector-ref f 1) #t) (frames (vector-ref f 3) (vector-ref f 4) call))
             ((pair? seen) (cons (cdr seen) (frames k (vector-ref f 2) (car seen))))
@@ -105,7 +112,7 @@
 (define (error-frames k)
   (let loop ((l (continuation-frames k)))
     (cond ((or (null? l) (%frame-from? (car l) '("src/run.scm"))) '())
-          ((%frame-from? (car l) '("lib/errors.scm" "lib/dynamic.scm" "lib/debug.scm" "lib/interrupt.scm")) (loop (cdr l)))
+          ((%frame-from? (car l) '("lib/errors.scm" "lib/dynamic.scm" "lib/debug.scm" "lib/interrupt.scm" "lib/advice.scm")) (loop (cdr l)))
           (else (cons (car l) (loop (cdr l)))))))
 
 (define (%frame-from? f files)

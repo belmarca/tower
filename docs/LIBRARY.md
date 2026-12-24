@@ -246,6 +246,38 @@ a value that was on its way to `t` is lost.
     (continuation-frames k)    list of frames, for a k made by call/cc
     (frame-name f)  (frame-position f)  (frame-variables f)
 
+    (trace f ...)              show calls and results from now on; returns the names of all traced procedures
+    (untrace f ...)            stop it; for all without arguments
+    (advise f g)               calls (f x ...) become (g next x ...), where next is what f was; g can look at
+                               arguments and result, change them, call next or not
+    (unadvise f)               undo that. There can be several, the last one gets the call first
+
+    > (define (fact n) (if (= n 0) 1 (* n (fact (- n 1)))))
+    > (trace 'fact)
+    > (fact 2)
+    (fact 2)
+    | (fact 1)
+    | | (fact 0)
+    | | = 1
+    | = 1
+    = 2
+    > (advise 'fact (lambda (fact n) (if (< n 0) (error "negative:" n) (fact n))))
+
+`f` is the name of a global procedure, or its value. Each thread has an indentation of its own, and
+if it is not the main thread, its name or a number in front. A traced procedure does not make
+proper tail calls, since its result has yet to be shown; one with advice does, if `g` does.
+
+Advice reaches the calls that go through the global variable. **Not seen are calls between compiled procedures that
+were compiled together**: these go there directly, are inlined, or have become a loop. That means:
+
+| where | which calls are seen |
+|---|---|
+| evaluated code: typed in the REPL, `,load` | all, also of library procedures |
+| after `,compile` | those from evaluated code; and of library procedures, if not inlined |
+| `tower debug prog.scm` | all calls of the program's procedures (but not of those made by `define-record`); of library procedures, if not inlined |
+| `tower run`, executables | only library procedures, not inlined ones; in executables, nothing |
+| within the library | never |
+
 A frame shows the variables that are still needed after the call returns: the
 others are gone, in compiled code. All this information is in tables that running
 programs never touch, so it costs nothing until it is asked for.

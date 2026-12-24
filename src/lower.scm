@@ -428,7 +428,7 @@
                            (call (list 'known (fn-label f)) atoms k)
                            (named (variable-value op)
                              (lambda (self) (call (list 'known (fn-label f) self) atoms k))))))))))
-          ((and g (global-procedure? g))
+          ((and g (known-global? g))
            (let ((params (caddr (global-value g))) (rest? (list-ref (global-value g) 3)))
              (if (argument-count-ok? args params rest?)
                  (lower-atoms args
@@ -460,7 +460,7 @@
 
 (define (global-value-op name)
   (let ((g (global-info name)))
-    (cond ((or (global-procedure? g) (runtime-procedure? name)) (list 'proc name))
+    (cond ((or (known-global? g) (runtime-procedure? name)) (list 'proc name))
           ((table-ref bound-globals name #f) (list '%global name))
           (else (list 'global name)))))
 

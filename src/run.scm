@@ -40,7 +40,12 @@
   (let* ((program (expand-file path #f))
          (ours (filter (lambda (n) (and (symbol-bound? n) (not (string-prefix? "%" (symbol->string n)))))
                        (defined-names program))))
-    (compile-definitions (rename-globals program (cons 'command-line ours) "run:"))))
+    (set! renamed-names (cons 'command-line ours))
+    (compile-definitions (rename-ours program))))
+
+(define renamed-names '())               ; of the program that is running
+(define (rename-ours items) (rename-globals items renamed-names "run:"))
+(define (our-name name) (if (memq name renamed-names) (string->symbol (string-append "run:" (symbol->string name))) name))
 
 (define (on-start) #f)                  ; called when the program is compiled and loaded
 

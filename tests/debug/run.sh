@@ -35,6 +35,11 @@ check repl
 # The variables of interpreted procedures, wherever the error is; tail calls stay proper
 timeout 60 build/tower-compiler --repl < tests/debug/evaluated.in > "$tmp/evaluated" 2>&1
 check evaluated
+# Traces and advice; also of native code, in the debugger
+timeout 60 build/tower-compiler --repl < tests/debug/trace.in 2>&1 | sed 's/ in [0-9]* ms$//' > "$tmp/trace"
+check trace
+timeout 60 bin/tower debug -t mean -t sum tests/debug/debug.scm < tests/debug/trace-native.in > "$tmp/trace-native" 2>&1
+check trace-native
 # Deadlocks, threads that are interrupted, errors one cannot return to
 timeout 20 build/tower-compiler --repl < tests/debug/waiting.in > "$tmp/waiting" 2>&1; echo "status $?" >> "$tmp/waiting"
 check waiting
