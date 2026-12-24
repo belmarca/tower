@@ -45,6 +45,12 @@
 (define (convert-and-add x) (+ (flonum->fixnum x) x))
 (check 'convert-and-add (map convert-and-add '(1.5 3.)) '(2.5 6.))
 
+;; Shown to be a flonum on both ways to a join (the IR checker did not know)
+(define (both-ways m test)
+  (let ((v (if (test 1) (flfloor m) (flsqrt m))))
+    (let loop ((x m) (i 0)) (if (< i 3) (loop (* x v) (+ i 1)) x))))
+(check 'both-ways (list (both-ways 2.25 pair?) (both-ways 2.25 fixnum?)) '(7.59375 18.))
+
 ;; (- x) is neither (- 0 x) nor, in its errors, (* -1 x)
 (define (failure thunk) (try thunk (lambda (c) (cons (condition-kind c) (condition-irritants c)))))
 (define (hidden x) (vector-ref (vector x) 0))

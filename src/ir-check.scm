@@ -131,8 +131,14 @@
        (define (shown c scope)
          (if (and (pair? c) (eq? (car c) 'flonum?)) (cons (list 'flonum (cadr c)) scope) scope))
 
+       ;; By label: the (flonum x) that hold at every goto seen so far.
+       (define shown-at (make-table))
+       (define (flonums-known scope) (filter (lambda (e) (and (pair? e) (eq? (car e) 'flonum))) scope))
+
        (define (jump t scope)             ; labels are in the scope as (label params)
-         (let ((l (assq (cadr t) (filter pair? scope))))
+         (let ((l (assq (cadr t) (filter pair? scope))) (known (flonums-known scope)))
+           (table-set! shown-at (label-id (cadr t))
+             (filter (lambda (f) (member f known)) (table-ref shown-at (label-id (cadr t)) known)))
            (cond ((not l) (complain "goto a label out of scope:" t))
                  (else (count= (cddr t) (length (cadr l)) t)
                        (if (= (length (cddr t)) (length (cadr l))) (for-each (lambda (x a) (holds x a scope)) (cadr l) (cddr t)))))
@@ -148,8 +154,8 @@
            (('return a) (atom a scope))
            (('if c a b) (condition c scope) (walk a (shown c scope)) (walk b scope))
            (('join j params after body)
-            (walk after (bind-all params scope))
-            (walk body (cons (list j params) scope)))
+            (walk body (cons (list j params) scope))
+            (walk after (append (table-ref shown-at (label-id j) '()) (bind-all params scope))))
            (('loop l params inits body)
             (atoms inits scope)
             (count= inits (length params) (list 'loop l params))
