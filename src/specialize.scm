@@ -588,14 +588,14 @@
   (define (find-or-make v last?)
     (walk-start!)
     (walk! v (kont-ctx k))
-    (walk-changes! k)
-    (let* ((tokens walk-tokens) (hash walk-hash) (vars walk-variables)
-           (old (find-version (kont-versions k) hash tokens '())))
+    (let* ((ours (objects-of k)) (_ (walk-changes! k))
+           (tokens walk-tokens) (hash walk-hash) (vars walk-variables)
+           (old (find-version (kont-versions k) hash tokens ours)))
       (cond (old (cons 'goto (cons old vars)))
             ((and (not last?) (>= (length (kont-versions k)) spec-join-limit))
              (find-or-make (generalize v k) #t))
             (else
-             (let ((new (new-version 'join k tokens hash '() vars #f (list v) (kont-ctx k) #f #f)))
+             (let ((new (new-version 'join k tokens hash ours vars #f (list v) (kont-ctx k) #f #f)))
                (set-kont-versions! k (cons new (kont-versions k)))
                (set-version-body! new
                  (spec-block (lambda ()
@@ -603,6 +603,10 @@
                                ((kont-fn k) (car (own-variables! new (list (renewed v)) k))))))
                (cons 'goto (cons new vars)))))))
   (find-or-make v #f))
+
+;; Which of the objects just walked may k know by name? Another object that looks the same
+;; needs another version: k would take the one for the other.
+(define (objects-of k) (map obj-id (filter (lambda (o) (< (obj-id o) (kont-id k))) walk-objects)))
 
 ;; Inside of version v, its parameters can have other values than the variables that were
 ;; passed for them the first time. But k may mean just those: then the parameter must be another
@@ -621,19 +625,22 @@
                             (set! done (cons (cons x f) done))
                             (set-clo-env! f (map (lambda (y) (cons y (replace (value-of y (clo-env x))))) (code-frees (clo-code x))))
                             f))))
-                  ((obj? x)
-                   (if (not (or (never-changed? x) (assq x done)))
-                       (begin
-                         (set! done (cons (cons x x) done))
-                         (let* ((c (contents x)) (d (if (var? c) (replace c) (map replace c))))
-                           (if (not (if (var? c) (eq? c d) (every (lambda (x) x) (map eq? c d))))
-                               (set-contents! x d)))))
-                   x)
+                  ;; An object that exists at run time is what its variable says: x itself stays
+                  ;; as it is, for k may know it by name, and get another one here.
+                  ((and (obj? x) (var? (contents x)) (not (eq? (obj-kind x) 'variable))) (replace (contents x)))
+                  ((obj? x) (replace-contents! x) x)
                   (else x)))
+          (define (replace-contents! x)
+            (if (not (or (never-changed? x) (assq x done)))
+                (begin
+                  (set! done (cons (cons x x) done))
+                  (let* ((c (contents x)) (d (if (var? c) (replace c) (map replace c))))
+                    (if (not (if (var? c) (eq? c d) (every (lambda (x) x) (map eq? c d))))
+                        (set-contents! x d))))))
           (set-version-params! v (map (lambda (x p) (if p (cdr p) x)) (version-params v) new))
           (let ((values (map replace values)))
             ;; Objects that have changed are parameters as well, even if no value contains them.
-            (for-each replace (changed-objects k))
+            (for-each replace-contents! (changed-objects k))
             values)))))
 
 ;; Too many different numbers and symbols arrive here: do not look at them.
@@ -1135,7 +1142,7 @@
        (else
         ;; A version that goes on with k itself. k may know some of the objects by name.
         (walk-call! ctx)
-        (let* ((ours (map obj-id (filter (lambda (o) (< (obj-id o) (kont-id k))) walk-objects)))
+        (let* ((ours (objects-of k))
                (extra (cons ours (begin (walk-changes! k) (list walk-hash walk-tokens))))
                (vars walk-variables)
                (old (find (lambda (v) (and (eq? (version-kont v) k) (equal-extra? (version-extra v) extra))) same)))

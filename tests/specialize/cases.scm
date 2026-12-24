@@ -96,6 +96,34 @@
           (vector-set! v 0 (+ (vector-ref v 0) r)) (set! times (+ times 1))
           (if (< times 4) (k times) (list times (vector-ref v 0))))))
 
+;; ---- Which object is it? What follows the `if' is compiled once if both values look the same;
+;; but then u is not always w.
+
+(define three-or-false (list 3 #f))
+(define published '())
+(define (publish! x) (set! published x))                         ; from here on, x exists at run time
+(define-macro (many . l) `(list ,@l (list ,@l ,@l ,@l) ,@l ,@l ,@l))       ; too much to be copied
+(define-macro (same-for-both e) `(for-each (lambda (p) (same ,e)) three-or-false))
+(define secret (list (lambda (x) x)))
+(set! secret (list (lambda (x) x)))
+(define (opaque x) ((car secret) x))
+(define (first-of w u) (if (null? w) '() (many (car w) (car u) (eq? w u))))
+(define-record place x y z)
+(same-for-both (let* ((u (cons (opaque p) 1)) (w (if p u (cons (opaque 2) 1)))) (many (car w) (car u) (eq? w u))))
+(same-for-both (let* ((u (cons (opaque p) 1)) (w (if p u (cons (opaque 2) 1)))) (set-car! w 6) (many (car w) (car u))))
+(same-for-both (let* ((u (cons (opaque p) 1)) (w (if p u (cons (opaque 2) 1)))) (set-car! u 6) (many (car w) (car u))))
+(same-for-both (let ((u (list p 5))) (publish! u) (let ((w (if p u (opaque (list 7 8))))) (many (car w) (car u) (eq? w u)))))
+(same-for-both (let ((u (list p 5))) (publish! u) (let ((w (if p u (opaque (list 7 8))))) (set-car! u 6) (many (car w) (car u)))))
+(same-for-both (let ((u (list p 5))) (publish! u) (let ((w (if p u (cadr u)))) (many (car u) w))))
+(same-for-both (let ((u (list p 5))) (publish! u) (let ((w (if p (list u) (list (opaque (list 7 8)))))) (many (caar w) (car u)))))
+(same-for-both (let ((u (list p 5))) (publish! u) (let ((w (if p (lambda () u) (let ((z (opaque (list 7 8)))) (lambda () z))))) (many (car (w)) (car u)))))
+(same-for-both (let ((u (make-place p 5 6))) (publish! u) (let ((w (if (null? u) u (place-z u)))) (many (place-x u) w))))
+(same-for-both (let* ((u (cons (opaque p) 1)) (w (if p u (begin (publish! u) (cons (opaque 2) 1))))) (many (car w) (car u) (eq? w u))))
+(same-for-both (let* ((u (cons (opaque p) 1)) (v (cons (opaque 2) 1)) (a (first-of u u)) (b (first-of v u))) (list a b (car u))))
+(same-for-both (let* ((u (list p 5)) (v (opaque (list 7 8)))) (publish! u) (let* ((a (first-of (if p u v) u)) (b (first-of (if p v u) u))) (list a b (car u)))))
+(same-for-both (let ((u (cons (opaque p) 1))) (let loop ((i (opaque 3)) (w u)) (if (= i 0) (many (car w) (car u) (eq? w u)) (loop (- i 1) (if p u (cons i 1)))))))
+(same-for-both (let ((u (list (opaque p) 1))) (publish! u) (let loop ((i (opaque 3)) (w u)) (if (= i 0) (many (car w) (car u) (eq? w u)) (loop (- i 1) (if p u (list i 1)))))))
+
 ;; ---- Numbers and constants
 
 (same (let deep ((n 3) (x -0.)) (if (= n 0) x (+ (* (deep (- n 1) x) .5) x))))

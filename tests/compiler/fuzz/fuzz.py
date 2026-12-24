@@ -206,7 +206,7 @@ class Fuzzer:
         best = case(number, self.options)
         for step in range(60):
             candidates = sorted(smaller(best), key=size)
-            if mode in FILE_MODES:              # an unbound variable would be called by another name
+            if mode in FILE_MODES + ('residual',):    # an unbound variable would be called by another name
                 candidates = [c for c in candidates if set().union(*map(names, c)) <= set(map(defined, c))]
             seen, unique = set(), []
             for c in candidates:
