@@ -320,11 +320,11 @@
   (define (index? t)                     ; is a parameter used as one? Then it is no flonum.
     (let* ((s (case (car t) ((let) (caddr t)) ((do if) (cadr t)) (else #f))) (e (and (pair? s) (table-ref checked-operations (car s) #f))))
       (and e (not (every-pair? (lambda (a wanted) (not (and (eq? wanted 'fix) (memq a params)))) (cdr s) (car e))))))
-  (and (pair? params) (<= (tail-size after) split-budget)
+  (and (> split-budget 0) (pair? params) (<= (tail-size after) split-budget)
        (some-part? (lambda (t) (and (eq? (car t) 'call) (arithmetic-call (caddr t)))) body)
        (not (some-part? index? after))))
 
-;; Programs with integers only should not pay for this. (That arithmetic tests for flonums tells nothing: it always does.)
+;; Programs with integers only should not pay for this, and those without exact numbers not even for finding out. (That arithmetic tests for flonums tells nothing: it always does.)
 (define (mentions-flonums? t)
   (cond ((not (pair? t)) #f)
         ((eq? (car t) 'quote) (flonum? (cadr t)))
@@ -504,7 +504,7 @@
      (for-each forget! params)
      (let ((body (clean body)))
        (set! trail '())
-       (set! split-budget (if (mentions-flonums? body) split-limit 0))
+       (set! split-budget (if (and exact-names (mentions-flonums? body)) split-limit 0))
        (for-each (lambda (p) (define-type! p 'any)) params)
        (let ((body (specialize-types body)))
          (undo-to! '())                   ; that a global is bound holds on these paths only
