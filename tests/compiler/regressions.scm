@@ -45,6 +45,24 @@
 (define (convert-and-add x) (+ (flonum->fixnum x) x))
 (check 'convert-and-add (map convert-and-add '(1.5 3.)) '(2.5 6.))
 
+;; Globals read before their definition has run, whatever they are
+(define (early-constant x) late-constant)
+(define (early-dropped x) (begin late-list 'read))
+(define (early-value x) late-list)
+(define (early-alias x) late-alias)
+(define (early-call x) (late-procedure x))
+(define (early-mention x) (vector-length (vector late-procedure)))
+(define (all-of-them) (map (lambda (f) (try (lambda () (f 1)) (lambda (c) (cons (condition-kind c) (condition-irritants c)))))
+                           (list early-constant early-dropped early-value early-alias early-call early-mention)))
+(define too-early (all-of-them))
+(define late-constant 5)
+(define late-list (list 1))
+(define late-alias late-constant)
+(define (late-procedure x) (if (> x 100) (late-procedure (- x 1)) (* 3 x)))
+(check 'too-early too-early
+       '((unbound late-constant) (unbound late-list) (unbound late-list) (unbound late-alias) (unbound late-procedure) (unbound late-procedure)))
+(check 'in-time (all-of-them) '(5 read (1) 5 3 1))
+
 ;; Shown to be a flonum on both ways to a join (the IR checker did not know)
 (define (both-ways m test)
   (let ((v (if (test 1) (flfloor m) (flsqrt m))))
