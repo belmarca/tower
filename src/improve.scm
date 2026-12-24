@@ -64,12 +64,24 @@
 ;; Types: any, num (fix or flo), fix flo pair null string vector symbol char
 ;; bool closure record. During this pass (var-type v) is what is known about v
 ;; at the current point; `trail` lets us undo it when leaving a branch.
+;;
+;; A global that never changes is represented by a variable of its own: its type
+;; is `bound` once its value has been read. The same variable also serves as the
+;; type of the records whose descriptor is the value of this global.
+
+(define global-variables (make-table))
+(define (global-variable name)
+  (or (table-ref global-variables name #f)
+      (let ((v (new-var name)))
+        (table-set! global-variables name v)
+        v)))
+(define (record-type? type) (or (eq? type 'record) (var? type)))
 
 (define trail '())
 (define (learn! a type)
   (if (record? a)
       (let ((old (var-type a)))
-        (if (not (or (eq? old type) (and (eq? type 'num) (memq old '(fix flo))) (eq? type 'any)))
+        (if (not (and old (type-fits? old type)))
             (begin (set! trail (cons (cons a old) trail))
                    (set-var-type! a type))))))
 (define (undo-to! mark)
@@ -90,10 +102,12 @@
 (define (type-join a b)
   (cond ((eq? a b) a) ((not a) b) ((not b) a)
         ((and (memq a '(fix flo num)) (memq b '(fix flo num))) 'num)
+        ((and (record-type? a) (record-type? b)) 'record)
         (else 'any)))
 
 (define (type-fits? type wanted)
-  (or (eq? wanted 'any) (eq? type wanted) (and (eq? wanted 'num) (memq type '(fix flo)))))
+  (or (eq? wanted 'any) (eq? type wanted) (and (eq? wanted 'num) (memq type '(fix flo)))
+      (and (eq? wanted 'record) (var? type))))
 
 ;; Operations that check their operands: the types they need, and the variant
 ;; that does not check.
@@ -143,16 +157,27 @@
                    (for-each learn! args wanted)
                    (result! (primitive-result (primitive op))
                             (if (and proven? (cadr e)) (cons (cadr e) args) s)))))
+              ((eq? op '%record?)
+               (let ((wanted (descriptor (caddr s))) (type (type-of (cadr s))))
+                 (result! 'bool (if (and wanted (eq? type wanted)) ''#t s))))
+              ((eq? op '%record) (result! (or (descriptor (cadr s)) 'record) s))
+              ((and (eq? op 'global) (global-fixed? (global-info (cadr s))))
+               (let ((known? (eq? (type-of (global-variable (cadr s))) 'bound)))
+                 (learn! (global-variable (cadr s)) 'bound)
+                 (result! 'any (if known? (list '%global (cadr s)) s))))
               ((memq op '(closure self)) (result! 'closure s))
               ((primitive op) => (lambda (p) (result! (primitive-result p) s)))
               (else (result! 'any s))))))
+
+;; If atom a is the value of a global that never changes, the variable standing for that global.
+(define (descriptor a) (and (record? a) (var-value a)))
 
 (define (every-pair? p a b) (or (null? a) (and (p (car a) (car b)) (every-pair? p (cdr a) (cdr b)))))
 
 ;; Does something of this type satisfy the test? yes, no, or #f: unknown.
 (define (decided? type tested)
   (cond ((eq? type 'any) #f)
-        ((eq? type tested) 'yes)
+        ((or (eq? type tested) (and (eq? tested 'record) (var? type))) 'yes)
         ((and (eq? type 'num) (memq tested '(fix flo))) #f)
         (else 'no)))
 
@@ -173,12 +198,14 @@
 
 ;; Variables defined with type flo are marked in var-info for the back ends.
 (define (define-type! v type)
-  (if v (begin (set-var-type! v type) (set-var-info! v (eq? type 'flo)))))
+  (if v (begin (set-var-type! v type) (set-var-info! v (eq? type 'flo)) (set-var-value! v #f))))
 
 (define (specialize t)
   (case (car t)
     ((let) (let ((s (specialize-op (caddr t))))
              (define-type! (cadr t) result-type)
+             (if (and (pair? s) (memq (car s) '(global %global)) (global-fixed? (global-info (cadr s))))
+                 (set-var-value! (cadr t) (global-variable (cadr s))))
              (list 'let (cadr t) s (specialize (cadddr t)))))
     ((do) (let ((s (specialize-op (cadr t)))) (list 'do s (specialize (caddr t)))))
     ((call) (define-type! (cadr t) 'any)
@@ -191,7 +218,7 @@
                 (if (pair? s)
                     (let ((test (assq (car s) type-tests)))
                       (cond (test (learn! (cadr s) (cdr test)))
-                            ((eq? (car s) '%record?) (learn! (cadr s) 'record)))))
+                            ((eq? (car s) '%record?) (learn! (cadr s) (or (descriptor (caddr s)) 'record))))))
                 (let ((a (specialize (caddr t))))
                   (undo-to! mark)
                   (let ((b (specialize (cadddr t))))
@@ -224,13 +251,29 @@
                   (try found))))))))
     (else t)))
 
+;; Is this atom held as a double? Arithmetic with one of them is done on doubles.
+(define (double-atom? a)
+  (if (record? a) (var-info a) (flonum? (cadr a))))
+(define (arithmetic? op) (and (assq op arithmetic-variants) #t))
+(define flonum-ops (map caddr arithmetic-variants))
+(define (flonum-op? op) (memq op flonum-ops))
+
 ;; ---- 3. Sweep ---------------------------------------------------------------------------------
 
 ;; From the end backwards, so that when we reach a binding we have seen all its uses.
+;; var-sets counts those that need the value as a word. When a number is only
+;; ever used as a double, it can be one from the start.
 (define (sweep t)
-  (define (use! a) (if (record? a) (set-var-refs! a (+ (var-refs a) 1))) a)
-  (define (used s) (map-atoms use! s))
-  (define (fresh! v) (if v (set-var-refs! v 0)))
+  (define (use! a)
+    (if (record? a) (set-var-sets! a (+ (var-sets a) 1)))
+    (use-double! a))
+  (define (use-double! a) (if (record? a) (set-var-refs! a (+ (var-refs a) 1))) a)
+  (define (used s)
+    (map-atoms (if (and (pair? s) (or (flonum-op? (car s))
+                                      (and (arithmetic? (car s)) (any double-atom? (cdr s)))))
+                   use-double! use!)
+               s))
+  (define (fresh! v) (if v (begin (set-var-refs! v 0) (set-var-sets! v 0))))
   (define (droppable-op? s) (or (atom? s) (memq (car s) '(free self %global closure cell cell-ref)) (op-droppable? (car s))))
   (let walk ((t t))
     (case (car t)
@@ -238,7 +281,9 @@
        (let ((v (cadr t)) (s (caddr t)))
          (fresh! v)
          (let ((rest (walk (cadddr t))))
-           (cond ((> (var-refs v) 0) (list 'let v (used s) rest))
+           (cond ((> (var-refs v) 0)
+                  (if (and (= (var-sets v) 0) (pair? s) (memq (car s) '(+ - * /))) (set-var-info! v #t))
+                  (list 'let v (used s) rest))
                  ((droppable-op? s) rest)
                  (else (list 'let #f (used s) rest))))))
       ((do) (let ((rest (walk (caddr t))))

@@ -32,7 +32,7 @@ esac
 # The runtime with default options is compiled once, by make.
 runtime=$root/build/runtime.a
 [ -z "$debug$CFLAGS" ] && [ -f "$runtime" ] || runtime=$(echo "$root"/runtime/c/*.c)
-cc="${CC:-gcc} -std=gnu23 $optimize $CFLAGS -w -I$root/runtime/c"
+cc="${CC:-gcc} -std=gnu23 -fno-math-errno $optimize $CFLAGS -w -I$root/runtime/c"
 parts=$(sed -n '1s/^.*PARTS=\([0-9]*\).*/\1/p' "$c")
 
 if [ "$parts" = 1 ]; then
