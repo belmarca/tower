@@ -1,17 +1,23 @@
 #!/bin/sh
 # How R7RS programs end, and what the compiler says about mistakes. Each test is
 # a program with the output and exit status that we want. Prints what run.sh
-# expects from a section.
+# expects from a section. The programs run with `tower run'; those marked with x as
+# executables, and with -x all of them.
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp" || exit 1
-passed=0 failed=0
+passed=0 failed=0 executables=$1
+export OPT=-O0
 
-ending() {                              # status output program [option]
+ending() {                              # status output program [x]
     printf '%s\n' "$3" >e.scm
-    rm -f e
-    got=$({ OPT=-O0 timeout 300 "$root/bin/tower" $4 e.scm -o e && timeout 10 ./e; } 2>&1; echo "status $?")
+    if [ -n "$4$executables" ]; then
+        rm -f e
+        got=$({ timeout 300 "$root/bin/tower" --r7rs e.scm -o e && timeout 10 ./e; } 2>&1; echo "status $?")
+    else
+        got=$(timeout 60 "$root/bin/tower" run e.scm 2>&1; echo "status $?")
+    fi
     got=$(printf '%s\n' "$got" | sed 's/ (lib\/.*//')     # the lines of the library will change
     if [ "$got" = "$2
 status $1" ]; then
@@ -37,7 +43,7 @@ ending 70 'error: it failed: "λ" (1 "a" #\b)
   2 in %main' '(import (scheme base))
 (define (f n)
   (if (= n 0) (error "it failed:" "λ" (list 1 "a" #\b)) (+ n (f (- n 1)))))
-(f 2)'
+(f 2)' x
 ending 70 'error: uncaught exception: (1 "2")
   0 in %main' '(import (scheme base))
 (raise (list 1 "2"))'
@@ -71,10 +77,10 @@ ending 65 'error: e.scm:2: bad syntax: ((receive x))' '(import (scheme base) (to
 (select ((receive x)))'
 # The names of (tower threads) are free if it is not imported.
 ending 0 'mine 1' '(define (sleep x) (display "mine ") (display x) (newline))
-(sleep 1)' --r7rs
+(sleep 1)' x
 # Without imports, everything is there.
 ending 0 '(ab 3)' '(display (list (string-append "a" "b") (eval (quote (+ 1 2)) (interaction-environment))))
-(newline)' --r7rs
+(newline)' x
 
 printf '%s passed, 0 known deviations, %s failed\n' $passed $failed
 [ $failed = 0 ]

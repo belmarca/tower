@@ -876,6 +876,8 @@ enum { INLINE, FOLDS, CHAINS, SPREAD, CONTROL };
     P(OPEN, "%open", 2, INLINE)           P(CLOSE, "%close", 1, INLINE)       \
     P(DYNAMIC, "%dynamic", 0, INLINE)     P(SET_DYNAMIC, "%set-dynamic!", 1, INLINE) \
     P(THREAD, "%thread", 0, INLINE)                                         \
+    P(TERMINAL, "%terminal?", 1, INLINE)                                      \
+    P(BLAME, "%blame!", 1, INLINE)        P(NOTE_CALLER, "%note-caller!", 1, INLINE) \
     P(EXIT, "%exit", 1, INLINE)           P(CLOCK, "%clock", 0, INLINE)       \
     P(COMMAND_LINE, "command-line", 0, INLINE)
 
@@ -2084,6 +2086,7 @@ static word run(word f, word args)
 
     case OP_DYNAMIC:      acc = dynamic; NEXT;
     case OP_THREAD:       acc = FALSE; NEXT;    /* there is only one */
+    case OP_BLAME: case OP_NOTE_CALLER:  acc = VOID; NEXT;    /* for debuggers */
     case OP_SET_DYNAMIC:  dynamic = acc; acc = VOID; NEXT;
     case OP_COMMAND_LINE: acc = arguments; NEXT;
     case OP_READ: case OP_WRITE: {            /* fd, string, start, count */
@@ -2099,6 +2102,7 @@ static word run(word f, word args)
     case OP_EXIT:
         CHECK(IS_FIXNUM(acc), acc, FALSE);
         exit(UNFIX(acc) & 0xFF);
+    case OP_TERMINAL: acc = IS_FIXNUM(acc) && isatty(UNFIX(acc)) ? TRUE : FALSE; NEXT;
     case OP_CLOCK: {
         struct timespec t;
         clock_gettime(CLOCK_MONOTONIC, &t);

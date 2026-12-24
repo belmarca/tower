@@ -20,6 +20,9 @@ programs that once failed are kept. When you fix a bug, add it there, reduced.
 | `direct.py` | another one, `--direct`: procedures whose recursion is a tree, and what makes direct functions stop (docs/DIRECT.md). In the programs of `generate.py` there are almost none |
 | `prelude.scm` | what these programs use: bounded printing, step limit, runner |
 | `fuzz.py` | compiles and runs them in batches, compares, reduces |
+| `modules.py` | divides a program over several files |
+| `limited.py` | runs a program with limits of time, memory and output |
+| `planted.py` | plants known bugs in a copy of the system, to see if they are found |
 
 ## Modes
 
@@ -30,6 +33,9 @@ programs that once failed are kept. When you fix a bug, add it there, reduced.
 | `asan` | the same, with the sanitizers of GCC | accesses outside of objects, undefined C |
 | `module` | loaded in the REPL, then `,compile` | the same for `compile-definitions` and the module loader |
 | `module-gc` | the same, in a REPL compiled like `gc` | constants and code of modules that the collector does not see |
+| `whole` | divided into modules, all compiled at once, `-O0` | names of modules |
+| `separate` | the same, by `tower -s`, with the options of `gc` | what interfaces say; modules that the collector does not see |
+| `run` | the same, by `tower run` | loading |
 | `eval` | loaded in the REPL | wrong results of the evaluator; no C compiler, thousands of programs a minute |
 
 What is compared: the value of each program or its error (kind, message and
@@ -58,7 +64,12 @@ may do anything. `test_limits.py` tests that. With 3 jobs, count on less than 2 
 - `call/cc`: escapes, also out of loops and `for-each`; continuations called
   again, also to go back into a loop; generators. `try`, `with-handler` and
   `raise`, with some thirty ways to fail, in deep recursion and in loops.
+- Facts that hold on one of the paths to a join only, then an operation that needs
+  them. Local procedures and parameters that are assigned, also in recursion.
 - Globals that several procedures read before their definition has run.
+- In modules: up to three files for a program, with the same short names for
+  different variables; imports with and without names; variables, also those with
+  procedures, that another module assigns.
 - `set!` of globals and parameters, records, `parameterize`, recursion to a
   depth of 9000, and enough garbage for many collections.
 

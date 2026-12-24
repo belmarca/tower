@@ -1,7 +1,7 @@
 # The runtime
 
 How compiled programs run: stack, continuations, memory, threads. The C code
-(`runtime/c/`, about 1500 lines with its comments) follows this document closely.
+(`runtime/c/`, about 4000 lines with its comments; a fifth is for host code) follows this document closely.
 
 ## One region, one test
 
@@ -48,6 +48,15 @@ the rest. This one mechanism gives us:
 - **a precise collector without stack maps**: at a collection, the stacks are
   captured, and then there are only objects.
 
+**Notes.** After a tail call, nothing on the stack tells who made it: that is the point of
+tail calls. But when `(define (f l) (length l))` fails in `length`, one wants to see `f` and
+its variables. So the evaluator puts a *note* on the stack before a tail call, a frame that
+does nothing when it is returned to, or replaces the note that is there already. Hence there
+is never more than one between two real frames, and loops take no space. The top of the stack
+may also be an underflow frame, under which there is a note in the continuation: it is skipped
+by moving the offset (`rt_drop_note`). Without this, a loop would leave a note behind at each
+collection.
+
 ## Collection
 
 The heap is a range of addresses divided into blocks of 1 MB. Collection copies
@@ -64,6 +73,14 @@ with the new address by compare-and-swap.
 The next collection happens when as much has been allocated as was found alive (at
 least a few MB for each processor), so the cost of collection is proportional to
 that of allocation.
+
+A program that needs too much memory gets an error of kind `memory` in the thread whose allocation led to
+the collection, at that place, like an interruption. There `try` can catch it, and the REPL
+starts a level. The limit is half of the memory of the machine, or `TOWER_MEMORY` in MB: that is all the
+heap ever takes, including the copy during a collection. So the error comes when 3/8 of it survive a
+collection; the rest is for whoever handles it (heap.c, `most_blocks`). The error frees
+nothing if nobody lets go, and only one thread gets it at a time: if many run away at once, memory may still end, and so does
+the program. `(make-vector 1000000000 0)` (8 GB) gets the error at once, if there is no room.
 
 `TOWER_STATS=1` prints what the collector did. Compiling with `-DCHECK_HEAP`
 verifies the entire heap before and after each collection; with
@@ -126,6 +143,12 @@ One subtlety, which the tests found: once a thread has made itself visible to
 others, another processor may be running it while the first is still on its way to
 do something else. The first must not be interrupted then, or it would queue the
 thread a second time. See `rt_suspend`.
+
+What a thread does to the state of others happens whole. When it has taken a thread out of a queue, it must make
+it ready: an interruption that raised an error in between would leave that one asleep forever. So
+between `%hold!` and `%let-go!` there are no interruptions, and the time slice does not end. That is a counter in the
+processor (`leaving`, in `vm.h`), added to and subtracted from by two instructions in the compiled code. A space test that
+fails there still lets a collection happen; otherwise it leaves a mark, and `%let-go!` makes another test fail.
 
 **Interrupting a thread** (`thread-interrupt!`, `lib/interrupt.scm`) makes it call a
 procedure on top of its stack. Control-C in the REPL, the report of a deadlock, and

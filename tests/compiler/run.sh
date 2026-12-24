@@ -21,5 +21,5 @@ $limited "$root/tools/compile-and-run" "$here/direct.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/direct.scm" 20000
 if ! command -v python3 >/dev/null; then echo "python3 not found: no random programs"; exit 0; fi
 python3 "$here/fuzz/test_limits.py"
-python3 "$here/fuzz/fuzz.py" --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc
+python3 "$here/fuzz/fuzz.py" --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc,eval
 python3 "$here/fuzz/fuzz.py" --direct --first 0 --count 60 --batch 30 --jobs "$JOBS" --modes gc

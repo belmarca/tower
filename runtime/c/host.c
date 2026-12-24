@@ -71,6 +71,7 @@ word host_new_string(const void *bytes, size_t length)
             /* The bytes may be in a string that is about to move. */
             void *copy = memcpy(allocate(length + 1), bytes, length);
             enter_runtime(&vm, n + 1);
+            look_again(&vm);
             s = host_new_string(copy, length);
             free(copy);
             return s;
@@ -212,8 +213,10 @@ void host_begin(struct host_call *h, const char *procedure, word *value, int cou
 /* Collect garbage or whatever else is needed. Everything is in our roots and on the stack. */
 static void make_room(void)
 {
-    if ((sword)((char *)vm.sp - (char *)vm.hp) < (sword)__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED))
+    if ((sword)((char *)vm.sp - (char *)vm.hp) < (sword)__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED)) {
         enter_runtime(&vm, 0);
+        look_again(&vm);
+    }
 }
 
 word host_end(struct host_call *h, word result)

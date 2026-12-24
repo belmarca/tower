@@ -61,10 +61,12 @@
 (define (r7:raise-continuable x) (raise x))
 
 (define (r7:raise x)
-  (raise x)
-  ;; The handler returned: that is an error, for the handlers outside of it.
-  (%with-binding 'handlers (cdr (%handlers))
-    (lambda () (r7:raise (make-condition 'returned "handler returned from raise:" (list x))))))
+  (let ((result (raise x)))
+    (if (and %returned (eq? x %returned)) result
+        ;; The handler returned: that is an error, for the handlers outside of it.
+        (%with-binding 'handlers (cdr (%handlers))
+          (lambda () (r7:raise (make-condition 'returned "handler returned from raise:" (list x))))))))
+(define %returned #f)                    ; what the debugger lets us return from: ,return in src/repl.scm
 
 (define (r7:error message . irritants) (r7:raise (make-condition 'error message irritants)))
 

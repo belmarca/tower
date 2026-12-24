@@ -1,0 +1,25 @@
+recursion: memory
+recursion: memory
+recursion: memory
+recursion: memory
+tree of calls: (memory memory)
+list: memory
+vector: memory
+garbage: 150000000
+thread: memory
+thread: memory
+kept: 4999950000
+error: out of memory
+  0 in deep (tests/debug/memory.scm:2): n = N
+  1 in deep (tests/debug/memory.scm:2)
+  2 in deep (tests/debug/memory.scm:2)
+  3 in deep (tests/debug/memory.scm:2)
+  4 in deep (tests/debug/memory.scm:2)
+  5 in deep (tests/debug/memory.scm:2)
+  6 in deep (tests/debug/memory.scm:2)
+  7 in deep (tests/debug/memory.scm:2)
+  8 in deep (tests/debug/memory.scm:2)
+  9 in deep (tests/debug/memory.scm:2)
+  10 in deep (tests/debug/memory.scm:2)
+  11 in deep (tests/debug/memory.scm:2)
+  ... and many more

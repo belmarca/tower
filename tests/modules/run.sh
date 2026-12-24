@@ -38,7 +38,7 @@ done
 
 # ---- The REPL: redefinitions, changed files
 
-cd "$tmp/repl" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//; /^  [0-9]* in .*(src\//d' >"$tmp/out"
+cd "$tmp/repl" && "$tower" <repl.in 2>&1 | sed -E 's/ in [0-9]* ms$//; /^  [0-9]* in .*\(src\//d; s/((src|lib)\/[a-z0-9\/]*\.scm):[0-9]+/\1:N/g' >"$tmp/out"
 check repl
 
 # ---- The same bytes in another directory, in another order, with other things there
@@ -130,7 +130,14 @@ check mistakes
 
 # What only warns: numbers of arguments, checked with the interface
 echo '(export f) (define (f x) (if (> x 0) (f (- x 1)) x))' >m.scm; echo '(use "m.scm") (define (g) (f 1 2))' >main.scm
-"$tower" run main.scm 2>&1 | grep -q 'm#f' || fail "no warning about the number of arguments"
+for how in 'run main.scm' '-c main.scm' '-s main.scm -o x'; do
+    "$tower" $how 2>&1 | grep -q '^main.scm:1: warning: f takes 1 argument, here it gets 2$' || fail "no warning about the number of arguments: $how"
+done
+# ... and names, in modules too, once
+echo '(export f)
+(define (f x)
+  (nosuch x))' >m.scm; echo '(use "m.scm") (define (g) (f 1))' >main.scm
+"$tower" run main.scm 2>&1 | grep -q '^m.scm:3: warning: unbound variable: nosuch$' || fail "no warning about an unbound variable"
 
 # ---- Where the files go
 

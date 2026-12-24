@@ -35,8 +35,10 @@
   (define (walk t dirty)
     (define (operation s)
       (set! count (+ count 1))
-      ;; %record-cas! is a test with an effect: too rare to care about.
-      (not (or (and dirty (may-stop? s)) (and (pair? s) (or (eq? (car s) '%record-cas!) (find-host-function (car s)))))))
+      ;; %record-cas! is a test with an effect: too rare to care about. The others are for debuggers and
+      ;; profilers, which want to see segments.
+      (not (or (and dirty (may-stop? s))
+               (and (pair? s) (or (memq (car s) '(%record-cas! %line %blame! %note-caller!)) (find-host-function (car s)))))))
     (case (car t)
       ((let) (and (operation (caddr t)) (walk (cadddr t) (or dirty (effect? (caddr t))))))
       ((do) (and (operation (cadr t)) (walk (caddr t) (or dirty (effect? (cadr t))))))
