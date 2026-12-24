@@ -13,7 +13,7 @@ static const struct code_info *find_code(word code)
 {
     for (long i = 0; i < code_table_size; i++)
         if (CODE(code_table[i].code) == code) return &code_table[i];
-    return NULL;
+    return find_module_code(code);
 }
 
 /*

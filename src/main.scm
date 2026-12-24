@@ -20,9 +20,9 @@
 
 (define (report c) (write-string (string-append "error: " (condition->string c) "\n") stderr))
 
-(let ((arguments (command-line)))
-  (if (and (pair? arguments) (string=? (car arguments) "--repl"))
-      (begin (set! source-file "typed")
-             (for-each load-file (cdr arguments))
-             (repl))
-      (main compile-file report arguments)))
+(define (start-repl files)
+  (set! source-file "typed")
+  (for-each load-file files)
+  (repl))
+
+(main compile-file report start-repl (command-line))

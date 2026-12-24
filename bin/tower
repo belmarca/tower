@@ -9,8 +9,8 @@
 #                                   starts with (import or (define-library
 #     tower                         read, evaluate, print
 #
-# Environment: CC, CFLAGS (added), OPT (-O2), JOBS (C compilers to run at once),
-# TOWER_COMPILER (by default build/tower-compiler; not for R7RS programs).
+# Environment: CC, CFLAGS (added), LDFLAGS, OPT (-O2),
+# JOBS (C compilers to run at once), TOWER_COMPILER (build/tower-compiler; not for R7RS).
 set -e
 root=$(cd "$(dirname "$0")/.." && pwd)
 compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
@@ -29,7 +29,7 @@ if [ -z "$input" ]; then
     [ "$output" = a.out ] || { sed -n '2,13s/^# \{0,1\}//p' "$0" >&2; exit 64; }
     edit=                               # line editing and history, if we can
     [ -t 0 ] && command -v rlwrap >/dev/null && edit="rlwrap -C tower"
-    exec $edit $compiler --repl
+    exec $edit $compiler --library "$root/lib/" --repl
 fi
 case $input in *.c) ;; *)
     ! grep -q '^(import[ (]\|^(define-library ' "$input" || r7rs=1 ;;
@@ -49,9 +49,9 @@ cc="${CC:-gcc} -std=gnu23 -fno-math-errno $optimize $CFLAGS -w -I$root/runtime/c
 parts=$(sed -n '1s/^.*PARTS=\([0-9]*\).*/\1/p' "$c")
 
 if [ "$parts" = 1 ]; then
-    exec $cc "$c" $runtime -o "$output" -lpthread -lm
+    exec $cc "$c" $runtime -o "$output" $LDFLAGS -lpthread -lm
 fi
 objects=$(seq -f "$output.%g.o" 0 "$parts")
 trap 'rm -f $objects' EXIT
 seq 0 "$parts" | xargs -P "${JOBS:-$(nproc)}" -I{} $cc -DPART={} -c "$c" -o "$output.{}.o"
-$cc $objects $runtime -o "$output" -lpthread -lm
+$cc $objects $runtime -o "$output" $LDFLAGS -lpthread -lm

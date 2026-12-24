@@ -9,7 +9,8 @@
 root=$(cd "$(dirname "$0")/.." && pwd)
 program=$1; shift
 source=$(cd "$(dirname "$program")" && pwd)/$(basename "$program") || exit 99
-compiled=$root/build/programs/$(echo "${source#"$root"/}" | tr / -)
+options=$(echo "$CC $CFLAGS $OPT" | cksum | cut -d' ' -f1)      # another program for each set of options
+compiled=$root/build/programs/$(echo "${source#"$root"/}" | tr / -)-$options
 mkdir -p "$root/build/programs"
 
 # Anything newer than the compiled program? (Files it includes are next to it.)

@@ -73,7 +73,8 @@
     (string->symbol 1) (make-symbol 1) (apply 2) (call/cc 1)
     (%suspend 1) (%schedule 0) (%ready! 1) (%yield 0) (%sleep-until 2) (%wait-for-fd 3) (%core-count 0)
     (%read 4) (%write 4) (%open 2) (%close 1) (%exit 1) (%clock 0)
-    (%stack-frame 2) (%closure-parts 1) (command-line 0)
+    (%stack-frame 2) (%closure-parts 1)
+    (%load-module 1) (%run-command 1) (%temporary-directory 0) (command-line 0)
     (%unlink 1) (%ready? 1) (%wall-clock 0) (%gc-count 0))) ; for lib/r7rs/
 
 (define primitive-table

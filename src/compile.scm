@@ -86,30 +86,53 @@
 ;; variables: a REPL whose users can call their procedures as they like.
 (define (hides-program? items) (member '(call (global hide-program)) items))
 
-(define (core-library)
+(define (expand-library)
   (append (expand-file (string-append library-directory "all.scm") #t)
           (expand-file (string-append library-directory "eval.scm") #t)
           (expand-file (string-append library-directory "wrappers.scm") #t)
           (fixed-wrappers)))
 
+;; Forget what we know about the global variables of the previous program.
+(define (reset-globals! library)
+  (set! globals (make-table))
+  (set! global-variables (make-table))
+  (set! bound-globals (make-table))
+  (for-each (lambda (n) (table-set! bound-globals n #t)) (defined-names library)))
+
+;; (name . label) for those of the names whose value is a known procedure.
+(define (static-procedures names)
+  (map (lambda (n) (cons n n)) (filter (lambda (n) (global-procedure? (global-info n))) names)))
+
 (define (compile-file path)              ; returns the IR
-  (let* ((library (core-library))
+  (let* ((library (expand-library))
          (program (expand-file path #f))
-         (library (separate-names library program))
-         (program (if (hides-program? program) (rename-globals program (defined-names program) "program:") program)))
-    (compile-items library program (if (exports-library? program) (defined-names library) '()))))
+         (export? (exports-library? program))
+         (program (if (hides-program? program) (rename-globals program (defined-names program) "program:") program))
+         (library (separate-names library program)))
+    (compile-items library program (if export? (defined-names library) '()))))
 
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
-  (for-each (lambda (n) (table-set! bound-globals n #t)) (defined-names library))
-  (let* ((program (append program (list '(call (global exit) '0))))
-         (items (optimize library program (cons '%trap exported)))
+  (reset-globals! library)
+  (let* ((items (optimize library (append program (list '(call (global exit) '0))) (cons '%trap exported)))
          (procs (lower-program items)))
     (cons 'program
           (cons (if (null? exported)
                     '()
                     (append
-                     (map (lambda (p) (cons (car p) (car p))) (filter (lambda (p) (runtime-procedure? (car p))) runtime-procedures))
-                     (map (lambda (n) (cons n n))
-                          (filter (lambda (n) (global-procedure? (global-info n))) exported))))
+                     (map (lambda (p) (cons (car p) (car p)))
+                          (filter (lambda (p) (runtime-procedure? (car p))) runtime-procedures))
+                     (static-procedures exported)))
                 (map improve procs)))))
+
+;; The IR of definitions to be loaded into this running system, which has the
+;; library already. Its procedures can still be inlined in ours; after that they
+;; are global variables like any other.
+(define (compile-definitions program)
+  (let ((library (expand-library)))
+    (reset-globals! library)
+    (let ((items (list-tail-from-end (optimize library program '()) (length program))))
+      (for-each (lambda (n) (set-global-defs! (global-info n) 0)) (defined-names library))
+      (let ((procs (lower-program items)))
+        (cons 'program (cons (static-procedures (defined-names items)) (map improve procs)))))))
+(define (list-tail-from-end l n) (list-tail l (- (length l) n)))

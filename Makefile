@@ -9,7 +9,7 @@
 
 CC      = gcc
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
-RUNTIME = heap control scheduler poll system inspect r7rs
+RUNTIME = heap control scheduler poll module system inspect r7rs
 
 COMPILER = $(filter-out src/r7rs%, $(wildcard src/*.scm)) $(wildcard lib/*.scm)
 R7RS     = $(wildcard src/r7rs*.scm lib/r7rs/*.scm)
@@ -18,7 +18,7 @@ HEADERS  = $(wildcard runtime/c/*.h)
 all: build/tower-compiler build/tower-r7rs
 
 build/tower-compiler: build/stage1.c build/runtime.a bin/tower
-	bin/tower build/stage1.c -o $@.new
+	LDFLAGS=-rdynamic bin/tower build/stage1.c -o $@.new        # its symbols, for the code that the REPL loads
 	./$@.new src/main.scm --library lib/ -o build/stage2.c
 	cmp build/stage1.c build/stage2.c
 	mv $@.new $@
@@ -63,6 +63,8 @@ check-regressions: all
 	build/seed tests/compiler/regressions.scm
 	tools/compile-and-run tests/compiler/regressions.scm
 	CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 tools/compile-and-run tests/compiler/regressions.scm
+	tools/compile-and-run tests/compiler/unwinding.scm
+	CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 tools/compile-and-run tests/compiler/unwinding.scm 20000
 
 check-debug: all                # backtraces, descriptions of values, the REPL
 	tests/debug/run.sh

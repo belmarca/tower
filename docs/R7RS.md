@@ -38,8 +38,9 @@ definition. Literals such as `else` are recognized by meaning, not by spelling.
 
 **Numbers.** Fixnums and flonums are those of the core. `+ - = < > <= >=` on fixnums are
 compiled in line, with a test for overflow; all else is a call. Larger integers and
-ratios are records (`lib/r7rs/numbers.scm`), made only when a result needs them. As an
-example, `(fib 38)` takes 0.67 s, and 0.35 s in the core language.
+ratios are records (`lib/r7rs/numbers.scm`), made only when a result needs them. In
+one measurement, on a busy machine, `(fib 38)` took 0.67 s, and 0.35 s in the core
+language, where overflow is an error.
 
 **Strings** are records pointing to the characters: a byte string if all of them are
 below 256, otherwise a vector of characters. So `string-ref` and `string-set!` take

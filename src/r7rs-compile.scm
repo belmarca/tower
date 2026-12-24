@@ -12,7 +12,6 @@
         (let ((name (string->symbol (string-append "literal:" (number->string literal-count)))))
           (set! literal-count (+ literal-count 1))
           (set! literal-items (cons (list 'define name (literal-code x)) literal-items))
-          (table-set! bound-globals name #t)
           (list 'global name)))))
 
 (define (static? x)
@@ -36,7 +35,7 @@
 
 (define (compile-r7rs-file path)          ; returns the IR
   (define (library-file name) (expand-file (string-append library-directory "r7rs/" name) #t))
-  (let* ((core (core-library)) (r7rs (library-file "all.scm"))
+  (let* ((core (expand-library)) (r7rs (library-file "all.scm"))
          (library (append (separate-names core r7rs) r7rs))
          (main (new-module "main:" #f)))
     (set! library-root (directory-of path))
@@ -47,10 +46,10 @@
           (import! (map car r7rs-libraries) main))
       (let* ((items (expand-program forms main))
              (evaluator (if (uses-eval? items) (library-file "eval.scm") '())))
-        (compile-items library
+        ;; Literals come with the library: they are there before the program starts.
+        (compile-items (append library (reverse literal-items))
                        (append '((set-global! %uncaught (global r7:uncaught)))
                                evaluator
-                               (reverse literal-items)
                                (reverse library-items)
                                items)
                        (if (null? evaluator) '() (standard-globals)))))))

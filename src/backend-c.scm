@@ -368,6 +368,11 @@
     ((loop) (+ (boxes (cadddr t)) (boxes (caddr t)) (boxes (label-info (cadr t))) (segment-cost (list-ref t 4))))
     (else 0)))
 
+;; A segment that is returned to needs no test either if it takes no more than
+;; the frame it pops (whose size is the length of its vars: the return address
+;; replaces the result). It cannot be part of a cycle without one: somebody must
+;; push that frame each time, starting from the entry of a procedure, which tests.
+;;
 ;; There must be a test in every cycle of calls, or other threads could wait
 ;; forever. A cycle has a call that pushes a frame, which costs, or else consists
 ;; of tail calls: so procedures that make some always test. Those of the runtime
@@ -465,7 +470,9 @@
                   (emit "    " (declare-c (car vars)) " = " (if (flonum-var? (car vars)) "flonum_value(a1)" "a1") ";\n"))
               (let ((cost (segment-cost body)))
                 (set-extra-space! cost)
-                (if (> cost 0) (emit "    POLL_RETURN(" extra-space ");\n")))
+                (cond ((= cost 0) #f)
+                      ((<= cost (length vars)) (emit "    UNTESTED_RETURN(" cost ");\n"))
+                      (else (emit "    POLL_RETURN(" extra-space ");\n"))))
               (let loop ((l (cdr vars)) (i 1))
                 (if (pair? l)
                     (begin (emit "    " (declare-c (car l)) " = "
@@ -678,7 +685,16 @@
 
 ;; ---- The whole file ------------------------------------------------------------------------------------------------
 
-(define (generate-c program out)
+;; Forget the previous program.
+(define (reset-backend!)
+  (set! used-names (make-table)) (set! procedure-names (make-table)) (set! symbol-names (make-table))
+  (set! declarations '()) (set! debug-entries '()) (set! part-count 1) (set! segment-count 0))
+
+;; module?: make code to be loaded into a running program (runtime/c/module.c).
+(define (generate-c program out . module?)
+  (define for-module? (and (pair? module?) (car module?)))
+  (reset-backend!)
+  (if for-module? (set! part-size 1000000000))
   (set! c-image (new-image (cadr program)))
   (set! c-out (open-output-string))
   (procedure-name '%trap)                ; claim the names vm.h expects
@@ -695,10 +711,16 @@
     (let ((words (let loop ((i 0) (acc '()))
                    (if (= i (image-size c-image)) (reverse acc)
                        (loop (+ i 1) (cons (word-c (vector-ref (image-words c-image) i)) acc))))))
-      (for-each (lambda (l)
-                  (let ((name (table-ref symbol-names l #f)) (at (cadr (table-ref (image-symbols c-image) l #f))))
-                    (emit "#define SYM_" name " OBJECT_AT(" at ")\n#define GLOBAL_" name " data[" (+ at 1) "]\n")))
-                (table-keys symbol-names))
+      (if for-module?
+          (let loop ((l (table->list (image-symbols c-image))) (i 0))
+            (if (pair? l)
+                (let ((name (table-ref symbol-names (caar l) #f)))
+                  (if name (emit "#define SYM_" name " symbols[" i "]\n#define GLOBAL_" name " SYMBOL_VALUE(symbols[" i "])\n"))
+                  (loop (cdr l) (+ i 1)))))
+          (for-each (lambda (l)
+                      (let ((name (table-ref symbol-names l #f)) (at (cadr (table-ref (image-symbols c-image) l #f))))
+                        (emit "#define SYM_" name " OBJECT_AT(" at ")\n#define GLOBAL_" name " data[" (+ at 1) "]\n")))
+                    (table-keys symbol-names)))
       (emit "\n")
       (for-each (lambda (name) (emit "DECLARE(" name ");\n")) (reverse declarations))
       (for-each (lambda (e) (emit "DECLARE(" (procedure-name (car e)) "_checked);\n"))
@@ -710,10 +732,10 @@
                    (emit (car l) ", ")
                    (loop (cdr l) (+ i 1)))))
       (emit "\n    0};\nconst long data_size = " (length words) ";\n")
-      (emit "\nconst word symbols[] = {\n")
+      (emit "\n" (if for-module? "" "const ") "word symbols[] = {\n")
       (for-each (lambda (e) (emit "    " (word-c (cdr e)) ",\n")) (table->list (image-symbols c-image)))
       (emit "    0};\nconst long symbols_size = " (table-count (image-symbols c-image)) ";\n"))
     (emit "\nconst struct code_info code_table[] = {\n")
     (for-each (lambda (e) (emit "    {" (car e) ", " (cadr e) ", " (caddr e) "},\n")) (reverse debug-entries))
-    (emit "    {0, 0, 0}};\nconst long code_table_size = " (length debug-entries) ";\n#endif\n"
+    (emit "    {0, 0, 0}};\nconst long code_table_size = " (length debug-entries) ";\n" (if for-module? "MODULE;\n" "") "#endif\n"
           "\n#if IN_PART(1)\n" code (if (= part-count 1) "\n#endif\n" ""))))
