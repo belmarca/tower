@@ -31,6 +31,7 @@
 ;; code has nowhere to put another result. If the handler does return, that is an
 ;; error too, for the handlers outside of it.
 (define (%trap op a b)
+  (if (and (eq? op 'deadlock) (not a) (%report-deadlock)) (%schedule))
   (%signal-trap op a b)
   (let ((outer (if (pair? (%handlers)) (cdr (%handlers)) '()))
         (c (make-condition 'returned "handler returned from an error in" (list op))))
@@ -44,7 +45,7 @@
     ((unbound) (signal "unbound variable:" a))
     ((call) (signal "not a procedure:" a))
     ((deadlock)
-     (show-threads stderr)
+     (if (not a) (show-threads stderr))
      (signal "deadlock: all threads are waiting for each other"))
     ((arity) (signal "wrong number of arguments:" a b))
     ((host-argument host-null host-overflow) (raise (%host-condition op a b)))

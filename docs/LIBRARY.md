@@ -216,13 +216,20 @@ Green threads, spread over all cores. How they work: [RUNTIME.md](RUNTIME.md).
     (wait-for-input fd)        let others run until there is something to read;
     (wait-for-output fd)       for host code: ports do this by themselves
 
+    (thread-interrupt! t f)    make t call (f) now, whatever it is doing, then go on; #f if it has ended
+    (thread-raise! t x)        raise x in t: ends it, unless it handles x
+
     (show-threads)             what the threads with a name are doing, with their frames
     (named-threads)  (thread-frames t)
 
 A program ends when its main thread does. If all threads wait for each other, the
-main thread gets an error of kind `deadlock`, after a report of what each named
-thread is waiting for. `TOWER_CORES=n` limits the number of
+main thread gets an error of kind `deadlock`, at the place where it waits, after a report
+of what each other thread with a name is waiting for. `TOWER_CORES=n` limits the number of
 cores used.
+
+An interruption can come at any moment, like a signal in C, also on top of another one:
+`f` should not take a mutex that `t` may be holding. And if `f` does not return, a mutex or
+a value that was on its way to `t` is lost.
 
 ## Looking inside
 

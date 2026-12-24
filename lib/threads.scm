@@ -24,42 +24,61 @@
   waiting       ; list of the threads waiting for the end of this one; then #t
   ok?           ; did it end normally?
   result        ; its value; or the object raised
-  name)
+  name
+  pending)      ; what `thread-interrupt!' wants it to call; 'closed if it is too early
+                ; or too late. Known to the runtime
 
-(define %thread:waiting 3)              ; number of the field
+(define %thread:resume 1)               ; numbers of fields
+(define %thread:waiting 3)
+(define %thread:pending 7)
 
+(define %main-thread #f)
 (define (current-thread)
   (or (%thread)
-      (let ((t (make-thread #f #f '() #f #f 'main)))
+      (let ((t (make-thread #f #f '() #f #f 'main #f)))
+        (set! %main-thread t)
         (%set-thread! t)
         t)))
 
 ;; Run (thunk) in a new thread. It inherits parameters and current ports, but
-;; not error handlers: those belong to the stack of the parent.
+;; not error handlers: those belong to the stack of the parent. An error that nobody
+;; handles ends the thread.
 (define (spawn thunk . name)
-  (let ((parent (current-thread))       ; from now on there are threads
-        (t (make-thread #f #f '() #f #f (if (pair? name) (car name) #f)))
-        (dynamic (cons (cons 'handlers '()) (%dynamic))))
+  (let* ((parent (current-thread))      ; from now on there are threads
+         (t (make-thread #f #f '() #f #f (if (pair? name) (car name) #f) 'closed))
+         (handler (lambda (c) (%report-thread-error t c) (%end-thread t #f c)))
+         (dynamic (cons (cons 'handlers (list handler)) (%dynamic))))
     (if (pair? name) (begin (%register! parent) (%register! t)))
-    (set-thread-resume! t (lambda () (%set-dynamic! dynamic) (%run-thread t thunk)))
+    (set-thread-resume! t (lambda ()
+                             (%set-dynamic! dynamic)
+                             (set-thread-pending! t #f) ; now it can handle interruptions
+                             (%end-thread t #t (thunk))))
     (%ready! t)
     t))
 
-(define (%run-thread t thunk)
-  (set-thread-result! t
-    (try (lambda () (let ((value (thunk))) (set-thread-ok?! t #t) value))
-         (lambda (c)
-           (write-string (string-append "error in thread"
-                                        (if (thread-name t) (string-append " " (%name->string (thread-name t))) "")
-                                        ": " (condition->string c) "\n")
-                         stderr)
-           c)))
+(define (%report-thread-error t c)
+  (write-string (string-append "error in thread"
+                               (if (thread-name t) (string-append " " (%name->string (thread-name t))) "")
+                               ": " (condition->string c) "\n")
+                stderr))
+
+;; Does not return. An interruption that has arrived comes first; none can come later.
+;; (Our own thread may be another one than t: see interrupt.scm.)
+(define (%end-thread t ok? result)
+  (let loop ()
+    (let ((f (thread-pending (%thread))))
+      (if (not (%record-cas! (%thread) %thread:pending f (if f #f 'closed)))
+          (loop)
+          (if f (begin (f) (loop))))))
+  (set-thread-ok?! t ok?)
+  (set-thread-result! t result)
   (if (thread-name t) (%unregister! t))
   (let loop ()
     (let ((waiting (thread-waiting t)))
       (if (%record-cas! t %thread:waiting waiting #t)
           (for-each %ready! waiting)
-          (loop)))))
+          (loop))))
+  (%schedule))
 
 (define (%name->string x) (with-output-to-string (lambda () (display x))))
 
@@ -113,6 +132,7 @@
 (define (thread-frames t)
   (let ((k (thread-resume t)))
     (cond ((or (not k) (procedure? k)) '())
+          ((parked? k) (thread-frames (parked-thread k)))
           ((vector? k) (%frames-of (vector-ref k 0)))     ; it waits inside a host callback
           (else (%frames-of k)))))
 
@@ -441,17 +461,17 @@
             ((%claim! choice) (%decide! choice i #f #t))
             (else (%schedule)))))
   ;; Its timer is a thread that has only this to do.
-  (define (start-timer choice)
-    (%sleep-until (make-thread (lambda ()
-                                 (if (%claim! choice)
-                                     (begin (%decide! choice 'timeout #f #f) (%ready! me)))
-                                 (%schedule))
-                               #f '() #f #f #f)
-                  until))
+  (define (new-timer choice)
+    (make-thread (lambda ()
+                   (if (%claim! choice)
+                       (begin (%decide! choice 'timeout #f #f) (%ready! me)))
+                   (%schedule))
+                 #f '() #f #f #f #f))
   (define (wait)
-    (let ((choice (make-choice me #f #f #f #f)))
+    (let* ((choice (make-choice me #f #f #f #f)) (timer (if until (new-timer choice) #f)))
       ;; The timer may wake us at once: so it, too, starts once our stack is saved.
-      (%suspend (lambda (me) (if until (start-timer choice)) (make-offers choice)))
+      (%suspend (lambda (me) (if until (%sleep-until timer until)) (make-offers choice)))
+      (if until (%cancel-sleep timer))
       (let loop ((i 0)) (if (< i n) (begin (%withdraw! (car (vector-ref operations i)) choice) (loop (+ i 1)))))
       (if (choice-again? choice)
           (or (try-one (choice-clause choice)) (go))      ; this one first: we were asked to

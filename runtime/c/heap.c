@@ -449,6 +449,7 @@ void end_blocking(struct processor *P)
     running++;
     set_reserve(P, RESERVE_BYTES);
     pthread_mutex_unlock(&heap_lock);
+    if (signals_pending()) interrupt(P);                    /* we may just have hidden the sign */
 }
 
 void let_collect(struct processor *P)

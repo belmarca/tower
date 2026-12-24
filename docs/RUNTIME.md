@@ -95,7 +95,9 @@ with one more primitive: compare-and-swap on a record field.
   then even by a processor whose own queue is never empty, or some threads could wait forever.
 - A thread that waits inside a callback from C keeps the C stack it is on, and goes on only on that
   processor. Meanwhile the processor uses another C stack. See HOST.md.
-- If all threads wait for each other, the program ends with an error saying so.
+- If all threads wait for each other, that is an error in the main thread, raised where
+  it is waiting: with a backtrace, and a handler can take it.
+- One thread can interrupt another, whatever it is doing: see below.
 
 The state of a mutex or channel is one field holding immutable data. A change
 computes the new state, then compare-and-swaps. Since a thread is saved *before* it
@@ -113,6 +115,18 @@ One subtlety, which the tests found: once a thread has made itself visible to
 others, another processor may be running it while the first is still on its way to
 do something else. The first must not be interrupted then, or it would queue the
 thread a second time. See `rt_suspend`.
+
+**Interrupting a thread** (`thread-interrupt!`, `lib/interrupt.scm`) makes it call a
+procedure on top of its stack. Control-C in the REPL, the report of a deadlock, and
+`thread-raise!`, which can end a thread, are made of it. If the thread is running, we
+leave the procedure in its `pending` field, where it looks at the next space test. A
+waiting thread is harder: it is in the queue of some channel or mutex, which we do not
+know, and whoever finds it there will wake it. So it stays there, *parked*, and a
+stand-in calls the procedure on its stack. Being woken only leaves a note then. If the
+procedure returns, the thread gets its stack back; if it does not, the stand-in goes on
+in its place, and nobody will miss the other. The stress test interrupts threads that
+wait, compute and sleep, tens of thousands of times, also interruptions by others, and
+checks that no value is lost or seen twice.
 
 A program must protect data it shares (with mutexes, or better, by sending it
 through channels). Races cannot corrupt memory: objects are published with release
