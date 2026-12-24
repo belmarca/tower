@@ -459,3 +459,6 @@
 ;; Does nothing by itself; seeing it, the compiler keeps the whole library, for
 ;; programs that look up procedures by name (src/compile.scm).
 (define (export-library) (void))
+
+;; Likewise: code evaluated later does not see the program's own variables.
+(define (hide-program) (void))

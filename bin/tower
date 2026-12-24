@@ -5,6 +5,7 @@
 #     tower prog.scm -o prog -g     with debugging symbols and sanitizers
 #     tower prog.scm -c -o prog.c   stop at the C code
 #     tower prog.c   -o prog        start from the C code
+#     tower                         read, evaluate, print
 #
 # Environment: CC, CFLAGS (added), OPT (-O2), JOBS (C compilers to run at once),
 # TOWER_COMPILER (by default build/tower-compiler).
@@ -21,7 +22,10 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-[ -n "$input" ] || { sed -n '2,10s/^# \{0,1\}//p' "$0" >&2; exit 64; }
+if [ -z "$input" ]; then
+    [ "$output" = a.out ] || { sed -n '2,11s/^# \{0,1\}//p' "$0" >&2; exit 64; }
+    exec $(command -v rlwrap && echo -- "-m -q\"") $compiler --repl
+fi
 if [ -n "$only_c" ]; then exec $compiler "$input" --library "$root/lib/" -o "$output"; fi
 
 case $input in

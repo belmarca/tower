@@ -211,8 +211,6 @@ SEGMENT(rt_make_symbol)
 #define RANGE_OK(s, start, count) \
     (IS_STRING(s) && COUNT_OK(start) && COUNT_OK(count) && (start) + (count) <= FIX(STRING_LENGTH(s)))
 
-DECLARE(rt_after_trap);
-
 static sword transfer(struct processor *P, int writing, int fd, size_t start, size_t count)
 {
     /* The string is in the frame at P->sp. */

@@ -337,7 +337,7 @@ struct doubles { double p, q; } rt_to_doubles(word a, word b);
 /* Describes the segments: which procedure they belong to, what they save. */
 struct code_info {
     segment code;
-    word info;          /* #(name parameters captured source) */
+    word info;          /* #(name parameters captured position source) */
     word saved;         /* list of names of the saved variables, or #f for an entry point */
 };
 extern const struct code_info code_table[];

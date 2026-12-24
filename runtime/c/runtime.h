@@ -5,6 +5,7 @@
 **     heap.c      blocks, regions, garbage collection, stopping the world
 **     control.c   retry, call/cc, returning into the heap, apply
 **     scheduler.c green threads, processors
+**     inspect.c   for debuggers: what is in a closure, in a stack
 **     system.c    strings, symbols, input/output, start-up
 **
 ** Rules for everybody:
@@ -78,6 +79,13 @@ _Noreturn void fatal(const char *message);
 #else
 # define PAUSE()  __asm__ volatile("" ::: "memory")
 #endif
+
+/* A continuation: a header, the dynamic state, then stack words. */
+#define STACK_IMAGE(k)    (&OBJECT_FIELD(k, 2))
+#define IMAGE_WORDS(k)    (COUNT_OF(k) - 1)
+
+DECLARE(rt_continue);
+DECLARE(rt_after_trap);
 
 #define UNDERFLOW_WORDS  3                              /* size of an underflow frame */
 

@@ -1,6 +1,7 @@
 ;; The compiler as a program.
 ;;
 ;;     tower program.scm -o program.c [--library dir/] [--ir] [--source]
+;;     tower --repl [file.scm]
 
 (include "../lib/all.scm")
 (include "../lib/eval.scm")
@@ -13,6 +14,7 @@
 (include "image.scm")
 (include "backend-c.scm")
 (include "compile.scm")
+(include "repl.scm")
 
 ;; The library's macros are part of the compiler. This macro turns each
 ;; (define-macro (name . params) body ...) of a file into code that registers
@@ -29,6 +31,7 @@
 (builtin-macros "lib/macros.scm" "lib/dynamic.scm")
 
 (export-library)
+(hide-program)
 
 (define (usage)
   (write-string "usage: tower program.scm [-o program.c] [--library dir/] [--ir] [--source]\n" stderr)
@@ -46,6 +49,10 @@
           ((and (string=? (car l) "-o") (pair? (cdr l))) (loop (cddr l) input (cadr l) ir?))
           ((and (string=? (car l) "--library") (pair? (cdr l)))
            (set! library-directory (cadr l)) (loop (cddr l) input output ir?))
+          ((string=? (car l) "--repl")
+           (set! source-file "typed")
+           (for-each load-file (cdr l))
+           (repl))
           ((string=? (car l) "--ir") (loop (cdr l) input output #t))
           ((string=? (car l) "--source") (set! include-source? #t) (loop (cdr l) input output ir?))
           (else (loop (cdr l) (car l) output ir?)))))
