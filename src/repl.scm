@@ -81,11 +81,11 @@
                      (stop-profile!)
                      (show v)
                      (show-profile stdout))))
-      ((trace) (let ((names (map meaning (arguments))))
+      ((trace) (let ((names (map procedure-meant (arguments))))
                  (note-direct-calls names)
                  (for-each-possible trace names)
                  (print "traced: " (map without-run (trace)))))
-      ((untrace) (print "traced: " (map without-run (apply untrace (map meaning (arguments))))))
+      ((untrace) (print "traced: " (map without-run (apply untrace (map procedure-meant (arguments))))))
       ((load) (load-file (argument)))
       ((compile) (compile-definitions-here!))
       ((ir) (show-ir (argument)))
@@ -111,22 +111,27 @@
     (let ((go-on?
            (call/cc
             (lambda (leave)
-              (set! here (make-place (current-thread) (+ level 1) (leaving leave)))
+              (set-here! (make-place (+ level 1) (leaving leave)))
               (with-handler error-level
                 (lambda ()
                   (%on-signal 0 (lambda (n) #f))         ; while we read
                   (let ((x (read-with-lines stdin)))
                     (if (not guest?) (release-terminal!))
-                    (listen!)
+                    (listen! (current-thread))
                     (cond ((eof-object? x) #f)
                           ((equal? x ',q) #f)
                           (else (step x))))))))))
       (if go-on? (loop) #f))))
 
-;; Where to go when something happens: who talks to the user, the number that the next level
-;; will have, and a procedure that goes back to the present one.
-(define-record place thread level leave)
-(define here (make-place #f 1 #f))
+;; Where to go when something happens: the number that the next level will have, and a procedure
+;; that goes back to the present one. The main thread has its own; of the others, only one at a
+;; time can be at a level, that which has the terminal.
+(define-record place level leave)
+(define main-place (make-place 1 #f))
+(define guest-place #f)
+(define (guest?) (not (eq? (current-thread) %main-thread)))
+(define (here) (or (and (guest?) guest-place) main-place))
+(define (set-here! place) (if (guest?) (set! guest-place place) (set! main-place place)))
 
 ;; Called at the point of the error, by the handler: what we return is returned
 ;; by the call to `error'.
@@ -134,9 +139,9 @@
   (define (kind? k) (and (condition? c) (eq? (condition-kind c) k)))
   (let ((text (string-append "error: " (error-message c))))
     (flush-output stdout)
-    (if (kind? 'read) (begin (print text) (read-line stdin) ((place-leave here) #t)))
-    (let* ((frames (program-frames (call/cc error-frames) (if (kind? 'interrupt) 2 1)))
-           (value (enter-level text frames frames #f (can-return? c) (can-return? c))))
+    (if (kind? 'read) (begin (print text) (read-line stdin) ((place-leave (here)) #t)))
+    (let* ((frames (%whole-stack c (program-frames (call/cc error-frames) (if (kind? 'interrupt) 2 1))))
+           (value (enter-level text frames frames (can-return? c) (can-return? c))))
       (returning c)
       (if value (car value) (void)))))
 
@@ -144,25 +149,27 @@
 (define (can-return? c)
   (not (and (condition? c) (not (memq (condition-kind c) '(error interrupt deadlock))))))
 
-;; Start a level on top of the computation. shown: the frames to show now. guest?: are we in
-;; another thread than the REPL? Returns a list of the value given with ,return, or #f after
-;; ,go: if these are allowed.
-(define (enter-level text frames shown guest? return? go?)
-  (let ((before here))
+;; Start a level on top of the computation. shown: the frames to show now. Returns a list of the
+;; value given with ,return, or #f after ,go: if these are allowed.
+(define (enter-level text frames shown return? go?)
+  (let* ((guest? (guest?)) (first? (and guest? (not (eq? terminal-owner (current-thread))))))
     (stop-profile!)                      ; what the user does now does not belong to it
     (flush-output stdout)
-    (print (if guest? (%thread-label (current-thread)) "") text)
+    (write-string (string-append (if guest? (%thread-label (current-thread)) "") text "\n") stdout)
+    (if first? (claim-terminal!))        ; keep it while we are at this level or one above
     (show-frames shown stdout)
-    (if guest? (claim-terminal!))
-    (let ((value (call/cc (lambda (return)
-                   (%with-binding 'tracing #f          ; what is evaluated here is not part of the program
-                     (lambda ()
-                       (repl-level (place-level before) frames guest?
-                                   (and return? (lambda (v) (return (list v)))) (and go? (lambda () (return #f))))))
-                   ((if guest? end-this-thread (place-leave before)) #t)))))
-      (if guest? (release-terminal!))
-      (set! here before)
-      (listen!)
+    (let* ((before (here))
+           (value (call/cc (lambda (return)
+                    (%with-binding 'tracing #f          ; what is evaluated here is not part of the program
+                      (lambda ()
+                        (with-output-to stdout          ; nor of its output, if that goes to a string
+                          (lambda ()
+                            (repl-level (place-level before) frames guest?
+                                        (and return? (lambda (v) (return (list v)))) (and go? (lambda () (return #f))))))))
+                    (if first? (end-this-thread) ((place-leave before) #t))))))
+      (set-here! (if first? #f before))
+      (if first? (release-terminal!))
+      (listen! (if first? %main-thread (current-thread)))
       value)))
 
 ;; Another thread than the main one can stop at a breakpoint. Then it has to wait until nobody
@@ -175,16 +182,17 @@
 (define (release-terminal!)
   (set! terminal-owner #f)
   (mutex-unlock! terminal))
-(define (end-this-thread x)
+(define (end-this-thread)
+  (set! guest-place #f)
   (release-terminal!)
+  (listen! %main-thread)
   (%end-thread (current-thread) #f "ended by the user"))
 
-;; From now on, control-C starts an error level on top of our thread, whichever
+;; From now on, control-C starts an error level on top of this thread, whichever
 ;; thread the system calls.
-(define (listen!)
-  (let ((us (place-thread here)))
-    (define (interrupted) (error-level (make-condition 'interrupt "interrupted; ,go to go on" '())) (void))
-    (%on-signal 0 (lambda (n) (thread-interrupt! us interrupted)))))
+(define (listen! thread)
+  (define (interrupted) (error-level (make-condition 'interrupt "interrupted; ,go to go on" '())) (void))
+  (%on-signal 0 (lambda (n) (thread-interrupt! thread interrupted))))
 
 ;; Of all the frames, those of the program: without the first ones, `ours' at most, which are
 ;; of this file, and up to the next one of this file.

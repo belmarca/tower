@@ -237,6 +237,10 @@ Green threads, spread over all cores. How they work: [RUNTIME.md](RUNTIME.md).
 `wait-for-input` returns `#f` if so many seconds have passed, else `#t`: then try to read. Rarely, there is nothing
 after all, so wait again if the system says so (`EAGAIN`), as `retry` in `examples/http.scm` does.
 
+An error that ends a thread is reported at once, with a backtrace, and `thread-join` raises it again. In threads made by
+`parallel` and `parallel-map` it is not reported, but only raised again: it can be handled there, and if it is not, the
+backtrace starts with the frames of the thread.
+
 A program ends when its main thread does. If all threads wait for each other, the
 main thread gets an error of kind `deadlock`, at the place where it waits, after a report
 of what each other thread with a name is waiting for. `TOWER_CORES=n` limits the number of
