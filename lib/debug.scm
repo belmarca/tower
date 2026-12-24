@@ -116,11 +116,18 @@
 ;; The frames of k, without those of the machinery that signals and handles errors,
 ;; and of whoever started the program (src/run.scm).
 (define %enough-frames 10000)           ; the stack may take most of the memory: do not list it all
+;; Memory may just have ended, so this takes as little as it can: nobody else has this list, and we
+;; change it. (tests/debug/limits.sh fails if an error needs 4 MB.)
 (define (error-frames k)
-  (let loop ((l (%first-frames k %enough-frames)))
-    (cond ((or (null? l) (%frame-from? (car l) '("src/run.scm"))) '())
-          ((%frame-from? (car l) '("lib/errors.scm" "lib/dynamic.scm" "lib/debug.scm" "lib/interrupt.scm" "lib/advice.scm")) (loop (cdr l)))
-          (else (cons (car l) (loop (cdr l)))))))
+  (let ((all (cons #f (%first-frames k %enough-frames))))
+    (let loop ((before all))
+      (let ((l (cdr before)))
+        (cond ((null? l) (cdr all))
+              ((%frame-from? (car l) '("src/run.scm")) (set-cdr! before '()) (cdr all))
+              ((%frame-from? (car l) '("lib/errors.scm" "lib/dynamic.scm" "lib/debug.scm" "lib/interrupt.scm" "lib/advice.scm"))
+               (set-cdr! before (cdr l))
+               (loop before))
+              (else (loop l)))))))
 
 (define (%frame-from? f files)
   (let ((position (frame-position f)))

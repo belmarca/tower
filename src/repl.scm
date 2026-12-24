@@ -219,7 +219,12 @@
 ;; of this file, and up to the next one of this file.
 (define (program-frames l ours)
   (define (ours? f) (%frame-from? f '("src/repl.scm" "src/r7rs-repl.scm")))
-  (define (theirs l) (if (or (null? l) (ours? (car l))) '() (cons (car l) (theirs (cdr l)))))
+  (define (theirs l)                     ; changes the list, which `filter' has made
+    (if (or (null? l) (ours? (car l))) '()
+        (let loop ((last l))
+          (cond ((null? (cdr last)) l)
+                ((ours? (cadr last)) (set-cdr! last '()) l)
+                (else (loop (cdr last)))))))
   (define (skip l n) (if (and (> n 0) (pair? l) (ours? (car l))) (skip (cdr l) (- n 1)) l))
   (theirs (skip (filter (lambda (f) (not (%frame-from? f '("src/debugger.scm")))) l) ours)))
 
