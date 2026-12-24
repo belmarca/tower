@@ -4,6 +4,9 @@
     fuzz.py [--first N] [--count N] [--batch N] [--jobs N] [--modes plain,gc,asan]
             [--build DIR] [--no-reduce] [--direct]
     fuzz.py --show N            print case N as a program
+    fuzz.py --specialized ...   the same with the body of the test inside of (specialized ...);
+                                --no-callcc: leave out programs that use call/cc, for then
+                                the partial evaluator dares more
 
 --direct: other programs, for direct functions, see direct.py.
 R7RS programs, see r7rs.py, are compared with Gambit (or if there is no gsi, with the
@@ -21,6 +24,7 @@ whole heap around each one; asan has the sanitizers of GCC, also with tiny block
 In the REPL: module loads the definitions and compiles them with ,compile;
 module-gc does it in a REPL that itself is compiled with the options of gc; eval
 only loads them, so that the evaluator runs them. No C compiler: many more cases.
+residual, with --specialized: the evaluator runs what the partial evaluator has left.
 Divided over several files, see modules.py: whole compiles them at once, separate
 with tower -s and the options of gc, run with tower run.
 """
@@ -46,6 +50,7 @@ EXACT_MODES = ('exact', 'exact-run')
 RUN_MODES = ('run', 'r7rs-run', 'exact-run')
 GAMBIT = shutil.which('gsi')
 REPL_MODES = ('module', 'module-gc', 'eval')
+NOT_COMPILED = REPL_MODES + RUN_MODES + ('residual', 'r7rs-eval')     # not by us, before they run
 TIMEOUT = 60
 # Megabytes for each process that we start, with its children. A compiled program gives up
 # when 3/8 of its limit (TOWER_MEMORY) are alive: it must be able to keep what the seed can.
@@ -67,9 +72,15 @@ def program(cases, run=True, mode=''):
 
 
 def case(number, mode, options):
-    """The program with this number."""
+    """The program with this number; None if it is not wanted."""
     generator = R7RSGenerator if mode in R7RS_MODES else ExactGenerator if mode in EXACT_MODES else DirectGenerator if options.direct else Generator
-    return generator(number).case()
+    forms = generator(number).case()
+    if options.no_callcc and re.search(r'call/cc|\(generator ', ' '.join(text(f, number) for f in forms)):
+        return None
+    if options.specialized and mode not in R7RS_MODES:
+        name, header, *body = forms[-1]
+        forms[-1] = [name, header, ['specialized', ['let', [], *body]]]
+    return forms
 
 
 class Broken(Exception):
@@ -134,6 +145,18 @@ class Fuzzer:
                     raise Broken(f'the checked compiler: {status}: ' + err.decode('utf-8', 'replace')[-2000:])
         return path
 
+    def evaluator(self):
+        """Specializes a program and evaluates the rest: tests/specialize/evaluate.scm."""
+        path = self.dir + '/evaluate'
+        sources = [ROOT + '/src/specialize.scm', ROOT + '/src/expand.scm', ROOT + '/src/optimize.scm', ROOT + '/tests/specialize/evaluate.scm']
+        with self.lock:
+            if not os.path.exists(path) or os.path.getmtime(path) < max(map(os.path.getmtime, sources)):
+                env = {**os.environ, 'OPT': '-O1', 'JOBS': str(self.options.jobs)}
+                status, _, err = run([ROOT + '/bin/tower', sources[-1], '-o', path], 900, 2 * COMPILER_MEMORY, env=env)
+                if status != 0:
+                    raise SystemExit(f'the evaluator: {status}: ' + err.decode('utf-8', 'replace')[-2000:])
+        return path
+
     def in_repl(self, cases, path, mode, timeout):
         """The outcomes of the cases when their definitions are loaded into the REPL."""
         with open(path + '-definitions.scm', 'w') as f:
@@ -159,7 +182,7 @@ class Fuzzer:
         with open(path + '.scm', 'w') as f:
             f.write(program(cases, mode=mode))
         source, table = write_modules(cases, path + '-files') if mode in FILE_MODES else (path + '.scm', {})
-        if mode not in REPL_MODES + RUN_MODES + ('r7rs-eval',):
+        if mode not in NOT_COMPILED:
             problem = self.compile(source, path, mode)
             if problem is not None:
                 raise Broken(problem)
@@ -180,6 +203,8 @@ class Fuzzer:
             expected = outcomes([ROOT + '/build/seed', path + '.scm'], timeout)
         if mode == 'r7rs-eval':
             got = self.r7rs_eval(path, timeout)
+        elif mode == 'residual':
+            got = outcomes([self.evaluator(), ROOT + '/lib/', path + '.scm'], 2 * timeout, COMPILER_MEMORY)
         elif mode in REPL_MODES:
             got = self.in_repl(cases, path, mode, 3 * timeout)
         elif mode in RUN_MODES:                 # with compilation; -O0 wins over -O1
@@ -201,7 +226,9 @@ class Fuzzer:
         return different
 
     def batch(self, first, count, mode):
-        cases = [(n, case(n, mode, self.options)) for n in range(first, first + count)]
+        cases = [(n, c) for n in range(first, first + count) if (c := case(n, mode, self.options)) is not None]
+        if not cases:
+            return []
         name = f'batch-{first}-{mode}'
         try:
             return [(n, mode, a, b) for n, a, b in self.differences(cases, name, mode)]
@@ -219,7 +246,7 @@ class Fuzzer:
         best = case(number, mode, self.options)
         for step in range(60):
             candidates = sorted(smaller(best), key=size)
-            if mode in FILE_MODES:              # an unbound variable would be called by another name
+            if mode in FILE_MODES + ('residual',):    # an unbound variable would be called by another name
                 candidates = [c for c in candidates if set().union(*map(names, c)) <= set(map(defined, c))]
             seen, unique = set(), []
             for c in candidates:
@@ -229,7 +256,7 @@ class Fuzzer:
                     unique.append(c)
             found = None
             for i in range(0, len(unique), 150):
-                find = self.first_rejected if problem and mode not in REPL_MODES + RUN_MODES + ('r7rs-eval',) else self.first_different
+                find = self.first_rejected if problem and mode not in NOT_COMPILED else self.first_different
                 found = find(unique[i:i + 150], f'reduce-{number}-{mode}', mode, *([problem] if find == self.first_rejected else []))
                 if found:
                     break
@@ -383,12 +410,20 @@ def main():
     p.add_argument('--build', default=ROOT + '/build/fuzz-compiler')
     p.add_argument('--no-reduce', action='store_true')
     p.add_argument('--show', type=int)
+    p.add_argument('--specialized', action='store_true')
+    p.add_argument('--no-callcc', action='store_true')
     p.add_argument('--direct', action='store_true')
     options = p.parse_args()
     if options.show is not None:
         mode = options.modes.split(',')[0]
         print(program([(options.show, case(options.show, mode, options))], mode=mode))
         return 0
+
+    if options.no_callcc:                       # nor in what the programs use
+        global HEADER
+        with open(HERE + '/prelude.scm') as f:
+            prelude = re.sub(r'\n;; A procedure that returns, one at a time.*?(?=\n;; ----)', '', f.read(), flags=re.S)
+        HEADER = f'(include "{ROOT}/lib/all.scm")\n' + prelude
 
     stop_all_on_signals()
     fuzzer = Fuzzer(options)
