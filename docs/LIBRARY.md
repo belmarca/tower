@@ -65,6 +65,9 @@ same as itself. `equal?` looks into pairs, vectors and strings, not records.
 
 `map` calls `f` on the elements in order. With several lists, the shortest decides.
 
+Beware: these procedures stop at the end of a list with `pair?`, and do not report an improper list, or something
+that is no list at all: `(map car 5)`, `(reverse 5)` and `(sort 5 <)` are `()`. `length` and `list-ref` do report it.
+
 ## Vectors
 
     list->vector vector->list vector-fill! (v x) vector-copy subvector (v start end)
@@ -93,13 +96,15 @@ same as itself. `equal?` looks into pairs, vectors and strings, not records.
 Characters are code points, strings are bytes. `string-ref` and `string-set!` deal in **bytes**, seen as characters 0 to
 255. Procedures that convert between strings and sequences of characters (`string->list`, `list->string`, `string`,
 `read-char`, `write-char`) decode and encode UTF-8. A byte that is not part of valid UTF-8 decodes as the character of
-the same number. On ASCII text it all comes to the same.
+the same number. On ASCII text it all comes to the same. Beware of mixing the two: `(write-char (string-ref s i))` encodes
+a byte above 127 once more; there, use `write-byte`, or `string->list` first.
 
     char=? char<? char-numeric? char-alphabetic? char-whitespace? char-upper-case? char-lower-case?   (ASCII)
     char-upcase char-downcase
     string (c ...) string-ref string-set! substring (s start end) string-copy string->list list->string
     string-append (s ...) string-append* (list)   string-join (list separator)   string-split (s char)
-    string-index (s char [start]) string-search (s part)     position or #f
+    string-index (s char [start]) string-search (s part [start])     position or #f
+    string-trim (s)         without white space (ASCII) at both ends
     string-prefix? string-suffix? (part s)   string<?
     symbol->string symbol<? symbol-append (symbol-or-string ...)
 
@@ -154,9 +159,10 @@ The port is always optional and defaults to `(current-output)`, initially `stdou
     (open-output-file path) (open-output-executable path) (close-port port) (flush-output [port])
     (exit [status])                       flush stdout and stderr, then exit
 
-Files and `stdout` are buffered: a program must end with `exit`, or close its files. `stderr` is flushed by each
-operation. What one call writes stays together, also if several threads write to one port. A thread started inside
-`with-output-to-string` writes to that string too, but only what it has written before the end is there: join it first.
+Files and `stdout` are buffered. `stdout` is flushed when the program ends, and by each operation if it is a terminal;
+`stderr` by each operation. Files are not flushed at the end: close them. What one call writes stays together, also if
+several threads write to one port. A thread started inside `with-output-to-string` writes to that string too, but only
+what it has written before the end is there: join it first.
 Input ports are not locked: threads that share one must see to it themselves.
 
 `write` output reads back as equal data, except for symbols that contain delimiters or look like numbers, uninterned

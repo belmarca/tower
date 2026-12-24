@@ -8,8 +8,10 @@
 
 (define (%open-fd fd) (make-output-port fd (make-string 4096 0) 0 (new-mutex)))
 
+;; Flushed by each operation: stderr, and stdout if it is a terminal.
 (define stdout (%open-fd 1))
-(define stderr (%open-fd 2))            ; flushed by each operation
+(define stderr (%open-fd 2))
+(define %at-terminal? (%terminal? 1))
 
 (define (current-output) (%dynamic-ref 'output stdout))
 (define (with-output-to port thunk) (%with-binding 'output port thunk))
@@ -125,9 +127,10 @@
     (mutex-unlock! (output-port-mutex port))
     (if (pair? (thread-pending (%thread))) (%not-busy! (%thread)))))
 (define (%done port)
-  (when (eq? port stderr) (%flush port))
+  (when (or (eq? port stderr) (and %at-terminal? (eq? port stdout))) (%flush port))
   (%unclaim port))
 
+;; Errors in arguments come first, before other threads would have to wait.
 (define (write-byte b . port)
   (check-arg (lambda (b) (and (fixnum? b) (<= 0 b) (<= b 255))) b 'write-byte)
   (let ((port (%claim port))) (%put-byte b port) (%done port)))

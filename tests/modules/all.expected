@@ -18,4 +18,6 @@ other other 11
 (quotient 7 2 1) ((quotient 9 2 1) (quotient 8 3 2)) (apply f x)
 8 9 111
 square-side: bad argument: no-square
+1024 846 6765 55.0 4
+vector-length: bad argument: leaf
 status 0

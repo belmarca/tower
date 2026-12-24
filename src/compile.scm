@@ -18,6 +18,12 @@
   (and (member (file-name-of path) '("all.scm" "eval.scm"))
        (string-suffix? "lib/" (directory-of path))))
 
+;; What positions call a file: those of the library, wherever it is, lib/name.scm. The R7RS
+;; library is a part of the program when we compile the compiler for R7RS.
+(define (source-name path library?)
+  (if (or library? (string-suffix? "lib/r7rs/" (directory-of path))) (string-append "lib/" (file-name-of path))
+      (path-in-module path)))
+
 ;; The core forms of all top-level forms in the file.
 (define (expand-file path library?)
   (let ((port (open-input-file path)) (directory (directory-of path)) (previous source-file) (previous-path path-being-read))
@@ -28,7 +34,7 @@
     (let loop ((items '()))
       (set! source-lines '())
       (set! path-being-read path)
-      (set! source-file (if library? (string-append "lib/" (file-name-of path)) (path-in-module path)))
+      (set! source-file (source-name path library?))
       (let ((form (read-with-positions port
                     (lambda (pair line) (set! source-lines (cons (cons pair line) source-lines))))))
         (if (eof-object? form)
@@ -96,10 +102,13 @@
 (define (hidden-part items) (member '(call (global hide-program)) items))
 
 (define (expand-library)
-  (append (expand-file (string-append library-directory "all.scm") #t)
-          (expand-file (string-append library-directory "eval.scm") #t)
-          (expand-file (string-append library-directory "wrappers.scm") #t)
-          (fixed-wrappers)))
+  (let ((items (append (expand-file (string-append library-directory "all.scm") #t)
+                       (expand-file (string-append library-directory "eval.scm") #t)
+                       (expand-file (string-append library-directory "wrappers.scm") #t)
+                       (fixed-wrappers))))
+    (set! library-values (make-table))   ; for check-uses, below
+    (note-values! library-values items)
+    items))
 
 ;; Forget what we know about the global variables of the previous program.
 (define (reset-globals! library)
@@ -111,6 +120,74 @@
 ;; (name . label) for those of the names whose value is a known procedure.
 (define (static-procedures names)
   (map (lambda (n) (cons n n)) (filter (lambda (n) (global-procedure? (global-info n))) names)))
+
+;; Expand a file of the program, noting the global variables it mentions for `check-uses'.
+(define (expand-program-file path)
+  (let ((before note-uses?))
+    (set! global-uses '())
+    (set! note-uses? #t)
+    (let ((items (expand-file path #f)))
+      (set! note-uses? before)
+      items)))
+
+(define library-values (make-table))     ; see `note-values!'
+(define (note-values! values items)      ; global variable -> its value, or #f if it changes
+  (for-each (lambda (i)
+              (if (eq? (car i) 'define)
+                  (table-set! values (cadr i) (if (table-has? values (cadr i)) #f (caddr i)))))
+            items))
+
+;; Warn about variables that nobody defines, and calls with a wrong number of arguments,
+;; in the file just expanded: these are its items, before the names have been resolved.
+;; Not if the library has not been expanded: the debugger reads the source of a module again.
+(define warned '())                      ; full names; one warning for each is enough
+(define (check-uses items)
+  (define values (make-table))
+  (define own (make-table))              ; name or full name -> name
+  (define (resolve name) (or (table-ref own name #f) (table-ref imports name name)))
+  ;; In expansions of macros. An interface does not describe all variables of its module.
+  (define (of-a-module? text) (any (lambda (u) (string-prefix? (string-append (symbol->string (unit-name u)) "#") text)) (used-units)))
+  (define (assignments! x)
+    (if (and (pair? x) (eq? (car x) 'set-global!)) (table-set! values (resolve (cadr x)) #f))
+    (for-each-core assignments! x))
+  (define (warn-at use . l)
+    (write-string (string-append (place (vector-ref use 2) (vector-ref use 3) (vector-ref use 4)) ": warning: "
+                                 (string-append* l) "\n") stderr))
+  (define (check-definition i)           ; is it the second one of this name?
+    (let ((where (match (caddr i) (('lambda _ _ _ _ (position . _)) position) (_ #f))) (before (table-ref values (cadr i) #f)))
+      (if before
+          (write-string (string-append (if where (string-append where ": ") "") "warning: " (symbol->string (cadr i)) " is defined twice"
+                                       (if (string? before) (string-append ", before at " before) "") "\n") stderr))
+      (table-set! values (cadr i) (or where #t))))
+  (define (check use)
+    (let* ((written (vector-ref use 0)) (nargs (vector-ref use 1)) (name (resolve written)) (text (symbol->string written)))
+      (define (wrong! . l)
+        (set! warned (cons (if (table-has? own written) (full-name name) name) warned))
+        (apply warn-at use l))
+      (cond ((warned? name))
+            ((or (table-has? values name) (table-has? library-values name))
+             (match (table-ref values name (table-ref library-values name #f))
+               (('lambda _ params rest? . _)
+                (let ((n (- (length params) (if rest? 1 0))))
+                  (if (and nargs (or (< nargs n) (and (not rest?) (> nargs n))))
+                      (wrong! text " takes " (if rest? "at least " "") (number->string n)
+                              (if (= n 1) " argument" " arguments") ", here it gets " (number->string nargs)))))
+               (_ #f)))
+            ((not (or (built-in? name) (of-a-module? text))) (wrong! "unbound variable: " text)))))
+  (when (> (table-count library-values) 0)
+    (for-each check-definition (filter (lambda (i) (eq? (car i) 'define)) items))
+    (table-clear! values))
+  (for-each (lambda (n) (table-set! own n n) (table-set! own (full-name n) n)) (defined-names items))
+  (note-values! values items)
+  (for-each (lambda (u) (note-values! values (unit-items u))) (used-units))
+  (for-each (lambda (i) (assignments! (if (eq? (car i) 'define) (caddr i) i)))
+            (append items (append-map unit-items (used-units))))
+  (if (> (table-count library-values) 0) (for-each check (reverse global-uses))))
+
+(define (warned? name)                   ; `tower run' may have renamed it: see run.scm
+  (any (lambda (w) (or (eq? w name) (eq? (symbol-append 'run: w) name))) warned))
+
+(define (built-in? name) (or (primitive name) (assq name runtime-procedures) (eq? name 'apply)))
 
 (define (compile-file path)              ; returns the IR
   (let* ((library (expand-library))

@@ -17,8 +17,29 @@ Type ,help for help.
 > error: *: bad argument: x x
   0 in lambda (typed:22)
   1 in %map1 (lib/macros.scm:N): f = #<procedure lambda typed:22>, l = (x)
-  2 in %map1 (lib/macros.scm:N): v = 4
-  3 in %map1 (lib/macros.scm:N): v = 1
+  2 in %map1 (lib/macros.scm:N): _ = 4
+  3 in %map1 (lib/macros.scm:N): _ = 1
 1> > note: other compiled procedures may still use the old fib; ,compile again to update them
 > 20
+> > > 512
+> compiled 8 procedures
+> 512
+> 16
+> note: other compiled procedures may still use the old right; ,compile again to update them
+> 8
+> 1000
+> compiled 8 procedures
+> 2000
+> note: other compiled procedures may still use the old left; ,compile again to update them
+> compiled 8 procedures
+> error: car: bad argument: 0
+  0 in left (typed:41)
+  1 in left (typed:41): n = 1
+  2 in left (typed:41): n = 2
+  3 in left (typed:41): n = 3
+1>   0 in left (typed:41)
+  1 in left (typed:41): n = 1
+  2 in left (typed:41): n = 2
+  3 in left (typed:41): n = 3
+1> > > 1
 > 

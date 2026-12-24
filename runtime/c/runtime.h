@@ -33,6 +33,7 @@
 #define BLOCK_BYTES   ((size_t)1 << 20)                 /* a power of two */
 #endif
 #define BLOCK_WORDS   (BLOCK_BYTES / sizeof(word))
+#define MAX_C_STACK   ((size_t)8 << 20)                 /* what we use of one: see TRY_DIRECT in vm.h */
 #define LARGE_WORDS   (BLOCK_WORDS / 8)                 /* objects from this size on get blocks of their own */
 
 void  heap_init(void);
@@ -44,6 +45,7 @@ void  look_again(struct processor *P);                  /* after enter_runtime o
 ** needed, let other processors stop us. Uses P->sp and P->hp. */
 void  enter_runtime(struct processor *P, size_t words);
 
+int   room_for(struct processor *P, size_t words);      /* see ALLOCATE in system.c */
 word *allocate_large(struct processor *P, size_t words);  /* may be called after enter_runtime; never moves anything */
 
 void  begin_blocking(struct processor *P);

@@ -2,6 +2,19 @@
 
 ;; The expander has global variables: it serves one thread at a time.
 (define %expander (new-mutex))
+;; Errors are raised when it has stopped: their handlers may use it again.
+(define (%expanding thunk)
+  ((%call-with-mutex %expander
+     (lambda ()
+       (try (lambda () (let ((result (thunk))) (lambda () result)))
+            (lambda (c) (lambda () (r7:raise c))))))))
+
+;; The core forms for x, a list of forms; first those of libraries that had to be loaded,
+;; also by `environment' before.
+(define (expand-with-libraries x module)
+  (let* ((items (expand-program x module)) (libraries (reverse library-items)))
+    (set! library-items '())
+    (append libraries items)))
 
 (define %environments 0)
 
@@ -9,7 +22,7 @@
 (define (r7:environment . sets)
   (set! %environments (+ %environments 1))
   (let ((module (new-module (string-append "environment" (number->string %environments) ":") #f)))
-    (%call-with-mutex %expander (lambda () (import! sets module)))
+    (%expanding (lambda () (import! sets module)))
     module))
 
 (define %interaction-environment #f)
@@ -30,11 +43,7 @@
         (set-symbol-value! (cadr item) (eval-core (caddr item)))
         (eval-core item)))
   (check-arg module? environment 'eval)
-  (let ((items (%call-with-mutex %expander
-                 (lambda ()
-                   (let* ((items (expand-program (list x) environment)) (libraries (reverse library-items)))
-                     (set! library-items '())
-                     (append libraries items))))))
+  (let ((items (%expanding (lambda () (expand-with-libraries (list x) environment)))))
     (fold-left (lambda (result item) (run item)) (void) items)))
 
 (define (r7:load path . environment)

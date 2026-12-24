@@ -1,0 +1,6 @@
+(define (deep n) (if (= n 0) 1 (+ (deep (- n 1)) 1)))
+(deep 9.5)
+(deep 100000)
+,q
+(deep 100000)
+(make-vector 1000000000 0)

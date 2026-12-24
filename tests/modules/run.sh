@@ -130,7 +130,14 @@ check mistakes
 
 # What only warns: numbers of arguments, checked with the interface
 echo '(export f) (define (f x) (if (> x 0) (f (- x 1)) x))' >m.scm; echo '(use "m.scm") (define (g) (f 1 2))' >main.scm
-"$tower" run main.scm 2>&1 | grep -q 'm#f' || fail "no warning about the number of arguments"
+for how in 'run main.scm' '-c main.scm' '-s main.scm -o x'; do
+    "$tower" $how 2>&1 | grep -q '^main.scm:1: warning: f takes 1 argument, here it gets 2$' || fail "no warning about the number of arguments: $how"
+done
+# ... and names, in modules too, once
+echo '(export f)
+(define (f x)
+  (nosuch x))' >m.scm; echo '(use "m.scm") (define (g) (f 1))' >main.scm
+"$tower" run main.scm 2>&1 | grep -q '^m.scm:3: warning: unbound variable: nosuch$' || fail "no warning about an unbound variable"
 
 # ---- Where the files go
 
@@ -144,6 +151,15 @@ export TOWER_CACHE="$tmp/cache/new directory"
 [ "$(ls "$TOWER_CACHE"/*.interface | wc -l)" = 3 ] || { fail "files in TOWER_CACHE"; ls "$TOWER_CACHE"; }
 unset TOWER_CACHE
 echo "modules: TOWER_CACHE ok"
+
+# ---- A module has the source of its procedures once, not again for each call: C grows with the program
+
+mkdir "$tmp/long" && cd "$tmp/long"
+long() { echo "(export f) (define (f x)"; for i in $(seq "$1"); do echo "  (print x \"$i\" (list 'a 'b 'c x))"; done; echo "  x)"; }
+echo '(use "m.scm") (f 1)' >main.scm
+for n in 50 100; do long $n >m.scm; "$tower" run main.scm >/dev/null 2>"$tmp/out" || { fail "long"; cat "$tmp/out"; }; wc -c <.tower/m.c >$n; done
+[ "$(cat 100)" -lt $((3 * $(cat 50))) ] || fail "the C code grows too much: $(cat 50) and $(cat 100) bytes"
+echo "modules: size ok"
 
 # ---- Several compilers at the same time, from nothing and after changes
 

@@ -40,7 +40,8 @@ Only `#f` is false.
 - `(define ...)` at the start of a body behaves like `letrec*`. `letrec` is `letrec*`.
 - `(if #f #f)`, `set!` and `define` return void.
 - **Evaluation order is defined**: operator, then operands, left to right; let bindings in order.
-- Tail calls are proper. Recursion depth is limited only by memory.
+- Tail calls are proper. Recursion depth is limited only by memory; when that is used up, there is an error that can be handled
+  (kind `memory`, see RUNTIME.md).
 - A macro is a procedure from the unevaluated operands to a new form.
   Unhygienic; use `(gensym)`. The result is expanded again. A local variable
   shadows a macro or core form of the same name.
@@ -88,13 +89,13 @@ exactly the number of arguments shown, and are also first-class values.
     %line                        (x)  the same: where the call that follows is, see src/expand.scm
 
 `/` on two fixnums gives a fixnum if exact, otherwise a flonum. Division of
-fixnums by zero is an error; flonum division follows IEEE.
+fixnums by zero is an error, and so is `(/ -1152921504606846976 -1)`, an overflow; flonum division follows IEEE.
 
 n-ary use: `(+ a b c)`, `(- a)`, `(< a b c)`, `(bitwise-or a b c)`, etc. are
 accepted *in operator position*; the expander rewrites them to nested binary
-operations. The seed must accept them too. As first-class values `+ - * = <
-> <= >=` are variadic procedures (defined in the library as `(define (+ . xs)
-...)`-style wrappers by the compiler, natively in the seed).
+operations. The seed must accept them too. As first-class values `+ - * = < > <= >=`
+are variadic procedures (the compiler adds wrappers like `(define (+ . xs)
+...)` to the library, in the seed they are native).
 
 **Runtime procedures** (level B: in C in the seed, in the low-level dialect in
 the compiled system):
@@ -109,6 +110,7 @@ the compiled system):
     %close (fd)
     %exit (code)           immediately
     %clock ()              nanoseconds, monotonic, fixnum
+    %terminal? (fd)        is it a terminal?
     command-line ()        list of strings: program arguments, without the program name
 
 `string-hash`: h = 5381; for each byte b: h = (h * 33 + b) mod 2^61 (wrapped,

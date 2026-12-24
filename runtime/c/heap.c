@@ -17,6 +17,7 @@
 */
 #define _GNU_SOURCE
 #include <sys/mman.h>
+#include <unistd.h>
 #include "runtime.h"
 
 #define HEAP_BLOCKS  ((size_t)1 << 16)                      /* 64 GB of addresses, not of memory */
@@ -38,6 +39,18 @@ static size_t first_free;                                   /* no free block bef
 
 #define MINIMUM_BLOCKS  4                                   /* never collect more often than every... */
 
+/*
+** A program that needs too much memory gets an error, which it can handle like others:
+** the system would kill it, or somebody else. We never use more than `most_blocks`. As the
+** next collection may have to copy everything, only half of them can be filled. What
+** survives a collection may take 3/4 of that half, and the rest is for whoever handles the
+** error. If that does not free anything, there is another error when half of the
+** rest is gone, and so on.
+*/
+static size_t most_blocks;
+static size_t enough;                                       /* error if more survives */
+#define MAY_SURVIVE  (most_blocks / 8 * 3)
+
 static pthread_mutex_t heap_lock = PTHREAD_MUTEX_INITIALIZER;   /* protects all of the above */
 
 struct processor *processors[MAX_PROCESSORS];
@@ -55,6 +68,13 @@ void heap_init(void)
     if (p == MAP_FAILED) fatal("cannot reserve address space for the heap");
     heap = (word *)p;
     blocks_limit = MINIMUM_BLOCKS;
+    char *s = getenv("TOWER_MEMORY");
+    size_t megabytes = s ? strtoul(s, NULL, 10) : 0;
+    if (!megabytes) megabytes = (size_t)sysconf(_SC_PHYS_PAGES) / 2 * (size_t)sysconf(_SC_PAGESIZE) >> 20;
+    most_blocks = (megabytes << 20) / BLOCK_BYTES;
+    if (most_blocks > HEAP_BLOCKS) most_blocks = HEAP_BLOCKS;
+    if (most_blocks < 16 * MINIMUM_BLOCKS) most_blocks = 16 * MINIMUM_BLOCKS;
+    enough = MAY_SURVIVE;
 }
 
 
@@ -347,8 +367,8 @@ static word survivor(word v)
     return IS_HEADER(*p) ? 0 : *p;
 }
 
-/* All other processors are stopped, and we hold heap_lock. */
-static void collect(void)
+/* All other processors are stopped, and we, P, hold heap_lock. */
+static void collect(struct processor *P)
 {
     word *stacks = malloc(processor_count * sizeof(word));
     if (!stacks) fatal("out of memory");
@@ -395,7 +415,13 @@ static void collect(void)
     check_heap("after");
     free(stacks);
     size_t minimum = MINIMUM_BLOCKS * processor_count;
+    if (live > enough) P->exhausted = 1;
+    enough = live <= MAY_SURVIVE ? MAY_SURVIVE : live + (most_blocks / 2 - live) / 2;
     blocks_limit = blocks_used + (live > minimum ? live : minimum);
+    /* Collect once more between `enough` and the end, so that there is an error first. */
+    size_t last = enough + (most_blocks / 2 - enough) / 2;
+    if (blocks_limit > last) blocks_limit = last;
+    if (blocks_used >= blocks_limit) fatal("out of memory (the limit is TOWER_MEMORY, in MB)");
     /* Until the end of the next collection we will need this much again: what is
     ** allocated before it, and what it copies. Getting memory from the system is
     ** slower than copying to it. */
@@ -446,7 +472,7 @@ void begin_blocking(struct processor *P)
 void look_again(struct processor *P)
 {
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
-    if (__atomic_load_n(&P->preempt, __ATOMIC_RELAXED) || signals_pending() || interruption_pending(P)) interrupt(P);
+    if (__atomic_load_n(&P->preempt, __ATOMIC_RELAXED) || P->exhausted || signals_pending() || interruption_pending(P)) interrupt(P);
 }
 
 void end_blocking(struct processor *P)
@@ -479,7 +505,7 @@ void print_statistics(void)
             statistics.blocks_copied * BLOCK_BYTES >> 20, statistics.most_blocks * BLOCK_BYTES >> 20, processor_count);
 }
 
-static void stop_and_collect(void)
+static void stop_and_collect(struct processor *P)
 {
     word start = clock_ns(), ready;
     if (blocks_used > statistics.most_blocks) statistics.most_blocks = blocks_used;
@@ -487,7 +513,7 @@ static void stop_and_collect(void)
     for (int i = 0; i < processor_count; i++) set_reserve(processors[i], HUGE_RESERVE);
     while (running > 1) pthread_cond_wait(&stopped, &heap_lock);
     ready = clock_ns();
-    collect();
+    collect(P);
     statistics.collections++;
     statistics.blocks_copied += blocks_used - processor_count;
     statistics.stopping += ready - start;
@@ -512,7 +538,7 @@ void enter_runtime(struct processor *P, size_t words)
     int full = blocks_used > blocks_limit;                  /* see allocate_large */
     if (full || (size_t)(P->sp - P->hp) < RESERVE + words) {
         if (full || blocks_used + 1 > blocks_limit)
-            stop_and_collect();
+            stop_and_collect(P);
         else {                                              /* go on in a new region */
             word stack = close_region(P);
             new_region(P);
@@ -529,6 +555,16 @@ int never_moves(word object)
 {
     word *p = UNTAG_PTR(object, TAG_OBJECT);
     return !IN_HEAP(p) || block[BLOCK_OF(p)].use == LARGE;
+}
+
+/* May we allocate something large? If not, collect at the next space test: then ask again. */
+int room_for(struct processor *P, size_t words)
+{
+    pthread_mutex_lock(&heap_lock);
+    int ok = blocks_used + words / BLOCK_WORDS < most_blocks / 2;
+    if (!ok) blocks_limit = 0, set_reserve(P, HUGE_RESERVE);
+    pthread_mutex_unlock(&heap_lock);
+    return ok;
 }
 
 word *allocate_large(struct processor *P, size_t words)
@@ -555,6 +591,10 @@ void start_processor(struct processor *P)
     running++;
     set_reserve(P, RESERVE_BYTES);
     new_region(P);
+    pthread_attr_t usual;
+    size_t c_stack = 0;                                     /* how large is it? The main one is like the others */
+    if (!pthread_attr_init(&usual)) pthread_attr_getstacksize(&usual, &c_stack);
+    P->direct_bytes = (c_stack < MAX_C_STACK ? c_stack : MAX_C_STACK) / 16 & ~(size_t)7;
     P->id = processor_count;
     processors[P->id] = P;
     __atomic_store_n(&processor_count, processor_count + 1, __ATOMIC_RELEASE);

@@ -17,6 +17,7 @@ programs that once failed are kept. When you fix a bug, add it there, reduced.
 | File | |
 |---|---|
 | `generate.py` | makes a program from a number |
+| `direct.py` | another one, `--direct`: procedures whose recursion is a tree, and what makes direct functions stop (docs/DIRECT.md). In the programs of `generate.py` there are almost none |
 | `prelude.scm` | what these programs use: bounded printing, step limit, runner |
 | `fuzz.py` | compiles and runs them in batches, compares, reduces |
 | `everyday.py` | the part of the generator for what people write |

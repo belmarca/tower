@@ -339,6 +339,7 @@
           '()))))
 
 (define (substring s start end)
+  (if (not (and (<= 0 start) (<= start end) (<= end (string-length s)))) (%trap 'substring s (list start end)))
   (let ((r (make-string (- end start) 0)))
     (string-copy! r 0 s start (- end start))
     r))
@@ -377,11 +378,20 @@
     (let loop ((i (if (pair? start) (car start) 0)))
       (cond ((>= i n) #f) ((eq? (byte-ref s i) b) i) (else (loop (+ i 1)))))))
 
-;; Index of the first occurrence of string x in s, or #f.
-(define (string-search s x)
+;; Index of the first occurrence of string x in s, at `start' or later, or #f.
+(define (string-search s x . start)
   (let ((last (- (string-length s) (string-length x))))
-    (let loop ((i 0))
+    (let loop ((i (if (pair? start) (car start) 0)))
       (cond ((> i last) #f) ((%string-at? s i x) i) (else (loop (+ i 1)))))))
+
+;; Without white space at both ends.
+(define (string-trim s)
+  (define (white? i) (char-whitespace? (string-ref s i)))
+  (let loop ((start 0) (end (string-length s)))
+    (cond ((= start end) "")
+          ((white? start) (loop (+ start 1) end))
+          ((white? (- end 1)) (loop start (- end 1)))
+          (else (substring s start end)))))
 
 (define (string-prefix? x s)
   (and (<= (string-length x) (string-length s)) (%string-at? s 0 x)))

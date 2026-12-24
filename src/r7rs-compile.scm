@@ -40,12 +40,20 @@
       (compile-items (append library literals) (then-exit (set-uncaught program)) exported))))
 (define (set-uncaught program) (cons '(set-global! %uncaught (global r7:uncaught)) program))
 
-;; For `tower run': we have the library already, see src/run.scm.
+(define (r7rs-library-file name) (expand-file (string-append library-directory "r7rs/" name) #t))
+(define (r7rs-library core)
+  (let ((r7rs (r7rs-library-file "all.scm")))
+    (append (separate-names core r7rs) r7rs)))
+
+(define (note-program! module items) (void))         ; for the debugger: its top level, and all core forms
+
+;; For `tower run': we have the library already, see src/run.scm. Errors go where they
+;; go in this process: to the report, or to the debugger.
 (define (compile-r7rs-program path)
   (expand-r7rs-file path #f
     (lambda (library literals program exported)
       (provide-eval)
-      (compile-module library (then-exit (append literals (set-uncaught program)))))))
+      (compile-module library (then-exit (append literals program))))))
 
 ;; The same for `tower -s', where the library does not contain our front end.
 (define (compile-r7rs-separate path)
@@ -53,11 +61,6 @@
     (lambda (library literals program exported)
       (compile-module library (then-exit (append literals (set-uncaught program)))))))
 (define (compile-r7rs-library) (compile-library-items (r7rs-library (expand-library))))
-
-(define (r7rs-library-file name) (expand-file (string-append library-directory "r7rs/" name) #t))
-(define (r7rs-library core)
-  (let ((r7rs (r7rs-library-file "all.scm")))
-    (append (separate-names core r7rs) r7rs)))
 
 ;; The front end has done its work for the compiler. From now on it is that of the
 ;; program's `eval', which must find it as in an executable: knowing nothing of the
@@ -93,6 +96,7 @@
           (import! (map car r7rs-libraries) main))
       (let* ((items (expand-program forms main))
              (eval-items (if (and with-eval? (uses-eval? items)) (r7rs-library-file "eval.scm") '())))
+        (note-program! main (append library-items items))
         (f library
            (reverse literal-items)
            (append eval-items (reverse library-items) items)

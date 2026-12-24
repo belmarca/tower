@@ -23,6 +23,15 @@ int    rt_is_number(word w)            { return IS_NUMBER(w); }
 int    rt_both_numbers(word a, word b) { return IS_NUMBER(a) && IS_NUMBER(b); }
 struct doubles rt_to_doubles(word a, word b) { return (struct doubles){ number_value(a), number_value(b) }; }
 
+/* a / b, or STOPPED if it is an error or the result needs a box. */
+word rt_divide(word a, word b)
+{
+    if (!rt_both_numbers(a, b) || (IS_FIXNUM(a) && b == FIX(0)) || (a == FIX(FIX_MIN) && b == FIX(-1))) return STOPPED;
+    if (IS_FIXNUM(a) && IS_FIXNUM(b) && (sword)a % (sword)b == 0) return FIX((sword)a / (sword)b);
+    word w = flonum_encode(number_value(a) / number_value(b));
+    return IS_FLONUM_WORD(w) ? w : STOPPED;
+}
+
 
 /* ---- Vectors and strings ------------------------------------------------------------ */
 
@@ -35,6 +44,12 @@ struct doubles rt_to_doubles(word a, word b) { return (struct doubles){ number_v
             hp += (n) + 1;                                                  \
         } else {                                                            \
             POLL(name, args);                                               \
+            if (UNLIKELY(!room_for(&vm, (n) + 1))) {                        \
+                if (vm.denied) { vm.denied = 0; FAIL("memory", FIX((n) >> 17), FALSE); } \
+                vm.denied = 1;                                              \
+                POLL(name, args);           /* fails, so we will be back */ \
+            }                                                               \
+            vm.denied = 0;                                                  \
             object = TAG_PTR(allocate_large(&vm, (n) + 1), TAG_OBJECT);       \
         }                                                                   \
         HEADER_OF(object) = (header);                                       \
@@ -254,6 +269,12 @@ SEGMENT(rt_exit)
     exit(IS_FIXNUM(a1) ? (int)UNFIX(a1) : 70);
 }
 
+/* (%terminal? fd): is a person watching? */
+SEGMENT(rt_terminalP)
+{
+    RETURN(IS_FIXNUM(a1) && isatty((int)UNFIX(a1)) ? TRUE : FALSE);
+}
+
 word clock_ns(void)
 {
     struct timespec t;
@@ -303,6 +324,7 @@ CHECKED(rt_open, 2)
 CHECKED(rt_close, 1)
 CHECKED(rt_exit, 1)
 CHECKED(rt_clock, 0)
+CHECKED(rt_terminalP, 1)
 CHECKED(rt_command_line, 0)
 
 
