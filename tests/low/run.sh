@@ -135,6 +135,10 @@ refused 'e.scm:2: define-primitive: no such operation: (+ value word)' <<'X'
 
 (define-primitive (f (x value)) value (+ x 1))
 X
+refused 'e.scm:2: define-primitive: no such operation: (+ word value)' <<'X'
+(exact-numbers)
+(define-primitive (f (x value)) value (word->fixnum (+ (fixnum->word x) #xFFFFFFFFFFFFFFFFFF)))
+X
 echo "low: $number errors done"
 
 [ $failed = 0 ] && echo "low: all tests passed"

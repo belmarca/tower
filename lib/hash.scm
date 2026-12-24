@@ -33,7 +33,8 @@
         ((null? k) 1)
         ((eq? k #t) 2)
         ((eq? k #f) 3)
-        (else (%trap 'hash k #f))))
+        (else (%hash-other k))))
+(define (%hash-other k) (%trap 'hash k #f)) ; for exact numbers: see lib/exact.scm
 
 ;; Fibonacci hashing: multiply by 2^61 / golden ratio^2, and keep the high bits,
 ;; which depend on all bits of n.

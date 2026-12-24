@@ -53,6 +53,7 @@ in a table of the back end. This is the whole idea, and the rules follow from it
   itself. Work that takes long is done in portions: `run-steps!` in `examples/vm.scm` returns after some number of
   steps, and an ordinary loop calls it again.
 - It does not check its arguments. The ordinary procedure around it does. Policy is above, mechanism below.
+  This includes `double`: it must be given a flonum, not `3`.
 - Ordinary code can use it if all its types are `value` or `double`: it is called without a frame or a test, and is
   inlined by the C compiler. As a value (`(map f l)`) it is a procedure like any other. Primitives with words in their
   signature are only for other low-level procedures.
@@ -155,6 +156,8 @@ Others need the definition itself, as with a macro, since it becomes part of the
 contains its low-level procedures, in the core language, and each C file has its own copy of those it uses, as an `inline`
 function. The price is also that of a macro: changing the body of one recompiles the modules that use this module.
 
+In a file with `(exact-numbers)` ([NUMBERS.md](NUMBERS.md)), `+` in a low-level procedure is still that of words.
+
 ## How it relates to `define-host`
 
 [`define-host`](HOST.md) is for what belongs to somebody else: a body in the language of the host, whose arguments
@@ -239,11 +242,6 @@ The low level is worth having for what is *new*: byte-code interpreters, parsers
 the place where a second target with memory starts. Its value grows with the number of targets, and today there is
 one.
 
-**To decide.**
-
-1. Keep it? The alternative is to leave these procedures in C and to use `define-host` for speed.
-2. If so, as a feature for programs, or only for the library? A mistake in low-level code corrupts memory, and nothing
-   else in the language can do that, except `define-host`.
-3. May the compiler use it for itself? Then the seed must learn words, by our estimate some 100 lines of C.
-4. Is the collector to move one day? Then atomic operations and global variables are next, and the design has to show
-   that it can express them as simply as the rest.
+**Decided.** It is a feature for programs too, with this warning: a mistake in low-level code corrupts memory, and
+nothing else in the language can do that, except `define-host`. The compiler does not use it for itself, so the seed
+does not have to learn words (some 100 lines of C, by our estimate). The collector stays in C.

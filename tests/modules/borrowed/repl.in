@@ -1,0 +1,18 @@
+(use "big.scm")
+huge
+(list third '1/2 (symbol? '1/2))
+(next maximum)
+(+ maximum 1)
+(define (f x) (next (scale x)))
+,compile
+(f 2)
+(exact-numbers)
+(+ maximum 1/2)
+(define (g x) (* (f x) huge))
+,compile
+(g 1)
+(use "plain.scm")
+(add 1 huge)
+(same? huge (expt 2 100))
+(square 3)
+plain-half

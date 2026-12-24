@@ -422,7 +422,7 @@
        (list (expand-definition (normalize-define form))))
       (('define . rest)
        (let ((d (normalize-define form)))
-         (if (and (not library?) (or (primitive (car d)) (find-low-procedure (table-ref imports (car d) #f)) (eq? (car d) 'apply)))
+         (if (or (primitive (car d)) (find-low-procedure (table-ref imports (car d) #f)) (eq? (car d) 'apply))
              (table-set! user-globals (car d) #t))
          (if (not library?) (begin (table-set! macro-helpers (car d) (cadr d)) (note-definition! (car d) (cadr d))))
          (list (expand-definition d))))

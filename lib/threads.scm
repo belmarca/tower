@@ -60,18 +60,35 @@
          (dynamic (cons (cons 'handlers handlers) (%dynamic))))
     (set-cdr! handlers handlers)        ; see %fail-thread
     (if (pair? name) (begin (%register! parent) (%register! t)))
-    (set-thread-resume! t (lambda ()
-                             (%set-dynamic! dynamic)
-                             (set-thread-pending! t #f) ; now it can handle interruptions
-                             (%end-thread t #t (thunk))))
+    (letrec ((start (lambda ()          ; has a name for %without-threads
+                      (%set-dynamic! dynamic)
+                      (set-thread-pending! t #f) ; now it can handle interruptions
+                      (%end-thread t #t (thunk)))))
+      (set-thread-resume! t start))
     (%ready! t)
     t))
 
 (define (%report-thread-error t c)
-  (write-string (string-append "error in thread"
-                               (if (thread-name t) (string-append " " (%name->string (thread-name t))) "")
-                               ": " (condition->string c) "\n")
-                stderr))
+  (%report-error (string-append "error in thread" (if (thread-name t) (string-append " " (%name->string (thread-name t))) "") ": ")
+                 c (%without-threads (call/cc error-frames))))
+
+;; A thread for somebody who will join it: an error is reported, or handled, only there. We keep a
+;; procedure that returns the frames of the stack that failed, for %whole-stack.
+(define (%spawn-helper thunk)
+  (%spawn thunk '() (lambda () #f)
+          (lambda (t c)
+            (let ((inner (%origin c)))
+              (call/cc (lambda (k) (set-thread-resume! t (lambda () (append (inner) (%without-threads (error-frames k)))))))))))
+;; If c came out of such a thread, by `thread-join': that procedure.
+(define (%origin c)
+  (let ((t (%dynamic-ref 'failed-thread #f)))
+    (if (and t (eq? c (thread-result t)) (procedure? (thread-resume t))) (thread-resume t) (lambda () '()))))
+;; frames: of our stack, where c has been raised
+(define (%whole-stack c frames)
+  (let ((origin ((%origin c)))) (if (null? origin) frames (append origin (%without-threads frames)))))
+;; A lambda of this file may be the one in `parallel-map', with the procedure of the program inlined.
+(define (%without-threads frames)
+  (filter (lambda (f) (or (eq? (or (frame-name f) 'lambda) 'lambda) (not (%frame-from? f '("lib/threads.scm"))))) frames))
 
 ;; The three that follow are for our own thread, t, and do not return.
 ;; An interruption that has arrived comes first; none can come later.
@@ -116,7 +133,8 @@
 ;; Wait until t has ended. Returns its value, or raises what ended it.
 (define (thread-join t)
   (%wait-for-end t)
-  (if (thread-ok? t) (thread-result t) (raise (thread-result t))))
+  (if (thread-ok? t) (thread-result t)
+      (%with-binding 'failed-thread t (lambda () (raise (thread-result t))))))
 (define (%wait-for-end t)
   (define (enter me)                    ; #f if there is no need to
     (let ((waiting (thread-waiting t)))
@@ -221,10 +239,10 @@
 
 ;; (parallel e ...): the list of the values, computed at the same time.
 (define-macro (parallel . l)
-  `(map thread-join (list ,@(map (lambda (e) `(future ,e)) l))))
+  `(%parallel (list ,@(map (lambda (e) `(lambda () ,e)) l))))
 
-(define (parallel-map f l)
-  (map thread-join (map (lambda (x) (spawn (lambda () (f x)))) l)))
+(define (parallel-map f l) (%parallel (map (lambda (x) (lambda () (f x))) l)))
+(define (%parallel thunks) (map thread-join (map %spawn-helper thunks)))
 
 ;;; ---------------------------------------------------------------- Queues
 

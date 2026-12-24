@@ -63,6 +63,13 @@ timeout 120 build/tower-compiler --repl < tests/debug/break.in > "$tmp/break" 2>
 check break
 timeout 120 bin/tower debug -b mean -b debug.scm:4 tests/debug/debug.scm < tests/debug/break-native.in > "$tmp/break-native" 2>&1
 check break-native
+# Threads stop too, one after the other; at the end of the input, they and the program end.
+timeout 120 bin/tower debug -b triple tests/debug/threads.scm < tests/debug/threads.in > "$tmp/threads" 2>&1
+echo "exit status $?" >> "$tmp/threads"
+check threads
+# An error in a thread of parallel-map: where it was. It is not reported if it is handled.
+timeout 120 bin/tower run tests/debug/threads.scm > "$tmp/threads-native" 2>&1
+check threads-native
 # All that with modules: compiled separately, in the REPL; from source, in the debugger. The
 # profiler shows their lines in both.
 cp -r tests/debug/modules "$tmp/program-modules"

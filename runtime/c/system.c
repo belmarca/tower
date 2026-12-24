@@ -93,6 +93,28 @@ SEGMENT(rt_make_string)
 }
 
 
+/* (%make-digits n): a large integer of n digits, all 0, to be filled in */
+SEGMENT(rt_make_digits)
+{
+    if (!COUNT_OK(a1)) FAIL("%make-digits", a1, FALSE);
+    size_t n = UNFIX(a1);
+    word x;
+    ALLOCATE(x, rt_make_digits, 1, HEADER(KIND_BIGNUM, n), n);
+    memset(&OBJECT_FIELD(x, 1), 0, n * sizeof(word));
+    RETURN(x);
+}
+
+/* (%finish-digits! x n negative?): keep the first n digits, and set the sign. What is
+** left over becomes an object of its own, as others may walk through the heap. */
+SEGMENT(rt_finish_digitsX)
+{
+    size_t n = UNFIX(a2), old = COUNT_OF(a1);
+    if (n < old) OBJECT_FIELD(a1, n + 1) = HEADER(KIND_BIGNUM, old - n - 1);
+    HEADER_OF(a1) = HEADER(a3 == FALSE ? KIND_BIGNUM : KIND_NEGATIVE, n);
+    RETURN(a1);
+}
+
+
 /* ---- Symbols ----------------------------------------------------------------------------- */
 
 /*
@@ -300,6 +322,8 @@ SEGMENT(rt_command_line)
 CHECKED(rt_make_vector, 2)
 CHECKED(rt_make_string, 2)
 CHECKED(rt_make_record, 2)
+CHECKED(rt_make_digits, 1)
+CHECKED(rt_finish_digitsX, 3)
 CHECKED(rt_string_gtsymbol, 1)
 CHECKED(rt_make_symbol, 1)
 CHECKED(rt_read, 4)

@@ -1,0 +1,41 @@
+(exact-numbers)
+;; Large numbers: the same computations as in large.py, large.c (with GMP) and, for
+;; Gambit, large-gambit.scm. Prints the best of three times, and a check of the result.
+(define (product a b) (if (= a b) a (let ((m (quotient (+ a b) 2))) (* (product a m) (product (+ m 1) b)))))
+(define (simple n) (let loop ((i 1) (r 1)) (if (> i n) r (loop (+ i 1) (* r i)))))
+(define (fib n)      ; fast doubling
+  (let loop ((bit (- (integer-length n) 1)) (a 0) (b 1))
+    (if (< bit 0) a
+      (let* ((c (* a (- (* 2 b) a))) (d (+ (* a a) (* b b))))
+        (if (bit-set? bit n) (loop (- bit 1) d (+ c d)) (loop (- bit 1) c d))))))
+(define (pidigits n)  ; Gibbons' spigot, as in the benchmarks game
+  (let loop ((i 0) (k 1) (n1 1) (n2 0) (d 1) (sum 0))
+    (if (= i n) sum
+     (let* ((k2 (+ (* 2 k) 1)) (n2b (* (+ n2 (* 2 n1)) k2)) (d (* d k2)) (n1 (* n1 k)) (n2 n2b) (k (+ k 1)))
+       (if (> n1 n2) (loop i k n1 n2 d sum)
+         (let ((q3 (quotient (+ (* n1 3) n2) d)) (q4 (quotient (+ (* n1 4) n2) d)))
+            (if (= q3 q4) (loop (+ i 1) k (* n1 10) (* (- n2 (* q3 d)) 10) d (modulo (+ (* sum 10) q3) 1000000007))
+              (loop i k n1 n2 d sum))))))))
+(define (rsa bits reps)
+  (let* ((m (+ (expt 3 (quotient (* bits 1000) 1585)) 2)) (e (- (expt 2 (- bits 1)) 12345)))
+    (let loop ((i 0) (x 7)) (if (= i reps) (modulo x 1000000007) (loop (+ i 1) (expt-mod (+ x i) e m))))))
+(define (timed name f)
+  (let loop ((i 0) (best (expt 10 18)) (r #f))
+    (if (< i 3)
+        (let* ((start (%clock)) (r (f))) (loop (+ i 1) (min best (- (%clock) start)) r))
+        (print name " " (/ (quotient best 1000) 1000.) " " (if (string? r) (string-length r) (modulo r 1000000007))))))
+(define wanted (if (pair? (command-line)) (car (command-line)) ""))
+(define-macro (bench name e) `(if (string-search ,name wanted) (timed ,name (lambda () ,e))))
+
+(bench "factorial-20000-simple" (simple 20000))
+(bench "factorial-100000" (product 1 100000))
+(define f (product 1 100000))
+(bench "factorial-100000-print" (number->string f))
+(define s (number->string f))
+(bench "factorial-100000-read" (string->number s))
+(bench "fibonacci-10M" (fib 10000000))
+(define g (if (string-search "fibonacci-10M-print" wanted) (fib 10000000) 0))
+(bench "fibonacci-10M-print" (number->string g))
+(bench "pidigits-3000" (pidigits 3000))
+(bench "rsa-2048-10x" (rsa 2048 10))
+(bench "rsa-4096-3x" (rsa 4096 3))

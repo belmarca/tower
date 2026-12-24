@@ -101,6 +101,13 @@ its errors are those of `(- x)`.
     %byte-ref %byte-set!          (string and fixnum index known; bounds, and byte must be a fixnum 0..255)
     %vector-length %string-length
 
+**Large integers** (NUMBERS.md; unchecked):
+
+    %low-digit %high-digit        (a b c d e f) the digits in base 2^60 of a b + c d + e + f
+    %sum-fits? %difference-fits? %product-fits?      test: two fixnums (anything else: no), and the result is one
+    %digit-count %digit-ref %digit-set! %negative-bignum?      of a large integer
+    %ratio %numerator %denominator
+
 `eq? pair? null? fixnum? ... = < > <= >= %record? symbol-bound?` are tests. In a value
 context a test gives `#t`/`#f`.
 
