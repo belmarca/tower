@@ -11,34 +11,55 @@
 
 ;; ---- Running by lines ---------------------------------------------------------------------
 
+;; The definitions that a person has written, by the name of the variable. (Those made by a macro
+;; consist of forms that the reader has not seen.) scope: what names mean there.
+(define-record written name x lines file scope)
+(define sources-known (make-table))
+(define (remember-source! name x)
+  (if (and (pair? x) (any (lambda (x) (and (pair? x) (assq x source-lines))) x))
+      (table-set! sources-known (global-of name) (make-written name x source-lines source-file (this-state)))))
+
+;; Modules that were compiled separately: read them when somebody asks.
+(define (learn-sources! unit)
+  (if (not (any (lambda (n) (eq? (module-of n) unit)) (table-keys sources-known)))
+      (let ((host-code (all-host-code)))
+        (unit-from-source (unit-path unit) #f)
+        (set-all-host-code! host-code))))
+(define (learn-all-sources!) (for-each learn-sources! (used-units)))
+(define (forget-sources! unit)           ; there is a new version
+  (for-each (lambda (n)
+              (when (string-prefix? (string-append (symbol->string (unit-name unit)) "#") (symbol->string n))
+                (table-delete! sources-known n)
+                (forget-lines-of! n)))
+            (table-keys sources-known)))
+(define (source-of name)                 ; or #f
+  (if (module-of name) (learn-sources! (module-of name)))
+  (table-ref sources-known name #f))
+
 ;; The procedure called name, in a version that calls %at-line; #f if we do not have its source.
-;; We keep it in the vector with the source (see src/expand.scm).
 (define (by-lines name)
   (let ((source (source-of name)))
     (and source
-         (let ((core (expand-by-lines name source)))
+         (let ((core (expand-by-lines source)))
            (and (lambda-form? core) (begin (load-host-code!) (eval-core core)))))))
 
-(define (expand-by-lines name source)
+(define (expand-by-lines source)
   (define (mark x line outer e)
     (if (or (eqv? line outer) (and (pair? e) (memq (car e) '(quote global lambda)))) e
         (list 'begin (list 'call '(global %at-line) (list 'quote (position-in source line)) (list 'quote x)) e)))
-  (let ((lines source-lines) (file source-file) (before mark-line))
-    (define (set-all! l f m) (set! source-lines l) (set! source-file f) (set! mark-line m) (set! current-line #f))
-    (set-all! (vector-ref source 1) (vector-ref source 2) mark)
-    (let ((core (try (lambda () (car (rename-ours (list (expand-named name (vector-ref source 0) '())))))
-                     (lambda (c) (set-all! lines file before) (raise c)))))
-      (set-all! lines file before)
+  (let ((lines source-lines) (file source-file) (before mark-line) (scope (this-state)))
+    (define (set-all! l f m s) (set! source-lines l) (set! source-file f) (set! mark-line m) (set! current-line #f) (set-state! s))
+    (define (restore!) (set-all! lines file before scope))
+    (set-all! (written-lines source) (written-file source) mark (written-scope source))
+    (let ((core (try (lambda () (car (resolve-names (list (expand-named (written-name source) (written-x source) '())) imports '() file)))
+                     (lambda (c) (restore!) (raise c)))))
+      (restore!)
       core)))
-(define (position-in source line) (string-append (vector-ref source 2) ":" (number->string line)))
-
-;; Sources are known by the names in the program.
-(define (source-of name)
-  (any (lambda (s) (and (eq? (our-name (car s)) name) (cdr s))) (table->list definition-sources)))
+(define (position-in source line) (string-append (written-file source) ":" (number->string line)))
 
 (define (steppable-names)                ; all procedures whose source we have
-  (filter (lambda (n) (and (symbol-bound? n) (procedure? (symbol-value n))))
-          (map our-name (table-keys definition-sources))))
+  (learn-all-sources!)
+  (filter (lambda (n) (and (symbol-bound? n) (procedure? (symbol-value n)))) (table-keys sources-known)))
 
 (define line-breakpoints '())            ; (("file:line", as given to %at-line . procedure) ...)
 
@@ -105,7 +126,7 @@
 
 (define (break-at! at)
   (cond ((file-and-line at) => (lambda (l) (break-at-line! (car l) (cdr l))))
-        (else (let ((name (%global-procedure-name (our-name at))))
+        (else (let ((name (%global-procedure-name (meaning at))))
                 (note-direct-calls (list name))
                 (advise name (call-advice name) 'break)))))
 
@@ -117,21 +138,21 @@
 
 ;; Stop at this line, or the next one of the same procedure where something starts.
 (define (break-at-line! file line)
-  (define (lines source) (map cdr (vector-ref source 1)))
+  (define (lines source) (map cdr (written-lines source)))
   (define (here? source)
-    (and (same-place? (vector-ref source 2) file)
+    (and (same-place? (written-file source) file)
          (<= (fold-left min line (lines source)) line (fold-left max 0 (lines source)))
-         (lambda-form? (expand-by-lines #f source))))
+         (lambda-form? (expand-by-lines source))))
   (define (marked-lines source)
     (let ((found '()) (positions (map (lambda (l) (cons (position-in source l) l)) (delete-duplicates (lines source)))))
       (core-any? (lambda (x) (match x
                                (('call ('global '%at-line) ('quote p) _) (set! found (cons (cdr (assoc p positions)) found)) #f)
                                (_ #f)))
-                 (expand-by-lines #f source))
+                 (expand-by-lines source))
       (sort found <)))
-  (let ((found (find (lambda (s) (here? (cdr s))) (table->list definition-sources))))
+  (let ((found (begin (learn-all-sources!) (find (lambda (s) (here? (cdr s))) (table->list sources-known)))))
     (if (not found) (error "there is no global procedure at" (string->symbol (string-append file ":" (number->string line)))))
-    (let* ((name (our-name (car found))) (l (marked-lines (cdr found))) (after (filter (lambda (n) (>= n line)) l))
+    (let* ((name (car found)) (l (marked-lines (cdr found))) (after (filter (lambda (n) (>= n line)) l))
            (f (and (pair? l) (by-lines name))))
       (if (not f) (error "there is nothing to stop at in" name))
       (note-direct-calls (list name))
@@ -145,9 +166,11 @@
     (if l
         (set! line-breakpoints
           (filter (lambda (b) (not (same-place? (car b) (string-append (car l) ":" (number->string (cdr l)))))) line-breakpoints))
-        (unadvise (our-name at) 'break)))
+        (unadvise (meaning at) 'break)))
   (remove-lines!))
-(define (same-place? full s) (or (string=? full s) (string-suffix? (string-append "/" s) full)))
+;; The names of files in modules are relative to the directory of the module.
+(define (same-place? full s)
+  (or (string=? full s) (string-suffix? (string-append "/" s) full) (string-suffix? (string-append "/" full) s)))
 (define (remove-lines!)                  ; where there are no breakpoints left
   (for-each (lambda (n) (if (not (any (lambda (b) (eq? (cdr b) n)) line-breakpoints)) (unadvise n 'lines)))
             (%advised-with 'lines)))
@@ -161,7 +184,7 @@
   (for-each (lambda (n) (unadvise n 'break)) (%advised-with 'break)))
 
 (define (show-breakpoints)
-  (print "breakpoints: " (append (%advised-with 'break) (reverse (map car line-breakpoints)))))
+  (print "breakpoints: " (append (map without-run (%advised-with 'break)) (reverse (map car line-breakpoints)))))
 
 ;; ---- tower debug [option ...] program.scm argument ... ------------------------------------------
 
@@ -175,6 +198,7 @@
     (set! main-file path)
     (prepare-debugger!)
     (set! open-calls? #t)
+    (set! from-source? #t)
     (set! %uncaught (lambda (c)
                       (set! source-file "typed")
                       (error-level c)))
@@ -189,11 +213,11 @@
     (define (option f)
       (let ((x (car (read-from-string (car arguments))))) (at-start! (lambda () (f x))))
       (options (cadr arguments) (cddr arguments)))
-    (cond ((option? "-t") (option (lambda (x) (trace (our-name x)))))
+    (cond ((option? "-t") (option (lambda (x) (trace (meaning x)))))
           ((option? "-b") (option break-at!))
           (else (start path arguments))))
   options)
 
 (define (prepare-debugger!)              ; the REPL needs it too
   (set! interactive? #t)                 ; see host.scm
-  (set! definition-sources (make-table)))
+  (set! note-definition! remember-source!))

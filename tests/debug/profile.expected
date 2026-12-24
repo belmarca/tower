@@ -3,6 +3,7 @@ all many (tests/debug/profile.scm:19)
 all repeat (tests/debug/profile.scm:2)
 all tests/debug/profile.scm:15: (+
 all tests/debug/profile.scm:16: (work
+all tests/debug/profile.scm:22: (many
 all tests/debug/profile.scm:2: (define
 all tests/debug/profile.scm:5: (define
 own slow (tests/debug/profile.scm:3)

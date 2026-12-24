@@ -8,6 +8,7 @@ readable C, built from nothing but a C compiler.
     $ bin/tower                   # read, evaluate, print
     $ bin/tower run prog.scm      # compile and run, at once
     $ bin/tower prog.scm -o prog  # a native program
+    $ bin/tower -s prog.scm -o prog      # the same, compiling only what has changed
 
 - **Bootstraps from source.** `seed/seed.c`, a simple interpreter, runs the compiler
   on its own source. The result compiles itself again, and must produce the same
@@ -31,6 +32,8 @@ readable C, built from nothing but a C compiler.
   is for flame graphs. `,profile expression` in the REPL.
 - **Native code in the REPL.** `,compile` turns what you have defined into machine
   code in a fraction of a second, and loads it into the running system.
+- **Modules without build files.** Files that `(use "other.scm")` are compiled together, for the fastest code, or
+  separately, when they have changed; small procedures are inlined in either case ([docs/MODULES.md](docs/MODULES.md)).
 - **First-class continuations in constant time**, recursion limited by memory only,
   and a parallel garbage collector.
 - **Runs standard Scheme too.** R7RS-small, with hygienic macros and libraries, is a layer
@@ -61,7 +64,7 @@ readable C, built from nothing but a C compiler.
 | | |
 |---|---|
 | `seed/`      | the interpreter in C that starts everything |
-| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `live`, `backend-c`; the REPL |
+| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `live`, `backend-c`; modules; the REPL |
 | `lib/`       | the library, in the language itself |
 | `runtime/c/` | memory, continuations, threads, system calls |
 | `tests/`     | tests and fuzzers for each part |
@@ -73,6 +76,7 @@ readable C, built from nothing but a C compiler.
 
 - [LANGUAGE](docs/LANGUAGE.md): syntax, core forms, primitives, errors
 - [LIBRARY](docs/LIBRARY.md): what programs can use
+- [MODULES](docs/MODULES.md): programs in several files, compiled together or separately
 - [VALUES](docs/VALUES.md): how data is represented
 - [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target
 - [HOST](docs/HOST.md): calling C, and being called by it

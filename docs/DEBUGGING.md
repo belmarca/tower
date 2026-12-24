@@ -138,6 +138,20 @@ line. So a line that contains no call and no loop is not listed: its time belong
 the loop around it, or to where the procedure starts. The time of a small procedure that never tests for space belongs to its
 caller, and that of the garbage collector to whoever ran next. In R7RS programs, only procedures and loops have lines.
 
+## Modules
+
+The variables of a [module](MODULES.md) can be used by the short name, if it is imported, or by the full one:
+`,break area`, `,trace shapes#side`, `tower debug -t shapes#side main.scm`. Expressions typed at a breakpoint mean what they mean
+in the main program or the REPL, so there too it is `(shapes#side s)`. Files are named relative to the directory
+of their module: `,break shapes.scm:14`; a longer path that ends with that is understood too.
+
+- **`tower debug main.scm`** compiles the program and its modules as one, from source, so that all calls are seen,
+  those within a module and those between modules.
+- **In the REPL**, modules are compiled separately, and the table below applies to each: calls between two procedures of a
+  module go there directly. The source of a module is read when you first ask for a line, or use `,step`.
+- **`tower profile`** and `,profile` know the lines in modules. What was inlined from another module has the line
+  of the call.
+
 ## What is not seen
 
 Traces, advice and breakpoints reach the calls that go through the global variable. **Calls between
@@ -147,6 +161,7 @@ into a loop.
 | where | which calls are seen |
 |---|---|
 | evaluated code: typed in the REPL, `,load` | all, also those of library procedures |
+| in the REPL, a module | those from evaluated code, and from other modules if not inlined |
 | after `,compile` | those from evaluated code; and of library procedures, if not inlined. Define a procedure again to see its calls by others |
 | `tower debug prog.scm` | all calls of the program's procedures, but for those made by `define-record`; of library procedures, if not inlined |
 | `tower run`, executables | `tower run`: of library procedures, if not inlined. Executables: none |

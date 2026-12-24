@@ -82,6 +82,10 @@ global variables, that is, through symbols: loading replaces the module's symbol
 those already there. So compiled and evaluated procedures mix freely. The module's
 constants become part of what the collector scans.
 
+Modules ([MODULES.md](MODULES.md)) are the same thing. A shared object can contain several, and an executable, too:
+the program made from the library then ends by linking the modules it finds in its table `linked_modules`, and running
+them one after the other (`rt_end`).
+
 ## Threads
 
 C knows four operations (`runtime/c/scheduler.c`): save the current thread, make a

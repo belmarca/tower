@@ -740,7 +740,6 @@
   (set! declarations '()) (set! debug-entries '()) (set! part-count 1) (set! segment-count 0)
   (set! constant-words '()))
 
-;; module?: make code to be loaded into a running program (runtime/c/module.c).
 ;; Indent the code of the procedures by the depth of its braces, so that nobody who
 ;; emits a line has to know how deep it is. Only the ends of a line count: one that
 ;; starts with } closes a block, one that ends with { opens one. Labels stand out by
@@ -763,8 +762,11 @@
                        (substring code from stop) "\n")
                  (loop (+ stop 1) (if (byte-is? (- stop 1) #\{) (+ depth 1) depth)))))))))
 
-(define (generate-c program out . module?)
-  (define for-module? (and (pair? module?) (car module?)))
+;; linkage: nothing for a whole program. For code that is linked to a system with the
+;; library (runtime/c/module.c): the name of this module; or if it is a program,
+;; the list of the names of modules it needs, in the order in which they run.
+(define (generate-c program out . linkage)
+  (define for-module? (pair? linkage))
   (reset-backend!)
   (if for-module? (set! part-size 1000000000))
   (set! c-image (new-image (cadr program)))
@@ -811,7 +813,26 @@
       (emit "    0};\nconst long symbols_size = " (table-count (image-symbols c-image)) ";\n"))
     (emit "\nconst struct code_info code_table[] = {\n")
     (for-each (lambda (e) (emit "    {" (car e) ", " (cadr e) ", " (caddr e) "},\n")) (reverse debug-entries))
-    (emit "    {0, 0, 0}};\nconst long code_table_size = " (length debug-entries) ";\n" (if for-module? "MODULE;\n" "") "#endif\n"
+    (emit "    {0, 0, 0}};\nconst long code_table_size = " (length debug-entries) ";\n" (if for-module? (module-table-c (car linkage)) "") "#endif\n"
           "\n#if IN_PART(1)\n")
     (emit-indented code)
     (if (= part-count 1) (emit "\n#endif\n"))))
+
+(define (module-table-c linkage)
+  (define (name module) (string-append "module_" (exact-c-name module)))
+  (if (symbol? linkage)
+      (string-append "MODULE(" (name linkage)
+                     (if (host-code-used?)
+                         (string-append ", &first_host_type, " (number->string host-type-count)
+                                        ", &first_host_export, " (number->string host-export-count))
+                         "")
+                     ");\n")
+      (string-append (string-append* (map (lambda (m) (string-append "extern struct module " (name m) ";\n")) linkage))
+                     "static MODULE(this_module);\nLINKED_MODULES("
+                     (commas (map (lambda (n) (string-append "&" n)) (append (map name linkage) '("this_module")))) ");\n")))
+
+;; Unlike c-name, never the same for different symbols.
+(define (exact-c-name symbol)
+  (string-append*
+   (map (lambda (c) (if (or (char-alphabetic? c) (char-numeric? c)) (string c) (string-append "_" (hex (char->integer c) 2) "_")))
+        (string->list (symbol->string symbol)))))

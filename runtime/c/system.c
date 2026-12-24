@@ -308,12 +308,6 @@ CHECKED(rt_command_line, 0)
 
 /* ---- Start-up ------------------------------------------------------------------------------------ */
 
-/* What the main program returns to. */
-SEGMENT(rt_end)
-{
-    exit(0);                                                /* host code may have things to do then */
-}
-
 int main(int argc, char **argv)
 {
     arguments_count = argc;

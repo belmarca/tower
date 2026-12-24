@@ -1,7 +1,7 @@
 stopped at a call of mean
   0 in mean (tests/debug/debug.scm:5): row = #<row a>
 1>   0 in mean (tests/debug/debug.scm:5): row = #<row a>
-  1 in report (tests/debug/debug.scm:7): v = a, t = #<procedure print lib/output.scm:N>
+  1 in report (tests/debug/debug.scm:7): t = a, t = #<procedure print lib/output.scm:N>
   2 in for-each (lib/base.scm:N): f = #<procedure report tests/debug/debug.scm:7>, l = (#<row a> #<row b> #<row c>)
   3 in %main
 1> stopped at tests/debug/debug.scm:5: (quotient (sum (row-numbers row)) (length (row-numbers row)))
@@ -18,7 +18,7 @@ error: +: bad argument: five 6
   0 in sum (tests/debug/debug.scm:4)
   1 in sum (tests/debug/debug.scm:4): t = 4
   2 in mean (tests/debug/debug.scm:5): row = #<row b>
-  3 in report (tests/debug/debug.scm:7): v = b, t = #<procedure print lib/output.scm:N>
+  3 in report (tests/debug/debug.scm:7): t = b, t = #<procedure print lib/output.scm:N>
   4 in for-each (lib/base.scm:N): f = #<procedure report tests/debug/debug.scm:7>, l = (#<row b> #<row c>)
   5 in %main
 1> error: unbound variable: row

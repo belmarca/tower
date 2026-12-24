@@ -57,6 +57,17 @@ timeout 120 build/tower-compiler --repl < tests/debug/break.in > "$tmp/break" 2>
 check break
 timeout 120 bin/tower debug -b mean -b debug.scm:4 tests/debug/debug.scm < tests/debug/break-native.in > "$tmp/break-native" 2>&1
 check break-native
+# All that with modules: compiled separately, in the REPL; from source, in the debugger. The
+# profiler shows their lines in both.
+cp -r tests/debug/modules "$tmp/program-modules"
+here=$PWD
+(cd "$tmp/program-modules" && timeout 120 "$here/bin/tower" < "$here/tests/debug/modules.in") > "$tmp/modules" 2>&1
+check modules
+(cd "$tmp/program-modules" && timeout 120 "$here/bin/tower" debug -b shapes.scm:14 -t shapes#side main.scm < "$here/tests/debug/modules-native.in") > "$tmp/modules-native" 2>&1
+check modules-native
+(cd "$tmp/program-modules" && timeout 120 "$here/bin/tower" profile main.scm long 2>&1) |
+    awk '/%/ { if ($2 + 0 > 9) print $3, $4 }' | LC_ALL=C sort > "$tmp/modules-profile"
+check modules-profile
 # Deadlocks, threads that are interrupted, errors one cannot return to
 timeout 120 build/tower-compiler --repl < tests/debug/waiting.in > "$tmp/waiting" 2>&1; echo "status $?" >> "$tmp/waiting"
 check waiting

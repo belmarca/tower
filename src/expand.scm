@@ -52,7 +52,14 @@
 ;; Macros run while compiling, and may call functions defined in the program.
 ;; Such a function gets a second life at compile time, under the global name
 ;; `macro:f` so that it cannot clobber one of the compiler's own functions.
-(define macro-helpers (make-table))      ; name -> source lambda
+(define macro-helpers (make-table))      ; name -> source; or a procedure returning the core form
+(define helper-prefix "macro:")
+
+;; What src/modules.scm adds.
+(define imports (make-table))            ; name -> its name in the module that defines it
+(define top-forms (make-table))          ; name -> procedure from a top-level form to a list of core forms
+(define (note-macro! name source) #f)    ; called for each macro of the program
+(define (note-definition! name x) #f)    ; and for each definition, for src/debugger.scm
 
 (define (register-macro! name procedure) (table-set! macro-table name procedure))
 
@@ -64,14 +71,15 @@
           p)
         m)))
 
-(define (eval-at-compile-time form)
-  (eval-core (link-helpers (expand form '()))))
+(define (eval-at-compile-time form) (eval-core (link-helpers (expand form '()))))
 
 (define (link-helpers x)
   (cond ((not (pair? x)) x)
         ((eq? (car x) 'quote) x)
         ((and (eq? (car x) 'global) (table-ref macro-helpers (cadr x) #f))
          (list 'global (macro-helper (cadr x))))
+        ((and (eq? (car x) 'global) (table-ref imports (cadr x) #f))
+         (imported-helper (cadr x) source-file))
         ((and (eq? (car x) 'set-global!) (table-ref macro-helpers (cadr x) #f))
          (list 'set-global! (macro-helper (cadr x)) (link-helpers (caddr x))))
         ((eq? (car x) 'lambda)
@@ -79,12 +87,15 @@
                    (list 'lambda name params rest? (link-helpers body) #f))))
         (else (cons (link-helpers (car x)) (link-helpers (cdr x))))))
 
+(define (imported-helper name where)
+  (error (string-append where ": a macro cannot use a variable of another module while it runs; include that file:") name))
+
 (define (macro-helper name)
-  (let ((alias (symbol-append 'macro: name)))
+  (let ((alias (symbol-append helper-prefix name)) (helper (table-ref macro-helpers name #f)))
     (if (not (symbol-bound? alias))
         (begin
           (set-symbol-value! alias #f)   ; stops the recursion
-          (set-symbol-value! alias (eval-at-compile-time (table-ref macro-helpers name #f)))))
+          (set-symbol-value! alias (if (procedure? helper) (eval-core (link-helpers (helper))) (eval-at-compile-time helper)))))
     alias))
 
 ;; ---- Lines ---------------------------------------------------------------------------------
@@ -113,13 +124,6 @@
 (define (marked-call? x)
   (and (pair? x) (eq? (car x) 'begin) (pair? (cadr x)) (eq? (car (cadr x)) 'prim) (eq? (cadr (cadr x)) '%line)))
 (define (without-marks x) (if (marked-call? x) (without-marks (caddr x)) (map-core without-marks x)))
-
-;; For the debugger: (name . #(expression lines file)) of the definitions that a person has
-;; written. (Those made by a macro consist of forms that the reader has not seen.)
-(define definition-sources #f)           ; or a table
-(define (remember-source! d)
-  (if (and definition-sources (pair? (cadr d)) (any (lambda (x) (and (pair? x) (assq x source-lines))) (cons (cadr d) (cadr d))))
-      (table-set! definition-sources (car d) (vector (cadr d) source-lines source-file))))
 
 ;; ---- Expressions ------------------------------------------------------------------------
 
@@ -364,6 +368,7 @@
        (append-map (lambda (f) (expand-top f library? read-forms)) forms))
       (('define-macro (name . params) . body)
        (table-set! macro-table name (cons params body))
+       (if (not library?) (note-macro! name (cons params body)))
        '())
       (('define-macro . _) (syntax-error "bad define-macro" form))
       (('include path) (read-forms path library?))
@@ -372,8 +377,12 @@
       (('define . rest)
        (let ((d (normalize-define form)))
          (if (or (primitive (car d)) (eq? (car d) 'apply)) (table-set! user-globals (car d) #t))
-         (if (not library?) (begin (table-set! macro-helpers (car d) (cadr d)) (remember-source! d)))
+         (if (not library?) (begin (table-set! macro-helpers (car d) (cadr d)) (note-definition! (car d) (cadr d))))
          (list (expand-definition d))))
+      (((? symbol? name) . _)
+       ;; Not if the program has a procedure of this name.
+       (when (and (not library?) (table-ref top-forms name #f) (not (table-ref macro-helpers name #f))))
+       ((table-ref top-forms name #f) form))
       (_ (list (expand form '()))))))
 
 (define (expand-definition d)

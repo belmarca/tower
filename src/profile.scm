@@ -110,15 +110,18 @@
         (show "procedure" info-name (lambda (key) ""))
         (show "line" info-line (source-reader)))))
 
-;; A procedure that returns the text of the line "file:12", if we can find it.
+;; A procedure that returns the text of the line "file:12", if we can find it. The names of files
+;; in modules are relative to the directory of the module.
 (define (source-reader)
   (define files '())                     ; ((name . lines) ...)
   (define (lines file)
     (let ((known (assoc file files)))
       (if known (cdr known)
-          (let ((l (try (lambda () (string-split (read-file file) #\newline)) (lambda (c) '()))))
+          (let ((l (or (any lines-of (map (lambda (u) (string-append (directory-of (unit-path u)) file)) (used-units)))
+                       (lines-of file) '())))
             (set! files (cons (cons file l) files))
             l))))
+  (define (lines-of path) (if (file-exists? path) (string-split (read-file path) #\newline) #f))
   (define (trim s) (if (string-prefix? " " s) (trim (substring s 1 (string-length s))) s))
   (lambda (place)
     (let* ((number (last (string-split place #\:)))

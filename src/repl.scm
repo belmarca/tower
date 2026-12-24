@@ -20,6 +20,7 @@
                       a name: which ones are traced?
   ,untrace name ...   stop that; without a name: for all
   ,load \"file\"        evaluate a file
+  (use \"file\")        load a module, or what has changed of the modules in use
   ,compile            turn all procedures defined so far into machine code
   ,ir name            what the compiler makes of a procedure defined here:
   ,c name             its intermediate representation, and its C code
@@ -35,8 +36,10 @@
 
 (define (repl files)                     ; loads the files first
   (set! source-file "typed")
+  (remember-library-names!)
   (prepare-debugger!)
   (set! mark-line mark-call)             ; for ,profile
+  (set! unit-of-file unit-from-interface)
   (for-each load-file files)
   (write-string "Type ,help for help.\n")
   (repl-level 0 '() #f #f #f)
@@ -71,11 +74,11 @@
                      (stop-profile!)
                      (show v)
                      (show-profile stdout))))
-      ((trace) (let ((names (map our-name (arguments))))
+      ((trace) (let ((names (map meaning (arguments))))
                  (note-direct-calls names)
                  (for-each-possible trace names)
-                 (print "traced: " (trace))))
-      ((untrace) (print "traced: " (apply untrace (map our-name (arguments)))))
+                 (print "traced: " (map without-run (trace)))))
+      ((untrace) (print "traced: " (map without-run (apply untrace (map meaning (arguments))))))
       ((load) (load-file (argument)))
       ((compile) (compile-definitions-here!))
       ((ir) (show-ir (argument)))
@@ -202,19 +205,33 @@
 ;; as a list ((name . value) ...).
 (define (evaluate x variables)
   (let ((x (if (null? variables) x (expand-head x '()))))
-    (if (or (null? variables) (and (pair? x) (memq (car x) '(begin define define-macro include))))
+    (if (or (null? variables) (and (pair? x) (memq (car x) '(begin define define-macro include use))))
         (evaluate-items (expand-top x #f load-items))
         (let* ((distinct (remove-shadowed variables)) (vars (map (lambda (v) (new-var (car v))) distinct))
                (body (expand-ours x (map (lambda (v var) (cons (car v) var)) distinct vars))))
           (load-host-code!)
           (eval-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) (without-marks body)))))))
-(define (expand-ours x env) (car (rename-ours (list (expand x env)))))
+(define (expand-ours x env) (car (resolve-names (list (expand x env)) imports '() source-file)))
 (define (remove-shadowed l)
   (cond ((null? l) '()) (else (cons (car l) (remove-shadowed (filter (lambda (v) (not (eq? (car v) (caar l)))) (cdr l)))))))
 
 (define (evaluate-items l)               ; the value of the last one
+  (load-modules!)
   (load-host-code!)
-  (fold-left (lambda (value item) (evaluate-item item)) (void) (rename-ours l)))
+  (let ((names (defined-names l)))
+    (define-here! names)
+    (fold-left (lambda (value item) (evaluate-item item)) (void) (resolve-names l imports names source-file))))
+
+;; Those that (use "file") has found since the last time.
+(define (load-modules!)
+  (set! known-units (make-table))        ; look at the files again next time
+  (let ((new (units-to-load (used-units))))
+    (when (pair? new)
+      (load-native (compile-module '() '()) (used-units))
+      (for-each forget-sources! new)
+      (%renew-all-advice!))))
+(define (module-of name)                 ; the unit in use whose variable this is, or #f
+  (find (lambda (u) (string-prefix? (string-append (symbol-name (unit-name u)) "#") (symbol-name name))) (used-units)))
 
 (define (evaluate-item item)
   (match item
@@ -236,8 +253,11 @@
 (define definitions '())
 (define (remember-definition! name e)
   (let ((old (assq name definitions)))
-    (if (and old (caddr old))
-        (print "note: other compiled procedures may still use the old " name "; ,compile again to update them"))
+    (cond (open-calls? #f)
+          ((module-of name)
+           (print "note: procedures of modules may still use the old " name "; change the file and (use) it again to update them"))
+          ((and old (caddr old))
+           (print "note: other compiled procedures may still use the old " name "; ,compile again to update them")))
     (set! definitions (filter (lambda (d) (not (eq? (car d) name))) definitions))
     (if (lambda-form? e) (set! definitions (cons (list name e #f) definitions)))))
 
@@ -245,7 +265,7 @@
 (define (compile-definitions-here!)
   (if (null? definitions) (print "there is nothing to compile")
       (let ((l (reverse definitions)) (start (%clock)))
-        (load-native (compile-definitions (definitions-to-compile copy-core)))
+        (load-native (compile-definitions (definitions-to-compile copy-core)) '())
         (%renew-all-advice!)
         (set! definitions (map (lambda (d) (list (car d) (cadr d) #t)) definitions))
         (print "compiled " (length l) (if (= (length l) 1) " procedure" " procedures")
@@ -257,8 +277,8 @@
               (let ((d (assq name definitions)))
                 (if (and (primitive name) (not (table-ref user-globals name #f)))
                     (print "note: " name " is a primitive; only its use as a value is seen, not (" name " ...)"))
-                (if (and d (caddr d))
-                    (print "note: " name " is compiled; calls from procedures compiled with it are not seen"))))
+                (if (and (not open-calls?) (or (and d (caddr d)) (module-of name)))
+                    (print "note: " (without-run name) " is compiled; calls from procedures compiled with it are not seen"))))
             names))
 
 ;; Host code (see host.scm) is always compiled. To the evaluator, a call of a host
@@ -284,7 +304,7 @@
         (begin
           (with-handler
            (lambda (c) (set-all-host-code! loaded-host-code) (raise c))
-           (lambda () (load-native (compile-definitions (map wrapper operations)))))
+           (lambda () (load-native (compile-definitions (map wrapper operations)) '())))
           (for-each (lambda (op)
                       (let ((f (symbol-value (native-name (car op)))))
                         (if (primitive (car op)) (%add-primitive! (car op) f) (set-symbol-value! (car op) f))))
@@ -292,8 +312,12 @@
           (set! setters-loaded? #t)
           (set! loaded-host-code (all-host-code))))))
 
-(define (definitions-to-compile copy)    ; copies: the compiler changes its input
-  (map (lambda (d) (list 'define (car d) (copy (cadr d)))) (reverse definitions)))
+(define (compile-definitions program)
+  (compile-module (append (expand-library) (append-map (lambda (u) (map (copy-item copy-core) (unit-items u))) (used-units))) program))
+
+;; copy: copy-core or more; the compiler changes its input.
+(define (definitions-to-compile copy) (map (lambda (d) ((copy-item copy) (list 'define (car d) (cadr d)))) (reverse definitions)))
+(define (copy-item copy) (lambda (i) (list (car i) (cadr i) (copy (caddr i)))))
 
 ;; ---- Looking at compiled code -------------------------------------------------------------
 
@@ -334,7 +358,7 @@
   (with-compiled name
     (lambda (program name)
       (let ((port (open-output-string)))
-        (generate-c program port #t)
+        (generate-c program port '())
         (let loop ((lines (string-split (get-output-string port) #\newline)) (ours? #f))
           (if (pair? lines)
               (let* ((made (comment-name (car lines)))

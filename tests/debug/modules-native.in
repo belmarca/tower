@@ -1,0 +1,14 @@
+,b
+,step
+,step
+,next
+,unbreak
+,break util.scm:6 geo/shapes.scm:7
+,go
+,trace
+(shapes#side s)
+(last (list 1 (make-square 5)))
+(define (last l) (make-square 100))
+(define (shapes#area s) (list 'area (shapes#side s)))
+,unbreak
+,go
