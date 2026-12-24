@@ -28,8 +28,9 @@ for flags in "-O2" "-O0" "-O1 -DCHECK_HEAP -DBLOCK_BYTES=32768" "-O1 -g -fsaniti
         timeout 120 "$tmp/operations" >"$tmp/out" 2>&1 || fail "operations, $flags"
 done
 timeout 120 "$root/bin/tower" run "$here/operations.scm" >"$tmp/out" 2>&1 || fail "tower run operations.scm"
+# In several parts. With -O0 nothing is inlined: each part needs the external definitions.
 { echo "(export-library)"; cat "$here/operations.scm"; } >"$tmp/large.scm"
-JOBS=2 timeout 120 "$root/bin/tower" "$tmp/large.scm" -o "$tmp/large" >"$tmp/out" 2>&1 &&
+JOBS=2 OPT=-O0 timeout 300 "$root/bin/tower" "$tmp/large.scm" -o "$tmp/large" >"$tmp/out" 2>&1 &&
     "$tmp/large" >"$tmp/out" 2>&1 || fail "operations in several parts"
 grep -q 'PARTS=1 ' "$tmp/large.c" && fail "large.scm is compiled in one part"
 echo "low: operations done"
