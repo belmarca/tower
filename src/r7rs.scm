@@ -398,7 +398,7 @@
   (let* ((scope (make-scope '() env))
          (items (scan-forms forms scope
                   (lambda (id)
-                    (check-form (not (assq id (scope-bindings scope))) x)
+                    (check-distinct-r7rs id (map car (scope-bindings scope)) x)
                     (let ((v (new-var (identifier-symbol id)))) (bind! id v scope) v)))))
     (define (value item) (expand-value (car item) (cdr item) scope))
     ;; What follows the last definition is the body proper.
@@ -471,10 +471,12 @@
 (define (expand-procedure formals body env x)
   (let loop ((l formals) (ids '()))
     (cond ((pair? l)
-           (check-form (and (identifier? (car l)) (not (memq (car l) ids))) x)
+           (check-form (identifier? (car l)) x)
+           (check-distinct-r7rs (car l) ids x)
            (loop (cdr l) (cons (car l) ids)))
           (else
-           (check-form (or (null? l) (and (identifier? l) (not (memq l ids)))) x)
+           (check-form (or (null? l) (identifier? l)) x)
+           (check-distinct-r7rs l ids x)
            (let* ((ids (reverse (if (null? l) ids (cons l ids)))) (vars (variables-for ids)))
              (list 'lambda #f vars (not (null? l))
                    (expand-r7rs-body body (make-scope (map cons ids vars) env) x)
@@ -517,11 +519,14 @@
 
 (define (check-bindings-r7rs l x)
   (check-form (and (list? l)
-                   (every (lambda (b) (and (list? b) (= (length b) 2) (identifier? (car b)))) l)
-                   (let distinct? ((ids (map car l)))
-                     (or (null? ids) (and (not (memq (car ids) (cdr ids))) (distinct? (cdr ids))))))
+                   (every (lambda (b) (and (list? b) (= (length b) 2) (identifier? (car b)))) l))
               x)
+  (let loop ((ids (map car l)))
+    (when (pair? ids) (check-distinct-r7rs (car ids) (cdr ids) x) (loop (cdr ids))))
   l)
+(define (check-distinct-r7rs id others x)
+  (if (memq id others)
+      (r7rs-error (string-append "two variables with the name `" (symbol->string (identifier-symbol id)) "' in") x)))
 
 (define (expand-letrec-r7rs x env)
   (check-length x 3)

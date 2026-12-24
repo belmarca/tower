@@ -75,7 +75,7 @@
 (define (find-macro name)
   (let ((m (table-ref macro-table name #f)))
     (if (pair? m)
-        (let ((p (eval-at-compile-time (cons 'lambda m))))
+        (let ((p (eval-core (link-helpers (expand-named name (cons 'lambda m) '())))))
           (table-set! macro-table name p)
           p)
         m)))
@@ -266,12 +266,13 @@
 (define (expand-lambda name params body env source)
   (let loop ((p params) (names '()))
     (cond ((pair? p)
-           (check-syntax (and (symbol? (car p)) (not (memq (car p) names))) source)
+           (check-syntax (symbol? (car p)) source)
            (loop (cdr p) (cons (car p) names)))
           (else
            (check-syntax (or (null? p) (symbol? p)) source)
            (let* ((names (reverse (if (null? p) names (cons p names))))
                   (vars (map new-var names)) (line current-line))
+             (check-distinct names source)
              (set! current-line #f)      ; the body starts anew
              (let ((body (expand-body body (append (map cons names vars) env) source)))
                (set! current-line line)
@@ -312,7 +313,15 @@
                        (or (null? b)
                            (and (pair? (car b)) (symbol? (caar b)) (pair? (cdar b)) (null? (cddar b))
                                 (loop (cdr b))))))
-                x))
+                x)
+  (check-distinct (map car bindings) x))
+
+;; The names of variables bound at the same time.
+(define (check-distinct names form)
+  (when (pair? names)
+    (if (memq (car names) (cdr names))
+        (syntax-error (string-append "two variables with the name `" (symbol->string (car names)) "' in") form))
+    (check-distinct (cdr names) form)))
 
 (define (expand-named-let x env)
   (let ((name (cadr x)) (bindings (caddr x)) (body (cdddr x)))
@@ -332,6 +341,7 @@
     (expand-letrec (cadr x) (cddr x) env x)))
 
 (define (expand-letrec bindings body env x)
+  (check-distinct (map car bindings) x)
   (let* ((vars (map (lambda (b) (new-var (car b))) bindings))
          (env (append (map cons (map car bindings) vars) env)))
     (list 'letrec
