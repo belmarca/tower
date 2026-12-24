@@ -98,3 +98,19 @@ it. Run it when a bug was found by an ordinary program and not by the fuzzer.
 - A program that takes more than 3000 steps of recursion, or that the seed cannot
   finish, says nothing: both stop, or it is skipped. Speed and memory use are not
   compared.
+
+## Planted bugs: direct functions
+
+`planted.py` puts six bugs into direct functions (docs/DIRECT.md), one at a time, and runs up to 480 programs with `--direct`:
+
+| Bug | Found |
+|---|---|
+| late-frame | 2 of 480, the first is number 271 |
+| late-variable | 3 of 30, the first is number 7 |
+| effects-twice | 1 of 120, number 118 |
+| calls-twice | 2 of 480, the first is number 174 |
+| direct-space | no: nothing goes wrong unless more than the reserve of 1024 words is allocated at once, and no program does. `wide-tree` in `../direct.scm` does |
+| returned-value | 1 of 30, number 20 |
+
+The 60 programs of `make check` find late-variable and returned-value; the other three need longer runs. (Whether `../direct.scm`
+finds them as well was tried only for direct-space.)
