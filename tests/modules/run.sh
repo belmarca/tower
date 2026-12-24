@@ -49,7 +49,7 @@ mkdir -p "$tmp/other/place" && cp -r "$here/all" "$tmp/other/place/all" && cd "$
 for f in shapes facade counter macros; do
     echo "(use \"$f.scm\")" >one.scm; "$tower" run one.scm >/dev/null 2>&1 || fail "$f alone"
 done
-"$tower" run main.scm >/dev/null 2>&1
+"$tower" run main.scm >/dev/null 2>&1; rm .tower/one.*
 for f in .tower/* a/.tower/* b/.tower/*; do cmp "$f" "$tmp/all/$f" || fail "not reproducible: $f"; done
 echo "modules: reproducible"
 
@@ -61,10 +61,10 @@ echo '(export a big) (include "part.scm") (define (a x) (+ x 1))' >a.scm
 echo '(define (big x) (if (> x 100) (big (- x 1)) (list x x)))' >part.scm
 echo '(use "a.scm") (export b) (define (b x) (a (a x)))' >b.scm
 echo '(use "a.scm") (export c big) (define (c x) (list (big x)))' >c.scm
-compiled() {   # what; runs main.scm and shows which modules have been compiled
+compiled() {   # what; runs main.scm and shows what has been compiled
     touch "$tmp/before"; sleep 0.02
     result=$("$tower" run main.scm 2>&1)
-    echo "$1: $result; compiled:" $(find .tower -name '*.o' -newer "$tmp/before" | sed 's/.*\///; s/\.o$//' | sort)
+    echo "$1: $result; compiled:" $(find .tower \( -name '*.o' -o -name '*.run' \) -newer "$tmp/before" | sed 's/.*\///; s/\.[a-z]*$//' | sort)
 }
 {
     compiled "at first"
@@ -81,6 +81,67 @@ compiled() {   # what; runs main.scm and shows which modules have been compiled
     mv b.scm d.scm; echo '(export b) (define (b x) (quote b))' >b.scm;     compiled "another file"
 } >"$tmp/out"
 check again
+
+# ---- The main program is kept, too
+
+mkdir -p "$tmp/main/sub" "$tmp/main/lib" && cd "$tmp/main"
+twice() {   # what program argument...: the same output from what is compiled now and what is kept
+    what=$1; shift
+    "$tower" run "$@" >first 2>&1; "$tower" run "$@" >second 2>&1
+    cmp first second || { fail "main program: $what"; cat first second; }
+    cat first
+}
+kept() { touch before; sleep 0.02; "$@" >/dev/null 2>&1; [ -z "$(find . -name '*.so' -newer before -o -name '*.o' -newer before)" ]; }
+echo '(export h) (define (h x) (list (quote h) x))' >lib/h.scm
+echo '(use "../lib/h.scm") (export g) (define (g x) (h x))' >sub/g.scm
+echo '(define (part) 1)' >part.scm
+echo '(use "sub/g.scm") (include "part.scm") (print (part) (g (command-line)) (gensym))' >p.scm
+{
+    twice "arguments" p.scm one "two words"
+    twice "other arguments" p.scm three
+    echo '(define (part) 2)' >part.scm;             twice "an included file" p.scm
+    sed -i 's/quote h/quote new/' lib/h.scm;        twice "a module of a module" p.scm
+    echo '(define (f) (car 1)) (f)' >error.scm;     twice "the place of an error" error.scm
+    (cd sub; "$tower" run ../error.scm 2>&1)
+    echo '(define (f) (nosuch)) (print 1)' >warning.scm;    twice "a warning" warning.scm
+} >"$tmp/out"
+check main
+kept "$tower" run p.scm || fail "compiled again: run p.scm"
+(cd sub; "$tower" run ../p.scm >/dev/null 2>&1; cd ..; mv sub/g.scm sub/g2.scm; "$tower" run p.scm >/dev/null 2>&1) && fail "a module has disappeared"
+mv sub/g2.scm sub/g.scm
+"$tower" -s p.scm -o p1 2>/dev/null; kept "$tower" -s p.scm -o p2 || fail "compiled again: -s p.scm"
+cmp p1 p2 || fail "another executable from what was kept"
+[ "$(id -u)" = 0 ] || { chmod a-w lib; echo '(print "read only")' >lib2.scm; mkdir ro; mv lib2.scm ro/; chmod a-w ro; [ "$("$tower" run ro/lib2.scm)" = "read only" ] || fail "a program in a directory that cannot be written"; chmod u+w lib ro; }
+
+# ---- Headers, relative directories and objects; an interface and an object that do not belong together
+
+mkdir -p "$tmp/headers/include dir" "$tmp/headers/libs" && cd "$tmp/headers"
+echo '(export answer) (host-declare (c "#include \"mine.h\"")) (define-host (answer) int (c "ANSWER + 0"))' >m.scm
+echo '(use "m.scm") (print (answer))' >main.scm
+echo '(host-declare (c "#include \"mine.h\"\nint seven(void);")) (define-host (f) int (c "seven() + ANSWER")) (print (f))' >whole.scm
+echo 'int seven(void) { return 7; }' >seven.c; ${CC:-gcc} -c seven.c -o seven.o; ar rcs libs/libseven.a seven.o
+expect() {  # what expected-output command...
+    what=$1 expected=$2; shift 2; got=$("$@" 2>&1) && [ "$got" = "$expected" ] || fail "$what: $got instead of $expected"
+}
+both() { "$tower" -s "$@" -o p && ./p; }
+echo '#include "other.h"' >mine.h; echo '#define ANSWER 1' >other.h
+expect "a header" 1 both main.scm -I.
+echo '#define ANSWER 2' >other.h;                expect "a changed header" 2 both main.scm -I.
+mv mine.h other.h 'include dir'; ln -s 'include dir' inc
+expect "another relative directory" 2 both main.scm -Iinc
+kept "$tower" -s main.scm -o p -Iinc || fail "compiled again: a module with a header"
+expect "a relative object" 9 both whole.scm -Iinc seven.o
+expect "a relative library" 9 both whole.scm -Iinc -Llibs -lseven
+expect "the same in a whole program" 9 sh -c '"$0" whole.scm -Iinc -Llibs -lseven -o p && ./p' "$tower"
+
+echo '(export f) (define (f) 1)' >pair.scm; echo '(use "pair.scm") (define (g) (f)) (print (g) (list-tail (list f g) 2))' >pairs.scm
+sed -i 's/(f) 1/(f) (print "one") 1/' pair.scm;  "$tower" -s pairs.scm -o p; cp .tower/pair.o one.o; cp .tower/pair.interface one.interface; cp pair.scm one.scm
+sed -i 's/"one"/"two"/' pair.scm;                "$tower" -s pairs.scm -o p
+cp .tower/pair.interface two.interface
+cp one.o .tower/pair.o;                          expect "the object of another compiler" "two
+1()" both pairs.scm
+cp one.scm pair.scm; cp one.interface .tower/pair.interface; expect "the interface of another compiler" "one
+1()" both pairs.scm
 
 # ---- Mistakes: main.scm is the argument, m.scm the input
 
