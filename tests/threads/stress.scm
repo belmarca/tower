@@ -358,5 +358,44 @@
             (iota 100))
        (iota 100))
 
+;; A thread is ended by an error while it hands a value to another, whom nobody interrupts: that one wakes up.
+;; (Without %hold! in %try-send, 3 of 20000 did not, on 16 cores; make check-schedules finds that for sure.)
+(let ((report %report-thread-error))
+  (set! %report-thread-error (lambda (t c) #f))
+  (check "a sender ended while it hands over a value"
+         (every (lambda (i)
+                  (let* ((c (new-channel 1)) (r (spawn (lambda () (channel-receive! c)))))
+                    (let wait () (if (not (channel? (thread-waits-for r))) (begin (thread-yield) (wait))))
+                    (let ((t (spawn (lambda () (channel-send! c 1)))))
+                      (thread-raise! t 'enough)
+                      (try (lambda () (thread-join t)) (lambda (c) c))
+                      (channel-send! c 2)
+                      (and (memv (thread-join r) '(1 2)) #t))))
+                (iota (* 1000 scale)))
+         #t)
+  (set! %report-thread-error report))
+
+;; What comes while interruptions are held back is noticed at the end, not before and not never
+(check "interruptions held back"
+       (let* ((inside #f) (asked #f) (noticed #f)
+              (until (lambda (done? seconds)
+                       (let ((end (+ (%clock) (inexact->exact (floor (* seconds 1e9))))))
+                         (let loop () (cond ((done?) #t) ((> (%clock) end) #f) (else (loop)))))))
+              (t (spawn (lambda ()
+                   (%hold!)
+                   (%hold!)
+                   (set! inside #t)
+                   (until (lambda () asked) 1)          ; with one processor, that does not happen
+                   (until (lambda () #f) 0.01)
+                   (%let-go!)
+                   (let ((early noticed))
+                     (%let-go!)
+                     (list early (until (lambda () noticed) 5)))))))
+         (until (lambda () (thread-yield) inside) 5)
+         (thread-interrupt! t (lambda () (set! noticed #t)))
+         (set! asked #t)
+         (thread-join t))
+       '(#f #t))
+
 (print (if (= failures 0) "threads: all good" "threads: FAILURES"))
 (exit (if (= failures 0) 0 1))

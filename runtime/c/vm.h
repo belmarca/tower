@@ -54,7 +54,7 @@ struct processor {
     word thread;                /* the running green thread */
     int  id;
     int  preempt;               /* set by the ticker: let another thread run */
-    int  leaving;               /* `thread` may already be running elsewhere: see rt_suspend */
+    int  leaving;               /* if not 0, the thread is not interrupted: see HOLD */
     struct host_call *host;     /* the last host call in progress, see hostcall.h */
     word levels;                /* number of callbacks so far */
     struct host_call *parked;   /* those whose callback waits, each on a C stack of its own */
@@ -67,6 +67,21 @@ struct processor {
     word untouched;             /* see CHECK_SPACE */
 #endif
 };
+
+
+/*
+** What a thread does to the state of others happens whole: from before it takes one of
+** them out of a queue until it has made it ready, it is not interrupted, and its
+** time slice does not end. It must not wait or fail there. Such sections can be inside of
+** each other, so `leaving` counts them. In its lowest bit we write down that a space
+** test has failed in vain; then we make another one fail at the end.
+**
+** The time in which others may already run our thread is such a section too: see rt_suspend.
+*/
+enum { MISSED = 1, HELD = 2, ON_THE_WAY = 256 };
+#define HOLD()     (vm.leaving += HELD)
+#define LET_GO(n)  do { if (UNLIKELY((vm.leaving -= (n)) == MISSED)) let_in(); } while (0)
+void let_in(void);
 
 
 /* ---- Segments ------------------------------------------------------------ */
