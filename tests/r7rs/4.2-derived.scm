@@ -174,4 +174,5 @@
 (check (list (plus) (plus 1) (plus 1 2) (plus 1 2 3 4)) => '(0 1 3 10))
 (check-error (range))
 (check ((case-lambda ((a) 1) (rest (list 'rest rest))) 1 2) => '(rest (1 2)))
+(check (apply (case-lambda ((a) 'one) ((a b . c) (length c))) (make-list 1000 1)) => 998)
 (finish)
