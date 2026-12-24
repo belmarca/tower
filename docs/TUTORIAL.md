@@ -555,13 +555,14 @@ A file that says what it exports is a module. Others `use` it, all of it or some
 ```sh
 $ tower run rpn.scm 3 4 + 5 '*'
 35
-$ ls .tower
-stack.c
-stack.interface
-stack.o
+$ ls .tower/stack*
+.tower/stack.c
+.tower/stack.interface
+.tower/stack.o
 ```
 
-`stack.scm` was compiled by itself: next time, only what has changed is compiled again. The interface is
+`stack.scm` was compiled by itself: next time, only what has changed is compiled again. (The main program is
+kept there, too. The directory can be deleted at any time.) The interface is
 text, and contains what other modules may inline. `tower -s` makes an executable from the same objects, which takes
 a fraction of the time. Without `-s`, `tower` compiles the whole program at once, for the fastest code. (The very
 first `-s` also compiles the library.)

@@ -92,10 +92,15 @@ verifies the entire heap before and after each collection; with
 
 `,compile` in the REPL runs the same compiler on the definitions typed so far, has
 gcc make a shared object, and loads it (`runtime/c/module.c`). Library procedures can
-be inlined in it. Everything else it shares with the running system goes through
+be inlined in it, and are called directly otherwise. Everything else it shares with the running system goes through
 global variables, that is, through symbols: loading replaces the module's symbols by
-those already there. So compiled and evaluated procedures mix freely. The module's
+those already there; one that is new is used as it is. So compiled and evaluated procedures mix freely. The module's
 constants become part of what the collector scans.
+
+The static data of a program is in three arrays, so that a collection looks only at what can have changed: `data` has
+pairs and vectors, all of which it scans, `names` symbols, strings and numbers, of which it scans the values
+of the symbols, and `info`, a constant, the descriptions of procedures, which it never looks at. For that reason
+`procedure-source` returns a copy.
 
 Modules ([MODULES.md](MODULES.md)) are the same thing. A shared object can contain several, and an executable, too:
 the program made from the library then ends by linking the modules it finds in its table `linked_modules`, and running
