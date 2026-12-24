@@ -105,6 +105,9 @@ class Text:
                     raise Clash
                 seen.update({n: exported[n] for n in wanted})
                 lines.append(f'(use "{path}" {" ".join(wanted)})')
+        for d in self.own(i):                   # the macro would win, against `define', too
+            if d['spec'][0] != 'macro' and any(n in seen and self.defs[seen[n]]['spec'][0] == 'macro' for n in self.names(d['id'])):
+                raise Clash
         return lines, seen
 
     def own(self, i):

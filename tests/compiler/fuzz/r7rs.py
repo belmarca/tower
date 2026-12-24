@@ -190,8 +190,12 @@ class R7RSGenerator(Macros, Generator):
             first = ['call/cc', ['lambda', ['here'], ['set!', k, 'here'], c()]]
             if self.chance(.5):
                 first = ['parameterize', [[self.pick(self.parameters), atom()]], ['let', [['got', first]], ['note!', ['list', "'got", 'got', [self.pick(self.parameters)]]]]]
-            elif self.chance(.5):
-                first = ['dynamic-wind', ['lambda', [], ['note!', "'again"]], ['lambda', [], first], ['lambda', [], ['note!', "'gone"]]]
+            elif self.chance(.7):               # through several at once, too: in which order?
+                for i in range(self.pick([1, 2, 2, 3])):
+                    p = [self.pick(self.parameters)]
+                    first = ['dynamic-wind', ['lambda', [], ['note!', ['list', f"'again{i}", p]]], ['lambda', [], first], ['lambda', [], ['note!', ['list', f"'gone{i}", p]]]]
+                    if self.chance(.3):
+                        first = ['parameterize', [[self.pick(self.parameters), atom()]], first]
             return ['let', [[k, '#f'], [n, '0']],
                     ['let', [[v, first]], ['tick'], ['set!', n, ['+', n, '1']], ['note!', v],
                      ['if', ['and', k, ['<', n, self.pick(['2', '3'])]], [k, atom(inner)], self.control(inner, depth - 2)]]]
