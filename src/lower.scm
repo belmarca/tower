@@ -276,10 +276,12 @@
           ((and f (eq? f current-fn)) current-self)
           (else (or (var-type v) v)))))
 
+;; Call f with atoms for the values of vars; #f stands for one not known yet.
 (define (with-captured vars f)
   (let loop ((l vars) (atoms '()))
     (if (null? l) (f (reverse atoms))
-        (named (variable-value (car l)) (lambda (a) (loop (cdr l) (cons a atoms)))))))
+        (named (if (car l) (variable-value (car l)) ''#f)
+               (lambda (a) (loop (cdr l) (cons a atoms)))))))
 
 (define (lower x k)
   (if (record? x)

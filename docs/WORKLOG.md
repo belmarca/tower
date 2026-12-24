@@ -37,3 +37,6 @@ Newest entries at the bottom. Times are local (EST).
 - 02:51 START (lead) first compilations: fib through the compiler running on Gambit.
 - 02:53 MILESTONE first native program: fib compiled by our compiler (running on Gambit) gives the right answer. fib(40) 0.94 s.
 - 03:07 EXPERIMENT fib is 7x C. Cause: GCC's preserve_none passes only 6 arguments in registers (Clang: 12), the rest went through the C stack. Trying: processor in thread-local storage, registers sp hp self a1 a2 a3.
+- 03:09 DONE (subagent) standard library with tests, merged. It found 6 bugs in the compiler: next on my list.
+- 03:10 MILESTONE stage 1: the compiler compiled itself; the native compiler takes 0.02 s for fib. Output differs from the Gambit-hosted one in one place, investigating.
+- 03:11 MILESTONE self-hosting: stage1.c (made on Gambit) == stage2.c (made by the native compiler), byte for byte. The compiler compiles itself in 0.2 s. gcc then needs 20 s.

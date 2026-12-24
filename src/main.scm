@@ -50,4 +50,7 @@
           ((string=? (car l) "--source") (set! include-source? #t) (loop (cdr l) input output ir?))
           (else (loop (cdr l) (car l) output ir?)))))
 
+;; Output must not depend on what the system running us has already generated.
+(set! %gensym-count 0)
+
 (main (command-line))
