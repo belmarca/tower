@@ -115,7 +115,7 @@ class Fuzzer:
             system, flags = self.checked_system(), MODES['gc']
         return outcomes([system, '--library', ROOT + '/lib/', '--repl'], timeout, COMPILER_MEMORY, input, flags)
 
-    def differences(self, cases, name, mode, timeout=TIMEOUT):
+    def differences(self, cases, name, mode, timeout=None):
         """[(number, seed's outcome, compiled outcome)], or raises Broken."""
         path = f'{self.dir}/{name}'
         with open(path + '.scm', 'w') as f:
@@ -124,6 +124,7 @@ class Fuzzer:
             problem = self.compile(path + '.scm', path, mode)
             if problem is not None:
                 raise Broken(problem)
+        timeout = timeout or self.options.timeout
         expected = outcomes([ROOT + '/build/seed', path + '.scm'], timeout)
         got = self.in_repl(cases, path, mode, 3 * timeout) if mode in REPL_MODES else outcomes([path], 2 * timeout, 3 * MEMORY if mode == 'asan' else MEMORY)
         different, self.skipped = [], 0
@@ -306,6 +307,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--first', type=int, default=0)
     p.add_argument('--count', type=int, default=400)
+    p.add_argument('--timeout', type=int, default=TIMEOUT, help='for a batch run by the seed, in seconds')
     p.add_argument('--batch', type=int, default=50)
     p.add_argument('--jobs', type=int, default=3)
     p.add_argument('--modes', default='plain,gc')
