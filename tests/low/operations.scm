@@ -197,6 +197,18 @@
           strings)
 
 (define (failure thunk) (try thunk (lambda (c) 'failed)))
+(define (slow-find s b start end) (cond ((>= start end) #f) ((= (byte-ref s start) b) start) (else (slow-find s b (+ start 1) end))))
+(for-each (lambda (s)
+            (for-each (lambda (b)
+                        (for-each (lambda (start)
+                                    (for-each (lambda (end) (check (list '%find-byte s b start end) (%find-byte s b start end) (slow-find s b start end)))
+                                              (iota (+ (string-length s) 1))))
+                                  (iota (+ (string-length s) 2))))
+                      '(0 1 72 200 201)))
+          (filter (lambda (s) (< (string-length s) 18)) strings))
+(check '%find-byte (map (lambda (l) (failure (lambda () (apply %find-byte l))))
+                        '((a 97 0 1) ("abc" #\a 0 3) ("abc" 97 -1 3) ("abc" 97 0 4) ("abc" 97 0. 3) ("abc" 97 0 -1) ("abc" 353 0 3) ("abc" 98 4 3)))
+       '(failed failed failed failed failed #f #f #f))
 (check 'string-copy!
        (map (lambda (l) (let ((s (make-string 4 65))) (failure (lambda () (apply string-copy! (cons s l)) s))))
             '((0 "xyz" 0 3) (1 "xyz" 0 3) (4 "" 0 0) (2 "xyz" 0 3) (-1 "xyz" 0 1) (0 "xyz" 2 2) (0 "xyz" 0 -1) (0 5 0 1) (0 "xyz" 0 1.)))

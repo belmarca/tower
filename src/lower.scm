@@ -450,7 +450,7 @@
                            (call (list 'known (fn-label f)) atoms k)
                            (named (variable-value op)
                              (lambda (self) (call (list 'known (fn-label f) self) atoms k))))))))))
-          ((and g (known-global? g))
+          ((and g (or (known-global? g) (global-linked? g)))
            (let ((params (caddr (global-value g))) (rest? (list-ref (global-value g) 3)))
              (if (argument-count-ok? args params rest?)
                  (lower-atoms args

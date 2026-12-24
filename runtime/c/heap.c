@@ -98,7 +98,8 @@ void heap_init(void)
     most_blocks = (megabytes << 20) / BLOCK_BYTES;
     if (most_blocks > HEAP_BLOCKS) most_blocks = HEAP_BLOCKS;
     if (most_blocks < 16 * MINIMUM_BLOCKS) most_blocks = 16 * MINIMUM_BLOCKS;
-    spare = most_blocks / 32 > 4 ? most_blocks / 32 : 4;
+    size_t least = ((size_t)4 << 20) / BLOCK_BYTES;         /* the report of an error takes that much */
+    spare = most_blocks / 32 > least ? most_blocks / 32 : least;
     enough = may_survive();
 }
 
@@ -242,8 +243,11 @@ static word *make_room(struct worker *w, size_t n)
 **
 ** Two workers may come to the same object. Both copy it, then try to put the new
 ** address in the old object. The one who is late takes back its copy.
+**
+** The collector spends most of its time here. gcc finds this too large to put it into `scan`, but then
+** copying takes 1.2 to 1.5 times as long.
 */
-static word forward(struct worker *w, word v)
+static inline __attribute__((always_inline)) word forward(struct worker *w, word v)
 {
     word tag = TAG_OF(v);
     if (tag != TAG_PAIR && tag != TAG_OBJECT) return v;
@@ -286,7 +290,10 @@ static void scan(struct worker *w, word *p, word *end)
     while (p < end) {
         word v = *p;
         if (IS_HEADER(v) && HEADER_KIND(v) >= KIND_RAW) p += OBJECT_WORDS(v);
-        else *p++ = forward(w, v);
+        else {
+            if (IN_HEAP(v)) *p = forward(w, v);             /* with any tag: most words are no such pointers */
+            p++;
+        }
     }
 }
 

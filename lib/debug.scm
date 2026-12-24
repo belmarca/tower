@@ -34,9 +34,14 @@
 (define (procedure-name f)              ; a symbol; #f if it has none
   (let ((parts (%closure-parts f)))
     (if (symbol? (vector-ref parts 0)) (vector-ref parts 0) (%part f 0))))
-(define (procedure-parameters f) (%part f 1))
+(define (procedure-parameters f) (%copy (%part f 1)))
 (define (procedure-position f) (%part f 3))
-(define (procedure-source f) (%part f 4))
+(define (procedure-source f) (%copy (%part f 4)))
+;; Those of compiled procedures are in memory that cannot be written; callers get their own.
+(define (%copy x)
+  (cond ((pair? x) (cons (%copy (car x)) (%copy (cdr x))))
+        ((vector? x) (list->vector (map %copy (vector->list x))))
+        (else x)))
 
 (define (procedure->string f)           ; for example "#<procedure fib math.scm:12>"
   (let ((name (procedure-name f)) (position (procedure-position f)))
@@ -115,9 +120,8 @@
 
 ;; The frames of k, without those of the machinery that signals and handles errors,
 ;; and of whoever started the program (src/run.scm).
-(define %enough-frames 10000)           ; the stack may take most of the memory: do not list it all
-;; Memory may just have ended, so this takes as little as it can: nobody else has this list, and we
-;; change it. (tests/debug/limits.sh fails if an error needs 4 MB.)
+(define %enough-frames 1000)            ; when memory has ended, there are a few MB for this list
+;; Nobody else has this list, so we change it instead of making another one.
 (define (error-frames k)
   (let ((all (cons #f (%first-frames k %enough-frames))))
     (let loop ((before all))

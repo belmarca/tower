@@ -276,19 +276,15 @@ DECLARE(rt_collect_rest);
 /* ---- Failures ---------------------------------------------------------------------- */
 
 /*
-** Call (%trap op a b). First push a frame that says in which procedure we are
-** (its closure or description) so that it shows up in backtraces.
+** Call (%trap op a b). `where` says in which procedure we are (its closure or
+** description): rt_trap, in control.c, first pushes a frame with it, so that it shows
+** up in backtraces. There are many of these, so all they do is one jump.
 */
+DECLARE(rt_trap);
 DECLARE(f_trap);                /* %trap, in lib/errors.scm */
 DECLARE(rt_after_trap);
 
-#define TRAP(where, op, a, b)                                             \
-    do {                                                                  \
-        word a_ = (a), b_ = (b);                                          \
-        FRAME(1, rt_after_trap);                                          \
-        SAVED(1) = (where);                                               \
-        JUMP3(f_trap, FALSE, op, a_, b_);                                 \
-    } while (0)
+#define TRAP(where, op, a, b)  GOTO rt_trap(sp, hp, where, op, a, b)
 
 /*
 ** A tail call leaves no trace of the procedure that made it. The evaluator (lib/eval.scm)
@@ -638,6 +634,8 @@ extern const long code_table_size;
 
 extern word data[];     /* static data: constants, symbols and with them the global variables */
 extern const long data_size;
+extern const word info[];       /* the descriptions of procedures: refers to nothing but static data, and nobody
+                                ** can change it, so the collector does not look at it. (A module has them in `data`.) */
 #ifdef FOR_MODULE
 extern word symbols[];     /* those of the running program, once linked */
 #else
