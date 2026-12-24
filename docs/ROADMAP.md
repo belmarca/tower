@@ -77,6 +77,9 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Generational GC: works and is measured, not merged (question 9). Marking old objects in place, against the longest pauses: a plan
       with measurements says no: short pauses make other programs 10 to 15% slower, and the memory cannot be promised
       (branch `generations`, docs/GENERATIONS.md and docs/MARKING.md there)
+- [ ] **Defects of separate compilation** (`tower -s`), all needed before it is the default; being repaired on branch `fast-cycle`: a
+      changed C header is not noticed; two compilers in one directory can leave the object of one with the interface of the other;
+      `-I.` with a relative path fails.
 - [ ] **Defect:** a file saved while `tower -s` compiles it leaves an old object that counts as up to date; `rm -r .tower` helps.
       Being repaired on branch `seed`; needed before `-s` is the default.
 - [ ] **Defect:** after one out-of-memory error the next exhaustion can end the program with `fatal` instead of an error, depending on
