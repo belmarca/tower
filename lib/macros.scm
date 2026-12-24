@@ -218,10 +218,6 @@
 (define-macro (as-unknown e) e)
 (define-macro (as-named name e) e)
 
-;; (specialize f a ...): a procedure p, such that (p b ...) is (f a ... b ...). Its code is that of
-;; f with these arguments, with all done that can be done without knowing the others.
-(define-macro (specialize f . known) `(specialized (%partial ,f ,@known)))
-
 ;; (define-language name (read reader) (run interpreter)): name becomes a macro, such that
 ;;   (name "text" value ...)  is the interpreter applied to the program that the text is, and
 ;;                            the values. The text is read by the compiler, and what is left

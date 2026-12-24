@@ -74,7 +74,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 
 ## Experiments to try
 - [~] Generational GC (branch generations)
-- [~] Partial evaluation: compilers from interpreters (branch specialize)
+- [x] Partial evaluation: compilers from interpreters (docs/SPECIALIZE.md)
+- [ ] ... of interpreters in a module compiled separately; in R7RS programs
 - [~] Threads that move between processes; heap images (branch mobile)
 - [~] All schedules of a threaded program, up to a number of switches; replay, and step backwards
       (branch replay). It has found three bugs in `thread-interrupt!` that no stress test showed

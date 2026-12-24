@@ -1,8 +1,8 @@
 == changed.scm
-error: specialized: this variable is changed, use a copy: x
+error: specialized: in f: a variable from outside that is assigned somewhere; use a copy of it: x
 status 65
 == constant.scm
-error: specialized: this changes a constant, so it is none: set-car! (2 3)
+error: specialized: in the main program: this changes a constant with set-car!: (2 3)
 status 65
 == count.scm
 error: specialized: gave up: too many versions. A call of count-up (tests/specialize/errors/count.scm:2) is inside of 100000 others, each with different arguments; what keeps changing: n (99999, then 100000). If it need not be known at compile time, forget it with as-unknown
@@ -13,5 +13,5 @@ status 65
 == tree.scm
 status 0
 == unknown.scm
-error: specialized: as-known: this value is not known
+error: specialized: in f: as-known: this value is not known
 status 65

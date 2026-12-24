@@ -31,7 +31,7 @@ def text_size(path):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--rounds', type=int, default=5)
-    p.add_argument('--check', action='store_true', help='only compare what the programs print')
+    p.add_argument('--check', action='store_true', help='only compare what the specialized ones print with what those in C do')
     p.add_argument('names', nargs='*')
     o = p.parse_args()
     names = o.names or ['regexp', 'brainfuck', 'vm', 'small', 'format', 'rec']
@@ -48,6 +48,8 @@ def main():
             path = f'{build}/{name}-{variant.replace(" ", "-")}'
             with open(path + '.scm', 'w') as f:
                 f.write(common + section)
+            if o.check and variant != 'specialized':
+                continue
             if o.check:                         # compile and run, without the library: much faster
                 programs[name, variant] = [ROOT + '/bin/tower', 'run', path + '.scm']
                 continue

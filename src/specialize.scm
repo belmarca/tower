@@ -948,7 +948,7 @@
 
 ;; rest-site: for the list of the arguments that a rest parameter gets
 (define (pe-call f args rest-site ctx k)
-  (cond ((and (clo? f) (eq? (clo-global f) '%partial) (partial args)) => (lambda (v) (continue k v)))
+  (cond ((and spec-partial? (clo? f) (eq? (clo-global f) 'specialize) (partial args)) => (lambda (v) (continue k v)))
         ((clo? f)
          (let ((c (clo-code f)))
            (cond ((not (if (code-rest? c) (>= (length args) (- (length (code-params c)) 1)) (= (length args) (length (code-params c)))))
@@ -968,7 +968,7 @@
          (continue k (allocate 'vector (map (lambda (i) (cadr args)) (iota (known-datum (car args)))) rest-site ctx)))
         (else (warn-elsewhere f args) (residual-call f args ctx k))))
 
-;; The value of (%partial f a ...), as a procedure with the remaining parameters of f; or #f if
+;; The value of (specialize f a ...), as a procedure with the remaining parameters of f; or #f if
 ;; their number is not known.
 (define (partial args)
   (let* ((f (car args)) (n (length (cdr args)))
@@ -1631,7 +1631,7 @@
                 ((real) (say "  really makes the objects of a `" (cadr n) "' that change or escape" (if (caddr n) (string-append ", at " (caddr n)) "")))))
             (reverse spec-notes))
   (for-each (lambda (d) (show (cadr d) (caddr d))) (cdr result))
-  (show name (car result)))
+  (show (and (lambda-form? (car result)) name) (car result)))     ; else e is only a part of the definition
 
 ;; Without the variables that are used once, right after they get their value.
 (define (readable x)
@@ -1698,20 +1698,23 @@
     (('define name e) (list 'define name (show e)))
     (_ (show item))))
 
+(define spec-partial? #f)                ; is `specialize' that of the library?
+(define (specialize-call? x) (match x (('call ('global 'specialize) _ . _) #t) (_ #f)))
 (define (mentions-specialized? item)     ; or a hint, or neither
-  (core-any? (lambda (x) (and (pair? x) (memq (car x) '(specialized hint)) #t))
+  (core-any? (lambda (x) (and (pair? x) (or (memq (car x) '(specialized hint)) (specialize-call? x)) #t))
              (if (and (pair? item) (eq? (car item) 'define)) (caddr item) item)))
 
 (define (without-hints x)
   (if (and (pair? x) (memq (car x) '(hint specialized))) (without-hints (last x)) (map-core without-hints x)))
 
-;; The items of a program, with (specialized e) replaced. Definitions that this makes go
+;; The items of a program, with (specialized e) and (specialize f a ...) replaced. Definitions that this makes go
 ;; through register-item!, and hints disappear.
 (define (specialize-items items)
   (define new '())
   (define (walk x name)
     (cond ((not (pair? x)) x)
-          ((eq? (car x) 'specialized)
+          ((and spec-partial? (marked-call? x) (specialize-call? (caddr x))) (walk (caddr x) name))
+          ((or (eq? (car x) 'specialized) (and spec-partial? (specialize-call? x)))
            (let ((result (specialize-expression x name)))
              (set! new (append new (cdr result)))
              (car result)))
@@ -1720,7 +1723,7 @@
   (define (named result name e)
     (let ((e (if (marked-call? e) (caddr e) e))
           (result (match result (('let ((v f)) w) (if (and (eq? v w) (lambda-form? f)) f result)) (_ result))))
-      (if (and name (pair? e) (eq? (car e) 'specialized) (lambda-form? result))
+      (if (and name (pair? e) (or (eq? (car e) 'specialized) (specialize-call? e)) (lambda-form? result))
           (cons 'lambda (cons (short-name name) (cddr result)))
           result)))
   (define (replace item f)
@@ -1731,6 +1734,7 @@
         (f item #f)))
   (set! global-symbols (make-table)) (set! changing-globals '()) (set! warned-elsewhere '()) (set! version-names (make-table)) (set! known-names (make-table))
   (set! spec-notes '())
+  (set! spec-partial? (not (any (lambda (i) (and (pair? i) (memq (car i) '(define set-global!)) (eq? (cadr i) 'specialize))) items)))
   (let ((mentions? (lambda (names) (any (lambda (i) (core-any? (lambda (x) (and (pair? x) (or (and (eq? (car x) 'prim) (memq (cadr x) names))
                                                                                               (and (eq? (car x) 'global) (memq (cadr x) names)))))
                                                                (if (and (pair? i) (eq? (car i) 'define)) (caddr i) i)))

@@ -71,11 +71,11 @@ much longer, about 35 minutes of processor time.
 | | |
 |---|---|
 | `seed/`      | the interpreter in C that starts everything |
-| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `live`, `backend-c`, `direct`; modules; the REPL |
+| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `live`, `backend-c`, `direct`; partial evaluation (`specialize`); modules; the REPL |
 | `lib/`       | the library, in the language itself |
 | `runtime/c/` | memory, continuations, threads, system calls |
 | `tests/`     | tests and fuzzers for each part |
-| `examples/`  | programs that use C libraries: sorting, compression, a web server; `site`: Markdown to web pages, five modules |
+| `examples/`  | programs that use C libraries: sorting, compression, a web server; `site`: Markdown to web pages, five modules; `languages`: interpreters that disappear |
 | `bench/`     | programs in this language and in C |
 | `docs/`      | see below |
 
@@ -90,6 +90,7 @@ much longer, about 35 minutes of processor time.
 - [HOST](docs/HOST.md): calling C, and being called by it
 - [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads; [DIRECT](docs/DIRECT.md): fast calls
 - [R7RS](docs/R7RS.md): standard Scheme programs, built on top: how, and what deviates
+- [SPECIALIZE](docs/SPECIALIZE.md): compilers from interpreters: partial evaluation, `define-language`, `#lang`
 - [PERFORMANCE](docs/PERFORMANCE.md): what was tried to make programs faster, and what it brought
 - [DEBUGGING](docs/DEBUGGING.md): backtraces, traces, breakpoints, profiles
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened

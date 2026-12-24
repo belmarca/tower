@@ -299,13 +299,13 @@
 ;; (define p (specialize f a ...)): ,compile takes the values that the arguments have now. So
 ;; they become constants, if they can be written.
 (define (specialize-form? e)
-  (match e (('specialized ('call ('global '%partial) f . _)) #t) (_ #f)))
+  (match e (('call ('global 'specialize) f . _) #t) (_ #f)))
 (define (with-known-values e)
   (define (data? x)
     (cond ((pair? x) (and (data? (car x)) (data? (cdr x)))) ((vector? x) (every data? (vector->list x)))
           (else (not (or (procedure? x) (record? x) (void? x) (eof-object? x))))))
   (define (known a) (let ((v (eval-core a))) (if (data? v) (list 'quote v) a)))
-  (match e (('specialized ('call partial f . l)) (list 'specialized (cons 'call (cons partial (cons f (map known l))))))))
+  (match e (('call g f . l) (cons 'call (cons g (cons f (map known l)))))))
 
 ;; Compile them all, as one unit: then they can call each other directly.
 (define (compile-definitions-here!)

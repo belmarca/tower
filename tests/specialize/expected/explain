@@ -1,0 +1,41 @@
+specialized in factorial: 228 steps, 11 versions, 0 restarts; 10 operations left
+(define (run~1 x) (if (= x 0) 1 (* x (run~1 (- x 1)))))
+(lambda (x) (run~1 x))
+specialized in f: 352 steps, 9 versions, 0 restarts; 35 operations left
+  forgets (i) of loop
+(begin
+  (set-global! interpreter#log '())
+  (let* ((i 0))
+    (letrec ((loop (lambda (i.2)
+                     (if (< i.2 100)
+                         (let* ((t (remainder i.2 16)))
+                           (letrec ((join (lambda () (loop (+ i.2 1)))))
+                             (if (= t 0)
+                                 (let* ((interpreter#log interpreter#log))
+                                   (set-global! interpreter#log
+                                                (cons (vector i.2 100)
+                                                      interpreter#log))
+                                   (join))
+                                 (join))))
+                         (let* ((t.2 (+ x 100)))
+                           (set-global! interpreter#log '())
+                           (let* ((i.3 0))
+                             (letrec ((loop.2 (lambda (i.4)
+                                                (if (< i.4 2)
+                                                    (let* ((t.3 (remainder i.4
+                                                                           16)))
+                                                      (letrec ((join.2 (lambda ()
+                                                                         (loop.2 (+ i.4
+                                                                                    1)))))
+                                                        (if (= t.3 0)
+                                                            (let* ((interpreter#log.2 interpreter#log))
+                                                              (set-global! interpreter#log
+                                                                           (cons (vector i.4
+                                                                                         2)
+                                                                                 interpreter#log.2))
+                                                              (join.2))
+                                                            (join.2))))
+                                                    (cons t.2 (cons 2 '()))))))
+                               (loop.2 i.3))))))))
+      (loop i))))
+mine 6

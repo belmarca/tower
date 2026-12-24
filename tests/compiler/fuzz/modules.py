@@ -78,7 +78,7 @@ def split_case(number, forms):
         for j in range(i):
             wanted = sorted(short[n] for n in needed if needed[n] == j)
             by_name = ambiguous or (i + j + len(part)) % 2
-            if wanted or not by_name:
+            if wanted or not by_name or not exports(j):     # without exports: used for its effects
                 lines.append(f'(use "{module[j]}.scm"' + (' ' + ' '.join(wanted) if by_name else '') + ')')
         lines.append('(export' + ''.join(' ' + short[n] for n in exported) + ')')
         lines += [show(rename(f, short)) for f in part]

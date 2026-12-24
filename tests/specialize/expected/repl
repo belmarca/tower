@@ -1,7 +1,7 @@
 Type ,help for help.
 > > > > 32
 > specialized in p: 19 steps, 7 versions, 0 restarts; 7 operations left
-(define (p x) (* x (* x (* x (* x (* x 1))))))
+(lambda (x) (* x (* x (* x (* x (* x 1))))))
 > compiled 2 procedures
 > 32
 > #<procedure p typed:1>
@@ -14,8 +14,8 @@ small> small> 6
 small> error: small: unknown variable y
   0 in look-up (examples/languages/small.scm:42): x = y, env = ()
   1 in %map1 (lib/macros.scm:29): f = #<procedure examples/languages/small.scm:75>, l = (y)
-  2 in fail745 (examples/languages/small.scm:62): args = (y), f = #<procedure examples/languages/small.scm:101>, x = (fact y), env = ((#f (fact y)) (#f (set! x ...) x) (#f (define x 5)) (x #...
-  3 in fail712 (examples/languages/small.scm:24): rest = (), x = (fact y), l = ((fact y)), forms = ((fact y)), return = #<procedure examples/languages/small.scm:22>, env = ((#f (fact y)) (#f (set! x ...) x) (#f (define x 5)) (x #...
+  2 in fail (examples/languages/small.scm:62): args = (y), f = #<procedure examples/languages/small.scm:101>, x = (fact y), env = ((#f (fact y)) (#f (set! x ...) x) (#f (define x 5)) (x #...
+  3 in fail (examples/languages/small.scm:24): rest = (), x = (fact y), l = ((fact y)), forms = ((fact y)), return = #<procedure examples/languages/small.scm:22>, env = ((#f (fact y)) (#f (set! x ...) x) (#f (define x 5)) (x #...
 1> 3
 1> small> small> > 4
 > 
