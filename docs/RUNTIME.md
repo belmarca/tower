@@ -131,6 +131,12 @@ others, another processor may be running it while the first is still on its way 
 do something else. The first must not be interrupted then, or it would queue the
 thread a second time. See `rt_suspend`.
 
+What a thread does to the state of others happens whole. When it has taken a thread out of a queue, it must make
+it ready: an interruption that raised an error in between would leave that one asleep forever. So
+between `%hold!` and `%let-go!` there are no interruptions, and the time slice does not end. That is a counter in the
+processor (`leaving`, in `vm.h`), added to and subtracted from by two instructions in the compiled code. A space test that
+fails there still lets a collection happen; otherwise it leaves a mark, and `%let-go!` makes another test fail.
+
 **Interrupting a thread** (`thread-interrupt!`, `lib/interrupt.scm`) makes it call a
 procedure on top of its stack. Control-C in the REPL, the report of a deadlock, and
 `thread-raise!`, which can end a thread, are made of it. The procedure goes into the
