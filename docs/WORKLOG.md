@@ -99,3 +99,4 @@ Newest entries at the bottom. Times are local (EST).
 - 08:57 DEAD END space-tests: testing for space only on the paths that take some gains 6% on fib in R7RS programs, for 75 lines of analysis. Not merged. Its measurements of code placement (the same code takes 0.45 to 0.54 s, depending on its address) are now in PERFORMANCE.md.
 - 09:03 main is now 3b60980 (checked as e5eaabb: everything passes; R7RS 960 + 190). START check-gambit
 - 09:05 STOP check-gambit: same bytes. main and its build/ in the main checkout are current. WAITING for: modules (merging lead, then checks), newcomer (tutorial), seed (fuzzer), replay (two known bugs of thread-interrupt!), full run of tools/reproduce.
+- 09:05 Reviewed modules (a9a6303): good, waits for its agent's checks. Removed the worktrees and branches of finished work (bench, lib, host, http-stress, perf, r7rs), all in main.
