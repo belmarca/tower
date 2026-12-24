@@ -52,7 +52,19 @@ runs each: trust the direction, not the digits.
   size tells. The compiler's C code grew by 0.4%; raising the limit for all
   procedures to 28 would have cost 8%, for less.
 
+## Placement
+
+The same machine code of fib takes 0.45, 0.50, 0.53 or 0.54 s when it starts 0, 16, 32 or 48 bytes
+after a multiple of 64 (fib 37, minimum of 25 interleaved runs, Ryzen 6850U). That is more
+than most changes above bring. So: a difference below 25% in one small program says nothing
+by itself. Count instructions, or compare at equal offsets.
+
 ## Dead ends
+
+- **Late space tests** (branch `space-tests`). In `(+ (fib ...) (fib ...))` of an R7RS program only the
+  path for flonums takes space, for a box, and yet every return tests. Testing on that path
+  only, by putting the popped frame back, saves 5 of 44 instructions for each call of fib, about 6% of
+  the time. It works, but takes 75 lines of analysis to know where one may still go back.
 
 - **Leaving garbage in unused argument registers**, instead of zeroing them with three
   `xor`: GCC then copies some live register into them. One instruction saved per

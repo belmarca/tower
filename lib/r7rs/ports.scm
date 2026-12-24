@@ -90,9 +90,7 @@
 ;;; ---------------------------------------------------------------- Strings and bytevectors
 
 (define (r7:open-input-string t) (%make-port (open-input-string (text->utf8 t)) #t))
-;; Those of the core have no mutex. Here several threads may well write to one, as
-;; their current port.
-(define (%open-accumulator textual?) (%make-port (make-output-port #f (make-string 64 0) 0 (new-mutex)) textual?))
+(define (%open-accumulator textual?) (%make-port (open-output-string) textual?))
 (define (r7:open-output-string) (%open-accumulator #t))
 (define (r7:get-output-string p) (utf8->text (%accumulated p #t 'get-output-string)))
 (define (r7:open-input-bytevector b)

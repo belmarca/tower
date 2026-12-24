@@ -84,18 +84,27 @@ int   signals_pending(void);                            /* has something happene
 void  start_scheduler(void);                            /* if that has not been done */
 void  lock_scheduler(void);
 void  unlock_scheduler(void);
-struct host_call *waits_in(word thread);                /* inside a callback? See hostcall.h */
-void  push_from_outside(word thread, struct host_call *h);  /* make it ready, holding the lock; h: what waits_in said */
-void  wake_somebody(void);                              /* then, without the lock, this */
+/* The next four need the lock */
+void  make_ready(word thread);                          /* and once the lock is released, wake_somebody */
+void  sleep_until(word when, word thread, int fd);      /* fd: the file it waits for as well, or -1 */
+int   cancel_sleep(word thread);                        /* was it asleep? */
+int   stop_waiting(int fd, word thread);                /* was it waiting for fd? */
+void  wake_somebody(void);
 
-int   threads_poll(void);                               /* how many threads wait for files? Holding the lock */
-void  poll_closed(int fd);
+int   threads_poll(void);                               /* how many threads wait for files? */
+void  start_polling(void);
+int   poll_files(word until);                           /* wait for some; how many are ready? */
+void  poll_alarm(int on);                               /* poll_files shall return */
+void  poll_wake(int n);                                 /* make ready the threads that wait for these n files */
+void  poll_now(void);                                   /* the same, if there are any now */
+int   poll_close(int fd);                               /* and wake those who wait for it */
 void  visit_waiters(void (*visit)(word *));
 
 /* ---- Modules ---- */
 
 void  visit_modules(void (*visit)(word *start, word *end));
 const struct code_info *find_module_code(word code);
+DECLARE(rt_end);
 
 /* ---- System ---- */
 

@@ -5,15 +5,22 @@
 #
 # 1. The seed, built by each C compiler, without optimization and with, runs the
 #    compiler on itself. If a C compiler had a bug, or a backdoor, that changes
-#    ours, two of them would have to have the same one. If Gambit is there, it does
+#    ours, all of them would have to have the same one. If Gambit is there, it does
 #    the same: a second route that shares no line of C with the first.
 # 2. The whole bootstrap is repeated from the sources alone in two directories with
 #    names of different length, with other file dates, another language, time zone and
-#    number of cores: the executables, too, must be the same.
+#    number of cores: the executables, too, must be the same. (GCC does not care where
+#    it is; the name of the directory has spaces, for our own scripts.)
 # Every result is compared byte by byte. Takes some minutes. JOBS=2 at once.
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$root/build/reproduce
-rm -rf "$work"; mkdir -p "$work"
+copy() {                                # directory: the sources, and nothing else
+    mkdir -p "$1"
+    tar cf - -C "$root" Makefile bin lib runtime seed src tests/gambit tools | tar xf - -C "$1"
+}
+rm -rf "$work"
+copy "$work/a"                          # all that follows is made from this one copy:
+root=$work/a                            # somebody may be changing the sources
 cd "$root" || exit 1
 jobs=${JOBS:-2}
 
@@ -40,11 +47,6 @@ if command -v gsi >/dev/null; then
 fi
 
 # ---- 2. Different circumstances
-copy() {                                # directory: the sources, and nothing else
-    mkdir -p "$1"
-    tar cf - Makefile bin lib runtime seed src tools | tar xf - -C "$1"
-}
-copy "$work/a"
 copy "$work/another/directory with a long name"
 find "$work/another" -exec touch -d '2001-02-03 04:05' {} +
 ( cd "$work/a" && make -j"$jobs" build/tower-compiler ) >"$work/a.log" 2>&1

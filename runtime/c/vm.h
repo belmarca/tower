@@ -376,7 +376,7 @@ __attribute__((cold)) void rt_stopped(int *pause);
 #define RECORD_CAS(r, i, old, new)  compare_and_swap(&RECORD_REF(r, i), old, new)
 static inline int compare_and_swap(word *place, word old, word new)
 {
-    return __atomic_compare_exchange_n(place, &old, new, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+    return __atomic_compare_exchange_n(place, &old, new, 0, __ATOMIC_SEQ_CST, __ATOMIC_ACQUIRE);
 }
 
 
@@ -464,12 +464,15 @@ static inline word string_hash(word s) { return hash_bytes(STRING_BYTES(s), STRI
 #define FIX_OP(x, a, b, OVERFLOWS, fail) \
     do { word r_; if (UNLIKELY(OVERFLOWS(a, b, &r_))) fail; x = r_; } while (0)
 
+/* The only quotient of fixnums that is not one. */
+#define QUOTIENT_OVERFLOWS(a, b)  ((a) == FIX(FIX_MIN) && (b) == FIX(-1))
+
 /* Fixnums divide exactly or give a flonum. */
 #define DIV(x, a, b, ...)                                                 \
     do {                                                                  \
         word a_ = (a), b_ = (b), r_;                                      \
         if (BOTH_FIXNUMS(a_, b_)) {                                       \
-            if (b_ == 0 || (a_ == FIX(FIX_MIN) && b_ == FIX(-1))) __VA_ARGS__; \
+            if (b_ == 0 || QUOTIENT_OVERFLOWS(a_, b_)) __VA_ARGS__;           \
             if ((sword)a_ % (sword)b_ == 0) r_ = FIX((sword)a_ / (sword)b_); \
             else r_ = FLO((double)UNFIX(a_) / (double)UNFIX(b_));         \
         } else {                                                          \
@@ -515,7 +518,7 @@ static inline word string_hash(word s) { return hash_bytes(STRING_BYTES(s), STRI
 word rt_divide(word a, word b);                             /* or STOPPED */
 
 /* What to blame when fixnum arithmetic fails: the size of the result? */
-#define BLAME(op, overflow, a, b)  (BOTH_FIXNUMS(a, b) && (op) != (overflow) ? (overflow) : (op))
+#define BLAME(op, overflow, a, b)  (BOTH_FIXNUMS(a, b) ? (overflow) : (op))
 
 
 /* ---- Checked operations ---------------------------------------------------------------- */
@@ -557,17 +560,23 @@ extern const long symbols_size;
 
 DECLARE(f_main);
 
-/* The same for code loaded into a running program: see module.c. */
+/* The same for a module: see module.c. */
 struct module {
     word *data;     long data_size;
     word *symbols;  long symbols_size;
     const struct code_info *code;  long code_size;
     segment main;
+    int *first_host_type, host_types;       /* see number_host_objects */
+    int *first_host_export, host_exports;
     struct module *next;
 };
-#define MODULE                                                            \
-    __attribute__((visibility("default"))) struct module the_module = {   \
+#define MODULE(name, ...)                                                 \
+    __attribute__((visibility("default"))) struct module name = {         \
         data, sizeof data / sizeof data[0], symbols, sizeof symbols / sizeof symbols[0] - 1, \
-        code_table, sizeof code_table / sizeof code_table[0] - 1, f_main, 0 }
+        code_table, sizeof code_table / sizeof code_table[0] - 1, f_main __VA_OPT__(,) __VA_ARGS__ }
+
+/* A program and the modules it uses, in the order in which they run. */
+#define LINKED_MODULES(...)                                               \
+    __attribute__((visibility("default"))) struct module *const linked_modules[] = { __VA_ARGS__, 0 }
 
 #endif

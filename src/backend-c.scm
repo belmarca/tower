@@ -154,7 +154,7 @@
         (fixnum? t #f "IS_FIXNUM($1)") (flonum? t #f "IS_FLONUM($1)") (char? t #f "IS_CHAR($1)")
         (symbol? t #f "IS_SYMBOL($1)") (string? t #f "IS_STRING($1)") (vector? t #f "IS_VECTOR($1)")
         (procedure? t #f "IS_CLOSURE($1)") (record? t #f "IS_RECORD($1)")
-        (quotient w "BOTH_FIXNUMS($1, $2) && $2 != 0" "FIX_QUOTIENT($1, $2)")
+        (quotient w "BOTH_FIXNUMS($1, $2) && $2 != 0 && !QUOTIENT_OVERFLOWS($1, $2)" "FIX_QUOTIENT($1, $2)")
         (remainder w "BOTH_FIXNUMS($1, $2) && $2 != 0" "FIX_REMAINDER($1, $2)")
         (bitwise-and w "BOTH_FIXNUMS($1, $2)" "$1 & $2") (%fxand w #f "$1 & $2")
         (bitwise-or w "BOTH_FIXNUMS($1, $2)" "$1 | $2") (%fxor w #f "$1 | $2")
@@ -214,6 +214,10 @@
             (else (loop (+ i 1) start parts))))))
 (define (memv-char? c) (or (char=? c #\$) (char=? c #\#)))
 
+;; By zero, or too large?
+(define (blame-division-c op a b)
+  (string-append "QUOTIENT_OVERFLOWS(" (atom-c a) ", " (atom-c b) ") ? " (constant-c 'overflow) " : " (constant-c op)))
+
 ;; The operation as the program knows it, for error messages.
 (define (blame-c op args)
   (case op
@@ -221,6 +225,7 @@
     ((%byte-ref) (constant-c 'byte-ref))
     ((%vector-set!) (constant-c 'vector-set!))
     ((%byte-set!) (constant-c 'byte-set!))
+    ((quotient) (blame-division-c op (car args) (cadr args)))
     ((symbol-value)
      (string-append "IS_SYMBOL(" (atom-c (car args)) ") ? " (constant-c 'unbound) " : " (constant-c op)))
     (else (constant-c op))))
@@ -241,8 +246,10 @@
       (trap-c (or kind (constant-c '-)) (atom-c b) "FALSE")
       (trap-c (or kind (constant-c op)) (atom-c a) (atom-c b))))
 (define (arithmetic-trap op a b)
-  (failed-arithmetic-c (string-append "BLAME(" (constant-c (if (eq? op '%negate) '- op)) ", "
-                                      (constant-c (if (eq? op '/) op 'overflow)) ", " (atom-c a) ", " (atom-c b) ")")
+  (failed-arithmetic-c (if (eq? op '/)
+                           (blame-division-c op a b)
+                           (string-append "BLAME(" (constant-c (if (eq? op '%negate) '- op)) ", "
+                                          (constant-c 'overflow) ", " (atom-c a) ", " (atom-c b) ")"))
                        op a b))
 
 ;; An operand of arithmetic on doubles, as a C expression. If its type is not
@@ -740,7 +747,6 @@
   (set! declarations '()) (set! debug-entries '()) (set! part-count 1) (set! segment-count 0)
   (set! constant-words '()) (set! direct-names (make-table)) (set! direct-declarations '()))
 
-;; module?: make code to be loaded into a running program (runtime/c/module.c).
 ;; Indent the code of the procedures by the depth of its braces, so that nobody who
 ;; emits a line has to know how deep it is. Only the ends of a line count: one that
 ;; starts with } closes a block, one that ends with { opens one. Labels stand out by
@@ -763,8 +769,11 @@
                        (substring code from stop) "\n")
                  (loop (+ stop 1) (if (byte-is? (- stop 1) #\{) (+ depth 1) depth)))))))))
 
-(define (generate-c program out . module?)
-  (define for-module? (and (pair? module?) (car module?)))
+;; linkage: nothing for a whole program. For code that is linked to a system with the
+;; library (runtime/c/module.c): the name of this module; or if it is a program,
+;; the list of the names of modules it needs, in the order in which they run.
+(define (generate-c program out . linkage)
+  (define for-module? (pair? linkage))
   (reset-backend!)
   (if for-module? (set! part-size 1000000000))
   (set! c-image (new-image (cadr program)))
@@ -813,7 +822,26 @@
       (emit "    0};\nconst long symbols_size = " (table-count (image-symbols c-image)) ";\n"))
     (emit "\nconst struct code_info code_table[] = {\n")
     (for-each (lambda (e) (emit "    {" (car e) ", " (cadr e) ", " (caddr e) "},\n")) (reverse debug-entries))
-    (emit "    {0, 0, 0}};\nconst long code_table_size = " (length debug-entries) ";\n" (if for-module? "MODULE;\n" "") "#endif\n"
+    (emit "    {0, 0, 0}};\nconst long code_table_size = " (length debug-entries) ";\n" (if for-module? (module-table-c (car linkage)) "") "#endif\n"
           "\n#if IN_PART(1)\n")
     (emit-indented code)
     (if (= part-count 1) (emit "\n#endif\n"))))
+
+(define (module-table-c linkage)
+  (define (name module) (string-append "module_" (exact-c-name module)))
+  (if (symbol? linkage)
+      (string-append "MODULE(" (name linkage)
+                     (if (host-code-used?)
+                         (string-append ", &first_host_type, " (number->string host-type-count)
+                                        ", &first_host_export, " (number->string host-export-count))
+                         "")
+                     ");\n")
+      (string-append (string-append* (map (lambda (m) (string-append "extern struct module " (name m) ";\n")) linkage))
+                     "static MODULE(this_module);\nLINKED_MODULES("
+                     (commas (map (lambda (n) (string-append "&" n)) (append (map name linkage) '("this_module")))) ");\n")))
+
+;; Unlike c-name, never the same for different symbols.
+(define (exact-c-name symbol)
+  (string-append*
+   (map (lambda (c) (if (or (char-alphabetic? c) (char-numeric? c)) (string c) (string-append "_" (hex (char->integer c) 2) "_")))
+        (string->list (symbol->string symbol)))))

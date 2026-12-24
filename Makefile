@@ -15,7 +15,7 @@ COMPILER = $(filter-out src/r7rs%, $(wildcard src/*.scm)) $(wildcard lib/*.scm)
 R7RS     = $(wildcard src/r7rs*.scm lib/r7rs/*.scm)
 HEADERS  = $(wildcard runtime/c/*.h)
 
-all: build/tower-compiler build/tower-r7rs
+all: build/tower-compiler build/tower-r7rs build/version
 
 build/tower-compiler: build/stage1.c build/runtime.a bin/tower
 	LDFLAGS=-rdynamic bin/tower build/stage1.c -o $@.new        # its symbols, for the code that the REPL loads
@@ -30,6 +30,10 @@ build/stage1.c: build/seed $(COMPILER)
 # With -O2, it takes twice as long to build and is not any faster.
 build/tower-r7rs: build/tower-compiler $(R7RS)
 	OPT=-O1 LDFLAGS=-rdynamic bin/tower src/r7rs-main.scm -o $@
+
+# Compiled modules (docs/MODULES.md) are good for this compiler, library and runtime only.
+build/version: build/stage1.c $(wildcard runtime/c/*)
+	cat $^ | sha256sum | cut -c 1-64 > $@
 
 build/seed: seed/seed.c | build
 	$(CC) -std=gnu11 -O2 -Wall -Wextra $< -o $@ -lm
@@ -46,7 +50,7 @@ build:
 
 # ---- Tests: each can run alone; `make -j check` runs them together.
 
-CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host
+CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules
 
 check: $(CHECKS)
 
@@ -71,6 +75,9 @@ check-host: all                # calling C and being called by it
 check-threads: all
 	tests/threads/run.sh
 
+check-modules: all             # programs in several files, compiled at once and separately
+	tests/modules/run.sh
+
 check-r7rs: all               # section by section of the report
 	tests/r7rs/run.sh
 	tests/r7rs/run.sh -w "$(CURDIR)/bin/tower run" 5 6.10 6.12 tower
@@ -90,7 +97,11 @@ fuzz: all
 bench: all
 	bench/run.py
 
+# The same bytes from every C compiler, in every directory? Takes a while.
+reproduce:
+	tools/reproduce
+
 clean:
 	rm -rf build
 
-.PHONY: all check $(CHECKS) check-gambit fuzz bench clean
+.PHONY: all check $(CHECKS) check-gambit fuzz bench reproduce clean
