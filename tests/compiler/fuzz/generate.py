@@ -418,6 +418,8 @@ class Generator:
                            ['begin', ['set-later', '7'], ['cons', self.pick([x, y]), 'r']]])
         body = ['let', [['get', ['lambda', [], self.pick([x, y])]], ['set-later', ['lambda', ['z'], ['set!', self.pick([x, y]), 'z']]]],
                 ['let', [['r', call]], after]]
+        if self.chance(.5):                     # some calls are in tail position
+            body = ['if', ['=', ['remainder', n, '2'], '0'], ['begin', change(), [name] + call[1:]], body]
         body = ['begin', ['tick']] + [change() for _ in range(self.pick([0, 1, 2]))] + [body]
         r = f'r{k}'
         use = ['let', name, [[n, self.pick(['2', '4', '40'])], [x, self.simple('int', env)], [y, self.pick(INTS + FLONUMS)]],
@@ -600,6 +602,8 @@ class Generator:
         ref, put = ('byte-ref', 'byte-set!') if kind == 'str' else ('vector-ref', 'vector-set!')
 
         def jump(vars):
+            if len(accs) > 1 and self.chance(.3):   # exchange them
+                return [name, next] + self.rng.sample(accs, len(accs))
             return [name, next] + [self.tiny(t, vars, self.rng.randint(0, 2)) for t in types]
 
         def result(vars):
