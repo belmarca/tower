@@ -147,8 +147,11 @@ typedef CONVENTION word (*segment)(REGISTERS);
 
 /* ---- Frames --------------------------------------------------------------- */
 
+/* gcc must not know how x was computed: else it may keep what it was computed from in a register, too. */
+#define ONLY(x)          __asm__("" : "+r"(x))
+
 /* A frame: the address to return to at sp[0], then n saved words. */
-#define FRAME(n, back)   (sp -= (n) + 1, CHECK_SPACE(), sp[0] = CODE(back))
+#define FRAME(n, back)   ({ sp -= (n) + 1; ONLY(sp); CHECK_SPACE(); sp[0] = CODE(back); })
 #define SAVED(i)         (sp[i])                         /* i from 1 */
 #define POP_FRAME(n)     (sp += (n) + 1)
 
