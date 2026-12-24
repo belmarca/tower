@@ -385,7 +385,10 @@ static void collect(void)
     free(stacks);
     size_t minimum = MINIMUM_BLOCKS * processor_count;
     blocks_limit = blocks_used + (live > minimum ? live : minimum);
-    release_memory(blocks_limit - blocks_used);
+    /* Until the end of the next collection we will need this much again: what is
+    ** allocated before it, and what it copies. Getting memory from the system is
+    ** slower than copying to it. */
+    release_memory(blocks_limit - blocks_used + live);
 }
 
 

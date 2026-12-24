@@ -61,3 +61,4 @@ Newest entries at the bottom. Times are local (EST).
 - 04:12 START (lead) native compilation inside the REPL: load generated C as a shared object into the running system.
 - 04:20 DONE (lead) native code in the REPL: ,compile makes a shared object of the definitions typed so far (0.3 s) and links it to the running system's symbols. fib 19x faster than evaluated. Passes with the heap checked at each collection. Also fixed: our test cache ignored compiler flags, so the heap-checked regressions, added to 'make check' at 04:03, ran without the checks until now.
 - 04:29 DONE merged the compiler fuzzer ('make fuzz', 200 random programs in 'make check') and the 5 bugs it found.
+- 04:35 DONE (lead) the collector keeps the memory it will copy to next time, instead of giving it back and faulting it in again: collection time -30%, system time -65%, same peak.
