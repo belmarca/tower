@@ -176,7 +176,7 @@
         (begin
           (with-handler
            (lambda (c) (set-all-host-code! loaded-host-code) (raise c))
-           (lambda () (load-native (map wrapper operations))))
+           (lambda () (load-native (compile-definitions (map wrapper operations)))))
           (for-each (lambda (op)
                       (let ((f (symbol-value (native-name (car op)))))
                         (if (primitive (car op)) (%add-primitive! (car op) f) (set-symbol-value! (car op) f))))
