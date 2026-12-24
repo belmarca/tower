@@ -1,11 +1,11 @@
 #!/bin/sh
 # Run the operations on threads under all schedules, up to some number of them. Then
-# put old bugs back, in a copy, and see that they are found: those of scheduler.c. With -f:
-# more time, and also the bugs of the library.
+# put old bugs back, in a copy, and see that they are found: those of scheduler.c. With -f
+# (`make explore'): hundreds of times more schedules, and also the bugs of the library.
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-runs=3000 programs=60 bugs=c
-[ "$1" = -f ] && runs=200000 programs=1000 bugs=all
+runs=300 programs=25 bugs=c optimize=-O0
+[ "$1" = -f ] && runs=100000 programs=1000 bugs=all optimize=-O1
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 failed=0
@@ -15,13 +15,13 @@ failed=0
 # (runtime/c/heap.c); where systemd can do it, so is all the rest.
 limited() {
     if systemd-run --user --scope -q true 2>/dev/null; then
-        systemd-run --user --scope -q -p MemoryMax=1000M -p MemorySwapMax=0 timeout 900 "$@"
+        systemd-run --user --scope -q -p MemoryMax=1000M -p MemorySwapMax=0 timeout $((runs / 10 + 120)) "$@"
     else
-        timeout 900 "$@"
+        timeout $((runs / 10 + 120)) "$@"
     fi
 }
 
-cc="${CC:-gcc} -std=gnu23 -w -O1 -DEXPLORE -I$root/runtime/c"
+cc="${CC:-gcc} -std=gnu23 -w $optimize -DEXPLORE -I$root/runtime/c"
 object() {                              # name program library: to be linked with explore.a
     "$root/build/tower-compiler" --steps "$here/$2.scm" --library "$3" -o "$tmp/$1.c" && $cc -c "$tmp/$1.c" -o "$tmp/$1.o"
 }

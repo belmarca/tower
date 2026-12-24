@@ -82,6 +82,9 @@ check-threads: all
 check-schedules: all build/explore.a   # the operations on threads, in every order; see docs/REPLAY.md
 	tests/schedules/run.sh
 
+explore: all build/explore.a           # the same with many more schedules; takes long
+	tests/schedules/run.sh -f
+
 check-r7rs: all               # section by section of the report
 	tests/r7rs/run.sh
 	tests/r7rs/run.sh -w "$(CURDIR)/bin/tower run" 5 6.10 6.12 tower
@@ -104,4 +107,4 @@ bench: all
 clean:
 	rm -rf build
 
-.PHONY: all check $(CHECKS) check-gambit fuzz bench clean
+.PHONY: all check $(CHECKS) explore check-gambit fuzz bench clean
