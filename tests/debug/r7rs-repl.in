@@ -35,7 +35,6 @@
 ,q
 (define-syntax bad (syntax-rules () ((_ a) (if a))))
 (bad 1)
-,q
 (eval '(if) (interaction-environment))
 ,q
 (eval '(define from-eval 42) (interaction-environment))
@@ -46,7 +45,6 @@ from-eval
 (import (rename (my library) (twice two-times)))
 (two-times 21)
 (import (no such library))
-,q
 undefined-thing
 ,q
 ,load "no-such-file.scm"

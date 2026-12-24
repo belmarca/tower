@@ -29,7 +29,7 @@ contain it.
 
 **Names.** A global of the program is `main:x`, one of the library `(a b)` is `(a b)x`,
 a standard procedure is `r7:x`, or the core's own `x` where both agree (`car`, `map`...).
-These are the names in backtraces and in the C code. So nothing can clash, and libraries
+These are the names in the C code and, without `main:`, in backtraces. So nothing can clash, and libraries
 cost nothing at run time: imports only exist in the compiler. What a program does not
 use is not compiled into it.
 
@@ -139,10 +139,10 @@ language replaced: reading, expanding, writing. What is typed is at the top leve
 program, after its imports: its definitions, macros and libraries are there, those of the
 file with `tower debug`, and more can be imported at any time.
 
-    1> error: +: bad argument: "five" 6
+    1> error: +: not both numbers: "five" 6
       0 in %exact+ (lib/exact.scm:83)
-      1 in main:sum (prog.scm:6): v = 6, operand = "five"
-      2 in main:report (prog.scm:7)
+      1 in sum (prog.scm:6): v = 6, operand = "five"
+      2 in report (prog.scm:7)
     1> ,f 1
     1> (list "it is" operand)
     ("it is" "five")
@@ -157,7 +157,8 @@ file with `tower debug`, and more can be imported at any time.
 - Definitions, `import` and `define-library` typed at an error level are global, as at level 0.
 - `,return` lets `raise` and `error` return, which in R7RS they never do by themselves.
 - `,q` leaves the failed computation as an escape does: the third argument of its `dynamic-wind`s is called.
-- Names of globals are shown in full, `main:sum`, but typed as in the program: `,d sum`.
+- Names of the program are shown and typed as they are written, `sum`; those of libraries are shown in
+  full, `(stack)push`.
 - `(interaction-environment)` is the top level in the REPL; in `tower debug` it is as in a compiled
   program (see *Deviations*).
 

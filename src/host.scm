@@ -236,9 +236,14 @@
       (host-syntax (not (and (pair? flags) (any (lambda (t) (eq? t 'any)) types)))
                    "`any' is not possible if the call blocks or calls back, as values may move:" signature)
       `(begin
+         ,@(watch-crashes)
          ,@(use-pointer-type types)
          (define (,name ,@(map car params))
            (,(add-host-function! name params result flags body) ,@(map car params)))))))
+;; Each program with host code asks the runtime to report crashes. Once is enough.
+(define watched? #f)
+(define (watch-crashes)
+  (if watched? '() (begin (set! watched? #t) (list `(define ,(gensym "%host-watch") (%host-watch %host-output))))))
 (define (adjoin-flag flag flags) (if (memq flag flags) flags (cons flag flags)))
 
 ;; ---- Constants, types, structures ---------------------------------------------------------------------------
@@ -335,6 +340,7 @@
 
 (add-primitive! '%host-set-type 2 'none)
 (add-primitive! '%host-set-export 2 'none)
+(add-primitive! '%host-watch 1 'none)
 
 (register-macro! 'define-host (lambda form (expand-define-host form)))
 (register-macro! 'define-host-constant (lambda form (expand-define-constant form)))

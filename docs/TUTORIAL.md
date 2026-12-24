@@ -34,7 +34,7 @@ Type ,help for help.
     (let ((s (sum l)))
       (/ s (length l))))
 > (average '(1 2 x 4))
-error: +: bad argument: x 4
+error: +: not both numbers: x 4
   0 in sum (typed:...): l = (x 4)
   1 in sum (typed:...): l = (2 x 4)
   2 in sum (typed:...): l = (1 2 x 4)
@@ -351,10 +351,10 @@ an error too, where the main thread waits; and one sees who waits for whom, with
         (bob (spawn (lambda () (take-both right left)) 'bob)))
     (thread-join ann))
 thread ann waits for a mutex held by thread bob:
-  0 in mutex-lock! (lib/threads.scm:...): m = #<mutex state: (#<thread bob> () #<thread ann>)>
+  0 in mutex-lock! (lib/threads.scm:...): m = #<mutex held by bob>
 ...
 thread bob waits for a mutex held by thread ann:
-  0 in mutex-lock! (lib/threads.scm:...): m = #<mutex state: (#<thread ann> () #<thread bob>)>
+  0 in mutex-lock! (lib/threads.scm:...): m = #<mutex held by ann>
 ...
 error: deadlock: all threads are waiting for each other
 ...
@@ -429,7 +429,7 @@ Put this in a file `words.scm`. It counts the words of a line, and has a mistake
 $ echo "the cat and the dog and the bird" >input
 $ tower run words.scm input
 5 words, the longest is bird
-error: >: bad argument: ("cat" . 1) ("the" . 3)
+error: >: not both numbers: ("cat" . 1) ("the" . 3)
   0 in lambda (words.scm:14)
   1 in %merge! (lib/base.scm:...): a = (("the" . 3)), b = (("cat" . 1)), less? = #<procedure lambda words.scm:14>, head = (0), tail = (0)
   2 in take (lib/base.scm:...): rest = (("and" . 2) ("dog" . 1) ("bird" . 1)), n = 5, half = 2
@@ -438,18 +438,16 @@ error: >: bad argument: ("cat" . 1) ("the" . 3)
 ```
 
 The backtrace is that of optimized machine code: some procedures are inlined, and have
-no frame, and only variables that are still needed are there. `tower debug` starts the REPL instead of ending. It
-is the one of section 1, so the variables of the program can be used. (`_` is a value that has no name in the
-program: here the procedure `print`, which waits for its arguments. Elsewhere we jump to procedures of the
-library without looking at their variables; the debugger may replace them.)
+no frame, and only variables that are still needed are there. `tower debug` starts the REPL instead of ending. It is the one of section 1, so the
+variables of the program can be used:
 
 ```repl tower debug words.scm input
 5 words, the longest is bird
-error: >: bad argument: ("cat" . 1) ("the" . 3)
+error: >: not both numbers: ("cat" . 1) ("the" . 3)
   0 in lambda (words.scm:14)
   1 in %merge! (lib/base.scm:...): a = (("the" . 3)), b = (("cat" . 1)), less? = #<procedure lambda words.scm:14>, head = (0), tail = (0)
   2 in take (lib/base.scm:...): rest = (("and" . 2) ("dog" . 1) ("bird" . 1)), n = 5, half = 2
-  3 in report (words.scm:12): _ = #<procedure print lib/output.scm:...>
+  3 in report (words.scm:12)
   4 in %main
 1> ,q
 ```
@@ -477,7 +475,7 @@ stopped at words.scm:9: (car words)
   0 in longest (words.scm:8): words = ("the" "cat" "and" "dog" "bird")
 1> ,b
   0 in longest (words.scm:8): words = ("the" "cat" "and" "dog" "bird")
-  1 in report (words.scm:12): _ = #<hash-table entries: #("the" 3 "cat" 1 "and" 2 "dog" 1 ...., _ = 5, _ = #<procedure print lib/output.scm:...>
+  1 in report (words.scm:12): _ = #<table 5 entries>, _ = 5
   2 in %main
 1> words
 ("the" "cat" "and" "dog" "bird")
@@ -629,11 +627,11 @@ Type ,help for help.
 > (mean 1 2 1/2)
 7/6
 > (mean)
-error: /: bad argument: 0 0
+error: /: division by zero: 0 0
   0 in %exact/ (lib/exact.scm:...)
-  1 in main:mean (typed:...): l = (), operand = 0
+  1 in mean (typed:...): l = (), operand = 0
 1> ,f 1
-  1 in main:mean (typed:...): l = (), operand = 0
+  1 in mean (typed:...): l = (), operand = 0
 1> l
 ()
 1> ,q

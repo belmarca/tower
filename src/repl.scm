@@ -58,6 +58,7 @@
   (set! unit-of-file unit-from-interface)
   (for-each load-file files)
   (write-string "Type ,help for help.\n")
+  (current-thread)                       ; from now on, control-C can interrupt our waiting for input
   (repl-level 0 '() #f #f #f)
   (newline))
 
@@ -71,10 +72,10 @@
     (if (and (fixnum? n) (<= 0 n) (< n (length frames)))
         (begin (set! selected (list-ref frames n)) (%show-frame n selected stdout))
         (print "there are " (length frames) " frames")))
-  (define (value x) (evaluate x (if selected (frame-variables selected) '())))
+  (define (value x) (skip-end-of-line!) (evaluate x (if selected (frame-variables selected) '())))
   (define (argument) (read-with-lines repl-input))
   (define (arguments) (read-from-string (read-line repl-input)))    ; the rest of the line
-  (define (go-on prepare) (if go (begin (prepare) (go)) (print "nothing was interrupted")))
+  (define (go-on prepare) (skip-end-of-line!) (if go (begin (prepare) (go)) (print "nothing was interrupted")))
   (define (command name)
     (if (not (and replay-command (replay-command name selected argument value))) (usual-command name)))
   (define (usual-command name)
@@ -83,8 +84,8 @@
       ((b) (show-frames frames stdout))
       ((f) (select! (argument)))
       ((d) (describe (value (argument))))
-      ((s) (show-source (procedure-source (value (argument)))))
-      ((m) (show-source (expand-once (argument))))
+      ((s) (let ((x (argument))) (show-source-of x (value x))))
+      ((m) (let ((x (argument))) (show-source (expanding (lambda () (expand-once x))))))
       ((time) (let* ((x (argument)) (start (%clock)) (v (value x)) (ns (- (%clock) start)))
                 (show v)
                 (print "(" (quotient ns 1000) " microseconds)")))
@@ -97,8 +98,8 @@
       ((trace) (let ((names (map procedure-meant (arguments))))
                  (note-direct-calls names)
                  (for-each-possible trace names)
-                 (print "traced: " (map without-run (trace)))))
-      ((untrace) (print "traced: " (map without-run (apply untrace (map procedure-meant (arguments))))))
+                 (print "traced: " (map %without-prefix (trace)))))
+      ((untrace) (print "traced: " (map %without-prefix (apply untrace (map procedure-meant (arguments))))))
       ((load) (load-file (argument)))
       ((in) (let ((name (argument)))
               (read-line repl-input)
@@ -125,24 +126,38 @@
   (let loop ()
     (if (not guest?) (claim-terminal!))
     (if (stepping?) (stop-stepping!))    ; the program has ended before
-    (write-string (string-append (if language (symbol->string language) "") (if (= level 0) "" (number->string level)) "> "))
-    (flush-output)
     (let ((go-on?
            (call/cc
             (lambda (leave)
               (set-here! (make-place (+ level 1) (leaving leave)))
               (with-handler error-level
                 (lambda ()
-                  (%on-signal 0 (lambda (n) #f))         ; while we read
+                  (forget-line-if-interrupted! leave)      ; first, as control-C may come right after the prompt
+                  (write-string (string-append (if language (symbol->string language) "") (if (= level 0) "" (number->string level)) "> "))
+                  (flush-output)
                   (let ((x (if language (read-line repl-input) (read-with-lines repl-input))))
                     (if (not guest?) (release-terminal!))
                     (listen! (current-thread))
                     (cond ((eof-object? x) #f)
-                          ((equal? x ',q) #f)
+                          ((equal? x ',q) (skip-end-of-line!) #f)
                           ((and language (string=? x ",out")) (set! language #f) #t)
                           (language (run-text run x) #t)
                           (else (step x))))))))))
       (if go-on? (loop) #f))))
+
+;; Control-C while we read: a new prompt.
+(define (forget-line-if-interrupted! leave)
+  (let ((reader (current-thread)))
+    (%on-signal 0 (lambda (n) (thread-interrupt! reader (lambda () (newline stdout) (leave #t)))))))
+
+;; What has been read ends here, unless there is more on the line: so (read-line) gets the next one.
+(define (skip-end-of-line!)
+  (let loop ((n 0))
+    (let ((i (+ (input-port-pos repl-input) n)))
+      (if (< i (input-port-end repl-input))   ; we do not wait for more
+          (case (byte-ref (input-port-buffer repl-input) i)
+            ((32) (loop (+ n 1)))
+            ((10) (%advance! repl-input n) (%skip! repl-input)))))))
 
 ;; Where to go when something happens: the number that the next level will have, and a procedure
 ;; that goes back to the present one. The main thread has its own; of the others, only one at a
@@ -158,13 +173,31 @@
 ;; by the call to `error'.
 (define (error-level c)
   (define (kind? k) (and (condition? c) (eq? (condition-kind c) k)))
-  (let ((text (string-append "error: " (error-message c))))
-    (flush-output stdout)
-    (if (kind? 'read) (begin (print text) (read-line repl-input) ((place-leave (here)) #t)))
-    (let* ((frames (%whole-stack c (program-frames (call/cc error-frames) (if (kind? 'interrupt) 2 1))))
-           (value (enter-level text frames frames (can-return? c) (can-return? c))))
-      (returning c)
-      (if value (car value) (void)))))
+  (if (kind? 'read) (begin (only-message c) (read-line repl-input) ((place-leave (here)) #t)))
+  (error-level-with c (%whole-stack c (program-frames (call/cc error-frames) (if (kind? 'interrupt) 2 1)))))
+(define (error-level-with c frames)
+  (let ((value (enter-level (error-text c) frames frames (can-return? c) (can-return? c))))
+    (returning c)
+    (if value (car value) (void))))
+(define (error-text c) (string-append "error: " (error-message c)))
+(define (only-message c) (flush-output stdout) (print (error-text c)))
+
+;; The expander works for us, not for the program: its frames would tell nothing. So for a mistake in what
+;; was typed there is only a message; but if a macro of the user has failed, its frames matter.
+(define (expanding thunk)
+  (set! enclosing '())                   ; the last time it may have failed
+  (set! current-line #f)
+  (with-handler expansion-failed thunk))
+(define (expansion-failed c)
+  (define (without l files) (filter (lambda (f) (not (%frame-from? f files))) l))
+  (let* ((frames (without (program-frames (call/cc error-frames) 1) '("src/"))) (theirs (without frames '("lib/"))))
+    (if (null? theirs)
+        (begin
+          (if (and (condition? c) (not (eq? (condition-kind c) 'error)) (pair? enclosing))     ; a macro of the library is confused
+              (print (place enclosing source-file source-lines) ": in the expansion of " (%brief (car enclosing) 60)))
+          (only-message c)
+          ((place-leave (here)) #t))
+        (error-level-with c (let up-to-theirs ((l frames)) (cons (car l) (if (eq? (car l) (last theirs)) '() (up-to-theirs (cdr l)))))))))
 
 ;; Is there something that waits for a value? Not in a primitive that has failed.
 (define (can-return? c)
@@ -243,6 +276,13 @@
 
 (define (show v) (if (not (void? v)) (begin (write-limited v stdout 20 200) (newline))))
 
+;; f: the value of x
+(define (show-source-of x f)
+  (cond ((not (procedure? f)) (print (%brief x 60) " is not a procedure, but " (%brief f 60)))
+        ((procedure-source f) => show-source)
+        ((and (symbol? x) (primitive x) (not (table-ref user-globals x #f))) (print x " is a primitive, which the compiler knows"))
+        (else (print "the source of " (%brief f 60) " has not been kept"))))
+
 (define (expand-once x)
   (let ((macro (and (pair? x) (symbol? (car x)) (find-macro (car x)))))
     (if macro (expand-macro macro x) x)))
@@ -250,16 +290,17 @@
 ;; Read, and remember where things are, for `procedure-position'.
 (define (read-with-lines port)
   (set! source-lines '())
+  (set! source-file "typed")             ; an error may have left another one
   (read-with-positions port (lambda (pair line) (set! source-lines (cons (cons pair line) source-lines)))))
 
 ;; The value of x, a definition or an expression that can use the variables given
 ;; as a list ((name . value) ...).
 (define (evaluate x variables)
-  (let ((x (if (null? variables) x (expand-head x '()))))
+  (let ((x (if (null? variables) x (expanding (lambda () (expand-head x '()))))))
     (if (or (null? variables) (and (pair? x) (memq (car x) '(begin define define-macro define-wrapper include use))))
-        (evaluate-items (expand-top x #f load-items))
+        (evaluate-items (expanding (lambda () (expand-top x #f load-items))))
         (let* ((distinct (remove-shadowed variables)) (vars (map (lambda (v) (new-var (car v))) distinct))
-               (body (expand-ours x (map (lambda (v var) (cons (car v) var)) distinct vars))))
+               (body (expanding (lambda () (expand-ours x (map (lambda (v var) (cons (car v) var)) distinct vars))))))
           (load-host-code!)
           (eval-core (exact-form-here (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) (without-marks body)) #f))))))
 (define (expand-ours x env) (car (resolve-names (list (expand x env)) imports '() source-file)))
@@ -271,7 +312,8 @@
   (load-host-code!)
   (let ((names (defined-names l)))
     (define-here! names)
-    (fold-left (lambda (value item) (evaluate-item item)) (void) (resolve-names l imports names source-file))))
+    (fold-left (lambda (value item) (evaluate-item item)) (void)
+               (expanding (lambda () (resolve-names l imports names source-file))))))
 
 ;; Those that (use "file") has found since the last time.
 (define (load-modules!)
@@ -296,8 +338,10 @@
     (_ (eval-core (exact-form-here (without-marks item) #f)))))
 
 (define (load-file path)
-  (evaluate-items (expand-file path #f)))
-(define (load-items path library?) (load-file path) '())
+  (evaluate-items (expanding (lambda () (expand-file path #f)))))
+(define (load-items path library?)       ; called by the expander
+  (with-handler error-level (lambda () (load-file path)))
+  '())
 
 ;; ---- Native code -----------------------------------------------------------------------
 
@@ -307,9 +351,9 @@
   (let ((old (assq name definitions)))
     (cond (open-calls? #f)
           ((module-of name)
-           (print "note: procedures of modules may still use the old " name "; change the file and (use) it again to update them"))
+           (print "note: procedures of modules may still use the old " (%without-prefix name) "; change the file and (use) it again to update them"))
           ((and old (caddr old))
-           (print "note: other compiled procedures may still use the old " name "; ,compile again to update them")))
+           (print "note: other compiled procedures may still use the old " (%without-prefix name) "; ,compile again to update them")))
     (set! definitions (filter (lambda (d) (not (eq? (car d) name))) definitions))
     (if (or (lambda-form? e) (specialize-form? e)) (set! definitions (cons (list name e #f) definitions)))))
 
@@ -352,7 +396,7 @@
                 (if (and (primitive name) (not (table-ref user-globals name #f)))
                     (print "note: " name " is a primitive; only its use as a value is seen, not (" name " ...)"))
                 (if (and (not open-calls?) (or (and d (caddr d)) (module-of name)))
-                    (print "note: " (without-run name) " is compiled; calls from procedures compiled with it are not seen"))))
+                    (print "note: " (%without-prefix name) " is compiled; calls from procedures compiled with it are not seen"))))
             names))
 
 ;; Host code (see host.scm) is always compiled. To the evaluator, a call of a host
@@ -366,7 +410,7 @@
 (define (load-host-code!)
   (let* ((old (car loaded-host-code))
          (new (let loop ((l host-functions)) (if (eq? l old) '() (cons (car l) (loop (cdr l))))))
-         (setters (if (or setters-loaded? (and (null? new) (null? host-exports))) '() '((%host-set-type . 2) (%host-set-export . 2))))
+         (setters (if (or setters-loaded? (and (null? new) (null? host-exports))) '() '((%host-set-type . 2) (%host-set-export . 2) (%host-watch . 1))))
          (low (filter (lambda (name) (not (op-flag? name 'low))) new-low-procedures))
          (operations (append setters
                              (map (lambda (name) (cons name (primitive-args (primitive name)))) low)

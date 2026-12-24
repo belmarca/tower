@@ -143,6 +143,11 @@ program made.scm <<'END'
   (cond (else)))
 END
 try 65 'made.scm:3: bad syntax' tower run made.scm
+mistake() { echo "$1" >twice.scm; try 65 "twice.scm:1: two variables with the name \`x' in" tower run twice.scm; }
+mistake '(print (let ((x 1) (y 2) (x 3)) x))'
+mistake '(define (f x . x) x)'
+mistake '(define (f) (define x 1) (define x 2) x)'
+mistake '(print (let loop ((x 1) (x 2)) x))'
 echo '(define-record-type point (make-point x) point? (x point-x))' >r7rs.scm
 try 65 "r7rs.scm:1: \`define-record-type' is for R7RS programs" tower run r7rs.scm
 

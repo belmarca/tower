@@ -44,6 +44,7 @@
 ;; Read more bytes after those in the buffer, keeping what is unread. Return #f
 ;; at the end of the file.
 (define (%refill! port)
+  (if (and (%thread) (input-port-fd port)) (wait-for-input (input-port-fd port)))  ; first: an interruption may read, too
   (if (not (input-port-fd port))
       #f
       (let ((buffer (input-port-buffer port)) (pos (input-port-pos port)))
@@ -55,7 +56,6 @@
             (set-input-port-pos! port 0)
             (set-input-port-end! port unread)
             (set-input-port-line-start! port (- (input-port-line-start port) pos))
-            (if (%thread) (wait-for-input (input-port-fd port)))
             (let ((n (%read (input-port-fd port) new unread (- (string-length new) unread))))
               (cond ((< n 0) (%file-error "cannot read file:" (input-port-name port) n))
                     ((= n 0) #f)
