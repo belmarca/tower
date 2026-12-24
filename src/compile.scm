@@ -131,12 +131,16 @@
 
 ;; With the exact numbers (src/exact.scm), or without.
 (define (expand-library exact?) (if exact? (add-exact-part (expand-core-library)) (expand-core-library)))
+;; What the library defines, in order. The back end gives names to these first, so a procedure has the
+;; same one in a module as in the library: a module can jump to it.
+(define library-procedures '())
 (define (expand-core-library)
   (let ((items (append (expand-file (string-append library-directory "all.scm") #t)
                        (expand-file (string-append library-directory "eval.scm") #t)
                        (expand-file (string-append library-directory "low.scm") #t)
                        (expand-file (string-append library-directory "wrappers.scm") #t)
                        (fixed-wrappers))))
+    (set! library-procedures (defined-names items))
     (set! library-values (make-table))   ; for check-uses, below
     (note-values! library-values items)
     items))
@@ -199,6 +203,9 @@
         (set! warned (cons (if (table-has? own written) (full-name name) name) warned))
         (apply warn-at use l))
       (cond ((warned? name))
+            ((eq? nargs 'set!)
+             (if (and (not (table-has? own written)) (not (string-prefix? "%" text)) (lambda-form? (table-ref library-values name #f)))
+                 (wrong! "set! of " text ", a procedure of the library, which may go on calling its own")))
             ((or (table-has? values name) (table-has? library-values name))
              (match (table-ref values name (table-ref library-values name #f))
                (('lambda _ params rest? . _)
@@ -277,8 +284,12 @@
     (_ #f))
   (for-each-core check-calls x))
 
+;; Calls of the library's procedures go straight to them, unless this code assigns the variable, or in
+;; the debugger. (Not so those of other modules, which can be loaded again: there we look at the variable.)
 (define (lower-module library items)
   (for-each check-calls items)
+  (if (not open-calls?)
+      (for-each (lambda (n) (let ((g (global-info n))) (if (global-procedure? g) (set-global-linked?! g #t)))) library-procedures))
   ;; Except for %trap, which every target provides: `lower-call' knows that it does not return.
   (for-each (lambda (n) (if (not (eq? n '%trap)) (set-global-defs! (global-info n) 0))) (defined-names library))
   (let ((procs (map improve (lower-program items))))

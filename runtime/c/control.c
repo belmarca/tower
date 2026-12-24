@@ -231,6 +231,14 @@ _Noreturn void space_error(const char *segment)
 }
 #endif
 
+/* What TRAP jumps to: self is where we were, the arguments are those of %trap. */
+SEGMENT(rt_trap)
+{
+    FRAME(1, rt_after_trap);
+    SAVED(1) = self;
+    JUMP3(f_trap, FALSE, a1, a2, a3);
+}
+
 /* The library's %trap does not return. This frame is there for backtraces. */
 SEGMENT(rt_after_trap)
 {

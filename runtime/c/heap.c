@@ -282,7 +282,10 @@ static void scan(struct worker *w, word *p, word *end)
     while (p < end) {
         word v = *p;
         if (IS_HEADER(v) && HEADER_KIND(v) >= KIND_RAW) p += OBJECT_WORDS(v);
-        else *p++ = forward(w, v);
+        else {
+            if (IN_HEAP(v)) *p = forward(w, v);             /* with any tag: most words are no such pointers */
+            p++;
+        }
     }
 }
 
