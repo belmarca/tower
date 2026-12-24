@@ -22,6 +22,8 @@
   ,s name             source of a procedure
   ,m expression       expand the macro call at its head, once
   ,time expression    how long does it take?
+  ,in name            go on in another language, defined with define-language;
+                      ,out ends that
   ,profile expression  where does it spend its time? (,compile first: then by line)
   ,trace name ...     show the calls of these procedures, and the results; without
                       a name: which ones are traced?
@@ -32,6 +34,7 @@
   ,compile            turn all procedures defined so far into machine code
   ,ir name            what the compiler makes of a procedure defined here:
   ,c name             its intermediate representation, and its C code
+  ,explain name       what is left of a definition with (specialize ...)
   ,return expression  make the call to `error', or one at a breakpoint, return this value
   ,go                 after an interruption (control-C) or at a breakpoint: go on
   ,break place ...    stop when this procedure is called, or at a line: file.scm:12;
@@ -62,6 +65,8 @@
 ;; it go on, or #f
 (define (repl-level level frames guest? resume go)
   (define selected #f)
+  (define language #f)                   ; its name, after ,in name
+  (define run #f)                        ; ... and a procedure from texts to values
   (define (select! n)
     (if (and (fixnum? n) (<= 0 n) (< n (length frames)))
         (begin (set! selected (list-ref frames n)) (%show-frame n selected stdout))
@@ -95,9 +100,14 @@
                  (print "traced: " (map without-run (trace)))))
       ((untrace) (print "traced: " (map without-run (apply untrace (map procedure-meant (arguments))))))
       ((load) (load-file (argument)))
+      ((in) (let ((name (argument)))
+              (read-line repl-input)
+              (set! run (evaluate (list name) '()))
+              (set! language name)))
       ((compile) (compile-definitions-here!))
       ((ir) (show-ir (argument)))
       ((c) (show-c (argument)))
+      ((explain) (explain-definition (argument)))
       ((return) (let ((v (value (argument))))
                   (if resume (resume v) (print "there is nothing to return to"))))
       ((go) (go-on void))
@@ -115,7 +125,7 @@
   (let loop ()
     (if (not guest?) (claim-terminal!))
     (if (stepping?) (stop-stepping!))    ; the program has ended before
-    (write-string (if (= level 0) "> " (string-append (number->string level) "> ")))
+    (write-string (string-append (if language (symbol->string language) "") (if (= level 0) "" (number->string level)) "> "))
     (flush-output)
     (let ((go-on?
            (call/cc
@@ -124,11 +134,13 @@
               (with-handler error-level
                 (lambda ()
                   (%on-signal 0 (lambda (n) #f))         ; while we read
-                  (let ((x (read-with-lines repl-input)))
+                  (let ((x (if language (read-line repl-input) (read-with-lines repl-input))))
                     (if (not guest?) (release-terminal!))
                     (listen! (current-thread))
                     (cond ((eof-object? x) #f)
                           ((equal? x ',q) #f)
+                          ((and language (string=? x ",out")) (set! language #f) #t)
+                          (language (run-text run x) #t)
                           (else (step x))))))))))
       (if go-on? (loop) #f))))
 
@@ -215,6 +227,20 @@
 (define (for-each-possible f l)
   (for-each (lambda (x) (try (lambda () (f x)) (lambda (c) (print "error: " (condition->string c))))) l))
 
+;; Run a program in another language, of which we have read the first line. If it ends too
+;; early for its reader, the next line belongs to it.
+(define (run-text run text)
+  (define (too-early? c)
+    (and (condition? c) (eq? (condition-kind c) 'read) (string-search (condition-message c) "end of file")))
+  (let ((value (call/cc (lambda (more)
+                          (with-handler (lambda (c) (if (too-early? c) (more run-text) (raise c)))
+                            (lambda () (run text)))))))
+    (if (not (eq? value run-text)) (show value)
+        (begin
+          (write-string "  ") (flush-output)
+          (let ((line (read-line repl-input)))
+            (if (string? line) (run-text run (string-append text "\n" line)) (run text)))))))
+
 (define (show v) (if (not (void? v)) (begin (write-limited v stdout 20 200) (newline))))
 
 (define (expand-once x)
@@ -260,10 +286,11 @@
 
 (define (evaluate-item item)
   (match item
-    (('define name e)
-     (remember-definition! name (exact-form-here (copy-core e) #t))
-     (forget-lines-of! name)
-     (set-symbol-value! name (eval-core (exact-form-here (without-marks e) #f)))
+    (('define name marked)
+     (let* ((e (without-marks marked)) (x (if (specialize-form? e) (with-known-values e) marked)))
+       (remember-definition! name (exact-form-here (copy-core x) #t))
+       (forget-lines-of! name)
+       (set-symbol-value! name (eval-core (exact-form-here (without-marks x) #f))))
      (%renew-all-advice!)
      (void))
     (_ (eval-core (exact-form-here (without-marks item) #f)))))
@@ -284,7 +311,29 @@
           ((and old (caddr old))
            (print "note: other compiled procedures may still use the old " name "; ,compile again to update them")))
     (set! definitions (filter (lambda (d) (not (eq? (car d) name))) definitions))
-    (if (lambda-form? e) (set! definitions (cons (list name e #f) definitions)))))
+    (if (or (lambda-form? e) (specialize-form? e)) (set! definitions (cons (list name e #f) definitions)))))
+
+;; (define p (specialize f a ...)): the definition is used twice, now and by ,compile. So we
+;; evaluate f and the arguments here, once, and put their values in place of the expressions:
+;; as constants, or if they cannot be written, in variables of their own. Names of procedures
+;; and lambda expressions stay: they have no effect, and ,compile wants to look into them.
+(define (specialize-form? e)
+  (match e (('call ('global 'specialize) f . _) #t) (_ #f)))
+(define (with-known-values e)
+  (define (data? x)
+    (cond ((pair? x) (and (data? (car x)) (data? (cdr x)))) ((vector? x) (every data? (vector->list x)))
+          (else (not (or (procedure? x) (record? x) (void? x) (eof-object? x))))))
+  (define (known a)
+    (if (lambda-form? a) a
+        (let ((v (eval-core (exact-form-here a #f))))
+          (cond ((data? v) (list 'quote v))
+                ((and (procedure? v) (eq? (car a) 'global)) a)
+                (else (set! value-count (+ value-count 1))
+                      (let ((name (symbol-append 'value~ (string->symbol (number->string value-count)))))
+                        (set-symbol-value! name v)
+                        (list 'global name)))))))
+  (match e (('call g . l) (cons 'call (cons g (map known l))))))
+(define value-count 0)
 
 ;; Compile them all, as one unit: then they can call each other directly.
 (define (compile-definitions-here!)
@@ -361,6 +410,11 @@
       (f (compile-definitions (definitions-to-compile (lambda (e) (copy-core (without-marks e)))))
          (symbol->string (meaning name)))
       (print name " is not a procedure defined here")))
+
+(define (explain-definition name)
+  (set! spec-explain? name)
+  (with-compiled name (lambda (program name) #f))
+  (set! spec-explain? #f))
 
 (define (show-ir name)
   (define (style x)

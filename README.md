@@ -46,6 +46,9 @@ much longer, about 35 minutes of processor time.
   code in a fraction of a second, and loads it into the running system.
 - **Modules without build files.** Files that `(use "other.scm")` are compiled together, for the fastest code, or
   separately, when they have changed; small procedures are inlined in either case ([docs/MODULES.md](docs/MODULES.md)).
+- **Write an interpreter, get a compiler.** `(specialize run '(if0 x 1 (* x (self (- x 1)))))`: the interpreter `run` is
+  evaluated away when your program is compiled, and what remains is a factorial. In our examples this is about as fast
+  as the same program written by hand ([the tour](docs/TUTORIAL.md#10-an-interpreter-that-disappears), [docs/SPECIALIZE.md](docs/SPECIALIZE.md)).
 - **First-class continuations in constant time**, recursion limited by memory only,
   and a parallel garbage collector.
 - **Runs standard Scheme too.** R7RS-small, with hygienic macros and libraries, is a layer
@@ -76,11 +79,11 @@ much longer, about 35 minutes of processor time.
 | | |
 |---|---|
 | `seed/`      | the interpreter in C that starts everything |
-| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `low`, `live`, `backend-c`, `direct`; modules; the REPL |
+| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `low`, `live`, `backend-c`, `direct`; partial evaluation (`specialize`); modules; the REPL |
 | `lib/`       | the library, in the language itself |
 | `runtime/c/` | memory, continuations, threads, system calls |
 | `tests/`     | tests and fuzzers for each part |
-| `examples/`  | programs that use C libraries: sorting, compression, a web server; `site`: Markdown to web pages, four modules; a virtual machine from one table |
+| `examples/`  | programs that use C libraries: sorting, compression, a web server; `site`: Markdown to web pages, four modules; a virtual machine from one table; `languages`: interpreters that disappear |
 | `bench/`     | programs in this language and in C |
 | `docs/`      | see below |
 
@@ -98,6 +101,7 @@ much longer, about 35 minutes of processor time.
 - [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads; [DIRECT](docs/DIRECT.md): fast calls
 - [REPLAY](docs/REPLAY.md): checking concurrent programs under all schedules
 - [R7RS](docs/R7RS.md): standard Scheme programs, built on top: how, and what deviates
+- [SPECIALIZE](docs/SPECIALIZE.md): compilers from interpreters: partial evaluation, `define-language`, `#lang`
 - [PERFORMANCE](docs/PERFORMANCE.md): what was tried to make programs faster, and what it brought
 - [DEBUGGING](docs/DEBUGGING.md): backtraces, traces, breakpoints, profiles
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened

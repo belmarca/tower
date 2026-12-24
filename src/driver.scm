@@ -16,7 +16,7 @@
 (export-library)
 
 (define (usage)
-  (write-string "usage: tower program.scm [-o program.c] [--library dir/] [--ir] [--source]\n" stderr)
+  (write-string "usage: tower program.scm [-o program.c] [--library dir/] [--ir] [--source] [--explain]\n" stderr)
   (exit 64))
 
 ;; Mistakes in the program get a message; only our own mistakes get a backtrace.
@@ -61,6 +61,7 @@
           ((string=? (car l) "--steps") (set! steps? #t) (for-each (lambda (p) (apply add-runtime-procedure! p)) step-procedures)
            (loop (cdr l) input output ir?))
           ((string=? (car l) "--replay-build") (set! count-tests? #t) (loop (cdr l) input output ir?))
+          ((string=? (car l) "--explain") (set! spec-explain? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--source") (set! include-source? #t) (loop (cdr l) input output ir?))
           (else (loop (cdr l) (car l) output ir?)))))
 

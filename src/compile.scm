@@ -26,6 +26,32 @@
 
 ;; The core forms of all top-level forms in the file.
 (define (expand-file path library?)
+  (if (and (not library?) (language-of path)) (expand-language-file path (language-of path))
+      (expand-scheme-file path library?)))
+
+;; A first line "#lang name" says that the rest is a program in another language, which
+;; name.scm defines: with define-language, or as any macro that takes a text. As a whole:
+;;     (include "name.scm") (name "the rest")
+(define (language-of path)               ; or #f
+  (let* ((port (open-input-file path)) (line (read-line port)))
+    (close-input-port port)
+    (and (string? line) (string-prefix? "#lang " line) (substring line 6 (string-length line)))))
+
+(define (expand-language-file path language)
+  (let* ((definition (expand-file (if (string-prefix? "/" language) (string-append language ".scm")
+                                      (string-append (directory-of path) language ".scm"))
+                                  #f))
+         (text (read-file path))
+         (form (list (string->symbol (file-name-of language))
+                     (substring text (+ 6 (string-length language)) (string-length text))))
+         (previous source-file))
+    (set! source-file path)
+    (set! source-lines (list (cons form 1)))
+    (let ((program (expand-top form #f #f)))
+      (set! source-file previous)
+      (append definition program))))
+
+(define (expand-scheme-file path library?)
   (let ((port (open-input-file path)) (directory (directory-of path)) (previous source-file) (previous-path path-being-read))
     (define (include file library?)
       (let ((full (if (char=? (string-ref file 0) #\/) file (string-append directory file))))
@@ -122,7 +148,10 @@
   (set! globals (make-table))
   (set! global-variables (make-table))
   (set! bound-globals (make-table))
-  (for-each (lambda (n) (table-set! bound-globals n #t)) (defined-names library)))
+  (for-each (lambda (n)                  ; two files with procedures of their own, but one name
+              (if (table-has? bound-globals n) (error "the library defines this twice:" n))
+              (table-set! bound-globals n #t))
+            (defined-names library)))
 
 ;; (name . label) for those of the names whose value is a known procedure.
 (define (static-procedures names)
@@ -240,8 +269,7 @@
   (reset-globals! library)
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))
-  (list-tail-from-end (optimize (linkable library) program '()) (length program)))
-(define (list-tail-from-end l n) (list-tail l (- (length l) n)))
+  (cdr (optimize-parts (linkable library) program '())))
 
 (define (check-calls x)                  ; of procedures that are not ours; `lower-call' looks at the others
   (match x

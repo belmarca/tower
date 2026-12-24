@@ -78,10 +78,11 @@ memory shall not take 16 MB more.
 A program that needs too much memory gets an error of kind `memory` in the thread whose allocation led to
 the collection, at that place, like an interruption. There `try` can catch it, and the REPL
 starts a level. The limit is half of the memory of the machine, or `TOWER_MEMORY` in MB: that is all the
-heap ever takes, including the copy during a collection. So the error comes when 3/8 of it survive a
+heap ever takes, including the copy during a collection. So the error comes when a little less than 3/8 of it survive a
 collection; the rest is for whoever handles it (heap.c, `most_blocks`). The error frees
-nothing if nobody lets go, and only one thread gets it at a time: if many run away at once, memory may still end, and so does
-the program. `(make-vector 1000000000 0)` (8 GB) gets the error at once, if there is no room.
+nothing if nobody lets go: then there is another one when half of the rest is used, and so on, some four times. After each,
+at least 4 MB can be allocated. Only when the last error has not helped either, the program ends. Only one thread
+gets the error at a time: if many run away at once, that may come early. `(make-vector 1000000000 0)` (8 GB) gets the error at once, if there is no room.
 
 `TOWER_STATS=1` prints what the collector did. Compiling with `-DCHECK_HEAP`
 verifies the entire heap before and after each collection; with
