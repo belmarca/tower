@@ -135,6 +135,12 @@ What is particular to R7RS programs (`lib/r7rs/threads.scm`):
 report and more. `endings.sh` tests exit statuses and messages about mistakes. Known
 deviations are marked in the programs, and counted; `-v` shows them.
 
+They run with `tower run`, where the library is compiled already, as a part of
+`build/tower-r7rs`. To make an executable of each took 508 s of processor time, five sixths of
+it for compiling the library again and again; now it is 211 s. Executables are
+made of the programs `tower-*`, which contain threads and the evaluator, and of three endings; `run.sh -x`
+makes them of all.
+
 The expected values are ours, from reading the report. To check them, we ran the
 programs with Gambit 4.9.7 and Guile 3.0.11 (`run.sh -w`), in copies without the
 forms for which these reject or never end a whole program: `include` within an expression,

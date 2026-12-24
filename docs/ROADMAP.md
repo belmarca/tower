@@ -55,7 +55,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Threads for R7RS programs: `(tower threads)`
 - [x] Flonum arithmetic in line, and in registers where possible
 - [ ] A REPL
-- [ ] Compile the run-time library once, not with each program: the test suite spends most of its time on this
+- [x] The test suite uses the library that is compiled already (`tower run`); executables: `tower -s` (branch modules)
 
 ## 6. Quality
 - [~] Benchmarks against C (and Gambit), results in `bench/RESULTS.md`
