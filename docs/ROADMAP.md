@@ -23,6 +23,9 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] All schedules of small programs, checked one by one: `tower explore`, `make check-schedules` (docs/REPLAY.md)
 - [ ] The same for the queues of the processors, their sleep, and the order of stores in memory
 - [ ] Mutexes that spin a little when their owner is running
+- [ ] A second `thread-raise!` that comes between the first and its handler can make a thread skip its clean-up; idea: hold back further requests
+      until the handler has been entered
+- [ ] Replay: R7RS programs, executables, results of `define-host` procedures; on several processors (REPLAY.md, section 3)
 - [x] What are the named threads doing? Also shown when there is a deadlock
 - [x] Interrupt a thread, raise an error in it, end it (`thread-interrupt!`, `thread-raise!`); control-C
       and deadlocks reach the main thread while it waits
@@ -79,8 +82,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Generational GC: works and is measured, not merged (question 9). Marking old objects in place, against the longest pauses: a plan
       with measurements says no: short pauses make other programs 10 to 15% slower, and the memory cannot be promised
       (branch `generations`, docs/GENERATIONS.md and docs/MARKING.md there)
-- [ ] **Defect, in main since 7029a22:** in the REPL, `,trace` and `,break` of a library procedure miss calls from code that `,compile` made and from
-      modules; being repaired on `fast-cycle` (note for modules: question 14)
+- [x] `,trace` and `,break` of library procedures see calls from code that `,compile` made; for modules there is a note (question 14)
 - [~] After a change in a large module, compile only the part of its C that differs (branch `parts`, being measured): 6.75 s of CPU for
       one procedure of a 308-line module is what is felt most
 - [ ] **Defects of separate compilation** (`tower -s`), all needed before it is the default; being repaired on branch `fast-cycle`: a
@@ -159,6 +161,8 @@ Nothing waits for these; each says what is the case until you decide.
 14. **Tracing library procedures in modules.** Compiled modules jump straight to the library, which makes them faster; `,trace string-join`
     in the REPL does not see these calls then, and will say so; `tower debug -t string-join` sees them. The REPL could
     compile modules once more for itself instead (some 15 lines, a second object for each module). Is the note enough?
+15. **Time of `make check`.** The checks of thread schedules and of replay take 105 s of CPU together. Keep them there, or fewer cases, with the rest
+    in `make explore` (74 minutes, on demand)? Now: they stay.
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.

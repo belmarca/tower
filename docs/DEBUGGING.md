@@ -172,10 +172,10 @@ into a loop.
 | where | which calls are seen |
 |---|---|
 | evaluated code: typed in the REPL, `,load` | all, also those of library procedures |
-| in the REPL, a module | those from evaluated code, and from other modules if not inlined |
+| in the REPL, a module | those from evaluated code, and from other modules if not inlined; of library procedures, none |
 | after `,compile` | those from evaluated code; and of library procedures, if not inlined. Define a procedure again to see its calls by others |
 | `tower debug prog.scm` | all calls of the program's procedures, but for those made by `define-record`; of library procedures, if not inlined |
-| `tower run`, executables | `tower run`: of library procedures, if not inlined. Executables: none |
+| `tower run`, executables | none |
 | within the library | never; so one can trace what the REPL itself uses |
 
 Primitives such as `car`, `cons` and `+` are operations, not calls, wherever they are called by name; only their use as
