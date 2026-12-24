@@ -47,6 +47,26 @@
           (random-procedures 20 12345))
 (check count 1620)
 
+;; One constant on either side, among them those for which the compiler must not take a double instead, and
+;; exact 0: a flonum divided by it is infinite or no number, for others it is an error.
+(define-macro (with-constants)
+  `(list ,@(append-map (lambda (op)
+                         (append-map (lambda (c)
+                                       `((list (lambda (x) (let loop ((i 0) (s x)) (if (= i 2) s (loop (+ i 1) (,op s ,c))))) '(,op s ,c))
+                                         (list (lambda (x) (let loop ((i 0) (s x)) (if (= i 2) s (loop (+ i 1) (,op ,c s))))) '(,op ,c s))))
+                                     '(0 -3 9007199254740993 1/3 -0.0 1e308)))
+                       '(+ - * /))))
+(define (result thunk) (try (lambda () (number->string (thunk))) (lambda (c) 'error)))
+(define others (list 0.0 -0.0 1.0 -2.5 1e308 (/ 1.0 0.0) (/ 0.0 0.0) 0 3 9007199254740993 (expt 10 30) 1/2))
+(for-each (lambda (p)
+            (for-each (lambda (x)
+              (define (step s) (value (cadr p) (list (cons 's s))))
+              (check-value (list (cadr p) x) (result (lambda () ((car p) x))) (result (lambda () (step (step x))))))
+              others))
+          (with-constants))
+(check (result (lambda () (value '(/ s 0) '((s . 1.0))))) "+inf.0")
+(check (result (lambda () (value '(/ s 0) '((s . 1))))) 'error)
+
 ;; An operand that is a flonum the first time only, and one that never is
 (define (sum f n) (let loop ((k 0) (sum 0.0)) (if (= k n) sum (loop (+ k 1) (+ sum (f k))))))
 (define (sum-exactly f n) (let loop ((k 0) (sum 0)) (if (= k n) sum (loop (+ k 1) (+ sum (* 2 (f k)))))))
