@@ -5,9 +5,13 @@
 #     tests/r7rs/run.sh -w "command" [section...]  run them with another Scheme
 #
 # -v shows the known deviations. JOBS programs run at a time (4).
-# To check the tests themselves:
 #
-#     tests/r7rs/run.sh -w "guile --r7rs -x .sld -L tests/r7rs"
+# To check the tests themselves, run them with others. Not everything works there,
+# and what does not must be judged by the report. Gambit agrees with all but a few
+# of the expected values, Guile likewise; both reject some programs as a whole
+# because of one form (docs/R7RS.md tells which).
+#
+#     tests/r7rs/run.sh -w "guile --r7rs --no-auto-compile -x .sld -L tests/r7rs"
 #     tests/r7rs/run.sh -w "gsi -:r7rs,search=tests/r7rs"
 
 here=$(cd "$(dirname "$0")" && pwd)

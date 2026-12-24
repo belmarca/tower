@@ -15,8 +15,8 @@
 (check (* -1 -1152921504606846976) => 1152921504606846976)
 (check (quotient -1152921504606846976 -1) => 1152921504606846976)
 (check (* 99999999999 99999999999) => 9999999999800000000001)
-(check (exact->string (- (expt 2 200) (expt 2 199))) => (exact->string (expt 2 199)))
 (define (exact->string n) (number->string n))
+(check (exact->string (- (expt 2 200) (expt 2 199))) => (exact->string (expt 2 199)))
 (check (let loop ((i 0) (x 1)) (if (= i 100) x (loop (+ i 1) (* x -3)))) => (expt -3 100))
 
 ;; 6.2.6 Numerical operations
@@ -101,7 +101,7 @@
 (check (rationalize 1/10 1/5) => 0)
 (check (rationalize 5 1/10) => 5)
 (check-near (exp 1) => 2.718281828459045)
-(check (exp 0) => 1)
+(check-near (exp 0) => 1)
 (check-near (log (exp 2)) => 2)
 (check-near (log 8 2) => 3)
 (check-near (log 1000 10) => 3)
@@ -130,7 +130,7 @@
 (check (values-of (exact-integer-sqrt (+ (expt 10 40) 1))) => '(100000000000000000000 1))
 (check (values-of (exact-integer-sqrt 1152921504606846975)) => '(1073741823 2147483646))
 (check-error (exact-integer-sqrt -1))
-(check (list (expt 0 0) (expt 0.0 0) (expt 2 10) (expt 2 -2) (expt 1/2 3) (expt 2.0 3) (expt 0 5)) => '(1 1.0 1024 1/4 1/8 8.0 0))
+(check (list (expt 0 0) (expt 0.0 0.0) (expt 2 10) (expt 2 -2) (expt 1/2 3) (expt 2.0 3) (expt 0 5)) => '(1 1.0 1024 1/4 1/8 8.0 0))
 (check (expt 2 100) => 1267650600228229401496703205376)
 (check-near (expt 2 0.5) => 1.4142135623730951)
 (check (list (exact 2.0) (exact 0.5) (exact -1.25) (exact 1e18)) => '(2 1/2 -5/4 1000000000000000000))

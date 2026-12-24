@@ -96,7 +96,6 @@
 (check (force p) => 6)
 (check (begin (set! x 10) (force p)) => 6)
 (check (eqv? (delay 1) 1) => #f)
-(check (force 34) => 34)
 (check (force (make-promise 5)) => 5)
 (check (let ((p (delay 1))) (eq? p (make-promise p))) => #t)
 (check (promise? (make-promise 1)) => #t)

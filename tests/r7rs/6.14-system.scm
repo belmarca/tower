@@ -3,8 +3,8 @@
 
 ;; File operations are tested in 6.13, load in 6.12.
 (check (list? (command-line)) => #t)
-(check (every-string? (command-line)) => #t)
 (define (every-string? l) (or (null? l) (and (string? (car l)) (every-string? (cdr l)))))
+(check (every-string? (command-line)) => #t)
 (check (length (command-line)) => 2)
 (check (get-environment-variable "TOWER_TEST") => "yes")
 (check (get-environment-variable "NO_SUCH_VARIABLE") => #f)

@@ -9,7 +9,7 @@
 
 (define-library (check)
   (export check check-near check-error deviation finish
-          check-value check-number check-raises) ; for Gambit, whose macros are not hygienic about libraries
+          check-value check-number check-raises why) ; for Gambit, whose macros are not hygienic about libraries
   (import (scheme base) (scheme write) (scheme process-context))
   (begin
     (define passed 0)
