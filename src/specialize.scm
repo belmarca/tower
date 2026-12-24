@@ -289,6 +289,7 @@
              (e (and (global-fixed? g) (global-value g)))
              (v (cond ((and (= (global-defs g) 0) (runtime-procedure? name)) (list 'global name))
                       ((not e) #f)
+                      ((elsewhere? name) (list 'global name))
                       ((lambda-form? e) (count! e) (make-clo (prepare e #f) '() (spec-id!) name #f 0))
                       ((constant? e) (prepare e #f))
                       ((or spec-set-pairs? (memq name changing-globals) (memq (cadr e) '(%record vector))) (list 'global name))
@@ -300,6 +301,18 @@
 ;; it is made of pairs, constants and procedures only, and nothing had to be left for run time.
 ;; Vectors and records are most often there to be changed, so we do not even try. And pairs
 ;; are taken for constant only if the program itself has no set-car! or set-cdr!.
+;; A procedure of a module compiled separately, that is too big for its interface: there, its
+;; body is only its name (`interface-items' in modules.scm).
+(define (elsewhere? name)
+  (let ((e (global-value (global-info name)))) (and (lambda-form? e) (equal? (list-ref e 4) (list 'global name)))))
+
+;; We cannot look into f. Say so if that is a pity: it gets data that it could be specialized for.
+(define (warn-elsewhere f args)
+  (if (and (pair? f) (eq? (car f) 'global) (elsewhere? (cadr f)) (any known-compound? args) (not (memq (cadr f) warned-elsewhere)))
+      (begin (set! warned-elsewhere (cons (cadr f) warned-elsewhere))
+             (warn "not specialized, for its code is in a module compiled separately (see docs/SPECIALIZE.md):" (full-name (cadr f))))))
+(define warned-elsewhere '())
+
 (define (static-value e name)            ; or (global name)
   (define nothing (list 'global name))
   (define site (make-site 'cons #f #f #f name '()))
@@ -948,20 +961,28 @@
         ((equal? f '(global apply))
          (let ((l (and (= (length args) 2) (known-list (cadr args)))))
            (if l (pe-call (car args) (cdr l) rest-site ctx k) (residual-call f args ctx k))))
+        ((and (equal? f '(global string->symbol)) (= (length args) 1) (known? (car args)) (string? (known-datum (car args))))
+         (continue k (constant (string->symbol (known-datum (car args))))))
         ((and (equal? f '(global make-vector)) (= (length args) 2) (known? (car args))
               (fixnum? (known-datum (car args))) (<= 0 (known-datum (car args)) 256))
          (continue k (allocate 'vector (map (lambda (i) (cadr args)) (iota (known-datum (car args)))) rest-site ctx)))
-        (else (residual-call f args ctx k))))
+        (else (warn-elsewhere f args) (residual-call f args ctx k))))
 
 ;; The value of (%partial f a ...), as a procedure with the remaining parameters of f; or #f if
 ;; their number is not known.
 (define (partial args)
-  (let* ((c (and (clo? (car args)) (clo-code (car args)))) (n (length (cdr args))))
-    (if (not (and c (not (code-rest? c)) (<= n (length (code-params c))))) #f
-        (let* ((vars (map (lambda (x) (new-var 'known)) args)) (params (map copy-var (list-tail (code-params c) n)))
-               (name (or (clo-name (car args)) (code-name c))))
-          (make-clo (prepare (list 'lambda name params #f (cons 'call (append vars params)) (code-source c)) #f)
-                    (map cons vars args) (spec-id!) #f name 0)))))
+  (let* ((f (car args)) (n (length (cdr args)))
+         (e (cond ((clo? f) (let ((c (clo-code f))) (list 'lambda (or (clo-name f) (code-name c)) (code-params c) (code-rest? c) #f (code-source c))))
+                  ((and (pair? f) (eq? (car f) 'global) (elsewhere? (cadr f))) (global-value (global-info (cadr f))))
+                  (else #f))))
+    (warn-elsewhere f (cdr args))
+    (match e
+      (('lambda name params rest? body source)
+       (if (or rest? (> n (length params))) #f
+           (let ((vars (map (lambda (x) (new-var 'known)) args)) (params (map copy-var (list-tail params n))))
+             (make-clo (prepare (list 'lambda name params #f (cons 'call (append vars params)) source) #f)
+                       (map cons vars args) (spec-id!) #f name 0))))
+      (_ #f))))
 
 (define (gather c args site ctx)
   (let ((n (- (length (code-params c)) 1)))
@@ -1708,7 +1729,7 @@
           (if (eq? (global-value (global-info (cadr item))) (caddr item)) (set-global-value! (global-info (cadr item)) e))
           (list 'define (cadr item) e))
         (f item #f)))
-  (set! global-symbols (make-table)) (set! changing-globals '()) (set! version-names (make-table)) (set! known-names (make-table))
+  (set! global-symbols (make-table)) (set! changing-globals '()) (set! warned-elsewhere '()) (set! version-names (make-table)) (set! known-names (make-table))
   (set! spec-notes '())
   (let ((mentions? (lambda (names) (any (lambda (i) (core-any? (lambda (x) (and (pair? x) (or (and (eq? (car x) 'prim) (memq (cadr x) names))
                                                                                               (and (eq? (car x) 'global) (memq (cadr x) names)))))
