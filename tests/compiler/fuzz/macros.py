@@ -99,6 +99,7 @@ def renamed(form, names):
 class Macros:
     def macros_part(self):
         self.macros = {}                        # name -> (how to use it, [(pattern, template)])
+        self.arrows = set()                     # variables that should be called =>
         for _ in range(self.pick([1, 2, 3])):
             m = self.name('macro')
             self.macros[m] = self.new_macro(m, {})
@@ -140,7 +141,7 @@ class Macros:
             lambda: ('exprs *', [(['_'], self.pick(["'()", "'end"])), (['_', e, f, '...'], self.pick([           # calls itself
                 ['let', [[some, e]], ['cons', some, [m, f, '...']]], ['let', [[some, e]], ['if', some, ['list', some, [m, f, '...']], [m, f, '...']]],
                 ['cons', e, ['let', [[some, t([], 1)]], ['cons', some, [m, f, '...']]]]]))]),
-            lambda: ('arrow', [(['_', e, '=>', f], ['list', "'arrow", t([e, f])]), (['_', e, x, f], ['list', "'three", x, t([e, f, x])])]),
+            *[lambda: ('arrow', [(['_', e, '=>', f], ['list', "'arrow", t([e, f])]), (['_', e, x, f], ['list', "'three", x, t([e, f, x])])])] * 2,
             lambda: ('names', [(['_', x, y], ['let', [[some, x]], ['set!', x, self.pick([y, t([y], 1)])], ['set!', y, some], t([x, y, some], 1)])]),
             lambda: ('bind', [(['_', x, e, body], self.pick([
                 ['let', [[x, e]], body], ['let', [[some, t([e], 1)]], ['let', [[x, ['list', some, e]]], ['list', some, body]]],
@@ -194,7 +195,8 @@ class Macros:
         if kind == 'arrow':
             if self.chance(.5):
                 return [m, e(), '=>', e()]
-            return ['let', [[u, e()]], [m, e(u), u, e(u)]]          # where u may be called =>
+            self.arrows.add(u)                  # then this is not the literal
+            return ['let', [[u, e()]], [m, e(u), u, e(u)]]
         if kind == 'names':
             return ['let', [[u, e()], [v, e()]], ['list', [m, u, v], '1'] if self.chance(.3) else ['let', [[f'^{self.local("u")}', [m, u, v]]], ['list', u, v]]]
         if kind == 'bind':
@@ -254,7 +256,7 @@ class Macros:
             taken = {names.get(w, w) for w in used}
             for v in new:
                 free = [c for c in CLASHES if c not in taken]
-                name = self.pick(free) if free and self.chance(.85) else v[1:]
+                name = '=>' if v in self.arrows and '=>' in free else self.pick(free) if free and self.chance(.85) else v[1:]
                 names = {**names, v: name}
                 taken.add(name)
         return [self.clashing(f, names) for f in form]

@@ -195,6 +195,24 @@
       `(let ,bindings ,@body)
       `(let (,(car bindings)) (let* ,(cdr bindings) ,@body))))
 
+;; (let-values (((x y . rest) expression) ...) body ...): the values of each expression, see
+;; `values' in base.scm. In let*-values, expressions can use the variables before them.
+(define-macro (let*-values bindings . body)
+  (let loop ((l bindings))
+    (if (pair? l)
+        `(call-with-values (lambda () ,(%cadr (car l))) (lambda ,(car (car l)) ,(loop (cdr l))))
+        `(let () ,@body))))
+(define-macro (let-values bindings . body)
+  (define renamed '())                  ; ((variable new-name) ...)
+  (define (rename formals)
+    (cond ((pair? formals) (let ((first (rename (car formals)))) (cons first (rename (cdr formals)))))
+          ((null? formals) '())
+          (else (let ((new (gensym))) (set! renamed (cons (%list formals new) renamed)) new))))
+  (if (or (null? bindings) (null? (cdr bindings)))
+      `(let*-values ,bindings ,@body)
+      (let ((bindings (%map1 (lambda (b) (%list (rename (car b)) (%cadr b))) bindings)))
+        `(let*-values ,bindings (let ,renamed ,@body)))))
+
 ;; (do ((var init [step]) ...) (test result ...) body ...)
 (define-macro (do specs end . body)
   (let ((loop (gensym "do")))

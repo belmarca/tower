@@ -1,12 +1,13 @@
-at first: 3 ((1 1)) (1 1); compiled: a b c
-nothing changed: 3 ((1 1)) (1 1); compiled:
-touched: 3 ((1 1)) (1 1); compiled:
-a comment: 3 ((1 1)) (1 1); compiled: a
-a larger procedure, in an included file: 3 ((1 2)) (1 2); compiled: a
-a small procedure: 21 ((1 2)) (1 2); compiled: a b c
-b: 11 ((1 2)) (1 2); compiled: b
-other options: 11 ((1 2)) (1 2); compiled: a b c
-the first options: 11 ((1 2)) (1 2); compiled: a b c
-a file has disappeared: 11 ((1 2)) (1 2); compiled: c
-a damaged interface: 11 ((1 2)) (1 2); compiled: b
-another file: b ((1 2)) (1 2); compiled: b
+at first: 3 ((1 1)) (1 1) one; compiled: a b c t
+nothing changed: 3 ((1 1)) (1 1) one; compiled:
+touched: 3 ((1 1)) (1 1) one; compiled:
+a comment: 3 ((1 1)) (1 1) one; compiled: a
+a larger procedure, in an included file: 3 ((1 2)) (1 2) one; compiled: a
+a small procedure: 21 ((1 2)) (1 2) one; compiled: a b c
+b: 11 ((1 2)) (1 2) one; compiled: b
+an included text: 11 ((1 2)) (1 2) two; compiled: t
+other options: 11 ((1 2)) (1 2) two; compiled: a b c t
+the first options: 11 ((1 2)) (1 2) two; compiled: a b c t
+a file has disappeared: 11 ((1 2)) (1 2) two; compiled: c
+a damaged interface: 11 ((1 2)) (1 2) two; compiled: b
+another file: b ((1 2)) (1 2) two; compiled: b

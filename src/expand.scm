@@ -294,7 +294,7 @@
 
 (define (expand-operator op x env)
   (cond ((or (not (symbol? op)) (assq op env)) (expand op env))
-        ((memq op '(define-syntax let-syntax letrec-syntax define-record-type define-values let-values let*-values))
+        ((memq op '(define-syntax let-syntax letrec-syntax define-record-type define-values))
          (syntax-error (string-append "`" (symbol->string op) "' is for R7RS programs, which start with an (import ...)") x))
         (else
          (if (eq? op 'specialize) (set! to-specialize? #t))
@@ -362,6 +362,14 @@
 (define (enclosing-line) (or (any (lambda (x) (let ((at (assq x source-lines))) (if at (cdr at) #f))) enclosing) 1))
 ;; Where constants come from, for specialize.scm: ((datum file (pair . line) ...) ...)
 (define quoted-lines '())
+
+;; (include-string "file"): what is in the file, now, as a constant.
+(define-core-form 'include-string
+  (lambda (x env)
+    (check-syntax (and (= (length x) 2) (string? (cadr x)) (not (string=? (cadr x) ""))) x)
+    (let ((path (included-path (cadr x))))
+      (list 'quote (try (lambda () (let ((text (read-file path))) (note-source! path text) text))
+                        (lambda (c) (syntax-error (condition->string c) x)))))))
 
 (define-core-form 'if
   (lambda (x env)
