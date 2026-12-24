@@ -134,6 +134,10 @@ Nothing waits for these; each says what is the case until you decide.
 10. **The low level** (LOWLEVEL.md): it is a feature for all programs, though a mistake in it can corrupt memory, as only host code could
    before. The seed does not know it, so the compiler cannot use it for itself (some 100 lines of C would change that). The
    collector stays in C. Agreed?
+11. **Flonum fields** (FLONUMS.md, on branch `calls`): `(define-record body (flonum x y z))` would store these fields as raw doubles; storing
+   anything else there is an error. The word is optional, and without it nothing changes. Measured with C changed by hand on a busy machine:
+   nbody from 7.9 to 2.9 times C. nbody as it is written gains nothing, as nothing is inferred. It is being built on branch
+   `raw-fields` and not merged before you decide. Is such an optional word welcome in the language?
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.
