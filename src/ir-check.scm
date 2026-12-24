@@ -4,7 +4,8 @@
 ;;
 ;; Checked: the shape of everything; that variables are bound once, before their
 ;; use, on every path; that direct calls, closures and gotos give their targets
-;; what these expect; that variables said to hold flonums always do.
+;; what these expect; that variables said to hold flonums always do, or else hold
+;; numbers that are never needed except as doubles.
 
 (define (check-program program)
   (let ((procs (make-table)) (count 0))
@@ -29,9 +30,9 @@
 (define (check-procedure proc procs wrong)
   (match proc
     ((_ name params rest? nfree body info)
-     (let ((flonums (list-ref info 4)) (bound (make-table)))
+     (let ((flonums (list-ref info 4)) (bound (make-table)) (doubles (make-table)))
 
-       (define (complain what . where) (apply wrong (string-append (symbol->string name) ": " what) where))
+       (define (complain what . where) (apply wrong (cons (string-append (symbol->string name) ": " what) where)))
 
        ;; scope: the variables and labels that can be used here
        (define (bind x scope)
@@ -43,7 +44,9 @@
        (define (bind-all l scope) (fold-left (lambda (scope x) (bind x scope)) scope l))
 
        (define (atom a scope)
-         (cond ((var? a) (if (not (memq a scope)) (complain "used where it is not bound:" a)))
+         (cond ((var? a)
+                (if (not (memq a scope)) (complain "used where it is not bound:" a))
+                (if (table-ref doubles (var-id a) #f) (complain "maybe a fixnum, converted, but needed as it is:" a)))
                ((and (pair? a) (eq? (car a) 'quote)))
                ((and (pair? a) (eq? (car a) 'proc)) (target (cadr a) 0 a))
                (else (complain "not an atom:" a))))
@@ -79,7 +82,12 @@
               (let ((p (primitive (car s))))
                 (cond ((not p) (complain "no such operation:" s))
                       ((primitive-args p) (count= (cdr s) (primitive-args p) s)))
-                (atoms (cdr s) scope)))))))
+                (if (computes-doubles? s scope)
+                    (for-each (lambda (a) (if (not (and (var? a) (memq a scope))) (atom a scope))) (cdr s))
+                    (atoms (cdr s) scope))))))))
+       (define (computes-doubles? s scope)
+         (or (memq (car s) '(%fl+ %fl- %fl* %fl/ %fl= %fl< %fl> %fl<= %fl>=))
+             (and (memq (car s) '(+ - * / = < > <= >=)) (any (lambda (a) (flonum-value? a scope)) (cdr s)))))
 
        (define (condition c scope)
          (operation c scope)
@@ -103,10 +111,12 @@
        ;; x is about to hold the value of s. Besides its variables, a scope tells
        ;; what tests have shown: (flonum x).
        (define (holds x s scope)
-         (if (and (var? x) (memq x flonums) (not (flonum-value? s scope)))
-             (complain "said to hold a flonum, but gets" x s)))
+         (cond ((not (and (var? x) (memq x flonums))))
+               ((flonum-value? s scope))
+               ((and (pair? s) (memq (car s) '(+ - * /))) (table-set! doubles (var-id x) #t))
+               (else (complain "said to hold a flonum, but gets" x s))))
        (define (flonum-value? s scope)
-         (cond ((var? s) (or (memq s flonums) (member (list 'flonum s) scope)))
+         (cond ((var? s) (or (and (memq s flonums) (not (table-ref doubles (var-id s) #f))) (member (list 'flonum s) scope)))
                ((eq? (car s) 'quote) (flonum? (cadr s)))
                ((memq (car s) '(+ - * /)) (any (lambda (a) (flonum-value? a scope)) (cdr s)))
                (else (let ((p (primitive (car s)))) (and p (eq? (primitive-result p) 'flo))))))
