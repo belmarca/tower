@@ -178,7 +178,7 @@ _Static_assert(sizeof(double) == 8, "word.h: doubles must be IEEE binary64");
 #define KIND_VECTOR        2    /* [element]...                */
 #define KIND_RECORD        3    /* [type descriptor][field]... */
 #define KIND_SYMBOL        4    /* [value][name][hash]         */
-#define KIND_CONTINUATION  5    /* [saved stack word]...       */
+#define KIND_CONTINUATION  5    /* [dynamic state][stack word] */
 #define KIND_CELL          6    /* [value]                     */
 #define KIND_RAW          16
 #define KIND_STRING       16    /* bytes, padded to a word     */

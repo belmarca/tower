@@ -1,0 +1,13 @@
+() (1 2 3) ((2 3) . 1) (1 2)
+20100
+1 2 5
+4 none
+(3 4)
+(0 1 2)
+(1 2 3 4 5) end
+7 #<procedure>
+() #<void> a
+b a
+c
+(first first)
+[exit 0]

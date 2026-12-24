@@ -1,0 +1,10 @@
+(include "../show.scm")
+(define (list . l) l)
+; %trap: its value replaces the failed operation
+(define (%trap op a b) (list op a b))
+(show (car 5) (cdr '()) (+ 1 'x) (+ 'x 1.5) (- "a") (vector-ref (vector 1) 1) (vector-ref '(1) 0) (vector-set! (vector) 0 1))
+(show (+ 1152921504606846975 1) (- -1152921504606846976 1) (* 1152921504606846975 2) (quotient -1152921504606846976 -1) (/ -1152921504606846976 -1) (- -1152921504606846976))
+(show (quotient 1 0) (remainder 1 0) (/ 1 0) (quotient 1. 2) (bitwise-and 1 1.) (shift-left 1 61) (shift-right 1 -1) (< 1 'a) (= "" 1))
+(show nonesuch (symbol-value 'nonesuch) (set! nonesuch 1))
+(show ('foo) (5 1 2) ((lambda (x) x)) ((lambda (x) x) 1 2) ((lambda (x . y) x)) (car) (car 1 2) (car '(1)))
+(show (let ((l (list 1 2))) (car (car l))))
