@@ -366,7 +366,7 @@
       `(let ,(%row-bindings row)
          (if ,test (let () ,@body) ,(%fail! fail 2)))))
   (let ((body (%row-body row)))
-    (cond ((and (pair? (cdr body)) (pair? (car body)) (%named-when? (car (car body))))
+    (cond ((and (pair? (car body)) (pair? (cdr body)) (%named-when? (car (car body))))
            (let ((code (guarded (%cadr (car body)) (cdr body))))
              (if (null? rest)
                  (code fail)
