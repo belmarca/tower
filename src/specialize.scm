@@ -109,7 +109,7 @@
 ;; kept changing: see spec-give-up.
 (define spec-step-limit 5000000)         ; expressions evaluated
 (define spec-size-limit 200000)          ; operations in the residual program, with what is thrown away
-(define spec-versions-limit 20000)       ; versions of all procedures
+(define spec-versions-limit 100000)      ; versions of all procedures
 (define spec-version-limit 1000)         ; at one point, inside of each other: then all but indexes is forgotten
 (define spec-crowd-limit 128)            ; versions at one point that differ in a number
 (define spec-round-size 2000)            ; what such a round may cost: variables, objects, constants made
@@ -1310,10 +1310,11 @@
   targets       ; units it mentions
   entry?        ; called, not only jumped to
   order idom    ; in the graph
+  inside        ; the units it dominates directly, if several jumps lead there
   variable      ; what calls it, once it is known: a var or (global g)
   dropped)      ; parameters whose value is the same for all callers
 (define (new-unit name params rest? source names)
-  (make-unit name params rest? source names #f '() '() #f #f #f #f '()))
+  (make-unit name params rest? source names #f '() '() #f #f #f '() #f '()))
 
 (define (assemble code name)             ; -> (code . global definitions)
   (define units '())                     ; latest first
@@ -1362,7 +1363,8 @@
     (find-dominators! (reverse units))
     (let* ((shared (filter (lambda (u) (and (not (unit-idom u)) (pair? (unit-callers u)) (pair? (cdr (unit-callers u))))) (reverse units))))
       (for-each (lambda (u) (set-unit-variable! u (list 'global (global-version-name (unit-name u))))) shared)
-      (set! build-units units)
+      (for-each (lambda (v) (let ((u (unit-idom v))) (if (and (unit? u) (not (reached-once? v))) (set-unit-inside! u (cons v (unit-inside u))))))
+                (reverse units))
       (let* ((main (build root)) (bodies (map build shared)))
         (drop-unused-parameters! units (cons main bodies))
         (cons (finish main)
@@ -1412,7 +1414,6 @@
        order)
       (if changed (again)))))
 
-(define build-units '())                 ; all of them
 (define (reached-once? u) (null? (cdr (unit-callers u))))
 
 ;; The text of u with all that it dominates inside.
@@ -1430,8 +1431,7 @@
                         (build to))
                  x)))
           (else x))))
-  (let* ((inside (sort (filter (lambda (v) (and (eq? (unit-idom v) u) (not (reached-once? v)))) build-units)
-                       (lambda (a b) (< (unit-order a) (unit-order b)))))
+  (let* ((inside (sort (unit-inside u) (lambda (a b) (< (unit-order a) (unit-order b)))))
          (body (expand (unit-body u))))
     (fold-left place body (groups inside u))))
 

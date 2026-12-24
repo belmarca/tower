@@ -5,7 +5,7 @@
   (let ((s (make-string n 32)))
     (let loop ((i 0) (r 12345))
       (if (< i (- n 12))
-          (let ((r (bitwise-and (+ (* r 1103515245) 12345) 2147483647)))
+          (let ((r (bitwise-and (+ (* r 1103515) 12345) 2147483647)))
             (define (digit k) (+ 48 (remainder (shift-right r k) 10)))
             (define (put! k c) (byte-set! s (+ i k) c))
             (case (remainder (shift-right r 16) 8)

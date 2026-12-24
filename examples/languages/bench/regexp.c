@@ -12,7 +12,7 @@ static void make_text(void) {
     long r = 12345;
     for (long i = 0; i < size - 12; ) {
         char *p = text + i;
-        r = (r * 1103515245 + 12345) & 2147483647;
+        r = (r * 1103515 + 12345) & 2147483647;
 #define DIGIT(k) (48 + (r >> (k)) % 10)
         switch ((r >> 16) % 8) {
         case 0: p[0] = DIGIT(4); p[1] = DIGIT(7); p[2] = '-'; p[3] = DIGIT(9); p[4] = '-'; p[5] = DIGIT(12); i += 7; break;

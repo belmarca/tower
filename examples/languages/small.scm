@@ -110,6 +110,7 @@
         (binding '= #f (lambda (a b) (= a b))) (binding '< #f (lambda (a b) (< a b))) (binding '> #f (lambda (a b) (> a b)))
         (binding 'eq? #f eq?) (binding 'not #f not)
         (binding 'cons #f cons) (binding 'car #f car) (binding 'cdr #f cdr) (binding 'pair? #f pair?) (binding 'null? #f null?)
+        (binding 'symbol? #f symbol?)
         (binding 'vector-ref #f vector-ref) (binding 'vector-set! #f vector-set!) (binding 'make-vector #f (lambda (n x) (make-vector n x)))
         (binding 'print #f (lambda (x) (print x)))))
 

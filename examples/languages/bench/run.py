@@ -34,7 +34,7 @@ def main():
     p.add_argument('--check', action='store_true', help='only compare what the programs print')
     p.add_argument('names', nargs='*')
     o = p.parse_args()
-    names = o.names or ['regexp', 'brainfuck', 'vm', 'small', 'format']
+    names = o.names or ['regexp', 'brainfuck', 'vm', 'small', 'format', 'rec']
     build = ROOT + '/build/languages'
     os.makedirs(build, exist_ok=True)
     env = {**os.environ, 'JOBS': os.environ.get('JOBS', '2')}
