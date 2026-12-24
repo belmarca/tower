@@ -15,9 +15,11 @@
 ;; Make thread t call (f) soon, on top of whatever it is doing, even if it is
 ;; waiting. If f returns, t goes on, or waits, as before; if f leaves by an error or a
 ;; continuation, that is what t does. Returns #f if t has ended.
+;; There may be a value in the slot of t, which it has been given but has not taken yet.
 (define (thread-interrupt! t f)
+  (define (interruption) (let ((slot (thread-slot t))) (f) (set-thread-slot! t slot)))
   (cond ((eq? t (%thread)) (f) #t)
-        ((%record-cas! t %thread:pending #f f) (%poke t) (%wake-early! t) #t)
+        ((%record-cas! t %thread:pending #f interruption) (%poke t) (%wake-early! t) #t)
         ((eq? (thread-waiting t) #t) #f)
         ((%thread) (%yield) (thread-interrupt! t f))    ; it has not started, or another one comes first
         (else #f)))

@@ -4,7 +4,7 @@ Type ,help for help.
 1>   0 in f (typed:1): name = x
 1> x
 1> > > error: length: bad argument: (1 . 2)
-  0 in length (lib/base.scm:48)
+  0 in length (lib/base.scm:N)
   1 in last-is-library (typed:6): l = (1 . 2)
 1>   1 in last-is-library (typed:6): l = (1 . 2)
 1> (1 . 2)
@@ -16,7 +16,7 @@ Type ,help for help.
   1 in call-two (typed:16): x = 4
 1> > > error: string-length: bad argument: b
   0 in lambda (typed:19): x = b, l = ("a" b)
-  1 in for-each (lib/base.scm:114): f = #<procedure typed:19>, l = (b)
+  1 in for-each (lib/base.scm:N): f = #<procedure typed:19>, l = (b)
   2 in each (typed:19): l = ("a" b)
 1> > > error: vector-ref: bad argument: (1) 0
   0 in shadow (typed:22): y = (1), x = inner

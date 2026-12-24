@@ -67,7 +67,7 @@ Type ,help for help.
   0 in fact (typed:2): n = 0
 1>   0 in fact (typed:2): n = 0
   1 in lambda (typed:62)
-  2 in lambda (lib/threads.scm:55): t = #<thread worker>
+  2 in lambda (lib/threads.scm:N): t = #<thread worker>
 1> 2
 > error: car: bad argument: 1
 1> nothing was interrupted
@@ -81,7 +81,7 @@ breakpoints: (fact car)
 error: there is no global procedure at typed:9999
 breakpoints: (fact string-append)
 > stopped at a call of string-append
-  0 in string-append (lib/base.scm:348): strings = ("a" "b")
+  0 in string-append (lib/base.scm:N): strings = ("a" "b")
 1> instead
 > [1] stopped at a call of fact
   0 in fact (typed:2): n = 0
