@@ -104,3 +104,4 @@ Newest entries at the bottom. Times are local (EST).
 - 09:22 START checking lead + modules (a9a6303) in advance. introspection conflicts with modules in src/repl.scm and src/run.scm (both changed how names of programs are kept apart from the library's): its agent resolves that, on top of modules.
 - 09:36 MERGED modules (a9a6303): files compiled separately, the library once. Checked in advance as 85abd5f: everything passes but two debugger outputs, which are as good as before or better; accepted.
 - 09:38 main is 1d0bb98 (with modules). A small program of two files builds in 0.34 s with -s, 11.9 s as a whole (busy machine), once the library is there.
+- 09:42 START checking lead + seed (26688b0) + idle-poll (84a9dac) in advance
