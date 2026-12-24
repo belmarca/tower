@@ -572,7 +572,7 @@
 (define (rarely-called? f)
   (and (pair? f) (eq? (car f) 'known)
        (let ((name (symbol->string (cadr f))))
-         (or (string-prefix? "%exact" name) (string-prefix? "exact:" name) (string-prefix? "%r7" name)))))
+         (or (string-prefix? "%exact" name) (string-prefix? "exact:" name)))))
 
 (define (generate-segments!)
   (if (pair? pending)

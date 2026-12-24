@@ -74,17 +74,19 @@
         (else (for-each f (cdr x))))))
 
 ;; Is there a subexpression (not looking inside `quote`) satisfying p?
-(define (core-any? p x)
+(define (core-any? p x) (core-any-within? p x #f))
+(define (core-any-within? p x part)      ; part: x -> the part of it to look at, or #f
   (let loop ((x x))
-    (or (and (not (marked-call? x)) (p x))         ; marks do not count
-        (and (pair? x)
-             (case (car x)
-               ((quote global) #f)
-               ((set-local! set-global!) (loop (caddr x)))
-               ((let letrec) (or (any (lambda (b) (loop (cadr b))) (cadr x)) (loop (caddr x))))
-               ((lambda) (loop (list-ref x 4)))
-               ((prim hint) (any loop (cddr x)))
-               (else (any loop (if (marked-call? x) (cddr x) (cdr x)))))))))
+    (let ((x (if part (part x) x)))
+      (or (and (not (marked-call? x)) (p x))       ; marks do not count
+          (and (pair? x)
+               (case (car x)
+                 ((quote global) #f)
+                 ((set-local! set-global!) (loop (caddr x)))
+                 ((let letrec) (or (any (lambda (b) (loop (cadr b))) (cadr x)) (loop (caddr x))))
+                 ((lambda) (loop (list-ref x 4)))
+                 ((prim hint) (any loop (cddr x)))
+                 (else (any loop (if (marked-call? x) (cddr x) (cdr x))))))))))
 
 (define (mentions? x vars) (core-any? (lambda (e) (and (record? e) (memq e vars))) x))
 
@@ -304,15 +306,15 @@
     (match x
       (('call ('global name) . _) (rare-operation? name))
       (('if _ _ x) (unusual? x))
-      (('prim '* x _) (unusual? x))
       (_ #f)))
   (match e
     (('if _ x (? unusual? _)) (usual-part x))
-    (_ (map-core usual-part e))))
+    (_ e)))
+(define (any-usual? p e) (core-any-within? p e (and exact-names usual-part)))
 
 ;; Is e at most this big, with no part that satisfies `bad?`?
 (define (within? e budget bad?)
-  (not (core-any? (lambda (x) (set! budget (- budget 1)) (or (< budget 0) (bad? x))) e)))
+  (not (any-usual? (lambda (x) (set! budget (- budget 1)) (or (< budget 0) (bad? x))) e)))
 (define (self? x name) (and (pair? x) (eq? (car x) 'global) (eq? (cadr x) name)))
 
 ;; Worth inlining: small, not recursive, and neither creates closures nor loops.
@@ -320,11 +322,9 @@
 ;; cost more than the work, and inside its caller the types of things are known. (A
 ;; call of %trap does not count: it is not made if all goes well.)
 (define (small? e name)
-  (small-as-written? (if exact-names (usual-part e) e) name))
-(define (small-as-written? e name)
-  (within? e (if (core-any? (lambda (x) (and (pair? x) (or (and (eq? (car x) 'call) (not (self? (cadr x) '%trap)))
-                                                           (and (eq? (car x) 'prim) (memq (cadr x) '(cons vector %record))))))
-                            e)
+  (within? e (if (any-usual? (lambda (x) (and (pair? x) (or (and (eq? (car x) 'call) (not (self? (cadr x) '%trap)))
+                                                            (and (eq? (car x) 'prim) (memq (cadr x) '(cons vector %record))))))
+                             e)
                  inline-limit
                  leaf-limit)
            (lambda (x) (or (self? x name)
