@@ -29,10 +29,10 @@
 (set! evaluate
   (lambda (x variables)
     (if (or (null? variables) (top-level-form? x))
-        (evaluate-items (in-our-world (lambda () (expand-with-libraries (list x) (cdr our-world)))))
+        (evaluate-items (expanding (lambda () (in-our-world (lambda () (expand-with-libraries (list x) (cdr our-world)))))))
         (let* ((distinct (remove-shadowed variables)) (vars (variables-for (map car distinct)))
                (scope (make-scope (map (lambda (v var) (cons (car v) var)) distinct vars) (cdr our-world)))
-               (body (in-our-world (lambda () (expand-r7rs x scope)))))
+               (body (expanding (lambda () (in-our-world (lambda () (expand-r7rs x scope)))))))
           (eval-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) body))))))
 
 (define (top-level-form? x)

@@ -49,6 +49,7 @@
   (set! unit-of-file unit-from-interface)
   (for-each load-file files)
   (write-string "Type ,help for help.\n")
+  (current-thread)                       ; from now on, control-C can interrupt our waiting for input
   (repl-level 0 '() #f #f #f)
   (newline))
 
@@ -60,18 +61,18 @@
     (if (and (fixnum? n) (<= 0 n) (< n (length frames)))
         (begin (set! selected (list-ref frames n)) (%show-frame n selected stdout))
         (print "there are " (length frames) " frames")))
-  (define (value x) (evaluate x (if selected (frame-variables selected) '())))
+  (define (value x) (skip-end-of-line!) (evaluate x (if selected (frame-variables selected) '())))
   (define (argument) (read-with-lines stdin))
   (define (arguments) (read-from-string (read-line stdin)))    ; the rest of the line
-  (define (go-on prepare) (if go (begin (prepare) (go)) (print "nothing was interrupted")))
+  (define (go-on prepare) (skip-end-of-line!) (if go (begin (prepare) (go)) (print "nothing was interrupted")))
   (define (command name)
     (case name
       ((help h) (write-string repl-help))
       ((b) (show-frames frames stdout))
       ((f) (select! (argument)))
       ((d) (describe (value (argument))))
-      ((s) (show-source (procedure-source (value (argument)))))
-      ((m) (show-source (expand-once (argument))))
+      ((s) (let ((x (argument))) (show-source-of x (value x))))
+      ((m) (let ((x (argument))) (show-source (expanding (lambda () (expand-once x))))))
       ((time) (let* ((x (argument)) (start (%clock)) (v (value x)) (ns (- (%clock) start)))
                 (show v)
                 (print "(" (quotient ns 1000) " microseconds)")))
@@ -114,14 +115,28 @@
               (set-here! (make-place (+ level 1) (leaving leave)))
               (with-handler error-level
                 (lambda ()
-                  (%on-signal 0 (lambda (n) #f))         ; while we read
+                  (forget-line-if-interrupted! leave)
                   (let ((x (read-with-lines stdin)))
                     (if (not guest?) (release-terminal!))
                     (listen! (current-thread))
                     (cond ((eof-object? x) #f)
-                          ((equal? x ',q) #f)
+                          ((equal? x ',q) (skip-end-of-line!) #f)
                           (else (step x))))))))))
       (if go-on? (loop) #f))))
+
+;; Control-C while we read: a new prompt.
+(define (forget-line-if-interrupted! leave)
+  (let ((reader (current-thread)))
+    (%on-signal 0 (lambda (n) (thread-interrupt! reader (lambda () (newline stdout) (leave #t)))))))
+
+;; What has been read ends here, unless there is more on the line: so (read-line) gets the next one.
+(define (skip-end-of-line!)
+  (let loop ((n 0))
+    (let ((i (+ (input-port-pos stdin) n)))
+      (if (< i (input-port-end stdin))   ; we do not wait for more
+          (case (byte-ref (input-port-buffer stdin) i)
+            ((32) (loop (+ n 1)))
+            ((10) (%advance! stdin n) (%skip! stdin)))))))
 
 ;; Where to go when something happens: the number that the next level will have, and a procedure
 ;; that goes back to the present one. The main thread has its own; of the others, only one at a
@@ -137,13 +152,31 @@
 ;; by the call to `error'.
 (define (error-level c)
   (define (kind? k) (and (condition? c) (eq? (condition-kind c) k)))
-  (let ((text (string-append "error: " (error-message c))))
-    (flush-output stdout)
-    (if (kind? 'read) (begin (print text) (read-line stdin) ((place-leave (here)) #t)))
-    (let* ((frames (%whole-stack c (program-frames (call/cc error-frames) (if (kind? 'interrupt) 2 1))))
-           (value (enter-level text frames frames (can-return? c) (can-return? c))))
-      (returning c)
-      (if value (car value) (void)))))
+  (if (kind? 'read) (begin (only-message c) (read-line stdin) ((place-leave (here)) #t)))
+  (error-level-with c (%whole-stack c (program-frames (call/cc error-frames) (if (kind? 'interrupt) 2 1)))))
+(define (error-level-with c frames)
+  (let ((value (enter-level (error-text c) frames frames (can-return? c) (can-return? c))))
+    (returning c)
+    (if value (car value) (void))))
+(define (error-text c) (string-append "error: " (error-message c)))
+(define (only-message c) (flush-output stdout) (print (error-text c)))
+
+;; The expander works for us, not for the program: its frames would tell nothing. So for a mistake in what
+;; was typed there is only a message; but if a macro of the user has failed, its frames matter.
+(define (expanding thunk)
+  (set! enclosing '())                   ; the last time it may have failed
+  (set! current-line #f)
+  (with-handler expansion-failed thunk))
+(define (expansion-failed c)
+  (define (frames-from l files) (filter (lambda (f) (not (%frame-from? f files))) l))
+  (let* ((frames (frames-from (program-frames (call/cc error-frames) 1) '("src/"))) (theirs (frames-from frames '("lib/"))))
+    (if (null? theirs)
+        (begin
+          (if (and (condition? c) (not (eq? (condition-kind c) 'error)) (pair? enclosing))     ; a macro of the library is confused
+              (print (place enclosing source-file source-lines) ": in the expansion of " (%brief (car enclosing) 60)))
+          (only-message c)
+          ((place-leave (here)) #t))
+        (error-level-with c (let up-to-theirs ((l frames)) (cons (car l) (if (eq? (car l) (last theirs)) '() (up-to-theirs (cdr l)))))))))
 
 ;; Is there something that waits for a value? Not in a primitive that has failed.
 (define (can-return? c)
@@ -208,6 +241,13 @@
 
 (define (show v) (if (not (void? v)) (begin (write-limited v stdout 20 200) (newline))))
 
+;; f: the value of x
+(define (show-source-of x f)
+  (cond ((not (procedure? f)) (print (%brief x 60) " is not a procedure, but " (%brief f 60)))
+        ((procedure-source f) => show-source)
+        ((and (symbol? x) (primitive x) (not (table-ref user-globals x #f))) (print x " is a primitive, which the compiler knows"))
+        (else (print "the source of " (%brief f 60) " has not been kept"))))
+
 (define (expand-once x)
   (let ((macro (and (pair? x) (symbol? (car x)) (find-macro (car x)))))
     (if macro (expand-macro macro x) x)))
@@ -220,11 +260,11 @@
 ;; The value of x, a definition or an expression that can use the variables given
 ;; as a list ((name . value) ...).
 (define (evaluate x variables)
-  (let ((x (if (null? variables) x (expand-head x '()))))
+  (let ((x (if (null? variables) x (expanding (lambda () (expand-head x '()))))))
     (if (or (null? variables) (and (pair? x) (memq (car x) '(begin define define-macro include use))))
-        (evaluate-items (expand-top x #f load-items))
+        (evaluate-items (expanding (lambda () (expand-top x #f load-items))))
         (let* ((distinct (remove-shadowed variables)) (vars (map (lambda (v) (new-var (car v))) distinct))
-               (body (expand-ours x (map (lambda (v var) (cons (car v) var)) distinct vars))))
+               (body (expanding (lambda () (expand-ours x (map (lambda (v var) (cons (car v) var)) distinct vars))))))
           (load-host-code!)
           (eval-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) (without-marks body)))))))
 (define (expand-ours x env) (car (resolve-names (list (expand x env)) imports '() source-file)))
@@ -236,7 +276,8 @@
   (load-host-code!)
   (let ((names (defined-names l)))
     (define-here! names)
-    (fold-left (lambda (value item) (evaluate-item item)) (void) (resolve-names l imports names source-file))))
+    (fold-left (lambda (value item) (evaluate-item item)) (void)
+               (expanding (lambda () (resolve-names l imports names source-file))))))
 
 ;; Those that (use "file") has found since the last time.
 (define (load-modules!)
@@ -260,8 +301,10 @@
     (_ (eval-core (without-marks item)))))
 
 (define (load-file path)
-  (evaluate-items (expand-file path #f)))
-(define (load-items path library?) (load-file path) '())
+  (evaluate-items (expanding (lambda () (expand-file path #f)))))
+(define (load-items path library?)       ; called by the expander
+  (with-handler error-level (lambda () (load-file path)))
+  '())
 
 ;; ---- Native code -----------------------------------------------------------------------
 

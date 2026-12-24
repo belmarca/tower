@@ -50,6 +50,13 @@ timeout 120 build/tower-compiler --repl < tests/debug/profile-repl.in 2>&1 |
 check profile-repl
 timeout 120 build/tower-compiler --repl < tests/debug/repl.in > "$tmp/repl" 2>&1
 check repl
+# Mistakes in what is typed; short forms of things of the library
+timeout 120 build/tower-compiler --repl < tests/debug/mistakes.in > "$tmp/mistakes" 2>&1
+check mistakes
+if command -v python3 > /dev/null; then
+    timeout 120 python3 tests/debug/control-c.py build/tower-compiler --repl > "$tmp/control-c" 2>&1
+    check control-c
+fi
 # The variables of interpreted procedures, wherever the error is; tail calls stay proper
 timeout 120 build/tower-compiler --repl < tests/debug/evaluated.in > "$tmp/evaluated" 2>&1
 check evaluated
