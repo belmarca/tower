@@ -39,14 +39,14 @@ pages in `examples/languages/`; `bench/run.py` there measures.
 
 | | interpreted | specialized | by hand, Tower | by hand, C | specialized / by hand |
 |---|---:|---:|---:|---:|---:|
-| `regexp`: dates in 2 MB of text, 10 times | 1.534 (48) | 0.230 (54) | 0.336 (57) | 0.081 | 0.68 |
-| `format`: 200000 lines with columns and lists | 0.367 (24) | 0.330 (29) | 0.318 (27) | 0.142 | 1.04 |
-| `vm`: a stack machine, unchanged from `bench/bytecode.scm` | 5.060 (15) | 0.246 (20) | 0.163 (17) | 0.066 | 1.51 |
-| `brainfuck` | 0.737 (32) | 0.084 (50) | 0.084 (57) | 0.010 | 1.00 |
-| `small`: a functional language with closures | 31.358 (55) | 0.114 (53) | 0.106 (59) | 0.601 | 1.07 |
-| `rec`: written in Small, so two interpreters | 32.923 (100) | 0.005 (86) | 0.005 (86) | 0.002 | 1.01 |
+| `regexp`: dates in 2 MB of text, 10 times | 1.421 (57) | 0.223 (62) | 0.357 (65) | 0.074 | 0.62 |
+| `format`: 200000 lines with columns and lists | 0.340 (24) | 0.309 (29) | 0.293 (27) | 0.146 | 1.06 |
+| `vm`: a stack machine, unchanged from `bench/bytecode.scm` | 4.937 (15) | 0.246 (20) | 0.167 (17) | 0.073 | 1.47 |
+| `brainfuck` | 0.732 (32) | 0.080 (50) | 0.085 (57) | 0.010 | 0.95 |
+| `small`: a functional language with closures | 30.898 (39) | 0.086 (42) | 0.076 (48) | 0.605 | 1.13 |
+| `rec`: written in Small, so two interpreters | 28.938 (85) | 0.004 (75) | 0.004 (75) | 0.002 | 0.99 |
 
-So: 3 to 275 times faster than interpreting when interpreting is what takes the time, about as fast as what you would
+So: 6 to 360 times faster than interpreting when interpreting is what takes the time, about as fast as what you would
 write by hand, and still 2 to 8 times slower than C, as other programs in this language are. (The C version of `small` allocates
 with `malloc`, which is why it is slow.) `format` gains almost nothing: it spends its time on output. `rec` is too
 short to compare the last three columns; its residual program is the same as the one written by hand.
@@ -151,6 +151,8 @@ our tests that ends takes 2.9 s and 334 MB. (`tests/specialize/errors/`.)
 - `(specialized e)` cannot use an assigned variable from outside; use a copy. The message says which.
 - `error` may return (the debugger can continue with a value), so the code after it is kept.
 - With `call/cc` in the program, objects made before a call to unknown code are taken for shared, so fewer disappear.
+- Operations made with `define-primitive` ([LOWLEVEL.md](LOWLEVEL.md)) are never done in advance, even if their operands are known. They stay in
+  the residual program, in their order, and an object given to one of them is a real one from then on.
 - What an interpreter looks up at run time, stays. An environment that is a hash table, or a variable in a box that is filled later,
   costs what it costs. `small.scm` says at its beginning what it does so that nothing of it remains.
 
@@ -200,7 +202,7 @@ From memory, without looking the papers up:
 
 ## Tests
 
-`make check-specialize`: 54 expressions, evaluated with and without specializing, by the seed and compiled; the languages above; backtraces;
+`make check-specialize`: 82 expressions, evaluated with and without specializing, by the seed and compiled; the languages above; backtraces;
 the limits and their messages; the REPL; random programs. `tests/compiler/fuzz/fuzz.py --specialized --modes ...` makes more random ones: each is a
 program of the compiler fuzzer inside of `(specialized ...)`, and must do what the seed says without it.
 
