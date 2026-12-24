@@ -27,3 +27,21 @@
 ,q
 (define (fib n) n)
 (length (parallel-map (lambda (i) (churn 100)) (iota 20)))
+(define (left n) (if (= n 0) 1 (+ (right (- n 1)) (right (- n 1)))))
+(define (right n) (if (= n 0) 1 (let ((l (left (- n 1)))) (if (> l 1000000) 'large (+ l (left (- n 1)))))))
+(left 9)
+,compile
+(left 9)
+(left 4.)
+(define (right n) 1000)
+(left 3)
+(right 3)
+,compile
+(left 3)
+(define (left n) (if (= n 0) (car n) (+ (left (- n 1)) (left (- n 1)))))
+,compile
+(left 3)
+,b
+,q
+(set! right (lambda (n) 1))
+(right 2)
