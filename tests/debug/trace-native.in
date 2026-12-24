@@ -1,0 +1,6 @@
+(define (sum l) (if (null? l) 0 (+ (if (fixnum? (car l)) (car l) 5) (sum (cdr l)))))
+,untrace sum
+(for-each report rows)
+,trace report map
+(map report (list (car rows)))
+,d sum

@@ -12,8 +12,10 @@
 #     tower run prog.scm arg ...    compile and run at once, without an executable;
 #                                   for scripts: #!/usr/bin/env -S tower run
 #     tower debug prog.scm arg ...  the same, but an error starts the REPL, inside of
-#                                   the failed computation
-#     tower profile prog.scm arg... the same, and show where the time goes
+#                                   the failed computation. Before prog.scm: -b name or
+#                                   -b prog.scm:12 to stop there, -t name to show all calls
+#     tower profile prog.scm arg... the same, and show where the time goes, by procedure and
+#                                   line; with -o file: write stacks, for flame graphs
 #     tower explore prog.scm arg... run a program that calls check-schedules: docs/REPLAY.md
 #     tower record [-o log] [-s seed] prog.scm arg ...
 #                                   run on one processor, and write to prog.replay all
@@ -41,18 +43,22 @@ with_replay() {
     [ -n "$TOWER_REPLAY" ] || JOBS=${JOBS:-2} make -s -C "$root" build/tower-replay >&2
     CFLAGS="$CFLAGS -DREPLAY" exec "${TOWER_REPLAY:-$root/build/tower-replay}" --library "$root/lib/" "$@"
 }
-case $1$2 in
-    record*)
+case $1 in
+    record)
         shift; log= seed=$(date +%N | sed 's/^0*//')
         while :; do case $1 in -o) log=$2; shift 2 ;; -s) seed=$2; shift 2 ;; *) break ;; esac; done
         [ -f "$1" ] || { echo "usage: tower record [-o log] [-s seed] prog.scm arg ..." >&2; exit 64; }
         with_replay --record "${log:-$(basename "$1" .scm).replay}" "$seed" "$@" ;;
-    replay*) with_replay --replay "$2" ;;
-    debug--replay) with_replay --debug-replay "$3" ;;
+    replay) with_replay --replay "$2" ;;
+    debug) [ "$2" != --replay ] || with_replay --debug-replay "$3" ;;
 esac
 case $1 in run|debug|profile) ;; *) false ;; esac && if [ $# -gt 1 ]; then
     command=--$1; shift
-    ! is_r7rs "$1" || compiler=$root/build/tower-r7rs
+    program=$1 previous=                # after options that all have an argument
+    for word; do
+        case $previous in -?) previous= ;; *) case $word in -?) previous=$word ;; *) program=$word; break ;; esac ;; esac
+    done
+    ! is_r7rs "$program" || compiler=$root/build/tower-r7rs
     exec "$compiler" --library "$root/lib/" $command "$@"
 fi
 if [ "$1" = explore ] && [ $# -gt 1 ]; then
@@ -78,7 +84,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 if [ -z "$input" ]; then
-    [ "$output" = a.out ] || { sed -n '2,32s/^# \{0,1\}//p' "$0" >&2; exit 64; }
+    [ "$output" = a.out ] || { sed -n '2,34s/^# \{0,1\}//p' "$0" >&2; exit 64; }
     edit=                               # line editing and history, if we can
     [ -t 0 ] && command -v rlwrap >/dev/null && edit="rlwrap -C tower"
     exec $edit "$compiler" --library "$root/lib/" --repl

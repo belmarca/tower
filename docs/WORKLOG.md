@@ -107,3 +107,6 @@ Newest entries at the bottom. Times are local (EST).
 - 09:42 START checking lead + seed (26688b0) + idle-poll (84a9dac) in advance
 - 09:54 STOP tools/reproduce (e5eaabb): the same C code from the seed built by gcc 13, 14, 15, 16 with -O0 and -O2, from Gambit, and from itself; the same executables in two directories with other dates, language, time zone and number of cores.
 - 09:56 MERGED seed (26688b0: quotient overflow, better fuzzer with planted bugs) and idle-poll (84a9dac: no OS thread for epoll, time limits for waiting, ports never left locked). Checked in advance as 313a21f: everything passes. main follows.
+- 11:07 START again after a pause from 10:02 to 11:00. Benchmarks on a quiet machine, main 0dca27a: geometric mean 2.02 times C -O2 (Gambit 3.54); weakest nbody 6.9, fib 5.0, ack 4.3; fastest mandelbrot 1.06. Threads: spawn and join 67 ns, switch 18 ns, mutex 6 ns; 5.9 times as fast with all cores.
+- 11:08 START checking lead + introspection (eeadfc3) + modules (b643a21) in advance
+- 11:16 MERGED introspection (eeadfc3: complete backtraces of interpreted code, trace, advice, breakpoints at procedures and lines, stepping, profiles by line and for flame graphs) and modules (b643a21: figures: -s costs 2% of speed). Checked in advance, everything passes; tried by hand with modules.

@@ -48,7 +48,7 @@
            (lambda ()
              (if (not (= hash native-code-hash))
                  (replay-error "the program, or the compiler, has changed since " log " was recorded"))
-             (if debug? (prepare-debugger!))
+             (if debug? (prepare-replay!))
              (start-run debug?)))
          (run path arguments))))))
 
@@ -58,16 +58,18 @@
 (define stopped-for-good? #f)            ; it does not go on after this
 (define stopped-status 70)
 
-(define (prepare-debugger!)
+;; The levels are those of repl.scm and debugger.scm, but not what makes `tower debug' compile
+;; programs in another way: this has to be the code that was recorded.
+(define (prepare-replay!)
   (let ((us (current-thread)))
-    (set! interactive? #t)
+    (prepare-debugger!)
     (set! %uncaught
       (lambda (c)
         (stop!)
         (set! stopped-for-good? #t)
         (tell-message)
         (print "at time " (replay time))
-        (error-level c 1 leave-debugger)))
+        (error-level c)))
     (%on-signal 0 (lambda (n) (thread-interrupt! us stopped-at-test)))))
 
 (define (leave-debugger x) (flush-output stdout) (%exit stopped-status))
@@ -83,6 +85,7 @@
       (flush-output stdout)
       (replay go-live)
       (set! source-file "typed")
+      (set! here (make-place (current-thread) 1 leave-debugger))
       (set! replay-command time-command)
       (let ((typed (replay text #f 0)))
         (set! repl-input (%make-input "stdin" 0 (string-append typed (make-string 4096 0)) (string-length typed))))
@@ -96,16 +99,15 @@
     (if why
         (with-output-to stdout
           (lambda ()
-            (case why
-              ((1) (set! stopped-for-good? #t)
-                   (set! stopped-status (replay time #t))
-                   (print "the program has ended with status " stopped-status ", at time " (replay time)))
-              ((2) (set! stopped-for-good? #t) (print "at time " (replay time) ", the end of the log"))
-              (else (tell-message) (print "at time " (replay time))))
-            (let ((frames (if (eq? why 1) '() (drop-our-frames (error-frames stopped-stack)))))
-              (show-frames frames stdout)
-              (repl-level 1 frames #f)
-              (leave-debugger #f)))))))
+            (let ((at (string-append "at time " (number->string (replay time)))))
+              (define (level text frames) (enter-level text frames frames #f #f #f))
+              (define (frames) (drop-our-frames (error-frames stopped-stack)))
+              (case why
+                ((1) (set! stopped-for-good? #t)
+                     (set! stopped-status (replay time #t))
+                     (level (string-append "the program has ended with status " (number->string stopped-status) ", " at) '()))
+                ((2) (set! stopped-for-good? #t) (level (string-append at ", the end of the log") (frames)))
+                (else (tell-message) (level at (frames))))))))))
 
 (define (drop-our-frames l)
   (if (and (pair? l) (%frame-from? (car l) '("src/replay.scm" "src/repl.scm"))) (drop-our-frames (cdr l)) l))
@@ -145,11 +147,16 @@
   What you change here is forgotten then.
 ")
 
-;; The commands that are different here. True if this was one.
+;; The commands that are different here. Breakpoints and traces are advice, which would be another run; and
+;; ,go is done by another copy, which does not have them. True if this was one.
 (define (time-command name selected argument value)
   (case name
     ((go) (if stopped-for-good? (print "this is the end of the run") (go! 9 0 #f "")) #t)
     ((return) (print "this program was recorded: it did not get another value here") #t)
+    ((break unbreak next trace untrace)
+     (read-line repl-input)
+     (print "not for a recorded program: that would be another run. Try ,when ,to ,back and ,step")
+     #t)
     ((back) (go! 9 (- (steps (argument))) #f "") #t)
     ((step) (if stopped-for-good? (print "this is the end of the run") (go! 9 (steps (argument)) #f "")) #t)
     ((to) (go! 9 (steps (argument)) #t "") #t)

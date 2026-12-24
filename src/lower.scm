@@ -20,11 +20,12 @@
   callees    ; lifted procedures it calls
   recursive)
 
-;; A join or loop label.
-(define-record label name id uses info)
-(define (new-label name)
+;; A join or loop label. line: where the loop is, if the profiler wants to know.
+(define-record label name id uses info line)
+(define (new-label name line)
   (set! var-counter (+ var-counter 1))
-  (make-label name var-counter 0 #f))
+  (make-label name var-counter 0 #f line))
+(define (copy-label l) (new-label (label-name l) (label-line l)))
 
 ;; Fields of var used here:
 ;;   value  the fn it is bound to, if any
@@ -250,11 +251,11 @@
 (define (share k f)
   (case (car k)
     ((bind)
-     (let* ((j (new-label 'join)) (v (new-var 'v)) (rest ((cadr k) v)))
+     (let* ((j (new-label 'join #f)) (v (new-var 'v)) (rest ((cadr k) v)))
        (list 'join j (list v) rest (f (list 'goto j)))))
     ((test)
      (if (pair? (cdddr k)) (f k)
-         (let* ((yes (new-label 'yes)) (no (new-label 'no))
+         (let* ((yes (new-label 'yes #f)) (no (new-label 'no #f))
                 (then ((cadr k))) (else* ((caddr k))))
            (list 'join yes '() then
                  (list 'join no '() else*
@@ -293,7 +294,7 @@
         ((set-local!) (lower-atom (caddr x) (lambda (a) (effect (list 'cell-set! (variable-value (cadr x)) a) k))))
         ((set-global!) (lower-atom (caddr x) (lambda (a) (effect (list 'set-global! (cadr x) a) k))))
         ((begin)
-         (let loop ((l (cdr x)))
+         (let loop ((l (if (marked-call? x) (begin (set! call-mark (cadr x)) (cddr x)) (cdr x))))
            (if (null? (cdr l)) (lower (car l) k)
                (lower (car l) (list 'bind (lambda (s)
                                             (let ((rest (loop (cdr l))))
@@ -352,9 +353,9 @@
 (define (lower-gotos fs body k)
   (if (null? fs)
       (lower body k)
-      (let* ((f (car fs)) (entry (new-label (fn-name f))) (inits (map copy-var (fn-params f)))
+      (let* ((f (car fs)) (entry (new-label (fn-name f) #f)) (inits (map copy-var (fn-params f)))
              (code (if (fn-recursive f)
-                       (let ((again (new-label (fn-name f))))
+                       (let ((again (new-label (fn-name f) (and mark-line (car (fn-source f))))))
                          (set-fn-label! f again)
                          (with-parameters (fn-params f)
                            (lambda (params)
@@ -411,7 +412,16 @@
 
 ;; ---- Calls -----------------------------------------------------------------------------------
 
+;; The operation %line that belongs to the call we lower next, or #f.
+(define call-mark #f)
+
 (define (lower-call op args k)
+  (define mark call-mark)
+  (define (call f atoms k)
+    (if (eq? (car k) 'return) (list 'tail f atoms)
+        (let* ((v (new-var 'v)) (code (list 'call v f atoms (deliver v k))))
+          (if mark (list 'do (cdr mark) code) code))))
+  (set! call-mark #f)
   (let ((f (and (record? op) (var-fn op)))
         (g (and (pair? op) (eq? (car op) 'global) (global-info (cadr op)))))
     (cond ((and f (eq? (fn-mode f) 'goto))
@@ -428,7 +438,7 @@
                            (call (list 'known (fn-label f)) atoms k)
                            (named (variable-value op)
                              (lambda (self) (call (list 'known (fn-label f) self) atoms k))))))))))
-          ((and g (global-procedure? g))
+          ((and g (known-global? g))
            (let ((params (caddr (global-value g))) (rest? (list-ref (global-value g) 3)))
              (if (argument-count-ok? args params rest?)
                  (lower-atoms args
@@ -444,11 +454,6 @@
           (else
            (lower-atom op (lambda (fa) (lower-atoms args (lambda (atoms) (call fa atoms k)))))))))
 
-(define (call f atoms k)
-  (case (car k)
-    ((return) (list 'tail f atoms))
-    (else (let ((v (new-var 'v))) (list 'call v f atoms (deliver v k))))))
-
 ;; A known callee with a rest parameter receives it as a ready-made list.
 (define (with-rest-list atoms params rest? f)
   (if (not rest?) (f atoms)
@@ -460,7 +465,7 @@
 
 (define (global-value-op name)
   (let ((g (global-info name)))
-    (cond ((or (global-procedure? g) (runtime-procedure? name)) (list 'proc name))
+    (cond ((or (known-global? g) (runtime-procedure? name)) (list 'proc name))
           ((table-ref bound-globals name #f) (list '%global name))
           (else (list 'global name)))))
 

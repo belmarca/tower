@@ -27,6 +27,17 @@ for i in $(seq 20); do
 done
 echo "replay: threads done"
 
+# Interruptions, a limited wait for input, and a module.
+for seed in 1 2 3; do
+    sleep 1 | timeout 60 bin/tower record -s $seed -o "$tmp/log" tests/replay/interrupt.scm > "$tmp/recorded" 2>&1
+    grep -q '^clock: ' "$tmp/recorded" || { fail "interrupt.scm, seed $seed"; cat "$tmp/recorded"; }
+    for i in 1 2 3; do
+        timeout 60 bin/tower replay "$tmp/log" > "$tmp/replayed" 2>&1 < /dev/null || fail "interrupt.scm, seed $seed: replay"
+        cmp "$tmp/recorded" "$tmp/replayed" || fail "interrupt.scm, seed $seed: another result"
+    done
+done
+echo "replay: interrupt done"
+
 # A program with a race: some seeds fail, some do not; and each run is the same again.
 good=0 bad=0
 for seed in 1 2 3 4 5 6; do

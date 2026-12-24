@@ -20,19 +20,21 @@ readable C, built from nothing but a C compiler.
 - **Readable C.** The generated code is written with a small set of macros,
   explained in [runtime/c/word.h](runtime/c/word.h) and `vm.h`. See for yourself:
   `bin/tower -c prog.scm -o prog.c`.
-- **Green threads on all cores.** Starting one costs about 100 ns; a hundred
+- **Green threads on all cores.** Starting one and waiting for its end takes about 100 ns; a hundred
   thousand at once are no problem. Channels, mutexes, futures.
 - **Nothing is hidden.** Backtraces show the variables of optimized code. After an
   error, the REPL runs inside the failed computation: look at any frame, evaluate
   expressions there, or return a value and let it go on. The same for native programs:
   `bin/tower debug prog.scm`. There, control-C stops any loop, and shows its variables.
+  Traces, breakpoints, going on line by line: [DEBUGGING](docs/DEBUGGING.md).
 - **Races are found, not awaited.** `bin/tower explore prog.scm` runs a small concurrent program
   under all schedules of its threads, and shows the first that goes wrong, step by step.
 - **Going back in time.** `bin/tower record prog.scm` writes a small log of the run, with threads; `bin/tower replay
   prog.replay` repeats it exactly, and in `bin/tower debug --replay prog.replay`, `,back` goes back, and `,when x` goes to
   where x got its value. [docs/REPLAY.md](docs/REPLAY.md)
 - **A profiler that costs nothing.** `bin/tower profile prog.scm` shows where the time goes,
-  in the same code that you would run without it.
+  by procedure and by line, in the same code that you would run without it; `-o file`
+  is for flame graphs. `,profile expression` in the REPL.
 - **Native code in the REPL.** `,compile` turns what you have defined into machine
   code in a fraction of a second, and loads it into the running system.
 - **Modules without build files.** Files that `(use "other.scm")` are compiled together, for the fastest code, or
@@ -86,6 +88,7 @@ readable C, built from nothing but a C compiler.
 - [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads
 - [REPLAY](docs/REPLAY.md): checking concurrent programs under all schedules
 - [R7RS](docs/R7RS.md): standard Scheme programs, built on top: how, and what deviates
+- [DEBUGGING](docs/DEBUGGING.md): backtraces, traces, breakpoints, profiles
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened
 
 ## Requirements

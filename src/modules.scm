@@ -49,6 +49,7 @@
   (let* ((file (file-name-of path)) (dot (string-index file #\. 1)))
     (string->symbol (if dot (substring file 0 dot) file))))
 (define library-names #f)                ; macro-table and user-globals without those of the program
+(define (remember-library-names!) (set! library-names (cons (table-copy macro-table) (table-copy user-globals))))
 
 (define (full-name name) (if this-unit (symbol-append this-unit "#" name) name))
 
@@ -191,9 +192,10 @@
 
 ;; The items of the main program. The names it uses are resolved, its own stay as they are.
 (define (expand-main path)
-  (set! library-names (cons (table-copy macro-table) (table-copy user-globals)))
+  (remember-library-names!)
   (let ((items (expand-file path #f)))
-    (resolve-names items (resolver (defined-names items)) (defined-names items) path)))
+    (define-here! (defined-names items))
+    (resolve-names items imports (defined-names items) path)))
 
 (define (unit-from-source path form)
   (let ((saved (this-state)) (lines source-lines))
@@ -204,10 +206,22 @@
       unit)))
 (set! unit-of-file unit-from-source)
 
-(define (resolver defined)               ; a table: name -> full name
-  (let ((names (table-copy imports)))
-    (for-each (lambda (n) (if this-unit (table-set! names n (full-name n)) (table-delete! names n))) defined)
-    names))
+;; The variable that a definition of this name makes. names-taken: names that a program needs
+;; to avoid, since it is loaded into a process where they exist; this is done by `tower run',
+;; and by whatever is typed when its debugger stops. Names starting with % belong to the
+;; system, and are replaced.
+(define names-taken '())
+(define (global-of name)
+  (cond (this-unit (full-name name))
+        ((and (memq name names-taken) (not (string-prefix? "%" (symbol->string name)))) (symbol-append 'run: name))
+        (else name)))
+
+;; `imports' says what each name means at top level. Our own definitions win.
+(define (define-here! names)
+  (for-each (lambda (n) (if (eq? (global-of n) n) (table-delete! imports n) (table-set! imports n (global-of n)))) names))
+(define (meaning name) (table-ref imports name name))
+(define (without-run name)               ; for messages
+  (let ((s (symbol->string name))) (if (string-prefix? "run:" s) (string->symbol (substring s 4 (string-length s))) name)))
 
 (define (resolve-names items names defined where)      ; where: for error messages
   (let ((items (replace-globals items names)) (units (used-units)))
@@ -241,7 +255,7 @@
       (error (string-append path ": the name of this file is not a symbol; choose one with (module-name name) at the start")))
   (if (not exported-names)
       (error (string-append path " is not a module, as it has no (export name ...): include it instead")))
-  (let* ((defined (defined-names items)) (names (resolver defined))
+  (let* ((defined (defined-names items)) (names (begin (define-here! defined) imports))
          (macros (map (lambda (m) (cons (car m) (expand (cons 'lambda (cdr m)) '()))) (unique-names program-macros)))
          (helpers (helpers-of (map cdr macros) path))
          (ours (append defined (map car macros)))
@@ -339,7 +353,7 @@
                  (visit e))
                 (else (define-procedure! name e (list 'global name)))))))    ; a body that mentions itself is never inlined
     (define (define-procedure! name e body)
-      (add! (list 'define name (list 'lambda (cadr e) (caddr e) (cadddr e) body '(#f)))))
+      (add! (list 'define name (list 'lambda (cadr e) (caddr e) (cadddr e) (without-marks body) '(#f)))))
     (define (visit x)
       (when (pair? x)
         (if (memq (car x) '(global set-global!)) (describe! (cadr x)))

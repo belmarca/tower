@@ -285,6 +285,25 @@ DECLARE(rt_after_trap);
         JUMP3(f_trap, FALSE, op, a_, b_);                                 \
     } while (0)
 
+/*
+** A tail call leaves no trace of the procedure that made it. The evaluator (lib/eval.scm)
+** leaves a note for debuggers: a frame with a word saying who called, that does nothing
+** when it is returned to. If there is one already, it is replaced: so any number of tail
+** calls in a row take the space of one.
+*/
+DECLARE(rt_note);
+DECLARE(rt_underflow);
+word *rt_drop_note(word *sp);
+
+#define NOTE_CALLER(who)                                                  \
+    do {                                                                  \
+        if (sp[0] != CODE(rt_note)) {                                     \
+            if (UNLIKELY(sp[0] == CODE(rt_underflow))) sp = rt_drop_note(sp); \
+            FRAME(1, rt_note);                                            \
+        }                                                                 \
+        SAVED(1) = (who);                                                 \
+    } while (0)
+
 
 /* ---- Allocation ---------------------------------------------------------------------- */
 

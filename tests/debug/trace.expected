@@ -1,0 +1,125 @@
+Type ,help for help.
+> > traced: (fact)
+> (fact 3)
+| (fact 2)
+| | (fact 1)
+| | | (fact 0)
+| | | = 1
+| | = 1
+| = 2
+= 6
+6
+> > traced: (fact twice map)
+> (twice #<procedure typed:6> (1 0))
+| (map #<procedure fact typed:1> (1 0))
+| | (fact 1)
+| | | (fact 0)
+| | | = 1
+| | = 1
+| | (fact 0)
+| | = 1
+| = (1 1)
+| (map #<procedure fact typed:1> (1 1))
+| | (fact 1)
+| | | (fact 0)
+| | | = 1
+| | = 1
+| | (fact 1)
+| | | (fact 0)
+| | | = 1
+| | = 1
+| = (1 1)
+= (1 1)
+(1 1)
+> traced: (fact)
+> > (fact 1)
+| (fact 0)
+| = 1
+= 1
+1
+> (fact a)
+caught
+> (fact a)
+error: =: bad argument: a 0
+  0 in fact (typed:8): n = a
+1> (fact 0)
+= 1
+1
+1> > [1] (fact 1)
+[1] | (fact 0)
+[1] | = 1
+[1] = 1
+[worker] (fact 1)
+[worker] | (fact 0)
+[worker] | = 1
+[worker] = 1
+(fact 0)
+= 1
+1
+> > (down 3)
+= end
+end
+> traced: ()
+> > traced: (deep)
+> (deep 17)
+| (deep 16)
+| | (deep 15)
+| | | (deep 14)
+| | | | (deep 13)
+| | | | | (deep 12)
+| | | | | | (deep 11)
+| | | | | | | (deep 10)
+| | | | | | | | (deep 9)
+| | | | | | | | | (deep 8)
+| | | | | | | | | | (deep 7)
+| | | | | | | | | | | (deep 6)
+| | | | | | | | | | | | (deep 5)
+| | | | | | | | | | | | | (deep 4)
+| | | | | | | | | | | | | | (deep 3)
+| | | | | | | | | | | | | | | (deep 2)
+| | | | | | | | | | | | | | | (16) (deep 1)
+| | | | | | | | | | | | | | | (17) (deep 0)
+| | | | | | | | | | | | | | | (17) = end
+| | | | | | | | | | | | | | | (16) = end
+| | | | | | | | | | | | | | | = end
+| | | | | | | | | | | | | | = end
+| | | | | | | | | | | | | = end
+| | | | | | | | | | | | = end
+| | | | | | | | | | | = end
+| | | | | | | | | | = end
+| | | | | | | | | = end
+| | | | | | | | = end
+| | | | | | | = end
+| | | | | | = end
+| | | | | = end
+| | | | = end
+| | | = end
+| | = end
+| = end
+= end
+end
+> traced: ()
+> fact
+> 120
+> error: negative: -1
+  0 in lambda (typed:22): n = -1
+1> > procedure fact (n), from typed:8
+  advice = (#<procedure typed:22>)
+(lambda (n) (if (= n 0) 1 (* n (fact (- n 1)) 1)))
+> fact
+> (2)(1)(0)2
+> fact
+> fact
+> #<procedure fact typed:8>
+> error: not a global procedure that can be found by name: nothing
+  0 in for-each (lib/base.scm:N): f = #<procedure lambda lib/advice.scm:N>, l = (nothing)
+1> > > count
+> proper
+> compiled 5 procedures
+> note: fact is compiled; calls from procedures compiled with it are not seen
+traced: (fact)
+> (fact 2)
+= 2
+2
+> (lambda (n) (if (= n 0) 1 (* n (fact (- n 1)) 1)))
+> 

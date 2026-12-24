@@ -43,6 +43,15 @@ the rest. This one mechanism gives us:
 - **a precise collector without stack maps**: at a collection, the stacks are
   captured, and then there are only objects.
 
+**Notes.** After a tail call, nothing on the stack tells who made it: that is the point of
+tail calls. But when `(define (f l) (length l))` fails in `length`, one wants to see `f` and
+its variables. So the evaluator puts a *note* on the stack before a tail call, a frame that
+does nothing when it is returned to, or replaces the note that is there already. Hence there
+is never more than one between two real frames, and loops take no space. The top of the stack
+may also be an underflow frame, under which there is a note in the continuation: it is skipped
+by moving the offset (`rt_drop_note`). Without this, a loop would leave a note behind at each
+collection.
+
 ## Collection
 
 The heap is a range of addresses divided into blocks of 1 MB. Collection copies

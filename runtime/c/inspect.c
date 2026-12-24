@@ -54,7 +54,8 @@ SEGMENT(rt_closure_parts)
 ** continuation and the place where the stack goes on. A segment that was
 ** interrupted at its start, or in a loop, and is to start again, appears with its
 ** variables like the others (see rt_retry). Other frames of the runtime have #f
-** as info, except where a primitive failed: that is the procedure.
+** as info, except where a primitive failed: that is the procedure, or what %blame!
+** said; and where NOTE_CALLER left a note: that is what it says, and `names` is #f.
 */
 SEGMENT(rt_stack_frame)
 {
@@ -72,8 +73,8 @@ SEGMENT(rt_stack_frame)
     word frame = TAG_PTR(hp, TAG_OBJECT);
     hp += n + 1;
     HEADER_OF(frame) = HEADER(KIND_VECTOR, n);
-    VECTOR_REF(frame, 0) = c ? c->info : code == CODE(rt_after_trap) ? image[i + 1] : FALSE;
-    VECTOR_REF(frame, 1) = c ? c->saved : code == CODE(rt_underflow) ? TRUE : NIL;
+    VECTOR_REF(frame, 0) = c ? c->info : code == CODE(rt_after_trap) || code == CODE(rt_note) ? image[i + 1] : FALSE;
+    VECTOR_REF(frame, 1) = c ? c->saved : code == CODE(rt_underflow) ? TRUE : code == CODE(rt_note) ? FALSE : NIL;
     VECTOR_REF(frame, 2) = FIX(next);
     for (size_t j = 3; j < n; j++) VECTOR_REF(frame, j) = values[j - 3];
     RETURN(frame);
