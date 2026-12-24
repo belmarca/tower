@@ -96,7 +96,7 @@ that links a module to a running system.
 ## When is a module compiled again?
 
 The first line of an interface says what the module was made from: the version of the compiler (a hash of the compiler,
-library and runtime, made by `make`), the C compiler and its options, a hash of each source file, and a hash of the interface
+library and runtime, made by `make`), the C compiler and its options, a hash of each source file and of each file it takes in with `include-string`, and a hash of the interface
 of each module it uses. If one of them is not what it was, it is compiled again. Times do not matter.
 
 So a change that others cannot see, in the body of a larger procedure or in a comment, recompiles one module. If the

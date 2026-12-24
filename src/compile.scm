@@ -18,6 +18,10 @@
   (and (member (file-name-of path) '("all.scm" "eval.scm" "exact.scm"))
        (string-suffix? "lib/" (directory-of path))))
 
+;; The file that the one we are reading calls so.
+(define (included-path file)
+  (if (char=? (string-ref file 0) #\/) file (string-append (directory-of path-being-read) file)))
+
 ;; What positions call a file: those of the library, wherever it is, lib/name.scm. The R7RS
 ;; library is a part of the program when we compile the compiler for R7RS.
 (define (source-name path library?)
@@ -45,18 +49,20 @@
                                   #f))
          (form (list (string->symbol (file-name-of language))
                      (substring text (+ 6 (string-length language)) (string-length text))))
-         (previous source-file))
+         (previous source-file) (previous-path path-being-read))
     (set! source-file path)
+    (set! path-being-read path)
     (set! source-lines (list (cons form 1)))
     (let ((program (expand-top form #f #f)))
       (set! source-file previous)
+      (set! path-being-read previous-path)
       (append definition program))))
 
 (define (expand-text path text library?)
   (let ((port (%make-input path #f text (string-length text)))
-        (directory (directory-of path)) (previous source-file) (previous-path path-being-read))
+        (previous source-file) (previous-path path-being-read))
     (define (include file library?)
-      (let ((full (if (char=? (string-ref file 0) #\/) file (string-append directory file))))
+      (let ((full (included-path file)))
         (if (and (not library?) (library-file? full)) '()
             (expand-file full library?))))
     (let loop ((items '()))
@@ -288,10 +294,11 @@
   (let ((source (if (lambda-form? x) (list-ref x 5) source))) (for-each-core (lambda (x) (check-calls x source)) x)))
 
 ;; Calls of the library's procedures go straight to them, unless this code assigns the variable, or in
-;; the debugger. (Not so those of other modules, which can be loaded again: there we look at the variable.)
+;; the debugger and the REPL, whose users may want to trace them. (Not so those of other modules, which can
+;; be loaded again: there we look at the variable.)
 (define (lower-module library items)
   (for-each (lambda (i) (check-calls i #f)) items)
-  (if (not open-calls?)
+  (if (not (or open-calls? interactive?))
       (for-each (lambda (n) (let ((g (global-info n))) (if (global-procedure? g) (set-global-linked?! g #t)))) library-procedures))
   ;; Except for %trap, which every target provides: `lower-call' knows that it does not return.
   (for-each (lambda (n) (if (not (eq? n '%trap)) (set-global-defs! (global-info n) 0))) (defined-names library))

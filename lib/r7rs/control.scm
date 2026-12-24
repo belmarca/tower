@@ -2,16 +2,9 @@
 
 ;;; ---------------------------------------------------------------- Multiple values
 
-;; Several values, or none, travel as one: a record that call-with-values opens.
-(define-record multiple values)
-
+;; As in lib/base.scm.
 (define (r7:values . l) (%list->values l))
-(define (%list->values l) (if (and (pair? l) (null? (cdr l))) (car l) (make-multiple l)))
-(define (%values->list x) (if (multiple? x) (multiple-values x) (list x)))
-
-(define (r7:call-with-values producer consumer)
-  (let ((x (producer)))
-    (if (multiple? x) (apply consumer (multiple-values x)) (consumer x))))
+(define (r7:call-with-values producer consumer) (call-with-values producer consumer))
 
 ;;; ---------------------------------------------------------------- Continuations
 
