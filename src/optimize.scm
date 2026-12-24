@@ -10,18 +10,19 @@
   name
   value       ; core expression, simplified once state is done
   defs sets   ; how many (define g ...) and (set! g ...) in the program
+  early?      ; may be read before its definition has run
   state       ; new, busy, done
   used)       ; reached from the main program
 
 (define globals (make-table))
 (define (global-info name)
   (or (table-ref globals name #f)
-      (let ((g (make-global name #f 0 0 'new #f)))
+      (let ((g (make-global name #f 0 0 #f 'new #f)))
         (table-set! globals name g)
         g)))
 
-;; Defined exactly once and never assigned: its value is known.
-(define (global-fixed? g) (and (= (global-defs g) 1) (= (global-sets g) 0)))
+;; Defined exactly once, before it is used, and never assigned: its value is known.
+(define (global-fixed? g) (and (= (global-defs g) 1) (= (global-sets g) 0) (not (global-early? g))))
 (define (lambda-form? x) (and (pair? x) (eq? (car x) 'lambda)))
 (define (global-procedure? g) (and (global-fixed? g) (lambda-form? (global-value g))))
 
@@ -410,7 +411,7 @@
              (case op
                ((+) (list 'quote (+ a b)))
                ((-) (list 'quote (- a b)))
-               ((*) (list 'quote (* a b)))
+               ((* %negate) (list 'quote (* a b)))
                ((= eq?) (bool (= a b)))
                ((<) (bool (< a b)))
                ((>) (bool (> a b)))
@@ -474,7 +475,8 @@
               (list 'define (cadr item) (simplify-top (caddr item)))))
         (simplify-top item)))
   (let* ((library (map register! library))
-         (program (map simplify-item (map register! program)))
+         (program (map register! program))
+         (program (begin (find-early-reads! program) (map simplify-item program)))
          (table (make-table)))
     ;; Library definitions by name. If there are several, all are needed.
     (for-each (lambda (item)
@@ -511,6 +513,30 @@
                          '()))
                    library)
        program))))
+
+;; Which globals of the program may be read before their definition has run? Those
+;; that code running earlier mentions, or a procedure it mentions, and so on. Such
+;; a read is an error, so it has to stay, with its test; this is rare, and nothing
+;; is lost for the other globals. (We trust the library.)
+(define (find-early-reads! program)
+  (let ((ours (make-table)) (defined (make-table)) (visited (make-table)))
+    (define (visit x)
+      (if (pair? x)
+          (begin
+            (if (eq? (car x) 'global)
+                (let ((name (cadr x)))
+                  (if (and (table-ref ours name #f) (not (table-ref defined name #f)))
+                      (set-global-early?! (global-info name) #t))
+                  (if (not (table-ref visited name #f))
+                      (begin (table-set! visited name #t)
+                             (visit (global-value (global-info name)))))))
+            (for-each-core visit x))))
+    (for-each (lambda (i) (if (eq? (car i) 'define) (table-set! ours (cadr i) #t))) program)
+    (for-each (lambda (i)
+                (cond ((not (eq? (car i) 'define)) (visit i))
+                      (else (if (not (lambda-form? (caddr i))) (visit (caddr i)))
+                            (table-set! defined (cadr i) #t))))
+              program)))
 
 (define (count-assignments! x)
   (if (pair? x)

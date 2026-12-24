@@ -45,6 +45,60 @@
 (define (convert-and-add x) (+ (flonum->fixnum x) x))
 (check 'convert-and-add (map convert-and-add '(1.5 3.)) '(2.5 6.))
 
+;; Globals read before their definition has run, whatever they are
+(define (early-constant x) late-constant)
+(define (early-dropped x) (begin late-list 'read))
+(define (early-value x) late-list)
+(define (early-alias x) late-alias)
+(define (early-call x) (late-procedure x))
+(define (early-mention x) (vector-length (vector late-procedure)))
+(define (all-of-them) (map (lambda (f) (try (lambda () (f 1)) (lambda (c) (cons (condition-kind c) (condition-irritants c)))))
+                           (list early-constant early-dropped early-value early-alias early-call early-mention)))
+(define too-early (all-of-them))
+(define late-constant 5)
+(define late-list (list 1))
+(define late-alias late-constant)
+(define (late-procedure x) (if (> x 100) (late-procedure (- x 1)) (* 3 x)))
+(check 'too-early too-early
+       '((unbound late-constant) (unbound late-list) (unbound late-list) (unbound late-alias) (unbound late-procedure) (unbound late-procedure)))
+(check 'in-time (all-of-them) '(5 read (1) 5 3 1))
+
+;; Shown to be a flonum on both ways to a join (the IR checker did not know)
+(define (both-ways m test)
+  (let ((v (if (test 1) (flfloor m) (flsqrt m))))
+    (let loop ((x m) (i 0)) (if (< i 3) (loop (* x v) (+ i 1)) x))))
+(check 'both-ways (list (both-ways 2.25 pair?) (both-ways 2.25 fixnum?)) '(7.59375 18.))
+
+;; (- x) is neither (- 0 x) nor, in its errors, (* -1 x)
+(define (failure thunk) (try thunk (lambda (c) (cons (condition-kind c) (condition-irritants c)))))
+(define (hidden x) (vector-ref (vector x) 0))
+(define (negate x) (- x))
+(define (negate-fixnum x) (if (fixnum? x) (- x) #f))
+(define (negate-as-double x) (+ 1.5 (- x)))
+(define minus (vector-ref (vector -) 0))
+(define smallest -1152921504606846976)
+(check 'negate-zero (map (lambda (f) (/ 1. (f 0.))) (list negate minus (lambda (x) (- (* x 1.))) (lambda (x) (apply - (list x)))))
+       '(-inf.0 -inf.0 -inf.0 -inf.0))
+(check 'negate-values (list (negate 5) (negate -2.5) (minus 5) (minus -2.5) (negate-as-double 1) (negate-fixnum 7)) '(-5 2.5 -5 2.5 .5 -7))
+(check 'negate-errors
+       (map failure (list (lambda () (negate 'a)) (lambda () (minus 'a)) (lambda () (- 'a)) (lambda () (negate-as-double 'a))
+                          (lambda () (negate smallest)) (lambda () (minus smallest)) (lambda () (negate-fixnum smallest))
+                          (lambda () (* -1 (hidden 'a))) (lambda () (- 0 (hidden 'a)))))
+       (list '(- a) '(- a) '(- a) '(- a) (list 'overflow smallest) (list 'overflow smallest) (list 'overflow smallest)
+             '(* -1 a) '(- 0 a)))
+
+;; Errors name the operation of the program, not the one with fewer checks
+(define (fill-too-far! v)
+  (let loop ((i 0)) (if (<= i (vector-length v)) (begin (vector-set! v i 7) (loop (+ i 1))))))
+(define (fill-bytes-too-far! s)
+  (let loop ((i 0)) (if (<= i (string-length s)) (begin (byte-set! s i 65) (loop (+ i 1))))))
+(check 'names-in-errors (list (try (lambda () (fill-too-far! (vector 1 2 3))) condition-kind)
+                              (try (lambda () (fill-bytes-too-far! (string-copy "abc"))) condition-kind))
+       '(vector-set! byte-set!))
+
+;; A flonum operation on another constant is an error when it runs, not before
+(check 'flonum-constant (try (lambda () (flfloor -1)) condition-kind) 'flfloor)
+
 ;; apply accepts arguments before the list, as a value too.
 (define (apply-first-class f) (list (f list 1 '(2)) (f list 1 2 3 4 5 '(6 7)) (f + '(1 2)) (f f list 1 '((2)))))
 (check 'apply (apply-first-class apply) '((1 2) (1 2 3 4 5 6 7) 3 (1 2)))
@@ -96,14 +150,14 @@
        1999000)
 
 ;; ... for 300 variables that are live in a loop, and so passed to its segment
-(define-macro (with-many-variables x inner)
+(define-macro (with-many-variables v inner)
   (let ((names (map (lambda (i) (gensym "v")) (iota 300))))
-    (list 'let (map (lambda (name) (list name (list 'slow-identity x))) names)
+    (list 'let (map (lambda (name) (list name (list 'vector-ref v 0))) names)
           (list '+ inner (cons '+ names)))))
-(define (many-live x)
-  (with-many-variables x
+(define (many-live v)
+  (with-many-variables v
     (let loop ((i 0) (sum 0)) (if (< i 1000) (loop (+ i 1) (+ sum (slow-identity i))) sum))))
-(check 'many-live-variables (many-live 2) 500100)
+(check 'many-live-variables (many-live (vector 2)) 500100)
 
 ;; ... for the boxes of flonums with extreme exponents
 (define three (vector 0 0 0))
