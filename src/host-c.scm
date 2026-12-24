@@ -305,7 +305,7 @@
       (string-append (link-comment)
        (emitted
         (lambda ()
-          (let ((functions (reverse host-functions)) (types (reverse host-types)))
+          (let ((functions (reverse emitted-host-functions)) (types (reverse host-types)))
             (emit "#define _GNU_SOURCE 1\n#include \"host.h\"\n\n#define HOST_FUNCTION " (if (= part-count 1) "static inline" "extern") "\n\n")
             (for-each (lambda (f)
                         (if (result-list f)
@@ -467,13 +467,24 @@
 
 ;; ---- Other calls -----------------------------------------------------------------------------------------------------
 
+;; The functions for which we generate code. All those of a program, so that the C
+;; compiler finds all mistakes; but in a module for the REPL, only those it uses.
+(define emitted-host-functions '())
+(define (used-host-functions program)
+  (let ((used (make-table)))
+    (let walk ((x program))
+      (cond ((pair? x) (walk (car x)) (walk (cdr x)))
+            ((symbol? x) (if (find-host-function x) (table-set! used x #t)))))
+    (filter (lambda (f) (table-ref used (host-function-op f) #f)) host-functions)))
+
 ;; Called before any code is generated.
-(define (emit-host-segments)
+(define (emit-host-segments functions)
+  (set! emitted-host-functions functions)
   (for-each
    (lambda (f)
      (prepare-host-function! f)
      (if (c-function-segment (c-of f)) (emit-host-segment f)))
-   (reverse host-functions)))
+   (reverse functions)))
 
 (define (emit-host-segment f)
   (let* ((segment (c-function-segment (c-of f))) (params (host-function-params f)) (n (length params))

@@ -168,6 +168,11 @@
           make-flonum byte-ref vector-ref set-symbol-value! %record? %record-ref)
    ((a b c) byte-set! vector-set! %record-set!)))
 
+;; Make op an operation that calls the procedure f. For the REPL, whose users can
+;; add operations written in C.
+(define (%add-primitive! op f)
+  (table-set! %primitives op (lambda args (%gen-call (lambda (e) f) args))))
+
 (define (%gen-primitive op args)
   (cond ((table-ref %primitives op #f) => (lambda (generator) (apply generator args)))
         ((eq? op 'vector) (lambda (e) (%list->vector (%values args e))))

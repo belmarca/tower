@@ -68,7 +68,7 @@
            (set! library-directory (cadr l)) (loop (cddr l) input output ir?))
           ((string=? (car l) "--repl")
            (set! source-file "typed")
-           (refuse-host-code!)
+           (set! interactive? #t)
            (for-each load-file (cdr l))
            (repl))
           ((string=? (car l) "--ir") (loop (cdr l) input output #t))

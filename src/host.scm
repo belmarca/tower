@@ -38,6 +38,8 @@
 (define host-functions '())
 (define host-types '())
 (define host-exports '())
+(define host-type-count 0)               ; the last number given; 0 is `pointer'
+(define host-export-count 0)
 (define host-declarations '())           ; host-codes
 (define host-links '())                  ; strings
 
@@ -260,11 +262,13 @@
          (release? (lambda (x) (and (pair? x) (eq? (car x) 'release))))
          (release (find release? (cdr form)))
          (body (select-body (filter (lambda (x) (not (release? x))) (cdr form)) form))
-         (number (+ (length host-types) 1))
+         (number (+ host-type-count 1))
          (descriptor (symbol-append '%type: name)))
+    (if (and interactive? (find-host-type name)) (set! host-types (delete (find-host-type name) host-types)))
     (host-syntax (not (type-value name)) "this host type exists already:" form)
     (host-syntax (< number 256) "too many host types:" form)
     (let ((release (and release (select-body (cdr release) form))))
+      (set! host-type-count number)
       (set! host-types (cons (make-host-type name body release number) host-types))
       `(begin
          (define ,descriptor
@@ -305,14 +309,17 @@
          (result (cadr form)) (rest (cddr form))
          (escape (if (type-is? (car rest) 'if-escape) (list (car rest)) '()))
          (rest (if (pair? escape) (cdr rest) rest))
-         (number (length host-exports)))
+         (number host-export-count) (body (select-body (list (car rest)) signature)))
     (check-type result 'callback-result signature)
     (check-if-escape escape result signature)
     (host-syntax (<= (length params) 16) "at most 16 parameters:" signature)
     (host-syntax (< number 256) "too many procedures for the host:" signature)
     (host-syntax (pair? (cdr rest)) "no body:" signature)
+    (set! host-export-count (+ number 1))
     (set! host-exports
-          (cons (make-host-export name params (cons result escape) (select-body (list (car rest)) signature) number) host-exports))
+          (cons (make-host-export name params (cons result escape) body number)
+                (filter (lambda (e) (not (and interactive? (string=? (host-code-text (host-export-body e)) (host-code-text body)))))
+                        host-exports)))
     `(begin
        ,@(use-pointer-type (cons result (map cdr params)))
        (define (,name ,@(map car params)) ,@(cdr rest))
@@ -337,9 +344,13 @@
     (set! host-links (cons (host-code-text (select-body bodies bodies)) host-links))
     '(begin)))
 
-;; The REPL evaluates programs without a back end.
-(define (refuse-host-code!)
-  (for-each
-   (lambda (name)
-     (register-macro! name (lambda form (syntax-error "host code must be compiled, it does not work in the REPL:" (cons name form)))))
-   '(define-host define-host-constant define-host-type define-host-struct define-for-host host-declare host-link)))
+;; ---- In the REPL ------------------------------------------------------------------------------------------------------
+
+;; There, definitions can be made again, and those with mistakes are forgotten.
+(define interactive? #f)
+(define (all-host-code) (list host-functions host-types host-exports host-declarations host-links))
+(define (set-all-host-code! l)
+  (match l
+    ((functions types exports declarations links)
+     (set! host-functions functions) (set! host-types types) (set! host-exports exports)
+     (set! host-declarations declarations) (set! host-links links))))

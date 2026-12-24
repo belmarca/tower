@@ -708,7 +708,7 @@
   (procedure-name '%trap)                ; claim the names vm.h expects
   (procedure-name '%main)
   (for-each (lambda (s) (symbol-c (car s))) (cadr program))
-  (emit-host-segments)
+  (emit-host-segments (if for-module? (used-host-functions program) host-functions))
   (emit-procedures (cddr program))
   (let ((code (get-output-string c-out)))
     (set! c-out out)

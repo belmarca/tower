@@ -185,7 +185,7 @@
          (let ((late (select ((receive x c) x) ((timeout 0.02) 'late))) (ns (- (%clock) start)))
            (list late (>= ns 20000000)
                  (select ((receive x c) x) (else 'nothing))
-                 (vector-ref (channel-state c) 3))))
+                 (begin (sleep 0.01) (vector-ref (channel-state c) 3)))))     ; the last offer may come and go after the timeout
        '(late #t nothing (())))
 ;; Waiting in a loop made of tail calls must let others run (and collect)
 (define done (vector #f))

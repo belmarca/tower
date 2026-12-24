@@ -103,20 +103,19 @@
 ;; The value of x, a definition or an expression that can use the variables given
 ;; as a list ((name . value) ...).
 (define (evaluate x variables)
-  (if (or (null? variables)
-          (let ((x (expand-head x '())))
-            (and (pair? x) (memq (car x) '(begin define define-macro include)))))
-      (evaluate-items (expand-top x #f load-items))
-      (let* ((distinct (remove-shadowed variables)) (vars (map (lambda (v) (new-var (car v))) distinct))
-             (body (expand x (map (lambda (v var) (cons (car v) var)) distinct vars))))
-        (apply (eval-core (list 'lambda #f vars #f body #f)) (map cdr distinct)))))
+  (let ((x (if (null? variables) x (expand-head x '()))))
+    (if (or (null? variables) (and (pair? x) (memq (car x) '(begin define define-macro include))))
+        (evaluate-items (expand-top x #f load-items))
+        (let* ((distinct (remove-shadowed variables)) (vars (map (lambda (v) (new-var (car v))) distinct))
+               (body (expand x (map (lambda (v var) (cons (car v) var)) distinct vars))))
+          (load-host-code!)
+          (apply (eval-core (list 'lambda #f vars #f body #f)) (map cdr distinct))))))
 (define (remove-shadowed l)
   (cond ((null? l) '()) (else (cons (car l) (remove-shadowed (filter (lambda (v) (not (eq? (car v) (caar l)))) (cdr l)))))))
 
 (define (evaluate-items l)               ; the value of the last one
-  (cond ((null? l) (void))
-        ((null? (cdr l)) (evaluate-item (car l)))
-        (else (evaluate-item (car l)) (evaluate-items (cdr l)))))
+  (load-host-code!)
+  (fold-left (lambda (value item) (evaluate-item item)) (void) l))
 
 (define (evaluate-item item)
   (match item
@@ -150,6 +149,37 @@
         (print "compiled " (length l) (if (= (length l) 1) " procedure" " procedures")
                " in " (quotient (- (%clock) start) 1000000) " ms"))))
 
+;; Host code (see host.scm) is always compiled. To the evaluator, a call of a host
+;; function is an operation it does not know, %host:f, or a call of a procedure of
+;; the runtime. For each new one we compile a procedure that does just that, and
+;; make it known. All that was typed or loaded at once goes into one module.
+(define loaded-host-code (all-host-code))
+(define setters-loaded? #f)
+
+(define (load-host-code!)
+  (let* ((old (car loaded-host-code))
+         (new (let loop ((l host-functions)) (if (eq? l old) '() (cons (car l) (loop (cdr l))))))
+         (setters (if (or setters-loaded? (and (null? new) (null? host-exports))) '() '((%host-set-type . 2) (%host-set-export . 2))))
+         (operations (append setters (map (lambda (f) (cons (host-function-op f) (length (host-function-params f)))) new))))
+    (define (native-name op) (symbol-append 'native op))
+    (define (wrapper op)
+      (let ((vars (map (lambda (i) (new-var 'x)) (iota (cdr op)))) (name (native-name (car op))))
+        (list 'define name
+              (list 'lambda name vars #f
+                    (if (primitive (car op)) (append (list 'prim (car op)) vars) (append (list 'call (list 'global (car op))) vars))
+                    (list #f 'lambda (map (lambda (v) 'x) vars) '...)))))
+    (if (pair? operations)
+        (begin
+          (with-handler
+           (lambda (c) (set-all-host-code! loaded-host-code) (raise c))
+           (lambda () (load-native (map wrapper operations))))
+          (for-each (lambda (op)
+                      (let ((f (symbol-value (native-name (car op)))))
+                        (if (primitive (car op)) (%add-primitive! (car op) f) (set-symbol-value! (car op) f))))
+                    operations)
+          (set! setters-loaded? #t)
+          (set! loaded-host-code (all-host-code))))))
+
 (define compiler-command
   "${CC:-gcc} -std=gnu23 -O2 $CFLAGS -w -fno-math-errno -shared -fPIC -fno-plt -fvisibility=hidden -ftls-model=initial-exec -DFOR_MODULE")
 
@@ -165,7 +195,8 @@
     (generate-c program port #t)
     (close-output-port port)
     (let* ((status (%run-command (string-append compiler-command " -I " (quoted (string-append library-directory "../runtime/c"))
-                                                " " (quoted (string-append file ".c")) " -o " (quoted (string-append file ".so")))))
+                                                " " (quoted (string-append file ".c")) " -o " (quoted (string-append file ".so"))
+                                                (string-append* (map (lambda (l) (string-append " " l)) (reverse host-links))))))
            (main (if (= status 0) (%load-module (string-append file ".so")) 'gcc-failed)))
       (%run-command (string-append "rm -r " (quoted directory)))
       (if (symbol? main) (error "cannot load native code:" main) (main)))))

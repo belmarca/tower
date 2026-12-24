@@ -126,6 +126,20 @@ non-blocking calls and `(wait-for-input fd)`, as `examples/http.scm` does.
 
 `bin/tower` also passes on `-l -L -I -D` and files `.o .a .so`.
 
+### In the REPL
+
+All of this can be typed at the REPL. It takes a moment, as the C compiler runs:
+
+```
+> (define-host (getpid) int (c "getpid"))
+> (getpid)
+48213
+```
+
+If C code has a mistake, its definitions are forgotten; correct them and go on. A type or a procedure with a C name can
+be defined again. Each input, or file loaded with `,load`, is compiled on its own, so `static` variables of C are only
+shared between definitions of one file.
+
 Complete programs: `examples/sort.scm`, `examples/gzip.scm`, `examples/http.scm`.
 
 ## Reference
@@ -218,8 +232,8 @@ avoid.
   which moves. Either let the procedure be a closure, or keep a table and pass the index.
 - `any` is refused in calls that block or call back, because the value may move during the call. In others, do not
   keep it.
-- Macros run in the compiler, so they cannot call host functions of the program. The REPL and the seed interpreter
-  do not run host code.
+- Macros run in the compiler, so they cannot call host functions of the program. The seed interpreter does not know
+  these forms.
 - `CFLAGS=... bin/tower` adds options. `bin/tower -g` checks host code too, with the address and undefined
   behaviour sanitizers.
 
@@ -327,6 +341,10 @@ processor, instead of a queue from which others could take it; when its turn com
 **Release.** The collector looks at the table of values to be released when it is done. Those that were not reached
 are taken out, and the processor that started the collection calls their release functions, after the others have
 gone on.
+
+**The REPL** evaluates programs without a back end. For each new operation `%host:f`, it compiles a procedure that does just
+that, loads it as a module (`runtime/c/module.c`), and tells the evaluator that this is how to do `%host:f`. The rest of
+the program is evaluated as always.
 
 **Building.** The options of `host-link` are in a comment on the second line of the C file, where `bin/tower` finds
 them.

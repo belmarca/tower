@@ -2,6 +2,9 @@
 # Test the host interface: programs that must work, on 1, 3 and all cores, with
 # tiny blocks and the heap checked at each collection, and with sanitizers; then
 # programs that must be refused by the compiler, or stopped by the runtime.
+#
+#     run.sh            check
+#     run.sh --accept   what the REPL prints now becomes the expected output
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..
 tmp=$(mktemp -d) || exit 1
@@ -45,6 +48,12 @@ if [ -f /usr/include/zlib.h ]; then
     example gzip && "$tmp/gzip" <"$here/types.scm" | gunzip | cmp - "$here/types.scm" >"$tmp/out" 2>&1 || fail "gzip.scm"
 fi
 echo "host: examples done"
+
+# In the REPL. Messages of the C compiler (on stderr) and times are not compared.
+(cd "$root" && timeout 120 bin/tower <tests/host/repl.in 2>/dev/null) | sed 's/ in [0-9]* ms$//' >"$tmp/out"
+if [ "$1" = --accept ]; then cp "$tmp/out" "$here/repl.expected"
+else diff "$here/repl.expected" "$tmp/out" >"$tmp/diff" || { cp "$tmp/diff" "$tmp/out"; fail "repl.in"; }; fi
+echo "host: REPL done"
 
 # ---- Errors
 
