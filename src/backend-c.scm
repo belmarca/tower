@@ -69,7 +69,7 @@
 ;; ---- Constants -------------------------------------------------------------------------
 
 (define c-image #f)
-(define c-info #f)                       ; for the descriptions of procedures, see `generate-c'
+(define (info-constant! d) (image-constant! c-image (image-info c-image) d))
 (define symbol-names (make-table))       ; symbol -> suffix used in SYM_x and GLOBAL_x
 
 (define (symbol-c s)
@@ -91,7 +91,7 @@
         ;; Optimizations copy constants around: all copies must stay the same object.
         ((assq d constant-words) => cdr)
         (else
-         (let ((c (word-c (image-constant! c-image d))))
+         (let ((c (word-c (image-constant! c-image (image-data c-image) d))))
            (if (or (pair? d) (vector? d)) (set! constant-words (cons (cons d c) constant-words)))
            c))))
 (define constant-words '())              ; ((pair or vector . C expression) ...)
@@ -105,8 +105,9 @@
 ;; A word of the image as a C expression.
 (define (word-c w)
   (match w
-    (('pointer index tag) (string-append (if (= tag 1) "PAIR(" "OBJECT_AT(") (number->string index) ")"))
-    (('constant-pointer index tag) (string-append (if (= tag 1) "INFO_PAIR(" "INFO_AT(") (number->string index) ")"))
+    (('pointer index tag array)
+     (string-append (cadr (assq array (if (= tag 1) '((data "PAIR(") (info "INFO_PAIR(")) '((data "OBJECT_AT(") (names "NAME_AT(") (info "INFO_AT(")))))
+                    (number->string index) ")"))
     (('code label) (string-append "CODE(" (procedure-name label) "_checked)"))
     (('raw 0 5) "FALSE")
     (('raw 0 21) "TRUE")
@@ -445,12 +446,12 @@
 (define debug-entries '())               ; rows of code_table: (name info saved)
 (define (info-with line)
   (if (not (assv line info-by-line))
-      (set! info-by-line (cons (cons line (word-c (image-object! c-info 2 (append this-description (list (image-constant! c-info line))))))
+      (set! info-by-line (cons (cons line (word-c (image-object! (image-info c-image) 2 (append this-description (list (info-constant! line))))))
                                info-by-line)))
   (cdr (assv line info-by-line)))
 (define (add-debug-entry! name vars line)
   (define info (if line (info-with line) this-info))
-  (set! debug-entries (cons (list name info (word-c (image-constant! c-info (map name-for-people vars)))) debug-entries)))
+  (set! debug-entries (cons (list name info (word-c (info-constant! (map name-for-people vars)))) debug-entries)))
 
 (define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
 
@@ -880,11 +881,11 @@
     ((_ label params rest? nfree body info)
      (let ((name (procedure-name label)))
        (set! this-procedure name)
-       (set! this-description (map (lambda (d) (image-constant! c-info d))
+       (set! this-description (map (lambda (d) (info-constant! d))
                                    (list (or (car info) 'lambda) (cadr info) (caddr info)
                                          (car (cadddr info))         ; position
                                          (and include-source? (cdr (cadddr info))))))
-       (set! this-info (word-c (image-object! c-info 2 this-description)))
+       (set! this-info (word-c (image-object! (image-info c-image) 2 this-description)))
        (set! info-by-line '())
        (set! return-points '())
        (set! label-segments '())
@@ -958,7 +959,7 @@
                        (substring code from stop) "\n")
                  (loop (+ stop 1) (if (byte-is? (- stop 1) #\{) (+ depth 1) depth)))))))))
 
-(define (words-c img) (map (lambda (i) (word-c (vector-ref (image-words img) i))) (iota (image-size img))))
+(define (words-c a) (map (lambda (i) (word-c (vector-ref (array-words a) i))) (iota (array-size a))))
 (define (emit-words l)                   ; four in a line
   (let loop ((l l) (i 0))
     (if (pair? l)
@@ -973,9 +974,7 @@
   (define for-module? (pair? linkage))
   (reset-backend!)
   (if for-module? (set! part-size 1000000000))
-  (set! c-image (new-image (cadr program)))
-  ;; In a module, all refer to symbols that are found when it is loaded, and may be in the heap.
-  (set! c-info (if for-module? c-image (new-constant-image c-image)))
+  (set! c-image (new-image (cadr program) for-module?))
   (set! c-out (open-output-string))
   (for-each (lambda (n) (if (not (runtime-procedure? n)) (table-set! linked-names n (unique-name (string-append "f_" (c-name n))))))
             library-procedures)
@@ -998,11 +997,12 @@
           "#define PAIR(i)       ((word)(uintptr_t)&data[i] + TAG_PAIR)\n"
           "#define OBJECT_AT(i)  ((word)(uintptr_t)&data[i] + TAG_OBJECT)\n"
           (if for-module? ""
-              (string-append "#define INFO_PAIR(i)  ((word)(uintptr_t)&info[i] + TAG_PAIR)\n"
+              (string-append "#define NAME_AT(i)    ((word)(uintptr_t)&names[i] + TAG_OBJECT)\n"
+                             "#define INFO_PAIR(i)  ((word)(uintptr_t)&info[i] + TAG_PAIR)\n"
                              "#define INFO_AT(i)    ((word)(uintptr_t)&info[i] + TAG_OBJECT)\n"))
           "\n")
     ;; Printing constants may reveal new closures, so do that before the declarations.
-    (let ((words (words-c c-image)))
+    (let ((words (words-c (image-data c-image))) (names (words-c (image-names c-image))) (info (words-c (image-info c-image))))
       (if for-module?
           (let loop ((l (table->list (image-symbols c-image))) (i 0))
             (if (pair? l)
@@ -1011,7 +1011,7 @@
                   (loop (cdr l) (+ i 1)))))
           (for-each (lambda (l)
                       (let ((name (table-ref symbol-names l #f)) (at (cadr (table-ref (image-symbols c-image) l #f))))
-                        (emit "#define SYM_" name " OBJECT_AT(" at ")\n#define GLOBAL_" name " data[" (+ at 1) "]\n")))
+                        (emit "#define SYM_" name " NAME_AT(" at ")\n#define GLOBAL_" name " names[" (+ at 1) "]\n")))
                     (table-keys symbol-names)))
       (emit "\n")
       (for-each (lambda (name) (emit "DECLARE(" name ");\n")) (reverse declarations))
@@ -1024,8 +1024,8 @@
       (emit-words words)
       (emit "\n    0};\nconst long data_size = " (length words) ";\n")
       (when (not for-module?)
-        (emit "\nconst word info[] = {")
-        (emit-words (words-c c-info))
+        (emit "\nword names[] = {") (emit-words names)
+        (emit "\n    0};\n\nconst word info[] = {") (emit-words info)
         (emit "\n    0};\n"))
       (emit "\n" (if for-module? "" "const ") "word symbols[] = {\n")
       (for-each (lambda (e) (emit "    " (word-c (cdr e)) ",\n")) (table->list (image-symbols c-image)))

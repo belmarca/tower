@@ -390,6 +390,7 @@ static void collect(struct processor *P)
     if (visit_scheduler_roots) visit_scheduler_roots(forward_place);
     host_visit_roots(forward_place);
     scan(&worker, data, data + data_size);
+    for (long i = 0; i < symbols_size; i++) scan(&worker, &SYMBOL_VALUE(symbols[i]), &SYMBOL_VALUE(symbols[i]) + 1);
     visit_modules(scan_static);
 
     /* Let the others help. */
