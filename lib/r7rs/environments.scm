@@ -9,9 +9,9 @@
        (try (lambda () (let ((result (thunk))) (lambda () result)))
             (lambda (c) (lambda () (r7:raise c))))))))
 
-;; The core forms for x, a list of forms; first those of libraries that had to be loaded.
+;; The core forms for x, a list of forms; first those of libraries that had to be loaded,
+;; also by `environment' before.
 (define (expand-with-libraries x module)
-  (set! library-items '())
   (let* ((items (expand-program x module)) (libraries (reverse library-items)))
     (set! library-items '())
     (append libraries items)))
