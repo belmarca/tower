@@ -12,7 +12,7 @@
                 (filter (lambda (form) (if (pair? form) (eq? (car form) 'define-macro) #f))
                         (read-from-string (read-file path)))))
          paths)))
-(builtin-macros "lib/macros.scm" "lib/dynamic.scm")
+(builtin-macros "lib/macros.scm" "lib/dynamic.scm" "lib/low.scm")
 
 (export-library)
 

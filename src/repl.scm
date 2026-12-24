@@ -26,6 +26,7 @@
 (define (repl files)                     ; loads the files first
   (set! source-file "typed")
   (set! interactive? #t)                 ; see host.scm
+  (expand-library)                       ; makes its low-level procedures known: see low.scm
   (for-each load-file files)
   (write-string "Type ,help for help.\n")
   (repl-level 0 '() #f)
@@ -141,7 +142,7 @@
 ;; as a list ((name . value) ...).
 (define (evaluate x variables)
   (let ((x (if (null? variables) x (expand-head x '()))))
-    (if (or (null? variables) (and (pair? x) (memq (car x) '(begin define define-macro include))))
+    (if (or (null? variables) (and (pair? x) (memq (car x) '(begin define define-macro define-wrapper include))))
         (evaluate-items (expand-top x #f load-items))
         (let* ((distinct (remove-shadowed variables)) (vars (map (lambda (v) (new-var (car v))) distinct))
                (body (expand x (map (lambda (v var) (cons (car v) var)) distinct vars))))
@@ -189,7 +190,8 @@
 ;; Host code (see host.scm) is always compiled. To the evaluator, a call of a host
 ;; function is an operation it does not know, %host:f, or a call of a procedure of
 ;; the runtime. For each new one we compile a procedure that does just that, and
-;; make it known. All that was typed or loaded at once goes into one module.
+;; make it known. All that was typed or loaded at once goes into one module. The same
+;; for low-level procedures (low.scm), which are operations from the start.
 (define loaded-host-code (all-host-code))
 (define setters-loaded? #f)
 
@@ -197,7 +199,10 @@
   (let* ((old (car loaded-host-code))
          (new (let loop ((l host-functions)) (if (eq? l old) '() (cons (car l) (loop (cdr l))))))
          (setters (if (or setters-loaded? (and (null? new) (null? host-exports))) '() '((%host-set-type . 2) (%host-set-export . 2))))
-         (operations (append setters (map (lambda (f) (cons (host-function-op f) (length (host-function-params f)))) new))))
+         (low (filter (lambda (name) (not (op-flag? name 'low))) new-low-procedures))
+         (operations (append setters
+                             (map (lambda (name) (cons name (primitive-args (primitive name)))) low)
+                             (map (lambda (f) (cons (host-function-op f) (length (host-function-params f)))) new))))
     (define (native-name op) (symbol-append 'native op))
     (define (wrapper op)
       (let ((vars (map (lambda (i) (new-var 'x)) (iota (cdr op)))) (name (native-name (car op))))
@@ -205,6 +210,7 @@
               (list 'lambda name vars #f
                     (if (primitive (car op)) (append (list 'prim (car op)) vars) (append (list 'call (list 'global (car op))) vars))
                     (list #f 'lambda (map (lambda (v) 'x) vars) '...)))))
+    (set! new-low-procedures '())
     (if (pair? operations)
         (begin
           (with-handler
@@ -247,7 +253,7 @@
     (lambda (program name)
       (for-each (lambda (proc)
                   (if (made-from? (symbol->string (cadr proc)) name)
-                      (pretty-print (ir->datum (list-head proc 6)) stdout style)))   ; without the info
+                      (pretty-print (ir->datum (if (low? proc) proc (list-head proc 6))) stdout style)))   ; without the info
                 (cddr program)))))
 
 ;; In the C code, the segments of a procedure follow a comment: /* (name parameter ...) */

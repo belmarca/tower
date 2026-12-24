@@ -77,17 +77,6 @@ SEGMENT(rt_make_string)
     RETURN(s);
 }
 
-/* (string-copy! to to-start from from-start count) */
-SEGMENT(rt_string_copyX)
-{
-    word a4 = MORE(4), a5 = MORE(5);
-    if (!IS_STRING(a1) || !IS_STRING(a3) || !COUNT_OK(a2) || !COUNT_OK(a4) || !COUNT_OK(a5)
-        || a2 + a5 > FIX(STRING_LENGTH(a1)) || a4 + a5 > FIX(STRING_LENGTH(a3)))
-        FAIL("string-copy!", a1, a3);
-    memmove(STRING_BYTES(a1) + UNFIX(a2), STRING_BYTES(a3) + UNFIX(a4), UNFIX(a5));
-    RETURN(VOID);
-}
-
 
 /* ---- Symbols ----------------------------------------------------------------------------- */
 
@@ -100,16 +89,12 @@ static word  *symbol_table;
 static size_t symbol_slots, symbol_count;
 static pthread_mutex_t symbol_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static word *find_symbol(const void *bytes, size_t n, word hash)
+/* Where the symbol with this name is, or belongs. The hash is a fixnum. */
+static word *find_symbol(const void *name, size_t n, word hash)
 {
-    size_t i = UNFIX(hash) & (symbol_slots - 1);
-    for (;; i = (i + 1) & (symbol_slots - 1)) {
-        word s = symbol_table[i];
-        if (s == 0 || (SYMBOL_HASH(s) == hash && STRING_LENGTH(SYMBOL_NAME(s)) == n
-                       && memcmp(STRING_BYTES(SYMBOL_NAME(s)), bytes, n) == 0))
-            return &symbol_table[i];
-    }
+    return AT_ADDRESS(p_find_symbol(ADDRESS(symbol_table), symbol_slots - 1, ADDRESS(name), n, UNFIX(hash)));
 }
+static word hash_bytes(const void *bytes, size_t n) { return FIX(p_hash_bytes(ADDRESS(bytes), n)); }
 
 static void insert_symbol(word s)
 {
@@ -133,7 +118,7 @@ static void insert_symbol(word s)
 word intern(const char *bytes, size_t n, struct processor *P)
 {
     (void)P;
-    word hash = hash_bytes((const unsigned char *)bytes, n);
+    word hash = hash_bytes(bytes, n);
     pthread_mutex_lock(&symbol_lock);
     if (symbol_count == 0)
         for (long i = 0; i < symbols_size; i++) insert_symbol(symbols[i]);
@@ -296,7 +281,6 @@ SEGMENT(rt_command_line)
 CHECKED(rt_make_vector, 2)
 CHECKED(rt_make_string, 2)
 CHECKED(rt_make_record, 2)
-CHECKED(rt_string_copyX, 5)
 CHECKED(rt_string_gtsymbol, 1)
 CHECKED(rt_make_symbol, 1)
 CHECKED(rt_read, 4)

@@ -65,7 +65,11 @@
         m)))
 
 (define (eval-at-compile-time form)
-  (eval-core (link-helpers (expand form '()))))
+  (let ((outside low-level?))
+    (set! low-level? #f)                 ; macros are not, even if we met this one there
+    (let ((code (link-helpers (expand form '()))))
+      (set! low-level? outside)
+      (eval-core code))))
 
 (define (link-helpers x)
   (cond ((not (pair? x)) x)
@@ -115,6 +119,7 @@
     (cond (local (cdr local))
           ((or (table-ref core-forms x #f) (table-ref macro-table x #f))
            (syntax-error "this is syntax, not a variable" x))
+          (low-level? (syntax-error "a low-level procedure has only its own variables, not" x))
           (else (list 'global x)))))
 
 (define (expand-all l env) (map (lambda (x) (expand x env)) l))
@@ -126,9 +131,25 @@
     (if (and (eq? op 'apply) (not (assq op env)) (not (table-ref user-globals op #f)) (> (length x) 3))
         (set! x (list 'apply (cadr x)
                       (let loop ((l (cddr x))) (if (null? (cdr l)) (car l) (list 'cons (car l) (loop (cdr l))))))))
-    (if (and (symbol? op) (not (assq op env)) (primitive op) (not (table-ref user-globals op #f)))
-        (expand-primitive op x (expand-all (cdr x) env))
-        (cons 'call (cons (expand op env) (expand-all (cdr x) env))))))
+    (cond ((and low-level? (eq? op 'not) (not (assq op env)) (= (length x) 2))     ; elsewhere, a procedure
+           (list 'if (expand (cadr x) env) ''#f ''#t))
+          ((and (symbol? op) (not (assq op env)) (primitive-call? op x))
+           (expand-primitive op x (expand-all (cdr x) env)))
+          (else (cons 'call (cons (expand op env) (expand-all (cdr x) env)))))))
+
+;; Does op stand for an operation in the call x? In low-level procedures (low.scm) these
+;; are others than elsewhere, and there is nothing else to call.
+(define (primitive-call? op x)
+  (cond (low-level?
+         (or (low-operation? op) (syntax-error "low-level procedures can only call operations on words and each other:" x)))
+        ((or (not (primitive op)) (table-ref user-globals op #f)) #f)
+        ((find-low-procedure op) =>
+         (lambda (p)
+           (cond ((and (in-library? source-file) (not (in-library? (low-procedure-file p)))) #f)     ; not the one it means
+                 ((op-flag? op 'low) (syntax-error "words are only for low-level procedures:" x))
+                 (else #t))))
+        (else (not (op-flag? op 'low)))))
+(define low-level? #f)                   ; is this the body of a low-level procedure?
 
 ;; Programs may define a global with the name of a primitive, which wins.
 (define user-globals (make-table))

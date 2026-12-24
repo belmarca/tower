@@ -91,6 +91,7 @@
 (define (expand-library)
   (append (expand-file (string-append library-directory "all.scm") #t)
           (expand-file (string-append library-directory "eval.scm") #t)
+          (expand-file (string-append library-directory "low.scm") #t)
           (expand-file (string-append library-directory "wrappers.scm") #t)
           (fixed-wrappers)))
 
@@ -119,7 +120,7 @@
 (define (compile-items library program exported)
   (reset-globals! library)
   (let* ((items (optimize library (append program (list '(call (global exit) '0))) (cons '%trap exported)))
-         (procs (lower-program items)))
+         (procs (map improve (lower-program items))))
     (cons 'program
           (cons (if (null? exported)
                     '()
@@ -127,7 +128,7 @@
                      (map (lambda (p) (cons (car p) (car p)))
                           (filter (lambda (p) (runtime-procedure? (car p))) runtime-procedures))
                      (static-procedures exported)))
-                (map improve procs)))))
+                (append (low-procedures-used procs '(%hash-bytes %find-symbol)) procs)))))      ; for system.c
 
 ;; The IR of definitions to be loaded into this running system, which has the
 ;; library already. Its procedures can still be inlined in ours; after that they
@@ -137,6 +138,6 @@
   (reset-globals! library)
   (let ((items (list-tail-from-end (optimize library program '()) (length program))))
     (for-each (lambda (n) (set-global-defs! (global-info n) 0)) (defined-names library))
-    (let ((procs (lower-program items)))
-      (cons 'program (cons (static-procedures (defined-names items)) (map improve procs))))))
+    (let ((procs (map improve (lower-program items))))
+      (cons 'program (cons (static-procedures (defined-names items)) (append (low-procedures-used procs '()) procs))))))
 (define (list-tail-from-end l n) (list-tail l (- (length l) n)))

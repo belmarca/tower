@@ -8,6 +8,7 @@
 ;; numbers that are never needed except as doubles.
 
 (define (check-program program)
+  (define (low? p) (eq? (car p) 'low))
   (let ((procs (make-table)) (count 0))
     (define (wrong what . where)
       (set! count (+ count 1))
@@ -17,14 +18,15 @@
     (for-each (lambda (p)
                 (if (table-ref procs (cadr p) #f) (wrong "two procedures named" (cadr p)))
                 (table-set! procs (cadr p) p))
-              (cddr program))
+              (remove low? (cddr program)))
     (for-each (lambda (s)
                 (let ((p (table-ref procs (cdr s) #f)))
                   (if (not (or (and p (= (list-ref p 4) 0)) (runtime-procedure? (cdr s))))
                       (wrong "a static variable without its procedure" s))))
               (cadr program))
     (if (not (table-ref procs '%main #f)) (wrong "no %main"))
-    (for-each (lambda (p) (check-procedure p procs wrong)) (cddr program))
+    (for-each (lambda (p) (if (low? p) (check-low-procedure p wrong) (check-procedure p procs wrong)))
+              (cddr program))
     (if (> count 0) (error "errors in the intermediate representation:" count))))
 
 (define (check-procedure proc procs wrong)
@@ -81,11 +83,12 @@
              (else
               (let ((p (primitive (car s))))
                 (cond ((not p) (complain "no such operation:" s))
+                      ((primitive-flag? p 'low) (complain "only for low-level procedures:" s))
                       ((primitive-args p) (count= (cdr s) (primitive-args p) s)))
-                (cond ((find-host-function (car s)) =>
-                       (lambda (f)
+                (cond ((typed-parameters (car s)) =>
+                       (lambda (params)
                          (for-each (lambda (p a) (if (double-parameter? p) (number a scope) (atom a scope)))
-                                   (host-function-params f) (cdr s))))
+                                   params (cdr s))))
                       ((computes-doubles? s scope) (for-each (lambda (a) (number a scope)) (cdr s)))
                       (else (atoms (cdr s) scope)))))))))
        (define (number a scope)           ; needed only as a double
