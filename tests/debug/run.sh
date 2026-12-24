@@ -35,7 +35,7 @@ check profile
 # The same as stacks. Are all well-formed? Two of the lines, compared:
 timeout 120 bin/tower profile -o "$tmp/stacks" tests/debug/profile.scm > /dev/null 2>&1
 awk '!/^[^ ;]+( \([^ ;]*\))?(;[^ ;]+( \([^ ;]*\))?)* [0-9]+$/ { print "bad: " $0 }
-     /profile.scm:15\);work / { first += $NF } /profile.scm:16\);work / { second += $NF }
+     /profile.scm:16\);work / { first += $NF } /profile.scm:17\);work / { second += $NF }
      END { print (second > 0 && first > 2 * second && first < 5 * second) ? "good" : first " " second }' "$tmp/stacks" > "$tmp/profile-stacks"
 check profile-stacks
 # ... and in the REPL, where we look at the inner procedure and its first call
