@@ -12,6 +12,7 @@
 (include "../../src/host.scm")
 (include "../../src/optimize.scm")
 (include "../../src/specialize.scm")
+(include "../../src/exact.scm")
 (include "../../src/modules.scm")
 (include "../../src/compile.scm")
 (export-library)
