@@ -199,7 +199,7 @@ busy machine, main 34b962e): ours is the best in the geometric mean, 1.37 times 
 | sum1 3.0, read1 2.7 | library: `read`, numbers from text | 97 and 96% in the library |
 | equal 2.5 | library: `equal?` | 98% in the library, nearly all in the one procedure that counts its steps to survive circular data |
 | browse 2.4 | library: `symbol->string` | 59% in the library; some 40% of all to copy the names of symbols, byte by byte, into new strings (sampled by `seed`) |
-| ctak 2.6, fibc 2.5 | `call/cc` | not studied; ctak collects every 2 ms, but that is only 4% of its time |
+| ctak 2.6, fibc 2.5 | `call/cc` | whole pieces of the stack were copied back for one frame; repaired since, ctak 0.20 to 0.14 s |
 | conform 1.9 | unknown calls | 2.5 M of them in 180 M instructions |
 | parsing 2.1 | not studied | 73% own code, 25% library, hardly any unknown calls |
 | dynamic 1.8, simplex 1.6 | library, arithmetic | 69 and 29% in the library |
@@ -210,8 +210,9 @@ rest arguments. No bignums, hardly any collector. So it is layers, not checks. F
 fixnum, but it does not become a direct function ([DIRECT.md](DIRECT.md)); why has not been studied. (How much the tests cost inside the library we cannot say: with the method of section 1 it does not
 even start, as it relies on some of its own errors.)
 
-**The four recursions** tak, takl, ntakl and ack (1.2 to 1.3) are one direct function each, and not explained by instructions: a call of tak takes 34 of ours and 73 of Gambit's, but not less time. So neither
-checks nor calls are to blame, but something that only the processor's counters show. They are closed to us here (`kernel.perf_event_paranoid` is 3).
+**The four recursions** tak, takl, ntakl and ack (1.2 to 1.3) are one direct function each. A call of tak takes 34 of our instructions and 73 of Gambit's, but not less time. The reason, found by hand in
+the C (it was known when this study ended, but not to its author): each call saves and restores up to six registers in memory, also the three of four calls that return at once. With the base case tested before
+that, and at the call itself, (tak 32 16 8) takes 0.14 s of CPU instead of 0.33; C takes 0.17 and Chez 0.23. Branch `entry` builds this in a general form.
 
 ### The call of an unknown procedure
 
@@ -261,12 +262,11 @@ By (gain over many programs) / (lines). Lines of things not built are guesses. "
 | 10 | Unknown calls with one possible target, found by the flow in a module: a direct call, then inlining | 60 instructions each; one target for 97% of the calls in conform and 75% in matrix, but only 9 of 54 programs call much, and in four of these the analysis finds many targets. conform needs less: a small procedure that returns a closure, inlined where a global is defined, makes that global known | 150, on top of 8 | only conform gains |
 | 11 | Try inlining, and measure what is left (cp0) | none here | 60 | code grows more than programs gain |
 
-**First to find out, before anybody builds:** why tak and its like take more time with half the instructions; what `call/cc` costs in ctak; and all variants of section 1 in time.
+**First to find out, before anybody builds:** all variants of section 1 in time.
 
 **Not worth it, by what we know:** gcc's profile feedback (-5 to +5% instructions, not timed), sharing closures (3.6% in Chez, we make hardly any), faster start, a JIT compiler now.
 
-**For the owner to decide:** ahead of time, at run time, or with a profile (section 1); generations, if they make programs that write much slower; and if we may read the processor's counters
-(`sudo sysctl kernel.perf_event_paranoid=1`), without which the four recursions stay a riddle.
+**For the owner to decide:** ahead of time, at run time, or with a profile (section 1); generations, if they make programs that write much slower.
 
 ## Sources
 
