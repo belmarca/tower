@@ -26,7 +26,7 @@ library: all
 .DELETE_ON_ERROR:
 
 build/tower-compiler: build/stage1.c build/runtime.a bin/tower
-	LDFLAGS=-rdynamic bin/tower build/stage1.c -o $@.new        # its symbols, for the code that the REPL loads
+	TOWER_PARTS=build/compiler-parts LDFLAGS=-rdynamic bin/tower build/stage1.c -o $@.new        # its symbols, for the code that the REPL loads
 	./$@.new src/main.scm --library lib/ -o build/stage2.c
 	cmp build/stage1.c build/stage2.c
 	rm -f build/version
@@ -38,7 +38,7 @@ build/stage1.c: build/seed $(COMPILER)
 # The compiler for R7RS programs: the same with another front end (docs/R7RS.md).
 # With -O2, it takes twice as long to build and is not any faster.
 build/tower-r7rs: build/tower-compiler build/version $(R7RS)
-	OPT=-O1 LDFLAGS=-rdynamic bin/tower src/r7rs-main.scm -o $@
+	TOWER_PARTS=build/r7rs-parts OPT=-O1 LDFLAGS=-rdynamic bin/tower src/r7rs-main.scm -o $@
 
 # Compiled modules (docs/MODULES.md) are good for this compiler, library and runtime only. It never has
 # the version of another: there is none while the compiler is being replaced, and the new one comes at once.
