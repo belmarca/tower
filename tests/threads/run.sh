@@ -85,6 +85,18 @@ done
 sleep 3 | "$limited" 1 "$tmp/input-plain" >"$tmp/out" 2>&1
 [ $? = 124 ] && { grep -q '^idle .* processor_count' "$tmp/out" && grep -q '^1 thread: .*main' "$tmp/out" || grep -q '^gdb cannot' "$tmp/out"; } ||
     { failed=$((failed + 1)); echo "FAILED: limited-run"; show "$tmp/out"; }
+# gdb finds the callers of a direct function by the tables in .debug_frame (vm.h). This one is more than 100 calls deep nearly all the time.
+cat >"$tmp/deep.scm" <<'END'
+(define (walk t) (if (pair? t) (+ (walk (car t)) (walk (cdr t))) t))
+(define (make n) (if (= n 0) 1 (cons (make (- n 1)) (make (- n 1)))))
+(define (below n t) (if (= n 0) t (below (- n 1) (cons t 0))))
+(define tree (below 100 (make 12)))
+(define (forever n) (if (= n (walk tree)) (forever n) (print "wrong")))
+(forever 4096)
+END
+"$root/bin/tower" "$tmp/deep.scm" -o "$tmp/deep" && "$limited" 1 "$tmp/deep" >"$tmp/out" 2>&1
+[ $? = 124 ] && { grep -q '^gdb cannot' "$tmp/out" || [ "$(grep -o 'd_walk' "$tmp/out" | wc -l)" -gt 10 ]; } ||
+    { failed=$((failed + 1)); echo "FAILED: callers"; show "$tmp/out"; }
 # The only thread there ever was waits.
 echo '(channel-receive! (new-channel))' >"$tmp/alone.scm"
 "$root/bin/tower" "$tmp/alone.scm" -o "$tmp/alone" && "$limited" 600 "$tmp/alone" >"$tmp/out" 2>&1

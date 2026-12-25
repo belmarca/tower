@@ -303,6 +303,8 @@ threads or a collector that moves things. These rules follow.
    Now the function pointer returns 1 to C, which can stop in good order; all further callbacks return 1 at once;
    when the host function returns, its result is dropped, and we go where we wanted to go.
 
+   A C++ exception must not leave a callback: catch it in the C++ code that Scheme calls. Otherwise the program ends (`terminate called ...`).
+
 4. **Coming back.** A continuation captured inside a callback can be used, any number of times, until the callback
    returns. Then the C stack it belongs to is gone, and using it is an error: `the callback this continuation
    belongs to has ended`.

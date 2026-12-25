@@ -45,7 +45,8 @@ compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
 # in a small fraction of it. LDFLAGS comes later, so it can say -Wl,-z,nopack-relative-relocs.
 relocations=-Wl,-z,pack-relative-relocs
 # What a program does not use of the library stays out: docs/RUNTIME.md, "What gets into an executable".
-collect=-Wl,-z,start-stop-gc,--gc-sections        # in this order it is among those that src/run.scm knows
+# It leaves the entries of dropped code in .debug_frame, which is small if it is compressed.
+collect=-Wl,-z,start-stop-gc,--gc-sections,--compress-debug-sections=zlib       # one word, -z first: src/run.scm knows it
 case $LDFLAGS in *-fuse-ld=*) relocations= collect= ;; esac   # gold does not know them, and stops
 optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= r7rs= whole=
 
@@ -195,6 +196,7 @@ esac
 link="$relocations $define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
 flags="-std=gnu23 -fno-math-errno $optimize $CFLAGS -w ${steps:+-DEXPLORE}"
 case $output in *.a) flags="$flags -ffunction-sections -fdata-sections" ;; esac      # see collect
+case $flags in *-fsanitize*) frames= ;; *) frames=-DFRAMES_FOR_GDB ;; esac       # for what we generate: see vm.h. -g has sanitizers, too
 cc() { ${CC:-gcc} $flags -I"$root/runtime/c" "$@"; }
 
 # ccache knows a part again only if it has the same path as last time. But if there is something of this name, it is not ours.
@@ -203,7 +205,7 @@ mkdir "$parts" 2>/dev/null || { parts=$temporary/parts; mkdir "$parts"; }
 trap 'rm -rf "$temporary" "$parts"' EXIT
 FILE=$c TO=$parts/ awk -f "$root/runtime/c/parts.awk" < "$c"
 ls "$parts" | xargs -P "${JOBS:-$(nproc)}" -I{} \
-    ${CC:-gcc} $flags -I"$root/runtime/c" -iquote "$(dirname "$c")" -ffile-prefix-map="$parts/{}/=" $link \
+    ${CC:-gcc} $frames $flags -I"$root/runtime/c" -iquote "$(dirname "$c")" -ffile-prefix-map="$parts/{}/=" $link \
     -DPART={} -c "$parts/{}/$(basename "$c")" -o "$temporary/{}.o"
 
 # The runtime with default options is compiled once, by make. An archive, for -s, contains it.
