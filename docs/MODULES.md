@@ -35,17 +35,19 @@ macro, in the REPL. It follows that two modules of a program cannot have the sam
 `(module-name b-util)`; the error message tells you so.
 
 **Macros** are exported like variables, and are as unhygienic as ever: what the expansion mentions is looked up where
-the macro is used, except that names the module exports, and those of its own that the user or the library has as well,
-always mean the module's. For the rest of what is not exported there is `own-name`, which gives the full name,
-whatever the module is called:
+the macro is used, except that names which the module defines or exports mean the module's, exported or not, whatever
+the user defines, before or after:
 
-    (define-macro (double-side s) `(* 2 (,(own-name side) ,s)))         ; (* 2 (shapes#side s))
+    (define-macro (double-side s) `(* 2 (side ,s)))         ; side is that of shapes.scm
 
-If you forget it, the compiler says which macro mentions which name. While it runs, a macro can call the procedures of
+The compiler looks for these names in the quoted parts of the macro, and of the procedures that it calls. For a name that the macro
+makes there is `own-name`: `(own-name side)` is the full name, `shapes#side`, whatever the module is called.
+A macro may also look for an exported name in its operands, as a keyword, with `eq?`, `case`, `match`, `memq`...; such a
+name is left alone. One limit: if the same macro also puts it into its expansion, then it does not find the keyword once
+the user has defined that name, and a definition that follows the use counts. While it runs, a macro can call the procedures of
 its own module and of the library, but not those of other modules, which are not there yet; `include` those.
 
 A definition of the user wins over an imported macro of that name, from there on (see [LANGUAGE.md](LANGUAGE.md)).
-The macros of the module go on using the module's, exported or not.
 
 **Low-level procedures** ([LOWLEVEL.md](LOWLEVEL.md)) are exported like variables. Others get the whole definition, as
 of a macro.

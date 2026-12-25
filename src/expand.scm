@@ -77,10 +77,13 @@
 (define (find-macro name)
   (let ((m (table-ref macro-table name #f)))
     (if (pair? m)
-        (let ((p (in-its-file name (lambda () (eval-at-compile-time (cons 'lambda m) name)))))
+        (let* ((library? (and library-names (eq? m (table-ref (car library-names) name #f))))
+               (make (lambda () (in-its-file name (lambda () (eval-at-compile-time (cons 'lambda m) name)))))
+               (p (if library? (as-library make) (make))))      ; whatever the program has defined
+          (if library? (table-set! (car library-names) name p))
           (table-set! macro-table name p)
           p)
-        m)))
+        (or m (let ((full (table-ref stand-ins name #f))) (if full (find-macro full) #f))))))
 
 ;; Macros are expanded when they are first used. Their frames in the REPL should show where they are from.
 (define macro-places (make-table))       ; name -> (source-file . source-lines)
@@ -102,6 +105,10 @@
 (define (link-helpers x)
   (cond ((not (pair? x)) x)
         ((eq? (car x) 'quote) x)
+        ((and (eq? (car x) 'global) (table-ref library-variables (cadr x) #f)) => (lambda (name) (list 'global name)))
+        ;; In the REPL, definitions replace what the library's macros call.
+        ((and (eq? (car x) 'global) interactive? (in-library? source-file) (not (string-prefix? "%" (symbol->string (cadr x)))))
+         (list 'global (library-variable (cadr x))))
         ((and (eq? (car x) 'global) (table-ref macro-helpers (cadr x) #f))
          (list 'global (macro-helper (cadr x))))
         ((and (eq? (car x) 'global) (table-ref imports (cadr x) #f))
@@ -184,72 +191,115 @@
       (expand-with taken macro (cdr x))
       (apply macro (cdr x))))
 
-;; ---- Definitions with the name of a macro ---------------------------------------------------------
+;; ---- What macros expand to, and what the program defines ----------------------------------------
 
-;; At top level, too, the later definition wins, from there on, also over a macro of the library
-;; or of a module. But their macros go on using what they always did: after a program has defined
-;; `when', the library's macro has another symbol that looks the same, and its macros expand to
-;; that. Those of a module m expand to m#name, if name is something else here (see `theirs'
-;; in modules.scm).
-(define taken '())                       ; ((when . that symbol) ...)
-(define long-names '())                     ; ((m#name . name) ...), as far as they were needed
+;; At top level, too, the later definition wins over a macro, from there on. But whatever a program
+;; defines, and wherever: in expansions of the library's macros, names of the library mean the library's,
+;; and in those of a module's macros, names of the module mean the module's.
+;;
+;; Variables are resolved at the end of the file. The library's macros write (%library error), which is
+;; the variable library:error, see library-variable. In an expansion of a module's macro, each name
+;; that the module owns is replaced by a symbol that looks the same, and stands for m#name: see
+;; make-macros-known! in modules.scm.
+;; What a macro or a primitive is depends on what stands before. After a program has defined `when' or
+;; `car', such a symbol takes its place in what the library's macros expand to.
+(define taken '())                       ; ((when . that symbol) ...), what this file has defined
+(define stand-ins (make-table))          ; such a symbol -> its variable or macro: m#name, library:car
+(define library-variables (make-table))  ; library:car -> car
 (define library-names #f)                ; (macro-table . user-globals) without the program's; or #f
+(define (as-library thunk) (thunk))      ; see modules.scm
 (define (of-library? name) (and library-names (table-ref (car library-names) name #f) #t))
 (define (library-macro? name)
   (if (assq name taken) #f (or (of-library? name) (any (lambda (t) (eq? (cdr t) name)) taken))))
 
+(define (look-alike name) (make-symbol (symbol->string name)))
+(define stand-ins-made (make-table))     ; m#name -> symbol
+(define (stand-in full name)
+  (or (table-ref stand-ins-made full #f)
+      (let ((symbol (look-alike name)))
+        (table-set! stand-ins symbol full)
+        (table-set! stand-ins-made full symbol)
+        symbol)))
+
+;; The variable or primitive of the library, under a name that no program can define. See also
+;; define-here!. In the REPL a definition replaces the library's variable: there it is one that has
+;; got the value before.
+(define (library-variable name)
+  (let ((full (symbol-append 'library: name)) (typed? (and interactive? (not this-unit))))
+    (table-set! library-variables full name)
+    (if (and typed? (symbol-bound? name) (not (symbol-bound? full))) (set-symbol-value! full (symbol-value name)))
+    (if (not (table-ref imports full #f)) (table-set! imports full (if typed? full name)))
+    full))
+
 ;; The file defines this name, as a macro or as something else; or imports it.
 (define (take-name! name macro?)
   (if (table-ref core-forms name #f) (syntax-error "cannot redefine a core form:" name))
-  (when (and (of-library? name) (not (assq name taken)))
-    ;; Macros not used so far are still source, in which names have the library's meaning.
-    (if (null? taken) (for-each (lambda (e) (find-macro (car e))) (table->list (car library-names))))
-    (let ((alias (make-symbol (symbol->string name))))
-      (table-set! macro-table alias (find-macro name))
-      (set! taken (cons (cons name alias) taken))))
+  (when (and library-names (not (assq name taken)))
+    (cond ((of-library? name)
+           (let ((alias (look-alike name)))
+             (table-set! macro-table alias (as-library (lambda () (find-macro name))))
+             (set! taken (cons (cons name alias) taken))))
+          ((or (primitive name) (eq? name 'apply))
+           (set! taken (cons (cons name (stand-in (library-variable name) name)) taken)))))
   (when (not macro?)
     (table-delete! macro-table name)
     (forget-macro! name)))
 (define (forget-macro! name) (void))     ; see modules.scm
 
-;; Apply a macro to which some names mean something else than to the program: names is
-;; ((name . full name) ...). In its operands, it gets others in their place: uninterned symbols
-;; that look the same. So those left in the expansion are its own.
+;; Apply a macro in whose expansion some names mean something else than to the program: names is ((name .
+;; symbol to take its place) ...). In its operands, it gets others in their place, which look the same: so
+;; those left in the expansion are its own. Those that it defines there are the program's.
+(define hidden-names (make-table))       ; name -> symbol; always the same, as a macro may remember it
 (define (expand-with names macro operands)
-  (define ours (map (lambda (n) (cons (car n) (make-symbol (symbol->string (car n))))) names))
   (define copies '())                    ; ((copy . original) ...): the original has a line
+  (define ours '())                      ; ((symbol . what was there) ...)
+  (define (hidden name)
+    (let ((symbol (or (table-ref hidden-names name #f) (look-alike name))))
+      (table-set! hidden-names name symbol)
+      (if (not (assq symbol ours)) (set! ours (cons (cons symbol name) ours)))
+      symbol))
   (define (rebuilt x a d) (if (and (eq? a (car x)) (eq? d (cdr x))) x (cons a d)))
   (define (hide x)
-    (cond ((assq x ours) => cdr)
-          ((pair? x)
+    (cond ((pair? x)
            (let ((new (rebuilt x (hide (car x)) (hide (cdr x)))))
              (if (not (eq? new x)) (set! copies (cons (cons new x) copies)))
              new))
+          ((assq x names) (hidden x))
+          ;; From another expansion: here, too, it is the name that this macro knows.
+          ((find (lambda (n) (eq? (cdr n) x)) names) => car)
           (else x)))
   ;; Where in x are these symbols? #f: nowhere, so x is not worth a search among the copies.
   (define (places x)
     (if (pair? x)
         (let ((a (places (car x))) (d (places (cdr x)))) (if (or a d) (cons a d) #f))
-        (any (lambda (o) (eq? (cdr o) x)) ours)))
-  (define (show x places quoted?)
+        (assq x ours)))
+  (define (show x places quoted? names)
     (cond ((and places (assq x copies)) => cdr)
           ((pair? x)
            (let ((quoted? (or quoted? (eq? (car x) 'quote))))
-             (rebuilt x (show (car x) (and places (car places)) quoted?) (show (cdr x) (and places (cdr places)) quoted?))))
-          (places (car (find (lambda (o) (eq? (cdr o) x)) ours)))
+             (rebuilt x (show (car x) (and places (car places)) quoted? names) (show (cdr x) (and places (cdr places)) quoted? names))))
+          (places (cdr places))
           ((and (not quoted?) (assq x names)) => cdr)
           (else x)))
-  (let ((new (apply macro (hide operands)))) (show new (places new) #f)))
+  (let* ((new (apply macro (hide operands))) (defined (defined-in new)))
+    (show new (if (null? ours) #f (places new)) #f
+          (if (null? defined) names (filter (lambda (n) (not (memq (car n) defined))) names)))))
 
-;; Some of these names turn out to be data, as in (case x ((when) ...)).
-(define (short-names x)
-  (cond ((and (null? taken) (null? long-names)) x)
-        ((pair? x)
-         (let ((a (short-names (car x))) (d (short-names (cdr x)))) (if (and (eq? a (car x)) (eq? d (cdr x))) x (cons a d))))
+(define (defined-in x)                   ; names that an expansion defines
+  (match x
+    (('begin . forms) (if (list? forms) (append-map defined-in forms) '()))
+    (('define (name . _) . _) (list name))
+    (('define name . _) (list name))
+    (('define-macro (name . _) . _) (list name))
+    (_ '())))
+
+;; Some of these symbols turn out to be data, as in (case x ((when) ...)).
+(define (with-names x)
+  (cond ((pair? x) (let ((a (with-names (car x))) (d (with-names (cdr x)))) (if (and (eq? a (car x)) (eq? d (cdr x))) x (cons a d))))
         ((not (symbol? x)) x)
-        ((assq x long-names) => cdr)
-        ((find (lambda (t) (eq? (cdr t) x)) taken) => car)
+        ((or (table-ref stand-ins x #f) (any (lambda (t) (eq? (cdr t) x)) taken)) (string->symbol (symbol->string x)))
         (else x)))
+(define (with-all-names x) (if (and (null? taken) (= (table-count stand-ins) 0)) x (with-names x)))
 
 (define (expand-name x env)
   (let ((local (assq x env)))
@@ -259,8 +309,9 @@
           (low-level? (syntax-error "a low-level procedure has only its own variables, not" x))
           (else
            (primitive-of x x)            ; an error, if it is on words
-           (note-use! x #f)
-           (list 'global x)))))
+           (variable-named x #f)))))
+(define (variable-named name use)       ; use: see note-use!
+  (let ((full (table-ref stand-ins name name))) (note-use! full use) (list 'global full)))
 
 (define (expand-all l env) (map (lambda (x) (expand x env)) l))
 
@@ -282,8 +333,9 @@
 ;; (low.scm) belong to a module, like variables. In low-level procedures there are others than
 ;; elsewhere, and there is nothing else to call.
 (define (primitive-of op x)
-  (let* ((library? (in-library? source-file)) (name (if library? op (table-ref imports op op)))
-         (ours? (table-ref user-globals op #f)) (p (if ours? #f (find-low-procedure name)))
+  (let* ((library? (in-library? source-file)) (full (table-ref stand-ins op op)) (of-library (table-ref library-variables full #f))
+         (op (or of-library full)) (name (if (or library? of-library) op (table-ref imports op op)))
+         (ours? (and (not of-library) (table-ref user-globals op #f))) (p (if ours? #f (find-low-procedure name)))
          (low (and p (or (not library?) (in-library? (low-procedure-file p))) name)))
     (cond (low-level?
            (or low (if (low-operation? op) op #f)
@@ -298,8 +350,7 @@
          (syntax-error (string-append "`" (symbol->string op) "' is for R7RS programs, which start with an (import ...)") x))
         (else
          (if (eq? op 'specialize) (set! to-specialize? #t))
-         (note-use! op (- (length x) 1))
-         (list 'global op))))
+         (variable-named op (- (length x) 1)))))
 
 ;; Programs may define a global with the name of a primitive, which wins.
 (define user-globals (make-table))
@@ -347,7 +398,7 @@
 (define-core-form 'quote
   (lambda (x env)
     (check-syntax (= (length x) 2) x)
-    (let ((datum (short-names (cadr x)))) (if (not (eq? datum (cadr x))) (set! x (list 'quote datum))))
+    (let ((datum (with-all-names (cadr x)))) (if (not (eq? datum (cadr x))) (set! x (list 'quote datum))))
     (if (and (pair? (cadr x)) (not (string-prefix? "lib/" source-file)))
         (set! quoted-lines
               (cons (cons (cadr x)
@@ -384,7 +435,7 @@
     (let ((local (assq (cadr x) env)) (value (expand (caddr x) env)))
       (if local
           (list 'set-local! (cdr local) value)
-          (begin (note-use! (cadr x) 'set!) (list 'set-global! (cadr x) value))))))
+          (list 'set-global! (cadr (variable-named (cadr x) 'set!)) value)))))
 
 (define-core-form 'begin
   (lambda (x env)
@@ -522,6 +573,10 @@
      (lambda (x env) (syntax-error "only allowed at the start of a body or at top level" x))))
  '(define define-macro include))
 
+;; (%library error): see library-variable. For the seed it is a macro.
+(define-core-form '%library
+  (lambda (x env) (list 'global (if (in-library? source-file) (cadr x) (library-variable (cadr x))))))
+
 ;; Partial evaluation, see specialize.scm: (specialized e), and hints for it. Without the %,
 ;; they are macros (lib/macros.scm).
 (define to-specialize? #f)               ; has there been anything for specialize.scm?
@@ -537,13 +592,24 @@
 
 ;; ---- Programs ----------------------------------------------------------------------------------
 
+;; An expansion can define what it got from another one.
+(define (defining-names form)
+  (define (ours? name) (and (symbol? name) (table-ref stand-ins name #f)))
+  (if (and (pair? form) (memq (car form) '(define define-macro)) (pair? (cdr form)))
+      (let ((target (cadr form)))
+        (cond ((ours? target) (cons (car form) (cons (with-names target) (cddr form))))
+              ((and (pair? target) (ours? (car target)))
+               (cons (car form) (cons (cons (with-names (car target)) (cdr target)) (cddr form))))
+              (else form)))
+      form))
+
 ;; Expand one top-level form. Returns a list of core forms in which a
 ;; definition is (define g e). `library?` forms do not count as the user's own.
 (define (expand-top form library? read-forms)
   (set! enclosing (list form))
   (if (and announcing? (pair? form) (eq? (car form) 'define-record)) (register-accessors! form))
   (let ((form (expand-head form '())))
-    (match form
+    (match (defining-names form)
       (('begin . forms)
        (append-map (lambda (f) (expand-top f library? read-forms)) forms))
       (('define-macro (name . params) . body)

@@ -9,7 +9,7 @@
   name          ; a symbol
   path
   exports       ; ((name . full name) ...), of variables and macros
-  macros        ; ((full name core form . private names of the module in its expansions) ...)
+  macros        ; ((full name core form . names) ...). name: of the module, in its expansions; (name): a keyword
   helpers       ; ((full name . core form) ...), what macros call when they run
   primitives    ; low-level procedures: see make-primitives-known!
   items         ; its definitions; from an interface, only what others need to know
@@ -31,21 +31,34 @@
 (define (this-state)
   (list this-unit this-directory exported-names units-used sources imports
         macro-table program-macros macro-helpers helper-prefix user-globals global-uses %exact-syntax? unit-begun?
-        program-primitives taken long-names))
+        program-primitives taken))
 (define (set-state! l)
   (match l
-    ((name directory exported used files names macros new-macros helpers prefix globals uses exact? begun? primitives others changed)
+    ((name directory exported used files names macros new-macros helpers prefix globals uses exact? begun? primitives others)
      (set! this-unit name) (set! this-directory directory) (set! exported-names exported) (set! units-used used)
      (set! sources files) (set! imports names)
      (set! macro-table macros) (set! program-macros new-macros)
      (set! macro-helpers helpers) (set! helper-prefix prefix) (set! user-globals globals)
      (set! global-uses uses) (set! %exact-syntax? exact?) (set! unit-begun? begun?)
-     (set! program-primitives primitives) (set! taken others) (set! long-names changed))))
+     (set! program-primitives primitives) (set! taken others))))
+
+;; That of a file which knows only the library.
+(define (new-state directory macros globals)
+  (list #f directory #f '() '() (make-table) macros '() (make-table) #f globals '() #f #f '() '()))
+
+;; For what is expanded while the program is, but belongs to the library: its macros, when they are
+;; first used, and lib/exact.scm.
+(set! as-library
+  (lambda (thunk)
+    (let ((saved (this-state)) (names (or library-names (cons macro-table user-globals))))
+      (set-state! (new-state "" (car names) (cdr names)))
+      (let ((result (thunk)))
+        (set-state! saved)
+        result))))
 
 ;; Start a module: it sees the library, and nothing of the file that uses it.
 (define (start-unit! path)
-  (set-state! (list #f (directory-of path) #f '() '() (make-table)
-                    (table-copy (car library-names)) '() (make-table) #f (table-copy (cdr library-names)) '() #f #f '() '() '()))
+  (set-state! (new-state (directory-of path) (table-copy (car library-names)) (table-copy (cdr library-names))))
   (name-unit! (default-name path)))
 (define (name-unit! name)
   (set! this-unit name)
@@ -137,41 +150,36 @@
 ;; So far, by the file that is being read.
 (define (defined-here? name) (or (table-ref macro-helpers name #f) (assq name program-macros)))
 
-;; ((name . full name) ...): what this macro of the unit may mention, but means something else here.
-(define (theirs unit macro)
-  (define (full name) (symbol-append (unit-name unit) "#" name))
-  (let ((names (append
-                (filter (lambda (e) (or (defined-here? (car e)) (of-library? (car e)) (not (eq? (meaning (car e)) (cdr e)))))
-                        (unit-exports unit))
-                (map (lambda (n) (cons n (full n)))
-                     (filter (lambda (n) (or (defined-here? n) (of-library? n))) (cddr macro))))))
-    (for-each (lambda (n) (if (not (assq (cdr n) long-names)) (set! long-names (cons (cons (cdr n) (car n)) long-names)))) names)
-    (append names taken)))
+;; Procedure from the operands of this macro to ((name . symbol to take its place) ...): what its expansion may
+;; mention, but could mean something else here. What the module owns always could: a definition may follow.
+;; Other exports, such as names that the macro makes, are left alone if they mean the same so far.
+(define (names-in-expansions unit macro)
+  (define (full name) (cond ((assq name (unit-exports unit)) => cdr) (else (symbol-append (unit-name unit) "#" name))))
+  (define (entry name) (cons name (stand-in (full name) name)))
+  (define always (map entry (filter symbol? (cddr macro))))
+  (define others (filter (lambda (e) (not (or (assq (car e) always) (assq (car e) (filter pair? (cddr macro)))))) (unit-exports unit)))
+  (define (another? e) (or (defined-here? (car e)) (of-library? (car e)) (not (eq? (meaning (car e)) (cdr e)))))
+  (define (add-passed x names)           ; those of another expansion, in the operands
+    (cond ((pair? x) (add-passed (car x) (add-passed (cdr x) names)))
+          ((and (symbol? x) (table-ref stand-ins x #f)) =>
+           (lambda (meaning) (let ((name (with-names x))) (if (and (not (assq name names)) (eq? meaning (full name))) (cons (cons name x) names) names))))
+          (else names)))
+  (lambda (operands)
+    (add-passed operands (append always (map entry (map car (filter another? others))) taken))))
 
 ;; Under their full names, as expansions can mention those.
 (define (make-macros-known! unit)
   (for-each (lambda (m)
-              (let ((procedure #f))      ; made when it is first needed
+              (let ((procedure #f) (names-in #f))      ; made when they are first needed
                 (table-set! macro-table (car m)
                   (lambda form
                     (when (not procedure)
-                      (set! procedure (eval-core (link-helpers (cadr m))))
-                      (for-each (lambda (n) (table-set! private-names n (car m))) (cddr m)))
-                    (let ((names (theirs unit m)))
+                      (set! names-in (names-in-expansions unit m))
+                      (set! procedure (eval-core (link-helpers (cadr m)))))
+                    (let ((names (names-in form)))
                       (if (null? names) (apply procedure form) (expand-with names procedure form)))))))
             (unit-macros unit))
   (for-each (lambda (h) (table-set! macro-helpers (car h) (lambda () (cdr h)))) (unit-helpers unit)))
-
-;; name -> macro of another module, one that has been used here and whose expansions
-;; contain the name, which its module does not export. Not a mistake if it is, say, a local
-;; variable; but then it does not appear in the core forms as a global one.
-(define private-names (make-table))
-(define (check-private-name name where)
-  (let ((macro (table-ref private-names name #f)))
-    (if (and macro (not (symbol-bound? name)))           ; as a variable of the library
-        (error (string-append where ": the expansion of the macro " (symbol->string macro) " mentions "
-                              (symbol->string name) ", which its module does not export: export it, or write ,(own-name "
-                              (symbol->string name) ") in the macro")))))
 
 ;; These units and all those they use, each once, in the order in which they run.
 (define (all-units units)
@@ -217,7 +225,7 @@
   (remember-library-names!)
   (let ((items (expand-program-file path)))
     (define-here! (defined-names items))
-    (let ((resolved (exact-items (resolve-names items imports (defined-names items) path))))
+    (let ((resolved (exact-items (resolve-names items imports path))))
       (check-uses items)
       resolved)))
 
@@ -246,23 +254,21 @@
 
 ;; `imports' says what each name means at top level. Our own definitions win.
 (define (define-here! names)
+  (if (and interactive? (not this-unit))
+      (for-each (lambda (n) (if (and (symbol-bound? n) (not (own? n)) (eq? (global-of n) n)) (library-variable n))) names))
   (if (not this-unit) (for-each (lambda (n) (table-set! own-globals n #t)) names))
-  (for-each (lambda (n) (if (eq? (global-of n) n) (table-delete! imports n) (table-set! imports n (global-of n)))) names))
+  (for-each (lambda (n) (if (eq? (global-of n) n) (table-delete! imports n) (table-set! imports n (global-of n)))) names)
+  ;; The library's will be lib:error, see compile-file.
+  (if (not (or this-unit interactive? (pair? names-taken)))
+      (table-for-each (lambda (full name) (if (and (memq name names) (not (string-prefix? "%" (symbol->string name)))) (table-set! imports full full)))
+                      library-variables)))
 (define (meaning name) (table-ref imports name name))
 (define (short-name name)                ; as it was written, of a variable defined here
   (let ((s (symbol->string (%without-prefix name))) (prefix (if this-unit (string-append (symbol->string this-unit) "#") "")))
     (string->symbol (if (string-prefix? prefix s) (substring s (string-length prefix) (string-length s)) s))))
 
-(define (resolve-names items names defined where)      ; where: for error messages
+(define (resolve-names items names where)      ; where: for error messages
   (let ((items (replace-globals items names)) (units (used-units)))
-    (if (> (table-count private-names) 0)
-        (let ((ours (make-table)))
-          (define (walk x)
-            (when (pair? x)
-              (if (and (memq (car x) '(global set-global!)) (not (table-ref ours (cadr x) #f))) (check-private-name (cadr x) where))
-              (for-each-core walk x)))
-          (for-each (lambda (n) (table-set! ours n #t)) defined)
-          (for-each (lambda (i) (walk (if (eq? (car i) 'define) (caddr i) i))) items)))
     (for-each
      (lambda (n)
        (let ((unit (find (lambda (u) (any (lambda (i) (and (eq? (car i) 'define) (eq? (cadr i) n))) (unit-items u))) units)))
@@ -297,20 +303,26 @@
                        (delete-duplicates exported-names))))
     (define (full entries)
       (map (lambda (e) (cons (full-name (car e)) (car (replace-globals (list (cdr e)) names)))) entries))
-    (define (private macro)              ; names of ours in its templates
-      (let ((private (filter (lambda (n) (not (memq n exported-names))) ours)))
+    ;; Names of ours in its templates. If it compares an exported one with something, it probably looks for
+    ;; that name in its operands: then it is (name), or left out if it is in a template as well.
+    (define (mentioned macro)
+      (let ((names (append ours (map car exports))) (found '()) (compared '()))
         (define (in-datum x)
-          (cond ((pair? x) (append (in-datum (car x)) (in-datum (cdr x)))) ((memq x private) (list x)) (else '())))
-        (define (in-core x)
-          (let ((found '()))
-            (define (walk x)
-              (if (and (pair? x) (eq? (car x) 'quote)) (set! found (append found (in-datum (cadr x)))) (for-each-core walk x)))
-            (walk x)
-            found))
-        (delete-duplicates (append-map in-core (cons (cdr macro) (map cdr (helpers-of (list (cdr macro)) path)))))))
+          (cond ((pair? x) (append (in-datum (car x)) (in-datum (cdr x)))) ((memq x names) (list x)) (else '())))
+        (define (constant? x) (and (pair? x) (eq? (car x) 'quote)))
+        (define (walk x)
+          (cond ((constant? x) (set! found (append (in-datum (cadr x)) found)))
+                ((and (pair? x) (memq (car x) '(prim call))
+                      (member (cadr x) '(eq? (global eqv?) (global equal?) (global library:equal?) (global memq) (global member) (global assq) (global assoc))))
+                 (for-each (lambda (o) (if (constant? o) (set! compared (append (in-datum (cadr o)) compared)) (walk o))) (cddr x)))
+                (else (for-each-core walk x))))
+        (define (keyword? n) (and (memq n compared) (memq n exported-names)))
+        (for-each walk (cons (cdr macro) (map cdr (helpers-of (list (cdr macro)) path))))
+        (append (filter (lambda (n) (not (keyword? n))) (delete-duplicates found))
+                (map list (filter (lambda (n) (and (keyword? n) (not (memq n found)))) (delete-duplicates compared))))))
     (make-unit this-unit path exports
-               (map (lambda (full macro) (cons (car full) (cons (cdr full) (private macro)))) (full macros) macros)
-               (full helpers) primitives (exact-items (resolve-names items names defined path)) (reverse host-links)
+               (map (lambda (full macro) (cons (car full) (cons (cdr full) (mentioned macro)))) (full macros) macros)
+               (full helpers) primitives (exact-items (resolve-names items names path)) (reverse host-links)
                (map cdr (reverse units-used)) (exact-program?) #f)))
 
 (define (unique-names l)                 ; the first of each name; in reverse

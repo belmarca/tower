@@ -1,0 +1,18 @@
+Type ,help for help.
+> > > #(#(util-area #(util-area 1)) #(util-assist 1) "assertion failed: #f")
+> > #(#(util-area #(util-area #(my-assist 2))) #(util-assist #(my-assist 2)) "assertion failed: #f")
+> > > 3
+> 5
+> > 6
+> > #(my-error (1))
+> #(#(util-area #(util-area 2)) #(util-assist 2) "assertion failed: #f")
+> > > error: assertion failed: x
+  0 in h (typed:15): x = #f
+1> (if #f (if #f #f) ((%library error) "assertion failed:" '#f))
+1> compiled 8 procedures
+1> error: assertion failed: x
+2> 2> (2 1)
+2> 2> (1 2)
+2> 2> 2> compiled 11 procedures
+2> #(#(my-when 1) #(my-when 2))
+2> 1> > 

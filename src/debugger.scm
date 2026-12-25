@@ -51,7 +51,7 @@
     (define (set-all! l f m s) (set! source-lines l) (set! source-file f) (set! mark-line m) (set! current-line #f) (set-state! s))
     (define (restore!) (set-all! lines file before scope))
     (set-all! (written-lines source) (written-file source) mark (written-scope source))
-    (let ((core (try (lambda () (car (resolve-names (list (expand-named (written-name source) (written-x source) '())) imports '() file)))
+    (let ((core (try (lambda () (car (resolve-names (list (expand-named (written-name source) (written-x source) '())) imports file)))
                      (lambda (c) (restore!) (raise c)))))
       (restore!)
       core)))

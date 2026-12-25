@@ -308,7 +308,7 @@
                (body (expanding (lambda () (expand-ours x (map (lambda (v var) (cons (car v) var)) distinct vars))))))
           (load-host-code!)
           (eval-core (exact-form-here (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) (without-marks body)) #f))))))
-(define (expand-ours x env) (car (resolve-names (list (expand x env)) imports '() source-file)))
+(define (expand-ours x env) (car (resolve-names (list (expand x env)) imports source-file)))
 (define (remove-shadowed l)
   (cond ((null? l) '()) (else (cons (car l) (remove-shadowed (filter (lambda (v) (not (eq? (car v) (caar l)))) (cdr l)))))))
 
@@ -318,7 +318,7 @@
   (let ((names (defined-names l)))
     (define-here! names)
     (fold-left (lambda (value item) (evaluate-item item)) (void)
-               (expanding (lambda () (resolve-names l imports names source-file))))))
+               (expanding (lambda () (resolve-names l imports source-file))))))
 
 ;; Those that (use "file") has found since the last time.
 (define (load-modules!)

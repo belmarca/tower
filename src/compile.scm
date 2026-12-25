@@ -141,13 +141,15 @@
 ;; What the library defines, in order. The back end gives names to these first, so a procedure has the
 ;; same one in a module as in the library: a module can jump to it.
 (define library-procedures '())
-(define (expand-core-library)
-  (let ((items (append (expand-file (string-append library-directory "all.scm") #t)
-                       (if steps? (expand-file (string-append library-directory "explore.scm") #t) '())
-                       (expand-file (string-append library-directory "eval.scm") #t)
-                       (expand-file (string-append library-directory "low.scm") #t)
-                       (expand-file (string-append library-directory "wrappers.scm") #t)
-                       (fixed-wrappers))))
+(define (expand-core-library)            ; in the REPL again and again, whatever has been typed
+  (define (expand-part name) (expand-file (string-append library-directory name) #t))
+  (let ((items (as-library (lambda ()
+                 (append (expand-part "all.scm")
+                         (if steps? (expand-part "explore.scm") '())
+                         (expand-part "eval.scm")
+                         (expand-part "low.scm")
+                         (expand-part "wrappers.scm")
+                         (fixed-wrappers))))))
     (set! library-procedures (defined-names items))
     (set! library-values (make-table))   ; for check-uses, below
     (note-values! library-values items)
@@ -210,7 +212,7 @@
       (define (wrong! . l)
         (set! warned (cons (if (table-has? own written) (full-name name) name) warned))
         (apply warn-at use l))
-      (cond ((warned? name))
+      (cond ((or (warned? name) (table-ref library-variables written #f)))
             ((eq? nargs 'set!)
              (if (and (not (table-has? own written)) (not (string-prefix? "%" text)) (lambda-form? (table-ref library-values name #f)))
                  (wrong! "set! of " text ", a procedure of the library, which may go on calling its own")))
@@ -249,9 +251,16 @@
          (program (if hidden (rename-globals program (defined-names hidden) "program:") program))
          (shared (shared-names (defined-names library) program))
          (library (rename-globals library shared "lib:"))
-         (modules (rename-globals (append-map unit-items (used-units)) shared "lib:")))
+         (modules (rename-globals (append-map unit-items (used-units)) shared "lib:"))
+         (program (library-resolved program shared)))
     (compile-items library (then-exit (append modules program))
                    (append public (if export? (append (defined-names modules) (defined-names library)) '())))))
+;; The library's variables in expansions of its macros, if the program has others of the same names.
+(define (library-resolved program shared)
+  (let ((new (make-table)))
+    (table-for-each (lambda (full name) (if (eq? (table-ref imports full #f) full) (table-set! new full (if (memq name shared) (symbol-append 'lib: name) name))))
+                    library-variables)
+    (replace-globals program new)))
 (define (then-exit program) (append program (list '(call (global exit) '0))))
 
 ;; The library alone, for executables made of modules that are linked to it.

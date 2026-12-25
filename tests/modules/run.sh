@@ -21,12 +21,12 @@ check() {   # name; compares $tmp/out with the expected output
 }
 [ "$1" = --accept ] && accept=1
 
-for d in all trace host exact borrowed names repl; do cp -r "$here/$d" "$tmp/$d"; done
+for d in all trace host exact borrowed names mentions repl; do cp -r "$here/$d" "$tmp/$d"; done
 rm -rf "$tmp"/*/.tower
 
 # ---- The same in the three modes
 
-for d in all trace host exact borrowed names; do
+for d in all trace host exact borrowed names mentions; do
     cd "$tmp/$d"
     "$tower" main.scm -o whole >"$tmp/out" 2>&1 && ./whole one "two words" >"$tmp/out" 2>&1; echo "status $?" >>"$tmp/out"
     check $d
@@ -54,6 +54,8 @@ cd "$tmp/borrowed" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/o
 check exact-repl
 cd "$tmp/names" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/out"
 check names-repl
+cd "$tmp/mentions" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/out"
+check mentions-repl
 
 # ---- The same bytes in another directory, in another order, with other things there
 
@@ -147,11 +149,6 @@ M
     mistake '(use "m.scm") (set! level 1)' <<'M'
 (export level) (define level 0)
 M
-    mistake '(use "m.scm") (define (f x) (with-side x))' <<'M'
-(export with-side) (define (side x) x)
-(define (expansion x) `(list (side ,x)))
-(define-macro (with-side x) (expansion x))
-M
     mistake '(use "m.scm") (twice 1)' <<'M'
 (use "other.scm") (export twice)
 (define-macro (twice x) (list 'list (f) x))
@@ -224,6 +221,11 @@ echo "modules: several compilers at the same time ok"
 # These steps still find known defects: headers and relative -I, and two compilers with different options
 "$here/projects.py" --tree "$root" --build "$tmp/projects" --quick --no-reduce --jobs 2 --only 0,10 \
     --without header,relative,two,interrupt || fail "random programs of several modules"
+
+# ---- Random programs in which names clash, in the three modes. The first is one where a definition follows the
+# use of a module's macro that mentions the name.
+
+"$here/names.py" --tree "$root" --build "$tmp/names.py" --no-reduce --jobs 2 --only 24,28,42 || fail "random programs in which names clash"
 
 [ $failed = 0 ] && echo "modules: all tests passed"
 exit $failed
