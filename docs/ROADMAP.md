@@ -129,13 +129,26 @@ Fast builds still count, as far as the development loop needs them. The expander
 - [~] ecraven's programs: which build and are right, then where we are behind (branch `seed`)
 - [~] **No useless checks** (branch `facts`): in a loop over a vector, we test in every turn that it is a vector, three times that the index is a fixnum, and the
       index again after `(< i (vector-length v))`. One pass that carries facts along each path. Absorbs `counters`
+- [~] Library procedures that take any number of operands build a list of them, also for two: `(min a b)` takes some 50 instructions. One general mechanism
+      for the usual numbers of operands (branch `variadic`, measured first)
+- [x] Chez Scheme 10.4.1 and Bigloo 4.7b, built in a scratch folder with the owner's consent, to compare on this machine
 - [~] A study (branch `faster`): what Stalin, Chez, Gambit and Bigloo do that we do not; basic block versioning; what the smallest useful JIT would be here
 - [ ] **Open, to be decided by the owner; nothing is built before:** remove type checks ahead of time by abstract evaluation (as basic block
       versioning does), at run time from profiles (a JIT), or ahead of time with the profile of an earlier run? `facts` counts how many of
       the checks executed each could remove, `faster` compares the rest. `facts` itself only drops what is proved inside a procedure, which all three need
+      **First count, bench/ (core language, 16 programs, tests in our C before gcc removes any, mean):** 35% repeat something known in the same procedure (13% surely,
+      the rest is the same value under another name); 25% are overflow and index tests, questions of values and not of types; 16% follow from types through the
+      whole program (ahead of time); 5% only from the types of the input (run time); 4% between these two; 0.4% see several types; 16% are polls and space. So
+      here 60% need neither, types across calls add 16 to 19%, run time alone 5 to 8%. ecraven's programs are being counted: they decide more than these
+- [ ] **What is next to the compiler but decides speed too** (asked for by the owner, 24 December, 23:58). To measure first, on ecraven's programs and
+      bench/: the collector (branch `generations`: decide again with programs that allocate much; size of the young part against the caches; huge pages);
+      layout of objects and frames; the R7RS library (strings, output, `equal?`, `assoc`, hash tables, bignums); placement and alignment of code (moves small programs by up to
+      20%); gcc's profile feedback and options for each part; time to start; memory bandwidth with several processors
+- [ ] The REPL has no line editing of its own (`rlwrap` does it): history, completion of names, brackets
 - [~] SRFIs 1, 8, 69, 133, 132, 152, 26, 151, 28 and 2, in this order, at no cost for programs that do not import them; what a program does not use of
       any library is dropped (branch `srfi`)
-- [~] Hash tables: string-hash gave many short names the same hash (branch `hash`); keys of any kind, circular ones too, for R7RS (branch `srfi`, after
+- [x] string-hash gave many short names the same hash: 32000 symbols of one character took 3.6 s, now 0.02
+- [~] Hash tables: keys of any kind, circular ones too, for R7RS (branch `srfi`, after
       reading Gambit's: bounded work for `equal?`, keys by address, weak tables)
 
 ## 7. What a newcomer missed

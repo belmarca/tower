@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Build and run ecraven's r7rs-benchmarks (https://github.com/ecraven/r7rs-benchmarks), of which nothing is kept here.
+
+    tools/r7rs-benchmarks DIRECTORY [name ...]
+        --share S       of the iterations that their inputs ask for (0.02; at least one)
+        --full          all iterations, for times
+        --system S,S    tower, tower-whole (tower --whole), gambit (gsc -exe, with their prelude: block, safe),
+                        count (tower with tools/count-blocks: instructions in millions, of the program with the
+                        library and of the runtime in C),
+                        chez ($CHEZ, with (scheme base) and so on in $CHEZ_LIBDIRS; --optimize-level 2 as in
+                        their table, but compiled before it runs), bigloo ($BIGLOO, their options)
+        --runs N        the least time of so many runs, by turns with the other systems
+        --opt -O2       for the C compiler
+        --keep DIR      sources and executables, else in build/r7rs-benchmarks and removed afterwards
+
+Each benchmark is one line: is it built, is its result right (they check that themselves), and if not, the first
+message; the CPU time of the build and of the run, the time that the benchmark itself shows (elapsed, without the start: this
+is what their table has), the most memory that the run had, and the size of the executable.
+TOWER_MEMORY=n limits the heap to n MB, also that of Gambit.
+Times mean something only with --full and when nothing else runs; the CPU time of a build only without ccache.
+"""
+import argparse, os, re, resource, shutil, signal, subprocess, sys, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CHEZ = os.environ.get('CHEZ', 'chez')
+CHEZ_LIBRARIES = ['--libdirs', os.environ['CHEZ_LIBDIRS']] if 'CHEZ_LIBDIRS' in os.environ else []
+FAILED = re.compile(r'.*(?:rror|\*\*\*|arning: unbound|overflow|xception).*')
+
+
+def limited(megabytes, seconds):
+    def f():
+        os.setsid()
+        resource.setrlimit(resource.RLIMIT_CPU, (seconds, seconds + 5))
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    return f
+
+
+def run(command, cwd, input=None, seconds=300, env=None, output=1 << 20):
+    """(status, what it printed, CPU seconds, peak memory in MB); of the command and what it waits for.
+    Linux counts the memory of the one who starts a program as its own; that of `time' is small."""
+    path = cwd + '/printed'
+    if os.path.exists('/usr/bin/time'):
+        command = ['/usr/bin/time', '-q', '-f', '%M', '-o', cwd + '/peak'] + command
+    with open(path, 'wb') as out:
+        p = subprocess.Popen(command, cwd=cwd, stdin=open(input) if input else subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                             env={**os.environ, **(env or {})}, preexec_fn=limited(0, seconds))
+        end = time.time() + 4 * seconds         # it may also wait for ever
+        while True:
+            pid, status, usage = os.wait4(p.pid, os.WNOHANG)
+            if pid:
+                break
+            if time.time() > end or os.path.getsize(path) > output:
+                os.killpg(p.pid, signal.SIGKILL)
+            time.sleep(.05)
+        p.returncode = 0
+    with open(path, 'rb') as f:
+        text = f.read(output).decode('utf-8', 'replace')
+    peak = usage.ru_maxrss
+    if os.path.exists(cwd + '/peak'):
+        with open(cwd + '/peak') as f:
+            peak = int(f.read().split()[-1])
+    status = os.waitstatus_to_exitcode(status)
+    return 128 - status if status < 0 else status, text, usage.ru_utime + usage.ru_stime, peak / 1024
+
+
+THEIR_PRELUDE = {'chez': 'Chez', 'bigloo': 'Bigloo'}
+
+
+def source_for(system, directory, name):
+    read = lambda file: open(f'{directory}/src/{file}.scm', encoding='utf-8').read() if os.path.exists(f'{directory}/src/{file}.scm') else ''
+    if system == 'gambit':                      # as their script does it
+        program = re.sub(r'^\(import \(scheme.*\)$', '', read(name), flags=re.M)
+        return read('GambitC-prelude') + program + read('GambitC-postlude') + read('common') + read('common-postlude')
+    if system in THEIR_PRELUDE:
+        their = THEIR_PRELUDE[system]
+        return '\n'.join([read(their + '-prelude'), read(name), read('common'), read(their + '-postlude'), read('common-postlude')])
+    return read(name) + '\n(define (this-scheme-implementation-name) "tower")\n' + read('common') + read('common-postlude')
+
+
+def build(system, name, o):
+    """What it is built from and how it went; `count' makes an executable that counts its instructions."""
+    dir = f'{o.keep}/{system}-{name}'
+    shutil.rmtree(dir, ignore_errors=True)
+    os.makedirs(dir + '/outputs')               # they write there
+    os.symlink(o.directory + '/inputs', dir + '/inputs')
+    with open(f'{dir}/{name}.scm', 'w', encoding='utf-8') as f:
+        f.write(source_for(system, o.directory, name))
+    with open(f'{o.directory}/inputs/{name}.input', encoding='utf-8') as f:
+        input = f.read()
+    iterations = re.search(r'^\s*(?:;.*\n\s*)*(\d+)', input)
+    count = int(iterations[1]) if o.full else max(1, round(int(iterations[1]) * o.share))
+    with open(dir + '/input', 'w', encoding='utf-8') as f:
+        f.write(input[:iterations.start(1)] + str(count) + input[iterations.end(1):])
+    if system == 'gambit':
+        command = ['gsc', '-exe', '-o', name, name + '.scm']
+    elif system == 'count':
+        command = [ROOT + '/tools/count-blocks', '-o', name, name + '.scm']
+    elif system == 'chez':                      # what --program does, in two steps
+        with open(dir + '/build.ss', 'w') as f:
+            f.write(f'(optimize-level 2) (compile-imported-libraries #t) (compile-program "{name}.scm" "{name}.so")')
+        command = [CHEZ, *CHEZ_LIBRARIES, '--script', 'build.ss']
+    elif system == 'bigloo':
+        command = [os.environ.get('BIGLOO', 'bigloo'), name + '.scm', '-O6', '-call/cc', '-copt', '-O3', '-o', name]
+    else:
+        command = [ROOT + '/bin/tower'] + ['--whole'] * (system == 'tower-whole') + [name + '.scm', '-o', name]
+    status, text, seconds, _ = run(command, dir, seconds=900, env={'OPT': o.opt})
+    row = {'system': system, 'name': name, 'iterations': count, 'build': seconds, 'result': 'right', 'message': '', 'dir': dir}
+    made = f'{dir}/{name}.so' if system == 'chez' else f'{dir}/{name}'
+    if status != 0 or not os.path.exists(made):
+        row['result'], row['message'] = 'NOT BUILT', first_message(text)
+    else:
+        row['size'] = os.path.getsize(made) / 1e6
+        row['message'] = next((l for l in text.split('\n') if 'warning: ' in l), '')
+    return row
+
+
+def first_message(text):
+    found = FAILED.search(text)
+    return (found[0] if found else text.strip().split('\n')[-1]).strip()
+
+
+def run_once(row, o):
+    """Run what was built; the least CPU time of all calls stays in the row."""
+    if row['result'] != 'right':
+        return
+    env = {'GAMBOPT': f'max-heap={os.environ["TOWER_MEMORY"]}M'} if 'TOWER_MEMORY' in os.environ else {}
+    if row['system'] == 'count':                # threads that look for work execute instructions, too
+        env['TOWER_CORES'] = '1'
+    command = [CHEZ, *CHEZ_LIBRARIES, '--program', row['name'] + '.so'] if row['system'] == 'chez' else ['./' + row['name']]
+    status, text, seconds, row['memory'] = run(command, row['dir'], row['dir'] + '/input', seconds=o.seconds, env=env)
+    if status in (128 + signal.SIGXCPU, 128 + signal.SIGKILL):
+        row['result'] = f'more than {o.seconds} s'
+    elif 'ERROR: returned incorrect result' in text:
+        row['result'] = 'WRONG'
+    elif status != 0 or 'Elapsed time' not in text:
+        row['result'] = f'FAILED ({status})'
+    if row['result'] != 'right':
+        row['message'] = first_message(text)
+    counted = re.search(r'^program (\d+), runtime (\d+)$', text, re.M)
+    if counted:                                 # its time means nothing
+        row['program'], row['runtime'] = int(counted[1]) / 1e6, int(counted[2]) / 1e6
+    else:
+        row['run'] = min(seconds, row.get('run', seconds))
+        shown = re.search(r'^Elapsed time: ([\d.e+-]+) seconds', text, re.M)
+        if shown:
+            row['shown'] = min(float(shown[1]), row.get('shown', 1e9))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('directory')
+    p.add_argument('names', nargs='*')
+    p.add_argument('--share', type=float, default=.02)
+    p.add_argument('--full', action='store_true')
+    p.add_argument('--system', default='tower')
+    p.add_argument('--opt', default='-O2')
+    p.add_argument('--seconds', type=int, default=120, help='of CPU, for a run')
+    p.add_argument('--runs', type=int, default=1)
+    p.add_argument('--keep')
+    o = p.parse_args()
+    o.directory = os.path.abspath(o.directory)
+    o.kept, o.keep = bool(o.keep), os.path.abspath(o.keep or ROOT + '/build/r7rs-benchmarks')
+    names = o.names or sorted(f[:-6] for f in os.listdir(o.directory + '/inputs') if f.endswith('.input'))
+    print(f'{"":12}{"":12}{"times":>8}{"build s":>9}{"run s":>8}{"shown":>8}{"MB":>7}{"exe MB":>8}{"M instr.":>10}{"in C":>8}  result')
+    counts = {}
+    for name in names:
+        rows = [build(system, name, o) for system in o.system.split(',')]
+        for i in range(o.runs):                 # by turns, so that all see the same machine
+            for row in rows:
+                if i == 0 or row['system'] != 'count':
+                    run_once(row, o)
+        for r in rows:
+            kind = r['result'].split(' (')[0]
+            counts[kind] = counts.get(kind, 0) + 1
+            show = lambda key, width, digits: f'{r[key]:{width}.{digits}f}' if key in r else ' ' * width
+            print(f'{name:12}{r["system"]:12}{r["iterations"]:8}{show("build", 9, 1)}{show("run", 8, 2)}{show("shown", 8, 2)}{show("memory", 7, 1)}{show("size", 8, 2)}'
+                  f'{show("program", 10, 0)}{show("runtime", 8, 0)}  {r["result"]}{": " if r["message"] else ""}{r["message"][:200]}', flush=True)
+            if not o.kept:
+                shutil.rmtree(r['dir'], ignore_errors=True)
+    print(', '.join(f'{n} {k}' for k, n in counts.items()))
+    sys.exit(0 if set(counts) <= {'right'} else 1)
+
+
+if __name__ == '__main__':
+    main()

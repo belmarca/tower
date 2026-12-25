@@ -22,7 +22,7 @@ Type ,help for help.
 > > > (#<table 1 entry> #<output-port stdout> #<input-port stdin> #<output-port string> #<mutex, free> #<channel with 0 items> #<waiting-room>)
 > record hash-table
   entries = #(a 1 #f #f #f #f #f #f)
-  index = #(-1 -1 -1 -1 -1 -1 0 -1)
+  index = #(-1 -1 -1 -1 -1 0 -1 -1)
   used = 2
   count = 1
 > ("\0..." "a\0b" "abc\0..." "a\0")
