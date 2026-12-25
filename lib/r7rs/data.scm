@@ -102,8 +102,8 @@
 (define (%equal-leaves? a b)
   (cond ((eq? a b) #t)
         ((%only-eq? a) #f)
-        ((%same-contents? a b) #t)
         ((text? a) (and (text? b) (%text=? a b)))
+        ((%same-contents? a b) #t)
         (else (r7:eqv? a b))))
 
 ;; -1 if a and b differ. Otherwise the number of steps left of the n we had: if it is 0, we do not know.

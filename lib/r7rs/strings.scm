@@ -13,6 +13,15 @@
 
 (define-record text chars)
 
+;; The name of a symbol must never change: the symbol would be in the table of symbols under a wrong hash. But to copy it
+;; each time that symbol->string is called would be a waste. So the result is a constant text, with the same characters:
+;; a record of type text with one more field. Who reads need not know; who changes a text asks %check-variable first.
+(define (%constant-text chars) (%record %type:text chars #t))
+(define-layout (text-object value 2) (header word))
+(define-primitive (%constant? (t value)) value (= (unsigned-shift-right (text-object-header t) 16) 3))
+(define (%check-variable t who)         ; t is a text
+  (if (%constant? t) (r7:error (string-append (symbol->string who) ": this string is constant:") t)))
+
 ;;; ---------------------------------------------------------------- Sequences of characters
 
 (define (%chars-length chars) (if (string? chars) (string-length chars) (vector-length chars)))
@@ -36,10 +45,8 @@
              (do ((i start (+ i 1)) (j at (+ j 1))) ((= i end))
                (vector-set! dst j (integer->char (byte-ref chars i)))))))))
 
-(define (%subtext t start end)
-  (let ((r (make-text (make-string (- end start) 0))))
-    (%text-copy! r 0 t start end)
-    r))
+(define (%subtext t start end)          ; the range has been checked
+  (let ((chars (text-chars t))) (make-text (if (string? chars) (substring chars start end) (subvector chars start end)))))
 
 ;; (%with-range who l n (lambda (start end) body ...)): the value of the body with the range given by the
 ;; optional arguments l, for a sequence of n elements.
@@ -79,7 +86,8 @@
 
 (define (r7:string-set! t i c)
   (let ((chars (text-chars t)) (n (char->integer c)))
-    (cond ((vector? chars) (vector-set! chars i c))
+    (cond ((%constant? t) (%check-variable t 'string-set!))
+          ((vector? chars) (vector-set! chars i c))
           ((< n 256) (byte-set! chars i n))
           (else (set-text-chars! t (%widen chars)) (r7:string-set! t i c)))))
 
@@ -91,38 +99,63 @@
 (define (r7:list->string chars)
   (if (list? chars) (%list->text chars) (%trap 'list->string chars #f)))
 
-(define (%list->text chars)
-  (let* ((wide? (any (lambda (c) (>= (char->integer c) 256)) chars))
-         (n (length chars))
-         (t (make-text (if wide? (make-vector n #\nul) (make-string n 0)))))
-    (let loop ((i 0) (l chars))
-      (if (null? l) t (begin (r7:string-set! t i (car l)) (loop (+ i 1) (cdr l)))))))
+(define (%list->text l)                 ; l is a proper list
+  (let measure ((r l) (n 0) (most 0))
+    (cond ((pair? r) (let ((code (char->integer (car r)))) (measure (cdr r) (+ n 1) (if (> code most) code most))))
+          ((>= most 256) (make-text (list->vector l)))
+          (else
+           (let ((s (make-string n 0)))
+             (let fill ((r l) (i 0))
+               (if (and (pair? r) (< i n))
+                   (begin (byte-set! s i (bitwise-and (char->integer (car r)) 255)) (fill (cdr r) (+ i 1)))
+                   (make-text s))))))))
 
 (define (%text->list t start end)
   (let ((chars (text-chars t)))
-    (let loop ((i (- end 1)) (l '()))
-      (if (< i start) l (loop (- i 1) (cons (%chars-ref chars i) l))))))
+    (if (string? chars)
+        (let loop ((i (- end 1)) (l '())) (if (< i start) l (loop (- i 1) (cons (integer->char (byte-ref chars i)) l))))
+        (let loop ((i (- end 1)) (l '())) (if (< i start) l (loop (- i 1) (cons (vector-ref chars i) l)))))))
 
-(define (r7:string->list t . range)
-  (%with-range 'string->list range (%text-length t) (lambda (start end) (%text->list t start end))))
-(define (r7:substring t start end) (r7:string-copy t start end))
-(define (r7:string-copy t . range)
-  (%with-range 'string-copy range (%text-length t) (lambda (start end) (%subtext t start end))))
+(define r7:string->list
+  (case-lambda
+    ((t) (%text->list t 0 (%text-length t)))
+    ((t . range) (%with-range 'string->list range (%text-length t) (lambda (start end) (%text->list t start end))))))
+(define (r7:substring t start end)
+  (if (and (fixnum? start) (fixnum? end) (<= 0 start end (%text-length t))) (%subtext t start end) (%trap 'substring start end)))
+(define r7:string-copy
+  (case-lambda
+    ((t) (%subtext t 0 (%text-length t)))
+    ((t . range) (%with-range 'string-copy range (%text-length t) (lambda (start end) (%subtext t start end))))))
 
 (define (r7:string-copy! to at from . range)
+  (%check-variable (check-arg text? to 'string-copy!) 'string-copy!)
   (%with-range 'string-copy! range (%text-length from)
     (lambda (start end)
       (if (not (and (fixnum? at) (<= 0 at (- (%text-length to) (- end start))))) (%trap 'string-copy! at start))
       (%text-copy! to at from start end))))
 
 (define (r7:string-fill! t c . range)
+  (%check-variable (check-arg text? t 'string-fill!) 'string-fill!)
   (%with-range 'string-fill! range (%text-length t)
     (lambda (start end) (do ((i start (+ i 1))) ((= i end)) (r7:string-set! t i c)))))
 
-(define (r7:string-append . l)
-  (let ((r (make-text (make-string (fold-left (lambda (n t) (+ n (%text-length t))) 0 l) 0))))
-    (fold-left (lambda (at t) (%text-copy! r at t 0 (%text-length t)) (+ at (%text-length t))) 0 l)
-    r))
+(define r7:string-append
+  (case-lambda
+    ((a b)
+     (let ((x (text-chars a)) (y (text-chars b)))
+       (if (and (string? x) (string? y))
+           (let* ((m (string-length x)) (n (string-length y)) (s (make-string (+ m n) 0)))
+             (string-copy! s 0 x 0 m)
+             (string-copy! s m y 0 n)
+             (make-text s))
+           (%append-texts (list a b)))))
+    (l (%append-texts l))))
+(define (%append-texts l)
+  (let ((r (make-text (make-string (let length ((l l) (n 0)) (if (pair? l) (length (cdr l) (+ n (%text-length (car l)))) n)) 0))))
+    (let copy ((l l) (at 0))
+      (if (pair? l)
+          (let ((n (%text-length (car l)))) (%text-copy! r at (car l) 0 n) (copy (cdr l) (+ at n)))
+          r))))
 
 (define (r7:string->vector t . range) (list->vector (apply r7:string->list t range)))
 (define (r7:vector->string v . range)
@@ -131,20 +164,38 @@
 
 ;; f gets the characters at the same position of all strings, up to the end of
 ;; the shortest.
-(define (r7:string-for-each f t . more)
-  (apply for-each f (map r7:string->list (cons t more))))
-(define (r7:string-map f t . more)
-  (%list->text (apply map f (map r7:string->list (cons t more)))))
+(define r7:string-for-each
+  (case-lambda
+    ((f t) (let ((n (%text-length t))) (let loop ((i 0)) (when (< i n) (f (r7:string-ref t i)) (loop (+ i 1))))))
+    ((f t . more) (apply for-each f (map r7:string->list (cons t more))))))
+;; By way of a list: if a continuation of f is called again, the results of before must be unchanged.
+(define r7:string-map
+  (case-lambda
+    ((f t)
+     (let ((n (%text-length t)))
+       (let loop ((i 0) (l '())) (if (< i n) (loop (+ i 1) (cons (f (r7:string-ref t i)) l)) (%list->text (reverse l))))))
+    ((f t . more) (%list->text (apply map f (map r7:string->list (cons t more)))))))
 
 ;;; ---------------------------------------------------------------- Comparison
 
 (define (%text=? a b)
   (let ((x (text-chars a)) (y (text-chars b)))
-    (if (and (string? x) (string? y)) (string=? x y) (eq? 0 (%text-order a b)))))
+    (cond ((%same-contents? x y) #t) ((and (string? x) (string? y)) #f) (else (eq? 0 (%text-order a b))))))
 
 ;; -1, 0 or 1: by code points, a proper prefix first.
+(define-primitive (%bytes-order (a value) (b value)) value
+  (let* ((m (string-object-length a)) (n (string-object-length b)) (end (if (< m n) m n))
+         (p (string-object-bytes a)) (q (string-object-bytes b)))
+    (let loop ((i 0))
+      (if (< i end)
+          (let ((x (load-byte (+ p i))) (y (load-byte (+ q i))))
+            (if (= x y) (loop (+ i 1)) (word->fixnum (if (< x y) -1 1))))
+          (word->fixnum (if (= m n) 0 (if (< m n) -1 1)))))))
 (define (%text-order a b)
-  (let* ((x (text-chars a)) (y (text-chars b)) (nx (%chars-length x)) (ny (%chars-length y)))
+  (let ((x (text-chars a)) (y (text-chars b)))
+    (if (and (string? x) (string? y)) (%bytes-order x y) (%chars-order x y))))
+(define (%chars-order x y)
+  (let ((nx (%chars-length x)) (ny (%chars-length y)))
     (let loop ((i 0))
       (cond ((= i nx) (if (= i ny) 0 -1))
             ((= i ny) 1)
@@ -153,9 +204,10 @@
                (cond ((eq? cx cy) (loop (+ i 1))) ((char<? cx cy) -1) (else 1))))))))
 
 (define-macro (%define-string-comparison op)
-  (let ((name (symbol-append "r7:string" op "?")) (ci (symbol-append "r7:string-ci" op "?")))
+  (let ((name (symbol-append "r7:string" op "?")) (ci (symbol-append "r7:string-ci" op "?"))
+        (two (lambda (a b) (if (eq? op '=) `(%text=? ,a ,b) `(,op (%text-order ,a ,b) 0)))))
     `(begin
-       (define (,name a . l) (%chain (lambda (a b) (,op (%text-order a b) 0)) a l))
+       (define ,name (case-lambda ((a b) ,(two 'a 'b)) ((a . l) (%chain (lambda (a b) ,(two 'a 'b)) a l))))
        (define (,ci a . l) (apply ,name (r7:string-foldcase a) (map r7:string-foldcase l))))))
 (%define-string-comparison =)
 (%define-string-comparison <)
@@ -164,6 +216,15 @@
 (%define-string-comparison >=)
 
 ;;; ---------------------------------------------------------------- Case
+
+;; The text t with `change' added to all bytes from low to high, or #f if not all of it is ASCII.
+(define (%convert-ascii t low high change)
+  (let ((chars (text-chars t)))
+    (if (and (string? chars) (%ascii-bytes? chars 0 (string-length chars)))
+        (let ((r (string-copy chars)))
+          (do ((i 0 (+ i 1))) ((= i (string-length r)) (make-text r))
+            (let ((b (byte-ref r i))) (if (<= low b high) (byte-set! r i (+ b change))))))
+        #f)))
 
 ;; Convert the characters one by one, except those that become several.
 (define (%convert-case t convert expansions)
@@ -175,11 +236,14 @@
                        (if l (string->list (cadr l)) (list (convert c))))))
                (r7:string->list t))))
 
-(define (r7:string-upcase t) (%convert-case t r7:char-upcase (vector->list %upper-expansions)))
-(define (r7:string-foldcase t) (%convert-case t r7:char-foldcase (vector->list %folded-expansions)))
+(define (r7:string-upcase t)
+  (or (%convert-ascii t 97 122 -32) (%convert-case t r7:char-upcase (vector->list %upper-expansions))))
+(define (r7:string-foldcase t)
+  (or (%convert-ascii t 65 90 32) (%convert-case t r7:char-foldcase (vector->list %folded-expansions))))
 
 ;; A capital sigma that ends a word becomes a final sigma; and a capital I with a dot gets two characters.
-(define (r7:string-downcase t)
+(define (r7:string-downcase t) (or (%convert-ascii t 65 90 32) (%downcase t)))
+(define (%downcase t)
   (define (convert l after-letter?)
     (if (null? l)
         '()
@@ -193,8 +257,10 @@
 
 ;;; ---------------------------------------------------------------- Symbols and numbers
 
-(define (r7:symbol->string s) (utf8->text (symbol-name s)))
-(define (r7:string->symbol t) (string->symbol (text->utf8 t)))
+(define (r7:symbol->string s) (%constant-text (%utf8->chars (symbol-name s))))
+(define (r7:string->symbol t)           ; string->symbol copies the name if the symbol is new
+  (let ((chars (text-chars t)))
+    (string->symbol (if (and (string? chars) (%ascii-bytes? chars 0 (string-length chars))) chars (text->utf8 t)))))
 (define r7:symbol=?
   (case-lambda
     ((a b) (check-arg symbol? a 'symbol=?) (check-arg symbol? b 'symbol=?) (eq? a b))

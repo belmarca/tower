@@ -53,4 +53,21 @@
 (check (let ((s (string-copy "abcd"))) (string-fill! s #\λ 1 3) s) => "aλλd")
 (define (written x) (let ((p (open-output-string))) (write x p) (get-output-string p)))
 (check (map written '("" "a\"b\\c" "x\ny\tz" "λ\x7;" "|")) => '("\"\"" "\"a\\\"b\\\\c\"" "\"x\\ny\\tz\"" "\"λ\\a\"" "\"|\""))
+;; The name of a symbol cannot be changed through the string that symbol->string returns.
+(define name (symbol->string 'some-name))
+(define wide-name (symbol->string (string->symbol "\x3BB;x")))
+(for-each
+ (lambda (name)
+   (check-error (string-set! name 0 #\x))
+   (check-error (string-set! name 0 #\x3BB))
+   (check-error (string-fill! name #\x))
+   (check-error (string-copy! name 0 "ab"))
+   (check-error (string-copy! name 0 "\x3BB;")))
+ (list name wide-name))
+(check (list name (symbol->string 'some-name) (eq? 'some-name (string->symbol name))) => '("some-name" "some-name" #t))
+(check (guard (e (#t (error-object-message e))) (string-set! name 0 #\x)) => "string-set!: this string is constant:")
+(check (let ((copy (string-copy name))) (string-set! copy 0 #\S) (list copy name)) => '("Some-name" "some-name"))
+(check (let ((s (string-append name))) (string-fill! s #\x) (list s name)) => '("xxxxxxxxx" "some-name"))
+(check (let ((s (string #\a #\b))) (let ((y (string->symbol s))) (string-set! s 0 #\x) (list y (symbol->string y)))) => '(ab "ab"))
+
 (finish)

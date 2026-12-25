@@ -114,7 +114,8 @@ small, saves only 2 KB.
 below 256, otherwise a vector of characters. So `string-ref` and `string-set!` take
 constant time, and ordinary text is compact. `string-set!` converts to the second kind
 when it must. Input, output, symbols and file names are UTF-8. **Bytevectors** are the
-core's strings.
+core's strings. The string that `symbol->string` returns shares the characters with the symbol, so it costs no copy; to change
+it is an error that is reported (`string-set!: this string is constant:`). Literals can be changed, although programs must not.
 
 **Control.** `call/cc` is the core's (constant time) plus the list of active
 `dynamic-wind`s, part of the dynamic state with handlers and parameters. Escaping
