@@ -117,7 +117,9 @@ Decided by the owner: R7RS-small conformance comes first, and the core language 
 - [~] ecraven's r7rs-benchmarks: right results first, times when the machine is quiet
 - [~] An expander with sets of scopes (Flatt 2016): syntax objects with source lines, `syntax-case`, phases, a macro stepper. If
       possible one expander for both languages (branch `expander`, design first)
-- [~] Classes, generic functions and a meta-object protocol, at no cost for programs that do not use it (branch `objects`, design first)
+- [~] Classes, generic functions and a meta-object protocol: designed and measured with prototypes (docs/OBJECTS.md on branch `objects`), waits for the
+      work on performance. Single inheritance, multiple dispatch with a cache, a protocol for choosing and combining methods; a generic call takes 98
+      instructions where a `cond` by hand takes 57
 - [ ] Which language does a file without `import` have, and the REPL? Now: the core language. See question 17
 
 ## The main goal since 24 December, 23:40: run-time performance
@@ -131,7 +133,10 @@ Fast builds still count, as far as the development loop needs them. The expander
 - [ ] **Open, to be decided by the owner; nothing is built before:** remove type checks ahead of time by abstract evaluation (as basic block
       versioning does), at run time from profiles (a JIT), or ahead of time with the profile of an earlier run? `facts` counts how many of
       the checks executed each could remove, `faster` compares the rest. `facts` itself only drops what is proved inside a procedure, which all three need
-- [~] A few SRFIs, at no cost for programs that do not import them (branch `srfi`, table first)
+- [~] SRFIs 1, 8, 69, 133, 132, 152, 26, 151, 28 and 2, in this order, at no cost for programs that do not import them; what a program does not use of
+      any library is dropped (branch `srfi`)
+- [~] Hash tables: string-hash gave many short names the same hash (branch `hash`); keys of any kind, circular ones too, for R7RS (branch `srfi`, after
+      reading Gambit's: bounded work for `equal?`, keys by address, weak tables)
 
 ## 7. What a newcomer missed
 
