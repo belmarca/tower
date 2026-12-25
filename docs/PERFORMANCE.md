@@ -301,10 +301,10 @@ Instructions for one of each kind (`bench/control`, whose README says what each 
 | generator-8 | 4707 | 4039 | 10547 | 5146 |
 | threads-4-turns-10 | 11112 | 12706 | 24847 | 12708 |
 | choices | 5643 | 7619 | 12581 | 6100 |
-| guard | 223 | 583 | 514 | 153 |
-| guard-raise | 502 | 1310 | 656 | 332 |
-| guard-raise-else | 485 | 1307 | 674 | |
-| guard-raise-again | 959 | 3742 | 1140 | |
+| guard | 214 | 583 | 514 | 153 |
+| guard-raise | 493 | 1310 | 656 | 332 |
+| guard-raise-else | 476 | 1307 | 674 | |
+| guard-raise-again | 941 | 3742 | 1140 | |
 | handler-exit | 388 | 1122 | 904 | 297 |
 | handler-no-exit | 228 | 560 | 704 | 187 |
 | raise-continuable | 156 | 729 | 724 | |
