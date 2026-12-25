@@ -422,17 +422,22 @@
 
 ;; Does e call its variable p, or give it to a global procedure that will?
 (define (applies? e p)
+  (define seen '())                      ; ((variable . depth) ...): it was looked for from there on, in vain so far
   (define (through? e p depth)
-    (core-any? (lambda (x)
-                 (and (pair? x) (eq? (car x) 'call)
-                      (or (eq? (cadr x) p)
-                          (and (memq p (cddr x)) (< depth 3) (pair? (cadr x)) (eq? (car (cadr x)) 'global)
-                               (let ((g (global-info (cadr (cadr x)))))
-                                 (and (known-global? g)
-                                      (= (length (cddr x)) (length (caddr (global-value g))))
-                                      (any (lambda (b) (and (eq? (cdr b) p) (through? (global-value g) (car b) (+ depth 1))))
-                                           (map cons (caddr (global-value g)) (cddr x)))))))))
-               e))
+    (let ((before (assq p seen)))
+      (and (not (and before (<= (cdr before) depth)))
+           (begin
+             (set! seen (cons (cons p depth) seen))
+             (core-any? (lambda (x)
+                          (and (pair? x) (eq? (car x) 'call)
+                               (or (eq? (cadr x) p)
+                                   (and (memq p (cddr x)) (< depth 3) (pair? (cadr x)) (eq? (car (cadr x)) 'global)
+                                        (let ((g (global-info (cadr (cadr x)))))
+                                          (and (known-global? g)
+                                               (= (length (cddr x)) (length (caddr (global-value g))))
+                                               (any (lambda (b) (and (eq? (cdr b) p) (through? (global-value g) (car b) (+ depth 1))))
+                                                    (map cons (caddr (global-value g)) (cddr x)))))))))
+                        e)))))
   (through? e p 0))
 
 ;; A copy, with exact counts for the variables inside.
