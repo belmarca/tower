@@ -41,16 +41,17 @@
 
 ;; Unlocks also when the thunk is left by an exception or a continuation, and locks again
 ;; when a continuation enters it again. An interruption may raise an exception anywhere in
-;; here: so we lock and unlock inside of dynamic-wind, and `after' looks at what is left to do.
+;; here: so we lock and unlock inside of what is a call to dynamic-wind (see control.scm), and
+;; `after' looks at what is left to do. The first time, `before' has nothing to do.
 (define (%call-with-mutex m thunk)
-  (let ((entered #f))
-    (r7:dynamic-wind
-      (lambda () (if entered (%keep! m)))
-      (lambda ()
-        (mutex-lock! m)
-        (set! entered #t)
-        (let ((result (thunk))) (mutex-unlock! m) result))
-      (lambda () (%release! m)))))
+  (let ((%entered #f) (%outside (%dynamic)))
+    (%set-dynamic! (%inside (cons (vector (lambda () (if %entered (%keep! m))) (lambda () (%release! m)) %outside) (%winds))))
+    (mutex-lock! m)
+    (set! %entered #t)
+    (let ((result (thunk)))
+      (mutex-unlock! m)
+      (%set-dynamic! %outside)
+      result)))
 
 ;; The mutex is not ours while we wait. Whoever makes us leave from here, by an exception
 ;; or a continuation, will find it locked, as those inside of `with-mutex' expect.

@@ -23,8 +23,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] All schedules of small programs, checked one by one: `tower explore`, `make check-schedules` (docs/REPLAY.md)
 - [ ] The same for the queues of the processors, their sleep, and the order of stores in memory
 - [ ] Mutexes that spin a little when their owner is running
-- [~] A second `thread-raise!` that comes before the first one's handler is done can make a thread skip its clean-up (branch `cleanup`).
-      To hold requests back until the handler has been entered is not enough: the clean-up is in the handler
+- [x] A second `thread-raise!` cannot make a thread skip its clean-up: it is kept until that is done; `with-cleanup`
 - [ ] Replay: R7RS programs, executables, results of `define-host` procedures; on several processors (REPLAY.md, section 3)
 - [x] What are the named threads doing? Also shown when there is a deadlock
 - [x] Interrupt a thread, raise an error in it, end it (`thread-interrupt!`, `thread-raise!`); control-C

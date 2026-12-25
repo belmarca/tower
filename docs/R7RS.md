@@ -117,10 +117,16 @@ What is particular to R7RS programs (`lib/r7rs/threads.scm`):
 - If all threads wait for each other, that is an exception of the main thread, at the place
   where it waits: an error object, which `guard` can catch. As long as a thread sleeps
   there is no deadlock, not even if it was made to leave its `sleep`: that time has to pass.
-- An interruption can come between any two steps, so also just before `with-mutex` has
-  noted that it holds the mutex, or in the last steps of `wait-in!`. And a mutex handed
-  to a thread that has been made to leave the queue for it is lost: the next one to lock it
-  waits forever. So `thread-raise!` is for ending threads, not for everyday control.
+- `before` and `after` of `dynamic-wind` run whole, and `after` runs if `before` has, however many exceptions other threads
+  send with `thread-raise!`. One that comes meanwhile is kept, and raised when that is done; of several, the last. So the usual
+  `(dynamic-wind (lambda () (mutex-lock! m)) thunk (lambda () (mutex-unlock! m)))` is safe, but a thread that waits in there
+  cannot be ended by `thread-raise!` before it has the mutex; `with-mutex` is safe, and can be.
+- `with-mutex` unlocks, and `wait-in!` has the mutex again when an exception leaves it, under the same conditions.
+- What is not protected: the handler of `with-exception-handler`, and the clauses of `guard`. The next exception can end them
+  anywhere. So clean up in `dynamic-wind`, and not in a clause that raises again. A mutex locked by
+  `mutex-lock!` alone stays locked, also if the thread had just been given it and did not know yet.
+- A thread that cleans up still does at once what `thread-interrupt!` asks for; only exceptions of that are kept. If its
+  clean-up waits forever, that is a deadlock, as above.
 - `with-mutex` is a `dynamic-wind`: the mutex is unlocked however the body is left, and
   locked again if a continuation enters it again.
 - `exit` ends the program from any thread. It runs what that thread's `dynamic-wind`s
