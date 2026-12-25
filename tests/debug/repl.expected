@@ -23,7 +23,7 @@ Type ,help for help.
   x = 1
   y = "a"
 > (0 1 4 9 16)
-> procedure map (f l . more), from lib/base.scm:N
+> procedure map ((f l) (f l m) (f l . more)), from lib/base.scm:N
 > error: unbound variable: undefined-thing
 1> > error: car: not a pair: ()
 1> > error: stdin:25:1: unexpected )

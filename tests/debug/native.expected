@@ -41,14 +41,15 @@ Type ,help for help.
   1 in left (typed:41): n = 1
   2 in left (typed:41): n = 2
   3 in left (typed:41): n = 3
-1> > > 1
-> > compiled 9 procedures
+1> > note: other compiled procedures may still use the old right; ,compile again to update them
+> 1
+> > compiled 8 procedures
 > traced: (string-join)
 > (string-join ("a" "b") " ")
 = "a b"
 "a b"
 > traced: ()
-> > compiled 10 procedures
+> > compiled 9 procedures
 > error: vector-ref: index out of range: #(1 2) 2
   0 in twice (typed:53)
 1> there is nothing to return to
