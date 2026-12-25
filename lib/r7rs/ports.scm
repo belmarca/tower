@@ -14,11 +14,11 @@
   quick                                 ; core, or #f if the port is closed, or flushed by each operation
   reader)                               ; the state of `read' (read.scm), once it has been used
 
-(define (%make-port core textual?) (make-port core textual? #t (if (%flushed-at-once? core) #f core) #f))
+(define (%new-port core textual?) (make-port core textual? #t (if (%flushed-at-once? core) #f core) #f))
 
-(define %stdin (%make-port stdin #t))
-(define %stdout (%make-port stdout #t))
-(define %stderr (%make-port stderr #t))
+(define %stdin (%new-port stdin #t))
+(define %stdout (%new-port stdout #t))
+(define %stderr (%new-port stderr #t))
 
 (define r7:current-input-port (make-parameter %stdin))
 (define r7:current-output-port (make-parameter %stdout))
@@ -55,8 +55,8 @@
     (if (< fd 0) (%r7-file-error (if (= mode 0) "cannot open file:" "cannot write file:") path fd) fd)))
 
 (define (%open-input-port path textual?)
-  (%make-port (%make-input (text->utf8 path) (%open-file path 0) (make-string 4096 0) 0) textual?))
-(define (%open-output-port path textual?) (%make-port (%open-port (%open-file path 1) (text->utf8 path)) textual?))
+  (%new-port (%make-input (text->utf8 path) (%open-file path 0) (make-string 4096 0) 0) textual?))
+(define (%open-output-port path textual?) (%new-port (%open-port (%open-file path 1) (text->utf8 path)) textual?))
 
 (define (r7:open-input-file path) (%open-input-port path #t))
 (define (r7:open-binary-input-file path) (%open-input-port path #f))
@@ -97,12 +97,12 @@
 
 ;;; ---------------------------------------------------------------- Strings and bytevectors
 
-(define (r7:open-input-string t) (%make-port (open-input-string (text->utf8 t)) #t))
-(define (%open-accumulator textual?) (%make-port (open-output-string) textual?))
+(define (r7:open-input-string t) (%new-port (open-input-string (text->utf8 t)) #t))
+(define (%open-accumulator textual?) (%new-port (open-output-string) textual?))
 (define (r7:open-output-string) (%open-accumulator #t))
 (define (r7:get-output-string p) (utf8->text (%accumulated p #t 'get-output-string)))
 (define (r7:open-input-bytevector b)
-  (%make-port (open-input-string (check-arg string? b 'open-input-bytevector)) #f))
+  (%new-port (open-input-string (check-arg string? b 'open-input-bytevector)) #f))
 (define (r7:open-output-bytevector) (%open-accumulator #f))
 (define (r7:get-output-bytevector p) (%accumulated p #f 'get-output-bytevector))
 

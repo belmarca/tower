@@ -142,6 +142,15 @@ try 0 'all of it' cat end1
 tower ends7.scm -o ends7; rm -f end1; ./ends7 2>/dev/null
 try 0 'all of it' cat end1
 
+# `tower run' calls procedures of the library, which is in the compiler, by their names in C. %make-port and make-port
+# had the same but for a number, and that was another one there: the fields of new ports were wrong.
+program port8.scm <<'END'
+(import (scheme base) (scheme write))
+(define p (open-input-string "abc"))
+(write (list (input-port-open? p) (read-char p) (begin (close-port p) (input-port-open? p))))
+END
+try 0 '(#t #\a #f)' tower run port8.scm
+
 # The text of a file, when compiled
 mkdir -p texts; printf 'a "b"\\\n\377' >texts/some.txt
 echo '(define s (include-string "texts/some.txt")) (print (string-length s) (byte-ref s 7)) (write s)' >text.scm
