@@ -1,0 +1,23 @@
+Type ,help for help.
+> > > ((square 1 1) (rectangle 1 2 2) (more 1 (2 3)))
+> compiled 1 procedure
+> ((square 1 1) (rectangle 1 2 2) (more 1 (2 3)))
+> > > ((a 1) (ab 1 2))
+> compiled 3 procedures
+> ((a 1) (ab 1 2))
+> error: wrong number of arguments: #<procedure two typed:6> takes 1 argument (a), or 2 arguments (a b), got 0
+  0 in two (typed:6)
+1> error: wrong number of arguments: #<procedure two typed:6> takes 1 argument (a), or 2 arguments (a b), got 3
+  0 in two (typed:6)
+2> ((a) (a b))
+2> note: other compiled procedures may still use the old two; ,compile again to update them
+2> ((a 1) (ab 1 2))
+2> compiled 3 procedures
+2> ((new 1) (new2 1 2))
+2> note: other compiled procedures may still use the old two; ,compile again to update them
+2> compiled 3 procedures
+2> error: car: not a pair: 2
+  0 in two (typed:18)
+3>   0 in two (typed:18)
+3> 2> error: typed:23: cannot assign to a variable of a module that never does so itself: m#area
+2> 1> > 

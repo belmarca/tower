@@ -509,6 +509,95 @@
                (set! current-line line)
                (list 'lambda (without-number name) vars (not (null? p)) body (cons (source-position source) source))))))))
 
+;; (case-lambda (formals body ...) ...). This is one procedure, which receives a list and takes the first clause that
+;; fits, or `%trap' if there is none:
+;;
+;;   (lambda name (l) #t
+;;     (if (is l a list of two?) (let ((x (car l)) (y (car (cdr l)))) body)
+;;         (if ... ... (call (global %trap) 'arity '#(name ((x y) ...) () position #f) (call (global %length) l)))) source)
+;;
+;; The constant describes it as those of other procedures do (lib/debug.scm), with a list of parameters for each clause.
+;; At top level each clause is a procedure of its own: see `split-clauses'.
+(define-core-form '%case-lambda
+  (lambda (x env)
+    (check-syntax (and (list? x) (pair? (cdr x)) (every (lambda (c) (and (list? c) (pair? c) (pair? (cdr c)))) (cdr x))) x)
+    (case-procedure (map (lambda (c) (expand-lambda #f (car c) (cdr c) env (cons 'lambda c))) (cdr x))
+                    (let ((form (find (lambda (l) (and (pair? (cdar l)) (eq? (cadar l) (cadr x)))) source-lines)))       ; what the macro has got
+                      (cons (source-position (if form (car form) (cons 'lambda (cons '() (cdr x))))) (cons 'case-lambda (cdr x)))))))
+
+(define (case-procedure clauses source)  ; clauses: core lambdas
+  (define l (new-var 'arguments))
+  (define (tail n) (if (= n 0) l (list 'prim 'cdr (tail (- n 1)))))
+  (define (fits n rest?)
+    (let loop ((i 0))
+      (cond ((< i n) (list 'if (list 'prim 'pair? (tail i)) (loop (+ i 1)) ''#f))
+            (rest? ''#t)
+            (else (list 'prim 'null? (tail n))))))
+  (define (clause c otherwise)
+    (let* ((params (caddr c)) (rest? (cadddr c)) (n (- (length params) (if rest? 1 0))))
+      (list 'if (fits n rest?)
+            (if (null? params) (list 'begin (list-ref c 4))
+                (list 'let
+                      (map (lambda (v i) (list v (if (< i n) (list 'prim 'car (tail i)) (tail i)))) params (iota (length params)))
+                      (list-ref c 4)))
+            otherwise)))
+  (define takes-all? (let ((c (car clauses))) (and (cadddr c) (null? (cdr (caddr c))))))
+  (if takes-all? (car clauses)           ; so what the constant has cannot be taken for the parameters of one procedure
+      (list 'lambda #f (list l) #t
+            (fold-right clause
+                        (list 'call '(global %trap) ''arity
+                              (list 'quote (vector #f (map (lambda (c) (parameter-names (caddr c) (cadddr c))) clauses) '() (car source) #f))
+                              (list 'call '(global %length) l))
+                        clauses)
+            source)))
+(define (parameter-names vars rest?)
+  (cond ((null? vars) '())
+        ((and rest? (null? (cdr vars))) (var-name (car vars)))
+        (else (cons (var-name (car vars)) (parameter-names (cdr vars) rest?)))))
+
+;; The constant in the body of such a procedure; #f for any other body.
+(define (case-description body)
+  (match body
+    (('if _ _ otherwise) (case-description otherwise))
+    (('call ('global '%trap) ('quote 'arity) ('quote (? vector? d)) _) d)
+    (_ #f)))
+(define (with-name name e)               ; a nameless lambda
+  (let ((d (case-description (list-ref e 4)))) (if d (vector-set! d 0 name)))
+  (cons 'lambda (cons name (cddr e))))
+
+;; Each clause of a global (case-lambda ...) becomes a global procedure, name:clause1 and so on, with a list as
+;; the last argument if it has a rest parameter. So calls with a known number of arguments go there, or it gets inlined:
+;; see `call-of-clause' in optimize.scm. What the variable `name' has is still the whole procedure, which calls the others. Is
+;; there another definition of the variable, its clauses stay where they are, since both values may be in use.
+(define (split-clauses items)            ; of a whole program, module or library, not of each file it includes
+  (if open-calls? items (split-all items)))
+(define (split-all items)
+  (let ((taken (make-table)))
+    (define (split-before? i) (match i (('define _ (? lambda-form? e)) (split? e)) (_ #f)))
+    (define (split name e)
+      (let ((new '()))
+        (define (clause x i)
+          (let ((g (symbol-append name ":clause" (number->string i))))
+            (define (procedure vars values body)
+              (set! new (cons (list 'define g (list 'lambda (cadr e) vars #f body (list-ref e 5))) new))
+              (cons 'call (cons (list 'global g) values)))
+            (match x
+              (('begin body) (procedure '() '() body))
+              (('let bindings body) (procedure (map car bindings) (map cadr bindings) body)))))
+        (let ((body (let loop ((x (list-ref e 4)) (i 1))
+                      (match x
+                        (('if test x otherwise) (let ((x (clause x i))) (list 'if test x (loop otherwise (+ i 1)))))
+                        (_ x)))))
+          (append (reverse new) (list (list 'define name (list 'lambda (cadr e) (caddr e) #t body (list-ref e 5))))))))
+    (for-each (lambda (i) (if (split-before? i) (table-set! taken (cadr i) #t))) items)      ; by `include-library!'
+    (append-map (lambda (i)
+                  (match i
+                    (('define name ('lambda _ _ '#t body _))
+                     (if (or (not (case-description body)) (table-has? taken name)) (list i)
+                         (begin (table-set! taken name #t) (split name (caddr i)))))
+                    (_ (list i))))
+                items)))
+
 ;; "file:line" of a (lambda ...) form, or #f. For one made by `define`, the reader
 ;; knows nothing: then it is the position of the first part it does know.
 (define (source-position source)
@@ -521,7 +610,7 @@
 (define (expand-named name x env)
   (let ((e (expand x env)))
     (match e
-      (('lambda #f params rest? body source) (list 'lambda (without-number name) params rest? body source))
+      (('lambda #f . _) (with-name (without-number name) e))
       (_ e))))
 
 (define-core-form 'let

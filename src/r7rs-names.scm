@@ -79,6 +79,10 @@
      mutex-owner mutex-unlock! mutex? new-channel new-mutex new-waiting-room notify-all! notify-one! parallel parallel-map
      select sleep spawn thread-interrupt! thread-join thread-name thread-raise! thread-yield thread? touch wait-in!
      with-mutex)
+    ((tower syntax)                     ; src/phases.scm
+     begin-for-syntax bound-identifier=? datum->syntax define-for-syntax define-macro free-identifier=? generate-temporaries
+     gensym identifier? local-expand make-variable-transformer quasisyntax syntax syntax->datum syntax->list
+     syntax-case syntax-local-value syntax-source syntax-violation unsyntax unsyntax-splicing with-syntax)
     ((tower specialize) as-known as-named as-unknown specialize specialized))) ; see r7rs-specialize.scm
 (define (built-in-libraries) (append r7rs-libraries tower-libraries))
 
@@ -100,4 +104,4 @@
 
 ;; Globals that expansions refer to, besides the standard ones: `eval` must be
 ;; able to find them.
-(define r7rs-internal-names '(%call-with-mutex %delay-force %eager %guard %parameterize %record %select %trap))
+(define r7rs-internal-names '(%call-with-mutex %delay-force %eager %guard %length %parameterize %record %select %trap))

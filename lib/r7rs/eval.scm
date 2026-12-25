@@ -12,6 +12,7 @@
 (include "../../src/scopes.scm")
 (include "../../src/patterns.scm")
 (include "../../src/r7rs.scm")
+(include "../../src/phases.scm")
 (include "environments.scm")
 
 (set! instance "eval:")

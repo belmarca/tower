@@ -16,6 +16,7 @@ built on the core. The core knows nothing of it and pays nothing for it.
     src/scopes.scm          identifiers, scopes, bindings
     src/patterns.scm        patterns and templates of macros
     src/r7rs.scm            the front end: libraries, forms -> core language
+    src/phases.scm          (tower syntax): syntax-case, code that runs while we expand
     src/r7rs-syntax.scm     derived forms that are syntax-rules macros, mostly as in the report
     src/r7rs-names.scm      what each standard library exports
     src/r7rs-compile.scm    puts the front end before the passes of src/compile.scm
@@ -192,6 +193,33 @@ What is particular to R7RS programs (`lib/r7rs/threads.scm`):
   thread goes on with a copy of the first one's work; this is hardly ever useful.
 - Two threads that force the same promise at the same time may both compute it. Pairs,
   strings and vectors that several threads change need a mutex.
+
+## (tower syntax)
+
+Macros that are procedures, hygienic, at any phase; the design is in [EXPANDER](EXPANDER.md). Programs that do not import this library
+have only `syntax-rules`, and pay nothing.
+
+    (import (scheme base) (tower syntax))
+
+    (define-syntax swap!
+      (lambda (stx)
+        (syntax-case stx ()
+          ((_ a b) (and (identifier? #'a) (identifier? #'b))
+           #'(let ((tmp a)) (set! a b) (set! b tmp))))))
+
+    (define-for-syntax (twice x) (list x x))              ; a procedure for macros
+    (define-macro (inc! x) `(set! ,x (+ ,x 1)))           ; without hygiene
+
+- As in R6RS: `syntax-case syntax with-syntax quasisyntax unsyntax unsyntax-splicing syntax->datum datum->syntax identifier? free-identifier=?
+  bound-identifier=? generate-temporaries make-variable-transformer syntax-violation`, and `` #' #` #, #,@ `` for the reader. A macro that is a procedure can also be used
+  as an identifier.
+- As in Racket: `begin-for-syntax define-for-syntax syntax-local-value local-expand syntax->list syntax-source`. `(local-expand stx stop ...)` expands macros at the head of a
+  form only. `(syntax-source stx)` is `(file . line)`, or `#f`.
+- `define-macro` and `gensym`.
+- `(import (for-syntax (my helpers)))` imports a library for transformers only: it runs in the compiler, and is not part of the program. `(for-syntax (for-syntax ...))` is for
+  the transformers of transformers. Without any `for-syntax`, transformers can use all that is imported for the program; a library then has variables of its own at each phase.
+- The variables of the program itself have no values yet when a transformer runs: use `define-for-syntax`.
+- Transformers are run by the evaluator of the REPL, not compiled. There are no syntax objects at run time, except in `eval`: a procedure of the program that uses `syntax` fails when it is called.
 
 ## (tower specialize)
 

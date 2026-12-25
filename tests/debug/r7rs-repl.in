@@ -71,6 +71,14 @@ l
 ,b
 ,unbreak product
 ,go
+(import (tower syntax))
+(define-for-syntax (twice x) (list x x))
+(define-syntax dup (lambda (s) (syntax-case s () ((_ e) #`(let ((x e)) (list x #,@(twice #'x)))))))
+(dup (or #f 2))
+,expand (dup (or #f x))
+(define-syntax wrong (lambda (s) (car (twice 1) 2)))
+(let ((v 1)) (define-syntax w (lambda (s) v)) (w))
+(sum '(1 2))
 (char-upcase (read-char))ß(read)
 (typed data)
 ;; Constants that are no static data: the compiled procedure has the same objects as the evaluated one had.

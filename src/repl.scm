@@ -21,6 +21,8 @@
   ,d expression       describe the value: procedures, records, anything
   ,s name             source of a procedure
   ,m expression       expand the macro call at its head, once
+  ,expand expression  go on until there is none; in R7RS: also inside, and show where
+                      each macro is defined
   ,time expression    how long does it take?
   ,in name            go on in another language, defined with define-language;
                       ,out ends that
@@ -93,6 +95,7 @@
       ((d) (describe (value (argument))))
       ((s) (let ((x (argument))) (show-source-of x (value x))))
       ((m) (let ((x (argument))) (show-source (expanding (lambda () (expand-once x))))))
+      ((expand) (show-steps (argument)))
       ((time) (let* ((x (argument)) (start (%clock)) (v (value x)) (ns (- (%clock) start)))
                 (show v)
                 (print "(" (quotient ns 1000) " microseconds)")))
@@ -297,6 +300,9 @@
   (let ((macro (and (pair? x) (symbol? (car x)) (find-macro (car x)))))
     (if macro (expand-macro macro x) x)))
 
+(define (show-steps x)
+  (let ((new (expanding (lambda () (expand-once x))))) (when (not (eq? new x)) (show-source new) (show-steps new))))
+
 ;; Read, and remember where things are, for `procedure-position'.
 (define (read-with-lines port)
   (set! source-lines '())
@@ -457,7 +463,8 @@
 
 ;; copy: copy-core or more; the compiler changes its input.
 (define (definitions-to-compile copy)
-  (map (lambda (d) ((copy-item (lambda (e) (with-live-constants (copy e)))) (list 'define (car d) (cadr d)))) (reverse definitions)))
+  (split-clauses
+   (map (lambda (d) ((copy-item (lambda (e) (with-live-constants (copy e)))) (list 'define (car d) (cadr d)))) (reverse definitions))))
 ;; Constants that cannot be static data are objects here already: the strings of R7RS, for example, or lists that
 ;; end in themselves. So the compiled procedure gets the same ones as the evaluated one, in global variables.
 (define live-constants '())              ; ((object . name) ...)
@@ -476,7 +483,7 @@
 
 ;; Procedures made from the one called name: itself, and name/inner ones.
 (define (made-from? label name)
-  (or (string=? label name) (string-prefix? (string-append name "/") label)))
+  (or (string=? label name) (string-prefix? (string-append name "/") label) (string-prefix? (string-append name ":clause") label)))
 
 ;; Compile what is defined here, and give the result to f; if name is part of that.
 (define (with-compiled name f)
