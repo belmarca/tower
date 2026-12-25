@@ -82,15 +82,13 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
       with measurements says no: short pauses make other programs 10 to 15% slower, and the memory cannot be promised
       (branch `generations`, docs/GENERATIONS.md and docs/MARKING.md there)
 - [x] `,trace` and `,break` of library procedures see calls from code that `,compile` made; for modules there is a note (question 14)
-- [~] After a change in a large module, compile only the part of its C that differs (branch `parts`). Measured with a prototype: one procedure
-      of a 308-line module takes gcc 0.8 s instead of 5.2, inserted lines 0.3; programs execute the same instructions if direct functions that
-      gcc inlines are repeated in each part; a module compiled for the first time costs 4 to 10% more. Needs: numbers of variables per
-      procedure, names instead of offsets for constants, only the declarations that a part uses
+- [x] After a change in a large module, compile only the parts of its C that differ, and link only if something has changed (docs/MODULES.md): a procedure
+      of a 308-line module 1.3 to 1.6 s of CPU instead of 6 to 7, nothing changed 0.04 s instead of 0.19. From nothing a module costs gcc 16% more CPU, but several
+      parts are compiled at once
 - [x] **Separate compilation is the default**, `--whole` for one small executable. `fib` from nothing: 0.58 s of CPU instead of 10.8 (`gsc -exe`: 1.39)
 - [~] Smaller executables without `--whole` (1.4 MB; whole 0.44): the linker takes only the procedures of the library that are needed (branch
       `small`; the prototype makes fib as small as `--whole`, 446 KB, for 0.025 s more in the linker)
 - [ ] `,trace` in the REPL does not see calls from modules to the library: objects of their own for it, about 15 lines, but a second compilation
-- [ ] A changed procedure in a module of 300 lines costs 5.5 s of CPU, a new one as well: compile only that part (branch `parts`)
 - [x] A file saved while `tower -s` compiles it is no longer taken for up to date.
 - [x] Memory that ends again after an error is an error again, at every limit, and near the end a program gets slower only within bounds.
 - [x] Allocate more before the first collections when much is alive (`MINIMUM_BLOCKS`): half of the gain, for one number (branch `nursery`)

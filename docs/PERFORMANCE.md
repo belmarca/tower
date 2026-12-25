@@ -63,61 +63,44 @@ by itself. Count instructions, or compare at equal offsets.
 ## Parts
 
 GCC takes nearly all the time of a build, so a large program is divided into parts for it to compile at once: a new one
-begins when the last has more than 90000 characters (`part-size` in src/backend-c.scm). With 250000 characters, the
-longest part of a small program took 7.0 s; now it takes 3.3 s, for 2% more processor time (213 and 217 s for 16 programs
-in bench/). The compiler itself: 7.1 and 3.9 s, for 9% more (164 and 177 s, best of 3), as GCC reads the 1 MB before the
-first part 76 times instead of 29.
+begins when the last has more than 90000 characters (`part-ends?` in src/backend-c.scm). With 250000 characters, the
+longest part of a small program took 7.0 s; now it takes 3.3 s.
 
 | seconds for all of GCC, by number of processors | 1 | 2 | 4 | 8 | 16 |
 |---|--:|--:|--:|--:|--:|
-| `tower --whole fib.scm`, parts of 250000 | 13.4 | 7.8 | 7.5 | 7.5 | 7.5 |
-| parts of 90000 | 13.4 | 7.3 | 4.3 | 3.7 | 3.7 |
-| the compiler, parts of 250000 | 163.5 | 83.5 | 43.6 | 23.1 | 12.5 |
-| parts of 90000 | 177.5 | 89.6 | 46.0 | 24.0 | 13.3 |
+@ELAPSED@
 
 (Calculated from the processor time of each part, as if no other program was running.)
 
-What stands before the parts is compiled with each: declarations, low-level procedures and direct functions. The last two
-must be there for GCC to inline them: nqueens executed 9.3% more instructions when the caller of a direct function was in
+Each part declares what it uses, and nothing else. Low-level procedures and direct functions are repeated in the parts that use them,
+since GCC must see them to inline them: nqueens executed 9.3% more instructions when the caller of a direct function was in
 another part. With them, the programs in bench/ execute the same instructions as with large parts, but for at most 72 at the
 start; fib 0.1% and binary-trees 2% less, as GCC inlines more levels of the recursion, for 10 and 7 KB more code.
-(`threads` varies by several percent from run to run.)
+(`threads` varies by several percent from run to run.) `#ifndef HAVE_d_f` around a repeated function lets one command compile the
+whole file: `gcc prog.c`, without `-DPART`.
 
-**Could a change compile only its part again?** Not yet: a module is one part, and in a program nearly all parts
-change. This was measured with a prototype, a script that divides the C of a module, for three modules: `pages` (117 lines) and
-`markdown` (308 lines) of examples/site, and src/backend-c.scm (1063 lines). Why all parts change, and what helps:
+**After a change, only the parts that differ are compiled again**, in modules and main programs compiled separately
+([MODULES.md](MODULES.md)). For this, what GCC sees of a part must not depend on the rest:
 
-| what depends on the rest of the program | then |
+| what depended on the rest of the program | now |
 |---|---|
-| numbers of variables and labels, and those of `gensym` | they start anew in each procedure (done) |
-| direct functions, if they are only in the part that defines them | each part has them (done) |
-| places in `data[]` and `symbols[]`: a new constant moves all that follow | names, which the part with the data defines |
-| the declarations before the parts | the hash of a part includes only those it uses |
-| where a part begins: after one longer procedure, up to 5 others begin elsewhere | a part ends after a procedure whose name has a certain hash |
+| numbers of variables and labels, and those of `gensym` | start anew in each procedure |
+| direct functions, if they were only in the part that defined them | each part that uses them has them |
+| places in `data[]` and `symbols[]`: a new constant moves all that follow | names like `k_fib_1` and `s_append`; the part with the data says where they are |
+| the declarations before the parts | in each part, only those that it uses |
+| where a part begins: after one longer procedure, up to 5 others began elsewhere | a part ends after a procedure whose name has an even hash, if it has 8000 characters, and at 30000 in any case |
 
-With all of this, and 16 parts, so many must be compiled again (in brackets, their share of the code), besides the one with the data:
+The size of the parts of `markdown` (308 lines) of examples/site, and what GCC takes for all of them and for one, in seconds:
 
-| change | pages | markdown | backend-c |
-|---|--:|--:|--:|
-| the body of a procedure | 1 (12%) | 1 (5%) | 1 (7%) |
-| 1 or 30 lines inserted | 0 | 0 | 0 |
-| a new procedure | 1 (4%) | 2 (10%) | 1 (2%) |
-| a new procedure and a call of it | 2 (12%) | 4 (23%) | 2 (9%) |
-| a string constant | 1 (2%) | 1 (6%) | 1 (7%) |
-| a longer quoted list | 0 | 0 | 0 |
-| a procedure that our compiler inlines | 4 (33%) | 6 (60%) | 4 (33%) |
+| at least, at most | parts | all | the data | one of the others |
+|---|--:|--:|--:|--:|
+| not divided | 1 | 6.1 | | |
+| 30000, 90000 characters | 6 | 6.6 | 0.4 | 0.9 to 1.9 |
+| 15000, 40000 | 12 | 6.9 | 0.4 | 0.2 to 1.2 |
+| 8000, 30000 (now) | 17 | 7.1 | 0.4 | 0.2 to 0.8 |
 
-Without it all 16 are, except after 1 line (none), after 30 lines (none, but 15 in backend-c) and for the longer list (11, 9 and 16).
-Processor time of GCC in seconds, with parts of about 30 KB in the order of the file, the part with the data included:
-
-| | all as one | body | 1 line | new procedure | and a call | inlined procedure |
-|---|--:|--:|--:|--:|--:|--:|
-| pages | 1.9 | 0.9 | 0.2 | 0.7 | 0.7 | 1.6 |
-| markdown | 5.2 | 0.8 | 0.3 | 0.75 | 1.2 | 4.7 |
-| backend-c | 9.8 | 1.0 | 0.5 | 1.1 | 1.1 | 1.7 |
-
-A module compiled for the first time costs 4 to 10% more in parts of 45 KB, and up to 23% more in parts of 30 KB.
-The machine was busy; differences of 5% mean nothing.
+So a module costs 16% more when it is compiled for the first time. Probably most of that is for the functions that are repeated: a file with nothing but `#include "vm.h"` takes 0.02 s.
+The machine code of the three divisions differs by less than 50 bytes in 96 KB. (The machine was busy: differences below 5% mean nothing.)
 
 ## Dead ends
 
