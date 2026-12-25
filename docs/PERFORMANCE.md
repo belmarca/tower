@@ -52,6 +52,10 @@ runs each: trust the direction, not the digits.
   forgotten. A procedure without calls and allocation is worth more inline than its
   size tells. The compiler's C code grew by 0.4%; raising the limit for all
   procedures to 28 would have cost 8%, for less.
+- **A test for overflow belongs beside its addition.** GCC computes before a test what both of its branches
+  compute: in `ack`, `(- m 1)`. Then `jo` is no longer enough: the flag is saved, and the difference
+  kept over a call. Without this (`no-code-hoisting`, in vm.h) `ack` executes 16% fewer instructions, `nqueens`
+  5%, the other 14 programs of `bench/` the same number. Not measured yet: time.
 
 ## Placement
 
