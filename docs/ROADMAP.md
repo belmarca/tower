@@ -126,10 +126,10 @@ Decided by the owner: R7RS-small conformance comes first, and the core language 
 
 Decided by the owner: the fastest Scheme on ecraven's r7rs-benchmarks, by general optimizations and never by tuning for them. Both languages stay, the core and R7RS.
 Fast builds still count, as far as the development loop needs them. The expander and the objects stay small.
-- [~] **ecraven's programs** (`tools/r7rs-benchmarks`), 54 of 57 right. Mean ratio to the fastest system of each program, 1 would be always the first: **ours 1.37, Chez 1.48, Gambit 1.61,
-      Bigloo 1.74** (main 34b962e at 01:45; a tenth of the iterations, busy machine: to be repeated on a quiet one). First in 17 programs, Chez in 19, Bigloo in 13, Gambit in 5. Behind the fastest:
-      wc and cat 4.5, sum1 3.0, read1 2.7, ctak 2.6, equal and fibc 2.5, browse 2.4, parsing 2.1, conform 1.9, dynamic 1.8, graphs 1.7, simplex 1.6, gcbench 1.55, ray and quicksort 1.5.
-      If we were level there: with input 1.25, with equal and browse 1.21, with call/cc 1.17
+- [~] **ecraven's programs** ([bench/ECRAVEN.md](../bench/ECRAVEN.md), `tools/r7rs-benchmarks`), 53 of 54 right within 1200 MB. Mean ratio to the fastest system of each program, 1 would be always the
+      first: **ours 1.22, Chez 1.60, Gambit 1.70, Bigloo 1.82** (main dd0d705, 25 December in the morning, quiet machine; 1.37, 1.48, 1.61, 1.74 the night before on a busy one). First in 25 programs, Chez and
+      Bigloo in 12 each, Gambit in 5. Behind the fastest: sum1 3.5, read1 2.5 (branch `read`), browse 2.5 (`symbol->string`), parsing 2.3 (branch `shared-cells`), fibc 2.0, ctak 1.9 (call/cc), equal 2.0
+      (large data, branch `library-speed`), quicksort 1.7, conform 1.7 (unknown calls), graphs 1.65, gcbench 1.5 (collector; the new rule for the growth of the heap is not in yet), wc 1.6
 - [x] The study of what would make programs faster: docs/FASTER.md, with an ordered list of 11 points in section 6
 - [~] **Cheaper calls and returns** (branch `cheap-calls`): a call of an unknown procedure takes 60 instructions, 47 in Gambit, 23 in Chez. Three changes for every program: 3 to 7% of the instructions
 - [x] **call/cc** (branch `callcc`, merged): the usual case of an R7RS continuation in the runtime, and only the frames that are needed are copied back: ctak 0.20 to 0.14 s, two stacks that take turns 0.73 to 0.17
