@@ -237,3 +237,4 @@ Newest entries at the bottom. Times are local (EST).
 - 22:28 main is b07ce4b. RESULT mistakes.py, 600 programs in tower run, separate, REPL, and --whole as far as the C: 113 flagged -> no defect of ours left. NEXT for main: parts
 - 22:29 Reviewed small 0c8ef90 (the library in 500 pieces, the linker drops those that nobody refers to; computed names keep everything): right; asked for versions of binutils, the cost of the start, counts. Goes in after parts
 - 22:29 START full check of 8ce8393 = main b07ce4b + parts e4aa07c
+- 22:39 RESULT lines: errors in inlined procedures say 'in total (q.scm:2), in show (q.scm:5)' without tower debug; the C is the same but for data: fib +88 bytes, compiler +28 KB, its time +0.7%. lighter: a bound for each segment costs time wherever a hot loop follows a call (bytecode +4.4%, sha256 +0.6%); new rule: a budget for each procedure, so only very long ones change
