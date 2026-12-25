@@ -134,6 +134,11 @@ Fast builds still count, as far as the development loop needs them. The expander
 - [ ] **Open, to be decided by the owner; nothing is built before:** remove type checks ahead of time by abstract evaluation (as basic block
       versioning does), at run time from profiles (a JIT), or ahead of time with the profile of an earlier run? `facts` counts how many of
       the checks executed each could remove, `faster` compares the rest. `facts` itself only drops what is proved inside a procedure, which all three need
+- [ ] **What is next to the compiler but decides speed too** (asked for by the owner, 24 December, 23:58). To measure first, on ecraven's programs and
+      bench/: the collector (branch `generations`: decide again with programs that allocate much; size of the young part against the caches; huge pages);
+      layout of objects and frames; the R7RS library (strings, output, `equal?`, `assoc`, hash tables, bignums); placement and alignment of code (moves small programs by up to
+      20%); gcc's profile feedback and options for each part; time to start; memory bandwidth with several processors
+- [ ] The REPL has no line editing of its own (`rlwrap` does it): history, completion of names, brackets
 - [~] SRFIs 1, 8, 69, 133, 132, 152, 26, 151, 28 and 2, in this order, at no cost for programs that do not import them; what a program does not use of
       any library is dropped (branch `srfi`)
 - [~] Hash tables: string-hash gave many short names the same hash (branch `hash`); keys of any kind, circular ones too, for R7RS (branch `srfi`, after
