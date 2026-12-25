@@ -241,7 +241,7 @@ def hunt(copy, mode='gc', kinds=''):
         found = sorted(int(n) for n in re.findall(r'^case (\d+)', text, flags=re.M))
         if found:
             kinds = collections.Counter(
-                'not compiled' if 'NOT COMPILE' in l else 'died' if 'DIED' in l else 'stopped' if 'STOPPED' in l else 'wrong'
+                'died at once' if 'NOT COMPILE: status' in l else 'not compiled' if 'NOT COMPILE' in l else 'died' if 'DIED' in l else 'stopped' if 'STOPPED' in l else 'wrong'
                 for l in text.split('\n') if l.startswith('  compiled:'))
             return f'caught: {len(found)} of {done} programs, the first is number {found[0]} (' + \
                 ', '.join(f'{k}: {n}' for k, n in kinds.items()) + ')'
