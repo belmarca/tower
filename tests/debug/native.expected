@@ -48,4 +48,15 @@ Type ,help for help.
 = "a b"
 "a b"
 > traced: ()
-> 
+> > compiled 10 procedures
+> error: vector-ref: index out of range: #(1 2) 2
+  0 in twice (typed:53)
+1> there is nothing to return to
+1> nothing was interrupted
+1> went on
+2
+1> > error: handler returned from an error in vector-ref
+  0 in twice (typed:53)
+  1 in lambda (typed:60)
+1> there is nothing to return to
+1> > 

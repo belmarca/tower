@@ -115,7 +115,7 @@ Decided by the owner: R7RS-small conformance comes first, and the core language 
 - [x] Chibi's R7RS suite, unchanged, with `make check-chibi`: 1302 pass, 16 fail that ask for more than the report (docs/R7RS.md)
 - [x] Complex numbers and `(scheme complex)`; programs without them pay nothing in time (nbody 0.6%), 11 to 53 KB in size
 - [~] ecraven's r7rs-benchmarks: right results first, times when the machine is quiet
-- [~] An expander with sets of scopes (Flatt 2016): syntax objects with source lines, `syntax-case`, phases, a macro stepper. If
+- [x] An expander with sets of scopes (Flatt 2016): syntax objects with source lines, `syntax-case`, phases, a macro stepper. If
       possible one expander for both languages (branch `expander`, design first)
 - [~] Classes, generic functions and a meta-object protocol: designed and measured with prototypes (docs/OBJECTS.md on branch `objects`), waits for the
       work on performance. Single inheritance, multiple dispatch with a cache, a protocol for choosing and combining methods; a generic call takes 98
@@ -146,10 +146,10 @@ Fast builds still count, as far as the development loop needs them. The expander
       First: comparing a flonum with an exact integer made a ratio, with shifts and a gcd: (< .3 1) takes about 200 ns and (< 1e-9 0) 600, where 10 are enough.
       Measured, 151 operations, instructions of ours: read-char 351, write-char 294, symbol->string 371, read-line of 49 characters 1445, read-string of 50 23,551, `read` of a
       list of 10 21,509, write of a symbol 10,924, flonum < fixnum 943. Order: numbers; characters and bytes; equal? and its relatives; strings; write and read
-- [~] **No useless checks** (branch `facts`): in a loop over a vector, we test in every turn that it is a vector, three times that the index is a fixnum, and the
+- [x] **No useless checks**, step 1 (src/facts.scm): in a loop over a vector, we test in every turn that it is a vector, three times that the index is a fixnum, and the
       index again after `(< i (vector-length v))`. One pass that carries facts along each path. Absorbs `counters`
-- [~] Library procedures that take any number of operands build a list of them, also for two: `(min a b)` takes some 50 instructions. One general mechanism
-      for the usual numbers of operands (branch `variadic`, measured first)
+- [~] Library procedures that take any number of operands built a list of them, also for two. `case-lambda` is a form of the core now, each clause a procedure of its own (in main);
+      the library uses it on branch `variadic`: map with 2 lists 733 -> 154 instructions, for-each 133 -> 31, min 58 -> 4, `<` as a value 376 -> 67
 - [x] Chez Scheme 10.4.1 and Bigloo 4.7b, built in a scratch folder with the owner's consent, to compare on this machine
 - [~] A study (branch `faster`): what Stalin, Chez, Gambit and Bigloo do that we do not; basic block versioning; what the smallest useful JIT would be here
 - [ ] **Open, to be decided by the owner; nothing is built before:** remove type checks ahead of time by abstract evaluation (as basic block
@@ -171,10 +171,12 @@ Fast builds still count, as far as the development loop needs them. The expander
       **Waits for the owner's decision:** a second body `usual` of a procedure in the IR, which holds until a rare call (big integers and the like) has returned, and a way back
       into the loop after it. That is versioning with a limit of two, so it is designed (docs/CHECKS.md on branch `facts`) and measured by hand, but not built.
       Facts inside a procedure (step 1) are being built, as every choice needs them
-- [~] **Where the code happens to lie** (branch `placement`): the same object files, linked in another order, run up to 23% faster or slower (lattice; bytecode 12.5, sha256
-      9.6, fib 8.5, quicksort 2). So one executable of each kind shows nothing below 10% for one program: compare times over several placements (a tool for it is being
-      made). To do: can gcc's options or ours avoid bad placements? Blocks that only end in rt_retry or rt_trap are 20% of the code: move them away. And
-      measure thread-local registers (`tls`, not merged) again in this way
+- [~] **Where the code happens to lie** (branch `placement`): the same code runs up to 21% slower at another address modulo 64 (lattice; fib 13, bytecode 9, nqueens 7,
+      others 0 to 4). No place is good for all. `tools/compare-times` links each program for four places in two orders and says whether a difference is one; with
+      a single executable, nothing below 10% is shown for one program. To do: an alignment that leaves nothing to chance; blocks that only end in rt_retry or
+      rt_trap are 20% of the code, move them away; thread-local registers (`tls`, not merged) once more, measured in this way
+- [~] **Real programs** (branch `real`): 10 to 12 programs of 100 to 400 lines in the usual style, written without a thought of our compiler (JSON, type checker, simulation, diff ...),
+      against Gambit and Chez. All that we have tuned for so far are small old benchmarks; this tells whether general programs gain, too
 - [ ] **When is a version of a procedure for a known lambda worth it?** (`worth-specializing?` in optimize.scm.) Now: always, if its body has at most 80 nodes. So
       `%guard`, when it became shorter, was copied into each procedure with a guard: 4 KB of C for 12 to 50 of 500 to 1000 instructions. Better: only if the
       call is in a loop, or disappears; and count the uses. Measure on the compiler, Chibi's suite and ecraven's programs: size, gcc's time, instructions
@@ -194,7 +196,7 @@ Fast builds still count, as far as the development loop needs them. The expander
       again (225 s CPU). With names for places, as modules have them, two or three are (branch `places`). Then `make quick`: the previous compiler
       writes the C instead of the seed; `make` still starts from the seed
 - [ ] The REPL has no line editing of its own (`rlwrap` does it): history, completion of names, brackets
-- [~] SRFIs 1, 8, 69, 133, 132, 152, 26, 151, 28 and 2, in this order, at no cost for programs that do not import them; what a program does not use of
+- [x] SRFIs 1, 8, 69, 133, 132, 152, 26, 151, 28 and 2, in this order, at no cost for programs that do not import them; what a program does not use of
       any library is dropped (branch `srfi`)
 - [x] string-hash gave many short names the same hash: 32000 symbols of one character took 3.6 s, now 0.02
 - [~] Hash tables: keys of any kind, circular ones too, for R7RS (branch `srfi`, after

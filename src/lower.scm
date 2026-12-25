@@ -527,7 +527,7 @@
 (define (global-value-op name)
   (let ((g (global-info name)))
     (cond ((or (known-global? g) (runtime-procedure? name)) (list 'proc name))
-          ((table-ref bound-globals name #f) (list '%global name))
+          ((or (table-ref bound-globals name #f) (always-bound? g)) (list '%global name))
           (else (list 'global name)))))
 
 ;; Provided by the runtime, unless the program has its own definition.

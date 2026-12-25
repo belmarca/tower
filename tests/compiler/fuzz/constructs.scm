@@ -19,6 +19,7 @@
 (include "../../../src/host.scm")
 (include "../../../src/optimize.scm")
 (include "../../../src/lower.scm")
+(include "../../../src/facts.scm")
 (include "../../../src/improve.scm")
 (include "../../../src/live.scm")
 (include "../../../src/image.scm")

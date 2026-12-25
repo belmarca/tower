@@ -45,6 +45,7 @@
     (%fxand 2 fix pure) (%fxor 2 fix pure) (%fxxor 2 fix pure)
     (%shift-left 2 fix pure) (%shift-right 2 fix pure)
     (%wrap+ 2 fix pure) (%wrap- 2 fix pure) (%wrap* 2 fix pure)
+    (%fxquotient 2 fix pure) (%fxremainder 2 fix pure)           ; the divisor is greater than 0
 
     ;; Exact numbers that are not fixnums (lib/integers.scm). Except for the first two, UNCHECKED.
     (bignum? 1 bool test pure) (ratio? 1 bool test pure)
@@ -52,6 +53,7 @@
     (%digit-count 1 fix pure) (%digit-ref 2 fix pure) (%digit-set! 3 none) (%negative-bignum? 1 bool test pure)
     (%low-digit 6 fix pure) (%high-digit 6 fix pure)
     (%sum-fits? 2 bool test pure) (%difference-fits? 2 bool test pure) (%product-fits? 2 bool test pure)
+    (%fx-sum-fits? 2 bool test pure) (%fx-difference-fits? 2 bool test pure) (%fx-product-fits? 2 bool test pure)
 
     ;; Flonums
     (fixnum->flonum 1 flo fails alloc) (flonum->fixnum 1 fix fails)
@@ -69,6 +71,7 @@
     (vector #f vector pure alloc)
     (%string-length 1 fix pure) (%byte-ref 2 fix fails) (%byte-set! 3 none)
     (%vector-length 1 fix pure) (%vector-ref 2 any fails) (%vector-set! 3 none)
+    (%byte 2 fix pure) (%element 2 any pure) (%set-element! 3 none)      ; UNCHECKED: the index is known to be good
 
     ;; Symbols and records
     (symbol-value 1 any fails) (set-symbol-value! 2 none) (symbol-bound? 1 bool test fails)
