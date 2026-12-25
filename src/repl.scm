@@ -463,7 +463,8 @@
 
 ;; copy: copy-core or more; the compiler changes its input.
 (define (definitions-to-compile copy)
-  (map (lambda (d) ((copy-item (lambda (e) (with-live-constants (copy e)))) (list 'define (car d) (cadr d)))) (reverse definitions)))
+  (split-clauses
+   (map (lambda (d) ((copy-item (lambda (e) (with-live-constants (copy e)))) (list 'define (car d) (cadr d)))) (reverse definitions))))
 ;; Constants that cannot be static data are objects here already: the strings of R7RS, for example, or lists that
 ;; end in themselves. So the compiled procedure gets the same ones as the evaluated one, in global variables.
 (define live-constants '())              ; ((object . name) ...)
@@ -482,7 +483,7 @@
 
 ;; Procedures made from the one called name: itself, and name/inner ones.
 (define (made-from? label name)
-  (or (string=? label name) (string-prefix? (string-append name "/") label)))
+  (or (string=? label name) (string-prefix? (string-append name "/") label) (string-prefix? (string-append name ":clause") label)))
 
 ;; Compile what is defined here, and give the result to f; if name is part of that.
 (define (with-compiled name f)

@@ -1,7 +1,7 @@
 ;; (tower syntax), the part that is ours: phases, define-macro, local-expand, and errors. The rest is in
 ;; tower-syntax-case.scm.
 
-(import (scheme base) (scheme write) (scheme eval) (tower syntax) (libraries helpers) (check)
+(import (scheme base) (scheme case-lambda) (scheme write) (scheme eval) (tower syntax) (libraries helpers) (check)
         (for-syntax (rename (libraries helpers) (next! next-1!)) (for-syntax (prefix (libraries helpers) two-))))
 
 ;; ---- What belongs to the transformer is not what belongs to the program (Guile takes the inner x here)
@@ -64,6 +64,19 @@
 (check (- (line-of) (line-of)) => 0)
 (check (- (line-of)
           (line-of)) => -1)
+
+;; ---- case-lambda: clauses that are syntax objects, and in a transformer
+(define-syntax with-clause
+  (lambda (s)
+    (syntax-case s ()
+      ((_ c) (with-syntax (((formals . body) #'c)) #`(case-lambda #,#'c (formals . body) ((a b . rest) (list a b rest))))))))
+(check (let* ((rest 'mine) (f (with-clause ((a) (list a rest))))) (list (f 1) (f 1 2 3))) => '((1 mine) (1 2 (3))))
+(define-for-syntax sum (case-lambda (() #'0) ((e) e) ((e . more) #`(+ #,e #,(apply sum more)))))
+(define-syntax sum-of (lambda (s) (syntax-case s () ((_ e ...) (apply sum #'(e ...))))))
+(check (let ((+ -)) (list (sum-of) (sum-of 1) (sum-of 1 2 3))) => '(0 1 6))
+(define-syntax arity
+  (lambda (s) ((case-lambda ((s) (syntax-case s () ((_ e ...) (length #'(e ...))))) ((s . more) 'more)) s)))
+(check (arity a b c) => 3)
 
 ;; ---- Syntax objects that outlive the expansion they come from
 (begin-for-syntax (define kept #f))

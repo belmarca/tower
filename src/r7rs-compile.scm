@@ -43,7 +43,7 @@
       (compile-items (append library literals) (then-exit (set-uncaught program)) exported))))
 (define (set-uncaught program) (cons '(set-global! %uncaught (global r7:uncaught)) program))
 
-(define (r7rs-library-file name) (expand-file (string-append library-directory "r7rs/" name) #t))
+(define (r7rs-library-file name) (split-clauses (expand-file (string-append library-directory "r7rs/" name) #t)))
 (define (r7rs-library core)
   (let* ((r7rs (r7rs-library-file "all.scm"))
          (items (append (without-definitions '(%brief) (separate-names core r7rs)) r7rs)))      ; it has its own: lib/r7rs/write.scm
@@ -107,12 +107,13 @@
       (set! complex-numbers 'possible)   ; until the program or one of its libraries asks for them
       (let* ((items (expand-program forms main))
              (eval-items (if (and with-eval? (uses-eval? items)) (r7rs-library-file "eval.scm") '())))
+        (define theirs (split-clauses (reverse library-items)))
         (if (refers-to? '(r7:make-rectangular r7:make-polar) (append library-items items)) (set! complex-numbers 'wanted))
         (note-program! main (append library-items items))
-        (set! optional-names (defined-names library-items))
+        (set! optional-names (defined-names theirs))
         (f library
            (reverse literal-items)
-           (append eval-items (reverse library-items) items)
+           (append eval-items theirs (split-clauses items))
            (if (null? eval-items) '() (standard-globals)))))))
 
 ;; Does the program, or a library it uses, refer to a procedure of lib/r7rs/eval.scm?

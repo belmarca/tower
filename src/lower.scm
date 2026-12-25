@@ -501,7 +501,7 @@
                              (lambda (self) (call (list 'known (fn-label f) self) atoms k))))))))))
           ((and g (or (known-global? g) (global-linked? g)))
            (let ((params (caddr (global-value g))) (rest? (list-ref (global-value g) 3)))
-             (if (argument-count-ok? args params rest?)
+             (if (takes? (global-value g) args)
                  (lower-atoms args
                    (lambda (atoms)
                      (with-rest-list atoms params rest?
@@ -602,6 +602,9 @@
         (list 'let (car l) (list 'free i) (loop (cdr l) (+ i 1))))))
 
 (define (source-params f)
+  (define d (case-description (fn-body f)))
+  (if d (vector-ref d 1) (listed-params f)))
+(define (listed-params f)
   (let loop ((l (map name-for-people (fn-params f))))
     (cond ((null? l) '())
           ((and (null? (cdr l)) (fn-rest f)) (car l))

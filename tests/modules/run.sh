@@ -261,6 +261,42 @@ echo '(define (part) (save "part"))' >part.scm; echo '(define (part) 3)' >part.n
 for i in 1 2; do "$tower" run main.scm; done >>"$tmp/out" 2>&1
 check saved
 
+# ---- case-lambda: its clauses are called directly, also from other modules, until the variable gets another value
+
+mkdir "$tmp/clauses" && cd "$tmp/clauses"
+cat >part.scm <<'end'
+(define area (case-lambda ((a) (list 'square a (length (list a)))) ((a b) (list 'rectangle a b (length (list a b)))) ((a . l) (list 'more a l))))
+end
+echo "(export area change) (include \"part.scm\")
+(define (change) 'no)" >m.scm
+echo '(use "m.scm") (define (all) (list (area 1) (area 1 2) (area 1 2 3) (apply area (list 1 2)))) (print (all)) (print (change) (all))' >main.scm
+cp m.scm first.scm; cp part.scm part1.scm
+old='((square 1 1) (rectangle 1 2 2) (more 1 (2 3)) (rectangle 1 2 2))'
+three() { expect "$1, tower run" "$2" "$tower" run main.scm; expect "$1, separate" "$2" both main.scm; expect "$1, whole" "$2" sh -c '"$0" --whole main.scm -o p && ./p' "$tower"; }
+three "clauses" "$old
+no$old"
+direct() { grep -q 'area[A-Za-z0-9_]*clause2' .tower/main.main.c; }
+direct || fail "a clause of another module is not called directly"
+cp .tower/m.interface clauses.interface
+# Now the module assigns it: then what counts is what the variable has
+sed -i "s/^(define (change).*/(define (change) (set! area (lambda l (cons 'new l))) 'yes)/" m.scm
+three "clauses, assigned" "$old
+yes((new 1) (new 1 2) (new 1 2 3) (new 1 2))"
+direct && fail "a clause of a variable that is assigned is called directly"
+# The interface of before, which knows clauses, with a module that has none
+cp first.scm m.scm; echo "(define area (lambda l (cons 'one l)))" >part.scm
+"$tower" main.scm -o p >/dev/null 2>&1; cp clauses.interface .tower/m.interface
+three "clauses, an old interface" "((one 1) (one 1 2) (one 1 2 3) (one 1 2))
+no((one 1) (one 1 2) (one 1 2 3) (one 1 2))"
+# And the other way round
+cp .tower/m.interface one.interface; cp part1.scm part.scm; three "clauses again" "$old
+no$old"
+cp one.interface .tower/m.interface; three "clauses, an interface without them" "$old
+no$old"
+cp "$here/clauses.in" repl.in
+"$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/out"
+check clauses-repl
+
 # ---- Mistakes: main.scm is the argument, m.scm the input
 
 mkdir "$tmp/mistakes" && cd "$tmp/mistakes"

@@ -52,7 +52,7 @@
     (let ((items (as-library (lambda ()
                    (set! macro-table (table-copy macro-table))
                    (set! user-globals (table-copy user-globals))
-                   (expand-file (string-append library-directory "exact.scm") #t)))))
+                   (split-clauses (expand-file (string-append library-directory "exact.scm") #t))))))
       (set! source-lines lines)
       (set! exact-part (replace-globals items (table-from (map (lambda (h) (cons (exact-variation h) h)) hooks))))
       (set! exact-names (table-from (map (lambda (n) (cons n #t)) (defined-names exact-part))))

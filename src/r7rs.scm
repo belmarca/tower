@@ -371,15 +371,15 @@
   (let ((form (item-form i)) (v (item-variable i)))
     (if (procedure-form? form)
         (within (procedure-form-source form)
-          (lambda () (with-name v (expand-procedure (procedure-form-formals form) (procedure-form-body form) (item-scopes i) (procedure-form-source form)))))
+          (lambda () (named-after v (expand-procedure (procedure-form-formals form) (procedure-form-body form) (item-scopes i) (procedure-form-source form)))))
         (expand-value v form (item-scopes i)))))
 
 ;; Expand x, the value of variable v (a var record, symbol, or #f). A procedure
 ;; is given the name of the variable.
-(define (expand-value v x set) (with-name v (within x (lambda () (expand-r7rs x set)))))
-(define (with-name v e)
+(define (expand-value v x set) (named-after v (within x (lambda () (expand-r7rs x set)))))
+(define (named-after v e)
   (if (and v (pair? e) (eq? (car e) 'lambda) (not (cadr e)))
-      (cons 'lambda (cons (if (var? v) (var-name v) (%without-prefix v)) (cddr e)))
+      (with-name (if (var? v) (var-name v) (%without-prefix v)) e)
       e))
 
 ;; ---- The forms -------------------------------------------------------------------------------
@@ -465,6 +465,11 @@
                    ;; What debuggers see: the position, and the source without the body.
                    (append (list (position-of (cons x (plain body))) 'lambda (strip formals)) (if keep-source? (core-source (strip body)) '(...)))))))))
 (define keep-source? #f)                 ; for the REPL and the debugger
+(define-special 'case-lambda             ; see `case-procedure' in expand.scm
+  (lambda (x set)
+    (check-length x 1)
+    (case-procedure (map (lambda (clause) (let ((c (plain clause))) (check-length c 2) (expand-procedure (car c) (cdr c) set x))) (cdr x))
+                    (cons (position-of (cons x (cdr x))) (if keep-source? (core-source (strip x)) '(case-lambda ...))))))
 
 ;; x as the core can print it, and keep it as static data: it has other strings.
 (define (core-source x)
@@ -497,7 +502,7 @@
             (check-length x 4)
             (let ((procedure (within x (lambda () (expand-procedure (map car bindings) (cdddr x) inside x)))))
               (forget-variables loop)
-              (list 'letrec (list (list (car loop) (with-name (car loop) procedure))) (cons 'call (cons (car loop) inits)))))
+              (list 'letrec (list (list (car loop) (named-after (car loop) procedure))) (cons 'call (cons (car loop) inits)))))
           (let* ((bindings (check-bindings-r7rs (cadr x) x)) (vars (bind-variables! (map car bindings) inside x))
                  (values (map (lambda (v b) (expand-value v (cadr b) set)) vars bindings))
                  (body (expand-r7rs-body (cddr x) inside (pair? vars) x)))
@@ -702,28 +707,6 @@
               (list (list chosen (list (base '%select) (cons (base 'vector) (reverse operations))
                                        (if limit (list (base 'inexact) limit) #f) else?)))
               (cons (base 'cond) clauses))))))
-
-;; Choose the first clause that accepts the number of arguments.
-(define-r7rs-macro 'case-lambda
-  (lambda (x)
-    (check-length x 1)
-    (let ((args (base 'args)) (n (base 'n)) (f (base 'f)))
-      (list (base 'letrec)
-            (list (list f
-                        (list (base 'lambda) args
-                              (list (base 'let) (list (list n (list (base 'length) args)))
-                                    (cons (base 'cond)
-                                          (append
-                                           (map (lambda (clause)
-                                                  (check-length (plain clause) 2)
-                                                  (let* ((formals (plain (car (plain clause)))) (required (required-count formals)))
-                                                    (list (list (base (if (list? formals) '= '>=)) n required)
-                                                          (list (base 'apply) (cons (base 'lambda) clause) args))))
-                                                (cdr x))
-                                           (list (list (base 'else)
-                                                       (list (base '%trap) (list (base 'quote) 'arity) f n)))))))))
-            f))))
-(define (required-count formals) (if (pair? formals) (+ 1 (required-count (cdr formals))) 0))
 
 ;; (define-record-type name (constructor field ...) predicate (field accessor [modifier]) ...)
 ;; The representation is that of define-record in lib/macros.scm. Instead of

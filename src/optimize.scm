@@ -308,7 +308,9 @@
            (cond ((and (known-global? g) (not (eq? (global-state g) 'busy)))
                   (simplify-global! g)
                   (let* ((e (global-value g)) (all (if (list-ref e 3) (gather-rest args (caddr e)) args)))
-                    (cond ((or (not (= (length all) (length (caddr e)))) (and exact-names (rare-operation? (global-name g))))
+                    (cond ((split? e)
+                           (let ((x (call-of-clause e args))) (if x (simplify-call (cadr x) (cddr x)) (cons 'call (cons f args)))))
+                          ((or (not (= (length all) (length (caddr e)))) (and exact-names (rare-operation? (global-name g))))
                            (cons 'call (cons f args)))
                           ((small? e (global-name g)) (inside g (apply-lambda (counted-copy e) all)))
                           ((worth-specializing? e (global-name g) all)
@@ -325,13 +327,33 @@
 ;; reached. That is not for sure, so nobody should be warned of a wrong call.
 (define (wrong-number? f args)
   (and (pair? f) (eq? (car f) 'global)
-       (let ((g (global-info (cadr f))))
-         (and (known-global? g)
-              (let* ((e (global-value g)) (rest? (list-ref e 3)) (n (- (length (caddr e)) (if rest? 1 0))))
-                (not ((if rest? >= =) (length args) n)))))))
+       (let ((g (global-info (cadr f)))) (and (known-global? g) (not (takes? (global-value g) args))))))
 (define (arity-error f args)
   (make-begin (append (filter (lambda (a) (not (droppable? a))) args)
                       (list (list 'call '(global %trap) ''arity f (list 'quote (length args)))))))
+
+;; Is it a (case-lambda ...) whose clauses are global procedures, from `split-clauses'? Nothing in there is to be simplified.
+(define (split? e)
+  (and (lambda-form? e) (list-ref e 3)
+       (match (list-ref e 4) (('if _ ('call ('global _) . _) _) (if (case-description (list-ref e 4)) #t #f)) (_ #f))))
+;; Its first clause that fits these arguments, called with them; or #f.
+(define (call-of-clause e args)
+  (let loop ((params (vector-ref (case-description (list-ref e 4)) 1)) (x (list-ref e 4)))
+    (cond ((null? params) #f)
+          ((fits? (car params) args) (cons 'call (cons (cadr (caddr x)) (arguments-for (car params) args))))
+          (else (loop (cdr params) (cadddr x))))))
+(define (fits? params args)
+  (cond ((pair? params) (and (pair? args) (fits? (cdr params) (cdr args)))) ((null? params) (null? args)) (else #t)))
+(define (arguments-for params args)
+  (cond ((pair? params) (cons (car args) (arguments-for (cdr params) (cdr args))))
+        ((null? params) '())
+        (else (gather-rest args '(rest)))))
+;; Can a lambda be called with these arguments?
+(define (takes? e args)
+  (let ((d (case-description (list-ref e 4))))
+    (if d (any (lambda (params) (fits? params args)) (vector-ref d 1))
+        (let ((n (- (length (caddr e)) (if (list-ref e 3) 1 0))))
+          ((if (list-ref e 3) >= =) (length args) n)))))
 
 ;; ((lambda (x ...) body) arg ...) with simplified args
 (define (apply-lambda e args)
@@ -534,8 +556,9 @@
   (if (eq? (global-state g) 'new)
       (begin
         (set-global-state! g 'busy)
-        (let ((e (simplify-top (global-value g))))
-          (set-global-value! g (if (and (lambda-form? e) (not (global-open? g))) (loopify (global-name g) e) e)))
+        (if (split? (global-value g)) (count! (global-value g))
+            (let ((e (simplify-top (global-value g))))
+              (set-global-value! g (if (and (lambda-form? e) (not (global-open? g))) (loopify (global-name g) e) e))))
         (set-global-state! g 'done))))
 
 (define (simplify-top x)
