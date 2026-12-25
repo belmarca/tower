@@ -340,6 +340,7 @@
     (match x
       (('call ('global name) . _) (rare-operation? name))
       (('if _ _ x) (unusual? x))
+      (('begin ('prim '%inside . _) x) (unusual? x))
       (_ #f)))
   (match e
     (('if _ x (? unusual? _)) (usual-part x))

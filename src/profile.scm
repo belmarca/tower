@@ -41,7 +41,7 @@
 (define (running-procedures k)
   (define (from? info files) (and (vector-ref info 3) (any (lambda (file) (string-prefix? file (vector-ref info 3))) files)))
   (let loop ((k (vector-ref (%closure-parts k) 1)) (i 0) (n frame-limit) (call #f) (l '()))
-    (let* ((f (%stack-frame k i)) (place (and f (vector-ref f 0))) (info (if (vector? place) (outermost place) place))
+    (let* ((f (%stack-frame k i)) (place (and f (vector-ref f 0))) (info (outermost place))
            (seen (and info %disguised-frame (%disguised-frame f call))))     ; of an evaluated procedure?
       (define (next call l) (loop (vector-ref f 3) (vector-ref f 2) (- n 1) call l))
       (cond ((= n 0) (cons cut-off l))
@@ -51,8 +51,8 @@
             ((and (vector? info) (not (from? info '("src/profile.scm")))) (next #f (with-inlined place l)))
             (else (next #f l))))))
 
-;; A place in the code can be in procedures that have been inlined: see lib/debug.scm.
-(define (outermost place) (if (= (vector-length place) 2) (outermost (vector-ref place 1)) place))
+;; A place in the code can be in procedures that have been inlined: see lib/debug.scm. Or it is something else, such as #f.
+(define (outermost place) (if (and (vector? place) (= (vector-length place) 2)) (outermost (vector-ref place 1)) place))
 (define (with-inlined place l)           ; the descriptions of these, too, in front of l, outermost first
   (if (= (vector-length place) 2) (with-inlined (vector-ref place 1) (cons (vector-ref place 0) l)) (cons place l)))
 
