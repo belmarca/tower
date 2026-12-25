@@ -76,6 +76,8 @@
 (define %returned #f)                    ; what the debugger lets us return from: ,return in src/repl.scm
 
 (define (r7:error message . irritants) (r7:raise (make-condition 'error message irritants)))
+(define (%only-for-syntax . arguments)   ; see `at-run-time' in src/r7rs-compile.scm
+  (error "syntax objects exist only while a program is expanded: in transformers, and in define-for-syntax"))
 
 (define (r7:error-object? x) (condition? x))
 (define (r7:error-object-message c)

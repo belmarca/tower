@@ -147,8 +147,8 @@ with `define-primitive` ([LOWLEVEL.md](LOWLEVEL.md)). Each stands behind those t
   `runtime-procedures` in `src/prims.scm`.
 - **Known names.** `%trap` (3 args) is an ordinary procedure of the program, tail called when a check fails, after
   pushing the live variables as a frame so that they can be inspected.
-- **Space and interrupts.** Every procedure that pushes a frame or allocates, and every loop, starts with the test
-  described in VALUES.md (rule 4). If it fails, all live values go to the stack as a *retry frame*, and the runtime
+- **Space and interrupts.** Every procedure that pushes a frame or allocates, and every turn of a loop but the first, starts with the test
+  described in VALUES.md (rule 4). (A frame for a call of slow arithmetic may do without: `segment-cost` in src/backend-c.scm.) If it fails, all live values go to the stack as a *retry frame*, and the runtime
   is entered; when it returns into the retry frame, the procedure or loop starts again with those values. A stretch
   of code between two tests must use less than half the reserve (1024 words).
 - **Frames.** A frame is `return address, saved words...`, from the lowest address up.

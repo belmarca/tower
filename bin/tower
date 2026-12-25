@@ -10,6 +10,8 @@
 #     tower prog.scm -c -o prog.c   stop at the C code; without -o, print it
 #     tower prog.c   -o prog        start from the C code
 #     tower prog.scm -o prog --explain   what became of each (specialized ...)
+#     tower prog.scm -o prog --strict    stop if a variable is unbound or defined twice, or a
+#                                   call has a wrong number of arguments; else a warning
 #     tower --r7rs prog.scm -o prog an R7RS program; implied if one of its lines
 #                                   starts with (import or (define-library
 #     tower run prog.scm arg ...    compile and run at once, without an executable;
@@ -44,7 +46,7 @@ relocations=-Wl,-z,pack-relative-relocs
 # What a program does not use of the library stays out: docs/RUNTIME.md, "What gets into an executable".
 collect=-Wl,-z,start-stop-gc,--gc-sections        # in this order it is among those that src/run.scm knows
 case $LDFLAGS in *-fuse-ld=*) relocations= collect= ;; esac   # gold does not know them, and stops
-optimize=${OPT:--O2} output= explain= only_c= input= debug= link= define= r7rs= whole=
+optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= r7rs= whole=
 
 fail() { echo "tower: $*" >&2; exit 64; }
 is_r7rs() { grep -q '^(import[ (]\|^(define-library ' "$1"; }
@@ -141,7 +143,7 @@ while [ $# -gt 0 ]; do
             output=$2; shift ;;
         -g) debug=1 optimize="-O1 -g -fsanitize=address,undefined" ;;
         -c) only_c=1 ;;
-        --explain) explain=--explain ;;
+        --explain|--strict) options="$options $1" ;;
         --whole) whole=1 ;;
         -s) ;;                          # separately: that is what we do anyway
         -[ID]*) define="$define $1" ;;
@@ -169,7 +171,7 @@ esac
 [ -z "$r7rs" ] || compiler=$root/build/tower-r7rs
 if [ -n "$only_c" ]; then
     check_built
-    exec "$compiler" "$input" $steps $explain --library "$root/lib/" ${output:+-o "$output"}
+    exec "$compiler" "$input" $steps $options --library "$root/lib/" ${output:+-o "$output"}
 fi
 
 output=${output:-a.out}
@@ -178,7 +180,7 @@ case $input in *.c) whole=1 ;; *) check_built; ! hides "$input" || whole=1 ;; es
 
 if [ -z "$whole$debug$steps" ]; then    # the compiler links, and calls us with --archive
     export OPT="$optimize" LIBRARY_CFLAGS="$CFLAGS" CFLAGS="$CFLAGS$define" LINK="$relocations $collect $link $LDFLAGS" TOWER="$0" TOWER_COMPILER="$compiler"
-    exec "$compiler" --library "$root/lib/" $explain --separate "$input" "$output"
+    exec "$compiler" --library "$root/lib/" $options --separate "$input" "$output"
 fi
 
 temporary=$(mktemp -d); trap 'rm -rf "$temporary"' EXIT
@@ -187,7 +189,7 @@ case $input in
     *.c) c=$input ;;
     *)   c=$temporary/program.c
          [ -z "$debug" ] || c=$output.tower.c       # for the debugger
-         "$compiler" "$input" $steps $explain --library "$root/lib/" -o "$c" ;;
+         "$compiler" "$input" $steps $options --library "$root/lib/" -o "$c" ;;
 esac
 
 link="$relocations $define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"

@@ -147,9 +147,6 @@ the sizes and seconds for 125 to 1000 of them.
   only, by putting the popped frame back, saves 5 of 44 instructions for each call of fib, about 6% of
   the time. It works, but takes 75 lines of analysis to know where one may still go back.
 
-- **Leaving garbage in unused argument registers**, instead of zeroing them with three
-  `xor`: GCC then copies some live register into them. One instruction saved per
-  jump, not three.
 - **A higher inline limit for all procedures** (20, 28, 40): the C code of the compiler grows by
   2.5%, 8%, 9%. Of sha256, spectral-norm, nbody and bytecode only the first two gain,
   and these gain as much from the limit for leaves.

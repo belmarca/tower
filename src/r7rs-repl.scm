@@ -16,7 +16,7 @@
      (let ((theirs (world)))
        (define (leave!) (set-car! our-world (world)) (enter! theirs))
        (enter! (car our-world))
-       (let ((result (try thunk (lambda (c) (leave!) (r7:raise c)))))
+       (let ((result (try (lambda () (at-phase 0 thunk)) (lambda (c) (leave!) (r7:raise c)))))
          (leave!)
          result)))))
 
@@ -36,7 +36,7 @@
           (eval-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) body))))))
 
 (define (top-level-form? x)
-  (and (pair? x) (memq (car x) '(begin define define-values define-record-type define-syntax import define-library include)) #t))
+  (and (pair? x) (memq (car x) '(begin define begin-for-syntax define-for-syntax define-macro define-values define-record-type define-syntax import define-library include)) #t))
 
 (set! load-file
   (lambda (path)
@@ -58,6 +58,23 @@
   (lambda (x)
     (let* ((set (module-scopes (cdr our-world))) (meaning (and (pair? x) (identifier? (car x)) (lookup (car x) set))))
       (if (macro? meaning) (strip (in-our-world (lambda () (apply-macro meaning x set)))) x))))
+
+(set! show-steps
+  (lambda (x)
+    (define module (cdr our-world))
+    (define n 0)
+    (define (show name place before after)
+      (set! n (+ n 1))
+      (print n ". " name (if place (string-append ", defined at " place) ""))
+      (show-source before) (write-string "=>\n") (show-source after))
+    (expanding
+      (lambda ()
+        (in-our-world
+          (lambda ()
+            (watch-steps show
+              (lambda ()
+                (if (top-level-form? x) (expand-program (list x) module)
+                    (in-module module (lambda () (expand-r7rs x (module-scopes module)))))))))))))
 
 (set! show-source (lambda (x) (pretty-print (core-source x) stdout)))
 

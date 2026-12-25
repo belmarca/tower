@@ -112,8 +112,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 ## The direction since 24 December, 23:15: a real Scheme
 
 Decided by the owner: R7RS-small conformance comes first, and the core language is the layer beneath it.
-- [~] Chibi's R7RS suite, unchanged. First run: 1222 passed, 17 failed; 52 forms with complex numbers were left out (branch `conformance`)
-- [~] Complex numbers and `(scheme complex)`, at no cost for programs without them (branch `conformance`)
+- [x] Chibi's R7RS suite, unchanged, with `make check-chibi`: 1302 pass, 16 fail that ask for more than the report (docs/R7RS.md)
+- [x] Complex numbers and `(scheme complex)`; programs without them pay nothing in time (nbody 0.6%), 11 to 53 KB in size
 - [~] ecraven's r7rs-benchmarks: right results first, times when the machine is quiet
 - [~] An expander with sets of scopes (Flatt 2016): syntax objects with source lines, `syntax-case`, phases, a macro stepper. If
       possible one expander for both languages (branch `expander`, design first)
@@ -133,7 +133,12 @@ Fast builds still count, as far as the development loop needs them. The expander
 - [x] The study of what would make programs faster: docs/FASTER.md, with an ordered list of 11 points in section 6
 - [~] **Cheaper calls and returns** (branch `cheap-calls`): a call of an unknown procedure takes 60 instructions, 47 in Gambit, 23 in Chez. Three changes for every program: 3 to 7% of the instructions
 - [x] **call/cc** (branch `callcc`, merged): the usual case of an R7RS continuation in the runtime, and only the frames that are needed are copied back: ctak 0.20 to 0.14 s, two stacks that take turns 0.73 to 0.17
-- [~] **The collector** (branch `collector`): 60% of gcbench, 57% of earley, 41% of graphs, 33% of dynamic. First a picture, then `generations` brought up to date (question 9)
+- [ ] Assigned variables of local procedures that share state (a lexer, say) in one object, not in a cell each: parsing passes up to 8 cells at each call,
+      0.79 of the time if done by hand; simplex, too (proposal first, branch `shared-cells`)
+- [~] The placement of code: how much of each time is chance, and which options of gcc help all programs (branch `placement`)
+- [x] **The collector**: copying in line, following the cdr, fetching ahead: nboyer, earley, mperm and the compiler need 0.74 to 0.78 of the time, at the same
+      peak of memory; memory is given back little by little (list-ops 0.63)
+- [~] Generations, brought up to date for question 9: 68 to 98% of what is copied has been copied before (branch `collector`)
 - [-] **Base cases before registers are saved** (branch `entry`, 59743a1, works, NOT merged): tak takes 0.46 of the time, but of all programs only tak gains, for 100 lines:
       that would be work for a benchmark, not for programs. Splitting other recursions, too, made fib 12% better, but binary-trees 6% and primes 5% worse (instructions)
 - [~] The address of the thread's state is loaded again and again: cheaper with `-ftls-model=local-exec` for code that can only be in an executable. Tried: primes -5% instructions, ack and fib -2%
@@ -166,10 +171,28 @@ Fast builds still count, as far as the development loop needs them. The expander
       **Waits for the owner's decision:** a second body `usual` of a procedure in the IR, which holds until a rare call (big integers and the like) has returned, and a way back
       into the loop after it. That is versioning with a limit of two, so it is designed (docs/CHECKS.md on branch `facts`) and measured by hand, but not built.
       Facts inside a procedure (step 1) are being built, as every choice needs them
+- [~] **Where the code happens to lie** (branch `placement`): the same object files, linked in another order, run up to 23% faster or slower (lattice; bytecode 12.5, sha256
+      9.6, fib 8.5, quicksort 2). So one executable of each kind shows nothing below 10% for one program: compare times over several placements (a tool for it is being
+      made). To do: can gcc's options or ours avoid bad placements? Blocks that only end in rt_retry or rt_trap are 20% of the code: move them away. And
+      measure thread-local registers (`tls`, not merged) again in this way
+- [ ] **When is a version of a procedure for a known lambda worth it?** (`worth-specializing?` in optimize.scm.) Now: always, if its body has at most 80 nodes. So
+      `%guard`, when it became shorter, was copied into each procedure with a guard: 4 KB of C for 12 to 50 of 500 to 1000 instructions. Better: only if the
+      call is in a loop, or disappears; and count the uses. Measure on the compiler, Chibi's suite and ecraven's programs: size, gcc's time, instructions
+- [ ] An R7RS `guard` takes 55 to 200 instructions more in the runtime than before 1bcb8a1 (486 without an error). Presumably the way in which frames come back
+- [ ] A test hung once in more than 70 runs (threads, `races`, all cores, load 50; "nothing is left of a sleep"). Reading the code showed nothing. A program that is stopped
+      by a time limit should first show the stacks of all its threads (tests; branch `lines`)
+- [ ] `<`, `=`, `+` as values cost too much: `list-sort` with `<` takes 4253 instructions for each element, `vector-sort!` with a lambda 1430 (branch `variadic`,
+      after case-lambda). Small procedures in inner loops should cost no more than macros: in the hash tables macros brought 188 down to 86
+- [ ] Symbols as keys of hash tables: Gambit 0.37 s, ours 0.47 (bench/tables). Why? With strings and lists ours take a third of its time
+- [ ] An object that is hashed by its address could keep a number of its own, so that no table has to be made again after a collection. What would it cost the others?
+      Decide together with the generations (question 9): with them most objects stay where they are
 - [ ] **What is next to the compiler but decides speed too** (asked for by the owner, 24 December, 23:58). To measure first, on ecraven's programs and
       bench/: the collector (branch `generations`: decide again with programs that allocate much; size of the young part against the caches; huge pages);
       layout of objects and frames; the R7RS library (strings, output, `equal?`, `assoc`, hash tables, bignums); placement and alignment of code (moves small programs by up to
       20%); gcc's profile feedback and options for each part; time to start; memory bandwidth with several processors
+- [~] A development build: after a change of one line in the compiler, 88 of its 90 C files differ only in numbers, places in the data, but all are compiled
+      again (225 s CPU). With names for places, as modules have them, two or three are (branch `places`). Then `make quick`: the previous compiler
+      writes the C instead of the seed; `make` still starts from the seed
 - [ ] The REPL has no line editing of its own (`rlwrap` does it): history, completion of names, brackets
 - [~] SRFIs 1, 8, 69, 133, 132, 152, 26, 151, 28 and 2, in this order, at no cost for programs that do not import them; what a program does not use of
       any library is dropped (branch `srfi`)
@@ -256,7 +279,8 @@ Nothing waits for these; each says what is the case until you decide.
 19. **Type checks: ahead of time, or at run time?** In ecraven's programs 23% of the executed tests see one type only, but whole-program types cannot prove it: this
     part is what BBV and a JIT compete for (bench/: 4%). What there is to gain at all, in time (no test left, by whatever way): puzzle 47%, array1 28%, fft 18%,
     simplex 15%, conform 14%, most programs on lists and trees 0 to 11%. The study (docs/FASTER.md) recommends ahead of time, in steps, and no JIT: see "The main goal" above for the numbers.
-    Being built now, as every choice needs it: facts proved inside one procedure. Waiting for you: a second body of a procedure for the usual case, a small form of BBV (two
+    Being built now, as every choice needs it: facts proved inside one procedure. First times (busy machine): array1 0.64 and fft 0.81, as fast as without any test; puzzle 0.87 of 0.53,
+    simplex 0.98 of 0.85, quicksort and matrix nothing yet. Waiting for you: a second body of a procedure for the usual case, a small form of BBV (two
     versions at most), and types of parameters and results inside a module. The first is designed, the second only sketched; neither is built.
 20. (Not urgent.) **The processor's counters** (cache misses, wrong predictions) would make work on the collector and on memory less of a guess. They are closed here; opening them,
     `sudo sysctl kernel.perf_event_paranoid=1`, lowers a protection of the whole system until the next start. We manage without; tak, for which we first wanted them, is explained.

@@ -75,6 +75,21 @@ Type ,help for help.
   1 in product (typed:62): l = (3 4), operand = 3
 1> breakpoints: ()
 1> 12
+> > > > (2 2 2)
+> 1. dup, defined at typed:76
+(dup (or #f x))
+=>
+(let ((x.1 (or #f x))) (list x.1 x.1 x.1))
+2. or
+(or #f x)
+=>
+(let ((x.2 #f)) (if x.2 x.2 (or x)))
+3. or
+(or x)
+=>
+x
+> > error: typed:80: this variable exists at another phase: v
+> new
 > #\ß
 > (typed data)
 > > > > compiled 14 procedures
