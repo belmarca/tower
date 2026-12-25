@@ -59,6 +59,18 @@ ours.
   are missing it says how many it covers, and such means are not comparable
   with each other. `binary-trees-arena` does not count.
 
+## Has a change made it faster?
+
+    tools/compare-times OLD NEW                     two trees with a built compiler, all programs
+    tools/compare-times OLD NEW fib sha256=300      only these, with another size
+    tools/compare-times . . --new-opt "-O2 -falign-loops=32" fib       the same tree, other options for gcc
+    tools/compare-times OLD NEW --r7rs DIR r7rs/lattice r7rs/all       ecraven's programs, from DIR
+
+`run.py` runs one executable of each program, and is for comparing with C and others. For two versions of ours that is not enough: the same
+instructions take up to 21% more time at another address modulo 64, and any change moves code (docs/PERFORMANCE.md, "Placement").
+`compare-times` links each program 8 times, so that its code is once at each of the four places in two orders, runs all by turns, and prints
+the ratio of the means and how much noise there is in it, or `no difference shown`. The sizes are `time` in bench.toml.
+
 ## Fairness, and what to keep in mind
 
 **C is not checked.** Our language checks types, bounds and overflow. The C
@@ -131,6 +143,22 @@ decimal constants correctly, or nearly.
 | trees of 2^16 by 640 threads (allocating) | 0.93 ms | 0.35 ms | 0.27 ms |
 
 Threads that only talk to each other gain nothing from more processors: what they share has to travel.
+
+## Hash tables
+
+`bench/tables/` has a program for R7RS and (srfi 69) whose keys are strings, symbols and lists, `tables.scm`, and the same with the
+tables that Gambit has built in, `gambit.scm`. Both include `program.scm`, and must print the same but for the seconds. `bench/run.py` does not run them.
+
+    tower bench/tables/tables.scm -o tables && ./tables 5                   # each part five times
+    gsc -exe -o tables-gambit bench/tables/gambit.scm && ./tables-gambit 5
+
+Seconds, the least of six runs by turns, one core each, but on a machine that was busy with other work (2026-12-25), so only roughly:
+
+| keys | what for | Tower | Gambit 4.9.7 |
+|---|---|---|---|
+| strings, `string=?` | count a million words, and delete some | 0.55 | 1.44 |
+| symbols, `eq?` | the modules that one needs, of 41761 | 0.47 | 0.37 |
+| lists, `equal?` | all 181440 positions of the 8-puzzle | 0.37 | 1.37 |
 
 ## Counting instructions
 

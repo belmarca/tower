@@ -14,6 +14,7 @@
 (include "../../src/optimize.scm")
 (include "../../src/specialize.scm")
 (include "../../src/lower.scm")
+(include "../../src/facts.scm")
 (include "../../src/improve.scm")
 (include "../../src/low.scm")
 (include "../../src/exact.scm")

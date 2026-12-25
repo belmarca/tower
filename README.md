@@ -25,8 +25,9 @@ much longer, about an hour of processor time.
   `make reproduce` checks that every C compiler you have leads to the same bytes, in any directory.
 - **Fast programs.** Procedures become C functions that tail-call each other with
   everything in registers; floating point values that do not escape are plain
-  doubles. Sixteen small programs take twice the time of C, compiled with `gcc -O2`, on average
-  (from 0.4 to 7 times): [results](bench/RESULTS.md), and [what they mean](bench/README.md).
+  doubles. Seventeen small programs take 1.6 times as long as C, compiled with `gcc -O2`, on average
+  (from 0.2 to 7 times): [results](bench/RESULTS.md), and [what they mean](bench/README.md). In ecraven's r7rs-benchmarks,
+  it is on average the fastest of four systems on our machine, before Chez, Gambit and Bigloo: [table](bench/ECRAVEN.md).
 - **Readable C.** The generated code is written with a small set of macros,
   explained in [runtime/c/word.h](runtime/c/word.h) and `vm.h`. See for yourself:
   `bin/tower -c prog.scm -o prog.c`.
@@ -51,7 +52,7 @@ much longer, about an hour of processor time.
   separately, when they have changed; small procedures are inlined in either case ([docs/MODULES.md](docs/MODULES.md)).
 - **Write an interpreter, get a compiler.** `(specialize run '(if0 x 1 (* x (self (- x 1)))))`: the interpreter `run` is
   evaluated away when your program is compiled, and what remains is a factorial. In our examples this is about as fast
-  as the same program written by hand ([the tour](docs/TUTORIAL.md#10-an-interpreter-that-disappears), [docs/SPECIALIZE.md](docs/SPECIALIZE.md)).
+  as the same program written by hand ([the tour](docs/TUTORIAL.md#11-an-interpreter-that-disappears), [docs/SPECIALIZE.md](docs/SPECIALIZE.md)).
 - **First-class continuations in constant time**, recursion limited by memory only,
   and a parallel garbage collector.
 - **Runs standard Scheme too.** R7RS-small, with hygienic macros and libraries, is a layer
@@ -113,7 +114,7 @@ much longer, about an hour of processor time.
 
 ## Requirements
 
-Linux on x86-64, GCC 15 or later (for `musttail` and `preserve_none`), make. gcc is also needed to
+Linux on x86-64, GCC 15 or later (for `musttail` and `preserve_none`), make, and awk (any). gcc is also needed to
 *use* the system: `tower run`, `,compile` and host code call it. If `rlwrap` is installed, the REPL has
 line editing and history.
 

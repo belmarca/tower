@@ -57,6 +57,14 @@
         ((eq? (scope-use-in (scopes-newest set)) context) (without-uses (scopes-others set) context))
         (else (add-scope (scopes-newest set) (without-uses (scopes-others set) context)))))
 
+;; For a template: without the scopes of the bindings around it that belong to its transformer, which are newer than the number. So the
+;; same name is the same in all templates of a transformer, whatever variables it has there.
+(define (without-bindings set number)
+  (cond ((or (null? set) (<= (scope-number (scopes-newest set)) number)) set)
+        ((or (scope-expansion? (scopes-newest set)) (table? (scope-bindings (scopes-newest set))))
+         (add-scope (scopes-newest set) (without-bindings (scopes-others set) number)))
+        (else (without-bindings (scopes-others set) number))))
+
 (define (subset? a b)
   (cond ((or (eq? a b) (null? a)) #t)
         ((null? b) #f)
@@ -119,7 +127,9 @@
   (find (lambda (b) (and (eq? (binding-symbol b) symbol) (eq? (binding-scopes b) set) (eq? (binding-phase b) phase)))
         (bindings-of symbol (scopes-newest set))))
 
+(define highest-phase 0)                 ; of all bindings
 (define (bind! symbol set phase meaning where)
+  (if (> phase highest-phase) (set! highest-phase phase))
   (let ((old (own-binding symbol set phase)) (scope (scopes-newest set)))
     (if old
         (begin (set-binding-meaning! old meaning) (set-binding-where! old where))
@@ -130,21 +140,22 @@
 ;; scope on is the largest: other candidates are kept in older scopes, so they are subsets of
 ;; it. That is the usual case; for others we have to see all candidates.
 (define (find-binding symbol set phase)
-  (define (fits? b) (and (eq? (binding-symbol b) symbol) (eq? (binding-phase b) phase)))
   (let next-scope ((rest set))
     (if (null? rest) #f
         (let look ((l (bindings-of symbol (scopes-newest rest))) (other? #f))
           (cond ((pair? l)
-                 (cond ((not (fits? (car l))) (look (cdr l) other?))
+                 (cond ((not (binds? (car l) symbol phase)) (look (cdr l) other?))
                        ((eq? (binding-scopes (car l)) rest) (car l))
                        (else (look (cdr l) (or other? (subset? (binding-scopes (car l)) set))))))
-                (other? (largest-binding (candidates symbol rest fits?) symbol))
+                (other? (largest-binding (candidates symbol rest phase) symbol))
                 (else (next-scope (scopes-others rest))))))))
 
-(define (candidates symbol set fits?)
+;; Not a closure in find-binding, which is called for each name of a program.
+(define (binds? b symbol phase) (and (eq? (binding-symbol b) symbol) (eq? (binding-phase b) phase)))
+(define (candidates symbol set phase)
   (let loop ((rest set))
     (if (null? rest) '()
-        (append (filter (lambda (b) (and (fits? b) (subset? (binding-scopes b) set))) (bindings-of symbol (scopes-newest rest)))
+        (append (filter (lambda (b) (and (binds? b symbol phase) (subset? (binding-scopes b) set))) (bindings-of symbol (scopes-newest rest)))
                 (loop (scopes-others rest))))))
 
 (define (largest-binding l symbol)

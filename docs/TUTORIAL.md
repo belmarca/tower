@@ -14,8 +14,9 @@ Times, and the numbers in names like `x.123`, will be different for you.
 7. [Programs: run, debug, profile](#7-programs-run-debug-profile)
 8. [Modules](#8-modules)
 9. [Standard Scheme](#9-standard-scheme)
-10. [An interpreter that disappears](#10-an-interpreter-that-disappears)
-11. [The bootstrap](#11-the-bootstrap)
+10. [Macros that are procedures](#10-macros-that-are-procedures)
+11. [An interpreter that disappears](#11-an-interpreter-that-disappears)
+12. [The bootstrap](#12-the-bootstrap)
 
 Build it first, with `make -j8`. For line editing and history in the REPL, install `rlwrap`:
 `bin/tower` uses it if it is there. Below, `tower` is `bin/tower`; put it in your path, or
@@ -236,10 +237,12 @@ SEGMENT(f_sum_of_squares) {
     POLL(f_sum_of_squares, 1);
     word acc_1 = FIX(0);
     word l_2 = l_1;
+    goto fold_left_1_entered;
   fold_left_1:
     if (!SPACE_FOR(0)) {
-        JUMP2(f_sum_of_squares_fold_left_1, NOTHING, acc_1, l_2);
+        JUMP2(f_sum_of_squares_fold_left_1, UNUSED, acc_1, l_2);
     }
+  fold_left_1_entered:
     {
         if (IS_PAIR(l_2)) {
             word x_1 = CAR(l_2);
@@ -273,7 +276,7 @@ processor want to collect, was control-C typed? The second segment is where the 
 after such an interruption. `TRAP` reports an error; `k_sum_of_squares_1` is the name of a constant, here the description of the
 procedure for the message.
 
-How fast is this? Sixteen small programs take, on average, twice the time of the same in C with `gcc -O2`, which
+How fast is this? Seventeen small programs take, on average, 1.6 times as long as the same in C with `gcc -O2`, which
 checks neither types nor bounds nor overflow. [The table](../bench/RESULTS.md), and [what to keep in
 mind](../bench/README.md#fairness-and-what-to-keep-in-mind).
 
@@ -653,7 +656,71 @@ error: /: division by zero: 0 0
 
 What differs from the report is listed in [R7RS.md](R7RS.md#deviations).
 
-## 10. An interpreter that disappears
+## 10. Macros that are procedures
+
+The macros of the report are rules, and rules cannot say what is wrong. Here is a loop, first with one:
+
+```repl tower --r7rs
+Type ,help for help.
+> (define-syntax for
+    (syntax-rules (in) ((_ x in l body ...) (for-each (lambda (x) body ...) l))))
+> (for x in '(1 2 3) (write (* x x)) (newline))
+1
+4
+9
+> (for 5 in '(1 2 3) (newline))
+error: typed:4: bad syntax: (lambda (5) (newline))
+```
+
+The user of `for` has written no `lambda`. With `(tower syntax)` a macro can be a procedure, from the form to another one.
+`syntax-case` has the patterns of `syntax-rules`, but what follows a pattern is an expression. `#'` makes a form from a
+template. In between, anything can be computed:
+
+```repl
+> (import (tower syntax))
+> (define-for-syntax (check-name x)
+    (if (not (identifier? x)) (syntax-violation 'for "expected a name, not" x)))
+> (define-syntax for
+    (lambda (stx)
+      (syntax-case stx (in)
+        ((_ x in l body ...)
+         (begin
+           (check-name #'x)
+           #'(for-each (lambda (x) body ...) l)))
+        (_ (syntax-violation 'for "expected (for name in list body ...), not" stx)))))
+> (for 5 in '(1 2 3) (newline))
+error: typed:16: for: expected a name, not 5
+> (for x '(1 2 3) (newline))
+error: typed:17: for: expected (for name in list body ...), not (for x '(1 2 3) (newline))
+```
+
+The macro runs while the program is expanded, when the program's own procedures do not exist yet. So its helper is
+defined with `define-for-syntax`. In a compiled program there is nothing left of either.
+
+`,expand` shows what macros make of a form, step by step. This one uses `for`:
+
+```repl
+> (define-syntax for-pairs
+    (syntax-rules ()
+      ((_ x y l body ...) (for p in l (let ((x (car p)) (y (cdr p))) body ...)))))
+> ,expand (for-pairs p q '((1 . 2)) (write (+ p q)))
+1. for-pairs, defined at typed:18
+(for-pairs p q '((1 . 2)) (write (+ p q)))
+=>
+(for p.1 in.1 '((1 . 2)) (let ((p (car p.1)) (q (cdr p.1))) (write (+ p q))))
+2. for, defined at typed:8
+(for p.1 in.1 '((1 . 2)) (let ((p (car p.1)) (q (cdr p.1))) (write (+ p q))))
+=>
+(for-each (lambda (p.1) (let ((p (car p.1)) (q (cdr p.1))) (write (+ p q))))
+          '((1 . 2)))
+> ,q
+```
+
+There are two variables called `p` here. The one with `.1` was inserted by the first step, the other is ours, and they do
+not get into each other's way: that is hygiene. How it works is in [EXPANDER.md](EXPANDER.md), and all that
+`(tower syntax)` has in [R7RS.md](R7RS.md#tower-syntax).
+
+## 11. An interpreter that disappears
 
 An interpreter for a small language is quickly written. This one is for arithmetic with one
 variable, `x`, and calls of the program itself:
@@ -721,7 +788,7 @@ from 24.12. to 26.12.
 `examples/languages/` has larger ones, among them regular expressions, and a functional language in which one can write whole
 files (`#lang small`). [SPECIALIZE.md](SPECIALIZE.md) says when this is worth it, how it works, and where it ends.
 
-## 11. The bootstrap
+## 12. The bootstrap
 
 The repository contains no generated code. `make` compiles `seed/seed.c`, an interpreter for the core
 language, which runs the compiler, from source, on itself. This gives `build/stage1.c`. From that,

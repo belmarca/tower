@@ -1,0 +1,34 @@
+(use "m.scm")
+(define (all) (list (area 1) (area 1 2) (area 1 2 3)))
+(all)
+,compile
+(all)
+(define two (case-lambda ((a) (list 'a a)) ((a b) (list 'ab a b))))
+(define (f) (list (two 1) (two 1 2)))
+(f)
+,compile
+(f)
+(two)
+(two 1 2 3)
+(procedure-parameters two)
+(define two (case-lambda ((a) (list 'new a)) ((a b) (list 'new2 a b))))
+(f)
+,compile
+(f)
+(define two (case-lambda ((a) (car a)) ((a b) (car b))))
+,compile
+(+ 1 (two 1 2))
+,b
+,q
+(set! two (lambda l (cons 'set l)))
+(f)
+,compile
+(f)
+(define (one) 1)
+(define (g) (list (one)))
+,compile
+(set! one (lambda () 2))
+(g)
+,compile
+(g)
+(set! area list)

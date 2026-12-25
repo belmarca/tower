@@ -24,6 +24,7 @@
 (check (eq? (without-uses (set-of u2 u1 a) 'here) (set-of a)) #t)
 (check (eq? (without-uses (set-of u3 u1 a) 'here) (set-of u3 a)) #t)
 (check (eq? (without-uses (set-of u2 e u1 a) 'here) (set-of e u1 a)) #t)
+(check (eq? (without-bindings (set-of e u1 d c b a) (scope-number b)) (set-of e c b a)) #t)
 
 ;; ---- Syntax objects
 (define (sets-in x)                      ; ((symbol number ...) ...), of all identifiers in x
@@ -83,7 +84,7 @@
 (define (is? name) (lambda (id set) (eq? (bare id) name)))
 (define (rule pattern template)          ; form -> form or #f
   (let* ((p (translate-pattern pattern '() (is? 'else) (is? '$) (is? '_)))
-         (t (translate-template template '() (lambda (id set) (let ((v (find (lambda (v) (eq? (bare (car v)) id)) (cdr p)))) (if v (cdr v) #f))) (is? '$))))
+         (t (translate-template template '() (lambda (id set) (let ((v (find (lambda (v) (eq? (bare (car v)) id)) (cdr p)))) (if v (cdr v) #f))) (is? '$) (lambda (set) set))))
     (lambda (form)
       (let ((values (make-vector (length (cdr p)) #f)))
         (if (match! (car p) form '() values) (datum-of (fill-template t values c)) #f)))))
@@ -115,7 +116,7 @@
 (check-error (try-rule '(a a) 'a '(1 1)) "appears twice")
 (check-error (try-rule '((a $) (b $)) '((a b) $) '((1 2) (3))) "different lengths")
 ;; What is inserted has the scope, what was there has not; whatever objects the form is made of.
-(define moved (translate-template '(k (k2 5) x) (set-of a) (lambda (id set) (if (eq? id 'x) '(0 . 0) #f)) (is? '$)))
+(define moved (translate-template '(k (k2 5) x) (set-of a) (lambda (id set) (if (eq? id 'x) '(0 . 0) #f)) (is? '$) (lambda (set) set)))
 (check (sets-in (fill-template moved (vector (wrap 'y (set-of b))) c)) '((k 3 1) (k2 3 1) (y 2)))
 (check (sets-in (fill-template moved (vector (wrap 'y (set-of b))) #f)) '((k 1) (k2 1) (y 2)))
 (define (scattered x)                    ; the same form, with objects at random places

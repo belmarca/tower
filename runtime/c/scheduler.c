@@ -524,8 +524,10 @@ static void rest(void)
     resting = 0;
 }
 
-/* An OS thread of its own: from time to time, interrupt processors that have
-** something else to do. They will notice at their next test for space. */
+/* An OS thread of its own: from time to time, interrupt all processors. They will notice at their next
+** test for space. Those that have something else to do run another thread then. The others only go
+** on, but have to read all variables and objects from memory again: GCC may keep what a loop reads in a register, so
+** without this, a thread that waits for another one to change a variable might never see it. */
 [[maybe_unused]] static void *ticker(void *unused)
 {
     struct timespec slice = { 0, TIME_SLICE };
@@ -544,10 +546,9 @@ static void rest(void)
             struct queue *q = &queues[i];
             if (due || unwatched || __atomic_load_n(&overflow_count, __ATOMIC_RELAXED)
                 || __atomic_load_n(&processors[i]->ready, __ATOMIC_RELAXED)
-                || __atomic_load_n(&q->head, __ATOMIC_RELAXED) != __atomic_load_n(&q->tail, __ATOMIC_RELAXED)) {
+                || __atomic_load_n(&q->head, __ATOMIC_RELAXED) != __atomic_load_n(&q->tail, __ATOMIC_RELAXED))
                 __atomic_store_n(&processors[i]->preempt, 1, __ATOMIC_RELAXED);
-                interrupt(processors[i]);
-            }
+            interrupt(processors[i]);
         }
     }
     return unused;

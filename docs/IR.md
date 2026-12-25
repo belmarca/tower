@@ -98,6 +98,8 @@ its errors are those of `(- x)`.
 
     %car %cdr %set-car! %set-cdr!
     %fx+ %fx- %fx* %fxnegate      (overflow)
+    %fx-sum-fits? %fx-difference-fits? %fx-product-fits?      test: does the result fit?
+    %fxquotient %fxremainder      (the divisor is known to be greater than 0)
     %fx= %fx< %fx> %fx<= %fx>=    test
     %fxand %fxor %fxxor %wrap+ %wrap- %wrap*
     %shift-left %shift-right      (the count is a constant from 0 to 60)
@@ -107,6 +109,7 @@ its errors are those of `(- x)`.
     %need-flonum                  (a op): a itself, or an error of op if it is no flonum
     %vector-ref %vector-set!      (vector and fixnum known; bounds)
     %byte-ref %byte-set!          (string and fixnum index known; bounds, and byte must be a fixnum 0..255)
+    %element %set-element! %byte  the same, and the index is known to be good: no test
     %vector-length %string-length
 
 **Large integers** (NUMBERS.md; unchecked):
@@ -147,8 +150,8 @@ with `define-primitive` ([LOWLEVEL.md](LOWLEVEL.md)). Each stands behind those t
   `runtime-procedures` in `src/prims.scm`.
 - **Known names.** `%trap` (3 args) is an ordinary procedure of the program, tail called when a check fails, after
   pushing the live variables as a frame so that they can be inspected.
-- **Space and interrupts.** Every procedure that pushes a frame or allocates, and every loop, starts with the test
-  described in VALUES.md (rule 4). If it fails, all live values go to the stack as a *retry frame*, and the runtime
+- **Space and interrupts.** Every procedure that pushes a frame or allocates, and every turn of a loop but the first, starts with the test
+  described in VALUES.md (rule 4). (A frame for a call of slow arithmetic may do without: `segment-cost` in src/backend-c.scm.) If it fails, all live values go to the stack as a *retry frame*, and the runtime
   is entered; when it returns into the retry frame, the procedure or loop starts again with those values. A stretch
   of code between two tests must use less than half the reserve (1024 words).
 - **Frames.** A frame is `return address, saved words...`, from the lowest address up.

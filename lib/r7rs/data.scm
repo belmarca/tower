@@ -58,9 +58,33 @@
 
 ;;; ---------------------------------------------------------------- Equivalence
 
+;; Is x equal, in the sense of eqv? and equal?, only to what is eq? to it? That is so for symbols and for all that
+;; is no object in memory: fixnums, characters, constants, flonums without a box (docs/VALUES.md).
+(define-layout (any-object value 2) (header word) (words address))
+(define-primitive (%only-eq? (x value)) value
+  (let ((tag (bitwise-and (value->word x) 7)))
+    (cond ((= tag 1) #f)
+          ((= tag 2) (= (bitwise-and (any-object-header x) #x1F00) #x400))
+          (else #t))))
+
+;; Are a and b two strings, flonums in boxes or large integers with the same contents? They are the objects whose
+;; fields are not values, with kinds from 16 on: if kind, size and all words are the same.
+(define-primitive (%same-contents? (a value) (b value)) value
+  (if (and (= (bitwise-and (value->word a) 7) 2) (= (bitwise-and (value->word b) 7) 2)
+           (= (any-object-header a) (any-object-header b)) (not (= (bitwise-and (any-object-header a) #x1000) 0)))
+      (let* ((header (any-object-header a)) (count (unsigned-shift-right header 16))
+             (size (if (= (bitwise-and header #x1F00) #x1000) count (* count 8)))
+             (p (any-object-words a)) (q (any-object-words b)))
+        (let loop ((i 0))
+          (cond ((>= i size) #t)
+                ((= (load (+ p i)) (load (+ q i))) (loop (+ i 8)))
+                (else #f))))
+      #f))
+
 (define (r7:eqv? a b)
   (cond ((eq? a b) #t)
-        ((flonum? a) (eqv? a b))
+        ((%only-eq? a) #f)
+        ((%same-contents? a b) (not (string? a)))
         ((%complex? a) (%complex-arithmetic 'eqv? a b))
         (else (%same-number? a b))))
 
@@ -68,32 +92,41 @@
 ;; compare while counting steps. If that takes too long, there may be a cycle:
 ;; start again and remember the pairs of objects that we have assumed equal.
 (define (r7:equal? a b)
-  (let ((left (%equal-steps a b 1000000)))
-    (cond ((not left) #f)
-          ((> left 0) #t)
-          (else (%equal-graphs? a b (make-identities))))))
+  (if (or (pair? a) (vector? a))
+      (let ((left (%equal-steps a b 1000000)))
+        (cond ((> left 0) #t)
+              ((< left 0) #f)
+              (else (%equal-graphs? a b (make-identities)))))
+      (%equal-leaves? a b)))
 
 (define (%equal-leaves? a b)
-  (cond ((text? a) (and (text? b) (%text=? a b)))
-        ((string? a) (and (string? b) (string=? a b)))
+  (cond ((eq? a b) #t)
+        ((%only-eq? a) #f)
+        ((%same-contents? a b) #t)
+        ((text? a) (and (text? b) (%text=? a b)))
         (else (r7:eqv? a b))))
 
-;; #f if a and b differ. Otherwise the number of steps left of the n we had: if
-;; it is 0, we do not know.
+;; -1 if a and b differ. Otherwise the number of steps left of the n we had: if it is 0, we do not know.
+;; A step is a pair or a vector; the stack only grows with the depth of the cars.
+(define-macro (%equal-parts x y n)      ; most parts need no call
+  (let ((a (gensym "a")) (b (gensym "b")))
+    `(let ((,a ,x) (,b ,y)) (cond ((eq? ,a ,b) ,n) ((%only-eq? ,a) -1) (else (%equal-steps ,a ,b ,n))))))
 (define (%equal-steps a b n)
-  (cond ((or (eq? a b) (= n 0)) n)
+  (cond ((= n 0) 0)
         ((pair? a)
-         (and (pair? b)
-              (let ((n (%equal-steps (car a) (car b) (- n 1))))
-                (and n (%equal-steps (cdr a) (cdr b) n)))))
+         (if (pair? b)
+             (let ((n (%equal-parts (car a) (car b) (- n 1))))
+               (if (> n 0) (%equal-parts (cdr a) (cdr b) n) n))
+             -1))
         ((vector? a)
-         (and (vector? b)
-              (= (vector-length a) (vector-length b))
-              (let loop ((i 0) (n (- n 1)))
-                (if (or (not n) (= n 0) (= i (vector-length a)))
-                    n
-                    (loop (+ i 1) (%equal-steps (vector-ref a i) (vector-ref b i) n))))))
-        (else (and (%equal-leaves? a b) n))))
+         (if (and (vector? b) (= (vector-length a) (vector-length b)))
+             (let loop ((i 0) (n (- n 1)))
+               (if (or (<= n 0) (= i (vector-length a)))
+                   n
+                   (loop (+ i 1) (%equal-parts (vector-ref a i) (vector-ref b i) n))))
+             -1))
+        ((%equal-leaves? a b) n)
+        (else -1)))
 
 ;; Objects assumed equal are in the same class. A class is a tree, whose nodes
 ;; know their parent. Each comparison of two pairs or vectors merges two
@@ -130,20 +163,29 @@
 
 (define (r7:list-set! l k x) (set-car! (list-tail l k) x))
 
-;; member and assoc take an optional predicate.
+;; With a key such as a symbol or a fixnum, all of these are memq and assq.
 (define (r7:memv x l)
-  (and (pair? l) (if (r7:eqv? x (car l)) l (r7:memv x (cdr l)))))
+  (if (%only-eq? x) (memq x l) (let loop ((l l)) (and (pair? l) (if (r7:eqv? x (car l)) l (loop (cdr l)))))))
 (define (r7:assv x l)
-  (and (pair? l) (if (r7:eqv? x (caar l)) (car l) (r7:assv x (cdr l)))))
-(define (r7:member x l . same?)
-  (let ((same? (if (pair? same?) (car same?) r7:equal?)))
-    (let loop ((l l)) (and (pair? l) (if (same? x (car l)) l (loop (cdr l)))))))
-(define (r7:assoc x l . same?)
-  (let ((same? (if (pair? same?) (car same?) r7:equal?)))
-    (let loop ((l l)) (and (pair? l) (if (same? x (caar l)) (car l) (loop (cdr l)))))))
+  (if (%only-eq? x) (assq x l) (let loop ((l l)) (and (pair? l) (if (r7:eqv? x (caar l)) (car l) (loop (cdr l)))))))
 
-(define (r7:apply f a . l)
-  (apply f (let loop ((a a) (l l)) (if (null? l) a (cons a (loop (car l) (cdr l)))))))
+;; member and assoc take an optional predicate.
+(define (r7:member x l . same?)
+  (cond ((pair? same?)
+         (let ((same? (car same?))) (let loop ((l l)) (and (pair? l) (if (same? x (car l)) l (loop (cdr l)))))))
+        ((%only-eq? x) (memq x l))
+        (else (let loop ((l l)) (and (pair? l) (if (r7:equal? x (car l)) l (loop (cdr l))))))))
+(define (r7:assoc x l . same?)
+  (cond ((pair? same?)
+         (let ((same? (car same?))) (let loop ((l l)) (and (pair? l) (if (same? x (caar l)) (car l) (loop (cdr l)))))))
+        ((%only-eq? x) (assq x l))
+        (else (let loop ((l l)) (and (pair? l) (if (r7:equal? x (caar l)) (car l) (loop (cdr l))))))))
+
+(define r7:apply
+  (case-lambda
+    ((f l) (apply f l))
+    ((f a l) (apply f (cons a l)))
+    ((f a . l) (apply f (let loop ((a a) (l l)) (if (null? l) a (cons a (loop (car l) (cdr l)))))))))
 
 ;; Compositions of three and four car and cdr that the core does not have.
 (define (r7:caaaar x) (car (caaar x)))
@@ -178,10 +220,29 @@
 (define (r7:vector-fill! v x . range)
   (%with-range 'vector-fill! range (vector-length v)
     (lambda (start end) (do ((i start (+ i 1))) ((= i end)) (vector-set! v i x)))))
-(define (r7:vector-append . l) (list->vector (append-map vector->list l)))
-(define (r7:vector-map f v . more) (list->vector (apply map f (map vector->list (cons v more)))))
-(define (r7:vector-for-each f v . more)
-  (if (null? more) (vector-for-each f v) (apply for-each f (map vector->list (cons v more)))))
+(define r7:vector-append
+  (case-lambda ((a b) (vector-append a b)) (l (list->vector (append-map vector->list l)))))
+;; What f has returned is put into a new vector at the end: f may return again.
+(define r7:vector-map
+  (case-lambda
+    ((f v)
+     (let ((n (vector-length v)))
+       (let loop ((i 0) (l '())) (if (< i n) (loop (+ i 1) (cons (f (vector-ref v i)) l)) (%reversed->vector l n)))))
+    ((f v w)
+     (let ((n (min (vector-length v) (vector-length w))))
+       (let loop ((i 0) (l '()))
+         (if (< i n) (loop (+ i 1) (cons (f (vector-ref v i) (vector-ref w i)) l)) (%reversed->vector l n)))))
+    ((f v . more) (list->vector (apply map f (map vector->list (cons v more)))))))
+(define (%reversed->vector l n)
+  (let ((v (make-vector n 0)))
+    (do ((i (- n 1) (- i 1)) (l l (cdr l))) ((< i 0) v) (vector-set! v i (car l)))))
+(define r7:vector-for-each
+  (case-lambda
+    ((f v) (vector-for-each f v))
+    ((f v w)
+     (let ((n (min (vector-length v) (vector-length w))))
+       (do ((i 0 (+ i 1))) ((= i n)) (f (vector-ref v i) (vector-ref w i)))))
+    ((f v . more) (apply for-each f (map vector->list (cons v more))))))
 
 ;;; ---------------------------------------------------------------- Bytevectors: core strings
 

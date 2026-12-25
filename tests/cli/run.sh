@@ -55,6 +55,9 @@ try 0 precious cat one.c
 
 # Compiled separately, or as a whole if somebody asks for it; (hide-program) does.
 try 0 '' tower --whole one.scm -o whole
+mkdir two.tower; echo mine >two.tower/0                 # we write such a directory, but this one is not ours
+try 0 '' tower --whole one.scm -o two; try 0 one ./two; try 0 mine cat two.tower/0
+try 1 '' test -e whole.tower
 try 0 one ./whole
 [ $(($(wc -c <whole) * 10)) -lt $(($(wc -c <one) * 11)) ] || { failed=$((failed + 1)); echo "FAILED: --whole is larger"; }
 try 0 '' tower -s one.scm -o separate                   # the default had to be asked for once
@@ -191,6 +194,14 @@ try 0 'warnings.scm:4: warning: unbound variable: prnt'                  tower r
 try 0 'warnings.scm:5: warning: f takes 1 argument, here it gets 2'      tower run warnings.scm
 try 0 'warnings.scm:6: warning: unbound variable: nosuch'                tower run warnings.scm
 try 0 'warnings.scm:4: warning: unbound variable: prnt'                  tower warnings.scm -c -o warnings.c
+echo '(define (f) 1)
+(define (g) 2)
+(define (f) 3)
+(print (f))' >twice.scm
+try 0 'twice.scm:3: warning: f is defined twice, before at twice.scm:1'  tower twice.scm -o twice
+try 0 3                                                                 ./twice
+try 65 'error: --strict: there are warnings'                            tower twice.scm --strict -o twice
+try 65 'twice.scm:3: warning: f is defined twice, before at twice.scm:1' tower --whole --strict twice.scm -o twice
 # the library's procedures, which are not in the program: too few, too many, in a procedure not called
 wrong_number() {                        # program, warning, error
     echo "$1" >wrong.scm
