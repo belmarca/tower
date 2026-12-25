@@ -297,4 +297,4 @@
     (show "omega: " (cdr (try '(fn (x) (x x)) env)))
     (show "level at the end: " level)))
 
-(main 400 40000)
+(main 1500 150000)

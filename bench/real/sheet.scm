@@ -320,4 +320,4 @@
     (show sheet "L1")
     (display calculations) (display " calculations") (newline)))
 
-(main 1000 60)
+(main 2500 100)

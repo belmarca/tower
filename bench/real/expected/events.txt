@@ -1,0 +1,24 @@
+4 doctors
+  80000 patients in 6656.9 hours, 308981 events
+  nurses: 80000 served, busy 0.8, longest queue 7
+  doctors: 114491 served, busy 3.5, longest queue 68
+  x-ray: 34491 served, busy 0.7, longest queue 18
+  urgency 1: 7946 waited 6.4 +- 3.2, nine of ten less than 10.5, stayed 45.6
+  urgency 2: 23922 waited 7.6 +- 5.2, nine of ten less than 13.4, stayed 30.3
+  urgency 3: 48132 waited 31.6 +- 42.2, nine of ten less than 84.4, stayed 69.5
+5 doctors
+  80000 patients in 6646.2 hours, 308923 events
+  nurses: 80000 served, busy 0.8, longest queue 8
+  doctors: 114462 served, busy 3.5, longest queue 22
+  x-ray: 34462 served, busy 0.7, longest queue 19
+  urgency 1: 7981 waited 5.2 +- 2.4, nine of ten less than 8.2, stayed 44.1
+  urgency 2: 24036 waited 5.5 +- 3.1, nine of ten less than 9.0, stayed 27.5
+  urgency 3: 47983 waited 7.9 +- 9.4, nine of ten less than 15.9, stayed 37.2
+6 doctors
+  80000 patients in 6733.8 hours, 308915 events
+  nurses: 80000 served, busy 0.8, longest queue 8
+  doctors: 114458 served, busy 3.4, longest queue 13
+  x-ray: 34458 served, busy 0.7, longest queue 15
+  urgency 1: 7908 waited 4.7 +- 1.9, nine of ten less than 6.9, stayed 42.9
+  urgency 2: 24078 waited 4.8 +- 2.1, nine of ten less than 7.1, stayed 26.5
+  urgency 3: 48014 waited 5.1 +- 3.4, nine of ten less than 7.6, stayed 33.7

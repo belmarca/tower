@@ -357,4 +357,4 @@
   (show (syntax-message "1 = 2;"))
   (show (syntax-message "a $ b")))
 
-(main 150)
+(main 250)

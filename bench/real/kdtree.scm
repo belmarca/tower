@@ -201,5 +201,5 @@
     (let ((sizes (clusters tree places (if (= dimensions 2) .5 2.5))))
       (show "  " (length sizes) " clusters, the largest " (take sizes 5)))))
 
-(main 10000 2 1500)
-(main 6000 3 1000)
+(main 20000 2 3000)
+(main 12000 3 2500)

@@ -208,5 +208,5 @@
 
 (for-each (lambda (doctors)
             (show doctors " doctors")
-            (simulate 40000 doctors))
+            (simulate 80000 doctors))
           '(4 5 6))

@@ -24,17 +24,17 @@ CHEZ = [os.environ.get('CHEZ', 'chez'), '--libdirs', SUPPORT + '/chez:' + SUPPOR
 
 # How --small calls the programs: what the last lines become.
 SMALL = {'diff': [('20000 50', '400 50'), ('10000 10', '200 10'), ('5000 3', '100 3'), ('300 1)', '20 1)')],
-         'events': [('(simulate 40000 doctors)', '(simulate 500 doctors)')],
-         'infer': [('(main 400 40000)', '(main 3 500)')], 'json': [('(main 3000 12)', '(main 60 4)')],
-         'kdtree': [('(main 10000 2 1500)', '(main 400 2 30)'), ('(main 6000 3 1000)', '(main 400 3 30)')],
+         'events': [('(simulate 80000 doctors)', '(simulate 500 doctors)')],
+         'infer': [('(main 1500 150000)', '(main 3 500)')], 'json': [('(main 3000 6)', '(main 60 4)')],
+         'kdtree': [('(main 20000 2 3000)', '(main 400 2 30)'), ('(main 12000 3 2500)', '(main 400 3 30)')],
          'markdown': [('(main 1500 6)', '(main 30 2)')],
-         'minilang': [('(main 3)', '(main 1)'), ('(fib 23)', '(fib 12)'), ('(< k 150)', '(< k 5)'), ('(sieve 12000)', '(sieve 300)'),
+         'minilang': [('(main 6)', '(main 1)'), ('(fib 23)', '(fib 12)'), ('(< k 150)', '(< k 5)'), ('(sieve 12000)', '(sieve 300)'),
                       ('(< i 4000)', '(< i 60)')],
-         'pratt': [('(main 150)', '(main 4)')], 'query': [('(main 60 8)', '(main 3 2)')],
-         'rsa': [("'(128 256 512 768)", "'(128 160)"), ('(random-prime 300)', '(random-prime 150)'), ('(expt 2 155)', '(expt 2 80)'),
+         'pratt': [('(main 250)', '(main 4)')], 'query': [('(main 60 14)', '(main 3 2)')],
+         'rsa': [("'(128 256 512 768 1024 1280)", "'(128 160)"), ('(random-prime 300)', '(random-prime 150)'), ('(expt 2 155)', '(expt 2 80)'),
                  ('(random-prime 32)', '(random-prime 16)'), ('(random-prime 40)', '(random-prime 18)')],
-         'sheet': [('(main 1000 60)', '(main 40 5)')],
-         'squeeze': [('(make-words 600) 600000', '(make-words 100) 4000'), ('(make-noise 100000)', '(make-noise 1000)'),
+         'sheet': [('(main 2500 100)', '(main 40 5)')],
+         'squeeze': [('(make-words 600) 1200000', '(make-words 100) 4000'), ('(make-noise 100000)', '(make-noise 1000)'),
                      ('(make-bytevector 20000 65)', '(make-bytevector 500 65)')]}
 
 

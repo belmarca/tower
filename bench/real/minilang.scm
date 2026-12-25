@@ -288,4 +288,4 @@
   (do ((k 0 (+ k 1))) ((= k rounds))
     (for-each run (list functions primes sorting failures))))
 
-(main 3)
+(main 6)

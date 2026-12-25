@@ -177,7 +177,7 @@
 (define (next-prime n) (if (prime? n) n (next-prime (+ n 1))))
 
 (define (main)
-  (for-each test '(128 256 512 768))
+  (for-each test '(128 256 512 768 1024 1280))
   (let* ((p (random-prime 300)) (q (next-prime (+ p 2 (expt 2 155)))))
     (show "Fermat: " (= p (fermat-factor (* p q) 4000))))
   (let* ((p (random-prime 32)) (q (random-prime 40)) (found (rho-factor (* p q))))

@@ -284,7 +284,7 @@
                             tokens " tokens"))
     (newline)))
 
-(test "text" (make-text (make-words 600) 600000))
+(test "text" (make-text (make-words 600) 1200000))
 (test "noise" (make-noise 100000))
 (test "picture" (make-picture 256 256))
 (test "one letter" (make-bytevector 20000 65))

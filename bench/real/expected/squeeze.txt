@@ -1,0 +1,5 @@
+text: 1231830 -> 349107 bytes, 161400 matches in 161955 tokens
+noise: 100000 -> 100238 bytes, 0 matches in 100000 tokens
+picture: 65536 -> 1516 bytes, 845 matches in 1013 tokens
+one letter: 20000 -> 313 bytes, 200 matches in 201 tokens
+short: 11 -> 241 bytes, 1 matches in 8 tokens

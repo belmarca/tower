@@ -297,4 +297,4 @@
   (for-each (lambda (text) (show text " => " (try-to-read text)))
             '("[1, 2,, 3]" "{\"a\": [true, false, null], \"b\" : -12.5e1}" "[\"\\u0041\\n\"]" "{\"a\" 1}" "[1, 2" "tru" "[] 1" "\"\\x\"")))
 
-(main 3000 12)
+(main 3000 6)
