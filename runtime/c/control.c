@@ -287,7 +287,7 @@ SEGMENT(rt_trap)
     CHECK_SPACE();
     sp[0] = CODE(rt_after_trap);
     SAVED(1) = self;
-    JUMP3(f_trap, FALSE, a1, a2, a3);
+    JUMP3(f__trap, FALSE, a1, a2, a3);
 }
 
 /* The library's %trap does not return. This frame is there for backtraces. */
