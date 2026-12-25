@@ -185,8 +185,9 @@ Fast builds still count, as far as the development loop needs them. The expander
       a record access counts as 8 operations when we ask whether a procedure is small. Both are being repaired
 - [~] **The same call takes 18 instructions here and 10 in Chez** (`prune` in infer, from both machine codes). Ours: test of the caller 5, frame 3, jump 1, test of the callee 5, return 3, pop 1; Chez:
       4, 3, 1, 0, 1, 1. In this order: (1) the test only on paths that need it, where a frame is pushed, something allocated or a tail call made (branch `lazy-tests`, at most
-      3.2% on average, 4.9 in the best program); (2) return addresses without a tag, at most 2.4%, design first; (3) the address of `vm` in a register or as local-exec
-      (branch `tls`), at most 2.9%. A frame that stays over a return: at most 0.3 to 3.2%, not now
+      3.2% on average, 4.9 in the best program); (2) the address of `vm` in a register or as local-exec
+      (branch `tls`), at most 2.9%. A frame that stays over a return: at most 0.3 to 3.2%, not now. Rejected: return addresses without
+      a tag. It works (`patchable_function_entry(4, 4)`), but saves 1.3% at most, for 2 to 3% more code, a linker script and an attribute that ties us to some C compilers
 - [ ] **When is a version of a procedure for a known lambda worth it?** (`worth-specializing?` in optimize.scm.) Now: always, if its body has at most 80 nodes. So
       `%guard`, when it became shorter, was copied into each procedure with a guard: 4 KB of C for 12 to 50 of 500 to 1000 instructions. Better: only if the
       call is in a loop, or disappears; and count the uses. Measure on the compiler, Chibi's suite and ecraven's programs: size, gcc's time, instructions
