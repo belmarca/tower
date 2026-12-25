@@ -148,6 +148,10 @@ Fast builds still count, as far as the development loop needs them. The expander
       the rest is the same value under another name); 25% are overflow and index tests, questions of values and not of types; 16% follow from types through the
       whole program (ahead of time); 5% only from the types of the input (run time); 4% between these two; 0.4% see several types; 16% are polls and space. So
       here 60% need neither, types across calls add 16 to 19%, run time alone 5 to 8%. ecraven's programs are being counted: they decide more than these
+      **ecraven's programs (53, R7RS, before step 1; 24 of them only the first 12 s): another picture.** 23% repeat something known in the procedure (13.5% surely); 12% follow from
+      types through the whole program; **23% see one type in the whole run, which that analysis cannot prove** (4% in bench/), often what comes out of a list; 4% see several types;
+      9.5% are overflow and index; 28% polls and space; hardly any (0.1%) depend on the types of the input. So 39% are about types, and the largest part of these is what versions by
+      types (BBV) or profiles (a JIT) are made for. The count cannot say which of the two would get more of it
       **The study's answer (docs/FASTER.md on branch `faster`), for the owner to judge:** if no test ever failed, seven of ecraven's programs would execute 6 to 20% fewer
       instructions of their own code, 14 to 27% also without slow arithmetic. **Not an upper bound:** an eighth, `puzzle` (loops over vectors), would execute 61% fewer; whether
       this is real or an effect of the method is being looked at. Time gains less (static BBV: about 10% in its paper, with 2 versions as with 20). It
@@ -243,7 +247,8 @@ Nothing waits for these; each says what is the case until you decide.
 18. **Phases of macros** (docs/EXPANDER.md on branch `expander`): a name without a meaning at phase n means what it means at phase n-1, so
     `(import (scheme base) (tower syntax))` is enough to write a transformer; `for-syntax` imports are possible. Or Racket's strict rule, where everything is imported
     for each phase? Being built: the first; it is one line.
-19. **Type checks: ahead of time, or at run time?** The study (docs/FASTER.md on branch `faster`) recommends ahead of time, in steps, and no JIT: see "The main goal" above for the numbers.
+19. **Type checks: ahead of time, or at run time?** In ecraven's programs 23% of the executed tests see one type only, but whole-program types cannot prove it: this
+    part is what BBV and a JIT compete for (bench/: 4%). The study (docs/FASTER.md on branch `faster`) recommends ahead of time, in steps, and no JIT: see "The main goal" above for the numbers.
     Being built now, as every choice needs it: facts proved inside one procedure. Waiting for you: a second body of a procedure for the usual case, a small form of BBV (two
     versions at most), and types of parameters and results inside a module. The first is designed, the second only sketched; neither is built.
 
