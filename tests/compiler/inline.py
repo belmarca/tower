@@ -26,10 +26,18 @@ PROGRAM = [
     # The others are computed as before, and in the same order.
     ('order', '(define (order l) (let* ((n 1) (f (lambda (x) (* x n))) (m (begin (set! n 5) n))) (list m (map f l))))',
      0, 0, "(order '(1 2))", '(5 (5 10))'),
+    # A small procedure defined inside is part of its callers, however many: see GONE.
+    ('small-inner', '(define-record node left right) (define (small-inner n) (define (both x) (cons (node-left x) (node-right x)))'
+     '(list (both n) (both (node-left n)) (both (node-right n))))', 0, 0,
+     "(small-inner (make-node (make-node 1 2) (make-node 3 4)))", "((#<node left: 1 right: 2> . #<node left: 3 right: 4>) (1 . 2) (3 . 4))"),
+    # Two that call each other, and one that calls itself, stay.
+    ('mutual', '(define (mutual n) (define (e? n) (if (= n 0) #t (o? (- n 1)))) (define (o? n) (if (= n 0) #f (e? (- n 1))))'
+     '(list (e? n) (o? n) (e? (+ n 1))))', 0, 0, '(mutual 7)', '(#f #t #t)'),
     # A wrapper that is assigned is the one of now.
     ('changed', '(define (wrap f l) (map f l)) (define (changed l k) (wrap (lambda (x) (* x k)) l))', 1, None,
      "(begin (set! wrap (lambda (f l) (list (f 7)))) (changed '(1 2) 3))", '(21)'),
 ]
+GONE = ['small_innerOVERboth']                 # nothing in C has these names
 name_in_c = lambda name: name.replace('-', '_')
 
 
@@ -55,6 +63,10 @@ with tempfile.TemporaryDirectory() as directory:
             print(f'{name}: {found[0]} closures, {found[1]} unknown calls' + ('' if good else f', wanted {closures}, {unknown}'))
         wrong += not good
     subprocess.run([ROOT + '/bin/tower', source + '.c', '-o', source], check=True, timeout=300)
+    for name in GONE:
+        if name in c:
+            print(f'{name}: still there')
+            wrong += 1
     for command in ([ROOT + '/build/seed', directory + '/seed.scm'], [source]):
         printed = subprocess.run(command, capture_output=True, text=True, timeout=600).stdout.split('\n')
         for row, got in zip(PROGRAM, printed + [''] * len(PROGRAM)):

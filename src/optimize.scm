@@ -198,13 +198,23 @@
                        (not (mentions? (cadr (car once)) (list (caar once)))))
                   (begin (set-var-value! (caar once) (cons 'inline (cadar once)))
                          (simplify-body))
-                  (let ((bindings (map (lambda (b) (list (car b) (simplify (cadr b)))) live)))
+                  (let ((bindings (simplify-procedures live)))
                     (if (null? bindings)
                         (simplify-body)
                         (list 'letrec bindings (simplify-body)))))))
            ((prim) (simplify-prim (cadr x) (map simplify (cddr x))))
            ((call) (simplify-call (cadr x) (map simplify (cddr x))))
            (else (map-core simplify x))))))
+
+;; Of these local procedures the ones to keep, simplified. The others are small, like the global ones that become part of their
+;; callers, and are only called: by those that come after them, and by the body.
+(define (simplify-procedures l)
+  (let loop ((l l) (kept '()))
+    (if (null? l) (reverse kept)
+        (let ((v (caar l)) (e (simplify (cadar l))))
+          (if (and (only-called? v e) (small? e #f) (not (any (lambda (x) (mentions? x (list v))) (cons e (map cadr kept)))))
+              (begin (set-var-value! v (cons 'copy e)) (loop (cdr l) kept))
+              (loop (cdr l) (cons (list v e) kept)))))))
 
 ;; Decide what to do with `v`, bound to e in body. Returns the bindings to keep, latest first.
 (define (bind-variable v e simplified? kept body)
@@ -218,8 +228,7 @@
                (set-var-value! v e)
                (if simplified? (set-var-info! v 'parameter))
                kept)
-              ((and simplified? (lambda-form? e) (not (list-ref e 3)) (= (var-sets v) 0) (> (var-refs v) 0)
-                    (eqv-fixnum? (var-refs v) (var-info v)) (or (= (var-refs v) 1) (small? e #f)))
+              ((and simplified? (only-called? v e) (or (= (var-refs v) 1) (small? e #f)))
                (set-var-value! v (cons 'copy e))
                kept)
               ((and (lambda-form? e) (handed-on? v body)) (set-var-value! v e) kept)
@@ -240,9 +249,10 @@
   ;; One variable per let from here on, which also fixes the order.
   (fold-left (lambda (body b) (list 'let (list b) body)) body kept))
 
+(define (only-called? v e)               ; is it a procedure, and all that we do with it is to call it?
+  (and (lambda-form? e) (not (list-ref e 3)) (= (var-sets v) 0) (> (var-refs v) 0) (eqv-fixnum? (var-refs v) (var-info v))))
 (define (single-call? v e)
-  (and (lambda-form? e) (= (var-refs v) 1) (= (var-sets v) 0) (eqv-fixnum? (var-info v) 1)
-       (not (list-ref e 3))))
+  (and (only-called? v e) (= (var-refs v) 1)))
 (define (eqv-fixnum? a b) (and (fixnum? a) (= a b)))
 
 (define (droppable? x)
@@ -391,9 +401,10 @@
         (append (list-head args n)
                 (list (fold-right (lambda (a l) (list 'prim 'cons a l)) ''() (list-tail args n)))))))
 
-;; Arithmetic with exact numbers (src/arithmetic.scm) without what it does if the operands or the result
-;; are no fixnums. Or else no procedure that adds something would be small. This part consists of tests and
-;; operations on atoms, and ends in the call of the procedure for all cases. Whatever else ends so is the program's own.
+;; What is usually done of an operation that is written with tests. Or else no procedure that adds something, or
+;; that takes a part of a record, would be small. Of arithmetic with exact numbers (src/arithmetic.scm) it is without what it
+;; does if the operands or the result are no fixnums: tests and operations on atoms, at the end the call of
+;; the procedure for all cases. Of the access to a record, without the call of %trap. Whatever else ends so is the program's own.
 (define (usual-part e)
   (define (atomic? x) (or (record? x) (memq (car x) '(quote global))))
   (define (simple? x)
@@ -405,9 +416,10 @@
       (('begin ('prim '%inside . _) x) (unusual? x))
       (_ #f)))
   (match e
-    (('if _ x (? unusual? _)) (usual-part x))
+    (('if ('prim '%record? . _) x ('call ('global '%trap) . _)) x)
+    (('if _ x (? unusual? _)) (if exact-names (usual-part x) e))
     (_ e)))
-(define (any-usual? p e) (core-any-within? p e (and exact-names usual-part)))
+(define (any-usual? p e) (core-any-within? p e usual-part))
 
 ;; Is e at most this big, with no part that satisfies `bad?`?
 (define (within? e budget bad?)
