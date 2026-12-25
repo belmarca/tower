@@ -327,7 +327,7 @@ And Gambit can run our compiler and must write the same C as well. Two unrelated
 
 An honest list, as of today:
 
-- Larger programs are still slower than in Chez.
+- Of our twelve larger programs, Chez still runs two faster: the one that compares texts, and the one with large integers.
 - A call with its return costs 18 instructions; Chez needs 10. Closures called through a variable are slow.
 - `nbody` takes 7 times as long as in C, since records hold their flonums as tagged words. A branch with raw fields exists.
 - Generators through captured continuations: 5102 instructions against 4039 in Chez.

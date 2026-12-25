@@ -9,7 +9,7 @@ date: "25 December 2026, noon"
 Tower is a self-hosting Scheme compiler that writes readable C. It started on 24 December at 02:29; since then there have been about 1280 commits. It has 13,400 lines of compiler, 12,000 of library and 7,000 of C runtime.
 
 - **On ecraven's 53 benchmarks we are the fastest of the four systems we measured**, ahead of Chez, Gambit and Bigloo.
-- **On 12 larger programs that nobody had tuned for, we beat Gambit clearly, but Chez still beat us** this morning. Since then we have removed 27% of our instructions there.
+- **On 12 larger programs we are now the fastest as well.** We need 0.81 of the time of the faster of Chez and Gambit. This morning we were about level with Chez.
 - **Continuations got much cheaper today.** Leaving a loop early with `call/cc` takes a quarter of the instructions it takes in Chez.
 
 ## How fast are we?
@@ -29,25 +29,31 @@ Tower is the fastest in 25 of the 53 programs.
 
 ### Twelve real programs
 
-These are programs of the size and kind that people write. CPU seconds, this morning's version, before today's improvements. The last column divides our time by that of the faster of the other two.
+These are programs of the size and kind that people write. CPU seconds, the least of 10 to 25 runs, the systems by turns on a fairly quiet machine. "Morning" is Tower before today's work. The last column divides our time by that of the faster of the other two.
 
-| Program | Tower | Gambit | Chez | Ratio |
-|:---|---:|---:|---:|---:|
-| diff | 0.60 | 0.40 | 0.28 | 2.14 |
-| markdown | 0.58 | 0.88 | 0.42 | 1.40 |
-| pratt (parser) | 0.73 | 1.18 | 0.52 | 1.39 |
-| minilang (interpreter) | 0.69 | 0.83 | 0.51 | 1.36 |
-| events | 0.47 | 0.50 | 0.36 | 1.32 |
-| query | 0.61 | 0.73 | 0.47 | 1.31 |
-| squeeze | 0.40 | 0.88 | 0.31 | 1.31 |
-| kdtree | 0.46 | 0.37 | 0.37 | 1.25 |
-| json | 0.46 | 0.90 | 0.41 | 1.12 |
-| infer (type inference) | 0.50 | 0.89 | 0.46 | 1.10 |
-| rsa | 0.36 | 0.61 | 0.34 | 1.06 |
+| Program | Morning | Now | Gambit | Chez | Ratio |
+|:---|---:|---:|---:|---:|---:|
+| diff | 0.33 | **0.26** | 0.36 | 0.23 | 1.13 |
+| rsa | 0.31 | **0.29** | 0.51 | 0.28 | 1.04 |
+| minilang | 0.44 | **0.38** | 0.72 | 0.42 | 0.90 |
+| markdown | 0.54 | **0.32** | 0.85 | 0.37 | 0.86 |
+| pratt | 0.51 | **0.37** | 1.07 | 0.43 | 0.86 |
+| events | 0.27 | **0.24** | 0.45 | 0.28 | 0.86 |
+| squeeze | 0.25 | **0.19** | 0.76 | 0.24 | 0.79 |
+| json | 0.36 | **0.26** | 0.81 | 0.33 | 0.79 |
+| query | 0.41 | **0.29** | 0.61 | 0.37 | 0.78 |
+| infer | 0.38 | **0.29** | 0.81 | 0.38 | 0.76 |
+| kdtree | 0.31 | **0.22** | 0.36 | 0.32 | 0.69 |
+| sheet | 0.22 | **0.17** | 0.72 | 0.39 | 0.44 |
 
-Over these 11 programs we need 1.31 times the time of Chez. We are faster than Gambit in all of them but diff and kdtree. The twelfth, sheet, is left out: a helper procedure made it unfair to the other two, and it has to be measured again. The machine was lightly loaded, so single ratios below about 1.3 say little.
+On average we need **0.81 of the time of the faster of the other two**, and 0.42 of the time of Gambit. Chez is ahead in 2 of the 12. Without `sheet`, where we win by most, the average is 0.85.
 
-So "faster than Chez" is true for the classic benchmarks, and not yet for larger programs. Two thirds of the instructions there are in our library and runtime, not in the programs. That is where the work goes now.
+The first version of this report said 1.31, for a slightly older version and measured on a busier machine. Measured again by turns with today's, the version of this morning was already about level with Chez.
+
+What to keep in mind:
+
+- We looked at where these programs spend their time, and that is how we found what to improve: short strings, ports, string tables, inlining. The changes are in the library and the compiler and help any program. No program was changed for this, and nothing recognizes them. But they are no longer programs that nobody has looked at.
+- Chez runs at `optimize-level` 2 with its own hash tables, Gambit with the declarations of ecraven's benchmarks. Procedures of SRFI 1 that they lack come from us, written as in our library.
 
 ### Faster by 27% in one day
 
@@ -62,7 +68,7 @@ Instructions of the real programs, in percent less than this morning's `main` (5
 | sheet | 22 | 30 | events | 6 | 11 |
 | json | 19 | 24 | rsa | 0 | 1 |
 
-Noon: short strings and printing. Afternoon: better inlining, ports, string tables, comparisons of three numbers in line, and fewer tests for space. Time gains less than instructions. We have not measured times yet, as the machine was too busy.
+Noon: short strings and printing. Afternoon: better inlining, ports, string tables, comparisons of three numbers in line, and fewer tests for space. The times are in the table above.
 
 ## Continuations
 
