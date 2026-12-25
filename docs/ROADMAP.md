@@ -176,8 +176,8 @@ Fast builds still count, as far as the development loop needs them. The expander
       a single executable, nothing below 10% is shown for one program. To do: an alignment that leaves nothing to chance; blocks that only end in rt_retry or
       rt_trap are 20% of the code, move them away; thread-local registers (`tls`, not merged) once more, measured in this way
 - [~] **Real programs** ([bench/real](../bench/real/README.md)): 12 programs of 190 to 360 lines in the usual style, written without a thought of our compiler. **On them Chez is faster than we are, in 11 of 12**
-      (geometric mean of ours / Chez 1.18, without `sheet` 1.31; ours / Gambit 0.69; main dd0d705, 25 December): diff 2.14, markdown 1.40, pratt 1.39, minilang 1.36, events 1.32, query 1.31, squeeze 1.31, kdtree
-      1.25, json 1.12, infer 1.10, rsa 1.06, sheet 0.35. **So this table comes before ecraven's from now on.** First finds: `(<= a x b)` with three operands made a list (23% of diff; repaired on `variadic`);
+      (geometric mean of ours / Chez 1.31 over 11; `sheet`, where we lead, is being measured again: a procedure that Chez and Gambit got from us was quadratic; main dd0d705, 25 December): diff 2.14, markdown 1.40, pratt 1.39, minilang 1.36, events 1.32, query 1.31, squeeze 1.31, kdtree
+      1.25, json 1.12, infer 1.10, rsa 1.06. **So this table comes before ecraven's from now on.** First finds: `(<= a x b)` with three operands made a list (23% of diff; repaired on `variadic`);
       the variables of nested loops with a call go through memory four times per turn (up to 22% of the rest of diff; branch `loops-in-place`). The causes are being counted, over all programs
 - [ ] **When is a version of a procedure for a known lambda worth it?** (`worth-specializing?` in optimize.scm.) Now: always, if its body has at most 80 nodes. So
       `%guard`, when it became shorter, was copied into each procedure with a guard: 4 KB of C for 12 to 50 of 500 to 1000 instructions. Better: only if the
