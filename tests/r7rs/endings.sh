@@ -111,6 +111,17 @@ error: wrong number of arguments: #<procedure g e.scm:4> takes 2 arguments (a b)
   (+ 1 (g 1)))
 (define (g a b) (if (> a 0) (g (- a 1) b) b))
 (+ 1 (f))'
+# An error that no clause of a guard takes shows the frames of the body, and the procedure that has the guard.
+ending 70 'error: car: not a pair: 5
+  0 in inner (e.scm:2)
+  1 in lambda (e.scm:5)
+  2 in outer (e.scm:3)
+  3 in %main' '(import (scheme base))
+(define (inner x) (+ 1 (car x)))
+(define (outer x)
+  (guard (e ((symbol? e) 1))
+    (list (inner x))))
+(outer 5)'
 ending 65 "error: e.scm:2: two variables with the name \`x' in (let ((x 1) (x 2)) x)" '(import (scheme base))
 (let ((x 1) (x 2)) x)'
 # The names of (tower threads) are free if it is not imported.
