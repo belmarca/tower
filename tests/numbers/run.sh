@@ -78,6 +78,11 @@ for seed in $(seq $rounds); do
     timeout 600 python3 "$here/compare.py" "$tmp/calculator" "$seed" "$count" "$largest" || fail "calculator, seed $seed" $?
     timeout 600 python3 "$here/compare.py" "$tmp/calculator-r7rs" "$seed" "$count" "$largest" || fail "calculator in R7RS, seed $seed" $?
 done
+# Complex numbers: in a program that imports (scheme complex), where a flonum loop may meet them
+"$root/bin/tower" "$here/complex.scm" -o "$tmp/complex" || exit 1
+for seed in $(seq $rounds); do
+    timeout 600 python3 "$here/complex.py" "$seed" "$((count / 4))" "$tmp/complex" || fail "complex numbers, seed $seed" $?
+done
 timeout 600 python3 "$here/compare.py" "$tmp/calculator-tiny" 100 $((count / 4)) 300 || fail "calculator with tiny blocks" $?
 [ $failed = 0 ] && echo "numbers: all tests passed"
 exit $failed

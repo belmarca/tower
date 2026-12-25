@@ -51,6 +51,8 @@
     ((arity) (signal (%arity-message a b) a b))
     ((host-argument host-null host-overflow) (raise (%host-condition op a b)))
     ((host-depth) (signal "too many host calls inside of each other"))
+    ((%need-flonum)                     ; see flonum-call? in src/improve.scm
+     (signal (string-append (symbol-name b) ": a complex number where the compiler expected a flonum; import (scheme complex) to allow this:") a))
     ((callback-over) (signal "the callback this continuation belongs to has ended"))
     (else
      (let ((message (%what-is-wrong op a b)))

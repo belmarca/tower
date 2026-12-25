@@ -181,11 +181,14 @@
     ((1)
      (case name
        ((r7:-) (operation '%negate (cons ''-1 args) #t (lambda (name) name)))
-       ((r7:sqrt) (with-atoms args (lambda (a) (when-type 'flonum? a (list 'prim 'flsqrt a) (list 'call '(global exact:sqrt) a)))))
+       ((r7:sqrt) 
+        (with-atoms args
+          (lambda (a)                    ; that of -1. is +i
+            (list 'if (list 'if (list 'prim 'flonum? a) (list 'if (list 'prim '< a ''0.) ''#f ''#t) ''#f) (list 'prim 'flsqrt a) (list 'call '(global r7:sqrt) a)))))
        ((r7:inexact)
         (with-atoms args
           (lambda (a) (when-type 'fixnum? a (list 'prim 'fixnum->flonum a)
-                                 (when-type 'flonum? a a (list 'call '(global exact:inexact) a))))))
+                                 (when-type 'flonum? a a (list 'call '(global r7:inexact) a))))))
        (else #f)))
     ((2) (and (assq name arithmetic-operations) (apply binary args)))
     ((0) #f)

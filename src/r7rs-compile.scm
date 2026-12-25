@@ -17,6 +17,7 @@
 (define (static? x)
   (cond ((pair? x) (and (static? (car x)) (static? (cdr x))))
         ((vector? x) (every static? (vector->list x)))
+        ((%complex? x) (set! complex-numbers 'wanted) #f)
         (else (not (record? x)))))
 
 (define (literal-code x)
@@ -63,7 +64,9 @@
     (lambda (library literals program exported)
       (note-library-symbols! library)
       (compile-module library (then-exit (append literals (set-uncaught program)))))))
-(define (compile-r7rs-library) (compile-library-items (r7rs-library (expand-library #t))))
+(define (compile-r7rs-library)
+  (set! complex-numbers 'possible)
+  (compile-library-items (r7rs-library (expand-library #t))))
 
 ;; The front end has done its work for the compiler. From now on it is that of the
 ;; program's `eval', which must find it as in an executable: knowing nothing of the
@@ -98,8 +101,10 @@
       ;; Without any import, everything is there.
       (if (not (any (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms))
           (import! (map car r7rs-libraries) main))
+      (set! complex-numbers 'possible)   ; until the program or one of its libraries asks for them
       (let* ((items (expand-program forms main))
              (eval-items (if (and with-eval? (uses-eval? items)) (r7rs-library-file "eval.scm") '())))
+        (if (refers-to? '(r7:make-rectangular r7:make-polar) (append library-items items)) (set! complex-numbers 'wanted))
         (note-program! main (append library-items items))
         (f library
            (reverse literal-items)
@@ -107,16 +112,17 @@
            (if (null? eval-items) '() (standard-globals)))))))
 
 ;; Does the program, or a library it uses, refer to a procedure of lib/r7rs/eval.scm?
-(define (uses-eval? items)
+(define (uses-eval? items) (refers-to? (map car evaluator) (append library-items items)))
+(define (refers-to? names items)
   (define (refers? x)
-    (core-any? (lambda (e) (and (pair? e) (eq? (car e) 'global) (assq (cadr e) evaluator)))
+    (core-any? (lambda (e) (and (pair? e) (eq? (car e) 'global) (memq (cadr e) names)))
                (if (eq? (car x) 'define) (caddr x) x)))
-  (any refers? (append library-items items)))
+  (any refers? items))
 
 ;; All the globals that code made at run time by `eval` may refer to.
 (define (standard-globals)
   (append r7rs-internal-names
-          (map cdr r7rs-binary-versions) (map cadr exact-operations) '(exact:sqrt exact:inexact)
+          (map cdr r7rs-binary-versions) (map cadr exact-operations) '(r7:sqrt r7:inexact)
           (delete-duplicates
            (append-map (lambda (l)
                          (append-map (lambda (e) (if (pair? (cdr e)) (list (cddr e)) '()))

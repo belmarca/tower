@@ -178,17 +178,17 @@
 (define (r7:string-upcase t) (%convert-case t r7:char-upcase (vector->list %upper-expansions)))
 (define (r7:string-foldcase t) (%convert-case t r7:char-foldcase (vector->list %folded-expansions)))
 
-;; A capital sigma that ends a word becomes a final sigma.
+;; A capital sigma that ends a word becomes a final sigma; and a capital I with a dot gets two characters.
 (define (r7:string-downcase t)
   (define (convert l after-letter?)
     (if (null? l)
         '()
         (let ((c (car l)))
-          (cons (if (and (eq? c #\x3A3) after-letter?
-                         (not (and (pair? (cdr l)) (r7:char-alphabetic? (cadr l)))))
-                    #\x3C2
-                    (r7:char-downcase c))
-                (convert (cdr l) (r7:char-alphabetic? c))))))
+          (define (then . new) (append new (convert (cdr l) (r7:char-alphabetic? c))))
+          (cond ((eq? c #\x130) (then #\i #\x307))
+                ((and (eq? c #\x3A3) after-letter? (not (and (pair? (cdr l)) (r7:char-alphabetic? (cadr l)))))
+                 (then #\x3C2))
+                (else (then (r7:char-downcase c)))))))
   (%list->text (convert (r7:string->list t) #f)))
 
 ;;; ---------------------------------------------------------------- Symbols and numbers
@@ -204,6 +204,7 @@
   (every (lambda (b) (eq? a b)) l))
 
 (define (r7:number->string x . radix)
-  (make-text (exact:number->string x (if (pair? radix) (car radix) 10))))
+  (let ((radix (if (pair? radix) (car radix) 10)))
+    (make-text (if (%complex? x) (%complex-arithmetic 'number->string x radix) (exact:number->string x radix)))))
 (define (r7:string->number t . radix)
-  (let ((s (text->utf8 t))) (%parse-number s (%radix radix 'string->number s))))
+  (let ((s (text->utf8 t))) (%parse-any-number s (%radix radix 'string->number s))))

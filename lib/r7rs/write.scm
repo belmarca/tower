@@ -79,7 +79,7 @@
     (cond ((text? x) (if slashify? (%write-text x port) (put (text->utf8 x))))
           ((symbol? x) (if slashify? (%write-symbol x port) (put (symbol-name x))))
           ((char? x) (if slashify? (%write-character x port) (%put-char x port)))
-          ((r7:number? x) (put (exact:number->string x)))
+          ((exact:number? x) (put (exact:number->string x)))
           ((pair? x) (if (not (print-label x)) (print-pair x)))
           ((vector? x)
            (when (not (print-label x))
@@ -92,6 +92,7 @@
              (do ((i 0 (+ i 1))) ((= i (string-length x))) (print-byte (byte-ref x i))))
            (put ")"))
           ((multiple? x) (for-each (separated print) (multiple-values x)))
+          ((%complex? x) (put (%complex-arithmetic 'number->string x 10)))
           ((condition? x) (put "#<error ") (print (r7:error-object-message x)) (put ">"))
           ((record? x) (print-record x))
           (else (%print x port slashify? 1 1)))) ; constants and procedures: as in the core
@@ -199,4 +200,4 @@
          (not (eq? (byte-ref name 0) 35))
          (not (string=? name "."))
          (let loop ((i 0)) (or (= i n) (and (plain? (byte-ref name i)) (loop (+ i 1)))))
-         (not (%parse-number name 10)))))
+         (not (%parse-any-number name 10)))))

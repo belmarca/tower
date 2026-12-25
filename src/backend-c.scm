@@ -273,6 +273,7 @@
         (flonum->fixnum w "IS_FLONUM($1) && FITS_FIXNUM(#1)" "FIX((sword)#1)")
         (%fixnum->flonum d #f "(double)UNFIX($1)") (%flsqrt d #f "__builtin_sqrt(#1)") (%flfloor d #f "__builtin_floor(#1)")
         (flsqrt d "IS_FLONUM($1)" "__builtin_sqrt(#1)") (flfloor d "IS_FLONUM($1)" "__builtin_floor(#1)")
+        (%need-flonum d "IS_FLONUM($1)" "#1")
         (flonum-high w "IS_FLONUM($1)" "FLONUM_HIGH(#1)") (flonum-low w "IS_FLONUM($1)" "FLONUM_LOW(#1)")
         (make-flonum d "BOTH_FIXNUMS($1, $2) && HALF_OK($1) && HALF_OK($2)" "MAKE_DOUBLE($1, $2)")
         (char->integer w "IS_CHAR($1)" "FIX(CHAR_CODE($1))")

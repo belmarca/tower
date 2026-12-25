@@ -190,7 +190,7 @@
         (shift-left (fix count) %shift-left) (shift-right (fix count) %shift-right)
         (wrap+ (fix fix) %wrap+) (wrap- (fix fix) %wrap-) (wrap* (fix fix) %wrap*)
         (fixnum->flonum (fix) %fixnum->flonum) (flonum->fixnum (flo) #f)
-        (flsqrt (flo) %flsqrt) (flfloor (flo) %flfloor)
+        (flsqrt (flo) %flsqrt) (flfloor (flo) %flfloor) (%need-flonum (flo any) #f)
         (flonum-high (flo) #f) (flonum-low (flo) #f) (make-flonum (fix fix) #f)
         (char->integer (char) #f) (integer->char (fix) #f)
         (string-length (string) %string-length)
@@ -298,6 +298,10 @@
 ;; Arithmetic on numbers of any kind (src/arithmetic.scm), that is, a call: if one operand is a flonum, so is the
 ;; result. (Without this, one such call in a loop would spoil all its types.) If both are known to be
 ;; flonums, or one is a small constant, there is no need for the call.
+;;
+;; In R7RS programs, the other operand may be a complex number. In one that asks for these (src/r7rs-compile.scm), such a
+;; result can be anything. In others it is tested after the call, which is rare: an error, but never a wrong number.
+(define complex-numbers 'none)           ; or possible, or wanted
 (define (arithmetic-call f)              ; the operation, or #f
   (let* ((name (called-name f)) (entry (any (lambda (e) (and (eq? (cadr e) name) e)) exact-operations)))
     (and entry (list-ref entry 4))))
@@ -306,7 +310,7 @@
         ((and (record? f) (pair? (var-value f)) (memq (car (var-value f)) '(global %global))) (cadr (var-value f)))
         (else #f)))
 (define (flonum-call? f args)
-  (and (memq (arithmetic-call f) '(+ - * /)) (any (lambda (a) (eq? (type-of a) 'flo)) args)))
+  (and (not (eq? complex-numbers 'wanted)) (memq (arithmetic-call f) '(+ - * /)) (any (lambda (a) (eq? (type-of a) 'flo)) args)))
 (define (on-flonums-only? args)
   (and (any (lambda (a) (eq? (type-of a) 'flo)) args)
        (every (lambda (a) (or (eq? (type-of a) 'flo) (and (pair? a) (eq? (type-of a) 'fix) (<= -9007199254740992 (cadr a) 9007199254740992)))) args)))
@@ -372,8 +376,12 @@
        ((_ v f args rest)
         (let ((op (arithmetic-call f)))
           (cond ((and op (on-flonums-only? args)) (specialize-types (list 'let v (cons op args) rest)))
-                (else (define-type! v (if (flonum-call? f args) 'flo 'any))
-                      (list 'call v f args (specialize-types rest))))))))
+                ((not (flonum-call? f args)) (define-type! v 'any) (list 'call v f args (specialize-types rest)))
+                ((eq? complex-numbers 'none) (define-type! v 'flo) (list 'call v f args (specialize-types rest)))
+                (else
+                 (let ((result (new-var 'result)))
+                   (define-type! result 'any)
+                   (list 'call result f args (specialize-types (list 'let v (list '%need-flonum result (list 'quote op)) rest))))))))))
     ;; Never a tail call: if it is an error, the backtrace tells where, and the operands (see also live.scm).
     ((tail)
      (if (arithmetic-call (cadr t))
