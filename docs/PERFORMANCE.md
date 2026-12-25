@@ -271,34 +271,34 @@ Instructions for one of each kind (`bench/control`, whose README says what each 
 
 | | ours | Chez | Gambit | tried by hand |
 |---|--:|--:|--:|--:|
-| loop-exit | 420 | 528 | 672 | 237 |
-| loop-no-exit | 415 | 580 | 613 | 244 |
-| loop-by-hand | 148 | 100 | 130 | |
-| recursion-exit | 629 | 516 | 892 | 446 |
-| passed-on | 635 | 516 | 843 | |
-| unknown-exit | 771 | 562 | 1002 | 588 |
-| unknown-no-exit | 789 | 588 | 945 | 618 |
-| capture | 246 | 217 | 425 | 173 |
-| throw | 291 | 216 | 534 | 218 |
-| nested-10 | 2590 | 1664 | 4265 | 1860 |
-| generator-8 | 6378 | 4039 | 10547 | 5146 |
-| threads-4-turns-10 | 15701 | 12706 | 24847 | 12708 |
-| choices | 7049 | 7619 | 12581 | 6100 |
-| guard | 432 | 583 | 514 | 153 |
-| guard-raise | 926 | 1310 | 656 | 332 |
-| guard-raise-else | 914 | 1307 | 674 | |
-| guard-raise-again | 2194 | 3742 | 1140 | |
-| handler-exit | 669 | 1122 | 904 | 297 |
-| handler-no-exit | 358 | 560 | 704 | 187 |
-| raise-continuable | 205 | 729 | 724 | |
-| dynamic-wind | 170 | 157 | 897 | |
-| dynamic-wind-exit | 886 | 551 | 1164 | |
-| parameterize | 351 | 302 | 931 | |
+| loop-exit | 344 | 528 | 672 | 237 |
+| loop-no-exit | 340 | 580 | 613 | 244 |
+| loop-by-hand | 147 | 100 | 130 | |
+| recursion-exit | 553 | 516 | 892 | 446 |
+| passed-on | 559 | 516 | 843 | |
+| unknown-exit | 695 | 562 | 1002 | 588 |
+| unknown-no-exit | 714 | 588 | 945 | 618 |
+| capture | 171 | 217 | 425 | 173 |
+| throw | 215 | 216 | 534 | 218 |
+| nested-10 | 1849 | 1664 | 4265 | 1860 |
+| generator-8 | 5102 | 4039 | 10547 | 5146 |
+| threads-4-turns-10 | 12385 | 12706 | 24847 | 12708 |
+| choices | 6069 | 7619 | 12581 | 6100 |
+| guard | 404 | 583 | 514 | 153 |
+| guard-raise | 857 | 1310 | 656 | 332 |
+| guard-raise-else | 845 | 1307 | 674 | |
+| guard-raise-again | 2075 | 3742 | 1140 | |
+| handler-exit | 612 | 1122 | 904 | 297 |
+| handler-no-exit | 283 | 560 | 704 | 187 |
+| raise-continuable | 204 | 729 | 724 | |
+| dynamic-wind | 169 | 157 | 897 | |
+| dynamic-wind-exit | 824 | 551 | 1164 | |
+| parameterize | 350 | 302 | 931 | |
 
 Small runs, so no garbage collection: what is allocated costs only the instructions that do it. Chez 10.4.1 at `optimize-level` 2, the whole program at once;
 Gambit 4.9.7-86 with `(block)`, safe.
 
-**Where ours go** (every step counted, by function). For `capture`, 246:
+**Where ours went before the single closure** (every step counted, by function; [RUNTIME.md](RUNTIME.md) says what it is). For `capture`, 246, now 171:
 
 | | |
 |---|--:|
@@ -319,7 +319,7 @@ programs that have none. In `generator-8`, 1973 of 6378 are for the way back: 22
 - **`parameterize`, 351**: 81 to make lists of the arguments of `(p)` and `(p %convert v)`, 70 for a `map` over one binding.
 
 **What an exit could cost.** `loop-exit` takes 420 instructions, and 148 when it is written as a loop with two ends. Its continuation is only called, and by the same procedure. In the last
-column are two changes made by hand in the generated C, as in [DIRECT.md](DIRECT.md), to see what they would bring; neither is built yet:
+column are two changes made by hand in the generated C, as in [DIRECT.md](DIRECT.md), to see what they would bring; the second is built:
 
 - *Exits*: a continuation that is only called, while its `call/cc` has not returned, needs no capture. A mark is pushed on the stack, a frame of two words, and calling the
   continuation cuts the stack there. For `guard` moreover the tests of the clauses run before the stack is left, so there is no second capture.

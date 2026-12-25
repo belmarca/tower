@@ -121,7 +121,7 @@ core's strings.
 runs the thunks between the two states, each in the dynamic state of its own
 `dynamic-wind`. Multiple values are a record, except for exactly one.
 Mostly a continuation gets one value, in the dynamic state in which it was made: then the
-runtime goes there without our help (`%with-continuation`).
+runtime goes there without our help (`%call/cc-or`).
 
 **Circular data.** `equal?`, `write` and `display` first count the steps that a simple
 traversal takes. If there are too many, they start again with a table of the objects

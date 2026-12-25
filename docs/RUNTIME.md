@@ -68,6 +68,21 @@ may also be an underflow frame, under which there is a note in the continuation:
 by moving the offset (`rt_drop_note`). Without this, a loop would leave a note behind at each
 collection.
 
+**What the program gets** is one closure of four words, which `rt_continue` runs: the continuation, the level of
+callbacks from C, and a procedure for what the runtime does not do by itself. For `call/cc` of the core there is none. That of R7RS
+gives a fixed procedure of its library, `%go-to`: if the continuation gets not just one value, or if the dynamic state is
+not that of the capture, so that there may be a `dynamic-wind` in between, `rt_continue` calls it with the continuation,
+the list of the values, and that state. So nobody pays for this whose continuation is called in the usual way; and nothing is
+allocated for it, as all that `%go-to` needs is in the closure that it gets.
+
+**Rejected: leave the frames where they are**, as nobody holds the continuation any more when the receiver has returned, or
+has not stored it. In `(+ x (call/cc (lambda (c) (set! k c) 0)))` the frame with `x` would be used in place and popped after the first
+return. The next push writes over it; and `(k 5)`, later, adds what is there now. So one must know at the return
+whether anybody still has `k`: that takes a count of references, or a barrier on every store, which all programs would pay. To put off the
+capture until the receiver returns meets the same question. (Flatt and Dybvig, *Compiler and runtime support for continuation marks*,
+2020, join the frames to the stack again without a copy when the continuation is used once; theirs are made by the system itself for
+its own calls, never given to the program, and `call/cc` makes ordinary ones of them.)
+
 ## Collection
 
 The heap is a range of addresses divided into blocks of 1 MB. Collection copies

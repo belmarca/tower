@@ -105,6 +105,7 @@
        => '(3 (x after-k2 y)))
 ;; Deep recursion and loops in constant space
 (check (let loop ((n 1000000)) (if (= n 0) 'done (loop (- n 1)))) => 'done)
+(define (iota-list n) (let loop ((n n) (l '())) (if (= n 0) l (loop (- n 1) (cons (- n 1) l)))))
 (define (depth n) (if (= n 0) 0 (+ 1 (depth (- n 1)))))
 (check (depth 1000000) => 1000000)
 (check (let loop ((n 100000)) (if (= n 0) 'done (call/cc (lambda (k) (k (loop (- n 1))))))) => 'done)
@@ -122,6 +123,13 @@
 (check (tracing (values-through 1 2 3)) => '((1 2 3) (in out)))
 (check (length (values-through)) => 0)
 (check (call-with-values (lambda () (call/cc (lambda (k) (apply k (make-list 1000 1))))) (lambda l (length l))) => 1000)
+;; The same without `apply' and without dynamic-wind, and all numbers of values
+(define-syntax list-of (syntax-rules () ((_ e) (call-with-values (lambda () e) list))))
+(define (as-value k) (if (procedure? k) k (error "not a continuation")))
+(check (list (list-of (call/cc (lambda (k) ((as-value k))))) (list-of (call/cc (lambda (k) ((as-value k) 1 2 3 4 5))))
+             (list-of (call/cc (lambda (k) ((as-value k) 1 2 3)))) (list-of (call/cc (lambda (k) ((as-value k) 1)))))
+       => '(() (1 2 3 4 5) (1 2 3) (1)))
+(check (call-with-values (lambda () (call/cc (lambda (k) (parameterize ((current-output-port (open-output-string))) (apply k (iota-list 300)))))) (lambda l (apply + l))) => 44850)
 (check (let* ((p (make-parameter 1)) (n 0) (k #f) (seen '()))
          (parameterize ((p 2)) (call/cc (lambda (c) (set! k c))) (set! seen (cons (p) seen)))
          (set! seen (cons (p) seen))

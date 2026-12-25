@@ -33,13 +33,12 @@
 (define (%inside winds) (cons (cons 'winds winds) (vector-ref (car winds) 2)))
 
 ;; The winds are part of the dynamic state. If that is still the same, and there is one value, as is usual, the
-;; runtime goes to k by itself.
-(define (r7:call/cc f)
-  (call/cc (lambda (k) (%with-continuation f k (%rewinding k (%dynamic))))))
-(define (%rewinding k state)             ; k, and first to the winds of the state in which it was made
-  (lambda l
-    (%rewind! (%winds) (%winds-in state))
-    (k (%list->values l))))
+;; runtime goes to k by itself. Otherwise it calls this, state being that in which k was made.
+(define (%go-to k values state)
+  (%rewind! (%winds) (%winds-in state))
+  (%set-dynamic! state)
+  (k (%list->values values)))
+(define (r7:call/cc f) (%call/cc-or f %go-to))
 (define (r7:call-with-current-continuation f) (r7:call/cc f))
 
 ;; Leave the winds of `from' that are not in `to', innermost first, then enter
@@ -90,19 +89,18 @@
 ;; (guard (e clause ...) body ...) is (%guard (lambda () body ...)
 ;; (lambda (e reraise) (cond clause ... (else (reraise))))). The clauses run in the
 ;; dynamic state of the guard; to raise again, we go back to that of the raise.
-(define (%guard body handle) ((call/cc (lambda (k) (%guarded k body handle)))))
+(define (%guard body handle) ((r7:call/cc (lambda (k) (%guarded k body handle)))))
 ;; `%guard' becomes a part of each procedure that has a guard, as the optimizer sees that it calls a lambda it is given.
 ;; So all that need not be there is here, or each guard would have 4 KB of C more, for 12 instructions less.
 (define (%guarded k body handle)
-  (let* ((leave (%rewinding k (%dynamic)))    ; always from the state of the handler, so without r7:call/cc
-         (result
-          (with-handler
-           (lambda (x)
-             ((r7:call/cc
-               (lambda (return)
-                 (leave (lambda ()
-                          (handle x (lambda () (return (lambda () (raise x)))))))))))
-           body)))
+  (let ((result
+         (with-handler
+          (lambda (x)
+            ((r7:call/cc
+              (lambda (return)
+                (k (lambda ()
+                     (handle x (lambda () (return (lambda () (raise x)))))))))))
+          body)))
     (lambda () result)))
 
 (set! %hidden-prefixes '("main:"))       ; for the names of variables: see src/r7rs-compile.scm
