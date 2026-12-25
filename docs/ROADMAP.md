@@ -129,6 +129,7 @@ Fast builds still count, as far as the development loop needs them. The expander
 - [~] ecraven's programs: which build and are right, then where we are behind (branch `seed`)
 - [~] **No useless checks** (branch `facts`): in a loop over a vector, we test in every turn that it is a vector, three times that the index is a fixnum, and the
       index again after `(< i (vector-length v))`. One pass that carries facts along each path. Absorbs `counters`
+- [~] Chez Scheme 10.4.1 and Bigloo 4.7b, built in a scratch folder with the owner's consent, to compare on this machine
 - [~] A study (branch `faster`): what Stalin, Chez, Gambit and Bigloo do that we do not; basic block versioning; what the smallest useful JIT would be here
 - [ ] **Open, to be decided by the owner; nothing is built before:** remove type checks ahead of time by abstract evaluation (as basic block
       versioning does), at run time from profiles (a JIT), or ahead of time with the profile of an earlier run? `facts` counts how many of
