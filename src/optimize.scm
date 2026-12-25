@@ -16,7 +16,7 @@
   used        ; reached from the main program
   open?       ; a procedure that may be replaced while the program runs: see open-calls?
   linked?     ; a procedure of the library that this module will be linked to: see `lower-module'
-  inlined)    ; its description, once it has been inlined somewhere: see `inside'
+  inlined)    ; its description, once it has been inlined somewhere: see `mark-of'
 
 (define globals (make-table))
 (define (global-info name)
@@ -258,15 +258,16 @@
         ((eq? (car x) 'call) (list 'begin mark (map-core (lambda (x) (mark-calls mark x)) x)))
         (else (map-core (lambda (x) (mark-calls mark x)) x))))
 
-;; x is what the body of procedure g has become where g was called. If g is one of the program, leave
-;; a mark: when something fails in there, or calls, the backtrace shows g too. The mark
-;; makes no code, and nobody shall take it for something that the program does.
-(define (inside g x)
-  (let ((source (list-ref (global-value g) 5)))
-    (if (or (not (pair? source)) (not (car source)) (string-prefix? "lib/" (car source)) (of-record? (global-value g))) x
-        (begin
-          (if (not (global-inlined g)) (set-global-inlined! g (list 'prim '%inside (list 'quote (make-inlinee (description-of (global-value g)) #f)))))
-          (with-mark (global-inlined g) x)))))
+;; When the body of a procedure of the program takes the place of a call, it gets a mark: when something fails in
+;; there, or calls, the backtrace shows the procedure too. The mark makes no code, and nobody shall take it for
+;; something that the program does. This is the one for a global procedure, or #f.
+(define (mark-of g)
+  (or (global-inlined g)
+      (let ((e (global-value g))) (if (of-record? e) #f (begin (set-global-inlined! g (new-mark e)) (global-inlined g))))))
+(define (new-mark e)
+  (let ((source (list-ref e 5)))
+    (if (or (not (pair? source)) (not (car source)) (string-prefix? "lib/" (car source))) #f
+        (list 'prim '%inside (list 'quote (make-inlinee (description-of e) #f))))))
 ;; Did define-record make it? It fails in its own name, which says enough.
 (define (of-record? e)
   (match (list-ref e 4)
@@ -294,16 +295,16 @@
                  ((and (pair? v) (eq? (car v) 'inline))
                   (let ((e (cdr v)))
                     (if (= (length args) (length (caddr e)))
-                        (apply-lambda e args)
+                        (apply-lambda e args #f)
                         (cons 'call (cons (simplify e) args)))))
                  ((and (pair? v) (eq? (car v) 'copy))
                   (if (= (length args) (length (caddr (cdr v))))
-                      (apply-lambda (counted-copy (cdr v)) args)
+                      (apply-lambda (counted-copy (cdr v)) args (new-mark (cdr v)))
                       (cons 'call (cons (cdr v) args))))
                  ((and (eq? (var-info f) 'parameter) (wrong-number? v args)) (arity-error v args))
                  (else (simplify-call v args)))))
         ((and (lambda-form? f) (not (list-ref f 3)) (= (length args) (length (caddr f))))
-         (apply-lambda f args))
+         (apply-lambda f args #f))
         ;; Most procedures mention %trap, which is never inlined. To simplify it now, and with it all that shows errors, would
         ;; be too early: what we are in is not finished, so nothing in there could inline it.
         ((self? f '%trap) (cons 'call (cons f args)))
@@ -316,12 +317,12 @@
                            (let ((x (call-of-clause e args))) (if x (simplify-call (cadr x) (cddr x)) (cons 'call (cons f args)))))
                           ((or (not (= (length all) (length (caddr e)))) (and exact-names (rare-operation? (global-name g))))
                            (cons 'call (cons f args)))
-                          ((small? e (global-name g)) (inside g (apply-lambda (counted-copy e) all)))
+                          ((small? e (global-name g)) (apply-lambda (counted-copy e) all (mark-of g)))
                           ((worth-specializing? e (global-name g) all)
                            (set! specialize-depth (+ specialize-depth 1))
-                           (let ((x (apply-lambda (counted-copy e) all)))
+                           (let ((x (apply-lambda (counted-copy e) all (mark-of g))))
                              (set! specialize-depth (- specialize-depth 1))
-                             (inside g x)))
+                             x))
                           (else (cons 'call (cons f args))))))
                  (else (cons 'call (cons (simplify f) args))))))
         (else (cons 'call (cons (simplify f) args)))))
@@ -359,11 +360,11 @@
         (let ((n (- (length (caddr e)) (if (list-ref e 3) 1 0))))
           ((if (list-ref e 3) >= =) (length args) n)))))
 
-;; ((lambda (x ...) body) arg ...) with simplified args
-(define (apply-lambda e args)
+;; ((lambda (x ...) body) arg ...) with simplified args. The mark, or #f, is only for the body: the arguments are the caller's.
+(define (apply-lambda e args mark)
   (let loop ((params (caddr e)) (args args) (kept '()))
     (if (null? params)
-        (finish-let kept (simplify (list-ref e 4)))
+        (finish-let kept (let ((x (simplify (list-ref e 4)))) (if mark (with-mark mark x) x)))
         (loop (cdr params) (cdr args)
               (bind-variable (car params) (car args) #t kept)))))
 
