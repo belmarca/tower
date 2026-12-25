@@ -495,6 +495,7 @@
 
 ;; Segments still to be generated for the current procedure: (name kind variables body)
 (define pending '())
+(define requested '())                   ; those that come after them, latest first
 (define this-procedure "")               ; C name
 (define return-points '())               ; ((live . name) ...): identity of a call -> its return segment
 (define segment-count 0)
@@ -529,10 +530,14 @@
     ((return) (boxes (cdr t)))
     ((goto) (+ (passing (+ (length (cddr t)) (length (label-info (cadr t))))) (boxes (cddr t)) (boxes (label-info (cadr t)))))
     ((if) (+ (operation-cost #f (cadr t)) (max (segment-cost (caddr t)) (segment-cost (cadddr t)))))
-    ((join) (+ (segment-cost (cadddr t)) (segment-cost (list-ref t 4))))
+    ((join) (+ (cost-after (cadr t) (cadddr t)) (segment-cost (list-ref t 4))))
     ((loop) (+ (passing (+ (length (cadddr t)) (length (label-info (cadr t)))))
                (boxes (cadddr t)) (boxes (caddr t)) (boxes (label-info (cadr t))) (segment-cost (list-ref t 4))))
     (else 0)))
+(define join-costs (make-table))         ; id of a label -> cost, which we need for each segment before it
+(define (cost-after j code)
+  (or (table-ref join-costs (label-id j) #f)
+      (let ((cost (segment-cost code))) (table-set! join-costs (label-id j) cost) cost)))
 
 ;; If the segment we jump to has no space, it saves its arguments in a frame. The
 ;; reserve allows for 255 of them.
@@ -632,12 +637,38 @@
 ;; returning from one of them. Then what follows a join point is not repeated there, but
 ;; jumped to. If it were, a sequence of n operations would take n^2 / 2 times the code of one.
 (define rare? #f)                        ; is the current segment rare?
+;; So would n `cond's in one body that call something: after each call, a segment goes on at a join
+;; point. It repeats what follows, which GCC can then compile knowing what has happened before: a loop
+;; that starts there is faster. But if the segments of a procedure have repeated many operations
+;; together, each one repeats only some more, and then jumps, unless little is left. The segments with
+;; which procedures and loops start are written only once, and have all. docs/PERFORMANCE.md says how
+;; these numbers were chosen.
+(define freely-repeated 1000)            ; operations, in a procedure
+(define most-repeated 25)                ; after that, in a segment
+(define little 10)
+(define repeated #f)                     ; operations in this segment so far, or #f: they do not matter
+(define repeated-before 0)               ; in the other segments of this procedure
+(define (repeat? code)                   ; what follows a join point
+  (not (or rare? (and repeated (> repeated most-repeated) (> (+ repeated-before repeated) freely-repeated)
+                      (more-than? little code)))))
+(define (more-than? n t)                 ; does this tail expression have more than n operations, or a call?
+  (define (left n t)                     ; what t leaves of n; less than 0: nothing
+    (if (< n 0) n
+        (case (car t)
+          ((let) (left (- n 1) (cadddr t)))
+          ((do) (left (- n 1) (caddr t)))
+          ((if) (left (left (- n 1) (caddr t)) (cadddr t)))
+          ((join) (left (left n (cadddr t)) (list-ref t 4)))
+          ((loop call) -1)
+          (else (- n 1)))))
+  (< (left n t) 0))
 (define (rarely-called? f)
   (and (pair? f) (eq? (car f) 'known)
        (let ((name (symbol->string (cadr f))))
          (or (string-prefix? "%exact" name) (string-prefix? "exact:" name)))))
 
 (define (generate-segments!)
+  (if (and (null? pending) (pair? requested)) (begin (set! pending (reverse requested)) (set! requested '())))
   (if (pair? pending)
       (let ((s (car pending)))
         (set! pending (cdr pending))
@@ -645,6 +676,8 @@
         (match s
           ((name kind vars body is-rare?)
            (set! rare? is-rare?)
+           (set! repeated-before (+ repeated-before (or repeated 0)))
+           (set! repeated (if (memq kind '(return join)) 0 #f))
            (emit "\nSEGMENT(" name ") {\n")
            (set! blamed (place-c this-info))
            (case kind
@@ -691,7 +724,7 @@
       (emit "POLL_MORE(" name ", " (length vars) ", " extra-space ");\n")))
 
 (define (request-segment! name kind vars body rare?)
-  (set! pending (append pending (list (list name kind vars body rare?)))))
+  (set! requested (cons (list name kind vars body rare?) requested)))
 
 ;; The segment for a join or loop, for jumps from other segments. Its
 ;; variables: parameters, then whatever is live there.
@@ -712,6 +745,7 @@
 ;; ---- Tail expressions --------------------------------------------------------------------------------
 
 (define (emit-tail t)
+  (if repeated (set! repeated (+ repeated 1)))
   (case (car t)
     ((let) (if (not (and low-level? (becomes-expression? t))) (emit-op (cadr t) (caddr t))) (emit-tail (cadddr t)))
     ((do)
@@ -745,7 +779,7 @@
           (set! inline-labels (delete-entry entry inline-labels))
           (if (cdr entry)
               (begin (emit "  " (label-c j) ":;\n")
-                     (if rare? (jump-to-label-segment j params) (emit-tail after))))))))
+                     (if (repeat? after) (emit-tail after) (jump-to-label-segment j params))))))))
     ((loop)
      (match t
        ((_ l params inits body)
@@ -888,6 +922,7 @@
      (set! label-code '())
      (set! inline-labels '())
      (set! rare? #f)
+     (set! repeated #f)
      (set! this-result result)
      (define-inline! (named-low-procedure name)
        (string-append "inline " (low-type-c result) " " this-procedure "("
@@ -959,6 +994,9 @@
        (set! label-segments '())
        (set! label-code '())
        (set! rare? #f)
+       (table-clear! join-costs)
+       (set! repeated #f)
+       (set! repeated-before 0)
        (set! segment-count 0)
        (forget-local-names!)
        (set! debug-entries (cons (list (named-check label) (word-c this-info) "FALSE") debug-entries))
@@ -1059,7 +1097,8 @@
 ;; Indent the code of the procedures by the depth of its braces, so that nobody who
 ;; emits a line has to know how deep it is. Only the ends of a line count: one that
 ;; starts with } closes a block, one that ends with { opens one. Labels stand out by
-;; two columns; preprocessor lines and comments stay as they are.
+;; two columns; preprocessor lines and comments stay as they are. Beyond a depth of 15 there are no
+;; more spaces: a `cond' of n clauses would take n^2.
 (define (emit-indented code start end)
   (define (byte-is? i c) (= (byte-ref code i) (char->integer c)))
   (define (first-non-blank i stop)
@@ -1073,7 +1112,7 @@
                (loop (+ stop 1) depth))
               (else
                (let ((depth (if (byte-is? from #\}) (- depth 1) depth)))
-                 (emit (make-string (max 0 (- (* 4 depth) (if (byte-is? (- stop 1) #\:) 2 0))) 32)
+                 (emit (make-string (max 0 (- (* 4 (min depth 15)) (if (byte-is? (- stop 1) #\:) 2 0))) 32)
                        (substring code from stop) "\n")
                  (loop (+ stop 1) (if (byte-is? (- stop 1) #\{) (+ depth 1) depth)))))))))
 
