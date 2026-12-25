@@ -117,8 +117,26 @@ Decided by the owner: R7RS-small conformance comes first, and the core language 
 - [~] ecraven's r7rs-benchmarks: right results first, times when the machine is quiet
 - [~] An expander with sets of scopes (Flatt 2016): syntax objects with source lines, `syntax-case`, phases, a macro stepper. If
       possible one expander for both languages (branch `expander`, design first)
-- [~] Classes, generic functions and a meta-object protocol, at no cost for programs that do not use it (branch `objects`, design first)
+- [~] Classes, generic functions and a meta-object protocol: designed and measured with prototypes (docs/OBJECTS.md on branch `objects`), waits for the
+      work on performance. Single inheritance, multiple dispatch with a cache, a protocol for choosing and combining methods; a generic call takes 98
+      instructions where a `cond` by hand takes 57
 - [ ] Which language does a file without `import` have, and the REPL? Now: the core language. See question 17
+
+## The main goal since 24 December, 23:40: run-time performance
+
+Decided by the owner: the fastest Scheme on ecraven's r7rs-benchmarks, by general optimizations and never by tuning for them. Both languages stay, the core and R7RS.
+Fast builds still count, as far as the development loop needs them. The expander and the objects stay small.
+- [~] ecraven's programs: which build and are right, then where we are behind (branch `seed`)
+- [~] **No useless checks** (branch `facts`): in a loop over a vector, we test in every turn that it is a vector, three times that the index is a fixnum, and the
+      index again after `(< i (vector-length v))`. One pass that carries facts along each path. Absorbs `counters`
+- [~] A study (branch `faster`): what Stalin, Chez, Gambit and Bigloo do that we do not; basic block versioning; what the smallest useful JIT would be here
+- [ ] **Open, to be decided by the owner; nothing is built before:** remove type checks ahead of time by abstract evaluation (as basic block
+      versioning does), at run time from profiles (a JIT), or ahead of time with the profile of an earlier run? `facts` counts how many of
+      the checks executed each could remove, `faster` compares the rest. `facts` itself only drops what is proved inside a procedure, which all three need
+- [~] SRFIs 1, 8, 69, 133, 132, 152, 26, 151, 28 and 2, in this order, at no cost for programs that do not import them; what a program does not use of
+      any library is dropped (branch `srfi`)
+- [~] Hash tables: string-hash gave many short names the same hash (branch `hash`); keys of any kind, circular ones too, for R7RS (branch `srfi`, after
+      reading Gambit's: bounded work for `equal?`, keys by address, weak tables)
 
 ## 7. What a newcomer missed
 
@@ -155,10 +173,8 @@ Nothing waits for these; each says what is the case until you decide.
    floating-point numbers matter to you.
 2. **Exact integers without limit** are a choice for each file, `(exact-numbers)`, and always there in R7RS (NUMBERS.md). As
    the default, programs with floating-point numbers would take 2 to 5 times as long, and executables would double. Agreed?
-3. **`tower -s` by default?** Decided (13:44): builds must be fast, but not at the price of run-time speed. So it becomes the default
-   as soon as it costs nothing: see section 7. **Open: size.** `fib` has 2.0 MB with `-s` and 0.55 MB as a whole program (Gambit: 10),
-   since the linker cannot drop unused parts of the library. Now: accepted for the default, whole programs on request, and dividing
-   the library's data so that the linker can drop them comes afterwards.
+3. **Separate compilation by default.** Decided (13:44) and done; the size too: `fib` built the usual way has 0.45 MB, as the linker now drops
+   what a program does not use of the library.
 4. **`.tower/` next to the sources**, or one cache for each user? Now: next to the sources, or `TOWER_CACHE`.
 5. **Exporting a record**: a short way to export all procedures of a `define-record`? And renaming on import?
    Now: list the names; full names like `shapes#area` always work.
@@ -195,6 +211,9 @@ Nothing waits for these; each says what is the case until you decide.
     binary data would have to be `byte-ref`. Or leave it as it is, documented? Other ways cost more: an error for such bytes,
     counting code points (slow), no `string-ref` at all.
 17. **R7RS as the default** for files without `import` and for the REPL, with the core language on request (`#lang core` or an option)? Now: the core.
+18. **Phases of macros** (docs/EXPANDER.md on branch `expander`): a name without a meaning at phase n means what it means at phase n-1, so
+    `(import (scheme base) (tower syntax))` is enough to write a transformer; `for-syntax` imports are possible. Or Racket's strict rule, where everything is imported
+    for each phase? Being built: the first; it is one line.
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.
