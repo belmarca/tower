@@ -87,9 +87,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
       of a 308-line module takes gcc 0.8 s instead of 5.2, inserted lines 0.3; programs execute the same instructions if direct functions that
       gcc inlines are repeated in each part; a module compiled for the first time costs 4 to 10% more. Needs: numbers of variables per
       procedure, names instead of offsets for constants, only the declarations that a part uses
-- [ ] **Defects of separate compilation** (`tower -s`), all needed before it is the default; being repaired on branch `fast-cycle`: a
-      changed C header is not noticed; two compilers in one directory can leave the object of one with the interface of the other;
-      `-I.` with a relative path fails.
+- [x] **Separate compilation is the default**, `--whole` for one small executable. `fib` from nothing: 0.58 s of CPU instead of 10.8 (`gsc -exe`: 1.39)
+- [ ] A changed procedure in a module of 300 lines costs 5.5 s of CPU, a new one as well: compile only that part (branch `parts`)
 - [x] A file saved while `tower -s` compiles it is no longer taken for up to date.
 - [x] Memory that ends again after an error is an error again, at every limit, and near the end a program gets slower only within bounds.
 - [x] Allocate more before the first collections when much is alive (`MINIMUM_BLOCKS`): half of the gain, for one number (branch `nursery`)
