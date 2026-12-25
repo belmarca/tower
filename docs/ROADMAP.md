@@ -87,7 +87,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
       parts are compiled at once
 - [x] **Separate compilation is the default**, `--whole` for one small executable. `fib` from nothing: 0.58 s of CPU instead of 10.8 (`gsc -exe`: 1.39)
 - [~] **Why `hello` has 812 KB** (R7RS, 25 December; savings computed from the graph of references, not measured). Most of it is arithmetic: products and quotients of large integers 118 KB, flonums to and
-      from text 78, integers 59; unwinding tables 75; tables of Unicode 54, to which nothing refers. Being done: static data in pieces, so that the linker can drop them (-54 KB); whether a name could be a
+      from text 78, integers 59; unwinding tables 75; tables of Unicode 54, which only the library's start-up code mentions, to store them in their variables. Being done: static data in pieces *and* library variables with constant values set as those of procedures are, so that the linker can drop both (at most -54 KB; pieces alone gave 2.5); whether a name could be a
       number, from its spelling alone (-67). Being tried: unwinding tables in a section that is not loaded (-75 in a stripped file; without any, gdb loses the stack of some programs). *Later*: whoever makes a type keeps its printer, up to 395 of the 812 KB together with the first two; but a maker that
       we forget would give a wrong message at the worst moment
 - [~] Smaller executables without `--whole` (1.4 MB; whole 0.44): the linker takes only the procedures of the library that are needed (branch
