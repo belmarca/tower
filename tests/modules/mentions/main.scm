@@ -5,7 +5,7 @@
 (use "util.scm" twice help measured)
 (print (all-before))
 (print (all-after))
-(print (keywords))
+(print (keywords) (earlier) (later))
 
 (measured room)
 (define (check)

@@ -26,25 +26,26 @@
 (define units-used '())                  ; ((path as written . unit) ...), latest first
 (define sources '())                     ; the files read: ((path in module . hash) ...)
 (define program-macros '())              ; ((name params body ...) ...), latest first
+(define imported-macros (make-table))    ; name -> full name; `imports' has the variables
 (define path-being-read "")              ; of the file being read, which may be included
 
 (define (this-state)
   (list this-unit this-directory exported-names units-used sources imports
         macro-table program-macros macro-helpers helper-prefix user-globals global-uses %exact-syntax? unit-begun?
-        program-primitives taken))
+        program-primitives taken imported-macros))
 (define (set-state! l)
   (match l
-    ((name directory exported used files names macros new-macros helpers prefix globals uses exact? begun? primitives others)
+    ((name directory exported used files names macros new-macros helpers prefix globals uses exact? begun? primitives others from-modules)
      (set! this-unit name) (set! this-directory directory) (set! exported-names exported) (set! units-used used)
      (set! sources files) (set! imports names)
      (set! macro-table macros) (set! program-macros new-macros)
      (set! macro-helpers helpers) (set! helper-prefix prefix) (set! user-globals globals)
      (set! global-uses uses) (set! %exact-syntax? exact?) (set! unit-begun? begun?)
-     (set! program-primitives primitives) (set! taken others))))
+     (set! program-primitives primitives) (set! taken others) (set! imported-macros from-modules))))
 
 ;; That of a file which knows only the library.
 (define (new-state directory macros globals)
-  (list #f directory #f '() '() (make-table) macros '() (make-table) #f globals '() #f #f '() '()))
+  (list #f directory #f '() '() (make-table) macros '() (make-table) #f globals '() #f #f '() '() (make-table)))
 
 ;; For what is expanded while the program is, but belongs to the library: its macros, when they are
 ;; first used, and lib/exact.scm.
@@ -135,7 +136,7 @@
 (table-set! top-forms 'use use-module!)
 
 (define (import-name! name full form)
-  (let ((old (table-ref imports name #f)) (macro (table-ref macro-table full #f)))
+  (let ((old (or (table-ref imported-macros name #f) (table-ref imports name #f))) (macro (table-ref macro-table full #f)))
     (if (and old (not (eq? old full)))
         (syntax-error (string-append "this would import two variables with one name, " (symbol->string old) " and "
                                      (symbol->string full) "; say which names you want")
@@ -144,7 +145,9 @@
     (when (or interactive? (not (defined-here? name)))
       (if (not (eq? old full)) (take-name! name (and macro #t)))
       (if macro (table-set! macro-table name macro)))
-    (table-set! imports name full)
+    ;; What has been written as a variable is one, even if this imports a macro of that name.
+    (table-set! (if macro imported-macros imports) name full)
+    (table-delete! (if macro imports imported-macros) name)
     (if (or (primitive name) (eq? name 'apply)) (table-set! user-globals name #t))))
 
 ;; So far, by the file that is being read.
@@ -225,7 +228,7 @@
   (remember-library-names!)
   (let ((items (expand-program-file path)))
     (define-here! (defined-names items))
-    (let ((resolved (exact-items (resolve-names items imports path))))
+    (let ((resolved (exact-items (resolve-names items path))))
       (check-uses items)
       resolved)))
 
@@ -262,13 +265,13 @@
   (if (not (or this-unit interactive? (pair? names-taken)))
       (table-for-each (lambda (full name) (if (and (memq name names) (not (string-prefix? "%" (symbol->string name)))) (table-set! imports full full)))
                       library-variables)))
-(define (meaning name) (table-ref imports name name))
+(define (meaning name) (or (table-ref imported-macros name #f) (table-ref imports name name)))
 (define (short-name name)                ; as it was written, of a variable defined here
   (let ((s (symbol->string (%without-prefix name))) (prefix (if this-unit (string-append (symbol->string this-unit) "#") "")))
     (string->symbol (if (string-prefix? prefix s) (substring s (string-length prefix) (string-length s)) s))))
 
-(define (resolve-names items names where)      ; where: for error messages
-  (let ((items (replace-globals items names)) (units (used-units)))
+(define (resolve-names items where)      ; where: for error messages
+  (let ((items (replace-globals items imports)) (units (used-units)))
     (for-each
      (lambda (n)
        (let ((unit (find (lambda (u) (any (lambda (i) (and (eq? (car i) 'define) (eq? (cadr i) n))) (unit-items u))) units)))
@@ -298,7 +301,7 @@
          (ours (append defined (map car macros) (map (lambda (p) (short-name (car p))) primitives)))
          (exports (map (lambda (n)
                          (cons n (cond ((memq n ours) (full-name n))
-                                       ((table-ref imports n #f))
+                                       ((or (table-ref imported-macros n #f) (table-ref imports n #f)))
                                        (else (error (string-append path ": exports a name that it does not define:") n)))))
                        (delete-duplicates exported-names))))
     (define (full entries)
@@ -322,7 +325,7 @@
                 (map list (filter (lambda (n) (and (keyword? n) (not (memq n found)))) (delete-duplicates compared))))))
     (make-unit this-unit path exports
                (map (lambda (full macro) (cons (car full) (cons (cdr full) (mentioned macro)))) (full macros) macros)
-               (full helpers) primitives (exact-items (resolve-names items names path)) (reverse host-links)
+               (full helpers) primitives (exact-items (resolve-names items path)) (reverse host-links)
                (map cdr (reverse units-used)) (exact-program?) #f)))
 
 (define (unique-names l)                 ; the first of each name; in reverse

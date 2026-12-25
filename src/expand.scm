@@ -67,7 +67,7 @@
 (define helper-prefix "macro:")
 
 ;; What src/modules.scm adds.
-(define imports (make-table))            ; name -> its name in the module that defines it
+(define imports (make-table))            ; name of a variable -> its name in the module that defines it
 (define top-forms (make-table))          ; name -> procedure from a top-level form to a list of core forms
 (define (note-macro! name source) #f)    ; called for each macro of the program
 (define (note-definition! name x) #f)    ; and for each definition, for src/debugger.scm
