@@ -339,13 +339,13 @@ static word forward(struct worker *w, word v)
 }
 
 /*
-** Forward all words from p to end: whole objects, or fields of one. The collector spends most of its time
-** here. If gcc does not put `copy` into it, it takes 1.2 to 1.5 times as long.
+** Forward all words from p to end: whole objects, or fields of one; returns where it stopped, which may be
+** beyond the end, if there is a string. The collector spends most of its time here. If gcc does not put `copy` into it, it takes 1.2 to 1.5 times as long.
 **
 ** Much of that is waiting for memory. So we ask for the object that a word points to, let the word wait in a
 ** queue, and copy meanwhile what the oldest word there points to.
 */
-static void scan(struct worker *w, word *p, word *end)
+static word *scan(struct worker *w, word *p, word *end)
 {
     unsigned turn = w->turn;
     while (p < end) {
@@ -364,18 +364,20 @@ static void scan(struct worker *w, word *p, word *end)
         p++;
     }
     w->turn = turn;
+    return p;
 }
 
-/* Copy what still waits in the queue. Was there anything? */
-static int empty_queue(struct worker *w)
+/* Nothing else is grey: copy what the youngest word in the queue points to. Was there one? */
+static int copy_waiting(struct worker *w)
 {
-    int found = 0;
     for (int i = 0; i < WAITING; i++) {
-        word *place = w->waiting[i];
-        w->waiting[i] = NULL;
-        if (place) *place = copy(w, *place), found = 1;
+        word **youngest = &w->waiting[--w->turn % WAITING], *place = *youngest;
+        if (!place) continue;
+        *youngest = NULL;
+        *place = copy(w, *place);
+        return 1;
     }
-    return found;
+    return 0;
 }
 
 /* Take a range from the shared ones, waiting for some as long as others work. */
@@ -396,6 +398,28 @@ static int take_shared(struct range *r)
     return found;
 }
 
+/*
+** Give some of our work to those who have none: another range, or else the second half of this one. It must not
+** begin inside of a string, as only headers tell what is no pointer: so we walk to the middle.
+*/
+#define PIECE  64                                           /* words we scan before looking if somebody is hungry */
+static void share(struct worker *w, struct range *r)
+{
+    struct range given;
+    if (w->grey.count) given = w->grey.at[--w->grey.count];
+    else if (r->end - r->start > PIECE) {
+        word *middle = r->start;
+        while (middle < r->start + (r->end - r->start) / 2)
+            middle += IS_HEADER(*middle) && HEADER_KIND(*middle) >= KIND_RAW ? OBJECT_WORDS(*middle) : 1;
+        if (middle == r->end) return;
+        given = (struct range){ middle, r->end };
+        r->end = middle;
+    } else return;
+    pthread_mutex_lock(&collect_lock);
+    push_range(&shared, given.start, given.end);
+    pthread_mutex_unlock(&collect_lock);
+}
+
 /* Scan what is grey, which may copy more, until nobody has anything left. */
 static void work_on(struct worker *w)
 {
@@ -404,17 +428,16 @@ static void work_on(struct worker *w)
         if (w->scan < w->next) {
             r = (struct range){ w->scan, w->next };
             w->scan = w->next;                              /* before scanning: it may change block */
-            if (w->grey.count && __atomic_load_n(&hungry, __ATOMIC_RELAXED)) {
-                push_grey(w, r.start, r.end);
-                continue;
-            }
         } else if (w->grey.count)
             r = w->grey.at[--w->grey.count];
-        else if (empty_queue(w))
+        else if (copy_waiting(w))
             continue;
         else if (!take_shared(&r))
             break;
-        scan(w, r.start, r.end);
+        while (r.start < r.end) {
+            if (UNLIKELY(__atomic_load_n(&hungry, __ATOMIC_RELAXED))) share(w, &r);
+            r.start = scan(w, r.start, alone || r.end - r.start < PIECE ? r.end : r.start + PIECE);
+        }
     }
     if (w->next) block[BLOCK_OF(w->end - 1)].end = w->next;
     w->scan = w->next = w->end = NULL;
