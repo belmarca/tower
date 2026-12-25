@@ -22,19 +22,39 @@
 (define (included-path file)
   (if (char=? (string-ref file 0) #\/) file (string-append (directory-of path-being-read) file)))
 
-;; What positions call a file: those of the library, wherever it is, lib/name.scm. The R7RS
+;; What positions call a file: those of the library, wherever it is, lib/name.scm; the parts of it that
+;; a program includes, library/name.scm: `specialize' does not look into what starts with lib/. The R7RS
 ;; library is a part of the program when we compile the compiler for R7RS.
 (define (source-name path library?)
   (if (or library? (string-suffix? "lib/r7rs/" (directory-of path))) (string-append "lib/" (file-name-of path))
-      (path-in-module path)))
+      (if (library-part? path) (string-append "library/" (file-name-of path)) (path-in-module path))))
 
 ;; The core forms of all top-level forms in the file. It is read only once: what the interface of
 ;; a module says about the file must be true of what we compile, even if somebody saves it now.
 (define (expand-file path library?)
   (let* ((text (read-file path)) (language (if library? #f (language-of text)))
          (items (if language (expand-language path text language) (expand-text path text library?))))
-    (if (not library?) (note-source! path text (not language)))
+    (if (not (or library? (library-part? path))) (note-source! path text (not language)))
     items))
+
+;; (include-library "regexp"): a part of the library that becomes a part of the file that asks for it,
+;; once. So `specialized' can look into it, and it costs nothing if nobody asks. That it has changed is
+;; seen in build/version.
+(define (library-part? path) (string=? (directory-of path) library-directory))
+(define (include-library! form)
+  (check-syntax (and (list? form) (= (length form) 2)) form)
+  (let ((name (cadr form)))
+    (if (not (member name '("regexp"))) (syntax-error "there is no such part of the library" form))
+    (if (member name library-parts) '()
+        (let ((items (expand-file (string-append library-directory name ".scm") #f)))
+          (set! library-parts (cons name library-parts))
+          (set! optional-names (append (map global-of (defined-names items)) optional-names))
+          items))))
+(table-set! top-forms 'include-library include-library!)
+;; What it defines is not compiled if nobody mentions it. All that the programmer has defined is: a procedure that only
+;; people call, when they look for an error, must be there. So is all of it in the debugger and the REPL.
+(define optional-names '())
+(define (optional-in program) (if (or open-calls? interactive? (exports-library? program)) '() optional-names))
 
 ;; A first line "#lang name" says that the rest is a program in another language, which
 ;; name.scm defines: with define-language, or as any macro that takes a text. As a whole:
@@ -282,7 +302,7 @@
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
   (reset-globals! library)
-  (let* ((items (optimize library program (cons '%trap exported)))
+  (let* ((items (optimize library program (cons '%trap exported) (optional-in program)))
          (procs (map improve (lower-program items))))
     (cons 'program
           (cons (if (null? exported)
@@ -297,13 +317,13 @@
 ;; modules, described by the items in `library' too. These procedures can still be
 ;; inlined in ours; after that they are global variables like any other.
 (define (compile-module library program)
-  (lower-module library (optimize-module library program)))
+  (lower-module library (optimize-module library program (optional-in program))))
 
-(define (optimize-module library program)
+(define (optimize-module library program optional)
   (reset-globals! library)
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))
-  (cdr (optimize-parts (linkable library) program '())))
+  (cdr (optimize-parts (linkable library) program '() optional)))
 
 (define (check-calls x source)           ; of procedures that are not ours; `lower-call' looks at the others
   (match x

@@ -1,0 +1,3 @@
+(show-state 7)
+(match-text (regexp-search (regexp "c+") "acc"))
+(regexp-split (regexp ",") "a,b")
