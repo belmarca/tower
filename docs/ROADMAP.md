@@ -112,8 +112,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 ## The direction since 24 December, 23:15: a real Scheme
 
 Decided by the owner: R7RS-small conformance comes first, and the core language is the layer beneath it.
-- [~] Chibi's R7RS suite, unchanged. First run: 1222 passed, 17 failed; 52 forms with complex numbers were left out (branch `conformance`)
-- [~] Complex numbers and `(scheme complex)`, at no cost for programs without them (branch `conformance`)
+- [x] Chibi's R7RS suite, unchanged, with `make check-chibi`: 1302 pass, 16 fail that ask for more than the report (docs/R7RS.md)
+- [x] Complex numbers and `(scheme complex)`; programs without them pay nothing in time (nbody 0.6%), 11 to 53 KB in size
 - [~] ecraven's r7rs-benchmarks: right results first, times when the machine is quiet
 - [~] An expander with sets of scopes (Flatt 2016): syntax objects with source lines, `syntax-case`, phases, a macro stepper. If
       possible one expander for both languages (branch `expander`, design first)
