@@ -7,6 +7,7 @@ root=$here/../..
 rounds=2; [ "$1" = -f ] && rounds=30
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 "$root/bin/tower" -c "$here/stress.scm" -o "$tmp/stress.c" || exit 1
 "$root/bin/tower" -c "$here/input.scm" -o "$tmp/input.c" || exit 1
 "$root/bin/tower" -c "$here/start.scm" -o "$tmp/start.c" || exit 1

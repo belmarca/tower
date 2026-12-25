@@ -57,11 +57,13 @@
 
 ;;; ---------------------------------------------------------------- Strings
 
-;; h = h * 33 + byte, of which the low 60 bits count.
+;; Multiplication carries each byte into all higher bits; at the end these are brought down, as tables use the
+;; low ones. With a small factor many short names would have the same hash. The seed and LANGUAGE.md say the same.
 (define-primitive (%hash-bytes (p word) (n word)) word
   (let ((h 5381))
-    (for (i 0 n) (set! h (+ (* h 33) (load-byte (+ p i)))))
-    (bitwise-and h #xFFFFFFFFFFFFFFF)))
+    (for (i 0 n) (set! h (* (bitwise-xor h (load-byte (+ p i))) #x9E3779B97F4A7C5)))
+    (set! h (bitwise-and h #xFFFFFFFFFFFFFFF))
+    (bitwise-xor h (shift-right h 30))))
 
 (define-primitive (%string-hash (s value)) value
   (word->fixnum (%hash-bytes (string-object-bytes s) (string-object-length s))))

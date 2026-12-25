@@ -1192,10 +1192,11 @@
 ;; Indent the code of the procedures by the depth of its braces, so that nobody who
 ;; emits a line has to know how deep it is. Only the ends of a line count: one that
 ;; starts with } closes a block, one that ends with { opens one. Labels stand out by
-;; two columns; preprocessor lines and comments stay as they are. Beyond a depth of 15 there are no
+;; two columns; preprocessor lines and comments stay as they are. Beyond column 60 there are no
 ;; more spaces: a `cond' of n clauses would take n^2.
 (define (emit-indented code start end)
   (define (byte-is? i c) (= (byte-ref code i) (char->integer c)))
+  (define (margin n) (if (< n 0) 0 (if (< n 60) n 60)))        ; `min' and `max' make lists, for each line
   (define (first-non-blank i stop)
     (if (and (< i stop) (byte-is? i #\space)) (first-non-blank (+ i 1) stop) i))
   (let loop ((start start) (depth 0))
@@ -1207,7 +1208,7 @@
                (loop (+ stop 1) depth))
               (else
                (let ((depth (if (byte-is? from #\}) (- depth 1) depth)))
-                 (emit (make-string (max 0 (- (* 4 (min depth 15)) (if (byte-is? (- stop 1) #\:) 2 0))) 32)
+                 (emit (make-string (margin (- (* 4 depth) (if (byte-is? (- stop 1) #\:) 2 0))) 32)
                        (substring code from stop) "\n")
                  (loop (+ stop 1) (if (byte-is? (- stop 1) #\{) (+ depth 1) depth)))))))))
 

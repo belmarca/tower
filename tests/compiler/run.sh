@@ -1,7 +1,7 @@
 #!/bin/sh
 # Test the compiler: first the programs that were once compiled wrongly, run by
 # the seed and compiled, also with the checks of the runtime; then about a hundred
-# random programs, and 2000 in R7RS that need no C compiler; the tests that remain in loops; the size of the C for long procedures. To look for new bugs: make fuzz.
+# random programs, and 2000 in R7RS that need no C compiler; the tests that remain in loops; the size of the C for long procedures, and of ordinary programs. To look for new bugs: make fuzz.
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..
 export JOBS="${JOBS:-3}"
@@ -13,6 +13,8 @@ if command -v python3 >/dev/null; then limited="$here/fuzz/limited.py 600 2000"
 else limited="timeout 600"; fi
 
 $limited "$root/build/seed" "$here/regressions.scm"
+$limited "$root/build/seed" "$here/scopes.scm"               # the parts of the expander for R7RS
+$limited "$root/tools/compile-and-run" "$here/scopes.scm"
 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
 $limited "$root/build/seed" "$here/facts.scm"
@@ -22,6 +24,7 @@ CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-
 $limited "$root/tools/compile-and-run" "$here/direct.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/direct.scm" 20000
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 "$root/build/seed" "$root/src/main.scm" "$here/macro-names.scm" --library "$root/lib/" -o "$tmp/seed.c"
 "$root/build/tower-compiler" "$here/macro-names.scm" --library "$root/lib/" -o "$tmp/compiled.c"
 cmp "$tmp/seed.c" "$tmp/compiled.c"
@@ -30,7 +33,7 @@ if ! command -v python3 >/dev/null; then echo "python3 not found: no random prog
 python3 "$here/records.py"
 python3 "$here/checks.py"
 python3 "$here/fuzz/ranges.py" --count 2
-OPT=-O0 python3 "$here/sizes.py"
+python3 "$here/sizes.py"
 python3 "$here/fuzz/test_limits.py"
 python3 "$here/fuzz/fuzz.py" --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc,eval
 python3 "$here/fuzz/fuzz.py" --first 0 --count 2000 --batch 200 --jobs "$JOBS" --modes r7rs-eval

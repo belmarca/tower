@@ -38,6 +38,8 @@
 (include "debugger.scm")
 (include "r7rs-names.scm")
 (include "r7rs-syntax.scm")
+(include "scopes.scm")
+(include "patterns.scm")
 (include "r7rs.scm")
 (include "../lib/r7rs/environments.scm")
 (include "r7rs-compile.scm")

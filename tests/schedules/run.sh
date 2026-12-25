@@ -8,6 +8,7 @@ runs=300 programs=25 bugs=c optimize=-O0
 [ "$1" = -f ] && runs=100000 programs=1000 bugs=all optimize=-O1
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 failed=0
 [ -f "$root/build/explore.a" ] || make -s -C "$root" build/explore.a || exit 1
 

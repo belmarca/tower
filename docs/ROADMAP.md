@@ -126,16 +126,54 @@ Decided by the owner: R7RS-small conformance comes first, and the core language 
 
 Decided by the owner: the fastest Scheme on ecraven's r7rs-benchmarks, by general optimizations and never by tuning for them. Both languages stay, the core and R7RS.
 Fast builds still count, as far as the development loop needs them. The expander and the objects stay small.
-- [~] ecraven's programs: which build and are right, then where we are behind (branch `seed`)
+- [~] **ecraven's programs** (`tools/r7rs-benchmarks`), 54 of 57 right. Mean ratio to the fastest system of each program, 1 would be always the first: **ours 1.37, Chez 1.48, Gambit 1.61,
+      Bigloo 1.74** (main 34b962e at 01:45; a tenth of the iterations, busy machine: to be repeated on a quiet one). First in 17 programs, Chez in 19, Bigloo in 13, Gambit in 5. Behind the fastest:
+      wc and cat 4.5, sum1 3.0, read1 2.7, ctak 2.6, equal and fibc 2.5, browse 2.4, parsing 2.1, conform 1.9, dynamic 1.8, graphs 1.7, simplex 1.6, gcbench 1.55, ray and quicksort 1.5.
+      If we were level there: with input 1.25, with equal and browse 1.21, with call/cc 1.17
+- [x] The study of what would make programs faster: docs/FASTER.md, with an ordered list of 11 points in section 6
+- [~] **Cheaper calls and returns** (branch `calls`): a call of an unknown procedure takes 60 instructions, 47 in Gambit, 23 in Chez. Three changes for every program: 3 to 7% of the instructions
+- [x] **call/cc** (branch `callcc`, merged): the usual case of an R7RS continuation in the runtime, and only the frames that are needed are copied back: ctak 0.20 to 0.14 s, two stacks that take turns 0.73 to 0.17
+- [~] **The collector** (branch `collector`): 60% of gcbench, 57% of earley, 41% of graphs, 33% of dynamic. First a picture, then `generations` brought up to date (question 9)
+- [~] **Base cases before registers are saved** (branch `entry`): direct functions save up to six registers even if they return at once, as three of four calls in tak do. By hand in
+      the C: (tak 32 16 8) from 0.33 to 0.14 s, where C itself takes 0.17 and Chez 0.23. Being built in a general form
+- [~] **A fast R7RS library** (branch `library-speed`): the three furthest behind lose their time in ours: characters in and out, `equal?`, `symbol->string`
+      First: comparing a flonum with an exact integer made a ratio, with shifts and a gcd: (< .3 1) takes about 200 ns and (< 1e-9 0) 600, where 10 are enough.
+      Measured, 151 operations, instructions of ours: read-char 351, write-char 294, symbol->string 371, read-line of 49 characters 1445, read-string of 50 23,551, `read` of a
+      list of 10 21,509, write of a symbol 10,924, flonum < fixnum 943. Order: numbers; characters and bytes; equal? and its relatives; strings; write and read
 - [~] **No useless checks** (branch `facts`): in a loop over a vector, we test in every turn that it is a vector, three times that the index is a fixnum, and the
       index again after `(< i (vector-length v))`. One pass that carries facts along each path. Absorbs `counters`
+- [~] Library procedures that take any number of operands build a list of them, also for two: `(min a b)` takes some 50 instructions. One general mechanism
+      for the usual numbers of operands (branch `variadic`, measured first)
+- [x] Chez Scheme 10.4.1 and Bigloo 4.7b, built in a scratch folder with the owner's consent, to compare on this machine
 - [~] A study (branch `faster`): what Stalin, Chez, Gambit and Bigloo do that we do not; basic block versioning; what the smallest useful JIT would be here
 - [ ] **Open, to be decided by the owner; nothing is built before:** remove type checks ahead of time by abstract evaluation (as basic block
       versioning does), at run time from profiles (a JIT), or ahead of time with the profile of an earlier run? `facts` counts how many of
       the checks executed each could remove, `faster` compares the rest. `facts` itself only drops what is proved inside a procedure, which all three need
+      **First count, bench/ (core language, 16 programs, tests in our C before gcc removes any, mean):** 35% repeat something known in the same procedure (13% surely,
+      the rest is the same value under another name); 25% are overflow and index tests, questions of values and not of types; 16% follow from types through the
+      whole program (ahead of time); 5% only from the types of the input (run time); 4% between these two; 0.4% see several types; 16% are polls and space. So
+      here 60% need neither, types across calls add 16 to 19%, run time alone 5 to 8%. ecraven's programs are being counted: they decide more than these
+      **ecraven's programs (53, R7RS, before step 1; 24 of them only the first 12 s): another picture.** 23% repeat something known in the procedure (13.5% surely); 12% follow from
+      types through the whole program; **23% see one type in the whole run, which that analysis cannot prove** (4% in bench/), often what comes out of a list; 4% see several types;
+      9.5% are overflow and index; 28% polls and space; hardly any (0.1%) depend on the types of the input. So 39% are about types, and the largest part of these is what versions by
+      types (BBV) or profiles (a JIT) are made for. The count cannot say which of the two would get more of it
+      **The study's answer (docs/FASTER.md), for the owner to judge:** if no test ever failed, seven of ecraven's programs would execute 6 to 20% fewer
+      instructions of their own code, 14 to 27% also without slow arithmetic. **Not an upper bound:** an eighth, `puzzle` (loops over vectors), would execute 61% fewer; whether
+      this is real or an effect of the method is being looked at. Time gains less (static BBV: about 10% in its paper, with 2 versions as with 20). It
+      recommends ahead of time, in steps: facts inside a procedure; two versions of a join or loop for all types, some 100 lines; types of parameters and results
+      inside a module; stop when a step gives less than 3%. No JIT and no profiles, unless more than 20% of the tests of ecraven's programs depend on input only
+      **Waits for the owner's decision:** a second body `usual` of a procedure in the IR, which holds until a rare call (big integers and the like) has returned, and a way back
+      into the loop after it. That is versioning with a limit of two, so it is designed (docs/CHECKS.md on branch `facts`) and measured by hand, but not built.
+      Facts inside a procedure (step 1) are being built, as every choice needs them
+- [ ] **What is next to the compiler but decides speed too** (asked for by the owner, 24 December, 23:58). To measure first, on ecraven's programs and
+      bench/: the collector (branch `generations`: decide again with programs that allocate much; size of the young part against the caches; huge pages);
+      layout of objects and frames; the R7RS library (strings, output, `equal?`, `assoc`, hash tables, bignums); placement and alignment of code (moves small programs by up to
+      20%); gcc's profile feedback and options for each part; time to start; memory bandwidth with several processors
+- [ ] The REPL has no line editing of its own (`rlwrap` does it): history, completion of names, brackets
 - [~] SRFIs 1, 8, 69, 133, 132, 152, 26, 151, 28 and 2, in this order, at no cost for programs that do not import them; what a program does not use of
       any library is dropped (branch `srfi`)
-- [~] Hash tables: string-hash gave many short names the same hash (branch `hash`); keys of any kind, circular ones too, for R7RS (branch `srfi`, after
+- [x] string-hash gave many short names the same hash: 32000 symbols of one character took 3.6 s, now 0.02
+- [~] Hash tables: keys of any kind, circular ones too, for R7RS (branch `srfi`, after
       reading Gambit's: bounded work for `equal?`, keys by address, weak tables)
 
 ## 7. What a newcomer missed
@@ -214,6 +252,12 @@ Nothing waits for these; each says what is the case until you decide.
 18. **Phases of macros** (docs/EXPANDER.md on branch `expander`): a name without a meaning at phase n means what it means at phase n-1, so
     `(import (scheme base) (tower syntax))` is enough to write a transformer; `for-syntax` imports are possible. Or Racket's strict rule, where everything is imported
     for each phase? Being built: the first; it is one line.
+19. **Type checks: ahead of time, or at run time?** In ecraven's programs 23% of the executed tests see one type only, but whole-program types cannot prove it: this
+    part is what BBV and a JIT compete for (bench/: 4%). The study (docs/FASTER.md) recommends ahead of time, in steps, and no JIT: see "The main goal" above for the numbers.
+    Being built now, as every choice needs it: facts proved inside one procedure. Waiting for you: a second body of a procedure for the usual case, a small form of BBV (two
+    versions at most), and types of parameters and results inside a module. The first is designed, the second only sketched; neither is built.
+20. **The processor's counters** (cache misses, wrong predictions) would show why tak and its like take more time with half of Gambit's instructions. They are closed here; opening them,
+    `sudo sysctl kernel.perf_event_paranoid=1`, lowers a protection of the whole system until the next start, so it is up to you. We go on without them.
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.
