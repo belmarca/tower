@@ -36,6 +36,12 @@
     (same (<= a b c) (<= a b c c))
     (same (>= a b c) (>= a b c c))))
 
+(define things '#(a b a #t #f #t 1))
+(do ((i 0 (+ i 1))) ((= i 300))
+  (let ((a (choice things)) (b (choice things)))
+    (same (symbol=? a b) (symbol=? a b b))
+    (same (boolean=? a b) (boolean=? a b b))))
+
 (define (note . l) (set! trace (cons l trace)) (length trace))
 (define (some-vector)
   (let ((v (make-vector (random 5) 'x)))
