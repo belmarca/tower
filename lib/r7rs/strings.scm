@@ -285,9 +285,18 @@
   (let ((chars (%chars t who)))
     (if (and (string? chars) (%ascii-bytes? chars 0 (string-length chars)))
         (let ((r (string-copy chars)))
-          (do ((i 0 (+ i 1))) ((= i (string-length r)) (make-text r))
-            (let ((b (byte-ref r i))) (if (<= low b high) (byte-set! r i (+ b change))))))
+          (let loop ((i 0))
+            (if (< i (string-length r)) (begin (%change-bytes! r i low high change) (loop (+ i 65536))) (make-text r))))
         #f)))
+;; The bytes of s from i on, but at most 65536: others wait for the collector while a primitive works.
+(define-primitive (%change-bytes! (s value) (i value) (low value) (high value) (change value)) void
+  (let* ((start (+ (string-object-bytes s) (fixnum->word i))) (end (+ (string-object-bytes s) (string-object-length s)))
+         (end (if (< (+ start 65536) end) (+ start 65536) end))
+         (low (fixnum->word low)) (high (fixnum->word high)) (change (fixnum->word change)))
+    (let loop ((p start))
+      (when (< p end)
+        (let ((b (load-byte p))) (if (and (>= b low) (<= b high)) (store-byte! p (+ b change))))
+        (loop (+ p 1))))))
 
 ;; Convert the characters one by one, except those that become several.
 (define (%convert-case t convert expansions who)

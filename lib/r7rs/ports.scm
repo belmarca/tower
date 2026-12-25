@@ -11,10 +11,12 @@
   core                                  ; an input-port or output-port of the core
   textual?
   open?
-  quick                                 ; core, or #f if the port is closed, or flushed by each operation; see read-line
+  quick                                 ; %quick-kind, or #f if the port is closed, or flushed by each operation; see read-line
   reader)                               ; the state of `read' (read.scm), once it has been used
 
-(define (%new-port core textual?) (make-port core textual? #t (if (%flushed-at-once? core) #f core) #f))
+(define-macro (%quick-kind input? textual?) `(if ,input? (if ,textual? 1 2) (if ,textual? 3 4)))
+(define (%new-port core textual?)
+  (make-port core textual? #t (if (%flushed-at-once? core) #f (%quick-kind (input-port? core) textual?)) #f))
 
 (define %stdin (%new-port stdin #t))
 (define %stdout (%new-port stdout #t))
@@ -46,8 +48,8 @@
       (if textual? (%wrong who "not an open textual output port" p) (%wrong who "not an open binary output port" p))))
 
 ;; The same if it is also quick; else #f, whatever p is.
-(define-macro (%quick-input p textual?) `(%quick-core ,p ,textual? %type:port %type:input-port))
-(define-macro (%quick-output p textual?) `(%quick-core ,p ,textual? %type:port %type:output-port))
+(define-macro (%quick-input p textual?) `(%quick-core ,p (%quick-kind #t ,textual?) %type:port))
+(define-macro (%quick-output p textual?) `(%quick-core ,p (%quick-kind #f ,textual?) %type:port))
 
 ;;; ---------------------------------------------------------------- Files
 
@@ -167,7 +169,7 @@
       (let ((k (- (input-port-end port) (input-port-pos port)))) (if (%refill! port) (%line-size port k) k))))
 (define (%drop-newline! p)
   (let ((port (port-core p)))
-    (set-port-quick! p port)
+    (set-port-quick! p (%quick-kind #t #t))
     (if (eq? (%peek port 0) 10) (%skip! port))))
 
 (define (r7:read-string k . l)

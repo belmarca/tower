@@ -120,4 +120,11 @@
 (check-error (string-append "a" 1 "c"))
 (check (let ((a "a")) (map (lambda (s) (eq? s a)) (list (string-append a) (string-append a "") (string-append a "" "")))) => '(#f #f #f))
 
+;; The bytes of a long string are converted in portions of 65536.
+(check (let* ((n 131073) (s (make-string n #\q)) (u (string-upcase s)))
+         (list (string=? u (make-string n #\Q)) (string=? (string-downcase u) s) (string=? (string-foldcase u) s) (string-ref s 0)))
+       => '(#t #t #t #\q))
+(check (map string-upcase '("" "a`{z" "@[AZ")) => '("" "A`{Z" "@[AZ"))
+(check (map string-downcase '("a`{z" "@[AZ")) => '("a`{z" "@[az"))
+
 (finish)
