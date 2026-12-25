@@ -190,16 +190,17 @@ case $input in
          "$compiler" "$input" $steps $explain --library "$root/lib/" -o "$c" ;;
 esac
 
-parts=$(sed -n '1s/^.*PARTS=\([0-9]*\).*/\1/p' "$c")
 link="$relocations $define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
 flags="-std=gnu23 -fno-math-errno $optimize $CFLAGS -w ${steps:+-DEXPLORE}"
 case $output in *.a) flags="$flags -ffunction-sections -fdata-sections" ;; esac      # see collect
 cc() { ${CC:-gcc} $flags -I"$root/runtime/c" "$@"; }
-if [ "$parts" = 1 ]; then cc $link -c "$c" -o "$temporary/0.o"
-else
-    seq 0 "$parts" | xargs -P "${JOBS:-$(nproc)}" -I{} \
-        ${CC:-gcc} $flags -I"$root/runtime/c" $link -DPART={} -c "$c" -o "$temporary/{}.o"
-fi
+
+# Not below $temporary: ccache knows a part again only if it has the same path as last time.
+parts=$output.tower; rm -rf "$parts"; trap 'rm -rf "$temporary" "$parts"' EXIT; mkdir "$parts"
+FILE=$c TO=$parts/ awk -f "$root/runtime/c/parts.awk" < "$c"
+ls "$parts" | xargs -P "${JOBS:-$(nproc)}" -I{} \
+    ${CC:-gcc} $flags -I"$root/runtime/c" -iquote "$(dirname "$c")" -ffile-prefix-map="$parts/{}/=" $link \
+    -DPART={} -c "$parts/{}/$(basename "$c")" -o "$temporary/{}.o"
 
 # The runtime with default options is compiled once, by make. An archive, for -s, contains it.
 runtime=$root/build/runtime.a
