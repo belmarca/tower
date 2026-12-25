@@ -150,7 +150,25 @@
     ((t . range)
      (%with-range 'string->list range (%chars-length (%chars t 'string->list)) (lambda (start end) (%text->list t start end))))))
 ;; Nearly all are strings of bytes, for which everything is here; the rest has procedures of its own.
+;; Is t a text of one byte for each character, and is this a range of it, of at most 1024 characters?
+;; Then %short-subtext makes the new text and its string in one step.
+(define-primitive (%short-range? (t value) (start value) (end value) (type value)) value
+  (if (and (= (bitwise-and (value->word t) 7) 2) (= (bitwise-and (text-object-header t) #x1F00) #x300) (eq? (text-object-type t) type)
+           (= (bitwise-and (bitwise-or (value->word start) (value->word end)) 7) 0))
+      (let ((h (string-object-header (text-object-chars t))) (start (fixnum->word start)) (end (fixnum->word end)))
+        (and (= (bitwise-and h #x1F00) #x1000) (<= 0 start) (<= start end) (<= end (unsigned-shift-right h 16)) (<= (- end start) 1024)))
+      #f))
+(define-primitive (%short-texts? (t value) (u value) (type value)) value
+  (if (and (= (bitwise-and (bitwise-or (bitwise-xor (value->word t) 2) (bitwise-xor (value->word u) 2)) 7) 0)
+           (= (bitwise-and (bitwise-or (bitwise-xor (text-object-header t) #x300) (bitwise-xor (text-object-header u) #x300)) #x1F00) 0)
+           (eq? (text-object-type t) type) (eq? (text-object-type u) type))
+      (let ((h (string-object-header (text-object-chars t))) (g (string-object-header (text-object-chars u))))
+        (and (= (bitwise-and (bitwise-or (bitwise-xor h #x1000) (bitwise-xor g #x1000)) #x1F00) 0)
+             (<= (+ (unsigned-shift-right h 16) (unsigned-shift-right g 16)) 1024)))
+      #f))
 (define (r7:substring t start end)
+  (if (%short-range? t start end %type:text) (%short-subtext t start end) (%any-substring t start end)))
+(define (%any-substring t start end)
   (let ((chars (%chars t 'substring)))
     (if (and (string? chars) (fixnum? start) (fixnum? end) (<= 0 start end (string-length chars)))
         (make-text (substring chars start end))
@@ -182,10 +200,12 @@
 (define r7:string-append
   (case-lambda
     ((a b)
-     (let ((x (%chars a 'string-append)) (y (%chars b 'string-append)))
-       (if (and (string? x) (string? y))
-           (make-text (%string-append x y))
-           (%append-texts (list a b)))))
+     (if (%short-texts? a b %type:text)
+         (%short-append a b)
+         (let ((x (%chars a 'string-append)) (y (%chars b 'string-append)))
+           (if (and (string? x) (string? y))
+               (make-text (%string-append x y))
+               (%append-texts (list a b))))))
     ((a b c)                            ; if they are short, to copy two of them twice is less work
      (let ((x (%chars a 'string-append)) (y (%chars b 'string-append)) (z (%chars c 'string-append)))
        (if (and (string? x) (string? y) (string? z) (< (+ (string-length y) (string-length z)) 1000))
