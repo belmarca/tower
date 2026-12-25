@@ -5,7 +5,7 @@
 (define results (list (repeat slow 300) (repeat quick 100)))
 (print (car results))
 ;; By line: this is four times as much work. The first call in both takes three quarters of it.
-;; both is inlined, which changes the names, but not the lines. How long it takes varies, or
+;; both is inlined, which changes neither the names nor the lines. How long it takes varies, or
 ;; it might keep step with the clock of the system, which would always see the same half.
 (define (work n)
   (let loop ((i 0) (s 0))

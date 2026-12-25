@@ -30,9 +30,9 @@
   (lambda (x variables)
     (if (or (null? variables) (top-level-form? x))
         (evaluate-items (expanding (lambda () (in-our-world (lambda () (expand-with-libraries (list x) (cdr our-world)))))))
-        (let* ((distinct (remove-shadowed variables)) (vars (variables-for (map car distinct)))
-               (scope (make-scope (map (lambda (v var) (cons (car v) var)) distinct vars) (cdr our-world)))
-               (body (expanding (lambda () (in-our-world (lambda () (expand-r7rs x scope)))))))
+        (let* ((distinct (remove-shadowed variables)) (module (cdr our-world)) (set (add-scope (new-scope) (module-scopes module)))
+               (vars (bind-variables! (map car distinct) set x))
+               (body (expanding (lambda () (in-our-world (lambda () (in-module module (lambda () (expand-r7rs x set)))))))))
           (eval-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) body))))))
 
 (define (top-level-form? x)
@@ -56,15 +56,15 @@
 
 (set! expand-once
   (lambda (x)
-    (let ((meaning (and (pair? x) (identifier? (car x)) (lookup (car x) (cdr our-world)))))
-      (if (macro? meaning) (strip (in-our-world (lambda () ((macro-transformer meaning) x (cdr our-world))))) x))))
+    (let* ((set (module-scopes (cdr our-world))) (meaning (and (pair? x) (identifier? (car x)) (lookup (car x) set))))
+      (if (macro? meaning) (strip (in-our-world (lambda () (apply-macro meaning x set)))) x))))
 
 (set! show-source (lambda (x) (pretty-print (core-source x) stdout)))
 
 ;; Typed as f, it is main:f in the core, or something imported.
 (set! meaning
   (lambda (name)
-    (let ((m (lookup name (cdr our-world))))
+    (let ((m (lookup name (module-scopes (cdr our-world)))))
       (if (and (pair? m) (eq? (car m) 'global)) (cdr m) (module-global name (cdr our-world))))))
 (set! compile-definitions (lambda (program) (compile-module (r7rs-library (expand-library #t)) program)))
 
@@ -84,7 +84,7 @@
 (set! program-frames
   (let ((core-frames program-frames))
     (lambda (l ours)
-      (filter (lambda (f) (not (%frame-from? f '("lib/control.scm" "src/r7rs.scm")))) (core-frames l ours)))))
+      (filter (lambda (f) (not (%frame-from? f '("lib/control.scm" "src/scopes.scm" "src/patterns.scm" "src/r7rs.scm")))) (core-frames l ours)))))
 
 ;; The front end does not mark lines, so ,step only stops at calls: of all that the program
 ;; and its libraries define, or that was typed.
@@ -107,7 +107,7 @@
       (debug path arguments))))
 
 (define (r7rs-repl files)
-  (let ((module (new-module "main:" #f)))
+  (let ((module (new-module "main:")))
     (import! (map car r7rs-libraries) module)
     (set! keep-source? #t)
     (set! our-world (cons (list library-exports '() "" "") module))

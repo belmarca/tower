@@ -42,7 +42,7 @@ def truncated(a, b):
     if (a < 0) != (b < 0): q = -q
     return q, a - q * b
 def text(x):
-    if isinstance(x, float): return repr(x)
+    if isinstance(x, float): return {math.inf: '+inf.0', -math.inf: '-inf.0'}.get(x, repr(x) if x == x else '+nan.0')
     return str(int(x)) if x == int(x) else f'{x.numerator}/{x.denominator}'
 def in_radix(n, radix):
     s, m = '', abs(n)
@@ -65,7 +65,21 @@ def ask_integers(a, b):
 def ask_nested(a, b):
     ask('nested', [a, b], a * a - b * b, a + b + a + 1, -a, a - b - 1 - b, a * b * a, int(a <= b), int(a >= b), int(a < b))
 
+# A flonum x and an integer a that is mostly a fixnum. To compare them is exact: near 2^53, not every a is a flonum.
+LARGE = [1 << 53, 1 << 60, (1 << 60) - 1, 1 << 52, 1 << 61, 1 << 80]
+def ask_mixed():
+    a = R.choice([0, 1, 2, 3, 7, R.randrange(100000), R.randrange(1 << 60), R.choice(LARGE) + R.randrange(-4, 5)]) * R.choice([1, -1])
+    x = R.choice([0., 5e-324, 1e-9, .5, a + .5, a * 1., a * 1., math.nextafter(a, math.inf), math.nextafter(a, -math.inf),
+                  R.random(), R.uniform(-1e6, 1e6), 1e300, math.inf, math.nan]) * R.choice([1, -1])
+    b = float(a)
+    over = lambda x, y: x / y if y else math.nan if x == 0 or x != x else math.copysign(math.inf, x) * math.copysign(1, y)
+    order = [x < a, x == a, x > a, x <= a, x >= a]
+    least, most = (x, x) if x != x else (b if a < x else x, b if a > x else x)
+    ask('mixed', [x, a], *map(int, order + [a < x, a == x, a > x, a <= x, a >= x, x < 0, x == 0, x > 0]),
+        x + b, b + x, x - b, b - x, x * b, b * x, over(x, b), over(b, x), least, most, abs(x))
+
 for i in range(count):
+    ask_mixed(); ask_mixed(); ask_mixed()
     most = largest if i % 10 == 0 else 51 if i % 3 == 0 else 5
     ask_integers(*pair(integer, most)); ask_nested(*pair(integer, most)); ask_nested(*pair(ratio, 5))
     a, s = integer(most), R.randrange(-300, 300)
@@ -103,7 +117,9 @@ run = subprocess.run([calculator], input='\n'.join(questions) + '\n', capture_ou
 lines = run.stdout.split('\n')[:-1]
 wrong = compared = skipped = 0
 def same(got, wanted):
-    if isinstance(wanted, float): return float(got.replace('inf.0', 'inf')) == wanted
+    if isinstance(wanted, float):
+        x = float(got.replace('inf.0', 'inf').replace('nan.0', 'nan'))
+        return x != x if wanted != wanted else x == wanted and math.copysign(1, x) == math.copysign(1, wanted)
     return got == (wanted if isinstance(wanted, str) else text(wanted))
 for question, line, answer in zip(questions, lines, answers):
     got = line.split(' ')

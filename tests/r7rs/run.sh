@@ -31,6 +31,7 @@ while :; do
 done
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 
 # Run one test program, leave its output in $tmp/section.out. The tests of
 # files work in $tmp, given as argument.

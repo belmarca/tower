@@ -4,40 +4,20 @@
 ;; It takes the place of the core's expander, and shares the rest of the
 ;; compiler. Compiled into programs that use `eval`, it serves there too.
 ;;
-;; Hygiene is by renaming ("Macros That Work", Clinger and Rees, 1991). A name
-;; that a macro inserts becomes an alias: a new identifier, which remembers the
-;; name and the environment of the macro definition. Binding forms bind aliases
-;; like any identifier, so they capture nothing. An alias that is not bound
-;; where it is used means what its name means where the macro was defined.
+;; Hygiene is by sets of scopes: see src/scopes.scm and docs/EXPANDER.md. All procedures here
+;; get a form together with the set of the place where it stands. In what a macro
+;; returns, all names have their own sets already, so that is expanded in a place with none.
 
-;; ---- Identifiers and environments ----------------------------------------------------
-
-(define-record alias
-  name                                   ; a symbol, or another alias
-  environment                            ; in which to look it up, if it is not bound itself
-  number)
-
-(define alias-count 0)
-(define (new-alias name environment)
-  (set! alias-count (+ alias-count 1))
-  (make-alias name environment alias-count))
-
-(define (identifier? x) (or (symbol? x) (alias? x)))
-(define (identifier-symbol x) (if (alias? x) (identifier-symbol (alias-name x)) x))
-
-;; An environment is a chain of scopes ending with a module.
-(define-record scope
-  bindings                               ; ((identifier . meaning) ...); grows as definitions are found
-  parent)
+;; ---- Meanings ------------------------------------------------------------------------
 
 ;; The top level of a library, of the program, or of `eval`.
 (define-record module
   name                                   ; prefix of its global variables, a string
-  table                                  ; symbol -> meaning
-  aliases                                ; ((alias . meaning) ...): defined by a macro expansion
-  default)                               ; symbol -> meaning if it is not in the table, or #f
+  scopes                                 ; the set of what it contains
+  context                                ; see below
+  counts)                                ; symbol -> how many names like this one macros have defined here
 
-(define (new-module name default) (make-module name (make-table) '() default))
+(define (new-module name) (make-module name (add-scope (new-module-scope) '()) (make-context #f) (make-table)))
 
 ;; What an identifier can mean:
 ;;   a `var` record      a local variable
@@ -47,39 +27,71 @@
 ;;   #f                  nothing
 ;; Two identifiers are the same (for literals of macros, `else`...) if their
 ;; meanings are the same object: imports share it.
-(define-record special name expander)    ; expander: form, environment -> core expression
-(define-record macro transformer)        ; transformer: form, environment -> form
+(define-record special name expander)    ; expander: form, set of scopes -> core expression
+(define-record macro
+  transformer                            ; form, set of scopes -> form without a place
+  context)                               ; where it is defined
 
-(define (lookup id env)
-  (cond ((scope? env)
-         (let ((binding (assq id (scope-bindings env))))
-           (if binding (cdr binding) (lookup id (scope-parent env)))))
-        ((symbol? id)
-         (let ((meaning (table-ref (module-table env) id #f)))
-           (if (or meaning (not (module-default env))) meaning
-               (let ((meaning ((module-default env) id)))
-                 (if meaning (table-set! (module-table env) id meaning))
-                 meaning))))
-        ((assq id (module-aliases env)) => cdr)
-        (else (lookup (alias-name id) (alias-environment id)))))
+(define (lookup id set)
+  (let* ((symbol (bare id)) (set (scopes-of id set)) (b (find-binding symbol set 0)))
+    (cond (b (binding-meaning b))
+          ((in-set? base-scope set) (base-meaning symbol))
+          (else #f))))
 
-(define (bind! id meaning env)
-  (cond ((scope? env) (set-scope-bindings! env (cons (cons id meaning) (scope-bindings env))))
-        ((symbol? id) (table-set! (module-table env) id meaning))
-        (else (set-module-aliases! env (cons (cons id meaning) (module-aliases env))))))
+(define (bind-identifier! id set meaning)
+  (bind! (bare id) (scopes-of id set) 0 meaning enclosing-forms))
 
-(define (same-identifier? a env-a b env-b)
-  (let ((meaning-a (lookup a env-a)) (meaning-b (lookup b env-b)))
+(define (same-identifier? a set-a b set-b)
+  (let ((meaning-a (lookup a set-a)) (meaning-b (lookup b set-b)))
     (if (or meaning-a meaning-b)
         (eq? meaning-a meaning-b)
-        (eq? (identifier-symbol a) (identifier-symbol b)))))
+        (eq? (bare a) (bare b)))))
 
-;; Does x, in env, mean what `name` means in the report? If it means nothing,
-;; for lack of an import, its name decides.
-(define (standard? x name env)
+;; Does x mean what `name` means in the report? If it means nothing, for lack of an import, its
+;; name decides.
+(define (standard? x name set)
   (and (identifier? x)
-       (let ((meaning (lookup x env)))
-         (if meaning (eq? meaning (lookup name base-module)) (eq? (identifier-symbol x) name)))))
+       (let ((meaning (lookup x set)))
+         (if meaning (eq? meaning (lookup name base-scopes)) (eq? (bare x) name)))))
+
+(set! ambiguous
+  (lambda (symbol a b)
+    (define (place b) (or (position-of-forms (binding-where b)) "somewhere"))
+    (r7rs-error (string-append "ambiguous: this could be the name bound at " (place a) ", or that at " (place b) ":") symbol)))
+
+;; ---- Contexts ------------------------------------------------------------------------
+
+;; A body, or the top level of a module. Its definitions can be made by macros that it defines itself. The
+;; operands of such a macro would have all scopes that its template has, so they get one more.
+(define-record context uses?)            ; have there been such macros?
+(define current-context (make-context #f))
+(define current-module #f)
+
+(define (in-context context thunk)
+  (let ((outside current-context))
+    (set! current-context context)
+    (let ((result (thunk)))
+      (set! current-context outside)
+      result)))
+(define (in-module module thunk)
+  (let ((outside current-module))
+    (set! current-module module)
+    (let ((result (in-context (module-context module) thunk)))
+      (set! current-module outside)
+      result)))
+
+;; The set of a name that is defined here
+(define (defining-scopes id set)
+  (let ((all (scopes-of id set)))
+    (if (context-uses? current-context) (without-uses all current-context) all)))
+
+;; Use a macro. The result has no place.
+(define (apply-macro macro x set)
+  (if (eq? (macro-context macro) current-context)
+      (begin
+        (set-context-uses?! current-context #t)
+        ((macro-transformer macro) x (add-scope (new-use-scope current-context) set)))
+      ((macro-transformer macro) x set)))
 
 ;; ---- Errors ----------------------------------------------------------------------------
 
@@ -98,8 +110,9 @@
 (define source-places (make-identities))
 
 ;; Of the first of the forms that has a position: (path . line) or #f; "path:line"
-(define (place-of forms)
-  (any (lambda (x) (and (pair? x) (identity-ref source-places x #f))) (append forms enclosing-forms)))
+(define (place-of forms) (or (place-among forms) (place-among enclosing-forms)))
+(define (place-among forms)
+  (any (lambda (x) (let ((x (bare x))) (and (pair? x) (identity-ref source-places x #f)))) forms))
 ;; `new` replaces the form x: if it has no position, let it have that of x.
 (define (at-place-of x new)
   (let ((place (place-of (list x))))
@@ -107,9 +120,9 @@
         (identity-set! source-places new place))
     new))
 
-(define (position-of forms)
-  (let ((place (place-of forms)))
-    (and place (string-append (car place) ":" (number->string (cdr place))))))
+(define (position-of forms) (place-text (place-of forms)))
+(define (position-of-forms forms) (place-text (place-among forms)))
+(define (place-text place) (and place (string-append (car place) ":" (number->string (cdr place)))))
 
 (define (r7rs-error message form)
   (r7:raise (make-condition 'syntax
@@ -122,41 +135,43 @@
 
 ;; ---- Expressions -------------------------------------------------------------------------
 
-(define (expand-r7rs x env)
-  (cond ((identifier? x) (expand-identifier x env))
+(define (expand-r7rs x set)
+  (cond ((stx? x) (expand-r7rs (stx-datum x) (join set (stx-scopes x))))
+        ((symbol? x) (expand-identifier x set))
         ((pair? x)
-         (let ((meaning (if (identifier? (car x)) (lookup (car x) env) #f)))
-           (cond ((special? meaning) ((special-expander meaning) x env))
-                 ((macro? meaning)
-                  (within x (lambda () (expand-r7rs ((macro-transformer meaning) x env) env))))
-                 (else (expand-application x env)))))
+         (let ((meaning (if (identifier? (car x)) (lookup (car x) set) #f)))
+           (cond ((special? meaning) ((special-expander meaning) (plain-form x) set))
+                 ((macro? meaning) (within x (lambda () (expand-r7rs (apply-macro meaning x set) '()))))
+                 (else (expand-application (plain-form x) set)))))
         ((null? x) (r7rs-error "() is not an expression, quote it" x))
         (else (literal (strip x)))))
 
-(define (expand-each l env) (map (lambda (x) (expand-r7rs x env)) l))
+(define (plain-form x) (let ((new (plain x))) (if (eq? new x) x (at-place-of x new))))
+(define (expand-each l set) (map (lambda (x) (expand-r7rs x set)) l))
 
-(define (expand-identifier x env)
-  (let ((meaning (lookup x env)))
-    (cond ((var? meaning) meaning)
+(define (expand-identifier x set)
+  (let ((meaning (lookup x set)))
+    (cond ((var? meaning)
+           (if (not (eq? (var-info meaning) 'known)) (r7rs-error "this variable is used outside of its scope:" x))
+           meaning)
           ((pair? meaning) (list 'global (cdr meaning)))
-          ((not meaning) (list 'global (unbound-global x env)))
+          ((not meaning) (list 'global (unbound-global (bare x))))
           (else (r7rs-error "this is syntax, not a variable:" x)))))
 
 ;; The global for an identifier that means nothing. Using it will be an error at
 ;; run time, unless it is defined in the meantime (by a later `eval`).
-(define (unbound-global x env)
-  (let ((module (let loop ((env env)) (if (scope? env) (loop (scope-parent env)) env))))
-    (warn-unbound (identifier-symbol x) (position-of '()))
-    (module-global (identifier-symbol x) module)))
+(define (unbound-global symbol)
+  (warn-unbound symbol (position-of '()))
+  (module-global symbol current-module))
 
 (define (warn-unbound symbol where) (void))    ; the compiler says something (src/r7rs-compile.scm)
 
 (define (module-global symbol module)
   (string->symbol (string-append (module-name module) (symbol-name symbol))))
 
-(define (expand-application x env)
+(define (expand-application x set)
   (check-form (list? x) x)
-  (let* ((f (expand-r7rs (car x) env)) (args (expand-each (cdr x) env)) (n (length args))
+  (let* ((f (expand-r7rs (car x) set)) (args (expand-each (cdr x) set)) (n (length args))
          (g (and (pair? f) (eq? (car f) 'global) (cadr f))) (binary (and (= n 2) (assq g r7rs-binary-versions))))
     (cond ((not g) (cons 'call (cons f args)))
           ((inline-arithmetic g args))
@@ -195,12 +210,12 @@
 
 ;; ---- Constants -----------------------------------------------------------------------------
 
-;; Turn the aliases in a datum back into symbols. What does not contain any is
+;; Turn the identifiers in a datum back into symbols. What does not contain any is
 ;; not copied, so that constants keep their identity; and since macros do not
 ;; make circular data, there is nothing to look for in it.
 (define (strip x)
   (define (walk x)
-    (cond ((alias? x) (identifier-symbol x))
+    (cond ((stx? x) (strip (stx-datum x)))
           ((pair? x)
            (let ((a (walk (car x))) (d (walk (cdr x))))
              (if (and (eq? a (car x)) (eq? d (cdr x))) x (cons a d))))
@@ -218,112 +233,158 @@
 
 ;; ---- Bodies ----------------------------------------------------------------------------------
 
+;; A form and the set of its place: (form . set), the form with a plain spine.
 ;; Expand macros until the form is something else. That will be expanded later:
 ;; let it have the position of the macro use.
-(define (expand-macros x env)
-  (let ((meaning (if (and (pair? x) (identifier? (car x))) (lookup (car x) env) #f)))
-    (if (macro? meaning)
-        (within x
-          (lambda ()
-            (at-place-of x (expand-macros ((macro-transformer meaning) x env) env))))
-        x)))
+(define (expand-macros x set)
+  (if (stx? x)
+      (expand-macros (stx-datum x) (join set (stx-scopes x)))
+      (let ((meaning (if (and (pair? x) (identifier? (car x))) (lookup (car x) set) #f)))
+        (if (macro? meaning)
+            (within x
+              (lambda ()
+                (let ((new (expand-macros (apply-macro meaning x set) '())))
+                  (cons (at-place-of x (car new)) (cdr new)))))
+            (cons (if (pair? x) (plain-form x) x) set)))))
 
 ;; Which of the forms that a body or a top level treats specially is x? Its
 ;; name, or #f.
-(define (definition-kind x env)
-  (let ((meaning (if (and (pair? x) (identifier? (car x))) (lookup (car x) env) #f)))
+(define (definition-kind x set)
+  (let ((meaning (if (and (pair? x) (identifier? (car x))) (lookup (car x) set) #f)))
     (if (and (special? meaning) (memq (special-name meaning) '(begin define define-syntax)))
         (special-name meaning)
         #f)))
 
-;; Go through the forms of a body or top level, expanding macros and collecting
-;; definitions in env. `define!` makes the variable for an identifier. Returns
-;; ((variable . expression) or (#f . expression) ...), to be expanded when all
-;; the definitions are known.
-(define (scan-forms forms env define!)
-  (let loop ((forms forms) (items '()))
-    (if (null? forms)
+;; What is defined, or just computed: to be expanded when all the definitions are known.
+(define-record item
+  variable                               ; #f if it is an expression
+  form                                   ; or a `procedure-form'
+  scopes)
+(define-record procedure-form formals body source)       ; (define (f . formals) body ...)
+
+;; Go through the forms of a body or top level, expanding macros and binding the names that are
+;; defined. `define!`, given an identifier and a set, makes the variable. before-definition!: called before the first
+;; definition; returns a scope to be added to all forms, or #f. Returns the items.
+(define (scan-forms forms set before-definition! define!)
+  (let loop ((entries (map (lambda (f) (cons f set)) forms)) (items '()) (new? #t))
+    (if (null? entries)
         (reverse items)
-        (let* ((x (expand-macros (car forms) env)) (kind (definition-kind x env)))
+        (let* ((entry (expand-macros (caar entries) (cdar entries))) (x (car entry)) (kind (definition-kind x (cdr entry))))
+          (define scope (if (and new? (memq kind '(define define-syntax))) (before-definition!) #f))
+          (define (with-scope set) (if scope (add-scope scope set) set))
+          (define set (with-scope (cdr entry)))
+          (define (go-on item)
+            (when scope
+              (for-each (lambda (i) (set-item-scopes! i (with-scope (item-scopes i)))) items)
+              (for-each (lambda (e) (set-cdr! e (with-scope (cdr e)))) (cdr entries)))
+            (loop (cdr entries) (if item (cons item items) items) #f))
           (case kind
-            ((begin) (check-length x 1) (loop (append (cdr x) (cdr forms)) items))
+            ((begin)
+             (check-length x 1)
+             (loop (append (map (lambda (f) (cons f set)) (cdr x)) (cdr entries)) items new?))
             ((define)
-             (let* ((definition (definition-parts x)) (variable (define! (car definition))))
-               (loop (cdr forms) (cons (cons variable (cdr definition)) items))))
+             (check-length x 3)
+             (let ((target (plain (cadr x))))
+               (cond ((pair? target)
+                      (check-form (identifier? (car target)) x)
+                      (go-on (make-item (define! (car target) set) (make-procedure-form (cdr target) (cddr x) x) set)))
+                     (else
+                      (check-form (and (identifier? target) (null? (cdddr x))) x)
+                      (go-on (make-item (define! target set) (caddr x) set))))))
             ((define-syntax)
              (check-form (and (list? x) (= (length x) 3) (identifier? (cadr x))) x)
-             (bind! (cadr x) (syntax-meaning (caddr x) env) env)
-             (loop (cdr forms) items))
-            (else (loop (cdr forms) (cons (cons #f x) items))))))))
+             (let ((meaning (within x (lambda () (syntax-meaning (caddr x) set current-context)))))
+               (bind! (bare (cadr x)) (defining-scopes (cadr x) set) 0 meaning (cons x enclosing-forms)))
+             (go-on #f))
+            (else (loop (cdr entries) (cons (make-item #f x set) items) new?)))))))
 
-;; (define (f . formals) body ...) or (define x e)  ->  (name . expression)
-(define (definition-parts x)
-  (check-length x 3)
-  (cond ((pair? (cadr x))
-         (check-form (identifier? (caadr x)) x)
-         (cons (caadr x) (at-place-of x (cons (base 'lambda) (cons (cdadr x) (cddr x))))))
-        (else
-         (check-form (and (identifier? (cadr x)) (null? (cdddr x))) x)
-         (cons (cadr x) (caddr x)))))
+;; The forms of a body stand in a place with this set, whose newest scope is that of the form around it. Does that
+;; bind anything? Then definitions here, which may have the same names, need a scope of their own.
+;; context: a new one, if somebody needs it already.
+(define (expand-r7rs-body forms set bound? x . context)
+  (let ((forms (plain forms)) (variables '()))
+    (define (define! id set)
+      (let ((all (defining-scopes id set)) (v (new-var (bare id))))
+        (make-known! (bare id) all v x)
+        (set! variables (cons v variables))
+        v))
+    (check-form (and (list? forms) (pair? forms)) x)
+    (in-context (if (pair? context) (car context) (make-context #f))
+      (lambda ()
+        (let ((items (scan-forms forms set (lambda () (and bound? (new-scope))) define!)))
+          ;; What follows the last definition is the body proper.
+          (let loop ((l (reverse items)) (body '()))
+            (cond ((and (pair? l) (not (item-variable (car l)))) (loop (cdr l) (cons (expand-item (car l)) body)))
+                  ((null? body) (r7rs-error "a body must end with an expression:" x))
+                  ((null? l) (make-begin body))
+                  (else
+                   (let ((bindings (map (lambda (i) (list (or (item-variable i) (new-var 'ignored)) (expand-item i))) (reverse l))))
+                     (forget-variables variables)
+                     (list 'letrec bindings (make-begin body)))))))))))
 
-(define (expand-r7rs-body forms env x)
-  (check-form (and (list? forms) (pair? forms)) x)
-  (let* ((scope (make-scope '() env))
-         (items (scan-forms forms scope
-                  (lambda (id)
-                    (check-distinct-r7rs id (map car (scope-bindings scope)) x)
-                    (let ((v (new-var (identifier-symbol id)))) (bind! id v scope) v)))))
-    (define (value item) (expand-value (car item) (cdr item) scope))
-    ;; What follows the last definition is the body proper.
-    (let loop ((l (reverse items)) (body '()))
-      (cond ((and (pair? l) (not (caar l))) (loop (cdr l) (cons (value (car l)) body)))
-            ((null? body) (r7rs-error "a body must end with an expression:" x))
-            ((null? l) (make-begin body))
-            (else
-             (list 'letrec
-                   (map (lambda (item) (list (or (car item) (new-var 'ignored)) (value item))) (reverse l))
-                   (make-begin body)))))))
+(define (expand-item i)
+  (let ((form (item-form i)) (v (item-variable i)))
+    (if (procedure-form? form)
+        (within (procedure-form-source form)
+          (lambda () (with-name v (expand-procedure (procedure-form-formals form) (procedure-form-body form) (item-scopes i) (procedure-form-source form)))))
+        (expand-value v form (item-scopes i)))))
 
 ;; Expand x, the value of variable v (a var record, symbol, or #f). A procedure
 ;; is given the name of the variable.
-(define (expand-value v x env)
-  (let ((e (within x (lambda () (expand-r7rs x env)))))
-    (if (and v (pair? e) (eq? (car e) 'lambda) (not (cadr e)))
-        (cons 'lambda (cons (if (var? v) (var-name v) (%without-prefix v)) (cddr e)))
-        e)))
+(define (expand-value v x set) (with-name v (within x (lambda () (expand-r7rs x set)))))
+(define (with-name v e)
+  (if (and v (pair? e) (eq? (car e) 'lambda) (not (cadr e)))
+      (cons 'lambda (cons (if (var? v) (var-name v) (%without-prefix v)) (cddr e)))
+      e))
 
 ;; ---- The forms -------------------------------------------------------------------------------
 
-;; Definitions of this module's forms, and of the procedures, are visible to all
+;; The base module: definitions of this file's forms, and of the procedures, are visible to all
 ;; macros of the report. A name it does not know is a global of the core.
-(define base-module (new-module "" (lambda (symbol) (cons 'global symbol))))
-(define (base name) (new-alias name base-module))
+(define base-scope (new-module-scope))
+(define base-scopes (add-scope base-scope '()))
+(define (base-meaning symbol)
+  (let ((meaning (cons 'global symbol))) (bind! symbol base-scopes 0 meaning '()) meaning))
 
-(define (define-special name expander) (bind! name (make-special name expander) base-module))
-(define (define-r7rs-macro name transformer) (bind! name (make-macro transformer) base-module))
+;; For macros written as procedures: `name' as this expansion inserts it.
+(define inserted-scopes base-scopes)
+(define (base name) (make-stx name inserted-scopes))
+
+(define (define-special name expander) (bind! name base-scopes 0 (make-special name expander) '()))
+;; transformer: form -> form. All parts of the form have their scopes.
+(define (define-r7rs-macro name transformer)
+  (define (transform x set)
+    (let ((outside inserted-scopes))
+      (set! inserted-scopes (add-scope (new-expansion-scope) base-scopes))
+      (let ((new (transformer (plain (wrap x set)))))
+        (set! inserted-scopes outside)
+        new)))
+  (bind! name base-scopes 0 (make-macro transform #f) '()))
+(define (temporary id)                   ; a new identifier that looks like id
+  (make-stx (bare id) (add-scope (new-expansion-scope) (scopes-of id '()))))
 
 (for-each (lambda (l)
             (for-each (lambda (name)
-                        (if (not (table-has? (module-table base-module) name))
-                            (bind! name
+                        (if (not (own-binding name base-scopes 0))
+                            (bind! name base-scopes 0
                                    (cons 'global (if (memq name r7rs-core-names) name (symbol-append "r7:" name)))
-                                   base-module)))
+                                   '())))
                       (cdr l)))
           (built-in-libraries))
 
 (define-special 'quote
-  (lambda (x env) (check-form (and (list? x) (= (length x) 2)) x) (literal (strip (cadr x)))))
+  (lambda (x set) (check-form (and (list? x) (= (length x) 2)) x) (literal (strip (cadr x)))))
 
 (define-special 'if
-  (lambda (x env)
+  (lambda (x set)
     (check-form (and (list? x) (<= 3 (length x) 4)) x)
-    (let ((parts (expand-each (cdr x) env)))
+    (let ((parts (expand-each (cdr x) set)))
       (cons 'if (if (null? (cddr parts)) (append parts (list void-constant)) parts)))))
 
 (define-special 'set!
-  (lambda (x env)
+  (lambda (x set)
     (check-form (and (list? x) (= (length x) 3) (identifier? (cadr x))) x)
-    (let ((target (expand-identifier (cadr x) env)) (value (expand-r7rs (caddr x) env)))
+    (let ((target (expand-identifier (cadr x) set)) (value (expand-r7rs (caddr x) set)))
       (cond ((var? target) (list 'set-local! target value))
             ((global-of-core? (cadr target)) (r7rs-error "cannot assign to a standard procedure:" x))
             (else (list 'set-global! (cadr target) value))))))
@@ -334,27 +395,26 @@
   (or (string-prefix? "r7:" (symbol-name g)) (if (memq g r7rs-core-names) #t #f)))
 
 (define-special 'begin
-  (lambda (x env)
+  (lambda (x set)
     (check-length x 1)
-    (if (null? (cdr x)) void-constant (make-begin (expand-each (cdr x) env)))))
+    (if (null? (cdr x)) void-constant (make-begin (expand-each (cdr x) set)))))
 
 (define-special 'lambda
-  (lambda (x env) (check-length x 3) (expand-procedure (cadr x) (cddr x) env x)))
+  (lambda (x set) (check-length x 3) (expand-procedure (cadr x) (cddr x) set x)))
 
-(define (expand-procedure formals body env x)
-  (let loop ((l formals) (ids '()))
+(define (expand-procedure formals body set x)
+  (let loop ((l (plain formals)) (ids '()))
     (cond ((pair? l)
            (check-form (identifier? (car l)) x)
-           (check-distinct-r7rs (car l) ids x)
            (loop (cdr l) (cons (car l) ids)))
           (else
            (check-form (or (null? l) (identifier? l)) x)
-           (check-distinct-r7rs l ids x)
-           (let* ((ids (reverse (if (null? l) ids (cons l ids)))) (vars (variables-for ids)))
-             (list 'lambda #f vars (not (null? l))
-                   (expand-r7rs-body body (make-scope (map cons ids vars) env) x)
+           (let* ((ids (reverse (if (null? l) ids (cons l ids)))) (inside (add-scope (new-scope) set)) (vars (bind-variables! ids inside x))
+                  (e (expand-r7rs-body body inside (pair? ids) x)))
+             (forget-variables vars)
+             (list 'lambda #f vars (not (null? l)) e
                    ;; What debuggers see: the position, and the source without the body.
-                   (append (list (position-of (cons x body)) 'lambda (strip formals)) (if keep-source? (core-source (strip body)) '(...)))))))))
+                   (append (list (position-of (cons x (plain body))) 'lambda (strip formals)) (if keep-source? (core-source (strip body)) '(...)))))))))
 (define keep-source? #f)                 ; for the REPL and the debugger
 
 ;; x as the core can print it, and keep it as static data: it has other strings.
@@ -367,77 +427,83 @@
           (else x)))
   (if (circular? x) '(...) (walk x)))
 
-(define (variables-for ids) (map (lambda (id) (new-var (identifier-symbol id))) ids))
+;; New variables for the identifiers, bound in a place with this set. A variable is known as long as we are in its scope.
+(define (bind-variables! ids set x)
+  (map (lambda (id) (let ((v (new-var (bare id)))) (make-known! (bare id) (scopes-of id set) v x) v)) ids))
+(define (make-known! symbol set v x)
+  (if (own-binding symbol set 0)
+      (r7rs-error (string-append "two variables with the name `" (symbol->string symbol) "' in") x))
+  (bind! symbol set 0 v (cons x enclosing-forms))
+  (set-var-info! v 'known))
+(define (forget-variables vars) (for-each (lambda (v) (set-var-info! v #f)) vars))
 
 ;; (let ((x e) ...) body ...) and (let name ((x e) ...) body ...)
 (define-special 'let
-  (lambda (x env)
+  (lambda (x set)
     (check-length x 3)
-    (if (identifier? (cadr x))
-        (let* ((name (cadr x)) (bindings (check-bindings-r7rs (caddr x) x))
-               (inits (expand-each (map cadr bindings) env))
-               (loop (new-var (identifier-symbol name))))
-          (check-length x 4)
-          (list 'letrec
-                (list (list loop
-                            (expand-value loop
-                                          (cons (base 'lambda) (cons (map car bindings) (cdddr x)))
-                                          (make-scope (list (cons name loop)) env))))
-                (cons 'call (cons loop inits))))
-        (let* ((bindings (check-bindings-r7rs (cadr x) x)) (ids (map car bindings)) (vars (variables-for ids))
-               (values (map (lambda (v b) (expand-value v (cadr b) env)) vars bindings))
-               (body (expand-r7rs-body (cddr x) (make-scope (map cons ids vars) env) x)))
-          (if (null? bindings) body (list 'let (map list vars values) body))))))
+    (let ((inside (add-scope (new-scope) set)))
+      (if (identifier? (cadr x))
+          (let* ((bindings (check-bindings-r7rs (caddr x) x)) (inits (expand-each (map cadr bindings) set))
+                 (loop (bind-variables! (list (cadr x)) inside x)))
+            (check-length x 4)
+            (let ((procedure (within x (lambda () (expand-procedure (map car bindings) (cdddr x) inside x)))))
+              (forget-variables loop)
+              (list 'letrec (list (list (car loop) (with-name (car loop) procedure))) (cons 'call (cons (car loop) inits)))))
+          (let* ((bindings (check-bindings-r7rs (cadr x) x)) (vars (bind-variables! (map car bindings) inside x))
+                 (values (map (lambda (v b) (expand-value v (cadr b) set)) vars bindings))
+                 (body (expand-r7rs-body (cddr x) inside (pair? vars) x)))
+            (forget-variables vars)
+            (if (null? bindings) body (list 'let (map list vars values) body)))))))
 
 (define (check-bindings-r7rs l x)
-  (check-form (and (list? l)
-                   (every (lambda (b) (and (list? b) (= (length b) 2) (identifier? (car b)))) l))
-              x)
-  (let loop ((ids (map car l)))
-    (when (pair? ids) (check-distinct-r7rs (car ids) (cdr ids) x) (loop (cdr ids))))
-  l)
-(define (check-distinct-r7rs id others x)
-  (if (memq id others)
-      (r7rs-error (string-append "two variables with the name `" (symbol->string (identifier-symbol id)) "' in") x)))
+  (let ((l (plain l)))
+    (check-form (list? l) x)
+    (map (lambda (b)
+           (let ((b (plain b)))
+             (check-form (and (list? b) (= (length b) 2) (identifier? (car b))) x)
+             b))
+         l)))
 
-(define (expand-letrec-r7rs x env)
+(define (expand-letrec-r7rs x set)
   (check-length x 3)
-  (let* ((bindings (check-bindings-r7rs (cadr x) x)) (ids (map car bindings)) (vars (variables-for ids))
-         (scope (make-scope (map cons ids vars) env))
-         (values (map (lambda (v b) (expand-value v (cadr b) scope)) vars bindings))
-         (body (expand-r7rs-body (cddr x) scope x)))
+  (let* ((bindings (check-bindings-r7rs (cadr x) x)) (inside (add-scope (new-scope) set)) (vars (bind-variables! (map car bindings) inside x))
+         (values (map (lambda (v b) (expand-value v (cadr b) inside)) vars bindings))
+         (body (expand-r7rs-body (cddr x) inside (pair? vars) x)))
+    (forget-variables vars)
     (if (null? bindings) body (list 'letrec (map list vars values) body))))
 (define-special 'letrec expand-letrec-r7rs)
 (define-special 'letrec* expand-letrec-r7rs)
 
 (define (expand-let-syntax recursive?)
-  (lambda (x env)
+  (lambda (x set)
     (check-length x 3)
-    (let* ((bindings (check-bindings-r7rs (cadr x) x)) (scope (make-scope '() env)))
-      (set-scope-bindings! scope
-        (map (lambda (b) (cons (car b) (syntax-meaning (cadr b) (if recursive? scope env)))) bindings))
-      (expand-r7rs-body (cddr x) scope x))))
+    (let* ((bindings (check-bindings-r7rs (cadr x) x)) (inside (add-scope (new-scope) set)) (context (make-context #f))
+           (meanings (map (lambda (b) (syntax-meaning (cadr b) (if recursive? inside set) (if recursive? context #f))) bindings)))
+      (for-each (lambda (b m) (bind-identifier! (car b) inside m)) bindings meanings)
+      (expand-r7rs-body (cddr x) inside (pair? bindings) x context))))
 (define-special 'let-syntax (expand-let-syntax #f))
 (define-special 'letrec-syntax (expand-let-syntax #t))
 
 (for-each (lambda (name)
-            (define-special name (lambda (x env) (r7rs-error "a definition is not allowed here:" x))))
+            (define-special name (lambda (x set) (r7rs-error "a definition is not allowed here:" x))))
           '(define define-syntax))
 (for-each (lambda (name)
-            (define-special name (lambda (x env) (r7rs-error "bad use of auxiliary syntax:" x))))
+            (define-special name (lambda (x set) (r7rs-error "bad use of auxiliary syntax:" x))))
           '(else => ... _ unquote unquote-splicing syntax-rules))
 
 ;; Included files are read as they are met, and take the place of the form.
 ;; Paths are relative to the file being compiled.
-(define (include-forms fold?)
-  (lambda (x env)
-    (check-form (and (list? x) (pair? (cdr x)) (every text? (cdr x))) x)
-    (cons (base 'begin)
-          (append-map (lambda (name)
-                        (let ((path (source-path (text->utf8 name))))
-                          (if (not (r7:file-exists? (utf8->text path))) (r7rs-error (string-append "there is no file " path ":") x))
-                          (read-source-file path fold?)))
-                      (cdr x)))))
+(define (included-forms names fold? x)
+  (check-form (and (pair? names) (every text? names)) x)
+  (append-map (lambda (name)
+                (let ((path (source-path (text->utf8 name))))
+                  (if (not (r7:file-exists? (utf8->text path))) (r7rs-error (string-append "there is no file " path ":") x))
+                  (read-source-file path fold?)))
+              names))
+(define (include-forms fold?)            ; they stand where the word `include' does
+  (lambda (x)
+    (check-form (list? x) x)
+    (cons (base 'begin) (map (lambda (form) (wrap form (scopes-of (car x) '()))) (included-forms (cdr x) fold? x)))))
 (define-r7rs-macro 'include (include-forms #f))
 (define-r7rs-macro 'include-ci (include-forms #t))
 
@@ -460,7 +526,7 @@
             (loop (cons x forms)))))))
 
 (define-r7rs-macro 'syntax-error
-  (lambda (x env)
+  (lambda (x)
     (check-length x 2)
     (r7rs-error (get-output-string
                  (fold-left (lambda (port part) (%write-datum part port (not (text? part))) (write-string " " port) port)
@@ -471,71 +537,79 @@
 
 ;; (case key ((datum ...) body ...) ... (else body ...)), where a body can be => f
 (define-r7rs-macro 'case
-  (lambda (x env)
+  (lambda (x)
     (check-length x 3)
     (let ((key (base 'key)))
       (define (test d) (list (base (if (or (fixnum? d) (identifier? d) (char? d) (null? d)) 'eq? 'eqv?))
                              key (list (base 'quote) d)))
       (define (clause c)
-        (check-length c 2)
-        (cons (cond ((standard? (car c) 'else env) (base 'else))
-                    (else (check-form (list? (car c)) c) (cons (base 'or) (map test (car c)))))
-              (if (standard? (cadr c) '=> env)
-                  (begin (check-form (= (length c) 3) c) (list (list (caddr c) key)))
-                  (cdr c))))
+        (let ((c (plain c)))
+          (check-length c 2)
+          (cons (cond ((standard? (car c) 'else '()) (base 'else))
+                      (else (let ((data (plain (car c)))) (check-form (list? data) c) (cons (base 'or) (map test data)))))
+                (if (standard? (cadr c) '=> '())
+                    (begin (check-form (= (length c) 3) c) (list (list (caddr c) key)))
+                    (cdr c)))))
       (list (base 'let) (list (list key (cadr x)))
             (cons (base 'cond) (map clause (cddr x)))))))
 
+;; Constant parts of the template stay as they are: only what surrounds an unquote is taken apart.
 (define-r7rs-macro 'quasiquote
-  (lambda (x env)
-    (define (form? x name) (and (pair? x) (pair? (cdr x)) (null? (cddr x)) (standard? (car x) name env)))
-    (define (constant x) (list (base 'quote) x))
-    (define (nest name x depth) (list (base 'list) (constant name) (template (cadr x) depth)))
-    (define (template x depth)
-      (cond ((not (or (pair? x) (vector? x))) (constant x))
-            ((vector? x) (list (base 'list->vector) (template (vector->list x) depth)))
-            ((form? x 'unquote) (if (= depth 1) (cadr x) (nest 'unquote x (- depth 1))))
-            ((form? x 'quasiquote) (nest 'quasiquote x (+ depth 1)))
-            ((and (form? (car x) 'unquote-splicing) (= depth 1))
-             (if (null? (cdr x))
-                 (cadar x)
-                 (list (base 'append) (cadar x) (template (cdr x) depth))))
-            ((form? (car x) 'unquote-splicing)
-             (list (base 'cons) (nest 'unquote-splicing (car x) (- depth 1)) (template (cdr x) depth)))
-            ((quasi-constant? x) (constant x))
-            (else (list (base 'cons) (template (car x) depth) (template (cdr x) depth)))))
+  (lambda (x)
+    (define (constant x set) (list (base 'quote) (wrap x set)))
+    ;; (e) if x is (name e), else #f
+    (define (operand x name set)
+      (and (pair? x) (standard? (car x) name set)
+           (let ((l (plain (cdr x)))) (and (pair? l) (null? (cdr l)) (list (wrap (car l) set))))))
+    (define (nest name e depth) (list (base 'list) (constant name '()) (template (car e) '() depth)))
+    (define (template x set depth)
+      (cond ((stx? x) (template (stx-datum x) (join set (stx-scopes x)) depth))
+            ((not (or (pair? x) (vector? x))) (constant x set))
+            ((vector? x) (list (base 'list->vector) (template (vector->list x) set depth)))
+            ((operand x 'unquote set) => (lambda (e) (if (= depth 1) (car e) (nest 'unquote e (- depth 1)))))
+            ((operand x 'quasiquote set) => (lambda (e) (nest 'quasiquote e (+ depth 1))))
+            ((operand (bare (car x)) 'unquote-splicing (scopes-of (car x) set))
+             => (lambda (e)
+                  (cond ((> depth 1)
+                         (list (base 'cons) (nest 'unquote-splicing e (- depth 1)) (template (cdr x) set depth)))
+                        ((null? (bare (cdr x))) (car e))
+                        (else (list (base 'append) (car e) (template (cdr x) set depth))))))
+            ((quasi-constant? x set) (constant x set))
+            (else (list (base 'cons) (template (car x) set depth) (template (cdr x) set depth)))))
     ;; Nothing that could be an unquote inside
-    (define (quasi-constant? x)
-      (cond ((pair? x) (and (quasi-constant? (car x)) (quasi-constant? (cdr x))))
-            ((vector? x) (quasi-constant? (vector->list x)))
-            (else (not (or (standard? x 'unquote env) (standard? x 'unquote-splicing env)
-                           (standard? x 'quasiquote env))))))
+    (define (quasi-constant? x set)
+      (cond ((stx? x) (quasi-constant? (stx-datum x) (join set (stx-scopes x))))
+            ((pair? x) (and (quasi-constant? (car x) set) (quasi-constant? (cdr x) set)))
+            ((vector? x) (quasi-constant? (vector->list x) set))
+            (else (not (or (standard? x 'unquote set) (standard? x 'unquote-splicing set) (standard? x 'quasiquote set))))))
     (check-form (and (list? x) (= (length x) 2)) x)
-    (template (cadr x) 1)))
+    (template (cadr x) '() 1)))
 
 ;; The values go to temporary variables first: the expressions must not see the others.
 (define-r7rs-macro 'let-values
-  (lambda (x env)
+  (lambda (x)
     (check-length x 3)
-    (check-form (and (list? (cadr x)) (every (lambda (b) (and (list? b) (= (length b) 2))) (cadr x))) x)
-    (let loop ((l (cadr x)) (bindings '()))
-      (if (null? l)
-          (cons (base 'let) (cons (reverse bindings) (cddr x)))
-          (let* ((formals (caar l)) (ids (formal-names formals)) (new (map (lambda (id) (new-alias id env)) ids)))
-            (list (base 'call-with-values)
-                  (list (base 'lambda) '() (cadar l))
-                  (list (base 'lambda) (rename-formals formals (map cons ids new))
-                        (loop (cdr l) (append-reverse (map list ids new) bindings)))))))))
+    (let ((clauses (map plain (check-list (plain (cadr x)) x))))
+      (check-form (every (lambda (b) (and (list? b) (= (length b) 2))) clauses) x)
+      (let loop ((l clauses) (bindings '()))
+        (if (null? l)
+            (cons (base 'let) (cons (reverse bindings) (cddr x)))
+            (let* ((formals (plain (caar l))) (ids (formal-names formals)) (new (map temporary ids)))
+              (list (base 'call-with-values)
+                    (list (base 'lambda) '() (cadar l))
+                    (list (base 'lambda) (rename-formals formals (map cons ids new))
+                          (loop (cdr l) (append-reverse (map list ids new) bindings))))))))))
+(define (check-list l x) (check-form (list? l) x) l)
 
 ;; (define-values formals e): e gives a list, from which we take the values.
 (define-r7rs-macro 'define-values
-  (lambda (x env)
+  (lambda (x)
     (check-form (and (list? x) (= (length x) 3)) x)
-    (let* ((all (base 'values)) (ids (formal-names (cadr x))) (new (map (lambda (id) (new-alias id env)) ids)))
+    (let* ((all (base 'values)) (formals (plain (cadr x))) (ids (formal-names formals)) (new (map temporary ids)))
       (cons (base 'begin)
             (cons (list (base 'define) all
                         (list (base 'call-with-values) (list (base 'lambda) '() (caddr x))
-                              (list (base 'lambda) (rename-formals (cadr x) (map cons ids new))
+                              (list (base 'lambda) (rename-formals formals (map cons ids new))
                                     (cons (base 'vector) new))))
                   (map (lambda (id i) (list (base 'define) id (list (base 'vector-ref) all i)))
                        ids (iota (length ids))))))))
@@ -553,15 +627,16 @@
 ;; the work. The names of the clauses are recognized by their spelling: they mean
 ;; nothing elsewhere, and a program may well have a variable `timeout'.
 (define-r7rs-macro 'select
-  (lambda (x env)
+  (lambda (x)
     (let ((chosen (base 'chosen)) (operations '()) (limit #f) (else? #f))
       (define (operation! channel value)
         (set! operations (cons (list (base 'cons) channel value) operations))
         (- (length operations) 1))
       (define (is? c name n)            ; ((name x ...) e ...) with n elements in the first list
-        (and (list? (car c)) (= (length (car c)) n) (identifier? (caar c)) (eq? (identifier-symbol (caar c)) name)))
+        (and (list? (car c)) (= (length (car c)) n) (identifier? (caar c)) (eq? (bare (caar c)) name)))
       ;; -> clause of `cond'
-      (define (clause c)
+      (define (clause form)
+        (define c (let ((l (plain form))) (if (pair? l) (cons (plain (car l)) (cdr l)) l)))
         (define (when-chosen tag bindings)
           (list (list (base 'eq?) (list (base 'car) chosen) (list (base 'quote) tag))
                 (cons (base 'let) (cons bindings (if (null? (cdr c)) (list (list (base 'if) #f #f)) (cdr c))))))
@@ -571,8 +646,8 @@
               ((is? c 'send 3)
                (when-chosen (operation! (cadr (car c)) (list (base 'list) (caddr (car c)))) '()))
               ((and (is? c 'timeout 2) (not limit)) (set! limit (cadr (car c))) (when-chosen 'timeout '()))
-              ((and (identifier? (car c)) (eq? (identifier-symbol (car c)) 'else)) (set! else? #t) (when-chosen 'else '()))
-              (else (check-form #f c))))
+              ((and (identifier? (car c)) (eq? (bare (car c)) 'else)) (set! else? #t) (when-chosen 'else '()))
+              (else (check-form #f form))))
       (check-length x 2)
       (let ((clauses (map clause (cdr x))))
         (list (base 'let)
@@ -582,7 +657,7 @@
 
 ;; Choose the first clause that accepts the number of arguments.
 (define-r7rs-macro 'case-lambda
-  (lambda (x env)
+  (lambda (x)
     (check-length x 1)
     (let ((args (base 'args)) (n (base 'n)) (f (base 'f)))
       (list (base 'letrec)
@@ -592,9 +667,9 @@
                                     (cons (base 'cond)
                                           (append
                                            (map (lambda (clause)
-                                                  (check-length clause 2)
-                                                  (let ((required (required-count (car clause))))
-                                                    (list (list (base (if (list? (car clause)) '= '>=)) n required)
+                                                  (check-length (plain clause) 2)
+                                                  (let* ((formals (plain (car (plain clause)))) (required (required-count formals)))
+                                                    (list (list (base (if (list? formals) '= '>=)) n required)
                                                           (list (base 'apply) (cons (base 'lambda) clause) args))))
                                                 (cdr x))
                                            (list (list (base 'else)
@@ -606,12 +681,13 @@
 ;; The representation is that of define-record in lib/macros.scm. Instead of
 ;; (constructor field ...) we accept a name alone, for all fields, or #f.
 (define-r7rs-macro 'define-record-type
-  (lambda (x env)
+  (lambda (x)
     (check-length x 4)
-    (let* ((type (if (pair? (cadr x)) (caadr x) (cadr x)))
-           (constructor (caddr x)) (predicate (cadddr x))
-           (fields (map (lambda (f) (if (identifier? f) (list f) f)) (cddddr x)))
+    (let* ((type (let ((type (plain (cadr x)))) (if (pair? type) (car type) type)))
+           (constructor (plain (caddr x))) (predicate (cadddr x))
+           (fields (map (lambda (f) (if (identifier? f) (list f) (plain f))) (cddddr x)))
            (names (map car fields)) (r (base 'r)) (v (base 'v)))
+      (define (among? f l) (any (lambda (x) (same-name? f '() x '())) l))
       (define (quoted x) (list (base 'quote) x))
       (define (define-it name params body) (list (base 'define) (cons name params) body))
       (define (trap name value) (list (base '%trap) (quoted name) r value))
@@ -619,7 +695,7 @@
       (check-form (and (identifier? type)
                        (every (lambda (f) (and (list? f) (<= 1 (length f) 3) (every identifier? f))) fields)
                        (or (not constructor) (identifier? constructor)
-                           (and (list? constructor) (every (lambda (f) (memq f names)) (cdr constructor)))))
+                           (and (list? constructor) (every (lambda (f) (among? f names)) (cdr constructor)))))
                   x)
       `(,(base 'begin)
         (,(base 'define) ,type
@@ -627,7 +703,7 @@
         ,@(if constructor
               (let ((params (if (pair? constructor) (cdr constructor) names)))
                 (list (define-it (if (pair? constructor) (car constructor) constructor) params
-                        `(,(base '%record) ,type ,@(map (lambda (f) (if (memq f params) f #f)) names)))))
+                        `(,(base '%record) ,type ,@(map (lambda (f) (if (among? f params) f #f)) names)))))
               '())
         ,@(if predicate (list (define-it predicate (list r) (list (base '%record?) r type))) '())
         ,@(apply append (map
@@ -645,157 +721,65 @@
 
 ;; The type <point> is shown as point.
 (define (record-name type)
-  (let* ((s (symbol-name (identifier-symbol type))) (n (string-length s)))
+  (let* ((s (symbol-name (bare type))) (n (string-length s)))
     (if (and (> n 2) (string-prefix? "<" s) (string-suffix? ">" s)) (string->symbol (substring s 1 (- n 1))) type)))
 
 ;; (cond-expand (requirement form ...) ... [(else form ...)])
 (define-r7rs-macro 'cond-expand
-  (lambda (x env) (cons (base 'begin) (cond-expand-forms x))))
+  (lambda (x) (cons (base 'begin) (cond-expand-forms x))))
 
 (define (cond-expand-forms x)
   (define (true? r)
-    (let ((op (if (pair? r) (identifier-symbol (car r)) #f)))
+    (let* ((r (plain r)) (op (if (pair? r) (bare (car r)) #f)))
       (check-form (or (identifier? r) (list? r)) x)
       (case op
-        ((#f) (let ((s (identifier-symbol r))) (or (eq? s 'else) (if (memq s (r7:features)) #t #f))))
+        ((#f) (let ((s (bare r))) (or (eq? s 'else) (if (memq s (r7:features)) #t #f))))
         ((and) (every true? (cdr r)))
         ((or) (any true? (cdr r)))
         ((not) (not (true? (cadr r))))
         ((library) (library-exists? (strip (cadr r))))
         (else (r7rs-error "bad requirement:" x)))))
-  (let ((clause (find (lambda (c) (check-length c 1) (true? (car c))) (cdr x))))
+  (let ((clause (find (lambda (c) (check-length c 1) (true? (car c))) (map plain (cdr x)))))
     (if clause (cdr clause) '())))
 
 ;; ---- syntax-rules -----------------------------------------------------------------------------------
 
 ;; What an expression that defines syntax means: (syntax-rules ...), a macro use
 ;; that gives one, or the name of other syntax.
-(define (syntax-meaning x env)
-  (let ((x (expand-macros x env)))
-    (cond ((and (pair? x) (standard? (car x) 'syntax-rules env)) (syntax-rules x env))
-          ((and (identifier? x) (lookup x env)) => (lambda (meaning) (check-form (not (pair? meaning)) x) meaning))
+(define (syntax-meaning x set context)
+  (let* ((entry (expand-macros x set)) (x (car entry)) (set (cdr entry)))
+    (cond ((and (pair? x) (standard? (car x) 'syntax-rules set)) (make-macro (syntax-rules x set) context))
+          ((and (identifier? x) (lookup x set)) => (lambda (meaning) (check-form (not (or (pair? meaning) (var? meaning))) x) meaning))
           (else (r7rs-error "not a syntax definition:" x)))))
 
-;; (syntax-rules [ellipsis] (literal ...) (pattern template) ...) in env -> macro
-(define (syntax-rules x env)
+;; (syntax-rules [ellipsis] (literal ...) (pattern template) ...), standing in a place with this set -> transformer
+(define (syntax-rules x set)
   (let* ((custom (if (and (pair? (cdr x)) (identifier? (cadr x))) (cadr x) #f))
          (rest (if custom (cddr x) (cdr x))))
-    (check-form (and (list? x) (pair? rest) (list? (car rest)) (every identifier? (car rest))) x)
-    (for-each (lambda (rule) (check-form (and (list? rule) (= (length rule) 2) (pair? (car rule))) rule)) (cdr rest))
-    (let ((literals (car rest)))
-      (define (ellipsis? x)
-        (and (identifier? x) (not (memq x literals))
-             (if custom (eq? x custom) (standard? x '... env))))
-      (make-macro
-       (lambda (form use-env)
-         (let loop ((rules (cdr rest)))
-           (if (null? rules)
-               (r7rs-error "no rule of the macro matches:" form)
-               ;; The first element of the pattern stands for the macro.
-               (let ((bindings (match-pattern (cdaar rules) (cdr form) '() literals ellipsis? env use-env)))
-                 (if bindings
-                     (fill-template (cadar rules) bindings ellipsis? env form)
-                     (loop (cdr rules)))))))))))
-
-;; Bindings of pattern variables are ((identifier . form) ...). Under an ellipsis
-;; the form is instead a `sequence` of such forms: depth is 1, or more if they
-;; are sequences themselves.
-(define-record sequence depth items)
-
-;; Match form x against pattern p. Returns the bindings found added to `bindings`, or #f.
-(define (match-pattern p x bindings literals ellipsis? env use-env)
-  (define (fit p x bindings)
-    (cond ((identifier? p)
-           (cond ((memq p literals) (and (identifier? x) (same-identifier? x use-env p env) bindings))
-                 ((standard? p '_ env) bindings)
-                 (else (cons (cons p x) bindings))))
-          ((pair? p)
-           (if (and (pair? (cdr p)) (ellipsis? (cadr p)))
-               (match-ellipsis (car p) (cddr p) x bindings)
-               (and (pair? x)
-                    (let ((bindings (fit (car p) (car x) bindings)))
-                      (and bindings (fit (cdr p) (cdr x) bindings))))))
-          ((null? p) (and (null? x) bindings))
-          ((vector? p) (and (vector? x) (fit (vector->list p) (vector->list x) bindings)))
-          (else (and (r7:equal? p x) bindings))))
-  ;; p ... and then the pattern `after`: p takes all but what `after` needs.
-  (define (match-ellipsis p after x bindings)
-    (let ((count (- (pairs-in x) (pairs-in after))))
-      (and (>= count 0)
-           (let loop ((k count) (x x) (matches '()))
-             (if (> k 0)
-                 (let ((m (fit p (car x) '()))) (and m (loop (- k 1) (cdr x) (cons m matches))))
-                 (let ((matches (reverse matches)))
-                   (fit after x
-                     (append (map (lambda (v)
-                                    (cons (car v)
-                                          (make-sequence (+ 1 (cdr v))
-                                                         (map (lambda (m) (cdr (assq (car v) m))) matches))))
-                                  (pattern-variables p literals ellipsis? env))
-                             bindings))))))))
-  (fit p x bindings))
-
-(define (pairs-in x) (let loop ((x x) (n 0)) (if (pair? x) (loop (cdr x) (+ n 1)) n)))
-
-;; ((variable . number of ellipses it is under) ...)
-(define (pattern-variables p literals ellipsis? env)
-  (let walk ((p p) (depth 0) (l '()))
-    (cond ((identifier? p) (if (or (memq p literals) (ellipsis? p) (standard? p '_ env)) l (cons (cons p depth) l)))
-          ((pair? p)
-           (if (and (pair? (cdr p)) (ellipsis? (cadr p)))
-               (walk (car p) (+ depth 1) (walk (cddr p) depth l))
-               (walk (car p) depth (walk (cdr p) depth l))))
-          ((vector? p) (walk (vector->list p) depth l))
-          (else l))))
-
-;; Build the form described by a template. Identifiers that are not pattern
-;; variables become aliases, one for each name.
-(define (fill-template template bindings ellipsis? env form)
-  (define aliases '())
-  (define (rename id)
-    (let ((known (assq id aliases)))
-      (if known (cdr known)
-          (let ((alias (new-alias id env)))
-            (set! aliases (cons (cons id alias) aliases))
-            alias))))
-  (define (none x) #f)
-  (define (fill t bindings ellipsis?)
-    (cond ((identifier? t)
-           (let ((binding (assq t bindings)))
-             (cond ((not binding) (rename t))
-                   ((sequence? (cdr binding)) (r7rs-error "a pattern variable lacks its ellipsis in a macro:" t))
-                   (else (cdr binding)))))
-          ((pair? t)
-           (cond ((and (ellipsis? (car t)) (pair? (cdr t))) (fill (cadr t) bindings none)) ; (... ...)
-                 ((and (pair? (cdr t)) (ellipsis? (cadr t)))
-                  (let loop ((after (cddr t)) (depth 1))
-                    (if (and (pair? after) (ellipsis? (car after)))
-                        (loop (cdr after) (+ depth 1))
-                        (append (repeat (car t) depth bindings ellipsis?) (fill after bindings ellipsis?)))))
-                 (else (cons (fill (car t) bindings ellipsis?) (fill (cdr t) bindings ellipsis?)))))
-          ((vector? t) (list->vector (fill (vector->list t) bindings ellipsis?)))
-          (else t)))
-  ;; The list of instances of t followed by `depth` ellipses.
-  (define (repeat t depth bindings ellipsis?)
-    (if (= depth 0)
-        (list (fill t bindings ellipsis?))
-        ;; Go through the sequences deeper than what the ellipses inside will use up.
-        (let* ((inner (- depth 1))
-               (driving (filter (lambda (v)
-                                  (let ((b (assq (car v) bindings)))
-                                    (and b (sequence? (cdr b)) (> (sequence-depth (cdr b)) (+ inner (cdr v))))))
-                                (pattern-variables t '() ellipsis? env))))
-          (if (null? driving) (r7rs-error "nothing to repeat with this ellipsis in a macro:" t))
-          (let ((sequences (map (lambda (v) (assq (car v) bindings)) driving)))
-            (let loop ((items (map (lambda (b) (sequence-items (cdr b))) sequences)))
-              (cond ((every pair? items)
-                     (append (repeat t inner
-                                     (append (map (lambda (b l) (cons (car b) (car l))) sequences items) bindings)
-                                     ellipsis?)
-                             (loop (map cdr items))))
-                    ((every null? items) '())
-                    (else (r7rs-error "sequences of different lengths under an ellipsis:" form))))))))
-  (fill template bindings ellipsis?))
+    (check-form (and (list? x) (pair? rest)) x)
+    (let ((literals (plain (car rest))))
+      (define (literal? id set-id) (any (lambda (l) (same-name? l set id set-id)) literals))
+      (define (ellipsis? id set-id)
+        (and (not (literal? id set-id)) (if custom (same-name? custom set id set-id) (standard? id '... set-id))))
+      (define (translate rule)           ; -> #(pattern template number-of-variables)
+        (let* ((l (plain rule)) (whole (if (pair? l) (plain (car l)) #f)))
+          (check-form (and (list? l) (= (length l) 2) (pair? whole)) rule)
+          ;; The first element of the pattern stands for the macro.
+          (let* ((p (translate-pattern (cdr whole) set literal? ellipsis? (lambda (id set-id) (standard? id '_ set-id))))
+                 (variables (cdr p)))
+            (define (variable id set-id)
+              (let ((v (find (lambda (v) (same-name? (car v) '() id set-id)) variables))) (if v (cdr v) #f)))
+            (vector (car p) (translate-template (cadr l) set variable ellipsis?) (length variables)))))
+      (check-form (and (list? literals) (every identifier? literals)) x)
+      (let ((rules (map translate (cdr rest))))
+        ;; An operand passes through unchanged. So only what the template inserts gets the scope of the expansion.
+        (lambda (form set)
+          (let loop ((l rules))
+            (if (null? l) (r7rs-error "no rule of the macro matches:" form)
+                (let ((values (make-vector (vector-ref (car l) 2) #f)))
+                  (if (match! (vector-ref (car l) 0) (cdr form) set values)
+                      (fill-template (vector-ref (car l) 1) values (new-expansion-scope))
+                      (loop (cdr l)))))))))))
 
 ;; ---- Libraries -----------------------------------------------------------------------------------------
 
@@ -881,11 +865,11 @@
         (else (find-library x))))
 
 (define (import! sets module)
-  (for-each (lambda (set) (for-each (lambda (e) (bind! (car e) (cdr e) module)) (import-set set))) sets))
+  (for-each (lambda (set) (for-each (lambda (e) (bind-identifier! (car e) (module-scopes module) (cdr e))) (import-set set))) sets))
 
 (define (define-library x)
   (check-length x 2)
-  (let* ((name (library-key (cadr x))) (module (new-module (library-prefix name) #f)))
+  (let* ((name (library-key (cadr x))) (module (new-module (library-prefix name))))
     (define exports '())                 ; ((internal external declaration) ...)
     (define body '())                    ; forms, latest first
     (define (declaration d)
@@ -899,8 +883,8 @@
         ((import) (within d (lambda () (import! (cdr d) module))))
         ((begin) (set! body (append-reverse (cdr d) body)))
         ((include include-ci)
-         (set! body (append-reverse (cdr ((include-forms (eq? (car d) 'include-ci)) d module)) body)))
-        ((include-library-declarations) (for-each declaration (cdr ((include-forms #f) d module))))
+         (set! body (append-reverse (included-forms (cdr d) (eq? (car d) 'include-ci) d) body)))
+        ((include-library-declarations) (for-each declaration (included-forms (cdr d) #f d)))
         ((cond-expand) (for-each declaration (cond-expand-forms d)))
         (else (r7rs-error "bad library declaration:" d))))
     (for-each declaration (cddr x))
@@ -908,7 +892,7 @@
       (table-set! library-exports name
                   (map (lambda (e)
                          (cons (cadr e)
-                               (or (lookup (car e) module) (within (caddr e) (lambda () (r7rs-error "exported but not defined:" (car e)))))))
+                               (or (lookup (car e) (module-scopes module)) (within (caddr e) (lambda () (r7rs-error "exported but not defined:" (car e)))))))
                        exports))
       (set! library-items (append-reverse items library-items)))))
 
@@ -917,39 +901,44 @@
 ;; Expand the forms of a library or program. Returns a list of core expressions
 ;; and definitions (define g e), as src/optimize.scm wants them.
 (define (expand-top-level forms module)
-  (define (define! id)
-    ;; Defined again, or for the first time (perhaps replacing an import)? An
-    ;; alias that is not itself defined is a new variable, whatever its name means.
-    (let ((meaning (if (or (symbol? id) (assq id (module-aliases module))) (lookup id module) #f)))
-      (if (and (pair? meaning) (string-prefix? (module-name module) (symbol-name (cdr meaning))))
-          (cdr meaning)
-          (let ((g (module-global (if (symbol? id) id
-                                    (symbol-append (identifier-symbol id) "~" (number->string (alias-number id))))
-                                module)))
-            (bind! id (cons 'global g) module)
-            g))))
-  (map (lambda (item)
-         (let ((e (expand-value (car item) (cdr item) module)))
-           (if (car item) (list 'define (car item) e) e)))
-       (scan-forms forms module define!)))
+  (in-module module
+    (lambda ()
+      (map (lambda (item)
+             (let ((e (expand-item item)))
+               (if (item-variable item) (list 'define (item-variable item) e) e)))
+           (scan-forms forms (module-scopes module) (lambda () #f) define-global!)))))
+
+;; Defined again, or for the first time (perhaps replacing an import)? A name that
+;; a macro has inserted is a new variable, whatever it means there.
+(define (define-global! id set)
+  (let* ((module current-module) (symbol (bare id)) (all (defining-scopes id set)) (known (own-binding symbol all 0))
+         (meaning (if known (binding-meaning known) #f)))
+    (if (and (pair? meaning) (string-prefix? (module-name module) (symbol-name (cdr meaning))))
+        (cdr meaning)
+        (let ((g (module-global (if (eq? all (module-scopes module)) symbol (numbered symbol module)) module)))
+          (bind! symbol all 0 (cons 'global g) enclosing-forms)
+          g))))
+(define (numbered symbol module)
+  (table-update! (module-counts module) symbol (lambda (n) (+ n 1)) 0)
+  (symbol-append symbol "~" (number->string (table-ref (module-counts module) symbol 0))))
 
 ;; The forms of a program: imports, libraries, then the rest. An import may also
 ;; come later, as at a REPL.
 (define (expand-program forms module)
   (set! enclosing-forms '())
   (let loop ((forms forms) (rest '()))
-    (define (is? name) (and (pair? (car forms)) (eq? (caar forms) name) (not (lookup name module))))
+    (define (is? name) (and (pair? (car forms)) (eq? (caar forms) name) (not (lookup name (module-scopes module)))))
     (cond ((null? forms) (expand-top-level (reverse rest) module))
           ((is? 'import) (check-length (car forms) 1) (within (car forms) (lambda () (import! (cdar forms) module))) (loop (cdr forms) rest))
           ((is? 'define-library) (within (car forms) (lambda () (define-library (car forms)))) (loop (cdr forms) rest))
           (else (loop (cdr forms) (cons (car forms) rest))))))
 
-(expand-top-level r7rs-syntax base-module)
+(expand-top-level r7rs-syntax (make-module "" base-scopes (make-context #f) (make-table)))
 
 ;; What the libraries known so far export: name -> ((identifier . meaning) ...)
 (define (built-in-exports)
   (let ((exports (make-table)))
-    (for-each (lambda (l) (table-set! exports (car l) (map (lambda (name) (cons name (lookup name base-module))) (cdr l))))
+    (for-each (lambda (l) (table-set! exports (car l) (map (lambda (name) (cons name (lookup name base-scopes))) (cdr l))))
               (built-in-libraries))
     exports))
 (define library-exports (built-in-exports))

@@ -12,7 +12,7 @@ A module is a file that says what it exports. Another file uses it:
 
     $ tower main.scm -o main            # each module by itself, if it has changed; the library only once
     $ tower run main.scm                # the same modules, loaded into a process that has the library
-    $ tower --whole main.scm -o main    # the whole program at once: a smaller executable, but a slow build
+    $ tower --whole main.scm -o main    # the whole program at once: a slow build, see What it costs
 
 ## The language
 
@@ -116,8 +116,8 @@ but only as far as this is of use to others:
 To compile a file that uses `shapes.scm`, these items are given to the optimizer *as if they were part of the
 library*: this is what `tower run` has always done with the library itself. It inlines, specializes and checks numbers of
 arguments, knowing nothing about modules. Procedures of the library that were not inlined are called directly, as in a whole
-program: both compilations give them the same C names (`library-procedures` in `src/compile.scm`), and the linker
-does the rest. Other variables are global variables, found through their symbols when the module is linked
+program: the name of a procedure in C depends on its symbol alone, and no two symbols have the same one (`procedure-c-name`
+in `src/backend-c.scm`: `list->vector` is `f_list_GTvector`, `%list` is `f__list`), and the linker does the rest. Other variables are global variables, found through their symbols when the module is linked
 (`runtime/c/module.c`): each access loads the address of the symbol first. The main program of an executable
 does without that for its own variables: its symbols are linked first, so they are the ones that all others get.
 (Except for names that occur in the library. The compiler knows them all, and makes sure of it when it compiles the library.)
@@ -204,7 +204,7 @@ The last run of gcc links. From nothing it is more work, but several parts are c
 library, which takes 40 to 50 s, if its C has changed; for other C options, or exact numbers, that happens when they are first used.
 
 **Size.** An executable contains what it needs of the library ([RUNTIME.md](RUNTIME.md), What gets into an executable): `fib` has 447 KB,
-and 445 with `--whole`; `nbody` 507 and 493. A program that looks up variables by names that it computes, or uses `eval-core`, contains
+and 445 with `--whole`; `nbody` 507 and 493; fib as an R7RS program, with exact numbers, 903 and 839. A program that looks up variables by names that it computes, or uses `eval-core`, contains
 all of the library: 1.5 MB.
 
 **Speed.** Next to nothing, and `--whole` is not needed for it. Instructions of the programs in `bench/` on small problems, counted
