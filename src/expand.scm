@@ -53,17 +53,17 @@
   (let* ((written (written-forms (cons form enclosing))) (user (if (pair? written) (car written) form))
          (message (string-append (place written source-file source-lines) ": " message)))
     (cond ((or (not (pair? form)) (eq? user form)) (mistake message form))
-          ((made-by-library? user) (mistake message user))
-          (else (mistake message form 'in user)))))
+          ((calls-own-macro? user) (mistake message form 'in user))
+          (else (mistake message user)))))
 ;; Those of the forms that somebody has written: they have a line. In place of one that a macro made in
 ;; `expand-head' there is the call of the macro, which is not in `enclosing' any more.
 (define expanded-from '())                   ; ((form . the call of a macro that it was) ...)
 (define (written-forms forms)
   (define (written? x) (assq x source-lines))
   (filter written? (map (lambda (x) (let ((m (if (written? x) #f (assq x expanded-from)))) (if m (cdr m) x))) forms)))
-(define (made-by-library? x)             ; is x a call of one of the library's macros? What it makes says nothing to its user
+(define (calls-own-macro? x)             ; one of the program: what others and the compiler make says nothing to its user
   (and (symbol? (car x)) (table-ref macro-table (car x) #f)
-       (let ((place (table-ref macro-places (car x) #f))) (or (not place) (in-library? (car place))))))
+       (let ((place (table-ref macro-places (car x) #f))) (and place (not (in-library? (car place)))))))
 (define (place forms file lines)
   (let ((at (any (lambda (x) (assq x lines)) forms)))
     (if at (string-append file ":" (number->string (cdr at))) file)))
