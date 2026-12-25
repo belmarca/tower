@@ -175,10 +175,10 @@ Fast builds still count, as far as the development loop needs them. The expander
       others 0 to 4). No place is good for all. `tools/compare-times` links each program for four places in two orders and says whether a difference is one; with
       a single executable, nothing below 10% is shown for one program. To do: an alignment that leaves nothing to chance; blocks that only end in rt_retry or
       rt_trap are 20% of the code, move them away; thread-local registers (`tls`, not merged) once more, measured in this way
-- [~] **Real programs** (branch `real`, bench/real): 12 programs of 190 to 360 lines in the usual style, written without a thought of our compiler. **On them Chez is faster than we are, in 11 of 12**
+- [~] **Real programs** ([bench/real](../bench/real/README.md)): 12 programs of 190 to 360 lines in the usual style, written without a thought of our compiler. **On them Chez is faster than we are, in 11 of 12**
       (geometric mean of ours / Chez 1.18, without `sheet` 1.31; ours / Gambit 0.69; main dd0d705, 25 December): diff 2.14, markdown 1.40, pratt 1.39, minilang 1.36, events 1.32, query 1.31, squeeze 1.31, kdtree
-      1.25, json 1.12, infer 1.10, rsa 1.06, sheet 0.35. **So this table comes before ecraven's from now on.** First find: `(<= a x b)` with three operands makes a list (repaired on `variadic`); loops
-      with 17 variables. The causes are being counted, over all programs
+      1.25, json 1.12, infer 1.10, rsa 1.06, sheet 0.35. **So this table comes before ecraven's from now on.** First finds: `(<= a x b)` with three operands made a list (23% of diff; repaired on `variadic`);
+      the variables of nested loops with a call go through memory four times per turn (up to 22% of the rest of diff; branch `loops-in-place`). The causes are being counted, over all programs
 - [ ] **When is a version of a procedure for a known lambda worth it?** (`worth-specializing?` in optimize.scm.) Now: always, if its body has at most 80 nodes. So
       `%guard`, when it became shorter, was copied into each procedure with a guard: 4 KB of C for 12 to 50 of 500 to 1000 instructions. Better: only if the
       call is in a loop, or disappears; and count the uses. Measure on the compiler, Chibi's suite and ecraven's programs: size, gcc's time, instructions
@@ -249,9 +249,10 @@ Nothing waits for these; each says what is the case until you decide.
 7. **Host interface:** should `longjmp` over our frames be supported by default or on request; should `host-link` know
    pkg-config; may foreign OS threads call us back; are host values released when the program ends? See HOST.md.
 8. **Chibi's test suite for R7RS.** Decided (23:15): yes, and ecraven's benchmarks. See above.
-9. **Generational collector** (branch `generations`, some 160 lines in the runtime): with 300 MB of live data, typical pauses
-   go from 200 ms to 2-4 ms, and the compiler compiles itself in 0.66 s instead of 0.78. But the longest pause stays, programs that
-   mostly write into vectors take 15% longer or more, and programs of many threads gain nothing. Now: not merged.
+9. **Generational collector** (branch `generations`, some 200 lines in the runtime). Measured on 12 programs that allocate a lot, against the collector of 24 December (1.00): CPU time 0.84, time in the
+   collector 0.52, longest pause 0.71, peak memory 0.83. But each store into an object that may be old gets a test: fannkuch 13% more instructions, fft 11%, bytecode 8%. On 25 December I took one line
+   instead, collecting when twice as much has been allocated as was alive: CPU time 0.83, collector 0.65, longest pause 0.98, peak memory 1.07. So generations no longer win time; what
+   they bring is memory and short pauses. Now: not merged. I would wait for a program that needs the short pauses
 10. **The low level** (LOWLEVEL.md): it is a feature for all programs, though a mistake in it can corrupt memory, as only host code could
    before. The seed does not know it, so the compiler cannot use it for itself (some 100 lines of C would change that). The
    collector stays in C. Agreed?
