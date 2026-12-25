@@ -181,6 +181,36 @@ try 0 'warnings.scm:4: warning: unbound variable: prnt'                  tower r
 try 0 'warnings.scm:5: warning: f takes 1 argument, here it gets 2'      tower run warnings.scm
 try 0 'warnings.scm:6: warning: unbound variable: nosuch'                tower run warnings.scm
 try 0 'warnings.scm:4: warning: unbound variable: prnt'                  tower warnings.scm -c -o warnings.c
+# the library's procedures, which are not in the program: too few, too many, in a procedure not called
+wrong_number() {                        # program, warning, error
+    echo "$1" >wrong.scm
+    for how in "tower run wrong.scm" "tower wrong.scm -o wrong" "tower --whole wrong.scm -o wrong"; do
+        rm -f wrong
+        case $how in
+            *run*) if [ "$3" ]; then try 70 "$3" $how; else try 0 fine $how; fi ;;
+            *) try 0 "$2" $how; if [ "$3" ]; then try 70 "$3" ./wrong; else try 0 fine ./wrong; fi ;;
+        esac
+    done
+    try "$([ "$3" ] && echo 70 || echo 0)" "$2" tower run wrong.scm
+}
+wrong_number '(define (f k) (table-ref (make-table) k)) (print "fine")' 'wrong.scm:1: warning: table-ref takes 3 arguments, here it gets 2' ''
+wrong_number '(print "fine") (string-split "a b")' 'wrong.scm:1: warning: string-split takes 2 arguments, here it gets 1' 'takes 2 arguments (s separator), got 1'
+wrong_number '(define (f . l) (string-upcase "a" l)) (print (f))' 'wrong.scm:1: warning: string-upcase takes 1 argument, here it gets 2' 'takes 1 argument (s), got 2'
+wrong_number '(print (string-join))' 'wrong.scm:1: warning: string-join takes 2 arguments, here it gets 0' 'takes 2 arguments (strings separator), got 0'
+wrong_number '(import (scheme base) (scheme write)) (define (f k) (list-tail k)) (display "fine")' 'wrong number of arguments in call to list-tail' ''
+wrong_number '(import (scheme base) (scheme write)) (display "fine") (list-tail (list 1))' 'wrong number of arguments in call to list-tail' 'takes 2 arguments (l k), got 1'
+wrong_number "(print \"fine\") (define (g k) (if (= k 1) 'right (odd?))) (print (g 1))" 'wrong.scm:1: warning: odd? takes 1 argument, here it gets 0' ''
+wrong_number '(print "fine") (let ((f parallel-map)) (f))' 'wrong number of arguments in call to parallel-map' 'takes 2 arguments (f l), got 0'
+# in a module, and there from the REPL
+program wrong-module.scm <<'END'
+(export never not-taken through)
+(define (never k) (table-has? k))
+(define (not-taken k) (if (= k 1) 'right (odd?)))
+(define (through) (let ((f parallel-map)) (f)))
+END
+wrong_number '(use "wrong-module.scm") (print "fine") (print (not-taken 1)) (through)' '' 'takes 2 arguments (f l), got 0'
+echo '(use "wrong-module.scm") (print (not-taken 1)) (never 1)' >typed
+try 0 'takes 2 arguments (t k), got 1' sh -c 'tower <typed 2>&1'
 program assigns.scm <<'END'
 (define (sort l) l)
 (set! sort reverse)
@@ -190,6 +220,20 @@ program assigns.scm <<'END'
 END
 try 0 'assigns.scm:3: warning: set! of string-append, a procedure of the library, which may go on calling its own' tower run assigns.scm
 try 0 'mine'                                                           tower run assigns.scm
+# a variable that is only assigned: probably another one was meant
+program only-set.scm <<'END'
+(define counter 0)
+(define (next!)
+  (set! conuter (+ counter 1))
+  counter)
+(print (next!) conuter)
+END
+for how in run "-o only-set" "--whole -o only-set"; do
+    try 0 'only-set.scm:3: warning: unbound variable: conuter'          tower $how only-set.scm
+    [ "$(grep -c warning out)" = 1 ] || { failed=$((failed + 1)); echo "FAILED: one warning is enough: $how"; cat out; }
+done
+try 0 '01' ./only-set
+try 0 'warning: unbound variable: conuter' sh -c 'echo ",load \"only-set.scm\"" | tower'
 program quiet.scm <<'END'
 (define-macro (my-or a b) (let ((t (gensym))) `(let ((,t ,a)) (if ,t ,t ,b))))
 (define (list . l) (cons 'mine l))
@@ -220,6 +264,20 @@ try 65 '  0 in second (inside.scm:2): x = (1)' tower run inside.scm
 printf '(define-macro (second x)\n  (error "usage: (second list), not" x))\n(print\n  (second 1))\n' >inside.scm
 try 65 'error: inside.scm:4: usage: (second list), not 1 in (second 1)' tower run inside.scm
 try 65 'error: inside.scm:4: usage: (second list), not 1 in (second 1)' tower inside.scm -o inside
+printf '(print 1)\n(define (f c)\n  (select 5))\n' >inside.scm
+try 65 'error: inside.scm:3: select: bad clause 5 in (select 5)' tower run inside.scm
+printf '(print 1)\n(include "nosuch.scm")\n' >inside.scm
+try 65 'error: inside.scm:2: cannot open file: "' tower run inside.scm
+printf '(print 1)\n(include "inside.scm")\n' >outside.scm
+try 65 'error: inside.scm:2: cannot open file: "' tower run outside.scm
+printf '(import (scheme base)\n  (only (scheme write) wriet))\n' >inside.scm
+try 65 'error: inside.scm:2: not exported by the library: wriet' tower run inside.scm
+printf '(define-library (a)\n  (export f)\n  (import (scheme base)))\n(import (a))\n' >inside.scm
+try 65 'error: inside.scm:2: exported but not defined: f' tower run inside.scm
+# what cannot be read has nothing to do with the form before it
+printf '(print 1)\n(print 2)\n(print "never ends)\n' >inside.scm
+try 0 'error: inside.scm:3:8: end of file in the string that starts here' sh -c 'echo ",load \"inside.scm\"" | tower'
+grep -q '(print 2)' out && { failed=$((failed + 1)); echo "FAILED: a mistake of the reader"; cat out; }
 mistake() { echo "$1" >twice.scm; try 65 "twice.scm:1: two variables with the name \`x' in" tower run twice.scm; }
 mistake '(print (let ((x 1) (y 2) (x 3)) x))'
 mistake '(define (f x . x) x)'
@@ -287,6 +345,11 @@ program slowly.scm <<'END'
 END
 if script -qec true /dev/null >/dev/null 2>&1; then
     try 124 'name? ' script -qec "timeout 30 tower run slowly.scm" /dev/null
+fi
+
+# Small programs with one mistake each, see there: what tower run and the REPL say.
+if command -v python3 >/dev/null; then
+    "$root/tests/compiler/fuzz/mistakes.py" --count 20 --modes run,repl --jobs 2 || failed=$((failed + 1))
 fi
 
 [ $failed = 0 ] && echo "command line: $number tests passed"

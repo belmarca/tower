@@ -7,7 +7,7 @@
 (use "m.scm" f g)
   error: main.scm:1: m.scm does not export g (use "m.scm" f g)
 (use "m.scm") (f)
-  error: m.scm: exports a name that it does not define: g
+  error: m.scm:1: exports a name that it does not define: g
 (use "m.scm") (use "other.scm")
   error: main.scm:1: this would import two variables with one name, m#f and other#f; say which names you want (use "other.scm")
 (use "circle1.scm")
@@ -17,7 +17,7 @@
 (use "1.scm")
   error: 1.scm: the name of this file is not a symbol; choose one with (module-name name) at the start
 (use "m.scm") (set! level 1)
-  error: main.scm: cannot assign to a variable of a module that never does so itself: m#level
+  error: main.scm:1: cannot assign to a variable of a module that never does so itself: m#level
 (use "m.scm") (twice 1)
   error: m.scm: a macro cannot use a variable of another module while it runs; include that file: f
 (define x 1) (exact-numbers)

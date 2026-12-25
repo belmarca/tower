@@ -14,7 +14,7 @@
 ;; loaded, and may be in the heap. The library has new ones, except for data, for each of its
 ;; pieces, numbered from 1: see docs/RUNTIME.md. What is there already is not made again.
 
-(define-record array name piece words size places)     ; places: index -> name in C, see place-c; or symbol
+(define-record array name piece words size places)     ; places: index -> named, see place-c; or symbol
 (define-record image data symbols-array names info arrays piece symbols strings closures statics)
 
 (define (new-image statics for-module?)

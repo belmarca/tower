@@ -133,9 +133,10 @@
 
 ;; ---- Their code ----------------------------------------------------------------------------
 
-(define direct-names (make-table))       ; label -> the C name of the function
-(define (direct-name label)
-  (name-in direct-names label (lambda (label) (unique-name (string-append "d_" (c-name label))))))
+(define direct-names (make-table))       ; label -> named: the function
+(define (named-direct label)
+  (named-in direct-names label (lambda (label) (new-named (unique-name (string-append "d_" (c-name label))) #f))))
+(define (direct-name label) (need! (named-direct label)))
 
 ;; A segment of the function ends with the code that stops it, if anybody goes there. Then its
 ;; variables are in scope.
@@ -272,19 +273,20 @@
          (emit "    } else {\n") (emit-leaves (cadddr t)) (emit "    }\n"))
         (else (emit "    RETURN(" (atom-c (cadr t)) ");\n"))))
 
-;; The function for a procedure whose segments start with `start`, and if this is not `name`, a
+;; The function for a procedure whose segments start with `entry`, and if this is not `name`, a
 ;; segment `name` that tries the function first, unless the call is a leaf.
-(define (emit-direct-procedure name label start params closure? body)
+(define (emit-direct-procedure name label entry params closure? body)
+  (define start (named-c entry))
   (define self (if closure? "self" "NOTHING"))
   (define args (append (if closure? '("self") '()) (map var-c params)))
   (define declaration
     (string-append "word " (direct-name label) "(" (commas (cons "word *sp" (map (lambda (a) (string-append "word " a)) args))) ")"))
   (set! direct-label label) (set! direct-start start) (set! direct-params params)
   (set! direct-self closure?) (set! start-used? #f)
-  (define-inline! (direct-name label) (string-append "inline " declaration)
+  (define-inline! (named-direct label) (string-append "inline " declaration)
     (comment-text label (map var-name params))
     (lambda ()
-      (need! start)
+      (need! entry)
       (let ((function (emitted (lambda () (in-segment (stop-at start self (map var-c params)) body #f)))))
         (emit (if start-used? "  start:;\n" "") function))))
   (emit "\nextern " declaration ";\n")  ; other parts may have a copy, but the definition for all is here

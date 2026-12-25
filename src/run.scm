@@ -100,7 +100,13 @@
 
 ;; The first datum of an interface says what the module was made from, and what the object is that goes
 ;; with it: files are replaced one at a time, perhaps by several compilers. sources: ((file hash data-hash) ...)
-(define (compiler-version) (read-file (string-append library-directory "../build/version")))
+;; Our version, and of the C compiler, which may be two words, when its programs were installed.
+(define (compiler-version)
+  (define (time-of file) (try (lambda () (file-time file)) (lambda (c) #f)))
+  (define (installed word)
+    (if (string-index word #\/) (time-of word)
+        (any (lambda (directory) (time-of (string-append directory "/" word))) (string-split (setting "PATH" "") #\:))))
+  (list (read-file (string-append library-directory "../build/version")) (map installed (string-split (setting "CC" "gcc") #\space))))
 (define (made-from sources object)
   (list 'made-from (compiler-version)
         (if (relative-options? (compiler-command)) (cons (compiler-command) (setting "PWD" "")) (compiler-command))
@@ -113,11 +119,14 @@
 ;; the module compiled first.
 (define (unit-from-interface path form)
   (or (current-unit path)
-      (let ((arguments (append (list "--library" library-directory "--module" path) (cdr (units-in-progress)))))
-        ;; A new process, as output must not depend on what this one has done. The parent of the shell is us.
-        (if (not (= 0 (%run-command (string-append* (cons "/proc/$PPID/exe" (map (lambda (a) (string-append " " (quoted a))) arguments))))))
-            (syntax-error "cannot compile this module" form))
+      (begin
+        (if (not (compiled? path (cdr (units-in-progress)))) (syntax-error "cannot compile this module" form))
         (or (current-unit path) (error "changed while it was compiled:" path)))))
+;; By a new process, as output must not depend on what this one has done. The parent of the shell is us.
+;; waiting: the modules that wait for this one.
+(define (compiled? path waiting . options)
+  (let ((arguments (append options (list "--library" library-directory "--module" path) waiting)))
+    (= 0 (%run-command (string-append* (cons "/proc/$PPID/exe" (map (lambda (a) (string-append " " (quoted a))) arguments)))))))
 
 (define (current-unit path)              ; or #f
   (let* ((file (module-file path ".interface")) (text (unchanged-since path ".interface" ".o")))
@@ -294,12 +303,14 @@
       (link-kept (car l) (map (lambda (m) (path-from (directory-of path) (car m))) (cdr l))))
     (set! main-directory (directory-of path))
     (set! for-executable? #t)
-    (let ((l (or-exit report (lambda () (cached-program path ".main" ".main.o" ".o")))))
+    (let ((l (and (not spec-explain?) (or-exit report (lambda () (cached-program path ".main" ".main.o" ".o"))))))
       (if l (link-cached l)
           (let ((program (compile path compile-program report)) (units (used-units)))
             (define (make directory file shell)
               (write-c program (string-append directory file ".c") (map unit-name units))
               (compile-object directory file shell (parts-directory path ".main")))
+            (if spec-explain?            ; what is there says nothing about modules; the C compiler has nothing to do for this
+                (for-each (lambda (u) (if (not (compiled? (unit-path u) '() "--explain")) (exit 65))) units))
             (if (or-exit report (lambda () (keep-program path ".main" ".main.o" (exact?) units (lambda (new base shell) (make new (string-append base ".main") shell)))))
                 (link-kept (exact?) (map unit-path units))
                 (with-temporary-directory

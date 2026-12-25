@@ -86,9 +86,10 @@ For `shapes.scm` the compiler writes, in the directory `.tower` next to it:
     shapes.c           the code, for people
     shapes.o           the same, compiled
     shapes.interface   what other modules need to know
+    shapes.parts/      the parts of which shapes.o consists, for the next time
 
 For the main program, `main.scm`, there are three files `main.run*` from `tower run`, the last of them the shared object with all
-modules in it, and three files `main.main*` from `tower main.scm`. So a program that has not changed starts without compiling anything,
+modules in it, and the files `main.main*` from `tower main.scm`. So a program that has not changed starts without compiling anything,
 not even the library's macros are read. (Always compiled again are main programs with host code or C options of
 their own, those with warnings, so that you see them again, and R7RS programs.)
 
@@ -99,7 +100,7 @@ If the environment variable `TOWER_CACHE` names a directory, everything goes the
 cannot be written. (So does the compiled library, if Tower's own `build/` cannot be written.) The file names then contain a hash of the source: `shapes-123456789.o`. Files are written elsewhere
 and then renamed, so several compilers can work on the same modules: at worst they do the same work twice.
 (But two that use different options at the same time each undo what the other did, and may give up. Give them different
-caches.)
+caches.) Nothing is ever deleted there; you may delete all of it, or whatever has not been used for long, whenever no compiler is running.
 
 The interface is text, a few S-expressions: the *exports*, the *macros* with the procedures they call, already
 expanded, the *primitives* made with `define-primitive`, and *items*: the module's definitions in the core language (`src/expand.scm`), as the optimizer left them,
@@ -131,7 +132,8 @@ that links a module to a running system.
 The first line of an interface says what the module was made from: the version of the compiler (a hash of the compiler,
 library and runtime, made by `make`), the C compiler and its options, a hash of each source file, of each file it takes in with
 `include-string` and of each C header (those of the system excepted), and a hash of the interface of each module it uses. If one
-of them is not what it was, it is compiled again. Times do not matter. The line also has a hash of the object, and is written last:
+of them is not what it was, it is compiled again. Times do not matter, except that of the C compiler's own program: that tells us of a new
+version. The line also has a hash of the object, and is written last:
 an object and an interface that two compilers have left there at the same time are not taken for a pair. The records of main
 programs are of the same kind.
 
@@ -141,6 +143,16 @@ file names depend on the text, a new comment does cost a compilation.)
 
 So a change that others cannot see, in the body of a larger procedure, recompiles one module and the main program. If the
 interface changes, those that use the module follow, and so on.
+
+**Only the parts that differ.** We write all of `shapes.c` again, which takes little time; but `gcc` gets it in parts, of about 10 to 30 KB (docs/PERFORMANCE.md),
+several at once if there are processors for it (`JOBS`). Each part is compiled to an object of its own, whose name in `shapes.parts/` is a hash of all that
+`gcc` makes it from: the part itself, the version, the options. If an object of that name is there already, it is used. Then the
+linker joins them to `shapes.o`. So lines inserted above cost one part, that with the data, and a new body two, sometimes three. Main programs and the shared
+objects of `tower run` are made in the same way. A part that reads a C header of yours is always compiled, as its text does not say what is in the header.
+A module with host code is a single part: `gcc` should inline the C functions, and only one part can have them.
+
+**The executable** is kept, too: `main.main.linked` says what it was linked from, with which options, and has a hash of the file itself. If all
+that is still so, there is nothing to do. (With libraries of yours, `-l` or files among the options, it is linked each time, as they may have changed.)
 
 There is no build file: whoever needs a module checks it, after the modules it uses, and has it compiled by another
 process running the same compiler. That makes output reproducible without further effort: the compiler always starts from the
@@ -166,20 +178,29 @@ your own definitions, `,compile` again brings all up to date; for modules, chang
 
 ## What it costs
 
-**Building.** CPU time, the minimum of 7 interleaved builds (Ryzen 6850U, gcc 16, `-O2`, other work on the machine).
+**Building.** CPU time, the minimum of 2 interleaved builds (Ryzen 6850U, gcc 16, `-O2`, much other work on the machine), before and
+after modules were divided into parts.
 `examples/site` has a main program of 35 lines and two modules; the largest, `markdown.scm`, has 308 lines.
 
-| | CPU time | runs of gcc |
-|---|--:|--:|
-| `tower fib.scm`, from nothing | 0.58 s | 2 |
-| ... nothing changed | 0.13 s | 1, which links |
-| ... `--whole` | 10.8 s | 4 |
-| `tower run site.scm`, nothing changed | 0.02 s | 0 |
-| ... a comment in `markdown.scm` changed | 0.02 s | 0 |
-| ... a procedure of the main program changed | 0.51 s | 1 |
-| ... a procedure of `markdown.scm` changed | 5.5 s | 2 |
+| | undivided | runs of gcc | in parts | runs of gcc |
+|---|--:|--:|--:|--:|
+| `tower fib.scm`, from nothing | 0.69 s | 2 | 0.76 s | 2 |
+| ... nothing changed | 0.18 s | 1 | 0.03 s | 0 |
+| ... `--whole` | 13.1 s | 7 | 12.6 s | 7 |
+| `tower site.scm`, from nothing | 9.1 s | 4 | 10.5 s | 29 |
+| ... nothing changed | 0.19 s | 1 | 0.04 s | 0 |
+| ... a line with a comment inserted at the top of `markdown.scm` | 6.1 s | 3 | 0.97 s | 2 |
+| ... a procedure of `markdown.scm` changed | 6.1 to 7.0 s | 3 | 1.3 to 1.6 s | 3 or 4 |
+| ... a new procedure there, and a call of it | 7.4 s | 3 | 1.6 s | 4 |
+| ... a procedure of `pages.scm` changed | 3.1 s | 3 | 1.1 s | 3 |
+| ... a procedure of the main program changed | 0.81 s | 2 | 0.44 s | 2 |
+| `tower run site.scm`, nothing changed | 0.02 s | 0 | 0.02 s | 0 |
+| ... a procedure of `markdown.scm` changed | 7.0 s | 2 | 1.1 to 1.5 s | 3 or 4 |
 
-A changed module is compiled as a whole, and nearly all the time is gcc's. So small modules are quicker to work on. `make` compiles the
+The last run of gcc links. From nothing it is more work, but several parts are compiled at once: with 16 processors `site` is there after 2.4 s, not
+6.8 (one build, on a busy machine).
+
+`make` compiles the
 library, which takes 40 to 50 s, if its C has changed; for other C options, or exact numbers, that happens when they are first used.
 
 **Size.** An executable contains what it needs of the library ([RUNTIME.md](RUNTIME.md), What gets into an executable): `fib` has 447 KB,

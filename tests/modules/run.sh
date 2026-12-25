@@ -160,6 +160,11 @@ chmod -x p2; "$tower" -s p.scm -o p2 -DOTHER; [ -x p2 ] || fail "not linked: not
 rm p2; "$tower" -s p.scm -o p2 -DOTHER; cmp p1 p2 || fail "not linked: deleted"
 sed -i 's/quote new/quote newer/' lib/h.scm; linked "$tower" -s p.scm -o p2 -DOTHER; ./p2 | grep -q newer || fail "not linked: a module has changed"
 
+# A new version of the C compiler
+mkdir compiler; printf '#!/bin/sh\nexec %s "$@"\n' "${CC:-gcc}" >compiler/mycc; chmod +x compiler/mycc; mycc() { CC=mycc PATH=$PWD/compiler:$PATH "$tower" run p.scm; }
+mycc; kept mycc || fail "compiled again: the same compiler"
+touch -d "2001-02-03" compiler/mycc; kept mycc && fail "a new C compiler: nothing compiled"; rm -r compiler
+
 # Only the parts of a large module that have changed are compiled again
 for i in $(seq 200); do echo "(define (f$i x) (if (= x 0) (list (quote s$i) \"text $i\") (cons $i (f$i (- x 1)))))"; done >large.scm
 cp large.scm lib/large.scm; echo "(export $(seq -f f%.0f 200 | tr '\n' ' '))" >>lib/large.scm
