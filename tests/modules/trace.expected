@@ -5,8 +5,10 @@ not a node: none
 3
 (one two words)
 error: not a node: leaf
-  0 in fold-tree (tree.scm:6): tree = leaf
-  1 in fold-tree (tree.scm:6): tree = #<node left: leaf value: 1 right: #f>
-  2 in fold-tree (tree.scm:6): tree = #<node left: #<node left: leaf value: 1 right: #f> value:...
-  3 in %main
+  0 in check-node (check.scm)
+  1 in fold-tree (tree.scm:6): tree = leaf
+  2 in fold-tree (tree.scm:6): tree = #<node left: leaf value: 1 right: #f>
+  3 in fold-tree (tree.scm:6): tree = #<node left: #<node left: leaf value: 1 right: #f> value:...
+  4 in depth-of (main.scm:3)
+  5 in %main
 status 70

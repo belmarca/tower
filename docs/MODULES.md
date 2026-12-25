@@ -116,8 +116,8 @@ but only as far as this is of use to others:
 To compile a file that uses `shapes.scm`, these items are given to the optimizer *as if they were part of the
 library*: this is what `tower run` has always done with the library itself. It inlines, specializes and checks numbers of
 arguments, knowing nothing about modules. Procedures of the library that were not inlined are called directly, as in a whole
-program: both compilations give them the same C names (`library-procedures` in `src/compile.scm`), and the linker
-does the rest. Other variables are global variables, found through their symbols when the module is linked
+program: the name of a procedure in C depends on its symbol alone, and no two symbols have the same one (`procedure-c-name`
+in `src/backend-c.scm`: `list->vector` is `f_list_GTvector`, `%list` is `f__list`), and the linker does the rest. Other variables are global variables, found through their symbols when the module is linked
 (`runtime/c/module.c`): each access loads the address of the symbol first. The main program of an executable
 does without that for its own variables: its symbols are linked first, so they are the ones that all others get.
 (Except for names that occur in the library. The compiler knows them all, and makes sure of it when it compiles the library.)
