@@ -66,12 +66,6 @@ GCC takes nearly all the time of a build, so a large program is divided into par
 begins when the last has more than 90000 characters (`part-ends?` in src/backend-c.scm). With 250000 characters, the
 longest part of a small program took 7.0 s; now it takes 3.3 s.
 
-| seconds for all of GCC, by number of processors | 1 | 2 | 4 | 8 | 16 |
-|---|--:|--:|--:|--:|--:|
-@ELAPSED@
-
-(Calculated from the processor time of each part, as if no other program was running.)
-
 Each part declares what it uses, and nothing else. Low-level procedures and direct functions are repeated in the parts that use them,
 since GCC must see them to inline them: nqueens executed 9.3% more instructions when the caller of a direct function was in
 another part. With them, the programs in bench/ execute the same instructions as with large parts, but for at most 72 at the
