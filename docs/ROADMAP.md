@@ -256,7 +256,8 @@ Nothing waits for these; each says what is the case until you decide.
 19. **Type checks: ahead of time, or at run time?** In ecraven's programs 23% of the executed tests see one type only, but whole-program types cannot prove it: this
     part is what BBV and a JIT compete for (bench/: 4%). What there is to gain at all, in time (no test left, by whatever way): puzzle 47%, array1 28%, fft 18%,
     simplex 15%, conform 14%, most programs on lists and trees 0 to 11%. The study (docs/FASTER.md) recommends ahead of time, in steps, and no JIT: see "The main goal" above for the numbers.
-    Being built now, as every choice needs it: facts proved inside one procedure. Waiting for you: a second body of a procedure for the usual case, a small form of BBV (two
+    Being built now, as every choice needs it: facts proved inside one procedure. First times (busy machine): array1 0.64 and fft 0.81, as fast as without any test; puzzle 0.87 of 0.53,
+    simplex 0.98 of 0.85, quicksort and matrix nothing yet. Waiting for you: a second body of a procedure for the usual case, a small form of BBV (two
     versions at most), and types of parameters and results inside a module. The first is designed, the second only sketched; neither is built.
 20. (Not urgent.) **The processor's counters** (cache misses, wrong predictions) would make work on the collector and on memory less of a guess. They are closed here; opening them,
     `sudo sysctl kernel.perf_event_paranoid=1`, lowers a protection of the whole system until the next start. We manage without; tak, for which we first wanted them, is explained.
