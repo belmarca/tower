@@ -39,6 +39,26 @@
                               (else "_"))
                         parts)))))))
 
+;; The name of a procedure must be the same wherever it is compiled, as others jump to it: so it depends on
+;; the symbol alone, and is never the same for two symbols. Like c-name otherwise: list->vector is
+;; list_GTvector, %make-port is _make_port, and r7:cadr is r7__cadr.
+(define (procedure-c-name symbol)
+  (let* ((s (symbol->string symbol)) (n (string-length s)))
+    (define (small? i) (let ((c (byte-ref s i))) (or (<= 97 c 122) (<= 48 c 57))))      ; a to z, 0 to 9
+    (define (joins? i)                   ; the - at i: one, after a letter; but x_checked is taken, see named-check
+      (and (> i 0) (small? (- i 1)) (not (string=? (substring s i n) "-checked"))))
+    (string-append*
+     (map (lambda (i)
+            (let ((c (string-ref s i)))
+              (cond ((small? i) (string c))
+                    ((and (char=? c #\-) (joins? i)) "_")
+                    ((and (char=? c #\%) (= i 0)) "_")
+                    ((assv c '((#\: . "__") (#\? . "P") (#\! . "X") (#\> . "GT") (#\< . "LT") (#\= . "EQ") (#\+ . "PLUS") (#\- . "MINUS")
+                               (#\* . "STAR") (#\/ . "OVER") (#\. . "DOT") (#\% . "PERCENT")))
+                     => cdr)
+                    (else (string-append "U" (hex (char->integer c) 2))))))
+          (iota n)))))
+
 (define used-names (make-table))         ; C identifier -> #t
 (define (unique-name base)
   (let loop ((n 1))
@@ -84,7 +104,7 @@
     (lambda (label)
       (if (assq label runtime-procedures)
           (make-named (string-append "rt_" (c-name label)) #f #f #t 0 0)
-          (or (table-ref linked-names label #f) (new-named (unique-name (string-append "f_" (c-name label))) #f))))))
+          (or (table-ref linked-names label #f) (new-named (unique-name (string-append "f_" (procedure-c-name label))) #f))))))
 (define (named-check label)              ; the entry that checks the number of arguments
   (named-in check-names label
     (lambda (label)
@@ -1225,9 +1245,10 @@
   (for-each (lambda (n)
               (if (table-has? linked-names n) (error "the library defines this twice:" n))
               (if (not (runtime-procedure? n))
-                  (table-set! linked-names n (make-named (unique-name (string-append "f_" (c-name n))) #f #f #t 0 0))))
+                  (table-set! linked-names n (make-named (unique-name (string-append "f_" (procedure-c-name n))) #f #f #t 0 0))))
             library-procedures)
-  (procedure-name '%trap)                ; claim the names vm.h expects
+  (for-each named-procedure (map cadr (remove low? (cddr program))))      ; before segments and all else that gets what is left
+  (procedure-name '%trap)                ; vm.h expects them
   (procedure-name '%main)
   (for-each low-procedure-c '(%hash-bytes %find-symbol))
   ;; None if steps are explored, or the tests of segments are a clock: see docs/REPLAY.md.
