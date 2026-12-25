@@ -203,7 +203,7 @@
 (define (marked-call? x)
   (and (pair? x) (eq? (car x) 'begin) (pair? (cadr x)) (eq? (car (cadr x)) 'prim) (eq? (cadr (cadr x)) '%line)))
 ;; And (begin (prim %inside 'inlinee ['"file:line"]) e): e is the body of a procedure of the program that
-;; has been inlined here; and the line of the call, if calls are marked. See `inside' in optimize.scm, and lower-inside.
+;; has been inlined here; and the line of the call, if calls are marked. See `mark-of' in optimize.scm, and lower-inside.
 (define (inlined? x)
   (and (pair? x) (eq? (car x) 'begin) (pair? (cadr x)) (eq? (car (cadr x)) 'prim) (eq? (cadr (cadr x)) '%inside)))
 (define (marked? x) (or (marked-call? x) (inlined? x)))

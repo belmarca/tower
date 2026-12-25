@@ -56,7 +56,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('dropped-effects', 'operations are dropped with their effects', 'src/optimize.scm',
      '(op-droppable? (cadr x))', '#t'),
     ('assigned-procedure', 'a local procedure called once is inlined though it is assigned', 'src/optimize.scm',
-     '(= (var-sets v) 0) (eqv-fixnum?', '(eqv-fixnum?'),
+     '(= (var-sets v) 0) (> (var-refs v) 0)', '(> (var-refs v) 0)'),
     ('loop-parameters', 'every parameter of a recursive procedure is thought to stay the same', 'src/optimize.scm',
      '(every (lambda (args) (eq? p (cdr (assq p (map cons params args))))) calls)', '#t'),
     ('specialized-assigned', 'a parameter that is assigned is thought to stay the same', 'src/optimize.scm',
