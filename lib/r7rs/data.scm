@@ -178,7 +178,7 @@
 ;; The key of an element of an association list, a variable.
 (define-macro (%key e who) `(if (pair? ,e) (car ,e) (%wrong ,who "not a pair" ,e)))
 (define-macro (%find-key l same? who) `(let loop ((l ,l)) (and (pair? l) (let ((e (car l))) (if (,same? x (%key e ,who)) e (loop (cdr l)))))))
-(define (r7:assq x l) (%find-key l eq? 'assq))
+(define (r7:assq x l) (if (pair? l) (let ((e (car l))) (if (eq? x (%key e 'assq)) e (r7:assq x (cdr l)))) #f))
 (define (r7:assv x l) (if (%only-eq? x) (%find-key l eq? 'assv) (%find-key l r7:eqv? 'assv)))
 
 ;; member and assoc take an optional predicate.
