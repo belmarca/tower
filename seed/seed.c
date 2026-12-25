@@ -870,6 +870,8 @@ enum { INLINE, FOLDS, CHAINS, SPREAD, CONTROL };
     P(CLOSURE_PARTS, "%closure-parts", 1, INLINE)                             \
     P(MAKE_STRING, "make-string", 2, INLINE)                                  \
     P(STRING_COPY, "string-copy!", 5, INLINE)                                 \
+    P(SUBSTRING, "substring", 3, INLINE)                                      \
+    P(APPEND_TWO, "%string-append", 2, INLINE)                                \
     P(STRING_EQUAL, "string=?", 2, INLINE)                                    \
     P(STRING_HASH, "string-hash", 1, INLINE)                                  \
     P(FIND_BYTE, "%find-byte", 4, INLINE)                                     \
@@ -2074,6 +2076,26 @@ static word run(word f, word args)
         memmove(STRING_BYTES(sp[0]) + UNFIX(sp[1]), STRING_BYTES(sp[2]) + UNFIX(sp[3]), UNFIX(acc));
         acc = VOID;
         NEXT;
+    case OP_SUBSTRING:                        /* string, start, end */
+        CHECK(IS_STRING(sp[-2]) && IS_FIXNUM(sp[-1]) && IS_FIXNUM(acc) && 0 <= UNFIX(sp[-1]) && UNFIX(sp[-1]) <= UNFIX(acc)
+              && UNFIX(acc) <= (sword)STRING_LENGTH(sp[-2]), sp[-1], acc);
+        RESERVE(STRING_WORDS(UNFIX(acc) - UNFIX(sp[-1])));
+        b = new_string(UNFIX(acc) - UNFIX(sp[-1]));
+        memcpy(STRING_BYTES(b), STRING_BYTES(sp[-2]) + UNFIX(sp[-1]), UNFIX(acc) - UNFIX(sp[-1]));
+        sp -= 2;
+        acc = b;
+        NEXT;
+    case OP_APPEND_TWO: {
+        CHECK(IS_STRING(sp[-1]) && IS_STRING(acc), sp[-1], acc);
+        size_t first = STRING_LENGTH(sp[-1]), second = STRING_LENGTH(acc);
+        RESERVE(STRING_WORDS(first + second));
+        b = new_string(first + second);
+        memcpy(STRING_BYTES(b), STRING_BYTES(sp[-1]), first);
+        memcpy(STRING_BYTES(b) + first, STRING_BYTES(acc), second);
+        sp -= 1;
+        acc = b;
+        NEXT;
+    }
     case OP_FIND_BYTE: {                      /* string, byte, start, end */
         sp -= 3;
         CHECK(IS_STRING(sp[0]) && IS_FIXNUM(sp[1]) && IS_FIXNUM(sp[2]) && UNFIX(sp[2]) >= 0

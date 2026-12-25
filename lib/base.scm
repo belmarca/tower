@@ -380,15 +380,11 @@
             (cons (%utf8-ref s i size) (loop (+ i size))))
           '()))))
 
-(define (substring s start end)
-  (if (not (and (<= 0 start) (<= start end) (<= end (string-length s)))) (%trap 'substring s (list start end)))
-  (let ((r (make-string (- end start) 0)))
-    (string-copy! r 0 s start (- end start))
-    r))
-
 (define (string-copy s) (substring s 0 (string-length s)))
 
-(define (string-append . strings) (string-append* strings))
+(define string-append
+  (case-lambda ((a b) (%string-append a b))
+               (strings (string-append* strings))))
 
 (define (string-append* strings)
   (let ((r (make-string (fold-left (lambda (n s) (+ n (string-length s))) 0 strings) 0)))

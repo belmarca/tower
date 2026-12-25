@@ -45,7 +45,7 @@
              (do ((i start (+ i 1)) (j at (+ j 1))) ((= i end))
                (vector-set! dst j (integer->char (byte-ref chars i)))))))))
 
-(define (%subtext t start end)          ; the range has been checked
+(define (%subtext t start end)
   (let ((chars (text-chars t))) (make-text (if (string? chars) (substring chars start end) (subvector chars start end)))))
 
 ;; (%with-range who l n (lambda (start end) body ...)): the value of the body with the range given by the
@@ -120,8 +120,7 @@
   (case-lambda
     ((t) (%text->list t 0 (%text-length t)))
     ((t . range) (%with-range 'string->list range (%text-length t) (lambda (start end) (%text->list t start end))))))
-(define (r7:substring t start end)
-  (if (and (fixnum? start) (fixnum? end) (<= 0 start end (%text-length t))) (%subtext t start end) (%trap 'substring start end)))
+(define (r7:substring t start end) (%subtext t start end))       ; substring and subvector check the range
 (define r7:string-copy
   (case-lambda
     ((t) (%subtext t 0 (%text-length t)))
@@ -144,10 +143,7 @@
     ((a b)
      (let ((x (text-chars a)) (y (text-chars b)))
        (if (and (string? x) (string? y))
-           (let* ((m (string-length x)) (n (string-length y)) (s (make-string (+ m n) 0)))
-             (string-copy! s 0 x 0 m)
-             (string-copy! s m y 0 n)
-             (make-text s))
+           (make-text (%string-append x y))
            (%append-texts (list a b)))))
     (l (%append-texts l))))
 (define (%append-texts l)

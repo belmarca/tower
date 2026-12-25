@@ -96,6 +96,32 @@ SEGMENT(rt_make_string)
     RETURN(s);
 }
 
+/* (substring s start end) and (%string-append s t): programs do this so often that it is worth a procedure that
+** checks once and writes each byte once. */
+SEGMENT(rt_substring)
+{
+    if (!IS_STRING(a1) || !BOTH_FIXNUMS(a2, a3) || UNFIX(a2) < 0 || UNFIX(a2) > UNFIX(a3) || UNFIX(a3) > (sword)STRING_LENGTH(a1))
+        FAIL("substring", a2, a3);
+    size_t bytes = UNFIX(a3) - UNFIX(a2), n = BYTES_TO_WORDS(bytes);
+    word s;
+    ALLOCATE(s, rt_substring, 3, HEADER(KIND_STRING, bytes), n);
+    if (n) OBJECT_FIELD(s, n) = 0;
+    memcpy(STRING_BYTES(s), STRING_BYTES(a1) + UNFIX(a2), bytes);
+    RETURN(s);
+}
+
+SEGMENT(rt_string_append)
+{
+    if (!IS_STRING(a1) || !IS_STRING(a2)) FAIL("string-append", a1, a2);
+    size_t first = STRING_LENGTH(a1), second = STRING_LENGTH(a2), bytes = first + second, n = BYTES_TO_WORDS(bytes);
+    word s;
+    ALLOCATE(s, rt_string_append, 2, HEADER(KIND_STRING, bytes), n);
+    if (n) OBJECT_FIELD(s, n) = 0;
+    memcpy(STRING_BYTES(s), STRING_BYTES(a1), first);
+    memcpy(STRING_BYTES(s) + first, STRING_BYTES(a2), second);
+    RETURN(s);
+}
+
 
 /* (%make-digits n): a large integer of n digits, all 0, to be filled in */
 SEGMENT(rt_make_digits)
@@ -386,6 +412,8 @@ SEGMENT(rt_command_line)
 
 CHECKED(rt_make_vector, 2)
 CHECKED(rt_make_string, 2)
+CHECKED(rt_substring, 3)
+CHECKED(rt_string_append, 2)
 CHECKED(rt_make_record, 2)
 CHECKED(rt_make_digits, 1)
 CHECKED(rt_finish_digitsX, 3)
