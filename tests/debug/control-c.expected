@@ -20,5 +20,15 @@ Type ,help for help.
 1> ,go
 a line
 "a line"
+> (define done? #f)
+> (with-cleanup (lambda () (error "arrives")) (lambda () (let loop () (if (not done?) (loop)))))
+^Cerror: interrupted; ,go to go on
+  0 in loop (typed:9)
+  1 in lambda (typed:9)
+1> (show-threads)
+1> (set! done? #t)
+1> ,go
+error: arrives
+1> ,q
 > 
 status 0

@@ -197,7 +197,7 @@
   (with-handler expansion-failed (lambda () (saying-where thunk))))
 (define (expansion-failed c)
   (define (without l files) (filter (lambda (f) (not (%frame-from? f files))) l))
-  (let* ((frames (without (program-frames (call/cc error-frames) 1) '("src/"))) (theirs (without frames '("lib/"))))
+  (let* ((frames (without (program-frames (call/cc error-frames) 1) '("src/"))) (theirs (without frames '("lib/" "library/"))))
     (if (null? theirs)
         (begin
           (only-message c)
@@ -307,7 +307,7 @@
 ;; as a list ((name . value) ...).
 (define (evaluate x variables)
   (let ((x (if (null? variables) x (expanding (lambda () (expand-head x '()))))))
-    (if (or (null? variables) (and (pair? x) (memq (car x) '(begin define define-macro define-wrapper include use))))
+    (if (or (null? variables) (and (pair? x) (memq (car x) '(begin define define-macro define-wrapper include include-library use))))
         (evaluate-items (expanding (lambda () (expand-top x #f load-items))))
         (let* ((distinct (remove-shadowed variables)) (vars (map (lambda (v) (new-var (car v))) distinct))
                (body (expanding (lambda () (expand-ours x (map (lambda (v var) (cons (car v) var)) distinct vars))))))

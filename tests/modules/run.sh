@@ -46,6 +46,16 @@ END
 "$tower" -s known.scm -o known --explain >out 2>&1; ./known >>out
 sed 1d out | tr '\n' ' ' | grep -qF '(define (cube x) (* x (* x (* x 1)))) 125' || { fail "tower -s --explain"; cat out; }
 
+# The library's procedures are called directly, in all three languages: `library-procedures` in src/compile.scm
+echo "(print (list-tail '(1 2 3) 2))" >direct.scm
+echo "(exact-numbers) (print (gcd 12 18))" >direct-exact.scm
+echo "(import (scheme base) (scheme write)) (write (assoc 2 '((1 . 2) (2 . 3))))" >direct-r7rs.scm
+for t in direct:list_tail direct-exact:exact_gcd direct-r7rs:r7_assoc; do
+    "$tower" ${t%:*}.scm -o direct && ./direct >/dev/null && objdump -d direct |
+        awk -v f="<f_${t#*:}>" '/^[0-9a-f]+ </ { main = $2 ~ "^<f_main" } main && $NF == f { found = 1 } END { exit !found }' ||
+        fail "a direct call, ${t%:*}"
+done
+
 # ---- The REPL: redefinitions, changed files
 
 cd "$tmp/repl" && "$tower" <repl.in 2>&1 | sed -E 's/ in [0-9]* ms$//; /^  [0-9]* in .*\(src\//d; s/((src|lib)\/[a-z0-9\/]*\.scm):[0-9]+/\1:N/g' >"$tmp/out"

@@ -172,10 +172,17 @@ library, which takes 40 to 50 s, if its C has changed; for other C options, or e
 
 **Size.** All of the library is in each executable: `fib` has 1.4 MB, and 0.44 MB with `--whole`; `nbody` 1.5 and 0.49.
 
-**Speed.** In the core language next to nothing, and `--whole` is not needed for it. (Programs with exact numbers were up to 1.16 times as slow
-when last measured, before the latest changes; R7RS programs have not been compared yet.) Instructions of the programs in `bench/` on small problems, counted
-one by one, with the library compiled separately, divided by those of the whole program: 1.000 to 1.001, for all 16 (without the
-start of the library, some 2300 instructions).
+**Speed.** Next to nothing, and `--whole` is not needed for it. Instructions of the programs in `bench/` on small problems, counted
+one by one, with the library compiled separately, divided by those of the whole program, without the start:
+
+| core language, 16 programs | 1.000 to 1.001 |
+|---|---|
+| with `(exact-numbers)`, 16 programs | 1.0000 |
+| R7RS, 15 programs | 0.998 to 1.0004 |
+
+(The R7RS programs are translations of the others; sha256 is missing, as R7RS has no bitwise operations.) At first, one was at 1.054: word-count,
+which calls `assoc`. The procedures of `lib/r7rs/` were not among those that a module calls directly; now they are. The start of such an
+executable takes longer: 0.7 ms with exact numbers, 1.1 ms in R7RS (medians of 300 runs of fib, on a busy machine).
 Library procedures are inlined as in a whole program, or called at a known address. What remains is the garbage collector, as each
 collection also looks at the constants of the whole library: a program that does little else than allocate needs 0.4% more.
 CPU times at full size show no difference that stays: on a busy machine, nbody was at 1.36 and nqueens at 0.78 in one series, and at 1.05 and
