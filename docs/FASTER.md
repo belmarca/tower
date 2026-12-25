@@ -5,27 +5,81 @@ has a number in brackets; what is neither is called a guess. The machine was bus
 
 ## 1. Type checks: remove them ahead of time, at run time, or with a profile?
 
-**What is there to gain?** We took the C of programs from ecraven's collection and told gcc, with `__builtin_unreachable()`, that some things never
-happen. Then the tests for them disappear, with all that they keep gcc from doing. Instructions of the program's own code, relative to now:
+**In short.** If no test for types, indices or overflow could ever fail, and no slow path of arithmetic were in the way, the code of programs that work on lists and trees
+would execute 14 to 20% fewer instructions, and loops over vectors and numbers 12 to 68% fewer (measured, 15 programs). In time it is less: static basic block
+versioning removed more than half of the tests and gained about 10% [1]. Of the tests that ecraven's programs execute, 23% ask about a value that has one type in the whole run, though no simple
+analysis can prove it. **But for a single test for a pair or a fixnum, the guard of a JIT compiler is the same test.** A guess only wins if one guard takes the place of several tests, or if it
+allows something else, such as inlining. So: ahead of time, first inside procedures and above all in loops, then two versions where paths meet, then types across calls inside a module; no JIT compiler
+now. Its best case is the calls of unknown procedures, and few programs live from these.
 
-| | no test ever fails | and no slow arithmetic that this run did not need | and no branch that this run did not take | gcc's own profile feedback | own code, of all instructions |
-|---|--:|--:|--:|--:|--:|
-| nqueens | 0.94 | 0.81 | 0.56 | 0.95 | 100% |
-| earley | 0.90 | 0.86 | 0.84 | 1.00 | 75% |
-| maze | 0.90 | 0.80 | 0.71 | 1.00 | 91% |
-| nucleic | 0.81 | 0.80 | 0.67 | 1.04 | 66% |
-| conform | 0.80 | 0.80 | 0.77 | 1.01 | 98% |
-| browse | 0.85 | 0.85 | 0.82 | 0.99 | 57% |
-| quicksort | 0.83 | 0.73 | 0.70 | 0.99 | 96% |
+**What is there to gain?** We took the C of programs from ecraven's collection (`--whole`, small inputs) and told gcc, with `__builtin_unreachable()`, that some things never
+happen. Then the tests for them disappear, with all that they keep gcc from doing. Instructions of the program's own code, relative to now; own code is its share of all:
 
-- The first two columns are the most that *any* removal of tests and slow paths can give: 6 to 27% of the instructions of a program's own code. The third is
-  a bound for profiles and JIT compilers that inline nothing new: it needs a perfect prediction and guards that cost nothing, and it also drops branches
-  of the program itself that were not taken.
+| loops | no test fails | and no slow arithmetic | own | | others | no test fails | and no slow arithmetic | own |
+|---|--:|--:|--:|---|---|--:|--:|--:|
+| puzzle | 0.39 | 0.32 | 99% | | conform | 0.80 | 0.80 | 98% |
+| array1 | 0.46 | 0.34 | 60% | | nucleic | 0.81 | 0.80 | 66% |
+| sum | 1.00 | 0.50 | 100% | | maze | 0.90 | 0.80 | 91% |
+| simplex | 0.72 | 0.59 | 69% | | nqueens | 0.94 | 0.81 | 100% |
+| fft | 0.76 | 0.60 | 99% | | dynamic | 0.86 | 0.84 | 17% |
+| quicksort | 0.83 | 0.73 | 96% | | browse | 0.85 | 0.85 | 57% |
+| matrix | 0.85 | 0.81 | 94% | | earley | 0.90 | 0.86 | 75% |
+| ray | 0.90 | 0.88 | 63% | | | | | |
+
+- This is the most that *any* removal of tests can give. "No slow arithmetic" drops only the calls that this run never made.
+- We checked that gcc does not drop work instead of tests: with a counter in each turn of each loop that it cannot remove, puzzle, array1 and matrix make the same number
+  of turns in both variants (puzzle: 824546 turns, 45.9 and 18.9 instructions each), and vectorizing and unrolling play no part.
+- A bound for profiles, and for JIT compilers that inline nothing new: also drop every branch that this run did not take. nqueens 0.56, puzzle 0.25,
+  nucleic 0.67, quicksort 0.70, maze 0.71, conform 0.77, browse 0.82, dynamic 0.83, earley 0.84. It needs a perfect prediction and guards that cost nothing, and it drops branches of
+  the program itself, so it is too good. gcc's own profile feedback on our C: 0.95 to 1.05.
 - **Time will gain less than instructions**, as processors predict these tests well. That is the experience of all who measured both (table below). Our own
   times of these variants are missing: it is the first thing to do on a quiet machine.
-- Branch `facts` counted the tests executed by bench/ (core language): 35% repeat what is known in the same procedure (13% surely; the rest are the same value under
-  another name), 25% are about overflow and indices, 16% follow from types across the whole program, 5% only from the types of the input, 4% are between these two, 0.4%
-  see several types, 16% are for space and interrupts. **So only 5 to 9% need the run itself.** ecraven's programs are being counted.
+
+### Who could remove which test?
+
+Branch `facts` counted all tests executed (tools/count-checks, a89906c; in our C, before gcc removes any) and classified them by a flow analysis of the whole program (0-CFA, base e30d934; long programs were cut off after 12 s). Mean share of the
+tests of a program, in %:
+
+| | bench/ (16, core language) | ecraven (53) | who can remove it |
+|---|--:|--:|---|
+| repeats what is known in the same activation | 35 (13 surely) | 23 (14 surely) | analysis inside a procedure; everybody needs it first |
+| polls and tests for space | 16 | 28 | nobody: how many are needed is a matter of design (section 6) |
+| overflow, index | 25 | 10 | ranges, inside a procedure. Types do not help |
+| types follow from the whole program | 15 | 12 | flow of types between procedures; a JIT too, with guards |
+| several types in the run | 0.4 | 4 | nobody |
+| only the types of the input decide | 5 | 0.1 | a guess |
+| **one type in the run, not provable** (`u`) | 4 | **23** | *here the two ways differ* |
+
+An earlier version of this page would have changed its mind if more than 20% of the tests depended on the input only. In its sense, `u` meets that, so the condition is argued anew here: what counts is
+not whether a guess would be right, but whether it saves anything. So we asked where the values in `u` come from, following parameters back through all known calls (54 programs, mean, % of all tests):
+
+| the value | % | ahead of time | with a guess |
+|---|--:|---|---|
+| was just read from a pair, vector, record or global | 5.9 | nothing: this is its first test | a guard: the same test |
+| is a parameter, and some caller may have read it from memory | 8.5 | if the caller has tested it, a version of the procedure that knows (some callers know the type: 3.4) | the same version, chosen by a guard; if nobody has tested it, a guard: the same test |
+| is a parameter that callers computed, or got as the result of a call | 4.5 | after its first test, all that is computed from it is known: versions by type | the same |
+| is the result of a call or of arithmetic, in this procedure | 3.1 | arithmetic: known on the usual path. Results: a version of what follows the call | a guard after the call: the same test |
+| came through a call of an unknown procedure | 0.8 | nothing | a guard: the same test |
+
+**The case for ahead of time.** At least 5.9%, at most 14.4% of all tests are the first look at a value out of memory. There a guess costs what it saves: the test is two or three
+instructions, and so is the guard. Of the other 8 to 17% most are known to somebody at compile time: to the caller, or on the usual path. Two versions with a static choice remove these without any guard. This is what
+[4] did at run time (from 60% to 94% of the tests), and most of it does not need the run: it needs versions at procedure entries, which `facts` excludes and step 3 below only has for types that *all* calls agree on.
+
+**The case for run time.** One guard can replace many tests when it is about a *container*: "all elements of this vector are flonums" is one test before a loop, instead of one for each element (V8's element
+kinds; "typed shapes" gave [4] 18 points of its 94). And it finds the few versions that matter, while a compiler must bound them blindly. Lastly it opens what types cannot: **inlining an unknown call**, some 60
+instructions here (section 5). *Against* the first: containers of one type can also be marked ahead of time, as a representation, at the price of a test in each `vector-set!`.
+
+**Unknown calls are the best argument for run time**, and the numbers cut both ways. They are more than 4% of the tests in 9 of 54 programs. We counted how many go to the same procedure as the last call from the
+same place, which is what a guess would hit, and to how many targets the flow analysis narrows them:
+
+| | conform | quicksort | matrix | deriv | lattice | scheme | cpstak |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| same target as last time (own code) | 100% | 100% | 98% | 100% | 48% | 59% | 6% |
+| exactly one target by analysis | 97% | 6% | 75% | 18% | 1% | 0% | 0% |
+
+In conform and quicksort such calls are 81 and 48% of the instructions of the own code, if each costs 60: more than all tests together. In conform the analysis finds the target. In quicksort it does not, as the benchmark hides its
+`less?` from compilers on purpose; real programs are not so mean, but they load modules, and then it is the same. In lattice, scheme and cpstak a guess fails too. So a profile that names
+targets would win something real in quicksort, deriv and part of matrix: three programs of 54.
 
 ### The three ways
 
@@ -34,7 +88,7 @@ happen. Then the tests for them disappear, with all that they keep gcc from doin
 | knows, and the others do not | what holds in *all* runs. So no guard is left, tests can move out of loops, and representations can change (raw doubles, no closure). Has time to think | types of this input; which procedure a variable holds; present values of globals; code of other modules and of `eval` | the same as a JIT, but about yesterday; and has time to think |
 | cannot know | types of input; targets of most unknown calls; how often | anything for certain: a guard or a way back stays | this input: guards *and* the general version stay |
 | checks removed, reported | static BBV with 2 versions: 54% and 62% (Bigloo, Gambit) [1]; type recovery in Chez: 60% [2] | lazy BBV, JavaScript: 71% [3]; across calls: 94% [4] | found none for a Scheme |
-| time gained, reported | **about 10%** [1], with 2 versions as with 20 | 21% [3], and 14.5% more across calls [4], over a simple JIT without types whose tests cost more. Hopc, changing inline caches in the running machine code: fewer reads, **0% time** [5] | gcc's own feedback on our C, measured above: -5% to +4% instructions |
+| time gained, reported | **about 10%** [1], with 2 versions as with 20 | 21% [3], and 14.5% more across calls [4], over a simple JIT without types whose tests cost more. Hopc, changing inline caches in the running machine code: fewer reads, **0% time** [5] | gcc's own feedback on our C, measured above: -5% to +5% instructions |
 | code | with 2 versions about the same, in Bigloo smaller; with 20 up to 10 times [1] | only what runs: +0.2% [3], +2.2% [4] | larger where it is hot (measured: not) |
 | compile time | up to 1.5 times with 2 versions, 22 times with 20 [1] | at run time: 1% more than that JIT took before [4]; Pycket spent less than 10%, in some programs more than 50% of the run compiling [6] | two builds and a run |
 | compiler, lines | Bigloo: 8327, 746 of them for debugging [7]; Chez's type recovery: 2534, and 1547 for the lattice [8]; ours now: 540 in improve.scm for everything | Gambit's own code generator for x86-64: 8400 [9]; and profiles, guards and ways back on top | collecting and reading profiles, some 200, and guards: a guess |
@@ -61,15 +115,15 @@ Two more observations:
 1. What `facts` does: facts inside a procedure, with ranges, that a slow call does not destroy. This is needed whatever comes later.
 2. *Two versions* of a join or loop where the facts that arrive differ and the code after it tests them: `worth-splitting?` in improve.scm, for all types and not
    only flonums, under the same budget. This is static BBV with a limit of 2 for the part of it that we lack, some 100 lines (a guess), not 8000.
-3. *Types of parameters and results* of procedures that are never used as values: all their calls are known in a module. The join over all calls,
-   as branch `field-types` does it for a whole program.
+3. *Types of parameters and results* of procedures that are never used as values: all their calls are known in a module. First the join over all calls,
+   as branch `field-types` does it for a whole program (12% of the tests); then a second entry for the callers that know more (up to 8% more).
 
 No profile format of our own, and no JIT. I would change my mind if
 
-- in ecraven's programs more than 20% of the tests depend on the input only (bench/: 5 to 9%), *and* on a quiet machine the third column above gives more
-  than 10% *time* over the second, after steps 1 to 3;
-- or inlining a procedure that is known only at run time gives more than 20% in several programs, tried by hand in the C. conform makes an unknown
-  call every 72 instructions and quicksort every 119, the other five less than one in 3000. Even then I would first try the third way: a profile that names the targets, and one guarded copy;
+- after steps 1 to 3, tests of values out of containers are still more than 20% of the instructions of several programs, and a version of these written by hand, with one guard for the whole container, is 10%
+  faster in *time*, on a quiet machine;
+- or inlining a procedure that is known only at run time gives more than 20% *time* in several real programs, tried by hand in the C, quicksort first. Even then I would first try the third way: a
+  profile that names the targets, kept with the source, and one guarded copy;
 - or programs that `eval` much, or live in the REPL, become important. There, gcc's fraction of a second is what hurts, and not the checks.
 
 ## 2. Stalin
@@ -85,7 +139,7 @@ options.) "Hello world" took somebody 5 s to compile [12].
 | Representation by type set: no tag where there is one type | raw doubles in records and vectors | the debugger and the collector rely on tagged words | exists: branches `raw-fields` (declared) and `field-types` (inferred): nbody 39% less time, 14 of 16 programs the same |
 | Closures that disappear | "in half of the benchmarks" all of them, with all indirections [11] | yes | **we have it.** lower.scm makes each local procedure a jump, a lifted procedure, or a closure as the last choice. Measured in nine programs: their own code makes at most one closure in 5900 instructions |
 | Variables that become global when only one instance can exist | nothing to pass and save | no: two threads can run the same procedure | one pointer to a block of the variables that never change, instead of each as a parameter: earley saves 10 words in each frame (the others 2 to 5); its main procedure hands 6 of its 9 parameters on unchanged. Only worthwhile if more programs look like this |
-| Allocation on the stack or in regions, by lifetime | no collector | stacks are captured in constant time, so nothing may point into them | nothing. The collector takes 1% of cat, equal, parsing and ray; where it takes much (earley, 57% of the time) the objects do live long |
+| Allocation on the stack or in regions, by lifetime | no collector | stacks are captured in constant time, so nothing may point into them | nothing. The collector takes 1% of cat, equal, parsing and ray; where it takes much (earley, 54% of the time) the objects do live long |
 | Direct style, except where `call/cc` needs more | cheap calls | our stack makes `call/cc` cheap for everybody | direct functions: built |
 
 So of Stalin we lack the flow of *types* between procedures, and little else.
@@ -125,11 +179,94 @@ program whose speed depends on its history. **Recommendation: none.** If the REP
 
 ## 5. Where the time goes in ecraven's programs
 
-To come.
+Usual builds (separate, -O2), 2% of the iterations but at least one, one core. Instructions counted as in tools/count-blocks: of the program's own code, of our library, and of the runtime in C,
+which is nearly all collector (libc is not seen). Collector: its share of the *time*, by its own clock; it is larger than its instructions, as it waits for memory. 48 programs:
+
+| | programs |
+|---|---|
+| **own code** 90% or more | ack, diviter, divrec, fft, fib, fibfp, lattice, mbrot, nqueens, primes, puzzle, sum, sumfp, triangl |
+| 60 to 90% | quicksort 90, maze 89, sboyer 88, bv2string 83, conform 83, matrix 81, scheme 80, mazefun 76, parsing 73, simplex 67, array1 66, nucleic 65, deriv 62, ray 61 |
+| **library** 25% or more | equal 98, sum1 97, read1 96, pi 93, cat 86, chudnovsky 84, wc 78, slatex 78, dynamic 69, browse 59, peval 48, destruc 42, ray 36, fibc 34, deriv 32, nucleic 31, simplex 29 |
+| **collector** 15% of the time or more | mperm nearly all, paraffins 85, gcbench 76, nboyer 61, earley 54 (input 13), graphs 47, array1 31, dynamic 22, sboyer 16 |
+| start | 80000 instructions, less than 1 ms: nothing to gain |
+
+Mean over programs: own code 61%, library 26%, runtime 13%. So **the library is worth as much work as the compiler**, and for the programs where we are behind it is worth more. `seed` compared times (preliminary,
+busy machine, main 34b962e): ours is the best in the geometric mean, 1.37 times the fastest system of each program, Chez 1.48, Gambit 1.61, Bigloo 1.74. Where we need more than 1.5 times the fastest:
+
+| | why | counted |
+|---|---|---|
+| wc 4.5, cat 4.5 | library: ports | 392 and 638 instructions for *one character*. `(read-char p)` makes two lists of rest arguments, looks at the kind of port, and peeks at the byte twice; `write-char` is no better |
+| sum1 3.0, read1 2.7 | library: `read`, numbers from text | 97 and 96% in the library |
+| equal 2.5 | library: `equal?` | 98% in the library, nearly all in the one procedure that counts its steps to survive circular data |
+| browse 2.4 | library: `symbol->string` | 59% in the library; some 40% of all to copy the names of symbols, byte by byte, into new strings (sampled by `seed`) |
+| ctak 2.6, fibc 2.5 | `call/cc` | not studied; ctak collects every 2 ms, but that is only 4% of its time |
+| conform 1.9 | unknown calls | 2.5 M of them in 180 M instructions |
+| parsing 2.1 | not studied | 73% own code, 25% library, hardly any unknown calls |
+| dynamic 1.8, simplex 1.6 | library, arithmetic | 69 and 29% in the library |
+| graphs 1.7, gcbench 1.6 | collector | 47 and 76% of the time |
+
+What is executed for one character of cat (one `read-char`, one `write-char`): 17 calls, 11 frames with 18 saved words, 21 tests for space or interrupts, and 4 pairs, which are the lists of
+rest arguments. No bignums, hardly any collector. So it is layers, not checks. For equal: 413 M calls and 213 M frames, 33 instructions for each call. `%equal-steps` is a recursion on trees that carries a
+fixnum, but it does not become a direct function ([DIRECT.md](DIRECT.md)); why has not been studied. (How much the tests cost inside the library we cannot say: with the method of section 1 it does not
+even start, as it relies on some of its own errors.)
+
+**The four recursions** tak, takl, ntakl and ack (1.2 to 1.3) are one direct function each, and not explained by instructions: a call of tak takes 34 of ours and 73 of Gambit's, but not less time. So neither
+checks nor calls are to blame, but something that only the processor's counters show. They are closed to us here (`kernel.perf_event_paranoid` is 3).
+
+### The call of an unknown procedure
+
+A loop that calls a closure `f` and adds its results, compared with the same loop without the call; instructions followed one by one in the running program (ptrace), all systems safe:
+
+| | loop with the call | without | the call |
+|---|--:|--:|--:|
+| Tower | 74 | 14 | **60** |
+| Gambit | 76 | 29 | **47** |
+| Chez (optimize-level 2) | 43 | 20 | **23** |
+
+Chez has put two constants into the code (the result of `f`, the number of turns), which saves it a load and a saved word; otherwise the three do the same. Where our 37 more go, read from the instructions: two tests for space and one for interrupts in each turn, with the
+address of `vm` for each (some 14; Chez has one test, in the loop); clearing registers that nobody reads (6; A below saves only 2 of them here, as gcc then needs moves); taking the tag off code addresses (2, and 2 for the kind of the object); the number of arguments, and the fourth variable of the loop,
+through memory (4); one more word to save, and moves between registers (the rest).
+
+**Yes, it can be cheaper for everybody.** Three changes that know nothing of any program:
+
+| instructions, own code | A: unused registers keep what they hold | A and B: a loop is tested once when entered, not twice | A, B and C: a return tests for space only on the rare path, if only that needs it |
+|---|--:|--:|--:|
+| the loop above | 0.97 | 0.95 | 0.88 |
+| conform | 0.95 | 0.94 | 0.94 |
+| quicksort | 0.97 | 0.97 | 0.96 |
+| matrix | 0.97 | 0.96 | 0.96 |
+| maze | 0.96 | 0.95 | 0.93 |
+| nqueens | 0.97 | 0.97 | 0.95 |
+| earley, browse | 0.97 | 0.97 | 0.96 |
+| nucleic | 0.99 | 0.99 | 0.99 |
+
+A is one line, but its instructions are the cheapest there are, so the time may not follow. What Chez does beyond this (the count of arguments in a register, one test for each cycle and not for each segment) changes the convention of calls
+and the rule for space tests in RUNTIME.md: larger, and only after A to C.
 
 ## 6. The list
 
-To come.
+By (gain over many programs) / (lines). Lines of things not built are guesses. "Failed if" is meant for time on a quiet machine, over all of ecraven's programs and bench/.
+
+| | what | evidence | lines | failed if |
+|---|---|---|--:|---|
+| 1 | Cheaper calls and returns: A, B, C above | measured: 3 to 7% of the instructions in seven programs, 1% in nucleic | 40 | mean below 1% |
+| 2 | Characters: `read-char`, `peek-char`, `write-char` and the like with a short path (port known, byte in the buffer, below 128) | 392 and 638 instructions for a character; Chez needs a fourth of our time | 60 | more than 100 instructions for a character |
+| 3 | Rest parameters that build no list for the usual numbers of arguments (branch `variadic`) | two lists for each `read-char`; `(min a b)` some 50 instructions | there | nothing outside ports and `min` |
+| 4 | `symbol->string` returns one string for each symbol, made once (R7RS forbids to change it) | browse: some 40%. A guess for others | 20 | only browse gains |
+| 5 | **Facts in loops**, with ranges (branch `facts`) | bound: 12 to 68% of the instructions in loops, 14 to 20% elsewhere; 23% of all tests repeat something | there | loops over vectors gain below 10% |
+| 6 | Generations (branch `generations`), decided anew with programs that allocate much | 9 of 48 programs spend 16 to 100% of their time in the collector; before, such programs took 5 to 30% less. *Against:* in paraffins, mperm and earley much of it lives long, and there it may give little; writes cost up to 15% more | 160, there | graphs, gcbench and nboyer gain below 10% |
+| 7 | `equal?`: find out why it is no direct function; then `read` and numbers from text | equal 2.5 times Gambit, sum1 and read1 3 times Bigloo; 96 to 98% in the library | 100 | still 1.5 times the fastest |
+| 8 | Types of parameters and results in a module (step 3; `field-types`) | 12% of the tests; nbody 39% of the time, 14 programs of 16 nothing | 200, there | as before: only two programs gain |
+| 9 | Two versions at joins and loops for all types (step 2) | up to 8% of the tests, from the table in section 1 | 100 | below 3% of the instructions |
+| 10 | Unknown calls with one possible target, found by the flow in a module: a direct call, then inlining | 60 instructions each; one target for 97% of the calls in conform and 75% in matrix, but only 9 of 54 programs call much, and in four of these the analysis finds many targets. conform needs less: a small procedure that returns a closure, inlined where a global is defined, makes that global known | 150, on top of 8 | only conform gains |
+| 11 | Try inlining, and measure what is left (cp0) | none here | 60 | code grows more than programs gain |
+
+**First to find out, before anybody builds:** why tak and its like take more time with half the instructions; what `call/cc` costs in ctak; and all variants of section 1 in time.
+
+**Not worth it, by what we know:** gcc's profile feedback (-5 to +5% instructions, not timed), sharing closures (3.6% in Chez, we make hardly any), faster start, a JIT compiler now.
+
+**For the owner to decide:** ahead of time, at run time, or with a profile (section 1); generations, if they make programs that write much slower; and if we may read the processor's counters
+(`sudo sysctl kernel.perf_event_paranoid=1`), without which the four recursions stay a riddle.
 
 ## Sources
 
