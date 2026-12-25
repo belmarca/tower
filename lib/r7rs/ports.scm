@@ -207,14 +207,25 @@
     (if (not (and out (%put-quickly! out b #f)))
         (write-byte (check-arg fixnum? b 'write-u8) (%output p #f 'write-u8)))))
 
-(define (r7:write-string t . l)
-  (let ((port (%output (if (pair? l) (car l) (%current-output)) #t 'write-string)))
-    (%with-range 'write-string (if (pair? l) (cdr l) '()) (%text-length t)
-      (lambda (start end)
-        (let ((chars (text-chars t)))
-          (if (and (string? chars) (%ascii-bytes? chars start end))
-              (begin (%claim-port port) (%put-substring chars start end port) (%done port))
-              (write-string (%text-range->utf8 t start end) port)))))))
+(define r7:write-string
+  (case-lambda
+    ((t) (r7:write-string t (%current-output)))
+    ((t p) (%write-part t 0 (%text-length t) (%output p #t 'write-string)))
+    ((t p . range)
+     (let ((port (%output p #t 'write-string)))
+       (%with-range 'write-string range (%text-length t) (lambda (start end) (%write-part t start end port)))))))
+(define (%write-part t start end port)
+  (let* ((chars (text-chars t)) (ascii? (and (string? chars) (%ascii-bytes? chars start end)))
+         (bytes (if ascii? chars (%text-range->utf8 t start end)))) ; before we claim the port, as this can fail
+    (%claim-port port)
+    (if ascii? (%put-range bytes start end port) (%put-range bytes 0 (string-length bytes) port))
+    (%done port)))
+
+;; %put-substring and %put-byte, quickly if there is room. c is an ASCII character.
+(define (%put-range s start end port)
+  (if (not (%add-bytes! port s start end)) (%put-substring s start end port)))
+(define (%put-ascii c port)
+  (if (not (%add! port c #t)) (%put-byte (char->integer c) port)))
 
 (define (r7:write-bytevector b . l)
   (let ((port (%output (if (pair? l) (car l) (%current-output)) #f 'write-bytevector)))

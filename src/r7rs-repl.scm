@@ -51,7 +51,7 @@
     (for-each (lambda (v)
                 (when (not (void? v))
                   ;; Labels for cycles; but not all of what is large
-                  (%write-datum (if (or (> (%steps-left v 1000) 0) (%find-labels v #f)) v (%shortened v 20 200)) stdout #t)
+                  (%write-datum (if (or (> (%steps-left v 1000) 0) (%find-cycles v)) v (%shortened v 20 200)) stdout #t)
                   (newline)))
               (%values->list v))))
 

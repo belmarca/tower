@@ -1,5 +1,5 @@
 (import (scheme base) (scheme char) (scheme cxr) (scheme write) (scheme inexact) (scheme lazy) (scheme case-lambda)
-        (scheme process-context))
+        (scheme process-context) (scheme read))
 
 ;; What the generated R7RS programs need, see r7rs.py. They also run in other
 ;; Schemes. Where these may differ, the outcome must not show it: how flonums are
@@ -54,6 +54,16 @@
            (string-append (substring s 0 sign) (string-copy s (+ sign 1))))
           (else s))))
 (define (reads-back? x) (eqv? x (string->number (number->string x))))
+
+;; `write' into a string. We put bars around a symbol that is not all ASCII, as R7RS 6.13.3 says; Gambit does not.
+;; fuzz.py removes them from what is shown, but a program may ask for the length of the string. So such a symbol
+;; is read again, which must give the same, and goes into the string without bars.
+(define (write-alike x port)
+  (define (ascii? s) (let loop ((l (string->list s))) (or (null? l) (and (< (char->integer (car l)) 128) (loop (cdr l))))))
+  (if (or (not (symbol? x)) (ascii? (symbol->string x))) (write x port)
+      (let ((p (open-output-string)))
+        (write x p)
+        (if (eq? (read (open-input-string (get-output-string p))) x) (display x port) (display "ANOTHER SYMBOL" port)))))
 
 ;; The value of a macro use, which must be that of its expansion by hand.
 (define (same number by-macro by-hand)
