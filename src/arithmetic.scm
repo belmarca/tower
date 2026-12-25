@@ -12,7 +12,7 @@
     (bitwise-xor %exact-xor #f bitwise-xor #f)))
 
 ;; Only called when something is no fixnum.
-(define (rare-operation? name) (or (eq? name 'exact:inexact) (any (lambda (entry) (eq? (cadr entry) name)) exact-operations)))
+(define (rare-operation? name) (or (memq name '(r7:inexact r7:sqrt)) (any (lambda (entry) (eq? (cadr entry) name)) exact-operations)))
 
 (define (operation op args inline? new-name)
   (define (prim . l) (cons 'prim l))

@@ -26,7 +26,10 @@
 (define stdin (%make-input "stdin" 0 (make-string 4096 0) 0))
 
 (define (close-input-port port)
-  (when (input-port-fd port) (%close (input-port-fd port))))
+  (let ((fd (input-port-fd port)))
+    (when fd
+      (set-input-port-fd! port -1)      ; the next file that is opened can have this number
+      (%close fd))))
 
 ;; Call f with a port that reads the file, and close it when f returns.
 (define (call-with-input-file path f)

@@ -15,11 +15,11 @@
     string-fold string-fold-right (rename map-strings string-map) string-for-each string-count string-filter string-remove
     string-replicate string-segment string-split
     read-string write-string string-set! string-fill! string-copy!)
-  (import (scheme base) (scheme char) (only (tower core) %with-range))
+  (import (scheme base) (scheme char) (srfi ranges))
   (begin
 
     ;; The part of s that `range', the rest of the arguments, tells: (f start end)
-    (define (with-part who range s f) (%with-range who range (string-length s) f))
+    (define (with-part who range s f) (with-range who range (string-length s) f))
     ;; The parts of two strings: (f start1 end1 start2 end2)
     (define (with-parts who range a b f)
       (with-part who range a

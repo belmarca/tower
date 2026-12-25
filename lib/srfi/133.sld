@@ -10,7 +10,7 @@
     vector-index vector-index-right vector-skip vector-skip-right vector-binary-search vector-any vector-every vector-partition
     vector-set! vector-swap! vector-fill! vector-reverse! vector-copy! vector-reverse-copy! vector-unfold! vector-unfold-right!
     vector->list reverse-vector->list list->vector reverse-list->vector vector->string string->vector)
-  (import (scheme base) (only (tower core) %with-range))
+  (import (scheme base) (srfi ranges))
   (begin
 
     ;; ---- Several vectors: the length of the shortest, or of all; their elements in place i
@@ -44,14 +44,14 @@
                  (call-with-values (lambda () (apply f i seeds))
                    (lambda (x . seeds) (vector-set! v i x) (loop (+ i step) seeds))))))))
     (define (vector-unfold! f v start end . seeds)
-      (%with-range 'vector-unfold! (list start end) (vector-length v)
+      (with-range 'vector-unfold! (list start end) (vector-length v)
         (lambda (start end) (unfold! f v start end 1 seeds))))
     (define (vector-unfold-right! f v start end . seeds)
-      (%with-range 'vector-unfold-right! (list start end) (vector-length v)
+      (with-range 'vector-unfold-right! (list start end) (vector-length v)
         (lambda (start end) (unfold! f v (- end 1) (- start 1) -1 seeds))))
 
     (define (vector-reverse-copy v . range)
-      (%with-range 'vector-reverse-copy range (vector-length v)
+      (with-range 'vector-reverse-copy range (vector-length v)
         (lambda (start end) (let ((to (make-vector (- end start)))) (vector-reverse-copy! to 0 v start end) to))))
     (define (vector-concatenate vs) (apply vector-append vs))
     (define (vector-append-subvectors . l)
@@ -152,13 +152,13 @@
     (define (vector-swap! v i j)
       (let ((x (vector-ref v i))) (vector-set! v i (vector-ref v j)) (vector-set! v j x)))
     (define (vector-reverse! v . range)
-      (%with-range 'vector-reverse! range (vector-length v)
+      (with-range 'vector-reverse! range (vector-length v)
         (lambda (start end)
           (let loop ((i start) (j (- end 1))) (when (< i j) (vector-swap! v i j) (loop (+ i 1) (- j 1)))))))
     (define (vector-reverse-copy! to at from . range)
-      (%with-range 'vector-reverse-copy! range (vector-length from)
+      (with-range 'vector-reverse-copy! range (vector-length from)
         (lambda (start end)
-          (%with-range 'vector-reverse-copy! (list at (+ at (- end start))) (vector-length to)
+          (with-range 'vector-reverse-copy! (list at (+ at (- end start))) (vector-length to)
             (lambda (at to-end)
               (if (and (eq? to from) (< at end) (< start to-end))
                   (vector-reverse-copy! to at (vector-copy from start end))
@@ -168,7 +168,7 @@
     ;; ---- Lists
 
     (define (reverse-vector->list v . range)
-      (%with-range 'reverse-vector->list range (vector-length v)
+      (with-range 'reverse-vector->list range (vector-length v)
         (lambda (start end) (let loop ((i start) (l '())) (if (= i end) l (loop (+ i 1) (cons (vector-ref v i) l)))))))
     (define (reverse-list->vector l)
       (let* ((n (length l)) (v (make-vector n)))

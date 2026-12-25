@@ -10,7 +10,7 @@
     list-merge list-merge! vector-merge vector-merge!
     list-delete-neighbor-dups list-delete-neighbor-dups! vector-delete-neighbor-dups vector-delete-neighbor-dups!
     vector-find-median vector-find-median! vector-select! vector-separate!)
-  (import (scheme base) (only (tower core) %with-range))
+  (import (scheme base) (srfi ranges))
   (begin
 
     (define (list-sorted? less? l)
@@ -18,7 +18,7 @@
           (let loop ((x (car l)) (l (cdr l)))
             (or (null? l) (and (not (less? (car l) x)) (loop (car l) (cdr l)))))))
     (define (vector-sorted? less? v . range)
-      (%with-range 'vector-sorted? range (vector-length v)
+      (with-range 'vector-sorted? range (vector-length v)
         (lambda (start end)
           (let loop ((i (+ start 1)))
             (or (>= i end) (and (not (less? (vector-ref v i) (vector-ref v (- i 1)))) (loop (+ i 1))))))))
@@ -66,7 +66,7 @@
                           (loop (+ at 1) i (vector-ref a i) j y))))))))
 
     (define (vector-stable-sort! less? v . range)
-      (%with-range 'vector-sort! range (vector-length v)
+      (with-range 'vector-sort! range (vector-length v)
         (lambda (start end)
           (if (= start 0)
               (sort! less? v (vector-copy v 0 end) 0 end)
@@ -113,9 +113,9 @@
             (else (join! a (cdr a) b) a)))
 
     (define (with-two-ranges who range a b f)
-      (%with-range who range (vector-length a)
+      (with-range who range (vector-length a)
         (lambda (start1 end1)
-          (%with-range who (if (and (pair? range) (pair? (cdr range))) (cddr range) '()) (vector-length b)
+          (with-range who (if (and (pair? range) (pair? (cdr range))) (cddr range) '()) (vector-length b)
             (lambda (start2 end2) (f start1 end1 start2 end2))))))
     (define (vector-merge less? a b . ranges)
       (with-two-ranges 'vector-merge ranges a b
@@ -148,7 +148,7 @@
       (let* ((new (apply vector-copy v range)) (end (vector-delete-neighbor-dups! same? new)))
         (if (= end (vector-length new)) new (vector-copy new 0 end))))
     (define (vector-delete-neighbor-dups! same? v . range)
-      (%with-range 'vector-delete-neighbor-dups! range (vector-length v)
+      (with-range 'vector-delete-neighbor-dups! range (vector-length v)
         (lambda (start end)
           (if (= start end)
               end
@@ -179,15 +179,15 @@
                           ((>= k high) (select high end random)))))))))
 
     (define (vector-select! less? v k . range)
-      (%with-range 'vector-select! range (vector-length v)
+      (with-range 'vector-select! range (vector-length v)
         (lambda (start end)
-          (%with-range 'vector-select! (list k) (- end start 1) (lambda (k last) #f))
+          (with-range 'vector-select! (list k) (- end start 1) (lambda (k last) #f))
           (select! less? v (+ start k) start end)
           (vector-ref v (+ start k)))))
     (define (vector-separate! less? v k . range)
-      (%with-range 'vector-separate! range (vector-length v)
+      (with-range 'vector-separate! range (vector-length v)
         (lambda (start end)
-          (%with-range 'vector-separate! (list k) (- end start) (lambda (k last) #f))
+          (with-range 'vector-separate! (list k) (- end start) (lambda (k last) #f))
           (if (< 0 k (- end start)) (select! less? v (+ start k) start end)))))
 
     (define (average a b) (/ (+ a b) 2))

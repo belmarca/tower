@@ -12,8 +12,8 @@
 
 (define-record placeholder value)       ; for #n# inside of the datum that #n= labels
 
-(define (r7:read . p)
-  (let* ((core (%input p #t 'read)) (p (if (pair? p) (car p) (r7:current-input-port))))
+(define (r7:read . l)
+  (let* ((p (if (pair? l) (car l) (%current-input))) (core (%input p #t 'read)))
     (if (not (port-reader p)) (set-port-reader! p (make-reader core #f #f '())))
     (%read-next (port-reader p))))
 
@@ -74,7 +74,7 @@
       (else
        (let ((start (%position port)) (token (%read-token port 1)))
          (cond ((string=? token ".") (%syntax-error port start "unexpected ."))
-               ((and (or (<= 48 b 57) (memv b '(43 45 46))) (%parse-number token 10)))
+               ((and (or (<= 48 b 57) (memv b '(43 45 46))) (%parse-any-number token 10)))
                (else (%make-symbol r token))))))))
 
 (define (%make-symbol r name)
@@ -137,7 +137,7 @@
                       (if (every (lambda (x) (and (fixnum? x) (<= 0 x 255))) l)
                           (apply r7:bytevector l)
                           (%syntax-error port start "not a byte in #u8(...)"))))
-                   ((%parse-number token 10))
+                   ((%parse-any-number token 10))
                    (else (bad token))))))))
 
 ;; #\ then any character, or a name, or x and a number.
