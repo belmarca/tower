@@ -109,6 +109,17 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] A low level in the same syntax: words, addresses, memory layouts (`define-primitive`, docs/LOWLEVEL.md), for
       programs and the library; strings and symbols use it. The collector stays in C
 
+## The direction since 24 December, 23:15: a real Scheme
+
+Decided by the owner: R7RS-small conformance comes first, and the core language is the layer beneath it.
+- [~] Chibi's R7RS suite, unchanged. First run: 1222 passed, 17 failed; 52 forms with complex numbers were left out (branch `conformance`)
+- [~] Complex numbers and `(scheme complex)`, at no cost for programs without them (branch `conformance`)
+- [~] ecraven's r7rs-benchmarks: right results first, times when the machine is quiet
+- [~] An expander with sets of scopes (Flatt 2016): syntax objects with source lines, `syntax-case`, phases, a macro stepper. If
+      possible one expander for both languages (branch `expander`, design first)
+- [~] Classes, generic functions and a meta-object protocol, at no cost for programs that do not use it (branch `objects`, design first)
+- [ ] Which language does a file without `import` have, and the REPL? Now: the core language. See question 17
+
 ## 7. What a newcomer missed
 
 From writing a tutorial and a real program (examples/site) with nothing but the documentation. Thirteen kinds of
@@ -155,8 +166,7 @@ Nothing waits for these; each says what is the case until you decide.
    Now: such a call keeps its processor, the others go on.
 7. **Host interface:** should `longjmp` over our frames be supported by default or on request; should `host-link` know
    pkg-config; may foreign OS threads call us back; are host values released when the program ends? See HOST.md.
-8. **Chibi's test suite for R7RS** as an independent check: it is somebody else's code, and running it here was
-   blocked by the permission settings. Our own 1001 checks pass, with one known deviation. Not run.
+8. **Chibi's test suite for R7RS.** Decided (23:15): yes, and ecraven's benchmarks. See above.
 9. **Generational collector** (branch `generations`, some 160 lines in the runtime): with 300 MB of live data, typical pauses
    go from 200 ms to 2-4 ms, and the compiler compiles itself in 0.66 s instead of 0.78. But the longest pause stays, programs that
    mostly write into vectors take 15% longer or more, and programs of many threads gain nothing. Now: not merged.
@@ -184,6 +194,7 @@ Nothing waits for these; each says what is the case until you decide.
     are written as that one byte: copying is right then, and searching for ASCII stays fast; `(char->integer (string-ref s i))` on
     binary data would have to be `byte-ref`. Or leave it as it is, documented? Other ways cost more: an error for such bytes,
     counting code points (slow), no `string-ref` at all.
+17. **R7RS as the default** for files without `import` and for the REPL, with the core language on request (`#lang core` or an option)? Now: the core.
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.
