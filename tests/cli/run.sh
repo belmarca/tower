@@ -124,7 +124,7 @@ constants=$here/constants tree=$tmp/tree
 mkdir -p "$tree/build"; cp -r "$root/bin" "$root/runtime" "$root/lib" "$tree"
 for f in tower-compiler runtime.a version; do cp -p "$root/build/$f" "$tree/build"; done
 cp "$constants/library.scm" "$tree/lib/test-constants.scm"; echo '(include "test-constants.scm")' >>"$tree/lib/all.scm"
-for program in main names own assigns; do
+for program in main names module own assigns; do
     for way in '' --whole; do
         echo "$program $way"
         OPT=-O0 "$tree/bin/tower" $way "$constants/$program.scm" -o constants 2>/dev/null && ./constants 2>&1 | grep -v '^  '
