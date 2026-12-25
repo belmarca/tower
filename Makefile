@@ -33,12 +33,12 @@ build/tower-compiler: build/stage1.c build/runtime.a bin/tower
 	mv $@.new $@
 
 build/stage1.c: build/seed $(COMPILER)
-	build/seed src/main.scm src/main.scm --library lib/ -o $@
+	build/seed src/main.scm src/main.scm --strict --library lib/ -o $@
 
 # The compiler for R7RS programs: the same with another front end (docs/R7RS.md).
 # With -O2, it takes twice as long to build and is not any faster.
 build/tower-r7rs: build/tower-compiler build/version $(R7RS)
-	OPT=-O1 LDFLAGS=-rdynamic bin/tower src/r7rs-main.scm -o $@
+	OPT=-O1 LDFLAGS=-rdynamic bin/tower --strict src/r7rs-main.scm -o $@
 
 # Compiled modules (docs/MODULES.md) are good for this compiler, library and runtime only. It never has
 # the version of another: there is none while the compiler is being replaced, and the new one comes at once.
@@ -79,7 +79,7 @@ CHECKS = check-library check-programs check-seed check-threads check-compiler ch
 check: $(CHECKS)
 
 check-library: all             # the library's own tests, compiled
-	tests/lib/run.sh tools/compile-and-run
+	tests/lib/run.sh
 
 check-programs: all            # the benchmark programs give the same results as in C
 	bench/run.py --check --timeout 600 -i c-O2,tower-c

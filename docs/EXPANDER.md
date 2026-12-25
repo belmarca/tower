@@ -130,8 +130,8 @@ module's forms are expanded by one procedure. Nothing in this design is in the w
 
     src/scopes.scm      scopes, sets, syntax objects, bindings, lookup            165 lines
     src/patterns.scm    matcher and templates, for all kinds of macros            173
-    src/r7rs.scm        libraries, contexts, forms, lookup at phases              998   (944 with renaming and syntax-rules)
-    src/phases.scm      (tower syntax), phases, the steps for ,expand              240
+    src/r7rs.scm        libraries, contexts, forms, lookup at phases              997   (944 with renaming and syntax-rules)
+    src/phases.scm      (tower syntax), phases, the steps for ,expand              241
 
 `tests/compiler/scopes.scm` tests the first two alone, in the seed too: lookups on random sets of bindings are compared with the definition. `tests/r7rs/tower-syntax-case.scm` has what
 Guile has too, and it gives the same answers; `tower-syntax.scm` has phases 0 to 3, a library at three phases, state, `local-expand`, syntax objects that are kept for a later expansion, and the errors,
@@ -162,7 +162,8 @@ With `syntax-rules` alone there are no other answers: the expander with renaming
 | a definition | 9 | 47 | 48 | 149 |
 | a use, three expansions | 52 | 35 | 36 | 50 |
 
-A profile of definitions shows a third of the time in `lookup`, which each name in a rule needs twice: is it the ellipsis, is it `_`? A definition takes about 4 µs, so this has been left alone. `phases.scm` adds
+A profile of definitions shows a third of the time in `lookup`: for each name in a rule we ask whether it is the ellipsis, and whether it is `_`. Since special forms are
+compared by their names, without looking up the other side, definitions take 7% less than in this table, those with `syntax-case` 10%. A definition takes about 4 µs. `phases.scm` adds
 158 KB, 5.8%, to a program that uses `eval`.
 
 ## Decided

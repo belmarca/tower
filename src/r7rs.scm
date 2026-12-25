@@ -63,7 +63,10 @@
 (define (standard? x name set)
   (and (identifier? x)
        (let ((meaning (lookup x set)))
-         (if meaning (eq? meaning (lookup name base-scopes)) (eq? (bare x) name)))))
+         (cond ((not meaning) (eq? (bare x) name))
+               ((special? meaning) (eq? (special-name meaning) name))
+               ((macro? meaning) (eq? meaning (lookup name base-scopes)))
+               (else #f)))))
 
 (set! ambiguous
   (lambda (symbol a b)

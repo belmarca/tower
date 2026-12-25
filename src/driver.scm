@@ -16,7 +16,7 @@
 (export-library)
 
 (define (usage)
-  (write-string "usage: tower program.scm [-o program.c] [--library dir/] [--ir] [--source] [--explain]\n" stderr)
+  (write-string "usage: tower program.scm [-o program.c] [--library dir/] [--ir] [--source] [--explain] [--strict]\n" stderr)
   (exit 64))
 
 ;; Mistakes in the program get a message, and if one of its macros has failed, the frames of
@@ -65,6 +65,7 @@
            (loop (cdr l) input output ir?))
           ((string=? (car l) "--replay-build") (set! count-tests? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--explain") (set! spec-explain? #t) (loop (cdr l) input output ir?))
+          ((string=? (car l) "--strict") (set! strict? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--source") (set! include-source? #t) (loop (cdr l) input output ir?))
           (else (loop (cdr l) (car l) output ir?)))))
 
