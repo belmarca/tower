@@ -150,7 +150,25 @@
     ((t . range)
      (%with-range 'string->list range (%chars-length (%chars t 'string->list)) (lambda (start end) (%text->list t start end))))))
 ;; Nearly all are strings of bytes, for which everything is here; the rest has procedures of its own.
+;; Is t a text of one byte for each character, and is this a range of it, of at most 1024 characters?
+;; Then %short-subtext makes the new text and its string in one step.
+(define-primitive (%short-range? (t value) (start value) (end value) (type value)) value
+  (if (and (= (bitwise-and (value->word t) 7) 2) (= (bitwise-and (text-object-header t) #x1F00) #x300) (eq? (text-object-type t) type)
+           (= (bitwise-and (bitwise-or (value->word start) (value->word end)) 7) 0))
+      (let ((h (string-object-header (text-object-chars t))) (start (fixnum->word start)) (end (fixnum->word end)))
+        (and (= (bitwise-and h #x1F00) #x1000) (<= 0 start) (<= start end) (<= end (unsigned-shift-right h 16)) (<= (- end start) 1024)))
+      #f))
+(define-primitive (%short-texts? (t value) (u value) (type value)) value
+  (if (and (= (bitwise-and (bitwise-or (bitwise-xor (value->word t) 2) (bitwise-xor (value->word u) 2)) 7) 0)
+           (= (bitwise-and (bitwise-or (bitwise-xor (text-object-header t) #x300) (bitwise-xor (text-object-header u) #x300)) #x1F00) 0)
+           (eq? (text-object-type t) type) (eq? (text-object-type u) type))
+      (let ((h (string-object-header (text-object-chars t))) (g (string-object-header (text-object-chars u))))
+        (and (= (bitwise-and (bitwise-or (bitwise-xor h #x1000) (bitwise-xor g #x1000)) #x1F00) 0)
+             (<= (+ (unsigned-shift-right h 16) (unsigned-shift-right g 16)) 1024)))
+      #f))
 (define (r7:substring t start end)
+  (if (%short-range? t start end %type:text) (%short-subtext t start end) (%any-substring t start end)))
+(define (%any-substring t start end)
   (let ((chars (%chars t 'substring)))
     (if (and (string? chars) (fixnum? start) (fixnum? end) (<= 0 start end (string-length chars)))
         (make-text (substring chars start end))
@@ -182,10 +200,12 @@
 (define r7:string-append
   (case-lambda
     ((a b)
-     (let ((x (%chars a 'string-append)) (y (%chars b 'string-append)))
-       (if (and (string? x) (string? y))
-           (make-text (%string-append x y))
-           (%append-texts (list a b)))))
+     (if (%short-texts? a b %type:text)
+         (%short-append a b)
+         (let ((x (%chars a 'string-append)) (y (%chars b 'string-append)))
+           (if (and (string? x) (string? y))
+               (make-text (%string-append x y))
+               (%append-texts (list a b))))))
     ((a b c)                            ; if they are short, to copy two of them twice is less work
      (let ((x (%chars a 'string-append)) (y (%chars b 'string-append)) (z (%chars c 'string-append)))
        (if (and (string? x) (string? y) (string? z) (< (+ (string-length y) (string-length z)) 1000))
@@ -227,23 +247,39 @@
 
 ;;; ---------------------------------------------------------------- Comparison
 
+;; The same of a string of the core. Its padding is always zero, and its length is in the code from the start.
+(define-primitive (%hash-words (s value)) value
+  (let* ((p (string-object-bytes s)) (n (string-object-length s)) (end (+ p n)))
+    (let loop ((p p) (h n))
+      (if (< p end)
+          (let ((h (* (bitwise-xor h (load p)) #x9E3779B97F4A7C5))) (loop (+ p 8) (bitwise-xor h (unsigned-shift-right h 32))))
+          (word->fixnum (bitwise-and h #xFFFFFFFFFFFFFFF))))))
+
 ;; Do two texts have the same characters? 0 if one of them is no text or its characters are a vector. The padding of
 ;; strings is always zero, so they are equal if their headers, which have the length, and all words are.
 (define-primitive (%same-texts (a value) (b value) (type value)) value
   (if (if (%record-of-type? a type) (%record-of-type? b type) #f)
       (let* ((x (text-object-chars a)) (y (text-object-chars b)) (h (string-object-header x)) (g (string-object-header y)))
         (cond ((eq? x y) #t)
-              ((not (and (= (bitwise-and h #x1F00) #x1000) (= (bitwise-and g #x1F00) #x1000))) (word->fixnum 0))
-              ((= h g)
+              ((not (= (bitwise-and h #x1F00) #x1000)) (word->fixnum 0))
+              ((= h g)                  ; so y is a string, too
                (let* ((p (string-object-bytes x)) (q (string-object-bytes y)) (end (+ p (unsigned-shift-right h 16))))
                  (let loop ((p p) (q q))
                    (cond ((>= p end) #t) ((= (load p) (load q)) (loop (+ p 8) (+ q 8))) (else #f)))))
-              (else #f)))
+              ((= (bitwise-and g #x1F00) #x1000) #f)
+              (else (word->fixnum 0))))
       (word->fixnum 0)))
 (define (%text=? a b)
   (let ((same (%same-texts a b %type:text)))
     (if (eq? same 0) (eq? 0 (%text-chars-order (%chars a 'string=?) (%chars b 'string=?))) same)))
 
+;; A code of the text t for tables, or #f if it is no text or its characters are a vector. It takes 8 bytes at a time; as a
+;; product carries nothing down, the high half is brought to the low one after each, as MurmurHash (Austin Appleby) does.
+(define-primitive (%hash-text (t value) (type value)) value
+  (if (and (= (bitwise-and (value->word t) 7) 2) (= (bitwise-and (text-object-header t) #x1F00) #x300) (eq? (text-object-type t) type)
+           (= (bitwise-and (string-object-header (text-object-chars t)) #x1F00) #x1000))
+      (%hash-words (text-object-chars t))
+      #f))
 ;; -1, 0 or 1: by code points, a proper prefix first.
 (define-primitive (%bytes-order (a value) (b value)) value
   (let* ((m (string-object-length a)) (n (string-object-length b)) (end (if (< m n) m n))
@@ -285,9 +321,18 @@
   (let ((chars (%chars t who)))
     (if (and (string? chars) (%ascii-bytes? chars 0 (string-length chars)))
         (let ((r (string-copy chars)))
-          (do ((i 0 (+ i 1))) ((= i (string-length r)) (make-text r))
-            (let ((b (byte-ref r i))) (if (<= low b high) (byte-set! r i (+ b change))))))
+          (let loop ((i 0))
+            (if (< i (string-length r)) (begin (%change-bytes! r i low high change) (loop (+ i 65536))) (make-text r))))
         #f)))
+;; The bytes of s from i on, but at most 65536: others wait for the collector while a primitive works.
+(define-primitive (%change-bytes! (s value) (i value) (low value) (high value) (change value)) void
+  (let* ((start (+ (string-object-bytes s) (fixnum->word i))) (end (+ (string-object-bytes s) (string-object-length s)))
+         (end (if (< (+ start 65536) end) (+ start 65536) end))
+         (low (fixnum->word low)) (high (fixnum->word high)) (change (fixnum->word change)))
+    (let loop ((p start))
+      (when (< p end)
+        (let ((b (load-byte p))) (if (and (>= b low) (<= b high)) (store-byte! p (+ b change))))
+        (loop (+ p 1))))))
 
 ;; Convert the characters one by one, except those that become several.
 (define (%convert-case t convert expansions who)
