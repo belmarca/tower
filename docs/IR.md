@@ -15,7 +15,9 @@ All variables are unique within a procedure. All calls are explicit,
 all operands are atoms, and evaluation order is the order of the text.
 
     program := (program statics low ... proc ...)    the procedure labelled `main` is the entry point
-    statics := ((g . label) ...)             globals that must hold the closure (proc label) from the start
+    statics := (static ...)                  globals that must hold a value from the start:
+    static  := (g . label)                   the closure (proc label)
+             | (g . (quote d))               a constant; only in the library, where it is there only if g is used
     proc    := (proc label (param ...) rest? nfree T info)
     info    := (name source-params free-names source flo-vars)
     low     := (low name ((param type) ...) type T)       a low-level procedure: see the end
@@ -126,6 +128,7 @@ its errors are those of `(- x)`.
 **Large integers** (NUMBERS.md; unchecked):
 
     %low-digit %high-digit        (a b c d e f) the digits in base 2^60 of a b + c d + e + f
+    %index?                       (i n), where n is a length, a fixnum that is not negative: test, is i a fixnum from 0 to n-1?
     %sum-fits? %difference-fits? %product-fits?      test: two fixnums (anything else: no), and the result is one
     %digit-count %digit-ref %digit-set! %negative-bignum?      of a large integer
     %ratio %numerator %denominator

@@ -162,12 +162,13 @@
         ((null? d) "NIL")
         ((char? d) (string-append "MAKE_CHAR(" (number->string (char->integer d)) ")"))
         ((symbol? d) (symbol-c "SYM" d))
-        ;; Optimizations copy constants around: all copies must stay the same object.
-        ((assq d constant-words) => (lambda (e) (place-c (cdr e))))
-        (else
-         (let ((w (image-constant! c-image (image-data c-image) d)))
-           (if (or (pair? d) (vector? d)) (set! constant-words (cons (cons d w) constant-words)))
-           (place-c w)))))
+        (else (place-c (shared-constant d)))))
+;; Optimizations copy constants around: all copies must stay the same object.
+(define (shared-constant d)
+  (cond ((assq d constant-words) => cdr)
+        (else (let ((w (image-constant! c-image (image-data c-image) d)))
+                (if (or (pair? d) (vector? d)) (set! constant-words (cons (cons d w) constant-words)))
+                w))))
 (define constant-words '())              ; ((pair or vector . word of the image) ...)
 
 (define (hex n digits)
@@ -199,8 +200,7 @@
          (string-append (cadr (assq (array-name array)
                                     (if (= tag 1) '((data "PAIR(") (info "INFO_PAIR("))
                                         '((data "OBJECT_AT(") (names "NAME_AT(") (info "INFO_AT(")))))
-                        (if (= (array-piece array) 0) "" (string-append (number->string (array-piece array)) ", "))
-                        (number->string index) ")")))
+                        (number->string (array-piece array)) ", " (number->string index) ")")))
     (('code label) (string-append "CODE(" (checked-name label) ")"))
     (('raw 0 5) "FALSE")
     (('raw 0 21) "TRUE")
@@ -303,6 +303,7 @@
         (%digit-count w #f "FIX(COUNT_OF($1))") (%negative-bignum? t #f "KIND_OF($1) == KIND_NEGATIVE")
         (%digit-ref w #f "ELEMENT_AT($1, $2)") (%digit-set! n #f "ELEMENT_AT($1, $2) = $3")
         (%low-digit w #f "LOW_DIGIT($1, $2, $3, $4, $5, $6)") (%high-digit w #f "HIGH_DIGIT($1, $2, $3, $4, $5, $6)")
+        (%index? t #f "IS_FIXNUM($1) && (word)$1 < (word)$2")
         (%sum-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_ADD_OVERFLOWS($1, $2, &(word){0})")
         (%difference-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_SUB_OVERFLOWS($1, $2, &(word){0})")
         (%product-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_MUL_OVERFLOWS($1, $2, &(word){0})")
@@ -552,28 +553,33 @@
 ;; ---- What the linker keeps -----------------------------------------------------------------------------
 
 ;; The library is divided into pieces, and the linker drops those that nobody refers to: docs/RUNTIME.md. That code
-;; mentions a symbol does not keep the procedure that is its value from the start; the C must say so, with KEEP(its code),
-;; where the variable is used. If the name is computed, that is every variable, so `everything`.
+;; mentions a symbol does not keep the procedure or constant that is its value from the start; the C must say so, with
+;; KEEP(its code, or the label of the constant), where the variable is used. If the name is computed, that is every variable, so `everything`.
 (define (global-c s) (keep! s) (symbol-c "GLOBAL" s))
 (define (keep! name)                     ; or #f: we do not know which one
   (let ((code (cond ((not name) "everything")
-                    ((assq name runtime-procedures) (runtime-label name))
-                    ((table-ref linked-names name #f) => (lambda (e) (string-append (named-c e) "_checked")))     ; what its value points to
+                    ((or (assq name runtime-procedures) (table-has? linked-names name)) (value-label name))
                     (else #f))))
-    ;; Not for a module's own variable; and in the library only for a procedure.
+    ;; Not for a module's own variable; and in the library only for a procedure or constant.
     (if (and code (not (and name (eq? for-module? (table-has? (image-statics c-image) name)))))
         (need! (named-in keep-names code (lambda (code) (new-named (string-append "KEEP(" code ")") "")))))))
 (define keep-names (make-table))         ; code -> named, with nothing to declare
 (define (kept? e) (equal? (named-declaration e) ""))
-;; The code of a procedure of the runtime is not in a piece. It has one that contains only this label.
-(define (runtime-label name) (string-append "v_" (c-name name)))
-;; The first value of a variable: a procedure of this piece. In a module, its symbol has it from the start.
+;; What stands for the first value of a variable: the code of a procedure of the library. That of a procedure of the
+;; runtime is not in a piece, and a constant has none: each has a piece that contains only this label, and the binding.
+(define (value-label name)
+  (if (assq name runtime-procedures) (string-append "v_" (c-name name))
+      (string-append (named-c (table-ref linked-names name #f)) "_checked")))
+(define (label-only? name) (or (assq name runtime-procedures) (pair? (table-ref (image-statics c-image) name #f))))
+;; The first value of a variable: a procedure or constant of this piece. In a module, its symbol has it from the start.
 (define (bind-variable! name)
   (let ((value (table-ref (image-statics c-image) name #f)))
     (if value
         (let ((symbol (image-symbol! c-image name)))
-          (if (not for-module?) (set! bindings (cons (list symbol (image-closure! c-image value)) bindings)))))))
-(define bindings '())                    ; ((symbol closure) ...), words
+          (if (not for-module?)
+              (let ((word (match value (('quote d) (shared-constant d)) (_ (image-closure! c-image value)))))
+                (set! bindings (cons (list symbol word) bindings))))))))
+(define bindings '())                    ; ((symbol value) ...), words
 (define (divided?) (and library-symbols (not for-module?)))
 
 ;; ---- Segments --------------------------------------------------------------------------------------
@@ -644,7 +650,8 @@
 ;; There must be a test in every cycle of calls, or other threads could wait
 ;; forever. A cycle has a call that pushes a frame, which costs (or is one of slow arithmetic), or else consists
 ;; of tail calls: so procedures that make some always test. Those of the runtime
-;; just return, except for apply. The other case is a rest parameter: its list
+;; just return, except for apply; and %trap, which is called as if a primitive had failed (`emit-call'), tests
+;; itself. The other case is a rest parameter: its list
 ;; was allocated without a test, relying on this one.
 (define (always-tests? label rest? body)
   (or rest? (table-has? clauses-with-rest label) (rarely-called? (list 'known label))
@@ -652,7 +659,7 @@
         (case (car t)
           ((tail) (let ((f (cadr t)))
                     (not (and (pair? f) (eq? (car f) 'known) (not (eq? (cadr f) 'apply))
-                              (runtime-procedure? (cadr f))))))
+                              (or (eq? (cadr f) '%trap) (runtime-procedure? (cadr f)))))))
           ((tail-apply) #t)
           ((let) (tail-calls? (cadddr t)))
           ((do) (tail-calls? (caddr t)))
@@ -1168,7 +1175,7 @@
 
 ;; Write the C of all procedures, after what `first' writes, and return the parts. Each is a list of pieces: (number needs
 ;; start . end), the last two saying where it is in the C. (One long string, as the collector copies short ones.)
-;; procs: (proc label ...), or (runtime label) for one of the C runtime.
+;; procs: (proc label ...), or (label name) for a procedure of the C runtime or a constant.
 (define (code-parts first procs)
   (define part-start (output-port-fill c-out))
   (define part-done? #f)
@@ -1179,13 +1186,13 @@
     (set! first void)
     (let loop ()
       (when (pair? procs)
-        (let* ((label (cadr (car procs))) (runtime? (eq? (car (car procs)) 'runtime)))
-          (cond ((not runtime?) (emit-procedure (car procs)))
-                (else (if (divided?) (emit "\nLABEL(" (runtime-label label) ");\n"))
+        (let* ((label (cadr (car procs))) (label? (eq? (car (car procs)) 'label)))
+          (cond ((not label?) (emit-procedure (car procs)))
+                (else (if (divided?) (emit "\nLABEL(" (value-label label) ");\n"))
                       (bind-variable! label)))
           (set! procs (cdr procs))
           (set! part-done? (part-ends? (size part-start) label))
-          (if (not (or part-done? runtime? (and (divided?) (> (size start) piece-size) (not (table-has? start-up label)))))
+          (if (not (or part-done? label? (and (divided?) (> (size start) piece-size) (not (table-has? start-up label)))))
               (loop)))))
     (if (divided?) (emit-rows))
     (cons start (output-port-fill c-out)))
@@ -1318,7 +1325,7 @@
          (parts (code-parts (lambda () (emit-host-segments (if for-module? (used-host-functions program) host-functions)))
                             (append (if (divided?) (start-up-first procs) procs)
                                     (if for-module? '()
-                                        (map (lambda (n) (list 'runtime n)) (remove (lambda (n) (assq n labels)) (table-keys (image-statics c-image))))))))
+                                        (map (lambda (n) (list 'label n)) (remove (lambda (n) (assq n labels)) (table-keys (image-statics c-image))))))))
          (code (get-output-string c-out))
          (low (filter low? (cddr program)))
          (data (begin
@@ -1350,11 +1357,11 @@
 ;; The part with the data. It has one external definition of each low-level procedure too, for the runtime.
 (define (emit-data low linkage)
   (define (emit-array array)
-    (if (> (array-size array) 0)
-        (begin
-          (emit (case (array-name array) ((symbols) "\nSYMBOLS(") ((names) "\nNAMES(") (else "\nINFO(")) (array-piece array) ") = {")
-          (emit-words array)
-          (emit "\n    };\n"))))
+    (when (or (> (array-size array) 0) for-module?)
+      (emit "\n" (cadr (assq (array-name array) '((data "DATA(") (symbols "SYMBOLS(") (names "NAMES(") (info "INFO("))))
+            (array-piece array) ") = {")
+      (emit-words array)
+      (emit (if for-module? "\n    0};\n" "\n    };\n"))))     ; its only array, never empty
   (define (place-is name array i) (emit "PLACE_IS(" name ", " array ", " i ");\n"))
   (if (and library-symbols (not for-module?))
       (let ((others (remove of-the-library? (table-keys (image-symbols c-image)))))
@@ -1365,12 +1372,10 @@
                 (need! e)
                 (emit "extern" (substring prototype 6 (string-length prototype)))))      ; not inline
             low)
-  (emit "\nword data[] = {") (emit-words (image-data c-image))
-  (emit "\n    0};\nconst long data_size = " (array-size (image-data c-image)) ";\n")
-  (for-each emit-array (cdr (reverse (image-arrays c-image))))
+  (for-each emit-array (reverse (image-arrays c-image)))
   (if (not (divided?)) (emit-rows)
       (begin (emit "\nEVERYTHING(")
-             (for-each (lambda (p) (if (table-has? (image-statics c-image) (car p)) (emit (runtime-label (car p)) ", "))) runtime-procedures)
+             (for-each (lambda (name) (if (label-only? name) (emit (value-label name) ", "))) (table-keys (image-statics c-image)))
              (for-each (lambda (a) (if (and (eq? (array-name a) 'info) (> (array-size a) 0)) (emit (array-c a) ", "))) (image-arrays c-image))
              (emit "everything);\n")))
   (when for-module?
@@ -1380,12 +1385,12 @@
       (emit "    0};\n" (module-table-c (car linkage)) "\n")
       (for-each (lambda (e i)
                   (let ((place (table-ref symbol-names (car e) #f)))
-                    (if place (if (own-symbol? (car e)) (place-is (named-c place) "data" (caddr e)) (place-is (named-c place) "symbols" i)))))
+                    (if place (if (own-symbol? (car e)) (place-is (named-c place) "data0" (caddr e)) (place-is (named-c place) "symbols" i)))))
                 l (iota (length l))))
-    (for-each (lambda (e) (place-is (named-c (cdr e)) "data" (car e))) (table->list (array-places (image-data c-image))))))
-;; data, or names17: not like names_17, which could be a variable, in whose scope places are used.
+    (for-each (lambda (e) (place-is (named-c (cdr e)) "data0" (car e))) (table->list (array-places (image-data c-image))))))
+;; data0, or names17: not like names_17, which could be a variable, in whose scope places are used.
 (define (array-c a)
-  (string-append (symbol->string (array-name a)) (if (= (array-piece a) 0) "" (number->string (array-piece a)))))
+  (string-append (symbol->string (array-name a)) (number->string (array-piece a))))
 
 (define (module-table-c linkage)
   (define (name module) (string-append "module_" (exact-c-name module)))

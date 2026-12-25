@@ -53,4 +53,71 @@
 (check (let ((s (string-copy "abcd"))) (string-fill! s #\λ 1 3) s) => "aλλd")
 (define (written x) (let ((p (open-output-string))) (write x p) (get-output-string p)))
 (check (map written '("" "a\"b\\c" "x\ny\tz" "λ\x7;" "|")) => '("\"\"" "\"a\\\"b\\\\c\"" "\"x\\ny\\tz\"" "\"λ\\a\"" "\"|\""))
+;; The name of a symbol cannot be changed through the string that symbol->string returns.
+(define name (symbol->string 'some-name))
+(define wide-name (symbol->string (string->symbol "\x3BB;x")))
+(for-each
+ (lambda (name)
+   (check-error (string-set! name 0 #\x))
+   (check-error (string-set! name 0 #\x3BB))
+   (check-error (string-fill! name #\x))
+   (check-error (string-copy! name 0 "ab"))
+   (check-error (string-copy! name 0 "\x3BB;")))
+ (list name wide-name))
+(check (list name (symbol->string 'some-name) (eq? 'some-name (string->symbol name))) => '("some-name" "some-name" #t))
+(check (guard (e (#t (error-object-message e))) (string-set! name 0 #\x)) => "string-set!: this string is constant:")
+(check (let ((copy (string-copy name))) (string-set! copy 0 #\S) (list copy name)) => '("Some-name" "some-name"))
+(check (let ((s (string-append name))) (string-fill! s #\x) (list s name)) => '("xxxxxxxxx" "some-name"))
+(check (let ((s (string #\a #\b))) (let ((y (string->symbol s))) (string-set! s 0 #\x) (list y (symbol->string y)))) => '(ab "ab"))
+
+;; Loops over strings check once before they start: lists with characters of every width, and with something else in them.
+(define (all-lengths make) (let loop ((n 40) (l '())) (if (< n 0) l (loop (- n 1) (cons (make n) l)))))
+(define (letters n) (let loop ((i n) (l '())) (if (= i 0) l (loop (- i 1) (cons (integer->char (+ 160 i)) l)))))
+(check (all-lengths (lambda (n) (equal? (string->list (list->string (letters n))) (letters n)))) => (all-lengths (lambda (n) #t)))
+(check (all-lengths (lambda (n) (equal? (list->string (letters n)) (string-copy (list->string (letters 41)) 0 n)))) => (all-lengths (lambda (n) #t)))
+(check (all-lengths (lambda (n) (string-length (list->string (append (letters n) (list #\x3BB)))))) => (all-lengths (lambda (n) (+ n 1))))
+(check (map (lambda (c) (string-ref (list->string (list #\a c)) 1)) '(#\x0 #\xFF #\x100 #\x10FFFF)) => '(#\x0 #\xFF #\x100 #\x10FFFF))
+(check-error (list->string '(#\a 98)))
+(check-error (list->string (list #\a "b")))
+(check-error (list->string '(#\a . #\b)))
+(check-error (list->string (list #\x3BB 98)))
+(check-error (string #\a 'b))
+(check-error (string-map (lambda (c) 1) "abc"))
+(check-error (list->string (let ((l (list #\a #\b))) (set-cdr! (cdr l) l) l)))
+;; Long lists are done in portions of 4096 characters.
+(define (long n) (let loop ((i n) (l '())) (if (= i 0) l (loop (- i 1) (cons (integer->char (+ 32 (modulo (* i 7) 91))) l)))))
+(for-each
+ (lambda (n)
+   (let ((l (long n)))
+     (check (equal? (string->list (list->string l)) l) => #t)
+     (check (string-length (list->string l)) => n)
+     (check (string-ref (list->string (append l (list #\x3BB))) n) => #\x3BB)
+     (check-error (list->string (append l '(1))))
+     (check-error (list->string (append l #\a)))
+     (check-error (list->string (let ((l (append l (list #\a)))) (set-cdr! (list-tail l n) l) l)))))
+ '(4095 4096 4097 8192 8193 20000))
+;; Two strings are equal if their characters are, however they are stored.
+(define narrow-again (let ((s (string #\x3BB #\b))) (string-set! s 0 #\a) s))
+(check (list (equal? narrow-again "ab") (equal? "ab" narrow-again) (string=? narrow-again "ab") (equal? narrow-again "ac") (member narrow-again '("a" "ab"))) =>
+       '(#t #t #t #f ("ab")))
+(check (list (equal? "" "") (equal? "" "a") (equal? "a" 'a) (equal? "a" #\a) (equal? "12345678" "12345678") (equal? "12345678" "12345679") (equal? "a" "a\x0;")) =>
+       '(#t #f #f #f #t #f #f))
+;; Appending three
+(check (let ((parts (list "" "ab" "\x3BB;" (make-string 600 #\x))))
+         (let loop ((a parts) (ok #t))
+           (if (null? a) ok
+               (loop (cdr a)
+                     (let loop ((b parts) (ok ok))
+                       (if (null? b) ok
+                           (loop (cdr b)
+                                 (let loop ((c parts) (ok ok))
+                                   (if (null? c) ok
+                                       (loop (cdr c)
+                                             (and ok (equal? (string->list (string-append (car a) (car b) (car c)))
+                                                             (append (string->list (car a)) (string->list (car b)) (string->list (car c)))))))))))))))
+       => #t)
+(check-error (string-append "a" "b" 'c))
+(check-error (string-append "a" 1 "c"))
+(check (let ((a "a")) (map (lambda (s) (eq? s a)) (list (string-append a) (string-append a "") (string-append a "" "")))) => '(#f #f #f))
+
 (finish)

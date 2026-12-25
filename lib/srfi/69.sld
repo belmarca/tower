@@ -14,14 +14,16 @@
 ;;;     the hash code of a key, 31 bits | its place in entries, 29 bits         or -1: free
 ;;;
 ;;; So keys are only compared if they have the same code, and to make a larger index
-;;; no key has to be looked at.
+;;; no key has to be looked at. This layout is that of Python's dictionaries (Raymond Hettinger's idea), as in
+;;; lib/hash.scm; the hash codes are Fibonacci hashing (Knuth, The Art of Computer Programming, volume 3, 6.4).
 ;;;
 ;;; **Addresses.** Some objects have nothing to hash but their address, and each garbage collection
 ;;; moves them all. Bit 0 of a hash code says that it depends on an address. The last element
 ;;; of the index is the number of collections, (%gc-count), when all such keys had their places,
 ;;; or #f if there are none. If there has been a collection since, or there is one during the search,
 ;;; whoever looks for such a key goes through all entries, and makes a new index for the next
-;;; one. So this ends, however many collections there are.
+;;; one. So this ends, however many collections there are. Gambit's tables (Marc Feeley and others; lib/mem.c) also
+;;; get their order back at the first use after a collection.
 ;;;
 ;;; **Threads.** Several can look things up in a table at once: a new index takes the place of
 ;;; the old one in one step when it is complete, and the entries stay where they are. Who changes a

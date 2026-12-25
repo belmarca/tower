@@ -1,5 +1,5 @@
 ;;; SRFI 133: vectors. As in 1.sld, one vector is a plain loop, more take a general way.
-;;; The text does not say what index vector-unfold! gives to f: it is that in the vector, as in other implementations.
+;;; The text does not say what index vector-unfold! gives to f: it is that in the vector, as in Chibi Scheme (Alex Shinn).
 
 (define-library (srfi 133)
   (export

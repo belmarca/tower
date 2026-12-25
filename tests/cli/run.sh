@@ -95,6 +95,11 @@ finds value '(1 2)' "(print ((car (map symbol-value '(list-tail))) '(0 1 2) 1))"
 finds evaluated '(2 3)' "(print (eval-core '(call (global list-tail) (quote (1 2 3)) (quote 1))))"
 finds described 'procedure list-index (ok? l), from lib/' "(describe 'list-index)"
 finds traced '(list-tail (0 1 2) 1)' "(trace 'list-tail) ((symbol-value 'list-tail) (list 0 1 2) 1)"
+# Constants are the same object wherever they are used, and may be changed: then they refer to the heap.
+finds constant '#t ((new 1) 2 #((new 2) 0)) #t' '(define (l) (quote (1 2 #(0 0)))) (define (same) (l)) (define (vector-of l) (caddr l))
+    (set-car! (l) (list (string->symbol "new") 1)) (vector-set! (vector-of (l)) 0 (list (string->symbol "new") 2))
+    (define (churn n l) (if (> n 0) (churn (- n 1) (cons n (if (= 0 (remainder n 1000)) (list) l))))) (churn 3000000 (list))
+    (print (eq? (l) (same)) " " (l) " " (> (%gc-count) 0))'
 echo '(export find) (define (find s) (symbol-value (string->symbol s)))' >finder.scm
 finds module '(1 2)' '(use "finder.scm") (print ((find "list-tail") (list 0 1 2) 1))'
 program names7.scm <<'END'
@@ -102,6 +107,31 @@ program names7.scm <<'END'
 (display ((eval 'list-tail (environment '(scheme base))) '(0 1 2) 1))
 END
 tower names7.scm -o names7; try 0 '(1 2)' ./names7
+# The tables of Unicode are there only if something looks into them.
+program hello7.scm <<'END'
+(import (scheme base) (scheme write))
+(display "hello")
+END
+program letters7.scm <<'END'
+(import (scheme base) (scheme char) (scheme write))
+(write (map char-alphabetic? (list #\x3bb #\x2200)))
+END
+tower hello7.scm -o hello7; try 0 hello ./hello7
+tower letters7.scm -o letters7; try 0 '(#t #f)' ./letters7
+[ $(($(wc -c <letters7) - $(wc -c <hello7))) -gt 20000 ] || { failed=$((failed + 1)); echo "FAILED: hello7 has the tables of Unicode"; }
+# Variables of the library whose first value is a constant, in a library that has some more of them, compiled with -O0.
+constants=$here/constants tree=$tmp/tree
+mkdir -p "$tree/build"; cp -r "$root/bin" "$root/runtime" "$root/lib" "$tree"
+for f in tower-compiler runtime.a version; do cp -p "$root/build/$f" "$tree/build"; done
+cp "$constants/library.scm" "$tree/lib/test-constants.scm"; echo '(include "test-constants.scm")' >>"$tree/lib/all.scm"
+for program in main names module own assigns; do
+    for way in '' --whole; do
+        echo "$program $way"
+        OPT=-O0 "$tree/bin/tower" $way "$constants/$program.scm" -o constants 2>/dev/null && ./constants 2>&1 | grep -v '^  '
+    done
+done >constants.out
+cmp constants.out "$constants/expected" || { failed=$((failed + 1)); diff "$constants/expected" constants.out; }
+number=$((number + 1))
 # Another linker, or an older one, drops nothing; the rest is the same.
 for flags in -Wl,-z,nostart-stop-gc -Wl,--no-gc-sections -fuse-ld=gold; do
     case $flags in -fuse*) command -v ld.gold >/dev/null || continue ;; esac
@@ -155,6 +185,34 @@ program port8.scm <<'END'
 END
 try 0 '(#t #\a #f)' tower run port8.scm
 
+# A CR ends a line, and so does CR LF: who types a line must not have to type more before the program answers. Here the LF
+# comes only after the answer.
+program return.scm <<'END'
+(import (scheme base) (scheme write))
+(define (say . l) (write l) (newline) (flush-output-port))
+(say (read-line))
+(say (char-ready?))
+(let* ((a (read-line)) (b (read-char))) (say a b))
+(let* ((a (read-line)) (b (read-line)) (c (read-line))) (say a b c (eof-object? (read-line))))
+END
+cat >return.sh <<'END'
+tower run return.scm <in >answers &
+exec 3>in
+exec 4<answers
+printf 'one\r' >&3; read -r answer <&4; echo "$answer"
+read -r answer <&4; echo "$answer"
+printf '\ntwo\r\n(' >&3; read -r answer <&4; echo "$answer"
+printf ')\r\rthree' >&3; exec 3>&-; read -r answer <&4; echo "$answer"
+END
+cat >expected <<'END'
+("one")
+(#f)
+("two" #\()
+(")" "" "three" #t)
+END
+mkfifo in answers
+try 0 'as expected' sh -c 'timeout 60 sh return.sh >got 2>&1; diff got expected && echo as expected'
+
 # The text of a file, when compiled
 mkdir -p texts; printf 'a "b"\\\n\377' >texts/some.txt
 echo '(define s (include-string "texts/some.txt")) (print (string-length s) (byte-ref s 7)) (write s)' >text.scm
@@ -202,6 +260,10 @@ try 0 'twice.scm:3: warning: f is defined twice, before at twice.scm:1'  tower t
 try 0 3                                                                 ./twice
 try 65 'error: --strict: there are warnings'                            tower twice.scm --strict -o twice
 try 65 'twice.scm:3: warning: f is defined twice, before at twice.scm:1' tower --whole --strict twice.scm -o twice
+# Our own library: what is no definition would be missing in all programs.
+cp -r "$root/lib" lib-with-effect; echo '(set! %operand-rules 1)' >>lib-with-effect/errors.scm
+echo 1 >nothing.scm
+try 65 "lib/errors.scm:$(wc -l <lib-with-effect/errors.scm): only definitions can be in the library" "$root/build/tower-compiler" nothing.scm --library lib-with-effect/ -o nothing.c
 # the library's procedures, which are not in the program: too few, too many, in a procedure not called
 wrong_number() {                        # program, warning, error
     echo "$1" >wrong.scm

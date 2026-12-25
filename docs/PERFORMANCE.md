@@ -57,7 +57,7 @@ runs each: trust the direction, not the digits.
   kept over a call. Without this (`no-code-hoisting`, in vm.h) `ack` executes 16% fewer instructions, `nqueens`
   5%, the other 14 programs of `bench/` the same number. Not measured yet: time.
 - **Write where the text is wanted.** `write` of R7RS puts numbers and strings straight into the buffer of the port. Instructions for each
-  datum, before and after: a small integer 889, 273; a flonum with 17 digits 29022, 882; a symbol 6461, 307; a string of 29 bytes 4524, 605.
+  datum, before and after: a small integer 889, 273; a flonum with 17 digits 29022, 882; a symbol 6461, 307; strings of 26 bytes on average 4524, 605.
   It costs every R7RS program that prints 25 KB (`hello`, stripped: 786 to 812 KB, 3%), also one that never prints a flonum.
 
 ## Placement
@@ -98,6 +98,11 @@ conform, lattice and earley, each at the four places in two orders, least of 5 r
 
 A single program is uncertain by 3 to 9% here, so its worst value says little; a gain of the mean below 2% would not show. The last one moves the blocks
 that end in a slow path, a sixth to a fifth of the bytes of segments, away from the others; most of its 7% are tables for unwinding. GCC takes the same time for all, within 3%.
+
+And over the twelve programs of `bench/real/`, which nobody has tuned for, in the same way: alignment to 32 gives 0.987 +-1.2%, worst program
+1.02; `cold` 0.997 +-1.2%, worst 1.03. Alignment to 32 may be worth 1%, but for 3.5% more code, and we ask for 2% that are shown. So
+nothing was changed. How much a program's time depends on the place was not made visibly smaller by any option: with this noise, it could not be told.
+
 `-falign-functions` does not reach segments, which have their own `aligned(16)` in vm.h: that was changed, too. `-mbranches-within-32B-boundaries`
 is for an erratum of Intel's Skylake and its successors, and was not tried.
 
@@ -327,6 +332,30 @@ column are two changes made by hand in the generated C, as in [DIRECT.md](DIRECT
 - *Exits*: a continuation that is only called, while its `call/cc` has not returned, needs no capture. A mark is pushed on the stack, a frame of two words, and calling the
   continuation cuts the stack there. For `guard` moreover the tests of the clauses run before the stack is left, so there is no second capture.
 - *All other kinds of continuations*: one closure instead of three for `call/cc` of R7RS.
+
+## What a small program contains
+
+`hello`, an R7RS program that displays one string, had 812 KB (stripped, linked to the compiled library, on the branch `write`).
+Which procedure refers to which was read from the relocations of an executable linked with `--emit-relocs` and from its machine code.
+
+| contents | KB | | source | KB |
+|---|--:|---|---|--:|
+| machine code | 390 | | lib/digits.scm: products and quotients of large integers | 118 |
+| descriptions of procedures | 127 | | lib/numbers.scm: flonums to and from text, `expt`... | 78 |
+| tables for unwinding | 75 | | lib/integers.scm | 59 |
+| rows of the code table | 65 | | the tables of Unicode | 54 |
+| pairs and vectors among the constants | 61 | | lib/output.scm | 54 |
+| names, strings, numbers | 38 | | lib/exact.scm | 47 |
+| symbols | 28 | | the runtime in C | 45 |
+
+Large integers are there because three things need them, each of which is enough: `write` of a symbol asks whether its name could be read as a
+number, and reads it; the text of integers and ratios; the powers of 10 for the text of flonums. Without the first, 67 KB less; without the
+first two, 88; without all three, 297 (in `fib`, whose `+` needs some of it: 67, 85, 120). These are computed from the references, not measured.
+
+- **The tables of Unicode are gone** from programs that do not ask for the class or case of a character: `hello` has 726 KB
+  instead of 786 (main at d9bcba9, before and after). Only the code that starts the library referred to them, to store them
+  in their variables. Now a variable whose value is a constant has it from the start, like a procedure: [RUNTIME](RUNTIME.md).
+- **Pieces for the pairs and vectors alone** save 2.5 KB: that code still refers to them.
 
 ## Dead ends
 
