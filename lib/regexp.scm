@@ -362,8 +362,8 @@
 ;;   #(found slots)  #(failed)
 ;;   #(state key first)     only at run time: make the code when it is needed
 ;;
-;; Returns a procedure that makes the code for a key: its first instruction, or a reference to it. (intern key) is the number of a state, or
-;; what else refers to it; (emit! instruction) likewise.
+;; Returns a procedure that makes the code for a key: its first instruction, or a reference to it.
+;; (intern key) is the number of a state, or what else refers to it; (emit! instruction) likewise.
 (define (%re-state-maker program intern emit! constant?)
   (define code (vector-ref program 0))
   (define slots (vector-ref program 2))
