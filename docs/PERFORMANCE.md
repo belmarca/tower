@@ -59,10 +59,27 @@ runs each: trust the direction, not the digits.
 
 ## Placement
 
-The same machine code of fib takes 0.45, 0.50, 0.53 or 0.54 s when it starts 0, 16, 32 or 48 bytes
-after a multiple of 64 (fib 37, minimum of 25 interleaved runs, Ryzen 6850U). That is more
-than most changes above bring. So: a difference below 25% in one small program says nothing
-by itself. Count instructions, or compare at equal offsets.
+The same instructions take more or less time at another place. What counts is the address of the hot code modulo 64, the size of a
+cache line. Segments start at multiples of 16, so there are four places, and any change to the code in front of them
+may move them to another. The time at each, relative to the least (the same objects, linked with 0, 16, 32 or 48
+bytes in front of the program's own; mean of two orders of the objects; the least CPU time of 7 runs by turns, Ryzen 6850U, Zen 3+, busy machine):
+
+| | 0 | 16 | 32 | 48 | slowest/fastest | the other order, same place |
+|---|--:|--:|--:|--:|--:|--:|
+| lattice | 1.00 | 1.21 | 1.12 | 1.06 | 20.6% | 2.2% |
+| fib | 1.02 | 1.05 | 1.13 | 1.00 | 12.7% | 1.3% |
+| bytecode | 1.09 | 1.02 | 1.00 | 1.05 | 8.8% | 3.7% |
+| nqueens | 1.02 | 1.05 | 1.07 | 1.00 | 7.0% | 1.7% |
+| spectral-norm | 1.04 | 1.00 | 1.00 | 1.03 | 3.9% | 2.2% |
+| quicksort | 1.02 | 1.00 | 1.01 | 1.00 | 2.5% | 2.1% |
+| conform, earley, sha256 | | | | | 1.1 to 1.9% | 1.6 to 3.1% |
+
+The last column is about the noise of the measurement. So the order of the objects, their distances and the place of the data and of `vm`
+do not matter in these programs. No place is good for all of them.
+
+**Comparing times.** One executable of each version cannot show a difference below 10 or 20%, however often it runs. `tools/compare-times` links
+each program for all four places and compares the means: it shows differences of about 3% in one program, if the machine is not too busy.
+Counting instructions has no such problem, but does not see these effects at all.
 
 ## Parts
 
