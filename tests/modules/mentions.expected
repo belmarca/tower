@@ -1,6 +1,10 @@
-#(#(util-area #(util-area #(before-area 1))) #(util-assist #(before-assist 2)) #(round 3) #(#(round 4) #(util-circle 4)) 5 #(before-area 6) #(before-assist 7) #(before-error (8)) before-car before-cons 10 (2 3) 2 found found (1 2) assertion failed: #f match: no clause for 5)
-#(#(util-area #(util-area #(after-area 1))) #(util-assist #(after-assist 2)) #(round 3) #(#(round 4) #(util-circle 4)) 5 #(after-area 6) #(after-assist 7) #(after-error (8)) (2 3) 2 found found (1 2) assertion failed: #f match: no clause for 5)
-#(3 #(macro 4) 6 8 2 found)
+24util-or
+#(#(main-and 1) 1 and)#(#(main-and 2) #(main-and 2) and)
+#(#(util-area #(util-area #(before-area 1))) #(util-assist #(before-assist 2)) #(round 3) #(#(round 4) #(util-circle 4)) #(draw #(util-circle 1)) #(draw #(util-square 2) #(before-square 3) #(before-circle 4)) #(draw-something #(before-circle 5) #(util-circle 0) #(util-square 0)) 1 2 #(util-circle 6) #(before-circle 9) #(draw-something 8 #(util-circle 0) #(util-square 0)) 5 #(before-area 6) #(before-assist 7) #(before-error (8)) before-car before-cons 10 (2 3) 2 found found (1 2) assertion failed: #f match: no clause for 5)
+#(#(util-area #(util-area #(after-area 1))) #(util-assist #(after-assist 2)) #(round 3) #(#(round 4) #(util-circle 4)) #(draw #(util-circle 1)) #(draw #(util-square 2) #(after-square 3) #(after-circle 4)) #(draw-something #(after-circle 5) #(util-circle 0) #(util-square 0)) 1 2 #(util-circle 6) #(after-circle 9) #(draw-something 8 #(util-circle 0) #(util-square 0)) 5 #(after-area 6) #(after-assist 7) #(after-error (8)) (2 3) 2 found found (1 2) assertion failed: #f match: no clause for 5)
+#(3 #(macro 4) 6 8 2 found)#(2 #(keywords-shape 3))#(maximum 1 2)
+#(1 3 5 2 (locked 6) #(8 9) #(9 11))
+#(1 3 5 2 (locked 6) #(8 9) #(9 11))
 #(#(util-area #(util-area #(main-assist 1))) #(util-assist 2) 3 #(main-assist 4) #(main-error (5)) (2 3) 2 found found assertion failed: #f match: no clause for 5)
 3#(main-car 1)2(1 2)45
 status 0

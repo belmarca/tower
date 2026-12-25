@@ -15,4 +15,5 @@ Type ,help for help.
 2> 2> (1 2)
 2> 2> 2> compiled 11 procedures
 2> #(#(my-when 1) #(my-when 2))
+2> 2> 2> 2> #(1 2 #(8 9) #(9 11))
 2> 1> > 
