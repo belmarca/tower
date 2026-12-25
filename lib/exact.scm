@@ -176,26 +176,36 @@
 (%define-chains %check-operand =)
 (%define-chains %check-number < > <= >=)
 
-(define (exact:zero? x) (cond ((fixnum? x) (eq? x 0)) ((flonum? x) (= x 0.)) (else (%exact= x 0))))
-(define (exact:positive? x) (cond ((fixnum? x) (> x 0)) ((flonum? x) (> x 0.)) (else (%exact> x 0))))
-(define (exact:negative? x) (cond ((fixnum? x) (< x 0)) ((flonum? x) (< x 0.)) (else (%exact< x 0))))
+(define (exact:zero? x) (cond ((fixnum? x) (eq? x 0)) ((flonum? x) (= x 0.)) (else (%exact-zero? x))))
+(define (exact:positive? x) (cond ((fixnum? x) (> x 0)) ((flonum? x) (> x 0.)) (else (%exact-positive? x))))
+(define (exact:negative? x) (cond ((fixnum? x) (< x 0)) ((flonum? x) (< x 0.)) (else (%exact-negative? x))))
+(define (%exact-zero? x) (%exact= (%check-operand x 'zero?) 0))
+(define (%exact-positive? x) (%exact> (%check-number x 'positive?) 0))
+(define (%exact-negative? x) (%exact< (%check-number x 'negative?) 0))
 
 ;; If one argument is inexact, so is the result.
 (define (%choose who better? x l)
   (let loop ((x (%check-number x who)) (l l))
     (if (null? l)
         x
-        (let* ((y (car l)) (best (if (or (better? y x) (nan? y)) y x)))
+        (let* ((y (car l)) (y (if (or (fixnum? y) (flonum? y)) y (%check-number y who))) (best (if (or (better? y x) (nan? y)) y x)))
           (loop (if (or (flonum? x) (flonum? y)) (exact:inexact best) best) (cdr l))))))
 (define exact:max
   (case-lambda
-    ((a b) (if (and (fixnum? a) (fixnum? b)) (if (> b a) b a) (%choose 'max %exact> a (list b))))
-    ((x . l) (%choose 'max %exact> x l))))
+    ((a b) (if (and (fixnum? a) (fixnum? b)) (if (> b a) b a) (%max-of-two a b)))
+    ((x . l) (%max x l))))
+(define (%max x l) (%choose 'max %exact> x l))
+(define (%max-of-two a b) (if (and (flonum? a) (flonum? b)) (if (or (> b a) (nan? b)) b a) (%max a (list b))))
 (define exact:min
   (case-lambda
-    ((a b) (if (and (fixnum? a) (fixnum? b)) (if (< b a) b a) (%choose 'min %exact< a (list b))))
-    ((x . l) (%choose 'min %exact< x l))))
-(define (exact:abs x) (cond ((flonum? x) (if (%negative-sign? x) (- x) x)) ((exact:negative? x) (%exact- 0 x)) (else x)))
+    ((a b) (if (and (fixnum? a) (fixnum? b)) (if (< b a) b a) (%min-of-two a b)))
+    ((x . l) (%min x l))))
+(define (%min x l) (%choose 'min %exact< x l))
+(define (%min-of-two a b) (if (and (flonum? a) (flonum? b)) (if (or (< b a) (nan? b)) b a) (%min a (list b))))
+(define (exact:abs x)
+  (cond ((fixnum? x) (if (< x 0) (%exact- 0 x) x))
+        ((flonum? x) (if (%negative-sign? x) (- x) x))
+        (else (if (%exact< (%check-number x 'abs) 0) (%exact- 0 x) x))))
 
 ;;; ---------------------------------------------------------------- Classes of numbers
 
@@ -209,11 +219,12 @@
 (define (exact:infinite? x) (infinite? (%check-number x 'infinite?)))
 (define (exact:nan? x) (nan? (%check-number x 'nan?)))
 
-(define (exact:odd? n)
+(define (exact:odd? n) (if (fixnum? n) (odd? n) (%odd? n 'odd?)))
+(define (exact:even? n) (not (if (fixnum? n) (odd? n) (%odd? n 'even?))))
+(define (%odd? n who)
   (cond ((fixnum? n) (odd? n))
         ((bignum? n) (odd? (%digit-ref n 0)))
-        (else (exact:odd? (%to-integer n 'odd?)))))
-(define (exact:even? n) (not (exact:odd? n)))
+        (else (%odd? (%to-integer n who) who))))
 
 (define (%to-integer x who) (if (exact:integer? x) (exact:exact x) (%trap who x #f)))
 (define (%check-integer x who) (if (%integer? x) x (%trap who x #f)))
@@ -231,13 +242,17 @@
 (define %remainder (%division 'remainder %integer-divide cdr))
 (define %floor-quotient (%division 'floor-quotient %integer-floor-divide car))
 (define %modulo (%division 'modulo %integer-floor-divide cdr))
+;; Two of them have two names.
+(define %truncate-quotient (%division 'truncate-quotient %integer-divide car))
+(define %truncate-remainder (%division 'truncate-remainder %integer-divide cdr))
+(define %floor-remainder (%division 'floor-remainder %integer-floor-divide cdr))
 (define (exact:quotient a b) (if (and (fixnum? a) (fixnum? b) (> b 0)) (quotient a b) (%quotient a b)))
+(define (exact:truncate-quotient a b) (if (and (fixnum? a) (fixnum? b) (> b 0)) (quotient a b) (%truncate-quotient a b)))
 (define (exact:remainder a b) (if (and (fixnum? a) (fixnum? b) (> b 0)) (remainder a b) (%remainder a b)))
+(define (exact:truncate-remainder a b) (if (and (fixnum? a) (fixnum? b) (> b 0)) (remainder a b) (%truncate-remainder a b)))
 (define (exact:floor-quotient a b) (if (and (fixnum? a) (fixnum? b) (> b 0) (>= a 0)) (quotient a b) (%floor-quotient a b)))
 (define (exact:modulo a b) (if (and (fixnum? a) (fixnum? b) (> b 0) (>= a 0)) (remainder a b) (%modulo a b)))
-(define (exact:floor-remainder a b) (exact:modulo a b))
-(define (exact:truncate-quotient a b) (exact:quotient a b))
-(define (exact:truncate-remainder a b) (exact:remainder a b))
+(define (exact:floor-remainder a b) (if (and (fixnum? a) (fixnum? b) (> b 0) (>= a 0)) (remainder a b) (%floor-remainder a b)))
 
 (define (%gcd a b) (%integers 'gcd a b %integer-gcd))
 (define (%lcm a b)
@@ -278,8 +293,10 @@
   (cond ((flonum? x) (floor x))
         ((ratio? x) (car (%integer-floor-divide (%numerator x) (%denominator x))))
         (else (%check-number x 'floor))))
-(define (exact:ceiling x) (if (flonum? x) (ceiling x) (%exact- 0 (exact:floor (%exact- 0 x)))))
-(define (exact:truncate x) (cond ((flonum? x) (truncate x)) ((exact:negative? x) (exact:ceiling x)) (else (exact:floor x))))
+(define (exact:ceiling x)
+  (if (flonum? x) (ceiling x) (%exact- 0 (exact:floor (%exact- 0 (%check-number x 'ceiling))))))
+(define (exact:truncate x)
+  (cond ((flonum? x) (truncate x)) ((exact:negative? (%check-number x 'truncate)) (exact:ceiling x)) (else (exact:floor x))))
 (define (exact:round x)
   (cond ((flonum? x) (round x))
         ((ratio? x)
@@ -300,6 +317,7 @@
           ((exact:positive? low) (simplest low high))
           ((exact:negative? high) (%exact- 0 (simplest (%exact- 0 high) (%exact- 0 low))))
           (else 0)))
+  (%check-number x 'rationalize) (%check-number y 'rationalize)
   (cond ((not (and (exact:finite? x) (exact:finite? y)))
          (cond ((or (nan? x) (nan? y)) +nan.0) ((exact:finite? x) 0.) ((exact:finite? y) x) (else +nan.0)))
         (else

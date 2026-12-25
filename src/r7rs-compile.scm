@@ -36,7 +36,23 @@
   (lambda (symbol where)
     (when (not (memq symbol unbound-names))
       (set! unbound-names (cons symbol unbound-names))
-      (warn where "unbound variable:" symbol))))
+      (warn where (or (forgotten-import symbol) "unbound variable:") symbol))))
+
+;; What to say if one of our libraries has this name; else #f. Many names of the others are also in (scheme r5rs).
+(define (forgotten-import symbol)
+  (define (search l) (let ((l (find (lambda (l) (memq symbol (cdr l))) l))) (and l (car l))))
+  (define (r5rs? l) (equal? (car l) '(scheme r5rs)))
+  (let ((name (or (search (remove r5rs? (built-in-libraries))) (search (built-in-libraries)) (srfi-with symbol))))
+    (and name (string-append "unbound variable, as (import " (with-output-to-string (lambda () (write name))) ") is missing:"))))
+;; Those SRFIs that come with us are files, which name first what they export.
+(define (srfi-with symbol)
+  (define (exports? form)
+    (any (lambda (x) (and (pair? x) (eq? (car x) 'export) (any (lambda (e) (eq? symbol (if (pair? e) (caddr e) e))) (cdr x))))
+         (cddr form)))
+  (any (lambda (feature)
+         (let ((name (if (string-prefix? "srfi-" feature) (list 'srfi (string->number (substring feature 5 (string-length feature)))) #f)))
+           (and name (library-path name) (exports? (car (read-source-file (library-path name) #f))) name)))
+       %features))
 
 (define (compile-r7rs-file path)          ; returns the IR
   (expand-r7rs-file path #t
@@ -45,10 +61,12 @@
       (compile-items (append library literals) (then-exit (set-uncaught program)) exported))))
 (define (set-uncaught program) (cons '(set-global! %uncaught (global r7:uncaught)) program))
 
-(define (r7rs-library-file name) (split-clauses (expand-file (string-append library-directory "r7rs/" name) #t)))
+(define (r7rs-library-file name library?) (split-clauses (expand-file (string-append library-directory "r7rs/" name) library?)))
 (define (r7rs-library core)
-  (let* ((r7rs (r7rs-library-file "all.scm"))
-         (items (append (without-definitions '(%brief) (separate-names core r7rs)) r7rs)))      ; it has its own: lib/r7rs/write.scm
+  (let* ((r7rs (r7rs-library-file "all.scm" #t))
+         (items (append (without-definitions '(%brief %operand-texts %more-operand-rules %hidden-prefixes)   ; it has its own
+                                            (separate-names core r7rs))
+                       r7rs)))
     (set! library-procedures (defined-names items))                                             ; a program calls them directly
     items))
 
@@ -108,7 +126,7 @@
           (import! (map car r7rs-libraries) main))
       (set! complex-numbers 'possible)   ; until the program or one of its libraries asks for them
       (let* ((items (expand-program forms main))
-             (eval-items (if (and with-eval? (uses-eval? items)) (r7rs-library-file "eval.scm") '())))
+             (eval-items (if (and with-eval? (uses-eval? items)) (r7rs-library-file "eval.scm" 'in-program) '())))
         (define theirs (split-clauses (at-run-time (reverse library-items))))
         (if (refers-to? '(r7:make-rectangular r7:make-polar) (append library-items items)) (set! complex-numbers 'wanted))
         (note-program! main (append library-items items))

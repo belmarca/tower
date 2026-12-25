@@ -338,8 +338,7 @@
 
 ;; Is it a (case-lambda ...) whose clauses are global procedures, from `split-clauses'? Nothing in there is to be simplified.
 (define (split? e)
-  (and (lambda-form? e) (list-ref e 3)
-       (match (list-ref e 4) (('if _ ('call ('global _) . _) _) (if (case-description (list-ref e 4)) #t #f)) (_ #f))))
+  (and (lambda-form? e) (list-ref e 3) (split-body? (list-ref e 4))))
 ;; Its first clause that fits these arguments, called with them; or #f.
 (define (call-of-clause e args)
   (let loop ((params (vector-ref (case-description (list-ref e 4)) 1)) (x (list-ref e 4)))
@@ -377,6 +376,7 @@
 ;; Arithmetic with exact numbers (src/arithmetic.scm) without what it does if the operands or the result
 ;; are no fixnums. Or else no procedure that adds something would be small. This part consists of tests and
 ;; operations on atoms, and ends in the call of the procedure for all cases. Whatever else ends so is the program's own.
+;; And without the calls of %trap for wrong operands, of which only the tests are left.
 (define (usual-part e)
   (define (atomic? x) (or (record? x) (memq (car x) '(quote global))))
   (define (simple? x)
@@ -389,6 +389,7 @@
       (_ #f)))
   (match e
     (('if _ x (? unusual? _)) (usual-part x))
+    (('if test x ('call '(global %trap) . (? (lambda (args) (every atomic? args)) _))) (list 'begin test x))
     (_ e)))
 (define (any-usual? p e) (core-any-within? p e (and exact-names usual-part)))
 

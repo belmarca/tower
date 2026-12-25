@@ -47,13 +47,13 @@ Type ,help for help.
 > 6
 > note: other compiled procedures may still use the old sum; ,compile again to update them
 > new
-> > > error: text-chars: bad argument: 7
+> > > error: string-length: not a string: 7
   0 in r7:string-length (lib/strings.scm:N)
   1 in weigh (typed:56): x = 7, l = (5), operand = 10
   2 in shadow (typed:57): x = 7, l = (5)
 1>   1 in weigh (typed:56): x = 7, l = (5), operand = 10
 1> 7
-1> > > traced: (product r7:string-append)
+1> > > traced: (product string-append)
 > (product (2 1/2))
 | (product (1/2))
 | | (product ())
@@ -92,6 +92,7 @@ x
 > new
 > #\ß
 > (typed data)
-> > > > compiled 14 procedures
+> warning: unbound variable, as (import (tower threads)) is missing: mutex?
+> > > > compiled 15 procedures
 > (#t p "hello!")
 > status 3

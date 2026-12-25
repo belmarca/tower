@@ -88,86 +88,118 @@
         ((%complex? a) (%complex-arithmetic 'eqv? a b))
         (else (%same-number? a b))))
 
-;; equal? must terminate on circular data. Nearly all data is small, so first
-;; compare while counting steps. If that takes too long, there may be a cycle:
-;; start again and remember the pairs of objects that we have assumed equal.
+;; equal? must terminate on circular data, and soon if the same parts appear again and again. But to remember what
+;; we have compared costs much more than to compare it. So we count steps, and only if they are used up, remember some.
 (define (r7:equal? a b)
+  (let ((same (%same-texts a b %type:text))) (if (eq? same 0) (%equal? a b) same)))
+(define (%equal? a b)
   (if (or (pair? a) (vector? a))
-      (let ((left (%equal-steps a b 1000000)))
-        (cond ((> left 0) #t)
-              ((< left 0) #f)
-              (else (%equal-graphs? a b (make-identities)))))
+      (let ((n (%equal-steps a b 10000 #f))) (or (not (fixnum? n)) (>= n 0)))
       (%equal-leaves? a b)))
 
 (define (%equal-leaves? a b)
   (cond ((eq? a b) #t)
         ((%only-eq? a) #f)
-        ((%same-contents? a b) #t)
-        ((text? a) (and (text? b) (%text=? a b)))
-        (else (r7:eqv? a b))))
+        (else
+         (let ((same (%same-texts a b %type:text)))
+           (cond ((not (eq? same 0)) same)
+                 ((text? a) (and (text? b) (eq? 0 (%text-chars-order (text-chars a) (text-chars b)))))
+                 ((%same-contents? a b) #t)
+                 (else (r7:eqv? a b)))))))
 
-;; -1 if a and b differ. Otherwise the number of steps left of the n we had: if it is 0, we do not know.
-;; A step is a pair or a vector; the stack only grows with the depth of the cars.
-(define-macro (%equal-parts x y n)      ; most parts need no call
+;; The result is -1 if a and b differ, else the number of steps left of the n that we had. A step is a pair or a
+;; vector; the stack only grows with the depth of the cars. At first there is no state. If the steps are used up then,
+;; %equal-further makes one and the result is this state, with the number of steps in it: whoever called us goes on
+;; with that. If the state is #t, then the result is -2: we do not know. This is a direct function, which stops at
+;; %equal-further (src/direct.scm).
+(define-macro (%equal-parts x y n state)        ; most parts need no call
   (let ((a (gensym "a")) (b (gensym "b")))
-    `(let ((,a ,x) (,b ,y)) (cond ((eq? ,a ,b) ,n) ((%only-eq? ,a) -1) (else (%equal-steps ,a ,b ,n))))))
-(define (%equal-steps a b n)
-  (cond ((= n 0) 0)
-        ((pair? a)
-         (if (pair? b)
-             (let ((n (%equal-parts (car a) (car b) (- n 1))))
-               (if (> n 0) (%equal-parts (cdr a) (cdr b) n) n))
-             -1))
+    `(let ((,a ,x) (,b ,y)) (cond ((eq? ,a ,b) ,n) ((%only-eq? ,a) -1) (else (%equal-steps ,a ,b ,n ,state))))))
+(define (%equal-steps a b n state)
+  (cond ((pair? a)
+         (cond ((not (pair? b)) -1)
+               ((= n 0) (%equal-further a b n state))
+               (else (let ((n (%equal-parts (car a) (car b) (- n 1) state)))
+                       (cond ((not (fixnum? n)) (%equal-further (cdr a) (cdr b) n state))
+                             ((< n 0) n)
+                             (else (%equal-parts (cdr a) (cdr b) n state)))))))
         ((vector? a)
-         (if (and (vector? b) (= (vector-length a) (vector-length b)))
-             (let loop ((i 0) (n (- n 1)))
-               (if (or (<= n 0) (= i (vector-length a)))
-                   n
-                   (loop (+ i 1) (%equal-parts (vector-ref a i) (vector-ref b i) n))))
-             -1))
+         (cond ((not (and (vector? b) (= (vector-length a) (vector-length b)))) -1)
+               ((= n 0) (%equal-further a b n state))
+               (else (let loop ((i 0) (n (- n 1)))
+                       (if (= i (vector-length a))
+                           n
+                           (let ((x (vector-ref a i)) (y (vector-ref b i)))
+                             (cond ((eq? x y) (loop (+ i 1) n))
+                                   ((%only-eq? x) -1)
+                                   ((not (fixnum? n)) (let ((n (%equal-further x y n state))) (if (eq? n -1) n (loop (+ i 1) n))))
+                                   (else (let ((n (%equal-steps x y n state))) (if (and (fixnum? n) (< n 0)) n (loop (+ i 1) n)))))))))))
         ((%equal-leaves? a b) n)
         (else -1)))
 
-;; Objects assumed equal are in the same class. A class is a tree, whose nodes
-;; know their parent. Each comparison of two pairs or vectors merges two
-;; classes, so there are fewer of them than there are objects.
-(define (%equal-graphs? a b parents)
+;; After "Efficient Nondestructive Equality Checking for Trees and Graphs", Adams and Dybvig, 2008. Two objects that we
+;; have met are assumed to be equal: if they are not, that is found where we met them. They are in the same class. A
+;; class is a tree, whose nodes know their parent. We look for the classes of 20 pairs of objects, then compare without
+;; for a number of steps. It is random, lest it fits the length of a cycle, and below a limit: 256 after we have found
+;; objects of the same class, and twice as much whenever we have not, up to 8192. But that we found parts which are
+;; compared in 16 steps does not count, as to look for a class costs more. In a large graph such luck is rare, but what we
+;; compare without looking is compared again and again. So after 32 times we look for the classes of all pairs that
+;; follow, and then no two objects are compared twice. In a list or a tree without shared parts it never happens.
+;; State: #(steps-left table-of-parents classes-to-look-for last-random-number limit-1 finds-left), looking for -1: for all.
+(define (%equal-further a b n state)
+  (cond ((eq? state #t) -2)
+        (state                          ; then n = 0, and a is a pair or a vector
+         (let ((found? (%same-class? a b (vector-ref state 1))) (looks (vector-ref state 2)))
+           (cond ((< looks 0) (if found? 0 (%equal-steps a b 1 state)))
+                 ((and found? (= (%equal-steps a b 16 #t) -2))
+                  (let ((finds (- (vector-ref state 5) 1)))
+                    (vector-set! state 2 (if (= finds 0) -1 20)) (vector-set! state 4 255) (vector-set! state 5 finds) 0))
+                 ((> looks 0) (vector-set! state 2 (- looks 1)) (if found? 0 (%equal-steps a b 1 state)))
+                 (found? 0)
+                 (else (let ((r (%mix (+ (vector-ref state 3) 1))) (limit (vector-ref state 4)))
+                         (vector-set! state 2 20)
+                         (vector-set! state 3 r)
+                         (vector-set! state 4 (if (< limit 8191) (+ limit limit 1) limit))
+                         (%equal-steps a b (+ (bitwise-and r limit) 1) state))))))
+        (else
+         (let* ((state (if (fixnum? n) (vector 0 (make-identities) 20 1 255 32) n)) (n (%equal-parts a b (vector-ref state 0) state)))
+           (if (< n 0) n (begin (vector-set! state 0 n) state))))))
+
+(define (%same-class? a b parents)      ; if not, now they are
   (define (root x)
     (let ((parent (identity-ref parents x #f)))
       (if parent
-          (let ((r (root parent))) (identity-set! parents x r) r)
+          (let ((r (root parent))) (if (not (eq? r parent)) (identity-set! parents x r)) r)
           x)))
-  (define (same-class? a b)             ; if not, now they are
-    (let ((ra (root a)) (rb (root b)))
-      (or (eq? ra rb) (begin (identity-set! parents ra rb) #f))))
-  (let equal ((a a) (b b))
-    (cond ((eq? a b) #t)
-          ((pair? a)
-           (and (pair? b)
-                (or (same-class? a b) (and (equal (car a) (car b)) (equal (cdr a) (cdr b))))))
-          ((vector? a)
-           (and (vector? b)
-                (= (vector-length a) (vector-length b))
-                (or (same-class? a b)
-                    (let loop ((i 0))
-                      (or (= i (vector-length a))
-                          (and (equal (vector-ref a i) (vector-ref b i)) (loop (+ i 1))))))))
-          (else (%equal-leaves? a b)))))
+  (let ((ra (root a)) (rb (root b)))
+    (or (eq? ra rb) (begin (identity-set! parents ra rb) #f))))
 
 ;;; ---------------------------------------------------------------- Lists
 
 (define (r7:make-list n . fill)
-  (if (not (and (fixnum? n) (>= n 0))) (%trap 'make-list n #f))
   (let ((x (if (pair? fill) (car fill) (void))))
-    (let loop ((n n) (l '())) (if (= n 0) l (loop (- n 1) (cons x l))))))
+    (let loop ((n (%length n 'make-list)) (l '())) (if (= n 0) l (loop (- n 1) (cons x l))))))
 
-(define (r7:list-set! l k x) (set-car! (list-tail l k) x))
+;; The part of l after k elements.
+(define (%tail l k who)
+  (let loop ((rest l) (n (if (fixnum? k) k (%wrong who "not an index" k))))
+    (cond ((eq? n 0) rest)
+          ((pair? rest) (loop (cdr rest) (- n 1)))
+          (else (%trap who l k)))))
+(define (r7:list-tail l k) (%tail l k 'list-tail))
+(define (r7:list-ref l k)
+  (let ((rest (%tail l k 'list-ref))) (if (pair? rest) (car rest) (%trap 'list-ref l k))))
+(define (r7:list-set! l k x)
+  (let ((rest (%tail l k 'list-set!))) (if (pair? rest) (set-car! rest x) (%trap 'list-set! l k))))
 
 ;; With a key such as a symbol or a fixnum, all of these are memq and assq.
 (define (r7:memv x l)
   (if (%only-eq? x) (memq x l) (let loop ((l l)) (and (pair? l) (if (r7:eqv? x (car l)) l (loop (cdr l)))))))
-(define (r7:assv x l)
-  (if (%only-eq? x) (assq x l) (let loop ((l l)) (and (pair? l) (if (r7:eqv? x (caar l)) (car l) (loop (cdr l)))))))
+;; The key of an element of an association list, a variable.
+(define-macro (%key e who) `(if (pair? ,e) (car ,e) (%wrong ,who "not a pair" ,e)))
+(define-macro (%find-key l same? who) `(let loop ((l ,l)) (and (pair? l) (let ((e (car l))) (if (,same? x (%key e ,who)) e (loop (cdr l)))))))
+(define (r7:assq x l) (if (pair? l) (let ((e (car l))) (if (eq? x (%key e 'assq)) e (r7:assq x (cdr l)))) #f))
+(define (r7:assv x l) (if (%only-eq? x) (%find-key l eq? 'assv) (%find-key l r7:eqv? 'assv)))
 
 ;; member and assoc take an optional predicate.
 (define (r7:member x l . same?)
@@ -177,9 +209,9 @@
         (else (let loop ((l l)) (and (pair? l) (if (r7:equal? x (car l)) l (loop (cdr l))))))))
 (define (r7:assoc x l . same?)
   (cond ((pair? same?)
-         (let ((same? (car same?))) (let loop ((l l)) (and (pair? l) (if (same? x (caar l)) (car l) (loop (cdr l)))))))
-        ((%only-eq? x) (assq x l))
-        (else (let loop ((l l)) (and (pair? l) (if (r7:equal? x (caar l)) (car l) (loop (cdr l))))))))
+         (let ((same? (car same?))) (%find-key l same? 'assoc)))
+        ((%only-eq? x) (%find-key l eq? 'assoc))
+        (else (%find-key l r7:equal? 'assoc))))
 
 (define r7:apply
   (case-lambda
@@ -187,76 +219,90 @@
     ((f a l) (apply f (cons a l)))
     ((f a . l) (apply f (let loop ((a a) (l l)) (if (null? l) a (cons a (loop (car l) (cdr l)))))))))
 
-;; Compositions of three and four car and cdr that the core does not have.
-(define (r7:caaaar x) (car (caaar x)))
-(define (r7:caaadr x) (car (caadr x)))
-(define (r7:caadar x) (car (cadar x)))
-(define (r7:caaddr x) (car (caddr x)))
-(define (r7:cadaar x) (car (cdaar x)))
-(define (r7:cadadr x) (car (cdadr x)))
-(define (r7:caddar x) (car (cddar x)))
-(define (r7:cdaaar x) (cdr (caaar x)))
-(define (r7:cdaadr x) (cdr (caadr x)))
-(define (r7:cdadar x) (cdr (cadar x)))
-(define (r7:cdaddr x) (cdr (caddr x)))
-(define (r7:cddaar x) (cdr (cdaar x)))
-(define (r7:cddadr x) (cdr (cdadr x)))
-(define (r7:cdddar x) (cdr (cddar x)))
+;; The compositions of car and cdr: (%define-compositions (cadr d a) ...), where d and a are the steps.
+(define-macro (%define-compositions . names)
+  (cons 'begin
+        (map (lambda (l)
+               (let ((name (car l)))
+                 (define (then steps x)
+                   (if (null? steps) x
+                       (let ((y (gensym "part")))
+                         `(let ((,y (if (pair? ,x) (,(if (eq? (car steps) 'a) 'car 'cdr) ,x) (%wrong ',name "there is no such part in" x))))
+                            ,(then (cdr steps) y)))))
+                 `(define (,(symbol-append "r7:" name) x) ,(then (cdr l) 'x))))
+             names)))
+(%define-compositions
+  (caar a a) (cadr d a) (cdar a d) (cddr d d)
+  (caaar a a a) (caadr d a a) (cadar a d a) (caddr d d a) (cdaar a a d) (cdadr d a d) (cddar a d d) (cdddr d d d)
+  (caaaar a a a a) (caaadr d a a a) (caadar a d a a) (caaddr d d a a) (cadaar a a d a) (cadadr d a d a)
+  (caddar a d d a) (cadddr d d d a) (cdaaar a a a d) (cdaadr d a a d) (cdadar a d a d) (cdaddr d d a d)
+  (cddaar a a d d) (cddadr d a d d) (cdddar a d d d) (cddddr d d d d))
 
 ;;; ---------------------------------------------------------------- Vectors
 
-(define (r7:make-vector n . fill) (make-vector n (if (pair? fill) (car fill) (void))))
+(define (r7:make-vector n . fill) (make-vector (%length n 'make-vector) (if (pair? fill) (car fill) (void))))
 (define (r7:vector->list v . range)
-  (%with-range 'vector->list range (vector-length v)
+  (%with-range 'vector->list range (vector-length (%vector v 'vector->list))
     (lambda (start end)
       (let loop ((i (- end 1)) (l '())) (if (< i start) l (loop (- i 1) (cons (vector-ref v i) l)))))))
 (define (r7:vector-copy v . range)
-  (%with-range 'vector-copy range (vector-length v) (lambda (start end) (subvector v start end))))
+  (%with-range 'vector-copy range (vector-length (%vector v 'vector-copy)) (lambda (start end) (subvector v start end))))
 (define (r7:vector-copy! to at from . range)
-  (%with-range 'vector-copy! range (vector-length from)
+  (%with-range 'vector-copy! range (vector-length (%vector from 'vector-copy!))
     (lambda (start end)
-      (if (not (and (fixnum? at) (<= 0 at (- (vector-length to) (- end start))))) (%trap 'vector-copy! at start))
+      (if (not (and (fixnum? at) (<= 0 at (- (vector-length (%vector to 'vector-copy!)) (- end start)))))
+          (%wrong 'vector-copy! "so many elements do not fit at" at))
       (vector-copy! to at from start (- end start)))))
 (define (r7:vector-fill! v x . range)
-  (%with-range 'vector-fill! range (vector-length v)
+  (%with-range 'vector-fill! range (vector-length (%vector v 'vector-fill!))
     (lambda (start end) (do ((i start (+ i 1))) ((= i end)) (vector-set! v i x)))))
 (define r7:vector-append
-  (case-lambda ((a b) (vector-append a b)) (l (list->vector (append-map vector->list l)))))
+  (case-lambda
+    ((a b) (vector-append (%vector a 'vector-append) (%vector b 'vector-append)))
+    (l (list->vector (append-map (lambda (v) (vector->list (%vector v 'vector-append))) l)))))
 ;; What f has returned is put into a new vector at the end: f may return again.
 (define r7:vector-map
   (case-lambda
     ((f v)
-     (let ((n (vector-length v)))
+     (let ((n (vector-length (%vector v 'vector-map))))
        (let loop ((i 0) (l '())) (if (< i n) (loop (+ i 1) (cons (f (vector-ref v i)) l)) (%reversed->vector l n)))))
     ((f v w)
-     (let ((n (min (vector-length v) (vector-length w))))
+     (let ((n (min (vector-length (%vector v 'vector-map)) (vector-length (%vector w 'vector-map)))))
        (let loop ((i 0) (l '()))
          (if (< i n) (loop (+ i 1) (cons (f (vector-ref v i) (vector-ref w i)) l)) (%reversed->vector l n)))))
-    ((f v . more) (list->vector (apply map f (map vector->list (cons v more)))))))
+    ((f v . more) (list->vector (apply map f (map (lambda (v) (vector->list (%vector v 'vector-map))) (cons v more)))))))
 (define (%reversed->vector l n)
   (let ((v (make-vector n 0)))
     (do ((i (- n 1) (- i 1)) (l l (cdr l))) ((< i 0) v) (vector-set! v i (car l)))))
 (define r7:vector-for-each
   (case-lambda
-    ((f v) (vector-for-each f v))
+    ((f v) (vector-for-each f (%vector v 'vector-for-each)))
     ((f v w)
-     (let ((n (min (vector-length v) (vector-length w))))
+     (let ((n (min (vector-length (%vector v 'vector-for-each)) (vector-length (%vector w 'vector-for-each)))))
        (do ((i 0 (+ i 1))) ((= i n)) (f (vector-ref v i) (vector-ref w i)))))
-    ((f v . more) (apply for-each f (map vector->list (cons v more))))))
+    ((f v . more) (apply for-each f (map (lambda (v) (vector->list (%vector v 'vector-for-each))) (cons v more))))))
 
 ;;; ---------------------------------------------------------------- Bytevectors: core strings
 
 (define (r7:bytevector? x) (string? x))
-(define (r7:make-bytevector n . fill) (make-string n (if (pair? fill) (car fill) 0)))
+(define (r7:make-bytevector n . fill)
+  (let ((x (if (pair? fill) (car fill) 0))) (make-string (%length n 'make-bytevector) (%byte x 'make-bytevector))))
 (define (r7:bytevector . l)
   (let ((b (make-string (length l) 0)))
-    (let loop ((i 0) (l l)) (if (null? l) b (begin (byte-set! b i (car l)) (loop (+ i 1) (cdr l)))))))
-(define (r7:bytevector-length b) (string-length b))
-(define (r7:bytevector-u8-ref b i) (byte-ref b i))
-(define (r7:bytevector-u8-set! b i x) (byte-set! b i x))
-(define (r7:bytevector-append . l) (string-append* l))
+    (let loop ((i 0) (l l)) (if (null? l) b (let ((x (car l))) (byte-set! b i (%byte x 'bytevector)) (loop (+ i 1) (cdr l)))))))
+(define (r7:bytevector-length b) (string-length (%bytes b 'bytevector-length)))
+(define (r7:bytevector-u8-ref b i)
+  (byte-ref b (%index i (string-length (%bytes b 'bytevector-u8-ref)) b 'bytevector-u8-ref)))
+(define (r7:bytevector-u8-set! b i x)
+  (byte-set! b (%index i (string-length (%bytes b 'bytevector-u8-set!)) b 'bytevector-u8-set!) (%byte x 'bytevector-u8-set!)))
+(define (r7:bytevector-append . l)
+  (for-each (lambda (b) (%bytes b 'bytevector-append)) l)
+  (string-append* l))
 (define (r7:bytevector-copy b . range)
-  (%with-range 'bytevector-copy range (string-length b) (lambda (start end) (substring b start end))))
+  (%with-range 'bytevector-copy range (string-length (%bytes b 'bytevector-copy)) (lambda (start end) (substring b start end))))
 (define (r7:bytevector-copy! to at from . range)
-  (%with-range 'bytevector-copy! range (string-length from)
-    (lambda (start end) (string-copy! to at from start (- end start)))))
+  (%with-range 'bytevector-copy! range (string-length (%bytes from 'bytevector-copy!))
+    (lambda (start end)
+      (if (not (and (fixnum? at) (<= 0 at (- (string-length (%bytes to 'bytevector-copy!)) (- end start)))))
+          (%wrong 'bytevector-copy! "so many bytes do not fit at" at))
+      (string-copy! to at from start (- end start)))))
