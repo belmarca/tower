@@ -116,7 +116,8 @@ They contain:
 The programs avoid what the report leaves open, as far as others differ from us there: the
 order of evaluation of arguments, the sign of a zero, `(* 0 x)` for a flonum `x`, what
 list procedures do with something else than a list, a handler that returns from `raise`.
-Bars around symbols like `|λ|` are not compared: the report requires them, Gambit leaves them out.
+Bars around symbols like `|λ|` are not compared: the report requires them, Gambit leaves them out. Where a program writes into
+a string, `write-alike` of the prelude does it without them, after reading the symbol again.
 
 ## What they do not contain
 

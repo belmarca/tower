@@ -56,6 +56,9 @@ runs each: trust the direction, not the digits.
   compute: in `ack`, `(- m 1)`. Then `jo` is no longer enough: the flag is saved, and the difference
   kept over a call. Without this (`no-code-hoisting`, in vm.h) `ack` executes 16% fewer instructions, `nqueens`
   5%, the other 14 programs of `bench/` the same number. Not measured yet: time.
+- **Write where the text is wanted.** `write` of R7RS puts numbers and strings straight into the buffer of the port. Instructions for each
+  datum, before and after: a small integer 889, 273; a flonum with 17 digits 29022, 882; a symbol 6461, 307; a string of 29 bytes 4524, 605.
+  It costs every R7RS program that prints 25 KB (`hello`, stripped: 786 to 812 KB, 3%), also one that never prints a flonum.
 
 ## Placement
 
@@ -80,6 +83,23 @@ do not matter in these programs. No place is good for all of them.
 **Comparing times.** One executable of each version cannot show a difference below 10 or 20%, however often it runs. `tools/compare-times` links
 each program for all four places and compares the means: it shows differences of about 3% in one program, if the machine is not too busy.
 Counting instructions has no such problem, but does not see these effects at all.
+
+**Options against it: none of them helps.** The mean time relative to `-O2`, over bytecode, nqueens, sha256, quicksort, spectral-norm, fib,
+conform, lattice and earley, each at the four places in two orders, least of 5 runs by turns, on a very busy machine (load 45):
+
+| | mean, +-1.9% | worst program | size of the code and constants |
+|---|--:|--:|--:|
+| functions and segments at multiples of 32 | 0.997 | 1.05 | +3.5% |
+| at multiples of 64 | 0.987 | 1.03 | +12% |
+| `-fno-align-jumps -fno-align-loops -fno-align-labels` | 1.011 | 1.03 | -4% |
+| `--param max-grow-copy-bb-insns=12` (8) | 1.002 | 1.02 | +0.2% |
+| `-falign-loops=32` | 1.015 | 1.07 | +0.2% |
+| `rt_retry`, `rt_retry_return` and `rt_trap` declared `cold` | 0.998 | 1.04 | +7% |
+
+A single program is uncertain by 3 to 9% here, so its worst value says little; a gain of the mean below 2% would not show. The last one moves the blocks
+that end in a slow path, a sixth to a fifth of the bytes of segments, away from the others; most of its 7% are tables for unwinding. GCC takes the same time for all, within 3%.
+`-falign-functions` does not reach segments, which have their own `aligned(16)` in vm.h: that was changed, too. `-mbranches-within-32B-boundaries`
+is for an erratum of Intel's Skylake and its successors, and was not tried.
 
 ## Parts
 
@@ -132,6 +152,62 @@ The size of the parts of `markdown` (308 lines) of examples/site, and what GCC t
 
 So a module costs 16% more when it is compiled for the first time. Probably most of that is for the functions that are repeated: a file with nothing but `#include "vm.h"` takes 0.02 s.
 The machine code of the three divisions differs by less than 50 bytes in 96 KB. (The machine was busy: differences below 5% mean nothing.)
+
+## Where the time of a build goes
+
+CPU seconds, for programs of one file compiled from nothing (0), and after a change in one line (1). `nucleic` and `compiler` are from
+the benchmarks of ecraven, 3562 and 11275 lines:
+
+| | hello: 0 | 1 | nucleic: 0 | 1 | compiler: 0 | 1 |
+|---|--:|--:|--:|--:|--:|--:|
+| **all** | 0.46 | 0.47 | 28.4 | 3.9 | 152 | 7.9 |
+| our compiler | 0.15 | 0.16 | 0.41 | 0.43 | 2.2 | 2.2 |
+| ... of it, its collector | 0.02 | 0.02 | 0.06 | 0.06 | 0.27 | 0.27 |
+| cutting the C into parts (awk) | 0.00 | 0.00 | 0.04 | 0.03 | 0.23 | 0.23 |
+| GCC proper (cc1) | 0.05 | 0.05 | 27.0 | 3.1 | 143 | 4.6 |
+| ... of it, the front end | 0.02 | 0.02 | 2.1 | 0.7 | 16 | 3.0 |
+| assembler | 0.00 | 0.01 | 0.38 | 0.06 | 2.8 | 0.23 |
+| joining the parts (ld -r, objcopy) | 0.00 | 0.00 | 0.02 | 0.02 | 0.24 | 0.24 |
+| linking | 0.26 | 0.25 | 0.31 | 0.31 | 0.53 | 0.49 |
+| parts compiled | 1 | 1 | 20 | 2 | 198 | 2 |
+| elapsed | 0.56 | 0.59 | 15.8 | 3.4 | 86 | 7.2 |
+
+(Ryzen 6850U, gcc 16, `-O2`, `JOBS=2`, no ccache, commit d2a4153; the least of 5 runs for hello, of 3 for the others. The machine was busy, with a
+load of 32 to 45 for its 16 processors. With 9 to 25, an earlier version took 119 s for `compiler` from nothing, and 5.9 after a change.
+The rows are not from the same runs as the sums.)
+
+So what counts depends on the case:
+
+- **From nothing**, it is GCC's back end. Its front end is a tenth, as each part has only the declarations that it needs.
+- **After a change in a large program**, it is the part with the data. It is compiled each time, since other constants or other code
+  move what is in it, and GCC reads 156549 words as C expressions: 3.9 s for `compiler`, against 0.8 s for the part with the change.
+  In `nucleic` it takes 0.7 s, and the changed part 2.3 s.
+- **For a small program**, it is the linker, with half of the time.
+- Cutting the C took 1.0 s for `compiler` when it started a process for the directory of each part.
+- Our compiler has 1 or 2% from nothing if the program is not tiny, and 11 or 28% after a change; its collector has an eighth of that.
+
+To be tried: the data in assembler. The same part, with its words as `.quad data+137, ...` in an `__asm__`, takes GCC 0.8 s instead of 4.0, and 128 MB instead of 571,
+and all words of the object are the same.
+
+`-ftime-report` is no help here: with it GCC took 49 s for `nucleic` instead of 27, and said that 18 were for parsing. The row "front end" is a run with `-fsyntax-only`,
+and "our compiler" one with `CC=true`, without awk: it includes the shell that starts the others.
+
+After one changed line in our own compiler (at 1e9990c, busy machine): `make` takes 46 to 51 s, of them the seed 22 to write the C. `make quick`, which does not
+use the seed, takes 32 to 33. GCC compiles 4 of 228 parts, both times.
+
+**The first collection.** With 32 MB instead of 4 allocated before the first collection, and 32 instead of 16 as the usual distance to the next,
+our compiler would take 0.02 to 0.05 s less:
+
+| | hello | nucleic | compiler |
+|---|--:|--:|--:|
+| 4 and 16 MB (now): collector, ms | 21 | 61 | 268 |
+| 32 MB | 0 | 45 | 234 |
+| 64 MB | 0 | 22 | 226 |
+| 128 MB | 0 | 0 | 163 |
+| 4 and 16 MB (now): most memory of the process, MB | 32 | 70 | 249 |
+| 32 MB | 40 | 72 | 243 |
+| 64 MB | 40 | 84 | 247 |
+| 128 MB | 40 | 128 | 231 |
 
 ## Long procedures
 

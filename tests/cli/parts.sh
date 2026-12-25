@@ -27,7 +27,7 @@ cat >old.scm <<'END'
 END
 sed 's/^(print/;; Lines move, and so do places in the data.\n(define (cubes l) (map (lambda (x) (* x x x)) l))\n(print (cubes (list 4 5)) "a new string" (quote new-symbol))\n&/' old.scm >new.scm
 # Their C files have the same name, as that of one program has: it is in the objects.
-mkdir a b
+mkdir a b c
 "$root/bin/tower" --whole -c old.scm -o a/p.c && "$root/bin/tower" --whole -c new.scm -o b/p.c || fail "does not compile"
 build a/p old; build b/p new; OPT=-O1 build a/p optimized
 [ "$(./new | head -n 1)" = '(64 125)a new stringnew-symbol' ] || fail "the program is wrong"
@@ -36,6 +36,9 @@ again a/p out; parts=$(wc -l <count); cmp old out || fail "from nothing"
 [ "$parts" = "$(ls kept | wc -l)" ] && [ "$parts" -gt 4 ] || fail "$parts parts, but $(ls kept | wc -l) are kept"
 again a/p out; cmp old out || fail "the same again"
 [ ! -s count ] || fail "the same again, and gcc runs $(wc -l <count) times"
+sed '1s/PARTS=/&1/' a/p.c >c/p.c; again c/p out     # the number of parts is no reason to compile the others again
+cmp a/p.c c/p.c >/dev/null && fail "the first line does not say how many parts there are"
+[ ! -s count ] || fail "another number of parts, and gcc runs $(wc -l <count) times"
 again b/p out; cmp new out || fail "after an edit"
 [ "$(wc -l <count)" -le 3 ] || fail "after an edit, $(wc -l <count) of $parts parts are compiled"
 [ "$(ls kept | wc -l)" -le $((parts + 1)) ] || fail "old parts are left"
