@@ -207,6 +207,7 @@
                         (and (record? e) (= (var-sets e) 0))
                         (and (pair? e) (eq? (car e) 'global) (known-global? (global-info (cadr e))))))
                (set-var-value! v e)
+               (if simplified? (set-var-info! v 'parameter))
                kept)
               ((and simplified? (lambda-form? e) (not (list-ref e 3)) (= (var-sets v) 0) (> (var-refs v) 0)
                     (eqv-fixnum? (var-refs v) (var-info v)) (or (= (var-refs v) 1) (small? e #f)))
@@ -263,6 +264,7 @@
                   (if (= (length args) (length (caddr (cdr v))))
                       (apply-lambda (counted-copy (cdr v)) args)
                       (cons 'call (cons (cdr v) args))))
+                 ((and (eq? (var-info f) 'parameter) (wrong-number? v args)) (arity-error v args))
                  (else (simplify-call v args)))))
         ((and (lambda-form? f) (not (list-ref f 3)) (= (length args) (length (caddr f))))
          (apply-lambda f args))
@@ -282,6 +284,19 @@
                           (else (cons 'call (cons f args))))))
                  (else (cons 'call (cons (simplify f) args))))))
         (else (cons 'call (cons (simplify f) args)))))
+
+;; An inlined procedure may call its parameter in several ways, of which only some fit the procedure that
+;; we now know it to be: as `call-with-values' does with its consumer. The others are errors if they are
+;; reached. That is not for sure, so nobody should be warned of a wrong call.
+(define (wrong-number? f args)
+  (and (pair? f) (eq? (car f) 'global)
+       (let ((g (global-info (cadr f))))
+         (and (known-global? g)
+              (let* ((e (global-value g)) (rest? (list-ref e 3)) (n (- (length (caddr e)) (if rest? 1 0))))
+                (not ((if rest? >= =) (length args) n)))))))
+(define (arity-error f args)
+  (make-begin (append (filter (lambda (a) (not (droppable? a))) args)
+                      (list (list 'call '(global %trap) ''arity f (list 'quote (length args)))))))
 
 ;; ((lambda (x ...) body) arg ...) with simplified args
 (define (apply-lambda e args)
