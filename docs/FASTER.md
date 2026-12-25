@@ -124,6 +124,34 @@ Two more observations:
 - **The leaders of ecraven's table use neither.** In his results the geometric means relative to Gambit are Chez 0.81, Loko 1.22, Bigloo 1.34 [10]. Chez
   has type recovery inside procedures; Bigloo has static BBV, but its switch is off by default [7]. Guile, which has a JIT (without profiles: from memory), takes 2.06.
 
+### Doors, typed parts, and what they are worth (question 19)
+
+Counted in four of the real programs (bench/real, inputs of about a tenth, one run each, compiled whole). The C is made once; then groups of tests get the answer that they
+always gave in this run as a constant, gcc compiles again, and the instructions of the program are counted (without the runtime's). So these are **upper bounds**: nothing is built, and
+what makes a test needless may cost something itself. Time was not measured. Instructions saved, in percent; 1 to 5 add up, each counted after the ones above it:
+
+| | diff | markdown | pratt | query | what could do it | code |
+|---|---|---|---|---|---|---|
+| 1. known in the procedure, but lost at a join or loop | 7.4 | 0.5 | 0.4 | 0.4 | (a) two versions of loops and joins | + |
+| 2. **proved by types over the whole program** | 6.8 | 7.0 | 4.2 | 4.5 | (b) one analysis, then nothing at run time | **-** |
+| 3. the caller, or who returned the value, had tested it | 2.4 | 8.3 | 1.9 | 1.9 | doors, or a version for each kind of caller | + |
+| 4. always the same in this run, nothing proves it | 6.9 | 12.2 | 13.6 | 9.5 | (c) profiles, with guards; or a promise of the programmer | + |
+| 5. indices, overflow | 9.5 | 1.1 | 0.8 | 1.2 | ranges | |
+| *(d) doors for parameters, counted alone* | *1.5* | *6.3* | *1.1* | *1.4* | takes from rows 1 to 3 | + |
+
+**(d) Doors**: one body, two entries. Tests that a procedure surely makes on its parameters move to its start, and a caller that has proved them enters behind them. 27 to 35% of all
+executed tests are on parameters, but only 4 to 9% are made on every way before any effect or other error, so that they could move without changing which error comes first. Of these, a
+third to nearly all are known to the caller, tested there or proved by (b): 2 to 8% of the tests, in 25 to 40 procedures of each program. The others stand behind a decision, as `(if (null? l) ... (car l))`. Doors for results
+were not built into this count; tests on results are 0.3 to 1.9% of all.
+
+**(e) Statically typed parts**: procedures in which types over the whole program prove every test run 4 to 14% of the instructions (diff 6.5, markdown 13.6, pratt 4.4, query 10.8), those without
+any such test 2 to 7%. 79 to 89% are in procedures where at least one test stays open. (In pratt 9% could not be attributed.) So these programs do not fall into a typed and an untyped part, and a second, typed language inside
+R7RS would find little to work on by itself.
+
+**Recommendation: (b), ahead of time.** It gives 4 to 7% in all four, removes code, and never chooses at run time. Doors come after it, if at all: they pay in one program of four, and part of what
+they save, (b) saves, too (how much was not counted). (a) pays in one of four; do it only where a loop is seen to need it. For row 4, the largest, a JIT would have to earn its guards back; a promise
+in the source (branch `hints`) costs nothing to try. Open for (b): how long the analysis takes, and that it needs all callers, so modules compiled separately, `eval` and the REPL keep their tests.
+
 ### What I would do, and what would change my mind
 
 **Ahead of time, in three steps, and stop when a step gives less than 3% of the instructions of ecraven's programs:**
