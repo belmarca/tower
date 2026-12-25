@@ -253,7 +253,8 @@ Nothing waits for these; each says what is the case until you decide.
     `(import (scheme base) (tower syntax))` is enough to write a transformer; `for-syntax` imports are possible. Or Racket's strict rule, where everything is imported
     for each phase? Being built: the first; it is one line.
 19. **Type checks: ahead of time, or at run time?** In ecraven's programs 23% of the executed tests see one type only, but whole-program types cannot prove it: this
-    part is what BBV and a JIT compete for (bench/: 4%). The study (docs/FASTER.md) recommends ahead of time, in steps, and no JIT: see "The main goal" above for the numbers.
+    part is what BBV and a JIT compete for (bench/: 4%). What there is to gain at all, in time (no test left, by whatever way): puzzle 47%, array1 28%, fft 18%,
+    simplex 15%, conform 14%, most programs on lists and trees 0 to 11%. The study (docs/FASTER.md) recommends ahead of time, in steps, and no JIT: see "The main goal" above for the numbers.
     Being built now, as every choice needs it: facts proved inside one procedure. Waiting for you: a second body of a procedure for the usual case, a small form of BBV (two
     versions at most), and types of parameters and results inside a module. The first is designed, the second only sketched; neither is built.
 20. (Not urgent.) **The processor's counters** (cache misses, wrong predictions) would make work on the collector and on memory less of a guess. They are closed here; opening them,

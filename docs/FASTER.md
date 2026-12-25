@@ -6,7 +6,7 @@ has a number in brackets; what is neither is called a guess. The machine was bus
 ## 1. Type checks: remove them ahead of time, at run time, or with a profile?
 
 **In short.** If no test for types, indices or overflow could ever fail, and no slow path of arithmetic were in the way, the code of programs that work on lists and trees
-would execute 14 to 20% fewer instructions, and loops over vectors and numbers 12 to 68% fewer (measured, 15 programs). In time it is less: static basic block
+would execute 14 to 20% fewer instructions, and loops over vectors and numbers 12 to 68% fewer (measured, 15 programs). In time it is less, 0 to 14% and 10 to 50% (below): static basic block
 versioning removed more than half of the tests and gained about 10% [1]. Of the tests that ecraven's programs execute, 23% ask about a value that has one type in the whole run, though no simple
 analysis can prove it. **But for a single test for a pair or a fixnum, the guard of a JIT compiler is the same test.** A guess only wins if one guard takes the place of several tests, or if it
 allows something else, such as inlining. So: ahead of time, first inside procedures and above all in loops, then two versions where paths meet, then types across calls inside a module; no JIT compiler
@@ -32,8 +32,22 @@ happen. Then the tests for them disappear, with all that they keep gcc from doin
 - A bound for profiles, and for JIT compilers that inline nothing new: also drop every branch that this run did not take. nqueens 0.56, puzzle 0.25,
   nucleic 0.67, quicksort 0.70, maze 0.71, conform 0.77, browse 0.82, dynamic 0.83, earley 0.84. It needs a perfect prediction and guards that cost nothing, and it drops branches of
   the program itself, so it is too good. gcc's own profile feedback on our C: 0.95 to 1.05.
-- **Time will gain less than instructions**, as processors predict these tests well. That is the experience of all who measured both (table below). Our own
-  times of these variants are missing: it is the first thing to do on a quiet machine.
+- **Time gains less than instructions**, as processors predict these tests well. CPU time of the same variants, relative to now, of the whole program with its library and collector (some 0.35 s each, by turns, the
+  least of 9 runs; the machine was busy, so differences below 0.05 mean nothing):
+
+| loops | no test fails | and no slow arithmetic | | others | no test fails | and no slow arithmetic |
+|---|--:|--:|---|---|--:|--:|
+| puzzle | 0.53 | 0.51 | | conform | 0.86 | 0.86 |
+| array1 | 0.72 | 0.70 | | nucleic | 0.89 | 0.89 |
+| sum | 1.43 | 0.65 | | browse | 0.91 | 0.92 |
+| fft | 0.82 | 0.74 | | maze | 0.92 | 0.89 |
+| simplex | 0.85 | 0.77 | | nqueens | 1.03 | 0.92 |
+| matrix | 0.93 | 0.89 | | dynamic | 0.97 | 0.95 |
+| quicksort | 0.94 | 0.90 | | earley | 1.00 | 1.02 |
+| ray | 0.97 | 0.94 | | | | |
+
+  So whoever removes all tests, by whatever way, makes loops over vectors and numbers 10 to 50% faster, and other programs at most 14%, some not at all. (sum: a loop of a few instructions, for which gcc found
+  worse code without the test than with it.)
 
 ### Who could remove which test?
 
@@ -261,8 +275,6 @@ By (gain over many programs) / (lines). Lines of things not built are guesses. "
 | 9 | Two versions at joins and loops for all types (step 2) | up to 8% of the tests, from the table in section 1 | 100 | below 3% of the instructions |
 | 10 | Unknown calls with one possible target, found by the flow in a module: a direct call, then inlining | 60 instructions each; one target for 97% of the calls in conform and 75% in matrix, but only 9 of 54 programs call much, and in four of these the analysis finds many targets. conform needs less: a small procedure that returns a closure, inlined where a global is defined, makes that global known | 150, on top of 8 | only conform gains |
 | 11 | Try inlining, and measure what is left (cp0) | none here | 60 | code grows more than programs gain |
-
-**First to find out, before anybody builds:** all variants of section 1 in time.
 
 **Not worth it, by what we know:** gcc's profile feedback (-5 to +5% instructions, not timed), sharing closures (3.6% in Chez, we make hardly any), faster start, a JIT compiler now.
 
