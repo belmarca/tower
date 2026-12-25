@@ -72,7 +72,7 @@
 
 ;; Assigned, and not defined before: probably a mistake in the name. The compiler warns too.
 (define (%warn-of-unbound name)
-  (write-string (string-append "warning: unbound variable: " (symbol->string name) "\n") stderr))
+  (write-string (string-append "warning: unbound variable: " (symbol->string (%without-prefix name)) "\n") stderr))
 
 ;;; ---------------------------------------------------------------- Variables
 
