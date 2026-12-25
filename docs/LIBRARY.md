@@ -300,7 +300,7 @@ Green threads, spread over all cores. How they work: [RUNTIME.md](RUNTIME.md).
     (thread-interrupt! t f)    make t call (f) now, whatever it is doing, then go on; #f if it has ended
     (thread-raise! t x)        raise x in t: ends it, unless it handles x; #f if it has ended. If t is cleaning up, after that
 
-    (show-threads)             what the threads with a name are doing, with their frames
+    (show-threads)             what the threads with a name are doing, with their frames; also if they are cleaning up
     (named-threads)  (thread-frames t)
 
 `wait-for-input` returns `#f` if so many seconds have passed, else `#t`: then try to read. Rarely, there is nothing

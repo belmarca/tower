@@ -44,13 +44,13 @@
 ;; here: so we lock and unlock inside of what is a call to dynamic-wind (see control.scm), and
 ;; `after' looks at what is left to do. The first time, `before' has nothing to do.
 (define (%call-with-mutex m thunk)
-  (let ((entered #f) (outside (%dynamic)))
-    (%set-dynamic! (%inside (cons (vector (lambda () (if entered (%keep! m))) (lambda () (%release! m)) outside) (%winds))))
+  (let ((%entered #f) (%outside (%dynamic)))
+    (%set-dynamic! (%inside (cons (vector (lambda () (if %entered (%keep! m))) (lambda () (%release! m)) %outside) (%winds))))
     (mutex-lock! m)
-    (set! entered #t)
+    (set! %entered #t)
     (let ((result (thunk)))
       (mutex-unlock! m)
-      (%set-dynamic! outside)
+      (%set-dynamic! %outside)
       result)))
 
 ;; The mutex is not ours while we wait. Whoever makes us leave from here, by an exception

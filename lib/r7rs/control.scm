@@ -15,18 +15,19 @@
 (define (%winds) (%dynamic-ref 'winds '()))
 
 ;; Both run whole, and `after' runs if `before' has: errors that other threads send have to wait
-;; (see lib/interrupt.scm).
+;; (see lib/interrupt.scm). This may become a part of a procedure of the program, whose backtraces do not
+;; show variables like %late.
 (define (r7:dynamic-wind before thunk after)
-  (let* ((outside (%dynamic)) (late (cons (%thread) '())) (cleaning-up (cons late outside)))
-    (%set-dynamic! cleaning-up)         ; as %clean-up, but with one binding for both
+  (let* ((%outside (%dynamic)) (%late (cons (%thread) '())) (%cleaning-up (cons %late %outside)))
+    (%set-dynamic! %cleaning-up)        ; as %clean-up, but with one binding for both
     (before)
-    (%set-dynamic! (%inside (cons (vector before after outside) (%winds))))
-    (if (pair? (cdr late)) (%raise-late! late))
+    (%set-dynamic! (%inside (cons (vector before after %outside) (%winds))))
+    (if (pair? (cdr %late)) (%raise-late! %late))
     (let ((result (thunk)))
-      (%set-dynamic! cleaning-up)
+      (%set-dynamic! %cleaning-up)
       (after)
-      (%set-dynamic! outside)
-      (if (pair? (cdr late)) (%raise-late! late))
+      (%set-dynamic! %outside)
+      (if (pair? (cdr %late)) (%raise-late! %late))
       result)))
 (define (%inside winds) (cons (cons 'winds winds) (vector-ref (car winds) 2)))
 

@@ -216,7 +216,7 @@
     (for-each (lambda (t) (%show-thread t port)) (named-threads))))
 (define (%show-thread t port)
   (let ((frames (filter (lambda (f) (not (%frame-from? f '("lib/dynamic.scm" "lib/errors.scm")))) (thread-frames t))))
-    (write-string (string-append "thread " (%name->string (thread-name t))
+    (write-string (string-append "thread " (%name->string (thread-name t)) (if (%cleaning-up? t) " (cleaning up)" "")
                                  (cond ((eq? t (%thread)) ": this one")
                                        ((thread-waits-for t) (string-append " waits for " (%waits-for-what t) ":"))
                                        ((null? frames) ": running, or about to")

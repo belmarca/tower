@@ -76,9 +76,15 @@
 
 ;; Our binding, or #f if we are not cleaning up. A thread inherits the dynamic state of its parent, but
 ;; does not clean up for it. That of the main thread may be from before there were threads.
-(define (%late)
-  (let ((me (%thread)) (state (%dynamic)))
-    (or (assq me state) (and (eq? me %main-thread) (assq #f state)))))
+(define (%late) (%late-in (%dynamic) (%thread)))
+(define (%late-in state t) (or (assq t state) (and (eq? t %main-thread) (assq #f state))))
+;; Is t cleaning up? Only known if it is waiting or ready to run: then the state is in its stack, a continuation,
+;; where a record has its type.
+(define (%cleaning-up? t)
+  (let ((k (thread-resume t)))
+    (cond ((eq? t (%thread)) (%late))
+          ((or (not k) (procedure? k)) #f)
+          (else (%late-in (%record-ref (if (vector? k) (vector-ref k 0) k) 0) t)))))
 ;; To keep an error must be quick: if others send them faster than that, one comes on top of the other.
 (define (%raise-or-keep c) (%raise-late! (list #f c)))
 

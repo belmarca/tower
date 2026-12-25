@@ -86,10 +86,11 @@ END
 
 # A clean-up that waits for ever is a deadlock as well: also if errors are kept until it is done.
 for clean_up in "(with-cleanup (lambda () (car 1)) wait)" \
-    "(let ((t (spawn (lambda () (with-cleanup (lambda () 1) wait))))) (sleep .01) (thread-raise! t 'a) (thread-raise! t 'b) (thread-join t))"; do
+    "(let ((t (spawn (lambda () (with-cleanup (lambda () 1) wait)) 'sleeper))) (sleep .01) (thread-raise! t 'a) (thread-raise! t 'b) (thread-join t))"; do
     echo "(define (wait) (channel-receive! (new-channel))) $clean_up" >"$tmp/waits.scm"
     "$root/bin/tower" "$tmp/waits.scm" -o "$tmp/waits" && timeout 20 "$tmp/waits" >"$tmp/out" 2>&1
-    [ $? = 70 ] && grep -q '^error: deadlock' "$tmp/out" || { failed=$((failed + 1)); echo "FAILED: $clean_up"; head -20 "$tmp/out"; }
+    [ $? = 70 ] && grep -q '^error: deadlock' "$tmp/out" && { [ "$clean_up" = "${clean_up#*sleeper}" ] || grep -q '^thread sleeper (cleaning up) waits for a channel' "$tmp/out"; } ||
+        { failed=$((failed + 1)); echo "FAILED: $clean_up"; head -20 "$tmp/out"; }
 done
 
 [ $failed = 0 ] && echo "threads: all tests passed"
