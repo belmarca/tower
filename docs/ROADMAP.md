@@ -134,8 +134,9 @@ Fast builds still count, as far as the development loop needs them. The expander
 - [~] **Cheaper calls and returns** (branch `cheap-calls`): a call of an unknown procedure takes 60 instructions, 47 in Gambit, 23 in Chez. Three changes for every program: 3 to 7% of the instructions
 - [x] **call/cc** (branch `callcc`, merged): the usual case of an R7RS continuation in the runtime, and only the frames that are needed are copied back: ctak 0.20 to 0.14 s, two stacks that take turns 0.73 to 0.17
 - [~] **The collector** (branch `collector`): 60% of gcbench, 57% of earley, 41% of graphs, 33% of dynamic. First a picture, then `generations` brought up to date (question 9)
-- [~] **Base cases before registers are saved** (branch `entry`): direct functions save up to six registers even if they return at once, as three of four calls in tak do. By hand in
-      the C: (tak 32 16 8) from 0.33 to 0.14 s, where C itself takes 0.17 and Chez 0.23. Being built in a general form
+- [-] **Base cases before registers are saved** (branch `entry`, 59743a1, works, NOT merged): tak takes 0.46 of the time, but of all programs only tak gains, for 100 lines:
+      that would be work for a benchmark, not for programs. Splitting other recursions, too, made fib 12% better, but binary-trees 6% and primes 5% worse (instructions)
+- [~] The address of the thread's state is loaded again and again: cheaper with `-ftls-model=local-exec` for code that can only be in an executable. Tried: primes -5% instructions, ack and fib -2%
 - [~] **A fast R7RS library** (branch `library-speed`): the three furthest behind lose their time in ours: characters in and out, `equal?`, `symbol->string`
       First: comparing a flonum with an exact integer made a ratio, with shifts and a gcd: (< .3 1) takes about 200 ns and (< 1e-9 0) 600, where 10 are enough.
       Measured, 151 operations, instructions of ours: read-char 351, write-char 294, symbol->string 371, read-line of 49 characters 1445, read-string of 50 23,551, `read` of a
