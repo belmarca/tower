@@ -10,10 +10,10 @@
 
 ;; The calls to dynamic-wind that we are inside of, innermost first, each as a
 ;; vector #(before after dynamic-state). The list is a dynamic binding, like
-;; handlers and parameters. The state is that of the call to dynamic-wind: in
+;; handlers and parameters, but its key is #t: only_bindings in runtime/c/control.c looks for it. The state is that of the call to dynamic-wind: in
 ;; it, `before' and `after' are to be run.
 (define (%winds) (%winds-in (%dynamic)))
-(define (%winds-in state) (let ((b (assq 'winds state))) (if b (cdr b) '())))
+(define (%winds-in state) (let ((b (assq #t state))) (if b (cdr b) '())))
 
 ;; Both run whole, and `after' runs if `before' has: errors that other threads send have to wait
 ;; (see lib/interrupt.scm). This may become a part of a procedure of the program, whose backtraces do not
@@ -30,7 +30,7 @@
       (%set-dynamic! %outside)
       (if (pair? (cdr %late)) (%raise-late! %late))
       result)))
-(define (%inside winds) (cons (cons 'winds winds) (vector-ref (car winds) 2)))
+(define (%inside winds) (cons (cons #t winds) (vector-ref (car winds) 2)))
 
 ;; The winds are part of the dynamic state. If that is still the same, and there is one value, as is usual, the
 ;; runtime goes to k by itself. Otherwise it calls this, state being that in which k was made. If the compiler has
@@ -45,19 +45,23 @@
 ;; Leave the winds of `from' that are not in `to', innermost first, then enter
 ;; those of `to' that are not in `from', outermost first. Both lists share a tail.
 (define (%rewind! from to)
+  (define (tail? l of) (or (eq? l of) (and (pair? of) (tail? l (cdr of)))))
   (define (drop l n) (if (> n 0) (drop (cdr l) (- n 1)) l))
   (define (common a b) (if (eq? a b) a (common (cdr a) (cdr b))))
-  (if (not (eq? from to))
-      (let* ((excess (- (length from) (length to)))
-             (shared (common (drop from excess) (drop to (- excess)))))
-        (let leave ((l from))
-          (when (not (eq? l shared))
-            (let ((outside (vector-ref (car l) 2))) (%clean-up outside (vector-ref (car l) 1) outside))
-            (leave (cdr l))))
-        (let enter ((l to))
-          (when (not (eq? l shared))
-            (enter (cdr l))
-            (%clean-up (vector-ref (car l) 2) (vector-ref (car l) 0) (%inside l)))))))
+  (define (leave l shared)
+    (when (not (eq? l shared))
+      (let ((outside (vector-ref (car l) 2))) (%clean-up outside (vector-ref (car l) 1) outside))
+      (leave (cdr l) shared)))
+  (define (enter l shared)
+    (when (not (eq? l shared))
+      (enter (cdr l) shared)
+      (%clean-up (vector-ref (car l) 2) (vector-ref (car l) 0) (%inside l))))
+  (cond ((tail? to from) (leave from to))        ; the usual case: only out, or not at all
+        (else
+         (let* ((excess (- (length from) (length to)))
+                (shared (common (drop from excess) (drop to (- excess)))))
+           (leave from shared)
+           (enter to shared)))))
 
 ;;; ---------------------------------------------------------------- Exceptions
 
@@ -128,6 +132,7 @@
 
 (define (r7:make-parameter value . converter) (apply make-parameter value converter))
 
+(define (%parameterize-one parameter value thunk) (%with-binding parameter (parameter %convert value) thunk))
 ;; bindings: ((parameter . value) ...)
 (define (%parameterize bindings thunk)
   (let ((saved (%dynamic))

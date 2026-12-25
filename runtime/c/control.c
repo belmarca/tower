@@ -327,25 +327,28 @@ void push_underflow(struct processor *P, word continuation, size_t offset)
 
 SEGMENT(rt_underflow)
 {
-    word k = SAVED(1), *image = STACK_IMAGE(k);
-    size_t from = UNFIX(SAVED(2)), end = IMAGE_WORDS(k), to = from + 1;
+    word k = SAVED(1), *image = STACK_IMAGE(k), *end = image + IMAGE_WORDS(k), *from = image + UNFIX(SAVED(2)), *to = from + 1;
     /* Whole frames only: a frame ends where the next return address is. First a single one, as the stack
     ** may soon be captured again, or left; then as much as before, so that a deep stack takes few steps. */
-    size_t least = from < 32 ? from : 32;
-    while (to < end && (to - from < least || TAG_OF(image[to]) != TAG_CODE)) to++;
+    if (UNLIKELY(from != image)) {
+        to = from + (from - image < 32 ? from - image : 32);
+        if (to > end) to = end;
+    }
+    while (to < end && TAG_OF(*to) != TAG_CODE) to++;
     /* The last frame can lead on to another continuation. Take it along: if we led to it, a loop that
     ** captures its stack each time would make a chain. */
-    if (to < end && image[to] == CODE(rt_underflow)) to = end;
+    if (to < end && *to == CODE(rt_underflow)) to = end;
     /* Those who are returned to next rely on this test: see UNTESTED_RETURN. */
     POLL_RETURN(to - from);
-    POP_FRAME(2);
-    if (to < end) {
-        vm.sp = sp;
-        push_underflow(&vm, k, to);
-        sp = vm.sp;
-    }
-    sp -= to - from;
-    memcpy(sp, image + from, (to - from) * sizeof(word));
+    if (to < end) SAVED(2) = FIX(to - image);               /* our frame stays, for what is left */
+    else POP_FRAME(2);
+    /* Two words at a time, from the end. If their number is odd, one more goes below the stack, where nothing is:
+    ** it is the one before `from`, a word of the image or of the header. */
+    do {
+        to -= 2, sp -= 2;
+        memcpy(sp, to, 2 * sizeof(word));
+    } while (to > from);
+    sp += from - to;
     RETURN(a1);
 }
 
@@ -423,6 +426,18 @@ SEGMENT(rt_call_cc_or)
     CALL_CC(a2);
 }
 
+/* Is there no dynamic-wind between these dynamic states? Its binding has the key #t: see lib/r7rs/control.scm. We only look at
+** the usual case, a few handlers and parameters bound since; if it is another, that library finds out. */
+static int only_bindings(word from, word to)
+{
+    for (int i = 0; i < 16 && IS_PAIR(from); i++) {
+        if (IS_PAIR(CAR(from)) && CAR(CAR(from)) == TRUE) return 0;
+        from = CDR(from);
+        if (from == to) return 1;
+    }
+    return 0;
+}
+
 SEGMENT(rt_continue_otherwise)                              /* a1: the list of the values */
 {
     POLL(rt_continue_otherwise, 1 | WITH_SELF);
@@ -442,7 +457,7 @@ SEGMENT(rt_continue_otherwise)                              /* a1: the list of t
 SEGMENT(rt_continue)
 {
     word k = CLOSURE_VAR(self, 0), level = CLOSURE_VAR(self, 1), otherwise = CLOSURE_VAR(self, 2);
-    if (otherwise != FALSE && (vm.argc != 1 || vm.dynamic != OBJECT_FIELD(k, 1))) {
+    if (otherwise != FALSE && (vm.argc != 1 || (vm.dynamic != OBJECT_FIELD(k, 1) && !only_bindings(vm.dynamic, OBJECT_FIELD(k, 1))))) {
         vm.retry_segment = (word)(uintptr_t)rt_continue_otherwise;
         vm.retry_count = 0;
         FORWARD(rt_collect_rest);

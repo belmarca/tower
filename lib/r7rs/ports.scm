@@ -84,7 +84,7 @@
 (define (r7:call-with-input-file path f) (r7:call-with-port (%open-input-port path #t 'call-with-input-file) f))
 (define (r7:call-with-output-file path f) (r7:call-with-port (%open-output-port path #t 'call-with-output-file) f))
 (define (%with-current-port parameter port thunk)
-  (r7:call-with-port port (lambda (p) (%parameterize (list (cons parameter p)) thunk))))
+  (r7:call-with-port port (lambda (p) (%parameterize-one parameter p thunk))))
 (define (r7:with-input-from-file path thunk)
   (%with-current-port r7:current-input-port (%open-input-port path #t 'with-input-from-file) thunk))
 (define (r7:with-output-to-file path thunk)

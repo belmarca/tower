@@ -71,9 +71,17 @@ collection.
 **What the program gets** is one closure of four words, which `rt_continue` runs: the continuation, the level of
 callbacks from C, and a procedure for what the runtime does not do by itself. For `call/cc` of the core there is none. That of R7RS
 gives a fixed procedure of its library, `%go-to`: if the continuation gets not just one value, or if the dynamic state is
-not that of the capture, so that there may be a `dynamic-wind` in between, `rt_continue` calls it with the continuation,
+not that of the capture and there may be a `dynamic-wind` in between, `rt_continue` calls it with the continuation,
 the list of the values, and that state. So nobody pays for this whose continuation is called in the usual way; and nothing is
 allocated for it, as all that `%go-to` needs is in the closure that it gets.
+
+**The way back** is what costs: every capture is followed by at least one `rt_underflow`. The underflow frame stays where it is, and only its
+offset changes, until nothing is left. The words are copied two at a time from the end; if their number is odd, one word more goes below the stack,
+where nothing is. Whether there may be a `dynamic-wind` in between, `rt_continue` sees itself in the usual case: when up to 16 bindings were
+added since the capture, and none is that of the winds (its key is `#t`), only handlers and parameters are to be dropped, which the state of
+the continuation does. Rejected: `memcpy`, with which all of
+`bench/control` that captures takes more instructions; a loop that copies word by word, and a minimum computed at each return though it is only of use from the
+second frame of a stack on. With both, threads took 13240 instead of 12385 with `memcpy`, and without the minimum 12953; now 12063.
 
 **Rejected: leave the frames where they are**, as nobody holds the continuation any more when the receiver has returned, or
 has not stored it. In `(+ x (call/cc (lambda (c) (set! k c) 0)))` the frame with `x` would be used in place and popped after the first

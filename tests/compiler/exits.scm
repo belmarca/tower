@@ -57,6 +57,20 @@
 (define (mixed2 x) (call/cc (lambda (j) (list x (call/cc (lambda (k) (if (= x 0) (j 'j)) (if (= x 1) ((opaque k) 'k)) x))))))
 (check 'mixed2 (map mixed2 '(0 1 2)) '(j (1 k) (2 2)))
 
+;; Three, one inside of the other, of which only the middle one is kept: then all are analyzed again. Come back to it, and
+;; leave each of them from the innermost place
+(define (three x)
+  (let* ((again #f) (n 0)
+         (r (call/cc (lambda (a)
+              (list 'a (call/cc (lambda (b)
+                (set! again b)
+                (list 'b (call/cc (lambda (c)
+                  (if (= x 0) (a 'from-a)) (if (= x 1) (b 'from-b)) (if (= x 2) (c 'from-c))
+                  'end))))))))))
+    (set! n (+ n 1))
+    (if (= n 1) (again (list r)) (list n r))))
+(check 'three (map three '(0 1 2 3)) '((2 (a (from-a))) (2 (a ((a from-b)))) (2 (a ((a (b from-c))))) (2 (a ((a (b end)))))))
+
 ;; Kept, assigned, returned
 (define (again)
   (let* ((n 0) (saved #f) (x (call/cc (lambda (k) (set! saved k) 0))))
