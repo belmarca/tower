@@ -6,6 +6,7 @@
 (include "unicode.scm")
 (include "numbers.scm")
 (include "chars.scm")
+(include "complex.scm")
 (include "utf-8.scm")
 (include "strings.scm")
 (include "data.scm")

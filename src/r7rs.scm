@@ -200,12 +200,17 @@
   (check-form (list? x) x)
   (let* ((f (expand-r7rs (car x) set)) (args (expand-each (cdr x) set)) (n (length args))
          (g (and (pair? f) (eq? (car f) 'global) (cadr f))) (binary (and (= n 2) (assq g r7rs-binary-versions))))
-    (cond ((not g) (cons 'call (cons f args)))
+    (cond ((not g) (general-call f args))
           ((inline-arithmetic g args))
           (binary (list 'call (list 'global (cdr binary)) (car args) (cadr args)))
           ((and (primitive g) (or (not (primitive-args (primitive g))) (= n (primitive-args (primitive g)))))
            (cons 'prim (cons g args)))
-          (else (cons 'call (cons f args))))))
+          (else (general-call f args)))))
+;; The convention for calls has room for the number of arguments in a byte (backend-c.scm). With more, there is `apply'.
+(define (general-call f args)
+  (if (<= (length args) 255)
+      (cons 'call (cons f args))
+      (list 'call '(global apply) f (fold-right (lambda (a l) (list 'prim 'cons a l)) ''() args))))
 
 ;; ---- Arithmetic ----------------------------------------------------------------------------
 
@@ -223,11 +228,19 @@
     ((1)
      (case name
        ((r7:-) (operation '%negate (cons ''-1 args) #t (lambda (name) name)))
-       ((r7:sqrt) (with-atoms args (lambda (a) (when-type 'flonum? a (list 'prim 'flsqrt a) (list 'call '(global exact:sqrt) a)))))
+       ((r7:sqrt)
+        (with-atoms args
+          (lambda (a)
+            (let ((root (new-var 'root)) (call (list 'call '(global r7:sqrt) a)))
+              ;; (%root? root a): a is not negative, as the root is no nan (or a is nan). True for a sum of squares: see
+              ;; `not-negative?' in src/improve.scm.
+              (when-type 'flonum? a
+                (list 'let (list (list root (list 'prim 'flsqrt a))) (list 'if (list 'prim '%root? root a) root call))
+                call)))))
        ((r7:inexact)
         (with-atoms args
           (lambda (a) (when-type 'fixnum? a (list 'prim 'fixnum->flonum a)
-                                 (when-type 'flonum? a a (list 'call '(global exact:inexact) a))))))
+                                 (when-type 'flonum? a a (list 'call '(global r7:inexact) a))))))
        (else #f)))
     ((2) (and (assq name arithmetic-operations) (apply binary args)))
     ((0) #f)
@@ -528,11 +541,11 @@
           '(else => ... _ unquote unquote-splicing syntax-rules))
 
 ;; Included files are read as they are met, and take the place of the form.
-;; Paths are relative to the file being compiled.
+;; Paths are relative to the file with the form: 4.1.7. (If a macro made it, to the file that uses the macro.)
 (define (included-forms names fold? x)
   (check-form (and (pair? names) (every text? names)) x)
   (append-map (lambda (name)
-                (let ((path (source-path (text->utf8 name))))
+                (let ((path (source-path (text->utf8 name) (place-of (list x)))))
                   (if (not (r7:file-exists? (utf8->text path))) (r7rs-error (string-append "there is no file " path ":") x))
                   (read-source-file path fold?)))
               names))
@@ -543,8 +556,8 @@
 (define-r7rs-macro 'include (include-forms #f))
 (define-r7rs-macro 'include-ci (include-forms #t))
 
-(define (source-path path)
-  (if (string-prefix? "/" path) path (string-append (%directory-of source-file) path)))
+(define (source-path path place)
+  (if (string-prefix? "/" path) path (string-append (%directory-of (if place (car place) source-file)) path)))
 (define (%directory-of path)
   (let loop ((i (string-length path)))
     (cond ((= i 0) "") ((eq? (string-ref path (- i 1)) #\/) (substring path 0 i)) (else (loop (- i 1))))))

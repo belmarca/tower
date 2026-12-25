@@ -61,6 +61,21 @@
 (include-ci "included.scm")
 (check included-variable => 'included)
 (check (+ 1 (include "included-expression.scm")) => 43)
+(include "included/outer.scm")
+(check from-inner => 1)
 
+;; More arguments than the 255 that a call has room for: 1 2 ... 8, 64 times
+(define-syntax with-512 (syntax-rules () ((_ f) (four-times f (a b c) (1 2 3 4 5 6 7 8)))))
+(define-syntax four-times
+  (syntax-rules ()
+    ((_ f () (x ...)) (f x ...))
+    ((_ f (step . steps) (x ...)) (four-times f steps (x ... x ... x ... x ...)))))
+(define (sum . l) (apply + l))
+(define procedures (vector sum list (lambda (a b . rest) (length rest))))
+(check (with-512 sum) => 2304)
+(check (with-512 (vector-ref procedures 0)) => 2304)
+(check (length (with-512 (vector-ref procedures 1))) => 512)
+(check (with-512 (vector-ref procedures 2)) => 510)
+(check (with-512 +) => 2304)
 
 (finish)

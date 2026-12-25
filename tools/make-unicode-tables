@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """Write lib/r7rs/unicode.scm, from the Unicode database that comes with Python:
 
-    tools/make-unicode-tables > lib/r7rs/unicode.scm
+    tools/make-unicode-tables [DerivedCoreProperties.txt] > lib/r7rs/unicode.scm
+
+Python does not know the property Alphabetic. It is in that file of the Unicode database
+(in Debian's package unicode-data), of which we take the characters that Python knows, too.
 """
+import re
+import sys
 import unicodedata
 
 CHARS = [chr(n) for n in range(0x110000) if not 0xD800 <= n < 0xE000]
@@ -41,6 +46,15 @@ def expansions(f):
     return [(ord(c), f'"{f(c)}"') for c in CHARS if len(f(c)) > 1]
 
 
+def alphabetic(path):
+    found = set()
+    with open(path, encoding="utf-8") as lines:
+        for line in lines:
+            if m := re.match(r"([0-9A-F]+)(?:\.\.([0-9A-F]+))?\s*; Alphabetic\b", line):
+                found.update(range(int(m[1], 16), int(m[2] or m[1], 16) + 1))
+    return lambda c: ord(c) in found and unicodedata.category(c) != "Cn"
+
+
 def table(name, comment, rows):
     print(f"\n;; {comment}\n(define {name}\n  '#(", end="")
     line = ""
@@ -58,7 +72,8 @@ print(f""";;; unicode.scm -- character data, from Unicode {unicodedata.unidata_v
 ;;; Made by tools/make-unicode-tables: do not edit. Each group of four numbers,
 ;;; start end step value, gives a value to every step-th character from start to
 ;;; end. See chars.scm for the use.""")
-table("%letters", "Letters. The value is 0.", members(str.isalpha))
+table("%letters", "Letters: the property Alphabetic. The value is 0.",
+      members(alphabetic(sys.argv[1] if len(sys.argv) > 1 else "/usr/share/unicode/DerivedCoreProperties.txt")))
 table("%upper-case", "Upper case. The value is 0.", members(str.isupper))
 table("%lower-case", "Lower case. The value is 0.", members(str.islower))
 table("%decimal-digits", "Decimal digits, 0 to 9. The value is 0.",

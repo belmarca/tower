@@ -10,6 +10,7 @@
        => '(#t #f #t #t #t #f))
 (check (list (char-ci=? #\a #\A) (char-ci<? #\a #\B) (char-ci=? #\Σ #\ς #\σ) (char-ci>? #\b #\A)) => '(#t #t #t #t))
 (check (map char-alphabetic? '(#\a #\Z #\3 #\space #\λ #\é #\א #\中)) => '(#t #t #f #f #t #t #t #t))
+(check (map char-alphabetic? '(#\x2160 #\x345 #\x24D0 #\x300 #\x2460)) => '(#t #t #t #f #f)) ; the property Alphabetic, not letters only
 (check (map char-numeric? '(#\3 #\a #\x0664 #\x0AE6 #\x0EA6)) => '(#t #f #t #t #f))
 (check (map char-whitespace? '(#\space #\newline #\tab #\return #\a #\xA0 #\x2003 #\x3000)) => '(#t #t #t #t #f #t #t #t))
 (check (map char-upper-case? '(#\A #\a #\Σ #\σ #\3)) => '(#t #f #t #f #f))
