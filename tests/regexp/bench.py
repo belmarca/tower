@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Regular expressions compared with C: instructions for each byte of the text, and seconds.
 
-usage: bench.py      it takes ten minutes; see docs/REGEXP.md
+usage: bench.py      it takes some minutes; see docs/REGEXP.md
 
-The text is a log of 4 MB, always the same; we look for all matches, one after the other. The instructions
-are those of the first 50000 bytes less those of the first 10000, counted by tools/count-instructions one by
-one, in the libraries too: so what is done once, as starting and compiling a pattern, does not count. Seconds are
-CPU time for all of the text, the least of 5 runs, without that of a run on 0 bytes.
+The text is a log of 4 MB, always the same; we look for all matches, one after the other. What is done once, as
+starting and compiling a pattern, does not count. Instructions of ours are counted by tools/count-blocks for all of the text,
+less those for none; those of the C libraries, which it does not see, one by one by tools/count-instructions: for the
+first 50000 bytes less those for the first 10000. Seconds are CPU time for all of the text, the least of 5 runs, less that of a
+run on 0 bytes.
 
   constant    (regexp "...")
   string      the same, but known only at run time
@@ -54,15 +55,19 @@ def tower(name, kind, pattern):
     path = "%s/%s-%s" % (build, kind, name.replace(" ", "-").replace(",", ""))
     open(path + ".scm", "w").write(text + COUNT)
     subprocess.run([top + "/bin/tower", path + ".scm", "-o", path], check=True)
+    subprocess.run([top + "/tools/count-blocks", "-o", path + "-counting", path + ".scm"], check=True)
     return [path, pattern, log]
 
 def instructions(command):
+    ours = not command[0].endswith("/c")
     counter = top + "/build/count-instructions"
-    if not os.path.exists(counter): subprocess.run(["gcc", "-O2", top + "/tools/count-instructions.c", "-o", counter], check=True)
+    if not ours and not os.path.exists(counter):
+        subprocess.run(["gcc", "-O2", top + "/tools/count-instructions.c", "-o", counter], check=True)
     def count(n):
-        r = subprocess.run([counter] + command[:-1] + [log + ".short", str(n)], env=dict(os.environ, TOWER_CORES="1"), capture_output=True, text=True)
+        c = [command[0] + "-counting"] + command[1:] if ours else [counter] + command[:-1] + [log + ".short"]
+        r = subprocess.run(c + [str(n)], env=dict(os.environ, TOWER_CORES="1"), capture_output=True, text=True)
         return int(r.stderr.split("\n")[-2])
-    return (count(50000) - count(10000)) / 40000
+    return (count(10**9) - count(0)) / os.path.getsize(log) if ours else (count(50000) - count(10000)) / 40000
 
 def seconds(command):
     def once(n):
