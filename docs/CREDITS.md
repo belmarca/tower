@@ -1,0 +1,39 @@
+# Credits
+
+Whose ideas are in Tower, and where. The rule: nothing is copied, unless it is a small piece of code that makes sense to copy, and
+then its authors, file and licence stand beside it. What only inspired us is named, too: here, and in a comment where it is used.
+
+## In the code
+
+| idea | from | where |
+|---|---|---|
+| Flonums inside of tagged words | Melançon, Serrano, Feeley: *Float Self-Tagging*, 2025 | runtime/c/word.h, docs/VALUES.md |
+| Hygiene | Flatt: *Binding as Sets of Scopes*, POPL 2016. Some names of syntactic forms are Racket's | src/scopes.scm, docs/EXPANDER.md |
+| Pattern matching | the matrix algorithm: Wadler, in Peyton Jones, *The Implementation of Functional Programming Languages*, 1987 | lib/macros.scm |
+| All schedules of threads | source sets: Abdulla, Aronis, Jonsson, Sagonas, POPL 2014; bounds: Musuvathi, Qadeer, PLDI 2007, and Coons, Musuvathi, McKinley, OOPSLA 2013 | lib/explore.scm, docs/REPLAY.md |
+| Regular expressions in linear time | all threads of the automaton at once: Thompson, *Regular Expression Search Algorithm*, CACM 1968; the best first, with their groups: Rob Pike's matcher, as Russ Cox describes it | lib/regexp.scm, docs/REGEXP.md |
+| Libraries lib/srfi | the interfaces are those of the SRFI documents and their authors, srfi.schemers.org; the code is ours | lib/srfi |
+| Division of large integers | Burnikel, Ziegler, 1998; by a constant: Möller, Granlund, 2011 | lib/digits.scm |
+| Multiplication modulo a prime | Montgomery, 1985; Harvey, 2014 | lib/digits.scm |
+| Square root of large integers | Zimmermann: *Karatsuba square root*, 1999 | lib/integers.scm |
+| Elementary functions | argument reduction and polynomials of fdlibm, Sun Microsystems, 1993 | lib/numbers.scm |
+
+## Studied, with an influence on what we build or do not build
+
+| source | what we took from it |
+|---|---|
+| Gambit (Marc Feeley and others) | we compare with it, and check that it can run our compiler with the same result (`make check-gambit`) |
+| Chez Scheme (R. Kent Dybvig and others) | the measure for calls and returns: docs/PERFORMANCE.md counts our instructions beside its |
+| Melançon, Feeley, Serrano: *Static Basic Block Versioning*, ECOOP 2024; Chevalier-Boisvert, Feeley, ECOOP 2015 | docs/FASTER.md: what versions by types can give |
+| Farvardin, Reppy: *From Folklore to Fact*, PLDI 2020 | the return jump is not what makes calls slow |
+| Flatt, Dybvig: *Compiler and Runtime Support for Continuation Marks*, PLDI 2020 | one-shot continuations that are found when they are returned to (being studied on `escapes`) |
+| Sivaramakrishnan and others: *Retrofitting Effect Handlers onto OCaml*, PLDI 2021 | no stack test in small leaf functions (being studied on `lazy-tests`) |
+| Bélanger, Feeley: *A Scheme Foreign Function Interface to JavaScript Based on an Infix Extension*, 2021, and *A Foreign Function Interface between Gambit Scheme and CPython*, 2022 | foreign code by a switch of the reader, in the spirit of quasiquotation (being designed on `infix`) |
+| ecraven's r7rs-benchmarks; Chibi Scheme's tests of R7RS (Alex Shinn) | measured and tested with; not part of this repository |
+
+docs/FASTER.md lists more papers, with what each of them says.
+
+## To be completed
+
+This page was begun on 25 December 2026 from the names that the sources mention. An idea that came from somewhere and is not named in the code is missing
+here, too. Whoever wrote a part adds what it owes.
