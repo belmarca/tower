@@ -505,11 +505,12 @@
     (define (value i) (string-append "value[" (number->string i) "]"))
     (define (bytes? type) (memq (type-base type) '(string bytes buffer)))
     (define (fail op v where) (string-append "{ result = host_fail(" op ", " v ", " where "); goto failed; }"))
-    (table-set! procedure-names (host-function-op f) segment)
-    (set! declarations (cons segment declarations))
+    (table-set! procedure-names (host-function-op f) (cons segment #f))
+    (set! this-procedure (need! segment))
+    (set! place-count 0)
     (set! temporary-counter 0)
-    (set! this-info (word-c (info-constant! (vector (host-function-name f) (map car params) '() #f))))
-    (set! blamed this-info)
+    (set! this-info (info-constant! (vector (host-function-name f) (map car params) '() #f)))
+    (set! blamed (place-c this-info))
 
     ;; The call. While it blocks we may not look at our values, so all conversions come first.
     (emit "\n\n/* " (comment-text (host-function-name f) (map car params)) " */\n"
