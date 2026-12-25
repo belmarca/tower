@@ -127,8 +127,6 @@ problems were fixed on the way; these remain, the most annoying first.
       0.65 s, nothing for the compiler, and entries take half as much memory again. Only if large tables of strings matter
 - [~] Regular expressions as a library (branch `regexp`), on `specialize`: a pattern that is known when we compile becomes a procedure for it, like the matcher in
       `examples/languages`; other patterns are interpreted by the same code. Then `format` in the same way
-- [~] **Defect in main:** a wrong number of arguments for a library procedure, `(string-split "a b")`, ends the compilation with "IR error", unless
-      `--whole` is given (branch `lines`)
 - [~] `(set! conuter 5)`, defined nowhere, is accepted without a warning, except in R7RS; some errors of modules and `include` have no line
       (branch `seed`)
 - [~] Errors at run time in procedures that were inlined say only `0 in %main`; `tower debug` shows the lines (branch `lines`)
