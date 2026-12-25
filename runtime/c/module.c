@@ -4,7 +4,7 @@
 **
 ** A module is generated C like any other, compiled separately. It differs in one
 ** thing: its symbols, and with them its global variables, must be those of the
-** running program. So the generated macros SYM_x and GLOBAL_x go through the
+** running program. So the generated macros SHARED_SYM and SHARED_GLOBAL go through the
 ** table `symbols`, and when linking the module we
 **
 **   1. look up each of its symbols by name, and put the one found in the table;

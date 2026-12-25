@@ -449,7 +449,7 @@ static void collect(struct processor *P)
     if (visit_scheduler_roots) visit_scheduler_roots(forward_place);
     host_visit_roots(forward_place);
     scan(&worker, data, data + data_size);
-    for (long i = 0; i < symbols_size; i++) forward_place(&SYMBOL_VALUE(symbols[i]));
+    for (word *s = __start_tower_symbols; s < __stop_tower_symbols; s += 1 + SYMBOL_FIELDS) forward_place(s + 1);     /* the value */
     visit_modules(scan_static);
 
     /* Let the others help. */

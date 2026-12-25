@@ -7,7 +7,7 @@ readable C, built from nothing but a C compiler.
     $ bin/tower                   # read, evaluate, print
     $ bin/tower run prog.scm      # compile and run, at once
     $ bin/tower prog.scm -o prog  # a native program, compiling only what has changed
-    $ bin/tower --whole prog.scm -o prog     # all at once: a smaller executable (fib: 0.44 MB, not 1.4), and a slow build
+    $ bin/tower --whole prog.scm -o prog     # all at once, a slow build: for calls between modules in inner loops
     $ make -j6 check              # all tests
 
 A program compiled without `--whole` is as fast: those in `bench/` execute the same number of instructions, within 0.1%, also with exact

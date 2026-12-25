@@ -2,7 +2,7 @@
 ** inspect.c - for debuggers: what is in a closure, in a stack
 ** ===========================================================
 **
-** The compiler writes a table (code_table) that says for each segment which
+** The compiler writes a table (tower_code) that says for each segment which
 ** procedure it belongs to and, if calls return to it, the names of the
 ** variables found in the frame. This costs nothing when programs run.
 ** lib/debug.scm makes backtraces and descriptions from it.
@@ -11,8 +11,8 @@
 
 static const struct code_info *search_code(word code)
 {
-    for (long i = 0; i < code_table_size; i++)
-        if (CODE(code_table[i].code) == code) return &code_table[i];
+    for (const struct code_info *c = __start_tower_code; c < __stop_tower_code; c++)
+        if (CODE(c->code) == code) return c;
     return find_module_code(code);
 }
 

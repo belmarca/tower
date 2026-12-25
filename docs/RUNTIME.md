@@ -97,14 +97,47 @@ global variables, that is, through symbols: loading replaces the module's symbol
 those already there; one that is new is used as it is. So compiled and evaluated procedures mix freely. The module's
 constants become part of what the collector scans.
 
-The static data of a program is in three arrays, so that a collection looks only at what can have changed: `data` has
-pairs and vectors, all of which it scans, `names` symbols, strings and numbers, of which it scans the values
-of the symbols, and `info`, a constant, the descriptions of procedures, which it never looks at. For that reason
-`procedure-source` returns a copy.
+The static data of a program is in several arrays, so that a collection looks only at what can have changed: `data` has
+pairs and vectors, all of which it scans, `symbols` the symbols, of which it scans the values, `names` strings and numbers, and
+`info`, a constant, the descriptions of procedures, which it never looks at. For that reason `procedure-source` returns a copy.
 
 Modules ([MODULES.md](MODULES.md)) are the same thing. A shared object can contain several, and an executable, too:
 the program made from the library then ends by linking the modules it finds in its table `linked_modules`, and running
 them one after the other (`rt_end`).
+
+## What gets into an executable
+
+An executable contains the runtime and what the program needs of the library. The library is compiled once, so the linker has to
+select, and four things make it possible:
+
+1. **Pieces.** The library is cut into some 500 pieces of consecutive procedures. A piece has its code, constants, symbols
+   and rows of the code table in sections of its own, and the linker drops those that nothing kept refers to
+   (`--gc-sections`). What every program needs, because any error may lead to it (printing any value, backtraces), comes first,
+   and is divided only where a part ends. Pieces are not files: gcc still runs only once for each part of the C, 17 times.
+2. **Tables made by the linker.** The runtime needs all symbols, to intern names, and all rows of the code table, for backtraces. An array
+   of them in the C would refer to everything. Instead each piece puts its own into the sections `tower_symbols` and `tower_code`, and
+   the runtime walks from `__start_tower_symbols` to `__stop_tower_symbols`. With `-z start-stop-gc`, this does not keep them.
+3. **First values.** That a symbol is mentioned does not mean that somebody needs the procedure of that name: `'sort` is just a
+   symbol. So the values of variables are not in the symbols, but in the section `tower_bindings`, next to the code of the
+   procedures, and are stored when the program starts. The compiler knows which code uses a variable, and says it with
+   `KEEP(f_sort)`: a relocation that changes nothing, but is a reference for the linker. The objects of modules contain the same,
+   weak, as `tower run` has no use for them.
+4. **Names that are computed.** Code that applies `symbol-value`, `set-symbol-value!` or `symbol-bound?` to anything but a quoted symbol may
+   mean any variable, and has `KEEP(everything)`. This is so in the library, too, and needs no list of such procedures: a program that
+   uses `eval-core`, `describe` or `trace`, or `symbol-value` as a value, reaches a piece that says it. `(export-library)` does it
+   for other cases. `--whole` follows the same rule (`find!` in `src/optimize.scm`).
+
+With a linker that does not know these options the executable is larger, and otherwise the same.
+
+Rejected:
+
+- *A section for each procedure and each constant.* The smallest executables, but reading 13000 sections takes the linker 0.4 s, not 0.15.
+- *An object for each piece in the archive*, as in the C library, with no need for `--gc-sections`. gcc needs 0.03 s just to
+  read `vm.h`, which makes 13 s more for the library; with 100 larger objects, a program gets twice as much of the library as it needs.
+- *Division by source file.* The files use each other: 95% stay.
+- *Fewer references from the start-up.* No single one brings more than 30 KB, and it would cost error messages.
+- *`KEEP(everything)` as an option that the compiler gives to the linker.* Then interfaces would have to say which modules compute names.
+- *Dropping what `symbol-value` finds by a computed name*, as `--whole` once did. Programs would change their meaning without a warning.
 
 ## Threads
 
