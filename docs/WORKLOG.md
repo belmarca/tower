@@ -191,3 +191,4 @@ Newest entries at the bottom. Times are local (EST).
 - 19:04 MERGED 04fa03f, full check exit 0: map, for-each, append, sort... report what is not a list; fuzzer with macro-literals and wind-order; two random projects in check-modules. names.py (seed 737a5e9) goes to the author of the branch names
 - 19:05 START full check of 7caf8a0 = main + fast-cycle 9317192 (separate compilation is the default, --whole for one program; its author's full check of 5fbf1f8: exit 0; 94 of 200 random projects done, no wrong program). It is merged only when the projects are done, too
 - 19:05 The memory guard stopped a gcc of the branch regexp at 5 GB (19:05): the code for a constant pattern can be too large; asked for a bound on the states made at compile time
+- 19:06 START branch cleanup, a new agent: a thread that is ended by thread-raise! must finish its clean-up when a second one arrives; first tests with tower explore that fail today, then a guarantee
