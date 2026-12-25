@@ -226,3 +226,4 @@ Newest entries at the bottom. Times are local (EST).
 - 21:37 small: works, fib 469 KB instead of 1436 with the default build, R7RS example 887 instead of 2387; computed names keep everything, without a flag; correct with gold and without collection of sections, only larger. Its full check and counts are missing; goes in after parts
 - 21:38 START full check of df1c52b = main + lines c08e2dd: a wrong number of arguments for a library procedure is a warning and an error at run time again, in all modes (three lines in src/lower.scm)
 - 21:52 MERGED df1c52b, full check exit 0: lines c08e2dd. (string-split "a b") compiles with a warning again, in all modes
+- 21:53 main is 02bacb4. Reviewed parts up to e5534e4 (one record for each C name; another version of gcc compiles again; --explain twice): right; WAITING for its numbers and documents, then its full check
