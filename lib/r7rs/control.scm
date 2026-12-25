@@ -14,11 +14,21 @@
 ;; it, `before' and `after' are to be run.
 (define (%winds) (%dynamic-ref 'winds '()))
 
+;; Both run whole, and `after' runs if `before' has: errors that other threads send have to wait
+;; (see lib/interrupt.scm).
 (define (r7:dynamic-wind before thunk after)
-  (before)
-  (let ((result (%with-binding 'winds (cons (vector before after (%dynamic)) (%winds)) thunk)))
-    (after)
-    result))
+  (let* ((outside (%dynamic)) (late (cons (%thread) '())) (cleaning-up (cons late outside)))
+    (%set-dynamic! cleaning-up)         ; as %clean-up, but with one binding for both
+    (before)
+    (%set-dynamic! (%inside (cons (vector before after outside) (%winds))))
+    (if (pair? (cdr late)) (%raise-late! late))
+    (let ((result (thunk)))
+      (%set-dynamic! cleaning-up)
+      (after)
+      (%set-dynamic! outside)
+      (if (pair? (cdr late)) (%raise-late! late))
+      result)))
+(define (%inside winds) (cons (cons 'winds winds) (vector-ref (car winds) 2)))
 
 (define (r7:call/cc f)
   (call/cc
@@ -32,18 +42,19 @@
 ;; Leave the winds of `from' that are not in `to', innermost first, then enter
 ;; those of `to' that are not in `from', outermost first. Both lists share a tail.
 (define (%rewind! from to)
-  (define (run wind i)
-    (%set-dynamic! (vector-ref wind 2))
-    ((vector-ref wind i)))
   (define (drop l n) (if (> n 0) (drop (cdr l) (- n 1)) l))
   (define (common a b) (if (eq? a b) a (common (cdr a) (cdr b))))
   (if (not (eq? from to))
       (let* ((excess (- (length from) (length to)))
              (shared (common (drop from excess) (drop to (- excess)))))
         (let leave ((l from))
-          (when (not (eq? l shared)) (run (car l) 1) (leave (cdr l))))
+          (when (not (eq? l shared))
+            (let ((outside (vector-ref (car l) 2))) (%clean-up outside (vector-ref (car l) 1) outside))
+            (leave (cdr l))))
         (let enter ((l to))
-          (when (not (eq? l shared)) (enter (cdr l)) (run (car l) 0))))))
+          (when (not (eq? l shared))
+            (enter (cdr l))
+            (%clean-up (vector-ref (car l) 2) (vector-ref (car l) 0) (%inside l)))))))
 
 ;;; ---------------------------------------------------------------- Exceptions
 
