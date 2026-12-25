@@ -83,9 +83,9 @@ Counting instructions has no such problem, but does not see these effects at all
 
 ## Parts
 
-GCC takes nearly all the time of a build, so a large program is divided into parts for it to compile at once: a new one
-begins when the last has more than 90000 characters (`part-ends?` in src/backend-c.scm). With 250000 characters, the
-longest part of a small program took 7.0 s; now it takes 3.3 s.
+GCC takes nearly all the time of a build, so a large program is divided into parts for it to compile at once, of 60000 to
+150000 characters in a whole program (`part-ends?` in src/backend-c.scm). With 250000 characters, the
+longest part of a small program took 7.0 s; with 90000 it took 3.3 s.
 
 Each part declares what it uses, and nothing else. Low-level procedures and direct functions are repeated in the parts that use them,
 since GCC must see them to inline them: nqueens executed 9.3% more instructions when the caller of a direct function was in
@@ -99,7 +99,7 @@ and the whole file, GCC took 0.3 s for each of 81 parts just to skip the others.
 next to the executable. By `#line`, messages and debuggers speak of the one file that people read.
 
 **After a change, only the parts that differ are compiled again**, in modules and main programs compiled separately
-([MODULES.md](MODULES.md)). For this, what GCC sees of a part must not depend on the rest:
+([MODULES.md](MODULES.md)), and in our own compiler, for which `make` keeps the objects (`TOWER_PARTS` in bin/tower). For this, what GCC sees of a part must not depend on the rest:
 
 | what depended on the rest of the program | now |
 |---|---|
@@ -107,7 +107,19 @@ next to the executable. By `#line`, messages and debuggers speak of the one file
 | direct functions, if they were only in the part that defined them | each part that uses them has them |
 | places in `data[]` and `symbols[]`: a new constant moves all that follow | names like `k_fib_1` and `s_append`; the part with the data says where they are |
 | the declarations before the parts | in each part, only those that it uses |
-| where a part begins: after one longer procedure, up to 5 others began elsewhere | a part ends after a procedure whose name has an even hash, if it has 8000 characters, and at 30000 in any case |
+| where a part begins: after one longer procedure, up to 5 others began elsewhere | a part ends after a procedure with a certain name, one of seven, if it has 8000 characters (60000 in a whole program), and at 30000 (150000) in any case |
+
+After a change of one line in src/optimize.scm, GCC compiles 4 of the 228 parts of the compiler and of that for R7RS: the changed one and
+the data, for each. In seconds of processor time, on a busy machine:
+
+| | `make` | `make quick` |
+|---|--:|--:|
+| all parts compiled again, build/tower-compiler alone | 277 | |
+| now, with build/tower-r7rs and the library | 46 to 51 | 32 to 33 |
+
+With `make`, half of what is left is the seed, 22 s on one processor. With `make quick`, it is the data, 5 s for each of the two, and our own compiler, 2 s
+each time it runs. The names of places cost nothing in the program: they are taken out of the executable, and the machine code of the
+programs in bench/ that were compared is 0.4% smaller.
 
 The size of the parts of `markdown` (308 lines) of examples/site, and what GCC takes for all of them and for one, in seconds:
 

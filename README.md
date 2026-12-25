@@ -20,6 +20,10 @@ The build takes some 400 seconds of processor time, nearly all of them in gcc. I
 compilers at once as there are cores, whatever `-j` says; `JOBS=4 make` limits it. The tests take
 much longer, about an hour of processor time.
 
+While you work on the compiler, use `make quick`: some 30 seconds of processor time after a small change, as the last compiler makes the new
+one and gcc compiles only what differs. It replaces the compiler only by one that reproduces itself. Before you commit, use `make`: it starts
+from the seed, and is needed too when `make quick` fails though the sources are right.
+
 - **Bootstraps from source.** `seed/seed.c`, a simple interpreter, runs the compiler
   on its own source. The result compiles itself again, and must produce the same
   bytes. No binary or generated code is in the repository.

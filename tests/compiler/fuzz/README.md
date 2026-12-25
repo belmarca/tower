@@ -210,7 +210,9 @@ Each names the changes that can show it, 3 or 4 for a project:
 | part-options | 2 of 3: another result |
 | places | 3 of 3: another result |
 | link-objects | 2 of 3: another result |
-| link-output | not in 3 projects: by chance none of them replaced the executable by another. `run.sh` there has a test for it |
+| link-output | not in 3 projects: by chance none of them replaced the executable by another. @LINK@ |
+
+And one is in the parts that `make` keeps: kept-options, which @KEPT@ (`../../cli/parts.sh`).
 
 ## Planted bugs: direct functions
 
