@@ -9,7 +9,7 @@ date: "25 December 2026, noon"
 Tower is a self-hosting Scheme compiler that writes readable C. It started on 24 December at 02:29; since then there have been about 1280 commits. It has 13,400 lines of compiler, 12,000 of library and 7,000 of C runtime.
 
 - **On ecraven's 53 benchmarks we are the fastest of the four systems we measured**, ahead of Chez, Gambit and Bigloo.
-- **On 12 larger programs that nobody had tuned for, we beat Gambit clearly, but Chez still beat us** this morning. Since then we have removed 15% of our instructions there, and the next round makes it 27%.
+- **On 12 larger programs that nobody had tuned for, we beat Gambit clearly, but Chez still beat us** this morning. Since then we have removed 27% of our instructions there.
 - **Continuations got much cheaper today.** Leaving a loop early with `call/cc` takes a quarter of the instructions it takes in Chez.
 
 ## How fast are we?
@@ -51,9 +51,9 @@ So "faster than Chez" is true for the classic benchmarks, and not yet for larger
 
 ### Faster by 27% in one day
 
-Instructions of the real programs, in percent less than this morning's `main` (53,861 million together). "Noon" is in `main` (44,308 million). "Next" has everything that is merged for the next round (39,154 million); its full check is running.
+Instructions of the real programs, in percent less than this morning's `main` (53,861 million together). "Noon" is in `main` (44,308 million). "Now" is the round of the afternoon, in `main` since 13:30 (39,154 million).
 
-| Program | Noon | Next | Program | Noon | Next |
+| Program | Noon | Now | Program | Noon | Now |
 |:---|---:|---:|:---|---:|---:|
 | pratt | 15 | 38 | squeeze | 7 | 24 |
 | markdown | 32 | 37 | infer | 15 | 23 |
@@ -62,7 +62,7 @@ Instructions of the real programs, in percent less than this morning's `main` (5
 | sheet | 22 | 30 | events | 6 | 11 |
 | json | 19 | 24 | rsa | 0 | 1 |
 
-Noon: short strings and printing. Next: better inlining, ports, string tables, comparisons of three numbers in line, and fewer tests for space. Time gains less than instructions. We have not measured times yet, as the machine was too busy.
+Noon: short strings and printing. Afternoon: better inlining, ports, string tables, comparisons of three numbers in line, and fewer tests for space. Time gains less than instructions. We have not measured times yet, as the machine was too busy.
 
 ## Continuations
 
@@ -100,12 +100,12 @@ This caught a real bug today. A change that removes tests for space and interrup
 |:---|:---|
 | Expander with sets of scopes, SRFIs, cheaper loops and printing, errors with line numbers | in `main` |
 | 15% round, R7RS error messages, unused constants left out, cleaning up after failed builds | passed every check, in `main` since noon |
-| Continuations | three of four steps in the round being checked; `guard` is the last |
-| Fewer tests for space and interrupts | in the round being checked; one more step for returns to come |
-| Better inlining, cheaper strings, ports and tables, tables for gdb no longer loaded | in the round being checked |
+| Continuations | three of four steps in `main`; `guard` is the last |
+| Fewer tests for space and interrupts | in `main`; one more step for returns to come |
+| Better inlining, cheaper strings, ports and tables, tables for gdb no longer loaded | in `main` |
 | Cheaper reading of the interrupt flag | works, but gains only 0.2% in real programs, and a loop that waits for memory written by C could hang: left out |
-| Comparisons of three numbers in line (kdtree −19%), host code from R7RS | in the round being checked |
-| Faster rebuilds: 34 s of processor time after a small edit, not 280 | in the round being checked |
+| Comparisons of three numbers in line (kdtree −19%), host code from R7RS | in `main` |
+| Faster rebuilds: 34 s of processor time after a small edit, not 280 | in `main` |
 
 ## Your ideas
 
