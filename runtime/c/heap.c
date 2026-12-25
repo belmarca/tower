@@ -447,7 +447,8 @@ static void work_on(struct worker *w)
 static void new_region(struct processor *P)
 {
     size_t b = take_blocks(1, SMALL);
-    P->low = P->hp = BLOCK_START(b);
+    __atomic_store_n(&P->low, BLOCK_START(b), __ATOMIC_RELAXED);     /* host_enter may be looking if there is one */
+    P->hp = P->low;
     P->high = P->sp = P->low + BLOCK_WORDS;
     block[b].end = P->low;                                  /* no objects yet: see close_region */
 }
@@ -513,7 +514,12 @@ static _Thread_local struct worker worker;
 static int collecting, helpers;                             /* protected by heap_lock */
 static pthread_cond_t stopped = PTHREAD_COND_INITIALIZER, resumed = PTHREAD_COND_INITIALIZER;
 
-static void forward_place(word *place) { *place = forward(&worker, *place); }
+/* We write only what changes: a thread that calls C may be looking at the state of its call meanwhile (host_enter). */
+static void forward_place(word *place)
+{
+    word v = forward(&worker, *place);
+    if (v != *place) *place = v;
+}
 static void scan_static(word *start, word *end) { scan(&worker, start, end); }
 
 /* When everything reachable has been copied: the new value of object v, or 0 if it was not reached. */
