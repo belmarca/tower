@@ -119,8 +119,7 @@ problems were fixed on the way; these remain, the most annoying first.
 - [ ] `(write-char (string-ref s i))` breaks text beyond ASCII, as strings are bytes: a decision about the language
 - [ ] Tables that keep the hash of each key (branch `table-hash`, built, not fully checked): word-count with a million words 0.75 to
       0.65 s, nothing for the compiler, and entries take half as much memory again. Only if large tables of strings matter
-- [~] `(set! conuter 5)`, defined nowhere, is accepted without a warning, except in R7RS; some errors of modules and `include` have no line
-      (branch `seed`)
+- [x] `(set! conuter 5)`, defined nowhere, gets a warning; errors of modules and `include` have their line
 - [~] Errors at run time in procedures that were inlined say only `0 in %main`; `tower debug` shows the lines (branch `lines`)
 - [x] Names in macros of modules and of the library mean what they meant where the macro was written, whatever the program defines
 - [~] **Defects of compile time:** the library's new procedures for messages (22% for small whole programs, above); a procedure with many `assert`s

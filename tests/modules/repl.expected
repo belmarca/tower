@@ -18,7 +18,7 @@ Type ,help for help.
 > 25
 > compiled 4 procedures
 > new
-> error: typed: cannot assign to a variable of a module that never does so itself: shapes#unit
+> error: typed:24: cannot assign to a variable of a module that never does so itself: shapes#unit
 > > (3 3)
 > error: typed:27: there is no file missing.scm (use "missing.scm")
 > error: typed:28: shapes.scm does not export nothing (use "shapes.scm" nothing)
