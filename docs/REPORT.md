@@ -1,25 +1,147 @@
-# Report, 25 December 2026
+---
+title: "Tower: where we are"
+subtitle: "Report for the owner"
+date: "25 December 2026, noon"
+---
 
-For the owner, on coming back. First version 11:30, kept up to date with every merge: if the tokens run out, this is what was true at the last one.
+## In short
 
-## In main
-Everything here has passed the full check (all suites, the same compiler run by Gambit, Chibi's R7RS tests, planted errors).
-- Expander with sets of scopes, SRFIs, library compiled once and only what a program uses linked in.
-- Loops with rare slow cases: 0.8% fewer instructions in the 12 real programs, 1.7% fewer in 12 of ecraven's. `write`, `display`, `number->string` 20 to 30 times cheaper.
-- Errors name the line. Collections when twice as much has been allocated as was alive.
+Tower is a self-hosting Scheme compiler that writes readable C. It started on 24 December at 02:29; since then there have been about 1280 commits. It has 13,400 lines of compiler, 12,000 of library and 7,000 of C runtime.
 
-## Read and accepted, not in main yet
-| Branch | What it brings | What is missing |
-|---|---|---|
-| `next` | the 12 real programs need 15% fewer instructions (short strings, ports, `equal?`); R7RS messages; unused constants stay out | two tests of the debugger |
-| `escapes` | leaving a loop with `call/cc` 420 -> 133 instructions (Chez 528, Gambit 672), capture 246 -> 171 (Chez 217) | full check; cheaper `guard` is being built |
-| `lazy-tests` | fewer tests for space and interrupts | thread tests, after a lost wake-up was found and repaired |
+- **On ecraven's 53 benchmarks we are the fastest of the four systems we measured**, ahead of Chez, Gambit and Bigloo.
+- **On 12 larger programs that nobody had tuned for, we beat Gambit clearly, but Chez still beat us** this morning. A change that is now in its last tests removes 15% of our instructions there.
+- **Continuations got much cheaper today.** Leaving a loop early with `call/cc` takes a quarter of the instructions it takes in Chez.
 
-## For you to decide
-- Hints and unsafe programs, generations as a build option, arenas: being measured (branches `hints`, `collector`).
-- Type checks ahead of time or not at all (question 19 of the ROADMAP): counts on real programs are being made.
-- The notation for C in infix (branch `infix`, docs/INFIX.md): a draft, waiting for your taste.
+## How fast are we?
 
-## To know
-- Gambit 4.9.7-86: `gsc -exe` compiles this wrongly, `gsi` is right:
-  `(define (g l) (values (list 1) l)) (define (f x) (let-values (((a b) (g x))) (cons a b))) (display (f 2))`
+### ecraven's benchmarks
+
+53 programs, measured this morning on a quiet machine, without start-up time. For each program we divide a system's time by that of the fastest system, then take the mean. 1.00 would mean "the fastest everywhere".
+
+| System | Mean ratio to the fastest |
+|:---|---:|
+| **Tower** | **1.22** |
+| Chez 10.4.1 | 1.60 |
+| Gambit 4.9.7-86 | 1.70 |
+| Bigloo | 1.82 |
+
+Tower is the fastest in 25 of the 53 programs.
+
+### Twelve real programs
+
+These are programs of the size and kind that people write. CPU seconds, this morning's version, before today's improvements. The last column divides our time by that of the faster of the other two.
+
+| Program | Tower | Gambit | Chez | Ratio |
+|:---|---:|---:|---:|---:|
+| diff | 0.60 | 0.40 | 0.28 | 2.14 |
+| markdown | 0.58 | 0.88 | 0.42 | 1.40 |
+| pratt (parser) | 0.73 | 1.18 | 0.52 | 1.39 |
+| minilang (interpreter) | 0.69 | 0.83 | 0.51 | 1.36 |
+| events | 0.47 | 0.50 | 0.36 | 1.32 |
+| query | 0.61 | 0.73 | 0.47 | 1.31 |
+| squeeze | 0.40 | 0.88 | 0.31 | 1.31 |
+| kdtree | 0.46 | 0.37 | 0.37 | 1.25 |
+| json | 0.46 | 0.90 | 0.41 | 1.12 |
+| infer (type inference) | 0.50 | 0.89 | 0.46 | 1.10 |
+| rsa | 0.36 | 0.61 | 0.34 | 1.06 |
+
+Over these 11 programs we need 1.31 times the time of Chez. We are faster than Gambit in all of them but diff and kdtree. The twelfth, sheet, is left out: a helper procedure made it unfair to the other two, and it has to be measured again. The machine was lightly loaded, so single ratios below about 1.3 say little.
+
+So "faster than Chez" is true for the classic benchmarks, and not yet for larger programs. Two thirds of the instructions there are in our library and runtime, not in the programs. That is where the work goes now.
+
+### Today's 15%
+
+Instructions of the real programs with the round that is in its last tests, compared with this morning's `main`:
+
+| Program | Change | Program | Change |
+|:---|---:|:---|---:|
+| markdown | −32% | diff | −12% |
+| query | −27% | kdtree | −12% |
+| sheet | −22% | squeeze | −7% |
+| json | −19% | events | −6% |
+| infer | −15% | minilang | −1% |
+| pratt | −15% | rsa | 0% |
+
+Most of it comes from short strings; part comes from faster printing, already in `main`. Time will gain less than instructions. We have not measured times yet, as the machine was too busy.
+
+## Continuations
+
+You asked for calls and continuations first. We compared 23 kinds of control flow with Chez and Gambit, in instructions:
+
+| | Before | Now | Chez | Gambit |
+|:---|---:|---:|---:|---:|
+| Leave a loop early with `call/cc` | 420 | **133** | 528 | 672 |
+| The same loop, never left early | 415 | **173** | 580 | 613 |
+| Leave through `dynamic-wind` | 886 | **558** | 551 | 1164 |
+| Capture a continuation | 246 | **171** | 217 | 425 |
+| Call a captured continuation | 291 | **215** | 216 | 534 |
+| Generator of 8 values | 6378 | **5102** | 4039 | 10547 |
+| `guard`, nothing raised | 432 | **404** | 583 | 514 |
+
+If a continuation is only used to leave the procedure in which it was made, the compiler makes a jump of it and no continuation exists. This happens ahead of time, in ordinary R7RS programs, without hints. A kept continuation is now one object instead of three.
+
+Being built: cheap exits across procedures, and a `guard` that should cost about 150 when nothing is raised, according to a trial by hand.
+
+**Calls** are the next target. A call with its return takes 18 instructions, in Chez 10. Calls and returns are 24 to 51% of the instructions of real programs.
+
+## How we know that it works
+
+- **R7RS:** of Chibi Scheme's tests, 1302 pass and 16 fail. We also have our own tests, by section of the report.
+- **Fixed point:** the compiler compiles itself, and the result compiles itself to the same C, byte for byte.
+- **The same compiler run by Gambit** writes the same C. Gambit only runs our program there, so the C is ours and so is its speed. An independent system confirms that ours runs the compiler rightly.
+- **Planted errors:** we put known mistakes into the compiler and check that the tests find them.
+- **Threads** are tested on several cores with small heaps, sanitizers, and systematic exploration of schedules.
+
+This caught a real bug today. A change that removes tests for space and interrupts made threads miss a wake-up. An operation was wrongly listed as having no effect, so a thread could claim something twice and wait for itself. It never reached `main`. The compiler now rejects such an entry.
+
+## State of the work
+
+| Work | Status |
+|:---|:---|
+| Expander with sets of scopes, SRFIs, cheaper loops and printing, errors with line numbers | in `main` |
+| 15% round, R7RS error messages, unused constants left out | two debugger tests to repair |
+| Continuations | two of four steps done, then the full check |
+| Fewer tests for space and interrupts | repaired, being tested |
+| Better inlining; cheaper tests of tags | being tested |
+| Cheaper reading of the interrupt flag | one program got 3.6% slower, being studied |
+| Faster rebuilds, tables for gdb, cleaning up after failed builds, host code from R7RS | nearly done, being tested |
+
+## Your ideas
+
+**Unsafe programs and hints.** We measured the most that they can give, by telling gcc that no test in the program's own code ever fails. Time, today = 1:
+
+| puzzle | array1 | fft | simplex | most others |
+|---:|---:|---:|---:|---:|
+| 0.53 | 0.72 | 0.82 | 0.85 | 0.86 to 1.0 |
+
+The idea being measured is one source and two builds. `(assume (vector? v))`, a form that exists as SRFI 145, is one test in the checked build, and the compiler can then drop the tests that follow from it. The trusting build does not test it either. So a wrong promise is found during development. Going further needs data without tags, such as vectors of raw doubles.
+
+**Generations as a build option.** Possible. With 300 MB alive, typical pauses were 2 to 4 ms instead of 200. They bring short pauses and less memory, but no more speed than a simple change that we already made. Price: a second build of the library, and the tests run twice.
+
+**Arenas.** Our collector never touches dead objects, so an arena mostly saves the copying of live ones. The collector takes about 8% of the instructions of the real programs, 28% in json. The hard question is what happens when an older object points into the arena.
+
+**Ahead of time instead of a JIT.** We are counting how many type checks could go if a procedure had two entries, one for callers that have already made the checks. It is one body, not many versions, so the code stays small. Nothing is built before you decide.
+
+**C in infix notation.** A design and a draft exist. You will see examples first.
+
+## Questions for you
+
+1. **Hints:** do you like "one source, a checked and a trusting build"? Should unsafe code be chosen for a whole file, or for a single body, or both?
+2. **Type checks:** ahead of time with two entries, at run time, or leave them as they are?
+3. **Generations:** worth a second build of the library, for short pauses only?
+4. **R7RS as the default** for files without `import` and for the REPL? Today it is the core language.
+5. **Arenas:** forbid pointers from older objects into an arena and test for them, or make that the programmer's promise?
+
+## What we owe to others
+
+Among others: sets of scopes (Matthew Flatt), equality of shared data (Adams and Dybvig), the layout of hash tables (Python; Raymond Hettinger), Fibonacci hashing (Knuth), regular expressions (Thompson, Pike), tests by Chibi Scheme (Alex Shinn), the r7rs-benchmarks kept by ecraven, and lessons from Gambit and Chez. The full list is in `docs/CREDITS.md`.
+
+## A bug in Gambit
+
+With Gambit 4.9.7-86, `gsc -exe` compiles this program wrongly, while `gsi` runs it correctly. It may interest Marc Feeley.
+
+```scheme
+(define (g l) (values (list 1) l))
+(define (f x) (let-values (((a b) (g x))) (cons a b)))
+(display (f 2))
+```
