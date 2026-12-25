@@ -245,7 +245,7 @@ Nothing waits for these; each says what is the case until you decide.
     for each phase? Being built: the first; it is one line.
 19. **Type checks: ahead of time, or at run time?** The study (docs/FASTER.md on branch `faster`) recommends ahead of time, in steps, and no JIT: see "The main goal" above for the numbers.
     Being built now, as every choice needs it: facts proved inside one procedure. Waiting for you: a second body of a procedure for the usual case, a small form of BBV (two
-    versions at most), and types of parameters and results inside a module. Both are designed, neither is built.
+    versions at most), and types of parameters and results inside a module. The first is designed, the second only sketched; neither is built.
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.
