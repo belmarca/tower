@@ -75,6 +75,9 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      'vm.retry_count & WITH_SELF ? self : NOTHING', 'self'),
     ('lost-self', 'the closure is not saved when a procedure that reads it waits for a collection', 'src/backend-c.scm',
      '(if (and closure? (not label?)) " | WITH_SELF" "")', '""'),
+    ('slow-untested', 'slow arithmetic makes no space test, though its caller has made none either', 'src/backend-c.scm',
+     "(if (or (> cost 0) (eq? kind 'tested-entry))",
+     "(if (and (not (string-prefix? \"f__exact\" name)) (or (> cost 0) (eq? kind 'tested-entry)))", 'exact'),
     ('module-names', 'variables of different modules with one name are the same', 'src/modules.scm',
      '(if this-unit (symbol-append this-unit "#" name) name)', 'name', 'separate'),
     ('imported-names', 'an imported name wins over the definition of the module itself', 'src/modules.scm',
@@ -266,7 +269,7 @@ def hunt(copy, mode='gc', kinds=''):
         found = sorted(int(n) for n in re.findall(r'^case (\d+)', text, flags=re.M))
         if found:
             kinds = collections.Counter(
-                'not compiled' if 'NOT COMPILE' in l else 'died' if 'DIED' in l else 'stopped' if 'STOPPED' in l else 'wrong'
+                'died at once' if 'NOT COMPILE: status' in l else 'not compiled' if 'NOT COMPILE' in l else 'died' if 'DIED' in l else 'stopped' if 'STOPPED' in l else 'wrong'
                 for l in text.split('\n') if l.startswith('  compiled:'))
             return f'caught: {len(found)} of {done} programs, the first is number {found[0]} (' + \
                 ', '.join(f'{k}: {n}' for k, n in kinds.items()) + ')'
