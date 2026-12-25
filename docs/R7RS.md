@@ -156,7 +156,14 @@ What is particular to R7RS programs (`lib/r7rs/threads.scm`):
 |--:|---|
 | 1 | lists. Some of the `!` procedures reuse the pairs, others do the same as those without `!`: use what they return. |
 | 8 | `receive` |
+| 2 | `and-let*` |
+| 26 | `cut`, `cute` |
+| 28 | `format` with `~a ~s ~% ~~` |
 | 69 | hash tables, see below |
+| 132 | sorting: a stable merge sort for all; `vector-select!` and the medians take O(n) on average |
+| 133 | vectors |
+| 151 | bitwise operations on integers of any size |
+| 152 | strings |
 | 6, 9, 11, 16, 23, 39 | string ports, `define-record-type`, `let-values`, `case-lambda`, `error`, parameters: parts of R7RS, there for programs that import them by number |
 
 `(features)` has their names, `srfi-1`..., and `(cond-expand ((library (srfi 1)) ...))` works too.
