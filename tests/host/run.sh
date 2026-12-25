@@ -11,7 +11,10 @@ tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 failed=0
-fail() { failed=$((failed + 1)); echo "FAILED: $1"; head -20 "$tmp/out"; }
+fail() {                                # what ../limited-run says comes last
+    failed=$((failed + 1)); echo "FAILED: $1"
+    sed '/^limited-run:/,$d' "$tmp/out" | head -20; sed -n '/^limited-run:/,$p' "$tmp/out"
+}
 
 # ---- Programs that work
 
@@ -31,7 +34,7 @@ for program in types callbacks threads; do
     wait
     for v in plain checked addresses races; do
         for cores in 1 3 ""; do
-            TOWER_CORES=$cores timeout 120 "$tmp/$v" >"$tmp/out" 2>&1 </dev/null || fail "$program, $v, cores: ${cores:-all}"
+            TOWER_CORES=$cores "$here/../limited-run" 120 "$tmp/$v" >"$tmp/out" 2>&1 </dev/null || fail "$program, $v, cores: ${cores:-all}"
         done
     done
     echo "host: $program done"

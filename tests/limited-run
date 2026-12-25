@@ -1,0 +1,66 @@
+#!/usr/bin/env -S python3 -IS
+"""Run a program that we have compiled, as `timeout' does, but if it hangs, say what it was doing.
+
+    limited-run SECONDS command...
+
+After so many seconds it is stopped, and the status is 124. Before that, gdb, if there is one, looks where each thread
+of the system is, and at the numbers of runtime/c/scheduler.c that tell whether somebody should have been woken. (There is
+also tests/compiler/fuzz/limited.py, for programs that may do anything: it limits the memory, too.)
+"""
+import os, signal, sys
+
+NUMBERS = 'idle searching watching processor_count sleeper_count overflow_count'.split()
+
+
+def ask_gdb(pid):
+    import subprocess
+    commands = [f'printf "{n} %ld\\n", (long)*(int*)&{n}' for n in NUMBERS] + ['thread apply all backtrace 16']
+    try:                                        # -nx, debuginfod: neither the user's settings nor the network
+        return subprocess.run(['gdb', '-nx', '-batch', '-iex', 'set debuginfod enabled off', '-p', str(pid)]
+                              + [word for c in commands for word in ('-ex', c)],
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, errors='replace', timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return e
+
+
+def report(pid):
+    import re
+    answer = ask_gdb(pid)
+    text = getattr(answer, 'stdout', None) or ''
+    if '\nThread ' not in text:
+        return f'gdb cannot tell where it was: {getattr(answer, "stderr", "").strip()[-300:] or answer}\n'
+    stacks = {}                                 # innermost first -> how many threads
+    for part in text.split('\nThread ')[1:]:
+        frames = re.findall(r'^#\d+ +(?:0x\w+ in )?(\S+) \(.*?\)(?: at (?:\S*/)?(\S+)| from \S+)?$', part, re.M)
+        stack = ' < '.join(f'{name} ({place})' if place else name for name, place in frames if name != '??')
+        stacks[stack] = stacks.get(stack, 0) + 1
+    return (', '.join(re.findall(r'^\w+ -?\d+$', text.split('\nThread ')[0], re.M)) + '\n'
+            + ''.join(f'{n} thread{"s" * (n > 1)}: {stack}\n' for stack, n in stacks.items()))
+
+
+def main():
+    if len(sys.argv) < 3:
+        sys.exit(__doc__)
+    pid = os.posix_spawnp(sys.argv[2], sys.argv[2:], os.environ, setsigdef=[signal.SIGPIPE, signal.SIGXFSZ])    # Python ignores them
+
+    def late(*_):
+        text = f'\nlimited-run: it has not ended after {sys.argv[1]} s, so it is stopped. The program was here:\n{report(pid)}'
+        os.kill(pid, signal.SIGKILL)            # it is still there: nobody has waited for it
+        os.write(2, text.encode())
+        os._exit(124)
+
+    def stop(number, _):
+        os.kill(pid, signal.SIGKILL)
+        os._exit(128 + number)
+    for number in signal.SIGINT, signal.SIGTERM, signal.SIGHUP:
+        signal.signal(number, stop)
+    signal.signal(signal.SIGALRM, late)
+    signal.alarm(int(sys.argv[1]))
+    os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)       # it keeps its number until nobody can want to stop it
+    signal.alarm(0)
+    status = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    return status if status >= 0 else 128 - status
+
+
+if __name__ == '__main__':
+    sys.exit(main())

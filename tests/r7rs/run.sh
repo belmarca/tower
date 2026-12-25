@@ -48,7 +48,7 @@ else
     cd "$here" &&                       # where eval finds libraries
     case \$section in tower-*)          # on several numbers of cores; show the first that fails, or the last
         for cores in 1 3; do
-            TOWER_CORES=\$cores timeout 180 "$tmp/\$section" >"$tmp/cores" 2>&1 </dev/null ||
+            TOWER_CORES=\$cores timeout 180 "$tmp/\$section" "$tmp" >"$tmp/cores" 2>&1 </dev/null ||
                 { status=\$?; cat "$tmp/cores"; echo "status \$status, cores: \$cores"; exit; }
         done ;;
     esac &&
