@@ -1,7 +1,7 @@
 #!/bin/sh
 # Test the compiler: first the programs that were once compiled wrongly, run by
 # the seed and compiled, also with the checks of the runtime; then about a hundred
-# random programs, and 2000 in R7RS that need no C compiler; the size of the C for long procedures, and of ordinary programs. To look for new bugs: make fuzz.
+# random programs, and 2000 in R7RS that need no C compiler; the tests that remain in loops; the size of the C for long procedures, and of ordinary programs. To look for new bugs: make fuzz.
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..
 export JOBS="${JOBS:-3}"
@@ -18,6 +18,8 @@ $limited "$root/tools/compile-and-run" "$here/scopes.scm"
 $limited "$root/build/seed" "$here/../lib/test-case-lambda.scm"
 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
+$limited "$root/build/seed" "$here/facts.scm"
+$limited "$root/tools/compile-and-run" "$here/facts.scm"
 $limited "$root/tools/compile-and-run" "$here/unwinding.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/unwinding.scm" 20000
 $limited "$root/tools/compile-and-run" "$here/direct.scm"
@@ -31,6 +33,8 @@ cmp "$tmp/seed.c" "$tmp/compiled.c"
 [ "$($limited "$root/tools/compile-and-run" "$here/macro-names.scm")" = "(6 ((1 . 2)) (3 4) #t)" ]
 if ! command -v python3 >/dev/null; then echo "python3 not found: no random programs"; exit 0; fi
 python3 "$here/records.py"
+python3 "$here/checks.py"
+python3 "$here/fuzz/ranges.py" --count 2
 python3 "$here/sizes.py"
 python3 "$here/fuzz/test_limits.py"
 python3 "$here/fuzz/planted.py" --check      # is the code still there that it replaces?

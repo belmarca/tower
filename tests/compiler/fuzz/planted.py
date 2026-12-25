@@ -6,7 +6,7 @@
     planted.py --list           what they are
 
 Each is planted in a scratch copy of the working tree, in build/planted/, whose
-compiler is then built by the good one, and fuzzed, mostly in mode gc, until
+compiler is then built by the good one, and fuzzed, mostly in mode gc (or by ranges.py), until
 something shows: 30 programs, 90 more, then 360 more. A bug that is not caught means that
 the programs lack something: extend generate.py. After a change of generate.py,
 run this again, and put the results into README.md.
@@ -24,13 +24,26 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('parallel-assignment', 'variables of a loop that are exchanged are assigned one after the other', 'src/backend-c.scm',
      '(if clash?\n', '(if #f\n'),
     ('test-facts', 'what a test shows is believed in its other branch too', 'src/improve.scm',
-     '(let ((a (specialize-types (caddr t))))\n                  (undo-to! mark)', '(let ((a (specialize-types (caddr t))))\n                  #f'),
+     '(undo-to! mark)\n                  (if (pair? s) (learn-from-test! s #f))', '(if (pair? s) (learn-from-test! s #f))'),
     ('loop-types', 'variables of a loop keep the types of their first values', 'src/improve.scm',
-     '(if (every-pair? eq? found types)', '(if #t'),
+     '(if (every-pair? same-fact? found types)', '(if #t'),
     ('join-facts', 'what the last path to a join has shown is believed for all', 'src/improve.scm',
      '(if (cadr info) (common-facts (cadr info) facts) facts)', 'facts'),
     ('quotient-type', 'the quotient of two fixnums is thought to be a fixnum', 'src/improve.scm',
-     "(done (if fix-op 'fix 'num) (if fix-op (list fix-op a b) s))", "(done 'fix (if fix-op (list fix-op a b) s))"),
+     "(not fix-op) (done 'num s)", "(not fix-op) (done 'fix s)"),
+    # Ranges: ranges.py finds these, not the programs of generate.py.
+    ('range-last-index', 'an index may be the length', 'src/facts.scm',
+     '(less? i (length-variable v))', '(not-greater? i (length-variable v))', 'ranges'),
+    ('range-first-index', 'an index may be less than 0', 'src/facts.scm',
+     '(and (at-least? i 0)\n', '(and #t\n', 'ranges'),
+    ('range-sum', 'n + 1 is less than x if n is', 'src/facts.scm',
+     "((= most 1) (make-range low high '() (below x)))", "((= most 1) (make-range low high (below x) '()))", 'ranges'),
+    ('range-widening', 'a loop never goes further than in its first two turns', 'src/facts.scm',
+     '((and h (<= h greatest-length)) greatest-length)', '(h (caddr old))', 'ranges'),
+    ('range-turns', 'what is known about variables of this turn of a loop is believed in the next one', 'src/facts.scm',
+     '(define (before? x) (<', '(define (before? x) (<= 0', 'ranges'),
+    ('range-overflow', 'a sum with something that is not negative fits', 'src/facts.scm',
+     '(or (and ha hb) (at-most? a 0)', '(or (and ha hb) (at-least? a 0)', 'ranges'),
     ('closure-cycles', 'closures that contain each other are left incomplete', 'src/lower.scm',
      '((memq (car frees) later)\n', '((and #f (memq (car frees) later))\n'),
     ('parameter-cells', 'assigned parameters of procedures that are not loops, but call themselves in tail position, get no cell', 'src/lower.scm',
@@ -207,6 +220,19 @@ def hunt_projects(copy, kinds):
     return f'NOT CAUGHT in {done} projects'
 
 
+def hunt_ranges(copy):
+    done = 0
+    for count in (2, 6, 12):
+        status, out, err = run([copy + '/tests/compiler/fuzz/ranges.py', '--first', str(done), '--count', str(count)], 7200, 4 * COMPILER_MEMORY)
+        done += count
+        if status not in (0, 1):
+            return f'the tester itself failed: {status}: ' + err.decode('utf-8', 'replace')[-300:]
+        found = re.search(r'(\d+) calls, .* (\d+) programs with differences', out.decode('utf-8', 'replace'))
+        if found[2] != '0':
+            return f'caught: {found[2]} of the last {count} programs of ranges.py, {done} in all'
+    return f'NOT CAUGHT in {done} programs of ranges.py'
+
+
 def hunt_mistakes(copy):
     done = 0
     for count in (20, 80, 300):
@@ -225,6 +251,8 @@ def hunt(copy, mode='gc', kinds=''):
         return hunt_mistakes(copy)
     if mode == 'projects':
         return hunt_projects(copy, kinds)
+    if mode == 'ranges':
+        return hunt_ranges(copy)
     more = {'direct': ['--direct'], 'arithmetic': ['--arithmetic']}.get(mode, [])
     mode = {'direct': 'gc', 'arithmetic': 'r7rs'}.get(mode, mode)
     done = 0
