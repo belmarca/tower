@@ -9,6 +9,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 failed=0
 fail() { failed=$((failed + 1)); echo "FAILED: $1"; head -20 "$tmp/out"; }
 expect() {                              # file: compare the output with it

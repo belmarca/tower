@@ -12,6 +12,7 @@ if [ "$1" = -f ]; then full=full numbers=20000 fuzz=100000 limit=1800; shift; fi
 runner=${1:-$here/../gambit/run.scm}
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 failed=0
 
 # Tests run a few at a time, each writing to its own file; `report` prints the

@@ -16,6 +16,7 @@
 # Then random programs, and the programs that examples/languages/bench measures.
 cd "$(dirname "$0")/../.." || exit 1
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 export OPT=${OPT:--O0} JOBS=${JOBS:-2}      # for the C compiler: most of the time is its
 failures=0
 [ "$1" = --accept ] && accept=1
