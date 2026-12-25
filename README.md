@@ -10,8 +10,8 @@ readable C, built from nothing but a C compiler.
     $ bin/tower --whole prog.scm -o prog     # all at once: a smaller executable (fib: 0.44 MB, not 1.4), and a slow build
     $ make -j6 check              # all tests
 
-A program compiled without `--whole` is as fast: those in `bench/` execute the same number of instructions, within 0.1%. Only calls between
-modules cost more ([when to use `--whole`](docs/MODULES.md#what-it-costs)).
+A program in the core language compiled without `--whole` is as fast: those in `bench/` execute the same number of instructions, within 0.1%.
+Calls between modules cost more, and programs with exact numbers and R7RS programs may, too ([when to use `--whole`](docs/MODULES.md#what-it-costs)).
 
 New here? Take the [tour](docs/TUTORIAL.md), twenty minutes.
 

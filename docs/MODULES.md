@@ -172,7 +172,8 @@ library, which takes 40 to 50 s, if its C has changed; for other C options, or e
 
 **Size.** All of the library is in each executable: `fib` has 1.4 MB, and 0.44 MB with `--whole`; `nbody` 1.5 and 0.49.
 
-**Speed.** Next to nothing, and `--whole` is not needed for it. Instructions of the programs in `bench/` on small problems, counted
+**Speed.** In the core language next to nothing, and `--whole` is not needed for it. (Programs with exact numbers were up to 1.16 times as slow
+when last measured, before the latest changes; R7RS programs have not been compared yet.) Instructions of the programs in `bench/` on small problems, counted
 one by one, with the library compiled separately, divided by those of the whole program: 1.000 to 1.001, for all 16 (without the
 start of the library, some 2300 instructions).
 Library procedures are inlined as in a whole program, or called at a known address. What remains is the garbage collector, as each
