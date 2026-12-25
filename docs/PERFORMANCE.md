@@ -132,6 +132,12 @@ the sizes and seconds for 125 to 1000 of them.
 
 ## Dead ends
 
+- **A case for flonums in line where `x` is compared with an exact constant**, `(> x 7)` in R7RS programs. Only fixnums are; a
+  flonum takes a call, 80 instructions instead of 16. The case is five lines in `cases` (src/arithmetic.scm), with the constant
+  made a flonum by the compiler, and costs programs 64 to 1344 bytes, at most 0.2%, and the library nothing. But of
+  ecraven's simplex, ray, mbrot and nucleic, none executes fewer instructions with it (2% of the iterations, 429, 246, 247
+  and 343 million). It would be worth it for a loop whose time goes into such comparisons.
+
 - **Late space tests** (branch `space-tests`). In `(+ (fib ...) (fib ...))` of an R7RS program only the
   path for flonums takes space, for a box, and yet every return tests. Testing on that path
   only, by putting the popped frame back, saves 5 of 44 instructions for each call of fib, about 6% of

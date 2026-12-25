@@ -52,9 +52,14 @@
     port))
 
 (define (close-output-port port)
-  (if (output-port-fd port) (%forget-port! port))
-  (flush-output port)
-  (when (output-port-fd port) (%close (output-port-fd port))))
+  (let ((fd (output-port-fd port)))
+    (if fd (%forget-port! port))
+    (%claim-port port)
+    (%flush port)
+    ;; What another thread still writes must not go to the next file with this number: -1 is never one.
+    (if fd (set-output-port-fd! port -1))
+    (%unclaim port)
+    (if fd (%close fd))))
 
 ;; Call f with a port that writes to the file, and close it when f returns.
 (define (call-with-output-file path f)
@@ -137,10 +142,10 @@
 ;; Nothing may fail while we have it, or it would never be free again. So arguments are
 ;; checked before; and a write error first gives it back. Nor do we wait for anything but
 ;; the system. So a port cannot be part of a deadlock.
-(define (%claim l)
-  (let ((port (if (pair? l) (car l) (current-output))))
-    (if (%thread) (%lock-port (output-port-mutex port) (%thread)))
-    port))
+(define (%claim l) (%claim-port (if (pair? l) (car l) (current-output))))
+(define (%claim-port port)
+  (if (%thread) (%lock-port (output-port-mutex port) (%thread)))
+  port)
 (define (%lock-port mutex me)
   (let ((f (thread-pending me)))
     (cond ((procedure? f)               ; somebody has just asked
@@ -155,8 +160,9 @@
     (mutex-unlock! (output-port-mutex port))
     (if (pair? (thread-pending (%thread))) (%not-busy! (%thread)))))
 (define (%done port)
-  (when (or (eq? port stderr) (and %at-terminal? (eq? port stdout))) (%flush port))
+  (when (%flushed-at-once? port) (%flush port))
   (%unclaim port))
+(define (%flushed-at-once? port) (or (eq? port stderr) (and %at-terminal? (eq? port stdout))))
 
 ;; Errors in arguments come first, before other threads would have to wait.
 (define (write-byte b . port)
