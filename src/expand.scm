@@ -34,7 +34,7 @@
 (define (without-number name)             ; or #f
   (define s (if name (symbol->string name) ""))
   (define end (let loop ((i (string-length s))) (if (and (> i 0) (char-numeric? (string-ref s (- i 1)))) (loop (- i 1)) i)))
-  (if (or (= end 0) (= end (string-length s)) (eq? name (string->symbol s))) name (string->symbol (substring s 0 end))))
+  (if (or (= end 0) (= end (string-length s)) (eq? name (string->symbol s))) name (make-symbol (substring s 0 end))))
 
 ;; ---- Error messages ----------------------------------------------------------------
 
