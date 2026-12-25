@@ -26,6 +26,8 @@
         (%print-datum x port #t (%find-labels x #t))
         (list 'call '(global %read-literal) (list 'quote (get-output-string port))))))
 
+(set! installed-libraries (lambda () library-directory))
+
 (define unbound-names '())
 (set! warn-unbound
   (lambda (symbol where)

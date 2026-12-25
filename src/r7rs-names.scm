@@ -78,6 +78,7 @@
      mutex-owner mutex-unlock! mutex? new-channel new-mutex new-waiting-room notify-all! notify-one! parallel parallel-map
      select sleep spawn thread-interrupt! thread-join thread-name thread-raise! thread-yield thread? touch wait-in!
      with-mutex)
+    ((tower core))                      ; all names of the core, but only by name: `import-set' in r7rs.scm
     ((tower specialize) as-known as-named as-unknown specialize specialized))) ; see r7rs-specialize.scm
 (define (built-in-libraries) (append r7rs-libraries tower-libraries))
 

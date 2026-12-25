@@ -450,7 +450,8 @@
 ;; All the forms of a file. Their positions are added to `source-places`.
 (define (read-source-file path fold?)
   (let* ((port (%make-input path (%open-file (utf8->text path) 0) (make-string 4096 0) 0))
-         (note (lambda (pair line) (identity-set! source-places pair (cons path line))))
+         (shown (shown-path path))
+         (note (lambda (pair line) (identity-set! source-places pair (cons shown line))))
          (reader (make-reader port note fold? '())))
     (let loop ((forms '()))
       (let ((x (%read-next reader)))
@@ -833,13 +834,21 @@
 (define (library-exists? name)
   (or (table-has? library-exports (library-key name)) (if (library-path name) #t #f)))
 
-;; (a b 1) is in a/b/1.sld, next to the main program.
+;; (a b 1) is in a/b/1.sld, next to the main program, or else among those that come with us: lib/srfi/.
 (define library-root "")
+(define (installed-libraries) #f)        ; their directory, if there is one: src/r7rs-compile.scm
 (define (library-path name)
-  (let ((path (string-append library-root
-                             (string-join (map (lambda (x) (if (symbol? x) (symbol-name x) (number->string x))) name) "/")
-                             ".sld")))
-    (if (r7:file-exists? (utf8->text path)) path #f)))
+  (let ((file (string-append (string-join (map (lambda (x) (if (symbol? x) (symbol-name x) (number->string x))) name) "/") ".sld")))
+    (any (lambda (directory)
+           (let ((path (if directory (string-append directory file) #f)))
+             (if (and path (r7:file-exists? (utf8->text path))) path #f)))
+         (list library-root (installed-libraries)))))
+;; Positions do not tell where we are installed: C code and backtraces are the same everywhere.
+(define (shown-path path)
+  (let ((directory (installed-libraries)))
+    (if (and directory (string-prefix? directory path))
+        (string-append "lib/" (substring path (string-length directory) (string-length path)))
+        path)))
 
 ;; The global variables of library (a b) are named (a b)x. No symbol of the core
 ;; contains a parenthesis.
@@ -854,7 +863,9 @@
   (define (modifier? name) (and (eq? (car x) name) (pair? (cdr x)) (pair? (cadr x))))
   (define (entry name l) (or (assq name l) (within x (lambda () (r7rs-error "not exported by the library:" name)))))
   (check-form (and (list? x) (pair? x)) x)
-  (cond ((modifier? 'only)
+  (cond ((and (modifier? 'only) (equal? (cadr x) '(tower core)))        ; it has too many names to list them
+         (map (lambda (name) (cons name (cons 'global name))) (cddr x)))
+        ((modifier? 'only)
          (let ((l (import-set (cadr x)))) (map (lambda (name) (entry name l)) (cddr x))))
         ((modifier? 'except)
          (let ((l (import-set (cadr x))))

@@ -36,7 +36,7 @@ trap 'rm -rf "$tmp"' EXIT
 # files work in $tmp, given as argument.
 cat >"$tmp/one" <<END
 section=\$(basename "\$1" .scm); section=\${section%.sh} with="$with"
-case $executables\$section in [0-9]*) [ -n "\$with" ] || with="env OPT=\${OPT:--O0} $root/bin/tower run" ;; esac
+case $executables\$section in [0-9]*|srfi-*) [ -n "\$with" ] || with="env OPT=\${OPT:--O0} $root/bin/tower run" ;; esac
 exec >"$tmp/\$section.out" 2>&1
 if [ "\$section" = endings ]; then
     "\$1" $executables || echo "status \$?"
@@ -60,7 +60,7 @@ fi
 END
 
 files=
-for f in "$here"/[0-9]*.scm "$here"/tower-*.scm; do
+for f in "$here"/[0-9]*.scm "$here"/srfi-*.scm "$here"/tower-*.scm; do
     [ $# = 0 ] && [ -n "$with" ] && case $f in */tower-*) continue ;; esac
     [ $# = 0 ] && files="$files $f"
     for s in "$@"; do case $(basename "$f") in "$s"*) files="$files $f" ;; esac; done
