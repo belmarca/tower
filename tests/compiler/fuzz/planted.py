@@ -122,6 +122,9 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '(map hash-of objects)', "'()", 'projects', 'number,number,body,number'),
     ('link-output', 'an executable is kept when somebody has replaced it', 'src/run.scm',
      '(cons (try (lambda () (hash-of output)) (lambda (c) #f)) key)', '(cons #t key)', 'projects', 'nothing,nothing,nothing,nothing'),
+    # Parts of a whole program that TOWER_PARTS keeps
+    ('kept-options', 'the objects kept for make do not depend on the options of the C compiler', 'bin/tower',
+     'echo "${CC:-gcc} $flags $link $(basename "$c")"; ', '', 'parts'),
 ]
 
 
@@ -187,6 +190,9 @@ def hunt_projects(copy, kinds):
 
 
 def hunt(copy, mode='gc', kinds=''):
+    if mode == 'parts':
+        status, out, err = run([ROOT + '/tests/cli/parts.sh', copy], 1800, COMPILER_MEMORY)
+        return 'NOT CAUGHT' if status == 0 else 'caught by tests/cli/parts.sh: ' + '; '.join(re.findall('FAILED: (.*)', out.decode()))
     if mode == 'projects':
         return hunt_projects(copy, kinds)
     done = 0

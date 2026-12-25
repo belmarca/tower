@@ -456,5 +456,7 @@ if command -v python3 >/dev/null; then
     "$root/tests/compiler/fuzz/mistakes.py" --count 20 --modes run,repl --jobs 2 || failed=$((failed + 1))
 fi
 
+"$here/parts.sh" || failed=$((failed + 1))
+
 [ $failed = 0 ] && echo "command line: $number tests passed"
 exit $failed
