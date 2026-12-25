@@ -6,9 +6,14 @@ tools/count-instructions, such as the compiler itself: 5 to 10 times slower than
     tools/count-blocks -o /tmp/tc build/stage1.c   only compile: /tmp/tc counts whenever it runs
     /tmp/tc src/main.scm --library lib/ -o /tmp/x.c
 
-The number is the last line of stderr. Environment: as for bin/tower (OPT, JOBS, LDFLAGS).
-To compare two versions use TOWER_CORES=1, as the first form does: threads that wait or
-look for work execute instructions too.
+The last line of stderr is the number; the line before it says how many of them are in the
+program, with the library, and how many in runtime/c. Environment: as for bin/tower (OPT,
+JOBS, LDFLAGS).
+
+To compare two versions, look at the program's instructions. Those of the garbage collector
+depend on the moment when it is called, which any change moves: with the compiler that alone
+makes up to 7% of the total, more or less. And use TOWER_CORES=1, as the first form does:
+threads that wait or look for work execute instructions too.
 
 How it works: bin/tower compiles as usual, but with this program as CC. It takes gcc's
 assembly and puts in front of each block (from a label, or from behind a jump, to the next
@@ -27,22 +32,26 @@ import os, re, subprocess, sys, tempfile
 
 COUNTER = r"""
 #include <stdio.h>
-unsigned long blocks_counter;
+unsigned long blocks_counter, blocks_counter_runtime;
 void __real__exit(int);
-__attribute__((destructor)) static void show(void) { fflush(stdout); fprintf(stderr, "%lu\n", blocks_counter); }
+__attribute__((destructor)) static void show(void)
+{
+    fflush(stdout);
+    fprintf(stderr, "program %lu, runtime %lu\n%lu\n", blocks_counter, blocks_counter_runtime, blocks_counter + blocks_counter_runtime);
+}
 void __wrap__exit(int status) { show(); __real__exit(status); }
 """
-ADD = ("\tleaq -128(%%rsp), %%rsp\n\tpushfq\n\tlock addq $%d, blocks_counter(%%rip)\n"
+ADD = ("\tleaq -128(%%rsp), %%rsp\n\tpushfq\n\tlock addq $%d, %s(%%rip)\n"
        "\tpopfq\n\tleaq 128(%%rsp), %%rsp\n")
 
 
-def with_counts(lines):
+def with_counts(lines, counter):
     out, code, saved, start, n = [], True, [], None, 0
 
     def end_block():
         nonlocal start, n
         if n:
-            out[start] = ADD % n
+            out[start] = ADD % (n, counter)
         start, n = None, 0
 
     for line in lines:
@@ -78,11 +87,12 @@ def cc(arguments):
     at = arguments.index("-o")
     result = arguments[at + 1]
     rest = [a for a in arguments[:at] + arguments[at + 2:] if a != "-c"]
+    runtime = any(a.endswith(".c") and "/runtime/c/" in a for a in rest)
     assembly = subprocess.run(["gcc", *rest, "-S", "-o", "-"], stdout=subprocess.PIPE, text=True)
     if assembly.returncode:
         return assembly.returncode
     return subprocess.run(["gcc", "-c", "-x", "assembler", "-", "-o", result], text=True,
-                          input="".join(with_counts(assembly.stdout.splitlines(True)))).returncode
+                          input="".join(with_counts(assembly.stdout.splitlines(True), "blocks_counter" + "_runtime" * runtime))).returncode
 
 
 def main(arguments):

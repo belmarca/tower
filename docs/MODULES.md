@@ -35,17 +35,29 @@ macro, in the REPL. It follows that two modules of a program cannot have the sam
 `(module-name b-util)`; the error message tells you so.
 
 **Macros** are exported like variables, and are as unhygienic as ever: what the expansion mentions is looked up where
-the macro is used, except that names the module exports, and those of its own that the user or the library has as well,
-always mean the module's. For the rest of what is not exported there is `own-name`, which gives the full name,
-whatever the module is called:
+the macro is used, except that names which the module defines or exports mean the module's, exported or not, whatever
+the user defines, before or after:
 
-    (define-macro (double-side s) `(* 2 (,(own-name side) ,s)))         ; (* 2 (shapes#side s))
+    (define-macro (double-side s) `(* 2 (side ,s)))         ; side is that of shapes.scm
 
-If you forget it, the compiler says which macro mentions which name. While it runs, a macro can call the procedures of
-its own module and of the library, but not those of other modules, which are not there yet; `include` those.
+The compiler looks for these names in the quoted parts of the macro, and of the procedures that it calls. For a name that the macro
+makes there is `own-name`: `(own-name side)` is the full name, `shapes#side`, whatever the module is called.
+
+Only what looks like a **keyword** is left alone: a name that the macro compares with something, with `eq?`, `case`, `match`, `memq`,
+`assq`..., or has in a variable. This macro may use the module's `circle`, and still finds the word in its operands:
+
+    (define-macro (draw what . l) (case what ((circle) `(circle ,@l)) (else `(polygon ,what ,@l))))
+    (draw circle 5)                                                     ; (shapes#circle 5)
+
+This is a guess, and there is a way out if it is wrong. If a macro does not find its keyword, say because a procedure of
+another file compares it, then compare it in the macro: `(if (eq? what 'circle) ...)`. If a user passes a variable `circle`
+of their own to `draw`, and just its name, it is taken for the module's; with `(,(own-name circle) ,@l)` in the macro, the word `circle` is only a keyword, and else what the user wrote.
+
+While it runs, a macro can call the procedures of its own module and of the library, but not those of other modules, which are not there
+yet; `include` those. What the file that uses the macro defines makes no difference: if that has a `map` of its own, the macro
+still calls the library's.
 
 A definition of the user wins over an imported macro of that name, from there on (see [LANGUAGE.md](LANGUAGE.md)).
-The macros of the module go on using the module's, exported or not.
 
 **Low-level procedures** ([LOWLEVEL.md](LOWLEVEL.md)) are exported like variables. Others get the whole definition, as
 of a macro.
