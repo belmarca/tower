@@ -184,25 +184,30 @@
             (let loop ((b (cadr x)) (kept '()))
               (if (null? b)
                   (finish-let kept (simplify (caddr x)))
-                  (loop (cdr b) (bind-variable (caar b) (cadar b) #f kept)))))
+                  (loop (cdr b) (bind-variable (caar b) (cadar b) #f kept (caddr x))))))
            ((letrec)
-            (let* ((live (filter (lambda (b) (or (> (var-refs (car b)) 0) (> (var-sets (car b)) 0))) (cadr x)))
+            (let* ((used (filter (lambda (b) (or (> (var-refs (car b)) 0) (> (var-sets (car b)) 0))) (cadr x)))
+                   (handed (filter (lambda (b) (handed-on? (car b) (caddr x))) used))
+                   (live (filter (lambda (b) (not (memq b handed))) used))
                    (once (filter (lambda (b) (single-call? (car b) (cadr b))) live)))
+              (define (simplify-body)      ; none of `handed' mentions another
+                (for-each (lambda (b) (set-var-value! (car b) (simplify (cadr b)))) handed)
+                (simplify (caddr x)))
               ;; A lone procedure that does not call itself is just a let.
               (if (and (pair? once) (null? (cdr live))
                        (not (mentions? (cadr (car once)) (list (caar once)))))
                   (begin (set-var-value! (caar once) (cons 'inline (cadar once)))
-                         (simplify (caddr x)))
+                         (simplify-body))
                   (let ((bindings (map (lambda (b) (list (car b) (simplify (cadr b)))) live)))
                     (if (null? bindings)
-                        (simplify (caddr x))
-                        (list 'letrec bindings (simplify (caddr x))))))))
+                        (simplify-body)
+                        (list 'letrec bindings (simplify-body)))))))
            ((prim) (simplify-prim (cadr x) (map simplify (cddr x))))
            ((call) (simplify-call (cadr x) (map simplify (cddr x))))
            (else (map-core simplify x))))))
 
-;; Decide what to do with `v`, bound to e. Returns the bindings to keep, latest first.
-(define (bind-variable v e simplified? kept)
+;; Decide what to do with `v`, bound to e in body. Returns the bindings to keep, latest first.
+(define (bind-variable v e simplified? kept body)
   (if (and (not simplified?) (single-call? v e))
       (begin (set-var-value! v (cons 'inline e)) kept)
       (let ((e (if simplified? e (simplify e))))
@@ -217,8 +222,19 @@
                     (eqv-fixnum? (var-refs v) (var-info v)) (or (= (var-refs v) 1) (small? e #f)))
                (set-var-value! v (cons 'copy e))
                kept)
+              ((and (lambda-form? e) (handed-on? v body)) (set-var-value! v e) kept)
               ((and (= (var-refs v) 0) (= (var-sets v) 0) (droppable? e)) kept)
               (else (cons (list v e) kept))))))
+
+;; Is v, bound to a lambda, mentioned just once, to give it to somebody? Then the lambda goes there, so that for instance
+;; `map', which gives its procedure to %map1, does not hide it. Not into another lambda, and a loop is one: it
+;; would be made each time. Else it does not matter when it is made: that does nothing that anybody can see.
+(define (handed-on? v body)
+  (define (here? x)
+    (cond ((record? x) (eq? x v))
+          ((lambda-form? x) #f)
+          (else (let ((found #f)) (for-each-core (lambda (x) (if (and (not found) (here? x)) (set! found #t))) x) found))))
+  (and (= (var-refs v) 1) (= (var-sets v) 0) (eqv-fixnum? (var-info v) 0) (here? body)))
 
 (define (finish-let kept body)
   ;; One variable per let from here on, which also fixes the order.
@@ -366,7 +382,7 @@
     (if (null? params)
         (finish-let kept (let ((x (simplify (list-ref e 4)))) (if mark (with-mark mark x) x)))
         (loop (cdr params) (cdr args)
-              (bind-variable (car params) (car args) #t kept)))))
+              (bind-variable (car params) (car args) #t kept (list-ref e 4))))))
 
 ;; Arguments for a rest parameter become one, a list. No change if there are too few.
 (define (gather-rest args params)
