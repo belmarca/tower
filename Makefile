@@ -35,7 +35,8 @@ build/tower-compiler: $(STAGE1) build/runtime.a bin/tower
 	mv $@.new $@
 
 build/stage1.c: build/seed $(COMPILER)
-	build/seed src/main.scm src/main.scm --strict --library lib/ -o $@
+	build/seed src/main.scm src/main.scm --strict --library lib/ -o $@.new
+	mv $@.new $@                    # if it is there, it is complete, even if a make was killed
 
 # `make quick' has another stage 1, with the same text. The last good compiler makes a new one, and that writes it; so it does
 # not matter if the last one generates other code. Parts that are the same as last time are not compiled again. The seed is
@@ -50,7 +51,7 @@ build/quick/stage1.c: $(COMPILER) | build/runtime.a
 	build/tower-compiler src/main.scm --library lib/ -o build/quick/by-last/stage1.c
 	TOWER_PARTS=build/compiler-parts LDFLAGS=-rdynamic bin/tower build/quick/by-last/stage1.c -o build/quick/tower-compiler
 	build/quick/tower-compiler src/main.scm --strict --library lib/ -o $@.new
-	mv $@.new $@                    # if it is there, it is complete, even if this make was killed
+	mv $@.new $@
 
 # The compiler for R7RS programs: the same with another front end (docs/R7RS.md).
 # With -O2, it takes twice as long to build and is not any faster.
