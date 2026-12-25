@@ -12,7 +12,8 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | Pattern matching | the matrix algorithm: Wadler, in Peyton Jones, *The Implementation of Functional Programming Languages*, 1987 | lib/macros.scm |
 | All schedules of threads | source sets: Abdulla, Aronis, Jonsson, Sagonas, POPL 2014; bounds: Musuvathi, Qadeer, PLDI 2007, and Coons, Musuvathi, McKinley, OOPSLA 2013 | lib/explore.scm, docs/REPLAY.md |
 | Regular expressions in linear time | all threads of the automaton at once: Thompson, *Regular Expression Search Algorithm*, CACM 1968; the best first, with their groups: Rob Pike's matcher, as Russ Cox describes it | lib/regexp.scm, docs/REGEXP.md |
-| Libraries lib/srfi | the interfaces are those of the SRFI documents and their authors, srfi.schemers.org; the code is ours | lib/srfi |
+| Libraries lib/srfi | the interfaces are those of the SRFI documents and their authors, srfi.schemers.org; the code is ours. `vector-unfold!` of SRFI 133 does as Chibi Scheme where the text is silent | lib/srfi |
+| Hash tables that keep the order of insertion | the layout of Python's dictionaries, Raymond Hettinger's idea; Fibonacci hashing: Knuth, *The Art of Computer Programming*, volume 3, 6.4. Gambit's tables (`lib/mem.c`), too, get their order back at the first use after a collection; we measured against them | lib/hash.scm, lib/srfi/69.sld |
 | Division of large integers | Burnikel, Ziegler, 1998; by a constant: Möller, Granlund, 2011 | lib/digits.scm |
 | Multiplication modulo a prime | Montgomery, 1985; Harvey, 2014 | lib/digits.scm |
 | Square root of large integers | Zimmermann: *Karatsuba square root*, 1999 | lib/integers.scm |
