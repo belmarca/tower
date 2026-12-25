@@ -20,6 +20,7 @@
 (hide-program)                          ; what follows
 (include "prims.scm")
 (include "expand.scm")
+(include "arithmetic.scm")
 (include "steps.scm")
 (include "host.scm")
 (include "optimize.scm")

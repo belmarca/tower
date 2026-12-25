@@ -154,160 +154,44 @@
 (define (module-global symbol module)
   (string->symbol (string-append (module-name module) (symbol-name symbol))))
 
-;; Arithmetic may be nested, and the arguments of a call are expanded only once, so
-;; first of all we see whether this is arithmetic.
 (define (expand-application x env)
   (check-form (list? x) x)
-  (if (operation-of x env)
-      (expand-arithmetic x env)
-      (let* ((f (expand-r7rs (car x) env)) (args (expand-each (cdr x) env)) (n (length args)))
-        (if (not (and (pair? f) (eq? (car f) 'global)))
-            (cons 'call (cons f args))
-            (let* ((g (cadr f)) (binary (if (= n 2) (assq g r7rs-binary-versions) #f)))
-              (cond (binary (list 'call (list 'global (cdr binary)) (car args) (cadr args)))
-                    ((and (primitive g) (or (not (primitive-args (primitive g))) (= n (primitive-args (primitive g)))))
-                     (cons 'prim (cons g args)))
-                    (else (cons 'call (cons f args)))))))))
+  (let* ((f (expand-r7rs (car x) env)) (args (expand-each (cdr x) env)) (n (length args))
+         (g (and (pair? f) (eq? (car f) 'global) (cadr f))) (binary (and (= n 2) (assq g r7rs-binary-versions))))
+    (cond ((not g) (cons 'call (cons f args)))
+          ((inline-arithmetic g args))
+          (binary (list 'call (list 'global (cdr binary)) (car args) (cadr args)))
+          ((and (primitive g) (or (not (primitive-args (primitive g))) (= n (primitive-args (primitive g)))))
+           (cons 'prim (cons g args)))
+          (else (cons 'call (cons f args))))))
 
 ;; ---- Arithmetic ----------------------------------------------------------------------------
 
-;; Arithmetic on fixnums and on flonums is done in line; the rest, and overflow, is a
-;; call to a procedure of lib/r7rs/numbers.scm. For a single operation:
-;;
-;;   (if (and (fixnum? a) (fixnum? b) no-overflow) (wrap+ a b)
-;;       (if (and (flonum? a) (flonum? b)) (+ a b) (%exact+ a b)))
-;;
-;; Nested operations, such as (+ (* a b) c), first test if a, b and c are all flonums,
-;; to do everything with doubles in registers; otherwise it is one operation after
-;; the other.
-;;
-;; If one argument is a flonum, so is the result, also that of %exact+: see flonum-call? in improve.scm.
+;; That of files with exact numbers, `operation' in src/arithmetic.scm: in line for fixnums and for flonums, else a call.
+(define arithmetic-operations
+  '((r7:+ . +) (r7:- . -) (r7:* . *) (r7:/ . /) (r7:= . =) (r7:< . <) (r7:> . >) (r7:<= . <=) (r7:>= . >=)
+    (r7:quotient . quotient) (r7:remainder . remainder)
+    (r7:truncate-quotient . quotient) (r7:truncate-remainder . remainder)))
 
-(define-record operation
-  global                                 ; the procedure for all other cases
-  flonum                                 ; primitive -> expression, for flonums
-  fixnum                                 ; the same for fixnums, or #f
-  no-overflow)                           ; and arguments, result -> is that correct?
-
-(define arithmetic-operations            ; ((procedure operation [unary operation]) ...)
-  (let ()
-    (define (prim . l) (cons 'prim l))
-    (define (binary op) (lambda (a b) (prim op a b)))
-    (define (always . l) ''#t)
-    ;; Additions wrap. The result is wrong if it and `other' both differ in sign from a.
-    (define (signs-agree result a other)
-      (prim '>= (prim 'bitwise-and (prim 'bitwise-xor result a) other) ''0))
-    ;; Are a and b in [-2^29, 2^29)? Then this is in [0, 2^30).
-    (define (both-small a b result)
-      (let ((x (new-var 'operand)) (middle ''536870912))
-        (list 'let (list (list x (prim 'bitwise-or (prim 'wrap+ a middle) (prim 'wrap+ b middle))))
-              (list 'if (prim '>= x ''0) (prim '< x ''1073741824) ''#f))))
-    (define (comparison name op)
-      (list name (make-operation (cdr (assq name r7rs-binary-versions)) (binary op) (binary op) always)))
-    (list
-     (list 'r7:+ (make-operation '%exact+ (binary '+) (binary 'wrap+)
-                               (lambda (a b result) (signs-agree result a (prim 'bitwise-xor result b)))))
-     (list 'r7:- (make-operation '%exact- (binary '-) (binary 'wrap-)
-                               (lambda (a b result) (signs-agree result a (prim 'bitwise-xor a b))))
-           (make-operation 'r7:- (lambda (a) (prim '* ''-1. a)) (lambda (a) (prim 'wrap- ''0 a)) ; (- 0.) is -0.
-                           (lambda (a result) (list 'if (prim 'eq? a result) (prim 'eq? a ''0) ''#t))))
-     (list 'r7:* (make-operation '%exact* (binary '*) (binary 'wrap*) both-small))
-     (list 'r7:/ (make-operation '%exact/ (binary '/) #f #f))
-     (list 'r7:sqrt #f (make-operation 'r7:sqrt (lambda (a) (prim 'flsqrt a)) #f #f))
-     (list 'r7:inexact #f (make-operation 'r7:inexact (lambda (a) a) (lambda (a) (prim 'fixnum->flonum a)) always))
-     (comparison 'r7:= '=) (comparison 'r7:< '<) (comparison 'r7:> '>)
-     (comparison 'r7:<= '<=) (comparison 'r7:>= '>=))))
-(define (comparison? name) (memq name '(r7:= r7:< r7:> r7:<= r7:>=)))
-;; Can it be part of a tree? A comparison is no number, and `inexact' is there for what is no flonum.
-(define (nests? name) (not (or (comparison? name) (eq? name 'r7:inexact))))
-
-;; If x is arithmetic: (procedure operation [unary operation]).
-(define (operation-of x env)
-  (let ((meaning (if (and (list? x) (pair? x) (identifier? (car x))) (lookup (car x) env) #f))
-        (n (length (if (list? x) x '()))))
-    (define entry (if (pair? meaning) (assq (cdr meaning) arithmetic-operations) #f))
-    (if (and entry
-             (case n
-               ((0 1) #f)
-               ((2) (pair? (cddr entry)))
-               ((3) (cadr entry))
-               (else (and (cadr entry) (not (comparison? (car entry)))))))
-        entry
-        #f)))
-
-;; A tree is (operation tree ...), a variable, or a constant (quote number). Other
-;; operands are bound to variables, in order, before anything is computed.
-(define (expand-arithmetic x env)
-  (define bindings '())                  ; ((variable expression) ...), latest first
-  (define (bind e)
-    (let ((v (new-var 'operand))) (set! bindings (cons (list v e) bindings)) v))
-  (define (constant? t) (and (pair? t) (eq? (car t) 'quote)))
-  (define (operand x)
-    (let ((entry (operation-of x env)))
-      (if (and entry (nests? (car entry)))
-          (within x (lambda () (tree x entry)))
-          (let ((e (expand-r7rs x env)))
-            (if (and (constant? e) (exact-as-flonum? (cadr e))) e (bind e))))))
-  (define (tree x entry)
-    (let ((l (map operand (cdr x))))
-      (if (null? (cdr l))
-          (node (caddr entry) l)
-          (fold-left (lambda (a b) (node (cadr entry) (list a b))) (car l) (cdr l)))))
-  ;; On constants only, flonums could give another result: (* x (/ 1 3)).
-  (define (node operation l)
-    (if (every constant? l) (bind (one-by-one (cons operation (map bind l)) #t)) (cons operation l)))
-  (let* ((t (tree x (operation-of x env))) (variables (if (pair? t) (delete-duplicates (tree-variables t)) '())))
-    (fold-left (lambda (body binding) (list 'let (list binding) body))
-               (cond ((not (pair? t)) t)
-                     ((not (any nested? (cdr t))) (one-by-one t #t))
-                     (else (list 'if (all-true (map (lambda (v) (list 'prim 'flonum? v)) variables))
-                                 (on-flonums t)
-                                 (one-by-one t #f))))
-               bindings)))
-
-;; Numbers that can take part in arithmetic on flonums, also in comparisons.
-(define (exact-as-flonum? x) (or (flonum? x) (and (fixnum? x) (<= -9007199254740992 x 9007199254740992))))
-
-(define (flonum-constant? a) (and (pair? a) (eq? (car a) 'quote) (flonum? (cadr a))))
-
-(define (nested? t) (and (pair? t) (operation? (car t))))
-
-(define (tree-variables t)
-  (cond ((var? t) (list t)) ((eq? (car t) 'quote) '()) (else (append-map tree-variables (cdr t)))))
-
-(define (all-true l) (if (null? (cdr l)) (car l) (list 'if (car l) (all-true (cdr l)) ''#f)))
-
-;; The value of a tree whose variables are all flonums
-(define (on-flonums t)
-  (cond ((var? t) t)
-        ((eq? (car t) 'quote) (if (fixnum? (cadr t)) (list 'quote (fixnum->flonum (cadr t))) t))
-        (else (apply (operation-flonum (car t)) (map on-flonums (cdr t))))))
-
-;; For what is neither two fixnums nor two flonums
-(define (slow-call operation atoms) (cons 'call (cons (list 'global (operation-global operation)) atoms)))
-
-;; ... or anything. flonums?: treat those in line, too.
-(define (one-by-one t flonums?)
-  (if (not (nested? t))
-      t
-      (let* ((operation (car t))
-             (operands (map (lambda (t) (one-by-one t flonums?)) (cdr t)))
-             (atoms (map (lambda (t e) (if (nested? t) (new-var 'operand) e)) (cdr t) operands))
-             (variables (filter var? atoms))
-             (general (slow-call operation atoms))
-             (otherwise (if flonums?
-                            (list 'if (all-true (map (lambda (v) (list 'prim 'flonum? v)) variables))
-                                  (on-flonums (cons operation atoms)) general)
-                            general)))
-        (list 'let (filter (lambda (b) (not (eq? (car b) (cadr b)))) (map list atoms operands))
-              (if (and (operation-fixnum operation) (not (any flonum-constant? atoms)))
-                  (let ((result (apply (operation-fixnum operation) atoms)))
-                    (list 'if
-                          (all-true (append (map (lambda (v) (list 'prim 'fixnum? v)) variables)
-                                            (list (apply (operation-no-overflow operation) (append atoms (list result))))))
-                          result
-                          otherwise))
-                  otherwise)))))
+;; The code for a call of the global variable `name' if this is arithmetic that is done in line, or else #f.
+(define (inline-arithmetic name args)
+  (define (binary a b) (operation (cdr (assq name arithmetic-operations)) (list a b) #t (lambda (name) name)))
+  (define (when-type test a then else) (list 'if (list 'prim test a) then else))
+  (case (length args)
+    ((1)
+     (case name
+       ((r7:-) (operation '%negate (cons ''-1 args) #t (lambda (name) name)))
+       ((r7:sqrt) (with-atoms args (lambda (a) (when-type 'flonum? a (list 'prim 'flsqrt a) (list 'call '(global exact:sqrt) a)))))
+       ((r7:inexact)
+        (with-atoms args
+          (lambda (a) (when-type 'fixnum? a (list 'prim 'fixnum->flonum a)
+                                 (when-type 'flonum? a a (list 'call '(global exact:inexact) a))))))
+       (else #f)))
+    ((2) (and (assq name arithmetic-operations) (apply binary args)))
+    ((0) #f)
+    ;; All arguments are computed before the first addition. (With so many, a comparison is a call.)
+    (else (and (memq name '(r7:+ r7:- r7:* r7:/))
+               (with-atoms args (lambda atoms (fold-left binary (car atoms) (cdr atoms))))))))
 
 ;; ---- Constants -----------------------------------------------------------------------------
 

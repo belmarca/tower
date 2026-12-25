@@ -8,10 +8,15 @@
 (define (bool x) (if x 1 0))
 
 (define (integers a b)
-  (append (list (+ a b) (- a b) (* a b) (* a a) (bool (< a b)) (bool (= a b))
-                (bitwise-and a b) (bitwise-or a b) (bitwise-xor a b) (bitwise-not a) (integer-length a) (bit-count a))
+  (append (list (+ a b) (- a b) (* a b) (* a a) (bool (< a b)) (bool (= a b)))
           (if (= b 0) '()
               (list (quotient a b) (remainder a b) (floor-quotient a b) (modulo a b) (gcd a b) (/ a b)))))
+(define (bits a b)
+  (list (bitwise-and a b) (bitwise-or a b) (bitwise-xor a b) (bitwise-not a) (integer-length a) (bit-count a)))
+;; Nested, with more than two operands, and as the last thing a procedure does.
+(define (nested a b)
+  (list (- (* a a) (* b b)) (+ a b a 1) (- a) (- a b 1 b) (* a b a)
+        (bool (<= a b)) (bool (>= a b)) (bool (and (< a b) (< b (+ b 1))))))
 (define (ratios a b)
   (append (list (+ a b) (- a b) (* a b) (bool (< a b)) (bool (= a b)) (floor a) (ceiling a) (truncate a) (round a)
                 (exact->inexact a) (numerator a) (denominator a))
@@ -24,6 +29,8 @@
   (define b (if (pair? (cdr l)) (cadr l) #f))
   (case op
     ((integers) (integers a b))
+    ((bits) (bits a b))
+    ((nested) (nested a b))
     ((ratios) (ratios a b))
     ((flonums) (flonums a b))
     ((shift) (list (arithmetic-shift a b)))
