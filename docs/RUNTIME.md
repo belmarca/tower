@@ -20,6 +20,14 @@ the segment's arguments are saved in a frame that will start the segment again
 points where anything can happen to a program, and code between two tests can use
 untagged pointers and half-initialized objects freely.
 
+Two places go without a test, though they take space. A loop is not tested when it is entered, only each time it goes around: the
+segment has tested for the first turn. And a call of slow arithmetic, which is rare, pushes its frame out
+of the reserve; the procedure that is called always tests.
+
+What a segment does not pass on stays in the registers as it was (`UNUSED` in `vm.h`). That may be a word that is
+no value any more, so it must never get into memory. Hence each test says how many arguments there are, and if `self` counts.
+With `-DCHECK_HEAP`, these registers hold a pointer that the check of the heap recognizes.
+
 Procedures whose recursion is a tree, like fib, are also compiled to ordinary C functions,
 which call each other on the stack of C. They have the same tests. When one fails, or anything else happens
 that they do not know about, they put on our stack the frames that they did not push,

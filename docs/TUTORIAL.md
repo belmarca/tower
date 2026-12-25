@@ -238,7 +238,7 @@ SEGMENT(f_sum_of_squares) {
     word l_2 = l_1;
   fold_left_1:
     if (!SPACE_FOR(0)) {
-        JUMP2(f_sum_of_squares_fold_left_1, NOTHING, acc_1, l_2);
+        JUMP2(f_sum_of_squares_fold_left_1, UNUSED, acc_1, l_2);
     }
     {
         if (IS_PAIR(l_2)) {
