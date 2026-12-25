@@ -28,6 +28,7 @@
   (set! var-counter (+ var-counter 1))
   (make-var (without-number name) var-counter 0 0 #f #f #f))
 (define (copy-var x) (new-var (var-name x)))
+(define (constant? x) (and (pair? x) (eq? (car x) 'quote)))
 
 ;; What `gensym` was given, for one of its symbols. Its number tells how many macros were used before:
 ;; in the C, a line more at the start of a program would change all that follows.

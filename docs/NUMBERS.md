@@ -57,7 +57,7 @@ What the other choices would change:
 - **For everybody**: `(exact-numbers)` becomes the default, and a form `(fixnums-only)` gives what we have now; the
   compiler, and perhaps bench/, would use it. In the code, only the default of `%exact-syntax?` for a new file changes
   (`start-unit!` in `src/modules.scm`, and the main program). All programs would have the costs above, and those measured below.
-- **Only in R7RS programs**: remove `src/exact.scm` but for the hooks, and the form. `lib/exact.scm` stays, as R7RS needs it.
+- **Only in R7RS programs**: remove `src/exact.scm` but for the hooks, and the form (`src/arithmetic.scm` stays). `lib/exact.scm` stays, as R7RS needs it.
 
 The form must come first because it changes how the rest is read: without it, `1/3` is a symbol.
 
@@ -178,12 +178,11 @@ square is exact, `inexact->exact` gives a ratio, `max` with a flonum is a flonum
 
 ## Tests
 
-`tests/numbers/run.sh`, part of `make check`. `compare.py` asks for some 39000 results on random numbers and compares them
+`tests/numbers/run.sh`, part of `make check`. `compare.py` asks for some 41000 results on random numbers and compares them
 with Python's integers and fractions: sizes around each threshold, values around powers of 2 and 2^60, long runs
-of zeros and ones, conversions half way between two flonums. `numbers.scm` tests what is described above, and laws of arithmetic, on
-many threads at once. Both also with collections all the time, and the second with sanitizers. `run.sh -f` takes more
-numbers, and divides some of
-30000 digits.
+of zeros and ones, conversions half way between two flonums. An R7RS program answers the same questions, but for those about
+bits. `numbers.scm` tests what is described above, and laws of arithmetic, on many threads at once. The first and the last also with
+collections all the time, and the last with sanitizers. `run.sh -f` takes more numbers, and divides some of 30000 digits.
 
 ## Measurements
 

@@ -274,6 +274,12 @@ printf '(import (scheme base)\n  (only (scheme write) wriet))\n' >inside.scm
 try 65 'error: inside.scm:2: not exported by the library: wriet' tower run inside.scm
 printf '(define-library (a)\n  (export f)\n  (import (scheme base)))\n(import (a))\n' >inside.scm
 try 65 'error: inside.scm:2: exported but not defined: f' tower run inside.scm
+printf '(import (scheme base))\n(define (f)\n  (include "nosuch.scm"))\n' >inside.scm
+try 65 'error: inside.scm:3: there is no file nosuch.scm: (include "nosuch.scm")' tower run inside.scm
+printf '(import\n  (scheme base))\n(import scheme write)\n' >inside.scm
+try 65 'error: inside.scm:3: bad syntax: scheme' tower run inside.scm
+printf '(import (scheme base))\n(define-library (a)\n  5)\n' >inside.scm
+try 65 'error: inside.scm:2: bad syntax: 5' tower run inside.scm
 # what cannot be read has nothing to do with the form before it
 printf '(print 1)\n(print 2)\n(print "never ends)\n' >inside.scm
 try 0 'error: inside.scm:3:8: end of file in the string that starts here' sh -c 'echo ",load \"inside.scm\"" | tower'

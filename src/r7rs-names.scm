@@ -93,12 +93,9 @@
     thread-raise! thread-yield thread?
     specialize))
 
-;; Procedures with a faster version for exactly two arguments. For those that
-;; have a primitive as well, the compiler emits a test: see `arithmetic-operations`.
+;; Procedures with a faster version for exactly two arguments. (Arithmetic is in r7rs.scm.)
 (define r7rs-binary-versions
-  '((r7:+ . %exact+) (r7:- . %exact-) (r7:* . %exact*) (r7:/ . %exact/) (r7:= . %exact=) (r7:< . %exact<) (r7:> . %exact>)
-    (r7:<= . %exact<=) (r7:>= . %exact>=) (r7:char=? . char=?) (r7:char<? . char<?) (r7:string=? . %text=?)
-    (r7:apply . apply)))
+  '((r7:char=? . char=?) (r7:char<? . char<?) (r7:string=? . %text=?) (r7:apply . apply)))
 
 ;; Globals that expansions refer to, besides the standard ones: `eval` must be
 ;; able to find them.

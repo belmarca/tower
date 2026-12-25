@@ -116,7 +116,7 @@
 ;; All the globals that code made at run time by `eval` may refer to.
 (define (standard-globals)
   (append r7rs-internal-names
-          (map cdr r7rs-binary-versions)
+          (map cdr r7rs-binary-versions) (map cadr exact-operations) '(exact:sqrt exact:inexact)
           (delete-duplicates
            (append-map (lambda (l)
                          (append-map (lambda (e) (if (pair? (cdr e)) (list (cddr e)) '()))

@@ -3,7 +3,7 @@
 
     compare.py calculator seed count [largest]
 
-calculator is calculator.scm, compiled. Sizes are chosen around those where another
+calculator is calculator.scm or calculator-r7rs.scm, compiled. Sizes are chosen around those where another
 algorithm takes over, and values around powers of 2 and 2^60, the base of our digits.
 """
 import math, random, subprocess, sys
@@ -52,19 +52,22 @@ def as_float(x):
     try: return x.numerator / x.denominator # correctly rounded
     except OverflowError: return math.inf if x > 0 else -math.inf
 
+OPTIONAL = {'bits', 'shift', 'expt-mod'}     # R7RS has no such procedures; the answer may be "-"
 questions, answers = [], []
 def ask(op, arguments, *results):
     questions.append(' '.join([op] + [text(a) for a in arguments])); answers.append(results)
 
 def ask_integers(a, b):
-    l = [a + b, a - b, a * b, a * a, int(a < b), int(a == b), a & b, a | b, a ^ b, ~a,
-         (a if a >= 0 else ~a).bit_length(), (a if a >= 0 else ~a).bit_count()]
+    l = [a + b, a - b, a * b, a * a, int(a < b), int(a == b)]
     if b: l += [*truncated(a, b), a // b, a % b, math.gcd(a, b), Fraction(a, b)]
     ask('integers', [a, b], *l)
+    ask('bits', [a, b], a & b, a | b, a ^ b, ~a, (a if a >= 0 else ~a).bit_length(), (a if a >= 0 else ~a).bit_count())
+def ask_nested(a, b):
+    ask('nested', [a, b], a * a - b * b, a + b + a + 1, -a, a - b - 1 - b, a * b * a, int(a <= b), int(a >= b), int(a < b))
 
 for i in range(count):
     most = largest if i % 10 == 0 else 51 if i % 3 == 0 else 5
-    ask_integers(*pair(integer, most))
+    ask_integers(*pair(integer, most)); ask_nested(*pair(integer, most)); ask_nested(*pair(ratio, 5))
     a, s = integer(most), R.randrange(-300, 300)
     ask('shift', [a, s], a << s if s >= 0 else a >> -s)
     a = natural(most)
@@ -98,16 +101,18 @@ if largest >= 5000:                     # division by an inverse, and transforms
 
 run = subprocess.run([calculator], input='\n'.join(questions) + '\n', capture_output=True, text=True)
 lines = run.stdout.split('\n')[:-1]
-wrong = 0
+wrong = compared = skipped = 0
 def same(got, wanted):
     if isinstance(wanted, float): return float(got.replace('inf.0', 'inf')) == wanted
     return got == (wanted if isinstance(wanted, str) else text(wanted))
 for question, line, answer in zip(questions, lines, answers):
     got = line.split(' ')
+    if got == ['-'] and 'r7rs' in calculator and question.split(' ')[0] in OPTIONAL: skipped += 1; continue
+    compared += len(answer)
     if len(got) != len(answer) or not all(map(same, got, answer)):
         wrong += 1
         if wrong < 5: print('WRONG', question[:200], '\n    got     ', line[:300], '\n    expected', ' '.join(map(text, answer))[:300])
 if run.returncode or len(lines) != len(questions):
     print(f'the calculator stopped after {len(lines)} of {len(questions)} questions:', run.stderr[:500]); wrong += 1
-print(f'numbers: {len(questions)} questions, {sum(map(len, answers))} results compared with Python, {wrong} wrong')
+print(f'numbers: {len(questions) - skipped} questions, {compared} results compared with Python, {wrong} wrong')
 sys.exit(wrong > 0)

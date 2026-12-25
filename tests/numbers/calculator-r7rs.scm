@@ -1,0 +1,47 @@
+;; calculator.scm as an R7RS program. What R7RS does not have is answered with "-": see OPTIONAL in compare.py.
+(import (scheme base) (scheme write) (scheme char) (scheme cxr))
+
+(define (words line)
+  (let loop ((l (reverse (string->list line))) (word '()) (words '()))
+    (cond ((null? l) (cons (list->string word) words))
+          ((char=? (car l) #\space) (loop (cdr l) '() (cons (list->string word) words)))
+          (else (loop (cdr l) (cons (car l) word) words)))))
+(define (number s) (or (string->number s) (error "not a number:" s)))
+(define (show l) (display (car l)) (for-each (lambda (x) (write-string " ") (display x)) (cdr l)) (newline))
+(define (bool x) (if x 1 0))
+
+(define (integers a b)
+  (append (list (+ a b) (- a b) (* a b) (* a a) (bool (< a b)) (bool (= a b)))
+          (if (= b 0) '()
+              (list (quotient a b) (remainder a b) (floor-quotient a b) (modulo a b) (gcd a b) (/ a b)))))
+(define (ratios a b)
+  (append (list (+ a b) (- a b) (* a b) (bool (< a b)) (bool (= a b)) (floor a) (ceiling a) (truncate a) (round a)
+                (inexact a) (numerator a) (denominator a))
+          (if (= b 0) '() (list (/ a b)))))
+(define (flonums x a)                   ; a flonum and an exact number
+  (list (exact x) (bool (< x a)) (bool (= x a)) (bool (> x a)) (bool (= (inexact (exact x)) x))))
+;; Nested, with more than two operands, and as the last thing a procedure does.
+(define (nested a b)
+  (list (- (* a a) (* b b)) (+ a b a 1) (- a) (- a b 1 b) (* a b a)
+        (bool (<= a b)) (bool (>= a b)) (bool (< a b (+ b 1)))))
+
+(define (calculate op l)
+  (define a (car l))
+  (define b (if (pair? (cdr l)) (cadr l) #f))
+  (case op
+    ((integers) (integers a b))
+    ((ratios) (ratios a b))
+    ((flonums) (flonums a b))
+    ((nested) (nested a b))
+    ((expt) (list (expt a b)))
+    ((sqrt) (let-values (((s r) (exact-integer-sqrt a))) (list s r)))
+    ((gcd) (list (gcd a b)))
+    ((radix) (let ((s (number->string a b))) (list s (bool (= (string->number s b) a)))))
+    (else '("-"))))
+
+(let loop ()
+  (let ((line (read-line)))
+    (if (not (eof-object? line))
+        (let ((l (words line)))
+          (show (calculate (string->symbol (car l)) (map number (cdr l))))
+          (loop)))))
