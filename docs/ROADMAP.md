@@ -132,8 +132,7 @@ problems were fixed on the way; these remain, the most annoying first.
 - [~] `(set! conuter 5)`, defined nowhere, is accepted without a warning, except in R7RS; some errors of modules and `include` have no line
       (branch `seed`)
 - [~] Errors at run time in procedures that were inlined say only `0 in %main`; `tower debug` shows the lines (branch `lines`)
-- [~] **Defects of names, in main:** a macro of a module can mean a procedure of the user, if that is defined after the macro's use and has
-      the name of one that the macro needs; a user's macro called `list` can disturb the compiler; library macros call the user's `error`
+- [x] Names in macros of modules and of the library mean what they meant where the macro was written, whatever the program defines
 - [~] **Defects of compile time:** the library's new procedures for messages (22% for small whole programs, above); a procedure with many `assert`s
       (667 in one body: 22 s)
 - [x] Regular expressions in linear time, constant ones compiled to code (`(include-library "regexp")`, REGEXP.md)
