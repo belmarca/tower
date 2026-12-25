@@ -39,6 +39,26 @@
                               (else "_"))
                         parts)))))))
 
+;; The name of a procedure must be the same wherever it is compiled, as others jump to it: so it depends on
+;; the symbol alone, and is never the same for two symbols. Like c-name otherwise: list->vector is
+;; list_GTvector, %make-port is _make_port, and r7:cadr is r7__cadr.
+(define (procedure-c-name symbol)
+  (let* ((s (symbol->string symbol)) (n (string-length s)))
+    (define (small? i) (let ((c (byte-ref s i))) (or (<= 97 c 122) (<= 48 c 57))))      ; a to z, 0 to 9
+    (define (joins? i)                   ; the - at i: one, after a letter; but x_checked is taken, see named-check
+      (and (> i 0) (small? (- i 1)) (not (string=? (substring s i n) "-checked"))))
+    (string-append*
+     (map (lambda (i)
+            (let ((c (string-ref s i)))
+              (cond ((small? i) (string c))
+                    ((and (char=? c #\-) (joins? i)) "_")
+                    ((and (char=? c #\%) (= i 0)) "_")
+                    ((assv c '((#\: . "__") (#\? . "P") (#\! . "X") (#\> . "GT") (#\< . "LT") (#\= . "EQ") (#\+ . "PLUS") (#\- . "MINUS")
+                               (#\* . "STAR") (#\/ . "OVER") (#\. . "DOT") (#\% . "PERCENT")))
+                     => cdr)
+                    (else (string-append "U" (hex (char->integer c) 2))))))
+          (iota n)))))
+
 (define used-names (make-table))         ; C identifier -> #t
 (define (unique-name base)
   (let loop ((n 1))
@@ -84,7 +104,7 @@
     (lambda (label)
       (if (assq label runtime-procedures)
           (make-named (string-append "rt_" (c-name label)) #f #f #t 0 0)
-          (or (table-ref linked-names label #f) (new-named (unique-name (string-append "f_" (c-name label))) #f))))))
+          (or (table-ref linked-names label #f) (new-named (unique-name (string-append "f_" (procedure-c-name label))) #f))))))
 (define (named-check label)              ; the entry that checks the number of arguments
   (named-in check-names label
     (lambda (label)
@@ -224,13 +244,32 @@
 
 (define this-info #f)                    ; the description of this procedure: a word of the image
 (define this-description '())            ; its elements, as static data; one of them may be the whole source
-(define info-by-line '())                ; ((line . C expression for the description with this line) ...)
+(define info-by-line '())                ; ((line . the description with this line, a word of the image) ...)
 (define next-call-line #f)               ; what %line said, or #f
-(define blamed "")                       ; the same in C, or what %blame! put in its place
+(define blamed "")                       ; the same in C, or what %blame! put in its place; or an origin
+(define blamed-first "")                 ; what it is at the start of the segment
 
 (define (trap-c op a b)
   (if current-stop (stop-c)              ; and do it again: see direct.scm
-      (string-append "TRAP(" blamed ", " op ", " a ", " b ")")))
+      (string-append "TRAP(" (if (pair? blamed) (place-c (origin-data blamed #f)) blamed) ", " op ", " a ", " b ")")))
+
+;; Descriptions of places in procedures that have been inlined, #(info outer): lib/debug.scm makes
+;; several frames of it. origin: see `placed' in lower.scm.
+(define inlined-used '())                ; all `inlinee's that have static data in this image
+(define (forget-inlined!) (for-each (lambda (i) (set-inlinee-info! i #f)) inlined-used) (set! inlined-used '()))
+(define (inlined-data i line)
+  (define (data more) (image-object! (image-info c-image) 2 (append (map info-constant! (inlinee-description i)) more)))
+  (cond (line (data (list (info-constant! line))))
+        (else (if (not (inlinee-info i)) (begin (set-inlinee-info! i (data '())) (set! inlined-used (cons i inlined-used))))
+              (inlinee-info i))))
+(define (origin-data origin line)
+  (define (data) (image-object! (image-info c-image) 2 (let ((inner (inlined-data (spot-inlinee (car origin)) line))) (list inner (origin-data (cdr origin) (spot-line (car origin)))))))
+  (cond ((null? origin) (if line (info-with line) this-info))
+        (line (data))
+        (else (if (not (spot-info (car origin))) (set-spot-info! (car origin) (data)))
+              (spot-info (car origin)))))
+(define (blame-origin! origin)           ; for one operation. Returns what `blamed' was
+  (let ((before blamed)) (if (pair? origin) (set! blamed origin)) before))
 
 ;; Fixed templates: $1 $2 $3 are the operands as words, #1 #2 as doubles.
 (define op-templates
@@ -548,11 +587,11 @@
 (define debug-entries '())               ; rows of the code table: (named info saved)
 (define (info-with line)
   (if (not (assv line info-by-line))
-      (set! info-by-line (cons (cons line (word-c (image-object! (image-info c-image) 2 (append this-description (list (info-constant! line))))))
+      (set! info-by-line (cons (cons line (image-object! (image-info c-image) 2 (append this-description (list (info-constant! line)))))
                                info-by-line)))
   (cdr (assv line info-by-line)))
-(define (add-debug-entry! name vars line)
-  (define info (if line (info-with line) (word-c this-info)))
+(define (add-debug-entry! name vars line origin)
+  (define info (word-c (origin-data origin line)))
   (set! debug-entries (cons (list (new-named name #f) info (word-c (info-constant! (map name-for-people vars)))) debug-entries)))
 
 (define (new-segment suffix) (new-named (unique-name (string-append this-procedure "_" suffix)) #f))
@@ -719,7 +758,7 @@
            (set! repeated-before (+ repeated-before (or repeated 0)))
            (set! repeated (if (memq kind '(return join)) 0 #f))
            (emit "\nSEGMENT(" name ") {\n")
-           (set! blamed (place-c this-info))
+           (set! blamed (place-c this-info)) (set! blamed-first blamed)
            (case kind
              ((entry tested-entry join)
               (enter-with vars)
@@ -757,7 +796,7 @@
 ;; If the test fails, the variables are saved in a frame (rt_retry in control.c):
 ;; name them, for debuggers.
 (define (emit-entry-poll name vars line label?)
-  (add-debug-entry! name vars line)
+  (add-debug-entry! name vars line '())
   (emit "    " (if (and label? count-tests?) "LABEL_" ""))
   (if (= extra-space 0)
       (emit "POLL(" name ", " (length vars) ");\n")
@@ -787,7 +826,9 @@
 (define (emit-tail t)
   (if repeated (set! repeated (+ repeated 1)))
   (case (car t)
-    ((let) (if (not (and low-level? (becomes-expression? t))) (emit-op (cadr t) (caddr t))) (emit-tail (cadddr t)))
+    ((let) (if (not (and low-level? (becomes-expression? t)))
+               (let ((before (blame-origin! (cddddr t)))) (emit-op (cadr t) (caddr t)) (set! blamed before)))
+           (emit-tail (cadddr t)))
     ((do)
      (cond ((eq? (car (cadr t)) '%blame!)  ; until the end of the segment, or of this branch
             (let ((before blamed))
@@ -797,17 +838,21 @@
            ((eq? (car (cadr t)) '%line)
             (let ((where (cadr (cadr t)))) (set! next-call-line (and (constant? where) (cadr where))))
             (emit-tail (caddr t)))
-           (else (emit-op #f (cadr t)) (emit-tail (caddr t)))))
+           (else (let ((before (blame-origin! (cdddr t)))) (emit-op #f (cadr t)) (set! blamed before))
+                 (emit-tail (caddr t)))))
     ((return) (if low-level? (emit-low-return (cadr t)) (emit "    RETURN(" (atom-c (cadr t)) ");\n")))
     ((if)
      (let loop ((t t) (start "    if ("))
-       (let ((c (condition-c (cadr t))))
+       (let* ((before (blame-origin! (cddddr t))) (c (condition-c (cadr t))))
+         (set! blamed before)
          (emit start c ") {\n") (emit-tail (caddr t)))
        (if (and low-level? (eq? (car (cadddr t)) 'if))      ; elsewhere, conditions can need statements
            (loop (cadddr t) "    } else if (")
            (begin (emit "    } else {\n") (emit-tail (cadddr t)) (emit "    }\n")))))
-    ((tail) (emit-call (cadr t) (caddr t)))
-    ((call) (emit-frame t) (emit-call (caddr t) (cadddr t)))
+    ((tail) (let ((before (blame-origin! (cdddr t)))) (emit-call (cadr t) (caddr t)) (set! blamed before)))
+    ((call)                              ; the frame says already who is to blame if this is no procedure, unless %blame! knows better
+     (emit-frame t)
+     (let ((before blamed)) (if (eq? blamed blamed-first) (set! blamed "FALSE")) (emit-call (caddr t) (cadddr t)) (set! blamed before)))
     ((join)
      (match t
        ((_ j params after body)
@@ -917,7 +962,7 @@
   (or (assq-node t return-points)
       (let ((back (new-segment-name (string-append "r" (number->string (next-segment))))) (live (list-ref t 5)))
         (set! return-points (cons (cons t back) return-points))
-        (add-debug-entry! back live next-call-line)
+        (add-debug-entry! back live next-call-line (cdr (cdr (cddddr t))))
         (request-segment! back 'return (cons (cadr t) live) (list-ref t 4) (rarely-called? (caddr t)))
         back)))
 (define (assq-node t l) (let ((e (assq t l))) (and e (cdr e))))
@@ -1221,13 +1266,15 @@
   (reset-backend!)
   (set! for-module? (pair? linkage))
   (set! c-image (new-image (cadr program) for-module?))
+  (forget-inlined!)
   (set! c-out (open-output-string))
   (for-each (lambda (n)
               (if (table-has? linked-names n) (error "the library defines this twice:" n))
               (if (not (runtime-procedure? n))
-                  (table-set! linked-names n (make-named (unique-name (string-append "f_" (c-name n))) #f #f #t 0 0))))
+                  (table-set! linked-names n (make-named (unique-name (string-append "f_" (procedure-c-name n))) #f #f #t 0 0))))
             library-procedures)
-  (procedure-name '%trap)                ; claim the names vm.h expects
+  (for-each named-procedure (map cadr (remove low? (cddr program))))      ; before segments and all else that gets what is left
+  (procedure-name '%trap)                ; vm.h expects them
   (procedure-name '%main)
   (for-each low-procedure-c '(%hash-bytes %find-symbol))
   ;; None if steps are explored, or the tests of segments are a clock: see docs/REPLAY.md.

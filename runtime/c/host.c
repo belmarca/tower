@@ -414,7 +414,7 @@ static void host_trap(struct host_callback *c, const char *op, word value)
     OBJECT(where, KIND_VECTOR, 3);
     for (int i = 0; i < 3; i++) VECTOR_REF(where, i) = intern(text[i], strlen(text[i]), &vm);
     FRAME(0, rt_callback_end);
-    after_run(c, f_trap(sp, hp, FALSE, intern(op, strlen(op), &vm), c->word[0], where));
+    after_run(c, f__trap(sp, hp, FALSE, intern(op, strlen(op), &vm), c->word[0], where));
     if (!c->failed) fatal("returned from %trap");
 }
 
