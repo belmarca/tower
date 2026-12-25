@@ -100,8 +100,14 @@ SEGMENT(rt_make_string)
 ** checks once and writes each byte once. */
 SEGMENT(rt_substring)
 {
-    if (!IS_STRING(a1) || !BOTH_FIXNUMS(a2, a3) || UNFIX(a2) < 0 || UNFIX(a2) > UNFIX(a3) || UNFIX(a3) > (sword)STRING_LENGTH(a1))
-        FAIL("substring", a2, a3);
+    if (!IS_STRING(a1)) FAIL("substring", a1, FALSE);
+    if (!BOTH_FIXNUMS(a2, a3) || UNFIX(a2) < 0 || UNFIX(a2) > UNFIX(a3) || UNFIX(a3) > (sword)STRING_LENGTH(a1)) {
+        POLL_MORE(rt_substring, 3, 4);
+        word range = NIL;
+        CONS(range, a3, range);
+        CONS(range, a2, range);
+        FAIL("substring", a1, range);
+    }
     size_t bytes = UNFIX(a3) - UNFIX(a2), n = BYTES_TO_WORDS(bytes);
     word s;
     ALLOCATE(s, rt_substring, 3, HEADER(KIND_STRING, bytes), n);
@@ -112,7 +118,7 @@ SEGMENT(rt_substring)
 
 SEGMENT(rt_string_append)
 {
-    if (!IS_STRING(a1) || !IS_STRING(a2)) FAIL("string-append", a1, a2);
+    if (!IS_STRING(a1) || !IS_STRING(a2)) FAIL("string-append", IS_STRING(a1) ? a2 : a1, FALSE);
     size_t first = STRING_LENGTH(a1), second = STRING_LENGTH(a2), bytes = first + second, n = BYTES_TO_WORDS(bytes);
     word s;
     ALLOCATE(s, rt_string_append, 2, HEADER(KIND_STRING, bytes), n);

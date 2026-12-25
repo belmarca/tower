@@ -2078,7 +2078,7 @@ static word run(word f, word args)
         NEXT;
     case OP_SUBSTRING:                        /* string, start, end */
         CHECK(IS_STRING(sp[-2]) && IS_FIXNUM(sp[-1]) && IS_FIXNUM(acc) && 0 <= UNFIX(sp[-1]) && UNFIX(sp[-1]) <= UNFIX(acc)
-              && UNFIX(acc) <= (sword)STRING_LENGTH(sp[-2]), sp[-1], acc);
+              && UNFIX(acc) <= (sword)STRING_LENGTH(sp[-2]), sp[-2], sp[-1]);
         RESERVE(STRING_WORDS(UNFIX(acc) - UNFIX(sp[-1])));
         b = new_string(UNFIX(acc) - UNFIX(sp[-1]));
         memcpy(STRING_BYTES(b), STRING_BYTES(sp[-2]) + UNFIX(sp[-1]), UNFIX(acc) - UNFIX(sp[-1]));
@@ -2086,7 +2086,7 @@ static word run(word f, word args)
         acc = b;
         NEXT;
     case OP_APPEND_TWO: {
-        CHECK(IS_STRING(sp[-1]) && IS_STRING(acc), sp[-1], acc);
+        CHECK(IS_STRING(sp[-1]) && IS_STRING(acc), IS_STRING(sp[-1]) ? acc : sp[-1], FALSE);
         size_t first = STRING_LENGTH(sp[-1]), second = STRING_LENGTH(acc);
         RESERVE(STRING_WORDS(first + second));
         b = new_string(first + second);

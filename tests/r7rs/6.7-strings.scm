@@ -84,6 +84,18 @@
 (check-error (string #\a 'b))
 (check-error (string-map (lambda (c) 1) "abc"))
 (check-error (list->string (let ((l (list #\a #\b))) (set-cdr! (cdr l) l) l)))
+;; Long lists are done in portions of 4096 characters.
+(define (long n) (let loop ((i n) (l '())) (if (= i 0) l (loop (- i 1) (cons (integer->char (+ 32 (modulo (* i 7) 91))) l)))))
+(for-each
+ (lambda (n)
+   (let ((l (long n)))
+     (check (equal? (string->list (list->string l)) l) => #t)
+     (check (string-length (list->string l)) => n)
+     (check (string-ref (list->string (append l (list #\x3BB))) n) => #\x3BB)
+     (check-error (list->string (append l '(1))))
+     (check-error (list->string (append l #\a)))
+     (check-error (list->string (let ((l (append l (list #\a)))) (set-cdr! (list-tail l n) l) l)))))
+ '(4095 4096 4097 8192 8193 20000))
 ;; Two strings are equal if their characters are, however they are stored.
 (define narrow-again (let ((s (string #\x3BB #\b))) (string-set! s 0 #\a) s))
 (check (list (equal? narrow-again "ab") (equal? "ab" narrow-again) (string=? narrow-again "ab") (equal? narrow-again "ac") (member narrow-again '("a" "ab"))) =>

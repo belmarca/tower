@@ -106,29 +106,37 @@
 (define (r7:list->string chars) (%list->text chars))
 
 (define (%list->text l)
-  (let ((n (%latin-list-length l)))
-    (cond (n (let ((s (make-string n 0))) (%fill-from-list! s l) (make-text s)))
-          ((list? l) (for-each char->integer l) (make-text (list->vector l))) ; an error if there is something else in it
-          (else (%trap 'list->string l #f)))))
+  (let measure ((r l) (n 0))
+    (let ((k (%latin-list-length r)))
+      (cond ((not k)
+             (if (not (list? l)) (%trap 'list->string l #f))
+             (for-each char->integer l) ; an error if there is something else in it
+             (make-text (list->vector l)))
+            ((>= k 0)
+             (let ((s (make-string (+ n k) 0)))
+               (let fill ((r l) (i 0)) (if (< i (+ n k)) (fill (%fill-from-list! s i r) (+ i 4096)) (make-text s)))))
+            ((and (= n 0) (not (list? l))) (%trap 'list->string l #f)) ; it could be circular
+            (else (measure (list-tail r 4096) (+ n 4096)))))))
 
-;; The length of a list of characters below 256; #f if it is anything else. If it is circular, we meet the pair again
-;; that we have kept: the last one whose number was a power of two.
+;; Others wait for the collector while a primitive works, so these do 4096 pairs at a time. The length of a list of
+;; characters below 256; -1 if it has more pairs than that; #f if something else is in it, or at its end.
 (define-primitive (%latin-list-length (l value)) value
-  (let loop ((l l) (n 0) (all 0) (kept 0))
+  (let loop ((l l) (n 0) (all 0))
     (cond ((= (bitwise-and (value->word l) 7) 1)
-           (if (= (value->word l) kept)
-               #f
-               (loop (pair-object-tail l) (+ n 1) (bitwise-or all (bitwise-xor (value->word (pair-object-head l)) (value->word #\nul)))
-                     (if (= (bitwise-and n (- n 1)) 0) (value->word l) kept))))
+           (if (< n 4096)
+               (loop (pair-object-tail l) (+ n 1) (bitwise-or all (bitwise-xor (value->word (pair-object-head l)) (value->word #\nul))))
+               (if (= (bitwise-and all (bitwise-xor #xFF00 -1)) 0) (word->fixnum -1) #f)))
           ((and (eq? l '()) (= (bitwise-and all (bitwise-xor #xFF00 -1)) 0)) (word->fixnum n))
           (else #f))))
-;; Another thread may change the list meanwhile, so do not trust its length.
-(define-primitive (%fill-from-list! (s value) (l value)) void
-  (let* ((start (string-object-bytes s)) (end (+ start (string-object-length s))))
+;; Characters go to the bytes of s from i on; the result is the rest of the list. Another thread may change the list
+;; meanwhile, so do not trust its length.
+(define-primitive (%fill-from-list! (s value) (i value) (l value)) value
+  (let* ((start (+ (string-object-bytes s) (fixnum->word i))) (end (+ (string-object-bytes s) (string-object-length s)))
+         (end (if (< (+ start 4096) end) (+ start 4096) end)))
     (let loop ((l l) (p start))
-      (when (and (< p end) (= (bitwise-and (value->word l) 7) 1))
-        (store-byte! p (shift-right (value->word (pair-object-head l)) 8))
-        (loop (pair-object-tail l) (+ p 1))))))
+      (if (and (< p end) (= (bitwise-and (value->word l) 7) 1))
+          (begin (store-byte! p (shift-right (value->word (pair-object-head l)) 8)) (loop (pair-object-tail l) (+ p 1)))
+          l))))
 
 ;; UNCHECKED: byte i of the string s as a character.
 (define-primitive (%latin-ref (s value) (i value)) value (code->char (load-byte (+ (string-object-bytes s) (fixnum->word i)))))
