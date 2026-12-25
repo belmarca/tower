@@ -34,15 +34,18 @@ variant seeing -O2 seeing &
 wait
 
 export TSAN_OPTIONS="suppressions=$here/tsan.supp"
+limited=$here/../limited-run             # as timeout, but it says where a program was that hangs
+# What it says comes last; of the rest, the first lines are enough.
+show() { sed '/^limited-run:/,$d' "$1" | grep -v '^ok' | head -20; sed -n '/^limited-run:/,$p' "$1"; }
 failed=0
 for v in plain tiny checked addresses races ports-tiny ports-races cleanup-tiny cleanup-races; do
     for cores in 1 3 ""; do
         for i in $(seq $rounds); do
-            if ! TOWER_CORES=$cores timeout 600 "$tmp/$v" >"$tmp/out" 2>&1; then
+            if ! TOWER_CORES=$cores "$limited" 600 "$tmp/$v" >"$tmp/out" 2>&1; then
                 failed=$((failed + 1))
                 echo "FAILED: $v, cores: ${cores:-all}"
                 echo "the last test that passed: $(grep '^ok' "$tmp/out" | tail -n 1)"
-                grep -v '^ok' "$tmp/out" | head -20
+                show "$tmp/out"
             fi
             case $v in checked|addresses|*races) break ;; esac
         done
@@ -50,38 +53,42 @@ for v in plain tiny checked addresses races ports-tiny ports-races cleanup-tiny 
     echo "threads: $v done"
 done
 for cores in 1 2 3 ""; do
-    TOWER_CORES=$cores timeout 20 "$tmp/seeing" >"$tmp/out" 2>&1 && [ "$(grep -c ' seen$' "$tmp/out")" = 5 ] ||
-        { failed=$((failed + 1)); echo "FAILED: seeing, cores: ${cores:-all}"; cat "$tmp/out"; }
+    TOWER_CORES=$cores "$limited" 20 "$tmp/seeing" >"$tmp/out" 2>&1 && [ "$(grep -c ' seen$' "$tmp/out")" = 5 ] ||
+        { failed=$((failed + 1)); echo "FAILED: seeing, cores: ${cores:-all}"; show "$tmp/out"; }
 done
 echo "threads: seeing done"
 # While the processors start: many processes at once, more than there are cores,
 # so that some start late. (A collection could go wrong then, in one run of 500.)
 starts() {                              # number
     for i in $(seq $((rounds * 20))); do
-        TOWER_CORES=3 timeout 600 "$tmp/start" >"$tmp/start.$1.$i" 2>&1 || echo "$tmp/start.$1.$i"
+        TOWER_CORES=3 "$limited" 600 "$tmp/start" >"$tmp/start.$1.$i" 2>&1 || echo "$tmp/start.$1.$i"
     done
 }
 for i in $(seq 40); do starts $i & done >"$tmp/failures"
 wait
 if [ -s "$tmp/failures" ]; then
     failed=$((failed + 1)); echo "FAILED: start, $(wc -l <"$tmp/failures") of $((rounds * 800)) runs"
-    head -20 "$(head -n 1 "$tmp/failures")"
+    show "$(head -n 1 "$tmp/failures")"
 fi
 echo "threads: start done"
 # While one thread waits for slow input, the others go on.
 for v in input-plain input-races; do
     for cores in 1 4; do
-        for i in 1 2 3; do echo "line $i"; sleep 0.4; done | TOWER_CORES=$cores timeout 600 "$tmp/$v" >"$tmp/out" 2>&1
+        for i in 1 2 3; do echo "line $i"; sleep 0.4; done | TOWER_CORES=$cores "$limited" 600 "$tmp/$v" >"$tmp/out" 2>&1
         if [ "$(tail -n 2 "$tmp/out" | tr '\n' ' ')" != "lines: 3 ticks: many " ]; then
-            failed=$((failed + 1)); echo "FAILED: $v, cores: $cores"; head -20 "$tmp/out"
+            failed=$((failed + 1)); echo "FAILED: $v, cores: $cores"; show "$tmp/out"
         fi
     done
     echo "threads: $v done"
 done
+# If one hangs, we want to know where: this one waits for a line.
+sleep 3 | "$limited" 1 "$tmp/input-plain" >"$tmp/out" 2>&1
+[ $? = 124 ] && { grep -q '^idle .* processor_count' "$tmp/out" && grep -q '^1 thread: .*main' "$tmp/out" || grep -q '^gdb cannot' "$tmp/out"; } ||
+    { failed=$((failed + 1)); echo "FAILED: limited-run"; show "$tmp/out"; }
 # The only thread there ever was waits.
 echo '(channel-receive! (new-channel))' >"$tmp/alone.scm"
-"$root/bin/tower" "$tmp/alone.scm" -o "$tmp/alone" && timeout 600 "$tmp/alone" >"$tmp/out" 2>&1
-grep -q '^error: deadlock' "$tmp/out" || { failed=$((failed + 1)); echo "FAILED: alone"; }
+"$root/bin/tower" "$tmp/alone.scm" -o "$tmp/alone" && "$limited" 600 "$tmp/alone" >"$tmp/out" 2>&1
+grep -q '^error: deadlock' "$tmp/out" || { failed=$((failed + 1)); echo "FAILED: alone"; show "$tmp/out"; }
 # The main thread cannot be told of a deadlock while it is busy printing. That cannot happen
 # unless somebody takes the mutex of a port, as here; once, this went round and round.
 cat >"$tmp/busy.scm" <<'END'
@@ -89,16 +96,16 @@ cat >"$tmp/busy.scm" <<'END'
 (thread-join (spawn (lambda () (mutex-lock! (output-port-mutex port)))))
 (write-string "x" port)
 END
-"$root/bin/tower" "$tmp/busy.scm" -o "$tmp/busy" && timeout 20 "$tmp/busy" >"$tmp/out" 2>&1
-[ $? = 70 ] && grep -q '^error: deadlock' "$tmp/out" || { failed=$((failed + 1)); echo "FAILED: busy"; head -20 "$tmp/out"; }
+"$root/bin/tower" "$tmp/busy.scm" -o "$tmp/busy" && "$limited" 20 "$tmp/busy" >"$tmp/out" 2>&1
+[ $? = 70 ] && grep -q '^error: deadlock' "$tmp/out" || { failed=$((failed + 1)); echo "FAILED: busy"; show "$tmp/out"; }
 
 # A clean-up that waits for ever is a deadlock as well: also if errors are kept until it is done.
 for clean_up in "(with-cleanup (lambda () (car 1)) wait)" \
     "(let ((t (spawn (lambda () (with-cleanup (lambda () 1) wait)) 'sleeper))) (sleep .01) (thread-raise! t 'a) (thread-raise! t 'b) (thread-join t))"; do
     echo "(define (wait) (channel-receive! (new-channel))) $clean_up" >"$tmp/waits.scm"
-    "$root/bin/tower" "$tmp/waits.scm" -o "$tmp/waits" && timeout 20 "$tmp/waits" >"$tmp/out" 2>&1
+    "$root/bin/tower" "$tmp/waits.scm" -o "$tmp/waits" && "$limited" 20 "$tmp/waits" >"$tmp/out" 2>&1
     [ $? = 70 ] && grep -q '^error: deadlock' "$tmp/out" && { [ "$clean_up" = "${clean_up#*sleeper}" ] || grep -q '^thread sleeper (cleaning up) waits for a channel' "$tmp/out"; } ||
-        { failed=$((failed + 1)); echo "FAILED: $clean_up"; head -20 "$tmp/out"; }
+        { failed=$((failed + 1)); echo "FAILED: $clean_up"; show "$tmp/out"; }
 done
 
 [ $failed = 0 ] && echo "threads: all tests passed"
