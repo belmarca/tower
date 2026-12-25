@@ -189,7 +189,8 @@ Fast builds still count, as far as the development loop needs them. The expander
 - [ ] **Doors: one body, two entries** (being counted, not built; question 19). Tests that a procedure surely makes on its parameters move to its start, and a caller that has proved them enters behind them. Chosen
       when compiling, so nothing is chosen at run time, and the code grows by tests, not by bodies. In diff, markdown and pratt 10, 17 and 11% of the executed tests ask what the other side of a call knew
 - [~] **Only what makes programs run faster** (the owner, 25 December, 10:10): the size of executables does not matter for now, unless egregious. Active: `lazy-tests`, `library-speed` (with `r7rs-messages`), `quiet-poll`,
-      `inlining`, `tags`, `escapes`, `hints`, `collector`. Paused, with their work on their branches: `unwind`, `tls`, `data-pieces`, `places` (must merge main), `lines` step 2, `expander` (cleaning up, data as assembler), `infix`
+      `inlining`, `tags`, `escapes`, `hints`, `collector`. To be finished, as nearly done, and nothing begun after them: `places`,
+      `data-pieces`, `unwind`, `expander` (cleaning up), `infix` step 1 (host code in R7RS programs). Paused: `tls`, `lines` step 2, infix notation, data as assembler
 - [ ] **Hints to the compiler, and programs that promise to be right** (the owner, 25 December; branch `hints`, design first). *A promise about data*, `(assume (vector? v))` as in SRFI 145: in a checked build it is
       one test, after which the loop behind it needs none, so it is fast **and** safe; in a trusting build it is not tested at all. *A promise about code*, as Gambit's `(declare (not safe))`, for a body or a file. Same source,
       two builds: what the trusting one assumes, the checked one has tested. The most that unsafe code can give (time, FASTER.md): puzzle 0.53, array1 0.72, fft 0.82, simplex 0.85, others 0.86 to 1.0. More can
