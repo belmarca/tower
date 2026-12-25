@@ -132,7 +132,7 @@ Fast builds still count, as far as the development loop needs them. The expander
       If we were level there: with input 1.25, with equal and browse 1.21, with call/cc 1.17
 - [x] The study of what would make programs faster: docs/FASTER.md, with an ordered list of 11 points in section 6
 - [~] **Cheaper calls and returns** (branch `calls`): a call of an unknown procedure takes 60 instructions, 47 in Gambit, 23 in Chez. Three changes for every program: 3 to 7% of the instructions
-- [~] **call/cc** (branch `callcc`): the usual case of an R7RS continuation in the runtime, and only the frames that are needed are copied back: ctak 0.20 to 0.14 s, two stacks that take turns 0.73 to 0.17
+- [x] **call/cc** (branch `callcc`, merged): the usual case of an R7RS continuation in the runtime, and only the frames that are needed are copied back: ctak 0.20 to 0.14 s, two stacks that take turns 0.73 to 0.17
 - [~] **The collector** (branch `collector`): 60% of gcbench, 57% of earley, 41% of graphs, 33% of dynamic. First a picture, then `generations` brought up to date (question 9)
 - [~] **Base cases before registers are saved** (branch `entry`): direct functions save up to six registers even if they return at once, as three of four calls in tak do. By hand in
       the C: (tak 32 16 8) from 0.33 to 0.14 s, where C itself takes 0.17 and Chez 0.23. Being built in a general form
