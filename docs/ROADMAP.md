@@ -155,10 +155,8 @@ Nothing waits for these; each says what is the case until you decide.
    floating-point numbers matter to you.
 2. **Exact integers without limit** are a choice for each file, `(exact-numbers)`, and always there in R7RS (NUMBERS.md). As
    the default, programs with floating-point numbers would take 2 to 5 times as long, and executables would double. Agreed?
-3. **`tower -s` by default?** Decided (13:44): builds must be fast, but not at the price of run-time speed. So it becomes the default
-   as soon as it costs nothing: see section 7. **Open: size.** `fib` has 2.0 MB with `-s` and 0.55 MB as a whole program (Gambit: 10),
-   since the linker cannot drop unused parts of the library. Now: accepted for the default, whole programs on request, and dividing
-   the library's data so that the linker can drop them comes afterwards.
+3. **Separate compilation by default.** Decided (13:44) and done; the size too: `fib` built the usual way has 0.45 MB, as the linker now drops
+   what a program does not use of the library.
 4. **`.tower/` next to the sources**, or one cache for each user? Now: next to the sources, or `TOWER_CACHE`.
 5. **Exporting a record**: a short way to export all procedures of a `define-record`? And renaming on import?
    Now: list the names; full names like `shapes#area` always work.
