@@ -16,7 +16,7 @@ Tower is a self-hosting Scheme compiler that writes readable C. It started on 24
 
 ### ecraven's benchmarks
 
-53 programs, measured this morning on a quiet machine, without start-up time. For each program we divide a system's time by that of the fastest system, then take the mean. 1.00 would mean "the fastest everywhere".
+53 programs, measured this morning on a lightly loaded machine, one processor, without start-up time. For each program we divide a system's time by that of the fastest system, then take the mean. 1.00 would mean "the fastest everywhere".
 
 | System | Mean ratio to the fastest |
 |:---|---:|
@@ -99,12 +99,12 @@ This caught a real bug today. A change that removes tests for space and interrup
 | Work | Status |
 |:---|:---|
 | Expander with sets of scopes, SRFIs, cheaper loops and printing, errors with line numbers | in `main` |
-| 15% round, R7RS error messages, unused constants left out | two debugger tests to repair |
+| 15% round, R7RS error messages, unused constants left out, cleaning up after failed builds | all known failures repaired, full check running |
 | Continuations | two of four steps done, then the full check |
 | Fewer tests for space and interrupts | repaired, being tested |
-| Better inlining; cheaper tests of tags | being tested |
+| Better inlining (1.6% fewer instructions in the programs' own code); cheaper tests of tags | being tested |
 | Cheaper reading of the interrupt flag | one program got 3.6% slower, being studied |
-| Faster rebuilds, tables for gdb, cleaning up after failed builds, host code from R7RS | nearly done, being tested |
+| Faster rebuilds, tables for gdb, host code from R7RS | nearly done, being tested |
 
 ## Your ideas
 
