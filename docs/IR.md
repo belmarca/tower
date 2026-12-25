@@ -81,6 +81,17 @@ are in scope in T1. Parallel assignment semantics for goto arguments.
 
 The binder in `let`/`call` may be `#f` if the value is unused.
 
+**Continuations that are jumps.** In `(call/cc (lambda (return) (for-each (lambda (x) (if (p x) (return x))) l) #f))`, once
+`for-each` has become a loop, `return` is only called, and by the procedure in which the `call/cc` is. Then
+lowering makes no continuation: the body of the receiver is a part of the procedure, and `(return x)` is `x` delivered to where the value of the
+`call/cc` goes, a `goto` to a join, or a `return` (so `(return (f x))` is a tail call). Nothing of this is seen in the IR but the joins. If the body itself changes the
+dynamic state, as an inlined `parameterize` does, the state before it is kept in a variable and the jump restores it, in R7RS by the library's
+`%go-to`, which runs the `after` of a `dynamic-wind`. Which procedure a call is in is only known when all local procedures have been
+decided; so `analyze` in `src/lower.scm` first supposes that all is well, and if one call turns out to be elsewhere, or `return` is used as a value, analyzes
+the procedure again with that continuation kept. Rejected: a pass of its own before lowering, which would have to decide by itself what becomes a loop; and doing it in the optimizer,
+as the core language has no `goto`. It would need loops that return a flag. The idea is that of `block` and `return-from` in Common Lisp, whose compilers make local exits jumps;
+there the programmer says that the exit is one, here the compiler finds out.
+
 **Origins.** `let`, `do`, `if`, `call` and `tail` can have more elements at the end, for error messages only: if their
 operation (or call) comes from a procedure of the program that has been inlined, that procedure, then the one into which
 it was inlined, and so on. All passes keep this tail. The operation itself does not know: two that differ only in their

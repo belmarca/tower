@@ -2,7 +2,7 @@
 """Differential fuzzer for the compiler: random programs, compiled and run by the seed.
 
     fuzz.py [--first N] [--count N] [--batch N] [--jobs N] [--modes plain,gc,asan]
-            [--build DIR] [--no-reduce] [--direct] [--arithmetic]
+            [--build DIR] [--no-reduce] [--direct] [--arithmetic] [--control] [--against ...]
     fuzz.py --show N            print case N as a program
     fuzz.py --specialized ...   the same with the body of the test inside of (specialized ...);
                                 --no-callcc: leave out programs that use call/cc, for then
@@ -10,6 +10,9 @@
 
 --direct: other programs, for direct functions, see direct.py.
 --arithmetic: others for the modes of R7RS and of exact numbers, see arithmetic.py.
+--control: others for the modes of R7RS, see control.py.
+--against evaluator, or a directory with another version of the system, built: compare R7RS programs with that instead
+of Gambit. The directory's bin/tower compiles them with the same options.
 R7RS programs, see r7rs.py, are compared with Gambit (or if there is no gsi, with the
 evaluator, or for r7rs-eval with tower run): r7rs compiles them with the options of gc, r7rs-plain with -O1, r7rs-run
 uses tower run, and r7rs-eval the evaluator, through the REPL: no C compiler here either.
@@ -33,6 +36,7 @@ import argparse, os, re, shutil, sys, threading
 from concurrent.futures import ThreadPoolExecutor
 
 from arithmetic import ArithmeticGenerator, as_ours
+from control import ControlGenerator
 from direct import DirectGenerator
 from generate import Generator, size, text
 from limited import run, stop_all_on_signals
@@ -60,12 +64,21 @@ TIMEOUT = 60
 MEMORY, COMPILED_MEMORY, COMPILER_MEMORY = 300, 900, 1500
 HEADER = f'(include "{ROOT}/lib/all.scm")\n(include "{HERE}/prelude.scm")\n'
 
+THREADS = '(import (tower threads) '
 
-def program(cases, run=True, mode=''):
+
+def without_threads(source):
+    return source.replace(THREADS, '(import ', 1).replace('\n\n', '\n(define (spawn f) (f))\n(define (thread-join x) x)\n', 1)
+
+
+def program(cases, run=True, mode='', control=False):
     """cases: pairs (number, forms)."""
     header, r7rs = HEADER, mode in R7RS_MODES
     if r7rs:
-        header = open(HERE + '/prelude-r7rs.scm').read() + '(newline)\n'
+        read = lambda name: open(f'{HERE}/{name}.scm').read()
+        header = read('prelude-r7rs') + '(newline)\n'
+        if control:
+            header = header.replace('(import ', THREADS, 1) + read('prelude-control')
     elif mode in EXACT_MODES:
         header = f'(exact-numbers)\n(include "{ROOT}/lib/all.scm")\n(include "{HERE}/prelude-exact.scm")\n'
     return header + ''.join(
@@ -77,6 +90,8 @@ def program(cases, run=True, mode=''):
 def case(number, mode, options):
     """The program with this number; None if it is not wanted."""
     generator = R7RSGenerator if mode in R7RS_MODES else ExactGenerator if mode in EXACT_MODES else DirectGenerator if options.direct else Generator
+    if options.control:
+        generator = ControlGenerator
     forms = (ArithmeticGenerator(number, mode in EXACT_MODES) if options.arithmetic else generator(number)).case()
     if options.no_callcc and re.search(r'call/cc|\(generator ', ' '.join(text(f, number) for f in forms)):
         return None
@@ -133,10 +148,13 @@ class Fuzzer:
         self.dir = os.path.abspath(options.build)
         os.makedirs(self.dir, exist_ok=True)
 
-    def compile(self, source, binary, mode):
+    def program(self, cases, **more):
+        return program(cases, control=self.options.control, **more)
+
+    def compile(self, source, binary, mode, root=ROOT):
         env = {**os.environ, 'CFLAGS': MODES[mode], 'OPT': '-O1' if mode in ('plain', 'asan', 'r7rs-asan') else '-O0', 'JOBS': '1'}
         options = [] if mode in ARCHIVE_MODES else ['--whole']
-        status, out, err = run([ROOT + '/bin/tower', *options, source, '-o', binary], 900, COMPILER_MEMORY, env=env)
+        status, out, err = run([root + '/bin/tower', *options, source, '-o', binary], 900, COMPILER_MEMORY, env=env)
         errors = [l for l in (out + err).decode('utf-8', 'replace').split('\n') if not l.startswith('warning: ')]
         if isinstance(status, str):
             errors.append('error: compilation stopped: ' + status)
@@ -168,7 +186,7 @@ class Fuzzer:
     def in_repl(self, cases, path, mode, timeout):
         """The outcomes of the cases when their definitions are loaded into the REPL."""
         with open(path + '-definitions.scm', 'w') as f:
-            f.write(program(cases, run=False))
+            f.write(self.program(cases, run=False))
         def input(start):
             with open(path + '-run.scm', 'w') as f:
                 f.write(f'(set! first-test {start})\n(newline)\n'
@@ -188,7 +206,7 @@ class Fuzzer:
         """[(number, seed's outcome, compiled outcome)], or raises Broken."""
         path = f'{self.dir}/{name}'
         with open(path + '.scm', 'w') as f:
-            f.write(program(cases, mode=mode))
+            f.write(self.program(cases, mode=mode))
         source, table = write_modules(cases, path + '-files') if mode in FILE_MODES else (path + '.scm', {})
         if mode not in NOT_COMPILED:
             problem = self.compile(source, path, mode)
@@ -196,13 +214,24 @@ class Fuzzer:
                 raise Broken(problem)
         timeout = timeout or self.options.timeout
         numbered = mode in R7RS_MODES + EXACT_MODES
+        if self.options.control and GAMBIT:
+            with open(path + '-r7rs.scm', 'w') as f:
+                f.write(without_threads(self.program(cases, mode=mode)))
         if mode in EXACT_MODES or self.options.arithmetic and GAMBIT:
             with open(path + '-r7rs.scm', 'w') as f:
-                f.write(as_ours(program(cases, mode='r7rs')) if self.options.arithmetic and GAMBIT else program(cases, mode='r7rs'))
+                f.write(as_ours(self.program(cases, mode='r7rs')) if self.options.arithmetic and GAMBIT else self.program(cases, mode='r7rs'))
             expected = outcomes([GAMBIT, '-:r7rs', path + '-r7rs.scm'], timeout, r7rs=True) if GAMBIT else self.r7rs_eval(path + '-r7rs', timeout)
         elif mode in R7RS_MODES:
-            if GAMBIT:
-                expected = outcomes([GAMBIT, '-:r7rs', path + ('-r7rs.scm' if self.options.arithmetic else '.scm')], timeout, r7rs=True)
+            if self.options.against == 'evaluator':
+                expected = self.r7rs_eval(path, timeout)
+            elif self.options.against:
+                problem = self.compile(source, path + '-other', mode, os.path.abspath(self.options.against))
+                if problem is not None:
+                    raise Broken('the other version: ' + problem)
+                expected = outcomes([path + '-other'], 2 * timeout, COMPILED_MEMORY, r7rs=True)
+                os.remove(path + '-other')
+            elif GAMBIT:
+                expected = outcomes([GAMBIT, '-:r7rs', path + ('-r7rs.scm' if self.options.arithmetic or self.options.control else '.scm')], timeout, r7rs=True)
             elif mode != 'r7rs-eval':
                 expected = self.r7rs_eval(path, timeout)
             else:
@@ -224,6 +253,8 @@ class Fuzzer:
             a, b = expected.get(number), translate(got.get(number, 'MISSING'), table)
             if a is None or a.startswith('STOPPED') or 'out of memory' in a:
                 continue                        # too big a program
+            if numbered and GAMBIT and not self.options.against and a.startswith('DIED, status -'):
+                continue                        # by a signal: Gambit does this now and then when it ends
             if '#<procedure> got ' in a:        # the seed does not know the names and parameters of primitives
                 b = re.sub(r'#<procedure \S+( [^>]*)?> takes [^"]*?, got ', '#<procedure> got ', b)
             if numbered:
@@ -293,7 +324,7 @@ class Fuzzer:
         for c in candidates:
             path = f'{self.dir}/{name}.scm'
             with open(path, 'w') as f:
-                f.write(program([(0, c)], mode=mode))
+                f.write(self.program([(0, c)], mode=mode))
             source = write_modules([(0, c)], path + '-files')[0] if mode in FILE_MODES else path
             only_c = ['-s'] if mode == 'separate' else ['-c']
             status, out, err = run([ROOT + '/bin/tower', *only_c, source, '-o', path + '.c'], 60, COMPILER_MEMORY, env={**os.environ, 'OPT': '-O0'})
@@ -426,10 +457,12 @@ def main():
     p.add_argument('--no-callcc', action='store_true')
     p.add_argument('--direct', action='store_true')
     p.add_argument('--arithmetic', action='store_true')
+    p.add_argument('--control', action='store_true')
+    p.add_argument('--against')
     options = p.parse_args()
     if options.show is not None:
         mode = options.modes.split(',')[0]
-        print(program([(options.show, case(options.show, mode, options))], mode=mode))
+        print(program([(options.show, case(options.show, mode, options))], mode=mode, control=options.control))
         return 0
 
     if options.no_callcc:                       # nor in what the programs use
@@ -457,7 +490,7 @@ def main():
                 fuzzer.reduce(number, mode, kind_of_problem(b) if 'NOT COMPILE' in b else None)
             path = f'{fuzzer.dir}/failure-{number}.scm'
             with open(path, 'w') as f:
-                f.write(program([(number, forms)], mode=mode))
+                f.write(fuzzer.program([(number, forms)], mode=mode))
             if mode in FILE_MODES:
                 write_modules([(number, forms)], f'{fuzzer.dir}/failure-{number}-files')
             return path, forms, number

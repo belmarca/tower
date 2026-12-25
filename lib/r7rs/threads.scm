@@ -9,7 +9,7 @@
 ;; parent. An exception that nobody handles leaves its own, and ends it.
 (define (r7:spawn thunk . name) (%r7-spawn thunk name %report-failure))
 (define (%r7-spawn thunk name report)
-  (%with-binding 'winds '()
+  (%with-binding #t '()                 ; the key of the winds, see control.scm
     (lambda ()
       (let ((outside (%dynamic)))
         (%spawn thunk name

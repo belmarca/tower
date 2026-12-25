@@ -270,6 +270,73 @@ CPU time against before, the least of 9 runs by turns, on a busy machine, so goo
 
 A alone gives nqueens and quicksort 5 to 6% fewer instructions and no time. The code of the compiler shrinks from 4478 KB to 4349, that of fib with its library from 249 to 240.
 
+## Continuations, handlers, dynamic state
+
+Instructions for one of each kind (`bench/control`, whose README says what each stands for and where real programs do it), without the loop around it:
+
+| | ours | Chez | Gambit | tried by hand |
+|---|--:|--:|--:|--:|
+| loop-exit | 134 | 528 | 672 | 237 |
+| loop-no-exit | 177 | 580 | 613 | 244 |
+| loop-by-hand | 147 | 100 | 130 | |
+| recursion-exit | 551 | 516 | 892 | 446 |
+| passed-on | 557 | 516 | 843 | |
+| unknown-exit | 693 | 562 | 1002 | 588 |
+| unknown-no-exit | 707 | 588 | 945 | 618 |
+| capture | 164 | 217 | 425 | 173 |
+| throw | 213 | 216 | 534 | 218 |
+| nested-10 | 1747 | 1664 | 4265 | 1860 |
+| generator-8 | 4808 | 4039 | 10547 | 5146 |
+| threads-4-turns-10 | 12063 | 12706 | 24847 | 12708 |
+| choices | 5830 | 7619 | 12581 | 6100 |
+| guard | 383 | 583 | 514 | 153 |
+| guard-raise | 662 | 1310 | 656 | 332 |
+| guard-raise-else | 650 | 1307 | 674 | |
+| guard-raise-again | 1705 | 3742 | 1140 | |
+| handler-exit | 431 | 1122 | 904 | 297 |
+| handler-no-exit | 276 | 560 | 704 | 187 |
+| raise-continuable | 204 | 729 | 724 | |
+| dynamic-wind | 168 | 157 | 897 | |
+| dynamic-wind-exit | 392 | 551 | 1164 | |
+| parameterize | 269 | 302 | 931 | |
+
+Small runs, so no garbage collection: what is allocated costs only the instructions that do it. Chez 10.4.1 at `optimize-level` 2, the whole program at once;
+Gambit 4.9.7-86 with `(block)`, safe.
+
+**Where ours went before the single closure** (every step counted, by function; [RUNTIME.md](RUNTIME.md) says what it is). For `capture`, 246, now 171:
+
+| | |
+|---|--:|
+| the program: push a frame, call, return; the receiver, which stores the continuation | 33 |
+| `call/cc` of R7RS, written in our language around that of the core: two closures, one for the test if a `dynamic-wind` is between | 47 |
+| `rt_with_continuation`: the third closure, the one that the program gets | 30 |
+| `rt_call_cc`: space test, a closure (which nobody uses but the lines above), the call | 36 |
+| `capture`: header and dynamic state below the stack, the underflow frame | 24 |
+| `rt_underflow`: find the end of the frame, 8 instructions for each word; space test; another underflow frame; copy it with `memcpy` (12) | 76 |
+
+`throw` has `rt_continue`, 31, and 14 more in the program. So the capture itself is a tenth, the way back a third, and a third is for `dynamic-wind`, in
+programs that have none. In `generator-8`, 1973 of 6378 are for the way back: 22 times, 77 and `memcpy`.
+
+- **`guard`, 432, when nothing is raised**: 36 + 24 for the capture, 148 for *two* underflows, as the first brings back only one frame; the handler's binding and a
+  search for the old ones 74; closures for the body, the clauses, the result and the winds, with their calls, the rest.
+- **`guard-raise`, 926**: two captures. The second is only there for the case that no clause fits, and that is known soon after.
+- **`dynamic-wind-exit`, 886**: 301 in `%rewind!` and `%clean-up`, to find out what two lists have in common, whose lengths are 1 and 0, and to call `after`; 168 to get there.
+- **`parameterize`, 351**: 81 to make lists of the arguments of `(p)` and `(p %convert v)`, 70 for a `map` over one binding.
+
+**Jumps.** `loop-exit` took 420 instructions, and 148 when it is written as a loop with two ends. Its continuation is only called, and by the same procedure: so
+it has become a jump ([IR.md](IR.md)), and takes 133. `dynamic-wind-exit` gains, too: the body of its `dynamic-wind` is a part of the procedure, so what is left to do is to run `after`.
+
+**The way back.** `rt_underflow` takes 7 instructions less in `capture`, where it brings back one small frame: its own frame stays in place, and words are copied by twos, without `memcpy`. With this,
+and as `rt_continue` sees itself when only handlers or parameters are to be dropped, and `%rewind!` when nothing is to be entered: `capture` 171 to 164, `threads-4-turns-10`
+12385 to 12063, `guard-raise` 861 to 662, `handler-exit` 616 to 431, `dynamic-wind-exit` 558 to 392, `parameterize` (no lists for a single one) 350 to 269.
+
+**What other exits could cost.** Here the continuation is still only called, but by other procedures. In the last
+column are two changes made by hand in the generated C, as in [DIRECT.md](DIRECT.md), to see what they would bring; the second is built:
+
+- *Exits*: a continuation that is only called, while its `call/cc` has not returned, needs no capture. A mark is pushed on the stack, a frame of two words, and calling the
+  continuation cuts the stack there. For `guard` moreover the tests of the clauses run before the stack is left, so there is no second capture.
+- *All other kinds of continuations*: one closure instead of three for `call/cc` of R7RS.
+
 ## What a small program contains
 
 `hello`, an R7RS program that displays one string, had 812 KB (stripped, linked to the compiled library, on the branch `write`).

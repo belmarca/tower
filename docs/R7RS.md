@@ -123,7 +123,7 @@ it is an error that is reported (`string-set!: this string is constant:`). Liter
 runs the thunks between the two states, each in the dynamic state of its own
 `dynamic-wind`. Multiple values are a record, except for exactly one.
 Mostly a continuation gets one value, in the dynamic state in which it was made: then the
-runtime goes there without our help (`%with-continuation`).
+runtime goes there without our help (`%call/cc-or`).
 
 **Circular data.** `equal?`, `write` and `display` first count the steps that a simple
 traversal takes: so they always terminate, and small data costs nothing extra. If there are
