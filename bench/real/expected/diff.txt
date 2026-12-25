@@ -1,0 +1,28 @@
+20000 lines, one of 50 changed: 356 hunks, 205 lines less, 553 lines more
+  by words: 828333 characters
+  the other way: does not match in line 25
+10000 lines, one of 10 changed: 495 hunks, 486 lines less, 1224 lines more
+  by words: 412298 characters
+  the other way: does not match in line 1
+5000 lines, one of 3 changed: 117 hunks, 836 lines less, 2032 lines more
+  by words: 209294 characters
+  the other way: does not match in line 8
+300 lines, one of 1 changed: 1 hunks, 147 lines less, 354 lines more
+  by words: 13176 characters
+  the other way: does not match in line 0
+@@ -1,6 +1,6 @@
+ a
+ b
+-c
++x
+ d
+ e
+ f
+@@ -8,5 +8,5 @@
+ h
+ i
+ j
+-k
+ l
++m
+let the {+old+} value of [-x-] {+y+} be one [-more-] 
