@@ -161,7 +161,7 @@ rm p2; "$tower" -s p.scm -o p2 -DOTHER; cmp p1 p2 || fail "not linked: deleted"
 sed -i 's/quote new/quote newer/' lib/h.scm; linked "$tower" -s p.scm -o p2 -DOTHER; ./p2 | grep -q newer || fail "not linked: a module has changed"
 
 # A new version of the C compiler
-mkdir compiler; printf '#!/bin/sh\nexec %s "$@"\n' "${CC:-gcc}" >compiler/mycc; chmod +x compiler/mycc; mycc() { CC=mycc PATH=$PWD/compiler:$PATH "$tower" -s p.scm -o p1; }
+mkdir compiler; printf '#!/bin/sh\nexec %s "$@"\n' "${CC:-gcc}" >compiler/mycc; chmod +x compiler/mycc; mycc() { CC=mycc PATH=$PWD/compiler:$PATH "$tower" run p.scm; }
 mycc; kept mycc || fail "compiled again: the same compiler"
 touch -d "2001-02-03" compiler/mycc; kept mycc && fail "a new C compiler: nothing compiled"; rm -r compiler
 
