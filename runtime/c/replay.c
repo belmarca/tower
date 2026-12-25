@@ -460,11 +460,20 @@ static struct look look(int returning)
     return l;
 }
 
+/* The description of the procedure that c is a part of. Code inlined there has #(description outer): lib/debug.scm. */
+static word described(const struct code_info *c)
+{
+    word info = c ? c->info : FALSE;
+    while (IS_VECTOR(info) && COUNT_OF(info) == 2) info = VECTOR_REF(info, 1);
+    return info;
+}
+
 /* Is it a procedure of the program, not of the library? */
 static int of_program(const struct code_info *c)
 {
-    if (!c || !IS_VECTOR(c->info)) return 0;
-    word position = VECTOR_REF(c->info, 3);
+    word info = described(c);
+    if (!IS_VECTOR(info)) return 0;
+    word position = VECTOR_REF(info, 3);
     return IS_STRING(position) && strncmp((char *)STRING_BYTES(position), "lib/", 4)
         && strncmp((char *)STRING_BYTES(position), "src/", 4);
 }
@@ -487,7 +496,7 @@ static void observe_local(struct look *l, long t)
 {
     struct activation *a = activations, *end = a + activation_count;
     while (a < end && a->thread != vm.thread) a++;
-    if (!l->code || l->code->info != request.info || l->base != request.base) {
+    if (!l->code || described(l->code) != request.info || l->base != request.base) {
         /* Something below us runs: this activation is over. */
         if (a < end && l->code && l->base <= request.base) a->present = 0, a->known = 1;
         return;
@@ -1054,7 +1063,7 @@ SEGMENT(rt_replay)
         if (*p == CODE(rt_restart)) c = find_code(CODE((segment)(uintptr_t)p[1])), value = p + 4, p += 4 + UNFIX(p[2]);
         else c = find_code(*p), p += 1 + (c ? list_length(c->saved) : 0);
         request = (struct request){ .kind = LOCAL, .stop = start, .begin = start, .origin = start, .after = -1, .first = -1,
-                                    .name = a3, .info = c ? c->info : FALSE, .base = stack_depth(p, end) };
+                                    .name = a3, .info = described(c), .base = stack_depth(p, end) };
         word names = c ? c->saved : NIL;
         for (; IS_PAIR(names) && CAR(names) != a3; names = CDR(names)) value++;
         result = IS_PAIR(names) && IS_CELL(*value) ? *value : FALSE;
