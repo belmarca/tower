@@ -1101,7 +1101,7 @@
 ;; A large program is divided into parts, for the C compiler to work on several
 ;; at once: it is given -DPART=0, -DPART=1... or nothing to compile everything.
 ;; Part 0 is the data. A small program is a single part.
-;; A module ends a part where the name of a procedure says so, one of seven: then the parts after a change begin
+;; A part ends where the name of a procedure says so, one of seven: then the parts after a change begin
 ;; where they did before, and need not be compiled again. See docs/PERFORMANCE.md.
 (define (part-ends? size label)          ; size: in characters
   (define (one-of n) (= 0 (remainder (string-hash (symbol->string label)) n)))
