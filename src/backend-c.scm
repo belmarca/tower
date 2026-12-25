@@ -842,9 +842,13 @@
 
 (define (delete-entry entry l) (if (eq? (car l) entry) (cdr l) (cons (car l) (delete-entry entry (cdr l)))))
 
+;; The first time around needs no test: the space it takes is part of segment-cost, for which the segment has
+;; tested, or the loop around this one in this turn; and what comes before it is done only once. (When
+;; the tests are counted, that would depend on whether we come from above or start again: see REPLAY in vm.h.)
 (define (emit-loop-body l params body)
-  (let ((entry (cons l #f)))
+  (let ((entry (cons l #f)) (entered (string-append (label-c l) "_entered")))
     (set! inline-labels (cons entry inline-labels))
+    (if (not (or low-level? count-tests?)) (emit "    goto " entered ";\n"))
     (emit "  " (label-c l) ":\n")
     ;; To let others run, leave this function and start again in the loop's own.
     (if (not low-level?)
@@ -853,6 +857,7 @@
                 ") {\n")
           (jump-to-label-segment l params)
           (emit "    }\n")))
+    (if (not (or low-level? count-tests?)) (emit "  " entered ":\n"))
     (emit "    {\n")
     (emit-tail body)
     (emit "    }\n")
