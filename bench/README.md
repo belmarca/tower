@@ -132,6 +132,22 @@ decimal constants correctly, or nearly.
 
 Threads that only talk to each other gain nothing from more processors: what they share has to travel.
 
+## Hash tables
+
+`bench/tables/` has a program for R7RS and (srfi 69) whose keys are strings, symbols and lists, `tables.scm`, and the same with the
+tables that Gambit has built in, `gambit.scm`. Both include `program.scm`, and must print the same but for the seconds. `bench/run.py` does not run them.
+
+    tower bench/tables/tables.scm -o tables && ./tables 5                   # each part five times
+    gsc -exe -o tables-gambit bench/tables/gambit.scm && ./tables-gambit 5
+
+Seconds, the least of six runs by turns, one core each, but on a machine that was busy with other work (2026-12-25), so only roughly:
+
+| keys | what for | Tower | Gambit 4.9.7 |
+|---|---|---|---|
+| strings, `string=?` | count a million words, and delete some | 0.55 | 1.44 |
+| symbols, `eq?` | the modules that one needs, of 41761 | 0.47 | 0.37 |
+| lists, `equal?` | all 181440 positions of the 8-puzzle | 0.37 | 1.37 |
+
 ## Counting instructions
 
 On a busy machine, times of small differences say little, and ratios to C cannot be compared with those of a
