@@ -30,6 +30,13 @@
 
 #include "word.h"
 
+/* For each function gcc writes a table that tells how to find its caller. We need none, but gdb does. This tells the
+** assembler to put them into .debug_frame, for gdb only, which is not loaded and which `strip` removes, and not into .eh_frame,
+** for C++ exceptions and the reports of sanitizers, too. See "What gets into an executable" in docs/RUNTIME.md. */
+#if defined(FRAMES_FOR_GDB) && defined(__ELF__)
+asm(".cfi_sections .debug_frame");
+#endif
+
 /* Is part n of the generated file to be compiled? See `part-size` in backend-c.scm. */
 #ifdef PART
 # define IN_PART(n)  (PART == (n))

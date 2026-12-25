@@ -15,8 +15,8 @@
 ;; The same object serves for shared objects and executables. What a module
 ;; defines is hidden from others, except for its description, `struct module'.
 (define (compiler-command)
-  (string-append (setting "CC" "gcc") " -std=gnu23 -fno-asynchronous-unwind-tables " (setting "OPT" "-O2") " "
-                 (setting "CFLAGS" "")
+  (string-append (setting "CC" "gcc") " -std=gnu23 " (setting "OPT" "-O2") " "
+                 (setting "CFLAGS" "") (if (string-search (setting "CFLAGS" "") "-fsanitize") "" " -DFRAMES_FOR_GDB")
                  " -w -fno-math-errno -fPIC -fno-plt -fvisibility=hidden -ftls-model=initial-exec -DFOR_MODULE"))
 (define (runtime-directory) (string-append library-directory "../runtime/c"))
 (define (include-option) (string-append " -I " (quoted (runtime-directory)) " "))

@@ -169,12 +169,20 @@ select, and four things make it possible:
 
 With a linker that does not know these options the executable is larger, and otherwise the same.
 
-The C that we generate has no tables for unwinding (`-fno-asynchronous-unwind-tables`), except with `-g`. They were 8% of an executable.
-Our own backtraces use the code table. The runtime and C files of the program are compiled as before. What is lost: a C++ exception cannot pass
+The tables for unwinding of the C that we generate, 8 to 10% of an executable, are in `.debug_frame` and not in `.eh_frame` (`FRAMES_FOR_GDB` in
+vm.h). Nothing in a program that runs needs them, as our own backtraces use the code table. gdb does: without them it finds only
+the innermost call of a procedure that calls itself directly. There they are not loaded, and `strip` removes them. Bytes, before and after:
+
+| | as written | stripped |
+|---|--:|--:|
+| fib | 430416 → 455080 | 369904 → 341200 |
+| lattice | 2816960 → 2790512 | 2334272 → 2088512 |
+| the compiler | 7889016 → 7816944 | 6802480 → 6204592 |
+
+fib grows, because the linker leaves the entries of dropped code in `.debug_frame`: 834 of 1953. Sanitizers read only `.eh_frame`, so with `-fsanitize`
+in `CFLAGS`, and with `-g`, the tables are there. The runtime and C files of the program are compiled as usual. A C++ exception cannot pass
 through our procedures ([HOST](HOST.md#callbacks-the-rules)). It never could safely: with the tables the first ones arrived, but the runtime
-did not know that the callback had been left, and after 646 of them a test crashed. And a report of AddressSanitizer ends at the host
-procedure, without its callers, if the sanitizer comes from `CFLAGS` and not from `-g`; `-fasynchronous-unwind-tables` in `CFLAGS` brings them back.
-gdb, and with it `tests/limited-run`, must guess the frames of our procedures: of one that calls itself directly it often shows only the innermost call.
+did not know that the callback had been left, and after 646 of them a test crashed.
 
 Rejected:
 
