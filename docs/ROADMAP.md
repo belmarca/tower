@@ -129,13 +129,16 @@ problems were fixed on the way; these remain, the most annoying first.
       `examples/languages`; other patterns are interpreted by the same code. Then `format` in the same way
 - [~] **Defect in main:** a wrong number of arguments for a library procedure, `(string-split "a b")`, ends the compilation with "IR error", unless
       `--whole` is given (branch `lines`)
+- [~] `(set! conuter 5)`, defined nowhere, is accepted without a warning, except in R7RS; some errors of modules and `include` have no line
+      (branch `seed`)
 - [~] Errors at run time in procedures that were inlined say only `0 in %main`; `tower debug` shows the lines (branch `lines`)
-- [~] **Defects of names, in main:** a macro of a module can mean a procedure of the user, if that is defined after the macro's use and has
-      the name of one that the macro needs; a user's macro called `list` can disturb the compiler; library macros call the user's `error`
+- [x] Names in macros of modules and of the library mean what they meant where the macro was written, whatever the program defines
 - [~] **Defects of compile time:** the library's new procedures for messages (22% for small whole programs, above); a procedure with many `assert`s
       (667 in one body: 22 s)
 - [x] Regular expressions in linear time, constant ones compiled to code (`(include-library "regexp")`, REGEXP.md)
 - [ ] Regular expressions for R7RS programs; alternatives of words (1.4 times the instructions of glibc)
+- [~] The code after each join point is repeated: 500 `cond`s in one body give 127 MB of C. Share it above some size, at no cost at run time
+      (branch `lighter`)
 - [~] gcc's time for interruptible loops that reach each other: each becomes a C function with all that it reaches
 - [ ] `format`; optional and keyword arguments; records as keys of tables
 

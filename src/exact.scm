@@ -48,10 +48,11 @@
 
 ;; It knows nothing of the program, whose macros may have been defined already.
 (define (expand-exact-part!)
-  (let ((saved (this-state)) (lines source-lines) (names (or library-names (cons macro-table user-globals))))
-    (set-state! (list #f "" #f '() '() (make-table) (table-copy (car names)) '() (make-table) #f (table-copy (cdr names)) '() #f #f '() '() '() '()))
-    (let ((items (expand-file (string-append library-directory "exact.scm") #t)))
-      (set-state! saved)
+  (let ((lines source-lines))
+    (let ((items (as-library (lambda ()
+                   (set! macro-table (table-copy macro-table))
+                   (set! user-globals (table-copy user-globals))
+                   (expand-file (string-append library-directory "exact.scm") #t)))))
       (set! source-lines lines)
       (set! exact-part (replace-globals items (table-from (map (lambda (h) (cons (exact-variation h) h)) hooks))))
       (set! exact-names (table-from (map (lambda (n) (cons n #t)) (defined-names exact-part))))

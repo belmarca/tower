@@ -7,9 +7,11 @@
 ;;; macro may be used as soon as it is defined: the order below matters.
 ;;;
 ;;; Macros are unhygienic. To limit accidents, temporaries are gensyms, and
-;;; expansions refer only to core forms, primitives and names starting with `%'
-;;; (plus `error' and `equal?'). In particular quasiquote does not refer to
-;;; `list' or `append', which programs love to use as variable names.
+;;; expansions refer only to core forms, primitives and names starting with `%'.
+;;; Other procedures of the library are written (%library error): a program may
+;;; have a variable of that name. This macro is for the seed; the compiler has a core
+;;; form, and also sees to it that primitives and macros mean the library's.
+(define-macro (%library name) name)
 
 ;;; ---------------------------------------------------------------- Helpers
 
@@ -200,7 +202,7 @@
 (define-macro (let*-values bindings . body)
   (let loop ((l bindings))
     (if (pair? l)
-        `(call-with-values (lambda () ,(%cadr (car l))) (lambda ,(car (car l)) ,(loop (cdr l))))
+        `((%library call-with-values) (lambda () ,(%cadr (car l))) (lambda ,(car (car l)) ,(loop (cdr l))))
         `(let () ,@body))))
 (define-macro (let-values bindings . body)
   (define renamed '())                  ; ((variable new-name) ...)
@@ -228,7 +230,7 @@
     `(let ,loop () (if ,test (begin ,@body (,loop))))))
 
 (define-macro (assert e)
-  `(if ,e (if #f #f) (error "assertion failed:" ',e)))
+  `(if ,e (if #f #f) ((%library error) "assertion failed:" ',e)))
 
 ;; Partial evaluation (docs/SPECIALIZE.md) changes how fast something is, not what it
 ;; does. So whoever does not know about it can do without. The compiler does not use the
@@ -256,7 +258,7 @@
 (define-macro (define-language name . clauses)
   (define (clause key default)
     (let ((c (assq key clauses))) (if c (cadr c) default)))
-  (let ((read (clause 'read 'read-program)) (run (clause 'run #f)) (session (clause 'session #f)))
+  (let ((read (clause 'read '(%library read-program))) (run (clause 'run #f)) (session (clause 'session #f)))
     (if (not run) (error "define-language: there is no (run interpreter):" name))
     `(define-macro (,name . arguments)
        (if (null? arguments)
@@ -268,8 +270,8 @@
 ;; A test that variable v holds the constant d. eq? is enough for everything
 ;; that always fits in a word.
 (define (%datum-test v d)
-  (cond ((string? d) `(if (string? ,v) (string=? ,v ,d) #f))
-        ((or (pair? d) (vector? d) (flonum? d)) `(equal? ,v ',d))
+  (cond ((string? d) `(if (string? ,v) ((%library string=?) ,v ,d) #f))
+        ((or (pair? d) (vector? d) (flonum? d)) `((%library equal?) ,v ',d))
         (else `(eq? ,v ',d))))
 
 (define-macro (case e . clauses)
@@ -337,7 +339,7 @@
            (%match-rows (%list v)
                         (%map1 (lambda (c) (%match-row (%list (car c)) '() (cdr c))) clauses)
                         fail))
-         (lambda () `(error "match: no clause for" ,v))))))
+         (lambda () `((%library error) "match: no clause for" ,v))))))
 
 (define (%match-row patterns bindings body) (cons patterns (cons bindings body)))
 (define (%row-patterns row) (car row))
