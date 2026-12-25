@@ -34,7 +34,7 @@ timeout 120 "$root/bin/tower" run "$here/operations.scm" >"$tmp/out" 2>&1 || fai
 timeout 60 "$root/bin/tower" -c "$tmp/large.scm" -o "$tmp/large.c" >"$tmp/out" 2>&1 &&
     JOBS=2 OPT=-O0 timeout 300 "$root/bin/tower" "$tmp/large.c" -o "$tmp/large" >"$tmp/out" 2>&1 &&
     "$tmp/large" >"$tmp/out" 2>&1 || fail "operations in several parts"
-! grep -q 'PARTS=1\.' "$tmp/large.c" || fail "large.scm is compiled in one part"
+grep -q '^#if IN_PART(' "$tmp/large.c" || fail "large.scm is compiled in one part"
 # All parts with one command, as somebody would who has only the C files
 timeout 300 ${CC:-gcc} -std=gnu23 -O0 -w -fno-math-errno -I"$root/runtime/c" "$tmp/large.c" "$root"/runtime/c/*.c -lpthread -lm -o "$tmp/large" >"$tmp/out" 2>&1 &&
     "$tmp/large" >"$tmp/out" 2>&1 || fail "all parts compiled at once"

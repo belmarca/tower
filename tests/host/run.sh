@@ -39,7 +39,7 @@ done
 
 # The C code in several parts.
 JOBS=2 timeout 600 "$root/bin/tower" --whole "$here/parts.scm" -o "$tmp/parts" >"$tmp/out" 2>&1 && "$tmp/parts" >"$tmp/out" 2>&1 || fail "parts"
-timeout 600 "$root/bin/tower" -c "$here/parts.scm" -o "$tmp/parts.c" && ! grep -q 'PARTS=1\.' "$tmp/parts.c" || fail "parts.scm is compiled in one part"
+timeout 600 "$root/bin/tower" -c "$here/parts.scm" -o "$tmp/parts.c" && grep -q '^#if IN_PART(' "$tmp/parts.c" || fail "parts.scm is compiled in one part"
 
 # The examples.
 example() { timeout 600 "$root/bin/tower" "$root/examples/$1.scm" -o "$tmp/$1" >"$tmp/out" 2>&1; }
