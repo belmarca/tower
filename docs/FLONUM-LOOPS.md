@@ -184,8 +184,8 @@ the exact program; it is the processor time that doubles. (Concluded from the ta
 
 **What can be done.** Unless we say `--whole`, the library is compiled once, with the exact part, into an archive in build/. This is the answer for
 development: 0.6 seconds. But fib with exact numbers then took 5.1 s to run, and 1.9 compiled as a whole: `src/direct.scm` did not recognize
-`%exact+` when it is in another file, so that no such procedure became a direct function. That is repaired: 2.2 s. The four programs above
-take between 0.99 and 1.12 times as long as with `--whole` (measured before the last two changes).
+`%exact+` when it is in another file, so that no such procedure became a direct function. That is repaired: all programs in
+bench/ now need as many instructions as with `--whole` ([MODULES.md](MODULES.md#what-it-costs)).
 
 What we did not do:
 
