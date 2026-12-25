@@ -27,13 +27,20 @@ rm -rf "$tmp"/*/.tower
 
 # ---- The same in the three modes
 
+# Only the frame of check-node has its line or not: it is inlined, and separately compiled, what other modules
+# know of it does not contain the line (`file-only' in src/modules.scm).
+without_line() { sed -i 's/^\(  [0-9]* in check-node (check.scm\):4)$/\1)/' "$1"; }
+
 for d in all trace host exact borrowed names mentions; do
     cd "$tmp/$d"
     "$tower" --whole main.scm -o whole >"$tmp/out" 2>&1 && ./whole one "two words" >"$tmp/out" 2>&1; echo "status $?" >>"$tmp/out"
+    without_line "$tmp/out"
     check $d
     "$tower" run main.scm one "two words" >run.out 2>&1; echo "status $?" >>run.out
+    without_line run.out
     cmp run.out "$tmp/out" || fail "tower run, $d"
     "$tower" -s main.scm -o separate 2>"$tmp/log" && ./separate one "two words" >separate.out 2>&1; echo "status $?" >>separate.out
+    without_line separate.out
     cmp separate.out "$tmp/out" || { fail "tower -s, $d"; cat "$tmp/log"; }
 done
 

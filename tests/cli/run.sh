@@ -248,6 +248,43 @@ END
 wrong_number '(use "wrong-module.scm") (print "fine") (print (not-taken 1)) (through)' '' 'takes 2 arguments (f l), got 0'
 echo '(use "wrong-module.scm") (print (not-taken 1)) (never 1)' >typed
 try 0 'takes 2 arguments (t k), got 1' sh -c 'tower <typed 2>&1'
+# Backtraces show procedures that were inlined, in all modes, and from other modules
+backtrace() {                           # program, then its frames, one for each argument
+    program=$1; shift; printf '  %s\n' "$@" >expected
+    for how in "tower run" "tower run" separate --whole; do    # run: compiled now, and before
+        case $how in
+            tower*) $how $program >out 2>&1 ;;
+            *) tower ${how#separate} $program -o wrong >out 2>&1 && ./wrong >out 2>&1 ;;
+        esac
+        number=$((number + 1))
+        grep '^  [0-9]' out | sed 's/\(inlined-part.scm\):[0-9]*/\1/' | cmp -s - expected || { failed=$((failed + 1)); echo "FAILED: frames of $program, $how:"; cat out; }
+    done
+}
+program inlined.scm <<'END'
+(define (total l)
+  (+ (car l)
+     (cadr l)))
+(define (show l) (print (total l)))
+(show (list 1 2))
+(show (list 1))
+END
+backtrace inlined.scm '0 in total (inlined.scm:2)' '1 in show (inlined.scm:4)' '2 in %main'
+sed 's/print/display/; 1i (import (scheme base) (scheme write))' inlined.scm >inlined-r7.scm
+backtrace inlined-r7.scm '0 in total (inlined-r7.scm:2)' '1 in show (inlined-r7.scm:5)' '2 in %main'
+echo '(export second) (define (second l) (car (cdr l)))' >inlined-part.scm
+echo '(use "inlined-part.scm") (define (twice l) (+ 1 (second l))) (print (twice (list 1)))' >inlined-main.scm
+backtrace inlined-main.scm '0 in second (inlined-part.scm)' '1 in twice (inlined-main.scm:1)' '2 in %main'
+# in a loop, at a call, and in a tail call
+program inlined-loop.scm <<'END'
+(define (item v i) (vector-ref v (+ i i)))
+(define (last v) (let loop ((i 0) (m 0)) (if (= i (vector-length v)) m (loop (+ i 1) (item v i)))))
+(print (last (vector 1 2 3)))
+END
+backtrace inlined-loop.scm '0 in item (inlined-loop.scm:1)' '1 in last (inlined-loop.scm:2)' '2 in %main'
+echo '(define (use f) (+ 1 (f 1))) (define (try-it x) (list (use x))) (print (try-it 5))' >inlined-call.scm
+backtrace inlined-call.scm '0 in use (inlined-call.scm:1)' '1 in try-it (inlined-call.scm:1)' '2 in %main'
+echo '(define-record point x y) (define (norm p) (+ (point-x p) (point-y p))) (print (norm 5))' >inlined-record.scm
+backtrace inlined-record.scm '0 in norm (inlined-record.scm:1)' '1 in %main'
 program assigns.scm <<'END'
 (define (sort l) l)
 (set! sort reverse)

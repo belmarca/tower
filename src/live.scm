@@ -27,18 +27,18 @@
   (case (car t)
     ((let) (let ((rest (annotate (cadddr t))))
              (result (add-operands (caddr t) (without (cadr t) live-out))
-                     (list 'let (cadr t) (caddr t) rest))))
+                     (node4 'let (cadr t) (caddr t) rest (cddddr t)))))
     ((do) (let ((rest (annotate (caddr t))))
-            (result (add-operands (cadr t) live-out) (list 'do (cadr t) rest))))
+            (result (add-operands (cadr t) live-out) (node3 'do (cadr t) rest (cdddr t)))))
     ((call) (let* ((rest (annotate (list-ref t 4))) (live (without (cadr t) live-out)))
               (result (add-operands (caddr t) (add-atoms (cadddr t) live))
-                      (list 'call (cadr t) (caddr t) (cadddr t) rest
-                            (if (exact-procedure? (caddr t)) (add-atoms (cadddr t) live) live)))))
+                      (node5 'call (cadr t) (caddr t) (cadddr t) rest
+                             (cons (if (exact-procedure? (caddr t)) (add-atoms (cadddr t) live) live) (cdr (cddddr t)))))))
     ((tail) (result (add-operands (cadr t) (add-atoms (caddr t) '())) t))
     ((return) (result (add-atoms (cdr t) '()) t))
     ((goto) (result (add-atoms (cddr t) (list (cadr t))) t))
     ((if) (let* ((a (annotate (caddr t))) (la live-out) (b (annotate (cadddr t))))
-            (result (add-operands (cadr t) (union la live-out)) (list 'if (cadr t) a b))))
+            (result (add-operands (cadr t) (union la live-out)) (node4 'if (cadr t) a b (cddddr t)))))
     ((join) (match t
               ((_ j params after body)
                (let* ((after (annotate after)) (la (without-all params live-out)) (body (annotate body)))

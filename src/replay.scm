@@ -201,7 +201,7 @@
   (define (places k i)
     (let ((f (%stack-frame k i)))
       (cond ((not f) '())
-            ((eq? (vector-ref f 0) (frame-info selected)) (cons (cons k i) (places (vector-ref f 3) (vector-ref f 2))))
+            ((eq? (outermost (vector-ref f 0)) (frame-info selected)) (cons (cons k i) (places (vector-ref f 3) (vector-ref f 2))))
             (else (places (vector-ref f 3) (vector-ref f 2))))))
   (list-ref (places (vector-ref (%closure-parts stopped-stack) 1) 0)
             (position selected (same repl-frames))))

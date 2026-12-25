@@ -1,8 +1,10 @@
 all %main 
+all both (tests/debug/profile.scm:16)
 all many (tests/debug/profile.scm:20)
 all repeat (tests/debug/profile.scm:2)
 all tests/debug/profile.scm:16: (+
 all tests/debug/profile.scm:17: (work
+all tests/debug/profile.scm:21: (both
 all tests/debug/profile.scm:23: (many
 all tests/debug/profile.scm:2: (define
 all tests/debug/profile.scm:5: (define
