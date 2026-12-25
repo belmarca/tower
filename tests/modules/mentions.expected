@@ -1,0 +1,6 @@
+#(#(util-area #(util-area #(before-area 1))) #(util-assist #(before-assist 2)) #(round 3) #(#(round 4) #(util-circle 4)) 5 #(before-area 6) #(before-assist 7) #(before-error (8)) before-car before-cons 10 (2 3) 2 found found (1 2) assertion failed: #f match: no clause for 5)
+#(#(util-area #(util-area #(after-area 1))) #(util-assist #(after-assist 2)) #(round 3) #(#(round 4) #(util-circle 4)) 5 #(after-area 6) #(after-assist 7) #(after-error (8)) (2 3) 2 found found (1 2) assertion failed: #f match: no clause for 5)
+#(3 #(macro 4) 6 8 2 found)
+#(#(util-area #(util-area #(main-assist 1))) #(util-assist 2) 3 #(main-assist 4) #(main-error (5)) (2 3) 2 found found assertion failed: #f match: no clause for 5)
+3#(main-car 1)2(1 2)45
+status 0

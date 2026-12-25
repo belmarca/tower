@@ -239,12 +239,12 @@
 ;;; ---------------------------------------------------------------- Futures
 
 ;; (future e): e, computed by another thread; (touch f) waits for its value.
-(define-macro (future . body) `(spawn (lambda () ,@body)))
+(define-macro (future . body) `((%library spawn) (lambda () ,@body)))
 (define (touch f) (thread-join f))
 
 ;; (parallel e ...): the list of the values, computed at the same time.
 (define-macro (parallel . l)
-  `(%parallel (list ,@(map (lambda (e) `(lambda () ,e)) l))))
+  `(%parallel ((%library list) ,@(map (lambda (e) `(lambda () ,e)) l))))
 
 (define (parallel-map f l) (%parallel (map (lambda (x) (lambda () (f x))) l)))
 (define (%parallel thunks) (map thread-join (map %spawn-helper thunks)))
@@ -300,7 +300,7 @@
 ;; The value of the body, evaluated while holding m. An error releases it, wherever it
 ;; happens: an interruption may raise one before we have the mutex, or while the body
 ;; waits for a notification without it.
-(define-macro (with-mutex m . body) `(call-with-mutex ,m (lambda () ,@body)))
+(define-macro (with-mutex m . body) `((%library call-with-mutex) ,m (lambda () ,@body)))
 (define (call-with-mutex m thunk)
   (try (lambda ()
          (mutex-lock! m)
@@ -533,7 +533,7 @@
                     ((('receive x c) . body)
                      `((,(operation! `(cons ,c #f))) (let ((,x (cdr ,chosen))) (void) . ,body)))
                     ((('send c value) . body)
-                     `((,(operation! `(cons ,c (list ,value)))) (void) . ,body))
+                     `((,(operation! `(cons ,c ((%library list) ,value)))) (void) . ,body))
                     ((('timeout seconds) . body) (set! limit seconds) `((timeout) (void) . ,body))
                     (('else . body) (set! else? #t) `((else) (void) . ,body))
                     (_ (error "select: bad clause" clause))))
