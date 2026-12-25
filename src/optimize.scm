@@ -140,7 +140,7 @@
 
 ;; ---- Counting references ----------------------------------------------------------------------
 
-;; Sets var-refs and var-sets, and var-info to the number of plain calls.
+;; Sets var-refs and var-sets, and var-info to the number of plain calls. (It stays `procedure', see note-procedure!.)
 (define (count! x)
   (cond ((record? x) (set-var-refs! x (+ (var-refs x) 1)))
         ((pair? x)
@@ -150,7 +150,7 @@
            ((set-local!) (set-var-sets! (cadr x) (+ (var-sets (cadr x)) 1)))
            ((call)
             (let ((f (cadr x)))
-              (if (record? f) (set-var-info! f (+ (or (var-info f) 0) 1))))))
+              (if (and (record? f) (not (eq? (var-info f) 'procedure))) (set-var-info! f (+ (or (var-info f) 0) 1))))))
          (for-each-core count! x))))
 
 (define (reset-counts! v)
@@ -214,7 +214,9 @@
         (let ((v (caar l)) (e (simplify (cadar l))))
           (if (and (only-called? v e) (small? e #f) (not (any (lambda (x) (mentions? x (list v))) (cons e (map cadr kept)))))
               (begin (set-var-value! v (cons 'copy e)) (loop (cdr l) kept))
-              (loop (cdr l) (cons (list v e) kept)))))))
+              (begin (note-procedure! v e) (loop (cdr l) (cons (list v e) kept))))))))
+;; We keep v, bound to e. If that is a procedure, `known-procedure?' will say so.
+(define (note-procedure! v e) (if (and (lambda-form? e) (= (var-sets v) 0)) (set-var-info! v 'procedure)))
 
 ;; Decide what to do with `v`, bound to e in body. Returns the bindings to keep, latest first.
 (define (bind-variable v e simplified? kept body)
@@ -233,7 +235,7 @@
                kept)
               ((and (lambda-form? e) (handed-on? v body)) (set-var-value! v e) kept)
               ((and (= (var-refs v) 0) (= (var-sets v) 0) (droppable? e)) kept)
-              (else (cons (list v e) kept))))))
+              (else (note-procedure! v e) (cons (list v e) kept))))))
 
 ;; Is v, bound to a lambda, mentioned just once, to give it to somebody? Then the lambda goes there, so that for instance
 ;; `map', which gives its procedure to %map1, does not hide it. Not into another lambda, and a loop is one: it
@@ -441,14 +443,15 @@
                                               (and (eq? (car x) 'lambda) (not (eq? x e)))))))))
 
 ;; Also worth it: a bigger one, even with loops, that calls a procedure we give
-;; it, when we know which. It gets a version of its own, like a C++ template.
+;; it, when we know which. It gets a version of its own, like a C++ template. A procedure defined
+;; inside of the caller is known, too: then the version calls that directly.
 (define (worth-specializing? e name args)
   (and (< specialize-depth 4)
        (or (not (list-ref e 3)) (equal? (last args) ''()))      ; (map f l), not (map f l m)
        (any (lambda (b) (and (known-procedure? (cdr b)) (applies? e (car b)))) (map cons (caddr e) args))
        (within? e specialize-limit (lambda (x) (self? x name)))))
 (define (known-procedure? x)
-  (or (lambda-form? x) (and (pair? x) (eq? (car x) 'global) (known-global? (global-info (cadr x))))))
+  (or (lambda-form? x) (and (record? x) (eq? (var-info x) 'procedure)) (and (pair? x) (eq? (car x) 'global) (known-global? (global-info (cadr x))))))
 
 ;; Does e call its variable p, or give it to a global procedure that will?
 (define (applies? e p)

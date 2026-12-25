@@ -13,8 +13,8 @@ PROGRAM = [
     # So does a procedure that is defined inside, also if there are others.
     ('inner', '(define (inner l k) (define (up n) (if (> n 100) n (up (* n k)))) (define (one x) (up (+ x k))) (map one l))',
      0, 0, "(inner '(1 2) 3)", '(108 135)'),
-    # One that is used twice stays: the code would be there twice.
-    ('twice', '(define (twice l k) (let ((f (lambda (x) (* x k)))) (append (map f l) (map f l))))', 1, None, "(twice '(1) 3)", '(3 3)'),
+    # One that is used twice is not there twice: the two copies of the loop call it directly.
+    ('twice', '(define (twice l k) (let ((f (lambda (x) (* x k)))) (append (map f l) (map f l))))', 0, 0, "(twice '(1) 3)", '(3 3)'),
     # Neither into a loop nor into a lambda: one is made, not one each time.
     ('in-loop', '(define (in-loop n k) (let ((f (lambda (x) (* x k)))) (do ((i 0 (+ i 1)) (l \'() (cons f l))) ((= i n) l))))',
      1, 0, "(let ((l (in-loop 2 3))) (list (eq? (car l) (cadr l)) ((car l) 2)))", '(#t 6)'),
@@ -33,6 +33,9 @@ PROGRAM = [
     # Two that call each other, and one that calls itself, stay.
     ('mutual', '(define (mutual n) (define (e? n) (if (= n 0) #t (o? (- n 1)))) (define (o? n) (if (= n 0) #f (e? (- n 1))))'
      '(list (e? n) (o? n) (e? (+ n 1))))', 0, 0, '(mutual 7)', '(#f #t #t)'),
+    # A procedure defined inside is given to `map' and called here, too: `map' gets a copy that calls it directly.
+    ('known-inner', '(define (known-inner l k) (define (walk x) (if (pair? x) (map walk x) (* x k))) (list (walk 1) (map walk l)))',
+     None, 0, "(known-inner '(1 (2 (3))) 2)", '(2 (2 (4 (6))))'),
     # A wrapper that is assigned is the one of now.
     ('changed', '(define (wrap f l) (map f l)) (define (changed l k) (wrap (lambda (x) (* x k)) l))', 1, None,
      "(begin (set! wrap (lambda (f l) (list (f 7)))) (changed '(1 2) 3))", '(21)'),
@@ -58,7 +61,7 @@ with tempfile.TemporaryDirectory() as directory:
     for name, _, closures, unknown, _, _ in PROGRAM:
         code = parts(c, name)
         found = (len(re.findall(r'KIND_CLOSURE', code)), len(re.findall(r'IS_CLOSURE', code)))
-        good = code and found[0] == closures and unknown in (None, found[1])
+        good = code and closures in (None, found[0]) and unknown in (None, found[1])
         if '--show' in sys.argv or not good:
             print(f'{name}: {found[0]} closures, {found[1]} unknown calls' + ('' if good else f', wanted {closures}, {unknown}'))
         wrong += not good
