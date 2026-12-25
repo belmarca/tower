@@ -153,7 +153,17 @@ instructions for a definition instead of 9,000, and 35,000 instead of 52,000 for
 A program that uses `eval` contains the expander: `tests/r7rs/tower-eval.scm` got 5.6% larger, 2,697,008 bytes instead of 2,553,944. The code of `scopes.scm` and `patterns.scm` is 59 KB of that;
 `r7rs.scm` did not get smaller, although renaming and its `syntax-rules` are gone, as the forms now handle syntax objects.
 
-What this step does *not* give: other answers. The expander with renaming passes all of `4.3-scopes.scm` as well. The gain is what comes next, macros that are procedures.
+With `syntax-rules` alone there are no other answers: the expander with renaming passes all of `4.3-scopes.scm` as well.
+
+**With phases** (the table is from before them), expanding takes 2 to 3% more instructions of the program itself. Of these, in thousands, for the same macro of three rules:
+
+| | renaming | `syntax-rules` on scopes | with phases | as `syntax-case` in a `lambda` |
+|---|--:|--:|--:|--:|
+| a definition | 9 | 47 | 48 | 149 |
+| a use, three expansions | 52 | 35 | 36 | 50 |
+
+A profile of definitions shows a third of the time in `lookup`, which each name in a rule needs twice: is it the ellipsis, is it `_`? A definition takes about 4 µs, so this has been left alone. `phases.scm` adds
+158 KB, 5.8%, to a program that uses `eval`.
 
 ## Decided
 
