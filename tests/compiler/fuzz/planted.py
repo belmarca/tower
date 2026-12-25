@@ -112,8 +112,8 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('lost-carry', 'the sum of two big integers has no digit more than they', 'lib/integers.scm',
      '(%add-carry! r bn (%+ an 1) (%add-digits!', '(%add-carry! r bn an (%add-digits!', 'r7rs-eval'),
     ('wind-order', 'a jump into several dynamic-winds enters the inner ones first', 'lib/r7rs/control.scm',
-     '(enter (cdr l) shared)\n      (%clean-up (vector-ref (car l) 2) (vector-ref (car l) 0) (%inside l))',
-     '(%clean-up (vector-ref (car l) 2) (vector-ref (car l) 0) (%inside l))\n      (enter (cdr l) shared)', 'r7rs-eval'),
+     '(%enter-winds! (cdr l) shared)\n    (%clean-up (vector-ref (car l) 2) (vector-ref (car l) 0) (%inside l))',
+     '(%clean-up (vector-ref (car l) 2) (vector-ref (car l) 0) (%inside l))\n    (%enter-winds! (cdr l) shared)', 'r7rs-eval'),
     ('wind-state', 'the ends of dynamic-wind see the parameters of the place that is left', 'lib/r7rs/control.scm',
      '(%clean-up outside (vector-ref (car l) 1) outside)', '(%clean-up (%dynamic) (vector-ref (car l) 1) outside)', 'r7rs-eval'),
     # Separate compilation: hunted with tests/modules/projects.py
