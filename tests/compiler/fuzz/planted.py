@@ -123,7 +123,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('part-options', 'parts are kept when the options of the C compiler change', 'src/run.scm',
      '(list (compiler-version) (compiler-command) hash all)', '(list (compiler-version) hash all)', 'projects', 'options,options,options'),
     ('places', 'the names of constants stay where they were when others are added', 'src/backend-c.scm',
-     '(place-is (named-c (cdr e)) "data" (car e))', '(place-is (named-c (cdr e)) "data" (min 1500 (car e)))', 'projects', 'add,remove,number,body'),
+     '(place-is (cdr e) (array-c array) (car e))', '(place-is (cdr e) (array-c array) (min 1500 (car e)))', 'projects', 'add,remove,number,body'),
     ('link-objects', 'an executable is kept when a module has changed', 'src/run.scm',
      '(map hash-of objects)', "'()", 'projects', 'number,number,body,number'),
     ('link-output', 'an executable is kept when somebody has replaced it', 'src/run.scm',
