@@ -230,3 +230,4 @@ Newest entries at the bottom. Times are local (EST).
 - 21:57 MEASURED parts e5534e4 merged with main (3372081), examples/site, elapsed: a body in markdown.scm 5.3 -> 1.2 s, a comment 4.8 -> 0.7, nothing 0.16 -> 0.04, from nothing 6.8 -> 2.4 (CPU with one job about 1.2 times as much). START an early full check of 3372081. Roadmap: finished items marked
 - 21:58 STOP loops, dead end with good numbers: copies of loops cost ordinary programs 0 to 4% of gcc's time, nothing to build. START passes: which options of gcc give the same instructions in less time
 - 22:04 Early check of parts so far: only expected texts differ (,c shows names of places instead of numbers; .tower has a directory more), in debug, low and the tutorial; library, R7RS, threads, compiler, host, examples passed
+- 22:09 STOP early check of parts (3372081): exit 2, only from four expected texts; all other groups passed. WAITING for its documents, projects.py and planted bugs
