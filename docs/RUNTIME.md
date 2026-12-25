@@ -110,17 +110,18 @@ them one after the other (`rt_end`).
 An executable contains the runtime and what the program needs of the library. The library is compiled once, so the linker has to
 select, and four things make it possible:
 
-1. **Pieces.** The library is cut into some 440 pieces of consecutive procedures. A piece has its code, constants, symbols
+1. **Pieces.** The library is cut into some 500 pieces of consecutive procedures. A piece has its code, constants, symbols
    and rows of the code table in sections of its own, and the linker drops those that nothing kept refers to
-   (`--gc-sections`). What every program needs, because any error may lead to it (printing any value, backtraces), is one piece.
-   Pieces are not files: gcc still runs only once for each part of the C, some 25 times.
+   (`--gc-sections`). What every program needs, because any error may lead to it (printing any value, backtraces), comes first,
+   and is divided only where a part ends. Pieces are not files: gcc still runs only once for each part of the C, 17 times.
 2. **Tables made by the linker.** The runtime needs all symbols, to intern names, and all rows of the code table, for backtraces. An array
    of them in the C would refer to everything. Instead each piece puts its own into the sections `tower_symbols` and `tower_code`, and
    the runtime walks from `__start_tower_symbols` to `__stop_tower_symbols`. With `-z start-stop-gc`, this does not keep them.
 3. **First values.** That a symbol is mentioned does not mean that somebody needs the procedure of that name: `'sort` is just a
-   symbol. So the values of variables are not in the symbols, but in the section `tower_bindings`, from which they are stored when the program
-   starts. The compiler knows which code uses a variable, and says it with `KEEP(v_sort)`: a relocation that changes nothing, but
-   is a reference for the linker. The objects of modules contain the same, weak, as `tower run` has no use for them.
+   symbol. So the values of variables are not in the symbols, but in the section `tower_bindings`, next to the code of the
+   procedures, and are stored when the program starts. The compiler knows which code uses a variable, and says it with
+   `KEEP(f_sort)`: a relocation that changes nothing, but is a reference for the linker. The objects of modules contain the same,
+   weak, as `tower run` has no use for them.
 4. **Names that are computed.** Code that applies `symbol-value`, `set-symbol-value!` or `symbol-bound?` to anything but a quoted symbol may
    mean any variable, and has `KEEP(everything)`. This is so in the library, too, and needs no list of such procedures: a program that
    uses `eval-core`, `describe` or `trace`, or `symbol-value` as a value, reaches a piece that says it. `(export-library)` does it

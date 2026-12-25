@@ -2,7 +2,7 @@
 ** inspect.c - for debuggers: what is in a closure, in a stack
 ** ===========================================================
 **
-** The compiler writes a table (code_table) that says for each segment which
+** The compiler writes a table (tower_code) that says for each segment which
 ** procedure it belongs to and, if calls return to it, the names of the
 ** variables found in the frame. This costs nothing when programs run.
 ** lib/debug.scm makes backtraces and descriptions from it.

@@ -26,11 +26,11 @@ CHECKED(f_fact, 1)
 SEGMENT(f_fact) {
     word n = a1;
     POLL(f_fact, 1);
-    int c1; COMPARE(c1, n, ==, FIX(0), TRAP(OBJECT_AT(), SYM_eq, n, FIX(0)));
+    int c1; COMPARE(c1, n, ==, FIX(0), TRAP(OBJECT_IN(k_fact), SHARED_SYM(eq), n, FIX(0)));
     if (c1) {
         RETURN(FIX(1));
     } else {
-        word t; SUB(t, n, FIX(1), TRAP(OBJECT_AT(), BLAME(SYM__, SYM_overflow, n, FIX(1)), n, FIX(1)));
+        word t; SUB(t, n, FIX(1), TRAP(OBJECT_IN(k_fact), BLAME(SHARED_SYM(_), SHARED_SYM(overflow), n, FIX(1)), n, FIX(1)));
         FRAME(1, f_fact_r1); SAVED(1) = n;
         JUMP1(f_fact, NOTHING, t);
     }
@@ -41,7 +41,7 @@ SEGMENT(f_fact_r1) {
     UNTESTED_RETURN(2);
     word n = (SAVED(1));
     POP_FRAME(1);
-    word t; MUL(t, n, v, TRAP(OBJECT_AT(), BLAME(SYM_star, SYM_overflow, n, v), n, v));
+    word t; MUL(t, n, v, TRAP(OBJECT_IN(k_fact), BLAME(SHARED_SYM(star), SHARED_SYM(overflow), n, v), n, v));
     RETURN(t);
 }
 

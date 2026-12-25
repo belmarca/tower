@@ -229,7 +229,7 @@ symbols="(6 list my-variable 7 #t #t)(7 list my-variable 7 #t #t)(#t #t #t)
 ((99999 . 99999))"
 expect "symbols" "$symbols" both main.scm
 expect "symbols, tower run" "$symbols" "$tower" run main.scm
-grep -q "SYM_my_variable OBJECT_IN(s_my_variable)" .tower/main.main.c || fail "a variable of the main program is not addressed directly"
+grep -q "[^_]GLOBAL(my_variable)" .tower/main.main.c || fail "a variable of the main program is not addressed directly"
 
 # ---- A file saved while it is being compiled, here by a macro in it: that is an error, and the next time
 # the new text counts. So the interface must not say that what was compiled is the new text.

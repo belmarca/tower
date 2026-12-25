@@ -3,9 +3,8 @@
 #
 #     tower prog.scm -o prog        compile: only what has changed of the program and its
 #                                   modules (docs/MODULES.md), and the library just once
-#     tower --whole prog.scm -o prog   all at once, with the library: takes longer, for a
-#                                   smaller executable, or if the program changes the library
-#                                   (fib: 0.44 MB instead of 1.4)
+#     tower --whole prog.scm -o prog   all at once, with the library: takes longer, for inner
+#                                   loops that call other modules, or if the program changes the library
 #     tower prog.scm -o prog -g     for gdb: all at once, with symbols, sanitizers and -O1, so
 #                                   it is slow at other places than the usual program
 #     tower prog.scm -c -o prog.c   stop at the C code; without -o, print it

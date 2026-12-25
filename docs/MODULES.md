@@ -182,7 +182,9 @@ your own definitions, `,compile` again brings all up to date; for modules, chang
 A changed module is compiled as a whole, and nearly all the time is gcc's. So small modules are quicker to work on. `make` compiles the
 library, which takes 40 to 50 s, if its C has changed; for other C options, or exact numbers, that happens when they are first used.
 
-**Size.** All of the library is in each executable: `fib` has 1.4 MB, and 0.44 MB with `--whole`; `nbody` 1.5 and 0.49.
+**Size.** An executable contains what it needs of the library ([RUNTIME.md](RUNTIME.md), What gets into an executable): `fib` has 447 KB,
+and 445 with `--whole`; `nbody` 507 and 488. A program that looks up variables by names that it computes, or uses `eval-core`, contains
+all of the library: 1.5 MB.
 
 **Speed.** Next to nothing, and `--whole` is not needed for it. Instructions of the programs in `bench/` on small problems, counted
 one by one, with the library compiled separately, divided by those of the whole program, without the start:
@@ -208,7 +210,6 @@ when modules were new).
 
 **When to use `--whole`:**
 
-- for a small executable;
 - for the last percent, if inner loops call procedures of other modules that are not inlined: measure both;
 - if an interpreter in another module is to be specialized ([SPECIALIZE.md](SPECIALIZE.md));
 - if the program assigns procedures of the library, and the library itself is to use the new ones.

@@ -665,37 +665,40 @@ extern const long data_size;
 ** The runtime needs all symbols, all rows of the code table, and the first values of variables. These arrays are in
 ** sections of the object file, one for each table, and the linker puts a table together from what it keeps: it runs
 ** from __start_NAME to __stop_NAME. With `unique', arrays in one C file can be kept or dropped one by one. (There is
-** no other way to say this to GCC than in the name of the section, the rest of the line becoming a comment.)
+** no other way to say this to GCC than in the name of the section; the rest of its line becomes a comment.)
 */
 #if defined(DIVIDED) && !defined(__clang__)
-# ifdef __x86_64__
-#  define REST_IS_COMMENT  "#"
-# else
-#  define REST_IS_COMMENT  "//"
-# endif
-# define IN_TABLE(name, n)  __attribute__((aligned(8), section(name ",\"aw\",%progbits,unique," #n REST_IS_COMMENT)))
+# define IN_TABLE(name, n)  __attribute__((aligned(8), section(name ",\"aw\",%progbits,unique," #n "\n#")))
 #else
 # define IN_TABLE(name, n)  __attribute__((aligned(8), section(name)))
 #endif
 #define SYMBOLS(n)       IN_TABLE("tower_symbols", n) word symbols##n[]
+#define NAMES(n)         word names##n[]
+#define INFO(n)          const word info##n[]
 #ifdef FOR_MODULE
 # define ROWS(n)         const struct code_info rows##n[]        /* module.c knows where they are */
 #else
 # define ROWS(n)         REFER_TO(".Lrows" #n); \
-    IN_TABLE("tower_code", n) const struct code_info rows##n[] __asm__(".Lrows" #n)
+    static __attribute__((used)) IN_TABLE("tower_code", n) const struct code_info rows##n[] __asm__(".Lrows" #n)
 #endif
-struct binding { word symbol, value; };         /* a procedure of piece n, whose closure is at i */
-#define BINDING(n, i, name, symbol)  IN_TABLE("tower_bindings", n) struct binding name = { symbol, INFO_AT(n, i) }
+struct binding { word symbol, value; };
+#define BINDINGS(n)      REFER_TO(".Lbindings" #n);                        \
+    static __attribute__((used)) IN_TABLE("tower_bindings", n) struct binding bindings##n[] __asm__(".Lbindings" #n)
 
 /* Without this code, the linker may drop what has that name; with it, not. This makes a relocation, which has
-** no other effect. If there is no such thing, nothing happens: a variable of the library may have no first value,
-** and `tower run' has the whole library, which a module cannot see. */
-#ifndef DIVIDED
+** no other effect. If there is no such thing, nothing happens: `tower run' has the whole library, which a module
+** cannot see. */
+#ifdef DIVIDED
+# define KEEP(name)        REFER_TO(#name)
+#else
+# define KEEP(name)        __asm__(".weak " #name); REFER_TO(#name)
 # define PIECE_SECTION(n)  ".text"
 #endif
-#define KEEP(name)       __asm__(".weak " #name); REFER_TO(#name)
 #define REFER_TO(name)                                                    \
     __asm__(".pushsection " PIECE_SECTION(PIECE) ",\"ax\",%progbits\n.reloc ., BFD_RELOC_NONE, " name "\n.popsection")
+/* For the piece of a procedure of the runtime: after its relocations (1), as gold wants none at the end of a section. */
+#define LABEL(name)                                                       \
+    __asm__(".pushsection " PIECE_SECTION(PIECE) ",1,\"ax\",%progbits\n.globl " #name "\n" #name ": .byte 0\n.popsection")
 /* For code that finds variables by names that it computes: KEEP(everything). */
 #define EVERYTHING(...)                                                   \
     __asm__(".pushsection .rodata.everything,\"a\",%progbits\n.globl everything\neverything: .byte 0\n" \
@@ -732,7 +735,7 @@ struct module {
 #define MODULE(name, ...)                                                 \
     __attribute__((visibility("default"))) struct module name = {         \
         data, sizeof data / sizeof data[0], symbols, sizeof symbols / sizeof symbols[0] - 1, \
-        rows1, sizeof rows1 / sizeof rows1[0], f_main __VA_OPT__(,) __VA_ARGS__ }
+        rows0, sizeof rows0 / sizeof rows0[0], f_main __VA_OPT__(,) __VA_ARGS__ }
 
 /* A program and the modules it uses, in the order in which they run. */
 #define LINKED_MODULES(...)                                               \
