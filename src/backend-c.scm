@@ -930,7 +930,7 @@
 ;; A large program is divided into parts, for the C compiler to work on several
 ;; at once: it is given -DPART=0, -DPART=1... or nothing to compile everything.
 ;; Part 0 is the data.
-(define part-size 250000)                ; characters
+(define part-size 90000)                 ; characters
 (define part-count 1)
 
 (define (emit-procedures procs)
