@@ -68,6 +68,15 @@ longest part of a small program took 7.0 s; now it takes 3.3 s, for 2% more proc
 in bench/). The compiler itself: 7.1 and 3.9 s, for 9% more (164 and 177 s, best of 3), as GCC reads the 1 MB before the
 first part 76 times instead of 29.
 
+| seconds for all of GCC, by number of processors | 1 | 2 | 4 | 8 | 16 |
+|---|--:|--:|--:|--:|--:|
+| `tower --whole fib.scm`, parts of 250000 | 13.4 | 7.8 | 7.5 | 7.5 | 7.5 |
+| parts of 90000 | 13.4 | 7.3 | 4.3 | 3.7 | 3.7 |
+| the compiler, parts of 250000 | 163.5 | 83.5 | 43.6 | 23.1 | 12.5 |
+| parts of 90000 | 177.5 | 89.6 | 46.0 | 24.0 | 13.3 |
+
+(Calculated from the processor time of each part, as if no other program was running.)
+
 What stands before the parts is compiled with each: declarations, low-level procedures and direct functions. The last two
 must be there for GCC to inline them: nqueens executed 9.3% more instructions when the caller of a direct function was in
 another part. With them, the programs in bench/ execute the same instructions as with large parts, but for at most 72 at the
