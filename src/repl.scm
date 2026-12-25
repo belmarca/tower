@@ -194,14 +194,12 @@
 (define (expanding thunk)
   (set! enclosing '())                   ; the last time it may have failed
   (set! current-line #f)
-  (with-handler expansion-failed thunk))
+  (with-handler expansion-failed (lambda () (saying-where thunk))))
 (define (expansion-failed c)
   (define (without l files) (filter (lambda (f) (not (%frame-from? f files))) l))
   (let* ((frames (without (program-frames (call/cc error-frames) 1) '("src/"))) (theirs (without frames '("lib/"))))
     (if (null? theirs)
         (begin
-          (if (and (condition? c) (not (eq? (condition-kind c) 'error)) (pair? enclosing))     ; a macro of the library is confused
-              (print (place enclosing source-file source-lines) ": in the expansion of " (%brief (car enclosing) 60)))
           (only-message c)
           ((place-leave (here)) #t))
         (error-level-with c (let up-to-theirs ((l frames)) (cons (car l) (if (eq? (car l) (last theirs)) '() (up-to-theirs (cdr l)))))))))
