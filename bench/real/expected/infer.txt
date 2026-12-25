@@ -1,0 +1,25 @@
+id : a -> a
+const : a -> b -> a
+compose : (a -> b) -> (c -> a) -> c -> b
+flip : (a -> b -> c) -> b -> a -> c
+map : (a -> b) -> [a] -> [b]
+foldr : (a -> b -> b) -> b -> [a] -> b
+foldl : (a -> b -> a) -> a -> [b] -> a
+filter : (a -> bool) -> [a] -> [a]
+zip : [a] -> [b] -> [a * b]
+concat : [a] -> [a] -> [a]
+reverse : [a] -> [a]
+sum : [int] -> int
+range : int -> int -> [int]
+church : int -> (a -> a) -> a -> a
+curry : ((a * b) -> c) -> a -> b -> c
+uncurry : (a -> b -> c) -> (a * b) -> c
+sort : [int] -> [int]
+twice : (a -> a) -> a -> a
+lift : (a -> b -> c) -> [a] -> [b] -> [c]
+s : (a -> b -> c) -> (a -> b) -> a -> c
+20226 of 150000 terms have a type, the longest [((a -> ((b -> c -> b) -> b -> [c] -> b) * a) * ([int] -> [int])) * ([int] -> int)] -> [((a -> ((b -> c -> b) -> b -> [c] -> b) * a) * ([int] -> [int])) * ([int] -> int)]
+5867 different errors
+tower: 1534
+omega: infinite type: a and a -> b
+level at the end: 0

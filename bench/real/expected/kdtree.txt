@@ -1,0 +1,6 @@
+20000 places in 2 dimensions, depth 15, 20000 in the tree
+  nearest 0.548, ten nearest 1.084, in the boxes 574350
+  6160 clusters, the largest (1485 773 769 768 725)
+12000 places in 3 dimensions, depth 14, 12000 in the tree
+  nearest 3.527, ten nearest 5.616, in the boxes 29421
+  4748 clusters, the largest (1031 528 522 521 519)
