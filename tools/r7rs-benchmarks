@@ -4,18 +4,22 @@
     tools/r7rs-benchmarks DIRECTORY [name ...]
         --share S       of the iterations that their inputs ask for (0.02; at least one)
         --full          all iterations, for times
-        --system S,S    tower, tower-whole (tower --whole), gambit (gsc -exe, with their prelude: block, safe)
+        --system S,S    tower, tower-whole (tower --whole), gambit (gsc -exe, with their prelude: block, safe),
+                        count (tower with tools/count-blocks: instructions in millions, of the program with the
+                        library and of the runtime in C)
+        --runs N        the least time of so many runs, by turns with the other systems
         --opt -O2       for the C compiler
         --keep DIR      sources and executables, else in build/r7rs-benchmarks and removed afterwards
 
 Each benchmark is one line: is it built, is its result right (they check that themselves), and if not, the first
 message; the CPU time of the build and of the run, the most memory that the run had, and the size of the executable.
+TOWER_MEMORY=n limits the heap to n MB, also that of Gambit.
 Times mean something only with --full and when nothing else runs; the CPU time of a build only without ccache.
 """
 import argparse, os, re, resource, shutil, signal, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FAILED = re.compile(r'.*(?:rror|\*\*\*|arning: unbound).*')
+FAILED = re.compile(r'.*(?:rror|\*\*\*|arning: unbound|overflow).*')
 
 
 def limited(megabytes, seconds):
@@ -62,7 +66,8 @@ def source_for(system, directory, name):
     return read(name) + '\n(define (this-scheme-implementation-name) "tower")\n' + read('common') + read('common-postlude')
 
 
-def one(system, name, o):
+def build(system, name, o):
+    """What it is built from and how it went; `count' makes an executable that counts its instructions."""
     dir = f'{o.keep}/{system}-{name}'
     shutil.rmtree(dir, ignore_errors=True)
     os.makedirs(dir + '/outputs')               # they write there
@@ -77,30 +82,46 @@ def one(system, name, o):
         f.write(input[:iterations.start(1)] + str(count) + input[iterations.end(1):])
     if system == 'gambit':
         command = ['gsc', '-exe', '-o', name, name + '.scm']
+    elif system == 'count':
+        command = [ROOT + '/tools/count-blocks', '-o', name, name + '.scm']
     else:
         command = [ROOT + '/bin/tower'] + ['--whole'] * (system == 'tower-whole') + [name + '.scm', '-o', name]
-    status, text, build, _ = run(command, dir, seconds=600, env={'OPT': o.opt})
-    row = {'system': system, 'name': name, 'iterations': count, 'build': build, 'result': 'right', 'message': ''}
+    status, text, seconds, _ = run(command, dir, seconds=900, env={'OPT': o.opt})
+    row = {'system': system, 'name': name, 'iterations': count, 'build': seconds, 'result': 'right', 'message': '', 'dir': dir}
     if status != 0 or not os.path.exists(f'{dir}/{name}'):
-        row['result'] = 'NOT BUILT'
+        row['result'], row['message'] = 'NOT BUILT', first_message(text)
     else:
-        warnings = [l for l in text.split('\n') if 'warning: ' in l]
         row['size'] = os.path.getsize(f'{dir}/{name}') / 1e6
-        status, text, row['run'], row['memory'] = run(['./' + name], dir, dir + '/input', seconds=o.seconds)
-        if status in (128 + signal.SIGXCPU, 128 + signal.SIGKILL):
-            row['result'] = f'more than {o.seconds} s'
-        elif 'ERROR: returned incorrect result' in text:
-            row['result'] = 'WRONG'
-        elif status != 0 or 'Elapsed time' not in text:
-            row['result'] = f'FAILED ({status})'
-        else:
-            row['message'] = warnings[0] if warnings else ''
-    if row['result'] != 'right':
-        found = FAILED.search(text)
-        row['message'] = (found[0] if found else text.strip().split('\n')[-1]).strip()
-    if not o.kept:
-        shutil.rmtree(dir, ignore_errors=True)
+        row['message'] = next((l for l in text.split('\n') if 'warning: ' in l), '')
     return row
+
+
+def first_message(text):
+    found = FAILED.search(text)
+    return (found[0] if found else text.strip().split('\n')[-1]).strip()
+
+
+def run_once(row, o):
+    """Run what was built; the least CPU time of all calls stays in the row."""
+    if row['result'] != 'right':
+        return
+    env = {'GAMBOPT': f'max-heap={os.environ["TOWER_MEMORY"]}M'} if 'TOWER_MEMORY' in os.environ else {}
+    if row['system'] == 'count':                # threads that look for work execute instructions, too
+        env['TOWER_CORES'] = '1'
+    status, text, seconds, row['memory'] = run(['./' + row['name']], row['dir'], row['dir'] + '/input', seconds=o.seconds, env=env)
+    if status in (128 + signal.SIGXCPU, 128 + signal.SIGKILL):
+        row['result'] = f'more than {o.seconds} s'
+    elif 'ERROR: returned incorrect result' in text:
+        row['result'] = 'WRONG'
+    elif status != 0 or 'Elapsed time' not in text:
+        row['result'] = f'FAILED ({status})'
+    if row['result'] != 'right':
+        row['message'] = first_message(text)
+    counted = re.search(r'^program (\d+), runtime (\d+)$', text, re.M)
+    if counted:                                 # its time means nothing
+        row['program'], row['runtime'] = int(counted[1]) / 1e6, int(counted[2]) / 1e6
+    else:
+        row['run'] = min(seconds, row.get('run', seconds))
 
 
 def main():
@@ -112,20 +133,28 @@ def main():
     p.add_argument('--system', default='tower')
     p.add_argument('--opt', default='-O2')
     p.add_argument('--seconds', type=int, default=120, help='of CPU, for a run')
+    p.add_argument('--runs', type=int, default=1)
     p.add_argument('--keep')
     o = p.parse_args()
     o.directory = os.path.abspath(o.directory)
     o.kept, o.keep = bool(o.keep), os.path.abspath(o.keep or ROOT + '/build/r7rs-benchmarks')
     names = o.names or sorted(f[:-6] for f in os.listdir(o.directory + '/inputs') if f.endswith('.input'))
-    print(f'{"":12}{"":14}{"times":>8}  {"build s":>8}{"run s":>8}{"MB":>7}{"exe MB":>8}  result')
+    print(f'{"":12}{"":12}{"times":>8}{"build s":>9}{"run s":>8}{"MB":>7}{"exe MB":>8}{"M instr.":>10}{"in C":>8}  result')
     counts = {}
     for name in names:
-        for system in o.system.split(','):
-            r = one(system, name, o)
-            counts[r['result'].split(' (')[0]] = counts.get(r['result'].split(' (')[0], 0) + 1
+        rows = [build(system, name, o) for system in o.system.split(',')]
+        for i in range(o.runs):                 # by turns, so that all see the same machine
+            for row in rows:
+                if i == 0 or row['system'] != 'count':
+                    run_once(row, o)
+        for r in rows:
+            kind = r['result'].split(' (')[0]
+            counts[kind] = counts.get(kind, 0) + 1
             show = lambda key, width, digits: f'{r[key]:{width}.{digits}f}' if key in r else ' ' * width
-            print(f'{r["name"]:12}{r["system"]:14}{r["iterations"]:8}  {show("build", 8, 1)}{show("run", 8, 2)}{show("memory", 7, 1)}{show("size", 8, 2)}  '
-                  f'{r["result"]}{": " if r["message"] else ""}{r["message"][:200]}', flush=True)
+            print(f'{name:12}{r["system"]:12}{r["iterations"]:8}{show("build", 9, 1)}{show("run", 8, 2)}{show("memory", 7, 1)}{show("size", 8, 2)}'
+                  f'{show("program", 10, 0)}{show("runtime", 8, 0)}  {r["result"]}{": " if r["message"] else ""}{r["message"][:200]}', flush=True)
+            if not o.kept:
+                shutil.rmtree(r['dir'], ignore_errors=True)
     print(', '.join(f'{n} {k}' for k, n in counts.items()))
     sys.exit(0 if set(counts) <= {'right'} else 1)
 
