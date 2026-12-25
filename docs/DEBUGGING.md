@@ -127,16 +127,18 @@ nor does somebody who was given the procedure as a value before.
         own    all  procedure
       100.0%  100.0%  work (work.scm:1)
         0.0%  100.0%  %main
+        0.0%  100.0%  both (work.scm:3)
         0.0%  100.0%  many (work.scm:5)
 
         own    all  line
       100.0%  100.0%  work.scm:1: (define (work n) (let loop ((i 0) (s 0)) (if (= i n) s (l...
+        0.0%  100.0%  work.scm:5: (define (many n) (when (> n 0) (both) (many (- n 1))))
         0.0%  100.0%  work.scm:6: (many 30000)
         0.0%   74.8%  work.scm:3: (+ (work 30000)
         0.0%   25.1%  work.scm:4: (work 10000)))
 
 *own* is the time spent in a procedure or line itself, *all* includes what it calls. `%main` is what is written at top level. Here `both` has been
-inlined, so it does not appear as a procedure; but its lines do.
+inlined; it and its lines appear all the same. Small procedures of the library do not, if they were inlined.
 
 `tower profile -o stacks prog.scm` writes one line for each stack, `outer (file:line);inner (file:line) count`.
 That is what flamegraph.pl, inferno and speedscope read:

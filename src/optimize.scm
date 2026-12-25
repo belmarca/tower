@@ -251,6 +251,8 @@
 ;; inlined, then the calls in there are seen as coming from this line.
 (define (mark-calls mark x)
   (cond ((or (not (pair? x)) (marked-call? x)) x)
+        ((inlined? x)                    ; the line of the call belongs to whoever is outside, once
+         (list 'begin (if (null? (cdddr (cadr x))) (append (cadr x) (cddr mark)) (cadr x)) (mark-calls mark (caddr x))))
         ((eq? (car x) 'call) (list 'begin mark (map-core (lambda (x) (mark-calls mark x)) x)))
         (else (map-core (lambda (x) (mark-calls mark x)) x))))
 

@@ -212,7 +212,7 @@
 
 (define this-info #f)                    ; the description of this procedure: a word of the image
 (define this-description '())            ; its elements, as static data; one of them may be the whole source
-(define info-by-line '())                ; ((line . C expression for the description with this line) ...)
+(define info-by-line '())                ; ((line . the description with this line, a word of the image) ...)
 (define next-call-line #f)               ; what %line said, or #f
 (define blamed "")                       ; the same in C, or what %blame! put in its place; or an origin
 (define blamed-first "")                 ; what it is at the start of the segment
@@ -231,8 +231,8 @@
         (else (if (not (inlinee-info i)) (begin (set-inlinee-info! i (data '())) (set! inlined-used (cons i inlined-used))))
               (inlinee-info i))))
 (define (origin-data origin line)
-  (define (data) (image-object! (image-info c-image) 2 (let ((inner (inlined-data (spot-inlinee (car origin)) line))) (list inner (origin-data (cdr origin) #f)))))
-  (cond ((null? origin) this-info)
+  (define (data) (image-object! (image-info c-image) 2 (let ((inner (inlined-data (spot-inlinee (car origin)) line))) (list inner (origin-data (cdr origin) (spot-line (car origin)))))))
+  (cond ((null? origin) (if line (info-with line) this-info))
         (line (data))
         (else (if (not (spot-info (car origin))) (set-spot-info! (car origin) (data)))
               (spot-info (car origin)))))
@@ -526,11 +526,11 @@
 (define debug-entries '())               ; rows of code_table: (named info saved)
 (define (info-with line)
   (if (not (assv line info-by-line))
-      (set! info-by-line (cons (cons line (word-c (image-object! (image-info c-image) 2 (append this-description (list (info-constant! line))))))
+      (set! info-by-line (cons (cons line (image-object! (image-info c-image) 2 (append this-description (list (info-constant! line)))))
                                info-by-line)))
   (cdr (assv line info-by-line)))
 (define (add-debug-entry! name vars line origin)
-  (define info (cond ((pair? origin) (word-c (origin-data origin line))) (line (info-with line)) (else (word-c this-info))))
+  (define info (word-c (origin-data origin line)))
   (set! debug-entries (cons (list (new-named name #f) info (word-c (info-constant! (map name-for-people vars)))) debug-entries)))
 
 (define (new-segment suffix) (new-named (unique-name (string-append this-procedure "_" suffix)) #f))

@@ -268,7 +268,10 @@
 ;; one that we are compiling, does not count; so for most operations it is (). It is the tail of the forms
 ;; let, do, if, call and tail (docs/IR.md), and all passes keep it. As the operation can be delivered to where
 ;; it does not come from, but at once, we remember the last one.
-(define-record spot inlinee info)        ; what `inside' made (optimize.scm); static data: see origin-data
+(define-record spot
+  inlinee      ; what `inside' in optimize.scm made
+  line         ; of the call, if it is marked
+  info)        ; static data: see origin-data in backend-c.scm
 (define origin '())
 (define origins '())                     ; those of the current procedure: only one of each
 (define last-operation #f)
@@ -284,11 +287,11 @@
 (define (node5 a b c d e origin) (cons a (cons b (cons c (cons d (cons e origin))))))
 
 ;; As (lower e k), when e was the body of a procedure; k is outside.
-(define (lower-inside inlinee e k)
+(define (lower-inside inlinee line e k)
   (define outer origin)
   (define here
-    (or (find (lambda (o) (and (eq? (spot-inlinee (car o)) inlinee) (eq? (cdr o) outer))) origins)
-        (let ((new (cons (make-spot inlinee #f) outer))) (set! origins (cons new origins)) new)))
+    (or (find (lambda (o) (and (eq? (spot-inlinee (car o)) inlinee) (eq? (cdr o) outer) (equal? (spot-line (car o)) line))) origins)
+        (let ((new (cons (make-spot inlinee line #f) outer))) (set! origins (cons new origins)) new)))
   (define (outside f)
     (lambda l
       (set! origin outer)
@@ -348,7 +351,7 @@
         ((set-local!) (lower-atom (caddr x) (lambda (a) (effect (list 'cell-set! (variable-value (cadr x)) a) k))))
         ((set-global!) (lower-atom (caddr x) (lambda (a) (effect (list 'set-global! (cadr x) a) k))))
         ((begin)
-         (if (inlined? x) (lower-inside (cadr (caddr (cadr x))) (caddr x) k)
+         (if (inlined? x) (lower-inside (cadr (caddr (cadr x))) (if (pair? (cdddr (cadr x))) (cadr (cadddr (cadr x))) #f) (caddr x) k)
          (let loop ((l (if (marked-call? x) (begin (set! call-mark (cadr x)) (cddr x)) (cdr x))))
            (if (null? (cdr l)) (lower (car l) k)
                (lower (car l) (list 'bind (lambda (s)
