@@ -15,10 +15,6 @@
 ;; Of a port as in ports.scm. Is p one, textual or not as wanted, and quick, with a core of this type? Then the core,
 ;; else #f, whatever p is. The types are records, too: %type:port and %type:input-port or %type:output-port.
 (define-layout (port-object value 2) (header word) (type value) (core value) (textual? value) (open? value) (quick value))
-(define-primitive (%record-of-type? (x value) (type value)) value
-  (if (= (bitwise-and (value->word x) 7) 2)
-      (if (= (bitwise-and (port-object-header x) #x1F00) #x300) (eq? (port-object-type x) type) #f)
-      #f))
 (define-primitive (%quick-core (p value) (textual? value) (port-type value) (core-type value)) value
   (if (eq? (%record-of-type? p port-type) #t)
       (let ((core (port-object-quick p)))
@@ -26,14 +22,11 @@
       #f))
 
 ;; The value of a key in a dynamic state (lib/dynamic.scm), a list of pairs; or the default.
-(define-layout (pair-object value 1) (head value) (tail value))
 (define-primitive (%value-in-state (key value) (state value) (default value)) value
   (let loop ((l state))
     (if (= (bitwise-and (value->word l) 7) 1)
         (if (eq? (pair-object-head (pair-object-head l)) key) (pair-object-tail (pair-object-head l)) (loop (pair-object-tail l)))
         default)))
-
-(define-primitive (code->char (n word)) value (word->value (+ (shift-left n 8) (value->word #\nul))))
 
 ;;; ---------------------------------------------------------------- Input
 

@@ -17,10 +17,17 @@
 ;; each time that symbol->string is called would be a waste. So the result is a constant text, with the same characters:
 ;; a record of type text with one more field. Who reads need not know; who changes a text asks %check-variable first.
 (define (%constant-text chars) (%record %type:text chars #t))
-(define-layout (text-object value 2) (header word))
+(define-layout (text-object value 2) (header word) (type value) (chars value))
 (define-primitive (%constant? (t value)) value (= (unsigned-shift-right (text-object-header t) 16) 3))
 (define (%check-variable t who)         ; t is a text
   (if (%constant? t) (r7:error (string-append (symbol->string who) ": this string is constant:") t)))
+
+(define-layout (pair-object value 1) (head value) (tail value))
+(define-primitive (code->char (n word)) value (word->value (+ (shift-left n 8) (value->word #\nul))))
+(define-primitive (%record-of-type? (x value) (type value)) value
+  (if (= (bitwise-and (value->word x) 7) 2)
+      (if (= (bitwise-and (text-object-header x) #x1F00) #x300) (eq? (text-object-type x) type) #f)
+      #f))
 
 ;;; ---------------------------------------------------------------- Sequences of characters
 
@@ -96,24 +103,40 @@
     (make-text (if (< code 256) (make-string n code) (make-vector n (car fill))))))
 
 (define (r7:string . chars) (%list->text chars))
-(define (r7:list->string chars)
-  (if (list? chars) (%list->text chars) (%trap 'list->string chars #f)))
+(define (r7:list->string chars) (%list->text chars))
 
-(define (%list->text l)                 ; l is a proper list
-  (let measure ((r l) (n 0) (most 0))
-    (cond ((pair? r) (let ((code (char->integer (car r)))) (measure (cdr r) (+ n 1) (if (> code most) code most))))
-          ((>= most 256) (make-text (list->vector l)))
-          (else
-           (let ((s (make-string n 0)))
-             (let fill ((r l) (i 0))
-               (if (and (pair? r) (< i n))
-                   (begin (byte-set! s i (bitwise-and (char->integer (car r)) 255)) (fill (cdr r) (+ i 1)))
-                   (make-text s))))))))
+(define (%list->text l)
+  (let ((n (%latin-list-length l)))
+    (cond (n (let ((s (make-string n 0))) (%fill-from-list! s l) (make-text s)))
+          ((list? l) (for-each char->integer l) (make-text (list->vector l))) ; an error if there is something else in it
+          (else (%trap 'list->string l #f)))))
 
-(define (%text->list t start end)
+;; The length of a list of characters below 256; #f if it is anything else. If it is circular, we meet the pair again
+;; that we have kept: the last one whose number was a power of two.
+(define-primitive (%latin-list-length (l value)) value
+  (let loop ((l l) (n 0) (all 0) (kept 0))
+    (cond ((= (bitwise-and (value->word l) 7) 1)
+           (if (= (value->word l) kept)
+               #f
+               (loop (pair-object-tail l) (+ n 1) (bitwise-or all (bitwise-xor (value->word (pair-object-head l)) (value->word #\nul)))
+                     (if (= (bitwise-and n (- n 1)) 0) (value->word l) kept))))
+          ((and (eq? l '()) (= (bitwise-and all (bitwise-xor #xFF00 -1)) 0)) (word->fixnum n))
+          (else #f))))
+;; Another thread may change the list meanwhile, so do not trust its length.
+(define-primitive (%fill-from-list! (s value) (l value)) void
+  (let* ((start (string-object-bytes s)) (end (+ start (string-object-length s))))
+    (let loop ((l l) (p start))
+      (when (and (< p end) (= (bitwise-and (value->word l) 7) 1))
+        (store-byte! p (shift-right (value->word (pair-object-head l)) 8))
+        (loop (pair-object-tail l) (+ p 1))))))
+
+;; UNCHECKED: byte i of the string s as a character.
+(define-primitive (%latin-ref (s value) (i value)) value (code->char (load-byte (+ (string-object-bytes s) (fixnum->word i)))))
+
+(define (%text->list t start end)       ; the range has been checked, and what we get here never gets shorter
   (let ((chars (text-chars t)))
     (if (string? chars)
-        (let loop ((i (- end 1)) (l '())) (if (< i start) l (loop (- i 1) (cons (integer->char (byte-ref chars i)) l))))
+        (let loop ((i end) (l '())) (if (eq? i start) l (let ((i (- i 1))) (loop i (cons (%latin-ref chars i) l)))))
         (let loop ((i (- end 1)) (l '())) (if (< i start) l (loop (- i 1) (cons (vector-ref chars i) l)))))))
 
 (define r7:string->list
@@ -145,6 +168,7 @@
        (if (and (string? x) (string? y))
            (make-text (%string-append x y))
            (%append-texts (list a b)))))
+    ((a b c) (if (< (+ (%text-length a) (%text-length b) (%text-length c)) 1000) (r7:string-append a (r7:string-append b c)) (%append-texts (list a b c))))
     (l (%append-texts l))))
 (define (%append-texts l)
   (let ((r (make-text (make-string (let length ((l l) (n 0)) (if (pair? l) (length (cdr l) (+ n (%text-length (car l)))) n)) 0))))
@@ -174,9 +198,21 @@
 
 ;;; ---------------------------------------------------------------- Comparison
 
+;; Do two texts have the same characters? 0 if one of them is no text or its characters are a vector. The padding of
+;; strings is always zero, so they are equal if their headers, which have the length, and all words are.
+(define-primitive (%same-texts (a value) (b value) (type value)) value
+  (if (if (%record-of-type? a type) (%record-of-type? b type) #f)
+      (let* ((x (text-object-chars a)) (y (text-object-chars b)) (h (string-object-header x)) (g (string-object-header y)))
+        (cond ((eq? x y) #t)
+              ((not (and (= (bitwise-and h #x1F00) #x1000) (= (bitwise-and g #x1F00) #x1000))) (word->fixnum 0))
+              ((= h g)
+               (let* ((p (string-object-bytes x)) (q (string-object-bytes y)) (end (+ p (unsigned-shift-right h 16))))
+                 (let loop ((p p) (q q))
+                   (cond ((>= p end) #t) ((= (load p) (load q)) (loop (+ p 8) (+ q 8))) (else #f)))))
+              (else #f)))
+      (word->fixnum 0)))
 (define (%text=? a b)
-  (let ((x (text-chars a)) (y (text-chars b)))
-    (cond ((%same-contents? x y) #t) ((and (string? x) (string? y)) #f) (else (eq? 0 (%text-order a b))))))
+  (let ((same (%same-texts a b %type:text))) (if (eq? same 0) (eq? 0 (%text-order a b)) same)))
 
 ;; -1, 0 or 1: by code points, a proper prefix first.
 (define-primitive (%bytes-order (a value) (b value)) value

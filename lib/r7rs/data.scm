@@ -92,6 +92,8 @@
 ;; compare while counting steps. If that takes too long, there may be a cycle:
 ;; start again and remember the pairs of objects that we have assumed equal.
 (define (r7:equal? a b)
+  (let ((same (%same-texts a b %type:text))) (if (eq? same 0) (%equal? a b) same)))
+(define (%equal? a b)
   (if (or (pair? a) (vector? a))
       (let ((left (%equal-steps a b 1000000)))
         (cond ((> left 0) #t)
@@ -102,9 +104,12 @@
 (define (%equal-leaves? a b)
   (cond ((eq? a b) #t)
         ((%only-eq? a) #f)
-        ((text? a) (and (text? b) (%text=? a b)))
-        ((%same-contents? a b) #t)
-        (else (r7:eqv? a b))))
+        (else
+         (let ((same (%same-texts a b %type:text)))
+           (cond ((not (eq? same 0)) same)
+                 ((text? a) (and (text? b) (eq? 0 (%text-order a b))))
+                 ((%same-contents? a b) #t)
+                 (else (r7:eqv? a b)))))))
 
 ;; -1 if a and b differ. Otherwise the number of steps left of the n we had: if it is 0, we do not know.
 ;; A step is a pair or a vector; the stack only grows with the depth of the cars.
