@@ -39,7 +39,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('range-sum', 'n + 1 is less than x if n is', 'src/facts.scm',
      "((= most 1) (make-range low high '() (below x)))", "((= most 1) (make-range low high (below x) '()))", 'ranges'),
     ('range-widening', 'a loop never goes further than in its first two turns', 'src/facts.scm',
-     '((and h (<= h greatest-length)) greatest-length)', '(h (caddr old))', 'ranges'),
+     '((and h (<= h greatest-length)) (next h))', '(h (caddr old))', 'ranges'),
     ('range-turns', 'what is known about variables of this turn of a loop is believed in the next one', 'src/facts.scm',
      '(define (before? x) (<', '(define (before? x) (<= 0', 'ranges'),
     ('range-overflow', 'a sum with something that is not negative fits', 'src/facts.scm',
