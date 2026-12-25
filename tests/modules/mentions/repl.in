@@ -26,3 +26,7 @@
 (define (f) (when 1))
 ,compile
 (vector (f) (when 2))
+(use "running.scm" matched named mapped own-map)
+(define (reverse l) 'my-reverse)
+(define (equal? a b) 'my-equal)
+(vector (matched (1 2)) (named "zwei") (mapped 7 8) (own-map (9 10) 11))

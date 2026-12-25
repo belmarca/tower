@@ -1,3 +1,8 @@
+;; A macro of the library that a module has used before, when this file has a variable `or', which the macro
+;; uses while it runs.
+(use "or.scm")
+(print (used) (let-values (((a b) (values 3 4))) b) or)
+
 ;; What expansions mention, defined by the program before or after them.
 (define-macro (both x) `(vector (,(own-name and) ,x) (and ,x) ',(own-name and)))
 (define (before-and) (both 1))
@@ -12,6 +17,13 @@
 (print (keywords) (earlier) (later))
 
 (measured room)
+;; What macros of a module call while they run is the library's or the module's.
+(use "running.scm")
+(print (here))
+(print (vector (matched (1 2)) (checked 3) (second (4 5)) (named "zwei") (locked 6) (mapped 7 8) (own-map (9 10) 11)))
+(define (map f l) 'main-map)
+(define (reverse l) 'main-reverse)
+(define (first-of x) 'main-first-of)
 (define (check)
   (vector (twice (assist 1)) (help 2) (room-area (make-room 3)) (assist 4) (error 5)
           (let*-values (((a . b) (values 1 2 3))) b) (match '(1 (2)) ((a (b)) b)) (case "x" (("x") 'found) (else 'not-found))

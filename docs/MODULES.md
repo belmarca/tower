@@ -54,7 +54,8 @@ another file compares it, then compare it in the macro: `(if (eq? what 'circle) 
 of their own to `draw`, and just its name, it is taken for the module's; with `(,(own-name circle) ,@l)` in the macro, the word `circle` is only a keyword, and else what the user wrote.
 
 While it runs, a macro can call the procedures of its own module and of the library, but not those of other modules, which are not there
-yet; `include` those.
+yet; `include` those. What the file that uses the macro defines makes no difference: if that has a `map` of its own, the macro
+still calls the library's.
 
 A definition of the user wins over an imported macro of that name, from there on (see [LANGUAGE.md](LANGUAGE.md)).
 

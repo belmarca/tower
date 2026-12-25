@@ -4,7 +4,7 @@
 (measured room)
 (define (all-after)
   (vector (twice (area 1)) (help (assist 2)) (shape circle 3) (round-shape 4) (draw circle 1) (draw (square 2) (square 3) (circle 4)) (draw (circle 5)) (color red) (color circle)
-          (paint circle 6) (paint 7 circle) (draw 8)
+          (paint circle 6) ((vector-ref (vector-ref (paint 7 circle) 2) 1) 9) (draw 8)
           (room-area (make-room 5))
           (area 6) (assist 7) (error 8)
           (let*-values (((a . b) (values 1 2 3))) b) (match '(1 (2)) ((a (b)) b)) (case "x" (("x") 'found) (else 'not-found))

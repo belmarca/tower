@@ -213,11 +213,22 @@
                   (lambda form
                     (when (not procedure)
                       (set! names-in (names-in-expansions unit m))
-                      (set! procedure (eval-core (link-helpers (cadr m)))))
+                      (set! procedure (linked-macro unit (cadr m))))
                     (let ((names (names-in form)))
                       (if (null? names) (apply procedure form) (expand-with names (keywords-too m) procedure form)))))))
             (unit-macros unit))
+  (helpers-known! unit))
+(define (helpers-known! unit)
   (for-each (lambda (h) (table-set! macro-helpers (car h) (lambda () (cdr h)))) (unit-helpers unit)))
+
+;; While it runs, it knows the library and its module's helpers, whatever the file that uses it has defined. But that
+;; file has its own copy of the helpers' variables: so expansions do not depend on what else is compiled.
+(define (linked-macro unit core)
+  (let ((prefix helper-prefix))
+    (as-library (lambda ()
+                  (set! helper-prefix prefix)
+                  (helpers-known! unit)
+                  (eval-core (link-helpers core))))))
 
 ;; These units and all those they use, each once, in the order in which they run.
 (define (all-units units)
@@ -374,7 +385,7 @@
       (when (pair? x)
         (if (memq (car x) '(global set-global!))
             (let ((helper (table-ref macro-helpers (cadr x) #f)))
-              (if (and (not helper) (table-ref imports (cadr x) #f)) (imported-helper (cadr x) where))
+              (if (and (not helper) (table-ref imports (cadr x) #f) (not (table-ref library-variables (cadr x) #f))) (imported-helper (cadr x) where))
               (when (and helper (not (procedure? helper)) (not (assq (cadr x) found)))
                 (let ((core (expand helper '())))
                   (set! found (cons (cons (cadr x) core) found))

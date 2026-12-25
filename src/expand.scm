@@ -102,7 +102,7 @@
 (define (find-macro name)
   (let ((m (table-ref macro-table name #f)))
     (if (pair? m)
-        (let ((p (if (and (of-library? name) (not (assq name taken)) (not (eq? macro-table (car library-names))))
+        (let ((p (if (and (of-library? name) (not (assq name taken)) (not (only-library?)))
                      (as-library (lambda () (find-macro name)))       ; whatever the program has defined
                      (in-its-file name (lambda () (eval-at-compile-time (cons 'lambda m) name))))))
           (table-set! macro-table name p)
@@ -130,11 +130,11 @@
   (cond ((not (pair? x)) x)
         ((eq? (car x) 'quote) x)
         ((and (eq? (car x) 'global) (table-ref library-variables (cadr x) #f)) => (lambda (name) (list 'global name)))
-        ;; In the REPL, definitions replace what the library's macros call.
-        ((and (eq? (car x) 'global) interactive? (in-library? source-file) (not (string-prefix? "%" (symbol->string (cadr x)))))
-         (list 'global (library-variable (cadr x))))
         ((and (eq? (car x) 'global) (table-ref macro-helpers (cadr x) #f))
          (list 'global (macro-helper (cadr x))))
+        ;; In the REPL, definitions replace what the macros of the library and of modules call.
+        ((and (eq? (car x) 'global) interactive? (or (in-library? source-file) (only-library?)) (not (string-prefix? "%" (symbol->string (cadr x)))))
+         (list 'global (library-variable (cadr x))))
         ((and (eq? (car x) 'global) (table-ref imports (cadr x) #f))
          (imported-helper (cadr x) source-file))
         ((and (eq? (car x) 'set-global!) (table-ref macro-helpers (cadr x) #f))
@@ -231,6 +231,7 @@
 (define library-variables (make-table))  ; library:car -> car
 (define library-names #f)                ; (macro-table . user-globals) without the program's; or #f
 (define (as-library thunk) (thunk))      ; see modules.scm
+(define (only-library?) (and library-names (eq? macro-table (car library-names))))       ; in as-library
 (define (of-library? name) (and library-names (table-ref (car library-names) name #f) #t))
 (define (library-macro? name)
   (if (assq name taken) #f (or (of-library? name) (any (lambda (t) (eq? (cdr t) name)) taken))))
