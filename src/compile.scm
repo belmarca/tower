@@ -34,7 +34,7 @@
 (define (expand-file path library?)
   (let* ((text (read-file path)) (language (if library? #f (language-of text)))
          (items (if language (expand-language path text language) (expand-text path text library?))))
-    (if (not (or library? (library-part? path))) (note-source! path text))
+    (if (not (or library? (library-part? path))) (note-source! path text (not language)))
     items))
 
 ;; (include-library "regexp"): a part of the library that becomes a part of the file that asks for it,
@@ -45,11 +45,16 @@
   (check-syntax (and (list? form) (= (length form) 2)) form)
   (let ((name (cadr form)))
     (if (not (member name '("regexp"))) (syntax-error "there is no such part of the library" form))
-    (if (assoc name library-parts) '()
+    (if (member name library-parts) '()
         (let ((items (expand-file (string-append library-directory name ".scm") #f)))
-          (set! library-parts (cons (cons name (defined-names items)) library-parts))
+          (set! library-parts (cons name library-parts))
+          (set! optional-names (append (map global-of (defined-names items)) optional-names))
           items))))
 (table-set! top-forms 'include-library include-library!)
+;; What it defines is not compiled if nobody mentions it. All that the programmer has defined is: a procedure that only
+;; people call, when they look for an error, must be there. So is all of it in the debugger and the REPL.
+(define optional-names '())
+(define (optional-in program) (if (or open-calls? interactive? (exports-library? program)) '() optional-names))
 
 ;; A first line "#lang name" says that the rest is a program in another language, which
 ;; name.scm defines: with define-language, or as any macro that takes a text. As a whole:
@@ -212,13 +217,15 @@
     (if (and (pair? x) (eq? (car x) 'set-global!)) (table-set! values (resolve (cadr x)) #f))
     (for-each-core assignments! x))
   (define (warn-at use . l)
+    (set! warnings? #t)
     (write-string (string-append (place (vector-ref use 2) (vector-ref use 3) (vector-ref use 4)) ": warning: "
                                  (string-append* l) "\n") stderr))
   (define (check-definition i)           ; is it the second one of this name?
     (let ((where (match (caddr i) (('lambda _ _ _ _ (position . _)) position) (_ #f))) (before (table-ref values (cadr i) #f)))
-      (if before
-          (write-string (string-append (if where (string-append where ": ") "") "warning: " (symbol->string (cadr i)) " is defined twice"
-                                       (if (string? before) (string-append ", before at " before) "") "\n") stderr))
+      (when before
+        (set! warnings? #t)
+        (write-string (string-append (if where (string-append where ": ") "") "warning: " (symbol->string (cadr i)) " is defined twice"
+                                     (if (string? before) (string-append ", before at " before) "") "\n") stderr))
       (table-set! values (cadr i) (or where #t))))
   (define (check use)
     (let* ((written (vector-ref use 0)) (nargs (vector-ref use 1)) (name (resolve written)) (text (symbol->string written)))
@@ -271,12 +278,31 @@
 
 ;; The library alone, for executables made of modules that are linked to it.
 (define (compile-library exact?) (compile-library-items (expand-library exact?)))
-(define (compile-library-items library) (compile-items library '() (defined-names library)))
+(define (compile-library-items library)
+  (note-library-symbols! library)
+  (compile-items library '() (defined-names library)))
+
+;; The main program of an executable refers to its own symbols, so its global variables, by address; but
+;; if the library mentions a symbol, the one of the library is taken (see link_module in runtime/c/module.c).
+;; Which are they? Those written in its source, names of primitives, and some that the compiler makes, as
+;; a123 in patterns; generate-c makes sure of that when it compiles the library. A table if we need to
+;; know, else #f.
+(define library-symbols #f)
+(define (note-library-symbols! items)
+  (set! library-symbols (make-table))
+  (let note ((x items))
+    (cond ((pair? x) (note (car x)) (note (cdr x)))
+          ((symbol? x) (table-set! library-symbols x #t))
+          ((vector? x) (note (vector->list x))))))
+(define (of-the-library? symbol)
+  (let ((name (symbol-name symbol)))
+    (or (table-has? library-symbols symbol) (built-in? symbol) (memq symbol '(%main self))
+        (and (string-prefix? "a" name) (string->number (substring name 1 (string-length name)))))))
 
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
   (reset-globals! library)
-  (let* ((items (optimize library program (cons '%trap exported) (if (exports-library? program) #f exported)))
+  (let* ((items (optimize library program (cons '%trap exported) (optional-in program)))
          (procs (map improve (lower-program items))))
     (cons 'program
           (cons (if (null? exported)
@@ -291,16 +317,13 @@
 ;; modules, described by the items in `library' too. These procedures can still be
 ;; inlined in ours; after that they are global variables like any other.
 (define (compile-module library program)
-  (lower-module library (optimize-module library program #f)))
-;; The same for a program, whose definitions nobody else can use.
-(define (compile-main library program)
-  (lower-module library (optimize-module library program (if (exports-library? program) #f '()))))
+  (lower-module library (optimize-module library program (optional-in program))))
 
-(define (optimize-module library program keep)
+(define (optimize-module library program optional)
   (reset-globals! library)
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))
-  (cdr (optimize-parts (linkable library) program '() keep)))
+  (cdr (optimize-parts (linkable library) program '() optional)))
 
 (define (check-calls x source)           ; of procedures that are not ours; `lower-call' looks at the others
   (match x

@@ -295,6 +295,71 @@
         value
         s)))
 
+;; Arithmetic on numbers of any kind (src/exact.scm), that is, a call: if one operand is a flonum, so is the
+;; result. (Without this, one such call in a loop would spoil all its types.) If both are known to be
+;; flonums, or one is a small constant, there is no need for the call.
+(define (arithmetic-call f)              ; the operation, or #f
+  (let* ((name (called-name f)) (entry (any (lambda (e) (and (eq? (cadr e) name) e)) exact-operations)))
+    (and entry (list-ref entry 4))))
+(define (called-name f)                  ; with tower -s, the library's procedures are not known, but globals
+  (cond ((and (pair? f) (eq? (car f) 'known)) (cadr f))
+        ((and (record? f) (pair? (var-value f)) (memq (car (var-value f)) '(global %global))) (cadr (var-value f)))
+        (else #f)))
+(define (flonum-call? f args)
+  (and (memq (arithmetic-call f) '(+ - * /)) (any (lambda (a) (eq? (type-of a) 'flo)) args)))
+(define (on-flonums-only? args)
+  (and (any (lambda (a) (eq? (type-of a) 'flo)) args)
+       (every (lambda (a) (or (eq? (type-of a) 'flo) (and (pair? a) (eq? (type-of a) 'fix) (<= -9007199254740992 (cadr a) 9007199254740992)))) args)))
+
+;; Exact arithmetic gives a flonum on one path and another number on the others, where they join. Then what
+;; follows gets a version of its own for flonums: there, all that is computed from this one is a flonum, too, and
+;; stays in a register. In each procedure, not more than so many operations are copied.
+(define split-limit 400)
+(define split-budget 0)
+(define (worth-splitting? params after body)
+  (define (index? t)                     ; is a parameter used as one? Then it is no flonum.
+    (let* ((s (case (car t) ((let) (caddr t)) ((do if) (cadr t)) (else #f))) (e (and (pair? s) (table-ref checked-operations (car s) #f))))
+      (and e (not (every-pair? (lambda (a wanted) (not (and (eq? wanted 'fix) (memq a params)))) (cdr s) (car e))))))
+  (and (> split-budget 0) (pair? params) (<= (tail-size after) split-budget)
+       (some-part? (lambda (t) (and (eq? (car t) 'call) (arithmetic-call (caddr t)))) body)
+       (not (some-part? index? after))))
+
+;; Programs with integers only should not pay for this, and those without exact numbers not even for finding out. (That arithmetic tests for flonums tells nothing: it always does.)
+(define (mentions-flonums? t)
+  (cond ((not (pair? t)) #f)
+        ((eq? (car t) 'quote) (flonum? (cadr t)))
+        ((memq (car t) '(flsqrt flfloor fixnum->flonum flonum->fixnum)) #t)
+        (else (or (mentions-flonums? (car t)) (mentions-flonums? (cdr t))))))
+;; How many operations? Too many if there is a loop: it finds out its types itself.
+(define (tail-size t)
+  (case (car t)
+    ((let) (+ 1 (tail-size (cadddr t))))
+    ((do) (+ 1 (tail-size (caddr t))))
+    ((call) (+ 1 (tail-size (list-ref t 4))))
+    ((loop) (+ split-limit 1))
+    ((if) (+ 1 (tail-size (caddr t)) (tail-size (cadddr t))))
+    ((join) (+ (tail-size (cadddr t)) (tail-size (list-ref t 4))))
+    (else 1)))
+
+;; With new variables and labels for those bound in t.
+(define (copy-tail t)
+  (define new (make-table))
+  (define (v x) (if x (let ((n (copy-var x))) (table-set! new (var-id x) n) n) x))
+  (define (l x) (let ((n (copy-label x))) (table-set! new (label-id x) n) n))
+  (define (a x) (if (record? x) (table-ref new (if (label? x) (label-id x) (var-id x)) x) x))
+  (define (s x) (map-atoms a x))
+  (let copy ((t t))
+    (case (car t)
+      ((let) (let* ((e (s (caddr t))) (x (v (cadr t)))) (list 'let x e (copy (cadddr t)))))
+      ((do) (list 'do (s (cadr t)) (copy (caddr t))))
+      ((call) (let* ((f (s (caddr t))) (args (map a (cadddr t))) (x (v (cadr t)))) (list 'call x f args (copy (list-ref t 4)))))
+      ((if) (let* ((c (s (cadr t))) (x (copy (caddr t)))) (list 'if c x (copy (cadddr t)))))
+      ((join) (let* ((body (begin (l (cadr t)) (copy (list-ref t 4)))) (params (map v (caddr t))))
+                (list 'join (a (cadr t)) params (copy (cadddr t)) body)))
+      ((loop) (let* ((inits (map a (cadddr t))) (j (l (cadr t))) (params (map v (caddr t)))) (list 'loop j params inits (copy (list-ref t 4)))))
+      ((tail) (list 'tail (s (cadr t)) (map a (caddr t))))
+      (else (cons (car t) (map a (cdr t)))))))
+
 (define (specialize-types t)
   (case (car t)
     ((let) (let ((s (specialize-op (caddr t))))
@@ -302,8 +367,18 @@
              (if (cadr t) (set-var-value! (cadr t) s))
              (list 'let (cadr t) s (specialize-types (cadddr t)))))
     ((do) (let ((s (specialize-op (cadr t)))) (list 'do s (specialize-types (caddr t)))))
-    ((call) (define-type! (cadr t) 'any)
-            (list 'call (cadr t) (caddr t) (cadddr t) (specialize-types (list-ref t 4))))
+    ((call)
+     (match t
+       ((_ v f args rest)
+        (let ((op (arithmetic-call f)))
+          (cond ((and op (on-flonums-only? args)) (specialize-types (list 'let v (cons op args) rest)))
+                (else (define-type! v (if (flonum-call? f args) 'flo 'any))
+                      (list 'call v f args (specialize-types rest))))))))
+    ;; Never a tail call: if it is an error, the backtrace tells where, and the operands (see also live.scm).
+    ((tail)
+     (if (arithmetic-call (cadr t))
+         (let ((v (new-var 'result))) (specialize-types (list 'call v (cadr t) (caddr t) (list 'return v))))
+         t))
     ((if)
      (let ((s (specialize-op (tested (cadr t)))))
        (cond ((and (pair? s) (eq? (car s) 'quote)) (specialize-types (if (cadr s) (caddr t) (cadddr t))))
@@ -321,26 +396,43 @@
                     (list 'if s a b))))))))
     ((goto)                              ; (label-info l) is (types), or (types facts mark) for a join
      (let* ((info (label-info (cadr t))) (types (map type-join (car info) (map type-of (cddr t)))))
-       (set-label-info! (cadr t)
-         (if (null? (cdr info)) (list types)
-             (let ((facts (facts-since (caddr info))))
-               (list types (if (cadr info) (common-facts (cadr info) facts) facts) (caddr info)))))
-       t))
+       (cond ((and (pair? (cdr info)) (cadddr info) (any (lambda (a) (eq? (type-of a) 'flo)) (cddr t)))
+              (specialize-types (cons 'goto (cons (cadddr info) (cddr t)))))       ; to the version for flonums
+             (else
+              (set-label-info! (cadr t)
+                (if (null? (cdr info)) (list types)
+                    (let ((facts (facts-since (caddr info))))
+                      (list types (if (cadr info) (common-facts (cadr info) facts) facts) (caddr info) (cadddr info)))))
+              t))))
     ((join)
      (match t
        ((_ j params after body)
-        (set-label-info! j (list (map (lambda (p) #f) params) #f trail))
-        (let* ((mark trail) (body (specialize-types body)))
-          (undo-to! mark)
-          (for-each (lambda (p type) (define-type! p (or type 'any))) params (car (label-info j)))
-          (for-each (lambda (f) (learn! (car f) (cdr f))) (or (cadr (label-info j)) '()))
-          (list 'join j params (specialize-types after) body)))))
+        (let ((f (and (worth-splitting? params after body) (copy-label j))) (mark trail))
+          (define (reached? j) (cadr (label-info j)))
+          (define (after-join j params after)
+            (undo-to! mark)
+            (for-each (lambda (p type) (define-type! p (or type 'any))) params (car (label-info j)))
+            (for-each (lambda (f) (learn! (car f) (cdr f))) (or (cadr (label-info j)) '()))
+            (specialize-types after))
+          (if f (set-label-info! f (list (map (lambda (p) #f) params) #f trail #f)))
+          (set-label-info! j (list (map (lambda (p) #f) params) #f trail f))
+          (let ((body (specialize-types body)))
+            (cond ((not (and f (reached? f))) (list 'join j params (after-join j params after) body))
+                  ((not (reached? j)) (list 'join f params (after-join f params after) body))
+                  (else
+                   (set! split-budget (- split-budget (tail-size after)))
+                   (let* ((copy (copy-tail (list 'loop f params '() after)))
+                          (on-flonums (after-join f (caddr copy) (list-ref copy 4))))
+                     (list 'join f (caddr copy) on-flonums
+                           (list 'join j params (after-join j params after) body))))))))))
     ((loop)
      (match t
        ((_ l params inits body)
         ;; Assume the types of the initial values; widen until the jumps back agree. An inner
         ;; loop starts with what it found the last time: else n nested loops take 2^n attempts.
-        (let try ((types (if (label-info l) (map type-join (car (label-info l)) (map type-of inits)) (map type-of inits))))
+        (let try ((types (if (label-info l) (map type-join (car (label-info l)) (map type-of inits)) (map type-of inits)))
+                  (budget split-budget))
+          (set! split-budget budget)
           (for-each define-type! params types)
           (set-label-info! l (list types))
           (let* ((mark trail) (new (specialize-types body)))
@@ -348,7 +440,7 @@
             (let ((found (car (label-info l))))
               (if (every-pair? eq? found types)
                   (list 'loop l params inits new)
-                  (try found))))))))
+                  (try found budget))))))))
     (else t)))
 
 ;; Is this atom held as a double? Arithmetic with one of them is done on doubles.
@@ -417,6 +509,7 @@
      (for-each forget! params)
      (let ((body (clean body)))
        (set! trail '())
+       (set! split-budget (if (and exact-names (mentions-flonums? body)) split-limit 0))
        (for-each (lambda (p) (define-type! p 'any)) params)
        (let ((body (specialize-types body)))
          (undo-to! '())                   ; that a global is bound holds on these paths only
@@ -430,7 +523,7 @@
     (case (car t)
       ((let) (walk (cadddr t) (add (cadr t) acc)))
       ((do) (walk (caddr t) acc))
-      ((call) (walk (list-ref t 4) acc))
+      ((call) (walk (list-ref t 4) (add (cadr t) acc)))
       ((if) (walk (cadddr t) (walk (caddr t) acc)))
       ((join) (walk (list-ref t 4) (walk (cadddr t) (fold-left (lambda (acc v) (add v acc)) acc (caddr t)))))
       ((loop) (walk (list-ref t 4) (fold-left (lambda (acc v) (add v acc)) acc (caddr t))))

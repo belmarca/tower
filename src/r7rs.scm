@@ -175,15 +175,13 @@
 ;; call to a procedure of lib/r7rs/numbers.scm. For a single operation:
 ;;
 ;;   (if (and (fixnum? a) (fixnum? b) no-overflow) (wrap+ a b)
-;;       (if (and (flonum? a) (flonum? b)) (+ a b) (%r7+ a b)))
+;;       (if (and (flonum? a) (flonum? b)) (+ a b) (%exact+ a b)))
 ;;
 ;; Nested operations, such as (+ (* a b) c), first test if a, b and c are all flonums,
 ;; to do everything with doubles in registers; otherwise it is one operation after
 ;; the other.
 ;;
-;; If one argument is a flonum, so is the result, also that of %r7+. We tell the
-;; optimizer by multiplying it by 1., which changes nothing: then in a loop with
-;; (+ sum x), where sum starts as 0., it can keep sum in a register, whatever x is.
+;; If one argument is a flonum, so is the result, also that of %exact+: see flonum-call? in improve.scm.
 
 (define-record operation
   global                                 ; the procedure for all other cases
@@ -207,14 +205,14 @@
     (define (comparison name op)
       (list name (make-operation (cdr (assq name r7rs-binary-versions)) (binary op) (binary op) always)))
     (list
-     (list 'r7:+ (make-operation '%r7+ (binary '+) (binary 'wrap+)
+     (list 'r7:+ (make-operation '%exact+ (binary '+) (binary 'wrap+)
                                (lambda (a b result) (signs-agree result a (prim 'bitwise-xor result b)))))
-     (list 'r7:- (make-operation '%r7- (binary '-) (binary 'wrap-)
+     (list 'r7:- (make-operation '%exact- (binary '-) (binary 'wrap-)
                                (lambda (a b result) (signs-agree result a (prim 'bitwise-xor a b))))
            (make-operation 'r7:- (lambda (a) (prim '* ''-1. a)) (lambda (a) (prim 'wrap- ''0 a)) ; (- 0.) is -0.
                            (lambda (a result) (list 'if (prim 'eq? a result) (prim 'eq? a ''0) ''#t))))
-     (list 'r7:* (make-operation '%r7* (binary '*) (binary 'wrap*) both-small))
-     (list 'r7:/ (make-operation '%r7/ (binary '/) #f #f))
+     (list 'r7:* (make-operation '%exact* (binary '*) (binary 'wrap*) both-small))
+     (list 'r7:/ (make-operation '%exact/ (binary '/) #f #f))
      (list 'r7:sqrt #f (make-operation 'r7:sqrt (lambda (a) (prim 'flsqrt a)) #f #f))
      (list 'r7:inexact #f (make-operation 'r7:inexact (lambda (a) a) (lambda (a) (prim 'fixnum->flonum a)) always))
      (comparison 'r7:= '=) (comparison 'r7:< '<) (comparison 'r7:> '>)
@@ -286,16 +284,7 @@
         (else (apply (operation-flonum (car t)) (map on-flonums (cdr t))))))
 
 ;; For what is neither two fixnums nor two flonums
-(define (slow-call operation atoms)
-  (let ((call (cons 'call (cons (list 'global (operation-global operation)) atoms)))
-        (tests (map (lambda (v) (list 'prim 'flonum? v)) (filter var? atoms))))
-    (define (as-flonum e) (list 'prim '* e ''1.))
-    (cond ((not (memq (operation-global operation) '(%r7+ %r7- %r7* %r7/))) call)
-          ((any flonum-constant? atoms) (as-flonum call))
-          ((null? (cdr tests)) call)
-          (else (let ((result (new-var 'operand)))
-                  (list 'let (list (list result call))
-                        (list 'if (list 'if (car tests) ''#t (cadr tests)) (as-flonum result) result)))))))
+(define (slow-call operation atoms) (cons 'call (cons (list 'global (operation-global operation)) atoms)))
 
 ;; ... or anything. flonums?: treat those in line, too.
 (define (one-by-one t flonums?)

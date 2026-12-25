@@ -1,0 +1,22 @@
+1(h (one two words))g1
+1(h (three))g1
+2(h ())g1
+2(new ())g1
+error: car: not a pair: 1
+  0 in f (error.scm:1)
+  1 in f (error.scm:1)
+  2 in %main
+error: car: not a pair: 1
+  0 in f (../error.scm:1)
+  1 in f (../error.scm:1)
+  2 in %main
+
+one
+
+ one
+
+two
+3
+two
+warning.scm:1: warning: unbound variable: nosuch
+1

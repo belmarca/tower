@@ -21,14 +21,14 @@ check() {   # name; compares $tmp/out with the expected output
 }
 [ "$1" = --accept ] && accept=1
 
-for d in all trace host exact borrowed repl; do cp -r "$here/$d" "$tmp/$d"; done
+for d in all trace host exact borrowed names repl; do cp -r "$here/$d" "$tmp/$d"; done
 rm -rf "$tmp"/*/.tower
 
 # ---- The same in the three modes
 
-for d in all trace host exact borrowed; do
+for d in all trace host exact borrowed names; do
     cd "$tmp/$d"
-    "$tower" main.scm -o whole >"$tmp/out" 2>&1 && ./whole one "two words" >"$tmp/out" 2>&1; echo "status $?" >>"$tmp/out"
+    "$tower" --whole main.scm -o whole >"$tmp/out" 2>&1 && ./whole one "two words" >"$tmp/out" 2>&1; echo "status $?" >>"$tmp/out"
     check $d
     "$tower" run main.scm one "two words" >run.out 2>&1; echo "status $?" >>run.out
     cmp run.out "$tmp/out" || fail "tower run, $d"
@@ -52,6 +52,8 @@ cd "$tmp/repl" && "$tower" <repl.in 2>&1 | sed -E 's/ in [0-9]* ms$//; /^  [0-9]
 check repl
 cd "$tmp/borrowed" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/out"
 check exact-repl
+cd "$tmp/names" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/out"
+check names-repl
 
 # ---- The same bytes in another directory, in another order, with other things there
 
@@ -59,7 +61,7 @@ mkdir -p "$tmp/other/place" && cp -r "$here/all" "$tmp/other/place/all" && cd "$
 for f in shapes facade counter macros; do
     echo "(use \"$f.scm\")" >one.scm; "$tower" run one.scm >/dev/null 2>&1 || fail "$f alone"
 done
-"$tower" run main.scm >/dev/null 2>&1
+"$tower" run main.scm >/dev/null 2>&1; rm .tower/one.*
 for f in .tower/* a/.tower/* b/.tower/*; do cmp "$f" "$tmp/all/$f" || fail "not reproducible: $f"; done
 echo "modules: reproducible"
 
@@ -73,19 +75,25 @@ echo '(use "a.scm") (export b) (define (b x) (a (a x)))' >b.scm
 mkdir texts; echo one >texts/t.txt
 echo '(export text) (define (text) (string-trim (include-string "texts/t.txt")))' >t.scm
 echo '(use "a.scm") (export c big) (define (c x) (list (big x)))' >c.scm
-compiled() {   # what; runs main.scm and shows which modules have been compiled
+as_from_nothing() {     # is all C what it would be if nothing had been compiled before?
+    cp -r . ../nothing; rm -r ../nothing/.tower
+    (cd ../nothing && "$tower" run main.scm >/dev/null 2>&1; for f in .tower/*.c; do cmp "$f" "../again/$f"; done); rm -r ../nothing
+}
+compiled() {   # what; runs main.scm and shows what has been compiled
     touch "$tmp/before"; sleep 0.02
     result=$("$tower" run main.scm 2>&1)
-    echo "$1: $result; compiled:" $(find .tower -name '*.o' -newer "$tmp/before" | sed 's/.*\///; s/\.o$//' | sort)
+    echo "$1: $result; compiled:" $(find .tower \( -name '*.o' -o -name '*.run' \) -newer "$tmp/before" | sed 's/.*\///; s/\.[a-z]*$//' | sort)
 }
 {
     compiled "at first"
     compiled "nothing changed"
     touch a.scm;                                                           compiled "touched"
-    echo ';; a comment' >>a.scm;                                           compiled "a comment"
+    sed -i 's/(define (a x)/ ( define  (a x) #| " |#/; $a ;; more' a.scm;  compiled "comments and blanks"
+    sed -i '1i\\' a.scm;                                                   compiled "all one line further down"
     echo '(define (big x) (if (> x 100) (big (- x 1)) (list x 2)))' >part.scm;  compiled "a larger procedure, in an included file"
-    sed -i 's/(+ x 1)/(+ x 10)/' a.scm;                                    compiled "a small procedure"
+    sed -i 's/(+ x 1)/(+ x 10)/' a.scm;                                    compiled "a small procedure"; as_from_nothing
     sed -i 's/(a (a x))/(a x)/' b.scm;                                     compiled "b"
+    echo "one ; more" >texts/t.txt;                                        compiled "an included text, after a semicolon"
     echo two >texts/t.txt;                                                 compiled "an included text"
     CFLAGS=-DNOTHING compiled "other options"
     compiled "the first options"
@@ -94,6 +102,96 @@ compiled() {   # what; runs main.scm and shows which modules have been compiled
     mv b.scm d.scm; echo '(export b) (define (b x) (quote b))' >b.scm;     compiled "another file"
 } >"$tmp/out"
 check again
+
+# ---- The main program is kept, too
+
+mkdir -p "$tmp/main/sub" "$tmp/main/lib" && cd "$tmp/main"
+twice() {   # what program argument...: the same output from what is compiled now and what is kept
+    what=$1; shift
+    "$tower" run "$@" >first 2>&1; "$tower" run "$@" >second 2>&1
+    cmp first second || { fail "main program: $what"; cat first second; }
+    cat first
+}
+kept() { touch before; sleep 0.02; "$@" >/dev/null 2>&1; [ -z "$(find . -name '*.so' -newer before -o -name '*.o' -newer before)" ]; }
+echo '(export h) (define (h x) (list (quote h) x))' >lib/h.scm
+echo '(use "../lib/h.scm") (export g) (define (g x) (h x))' >sub/g.scm
+echo '(define (part) 1)' >part.scm
+echo '(use "sub/g.scm") (include "part.scm") (print (part) (g (command-line)) (gensym))' >p.scm
+{
+    twice "arguments" p.scm one "two words"
+    twice "other arguments" p.scm three
+    echo '(define (part) 2)' >part.scm;             twice "an included file" p.scm
+    sed -i 's/quote h/quote new/' lib/h.scm;        twice "a module of a module" p.scm
+    echo '(define (f n) (if (= n 0) (car 1) (+ 1 (f (- n 1))))) (print (f 1))' >error.scm;     twice "the place of an error" error.scm
+    (cd sub; "$tower" run ../error.scm 2>&1)
+    echo '(define-macro (tiny text) (list (quote print) text))' >tiny.scm
+    printf '#lang tiny\none' >language.scm;         twice "another language" language.scm
+    printf '#lang tiny\n one' >language.scm;        twice "another language, blanks" language.scm
+    printf '#lang tiny\ntwo' >tiny.txt; cp tiny.txt language.scm;    twice "another language, changed" language.scm
+    sed -i 's/print) /print) 3 /' tiny.scm;         twice "the language changed" language.scm
+    echo '(define (f) (nosuch)) (print 1)' >warning.scm;    twice "a warning" warning.scm
+} >"$tmp/out"
+check main
+kept "$tower" run p.scm || fail "compiled again: run p.scm"
+(cd sub; "$tower" run ../p.scm >/dev/null 2>&1; cd ..; mv sub/g.scm sub/g2.scm; "$tower" run p.scm >/dev/null 2>&1) && fail "a module has disappeared"
+mv sub/g2.scm sub/g.scm
+"$tower" -s p.scm -o p1 2>/dev/null; kept "$tower" -s p.scm -o p2 || fail "compiled again: -s p.scm"
+cmp p1 p2 || fail "another executable from what was kept"
+[ "$(id -u)" = 0 ] || { chmod a-w lib; echo '(print "read only")' >lib2.scm; mkdir ro; mv lib2.scm ro/; chmod a-w ro; [ "$("$tower" run ro/lib2.scm)" = "read only" ] || fail "a program in a directory that cannot be written"; chmod u+w lib ro; }
+
+# ---- Headers, relative directories and objects; an interface and an object that do not belong together
+
+mkdir -p "$tmp/headers/include dir" "$tmp/headers/libs" && cd "$tmp/headers"
+echo '(export answer) (host-declare (c "#include \"mine.h\"")) (define-host (answer) int (c "ANSWER + 0"))' >m.scm
+echo '(use "m.scm") (print (answer))' >main.scm
+echo '(host-declare (c "#include \"mine.h\"\nint seven(void);")) (define-host (f) int (c "seven() + ANSWER")) (print (f))' >whole.scm
+echo 'int seven(void) { return 7; }' >seven.c; ${CC:-gcc} -c seven.c -o seven.o; ar rcs libs/libseven.a seven.o
+expect() {  # what expected-output command...
+    what=$1 expected=$2; shift 2; got=$("$@" 2>&1) && [ "$got" = "$expected" ] || fail "$what: $got instead of $expected"
+}
+both() { "$tower" -s "$@" -o p && ./p; }
+echo '#include "other.h"' >mine.h; echo '#define ANSWER 1' >other.h
+expect "a header" 1 both main.scm -I.
+echo '#define ANSWER 2' >other.h;                expect "a changed header" 2 both main.scm -I.
+mv mine.h other.h 'include dir'; ln -s 'include dir' inc
+expect "another relative directory" 2 both main.scm -Iinc
+kept "$tower" -s main.scm -o p -Iinc || fail "compiled again: a module with a header"
+mkdir 'include dir/deep' other; ln -s "$PWD/include dir/deep" other/link       # other/link/.. is the include dir, not other
+expect "a directory behind a link" 2 both main.scm -Iother/link/..
+kept "$tower" -s main.scm -o p -Iother/link/.. || fail "compiled again: a header behind a link"
+cp .tower/m.interface m.interface; rm .tower/m.*; "$tower" "$PWD/main.scm" -o p -Iother/link/..
+cmp .tower/m.interface m.interface || fail "the interface depends on how the main program was named"
+expect "a relative object" 9 both whole.scm -Iinc seven.o
+expect "a relative library" 9 both whole.scm -Iinc -Llibs -lseven
+expect "the same in a whole program" 9 sh -c '"$0" --whole whole.scm -Iinc -Llibs -lseven -o p && ./p' "$tower"
+
+echo '(export f) (define (f) 1)' >pair.scm; echo '(use "pair.scm") (define (g) (f)) (print (g) (list-tail (list f g) 2))' >pairs.scm
+sed -i 's/(f) 1/(f) (print "one") 1/' pair.scm;  "$tower" -s pairs.scm -o p; cp .tower/pair.o one.o; cp .tower/pair.interface one.interface; cp pair.scm one.scm
+sed -i 's/"one"/"two"/' pair.scm;                "$tower" -s pairs.scm -o p
+cp .tower/pair.interface two.interface
+cp one.o .tower/pair.o;                          expect "the object of another compiler" "two
+1()" both pairs.scm
+cp one.scm pair.scm; cp one.interface .tower/pair.interface; expect "the interface of another compiler" "one
+1()" both pairs.scm
+
+# ---- A symbol is one object, whoever has it: the main program and modules, the library, or made at run time
+
+mkdir -p "$tmp/symbols" && cd "$tmp/symbols"
+cat >m.scm <<'end'
+(export names total) (define total 7) (define (names) (list 'my-variable 'total 'nowhere-else))
+end
+cat >main.scm <<'end'
+(use "m.scm") (define my-variable 5) (define x 'list) (define l (iota 100000))
+(define (f) (set! my-variable (+ my-variable 1)) (list my-variable x 'my-variable total (eq? 'my-variable (string->symbol "my-variable")) (eq? 'new (string->symbol "new"))))
+(define (allocate n) (if (> n 0) (begin (map (lambda (i) (cons i i)) l) (allocate (- n 1)))))
+(print (f) (f) (map eq? (names) '(my-variable total nowhere-else)))
+(set! my-variable (map (lambda (i) (cons i i)) l)) (allocate 40) (print (list-tail my-variable 99999))
+end
+symbols="(6 list my-variable 7 #t #t)(7 list my-variable 7 #t #t)(#t #t #t)
+((99999 . 99999))"
+expect "symbols" "$symbols" both main.scm
+expect "symbols, tower run" "$symbols" "$tower" run main.scm
+grep -q "GLOBAL_my_variable SYMBOL_VALUE(OBJECT_AT" .tower/main.main.c || fail "a variable of the main program is not addressed directly"
 
 # ---- A file saved while it is being compiled, here by a macro in it: that is an error, and the next time
 # the new text counts. So the interface must not say that what was compiled is the new text.
@@ -155,6 +253,7 @@ M
 (define-macro (twice x) (list 'list (f) x))
 M
     mistake '(define x 1) (exact-numbers)' </dev/null
+    mistake '(define (let x) x)' </dev/null
     mistake '(use "m.scm") (print x)' <<'M'
 (export x) (exact-numbers) (define x 1/2)
 M
@@ -215,11 +314,9 @@ done
 ls .tower | grep new && fail "directories left behind"
 echo "modules: several compilers at the same time ok"
 
-# ---- Random programs of several modules, changed step by step (see projects.py, which can do much more)
-
-# These steps still find known defects: headers and relative -I, and two compilers with different options
-"$here/projects.py" --tree "$root" --build "$tmp/projects" --quick --no-reduce --jobs 3 --first 100 --count 3 --steps 6 \
-    --without header,relative,two,interrupt || fail "random programs of several modules"
+# ---- Random programs of several modules, changed step by step (see projects.py, which can do much more).
+# With --without header,relative,two,interrupt, these two found the four bugs that ../compiler/fuzz/planted.py plants here.
+"$here/projects.py" --tree "$root" --build "$tmp/projects" --quick --no-reduce --jobs 2 --only 0,10 || fail "random programs of several modules"
 
 [ $failed = 0 ] && echo "modules: all tests passed"
 exit $failed

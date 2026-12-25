@@ -12,7 +12,7 @@ trap 'rm -rf "$tmp"' EXIT
 failed=0
 fail() { failed=1; echo "FAILED: $1${2:+, status $2}"; }     # status 124: the time limit
 
-for p in numbers calculator; do
+for p in numbers calculator flonums; do
     "$root/bin/tower" -c "$here/$p.scm" -o "$tmp/$p.c" || exit 1
 done
 variant() {                             # name flags program
@@ -24,6 +24,9 @@ variant tiny "-O1 -DBLOCK_BYTES=32768 -DCHECK_HEAP" numbers
 variant addresses "-O1 -g -fsanitize=address,undefined" numbers
 variant races "-O1 -g -fsanitize=thread" numbers
 variant calculator -O2 calculator
+variant flonums -O2 flonums
+variant flonums-tiny "-O1 -DBLOCK_BYTES=32768 -DCHECK_HEAP" flonums
+"$root/bin/tower" -s "$here/flonums.scm" -o "$tmp/flonums-separate" || exit 1
 variant calculator-tiny "-O1 -DBLOCK_BYTES=32768 -DCHECK_HEAP" calculator
 
 export TSAN_OPTIONS="suppressions=$root/tests/threads/tsan.supp"
@@ -33,6 +36,12 @@ for v in plain tiny addresses races; do
     done
     echo "numbers: $v done"
 done
+for v in flonums flonums-tiny flonums-separate; do
+    timeout 300 "$tmp/$v" >"$tmp/out" 2>&1 || { fail "$v" $?; tail -n 20 "$tmp/out"; }
+done
+echo "numbers: loops with flonums done"
+"$root/bin/tower" -s "$here/space.scm" -o "$tmp/space" || exit 1
+[ "$(TOWER_MEMORY=60 TOWER_CORES=1 timeout 60 "$tmp/space" 2>&1)" = "691841200716869941505 2361183241434822606848 0" ] || fail "a loop needs more and more memory"
 timeout 300 "$root/bin/tower" run "$here/numbers.scm" >"$tmp/out" 2>&1 || { fail "tower run" $?; tail -n 20 "$tmp/out"; }
 timeout 60 "$root/bin/tower" <"$here/repl.in" >"$tmp/raw" 2>&1; status=$?
 sed 's/ in [0-9]* ms$//' "$tmp/raw" >"$tmp/repl"

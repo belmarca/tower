@@ -224,7 +224,9 @@ In between, there is an intermediate language, small enough to be described in
         (let t.8593 (* x.8520 x.8520)
         (let t.8594 (+ acc.8517 t.8593)
         (let t.8595 (%cdr l.8518) (goto fold-left.8592 t.8594 t.8595)))))
-        (return acc.8517))))
+        (if (null? l.8518)
+            (return acc.8517)
+            (tail (known %trap) ('fold-left l.8518 '#f))))))
 > ,c sum-of-squares
 /* (sum-of-squares l) */
 CHECKED(f_sum_of_squares, 1)
@@ -248,7 +250,11 @@ SEGMENT(f_sum_of_squares) {
             l_11405 = t_11482;
             goto fold_left_11479;
         } else {
-            RETURN(acc_11404);
+            if (l_11405 == NIL) {
+                RETURN(acc_11404);
+            } else {
+                TRAP(OBJECT_AT(974), SYM_fold_left, l_11405, FALSE);
+            }
         }
     }
 }
@@ -458,6 +464,7 @@ program that needs nothing of all this, not even a library of ours:
 ```sh
 $ sed -i 's/(> a b)/(> (cdr a) (cdr b))/' words.scm
 $ tower words.scm -o words
+...
 $ ./words input
 5 words, the longest is bird
 most frequent: the
@@ -553,20 +560,24 @@ A file that says what it exports is a module. Others `use` it, all of it or some
 ```sh
 $ tower run rpn.scm 3 4 + 5 '*'
 35
-$ ls .tower
-stack.c
-stack.interface
-stack.o
+$ ls .tower/stack*
+.tower/stack.c
+.tower/stack.interface
+.tower/stack.o
 ```
 
-`stack.scm` was compiled by itself: next time, only what has changed is compiled again. The interface is
-text, and contains what other modules may inline. `tower -s` makes an executable from the same objects, which takes
-a fraction of the time. Without `-s`, `tower` compiles the whole program at once, for the fastest code. (The very
-first `-s` also compiles the library.)
+`stack.scm` was compiled by itself: next time, only what has changed is compiled again. (The main program is
+kept there, too. The directory can be deleted at any time.) The interface is
+text, and contains what other modules may inline. An executable is made from the same objects, and from the library,
+which is compiled only once. All of the library is in it, 1.4 MB. `tower --whole` compiles the
+program and what it needs of the library at once: that takes many times as long, and gives an executable of
+0.4 MB, as fast as the other.
 
 ```sh
-$ tower -s rpn.scm -o rpn
-...
+$ tower rpn.scm -o rpn
+$ ./rpn 1 2 -
+-1
+$ tower --whole rpn.scm -o rpn
 $ ./rpn 1 2 -
 -1
 ```

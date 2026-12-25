@@ -14,7 +14,7 @@ simple = program + "-simple.scm"
 open(simple, "w").write('(include-library "regexp")\n(define rx (regexp (car (command-line))))\n(print (rx "b" 0))\n')
 seconds = min(cpu([tower, "-c", simple, "-o", program + ".c"])[0] for _ in range(2))
 more = min(cpu([tower, "-c", top + "/tests/regexp/limits.scm", "-o", program + ".c"])[0] for _ in range(2)) - seconds
-cpu([tower, "-s", top + "/tests/regexp/limits.scm", "-o", program])
+cpu([tower, top + "/tests/regexp/limits.scm", "-o", program])
 def memory(n):                           # in MB, of the program alone
     code = ("import resource, subprocess, sys; r = subprocess.run(sys.argv[1:], capture_output=True, text=True); "
             "print(r.stdout.strip(), resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024)")

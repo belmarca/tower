@@ -1,6 +1,6 @@
 Type ,help for help.
 > > > > 32
-> specialized in p: 19 steps, 7 versions, 0 restarts; 7 operations left
+> specialized in p: 19 steps, 7 versions, 0 restarts; 6 operations left
 (define (p x) (* x (* x (* x (* x (* x 1))))))
 > compiled 2 procedures
 > 32

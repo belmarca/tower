@@ -1,7 +1,9 @@
 procedure average (l), from tests/debug/backtrace.scm:2
+(lambda (l) (let ((total (sum l 0)) (n (length l))) (/ total n)))
 first: 2.1666666666666665
 procedure lambda (y), from tests/debug/backtrace.scm:13
   s = "abc"
+(lambda (y) (list x y s))
 error: +: not both numbers: three 4
   0 in sum (tests/debug/backtrace.scm:5)
   1 in sum (tests/debug/backtrace.scm:5): l = (2 three 4)

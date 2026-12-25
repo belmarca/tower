@@ -74,17 +74,19 @@
         (else (for-each f (cdr x))))))
 
 ;; Is there a subexpression (not looking inside `quote`) satisfying p?
-(define (core-any? p x)
+(define (core-any? p x) (core-any-within? p x #f))
+(define (core-any-within? p x part)      ; part: x -> the part of it to look at, or #f
   (let loop ((x x))
-    (or (and (not (marked-call? x)) (p x))         ; marks do not count
-        (and (pair? x)
-             (case (car x)
-               ((quote global) #f)
-               ((set-local! set-global!) (loop (caddr x)))
-               ((let letrec) (or (any (lambda (b) (loop (cadr b))) (cadr x)) (loop (caddr x))))
-               ((lambda) (loop (list-ref x 4)))
-               ((prim hint) (any loop (cddr x)))
-               (else (any loop (if (marked-call? x) (cddr x) (cdr x)))))))))
+    (let ((x (if part (part x) x)))
+      (or (and (not (marked-call? x)) (p x))       ; marks do not count
+          (and (pair? x)
+               (case (car x)
+                 ((quote global) #f)
+                 ((set-local! set-global!) (loop (caddr x)))
+                 ((let letrec) (or (any (lambda (b) (loop (cadr b))) (cadr x)) (loop (caddr x))))
+                 ((lambda) (loop (list-ref x 4)))
+                 ((prim hint) (any loop (cddr x)))
+                 (else (any loop (if (marked-call? x) (cddr x) (cdr x))))))))))
 
 (define (mentions? x vars) (core-any? (lambda (e) (and (record? e) (memq e vars))) x))
 
@@ -304,15 +306,15 @@
     (match x
       (('call ('global name) . _) (rare-operation? name))
       (('if _ _ x) (unusual? x))
-      (('prim '* x _) (unusual? x))
       (_ #f)))
   (match e
     (('if _ x (? unusual? _)) (usual-part x))
-    (_ (map-core usual-part e))))
+    (_ e)))
+(define (any-usual? p e) (core-any-within? p e (and exact-names usual-part)))
 
 ;; Is e at most this big, with no part that satisfies `bad?`?
 (define (within? e budget bad?)
-  (not (core-any? (lambda (x) (set! budget (- budget 1)) (or (< budget 0) (bad? x))) e)))
+  (not (any-usual? (lambda (x) (set! budget (- budget 1)) (or (< budget 0) (bad? x))) e)))
 (define (self? x name) (and (pair? x) (eq? (car x) 'global) (eq? (cadr x) name)))
 
 ;; Worth inlining: small, not recursive, and neither creates closures nor loops.
@@ -320,11 +322,9 @@
 ;; cost more than the work, and inside its caller the types of things are known. (A
 ;; call of %trap does not count: it is not made if all goes well.)
 (define (small? e name)
-  (small-as-written? (if exact-names (usual-part e) e) name))
-(define (small-as-written? e name)
-  (within? e (if (core-any? (lambda (x) (and (pair? x) (or (and (eq? (car x) 'call) (not (self? (cadr x) '%trap)))
-                                                           (and (eq? (car x) 'prim) (memq (cadr x) '(cons vector %record))))))
-                            e)
+  (within? e (if (any-usual? (lambda (x) (and (pair? x) (or (and (eq? (car x) 'call) (not (self? (cadr x) '%trap)))
+                                                            (and (eq? (car x) 'prim) (memq (cadr x) '(cons vector %record))))))
+                             e)
                  inline-limit
                  leaf-limit)
            (lambda (x) (or (self? x name)
@@ -503,14 +503,14 @@
 ;; library files, whose definitions are dropped when unused (their
 ;; initializers must not have effects that matter).
 ;;
-;; `keep': names of definitions of the program that somebody else may use; #f: all of them.
+;; optional: names that the program defines, but need not if nobody mentions them.
 ;;
 ;; Returns the list of items the program needs, in order.
-(define (optimize library program roots keep)
-  (let ((parts (optimize-parts library program roots keep))) (append (car parts) (cdr parts))))
+(define (optimize library program roots optional)
+  (let ((parts (optimize-parts library program roots optional))) (append (car parts) (cdr parts))))
 
 ;; The same as (library items . program items)
-(define (optimize-parts library program roots keep)
+(define (optimize-parts library program roots optional)
   (define (simplify-item item)
     (if (and (pair? item) (eq? (car item) 'define))
         (let ((g (global-info (cadr item))))
@@ -523,7 +523,7 @@
          (program (if to-specialize?
                       (begin (find-early-reads! program) (specialize-items program))
                       program))
-         (program (if keep (without-unused program keep) program))
+         (program (if (null? optional) program (without-unused program optional roots)))
          (_ (if open-calls?
                 (for-each (lambda (i) (if (and (eq? (car i) 'define) (stays-open? (caddr i))) (set-global-open?! (global-info (cadr i)) #t)))
                           program)))
@@ -565,11 +565,11 @@
                    library)
        program))))
 
-;; The program without the definitions that nobody mentions: a file that is included may have more than
-;; we use, and `specialize' leaves interpreters behind that have done their work.
-(define (without-unused program keep)
-  (let ((definitions (make-table)) (needed (make-table)))
-    (define (optional? item) (and (eq? (car item) 'define) (droppable? (caddr item))))
+;; The program without the optional definitions that nobody mentions. After `specialize', which has
+;; removed calls of interpreters that have done their work.
+(define (without-unused program optional roots)
+  (let ((names (make-table)) (definitions (make-table)) (needed (make-table)))
+    (define (optional? item) (and (eq? (car item) 'define) (table-ref names (cadr item) #f) (droppable? (caddr item))))
     (define (visit x)
       (if (pair? x)
           (begin (if (memq (car x) '(global set-global!)) (need (cadr x)))
@@ -578,9 +578,10 @@
       (if (not (table-ref needed name #f))
           (begin (table-set! needed name #t)
                  (for-each visit (table-ref definitions name '())))))
+    (for-each (lambda (n) (table-set! names n #t)) optional)
     (for-each (lambda (i) (if (optional? i) (table-set! definitions (cadr i) (cons (caddr i) (table-ref definitions (cadr i) '())))))
               program)
-    (for-each need keep)
+    (for-each need roots)
     (for-each (lambda (i) (if (not (optional? i)) (visit (if (eq? (car i) 'define) (caddr i) i)))) program)
     (filter (lambda (i) (or (not (optional? i)) (table-ref needed (cadr i) #f))) program)))
 

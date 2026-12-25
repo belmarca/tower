@@ -1630,7 +1630,8 @@
 (define (operations x)                   ; how many are there in a piece of core language?
   (cond ((not (pair? x)) 0)
         ((eq? (car x) 'quote) 0)
-        (else (fold-left (lambda (n y) (+ n (operations y))) (if (memq (car x) '(prim call if lambda)) 1 0) x))))
+        ((eq? (car x) 'lambda) (+ 1 (operations (list-ref x 4))))
+        (else (fold-left (lambda (n y) (+ n (operations y))) (if (memq (car x) '(prim call if)) 1 0) x))))
 
 (define (explain name restarts result)   ; to stderr: numbers, decisions, and the residual program
   (define (say . l) (for-each (lambda (x) (display x stderr)) l) (newline stderr))

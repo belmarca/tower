@@ -298,7 +298,7 @@ static inline word *seen(word *place) { (void)__atomic_load_n(place, __ATOMIC_AC
 #define FLONUM_TAGS    ((uint32_t)0xC8C8C8C8)
 #define IS_FLONUM_WORD(w)  ((FLONUM_TAGS >> ((w) & 31)) & 1)
 #define IS_FLONUM_BOX(w)   HAS_KIND(w, KIND_FLONUM)                   /* (*) */
-#define IS_FLONUM(w)       (IS_FLONUM_WORD(w) || IS_FLONUM_BOX(w))    /* (*) */
+#define IS_FLONUM(w)       (__builtin_expect(IS_FLONUM_WORD(w), 1) || IS_FLONUM_BOX(w))    /* (*) */
 #define FLONUM_BOX_BITS(w) OBJECT_FIELD(w, 1)
 
 #define FLONUM_WORDS   2        /* header, bits: the size of a box */
@@ -328,7 +328,7 @@ static inline double flonum_decode(word w)
 /* The double in any flonum. */
 static inline double flonum_value(word w)
 {
-    return IS_FLONUM_WORD(w) ? flonum_decode(w) : bits_to_double(FLONUM_BOX_BITS(w));
+    return __builtin_expect(IS_FLONUM_WORD(w), 1) ? flonum_decode(w) : bits_to_double(FLONUM_BOX_BITS(w));
 }
 
 #endif

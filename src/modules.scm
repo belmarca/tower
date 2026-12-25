@@ -24,29 +24,29 @@
 (define this-directory "")               ; with the / at the end
 (define exported-names #f)               ; #f if there is no `export' so far
 (define units-used '())                  ; ((path as written . unit) ...), latest first
-(define sources '())                     ; the files read: ((path in module . hash) ...)
+(define sources '())                     ; the files read: ((path in module, hash, data-hash) ...)
 (define program-macros '())              ; ((name params body ...) ...), latest first
 (define path-being-read "")              ; of the file being read, which may be included
-(define library-parts '())               ; by (include-library "name"): ((name defined ...) ...)
+(define library-parts '())               ; the names of those that this file includes: include-library!, in compile.scm
 
 (define (this-state)
   (list this-unit this-directory exported-names units-used sources imports
         macro-table program-macros macro-helpers helper-prefix user-globals global-uses %exact-syntax? unit-begun?
-        program-primitives library-parts))
+        program-primitives taken long-names library-parts))
 (define (set-state! l)
   (match l
-    ((name directory exported used files names macros new-macros helpers prefix globals uses exact? begun? primitives parts)
+    ((name directory exported used files names macros new-macros helpers prefix globals uses exact? begun? primitives others changed parts)
      (set! this-unit name) (set! this-directory directory) (set! exported-names exported) (set! units-used used)
      (set! sources files) (set! imports names)
      (set! macro-table macros) (set! program-macros new-macros)
      (set! macro-helpers helpers) (set! helper-prefix prefix) (set! user-globals globals)
      (set! global-uses uses) (set! %exact-syntax? exact?) (set! unit-begun? begun?)
-     (set! program-primitives primitives) (set! library-parts parts))))
+     (set! program-primitives primitives) (set! taken others) (set! long-names changed) (set! library-parts parts))))
 
 ;; Start a module: it sees the library, and nothing of the file that uses it.
 (define (start-unit! path)
   (set-state! (list #f (directory-of path) #f '() '() (make-table)
-                    (table-copy (car library-names)) '() (make-table) #f (table-copy (cdr library-names)) '() #f #f '() '()))
+                    (table-copy (car library-names)) '() (make-table) #f (table-copy (cdr library-names)) '() #f #f '() '() '() '()))
   (name-unit! (default-name path)))
 (define (name-unit! name)
   (set! this-unit name)
@@ -54,7 +54,6 @@
 (define (default-name path)              ; without directory and extension
   (let* ((file (file-name-of path)) (dot (string-index file #\. 1)))
     (string->symbol (if dot (substring file 0 dot) file))))
-(define library-names #f)                ; macro-table and user-globals without those of the program
 (define (remember-library-names!) (set! library-names (cons (table-copy macro-table) (table-copy user-globals))))
 
 (define (full-name name) (if this-unit (symbol-append this-unit "#" name) name))
@@ -64,18 +63,30 @@
   (lambda (name source)
     (set! program-macros (cons (cons name source) program-macros))
     (if this-unit (table-set! macro-table (full-name name) source))))
+(set! forget-macro!
+  (lambda (name)
+    (set! program-macros (filter (lambda (m) (not (eq? (car m) name))) program-macros))
+    (if this-unit (table-delete! macro-table (full-name name)))))
 
 ;; For names in expansions: ,(own-name x) is x of the module this is written in.
 (register-macro! 'own-name (lambda (name) (list 'quote (full-name name))))
 
 ;; Positions in a module do not depend on where the module is.
 (define (path-in-module path)
-  (if (and this-unit (string-prefix? this-directory path))
-      (substring path (string-length this-directory) (string-length path))
-      path))
+  (if this-unit (relative-path this-directory path) path))
+;; The inverse of `path-from': both are relative to the same directory, or absolute.
+(define (relative-path directory path)
+  (let loop ((from (string-split directory #\/)) (to (string-split path #\/)))     ; from ends with ""
+    (cond ((and (pair? (cdr from)) (pair? (cdr to)) (string=? (car from) (car to))) (loop (cdr from) (cdr to)))
+          ((or (member ".." from) (not (eq? (string-prefix? "/" directory) (string-prefix? "/" path)))) path)
+          (else (string-append (string-append* (map (lambda (d) "../") (cdr from))) (string-join to "/"))))))
 
-(define (note-source! path text)
-  (if this-unit (set! sources (cons (cons (path-in-module path) (content-hash text)) sources))))
+(define main-directory #f)               ; if the sources of the main program are wanted too: see `cached-program'
+;; scheme?: or is it just a text, in which nothing is a comment?
+(define (note-source! path text scheme?)
+  (define (note! name) (set! sources (cons (list name (content-hash text) (and scheme? (data-hash text))) sources)))
+  (cond (this-unit (note! (path-in-module path)))
+        (main-directory (note! (relative-path main-directory path)))))
 
 ;; FNV-1a, with 61 bits.
 (define (content-hash s)
@@ -83,6 +94,18 @@
     (let loop ((i 0) (h 875011580284897061))
       (if (= i n) h
           (loop (+ i 1) (wrap* (bitwise-xor h (byte-ref s i)) 1099511628211))))))
+
+;; The same for two texts if only comments and blanks differ, and all is still on its line: of what the reader
+;; makes of it, and the lines. #f if it is not Scheme.
+(define (data-hash text)
+  (and (not (language-of text))
+       (try (lambda ()
+              (let ((port (open-input-string text)) (out (open-output-string)))
+                (let loop ()
+                  (let ((x (read-with-positions port (lambda (pair line) (write line out) (write-char #\space out)))))
+                    (write x out)
+                    (if (eof-object? x) (content-hash (get-output-string out)) (loop))))))
+            (lambda (c) #f))))
 
 ;; ---- (export name ...), (module-name name) and (use "file" name ...) -----------------------------
 
@@ -125,9 +148,26 @@
         (syntax-error (string-append "this would import two variables with one name, " (symbol->string old) " and "
                                      (symbol->string full) "; say which names you want")
                       form))
+    ;; What the file has defined itself before this stays; but in the REPL the latest wins.
+    (when (or interactive? (not (defined-here? name)))
+      (if (not (eq? old full)) (take-name! name (and macro #t)))
+      (if macro (table-set! macro-table name macro)))
     (table-set! imports name full)
-    (if macro (table-set! macro-table name macro))
     (if (or (primitive name) (eq? name 'apply)) (table-set! user-globals name #t))))
+
+;; So far, by the file that is being read.
+(define (defined-here? name) (or (table-ref macro-helpers name #f) (assq name program-macros)))
+
+;; ((name . full name) ...): what this macro of the unit may mention, but means something else here.
+(define (theirs unit macro)
+  (define (full name) (symbol-append (unit-name unit) "#" name))
+  (let ((names (append
+                (filter (lambda (e) (or (defined-here? (car e)) (of-library? (car e)) (not (eq? (meaning (car e)) (cdr e)))))
+                        (unit-exports unit))
+                (map (lambda (n) (cons n (full n)))
+                     (filter (lambda (n) (or (defined-here? n) (of-library? n))) (cddr macro))))))
+    (for-each (lambda (n) (if (not (assq (cdr n) long-names)) (set! long-names (cons (cons (cdr n) (car n)) long-names)))) names)
+    (append names taken)))
 
 ;; Under their full names, as expansions can mention those.
 (define (make-macros-known! unit)
@@ -138,7 +178,8 @@
                     (when (not procedure)
                       (set! procedure (eval-core (link-helpers (cadr m))))
                       (for-each (lambda (n) (table-set! private-names n (car m))) (cddr m)))
-                    (apply procedure form)))))
+                    (let ((names (theirs unit m)))
+                      (if (null? names) (apply procedure form) (expand-with names procedure form)))))))
             (unit-macros unit))
   (for-each (lambda (h) (table-set! macro-helpers (car h) (lambda () (cdr h)))) (unit-helpers unit)))
 
@@ -331,21 +372,21 @@
               (interface-items (defined-names (unit-items unit)) (map cdr (unit-exports unit))))
     (get-output-string port)))
 
-;; The unit from this text; but `uses' are (path . hash).
-(define (interface->unit path text)
-  (let ((unit (make-unit #f path '() '() '() '() '() '() '() #f (content-hash text))))
+;; The unit from the data in this file, whose hash is given; uses: the units that it names.
+(define (interface->unit path hash data uses)
+  (let ((unit (make-unit #f path '() '() '() '() '() '() '() #f hash)))
     (for-each
      (lambda (x)
        (case (car x)
          ((module) (set-unit-name! unit (cadr x)) (set-unit-exact?! unit (caddr x)))
-         ((uses) (set-unit-uses! unit (cdr x)))
+         ((uses) (set-unit-uses! unit uses))
          ((exports) (set-unit-exports! unit (cdr x)))
          ((links) (set-unit-links! unit (cdr x)))
          ((macro) (set-unit-macros! unit (cons (cons (cadr x) (cons (datum->core (caddr x)) (cdddr x))) (unit-macros unit))))
          ((primitive) (set-unit-primitives! unit (append (unit-primitives unit) (list (cdr x)))))
          ((helper) (set-unit-helpers! unit (cons (cons (cadr x) (datum->core (caddr x))) (unit-helpers unit))))
          (else (set-unit-items! unit (cons (list (car x) (cadr x) (datum->core (caddr x))) (unit-items unit))))))
-     (read-exactly text))
+     data)
     unit))
 
 (define (read-exactly text) (with-exact-syntax #t (lambda () (read-from-string text))))
@@ -368,14 +409,11 @@
           (else (list->vector (map decode (cdr (vector->list x)))))))
   (if (eq? (car x) 'encoded) (list 'quote (decode (cadr x))) x))
 
-;; What the module just expanded has to define: all but what comes from a part of the library and is
-;; not for others, be it in the template of a macro. #f: everything.
-(define (names-to-keep unit)
-  (let ((optional (map full-name (append-map cdr library-parts))))
-    (if (null? optional) #f
-        (append (filter (lambda (n) (not (memq n optional))) (defined-names (unit-items unit)))
-                (map cdr (unit-exports unit))
-                (map full-name (append-map cddr (unit-macros unit)))))))
+;; Those of the optional names that this module, just expanded, does not have to define: others can use what it
+;; exports, and what is in the templates of its macros.
+(define (optional-in-unit unit)
+  (let ((theirs (append (map cdr (unit-exports unit)) (map full-name (append-map cddr (unit-macros unit))))))
+    (filter (lambda (n) (not (memq n theirs))) optional-names)))
 
 ;; Items that say about our variables what the optimizer may use elsewhere. Those that
 ;; are not exported matter too if a procedure to be inlined mentions them.

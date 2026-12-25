@@ -54,7 +54,7 @@ def tower(name, kind, pattern):
             "backtrack": '(include "%s/examples/languages/regexp.scm")\n(define-regexp find "%s")' % (top, pattern)}[kind]
     path = "%s/%s-%s" % (build, kind, name.replace(" ", "-").replace(",", ""))
     open(path + ".scm", "w").write(text + COUNT)
-    subprocess.run([top + "/bin/tower", path + ".scm", "-o", path], check=True)
+    subprocess.run([top + "/bin/tower", "--whole", path + ".scm", "-o", path], check=True)
     subprocess.run([top + "/tools/count-blocks", "-o", path + "-counting", path + ".scm"], check=True)
     return [path, pattern, log]
 
