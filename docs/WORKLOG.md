@@ -231,3 +231,4 @@ Newest entries at the bottom. Times are local (EST).
 - 21:58 STOP loops, dead end with good numbers: copies of loops cost ordinary programs 0 to 4% of gcc's time, nothing to build. START passes: which options of gcc give the same instructions in less time
 - 22:04 Early check of parts so far: only expected texts differ (,c shows names of places instead of numbers; .tower has a directory more), in debug, low and the tutorial; library, R7RS, threads, compiler, host, examples passed
 - 22:09 STOP early check of parts (3372081): exit 2, only from four expected texts; all other groups passed. WAITING for its documents, projects.py and planted bugs
+- 22:10 Reviewed seed e1a02ca: a warning for (set! x 5) if nobody defines x, lines for errors of modules and include, mistakes.py (programs with one mistake each). START its full check, ca77d72
