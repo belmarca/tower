@@ -1,0 +1,67 @@
+;; Procedures with a clause for two or three arguments (`case-lambda' in lib/) must do the same there as in the general one,
+;; which one argument more reaches that changes nothing. Some arguments are wrong: then the errors must be the same.
+(import (scheme base) (scheme inexact) (check))
+
+(define state 20261225)
+(define (random n) (set! state (modulo (+ (* state 1103515245) 12345) 2147483648)) (modulo (quotient state 65536) n))
+(define (choice v) (vector-ref v (random (vector-length v))))
+(define trace '())
+(define (outcome thunk)
+  (set! trace '())
+  (let ((value (guard (c (#t (if (error-object? c) (list (error-object-message c) (error-object-irritants c)) (list 'raised c)))) (thunk))))
+    (list (if (eqv? value value) value 'nan) trace)))
+(define wrong 0)
+(define-syntax same
+  (syntax-rules ()
+    ((_ (f arg ...) other)
+     (let ((expected (outcome (lambda () other))) (p (if (null? trace) f f)))
+       (for-each (lambda (got)
+                   (if (not (equal? got expected))
+                       (begin (set! wrong (+ wrong 1)) (if (< wrong 10) (check (list '(f arg ...) arg ... got) => expected)))))
+                 (list (outcome (lambda () (f arg ...))) (outcome (lambda () (p arg ...)))
+                       (outcome (lambda () (apply f (list arg ...))))))))))
+
+(define numbers
+  (vector 0 1 -1 2 3 12 18 -18 1/2 -7/3 .5 2. -4. 0. -0. (- +inf.0 +inf.0) 1152921504606846975 -1152921504606846976 100000000000000000000
+          -300000000000000000000 1e300 'a "x"))
+(do ((i 0 (+ i 1))) ((= i 4000))
+  (let ((a (choice numbers)) (b (choice numbers)) (c (choice numbers)))
+    (same (max a b) (max a b b))
+    (same (min a b) (min a b b))
+    (same (gcd a b) (gcd 0 a b))
+    (same (lcm a b) (lcm 1 a b))
+    (same (< a b c) (< a b c +inf.0))
+    (same (> a b c) (> a b c (- +inf.0)))
+    (same (= a b c) (= a b c c))
+    (same (<= a b c) (<= a b c c))
+    (same (>= a b c) (>= a b c c))))
+
+(define (note . l) (set! trace (cons l trace)) (length trace))
+(define (some-vector)
+  (let ((v (make-vector (random 5) 'x)))
+    (do ((i 0 (+ i 1))) ((= i (vector-length v)) (if (= 0 (random 8)) (choice '#(5 (1 2) "abc")) v)) (vector-set! v i i))))
+(do ((i 0 (+ i 1))) ((= i 1000))
+  (let* ((v (some-vector)) (w (some-vector)) (n (random 8)) (f (lambda l (if (= (length trace) n) (car n) (apply note l)))))
+    (define (g a b c) (f a b))
+    (define (h a b) (f a))
+    (same (vector-map f v) (vector-map h v v))
+    (same (vector-map f v w) (vector-map g v w w))
+    (same (vector-for-each f v) (vector-for-each h v v))
+    (same (vector-for-each f v w) (vector-for-each g v w w))
+    (same (vector-append v w) (vector-append v w '#()))))
+(check wrong => 0)
+(check (list (apply list '(1 2)) (apply list 1 '(2)) (apply list 1 2 '())) => '((1 2) (1 2) (1 2)))
+
+;; f may return again: what has been returned before stays as it was
+(define-syntax again
+  (syntax-rules ()
+    ((_ map x y)
+     (let* ((k* #f) (before #f) (v (map (lambda (a b) (call/cc (lambda (k) (if (= a 2) (set! k* k)) (+ a b)))) x y)))
+       (if k* (let ((k k*)) (set! k* #f) (set! before v) (k 0)) (list before v))))))
+(check (again map '(1 2 3) '(10 20 30 40)) => '((11 22 33) (11 0 33)))
+(check (again vector-map '#(1 2 3) '#(10 20 30 40)) => '(#(11 22 33) #(11 0 33)))
+(check (let* ((k* #f) (before #f) (v (vector-map (lambda (a) (call/cc (lambda (k) (if (= a 2) (set! k* k)) a))) '#(1 2 3))))
+         (if k* (let ((k k*)) (set! k* #f) (set! before v) (k 0)) (list before v)))
+       => '(#(1 2 3) #(1 0 3)))
+
+(finish)

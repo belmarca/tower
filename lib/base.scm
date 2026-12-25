@@ -53,11 +53,14 @@
 ;; (specialize f a ...): a procedure p, such that (p b ...) is (f a ... b ...). The compiler makes
 ;; code for it, that of f with these arguments: see docs/SPECIALIZE.md. Without it, this will do.
 (define (specialize f . known) (lambda more (apply f (append known more))))
-(define (append . lists)
-  (let loop ((l lists))
-    (cond ((null? l) '())
-          ((null? (cdr l)) (car l))
-          (else (%append2 (car l) (loop (cdr l)))))))
+(define append
+  (case-lambda
+    ((a b) (%append2 a b))
+    (lists
+     (let loop ((l lists))
+       (cond ((null? l) '())
+             ((null? (cdr l)) (car l))
+             (else (%append2 (car l) (loop (cdr l)))))))))
 
 (define (append-reverse l tail)
   (if (pair? l) (append-reverse (cdr l) (cons (car l) tail)) (if (null? l) tail (%trap 'reverse l #f))))
@@ -116,24 +119,37 @@
 
 ;; Elements are processed first to last. With several lists, stop with the
 ;; shortest.
-(define (map f l . more)
-  (if (null? more)
-      (%map1 f l)
-      (let loop ((ls (cons l more)))
-        (if (%all-pairs? ls)
-            (let ((x (apply f (%cars ls))))
-              (cons x (loop (%cdrs ls))))
-            (begin (%check-ends 'map ls) '())))))
+(define map
+  (case-lambda
+    ((f l) (%map1 f l))
+    ((f l m)
+     (let loop ((l l) (m m))
+       (if (and (pair? l) (pair? m))
+           (let ((x (f (car l) (car m)))) (cons x (loop (cdr l) (cdr m))))
+           (begin (%check-ends 'map (list l m)) '()))))
+    ((f l . more)
+     (let loop ((ls (cons l more)))
+       (if (%all-pairs? ls)
+           (let ((x (apply f (%cars ls))))
+             (cons x (loop (%cdrs ls))))
+           (begin (%check-ends 'map ls) '()))))))
 
-(define (for-each f l . more)
-  (if (null? more)
-      (let loop ((l l))
-        (cond ((pair? l) (f (car l)) (loop (cdr l)))
-              ((not (null? l)) (%trap 'for-each l #f))))
-      (let loop ((ls (cons l more)))
-        (if (%all-pairs? ls)
-            (begin (apply f (%map1 car ls)) (loop (%map1 cdr ls)))
-            (%check-ends 'for-each ls)))))
+(define for-each
+  (case-lambda
+    ((f l)
+     (let loop ((l l))
+       (cond ((pair? l) (f (car l)) (loop (cdr l)))
+             ((not (null? l)) (%trap 'for-each l #f)))))
+    ((f l m)
+     (let loop ((l l) (m m))
+       (if (and (pair? l) (pair? m))
+           (begin (f (car l) (car m)) (loop (cdr l) (cdr m)))
+           (%check-ends 'for-each (list l m)))))
+    ((f l . more)
+     (let loop ((ls (cons l more)))
+       (if (%all-pairs? ls)
+           (begin (apply f (%cars ls)) (loop (%cdrs ls)))
+           (%check-ends 'for-each ls))))))
 
 (define (%all-pairs? ls)
   (or (null? ls) (and (pair? (car ls)) (%all-pairs? (cdr ls)))))
@@ -142,7 +158,7 @@
   (when (pair? ls)
     (if (not (or (pair? (car ls)) (null? (car ls)))) (%trap who (car ls) #f))
     (%check-ends who (cdr ls))))
-;; (%map1 car ls) and (%map1 cdr ls), but smaller: with those, `map` is too large for specialize-limit.
+;; (%map1 car ls) and (%map1 cdr ls), but smaller.
 (define (%cars ls) (if (null? ls) '() (cons (car (car ls)) (%cars (cdr ls)))))
 (define (%cdrs ls) (if (null? ls) '() (cons (cdr (car ls)) (%cdrs (cdr ls)))))
 
@@ -243,8 +259,10 @@
 (define (odd? n) (eq? (bitwise-and n 1) 1))
 
 (define (abs x) (if (< x 0) (- x) x))
-(define (min x . l) (fold-left (lambda (a b) (if (< b a) b a)) x l))
-(define (max x . l) (fold-left (lambda (a b) (if (> b a) b a)) x l))
+(define min
+  (case-lambda ((a b) (if (< b a) b a)) ((x . l) (fold-left (lambda (a b) (if (< b a) b a)) x l))))
+(define max
+  (case-lambda ((a b) (if (> b a) b a)) ((x . l) (fold-left (lambda (a b) (if (> b a) b a)) x l))))
 
 ;; Like remainder, but the result has the sign of b.
 (define (modulo a b)
