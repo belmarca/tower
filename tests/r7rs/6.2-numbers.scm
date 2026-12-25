@@ -143,7 +143,7 @@
 (check-near (sqrt 2) => 1.4142135623730951)
 (check (sqrt (expt 10 40)) => (expt 10 20))
 (check-near (sqrt (* 2 (expt 10 40))) => 1.4142135623730951e20)
-(deviation "no complex numbers" (check (exact? (sqrt -1)) => #t))
+(check (sqrt -1) => +i)
 (check (values-of (exact-integer-sqrt 4)) => '(2 0))
 (check (values-of (exact-integer-sqrt 5)) => '(2 1))
 (check (values-of (exact-integer-sqrt 0)) => '(0 0))

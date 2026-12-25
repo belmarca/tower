@@ -14,7 +14,14 @@
 
 (define (%exact? x) (if (%integer? x) #t (ratio? x)))
 (define (exact:number? x) (if (flonum? x) #t (%exact? x)))
-(define (%check-number x who) (if (exact:number? x) x (%trap who x #f)))
+;; What to do with operands that are not all real numbers: (f who a b). In R7RS programs, lib/r7rs/complex.scm
+;; puts a procedure here with the first complex number that it makes. Else it is an error.
+(define %complex-arithmetic #f)
+(define (%beyond-reals who a b) (if %complex-arithmetic (%complex-arithmetic who a b) (%trap who a b)))
+
+(define (%check-number x who) (if (exact:number? x) x (%check-other 'real x who)))
+(define (%check-operand x who) (if (exact:number? x) x (%check-other 'number x who)))
+(define (%check-other kind x who) (if %complex-arithmetic (%complex-arithmetic kind x who) (%trap who x #f)))
 
 (define (%top x) (if (ratio? x) (%numerator x) x))
 (define (%bottom x) (if (ratio? x) (%denominator x) 1))
@@ -51,7 +58,7 @@
            (%nearest-flonum (bitwise-or (car q+r) (if (eq? (cdr q+r) 0) 0 1)) (- s))))))
 
 (define (%flonum x who)                 ; any number as a flonum
-  (cond ((flonum? x) x) ((%exact? x) (%exact->flonum x)) (else (%trap who x #f))))
+  (cond ((flonum? x) x) ((%exact? x) (%exact->flonum x)) (else (%check-other 'real x who))))
 
 (define (exact:inexact x) (%flonum x 'inexact))
 (define (exact:exact x)
@@ -80,7 +87,7 @@
              ((and (fixnum? ,a) (flonum? ,b)) (,op (fixnum->flonum ,a) ,b))
              ((and (%exact? ,a) (%exact? ,b)) ,ratio)
              ((and (exact:number? ,a) (exact:number? ,b)) (,op (%flonum ,a ',who) (%flonum ,b ',who)))
-             (else (%trap ',who ,a ,b))))))
+             (else (%beyond-reals ',who ,a ,b))))))
 
 (%define-arithmetic (%exact+ a b) + + (%integer+ a b) (%add-ratios a b %integer+))
 (%define-arithmetic (%exact- a b) - - (%integer- a b) (%add-ratios a b %integer-))
@@ -108,7 +115,7 @@
 
 (define (%reduce who f l unit)
   (cond ((null? l) unit)
-        ((null? (cdr l)) (%check-number (car l) who))
+        ((null? (cdr l)) (%check-operand (car l) who))
         (else (fold-left f (car l) (cdr l)))))
 (define (exact:+ . l) (%reduce '+ %exact+ l 0))
 (define (exact:* . l) (%reduce '* %exact* l 1))
@@ -130,7 +137,7 @@
         ((and (%exact? a) (flonum? b)) (- (%order who b a)))
         ((and (%exact? a) (%exact? b))
          (%compare-integers (%integer* (%top a) (%bottom b)) (%integer* (%top b) (%bottom a))))
-        (else (%trap who a b))))
+        (else (%beyond-reals who a b)))) ; for =: 0 or 1
 
 ;; The nearest flonum to a fixnum in this range is the same number: so to compare two flonums is exact, too. That is
 ;; most of what programs compare; the others go through %order.
@@ -151,7 +158,7 @@
 (define (%chain ok? a l)
   (let loop ((a a) (l l) (result #t))
     (if (null? l) result (loop (car l) (cdr l) (if (ok? a (car l)) result #f)))))
-(define (exact:= a . l) (%chain %exact= (%check-number a '=) l))
+(define (exact:= a . l) (%chain %exact= (%check-operand a '=) l))
 (define (exact:< a . l) (%chain %exact< (%check-number a '<) l))
 (define (exact:> a . l) (%chain %exact> (%check-number a '>) l))
 (define (exact:<= a . l) (%chain %exact<= (%check-number a '<=) l))
