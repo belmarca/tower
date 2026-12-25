@@ -268,7 +268,7 @@
           (else x)))
   (if (circular? x) x (walk x)))
 
-(define (circular? x) (and (= (%steps-left x 10000) 0) (if (%find-labels x #f) #t #f)))
+(define (circular? x) (if (%find-cycles x) #t #f))
 
 ;; The core expression for a constant. With `eval`, it is the object itself. The
 ;; compiler replaces this procedure, as not all objects can be static data.

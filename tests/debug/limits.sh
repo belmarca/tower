@@ -6,9 +6,11 @@
 cd "$(dirname "$0")/../.." || exit 1
 compiler=${1:-build/tower-compiler} tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
 failures=0
-try() {   # megabytes; the rest is for env
-    limit=$1; shift
-    env TOWER_MEMORY="$limit" "$@" "$compiler" --library lib/ --repl < tests/debug/limits.in > "$tmp" 2>&1 &
+# How many errors there are, and so how many levels the REPL has at the end, may change with every megabyte.
+try() { session limits 2 "$@"; session limits-wide 1 "$@"; }
+session() {   # input, errors at least, megabytes; the rest is for env
+    input=$1 least=$2 limit=$3; shift 3
+    env TOWER_MEMORY="$limit" "$@" "$compiler" --library lib/ --repl < tests/debug/$input.in > "$tmp" 2>&1 &
     # Whoever ignores the limit could take all the memory of the machine: watch it, for at most a minute.
     tenths=0 pid=$!
     while used=$(awk '/^VmRSS/ { print int($2 / 1024) }' /proc/$pid/status 2>/dev/null) && [ "$used" ]; do
@@ -16,15 +18,15 @@ try() {   # megabytes; the rest is for env
         sleep 0.1; tenths=$((tenths + 1))
     done
     wait $pid; status=$?
-    awk -v status=$status -v most=$((limit + 40)) '
+    awk -v status=$status -v least=$least -v most=$((limit + 40)) '
         { sub(/^([0-9]*> )+/, "") }
         /^error: out of memory$/ { errors++ }
         /^error/ && !/^error: out of memory$/ || /^fatal/ { print; bad = 1 }
         /^[0-9]+$/ { if ($0 !~ /^(1001|10001|50001|100001)$/) { print "wrong: " $0; bad = 1 } }
         /^peak/ { for (i = 2; i <= NF; i++) if ($i ~ /^[0-9]+$/) peak = $i / 1024 }
         END { if (peak > most) print "used MB: " peak
-              exit bad || status || errors < 3 || !peak || peak > most }' "$tmp" ||
-        { echo "limits: FAILED at $limit MB $*, status $status"; failures=1; }
+              exit bad || status || errors < least || !peak || peak > most }' "$tmp" ||
+        { echo "limits: FAILED, $input at $limit MB $*, status $status"; failures=1; }
 }
 # Places where an earlier collector failed, each in one of its ways (docs/RUNTIME.md says what the limit means).
 for limit in 64 100 200 280 400 560 680; do try $limit; done

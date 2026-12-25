@@ -65,6 +65,20 @@
 (check (read (open-input-string "\"a \\ \r\n  b\\\r c\"")) => "a bc")
 
 ;; 6.13.3 Output
+;; Circular lists, and lists that only are long, of all sizes: what looks for circles changes its ways with the size.
+(define (numbers n) (let loop ((n n) (l '())) (if (= n 0) l (loop (- n 1) (cons n l)))))
+(define (written x) (let ((p (open-output-string))) (write x p) (get-output-string p)))
+(define (without-circle l) (let ((s (written l))) (and (char=? (string-ref s 0) #\() (equal? (read (open-input-string s)) l))))
+(define (with-circle k n)               ; n numbers, the last leads back to number k
+  (let* ((l (numbers n)) (again (list-tail l k)))
+    (set-cdr! (list-tail l (- n 1)) again)
+    (let* ((s (written (if (= k 0) l (vector 'x l)))) (x (read (open-input-string s))) (copy (if (= k 0) x (vector-ref x 1))) (from (list-tail copy k)))
+      (and (= (car (list-tail copy (- n 1))) n) (eq? (list-tail copy n) from) (= (car from) (+ k 1))
+           (string=? (substring s (- (string-length s) (if (= k 0) 7 9)) (string-length s)) (if (= k 0) " . #0#)" " . #0#)))"))))))
+(define sizes '(1 3 98 99 100 101 998 1000 1001 9999 10000 10001 40000 120000))
+(check (map without-circle (map numbers sizes)) => (map (lambda (n) #t) sizes))
+(check (map (lambda (n) (with-circle 0 n)) sizes) => (map (lambda (n) #t) sizes))
+(check (map (lambda (n) (with-circle (quotient n 2) n)) sizes) => (map (lambda (n) #t) sizes))
 (define-syntax output (syntax-rules () ((_ write x ...) (let ((p (open-output-string))) (write x ... p) (get-output-string p)))))
 (check (output write '(a "b\n" #\c 1.5 #t () #(1 "x") #u8(1 2) (d . e))) => "(a \"b\\n\" #\\c 1.5 #t () #(1 \"x\") #u8(1 2) (d . e))")
 (check (output display '(a "b\n" #\c 1.5 #("x"))) => "(a b\n c 1.5 #(x))")

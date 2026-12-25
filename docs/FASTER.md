@@ -258,6 +258,15 @@ through memory (4); one more word to save, and moves between registers (the rest
 A is one line, but its instructions are the cheapest there are, so the time may not follow. What Chez does beyond this (the count of arguments in a register, one test for each cycle and not for each segment) changes the convention of calls
 and the rule for space tests in RUNTIME.md: larger, and only after A to C.
 
+**Tried and rejected: return addresses without adding and subtracting a tag.** Four bytes in front of each segment would make its own address end in 100, the tag (VALUES.md):
+
+- `patchable_function_entry(4, 4)` beside `aligned(16)` puts them there (gcc 15 and 16, also with `-fPIC` and `-flto`; clang not tried). It saves about one instruction for each return, not the two that
+  one expects, as gcc mostly loads the address into a register anyway: 1.6% fewer instructions in the code of a program, at most some 1.3% executed (an estimate), for 2 to 3% more code. And it lists each
+  function in a section of its own, 32 bytes with the relocation, 490 KB for the compiler, which only a script for the linker takes out again.
+- `asm(".p2align 4; .skip 4")` in front of each function is wrong without `-fno-toplevel-reorder`: gcc moves the functions, but not the bytes.
+
+Too little for an attribute that ties us to one compiler, a linker script, and a check at the start of each program.
+
 ## 6. The list
 
 By (gain over many programs) / (lines). Lines of things not built are guesses. "Failed if" is meant for time on a quiet machine, over all of ecraven's programs and bench/.
