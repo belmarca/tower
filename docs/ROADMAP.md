@@ -127,6 +127,9 @@ problems were fixed on the way; these remain, the most annoying first.
       0.65 s, nothing for the compiler, and entries take half as much memory again. Only if large tables of strings matter
 - [~] Regular expressions as a library (branch `regexp`), on `specialize`: a pattern that is known when we compile becomes a procedure for it, like the matcher in
       `examples/languages`; other patterns are interpreted by the same code. Then `format` in the same way
+- [~] **Defect in main:** a wrong number of arguments for a library procedure, `(string-split "a b")`, ends the compilation with "IR error", unless
+      `--whole` is given (branch `lines`)
+- [~] Errors at run time in procedures that were inlined say only `0 in %main`; `tower debug` shows the lines (branch `lines`)
 - [~] **Defects of names, in main:** a macro of a module can mean a procedure of the user, if that is defined after the macro's use and has
       the name of one that the macro needs; a user's macro called `list` can disturb the compiler; library macros call the user's `error`
 - [~] **Defects of compile time:** the library's new procedures for messages (22% for small whole programs, above); a procedure with many `assert`s
