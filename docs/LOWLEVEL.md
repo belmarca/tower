@@ -5,7 +5,7 @@ loads and stores. It has the same syntax, the same macros and the same compiler.
 checks a type or fails. Parts of the runtime can be written in it once, instead of once for each host.
 
 This is a prototype. Strings (`lib/low.scm`), UTF-8, characters, tokens and short numbers in the buffers of ports for R7RS
-(`lib/r7rs/utf-8.scm`, `lib/r7rs/buffers.scm`) and a small virtual machine (`examples/vm.scm`) use it.
+(`lib/r7rs/utf-8.scm`, `lib/r7rs/buffers.scm`), the shortest digits of flonums (`lib/r7rs/decimals.scm`) and a small virtual machine (`examples/vm.scm`) use it.
 
 ## In one example
 

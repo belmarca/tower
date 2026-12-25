@@ -56,6 +56,9 @@ runs each: trust the direction, not the digits.
   compute: in `ack`, `(- m 1)`. Then `jo` is no longer enough: the flag is saved, and the difference
   kept over a call. Without this (`no-code-hoisting`, in vm.h) `ack` executes 16% fewer instructions, `nqueens`
   5%, the other 14 programs of `bench/` the same number. Not measured yet: time.
+- **Write where the text is wanted.** `write` of R7RS puts numbers and strings straight into the buffer of the port. Instructions for each
+  datum, before and after: a small integer 889, 273; a flonum with 17 digits 29022, 882; a symbol 6461, 307; a string of 29 bytes 4524, 605.
+  It costs every R7RS program that prints 25 KB (`hello`, stripped: 786 to 812 KB, 3%), also one that never prints a flonum.
 
 ## Placement
 
@@ -80,6 +83,23 @@ do not matter in these programs. No place is good for all of them.
 **Comparing times.** One executable of each version cannot show a difference below 10 or 20%, however often it runs. `tools/compare-times` links
 each program for all four places and compares the means: it shows differences of about 3% in one program, if the machine is not too busy.
 Counting instructions has no such problem, but does not see these effects at all.
+
+**Options against it: none of them helps.** The mean time relative to `-O2`, over bytecode, nqueens, sha256, quicksort, spectral-norm, fib,
+conform, lattice and earley, each at the four places in two orders, least of 5 runs by turns, on a very busy machine (load 45):
+
+| | mean, +-1.9% | worst program | size of the code and constants |
+|---|--:|--:|--:|
+| functions and segments at multiples of 32 | 0.997 | 1.05 | +3.5% |
+| at multiples of 64 | 0.987 | 1.03 | +12% |
+| `-fno-align-jumps -fno-align-loops -fno-align-labels` | 1.011 | 1.03 | -4% |
+| `--param max-grow-copy-bb-insns=12` (8) | 1.002 | 1.02 | +0.2% |
+| `-falign-loops=32` | 1.015 | 1.07 | +0.2% |
+| `rt_retry`, `rt_retry_return` and `rt_trap` declared `cold` | 0.998 | 1.04 | +7% |
+
+A single program is uncertain by 3 to 9% here, so its worst value says little; a gain of the mean below 2% would not show. The last one moves the blocks
+that end in a slow path, a sixth to a fifth of the bytes of segments, away from the others; most of its 7% are tables for unwinding. GCC takes the same time for all, within 3%.
+`-falign-functions` does not reach segments, which have their own `aligned(16)` in vm.h: that was changed, too. `-mbranches-within-32B-boundaries`
+is for an erratum of Intel's Skylake and its successors, and was not tried.
 
 ## Parts
 
