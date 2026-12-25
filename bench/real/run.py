@@ -157,7 +157,7 @@ def main():
                 if i == 0 or r['system'] != 'count':
                     text = run_once(r, expected)
                     if o.small and text is not None:
-                        expected = expected or text
+                        expected = expected or text     # the first system's is compared with those that follow
         for r in rows:
             wrong += r['result'] != 'right'
             show = lambda key, form: format(r[key], form) if key in r else ' ' * int(form.split('.')[0])
