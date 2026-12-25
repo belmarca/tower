@@ -53,6 +53,11 @@ timeout 120 build/tower-compiler --repl < tests/debug/repl.in > "$tmp/repl" 2>&1
 check repl
 # Mistakes in what is typed; short forms of things of the library
 timeout 120 build/tower-compiler --repl < tests/debug/mistakes.in > "$tmp/mistakes" 2>&1
+# files to load first, of which one does not exist and one fails
+for compiler in tower-compiler tower-r7rs; do
+    timeout 120 build/$compiler --repl nosuch.scm tests/debug/loaded.scm < tests/debug/loaded.in 2>&1; echo "status $?"
+done > "$tmp/loaded"
+check loaded
 check mistakes
 if command -v python3 > /dev/null; then
     timeout 120 python3 tests/debug/control-c.py build/tower-compiler --repl > "$tmp/control-c" 2>&1
