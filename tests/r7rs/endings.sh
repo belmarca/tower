@@ -136,6 +136,19 @@ library='(define-library (test drop)
 (newline)'
 ending 0 'body (42 (1 0))' "$library"
 ending 0 'body (42 (1 0))' "$library" x
+# Mistakes in them are still found.
+ending 0 'e.scm:6: warning: unbound variable: missing
+e.scm:5: warning: in the procedure that starts here, wrong number of arguments in call to (test mistakes)two
+1' '(define-library (test mistakes)
+  (export unused two)
+  (import (scheme base))
+  (begin
+    (define (unused x)
+      (missing x) (list (two 1)))
+    (define (two a b) (if (> a 0) (two (- a 1) b) b))))
+(import (scheme base) (scheme write) (test mistakes))
+(display 1)
+(newline)'
 printf '%s\n' "$library" >e.scm
 if "$root/bin/tower" --r7rs e.scm -c -o e.c && grep -q '(test drop)effect!\|(test drop)used' e.c && ! grep -q 'unused' e.c
 then passed=$((passed + 1)); else failed=$((failed + 1)); echo '  FAILED: what is compiled of a library'; fi

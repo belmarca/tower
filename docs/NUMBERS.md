@@ -159,7 +159,8 @@ tell if both operands are fixnums and the result is one, too.
   below 150 digits; otherwise division by a prepared divisor. *They are not for secrets*: time depends on the data.
 - **Ratios**: sums and products with the small divisors of Knuth, 4.5.1.
 - **To flonums** all conversions are correctly rounded, also to subnormal numbers. Comparisons of an exact number with a flonum
-  are exact, so `=` stays transitive.
+  are exact, so `=` stays transitive. An integer up to 2^53 is compared as a flonum, since it is one: 93 instructions
+  with the call, where making the other one an exact number first took 900 to 2500.
 
 ## What programs see
 

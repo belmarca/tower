@@ -77,12 +77,14 @@
 ;;; ---------------------------------------------------------------- Arithmetic
 
 ;; (%define-arithmetic (f a b) who integer ratio): integer and ratio are the values for
-;; two integers, and for two exact numbers.
+;; two integers, and for two exact numbers. A flonum and a fixnum meet often, and have rows of their own.
 (define-macro (%define-arithmetic header who op integer ratio)
   (let ((a (cadr header)) (b (caddr header)))
     `(define ,header
        (cond ((and (%integer? ,a) (%integer? ,b)) ,integer)
              ((and (flonum? ,a) (flonum? ,b)) (,op ,a ,b))
+             ((and (flonum? ,a) (fixnum? ,b)) (,op ,a (fixnum->flonum ,b)))
+             ((and (fixnum? ,a) (flonum? ,b)) (,op (fixnum->flonum ,a) ,b))
              ((and (%exact? ,a) (%exact? ,b)) ,ratio)
              ((and (exact:number? ,a) (exact:number? ,b)) (,op (%flonum ,a ',who) (%flonum ,b ',who)))
              (else (%beyond-reals ',who ,a ,b))))))
@@ -137,11 +139,19 @@
          (%compare-integers (%integer* (%top a) (%bottom b)) (%integer* (%top b) (%bottom a))))
         (else (%beyond-reals who a b)))) ; for =: 0 or 1
 
-(define (%exact= a b) (= (%order '= a b) 0))
-(define (%exact< a b) (< (%order '< a b) 0))
-(define (%exact> a b) (> (%order '> a b) 0))
-(define (%exact<= a b) (<= (%order '<= a b) 0))
-(define (%exact>= a b) (>= (%order '>= a b) 0))
+;; The nearest flonum to a fixnum in this range is the same number: so to compare two flonums is exact, too. That is
+;; most of what programs compare; the others go through %order.
+(define (%as-flonum? x) (and (fixnum? x) (<= -9007199254740992 x 9007199254740992)))
+(define-macro (%define-comparison name op)
+  `(define (,name a b)
+     (cond ((and (flonum? a) (%as-flonum? b)) (,op a (fixnum->flonum b)))
+           ((and (flonum? b) (%as-flonum? a)) (,op (fixnum->flonum a) b))
+           (else (,op (%order ',op a b) 0)))))
+(%define-comparison %exact= =)
+(%define-comparison %exact< <)
+(%define-comparison %exact> >)
+(%define-comparison %exact<= <=)
+(%define-comparison %exact>= >=)
 
 ;; Is (ok? x y) true of all neighbours x y in the list a . l? All are compared, even after
 ;; a failure, in order to check their types.
@@ -154,9 +164,9 @@
 (define (exact:<= a . l) (%chain %exact<= (%check-number a '<=) l))
 (define (exact:>= a . l) (%chain %exact>= (%check-number a '>=) l))
 
-(define (exact:zero? x) (if (fixnum? x) (eq? x 0) (%exact= x 0)))
-(define (exact:positive? x) (if (fixnum? x) (> x 0) (%exact> x 0)))
-(define (exact:negative? x) (if (fixnum? x) (< x 0) (%exact< x 0)))
+(define (exact:zero? x) (cond ((fixnum? x) (eq? x 0)) ((flonum? x) (= x 0.)) (else (%exact= x 0))))
+(define (exact:positive? x) (cond ((fixnum? x) (> x 0)) ((flonum? x) (> x 0.)) (else (%exact> x 0))))
+(define (exact:negative? x) (cond ((fixnum? x) (< x 0)) ((flonum? x) (< x 0.)) (else (%exact< x 0))))
 
 ;; If one argument is inexact, so is the result.
 (define (%choose who better? x l)
