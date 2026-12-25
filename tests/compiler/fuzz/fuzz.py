@@ -217,6 +217,8 @@ class Fuzzer:
             a, b = expected.get(number), translate(got.get(number, 'MISSING'), table)
             if a is None or a.startswith('STOPPED') or 'out of memory' in a:
                 continue                        # too big a program
+            if '#<procedure> got ' in a:        # the seed does not know the names and parameters of primitives
+                b = re.sub(r'#<procedure [^>]*> takes [^"]*?, got ', '#<procedure> got ', b)
             if a != b or '\nMACRO ' in '\n' + b:   # by hand and by the macro, see macros.py
                 different.append((number, a, b))
         for suffix in ['', '.c', '.scm', '-definitions.scm', '-run.scm', '-r7rs.scm']:

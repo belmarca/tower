@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Random programs of several modules, changed step by step and built again each time.
 
-    projects.py [--tree DIR] [--first N] [--count N] [--steps N] [--jobs N] [--quick]
+    projects.py [--tree DIR] [--first N] [--count N] [--only N,N] [--steps N] [--jobs N] [--quick]
                 [--build DIR] [--opt=-O2] [--no-reduce]
     projects.py --show N        print project N at each step
 
@@ -795,6 +795,7 @@ def main():
     p.add_argument('--tree', default=ROOT)
     p.add_argument('--first', type=int, default=0)
     p.add_argument('--count', type=int, default=20)
+    p.add_argument('--only', help='these numbers: 0,10')
     p.add_argument('--steps', type=int, default=8)
     p.add_argument('--jobs', type=int, default=2)
     p.add_argument('--build', default=ROOT + '/build/projects')
@@ -829,7 +830,8 @@ def main():
             return number, states, w
     failures = 0
     with ThreadPoolExecutor(options.jobs) as pool:
-        for found in pool.map(test, range(options.first, options.first + options.count)):
+        numbers = [int(n) for n in options.only.split(',')] if options.only else range(options.first, options.first + options.count)
+        for found in pool.map(test, numbers):
             if found:
                 failures += 1
                 number, states, w = found
@@ -843,7 +845,7 @@ def main():
                     write_failure(states, f'{build}/failure-{number}', w)
                     print(f'  reduced: {build}/failure-{number}, {len(states)} steps\n  {w.details}', flush=True)
     counts = ', '.join(f'{n} {what}' for what, n in sorted(tester.counts.items()))
-    print(f'projects {options.first} to {options.first + options.count - 1}: {failures} wrong ({counts})')
+    print(f'projects {options.only or f"{options.first} to {options.first + options.count - 1}"}: {failures} wrong ({counts})')
     return 1 if failures else 0
 
 

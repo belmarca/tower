@@ -218,10 +218,11 @@ done
 ls .tower | grep new && fail "directories left behind"
 echo "modules: several compilers at the same time ok"
 
-# ---- Random programs of several modules, changed step by step (see projects.py, which can do much more)
+# ---- Random programs of several modules, changed step by step (see projects.py, which can do much more).
+# These two have found the four bugs that ../compiler/fuzz/planted.py plants here.
 
 # These steps still find known defects: headers and relative -I, and two compilers with different options
-"$here/projects.py" --tree "$root" --build "$tmp/projects" --quick --no-reduce --jobs 3 --first 100 --count 3 --steps 6 \
+"$here/projects.py" --tree "$root" --build "$tmp/projects" --quick --no-reduce --jobs 2 --only 0,10 \
     --without header,relative,two,interrupt || fail "random programs of several modules"
 
 [ $failed = 0 ] && echo "modules: all tests passed"

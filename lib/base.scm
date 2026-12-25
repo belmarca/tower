@@ -60,7 +60,7 @@
           (else (%append2 (car l) (loop (cdr l)))))))
 
 (define (append-reverse l tail)
-  (if (pair? l) (append-reverse (cdr l) (cons (car l) tail)) tail))
+  (if (pair? l) (append-reverse (cdr l) (cons (car l) tail)) (if (null? l) tail (%trap 'reverse l #f))))
 
 (define (reverse l) (append-reverse l '()))
 
@@ -121,29 +121,38 @@
       (%map1 f l)
       (let loop ((ls (cons l more)))
         (if (%all-pairs? ls)
-            (let ((x (apply f (%map1 car ls))))
-              (cons x (loop (%map1 cdr ls))))
-            '()))))
+            (let ((x (apply f (%cars ls))))
+              (cons x (loop (%cdrs ls))))
+            (begin (%check-ends 'map ls) '())))))
 
 (define (for-each f l . more)
   (if (null? more)
       (let loop ((l l))
-        (when (pair? l) (f (car l)) (loop (cdr l))))
+        (cond ((pair? l) (f (car l)) (loop (cdr l)))
+              ((not (null? l)) (%trap 'for-each l #f))))
       (let loop ((ls (cons l more)))
-        (when (%all-pairs? ls)
-          (apply f (%map1 car ls))
-          (loop (%map1 cdr ls))))))
+        (if (%all-pairs? ls)
+            (begin (apply f (%map1 car ls)) (loop (%map1 cdr ls)))
+            (%check-ends 'for-each ls)))))
 
 (define (%all-pairs? ls)
   (or (null? ls) (and (pair? (car ls)) (%all-pairs? (cdr ls)))))
+;; Those that are longer than the shortest one are not looked at any further.
+(define (%check-ends who ls)
+  (when (pair? ls)
+    (if (not (or (pair? (car ls)) (null? (car ls)))) (%trap who (car ls) #f))
+    (%check-ends who (cdr ls))))
+;; (%map1 car ls) and (%map1 cdr ls), but smaller: with those, `map` is too large for specialize-limit.
+(define (%cars ls) (if (null? ls) '() (cons (car (car ls)) (%cars (cdr ls)))))
+(define (%cdrs ls) (if (null? ls) '() (cons (cdr (car ls)) (%cdrs (cdr ls)))))
 
 (define (append-map f l)
   (if (pair? l)
       (let ((x (f (car l)))) (%append2 x (append-map f (cdr l))))
-      '()))
+      (if (null? l) '() (%trap 'append-map l #f))))
 
 (define (filter keep? l)
-  (cond ((not (pair? l)) '())
+  (cond ((not (pair? l)) (if (null? l) '() (%trap 'filter l #f)))
         ((keep? (car l)) (cons (car l) (filter keep? (cdr l))))
         (else (filter keep? (cdr l)))))
 
@@ -159,10 +168,10 @@
           (else (loop (cdr l) (cons (car l) seen))))))
 
 (define (fold-left f acc l)             ; (f (f (f acc 1) 2) 3)
-  (if (pair? l) (fold-left f (f acc (car l)) (cdr l)) acc))
+  (if (pair? l) (fold-left f (f acc (car l)) (cdr l)) (if (null? l) acc (%trap 'fold-left l #f))))
 
 (define (fold-right f acc l)            ; (f 1 (f 2 (f 3 acc)))
-  (if (pair? l) (f (car l) (fold-right f acc (cdr l))) acc))
+  (if (pair? l) (f (car l) (fold-right f acc (cdr l))) (if (null? l) acc (%trap 'fold-right l #f))))
 
 ;; The first element satisfying ok?, or #f.
 (define (find ok? l)
@@ -181,7 +190,7 @@
 
 ;;; ---------------------------------------------------------------- Vectors
 
-(define (list->vector l) (%list->vector l))
+(define (list->vector l) (if (list? l) (%list->vector l) (%trap 'list->vector l #f)))
 (define (vector->list v) (%vector->list v))
 
 (define (vector-fill! v x)
@@ -474,7 +483,7 @@
         (let ((half (quotient n 2)))
           (let ((a (take half)))
             (%merge! a (take (- n half)) less?)))))
-  (if (pair? l) (take (length l)) '()))
+  (cond ((pair? l) (take (length l))) ((null? l) '()) (else (%trap 'sort l #f))))
 
 ;; Merge two sorted non-empty lists. When equal, elements of a go first.
 (define (%merge! a b less?)
