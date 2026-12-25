@@ -51,6 +51,7 @@
   (+ a b) (- a b) (* a b) (/ a b) (= a b) (< a b) (> a b) (<= a b) (>= a b)
   (+ (* a b) a) (- (* a a) (* b b)) (* (- a b) (+ a b)) (/ (+ a b) (- a b))
   (+ a b a) (- a b 1) (* 2 a b) (/ a 2 b) (* (+ 1 2) a b) (* a (/ 1 3) b)
+  (< a b 3) (<= 0 a b) (= a b a) (> b a 1/2) (>= b 0. a) (< 1 a 2 b) (< 2 1 a) (<= 1 2 a b)
   (< (+ (* a a) (* b b)) 4.) (> (- a) b) (= (* a 2) (+ b 1)) (>= (sqrt a) (sqrt b))
   (+ (- a) (- b)) (- (- a (* b .5))) (+ (inexact a) b)
   (quotient a b) (remainder a b) (+ (* (quotient a b) b) (remainder a b)) (quotient (* a (+ a b)) 2)

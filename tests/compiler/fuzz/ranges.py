@@ -95,7 +95,7 @@ def program(number, procedures, r7rs):
 
 
 def output(command, limit, environment=None, must_end=True):
-    status, out, err = run(command, limit, 2000, env=environment)
+    status, out, err = run(command, limit, 3000, env=environment)
     if must_end and isinstance(status, str):       # that says nothing about the compiler's facts
         sys.exit(f"ranges.py: stopped ({status}): {' '.join(command)}")
     text = out.decode("utf-8", "replace")

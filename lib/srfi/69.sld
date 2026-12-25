@@ -37,7 +37,7 @@
           hash-table->alist hash-table-copy hash-table-merge!
           hash string-hash string-ci-hash hash-by-identity)
   (import (scheme base) (scheme char) (scheme cxr)
-          (rename (only (tower core) %hash %mix %text=? text-chars string-hash symbol-hash %gc-count
+          (rename (only (tower core) %hash %mix %text=? %same-texts %hash-text %hash-words %type:text text-chars string-hash symbol-hash %gc-count
                         fixnum? flonum? bignum? ratio? %complex? %complex-real %complex-imaginary
                         %fx< %fx>= %fxand %fxor %fxxor %wrap+ %wrap- %wrap* %shift-left %shift-right)
                   (string-hash bytes-hash)))
@@ -111,14 +111,15 @@
              (%fxand s 1023)))
 
     ;; The same for the same characters, however they are stored: lib/r7rs/strings.scm.
-    (define (text-hash s)
+    (define (text-hash s) (or (%hash-text s %type:text) (wide-hash s)))
+    (define (wide-hash s)
       (let ((chars (text-chars s)))
         (if (bytevector? chars)
-            (bytes-hash chars)
+            (%hash-words chars)
             (let* ((n (vector-length chars)) (bytes (make-bytevector n 0)))
               (let loop ((i 0) (h n) (wide? #f))
                 (if (= i n)
-                    (if wide? h (bytes-hash bytes))
+                    (if wide? h (%hash-words bytes))
                     (let ((c (char->integer (vector-ref chars i))))
                       (if (< c 256) (bytevector-u8-set! bytes i c))
                       (loop (+ i 1) (%mix (%wrap+ (%wrap* h 31) c)) (or wide? (>= c 256))))))))))
@@ -209,11 +210,17 @@
         ((_ t k)
          (let ((hash (hash-of t)))
            (cond ((and (or (fixnum? k) (symbol? k)) (or (not hash) (eq? hash eqv-code) (eq? hash equal-code))) (word-code k))
+                 ((and (or (eq? hash string-code) (eq? hash equal-code)) (%hash-text k %type:text)) => code)
                  (hash (hash k))
                  (else (eq-code k)))))))
     (define-syntax same-key?
       (syntax-rules ()
-        ((_ same? key k) (or (eq? key k) (and same? (not (eq? key hole)) (same? key k))))))
+        ((_ t key k)
+         (or (eq? key k)
+             (let* ((same? (same-of t))
+                    ;; Do we know that two strings are the same key if they have the same characters, and only then?
+                    (same (if (or (eq? same? %text=?) (eq? same? equal?)) (%same-texts key k %type:text) 0)))
+               (if (eq? same 0) (and same? (not (eq? key hole)) (same? key k)) same))))))
     ;; The place of the key k, of code h, among the entries, or a negative number.
     (define-syntax search
       (syntax-rules ()
@@ -221,7 +228,7 @@
          (let ((entries (entries-of t)) (start (index-start h index)))
            (let loop ((i start))
              (let ((w (vector-ref index i)))
-               (cond ((and (eq? (%shift-right w 29) h) (let ((key (vector-ref entries (word-place w)))) (let ((same? (same-of t))) (same-key? same? key k))))
+               (cond ((and (eq? (%shift-right w 29) h) (let ((key (vector-ref entries (word-place w)))) (same-key? t key k)))
                       (word-place w))
                      ((%fx< w 0) -1)
                      (else (let ((i (index-next i index))) (if (eq? i start) -1 (loop i)))))))))))
@@ -247,12 +254,12 @@
               (else (find-moved t k)))))
     ;; Make a new index for the next search. This one looks through the entries, which is right whatever moves.
     (define (find-moved t k)
-      (let ((entries (entries-of t)) (used (used-of t)) (index (index-of t)) (same? (same-of t)))
+      (let ((entries (entries-of t)) (used (used-of t)) (index (index-of t)))
         (if (not (eq? (collections index) (%gc-count)))
             (set-index! t (make-index (hash-of t) entries used (- (vector-length index) 1))))
         (let loop ((at 0))
           (cond ((>= at used) -1)
-                ((let ((key (vector-ref entries at))) (same-key? same? key k)) at)
+                ((let ((key (vector-ref entries at))) (same-key? t key k)) at)
                 (else (loop (+ at 3)))))))
 
     ;; ---- Changes

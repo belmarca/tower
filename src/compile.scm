@@ -324,7 +324,7 @@
 (define (compile-items library program exported)
   (reset-globals! library)
   (set! found-names (make-table))
-  (let* ((items (optimize library program (cons '%trap exported) (optional-in program)))
+  (let* ((items (optimize library (append (host-setup) program) (cons '%trap exported) (optional-in program)))
          (exported (append exported (table-keys found-names)))
          (_ (set! executable? #t))
          (procs (map improve (lower-program (remove constant-item? items)))))
@@ -351,7 +351,7 @@
   (set! executable? #f)
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))
-  (cdr (optimize-parts (linkable library) program '() optional)))
+  (cdr (optimize-parts (linkable library) (append (host-setup) program) '() optional)))
 
 (define (check-calls x source)           ; of procedures that are not ours; `lower-call' looks at the others
   (match x

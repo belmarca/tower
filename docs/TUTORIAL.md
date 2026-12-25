@@ -246,8 +246,8 @@ SEGMENT(f_sum_of_squares) {
     {
         if (IS_PAIR(l_2)) {
             word x_1 = CAR(l_2);
-            word t_1; MUL(t_1, x_1, x_1, TRAP(OBJECT_IN(k_sum_of_squares_1), BLAME(SHARED_SYM(star), SHARED_SYM(overflow), x_1, x_1), x_1, x_1));
-            word t_2; ADD(t_2, acc_1, t_1, TRAP(OBJECT_IN(k_sum_of_squares_1), BLAME(SHARED_SYM(plus), SHARED_SYM(overflow), acc_1, t_1), acc_1, t_1));
+            word t_1; MUL(t_1, x_1, x_1, TRAP(OBJECT_IN(k_sum_of_squares_2), BLAME(SHARED_SYM(star), SHARED_SYM(overflow), x_1, x_1), x_1, x_1));
+            word t_2; ADD(t_2, acc_1, t_1, TRAP(OBJECT_IN(k_sum_of_squares_2), BLAME(SHARED_SYM(plus), SHARED_SYM(overflow), acc_1, t_1), acc_1, t_1));
             word t_3 = CDR(l_2);
             acc_1 = t_2;
             l_2 = t_3;
@@ -441,7 +441,7 @@ $ tower run words.scm input
 5 words, the longest is bird
 error: >: not both numbers: ("cat" . 1) ("the" . 3)
   0 in lambda (words.scm:14)
-  1 in %merge! (lib/base.scm:...): a = (("the" . 3)), b = (("cat" . 1)), less? = #<procedure lambda words.scm:14>, head = (0), tail = (0)
+  1 in take (lib/base.scm:...): a = (("the" . 3)), b = (("cat" . 1)), head = (0), tail = (0)
   2 in take (lib/base.scm:...): rest = (("and" . 2) ("dog" . 1) ("bird" . 1)), n = 5, half = 2
   3 in report (words.scm:12)
   4 in %main
@@ -455,7 +455,7 @@ variables of the program can be used:
 5 words, the longest is bird
 error: >: not both numbers: ("cat" . 1) ("the" . 3)
   0 in lambda (words.scm:14)
-  1 in %merge! (lib/base.scm:...): a = (("the" . 3)), b = (("cat" . 1)), less? = #<procedure lambda words.scm:14>, head = (0), tail = (0)
+  1 in take (lib/base.scm:...): a = (("the" . 3)), b = (("cat" . 1)), head = (0), tail = (0)
   2 in take (lib/base.scm:...): rest = (("and" . 2) ("dog" . 1) ("bird" . 1)), n = 5, half = 2
   3 in report (words.scm:12)
   4 in %main
@@ -806,7 +806,8 @@ $ cd "$TOWER" && cmp build/squares-1.c build/squares-2.c && bin/tower build/squa
 (0 1 4 9 16)
 ```
 
-To change the compiler, edit `src/`, and say `make`. The passes are, in this order, `expand`,
+To change the compiler, edit `src/`, and say `make quick`: the last compiler makes the new one, and gcc compiles only the parts
+that have changed. Before you give it to others, say `make`, which starts from the seed, as do `make check` and `make reproduce`. The passes are, in this order, `expand`,
 `optimize`, `lower`, `improve` and `backend-c`; `src/compile.scm` puts them together. `--ir` stops
 before the last one:
 

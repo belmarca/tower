@@ -56,7 +56,7 @@
 (define (%spawn thunk name leave report)
   (let* ((parent (current-thread))      ; from now on there are threads
          (t (make-thread #f #f '() #f #f (if (pair? name) (car name) #f) 'closed #f))
-         (handlers (list (lambda (c) (%fail-thread t c leave report))))
+         (handlers (letrec ((failed (lambda (c) (%fail-thread t c leave report)))) (list failed)))   ; a name for %without-threads
          (dynamic (cons (cons 'handlers handlers) (%dynamic))))
     (set-cdr! handlers handlers)        ; see %fail-thread
     (if (pair? name) (begin (%register! parent) (%register! t)))

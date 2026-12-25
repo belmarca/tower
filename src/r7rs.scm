@@ -247,9 +247,23 @@
        (else #f)))
     ((2) (and (assq name arithmetic-operations) (apply binary args)))
     ((0) #f)
-    ;; All arguments are computed before the first addition. (With so many, a comparison is a call.)
-    (else (and (memq name '(r7:+ r7:- r7:* r7:/))
-               (with-atoms args (lambda atoms (fold-left binary (car atoms) (cdr atoms))))))))
+    ;; All arguments are computed before the first addition or comparison.
+    (else
+     (cond ((memq name '(r7:+ r7:- r7:* r7:/))
+            (with-atoms args (lambda atoms (fold-left binary (car atoms) (cdr atoms)))))
+           ((and (memq name '(r7:= r7:< r7:> r7:<= r7:>=)) (<= (length args) 4))
+            (with-atoms args (lambda atoms (chain binary name atoms))))
+           (else #f)))))
+;; (< a b c): is a < b, and b < c? The answer is no as soon as one of them says so, but what has not been looked at must be a number;
+;; if it is neither a fixnum nor a flonum, the procedure for any number of arguments finds that out.
+(define (chain binary name atoms)
+  (define (no rest)
+    (if (null? rest) ''#f
+        (list 'if (list 'prim 'fixnum? (car rest)) (no (cdr rest))
+              (list 'if (list 'prim 'flonum? (car rest)) (no (cdr rest)) (cons 'call (cons (list 'global name) atoms))))))
+  (let loop ((l atoms))
+    (let ((test (binary (car l) (cadr l))))
+      (if (null? (cddr l)) test (list 'if test (loop (cdr l)) (no (cddr l)))))))
 
 ;; ---- Constants -----------------------------------------------------------------------------
 

@@ -23,6 +23,7 @@ programs that once failed are kept. When you fix a bug, add it there, reduced.
 | `everyday.py` | the part of the generator for what people write |
 | `r7rs.py`, `macros.py`, `prelude-r7rs.scm` | programs in R7RS, see below |
 | `arithmetic.py` | another generator, `--arithmetic`, for the modes r7rs* and exact*: exact numbers and flonums mixed, near the limits of fixnums, and errors in the middle. Gambit is given our rules where R7RS leaves them open, so these are not tested |
+| `control.py`, `prelude-control.scm` | another generator, `--control`, for the modes r7rs*: continuations that leave loops, are passed on, kept and called again, with dynamic-wind, guard, handlers, parameters, deep recursion and threads (in Gambit the bodies of the threads run one after the other). `--against evaluator`, or a directory with another version of the system, compares with that instead of Gambit |
 | `coverage.py`, `constructs.scm` | list the constructs that people write and random programs do not contain |
 | `modules.py` | divides a program over several files |
 | `mistakes.py` | small programs with one mistake each, run one by one: `tower run`, executables and the REPL must say the same, with the line of the mistake, and never show our own frames. 20 of them are in `tests/cli/run.sh` |
@@ -211,7 +212,9 @@ Each names the changes that can show it, 3 or 4 for a project:
 | part-options | 2 of 3: another result |
 | places | 3 of 3: another result |
 | link-objects | 2 of 3: another result |
-| link-output | not in 3 projects: by chance none of them replaced the executable by another. `run.sh` there has a test for it |
+| link-output | not in 3 projects: by chance none of them replaced the executable by another. `../../modules/run.sh` catches it ("not linked: another file") |
+
+And one is in the parts that `make` keeps: kept-options, which the test of the kept parts catches (`../../cli/parts.sh`).
 
 ## Planted bugs: direct functions
 

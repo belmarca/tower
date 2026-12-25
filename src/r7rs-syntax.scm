@@ -70,6 +70,8 @@
 
     (define-syntax parameterize
       (syntax-rules ()
+        ((_ ((parameter value)) body1 body2 ...)
+         (%parameterize-one parameter value (lambda () body1 body2 ...)))
         ((_ ((parameter value) ...) body1 body2 ...)
          (%parameterize (list (cons parameter value) ...) (lambda () body1 body2 ...)))))
 

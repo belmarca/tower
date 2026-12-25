@@ -357,7 +357,7 @@ static _Noreturn void refuse(const struct host_where *where, const char *problem
 bool host_enter(struct host_callback *c, const struct host_where *where, int argument, int export)
 {
     struct host_call *h = vm.host, *owner = h;
-    if (!vm.low) refuse(where, "from an OS thread that is not one of ours");
+    if (!__atomic_load_n(&vm.low, __ATOMIC_RELAXED)) refuse(where, "from an OS thread that is not one of ours");
     if (!h || h->level || !(h->flags & HOST_CALLS_BACK))
         refuse(where, "during a host call that is not declared `calls-back`");
     if (argument >= 0) {

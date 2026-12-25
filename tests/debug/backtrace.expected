@@ -9,5 +9,5 @@ error: +: not both numbers: three 4
   1 in sum (tests/debug/backtrace.scm:5): l = (2 three 4)
   2 in sum (tests/debug/backtrace.scm:5): l = (1 2 three 4)
   3 in average (tests/debug/backtrace.scm:2)
-  4 in report (tests/debug/backtrace.scm:9): name = "second", data = (1 2 three 4)
-  5 in %main
+  4 in report (tests/debug/backtrace.scm:9)
+  5 in %main: l = (1 2 three 4)

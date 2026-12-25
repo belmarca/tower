@@ -12,11 +12,25 @@
 ;; emits code in place. Otherwise it is a runtime procedure: one that comes with
 ;; the program instead of the runtime.
 ;;
+;; What an expansion consists of is ours, except for what goes through `theirs'. R7RS programs
+;; have other names and strings: src/r7rs-host.scm replaces the procedures of the next section.
+;;
 ;; A back end provides (see host-c.scm):
 ;;
 ;;   host-target                     the tag of the bodies it understands
 ;;   (host-struct-forms name body fields)   definitions for define-host-struct
 ;;   code for the operations in host-functions, for %host-set-type and %host-set-export
+
+;; ---- What depends on the front end ------------------------------------------------------------
+
+(define (theirs name) name)              ; a name that the program gave, or can use
+(define (host-text x) (if (string? x) x #f))       ; a string in the program as one of bytes, or #f
+(define (host-place body)                ; (file . line) of a body, or #f
+  (let ((at (assq body source-lines))) (if at (cons source-file (cdr at)) #f)))
+(define (host-error message form) (syntax-error message form))
+;; Expressions: e, given for a parameter, as our operation f wants it; e, passed to us from there, as the program wants it.
+(define (to-host f name type e) e)
+(define (from-host type e) e)
 
 ;; ---- What the program declares ---------------------------------------------------------
 
@@ -102,7 +116,7 @@
 ;; callback-parameter callback-result element (of a list).
 (define (check-type type position form)
   (define (bad message)
-    (syntax-error (string-append "host type " (with-output-to-string (lambda () (write type))) ": " message ", in") form))
+    (host-error (string-append "host type " (with-output-to-string (lambda () (write type))) ": " message ", in") form))
   (define (within? . positions) (memq position positions))
   (define (well-formed? n) (and (list? type) (>= (length type) n)))
   (define (check base)
@@ -164,26 +178,26 @@
                       ((none) (eq? value 'void))
                       (else (eq? value #f))))
                    (_ #f))))
-        (if (not ok?) (syntax-error "bad (if-escape value):" form)))))
+        (if (not ok?) (host-error "bad (if-escape value):" form)))))
 (define (if-escape-value rest) (and (pair? rest) (cdr (car rest))))      ; (value) or #f
 
 ;; ---- Parsing ---------------------------------------------------------------------------------------
 
 (define (host-syntax ok? message form)
-  (if (not ok?) (syntax-error message form)))
+  (if (not ok?) (host-error message form)))
 
 ;; From bodies (target text ...) ..., the one for our target. Several strings are
 ;; as many lines.
 (define (select-body bodies form)
   (for-each (lambda (b)
-              (host-syntax (and (pair? b) (list? b) (symbol? (car b)) (pair? (cdr b)) (every string? (cdr b)))
+              (host-syntax (and (pair? b) (list? b) (symbol? (car b)) (pair? (cdr b)) (every host-text (cdr b)))
                            "expected a body like (c \"text\"):" form))
             bodies)
   (let ((body (assq host-target bodies)))
     (if (not body)
-        (syntax-error (string-append "no body for the target `" (symbol->string host-target) "':") form))
-    (let ((at (assq body source-lines)))
-      (make-host-code (string-join (cdr body) "\n") source-file (if at (cdr at) #f)))))
+        (host-error (string-append "no body for the target `" (symbol->string host-target) "':") form))
+    (let ((place (or (host-place body) (cons source-file #f))))
+      (make-host-code (string-join (map host-text (cdr body)) "\n") (car place) (cdr place)))))
 
 (define (check-params params position form)
   (host-syntax (and (list? params)
@@ -235,15 +249,9 @@
           (types (cons result (map cdr params))))
       (host-syntax (not (and (pair? flags) (any (lambda (t) (eq? t 'any)) types)))
                    "`any' is not possible if the call blocks or calls back, as values may move:" signature)
-      `(begin
-         ,@(watch-crashes)
-         ,@(use-pointer-type types)
-         (define (,name ,@(map car params))
-           (,(add-host-function! name params result flags body) ,@(map car params)))))))
-;; Each program with host code asks the runtime to report crashes. Once is enough.
-(define watched? #f)
-(define (watch-crashes)
-  (if watched? '() (begin (set! watched? #t) (list `(define ,(gensym "%host-watch") (%host-watch %host-output))))))
+      `(define (,(theirs name) ,@(map car params))
+         ,(from-host result (cons (add-host-function! name params result flags body)
+                                  (map (lambda (p) (to-host name (car p) (cdr p) (car p))) params)))))))
 (define (adjoin-flag flag flags) (if (memq flag flags) flags (cons flag flags)))
 
 ;; ---- Constants, types, structures ---------------------------------------------------------------------------
@@ -253,18 +261,9 @@
   (let ((name (car form)) (type (cadr form)))
     (check-type type 'result form)
     (host-syntax (not (eq? type 'void)) "a constant has a value:" form)
-    `(begin
-       ,@(use-pointer-type (list type))
-       (define ,name (,(add-host-function! name '() type '(constant) (select-body (cddr form) form)))))))
+    `(define ,(theirs name)
+       ,(from-host type (list (add-host-function! name '() type '(constant) (select-body (cddr form) form)))))))
 
-;; The runtime knows types by number. 0 is `pointer', which the library defines:
-;; its number is set by the first form that uses it.
-(define pointer-type-used? #f)
-(define (use-pointer-type types)
-  (define (mentions-pointer? t) (or (eq? t 'pointer) (and (pair? t) (any mentions-pointer? (if (list? t) t '())))))
-  (if (or pointer-type-used? (not (any mentions-pointer? types))) '()
-      (begin (set! pointer-type-used? #t)
-             (list (set-type-form 0 '%type:pointer)))))
 (define (set-type-form number descriptor) `(define ,(gensym "%host-type") (%host-set-type ,number ,descriptor)))
 
 (define (expand-define-type form)
@@ -290,7 +289,7 @@
                                                   'void '() release)
                              it))
                          #f)))
-         (define (,(symbol-append name '?) x) (%record? x ,descriptor))
+         (define (,(theirs (symbol-append name '?)) x) (%record? x ,descriptor))
          ,(set-type-form number descriptor)))))
 
 ;; (define-host-struct name (c "struct s") (field type [(c "expression")]) ...)
@@ -332,9 +331,9 @@
                 (filter (lambda (e) (not (and interactive? (string=? (host-code-text (host-export-body e)) (host-code-text body)))))
                         host-exports)))
     `(begin
-       ,@(use-pointer-type (cons result (map cdr params)))
-       (define (,name ,@(map car params)) ,@(cdr rest))
-       (define ,(gensym "%host-export") (%host-set-export ,number ,name)))))
+       (define (,(theirs name) ,@(map (lambda (p) (theirs (car p))) params)) ,@(cdr rest))
+       (define ,(gensym "%host-export")
+         (%host-set-export ,number ,(from-host (list 'function (map cdr params) result) (theirs name)))))))
 
 ;; ---- The forms -------------------------------------------------------------------------------------------------------
 
@@ -347,14 +346,23 @@
 (register-macro! 'define-host-type (lambda form (expand-define-type form)))
 (register-macro! 'define-host-struct (lambda form (expand-define-struct form)))
 (register-macro! 'define-for-host (lambda form (expand-define-for-host form)))
-(register-macro! 'host-declare
-  (lambda bodies
-    (set! host-declarations (cons (select-body bodies bodies) host-declarations))
-    '(begin)))
-(register-macro! 'host-link
-  (lambda bodies
-    (set! host-links (cons (host-code-text (select-body bodies bodies)) host-links))
-    '(begin)))
+(register-macro! 'host-declare (lambda bodies (expand-declare bodies)))
+(register-macro! 'host-link (lambda bodies (expand-link bodies)))
+(define (expand-declare bodies)
+  (set! host-declarations (cons (select-body bodies bodies) host-declarations))
+  '(begin))
+(define (expand-link bodies)
+  (set! host-links (cons (host-code-text (select-body bodies bodies)) host-links))
+  '(begin))
+
+;; ---- What runs first -------------------------------------------------------------------------------------------------
+
+;; At the start of each program or module with host code (compile.scm): be prepared for crashes; and the runtime, which
+;; knows types by number, learns what `pointer' is, 0. Others follow where they are defined.
+(define (host-setup)
+  (if (host-code-used?)
+      (list '(prim %host-watch (global %host-output)) '(prim %host-set-type '0 (global %type:pointer)))
+      '()))
 
 ;; ---- In the REPL ------------------------------------------------------------------------------------------------------
 

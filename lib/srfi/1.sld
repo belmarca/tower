@@ -21,7 +21,7 @@
     lset<= lset= lset-adjoin lset-union lset-union! lset-intersection lset-intersection! lset-difference lset-difference!
     lset-xor lset-xor! lset-diff+intersection lset-diff+intersection!
     set-car! set-cdr!)
-  (import (scheme base) (scheme cxr) (only (tower core) %append2))
+  (import (scheme base) (scheme case-lambda) (scheme cxr) (only (tower core) %append2))
   (begin
 
     ;; ---- For all of them
@@ -37,8 +37,11 @@
     ;; ---- Constructors
 
     (define (xcons d a) (cons a d))
-    (define (cons* x . l)
-      (let loop ((x x) (l l)) (if (pair? l) (cons x (loop (car l) (cdr l))) x)))
+    (define cons*
+      (case-lambda
+        ((x y) (cons x y))
+        ((x y z) (cons x (cons y z)))
+        ((x . l) (let loop ((x x) (l l)) (if (pair? l) (cons x (loop (car l) (cdr l))) x)))))
     (define (list-tabulate n f)
       (let loop ((i (- n 1)) (l '())) (if (< i 0) l (loop (- i 1) (cons (f i) l)))))
     (define (circular-list x . l)

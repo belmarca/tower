@@ -142,14 +142,11 @@
 (define symbol-names (make-table))
 (define (symbol-c macro s)
   (let ((place (need! (named-in symbol-names s
-                        (lambda (s)
-                          (let ((w (image-symbol! c-image s))) (new-place (string-append "s_" (c-name s)) w)))))))
+                        (lambda (s) (image-symbol! c-image s) (new-place (string-append "s_" (c-name s))))))))
     (string-append (if (own-symbol? s) "" "SHARED_") macro "(" (substring place 2 (string-length place)) ")")))
-;; In a module only the part with the data says where that is, see place-c. Else it is written into each part.
-(define (new-place name w)
-  (let ((c (unique-name name)))
-    (new-named c (if for-module? (string-append "PLACE(" c ");\n")
-                     (string-append "#define " c " (" (array-c (cadddr w)) " + " (number->string (cadr w)) ")\n")))))
+;; Only the part with the data says where that is, see place-c.
+(define (new-place name)
+  (let ((c (unique-name name))) (new-named c (string-append "PLACE(" c ");\n"))))
 ;; A module finds its symbols when it is loaded; but those of a main program that are not in the library are always its own.
 (define (own-symbol? s) (or (not for-module?) (and library-symbols (not (of-the-library? s)))))
 
@@ -184,7 +181,7 @@
   (if (eq? (car w) 'pointer)
       (let ((place (named-in (array-places (cadddr w)) (cadr w)
                      (lambda (index)
-                       (new-place (string-append "k" (substring this-procedure 1 (string-length this-procedure)) "_" (number->string (next-place))) w)))))
+                       (new-place (string-append "k" (substring this-procedure 1 (string-length this-procedure)) "_" (number->string (next-place))))))))
         (string-append (if (= (caddr w) 1) "PAIR_IN(" "OBJECT_IN(") (need! place) ")"))
       (word-c w)))
 (define for-module? #f)
@@ -1228,12 +1225,13 @@
 ;; A large program is divided into parts, for the C compiler to work on several
 ;; at once: it is given -DPART=0, -DPART=1... or nothing to compile everything.
 ;; Part 0 is the data. A small program is a single part.
-;; A module ends a part where the name of a procedure says so, one of seven: then the parts after a change begin
+;; A part ends where the name of a procedure says so, one of seven: then the parts after a change begin
 ;; where they did before, and need not be compiled again. See docs/PERFORMANCE.md.
 (define (part-ends? size label)          ; size: in characters
-  (cond ((not for-module?) (> size 90000))
+  (define (one-of n) (= 0 (remainder (string-hash (symbol->string label)) n)))
+  (cond ((not for-module?) (or (> size 150000) (and (> size 60000) (one-of 7))))
         ((host-code-used?) #f)           ; GCC should inline the C functions, and only one part can have them
-        (else (or (> size 30000) (and (> size 8000) (= 0 (remainder (string-hash (symbol->string label)) 7)))))))
+        (else (or (> size 30000) (and (> size 8000) (one-of 7))))))
 (define part-count 1)
 (define part-hashes '())                 ; of a module: of what GCC sees of each part, the last one first
 
@@ -1445,7 +1443,9 @@
             (array-piece array) ") = {")
       (emit-words array)
       (emit (if for-module? "\n    0};\n" "\n    };\n"))))     ; its only array, never empty
-  (define (place-is name array i) (emit "PLACE_IS(" name ", " array ", " i ");\n"))
+  (define (place-is place array i) (emit "PLACE_IS(" (named-c place) ", " array ", " i ");\n"))
+  (define (places-of-constants array)
+    (for-each (lambda (e) (if (not (symbol? (cdr e))) (place-is (cdr e) (array-c array) (car e)))) (table->list (array-places array))))
   (if (and library-symbols (not for-module?))
       (let ((others (remove of-the-library? (table-keys (image-symbols c-image)))))
         (if (pair? others) (error "not from the source of the library, but from the compiler:" others))))
@@ -1461,16 +1461,16 @@
              (for-each (lambda (name) (if (label-only? name) (emit (value-label name) ", "))) (table-keys (image-statics c-image)))
              (for-each (lambda (a) (if (and (eq? (array-name a) 'info) (> (array-size a) 0)) (emit (array-c a) ", "))) (image-arrays c-image))
              (emit "everything);\n")))
-  (when for-module?
-    (let ((l (table->list (image-symbols c-image))))
+  (let ((symbols (table->list (image-symbols c-image))))         ; ((symbol . word) ...)
+    (when for-module?
       (emit "\nword symbols[] = {\n")
-      (for-each (lambda (e) (emit "    " (word-c (cdr e)) ",\n")) l)
-      (emit "    0};\n" (module-table-c (car linkage)) "\n")
-      (for-each (lambda (e i)
-                  (let ((place (table-ref symbol-names (car e) #f)))
-                    (if place (if (own-symbol? (car e)) (place-is (named-c place) "data0" (caddr e)) (place-is (named-c place) "symbols" i)))))
-                l (iota (length l))))
-    (for-each (lambda (e) (place-is (named-c (cdr e)) "data0" (car e))) (table->list (array-places (image-data c-image))))))
+      (for-each (lambda (e) (emit "    " (word-c (cdr e)) ",\n")) symbols)
+      (emit "    0};\n" (module-table-c (car linkage)) "\n"))
+    (for-each (lambda (e i)
+                (let ((place (table-ref symbol-names (car e) #f)) (w (cdr e)))
+                  (if place (if (own-symbol? (car e)) (place-is place (array-c (cadddr w)) (cadr w)) (place-is place "symbols" i)))))
+              symbols (iota (length symbols))))
+  (for-each places-of-constants (image-arrays c-image)))
 ;; data0, or names17: not like names_17, which could be a variable, in whose scope places are used.
 (define (array-c a)
   (string-append (symbol->string (array-name a)) (number->string (array-piece a))))

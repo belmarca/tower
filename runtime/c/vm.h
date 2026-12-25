@@ -30,6 +30,13 @@
 
 #include "word.h"
 
+/* For each function gcc writes a table that tells how to find its caller. We need none, but gdb does. This tells the
+** assembler to put them into .debug_frame, for gdb only, which is not loaded and which `strip` removes, and not into .eh_frame,
+** for C++ exceptions and the reports of sanitizers, too. See "What gets into an executable" in docs/RUNTIME.md. */
+#if defined(FRAMES_FOR_GDB) && defined(__ELF__)
+asm(".cfi_sections .debug_frame");
+#endif
+
 /* Is part n of the generated file to be compiled? See `part-size` in backend-c.scm. */
 #ifdef PART
 # define IN_PART(n)  (PART == (n))
@@ -750,9 +757,8 @@ struct binding { word symbol, value; };
             ".irp name, " #__VA_ARGS__ "\n.reloc everything, BFD_RELOC_NONE, \\name\n.endr\n.popsection")
 
 /* The code has names for the places in the static data that it uses: k_f_1 for the first constant of f, s_x for
-** a symbol. In a program they are macros. The code of a module does not depend on where in its data something is,
-** so that a part is compiled again only if it changes: there they are external, and the part with the data
-** says where they are, with PLACE_IS. */
+** a symbol. They are external, and the part with the data says where they are, with PLACE_IS: so the other parts do
+** not depend on where in the data something is, and are compiled again only if they change themselves. */
 #define PLACE(name)       extern word name[]
 #define PLACE_IS(name, array, i)                                          \
     __asm__(".globl " #name "\n.hidden " #name "\n.set " #name ", " #array " + 8 * " #i)

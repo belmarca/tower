@@ -129,6 +129,39 @@ SEGMENT(rt_string_append)
 }
 
 
+/* The same for the texts of R7RS, records with a string, and for no more than 1024 bytes: then the record and its
+** string are allocated at once. lib/r7rs/strings.scm has checked everything. The arguments are the strings, not the texts:
+** the characters of a text may be replaced by wider ones while we wait, in the test for space. */
+#define SHORT_TEXT(name, args, type, bytes)                                 \
+    size_t n = BYTES_TO_WORDS(bytes);                                       \
+    POLL_MORE(name, args, n + 4);                                           \
+    word s, r;                                                              \
+    OBJECT(s, KIND_STRING, n);                                              \
+    HEADER_OF(s) = HEADER(KIND_STRING, bytes);                              \
+    if (n) OBJECT_FIELD(s, n) = 0;                                          \
+    OBJECT(r, KIND_RECORD, 2);                                              \
+    INIT(r, 0, type);                                                       \
+    INIT(r, 1, s)
+
+/* (%short-subtext string range type), the range from %short-range: 2048 * start + length */
+SEGMENT(rt_short_subtext)
+{
+    size_t start = UNFIX(a2) >> 11, bytes = UNFIX(a2) & 2047;
+    SHORT_TEXT(rt_short_subtext, 3, a3, bytes);
+    memcpy(STRING_BYTES(s), STRING_BYTES(a1) + start, bytes);
+    RETURN(r);
+}
+
+/* (%short-append string string type) */
+SEGMENT(rt_short_append)
+{
+    size_t first = STRING_LENGTH(a1), second = STRING_LENGTH(a2), bytes = first + second;
+    SHORT_TEXT(rt_short_append, 3, a3, bytes);
+    memcpy(STRING_BYTES(s), STRING_BYTES(a1), first);
+    memcpy(STRING_BYTES(s) + first, STRING_BYTES(a2), second);
+    RETURN(r);
+}
+
 /* (%make-digits n): a large integer of n digits, all 0, to be filled in */
 SEGMENT(rt_make_digits)
 {
@@ -420,6 +453,8 @@ CHECKED(rt_make_vector, 2)
 CHECKED(rt_make_string, 2)
 CHECKED(rt_substring, 3)
 CHECKED(rt_string_append, 2)
+CHECKED(rt_short_subtext, 3)
+CHECKED(rt_short_append, 3)
 CHECKED(rt_make_record, 2)
 CHECKED(rt_make_digits, 1)
 CHECKED(rt_finish_digitsX, 3)

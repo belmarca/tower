@@ -61,8 +61,8 @@ in a table of the back end. This is the whole idea, and the rules follow from it
   inlined by the C compiler. As a value (`(map f l)`) it is a procedure like any other. Primitives with words in their
   signature are only for other low-level procedures.
 
-A body has the core forms: `let`, `if`, `begin`, `set!`, named `let`, local procedures if they are loops or called
-from one place, and all macros that expand to these (`cond case and or let* do while`). There are no closures and no
+A body has the core forms: `let`, `if`, `begin`, `set!`, named `let`, local procedures if they are loops, called
+from one place, or small, and all macros that expand to these (`cond case and or let* do while`). There are no closures and no
 global variables. Recursion uses the stack of the host, and tail calls of other procedures are not guaranteed: loops
 are named `let`s.
 

@@ -22,10 +22,7 @@
 (define (make-parameter value . converter)
   (let ((convert (if (pair? converter) (car converter) (lambda (x) x))))
     (let ((value (convert value)))
-      (define (p . args)
-        (if (pair? args)
-            (convert (cadr args))
-            (%dynamic-ref p value)))
+      (define p (case-lambda (() (%dynamic-ref p value)) ((_ new) (convert new))))
       p)))
 
 (define %convert '(convert))

@@ -120,4 +120,24 @@
 (check-error (string-append "a" 1 "c"))
 (check (let ((a "a")) (map (lambda (s) (eq? s a)) (list (string-append a) (string-append a "") (string-append a "" "")))) => '(#f #f #f))
 
+;; The bytes of a long string are converted in portions of 65536.
+(check (let* ((n 131073) (s (make-string n #\q)) (u (string-upcase s)))
+         (list (string=? u (make-string n #\Q)) (string=? (string-downcase u) s) (string=? (string-foldcase u) s) (string-ref s 0)))
+       => '(#t #t #t #\q))
+(check (map string-upcase '("" "a`{z" "@[AZ")) => '("" "A`{Z" "@[AZ"))
+(check (map string-downcase '("a`{z" "@[AZ")) => '("a`{z" "@[az"))
+
+;; Short results are made in one step, others are not; and they can be changed, whatever they come from.
+(define (parts n)
+  (let* ((s (make-string n #\a)) (t (begin (string-set! s (- n 1) #\z) (substring s 1 n))) (u (string-append s t)))
+    (string-set! t 0 #\b)
+    (list (string-length t) (string-ref t 0) (string-ref t (- n 2)) (string-ref s 1)
+          (string-length u) (string-ref u (- n 1)) (string-ref u n) (string-ref u (- (* 2 n) 2)))))
+(define (expected n) (list (- n 1) #\b #\z #\a (- (* 2 n) 1) #\z #\a #\z))
+(check (map (lambda (n) (equal? (parts n) (expected n))) '(3 8 9 10 512 513 514 1023 1024 1025 1026 5000)) => '(#t #t #t #t #t #t #t #t #t #t #t #t))
+(check (let ((s (substring (symbol->string 'symbol) 0 3)) (t (string-append (symbol->string 'a) (symbol->string 'b))))
+         (string-set! s 0 #\S) (string-set! t 1 #\B) (list s t (symbol->string 'symbol)))
+       => '("Sym" "aB" "symbol"))
+(check (list (substring "" 0 0) (substring "abc" 3 3) (string-append "" "") (string-append "a" "") (substring "a\x3bb;b" 1 2)) => '("" "" "" "a" "\x3bb;"))
+
 (finish)
