@@ -236,10 +236,12 @@ SEGMENT(f_sum_of_squares) {
     POLL(f_sum_of_squares, 1);
     word acc_1 = FIX(0);
     word l_2 = l_1;
+    goto fold_left_1_entered;
   fold_left_1:
     if (!SPACE_FOR(0)) {
         JUMP2(f_sum_of_squares_fold_left_1, UNUSED, acc_1, l_2);
     }
+  fold_left_1_entered:
     {
         if (IS_PAIR(l_2)) {
             word x_1 = CAR(l_2);
