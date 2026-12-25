@@ -10,6 +10,8 @@
                         chez ($CHEZ, with (scheme base) and so on in $CHEZ_LIBDIRS; --optimize-level 2 as in
                         their table, but compiled before it runs), bigloo ($BIGLOO, their options)
         --runs N        the least time of so many runs, by turns with the other systems
+        --compare       at the end, the systems side by side: for each program the fastest, and the first system's
+                        ratio to it, by the time shown; then the geometric means of these ratios
         --opt -O2       for the C compiler
         --keep DIR      sources and executables, else in build/r7rs-benchmarks and removed afterwards
 
@@ -19,7 +21,7 @@ is what their table has), the most memory that the run had, and the size of the 
 TOWER_MEMORY=n limits the heap to n MB, also that of Gambit.
 Times mean something only with --full and when nothing else runs; the CPU time of a build only without ccache.
 """
-import argparse, os, re, resource, shutil, signal, subprocess, sys, time
+import argparse, math, os, re, resource, shutil, signal, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHEZ = os.environ.get('CHEZ', 'chez')
@@ -146,6 +148,30 @@ def run_once(row, o):
             row['shown'] = min(float(shown[1]), row.get('shown', 1e9))
 
 
+def compare(table, systems):
+    """table: name -> system -> row. As their published results are read: how far from the fastest of each program?"""
+    def mean(l):
+        return math.exp(sum(map(math.log, l)) / len(l))
+
+    lines, ratios, first = [], {s: [] for s in systems}, dict.fromkeys(systems, 0)
+    for name, rows in table.items():
+        times = {s: max(r['shown'], .005) for s, r in rows.items() if r['result'] == 'right' and 'shown' in r}
+        if not times:
+            continue
+        best = min(times, key=times.get)
+        first[best] += 1
+        for s in times:
+            ratios[s].append(times[s] / times[best])
+        ours = times.get(systems[0])
+        lines.append((ours / times[best] if ours else float('inf'), f'{name:12}{ours / times[best] if ours else float("inf"):6.2f} {best:12}'
+                      + ''.join(f'{times[s]:12.2f}' if s in times else f'{"-":>12}' for s in systems)))
+    print(f'\n{"":12}{"ratio":>6} {"fastest":12}' + ''.join(f'{s:>12}' for s in systems))
+    print('\n'.join(l for _, l in sorted(lines, key=lambda x: -x[0])))
+    for s in systems:
+        if ratios[s]:
+            print(f'{s}: {mean(ratios[s]):.2f} times the fastest in {len(ratios[s])} programs, and itself the fastest in {first[s]}')
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('directory')
@@ -156,15 +182,17 @@ def main():
     p.add_argument('--opt', default='-O2')
     p.add_argument('--seconds', type=int, default=120, help='of CPU, for a run')
     p.add_argument('--runs', type=int, default=1)
+    p.add_argument('--compare', action='store_true')
     p.add_argument('--keep')
     o = p.parse_args()
     o.directory = os.path.abspath(o.directory)
     o.kept, o.keep = bool(o.keep), os.path.abspath(o.keep or ROOT + '/build/r7rs-benchmarks')
     names = o.names or sorted(f[:-6] for f in os.listdir(o.directory + '/inputs') if f.endswith('.input'))
     print(f'{"":12}{"":12}{"times":>8}{"build s":>9}{"run s":>8}{"shown":>8}{"MB":>7}{"exe MB":>8}{"M instr.":>10}{"in C":>8}  result')
-    counts = {}
+    counts, table = {}, {}
     for name in names:
         rows = [build(system, name, o) for system in o.system.split(',')]
+        table[name] = {r['system']: r for r in rows}
         for i in range(o.runs):                 # by turns, so that all see the same machine
             for row in rows:
                 if i == 0 or row['system'] != 'count':
@@ -177,6 +205,8 @@ def main():
                   f'{show("program", 10, 0)}{show("runtime", 8, 0)}  {r["result"]}{": " if r["message"] else ""}{r["message"][:200]}', flush=True)
             if not o.kept:
                 shutil.rmtree(r['dir'], ignore_errors=True)
+    if o.compare:
+        compare(table, [s for s in o.system.split(',') if s != 'count'])
     print(', '.join(f'{n} {k}' for k, n in counts.items()))
     sys.exit(0 if set(counts) <= {'right'} else 1)
 

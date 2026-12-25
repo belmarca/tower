@@ -279,6 +279,12 @@ _Noreturn void space_error(const char *segment)
     fprintf(stderr, "%s: takes more space than the last test allowed for\n", segment);
     abort();
 }
+
+_Noreturn void not_a_flonum(word w)
+{
+    fprintf(stderr, "the compiler took %#llx for a flonum\n", (unsigned long long)w);
+    abort();
+}
 #endif
 
 /* What TRAP jumps to: self is where we were, the arguments are those of %trap. */
@@ -287,7 +293,7 @@ SEGMENT(rt_trap)
     CHECK_SPACE();
     sp[0] = CODE(rt_after_trap);
     SAVED(1) = self;
-    JUMP3(f_trap, FALSE, a1, a2, a3);
+    JUMP3(f__trap, FALSE, a1, a2, a3);
 }
 
 /* The library's %trap does not return. This frame is there for backtraces. */
@@ -323,8 +329,13 @@ SEGMENT(rt_underflow)
 {
     word k = SAVED(1), *image = STACK_IMAGE(k);
     size_t from = UNFIX(SAVED(2)), end = IMAGE_WORDS(k), to = from + 1;
-    /* Whole frames only: a frame ends where the next return address is. */
-    while (to < end && (to - from < 32 || TAG_OF(image[to]) != TAG_CODE)) to++;
+    /* Whole frames only: a frame ends where the next return address is. First a single one, as the stack
+    ** may soon be captured again, or left; then as much as before, so that a deep stack takes few steps. */
+    size_t least = from < 32 ? from : 32;
+    while (to < end && (to - from < least || TAG_OF(image[to]) != TAG_CODE)) to++;
+    /* The last frame can lead on to another continuation. Take it along: if we led to it, a loop that
+    ** captures its stack each time would make a chain. */
+    if (to < end && image[to] == CODE(rt_underflow)) to = end;
     /* Those who are returned to next rely on this test: see UNTESTED_RETURN. */
     POLL_RETURN(to - from);
     POP_FRAME(2);
@@ -382,10 +393,28 @@ SEGMENT(rt_call_cc)
     vm.sp = sp;
     word k = capture(&vm), procedure;
     sp = vm.sp;
-    OBJECT(procedure, KIND_CLOSURE, 3);
+    OBJECT(procedure, KIND_CLOSURE, 4);
     INIT(procedure, 0, CODE(rt_continue));
     INIT(procedure, 1, k);
     INIT(procedure, 2, CURRENT_LEVEL);
+    INIT(procedure, 3, FALSE);
+    if (UNLIKELY(!IS_CLOSURE(a1))) TRAP(FALSE, intern("call", 4, &vm), a1, FIX(1));
+    ARGC(1);
+    JUMP1(CODE_OF(a1), a1, procedure);
+}
+
+/* (%with-continuation f k otherwise): call f with a continuation like k, which `call/cc' has made. But if
+** that gets not just one value, or is called in another dynamic state, it leaves everything to the
+** procedure `otherwise', which gets the same arguments. R7RS needs this: see lib/r7rs/control.scm. */
+SEGMENT(rt_with_continuation)
+{
+    POLL(rt_with_continuation, 3);
+    word procedure;
+    OBJECT(procedure, KIND_CLOSURE, 4);
+    INIT(procedure, 0, CODE(rt_continue));
+    INIT(procedure, 1, CLOSURE_VAR(a2, 0));
+    INIT(procedure, 2, CLOSURE_VAR(a2, 1));
+    INIT(procedure, 3, a3);
     if (UNLIKELY(!IS_CLOSURE(a1))) TRAP(FALSE, intern("call", 4, &vm), a1, FIX(1));
     ARGC(1);
     JUMP1(CODE_OF(a1), a1, procedure);
@@ -401,8 +430,10 @@ SEGMENT(rt_call_cc)
 */
 SEGMENT(rt_continue)
 {
+    word k = CLOSURE_VAR(self, 0), level = CLOSURE_VAR(self, 1), otherwise = CLOSURE_VAR(self, 2);
+    if (otherwise != FALSE && (vm.argc != 1 || vm.dynamic != OBJECT_FIELD(k, 1)))
+        JUMP3(CODE_OF(otherwise), otherwise, a1, a2, a3);
     if (vm.argc != 1) FORWARD(rt_wrong_arguments);
-    word level = CLOSURE_VAR(self, 1);
     if (UNLIKELY(level != CURRENT_LEVEL)) {
         struct host_call *h = vm.host;
         if (level != 0) {                                   /* is that callback still in progress? */
@@ -415,7 +446,6 @@ SEGMENT(rt_continue)
         vm.hp = hp;
         return 0;
     }
-    word k = CLOSURE_VAR(self, 0);
     vm.sp = vm.high;
     push_underflow(&vm, k, 0);
     sp = vm.sp;
@@ -498,4 +528,5 @@ SEGMENT(rt_apply)
 }
 
 CHECKED(rt_call_cc, 1)
+CHECKED(rt_with_continuation, 3)
 CHECKED(rt_on_signal, 2)

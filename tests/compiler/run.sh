@@ -22,13 +22,14 @@ CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-
 $limited "$root/tools/compile-and-run" "$here/direct.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/direct.scm" 20000
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 "$root/build/seed" "$root/src/main.scm" "$here/macro-names.scm" --library "$root/lib/" -o "$tmp/seed.c"
 "$root/build/tower-compiler" "$here/macro-names.scm" --library "$root/lib/" -o "$tmp/compiled.c"
 cmp "$tmp/seed.c" "$tmp/compiled.c"
 [ "$($limited "$root/tools/compile-and-run" "$here/macro-names.scm")" = "(6 ((1 . 2)) (3 4) #t)" ]
 if ! command -v python3 >/dev/null; then echo "python3 not found: no random programs"; exit 0; fi
 python3 "$here/records.py"
-OPT=-O0 python3 "$here/sizes.py"
+python3 "$here/sizes.py"
 python3 "$here/fuzz/test_limits.py"
 python3 "$here/fuzz/fuzz.py" --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc,eval
 python3 "$here/fuzz/fuzz.py" --first 0 --count 2000 --batch 200 --jobs "$JOBS" --modes r7rs-eval

@@ -116,6 +116,7 @@ They contain:
 The programs avoid what the report leaves open, as far as others differ from us there: the
 order of evaluation of arguments, the sign of a zero, `(* 0 x)` for a flonum `x`, what
 list procedures do with something else than a list, a handler that returns from `raise`.
+Bars around symbols like `|λ|` are not compared: the report requires them, Gambit leaves them out.
 
 ## What they do not contain
 
@@ -166,16 +167,44 @@ others now.)
 | wind-order (`r7rs-eval`) | 5 of 120, the first is number 38 |
 | wind-state (`r7rs-eval`) | 5 of 120, the first is number 32 |
 
-Four more are in the separate compilation of modules. `../../modules/projects.py` hunts them, with random programs of several
-modules that are changed step by step and built again. Here up to 48 projects of 8 changes were tried. Without a bug,
-numbers 0 to 15 were all right. (Headers, relative `-I`, two compilers at once and killed ones are left out, `KNOWN` in `planted.py`.)
+With `--arithmetic`, and with `mistakes.py` (in `make check` it runs only 20 programs):
 
 | Bug | Found |
 |---|---|
-| stale-users | 1 of 4: another interface than in a build from nothing |
-| stale-includes | 2 of 4: another result |
-| stale-constants | 2 of 4: another result |
-| stale-helpers | 1 of 16, number 10: does not build |
+| sum-overflow (`arithmetic`) | 4 of 30, the first is number 17 |
+| swapped-operands (`arithmetic`) | 28 of 30 |
+| ratio-not-reduced (`arithmetic`) | 9 of 30, the first is number 4 |
+| not-in-the-program (`mistakes`) | 2 of 20, the first is number 1 |
+| silent-assignment (`mistakes`) | 6 of 400, the first is number 157 |
+| no-place (`mistakes`) | not tried yet |
+
+Those called stale-* are in the separate compilation of modules. `../../modules/projects.py` hunts them, with random programs
+of several modules that are changed step by step and built again: 12 projects of 8 changes, and 36 more if these find nothing.
+What fails is built again without the bug: if it fails then too, nothing was found. Without a bug all were right.
+
+| Bug | Found |
+|---|---|
+| stale-users | 2 of 12: 0, 6 |
+| stale-includes | 2 of 12: 2, 10 |
+| stale-headers | 7 of 48, the first is number 18 |
+| stale-options | 2 of 12: 3, 5 |
+| stale-objects | 1 of 12: 11 |
+| stale-lines | 1 of 12: 3 |
+| stale-constants | 2 of 12: 2, 9 |
+| stale-helpers | 1 of 16, number 10, with an earlier version of the projects |
+
+These were hunted before modules had several parts. The next ones are about those parts, and about executables that are kept.
+Each names the changes that can show it, 3 or 4 for a project:
+
+| Bug | Found |
+|---|---|
+| part-text | 3 of 3: another result |
+| part-order | 3 of 3: does not build, or another result |
+| part-headers | 3 of 3: another result, or another object than in a build from nothing |
+| part-options | 2 of 3: another result |
+| places | 3 of 3: another result |
+| link-objects | 2 of 3: another result |
+| link-output | not in 3 projects: by chance none of them replaced the executable by another. `run.sh` there has a test for it |
 
 ## Planted bugs: direct functions
 

@@ -115,6 +115,11 @@ def outcomes(command, timeout=TIMEOUT, memory=MEMORY, input=None, flags='', r7rs
             return results
 
 
+def without_bars(outcome):
+    """R7RS (6.13.3) wants bars around symbols that are not all ASCII; Gambit writes them only where the reader needs them."""
+    return re.sub(r'\|([^|\s]*[^\x00-\x7f|\s][^|\s]*)\|', r'\1', outcome)
+
+
 def kind_of_problem(message):
     """The first line of a message of the compiler, without names and numbers."""
     lines = [l for l in message.split('\n') if 'rror' in l] or [message]
@@ -221,6 +226,8 @@ class Fuzzer:
                 continue                        # too big a program
             if '#<procedure> got ' in a:        # the seed does not know the names and parameters of primitives
                 b = re.sub(r'#<procedure \S+( [^>]*)?> takes [^"]*?, got ', '#<procedure> got ', b)
+            if numbered:
+                a, b = without_bars(a), without_bars(b)
             if a != b or '\nMACRO ' in '\n' + b:   # by hand and by the macro, see macros.py
                 different.append((number, a, b))
         for suffix in ['', '.c', '.scm', '-definitions.scm', '-run.scm', '-r7rs.scm']:

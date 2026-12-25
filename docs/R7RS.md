@@ -63,6 +63,51 @@ mandelbrot does not execute more than before. Its difference comes from where th
 take between 0.33 and 0.35 s on a smaller problem.
 
 `eval` uses the same expansion, so the evaluator (`lib/eval.scm`) has the operations that it needs. There, fib of 30 takes 0.44 s instead of 0.79.
+
+**Complex numbers** (`lib/r7rs/complex.scm`) are records with two real parts, each exact or inexact by itself: `1+2.5i` stays that.
+If the imaginary part is an exact 0, the number is an ordinary real one; `1.0+0.0i` is complex. Real arithmetic does not know of
+them: `%exact+` and the others ask for integers, ratios and flonums, and what would be the error "not both numbers" is given to
+`%complex-arithmetic`, a variable that the first complex number sets. So an executable has the arithmetic only if the program uses
+something that can make a complex number: `sqrt`, `log`, `asin`, `acos`, `expt`, `string->number`, `read`, or `(scheme complex)`.
+
+The compiler takes `(+ x y)` for a flonum if `x` is one. That is false if `y` is complex, so in `src/improve.scm` there are three
+cases: files of the core have no complex numbers; an R7RS program that asks for them is compiled without this rule; in others the
+result of the call for unusual operands is tested, which costs nothing where the operands are flonums (see *Deviations*).
+`(sqrt x)` in line has to see whether `x` is negative: three instructions, or none if `x` is a sum of squares and all types are known.
+
+What it costs, in instructions of the numerical programs, against the compiler before complex numbers:
+
+| | without `(scheme complex)` | with it |
+|---|--:|--:|
+| spectral-norm | 0.87 | 1.19 |
+| nbody | 1.01 | 1.21 |
+| matmul | 1.00 | 1.26 |
+| mandelbrot | 1.00 | 1.84 |
+
+(spectral-norm gains by another change that was made on the way, [FLONUM-LOOPS](FLONUM-LOOPS.md).)
+
+And in the size of executables (machine code, constants and tables for unwinding; main at ce36050, and with complex numbers):
+
+| | usual | `--whole` |
+|---|--:|--:|
+| prints a string | 465 KB → 476 KB, + 11 | 478 → 489, + 11 |
+| fib, which reads its argument with `string->number` | 492 → 544, + 53 | 497 → 534, + 36 |
+
+Every program with `write` or `display` pays the 11 KB: to write a symbol, it must know whether the name could be read as a number.
+Where the 36 KB of fib are:
+
+| | KB |
+|---|--:|
+| reading and writing the text of complex numbers | 9.2 |
+| `+ - * / =`, `exact`, `eqv?`... of them | 7.9 |
+| `sin` and `cos`, and what makes `1@2` a number with them | 7.4 |
+| other procedures, which these call | 4.4 |
+| tables for unwinding, code that the C compiler moved out of line, alignment | 7.4 |
+
+In the usual executable, some 12 KB more are procedures that have nothing to do with it: the library is linked in pieces of
+neighbours, and their borders have moved. The code for complex numbers is all calls already; `cold`, by which GCC makes procedures
+small, saves only 2 KB.
+
 **Strings** are records pointing to the characters: a byte string if all of them are
 below 256, otherwise a vector of characters. So `string-ref` and `string-set!` take
 constant time, and ordinary text is compact. `string-set!` converts to the second kind
@@ -73,6 +118,8 @@ core's strings.
 `dynamic-wind`s, part of the dynamic state with handlers and parameters. Escaping
 runs the thunks between the two states, each in the dynamic state of its own
 `dynamic-wind`. Multiple values are a record, except for exactly one.
+Mostly a continuation gets one value, in the dynamic state in which it was made: then the
+runtime goes there without our help (`%with-continuation`).
 
 **Circular data.** `equal?`, `write` and `display` first count the steps that a simple
 traversal takes. If there are too many, they start again with a table of the objects
@@ -118,6 +165,10 @@ What is particular to R7RS programs (`lib/r7rs/threads.scm`):
 - `thread-raise!` raises any object in another thread, as `raise-continuable` does there: a
   handler that returns lets the thread go on with what it was doing. Without a handler, the
   thread leaves its `dynamic-wind`s and ends, as above.
+- Threads may write to the same port: what one call writes stays together, and nothing gets lost. Threads that read from
+  the same port need a mutex: without one, characters may be read twice or not at all, but no memory is damaged. An operation
+  under way in one thread while another closes the port is done as if before or after that, or fails; what is written
+  then never goes to another file.
 - If all threads wait for each other, that is an exception of the main thread, at the place
   where it waits: an error object, which `guard` can catch. As long as a thread sleeps
   there is no deadlock, not even if it was made to leave its `sleep`: that time has to pass.
@@ -203,29 +254,38 @@ return from an error.
 - **Not confirmed by another implementation**: section 5 as a whole and `endings.sh`, which
   ran only here. Of 4.3, 6.11 and 6.12, only Guile ran most.
 
+**Chibi-Scheme's suite** for R7RS, unchanged, runs with `make check-chibi CHIBI=directory`; the directory contains Chibi's sources,
+of which nothing is in this repository. 1302 tests pass and 16 fail. These ask for more than the report:
+
+- 10 want `1s2`, `1f2`, `1d2`, `1l2` to be 100.0. By 6.2.5, implementations *may* accept these exponent markers; the
+  syntax in 7.1.1 has only `e`.
+- 5 want `number->string` to give one of a few spellings, like `1.7976931348623157e+308` or `5.0e-324`. We write
+  `1.7976931348623157e308` and `5e-324`. 6.2.7 requires that reading gives the same number again, with as few digits as possible.
+- 1 wants the symbol `+NaN.0abc` to be written as `|+NaN.0abc|`. By 7.1.1 it is an identifier (an explicit sign, a sign subsequent,
+  subsequents); only what is a number, like `+i` or `+nan.0`, needs the bars.
+
 Arithmetic was also compared with Python's, once, on 35,000 random operations on integers
-of up to 300 bits, ratios and flonums: no differences.
+of up to 300 bits, ratios and flonums: no differences. Complex numbers are compared with those of Python by `make check-numbers`
+(`tests/numbers/complex.py`); Gambit gives the same answers to these questions, also on the cuts of `asin`, `acos` and `atan`.
 
 ## Deviations
 
 Things the report requires, or that a program may expect, and that are different here.
 
-- **No complex numbers.** They are optional, and `(scheme complex)` does not exist.
-  `(sqrt -1)`, `(log -1)` and `(expt -8 1/3)` are `+nan.0`.
-- **At most 255 arguments** written out in one call. `apply` takes lists of any length for
-  procedures with a rest parameter.
-- **`eval` and `load` do not see the compiled program.** `(interaction-environment)`
+- **A complex number and a flonum**: `+ - * /` of them may be an error, "+: a complex number where the compiler expected a flonum;
+  import (scheme complex) to allow this". This happens where the compiler knows that one operand is a flonum, as in `(+ 1.0 (sqrt -2))`,
+  or in a loop that starts with `0.0`; that variable is kept as a C double. The result is never wrong. It cannot happen in a program that mentions complex numbers in any way: imports
+  `(scheme complex)`, itself or in a library, has a complex constant, or uses `make-rectangular` or `make-polar`. Nor in `eval`
+  and the REPL.
+
+Allowed by the report, but maybe surprising:
+
+- **`eval` and `load` do not see the compiled program** (6.12: its bindings are "implementation-defined"). `(interaction-environment)`
   has the standard libraries and what was evaluated in it, not the program's
   definitions. Libraries that `environment` loads from files are separate instances of
   those compiled into the program; a library defined in the program itself is unknown
   there. Pass procedures as arguments to evaluated ones instead.
-- **`char-alphabetic?`** is true for letters (the Unicode categories L*), not for the few
-  other characters with the property Alphabetic, such as some combining marks and
-  letter-like numerals.
-- **`include`** is relative to the program or library file, even within an included file.
-
-Allowed by the report, but maybe surprising:
-
+- `write` puts bars around symbols with characters beyond ASCII, as in `|λ|`: 6.13.3 requires it.
 - A name that a macro inserts in a top-level definition is renamed there too: the
   definition is only visible to code from the same expansion. Many implementations are
   less strict. Pass the name to the macro.

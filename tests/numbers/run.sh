@@ -9,6 +9,7 @@ count=600 rounds=1 largest=701
 [ "$1" = -f ] && count=5000 rounds=5 largest=5000
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 failed=0
 fail() { failed=1; echo "FAILED: $1${2:+, status $2}"; }     # status 124: the time limit
 
@@ -77,6 +78,11 @@ command -v python3 >/dev/null || { echo "python3 not found: nothing to compare w
 for seed in $(seq $rounds); do
     timeout 600 python3 "$here/compare.py" "$tmp/calculator" "$seed" "$count" "$largest" || fail "calculator, seed $seed" $?
     timeout 600 python3 "$here/compare.py" "$tmp/calculator-r7rs" "$seed" "$count" "$largest" || fail "calculator in R7RS, seed $seed" $?
+done
+# Complex numbers: in a program that imports (scheme complex), where a flonum loop may meet them
+"$root/bin/tower" "$here/complex.scm" -o "$tmp/complex" || exit 1
+for seed in $(seq $rounds); do
+    timeout 600 python3 "$here/complex.py" "$seed" "$((count / 4))" "$tmp/complex" || fail "complex numbers, seed $seed" $?
 done
 timeout 600 python3 "$here/compare.py" "$tmp/calculator-tiny" 100 $((count / 4)) 300 || fail "calculator with tiny blocks" $?
 [ $failed = 0 ] && echo "numbers: all tests passed"

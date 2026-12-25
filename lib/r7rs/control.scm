@@ -12,7 +12,8 @@
 ;; vector #(before after dynamic-state). The list is a dynamic binding, like
 ;; handlers and parameters. The state is that of the call to dynamic-wind: in
 ;; it, `before' and `after' are to be run.
-(define (%winds) (%dynamic-ref 'winds '()))
+(define (%winds) (%winds-in (%dynamic)))
+(define (%winds-in state) (let ((b (assq 'winds state))) (if b (cdr b) '())))
 
 ;; Both run whole, and `after' runs if `before' has: errors that other threads send have to wait
 ;; (see lib/interrupt.scm). This may become a part of a procedure of the program, whose backtraces do not
@@ -31,13 +32,14 @@
       result)))
 (define (%inside winds) (cons (cons 'winds winds) (vector-ref (car winds) 2)))
 
+;; The winds are part of the dynamic state. If that is still the same, and there is one value, as is usual, the
+;; runtime goes to k by itself.
 (define (r7:call/cc f)
-  (call/cc
-   (lambda (k)
-     (let ((winds (%winds)))
-       (f (lambda l
-            (%rewind! (%winds) winds)
-            (k (%list->values l))))))))
+  (call/cc (lambda (k) (%with-continuation f k (%rewinding k (%dynamic))))))
+(define (%rewinding k state)             ; k, and first to the winds of the state in which it was made
+  (lambda l
+    (%rewind! (%winds) (%winds-in state))
+    (k (%list->values l))))
 (define (r7:call-with-current-continuation f) (r7:call/cc f))
 
 ;; Leave the winds of `from' that are not in `to', innermost first, then enter
@@ -87,16 +89,17 @@
 ;; (lambda (e reraise) (cond clause ... (else (reraise))))). The clauses run in the
 ;; dynamic state of the guard; to raise again, we go back to that of the raise.
 (define (%guard body handle)
-  ((r7:call/cc
-    (lambda (leave)
-      (let ((result
-             (with-handler
-              (lambda (x)
-                ((r7:call/cc
-                  (lambda (return)
-                    (leave (lambda ()
-                             (handle x (lambda () (return (lambda () (raise x)))))))))))
-              body)))
+  ((call/cc
+    (lambda (k)
+      (let* ((leave (%rewinding k (%dynamic)))    ; always from the state of the handler, so without r7:call/cc
+             (result
+              (with-handler
+               (lambda (x)
+                 ((r7:call/cc
+                   (lambda (return)
+                     (leave (lambda ()
+                              (handle x (lambda () (return (lambda () (raise x)))))))))))
+               body)))
         (lambda () result))))))
 
 (set! %hidden-prefixes '("main:"))       ; for the names of variables: see src/r7rs-compile.scm

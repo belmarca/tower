@@ -55,12 +55,12 @@
 
     ;; Flonums
     (fixnum->flonum 1 flo fails alloc) (flonum->fixnum 1 fix fails)
-    (flsqrt 1 flo fails alloc) (flfloor 1 flo fails alloc)
+    (flsqrt 1 flo fails alloc) (flfloor 1 flo fails alloc) (%need-flonum 2 flo fails alloc)
     (flonum-high 1 fix fails) (flonum-low 1 fix fails) (make-flonum 2 flo fails alloc)
     (%fl+ 2 flo pure alloc) (%fl- 2 flo pure alloc) (%fl* 2 flo pure alloc) (%fl/ 2 flo pure alloc)
     (%fixnum->flonum 1 flo pure alloc) (%flsqrt 1 flo pure alloc) (%flfloor 1 flo pure alloc)
     (%fl= 2 bool test pure) (%fl< 2 bool test pure) (%fl> 2 bool test pure)
-    (%fl<= 2 bool test pure) (%fl>= 2 bool test pure)
+    (%fl<= 2 bool test pure) (%fl>= 2 bool test pure) (%root? 2 bool test pure)
 
     ;; Characters, strings, vectors
     (char->integer 1 fix fails) (integer->char 1 char fails)
@@ -85,7 +85,7 @@
 ;; Procedures provided by the target's runtime: (name number-of-arguments).
 (define runtime-procedures
   '((make-vector 2) (%make-record 2) (make-string 2) (%make-digits 1) (%finish-digits! 3)
-    (string->symbol 1) (make-symbol 1) (apply 2) (call/cc 1)
+    (string->symbol 1) (make-symbol 1) (apply 2) (call/cc 1) (%with-continuation 3)
     (%suspend 1) (%schedule 0) (%poke 1) (%ready! 1) (%yield 0) (%sleep-until 2) (%cancel-sleep 1) (%wait-for-fd 4) (%cancel-wait-for-fd 2) (%core-count 0)
     (%read 4) (%write 4) (%open 2) (%close 1) (%error-text 1) (%exit 1) (%clock 0) (%terminal? 1)
     (%stack-frame 2) (%closure-parts 1)

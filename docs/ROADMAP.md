@@ -130,10 +130,13 @@ Fast builds still count, as far as the development loop needs them. The expander
       Bigloo 1.74** (main 34b962e at 01:45; a tenth of the iterations, busy machine: to be repeated on a quiet one). First in 17 programs, Chez in 19, Bigloo in 13, Gambit in 5. Behind the fastest:
       wc and cat 4.5, sum1 3.0, read1 2.7, ctak 2.6, equal and fibc 2.5, browse 2.4, parsing 2.1, conform 1.9, dynamic 1.8, graphs 1.7, simplex 1.6, gcbench 1.55, ray and quicksort 1.5.
       If we were level there: with input 1.25, with equal and browse 1.21, with call/cc 1.17
-- [~] **call/cc** (branch `callcc`): the usual case of an R7RS continuation in the runtime, and only the frames that are needed are copied back: ctak 0.20 to 0.14 s, two stacks that take turns 0.73 to 0.17
+- [x] The study of what would make programs faster: docs/FASTER.md, with an ordered list of 11 points in section 6
+- [~] **Cheaper calls and returns** (branch `cheap-calls`): a call of an unknown procedure takes 60 instructions, 47 in Gambit, 23 in Chez. Three changes for every program: 3 to 7% of the instructions
+- [x] **call/cc** (branch `callcc`, merged): the usual case of an R7RS continuation in the runtime, and only the frames that are needed are copied back: ctak 0.20 to 0.14 s, two stacks that take turns 0.73 to 0.17
 - [~] **The collector** (branch `collector`): 60% of gcbench, 57% of earley, 41% of graphs, 33% of dynamic. First a picture, then `generations` brought up to date (question 9)
-- [~] **Base cases before registers are saved** (branch `entry`): direct functions save up to six registers even if they return at once, as three of four calls in tak do. By hand in
-      the C: (tak 32 16 8) from 0.33 to 0.14 s, where C itself takes 0.17 and Chez 0.23. Being built in a general form
+- [-] **Base cases before registers are saved** (branch `entry`, 59743a1, works, NOT merged): tak takes 0.46 of the time, but of all programs only tak gains, for 100 lines:
+      that would be work for a benchmark, not for programs. Splitting other recursions, too, made fib 12% better, but binary-trees 6% and primes 5% worse (instructions)
+- [~] The address of the thread's state is loaded again and again: cheaper with `-ftls-model=local-exec` for code that can only be in an executable. Tried: primes -5% instructions, ack and fib -2%
 - [~] **A fast R7RS library** (branch `library-speed`): the three furthest behind lose their time in ours: characters in and out, `equal?`, `symbol->string`
       First: comparing a flonum with an exact integer made a ratio, with shifts and a gcd: (< .3 1) takes about 200 ns and (< 1e-9 0) 600, where 10 are enough.
       Measured, 151 operations, instructions of ours: read-char 351, write-char 294, symbol->string 371, read-line of 49 characters 1445, read-string of 50 23,551, `read` of a
@@ -155,7 +158,7 @@ Fast builds still count, as far as the development loop needs them. The expander
       types through the whole program; **23% see one type in the whole run, which that analysis cannot prove** (4% in bench/), often what comes out of a list; 4% see several types;
       9.5% are overflow and index; 28% polls and space; hardly any (0.1%) depend on the types of the input. So 39% are about types, and the largest part of these is what versions by
       types (BBV) or profiles (a JIT) are made for. The count cannot say which of the two would get more of it
-      **The study's answer (docs/FASTER.md on branch `faster`), for the owner to judge:** if no test ever failed, seven of ecraven's programs would execute 6 to 20% fewer
+      **The study's answer (docs/FASTER.md), for the owner to judge:** if no test ever failed, seven of ecraven's programs would execute 6 to 20% fewer
       instructions of their own code, 14 to 27% also without slow arithmetic. **Not an upper bound:** an eighth, `puzzle` (loops over vectors), would execute 61% fewer; whether
       this is real or an effect of the method is being looked at. Time gains less (static BBV: about 10% in its paper, with 2 versions as with 20). It
       recommends ahead of time, in steps: facts inside a procedure; two versions of a join or loop for all types, some 100 lines; types of parameters and results
@@ -167,6 +170,9 @@ Fast builds still count, as far as the development loop needs them. The expander
       bench/: the collector (branch `generations`: decide again with programs that allocate much; size of the young part against the caches; huge pages);
       layout of objects and frames; the R7RS library (strings, output, `equal?`, `assoc`, hash tables, bignums); placement and alignment of code (moves small programs by up to
       20%); gcc's profile feedback and options for each part; time to start; memory bandwidth with several processors
+- [~] A development build: after a change of one line in the compiler, 88 of its 90 C files differ only in numbers, places in the data, but all are compiled
+      again (225 s CPU). With names for places, as modules have them, two or three are (branch `places`). Then `make quick`: the previous compiler
+      writes the C instead of the seed; `make` still starts from the seed
 - [ ] The REPL has no line editing of its own (`rlwrap` does it): history, completion of names, brackets
 - [~] SRFIs 1, 8, 69, 133, 132, 152, 26, 151, 28 and 2, in this order, at no cost for programs that do not import them; what a program does not use of
       any library is dropped (branch `srfi`)
@@ -251,9 +257,13 @@ Nothing waits for these; each says what is the case until you decide.
     `(import (scheme base) (tower syntax))` is enough to write a transformer; `for-syntax` imports are possible. Or Racket's strict rule, where everything is imported
     for each phase? Being built: the first; it is one line.
 19. **Type checks: ahead of time, or at run time?** In ecraven's programs 23% of the executed tests see one type only, but whole-program types cannot prove it: this
-    part is what BBV and a JIT compete for (bench/: 4%). The study (docs/FASTER.md on branch `faster`) recommends ahead of time, in steps, and no JIT: see "The main goal" above for the numbers.
-    Being built now, as every choice needs it: facts proved inside one procedure. Waiting for you: a second body of a procedure for the usual case, a small form of BBV (two
+    part is what BBV and a JIT compete for (bench/: 4%). What there is to gain at all, in time (no test left, by whatever way): puzzle 47%, array1 28%, fft 18%,
+    simplex 15%, conform 14%, most programs on lists and trees 0 to 11%. The study (docs/FASTER.md) recommends ahead of time, in steps, and no JIT: see "The main goal" above for the numbers.
+    Being built now, as every choice needs it: facts proved inside one procedure. First times (busy machine): array1 0.64 and fft 0.81, as fast as without any test; puzzle 0.87 of 0.53,
+    simplex 0.98 of 0.85, quicksort and matrix nothing yet. Waiting for you: a second body of a procedure for the usual case, a small form of BBV (two
     versions at most), and types of parameters and results inside a module. The first is designed, the second only sketched; neither is built.
+20. (Not urgent.) **The processor's counters** (cache misses, wrong predictions) would make work on the collector and on memory less of a guess. They are closed here; opening them,
+    `sudo sysctl kernel.perf_event_paranoid=1`, lowers a protection of the whole system until the next start. We manage without; tak, for which we first wanted them, is explained.
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.
