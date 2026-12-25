@@ -189,6 +189,30 @@ CPU time against before, the least of 9 runs by turns, on a busy machine, so goo
 
 A alone gives nqueens and quicksort 5 to 6% fewer instructions and no time. The code of the compiler shrinks from 4478 KB to 4349, that of fib with its library from 249 to 240.
 
+## What a small program contains
+
+`hello`, an R7RS program that displays one string, had 812 KB (stripped, linked to the compiled library, on the branch `write`).
+Which procedure refers to which was read from the relocations of an executable linked with `--emit-relocs` and from its machine code.
+
+| contents | KB | | source | KB |
+|---|--:|---|---|--:|
+| machine code | 390 | | lib/digits.scm: products and quotients of large integers | 118 |
+| descriptions of procedures | 127 | | lib/numbers.scm: flonums to and from text, `expt`... | 78 |
+| tables for unwinding | 75 | | lib/integers.scm | 59 |
+| rows of the code table | 65 | | the tables of Unicode | 54 |
+| pairs and vectors among the constants | 61 | | lib/output.scm | 54 |
+| names, strings, numbers | 38 | | lib/exact.scm | 47 |
+| symbols | 28 | | the runtime in C | 45 |
+
+Large integers are there because three things need them, each of which is enough: `write` of a symbol asks whether its name could be read as a
+number, and reads it; the text of integers and ratios; the powers of 10 for the text of flonums. Without the first, 67 KB less; without the
+first two, 88; without all three, 297 (in `fib`, whose `+` needs some of it: 67, 85, 120). These are computed from the references, not measured.
+
+- **The tables of Unicode are gone** from programs that do not ask for the class or case of a character: `hello` has 726 KB
+  instead of 786 (main at d9bcba9, before and after). Only the code that starts the library referred to them, to store them
+  in their variables. Now a variable whose value is a constant has it from the start, like a procedure: [RUNTIME](RUNTIME.md).
+- **Pieces for the pairs and vectors alone** save 2.5 KB: that code still refers to them.
+
 ## Dead ends
 
 - **A case for flonums in line where `x` is compared with an exact constant**, `(> x 7)` in R7RS programs. Only fixnums are; a

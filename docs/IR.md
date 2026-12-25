@@ -15,7 +15,9 @@ All variables are unique within a procedure. All calls are explicit,
 all operands are atoms, and evaluation order is the order of the text.
 
     program := (program statics low ... proc ...)    the procedure labelled `main` is the entry point
-    statics := ((g . label) ...)             globals that must hold the closure (proc label) from the start
+    statics := (static ...)                  globals that must hold a value from the start:
+    static  := (g . label)                   the closure (proc label)
+             | (g . (quote d))               a constant; only in the library, where it is there only if g is used
     proc    := (proc label (param ...) rest? nfree T info)
     info    := (name source-params free-names source flo-vars)
     low     := (low name ((param type) ...) type T)       a low-level procedure: see the end
