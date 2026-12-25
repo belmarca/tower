@@ -158,7 +158,7 @@
 
 ;; ---- Simplification ------------------------------------------------------------------------------
 
-(define inline-limit 14)
+(define inline-limit 20)
 (define leaf-limit 40)                   ; for procedures that only compute
 (define specialize-limit 80)
 (define specialize-depth 0)              ; how many specialized calls we are inside of
@@ -406,7 +406,8 @@
 ;; What is usually done of an operation that is written with tests. Or else no procedure that adds something, or
 ;; that takes a part of a record, would be small. Of arithmetic with exact numbers (src/arithmetic.scm) it is without what it
 ;; does if the operands or the result are no fixnums: tests and operations on atoms, at the end the call of
-;; the procedure for all cases. Of the access to a record, without the call of %trap. Whatever else ends so is the program's own.
+;; the procedure for all cases. Whatever else ends so is the program's own. And without the calls of %trap for
+;; wrong operands, of which only the tests are left; the access to a record counts as one operation.
 (define (usual-part e)
   (define (atomic? x) (or (record? x) (memq (car x) '(quote global))))
   (define (simple? x)
@@ -418,8 +419,9 @@
       (('begin ('prim '%inside . _) x) (unusual? x))
       (_ #f)))
   (match e
-    (('if ('prim '%record? . _) x ('call ('global '%trap) . _)) x)
+    (('if ('prim '%record? . _) x ('call '(global %trap) . _)) x)
     (('if _ x (? unusual? _)) (if exact-names (usual-part x) e))
+    (('if test x ('call '(global %trap) . (? (lambda (args) (every atomic? args)) _))) (list 'begin test x))
     (_ e)))
 (define (any-usual? p e) (core-any-within? p e usual-part))
 

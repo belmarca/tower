@@ -12,7 +12,7 @@
 
 ;; Bytes of texts in several alphabets, with some that are not UTF-8. The buffer has 4096 bytes.
 (define pieces
-  (vector (bytevector 97) (bytevector 98 99) (bytevector 10) (bytevector 13 10) (string->utf8 "plain words, ") (string->utf8 "\xE9;")
+  (vector (bytevector 97) (bytevector 13) (bytevector 10) (bytevector 13 10) (string->utf8 "plain words, ") (string->utf8 "\xE9;")
           (string->utf8 "\x20AC;") (string->utf8 "\x1F600;") (string->utf8 "\xE9;t\xE9;\n") (bytevector #xE2 #x82) (bytevector #xFF)
           (bytevector #xF0 #x9F #x98) (bytevector #x80) (bytevector #xC3) (bytevector 0)))
 (define (random-bytes most ascii?)
@@ -29,6 +29,7 @@
 
 ;; Read all of the port, each time by another operation; the result has to be `expected'. Return what is wrong, or #f.
 (define (wrong-reading p expected)
+  (define (end-of-line s i) (if (or (= i (string-length s)) (memv (string-ref s i) '(#\return #\newline))) i (end-of-line s (+ i 1))))
   (define size (string-length expected))
   (define (same? s at) (and (<= (+ at (string-length s)) size) (string=? s (substring expected at (+ at (string-length s))))))
   (let loop ((at 0))
@@ -43,9 +44,10 @@
             ((= operation 2)
              (let ((s (read-line p)))
                (let ((end (+ at (string-length s))))
-                 (if (and (same? s at) (or (= end size) (char=? (string-ref expected end) #\newline)))
-                     (loop (min size (+ end 1)))
-                     (wrong)))))
+                 (define (at? i c) (and (< i size) (char=? (string-ref expected i) c)))
+                 (cond ((not (and (same? s at) (= end (end-of-line expected at)))) (wrong))
+                       ((and (at? end #\return) (at? (+ end 1) #\newline)) (loop (+ end 2)))
+                       (else (loop (min size (+ end 1))))))))
             (else
              (let* ((k (if (= operation 3) (random 60) (random 9000))) (s (read-string k p)))
                (if (and (same? s at) (= (string-length s) (min k (- size at)))) (loop (+ at (string-length s))) (wrong))))))))

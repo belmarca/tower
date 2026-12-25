@@ -15,10 +15,6 @@
 ;; Of a port as in ports.scm. Is p one, textual or not as wanted, and quick, with a core of this type? Then the core,
 ;; else #f, whatever p is. The types are records, too: %type:port and %type:input-port or %type:output-port.
 (define-layout (port-object value 2) (header word) (type value) (core value) (textual? value) (open? value) (quick value))
-(define-primitive (%record-of-type? (x value) (type value)) value
-  (if (= (bitwise-and (value->word x) 7) 2)
-      (if (= (bitwise-and (port-object-header x) #x1F00) #x300) (eq? (port-object-type x) type) #f)
-      #f))
 (define-primitive (%quick-core (p value) (textual? value) (port-type value) (core-type value)) value
   (if (eq? (%record-of-type? p port-type) #t)
       (let ((core (port-object-quick p)))
@@ -26,14 +22,11 @@
       #f))
 
 ;; The value of a key in a dynamic state (lib/dynamic.scm), a list of pairs; or the default.
-(define-layout (pair-object value 1) (head value) (tail value))
 (define-primitive (%value-in-state (key value) (state value) (default value)) value
   (let loop ((l state))
     (if (= (bitwise-and (value->word l) 7) 1)
         (if (eq? (pair-object-head (pair-object-head l)) key) (pair-object-tail (pair-object-head l)) (loop (pair-object-tail l)))
         default)))
-
-(define-primitive (code->char (n word)) value (word->value (+ (shift-left n 8) (value->word #\nul))))
 
 ;;; ---------------------------------------------------------------- Input
 
@@ -82,6 +75,20 @@
       (if (and (> k 0) (< p end) (or (< (load-byte p) #x80) (<= (+ p 4) end)))
           (loop (if (< (load-byte p) #x80) (+ p 1) (+ p (bitwise-and (%utf8-at p end) 7))) (- k 1))
           (word->fixnum (- p start))))))
+
+;; How many unread bytes come before the first LF or CR that is not one of the next k? #f if the buffer ends before.
+;; Eight bytes at a time if none of them is below 14: only then no bit is left at the end of (x - 14..14) & ~x & 80..80.
+(define-primitive (%bytes-in-line (in value) (k value)) value
+  (let* ((bytes (input-buffer-bytes in)) (start (%unread-start in bytes)) (end (%unread-end in bytes)) (ones #x0101010101010101))
+    (let loop ((p (+ start (fixnum->word k))))
+      (cond ((>= p end) #f)
+            ((and (= (bitwise-and p 7) 0) (<= (+ p 8) end)
+                  (let ((x (load p)))
+                    (= (bitwise-and (bitwise-and (- x (* ones 14)) (bitwise-xor x -1)) (shift-left ones 7)) 0)))
+             (loop (+ p 8)))
+            (else
+             (let ((b (load-byte p)))
+               (if (or (= b 10) (= b 13)) (word->fixnum (- p start)) (loop (+ p 1)))))))))
 
 ;; For `read'. Skip blanks, and return the byte that comes next; or #f if the buffer ends before.
 (define-primitive (%skip-spaces! (in value)) value
@@ -179,6 +186,20 @@
           (copy-bytes! (+ (string-object-bytes bytes) fill) (+ (string-object-bytes s) start) n)
           (set-output-buffer-fill! out (word->fixnum (+ fill n)))
           #t)
+        #f)))
+
+;; The same for all of s, if every byte is ASCII; else #f. Strings are padded with zeros to whole words.
+(define-primitive (%add-ascii! (out value) (s value)) value
+  (let* ((bytes (output-buffer-bytes out)) (fill (fixnum->word (output-buffer-fill out)))
+         (n (string-object-length s)) (start (string-object-bytes s)) (end (+ start n)))
+    (if (<= (+ fill n) (string-object-length bytes))
+        (let loop ((p start))
+          (cond ((>= p end)
+                 (copy-bytes! (+ (string-object-bytes bytes) fill) start n)
+                 (set-output-buffer-fill! out (word->fixnum (+ fill n)))
+                 #t)
+                ((= (bitwise-and (load p) (shift-left #x0101010101010101 7)) 0) (loop (+ p 8)))
+                (else #f)))
         #f)))
 
 (define-primitive (%room? (out value) (n value)) value ; for n more bytes

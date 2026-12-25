@@ -23,7 +23,10 @@
 #include "runtime.h"
 #include <dlfcn.h>
 #include <errno.h>
+#include <signal.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 static struct module *modules;                          /* all, the last one first */
 extern struct module *const linked_modules[] __attribute__((weak));     /* those in the executable, if any */
@@ -164,19 +167,68 @@ SEGMENT(rt_run_command)
     RETURN(FIX(status));
 }
 
-/* (%temporary-directory): make a new one that only we can use; its name, a symbol. */
+/* ---- Temporary directories ---------------------------------------------------------------------- */
+
+/* They are removed when the process ends, in whatever way: also by control-C, or in the middle of our own work.
+** (Only SIGKILL leaves them.) What still runs in them then, as gcc after a SIGTERM that only we got, fails soon. */
+static struct directory { struct directory *next; pid_t owner; int removed; char path[]; } *directories;
+
+/* In a signal handler too, so without malloc or fork. If somebody made a file at the same time, once more. */
+static void remove_directory(struct directory *d)
+{
+    if (d->removed || d->owner != getpid()) return;         /* replay.c makes copies of the process */
+    d->removed = 1;
+    pid_t child = vfork();
+    if (child == 0) {
+        execl("/bin/sh", "sh", "-c", "rm -rf -- \"$0\" 2>/dev/null || { sleep 1; rm -rf -- \"$0\"; }", d->path, (char *)0);
+        _exit(127);
+    }
+    while (child > 0 && waitpid(child, NULL, 0) < 0 && errno == EINTR);
+}
+void remove_directories(void) { for (struct directory *d = directories; d; d = d->next) remove_directory(d); }
+
+static void ended(int number)
+{
+    remove_directories();
+    signal(number, SIG_DFL);
+    raise(number);
+}
+
+/* (%temporary-directory prefix): make a new one that only we can use, called prefix and six characters; its
+** name, a symbol, or the number of the error. */
 SEGMENT(rt_temporary_directory)
 {
-    char path[4096];
-    const char *parent = getenv("TMPDIR");
-    snprintf(path, sizeof path, "%s/tower-XXXXXX", parent && *parent ? parent : "/tmp");
-    if (!mkdtemp(path)) {
-        fprintf(stderr, "fatal: cannot make a directory in %s: %s\n", parent && *parent ? parent : "/tmp", strerror(errno));
-        exit(70);
+    static const int signals[] = { SIGHUP, SIGINT, SIGQUIT, SIGPIPE, SIGTERM, SIGXCPU, SIGXFSZ };
+    char *prefix = c_string(a1);
+    if (!prefix) TRAP(FALSE, intern("%temporary-directory", 20, &vm), a1, FALSE);
+    size_t n = strlen(prefix) + 7;
+    struct directory *d = malloc(sizeof *d + n);
+    if (!d) fatal("out of memory");
+    *d = (struct directory){ .next = directories, .owner = getpid() };
+    snprintf(d->path, n, "%sXXXXXX", prefix);
+    free(prefix);
+    for (size_t i = 0; !directories && i < sizeof signals / sizeof *signals; i++) {
+        struct sigaction before;                            /* leave those alone that somebody ignores or handles */
+        if (!sigaction(signals[i], NULL, &before) && before.sa_handler == SIG_DFL) signal(signals[i], ended);
     }
-    RETURN(intern(path, strlen(path), &vm));
+    if (!directories) atexit(remove_directories);
+    if (!mkdtemp(d->path)) { int error = errno; free(d); RETURN(FIX(-error)); }
+    directories = d;
+    RETURN(intern(d->path, n - 1, &vm));
+}
+
+/* (%remove-directory symbol): one of those. */
+SEGMENT(rt_remove_directory)
+{
+    char *name = IS_SYMBOL(a1) ? c_string(SYMBOL_NAME(a1)) : NULL;
+    if (!name) TRAP(FALSE, intern("%remove-directory", 17, &vm), a1, FALSE);
+    for (struct directory *d = directories; d; d = d->next)
+        if (!strcmp(d->path, name)) remove_directory(d);
+    free(name);
+    RETURN(VOID);
 }
 
 CHECKED(rt_load_module, 1)
 CHECKED(rt_run_command, 1)
-CHECKED(rt_temporary_directory, 0)
+CHECKED(rt_temporary_directory, 1)
+CHECKED(rt_remove_directory, 1)

@@ -96,6 +96,9 @@ flonums, and else a call of `%exact+`. A direct function takes the first way and
 does not exclude a procedure. The segment starts again, meets the same numbers, and goes the other way:
 `(fib 100)` would be right, too, wherever in the recursion the first large integer appears (tests/numbers/numbers.scm).
 
+**Rare calls.** The same way out is open to a procedure of the library that hardly ever needs one that is not direct:
+`exact-procedure?` has the names. `equal?` compares without a table, and stops when it wants one.
+
 **Leaves.** `equal?` and `hash` recurse as a tree, but are mostly called with strings and symbols. So the first
 segment itself follows the paths that return without a call, an effect or allocation, and tries the direct function
 only for the others. Without this, word-count executed 8.3% more instructions than before; with it 1.4% fewer.

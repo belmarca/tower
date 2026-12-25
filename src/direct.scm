@@ -29,9 +29,10 @@
 
 ;; Is this the procedure for what arithmetic hardly ever meets, integers of any size and ratios? We do
 ;; not call it, but stop. So for direct functions this is no call. Nor is eqv? of what is neither the same object
-;; nor a flonum: %same-number? is where the library asks lib/exact.scm.
+;; nor a flonum: %same-number? is where the library asks lib/exact.scm, %complex-arithmetic is for complex numbers.
+;; %equal-further is where equal? of large data starts to remember what it has compared.
 (define (exact-procedure? f)
-  (let ((name (called-name f))) (or (eq? name '%same-number?) (rare-operation? name))))
+  (let ((name (called-name f))) (or (memq name '(%same-number? %complex-arithmetic %equal-further)) (rare-operation? name))))
 (define (exact-arithmetic? t)
   (some-part? (lambda (t) (case (car t) ((call) (exact-procedure? (caddr t))) ((tail) (exact-procedure? (cadr t))) (else #f))) t))
 (define (as-double? v) (and v (flonum-var? v)))        ; there is no variable if nobody uses the result

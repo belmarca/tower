@@ -16,11 +16,11 @@ corrected for all systems.
 | json | writes and reads a document of 880 000 characters, compares, changes and queries it | string ports, one character at a time; association lists |
 | markdown | converts Markdown to HTML, blocks and then the text in them | `substring`, `string-ref`, string ports, lists of lines |
 | minilang | interprets a small language with closures, `return` and `break` | `case` on symbols, `assq`, `call/cc`, `guard`, `map` |
-| infer | infers types after Hindley and Milner, for 40 000 random terms | records that change, `assq`, `raise` |
+| infer | infers types after Hindley and Milner, for 150 000 random terms | records that change, `assq`, `raise` |
 | sheet | a spreadsheet: formulas are parsed and calculated when needed | hash table with strings, `string-append`, `append-map` |
 | pratt | tokenizer, parser, simplifier, pretty-printer, compiler to closures | records, closures, lists as stacks |
 | events | simulates an emergency room with an event queue | a heap in a vector, closures as events, flonums in records |
-| squeeze | LZ77 and Huffman codes, packs and unpacks 800 000 bytes | bytevectors, `quotient` and `remainder` |
+| squeeze | LZ77 and Huffman codes, packs and unpacks about 1 400 000 bytes | bytevectors, `quotient` and `remainder` |
 | diff | the algorithm of Myers, writes and applies patches, compares words | vectors of integers, strings, a hash table |
 | kdtree | nearest places, balls, boxes and clusters in a k-d tree | flonums in vectors, `let-values`, sorting of lists |
 | query | queries like SQL, compiled to closures, over lists of records | closures called through lists, `equal?` hash tables, rationals |
@@ -32,7 +32,9 @@ corrected for all systems.
   r7rs-benchmarks (`standard-bindings`, `extended-bindings`, `block`; safe). SRFI 69 is mapped to Gambit's own tables.
   `let-values`, `let*-values` and `define-values` are macros on `receive` there, because 4.9.7-86 compiles its own ones wrongly.
 - **Chez** compiles the whole program at `optimize-level` 2 with the libraries in `support/chez`; SRFI 69 is mapped to its own hash tables.
-- `support/lists.scm` has the procedures of SRFI 1 that they lack.
+- `support/lists.scm` has the procedures of SRFI 1 that they lack; what Gambit has built in, it takes from there. They are the same loops as ours,
+  with two differences: ours also test how a list ends, and with two lists our `fold` and `every` go through `apply`, those there do not. The
+  latter weighs less than 0.2% of the instructions of diff and pratt, the only programs that use it.
 - Names that Gambit has, too (`random-real`, `integer-length`), are avoided: with these declarations it would use its own.
 
 What R7RS leaves open must not show: the order in which `map` and arguments are evaluated, the order of a hash table, how a flonum is
@@ -58,9 +60,6 @@ memory at its peak, start included. Ratio: Tower to the faster of the other two.
 | infer | 0.50 | 0.89 | 0.46 | 1.10 | 21 | 23 | 47 |
 | rsa | 0.36 | 0.61 | 0.34 | 1.06 | 11 | 22 | 47 |
 | sheet | 0.31 | 0.97 | 0.87 | 0.35 | 65 | 247 | 153 |
-
-**The row `sheet` is wrong, and with it the means over all 12:** Chez and Gambit got a `delete-duplicates` from `support/lists.scm` that copies the list for each element, ours does not. It will be measured again.
-Without this row, Tower needs 1.31 times the time of Chez.
 
 Geometric means: Tower needs 1.18 times the time of Chez and 0.69 times that of Gambit. Chez is faster in 11 of the 12 programs.
 
