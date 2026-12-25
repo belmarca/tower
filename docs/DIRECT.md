@@ -72,8 +72,8 @@ final place, innermost first, and the space test is the usual one.
 - *Effects happen once.* The current segment starts again, so there must be no effect in it before a point where it
   may stop. A procedure where this is not so has no direct version.
 
-**Parts.** A large program is compiled in parts (docs/PERFORMANCE.md). Direct functions come before them, like low-level
-procedures, so each part has its own copy for GCC to inline, and one external definition serves for the rest.
+**Parts.** A large program is compiled in parts (docs/PERFORMANCE.md). Like low-level procedures, a direct function is repeated in
+each part that uses it, for GCC to inline, and one external definition serves for the rest.
 
 **The depth** of the C stack is limited: `vm.floor` divides the space of the region, and leaves at most 1/16 of
 the size of the C stack for frames (512 KB of 8 MB), as a frame of C takes up to 13 times
