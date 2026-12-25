@@ -43,7 +43,7 @@ try 64 'which program?'               tower -o x
 try 64 'one program at a time'        tower one.scm two.scm
 try 64 'cannot write in /nonexistent' tower one.scm -o /nonexistent/x
 try 65 'cannot write file'            tower one.scm -c -o /nonexistent/x.c
-try 70 'make a directory in /nonexistent' env TMPDIR=/nonexistent tower run one.scm
+try 70 'make a directory in /nonexistent' env TMPDIR=/nonexistent tower debug one.scm
 try 0  'SEGMENT'                      tower one.scm -c
 
 # A file next to the program that has the name of our C code is not ours.
@@ -51,6 +51,21 @@ echo 'precious' >one.c
 try 0 '' tower one.scm -o one
 try 0 one ./one
 try 0 precious cat one.c
+
+# Compiled separately, or as a whole if somebody asks for it; (hide-program) does.
+try 0 '' tower --whole one.scm -o whole
+try 0 one ./whole
+[ "$(wc -c <whole)" -lt $(($(wc -c <one) / 2)) ] || { failed=$((failed + 1)); echo "FAILED: --whole is not smaller"; }
+try 0 '' tower -s one.scm -o separate                   # the default had to be asked for once
+try 0 '' cmp one separate
+program hides.scm <<'END'
+(define shown 1)
+(hide-program)
+(define hidden 2)
+(print (symbol-bound? 'shown) " " (symbol-bound? 'hidden) " " (+ shown hidden))
+END
+try 0 '' tower hides.scm -o hides
+try 0 '#t #f 3' ./hides
 
 # Files that are open when the program ends, in whichever way, are complete.
 program ends.scm <<'END'
@@ -152,6 +167,19 @@ program made.scm <<'END'
   (cond (else)))
 END
 try 65 'made.scm:3: bad syntax' tower run made.scm
+# what a macro of the library does not check fails inside of it
+inside() {                              # form, message
+    printf '(define g 1)\n(define (f x)\n  (print x)\n  %s)\n' "$1" >inside.scm
+    try 65 "error: inside.scm:4: bad $2 in $1" tower run inside.scm; try 65 "error: inside.scm:4: bad $2 in $1" tower inside.scm -o inside
+}
+inside '(case 1 (1 3))'       'case: map: not a list: 1'
+inside '(cond 5)'             'cond: car: not a pair: 5'
+inside '(let* ((x 1) . 5) x)' 'let*: cdr: not a pair: 5'
+echo '(begin 1 . 2)' >inside.scm
+try 65 'error: inside.scm:1: bad begin: append-map: not a list: 2 in (begin 1 . 2)' tower run inside.scm
+printf '(define-macro (second x)\n  (cadr x))\n(print\n  (second (1)))\n' >inside.scm
+try 65 'error: inside.scm:4: bad second: car: not a pair: () in (second (1))' tower run inside.scm
+try 65 '  0 in second (inside.scm:2): x = (1)' tower run inside.scm
 mistake() { echo "$1" >twice.scm; try 65 "twice.scm:1: two variables with the name \`x' in" tower run twice.scm; }
 mistake '(print (let ((x 1) (y 2) (x 3)) x))'
 mistake '(define (f x . x) x)'

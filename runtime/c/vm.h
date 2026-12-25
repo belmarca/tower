@@ -635,10 +635,11 @@ struct code_info {
 extern const struct code_info code_table[];
 extern const long code_table_size;
 
-extern word data[];     /* static data: constants, symbols and with them the global variables */
+/* Static data, divided by what the collector has to look at. (A module has all in `data`.) */
+extern word data[];             /* pairs and vectors from the program: it can change them, so all of them */
 extern const long data_size;
-extern const word info[];       /* the descriptions of procedures: refers to nothing but static data, and nobody
-                                ** can change it, so the collector does not look at it. (A module has them in `data`.) */
+extern word names[];            /* symbols, strings, numbers: only the values of symbols, the global variables */
+extern const word info[];       /* descriptions of procedures, closures: nothing, as nobody can change them */
 #ifdef FOR_MODULE
 extern word symbols[];     /* those of the running program, once linked */
 #else

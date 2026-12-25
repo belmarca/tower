@@ -19,14 +19,17 @@
   (write-string "usage: tower program.scm [-o program.c] [--library dir/] [--ir] [--source] [--explain]\n" stderr)
   (exit 64))
 
-;; Mistakes in the program get a message; only our own mistakes get a backtrace.
+;; Mistakes in the program get a message, and if one of its macros has failed, the frames of
+;; that; only our own mistakes get a backtrace.
 (define (or-exit report f)
   (with-handler
    (lambda (c)
      (if (and (condition? c) (memq (condition-kind c) '(error read file syntax)))
-         (begin (report c) (exit 65))
+         (begin (report c) (show-frames (filter of-program? (call/cc error-frames)) stderr) (exit 65))
          (raise c)))
    f))
+
+(define (of-program? frame) (and (frame-position frame) (not (%frame-from? frame '("src/" "lib/")))))
 
 (define (compile path compile-file report)
   (let ((program (or-exit report (lambda () (compile-file path)))))

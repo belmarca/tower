@@ -498,7 +498,9 @@
       (set! calls-warned-of (cons (cons name where) calls-warned-of))
       (warn where (string-append (if where "in the procedure that starts here, " "") "wrong number of arguments in call to")
             (%without-prefix name)))))
+(define warnings? #f)                    ; have there been any?
 (define (warn where message what)        ; where: "file:line" or #f
+  (set! warnings? #t)
   (if where (write-string (string-append where ": ") stderr))
   (write-string "warning: " stderr) (write-string message stderr)
   (write-string " " stderr) (write what stderr) (newline stderr))

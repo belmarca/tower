@@ -33,7 +33,7 @@
 (define (expand-file path library?)
   (let* ((text (read-file path)) (language (if library? #f (language-of text)))
          (items (if language (expand-language path text language) (expand-text path text library?))))
-    (if (not library?) (note-source! path text))
+    (if (not library?) (note-source! path text (not language)))
     items))
 
 ;; A first line "#lang name" says that the rest is a program in another language, which
@@ -199,13 +199,15 @@
     (if (and (pair? x) (eq? (car x) 'set-global!)) (table-set! values (resolve (cadr x)) #f))
     (for-each-core assignments! x))
   (define (warn-at use . l)
+    (set! warnings? #t)
     (write-string (string-append (place (vector-ref use 2) (vector-ref use 3) (vector-ref use 4)) ": warning: "
                                  (string-append* l) "\n") stderr))
   (define (check-definition i)           ; is it the second one of this name?
     (let ((where (match (caddr i) (('lambda _ _ _ _ (position . _)) position) (_ #f))) (before (table-ref values (cadr i) #f)))
-      (if before
-          (write-string (string-append (if where (string-append where ": ") "") "warning: " (symbol->string (cadr i)) " is defined twice"
-                                       (if (string? before) (string-append ", before at " before) "") "\n") stderr))
+      (when before
+        (set! warnings? #t)
+        (write-string (string-append (if where (string-append where ": ") "") "warning: " (symbol->string (cadr i)) " is defined twice"
+                                     (if (string? before) (string-append ", before at " before) "") "\n") stderr))
       (table-set! values (cadr i) (or where #t))))
   (define (check use)
     (let* ((written (vector-ref use 0)) (nargs (vector-ref use 1)) (name (resolve written)) (text (symbol->string written)))
@@ -265,7 +267,26 @@
 
 ;; The library alone, for executables made of modules that are linked to it.
 (define (compile-library exact?) (compile-library-items (expand-library exact?)))
-(define (compile-library-items library) (compile-items library '() (defined-names library)))
+(define (compile-library-items library)
+  (note-library-symbols! library)
+  (compile-items library '() (defined-names library)))
+
+;; The main program of an executable refers to its own symbols, so its global variables, by address; but
+;; if the library mentions a symbol, the one of the library is taken (see link_module in runtime/c/module.c).
+;; Which are they? Those written in its source, names of primitives, and some that the compiler makes, as
+;; a123 in patterns; generate-c makes sure of that when it compiles the library. A table if we need to
+;; know, else #f.
+(define library-symbols #f)
+(define (note-library-symbols! items)
+  (set! library-symbols (make-table))
+  (let note ((x items))
+    (cond ((pair? x) (note (car x)) (note (cdr x)))
+          ((symbol? x) (table-set! library-symbols x #t))
+          ((vector? x) (note (vector->list x))))))
+(define (of-the-library? symbol)
+  (let ((name (symbol-name symbol)))
+    (or (table-has? library-symbols symbol) (built-in? symbol) (memq symbol '(%main self))
+        (and (string-prefix? "a" name) (string->number (substring name 1 (string-length name)))))))
 
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)

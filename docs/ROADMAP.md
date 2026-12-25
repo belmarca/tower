@@ -23,8 +23,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] All schedules of small programs, checked one by one: `tower explore`, `make check-schedules` (docs/REPLAY.md)
 - [ ] The same for the queues of the processors, their sleep, and the order of stores in memory
 - [ ] Mutexes that spin a little when their owner is running
-- [ ] A second `thread-raise!` that comes between the first and its handler can make a thread skip its clean-up; idea: hold back further requests
-      until the handler has been entered
+- [~] A second `thread-raise!` that comes before the first one's handler is done can make a thread skip its clean-up (branch `cleanup`).
+      To hold requests back until the handler has been entered is not enough: the clean-up is in the handler
 - [ ] Replay: R7RS programs, executables, results of `define-host` procedures; on several processors (REPLAY.md, section 3)
 - [x] What are the named threads doing? Also shown when there is a deadlock
 - [x] Interrupt a thread, raise an error in it, end it (`thread-interrupt!`, `thread-raise!`); control-C
@@ -87,9 +87,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
       of a 308-line module takes gcc 0.8 s instead of 5.2, inserted lines 0.3; programs execute the same instructions if direct functions that
       gcc inlines are repeated in each part; a module compiled for the first time costs 4 to 10% more. Needs: numbers of variables per
       procedure, names instead of offsets for constants, only the declarations that a part uses
-- [ ] **Defects of separate compilation** (`tower -s`), all needed before it is the default; being repaired on branch `fast-cycle`: a
-      changed C header is not noticed; two compilers in one directory can leave the object of one with the interface of the other;
-      `-I.` with a relative path fails.
+- [x] **Separate compilation is the default**, `--whole` for one small executable. `fib` from nothing: 0.58 s of CPU instead of 10.8 (`gsc -exe`: 1.39)
+- [ ] A changed procedure in a module of 300 lines costs 5.5 s of CPU, a new one as well: compile only that part (branch `parts`)
 - [x] A file saved while `tower -s` compiles it is no longer taken for up to date.
 - [x] Memory that ends again after an error is an error again, at every limit, and near the end a program gets slower only within bounds.
 - [x] Allocate more before the first collections when much is alive (`MINIMUM_BLOCKS`): half of the gain, for one number (branch `nursery`)
@@ -100,6 +99,11 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
       It has found three bugs in `thread-interrupt!` that no stress test showed
 - [~] Types of fields and parameters over a whole program (branch field-types: done, to be decided)
 - [x] Cheaper calls and returns: direct functions (docs/DIRECT.md): `fib` takes 1.9 times as long as in C instead of 4.4
+- [ ] **Exact and R7RS programs compiled separately**: are they as fast as with `--whole`? In the core they are (within 0.1%); fib with exact
+      numbers took 2.2 s instead of 1.9 (being counted)
+- [ ] Ranges of integers: `i` is small in the whole loop, so nothing overflows and no index is tested twice. C changed by hand gained 40% in
+      spectral-norm and 30% in matmul (FLONUM-LOOPS.md); branch `ranges`
+- [ ] spectral-norm as an R7RS program takes 6.7 times as long as in the core: why?
 - [ ] Direct functions that call closures, and those with flonums in C doubles (DIRECT.md, "Open")
 - [x] Exact integers without limit in the core language, for files that begin with `(exact-numbers)` (NUMBERS.md)
 - [x] A low level in the same syntax: words, addresses, memory layouts (`define-primitive`, docs/LOWLEVEL.md), for
@@ -126,7 +130,8 @@ problems were fixed on the way; these remain, the most annoying first.
       the name of one that the macro needs; a user's macro called `list` can disturb the compiler; library macros call the user's `error`
 - [~] **Defects of compile time:** the library's new procedures for messages (22% for small whole programs, above); a procedure with many `assert`s
       (667 in one body: 22 s)
-- [ ] Regular expressions, `format`; optional and keyword arguments; records as keys of tables
+- [~] Regular expressions (branch `regexp`)
+- [ ] `format`; optional and keyword arguments; records as keys of tables
 
 ## Questions for you
 

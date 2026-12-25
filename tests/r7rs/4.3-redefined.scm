@@ -1,0 +1,36 @@
+;; 4.3, 5.2: derived forms mean the library's procedures, whatever the program defines. (To define
+;; a name that one has imported is an error for the report; many programs do it.)
+(import (scheme base) (scheme lazy) (scheme case-lambda) (prefix (scheme base) b:) (prefix (scheme lazy) z:) (check))
+
+(define-syntax own (syntax-rules () ((_ name ...) (begin (define (name . l) 'mine) ...))))
+(own list append cons car cdr cadr reverse map length apply not eq? eqv? equal? memv member assv pair? null? vector->list list->vector
+     call-with-values values dynamic-wind call-with-current-continuation call/cc raise raise-continuable error with-exception-handler
+     make-parameter make-promise force promise? symbol? + - = < > number? procedure? list-tail vector-ref vector-length)
+(define p (b:make-parameter 1))
+
+(check (let-values (((a . b) (b:values 1 2 3)) ((c) (b:values 4))) (b:list a b c)) => '(1 (2 3) 4))
+(check (let*-values (((a b) (b:values 1 2)) ((c) (b:values a))) (b:list a b c)) => '(1 2 1))
+(check (let () (define-values (x . y) (b:values 1 2 3)) (b:list x y)) => '(1 (2 3)))
+(define-values (x y . z) (b:values 1 2 3 4))
+(check (b:list x y z) => '(1 2 (3 4)))
+(check (parameterize ((p 2)) (p)) => 2)
+(check (guard (e (#t (b:list 'caught e))) (b:raise 'x)) => '(caught x))
+(check (guard (e ((b:symbol? e) => b:not) ((b:string? e) 's)) (b:raise "s")) => 's)
+(check (guard (e ((b:assv 'a e) => b:cdr) (else 'no)) (b:raise (b:list (b:cons 'a 42)))) => 42)
+(check (guard (e (#t 'outer)) (guard (e ((b:string? e) 'inner)) (b:raise 'x))) => 'outer)
+(check (case 5 ((1 2) 'a) ((5) => b:list) (else 'c)) => '(5))
+(check (case 'x ((x y) 'sym) (else 'c)) => 'sym)
+(check (let ((f (case-lambda ((a) (b:list 'one a)) ((a b) (b:list 'two a b)) ((a . r) (b:list 'more a r)))))
+         (b:list (f 1) (f 1 2) (f 1 2 3)))
+       => '((one 1) (two 1 2) (more 1 (2 3))))
+(check `(1 ,(b:+ 1 1) ,@(b:list 3 4) #(a ,(b:+ 2 3) ,@(b:list 6)) . 7) => '(1 2 3 4 #(a 5 6) . 7))
+(check (do ((i 0 (b:+ i 1)) (l '() (b:cons i l))) ((b:= i 3) l)) => '(2 1 0))
+(check (z:force (delay (b:+ 1 2))) => 3)
+(check (z:force (delay-force (delay 4))) => 4)
+(check (cond ((b:assv 'b (b:list (b:cons 'b 2))) => b:cdr) (else 1)) => 2)
+(define-record-type point (make-point x y) point? (x point-x set-point-x!) (y point-y))
+(check (let ((q (make-point 1 2))) (set-point-x! q 5) (b:list (point-x q) (point-y q) (point? q) (point? 1))) => '(5 2 #t #f))
+(check (let-syntax ((m (syntax-rules () ((_ (a b) ...) (b:list (b:list b a) ...))))) (m (1 2) (3 4))) => '((2 1) (4 3)))
+(check (list 1 2) => 'mine)
+
+(finish)

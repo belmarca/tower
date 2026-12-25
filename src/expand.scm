@@ -52,6 +52,20 @@
 (define (note-use! name nargs)
   (if note-uses? (set! global-uses (cons (vector name nargs enclosing source-file source-lines) global-uses))))
 
+;; A macro of the library or a core form that gets something that no program should contain does
+;; not check that: something fails inside of it. Then say where in the program. The handler is
+;; that of a whole top-level form; the innermost form with a line is what the user wrote.
+(define (saying-where thunk)
+  (with-handler
+   (lambda (c)
+     (if (and (condition? c) (pair? enclosing) (not (memq (condition-kind c) '(error read file syntax interrupt memory deadlock))))
+         (let ((form (or (find (lambda (x) (assq x source-lines)) enclosing) (last enclosing))))
+           (error (string-append (place (list form) source-file source-lines) ": bad "
+                                 (if (pair? form) (string-append (%brief (short-names (car form)) 30) ": ") "")
+                                 (condition->string c) " in " (%brief (short-names form) 60))))
+         (raise c)))
+   thunk))
+
 (define (check-syntax ok? form)
   (if (not ok?) (syntax-error "bad syntax" form)))
 
@@ -419,7 +433,7 @@
   (lambda (x env)
     (check-syntax (and (= (length x) 2) (string? (cadr x)) (not (string=? (cadr x) ""))) x)
     (let ((path (included-path (cadr x))))
-      (list 'quote (try (lambda () (let ((text (read-file path))) (note-source! path text) text))
+      (list 'quote (try (lambda () (let ((text (read-file path))) (note-source! path text #f) text))
                         (lambda (c) (syntax-error (condition->string c) x)))))))
 
 (define-core-form 'if
@@ -554,7 +568,13 @@
 (define (expand-head x env)
   (if (and (pair? x) (symbol? (car x)) (not (assq (car x) env)) (not (table-ref core-forms (car x) #f)))
       (let ((macro (find-macro (car x))))
-        (if macro (expand-head (expand-macro macro x) env) x))
+        (if macro
+            (let ((outside enclosing))
+              (set! enclosing (cons x outside))
+              (let ((new (expand-head (expand-macro macro x) env)))
+                (set! enclosing outside)
+                new))
+            x))
       x))
 
 ;; (define (f . params) body ...) or (define x e)  ->  (name expression)
@@ -605,8 +625,14 @@
 
 ;; Expand one top-level form. Returns a list of core forms in which a
 ;; definition is (define g e). `library?` forms do not count as the user's own.
+;; read-forms expands an included file.
 (define (expand-top form library? read-forms)
-  (set! enclosing (list form))
+  (let ((outside enclosing))
+    (set! enclosing (list form))
+    (let ((new (saying-where (lambda () (expand-top-form form library? read-forms)))))
+      (set! enclosing outside)
+      new)))
+(define (expand-top-form form library? read-forms)
   (if (and announcing? (pair? form) (eq? (car form) 'define-record)) (register-accessors! form))
   (let ((form (expand-head form '())))
     (match (defining-names form)
