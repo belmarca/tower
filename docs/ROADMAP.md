@@ -101,11 +101,10 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
       It has found three bugs in `thread-interrupt!` that no stress test showed
 - [~] Types of fields and parameters over a whole program (branch field-types: done, to be decided)
 - [x] Cheaper calls and returns: direct functions (docs/DIRECT.md): `fib` takes 1.9 times as long as in C instead of 4.4
-- [ ] **Exact and R7RS programs compiled separately**: are they as fast as with `--whole`? In the core they are (within 0.1%); fib with exact
-      numbers took 2.2 s instead of 1.9 (being counted)
+- [x] Exact and R7RS programs compiled separately are as fast as with `--whole` too (within 0.2%, MODULES.md)
 - [ ] Ranges of integers: `i` is small in the whole loop, so nothing overflows and no index is tested twice. C changed by hand gained 40% in
       spectral-norm and 30% in matmul (FLONUM-LOOPS.md); branch `ranges`
-- [ ] spectral-norm as an R7RS program takes 6.7 times as long as in the core: why?
+- [~] One expansion of arithmetic for files with exact numbers and R7RS programs: spectral-norm in R7RS 1.44 -> 0.41 s (branch `r7rs-direct`)
 - [ ] Direct functions that call closures, and those with flonums in C doubles (DIRECT.md, "Open")
 - [x] Exact integers without limit in the core language, for files that begin with `(exact-numbers)` (NUMBERS.md)
 - [x] A low level in the same syntax: words, addresses, memory layouts (`define-primitive`, docs/LOWLEVEL.md), for
@@ -128,13 +127,19 @@ problems were fixed on the way; these remain, the most annoying first.
       0.65 s, nothing for the compiler, and entries take half as much memory again. Only if large tables of strings matter
 - [~] Regular expressions as a library (branch `regexp`), on `specialize`: a pattern that is known when we compile becomes a procedure for it, like the matcher in
       `examples/languages`; other patterns are interpreted by the same code. Then `format` in the same way
-- [~] **Defects of names, in main:** a macro of a module can mean a procedure of the user, if that is defined after the macro's use and has
-      the name of one that the macro needs; a user's macro called `list` can disturb the compiler; library macros call the user's `error`
+- [~] **Defect in main:** a wrong number of arguments for a library procedure, `(string-split "a b")`, ends the compilation with "IR error", unless
+      `--whole` is given (branch `lines`)
+- [~] `(set! conuter 5)`, defined nowhere, is accepted without a warning, except in R7RS; some errors of modules and `include` have no line
+      (branch `seed`)
+- [~] Errors at run time in procedures that were inlined say only `0 in %main`; `tower debug` shows the lines (branch `lines`)
+- [x] Names in macros of modules and of the library mean what they meant where the macro was written, whatever the program defines
 - [~] **Defects of compile time:** the library's new procedures for messages (22% for small whole programs, above); a procedure with many `assert`s
       (667 in one body: 22 s)
 - [x] Regular expressions in linear time, constant ones compiled to code (`(include-library "regexp")`, REGEXP.md)
 - [ ] Regular expressions for R7RS programs; alternatives of words (1.4 times the instructions of glibc)
-- [ ] gcc's time for interruptible loops that reach each other: each becomes a C function with all that it reaches
+- [~] The code after each join point is repeated: 500 `cond`s in one body give 127 MB of C. Share it above some size, at no cost at run time
+      (branch `lighter`)
+- [~] gcc's time for interruptible loops that reach each other: each becomes a C function with all that it reaches
 - [ ] `format`; optional and keyword arguments; records as keys of tables
 
 ## Questions for you

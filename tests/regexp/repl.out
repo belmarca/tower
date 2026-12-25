@@ -3,8 +3,8 @@ Type ,help for help.
 > > (#("abbc" 1 4 1 3))
 > compiled ...
 > (#("abbc" 1 4 1 3))
-> > error: regexp: ( without ) in "(b"
+> > error: typed:8: regexp: ( without ) in "(b" in (regexp "(b")
 > error: typed:9: there is no such part of the library (include-library "foo")
-> error: regexp: unknown option: foo
+> error: typed:10: regexp: unknown option: foo in (regexp "a" 'foo)
 > > 3
 > 

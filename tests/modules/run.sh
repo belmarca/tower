@@ -21,12 +21,12 @@ check() {   # name; compares $tmp/out with the expected output
 }
 [ "$1" = --accept ] && accept=1
 
-for d in all trace host exact borrowed names repl; do cp -r "$here/$d" "$tmp/$d"; done
+for d in all trace host exact borrowed names mentions repl; do cp -r "$here/$d" "$tmp/$d"; done
 rm -rf "$tmp"/*/.tower
 
 # ---- The same in the three modes
 
-for d in all trace host exact borrowed names; do
+for d in all trace host exact borrowed names mentions; do
     cd "$tmp/$d"
     "$tower" --whole main.scm -o whole >"$tmp/out" 2>&1 && ./whole one "two words" >"$tmp/out" 2>&1; echo "status $?" >>"$tmp/out"
     check $d
@@ -46,6 +46,16 @@ END
 "$tower" -s known.scm -o known --explain >out 2>&1; ./known >>out
 sed 1d out | tr '\n' ' ' | grep -qF '(define (cube x) (* x (* x (* x 1)))) 125' || { fail "tower -s --explain"; cat out; }
 
+# The library's procedures are called directly, in all three languages: `library-procedures` in src/compile.scm
+echo "(print (list-tail '(1 2 3) 2))" >direct.scm
+echo "(exact-numbers) (print (gcd 12 18))" >direct-exact.scm
+echo "(import (scheme base) (scheme write)) (write (assoc 2 '((1 . 2) (2 . 3))))" >direct-r7rs.scm
+for t in direct:list_tail direct-exact:exact_gcd direct-r7rs:r7_assoc; do
+    "$tower" ${t%:*}.scm -o direct && ./direct >/dev/null && objdump -d direct |
+        awk -v f="<f_${t#*:}>" '/^[0-9a-f]+ </ { main = $2 ~ "^<f_main" } main && $NF == f { found = 1 } END { exit !found }' ||
+        fail "a direct call, ${t%:*}"
+done
+
 # ---- The REPL: redefinitions, changed files
 
 cd "$tmp/repl" && "$tower" <repl.in 2>&1 | sed -E 's/ in [0-9]* ms$//; /^  [0-9]* in .*\(src\//d; s/((src|lib)\/[a-z0-9\/]*\.scm):[0-9]+/\1:N/g' >"$tmp/out"
@@ -54,6 +64,8 @@ cd "$tmp/borrowed" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/o
 check exact-repl
 cd "$tmp/names" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/out"
 check names-repl
+cd "$tmp/mentions" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/out"
+check mentions-repl
 
 # ---- The same bytes in another directory, in another order, with other things there
 
@@ -243,11 +255,6 @@ M
     mistake '(use "m.scm") (set! level 1)' <<'M'
 (export level) (define level 0)
 M
-    mistake '(use "m.scm") (define (f x) (with-side x))' <<'M'
-(export with-side) (define (side x) x)
-(define (expansion x) `(list (side ,x)))
-(define-macro (with-side x) (expansion x))
-M
     mistake '(use "m.scm") (twice 1)' <<'M'
 (use "other.scm") (export twice)
 (define-macro (twice x) (list 'list (f) x))
@@ -317,6 +324,11 @@ echo "modules: several compilers at the same time ok"
 # ---- Random programs of several modules, changed step by step (see projects.py, which can do much more).
 # With --without header,relative,two,interrupt, these two found the four bugs that ../compiler/fuzz/planted.py plants here.
 "$here/projects.py" --tree "$root" --build "$tmp/projects" --quick --no-reduce --jobs 2 --only 0,10 || fail "random programs of several modules"
+
+# ---- Random programs in which names clash, in the three modes. The first is one where a definition follows the
+# use of a module's macro that mentions the name.
+
+"$here/names.py" --tree "$root" --build "$tmp/names.py" --no-reduce --jobs 2 --only 24,28,42 || fail "random programs in which names clash"
 
 [ $failed = 0 ] && echo "modules: all tests passed"
 exit $failed

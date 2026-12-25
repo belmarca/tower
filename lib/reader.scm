@@ -65,7 +65,7 @@
 (define (%specialized-call run program values)
   (define (constant? x) (or (not (or (pair? x) (symbol? x))) (and (pair? x) (eq? (car x) 'quote))))
   (let* ((names (map (lambda (x) (if (constant? x) x (gensym 'value))) values))
-         (call (list 'specialized (cons run (cons (list 'quote program) names)))))
+         (call (list '%specialized (cons run (cons (list 'quote program) names)))))
     (let loop ((names (reverse names)) (values (reverse values)) (bindings '()))
       (cond ((pair? names)
              (loop (cdr names) (cdr values)

@@ -39,3 +39,6 @@ another
 (define (k x) (+ 1 (car x)))
 (k 5)
 (case x (1 3))
+(define-macro (usage x) (error "usage: (usage name), not" x))
+(list (usage 5))
+,q

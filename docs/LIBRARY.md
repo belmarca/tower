@@ -52,8 +52,10 @@ Clauses are tried in order. When a body starts with `(when test)` and the test, 
 visible, is false, matching goes on with the next clause. No clause: error. Tests common to neighbouring clauses are
 done once.
 
-**Hygiene.** There is none. Expansions refer to core forms, primitives, `%` names, `error` and `equal?`: do not
-shadow `cons`, `car`, `cdr`, `eq?`, `pair?`... around a macro. `list` and `append` are safe to use as variables.
+**Hygiene.** There is none: do not shadow core forms, or `cons`, `car`, `cdr`, `eq?`, `pair?`... with local variables around a
+macro. Procedures of the library, such as `list`, `append`, `error` and `equal?`, are safe to use as local variables. At top
+level a program can define any of these names, see [LANGUAGE.md](LANGUAGE.md). `(%library name)` in an expansion of your own is
+the library's variable `name`, whatever the program calls so.
 
 `(gensym [prefix])`: a new uninterned symbol. `not eqv? equal?`. `eqv?` distinguishes `0.` from `-0.` and finds nan the
 same as itself. `equal?` looks into pairs, vectors and strings, not records.
