@@ -49,7 +49,21 @@
 
 ;; Of the kind syntax are the messages that say where, already.
 (define (mistake message . irritants) (raise (make-condition 'syntax message irritants)))
-(define (syntax-error message form) (mistake (string-append (place (cons form enclosing) source-file source-lines) ": " message) form))
+(define (syntax-error message form)
+  (let* ((written (written-forms (cons form enclosing))) (user (if (pair? written) (car written) form))
+         (message (string-append (place written source-file source-lines) ": " message)))
+    (cond ((or (not (pair? form)) (eq? user form)) (mistake message form))
+          ((made-by-library? user) (mistake message user))
+          (else (mistake message form 'in user)))))
+;; Those of the forms that somebody has written: they have a line. In place of one that a macro made in
+;; `expand-head' there is the call of the macro, which is not in `enclosing' any more.
+(define expanded-from '())                   ; ((form . the call of a macro that it was) ...)
+(define (written-forms forms)
+  (define (written? x) (assq x source-lines))
+  (filter written? (map (lambda (x) (let ((m (if (written? x) #f (assq x expanded-from)))) (if m (cdr m) x))) forms)))
+(define (made-by-library? x)             ; is x a call of one of the library's macros? What it makes says nothing to its user
+  (and (symbol? (car x)) (table-ref macro-table (car x) #f)
+       (let ((place (table-ref macro-places (car x) #f))) (or (not place) (in-library? (car place))))))
 (define (place forms file lines)
   (let ((at (any (lambda (x) (assq x lines)) forms)))
     (if at (string-append file ":" (number->string (cdr at))) file)))
@@ -76,7 +90,7 @@
   (with-handler
    (lambda (c)
      (if (and (condition? c) (pair? enclosing) (not (memq (condition-kind c) '(read syntax interrupt memory deadlock))))
-         (let ((form (or (find (lambda (x) (assq x source-lines)) enclosing) (last enclosing))))
+         (let* ((written (written-forms enclosing)) (form (if (pair? written) (car written) (last enclosing))))
            (mistake (string-append (place (list form) source-file source-lines) ": "
                                    (if (and (pair? form) (not (memq (condition-kind c) '(error file))))
                                        (string-append "bad " (%brief (with-all-names (car form)) 30) ": ") "")
@@ -604,6 +618,7 @@
               (set! enclosing (cons x outside))
               (let ((new (expand-head (expand-macro macro x) env)))
                 (set! enclosing outside)
+                (if (pair? new) (set! expanded-from (cons (cons new x) expanded-from)))
                 new))
             x))
       x))
@@ -660,6 +675,7 @@
 (define (expand-top form library? read-forms)
   (let ((outside enclosing))
     (set! enclosing (list form))
+    (set! expanded-from '())
     (let ((new (saying-where (lambda () (expand-top-form form library? read-forms)))))
       (set! enclosing outside)
       new)))
