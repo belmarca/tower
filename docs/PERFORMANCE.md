@@ -57,7 +57,7 @@ runs each: trust the direction, not the digits.
   kept over a call. Without this (`no-code-hoisting`, in vm.h) `ack` executes 16% fewer instructions, `nqueens`
   5%, the other 14 programs of `bench/` the same number. Not measured yet: time.
 - **Write where the text is wanted.** `write` of R7RS puts numbers and strings straight into the buffer of the port. Instructions for each
-  datum, before and after: a small integer 889, 273; a flonum with 17 digits 29022, 882; a symbol 6461, 307; a string of 29 bytes 4524, 605.
+  datum, before and after: a small integer 889, 273; a flonum with 17 digits 29022, 882; a symbol 6461, 307; strings of 26 bytes on average 4524, 605.
   It costs every R7RS program that prints 25 KB (`hello`, stripped: 786 to 812 KB, 3%), also one that never prints a flonum.
 
 ## Placement
