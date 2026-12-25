@@ -595,7 +595,19 @@
               program)
     (for-each need roots)
     (for-each (lambda (i) (if (not (optional? i)) (visit (if (eq? (car i) 'define) (caddr i) i)))) program)
-    (filter (lambda (i) (or (not (optional? i)) (table-ref needed (cadr i) #f))) program)))
+    (filter (lambda (i) (or (not (optional? i)) (table-ref needed (cadr i) #f) (begin (warn-of-calls (caddr i)) #f))) program)))
+
+;; Of calls with a wrong number of arguments `lower' warns, but it does not see what has been dropped.
+(define (warn-of-calls x)
+  (let visit ((x x) (source #f))
+    (match x
+      (('lambda _ _ _ body source) (visit body source))
+      (('call ('global name) . args)
+       (let ((g (global-info name)))
+         (if (and (known-global? g) (not (argument-count-ok? args (caddr (global-value g)) (list-ref (global-value g) 3))))
+             (warn-arguments name source))
+         (for-each (lambda (a) (visit a source)) args)))
+      (_ (if (pair? x) (for-each-core (lambda (x) (visit x source)) x))))))
 
 ;; Which globals of the program may be read before their definition has run? Those
 ;; that code running earlier mentions, or a procedure it mentions, and so on. Such
