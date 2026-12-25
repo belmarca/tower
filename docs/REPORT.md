@@ -9,7 +9,7 @@ date: "25 December 2026, noon"
 Tower is a self-hosting Scheme compiler that writes readable C. It started on 24 December at 02:29; since then there have been about 1280 commits. It has 13,400 lines of compiler, 12,000 of library and 7,000 of C runtime.
 
 - **On ecraven's 53 benchmarks we are the fastest of the four systems we measured**, ahead of Chez, Gambit and Bigloo.
-- **On 12 larger programs that nobody had tuned for, we beat Gambit clearly, but Chez still beat us** this morning. A change that is now in its last tests removes 15% of our instructions there.
+- **On 12 larger programs that nobody had tuned for, we beat Gambit clearly, but Chez still beat us** this morning. Since then we have removed 15% of our instructions there, and the next round makes it 27%.
 - **Continuations got much cheaper today.** Leaving a loop early with `call/cc` takes a quarter of the instructions it takes in Chez.
 
 ## How fast are we?
@@ -49,20 +49,20 @@ Over these 11 programs we need 1.31 times the time of Chez. We are faster than G
 
 So "faster than Chez" is true for the classic benchmarks, and not yet for larger programs. Two thirds of the instructions there are in our library and runtime, not in the programs. That is where the work goes now.
 
-### Today's 15%
+### Faster by 27% in one day
 
-Instructions of the real programs with the round that is in its last tests, compared with this morning's `main`:
+Instructions of the real programs, in percent less than this morning's `main` (53,861 million together). "Noon" is in `main` (44,308 million). "Next" has everything that is merged for the next round (39,154 million); its full check is running.
 
-| Program | Change | Program | Change |
-|:---|---:|:---|---:|
-| markdown | −32% | diff | −12% |
-| query | −27% | kdtree | −12% |
-| sheet | −22% | squeeze | −7% |
-| json | −19% | events | −6% |
-| infer | −15% | minilang | −1% |
-| pratt | −15% | rsa | 0% |
+| Program | Noon | Next | Program | Noon | Next |
+|:---|---:|---:|:---|---:|---:|
+| pratt | 15 | 38 | squeeze | 7 | 24 |
+| markdown | 32 | 37 | infer | 15 | 23 |
+| query | 27 | 36 | diff | 12 | 18 |
+| kdtree | 12 | 31 | minilang | 1 | 14 |
+| sheet | 22 | 30 | events | 6 | 11 |
+| json | 19 | 24 | rsa | 0 | 1 |
 
-Most of it comes from short strings; part comes from faster printing, already in `main`. Time will gain less than instructions. We have not measured times yet, as the machine was too busy.
+Noon: short strings and printing. Next: better inlining, ports, string tables, comparisons of three numbers in line, and fewer tests for space. Time gains less than instructions. We have not measured times yet, as the machine was too busy.
 
 ## Continuations
 
@@ -71,16 +71,16 @@ You asked for calls and continuations first. We compared 23 kinds of control flo
 | | Before | Now | Chez | Gambit |
 |:---|---:|---:|---:|---:|
 | Leave a loop early with `call/cc` | 420 | **133** | 528 | 672 |
-| The same loop, never left early | 415 | **173** | 580 | 613 |
-| Leave through `dynamic-wind` | 886 | **558** | 551 | 1164 |
-| Capture a continuation | 246 | **171** | 217 | 425 |
+| The same loop, never left early | 415 | **177** | 580 | 613 |
+| Leave through `dynamic-wind` | 886 | **392** | 551 | 1164 |
+| Capture a continuation | 246 | **164** | 217 | 425 |
 | Call a captured continuation | 291 | **215** | 216 | 534 |
 | Generator of 8 values | 6378 | **5102** | 4039 | 10547 |
 | `guard`, nothing raised | 432 | **404** | 583 | 514 |
 
 If a continuation is only used to leave the procedure in which it was made, the compiler makes a jump of it and no continuation exists. This happens ahead of time, in ordinary R7RS programs, without hints. A kept continuation is now one object instead of three.
 
-Being built: cheap exits across procedures, and a `guard` that should cost about 150 when nothing is raised, according to a trial by hand.
+Being tested: a `guard` that costs 207 instead of 383 when nothing is raised.
 
 **Calls** are the next target. A call with its return takes 18 instructions, in Chez 10. Calls and returns are 24 to 51% of the instructions of real programs.
 
@@ -100,12 +100,12 @@ This caught a real bug today. A change that removes tests for space and interrup
 |:---|:---|
 | Expander with sets of scopes, SRFIs, cheaper loops and printing, errors with line numbers | in `main` |
 | 15% round, R7RS error messages, unused constants left out, cleaning up after failed builds | passed every check, in `main` since noon |
-| Continuations | two of four steps done, then the full check |
-| Fewer tests for space and interrupts | repaired, being tested |
-| Better inlining, cheaper strings, ports and tables, tables for gdb no longer loaded | together 9.2% fewer instructions in the real programs, full check running |
+| Continuations | three of four steps in the round being checked; `guard` is the last |
+| Fewer tests for space and interrupts | in the round being checked; one more step for returns to come |
+| Better inlining, cheaper strings, ports and tables, tables for gdb no longer loaded | in the round being checked |
 | Cheaper reading of the interrupt flag | works, but gains only 0.2% in real programs, and a loop that waits for memory written by C could hang: left out |
-| Comparisons of three numbers in line (kdtree −19%), host code from R7RS | done, in the next check |
-| Faster rebuilds | being tested |
+| Comparisons of three numbers in line (kdtree −19%), host code from R7RS | in the round being checked |
+| Faster rebuilds: 34 s of processor time after a small edit, not 280 | in the round being checked |
 
 ## Your ideas
 
