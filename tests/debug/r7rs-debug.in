@@ -6,6 +6,7 @@
 (list "it is" operand)
 (for y in (list 6 operand) (write y))
 (stack:items)
+(stack:count)
 (import (only (stack) items))
 (eq? (items) (stack:items))
 (define (sum l) (length l))
