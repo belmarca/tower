@@ -18,7 +18,7 @@ what it compiled before; it is called from different directories. Then:
 A project has 2 to 4 modules and a main program. Modules export procedures that are inlined
 or not, or specialized for a procedure; constants; variables that they assign, or others; records;
 host functions whose value is in a header or an option of the C compiler;
-macros, with helpers of their own. Names are few, so that modules, the main program and the
+macros, with helpers of their own; and some have so many procedures that their C has several parts. Names are few, so that modules, the main program and the
 library often have different things of one name. See `Project` for what a step changes.
 
 A project that goes wrong is reduced: steps, modules and definitions are removed for as long as it
@@ -159,7 +159,11 @@ class Text:
         return pattern.format(f"{self.defs[id]['name']}~{self.defs[id]['module']}")
 
     def body(self, i, seen, part):
-        lines = []
+        fill, m = [], self.modules[i]
+        if not part:                            # so much that the C of the module has several parts
+            fill = [f"(define (fill-{m['name']}-{k} x l) (if (= x 0) (list 'fill{n} {n} \"fill {n}\" (length l)) (fill-{m['name']}-{k} (- x 1) (cons (list x {n} (* x {n})) l))))"
+                    for k, n in m['fill']]
+        lines = fill[::2]
         for d in self.own(i):
             if d['part'] == part:
                 forms = d['forms']
@@ -168,7 +172,8 @@ class Text:
                 if d['later']:
                     forms = forms + [['set!', ('ref', d['id'], '{}'), ['+', ('ref', d['id'], '{}'), str(d['later'])]]]
                 lines += [self.show(f, i, seen) for f in forms]
-        return lines
+        calls = ' '.join(f"(fill-{m['name']}-{k} 2 '())" for k, n in m['fill'])
+        return lines + fill[1::2] + ([f'(display (list {calls})) (newline)'] if fill else [])
 
     def files(self):
         """{path: text}"""
@@ -229,9 +234,10 @@ def patterns(d):
 
 class Project:
     """states: [(state, action)]. An action is something to do before the build."""
-    def __init__(self, number, steps, without=()):
-        self.without = without
-        self.rng = random.Random(number)
+    def __init__(self, number, steps, without=(), kinds=()):
+        self.without, self.kinds = without, kinds
+        steps = len(kinds) or steps
+        self.rng, self.rng2 = random.Random(number), random.Random(f'fill {number}')
         while True:
             try:
                 self.id = 0
@@ -272,6 +278,8 @@ class Project:
                 if (m['directory'], m['file']) in paths:
                     m['directory'] = 'c'
             paths.add((m['directory'], m['file']))
+        for m in modules:
+            m['fill'] = [[k, self.rng2.randint(1, 60)] for k in range(self.rng2.choice([0, 0, 0, 12, 24]))]
         self.state = {'modules': modules, 'defs': {}, 'checks': {}, 'end': ['newline'], 'option': 1}
         for i in range(n + 1):
             for _ in range(self.pick([1, 2]) if i == n else self.pick([2, 3, 4, 5])):
@@ -403,6 +411,8 @@ class Project:
             repaired = any(m['broken'] for m in before['modules'])
             action = self.change() if not repaired or self.chance(.5) else ('repair',)
             if action:
+                if action[0] not in ('touch', 'old', 'nothing'):
+                    self.change_fill(self.rng2.choice(self.state['modules'])['fill'])
                 try:
                     Text(self.state).files()
                     return self.state, action
@@ -410,6 +420,20 @@ class Project:
                     pass
             self.state = before
         raise Clash
+
+    def change_fill(self, fill):
+        """One procedure more or less, or another number in one."""
+        kind = self.rng2.choice(['more', 'less', 'number', 'number', 'swap'])
+        if len(fill) > 1:
+            k = self.rng2.randrange(len(fill) - 1)
+            if kind == 'more':
+                fill.insert(k, [max(j for j, _ in fill) + 1, self.rng2.randint(1, 60)])
+            elif kind == 'less':
+                del fill[k]
+            elif kind == 'number':
+                fill[k][1] += 1
+            else:
+                fill[k], fill[k + 1] = fill[k + 1], fill[k]
 
     def change(self):
         """Change the state, and say what was done; or None if that does not work here."""
@@ -428,6 +452,14 @@ class Project:
         kind = self.pick(['number'] * 5 + ['body'] * 4 + ['field'] * 3 + ['later'] * 3 + ['comment'] * 2 + ['export'] * 2 + ['add'] * 3 + ['remove'] * 2
                          + ['rename'] * 2 + ['move', 'part', 'part', 'effect', 'order', 'back', 'back', 'back'] + ['touch'] * 2 + ['old', 'nothing', 'lose', 'damage', 'load', 'load', 'break']
                          + [k for k in ('header', 'header', 'options', 'options', 'two', 'two', 'interrupt', 'interrupt', 'relative') if k not in self.without])
+        if self.kinds:
+            kind = self.kinds[len(self.states) - 1]
+            if kind in ('number-used', 'number-included'):      # of what another module uses; of what is in an included file
+                chosen = [o for o in s['defs'].values() if o['module'] in running and (o['part'] if kind == 'number-included' else o['id'] in {
+                    id for u in s['defs'].values() if u['module'] in running for id, _ in references(u['forms']) if s['defs'][id]['module'] != u['module']})]
+                if not chosen:
+                    return None
+                d, kind = self.pick(chosen), 'number'
         rare = {'field': ['record'], 'later': ['constant', 'value'], 'header': ['header']}.get(kind)
         if rare:
             d = self.pick([o for o in s['defs'].values() if o['spec'][0] in rare and o['module'] in running] or [d])
@@ -543,7 +575,7 @@ def write_files(directory, files):
 
 
 def compiled_files(directory):
-    return sorted(os.path.relpath(os.path.join(w, n), directory) for w, _, names in os.walk(directory) if w.endswith('.tower') for n in names)
+    return sorted(os.path.relpath(os.path.join(w, n), directory) for w, _, names in os.walk(directory) if '.tower' in w.split('/') for n in names)
 
 
 class Tester:
@@ -599,8 +631,7 @@ class Tester:
             options = [f"-DOPTION={state['option']}", '-I' + headers]
             self.act(kind, luck, work, files, text, options)
             before = {p: os.stat(f'{work}/{p}').st_mtime_ns for p in compiled_files(work)}
-            if os.path.exists(work + '/program'):
-                os.remove(work + '/program')
+            self.spoil(work + '/program', luck)
             here, to = self.place(work, luck)
             relative = [options[0], '-I' + os.path.relpath(headers, here)] if kind == 'relative' else options
             built = self.tower(here, '-s', to + 'main.scm', '-o', to + 'program', *relative)
@@ -617,7 +648,7 @@ class Tester:
             if built[0] != 0:
                 raise Wrong('does not build', f'{where}: status {built[0]}\n' + built[2].decode('utf-8', 'replace')[-1500:])
             if kind in ('touch', 'old', 'nothing') and k > 0 and (states[k - 1][1] or ['first'])[0] not in ('relative', 'break') and any(os.stat(f'{work}/{p}').st_mtime_ns != t for p, t in before.items()
-                    if p.endswith('.o') and not p.endswith('.main.o')):     # which has the path of the main program as it was given
+                    if p.endswith('.o') and '.main.' not in p):     # which has the path of the main program as it was given
                 raise Wrong('compiled again for nothing', where)
             with open(directory + '/flat.scm', 'w') as f:
                 f.write(Text(state, True).one_file(self.tree))
@@ -643,6 +674,8 @@ class Tester:
         if built[0] != 0 or again[0] != 0:
             raise Wrong('does not build from nothing', f'{where}: {built[0]} {again[0]}\n' + (built[2] + again[2]).decode('utf-8', 'replace')[-1500:])
         for p in compiled_files(new):
+            if p.endswith('.linked'):           # it has the path of the executable
+                continue
             if not os.path.exists(f'{work}/{p}') or settled(f'{work}/{p}') != settled(f'{new}/{p}'):
                 raise Wrong('not as from nothing: ' + os.path.splitext(p)[1], f'{where}: {p}')
         if self.outcome(self.program(new)) != separate:
@@ -661,6 +694,27 @@ class Tester:
             f.write(f'#!/bin/sh\nsleep 0.$(($$ * 7919 % 10))\nexec {shutil.which("mv")} "$@"\n')
         os.chmod(directory + '/slow/mv', 0o755)
         return {'PATH': directory + '/slow:' + os.environ['PATH']}
+
+    def spoil(self, program, luck):
+        """The executable from last time is kept if nothing has changed: but not when it is another file."""
+        what = ['delete', 'replace', 'change', 'mode', 'leave', 'leave'][int(luck * 1009) % 6]
+        if not os.path.exists(program):
+            return
+        self.count('executable: ' + what)
+        if what == 'delete':
+            os.remove(program)
+        elif what == 'replace':                 # with the time of the old one
+            t = os.stat(program).st_mtime_ns
+            shutil.copy('/bin/true', program)
+            os.utime(program, ns=(t, t))
+        elif what == 'change':                  # of a byte in the middle, with the same size
+            with open(program, 'r+b') as f:
+                f.seek(os.path.getsize(program) // 2)
+                b = f.read(1)
+                f.seek(-1, 1)
+                f.write(bytes([b[0] ^ 255]))
+        elif what == 'mode':
+            os.chmod(program, 0o644)
 
     def act(self, kind, luck, work, files, text, options):
         """What a step does besides changing the text."""
@@ -727,7 +781,7 @@ def smaller(states):
                         f = f[k]
                     f[path[-1]] = '2'
             yield everywhere(simplify)
-    for key, value in ('comments', 0), ('after', 0), ('effect', 0), ('exact', False), ('directory', ''):
+    for key, value in ('comments', 0), ('after', 0), ('effect', 0), ('fill', []), ('exact', False), ('directory', ''):
         for i in range(len(states[0][0]['modules']) - 1):
             if any(s['modules'][i][key] != value for s, _ in states):
                 yield everywhere(lambda s: s['modules'][i].update({key: value}))
@@ -813,14 +867,16 @@ def main():
     p.add_argument('--opt', default='-O2', help='for the C compiler; each value needs a compiled library')
     p.add_argument('--quick', action='store_true', help='for make check: do not compile the programs at once')
     p.add_argument('--no-reduce', action='store_true')
+    p.add_argument('--kinds', default='', help='exactly these steps: header,number-used,number-included,later,options,two,...')
     p.add_argument('--without', default='', help='steps to leave out: header,options,two,interrupt,relative')
     p.add_argument('--show', type=int)
     options = p.parse_args()
     options.whole = not options.quick
     options.without = options.without.split(',')
+    options.kinds = [k for k in options.kinds.split(',') if k]
     if options.show is not None:
         previous = {}
-        for k, (state, action) in enumerate(Project(options.show, options.steps, options.without).states):
+        for k, (state, action) in enumerate(Project(options.show, options.steps, options.without, options.kinds).states):
             print(f'==== step {k}: {action}')
             files = Text(state).files()
             for path, text in files.items():
@@ -832,7 +888,7 @@ def main():
     tester, build = Tester(options), os.path.abspath(options.build)
 
     def test(number):
-        states = Project(number, options.steps, options.without).states
+        states = Project(number, options.steps, options.without, options.kinds).states
         directory = f'{build}/{number}'
         try:
             tester.check(states, directory)

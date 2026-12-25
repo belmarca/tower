@@ -15,7 +15,8 @@ What we rely on, from the documentation:
   - `use' does not take away what the file itself has defined before;
   - names in an expansion are looked up where the macro is used, except those that the macro's module
     exports, and those of its own that the user or the library has as well: they mean the module's;
-  - the library's macros, and what macros of modules use of them, are not disturbed by definitions.
+  - the library's macros, and what macros of modules use of them, are not disturbed by definitions;
+  - nor is what macros of modules, and the procedures that these call, do while they run.
 """
 import argparse, copy, os, random, re, shutil, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -34,6 +35,15 @@ LIBRARY_MACROS = {
 LIBRARY_PROCEDURES = {
     'not': '(not E)', 'reverse': "(reverse (cons E '()))", 'list': '(list E 1)', 'append': "(append (cons E '()) '())",
     'error': '(try (lambda () (error "m" E)) condition-irritants)', 'call-with-values': '(call-with-values (lambda () E) vector)'}
+# What a macro can do while it runs, with the same names: each is E.
+RUNNING = {
+    'when': '(when #t E)', 'unless': '(unless #f E)', 'assert': '(begin (assert 1) E)', 'and': '(and 1 E)', 'or': '(or #f E)',
+    'cond': '(cond (#f 1) (2 E))', 'case': '(case "b" (("a" "b") E) (else 4))', 'let*': '(let* ((u E) (v u)) v)',
+    'do': '(do ((i 0 (+ i 1))) ((= i 2) E))', 'match': '(match (list 1 E) ((a b) b))',
+    'while': '(let ((i 0)) (while (< i 2) (set! i (+ i 1))) E)', 'let-values': '(let-values (((a b) (values 1 E))) b)',
+    'parameterize': '(let ((p (make-parameter 1))) (parameterize ((p E)) (p)))',
+    'not': '(if (not #f) E 0)', 'reverse': "(car (reverse (cons E '())))", 'list': '(car (list E 1))', 'append': "(car (append (cons E '()) '()))",
+    'error': '(try (lambda () (error "m" E)) (lambda (c) (car (condition-irritants c))))', 'call-with-values': '(call-with-values (lambda () E) (lambda (x) x))'}
 RECORD = ['make-area', 'area?', 'area-x']           # what (define-record area x) defines
 PLAIN = ['area', 'size', 'mix', *RECORD]
 FILES = ['util', 'shapes', 'data']
@@ -48,6 +58,7 @@ class Thing:
     def __init__(self, number, kind, name, module, body=None):
         self.number, self.kind, self.name, self.module, self.body = number, kind, name, module, body
         self.flat = f'{kind}.{number}'
+        self.running, self.helper = None, False         # for a macro: see RUNNING; does a procedure of the file do it?
 
 
 # ---- Expressions: ('x',)  the parameter     ('k', n)  a constant     ('local', name, e)
@@ -66,6 +77,19 @@ class Program:
         n = self.pick([0, 1, 1, 2, 2, 3])
         self.modules = [self.module(i, last=i == n, file='main' if i == n else FILES[i]) for i in range(n + 1)]
         self.clean()
+        self.run_code(random.Random(-1 - number))
+
+    def run_code(self, rng):
+        """Let macros compute their expansions with what the library calls so: but not what their own file defines or
+        imports, as a macro is compiled when it is first used."""
+        for m in self.modules:
+            known = {n for item in m['items'] if item[0] == 'use' for n in self.imported(item)} | set(self.owned(m))
+            free = [n for n in RUNNING if n not in known and not (n == 'match' and 'list' in known)]
+            for item in m['items']:
+                if item[0] == 'define' and item[1].kind == 'macro' and free and rng.random() < .5:
+                    clashing = [n for n in free if n in self.names]
+                    item[1].running = rng.choice(clashing if clashing and rng.random() < .6 else free)
+                    item[1].helper = rng.random() < .6
 
     def chance(self, p):
         return self.rng.random() < p
@@ -210,7 +234,7 @@ class Program:
     def mentioned(self, macro, m, at, name, own):
         """The same for a name in the expansion of a macro that is used before item `at' of module m."""
         if macro.module == m['index']:
-            found = self.own(m, at, name) if own else self.look_up(m, at, name)
+            found = self.own(m, at, name) if own and not m['last'] else self.look_up(m, at, name)     # own-name does nothing in the main program
         else:
             theirs = self.done[macro.module]
             found = self.final(theirs, name)
@@ -356,7 +380,10 @@ class Program:
                     t = item[1]
                     if t.kind == 'macro':
                         quoted = f"(vector 'macro.{t.number} {self.template(t.body)})"
-                        lines.append(f'(define-macro ({t.name} x) `{quoted})')
+                        way, helper = RUNNING.get(t.running, 'E'), ''
+                        if t.helper:
+                            way, helper = f'(help.{t.number} E)', f"(define (help.{t.number} e) {way.replace('E', 'e')}) "
+                        lines.append(f"{helper}(define-macro ({t.name} x) {way.replace('E', '`' + quoted)})")
                     elif t.kind == 'procedure':
                         body = self.resolve(t.body, m, at + 1, x)[0] if t.body else 'x'
                         lines.append(f"(define ({t.name} x) (vector 'procedure.{t.number} {body}))")

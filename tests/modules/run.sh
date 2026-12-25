@@ -21,12 +21,12 @@ check() {   # name; compares $tmp/out with the expected output
 }
 [ "$1" = --accept ] && accept=1
 
-for d in all trace host exact borrowed names repl; do cp -r "$here/$d" "$tmp/$d"; done
+for d in all trace host exact borrowed names mentions repl; do cp -r "$here/$d" "$tmp/$d"; done
 rm -rf "$tmp"/*/.tower
 
 # ---- The same in the three modes
 
-for d in all trace host exact borrowed names; do
+for d in all trace host exact borrowed names mentions; do
     cd "$tmp/$d"
     "$tower" --whole main.scm -o whole >"$tmp/out" 2>&1 && ./whole one "two words" >"$tmp/out" 2>&1; echo "status $?" >>"$tmp/out"
     check $d
@@ -64,6 +64,8 @@ cd "$tmp/borrowed" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/o
 check exact-repl
 cd "$tmp/names" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/out"
 check names-repl
+cd "$tmp/mentions" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/out"
+check mentions-repl
 
 # ---- The same bytes in another directory, in another order, with other things there
 
@@ -71,8 +73,8 @@ mkdir -p "$tmp/other/place" && cp -r "$here/all" "$tmp/other/place/all" && cd "$
 for f in shapes facade counter macros; do
     echo "(use \"$f.scm\")" >one.scm; "$tower" run one.scm >/dev/null 2>&1 || fail "$f alone"
 done
-"$tower" run main.scm >/dev/null 2>&1; rm .tower/one.*
-for f in .tower/* a/.tower/* b/.tower/*; do cmp "$f" "$tmp/all/$f" || fail "not reproducible: $f"; done
+"$tower" run main.scm >/dev/null 2>&1; rm -r .tower/one.*
+for f in $(find . -path "*/.tower/*" -type f); do cmp "$f" "$tmp/all/$f" || fail "not reproducible: $f"; done
 echo "modules: reproducible"
 
 # ---- What is compiled again
@@ -92,7 +94,7 @@ as_from_nothing() {     # is all C what it would be if nothing had been compiled
 compiled() {   # what; runs main.scm and shows what has been compiled
     touch "$tmp/before"; sleep 0.02
     result=$("$tower" run main.scm 2>&1)
-    echo "$1: $result; compiled:" $(find .tower \( -name '*.o' -o -name '*.run' \) -newer "$tmp/before" | sed 's/.*\///; s/\.[a-z]*$//' | sort)
+    echo "$1: $result; compiled:" $(find .tower -maxdepth 1 \( -name '*.o' -o -name '*.run' \) -newer "$tmp/before" | sed 's/.*\///; s/\.[a-z]*$//' | sort)
 }
 {
     compiled "at first"
@@ -147,6 +149,37 @@ kept "$tower" run p.scm || fail "compiled again: run p.scm"
 mv sub/g2.scm sub/g.scm
 "$tower" -s p.scm -o p1 2>/dev/null; kept "$tower" -s p.scm -o p2 || fail "compiled again: -s p.scm"
 cmp p1 p2 || fail "another executable from what was kept"
+
+# The executable is kept, if it is still the same file, made from the same with the same options
+linked() { touch before; sleep 0.02; "$@" >/dev/null 2>&1; [ -n "$(find . -name "p[12]" -newer before)" ]; }
+"$tower" -s p.scm -o p1 2>/dev/null; linked "$tower" -s p.scm -o p1 && fail "linked again"
+linked "$tower" -s p.scm -o p1 -DOTHER || fail "not linked: another option"
+linked "$tower" -s p.scm -o p2 -DOTHER || fail "not linked: another name"
+echo spoiled >p2; linked "$tower" -s p.scm -o p2 -DOTHER; cmp p1 p2 || fail "not linked: another file"
+chmod -x p2; "$tower" -s p.scm -o p2 -DOTHER; [ -x p2 ] || fail "not linked: not executable"
+rm p2; "$tower" -s p.scm -o p2 -DOTHER; cmp p1 p2 || fail "not linked: deleted"
+sed -i 's/quote new/quote newer/' lib/h.scm; linked "$tower" -s p.scm -o p2 -DOTHER; ./p2 | grep -q newer || fail "not linked: a module has changed"
+
+# A new version of the C compiler
+mkdir compiler; printf '#!/bin/sh\nexec %s "$@"\n' "${CC:-gcc}" >compiler/mycc; chmod +x compiler/mycc; mycc() { CC=mycc PATH=$PWD/compiler:$PATH "$tower" run p.scm; }
+mycc; kept mycc || fail "compiled again: the same compiler"
+touch -d "2001-02-03" compiler/mycc; kept mycc && fail "a new C compiler: nothing compiled"; rm -r compiler
+
+# Only the parts of a large module that have changed are compiled again
+for i in $(seq 200); do echo "(define (f$i x) (if (= x 0) (list (quote s$i) \"text $i\") (cons $i (f$i (- x 1)))))"; done >large.scm
+cp large.scm lib/large.scm; echo "(export $(seq -f f%.0f 200 | tr '\n' ' '))" >>lib/large.scm
+echo '(use "lib/large.scm") (print (f1 1) (f77 1) (f199 2))' >l.scm
+parts() {   # expected-number what: how many parts are new, that with the data among them?
+    touch before; sleep 0.02; "$tower" -s l.scm -o l1 2>/dev/null
+    n=$(find lib/.tower/large.parts -newer before -name '*.o' | wc -l); [ "$n" -le "$1" ] || fail "$n parts compiled: $2"
+}
+parts 100 "at first"; [ "$(ls lib/.tower/large.parts | wc -l)" -ge 6 ] || fail "a large module in few parts"
+sed -i '3i ;; a comment' lib/large.scm;                 parts 1 "a comment"
+sed -i 's/(f77 (- x 1))/(f77 (- x 1 0))/' lib/large.scm; parts 2 "a procedure"
+echo '(define (unused x) (list x "unused"))' >>lib/large.scm; parts 2 "a new procedure"
+sed -i '20i (define (first x) (list "first" x x))' lib/large.scm; parts 3 "a new procedure at the beginning"
+[ "$(./l1)" = '(1 s1 text 1)(77 s77 text 77)(199 199 s199 text 199)' ] || { fail "a large module"; ./l1; }
+
 [ "$(id -u)" = 0 ] || { chmod a-w lib; echo '(print "read only")' >lib2.scm; mkdir ro; mv lib2.scm ro/; chmod a-w ro; [ "$("$tower" run ro/lib2.scm)" = "read only" ] || fail "a program in a directory that cannot be written"; chmod u+w lib ro; }
 
 # ---- Headers, relative directories and objects; an interface and an object that do not belong together
@@ -169,7 +202,7 @@ kept "$tower" -s main.scm -o p -Iinc || fail "compiled again: a module with a he
 mkdir 'include dir/deep' other; ln -s "$PWD/include dir/deep" other/link       # other/link/.. is the include dir, not other
 expect "a directory behind a link" 2 both main.scm -Iother/link/..
 kept "$tower" -s main.scm -o p -Iother/link/.. || fail "compiled again: a header behind a link"
-cp .tower/m.interface m.interface; rm .tower/m.*; "$tower" "$PWD/main.scm" -o p -Iother/link/..
+cp .tower/m.interface m.interface; rm -r .tower/m.*; "$tower" "$PWD/main.scm" -o p -Iother/link/..
 cmp .tower/m.interface m.interface || fail "the interface depends on how the main program was named"
 expect "a relative object" 9 both whole.scm -Iinc seven.o
 expect "a relative library" 9 both whole.scm -Iinc -Llibs -lseven
@@ -201,7 +234,7 @@ symbols="(6 list my-variable 7 #t #t)(7 list my-variable 7 #t #t)(#t #t #t)
 ((99999 . 99999))"
 expect "symbols" "$symbols" both main.scm
 expect "symbols, tower run" "$symbols" "$tower" run main.scm
-grep -q "GLOBAL_my_variable SYMBOL_VALUE(OBJECT_AT" .tower/main.main.c || fail "a variable of the main program is not addressed directly"
+grep -q "SYM_my_variable OBJECT_IN(s_my_variable)" .tower/main.main.c || fail "a variable of the main program is not addressed directly"
 
 # ---- A file saved while it is being compiled, here by a macro in it: that is an error, and the next time
 # the new text counts. So the interface must not say that what was compiled is the new text.
@@ -252,11 +285,6 @@ M
     mistake '(use "1.scm")' </dev/null
     mistake '(use "m.scm") (set! level 1)' <<'M'
 (export level) (define level 0)
-M
-    mistake '(use "m.scm") (define (f x) (with-side x))' <<'M'
-(export with-side) (define (side x) x)
-(define (expansion x) `(list (side ,x)))
-(define-macro (with-side x) (expansion x))
 M
     mistake '(use "m.scm") (twice 1)' <<'M'
 (use "other.scm") (export twice)
@@ -327,6 +355,11 @@ echo "modules: several compilers at the same time ok"
 # ---- Random programs of several modules, changed step by step (see projects.py, which can do much more).
 # With --without header,relative,two,interrupt, these two found the four bugs that ../compiler/fuzz/planted.py plants here.
 "$here/projects.py" --tree "$root" --build "$tmp/projects" --quick --no-reduce --jobs 2 --only 0,10 || fail "random programs of several modules"
+
+# ---- Random programs in which names clash, in the three modes. The first is one where a definition follows the
+# use of a module's macro that mentions the name.
+
+"$here/names.py" --tree "$root" --build "$tmp/names.py" --no-reduce --jobs 2 --only 24,28,42 || fail "random programs in which names clash"
 
 [ $failed = 0 ] && echo "modules: all tests passed"
 exit $failed

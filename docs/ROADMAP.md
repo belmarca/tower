@@ -82,15 +82,13 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
       with measurements says no: short pauses make other programs 10 to 15% slower, and the memory cannot be promised
       (branch `generations`, docs/GENERATIONS.md and docs/MARKING.md there)
 - [x] `,trace` and `,break` of library procedures see calls from code that `,compile` made; for modules there is a note (question 14)
-- [~] After a change in a large module, compile only the part of its C that differs (branch `parts`). Measured with a prototype: one procedure
-      of a 308-line module takes gcc 0.8 s instead of 5.2, inserted lines 0.3; programs execute the same instructions if direct functions that
-      gcc inlines are repeated in each part; a module compiled for the first time costs 4 to 10% more. Needs: numbers of variables per
-      procedure, names instead of offsets for constants, only the declarations that a part uses
+- [x] After a change in a large module, compile only the parts of its C that differ, and link only if something has changed (docs/MODULES.md): a procedure
+      of a 308-line module 1.3 to 1.6 s of CPU instead of 6 to 7, nothing changed 0.04 s instead of 0.19. From nothing a module costs gcc 16% more CPU, but several
+      parts are compiled at once
 - [x] **Separate compilation is the default**, `--whole` for one small executable. `fib` from nothing: 0.58 s of CPU instead of 10.8 (`gsc -exe`: 1.39)
 - [~] Smaller executables without `--whole` (1.4 MB; whole 0.44): the linker takes only the procedures of the library that are needed (branch
       `small`; the prototype makes fib as small as `--whole`, 446 KB, for 0.025 s more in the linker)
 - [ ] `,trace` in the REPL does not see calls from modules to the library: objects of their own for it, about 15 lines, but a second compilation
-- [ ] A changed procedure in a module of 300 lines costs 5.5 s of CPU, a new one as well: compile only that part (branch `parts`)
 - [x] A file saved while `tower -s` compiles it is no longer taken for up to date.
 - [x] Memory that ends again after an error is an error again, at every limit, and near the end a program gets slower only within bounds.
 - [x] Allocate more before the first collections when much is alive (`MINIMUM_BLOCKS`): half of the gain, for one number (branch `nursery`)
@@ -101,11 +99,11 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
       It has found three bugs in `thread-interrupt!` that no stress test showed
 - [~] Types of fields and parameters over a whole program (branch field-types: done, to be decided)
 - [x] Cheaper calls and returns: direct functions (docs/DIRECT.md): `fib` takes 1.9 times as long as in C instead of 4.4
-- [x] Exact and R7RS programs compiled separately are as fast as with `--whole`, like those in the core (MODULES.md)
-- [ ] Ranges of integers: `i` is small in the whole loop, so nothing overflows and no index is tested twice. C changed by hand gained 40% in
-      spectral-norm and 30% in matmul (FLONUM-LOOPS.md); branch `ranges`
-- [x] spectral-norm as an R7RS program took 6.7 times as long as in the core: its arithmetic was expanded in another way than
-      that of files with exact numbers. Now both use src/arithmetic.scm (R7RS.md)
+- [x] Exact and R7RS programs compiled separately are as fast as with `--whole` too (within 0.2%, MODULES.md)
+- [ ] Counters: a variable that starts small and changes by 1 stays a fixnum, so its sums need no call. C changed by hand gained 18% in
+      spectral-norm and 5 to 20% in matmul, both with exact numbers
+- [x] One expansion of arithmetic for files with exact numbers and R7RS programs (`src/arithmetic.scm`): fib and spectral-norm in R7RS
+      take a third of the instructions (R7RS.md)
 - [ ] Direct functions that call closures, and those with flonums in C doubles (DIRECT.md, "Open")
 - [x] Exact integers without limit in the core language, for files that begin with `(exact-numbers)` (NUMBERS.md)
 - [x] A low level in the same syntax: words, addresses, memory layouts (`define-primitive`, docs/LOWLEVEL.md), for
@@ -115,26 +113,26 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 
 From writing a tutorial and a real program (examples/site) with nothing but the documentation. Thirteen kinds of
 problems were fixed on the way; these remain, the most annoying first.
-- [~] **Fast builds**, which the user wants as a goal of its own, without slower programs (branch `fast-cycle`). Nearly all the
-      time is gcc's: 2.9 s for `fib`, as the library is compiled with each program. `tower -s` compiles it once, and is then
-      faster than Gambit, but programs are 0 to 5% slower. Found: compiled code loses nothing (instructions within 1%, two of 14 programs 1 to 2%),
-      the collector does, as it scans the data of the whole library each time. So: remove that, then make it the default. Also: 16 s after
-      a comment in a module of 300 lines changed
-- [~] Files and the system: directories, times, environment, other programs (lib/files.scm; branch `example`)
-- [~] A file that is not closed loses its data; `string-replace`, `let-values`, files as strings (branch `example`)
-- [~] Messages name the primitive, not the procedure called; long backtraces; details of the REPL (branch `messages`)
+- [x] **Fast builds**, a goal of its own, without slower programs: separate compilation is the default. `fib` from nothing 0.6 s of CPU instead of 10.8.
+      What is left is above: `small`, `lighter`, `passes`
+- [x] Files and the system: directories, times, environment, other programs (lib/files.scm)
+- [x] A file that is not closed keeps its data; `string-replace`, `let-values`, files as strings
+- [~] Messages name the primitive, not the procedure called: `(string-upcase 5)` says string-length (branch `lines`)
 - [ ] `(write-char (string-ref s i))` breaks text beyond ASCII, as strings are bytes: a decision about the language
 - [ ] Tables that keep the hash of each key (branch `table-hash`, built, not fully checked): word-count with a million words 0.75 to
       0.65 s, nothing for the compiler, and entries take half as much memory again. Only if large tables of strings matter
-- [~] Regular expressions as a library (branch `regexp`), on `specialize`: a pattern that is known when we compile becomes a procedure for it, like the matcher in
-      `examples/languages`; other patterns are interpreted by the same code. Then `format` in the same way
-- [~] **Defects of names, in main:** a macro of a module can mean a procedure of the user, if that is defined after the macro's use and has
-      the name of one that the macro needs; a user's macro called `list` can disturb the compiler; library macros call the user's `error`
+- [x] `(set! conuter 5)`, defined nowhere, gets a warning; errors of modules and `include` have their line
+- [~] Errors at run time in procedures that were inlined say only `0 in %main`; `tower debug` shows the lines (branch `lines`)
+- [x] Names in macros of modules and of the library mean what they meant where the macro was written, whatever the program defines
 - [~] **Defects of compile time:** the library's new procedures for messages (22% for small whole programs, above); a procedure with many `assert`s
       (667 in one body: 22 s)
 - [x] Regular expressions in linear time, constant ones compiled to code (`(include-library "regexp")`, REGEXP.md)
 - [ ] Regular expressions for R7RS programs; alternatives of words (1.4 times the instructions of glibc)
-- [~] gcc's time for interruptible loops that reach each other: each becomes a C function with all that it reaches
+- [~] The code after each join point is repeated: 500 `cond`s in one body give 127 MB of C. Share it above some size, at no cost at run time
+      (branch `lighter`)
+- [x] gcc's time for loops that are copied: measured, not worth a change. In ordinary programs 0 to 4%, as loops inside loops are rare (18 of 726 in
+      the compiler, none in the library); 20 to 35% of the 1 to 2 s of small numeric programs, but at a price at run time
+- [~] Which passes of gcc does our C need? The same programs from less than all of -O2 (branch `passes`)
 - [ ] `format`; optional and keyword arguments; records as keys of tables
 
 ## Questions for you

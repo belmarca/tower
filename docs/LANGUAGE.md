@@ -166,15 +166,19 @@ If `%trap` itself is not defined yet, the seed prints the error and exits with s
 There is one global variable per name, with one exception. A program may define a
 name that the library uses too: it then gets a variable of its own, and the
 library's procedures are not disturbed. `set!` on a name the program does not
-define changes the library's variable. Names starting with `%` belong to the
+define changes the library's variable; if nobody defines it, the compiler and
+the REPL warn, `unbound variable`, as it probably is a typing error, and there is
+a new variable. Names starting with `%` belong to the
 system; defining one replaces it (for example `%uncaught`, what to do with an error
 that nobody handles).
 
 Macros work in the order of the text. At top level as in bodies, **a definition wins over a macro of that name from there on**, whether the macro is from the
 library, a module or the same file; and a `define-macro` wins over an earlier definition. So a program can have an `assert` of its own. What stands before the definition, also in
 the bodies of procedures, has already been expanded with the macro. A later `use` does not take away what the file itself has defined.
-The macros of the library and of modules are not disturbed: what they expand to goes on meaning the library's and the module's own names.
-One limit: such a macro does not recognize a name that the program has redefined if it looks for it in its operands with `eq?`, as a keyword.
+The macros of the library and of modules are not disturbed by any definition, before or after their use: in what they expand to, names of the
+library mean the library's, also those of procedures (`assert` calls the library's `error`), and names of the module the module's.
+One limit: a macro of the library that looks in its operands for a name, as a keyword, does not find it if it is that of a macro or a primitive
+that the program has redefined. For macros of modules see [MODULES.md](MODULES.md).
 Core forms cannot be redefined.
 
 Macros are not hygienic. A macro's expansion sees the names of the place where it is

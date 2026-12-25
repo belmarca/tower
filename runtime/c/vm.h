@@ -647,6 +647,21 @@ extern const word symbols[];
 #endif
 extern const long symbols_size;
 
+/* Pointers to them */
+#define PAIR(i)        ((word)(uintptr_t)&data[i] + TAG_PAIR)
+#define OBJECT_AT(i)   ((word)(uintptr_t)&data[i] + TAG_OBJECT)
+#define NAME_AT(i)     ((word)(uintptr_t)&names[i] + TAG_OBJECT)
+#define INFO_PAIR(i)   ((word)(uintptr_t)&info[i] + TAG_PAIR)
+#define INFO_AT(i)     ((word)(uintptr_t)&info[i] + TAG_OBJECT)
+
+/* The code of a module does not depend on where in its data something is: it has a name for each
+** place, and only the part with the data says which one that is. */
+#define PLACE(name)    extern word name[]
+#define PAIR_IN(name)  ((word)(uintptr_t)(name) + TAG_PAIR)
+#define OBJECT_IN(name) ((word)(uintptr_t)(name) + TAG_OBJECT)
+#define PLACE_IS(name, array, i)                                          \
+    __asm__(".globl " #name "\n.hidden " #name "\n.set " #name ", " #array " + 8 * " #i)
+
 DECLARE(f_main);
 
 /* The same for a module: see module.c. */

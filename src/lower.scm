@@ -461,9 +461,9 @@
                      (with-rest-list atoms params rest?
                        ;; %trap does not return: whatever comes next is unreachable.
                        (lambda (atoms) (call (list 'known (global-name g)) atoms (if (eq? (global-name g) '%trap) return-k k))))))
-                 (begin
+                 (begin                   ; by the procedure's value, which may be in the library
                    (warn-arguments (global-name g) (fn-source current-fn))
-                   (lower-atoms args (lambda (atoms) (call (list 'proc (global-name g)) atoms k)))))))
+                   (lower-atom op (lambda (fa) (lower-atoms args (lambda (atoms) (call fa atoms k)))))))))
           ((and g (runtime-procedure? (global-name g)) (= (length args) (cadr (assq (global-name g) runtime-procedures))))
            (lower-atoms args (lambda (atoms) (call (list 'known (global-name g)) atoms k))))
           (else

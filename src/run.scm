@@ -66,17 +66,20 @@
   (let* ((units (units-to-load needed))
          (result (with-temporary-directory
                   (lambda (directory)
-                    (let ((file (string-append directory "module")))
-                      (if (= 0 (shared-object program units file)) (load-shared (string-append file ".so")) (error "cannot load native code: gcc failed")))))))
+                    (shared-object program units directory "module"
+                      (lambda parts (if (not (= 0 (%run-command (string-append* parts)))) (error "cannot load native code: gcc failed"))) #f)
+                    (load-shared (string-append directory "module.so"))))))
     (set! loaded-units (append (map unit-version units) loaded-units))
     result))
-(define (shared-object program units file)               ; file.c, then file.so; the exit status of gcc
+(define (shared-object program units directory name shell kept)       ; name.c, name.o and name.so; for the rest see compile-object
+  (define file (string-append directory name))
   (write-c program (string-append file ".c") (map unit-name units))
   (if count-tests?
       (set! native-code-hash
         (string-hash (string-append* (map read-file (cons (string-append file ".c") (map (lambda (u) (module-file (unit-path u) ".c")) units)))))))
-  (%run-command (string-append (compiler-command) (include-option) "-shared -Wl,-z,pack-relative-relocs " (quoted (string-append file ".c")) (object-files (map unit-path units))
-                               " -o " (quoted (string-append file ".so")) (link-options units))))
+  (compile-object directory name shell kept)
+  (shell (compiler-command) " -shared -Wl,-z,pack-relative-relocs " (quoted (string-append file ".o")) (object-files (map unit-path units))
+         " -o " (quoted (string-append file ".so")) (link-options units) " && rm " (quoted (string-append file ".o"))))
 (define (load-shared file)
   (let ((result (%load-module file)))
     (if (symbol? result) (error "cannot load native code:" result) result)))
@@ -88,13 +91,24 @@
 (define (module-file path extension)
   (let ((cache (setting "TOWER_CACHE" #f)) (name (symbol->string (default-name path))))
     (if cache
-        (string-append cache "/" name "-" (number->string (bitwise-and (content-hash (read-file path)) #xFFFFFFFFFFFFFFF)) extension)
+        (string-append cache "/" name "-" (hash-name (read-file path)) extension)
         (string-append (directory-of path) ".tower/" name extension))))
+(define (hash-name text) (number->string (bitwise-and (content-hash text) #xFFFFFFFFFFFFFFF)))
+(define (parts-directory path extension)  ; see compile-object
+  (let ((cache (setting "TOWER_CACHE" #f)))
+    (if cache (string-append cache "/parts/") (module-file path (string-append extension ".parts/")))))
 
 ;; The first datum of an interface says what the module was made from, and what the object is that goes
 ;; with it: files are replaced one at a time, perhaps by several compilers. sources: ((file hash data-hash) ...)
+;; Our version, and of the C compiler, which may be two words, when its programs were installed.
+(define (compiler-version)
+  (define (time-of file) (try (lambda () (file-time file)) (lambda (c) #f)))
+  (define (installed word)
+    (if (string-index word #\/) (time-of word)
+        (any (lambda (directory) (time-of (string-append directory "/" word))) (string-split (setting "PATH" "") #\:))))
+  (list (read-file (string-append library-directory "../build/version")) (map installed (string-split (setting "CC" "gcc") #\space))))
 (define (made-from sources object)
-  (list 'made-from (read-file (string-append library-directory "../build/version"))
+  (list 'made-from (compiler-version)
         (if (relative-options? (compiler-command)) (cons (compiler-command) (setting "PWD" "")) (compiler-command))
         sources object))
 (define (relative-options? command)      ; -Idirectory, which means something else in another place
@@ -105,11 +119,14 @@
 ;; the module compiled first.
 (define (unit-from-interface path form)
   (or (current-unit path)
-      (let ((arguments (append (list "--library" library-directory "--module" path) (cdr (units-in-progress)))))
-        ;; A new process, as output must not depend on what this one has done. The parent of the shell is us.
-        (if (not (= 0 (%run-command (string-append* (cons "/proc/$PPID/exe" (map (lambda (a) (string-append " " (quoted a))) arguments))))))
-            (syntax-error "cannot compile this module" form))
+      (begin
+        (if (not (compiled? path (cdr (units-in-progress)))) (syntax-error "cannot compile this module" form))
         (or (current-unit path) (error "changed while it was compiled:" path)))))
+;; By a new process, as output must not depend on what this one has done. The parent of the shell is us.
+;; waiting: the modules that wait for this one.
+(define (compiled? path waiting . options)
+  (let ((arguments (append options (list "--library" library-directory "--module" path) waiting)))
+    (= 0 (%run-command (string-append* (cons "/proc/$PPID/exe" (map (lambda (a) (string-append " " (quoted a))) arguments)))))))
 
 (define (current-unit path)              ; or #f
   (let* ((file (module-file path ".interface")) (text (unchanged-since path ".interface" ".o")))
@@ -161,7 +178,7 @@
   (or (make-files path ".interface" ".o" interface
         (lambda (new base shell)
           (write-c program (string-append new base ".c") name)
-          (compile-object new base shell)))
+          (compile-object new base shell (parts-directory path ""))))
       (error "cannot write the compiled module here; TOWER_CACHE=directory chooses another place:" (directory-of (module-file path "")))))
 
 ;; Make files next to those of path: (f directory base-name shell) writes them, and returns the names of the
@@ -186,19 +203,40 @@
            (shell "cd " (quoted new) " && mv -- " (quoted last) " .. && rmdir \"$PWD\"")
            #t))))
 
-;; Compile file.c in this directory, whose name does not get into the object. What is hidden becomes
-;; local, or else modules linked together could not define the same C names. Returns ((header . hash) ...),
-;; without those of the system; #f for the hash if one may have changed since gcc has read it.
-(define (compile-object directory file shell)
+;; Compile file.c in this directory, whose name does not get into the object, to file.o: each part of it on its own, as
+;; many at once as JOBS says. What is hidden becomes local, or else modules linked together could not define the
+;; same C names. Returns ((header . hash) ...), without those of the system; #f for the hash if one may have changed
+;; since gcc has read it.
+;;
+;; In the directory `kept', or #f, are the objects of the parts from last time. Their names are hashes of all
+;; that gcc makes them from. So those that are there need not be compiled, and only those of now are left. But a part
+;; that reads a header of the program, as host code may, is not kept.
+(define (compile-object directory file shell kept)
   (define (name extension) (quoted (string-append directory file extension)))
-  (shell (compiler-command) (include-option) "-ffile-prefix-map=" (quoted directory) "= -MMD -MF " (name ".d") " -c -o " (name ".o") " " (name ".c")
-         " && objcopy --localize-hidden " (name ".o"))
-  (let* ((ours (list (string-append directory file ".c") (string-append (runtime-directory) "/")))
-         (used (filter (lambda (h) (not (any (lambda (o) (string-prefix? o h)) ours)))
-                       (dependencies (read-file (string-append directory file ".d")))))
+  (define command (string-append (compiler-command) (include-option) "-ffile-prefix-map=" (quoted directory) "= -MMD -c " (name ".c")))
+  (define all (if (any (lambda (w) (string-prefix? "-g" w)) (string-split command #\space)) (hash-of (string-append directory file ".c")) 0))
+  (define parts                          ; their names. With -g, lines of the whole file are in each object
+    (map (lambda (hash) (hash-name (with-output-to-string (lambda () (write (list (compiler-version) (compiler-command) hash all))))))
+         (reverse part-hashes)))
+  (define (each extension) (string-append* (map (lambda (p) (string-append " " (quoted (string-append directory p extension)))) parts)))
+  (shell "i=0; for p in " (string-join parts " ") "; do "
+         (if kept (string-append "cp " (quoted kept) "$p.o " (quoted directory) " 2>/dev/null || ") "") "echo $i $p; i=$((i+1)); done | "
+         "xargs -r -P \"${JOBS:-$(nproc)}\" -n 2 sh -c " (quoted (string-append command " -DPART=$0 -o " (quoted directory) "$1.o -MF " (quoted directory) "$1.d")))
+  (shell "ld -r -o " (name ".o") (each ".o") " && objcopy --localize-hidden " (name ".o"))
+  (let* ((new (filter (lambda (p) (file-exists? (string-append directory p ".d"))) parts))
+         (ours (list (string-append directory file ".c") (string-append (runtime-directory) "/")))
+         (used-by (lambda (p) (filter (lambda (h) (not (any (lambda (o) (string-prefix? o h)) ours)))
+                                      (dependencies (read-file (string-append directory p ".d"))))))
+         (used (delete-duplicates (append-map used-by new)))
          (list-of-them (string-append* (map (lambda (h) (string-append " " (quoted h))) used)))
-         (old? (or (null? used) (= 0 (%run-command (string-append "[ -z \"$(find" list-of-them " -newer " (name ".c") ")\" ]"))))))
-    (shell "rm " (name ".d"))
+         (old? (or (null? used) (= 0 (%run-command (string-append "[ -z \"$(find" list-of-them " -newer " (name ".c") ")\" ]")))))
+         (clean (filter (lambda (p) (null? (used-by p))) new)))
+    (when kept
+      (shell "mkdir -p " (quoted kept)
+             (string-append* (map (lambda (p) (string-append " && mv " (quoted (string-append directory p ".o")) " " (quoted kept))) clean))
+             (if (setting "TOWER_CACHE" #f) ""     ; there, they are those of many programs
+                 (string-append " && cd " (quoted kept) " && for f in *.o; do case ' " (string-join parts " ") " ' in *\" ${f%.o} \"*) ;; *) rm -f \"$f\" ;; esac; done"))))
+    (shell "rm -f" (each ".o") (each ".d"))
     (map (lambda (h) (cons h (and old? (hash-of h)))) used)))
 
 ;; The files in a rule for make written by gcc, without its target. A \ protects a space or ends a line; $ is $$.
@@ -245,18 +283,36 @@
       (shell "library=$(CFLAGS=$LIBRARY_CFLAGS \"$TOWER\" --archive " (if exact? "exact" "plain") ") && "
              (compiler-command) " " (quoted object) (object-files modules) " \"$library\" $LINK" options
              " -lpthread -lm -o " (quoted (car arguments))))
+    ;; The same for a main program that is kept: nothing, if that is what is there already.
+    (define (link-kept exact? modules)
+      (let* ((objects (cons (module-file path ".main.o") (map (lambda (m) (module-file m ".o")) modules)))
+             (output (path-from (string-append (setting "PWD" "") "/") (car arguments)))
+             (key (list output exact? (map hash-of objects) (compiler-version) (compiler-command) (map (lambda (v) (setting v "")) '("LIBRARY_CFLAGS" "LINK"))))
+             (record (module-file path ".main.linked")))
+        (define (as-text) (with-output-to-string (lambda () (write (cons (try (lambda () (hash-of output)) (lambda (c) #f)) key)))))
+        (when (not (and (file-exists? record) (equal? (read-file record) (as-text)) (= 0 (%run-command (string-append "[ -x " (quoted output) " ]")))))
+          (link (car objects) exact? modules "")
+          (if (every finds-no-file? (string-split (string-append (setting "OPT" "") " " (setting "CFLAGS" "") " " (setting "LINK" "")) #\space))
+              (try (lambda () (write-file record (as-text))) (lambda (c) #f))    ; if we cannot, we link again next time
+              (%run-command (string-append "rm -f " (quoted record)))))))
+    ;; Is this option for the C compiler complete in itself? Others name libraries, which may have changed.
+    (define (finds-no-file? w)
+      (or (string=? w "") (string-prefix? "-Wl,-z," w)
+          (and (> (string-length w) 1) (string-prefix? "-" w) (string-index "DOWIfgmrsw" (string-ref w 1)) (not (string-prefix? "-Wl," w)))))
     (define (link-cached l)
-      (link (module-file path ".main.o") (car l) (map (lambda (m) (path-from (directory-of path) (car m))) (cdr l)) ""))
+      (link-kept (car l) (map (lambda (m) (path-from (directory-of path) (car m))) (cdr l))))
     (set! main-directory (directory-of path))
     (set! for-executable? #t)
-    (let ((l (or-exit report (lambda () (cached-program path ".main" ".main.o" ".o")))))
+    (let ((l (and (not spec-explain?) (or-exit report (lambda () (cached-program path ".main" ".main.o" ".o"))))))
       (if l (link-cached l)
           (let ((program (compile path compile-program report)) (units (used-units)))
             (define (make directory file shell)
               (write-c program (string-append directory file ".c") (map unit-name units))
-              (compile-object directory file shell))
+              (compile-object directory file shell (parts-directory path ".main")))
+            (if spec-explain?            ; what is there says nothing about modules; the C compiler has nothing to do for this
+                (for-each (lambda (u) (if (not (compiled? (unit-path u) '() "--explain")) (exit 65))) units))
             (if (or-exit report (lambda () (keep-program path ".main" ".main.o" (exact?) units (lambda (new base shell) (make new (string-append base ".main") shell)))))
-                (link (module-file path ".main.o") (exact?) (map unit-path units) "")
+                (link-kept (exact?) (map unit-path units))
                 (with-temporary-directory
                  (lambda (directory)
                    (make directory "program" shell)
@@ -298,7 +354,7 @@
           (if (and (keep?)
                    (keep-program path ".run" ".run.so" #f units
                      (lambda (new base shell)
-                       (if (not (= 0 (shared-object program units (string-append new base ".run")))) (shell "false"))
+                       (shared-object program units new (string-append base ".run") shell (parts-directory path ".run"))
                        '())))
               (load-shared (module-file path ".run.so"))
               (native-code program units)))))
