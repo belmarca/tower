@@ -194,9 +194,9 @@ program inlined.scm <<'END'
 (show (list 1 2))
 (show (list 1))
 END
-backtrace inlined.scm '0 in total (inlined.scm:1)' '1 in show (inlined.scm:4)' '2 in %main'
+backtrace inlined.scm '0 in total (inlined.scm:2)' '1 in show (inlined.scm:4)' '2 in %main'
 sed 's/print/display/; 1i (import (scheme base) (scheme write))' inlined.scm >inlined-r7.scm
-backtrace inlined-r7.scm '0 in total (inlined-r7.scm:2)' '1 in show (inlined-r7.scm:5)' '2 in %main'
+backtrace inlined-r7.scm '0 in total (inlined-r7.scm:3)' '1 in show (inlined-r7.scm:5)' '2 in %main'
 echo '(export second) (define (second l) (car (cdr l)))' >inlined-part.scm
 echo '(use "inlined-part.scm") (define (twice l) (+ 1 (second l))) (print (twice (list 1)))' >inlined-main.scm
 backtrace inlined-main.scm '0 in second (inlined-part.scm)' '1 in twice (inlined-main.scm:1)' '2 in %main'
