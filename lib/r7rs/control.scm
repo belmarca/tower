@@ -100,15 +100,14 @@
 (define (r7:read-error? x) (and (condition? x) (eq? (condition-kind x) 'read)))
 (define (r7:file-error? x) (and (condition? x) (eq? (condition-kind x) 'file)))
 
-;; (guard (e clause ...) body ...) is (%guard (lambda () body ...) (lambda (e) (cond clause ...))), where the cond
+;; (guard (e clause ...) body ...) is (%exit-to (lambda (k) (%guarded k (lambda () body ...) (lambda (e) (cond clause ...)))) #f), where the cond
 ;; returns a thunk for the expressions of the first clause that fits, or #f. These thunks run in the place and the dynamic
 ;; state of the guard; and so do the tests, by R7RS, and to raise again we go back to that of the raise. But if there is no
 ;; dynamic-wind in between, nobody can tell on which stack the tests run. So they do on that of the raise, where
 ;; we are: there is nothing to come back to, and we leave only for a clause that fits.
-(define (%guard body handle) (%exit-to (lambda (k) (%guarded k (%downward body) (%downward handle))) #f))
-;; `%guard' becomes a part of each procedure that has a guard, as the optimizer sees that it calls a lambda it is given.
-;; So all that need not be there is here, or each guard would have 7 KB of C more, for a few instructions less. `%guarded' must
-;; not become a part, too: the optimizer does not see lambdas behind %downward, so it has no reason for that.
+;; What the macro writes is all that each guard needs of its own. `%guarded' must not become a part of the procedures with
+;; guards: that would be 7 KB of C for each, for a few instructions less. The optimizer does not see lambdas behind %downward, so it
+;; has no reason for it.
 (define (%guarded k body handle)
   (let ((outside (%dynamic)))
     (with-handler

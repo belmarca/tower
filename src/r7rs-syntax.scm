@@ -78,9 +78,9 @@
     (define-syntax guard
       (syntax-rules ()
         ((_ (var clause ...) body1 body2 ...)
-         (%guard (lambda () body1 body2 ...) (lambda (var) (chosen-clause clause ...))))))
+         (%exit-to (lambda (k) (%guarded k (%downward (lambda () body1 body2 ...)) (%downward (lambda (var) (chosen-clause clause ...))))) #f))))
 
-    (define-syntax chosen-clause          ; what is to be done: a thunk, or #f; see `%guard' in lib/r7rs/control.scm
+    (define-syntax chosen-clause          ; what is to be done: a thunk, or #f; see `%guarded' in lib/r7rs/control.scm
       (syntax-rules (else =>)
         ((_) #f)
         ((_ (else body1 body2 ...)) (%downward (lambda () body1 body2 ...)))

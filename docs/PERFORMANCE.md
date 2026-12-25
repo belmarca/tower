@@ -288,30 +288,31 @@ Instructions for one of each kind (`bench/control`, whose README says what each 
 
 | | ours | Chez | Gambit | tried by hand |
 |---|--:|--:|--:|--:|
-| loop-exit | 134 | 528 | 672 | 237 |
-| loop-no-exit | 177 | 580 | 613 | 244 |
-| loop-by-hand | 147 | 100 | 130 | |
-| recursion-exit | 500 | 516 | 892 | 446 |
-| passed-on | 506 | 516 | 843 | |
-| unknown-exit | 691 | 562 | 1002 | 588 |
-| unknown-no-exit | 707 | 588 | 945 | 618 |
-| capture | 164 | 217 | 425 | 173 |
-| throw | 211 | 216 | 534 | 218 |
-| nested-10 | 1747 | 1664 | 4265 | 1860 |
-| generator-8 | 4774 | 4039 | 10547 | 5146 |
-| threads-4-turns-10 | 11981 | 12706 | 24847 | 12708 |
-| choices | 5796 | 7619 | 12581 | 6100 |
-| guard | 220 | 583 | 514 | 153 |
-| guard-raise | 513 | 1310 | 656 | 332 |
-| guard-raise-else | 495 | 1307 | 674 | |
-| guard-raise-again | 996 | 3742 | 1140 | |
-| handler-exit | 437 | 1122 | 904 | 297 |
-| handler-no-exit | 276 | 560 | 704 | 187 |
-| raise-continuable | 204 | 729 | 724 | |
-| dynamic-wind | 168 | 157 | 897 | |
-| dynamic-wind-exit | 406 | 551 | 1164 | |
-| parameterize | 269 | 302 | 931 | |
+| loop-exit | 120 | 528 | 672 | 237 |
+| loop-no-exit | 158 | 580 | 613 | 244 |
+| loop-by-hand | 133 | 100 | 130 | |
+| recursion-exit | 484 | 516 | 892 | 446 |
+| passed-on | 490 | 516 | 843 | |
+| unknown-exit | 659 | 562 | 1002 | 588 |
+| unknown-no-exit | 673 | 588 | 945 | 618 |
+| capture | 162 | 217 | 425 | 173 |
+| throw | 208 | 216 | 534 | 218 |
+| nested-10 | 1737 | 1664 | 4265 | 1860 |
+| generator-8 | 4707 | 4039 | 10547 | 5146 |
+| threads-4-turns-10 | 11112 | 12706 | 24847 | 12708 |
+| choices | 5643 | 7619 | 12581 | 6100 |
+| guard | 223 | 583 | 514 | 153 |
+| guard-raise | 502 | 1310 | 656 | 332 |
+| guard-raise-else | 485 | 1307 | 674 | |
+| guard-raise-again | 959 | 3742 | 1140 | |
+| handler-exit | 388 | 1122 | 904 | 297 |
+| handler-no-exit | 228 | 560 | 704 | 187 |
+| raise-continuable | 156 | 729 | 724 | |
+| dynamic-wind | 164 | 157 | 897 | |
+| dynamic-wind-exit | 387 | 551 | 1164 | |
+| parameterize | 235 | 302 | 931 | |
 
+The table is of today. The numbers in the text below are from before and after each change, on the compiler of that day; since then more is inlined, so they are not always those of the table.
 Small runs, so no garbage collection: what is allocated costs only the instructions that do it. Chez 10.4.1 at `optimize-level` 2, the whole program at once;
 Gambit 4.9.7-86 with `(block)`, safe.
 

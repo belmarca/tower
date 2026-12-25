@@ -105,4 +105,4 @@
 
 ;; Globals that expansions refer to, besides the standard ones: `eval` must be
 ;; able to find them.
-(define r7rs-internal-names '(%call-with-mutex %delay-force %downward %eager %guard %length %parameterize %parameterize-one %record %select %trap))
+(define r7rs-internal-names '(%call-with-mutex %delay-force %downward %eager %exit-to %guarded %length %parameterize %parameterize-one %record %select %trap))
