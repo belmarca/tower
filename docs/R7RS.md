@@ -23,6 +23,7 @@ built on the core. The core knows nothing of it and pays nothing for it.
     src/r7rs-repl.scm       the REPL and the debugger: src/repl.scm with other procedures for some parts
     src/r7rs-main.scm       the compiler as a program: build/tower-r7rs
     lib/r7rs/               the run-time library, written in the core language
+    src/r7rs-host.scm       (tower host): the forms of src/host.scm, with the names and strings of R7RS
     lib/srfi/               the SRFIs, as R7RS libraries
     runtime/c/r7rs.c        three small system calls
 
@@ -122,7 +123,7 @@ it is an error that is reported (`string-set!: this string is constant:`). Liter
 runs the thunks between the two states, each in the dynamic state of its own
 `dynamic-wind`. Multiple values are a record, except for exactly one.
 Mostly a continuation gets one value, in the dynamic state in which it was made: then the
-runtime goes there without our help (`%with-continuation`).
+runtime goes there without our help (`%call/cc-or`).
 
 **Circular data.** `equal?`, `write` and `display` first count the steps that a simple
 traversal takes: so they always terminate, and small data costs nothing extra. If there are
@@ -300,6 +301,26 @@ argument, a procedure of one argument that returns an exact integer: without it,
 gives names of the core, as they are: **strings are bytes there**, what R7RS calls bytevectors.
 It works only with `only`, which may be inside `prefix` or `rename`; without it nothing is imported. This is for libraries that need
 something R7RS does not have, like ours. Its names may change.
+
+## (tower host)
+
+Calls of C, and from C, as [HOST.md](HOST.md) describes them:
+
+    (import (scheme base) (tower host))
+
+    (host-declare (c "#include <math.h>"))
+    (define-host (hypot (x double) (y double)) double (c "hypot"))
+    (define-host (read-some (fd int) (to buffer)) ssize (c "read(fd, to, to_length)"))
+
+It exports `define-host`, `define-host-constant`, `define-host-type`, `define-host-struct`, `define-for-host`, `host-declare`, `host-link`,
+`host-value?`, `host-address`, `host-release!`, `host-released?`. The differences:
+
+- `bytes` and `buffer` are bytevectors.
+- `string` is a string of R7RS, converted to UTF-8 and back for each call. Where time matters, use `bytes`.
+- What the forms define are names like others: a library exports them, or not, and macros can make them.
+  But the names of host types, the declarations, and the names of `define-for-host` in C, are those of the whole program.
+- The C compiler runs when the program is compiled. So the forms are at the top level of programs and libraries or in bodies, at the REPL and
+  in `tower run`, but not in what `eval` and `load` get, nor in `begin-for-syntax`.
 
 ## (tower specialize)
 

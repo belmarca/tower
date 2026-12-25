@@ -327,25 +327,28 @@ void push_underflow(struct processor *P, word continuation, size_t offset)
 
 SEGMENT(rt_underflow)
 {
-    word k = SAVED(1), *image = STACK_IMAGE(k);
-    size_t from = UNFIX(SAVED(2)), end = IMAGE_WORDS(k), to = from + 1;
+    word k = SAVED(1), *image = STACK_IMAGE(k), *end = image + IMAGE_WORDS(k), *from = image + UNFIX(SAVED(2)), *to = from + 1;
     /* Whole frames only: a frame ends where the next return address is. First a single one, as the stack
     ** may soon be captured again, or left; then as much as before, so that a deep stack takes few steps. */
-    size_t least = from < 32 ? from : 32;
-    while (to < end && (to - from < least || TAG_OF(image[to]) != TAG_CODE)) to++;
+    if (UNLIKELY(from != image)) {
+        to = from + (from - image < 32 ? from - image : 32);
+        if (to > end) to = end;
+    }
+    while (to < end && TAG_OF(*to) != TAG_CODE) to++;
     /* The last frame can lead on to another continuation. Take it along: if we led to it, a loop that
     ** captures its stack each time would make a chain. */
-    if (to < end && image[to] == CODE(rt_underflow)) to = end;
+    if (to < end && *to == CODE(rt_underflow)) to = end;
     /* Those who are returned to next rely on this test: see UNTESTED_RETURN. */
     POLL_RETURN(to - from);
-    POP_FRAME(2);
-    if (to < end) {
-        vm.sp = sp;
-        push_underflow(&vm, k, to);
-        sp = vm.sp;
-    }
-    sp -= to - from;
-    memcpy(sp, image + from, (to - from) * sizeof(word));
+    if (to < end) SAVED(2) = FIX(to - image);               /* our frame stays, for what is left */
+    else POP_FRAME(2);
+    /* Two words at a time, from the end. If their number is odd, one more goes below the stack, where nothing is:
+    ** it is the one before `from`, a word of the image or of the header. */
+    do {
+        to -= 2, sp -= 2;
+        memcpy(sp, to, 2 * sizeof(word));
+    } while (to > from);
+    sp += from - to;
     RETURN(a1);
 }
 
@@ -386,38 +389,61 @@ word capture(struct processor *P)
     return k;
 }
 
+/* The procedure that stands for the continuation k: k, the level, and see rt_call_cc_or. */
+#define CONTINUATION(procedure, k, otherwise)                               \
+    do {                                                                    \
+        OBJECT(procedure, KIND_CLOSURE, 4);                                 \
+        INIT(procedure, 0, CODE(rt_continue));                              \
+        INIT(procedure, 1, k);                                              \
+        INIT(procedure, 2, CURRENT_LEVEL);                                  \
+        INIT(procedure, 3, otherwise);                                      \
+    } while (0)
+
+#define CALL_CC(otherwise)                                                  \
+    do {                                                                    \
+        vm.sp = sp;                                                         \
+        word k_ = capture(&vm), procedure_;                                 \
+        sp = vm.sp;                                                         \
+        CONTINUATION(procedure_, k_, otherwise);                            \
+        if (UNLIKELY(!IS_CLOSURE(a1))) TRAP(FALSE, intern("call", 4, &vm), a1, FIX(1)); \
+        ARGC(1);                                                            \
+        JUMP1(CODE_OF(a1), a1, procedure_);                                 \
+    } while (0)
+
 /* (call/cc f) */
 SEGMENT(rt_call_cc)
 {
     POLL(rt_call_cc, 1);
-    vm.sp = sp;
-    word k = capture(&vm), procedure;
-    sp = vm.sp;
-    OBJECT(procedure, KIND_CLOSURE, 4);
-    INIT(procedure, 0, CODE(rt_continue));
-    INIT(procedure, 1, k);
-    INIT(procedure, 2, CURRENT_LEVEL);
-    INIT(procedure, 3, FALSE);
-    if (UNLIKELY(!IS_CLOSURE(a1))) TRAP(FALSE, intern("call", 4, &vm), a1, FIX(1));
-    ARGC(1);
-    JUMP1(CODE_OF(a1), a1, procedure);
+    CALL_CC(FALSE);
 }
 
-/* (%with-continuation f k otherwise): call f with a continuation like k, which `call/cc' has made. But if
-** that gets not just one value, or is called in another dynamic state, it leaves everything to the
-** procedure `otherwise', which gets the same arguments. R7RS needs this: see lib/r7rs/control.scm. */
-SEGMENT(rt_with_continuation)
+/* (%call/cc-or f otherwise): the same, but if the continuation gets not just one value, or is called in another
+** dynamic state than that of the capture, it calls (otherwise k values state) instead, with its own state. R7RS
+** needs this for dynamic-wind and multiple values: see lib/r7rs/control.scm. */
+SEGMENT(rt_call_cc_or)
 {
-    POLL(rt_with_continuation, 3);
-    word procedure;
-    OBJECT(procedure, KIND_CLOSURE, 4);
-    INIT(procedure, 0, CODE(rt_continue));
-    INIT(procedure, 1, CLOSURE_VAR(a2, 0));
-    INIT(procedure, 2, CLOSURE_VAR(a2, 1));
-    INIT(procedure, 3, a3);
-    if (UNLIKELY(!IS_CLOSURE(a1))) TRAP(FALSE, intern("call", 4, &vm), a1, FIX(1));
-    ARGC(1);
-    JUMP1(CODE_OF(a1), a1, procedure);
+    POLL(rt_call_cc_or, 2);
+    CALL_CC(a2);
+}
+
+/* Is there no dynamic-wind between these dynamic states? Its binding has the key #t: see lib/r7rs/control.scm. We only look at
+** the usual case, a few handlers and parameters bound since; if it is another, that library finds out. */
+static int only_bindings(word from, word to)
+{
+    for (int i = 0; i < 16 && IS_PAIR(from); i++) {
+        if (IS_PAIR(CAR(from)) && CAR(CAR(from)) == TRUE) return 0;
+        from = CDR(from);
+        if (from == to) return 1;
+    }
+    return 0;
+}
+
+SEGMENT(rt_continue_otherwise)                              /* a1: the list of the values */
+{
+    POLL(rt_continue_otherwise, 1 | WITH_SELF);
+    word otherwise = CLOSURE_VAR(self, 2);
+    ARGC(3);
+    JUMP3(CODE_OF(otherwise), otherwise, self, a1, OBJECT_FIELD(CLOSURE_VAR(self, 0), 1));
 }
 
 /*
@@ -431,8 +457,11 @@ SEGMENT(rt_with_continuation)
 SEGMENT(rt_continue)
 {
     word k = CLOSURE_VAR(self, 0), level = CLOSURE_VAR(self, 1), otherwise = CLOSURE_VAR(self, 2);
-    if (otherwise != FALSE && (vm.argc != 1 || vm.dynamic != OBJECT_FIELD(k, 1)))
-        JUMP3(CODE_OF(otherwise), otherwise, a1, a2, a3);
+    if (otherwise != FALSE && (vm.argc != 1 || (vm.dynamic != OBJECT_FIELD(k, 1) && !only_bindings(vm.dynamic, OBJECT_FIELD(k, 1))))) {
+        vm.retry_segment = (word)(uintptr_t)rt_continue_otherwise;
+        vm.retry_count = 0;
+        FORWARD(rt_collect_rest);
+    }
     if (vm.argc != 1) FORWARD(rt_wrong_arguments);
     if (UNLIKELY(level != CURRENT_LEVEL)) {
         struct host_call *h = vm.host;
@@ -528,5 +557,5 @@ SEGMENT(rt_apply)
 }
 
 CHECKED(rt_call_cc, 1)
-CHECKED(rt_with_continuation, 3)
+CHECKED(rt_call_cc_or, 2)
 CHECKED(rt_on_signal, 2)

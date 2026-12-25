@@ -159,7 +159,7 @@
   (let loop ((a a) (l l) (result #t))
     (if (null? l) result (loop (car l) (cdr l) (if (ok? a (car l)) result #f)))))
 ;; Two numbers are compared here if `sort' or the like has got the procedure; otherwise that is done in line. Three are
-;; mostly fixnums, as in (<= 0 i n).
+;; mostly fixnums, as in (<= 0 i n). The error for what is no number is that of the first two that are compared, as in line.
 (define-macro (%define-chains check . names)
   (cons 'begin
         (map (lambda (op)
@@ -167,11 +167,11 @@
                  `(define ,(string->symbol (string-append "exact:" (symbol->string op)))
                     (case-lambda
                       ((a b)
-                       (if (if (fixnum? a) (fixnum? b) (and (flonum? a) (flonum? b))) (,op a b) (,exact (,check a ',op) b)))
+                       (if (if (fixnum? a) (fixnum? b) (and (flonum? a) (flonum? b))) (,op a b) (,exact a b)))
                       ((a b c)
                        (if (and (fixnum? a) (fixnum? b) (fixnum? c)) (if (,op a b) (,op b c) #f)
-                           (%chain ,exact (,check a ',op) (list b c))))
-                      ((a . l) (%chain ,exact (,check a ',op) l))))))
+                           (%chain ,exact a (list b c))))
+                      ((a . l) (%chain ,exact (if (null? l) (,check a ',op) a) l))))))
              names)))
 (%define-chains %check-operand =)
 (%define-chains %check-number < > <= >=)

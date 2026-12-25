@@ -1,0 +1,6 @@
+(3 5)
+error: car: not a pair: ()
+  0 in lambda (tests/debug/inlined.scm:13)
+  1 in each (tests/debug/inlined.scm:6)
+  2 in each (tests/debug/inlined.scm:6): x = 3
+  3 in %main

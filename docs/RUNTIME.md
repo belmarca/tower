@@ -68,6 +68,29 @@ may also be an underflow frame, under which there is a note in the continuation:
 by moving the offset (`rt_drop_note`). Without this, a loop would leave a note behind at each
 collection.
 
+**What the program gets** is one closure of four words, which `rt_continue` runs: the continuation, the level of
+callbacks from C, and a procedure for what the runtime does not do by itself. For `call/cc` of the core there is none. That of R7RS
+gives a fixed procedure of its library, `%go-to`: if the continuation gets not just one value, or if the dynamic state is
+not that of the capture and there may be a `dynamic-wind` in between, `rt_continue` calls it with the continuation,
+the list of the values, and that state. So nobody pays for this whose continuation is called in the usual way; and nothing is
+allocated for it, as all that `%go-to` needs is in the closure that it gets.
+
+**The way back** is what costs: every capture is followed by at least one `rt_underflow`. The underflow frame stays where it is, and only its
+offset changes, until nothing is left. The words are copied two at a time from the end; if their number is odd, one word more goes below the stack,
+where nothing is. Whether there may be a `dynamic-wind` in between, `rt_continue` sees itself in the usual case: when up to 16 bindings were
+added since the capture, and none is that of the winds (its key is `#t`), only handlers and parameters are to be dropped, which the state of
+the continuation does. Rejected: `memcpy`, with which all of
+`bench/control` that captures takes more instructions; a loop that copies word by word, and a minimum computed at each return though it is only of use from the
+second frame of a stack on. With both, threads took 13240 instead of 12385 with `memcpy`, and without the minimum 12953; now 12063.
+
+**Rejected: leave the frames where they are**, as nobody holds the continuation any more when the receiver has returned, or
+has not stored it. In `(+ x (call/cc (lambda (c) (set! k c) 0)))` the frame with `x` would be used in place and popped after the first
+return. The next push writes over it; and `(k 5)`, later, adds what is there now. So one must know at the return
+whether anybody still has `k`: that takes a count of references, or a barrier on every store, which all programs would pay. To put off the
+capture until the receiver returns meets the same question. (Flatt and Dybvig, *Compiler and runtime support for continuation marks*,
+2020, join the frames to the stack again without a copy when the continuation is used once; theirs are made by the system itself for
+its own calls, never given to the program, and `call/cc` makes ordinary ones of them.)
+
 ## Collection
 
 The heap is a range of addresses divided into blocks of 1 MB. Collection copies
@@ -170,6 +193,22 @@ select, and four things make it possible:
    for other cases. `--whole` follows the same rule (`find!` in `src/optimize.scm`).
 
 With a linker that does not know these options the executable is larger, and otherwise the same.
+
+The tables for unwinding of the C that we generate, 8 to 10% of an executable, are in `.debug_frame` and not in `.eh_frame` (`FRAMES_FOR_GDB` in
+vm.h). Nothing in a program that runs needs them, as our own backtraces use the code table. gdb does: without them it finds only
+the innermost call of a procedure that calls itself directly. There they are not loaded, and `strip` removes them. Bytes, before and after (d9bcba9):
+
+| | as written | stripped |
+|---|--:|--:|
+| fib | 430416 → 412688 | 369904 → 341200 |
+| lattice | 2816960 → 2618352 | 2334272 → 2088512 |
+| the compiler | 7889016 → 7816944 | 6802480 → 6204592 |
+
+The linker leaves the entries of dropped code in `.debug_frame`, 834 of 1953 in fib, so we have it compress that section; without, fib would be 6% larger
+than before. With `--whole`, and for the compiler itself, it is not compressed. Sanitizers read only `.eh_frame`, so with `-fsanitize`
+in `CFLAGS`, and with `-g`, the tables are there. The runtime and C files of the program are compiled as usual. A C++ exception cannot pass
+through our procedures ([HOST](HOST.md#callbacks-the-rules)). It never could safely: with the tables the first ones arrived, but the runtime
+did not know that the callback had been left, and after 646 of them a test crashed.
 
 Rejected:
 

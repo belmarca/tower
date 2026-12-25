@@ -142,14 +142,11 @@
 (define symbol-names (make-table))
 (define (symbol-c macro s)
   (let ((place (need! (named-in symbol-names s
-                        (lambda (s)
-                          (let ((w (image-symbol! c-image s))) (new-place (string-append "s_" (c-name s)) w)))))))
+                        (lambda (s) (image-symbol! c-image s) (new-place (string-append "s_" (c-name s))))))))
     (string-append (if (own-symbol? s) "" "SHARED_") macro "(" (substring place 2 (string-length place)) ")")))
-;; In a module only the part with the data says where that is, see place-c. Else it is written into each part.
-(define (new-place name w)
-  (let ((c (unique-name name)))
-    (new-named c (if for-module? (string-append "PLACE(" c ");\n")
-                     (string-append "#define " c " (" (array-c (cadddr w)) " + " (number->string (cadr w)) ")\n")))))
+;; Only the part with the data says where that is, see place-c.
+(define (new-place name)
+  (let ((c (unique-name name))) (new-named c (string-append "PLACE(" c ");\n"))))
 ;; A module finds its symbols when it is loaded; but those of a main program that are not in the library are always its own.
 (define (own-symbol? s) (or (not for-module?) (and library-symbols (not (of-the-library? s)))))
 
@@ -184,7 +181,7 @@
   (if (eq? (car w) 'pointer)
       (let ((place (named-in (array-places (cadddr w)) (cadr w)
                      (lambda (index)
-                       (new-place (string-append "k" (substring this-procedure 1 (string-length this-procedure)) "_" (number->string (next-place))) w)))))
+                       (new-place (string-append "k" (substring this-procedure 1 (string-length this-procedure)) "_" (number->string (next-place))))))))
         (string-append (if (= (caddr w) 1) "PAIR_IN(" "OBJECT_IN(") (need! place) ")"))
       (word-c w)))
 (define for-module? #f)
@@ -610,8 +607,7 @@
 (define (new-segment-name suffix) (need! (new-segment suffix)))      ; a procedure is never divided: it needs a declaration only here
 
 ;; Space: at most how many words does a segment take, on the heap and on the
-;; stack? If that is 0 it needs no space test, except for procedures in
-;; `always-tests?`.
+;; stack? If that is 0 it needs no space test. (For procedures, see `place-tests'.)
 (define (segment-cost t)
   (case (car t)
     ((let) (+ (operation-cost (cadr t) (caddr t)) (segment-cost (cadddr t))))
@@ -647,26 +643,79 @@
 ;; pay for it. The procedure that is called tests instead, always. Until then we have taken at most twice
 ;; `free-space', which the reserve allows for.
 ;;
-;; There must be a test in every cycle of calls, or other threads could wait
-;; forever. A cycle has a call that pushes a frame, which costs (or is one of slow arithmetic), or else consists
-;; of tail calls: so procedures that make some always test. Those of the runtime
-;; just return, except for apply; and %trap, which is called as if a primitive had failed (`emit-call'), tests
-;; itself. The other case is a rest parameter: its list
-;; was allocated without a test, relying on this one.
-(define (always-tests? label rest? body)
-  (or rest? (table-has? clauses-with-rest label) (rarely-called? (list 'known label))
-      (let tail-calls? ((t body))
-        (case (car t)
-          ((tail) (let ((f (cadr t)))
-                    (not (and (pair? f) (eq? (car f) 'known) (not (eq? (cadr f) 'apply))
-                              (or (eq? (cadr f) '%trap) (runtime-procedure? (cadr f)))))))
-          ((tail-apply) #t)
-          ((let) (tail-calls? (cadddr t)))
-          ((do) (tail-calls? (caddr t)))
-          ((if) (or (tail-calls? (caddr t)) (tail-calls? (cadddr t))))
-          ((join) (or (tail-calls? (cadddr t)) (tail-calls? (list-ref t 4))))
-          ((loop) (tail-calls? (list-ref t 4)))
-          (else #f)))))                  ; what follows a call is in another segment
+;; The test of a procedure is where it is needed: `(do (%test) ...)' in its body. A way through it that takes no
+;; space and just returns makes none; so procedures whose usual case is that return at once. If the test fails,
+;; the procedure starts again with its arguments. So nothing may have happened before it that one could notice:
+;; only operations without effect, that allocate nothing. And there must be a test in every cycle of calls, or
+;; other threads could wait forever. A cycle pushes frames, or consists of tail calls: both are behind a test, or
+;; call slow arithmetic, which makes one. (Procedures of the runtime just return, except for apply.) `check-tests' in ir-check.scm proves this of the result.
+;;
+;; Inspired by Chez Scheme (R. K. Dybvig and others), which tests only on the ways that make a call: seen in the code that
+;; version 10.4.1 generates. OCaml 5 leaves the test out of leaf functions with small frames: K. C. Sivaramakrishnan
+;; and others, Retrofitting Effect Handlers onto OCaml, PLDI 2021, section 5.2.
+;;
+;; Two kinds of procedures test first of all: those with a rest parameter, as its list was allocated relying on it,
+;; and slow arithmetic, as its callers did not test (see above).
+(define (tests-first? label rest?)
+  (or rest? (table-has? clauses-with-rest label) (rarely-called? (list 'known label))))
+(define (place-tests body)
+  (define (test t) (list 'do '(%test) t))
+  (define (finish kind t) (if (eq? kind 'needed) (test t) t))
+  ;; k gets what t is, and t with tests inside: `never' needs any, or it is `needed' before t, or they are `inside'.
+  (define (place t k)
+    (define (after s rest rebuild)
+      (place rest (lambda (kind new)
+                    (cond ((or (eq? kind 'needed) (> (operation-cost #f s) 0)) (k 'needed t))
+                          ((eq? kind 'never) (k 'never t))
+                          ((repeatable? s) (k 'inside (rebuild new)))
+                          (else (k 'needed t))))))
+    (define (just-returns? . costs) (if (every (lambda (n) (= n 0)) costs) (k 'never t) (k 'needed t)))
+    (case (car t)
+      ((let) (if (> (operation-cost (cadr t) (caddr t)) 0) (k 'needed t)
+                 (after (caddr t) (cadddr t) (lambda (new) (cons 'let (cons (cadr t) (cons (caddr t) (cons new (cddddr t)))))))))
+      ((do) (after (cadr t) (caddr t) (lambda (new) (cons 'do (cons (cadr t) (cons new (cdddr t)))))))
+      ((if)
+       (place (caddr t)
+              (lambda (kind1 yes)
+                (place (cadddr t)
+                       (lambda (kind2 no)
+                         (cond ((or (> (operation-cost #f (cadr t)) 0) (and (eq? kind1 'needed) (eq? kind2 'needed))) (k 'needed t))
+                               ((and (eq? kind1 'never) (eq? kind2 'never)) (k 'never t))
+                               ((repeatable? (cadr t))
+                                (k 'inside (cons 'if (cons (cadr t) (cons (finish kind1 yes) (cons (finish kind2 no) (cddddr t)))))))
+                               (else (k 'needed t))))))))
+      ((join)                            ; if all ways to it only decide something, the test can be behind it
+       (place (cadddr t)
+              (lambda (kind1 after)
+                (place (list-ref t 4)
+                       (lambda (kind2 _)
+                         (cond ((not (eq? kind2 'never)) (k 'needed t))
+                               ((eq? kind1 'never) (k 'never t))
+                               ((only-decides? (list-ref t 4))
+                                (k 'inside (list 'join (cadr t) (caddr t) (finish kind1 after) (list-ref t 4))))
+                               (else (k 'needed t))))))))
+      ((loop) (place (list-ref t 4) (lambda (kind _) (k (if (and (eq? kind 'never) (= (segment-cost t) 0)) 'never 'needed) t))))   ; it tests itself
+      ((return) (just-returns? (segment-cost t)))
+      ((goto) (just-returns? (boxes (cddr t))))
+      ((tail) (if (tests-or-returns? (cadr t)) (just-returns? (segment-cost t)) (k 'needed t)))
+      ((call) (k (if (untested-call? t) 'never 'needed) t))
+      (else (k 'needed t))))
+  (place body finish))
+;; Does this procedure make a test, or return, before it calls anything? That of %trap, which is called as if a primitive
+;; had failed (`emit-call'), is shown by check-tests like that of all others: so it must not count on this for itself.
+(define (tests-or-returns? f)
+  (and (pair? f) (eq? (car f) 'known)
+       (or (rarely-called? f) (eq? (cadr f) '%trap) (and (not (eq? (cadr f) 'apply)) (runtime-procedure? (cadr f))))))
+(define (only-decides? t)
+  (case (car t)
+    ((let) (and (repeatable? (caddr t)) (only-decides? (cadddr t))))
+    ((do) (and (repeatable? (cadr t)) (only-decides? (caddr t))))
+    ((if) (and (repeatable? (cadr t)) (only-decides? (caddr t)) (only-decides? (cadddr t))))
+    ((join) (and (only-decides? (cadddr t)) (only-decides? (list-ref t 4))))
+    ((goto return) #t)
+    (else #f)))
+(define (repeatable? s)                  ; can s be done twice without anybody noticing? (%line and %blame! are for us)
+  (or (atom? s) (memq (car s) '(free self global %global cell-ref %line %blame!)) (op-flag? (car s) 'pure) (op-flag? (car s) 'fails)))
 
 (define (operation-cost x s)             ; for x = s
   (define (result) (if (and x (flonum-var? x)) 0 2))
@@ -783,7 +832,8 @@
               (enter-with vars)
               (let ((cost (segment-cost body)))
                 (set-extra-space! cost)
-                (if (or (> cost 0) (eq? kind 'tested-entry)) (emit-entry-poll name vars #f (eq? kind 'join))))
+                (set! emit-test! (lambda () (emit-entry-poll name vars #f (eq? kind 'join)) (set! known-entry name)))
+                (if (or (eq? kind 'tested-entry) (and (eq? kind 'join) (> cost 0))) (emit-test!)))
               (emit-tail body))
              ((loop)                     ; body: (label params . code)
               (enter-with vars)
@@ -815,8 +865,10 @@
 ;; If the test fails, the variables are saved in a frame (rt_retry in control.c):
 ;; name them, for debuggers. Only the first segment of a closure reads `self'.
 (define closure? #f)                     ; has this procedure captured variables?
+(define emit-test! #f)                   ; makes the test of the current segment
+(define known-entry #f)                  ; it can be at several places, but the debugger needs to know it once
 (define (emit-entry-poll name vars line label?)
-  (add-debug-entry! name vars line '())
+  (if (not (eq? name known-entry)) (add-debug-entry! name vars line '()))
   (emit "    " (if (and label? count-tests?) "LABEL_" ""))
   (let ((count (string-append (number->string (length vars)) (if (and closure? (not label?)) " | WITH_SELF" ""))))
     (if (= extra-space 0)
@@ -859,6 +911,7 @@
            ((eq? (car (cadr t)) '%line)
             (let ((where (cadr (cadr t)))) (set! next-call-line (and (constant? where) (cadr where))))
             (emit-tail (caddr t)))
+           ((eq? (car (cadr t)) '%test) (emit-test!) (emit-tail (caddr t)))
            (else (let ((before (blame-origin! (cdddr t)))) (emit-op #f (cadr t)) (set! blamed before))
                  (emit-tail (caddr t)))))
     ((return) (if low-level? (emit-low-return (cadr t)) (emit "    RETURN(" (atom-c (cadr t)) ");\n")))
@@ -1126,7 +1179,11 @@
 (define (emit-procedure-body name label params rest? closure? body)
   (let* ((body (annotate-live body)) (direct (direct-version label))
          (entry (if (eq? direct 'entry) (new-segment "slow") (named-procedure label))))
-    (request-segment! (need! entry) (if (always-tests? label rest? body) 'tested-entry 'entry) params body #f)
+    (if (tests-first? label rest?)
+        (request-segment! (need! entry) 'tested-entry params body #f)
+        (let ((tested (place-tests body)))
+          (check-tests label tested)
+          (request-segment! (need! entry) 'entry params tested #f)))
     (if direct
         (emit-direct-procedure name label entry params closure? body))
     (generate-segments!)))
@@ -1145,12 +1202,13 @@
 ;; A large program is divided into parts, for the C compiler to work on several
 ;; at once: it is given -DPART=0, -DPART=1... or nothing to compile everything.
 ;; Part 0 is the data. A small program is a single part.
-;; A module ends a part where the name of a procedure says so, one of seven: then the parts after a change begin
+;; A part ends where the name of a procedure says so, one of seven: then the parts after a change begin
 ;; where they did before, and need not be compiled again. See docs/PERFORMANCE.md.
 (define (part-ends? size label)          ; size: in characters
-  (cond ((not for-module?) (> size 90000))
+  (define (one-of n) (= 0 (remainder (string-hash (symbol->string label)) n)))
+  (cond ((not for-module?) (or (> size 150000) (and (> size 60000) (one-of 7))))
         ((host-code-used?) #f)           ; GCC should inline the C functions, and only one part can have them
-        (else (or (> size 30000) (and (> size 8000) (= 0 (remainder (string-hash (symbol->string label)) 7)))))))
+        (else (or (> size 30000) (and (> size 8000) (one-of 7))))))
 (define part-count 1)
 (define part-hashes '())                 ; of a module: of what GCC sees of each part, the last one first
 
@@ -1362,7 +1420,9 @@
             (array-piece array) ") = {")
       (emit-words array)
       (emit (if for-module? "\n    0};\n" "\n    };\n"))))     ; its only array, never empty
-  (define (place-is name array i) (emit "PLACE_IS(" name ", " array ", " i ");\n"))
+  (define (place-is place array i) (emit "PLACE_IS(" (named-c place) ", " array ", " i ");\n"))
+  (define (places-of-constants array)
+    (for-each (lambda (e) (if (not (symbol? (cdr e))) (place-is (cdr e) (array-c array) (car e)))) (table->list (array-places array))))
   (if (and library-symbols (not for-module?))
       (let ((others (remove of-the-library? (table-keys (image-symbols c-image)))))
         (if (pair? others) (error "not from the source of the library, but from the compiler:" others))))
@@ -1378,16 +1438,16 @@
              (for-each (lambda (name) (if (label-only? name) (emit (value-label name) ", "))) (table-keys (image-statics c-image)))
              (for-each (lambda (a) (if (and (eq? (array-name a) 'info) (> (array-size a) 0)) (emit (array-c a) ", "))) (image-arrays c-image))
              (emit "everything);\n")))
-  (when for-module?
-    (let ((l (table->list (image-symbols c-image))))
+  (let ((symbols (table->list (image-symbols c-image))))         ; ((symbol . word) ...)
+    (when for-module?
       (emit "\nword symbols[] = {\n")
-      (for-each (lambda (e) (emit "    " (word-c (cdr e)) ",\n")) l)
-      (emit "    0};\n" (module-table-c (car linkage)) "\n")
-      (for-each (lambda (e i)
-                  (let ((place (table-ref symbol-names (car e) #f)))
-                    (if place (if (own-symbol? (car e)) (place-is (named-c place) "data0" (caddr e)) (place-is (named-c place) "symbols" i)))))
-                l (iota (length l))))
-    (for-each (lambda (e) (place-is (named-c (cdr e)) "data0" (car e))) (table->list (array-places (image-data c-image))))))
+      (for-each (lambda (e) (emit "    " (word-c (cdr e)) ",\n")) symbols)
+      (emit "    0};\n" (module-table-c (car linkage)) "\n"))
+    (for-each (lambda (e i)
+                (let ((place (table-ref symbol-names (car e) #f)) (w (cdr e)))
+                  (if place (if (own-symbol? (car e)) (place-is place (array-c (cadddr w)) (cadr w)) (place-is place "symbols" i)))))
+              symbols (iota (length symbols))))
+  (for-each places-of-constants (image-arrays c-image)))
 ;; data0, or names17: not like names_17, which could be a variable, in whose scope places are used.
 (define (array-c a)
   (string-append (symbol->string (array-name a)) (number->string (array-piece a))))

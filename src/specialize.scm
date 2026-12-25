@@ -926,7 +926,7 @@
 (define (op-foldable? op)
   (and (or (op-flag? op 'pure) (op-flag? op 'fails))
        (not (find-low-procedure op))
-       (not (memq op '(symbol-value symbol-bound? %dynamic %thread %record-cas! string-hash)))))
+       (not (memq op '(symbol-value symbol-bound? %dynamic %thread string-hash)))))
 
 (define (apply-operation op data)
   (case op                               ; the procedures of these names begin with 0 or 1

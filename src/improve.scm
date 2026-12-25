@@ -600,10 +600,10 @@
 
 ;; ---- Printing -------------------------------------------------------------------------------------
 
-;; The IR as plain data: variables and labels become symbols like x.12.
+;; The IR as plain data: variables and labels become symbols like x.12, and origins, at the end of a form, are left out.
 (define (ir->datum x)
   (cond ((var? x) (symbol-append (var-name x) (string->symbol ".") (string->symbol (number->string (var-id x)))))
         ((label? x) (symbol-append (label-name x) (string->symbol ".") (string->symbol (number->string (label-id x)))))
         ((and (pair? x) (eq? (car x) 'quote)) x)
-        ((pair? x) (cons (ir->datum (car x)) (ir->datum (cdr x))))
+        ((pair? x) (if (spot? (car x)) '() (cons (ir->datum (car x)) (ir->datum (cdr x)))))
         (else x)))

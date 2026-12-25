@@ -503,7 +503,7 @@ program no-port.scm <<'END'
 (f 5)
 END
 try 70 'not an output port: 5'         tower run no-port.scm
-try 70 ' in display (lib/output.scm:'  tower run no-port.scm
+try 70 ' in f (no-port.scm:1)'          tower run no-port.scm
 
 # ---- Output that fails
 program much.scm <<'END'
@@ -547,6 +547,8 @@ fi
 if command -v python3 >/dev/null; then
     "$root/tests/compiler/fuzz/mistakes.py" --count 20 --modes run,repl --jobs 2 || failed=$((failed + 1))
 fi
+
+"$here/parts.sh" || failed=$((failed + 1))
 
 # Builds that fail or are ended leave nothing behind.
 if command -v python3 >/dev/null; then

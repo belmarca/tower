@@ -56,7 +56,11 @@ _Static_assert(sizeof(double) == 8, "word.h: doubles must be IEEE binary64");
                                                /* 3, 6 and 7: see Flonums */
 
 #define TAG_OF(w)       ((word)(w) & TAG_MASK)      /* keep only the low 3 bits */
-#define HAS_TAG(w, tag) (TAG_OF(w) == (tag))
+
+/* The same as TAG_OF(w) == (tag), but one instruction less for x86 where we branch on it,
+** since 0 is the cheapest number to compare with. It subtracts in 32 bits so that gcc does
+** not keep the difference as a second pointer to the object: loops would lack that register. */
+#define HAS_TAG(w, tag) (TAG_OF((uint32_t)(w) - (uint32_t)(tag)) == 0)
 
 
 /* ---- Shifted values: payload is a number, stored above the tag --------- */

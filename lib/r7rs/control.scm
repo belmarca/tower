@@ -10,10 +10,10 @@
 
 ;; The calls to dynamic-wind that we are inside of, innermost first, each as a
 ;; vector #(before after dynamic-state). The list is a dynamic binding, like
-;; handlers and parameters. The state is that of the call to dynamic-wind: in
+;; handlers and parameters, but its key is #t: only_bindings in runtime/c/control.c looks for it. The state is that of the call to dynamic-wind: in
 ;; it, `before' and `after' are to be run.
 (define (%winds) (%winds-in (%dynamic)))
-(define (%winds-in state) (let ((b (assq 'winds state))) (if b (cdr b) '())))
+(define (%winds-in state) (let ((b (assq #t state))) (if b (cdr b) '())))
 
 ;; Both run whole, and `after' runs if `before' has: errors that other threads send have to wait
 ;; (see lib/interrupt.scm). This may become a part of a procedure of the program, whose backtraces do not
@@ -30,34 +30,38 @@
       (%set-dynamic! %outside)
       (if (pair? (cdr %late)) (%raise-late! %late))
       result)))
-(define (%inside winds) (cons (cons 'winds winds) (vector-ref (car winds) 2)))
+(define (%inside winds) (cons (cons #t winds) (vector-ref (car winds) 2)))
 
 ;; The winds are part of the dynamic state. If that is still the same, and there is one value, as is usual, the
-;; runtime goes to k by itself.
-(define (r7:call/cc f)
-  (call/cc (lambda (k) (%with-continuation f k (%rewinding k (%dynamic))))))
-(define (%rewinding k state)             ; k, and first to the winds of the state in which it was made
-  (lambda l
-    (%rewind! (%winds) (%winds-in state))
-    (k (%list->values l))))
+;; runtime goes to k by itself. Otherwise it calls this, state being that in which k was made. If the compiler has
+;; made a jump of k (analyze-exit in src/lower.scm), k is #f, and the jump comes after this.
+(define (%go-to k values state)
+  (%rewind! (%winds) (%winds-in state))
+  (%set-dynamic! state)
+  (let ((value (%list->values values))) (if k (k value) value)))
+(define (r7:call/cc f) (%call/cc-or f %go-to))
 (define (r7:call-with-current-continuation f) (r7:call/cc f))
 
 ;; Leave the winds of `from' that are not in `to', innermost first, then enter
 ;; those of `to' that are not in `from', outermost first. Both lists share a tail.
 (define (%rewind! from to)
+  (define (tail? l of) (or (eq? l of) (and (pair? of) (tail? l (cdr of)))))
   (define (drop l n) (if (> n 0) (drop (cdr l) (- n 1)) l))
   (define (common a b) (if (eq? a b) a (common (cdr a) (cdr b))))
-  (if (not (eq? from to))
-      (let* ((excess (- (length from) (length to)))
-             (shared (common (drop from excess) (drop to (- excess)))))
-        (let leave ((l from))
-          (when (not (eq? l shared))
-            (let ((outside (vector-ref (car l) 2))) (%clean-up outside (vector-ref (car l) 1) outside))
-            (leave (cdr l))))
-        (let enter ((l to))
-          (when (not (eq? l shared))
-            (enter (cdr l))
-            (%clean-up (vector-ref (car l) 2) (vector-ref (car l) 0) (%inside l)))))))
+  (define (leave l shared)
+    (when (not (eq? l shared))
+      (let ((outside (vector-ref (car l) 2))) (%clean-up outside (vector-ref (car l) 1) outside))
+      (leave (cdr l) shared)))
+  (define (enter l shared)
+    (when (not (eq? l shared))
+      (enter (cdr l) shared)
+      (%clean-up (vector-ref (car l) 2) (vector-ref (car l) 0) (%inside l))))
+  (cond ((tail? to from) (leave from to))        ; the usual case: only out, or not at all
+        (else
+         (let* ((excess (- (length from) (length to)))
+                (shared (common (drop from excess) (drop to (- excess)))))
+           (leave from shared)
+           (enter to shared)))))
 
 ;;; ---------------------------------------------------------------- Exceptions
 
@@ -91,19 +95,18 @@
 ;; (guard (e clause ...) body ...) is (%guard (lambda () body ...)
 ;; (lambda (e reraise) (cond clause ... (else (reraise))))). The clauses run in the
 ;; dynamic state of the guard; to raise again, we go back to that of the raise.
-(define (%guard body handle) ((call/cc (lambda (k) (%guarded k body handle)))))
+(define (%guard body handle) ((r7:call/cc (lambda (k) (%guarded k body handle)))))
 ;; `%guard' becomes a part of each procedure that has a guard, as the optimizer sees that it calls a lambda it is given.
 ;; So all that need not be there is here, or each guard would have 4 KB of C more, for 12 instructions less.
 (define (%guarded k body handle)
-  (let* ((leave (%rewinding k (%dynamic)))    ; always from the state of the handler, so without r7:call/cc
-         (result
-          (with-handler
-           (lambda (x)
-             ((r7:call/cc
-               (lambda (return)
-                 (leave (lambda ()
-                          (handle x (lambda () (return (lambda () (raise x)))))))))))
-           body)))
+  (let ((result
+         (with-handler
+          (lambda (x)
+            ((r7:call/cc
+              (lambda (return)
+                (k (lambda ()
+                     (handle x (lambda () (return (lambda () (raise x)))))))))))
+          body)))
     (lambda () result)))
 
 (define %hidden-prefixes '("main:" "r7:" "exact:")) ; for the names of variables: see src/r7rs-compile.scm
@@ -129,6 +132,7 @@
 
 (define (r7:make-parameter value . converter) (apply make-parameter value converter))
 
+(define (%parameterize-one parameter value thunk) (%with-binding parameter (parameter %convert value) thunk))
 ;; bindings: ((parameter . value) ...)
 (define (%parameterize bindings thunk)
   (let ((saved (%dynamic))
