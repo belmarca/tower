@@ -92,6 +92,8 @@ its errors are those of `(- x)`.
 
     %car %cdr %set-car! %set-cdr!
     %fx+ %fx- %fx* %fxnegate      (overflow)
+    %fx-sum-fits? %fx-difference-fits? %fx-product-fits?      test: does the result fit?
+    %fxquotient %fxremainder      (the divisor is known to be greater than 0)
     %fx= %fx< %fx> %fx<= %fx>=    test
     %fxand %fxor %fxxor %wrap+ %wrap- %wrap*
     %shift-left %shift-right      (the count is a constant from 0 to 60)
@@ -99,6 +101,7 @@ its errors are those of `(- x)`.
     %fl= %fl< %fl> %fl<= %fl>=    test
     %vector-ref %vector-set!      (vector and fixnum known; bounds)
     %byte-ref %byte-set!          (string and fixnum index known; bounds, and byte must be a fixnum 0..255)
+    %element %set-element! %byte  the same, and the index is known to be good: no test
     %vector-length %string-length
 
 **Large integers** (NUMBERS.md; unchecked):

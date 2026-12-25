@@ -313,6 +313,7 @@
   (set! found-names (make-table))
   (let* ((items (optimize library program (cons '%trap exported) (optional-in program)))
          (exported (append exported (table-keys found-names)))
+         (_ (set! executable? #t))
          (procs (map improve (lower-program items))))
     (cons 'program
           (cons (if (null? exported)
@@ -327,10 +328,13 @@
 ;; modules, described by the items in `library' too. These procedures can still be
 ;; inlined in ours; after that they are global variables like any other.
 (define (compile-module library program)
-  (lower-module library (optimize-module library program (optional-in program))))
+  (let ((items (optimize-module library program (optional-in program))))
+    (set! executable? for-executable?)   ; the main program of one
+    (lower-module library items)))
 
 (define (optimize-module library program optional)
   (reset-globals! library)
+  (set! executable? #f)
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))
   (cdr (optimize-parts (linkable library) program '() optional)))

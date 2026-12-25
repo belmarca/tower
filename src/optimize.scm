@@ -11,6 +11,7 @@
   value       ; core expression, simplified once state is done
   defs sets   ; how many (define g ...) and (set! g ...) in the program
   early?      ; may be read before its definition has run
+  certain?    ; no: nothing before its definition mentions it, or finds variables by name
   state       ; new, busy, done
   used        ; reached from the main program
   open?       ; a procedure that may be replaced while the program runs: see open-calls?
@@ -19,7 +20,7 @@
 (define globals (make-table))
 (define (global-info name)
   (or (table-ref globals name #f)
-      (let ((g (make-global name #f 0 0 #f 'new #f #f #f)))
+      (let ((g (make-global name #f 0 0 #f #f 'new #f #f #f)))
         (table-set! globals name g)
         g)))
 
@@ -601,11 +602,14 @@
 ;; that code running earlier mentions, or a procedure it mentions, and so on. Such
 ;; a read is an error, so it has to stay, with its test; this is rare, and nothing
 ;; is lost for the other globals. (We trust the library.)
+;; Code that gets the name of a variable when it runs, as `eval' does, may read any. It is not known to
+;; do so, therefore those that are defined later are not `early?', but not `certain?' either.
 (define (find-early-reads! program)
-  (let ((ours (make-table)) (defined (make-table)) (visited (make-table)))
+  (let ((ours (make-table)) (defined (make-table)) (visited (make-table)) (by-name? #f))
     (define (visit x)
       (if (pair? x)
           (begin
+            (if (and (eq? (car x) 'prim) (eq? (cadr x) 'symbol-value) (not (constant? (caddr x)))) (set! by-name? #t))
             (if (eq? (car x) 'global)
                 (let ((name (cadr x)))
                   (if (and (table-ref ours name #f) (not (table-ref defined name #f)))
@@ -618,8 +622,13 @@
     (for-each (lambda (i)
                 (cond ((not (eq? (car i) 'define)) (visit i))
                       (else (if (not (lambda-form? (caddr i))) (visit (caddr i)))
-                            (table-set! defined (cadr i) #t))))
+                            (table-set! defined (cadr i) #t)
+                            (set-global-certain?! (global-info (cadr i)) (not by-name?)))))
               program)))
+;; In an executable, reading such a variable needs no test. (If a definition fails, the program ends. In the REPL and
+;; in the debugger it does not, and one can go on without that variable.)
+(define executable? #f)                  ; are we compiling one?
+(define (always-bound? g) (and executable? (global-certain? g) (not (global-early? g))))
 
 (define (count-assignments! x)
   (if (pair? x)

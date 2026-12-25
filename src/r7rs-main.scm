@@ -20,6 +20,7 @@
 (include "host.scm")
 (include "optimize.scm")
 (include "lower.scm")
+(include "facts.scm")
 (include "improve.scm")
 (include "low.scm")
 (include "live.scm")
