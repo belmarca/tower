@@ -1,4 +1,8 @@
 ;; What expansions mention, defined by the program before or after them.
+(define-macro (both x) `(vector (,(own-name and) ,x) (and ,x) ',(own-name and)))
+(define (before-and) (both 1))
+(define (and x) (vector 'main-and x))
+(print (before-and) (both 2))
 (use "before.scm")
 (use "after.scm")
 (use "keywords.scm")

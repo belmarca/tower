@@ -42,10 +42,19 @@ the user defines, before or after:
 
 The compiler looks for these names in the quoted parts of the macro, and of the procedures that it calls. For a name that the macro
 makes there is `own-name`: `(own-name side)` is the full name, `shapes#side`, whatever the module is called.
-A macro may also look for an exported name in its operands, as a keyword, with `eq?`, `case`, `match`, `memq`...; such a
-name is left alone. One limit: if the same macro also puts it into its expansion, then it does not find the keyword once
-the user has defined that name, and a definition that follows the use counts. While it runs, a macro can call the procedures of
-its own module and of the library, but not those of other modules, which are not there yet; `include` those.
+
+Only what looks like a **keyword** is left alone: a name that the macro compares with something, with `eq?`, `case`, `match`, `memq`,
+`assq`..., or has in a variable. This macro may use the module's `circle`, and still finds the word in its operands:
+
+    (define-macro (draw what . l) (case what ((circle) `(circle ,@l)) (else `(polygon ,what ,@l))))
+    (draw circle 5)                                                     ; (shapes#circle 5)
+
+This is a guess, and there is a way out if it is wrong. If a macro does not find its keyword, say because a procedure of
+another file compares it, then compare it in the macro: `(if (eq? what 'circle) ...)`. If a user passes a variable `circle`
+of their own to `draw`, and just its name, it is taken for the module's; with `(,(own-name circle) ,@l)` in the macro, the word `circle` is only a keyword, and else what the user wrote.
+
+While it runs, a macro can call the procedures of its own module and of the library, but not those of other modules, which are not there
+yet; `include` those.
 
 A definition of the user wins over an imported macro of that name, from there on (see [LANGUAGE.md](LANGUAGE.md)).
 

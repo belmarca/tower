@@ -210,7 +210,7 @@
                                      (if (string? before) (string-append ", before at " before) "") "\n") stderr))
       (table-set! values (cadr i) (or where #t))))
   (define (check use)
-    (let* ((written (vector-ref use 0)) (nargs (vector-ref use 1)) (name (resolve written)) (text (symbol->string written)))
+    (let* ((written (table-ref own-variables (vector-ref use 0) (vector-ref use 0))) (nargs (vector-ref use 1)) (name (resolve written)) (text (symbol->string written)))
       (define (wrong! . l)
         (set! warned (cons (if (table-has? own written) (full-name name) name) warned))
         (apply warn-at use l))

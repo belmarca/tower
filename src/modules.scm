@@ -10,6 +10,7 @@
   path
   exports       ; ((name . full name) ...), of variables and macros
   macros        ; ((full name core form . names) ...). name: of the module, in its expansions; (name): a keyword
+                ; that it looks for in its operands; (name #t): both
   helpers       ; ((full name . core form) ...), what macros call when they run
   primitives    ; low-level procedures: see make-primitives-known!
   items         ; its definitions; from an interface, only what others need to know
@@ -53,7 +54,7 @@
   (lambda (thunk)
     (let ((saved (this-state)) (names (or library-names (cons macro-table user-globals))))
       (set-state! (new-state "" (car names) (cdr names)))
-      (let ((result (thunk)))
+      (let ((result (try thunk (lambda (c) (set-state! saved) (raise c)))))
         (set-state! saved)
         result))))
 
@@ -71,18 +72,28 @@
 
 (define (full-name name) (if this-unit (symbol-append this-unit "#" name) name))
 
+;; For names in expansions: ,(own-name x) is x of the file that this is written in. In the main program, too,
+;; x could be a macro of the library until the program defines it: there it is a symbol for own:x.
+(define own-variables (make-table))      ; own:x -> x
+(define (own-full-name name) (if this-unit (full-name name) (symbol-append 'own: name)))
+(register-macro! 'own-name (lambda (name) (if this-unit (list 'quote (full-name name)) (list '%own-name name))))
+(define-core-form '%own-name             ; not (quote symbol), which would become x again
+  (lambda (x env)
+    (let* ((name (cadr x)) (full (own-full-name name)))
+      (table-set! own-variables full name)
+      (if (not (table-ref imports full #f)) (table-set! imports full (global-of-own name)))
+      (list 'quote (stand-in full name)))))
+(define (global-of-own name) (if (own? name) (global-of name) name))
+
 ;; Macros can be called by their full names, too.
 (set! note-macro!
   (lambda (name source)
     (set! program-macros (cons (cons name source) program-macros))
-    (if this-unit (table-set! macro-table (full-name name) source))))
+    (table-set! macro-table (own-full-name name) source)))
 (set! forget-macro!
   (lambda (name)
     (set! program-macros (filter (lambda (m) (not (eq? (car m) name))) program-macros))
-    (if this-unit (table-delete! macro-table (full-name name)))))
-
-;; For names in expansions: ,(own-name x) is x of the module this is written in.
-(register-macro! 'own-name (lambda (name) (list 'quote (full-name name))))
+    (table-delete! macro-table (own-full-name name))))
 
 ;; Positions in a module do not depend on where the module is.
 (define (path-in-module path)
@@ -179,8 +190,9 @@
 (define (names-in-expansions unit macro)
   (define (full name) (cond ((assq name (unit-exports unit)) => cdr) (else (symbol-append (unit-name unit) "#" name))))
   (define (entry name) (cons name (stand-in (full name) name)))
-  (define always (map entry (filter symbol? (cddr macro))))
-  (define others (filter (lambda (e) (not (or (assq (car e) always) (assq (car e) (filter pair? (cddr macro)))))) (unit-exports unit)))
+  (define keywords (map car (filter pair? (cddr macro))))
+  (define always (map entry (append (filter symbol? (cddr macro)) (keywords-too macro))))
+  (define others (filter (lambda (e) (not (or (assq (car e) always) (memq (car e) keywords)))) (unit-exports unit)))
   (define (another? e) (or (defined-here? (car e)) (of-library? (car e)) (not (eq? (meaning (car e)) (cdr e)))))
   (define (add-passed x names)           ; those of another expansion, in the operands
     (cond ((pair? x) (add-passed (car x) (add-passed (cdr x) names)))
@@ -189,6 +201,8 @@
           (else names)))
   (lambda (operands)
     (add-passed operands (append always (map entry (map car (filter another? others))) taken))))
+
+(define (keywords-too macro) (map car (filter (lambda (n) (and (pair? n) (pair? (cdr n)))) (cddr macro))))
 
 ;; Under their full names, as expansions can mention those.
 (define (make-macros-known! unit)
@@ -200,7 +214,7 @@
                       (set! names-in (names-in-expansions unit m))
                       (set! procedure (eval-core (link-helpers (cadr m)))))
                     (let ((names (names-in form)))
-                      (if (null? names) (apply procedure form) (expand-with names procedure form)))))))
+                      (if (null? names) (apply procedure form) (expand-with names (keywords-too m) procedure form)))))))
             (unit-macros unit))
   (for-each (lambda (h) (table-set! macro-helpers (car h) (lambda () (cdr h)))) (unit-helpers unit)))
 
@@ -211,8 +225,8 @@
       (let ((same (find (lambda (f) (eq? (unit-name f) (unit-name u))) found)))
         (cond ((not same) (for-each visit (unit-uses u)) (set! found (cons u found)))
               ((not (string=? (unit-path same) (unit-path u)))
-               (error (string-append "two modules have the name " (symbol->string (unit-name u)) ": " (unit-path same) " and "
-                                     (unit-path u) "; give one of them another, with (module-name name) at its start"))))))
+               (mistake (string-append "two modules have the name " (symbol->string (unit-name u)) ": " (unit-path same) " and "
+                                       (unit-path u) "; give one of them another, with (module-name name) at its start"))))))
     (for-each visit units)
     (reverse found)))
 (define (used-units) (all-units (map cdr (reverse units-used))))
@@ -281,6 +295,7 @@
       (for-each (lambda (n) (if (and (symbol-bound? n) (not (own? n)) (eq? (global-of n) n)) (library-variable n))) names))
   (if (not this-unit) (for-each (lambda (n) (table-set! own-globals n #t)) names))
   (for-each (lambda (n) (if (eq? (global-of n) n) (table-delete! imports n) (table-set! imports n (global-of n)))) names)
+  (if (not this-unit) (table-for-each (lambda (full name) (if (memq name names) (table-set! imports full (global-of name)))) own-variables))
   ;; The library's will be lib:error, see compile-file.
   (if (not (or this-unit interactive? (pair? names-taken)))
       (table-for-each (lambda (full name) (if (and (memq name names) (not (string-prefix? "%" (symbol->string name)))) (table-set! imports full full)))
@@ -311,9 +326,9 @@
 
 (define (finish-unit path items)
   (if (not (equal? (read-from-string (symbol->string this-unit)) (list this-unit)))
-      (error (string-append path ": the name of this file is not a symbol; choose one with (module-name name) at the start")))
+      (mistake (string-append path ": the name of this file is not a symbol; choose one with (module-name name) at the start")))
   (if (not exported-names)
-      (error (string-append path " is not a module, as it has no (export name ...): include it instead")))
+      (mistake (string-append path " is not a module, as it has no (export name ...): include it instead")))
   (let* ((defined (defined-names items)) (names (begin (define-here! defined) imports))
          (macros (map (lambda (m) (cons (car m) (expand (cons 'lambda (cdr m)) '()))) (unique-names program-macros)))
          (helpers (helpers-of (map cdr macros) path))
@@ -322,12 +337,12 @@
          (exports (map (lambda (n)
                          (cons n (cond ((memq n ours) (full-name n))
                                        ((or (table-ref imported-macros n #f) (table-ref imports n #f)))
-                                       (else (error (string-append path ": exports a name that it does not define:") n)))))
+                                       (else (mistake (string-append path ": exports a name that it does not define:") n)))))
                        (delete-duplicates exported-names))))
     (define (full entries)
       (map (lambda (e) (cons (full-name (car e)) (car (replace-globals (list (cdr e)) names)))) entries))
-    ;; Names of ours in its templates. If it compares an exported one with something, it probably looks for
-    ;; that name in its operands: then it is (name), or left out if it is in a template as well.
+    ;; Names of ours in its templates, which are all that it quotes. But what it compares with something, or
+    ;; has in the value of a variable, it probably looks for in its operands: these are the keywords.
     (define (mentioned macro)
       (let ((names (append ours (map car exports))) (found '()) (compared '()))
         (define (in-datum x)
@@ -339,10 +354,10 @@
                       (member (cadr x) '(eq? (global eqv?) (global equal?) (global library:equal?) (global memq) (global member) (global assq) (global assoc))))
                  (for-each (lambda (o) (if (constant? o) (set! compared (append (in-datum (cadr o)) compared)) (walk o))) (cddr x)))
                 (else (for-each-core walk x))))
-        (define (keyword? n) (and (memq n compared) (memq n exported-names)))
-        (for-each walk (cons (cdr macro) (map cdr (helpers-of (list (cdr macro)) path))))
-        (append (filter (lambda (n) (not (keyword? n))) (delete-duplicates found))
-                (map list (filter (lambda (n) (and (keyword? n) (not (memq n found)))) (delete-duplicates compared))))))
+        (for-each (lambda (x) (if (constant? x) (set! compared (append (in-datum (cadr x)) compared)) (walk x)))
+                  (cons (cdr macro) (map cdr (helpers-of (list (cdr macro)) path))))
+        (append (filter (lambda (n) (not (memq n compared))) (delete-duplicates found))
+                (map (lambda (n) (if (memq n found) (list n #t) (list n))) (delete-duplicates compared)))))
     (make-unit this-unit path exports
                (map (lambda (full macro) (cons (car full) (cons (cdr full) (mentioned macro)))) (full macros) macros)
                (full helpers) primitives (exact-items (resolve-names items path)) (reverse host-links)

@@ -39,7 +39,9 @@
 ;; it, the first of them that has a line.
 (define enclosing '())
 
-(define (syntax-error message form) (error (string-append (place (cons form enclosing) source-file source-lines) ": " message) form))
+;; Of the kind syntax are the messages that say where, already.
+(define (mistake message . irritants) (raise (make-condition 'syntax message irritants)))
+(define (syntax-error message form) (mistake (string-append (place (cons form enclosing) source-file source-lines) ": " message) form))
 (define (place forms file lines)
   (let ((at (any (lambda (x) (assq x lines)) forms)))
     (if at (string-append file ":" (number->string (cdr at))) file)))
@@ -53,16 +55,18 @@
   (if note-uses? (set! global-uses (cons (vector name nargs enclosing source-file source-lines) global-uses))))
 
 ;; A macro of the library or a core form that gets something that no program should contain does
-;; not check that: something fails inside of it. Then say where in the program. The handler is
-;; that of a whole top-level form; the innermost form with a line is what the user wrote.
+;; not check that: something fails inside of it. Then say where in the program; and also if a
+;; macro calls `error'. The handler is that of a whole top-level form; the innermost form with a
+;; line is what the user wrote.
 (define (saying-where thunk)
   (with-handler
    (lambda (c)
-     (if (and (condition? c) (pair? enclosing) (not (memq (condition-kind c) '(error read file syntax interrupt memory deadlock))))
+     (if (and (condition? c) (pair? enclosing) (not (memq (condition-kind c) '(read file syntax interrupt memory deadlock))))
          (let ((form (or (find (lambda (x) (assq x source-lines)) enclosing) (last enclosing))))
-           (error (string-append (place (list form) source-file source-lines) ": bad "
-                                 (if (pair? form) (string-append (%brief (short-names (car form)) 30) ": ") "")
-                                 (condition->string c) " in " (%brief (short-names form) 60))))
+           (mistake (string-append (place (list form) source-file source-lines) ": "
+                                   (if (and (pair? form) (not (eq? (condition-kind c) 'error)))
+                                       (string-append "bad " (%brief (with-all-names (car form)) 30) ": ") "")
+                                   (condition->string c) " in " (%brief (with-all-names form) 60))))
          (raise c)))
    thunk))
 
@@ -136,7 +140,7 @@
         (else (cons (link-helpers (car x)) (link-helpers (cdr x))))))
 
 (define (imported-helper name where)
-  (error (string-append where ": a macro cannot use a variable of another module while it runs; include that file:") name))
+  (mistake (string-append where ": a macro cannot use a variable of another module while it runs; include that file:") name))
 
 (define (macro-helper name)
   (let ((alias (symbol-append helper-prefix name)) (helper (table-ref macro-helpers name #f)))
@@ -202,7 +206,7 @@
 (define (expand-macro macro x)
   (check-syntax (list? x) x)
   (if (and (pair? taken) (library-macro? (car x)))
-      (expand-with taken macro (cdr x))
+      (expand-with taken '() macro (cdr x))
       (apply macro (cdr x))))
 
 ;; ---- What macros expand to, and what the program defines ----------------------------------------
@@ -263,8 +267,10 @@
 ;; Apply a macro in whose expansion some names mean something else than to the program: names is ((name .
 ;; symbol to take its place) ...). In its operands, it gets others in their place, which look the same: so
 ;; those left in the expansion are its own. Those that it defines there are the program's.
+;; keywords: the names among these that the macro also looks for in its operands. They stay as they are, and
+;; those left in pairs that the macro has made are its own.
 (define hidden-names (make-table))       ; name -> symbol; always the same, as a macro may remember it
-(define (expand-with names macro operands)
+(define (expand-with names keywords macro operands)
   (define copies '())                    ; ((copy . original) ...): the original has a line
   (define ours '())                      ; ((symbol . what was there) ...)
   (define (hidden name)
@@ -278,7 +284,7 @@
            (let ((new (rebuilt x (hide (car x)) (hide (cdr x)))))
              (if (not (eq? new x)) (set! copies (cons (cons new x) copies)))
              new))
-          ((assq x names) (hidden x))
+          ((assq x names) (if (memq x keywords) x (hidden x)))
           ;; From another expansion: here, too, it is the name that this macro knows.
           ((find (lambda (n) (eq? (cdr n) x)) names) => car)
           (else x)))
@@ -287,8 +293,11 @@
     (if (pair? x)
         (let ((a (places (car x))) (d (places (cdr x)))) (if (or a d) (cons a d) #f))
         (assq x ours)))
+  (define (pairs x l) (if (pair? x) (pairs (car x) (pairs (cdr x) (cons x l))) l))
+  (define theirs (if (null? keywords) '() (pairs operands '())))
   (define (show x places quoted? names)
-    (cond ((and places (assq x copies)) => cdr)
+    (cond ((and (or places (pair? theirs)) (assq x copies)) => cdr)
+          ((and (pair? theirs) (memq x theirs)) x)
           ((pair? x)
            (let ((quoted? (or quoted? (eq? (car x) 'quote))))
              (rebuilt x (show (car x) (and places (car places)) quoted? names) (show (cdr x) (and places (cdr places)) quoted? names))))
