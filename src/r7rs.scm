@@ -38,13 +38,16 @@
 (define current-phase 0)
 
 (define (lookup id set)
+  (let ((b (binding-of id set)))
+    (cond (b (binding-meaning b))
+          ((in-set? base-scope (scopes-of id set)) (base-meaning (bare id)))
+          (else #f))))
+(define (binding-of id set)
   (let ((symbol (bare id)) (set (scopes-of id set)))
-    (let look ((phase current-phase))
-      (let ((b (find-binding symbol set phase)))
-        (cond (b (binding-meaning b))
-              ((> phase 0) (look (- phase 1)))    ; without this line, everything has to be imported for each phase
-              ((in-set? base-scope set) (base-meaning symbol))
-              (else #f))))))
+    (let look ((phase (min current-phase highest-phase)))
+      (cond ((find-binding symbol set phase))
+            ((> phase 0) (look (- phase 1)))      ; without this line, everything has to be imported for each phase
+            (else #f)))))
 
 (define (bind-identifier! id set meaning)
   (bind! (bare id) (scopes-of id set) current-phase meaning enclosing-forms))
@@ -81,11 +84,14 @@
     (let ((result (thunk)))
       (set! current-context outside)
       result)))
+(define phase-start 0)                   ; the newest scope when we got to this phase
 (define (at-phase phase thunk)
-  (let ((outside current-phase))
+  (let ((outside current-phase) (start phase-start))
     (set! current-phase phase)
+    (set! phase-start scope-count)
     (let ((result (thunk)))
       (set! current-phase outside)
+      (set! phase-start start)
       result)))
 (define (in-module module thunk)
   (let ((outside current-module))
@@ -101,11 +107,12 @@
 
 ;; Use a macro. The result has no place.
 (define (apply-macro macro x set)
-  (if (eq? (macro-context macro) current-context)
-      (begin
-        (set-context-uses?! current-context #t)
-        ((macro-transformer macro) x (add-scope (new-use-scope current-context) set)))
-      ((macro-transformer macro) x set)))
+  (define here? (eq? (macro-context macro) current-context))
+  (if here? (set-context-uses?! current-context #t))
+  (let* ((set (if here? (add-scope (new-use-scope current-context) set) set)) (new ((macro-transformer macro) x set)))
+    (note-step x set new)
+    new))
+(define (note-step x set new) (void))    ; see watch-steps in src/phases.scm
 
 ;; ---- Errors ----------------------------------------------------------------------------
 
@@ -800,7 +807,7 @@
                  (variables (cdr p)))
             (define (variable id set-id)
               (let ((v (find (lambda (v) (same-name? (car v) '() id set-id)) variables))) (if v (cdr v) #f)))
-            (vector (car p) (translate-template (cadr l) set variable ellipsis?) (length variables)))))
+            (vector (car p) (translate-template (cadr l) set variable ellipsis? (lambda (set) set)) (length variables)))))
       (check-form (and (list? literals) (every identifier? literals)) x)
       (let ((rules (map translate (cdr rest))))
         ;; An operand passes through unchanged. So only what the template inserts gets the scope of the expansion.

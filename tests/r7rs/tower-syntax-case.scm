@@ -117,4 +117,12 @@
        => '(1 2 3))
 (check (let () (define-syntax m (lambda (s) (syntax-case s () ((_ id e) #'(let ((id 1)) (let ((x 2)) (+ e id))))))) (let ((x 10)) (m y (+ x y)))) => 12)
 
+;; A name is the same in all templates of a transformer, whatever is bound around them there
+(define-syntax thrice
+  (lambda (s)
+    (define (twice l) (append l l))
+    (syntax-case s ()
+      ((_ e) (let ((l (list #'n))) (with-syntax ((rest #'n)) (let ((k 1)) #`(let ((n e)) (list n rest #,@(twice l))))))))))
+(check (thrice (+ 1 2)) => '(3 3 3 3))
+
 (finish)

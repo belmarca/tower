@@ -21,6 +21,8 @@
   ,d expression       describe the value: procedures, records, anything
   ,s name             source of a procedure
   ,m expression       expand the macro call at its head, once
+  ,expand expression  go on until there is none; in R7RS: also inside, and show where
+                      each macro is defined
   ,time expression    how long does it take?
   ,in name            go on in another language, defined with define-language;
                       ,out ends that
@@ -93,6 +95,7 @@
       ((d) (describe (value (argument))))
       ((s) (let ((x (argument))) (show-source-of x (value x))))
       ((m) (let ((x (argument))) (show-source (expanding (lambda () (expand-once x))))))
+      ((expand) (show-steps (argument)))
       ((time) (let* ((x (argument)) (start (%clock)) (v (value x)) (ns (- (%clock) start)))
                 (show v)
                 (print "(" (quotient ns 1000) " microseconds)")))
@@ -296,6 +299,9 @@
 (define (expand-once x)
   (let ((macro (and (pair? x) (symbol? (car x)) (find-macro (car x)))))
     (if macro (expand-macro macro x) x)))
+
+(define (show-steps x)
+  (let ((new (expanding (lambda () (expand-once x))))) (when (not (eq? new x)) (show-source new) (show-steps new))))
 
 ;; Read, and remember where things are, for `procedure-position'.
 (define (read-with-lines port)

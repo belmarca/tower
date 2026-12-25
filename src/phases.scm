@@ -131,7 +131,7 @@
                 (else
                  (if (not (assq meaning used)) (set! used (cons (cons meaning (length used)) used)))
                  (cons (pattern-variable-depth meaning) (cdr (assq meaning used)))))))
-      (let ((template (translate-template (cadr x) set variable (lambda (id set-id) (standard? id '... set-id)))))
+      (let ((template (translate-template (cadr x) set variable (lambda (id set-id) (standard? id '... set-id)) (lambda (set) (without-bindings set phase-start)))))
         (list 'call '(global %fill-syntax) (constant template)
               (cons 'call (cons '(global vector) (map (lambda (u) (pattern-variable-variable (car u))) (reverse used)))))))))
 (define (fill-syntax template values) (fill-template template values #f))
@@ -193,6 +193,39 @@
                 (cons 'r7:make-variable-transformer make-variable-transformer)
                 (cons 'r7:syntax-local-value syntax-local-value) (cons 'r7:syntax-violation syntax-violation)
                 (cons 'r7:syntax-source (lambda (x) (place-among (list x))))))
+
+;; ---- What the expander does, step by step ----------------------------------------------------------------------------
+
+;; Run thunk, and call (show name place before after) for each use of a macro; place: where it was defined, or #f. A name that a
+;; macro has inserted, and that is not known to mean anything, is shown with the number of that step: tmp.1
+(define (watch-steps show thunk)
+  (define step 0)
+  (define steps '())                     ; ((scope of an expansion . its step) ...)
+  (define (step-of set)                  ; the last one that marked this name, or #f
+    (cond ((null? set) #f)
+          ((not (scope-expansion? (scopes-newest set))) (step-of (scopes-others set)))
+          ((assq (scopes-newest set) steps) => cdr)
+          (else (set! steps (cons (cons (scopes-newest set) step) steps)) step)))
+  (define (known? symbol meaning)
+    (or (special? meaning) (macro? meaning) (memq symbol r7rs-core-names) (string-prefix? "%" (symbol-name symbol))
+        (and (pair? meaning) (not (eq? (cdr meaning) symbol)))))
+  (define (shown x set)
+    (cond ((stx? x) (shown (stx-datum x) (join set (stx-scopes x))))
+          ((symbol? x)
+           (let ((n (step-of set))) (if (or (not n) (known? x (lookup x set))) x (symbol-append x "." (number->string n)))))
+          ((pair? x) (if (standard? (car x) 'quote set) (strip x) (cons (shown (car x) set) (shown (cdr x) set))))
+          ((vector? x) (vector-map (lambda (e) (shown e set)) x))
+          (else x)))
+  (define outside note-step)
+  (define (leave!) (set! note-step outside))
+  (set! note-step
+    (lambda (x set new)
+      (let* ((name (if (pair? x) (car x) x)) (b (binding-of name set)))
+        (set! step (+ step 1))
+        (show (bare name) (if b (position-of-forms (binding-where b)) #f) (shown x set) (shown new '())))))
+  (let ((result (try thunk (lambda (c) (leave!) (r7:raise c)))))
+    (leave!)
+    result))
 
 ;; ---- The start -------------------------------------------------------------------------------------------------------
 

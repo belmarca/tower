@@ -59,6 +59,23 @@
     (let* ((set (module-scopes (cdr our-world))) (meaning (and (pair? x) (identifier? (car x)) (lookup (car x) set))))
       (if (macro? meaning) (strip (in-our-world (lambda () (apply-macro meaning x set)))) x))))
 
+(set! show-steps
+  (lambda (x)
+    (define module (cdr our-world))
+    (define n 0)
+    (define (show name place before after)
+      (set! n (+ n 1))
+      (print n ". " name (if place (string-append ", defined at " place) ""))
+      (show-source before) (write-string "=>\n") (show-source after))
+    (expanding
+      (lambda ()
+        (in-our-world
+          (lambda ()
+            (watch-steps show
+              (lambda ()
+                (if (top-level-form? x) (expand-program (list x) module)
+                    (in-module module (lambda () (expand-r7rs x (module-scopes module)))))))))))))
+
 (set! show-source (lambda (x) (pretty-print (core-source x) stdout)))
 
 ;; Typed as f, it is main:f in the core, or something imported.
