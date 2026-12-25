@@ -205,10 +205,11 @@ typedef CONVENTION word (*segment)(REGISTERS);
 ** to collect garbage. In the last two cases, someone has set vm.reserve to a
 ** huge value.
 **
-** The rule: a segment tests on entry if it allocates or pushes a frame; so does
-** a procedure that makes a tail call or has a rest parameter; a loop tests each
+** The rule: a segment tests before it allocates or pushes a frame; so does
+** a procedure before a tail call, or at once if it has a rest parameter; a loop tests each
 ** time around. In this way only a bounded amount of work and space lies between
-** two tests. A segment that is returned to needs none if it takes no more than
+** two tests. A procedure does it only on the ways that need it, and not when it
+** just returns: `place-tests` in src/backend-c.scm. A segment that is returned to needs none if it takes no more than
 ** the frame it pops: the space does not shrink. Nor does a frame for a call of
 ** slow arithmetic need one, up to 240 words: it is rare, and that procedure
 ** always tests (RARE_FRAME). What fits in the reserve: 240 words for the segment
@@ -266,8 +267,9 @@ _Noreturn void space_error(const char *segment);
 DECLARE(rt_retry);              /* in control.c: do what is needed, then start `segment` again... */
 DECLARE(rt_retry_return);       /* ... or return a1 again */
 
-/* The test on entry to segment `name`, which has n arguments, or n | WITH_SELF if it reads `self` as well. (If it does
-** not, there may be anything in that register.) `words` is what it needs beyond the reserve: usually 0. */
+/* The test of segment `name`, on entry or later, but before anything has happened: if it fails, the segment starts
+** again. It has n arguments, or n | WITH_SELF if it reads `self` as well. (If it does not, there may be anything in
+** that register.) `words` is what it needs beyond the reserve: usually 0. */
 #define WITH_SELF  (1 << 15)                                /* more than MAX_PASSED */
 #define POLL_MORE(name, n, words)  POLL_IF(!SPACE_FOR(words), name, n, words)
 #define POLL_IF(failed, name, n, words)                                   \

@@ -1,0 +1,38 @@
+;; Tests for space and interrupts that are made only on the ways that need them (place-tests in src/backend-c.scm):
+;; does whatever runs forever still make some, and does a procedure start again as if nothing had happened?
+(define (check what x expected)
+  (if (not (equal? x expected)) (begin (print "WRONG: " what ": " x " instead of " expected "\n") (exit 1))))
+
+;; A way that just returns; the other one pushes a frame.
+(define (last-one l) (if (pair? (cdr l)) (let ((r (last-one (cdr l)))) (car (cons r l))) (car l)))
+;; Deep: the stack ends often, each time behind the first branch.
+(define (count-down n) (if (= n 0) 0 (+ 1 (count-down (- n 1)))))
+(check "deep recursion" (count-down 1000000) 1000000)
+(check "last" (last-one (iota 100000)) 99999)
+
+;; Arguments beyond the registers must be there still when it starts again.
+(define (many a b c d e f g) (if (= a 0) (list a b c d e f g) (let ((r (many (- a 1) b c d e f (+ g 1)))) (if (null? r) '() r))))
+(check "many arguments" (many 300000 1 2 3 4 5 6) '(0 1 2 3 4 5 300006))
+
+;; Something has changed before space is needed: the test must come before that, or it would be done twice.
+(define done 0)
+(define (once! n) (set! done (+ done 1)) (if (= n 0) '() (cons n n)))
+(define (all n) (if (= n 0) 'ok (begin (once! n) (all (- n 1)))))
+(check "all" (all 1000000) 'ok)
+(check "each effect once" done 1000000)
+
+;; Both must be interrupted from outside, though they take no space, or take only frames and never end.
+(define (ends-when-interrupted what thunk)
+  (let ((t (spawn (lambda () (try thunk (lambda (e) (list 'stopped e)))))) (started #f))
+    (thread-join (spawn (lambda () (set! started #t))))        ; others get their turn
+    (check (string-append what ": another thread") started #t)
+    (thread-interrupt! t (lambda () (raise 'enough)))
+    (check what (thread-join t) '(stopped enough))))
+;; tail calls between procedures
+(define (ping n) (if (= n -1) 'never (pong n)))
+(define (pong n) (if (= n -2) 'never (ping n)))
+(ends-when-interrupted "tail calls" (lambda () (ping 0)))
+;; recursion that allocates nothing; half of the calls just return, without a test
+(define (both n) (if (= n 0) 0 (+ (both (- n 1)) (both (- n 1)))))
+(ends-when-interrupted "recursion" (lambda () (both 1000)))
+(print "lazy tests: ok\n")
