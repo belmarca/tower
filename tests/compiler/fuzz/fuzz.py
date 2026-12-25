@@ -2,13 +2,14 @@
 """Differential fuzzer for the compiler: random programs, compiled and run by the seed.
 
     fuzz.py [--first N] [--count N] [--batch N] [--jobs N] [--modes plain,gc,asan]
-            [--build DIR] [--no-reduce] [--direct]
+            [--build DIR] [--no-reduce] [--direct] [--arithmetic]
     fuzz.py --show N            print case N as a program
     fuzz.py --specialized ...   the same with the body of the test inside of (specialized ...);
                                 --no-callcc: leave out programs that use call/cc, for then
                                 the partial evaluator dares more
 
 --direct: other programs, for direct functions, see direct.py.
+--arithmetic: others for the modes of R7RS and of exact numbers, see arithmetic.py.
 R7RS programs, see r7rs.py, are compared with Gambit (or if there is no gsi, with the
 evaluator, or for r7rs-eval with tower run): r7rs compiles them with the options of gc, r7rs-plain with -O1, r7rs-run
 uses tower run, and r7rs-eval the evaluator, through the REPL: no C compiler here either.
@@ -31,6 +32,7 @@ with tower -s and the options of gc, run with tower run.
 import argparse, os, re, shutil, sys, threading
 from concurrent.futures import ThreadPoolExecutor
 
+from arithmetic import ArithmeticGenerator, as_ours
 from direct import DirectGenerator
 from generate import Generator, size, text
 from limited import run, stop_all_on_signals
@@ -75,7 +77,7 @@ def program(cases, run=True, mode=''):
 def case(number, mode, options):
     """The program with this number; None if it is not wanted."""
     generator = R7RSGenerator if mode in R7RS_MODES else ExactGenerator if mode in EXACT_MODES else DirectGenerator if options.direct else Generator
-    forms = generator(number).case()
+    forms = (ArithmeticGenerator(number, mode in EXACT_MODES) if options.arithmetic else generator(number)).case()
     if options.no_callcc and re.search(r'call/cc|\(generator ', ' '.join(text(f, number) for f in forms)):
         return None
     if options.specialized and mode not in R7RS_MODES:
@@ -189,13 +191,13 @@ class Fuzzer:
                 raise Broken(problem)
         timeout = timeout or self.options.timeout
         numbered = mode in R7RS_MODES + EXACT_MODES
-        if mode in EXACT_MODES:
+        if mode in EXACT_MODES or self.options.arithmetic and GAMBIT:
             with open(path + '-r7rs.scm', 'w') as f:
-                f.write(program(cases, mode='r7rs'))
+                f.write(as_ours(program(cases, mode='r7rs')) if self.options.arithmetic and GAMBIT else program(cases, mode='r7rs'))
             expected = outcomes([GAMBIT, '-:r7rs', path + '-r7rs.scm'], timeout, r7rs=True) if GAMBIT else self.r7rs_eval(path + '-r7rs', timeout)
         elif mode in R7RS_MODES:
             if GAMBIT:
-                expected = outcomes([GAMBIT, '-:r7rs', path + '.scm'], timeout, r7rs=True)
+                expected = outcomes([GAMBIT, '-:r7rs', path + ('-r7rs.scm' if self.options.arithmetic else '.scm')], timeout, r7rs=True)
             elif mode != 'r7rs-eval':
                 expected = self.r7rs_eval(path, timeout)
             else:
@@ -416,6 +418,7 @@ def main():
     p.add_argument('--specialized', action='store_true')
     p.add_argument('--no-callcc', action='store_true')
     p.add_argument('--direct', action='store_true')
+    p.add_argument('--arithmetic', action='store_true')
     options = p.parse_args()
     if options.show is not None:
         mode = options.modes.split(',')[0]
