@@ -95,7 +95,7 @@
 ;; with-eval?: a program that uses `eval' contains lib/r7rs/eval.scm.
 (define (expand-r7rs-file path with-eval? f)
   (let* ((library (r7rs-library (expand-library #t)))
-         (main (new-module "main:" #f)))
+         (main (new-module "main:")))
     (set! library-root (directory-of path))
     (set! source-file path)
     (let ((forms (read-source-file path #f)))

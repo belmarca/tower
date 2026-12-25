@@ -9,6 +9,7 @@ count=600 rounds=1 largest=701
 [ "$1" = -f ] && count=5000 rounds=5 largest=5000
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 failed=0
 fail() { failed=1; echo "FAILED: $1${2:+, status $2}"; }     # status 124: the time limit
 

@@ -5,6 +5,7 @@
 #     run.sh --accept   the current output becomes the expected one
 cd "$(dirname "$0")/../.." || exit 1
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 failures=0
 
 check() {   # name; compares $tmp/name with the expected output, without line numbers of the library

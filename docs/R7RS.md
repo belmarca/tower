@@ -13,7 +13,9 @@ built on the core. The core knows nothing of it and pays nothing for it.
 
 ## How it works
 
-    src/r7rs.scm            the front end: libraries, syntax-rules, forms -> core language
+    src/scopes.scm          identifiers, scopes, bindings
+    src/patterns.scm        patterns and templates of macros
+    src/r7rs.scm            the front end: libraries, forms -> core language
     src/r7rs-syntax.scm     derived forms that are syntax-rules macros, mostly as in the report
     src/r7rs-names.scm      what each standard library exports
     src/r7rs-compile.scm    puts the front end before the passes of src/compile.scm
@@ -34,12 +36,9 @@ cost nothing at run time: imports only exist in the compiler. What a program doe
 use of its libraries is not compiled into it, whether they are ours or its own; what the body of a library
 does stays, with all it uses. (In the debugger and the REPL everything stays.)
 
-**Hygiene** is by renaming with compile-time environments (Clinger and Rees, *Macros
-That Work*). Expanding a macro replaces each name it inserts by an *alias*: a new
-identifier that remembers the name and the environment of the macro's definition.
-Binding forms bind aliases like other identifiers, so nothing is captured by accident.
-An alias that is not bound where it is used means what its name meant at the
-definition. Literals such as `else` are recognized by meaning, not by spelling.
+**Hygiene** is by sets of scopes (Flatt, *Binding as Sets of Scopes*; [EXPANDER](EXPANDER.md)). Each binding form makes a scope for what it
+encloses, each expansion of a macro one for the names that it inserts. A name means the binding whose scopes are the largest subset
+of its own. So nothing is captured by accident, and literals such as `else` are recognized by meaning, not by spelling.
 
 **Numbers.** Integers of any size, ratios and flonums are those of `lib/exact.scm` ([NUMBERS](NUMBERS.md)), and arithmetic is
 compiled as in files with `(exact-numbers)`, by the same code (`src/arithmetic.scm`): `+ - * / = < > <= >= quotient remainder`
@@ -98,6 +97,8 @@ core's strings.
 `dynamic-wind`s, part of the dynamic state with handlers and parameters. Escaping
 runs the thunks between the two states, each in the dynamic state of its own
 `dynamic-wind`. Multiple values are a record, except for exactly one.
+Mostly a continuation gets one value, in the dynamic state in which it was made: then the
+runtime goes there without our help (`%with-continuation`).
 
 **Circular data.** `equal?`, `write` and `display` first count the steps that a simple
 traversal takes. If there are too many, they start again with a table of the objects
@@ -259,9 +260,6 @@ Allowed by the report, but maybe surprising:
   definitions. Libraries that `environment` loads from files are separate instances of
   those compiled into the program; a library defined in the program itself is unknown
   there. Pass procedures as arguments to evaluated ones instead.
-- **At most 255 arguments** written out in one call; more are an error of the compiler. The report names no number. It allows
-  restrictions of an implementation, but calls them "discouraged" (1.3.2). `apply` takes lists of any length for procedures with a
-  rest parameter.
 - `write` puts bars around symbols with characters beyond ASCII, as in `|λ|`: 6.13.3 requires it.
 - A name that a macro inserts in a top-level definition is renamed there too: the
   definition is only visible to code from the same expansion. Many implementations are

@@ -38,8 +38,11 @@ stack, where it is*, and go on below that:
                        sp          high
 
 Nothing is copied. The *underflow frame* contains a pointer to the continuation;
-returning into it copies a few frames back, and leaves another underflow frame for
-the rest. This one mechanism gives us:
+returning into it copies a frame back, and leaves another underflow frame for the rest.
+The next time it copies as much again as so far, up to 32 words at once: so a deep stack takes
+few steps, and two stacks that take turns, as generators do, copy only what they use. If only
+an underflow frame is left in the continuation, it comes along; otherwise a loop that captures
+its stack each time would make a chain of continuations. This one mechanism gives us:
 
 - `call/cc` in constant time, whatever the depth;
 - **deep recursion**: when stack and heap meet, capture the stack, continue in a
