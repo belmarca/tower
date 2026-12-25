@@ -605,8 +605,7 @@
   (case (car t)
     ((let) (+ (operation-cost (cadr t) (caddr t)) (segment-cost (cadddr t))))
     ((do) (+ (operation-cost #f (cadr t)) (segment-cost (caddr t))))
-    ((call) (let ((cost (+ 1 (length (list-ref t 5)) (passing (length (cadddr t))) (boxes (cadddr t)) (boxes (list-ref t 5)))))
-              (if (and (rarely-called? (caddr t)) (<= cost free-space)) 0 cost)))
+    ((call) (if (untested-call? t) 0 (call-cost t)))
     ((tail) (+ (passing (length (caddr t))) (boxes (caddr t))))
     ((return) (boxes (cdr t)))
     ((goto) (+ (passing (+ (length (cddr t)) (length (label-info (cadr t))))) (boxes (cddr t)) (boxes (label-info (cadr t)))))
@@ -615,6 +614,8 @@
     ((loop) (+ (passing (+ (length (cadddr t)) (length (label-info (cadr t)))))
                (boxes (cadddr t)) (boxes (caddr t)) (boxes (label-info (cadr t))) (segment-cost (list-ref t 4))))
     (else 0)))
+(define (call-cost t) (+ 1 (length (list-ref t 5)) (passing (length (cadddr t))) (boxes (cadddr t)) (boxes (list-ref t 5))))
+(define (untested-call? t) (and (rarely-called? (caddr t)) (<= (call-cost t) free-space)))
 (define join-costs (make-table))         ; id of a label -> cost, which we need for each segment before it
 (define (cost-after j code)
   (or (table-ref join-costs (label-id j) #f)
@@ -964,7 +965,7 @@
   (let ((live (list-ref t 5)) (back (return-segment t)))
     (set! next-call-line #f)
     (let ((values (map atom-c live)))    ; flonums may be boxed: before moving sp
-      (emit "    FRAME(" (length live) ", " back ");")
+      (emit (if (untested-call? t) "    RARE_FRAME(" "    FRAME(") (length live) ", " back ");")
       (emit-saved values)
       (emit "\n"))))
 (define (emit-saved values)
