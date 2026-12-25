@@ -95,13 +95,12 @@
 (define (find-macro name)
   (let ((m (table-ref macro-table name #f)))
     (if (pair? m)
-        (let* ((library? (and library-names (eq? m (table-ref (car library-names) name #f))))
-               (make (lambda () (in-its-file name (lambda () (eval-at-compile-time (cons 'lambda m) name)))))
-               (p (if library? (as-library make) (make))))      ; whatever the program has defined
-          (if library? (table-set! (car library-names) name p))
+        (let ((p (if (and (of-library? name) (not (assq name taken)) (not (eq? macro-table (car library-names))))
+                     (as-library (lambda () (find-macro name)))       ; whatever the program has defined
+                     (in-its-file name (lambda () (eval-at-compile-time (cons 'lambda m) name))))))
           (table-set! macro-table name p)
           p)
-        (or m (let ((full (table-ref stand-ins name #f))) (if full (find-macro full) #f))))))
+        (or m (let ((full (stands-for name))) (if full (find-macro full) #f))))))
 
 ;; Macros are expanded when they are first used. Their frames in the REPL should show where they are from.
 (define macro-places (make-table))       ; name -> (source-file . source-lines)
@@ -222,7 +221,6 @@
 ;; What a macro or a primitive is depends on what stands before. After a program has defined `when' or
 ;; `car', such a symbol takes its place in what the library's macros expand to.
 (define taken '())                       ; ((when . that symbol) ...), what this file has defined
-(define stand-ins (make-table))          ; such a symbol -> its variable or macro: m#name, library:car
 (define library-variables (make-table))  ; library:car -> car
 (define library-names #f)                ; (macro-table . user-globals) without the program's; or #f
 (define (as-library thunk) (thunk))      ; see modules.scm
@@ -231,13 +229,17 @@
   (if (assq name taken) #f (or (of-library? name) (any (lambda (t) (eq? (cdr t) name)) taken))))
 
 (define (look-alike name) (make-symbol (symbol->string name)))
-(define stand-ins-made (make-table))     ; m#name -> symbol
+(define stand-ins (make-table))          ; m#name, library:car -> the symbol
 (define (stand-in full name)
-  (or (table-ref stand-ins-made full #f)
+  (or (table-ref stand-ins full #f)
       (let ((symbol (look-alike name)))
-        (table-set! stand-ins symbol full)
-        (table-set! stand-ins-made full symbol)
+        (set-symbol-value! symbol (cons stand-ins full))
+        (table-set! stand-ins full symbol)
         symbol)))
+;; The name of the variable or macro that a symbol stands for, or #f. We ask this about each name.
+(define (stands-for symbol)
+  (let ((v (if (symbol-bound? symbol) (symbol-value symbol) #f)))
+    (if (and (pair? v) (eq? (car v) stand-ins)) (cdr v) #f)))
 
 ;; The variable or primitive of the library, under a name that no program can define. See also
 ;; define-here!. In the REPL a definition replaces the library's variable: there it is one that has
@@ -320,7 +322,7 @@
 (define (with-names x)
   (cond ((pair? x) (let ((a (with-names (car x))) (d (with-names (cdr x)))) (if (and (eq? a (car x)) (eq? d (cdr x))) x (cons a d))))
         ((not (symbol? x)) x)
-        ((or (table-ref stand-ins x #f) (any (lambda (t) (eq? (cdr t) x)) taken)) (string->symbol (symbol->string x)))
+        ((or (stands-for x) (any (lambda (t) (eq? (cdr t) x)) taken)) (string->symbol (symbol->string x)))
         (else x)))
 (define (with-all-names x) (if (and (null? taken) (= (table-count stand-ins) 0)) x (with-names x)))
 
@@ -334,7 +336,7 @@
            (primitive-of x x)            ; an error, if it is on words
            (variable-named x #f)))))
 (define (variable-named name use)       ; use: see note-use!
-  (let ((full (table-ref stand-ins name name))) (note-use! full use) (list 'global full)))
+  (let ((full (or (stands-for name) name))) (note-use! full use) (list 'global full)))
 
 (define (expand-all l env) (map (lambda (x) (expand x env)) l))
 
@@ -356,7 +358,7 @@
 ;; (low.scm) belong to a module, like variables. In low-level procedures there are others than
 ;; elsewhere, and there is nothing else to call.
 (define (primitive-of op x)
-  (let* ((library? (in-library? source-file)) (full (table-ref stand-ins op op)) (of-library (table-ref library-variables full #f))
+  (let* ((library? (in-library? source-file)) (full (or (stands-for op) op)) (of-library (if (eq? full op) #f (table-ref library-variables full #f)))
          (op (or of-library full)) (name (if (or library? of-library) op (table-ref imports op op)))
          (ours? (and (not of-library) (table-ref user-globals op #f))) (p (if ours? #f (find-low-procedure name)))
          (low (and p (or (not library?) (in-library? (low-procedure-file p))) name)))
@@ -623,7 +625,7 @@
 
 ;; An expansion can define what it got from another one.
 (define (defining-names form)
-  (define (ours? name) (and (symbol? name) (table-ref stand-ins name #f)))
+  (define (ours? name) (and (symbol? name) (stands-for name)))
   (if (and (pair? form) (memq (car form) '(define define-macro)) (pair? (cdr form)))
       (let ((target (cadr form)))
         (cond ((ours? target) (cons (car form) (cons (with-names target) (cddr form))))

@@ -196,7 +196,7 @@
   (define (another? e) (or (defined-here? (car e)) (of-library? (car e)) (not (eq? (meaning (car e)) (cdr e)))))
   (define (add-passed x names)           ; those of another expansion, in the operands
     (cond ((pair? x) (add-passed (car x) (add-passed (cdr x) names)))
-          ((and (symbol? x) (table-ref stand-ins x #f)) =>
+          ((and (symbol? x) (stands-for x)) =>
            (lambda (meaning) (let ((name (with-names x))) (if (and (not (assq name names)) (eq? meaning (full name))) (cons (cons name x) names) names))))
           (else names)))
   (lambda (operands)
