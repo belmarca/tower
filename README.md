@@ -96,6 +96,7 @@ much longer, about an hour of processor time.
 - [VALUES](docs/VALUES.md): how data is represented
 - [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target
 - [NUMBERS](docs/NUMBERS.md): integers of any size and ratios, for programs that want them
+- [FLONUM-LOOPS](docs/FLONUM-LOOPS.md): how such programs compute with flonums, and what it costs
 - [HOST](docs/HOST.md): calling C, and being called by it
 - [LOWLEVEL](docs/LOWLEVEL.md): words, addresses and memory, in the same language
 - [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads; [DIRECT](docs/DIRECT.md): fast calls
