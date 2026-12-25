@@ -193,6 +193,9 @@ Nothing waits for these; each says what is the case until you decide.
     binary data would have to be `byte-ref`. Or leave it as it is, documented? Other ways cost more: an error for such bytes,
     counting code points (slow), no `string-ref` at all.
 17. **R7RS as the default** for files without `import` and for the REPL, with the core language on request (`#lang core` or an option)? Now: the core.
+18. **Phases of macros** (docs/EXPANDER.md on branch `expander`): a name without a meaning at phase n means what it means at phase n-1, so
+    `(import (scheme base) (tower syntax))` is enough to write a transformer; `for-syntax` imports are possible. Or Racket's strict rule, where everything is imported
+    for each phase? Being built: the first; it is one line.
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.
