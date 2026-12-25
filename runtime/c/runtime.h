@@ -122,6 +122,7 @@ TABLE_OF(struct binding, tower_bindings);
 
 const struct code_info *find_module_code(word code);
 DECLARE(rt_end);
+void remove_directories(void);                              /* those of %temporary-directory; also in a signal handler */
 
 /* ---- System ---- */
 
