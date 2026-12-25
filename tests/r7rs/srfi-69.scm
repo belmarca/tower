@@ -247,6 +247,31 @@
          (eq? (eqv? a b) (hash-table-exists? t b)))
        => #t)
 
+;; Strings as keys: by their characters, however they are stored, of all lengths; but as the table's equivalence says.
+(define (text-of n) (let ((s (make-string n #\a))) (if (> n 0) (string-set! s (quotient n 2) #\b)) s))
+(define (stored-wide s) (let ((s (string-copy s))) (if (> (string-length s) 0) (begin (string-set! s 0 #\x3bb) (string-set! s 0 #\a))) s))
+(define (try-strings same?)
+  (let ((t (make-hash-table same?)))
+    (do ((n 3 (+ n 1))) ((= n 40)) (hash-table-set! t (text-of n) n))
+    (let loop ((n 3) (wrong 0))
+      (if (= n 40)
+          (list wrong (hash-table-size t) (hash-table-ref/default t "" 'none) (hash-table-ref/default t (make-string 9 #\a) 'none))
+          (loop (+ n 1)
+                (if (and (eqv? n (hash-table-ref/default t (text-of n) #f)) (eqv? n (hash-table-ref/default t (stored-wide (text-of n)) #f)))
+                    wrong
+                    (+ wrong 1)))))))
+(check (try-strings string=?) => '(0 37 none none))
+(check (try-strings equal?) => '(0 37 none none))
+(check (try-strings (lambda (a b) (equal? a b))) => '(0 37 none none))
+(check (let ((t (make-hash-table (lambda (a b) (eq? a b)))) (a (string #\a)))          ; finer than equal?
+         (hash-table-set! t a 1)
+         (list (hash-table-ref/default t a #f) (hash-table-ref/default t (string #\a) #f)))
+       => '(1 #f))
+(check (let ((t (make-hash-table equal?)))
+         (hash-table-set! t "a" 'string) (hash-table-set! t 'a 'symbol) (hash-table-set! t (bytevector 97) 'bytes)
+         (map (lambda (k) (hash-table-ref/default t k #f)) (list (string #\a) 'a (bytevector 97) (list "a"))))
+       => '(string symbol bytes #f))
+
 (define (random-key) (let ((maker (vector-ref makers (random (vector-length makers))))) (maker (random 20))))
 (define (try-random same? size steps)
   (define table (make-hash-table same?))

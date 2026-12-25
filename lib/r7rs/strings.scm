@@ -227,6 +227,14 @@
 
 ;;; ---------------------------------------------------------------- Comparison
 
+;; The same of a string of the core. Its padding is always zero, and its length is in the code from the start.
+(define-primitive (%hash-words (s value)) value
+  (let* ((p (string-object-bytes s)) (n (string-object-length s)) (end (+ p n)))
+    (let loop ((p p) (h n))
+      (if (< p end)
+          (let ((h (* (bitwise-xor h (load p)) #x9E3779B97F4A7C5))) (loop (+ p 8) (bitwise-xor h (unsigned-shift-right h 32))))
+          (word->fixnum (bitwise-and h #xFFFFFFFFFFFFFFF))))))
+
 ;; Do two texts have the same characters? 0 if one of them is no text or its characters are a vector. The padding of
 ;; strings is always zero, so they are equal if their headers, which have the length, and all words are.
 (define-primitive (%same-texts (a value) (b value) (type value)) value
@@ -245,6 +253,13 @@
   (let ((same (%same-texts a b %type:text)))
     (if (eq? same 0) (eq? 0 (%text-chars-order (%chars a 'string=?) (%chars b 'string=?))) same)))
 
+;; A code of the text t for tables, or #f if it is no text or its characters are a vector. It takes 8 bytes at a time; as a
+;; product carries nothing down, the high half is brought to the low one after each, as MurmurHash (Austin Appleby) does.
+(define-primitive (%hash-text (t value) (type value)) value
+  (if (and (= (bitwise-and (value->word t) 7) 2) (= (bitwise-and (text-object-header t) #x1F00) #x300) (eq? (text-object-type t) type)
+           (= (bitwise-and (string-object-header (text-object-chars t)) #x1F00) #x1000))
+      (%hash-words (text-object-chars t))
+      #f))
 ;; -1, 0 or 1: by code points, a proper prefix first.
 (define-primitive (%bytes-order (a value) (b value)) value
   (let* ((m (string-object-length a)) (n (string-object-length b)) (end (if (< m n) m n))
