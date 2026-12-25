@@ -172,8 +172,8 @@ processor time on a busy machine, minimum of 3, at 637e012:
 | our compiler | 0.11 s | 0.23 s |
 | GCC, all parts | 12.6 s | 24.1 s |
 | of these, the longest part | 8.7 s | 8.6 s |
-| **`tower fib.scm`** | **13.1 s** | **24.4 s** |
-| **`tower -s fib.scm`**, once the library is compiled | **0.76 s** | **0.61 s** |
+| **`tower --whole fib.scm`** | **13.1 s** | **24.4 s** |
+| **`tower fib.scm`**, once the library is compiled | **0.76 s** | **0.61 s** |
 
 (That exact is less in the last line is noise.) The exact library adds 17500 lines of C to the 15700 of fib in the core. Half of them, 8600,
 are `lib/digits.scm`: products, quotients and conversions of huge numbers. So yes, a program with small integers only that never prints a
@@ -182,13 +182,13 @@ large one compiles digits.scm each time.
 GCC works on several parts at once. The longest one takes the same time in both, so with four free processors one waits hardly longer for
 the exact program; it is the processor time that doubles. (Concluded from the table, not measured.)
 
-**What can be done.** With `tower -s` the library is compiled once, with the exact part, into an archive in build/. This is the answer for
+**What can be done.** Unless we say `--whole`, the library is compiled once, with the exact part, into an archive in build/. This is the answer for
 development: 0.6 seconds. But fib with exact numbers then took 5.1 s to run, and 1.9 compiled as a whole: `src/direct.scm` did not recognize
 `%exact+` when it is in another file, so that no such procedure became a direct function. That is repaired: 2.2 s. The four programs above
-take between 0.99 and 1.12 times as long with `-s` as compiled as a whole (measured before the last two changes).
+take between 0.99 and 1.12 times as long as with `--whole` (measured before the last two changes).
 
 What we did not do:
 
 - Compile the exact library with `-O1`: its parts would take 40% less time, but arithmetic with large numbers would probably be slower (not measured).
 - Link programs that are compiled as a whole to a compiled digits.scm. This would save about 5 of the 11 s, a guess from the lines. It
-  needs names and constants that are the same in each program. `-s` has all that already.
+  needs names and constants that are the same in each program. Without `--whole` we have all that already.
