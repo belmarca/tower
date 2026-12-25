@@ -116,12 +116,14 @@ void  visit_modules(void (*visit)(word *start, word *end));
 /* The tables that the linker makes from IN_TABLE in vm.h. There may be no bindings. */
 #define TABLE_OF(type, name)  extern type __start_##name[] __attribute__((weak, visibility("hidden"))), \
                                           __stop_##name[] __attribute__((weak, visibility("hidden")))
+TABLE_OF(word, tower_data);
 TABLE_OF(word, tower_symbols);
 TABLE_OF(const struct code_info, tower_code);
 TABLE_OF(struct binding, tower_bindings);
 
 const struct code_info *find_module_code(word code);
 DECLARE(rt_end);
+void remove_directories(void);                              /* those of %temporary-directory; also in a signal handler */
 
 /* ---- System ---- */
 

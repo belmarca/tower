@@ -161,6 +161,7 @@
 
 ;; ---- Strings (of bytes: characters 0 to 255) ---------------------------------------
 (define (index? i n) (and (fix? i) (fx<= 0 i) (fx< i n)))
+(define (u#%index? i n) (index? i n))
 (define (range? s start n) (and (fix? start) (fix? n) (fx<= 0 start) (fx<= 0 n) (fx<= (##fx+ start n) (##string-length s))))
 (define (u#byte-ref s i)
   (if (and (string? s) (index? i (##string-length s)))
@@ -172,6 +173,12 @@
       (trap 'byte-set! s i)))
 (define (u#make-string n b)
   (if (and (fix? n) (fx>= n 0) (index? b 256)) (##make-string n (##integer->char b)) (trap 'make-string n b)))
+(define (u#substring s start end)
+  (cond ((not (string? s)) (trap 'substring s #f))
+        ((and (fix? start) (fix? end) (fx<= 0 start end (##string-length s))) (##substring s start end))
+        (else (trap 'substring s (list start end)))))
+(define (u#%string-append a b)
+  (if (and (string? a) (string? b)) (##string-append a b) (trap 'string-append (if (string? a) b a) #f)))
 (define (u#string-copy! dst ds src ss n)
   (if (and (string? dst) (string? src) (range? dst ds n) (range? src ss n))
       (begin (##substring-move! src ss (##fx+ ss n) dst ds) (void))

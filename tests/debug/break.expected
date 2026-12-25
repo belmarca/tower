@@ -81,7 +81,7 @@ breakpoints: (fact car)
 error: there is no global procedure at typed:9999
 breakpoints: (fact string-append)
 > stopped at a call of string-append
-  0 in string-append (lib/base.scm:N): strings = ("a" "b")
+  0 in string-append (lib/base.scm:N): arguments = ("a" "b")
 1> instead
 > [1] stopped at a call of fact
   0 in fact (typed:2): n = 0

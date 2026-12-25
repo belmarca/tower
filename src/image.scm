@@ -11,15 +11,15 @@
 ;;   (pointer index tag array) the address of word `index` of that array, plus tag
 ;;   (code label)              the code address of a procedure
 ;; In a module, all are one. Its constants refer to symbols that are found when it is
-;; loaded, and may be in the heap. The library has new ones, except for data, for each of its
-;; pieces, numbered from 1: see docs/RUNTIME.md. What is there already is not made again.
+;; loaded, and may be in the heap. The library has new ones for each of its pieces, numbered
+;; from 1: see docs/RUNTIME.md. What is there already is not made again.
 
 (define-record array name piece words size places)     ; places: index -> named, see place-c; or symbol
 (define-record image data symbols-array names info arrays piece symbols strings closures statics)
 
 (define (new-image statics for-module?)
   (let* ((t (make-table)) (data (new-array 'data 0))
-         (img (make-image data data data data (list data) 0 (make-table) (make-table) (make-table) t)))
+         (img (make-image data data data data (if for-module? (list data) '()) 0 (make-table) (make-table) (make-table) t)))
     (for-each (lambda (s) (table-set! t (car s) (cdr s))) statics)
     (if (not for-module?) (new-piece! img))
     img))
@@ -28,6 +28,7 @@
   (define (new! name)
     (let ((a (new-array name (image-piece img)))) (set-image-arrays! img (cons a (image-arrays img))) a))
   (set-image-piece! img (+ (image-piece img) 1))
+  (set-image-data! img (new! 'data))
   (set-image-symbols-array! img (new! 'symbols))
   (set-image-names! img (new! 'names))
   (set-image-info! img (new! 'info)))

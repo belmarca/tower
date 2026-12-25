@@ -687,26 +687,25 @@ struct code_info {
 };
 
 /*
-** Static data, divided by what the collector has to look at. A module has all in `data`. A program has the
-** rest in arrays of its own, and the library, which is divided into pieces so that the linker can drop what
-** a program does not need, has such arrays for each piece n. See docs/RUNTIME.md, "What gets into an executable".
+** Static data, divided by what the collector has to look at. A module has all in `data0`. A program has four
+** arrays, and the library, which is divided into pieces so that the linker can drop what a program does not
+** need, has them for each piece n. See docs/RUNTIME.md, "What gets into an executable".
 */
-extern word data[];                 /* pairs and vectors from the program: it can change them, so all of them */
-extern const long data_size;
 #define PIECE_DATA(n)                                                     \
+    extern word data##n[];         /* pairs and vectors from the program: it can change them, so all of them */ \
     extern word symbols##n[];      /* only the values, the global variables */ \
     extern word names##n[];        /* strings and numbers: nothing */    \
     extern const word info##n[]    /* descriptions of procedures, closures: nothing, as nobody can change them */
 
 /* Pointers to them */
-#define PAIR(i)          ((word)(uintptr_t)&data[i] + TAG_PAIR)
-#define OBJECT_AT(i)     ((word)(uintptr_t)&data[i] + TAG_OBJECT)
+#define PAIR(n, i)       ((word)(uintptr_t)&data##n[i] + TAG_PAIR)
+#define OBJECT_AT(n, i)  ((word)(uintptr_t)&data##n[i] + TAG_OBJECT)
 #define NAME_AT(n, i)    ((word)(uintptr_t)&names##n[i] + TAG_OBJECT)
 #define INFO_PAIR(n, i)  ((word)(uintptr_t)&info##n[i] + TAG_PAIR)
 #define INFO_AT(n, i)    ((word)(uintptr_t)&info##n[i] + TAG_OBJECT)
 
 /*
-** The runtime needs all symbols, all rows of the code table, and the first values of variables. These arrays are in
+** The runtime needs all pairs and vectors, all symbols, all rows of the code table, and the first values of variables. These are in
 ** sections of the object file, one for each table, and the linker puts a table together from what it keeps: it runs
 ** from __start_NAME to __stop_NAME. With `unique', arrays in one C file can be kept or dropped one by one. (There is
 ** no other way to say this to GCC than in the name of the section; the rest of its line becomes a comment.)
@@ -719,9 +718,11 @@ extern const long data_size;
 #define SYMBOLS(n)       IN_TABLE("tower_symbols", n) word symbols##n[]
 #define NAMES(n)         word names##n[]
 #define INFO(n)          const word info##n[]
-#ifdef FOR_MODULE
-# define ROWS(n)         const struct code_info rows##n[]        /* module.c knows where they are */
+#ifdef FOR_MODULE                   /* module.c knows where they are */
+# define DATA(n)         word data##n[]
+# define ROWS(n)         const struct code_info rows##n[]
 #else
+# define DATA(n)         IN_TABLE("tower_data", n) word data##n[]
 # define ROWS(n)         REFER_TO(".Lrows" #n); \
     static __attribute__((used)) IN_TABLE("tower_code", n) const struct code_info rows##n[] __asm__(".Lrows" #n)
 #endif
@@ -779,7 +780,7 @@ struct module {
 };
 #define MODULE(name, ...)                                                 \
     __attribute__((visibility("default"))) struct module name = {         \
-        data, sizeof data / sizeof data[0], symbols, sizeof symbols / sizeof symbols[0] - 1, \
+        data0, sizeof data0 / sizeof data0[0], symbols, sizeof symbols / sizeof symbols[0] - 1, \
         rows0, sizeof rows0 / sizeof rows0[0], f__main __VA_OPT__(,) __VA_ARGS__ }
 
 /* A program and the modules it uses, in the order in which they run. */

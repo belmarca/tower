@@ -38,13 +38,13 @@
 
 ;; Importing a library may have loaded it: run its body first.
 (define (r7:eval x environment)
-  (check-arg module? environment 'eval)
+  (if (not (module? environment)) (%wrong 'eval "not an environment" environment))
   (let ((items (%expanding (lambda () (expand-with-libraries (list x) environment)))))
     (fold-left (lambda (result item) (run-item item)) (void) items)))
 
 (define (r7:load path . environment)
   (let ((environment (if (pair? environment) (car environment) (r7:interaction-environment)))
         (saved source-file))
-    (set! source-file (text->utf8 path))
+    (set! source-file (%utf8 path 'load))
     (for-each (lambda (x) (r7:eval x environment)) (read-source-file source-file #f))
     (set! source-file saved)))
