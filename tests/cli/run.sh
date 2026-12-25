@@ -167,6 +167,19 @@ program made.scm <<'END'
   (cond (else)))
 END
 try 65 'made.scm:3: bad syntax' tower run made.scm
+# what a macro of the library does not check fails inside of it
+inside() {                              # form, message
+    printf '(define g 1)\n(define (f x)\n  (print x)\n  %s)\n' "$1" >inside.scm
+    try 65 "error: inside.scm:4: bad $2 in $1" tower run inside.scm; try 65 "error: inside.scm:4: bad $2 in $1" tower inside.scm -o inside
+}
+inside '(case 1 (1 3))'       'case: map: not a list: 1'
+inside '(cond 5)'             'cond: car: not a pair: 5'
+inside '(let* ((x 1) . 5) x)' 'let*: cdr: not a pair: 5'
+echo '(begin 1 . 2)' >inside.scm
+try 65 'error: inside.scm:1: bad begin: append-map: not a list: 2 in (begin 1 . 2)' tower run inside.scm
+printf '(define-macro (second x)\n  (cadr x))\n(print\n  (second (1)))\n' >inside.scm
+try 65 'error: inside.scm:4: bad second: car: not a pair: () in (second (1))' tower run inside.scm
+try 65 '  0 in second (inside.scm:2): x = (1)' tower run inside.scm
 mistake() { echo "$1" >twice.scm; try 65 "twice.scm:1: two variables with the name \`x' in" tower run twice.scm; }
 mistake '(print (let ((x 1) (y 2) (x 3)) x))'
 mistake '(define (f x . x) x)'
