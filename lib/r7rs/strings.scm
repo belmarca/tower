@@ -213,4 +213,6 @@
   (let ((radix (if (pair? radix) (car radix) 10)))
     (make-text (if (%complex? x) (%complex-arithmetic 'number->string x radix) (exact:number->string x radix)))))
 (define (r7:string->number t . radix)
-  (let ((s (text->utf8 t))) (%parse-any-number s (%radix radix 'string->number s))))
+  (let ((radix (if (pair? radix) (%radix radix 'string->number (text->utf8 t)) 10)) (chars (text-chars t)))
+    (or (and (eq? radix 10) (string? chars) (%parse-short chars 0 (string-length chars)))
+        (%parse-any-number (text->utf8 t) radix))))

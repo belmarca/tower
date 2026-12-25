@@ -10,7 +10,8 @@
 # The sections run with `tower run', which has the library already: to compile it
 # with each program would take ten times as long as all the rest. The code of the program
 # is the same but for the calls of library procedures. Those called tower-..., about our
-# own libraries, are executables: they contain threads, and the evaluator.
+# own libraries, are executables: they contain threads, and the evaluator. `endings' is about how
+# programs end, `reading' reads random texts.
 #
 # To check the tests themselves, run them with others. Not everything works there:
 # some reject a whole program because of one form. docs/R7RS.md tells how they compare.
@@ -39,9 +40,8 @@ cat >"$tmp/one" <<END
 section=\$(basename "\$1" .scm); section=\${section%.sh} with="$with"
 case $executables\$section in [0-9]*|srfi-*) [ -n "\$with" ] || with="env OPT=\${OPT:--O0} $root/bin/tower run" ;; esac
 exec >"$tmp/\$section.out" 2>&1
-if [ "\$section" = endings ]; then
-    "\$1" $executables || echo "status \$?"
-elif [ -n "\$with" ]; then
+case \$section in endings|reading) sh "\$1" $executables || echo "status \$?"; exit ;; esac
+if [ -n "\$with" ]; then
     cd "$here"; TOWER_TEST=yes timeout 180 \$with "\$1" "$tmp" </dev/null || echo "status \$?"
 else
     OPT=\${OPT:--O1} timeout 1200 "$root/bin/tower" "\$1" -o "$tmp/\$section" &&
@@ -61,12 +61,11 @@ fi
 END
 
 files=
-for f in "$here"/[0-9]*.scm "$here"/srfi-*.scm "$here"/tower-*.scm; do
-    [ $# = 0 ] && [ -n "$with" ] && case $f in */tower-*) continue ;; esac
+for f in "$here"/[0-9]*.scm "$here"/srfi-*.scm "$here"/tower-*.scm "$here/endings.sh" "$here/reading/reading.sh"; do
+    [ $# = 0 ] && [ -n "$with" ] && case $f in */tower-*|*.sh) continue ;; esac
     [ $# = 0 ] && files="$files $f"
     for s in "$@"; do case $(basename "$f") in "$s"*) files="$files $f" ;; esac; done
 done
-[ $# = 0 ] && [ -z "$with" ] && files="$files $here/endings.sh"
 jobs=${JOBS:-4}
 printf "%s\n" $files | JOBS=1 xargs -P "$jobs" -I{} sh "$tmp/one" {}
 
