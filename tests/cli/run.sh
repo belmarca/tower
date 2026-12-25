@@ -165,6 +165,9 @@ try 65 'error: inside.scm:1: bad begin: append-map: not a list: 2 in (begin 1 . 
 printf '(define-macro (second x)\n  (cadr x))\n(print\n  (second (1)))\n' >inside.scm
 try 65 'error: inside.scm:4: bad second: car: not a pair: () in (second (1))' tower run inside.scm
 try 65 '  0 in second (inside.scm:2): x = (1)' tower run inside.scm
+printf '(define-macro (second x)\n  (error "usage: (second list), not" x))\n(print\n  (second 1))\n' >inside.scm
+try 65 'error: inside.scm:4: usage: (second list), not 1 in (second 1)' tower run inside.scm
+try 65 'error: inside.scm:4: usage: (second list), not 1 in (second 1)' tower inside.scm -o inside
 mistake() { echo "$1" >twice.scm; try 65 "twice.scm:1: two variables with the name \`x' in" tower run twice.scm; }
 mistake '(print (let ((x 1) (y 2) (x 3)) x))'
 mistake '(define (f x . x) x)'

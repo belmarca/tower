@@ -169,9 +169,9 @@
 (define (check-private-name name where)
   (let ((macro (table-ref private-names name #f)))
     (if (and macro (not (symbol-bound? name)))           ; as a variable of the library
-        (error (string-append where ": the expansion of the macro " (symbol->string macro) " mentions "
-                              (symbol->string name) ", which its module does not export: export it, or write ,(own-name "
-                              (symbol->string name) ") in the macro")))))
+        (mistake (string-append where ": the expansion of the macro " (symbol->string macro) " mentions "
+                                (symbol->string name) ", which its module does not export: export it, or write ,(own-name "
+                                (symbol->string name) ") in the macro")))))
 
 ;; These units and all those they use, each once, in the order in which they run.
 (define (all-units units)
@@ -180,8 +180,8 @@
       (let ((same (find (lambda (f) (eq? (unit-name f) (unit-name u))) found)))
         (cond ((not same) (for-each visit (unit-uses u)) (set! found (cons u found)))
               ((not (string=? (unit-path same) (unit-path u)))
-               (error (string-append "two modules have the name " (symbol->string (unit-name u)) ": " (unit-path same) " and "
-                                     (unit-path u) "; give one of them another, with (module-name name) at its start"))))))
+               (mistake (string-append "two modules have the name " (symbol->string (unit-name u)) ": " (unit-path same) " and "
+                                       (unit-path u) "; give one of them another, with (module-name name) at its start"))))))
     (for-each visit units)
     (reverse found)))
 (define (used-units) (all-units (map cdr (reverse units-used))))
@@ -282,9 +282,9 @@
 
 (define (finish-unit path items)
   (if (not (equal? (read-from-string (symbol->string this-unit)) (list this-unit)))
-      (error (string-append path ": the name of this file is not a symbol; choose one with (module-name name) at the start")))
+      (mistake (string-append path ": the name of this file is not a symbol; choose one with (module-name name) at the start")))
   (if (not exported-names)
-      (error (string-append path " is not a module, as it has no (export name ...): include it instead")))
+      (mistake (string-append path " is not a module, as it has no (export name ...): include it instead")))
   (let* ((defined (defined-names items)) (names (begin (define-here! defined) imports))
          (macros (map (lambda (m) (cons (car m) (expand (cons 'lambda (cdr m)) '()))) (unique-names program-macros)))
          (helpers (helpers-of (map cdr macros) path))
@@ -293,7 +293,7 @@
          (exports (map (lambda (n)
                          (cons n (cond ((memq n ours) (full-name n))
                                        ((table-ref imports n #f))
-                                       (else (error (string-append path ": exports a name that it does not define:") n)))))
+                                       (else (mistake (string-append path ": exports a name that it does not define:") n)))))
                        (delete-duplicates exported-names))))
     (define (full entries)
       (map (lambda (e) (cons (full-name (car e)) (car (replace-globals (list (cdr e)) names)))) entries))

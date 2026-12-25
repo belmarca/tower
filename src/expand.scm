@@ -39,7 +39,9 @@
 ;; it, the first of them that has a line.
 (define enclosing '())
 
-(define (syntax-error message form) (error (string-append (place (cons form enclosing) source-file source-lines) ": " message) form))
+;; Of the kind syntax are the messages that say where, already.
+(define (mistake message . irritants) (raise (make-condition 'syntax message irritants)))
+(define (syntax-error message form) (mistake (string-append (place (cons form enclosing) source-file source-lines) ": " message) form))
 (define (place forms file lines)
   (let ((at (any (lambda (x) (assq x lines)) forms)))
     (if at (string-append file ":" (number->string (cdr at))) file)))
@@ -53,16 +55,18 @@
   (if note-uses? (set! global-uses (cons (vector name nargs enclosing source-file source-lines) global-uses))))
 
 ;; A macro of the library or a core form that gets something that no program should contain does
-;; not check that: something fails inside of it. Then say where in the program. The handler is
-;; that of a whole top-level form; the innermost form with a line is what the user wrote.
+;; not check that: something fails inside of it. Then say where in the program; and also if a
+;; macro calls `error'. The handler is that of a whole top-level form; the innermost form with a
+;; line is what the user wrote.
 (define (saying-where thunk)
   (with-handler
    (lambda (c)
-     (if (and (condition? c) (pair? enclosing) (not (memq (condition-kind c) '(error read file syntax interrupt memory deadlock))))
+     (if (and (condition? c) (pair? enclosing) (not (memq (condition-kind c) '(read file syntax interrupt memory deadlock))))
          (let ((form (or (find (lambda (x) (assq x source-lines)) enclosing) (last enclosing))))
-           (error (string-append (place (list form) source-file source-lines) ": bad "
-                                 (if (pair? form) (string-append (%brief (short-names (car form)) 30) ": ") "")
-                                 (condition->string c) " in " (%brief (short-names form) 60))))
+           (mistake (string-append (place (list form) source-file source-lines) ": "
+                                   (if (and (pair? form) (not (eq? (condition-kind c) 'error)))
+                                       (string-append "bad " (%brief (short-names (car form)) 30) ": ") "")
+                                   (condition->string c) " in " (%brief (short-names form) 60))))
          (raise c)))
    thunk))
 
@@ -129,7 +133,7 @@
         (else (cons (link-helpers (car x)) (link-helpers (cdr x))))))
 
 (define (imported-helper name where)
-  (error (string-append where ": a macro cannot use a variable of another module while it runs; include that file:") name))
+  (mistake (string-append where ": a macro cannot use a variable of another module while it runs; include that file:") name))
 
 (define (macro-helper name)
   (let ((alias (symbol-append helper-prefix name)) (helper (table-ref macro-helpers name #f)))
