@@ -83,6 +83,7 @@ check-library: all             # the library's own tests, compiled
 
 check-programs: all            # the benchmark programs give the same results as in C
 	bench/run.py --check --timeout 600 -i c-O2,tower-c
+	bench/control/run.py --check
 
 check-seed: build/seed
 	tests/seed/run.sh

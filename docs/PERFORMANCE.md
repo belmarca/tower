@@ -189,6 +189,66 @@ CPU time against before, the least of 9 runs by turns, on a busy machine, so goo
 
 A alone gives nqueens and quicksort 5 to 6% fewer instructions and no time. The code of the compiler shrinks from 4478 KB to 4349, that of fib with its library from 249 to 240.
 
+## Continuations, handlers, dynamic state
+
+Instructions for one of each kind (`bench/control`, whose README says what each stands for and where real programs do it), without the loop around it:
+
+| | ours | Chez | Gambit | tried by hand |
+|---|--:|--:|--:|--:|
+| loop-exit | 420 | 528 | 672 | 237 |
+| loop-no-exit | 415 | 580 | 613 | 244 |
+| loop-by-hand | 148 | 100 | 130 | |
+| recursion-exit | 629 | 516 | 892 | 446 |
+| passed-on | 635 | 516 | 843 | |
+| unknown-exit | 771 | 562 | 1002 | 588 |
+| unknown-no-exit | 789 | 588 | 945 | 618 |
+| capture | 246 | 217 | 425 | 173 |
+| throw | 291 | 216 | 534 | 218 |
+| nested-10 | 2590 | 1664 | 4265 | 1860 |
+| generator-8 | 6378 | 4039 | 10547 | 5146 |
+| threads-4-turns-10 | 15701 | 12706 | 24847 | 12708 |
+| choices | 7049 | 7619 | 12581 | 6100 |
+| guard | 432 | 583 | 514 | 153 |
+| guard-raise | 926 | 1310 | 656 | 332 |
+| guard-raise-else | 914 | 1307 | 674 | |
+| guard-raise-again | 2194 | 3742 | 1140 | |
+| handler-exit | 669 | 1122 | 904 | 297 |
+| handler-no-exit | 358 | 560 | 704 | 187 |
+| raise-continuable | 205 | 729 | 724 | |
+| dynamic-wind | 170 | 157 | 897 | |
+| dynamic-wind-exit | 886 | 551 | 1164 | |
+| parameterize | 351 | 302 | 931 | |
+
+Small runs, so no garbage collection: what is allocated costs only the instructions that do it. Chez 10.4.1 at `optimize-level` 2, the whole program at once;
+Gambit 4.9.7-86 with `(block)`, safe.
+
+**Where ours go** (every step counted, by function). For `capture`, 246:
+
+| | |
+|---|--:|
+| the program: push a frame, call, return; the receiver, which stores the continuation | 33 |
+| `call/cc` of R7RS, written in our language around that of the core: two closures, one for the test if a `dynamic-wind` is between | 47 |
+| `rt_with_continuation`: the third closure, the one that the program gets | 30 |
+| `rt_call_cc`: space test, a closure (which nobody uses but the lines above), the call | 36 |
+| `capture`: header and dynamic state below the stack, the underflow frame | 24 |
+| `rt_underflow`: find the end of the frame, 8 instructions for each word; space test; another underflow frame; copy it with `memcpy` (12) | 76 |
+
+`throw` has `rt_continue`, 31, and 14 more in the program. So the capture itself is a tenth, the way back a third, and a third is for `dynamic-wind`, in
+programs that have none. In `generator-8`, 1973 of 6378 are for the way back: 22 times, 77 and `memcpy`.
+
+- **`guard`, 432, when nothing is raised**: 36 + 24 for the capture, 148 for *two* underflows, as the first brings back only one frame; the handler's binding and a
+  search for the old ones 74; closures for the body, the clauses, the result and the winds, with their calls, the rest.
+- **`guard-raise`, 926**: two captures. The second is only there for the case that no clause fits, and that is known soon after.
+- **`dynamic-wind-exit`, 886**: 301 in `%rewind!` and `%clean-up`, to find out what two lists have in common, whose lengths are 1 and 0, and to call `after`; 168 to get there.
+- **`parameterize`, 351**: 81 to make lists of the arguments of `(p)` and `(p %convert v)`, 70 for a `map` over one binding.
+
+**What an exit could cost.** `loop-exit` takes 420 instructions, and 148 when it is written as a loop with two ends. Its continuation is only called, and by the same procedure. In the last
+column are two changes made by hand in the generated C, as in [DIRECT.md](DIRECT.md), to see what they would bring; neither is built yet:
+
+- *Exits*: a continuation that is only called, while its `call/cc` has not returned, needs no capture. A mark is pushed on the stack, a frame of two words, and calling the
+  continuation cuts the stack there. For `guard` moreover the tests of the clauses run before the stack is left, so there is no second capture.
+- *All other kinds of continuations*: one closure instead of three for `call/cc` of R7RS.
+
 ## Dead ends
 
 - **A case for flonums in line where `x` is compared with an exact constant**, `(> x 7)` in R7RS programs. Only fixnums are; a
