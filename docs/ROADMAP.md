@@ -82,8 +82,9 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
       with measurements says no: short pauses make other programs 10 to 15% slower, and the memory cannot be promised
       (branch `generations`, docs/GENERATIONS.md and docs/MARKING.md there)
 - [x] `,trace` and `,break` of library procedures see calls from code that `,compile` made; for modules there is a note (question 14)
-- [~] After a change in a module, compile only the parts of its C that differ (branch `parts`). examples/site, on a busy machine: one procedure of
-      markdown.scm changed 5.3 -> 1.2 s, a comment 4.8 -> 0.7, from nothing 6.8 -> 2.4 (but more CPU time: 1.2 times with one job)
+- [x] After a change in a large module, compile only the parts of its C that differ, and link only if something has changed (docs/MODULES.md): a procedure
+      of a 308-line module 1.3 to 1.6 s of CPU instead of 6 to 7, nothing changed 0.04 s instead of 0.19. From nothing a module costs gcc 16% more CPU, but several
+      parts are compiled at once
 - [x] **Separate compilation is the default**, `--whole` for one small executable. `fib` from nothing: 0.58 s of CPU instead of 10.8 (`gsc -exe`: 1.39)
 - [~] Smaller executables without `--whole` (1.4 MB; whole 0.44): the linker takes only the procedures of the library that are needed (branch
       `small`; the prototype makes fib as small as `--whole`, 446 KB, for 0.025 s more in the linker)

@@ -243,8 +243,8 @@ SEGMENT(f_sum_of_squares) {
     {
         if (IS_PAIR(l_2)) {
             word x_1 = CAR(l_2);
-            word t_1; MUL(t_1, x_1, x_1, TRAP(OBJECT_AT(974), BLAME(SYM_star, SYM_overflow, x_1, x_1), x_1, x_1));
-            word t_2; ADD(t_2, acc_1, t_1, TRAP(OBJECT_AT(974), BLAME(SYM_plus, SYM_overflow, acc_1, t_1), acc_1, t_1));
+            word t_1; MUL(t_1, x_1, x_1, TRAP(OBJECT_IN(k_sum_of_squares_1), BLAME(SYM_star, SYM_overflow, x_1, x_1), x_1, x_1));
+            word t_2; ADD(t_2, acc_1, t_1, TRAP(OBJECT_IN(k_sum_of_squares_1), BLAME(SYM_plus, SYM_overflow, acc_1, t_1), acc_1, t_1));
             word t_3 = CDR(l_2);
             acc_1 = t_2;
             l_2 = t_3;
@@ -253,7 +253,7 @@ SEGMENT(f_sum_of_squares) {
             if (l_2 == NIL) {
                 RETURN(acc_1);
             } else {
-                TRAP(OBJECT_AT(974), SYM_fold_left, l_2, FALSE);
+                TRAP(OBJECT_IN(k_sum_of_squares_1), SYM_fold_left, l_2, FALSE);
             }
         }
     }
@@ -270,7 +270,8 @@ each other with the stack pointer, the heap pointer and the arguments in registe
 start of a segment, and `SPACE_FOR`, in each round of a loop, are a single comparison, for all of:
 is there space on the stack and in the heap, is the time slice of the thread over, does another
 processor want to collect, was control-C typed? The second segment is where the loop goes on
-after such an interruption.
+after such an interruption. `TRAP` reports an error; `k_sum_of_squares_1` is the name of a constant, here the description of the
+procedure for the message.
 
 How fast is this? Sixteen small programs take, on average, twice the time of the same in C with `gcc -O2`, which
 checks neither types nor bounds nor overflow. [The table](../bench/RESULTS.md), and [what to keep in
@@ -560,13 +561,14 @@ A file that says what it exports is a module. Others `use` it, all of it or some
 ```sh
 $ tower run rpn.scm 3 4 + 5 '*'
 35
-$ ls .tower/stack*
+$ ls .tower/stack.[cio]*
 .tower/stack.c
 .tower/stack.interface
 .tower/stack.o
 ```
 
-`stack.scm` was compiled by itself: next time, only what has changed is compiled again. (The main program is
+`stack.scm` was compiled by itself: next time, only what has changed is compiled again. In a large module that is only a part of
+it: `.tower/stack.parts/` has an object for each. (The main program is
 kept there, too. The directory can be deleted at any time.) The interface is
 text, and contains what other modules may inline. An executable is made from the same objects, and from the library,
 which is compiled only once. All of the library is in it, 1.4 MB. `tower --whole` compiles the
