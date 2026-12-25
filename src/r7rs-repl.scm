@@ -84,7 +84,7 @@
 (set! program-frames
   (let ((core-frames program-frames))
     (lambda (l ours)
-      (filter (lambda (f) (not (%frame-from? f '("lib/control.scm" "src/r7rs.scm")))) (core-frames l ours)))))
+      (filter (lambda (f) (not (%frame-from? f '("lib/control.scm" "src/scopes.scm" "src/patterns.scm" "src/r7rs.scm")))) (core-frames l ours)))))
 
 ;; The front end does not mark lines, so ,step only stops at calls: of all that the program
 ;; and its libraries define, or that was typed.

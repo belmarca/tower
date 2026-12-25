@@ -556,7 +556,7 @@
 (define-r7rs-macro 'quasiquote
   (lambda (x)
     (define (constant x set) (list (base 'quote) (wrap x set)))
-    ;; The e of (name e), or #f. Forms are never #f here: that would be a constant.
+    ;; (e) if x is (name e), else #f
     (define (operand x name set)
       (and (pair? x) (standard? (car x) name set)
            (let ((l (plain (cdr x)))) (and (pair? l) (null? (cdr l)) (list (wrap (car l) set))))))

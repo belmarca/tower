@@ -161,7 +161,7 @@
   ;; Go through the lists that the variables have as values.
   (define (instances one variables)
     (let ((lists (map (lambda (v) (vector-ref values v)) variables)))
-      (if (and (fixnum? one)) (car lists)
+      (if (fixnum? one) (car lists)
           (let loop ((ls lists) (result '()))
             (cond ((every pair? ls)
                    (for-each (lambda (v l) (vector-set! values v (car l))) variables ls)
