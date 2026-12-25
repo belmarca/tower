@@ -175,6 +175,12 @@ Fast builds still count, as far as the development loop needs them. The expander
       9.6, fib 8.5, quicksort 2). So one executable of each kind shows nothing below 10% for one program: compare times over several placements (a tool for it is being
       made). To do: can gcc's options or ours avoid bad placements? Blocks that only end in rt_retry or rt_trap are 20% of the code: move them away. And
       measure thread-local registers (`tls`, not merged) again in this way
+- [ ] **When is a version of a procedure for a known lambda worth it?** (`worth-specializing?` in optimize.scm.) Now: always, if its body has at most 80 nodes. So
+      `%guard`, when it became shorter, was copied into each procedure with a guard: 4 KB of C for 12 to 50 of 500 to 1000 instructions. Better: only if the
+      call is in a loop, or disappears; and count the uses. Measure on the compiler, Chibi's suite and ecraven's programs: size, gcc's time, instructions
+- [ ] An R7RS `guard` takes 55 to 200 instructions more in the runtime than before 1bcb8a1 (486 without an error). Presumably the way in which frames come back
+- [ ] A test hung once in more than 70 runs (threads, `races`, all cores, load 50; "nothing is left of a sleep"). Reading the code showed nothing. A program that is stopped
+      by a time limit should first show the stacks of all its threads (tests; branch `lines`)
 - [ ] `<`, `=`, `+` as values cost too much: `list-sort` with `<` takes 4253 instructions for each element, `vector-sort!` with a lambda 1430 (branch `variadic`,
       after case-lambda). Small procedures in inner loops should cost no more than macros: in the hash tables macros brought 188 down to 86
 - [ ] Symbols as keys of hash tables: Gambit 0.37 s, ours 0.47 (bench/tables). Why? With strings and lists ours take a third of its time
