@@ -183,6 +183,20 @@ program assigns.scm <<'END'
 END
 try 0 'assigns.scm:3: warning: set! of string-append, a procedure of the library, which may go on calling its own' tower run assigns.scm
 try 0 'mine'                                                           tower run assigns.scm
+# a variable that is only assigned: probably another one was meant
+program only-set.scm <<'END'
+(define counter 0)
+(define (next!)
+  (set! conuter (+ counter 1))
+  counter)
+(print (next!) conuter)
+END
+for how in run "-o only-set" "--whole -o only-set"; do
+    try 0 'only-set.scm:3: warning: unbound variable: conuter'          tower $how only-set.scm
+    [ "$(grep -c warning out)" = 1 ] || { failed=$((failed + 1)); echo "FAILED: one warning is enough: $how"; cat out; }
+done
+try 0 '01' ./only-set
+try 0 'warning: unbound variable: conuter' sh -c 'echo ",load \"only-set.scm\"" | tower'
 program quiet.scm <<'END'
 (define-macro (my-or a b) (let ((t (gensym))) `(let ((,t ,a)) (if ,t ,t ,b))))
 (define (list . l) (cons 'mine l))
@@ -213,6 +227,20 @@ try 65 '  0 in second (inside.scm:2): x = (1)' tower run inside.scm
 printf '(define-macro (second x)\n  (error "usage: (second list), not" x))\n(print\n  (second 1))\n' >inside.scm
 try 65 'error: inside.scm:4: usage: (second list), not 1 in (second 1)' tower run inside.scm
 try 65 'error: inside.scm:4: usage: (second list), not 1 in (second 1)' tower inside.scm -o inside
+printf '(print 1)\n(define (f c)\n  (select 5))\n' >inside.scm
+try 65 'error: inside.scm:3: select: bad clause 5 in (select 5)' tower run inside.scm
+printf '(print 1)\n(include "nosuch.scm")\n' >inside.scm
+try 65 'error: inside.scm:2: cannot open file: "' tower run inside.scm
+printf '(print 1)\n(include "inside.scm")\n' >outside.scm
+try 65 'error: inside.scm:2: cannot open file: "' tower run outside.scm
+printf '(import (scheme base)\n  (only (scheme write) wriet))\n' >inside.scm
+try 65 'error: inside.scm:2: not exported by the library: wriet' tower run inside.scm
+printf '(define-library (a)\n  (export f)\n  (import (scheme base)))\n(import (a))\n' >inside.scm
+try 65 'error: inside.scm:2: exported but not defined: f' tower run inside.scm
+# what cannot be read has nothing to do with the form before it
+printf '(print 1)\n(print 2)\n(print "never ends)\n' >inside.scm
+try 0 'error: inside.scm:3:8: end of file in the string that starts here' sh -c 'echo ",load \"inside.scm\"" | tower'
+grep -q '(print 2)' out && { failed=$((failed + 1)); echo "FAILED: a mistake of the reader"; cat out; }
 mistake() { echo "$1" >twice.scm; try 65 "twice.scm:1: two variables with the name \`x' in" tower run twice.scm; }
 mistake '(print (let ((x 1) (y 2) (x 3)) x))'
 mistake '(define (f x . x) x)'
@@ -280,6 +308,11 @@ program slowly.scm <<'END'
 END
 if script -qec true /dev/null >/dev/null 2>&1; then
     try 124 'name? ' script -qec "timeout 30 tower run slowly.scm" /dev/null
+fi
+
+# Small programs with one mistake each, see there: what tower run and the REPL say.
+if command -v python3 >/dev/null; then
+    "$root/tests/compiler/fuzz/mistakes.py" --count 20 --modes run,repl --jobs 2 || failed=$((failed + 1))
 fi
 
 [ $failed = 0 ] && echo "command line: $number tests passed"

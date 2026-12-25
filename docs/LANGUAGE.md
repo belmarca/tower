@@ -166,7 +166,9 @@ If `%trap` itself is not defined yet, the seed prints the error and exits with s
 There is one global variable per name, with one exception. A program may define a
 name that the library uses too: it then gets a variable of its own, and the
 library's procedures are not disturbed. `set!` on a name the program does not
-define changes the library's variable. Names starting with `%` belong to the
+define changes the library's variable; if nobody defines it, the compiler and
+the REPL warn, `unbound variable`, as it probably is a typing error, and there is
+a new variable. Names starting with `%` belong to the
 system; defining one replaces it (for example `%uncaught`, what to do with an error
 that nobody handles).
 
