@@ -248,8 +248,8 @@ avoid.
   which moves. Either let the procedure be a closure, or keep a table and pass the index.
 - `any` is refused in calls that block or call back, because the value may move during the call. In others, do not
   keep it.
-- R7RS programs (`import`) cannot use these forms yet: their strings are not strings of bytes, and names are resolved
-  differently.
+- R7RS programs `(import (tower host))`, see [R7RS.md](R7RS.md#tower-host). What differs there: strings are converted, and
+  `bytes` are bytevectors.
 - Macros run in the compiler, so they cannot call host functions of the program. The seed interpreter does not know
   these forms.
 - `CFLAGS=... bin/tower` adds options. `bin/tower -g` checks host code too, with the address and undefined

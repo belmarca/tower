@@ -442,7 +442,7 @@
 (define (load-host-code!)
   (let* ((old (car loaded-host-code))
          (new (let loop ((l host-functions)) (if (eq? l old) '() (cons (car l) (loop (cdr l))))))
-         (setters (if (or setters-loaded? (and (null? new) (null? host-exports))) '() '((%host-set-type . 2) (%host-set-export . 2) (%host-watch . 1))))
+         (setters (if (or setters-loaded? (and (null? new) (null? host-exports))) '() '((%host-set-type . 2) (%host-set-export . 2))))
          (low (filter (lambda (name) (not (op-flag? name 'low))) new-low-procedures))
          (operations (append setters
                              (map (lambda (name) (cons name (primitive-args (primitive name)))) low)
