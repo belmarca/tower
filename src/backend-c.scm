@@ -558,7 +558,7 @@
 (define (keep! name)                     ; or #f: we do not know which one
   (let ((code (cond ((not name) "everything")
                     ((assq name runtime-procedures) (runtime-label name))
-                    ((table-ref linked-names name #f) => named-c)
+                    ((table-ref linked-names name #f) => (lambda (e) (string-append (named-c e) "_checked")))     ; what its value points to
                     (else #f))))
     ;; Not for a module's own variable; and in the library only for a procedure.
     (if (and code (not (and name (eq? for-module? (table-has? (image-statics c-image) name)))))
@@ -1106,14 +1106,19 @@
        (forget-local-names!)
        (set! debug-entries (cons (list (named-check label) (word-c this-info) "FALSE") debug-entries))
        (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
-       (if (table-ref clause-entries label #f) (emit-choice name (table-ref clause-entries label #f))
-           (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n"))
-       (let* ((body (annotate-live body)) (direct (direct-version label))
-              (entry (if (eq? direct 'entry) (new-segment "slow") (named-procedure label))))
-         (request-segment! (need! entry) (if (always-tests? label rest? body) 'tested-entry 'entry) params body #f)
-         (if direct
-             (emit-direct-procedure name label entry params closure? body))
-         (generate-segments!))))))
+       (let ((clauses (table-ref clause-entries label #f)))
+         (if clauses (emit-choice name clauses)     ; nobody calls it directly: see `lower-call'
+             (begin
+               (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n")
+               (emit-procedure-body name label params rest? closure? body))))))))
+
+(define (emit-procedure-body name label params rest? closure? body)
+  (let* ((body (annotate-live body)) (direct (direct-version label))
+         (entry (if (eq? direct 'entry) (new-segment "slow") (named-procedure label))))
+    (request-segment! (need! entry) (if (always-tests? label rest? body) 'tested-entry 'entry) params body #f)
+    (if direct
+        (emit-direct-procedure name label entry params closure? body))
+    (generate-segments!)))
 
 ;; The entry of a `case-lambda' for calls that do not know what they call: it goes to the first clause that fits.
 (define (emit-choice name clauses)

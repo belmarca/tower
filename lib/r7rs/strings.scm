@@ -195,8 +195,14 @@
 
 (define (r7:symbol->string s) (utf8->text (symbol-name s)))
 (define (r7:string->symbol t) (string->symbol (text->utf8 t)))
-(define (r7:symbol=? a . l) (%all-same? symbol? 'symbol=? a l))
-(define (r7:boolean=? a . l) (%all-same? boolean? 'boolean=? a l))
+(define r7:symbol=?
+  (case-lambda
+    ((a b) (check-arg symbol? a 'symbol=?) (check-arg symbol? b 'symbol=?) (eq? a b))
+    ((a . l) (%all-same? symbol? 'symbol=? a l))))
+(define r7:boolean=?
+  (case-lambda
+    ((a b) (check-arg boolean? a 'boolean=?) (check-arg boolean? b 'boolean=?) (eq? a b))
+    ((a . l) (%all-same? boolean? 'boolean=? a l))))
 
 (define (%all-same? type? who a l)
   (check-arg type? a who)

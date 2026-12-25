@@ -19,5 +19,16 @@ Type ,help for help.
 2> error: car: not a pair: 2
   0 in two (typed:18)
 3>   0 in two (typed:18)
-3> 2> error: typed:23: cannot assign to a variable of a module that never does so itself: m#area
-2> 1> > 
+3> 2> note: other compiled procedures may still use the old two; ,compile again to update them
+2> error: car: not a pair: 1
+  0 in two (typed:18)
+  1 in f (typed:7)
+3> compiled 2 procedures
+3> ((set 1) (set 1 2))
+3> 3> 3> compiled 4 procedures
+3> note: other compiled procedures may still use the old one; ,compile again to update them
+3> (1)
+3> compiled 3 procedures
+3> (2)
+3> error: typed:34: cannot assign to a variable of a module that never does so itself: m#area
+3> 2> 1> > 
