@@ -189,9 +189,12 @@ word intern(const char *bytes, size_t n, struct processor *P)
         s = TAG_PTR(p, TAG_OBJECT);
         SYMBOL_VALUE(s) = UNBOUND;
         SYMBOL_NAME(s) = TAG_PTR(name, TAG_OBJECT);
-        SYMBOL_HASH(s) = hash;
+        /* Of the copy: another thread can change the bytes meanwhile, if they are in the buffer of a port that both
+        ** read from. Then there may be such a symbol after all, and that is the one. */
+        SYMBOL_HASH(s) = hash = hash_bytes(STRING_BYTES(SYMBOL_NAME(s)), n);
         insert_symbol(s);
         add_root(&SYMBOL_VALUE(s));
+        s = *find_symbol(STRING_BYTES(SYMBOL_NAME(s)), n, hash);
     }
     pthread_mutex_unlock(&symbol_lock);
     return s;
