@@ -18,7 +18,7 @@ what it compiled before; it is called from different directories. Then:
 A project has 2 to 4 modules and a main program. Modules export procedures that are inlined
 or not, or specialized for a procedure; constants; variables that they assign, or others; records;
 host functions whose value is in a header or an option of the C compiler;
-macros, with helpers of their own. Names are few, so that modules, the main program and the
+macros, with helpers of their own; and some have so many procedures that their C has several parts. Names are few, so that modules, the main program and the
 library often have different things of one name. See `Project` for what a step changes.
 
 A project that goes wrong is reduced: steps, modules and definitions are removed for as long as it
@@ -159,7 +159,11 @@ class Text:
         return pattern.format(f"{self.defs[id]['name']}~{self.defs[id]['module']}")
 
     def body(self, i, seen, part):
-        lines = []
+        fill, m = [], self.modules[i]
+        if not part:                            # so much that the C of the module has several parts
+            fill = [f"(define (fill-{m['name']}-{k} x l) (if (= x 0) (list 'fill{n} {n} \"fill {n}\" (length l)) (fill-{m['name']}-{k} (- x 1) (cons (list x {n} (* x {n})) l))))"
+                    for k, n in m['fill']]
+        lines = fill[::2]
         for d in self.own(i):
             if d['part'] == part:
                 forms = d['forms']
@@ -168,7 +172,8 @@ class Text:
                 if d['later']:
                     forms = forms + [['set!', ('ref', d['id'], '{}'), ['+', ('ref', d['id'], '{}'), str(d['later'])]]]
                 lines += [self.show(f, i, seen) for f in forms]
-        return lines
+        calls = ' '.join(f"(fill-{m['name']}-{k} 2 '())" for k, n in m['fill'])
+        return lines + fill[1::2] + ([f'(display (list {calls})) (newline)'] if fill else [])
 
     def files(self):
         """{path: text}"""
@@ -231,7 +236,7 @@ class Project:
     """states: [(state, action)]. An action is something to do before the build."""
     def __init__(self, number, steps, without=()):
         self.without = without
-        self.rng = random.Random(number)
+        self.rng, self.rng2 = random.Random(number), random.Random(f'fill {number}')
         while True:
             try:
                 self.id = 0
@@ -272,6 +277,8 @@ class Project:
                 if (m['directory'], m['file']) in paths:
                     m['directory'] = 'c'
             paths.add((m['directory'], m['file']))
+        for m in modules:
+            m['fill'] = [[k, self.rng2.randint(1, 60)] for k in range(self.rng2.choice([0, 0, 0, 12, 24]))]
         self.state = {'modules': modules, 'defs': {}, 'checks': {}, 'end': ['newline'], 'option': 1}
         for i in range(n + 1):
             for _ in range(self.pick([1, 2]) if i == n else self.pick([2, 3, 4, 5])):
@@ -403,6 +410,8 @@ class Project:
             repaired = any(m['broken'] for m in before['modules'])
             action = self.change() if not repaired or self.chance(.5) else ('repair',)
             if action:
+                if action[0] not in ('touch', 'old', 'nothing'):
+                    self.change_fill(self.rng2.choice(self.state['modules'])['fill'])
                 try:
                     Text(self.state).files()
                     return self.state, action
@@ -410,6 +419,20 @@ class Project:
                     pass
             self.state = before
         raise Clash
+
+    def change_fill(self, fill):
+        """One procedure more or less, or another number in one."""
+        kind = self.rng2.choice(['more', 'less', 'number', 'number', 'swap'])
+        if len(fill) > 1:
+            k = self.rng2.randrange(len(fill) - 1)
+            if kind == 'more':
+                fill.insert(k, [max(j for j, _ in fill) + 1, self.rng2.randint(1, 60)])
+            elif kind == 'less':
+                del fill[k]
+            elif kind == 'number':
+                fill[k][1] += 1
+            else:
+                fill[k], fill[k + 1] = fill[k + 1], fill[k]
 
     def change(self):
         """Change the state, and say what was done; or None if that does not work here."""
@@ -616,7 +639,7 @@ class Tester:
             if built[0] != 0:
                 raise Wrong('does not build', f'{where}: status {built[0]}\n' + built[2].decode('utf-8', 'replace')[-1500:])
             if kind in ('touch', 'old', 'nothing') and k > 0 and (states[k - 1][1] or ['first'])[0] not in ('relative', 'break') and any(os.stat(f'{work}/{p}').st_mtime_ns != t for p, t in before.items()
-                    if p.endswith('.o') and not p.endswith('.main.o')):     # which has the path of the main program as it was given
+                    if p.endswith('.o') and '.main.' not in p):     # which has the path of the main program as it was given
                 raise Wrong('compiled again for nothing', where)
             with open(directory + '/flat.scm', 'w') as f:
                 f.write(Text(state, True).one_file(self.tree))
@@ -749,7 +772,7 @@ def smaller(states):
                         f = f[k]
                     f[path[-1]] = '2'
             yield everywhere(simplify)
-    for key, value in ('comments', 0), ('after', 0), ('effect', 0), ('exact', False), ('directory', ''):
+    for key, value in ('comments', 0), ('after', 0), ('effect', 0), ('fill', []), ('exact', False), ('directory', ''):
         for i in range(len(states[0][0]['modules']) - 1):
             if any(s['modules'][i][key] != value for s, _ in states):
                 yield everywhere(lambda s: s['modules'][i].update({key: value}))
