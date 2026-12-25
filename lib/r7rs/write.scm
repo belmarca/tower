@@ -192,12 +192,13 @@
   (let ((name (symbol-name s)))
     (if (%plain-symbol? name) (%put-string name port) (%write-quoted name 124 port))))
 
-;; Would the reader take these bytes for a symbol, without bars around them?
+;; Would the reader take these bytes for a symbol, without bars around them? What is not ASCII has bars: 6.13.3.
 (define (%plain-symbol? name)
-  (define (plain? b) (and (> b 32) (not (memv b '(34 39 40 41 44 59 91 92 93 96 124 127)))))
+  (define (plain? b) (and (< 32 b 127) (not (memv b '(34 39 40 41 44 59 91 92 93 96 124)))))
   (let ((n (string-length name)))
     (and (> n 0)
          (not (eq? (byte-ref name 0) 35))
          (not (string=? name "."))
          (let loop ((i 0)) (or (= i n) (and (plain? (byte-ref name i)) (loop (+ i 1)))))
-         (not (%number-syntax? name)))))
+         ;; Only what starts like a number can be one.
+         (not (and (memv (byte-ref name 0) '(43 45 46 48 49 50 51 52 53 54 55 56 57)) (%number-syntax? name))))))

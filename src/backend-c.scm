@@ -268,7 +268,7 @@
         (%product-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_MUL_OVERFLOWS($1, $2, &(word){0})")
         (%fl+ d #f "#1 + #2") (%fl- d #f "#1 - #2") (%fl* d #f "#1 * #2") (%fl/ d #f "#1 / #2")
         (%fl= t #f "#1 == #2") (%fl< t #f "#1 < #2") (%fl> t #f "#1 > #2")
-        (%fl<= t #f "#1 <= #2") (%fl>= t #f "#1 >= #2")
+        (%fl<= t #f "#1 <= #2") (%fl>= t #f "#1 >= #2") (%root? t #f "#1 == #1") ; is (flsqrt #2) a number?
         (fixnum->flonum d "IS_FIXNUM($1)" "(double)UNFIX($1)")
         (flonum->fixnum w "IS_FLONUM($1) && FITS_FIXNUM(#1)" "FIX((sword)#1)")
         (%fixnum->flonum d #f "(double)UNFIX($1)") (%flsqrt d #f "__builtin_sqrt(#1)") (%flfloor d #f "__builtin_floor(#1)")

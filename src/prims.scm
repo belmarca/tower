@@ -60,7 +60,7 @@
     (%fl+ 2 flo pure alloc) (%fl- 2 flo pure alloc) (%fl* 2 flo pure alloc) (%fl/ 2 flo pure alloc)
     (%fixnum->flonum 1 flo pure alloc) (%flsqrt 1 flo pure alloc) (%flfloor 1 flo pure alloc)
     (%fl= 2 bool test pure) (%fl< 2 bool test pure) (%fl> 2 bool test pure)
-    (%fl<= 2 bool test pure) (%fl>= 2 bool test pure)
+    (%fl<= 2 bool test pure) (%fl>= 2 bool test pure) (%root? 2 bool test pure)
 
     ;; Characters, strings, vectors
     (char->integer 1 fix fails) (integer->char 1 char fails)

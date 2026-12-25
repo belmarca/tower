@@ -62,7 +62,7 @@
 (check (output display '(a "b\n" #\c 1.5 #("x"))) => "(a b\n c 1.5 #(x))")
 (check (output write '|a b|) => "|a b|")
 (check (map (lambda (s) (output write (string->symbol s))) '("" "1" "+" "a|b" "-1.5" "a.b" "." "#a" "(" "1+" "+inf.0" "é"))
-       => '("||" "|1|" "+" "|a\\|b|" "|-1.5|" "a.b" "|.|" "|#a|" "|(|" "1+" "|+inf.0|" "é"))
+       => '("||" "|1|" "+" "|a\\|b|" "|-1.5|" "a.b" "|.|" "|#a|" "|(|" "1+" "|+inf.0|" "|é|"))
 (define circular (list 'a 'b 'c))
 (set-cdr! (cddr circular) circular)
 (check (output write circular) => "#0=(a b c . #0#)")

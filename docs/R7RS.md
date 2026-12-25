@@ -236,20 +236,17 @@ Things the report requires, or that a program may expect, and that are different
   or in a loop that starts with `0.0`; that variable is kept as a C double. The result is never wrong. It cannot happen in a program that mentions complex numbers in any way: imports
   `(scheme complex)`, itself or in a library, has a complex constant, or uses `make-rectangular` or `make-polar`. Nor in `eval`
   and the REPL.
-- **At most 255 arguments** written out in one call. `apply` takes lists of any length for
-  procedures with a rest parameter.
-- **`eval` and `load` do not see the compiled program.** `(interaction-environment)`
+
+Allowed by the report, but maybe surprising:
+
+- **`eval` and `load` do not see the compiled program** (6.12 and 6.14 leave open what is in that environment). `(interaction-environment)`
   has the standard libraries and what was evaluated in it, not the program's
   definitions. Libraries that `environment` loads from files are separate instances of
   those compiled into the program; a library defined in the program itself is unknown
   there. Pass procedures as arguments to evaluated ones instead.
-- **`char-alphabetic?`** is true for letters (the Unicode categories L*), not for the few
-  other characters with the property Alphabetic, such as some combining marks and
-  letter-like numerals.
-- **`include`** is relative to the program or library file, even within an included file.
-
-Allowed by the report, but maybe surprising:
-
+- **At most 255 arguments** written out in one call: a restriction of the implementation (1.3.2). `apply` takes lists of any
+  length for procedures with a rest parameter.
+- `write` puts bars around symbols with characters beyond ASCII, as in `|λ|` (6.13.3). Many implementations do not.
 - A name that a macro inserts in a top-level definition is renamed there too: the
   definition is only visible to code from the same expansion. Many implementations are
   less strict. Pass the name to the macro.

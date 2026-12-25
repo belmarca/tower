@@ -61,6 +61,8 @@
 (include-ci "included.scm")
 (check included-variable => 'included)
 (check (+ 1 (include "included-expression.scm")) => 43)
+(include "included/outer.scm")
+(check from-inner => 1)
 
 
 (finish)

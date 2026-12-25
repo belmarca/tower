@@ -158,7 +158,6 @@
 (define inline-limit 14)
 (define leaf-limit 40)                   ; for procedures that only compute
 (define specialize-limit 80)
-(define for-size? #f)                    ; are we in a procedure for which size counts, not speed? See `for-size' in expand.scm
 (define specialize-depth 0)              ; how many specialized calls we are inside of
 
 ;; During this pass (var-value v) is #f, or an atom to replace v by, or
@@ -275,7 +274,7 @@
                     (cond ((or (not (= (length all) (length (caddr e)))) (and exact-names (rare-operation? (global-name g))))
                            (cons 'call (cons f args)))
                           ((small? e (global-name g)) (apply-lambda (counted-copy e) all))
-                          ((and (not for-size?) (worth-specializing? e (global-name g) all))
+                          ((worth-specializing? e (global-name g) all)
                            (set! specialize-depth (+ specialize-depth 1))
                            (let ((x (apply-lambda (counted-copy e) all)))
                              (set! specialize-depth (- specialize-depth 1))
@@ -322,9 +321,9 @@
 ;; cost more than the work, and inside its caller the types of things are known. (A
 ;; call of %trap does not count: it is not made if all goes well.)
 (define (small? e name)
-  (within? e (if (or for-size? (any-usual? (lambda (x) (and (pair? x) (or (and (eq? (car x) 'call) (not (self? (cadr x) '%trap)))
+  (within? e (if (any-usual? (lambda (x) (and (pair? x) (or (and (eq? (car x) 'call) (not (self? (cadr x) '%trap)))
                                                             (and (eq? (car x) 'prim) (memq (cadr x) '(cons vector %record))))))
-                             e))
+                             e)
                  inline-limit
                  leaf-limit)
            (lambda (x) (or (self? x name)
@@ -479,8 +478,7 @@
   (if (eq? (global-state g) 'new)
       (begin
         (set-global-state! g 'busy)
-        (let* ((before for-size?) (e (begin (set! for-size? (table-ref for-size (global-name g) #f)) (simplify-top (global-value g)))))
-          (set! for-size? before)
+        (let ((e (simplify-top (global-value g))))
           (set-global-value! g (if (and (lambda-form? e) (not (global-open? g))) (loopify (global-name g) e) e)))
         (set-global-state! g 'done))))
 

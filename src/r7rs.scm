@@ -184,9 +184,12 @@
        ((r7:sqrt)
         (with-atoms args
           (lambda (a)
-            ;; That of -1. is +i. The test is dropped for a sum of squares: see `not-negative' in src/improve.scm.
-            (list 'if (list 'if (list 'prim 'flonum? a) (list 'if (list 'prim '< a ''0.) ''#f ''#t) ''#f)
-                  (list 'prim 'flsqrt a) (list 'call '(global r7:sqrt) a)))))
+            (let ((root (new-var 'root)) (call (list 'call '(global r7:sqrt) a)))
+              ;; (%root? root a): a is not negative, as the root is no nan (or a is nan). True for a sum of squares: see
+              ;; `not-negative?' in src/improve.scm.
+              (when-type 'flonum? a
+                (list 'let (list (list root (list 'prim 'flsqrt a))) (list 'if (list 'prim '%root? root a) root call))
+                call)))))
        ((r7:inexact)
         (with-atoms args
           (lambda (a) (when-type 'fixnum? a (list 'prim 'fixnum->flonum a)
@@ -433,21 +436,21 @@
           '(else => ... _ unquote unquote-splicing syntax-rules))
 
 ;; Included files are read as they are met, and take the place of the form.
-;; Paths are relative to the file being compiled.
+;; Paths are relative to the file with the form: 4.1.7. (If a macro made it, to the file that uses the macro.)
 (define (include-forms fold?)
   (lambda (x env)
     (check-form (and (list? x) (pair? (cdr x)) (every text? (cdr x))) x)
     (cons (base 'begin)
           (append-map (lambda (name)
-                        (let ((path (source-path (text->utf8 name))))
+                        (let ((path (source-path (text->utf8 name) (identity-ref source-places x #f))))
                           (if (not (r7:file-exists? (utf8->text path))) (r7rs-error (string-append "there is no file " path ":") x))
                           (read-source-file path fold?)))
                       (cdr x)))))
 (define-r7rs-macro 'include (include-forms #f))
 (define-r7rs-macro 'include-ci (include-forms #t))
 
-(define (source-path path)
-  (if (string-prefix? "/" path) path (string-append (%directory-of source-file) path)))
+(define (source-path path place)
+  (if (string-prefix? "/" path) path (string-append (%directory-of (if place (car place) source-file)) path)))
 (define (%directory-of path)
   (let loop ((i (string-length path)))
     (cond ((= i 0) "") ((eq? (string-ref path (- i 1)) #\/) (substring path 0 i)) (else (loop (- i 1))))))

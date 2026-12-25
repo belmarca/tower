@@ -243,6 +243,7 @@
               ((eq? op '%record?)
                (let ((wanted (descriptor (caddr s))) (type (type-of (cadr s))))
                  (result! 'bool (if (and wanted (eq? type wanted)) ''#t s))))
+              ((and (eq? op '%root?) (not-negative? (caddr s) 8)) (result! 'bool ''#t))
               ((eq? op '%record) (result! (or (descriptor (cadr s)) 'record) s))
               ((and (eq? op 'global) (global-fixed? (global-info (cadr s))))
                (let ((known? (eq? (type-of (global-variable (cadr s))) 'bound)))
@@ -274,14 +275,14 @@
     (cond ((and (eq? ta 'fix) (eq? tb 'fix))
            (done (if fix-op 'fix 'num) (if fix-op (list fix-op a b) s)))
           ((and (eq? ta 'flo) (eq? tb 'flo))
-           (done 'flo (if (and (eq? flo-op '%fl<) (equal? b ''0.) (not-negative? a 8)) ''#f (list flo-op a b))))
+           (done 'flo (list flo-op a b)))
           ((and (eq? ta 'flo) (pair? b) (eq? tb 'fix)) (done 'flo (list flo-op a (flonum-constant b))))
           ((and (eq? tb 'flo) (pair? a) (eq? ta 'fix)) (done 'flo (list flo-op (flonum-constant a) b)))
           (else
            (learn! a 'num) (learn! b 'num)
            (done (if (or (eq? ta 'flo) (eq? tb 'flo)) 'flo 'num) s)))))
 
-;; Is this flonum a sum of squares, or a root? It may be nan or -0.0, and is not less than 0. either way.
+;; Is this flonum a sum of squares, or a root? It may be nan or -0.0. For (%root? root a), see src/r7rs.scm.
 (define (not-negative? a depth)
   (let ((s (if (record? a) (var-value a) a)))
     (and (pair? s) (> depth 0)
@@ -338,10 +339,29 @@
     (let* ((s (case (car t) ((let) (caddr t)) ((do if) (cadr t)) (else #f))) (e (and (pair? s) (table-ref checked-operations (car s) #f))))
       (and e (not (every-pair? (lambda (a wanted) (not (and (eq? wanted 'fix) (memq a params)))) (cdr s) (car e))))))
   (and (> split-budget 0) (pair? params) (<= (tail-size after) split-budget)
-       (some-part? (lambda (t) (and (eq? (car t) 'call)
-                                    (or (arithmetic-call (caddr t)) (eq? (called-name (caddr t)) 'r7:sqrt))))
-                   body)
+       (unusual-path? body)
        (not (some-part? index? after))))
+(define (unusual-path? body)
+  (some-part? (lambda (t) (and (eq? (car t) 'call) (or (arithmetic-call (caddr t)) (eq? (called-name (caddr t)) 'r7:sqrt)))) body))
+
+;; If that is too much to copy: most often only the next operation uses the parameters, as in (* x (sqrt y)), and then all
+;; paths join again. So (join j params (join k more rest next) body) is (join k more rest (join j params next body)) if
+;; `rest' does not mention the parameters, and there is only `next' to copy.
+(define next-limit 20)
+(define mentions #f)                     ; how often is each variable mentioned? A table, or #f where nothing is split
+(define (count-mentions! t)
+  (cond ((pair? t) (if (not (eq? (car t) 'quote)) (begin (count-mentions! (car t)) (count-mentions! (cdr t)))))
+        ((and (record? t) (not (label? t))) (table-set! mentions (var-id t) (+ 1 (table-ref mentions (var-id t) 0))))))
+(define (narrower-join t)                ; or #f
+  (match t
+    ((_ j params ('join k more rest next) body)
+     (define (count v t) (cond ((pair? t) (if (eq? (car t) 'quote) 0 (+ (count v (car t)) (count v (cdr t))))) ((eq? t v) 1) (else 0)))
+     (and mentions (pair? params) (unusual-path? body)
+          (<= (tail-size next) next-limit)
+          (every (lambda (p) (= (+ 1 (count p next)) (table-ref mentions (var-id p) 0))) params) ; and once in params
+          (begin (set! split-budget (max split-budget (tail-size next)))
+                 (list 'join k more rest (list 'join j params next body)))))
+    (_ #f)))
 
 ;; Programs with integers only should not pay for this, and those without exact numbers not even for finding out. (That arithmetic tests for flonums tells nothing: it always does.)
 (define (mentions-flonums? t)
@@ -363,7 +383,13 @@
 ;; With new variables and labels for those bound in t.
 (define (copy-tail t)
   (define new (make-table))
-  (define (v x) (if x (let ((n (copy-var x))) (table-set! new (var-id x) n) n) x))
+  (define (v x)
+    (if x
+        (let ((n (copy-var x)))
+          (if mentions (table-set! mentions (var-id n) (table-ref mentions (var-id x) 0)))
+          (table-set! new (var-id x) n)
+          n)
+        x))
   (define (l x) (let ((n (copy-label x))) (table-set! new (label-id x) n) n))
   (define (a x) (if (record? x) (table-ref new (if (label? x) (label-id x) (var-id x)) x) x))
   (define (s x) (map-atoms a x))
@@ -417,7 +443,7 @@
                   (let ((b (specialize-types (cadddr t))))
                     (undo-to! mark)
                     (list 'if s a b))))))))
-    ((goto)                              ; (label-info l) is (types), or (types facts mark) for a join
+    ((goto)                              ; (label-info l) is (types), or (types facts mark flonums signs) for a join
      (let* ((info (label-info (cadr t))) (types (map type-join (car info) (map type-of (cddr t)))))
        (cond ((and (pair? (cdr info)) (cadddr info) (any (lambda (a) (eq? (type-of a) 'flo)) (cddr t)))
               (specialize-types (cons 'goto (cons (cadddr info) (cddr t)))))       ; to the version for flonums
@@ -425,29 +451,14 @@
               (set-label-info! (cadr t)
                 (if (null? (cdr info)) (list types)
                     (let ((facts (facts-since (caddr info))))
-                      (list types (if (cadr info) (common-facts (cadr info) facts) facts) (caddr info) (cadddr info)))))
+                      (list types (if (cadr info) (common-facts (cadr info) facts) facts) (caddr info) (cadddr info)
+                            (map (lambda (sign a) (and sign (eq? (type-of a) 'flo) (not-negative? a 8))) (list-ref info 4) (cddr t))))))
               t))))
     ((join)
      (match t
        ((_ j params after body)
-        (let ((f (and (worth-splitting? params after body) (copy-label j))) (mark trail))
-          (define (reached? j) (cadr (label-info j)))
-          (define (after-join j params after)
-            (undo-to! mark)
-            (for-each (lambda (p type) (define-type! p (or type 'any))) params (car (label-info j)))
-            (for-each (lambda (f) (learn! (car f) (cdr f))) (or (cadr (label-info j)) '()))
-            (specialize-types after))
-          (if f (set-label-info! f (list (map (lambda (p) #f) params) #f trail #f)))
-          (set-label-info! j (list (map (lambda (p) #f) params) #f trail f))
-          (let ((body (specialize-types body)))
-            (cond ((not (and f (reached? f))) (list 'join j params (after-join j params after) body))
-                  ((not (reached? j)) (list 'join f params (after-join f params after) body))
-                  (else
-                   (set! split-budget (- split-budget (tail-size after)))
-                   (let* ((copy (copy-tail (list 'loop f params '() after)))
-                          (on-flonums (after-join f (caddr copy) (list-ref copy 4))))
-                     (list 'join f (caddr copy) on-flonums
-                           (list 'join j params (after-join j params after) body))))))))))
+        (let* ((split? (worth-splitting? params after body)) (narrower (and (not split?) (narrower-join t))))
+          (if narrower (specialize-types narrower) (specialize-join t split?))))))
     ((loop)
      (match t
        ((_ l params inits body)
@@ -466,11 +477,38 @@
                   (try found budget))))))))
     (else t)))
 
+(define (specialize-join t split?)       ; split?: with a version of its own for flonums
+  (match t
+    ((_ j params after body)
+     (let ((f (and split? (copy-label j))) (mark trail))
+       (define (reached? j) (cadr (label-info j)))
+       (define (after-join j params after)
+         (undo-to! mark)
+         (for-each (lambda (p type sign)
+                     (define-type! p (or type 'any))
+                     (if (and p sign) (set-var-value! p (list '%flsqrt p)))) ; that is, not-negative?
+                   params (car (label-info j)) (list-ref (label-info j) 4))
+         (for-each (lambda (f) (learn! (car f) (cdr f))) (or (cadr (label-info j)) '()))
+         (specialize-types after))
+       (define (nothing-known f) (list (map (lambda (p) #f) params) #f trail f (map (lambda (p) #t) params)))
+       (if f (set-label-info! f (nothing-known #f)))
+       (set-label-info! j (nothing-known f))
+       (let ((body (specialize-types body)))
+         (cond ((not (or (reached? j) (and f (reached? f)))) body)   ; what would follow must not spoil types
+               ((not (and f (reached? f))) (list 'join j params (after-join j params after) body))
+               ((not (reached? j)) (list 'join f params (after-join f params after) body))
+               (else
+                (set! split-budget (- split-budget (tail-size after)))
+                (let* ((copy (copy-tail (list 'loop f params '() after)))
+                       (on-flonums (after-join f (caddr copy) (list-ref copy 4))))
+                  (list 'join f (caddr copy) on-flonums
+                        (list 'join j params (after-join j params after) body))))))))))
+
 ;; Is this atom held as a double? Arithmetic with one of them is done on doubles.
 (define (double-atom? a)
   (if (record? a) (var-info a) (flonum? (cadr a))))
 (define (arithmetic? op) (and (assq op arithmetic-variants) #t))
-(define flonum-ops (append '(%flsqrt %flfloor) (map caddr arithmetic-variants)))   ; they take doubles
+(define flonum-ops (append '(%flsqrt %flfloor %root?) (map caddr arithmetic-variants)))   ; they take doubles
 (define (flonum-op? op) (memq op flonum-ops))
 
 ;; ---- 3. Sweep ---------------------------------------------------------------------------------
@@ -533,6 +571,8 @@
      (let ((body (clean body)))
        (set! trail '())
        (set! split-budget (if (and exact-names (mentions-flonums? body)) split-limit 0))
+       (set! mentions (and (> split-budget 0) (make-table)))
+       (if mentions (count-mentions! body))
        (for-each (lambda (p) (define-type! p 'any)) params)
        (let ((body (specialize-types body)))
          (undo-to! '())                   ; that a global is bound holds on these paths only

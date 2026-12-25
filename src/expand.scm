@@ -101,11 +101,6 @@
 ;; What src/modules.scm adds.
 (define imports (make-table))            ; name of a variable -> its name in the module that defines it
 (define top-forms (make-table))          ; name -> procedure from a top-level form to a list of core forms
-;; (include-for-size "file"), at top level: include it, but calls in there stay calls, for what is rarely used in long programs.
-(define for-size (make-table))           ; the names of its procedures
-(define (for-size! items)
-  (for-each (lambda (i) (if (eq? (car i) 'define) (table-set! for-size (cadr i) #t))) items)
-  items)
 (define (note-macro! name source) #f)    ; called for each macro of the program
 (define (note-definition! name x) #f)    ; and for each definition, for src/debugger.scm
 
@@ -677,7 +672,6 @@
        '())
       (('define-macro . _) (syntax-error "bad define-macro" form))
       (('include path) (read-forms path library?))
-      (('include-for-size path) (for-size! (read-forms path library?)))
       (('define-wrapper . rest)           ; lib/wrappers.scm: primitives as procedures
        (list (expand-definition (normalize-define form))))
       (('define . rest)
