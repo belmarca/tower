@@ -174,6 +174,20 @@
           #t)
         #f)))
 
+;; The same for all of s, if every byte is ASCII; else #f. Strings are padded with zeros to whole words.
+(define-primitive (%add-ascii! (out value) (s value)) value
+  (let* ((bytes (output-buffer-bytes out)) (fill (fixnum->word (output-buffer-fill out)))
+         (n (string-object-length s)) (start (string-object-bytes s)) (end (+ start n)))
+    (if (<= (+ fill n) (string-object-length bytes))
+        (let loop ((p start))
+          (cond ((>= p end)
+                 (copy-bytes! (+ (string-object-bytes bytes) fill) start n)
+                 (set-output-buffer-fill! out (word->fixnum (+ fill n)))
+                 #t)
+                ((= (bitwise-and (load p) (shift-left #x0101010101010101 7)) 0) (loop (+ p 8)))
+                (else #f)))
+        #f)))
+
 (define-primitive (%room? (out value) (n value)) value ; for n more bytes
   (<= (+ (fixnum->word (output-buffer-fill out)) (fixnum->word n)) (string-object-length (output-buffer-bytes out))))
 

@@ -103,7 +103,7 @@
 (define (r7:open-input-string t) (%new-port (open-input-string (%utf8 t 'open-input-string)) #t))
 (define (%open-accumulator textual?) (%new-port (open-output-string) textual?))
 (define (r7:open-output-string) (%open-accumulator #t))
-(define (r7:get-output-string p) (utf8->text (%accumulated p #t 'get-output-string)))
+(define (r7:get-output-string p) (%bytes->text (%accumulated p #t 'get-output-string)))
 (define (r7:open-input-bytevector b)
   (%new-port (open-input-string (%bytes b 'open-input-bytevector)) #f))
 (define (r7:open-output-bytevector) (%open-accumulator #f))
@@ -116,18 +116,23 @@
 
 ;;; ---------------------------------------------------------------- Input
 
-(define (r7:read-char . l)
-  (let* ((p (if (pair? l) (car l) (%current-input))) (in (%quick-input p #t)))
-    (or (and in (%take-char! in)) (read-char (%input p #t 'read-char)))))
-(define (r7:peek-char . l)
-  (let* ((p (if (pair? l) (car l) (%current-input))) (in (%quick-input p #t)))
-    (or (and in (%next-char in)) (peek-char (%input p #t 'peek-char)))))
-(define (r7:read-u8 . l)
-  (let* ((p (if (pair? l) (car l) (%current-input))) (in (%quick-input p #f)))
-    (or (and in (%take-byte! in)) (read-byte (%input p #f 'read-u8)))))
-(define (r7:peek-u8 . l)
-  (let* ((p (if (pair? l) (car l) (%current-input))) (in (%quick-input p #f)))
-    (or (and in (%next-byte in)) (peek-byte (%input p #f 'peek-u8)))))
+;; The case with a port is all that a loop over a file executes: a few tests. So what is rare is a procedure of its own.
+(define r7:read-char
+  (case-lambda (() (r7:read-char (%current-input)))
+               ((p) (let ((in (%quick-input p #t))) (or (and in (%take-char! in)) (%read-char-slowly p))))))
+(define (%read-char-slowly p) (read-char (%input p #t 'read-char)))
+(define r7:peek-char
+  (case-lambda (() (r7:peek-char (%current-input)))
+               ((p) (let ((in (%quick-input p #t))) (or (and in (%next-char in)) (%peek-char-slowly p))))))
+(define (%peek-char-slowly p) (peek-char (%input p #t 'peek-char)))
+(define r7:read-u8
+  (case-lambda (() (r7:read-u8 (%current-input)))
+               ((p) (let ((in (%quick-input p #f))) (or (and in (%take-byte! in)) (%read-u8-slowly p))))))
+(define (%read-u8-slowly p) (read-byte (%input p #f 'read-u8)))
+(define r7:peek-u8
+  (case-lambda (() (r7:peek-u8 (%current-input)))
+               ((p) (let ((in (%quick-input p #f))) (or (and in (%next-byte in)) (%peek-u8-slowly p))))))
+(define (%peek-u8-slowly p) (peek-byte (%input p #f 'peek-u8)))
 
 (define (r7:char-ready? . l) (%input-ready? (%input (if (pair? l) (car l) (%current-input)) #t 'char-ready?)))
 (define (r7:u8-ready? . l) (%input-ready? (%input (if (pair? l) (car l) (%current-input)) #f 'u8-ready?)))
@@ -199,21 +204,27 @@
     (%let-go!)
     done?))
 
-(define (r7:write-char c . l)
-  (let* ((p (if (pair? l) (car l) (%current-output))) (out (%quick-output p #t)))
-    (if (not (and out (%put-quickly! out c #t))) (begin (%code c 'write-char) (write-char c (%output p #t 'write-char))))))
-(define (r7:newline . l)
-  (let* ((p (if (pair? l) (car l) (%current-output))) (out (%quick-output p #t)))
-    (if (not (and out (%put-quickly! out #\newline #t))) (newline (%output p #t 'newline)))))
-(define (r7:write-u8 b . l)
-  (let* ((p (if (pair? l) (car l) (%current-output))) (out (%quick-output p #f)))
-    (if (not (and out (%put-quickly! out b #f)))
-        (write-byte (%byte b 'write-u8) (%output p #f 'write-u8)))))
+(define r7:write-char
+  (case-lambda ((c) (r7:write-char c (%current-output)))
+               ((c p) (let ((out (%quick-output p #t))) (if (not (and out (%put-quickly! out c #t))) (%write-char-slowly c p))))))
+(define (%write-char-slowly c p) (%code c 'write-char) (write-char c (%output p #t 'write-char)))
+(define r7:newline
+  (case-lambda (() (r7:newline (%current-output)))
+               ((p) (let ((out (%quick-output p #t))) (if (not (and out (%put-quickly! out #\newline #t))) (%newline-slowly p))))))
+(define (%newline-slowly p) (newline (%output p #t 'newline)))
+(define r7:write-u8
+  (case-lambda ((b) (r7:write-u8 b (%current-output)))
+               ((b p) (let ((out (%quick-output p #f))) (if (not (and out (%put-quickly! out b #f))) (%write-u8-slowly b p))))))
+(define (%write-u8-slowly b p) (write-byte (%byte b 'write-u8) (%output p #f 'write-u8)))
+
 
 (define r7:write-string
   (case-lambda
     ((t) (r7:write-string t (%current-output)))
-    ((t p) (%write-part t 0 (%chars-length (%chars t 'write-string)) (%output p #t 'write-string)))
+    ((t p)
+     (let ((chars (%chars t 'write-string)) (out (%quick-output p #t)))
+       (if (not (and out (string? chars) (not (%thread)) (%add-ascii! out chars)))
+           (%write-part t 0 (%chars-length chars) (%output p #t 'write-string)))))
     ((t p . range)
      (let ((port (%output p #t 'write-string)))
        (%with-range 'write-string range (%chars-length (%chars t 'write-string)) (lambda (start end) (%write-part t start end port)))))))
