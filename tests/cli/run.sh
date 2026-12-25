@@ -44,7 +44,7 @@ try 64 'which program?'               tower -o x
 try 64 'one program at a time'        tower one.scm two.scm
 try 64 'cannot write in /nonexistent' tower one.scm -o /nonexistent/x
 try 65 'cannot write file'            tower one.scm -c -o /nonexistent/x.c
-try 70 'make a directory in /nonexistent' env TMPDIR=/nonexistent tower debug one.scm
+try 65 'make a directory in /nonexistent' env TMPDIR=/nonexistent tower debug one.scm
 try 0  'SEGMENT'                      tower one.scm -c
 
 # A file next to the program that has the name of our C code is not ours.
@@ -546,6 +546,11 @@ fi
 # Small programs with one mistake each, see there: what tower run and the REPL say.
 if command -v python3 >/dev/null; then
     "$root/tests/compiler/fuzz/mistakes.py" --count 20 --modes run,repl --jobs 2 || failed=$((failed + 1))
+fi
+
+# Builds that fail or are ended leave nothing behind.
+if command -v python3 >/dev/null; then
+    "$here/leftovers.py" || failed=$((failed + 1))
 fi
 
 [ $failed = 0 ] && echo "command line: $number tests passed"
