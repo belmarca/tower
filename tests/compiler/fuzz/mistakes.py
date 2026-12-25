@@ -2,7 +2,7 @@
 """Small programs with one mistake each: does everything that runs them say the same, and well?
 
     mistakes.py [--first N] [--count N] [--jobs N] [--kinds arity,type,unbound,form,text,export]
-                [--modes run,separate,whole,repl] [--build DIR] [--r7rs]
+                [--modes run,separate,c,whole,repl] [--build DIR] [--r7rs]
     mistakes.py --show N        print program N, and what each says
 
 fuzz.py puts a hundred programs into one, so what is wrong with a program as a whole can hide
@@ -21,6 +21,9 @@ Expected, of tower run, of the executable (compiled separately, and as a whole),
 A mistake in a procedure of the user is found when it is called, a wrong number of operands for a
 primitive by the compiler, so there the seed is not asked.
 
+Mode c is --whole as far as the C code: what the compiler says, without gcc, which takes seconds for
+the whole library each time. So whole itself is not one of the modes if you do not ask for it.
+
 --r7rs: programs in R7RS, without the seed. Their calls are of any name that (scheme base) and the
 others export, also of syntax, with any number of arguments; kinds call,unbound,form,text,import.
 """
@@ -32,7 +35,7 @@ from limited import run, stop_all_on_signals
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 KINDS, KINDS_OF_R7RS = ('arity', 'type', 'unbound', 'form', 'text', 'export'), ('call', 'call', 'unbound', 'form', 'text', 'import')
-MODES = ('run', 'separate', 'whole', 'repl')
+MODES = ('run', 'separate', 'c', 'repl')
 
 # ---- What there is to call
 
@@ -42,7 +45,7 @@ NOT_CALLED = set('''sleep exit wait-for-input wait-for-output export-library hid
     command-line file-time list-directory list-files environment-variable specialize advise unadvise trace untrace
     procedure-position procedure-source procedure-parameters procedure-name procedure-captured procedure->string continuation-frames
     error-frames frame-name frame-position show-frames describe peek-char read-char peek-byte read-byte read-line read-all read
-    thread-interrupt! thread-raise! at-exit symbol-hash string-hash make-vector make-string make-symbol call/cc'''.split())
+    thread-interrupt! thread-raise! at-exit symbol-hash string-hash make-vector make-string make-symbol call/cc apply'''.split())
 
 
 def procedures():
@@ -170,7 +173,7 @@ class Program:
         return use
 
 
-R7RS_IMPORTS = '(import (scheme base) (scheme char) (scheme cxr) (scheme inexact) (scheme lazy) (scheme write))'
+R7RS_IMPORTS = '(import (scheme base) (scheme case-lambda) (scheme char) (scheme cxr) (scheme inexact) (scheme lazy) (scheme write))'
 # They read, or give what is never the same, or is not determined.
 NOT_CALLED_R7RS = set("""read-char peek-char read-line read-string read-u8 peek-u8 read-bytevector read-bytevector! char-ready? u8-ready? features read-error?
     current-input-port current-output-port current-error-port make-string make-vector make-bytevector make-list call/cc call-with-current-continuation
@@ -253,7 +256,7 @@ def normalized(message, seed=False):
     message = re.sub(r'^typed:', 'FILE:', re.sub(r'error: typed:', 'error: FILE:', message))
     message = message.replace('#<procedure lambda FILE', '#<procedure FILE')
     if seed:
-        message = re.sub(r'#<procedure [^>]*>( takes [^"\n]*?, got )?', lambda m: '#<procedure>' + (' got ' if m[1] else ''), message)
+        message = re.sub(r'#<procedure \S+( [^>]*)?>( takes [^"\n]*?, got )?', lambda m: '#<procedure>' + (' got ' if m[2] else ''), message)
     return message
 
 
@@ -263,7 +266,7 @@ class Said:
         self.status, self.out = status, out
         lines = err.split('\n')
         self.warnings = [l for l in lines if 'warning: ' in l]
-        rest = [l for l in lines if l and l not in self.warnings]
+        rest = [l for l in lines if l and l not in self.warnings and l != 'tower: compiling the library, once']
         self.message = rest[0] if rest else ''
         self.raw = err
 
@@ -284,7 +287,7 @@ def say(mode, program, dir):
             f.write('\n'.join(lines) + '\n')
     env = {**os.environ, 'TOWER_MEMORY': '1000', 'OPT': '-O0', 'JOBS': '1'}
     # the program runs in a directory of its own: it may write files
-    go = lambda command, input=b'': run(['env', '-C', dir + '/there'] + command, 60, 1200, input, env)
+    go = lambda command, input=b'', seconds=60: run(['env', '-C', dir + '/there'] + command, seconds, 1200, input, env)
     tower = ROOT + '/bin/tower'
     text = lambda b: b.decode('utf-8', 'replace').replace(dir + '/', '')
     if mode == 'seed':
@@ -295,8 +298,11 @@ def say(mode, program, dir):
         status, out, err = go([tower] + ['--r7rs'] * r7rs, f',load "{dir}/main.scm"\n'.encode())
         out = re.sub(rb'^.*?\n> ', b'', out, count=1, flags=re.S)
         out = re.sub(rb'(\n?)> \n?$', rb'\1', out)
-    else:
-        status, out, err = go([tower] + ['--whole'] * (mode == 'whole') + [dir + '/main.scm', '-o', dir + '/main'])
+    elif mode == 'c':
+        status, out, err = go([tower, '--whole', dir + '/main.scm', '-c', '-o', dir + '/main.c'])
+        out, err = b'', out + err
+    else:                                       # the first one compiles the library as well
+        status, out, err = go([tower] + ['--whole'] * (mode == 'whole') + [dir + '/main.scm', '-o', dir + '/main'], seconds=900)
         if status == 0:
             warnings = out + err
             status, out, err = go([dir + '/main'])
@@ -320,6 +326,11 @@ def problems(program, modes, dir):
                     ok = got.startswith(want) or want in got
                 if not ok:
                     found.append(f'{mode} says something else than {first}')
+            elif mode == 'c' and a.status != 65:    # it has not run
+                if b.status != 0 or b.message:
+                    found.append(f'c is refused, but not {first}')
+                elif sorted(map(normalized, a.warnings)) != sorted(map(normalized, b.warnings)):
+                    found.append(f'c has other warnings than {first}')
             elif (a.status, a.out, normalized(a.message)) != (b.status, b.out, normalized(b.message)):
                 found.append(f'{mode} says something else than {first}')
             elif sorted(map(normalized, a.warnings)) != sorted(map(normalized, b.warnings)):
@@ -329,6 +340,9 @@ def problems(program, modes, dir):
             file, line = program.at             # an open parenthesis or string may be noticed later
             if not (f'{file}:{line}:' in a.raw or program.kind == 'text' and re.search(re.escape(file) + r':\d+:', a.message)):
                 found.append(f'refused, but not with {file}:{line}')
+        elif '(set! nosuch' in str(program.files):      # an error for the seed, for the others a warning
+            if 'wrong 1' in str(program.files) or program.where in ('top', 'value'):
+                found += [f'{mode} does not warn' for mode in modes if 'unbound variable: nosuch' not in said[mode].raw and program.where != 'branch']
         elif program.flat:
             said['seed'] = s = say('seed', program, dir + '-seed')
             if 'unbound variable: %' not in s.out + s.message and \
@@ -372,6 +386,7 @@ def main():
     stop_all_on_signals()
     make = R7RSProgram if o.r7rs else Program
     kinds, modes = o.kinds.split(',') if o.kinds else KINDS_OF_R7RS if o.r7rs else KINDS, o.modes.split(',')
+    o.build = os.path.abspath(o.build)
     os.makedirs(o.build, exist_ok=True)
 
     def one(number):
