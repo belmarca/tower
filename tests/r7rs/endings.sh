@@ -187,6 +187,11 @@ printf '%s\n' "$library" >e.scm
 if "$root/bin/tower" --r7rs e.scm -c -o e.c && grep -q '(test drop)effect!\|(test drop)used' e.c && ! grep -q 'unused' e.c
 then passed=$((passed + 1)); else failed=$((failed + 1)); echo '  FAILED: what is compiled of a library'; fi
 
+# In the REPL the evaluator runs the code of our SRFIs, with all primitives that it uses.
+if [ "$(printf '%s\n' '(import (scheme base) (srfi 69) (srfi 151))' '(define t (make-hash-table))' '(hash-table-set! t "a" 5)' \
+        '(list (hash-table-ref/default t "a" 0) (bitwise-xor 5 1) (arithmetic-shift 1 4))' | "$root/bin/tower" --r7rs 2>&1 | grep -o '(5 .*')" = '(5 4 16)' ]
+then passed=$((passed + 1)); else failed=$((failed + 1)); echo '  FAILED: SRFIs in the REPL'; fi
+
 # SRFIs: a library of the program itself goes before ours; mistakes have the same place wherever we are installed.
 mkdir -p srfi
 printf '%s' '(define-library (srfi 6) (export mine) (import (scheme base)) (begin (define mine 1)))' >srfi/6.sld
