@@ -353,7 +353,7 @@
 ;; let, do, if, call and tail (docs/IR.md), and all passes keep it. As the operation can be delivered to where
 ;; it does not come from, but at once, we remember the last one.
 (define-record spot
-  inlinee      ; what `inside' in optimize.scm made
+  inlinee      ; what `new-mark' in optimize.scm made
   line         ; of the call, if it is marked
   info)        ; static data: see origin-data in backend-c.scm
 (define origin '())

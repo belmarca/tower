@@ -56,7 +56,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('dropped-effects', 'operations are dropped with their effects', 'src/optimize.scm',
      '(op-droppable? (cadr x))', '#t'),
     ('assigned-procedure', 'a local procedure called once is inlined though it is assigned', 'src/optimize.scm',
-     '(= (var-sets v) 0) (eqv-fixnum?', '(eqv-fixnum?'),
+     '(= (var-sets v) 0) (> (var-refs v) 0)', '(> (var-refs v) 0)'),
     ('loop-parameters', 'every parameter of a recursive procedure is thought to stay the same', 'src/optimize.scm',
      '(every (lambda (args) (eq? p (cdr (assq p (map cons params args))))) calls)', '#t'),
     ('specialized-assigned', 'a parameter that is assigned is thought to stay the same', 'src/optimize.scm',
@@ -76,8 +76,10 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('lost-self', 'the closure is not saved when a procedure that reads it waits for a collection', 'src/backend-c.scm',
      '(if (and closure? (not label?)) " | WITH_SELF" "")', '""'),
     ('slow-untested', 'slow arithmetic makes no space test, though its caller has made none either', 'src/backend-c.scm',
-     "(if (or (> cost 0) (eq? kind 'tested-entry))",
-     "(if (and (not (string-prefix? \"f__exact\" name)) (or (> cost 0) (eq? kind 'tested-entry)))", 'exact'),
+     "(if (or (eq? kind 'tested-entry)",
+     "(if (or (and (eq? kind 'tested-entry) (not (string-prefix? \"f__exact\" name)))", 'exact'),
+    ('lost-test', 'the test before a frame, behind the way that just returns, is lost', 'src/backend-c.scm',
+     "((eq? (car (cadr t)) '%test) (emit-test!) ", "((eq? (car (cadr t)) '%test) "),
     ('module-names', 'variables of different modules with one name are the same', 'src/modules.scm',
      '(if this-unit (symbol-append this-unit "#" name) name)', 'name', 'separate'),
     ('imported-names', 'an imported name wins over the definition of the module itself', 'src/modules.scm',
@@ -139,11 +141,14 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('part-options', 'parts are kept when the options of the C compiler change', 'src/run.scm',
      '(list (compiler-version) (compiler-command) hash all)', '(list (compiler-version) hash all)', 'projects', 'options,options,options'),
     ('places', 'the names of constants stay where they were when others are added', 'src/backend-c.scm',
-     '(place-is (named-c (cdr e)) "data0" (car e))', '(place-is (named-c (cdr e)) "data0" (min 1500 (car e)))', 'projects', 'add,remove,number,body'),
+     '(place-is (cdr e) (array-c array) (car e))', '(place-is (cdr e) (array-c array) (min 1500 (car e)))', 'projects', 'add,remove,number,body'),
     ('link-objects', 'an executable is kept when a module has changed', 'src/run.scm',
      '(map hash-of objects)', "'()", 'projects', 'number,number,body,number'),
     ('link-output', 'an executable is kept when somebody has replaced it', 'src/run.scm',
      '(cons (try (lambda () (hash-of output)) (lambda (c) #f)) key)', '(cons #t key)', 'projects', 'nothing,nothing,nothing,nothing'),
+    # Parts of a whole program that TOWER_PARTS keeps
+    ('kept-options', 'the objects kept for make do not depend on the options of the C compiler', 'bin/tower',
+     'echo "${CC:-gcc} $flags $link $(basename "$c")"; ', '', 'parts'),
     # Exact numbers and flonums: hunted with --arithmetic
     ('sum-overflow', 'the sum of two fixnums is thought to be one', 'src/arithmetic.scm',
      '(+ %exact+ %sum-fits? %wrap+ +)', '(+ %exact+ #f %wrap+ +)', 'arithmetic'),
@@ -250,6 +255,9 @@ def hunt_mistakes(copy):
 
 
 def hunt(copy, mode='gc', kinds=''):
+    if mode == 'parts':
+        status, out, err = run([ROOT + '/tests/cli/parts.sh', copy], 1800, COMPILER_MEMORY)
+        return 'NOT CAUGHT' if status == 0 else 'caught by tests/cli/parts.sh: ' + '; '.join(re.findall('FAILED: (.*)', out.decode()))
     if mode == 'mistakes':
         return hunt_mistakes(copy)
     if mode == 'projects':

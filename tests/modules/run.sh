@@ -279,7 +279,7 @@ check saved
 
 mkdir "$tmp/clauses" && cd "$tmp/clauses"
 cat >part.scm <<'end'
-(define area (case-lambda ((a) (list 'square a (length (list a)))) ((a b) (list 'rectangle a b (length (list a b)))) ((a . l) (list 'more a l))))
+(define area (case-lambda ((a) (list 'square a (length (list a)))) ((a b) (if (eq? a 'cube) (map (lambda (x) (list x b)) (list a b b)) (list 'rectangle a b (length (list a b))))) ((a . l) (list 'more a l))))
 end
 echo "(export area change) (include \"part.scm\")
 (define (change) 'no)" >m.scm

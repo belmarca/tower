@@ -588,8 +588,8 @@
     (cond ((scalar-type? (cadr f)) (cadr f))
           ((eq? (cadr f) 'pointer) '(maybe pointer))
           (else (list 'maybe (list 'borrowed (cadr f))))))
-  `((define-host-type ,name (c ,(string-append struct " *")) (release (c "free")))
-    (define-host (,(symbol-append 'make- name) ,@(map (lambda (f) (list (car f) (type f))) fields)) ,name
+  `((define-host-type ,(theirs name) (c ,(string-append struct " *")) (release (c "free")))
+    (define-host (,(theirs (symbol-append 'make- name)) ,@(map (lambda (f) (list (car f) (type f))) fields)) ,name
       (c ,(string-append struct " *it = calloc(1, sizeof *it);")
          ,(string-append "if (it) { "
                          (string-append* (map (lambda (f) (string-append (place f) " = " (parameter-c (car f)) "; ")) fields))
@@ -597,7 +597,7 @@
          "return it;"))
     ,@(append-map
        (lambda (f)
-         `((define-host (,(symbol-append name '- (car f)) (it ,name)) ,(result f) (c ,(place f)))
-           (define-host (,(symbol-append 'set- name '- (car f) '!) (it ,name) (value ,(type f))) void
+         `((define-host (,(theirs (symbol-append name '- (car f))) (it ,name)) ,(result f) (c ,(place f)))
+           (define-host (,(theirs (symbol-append 'set- name '- (car f) '!)) (it ,name) (value ,(type f))) void
              (c ,(string-append (place f) " = value;")))))
        fields)))

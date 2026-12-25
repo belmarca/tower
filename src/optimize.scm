@@ -16,7 +16,7 @@
   used        ; reached from the main program
   open?       ; a procedure that may be replaced while the program runs: see open-calls?
   linked?     ; a procedure of the library that this module will be linked to: see `lower-module'
-  inlined)    ; its description, once it has been inlined somewhere: see `inside'
+  inlined)    ; its description, once it has been inlined somewhere: see `mark-of'
 
 (define globals (make-table))
 (define (global-info name)
@@ -140,7 +140,7 @@
 
 ;; ---- Counting references ----------------------------------------------------------------------
 
-;; Sets var-refs and var-sets, and var-info to the number of plain calls.
+;; Sets var-refs and var-sets, and var-info to the number of plain calls. (It stays `procedure', see note-procedure!.)
 (define (count! x)
   (cond ((record? x) (set-var-refs! x (+ (var-refs x) 1)))
         ((pair? x)
@@ -150,7 +150,7 @@
            ((set-local!) (set-var-sets! (cadr x) (+ (var-sets (cadr x)) 1)))
            ((call)
             (let ((f (cadr x)))
-              (if (record? f) (set-var-info! f (+ (or (var-info f) 0) 1))))))
+              (if (and (record? f) (not (eq? (var-info f) 'procedure))) (set-var-info! f (+ (or (var-info f) 0) 1))))))
          (for-each-core count! x))))
 
 (define (reset-counts! v)
@@ -158,7 +158,7 @@
 
 ;; ---- Simplification ------------------------------------------------------------------------------
 
-(define inline-limit 14)
+(define inline-limit 20)
 (define leaf-limit 40)                   ; for procedures that only compute
 (define specialize-limit 80)
 (define specialize-depth 0)              ; how many specialized calls we are inside of
@@ -184,25 +184,42 @@
             (let loop ((b (cadr x)) (kept '()))
               (if (null? b)
                   (finish-let kept (simplify (caddr x)))
-                  (loop (cdr b) (bind-variable (caar b) (cadar b) #f kept)))))
+                  (loop (cdr b) (bind-variable (caar b) (cadar b) #f kept (caddr x))))))
            ((letrec)
-            (let* ((live (filter (lambda (b) (or (> (var-refs (car b)) 0) (> (var-sets (car b)) 0))) (cadr x)))
+            (let* ((used (filter (lambda (b) (or (> (var-refs (car b)) 0) (> (var-sets (car b)) 0))) (cadr x)))
+                   (handed (filter (lambda (b) (handed-on? (car b) (caddr x))) used))
+                   (live (filter (lambda (b) (not (memq b handed))) used))
                    (once (filter (lambda (b) (single-call? (car b) (cadr b))) live)))
+              (define (simplify-body)      ; none of `handed' mentions another
+                (for-each (lambda (b) (set-var-value! (car b) (simplify (cadr b)))) handed)
+                (simplify (caddr x)))
               ;; A lone procedure that does not call itself is just a let.
               (if (and (pair? once) (null? (cdr live))
                        (not (mentions? (cadr (car once)) (list (caar once)))))
                   (begin (set-var-value! (caar once) (cons 'inline (cadar once)))
-                         (simplify (caddr x)))
-                  (let ((bindings (map (lambda (b) (list (car b) (simplify (cadr b)))) live)))
+                         (simplify-body))
+                  (let ((bindings (simplify-procedures live)))
                     (if (null? bindings)
-                        (simplify (caddr x))
-                        (list 'letrec bindings (simplify (caddr x))))))))
+                        (simplify-body)
+                        (list 'letrec bindings (simplify-body)))))))
            ((prim) (simplify-prim (cadr x) (map simplify (cddr x))))
            ((call) (simplify-call (cadr x) (map simplify (cddr x))))
            (else (map-core simplify x))))))
 
-;; Decide what to do with `v`, bound to e. Returns the bindings to keep, latest first.
-(define (bind-variable v e simplified? kept)
+;; Of these local procedures the ones to keep, simplified. The others are small, like the global ones that become part of their
+;; callers, and are only called: by those that come after them, and by the body.
+(define (simplify-procedures l)
+  (let loop ((l l) (kept '()))
+    (if (null? l) (reverse kept)
+        (let ((v (caar l)) (e (simplify (cadar l))))
+          (if (and (only-called? v e) (small? e #f) (not (any (lambda (x) (mentions? x (list v))) (cons e (map cadr kept)))))
+              (begin (set-var-value! v (cons 'copy e)) (loop (cdr l) kept))
+              (begin (note-procedure! v e) (loop (cdr l) (cons (list v e) kept))))))))
+;; We keep v, bound to e. If that is a procedure, `known-procedure?' will say so.
+(define (note-procedure! v e) (if (and (lambda-form? e) (= (var-sets v) 0)) (set-var-info! v 'procedure)))
+
+;; Decide what to do with `v`, bound to e in body. Returns the bindings to keep, latest first.
+(define (bind-variable v e simplified? kept body)
   (if (and (not simplified?) (single-call? v e))
       (begin (set-var-value! v (cons 'inline e)) kept)
       (let ((e (if simplified? e (simplify e))))
@@ -213,20 +230,31 @@
                (set-var-value! v e)
                (if simplified? (set-var-info! v 'parameter))
                kept)
-              ((and simplified? (lambda-form? e) (not (list-ref e 3)) (= (var-sets v) 0) (> (var-refs v) 0)
-                    (eqv-fixnum? (var-refs v) (var-info v)) (or (= (var-refs v) 1) (small? e #f)))
+              ((and simplified? (only-called? v e) (or (= (var-refs v) 1) (small? e #f)))
                (set-var-value! v (cons 'copy e))
                kept)
+              ((and (lambda-form? e) (handed-on? v body)) (set-var-value! v e) kept)
               ((and (= (var-refs v) 0) (= (var-sets v) 0) (droppable? e)) kept)
-              (else (cons (list v e) kept))))))
+              (else (note-procedure! v e) (cons (list v e) kept))))))
+
+;; Is v, bound to a lambda, mentioned just once, to give it to somebody? Then the lambda goes there, so that for instance
+;; `map', which gives its procedure to %map1, does not hide it. Not into another lambda, and a loop is one: it
+;; would be made each time. Else it does not matter when it is made: that does nothing that anybody can see.
+(define (handed-on? v body)
+  (define (here? x)
+    (cond ((record? x) (eq? x v))
+          ((lambda-form? x) #f)
+          (else (let ((found #f)) (for-each-core (lambda (x) (if (and (not found) (here? x)) (set! found #t))) x) found))))
+  (and (= (var-refs v) 1) (= (var-sets v) 0) (eqv-fixnum? (var-info v) 0) (here? body)))
 
 (define (finish-let kept body)
   ;; One variable per let from here on, which also fixes the order.
   (fold-left (lambda (body b) (list 'let (list b) body)) body kept))
 
+(define (only-called? v e)               ; is it a procedure, and all that we do with it is to call it?
+  (and (lambda-form? e) (not (list-ref e 3)) (= (var-sets v) 0) (> (var-refs v) 0) (eqv-fixnum? (var-refs v) (var-info v))))
 (define (single-call? v e)
-  (and (lambda-form? e) (= (var-refs v) 1) (= (var-sets v) 0) (eqv-fixnum? (var-info v) 1)
-       (not (list-ref e 3))))
+  (and (only-called? v e) (= (var-refs v) 1)))
 (define (eqv-fixnum? a b) (and (fixnum? a) (= a b)))
 
 (define (droppable? x)
@@ -258,15 +286,16 @@
         ((eq? (car x) 'call) (list 'begin mark (map-core (lambda (x) (mark-calls mark x)) x)))
         (else (map-core (lambda (x) (mark-calls mark x)) x))))
 
-;; x is what the body of procedure g has become where g was called. If g is one of the program, leave
-;; a mark: when something fails in there, or calls, the backtrace shows g too. The mark
-;; makes no code, and nobody shall take it for something that the program does.
-(define (inside g x)
-  (let ((source (list-ref (global-value g) 5)))
-    (if (or (not (pair? source)) (not (car source)) (string-prefix? "lib/" (car source)) (of-record? (global-value g))) x
-        (begin
-          (if (not (global-inlined g)) (set-global-inlined! g (list 'prim '%inside (list 'quote (make-inlinee (description-of (global-value g)) #f)))))
-          (with-mark (global-inlined g) x)))))
+;; When the body of a procedure of the program takes the place of a call, it gets a mark: when something fails in
+;; there, or calls, the backtrace shows the procedure too. The mark makes no code, and nobody shall take it for
+;; something that the program does. This is the one for a global procedure, or #f.
+(define (mark-of g)
+  (or (global-inlined g)
+      (let ((e (global-value g))) (if (of-record? e) #f (begin (set-global-inlined! g (new-mark e)) (global-inlined g))))))
+(define (new-mark e)
+  (let ((source (list-ref e 5)))
+    (if (or (not (pair? source)) (not (car source)) (string-prefix? "lib/" (car source))) #f
+        (list 'prim '%inside (list 'quote (make-inlinee (description-of e) #f))))))
 ;; Did define-record make it? It fails in its own name, which says enough.
 (define (of-record? e)
   (match (list-ref e 4)
@@ -294,16 +323,16 @@
                  ((and (pair? v) (eq? (car v) 'inline))
                   (let ((e (cdr v)))
                     (if (= (length args) (length (caddr e)))
-                        (apply-lambda e args)
+                        (apply-lambda e args #f)
                         (cons 'call (cons (simplify e) args)))))
                  ((and (pair? v) (eq? (car v) 'copy))
                   (if (= (length args) (length (caddr (cdr v))))
-                      (apply-lambda (counted-copy (cdr v)) args)
+                      (apply-lambda (counted-copy (cdr v)) args (new-mark (cdr v)))
                       (cons 'call (cons (cdr v) args))))
                  ((and (eq? (var-info f) 'parameter) (wrong-number? v args)) (arity-error v args))
                  (else (simplify-call v args)))))
         ((and (lambda-form? f) (not (list-ref f 3)) (= (length args) (length (caddr f))))
-         (apply-lambda f args))
+         (apply-lambda f args #f))
         ;; Most procedures mention %trap, which is never inlined. To simplify it now, and with it all that shows errors, would
         ;; be too early: what we are in is not finished, so nothing in there could inline it.
         ((or (self? f '%trap) (self? f '%downward)) (cons 'call (cons f args)))    ; the latter: see downward.scm
@@ -316,12 +345,12 @@
                            (let ((x (call-of-clause e args))) (if x (simplify-call (cadr x) (cddr x)) (cons 'call (cons f args)))))
                           ((or (not (= (length all) (length (caddr e)))) (and exact-names (rare-operation? (global-name g))))
                            (cons 'call (cons f args)))
-                          ((small? e (global-name g)) (inside g (apply-lambda (counted-copy e) all)))
+                          ((small? e (global-name g)) (apply-lambda (counted-copy e) all (mark-of g)))
                           ((worth-specializing? e (global-name g) all)
                            (set! specialize-depth (+ specialize-depth 1))
-                           (let ((x (apply-lambda (counted-copy e) all)))
+                           (let ((x (apply-lambda (counted-copy e) all (mark-of g))))
                              (set! specialize-depth (- specialize-depth 1))
-                             (inside g x)))
+                             x))
                           (else (cons 'call (cons f args))))))
                  (else (cons 'call (cons (simplify f) args))))))
         (else (cons 'call (cons (simplify f) args)))))
@@ -358,13 +387,13 @@
         (let ((n (- (length (caddr e)) (if (list-ref e 3) 1 0))))
           ((if (list-ref e 3) >= =) (length args) n)))))
 
-;; ((lambda (x ...) body) arg ...) with simplified args
-(define (apply-lambda e args)
+;; ((lambda (x ...) body) arg ...) with simplified args. The mark, or #f, is only for the body: the arguments are the caller's.
+(define (apply-lambda e args mark)
   (let loop ((params (caddr e)) (args args) (kept '()))
     (if (null? params)
-        (finish-let kept (simplify (list-ref e 4)))
+        (finish-let kept (let ((x (simplify (list-ref e 4)))) (if mark (with-mark mark x) x)))
         (loop (cdr params) (cdr args)
-              (bind-variable (car params) (car args) #t kept)))))
+              (bind-variable (car params) (car args) #t kept (list-ref e 4))))))
 
 ;; Arguments for a rest parameter become one, a list. No change if there are too few.
 (define (gather-rest args params)
@@ -373,10 +402,11 @@
         (append (list-head args n)
                 (list (fold-right (lambda (a l) (list 'prim 'cons a l)) ''() (list-tail args n)))))))
 
-;; Arithmetic with exact numbers (src/arithmetic.scm) without what it does if the operands or the result
-;; are no fixnums. Or else no procedure that adds something would be small. This part consists of tests and
-;; operations on atoms, and ends in the call of the procedure for all cases. Whatever else ends so is the program's own.
-;; And without the calls of %trap for wrong operands, of which only the tests are left.
+;; What is usually done of an operation that is written with tests. Or else no procedure that adds something, or
+;; that takes a part of a record, would be small. Of arithmetic with exact numbers (src/arithmetic.scm) it is without what it
+;; does if the operands or the result are no fixnums: tests and operations on atoms, at the end the call of
+;; the procedure for all cases. Whatever else ends so is the program's own. And without the calls of %trap for
+;; wrong operands, of which only the tests are left; the access to a record counts as one operation.
 (define (usual-part e)
   (define (atomic? x) (or (record? x) (memq (car x) '(quote global))))
   (define (simple? x)
@@ -388,10 +418,11 @@
       (('begin ('prim '%inside . _) x) (unusual? x))
       (_ #f)))
   (match e
-    (('if _ x (? unusual? _)) (usual-part x))
+    (('if ('prim '%record? . _) x ('call '(global %trap) . _)) x)
+    (('if _ x (? unusual? _)) (if exact-names (usual-part x) e))
     (('if test x ('call '(global %trap) . (? (lambda (args) (every atomic? args)) _))) (list 'begin test x))
     (_ e)))
-(define (any-usual? p e) (core-any-within? p e (and exact-names usual-part)))
+(define (any-usual? p e) (core-any-within? p e usual-part))
 
 ;; Is e at most this big, with no part that satisfies `bad?`?
 (define (within? e budget bad?)
@@ -413,14 +444,15 @@
                                               (and (eq? (car x) 'lambda) (not (eq? x e)))))))))
 
 ;; Also worth it: a bigger one, even with loops, that calls a procedure we give
-;; it, when we know which. It gets a version of its own, like a C++ template.
+;; it, when we know which. It gets a version of its own, like a C++ template. A procedure defined
+;; inside of the caller is known, too: then the version calls that directly.
 (define (worth-specializing? e name args)
   (and (< specialize-depth 4)
        (or (not (list-ref e 3)) (equal? (last args) ''()))      ; (map f l), not (map f l m)
        (any (lambda (b) (and (known-procedure? (cdr b)) (applies? e (car b)))) (map cons (caddr e) args))
        (within? e specialize-limit (lambda (x) (self? x name)))))
 (define (known-procedure? x)
-  (or (lambda-form? x) (and (pair? x) (eq? (car x) 'global) (known-global? (global-info (cadr x))))))
+  (or (lambda-form? x) (and (record? x) (eq? (var-info x) 'procedure)) (and (pair? x) (eq? (car x) 'global) (known-global? (global-info (cadr x))))))
 
 ;; Does e call its variable p, or give it to a global procedure that will?
 (define (applies? e p)

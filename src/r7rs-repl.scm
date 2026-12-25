@@ -41,7 +41,8 @@
           (eval-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) body))))))
 
 (define (top-level-form? x)
-  (and (pair? x) (memq (car x) '(begin define begin-for-syntax define-for-syntax define-macro define-values define-record-type define-syntax import define-library include)) #t))
+  (and (pair? x) (memq (car x) (append '(begin define begin-for-syntax define-for-syntax define-macro define-values define-record-type define-syntax import define-library include)
+                                     host-forms)) #t))
 
 (set! load-file
   (lambda (path)

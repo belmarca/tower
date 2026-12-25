@@ -105,9 +105,10 @@
 ;; state of the guard; and so do the tests, by R7RS, and to raise again we go back to that of the raise. But if there is no
 ;; dynamic-wind in between, nobody can tell on which stack the tests run. So they do on that of the raise, where
 ;; we are: there is nothing to come back to, and we leave only for a clause that fits.
-(define (%guard body handle) (%exit-to (lambda (k) (%guarded k body handle)) #f))
+(define (%guard body handle) (%exit-to (lambda (k) (%guarded k (%downward body) (%downward handle))) #f))
 ;; `%guard' becomes a part of each procedure that has a guard, as the optimizer sees that it calls a lambda it is given.
-;; So all that need not be there is here, or each guard would have 4 KB of C more, for 12 instructions less.
+;; So all that need not be there is here, or each guard would have 7 KB of C more, for a few instructions less. `%guarded' must
+;; not become a part, too: the optimizer does not see lambdas behind %downward, so it has no reason for that.
 (define (%guarded k body handle)
   (let ((outside (%dynamic)))
     (with-handler

@@ -16,7 +16,7 @@
 ;; defines is hidden from others, except for its description, `struct module'.
 (define (compiler-command)
   (string-append (setting "CC" "gcc") " -std=gnu23 " (setting "OPT" "-O2") " "
-                 (setting "CFLAGS" "")
+                 (setting "CFLAGS" "") (if (string-search (setting "CFLAGS" "") "-fsanitize") "" " -DFRAMES_FOR_GDB")
                  " -w -fno-math-errno -fPIC -fno-plt -fvisibility=hidden -ftls-model=initial-exec -DFOR_MODULE"))
 (define (runtime-directory) (string-append library-directory "../runtime/c"))
 (define (include-option) (string-append " -I " (quoted (runtime-directory)) " "))
@@ -293,7 +293,7 @@
     (define (link object exact? modules options)
       (shell "library=$(CFLAGS=$LIBRARY_CFLAGS \"$TOWER\" --archive " (if exact? "exact" "plain") ") && "
              (compiler-command) " " (quoted object) (object-files modules) " \"$library\" $LINK" options
-             " -lpthread -lm -o " (quoted (car arguments))))
+             " -lpthread -lm -o " (quoted (car arguments)) " && objcopy --wildcard -N 'k_*' -N 's_*' " (quoted (car arguments))))
     ;; The same for a main program that is kept: nothing, if that is what is there already.
     (define (link-kept exact? modules)
       (let* ((objects (cons (module-file path ".main.o") (map (lambda (m) (module-file m ".o")) modules)))

@@ -30,6 +30,13 @@
 
 #include "word.h"
 
+/* For each function gcc writes a table that tells how to find its caller. We need none, but gdb does. This tells the
+** assembler to put them into .debug_frame, for gdb only, which is not loaded and which `strip` removes, and not into .eh_frame,
+** for C++ exceptions and the reports of sanitizers, too. See "What gets into an executable" in docs/RUNTIME.md. */
+#if defined(FRAMES_FOR_GDB) && defined(__ELF__)
+asm(".cfi_sections .debug_frame");
+#endif
+
 /* Is part n of the generated file to be compiled? See `part-size` in backend-c.scm. */
 #ifdef PART
 # define IN_PART(n)  (PART == (n))
@@ -205,10 +212,11 @@ typedef CONVENTION word (*segment)(REGISTERS);
 ** to collect garbage. In the last two cases, someone has set vm.reserve to a
 ** huge value.
 **
-** The rule: a segment tests on entry if it allocates or pushes a frame; so does
-** a procedure that makes a tail call or has a rest parameter; a loop tests each
+** The rule: a segment tests before it allocates or pushes a frame; so does
+** a procedure before a tail call, or at once if it has a rest parameter; a loop tests each
 ** time around. In this way only a bounded amount of work and space lies between
-** two tests. A segment that is returned to needs none if it takes no more than
+** two tests. A procedure does it only on the ways that need it, and not when it
+** just returns: `place-tests` in src/backend-c.scm. A segment that is returned to needs none if it takes no more than
 ** the frame it pops: the space does not shrink. Nor does a frame for a call of
 ** slow arithmetic need one, up to 240 words: it is rare, and that procedure
 ** always tests (RARE_FRAME). What fits in the reserve: 240 words for the segment
@@ -266,8 +274,9 @@ _Noreturn void space_error(const char *segment);
 DECLARE(rt_retry);              /* in control.c: do what is needed, then start `segment` again... */
 DECLARE(rt_retry_return);       /* ... or return a1 again */
 
-/* The test on entry to segment `name`, which has n arguments, or n | WITH_SELF if it reads `self` as well. (If it does
-** not, there may be anything in that register.) `words` is what it needs beyond the reserve: usually 0. */
+/* The test of segment `name`, on entry or later, but before anything has happened: if it fails, the segment starts
+** again. It has n arguments, or n | WITH_SELF if it reads `self` as well. (If it does not, there may be anything in
+** that register.) `words` is what it needs beyond the reserve: usually 0. */
 #define WITH_SELF  (1 << 15)                                /* more than MAX_PASSED */
 #define POLL_MORE(name, n, words)  POLL_IF(!SPACE_FOR(words), name, n, words)
 #define POLL_IF(failed, name, n, words)                                   \
@@ -748,9 +757,8 @@ struct binding { word symbol, value; };
             ".irp name, " #__VA_ARGS__ "\n.reloc everything, BFD_RELOC_NONE, \\name\n.endr\n.popsection")
 
 /* The code has names for the places in the static data that it uses: k_f_1 for the first constant of f, s_x for
-** a symbol. In a program they are macros. The code of a module does not depend on where in its data something is,
-** so that a part is compiled again only if it changes: there they are external, and the part with the data
-** says where they are, with PLACE_IS. */
+** a symbol. They are external, and the part with the data says where they are, with PLACE_IS: so the other parts do
+** not depend on where in the data something is, and are compiled again only if they change themselves. */
 #define PLACE(name)       extern word name[]
 #define PLACE_IS(name, array, i)                                          \
     __asm__(".globl " #name "\n.hidden " #name "\n.set " #name ", " #array " + 8 * " #i)
