@@ -31,6 +31,14 @@ in there". It is made only where a form leaves its place: a macro's operand, a n
 **A set** is a list of scopes, the newest first, ending in that of the module. A new scope is always the newest: adding it is one `cons`. Sets are interned (each
 scope knows the sets that start with it), so equal sets are `eq?`, and `bound-identifier=?` compares two pointers.
 
+**What a macro returns is expanded with the empty set**, not with that of the place of use: its operands carry the full set of the place already, inserted
+names carry that of the macro's definition, and neither may get the other's. Only scopes made afterwards, by binding forms in or around the result, are joined to it. Hence the
+*invariant of joins*: **every scope of the outer set is newer than all scopes in the object**, so the join is a prefix put before a list. A test build asserts it at each join. What could break it:
+
+- A syntax object that a transformer kept from an earlier expansion, or got from `local-expand`: it is part of a result, so the outer set is empty.
+- `datum->syntax`, `define-macro`, and `eval` of data with syntax objects inside: the new scopes are for the raw parts only, and may be old. So these never wrap a datum that
+  contains syntax objects: they go through it, and leave the objects as they are.
+
 **A binding** `(symbol set phase meaning)` is kept in the newest scope of its set: a short list, or a table in the scope of a module. A lookup walks down the
 identifier's set, as it walks through the environment now. If a binding's set is exactly the rest of the list from there on, all other candidates are
 subsets of it, and the search ends: that is nearly every lookup. Otherwise it goes on, and two candidates of which none contains the other are the
@@ -51,7 +59,8 @@ error `x is ambiguous here`, with both places. What a binding leads to is as tod
 ## Macros
 
 A transformer is a procedure from a syntax object to a syntax object. Its input gets a new scope, and in its output this scope is flipped: what was
-inserted has it, what was passed through has not. `syntax-rules` and `syntax-case` share **one matcher and one filler of templates**, which work on patterns translated
+inserted has it, what was passed through has not. Usually it is still the newest and the flip is a pop; after a `local-expand` in the transformer it is
+not, and has to be looked for. `syntax-rules` and `syntax-case` share **one matcher and one filler of templates**, which work on patterns translated
 in advance. `syntax-rules` is built in, not a macro on top: as it only moves its input, it skips the flip and marks just the inserted names.
 That is less work than the aliases of today. (*Rejected*: `syntax-rules` as a `syntax-case` macro. More elegant, but all R7RS programs would run the
 evaluator for each macro of their own.)
@@ -68,12 +77,14 @@ local-expand syntax->list syntax-source`; and `define-macro` with `gensym`. The 
 
 Code that runs while expanding is at phase 1, what expands that code at phase 2, and so on, without a limit. A binding belongs to one phase.
 
-- `(import (for-syntax (my helpers)))` imports for phase 1 only: the library is loaded and run in the compiler, and is not part of the program.
+- `(import (for-syntax (my helpers)))` imports for phase 1 only: the library is loaded and run in the compiler, and is not part of the program. It takes any number of
+  import sets, and nests: `(for-syntax (for-syntax (my helpers)))` is for phase 2.
 - `define-for-syntax` and `begin-for-syntax` define and run at the next phase, in the order of the text.
 - **An identifier without a meaning at phase n means what it means at phase n-1**, in an instance for phase n of the library it is from, made when first needed. So
   `(import (scheme base) (tower syntax))` is enough to write `lambda` and `car` in a transformer. A variable of the module being expanded has no such instance: `helper is a
   variable of run time; use define-for-syntax`. *Rejected*: Racket's rule, that everything must be imported for each phase. It gives the same answers for all
   programs that it accepts, except where a local variable of run time hides an import. The fallback is also what makes the templates of a macro work one phase up.
+  It is in one place, in the lookup, where one line makes it strict for what a program writes.
 - **What runs it**: `lib/eval.scm`, on the core forms that the expander gives, as for `eval`. The standard library is the compiler's own, compiled, and shared
   by all phases. Libraries of the user have one instance per phase: `(a b)x` is there the global `1:(a b)x`, as `f` is `macro:f` in the core. So `tower run`, where program and
   compiler are one process, does not mix them up. Macros themselves are shared by all phases. *Rejected*: compiling transformers with gcc, 0.2 s for each.
@@ -102,6 +113,12 @@ lookup are a file of their own, `src/scopes.scm`, in the language that the seed 
 `,expand form` shows every step until nothing is left to expand: the macro, where it was defined, and the form before and after. Names that a macro inserted are shown as
 `tmp.1`, with the number of the step. It is one hook, where macros are applied; `(expansion-steps form environment)` gives the same as data.
 
+## Later
+
+**Languages as libraries.** Racket expands applications, constants and module bodies as `(#%app f x)`, `(#%datum . 5)`, `(#%module-begin form ...)`, with the scopes of the form around them, so a
+library can give them another meaning. Here the same is possible: the set of the place is at hand wherever a form is expanded, `(lookup '#%app scopes)` is one more lookup there, and a
+module's forms are expanded by one procedure. Nothing in this design is in the way; nothing of it will be built now.
+
 ## Files and tests
 
     src/scopes.scm      scopes, sets, syntax objects, bindings, lookup              about 150 lines
@@ -113,8 +130,8 @@ Tests: `tests/r7rs` and Chibi's suite as before; the C of the R7RS programs comp
 today's; `tests/r7rs/tower-syntax.scm` with the examples of the paper (macros that define macros, use-site scopes, local macros in bodies, ambiguity),
 phases 0 to 3, a library for syntax only, state at phase 1, and each error message above.
 
-## To decide
+## Decided
 
-1. Phases that fall back to the one below (proposed), or Racket's strict rule?
-2. The core's `define-macro` in the next step (proposed), or never?
-3. `let-syntax` keeps a scope for definitions in its body, as now (R7RS leaves it open; R6RS splices them into the context around it).
+1. Phases fall back to the one below. The owner has not seen this yet; strict is one line.
+2. The core's `define-macro` is for the next step.
+3. `let-syntax` keeps a scope for definitions in its body, as before (R7RS leaves it open; R6RS splices them into the context around it).
