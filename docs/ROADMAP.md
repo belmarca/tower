@@ -170,8 +170,9 @@ Fast builds still count, as far as the development loop needs them. The expander
       bench/: the collector (branch `generations`: decide again with programs that allocate much; size of the young part against the caches; huge pages);
       layout of objects and frames; the R7RS library (strings, output, `equal?`, `assoc`, hash tables, bignums); placement and alignment of code (moves small programs by up to
       20%); gcc's profile feedback and options for each part; time to start; memory bandwidth with several processors
-- [ ] A development build beside `make`: the compiler itself compiled as separate modules, so that a change of one line is there in seconds. A new part
-      of src/ costs nearly as much as all today, as places in the data move with nearly every edit (226 of 258 s CPU; branch `own-parts`). `make` stays as it is
+- [~] A development build: after a change of one line in the compiler, 88 of its 90 C files differ only in numbers, places in the data, but all are compiled
+      again (225 s CPU). With names for places, as modules have them, two or three are (branch `places`). Then `make quick`: the previous compiler
+      writes the C instead of the seed; `make` still starts from the seed
 - [ ] The REPL has no line editing of its own (`rlwrap` does it): history, completion of names, brackets
 - [~] SRFIs 1, 8, 69, 133, 132, 152, 26, 151, 28 and 2, in this order, at no cost for programs that do not import them; what a program does not use of
       any library is dropped (branch `srfi`)
