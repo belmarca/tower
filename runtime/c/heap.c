@@ -174,10 +174,14 @@ void add_root(word *place)
 struct range { word *start, *end; };
 struct ranges { struct range *at; size_t count, size; };
 
+#define WAITING 8
+
 struct worker {
     word *scan, *next, *end;                                /* the block being copied into */
     struct ranges grey;
     struct ranges holes;                                    /* room left in others, where something did not fit */
+    word *waiting[WAITING];                                 /* grey words whose objects are on their way to the cache, */
+    unsigned turn;                                          /* the oldest of them: see `scan` */
 };
 
 static pthread_mutex_t collect_lock = PTHREAD_MUTEX_INITIALIZER;    /* for the following, and taking blocks */
@@ -337,19 +341,41 @@ static word forward(struct worker *w, word v)
 /*
 ** Forward all words from p to end: whole objects, or fields of one. The collector spends most of its time
 ** here. If gcc does not put `copy` into it, it takes 1.2 to 1.5 times as long.
+**
+** Much of that is waiting for memory. So we ask for the object that a word points to, let the word wait in a
+** queue, and copy meanwhile what the oldest word there points to.
 */
 static void scan(struct worker *w, word *p, word *end)
 {
+    unsigned turn = w->turn;
     while (p < end) {
         word v = *p, tag = TAG_OF(v);
         if (tag == TAG_PAIR || tag == TAG_OBJECT) {
-            if (moves(w, UNTAG_PTR(v, tag))) *p = copy(w, v);
+            if (moves(w, UNTAG_PTR(v, tag))) {
+                __builtin_prefetch(UNTAG_PTR(v, tag));
+                word **oldest = &w->waiting[turn++ % WAITING], *place = *oldest;
+                *oldest = p;
+                if (place) *place = copy(w, *place);
+            }
         } else if (UNLIKELY(IS_HEADER(v) && HEADER_KIND(v) >= KIND_RAW)) {
             p += OBJECT_WORDS(v);
             continue;
         }
         p++;
     }
+    w->turn = turn;
+}
+
+/* Copy what still waits in the queue. Was there anything? */
+static int empty_queue(struct worker *w)
+{
+    int found = 0;
+    for (int i = 0; i < WAITING; i++) {
+        word *place = w->waiting[i];
+        w->waiting[i] = NULL;
+        if (place) *place = copy(w, *place), found = 1;
+    }
+    return found;
 }
 
 /* Take a range from the shared ones, waiting for some as long as others work. */
@@ -384,6 +410,8 @@ static void work_on(struct worker *w)
             }
         } else if (w->grey.count)
             r = w->grey.at[--w->grey.count];
+        else if (empty_queue(w))
+            continue;
         else if (!take_shared(&r))
             break;
         scan(w, r.start, r.end);
