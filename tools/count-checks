@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""How many tests does a program execute, of which kind, and how many of them ask what is known already?
+
+    tools/count-checks bench/sieve.scm 100         compile, run with these arguments, count
+    tools/count-checks -o /tmp/sieve bench/sieve.scm     only compile; /tmp/sieve writes one line for each place in the
+                                                   C code to the file that CHECKS names, or to stderr
+    tools/count-checks --table file ...            the table for such files
+
+A test is repeated if it has been made before in the same activation of the procedure: for the same variable, which has
+not changed since (what an analysis can surely see), or in this turn of a loop or the one before for the same value (this
+finds what has another name now, but small numbers can be equal by accident). A sum is known not to overflow if it adds a small constant to what has been compared with
+something larger; an index is known to be right if it has been compared with the length. Tests for two fixnums at
+once count as one.
+
+How it works: bin/tower --whole compiles, but with this program as CC. It includes tools/count-checks.h after vm.h
+in the generated C, also in that of the library, which has the same macros with counters.
+"""
+import collections, os, re, subprocess, sys, tempfile
+
+HERE = os.path.realpath(__file__)
+TOOLS = os.path.dirname(HERE)
+KINDS = "fixnum flonum pair vector string record symbol char procedure index overflow arity unbound poll space".split()
+WORD = r"\(sword\)((?:\w|\((?:[^()]|\([^()]*\))*\))+)"        # (sword)x_1, (sword)FIX(3)
+
+
+def with_counts(text):
+    text = text.replace('#include "vm.h"', '#include "vm.h"\n#include "count-checks.h"', 1)
+    text = re.sub(WORD + r" (<=|>=|<|>) " + WORD, r"COMPARED(\1, \2, \3)", text)
+    text = re.sub(r"\(word\)(\w+(?:\([^()]*\))?) < HEADER_COUNT_FIX\(HEADER_OF\((\w+)\)\)", r"INDEX_BELOW(\2, \1, HEADER_COUNT_FIX(HEADER_OF(\2)))", text)
+    text = re.sub(r"\(word\)(\w+(?:\([^()]*\))?) < FIX\(STRING_LENGTH\((\w+)\)\)", r"INDEX_BELOW(\2, \1, FIX(STRING_LENGTH(\2)))", text)
+    text = re.sub(r"GLOBAL\((\w+)\) == UNBOUND", r"UNBOUND_GLOBAL(\1)", text)
+    # The macro that says where we are; labels as in the comment before each procedure.
+    text = re.sub(r"(\n/\* \((\|[^|\n]*\||[^\s()]+))", lambda m: '\n#undef CHECK_WHERE\n#define CHECK_WHERE "%s"' % m[2].replace("\\", "\\\\").replace('"', '\\"') + m[1], text)
+    # Behind the comment with its name and parameters, a procedure starts.
+    return re.sub(r"(\n/\* \((?:[^*]|\*(?!/))*\*/\n(?:CHECKED\w*\([^\n]*\n|\n)*(?:SEGMENT|inline word d_)[^\n{;]*\{\n)", r"\1    NEW_ACTIVATION;\n", text)
+
+
+def cc(arguments):
+    if "-c" not in arguments:                   # link; the runtime ends all programs with _exit
+        with tempfile.NamedTemporaryFile("w", suffix=".c") as f:
+            f.write("void check_show(void) __attribute__((weak)); void __real__exit(int);\n"
+                    "__attribute__((destructor)) static void show(void) { if (check_show) check_show(); }\n"
+                    "void __wrap__exit(int status) { show(); __real__exit(status); }\n")
+            f.flush()
+            return subprocess.run(["gcc", *arguments, "-Wl,--wrap=_exit", f.name]).returncode
+    source = next(a for a in arguments if a.endswith(".c"))
+    with open(source) as f:
+        text = f.read()
+    if "/runtime/c/" in source:
+        return subprocess.run(["gcc", *arguments]).returncode
+    rest = [a for a in arguments if a != source]
+    return subprocess.run(["gcc", *rest, "-I" + TOOLS, "-x", "c", "-"], input=with_counts(text), text=True).returncode
+
+
+def table(files):
+    print(f'{"":14}{"tests":>11}{"known":>11}{"":7}' + "".join(f"{k:>16}" for k in KINDS))
+    for file in files:
+        sums = collections.defaultdict(lambda: [0, 0, 0])
+        for line in open(file):
+            kind, count, _, variable, value = line.split("\t")[:5]
+            for i, n in enumerate((count, variable, value)):
+                sums[kind][i] += int(n)
+        total, known = sum(s[0] for s in sums.values()), sum(max(s[1:]) for s in sums.values())
+        cells = "".join(f'{f"{sums[k][0] / total:.0%}" + (f" ({sums[k][1] / total:.0%}, {sums[k][2] / total:.0%})" if k in KINDS[:11] + ["unbound"] else "") if sums[k][0] / total >= .005 else "":>16}' for k in KINDS)
+        print(f"{os.path.basename(file):14}{total:11}{known:11}{known / total:6.0%} {cells}")
+
+
+def main(arguments):
+    if arguments[:1] == ["--cc"]:
+        return cc(arguments[1:])
+    if arguments[:1] == ["--table"]:
+        return table(arguments[1:])
+    if not arguments or arguments[0] in ("-h", "--help") or arguments[0] == "-o" and len(arguments) != 3:
+        print(__doc__)
+        return 0 if arguments[:1] in (["-h"], ["--help"]) else 2
+    environment = dict(os.environ, CC=f"{sys.executable} {HERE} --cc", OPT=os.environ.get("OPT", "-O1"))
+
+    def compile(program, output):
+        return subprocess.run([os.path.join(os.path.dirname(TOOLS), "bin", "tower"), "--whole", program, "-o", output], env=environment).returncode
+
+    if arguments[0] == "-o":
+        return compile(arguments[2], arguments[1])
+    with tempfile.TemporaryDirectory() as directory:
+        output, checks = os.path.join(directory, "program"), os.path.join(directory, os.path.basename(arguments[0]) + ".checks")
+        status = compile(arguments[0], output)
+        if not status:
+            status = subprocess.run([output, *arguments[1:]], env={**os.environ, "TOWER_CORES": "1", "CHECKS": checks}).returncode
+            table([checks])
+            rows = sorted((line.rstrip("\n").split("\t") for line in open(checks)), key=lambda r: -max(int(r[3]), int(r[4])))
+            print("\nMost of what is known already (tests, same variable, same value):")
+            for kind, n, _, variable, value, _, _, what, where in rows[:25]:
+                what = re.sub(r"\(\(\(word\)\((-?\d+)\) << 3\) \| \(\(\(word\)0\)\)\)", r"FIX(\1)", what)
+                print(f"{n:>12}{variable:>12}{value:>12}  {kind:10}{what:40} {where}")
+        return status
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
