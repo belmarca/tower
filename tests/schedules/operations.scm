@@ -330,7 +330,9 @@
       (thread-join r)))
   'limit (max limit 3000) 'errors #t 'expect (one-of 1 2))
 ;; The handler of a signal raises an error, in any thread but the main one. Those who are left can go on.
-(define (interrupted) (if (not (eq? (current-thread) %main-thread)) (raise 'signal)))
+;; Not in a new thread, before it has handlers: ours go through `thread-interrupt!', which waits for that.
+(define (interrupted)
+  (if (not (or (eq? (current-thread) %main-thread) (eq? (thread-pending (current-thread)) 'closed))) (raise 'signal)))
 (check "signal: around a mutex"
   (lambda ()
     (let* ((m (new-mutex)) (t (spawn (lambda () (with-mutex m 1)))) (u (spawn (lambda () (with-mutex m 1)))))

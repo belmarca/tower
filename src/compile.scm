@@ -22,19 +22,39 @@
 (define (included-path file)
   (if (char=? (string-ref file 0) #\/) file (string-append (directory-of path-being-read) file)))
 
-;; What positions call a file: those of the library, wherever it is, lib/name.scm. The R7RS
+;; What positions call a file: those of the library, wherever it is, lib/name.scm; the parts of it that
+;; a program includes, library/name.scm: `specialize' does not look into what starts with lib/. The R7RS
 ;; library is a part of the program when we compile the compiler for R7RS.
 (define (source-name path library?)
   (if (or library? (string-suffix? "lib/r7rs/" (directory-of path))) (string-append "lib/" (file-name-of path))
-      (path-in-module path)))
+      (if (library-part? path) (string-append "library/" (file-name-of path)) (path-in-module path))))
 
 ;; The core forms of all top-level forms in the file. It is read only once: what the interface of
 ;; a module says about the file must be true of what we compile, even if somebody saves it now.
 (define (expand-file path library?)
   (let* ((text (read-file path)) (language (if library? #f (language-of text)))
          (items (if language (expand-language path text language) (expand-text path text library?))))
-    (if (not library?) (note-source! path text (not language)))
+    (if (not (or library? (library-part? path))) (note-source! path text (not language)))
     items))
+
+;; (include-library "regexp"): a part of the library that becomes a part of the file that asks for it,
+;; once. So `specialized' can look into it, and it costs nothing if nobody asks. That it has changed is
+;; seen in build/version.
+(define (library-part? path) (string=? (directory-of path) library-directory))
+(define (include-library! form)
+  (check-syntax (and (list? form) (= (length form) 2)) form)
+  (let ((name (cadr form)))
+    (if (not (member name '("regexp"))) (syntax-error "there is no such part of the library" form))
+    (if (member name library-parts) '()
+        (let ((items (expand-file (string-append library-directory name ".scm") #f)))
+          (set! library-parts (cons name library-parts))
+          (set! optional-names (append (map global-of (defined-names items)) optional-names))
+          items))))
+(table-set! top-forms 'include-library include-library!)
+;; What it defines is not compiled if nobody mentions it. All that the programmer has defined is: a procedure that only
+;; people call, when they look for an error, must be there. So is all of it in the debugger and the REPL.
+(define optional-names '())
+(define (optional-in program) (if (or open-calls? interactive? (exports-library? program)) '() optional-names))
 
 ;; A first line "#lang name" says that the rest is a program in another language, which
 ;; name.scm defines: with define-language, or as any macro that takes a text. As a whole:
@@ -141,13 +161,15 @@
 ;; What the library defines, in order. The back end gives names to these first, so a procedure has the
 ;; same one in a module as in the library: a module can jump to it.
 (define library-procedures '())
-(define (expand-core-library)
-  (let ((items (append (expand-file (string-append library-directory "all.scm") #t)
-                       (if steps? (expand-file (string-append library-directory "explore.scm") #t) '())
-                       (expand-file (string-append library-directory "eval.scm") #t)
-                       (expand-file (string-append library-directory "low.scm") #t)
-                       (expand-file (string-append library-directory "wrappers.scm") #t)
-                       (fixed-wrappers))))
+(define (expand-core-library)            ; in the REPL again and again, whatever has been typed
+  (define (expand-part name) (expand-file (string-append library-directory name) #t))
+  (let ((items (as-library (lambda ()
+                 (append (expand-part "all.scm")
+                         (if steps? (expand-part "explore.scm") '())
+                         (expand-part "eval.scm")
+                         (expand-part "low.scm")
+                         (expand-part "wrappers.scm")
+                         (fixed-wrappers))))))
     (set! library-procedures (defined-names items))
     (set! library-values (make-table))   ; for check-uses, below
     (note-values! library-values items)
@@ -208,11 +230,11 @@
                                      (if (string? before) (string-append ", before at " before) "") "\n") stderr))
       (table-set! values (cadr i) (or where #t))))
   (define (check use)
-    (let* ((written (vector-ref use 0)) (nargs (vector-ref use 1)) (name (resolve written)) (text (symbol->string written)))
+    (let* ((written (table-ref own-variables (vector-ref use 0) (vector-ref use 0))) (nargs (vector-ref use 1)) (name (resolve written)) (text (symbol->string written)))
       (define (wrong! . l)
         (set! warned (cons (if (table-has? own written) (full-name name) name) warned))
         (apply warn-at use l))
-      (cond ((warned? name))
+      (cond ((or (warned? name) (table-ref library-variables written #f)))
             ((eq? nargs 'set!)
              (if (and (not (table-has? own written)) (not (string-prefix? "%" text)) (lambda-form? (table-ref library-values name #f)))
                  (wrong! "set! of " text ", a procedure of the library, which may go on calling its own")))
@@ -251,9 +273,16 @@
          (program (if hidden (rename-globals program (defined-names hidden) "program:") program))
          (shared (shared-names (defined-names library) program))
          (library (rename-globals library shared "lib:"))
-         (modules (rename-globals (append-map unit-items (used-units)) shared "lib:")))
+         (modules (rename-globals (append-map unit-items (used-units)) shared "lib:"))
+         (program (library-resolved program shared)))
     (compile-items library (then-exit (append modules program))
                    (append public (if export? (append (defined-names modules) (defined-names library)) '())))))
+;; The library's variables in expansions of its macros, if the program has others of the same names.
+(define (library-resolved program shared)
+  (let ((new (make-table)))
+    (table-for-each (lambda (full name) (if (eq? (table-ref imports full #f) full) (table-set! new full (if (memq name shared) (symbol-append 'lib: name) name))))
+                    library-variables)
+    (replace-globals program new)))
 (define (then-exit program) (append program (list '(call (global exit) '0))))
 
 ;; The library alone, for executables made of modules that are linked to it.
@@ -282,7 +311,7 @@
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
   (reset-globals! library)
-  (let* ((items (optimize library program (cons '%trap exported)))
+  (let* ((items (optimize library program (cons '%trap exported) (optional-in program)))
          (procs (map improve (lower-program items))))
     (cons 'program
           (cons (if (null? exported)
@@ -297,13 +326,13 @@
 ;; modules, described by the items in `library' too. These procedures can still be
 ;; inlined in ours; after that they are global variables like any other.
 (define (compile-module library program)
-  (lower-module library (optimize-module library program)))
+  (lower-module library (optimize-module library program (optional-in program))))
 
-(define (optimize-module library program)
+(define (optimize-module library program optional)
   (reset-globals! library)
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))
-  (cdr (optimize-parts (linkable library) program '())))
+  (cdr (optimize-parts (linkable library) program '() optional)))
 
 (define (check-calls x source)           ; of procedures that are not ours; `lower-call' looks at the others
   (match x

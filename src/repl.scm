@@ -197,7 +197,7 @@
   (with-handler expansion-failed (lambda () (saying-where thunk))))
 (define (expansion-failed c)
   (define (without l files) (filter (lambda (f) (not (%frame-from? f files))) l))
-  (let* ((frames (without (program-frames (call/cc error-frames) 1) '("src/"))) (theirs (without frames '("lib/"))))
+  (let* ((frames (without (program-frames (call/cc error-frames) 1) '("src/"))) (theirs (without frames '("lib/" "library/"))))
     (if (null? theirs)
         (begin
           (only-message c)
@@ -307,13 +307,13 @@
 ;; as a list ((name . value) ...).
 (define (evaluate x variables)
   (let ((x (if (null? variables) x (expanding (lambda () (expand-head x '()))))))
-    (if (or (null? variables) (and (pair? x) (memq (car x) '(begin define define-macro define-wrapper include use))))
+    (if (or (null? variables) (and (pair? x) (memq (car x) '(begin define define-macro define-wrapper include include-library use))))
         (evaluate-items (expanding (lambda () (expand-top x #f load-items))))
         (let* ((distinct (remove-shadowed variables)) (vars (map (lambda (v) (new-var (car v))) distinct))
                (body (expanding (lambda () (expand-ours x (map (lambda (v var) (cons (car v) var)) distinct vars))))))
           (load-host-code!)
           (eval-core (exact-form-here (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) (without-marks body)) #f))))))
-(define (expand-ours x env) (car (resolve-names (list (expand x env)) imports '() source-file)))
+(define (expand-ours x env) (car (resolve-names (list (expand x env)) source-file)))
 (define (remove-shadowed l)
   (cond ((null? l) '()) (else (cons (car l) (remove-shadowed (filter (lambda (v) (not (eq? (car v) (caar l)))) (cdr l)))))))
 
@@ -323,7 +323,7 @@
   (let ((names (defined-names l)))
     (define-here! names)
     (fold-left (lambda (value item) (evaluate-item item)) (void)
-               (expanding (lambda () (resolve-names l imports names source-file))))))
+               (expanding (lambda () (resolve-names l source-file))))))
 
 ;; Those that (use "file") has found since the last time.
 (define (load-modules!)

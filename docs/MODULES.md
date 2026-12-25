@@ -35,17 +35,29 @@ macro, in the REPL. It follows that two modules of a program cannot have the sam
 `(module-name b-util)`; the error message tells you so.
 
 **Macros** are exported like variables, and are as unhygienic as ever: what the expansion mentions is looked up where
-the macro is used, except that names the module exports, and those of its own that the user or the library has as well,
-always mean the module's. For the rest of what is not exported there is `own-name`, which gives the full name,
-whatever the module is called:
+the macro is used, except that names which the module defines or exports mean the module's, exported or not, whatever
+the user defines, before or after:
 
-    (define-macro (double-side s) `(* 2 (,(own-name side) ,s)))         ; (* 2 (shapes#side s))
+    (define-macro (double-side s) `(* 2 (side ,s)))         ; side is that of shapes.scm
 
-If you forget it, the compiler says which macro mentions which name. While it runs, a macro can call the procedures of
-its own module and of the library, but not those of other modules, which are not there yet; `include` those.
+The compiler looks for these names in the quoted parts of the macro, and of the procedures that it calls. For a name that the macro
+makes there is `own-name`: `(own-name side)` is the full name, `shapes#side`, whatever the module is called.
+
+Only what looks like a **keyword** is left alone: a name that the macro compares with something, with `eq?`, `case`, `match`, `memq`,
+`assq`..., or has in a variable. This macro may use the module's `circle`, and still finds the word in its operands:
+
+    (define-macro (draw what . l) (case what ((circle) `(circle ,@l)) (else `(polygon ,what ,@l))))
+    (draw circle 5)                                                     ; (shapes#circle 5)
+
+This is a guess, and there is a way out if it is wrong. If a macro does not find its keyword, say because a procedure of
+another file compares it, then compare it in the macro: `(if (eq? what 'circle) ...)`. If a user passes a variable `circle`
+of their own to `draw`, and just its name, it is taken for the module's; with `(,(own-name circle) ,@l)` in the macro, the word `circle` is only a keyword, and else what the user wrote.
+
+While it runs, a macro can call the procedures of its own module and of the library, but not those of other modules, which are not there
+yet; `include` those. What the file that uses the macro defines makes no difference: if that has a `map` of its own, the macro
+still calls the library's.
 
 A definition of the user wins over an imported macro of that name, from there on (see [LANGUAGE.md](LANGUAGE.md)).
-The macros of the module go on using the module's, exported or not.
 
 **Low-level procedures** ([LOWLEVEL.md](LOWLEVEL.md)) are exported like variables. Others get the whole definition, as
 of a macro.
@@ -172,10 +184,17 @@ library, which takes 40 to 50 s, if its C has changed; for other C options, or e
 
 **Size.** All of the library is in each executable: `fib` has 1.4 MB, and 0.44 MB with `--whole`; `nbody` 1.5 and 0.49.
 
-**Speed.** In the core language next to nothing, and `--whole` is not needed for it. (Programs with exact numbers were up to 1.16 times as slow
-when last measured, before the latest changes; R7RS programs have not been compared yet.) Instructions of the programs in `bench/` on small problems, counted
-one by one, with the library compiled separately, divided by those of the whole program: 1.000 to 1.001, for all 16 (without the
-start of the library, some 2300 instructions).
+**Speed.** Next to nothing, and `--whole` is not needed for it. Instructions of the programs in `bench/` on small problems, counted
+one by one, with the library compiled separately, divided by those of the whole program, without the start:
+
+| core language, 16 programs | 1.000 to 1.001 |
+|---|---|
+| with `(exact-numbers)`, 16 programs | 1.0000 |
+| R7RS, 15 programs | 0.998 to 1.0004 |
+
+(The R7RS programs are translations of the others; sha256 is missing, as R7RS has no bitwise operations.) At first, one was at 1.054: word-count,
+which calls `assoc`. The procedures of `lib/r7rs/` were not among those that a module calls directly; now they are. The start of such an
+executable takes longer: 0.7 ms with exact numbers, 1.1 ms in R7RS (medians of 300 runs of fib, on a busy machine).
 Library procedures are inlined as in a whole program, or called at a known address. What remains is the garbage collector, as each
 collection also looks at the constants of the whole library: a program that does little else than allocate needs 0.4% more.
 CPU times at full size show no difference that stays: on a busy machine, nbody was at 1.36 and nqueens at 0.78 in one series, and at 1.05 and

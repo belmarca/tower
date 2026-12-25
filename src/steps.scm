@@ -5,6 +5,8 @@
 ;; lib/explore.scm decides which thread goes on. Announced are
 ;;
 ;;   - fields of records, by their accessors, and %record-cas!
+;;   - changes of the dynamic state, and %hold!: they are nobody else's business, but after them an
+;;     interruption finds other handlers, or none can come; so one must be able to come just before
 ;;   - in the program itself also vectors, global variables that are assigned, and local
 ;;     variables that are both assigned and captured, which move to a record for that
 ;;
@@ -17,13 +19,14 @@
 (define announcing? #f)                  ; ... in the file being expanded
 
 (define (announce-steps-in! path library?)
-  (set! announcing? (and steps? (or (not library?) (member path '("lib/threads.scm" "lib/interrupt.scm"))))))
+  (set! announcing? (and steps? (or (not library?) (member path '("lib/threads.scm" "lib/interrupt.scm" "lib/dynamic.scm"))))))
 
 ;; Numbers of the operations, as in runtime/c/explore.h
 (define step:read ''0)
 (define step:write ''1)
 (define step:cas ''2)
 (define step:let-go ''13)
+(define step:private ''17)               ; known to lib/explore.scm only
 
 (define (step operation object field old)
   (list 'call '(global %step) operation object field old))
@@ -54,6 +57,8 @@
   (match e
     (('prim '%record-cas! r i old new)
      (with-operands (cddr e) (lambda (v) (list (step step:cas (car v) (cadr v) (caddr v)) (append '(prim %record-cas!) v)))))
+    (('prim (? (lambda (op) (memq op '(%set-dynamic! %hold!))) op) . operands)
+     (with-operands operands (lambda (v) (list (step step:private (list 'quote op) ''0 ''#f) (append (list 'prim op) v)))))
     (('prim '%let-go!) (here (list 'begin (step step:let-go '(prim %thread) ''0 ''#f) e)))
     (('prim (? (lambda (op) (memq op '(vector-ref vector-set!))) op) . operands)
      (if (string-prefix? "lib/" source-file) e       ; there they are immutable

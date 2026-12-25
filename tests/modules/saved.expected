@@ -1,4 +1,4 @@
-error: changed while it was compiled: "m.scm"
+error: main.scm:1: changed while it was compiled: "m.scm" in (use "m.scm")
 2 1
-error: changed while it was compiled: "m.scm"
+error: main.scm:1: changed while it was compiled: "m.scm" in (use "m.scm")
 2 3

@@ -699,6 +699,23 @@ compiled 2 procedures in 340 ms
 125
 ```
 
+The library's regular expressions are made like this. A pattern that is a constant becomes a loop over the bytes of the
+text; one that is known only when the program runs is interpreted, by the same code ([REGEXP.md](REGEXP.md)):
+
+```scheme dates.scm
+(include-library "regexp")
+(define date (regexp "(\\d+)-(\\d+)"))
+(define text "from 12-24 to 12-26")
+(print (regexp-matches date text))
+(print (regexp-replace date text (lambda (m) (string-append (match-text m 2) "." (match-text m 1) "."))))
+```
+
+```sh
+$ tower run dates.scm
+(#(from 12-24 to 12-26 5 10 5 7 8 10) #(from 12-24 to 12-26 14 19 14 16 17 19))
+from 24.12. to 26.12.
+```
+
 `examples/languages/` has larger ones, among them regular expressions, and a functional language in which one can write whole
 files (`#lang small`). [SPECIALIZE.md](SPECIALIZE.md) says when this is worth it, how it works, and where it ends.
 
