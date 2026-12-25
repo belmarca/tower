@@ -175,8 +175,10 @@ Fast builds still count, as far as the development loop needs them. The expander
       others 0 to 4). No place is good for all. `tools/compare-times` links each program for four places in two orders and says whether a difference is one; with
       a single executable, nothing below 10% is shown for one program. To do: an alignment that leaves nothing to chance; blocks that only end in rt_retry or
       rt_trap are 20% of the code, move them away; thread-local registers (`tls`, not merged) once more, measured in this way
-- [~] **Real programs** (branch `real`): 10 to 12 programs of 100 to 400 lines in the usual style, written without a thought of our compiler (JSON, type checker, simulation, diff ...),
-      against Gambit and Chez. All that we have tuned for so far are small old benchmarks; this tells whether general programs gain, too
+- [~] **Real programs** (branch `real`, bench/real): 12 programs of 190 to 360 lines in the usual style, written without a thought of our compiler. **On them Chez is faster than we are, in 11 of 12**
+      (geometric mean of ours / Chez 1.18, without `sheet` 1.31; ours / Gambit 0.69; main dd0d705, 25 December): diff 2.14, markdown 1.40, pratt 1.39, minilang 1.36, events 1.32, query 1.31, squeeze 1.31, kdtree
+      1.25, json 1.12, infer 1.10, rsa 1.06, sheet 0.35. **So this table comes before ecraven's from now on.** First find: `(<= a x b)` with three operands makes a list (repaired on `variadic`); loops
+      with 17 variables. The causes are being counted, over all programs
 - [ ] **When is a version of a procedure for a known lambda worth it?** (`worth-specializing?` in optimize.scm.) Now: always, if its body has at most 80 nodes. So
       `%guard`, when it became shorter, was copied into each procedure with a guard: 4 KB of C for 12 to 50 of 500 to 1000 instructions. Better: only if the
       call is in a loop, or disappears; and count the uses. Measure on the compiler, Chibi's suite and ecraven's programs: size, gcc's time, instructions
