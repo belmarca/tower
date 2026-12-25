@@ -1,0 +1,18 @@
+(library (srfi :69)                             ; on Chez's own hash tables
+  (export make-hash-table hash-table-ref hash-table-ref/default hash-table-set! hash-table-update!/default hash-table-size
+          hash-table-values hash-table-walk)
+  (import (except (chezscheme) make-hash-table))
+  (define (make-hash-table test)
+    (cond ((eq? test eq?) (make-eq-hashtable))
+          ((eq? test string=?) (make-hashtable string-hash string=?))
+          (else (make-hashtable equal-hash equal?))))
+  (define missing (list 'missing))
+  (define (hash-table-ref table key otherwise)
+    (let ((x (hashtable-ref table key missing))) (if (eq? x missing) (otherwise) x)))
+  (define (hash-table-ref/default table key default) (hashtable-ref table key default))
+  (define (hash-table-set! table key value) (hashtable-set! table key value))
+  (define (hash-table-update!/default table key f default) (hashtable-update! table key f default))
+  (define (hash-table-size table) (hashtable-size table))
+  (define (hash-table-values table) (vector->list (hashtable-values table)))
+  (define (hash-table-walk table f)
+    (let-values (((keys values) (hashtable-entries table))) (vector-for-each f keys values))))

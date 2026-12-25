@@ -1,0 +1,48 @@
+name
+  Anris Silva   Kyoto  1990
+  Anris Smith   Kyoto  1990
+  Guiris Sato   Quito  1990
+  Anris Sato    Oslo   1991
+  Guiris Silva  Quito  1991
+  Elris Smith   Lima   1994
+city
+  Paris  253  1990  2024
+  Lima   252  1990  2024
+  Kyoto  243  1990  2024
+  Quito  241  1990  2024
+  Oslo   211  1990  2024
+kind
+  book  26533  1522631.60  0.91
+  tool  22841  1025957.65  0.91
+  food  21290  1051529.12  0.91
+  toy   19392  885685.95   0.91
+city
+  Lima  book  261142.66
+  Lima  tool  172436.11
+  Lima  toy   161507.89
+  Oslo  book  210008.78
+  Oslo  tool  138479.81
+  Oslo  toy   127870.23
+name
+  Boris Smith  131   28  8586.99
+  Guink Rossi  978   23  8449.85
+  Guiri Novak  30    21  8286.37
+  Dosa Rossi   19    25  7474.09
+  Dosa Smith   1066  26  7470.29
+(quotient day 91)
+  0  3339  5.00
+  1  3366  5.03
+  2  3403  4.94
+  3  3331  5.01
+  4  36    5.11
+sale-id
+  4901   364  9
+  12699  364  9
+  2158   363  9
+  4523   363  9
+(count)
+  6920
+name
+  error: no such column colour
+name
+  error: no such table suppliers
