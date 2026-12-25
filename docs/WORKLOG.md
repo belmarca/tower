@@ -243,3 +243,4 @@ Newest entries at the bottom. Times are local (EST).
 - 22:52 main is 7fc76a1, announced. NEXT for a full check: ranges (R7RS arithmetic), then small, lines, joins
 - 22:53 INTERIM passes: gcc spends its time in some 200 optimization passes, none large; starting it and vm.h are 6% for fib, so no precompiled header. 66 of 100 options change no program when turned off alone. FOUND: without code hoisting ack needs 16% fewer instructions, nqueens 5%, none more; to be confirmed in time, then a commit of its own
 - 22:53 Reviewed ranges 5f265d0 (one expansion of arithmetic, src/arithmetic.scm, for exact files and R7RS) and seed a1c1f21 (lines for wrong imports in R7RS): right. START full check of both, 83b1330
+- 23:09 MERGED 83b1330, full check exit 0 (R7RS 1089 passed, 1 deviation): one expansion of arithmetic for exact files and R7RS; lines for wrong imports in R7RS
