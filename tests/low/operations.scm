@@ -183,7 +183,12 @@
        (let loop ((i 0)) (or (= i (string-length a)) (and (= (byte-ref a i) (byte-ref b i)) (loop (+ i 1)))))))
 (define (slow-hash s)
   (let loop ((i 0) (h 5381))
-    (if (= i (string-length s)) (bitwise-and h 1152921504606846975) (loop (+ i 1) (wrap+ (wrap* h 33) (byte-ref s i))))))
+    (if (= i (string-length s)) (let ((h (bitwise-and h 1152921504606846975))) (bitwise-xor h (shift-right h 30)))
+        (loop (+ i 1) (wrap* (bitwise-xor h (byte-ref s i)) #x9E3779B97F4A7C5)))))
+(for-each (lambda (n)                    ; names of one character: hashes differ, and so do their low bits, mostly
+            (let ((hashes (map (lambda (i) (string-hash (list->string (map integer->char (list 228 (+ 128 (quotient i 64)) (+ 128 (remainder i 64))))))) (iota n))))
+              (check (list 'different-hashes n) (length (delete-duplicates hashes)) n)))
+          '(64 1000))
 (define strings
   (append-map (lambda (n)
                 (let ((s (make-string n 200)))

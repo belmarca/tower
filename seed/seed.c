@@ -334,12 +334,13 @@ static int strings_equal(word a, word b)
         && memcmp(STRING_BYTES(a), STRING_BYTES(b), STRING_LENGTH(a)) == 0;
 }
 
-/* 64-bit wrapping arithmetic, then keep 60 bits: the same as wrapping at 61. */
+/* 64-bit wrapping arithmetic, then keep 60 bits: the same as wrapping at 61. As in lib/low.scm. */
 static word hash_bytes(const unsigned char *bytes, size_t n)
 {
     word h = 5381;
-    for (size_t i = 0; i < n; i++) h = h * 33 + bytes[i];
-    return FIX(h & (((word)1 << 60) - 1));
+    for (size_t i = 0; i < n; i++) h = (h ^ bytes[i]) * 0x9E3779B97F4A7C5;
+    h &= ((word)1 << 60) - 1;
+    return FIX(h ^ h >> 30);
 }
 
 /* A new symbol, not in the table. Reserve SYMBOL_WORDS + STRING_WORDS(n) before. */

@@ -184,7 +184,10 @@ parts 100 "at first"; [ "$(ls lib/.tower/large.parts | wc -l)" -ge 6 ] || fail "
 sed -i '3i ;; a comment' lib/large.scm;                 parts 1 "a comment"
 sed -i 's/(f77 (- x 1))/(f77 (- x 1 0))/' lib/large.scm; parts 2 "a procedure"
 echo '(define (unused x) (list x "unused"))' >>lib/large.scm; parts 2 "a new procedure"
-sed -i '20i (define (first x) (list "first" x x))' lib/large.scm; parts 3 "a new procedure at the beginning"
+# Where parts end depends on names, so a single insertion may be unlucky: five, with 2 new parts and the data at most, on average
+total=0
+for i in 20 60 100 140 180; do sed -i "${i}i (define (new$i x) (list \"new\" x x))" lib/large.scm; parts 6 "a new procedure at line $i"; total=$((total + n)); done
+[ $total -le 15 ] || fail "$total parts compiled for five new procedures"
 [ "$(./l1)" = '(1 s1 text 1)(77 s77 text 77)(199 199 s199 text 199)' ] || { fail "a large module"; ./l1; }
 
 [ "$(id -u)" = 0 ] || { chmod a-w lib; echo '(print "read only")' >lib2.scm; mkdir ro; mv lib2.scm ro/; chmod a-w ro; [ "$("$tower" run ro/lib2.scm)" = "read only" ] || fail "a program in a directory that cannot be written"; chmod u+w lib ro; }

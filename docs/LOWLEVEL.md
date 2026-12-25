@@ -12,8 +12,9 @@ This is a prototype. Strings (`lib/low.scm`), UTF-8 for R7RS (`lib/r7rs/utf-8.sc
 ```scheme
 (define-primitive (%hash-bytes (p word) (n word)) word
   (let ((h 5381))
-    (for (i 0 n) (set! h (+ (* h 33) (load-byte (+ p i)))))
-    (bitwise-and h #xFFFFFFFFFFFFFFF)))
+    (for (i 0 n) (set! h (* (bitwise-xor h (load-byte (+ p i))) #x9E3779B97F4A7C5)))
+    (set! h (bitwise-and h #xFFFFFFFFFFFFFFF))
+    (bitwise-xor h (shift-right h 30))))
 
 (define-primitive (%string-hash (s value)) value
   (word->fixnum (%hash-bytes (string-object-bytes s) (string-object-length s))))
@@ -31,11 +32,12 @@ inline word p_hash_bytes(word p, word n)
     word i = 0;
   loop:
     if ((sword)i < (sword)n) {
-        h = (h * 33) + BYTE_AT_ADDRESS(p + i);
+        h = (h ^ BYTE_AT_ADDRESS(p + i)) * 712544676207699909LL;
         i = i + 1;
         goto loop;
     }
-    return h & 1152921504606846975LL;
+    h = h & 1152921504606846975LL;
+    return h ^ ((sword)h >> 30);
 }
 ```
 
