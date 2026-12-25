@@ -12,6 +12,7 @@ if [ ! "$LIMITED" ] && systemd-run --user --scope -q true 2>/dev/null; then
     LIMITED=1 exec systemd-run --user --scope -q -p MemoryMax=1000M -p MemorySwapMax=0 timeout 900 "$0" "$@"
 fi
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 failures=0
 fail() { echo "FAILED: $*"; failures=1; }
 

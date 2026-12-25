@@ -262,6 +262,8 @@ int cancel_sleep(word thread)
 static pthread_mutex_t idle_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  work = PTHREAD_COND_INITIALIZER; /* signaled when there is some */
 static int idle, searching;                             /* numbers of processors */
+static pthread_cond_t busy;                             /* the ticker rests until some processor is */
+static int resting;
 static int watching, alarmed;                           /* is there a watchman? told to wake up? */
 static word watch_until;                                /* when it will wake up by itself */
 
@@ -495,6 +497,7 @@ static word next_thread(struct processor *P)
                 pthread_cond_wait(&work, &idle_lock);
         }
         __atomic_store_n(&idle, idle - 1, __ATOMIC_RELAXED);
+        if (resting) resting = 0, pthread_cond_signal(&busy);
         pthread_mutex_unlock(&idle_lock);
         end_blocking(P);
         if (deadlock) { is_deadlock = 1; return 0; }
@@ -506,6 +509,20 @@ static word next_thread(struct processor *P)
 /* ---- Processors ------------------------------------------------------------------------------- */
 
 #define TIME_SLICE  5000000                             /* nanoseconds */
+#define REST        100000000                           /* the same, if there is nothing to do */
+
+/* If all processors wait, there is nothing to interrupt until one of them goes on. But signals
+** can come, so have a look now and then. We hold idle_lock. */
+static void rest(void)
+{
+    struct timespec until;
+    clock_gettime(CLOCK_MONOTONIC, &until);
+    until.tv_nsec += REST;
+    if (until.tv_nsec >= 1000000000) until.tv_nsec -= 1000000000, until.tv_sec++;
+    resting = 1;
+    pthread_cond_timedwait(&busy, &idle_lock, &until);
+    resting = 0;
+}
 
 /* An OS thread of its own: from time to time, interrupt processors that have
 ** something else to do. They will notice at their next test for space. */
@@ -514,6 +531,9 @@ static word next_thread(struct processor *P)
     struct timespec slice = { 0, TIME_SLICE };
     for (;;) {
         nanosleep(&slice, NULL);
+        pthread_mutex_lock(&idle_lock);
+        if (idle == __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE)) rest();
+        pthread_mutex_unlock(&idle_lock);
         int due = somebody_wakes(clock_ns());
         if (signals_pending()) wake_somebody();         /* if all wait, nobody else would see them */
         pthread_mutex_lock(&idle_lock);
@@ -583,6 +603,10 @@ void start_scheduler(void)
     return;
 #endif
     start_polling();
+    pthread_condattr_t monotonic;
+    pthread_condattr_init(&monotonic);
+    pthread_condattr_setclock(&monotonic, CLOCK_MONOTONIC);
+    pthread_cond_init(&busy, &monotonic);
 #ifndef EXPLORE                                          /* there, threads run until they wait */
     if (pthread_create(&t, NULL, ticker, NULL)) fatal("cannot start an OS thread");
 #endif
