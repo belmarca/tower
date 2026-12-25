@@ -146,7 +146,7 @@ Now also measured: promises in the source, such as `(assume (vector? v))`. Instr
 | kdtree | 1.20 | 0.87 | 1.23 | 0.94 |
 | diff | 0.95 | 0.72 | – | – |
 
-Promises that are tested hardly help: the compiler finds most of them itself. Trusted ones do help. The best safe gain is vectors of raw doubles, except for programs with many tiny vectors, such as kdtree. And `(<= a b c)` should become two comparisons: that alone took kdtree to 0.83. Nothing of this is built. The proposal is `docs/HINTS.md` on the branch `hints`.
+Promises that are tested hardly help: the compiler finds most of them itself. Trusted ones do help. The best safe gain is vectors of raw doubles, except for programs with many tiny vectors, such as kdtree. The table is from before the afternoon: since then `(<= a b c)` becomes two comparisons, which alone took kdtree to 0.83, and that is in `main`. Nothing else of this is built. The proposal is `docs/HINTS.md` on the branch `hints`.
 
 **Generations as a build option.** Possible, but I recommend against it for now. On 12 real programs they save 4% of the time; programs that write a lot get slower (fannkuch by 17%). Collecting small heaps less often, after 32 MB instead of 16, already gives nearly half of the collector's gain: 25% less collector time and 2.5% less total time on 8 real programs. Its price: earley takes 11% longer and 26% more memory, list-ops 33% more memory. That change is on the branch `collector`; its tests are not complete. Generations would pay for programs with hundreds of MB of permanent data, or that need short pauses.
 
@@ -163,15 +163,20 @@ Promises that are tested hardly help: the compiler finds most of them itself. Tr
 
 I recommend types over the whole program: they help in all four, make the code smaller, and decide nothing at run time. My favourite, two entries, pays in only one program of four. The last row is what a JIT could reach before it pays for its guards, or a promise in the source for nothing. Your idea of a statically typed part of R7RS would find little to work on: procedures in which every test can be proved run only 4 to 14% of the instructions.
 
-**C in infix notation.** A design and a draft exist. You will see examples first.
+**C in infix notation.** A design with prototypes, not built: `docs/INFIX.md`. It takes the syntax of Bélanger and Feeley's interfaces from Gambit to JavaScript and Python, where a backslash leaves Scheme and a backquote returns to it. New is that the text is C, compiled with the program, and that the border has types. A string of code still works everywhere.
+
+```scheme
+(define (hypotenuse a b) \c:double{ sqrt(`a:double * `a + `b:double * `b) })
+```
 
 ## Questions for you
 
-1. **Hints:** is this order right? Comparisons of three or more numbers, vectors of doubles, `assume` with a trusting build, then unchecked code. I would do the first two in any case, since they are safe.
+1. **Hints:** is this order right? Vectors of doubles, `assume` with a trusting build, then unchecked code. I would do the first in any case, since it is safe.
 2. **Type checks:** build the analysis of types over the whole program? Modules compiled separately, `eval` and the REPL would keep their tests.
 3. **Generations:** close the question with "no", and keep the branch as a record? Take the 32 MB limit, with its price?
 4. **R7RS as the default** for files without `import` and for the REPL? Today it is the core language.
 5. **Arenas:** drop them, and build typed blocks of raw memory instead?
+6. **C in infix notation:** is the syntax in `docs/INFIX.md` what you want?
 
 ## What we owe to others
 
