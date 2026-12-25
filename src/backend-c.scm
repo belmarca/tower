@@ -885,7 +885,7 @@
      (match t
        ((_ l params inits body)
         (know-label! l #t params body)
-        (if (loops-after-call? l body)
+        (if (or rare? (loops-after-call? l body))
             (jump-to-label-segment l inits)
             (begin
               (for-each (lambda (p a) (emit "    " (declare-c p) " = " (as-variable p a) ";\n")) params inits)
@@ -922,13 +922,15 @@
     (emit "    }\n")
     (set! inline-labels (delete-entry entry inline-labels))))
 
-;; Does some path of the loop go through a call before starting over?
+;; Does some path of the loop go through a call before starting over? Then a segment of its own is where each
+;; turn starts. Calls of slow arithmetic do not count: after these, one jumps to that segment, but the usual
+;; turns are made where the loop was entered, with its variables in C variables.
 (define (loops-after-call? l t)
   (let walk ((t t) (called #f))
     (case (car t)
       ((let) (walk (cadddr t) called))
       ((do) (walk (caddr t) called))
-      ((call) (walk (list-ref t 4) #t))
+      ((call) (walk (list-ref t 4) (or called (usual-call? t))))
       ((if) (or (walk (caddr t) called) (walk (cadddr t) called)))
       ((join) (or (walk (list-ref t 4) called)
                   ;; Conservative: the join may be reached after a call.
@@ -936,7 +938,8 @@
       ((loop) (walk (list-ref t 4) (or called (contains-call? (list-ref t 4)))))
       ((goto) (and called (eq? (cadr t) l)))
       (else #f))))
-(define (contains-call? t) (some-part? (lambda (t) (eq? (car t) 'call)) t))
+(define (usual-call? t) (and (eq? (car t) 'call) (not (rarely-called? (caddr t)))))
+(define (contains-call? t) (some-part? usual-call? t))
 
 ;; Is (test? p) true for t or a tail expression p inside of it?
 (define (some-part? test? t)

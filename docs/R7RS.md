@@ -126,7 +126,9 @@ runtime goes there without our help (`%with-continuation`).
 
 **Circular data.** `equal?`, `write` and `display` first count the steps that a simple
 traversal takes. If there are too many, they start again with a table of the objects
-seen: so they always terminate, and small data costs nothing extra.
+seen: so they always terminate, and small data costs nothing extra. `write` and `display` take turns,
+10000 steps, then a table of 100 objects, then ten times as much of each: a long list needs no large table,
+and a small cycle not many steps.
 
 **`eval`, `load`, environments.** Programs that use them contain `lib/r7rs/eval.scm`,
 which is the same front end followed by the core's evaluator. Errors in syntax are
