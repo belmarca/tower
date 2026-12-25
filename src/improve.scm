@@ -186,6 +186,8 @@
                => (lambda (d) (result! 'bool (list 'quote (eq? d 'yes)))))
               ((table-ref checked-operations op #f) => (lambda (e) (let ((s (specialize-checked s e))) (result! (result-fact s) s))))
               ((fixnum-test op) => (lambda (e) (result! 'bool (specialize-fixnum-test e (cadr s) (caddr s)))))
+              ((eq? op '%index?)
+               (result! 'bool (if (and (at-least? (cadr s) 0) (less? (cadr s) (caddr s))) ''#t s)))
               ((eq? op '%record?)
                (let ((wanted (descriptor (caddr s))) (type (type-of (cadr s))))
                  (result! 'bool (if (and wanted (eq? type wanted)) ''#t s))))
@@ -287,6 +289,9 @@
          (lambda (e)
            (learn! (cadr s) 'fix) (learn! (caddr s) 'fix)
            (set-fact! fitting (vector (caddr e) (cadr s) (caddr s)))))
+        ((eq? (car s) '%index?)
+         (learn! (cadr s) 'fix) (learn! (caddr s) 'fix)
+         (narrow! (cadr s) 0 #f '() '()) (learn-less! (cadr s) (caddr s)))
         ((eq? (car s) '%record?) (learn! (cadr s) (or (descriptor (caddr s)) 'record)))))
 
 ;; What `if` tests: for a variable whose value is a test, that test. Then the

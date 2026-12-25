@@ -114,7 +114,8 @@ small, saves only 2 KB.
 below 256, otherwise a vector of characters. So `string-ref` and `string-set!` take
 constant time, and ordinary text is compact. `string-set!` converts to the second kind
 when it must. Input, output, symbols and file names are UTF-8. **Bytevectors** are the
-core's strings.
+core's strings. The string that `symbol->string` returns shares the characters with the symbol, so it costs no copy; to change
+it is an error that is reported (`string-set!: this string is constant:`). Literals can be changed, although programs must not.
 
 **Control.** `call/cc` is the core's (constant time) plus the list of active
 `dynamic-wind`s, part of the dynamic state with handlers and parameters. Escaping
@@ -124,8 +125,11 @@ Mostly a continuation gets one value, in the dynamic state in which it was made:
 runtime goes there without our help (`%with-continuation`).
 
 **Circular data.** `equal?`, `write` and `display` first count the steps that a simple
-traversal takes. If there are too many, they start again with a table of the objects
-seen: so they always terminate, and small data costs nothing extra. `write` and `display` take turns,
+traversal takes: so they always terminate, and small data costs nothing extra. If there are
+too many, `equal?` goes on where it is, and from there remembers some of the objects it has compared, not all (Adams and
+Dybvig 2008): for a list of a million, a table of all would cost far more than the comparison. After it has met 32 large parts
+again, it remembers all that follows, as in a graph with much sharing it would else compare the same parts many times.
+`write` and `display` start again with a table of the objects seen. They take turns,
 10000 steps, then a table of 100 objects, then ten times as much of each: a long list needs no large table,
 and a small cycle not many steps.
 
@@ -141,6 +145,24 @@ call to `write` stays together, and `eval` expands for one thread at a time.
 
 **Constants** containing strings or cycles are made when the program
 starts; others are static data.
+
+## Messages about mistakes
+
+A message names the procedure that the program called, never one of ours, and shows the operand:
+
+    (string-ref "abc" 3)      string-ref: not an index of: "abc" 3
+    (string-append "a" 'b)    string-append: not a string: b
+    (point-x 5)               point-x: not of type point: 5
+    (display 1)               unbound variable, as (import (scheme write)) is missing: display
+
+`lib/r7rs/operands.scm` has the macros for this. `(%chars t 'string-append)` is the field of the text `t`, or else calls
+`(%trap number t 'string-append)`, where the number stands for "not a string". So a check costs what it did without a name, and
+the names and texts cost a program no data of their own; the message is made in `lib/errors.scm`, when it is needed.
+The last kind is a warning of the compiler too, and it knows the names of all libraries that come with us, SRFIs included.
+`tests/r7rs/6.11-messages.scm` has about 160 mistakes with their messages.
+
+Known gaps: `(square 'a)` complains about `*`, `(- 'a)` shows `0 a`, `append` shows the rest of an improper list and not all
+of it, and backtraces show our names of library procedures, as `r7:thread-join`.
 
 ## (tower threads)
 
@@ -381,7 +403,6 @@ Allowed by the report, but maybe surprising:
 - These errors are not reported: assigning to a variable imported from a library of
   one's own, importing two things under the same name (the last one counts), changing a
   literal constant.
-- Errors found by string operations may name an internal procedure, like `text-chars`.
 - `(current-jiffy)` counts nanoseconds.
 
 ## Not done yet
