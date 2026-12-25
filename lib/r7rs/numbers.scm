@@ -31,6 +31,10 @@
   (numerator x) (denominator x) (floor x) (ceiling x) (truncate x) (round x) (rationalize x y))
 
 (define (r7:real? x) (exact:number? x))
-(define (r7:truncate/ a b) (r7:values (exact:quotient a b) (exact:remainder a b)))
-(define (r7:floor/ a b) (r7:values (exact:floor-quotient a b) (exact:modulo a b)))
+;; They would fail in the division.
+(define-macro (%check-integers a b who)
+  `(if (not (and (fixnum? ,a) (fixnum? ,b) (> ,b 0)))
+       (begin (%to-integer ,a ,who) (if (exact:zero? (%to-integer ,b ,who)) (%trap ,who ,a ,b)))))
+(define (r7:truncate/ a b) (%check-integers a b 'truncate/) (r7:values (exact:quotient a b) (exact:remainder a b)))
+(define (r7:floor/ a b) (%check-integers a b 'floor/) (r7:values (exact:floor-quotient a b) (exact:modulo a b)))
 (define (r7:exact-integer-sqrt n) (let ((s (exact:exact-integer-sqrt n))) (r7:values (car s) (cdr s))))

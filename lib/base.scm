@@ -372,22 +372,26 @@
     (fold-left (lambda (i c) (%utf8-put! s i c)) 0 chars)
     s))
 
+;; As (string-length s), but the error names the procedure that the program has called. The test takes the
+;; place of the one that string-length has.
+(define-macro (%length-of s who) `(if (string? ,s) (string-length ,s) (%trap ,who ,s #f)))
+
 (define (string->list s)
-  (let ((n (string-length s)))
+  (let ((n (%length-of s 'string->list)))
     (let loop ((i 0))
       (if (< i n)
           (let ((size (%utf8-size s i)))
             (cons (%utf8-ref s i size) (loop (+ i size))))
           '()))))
 
-(define (string-copy s) (substring s 0 (string-length s)))
+(define (string-copy s) (substring s 0 (%length-of s 'string-copy)))
 
 (define string-append
   (case-lambda ((a b) (%string-append a b))
                (strings (string-append* strings))))
 
 (define (string-append* strings)
-  (let ((r (make-string (fold-left (lambda (n s) (+ n (string-length s))) 0 strings) 0)))
+  (let ((r (make-string (fold-left (lambda (n s) (+ n (%length-of s 'string-append))) 0 strings) 0)))
     (let loop ((l strings) (at 0))
       (if (pair? l)
           (let ((n (string-length (car l))))
@@ -404,6 +408,7 @@
 
 ;; Split at each occurrence of an (ASCII) character or a string: "a,,b" -> ("a" "" "b").
 (define (string-split s separator)
+  (check-arg string? s 'string-split)
   (if (char? separator)
       (%split s 1 (lambda (start) (string-index s separator start)))
       (%split s (string-length (%check-part separator 'string-split)) (lambda (start) (string-search s separator start)))))
@@ -417,11 +422,13 @@
 
 ;; With all occurrences of the string `old' replaced.
 (define (string-replace s old new)
+  (check-arg string? s 'string-replace)
+  (check-arg string? new 'string-replace)
   (string-join (%split s (string-length (%check-part old 'string-replace)) (lambda (start) (string-search s old start))) new))
 
 ;; Only the letters of ASCII change: all bytes of the others are above 127.
-(define (string-upcase s) (%map-string char-upcase s))
-(define (string-downcase s) (%map-string char-downcase s))
+(define (string-upcase s) (%map-string char-upcase (check-arg string? s 'string-upcase)))
+(define (string-downcase s) (%map-string char-downcase (check-arg string? s 'string-downcase)))
 (define (%map-string f s)
   (let* ((n (string-length s)) (r (make-string n 0)))
     (let loop ((i 0))
@@ -429,11 +436,11 @@
 
 ;; Index of the first occurrence of an (ASCII) character at or after start, or #f.
 (define (string-index s c . start)
-  (%find-byte s (char->integer c) (if (pair? start) (car start) 0) (string-length s)))
+  (%find-byte s (char->integer c) (if (pair? start) (car start) 0) (%length-of s 'string-index)))
 
 ;; Index of the first occurrence of string x in s, at `start' or later, or #f.
 (define (string-search s x . start)
-  (let ((start (if (pair? start) (car start) 0)) (end (+ (- (string-length s) (string-length x)) 1)))
+  (let ((start (if (pair? start) (car start) 0)) (end (+ (- (%length-of s 'string-search) (%length-of x 'string-search)) 1)))
     (if (= (string-length x) 0)
         (if (< start end) start #f)
         (let loop ((i start))
@@ -443,17 +450,17 @@
 ;; Without white space at both ends.
 (define (string-trim s)
   (define (white? i) (char-whitespace? (string-ref s i)))
-  (let loop ((start 0) (end (string-length s)))
+  (let loop ((start 0) (end (%length-of s 'string-trim)))
     (cond ((= start end) "")
           ((white? start) (loop (+ start 1) end))
           ((white? (- end 1)) (loop start (- end 1)))
           (else (substring s start end)))))
 
 (define (string-prefix? x s)
-  (and (<= (string-length x) (string-length s)) (%string-at? s 0 x)))
+  (and (<= (%length-of x 'string-prefix?) (%length-of s 'string-prefix?)) (%string-at? s 0 x)))
 
 (define (string-suffix? x s)
-  (let ((d (- (string-length s) (string-length x))))
+  (let ((d (- (%length-of s 'string-suffix?) (%length-of x 'string-suffix?))))
     (and (>= d 0) (%string-at? s d x))))
 
 (define (%string-at? s i x)             ; assumes that x fits

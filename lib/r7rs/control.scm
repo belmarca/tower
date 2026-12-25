@@ -64,7 +64,7 @@
 ;; The handlers are those of the core (lib/errors.scm). The core's `raise' is
 ;; raise-continuable: it returns what the handler returns.
 (define (r7:with-exception-handler handler thunk)
-  (with-handler (check-arg procedure? handler 'with-exception-handler) thunk))
+  (with-handler (%procedure handler 'with-exception-handler) thunk))
 (define (r7:raise-continuable x) (raise x))
 
 (define (r7:raise x)
@@ -81,9 +81,10 @@
 
 (define (r7:error-object? x) (condition? x))
 (define (r7:error-object-message c)
-  (let ((message (condition-message c)))
+  (let ((message (if (condition? c) (condition-message c) (%wrong 'error-object-message "not an error object" c))))
     (if (string? message) (utf8->text message) message))) ; core strings are from the core's errors
-(define (r7:error-object-irritants c) (condition-irritants c))
+(define (r7:error-object-irritants c)
+  (if (condition? c) (condition-irritants c) (%wrong 'error-object-irritants "not an error object" c)))
 (define (r7:read-error? x) (and (condition? x) (eq? (condition-kind x) 'read)))
 (define (r7:file-error? x) (and (condition? x) (eq? (condition-kind x) 'file)))
 
@@ -105,7 +106,7 @@
            body)))
     (lambda () result)))
 
-(set! %hidden-prefixes '("main:"))       ; for the names of variables: see src/r7rs-compile.scm
+(define %hidden-prefixes '("main:" "r7:" "exact:")) ; for the names of variables: see src/r7rs-compile.scm
 
 ;; What happens to an exception that nobody handles.
 (define (r7:uncaught x)

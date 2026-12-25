@@ -54,6 +54,7 @@
     (%low-digit 6 fix pure) (%high-digit 6 fix pure)
     (%sum-fits? 2 bool test pure) (%difference-fits? 2 bool test pure) (%product-fits? 2 bool test pure)
     (%fx-sum-fits? 2 bool test pure) (%fx-difference-fits? 2 bool test pure) (%fx-product-fits? 2 bool test pure)
+    (%index? 2 bool test pure)
 
     ;; Flonums
     (fixnum->flonum 1 flo fails alloc) (flonum->fixnum 1 fix fails)

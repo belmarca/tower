@@ -223,7 +223,7 @@
         symbol-value symbol-bound? symbol-name symbol-hash %set-dynamic!)
    ((a b) cons set-car! set-cdr! eq? + - * / = < > <= >= quotient remainder
           bitwise-and bitwise-or bitwise-xor shift-left shift-right wrap+ wrap- wrap*
-          %sum-fits? %difference-fits? %product-fits? %wrap+ %wrap- %wrap* %root?  ; src/arithmetic.scm, src/r7rs.scm
+          %sum-fits? %difference-fits? %product-fits? %wrap+ %wrap- %wrap* %root? %index?  ; src/arithmetic.scm, src/r7rs.scm
           make-flonum byte-ref vector-ref set-symbol-value! %record? %record-ref)
    ((a b c) byte-set! vector-set! %record-set!)))
 
@@ -236,6 +236,10 @@
 (define (%gen-primitive op args)
   (cond ((%primitive-generator op) => (lambda (generator) (apply generator args)))
         ((eq? op '%negate) (let ((x (cadr args))) (lambda (e) (let ((x (x e))) (%blame! e) (- x)))))
+        ((assq op '((%fx+ . +) (%fx- . -) (%fx* . *) (%fx= . =) (%fx< . <) (%fx> . >) (%fx<= . <=) (%fx>= . >=)    ; the checks
+                    (%fxand . bitwise-and) (%fxor . bitwise-or) (%fxxor . bitwise-xor)                             ; do no harm
+                    (%shift-left . shift-left) (%shift-right . shift-right)))
+         => (lambda (checked) (%gen-primitive (cdr checked) args)))
         ((eq? op 'vector) (lambda (e) (%list->vector (%values args e))))
         ((eq? op '%record) (lambda (e) (apply %record (%values args e))))
         ((table-ref %added-primitives op #f) => (lambda (generator) (apply generator args)))

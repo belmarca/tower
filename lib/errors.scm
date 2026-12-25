@@ -34,15 +34,22 @@
   (if (and (eq? op 'deadlock) (not a) (%report-deadlock)) (%schedule))
   (%signal-trap op a b)
   (let ((outer (if (pair? (%handlers)) (cdr (%handlers)) '()))
-        (c (make-condition 'returned "handler returned from an error in" (list op))))
+        (c (make-condition 'returned "handler returned from an error in" (list (if (symbol? op) op b)))))
     (%with-binding 'handlers outer (lambda () (raise c)))
     (%uncaught c)))
 
+;; op is the name of what failed. Or it is a number, or the type of a record: then a procedure of R7RS or an accessor
+;; has looked at its operand a itself, and b is its name. (No constant that has both the name and a text: programs would
+;; contain all of these.)
 (define (%signal-trap op a b)
+  (define (named text) (make-condition b (string-append (symbol-name b) ": " text ":") (list a)))
   (if (and (eq? op 'deadlock) (not a)) (show-threads stderr))
-  (raise (if (memq op '(host-argument host-null host-overflow))
-             (%host-condition op a b)
-             (make-condition op (%trap-message op a b) (%trap-irritants op a b)))))
+  (raise (cond ((fixnum? op) (named (vector-ref %operand-texts op)))
+               ((record? op) (named (string-append "not of type " (symbol-name (%record-ref op 1)))))
+               ((memq op '(host-argument host-null host-overflow)) (%host-condition op a b))
+               (else (make-condition op (%trap-message op a b) (%trap-irritants op a b))))))
+(define %operand-texts '#())             ; R7RS programs have another, and more rules: lib/r7rs/operands.scm
+(define %more-operand-rules '())
 
 ;; Every program carries what follows, so it is short: a table instead of code, and texts, as each
 ;; symbol would cost more than its name.
@@ -59,6 +66,7 @@
          (string-append (%operation-name b) ": a complex number where the compiler expected a flonum; import (scheme complex) to allow this:"))
         ((and (eq? op 'memory) (not a)) "out of memory")
         ((assq op %trap-messages) => cdr)
+        ((string-prefix? "output-port-" (symbol-name op)) "not an output port:")        ; the frame says who wanted one
         (else (string-append (%operation-name op) ": " (%what-is-wrong op a b) ":"))))
 
 ;; b is #f for operations with one operand; but it may also be the second one.
@@ -84,6 +92,7 @@
 ;;   (kind no one both)    the same for two operands: if there is only one and it is not; if
 ;;                         not both are; if both are
 ;;   index                 see %what-is-wrong
+;;   (two text)            there are always two operands
 (define %operand-rules
   '(("not a pair" . " car cdr set-car! set-cdr! ")
     ("not a list" . " length append reverse map for-each append-map filter fold-left fold-right sort list->vector ")
@@ -91,9 +100,11 @@
     (index . " vector-ref vector-set! byte-ref byte-set! ")
     ((number "not a number" "not both numbers" "not both fixnums or flonums") . " + - * / = < > <= >= ")
     ((whole "not an integer" "not both fixnums" "not both fixnums")
-     . " quotient remainder modulo floor-quotient bitwise-and bitwise-or bitwise-xor ")
+     . " quotient remainder modulo floor-quotient floor-remainder truncate-quotient truncate-remainder floor/ truncate/ bitwise-and bitwise-or bitwise-xor ")
     ("not a symbol" . " symbol-name symbol-value set-symbol-value! symbol-bound? symbol-hash ")
-    ("not a string" . " string-length string-hash ")
+    ("not a string" . " string-length string-hash string-append string-copy string->list string-upcase string-downcase string-index string-search string-trim string-prefix? string-suffix? ")
+    ((string "not a string" "an empty string") . " string-split string-replace ")
+    ((string "not a string" "index out of range") . " substring ")
     ("not both strings" . " string=? ")
     ("not a vector" . " vector-length ")
     ("not a character" . " char->integer ")
@@ -102,18 +113,21 @@
     ("not both fixnums" . " wrap+ wrap- wrap* ")
     ((number "not a number" "the result is too large") . " expt ")
     ((number "not a number" "not possible for this number")
-     . " max min abs exact inexact exact->inexact inexact->exact exact? inexact? finite? infinite? nan? floor ceiling round truncate numerator denominator ")
+     . " zero? positive? negative? sqrt exp log sin cos tan asin acos atan real-part imag-part magnitude angle
+          max min abs rationalize exact inexact exact->inexact inexact->exact exact? inexact? finite? infinite? nan? floor ceiling round truncate numerator denominator ")
     ((whole "not an integer" "not possible for this number")
      . " gcd lcm odd? even? bitwise-not integer-length bit-count arithmetic-shift bit-set? exact-integer-sqrt ")
     ((number "not a number" "not possible with this radix") . " number->string ")
-    ((string "not a string" "not possible with this radix") . " string->number ")))
+    ("not possible with this radix" . " string->number ")))
 (define (%operand-rule op)
   (let ((name (string-append " " (symbol-name op) " ")))
-    (cond ((find (lambda (rule) (string-search (cdr rule) name)) %operand-rules) => car) (else "bad argument"))))
+    (define (among rules) (find (lambda (rule) (string-search (cdr rule) name)) rules))
+    (cond ((or (among %more-operand-rules) (among %operand-rules)) => car) (else "bad argument"))))
 (define (%of-kind? kind x)
   (case kind ((number) (%number? x)) ((whole) (%whole? x)) ((fixnum) (fixnum? x)) (else (string? x))))
 (define (%second-operand? rule a)        ; is there one, even if it is #f?
   (cond ((string? rule) (string-prefix? "not both" rule))
+        ((and (pair? rule) (eq? (car rule) 'two)) #t)
         ((pair? rule) (and (pair? (cdddr rule)) (or (eq? (car rule) 'fixnum) (%of-kind? (car rule) a))))
         (else #t)))
 
@@ -132,13 +146,14 @@
           (else "not a byte, for this place")))
   (let ((rule (%operand-rule op)))
     (cond ((string? rule) rule)
+          ((and (pair? rule) (eq? (car rule) 'two)) (cadr rule))
           ((symbol? rule)
            (if (memq op '(vector-ref vector-set!))
                (index "not a vector" (and (vector? a) (vector-length a)))
                (index "not a string" (and (string? a) (string-length a)))))
           (else
            (let ((ok? (%of-kind? (car rule) a)) (texts (cdr rule)))
-             (cond ((if (eq? op 'expt) (eq? a 0) (and ok? (eq? b 0) (memq op '(/ quotient remainder modulo floor-quotient))))
+             (cond ((if (eq? op 'expt) (eq? a 0) (and ok? (eq? b 0) (memq op '(/ quotient remainder modulo floor-quotient floor-remainder truncate-quotient truncate-remainder floor/ truncate/))))
                     "division by zero")
                    ((null? (cddr texts)) (if ok? (cadr texts) (car texts)))
                    ((not (or ok? b)) (car texts))

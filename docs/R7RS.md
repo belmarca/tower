@@ -141,6 +141,24 @@ call to `write` stays together, and `eval` expands for one thread at a time.
 **Constants** containing strings or cycles are made when the program
 starts; others are static data.
 
+## Messages about mistakes
+
+A message names the procedure that the program called, never one of ours, and shows the operand:
+
+    (string-ref "abc" 3)      string-ref: not an index of: "abc" 3
+    (string-append "a" 'b)    string-append: not a string: b
+    (point-x 5)               point-x: not of type point: 5
+    (display 1)               unbound variable, as (import (scheme write)) is missing: display
+
+`lib/r7rs/operands.scm` has the macros for this. `(%chars t 'string-append)` is the field of the text `t`, or else calls
+`(%trap number t 'string-append)`, where the number stands for "not a string". So a check costs what it did without a name, and
+the names and texts cost a program no data of their own; the message is made in `lib/errors.scm`, when it is needed.
+The last kind is a warning of the compiler too, and it knows the names of all libraries that come with us, SRFIs included.
+`tests/r7rs/6.11-messages.scm` has about 160 mistakes with their messages.
+
+Known gaps: `(square 'a)` complains about `*`, `(- 'a)` shows `0 a`, `append` shows the rest of an improper list and not all
+of it, and backtraces show our names of library procedures, as `r7:thread-join`.
+
 ## (tower threads)
 
 Threads are cheap and run on all cores ([RUNTIME.md](RUNTIME.md)). The names are those of the
@@ -316,7 +334,7 @@ file with `tower debug`, and more can be imported at any time.
 ## Tests
 
 `tests/r7rs/` has a program for each section of the report, with the examples of the
-report and more. `endings.sh` tests exit statuses and messages about mistakes. `reading/` reads random texts whose data Python knows. Known
+report and more. `endings.sh` tests exit statuses and messages about mistakes. `reading/` reads random texts, and `writing/` writes random data; Python knows what must come out. Known
 deviations are marked in the programs, and counted; `-v` shows them.
 
 They run with `tower run`, where the library is compiled already, as a part of
@@ -380,7 +398,6 @@ Allowed by the report, but maybe surprising:
 - These errors are not reported: assigning to a variable imported from a library of
   one's own, importing two things under the same name (the last one counts), changing a
   literal constant.
-- Errors found by string operations may name an internal procedure, like `text-chars`.
 - `(current-jiffy)` counts nanoseconds.
 
 ## Not done yet

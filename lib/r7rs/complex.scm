@@ -195,7 +195,7 @@
 (define (r7:sqrt x)
   (cond ((flonum? x) (if (< x 0.) (%rectangular 0 (flsqrt (- x))) (flsqrt x)))
         ((%complex? x) (%complex-sqrt (%complex-real x) (%complex-imaginary x)))
-        ((exact:negative? x) (%rectangular 0 (exact:sqrt (%exact- 0 x))))
+        ((exact:negative? (%check-number x 'sqrt)) (%rectangular 0 (exact:sqrt (%exact- 0 x))))
         (else (exact:sqrt x))))
 ;; With m the magnitude, the parts are sqrt((m + |a|) / 2), which is the larger one, and |b| / 2 over that.
 (define (%complex-sqrt a b)

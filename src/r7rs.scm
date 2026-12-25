@@ -221,7 +221,7 @@
 (define arithmetic-operations
   '((r7:+ . +) (r7:- . -) (r7:* . *) (r7:/ . /) (r7:= . =) (r7:< . <) (r7:> . >) (r7:<= . <=) (r7:>= . >=)
     (r7:quotient . quotient) (r7:remainder . remainder)
-    (r7:truncate-quotient . quotient) (r7:truncate-remainder . remainder)))
+    (r7:truncate-quotient . truncate-quotient) (r7:truncate-remainder . truncate-remainder)))
 
 ;; The code for a call of the global variable `name' if this is arithmetic that is done in line, or else #f.
 (define (inline-arithmetic name args)
@@ -268,7 +268,7 @@
           (else x)))
   (if (circular? x) x (walk x)))
 
-(define (circular? x) (and (= (%steps-left x 10000) 0) (if (%find-labels x #f) #t #f)))
+(define (circular? x) (if (%find-cycles x) #t #f))
 
 ;; The core expression for a constant. With `eval`, it is the object itself. The
 ;; compiler replaces this procedure, as not all objects can be static data.
@@ -572,7 +572,7 @@
 
 ;; All the forms of a file. Their positions are added to `source-places`.
 (define (read-source-file path fold?)
-  (let* ((port (%make-input path (%open-file (utf8->text path) 0) (make-string 4096 0) 0))
+  (let* ((port (%make-input path (%open-file path 0) (make-string 4096 0) 0))
          (shown (shown-path path))
          (note (lambda (pair line) (identity-set! source-places pair (cons shown line))))
          (reader (make-reader port note fold? '())))
@@ -725,7 +725,7 @@
       (define (among? f l) (any (lambda (x) (same-name? f '() x '())) l))
       (define (quoted x) (list (base 'quote) x))
       (define (define-it name params body) (list (base 'define) (cons name params) body))
-      (define (trap name value) (list (base '%trap) (quoted name) r value))
+      (define (trap name) (list (base '%trap) type r (quoted name))) ; see lib/errors.scm
       (define (checked body failure) (list (base 'if) (list (base '%record?) r type) body failure))
       (check-form (and (identifier? type)
                        (every (lambda (f) (and (list? f) (<= 1 (length f) 3) (every identifier? f))) fields)
@@ -746,11 +746,11 @@
              (append
               (if (pair? (cdr f))
                   (list (define-it (cadr f) (list r)
-                          (checked (list (base '%record-ref) r i) (trap (cadr f) #f))))
+                          (checked (list (base '%record-ref) r i) (trap (cadr f)))))
                   '())
               (if (= (length f) 3)
                   (list (define-it (caddr f) (list r v)
-                          (checked (list (base '%record-set!) r i v) (trap (caddr f) v))))
+                          (checked (list (base '%record-set!) r i v) (trap (caddr f)))))
                   '())))
            fields (iota (length fields) 1)))))))
 
