@@ -188,6 +188,10 @@ Fast builds still count, as far as the development loop needs them. The expander
       3.2% on average, 4.9 in the best program); (2) the address of `vm` in a register or as local-exec
       (branch `tls`), at most 2.9%. A frame that stays over a return: at most 0.3 to 3.2%, not now. Rejected: return addresses without
       a tag. It works (`patchable_function_entry(4, 4)`), but saves 1.3% at most, for 2 to 3% more code, a linker script and an attribute that ties us to some C compilers
+- [~] **The ranked list of what costs most in the 12 real programs** (branch `real`, docs/REAL.md to come; 53.9 G instructions: own code 35%, collector 8%, library and runtime the rest). What each could
+      save at most: substring, string-append of short strings 5.2% (323 instructions for two characters, Chez 101); characters through string ports 4.2 (read-char 83, Chez 16);
+      collector about 4 (small objects); a tag test with 3 instructions instead of 4: 3.3; equal? on strings 2.6; string->list and list->string 2.6; comparisons of three flonums 1.1.
+      Type tests of records are 6.3% of all, some of them repeats after a join. Not worth work now: making closures, assq, hash tables, bignums
 - [ ] **When is a version of a procedure for a known lambda worth it?** (`worth-specializing?` in optimize.scm.) Now: always, if its body has at most 80 nodes. So
       `%guard`, when it became shorter, was copied into each procedure with a guard: 4 KB of C for 12 to 50 of 500 to 1000 instructions. Better: only if the
       call is in a loop, or disappears; and count the uses. Measure on the compiler, Chibi's suite and ecraven's programs: size, gcc's time, instructions
