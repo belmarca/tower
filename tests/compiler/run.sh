@@ -13,6 +13,8 @@ if command -v python3 >/dev/null; then limited="$here/fuzz/limited.py 600 2000"
 else limited="timeout 600"; fi
 
 $limited "$root/build/seed" "$here/regressions.scm"
+$limited "$root/build/seed" "$here/scopes.scm"               # the parts of the expander for R7RS
+$limited "$root/tools/compile-and-run" "$here/scopes.scm"
 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
 $limited "$root/tools/compile-and-run" "$here/unwinding.scm"
