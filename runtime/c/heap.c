@@ -368,6 +368,7 @@ static unsigned char *starts;                               /* a bit for each wo
 static void check_word(const char *when, word *at, word w)
 {
     word tag = TAG_OF(w), *p = UNTAG_PTR(w, tag);
+    if (w == UNUSED) fprintf(stderr, "heap check %s collection: an unused register was saved, in word %p\n", when, (void *)at), abort();
     if ((tag != TAG_PAIR && tag != TAG_OBJECT) || !IN_HEAP(p)) return;
     size_t i = p - heap, b = BLOCK_OF(p);
     if (block[b].use == LARGE ? p == BLOCK_START(b) : block[b].use == SMALL && (starts[i / 8] >> i % 8 & 1)

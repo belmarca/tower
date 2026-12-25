@@ -147,8 +147,14 @@ typedef CONVENTION word (*segment)(REGISTERS);
 ** instruction, which is empty, has put a word there, and GCC chooses the register. (The number makes it another
 ** instruction each time. Of two that are the same, GCC would do one, and copy its result.) What is there need not be a
 ** value, and must never get into memory: `self` is saved by a space test that fails only if the test says so, WITH_SELF below.
+** With -DCHECK_HEAP it is always the same pointer to nothing, and check_word in heap.c stops when it finds that somewhere:
+** what the registers really hold is so often harmless that mistakes would not show.
 */
-#define UNUSED   __extension__({ word w_; __asm__("" : "=r"(w_) : "i"(__COUNTER__)); w_; })
+#ifdef CHECK_HEAP
+# define UNUSED  ((word)0xBAD0BAD8 + TAG_OBJECT)
+#else
+# define UNUSED  __extension__({ word w_; __asm__("" : "=r"(w_) : "i"(__COUNTER__)); w_; })
+#endif
 
 #define GOTO  __attribute__((musttail)) return
 
