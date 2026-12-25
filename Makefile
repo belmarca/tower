@@ -1,4 +1,5 @@
 # make            build the compiler, starting from nothing but a C compiler
+# make quick      the same after an edit, but by the last compiler and not by the seed: some seconds
 # make check      run all the tests
 # make bench      measure against C, write bench/RESULTS.md
 # make clean
@@ -25,15 +26,30 @@ library: all
 
 .DELETE_ON_ERROR:
 
-build/tower-compiler: build/stage1.c build/runtime.a bin/tower
-	TOWER_PARTS=build/compiler-parts LDFLAGS=-rdynamic bin/tower build/stage1.c -o $@.new        # its symbols, for the code that the REPL loads
+STAGE1 = build/stage1.c
+build/tower-compiler: $(STAGE1) build/runtime.a bin/tower
+	TOWER_PARTS=build/compiler-parts LDFLAGS=-rdynamic bin/tower $(STAGE1) -o $@.new        # its symbols, for the code that the REPL loads
 	./$@.new src/main.scm --library lib/ -o build/stage2.c
-	cmp build/stage1.c build/stage2.c
+	cmp $(STAGE1) build/stage2.c
 	rm -f build/version
 	mv $@.new $@
 
 build/stage1.c: build/seed $(COMPILER)
 	build/seed src/main.scm src/main.scm --library lib/ -o $@
+
+# `make quick' has another stage 1, with the same text. The last good compiler makes a new one, and that writes it; so it does
+# not matter if the last one generates other code. Parts that are the same as last time are not compiled again. The seed is
+# not asked whether it agrees: `make' does that, as build/stage1.c is then still the old one.
+quick:
+	@$(MAKE) --no-print-directory STAGE1=build/quick/stage1.c || \
+	    { echo "make quick: failed; build/tower-compiler is still one that works. If the sources are right, use make, which starts from the seed." >&2; exit 1; }
+	@echo "make quick: done, but not from the seed; make does that"
+
+build/quick/stage1.c: $(COMPILER) | build/runtime.a
+	mkdir -p build/quick/by-last
+	build/tower-compiler src/main.scm --library lib/ -o build/quick/by-last/stage1.c
+	TOWER_PARTS=build/compiler-parts LDFLAGS=-rdynamic bin/tower build/quick/by-last/stage1.c -o build/quick/tower-compiler
+	build/quick/tower-compiler src/main.scm --library lib/ -o $@
 
 # The compiler for R7RS programs: the same with another front end (docs/R7RS.md).
 # With -O2, it takes twice as long to build and is not any faster.
@@ -43,7 +59,7 @@ build/tower-r7rs: build/tower-compiler build/version $(R7RS)
 # Compiled modules (docs/MODULES.md) are good for this compiler, library and runtime only. It never has
 # the version of another: there is none while the compiler is being replaced, and the new one comes at once.
 build/version: build/tower-compiler $(R7RS) lib/regexp.scm
-	cat build/stage1.c $(wildcard runtime/c/*) $(R7RS) lib/regexp.scm | sha256sum | cut -c 1-64 > $@
+	cat $(STAGE1) $(wildcard runtime/c/*) $(R7RS) lib/regexp.scm | sha256sum | cut -c 1-64 > $@
 
 # To record and replay runs of programs (docs/REPLAY.md). bin/tower makes it when it is needed.
 build/tower-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADERS)
@@ -161,4 +177,4 @@ reproduce:
 clean:
 	rm -rf build
 
-.PHONY: all check $(CHECKS) explore check-gambit fuzz bench reproduce clean
+.PHONY: all quick check $(CHECKS) explore check-gambit fuzz bench reproduce clean

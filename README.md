@@ -4,6 +4,7 @@
 readable C, built from nothing but a C compiler.
 
     $ make -j8                    # 2300 lines of C interpret the compiler, which compiles itself
+    $ make quick                  # after a change in src/, lib/ or runtime/: seconds, but not from the seed
     $ bin/tower                   # read, evaluate, print
     $ bin/tower run prog.scm      # compile and run, at once
     $ bin/tower prog.scm -o prog  # a native program, compiling only what has changed
