@@ -131,8 +131,8 @@ Fast builds still count, as far as the development loop needs them. The expander
       wc and cat 4.5, sum1 3.0, read1 2.7, ctak 2.6, equal and fibc 2.5, browse 2.4, parsing 2.1, conform 1.9, dynamic 1.8, graphs 1.7, simplex 1.6, gcbench 1.55, ray and quicksort 1.5.
       If we were level there: with input 1.25, with equal and browse 1.21, with call/cc 1.17
 - [x] The study of what would make programs faster: docs/FASTER.md, with an ordered list of 11 points in section 6
-- [~] **Cheaper calls and returns** (branch `calls`): a call of an unknown procedure takes 60 instructions, 47 in Gambit, 23 in Chez. Three changes for every program: 3 to 7% of the instructions
-- [~] **call/cc** (branch `callcc`): the usual case of an R7RS continuation in the runtime, and only the frames that are needed are copied back: ctak 0.20 to 0.14 s, two stacks that take turns 0.73 to 0.17
+- [~] **Cheaper calls and returns** (branch `cheap-calls`): a call of an unknown procedure takes 60 instructions, 47 in Gambit, 23 in Chez. Three changes for every program: 3 to 7% of the instructions
+- [x] **call/cc** (branch `callcc`, merged): the usual case of an R7RS continuation in the runtime, and only the frames that are needed are copied back: ctak 0.20 to 0.14 s, two stacks that take turns 0.73 to 0.17
 - [~] **The collector** (branch `collector`): 60% of gcbench, 57% of earley, 41% of graphs, 33% of dynamic. First a picture, then `generations` brought up to date (question 9)
 - [~] **Base cases before registers are saved** (branch `entry`): direct functions save up to six registers even if they return at once, as three of four calls in tak do. By hand in
       the C: (tak 32 16 8) from 0.33 to 0.14 s, where C itself takes 0.17 and Chez 0.23. Being built in a general form
@@ -253,11 +253,12 @@ Nothing waits for these; each says what is the case until you decide.
     `(import (scheme base) (tower syntax))` is enough to write a transformer; `for-syntax` imports are possible. Or Racket's strict rule, where everything is imported
     for each phase? Being built: the first; it is one line.
 19. **Type checks: ahead of time, or at run time?** In ecraven's programs 23% of the executed tests see one type only, but whole-program types cannot prove it: this
-    part is what BBV and a JIT compete for (bench/: 4%). The study (docs/FASTER.md) recommends ahead of time, in steps, and no JIT: see "The main goal" above for the numbers.
+    part is what BBV and a JIT compete for (bench/: 4%). What there is to gain at all, in time (no test left, by whatever way): puzzle 47%, array1 28%, fft 18%,
+    simplex 15%, conform 14%, most programs on lists and trees 0 to 11%. The study (docs/FASTER.md) recommends ahead of time, in steps, and no JIT: see "The main goal" above for the numbers.
     Being built now, as every choice needs it: facts proved inside one procedure. Waiting for you: a second body of a procedure for the usual case, a small form of BBV (two
     versions at most), and types of parameters and results inside a module. The first is designed, the second only sketched; neither is built.
-20. **The processor's counters** (cache misses, wrong predictions) would show why tak and its like take more time with half of Gambit's instructions. They are closed here; opening them,
-    `sudo sysctl kernel.perf_event_paranoid=1`, lowers a protection of the whole system until the next start, so it is up to you. We go on without them.
+20. (Not urgent.) **The processor's counters** (cache misses, wrong predictions) would make work on the collector and on memory less of a guess. They are closed here; opening them,
+    `sudo sysctl kernel.perf_event_paranoid=1`, lowers a protection of the whole system until the next start. We manage without; tak, for which we first wanted them, is explained.
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.

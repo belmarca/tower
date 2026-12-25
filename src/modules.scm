@@ -474,17 +474,23 @@
                 ((small-constant? e) (add! (list 'define name e)))
                 ((not (lambda-form? e)) (add! (list 'define name void-constant)))
                 ((useful-elsewhere? e name)
-                 (define-procedure! name e (list-ref e 4))
+                 (define-procedure! name e (list-ref e 4) (file-only (list-ref e 5)))
                  (visit e))
-                (else (define-procedure! name e (list 'global name)))))))    ; a body that mentions itself is never inlined
-    (define (define-procedure! name e body)
-      (add! (list 'define name (list 'lambda (cadr e) (caddr e) (cadddr e) (without-marks body) '(#f)))))
+                (else (define-procedure! name e (list 'global name) '(#f)))))))    ; a body that mentions itself is never inlined
+    (define (define-procedure! name e body source)
+      (add! (list 'define name (list 'lambda (cadr e) (caddr e) (cadddr e) (without-marks body) source))))
     (define (visit x)
       (when (pair? x)
         (if (memq (car x) '(global set-global!)) (describe! (cadr x)))
         (for-each-core visit x)))
     (for-each describe! exported)
     (reverse items)))
+
+;; Where a procedure to be inlined comes from, for backtraces: without the line, or all modules that use
+;; ours would have to be compiled again when a line is added above it.
+(define (file-only source)
+  (let* ((position (and (pair? source) (car source))) (colon (and position (string-index position #\:))))
+    (list (if colon (substring position 0 colon) position))))
 
 ;; Could the optimizer inline it, and does it mean the same in another module?
 (define (useful-elsewhere? e name)

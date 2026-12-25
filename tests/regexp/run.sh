@@ -12,6 +12,7 @@
 # bench.py         is not a test, but makes the table in the document
 cd "$(dirname "$0")/../.." || exit 1
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 export OPT=${OPT:--O0} JOBS=${JOBS:-2}
 failures=0
 ok() { if [ $? = 0 ]; then echo "$1: ok"; else echo "$1: FAILED"; failures=1; fi; }

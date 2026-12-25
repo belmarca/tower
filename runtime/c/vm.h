@@ -315,7 +315,7 @@ DECLARE(rt_collect_rest);
 ** would compute it before the test, and then need a register more.
 */
 DECLARE(rt_trap);
-DECLARE(f_trap);                /* %trap, in lib/errors.scm */
+DECLARE(f__trap);                /* %trap, in lib/errors.scm */
 DECLARE(rt_after_trap);
 
 #define TRAP(where, op, a, b)  GOTO rt_trap(sp - 2, hp, where, op, a, b)
@@ -743,7 +743,7 @@ struct binding { word symbol, value; };
 #define GLOBAL(x)         SYMBOL_VALUE(OBJECT_IN(s_##x))
 #define SHARED_GLOBAL(x)  SYMBOL_VALUE(*s_##x)
 
-DECLARE(f_main);
+DECLARE(f__main);
 
 /* The same for a module: see module.c. */
 struct module {
@@ -758,7 +758,7 @@ struct module {
 #define MODULE(name, ...)                                                 \
     __attribute__((visibility("default"))) struct module name = {         \
         data, sizeof data / sizeof data[0], symbols, sizeof symbols / sizeof symbols[0] - 1, \
-        rows0, sizeof rows0 / sizeof rows0[0], f_main __VA_OPT__(,) __VA_ARGS__ }
+        rows0, sizeof rows0 / sizeof rows0[0], f__main __VA_OPT__(,) __VA_ARGS__ }
 
 /* A program and the modules it uses, in the order in which they run. */
 #define LINKED_MODULES(...)                                               \
