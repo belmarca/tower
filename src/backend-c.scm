@@ -283,6 +283,7 @@
         (procedure? t #f "IS_CLOSURE($1)") (record? t #f "IS_RECORD($1)")
         (quotient w "BOTH_FIXNUMS($1, $2) && $2 != 0 && !QUOTIENT_OVERFLOWS($1, $2)" "FIX_QUOTIENT($1, $2)")
         (remainder w "BOTH_FIXNUMS($1, $2) && $2 != 0" "FIX_REMAINDER($1, $2)")
+        (%fxquotient w #f "FIX_QUOTIENT($1, $2)") (%fxremainder w #f "FIX_REMAINDER($1, $2)")
         (bitwise-and w "BOTH_FIXNUMS($1, $2)" "$1 & $2") (%fxand w #f "$1 & $2")
         (bitwise-or w "BOTH_FIXNUMS($1, $2)" "$1 | $2") (%fxor w #f "$1 | $2")
         (bitwise-xor w "BOTH_FIXNUMS($1, $2)" "$1 ^ $2") (%fxxor w #f "$1 ^ $2")
@@ -302,6 +303,9 @@
         (%sum-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_ADD_OVERFLOWS($1, $2, &(word){0})")
         (%difference-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_SUB_OVERFLOWS($1, $2, &(word){0})")
         (%product-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_MUL_OVERFLOWS($1, $2, &(word){0})")
+        (%fx-sum-fits? t #f "!FIX_ADD_OVERFLOWS($1, $2, &(word){0})")
+        (%fx-difference-fits? t #f "!FIX_SUB_OVERFLOWS($1, $2, &(word){0})")
+        (%fx-product-fits? t #f "!FIX_MUL_OVERFLOWS($1, $2, &(word){0})")
         (%fl+ d #f "#1 + #2") (%fl- d #f "#1 - #2") (%fl* d #f "#1 * #2") (%fl/ d #f "#1 / #2")
         (%fl= t #f "#1 == #2") (%fl< t #f "#1 < #2") (%fl> t #f "#1 > #2")
         (%fl<= t #f "#1 <= #2") (%fl>= t #f "#1 >= #2") (%root? t #f "#1 == #1") ; is (flsqrt #2) a number?
@@ -324,6 +328,7 @@
         (%vector-ref w "(word)$2 < HEADER_COUNT_FIX(HEADER_OF($1))" "ELEMENT_AT($1, $2)")
         (vector-set! n "IS_VECTOR($1) && INDEX_OK($1, $2)" "STORE(ELEMENT_AT($1, $2), $3)")
         (%vector-set! n "(word)$2 < HEADER_COUNT_FIX(HEADER_OF($1))" "STORE(ELEMENT_AT($1, $2), $3)")
+        (%byte w #f "FIX(BYTE_AT($1, $2))") (%element w #f "ELEMENT_AT($1, $2)") (%set-element! n #f "STORE(ELEMENT_AT($1, $2), $3)")
         (symbol-value w "IS_SYMBOL($1) && SYMBOL_VALUE($1) != UNBOUND" "SYMBOL_VALUE($1)")
         (set-symbol-value! n "IS_SYMBOL($1)" "STORE(SYMBOL_VALUE($1), $2)")
         (symbol-bound? t "IS_SYMBOL($1)" "SYMBOL_VALUE($1) != UNBOUND")
@@ -550,7 +555,7 @@
 (define (keep! name)                     ; or #f: we do not know which one
   (let ((code (cond ((not name) "everything")
                     ((assq name runtime-procedures) (runtime-label name))
-                    ((table-ref linked-names name #f) => named-c)
+                    ((table-ref linked-names name #f) => (lambda (e) (string-append (named-c e) "_checked")))     ; what its value points to
                     (else #f))))
     ;; Not for a module's own variable; and in the library only for a procedure.
     (if (and code (not (and name (eq? for-module? (table-has? (image-statics c-image) name)))))
@@ -602,8 +607,7 @@
   (case (car t)
     ((let) (+ (operation-cost (cadr t) (caddr t)) (segment-cost (cadddr t))))
     ((do) (+ (operation-cost #f (cadr t)) (segment-cost (caddr t))))
-    ((call) (let ((cost (+ 1 (length (list-ref t 5)) (passing (length (cadddr t))) (boxes (cadddr t)) (boxes (list-ref t 5)))))
-              (if (and (rarely-called? (caddr t)) (<= cost free-space)) 0 cost)))
+    ((call) (if (untested-call? t) 0 (call-cost t)))
     ((tail) (+ (passing (length (caddr t))) (boxes (caddr t))))
     ((return) (boxes (cdr t)))
     ((goto) (+ (passing (+ (length (cddr t)) (length (label-info (cadr t))))) (boxes (cddr t)) (boxes (label-info (cadr t)))))
@@ -612,6 +616,8 @@
     ((loop) (+ (passing (+ (length (cadddr t)) (length (label-info (cadr t)))))
                (boxes (cadddr t)) (boxes (caddr t)) (boxes (label-info (cadr t))) (segment-cost (list-ref t 4))))
     (else 0)))
+(define (call-cost t) (+ 1 (length (list-ref t 5)) (passing (length (cadddr t))) (boxes (cadddr t)) (boxes (list-ref t 5))))
+(define (untested-call? t) (and (rarely-called? (caddr t)) (<= (call-cost t) free-space)))
 (define join-costs (make-table))         ; id of a label -> cost, which we need for each segment before it
 (define (cost-after j code)
   (or (table-ref join-costs (label-id j) #f)
@@ -961,7 +967,7 @@
   (let ((live (list-ref t 5)) (back (return-segment t)))
     (set! next-call-line #f)
     (let ((values (map atom-c live)))    ; flonums may be boxed: before moving sp
-      (emit "    FRAME(" (length live) ", " back ");")
+      (emit (if (untested-call? t) "    RARE_FRAME(" "    FRAME(") (length live) ", " back ");")
       (emit-saved values)
       (emit "\n"))))
 (define (emit-saved values)
@@ -1098,14 +1104,19 @@
        (forget-local-names!)
        (set! debug-entries (cons (list (named-check label) (word-c this-info) "FALSE") debug-entries))
        (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
-       (if (table-ref clause-entries label #f) (emit-choice name (table-ref clause-entries label #f))
-           (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n"))
-       (let* ((body (annotate-live body)) (direct (direct-version label))
-              (entry (if (eq? direct 'entry) (new-segment "slow") (named-procedure label))))
-         (request-segment! (need! entry) (if (always-tests? label rest? body) 'tested-entry 'entry) params body #f)
-         (if direct
-             (emit-direct-procedure name label entry params closure? body))
-         (generate-segments!))))))
+       (let ((clauses (table-ref clause-entries label #f)))
+         (if clauses (emit-choice name clauses)     ; nobody calls it directly: see `lower-call'
+             (begin
+               (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n")
+               (emit-procedure-body name label params rest? closure? body))))))))
+
+(define (emit-procedure-body name label params rest? closure? body)
+  (let* ((body (annotate-live body)) (direct (direct-version label))
+         (entry (if (eq? direct 'entry) (new-segment "slow") (named-procedure label))))
+    (request-segment! (need! entry) (if (always-tests? label rest? body) 'tested-entry 'entry) params body #f)
+    (if direct
+        (emit-direct-procedure name label entry params closure? body))
+    (generate-segments!)))
 
 ;; The entry of a `case-lambda' for calls that do not know what they call: it goes to the first clause that fits.
 (define (emit-choice name clauses)

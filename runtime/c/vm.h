@@ -80,6 +80,7 @@ struct processor {
     struct c_stack *idle_stacks;
 #ifdef CHECK_HEAP
     word untouched;             /* see CHECK_SPACE */
+    const char *must_test;      /* see RARE_FRAME */
 #endif
 };
 
@@ -183,6 +184,15 @@ typedef CONVENTION word (*segment)(REGISTERS);
 /* A frame: the address to return to at sp[0], then n saved words. */
 #define FRAME(n, back)   (sp -= (n) + 1, CHECK_SPACE(), sp[0] = CODE(back))
 #define SAVED(i)         (sp[i])                         /* i from 1 */
+
+/* The same for a call of slow arithmetic, for which the segment has made no space test: the procedure
+** that is called must make one, before it takes space or returns. With -DCHECK_HEAP we see to that: until
+** the next test, only the segment that has pushed the frame may take space (to box doubles for it). */
+#ifdef CHECK_HEAP
+# define RARE_FRAME(n, back)  (FRAME(n, back), vm.must_test = __func__)
+#else
+# define RARE_FRAME(n, back)  FRAME(n, back)
+#endif
 #define POP_FRAME(n)     (sp += (n) + 1)
 
 
@@ -199,11 +209,13 @@ typedef CONVENTION word (*segment)(REGISTERS);
 ** a procedure that makes a tail call or has a rest parameter; a loop tests each
 ** time around. In this way only a bounded amount of work and space lies between
 ** two tests. A segment that is returned to needs none if it takes no more than
-** the frame it pops: the space does not shrink. Nor does a frame for a call of slow arithmetic need one, up to 240 words: it is rare,
-** and that procedure tests, always. What fits in the reserve: 240 words for the segment (more must be asked for: `words`
-** below), then either such a frame, or 510 for the rest list of the procedure it calls, then 259 for
-** the frame of rt_retry, and 5 for `capture`. With -DCHECK_HEAP, everything
-** that takes space verifies that the last test allowed for it: see CHECK_SPACE.
+** the frame it pops: the space does not shrink. Nor does a frame for a call of
+** slow arithmetic need one, up to 240 words: it is rare, and that procedure
+** always tests (RARE_FRAME). What fits in the reserve: 240 words for the segment
+** (more must be asked for: `words` below), then either such a frame, or 510 for
+** the rest list of the procedure it calls, then 259 for the frame of rt_retry, and
+** 5 for `capture`. With -DCHECK_HEAP, everything that takes space verifies that
+** the last test allowed for it: see CHECK_SPACE.
 */
 #define RESERVE        1024                                /* words */
 #define RESERVE_BYTES  ((word)RESERVE * sizeof(word))
@@ -215,9 +227,10 @@ typedef CONVENTION word (*segment)(REGISTERS);
 #ifdef CHECK_HEAP
 /* What the last test found beyond what it guarantees must stay untouched, and
 ** 5 words must be left for `capture`. */
-# define SPACE_LEFT_FOR(words)  (ENOUGH(words) && (vm.untouched = SPACE_LEFT - RESERVE_BYTES - (words) * sizeof(word), 1))
+# define SPACE_LEFT_FOR(words)  (vm.must_test = NULL, ENOUGH(words) && (vm.untouched = SPACE_LEFT - RESERVE_BYTES - (words) * sizeof(word), 1))
 # define CHECK_SPACE_FOR(words) \
-    ((sword)(SPACE_LEFT - ((words) + 5) * sizeof(word)) < (sword)vm.untouched ? space_error(__func__) : (void)0)
+    ((sword)(SPACE_LEFT - ((words) + 5) * sizeof(word)) < (sword)vm.untouched || (vm.must_test && vm.must_test != __func__) \
+     ? space_error(__func__) : (void)0)
 _Noreturn void space_error(const char *segment);
 #else
 # define SPACE_LEFT_FOR(words)  ENOUGH(words)

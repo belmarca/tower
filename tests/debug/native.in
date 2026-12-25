@@ -50,3 +50,13 @@
 ,trace string-join
 (sentence '("a" "b"))
 ,untrace
+(define (twice v i) (vector-ref v i) (print "went on") (vector-ref v i))
+,compile
+(twice (vector 1 2) 2)
+,return 1
+,go
+(twice (vector 1 2) 1)
+,q
+(with-handler (lambda (c) 0) (lambda () (twice (vector 1 2) 2)))
+,return 1
+,q

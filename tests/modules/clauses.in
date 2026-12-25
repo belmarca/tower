@@ -20,4 +20,15 @@
 (+ 1 (two 1 2))
 ,b
 ,q
+(set! two (lambda l (cons 'set l)))
+(f)
+,compile
+(f)
+(define (one) 1)
+(define (g) (list (one)))
+,compile
+(set! one (lambda () 2))
+(g)
+,compile
+(g)
 (set! area list)

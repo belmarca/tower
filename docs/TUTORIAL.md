@@ -276,7 +276,7 @@ processor want to collect, was control-C typed? The second segment is where the 
 after such an interruption. `TRAP` reports an error; `k_sum_of_squares_1` is the name of a constant, here the description of the
 procedure for the message.
 
-How fast is this? Sixteen small programs take, on average, twice the time of the same in C with `gcc -O2`, which
+How fast is this? Seventeen small programs take, on average, 1.6 times as long as the same in C with `gcc -O2`, which
 checks neither types nor bounds nor overflow. [The table](../bench/RESULTS.md), and [what to keep in
 mind](../bench/README.md#fairness-and-what-to-keep-in-mind).
 

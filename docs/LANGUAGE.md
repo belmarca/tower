@@ -71,12 +71,12 @@ A procedure that does something else for each number of arguments:
         ((a b . more) (error "too many sides:" (append (list a b) more)))))
 
 The first clause that fits is taken; if none does, that is the usual error, and says what each takes: `wrong number of
-arguments: #<procedure area shapes.scm:2> takes 1 argument (side), or 2 arguments (a b), or at least 2 arguments (a b . more),
-got 0`. For
+arguments: #<procedure area shapes.scm:2> takes 1 argument (side), or at least 2 arguments (a b . more), got 0`. (It leaves out
+`(a b)`, which the last clause covers.) For
 `(procedure-parameters area)` the answer is a list of the parameters of each clause, `((side) (a b) (a b . more))`. At top level
 each clause is compiled as a procedure of its own. A call that shows how many arguments there are goes directly to
 its clause, which can be inlined; no list is made. All others, as with `apply`, or after an assignment to `area`, call the value of
-the variable, which looks at the number.
+the variable, which looks at the number and goes to the clause: that makes a list only for a clause with a rest parameter.
 
 ## Primitives
 

@@ -56,6 +56,14 @@
 (check (eof-object? (eof-object)) => #t)
 (check (eof-object? 'eof) => #f)
 
+;; Ends of lines are one newline inside of strings and |symbols| that `read' reads (6.7); `read-char' and `read-string' give what is there.
+(define ends "a\rb\r\nc\nd")
+(check (map char->integer (all-chars (open-input-string ends))) => '(97 13 98 13 10 99 10 100))
+(check (read-string 20 (open-input-string ends)) => ends)
+(check (read (open-input-string (string-append "\"" ends "\""))) => "a\nb\nc\nd")
+(check (read (open-input-string (string-append "|" ends "|"))) => '|a\nb\nc\nd|)
+(check (read (open-input-string "\"a \\ \r\n  b\\\r c\"")) => "a bc")
+
 ;; 6.13.3 Output
 (define-syntax output (syntax-rules () ((_ write x ...) (let ((p (open-output-string))) (write x ... p) (get-output-string p)))))
 (check (output write '(a "b\n" #\c 1.5 #t () #(1 "x") #u8(1 2) (d . e))) => "(a \"b\\n\" #\\c 1.5 #t () #(1 \"x\") #u8(1 2) (d . e))")

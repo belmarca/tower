@@ -117,75 +117,16 @@
 
 ;; ---- 2. Specialize -------------------------------------------------------------------------
 
-;; Types: any, num (fix or flo), fix flo pair null string vector symbol char
-;; bool closure record. During this pass (var-type v) is what is known about v
-;; at the current point; `trail` lets us undo it when leaving a branch.
-;;
-;; A global that never changes is represented by a variable of its own: its type
-;; is `bound` once its value has been read. The same variable also serves as the
-;; type of the records whose descriptor is the value of this global.
-
-(define global-variables (make-table))
-(define (global-variable name)
-  (or (table-ref global-variables name #f)
-      (let ((v (new-var name)))
-        (table-set! global-variables name v)
-        v)))
-(define (record-type? type) (or (eq? type 'record) (var? type)))
-
-(define trail '())
-(define (learn! a type)
-  (if (record? a)
-      (let ((old (var-type a)))
-        (if (not (and old (type-fits? old type)))
-            (begin (set! trail (cons (cons a old) trail))
-                   (set-var-type! a type)
-                   ;; A fixnum can only be computed from fixnums.
-                   (if (and (eq? type 'fix) (pair? (var-value a)) (arithmetic? (car (var-value a))))
-                       (for-each (lambda (x) (learn! x 'fix)) (cdr (var-value a)))))))))
-(define (undo-to! mark)
-  (if (not (eq? trail mark))
-      (begin (set-var-type! (caar trail) (cdar trail))
-             (set! trail (cdr trail))
-             (undo-to! mark))))
-
-;; What has been learned since the trail was `mark`: ((variable . type) ...)
-(define (facts-since mark)
-  (let loop ((l trail) (facts '()))
-    (cond ((eq? l mark) facts)
-          ((assq (caar l) facts) (loop (cdr l) facts))
-          (else (loop (cdr l) (cons (cons (caar l) (var-type (caar l))) facts))))))
-(define (common-facts a b)
-  (filter (lambda (f) (not (eq? (cdr f) 'any)))
-          (map (lambda (f) (let ((g (assq (car f) b))) (cons (car f) (if g (type-join (cdr f) (cdr g)) 'any)))) a)))
-
-(define (type-of a)
-  (cond ((record? a) (or (var-type a) 'any))
-        ((eq? (car a) 'proc) 'closure)
-        (else
-         (let ((d (cadr a)))
-           (cond ((fixnum? d) 'fix) ((flonum? d) 'flo) ((pair? d) 'pair) ((null? d) 'null)
-                 ((string? d) 'string) ((symbol? d) 'symbol) ((char? d) 'char) ((vector? d) 'vector)
-                 ((or (eq? d #t) (eq? d #f)) 'bool) (else 'any))))))
-
-(define (type-join a b)
-  (cond ((eq? a b) a) ((not a) b) ((not b) a)
-        ((and (memq a '(fix flo num)) (memq b '(fix flo num))) 'num)
-        ((and (record-type? a) (record-type? b)) 'record)
-        (else 'any)))
-
-(define (type-fits? type wanted)
-  (or (eq? wanted 'any) (eq? type wanted) (and (eq? wanted 'num) (memq type '(fix flo)))
-      (and (eq? wanted 'record) (var? type))))
+;; What is known about variables, and how: facts.scm.
 
 ;; Operations that check their operands: the types they need, and the variant
-;; that does not check.
+;; that does not check them. If there is still an index to check: the variant that does not check that, either.
 (define checked-operations
   (let ((t (make-table)))
     (for-each (lambda (e) (table-set! t (car e) (cdr e)))
       '((car (pair) %car) (cdr (pair) %cdr)
         (set-car! (pair any) %set-car!) (set-cdr! (pair any) %set-cdr!)
-        (quotient (fix fix) #f) (remainder (fix fix) #f)
+        (quotient (fix divisor) %fxquotient) (remainder (fix divisor) %fxremainder)
         (bitwise-and (fix fix) %fxand) (bitwise-or (fix fix) %fxor) (bitwise-xor (fix fix) %fxxor)
         (shift-left (fix count) %shift-left) (shift-right (fix count) %shift-right)
         (wrap+ (fix fix) %wrap+) (wrap- (fix fix) %wrap-) (wrap* (fix fix) %wrap*)
@@ -194,15 +135,16 @@
         (flonum-high (flo) #f) (flonum-low (flo) #f) (make-flonum (fix fix) #f)
         (char->integer (char) #f) (integer->char (fix) #f)
         (string-length (string) %string-length)
-        (byte-ref (string fix) %byte-ref) (byte-set! (string fix fix) %byte-set!)
+        (byte-ref (string fix) %byte-ref %byte) (byte-set! (string fix fix) %byte-set! #f)
         (vector-length (vector) %vector-length)
-        (vector-ref (vector fix) %vector-ref) (vector-set! (vector fix any) %vector-set!)
+        (vector-ref (vector fix) %vector-ref %element) (vector-set! (vector fix any) %vector-set! %set-element!)
         (symbol-value (symbol) #f) (set-symbol-value! (symbol any) #f) (symbol-bound? (symbol) #f)
         (symbol-name (symbol) #f) (symbol-hash (symbol) #f)))
     t))
 
+;; (generic operation, for fixnums, for flonums, and for fixnums if the result is one)
 (define arithmetic-variants
-  '((+ %fx+ %fl+) (- %fx- %fl-) (* %fx* %fl*) (%negate %fxnegate %fl*) (/ #f %fl/)
+  '((+ %fx+ %fl+ %wrap+) (- %fx- %fl- %wrap-) (* %fx* %fl* %wrap*) (%negate %fxnegate %fl* %wrap*) (/ #f %fl/)
     (= %fx= %fl=) (< %fx< %fl<) (> %fx> %fl>) (<= %fx<= %fl<=) (>= %fx>= %fl>=)))
 
 (define type-tests
@@ -210,14 +152,26 @@
     (string? . string) (vector? . vector) (procedure? . closure) (record? . record)
     (bignum? . bignum) (ratio? . ratio)))
 
-;; These tell that both operands are fixnums.
-(define (fixnum-test? op) (memq op '(%sum-fits? %difference-fits? %product-fits?)))
+;; These tell that both operands are fixnums, and that the result of an operation is one, too. If we know
+;; the first, there is a variant that asks only for the second.
+(define fixnum-tests
+  '((%sum-fits? %fx-sum-fits? +) (%difference-fits? %fx-difference-fits? -) (%product-fits? %fx-product-fits? *)))
+(define (fixnum-test op) (any (lambda (e) (and (memq op e) e)) fixnum-tests))
+;; The last such test that has succeeded, as #(operation a b): in place of the type of a variable, as this makes
+;; sure that it is forgotten where it must be.
+(define fitting (new-var 'fitting))
+(define (known-to-fit? op a b)
+  (or (result-fits? op a b)
+      (let ((f (var-type fitting)))      ; as a vector: a list would be a range
+        (and (vector? f) (eq? (vector-ref f 0) op) (same-atom? (vector-ref f 1) a) (same-atom? (vector-ref f 2) b)))))
+(define (same-atom? a b) (or (eq? a b) (and (pair? a) (pair? b) (equal? a b))))
 
-;; Is atom a known to be what is wanted? A `count` is a number of bits to shift by.
+;; Is atom a known to be what is wanted? A `count` is a number of bits to shift by, and a `divisor` is not 0 or -1.
 (define (proves? a wanted)
-  (if (eq? wanted 'count)
-      (and (pair? a) (eq? (car a) 'quote) (fixnum? (cadr a)) (<= 0 (cadr a) 60))
-      (type-fits? (type-of a) wanted)))
+  (case wanted
+    ((count) (and (pair? a) (eq? (car a) 'quote) (fixnum? (cadr a)) (<= 0 (cadr a) 60)))
+    ((divisor) (at-least? a 1))
+    (else (type-fits? (type-of a) wanted))))
 
 ;; Returns the improved operation, learns what its success implies, and leaves
 ;; the type of its result here:
@@ -225,57 +179,79 @@
 
 (define (specialize-op s)
   (define (result! type s) (set! result-type type) s)
-  (if (atom? s) (result! (type-of s) s)
+  (if (atom? s) (result! (fact-of s) s)
       (let ((op (car s)))
-        (cond ((assq op arithmetic-variants) => (lambda (v) (specialize-arithmetic s (cadr v) (caddr v))))
+        (cond ((assq op arithmetic-variants) => (lambda (v) (specialize-arithmetic s v)))
               ((and (assq op type-tests) (decided? (type-of (cadr s)) (cdr (assq op type-tests))))
                => (lambda (d) (result! 'bool (list 'quote (eq? d 'yes)))))
-              ((table-ref checked-operations op #f) =>
-               (lambda (e)
-                 (let* ((args (cdr s)) (wanted (car e))
-                        (proven? (every-pair? proves? args wanted)))
-                   (for-each (lambda (a w) (learn! a (if (eq? w 'count) 'fix w))) args wanted)
-                   (result! (primitive-result (primitive op))
-                            (if (and proven? (cadr e)) (cons (cadr e) args) s)))))
-              ((and (fixnum-test? op)
-                    (any (lambda (a) (eq? (decided? (type-of a) 'fix) 'no)) (cdr s)))
-               (result! 'bool ''#f))
+              ((table-ref checked-operations op #f) => (lambda (e) (let ((s (specialize-checked s e))) (result! (result-fact s) s))))
+              ((fixnum-test op) => (lambda (e) (result! 'bool (specialize-fixnum-test e (cadr s) (caddr s)))))
               ((eq? op '%record?)
                (let ((wanted (descriptor (caddr s))) (type (type-of (cadr s))))
                  (result! 'bool (if (and wanted (eq? type wanted)) ''#t s))))
               ((and (eq? op '%root?) (not-negative? (caddr s) 8)) (result! 'bool ''#t))
               ((eq? op '%record) (result! (or (descriptor (cadr s)) 'record) s))
               ((and (eq? op 'global) (global-fixed? (global-info (cadr s))))
-               (let ((known? (eq? (type-of (global-variable (cadr s))) 'bound)))
-                 (learn! (global-variable (cadr s)) 'bound)
-                 (result! 'any (if known? (list '%global (cadr s)) s))))
+               (let* ((v (global-variable (cadr s))) (known (fact-of v)))
+                 ;; That it holds a flonum must be seen for each variable (src/ir-check.scm), so this is not passed on.
+                 (if (eq? known 'any) (begin (learn! v 'bound) (result! 'any s))
+                     (result! (if (memq known '(bound flo num)) 'any known) (list '%global (cadr s))))))
               ((memq op '(closure self)) (result! 'closure s))
-              ((primitive op) => (lambda (p) (result! (primitive-result p) s)))
-              (else (result! 'any s))))))
+              (else (result! (result-fact s) s))))))
 
-;; If atom a is the value of a global that never changes, the variable standing for that global.
-(define (descriptor a)
-  (let ((s (and (record? a) (var-value a))))
-    (and (pair? s) (memq (car s) '(global %global)) (global-fixed? (global-info (cadr s)))
-         (global-variable (cadr s)))))
+(define (specialize-checked s e)         ; e: from checked-operations
+  (let* ((args (cdr s)) (wanted (car e)) (proven? (every-pair? proves? args wanted))
+         (index? (memq (car s) '(vector-ref vector-set! byte-ref byte-set!)))
+         (index-proven? (and index? proven? (index-of? (cadr args) (car args)))))
+    (for-each (lambda (a w) (learn! a (if (memq w '(count divisor)) 'fix w))) args wanted)
+    (if index?
+        (let ((i (cadr args)) (n (and (record? (car args)) (length-variable (car args)))))
+          (narrow! i 0 (- greatest-length 1) '() '())
+          (if n (learn-less! i n))))
+    (let ((op (or (and index-proven? (caddr e)) (and proven? (cadr e)))))
+      (if op (cons op args) s))))
+
+(define (specialize-fixnum-test e a b)   ; e: from fixnum-tests
+  (let ((da (decided? (type-of a) 'fix)) (db (decided? (type-of b) 'fix)))
+    (cond ((or (eq? da 'no) (eq? db 'no)) ''#f)
+          ((not (and da db)) (list (car e) a b))
+          ((result-fits? (caddr e) a b) ''#t)
+          (else (list (cadr e) a b)))))
+
+;; What is known of the result of s if it succeeds.
+(define generic-names                    ; of operations on fixnums whose result has a range
+  '((quotient . quotient) (%fxquotient . quotient) (remainder . remainder) (%fxremainder . remainder)
+    (bitwise-and . bitwise-and) (%fxand . bitwise-and) (bitwise-or . bitwise-or) (%fxor . bitwise-or)
+    (bitwise-xor . bitwise-xor) (%fxxor . bitwise-xor) (shift-right . shift-right) (%shift-right . shift-right)
+    (shift-left . shift-left) (%shift-left . shift-left)))
+(define (result-fact s)
+  (let ((op (car s)) (p (primitive (car s))))
+    (cond ((assq op generic-names) =>
+           (lambda (e)
+             (if (or (not (memq (cdr e) '(shift-left shift-right))) (proves? (caddr s) 'count))
+                 (range-of-result (cdr e) (cadr s) (caddr s))
+                 'fix)))
+          ((assq op '((%wrap+ . +) (%wrap- . -) (%wrap* . *))) =>
+           (lambda (e) (if (known-to-fit? (cdr e) (cadr s) (caddr s)) (range-of-result (cdr e) (cadr s) (caddr s)) 'fix)))
+          (else
+           (case op
+             ((vector-length %vector-length string-length %string-length)
+              (if (record? (cadr s)) (fact-of (length-variable (cadr s))) (make-range 0 greatest-length '() '())))
+             ((byte-ref %byte-ref %byte) (make-range 0 255 '() '()))
+             ((char->integer) (make-range 0 1114111 '() '()))
+             (else (if p (primitive-result p) 'any)))))))
 
 (define (every-pair? p a b) (or (null? a) (and (p (car a) (car b)) (every-pair? p (cdr a) (cdr b)))))
 
-;; Does something of this type satisfy the test? yes, no, or #f: unknown.
-(define (decided? type tested)
-  (cond ((eq? type 'any) #f)
-        ((or (eq? type tested) (and (eq? tested 'record) (var? type))) 'yes)
-        ((and (eq? type 'num) (memq tested '(fix flo))) #f)
-        (else 'no)))
-
-(define (specialize-arithmetic s fix-op flo-op)
-  (let* ((test? (op-flag? (car s) 'test))
+(define (specialize-arithmetic s v)      ; v: from arithmetic-variants
+  (let* ((test? (op-flag? (car s) 'test)) (fix-op (cadr v)) (flo-op (caddr v)) (op (if (eq? (car s) '%negate) '* (car s)))
          (a (cadr s)) (b (caddr s)) (ta (type-of a)) (tb (type-of b)))
     (define (done type s) (set! result-type (if test? 'bool type)) s)
     (cond ((and (eq? ta 'fix) (eq? tb 'fix))
-           (done (if fix-op 'fix 'num) (if fix-op (list fix-op a b) s)))
-          ((and (eq? ta 'flo) (eq? tb 'flo))
-           (done 'flo (list flo-op a b)))
+           (cond ((not fix-op) (done 'num s))
+                 (test? (let ((answer (compared fix-op a b))) (done 'bool (if answer (list 'quote (eq? answer 'yes)) (list fix-op a b)))))
+                 (else (done (range-of-result op a b) (list (if (result-fits? op a b) (cadddr v) fix-op) a b)))))
+          ((and (eq? ta 'flo) (eq? tb 'flo)) (done 'flo (list flo-op a b)))
           ((and (eq? ta 'flo) (pair? b) (eq? tb 'fix)) (done 'flo (list flo-op a (flonum-constant b))))
           ((and (eq? tb 'flo) (pair? a) (eq? ta 'fix)) (done 'flo (list flo-op (flonum-constant a) b)))
           (else
@@ -298,8 +274,20 @@
 
 ;; Variables defined with type flo are marked in var-info for the back ends.
 ;; (var-value v) is the operation that computed v, or #f if not known.
+;; During this pass, var-sets is the time when we came to this definition.
 (define (define-type! v type)
-  (if v (begin (set-var-type! v type) (set-var-info! v (eq? type 'flo)) (set-var-value! v #f))))
+  (set! time (+ time 1))
+  (if v (begin (set-var-type! v type) (set-var-sets! v time) (set-var-info! v (eq? type 'flo)) (set-var-value! v #f))))
+
+(define (learn-from-test! s true?)
+  (cond ((memq (car s) '(%fx= %fx< %fx> %fx<= %fx>=)) (learn-compared! (car s) (cadr s) (caddr s) true?))
+        ((not true?) #f)
+        ((assq (car s) type-tests) => (lambda (test) (learn! (cadr s) (cdr test))))
+        ((fixnum-test (car s)) =>
+         (lambda (e)
+           (learn! (cadr s) 'fix) (learn! (caddr s) 'fix)
+           (set-fact! fitting (vector (caddr e) (cadr s) (caddr s)))))
+        ((eq? (car s) '%record?) (learn! (cadr s) (or (descriptor (caddr s)) 'record)))))
 
 ;; What `if` tests: for a variable whose value is a test, that test. Then the
 ;; branches know what it tells, and most often the variable is not needed.
@@ -309,9 +297,14 @@
         value
         s)))
 
+(define (vector-made! v n)
+  (learn! n 'fix)
+  (narrow! n 0 greatest-length '() '())
+  (if v (begin (define-type! v 'vector) (learn-equal! n (length-variable v)))))
+
 ;; Arithmetic on numbers of any kind (src/arithmetic.scm), that is, a call: if one operand is a flonum, so is the
-;; result. (Without this, one such call in a loop would spoil all its types.) If both are known to be
-;; flonums, or one is a small constant, there is no need for the call.
+;; result; and `inexact' always gives one. (Without this, one such call in a loop would spoil all its types.) If both
+;; are known to be flonums, or one is a small constant, there is no need for the call.
 ;;
 ;; In R7RS programs, the other operand may be a complex number. In one that asks for these (src/r7rs-compile.scm), such a
 ;; result can be anything. In others it is tested after the call, which is rare: an error, but never a wrong number.
@@ -323,8 +316,9 @@
   (cond ((and (pair? f) (eq? (car f) 'known)) (cadr f))
         ((and (record? f) (pair? (var-value f)) (memq (car (var-value f)) '(global %global))) (cadr (var-value f)))
         (else #f)))
-(define (flonum-call? f args)
-  (and (not (eq? complex-numbers 'wanted)) (memq (arithmetic-call f) '(+ - * /)) (any (lambda (a) (eq? (type-of a) 'flo)) args)))
+(define (flonum-call? f args is-flonum?)
+  (and (not (eq? complex-numbers 'wanted))
+       (or (memq (called-name f) '(exact:inexact r7:inexact)) (and (memq (arithmetic-call f) '(+ - * /)) (any is-flonum? args)))))
 (define (on-flonums-only? args)
   (and (any (lambda (a) (eq? (type-of a) 'flo)) args)
        (every (lambda (a) (or (eq? (type-of a) 'flo) (and (pair? a) (eq? (type-of a) 'fix) (<= -9007199254740992 (cadr a) 9007199254740992)))) args)))
@@ -337,7 +331,7 @@
 (define (worth-splitting? params after body)
   (define (index? t)                     ; is a parameter used as one? Then it is no flonum.
     (let* ((s (case (car t) ((let) (caddr t)) ((do if) (cadr t)) (else #f))) (e (and (pair? s) (table-ref checked-operations (car s) #f))))
-      (and e (not (every-pair? (lambda (a wanted) (not (and (eq? wanted 'fix) (memq a params)))) (cdr s) (car e))))))
+      (and e (not (every-pair? (lambda (a wanted) (not (and (memq wanted '(fix divisor)) (memq a params)))) (cdr s) (car e))))))
   (and (> split-budget 0) (pair? params) (<= (tail-size after) split-budget)
        (unusual-path? body)
        (not (some-part? index? after))))
@@ -415,14 +409,15 @@
     ((call)
      (match t
        ((_ v f args rest . at)
-        (let ((op (arithmetic-call f)))
+        (let ((op (arithmetic-call f)) (flonum? (flonum-call? f args (lambda (a) (eq? (type-of a) 'flo)))))
           (cond ((and op (on-flonums-only? args)) (specialize-types (node4 'let v (cons op args) rest at)))
-                ((and (flonum-call? f args) (not (eq? complex-numbers 'none)))
+                ((and flonum? (not (eq? complex-numbers 'none)))
                  (let ((result (new-var 'result)))
                    (define-type! result 'any)
                    (node5 'call result f args
-                          (specialize-types (node4 'let v (list '%need-flonum result (list 'quote op)) rest at)) at)))
-                (else (define-type! v (if (flonum-call? f args) 'flo 'any))
+                          (specialize-types (node4 'let v (list '%need-flonum result (list 'quote (or op 'inexact))) rest at)) at)))
+                (else (define-type! v (if flonum? 'flo 'any))
+                      (if (and (equal? f '(known make-vector)) (runtime-procedure? 'make-vector)) (vector-made! v (car args)))
                       (node5 'call v f args (specialize-types rest) at)))))))
     ;; Never a tail call: if it is an error, the backtrace tells where, and the operands (see also live.scm).
     ((tail)
@@ -434,25 +429,26 @@
        (cond ((and (pair? s) (eq? (car s) 'quote)) (specialize-types (if (cadr s) (caddr t) (cadddr t))))
              (else
               (let ((mark trail))
-                (if (pair? s)
-                    (let ((test (assq (car s) type-tests)))
-                      (cond (test (learn! (cadr s) (cdr test)))
-                            ((fixnum-test? (car s)) (learn! (cadr s) 'fix) (learn! (caddr s) 'fix))
-                            ((eq? (car s) '%record?) (learn! (cadr s) (or (descriptor (caddr s)) 'record))))))
+                (if (pair? s) (learn-from-test! s #t))
                 (let ((a (specialize-types (caddr t))))
                   (undo-to! mark)
+                  (if (pair? s) (learn-from-test! s #f))
                   (let ((b (specialize-types (cadddr t))))
                     (undo-to! mark)
                     (node4 'if s a b (cddddr t)))))))))
-    ((goto)                              ; (label-info l) is (types), or (types facts mark flonums signs) for a join
-     (let* ((info (label-info (cadr t))) (types (map type-join (car info) (map type-of (cddr t)))))
-       (cond ((and (pair? (cdr info)) (cadddr info) (any (lambda (a) (eq? (type-of a) 'flo)) (cddr t)))
+    ;; (label-info l) is (types facts mark f signs) for a join; for a loop, (types . time), and until we have been through it
+    ;; once, (types time . types only from the jumps back).
+    ((goto)
+     (let* ((info (label-info (cadr t))) (loop-start (if (pair? (cdr info)) (and (fixnum? (cadr info)) (cadr info)) (cdr info))))
+       (define (joined types)
+         (map (lambda (type a) (let ((fact (fact-beside type a))) (type-join type (if loop-start (without-later loop-start fact) fact)))) types (cddr t)))
+       (cond ((and (not loop-start) (cadddr info) (any (lambda (a) (eq? (type-of a) 'flo)) (cddr t)))
               (specialize-types (cons 'goto (cons (cadddr info) (cddr t)))))       ; to the version for flonums
              (else
               (set-label-info! (cadr t)
-                (if (null? (cdr info)) (list types)
+                (if loop-start (cons (joined (car info)) (if (pair? (cdr info)) (cons loop-start (joined (cddr info))) loop-start))
                     (let ((facts (facts-since (caddr info))))
-                      (list types (if (cadr info) (common-facts (cadr info) facts) facts) (caddr info) (cadddr info)
+                      (list (joined (car info)) (if (cadr info) (common-facts (cadr info) facts) facts) (caddr info) (cadddr info)
                             (map (lambda (sign a) (and sign (eq? (type-of a) 'flo) (not-negative? a 8))) (list-ref info 4) (cddr t))))))
               t))))
     ((join)
@@ -465,17 +461,19 @@
        ((_ l params inits body)
         ;; Assume the types of the initial values; widen until the jumps back agree. An inner
         ;; loop starts with what it found the last time: else n nested loops take 2^n attempts.
-        (let try ((types (if (label-info l) (map type-join (car (label-info l)) (map type-of inits)) (map type-of inits)))
+        (define start (+ time 1))
+        (define (with-first types) (map (lambda (type a) (type-join type (fact-beside type a))) types inits))
+        (let try ((types (if (label-info l) (with-first (car (label-info l))) (map fact-of inits))) (first? (not (label-info l)))
                   (budget split-budget))
           (set! split-budget budget)
           (for-each define-type! params types)
-          (set-label-info! l (list types))
-          (let* ((mark trail) (new (specialize-types body)))
+          (set-label-info! l (cons types (if first? (cons start (map (lambda (p) #f) params)) start)))
+          (let* ((mark trail) (new (specialize-types body)) (found (car (label-info l))) (back (cdr (label-info l))))
             (undo-to! mark)
-            (let ((found (car (label-info l))))
-              (if (every-pair? eq? found types)
-                  (list 'loop l params inits new)
-                  (try found budget))))))))
+            (if (every-pair? same-fact? found types)
+                (begin (set-label-info! l (cons types start)) (list 'loop l params inits new))
+                ;; The jumps back may tell that a variable is not greater than x: is that true for its first value?
+                (try (map widened types (if first? (with-first (cdr back)) found)) #f budget)))))))
     (else t)))
 
 (define (specialize-join t split?)       ; split?: with a version of its own for flonums
@@ -489,13 +487,13 @@
                      (define-type! p (or type 'any))
                      (if (and p sign) (set-var-value! p (list '%flsqrt p)))) ; that is, not-negative?
                    params (car (label-info j)) (list-ref (label-info j) 4))
-         (for-each (lambda (f) (learn! (car f) (cdr f))) (or (cadr (label-info j)) '()))
+         (for-each (lambda (f) (set-fact! (car f) (cdr f))) (or (cadr (label-info j)) '()))
          (specialize-types after))
        (define (nothing-known f) (list (map (lambda (p) #f) params) #f trail f (map (lambda (p) #t) params)))
        (if f (set-label-info! f (nothing-known #f)))
        (set-label-info! j (nothing-known f))
        (let ((body (specialize-types body)))
-         (cond ((not (or (reached? j) (and f (reached? f)))) body)   ; what would follow must not spoil types
+         (cond ((not (or (reached? j) (and f (reached? f)))) body)   ; what follows cannot happen, and teaches nothing
                ((not (and f (reached? f))) (list 'join j params (after-join j params after) body))
                ((not (reached? j)) (list 'join f params (after-join f params after) body))
                (else
@@ -571,6 +569,8 @@
      (for-each forget! params)
      (let ((body (clean body)))
        (set! trail '())
+       (set! length-variables (make-table))
+       (set! ends '())
        (set! split-budget (if (and exact-names (mentions-flonums? body)) split-limit 0))
        (set! mentions (and (> split-budget 0) (make-table)))
        (if mentions (count-mentions! body))

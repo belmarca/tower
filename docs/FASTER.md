@@ -205,7 +205,7 @@ which is nearly all collector (libc is not seen). Collector: its share of the *t
 | start | 80000 instructions, less than 1 ms: nothing to gain |
 
 Mean over programs: own code 61%, library 26%, runtime 13%. So **the library is worth as much work as the compiler**, and for the programs where we are behind it is worth more. `seed` compared times (preliminary,
-busy machine, main 34b962e): ours is the best in the geometric mean, 1.37 times the fastest system of each program, Chez 1.48, Gambit 1.61, Bigloo 1.74. Where we need more than 1.5 times the fastest:
+busy machine, main 34b962e): ours was the best in the geometric mean, 1.37 times the fastest system of each program, Chez 1.48, Gambit 1.61, Bigloo 1.74. Where we need more than 1.5 times the fastest:
 
 | | why | counted |
 |---|---|---|

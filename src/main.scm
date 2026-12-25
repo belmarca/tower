@@ -26,6 +26,7 @@
 (include "optimize.scm")
 (include "specialize.scm")
 (include "lower.scm")
+(include "facts.scm")
 (include "improve.scm")
 (include "low.scm")
 (include "ir-check.scm")

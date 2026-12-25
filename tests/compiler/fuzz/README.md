@@ -160,6 +160,9 @@ found, and have not been tried again.
 | boxes | 2 of 30, the first is number 2 |
 | loop-boxes | 1 of 30, number 2 |
 | restart-arguments | 2 of 480, the first is number 185 |
+| unused-self | 3 of 30, the first is number 2 |
+| lost-self | 1 of 30, number 24 |
+| slow-untested (`exact`) | 19 of 30, the first is number 0: they die before their first test, as the library starts |
 | module-names (`separate`) | 25 of 30 |
 | imported-names (`separate`) | 2 of 30, the first is number 0 |
 | interface-variables (`separate`) | 2 of 30, the first is number 1 |

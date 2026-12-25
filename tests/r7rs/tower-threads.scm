@@ -1,5 +1,5 @@
 ;; (tower threads), which is not part of R7RS. run.sh runs this on 1, 3 and all cores.
-(import (scheme base) (scheme write) (scheme time) (scheme lazy) (tower threads) (check))
+(import (scheme base) (scheme read) (scheme write) (scheme time) (scheme lazy) (scheme file) (scheme process-context) (tower threads) (check))
 
 (define (times n f) (do ((i 0 (+ i 1))) ((= i n)) (f i)))
 (define (iota n) (do ((i (- n 1) (- i 1)) (l '() (cons i l))) ((< i 0) l)))
@@ -375,5 +375,20 @@
                                    (bytevector-u8-set! bytes (+ at 1) (if on? #xA9 97))))
                                (lambda () (utf8->string bytes))))
        => #t)
+
+;; ---- Threads that read from the same port
+;; Without a mutex, data get lost or mixed up. But a symbol is the only one of its name, even if its bytes changed while
+;; it was made.
+(define file (string-append (cadr (command-line)) "/shared.txt"))
+(define (write-names k)                 ; new ones for each k
+  (call-with-output-file file
+    (lambda (p) (times 3000 (lambda (i) (write (string->symbol (string-append "s" (number->string (+ (* 100000 k) (* 7 i))) "-abcdefgh")) p) (newline p))))))
+(define (all-interned? k)
+  (write-names k)
+  (call-with-input-file file
+    (lambda (port)
+      (define (read-some i) (let loop ((n 1000) (l '())) (if (= n 0) l (loop (- n 1) (cons (guard (e (#t #f)) (read port)) l)))))
+      (every? (lambda (x) (or (not (symbol? x)) (eq? x (string->symbol (symbol->string x))))) (apply append (parallel-map read-some (iota 4)))))))
+(check (every? all-interned? (iota 20)) => #t)
 
 (finish)
