@@ -11,6 +11,7 @@
   value       ; core expression, simplified once state is done
   defs sets   ; how many (define g ...) and (set! g ...) in the program
   early?      ; may be read before its definition has run
+  certain?    ; no: nothing before its definition mentions it, or finds variables by name
   state       ; new, busy, done
   used        ; reached from the main program
   open?       ; a procedure that may be replaced while the program runs: see open-calls?
@@ -20,7 +21,7 @@
 (define globals (make-table))
 (define (global-info name)
   (or (table-ref globals name #f)
-      (let ((g (make-global name #f 0 0 #f 'new #f #f #f #f)))
+      (let ((g (make-global name #f 0 0 #f #f 'new #f #f #f #f)))
         (table-set! globals name g)
         g)))
 
@@ -303,12 +304,17 @@
                  (else (simplify-call v args)))))
         ((and (lambda-form? f) (not (list-ref f 3)) (= (length args) (length (caddr f))))
          (apply-lambda f args))
+        ;; Most procedures mention %trap, which is never inlined. To simplify it now, and with it all that shows errors, would
+        ;; be too early: what we are in is not finished, so nothing in there could inline it.
+        ((self? f '%trap) (cons 'call (cons f args)))
         ((eq? (car f) 'global)
          (let ((g (global-info (cadr f))))
            (cond ((and (known-global? g) (not (eq? (global-state g) 'busy)))
                   (simplify-global! g)
                   (let* ((e (global-value g)) (all (if (list-ref e 3) (gather-rest args (caddr e)) args)))
-                    (cond ((or (not (= (length all) (length (caddr e)))) (and exact-names (rare-operation? (global-name g))))
+                    (cond ((split? e)
+                           (let ((x (call-of-clause e args))) (if x (simplify-call (cadr x) (cddr x)) (cons 'call (cons f args)))))
+                          ((or (not (= (length all) (length (caddr e)))) (and exact-names (rare-operation? (global-name g))))
                            (cons 'call (cons f args)))
                           ((small? e (global-name g)) (inside g (apply-lambda (counted-copy e) all)))
                           ((worth-specializing? e (global-name g) all)
@@ -325,13 +331,33 @@
 ;; reached. That is not for sure, so nobody should be warned of a wrong call.
 (define (wrong-number? f args)
   (and (pair? f) (eq? (car f) 'global)
-       (let ((g (global-info (cadr f))))
-         (and (known-global? g)
-              (let* ((e (global-value g)) (rest? (list-ref e 3)) (n (- (length (caddr e)) (if rest? 1 0))))
-                (not ((if rest? >= =) (length args) n)))))))
+       (let ((g (global-info (cadr f)))) (and (known-global? g) (not (takes? (global-value g) args))))))
 (define (arity-error f args)
   (make-begin (append (filter (lambda (a) (not (droppable? a))) args)
                       (list (list 'call '(global %trap) ''arity f (list 'quote (length args)))))))
+
+;; Is it a (case-lambda ...) whose clauses are global procedures, from `split-clauses'? Nothing in there is to be simplified.
+(define (split? e)
+  (and (lambda-form? e) (list-ref e 3)
+       (match (list-ref e 4) (('if _ ('call ('global _) . _) _) (if (case-description (list-ref e 4)) #t #f)) (_ #f))))
+;; Its first clause that fits these arguments, called with them; or #f.
+(define (call-of-clause e args)
+  (let loop ((params (vector-ref (case-description (list-ref e 4)) 1)) (x (list-ref e 4)))
+    (cond ((null? params) #f)
+          ((fits? (car params) args) (cons 'call (cons (cadr (caddr x)) (arguments-for (car params) args))))
+          (else (loop (cdr params) (cadddr x))))))
+(define (fits? params args)
+  (cond ((pair? params) (and (pair? args) (fits? (cdr params) (cdr args)))) ((null? params) (null? args)) (else #t)))
+(define (arguments-for params args)
+  (cond ((pair? params) (cons (car args) (arguments-for (cdr params) (cdr args))))
+        ((null? params) '())
+        (else (gather-rest args '(rest)))))
+;; Can a lambda be called with these arguments?
+(define (takes? e args)
+  (let ((d (case-description (list-ref e 4))))
+    (if d (any (lambda (params) (fits? params args)) (vector-ref d 1))
+        (let ((n (- (length (caddr e)) (if (list-ref e 3) 1 0))))
+          ((if (list-ref e 3) >= =) (length args) n)))))
 
 ;; ((lambda (x ...) body) arg ...) with simplified args
 (define (apply-lambda e args)
@@ -399,17 +425,22 @@
 
 ;; Does e call its variable p, or give it to a global procedure that will?
 (define (applies? e p)
+  (define seen '())                      ; ((variable . depth) ...): it was looked for from there on, in vain so far
   (define (through? e p depth)
-    (core-any? (lambda (x)
-                 (and (pair? x) (eq? (car x) 'call)
-                      (or (eq? (cadr x) p)
-                          (and (memq p (cddr x)) (< depth 3) (pair? (cadr x)) (eq? (car (cadr x)) 'global)
-                               (let ((g (global-info (cadr (cadr x)))))
-                                 (and (known-global? g)
-                                      (= (length (cddr x)) (length (caddr (global-value g))))
-                                      (any (lambda (b) (and (eq? (cdr b) p) (through? (global-value g) (car b) (+ depth 1))))
-                                           (map cons (caddr (global-value g)) (cddr x)))))))))
-               e))
+    (let ((before (assq p seen)))
+      (and (not (and before (<= (cdr before) depth)))
+           (begin
+             (set! seen (cons (cons p depth) seen))
+             (core-any? (lambda (x)
+                          (and (pair? x) (eq? (car x) 'call)
+                               (or (eq? (cadr x) p)
+                                   (and (memq p (cddr x)) (< depth 3) (pair? (cadr x)) (eq? (car (cadr x)) 'global)
+                                        (let ((g (global-info (cadr (cadr x)))))
+                                          (and (known-global? g)
+                                               (= (length (cddr x)) (length (caddr (global-value g))))
+                                               (any (lambda (b) (and (eq? (cdr b) p) (through? (global-value g) (car b) (+ depth 1))))
+                                                    (map cons (caddr (global-value g)) (cddr x)))))))))
+                        e)))))
   (through? e p 0))
 
 ;; A copy, with exact counts for the variables inside.
@@ -536,8 +567,9 @@
   (if (eq? (global-state g) 'new)
       (begin
         (set-global-state! g 'busy)
-        (let ((e (simplify-top (global-value g))))
-          (set-global-value! g (if (and (lambda-form? e) (not (global-open? g))) (loopify (global-name g) e) e)))
+        (if (split? (global-value g)) (count! (global-value g))
+            (let ((e (simplify-top (global-value g))))
+              (set-global-value! g (if (and (lambda-form? e) (not (global-open? g))) (loopify (global-name g) e) e))))
         (set-global-state! g 'done))))
 
 (define (simplify-top x)
@@ -662,7 +694,7 @@
       (('lambda _ _ _ body source) (visit body source))
       (('call ('global name) . args)
        (let ((g (global-info name)))
-         (if (and (known-global? g) (not (argument-count-ok? args (caddr (global-value g)) (list-ref (global-value g) 3))))
+         (if (and (known-global? g) (not (takes? (global-value g) args)))
              (warn-arguments name source))
          (for-each (lambda (a) (visit a source)) args)))
       (_ (if (pair? x) (for-each-core (lambda (x) (visit x source)) x))))))
@@ -671,11 +703,14 @@
 ;; that code running earlier mentions, or a procedure it mentions, and so on. Such
 ;; a read is an error, so it has to stay, with its test; this is rare, and nothing
 ;; is lost for the other globals. (We trust the library.)
+;; Code that gets the name of a variable when it runs, as `eval' does, may read any. It is not known to
+;; do so, therefore those that are defined later are not `early?', but not `certain?' either.
 (define (find-early-reads! program)
-  (let ((ours (make-table)) (defined (make-table)) (visited (make-table)))
+  (let ((ours (make-table)) (defined (make-table)) (visited (make-table)) (by-name? #f))
     (define (visit x)
       (if (pair? x)
           (begin
+            (if (and (eq? (car x) 'prim) (eq? (cadr x) 'symbol-value) (not (constant? (caddr x)))) (set! by-name? #t))
             (if (eq? (car x) 'global)
                 (let ((name (cadr x)))
                   (if (and (table-ref ours name #f) (not (table-ref defined name #f)))
@@ -688,8 +723,13 @@
     (for-each (lambda (i)
                 (cond ((not (eq? (car i) 'define)) (visit i))
                       (else (if (not (lambda-form? (caddr i))) (visit (caddr i)))
-                            (table-set! defined (cadr i) #t))))
+                            (table-set! defined (cadr i) #t)
+                            (set-global-certain?! (global-info (cadr i)) (not by-name?)))))
               program)))
+;; In an executable, reading such a variable needs no test. (If a definition fails, the program ends. In the REPL and
+;; in the debugger it does not, and one can go on without that variable.)
+(define executable? #f)                  ; are we compiling one?
+(define (always-bound? g) (and executable? (global-certain? g) (not (global-early? g))))
 
 (define (count-assignments! x)
   (if (pair? x)

@@ -474,6 +474,7 @@ static unsigned char *starts;                               /* a bit for each wo
 static void check_word(const char *when, word *at, word w)
 {
     word tag = TAG_OF(w), *p = UNTAG_PTR(w, tag);
+    if (w == UNUSED) fprintf(stderr, "heap check %s collection: an unused register was saved, in word %p\n", when, (void *)at), abort();
     if ((tag != TAG_PAIR && tag != TAG_OBJECT) || !IN_HEAP(p)) return;
     size_t i = p - heap, b = BLOCK_OF(p);
     if (block[b].use == LARGE ? p == BLOCK_START(b) : block[b].use == SMALL && (starts[i / 8] >> i % 8 & 1)
@@ -591,13 +592,13 @@ static void collect(struct processor *P)
     }
     check_heap("after");
     free(stacks);
-    /* Collect again when as much has been allocated as is alive now; or if that is not much, up to
+    /* Collect again when twice as much has been allocated as is alive now; or if that is not much, up to
     ** four times as much: more will have died, so less is copied. Programs that hardly need
     ** any memory still get the minimum. */
     size_t space = 4 * live, least = MINIMUM_BLOCKS * processor_count, usual = USUAL_BLOCKS * processor_count;
     if (space > usual) space = usual;
     if (space < least) space = least;
-    if (space < live) space = live;
+    if (space < 2 * live) space = 2 * live;
     blocks_limit = blocks_used + space;
     size_t most = most_alive(), may = may_survive();
     if (live > most && enough >= most && MAY_END(live > most_blocks)) fatal(NO_MEMORY);     /* after the last error */
@@ -615,10 +616,14 @@ static void collect(struct processor *P)
     size_t last = enough + (most - enough) / 2;
     if (last < blocks_used + spare) last = blocks_used + spare;
     if (blocks_limit > last) blocks_limit = last;
-    /* Until the end of the next collection we will need this much again: what is
-    ** allocated before it, and what it copies. Getting memory from the system is
-    ** slower than copying to it. */
-    release_memory(blocks_limit - blocks_used + live);
+    /* Until the end of the next collection we will need this much: what is allocated before it, and
+    ** what it copies. If it was more before, it may soon be more again, and memory from the system
+    ** is slower than copying to it: so give back what is too much little by little. */
+    static size_t kept;
+    size_t needed = blocks_limit - blocks_used + live;
+    kept -= kept / 8;
+    if (kept < needed) kept = needed;
+    release_memory(kept);
 }
 
 

@@ -6,13 +6,13 @@
     planted.py --list           what they are
 
 Each is planted in a scratch copy of the working tree, in build/planted/, whose
-compiler is then built by the good one, and fuzzed, mostly in mode gc, until
+compiler is then built by the good one, and fuzzed, mostly in mode gc (or by ranges.py), until
 something shows: 30 programs, 90 more, then 360 more. A bug that is not caught means that
 the programs lack something: extend generate.py. After a change of generate.py,
 run this again, and put the results into README.md.
 
-If the text to replace is not there any more, that is reported; find the place
-where the same mistake could be made now.
+    planted.py --check          is the text that each replaces in its file, exactly once? (Also with --list, and in
+                                make check.) If not, find the place where the same mistake could be made now.
 """
 import collections, os, re, shutil, sys
 
@@ -24,13 +24,26 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('parallel-assignment', 'variables of a loop that are exchanged are assigned one after the other', 'src/backend-c.scm',
      '(if clash?\n', '(if #f\n'),
     ('test-facts', 'what a test shows is believed in its other branch too', 'src/improve.scm',
-     '(let ((a (specialize-types (caddr t))))\n                  (undo-to! mark)', '(let ((a (specialize-types (caddr t))))\n                  #f'),
+     '(undo-to! mark)\n                  (if (pair? s) (learn-from-test! s #f))', '(if (pair? s) (learn-from-test! s #f))'),
     ('loop-types', 'variables of a loop keep the types of their first values', 'src/improve.scm',
-     '(if (every-pair? eq? found types)', '(if #t'),
+     '(if (every-pair? same-fact? found types)', '(if #t'),
     ('join-facts', 'what the last path to a join has shown is believed for all', 'src/improve.scm',
      '(if (cadr info) (common-facts (cadr info) facts) facts)', 'facts'),
     ('quotient-type', 'the quotient of two fixnums is thought to be a fixnum', 'src/improve.scm',
-     "(done (if fix-op 'fix 'num) (if fix-op (list fix-op a b) s))", "(done 'fix (if fix-op (list fix-op a b) s))"),
+     "(not fix-op) (done 'num s)", "(not fix-op) (done 'fix s)"),
+    # Ranges: ranges.py finds these, not the programs of generate.py.
+    ('range-last-index', 'an index may be the length', 'src/facts.scm',
+     '(less? i (length-variable v))', '(not-greater? i (length-variable v))', 'ranges'),
+    ('range-first-index', 'an index may be less than 0', 'src/facts.scm',
+     '(and (at-least? i 0)\n', '(and #t\n', 'ranges'),
+    ('range-sum', 'n + 1 is less than x if n is', 'src/facts.scm',
+     "((= most 1) (make-range low high '() (below x)))", "((= most 1) (make-range low high (below x) '()))", 'ranges'),
+    ('range-widening', 'a loop never goes further than in its first two turns', 'src/facts.scm',
+     '((and h (<= h greatest-length)) (next h))', '(h (caddr old))', 'ranges'),
+    ('range-turns', 'what is known about variables of this turn of a loop is believed in the next one', 'src/facts.scm',
+     '(define (before? x) (<', '(define (before? x) (<= 0', 'ranges'),
+    ('range-overflow', 'a sum with something that is not negative fits', 'src/facts.scm',
+     '(or (and ha hb) (at-most? a 0)', '(or (and ha hb) (at-least? a 0)', 'ranges'),
     ('closure-cycles', 'closures that contain each other are left incomplete', 'src/lower.scm',
      '((memq (car frees) later)\n', '((and #f (memq (car frees) later))\n'),
     ('parameter-cells', 'assigned parameters of procedures that are not loops, but call themselves in tail position, get no cell', 'src/lower.scm',
@@ -55,9 +68,16 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('loop-boxes', 'a loop has no space test if all it uses are boxes for its own variables', 'src/backend-c.scm',
      '(and target (boxes-for? (cdr target) (cddr t)))', '#f'),
     ('stack-frames', 'a stack that comes back from the heap is cut in the middle of a frame', 'runtime/c/control.c',
-     '(to - from < 32 || TAG_OF(image[to]) != TAG_CODE)', '(to - from < 32)'),
+     '(to - from < least || TAG_OF(image[to]) != TAG_CODE)', '(to - from < least)'),
     ('restart-arguments', 'arguments after the third are lost when a procedure waits for a collection', 'runtime/c/control.c',
      '*(i < REGISTER_ARGS ? &r[i] : &vm.more[i - REGISTER_ARGS]) = SAVED(4 + i);', 'if (i < REGISTER_ARGS) r[i] = SAVED(4 + i);'),
+    ('unused-self', 'the register of the closure is saved when a procedure waits for a collection, though nobody has set it', 'runtime/c/control.c',
+     'vm.retry_count & WITH_SELF ? self : NOTHING', 'self'),
+    ('lost-self', 'the closure is not saved when a procedure that reads it waits for a collection', 'src/backend-c.scm',
+     '(if (and closure? (not label?)) " | WITH_SELF" "")', '""'),
+    ('slow-untested', 'slow arithmetic makes no space test, though its caller has made none either', 'src/backend-c.scm',
+     "(if (or (> cost 0) (eq? kind 'tested-entry))",
+     "(if (and (not (string-prefix? \"f__exact\" name)) (or (> cost 0) (eq? kind 'tested-entry)))", 'exact'),
     ('module-names', 'variables of different modules with one name are the same', 'src/modules.scm',
      '(if this-unit (symbol-append this-unit "#" name) name)', 'name', 'separate'),
     ('imported-names', 'an imported name wins over the definition of the module itself', 'src/modules.scm',
@@ -80,16 +100,18 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '"    if (!HEAP_LEFT(" words "))', '"    if (!HEAP_LEFT(" 1 "))', 'direct'),
     ('returned-value', 'the value of the last call is lost when a direct function stops', 'runtime/c/control.c',
      'LATE_FRAME(1, rt_return_again);\n    SAVED(1) = value;', 'LATE_FRAME(1, rt_return_again);\n    SAVED(1) = NIL;', 'direct'),
-    ('macro-scope', 'what a local macro inserts means the global variable, not the one around the macro', 'src/r7rs.scm',
-     '(else (lookup (alias-name id) (alias-environment id)))', '(else (lookup (alias-name id) env))', 'r7rs-eval'),
-    ('macro-literals', 'literals of macros are recognized by spelling', 'src/r7rs.scm',
-     '(same-identifier? x use-env p env)', '(eq? (identifier-symbol x) (identifier-symbol p))', 'r7rs-eval'),
+    ('macro-scope', 'what a local macro inserts means the global variable, not the one around the macro', 'src/patterns.scm',
+     "(vector 'insert (make-stx t (kept set)))",
+     "(vector 'insert (make-stx t (let oldest ((s (kept set))) (if (or (null? s) (null? (scopes-others s))) s (oldest (scopes-others s))))))", 'r7rs-eval'),
+    ('macro-literals', 'literals of macros are recognized by spelling', 'src/patterns.scm',
+     "(same-identifier? (vector-ref p 1) '() x set)", '(eq? (bare (vector-ref p 1)) x)', 'r7rs-eval'),
     ('lost-carry', 'the sum of two big integers has no digit more than they', 'lib/integers.scm',
      '(%add-carry! r bn (%+ an 1) (%add-digits!', '(%add-carry! r bn an (%add-digits!', 'r7rs-eval'),
     ('wind-order', 'a jump into several dynamic-winds enters the inner ones first', 'lib/r7rs/control.scm',
-     '(enter (cdr l)) (run (car l) 0)', '(run (car l) 0) (enter (cdr l))', 'r7rs-eval'),
+     '(enter (cdr l))\n            (%clean-up (vector-ref (car l) 2) (vector-ref (car l) 0) (%inside l))',
+     '(%clean-up (vector-ref (car l) 2) (vector-ref (car l) 0) (%inside l))\n            (enter (cdr l))', 'r7rs-eval'),
     ('wind-state', 'the ends of dynamic-wind see the parameters of the place that is left', 'lib/r7rs/control.scm',
-     '    (%set-dynamic! (vector-ref wind 2))\n', '', 'r7rs-eval'),
+     '(%clean-up outside (vector-ref (car l) 1) outside)', '(%clean-up (%dynamic) (vector-ref (car l) 1) outside)', 'r7rs-eval'),
     # Separate compilation: hunted with tests/modules/projects.py
     ('stale-users', 'a module is not compiled again when the interface of one that it uses has changed', 'src/run.scm',
      '(equal? (unit-hash (unit-at u)) (cdr u))', '(unit-at u)', 'projects'),
@@ -117,7 +139,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('part-options', 'parts are kept when the options of the C compiler change', 'src/run.scm',
      '(list (compiler-version) (compiler-command) hash all)', '(list (compiler-version) hash all)', 'projects', 'options,options,options'),
     ('places', 'the names of constants stay where they were when others are added', 'src/backend-c.scm',
-     '", data, " (car e) ");', '", data, " (min 1500 (car e)) ");', 'projects', 'add,remove,number,body'),
+     '(place-is (named-c (cdr e)) "data" (car e))', '(place-is (named-c (cdr e)) "data" (min 1500 (car e)))', 'projects', 'add,remove,number,body'),
     ('link-objects', 'an executable is kept when a module has changed', 'src/run.scm',
      '(map hash-of objects)', "'()", 'projects', 'number,number,body,number'),
     ('link-output', 'an executable is kept when somebody has replaced it', 'src/run.scm',
@@ -131,8 +153,8 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '(let* ((g (%integer-gcd a b)) (g (if', '(let* ((g 1) (g (if', 'arithmetic'),
     # Messages: hunted with mistakes.py, one program at a time
     ('not-in-the-program', 'a call with a wrong number of arguments is all that mentions a procedure of the library: it is not there', 'src/lower.scm',
-     '(fn-source current-fn))\n                   (lower-atom op (lambda (fa) (lower-atoms args (lambda (atoms) (call fa atoms k)))))',
-     "(fn-source current-fn))\n                   (lower-atoms args (lambda (atoms) (call (list 'proc (global-name g)) atoms k)))", 'mistakes'),
+     '(fn-source current-fn)))\n                   (lower-atom op (lambda (fa) (lower-atoms args (lambda (atoms) (call fa atoms k)))))',
+     "(fn-source current-fn)))\n                   (lower-atoms args (lambda (atoms) (call (list 'proc (global-name g)) atoms k)))", 'mistakes'),
     ('silent-assignment', 'an assignment defines the variable', 'src/compile.scm',
      "(eq? (car x) 'set-global!) (known? (resolve (cadr x))))", "(eq? (car x) 'set-global!))", 'mistakes'),
     ('no-place', 'a macro that fails does not say where it was used', 'src/expand.scm',
@@ -201,6 +223,19 @@ def hunt_projects(copy, kinds):
     return f'NOT CAUGHT in {done} projects'
 
 
+def hunt_ranges(copy):
+    done = 0
+    for count in (2, 6, 12):
+        status, out, err = run([copy + '/tests/compiler/fuzz/ranges.py', '--first', str(done), '--count', str(count)], 7200, 4 * COMPILER_MEMORY)
+        done += count
+        if status not in (0, 1):
+            return f'the tester itself failed: {status}: ' + err.decode('utf-8', 'replace')[-300:]
+        found = re.search(r'(\d+) calls, .* (\d+) programs with differences', out.decode('utf-8', 'replace'))
+        if found[2] != '0':
+            return f'caught: {found[2]} of the last {count} programs of ranges.py, {done} in all'
+    return f'NOT CAUGHT in {done} programs of ranges.py'
+
+
 def hunt_mistakes(copy):
     done = 0
     for count in (20, 80, 300):
@@ -219,6 +254,8 @@ def hunt(copy, mode='gc', kinds=''):
         return hunt_mistakes(copy)
     if mode == 'projects':
         return hunt_projects(copy, kinds)
+    if mode == 'ranges':
+        return hunt_ranges(copy)
     more = {'direct': ['--direct'], 'arithmetic': ['--arithmetic']}.get(mode, [])
     mode = {'direct': 'gc', 'arithmetic': 'r7rs'}.get(mode, mode)
     done = 0
@@ -232,18 +269,33 @@ def hunt(copy, mode='gc', kinds=''):
         found = sorted(int(n) for n in re.findall(r'^case (\d+)', text, flags=re.M))
         if found:
             kinds = collections.Counter(
-                'not compiled' if 'NOT COMPILE' in l else 'died' if 'DIED' in l else 'stopped' if 'STOPPED' in l else 'wrong'
+                'died at once' if 'NOT COMPILE: status' in l else 'not compiled' if 'NOT COMPILE' in l else 'died' if 'DIED' in l else 'stopped' if 'STOPPED' in l else 'wrong'
                 for l in text.split('\n') if l.startswith('  compiled:'))
             return f'caught: {len(found)} of {done} programs, the first is number {found[0]} (' + \
                 ', '.join(f'{k}: {n}' for k, n in kinds.items()) + ')'
     return f'NOT CAUGHT in {done} programs'
 
 
+def misplaced():
+    """The bugs that cannot be planted, as the code has changed: their text must be in the file exactly once."""
+    texts = {}
+    for name, _, file, old, *_ in BUGS:
+        if file not in texts:
+            with open(f'{ROOT}/{file}', encoding='utf-8') as f:
+                texts[file] = f.read()
+        if texts[file].count(old) != 1:
+            yield f'{name}: the text to replace is {texts[file].count(old)} times in {file}, not once: ' + old.strip().split('\n')[0]
+
+
 def main():
-    if '--list' in sys.argv:
-        for name, what, file, *_ in BUGS:
-            print(f'{name:22}{file:24}{what}')
-        return 0
+    if '--list' in sys.argv or '--check' in sys.argv:
+        if '--list' in sys.argv:
+            for name, what, file, *_ in BUGS:
+                print(f'{name:22}{file:24}{what}')
+        wrong = list(misplaced())
+        for line in wrong:
+            print('planted.py: ' + line, file=sys.stderr)
+        return 1 if wrong else 0
     names = sys.argv[1:] or [b[0] for b in BUGS]
     unknown = set(names) - {b[0] for b in BUGS}
     if unknown:

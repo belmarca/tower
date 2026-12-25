@@ -16,12 +16,14 @@ built on the core. The core knows nothing of it and pays nothing for it.
     src/scopes.scm          identifiers, scopes, bindings
     src/patterns.scm        patterns and templates of macros
     src/r7rs.scm            the front end: libraries, forms -> core language
+    src/phases.scm          (tower syntax): syntax-case, code that runs while we expand
     src/r7rs-syntax.scm     derived forms that are syntax-rules macros, mostly as in the report
     src/r7rs-names.scm      what each standard library exports
     src/r7rs-compile.scm    puts the front end before the passes of src/compile.scm
     src/r7rs-repl.scm       the REPL and the debugger: src/repl.scm with other procedures for some parts
     src/r7rs-main.scm       the compiler as a program: build/tower-r7rs
     lib/r7rs/               the run-time library, written in the core language
+    lib/srfi/               the SRFIs, as R7RS libraries
     runtime/c/r7rs.c        three small system calls
 
 **Two front ends, one compiler.** `src/r7rs.scm` takes the place of `src/expand.scm`
@@ -193,6 +195,88 @@ What is particular to R7RS programs (`lib/r7rs/threads.scm`):
 - Two threads that force the same promise at the same time may both compute it. Pairs,
   strings and vectors that several threads change need a mutex.
 
+## (tower syntax)
+
+Macros that are procedures, hygienic, at any phase; the design is in [EXPANDER](EXPANDER.md). Programs that do not import this library
+have only `syntax-rules`, and pay nothing.
+
+    (import (scheme base) (tower syntax))
+
+    (define-syntax swap!
+      (lambda (stx)
+        (syntax-case stx ()
+          ((_ a b) (and (identifier? #'a) (identifier? #'b))
+           #'(let ((tmp a)) (set! a b) (set! b tmp))))))
+
+    (define-for-syntax (twice x) (list x x))              ; a procedure for macros
+    (define-macro (inc! x) `(set! ,x (+ ,x 1)))           ; without hygiene
+
+- As in R6RS: `syntax-case syntax with-syntax quasisyntax unsyntax unsyntax-splicing syntax->datum datum->syntax identifier? free-identifier=?
+  bound-identifier=? generate-temporaries make-variable-transformer syntax-violation`, and `` #' #` #, #,@ `` for the reader. A macro that is a procedure can also be used
+  as an identifier.
+- As in Racket: `begin-for-syntax define-for-syntax syntax-local-value local-expand syntax->list syntax-source`. `(local-expand stx stop ...)` expands macros at the head of a
+  form only. `(syntax-source stx)` is `(file . line)`, or `#f`.
+- `define-macro` and `gensym`.
+- `(import (for-syntax (my helpers)))` imports a library for transformers only: it runs in the compiler, and is not part of the program. `(for-syntax (for-syntax ...))` is for
+  the transformers of transformers. Without any `for-syntax`, transformers can use all that is imported for the program; a library then has variables of its own at each phase.
+- The variables of the program itself have no values yet when a transformer runs: use `define-for-syntax`.
+- Transformers are run by the evaluator of the REPL, not compiled. There are no syntax objects at run time, except in `eval`: a procedure of the program that uses `syntax`, or one of these procedures but `gensym`, fails with a message when it is called. In a library that is imported `for-syntax`, it works.
+
+## SRFIs
+
+    (import (scheme base) (scheme write) (srfi 1) (srfi 69))
+    (define ages (make-hash-table equal?))
+    (for-each (lambda (name age) (hash-table-set! ages name age)) '("Ada" "Alan") '(36 41))
+    (write (fold + 0 (hash-table-values ages)))             ; 77
+
+| SRFI | |
+|--:|---|
+| 1 | lists. Some of the `!` procedures reuse the pairs, others do the same as those without `!`: use what they return. |
+| 8 | `receive` |
+| 2 | `and-let*` |
+| 26 | `cut`, `cute` |
+| 28 | `format` with `~a ~s ~% ~~` |
+| 69 | hash tables, see below |
+| 132 | sorting: a stable merge sort for all; `vector-select!` and the medians take O(n) on average |
+| 133 | vectors |
+| 151 | bitwise operations on integers of any size |
+| 152 | strings |
+| 6, 9, 11, 16, 23, 39 | string ports, `define-record-type`, `let-values`, `case-lambda`, `error`, parameters: parts of R7RS, there for programs that import them by number |
+
+`(features)` has their names, `srfi-1`..., and `(cond-expand ((library (srfi 1)) ...))` works too.
+
+They are files, `lib/srfi/N.sld`, written in R7RS after the text of each SRFI. A library that the compiler does not contain is looked for next
+to the program, then there; so a program's own `srfi/1.sld` is used instead of ours. As only what is used gets compiled, a program that
+imports none pays nothing. An executable that calls `eval` finds the libraries next to it, but not the installed ones; with `tower run`
+it finds both.
+
+**Hash tables.** Tables keep the order of insertion, so `hash-table-walk` and the others give the same order in each run. Any equivalence can be the first argument of
+`make-hash-table`; `eq?`, `eqv?`, `equal?`, `=`, `string=?` and `string-ci=?` have a hash function. For others give one as the second
+argument, a procedure of one argument that returns an exact integer: without it, that of `equal?` is used, and keys that are equivalent but not
+`equal?` may not be found.
+
+- Numbers are found as the equivalence says: with `eqv?` and `equal?`, 2 and 2.0 are different keys, so are 0.0 and -0.0, and +nan.0 finds itself.
+- Keys of `equal?` may be circular or very large. Their hash code depends on 255 of their nodes at most.
+- **Do not change a key while it is in a table** with `equal?` or `string=?`: then it may not be found, by the old value or the new one. `eq?` and
+  `eqv?` tables do not mind.
+- **Where speed counts, use fixnums, symbols or strings as keys.** Pairs, vectors, records and procedures in `eq?` and `eqv?` tables have nothing to
+  hash but their address, and each garbage collection moves everything. So the first search for such a key after a collection makes a new index
+  for the whole table: some 85 instructions for each key in it. In 100,000 entries, finding such a key takes 1.5 times the instructions of
+  Gambit's tables and adding one 2.3 times. Strings and lists take about half to two thirds of Gambit's, fixnums and symbols 0.8 times for finding and up to
+  1.3 times for adding. A collector with generations would change this.
+- Several threads may look things up at once. One that changes a table must be alone with it: use a mutex. Without, answers may
+  be wrong.
+- There are no weak keys: what is in a table stays alive. (The collector would need a list of the tables with such keys, and after marking or copying a pass over their
+  entries that deletes those whose keys were not reached, repeated until nothing more is reached if the values are only to live with their keys.)
+
+## (tower core)
+
+    (import (only (tower core) string-hash shift-left))
+
+gives names of the core, as they are: **strings are bytes there**, what R7RS calls bytevectors.
+It works only with `only`, which may be inside `prefix` or `rename`; without it nothing is imported. This is for libraries that need
+something R7RS does not have, like ours. Its names may change.
+
 ## (tower specialize)
 
 `specialize`, `specialized`, `as-known`, `as-unknown` and `as-named` of [SPECIALIZE.md](SPECIALIZE.md), so that code can be shared with programs in the
@@ -231,7 +315,7 @@ file with `tower debug`, and more can be imported at any time.
 ## Tests
 
 `tests/r7rs/` has a program for each section of the report, with the examples of the
-report and more. `endings.sh` tests exit statuses and messages about mistakes. Known
+report and more. `endings.sh` tests exit statuses and messages about mistakes. `reading/` reads random texts whose data Python knows. Known
 deviations are marked in the programs, and counted; `-v` shows them.
 
 They run with `tower run`, where the library is compiled already, as a part of

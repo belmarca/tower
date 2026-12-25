@@ -473,7 +473,7 @@
                  (add! (list 'set-global! name void-constant)))
                 ((small-constant? e) (add! (list 'define name e)))
                 ((not (lambda-form? e)) (add! (list 'define name void-constant)))
-                ((useful-elsewhere? e name)
+                ((or (split? e) (useful-elsewhere? e name))
                  (define-procedure! name e (list-ref e 4) (file-only (list-ref e 5)))
                  (visit e))
                 (else (define-procedure! name e (list 'global name) '(#f)))))))    ; a body that mentions itself is never inlined

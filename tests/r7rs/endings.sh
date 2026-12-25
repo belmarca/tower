@@ -107,6 +107,10 @@ ending 70 'e.scm:2: warning: unbound variable, as (import (scheme write)) is mis
 error: unbound variable: display
   0 in %main' '(import (scheme base))
 (display 1)'
+ending 70 'e.scm:2: warning: unbound variable, as (import (srfi 1)) is missing: iota
+error: unbound variable: iota
+  0 in %main' '(import (scheme base))
+(iota 1)'
 ending 70 'e.scm:2: warning: in the procedure that starts here, wrong number of arguments in call to g
 error: wrong number of arguments: #<procedure g e.scm:4> takes 2 arguments (a b), got 1
   0 in g (e.scm:4)
@@ -116,6 +120,29 @@ error: wrong number of arguments: #<procedure g e.scm:4> takes 2 arguments (a b)
   (+ 1 (g 1)))
 (define (g a b) (if (> a 0) (g (- a 1) b) b))
 (+ 1 (f))'
+# There are no syntax objects at run time
+for how in '' x; do
+ending 70 '#t
+error: syntax objects exist only while a program is expanded: in transformers, and in define-for-syntax
+  0 in f (e.scm:2)
+  1 in %main' '(import (scheme base) (scheme write) (tower syntax))
+(define (f x) (datum->syntax (syntax x) x))
+(display (symbol? (gensym)))
+(newline)
+(f 5)' $how
+done
+
+# An error that no clause of a guard takes shows the frames of the body, and the procedure that has the guard.
+ending 70 'error: car: not a pair: 5
+  0 in inner (e.scm:2)
+  1 in lambda (e.scm:5)
+  2 in outer (e.scm:3)
+  3 in %main' '(import (scheme base))
+(define (inner x) (+ 1 (car x)))
+(define (outer x)
+  (guard (e ((symbol? e) 1))
+    (list (inner x))))
+(outer 5)'
 ending 65 "error: e.scm:2: two variables with the name \`x' in (let ((x 1) (x 2)) x)" '(import (scheme base))
 (let ((x 1) (x 2)) x)'
 # The names of (tower threads) are free if it is not imported.
@@ -160,6 +187,17 @@ printf '%s\n' "$library" >e.scm
 if "$root/bin/tower" --r7rs e.scm -c -o e.c && grep -q '(test drop)effect!\|(test drop)used' e.c && ! grep -q 'unused' e.c
 then passed=$((passed + 1)); else failed=$((failed + 1)); echo '  FAILED: what is compiled of a library'; fi
 
+# SRFIs: a library of the program itself goes before ours; mistakes have the same place wherever we are installed.
+mkdir -p srfi
+printf '%s' '(define-library (srfi 6) (export mine) (import (scheme base)) (begin (define mine 1)))' >srfi/6.sld
+ending 0 '(1 (2 3))' '(import (scheme base) (scheme write) (srfi 6) (srfi 1) (scheme eval))
+(write (list mine (eval (quote (receive l (values 2 3) l)) (environment (quote (scheme base)) (quote (srfi 8))))))
+(newline)'
+rm -r srfi
+ending 70 'error: remove: not a proper list, at its end is 5
+  0 in (srfi 1)remove
+  1 in %main' '(import (scheme base) (srfi 1))
+(delete 1 5)'
 # Loops that capture their stack each time need no memory for that: no continuation leads to the one before.
 export TOWER_MEMORY=64
 ending 0 '2000000' '(import (scheme base) (scheme write))

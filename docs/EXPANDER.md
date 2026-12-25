@@ -1,7 +1,6 @@
 # The expander: sets of scopes, and a tower of phases
 
-**Status**: scopes, contexts and `syntax-rules` work: all that is said below up to *Macros*, and the parts about `syntax-rules`. **`(tower syntax)`, phases and
-introspection are a design**, of which nothing is implemented yet.
+**Status**: everything up to *Later* works, except where it says *open*.
 
 R7RS programs were expanded with renaming (Clinger and Rees), and their macros are `syntax-rules` only. We want macros
 that are procedures, hygienic, at every level; so identifiers must be values that a procedure can hold, compare and make. The model is
@@ -64,7 +63,7 @@ error `x is ambiguous here`, with both places. What a binding leads to is a vari
 
 A transformer is a procedure from a syntax object to a syntax object. Its input gets a new scope, and in its output this scope is flipped: what was
 inserted has it, what was passed through has not. Usually it is still the newest and the flip is a pop; after a `local-expand` in the transformer it is
-not, and has to be looked for. `syntax-rules` and `syntax-case` share **one matcher and one filler of templates**, which work on patterns translated
+not, and has to be looked for. A raw symbol in the result is an error: it would have no scopes. `syntax-rules` and `syntax-case` share **one matcher and one filler of templates**, which work on patterns translated
 in advance. `syntax-rules` is built in, not a macro on top: as it only moves its input, it skips the flip and marks just the inserted names.
 That is less work than renaming was. (*Rejected*: `syntax-rules` as a `syntax-case` macro. More elegant, but all R7RS programs would run the
 evaluator for each macro of their own.)
@@ -73,7 +72,8 @@ evaluator for each macro of their own.)
 free-identifier=? bound-identifier=? generate-temporaries make-variable-transformer syntax-violation`; from Racket `begin-for-syntax define-for-syntax syntax-local-value
 local-expand syntax->list syntax-source`; and `define-macro` with `gensym`. The reader knows ``#' #` #, #,@``. Macros may be used as identifiers (`x` alone, `(set! x e)`).
 
-- `define-macro` is a transformer that takes the operands without scopes and expands the result where the macro is used: a few lines.
+- `define-macro` makes a transformer that takes the operands without scopes, and whose result stands where the macro is used.
+- The value of a macro can be anything: `syntax-local-value` gives it to other macros.
 - `(local-expand stx stop ...)` expands macros at the head until there is a form that is none, or one of `stop`. Full expansion to syntax is **not** offered:
   our expander goes from syntax to the core language in one pass, and turning that back would be a second expander.
 
@@ -88,12 +88,14 @@ Code that runs while expanding is at phase 1, what expands that code at phase 2,
   `(import (scheme base) (tower syntax))` is enough to write `lambda` and `car` in a transformer. A variable of the module being expanded has no such instance: `helper is a
   variable of run time; use define-for-syntax`. *Rejected*: Racket's rule, that everything must be imported for each phase. It gives the same answers for all
   programs that it accepts, except where a local variable of run time hides an import. The fallback is also what makes the templates of a macro work one phase up.
-  It is in one place, in the lookup, where one line makes it strict for what a program writes.
+  It is in one place, `binding-of`, and is one line.
 - **What runs it**: `lib/eval.scm`, on the core forms that the expander gives, as for `eval`. The standard library is the compiler's own, compiled, and shared
   by all phases. Libraries of the user have one instance per phase: `(a b)x` is there the global `1:(a b)x`, as `f` is `macro:f` in the core. So `tower run`, where program and
   compiler are one process, does not mix them up. Macros themselves are shared by all phases. *Rejected*: compiling transformers with gcc, 0.2 s for each.
   The seed is not concerned: it runs the core's compiler, which does not contain this.
-- In a compiled program, `(syntax x)` at phase 0 is an error when it is evaluated: syntax objects exist while expanding, and with `eval`.
+- A module's code for phase 1 and above exists once, whatever phase it is used at: `f` of `define-for-syntax` is `1'main:f`. Only the libraries' variables of run time are there once for each phase.
+- A library becomes part of the program when something at phase 0 imports it (`link!`), so one that is only imported `for-syntax` does not.
+- `(syntax x)` at phase 0 is allowed, as libraries for transformers need it. In a compiled program it fails when it is evaluated, with a message about an unbound variable: *open*, a better one.
 
 ## Libraries compiled separately, and reproducibility
 
@@ -114,8 +116,9 @@ lookup are a file of their own, `src/scopes.scm`, in the language that the seed 
 
 ## Introspection
 
-`,expand form` shows every step until nothing is left to expand: the macro, where it was defined, and the form before and after. Names that a macro inserted are shown as
-`tmp.1`, with the number of the step. It is one hook, where macros are applied; `(expansion-steps form environment)` gives the same as data.
+`,expand form` in the REPL shows every step until nothing is left to expand: the macro, where it was defined, and the form before and after. A name that a macro has inserted is
+shown as `tmp.1`, with the number of the step, unless it is known to mean something else. It is one hook, `note-step`, where macros are applied. *Open*: the same as data, for programs. A definition of a macro in
+the form takes effect.
 
 ## Later
 
@@ -125,13 +128,14 @@ module's forms are expanded by one procedure. Nothing in this design is in the w
 
 ## Files, tests, costs
 
-    src/scopes.scm      scopes, sets, syntax objects, bindings, lookup            155 lines
+    src/scopes.scm      scopes, sets, syntax objects, bindings, lookup            165 lines
     src/patterns.scm    matcher and templates, for all kinds of macros            173
-    src/r7rs.scm        libraries, contexts, forms                                933   (944 with renaming and syntax-rules)
-    src/phases.scm      (tower syntax): not written yet
+    src/r7rs.scm        libraries, contexts, forms, lookup at phases              997   (944 with renaming and syntax-rules)
+    src/phases.scm      (tower syntax), phases, the steps for ,expand              241
 
-`tests/compiler/scopes.scm` tests the first two alone, in the seed too: lookups on random sets of bindings are compared with the definition. To come with `(tower syntax)`: ambiguity,
-phases 0 to 3, a library for syntax only, state at phase 1, and each error message above.
+`tests/compiler/scopes.scm` tests the first two alone, in the seed too: lookups on random sets of bindings are compared with the definition. `tests/r7rs/tower-syntax-case.scm` has what
+Guile has too, and it gives the same answers; `tower-syntax.scm` has phases 0 to 3, a library at three phases, state, `local-expand`, syntax objects that are kept for a later expansion, and the errors,
+among them an ambiguous name.
 
 Instructions to expand a program once, in millions, counted with `tools/count-blocks` (the compiler built with `-O1`; 11 expansions less one, divided by 10; garbage collection included):
 
@@ -149,7 +153,18 @@ instructions for a definition instead of 9,000, and 35,000 instead of 52,000 for
 A program that uses `eval` contains the expander: `tests/r7rs/tower-eval.scm` got 5.6% larger, 2,697,008 bytes instead of 2,553,944. The code of `scopes.scm` and `patterns.scm` is 59 KB of that;
 `r7rs.scm` did not get smaller, although renaming and its `syntax-rules` are gone, as the forms now handle syntax objects.
 
-What this step does *not* give: other answers. The expander with renaming passes all of `4.3-scopes.scm` as well. The gain is what comes next, macros that are procedures.
+With `syntax-rules` alone there are no other answers: the expander with renaming passes all of `4.3-scopes.scm` as well.
+
+**With phases** (the table is from before them), expanding takes 2 to 3% more instructions of the program itself. Of these, in thousands, for the same macro of three rules:
+
+| | renaming | `syntax-rules` on scopes | with phases | as `syntax-case` in a `lambda` |
+|---|--:|--:|--:|--:|
+| a definition | 9 | 47 | 48 | 149 |
+| a use, three expansions | 52 | 35 | 36 | 50 |
+
+A profile of definitions shows a third of the time in `lookup`: for each name in a rule we ask whether it is the ellipsis, and whether it is `_`. Since special forms are
+compared by their names, without looking up the other side, definitions take 7% less than in this table, those with `syntax-case` 10%. A definition takes about 4 µs. `phases.scm` adds
+158 KB, 5.8%, to a program that uses `eval`.
 
 ## Decided
 

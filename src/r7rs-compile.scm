@@ -11,6 +11,7 @@
         (list 'quote x)
         (let ((name (string->symbol (string-append "literal:" (number->string literal-count)))))
           (set! literal-count (+ literal-count 1))
+          (set-symbol-value! name x)     ; for libraries that run while we expand
           (set! literal-items (cons (list 'define name (literal-code x)) literal-items))
           (list 'global name)))))
 
@@ -21,11 +22,14 @@
         (else (not (record? x)))))
 
 (define (literal-code x)
-  (if (text? x)
-      (list 'call '(global utf8->text) (list 'quote (text->utf8 x)))
-      (let ((port (open-output-string)))
-        (%print-datum x port #t (%find-labels x #t))
-        (list 'call '(global %read-literal) (list 'quote (get-output-string port))))))
+  (cond ((text? x) (list 'call '(global utf8->text) (list 'quote (text->utf8 x))))
+        ((not (eq? x (strip x))) ''#f)   ; syntax: only used while we expand
+        (else
+         (let ((port (open-output-string)))
+           (%print-datum x port #t (%find-labels x #t))
+           (list 'call '(global %read-literal) (list 'quote (get-output-string port)))))))
+
+(set! installed-libraries (lambda () library-directory))
 
 (define unbound-names '())
 (set! warn-unbound
@@ -36,10 +40,19 @@
 
 ;; What to say if one of our libraries has this name; else #f. Many names of the others are also in (scheme r5rs).
 (define (forgotten-import symbol)
-  (define (search l) (find (lambda (library) (memq symbol (cdr library))) l))
-  (define (r5rs? library) (equal? (car library) '(scheme r5rs)))
-  (let ((library (or (search (remove r5rs? (built-in-libraries))) (search (built-in-libraries)))))
-    (and library (string-append "unbound variable, as (import " (with-output-to-string (lambda () (write (car library)))) ") is missing:"))))
+  (define (search l) (let ((l (find (lambda (l) (memq symbol (cdr l))) l))) (and l (car l))))
+  (define (r5rs? l) (equal? (car l) '(scheme r5rs)))
+  (let ((name (or (search (remove r5rs? (built-in-libraries))) (search (built-in-libraries)) (srfi-with symbol))))
+    (and name (string-append "unbound variable, as (import " (with-output-to-string (lambda () (write name))) ") is missing:"))))
+;; Those SRFIs that come with us are files, which name first what they export.
+(define (srfi-with symbol)
+  (define (exports? form)
+    (any (lambda (x) (and (pair? x) (eq? (car x) 'export) (any (lambda (e) (eq? symbol (if (pair? e) (caddr e) e))) (cdr x))))
+         (cddr form)))
+  (any (lambda (feature)
+         (let ((name (if (string-prefix? "srfi-" feature) (list 'srfi (string->number (substring feature 5 (string-length feature)))) #f)))
+           (and name (library-path name) (exports? (car (read-source-file (library-path name) #f))) name)))
+       %features))
 
 (define (compile-r7rs-file path)          ; returns the IR
   (expand-r7rs-file path #t
@@ -48,7 +61,7 @@
       (compile-items (append library literals) (then-exit (set-uncaught program)) exported))))
 (define (set-uncaught program) (cons '(set-global! %uncaught (global r7:uncaught)) program))
 
-(define (r7rs-library-file name) (expand-file (string-append library-directory "r7rs/" name) #t))
+(define (r7rs-library-file name) (split-clauses (expand-file (string-append library-directory "r7rs/" name) #t)))
 (define (r7rs-library core)
   (let* ((r7rs (r7rs-library-file "all.scm"))
          (items (append (without-definitions '(%brief) (separate-names core r7rs)) r7rs)))      ; it has its own: lib/r7rs/write.scm
@@ -112,13 +125,21 @@
       (set! complex-numbers 'possible)   ; until the program or one of its libraries asks for them
       (let* ((items (expand-program forms main))
              (eval-items (if (and with-eval? (uses-eval? items)) (r7rs-library-file "eval.scm") '())))
+        (define theirs (split-clauses (at-run-time (reverse library-items))))
         (if (refers-to? '(r7:make-rectangular r7:make-polar) (append library-items items)) (set! complex-numbers 'wanted))
         (note-program! main (append library-items items))
-        (set! optional-names (defined-names library-items))
+        (set! optional-names (defined-names theirs))
         (f library
            (reverse literal-items)
-           (append eval-items (reverse library-items) items)
+           (append eval-items theirs (split-clauses (at-run-time items)))
            (if (null? eval-items) '() (standard-globals)))))))
+
+;; There are no syntax objects at run time: the procedures for them are for transformers, and fail if the program calls them.
+(define (at-run-time items)
+  (let ((new (make-table)))
+    (for-each (lambda (p) (table-set! new (car p) '%only-for-syntax)) syntax-procedures)
+    (table-set! new 'r7:gensym 'gensym)  ; it makes symbols, and works everywhere
+    (replace-globals items new)))
 
 ;; Does the program, or a library it uses, refer to a procedure of lib/r7rs/eval.scm?
 (define (uses-eval? items) (refers-to? (map car evaluator) (append library-items items)))

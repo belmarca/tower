@@ -15,7 +15,9 @@
 
 ;;; ---------------------------------------------------------------- Procedures
 
-(define (%description f)                ; or #f
+(define (%description f)                ; or #f; f may be one
+  (if (vector? f) f (%description-of-closure f)))
+(define (%description-of-closure f)
   (let* ((parts (%closure-parts f)) (disguised (%disguised parts)))
     (cond (disguised (car disguised))
           ((vector? (vector-ref parts 0)) (vector-ref parts 0))
@@ -35,7 +37,7 @@
 (define (%part f i) (let ((d (%description f))) (if d (vector-ref d i) #f)))
 
 (define (procedure-name f)              ; a symbol; #f if it has none
-  (let ((parts (%closure-parts f)))
+  (let ((parts (if (vector? f) f (%closure-parts f))))
     (if (symbol? (vector-ref parts 0)) (vector-ref parts 0) (%part f 0))))
 (define (procedure-parameters f) (%copy (%part f 1)))
 (define (procedure-position f) (%part f 3))

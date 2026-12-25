@@ -6,9 +6,12 @@
 ;;; arguments are made by the compiler: see src/compile.scm.
 
 (define-macro (%define-chain op)
-  `(define-wrapper (,op a b . l)
-     (let loop ((a a) (b b) (l l))
-       (if (,op a b) (if (null? l) #t (loop b (car l) (cdr l))) #f))))
+  `(define-wrapper ,op
+     (case-lambda
+       ((a b) (,op a b))
+       ((a b . l)
+        (let loop ((a a) (b b) (l l))
+          (if (,op a b) (if (null? l) #t (loop b (car l) (cdr l))) #f))))))
 (%define-chain =)
 (%define-chain <)
 (%define-chain >)
@@ -16,9 +19,11 @@
 (%define-chain >=)
 
 (define-macro (%define-fold op unit)
-  `(define-wrapper (,op . l)
-     (let loop ((acc ,unit) (l l))
-       (if (null? l) acc (loop (,op acc (car l)) (cdr l))))))
+  `(define-wrapper ,op
+     (case-lambda
+       ((a b) (,op a b))
+       (l (let loop ((acc ,unit) (l l))
+            (if (null? l) acc (loop (,op acc (car l)) (cdr l))))))))
 (%define-fold + 0)
 (%define-fold * 1)
 (%define-fold bitwise-and -1)
@@ -26,10 +31,13 @@
 (%define-fold bitwise-xor 0)
 
 (define-macro (%define-reduce op)
-  `(define-wrapper (,op a . l)
-     (if (null? l) (,op a)
-         (let loop ((acc a) (l l))
-           (if (null? l) acc (loop (,op acc (car l)) (cdr l)))))))
+  `(define-wrapper ,op
+     (case-lambda
+       ((a b) (,op a b))
+       ((a) (,op a))
+       ((a . l)
+        (let loop ((acc a) (l l))
+          (if (null? l) acc (loop (,op acc (car l)) (cdr l))))))))
 (%define-reduce -)
 (%define-reduce /)
 

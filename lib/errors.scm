@@ -34,18 +34,21 @@
   (if (and (eq? op 'deadlock) (not a) (%report-deadlock)) (%schedule))
   (%signal-trap op a b)
   (let ((outer (if (pair? (%handlers)) (cdr (%handlers)) '()))
-        (c (make-condition 'returned "handler returned from an error in" (list op))))
+        (c (make-condition 'returned "handler returned from an error in" (list (if (symbol? op) op b)))))
     (%with-binding 'handlers outer (lambda () (raise c)))
     (%uncaught c)))
 
-;; op is the name of the primitive that failed. Or it is (name . text): a procedure of the library that the program
-;; called has looked at its operands itself, and says under its own name what is wrong with a, and b if that is not #f.
+;; op is the name of what failed. Or it is a number, or the type of a record: then a procedure of R7RS or an accessor
+;; has looked at its operand a itself, and b is its name. (No constant that has both the name and a text: programs would
+;; contain all of these.)
 (define (%signal-trap op a b)
+  (define (named text) (make-condition b (string-append (symbol-name b) ": " text ":") (list a)))
   (if (and (eq? op 'deadlock) (not a)) (show-threads stderr))
-  (raise (cond ((pair? op)
-                (make-condition (car op) (string-append (symbol-name (car op)) ": " (cdr op) ":") (if b (list a b) (list a))))
+  (raise (cond ((fixnum? op) (named (vector-ref %operand-texts op)))
+               ((record? op) (named (string-append "not of type " (symbol-name (%record-ref op 1)))))
                ((memq op '(host-argument host-null host-overflow)) (%host-condition op a b))
                (else (make-condition op (%trap-message op a b) (%trap-irritants op a b))))))
+(define %operand-texts '#())             ; see lib/r7rs/operands.scm
 
 ;; Every program carries what follows, so it is short: a table instead of code, and texts, as each
 ;; symbol would cost more than its name.
@@ -87,6 +90,7 @@
 ;;   (kind no one both)    the same for two operands: if there is only one and it is not; if
 ;;                         not both are; if both are
 ;;   index                 see %what-is-wrong
+;;   (two text)            there are always two operands
 (define %operand-rules
   '(("not a pair" . " car cdr set-car! set-cdr! ")
     ("not a list" . " length append reverse map for-each append-map filter fold-left fold-right sort list->vector ")
@@ -118,6 +122,7 @@
   (case kind ((number) (%number? x)) ((whole) (%whole? x)) ((fixnum) (fixnum? x)) (else (string? x))))
 (define (%second-operand? rule a)        ; is there one, even if it is #f?
   (cond ((string? rule) (string-prefix? "not both" rule))
+        ((and (pair? rule) (eq? (car rule) 'two)) #t)
         ((pair? rule) (and (pair? (cdddr rule)) (or (eq? (car rule) 'fixnum) (%of-kind? (car rule) a))))
         (else #t)))
 
@@ -136,6 +141,7 @@
           (else "not a byte, for this place")))
   (let ((rule (%operand-rule op)))
     (cond ((string? rule) rule)
+          ((and (pair? rule) (eq? (car rule) 'two)) (cadr rule))
           ((symbol? rule)
            (if (memq op '(vector-ref vector-set!))
                (index "not a vector" (and (vector? a) (vector-length a)))
@@ -152,11 +158,17 @@
 (define (%arity-message f got)
   (define (required p n) (if (pair? p) (required (cdr p) (+ n 1)) n))
   (define (at-least p) (if (pair? p) (at-least (cdr p)) (if (null? p) "" "at least ")))
+  ;; With q = (a b . more), nobody needs to know that there is (a b c), too.
+  (define (covers? q p) (and (not (list? q)) (list? p) (<= (required q 0) (required p 0))))
+  (define (takes p)
+    (let ((n (required p 0)))
+      (string-append (at-least p) (number->string n) (if (= n 1) " argument" " arguments")
+                     (if (null? p) "" (with-output-to-string (lambda () (write-char #\space) (write-limited p (current-output) 4 12)))))))
   (string-append "wrong number of arguments: " (procedure->string f)
                  (if (%description f)
-                     (let* ((p (%part f 1)) (n (required p 0)))
-                       (string-append " takes " (at-least p) (number->string n) (if (= n 1) " argument" " arguments")
-                                      (if (null? p) "" (with-output-to-string (lambda () (write-char #\space) (write-limited p (current-output) 4 12))))
+                     (let* ((p (%part f 1)) (all (if (and (pair? p) (not (symbol? (car p)))) p (list p))))   ; `case-lambda': several
+                       (string-append " takes "
+                                      (string-join (%map1 takes (filter (lambda (p) (not (any (lambda (q) (covers? q p)) all))) all)) ", or ")
                                       ","))
                      "")
                  " got " (number->string got)))

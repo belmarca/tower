@@ -78,6 +78,16 @@ def today(directory):
     for name, path in (('fib', 'bench/fib.scm'), ('markdown', 'examples/site/markdown.scm')):
         subprocess.run([COMPILER, path, '--library', 'lib/', '-o', directory + '/program.c'], check=True, timeout=300, cwd=ROOT)
         result[name + ', C with the library'] = os.path.getsize(directory + '/program.c')
+    # What a guard adds to an R7RS program: the library's part of it must not go into each.
+    guards = []
+    for n in 1, 41:
+        with open(directory + '/guards.scm', 'w') as f:
+            f.write('(import (scheme base) (scheme write))\n(define (f x) (if (= x 3) (raise x) (* x 2)))\n' + ''.join(
+                f'(define (g{i} y) (guard (e ((symbol? e) (list e {i})) ((string? e) {i})) (f (+ y {i}))))\n(display (g{i} 9))\n' for i in range(n)))
+        subprocess.run([ROOT + '/build/tower-r7rs', directory + '/guards.scm', '--library', 'lib/', '-o', directory + '/program.c'],
+                       check=True, timeout=300, cwd=ROOT)
+        guards.append(os.path.getsize(directory + '/program.c'))
+    result['a guard of R7RS, C'] = (guards[1] - guards[0]) // 40
     environment = {name: value for name, value in os.environ.items() if name not in ('OPT', 'CFLAGS')}
     subprocess.run([ROOT + '/bin/tower', ROOT + '/bench/fib.scm', '-o', directory + '/fib'], check=True, timeout=900, env=environment)
     result['fib, executable'] = os.path.getsize(directory + '/fib')

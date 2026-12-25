@@ -39,10 +39,10 @@
 ;; The core port of p, after checking that it is what operation `who' needs.
 (define (%input p textual? who)
   (if (and (r7:input-port? p) (eq? (port-textual? p) textual?) (port-open? p)) (port-core p)
-      (%trap (cons who (if textual? "not an open textual input port" "not an open binary input port")) p #f)))
+      (if textual? (%wrong who "not an open textual input port" p) (%wrong who "not an open binary input port" p))))
 (define (%output p textual? who)
   (if (and (r7:output-port? p) (eq? (port-textual? p) textual?) (port-open? p)) (port-core p)
-      (%trap (cons who (if textual? "not an open textual output port" "not an open binary output port")) p #f)))
+      (if textual? (%wrong who "not an open textual output port" p) (%wrong who "not an open binary output port" p))))
 
 ;; The same if it is also quick; else #f, whatever p is.
 (define-macro (%quick-input p textual?) `(%quick-core ,p ,textual? %type:port %type:input-port))
@@ -112,7 +112,7 @@
 (define (%accumulated p textual? who)
   (if (and (r7:output-port? p) (eq? (port-textual? p) textual?) (not (output-port-fd (port-core p))))
       (get-output-string (port-core p))
-      (%trap (cons who (if textual? "not a port from open-output-string" "not a port from open-output-bytevector")) p #f)))
+      (if textual? (%wrong who "not a port from open-output-string" p) (%wrong who "not a port from open-output-bytevector" p))))
 
 ;;; ---------------------------------------------------------------- Input
 

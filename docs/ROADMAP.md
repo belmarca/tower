@@ -112,10 +112,10 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 ## The direction since 24 December, 23:15: a real Scheme
 
 Decided by the owner: R7RS-small conformance comes first, and the core language is the layer beneath it.
-- [~] Chibi's R7RS suite, unchanged. First run: 1222 passed, 17 failed; 52 forms with complex numbers were left out (branch `conformance`)
-- [~] Complex numbers and `(scheme complex)`, at no cost for programs without them (branch `conformance`)
+- [x] Chibi's R7RS suite, unchanged, with `make check-chibi`: 1302 pass, 16 fail that ask for more than the report (docs/R7RS.md)
+- [x] Complex numbers and `(scheme complex)`; programs without them pay nothing in time (nbody 0.6%), 11 to 53 KB in size
 - [~] ecraven's r7rs-benchmarks: right results first, times when the machine is quiet
-- [~] An expander with sets of scopes (Flatt 2016): syntax objects with source lines, `syntax-case`, phases, a macro stepper. If
+- [x] An expander with sets of scopes (Flatt 2016): syntax objects with source lines, `syntax-case`, phases, a macro stepper. If
       possible one expander for both languages (branch `expander`, design first)
 - [~] Classes, generic functions and a meta-object protocol: designed and measured with prototypes (docs/OBJECTS.md on branch `objects`), waits for the
       work on performance. Single inheritance, multiple dispatch with a cache, a protocol for choosing and combining methods; a generic call takes 98
@@ -133,7 +133,12 @@ Fast builds still count, as far as the development loop needs them. The expander
 - [x] The study of what would make programs faster: docs/FASTER.md, with an ordered list of 11 points in section 6
 - [~] **Cheaper calls and returns** (branch `cheap-calls`): a call of an unknown procedure takes 60 instructions, 47 in Gambit, 23 in Chez. Three changes for every program: 3 to 7% of the instructions
 - [x] **call/cc** (branch `callcc`, merged): the usual case of an R7RS continuation in the runtime, and only the frames that are needed are copied back: ctak 0.20 to 0.14 s, two stacks that take turns 0.73 to 0.17
-- [~] **The collector** (branch `collector`): 60% of gcbench, 57% of earley, 41% of graphs, 33% of dynamic. First a picture, then `generations` brought up to date (question 9)
+- [ ] Assigned variables of local procedures that share state (a lexer, say) in one object, not in a cell each: parsing passes up to 8 cells at each call,
+      0.79 of the time if done by hand; simplex, too (proposal first, branch `shared-cells`)
+- [~] The placement of code: how much of each time is chance, and which options of gcc help all programs (branch `placement`)
+- [x] **The collector**: copying in line, following the cdr, fetching ahead: nboyer, earley, mperm and the compiler need 0.74 to 0.78 of the time, at the same
+      peak of memory; memory is given back little by little (list-ops 0.63)
+- [~] Generations, brought up to date for question 9: 68 to 98% of what is copied has been copied before (branch `collector`)
 - [-] **Base cases before registers are saved** (branch `entry`, 59743a1, works, NOT merged): tak takes 0.46 of the time, but of all programs only tak gains, for 100 lines:
       that would be work for a benchmark, not for programs. Splitting other recursions, too, made fib 12% better, but binary-trees 6% and primes 5% worse (instructions)
 - [~] The address of the thread's state is loaded again and again: cheaper with `-ftls-model=local-exec` for code that can only be in an executable. Tried: primes -5% instructions, ack and fib -2%
@@ -141,10 +146,10 @@ Fast builds still count, as far as the development loop needs them. The expander
       First: comparing a flonum with an exact integer made a ratio, with shifts and a gcd: (< .3 1) takes about 200 ns and (< 1e-9 0) 600, where 10 are enough.
       Measured, 151 operations, instructions of ours: read-char 351, write-char 294, symbol->string 371, read-line of 49 characters 1445, read-string of 50 23,551, `read` of a
       list of 10 21,509, write of a symbol 10,924, flonum < fixnum 943. Order: numbers; characters and bytes; equal? and its relatives; strings; write and read
-- [~] **No useless checks** (branch `facts`): in a loop over a vector, we test in every turn that it is a vector, three times that the index is a fixnum, and the
+- [x] **No useless checks**, step 1 (src/facts.scm): in a loop over a vector, we test in every turn that it is a vector, three times that the index is a fixnum, and the
       index again after `(< i (vector-length v))`. One pass that carries facts along each path. Absorbs `counters`
-- [~] Library procedures that take any number of operands build a list of them, also for two: `(min a b)` takes some 50 instructions. One general mechanism
-      for the usual numbers of operands (branch `variadic`, measured first)
+- [~] Library procedures that take any number of operands built a list of them, also for two. `case-lambda` is a form of the core now, each clause a procedure of its own (in main);
+      the library uses it on branch `variadic`: map with 2 lists 733 -> 154 instructions, for-each 133 -> 31, min 58 -> 4, `<` as a value 376 -> 67
 - [x] Chez Scheme 10.4.1 and Bigloo 4.7b, built in a scratch folder with the owner's consent, to compare on this machine
 - [~] A study (branch `faster`): what Stalin, Chez, Gambit and Bigloo do that we do not; basic block versioning; what the smallest useful JIT would be here
 - [ ] **Open, to be decided by the owner; nothing is built before:** remove type checks ahead of time by abstract evaluation (as basic block
@@ -166,6 +171,23 @@ Fast builds still count, as far as the development loop needs them. The expander
       **Waits for the owner's decision:** a second body `usual` of a procedure in the IR, which holds until a rare call (big integers and the like) has returned, and a way back
       into the loop after it. That is versioning with a limit of two, so it is designed (docs/CHECKS.md on branch `facts`) and measured by hand, but not built.
       Facts inside a procedure (step 1) are being built, as every choice needs them
+- [~] **Where the code happens to lie** (branch `placement`): the same code runs up to 21% slower at another address modulo 64 (lattice; fib 13, bytecode 9, nqueens 7,
+      others 0 to 4). No place is good for all. `tools/compare-times` links each program for four places in two orders and says whether a difference is one; with
+      a single executable, nothing below 10% is shown for one program. To do: an alignment that leaves nothing to chance; blocks that only end in rt_retry or
+      rt_trap are 20% of the code, move them away; thread-local registers (`tls`, not merged) once more, measured in this way
+- [~] **Real programs** (branch `real`): 10 to 12 programs of 100 to 400 lines in the usual style, written without a thought of our compiler (JSON, type checker, simulation, diff ...),
+      against Gambit and Chez. All that we have tuned for so far are small old benchmarks; this tells whether general programs gain, too
+- [ ] **When is a version of a procedure for a known lambda worth it?** (`worth-specializing?` in optimize.scm.) Now: always, if its body has at most 80 nodes. So
+      `%guard`, when it became shorter, was copied into each procedure with a guard: 4 KB of C for 12 to 50 of 500 to 1000 instructions. Better: only if the
+      call is in a loop, or disappears; and count the uses. Measure on the compiler, Chibi's suite and ecraven's programs: size, gcc's time, instructions
+- [ ] An R7RS `guard` takes 55 to 200 instructions more in the runtime than before 1bcb8a1 (486 without an error). Presumably the way in which frames come back
+- [ ] A test hung once in more than 70 runs (threads, `races`, all cores, load 50; "nothing is left of a sleep"). Reading the code showed nothing. A program that is stopped
+      by a time limit should first show the stacks of all its threads (tests; branch `lines`)
+- [ ] `<`, `=`, `+` as values cost too much: `list-sort` with `<` takes 4253 instructions for each element, `vector-sort!` with a lambda 1430 (branch `variadic`,
+      after case-lambda). Small procedures in inner loops should cost no more than macros: in the hash tables macros brought 188 down to 86
+- [ ] Symbols as keys of hash tables: Gambit 0.37 s, ours 0.47 (bench/tables). Why? With strings and lists ours take a third of its time
+- [ ] An object that is hashed by its address could keep a number of its own, so that no table has to be made again after a collection. What would it cost the others?
+      Decide together with the generations (question 9): with them most objects stay where they are
 - [ ] **What is next to the compiler but decides speed too** (asked for by the owner, 24 December, 23:58). To measure first, on ecraven's programs and
       bench/: the collector (branch `generations`: decide again with programs that allocate much; size of the young part against the caches; huge pages);
       layout of objects and frames; the R7RS library (strings, output, `equal?`, `assoc`, hash tables, bignums); placement and alignment of code (moves small programs by up to
@@ -174,7 +196,7 @@ Fast builds still count, as far as the development loop needs them. The expander
       again (225 s CPU). With names for places, as modules have them, two or three are (branch `places`). Then `make quick`: the previous compiler
       writes the C instead of the seed; `make` still starts from the seed
 - [ ] The REPL has no line editing of its own (`rlwrap` does it): history, completion of names, brackets
-- [~] SRFIs 1, 8, 69, 133, 132, 152, 26, 151, 28 and 2, in this order, at no cost for programs that do not import them; what a program does not use of
+- [x] SRFIs 1, 8, 69, 133, 132, 152, 26, 151, 28 and 2, in this order, at no cost for programs that do not import them; what a program does not use of
       any library is dropped (branch `srfi`)
 - [x] string-hash gave many short names the same hash: 32000 symbols of one character took 3.6 s, now 0.02
 - [~] Hash tables: keys of any kind, circular ones too, for R7RS (branch `srfi`, after

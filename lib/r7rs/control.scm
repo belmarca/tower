@@ -76,6 +76,8 @@
 (define %returned #f)                    ; what the debugger lets us return from: ,return in src/repl.scm
 
 (define (r7:error message . irritants) (r7:raise (make-condition 'error message irritants)))
+(define (%only-for-syntax . arguments)   ; see `at-run-time' in src/r7rs-compile.scm
+  (error "syntax objects exist only while a program is expanded: in transformers, and in define-for-syntax"))
 
 (define (r7:error-object? x) (condition? x))
 (define (r7:error-object-message c)
@@ -89,19 +91,20 @@
 ;; (guard (e clause ...) body ...) is (%guard (lambda () body ...)
 ;; (lambda (e reraise) (cond clause ... (else (reraise))))). The clauses run in the
 ;; dynamic state of the guard; to raise again, we go back to that of the raise.
-(define (%guard body handle)
-  ((call/cc
-    (lambda (k)
-      (let* ((leave (%rewinding k (%dynamic)))    ; always from the state of the handler, so without r7:call/cc
-             (result
-              (with-handler
-               (lambda (x)
-                 ((r7:call/cc
-                   (lambda (return)
-                     (leave (lambda ()
-                              (handle x (lambda () (return (lambda () (raise x)))))))))))
-               body)))
-        (lambda () result))))))
+(define (%guard body handle) ((call/cc (lambda (k) (%guarded k body handle)))))
+;; `%guard' becomes a part of each procedure that has a guard, as the optimizer sees that it calls a lambda it is given.
+;; So all that need not be there is here, or each guard would have 4 KB of C more, for 12 instructions less.
+(define (%guarded k body handle)
+  (let* ((leave (%rewinding k (%dynamic)))    ; always from the state of the handler, so without r7:call/cc
+         (result
+          (with-handler
+           (lambda (x)
+             ((r7:call/cc
+               (lambda (return)
+                 (leave (lambda ()
+                          (handle x (lambda () (return (lambda () (raise x)))))))))))
+           body)))
+    (lambda () result)))
 
 (set! %hidden-prefixes '("main:" "r7:" "exact:")) ; for the names of variables: see src/r7rs-compile.scm
 

@@ -12,9 +12,11 @@
   (cons 'begin
         (map (lambda (header)
                (let ((name (symbol->string (car header))) (params (cdr header)))
-                 (define (call l) (if (list? params) (cons (car l) params) (cons 'apply (append l (%rest-arguments params)))))
-                 (list 'define (cons (string->symbol (string-append "r7:" name)) params)
-                       (call (list (string->symbol (string-append "exact:" name)))))))
+                 (define ours (string->symbol (string-append "r7:" name)))
+                 (define exact (string->symbol (string-append "exact:" name)))
+                 (if (list? params) (list 'define (cons ours params) (cons exact params))
+                     `(define ,ours             ; two or three arguments: maybe the other has a clause for them
+                        (case-lambda ((a b) (,exact a b)) ((a b c) (,exact a b c)) (,params (apply ,exact ,@(%rest-arguments params))))))))
              headers)))
 (define (%rest-arguments params) (if (pair? params) (cons (car params) (%rest-arguments (cdr params))) (list params)))
 

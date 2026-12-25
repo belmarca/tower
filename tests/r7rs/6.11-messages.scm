@@ -155,7 +155,7 @@
 
 ;; Records: the type is named
 (says (point-x 5) "point-x: not of type point:" 5)
-(says (set-point-x! v 1) "set-point-x!: not of type point:" v 1)
+(says (set-point-x! v 1) "set-point-x!: not of type point:" v)
 (says (thing-x v) "thing-x: not of type thing:" v)
 
 ;; Control

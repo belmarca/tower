@@ -48,7 +48,7 @@
            (%gen-let (%gen-all (map cadr bindings) vars) scope
                      (%gen body (%extend (map car bindings) scope vars) tail?))))
         (('lambda name params rest? body source)
-         (let ((d (make-evaluated (%description-of name params rest? source))))
+         (let ((d (make-evaluated (%description-of name params rest? source body))))
            (%gen-lambda (length params) rest? (%gen body (%extend params d vars) #t) d)))
         (('letrec bindings body)
          (let* ((scope (%scope-of (map car bindings))) (vars (%extend (map car bindings) scope vars)))
@@ -140,14 +140,19 @@
 
 ;; source: the expression it was made from, with its position before it if that is known;
 ;; or #f. It may be a named let, so the names of the parameters come from the variables.
-(define (%description-of name params rest? source)
+(define (%description-of name params rest? source body)
   (define (names l)
     (cond ((null? l) '())
           ((and rest? (null? (cdr l))) (%record-ref (car l) 1))
           (else (cons (%record-ref (car l) 1) (names (cdr l))))))
   (let* ((position (if (and (pair? source) (or (string? (car source)) (not (car source)))) (car source) #f))
          (form (if (and (pair? source) (not (eq? (car source) 'lambda))) (cdr source) source)))
-    (vector name (names params) '() position form)))
+    (vector name (or (%clauses-of body) (names params)) '() position form)))
+(define (%clauses-of body)               ; the parameters of each, if this is a `case-lambda': see src/expand.scm
+  (match body
+    (('if _ _ otherwise) (%clauses-of otherwise))
+    (('call ('global '%trap) ('quote 'arity) ('quote (? vector? d)) _) (vector-ref d 1))
+    (_ #f)))
 
 ;; n parameters, the last of which receives a list if rest? is true. With a
 ;; fixed, small number of them, the system checks argument counts for us. d: the description,

@@ -46,7 +46,7 @@
   (let ((name (cadr form)))
     (if (not (member name '("regexp"))) (syntax-error "there is no such part of the library" form))
     (if (member name library-parts) '()
-        (let ((items (expand-file (string-append library-directory name ".scm") #f)))
+        (let ((items (split-clauses (expand-file (string-append library-directory name ".scm") #f))))
           (set! library-parts (cons name library-parts))
           (set! optional-names (append (map global-of (defined-names items)) optional-names))
           items))))
@@ -163,12 +163,13 @@
 (define (expand-core-library)            ; in the REPL again and again, whatever has been typed
   (define (expand-part name) (expand-file (string-append library-directory name) #t))
   (let ((items (as-library (lambda ()
-                 (append (expand-part "all.scm")
-                         (if steps? (expand-part "explore.scm") '())
-                         (expand-part "eval.scm")
-                         (expand-part "low.scm")
-                         (expand-part "wrappers.scm")
-                         (fixed-wrappers))))))
+                 (split-clauses
+                  (append (expand-part "all.scm")
+                          (if steps? (expand-part "explore.scm") '())
+                          (expand-part "eval.scm")
+                          (expand-part "low.scm")
+                          (expand-part "wrappers.scm")
+                          (fixed-wrappers)))))))
     (set! library-procedures (defined-names items))
     (set! library-values (make-table))   ; for check-uses, below
     (note-values! library-values items)
@@ -193,7 +194,7 @@
   (let ((before note-uses?))
     (set! global-uses '())
     (set! note-uses? #t)
-    (let ((items (expand-file path #f)))
+    (let ((items (split-clauses (expand-file path #f))))
       (set! note-uses? before)
       items)))
 
@@ -207,6 +208,7 @@
 ;; Warn about variables that nobody defines, and calls with a wrong number of arguments,
 ;; in the file just expanded: these are its items, before the names have been resolved.
 ;; Not if the library has not been expanded: the debugger reads the source of a module again.
+(define strict? #f)                      ; --strict: such mistakes are errors
 (define warned '())                      ; full names; one warning for each is enough
 (define (check-uses items)
   (define values (make-table))
@@ -240,6 +242,10 @@
                  (wrong! "set! of " text ", a procedure of the library, which may go on calling its own")))
             ((known? name)
              (match (table-ref values name (table-ref library-values name #f))
+               (('lambda _ _ _ (? case-description body) _)
+                (let ((clauses (vector-ref (case-description body) 1)))
+                  (if (and nargs (not (any (lambda (params) (fits? params (iota nargs))) clauses)))
+                      (wrong! text " has no clause for " (number->string nargs) (if (= nargs 1) " argument" " arguments")))))
                (('lambda _ params rest? . _)
                 (let ((n (- (length params) (if rest? 1 0))))
                   (if (and nargs (or (< nargs n) (and (not rest?) (> nargs n))))
@@ -255,7 +261,8 @@
   (for-each (lambda (u) (note-values! values (unit-items u))) (used-units))
   (for-each (lambda (i) (assignments! (if (eq? (car i) 'define) (caddr i) i)))
             (append items (append-map unit-items (used-units))))
-  (if (> (table-count library-values) 0) (for-each check (reverse global-uses))))
+  (if (> (table-count library-values) 0) (for-each check (reverse global-uses)))
+  (when (and strict? warnings?) (write-string "error: --strict: there are warnings\n" stderr) (exit 65)))
 
 (define (warned? name)                   ; `tower run' may have renamed it: see run.scm
   (or (memq name warned) (memq (%without-prefix name) warned)))
@@ -313,6 +320,7 @@
   (set! found-names (make-table))
   (let* ((items (optimize library program (cons '%trap exported) (optional-in program)))
          (exported (append exported (table-keys found-names)))
+         (_ (set! executable? #t))
          (procs (map improve (lower-program items))))
     (cons 'program
           (cons (if (null? exported)
@@ -327,10 +335,13 @@
 ;; modules, described by the items in `library' too. These procedures can still be
 ;; inlined in ours; after that they are global variables like any other.
 (define (compile-module library program)
-  (lower-module library (optimize-module library program (optional-in program))))
+  (let ((items (optimize-module library program (optional-in program))))
+    (set! executable? for-executable?)   ; the main program of one
+    (lower-module library items)))
 
 (define (optimize-module library program optional)
   (reset-globals! library)
+  (set! executable? #f)
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))
   (cdr (optimize-parts (linkable library) program '() optional)))
@@ -339,8 +350,7 @@
   (match x
     (('call ('global name) . args)
      (when (and (table-ref bound-globals name #f) (global-procedure? (global-info name))))
-     (let ((f (global-value (global-info name))))
-       (if (not (argument-count-ok? args (caddr f) (list-ref f 3))) (warn-arguments name source))))
+     (if (not (takes? (global-value (global-info name)) args)) (warn-arguments name source)))
     (_ #f))
   (let ((source (if (lambda-form? x) (list-ref x 5) source))) (for-each-core (lambda (x) (check-calls x source)) x)))
 

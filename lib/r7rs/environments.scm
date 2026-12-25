@@ -22,7 +22,7 @@
 (define (r7:environment . sets)
   (set! %environments (+ %environments 1))
   (let ((module (new-module (string-append "environment" (number->string %environments) ":"))))
-    (%expanding (lambda () (import! sets module)))
+    (%expanding (lambda () (at-phase 0 (lambda () (import! sets module)))))
     module))
 
 (define %interaction-environment #f)
@@ -38,13 +38,9 @@
 
 ;; Importing a library may have loaded it: run its body first.
 (define (r7:eval x environment)
-  (define (run item)
-    (if (eq? (car item) 'define)
-        (set-symbol-value! (cadr item) (eval-core (caddr item)))
-        (eval-core item)))
   (if (not (module? environment)) (%wrong 'eval "not an environment" environment))
   (let ((items (%expanding (lambda () (expand-with-libraries (list x) environment)))))
-    (fold-left (lambda (result item) (run item)) (void) items)))
+    (fold-left (lambda (result item) (run-item item)) (void) items)))
 
 (define (r7:load path . environment)
   (let ((environment (if (pair? environment) (car environment) (r7:interaction-environment)))

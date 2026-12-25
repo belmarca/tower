@@ -117,10 +117,10 @@
   (cond ((null? l) unit)
         ((null? (cdr l)) (%check-operand (car l) who))
         (else (fold-left f (car l) (cdr l)))))
-(define (exact:+ . l) (%reduce '+ %exact+ l 0))
-(define (exact:* . l) (%reduce '* %exact* l 1))
-(define (exact:- a . l) (if (null? l) (%exact-negate a) (fold-left %exact- a l)))
-(define (exact:/ a . l) (if (null? l) (%exact/ 1 a) (fold-left %exact/ a l)))
+(define exact:+ (case-lambda ((a b) (%exact+ a b)) (l (%reduce '+ %exact+ l 0))))
+(define exact:* (case-lambda ((a b) (%exact* a b)) (l (%reduce '* %exact* l 1))))
+(define exact:- (case-lambda ((a b) (%exact- a b)) ((a) (%exact-negate a)) ((a . l) (fold-left %exact- a l))))
+(define exact:/ (case-lambda ((a b) (%exact/ a b)) ((a) (%exact/ 1 a)) ((a . l) (fold-left %exact/ a l))))
 (define (%exact-negate a) (if (flonum? a) (- a) (%exact- 0 a))) ; (- 0.) is -0.
 
 ;;; ---------------------------------------------------------------- Comparison
@@ -158,11 +158,23 @@
 (define (%chain ok? a l)
   (let loop ((a a) (l l) (result #t))
     (if (null? l) result (loop (car l) (cdr l) (if (ok? a (car l)) result #f)))))
-(define (exact:= a . l) (%chain %exact= (%check-operand a '=) l))
-(define (exact:< a . l) (%chain %exact< (%check-number a '<) l))
-(define (exact:> a . l) (%chain %exact> (%check-number a '>) l))
-(define (exact:<= a . l) (%chain %exact<= (%check-number a '<=) l))
-(define (exact:>= a . l) (%chain %exact>= (%check-number a '>=) l))
+;; Two numbers are compared here if `sort' or the like has got the procedure; otherwise that is done in line. Three are
+;; mostly fixnums, as in (<= 0 i n).
+(define-macro (%define-chains check . names)
+  (cons 'begin
+        (map (lambda (op)
+               (let ((exact (string->symbol (string-append "%exact" (symbol->string op)))))
+                 `(define ,(string->symbol (string-append "exact:" (symbol->string op)))
+                    (case-lambda
+                      ((a b)
+                       (if (if (fixnum? a) (fixnum? b) (and (flonum? a) (flonum? b))) (,op a b) (,exact (,check a ',op) b)))
+                      ((a b c)
+                       (if (and (fixnum? a) (fixnum? b) (fixnum? c)) (if (,op a b) (,op b c) #f)
+                           (%chain ,exact (,check a ',op) (list b c))))
+                      ((a . l) (%chain ,exact (,check a ',op) l))))))
+             names)))
+(%define-chains %check-operand =)
+(%define-chains %check-number < > <= >=)
 
 (define (exact:zero? x) (cond ((fixnum? x) (eq? x 0)) ((flonum? x) (= x 0.)) (else (%exact-zero? x))))
 (define (exact:positive? x) (cond ((fixnum? x) (> x 0)) ((flonum? x) (> x 0.)) (else (%exact-positive? x))))
@@ -178,8 +190,14 @@
         x
         (let* ((y (car l)) (y (if (or (fixnum? y) (flonum? y)) y (%check-number y who))) (best (if (or (better? y x) (nan? y)) y x)))
           (loop (if (or (flonum? x) (flonum? y)) (exact:inexact best) best) (cdr l))))))
-(define (exact:max x . l) (%choose 'max %exact> x l))
-(define (exact:min x . l) (%choose 'min %exact< x l))
+(define exact:max
+  (case-lambda
+    ((a b) (if (and (fixnum? a) (fixnum? b)) (if (> b a) b a) (%choose 'max %exact> a (list b))))
+    ((x . l) (%choose 'max %exact> x l))))
+(define exact:min
+  (case-lambda
+    ((a b) (if (and (fixnum? a) (fixnum? b)) (if (< b a) b a) (%choose 'min %exact< a (list b))))
+    ((x . l) (%choose 'min %exact< x l))))
 (define (exact:abs x)
   (cond ((fixnum? x) (if (< x 0) (%exact- 0 x) x))
         ((flonum? x) (if (%negative-sign? x) (- x) x))
@@ -232,13 +250,13 @@
 (define (exact:modulo a b) (if (and (fixnum? a) (fixnum? b) (> b 0) (>= a 0)) (remainder a b) (%modulo a b)))
 (define (exact:floor-remainder a b) (if (and (fixnum? a) (fixnum? b) (> b 0) (>= a 0)) (remainder a b) (%floor-remainder a b)))
 
-(define (exact:gcd . l) (fold-left (lambda (a b) (%integers 'gcd a b %integer-gcd)) 0 l))
-(define (exact:lcm . l)
-  (fold-left (lambda (a b)
-               (%integers 'lcm a b
-                 (lambda (a b)
-                   (if (or (eq? a 0) (eq? b 0)) 0 (%absolute (%integer* a (%integer-quotient b (%integer-gcd a b))))))))
-             1 l))
+(define (%gcd a b) (%integers 'gcd a b %integer-gcd))
+(define (%lcm a b)
+  (%integers 'lcm a b
+    (lambda (a b)
+      (if (or (eq? a 0) (eq? b 0)) 0 (%absolute (%integer* a (%integer-quotient b (%integer-gcd a b))))))))
+(define exact:gcd (case-lambda ((a b) (%gcd a b)) (l (fold-left %gcd 0 l))))
+(define exact:lcm (case-lambda ((a b) (%lcm a b)) (l (fold-left %lcm 1 l))))
 
 ;; Of an inexact number: that of the ratio it is equal to.
 (define (exact:numerator x)

@@ -104,7 +104,7 @@
 (define (r7:substring t start end)
   (if (and (fixnum? start) (fixnum? end) (<= 0 start end (%chars-length (%chars t 'substring))))
       (%subtext t start end)
-      (%wrong 'substring "start or end out of range" start end)))
+      (%trap 'substring start end)))
 (define (r7:string-copy t . range)
   (%with-range 'string-copy range (%chars-length (%chars t 'string-copy)) (lambda (start end) (%subtext t start end))))
 
@@ -201,16 +201,20 @@
 
 (define (r7:symbol->string s) (utf8->text (if (symbol? s) (symbol-name s) (%wrong 'symbol->string "not a symbol" s))))
 (define (r7:string->symbol t) (string->symbol (%utf8 t 'string->symbol)))
-(define (r7:symbol=? a . l) (%all-same? symbol? 'symbol=? a l))
-(define (r7:boolean=? a . l) (%all-same? boolean? 'boolean=? a l))
-
-(define (%all-same? type? who a l)
-  (define text (if (eq? who 'symbol=?) "not a symbol" "not a boolean"))
-  (for-each (lambda (b) (if (not (type? b)) (%wrong who text b))) (cons a l))
-  (every (lambda (b) (eq? a b)) l))
+(define-macro (%define-equal name type? text)
+  `(define ,(symbol-append "r7:" name)
+     (case-lambda
+       ((a b) (if (,type? a) (if (,type? b) (eq? a b) (%wrong ',name ,text b)) (%wrong ',name ,text a)))
+       ((a . l)
+        (for-each (lambda (b) (if (not (,type? b)) (%wrong ',name ,text b))) (cons a l))
+        (every (lambda (b) (eq? a b)) l)))))
+(%define-equal symbol=? symbol? "not a symbol")
+(%define-equal boolean=? boolean? "not a boolean")
 
 (define (r7:number->string x . radix)
   (let ((radix (if (pair? radix) (car radix) 10)))
     (make-text (if (%complex? x) (%complex-arithmetic 'number->string x radix) (exact:number->string x radix)))))
 (define (r7:string->number t . radix)
-  (%parse-any-number (%utf8 t 'string->number) (%radix radix 'string->number t)))
+  (let ((chars (%chars t 'string->number)) (radix (if (pair? radix) (%radix radix 'string->number t) 10)))
+    (or (and (eq? radix 10) (string? chars) (%parse-short chars 0 (string-length chars)))
+        (%parse-any-number (text->utf8 t) radix))))

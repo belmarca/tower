@@ -501,14 +501,14 @@
                              (lambda (self) (call (list 'known (fn-label f) self) atoms k))))))))))
           ((and g (or (known-global? g) (global-linked? g)))
            (let ((params (caddr (global-value g))) (rest? (list-ref (global-value g) 3)))
-             (if (argument-count-ok? args params rest?)
+             (if (and (takes? (global-value g) args) (not (split? (global-value g))))
                  (lower-atoms args
                    (lambda (atoms)
                      (with-rest-list atoms params rest?
                        ;; %trap does not return: whatever comes next is unreachable.
                        (lambda (atoms) (call (list 'known (global-name g)) atoms (if (eq? (global-name g) '%trap) return-k k))))))
                  (begin                   ; by the procedure's value, which may be in the library
-                   (warn-arguments (global-name g) (fn-source current-fn))
+                   (if (not (takes? (global-value g) args)) (warn-arguments (global-name g) (fn-source current-fn)))
                    (lower-atom op (lambda (fa) (lower-atoms args (lambda (atoms) (call fa atoms k)))))))))
           ((and g (runtime-procedure? (global-name g)) (= (length args) (cadr (assq (global-name g) runtime-procedures))))
            (lower-atoms args (lambda (atoms) (call (list 'known (global-name g)) atoms k))))
@@ -527,7 +527,7 @@
 (define (global-value-op name)
   (let ((g (global-info name)))
     (cond ((or (known-global? g) (runtime-procedure? name)) (list 'proc name))
-          ((table-ref bound-globals name #f) (list '%global name))
+          ((or (table-ref bound-globals name #f) (always-bound? g)) (list '%global name))
           (else (list 'global name)))))
 
 ;; Provided by the runtime, unless the program has its own definition.
@@ -577,7 +577,26 @@
                (set! pending-fns (cdr pending-fns))
                (loop (cons (generate f) procs)))))))))
 
+;; The clauses that the value of a global `case-lambda' goes to: label -> ((required rest? label of the clause) ...), or #f.
+;; See `split-clauses' in expand.scm. The back end makes an entry of them, so that no list is made for a clause without
+;; a rest parameter; what the others get is allocated without a test, so these make one.
+(define clause-entries (make-table))
+(define clauses-with-rest (make-table))
+(define (clauses-of body)
+  (define (required p) (if (pair? p) (+ 1 (required (cdr p))) 0))
+  (define (rest? p) (if (pair? p) (rest? (cdr p)) (not (null? p))))
+  (let ((d (case-description body)))
+    (and d
+         (let loop ((x body) (params (vector-ref d 1)))
+           (match x
+             (('if _ ('call ('global g) . _) otherwise)
+              (let ((l (loop otherwise (cdr params)))) (and l (cons (list (required (car params)) (rest? (car params)) g) l))))
+             (_ (if (null? params) '() #f)))))))
+
 (define (generate f)
+  (let ((clauses (and (fn-rest f) (clauses-of (fn-body f)))))
+    (table-set! clause-entries (fn-label f) clauses)
+    (if clauses (for-each (lambda (c) (if (cadr c) (table-set! clauses-with-rest (caddr c) #t))) clauses)))
   (set! current-fn f)
   (set! origin '()) (set! origins '())
   (set! current-self (new-var 'self))
@@ -602,6 +621,9 @@
         (list 'let (car l) (list 'free i) (loop (cdr l) (+ i 1))))))
 
 (define (source-params f)
+  (define d (case-description (fn-body f)))
+  (if d (vector-ref d 1) (listed-params f)))
+(define (listed-params f)
   (let loop ((l (map name-for-people (fn-params f))))
     (cond ((null? l) '())
           ((and (null? (cdr l)) (fn-rest f)) (car l))
