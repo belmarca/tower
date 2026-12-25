@@ -251,64 +251,99 @@ static inline void copy_words(word *to, const word *from, size_t n)
     for (size_t i = 0; i < n; i += 2) memcpy(to + i, from + i, 2 * sizeof(word));    /* one instruction to load, one to store */
 }
 
+/* gcc finds the following too large to put into `scan`. */
+#define ALWAYS_INLINE  inline __attribute__((always_inline))
+
+/* May this object move? If it is large, it is only marked. */
+static ALWAYS_INLINE int moves(struct worker *w, word *p)
+{
+    size_t b = BLOCK_OF(p);
+    if (b >= HEAP_BLOCKS || fate[b] == STAYS) return 0;     /* static data; or already the new address */
+    if (LIKELY(fate[b] == MOVES)) return 1;
+    if (!__atomic_exchange_n(&block[b].marked, 1, __ATOMIC_RELAXED)) push_large(w, p, (size_t)block[b].end);
+    return 0;
+}
+
 /*
-** The new value of word v. The first word of an object that has moved says
-** where to: for a pair it is MOVED_TO(address); for others, the new value, as a
-** pointer cannot be mistaken for a header.
+** Copying. The first word of an object that has moved says where to: for a pair it is MOVED_TO(address); for
+** others, the new value, as a pointer cannot be mistaken for a header.
 **
 ** Two workers may come to the same object. Both copy it, then try to put the new
 ** address in the old object. The one who is late takes back its copy.
-**
-** The collector spends most of its time here. gcc finds this too large to put it into `scan`, but then
-** copying takes 1.2 to 1.5 times as long.
 */
-static inline __attribute__((always_inline)) word forward(struct worker *w, word v)
+static inline int claim(word *p, word *first, word moved)
 {
-    word tag = TAG_OF(v);
-    if (tag != TAG_PAIR && tag != TAG_OBJECT) return v;
-    word *p = UNTAG_PTR(v, tag);
-    size_t b = BLOCK_OF(p);
-    if (b >= HEAP_BLOCKS || fate[b] == STAYS) return v;     /* static data; already the new address */
-    if (UNLIKELY(fate[b] == MARKS)) {
-        if (!__atomic_exchange_n(&block[b].marked, 1, __ATOMIC_RELAXED)) push_large(w, p, (size_t)block[b].end);
-        return v;
-    }
-    word first = __atomic_load_n(p, __ATOMIC_ACQUIRE), moved, *to;
-    size_t n;
-    if (tag == TAG_PAIR) {
-        if (IS_MOVED(first)) return TAG_PTR(MOVED_ADDRESS(first), TAG_PAIR);
-        to = make_room(w, n = PAIR_WORDS);
-        to[1] = p[1];
-        moved = MOVED_TO(to);
-        v = TAG_PTR(to, TAG_PAIR);
-    } else {
-        if (!IS_HEADER(first)) return first;
-        to = make_room(w, n = OBJECT_WORDS(first));
-        copy_words(to + 1, p + 1, n - 1);
-        moved = v = TAG_PTR(to, TAG_OBJECT);
-    }
+    if (alone) { *p = moved; return 1; }
+    return __atomic_compare_exchange_n(p, first, moved, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
+static ALWAYS_INLINE word copy_object(struct worker *w, word *p)
+{
+    word first = __atomic_load_n(p, __ATOMIC_ACQUIRE);
+    if (!IS_HEADER(first)) return first;
+    size_t n = OBJECT_WORDS(first);
+    word *to = make_room(w, n), v = TAG_PTR(to, TAG_OBJECT);
     to[0] = first;
-    if (alone) *p = moved;
-    else if (!__atomic_compare_exchange_n(p, &first, moved, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
-        return tag == TAG_PAIR ? TAG_PTR(MOVED_ADDRESS(first), TAG_PAIR) : first;
+    copy_words(to + 1, p + 1, n - 1);
+    if (!claim(p, &first, v)) return first;
     w->next += n;
 #ifdef REPLAY
-    if (UNLIKELY(replay_header) && (first == replay_header || tag == TAG_PAIR)) replay_copied(to, p);
+    if (UNLIKELY(replay_header) && first == replay_header) replay_copied(to, p);
 #endif
     return v;
 }
 
 /*
-** Forward all words from p to end: whole objects, or fields of one. Prefetching what the words further on
-** point to was tried: 16 or 32 ahead, the compiler gains 10%, binary-trees nothing, a deep recursion loses 8%.
+** After a pair comes what is in its cdr, if that is a pair: so lists lie in order, and next to each other are
+** pairs that programs read one after the other. We stop at the end of a block, as others may already
+** be scanning the pairs in there.
+*/
+static ALWAYS_INLINE word copy_list(struct worker *w, word *p)
+{
+    word first = __atomic_load_n(p, __ATOMIC_ACQUIRE);
+    word *start = make_room(w, PAIR_WORDS), *to = start, *last = w->end - PAIR_WORDS;
+    while (!IS_MOVED(first)) {
+        word rest = p[1];
+        to[0] = first, to[1] = rest;
+        if (!claim(p, &first, MOVED_TO(to))) break;
+#ifdef REPLAY
+        if (UNLIKELY(replay_header)) replay_copied(to, p);
+#endif
+        if (to != start) to[-1] = TAG_PTR(to, TAG_PAIR);    /* the cdr before */
+        to += PAIR_WORDS;
+        p = UNTAG_PTR(rest, TAG_PAIR);
+        if (!IS_PAIR(rest) || to > last || !moves(w, p)) { w->next = to; return TAG_PTR(start, TAG_PAIR); }
+        first = __atomic_load_n(p, __ATOMIC_ACQUIRE);
+    }
+    word moved = TAG_PTR(MOVED_ADDRESS(first), TAG_PAIR);
+    if (to == start) return moved;
+    to[-1] = moved;
+    w->next = to;
+    return TAG_PTR(start, TAG_PAIR);
+}
+
+static ALWAYS_INLINE word copy(struct worker *w, word v)
+{
+    return IS_PAIR(v) ? copy_list(w, UNTAG_PTR(v, TAG_PAIR)) : copy_object(w, UNTAG_PTR(v, TAG_OBJECT));
+}
+
+/* The new value of word v. */
+static word forward(struct worker *w, word v)
+{
+    word tag = TAG_OF(v);
+    return (tag == TAG_PAIR || tag == TAG_OBJECT) && moves(w, UNTAG_PTR(v, tag)) ? copy(w, v) : v;
+}
+
+/*
+** Forward all words from p to end: whole objects, or fields of one. The collector spends most of its time
+** here. If gcc does not put `copy` into it, it takes 1.2 to 1.5 times as long.
 */
 static void scan(struct worker *w, word *p, word *end)
 {
     while (p < end) {
         word v = *p, tag = TAG_OF(v);
         if (tag == TAG_PAIR || tag == TAG_OBJECT) {
-            word new = forward(w, v);
-            if (new != v) *p = new;
+            if (moves(w, UNTAG_PTR(v, tag))) *p = copy(w, v);
         } else if (UNLIKELY(IS_HEADER(v) && HEADER_KIND(v) >= KIND_RAW)) {
             p += OBJECT_WORDS(v);
             continue;
