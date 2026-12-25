@@ -220,7 +220,7 @@
   (define (leave!) (set! note-step outside))
   (set! note-step
     (lambda (x set new)
-      (let* ((name (if (pair? x) (car x) x)) (b (binding-of name set)))
+      (let* ((name (if (pair? x) (car x) x)) (b (binding-of (bare name) (scopes-of name set))))
         (set! step (+ step 1))
         (show (bare name) (if b (position-of-forms (binding-where b)) #f) (shown x set) (shown new '())))))
   (let ((result (try thunk (lambda (c) (leave!) (r7:raise c)))))

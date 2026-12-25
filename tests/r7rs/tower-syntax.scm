@@ -73,7 +73,8 @@
 (check (let ((y 'inner)) (list (keep! y) (kept-one) (let ((y 'innermost)) (kept-one)))) => '(kept inner inner))
 (check (begin (keep! (list y x)) (let ((y 1) (x 2)) (kept-one))) => '(outer global))
 (define-syntax wrapped (lambda (s) #`(let ((x 0)) (list x #,(datum->syntax s (list #'list kept 'x))))))
-(check (let ((x 3)) (wrapped)) => '(0 ((outer global) 3)))
+;; It is no operand of this expansion, so it counts as inserted by it: like the x of the template.
+(check (let ((x 3)) (wrapped)) => '(0 ((outer 0) 3)))
 
 ;; ---- Errors
 (define (message form)

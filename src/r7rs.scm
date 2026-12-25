@@ -38,16 +38,16 @@
 (define current-phase 0)
 
 (define (lookup id set)
-  (let ((b (binding-of id set)))
+  (let* ((symbol (bare id)) (set (scopes-of id set)) (b (binding-of symbol set)))
     (cond (b (binding-meaning b))
-          ((in-set? base-scope (scopes-of id set)) (base-meaning (bare id)))
+          ((in-set? base-scope set) (base-meaning symbol))
           (else #f))))
-(define (binding-of id set)
-  (let ((symbol (bare id)) (set (scopes-of id set)))
-    (let look ((phase (min current-phase highest-phase)))
-      (cond ((find-binding symbol set phase))
-            ((> phase 0) (look (- phase 1)))      ; without this line, everything has to be imported for each phase
-            (else #f)))))
+(define (binding-of symbol set)
+  (if (= highest-phase 0) (find-binding symbol set 0)       ; only syntax-rules
+      (let look ((phase current-phase))
+        (cond ((find-binding symbol set phase))
+              ((> phase 0) (look (- phase 1)))    ; without this line, everything has to be imported for each phase
+              (else #f)))))
 
 (define (bind-identifier! id set meaning)
   (bind! (bare id) (scopes-of id set) current-phase meaning enclosing-forms))

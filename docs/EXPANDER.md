@@ -128,10 +128,10 @@ module's forms are expanded by one procedure. Nothing in this design is in the w
 
 ## Files, tests, costs
 
-    src/scopes.scm      scopes, sets, syntax objects, bindings, lookup            155 lines
+    src/scopes.scm      scopes, sets, syntax objects, bindings, lookup            165 lines
     src/patterns.scm    matcher and templates, for all kinds of macros            173
-    src/r7rs.scm        libraries, contexts, forms, lookup at phases              @R7   (944 with renaming and syntax-rules)
-    src/phases.scm      (tower syntax), phases, the steps for ,expand              @PH
+    src/r7rs.scm        libraries, contexts, forms, lookup at phases              998   (944 with renaming and syntax-rules)
+    src/phases.scm      (tower syntax), phases, the steps for ,expand              240
 
 `tests/compiler/scopes.scm` tests the first two alone, in the seed too: lookups on random sets of bindings are compared with the definition. `tests/r7rs/tower-syntax-case.scm` has what
 Guile has too, and it gives the same answers; `tower-syntax.scm` has phases 0 to 3, a library at three phases, state, `local-expand`, syntax objects that are kept for a later expansion, and the errors,
