@@ -121,7 +121,7 @@ refused 'define-primitive' <<'X'
 (define-primitive (f (x value)) value (lambda () x))
 X
 refused 'define-primitive' <<'X'
-(define-primitive (f (x value)) value (define (g y) (+ y 1)) (word->fixnum (* 2 (g (g 1)))))
+(define-primitive (f (x value)) value (define (g y) (if (< y 1) 0 (+ 1 (g (- y 1))))) (word->fixnum (* 2 (g (g 1)))))
 X
 refused 'low-level procedures can only call operations on words and each other: (twice x)' <<X
 (use "$here/modules/bits.scm")
