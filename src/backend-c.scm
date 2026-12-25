@@ -645,7 +645,8 @@
 ;; There must be a test in every cycle of calls, or other threads could wait
 ;; forever. A cycle has a call that pushes a frame, which costs (or is one of slow arithmetic), or else consists
 ;; of tail calls: so procedures that make some always test. Those of the runtime
-;; just return, except for apply. The other case is a rest parameter: its list
+;; just return, except for apply; and %trap, which is called as if a primitive had failed (`emit-call'), tests
+;; itself. The other case is a rest parameter: its list
 ;; was allocated without a test, relying on this one.
 (define (always-tests? label rest? body)
   (or rest? (table-has? clauses-with-rest label) (rarely-called? (list 'known label))
@@ -653,7 +654,7 @@
         (case (car t)
           ((tail) (let ((f (cadr t)))
                     (not (and (pair? f) (eq? (car f) 'known) (not (eq? (cadr f) 'apply))
-                              (runtime-procedure? (cadr f))))))
+                              (or (eq? (cadr f) '%trap) (runtime-procedure? (cadr f)))))))
           ((tail-apply) #t)
           ((let) (tail-calls? (cadddr t)))
           ((do) (tail-calls? (caddr t)))

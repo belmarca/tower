@@ -192,12 +192,16 @@
           (loop (if (or (flonum? x) (flonum? y)) (exact:inexact best) best) (cdr l))))))
 (define exact:max
   (case-lambda
-    ((a b) (if (and (fixnum? a) (fixnum? b)) (if (> b a) b a) (%choose 'max %exact> a (list b))))
-    ((x . l) (%choose 'max %exact> x l))))
+    ((a b) (if (and (fixnum? a) (fixnum? b)) (if (> b a) b a) (%max-of-two a b)))
+    ((x . l) (%max x l))))
+(define (%max x l) (%choose 'max %exact> x l))
+(define (%max-of-two a b) (if (and (flonum? a) (flonum? b)) (if (or (> b a) (nan? b)) b a) (%max a (list b))))
 (define exact:min
   (case-lambda
-    ((a b) (if (and (fixnum? a) (fixnum? b)) (if (< b a) b a) (%choose 'min %exact< a (list b))))
-    ((x . l) (%choose 'min %exact< x l))))
+    ((a b) (if (and (fixnum? a) (fixnum? b)) (if (< b a) b a) (%min-of-two a b)))
+    ((x . l) (%min x l))))
+(define (%min x l) (%choose 'min %exact< x l))
+(define (%min-of-two a b) (if (and (flonum? a) (flonum? b)) (if (or (< b a) (nan? b)) b a) (%min a (list b))))
 (define (exact:abs x)
   (cond ((fixnum? x) (if (< x 0) (%exact- 0 x) x))
         ((flonum? x) (if (%negative-sign? x) (- x) x))
