@@ -148,6 +148,9 @@ Fast builds still count, as far as the development loop needs them. The expander
       this is real or an effect of the method is being looked at. Time gains less (static BBV: about 10% in its paper, with 2 versions as with 20). It
       recommends ahead of time, in steps: facts inside a procedure; two versions of a join or loop for all types, some 100 lines; types of parameters and results
       inside a module; stop when a step gives less than 3%. No JIT and no profiles, unless more than 20% of the tests of ecraven's programs depend on input only
+      **Waits for the owner's decision:** a second body `usual` of a procedure in the IR, which holds until a rare call (big integers and the like) has returned, and a way back
+      into the loop after it. That is versioning with a limit of two, so it is designed (docs/CHECKS.md on branch `facts`) and measured by hand, but not built.
+      Facts inside a procedure (step 1) are being built, as every choice needs them
 - [ ] **What is next to the compiler but decides speed too** (asked for by the owner, 24 December, 23:58). To measure first, on ecraven's programs and
       bench/: the collector (branch `generations`: decide again with programs that allocate much; size of the young part against the caches; huge pages);
       layout of objects and frames; the R7RS library (strings, output, `equal?`, `assoc`, hash tables, bignums); placement and alignment of code (moves small programs by up to
