@@ -20,7 +20,7 @@
 ;; The next datum, or eof.
 (define (%read-next r)
   (set-reader-labels! r '())
-  (if (< (%r7-skip-blanks r) 0) (eof-object) (%r7-read-datum r)))
+  (let ((b (%r7-skip-blanks r))) (if (< b 0) (eof-object) (%r7-read-datum r b))))
 
 ;; A constant of the program that cannot be static data (src/r7rs-compile.scm).
 (define (%read-literal s) (%read-next (make-reader (open-input-string s) #f #f '())))
@@ -29,16 +29,17 @@
 
 ;; Skip whitespace and comments. Return the byte that comes next, or -1.
 (define (%r7-skip-blanks r)
-  (let* ((port (reader-port r)) (b (%peek port 0)) (next (if (eq? b 35) (%peek port 1) 0)))
+  (let* ((port (reader-port r)) (b (or (%skip-spaces! port) (%peek port 0))) (next (if (eq? b 35) (%peek port 1) 0)))
     (define (again) (%r7-skip-blanks r))
-    (cond ((%blank? b) (%skip! port) (again))
-          ((eq? b 59) (%skip-line port) (again))
+    (cond ((eq? b 59) (%skip-line port) (again))
+          ((%blank? b) (again))         ; after a refill
           ((eq? next 124) (%skip-block port) (again))
           ((eq? next 59)
            (let ((start (%position port)))
-             (%take port 2)
-             (if (< (%r7-skip-blanks r) 0) (%syntax-error port start "nothing after #;"))
-             (%r7-read-datum r)
+             (%advance! port 2)
+             (let ((b (%r7-skip-blanks r)))
+               (if (< b 0) (%syntax-error port start "nothing after #;"))
+               (%r7-read-datum r b))
              (again)))
           ((eq? next 33) (%read-directive r) (again))
           (else b))))
@@ -54,9 +55,9 @@
 
 ;;; ---------------------------------------------------------------- Data
 
-;; There are no blanks before the datum.
-(define (%r7-read-datum r)
-  (let* ((port (reader-port r)) (b (%peek port 0)))
+;; There are no blanks before the datum, and b is its first byte.
+(define (%r7-read-datum r b)
+  (let ((port (reader-port r)))
     (case b
       ((40) (%r7-read-list r 41))
       ((91) (%r7-read-list r 93))
@@ -66,28 +67,45 @@
        (if (eq? (%peek port 1) 64)
            (%r7-read-prefixed r 2 'unquote-splicing)
            (%r7-read-prefixed r 1 'unquote)))
-      ((34) (utf8->text (%read-quoted port)))
-      ((124) (%make-symbol r (%read-quoted port)))
+      ((34) (%bytes->text (%read-quoted port 34 %in-string)))
+      ((124) (%make-symbol r (%read-quoted port 124 %in-symbol)))
       ((35) (%r7-read-hash r))
       ((41) (%syntax-error port (%position port) "unexpected )"))
       ((93) (%syntax-error port (%position port) "unexpected ]"))
-      (else
-       (let ((start (%position port)) (token (%read-token port 1)))
-         (cond ((string=? token ".") (%syntax-error port start "unexpected ."))
-               ((and (or (<= 48 b 57) (memv b '(43 45 46))) (%parse-any-number token 10)))
-               (else (%make-symbol r token))))))))
+      ((43 45 46 48 49 50 51 52 53 54 55 56 57) (%read-number-or-symbol r b)) ; + - . and digits
+      (else (%read-symbol r (%token-size port))))))
 
+;; In bytes. The first one belongs to it, whatever it is.
+(define (%token-size port) (or (%before port 1 %delimiter %byte-classes) (%span port 1 %delimiter)))
+
+;; A short number is read where it stands, in the buffer.
+(define (%read-number-or-symbol r b)
+  (let* ((port (reader-port r)) (size (%token-size port)) (pos (input-port-pos port)) ; %token-size can move the buffer
+         (short (%parse-short (input-port-buffer port) pos (+ pos size))))
+    (cond (short (%advance! port size) short)
+          ((not (eq? size 1)) (let ((token (%take port size))) (or (%parse-any-number token 10) (%make-symbol r token))))
+          ((eq? b 46) (%syntax-error port (%position port) "unexpected ."))
+          (else (%read-symbol r 1)))))
+
+;; The next token, of this size. Nearly always there is such a symbol already, and it needs no new string.
+(define (%read-symbol r size)
+  (let* ((port (reader-port r)) (pos (input-port-pos port)))
+    (if (reader-fold? r) (%make-symbol r (%take port size))
+        (let ((symbol (%substring->symbol (input-port-buffer port) pos (+ pos size))))
+          (%advance! port size)
+          symbol))))
 (define (%make-symbol r name)
   (string->symbol (if (reader-fold? r) (text->utf8 (r7:string-foldcase (utf8->text name))) name)))
 
 ;; 'x and the like: k is the length of the prefix.
 (define (%r7-read-prefixed r k name)
   (let* ((port (reader-port r)) (note (reader-note r)) (start (%position port)))
-    (%take port k)
-    (if (< (%r7-skip-blanks r) 0) (%syntax-error port start "nothing after this prefix"))
-    (let* ((line (input-port-line port)) (last (cons (%r7-read-datum r) '())) (form (cons name last)))
-      (when note (note last line) (note form (car start)))
-      form)))
+    (%advance! port k)
+    (let ((b (%r7-skip-blanks r)))
+      (if (< b 0) (%syntax-error port start "nothing after this prefix"))
+      (let* ((line (input-port-line port)) (last (cons (%r7-read-datum r b) '())) (form (cons name last)))
+        (when note (note last line) (note form (car start)))
+        form))))
 
 (define (%r7-read-list r close)
   (define port (reader-port r))
@@ -103,13 +121,12 @@
       (cond ((eq? b close))
             ((and (eq? b 46) (%at-delimiter? port 1) (not (eq? last head)))
              (%skip! port)
-             (next)
-             (set-cdr! last (%r7-read-datum r))
+             (set-cdr! last (%r7-read-datum r (next)))
              (if (not (eq? (next) close))
                  (%syntax-error port (%position port) "expected the end of the list")))
             (else
              (let* ((line (if (eq? last head) (car start) (input-port-line port)))
-                    (pair (cons (%r7-read-datum r) '())))
+                    (pair (cons (%r7-read-datum r b) '())))
                (when note (note pair line))
                (set-cdr! last pair)
                (loop pair))))))
@@ -128,9 +145,10 @@
     (cond ((eq? b 40) (%skip! port) (list->vector (elements)))
           ((eq? b 92) (%r7-read-character r bad))
           ((<= 48 b 57) (%read-label r bad))
+          ((and (or (eq? b 116) (eq? b 102)) (%at-delimiter? port 2)) (%advance! port 2) (eq? b 116)) ; #t #f
           (else
            (let* ((token (%read-token port 1)) (name (%ascii-downcase token)))
-             (cond ((or (string=? name "#t") (string=? name "#true")) #t)
+             (cond ((or (string=? name "#t") (string=? name "#true")) #t) ; #T, too
                    ((or (string=? name "#f") (string=? name "#false")) #f)
                    ((and (string=? name "#u8") (eq? (%peek port 0) 40))
                     (let ((l (elements)))
@@ -143,9 +161,9 @@
 ;; #\ then any character, or a name, or x and a number.
 (define (%r7-read-character r bad)
   (define port (reader-port r))
-  (%take port 2)
+  (%advance! port 2)
   (if (< (%peek port 0) 0) (bad "#\\"))
-  (let ((c (read-char port)))
+  (let ((c (or (%take-char! port) (read-char port))))
     (if (%at-delimiter? port 0)
         c
         (let* ((rest (%read-token port 0))
@@ -157,16 +175,28 @@
                 ((and (memv c '(#\x #\X)) (%hex->char rest)))
                 (else (bad (string-append "#\\" token))))))))
 
-;; A string or |symbol|, from its opening quote to its closing one: the bytes.
-(define (%read-quoted port)
-  (let ((start (%position port)) (mark (%peek port 0)) (out (open-output-string)))
-    (%skip! port)
-    (let loop ()
-      (let ((b (%peek port 0)))
-        (cond ((eq? b mark) (%skip! port) (get-output-string out))
-              ((eq? b -1) (%syntax-error port start "end of file in the string or symbol that starts here"))
-              ((eq? b 92) (%r7-read-escape port out) (loop))
-              (else (%skip! port) (%put-byte b out) (loop)))))))
+;; A string or |symbol|, from its opening mark to the same at its end: the bytes, which nobody else has.
+;; class: the bytes that are not just copied.
+(define (%read-quoted port mark class)
+  (define start (%position port))
+  (define (size) (or (%before port 0 class %byte-classes) (%span port 0 class))) ; of what is copied
+  (define (finish s) (%skip! port) s)
+  (%skip! port)
+  (let ((n (size)))
+    (if (eq? (%peek port n) mark)
+        (finish (%take port n))         ; so are most
+        (let ((out (open-output-string)))
+          (let loop ((n n))
+            (let* ((b (%peek port n)) (pos (input-port-pos port))) ; in this order: %peek can move the buffer
+              (%put-substring (input-port-buffer port) pos (+ pos n) out)
+              (%advance! port n)
+              (cond ((eq? b mark) (finish (get-output-string out)))
+                    ((eq? b -1) (%syntax-error port start "end of file in the string or symbol that starts here"))
+                    ((eq? b 92) (%r7-read-escape port out) (loop (size)))
+                    (else (%skip-line-end port) (%put-byte 10 out) (loop (size)))))))))) ; a newline, whatever it is here
+(define (%skip-line-end port)           ; LF, CR or both
+  (if (and (eq? (%peek port 0) 13) (eq? (%peek port 1) 10)) (%skip! port))
+  (%skip! port))
 
 (define (%r7-read-escape port out)
   (define start (%position port))
@@ -184,9 +214,8 @@
              (%put-char c out)))
           (else                         ; a line continues on the next one
            (skip-spaces)
-           (if (eq? (%peek port 0) 13) (%skip! port))
-           (if (not (eq? (%peek port 0) 10)) (bad))
-           (%skip! port)
+           (if (not (memv (%peek port 0) '(10 13))) (bad))
+           (%skip-line-end port)
            (skip-spaces)))))
 
 (define (%hex-length port)              ; number of hexadecimal digits that come next
@@ -206,7 +235,7 @@
           ((and (eq? b 61) (not known) (>= (%r7-skip-blanks r) 0))
            (let* ((hole (make-placeholder #f)) (entry (cons n hole)))
              (set-reader-labels! r (cons entry (reader-labels r)))
-             (let ((x (%r7-read-datum r)))
+             (let ((x (%r7-read-datum r (%peek port 0))))
                (set-cdr! entry x)
                (%fill-holes! x hole x)
                x)))

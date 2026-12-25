@@ -1,4 +1,4 @@
-;;; buffers.scm -- the next character or byte, if the buffer of a port has it, or has room for it.
+;;; buffers.scm -- the next character, byte or token, if the buffer of a port has it, or has room for it.
 ;;;
 ;;; Most of what programs read and write one by one does: these low-level procedures (docs/LOWLEVEL.md) take or put
 ;;; it in one step. If there is more to do they return #f, and have changed nothing: then ports.scm goes on with the
@@ -82,6 +82,79 @@
       (if (and (> k 0) (< p end) (or (< (load-byte p) #x80) (<= (+ p 4) end)))
           (loop (if (< (load-byte p) #x80) (+ p 1) (+ p (bitwise-and (%utf8-at p end) 7))) (- k 1))
           (word->fixnum (- p start))))))
+
+;; For `read'. Skip blanks, and return the byte that comes next; or #f if the buffer ends before.
+(define-primitive (%skip-spaces! (in value)) value
+  (let* ((bytes (input-buffer-bytes in)) (end (%unread-end in bytes)))
+    (let loop ((p (%unread-start in bytes)))
+      (if (< p end)
+          (let ((b (load-byte p)))
+            (if (or (= b 32) (unsigned< (- b 9) 5))
+                (begin (%pass! in 1 b) (loop (+ p 1)))
+                (word->fixnum b)))
+          #f))))
+
+;; How many bytes come before the first of this class (lib/input.scm), which is not one of the next k? #f if the
+;; buffer ends before.
+(define-primitive (%before (in value) (k value) (class value) (classes value)) value
+  (let* ((bytes (input-buffer-bytes in)) (start (%unread-start in bytes)) (end (%unread-end in bytes))
+         (class (fixnum->word class)))
+    (let loop ((p (+ start (fixnum->word k))))
+      (cond ((>= p end) #f)
+            ((= (bitwise-and (load-byte (+ (string-object-bytes classes) (load-byte p))) class) 0) (loop (+ p 1)))
+            (else (word->fixnum (- p start)))))))
+
+;;; ---------------------------------------------------------------- Short numbers
+
+;; Digits only, at most 18, from start to end in s: the integer, else #f. This is about bytes that ordinary code has
+;; found: start and end are in s.
+(define-primitive (%short-integer (s value) (start value) (end value)) value
+  (let* ((bytes (string-object-bytes s)) (first (+ bytes (fixnum->word start))) (end (+ bytes (fixnum->word end))))
+    (if (and (< first end) (<= (- end first) 18))
+        (let loop ((p first) (n 0))
+          (if (< p end)
+              (let ((d (- (load-byte p) 48))) (if (unsigned< d 10) (loop (+ p 1) (+ (* n 10) d)) #f))
+              (word->fixnum n)))
+        #f)))
+
+;; At most 15 digits, perhaps with a point among them and an exponent behind them: n * 10^e as 64 n + e + 22, or #f, also
+;; if e is not in -22..22.
+(define-primitive (%scaled (n word) (e word)) value
+  (if (unsigned< (+ e 22) 45) (word->fixnum (+ (* n 64) (+ e 22))) #f))
+(define-primitive (%short-decimal (s value) (start value) (end value)) value
+  (let* ((bytes (string-object-bytes s)) (first (+ bytes (fixnum->word start))) (end (+ bytes (fixnum->word end))))
+    (let digits ((p first) (n 0) (point 0)) ; the address behind the point, or 0
+      (let* ((b (if (< p end) (load-byte p) 0)) (d (- b 48)))
+        (cond ((unsigned< d 10) (digits (+ p 1) (+ (* n 10) d) point)) ; too large with too many digits: see below
+              ((and (= b 46) (= point 0)) (digits (+ p 1) n (+ p 1)))
+              (else
+               (let ((count (- (- p first) (if (= point 0) 0 1))) (places (if (= point 0) 0 (- p point))))
+                 (cond ((or (= count 0) (> count 15)) #f)
+                       ((= p end) (%scaled n (- 0 places)))
+                       ((= (bitwise-or b 32) 101) ; e or E
+                        (let* ((sign (if (< (+ p 1) end) (load-byte (+ p 1)) 0))
+                               (first (if (or (= sign 43) (= sign 45)) (+ p 2) (+ p 1))))
+                          (if (or (= first end) (> (- end first) 3)) #f
+                              (let exponent ((p first) (e 0))
+                                (if (< p end)
+                                    (let ((d (- (load-byte p) 48)))
+                                      (if (unsigned< d 10) (exponent (+ p 1) (+ (* e 10) d)) #f))
+                                    (%scaled n (- (if (= sign 45) (- 0 e) e) places)))))))
+                       (else #f)))))))))
+
+;; What the bytes of s from start to end are in radix 10, if it is a number as most are; else #f: it may be another one.
+(define (%parse-short s start end)
+  (if (and (< start end) (<= end (string-length s)))
+      (let* ((sign (byte-ref s start)) (first (if (or (eq? sign 43) (eq? sign 45)) (+ start 1) start)))
+        (define (signed x) (if (eq? sign 45) (- x) x))
+        (cond ((%short-integer s first end) => signed)
+              ((%short-decimal s first end)
+               => (lambda (x)
+                    ;; Both are exact as flonums, so there is one rounding, to the nearest one.
+                    (let ((n (fixnum->flonum (shift-right x 6))) (e (- (bitwise-and x 63) 22)))
+                      (signed (if (< e 0) (/ n (vector-ref %powers-of-10 (- e))) (* n (vector-ref %powers-of-10 e)))))))
+              (else #f)))
+      #f))
 
 ;;; ---------------------------------------------------------------- Output
 

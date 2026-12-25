@@ -204,6 +204,14 @@ SEGMENT(rt_string_gtsymbol)
     RETURN(intern((char *)STRING_BYTES(a1), STRING_LENGTH(a1), &vm));
 }
 
+/* (%substring->symbol s start end): for the reader. */
+SEGMENT(rt_substring_gtsymbol)
+{
+    if (!IS_STRING(a1) || !BOTH_FIXNUMS(a2, a3) || UNFIX(a2) < 0 || UNFIX(a2) > UNFIX(a3) || UNFIX(a3) > (sword)STRING_LENGTH(a1))
+        FAIL("%substring->symbol", a1, a2);
+    RETURN(intern((char *)STRING_BYTES(a1) + UNFIX(a2), UNFIX(a3) - UNFIX(a2), &vm));
+}
+
 /* (make-symbol s): a new symbol, not in the table. */
 SEGMENT(rt_make_symbol)
 {
@@ -379,6 +387,7 @@ CHECKED(rt_make_record, 2)
 CHECKED(rt_make_digits, 1)
 CHECKED(rt_finish_digitsX, 3)
 CHECKED(rt_string_gtsymbol, 1)
+CHECKED(rt_substring_gtsymbol, 3)
 CHECKED(rt_make_symbol, 1)
 CHECKED(rt_read, 4)
 CHECKED(rt_write, 4)

@@ -210,7 +210,7 @@ file with `tower debug`, and more can be imported at any time.
 ## Tests
 
 `tests/r7rs/` has a program for each section of the report, with the examples of the
-report and more. `endings.sh` tests exit statuses and messages about mistakes. Known
+report and more. `endings.sh` tests exit statuses and messages about mistakes. `reading/` reads random texts whose data Python knows. Known
 deviations are marked in the programs, and counted; `-v` shows them.
 
 They run with `tower run`, where the library is compiled already, as a part of
