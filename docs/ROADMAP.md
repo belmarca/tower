@@ -184,7 +184,8 @@ Fast builds still count, as far as the development loop needs them. The expander
       pushed (`lazy-tests`); `call/cc` and `guard` that only escape compiled to jumps, and returning to a captured frame without a copy (`escapes`)
 - [ ] **Doors: one body, two entries** (being counted, not built; question 19). Tests that a procedure surely makes on its parameters move to its start, and a caller that has proved them enters behind them. Chosen
       when compiling, so nothing is chosen at run time, and the code grows by tests, not by bodies. In diff, markdown and pratt 10, 17 and 11% of the executed tests ask what the other side of a call knew
-- [ ] **C and low-level code in infix, without strings** (`infix`; after Bélanger and Feeley's syntax for JavaScript and Python in Gambit): design first
+- [~] **C and low-level code in infix, without strings** (`infix`; after Bélanger and Feeley's syntax for JavaScript and Python in Gambit). Designed (docs/INFIX.md there), being built: `\c:double{ sqrt(`x:double) }` for C,
+      which we do not parse, only find its end; `\(h ^ x) * 5` for our own low-level language. First of all R7RS programs must be able to use host code at all: `(tower host)`
 - [~] **What a call costs** (counted in the 12 real programs, branch `inlining`): calls and returns take **24 to 51% of all instructions** (pratt 51, query 49, infer 48, minilang 45). A known call with its
       return is 24 instructions, an unknown one 32, each saved value 4 more. Next: these 24 one by one, beside what Chez executes (`cheap-calls`). Everything that Chez puts in line and we do not
       is at most 5% on average, 9% in the best program: `map` with a lambda makes a closure and an unknown call for each element (733 instructions for 10, a loop by hand 342);
