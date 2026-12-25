@@ -298,4 +298,8 @@
                  (loop (cdr e) '() mine inner)
                  (loop (cdr e) '() '() (append inner mine)))))
           (else (loop (cdr e) (cons (car e) values) mine inner)))))
-(define (%parameter-names p) (cond ((pair? p) (cons (car p) (%parameter-names (cdr p)))) ((null? p) '()) (else (list p))))
+(define (%parameter-names p)
+  (cond ((null? p) '())
+        ((not (pair? p)) (list p))
+        ((or (pair? (car p)) (null? (car p))) '(arguments)) ; a `case-lambda', before it has chosen a clause
+        (else (cons (car p) (%parameter-names (cdr p))))))
