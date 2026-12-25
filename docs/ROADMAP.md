@@ -89,7 +89,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
       procedure, names instead of offsets for constants, only the declarations that a part uses
 - [x] **Separate compilation is the default**, `--whole` for one small executable. `fib` from nothing: 0.58 s of CPU instead of 10.8 (`gsc -exe`: 1.39)
 - [~] Smaller executables without `--whole` (1.4 MB; whole 0.44): the linker takes only the procedures of the library that are needed (branch
-      `small`, first a prototype)
+      `small`; the prototype makes fib as small as `--whole`, 446 KB, for 0.025 s more in the linker)
 - [ ] `,trace` in the REPL does not see calls from modules to the library: objects of their own for it, about 15 lines, but a second compilation
 - [ ] A changed procedure in a module of 300 lines costs 5.5 s of CPU, a new one as well: compile only that part (branch `parts`)
 - [x] A file saved while `tower -s` compiles it is no longer taken for up to date.
