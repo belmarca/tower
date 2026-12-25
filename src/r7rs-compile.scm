@@ -26,7 +26,7 @@
         ((not (eq? x (strip x))) ''#f)   ; syntax: only used while we expand
         (else
          (let ((port (open-output-string)))
-           (%print-datum x port #t (%find-labels x #t))
+           (%print-datum x port #t (%find-labels x #t -1))
            (list 'call '(global %read-literal) (list 'quote (get-output-string port)))))))
 
 (set! installed-libraries (lambda () library-directory))

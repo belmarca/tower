@@ -169,3 +169,26 @@
           (set-output-buffer-fill! out (word->fixnum (+ fill 1)))
           #t)
         #f)))
+
+;; Put the bytes of s from start to end, which are there, behind what is in the buffer; #f if there is no room.
+(define-primitive (%add-bytes! (out value) (s value) (start value) (end value)) value
+  (let* ((bytes (output-buffer-bytes out)) (fill (fixnum->word (output-buffer-fill out)))
+         (start (fixnum->word start)) (n (- (fixnum->word end) start)))
+    (if (<= (+ fill n) (string-object-length bytes))
+        (begin
+          (copy-bytes! (+ (string-object-bytes bytes) fill) (+ (string-object-bytes s) start) n)
+          (set-output-buffer-fill! out (word->fixnum (+ fill n)))
+          #t)
+        #f)))
+
+(define-primitive (%room? (out value) (n value)) value ; for n more bytes
+  (<= (+ (fixnum->word (output-buffer-fill out)) (fixnum->word n)) (string-object-length (output-buffer-bytes out))))
+
+;; The first index from start to end where the byte of s belongs to this class, or end. classes: a string of 256 bytes,
+;; for each byte the bits of its classes.
+(define-primitive (%find-class (s value) (start value) (end value) (class value) (classes value)) value
+  (let ((bytes (string-object-bytes s)) (classes (string-object-bytes classes)) (class (fixnum->word class)) (end (fixnum->word end)))
+    (let loop ((i (fixnum->word start)))
+      (if (and (< i end) (= (bitwise-and (load-byte (+ classes (load-byte (+ bytes i)))) class) 0))
+          (loop (+ i 1))
+          (word->fixnum i)))))

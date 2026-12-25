@@ -211,9 +211,10 @@
 (%define-equal symbol=? symbol? "not a symbol")
 (%define-equal boolean=? boolean? "not a boolean")
 
-(define (r7:number->string x . radix)
-  (let ((radix (if (pair? radix) (car radix) 10)))
-    (make-text (if (%complex? x) (%complex-arithmetic 'number->string x radix) (exact:number->string x radix)))))
+(define r7:number->string
+  (case-lambda
+    ((x) (if (%quick-number? x) (make-text (%number->bytes x)) (r7:number->string x 10)))
+    ((x radix) (make-text (if (%complex? x) (%complex-arithmetic 'number->string x radix) (exact:number->string x radix))))))
 (define (r7:string->number t . radix)
   (let ((chars (%chars t 'string->number)) (radix (if (pair? radix) (%radix radix 'string->number t) 10)))
     (or (and (eq? radix 10) (string? chars) (%parse-short chars 0 (string-length chars)))

@@ -9,6 +9,7 @@
 (include "chars.scm")
 (include "complex.scm")
 (include "utf-8.scm")
+(include "decimals.scm")
 (include "strings.scm")
 (include "data.scm")
 (include "control.scm")
