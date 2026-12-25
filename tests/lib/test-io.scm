@@ -50,7 +50,7 @@
 (check (let ((p (open-output-string))) (write-char #\a p) (write-string "bc" p) (write-byte 100 p) (newline p) (display 5 p) (get-output-string p)) "abcd\n5")
 (check (with-output-to-string (lambda () (write-char #\a) (write-string "bc") (write-byte 100) (newline) (display 5) (write "x") (print 1 "a" #\b))) "abcd\n5\"x\"1ab\n")
 (check (let ((p (open-output-string))) (do ((i 0 (+ i 1))) ((= i 1000)) (write-string "0123456789" p)) (string-length (get-output-string p))) 10000)
-(check-error (display 1 'port) "output-port")
+(check-error (display 1 'port) "not an output port: port")
 
 ;; Files, with sizes around that of the buffer
 (define (pattern n) (let ((s (make-string n 0))) (do ((i 0 (+ i 1))) ((= i n) s) (byte-set! s i (remainder (* i 7) 256)))))

@@ -59,6 +59,7 @@
          (string-append (%operation-name b) ": a complex number where the compiler expected a flonum; import (scheme complex) to allow this:"))
         ((and (eq? op 'memory) (not a)) "out of memory")
         ((assq op %trap-messages) => cdr)
+        ((string-prefix? "output-port-" (symbol-name op)) "not an output port:")        ; the frame says who wanted one
         (else (string-append (%operation-name op) ": " (%what-is-wrong op a b) ":"))))
 
 ;; b is #f for operations with one operand; but it may also be the second one.
@@ -93,7 +94,9 @@
     ((whole "not an integer" "not both fixnums" "not both fixnums")
      . " quotient remainder modulo floor-quotient bitwise-and bitwise-or bitwise-xor ")
     ("not a symbol" . " symbol-name symbol-value set-symbol-value! symbol-bound? symbol-hash ")
-    ("not a string" . " string-length string-hash ")
+    ("not a string" . " string-length string-hash string-copy string->list string-upcase string-downcase string-index string-search string-trim string-prefix? string-suffix? ")
+    ((string "not a string" "an empty string") . " string-split string-replace ")
+    ((string "not a string" "index out of range") . " substring ")
     ("not both strings" . " string=? ")
     ("not a vector" . " vector-length ")
     ("not a character" . " char->integer ")
