@@ -56,11 +56,18 @@
   (prepare-debugger!)
   (set! mark-line mark-call)             ; for ,profile
   (set! unit-of-file unit-from-interface)
-  (for-each load-file files)
+  (for-each load-first files)
   (write-string "Type ,help for help.\n")
   (current-thread)                       ; from now on, control-C can interrupt our waiting for input
   (repl-level 0 '() #f #f #f)
   (newline))
+
+;; An error in the file is treated as if it had been typed; then the next file follows.
+(define (load-first path)
+  (call/cc
+   (lambda (leave)
+     (set-here! (make-place 1 (leaving leave)))
+     (with-handler error-level (lambda () (load-file path))))))
 
 ;; frames: of the program that was interrupted; resume: returns a value to it, or #f; go: lets
 ;; it go on, or #f

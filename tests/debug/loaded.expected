@@ -1,0 +1,18 @@
+error: cannot open file: "nosuch.scm" (No such file or directory)
+error: car: not a pair: 1
+  0 in first (tests/debug/loaded.scm:2): x = 1
+1> 1
+1> 1
+1> Type ,help for help.
+> 2
+> 
+status 0
+error: cannot open file: "nosuch.scm" (No such file or directory)
+1> error: unbound variable: one
+2> error: unbound variable: x
+3> 2> error: unbound variable: one
+3> 2> 1> error: car: not a pair: 1
+  0 in first (tests/debug/loaded.scm:2): x = 1
+1> Type ,help for help.
+> 
+status 0
