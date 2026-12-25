@@ -14,12 +14,13 @@
   state       ; new, busy, done
   used        ; reached from the main program
   open?       ; a procedure that may be replaced while the program runs: see open-calls?
-  linked?)    ; a procedure of the library that this module will be linked to: see `lower-module'
+  linked?     ; a procedure of the library that this module will be linked to: see `lower-module'
+  inlined)    ; its description, once it has been inlined somewhere: see `inside'
 
 (define globals (make-table))
 (define (global-info name)
   (or (table-ref globals name #f)
-      (let ((g (make-global name #f 0 0 #f 'new #f #f #f)))
+      (let ((g (make-global name #f 0 0 #f 'new #f #f #f #f)))
         (table-set! globals name g)
         g)))
 
@@ -77,7 +78,7 @@
 (define (core-any-within? p x part)      ; part: x -> the part of it to look at, or #f
   (let loop ((x x))
     (let ((x (if part (part x) x)))
-      (or (and (not (marked-call? x)) (p x))       ; marks do not count
+      (or (and (not (and (pair? x) (eq? (car x) 'begin) (marked? x))) (p x))       ; marks do not count
           (and (pair? x)
                (case (car x)
                  ((quote global) #f)
@@ -85,7 +86,8 @@
                  ((let letrec) (or (any (lambda (b) (loop (cadr b))) (cadr x)) (loop (caddr x))))
                  ((lambda) (loop (list-ref x 4)))
                  ((prim hint) (any loop (cddr x)))
-                 (else (any loop (if (marked-call? x) (cddr x) (cdr x))))))))))
+                 ((begin) (any loop (if (marked? x) (cddr x) (cdr x))))
+                 (else (any loop (cdr x)))))))))
 
 (define (mentions? x vars) (core-any? (lambda (e) (and (record? e) (memq e vars))) x))
 
@@ -175,7 +177,8 @@
             (let ((g (global-info (cadr x))))
               (if (and (global-fixed? g) (small-constant? (global-value g))) (global-value g) x)))
            ((if) (simplify-if (simplify (cadr x)) (caddr x) (cadddr x)))
-           ((begin) (if (marked-call? x) (mark-calls (cadr x) (simplify (caddr x))) (simplify-begin (cdr x))))
+           ((begin) (if (marked-call? x) (mark-calls (cadr x) (simplify (caddr x)))
+                        (if (inlined? x) (with-mark (cadr x) (simplify (caddr x))) (simplify-begin (cdr x)))))
            ((let)
             (let loop ((b (cadr x)) (kept '()))
               (if (null? b)
@@ -231,6 +234,7 @@
         ((quote lambda) #t)
         ((global) (global-fixed? (global-info (cadr x))))
         ((prim) (and (op-droppable? (cadr x)) (every droppable? (cddr x))))
+        ((begin) (and (inlined? x) (droppable? (caddr x))))
         (else #f))))
 
 (define (simplify-if test a b)
@@ -248,8 +252,39 @@
 ;; inlined, then the calls in there are seen as coming from this line.
 (define (mark-calls mark x)
   (cond ((or (not (pair? x)) (marked-call? x)) x)
+        ((inlined? x)                    ; the line of the call belongs to whoever is outside, once
+         (list 'begin (if (null? (cdddr (cadr x))) (append (cadr x) (cddr mark)) (cadr x)) (mark-calls mark (caddr x))))
         ((eq? (car x) 'call) (list 'begin mark (map-core (lambda (x) (mark-calls mark x)) x)))
         (else (map-core (lambda (x) (mark-calls mark x)) x))))
+
+;; x is what the body of procedure g has become where g was called. If g is one of the program, leave
+;; a mark: when something fails in there, or calls, the backtrace shows g too. The mark
+;; makes no code, and nobody shall take it for something that the program does.
+(define (inside g x)
+  (let ((source (list-ref (global-value g) 5)))
+    (if (or (not (pair? source)) (not (car source)) (string-prefix? "lib/" (car source)) (of-record? (global-value g))) x
+        (begin
+          (if (not (global-inlined g)) (set-global-inlined! g (list 'prim '%inside (list 'quote (make-inlinee (description-of (global-value g)) #f)))))
+          (with-mark (global-inlined g) x)))))
+;; Did define-record make it? It fails in its own name, which says enough.
+(define (of-record? e)
+  (match (list-ref e 4)
+    (('if ('prim '%record? . _) ('prim . _) ('call '(global %trap) . _)) #t)
+    (('prim (or '%record '%record?) . _) #t)
+    (_ #f)))
+(define-record inlinee description info)  ; info: the same as static data, in the image being made
+(define (with-mark mark x)
+  (if (harmless? x) x (list 'begin mark x)))
+(define (harmless? x)                    ; does it neither fail nor call?
+  (or (record? x)
+      (case (car x)
+        ((quote global lambda) #t)
+        ((prim) (and (op-flag? (cadr x) 'pure) (every harmless? (cddr x))))
+        ((if) (and (harmless? (cadr x)) (harmless? (caddr x)) (harmless? (cadddr x))))
+        (else #f))))
+(define (description-of e)               ; of a lambda, as in lib/debug.scm
+  (define (names l) (cond ((null? l) '()) ((and (null? (cdr l)) (list-ref e 3)) (car l)) (else (cons (car l) (names (cdr l))))))
+  (list (and (cadr e) (ordinary-symbol (cadr e))) (names (map name-for-people (caddr e))) '() (car (list-ref e 5)) #f))
 
 (define (simplify-call f args)
   (cond ((record? f)
@@ -275,12 +310,12 @@
                   (let* ((e (global-value g)) (all (if (list-ref e 3) (gather-rest args (caddr e)) args)))
                     (cond ((or (not (= (length all) (length (caddr e)))) (and exact-names (rare-operation? (global-name g))))
                            (cons 'call (cons f args)))
-                          ((small? e (global-name g)) (apply-lambda (counted-copy e) all))
+                          ((small? e (global-name g)) (inside g (apply-lambda (counted-copy e) all)))
                           ((worth-specializing? e (global-name g) all)
                            (set! specialize-depth (+ specialize-depth 1))
                            (let ((x (apply-lambda (counted-copy e) all)))
                              (set! specialize-depth (- specialize-depth 1))
-                             x))
+                             (inside g x)))
                           (else (cons 'call (cons f args))))))
                  (else (cons 'call (cons (simplify f) args))))))
         (else (cons 'call (cons (simplify f) args)))))
@@ -320,6 +355,7 @@
     (match x
       (('call ('global name) . _) (rare-operation? name))
       (('if _ _ x) (unusual? x))
+      (('begin ('prim '%inside . _) x) (unusual? x))
       (_ #f)))
   (match e
     (('if _ x (? unusual? _)) (usual-part x))
@@ -435,6 +471,7 @@
           (else
            (case (car x)
              ((set-local!) (list 'set-local! (renamed (cadr x)) (copy (caddr x))))
+             ((begin) (if (inlined? x) (list 'begin (cadr x) (copy (caddr x))) (map-core copy x)))
              ((let letrec)
               (for-each (lambda (b) (fresh! (car b))) (cadr x))
               (list (car x) (map (lambda (b) (list (renamed (car b)) (copy (cadr b)))) (cadr x))
