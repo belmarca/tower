@@ -585,7 +585,7 @@
 (define (clauses-of body)
   (define (required p) (if (pair? p) (+ 1 (required (cdr p))) 0))
   (define (rest? p) (if (pair? p) (rest? (cdr p)) (not (null? p))))
-  (let ((d (case-description body)))
+  (let ((d (and (split-body? body) (case-description body))))
     (and d
          (let loop ((x body) (params (vector-ref d 1)))
            (match x
