@@ -570,6 +570,8 @@ class Tester:
         status, out, err = result
         err = [l for l in err.decode('utf-8', 'replace').split('\n') if l.startswith(('error', 'fatal'))][:1]
         text = f"{out.decode('utf-8', 'replace')}\nstatus {status}\n{''.join(err)}"
+        # The compiler says more about the procedure than the seed
+        text = re.sub(r'(wrong number of arguments: #<procedure)[^>]*>( takes .*?,)? got', r'\1> got', text)
         # In one file, a name is called name~module. In a module, others may say module#name.
         return re.sub(r'~\d+', '', re.sub(r'\b[a-z]+#', '', text)) if own_names else text
 
