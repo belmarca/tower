@@ -48,12 +48,42 @@ refused 'e.scm:3:' <<'X'
 ; line 2
 (define-host (f (x int)) int (c "x + undeclared"))
 X
+# The same in R7RS programs.
+refused 'e.scm:3: host type integer: unknown, in' <<'X'
+(import (scheme base) (tower host))
+
+(define-host (f (x integer)) int (c "f"))
+X
+refused 'e.scm:4:' <<'X'
+(import (scheme base) (tower host))
+(define-host (g (x int)) int
+  ; the line of the text
+  (c "x + undeclared"))
+X
+refused 'e.scm:3: no body for the target' <<'X'
+(import (scheme base) (tower host))
+(define-syntax twice (syntax-rules () ((_ f) (define-host (f (x int)) int (js "x")))))
+(twice g)
+X
+stops 70 'unbound variable: define-host' <<'X'
+(import (scheme base))
+(define-host (f (x int)) int (c "f"))
+X
+refused 'host code exists only at run time' <<'X'
+(import (scheme base) (tower syntax) (tower host) (for-syntax (tower host)))
+(begin-for-syntax (define-host (f (x int)) int (c "f")))
+X
 
 # ---- Ends of programs that cannot go on
 
 stops 70 'hypot*: y is not of type double: a' <<'X'
 (define-host (hypot* (x double) (y double)) double (c "x + y"))
 (hypot* 1. 'a)
+X
+stops 70 'host-greet: name is not of type string: 5' <<'X'
+(import (scheme base) (tower host))
+(define-host (host-greet (name string)) void (c ";"))
+(host-greet 5)
 X
 stops 70 'deadlock' <<'X'
 (define-host (call (f (function () void))) void (c "f()"))
