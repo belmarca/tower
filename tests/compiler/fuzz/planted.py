@@ -80,6 +80,8 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      "(if (or (and (eq? kind 'tested-entry) (not (string-prefix? \"f__exact\" name)))", 'exact'),
     ('lost-test', 'the test before a frame, behind the way that just returns, is lost', 'src/backend-c.scm',
      "((eq? (car (cadr t)) '%test) (emit-test!) ", "((eq? (car (cadr t)) '%test) "),
+    ('lost-credit', 'what a segment that is returned to has taken does not count for the next one', 'src/backend-c.scm',
+     '(min frame credit)', 'frame'),
     ('module-names', 'variables of different modules with one name are the same', 'src/modules.scm',
      '(if this-unit (symbol-append this-unit "#" name) name)', 'name', 'separate'),
     ('imported-names', 'an imported name wins over the definition of the module itself', 'src/modules.scm',
