@@ -131,7 +131,7 @@ Fast builds still count, as far as the development loop needs them. The expander
       index again after `(< i (vector-length v))`. One pass that carries facts along each path. Absorbs `counters`
 - [~] Library procedures that take any number of operands build a list of them, also for two: `(min a b)` takes some 50 instructions. One general mechanism
       for the usual numbers of operands (branch `variadic`, measured first)
-- [~] Chez Scheme 10.4.1 and Bigloo 4.7b, built in a scratch folder with the owner's consent, to compare on this machine
+- [x] Chez Scheme 10.4.1 and Bigloo 4.7b, built in a scratch folder with the owner's consent, to compare on this machine
 - [~] A study (branch `faster`): what Stalin, Chez, Gambit and Bigloo do that we do not; basic block versioning; what the smallest useful JIT would be here
 - [ ] **Open, to be decided by the owner; nothing is built before:** remove type checks ahead of time by abstract evaluation (as basic block
       versioning does), at run time from profiles (a JIT), or ahead of time with the profile of an earlier run? `facts` counts how many of
@@ -147,7 +147,8 @@ Fast builds still count, as far as the development loop needs them. The expander
 - [ ] The REPL has no line editing of its own (`rlwrap` does it): history, completion of names, brackets
 - [~] SRFIs 1, 8, 69, 133, 132, 152, 26, 151, 28 and 2, in this order, at no cost for programs that do not import them; what a program does not use of
       any library is dropped (branch `srfi`)
-- [~] Hash tables: string-hash gave many short names the same hash (branch `hash`); keys of any kind, circular ones too, for R7RS (branch `srfi`, after
+- [x] string-hash gave many short names the same hash: 32000 symbols of one character took 3.6 s, now 0.02
+- [~] Hash tables: keys of any kind, circular ones too, for R7RS (branch `srfi`, after
       reading Gambit's: bounded work for `equal?`, keys by address, weak tables)
 
 ## 7. What a newcomer missed
