@@ -122,6 +122,21 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '(map hash-of objects)', "'()", 'projects', 'number,number,body,number'),
     ('link-output', 'an executable is kept when somebody has replaced it', 'src/run.scm',
      '(cons (try (lambda () (hash-of output)) (lambda (c) #f)) key)', '(cons #t key)', 'projects', 'nothing,nothing,nothing,nothing'),
+    # Exact numbers and flonums: hunted with --arithmetic
+    ('sum-overflow', 'the sum of two fixnums is thought to be one', 'src/arithmetic.scm',
+     '(+ %exact+ %sum-fits? %wrap+ +)', '(+ %exact+ #f %wrap+ +)', 'arithmetic'),
+    ('swapped-operands', 'the procedure for the rare cases gets its operands in the wrong order', 'src/arithmetic.scm',
+     "(call (list 'call (list 'global slow) a b))", "(call (list 'call (list 'global slow) b a))", 'arithmetic'),
+    ('ratio-not-reduced', 'a quotient keeps its common divisors', 'lib/exact.scm',
+     '(let* ((g (%integer-gcd a b)) (g (if', '(let* ((g 1) (g (if', 'arithmetic'),
+    # Messages: hunted with mistakes.py, one program at a time
+    ('not-in-the-program', 'a call with a wrong number of arguments is all that mentions a procedure of the library: it is not there', 'src/lower.scm',
+     '(fn-source current-fn))\n                   (lower-atom op (lambda (fa) (lower-atoms args (lambda (atoms) (call fa atoms k)))))',
+     "(fn-source current-fn))\n                   (lower-atoms args (lambda (atoms) (call (list 'proc (global-name g)) atoms k)))", 'mistakes'),
+    ('silent-assignment', 'an assignment defines the variable', 'src/compile.scm',
+     "(eq? (car x) 'set-global!) (known? (resolve (cadr x))))", "(eq? (car x) 'set-global!))", 'mistakes'),
+    ('no-place', 'a macro that fails does not say where it was used', 'src/expand.scm',
+     "'(read syntax interrupt memory deadlock)", "'(read error unbound call arity car cdr syntax interrupt memory deadlock)", 'mistakes'),
 ]
 
 
@@ -145,8 +160,8 @@ def plant(bug):
 
     def command(*c):
         os.chdir(copy)
-        return run(c, 900, COMPILER_MEMORY, env={**os.environ, 'OPT': '-O1', 'JOBS': JOBS, 'LDFLAGS': '-rdynamic'})
-    if mode == ['r7rs-eval']:                   # not in the compiler itself
+        return run(c, 3600, COMPILER_MEMORY, env={**os.environ, 'OPT': '-O1', 'JOBS': JOBS, 'LDFLAGS': '-rdynamic'})
+    if mode in (['r7rs-eval'], ['arithmetic']):      # not in the compiler itself, or it does not matter there
         for built in ('tower-compiler', 'runtime.a'):
             shutil.copy(f'{ROOT}/build/{built}', copy + '/build')
         status, out, err = command('bin/tower', 'src/r7rs-main.scm', '-o', 'build/tower-r7rs')
@@ -186,13 +201,30 @@ def hunt_projects(copy, kinds):
     return f'NOT CAUGHT in {done} projects'
 
 
+def hunt_mistakes(copy):
+    done = 0
+    for count in (20, 80, 300):
+        status, out, err = run([copy + '/tests/compiler/fuzz/mistakes.py', '--first', str(done), '--count', str(count), '--modes', 'run,repl', '--jobs', JOBS], 7200, 4 * COMPILER_MEMORY)
+        done += count
+        if status not in (0, 1):
+            return f'the tester itself failed: {status}: ' + err.decode('utf-8', 'replace')[-300:]
+        found = re.findall(r'^==== (\d+):', out.decode('utf-8', 'replace'), flags=re.M)
+        if found:
+            return f'caught: {len(found)} of {done} programs, the first is number {found[0]}'
+    return f'NOT CAUGHT in {done} programs'
+
+
 def hunt(copy, mode='gc', kinds=''):
+    if mode == 'mistakes':
+        return hunt_mistakes(copy)
     if mode == 'projects':
         return hunt_projects(copy, kinds)
+    more = {'direct': ['--direct'], 'arithmetic': ['--arithmetic']}.get(mode, [])
+    mode = {'direct': 'gc', 'arithmetic': 'r7rs'}.get(mode, mode)
     done = 0
     for count in (30, 90, 360):
         status, out, err = run([copy + '/tests/compiler/fuzz/fuzz.py', '--first', str(done), '--count', str(count), '--batch', '10' if done == 0 else '30',
-                                '--modes', 'gc' if mode == 'direct' else mode, '--timeout', '10', '--jobs', JOBS, '--no-reduce'] + (['--direct'] if mode == 'direct' else []), 7200, 4 * COMPILER_MEMORY)
+                                '--modes', mode, '--timeout', '10', '--jobs', JOBS, '--no-reduce'] + more, 7200, 4 * COMPILER_MEMORY)
         done += count
         if status not in (0, 1):
             return f'the fuzzer itself failed: {status}: ' + err.decode('utf-8', 'replace')[-300:]
