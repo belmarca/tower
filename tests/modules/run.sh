@@ -10,6 +10,7 @@ root=$(cd "$here/../.." && pwd)
 tower=$root/bin/tower
 tmp=$(mktemp -d) || exit 1
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 unset TOWER_CACHE
 failed=0
 fail() { failed=$((failed + 1)); echo "FAILED: $1"; }

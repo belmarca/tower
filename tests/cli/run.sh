@@ -8,6 +8,7 @@ root=$(cd "$here/../.." && pwd)
 PATH=$root/bin:$PATH
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 cd "$tmp" || exit 1
 failed=0 number=0
 
