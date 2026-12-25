@@ -16,7 +16,7 @@
      (let ((theirs (world)))
        (define (leave!) (set-car! our-world (world)) (enter! theirs))
        (enter! (car our-world))
-       (let ((result (try thunk (lambda (c) (leave!) (r7:raise c)))))
+       (let ((result (try (lambda () (at-phase 0 thunk)) (lambda (c) (leave!) (r7:raise c)))))
          (leave!)
          result)))))
 
@@ -36,7 +36,7 @@
           (eval-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) body))))))
 
 (define (top-level-form? x)
-  (and (pair? x) (memq (car x) '(begin define define-values define-record-type define-syntax import define-library include)) #t))
+  (and (pair? x) (memq (car x) '(begin define begin-for-syntax define-for-syntax define-macro define-values define-record-type define-syntax import define-library include)) #t))
 
 (set! load-file
   (lambda (path)

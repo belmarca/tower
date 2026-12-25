@@ -11,6 +11,7 @@
         (list 'quote x)
         (let ((name (string->symbol (string-append "literal:" (number->string literal-count)))))
           (set! literal-count (+ literal-count 1))
+          (set-symbol-value! name x)     ; for libraries that run while we expand
           (set! literal-items (cons (list 'define name (literal-code x)) literal-items))
           (list 'global name)))))
 
@@ -20,11 +21,12 @@
         (else (not (record? x)))))
 
 (define (literal-code x)
-  (if (text? x)
-      (list 'call '(global utf8->text) (list 'quote (text->utf8 x)))
-      (let ((port (open-output-string)))
-        (%print-datum x port #t (%find-labels x #t))
-        (list 'call '(global %read-literal) (list 'quote (get-output-string port))))))
+  (cond ((text? x) (list 'call '(global utf8->text) (list 'quote (text->utf8 x))))
+        ((not (eq? x (strip x))) ''#f)   ; syntax: only used while we expand
+        (else
+         (let ((port (open-output-string)))
+           (%print-datum x port #t (%find-labels x #t))
+           (list 'call '(global %read-literal) (list 'quote (get-output-string port)))))))
 
 (define unbound-names '())
 (set! warn-unbound

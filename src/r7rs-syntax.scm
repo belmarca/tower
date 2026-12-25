@@ -96,4 +96,9 @@
     (define-syntax specialized (syntax-rules () ((_ e) e)))
     (define-syntax as-known (syntax-rules () ((_ e) e)))
     (define-syntax as-unknown (syntax-rules () ((_ e) e)))
-    (define-syntax as-named (syntax-rules () ((_ name e) e)))))
+    (define-syntax as-named (syntax-rules () ((_ name e) e)))
+
+    (define-syntax with-syntax            ; of (tower syntax)
+      (syntax-rules ()
+        ((_ ((pattern e) ...) body1 body2 ...)
+         (syntax-case (list e ...) () ((pattern ...) (let () body1 body2 ...))))))))

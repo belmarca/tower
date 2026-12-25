@@ -11,8 +11,8 @@ CC      = gcc
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
 RUNTIME = heap control scheduler poll module system files inspect host r7rs replay
 
-COMPILER = $(filter-out src/r7rs% src/scopes.scm src/patterns.scm, $(wildcard src/*.scm)) $(wildcard lib/*.scm)
-R7RS     = $(wildcard src/r7rs*.scm lib/r7rs/*.scm) src/scopes.scm src/patterns.scm
+COMPILER = $(filter-out src/r7rs% src/scopes.scm src/patterns.scm src/phases.scm, $(wildcard src/*.scm)) $(wildcard lib/*.scm)
+R7RS     = $(wildcard src/r7rs*.scm lib/r7rs/*.scm) src/scopes.scm src/patterns.scm src/phases.scm
 HEADERS  = $(wildcard runtime/c/*.h)
 
 default: all library
