@@ -149,13 +149,20 @@
     ((t) (%all-characters t 'string->list))
     ((t . range)
      (%with-range 'string->list range (%chars-length (%chars t 'string->list)) (lambda (start end) (%text->list t start end))))))
+;; Nearly all are strings of bytes, for which everything is here; the rest has procedures of its own.
 (define (r7:substring t start end)
-  (if (and (fixnum? start) (fixnum? end) (<= 0 start end (%chars-length (%chars t 'substring))))
+  (let ((chars (%chars t 'substring)))
+    (if (and (string? chars) (fixnum? start) (fixnum? end) (<= 0 start end (string-length chars)))
+        (make-text (substring chars start end))
+        (%wide-substring t chars start end))))
+(define (%wide-substring t chars start end)
+  (if (and (fixnum? start) (fixnum? end) (<= 0 start end (%chars-length chars)))
       (%subtext t start end)
       (%trap-in 'substring start end)))
 (define r7:string-copy
   (case-lambda
-    ((t) (%subtext t 0 (%chars-length (%chars t 'string-copy))))
+    ((t) (let ((chars (%chars t 'string-copy)))
+           (if (string? chars) (make-text (substring chars 0 (string-length chars))) (%subtext t 0 (%chars-length chars)))))
     ((t . range)
      (%with-range 'string-copy range (%chars-length (%chars t 'string-copy)) (lambda (start end) (%subtext t start end))))))
 
@@ -179,9 +186,11 @@
        (if (and (string? x) (string? y))
            (make-text (%string-append x y))
            (%append-texts (list a b)))))
-    ((a b c)
-     (let ((size (lambda (t) (%chars-length (%chars t 'string-append)))))
-       (if (< (+ (size a) (size b) (size c)) 1000) (r7:string-append a (r7:string-append b c)) (%append-texts (list a b c)))))
+    ((a b c)                            ; if they are short, to copy two of them twice is less work
+     (let ((x (%chars a 'string-append)) (y (%chars b 'string-append)) (z (%chars c 'string-append)))
+       (if (and (string? x) (string? y) (string? z) (< (+ (string-length y) (string-length z)) 1000))
+           (make-text (%string-append x (%string-append y z)))
+           (%append-texts (list a b c)))))
     (l (%append-texts l))))
 (define (%append-texts l)
   (let ((r (make-text (make-string (let length ((l l) (n 0))
