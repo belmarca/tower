@@ -243,8 +243,8 @@ SEGMENT(f_sum_of_squares) {
     {
         if (IS_PAIR(l_2)) {
             word x_1 = CAR(l_2);
-            word t_1; MUL(t_1, x_1, x_1, TRAP(OBJECT_IN(k_sum_of_squares_1), BLAME(SYM_star, SYM_overflow, x_1, x_1), x_1, x_1));
-            word t_2; ADD(t_2, acc_1, t_1, TRAP(OBJECT_IN(k_sum_of_squares_1), BLAME(SYM_plus, SYM_overflow, acc_1, t_1), acc_1, t_1));
+            word t_1; MUL(t_1, x_1, x_1, TRAP(OBJECT_IN(k_sum_of_squares_1), BLAME(SHARED_SYM(star), SHARED_SYM(overflow), x_1, x_1), x_1, x_1));
+            word t_2; ADD(t_2, acc_1, t_1, TRAP(OBJECT_IN(k_sum_of_squares_1), BLAME(SHARED_SYM(plus), SHARED_SYM(overflow), acc_1, t_1), acc_1, t_1));
             word t_3 = CDR(l_2);
             acc_1 = t_2;
             l_2 = t_3;
@@ -253,7 +253,7 @@ SEGMENT(f_sum_of_squares) {
             if (l_2 == NIL) {
                 RETURN(acc_1);
             } else {
-                TRAP(OBJECT_IN(k_sum_of_squares_1), SYM_fold_left, l_2, FALSE);
+                TRAP(OBJECT_IN(k_sum_of_squares_1), SHARED_SYM(fold_left), l_2, FALSE);
             }
         }
     }
@@ -571,9 +571,9 @@ $ ls .tower/stack.[cio]*
 it: `.tower/stack.parts/` has an object for each. (The main program is
 kept there, too. The directory can be deleted at any time.) The interface is
 text, and contains what other modules may inline. An executable is made from the same objects, and from the library,
-which is compiled only once. All of the library is in it, 1.4 MB. `tower --whole` compiles the
-program and what it needs of the library at once: that takes many times as long, and gives an executable of
-0.4 MB, as fast as the other.
+which is compiled only once. The linker takes from it what the program needs: this executable has 0.5 MB. `tower --whole` compiles
+the program and that part of the library at once: that takes many times as long, and gives an executable that is hardly
+smaller, and as fast as the other. It is for programs whose inner loops call other modules, or change the library.
 
 ```sh
 $ tower rpn.scm -o rpn

@@ -160,7 +160,7 @@ static void lock_symbols(void)
 {
     pthread_mutex_lock(&symbol_lock);
     if (symbol_count == 0)
-        for (long i = 0; i < symbols_size; i++) insert_symbol(symbols[i]);
+        for (word *s = __start_tower_symbols; s < __stop_tower_symbols; s += 1 + SYMBOL_FIELDS) insert_symbol(TAG_PTR(s, TAG_OBJECT));
 }
 
 word intern_static(word symbol)
@@ -403,6 +403,7 @@ int main(int argc, char **argv)
     P->thread = FALSE;
     start_processor(P);
     word *sp = P->sp, *hp = P->hp;
+    for (struct binding *b = __start_tower_bindings; b < __stop_tower_bindings; b++) SYMBOL_VALUE(b->symbol) = b->value;
     FRAME(0, rt_end);
     f_main(sp, hp, FALSE, 0, 0, 0);
 }
