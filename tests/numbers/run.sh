@@ -12,7 +12,7 @@ trap 'rm -rf "$tmp"' EXIT
 failed=0
 fail() { failed=1; echo "FAILED: $1${2:+, status $2}"; }     # status 124: the time limit
 
-for p in numbers calculator flonums; do
+for p in numbers calculator calculator-r7rs flonums; do
     "$root/bin/tower" -c "$here/$p.scm" -o "$tmp/$p.c" || exit 1
 done
 variant() {                             # name flags program
@@ -24,6 +24,7 @@ variant tiny "-O1 -DBLOCK_BYTES=32768 -DCHECK_HEAP" numbers
 variant addresses "-O1 -g -fsanitize=address,undefined" numbers
 variant races "-O1 -g -fsanitize=thread" numbers
 variant calculator -O2 calculator
+variant calculator-r7rs -O1 calculator-r7rs
 variant flonums -O2 flonums
 variant flonums-tiny "-O1 -DBLOCK_BYTES=32768 -DCHECK_HEAP" flonums
 "$root/bin/tower" -s "$here/flonums.scm" -o "$tmp/flonums-separate" || exit 1
@@ -75,6 +76,7 @@ echo "numbers: run and REPL done"
 command -v python3 >/dev/null || { echo "python3 not found: nothing to compare with"; exit $failed; }
 for seed in $(seq $rounds); do
     timeout 600 python3 "$here/compare.py" "$tmp/calculator" "$seed" "$count" "$largest" || fail "calculator, seed $seed" $?
+    timeout 600 python3 "$here/compare.py" "$tmp/calculator-r7rs" "$seed" "$count" "$largest" || fail "calculator in R7RS, seed $seed" $?
 done
 timeout 600 python3 "$here/compare.py" "$tmp/calculator-tiny" 100 $((count / 4)) 300 || fail "calculator with tiny blocks" $?
 [ $failed = 0 ] && echo "numbers: all tests passed"

@@ -16,6 +16,15 @@
 (define data (list "a" 100000000000000000000 1/2))
 (check (eq? (eval (list 'quote data) base) data) => #t)
 (check (eval '(let loop ((i 0) (sum 0.)) (if (= i 4) (* sum (/ 1 2) (+ 1 2)) (loop (+ i 1) (+ sum i)))) base) => 9.)
+;; Arithmetic: in line for the compiler, so the evaluator must have all operations that this needs.
+(define-syntax same
+  (syntax-rules () ((_ e ...) (begin (check (eval 'e base) => e) ...))))
+(same (+ 7 2) (- 7 2) (* 7 2) (/ 7 2) (= 7 2) (< 7 2) (> 7 2) (<= 7 2) (>= 7 2) (quotient 7 2) (remainder -7 2) (- 7)
+      (truncate-quotient -7 2) (truncate-remainder -7 2) (quotient 7 -1) (+ 1152921504606846975 1) (- -1152921504606846976 1)
+      (* 1152921504606846975 3) (- -1152921504606846976) (+ 1/2 3) (- 7.5 2) (* 7.5 2.5) (< 1/2 0.75) (inexact 7) (inexact 1/4)
+      (+ 1 2 3.) (- 10 1 2) (* 2 3 4) (< 1 2 3))
+(check-error (eval '(- 'a 1) base))
+(check-error (eval '(quotient 1 0) base))
 
 ;; With threads: in several at once, and of programs that use them
 
