@@ -185,6 +185,8 @@ Fast builds still count, as far as the development loop needs them. The expander
 - [ ] An R7RS `guard` takes 55 to 200 instructions more in the runtime than before 1bcb8a1 (486 without an error). Presumably the way in which frames come back
 - [ ] A test hung once in more than 70 runs (threads, `races`, all cores, load 50; "nothing is left of a sleep"). Reading the code showed nothing. A program that is stopped
       by a time limit should first show the stacks of all its threads (tests; branch `lines`)
+- [ ] One run of the compiler, of 30 equal ones, took 53.5 s of user time instead of 1.8 (`TOWER_CORES=1`, load 31; the result was right). 300 other runs did not. It has one thread only and no
+      ticker then, and its tables do not hash addresses. Not explained; 200 runs with `tests/limited-run`, which shows where a program is, are under way
 - [ ] `<`, `=`, `+` as values cost too much: `list-sort` with `<` takes 4253 instructions for each element, `vector-sort!` with a lambda 1430 (branch `variadic`,
       after case-lambda). Small procedures in inner loops should cost no more than macros: in the hash tables macros brought 188 down to 86
 - [ ] Symbols as keys of hash tables: Gambit 0.37 s, ours 0.47 (bench/tables). Why? With strings and lists ours take a third of its time
