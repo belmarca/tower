@@ -21,7 +21,7 @@
 ;; The import sets are those of an import declaration.
 (define (r7:environment . sets)
   (set! %environments (+ %environments 1))
-  (let ((module (new-module (string-append "environment" (number->string %environments) ":") #f)))
+  (let ((module (new-module (string-append "environment" (number->string %environments) ":"))))
     (%expanding (lambda () (import! sets module)))
     module))
 
