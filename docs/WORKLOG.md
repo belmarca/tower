@@ -236,3 +236,4 @@ Newest entries at the bottom. Times are local (EST).
 - 22:27 MERGED ca77d72 (seed): full check exit 2 from one expected text, which had no line number; corrected, check-modules passes. A warning for (set! x 5) of an undefined variable; lines for errors of modules and include; mistakes.py in make check
 - 22:28 main is b07ce4b. RESULT mistakes.py, 600 programs in tower run, separate, REPL, and --whole as far as the C: 113 flagged -> no defect of ours left. NEXT for main: parts
 - 22:29 Reviewed small 0c8ef90 (the library in 500 pieces, the linker drops those that nobody refers to; computed names keep everything): right; asked for versions of binutils, the cost of the start, counts. Goes in after parts
+- 22:29 START full check of 8ce8393 = main b07ce4b + parts e4aa07c
