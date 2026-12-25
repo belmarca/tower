@@ -64,7 +64,9 @@
 (define (r7rs-library-file name) (split-clauses (expand-file (string-append library-directory "r7rs/" name) #t)))
 (define (r7rs-library core)
   (let* ((r7rs (r7rs-library-file "all.scm"))
-         (items (append (without-definitions '(%brief) (separate-names core r7rs)) r7rs)))      ; it has its own: lib/r7rs/write.scm
+         (items (append (without-definitions '(%brief %operand-texts %more-operand-rules %hidden-prefixes)   ; it has its own
+                                            (separate-names core r7rs))
+                       r7rs)))
     (set! library-procedures (defined-names items))                                             ; a program calls them directly
     items))
 

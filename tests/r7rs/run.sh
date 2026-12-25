@@ -10,7 +10,8 @@
 # The sections run with `tower run', which has the library already: to compile it
 # with each program would take ten times as long as all the rest. The code of the program
 # is the same but for the calls of library procedures. Those called tower-..., about our
-# own libraries, are executables: they contain threads, and the evaluator. `endings' is about how
+# own libraries, are executables: they contain threads, and the evaluator. So is `6.11-messages',
+# as executables have tables of texts of their own. `endings' is about how
 # programs end, `reading' reads random texts.
 #
 # To check the tests themselves, run them with others. Not everything works there:
@@ -38,7 +39,7 @@ trap 'exit 1' HUP INT TERM                  # with the line above: clean up then
 # files work in $tmp, given as argument.
 cat >"$tmp/one" <<END
 section=\$(basename "\$1" .scm); section=\${section%.sh} with="$with"
-case $executables\$section in [0-9]*|srfi-*) [ -n "\$with" ] || with="env OPT=\${OPT:--O0} $root/bin/tower run" ;; esac
+case $executables\$section in 6.11-messages) ;; [0-9]*|srfi-*) [ -n "\$with" ] || with="env OPT=\${OPT:--O0} $root/bin/tower run" ;; esac
 exec >"$tmp/\$section.out" 2>&1
 case \$section in endings|reading) sh "\$1" $executables || echo "status \$?"; exit ;; esac
 if [ -n "\$with" ]; then

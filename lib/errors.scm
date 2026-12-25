@@ -48,7 +48,8 @@
                ((record? op) (named (string-append "not of type " (symbol-name (%record-ref op 1)))))
                ((memq op '(host-argument host-null host-overflow)) (%host-condition op a b))
                (else (make-condition op (%trap-message op a b) (%trap-irritants op a b))))))
-(define %operand-texts '#())             ; see lib/r7rs/operands.scm
+(define %operand-texts '#())             ; R7RS programs have another, and more rules: lib/r7rs/operands.scm
+(define %more-operand-rules '())
 
 ;; Every program carries what follows, so it is short: a table instead of code, and texts, as each
 ;; symbol would cost more than its name.
@@ -117,7 +118,8 @@
     ("not possible with this radix" . " string->number ")))
 (define (%operand-rule op)
   (let ((name (string-append " " (symbol-name op) " ")))
-    (cond ((find (lambda (rule) (string-search (cdr rule) name)) %operand-rules) => car) (else "bad argument"))))
+    (define (among rules) (find (lambda (rule) (string-search (cdr rule) name)) rules))
+    (cond ((or (among %more-operand-rules) (among %operand-rules)) => car) (else "bad argument"))))
 (define (%of-kind? kind x)
   (case kind ((number) (%number? x)) ((whole) (%whole? x)) ((fixnum) (fixnum? x)) (else (string? x))))
 (define (%second-operand? rule a)        ; is there one, even if it is #f?

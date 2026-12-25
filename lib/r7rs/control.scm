@@ -106,7 +106,7 @@
            body)))
     (lambda () result)))
 
-(set! %hidden-prefixes '("main:" "r7:" "exact:")) ; for the names of variables: see src/r7rs-compile.scm
+(define %hidden-prefixes '("main:" "r7:" "exact:")) ; for the names of variables: see src/r7rs-compile.scm
 
 ;; What happens to an exception that nobody handles.
 (define (r7:uncaught x)
