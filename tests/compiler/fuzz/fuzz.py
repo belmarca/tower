@@ -45,7 +45,7 @@ MODES |= {'whole': '', 'separate': MODES['gc'], 'run': ''}
 FILE_MODES = ('whole', 'separate', 'run')
 MODES |= {'r7rs': MODES['gc'], 'r7rs-plain': '', 'r7rs-run': '', 'r7rs-eval': '', 'r7rs-separate': MODES['gc'], 'r7rs-asan': MODES['asan']}
 R7RS_MODES = ('r7rs', 'r7rs-plain', 'r7rs-run', 'r7rs-eval', 'r7rs-separate', 'r7rs-asan')
-ARCHIVE_MODES = ('separate', 'r7rs-separate', 'r7rs-asan')      # with tower -s, the library compiled only once
+ARCHIVE_MODES = ('separate', 'r7rs-separate', 'r7rs-asan')      # without --whole, the library compiled only once
 MODES |= {'exact': MODES['gc'], 'exact-run': ''}
 EXACT_MODES = ('exact', 'exact-run')
 RUN_MODES = ('run', 'r7rs-run', 'exact-run')
@@ -128,7 +128,7 @@ class Fuzzer:
 
     def compile(self, source, binary, mode):
         env = {**os.environ, 'CFLAGS': MODES[mode], 'OPT': '-O1' if mode in ('plain', 'asan', 'r7rs-asan') else '-O0', 'JOBS': '1'}
-        options = ['-s'] if mode in ARCHIVE_MODES else []
+        options = [] if mode in ARCHIVE_MODES else ['--whole']
         status, out, err = run([ROOT + '/bin/tower', *options, source, '-o', binary], 900, COMPILER_MEMORY, env=env)
         errors = [l for l in (out + err).decode('utf-8', 'replace').split('\n') if not l.startswith('warning: ')]
         if isinstance(status, str):
@@ -217,6 +217,8 @@ class Fuzzer:
             a, b = expected.get(number), translate(got.get(number, 'MISSING'), table)
             if a is None or a.startswith('STOPPED') or 'out of memory' in a:
                 continue                        # too big a program
+            if '#<procedure> got ' in a:        # the seed does not know the names and parameters of primitives
+                b = re.sub(r'#<procedure [^>]*> takes [^"]*?, got ', '#<procedure> got ', b)
             if a != b or '\nMACRO ' in '\n' + b:   # by hand and by the macro, see macros.py
                 different.append((number, a, b))
         for suffix in ['', '.c', '.scm', '-definitions.scm', '-run.scm', '-r7rs.scm']:

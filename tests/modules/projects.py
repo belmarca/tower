@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Random programs of several modules, changed step by step and built again each time.
 
-    projects.py [--tree DIR] [--first N] [--count N] [--steps N] [--jobs N] [--quick]
+    projects.py [--tree DIR] [--first N] [--count N] [--only N,N] [--steps N] [--jobs N] [--quick]
                 [--build DIR] [--opt=-O2] [--no-reduce]
     projects.py --show N        print project N at each step
 
@@ -24,7 +24,7 @@ library often have different things of one name. See `Project` for what a step c
 A project that goes wrong is reduced: steps, modules and definitions are removed for as long as it
 goes wrong in the same way. It is left in the directory failure-N, with a script to repeat it.
 """
-import argparse, copy, filecmp, os, random, re, shutil, sys, threading, time
+import argparse, copy, os, random, re, shutil, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,6 +42,14 @@ FILES = ['util', 'shapes', 'data', 'core']
 #   ('own', id)             the full name, in the expansion of a macro
 #   ('new', id, {field: form})      a record; fields may have been added since
 #   ('host', id)            a definition in C: its value is in a header, or an option of the C compiler
+
+
+def settled(path):
+    """What is in a compiled file, but for the hashes of texts: they are not brought up to date after a
+    change of comments. The hash after each of them, of what the reader makes of the text, must be right."""
+    with open(path, 'rb') as f:
+        data = f.read()
+    return data if path.endswith(('.o', '.c', '.so')) else re.sub(rb'(\("[^"]*" )-?\d+ (-?\d+\))', rb'\1\2', data)
 
 
 def walk(form, visit):
@@ -562,6 +570,8 @@ class Tester:
         status, out, err = result
         err = [l for l in err.decode('utf-8', 'replace').split('\n') if l.startswith(('error', 'fatal'))][:1]
         text = f"{out.decode('utf-8', 'replace')}\nstatus {status}\n{''.join(err)}"
+        # The compiler says more about the procedure than the seed
+        text = re.sub(r'(wrong number of arguments: #<procedure)[^>]*>( takes .*?,)? got', r'\1> got', text)
         # In one file, a name is called name~module. In a module, others may say module#name.
         return re.sub(r'~\d+', '', re.sub(r'\b[a-z]+#', '', text)) if own_names else text
 
@@ -606,7 +616,8 @@ class Tester:
                 continue
             if built[0] != 0:
                 raise Wrong('does not build', f'{where}: status {built[0]}\n' + built[2].decode('utf-8', 'replace')[-1500:])
-            if kind in ('touch', 'old', 'nothing') and k > 0 and (states[k - 1][1] or ['first'])[0] not in ('relative', 'break') and any(os.stat(f'{work}/{p}').st_mtime_ns != t for p, t in before.items() if p.endswith('.o')):
+            if kind in ('touch', 'old', 'nothing') and k > 0 and (states[k - 1][1] or ['first'])[0] not in ('relative', 'break') and any(os.stat(f'{work}/{p}').st_mtime_ns != t for p, t in before.items()
+                    if p.endswith('.o') and not p.endswith('.main.o')):     # which has the path of the main program as it was given
                 raise Wrong('compiled again for nothing', where)
             with open(directory + '/flat.scm', 'w') as f:
                 f.write(Text(state, True).one_file(self.tree))
@@ -632,12 +643,12 @@ class Tester:
         if built[0] != 0 or again[0] != 0:
             raise Wrong('does not build from nothing', f'{where}: {built[0]} {again[0]}\n' + (built[2] + again[2]).decode('utf-8', 'replace')[-1500:])
         for p in compiled_files(new):
-            if not os.path.exists(f'{work}/{p}') or not filecmp.cmp(f'{work}/{p}', f'{new}/{p}', shallow=False):
+            if not os.path.exists(f'{work}/{p}') or settled(f'{work}/{p}') != settled(f'{new}/{p}'):
                 raise Wrong('not as from nothing: ' + os.path.splitext(p)[1], f'{where}: {p}')
         if self.outcome(self.program(new)) != separate:
             raise Wrong('another result from nothing', where)
         if self.options.whole:
-            whole = self.tower(new, 'main.scm', '-o', 'whole', *options, OPT='-O0')
+            whole = self.tower(new, '--whole', 'main.scm', '-o', 'whole', *options, OPT='-O0')
             self.count('whole programs')
             got = self.outcome(self.program(new, 'whole')) if whole[0] == 0 else f'status {whole[0]}\n' + whole[2].decode('utf-8', 'replace')[-1500:]
             if got != separate:
@@ -795,6 +806,7 @@ def main():
     p.add_argument('--tree', default=ROOT)
     p.add_argument('--first', type=int, default=0)
     p.add_argument('--count', type=int, default=20)
+    p.add_argument('--only', help='these numbers: 0,10')
     p.add_argument('--steps', type=int, default=8)
     p.add_argument('--jobs', type=int, default=2)
     p.add_argument('--build', default=ROOT + '/build/projects')
@@ -829,7 +841,8 @@ def main():
             return number, states, w
     failures = 0
     with ThreadPoolExecutor(options.jobs) as pool:
-        for found in pool.map(test, range(options.first, options.first + options.count)):
+        numbers = [int(n) for n in options.only.split(',')] if options.only else range(options.first, options.first + options.count)
+        for found in pool.map(test, numbers):
             if found:
                 failures += 1
                 number, states, w = found
@@ -843,7 +856,7 @@ def main():
                     write_failure(states, f'{build}/failure-{number}', w)
                     print(f'  reduced: {build}/failure-{number}, {len(states)} steps\n  {w.details}', flush=True)
     counts = ', '.join(f'{n} {what}' for what, n in sorted(tester.counts.items()))
-    print(f'projects {options.first} to {options.first + options.count - 1}: {failures} wrong ({counts})')
+    print(f'projects {options.only or f"{options.first} to {options.first + options.count - 1}"}: {failures} wrong ({counts})')
     return 1 if failures else 0
 
 

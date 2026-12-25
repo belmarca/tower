@@ -73,8 +73,9 @@ same as itself. `equal?` looks into pairs, vectors and strings, not records.
 the `a`, the compiler makes a compiled program of it; `(define-language name (read r) (run i))` is based on that. See
 SPECIALIZE.md.
 
-Beware: these procedures stop at the end of a list with `pair?`, and do not report an improper list, or something
-that is no list at all: `(map car 5)`, `(reverse 5)` and `(sort 5 <)` are `()`. `length` and `list-ref` do report it.
+Something that is not a list is an error where the procedure comes to its end: `(map car 5)` is "map: not a list: 5", and
+`(for-each print '(1 . 2))` prints 1 first. With several lists, the rest of a longer one is not looked at. The
+procedures that search (`memq`, `assq`, `find`, `any`, ...) and `list-copy` do not check: `(memq 'a 5)` is `#f`.
 
 ## Multiple values
 

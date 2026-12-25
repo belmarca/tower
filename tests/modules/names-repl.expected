@@ -1,0 +1,12 @@
+Type ,help for help.
+> > > > > ((mine 1) (my-when 2) (when 3) (my-when 3))
+> > compiled 4 procedures
+> ((my-when 4) (mine 4))
+> > ((shapes-area 1) (shapes-when 2) (shapes-assert 3) ((shapes-when 4) (shapes-assert 4) 4))
+> > > ((my-area 5) (double (shapes-area 5) (shapes-area 5)))
+> compiled 6 procedures
+> ((my-area 5) (double (shapes-area 5) (shapes-area 5)))
+> > ((my-macro 6) ((my-area 6) (double (shapes-area 6) (shapes-area 6))) (double (shapes-area 6) (shapes-area 6)))
+> > ((shapes-area 7) ((my-area 7) (double (shapes-area 7) (shapes-area 7))))
+> error: typed:20: cannot redefine a core form: if
+> 

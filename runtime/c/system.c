@@ -156,13 +156,28 @@ static void insert_symbol(word s)
     if (*slot == 0) { *slot = s; symbol_count++; }
 }
 
+static void lock_symbols(void)
+{
+    pthread_mutex_lock(&symbol_lock);
+    if (symbol_count == 0)
+        for (long i = 0; i < symbols_size; i++) insert_symbol(symbols[i]);
+}
+
+word intern_static(word symbol)
+{
+    word name = SYMBOL_NAME(symbol);
+    lock_symbols();
+    insert_symbol(symbol);
+    word s = *find_symbol(STRING_BYTES(name), STRING_LENGTH(name), SYMBOL_HASH(symbol));
+    pthread_mutex_unlock(&symbol_lock);
+    return s;
+}
+
 word intern(const char *bytes, size_t n, struct processor *P)
 {
     (void)P;
     word hash = hash_bytes(bytes, n);
-    pthread_mutex_lock(&symbol_lock);
-    if (symbol_count == 0)
-        for (long i = 0; i < symbols_size; i++) insert_symbol(symbols[i]);
+    lock_symbols();
     word s = symbol_slots ? *find_symbol(bytes, n, hash) : 0;
     if (s == 0) {
         size_t name_words = 1 + BYTES_TO_WORDS(n);

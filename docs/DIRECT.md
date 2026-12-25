@@ -110,7 +110,7 @@ at a variable: procedures of the same program or module that nobody assigns.
 
 - A procedure of another module, or of the library if that is compiled separately, is called through its global
   variable, as before: its first segment tries its own direct version. A procedure that calls such a one has
-  no direct version, unless the whole program is compiled at once.
+  no direct version, unless the whole program is compiled at once (`tower --whole`).
 - What is defined again in the REPL is seen by the same calls as before direct functions: those through the
   variable. After `,compile`, new versions call each other. `tests/debug/native.in` and `tests/modules` test
   both; their expected output was made by a compiler without direct functions.

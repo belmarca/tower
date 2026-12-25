@@ -20,12 +20,11 @@ from fuzz import COMPILER_MEMORY, ROOT
 from limited import run, stop_all_on_signals
 
 JOBS = os.environ.get('JOBS', '2')
-KNOWN = 'header,two,interrupt,relative'         # steps of projects.py that go wrong without any planted bug
 BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('parallel-assignment', 'variables of a loop that are exchanged are assigned one after the other', 'src/backend-c.scm',
      '(if clash?\n', '(if #f\n'),
     ('test-facts', 'what a test shows is believed in its other branch too', 'src/improve.scm',
-     '(let ((a (specialize (caddr t))))\n                  (undo-to! mark)', '(let ((a (specialize (caddr t))))\n                  #f'),
+     '(let ((a (specialize-types (caddr t))))\n                  (undo-to! mark)', '(let ((a (specialize-types (caddr t))))\n                  #f'),
     ('loop-types', 'variables of a loop keep the types of their first values', 'src/improve.scm',
      '(if (every-pair? eq? found types)', '(if #t'),
     ('join-facts', 'what the last path to a join has shown is believed for all', 'src/improve.scm',
@@ -62,8 +61,8 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('module-names', 'variables of different modules with one name are the same', 'src/modules.scm',
      '(if this-unit (symbol-append this-unit "#" name) name)', 'name', 'separate'),
     ('imported-names', 'an imported name wins over the definition of the module itself', 'src/modules.scm',
-     '(if this-unit (table-set! names n (full-name n)) (table-delete! names n))',
-     '(if this-unit (if (not (table-ref names n #f)) (table-set! names n (full-name n))) (table-delete! names n))', 'separate'),
+     '(table-delete! imports n) (table-set! imports n (global-of n))',
+     '(table-delete! imports n) (if (not (table-ref imports n #f)) (table-set! imports n (global-of n)))', 'separate'),
     ('interface-variables', 'different variables of one name become one, in what other modules inline', 'src/modules.scm',
      '(number->string (table-count names))', '"0"', 'separate'),
     ('interface-assigned', 'interfaces give the first value of variables that are assigned', 'src/modules.scm',
@@ -146,7 +145,7 @@ def hunt_projects(copy):
     done = 0
     for count in (4, 12, 32):
         status, out, err = run([ROOT + '/tests/modules/projects.py', '--tree', copy, '--build', copy + '/build/projects', '--first', str(done), '--count', str(count),
-                                '--quick', '--jobs', JOBS, '--no-reduce', '--without', KNOWN], 7200, 4 * COMPILER_MEMORY)
+                                '--quick', '--jobs', JOBS, '--no-reduce'], 7200, 4 * COMPILER_MEMORY)
         done += count
         if status not in (0, 1):
             return f'the tester itself failed: {status}: ' + err.decode('utf-8', 'replace')[-300:]

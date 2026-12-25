@@ -23,12 +23,12 @@
   (if (null? b)
       a
       (let loop ((a a))
-        (if (pair? a) (cons (car a) (loop (cdr a))) b))))
+        (if (pair? a) (cons (car a) (loop (cdr a))) (if (null? a) b (%trap 'append a #f))))))
 
 (define (%map1 f l)
   (if (pair? l)
       (let ((x (f (car l)))) (cons x (%map1 f (cdr l))))
-      '()))
+      (if (null? l) '() (%trap 'map l #f))))
 
 (define (%length l)
   (let loop ((l l) (n 0)) (if (pair? l) (loop (cdr l) (+ n 1)) n)))
@@ -231,11 +231,16 @@
   `(if ,e (if #f #f) (error "assertion failed:" ',e)))
 
 ;; Partial evaluation (docs/SPECIALIZE.md) changes how fast something is, not what it
-;; does. So whoever does not know about it can do without; the compiler knows better.
-(define-macro (specialized e) e)
-(define-macro (as-known e) e)
-(define-macro (as-unknown e) e)
-(define-macro (as-named name e) e)
+;; does. So whoever does not know about it can do without. The compiler does not use the
+;; first four macros: it has core forms of these names.
+(define-macro (%specialized e) e)
+(define-macro (%as-known e) e)
+(define-macro (%as-unknown e) e)
+(define-macro (%as-named name e) e)
+(define-macro (specialized e) (list '%specialized e))
+(define-macro (as-known e) (list '%as-known e))
+(define-macro (as-unknown e) (list '%as-unknown e))
+(define-macro (as-named name e) (list '%as-named name e))
 
 ;; (define-language name (read reader) (run interpreter)): name becomes a macro, such that
 ;;   (name "text" value ...)  is the interpreter applied to the program that the text is, and
@@ -379,13 +384,16 @@
       `(let ,(%row-bindings row)
          (if ,test (let () ,@body) ,(%fail! fail 2)))))
   (let ((body (%row-body row)))
-    (cond ((and (pair? (car body)) (eq? (car (car body)) 'when) (pair? (cdr body)))
+    (cond ((and (pair? (car body)) (pair? (cdr body)) (%named-when? (car (car body))))
            (let ((code (guarded (%cadr (car body)) (cdr body))))
              (if (null? rest)
                  (code fail)
                  (%match-else code (lambda () (%match-rows '() rest fail))))))
           ((and (null? (%row-bindings row)) (null? (cdr body))) (car body))
           (else `(let ,(%row-bindings row) ,@body)))))
+
+;; If the program has defined `when', then this can be another symbol that looks the same.
+(define (%named-when? x) (and (symbol? x) (string=? (symbol->string x) "when")))
 
 (define (%pattern-kind p)
   (cond ((symbol? p) 'any)

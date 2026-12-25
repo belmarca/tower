@@ -18,7 +18,8 @@ ending() {                              # status output program [x]
     else
         got=$(timeout 60 "$root/bin/tower" run e.scm 2>&1; echo "status $?")
     fi
-    got=$(printf '%s\n' "$got" | sed 's/ (lib\/.*//')     # the lines of the library will change
+    # The lines of the library will change; the first executable has it compiled
+    got=$(printf '%s\n' "$got" | sed 's/ (lib\/.*//; /^tower: compiling the library.*once$/d')
     if [ "$got" = "$2
 status $1" ]; then
         passed=$((passed + 1))
@@ -91,7 +92,7 @@ ending 70 'error: car: not a pair: 1
   1 in lambda (e.scm:3)
   2 in %map1
   3 in %main' '(import (scheme base) (tower threads))
-(define (first l) (let ((x (car l))) (+ x (car x))))
+(define (first l) (if (null? l) (first (list 0)) (let ((x (car l))) (+ x (car x)))))
 (for-each write-u8 (parallel-map (lambda (l) (+ 1 (first l))) (list (list 1))))'
 # Warnings say where, errors use the names of the program.
 ending 70 'e.scm:3: warning: unbound variable: missing

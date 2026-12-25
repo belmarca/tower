@@ -1,10 +1,13 @@
 #!/bin/sh
 # tower - compile a program to an executable
 #
-#     tower prog.scm -o prog        compile: the whole program at once, with the library
-#     tower -s prog.scm -o prog     separately: only what has changed of the program and its
+#     tower prog.scm -o prog        compile: only what has changed of the program and its
 #                                   modules (docs/MODULES.md), and the library just once
-#     tower prog.scm -o prog -g     with debugging symbols and sanitizers
+#     tower --whole prog.scm -o prog   all at once, with the library: takes longer, for a
+#                                   smaller executable, or if the program changes the library
+#                                   (fib: 0.44 MB instead of 1.4)
+#     tower prog.scm -o prog -g     for gdb: all at once, with symbols, sanitizers and -O1, so
+#                                   it is slow at other places than the usual program
 #     tower prog.scm -c -o prog.c   stop at the C code; without -o, print it
 #     tower prog.c   -o prog        start from the C code
 #     tower prog.scm -o prog --explain   what became of each (specialized ...)
@@ -36,10 +39,15 @@
 set -e
 root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
-optimize=${OPT:--O2} output= explain= only_c= input= debug= link= define= r7rs= separate=
+# Our static data are full of addresses. The loader has to be told where: in 24 bytes for each of them, or like this
+# in a small fraction of it. LDFLAGS comes later, so it can say -Wl,-z,nopack-relative-relocs.
+relocations=-Wl,-z,pack-relative-relocs
+case $LDFLAGS in *-fuse-ld=*) relocations= ;; esac   # gold does not know it, and stops
+optimize=${OPT:--O2} output= explain= only_c= input= debug= link= define= r7rs= whole=
 
 fail() { echo "tower: $*" >&2; exit 64; }
 is_r7rs() { grep -q '^(import[ (]\|^(define-library ' "$1"; }
+hides() { grep -q '^(hide-program)' "$1"; }         # from code that it evaluates: only a whole program can
 check_input() {
     [ ! -d "$1" ] || fail "$1 is a directory"
     [ -r "$1" ] || fail "cannot read $1 (tower --help shows how to use this command)"
@@ -62,12 +70,18 @@ if [ "$1" = --archive ]; then
     case $2 in exact) with=-exact ;; *) with= ;; esac
     library=$place/$(basename "$compiler")$with-library-$options.a
     if [ ! "$library" -nt "$compiler" ] || [ ! "$library" -nt "$root/build/runtime.a" ]; then
-        echo "tower: compiling the library${with:+ with exact numbers}, once" >&2
+        [ -w "$place" ] || fail "cannot write the compiled library in $place; TOWER_CACHE=directory chooses another place, --whole does without"
         new=$(mktemp -d "$library.XXXXXX")
         trap 'rm -rf "$new"' EXIT
         "$compiler" --library "$root/lib/" --compile$with-library "$new/library.c"
-        "$0" "$new/library.c" -o "$new/library.a" >&2
-        mv "$new/library.a" "$library"
+        hash=$(cat "$new/library.c" "$root"/runtime/c/* | sha256sum | cut -c 1-64)
+        if [ -f "$library" ] && [ "$hash" = "$(cat "$library.hash" 2>/dev/null)" ]; then
+            touch "$library"            # another compiler, but it makes the same of the library
+        else
+            echo "tower: compiling the library${with:+ with exact numbers}, once" >&2
+            "$0" "$new/library.c" -o "$new/library.a" >&2
+            rm -f "$library.hash"; mv "$new/library.a" "$library"; echo "$hash" >"$library.hash"
+        fi
     fi
     echo "$library"
     exit
@@ -127,7 +141,8 @@ while [ $# -gt 0 ]; do
         -g) debug=1 optimize="-O1 -g -fsanitize=address,undefined" ;;
         -c) only_c=1 ;;
         --explain) explain=--explain ;;
-        -s) separate=1 ;;
+        --whole) whole=1 ;;
+        -s) ;;                          # separately: that is what we do anyway
         -[ID]*) define="$define $1" ;;
         -[lL]*|*.o|*.a|*.so) link="$link $1" ;;
         --r7rs) r7rs=1 ;;
@@ -139,7 +154,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 if [ -z "$input" ]; then
-    [ -z "$output$only_c$debug$link$define$separate" ] || fail "which program? (tower --help shows how to use this command)"
+    [ -z "$output$only_c$debug$link$define$whole" ] || fail "which program? (tower --help shows how to use this command)"
     check_built
     [ -z "$r7rs" ] || compiler=$root/build/tower-r7rs
     edit=                               # line editing and history, if we can
@@ -158,10 +173,10 @@ fi
 
 output=${output:-a.out}
 [ -w "$(dirname "$output")" ] || fail "cannot write in $(dirname "$output")"
-case $input in *.c) [ -z "$separate" ] || fail "-s is for programs, not for C" ;; *) check_built ;; esac
+case $input in *.c) whole=1 ;; *) check_built; ! hides "$input" || whole=1 ;; esac
 
-if [ -n "$separate" ]; then             # the compiler links, and calls us with --archive
-    export OPT="$optimize" LIBRARY_CFLAGS="$CFLAGS" CFLAGS="$CFLAGS$define" LINK="$link $LDFLAGS" TOWER="$0" TOWER_COMPILER="$compiler"
+if [ -z "$whole$debug$steps" ]; then    # the compiler links, and calls us with --archive
+    export OPT="$optimize" LIBRARY_CFLAGS="$CFLAGS" CFLAGS="$CFLAGS$define" LINK="$relocations $link $LDFLAGS" TOWER="$0" TOWER_COMPILER="$compiler"
     exec "$compiler" --library "$root/lib/" $explain --separate "$input" "$output"
 fi
 
@@ -175,7 +190,7 @@ case $input in
 esac
 
 parts=$(sed -n '1s/^.*PARTS=\([0-9]*\).*/\1/p' "$c")
-link="$define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
+link="$relocations $define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
 flags="-std=gnu23 -fno-math-errno $optimize $CFLAGS -w ${steps:+-DEXPLORE}"
 cc() { ${CC:-gcc} $flags -I"$root/runtime/c" "$@"; }
 if [ "$parts" = 1 ]; then cc $link -c "$c" -o "$temporary/0.o"

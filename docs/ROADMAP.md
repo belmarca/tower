@@ -83,8 +83,10 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
       with measurements says no: short pauses make other programs 10 to 15% slower, and the memory cannot be promised
       (branch `generations`, docs/GENERATIONS.md and docs/MARKING.md there)
 - [x] `,trace` and `,break` of library procedures see calls from code that `,compile` made; for modules there is a note (question 14)
-- [~] After a change in a large module, compile only the part of its C that differs (branch `parts`, being measured): 6.75 s of CPU for
-      one procedure of a 308-line module is what is felt most
+- [~] After a change in a large module, compile only the part of its C that differs (branch `parts`). Measured with a prototype: one procedure
+      of a 308-line module takes gcc 0.8 s instead of 5.2, inserted lines 0.3; programs execute the same instructions if direct functions that
+      gcc inlines are repeated in each part; a module compiled for the first time costs 4 to 10% more. Needs: numbers of variables per
+      procedure, names instead of offsets for constants, only the declarations that a part uses
 - [ ] **Defects of separate compilation** (`tower -s`), all needed before it is the default; being repaired on branch `fast-cycle`: a
       changed C header is not noticed; two compilers in one directory can leave the object of one with the interface of the other;
       `-I.` with a relative path fails.
@@ -118,8 +120,12 @@ problems were fixed on the way; these remain, the most annoying first.
 - [ ] `(write-char (string-ref s i))` breaks text beyond ASCII, as strings are bytes: a decision about the language
 - [ ] Tables that keep the hash of each key (branch `table-hash`, built, not fully checked): word-count with a million words 0.75 to
       0.65 s, nothing for the compiler, and entries take half as much memory again. Only if large tables of strings matter
-- [ ] Regular expressions as a library, on `specialize`: a pattern that is known when we compile becomes a procedure for it, like the matcher in
+- [~] Regular expressions as a library (branch `regexp`), on `specialize`: a pattern that is known when we compile becomes a procedure for it, like the matcher in
       `examples/languages`; other patterns are interpreted by the same code. Then `format` in the same way
+- [~] **Defects of names, in main:** a macro of a module can mean a procedure of the user, if that is defined after the macro's use and has
+      the name of one that the macro needs; a user's macro called `list` can disturb the compiler; library macros call the user's `error`
+- [~] **Defects of compile time:** the library's new procedures for messages (22% for small whole programs, above); a procedure with many `assert`s
+      (667 in one body: 22 s)
 - [ ] Regular expressions, `format`; optional and keyword arguments; records as keys of tables
 
 ## Questions for you
@@ -159,12 +165,18 @@ Nothing waits for these; each says what is the case until you decide.
     to 0.31 s) and 200000 waiting threads too (10.9 to 7.8 s). The price: with 16 busy cores `threads` takes 268 MB instead of 189, and the waiting
     threads 504 instead of 363. `USUAL_BLOCKS` in heap.c sets this. Acceptable, or should memory count more?
 13. **Size of error messages.** `car: not a pair: 5` instead of `car: bad argument: 5`, and frames with names, cost every executable
-    about 50 KB (`fib` 506 to 557 KB), also those that never fail. Right for you, or an option that leaves the texts out?
+    about 50 KB (`fib` 506 to 557 KB), also those that never fail. Compiling a small program as a whole takes our compiler about 22% more
+    instructions since then (fib 244 to 298 million; its C grew from 611 to 826 KB), mostly from them: being looked at. Right for you, or an option that leaves the texts out?
 14. **Tracing library procedures in modules.** Compiled modules jump straight to the library, which makes them faster; `,trace string-join`
     in the REPL does not see these calls then, and will say so; `tower debug -t string-join` sees them. The REPL could
     compile modules once more for itself instead (some 15 lines, a second object for each module). Is the note enough?
 15. **Time of `make check`.** The checks of thread schedules and of replay take 105 s of CPU together. Keep them there, or fewer cases, with the rest
     in `make explore` (74 minutes, on demand)? Now: they stay.
+16. **Characters above ASCII in core strings.** Strings are bytes, so `(string-ref s i)` in "é" is a half of it, and `(write-char (string-ref s i))` writes
+    wrong text without an error (R7RS programs are right). Proposal: bytes from 128 become characters of their own kind, as in Emacs, which
+    are written as that one byte: copying is right then, and searching for ASCII stays fast; `(char->integer (string-ref s i))` on
+    binary data would have to be `byte-ref`. Or leave it as it is, documented? Other ways cost more: an error for such bytes,
+    counting code points (slow), no `string-ref` at all.
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.
