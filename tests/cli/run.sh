@@ -418,8 +418,8 @@ program cells.scm <<'END'
 (define c (counter 5))
 (c)
 (describe c)
-(define (f total l) (for-each (lambda (x) (set! total (+ total x))) l) total)
-(f 40 '(1 1 x))
+(define (f total l) (for-each (lambda (x) (set! total (+ total x))) l) (c 1) total)
+(f 40 '(1 1))
 END
 try 70 ' n = 6'      tower run cells.scm
 try 70 ' total = 42' tower run cells.scm

@@ -1,0 +1,13 @@
+1061003 characters printed, sum -772583
+a = b = 1 + 2 * (3 - 4) - 5;
+x =
+  -a * !(b + 1)
+      ? min(a, b, 100000, total)
+      : (c ? d : e) ? 1 : 2;
+a - (b - c) - d;
+something_long =
+  (first_operand + second_operand) * third_operand +
+    fourth_operand(1, 2, 3) / 5;
+line 2: expected an expression
+line 1: expected a variable before =
+line 1: strange character $
