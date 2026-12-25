@@ -295,7 +295,7 @@
         value
         s)))
 
-;; Arithmetic on numbers of any kind (src/exact.scm), that is, a call: if one operand is a flonum, so is the
+;; Arithmetic on numbers of any kind (src/arithmetic.scm), that is, a call: if one operand is a flonum, so is the
 ;; result. (Without this, one such call in a loop would spoil all its types.) If both are known to be
 ;; flonums, or one is a small constant, there is no need for the call.
 (define (arithmetic-call f)              ; the operation, or #f

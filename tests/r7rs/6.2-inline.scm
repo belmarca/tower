@@ -27,7 +27,7 @@
               numbers)
     found))
 
-(define procedures (list + - * / = < > <= >= sqrt inexact))
+(define procedures (list + - * / = < > <= >= sqrt inexact quotient remainder))
 
 ;; The names of the procedures come from where the macro is used: so they are
 ;; variables in the second copy of the expression.
@@ -39,19 +39,21 @@
        (check (differences (lambda variables e) (apply (lambda operations (lambda variables e)) procedures) 'variables) => '())
        (compare operations variables rest ...)))))
 
-(compare (+ - * / = < > <= >= sqrt inexact) (a)
+(compare (+ - * / = < > <= >= sqrt inexact quotient remainder) (a)
   (- a) (+ a 1) (+ 1 a) (- a 1) (- 1 a) (- 0 a) (* a 2) (* 0 a) (* a -1) (/ a 2) (/ 1 a) (/ a 0)
   (= a 0) (< a 0) (> 9007199254740992 a) (= a 9007199254740993) (< a 9007199254740993) (= a 9007199254740992)
   (+ a .5) (- .5 a) (* 1.5 a) (* a .5) (/ a 0.) (< a .1)
   (sqrt a) (inexact a) (sqrt (* a a)) (+ (sqrt a) 1) (- (sqrt a)) (sqrt (- a))
+  (quotient a 2) (remainder a 7) (quotient a -1) (quotient a 0) (remainder 100 a) (quotient a 2.) (inexact (+ a 1))
   (* a a) (+ (* a a a) (* 3 a) 1) (+ (* 2 3) a) (* a (/ 1 3)) (- (* a .5)))
 
-(compare (+ - * / = < > <= >= sqrt inexact) (a b)
+(compare (+ - * / = < > <= >= sqrt inexact quotient remainder) (a b)
   (+ a b) (- a b) (* a b) (/ a b) (= a b) (< a b) (> a b) (<= a b) (>= a b)
   (+ (* a b) a) (- (* a a) (* b b)) (* (- a b) (+ a b)) (/ (+ a b) (- a b))
   (+ a b a) (- a b 1) (* 2 a b) (/ a 2 b) (* (+ 1 2) a b) (* a (/ 1 3) b)
   (< (+ (* a a) (* b b)) 4.) (> (- a) b) (= (* a 2) (+ b 1)) (>= (sqrt a) (sqrt b))
   (+ (- a) (- b)) (- (- a (* b .5))) (+ (inexact a) b)
+  (quotient a b) (remainder a b) (+ (* (quotient a b) b) (remainder a b)) (quotient (* a (+ a b)) 2)
   ;; variables of a loop that start as flonums stay in registers, whatever a and b are
   (let loop ((i 0) (sum 0.)) (if (= i 3) sum (loop (+ i 1) (+ sum (* a b)))))
   (let loop ((i 0) (sum 0.) (product 1.))

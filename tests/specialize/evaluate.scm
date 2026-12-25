@@ -9,6 +9,7 @@
 (hide-program)
 (include "../../src/prims.scm")
 (include "../../src/expand.scm")
+(include "../../src/arithmetic.scm")
 (include "../../src/host.scm")
 (include "../../src/optimize.scm")
 (include "../../src/specialize.scm")

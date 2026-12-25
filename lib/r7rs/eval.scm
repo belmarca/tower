@@ -6,6 +6,7 @@
 
 (include "../../src/prims.scm")
 (include "../../src/expand.scm")
+(include "../../src/arithmetic.scm")
 (include "../../src/r7rs-names.scm")
 (include "../../src/r7rs-syntax.scm")
 (include "../../src/r7rs.scm")

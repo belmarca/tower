@@ -40,25 +40,29 @@ Binding forms bind aliases like other identifiers, so nothing is captured by acc
 An alias that is not bound where it is used means what its name meant at the
 definition. Literals such as `else` are recognized by meaning, not by spelling.
 
-**Numbers.** Fixnums and flonums are those of the core. `+ - * / sqrt inexact = < > <= >=` are
-compiled in line for them, with tests of the types and for overflow; all else is a call. Larger integers and
-ratios are those of `lib/exact.scm` ([NUMBERS](NUMBERS.md)), made only when a result needs them. Nested
-arithmetic, as in `(+ (* a b) c)`, tests once whether all operands are flonums, and then
-computes with doubles in registers. A variable of a loop that starts as a flonum and is only
-changed by arithmetic stays in a register. Seconds of CPU time, best of five, on a busy machine:
+**Numbers.** Integers of any size, ratios and flonums are those of `lib/exact.scm` ([NUMBERS](NUMBERS.md)), and arithmetic is
+compiled as in files with `(exact-numbers)`, by the same code (`src/arithmetic.scm`): `+ - * / = < > <= >= quotient remainder`
+test for two fixnums whose result is one, then for two flonums, and call a procedure for all else. `sqrt` and `inexact` have
+the case of a flonum in line. The compiler follows the types from there: a sum that starts as a flonum stays in a
+register ([FLONUM-LOOPS](FLONUM-LOOPS.md)), and procedures like fib become direct functions ([DIRECT](DIRECT.md)).
 
-| | core language | R7RS | R7RS, flonums not in line |
-|---|---|---|---|
-| nbody | 0.30 | 0.33 | 0.88 |
-| mandelbrot | 0.09 | 0.09 | 1.93 |
-| matmul | 0.08 | 0.14 | 0.48 |
-| spectral-norm | 0.07 | 0.36 | 1.04 |
-| fib | 0.17 | 0.21 | 0.19 |
+| | core, s | R7RS, s | R7RS before, s | instructions, now/before | machine code, now/before |
+|---|--:|--:|--:|--:|--:|
+| spectral-norm | 0.28 | 0.42 | 1.45 | 0.31 | 1.04 |
+| fib | 0.28 | 0.28 | 0.84 | 0.34 | 1.03 |
+| word-count | 0.18 | 0.32 | 0.34 | 0.66 | 0.92 |
+| bytecode | 0.73 | 0.70 | 0.97 | 0.74 | 0.97 |
+| nbody | 0.51 | 0.42 | 0.48 | 0.84 | 1.09 |
+| matmul | 0.21 | 0.33 | 0.35 | 0.89 | 1.01 |
+| mandelbrot | 0.80 | 0.80 | 0.74 | 1.00 | 0.97 |
 
-This has a price. Programs full of arithmetic on variables of unknown type become larger: nbody takes 27 s
-of CPU time to compile instead of 20. And where a sum is returned, as in fib, there is a test for
-space, since a flonum might have to be boxed: five more instructions, also for fixnums.
+Seconds of CPU time, the best of seven or nine interleaved runs on a busy machine; "before", `src/r7rs.scm` had its own expansion of
+arithmetic; the compiler is 111 lines shorter without it. Instructions were counted one by one on small problems, without the start. Of the other programs in `bench/`,
+quicksort needs 0.81 of the instructions, ack 0.73, list-ops 0.68, binary-trees 0.67, nqueens 0.64, and closures, fannkuch and sieve 0.93 to 0.97.
+mandelbrot does not execute more than before. Its difference comes from where the code is placed: aligned in four ways, both versions
+take between 0.33 and 0.35 s on a smaller problem.
 
+`eval` uses the same expansion, so the evaluator (`lib/eval.scm`) has the operations that it needs. There, fib of 30 takes 0.44 s instead of 0.79.
 **Strings** are records pointing to the characters: a byte string if all of them are
 below 256, otherwise a vector of characters. So `string-ref` and `string-set!` take
 constant time, and ordinary text is compact. `string-set!` converts to the second kind
