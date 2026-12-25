@@ -87,6 +87,9 @@
   (define (both ok? what otherwise) (says (if (and (ok? a) (ok? b)) otherwise (string-append "not both " what))))
   (case op
     ((car cdr set-car! set-cdr!) (not-a "a pair"))
+    ((length append reverse map for-each append-map filter fold-left fold-right sort list->vector)
+     (not-a "a list"))
+    ((apply) (says "the last argument is not a list"))
     ((vector-ref vector-set!) (index "a vector" (vector? a)))
     ((byte-ref) (set! op 'string-ref/byte-ref) (index "a string" (string? a)))
     ((byte-set!) (set! op 'string-set!/byte-set!) (index "a string" (string? a)))

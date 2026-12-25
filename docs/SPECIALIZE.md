@@ -23,10 +23,10 @@ compiler then compiles like any other. This is called partial evaluation; `src/s
 
 `tower prog.scm -o prog --explain` shows what the compiler has made of it:
 
-    specialized in factorial: 228 steps, 11 versions, 0 restarts; 10 operations left
+    specialized in factorial: 228 steps, 11 versions, 0 restarts; 8 operations left
     (define (run~1 x) (if (= x 0) 1 (* x (run~1 (- x 1)))))
     (define (factorial x) (run~1 x))
-    specialized in square+1: 58 steps, 7 versions, 0 restarts; 4 operations left
+    specialized in square+1: 58 steps, 7 versions, 0 restarts; 3 operations left
     (define (square+1 x) (+ (* x x) 1))
 
 There is no `match`, no list and no `eval` left. The recursion of the interpreted program became a recursive
@@ -143,10 +143,10 @@ our tests that ends takes 2.9 s and 334 MB. (`tests/specialize/errors/`.)
 
 ## Limits
 
-- **The interpreter must be visible.** If it comes with `use` from a module compiled separately (`tower run`, `tower -s`),
+- **The interpreter must be visible.** If it comes with `use` from another module, which is compiled separately,
   only its name is known here. The program is right, but not specialized, and the compiler warns. `include` it, or
-  compile the program as a whole. What is in one file, with what it includes, is specialized in every mode, and so are files with
-  `#lang`, which includes the language. So if `tower -s` became the default, only interpreters in modules of their own would be affected.
+  compile the program as a whole, with `tower --whole`. What is in one file, with what it includes, is always specialized, and so are files with
+  `#lang`, which includes the language.
 - **Known data are constants.** Changing them is an error at compile time if it is seen, and otherwise undefined, as for
   every quoted constant. Lists in global variables count as constants only if the program never uses `set-car!` or `set-cdr!`.
 - A procedure that is made real in two places is two procedures: do not compare procedures with `eq?`.

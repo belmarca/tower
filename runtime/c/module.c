@@ -8,6 +8,7 @@
 ** table `symbols`, and when linking the module we
 **
 **   1. look up each of its symbols by name, and put the one found in the table;
+**      if there is none, that of the module becomes the one for all;
 **   2. make the module's constants refer to those symbols too;
 **   3. give the global variables that hold procedures from the start their value.
 **
@@ -52,11 +53,14 @@ static int own_symbol(struct module *m, word w)
     return p >= m->data && p < m->data + m->data_size && KIND_OF(w) == KIND_SYMBOL;
 }
 
+/* Static symbols have a procedure as their value, or none; after `link_module', perhaps another symbol. */
+static int own_symbol_replaced(word s) { return HAS_KIND(SYMBOL_VALUE(s), KIND_SYMBOL); }
+
 static void link_module(struct module *m)
 {
     for (long i = 0; i < m->symbols_size; i++) {
-        word own = m->symbols[i], name = SYMBOL_NAME(own), value = SYMBOL_VALUE(own);
-        word s = intern((const char *)STRING_BYTES(name), STRING_LENGTH(name), &vm);
+        word own = m->symbols[i], value = SYMBOL_VALUE(own), s = intern_static(own);
+        if (s == own) continue;
         if (value != UNBOUND) STORE(SYMBOL_VALUE(s), value);
         SYMBOL_VALUE(own) = s;                          /* so that the next loop finds it */
         m->symbols[i] = s;
@@ -64,7 +68,7 @@ static void link_module(struct module *m)
     for (word *p = m->data, *end = p + m->data_size; p < end; )
         if (IS_HEADER(*p) && HEADER_KIND(*p) >= KIND_RAW) p += OBJECT_WORDS(*p);
         else {
-            if (own_symbol(m, *p)) *p = SYMBOL_VALUE(*p);
+            if (own_symbol(m, *p) && own_symbol_replaced(*p)) *p = SYMBOL_VALUE(*p);
             p++;
         }
     number_host_objects(m);
@@ -107,7 +111,10 @@ SEGMENT(rt_end)
 {
     static struct module *const *next;                      /* only the main thread comes here */
     if (!next && linked_modules) {
-        for (next = linked_modules; *next; next++) link_module(*next);
+        /* The main program first: it refers to its own symbols without the table, unless the library has them. */
+        for (next = linked_modules; next[1]; next++) {}
+        link_module(*next);
+        for (struct module *const *other = linked_modules; other < next; other++) link_module(*other);
         next = linked_modules;
     }
     if (!next || !*next) exit(0);                           /* host code may have things to do then */

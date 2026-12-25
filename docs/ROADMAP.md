@@ -122,6 +122,10 @@ problems were fixed on the way; these remain, the most annoying first.
       0.65 s, nothing for the compiler, and entries take half as much memory again. Only if large tables of strings matter
 - [~] Regular expressions as a library (branch `regexp`), on `specialize`: a pattern that is known when we compile becomes a procedure for it, like the matcher in
       `examples/languages`; other patterns are interpreted by the same code. Then `format` in the same way
+- [~] **Defects of names, in main:** a macro of a module can mean a procedure of the user, if that is defined after the macro's use and has
+      the name of one that the macro needs; a user's macro called `list` can disturb the compiler; library macros call the user's `error`
+- [~] **Defects of compile time:** the library's new procedures for messages (22% for small whole programs, above); a procedure with many `assert`s
+      (667 in one body: 22 s)
 - [ ] Regular expressions, `format`; optional and keyword arguments; records as keys of tables
 
 ## Questions for you
@@ -161,12 +165,18 @@ Nothing waits for these; each says what is the case until you decide.
     to 0.31 s) and 200000 waiting threads too (10.9 to 7.8 s). The price: with 16 busy cores `threads` takes 268 MB instead of 189, and the waiting
     threads 504 instead of 363. `USUAL_BLOCKS` in heap.c sets this. Acceptable, or should memory count more?
 13. **Size of error messages.** `car: not a pair: 5` instead of `car: bad argument: 5`, and frames with names, cost every executable
-    about 50 KB (`fib` 506 to 557 KB), also those that never fail. Right for you, or an option that leaves the texts out?
+    about 50 KB (`fib` 506 to 557 KB), also those that never fail. Compiling a small program as a whole takes our compiler about 22% more
+    instructions since then (fib 244 to 298 million; its C grew from 611 to 826 KB), mostly from them: being looked at. Right for you, or an option that leaves the texts out?
 14. **Tracing library procedures in modules.** Compiled modules jump straight to the library, which makes them faster; `,trace string-join`
     in the REPL does not see these calls then, and will say so; `tower debug -t string-join` sees them. The REPL could
     compile modules once more for itself instead (some 15 lines, a second object for each module). Is the note enough?
 15. **Time of `make check`.** The checks of thread schedules and of replay take 105 s of CPU together. Keep them there, or fewer cases, with the rest
     in `make explore` (74 minutes, on demand)? Now: they stay.
+16. **Characters above ASCII in core strings.** Strings are bytes, so `(string-ref s i)` in "é" is a half of it, and `(write-char (string-ref s i))` writes
+    wrong text without an error (R7RS programs are right). Proposal: bytes from 128 become characters of their own kind, as in Emacs, which
+    are written as that one byte: copying is right then, and searching for ASCII stays fast; `(char->integer (string-ref s i))` on
+    binary data would have to be `byte-ref`. Or leave it as it is, documented? Other ways cost more: an error for such bytes,
+    counting code points (slow), no `string-ref` at all.
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.

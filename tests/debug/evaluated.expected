@@ -3,7 +3,7 @@ Type ,help for help.
   0 in f (typed:1): name = x
 1>   0 in f (typed:1): name = x
 1> x
-1> > > error: length: bad argument: (1 . 2)
+1> > > error: length: not a list: (1 . 2)
   0 in length (lib/base.scm:N)
   1 in last-is-library (typed:6): l = (1 . 2)
 1>   1 in last-is-library (typed:6): l = (1 . 2)

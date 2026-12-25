@@ -23,12 +23,12 @@
   (if (null? b)
       a
       (let loop ((a a))
-        (if (pair? a) (cons (car a) (loop (cdr a))) b))))
+        (if (pair? a) (cons (car a) (loop (cdr a))) (if (null? a) b (%trap 'append a #f))))))
 
 (define (%map1 f l)
   (if (pair? l)
       (let ((x (f (car l)))) (cons x (%map1 f (cdr l))))
-      '()))
+      (if (null? l) '() (%trap 'map l #f))))
 
 (define (%length l)
   (let loop ((l l) (n 0)) (if (pair? l) (loop (cdr l) (+ n 1)) n)))

@@ -1,7 +1,7 @@
-specialized in factorial: 228 steps, 11 versions, 0 restarts; 10 operations left
+specialized in factorial: 228 steps, 11 versions, 0 restarts; 8 operations left
 (define (run~1 x) (if (= x 0) 1 (* x (run~1 (- x 1)))))
 (define (factorial x) (run~1 x))
-specialized in f: 352 steps, 9 versions, 0 restarts; 35 operations left
+specialized in f: 352 steps, 9 versions, 0 restarts; 31 operations left
   forgets (i) of loop
 (begin
   (set-global! interpreter#log '())
