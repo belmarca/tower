@@ -32,4 +32,5 @@
 
 (define (r7:features) (map string->symbol %features))
 (define %features
-  '("r7rs" "exact-closed" "ieee-float" "full-unicode" "ratios" "posix" "unix" "linux" "tower"))
+  '("r7rs" "exact-closed" "ieee-float" "full-unicode" "ratios" "posix" "unix" "linux" "tower"
+    "srfi-1" "srfi-6" "srfi-8" "srfi-9" "srfi-11" "srfi-16" "srfi-23" "srfi-39" "srfi-69"))      ; lib/srfi/

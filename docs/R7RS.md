@@ -20,6 +20,8 @@ built on the core. The core knows nothing of it and pays nothing for it.
     src/r7rs-repl.scm       the REPL and the debugger: src/repl.scm with other procedures for some parts
     src/r7rs-main.scm       the compiler as a program: build/tower-r7rs
     lib/r7rs/               the run-time library, written in the core language
+    lib/r7rs/tables.scm     hash codes of any object, and tables: for circular data and SRFI 69
+    lib/srfi/               the SRFIs, as R7RS libraries
     runtime/c/r7rs.c        three small system calls
 
 **Two front ends, one compiler.** `src/r7rs.scm` takes the place of `src/expand.scm`
@@ -142,6 +144,48 @@ What is particular to R7RS programs (`lib/r7rs/threads.scm`):
   thread goes on with a copy of the first one's work; this is hardly ever useful.
 - Two threads that force the same promise at the same time may both compute it. Pairs,
   strings and vectors that several threads change need a mutex.
+
+## SRFIs
+
+    (import (scheme base) (scheme write) (srfi 1) (srfi 69))
+    (define ages (make-hash-table equal?))
+    (for-each (lambda (name age) (hash-table-set! ages name age)) '("Ada" "Alan") '(36 41))
+    (write (fold + 0 (hash-table-values ages)))             ; 77
+
+| SRFI | |
+|--:|---|
+| 1 | lists. Some of the `!` procedures reuse the pairs, others do the same as those without `!`: use what they return. |
+| 8 | `receive` |
+| 69 | hash tables, see below |
+| 6, 9, 11, 16, 23, 39 | string ports, `define-record-type`, `let-values`, `case-lambda`, `error`, parameters: parts of R7RS, there for programs that import them by number |
+
+`(features)` has their names, `srfi-1`..., and `(cond-expand ((library (srfi 1)) ...))` works too.
+
+They are files, `lib/srfi/N.sld`, written in R7RS after the text of each SRFI. A library that the compiler does not contain is looked for next
+to the program, then there; so a program's own `srfi/1.sld` is used instead of ours. As only what is used gets compiled, a program that
+imports none pays nothing. An executable that calls `eval` finds the libraries next to it, but not the installed ones; with `tower run`
+it finds both.
+
+**Hash tables.** Tables keep the order of insertion, so `hash-table-walk` and the others give the same order in each run. Any equivalence can be the first argument of
+`make-hash-table`; `eq?`, `eqv?`, `equal?`, `=`, `string=?` and `string-ci=?` have a hash function, others need one as the second
+argument, a procedure of one argument that returns an exact integer.
+
+- Numbers are found as the equivalence says: with `eqv?` and `equal?`, 2 and 2.0 are different keys, so are 0.0 and -0.0, and +nan.0 finds itself.
+- Keys of `equal?` may be circular or very large. Their hash code depends on 255 of their nodes at most.
+- **Do not change a key while it is in a table** with `equal?` or `string=?`: then it may not be found, by the old value or the new one. `eq?` and
+  `eqv?` tables do not mind.
+- Several threads may look things up at once. One that changes a table must be alone with it: use a mutex. Without, answers may
+  be wrong.
+- There are no weak keys: what is in a table stays alive. (The collector would need a list of the tables with such keys, and after marking or copying a pass over their
+  entries that deletes those whose keys were not reached, repeated until nothing more is reached if the values are only to live with their keys.)
+
+## (tower core)
+
+    (import (only (tower core) string-hash shift-left))
+
+gives names of the core, as they are: **strings are bytes there**, what R7RS calls bytevectors.
+It works only with `only`, which may be inside `prefix` or `rename`; without it nothing is imported. This is for libraries that need
+something R7RS does not have, like ours. Its names may change.
 
 ## (tower specialize)
 
