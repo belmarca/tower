@@ -1,10 +1,10 @@
-;;; tables.scm -- hash codes of any object, and hash tables with any objects as keys.
+;;; tables.scm -- hash tables with any objects as keys.
 ;;;
-;;; The tables with eq? serve equal? and write, for circular data, and the front end. Those
-;;; with other equivalences are for (srfi 69): lib/srfi/69.sld.
+;;; Those with eq? serve equal? and write, for circular data, and the front end. What else (srfi 69) needs,
+;;; other hash codes and deletions, is in lib/srfi/69.sld: each `tower run' reads this file.
 ;;;
-;;; `entries' is [key0 value0 code0 key1 value1 code1 ...] in the order of insertion, so
-;;; what a program prints of a table never depends on addresses. `index' is an open addressing
+;;; `entries' is [key0 value0 code0 key1 value1 code1 ...] in the order of insertion, with -1 as the
+;;; code of a key that was deleted; so what a program prints of a table never depends on addresses. `index' is an open addressing
 ;;; table of fixnums that contain
 ;;;
 ;;;     the hash code of a key, 31 bits | its place in entries, 29 bits         or -1: free
@@ -15,9 +15,9 @@
 ;;; **Addresses.** Some objects have nothing to hash but their address, and the garbage collector
 ;;; moves them. Bit 0 of a hash code says that it depends on an address. The last element
 ;;; of the index is the number of collections, (%gc-count), when all such keys had their places,
-;;; or #f if there are none. If there has been a collection since, whoever looks for such a
-;;; key makes a new index first. If there is one while we search, we may miss the key; then,
-;;; which is rare, we look through all entries. So this ends, however many collections there are.
+;;; or #f if there are none. If there has been a collection since, or there is one during the search,
+;;; whoever looks for such a key goes through all entries, and makes a new index for the next
+;;; one. So this ends, however many collections there are.
 ;;;
 ;;; **Threads.** Several can look things up in a table at once: a new index takes the place of
 ;;; the old one in one step when it is complete, and the entries stay where they are. Who changes a
@@ -55,77 +55,18 @@
 (define-macro (%word-hash x) `(%code (if (fixnum? ,x) ,x (%fxxor (symbol-hash ,x) 1))))
 (define-macro (%simple? x) `(if (fixnum? ,x) #t (symbol? ,x)))
 
-;; For eq?. An address is a fixnum when its tag has been cleared (docs/VALUES.md, rule 2).
+;; An address is a fixnum when its tag has been cleared (docs/VALUES.md, rule 2).
+(define-macro (%address-code x) `(%fxor (%code (%fxand ,x -1)) 1))
+;; The code of a key whose code is known to depend on an address
+(define-macro (%code-again hash x) `(if (eq? ,hash %eq-hash) (%address-code ,x) (,hash ,x)))
+
+;; For eq?
 (define (%eq-hash x)
-  (cond ((%simple? x) (%word-hash x))
+  (cond ((pair? x) (%address-code x))
+        ((%simple? x) (%word-hash x))
         ((char? x) (%code (- -1 (char->integer x))))
         ((if (flonum? x) #t (if (null? x) #t (boolean? x))) (%code (%hash x)))
-        (else (%fxor (%code (%fxand x -1)) 1))))
-
-;; Another kind of number that eqv? compares by value must be added here.
-(define (%eqv-hash x)
-  (if (if (bignum? x) #t (ratio? x)) (%code (%hash x)) (%eq-hash x)))
-
-;; For equal?. Keys may be circular, or large: only their first 255 nodes count. Fewer would be faster for
-;; keys that differ at once, but those that do not all have the same code. A position in a game is a
-;; list of 100 nodes, and to find it, equal? has to look at all of them anyway.
-(define (%equal-hash x)
-  (cond ((if (pair? x) #t (vector? x))
-         (let ((s (%hash-nodes 255 x)))
-           (%fxor (%code (%shift-right s 10)) (%fxand (%shift-right s 8) 1))))
-        ((text? x) (%code (%text-hash x)))
-        ((string? x) (%code (+ 1 (string-hash x))))
-        (else (%eqv-hash x))))
-
-;; s is a fixnum: bits 0-7, how many nodes we may still look at; bit 8, whether an address has been used;
-;; bit 9, that none may be; the others, a hash code of what we have seen.
-(define (%hash-nodes s x)
-  (cond ((eq? (%fxand s 255) 0) s)
-        ((pair? x)
-         (let ((s (%blend (%wrap- s 1) 17)) (a (car x)))
-           (%hash-nodes (if (%simple? a) (%hash-word s a) (%hash-part s a)) (cdr x))))
-        ((vector? x)
-         (let ((n (vector-length x)))
-           (let loop ((i 0) (s (%blend (%wrap- s 1) (+ n 100))))
-             (cond ((= i n) s)
-                   ((eq? (%fxand s 255) 0) s)
-                   ((if (= i 128) (> n 255) #f) (loop (- n 100) s))             ; also the end of a long one
-                   (else (loop (+ i 1) (%hash-part s (vector-ref x i))))))))
-        ((%simple? x) (%hash-word s x))
-        (else
-         (let ((h (%equal-hash x)) (s (%wrap- s 1)))
-           (cond ((eq? (%fxand h 1) 0) (%blend s h))
-                 ((eq? (%fxand s 512) 0) (%blend (%fxor s 256) h))
-                 (else (%blend s 7)))))))
-(define (%hash-word s x)
-  (if (eq? (%fxand s 255) 0) s (%blend (%wrap- s 1) (if (fixnum? x) x (symbol-hash x)))))
-;; One eighth of the nodes left is kept for what comes after x.
-(define (%hash-part s x)
-  (let ((kept (%shift-right (%fxand s 255) 3)))
-    (%wrap+ (%hash-nodes (%wrap- s kept) x) kept)))
-(define (%blend s h)
-  (%fxor (%shift-left (%shift-right (%wrap* (%wrap+ (%wrap* (%shift-right s 10) 31) h) 880753656798294137) 30) 10)
-         (%fxand s 1023)))
-
-;; The same for the same characters, however they are stored (strings.scm).
-(define (%text-hash t)
-  (let ((chars (text-chars t)))
-    (if (string? chars)
-        (string-hash chars)
-        (let* ((n (vector-length chars)) (bytes (make-string n 0)))
-          (let loop ((i 0) (h n) (wide? #f))
-            (if (= i n)
-                (if wide? h (string-hash bytes))
-                (let ((c (char->integer (vector-ref chars i))))
-                  (if (< c 256) (byte-set! bytes i c))
-                  (loop (+ i 1) (%mix (wrap+ (wrap* h 31) c)) (if wide? #t (>= c 256))))))))))
-
-;; For everybody: not negative, and it stays the same when objects move. Of an object that has nothing to hash
-;; but its address, it only says that there is one.
-(define (%stable-hash x)
-  (if (if (pair? x) #t (vector? x))
-      (%shift-right (%code (%shift-right (%hash-nodes 767 x) 10)) 1)
-      (let ((h (%equal-hash x))) (if (eq? (%fxand h 1) 0) (%shift-right h 1) 7))))
+        (else (%address-code x))))
 
 ;;; ---------------------------------------------------------------- Search
 
@@ -166,49 +107,44 @@
            (let ((at (%search index t k h)))
              (cond ((>= at 0) at)
                    ;; Not there, if h and the index are from after the last collection.
-                   ((if (eq? h ((dictionary-hash t) k)) (eq? (%collections index) (%gc-count)) #f) -1)
+                   ((if (eq? h (let ((hash (dictionary-hash t))) (%code-again hash k))) (eq? (%collections index) (%gc-count)) #f) -1)
                    (else (%find-moved t k)))))
           (else (%find-moved t k)))))
+;; Make a new index for the next search. This one looks through the entries, which is right whatever moves.
 (define (%find-moved t k)
-  (let* ((index (%current-index t)) (h ((dictionary-hash t) k)) (at (%search index t k h)))
-    (if (if (>= at 0) #t (eq? (%collections index) (%gc-count)))
-        at
-        (let loop ((at (- (dictionary-used t) 3)))          ; objects have moved in the meantime
-          (cond ((< at 0) -1)
-                ((let ((key (vector-ref (dictionary-entries t) at)))
-                   (if (eq? key k) #t (if (eq? key %hole) #f ((dictionary-same? t) key k))))
-                 at)
-                (else (loop (- at 3))))))))
-
-(define (%current-index t)
-  (let ((index (dictionary-index t)))
-    (if (eq? (%collections index) (%gc-count))
-        index
-        (let ((new (%index-of (dictionary-entries t) (dictionary-used t) (- (vector-length index) 1) (dictionary-hash t))))
-          (set-dictionary-index! t new)
-          new))))
+  (let ((entries (dictionary-entries t)) (used (dictionary-used t)))
+    (if (not (eq? (%collections (dictionary-index t)) (%gc-count)))
+        (set-dictionary-index! t (%index-of entries used (- (vector-length (dictionary-index t)) 1) (dictionary-hash t))))
+    (let loop ((at 0))
+      (cond ((>= at used) -1)
+            ((let ((key (vector-ref entries at)))
+               (if (eq? key k) #t (if (eq? key %hole) #f ((dictionary-same? t) key k))))
+             at)
+            (else (loop (+ at 3)))))))
 
 ;;; ---------------------------------------------------------------- Changes
 
-(define (%place! index h at)
-  (let* ((mask (%index-mask index)) (start (%index-start h mask)))
-    (let loop ((i start))
-      (if (%fx< (vector-ref index i) 0)
-          (vector-set! index i (%make-word h at))
-          (let ((i (%fxand (%wrap+ i 1) mask))) (if (not (eq? i start)) (loop i)))))))
+;; Half of the index is free, so there is a place.
+(define-macro (%place! index mask h at)
+  `(let ((mask ,mask))
+     (let loop ((i (%index-start ,h mask)))
+       (if (%fx< (vector-ref ,index i) 0)
+           (vector-set! ,index i (%make-word ,h ,at))
+           (loop (%fxand (%wrap+ i 1) mask))))))
 
 (define (%index-of entries used size hash)
-  (let ((index (%new-index size)) (collections (%gc-count)))    ; before we look at any address
-    (let loop ((at 0))
-      (cond ((>= at used) index)
-            ((eq? (vector-ref entries at) %hole) (loop (+ at 3)))
-            (else
-             (let ((h (vector-ref entries (+ at 2))))
-               (if (eq? (%fxand h 1) 0)
-                   (%place! index h at)
-                   (begin (vector-set! index size collections)
-                          (%place! index (hash (vector-ref entries at)) at)))
-               (loop (+ at 3))))))))
+  (let ((index (%new-index size)) (mask (- size 1)) (collections (%gc-count)))          ; before we look at any address
+    (let next ((at 0))
+      (if (%fx< at used)
+          (let ((h (vector-ref entries (%wrap+ at 2))))
+            (cond ((%fx< h 0))          ; a hole
+                  ((eq? (%fxand h 1) 0) (%place! index mask h at))
+                  (else
+                   (let* ((k (vector-ref entries at)) (h (%code-again hash k)))
+                     (vector-set! index size collections)
+                     (%place! index mask h at))))
+            (next (%wrap+ at 3)))
+          index))))
 
 ;; The entries are full: leave out the holes, and take a size of which at most half is used then.
 (define (%make-room! t)
@@ -216,18 +152,20 @@
          (size (let fit ((size 8)) (if (> needed size) (fit (* 2 size)) size)))
          (entries (%new-entries size)))
     (if (> (vector-length entries) 536870912) (error "too many keys in a table"))
-    (let loop ((from 0) (to 0))
-      (cond ((>= from used)
-             (set-dictionary-index! t (%index-of entries to size (dictionary-hash t)))
-             (set-dictionary-entries! t entries)
-             (set-dictionary-used! t to)
-             (set-dictionary-holes! t 0))
-            ((eq? (vector-ref old from) %hole) (loop (+ from 3) to))
-            (else
-             (vector-set! entries to (vector-ref old from))
-             (vector-set! entries (+ to 1) (vector-ref old (+ from 1)))
-             (vector-set! entries (+ to 2) (vector-ref old (+ from 2)))
-             (loop (+ from 3) (+ to 3)))))))
+    (let ((to (if (eq? (dictionary-holes t) 0)
+                  (begin (vector-copy! entries 0 old 0 used) used)
+                  (let loop ((from 0) (to 0))
+                    (cond ((>= from used) to)
+                          ((%fx< (vector-ref old (+ from 2)) 0) (loop (+ from 3) to))
+                          (else
+                           (vector-set! entries to (vector-ref old from))
+                           (vector-set! entries (+ to 1) (vector-ref old (+ from 1)))
+                           (vector-set! entries (+ to 2) (vector-ref old (+ from 2)))
+                           (loop (+ from 3) (+ to 3))))))))
+      (set-dictionary-index! t (%index-of entries to size (dictionary-hash t)))
+      (set-dictionary-entries! t entries)
+      (set-dictionary-used! t to)
+      (set-dictionary-holes! t 0))))
 
 ;; Add a key known to be absent.
 (define (dictionary-add! t k h v)
@@ -237,11 +175,11 @@
     (vector-set! entries (+ at 1) v)
     (vector-set! entries (+ at 2) h)
     (if (eq? (%fxand h 1) 0)
-        (%place! index h at)
+        (%place! index (%index-mask index) h at)
         ;; Its address may have changed since h was computed. If the others have moved too, the index is
         ;; no longer good for any of them: no number of collections is -1.
         (let ((collections (%gc-count)) (last (- (vector-length index) 1)))
-          (%place! index ((dictionary-hash t) k) at)
+          (let* ((hash (dictionary-hash t)) (h (%code-again hash k))) (%place! index (%index-mask index) h at))
           (if (not (eq? (vector-ref index last) collections))
               (vector-set! index last (if (vector-ref index last) -1 collections)))))
     (set-dictionary-used! t (+ at 3))))
@@ -255,27 +193,6 @@
 (define (dictionary-ref t k default)
   (let ((at (dictionary-find t k (%code-of t k))))
     (if (%fx>= at 0) (vector-ref (dictionary-entries t) (%wrap+ at 1)) default)))
-
-;; The index still leads to the hole, so that a search goes on behind it.
-(define (dictionary-delete! t k)
-  (let ((at (dictionary-find t k (%code-of t k))) (entries (dictionary-entries t)))
-    (when (>= at 0)
-      (vector-set! entries at %hole)
-      (vector-set! entries (+ at 1) #f)
-      (set-dictionary-holes! t (+ (dictionary-holes t) 1)))))
-
-(define (dictionary-copy t)
-  (make-dictionary (vector-copy (dictionary-index t)) (vector-copy (dictionary-entries t))
-                   (dictionary-used t) (dictionary-holes t) (dictionary-hash t) (dictionary-same? t)
-                   (dictionary-words? t) (dictionary-note t)))
-
-;; (f key value acc), from the last entry to the first: handy to build lists. f may delete entries, and change values.
-(define (dictionary-fold-back f acc t)
-  (let ((entries (dictionary-entries t)))
-    (let loop ((at (- (dictionary-used t) 3)) (acc acc))
-      (cond ((< at 0) acc)
-            ((eq? (vector-ref entries at) %hole) (loop (- at 3) acc))
-            (else (loop (- at 3) (f (vector-ref entries at) (vector-ref entries (+ at 1)) acc)))))))
 
 ;;; ---------------------------------------------------------------- Identities
 
