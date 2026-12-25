@@ -8,7 +8,6 @@
 (include "chars.scm")
 (include "utf-8.scm")
 (include "strings.scm")
-(include "tables.scm")
 (include "data.scm")
 (include "control.scm")
 (include "threads.scm")
