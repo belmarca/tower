@@ -92,4 +92,6 @@ x
 > new
 > #\ß
 > (typed data)
+> > > > compiled 14 procedures
+> (#t p "hello!")
 > status 3

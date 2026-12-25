@@ -81,4 +81,10 @@ l
 (sum '(1 2))
 (char-upcase (read-char))ß(read)
 (typed data)
+;; Constants that are no static data: the compiled procedure has the same objects as the evaluated one had.
+(define (greeting) "hello")
+(define (third) (caddr '#0=(p q . #0#)))
+(define before (greeting))
+,compile
+(list (eq? before (greeting)) (third) (string-append (greeting) "!"))
 (exit 3)

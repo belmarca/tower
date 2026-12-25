@@ -12,8 +12,8 @@
 
 (define-record placeholder value)       ; for #n# inside of the datum that #n= labels
 
-(define (r7:read . p)
-  (let* ((core (%input p #t 'read)) (p (if (pair? p) (car p) (r7:current-input-port))))
+(define (r7:read . l)
+  (let* ((p (if (pair? l) (car l) (%current-input))) (core (%input p #t 'read)))
     (if (not (port-reader p)) (set-port-reader! p (make-reader core #f #f '())))
     (%read-next (port-reader p))))
 

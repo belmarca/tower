@@ -121,6 +121,10 @@ What is particular to R7RS programs (`lib/r7rs/threads.scm`):
 - `thread-raise!` raises any object in another thread, as `raise-continuable` does there: a
   handler that returns lets the thread go on with what it was doing. Without a handler, the
   thread leaves its `dynamic-wind`s and ends, as above.
+- Threads may write to the same port: what one call writes stays together, and nothing gets lost. Threads that read from
+  the same port need a mutex: without one, characters may be read twice or not at all, but no memory is damaged. An operation
+  under way in one thread while another closes the port is done as if before or after that, or fails; what is written
+  then never goes to another file.
 - If all threads wait for each other, that is an exception of the main thread, at the place
   where it waits: an error object, which `guard` can catch. As long as a thread sleeps
   there is no deadlock, not even if it was made to leave its `sleep`: that time has to pass.

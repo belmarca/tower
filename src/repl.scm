@@ -379,10 +379,15 @@
 ;; and lambda expressions stay: they have no effect, and ,compile wants to look into them.
 (define (specialize-form? e)
   (match e (('call ('global 'specialize) f . _) #t) (_ #f)))
+;; Can x be static data? Not if it ends in itself, or is so large that we do not look at all of it.
+(define (data? x)
+  (define left 100000)
+  (let data? ((x x))
+    (set! left (- left 1))
+    (cond ((<= left 0) #f)
+          ((pair? x) (and (data? (car x)) (data? (cdr x)))) ((vector? x) (every data? (vector->list x)))
+          (else (not (or (procedure? x) (record? x) (void? x) (eof-object? x)))))))
 (define (with-known-values e)
-  (define (data? x)
-    (cond ((pair? x) (and (data? (car x)) (data? (cdr x)))) ((vector? x) (every data? (vector->list x)))
-          (else (not (or (procedure? x) (record? x) (void? x) (eof-object? x))))))
   (define (known a)
     (if (lambda-form? a) a
         (let ((v (eval-core (exact-form-here a #f))))
@@ -457,7 +462,20 @@
   (compile-module (append (expand-library (exact-program?)) (append-map (lambda (u) (map (copy-item copy-core) (unit-items u))) (used-units))) program))
 
 ;; copy: copy-core or more; the compiler changes its input.
-(define (definitions-to-compile copy) (map (lambda (d) ((copy-item copy) (list 'define (car d) (cadr d)))) (reverse definitions)))
+(define (definitions-to-compile copy)
+  (map (lambda (d) ((copy-item (lambda (e) (with-live-constants (copy e)))) (list 'define (car d) (cadr d)))) (reverse definitions)))
+;; Constants that cannot be static data are objects here already: the strings of R7RS, for example, or lists that
+;; end in themselves. So the compiled procedure gets the same ones as the evaluated one, in global variables.
+(define live-constants '())              ; ((object . name) ...)
+(define (with-live-constants e)
+  (if (and (constant? e) (not (data? (cadr e))))
+      (list 'global
+            (cdr (or (assq (cadr e) live-constants)
+                     (let ((name (symbol-append 'constant~ (string->symbol (number->string (length live-constants))))))
+                       (set-symbol-value! name (cadr e))
+                       (set! live-constants (cons (cons (cadr e) name) live-constants))
+                       (car live-constants)))))
+      (map-core with-live-constants e)))
 (define (copy-item copy) (lambda (i) (list (car i) (cadr i) (copy (caddr i)))))
 
 ;; ---- Looking at compiled code -------------------------------------------------------------
