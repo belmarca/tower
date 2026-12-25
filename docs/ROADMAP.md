@@ -129,6 +129,8 @@ problems were fixed on the way; these remain, the most annoying first.
       `examples/languages`; other patterns are interpreted by the same code. Then `format` in the same way
 - [~] **Defect in main:** a wrong number of arguments for a library procedure, `(string-split "a b")`, ends the compilation with "IR error", unless
       `--whole` is given (branch `lines`)
+- [~] `(set! conuter 5)`, defined nowhere, is accepted without a warning, except in R7RS; some errors of modules and `include` have no line
+      (branch `seed`)
 - [~] Errors at run time in procedures that were inlined say only `0 in %main`; `tower debug` shows the lines (branch `lines`)
 - [~] **Defects of names, in main:** a macro of a module can mean a procedure of the user, if that is defined after the macro's use and has
       the name of one that the macro needs; a user's macro called `list` can disturb the compiler; library macros call the user's `error`
