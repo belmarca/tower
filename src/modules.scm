@@ -23,7 +23,7 @@
 
 (define this-unit #f)                    ; its name; #f for the main program
 (define this-directory "")               ; with the / at the end
-(define exported-names #f)               ; #f if there is no `export' so far
+(define exported-names #f)               ; ((name . place) ...); #f if there is no `export' so far
 (define units-used '())                  ; ((path as written . unit) ...), latest first
 (define sources '())                     ; the files read: ((path in module, hash, data-hash) ...)
 (define program-macros '())              ; ((name params body ...) ...), latest first
@@ -136,7 +136,8 @@
 
 (define (export-names! form)
   (check-syntax (and (list? form) (every symbol? (cdr form))) form)
-  (set! exported-names (append (or exported-names '()) (cdr form)))
+  (let ((here (place (list form) source-file source-lines)))
+    (set! exported-names (append (or exported-names '()) (map (lambda (n) (cons n here)) (cdr form)))))
   '())
 (table-set! top-forms 'export export-names!)
 
@@ -323,7 +324,8 @@
      (lambda (n)
        (let ((unit (find (lambda (u) (any (lambda (i) (and (eq? (car i) 'define) (eq? (cadr i) n))) (unit-items u))) units)))
          (if (and unit (not (memq n (assigned-names (unit-items unit)))))
-             (error (string-append where ": cannot assign to a variable of a module that never does so itself:") n))))
+             (let ((at (find (lambda (a) (eq? (table-ref imports (car a) (car a)) n)) assignments)))
+               (mistake (string-append (if at (cdr at) where) ": cannot assign to a variable of a module that never does so itself:") n)))))
      (assigned-names items))
     items))
 
@@ -349,8 +351,8 @@
          (exports (map (lambda (n)
                          (cons n (cond ((memq n ours) (full-name n))
                                        ((or (table-ref imported-macros n #f) (table-ref imports n #f)))
-                                       (else (mistake (string-append path ": exports a name that it does not define:") n)))))
-                       (delete-duplicates exported-names))))
+                                       (else (mistake (string-append (cdr (assq n exported-names)) ": exports a name that it does not define:") n)))))
+                       (delete-duplicates (map car exported-names)))))
     (define (full entries)
       (map (lambda (e) (cons (full-name (car e)) (car (replace-globals (list (cdr e)) names)))) entries))
     ;; Names of ours in its templates, which are all that it quotes. But what it compares with something, or

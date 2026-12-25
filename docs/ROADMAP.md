@@ -112,23 +112,15 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 
 From writing a tutorial and a real program (examples/site) with nothing but the documentation. Thirteen kinds of
 problems were fixed on the way; these remain, the most annoying first.
-- [~] **Fast builds**, which the user wants as a goal of its own, without slower programs (branch `fast-cycle`). Nearly all the
-      time is gcc's: 2.9 s for `fib`, as the library is compiled with each program. `tower -s` compiles it once, and is then
-      faster than Gambit, but programs are 0 to 5% slower. Found: compiled code loses nothing (instructions within 1%, two of 14 programs 1 to 2%),
-      the collector does, as it scans the data of the whole library each time. So: remove that, then make it the default. Also: 16 s after
-      a comment in a module of 300 lines changed
-- [~] Files and the system: directories, times, environment, other programs (lib/files.scm; branch `example`)
-- [~] A file that is not closed loses its data; `string-replace`, `let-values`, files as strings (branch `example`)
-- [~] Messages name the primitive, not the procedure called; long backtraces; details of the REPL (branch `messages`)
+- [x] **Fast builds**, a goal of its own, without slower programs: separate compilation is the default. `fib` from nothing 0.6 s of CPU instead of 10.8.
+      What is left is above: `parts`, `small`, `lighter`
+- [x] Files and the system: directories, times, environment, other programs (lib/files.scm)
+- [x] A file that is not closed keeps its data; `string-replace`, `let-values`, files as strings
+- [~] Messages name the primitive, not the procedure called: `(string-upcase 5)` says string-length (branch `lines`)
 - [ ] `(write-char (string-ref s i))` breaks text beyond ASCII, as strings are bytes: a decision about the language
 - [ ] Tables that keep the hash of each key (branch `table-hash`, built, not fully checked): word-count with a million words 0.75 to
       0.65 s, nothing for the compiler, and entries take half as much memory again. Only if large tables of strings matter
-- [~] Regular expressions as a library (branch `regexp`), on `specialize`: a pattern that is known when we compile becomes a procedure for it, like the matcher in
-      `examples/languages`; other patterns are interpreted by the same code. Then `format` in the same way
-- [~] **Defect in main:** a wrong number of arguments for a library procedure, `(string-split "a b")`, ends the compilation with "IR error", unless
-      `--whole` is given (branch `lines`)
-- [~] `(set! conuter 5)`, defined nowhere, is accepted without a warning, except in R7RS; some errors of modules and `include` have no line
-      (branch `seed`)
+- [x] `(set! conuter 5)`, defined nowhere, gets a warning; errors of modules and `include` have their line
 - [~] Errors at run time in procedures that were inlined say only `0 in %main`; `tower debug` shows the lines (branch `lines`)
 - [x] Names in macros of modules and of the library mean what they meant where the macro was written, whatever the program defines
 - [~] **Defects of compile time:** the library's new procedures for messages (22% for small whole programs, above); a procedure with many `assert`s
@@ -137,7 +129,9 @@ problems were fixed on the way; these remain, the most annoying first.
 - [ ] Regular expressions for R7RS programs; alternatives of words (1.4 times the instructions of glibc)
 - [~] The code after each join point is repeated: 500 `cond`s in one body give 127 MB of C. Share it above some size, at no cost at run time
       (branch `lighter`)
-- [~] gcc's time for interruptible loops that reach each other: each becomes a C function with all that it reaches
+- [x] gcc's time for loops that are copied: measured, not worth a change. In ordinary programs 0 to 4%, as loops inside loops are rare (18 of 726 in
+      the compiler, none in the library); 20 to 35% of the 1 to 2 s of small numeric programs, but at a price at run time
+- [~] Which passes of gcc does our C need? The same programs from less than all of -O2 (branch `passes`)
 - [ ] `format`; optional and keyword arguments; records as keys of tables
 
 ## Questions for you

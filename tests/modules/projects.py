@@ -234,8 +234,9 @@ def patterns(d):
 
 class Project:
     """states: [(state, action)]. An action is something to do before the build."""
-    def __init__(self, number, steps, without=()):
-        self.without = without
+    def __init__(self, number, steps, without=(), kinds=()):
+        self.without, self.kinds = without, kinds
+        steps = len(kinds) or steps
         self.rng, self.rng2 = random.Random(number), random.Random(f'fill {number}')
         while True:
             try:
@@ -451,6 +452,14 @@ class Project:
         kind = self.pick(['number'] * 5 + ['body'] * 4 + ['field'] * 3 + ['later'] * 3 + ['comment'] * 2 + ['export'] * 2 + ['add'] * 3 + ['remove'] * 2
                          + ['rename'] * 2 + ['move', 'part', 'part', 'effect', 'order', 'back', 'back', 'back'] + ['touch'] * 2 + ['old', 'nothing', 'lose', 'damage', 'load', 'load', 'break']
                          + [k for k in ('header', 'header', 'options', 'options', 'two', 'two', 'interrupt', 'interrupt', 'relative') if k not in self.without])
+        if self.kinds:
+            kind = self.kinds[len(self.states) - 1]
+            if kind in ('number-used', 'number-included'):      # of what another module uses; of what is in an included file
+                chosen = [o for o in s['defs'].values() if o['module'] in running and (o['part'] if kind == 'number-included' else o['id'] in {
+                    id for u in s['defs'].values() if u['module'] in running for id, _ in references(u['forms']) if s['defs'][id]['module'] != u['module']})]
+                if not chosen:
+                    return None
+                d, kind = self.pick(chosen), 'number'
         rare = {'field': ['record'], 'later': ['constant', 'value'], 'header': ['header']}.get(kind)
         if rare:
             d = self.pick([o for o in s['defs'].values() if o['spec'][0] in rare and o['module'] in running] or [d])
@@ -858,14 +867,16 @@ def main():
     p.add_argument('--opt', default='-O2', help='for the C compiler; each value needs a compiled library')
     p.add_argument('--quick', action='store_true', help='for make check: do not compile the programs at once')
     p.add_argument('--no-reduce', action='store_true')
+    p.add_argument('--kinds', default='', help='exactly these steps: header,number-used,number-included,later,options,two,...')
     p.add_argument('--without', default='', help='steps to leave out: header,options,two,interrupt,relative')
     p.add_argument('--show', type=int)
     options = p.parse_args()
     options.whole = not options.quick
     options.without = options.without.split(',')
+    options.kinds = [k for k in options.kinds.split(',') if k]
     if options.show is not None:
         previous = {}
-        for k, (state, action) in enumerate(Project(options.show, options.steps, options.without).states):
+        for k, (state, action) in enumerate(Project(options.show, options.steps, options.without, options.kinds).states):
             print(f'==== step {k}: {action}')
             files = Text(state).files()
             for path, text in files.items():
@@ -877,7 +888,7 @@ def main():
     tester, build = Tester(options), os.path.abspath(options.build)
 
     def test(number):
-        states = Project(number, options.steps, options.without).states
+        states = Project(number, options.steps, options.without, options.kinds).states
         directory = f'{build}/{number}'
         try:
             tester.check(states, directory)

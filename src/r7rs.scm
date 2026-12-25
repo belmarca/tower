@@ -964,7 +964,7 @@
 ;; An import set -> ((name . meaning) ...)
 (define (import-set x)
   (define (modifier? name) (and (eq? (car x) name) (pair? (cdr x)) (pair? (cadr x))))
-  (define (entry name l) (or (assq name l) (r7rs-error "not exported by the library:" name)))
+  (define (entry name l) (or (assq name l) (within x (lambda () (r7rs-error "not exported by the library:" name)))))
   (check-form (and (list? x) (pair? x)) x)
   (cond ((modifier? 'only)
          (let ((l (import-set (cadr x)))) (map (lambda (name) (entry name l)) (cddr x))))
@@ -987,7 +987,7 @@
 (define (define-library x)
   (check-length x 2)
   (let* ((name (library-key (cadr x))) (module (new-module (library-prefix name) #f)))
-    (define exports '())                 ; ((internal external) ...)
+    (define exports '())                 ; ((internal external declaration) ...)
     (define body '())                    ; forms, latest first
     (define (declaration d)
       (check-form (and (list? d) (pair? d)) d)
@@ -995,7 +995,7 @@
         ((export)
          (for-each (lambda (e)
                      (check-form (or (symbol? e) (and (list? e) (= (length e) 3) (eq? (car e) 'rename))) d)
-                     (set! exports (cons (if (symbol? e) (list e e) (cdr e)) exports)))
+                     (set! exports (cons (if (symbol? e) (list e e d) (list (cadr e) (caddr e) d)) exports)))
                    (cdr d)))
         ((import) (import! (cdr d) module))
         ((begin) (set! body (append-reverse (cdr d) body)))
@@ -1009,7 +1009,7 @@
       (table-set! library-exports name
                   (map (lambda (e)
                          (cons (cadr e)
-                               (or (lookup (car e) module) (r7rs-error "exported but not defined:" (car e)))))
+                               (or (lookup (car e) module) (within (caddr e) (lambda () (r7rs-error "exported but not defined:" (car e)))))))
                        exports))
       (set! library-items (append-reverse items library-items)))))
 
