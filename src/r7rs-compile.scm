@@ -61,9 +61,9 @@
       (compile-items (append library literals) (then-exit (set-uncaught program)) exported))))
 (define (set-uncaught program) (cons '(set-global! %uncaught (global r7:uncaught)) program))
 
-(define (r7rs-library-file name) (split-clauses (expand-file (string-append library-directory "r7rs/" name) #t)))
+(define (r7rs-library-file name library?) (split-clauses (expand-file (string-append library-directory "r7rs/" name) library?)))
 (define (r7rs-library core)
-  (let* ((r7rs (r7rs-library-file "all.scm"))
+  (let* ((r7rs (r7rs-library-file "all.scm" #t))
          (items (append (without-definitions '(%brief %operand-texts %more-operand-rules %hidden-prefixes)   ; it has its own
                                             (separate-names core r7rs))
                        r7rs)))
@@ -126,7 +126,7 @@
           (import! (map car r7rs-libraries) main))
       (set! complex-numbers 'possible)   ; until the program or one of its libraries asks for them
       (let* ((items (expand-program forms main))
-             (eval-items (if (and with-eval? (uses-eval? items)) (r7rs-library-file "eval.scm") '())))
+             (eval-items (if (and with-eval? (uses-eval? items)) (r7rs-library-file "eval.scm" 'in-program) '())))
         (define theirs (split-clauses (at-run-time (reverse library-items))))
         (if (refers-to? '(r7:make-rectangular r7:make-polar) (append library-items items)) (set! complex-numbers 'wanted))
         (note-program! main (append library-items items))

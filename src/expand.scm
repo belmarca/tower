@@ -778,6 +778,8 @@
        ;; Not if the program has a procedure of this name.
        (when (and (not library?) (table-ref top-forms name #f) (not (table-ref macro-helpers name #f))))
        ((table-ref top-forms name #f) form))
+      ;; `optimize-parts' takes the definitions that a program needs from the library, and nothing else.
+      (_ (when (eq? library? #t)) (syntax-error "only definitions can be in the library, programs would not get this" form))
       (_ (list (expand form '()))))))
 
 (define (expand-definition d)

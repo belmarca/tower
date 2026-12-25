@@ -202,6 +202,10 @@ try 0 'twice.scm:3: warning: f is defined twice, before at twice.scm:1'  tower t
 try 0 3                                                                 ./twice
 try 65 'error: --strict: there are warnings'                            tower twice.scm --strict -o twice
 try 65 'twice.scm:3: warning: f is defined twice, before at twice.scm:1' tower --whole --strict twice.scm -o twice
+# Our own library: what is no definition would be missing in all programs.
+cp -r "$root/lib" lib-with-effect; echo '(set! %operand-rules 1)' >>lib-with-effect/errors.scm
+echo 1 >nothing.scm
+try 65 "lib/errors.scm:$(wc -l <lib-with-effect/errors.scm): only definitions can be in the library" "$root/build/tower-compiler" nothing.scm --library lib-with-effect/ -o nothing.c
 # the library's procedures, which are not in the program: too few, too many, in a procedure not called
 wrong_number() {                        # program, warning, error
     echo "$1" >wrong.scm
