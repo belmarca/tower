@@ -98,6 +98,11 @@ conform, lattice and earley, each at the four places in two orders, least of 5 r
 
 A single program is uncertain by 3 to 9% here, so its worst value says little; a gain of the mean below 2% would not show. The last one moves the blocks
 that end in a slow path, a sixth to a fifth of the bytes of segments, away from the others; most of its 7% are tables for unwinding. GCC takes the same time for all, within 3%.
+
+And over the twelve programs of `bench/real/`, which nobody has tuned for, in the same way: alignment to 32 gives 0.987 +-1.2%, worst program
+1.02; `cold` 0.997 +-1.2%, worst 1.03. Alignment to 32 may be worth 1%, but for 3.5% more code, and we ask for 2% that are shown. So
+nothing was changed. How much a program's time depends on the place was not made visibly smaller by any option: with this noise, it could not be told.
+
 `-falign-functions` does not reach segments, which have their own `aligned(16)` in vm.h: that was changed, too. `-mbranches-within-32B-boundaries`
 is for an erratum of Intel's Skylake and its successors, and was not tried.
 
