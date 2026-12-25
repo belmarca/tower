@@ -132,7 +132,9 @@ problems were fixed on the way; these remain, the most annoying first.
       the name of one that the macro needs; a user's macro called `list` can disturb the compiler; library macros call the user's `error`
 - [~] **Defects of compile time:** the library's new procedures for messages (22% for small whole programs, above); a procedure with many `assert`s
       (667 in one body: 22 s)
-- [~] Regular expressions (branch `regexp`)
+- [x] Regular expressions in linear time, constant ones compiled to code (`(include-library "regexp")`, REGEXP.md)
+- [ ] Regular expressions for R7RS programs; alternatives of words (1.4 times the instructions of glibc)
+- [ ] gcc's time for interruptible loops that reach each other: each becomes a C function with all that it reaches
 - [ ] `format`; optional and keyword arguments; records as keys of tables
 
 ## Questions for you
