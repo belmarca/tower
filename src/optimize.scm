@@ -683,7 +683,7 @@
       (('lambda _ _ _ body source) (visit body source))
       (('call ('global name) . args)
        (let ((g (global-info name)))
-         (if (and (known-global? g) (not (argument-count-ok? args (caddr (global-value g)) (list-ref (global-value g) 3))))
+         (if (and (known-global? g) (not (takes? (global-value g) args)))
              (warn-arguments name source))
          (for-each (lambda (a) (visit a source)) args)))
       (_ (if (pair? x) (for-each-core (lambda (x) (visit x source)) x))))))
