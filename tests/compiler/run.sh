@@ -1,7 +1,7 @@
 #!/bin/sh
 # Test the compiler: first the programs that were once compiled wrongly, run by
 # the seed and compiled, also with the checks of the runtime; then about a hundred
-# random programs, and 2000 in R7RS that need no C compiler; the size of the C for long procedures. To look for new bugs: make fuzz.
+# random programs, and 2000 in R7RS that need no C compiler; the size of the C for long procedures, and of ordinary programs. To look for new bugs: make fuzz.
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..
 export JOBS="${JOBS:-3}"

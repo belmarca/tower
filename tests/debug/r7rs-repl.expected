@@ -43,7 +43,7 @@ Type ,help for help.
 > error: typed:47: library not found: (no such library)
 > error: unbound variable: undefined-thing
 1> > error: cannot open file: "no-such-file.scm" (No such file or directory)
-1> > compiled 8 procedures
+1> > compiled 9 procedures
 > 6
 > note: other compiled procedures may still use the old sum; ,compile again to update them
 > new

@@ -118,5 +118,40 @@ ending 0 'mine 1' '(define (sleep x) (display "mine ") (display x) (newline))
 ending 0 '(ab 3)' '(display (list (string-append "a" "b") (eval (quote (+ 1 2)) (interaction-environment))))
 (newline)' x
 
+# Of a library, effects stay, with what they use; procedures that nobody uses are not compiled.
+library='(define-library (test drop)
+  (export used unused seen)
+  (import (scheme base))
+  (begin
+    (define log (list 0))
+    (define (effect! x) (set! log (cons x log)) x)
+    (define counted (effect! 1))
+    (define (used x) (* 2 x))
+    (define (unused x) (used-by-unused x))
+    (define (used-by-unused x) (vector x))
+    (define (seen) log)
+    (write-string "body ")))
+(import (scheme base) (scheme write) (test drop))
+(write (list (used 21) (seen)))
+(newline)'
+ending 0 'body (42 (1 0))' "$library"
+ending 0 'body (42 (1 0))' "$library" x
+# Mistakes in them are still found.
+ending 0 'e.scm:6: warning: unbound variable: missing
+e.scm:5: warning: in the procedure that starts here, wrong number of arguments in call to (test mistakes)two
+1' '(define-library (test mistakes)
+  (export unused two)
+  (import (scheme base))
+  (begin
+    (define (unused x)
+      (missing x) (list (two 1)))
+    (define (two a b) (if (> a 0) (two (- a 1) b) b))))
+(import (scheme base) (scheme write) (test mistakes))
+(display 1)
+(newline)'
+printf '%s\n' "$library" >e.scm
+if "$root/bin/tower" --r7rs e.scm -c -o e.c && grep -q '(test drop)effect!\|(test drop)used' e.c && ! grep -q 'unused' e.c
+then passed=$((passed + 1)); else failed=$((failed + 1)); echo '  FAILED: what is compiled of a library'; fi
+
 printf '%s passed, 0 known deviations, %s failed\n' $passed $failed
 [ $failed = 0 ]

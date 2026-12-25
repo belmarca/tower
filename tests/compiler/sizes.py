@@ -5,6 +5,11 @@ of these procedures, compiled, prints the same as with `tower run', which makes 
 
     sizes.py           with 250 and 500 forms of each kind
     sizes.py --table   sizes and CPU seconds for 125 to 1000
+
+And ordinary programs must not become larger without anybody noticing: some sizes are compared with those in
+sizes.expected, with 5% of room. If they are larger for a good reason:
+
+    sizes.py --renew   write the sizes of today to that file; say why in the commit
 """
 import os, resource, subprocess, sys, tempfile
 
@@ -59,15 +64,47 @@ def compiled(text, directory):
     return os.path.getsize(directory + '/long.c'), resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime - before
 
 
+EXPECTED = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sizes.expected')
+
+
+def today(directory):
+    result = {}
+    for name, path in (('fib', 'bench/fib.scm'), ('markdown', 'examples/site/markdown.scm')):
+        subprocess.run([COMPILER, path, '--library', 'lib/', '-o', directory + '/program.c'], check=True, timeout=300, cwd=ROOT)
+        result[name + ', C with the library'] = os.path.getsize(directory + '/program.c')
+    environment = {name: value for name, value in os.environ.items() if name not in ('OPT', 'CFLAGS')}
+    subprocess.run([ROOT + '/bin/tower', ROOT + '/bench/fib.scm', '-o', directory + '/fib'], check=True, timeout=900, env=environment)
+    result['fib, executable'] = os.path.getsize(directory + '/fib')
+    return result
+
+
+def compare(sizes):                      # the number of those that are too large
+    with open(EXPECTED) as f:
+        expected = {name: int(size) for name, size in (line.rsplit(': ', 1) for line in f)}
+    too_large = 0
+    for name, size in sizes.items():
+        if size > 1.05 * expected[name]:
+            too_large += 1
+            print(f'{name}: {size} bytes, more than 5% above {expected[name]}. If there is a good reason: tests/compiler/sizes.py --renew')
+        elif size < 0.95 * expected[name]:
+            print(f'{name}: only {size} bytes instead of {expected[name]}. Keep it that way: tests/compiler/sizes.py --renew')
+    return too_large
+
+
 def main():
     failures = 0
     with tempfile.TemporaryDirectory() as directory:
+        if sys.argv[1:] == ['--renew']:
+            with open(EXPECTED, 'w') as f:
+                f.writelines(f'{name}: {size}\n' for name, size in today(directory).items())
+            return 0
         nothing = compiled(START + '(print m)', directory)[0]
         sizes = lambda kind, numbers: [compiled(START + procedure(kind, n) + call(kind), directory) for n in numbers]
         if sys.argv[1:] == ['--table']:
             for kind in KINDS:
                 print(f'{kind:16}' + ''.join(f'{(size - nothing) / 1000:9.0f} KB {seconds:5.2f} s' for size, seconds in sizes(kind, (125, 250, 500, 1000))), flush=True)
             return 0
+        failures += compare(today(directory))
         for kind in KINDS:
             small, large = [size - nothing for size, _ in sizes(kind, (250, 500))]
             if large > 2.3 * small:
