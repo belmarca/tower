@@ -416,6 +416,16 @@ for n in 50 100; do long $n >m.scm; "$tower" run main.scm >/dev/null 2>"$tmp/out
 [ "$(cat 100)" -lt $((3 * $(cat 50))) ] || fail "the C code grows too much: $(cat 50) and $(cat 100) bytes"
 echo "modules: size ok"
 
+# ---- An exit (src/downward.scm) is given to a procedure of a module, which then changes and keeps it
+
+mkdir "$tmp/exits" && cd "$tmp/exits"
+echo '(use "m.scm") (define n 0) (define r (call/cc (lambda (k) (give k 1)))) (set! n (+ n 1)) (print (list r n)) (if (= n 1) (again 2))' >main.scm
+echo '(export give again) (define (again x) #f) (define (give k x) (if (= x 0) 0 (k x)))' >m.scm
+"$tower" run main.scm >"$tmp/out" 2>&1
+echo '(export give again) (define kept #f) (define (again x) (kept x)) (define (give k x) (set! kept k) x)' >m.scm
+"$tower" run main.scm >>"$tmp/out" 2>&1; "$tower" -s main.scm -o e >>"$tmp/out" 2>&1 && ./e >>"$tmp/out" 2>&1
+printf '(1 1)\n(1 1)\n(2 2)\n(1 1)\n(2 2)\n' | cmp - "$tmp/out" && echo "modules: exits ok" || { fail "exits"; cat "$tmp/out"; }
+
 # ---- Several compilers at the same time, from nothing and after changes
 
 cd "$tmp/again" && "$tower" run main.scm >"$tmp/expected" 2>&1

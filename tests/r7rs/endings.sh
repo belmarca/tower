@@ -7,14 +7,14 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp" || exit 1
-passed=0 failed=0 executables=$1
+passed=0 failed=0 executables=$1 limit=
 export OPT=-O0
 
 ending() {                              # status output program [x]
     printf '%s\n' "$3" >e.scm
     if [ -n "$4$executables" ]; then
         rm -f e
-        got=$({ timeout 300 "$root/bin/tower" --r7rs e.scm -o e && timeout 10 ./e; } 2>&1; echo "status $?")
+        got=$({ timeout 300 "$root/bin/tower" --r7rs e.scm -o e && timeout 10 $limit ./e; } 2>&1; echo "status $?")
     else
         got=$(timeout 60 "$root/bin/tower" run e.scm 2>&1; echo "status $?")
     fi
@@ -57,6 +57,14 @@ ending 65 'error: e.scm:4: bad syntax: (if)' '(import (scheme base))
 ending 65 'error: e.scm:1: library not found: (no such library)' '(import (no such library))'
 ending 65 'error: e.scm:2:1: end of file in the list that starts here' '(import (scheme base))
 (let ((x 1)) (display x)'
+# No memory left: the tests of guard, which need some, run after what we leave has been given up
+limit="env TOWER_MEMORY=100"
+ending 0 '(caught 1000)' '(import (scheme base) (scheme write))
+(define (count n) (if (= n 0) 0 (+ 1 (count (- n 1)))))
+(define (fill l) (+ 1 (fill (cons (make-vector 100 l) l))))
+(write (guard (e ((= (count 100000) 100000) (list (quote caught) (count 1000)))) (guard (e ((begin (count 100000) #f) 0)) (fill (quote ())))))
+(newline)' x
+limit=
 # Threads: any of them can end the program. Leaving runs only what that thread is inside of.
 ending 4 'thread' '(import (scheme base) (scheme process-context) (tower threads))
 (dynamic-wind

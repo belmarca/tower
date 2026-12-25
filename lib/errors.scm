@@ -58,7 +58,8 @@
     (memory . "out of memory: no room for an object of so many MB:")
     (deadlock . "deadlock: all threads are waiting for each other")
     (host-depth . "too many host calls inside of each other")
-    (callback-over . "the callback this continuation belongs to has ended")))
+    (callback-over . "the callback this continuation belongs to has ended")
+    (exit-over . "the call that this continuation leaves has ended")))
 
 (define (%trap-message op a b)
   (cond ((eq? op 'arity) (%arity-message a b))
@@ -71,7 +72,7 @@
 
 ;; b is #f for operations with one operand; but it may also be the second one.
 (define (%trap-irritants op a b)
-  (cond ((memq op '(deadlock host-depth callback-over)) '())
+  (cond ((memq op '(deadlock host-depth callback-over exit-over)) '())
         ((eq? op 'memory) (if a (list a) '()))
         ((eq? op 'unbound) (list (%without-prefix a)))
         ((or (memq op '(call %need-flonum)) (not (or b (eq? op 'arity) (%second-operand? (%operand-rule op) a)))) (list a))
@@ -180,28 +181,28 @@
 
 ;;; ---------------------------------------------------------------- Handling
 
+;; A handler is only called while (thunk) runs: a dynamic state is only in force on a stack that is inside of the call
+;; that has set it. The compiler takes the word of %downward for that, see src/downward.scm.
 (define (with-handler handler thunk)
-  (%with-binding 'handlers (cons handler (%handlers)) thunk))
+  (%with-binding 'handlers (cons (%downward handler) (%handlers)) thunk))
 
 ;; The value of (thunk) or, if it signals c, of (handler c), called after
-;; unwinding to here. The continuation receives what remains to be done, as a
-;; thunk: so the handler runs outside of the `call/cc', in tail position.
+;; unwinding to here, in tail position. The continuation k is an exit, see runtime/c/control.c: only the
+;; handler has it, which is in force only while (thunk) runs.
 (define (try thunk handler)
-  ((call/cc
-    (lambda (k)
-      (let ((value (with-handler (lambda (c) (k (lambda () (handler c)))) thunk)))
-        (lambda () value))))))
+  (%exit-to (lambda (k) (with-handler (lambda (c) (%call-at k (%downward (lambda () (handler c))))) thunk)) #f))
 
 ;; The value of (thunk). If an error leaves it, call (f) before anything else happens: see `%clean-up' in
 ;; interrupt.scm. This is done on top of the stack that failed. The handler is also the one outside
 ;; of itself: so an error that comes before it cleans up starts it again.
 (define (%on-error thunk f)
   (let ((outside (%dynamic)))
-    ((call/cc
-      (lambda (k)
-        (let ((handlers (list (lambda (c) (%clean-up outside f outside) (k (lambda () (raise c)))))))
-          (set-cdr! handlers handlers)
-          (let ((value (%with-binding 'handlers handlers thunk))) (lambda () value))))))))
+    (%exit-to
+     (lambda (k)
+       (let ((handlers (list (%downward (lambda (c) (%clean-up outside f outside) (%call-at k (lambda () (raise c))))))))
+         (set-cdr! handlers handlers)
+         (%with-binding 'handlers handlers thunk)))
+     #f)))
 
 ;; The value of (thunk). When it has one, or an error leaves it, call (f), once and whole. An error that
 ;; another thread sends may come just before (thunk).

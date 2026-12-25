@@ -438,12 +438,131 @@ static int only_bindings(word from, word to)
     return 0;
 }
 
+/* The dynamic state of a continuation or an exit (below), as the program has it. */
+#define STATE_OF(f)  (CLOSURE_CODE(f) == CODE(rt_continue) ? OBJECT_FIELD(CLOSURE_VAR(f, 0), 1) : CLOSURE_VAR(f, 0))
+DECLARE(rt_continue);
+
 SEGMENT(rt_continue_otherwise)                              /* a1: the list of the values */
 {
     POLL(rt_continue_otherwise, 1 | WITH_SELF);
     word otherwise = CLOSURE_VAR(self, 2);
     ARGC(3);
-    JUMP3(CODE_OF(otherwise), otherwise, self, a1, OBJECT_FIELD(CLOSURE_VAR(self, 0), 1));
+    JUMP3(CODE_OF(otherwise), otherwise, self, a1, STATE_OF(self));
+}
+#define OTHERWISE()                                                         \
+    do {                                                                    \
+        vm.retry_segment = (word)(uintptr_t)rt_continue_otherwise;          \
+        vm.retry_count = 0;                                                 \
+        FORWARD(rt_collect_rest);                                           \
+    } while (0)
+
+/* To call `procedure` with `value` at an outer level of callbacks from C, we first leave the C functions in between: this
+** returns to the last one, which returns UNBOUND to its caller, and so on. In the end rt_host_failed calls it. */
+#define LEAVE_C(level, procedure, value)                                    \
+    do {                                                                    \
+        struct host_call *h_ = vm.host;                                     \
+        if (level != 0) {                                   /* is that callback still in progress? */ \
+            while (h_ && h_->level != level) h_ = h_->previous;             \
+            if (!h_) TRAP(FALSE, intern("callback-over", 13, &vm), self, FALSE); \
+        }                                                                   \
+        vm.host->escape = procedure;                                        \
+        vm.host->escape_value = value;                                      \
+        vm.sp = sp;                                         /* an exit has its mark there */ \
+        vm.hp = hp;                                                         \
+        return 0;                                                           \
+    } while (0)
+
+/*
+** An exit is a continuation that is only called while its call has not returned: that of `guard' and `try'
+** (lib/errors.scm). It needs no capture. (%exit-to f otherwise) calls (f k), and before that pushes a frame that marks the place:
+**
+**     [CODE(rt_mark)] [k]
+**
+** To call k is to cut the stack there. k knows how far from the top the mark was; that is right for as long as the stack has not been captured
+** in between. If the mark is not there, it is in one of the continuations that the stack leads to, and we search for
+** it, frame by frame: this takes no longer than it took to push them. If it is nowhere, k has been called too late. No
+** program can do that, as k is known only to handlers, which are in a dynamic state that is only in force on a stack with the mark. But
+** should we be wrong in this, or a debugger call it, that is an error like others and not a jump to somewhere.
+**
+** The fields of k: the dynamic state, the level, what to call if a dynamic-wind may be in between, the distance of the mark, and
+** who made it (EXIT_PLACE). The level is where the procedure of a continuation has it, too.
+*/
+SEGMENT(rt_mark)
+{
+    POP_FRAME(1);
+    RETURN(a1);
+}
+
+#define EXIT_DISTANCE(k)  CLOSURE_VAR(k, 3)
+#define SAME_EXIT(frame, otherwise)  /* would another mark mean the same? Then a loop needs only one */ \
+    ((frame)[0] == CODE(rt_mark) && CLOSURE_VAR((frame)[1], 0) == vm.dynamic                 \
+     && CLOSURE_VAR((frame)[1], 1) == CURRENT_LEVEL && CLOSURE_VAR((frame)[1], 2) == (otherwise))
+
+SEGMENT(rt_exit_to)
+{
+    POLL(rt_exit_to, 2 | WITH_SELF);                        /* self: who calls, for debuggers; or #f, or this procedure */
+    if (UNLIKELY(!IS_CLOSURE(a1))) TRAP(FALSE, intern("call", 4, &vm), a1, FIX(1));
+    word k, *below = sp;
+    for (;;) {                                              /* notes do nothing: the evaluator leaves one at each tail call */
+        if (below[0] == CODE(rt_underflow)) below = STACK_IMAGE(below[1]) + UNFIX(below[2]);
+        else if (below[0] == CODE(rt_note)) below += 2;
+        else break;
+    }
+    if (SAME_EXIT(below, a2)) k = below[1];
+    else {
+        OBJECT(k, KIND_CLOSURE, 6);
+        INIT(k, 0, CODE(rt_leave));
+        INIT(k, 1, vm.dynamic);
+        INIT(k, 2, CURRENT_LEVEL);
+        INIT(k, 3, a2);
+        INIT(k, 5, IS_CLOSURE(self) ? FALSE : self);
+        FRAME(1, rt_mark);
+        SAVED(1) = k;
+        INIT(k, 4, FIX(vm.high - sp));
+    }
+    ARGC(1);
+    JUMP1(CODE_OF(a1), a1, k);
+}
+
+/* Cut the stack above the mark of k, which stays: then what %call-at calls can still use k, or an exit that shares the mark, and a loop
+** through a handler finds it again. The new sp, or NULL if there is no mark. */
+static word *cut(struct processor *P, word *sp, word k)
+{
+    word *place = P->high - UNFIX(EXIT_DISTANCE(k));
+    if (LIKELY(place >= sp && place[0] == CODE(rt_mark) && place[1] == k)) return place;
+    word *from = sp, *end = P->high, object = FALSE;
+    for (;;) {
+        for (word *p = from; p + 1 < end; p++)              /* only the first word of a frame has the tag of code */
+            if (p[0] == CODE(rt_mark) && p[1] == k) {
+                if (object == FALSE) return p;
+                P->sp = P->high;
+                push_underflow(P, object, p - STACK_IMAGE(object));
+                return P->sp;
+            }
+        word *last = end - UNDERFLOW_WORDS;
+        if (last < from || last[0] != CODE(rt_underflow)) return NULL;
+        object = last[1];
+        from = STACK_IMAGE(object) + UNFIX(last[2]), end = STACK_IMAGE(object) + IMAGE_WORDS(object);
+    }
+}
+#define CUT(k)                                                              \
+    do {                                                                    \
+        word *to_ = cut(&vm, sp, k);                                        \
+        if (UNLIKELY(!to_)) TRAP(FALSE, intern("exit-over", 9, &vm), k, FALSE); \
+        sp = to_;                                                           \
+        vm.dynamic = CLOSURE_VAR(k, 0);                                     \
+        vm.leaving = 0;                                                     \
+    } while (0)
+
+SEGMENT(rt_leave)                                            /* (k value) */
+{
+    word state = CLOSURE_VAR(self, 0), level = CLOSURE_VAR(self, 1), otherwise = CLOSURE_VAR(self, 2);
+    if (otherwise != FALSE && (vm.argc != 1 || (vm.dynamic != state && !only_bindings(vm.dynamic, state)))) OTHERWISE();
+    if (vm.argc != 1) FORWARD(rt_wrong_arguments);
+    if (UNLIKELY(level != CURRENT_LEVEL)) LEAVE_C(level, self, a1);
+    CUT(self);
+    if (LIKELY(sp[0] == CODE(rt_mark))) POP_FRAME(1);       /* not needed, but quicker */
+    RETURN(a1);
 }
 
 /*
@@ -454,34 +573,46 @@ SEGMENT(rt_continue_otherwise)                              /* a1: the list of t
 ** callback, which will end the host call; then its segment comes back here
 ** (rt_host_failed). This repeats until we are at the right level.
 */
+#define INSTALL(k)                                                          \
+    do {                                                                    \
+        vm.sp = vm.high;                                                    \
+        push_underflow(&vm, k, 0);                                          \
+        sp = vm.sp;                                                         \
+        vm.dynamic = OBJECT_FIELD(k, 1);                                    \
+        vm.leaving = 0;                                                     \
+    } while (0)
+DECLARE(rt_call_there);
+
 SEGMENT(rt_continue)
 {
     word k = CLOSURE_VAR(self, 0), level = CLOSURE_VAR(self, 1), otherwise = CLOSURE_VAR(self, 2);
     if (otherwise != FALSE && (vm.argc != 1 || (vm.dynamic != OBJECT_FIELD(k, 1) && !only_bindings(vm.dynamic, OBJECT_FIELD(k, 1))))) {
-        vm.retry_segment = (word)(uintptr_t)rt_continue_otherwise;
-        vm.retry_count = 0;
-        FORWARD(rt_collect_rest);
+        OTHERWISE();
     }
     if (vm.argc != 1) FORWARD(rt_wrong_arguments);
-    if (UNLIKELY(level != CURRENT_LEVEL)) {
-        struct host_call *h = vm.host;
-        if (level != 0) {                                   /* is that callback still in progress? */
-            while (h && h->level != level) h = h->previous;
-            if (!h) TRAP(FALSE, intern("callback-over", 13, &vm), self, FALSE);
-        }
-        vm.host->escape = self;
-        vm.host->escape_value = a1;
-        vm.sp = vm.high;
-        vm.hp = hp;
-        return 0;
-    }
-    vm.sp = vm.high;
-    push_underflow(&vm, k, 0);
-    sp = vm.sp;
-    vm.dynamic = OBJECT_FIELD(k, 1);
-    vm.leaving = 0;
+    if (UNLIKELY(level != CURRENT_LEVEL)) LEAVE_C(level, self, a1);
+    INSTALL(k);
     RETURN(a1);
 }
+
+/* (%call-at k f): go to k, a continuation or an exit, and call (f) there. The caller has dealt with dynamic-wind. */
+SEGMENT(rt_call_at)
+{
+    POLL(rt_call_at, 2);
+    word level = CLOSURE_VAR(a1, 1);
+    if (UNLIKELY(level != CURRENT_LEVEL)) {
+        word there;
+        OBJECT(there, KIND_CLOSURE, 2);
+        INIT(there, 0, CODE(rt_call_there));
+        INIT(there, 1, a1);
+        LEAVE_C(level, there, a2);
+    }
+    if (CLOSURE_CODE(a1) == CODE(rt_continue)) INSTALL(CLOSURE_VAR(a1, 0));
+    else CUT(a1);
+    ARGC(0);
+    JUMP0(CODE_OF(a2), a2);
+}
+SEGMENT(rt_call_there) { JUMP2(rt_call_at, UNUSED, CLOSURE_VAR(self, 0), a1); }
 
 
 /* ---- Apply ---------------------------------------------------------------------------- */
@@ -558,4 +689,6 @@ SEGMENT(rt_apply)
 
 CHECKED(rt_call_cc, 1)
 CHECKED(rt_call_cc_or, 2)
+CHECKED(rt_exit_to, 2)
+CHECKED(rt_call_at, 2)
 CHECKED(rt_on_signal, 2)

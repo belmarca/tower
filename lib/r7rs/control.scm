@@ -22,7 +22,7 @@
   (let* ((%outside (%dynamic)) (%late (cons (%thread) '())) (%cleaning-up (cons %late %outside)))
     (%set-dynamic! %cleaning-up)        ; as %clean-up, but with one binding for both
     (before)
-    (%set-dynamic! (%inside (cons (vector before after %outside) (%winds))))
+    (%set-dynamic! (%inside (cons (vector (%downward before) (%downward after) %outside) (%winds))))
     (if (pair? (cdr %late)) (%raise-late! %late))
     (let ((result (thunk)))
       (%set-dynamic! %cleaning-up)
@@ -36,15 +36,24 @@
 ;; runtime goes to k by itself. Otherwise it calls this, state being that in which k was made. If the compiler has
 ;; made a jump of k (analyze-exit in src/lower.scm), k is #f, and the jump comes after this.
 (define (%go-to k values state)
-  (%rewind! (%winds) (%winds-in state))
-  (%set-dynamic! state)
-  (let ((value (%list->values values))) (if k (k value) value)))
+  (let ((value (%list->values values)))
+    (if k (%leave k state (lambda () value))
+        (begin (%leave-winds! (%winds) (%winds-in state)) (%set-dynamic! state) value))))
+
+;; Call (f) at k, a continuation or an exit, in its dynamic state, after what must run on the way. `after' runs on the
+;; stack that we leave, and `before' on that which we enter. So each is on a stack that is inside of the call of its
+;; dynamic-wind, and an exit of a handler that is in force there will find its mark.
+(define (%leave k state f)
+  (let ((shared (%leave-winds! (%winds) (%winds-in state))))
+    (if (eq? shared (%winds-in state)) (%call-at k f)
+        (%call-at k (lambda () (%enter-winds! (%winds-in state) shared) (%set-dynamic! state) (f))))))
 (define (r7:call/cc f) (%call/cc-or f %go-to))
 (define (r7:call-with-current-continuation f) (r7:call/cc f))
 
 ;; Leave the winds of `from' that are not in `to', innermost first, then enter
 ;; those of `to' that are not in `from', outermost first. Both lists share a tail.
-(define (%rewind! from to)
+(define (%rewind! from to) (%enter-winds! to (%leave-winds! from to)))
+(define (%leave-winds! from to)          ; the value is what they share
   (define (tail? l of) (or (eq? l of) (and (pair? of) (tail? l (cdr of)))))
   (define (drop l n) (if (> n 0) (drop (cdr l) (- n 1)) l))
   (define (common a b) (if (eq? a b) a (common (cdr a) (cdr b))))
@@ -52,23 +61,22 @@
     (when (not (eq? l shared))
       (let ((outside (vector-ref (car l) 2))) (%clean-up outside (vector-ref (car l) 1) outside))
       (leave (cdr l) shared)))
-  (define (enter l shared)
-    (when (not (eq? l shared))
-      (enter (cdr l) shared)
-      (%clean-up (vector-ref (car l) 2) (vector-ref (car l) 0) (%inside l))))
-  (cond ((tail? to from) (leave from to))        ; the usual case: only out, or not at all
-        (else
-         (let* ((excess (- (length from) (length to)))
-                (shared (common (drop from excess) (drop to (- excess)))))
-           (leave from shared)
-           (enter to shared)))))
+  (let ((shared (if (tail? to from) to          ; the usual case: only out, or not at all
+                    (let ((excess (- (length from) (length to)))) (common (drop from excess) (drop to (- excess)))))))
+    (leave from shared)
+    shared))
+(define (%enter-winds! l shared)
+  (when (not (eq? l shared))
+    (%enter-winds! (cdr l) shared)
+    (%clean-up (vector-ref (car l) 2) (vector-ref (car l) 0) (%inside l))))
 
 ;;; ---------------------------------------------------------------- Exceptions
 
 ;; The handlers are those of the core (lib/errors.scm). The core's `raise' is
 ;; raise-continuable: it returns what the handler returns.
 (define (r7:with-exception-handler handler thunk)
-  (with-handler (%procedure handler 'with-exception-handler) thunk))
+  (%procedure handler 'with-exception-handler)
+  (with-handler handler thunk))
 (define (r7:raise-continuable x) (raise x))
 
 (define (r7:raise x)
@@ -92,22 +100,32 @@
 (define (r7:read-error? x) (and (condition? x) (eq? (condition-kind x) 'read)))
 (define (r7:file-error? x) (and (condition? x) (eq? (condition-kind x) 'file)))
 
-;; (guard (e clause ...) body ...) is (%guard (lambda () body ...)
-;; (lambda (e reraise) (cond clause ... (else (reraise))))). The clauses run in the
-;; dynamic state of the guard; to raise again, we go back to that of the raise.
-(define (%guard body handle) ((r7:call/cc (lambda (k) (%guarded k body handle)))))
-;; `%guard' becomes a part of each procedure that has a guard, as the optimizer sees that it calls a lambda it is given.
-;; So all that need not be there is here, or each guard would have 4 KB of C more, for 12 instructions less.
+;; (guard (e clause ...) body ...) is (%exit-to (lambda (k) (%guarded k (lambda () body ...) (lambda (e) (cond clause ...)))) #f), where the cond
+;; returns a thunk for the expressions of the first clause that fits, or #f. These thunks run in the place and the dynamic
+;; state of the guard; and so do the tests, by R7RS, and to raise again we go back to that of the raise. But if there is no
+;; dynamic-wind in between, nobody can tell on which stack the tests run. So they do on that of the raise, where
+;; we are: there is nothing to come back to, and we leave only for a clause that fits.
+;; What the macro writes is all that each guard needs of its own. `%guarded' must not become a part of the procedures with
+;; guards: that would be 7 KB of C for each, for a few instructions less. The optimizer does not see lambdas behind %downward, so it
+;; has no reason for it.
 (define (%guarded k body handle)
-  (let ((result
-         (with-handler
-          (lambda (x)
-            ((r7:call/cc
-              (lambda (return)
-                (k (lambda ()
-                     (handle x (lambda () (return (lambda () (raise x)))))))))))
-          body)))
-    (lambda () result)))
+  (let ((outside (%dynamic)))
+    (with-handler
+     (lambda (x)
+       (let ((here (%dynamic)))
+         (cond ((or (not (eq? (%winds-in here) (%winds-in outside))) (%no-room? x))
+                ((r7:call/cc
+                  (lambda (return)
+                    (%leave k outside
+                            (%downward (lambda () ((or (handle x) (lambda () (return (lambda () (raise x)))))))))))))
+               (else
+                (%set-dynamic! outside)
+                (let ((then (handle x)))
+                  (if then (%call-at k then)
+                      (begin (%set-dynamic! here) (raise x))))))))
+     body)))
+;; Has memory run out? Then the tests get the room of all that we leave.
+(define (%no-room? x) (and (condition? x) (eq? (condition-kind x) 'memory)))
 
 (define %hidden-prefixes '("main:" "r7:" "exact:")) ; for the names of variables: see src/r7rs-compile.scm
 

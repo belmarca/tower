@@ -11,6 +11,9 @@
 (define (void? x) (eq? x (void)))
 (define (eof-object? x) (eq? x (eof-object)))
 
+;; x, which the caller promises to call only until it returns itself: see src/downward.scm.
+(define (%downward x) x)
+
 ;;; ---------------------------------------------------------------- Pairs
 
 (define (caar x) (car (car x)))

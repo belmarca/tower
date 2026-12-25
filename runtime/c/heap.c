@@ -464,6 +464,38 @@ static word close_region(struct processor *P)
     return stack;
 }
 
+/*
+** The stack leads to frames that are still in older continuations, each time from some place in them on. What is before that place has been
+** returned to: nobody needs it, but it would be copied with the rest, and with it all that it refers to; for as long as
+** the frames below wait, and that may be as long as the program runs. So put the frames that are left behind those of the stack, in an object of
+** their own. That is no more work than to copy them where they are. Only a very deep stack stays as it is.
+*/
+static word without_old_frames(word stack)
+{
+    word *from = STACK_IMAGE(stack), *to = NULL, *p = NULL;
+    size_t n = IMAGE_WORDS(stack), b = 0;
+    for (;;) {
+        word *last = from + n - UNDERFLOW_WORDS;
+        int leads_on = n >= UNDERFLOW_WORDS && last[0] == CODE(rt_underflow);
+        size_t offset = leads_on ? UNFIX(last[2]) : 0, rest = leads_on ? IMAGE_WORDS(last[1]) - offset : 0;
+        if (!to) {
+            if (offset == 0 || n + rest > BLOCK_WORDS / 2) return stack;
+            b = take_blocks(1, SMALL);
+            to = BLOCK_START(b), p = to + 2;
+        }
+        leads_on = offset > 0 && (size_t)(p - to) + n + rest <= BLOCK_WORDS / 2;
+        if (leads_on) n -= UNDERFLOW_WORDS;
+        memcpy(p, from, n * sizeof(word));
+        p += n;
+        if (!leads_on) break;
+        from = STACK_IMAGE(last[1]) + offset, n = rest;
+    }
+    to[0] = HEADER(KIND_CONTINUATION, p - to - 1);
+    to[1] = OBJECT_FIELD(stack, 1);
+    block[b].end = p;
+    return TAG_PTR(to, TAG_OBJECT);
+}
+
 #ifdef CHECK_HEAP
 /*
 ** For debugging: is every word of the heap valid? Objects follow each other in
@@ -548,7 +580,10 @@ static void collect(struct processor *P)
 {
     word *stacks = malloc(processor_count * sizeof(word));
     if (!stacks) fatal("out of memory");
-    for (int i = 0; i < processor_count; i++) stacks[i] = close_region(processors[i]);
+    for (int i = 0; i < processor_count; i++) {
+        stacks[i] = close_region(processors[i]);
+        if (stacks[i] != FALSE) stacks[i] = without_old_frames(stacks[i]);
+    }
     check_heap("before");
     for (size_t b = 0; b < blocks_top; b++) {
         block[b].marked = 0;

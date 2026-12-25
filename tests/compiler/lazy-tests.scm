@@ -55,4 +55,34 @@
 ;; recursion that allocates nothing; half of the calls just return, without a test
 (define (both n) (if (= n 0) 0 (+ (both (- n 1)) (both (- n 1)))))
 (ends-when-interrupted "recursion" (lambda () (both 1000)))
+;; Segments that are returned to make no test if they take no more on the heap than their credit (backend-c.scm). Here the
+;; first one behind the recursion pushes a larger frame than it pops, and the second takes all of that on the heap: if it
+;; counted on that, the space would shrink with each return, and nobody would test.
+(define seven (vector 1 2 3 4 5 6 7))
+(define same #f)
+(set! same (lambda (x) x))
+(define (build n bottom)
+  (if (= n 0) (bottom)
+      (let ((rest (build (- n 1) bottom)))
+        (let ((a (vector-ref seven 0)) (b (vector-ref seven 1)) (c (vector-ref seven 2)) (d (vector-ref seven 3))
+              (e (vector-ref seven 4)) (f (vector-ref seven 5)) (g (vector-ref seven 6)))
+          (let ((m (same n)))
+            (cons (vector (if (eq? d e) f a) b (if (eq? f g) d c) m) rest))))))
+(define (sum-built l s) (if (pair? l) (sum-built (cdr l) (+ s (vector-ref (car l) 0) (vector-ref (car l) 3))) s))
+(check "credit" (sum-built (build 300000 (lambda () '())) 0) 45000450000)
+;; The same frames, each time copied back from a continuation.
+(define again #f)
+(define turns 0)
+(let ((s (sum-built (build 100000 (lambda () (call/cc (lambda (k) (set! again k) '())))) 0)))
+  (check "credit, frames of a continuation" s 5000150000)
+  (set! turns (+ turns 1))
+  (if (< turns 5) (again '())))
+(check "turns" turns 5)
+;; Many calls one after the other, with frames of all sizes, each time from the bottom of a deep recursion.
+(define (row n)
+  (if (= n 0) 0
+      (let* ((r (row (- n 1))) (a (same 1)) (b (same 2)) (c (same 3)) (d (same 4)) (e (same 5)) (p (cons a b)) (f (same 6)) (q (cons e f)))
+        (same r)
+        (+ r (- (+ a b c d e f) 20) (- (car p) (cdr p)) (- (cdr q) (car q))))))
+(check "frames in turn" (row 300000) 300000)
 (print "lazy tests: ok\n")

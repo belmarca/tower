@@ -76,13 +76,17 @@
          (%parameterize (list (cons parameter value) ...) (lambda () body1 body2 ...)))))
 
     (define-syntax guard
-      (syntax-rules (else)
-        ((_ (var clause ... (else result1 result2 ...)) body1 body2 ...)
-         (%guard (lambda () body1 body2 ...)
-                 (lambda (var reraise) (cond clause ... (else result1 result2 ...)))))
+      (syntax-rules ()
         ((_ (var clause ...) body1 body2 ...)
-         (%guard (lambda () body1 body2 ...)
-                 (lambda (var reraise) (cond clause ... (else (reraise))))))))
+         (%exit-to (lambda (k) (%guarded k (%downward (lambda () body1 body2 ...)) (%downward (lambda (var) (chosen-clause clause ...))))) #f))))
+
+    (define-syntax chosen-clause          ; what is to be done: a thunk, or #f; see `%guarded' in lib/r7rs/control.scm
+      (syntax-rules (else =>)
+        ((_) #f)
+        ((_ (else body1 body2 ...)) (%downward (lambda () body1 body2 ...)))
+        ((_ (test => receiver) clause ...) (let ((x test)) (if x (%downward (lambda () (receiver x))) (chosen-clause clause ...))))
+        ((_ (test) clause ...) (let ((x test)) (if x (%downward (lambda () x)) (chosen-clause clause ...))))
+        ((_ (test body1 body2 ...) clause ...) (if test (%downward (lambda () body1 body2 ...)) (chosen-clause clause ...)))))
 
     ;; Of (tower threads); `select' is in src/r7rs.scm.
     (define-syntax future

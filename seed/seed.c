@@ -831,6 +831,7 @@ enum { INLINE, FOLDS, CHAINS, SPREAD, CONTROL };
     P(GE, ">=", 2, CHAINS)                                                    \
     P(VECTOR, "vector", 0, SPREAD)        P(RECORD, "%record", 1, SPREAD)     \
     P(APPLY, "apply", 2, CONTROL)         P(CALLCC, "call/cc", 1, CONTROL)    \
+    P(EXIT_TO, "%exit-to", 2, CONTROL)    P(CALL_AT, "%call-at", 2, CONTROL)  \
     P(CONS, "cons", 2, INLINE)            P(CAR, "car", 1, INLINE)            \
     P(CDR, "cdr", 1, INLINE)              P(SET_CAR, "set-car!", 2, INLINE)   \
     P(SET_CDR, "set-cdr!", 2, INLINE)     P(IS_EQ, "eq?", 2, INLINE)          \
@@ -1829,6 +1830,8 @@ static word run(word f, word args)
         n += given;
         goto enter;
     }
+    case OP_EXIT_TO:                          /* fp[1] is for R7RS; here an exit is like any continuation */
+        sp--;                                 /* fall through */
     case OP_CALLCC: {                         /* fp[0]: procedure */
         size_t count = fp - 1 - stack;        /* up to our return address and saved fp */
         RESERVE(2 + count);
@@ -1838,6 +1841,19 @@ static word run(word f, word args)
         fp[-1] = fp[0];
         fp[0] = a;
         n = 1;
+        goto enter;
+    }
+    case OP_CALL_AT: {                        /* fp[0]: continuation, fp[1]: procedure to call there */
+        a = fp[0], b = fp[1];
+        CHECK(IS_CONTINUATION(a), a, b);
+        size_t count = COUNT_OF(a) - 1;
+        stack_top = stack;
+        if ((size_t)(stack_end - stack) < count + STACK_SLACK) grow_stack(count);
+        dynamic = OBJECT_FIELD(a, 1);
+        memcpy(stack, &OBJECT_FIELD(a, 2), count * sizeof(word));
+        sp = stack + count;
+        *sp++ = b;
+        n = 0;
         goto enter;
     }
 

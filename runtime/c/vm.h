@@ -216,16 +216,16 @@ typedef CONVENTION word (*segment)(REGISTERS);
 ** a procedure before a tail call, or at once if it has a rest parameter; a loop tests each
 ** time around. In this way only a bounded amount of work and space lies between
 ** two tests. A procedure does it only on the ways that need it, and not when it
-** just returns: `place-tests` in src/backend-c.scm. A segment that is returned to needs none if it takes no more than
-** the frame it pops: the space does not shrink. Nor does a frame for a call of
+** just returns: `place-tests` in src/backend-c.scm. A segment that is returned to needs none if it takes no more on the
+** heap than the frame it pops, and a frame of up to 32 words: see `credit` in src/backend-c.scm. Nor does a frame for a call of
 ** slow arithmetic need one, up to 240 words: it is rare, and that procedure
 ** always tests (RARE_FRAME). What fits in the reserve: 240 words for the segment
-** (more must be asked for: `words` below), then either such a frame, or 510 for
+** (more must be asked for: `words` below), 32 for a segment that it returns to, then either such a frame, or 510 for
 ** the rest list of the procedure it calls, then 259 for the frame of rt_retry, and
 ** 5 for `capture`. With -DCHECK_HEAP, everything that takes space verifies that
 ** the last test allowed for it: see CHECK_SPACE.
 */
-#define RESERVE        1024                                /* words */
+#define RESERVE        1056                                /* words */
 #define RESERVE_BYTES  ((word)RESERVE * sizeof(word))
 
 #define SPACE_LEFT     ((word)((char *)sp - (char *)hp))
