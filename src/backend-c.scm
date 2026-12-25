@@ -755,13 +755,15 @@
 (define count-tests? #f)
 
 ;; If the test fails, the variables are saved in a frame (rt_retry in control.c):
-;; name them, for debuggers.
+;; name them, for debuggers. Only the first segment of a closure reads `self'.
+(define closure? #f)                     ; has this procedure captured variables?
 (define (emit-entry-poll name vars line label?)
   (add-debug-entry! name vars line)
   (emit "    " (if (and label? count-tests?) "LABEL_" ""))
-  (if (= extra-space 0)
-      (emit "POLL(" name ", " (length vars) ");\n")
-      (emit "POLL_MORE(" name ", " (length vars) ", " extra-space ");\n")))
+  (let ((count (string-append (number->string (length vars)) (if (and closure? (not label?)) " | WITH_SELF" ""))))
+    (if (= extra-space 0)
+        (emit "POLL(" name ", " count ");\n")
+        (emit "POLL_MORE(" name ", " count ", " extra-space ");\n"))))
 
 (define (request-segment! name kind vars body rare?)
   (set! requested (cons (list name kind vars body rare?) requested)))
@@ -780,7 +782,7 @@
           name))))
 
 (define (jump-to-label-segment l args)
-  (emit-jump (label-segment l) "NOTHING" (append (map atom-c args) (map atom-c (label-info l)))))
+  (emit-jump (label-segment l) "UNUSED" (append (map atom-c args) (map atom-c (label-info l)))))
 
 ;; ---- Tail expressions --------------------------------------------------------------------------------
 
@@ -928,7 +930,7 @@
     (cond ((equal? f '(known %trap))        ; with a frame that says where
            (emit "    " (apply trap-c values) ";\n"))
           ((and (pair? f) (eq? (car f) 'known))
-           (emit-jump (procedure-name (cadr f)) (if (pair? (cddr f)) (atom-c (caddr f)) "NOTHING") values))
+           (emit-jump (procedure-name (cadr f)) (if (pair? (cddr f)) (atom-c (caddr f)) "UNUSED") values))
           (else
            (let ((fc (atom-c f)))
              (if (> (length args) max-arguments) (error "call with more than 255 arguments in" this-procedure))
@@ -1023,6 +1025,7 @@
     ((_ label params rest? nfree body info)
      (let ((name (procedure-name label)))
        (set! this-procedure name)
+       (set! closure? (> nfree 0))
        (set! place-count 0)
        (set! this-description (map (lambda (d) (info-constant! d))
                                    (list (or (car info) 'lambda) (cadr info) (caddr info)
@@ -1047,7 +1050,7 @@
               (entry (if (eq? direct 'entry) (new-segment "slow") (named-procedure label))))
          (request-segment! (need! entry) (if (always-tests? rest? body) 'tested-entry 'entry) params body #f)
          (if direct
-             (emit-direct-procedure name label entry params (> nfree 0) body))
+             (emit-direct-procedure name label entry params closure? body))
          (generate-segments!))))))
 
 (define (comment-text label params)

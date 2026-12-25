@@ -139,15 +139,23 @@ typedef CONVENTION word (*segment)(REGISTERS);
 #define CODE(name)      ((word)(uintptr_t)(name) + TAG_CODE)
 #define SEGMENT_OF(c)   ((segment)(uintptr_t)((c) - TAG_CODE))
 
-/* What to leave in registers nobody will look at. */
+/* A value where there is none, but something may be stored: the collector will look at it. */
 #define NOTHING  FIX(0)
+
+/*
+** For a register that nobody will read: it keeps what it holds, which saves clearing it. This tells GCC that some
+** instruction, which is empty, has put a word there, and GCC chooses the register. (The number makes it another
+** instruction each time. Of two that are the same, GCC would do one, and copy its result.) What is there need not be a
+** value, and must never get into memory: `self` is saved by a space test that fails only if the test says so, WITH_SELF below.
+*/
+#define UNUSED   __extension__({ word w_; __asm__("" : "=r"(w_) : "i"(__COUNTER__)); w_; })
 
 #define GOTO  __attribute__((musttail)) return
 
-/* Jump to a segment with n arguments in registers. S is what to put in `self`. */
-#define JUMP0(f, S)           GOTO f(sp, hp, S, NOTHING, NOTHING, NOTHING)
-#define JUMP1(f, S, a)        GOTO f(sp, hp, S, a, NOTHING, NOTHING)
-#define JUMP2(f, S, a, b)     GOTO f(sp, hp, S, a, b, NOTHING)
+/* Jump to a segment with n arguments in registers. S is what to put in `self`: a closure, or UNUSED. */
+#define JUMP0(f, S)           GOTO f(sp, hp, S, UNUSED, UNUSED, UNUSED)
+#define JUMP1(f, S, a)        GOTO f(sp, hp, S, a, UNUSED, UNUSED)
+#define JUMP2(f, S, a, b)     GOTO f(sp, hp, S, a, b, UNUSED)
 #define JUMP3(f, S, a, b, c)  GOTO f(sp, hp, S, a, b, c)
 
 /* Jump leaving all registers as they are. */
@@ -161,7 +169,7 @@ typedef CONVENTION word (*segment)(REGISTERS);
 #define ARGC(n)     (vm.argc = (n))
 
 /* Return: jump to the segment whose address is on top of the stack. */
-#define RETURN(x)   JUMP1(SEGMENT_OF(sp[0]), NOTHING, x)
+#define RETURN(x)   JUMP1(SEGMENT_OF(sp[0]), UNUSED, x)
 
 
 /* ---- Frames --------------------------------------------------------------- */
@@ -238,8 +246,9 @@ _Noreturn void space_error(const char *segment);
 DECLARE(rt_retry);              /* in control.c: do what is needed, then start `segment` again... */
 DECLARE(rt_retry_return);       /* ... or return a1 again */
 
-/* The test on entry to segment `name`, which has n arguments. `words` is what
-** it needs beyond the reserve: usually 0. */
+/* The test on entry to segment `name`, which has n arguments, or n | WITH_SELF if it reads `self` as well. (If it does
+** not, there may be anything in that register.) `words` is what it needs beyond the reserve: usually 0. */
+#define WITH_SELF  (1 << 15)                                /* more than MAX_PASSED */
 #define POLL_MORE(name, n, words)  POLL_IF(!SPACE_FOR(words), name, n, words)
 #define POLL_IF(failed, name, n, words)                                   \
     do {                                                                  \

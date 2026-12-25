@@ -113,7 +113,7 @@ int signals_pending(void)
             JUMP1(CODE_OF(handler), handler, FIX(0));                                       \
         }                                                                                   \
         if (what & REPLAY_SERVE) SERVE_SIGNALS();                                           \
-        if (what & REPLAY_YIELD && vm.thread != FALSE && !vm.leaving && !CURRENT_LEVEL) JUMP0(rt_yield, NOTHING); \
+        if (what & REPLAY_YIELD && vm.thread != FALSE && !vm.leaving && !CURRENT_LEVEL) JUMP0(rt_yield, UNUSED); \
         RETURN(VOID);                                                                       \
     } while (0)
 #else
@@ -128,17 +128,17 @@ int signals_pending(void)
 ** the runtime do its work: collect garbage, let another thread run... The
 ** segment address is a multiple of 16, hence a valid fixnum.
 **
-**     [CODE(rt_restart)] [segment] [n] [self] [argument 1] ... [argument n]
+**     [CODE(rt_restart)] [segment] [n] [self or NOTHING] [argument 1] ... [argument n]
 */
 SEGMENT(rt_retry)
 {
-    size_t n = vm.retry_count & 0xFFFF, words = vm.retry_count >> 16;
+    size_t n = vm.retry_count & (WITH_SELF - 1), words = vm.retry_count >> 16;
     word arguments[REGISTER_ARGS] = { a1, a2, a3 };
     TEST_FAILED(words);
     FRAME(n + 3, rt_restart);
     SAVED(1) = vm.retry_segment;
     SAVED(2) = FIX(n);
-    SAVED(3) = self;
+    SAVED(3) = vm.retry_count & WITH_SELF ? self : NOTHING;
     for (size_t i = 0; i < n; i++)
         SAVED(4 + i) = i < REGISTER_ARGS ? arguments[i] : vm.more[i - REGISTER_ARGS];
     SAVE_REGISTERS();
@@ -149,7 +149,7 @@ SEGMENT(rt_retry)
     if (__atomic_load_n(&vm.preempt, __ATOMIC_RELAXED) && vm.thread != FALSE && !vm.leaving && !CURRENT_LEVEL) {
         __atomic_store_n(&vm.preempt, 0, __ATOMIC_RELAXED);
         vm.interrupted = 1;
-        JUMP0(rt_yield, NOTHING);                           /* our time is over; `self` may have moved */
+        JUMP0(rt_yield, UNUSED);                            /* our time is over */
     }
     RETURN(VOID);
 }
