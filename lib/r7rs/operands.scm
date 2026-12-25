@@ -22,11 +22,13 @@
 (define %operand-texts (%texts))
 (define-macro (%wrong who text a)
   `(%trap ,(or (list-index (lambda (t) (equal? t text)) (vector->list (%texts))) (error "%wrong: this text is not in the list:" text)) ,a ,who))
-;; For these, two operands are shown: (%trap 'string-ref s i), (%trap 'substring start end).
+;; For these, two operands are shown, a sequence and an index or the start and the end. The core has a string-ref and a substring
+;; too, which say something else about theirs; so ours are called r7:string-ref here, and shown without the prefix.
 (define %more-operand-rules
-  '(((two "not an index of") . " string-ref string-set! bytevector-u8-ref bytevector-u8-set! list-ref list-tail list-set! ")
+  '(((two "not an index of") . " r7:string-ref r7:string-set! r7:bytevector-u8-ref r7:bytevector-u8-set! list-ref list-tail list-set! ")
     ((two "start or end out of range")
-     . " substring string-copy string-copy! string-fill! string->list string->vector string->utf8 utf8->string vector->list vector->string vector-copy vector-copy! vector-fill! bytevector-copy bytevector-copy! read-bytevector! write-string write-bytevector ")))
+     . " r7:substring r7:string-copy r7:string-copy! r7:string-fill! r7:string->list r7:string->vector r7:string->utf8 r7:utf8->string r7:vector->list r7:vector->string r7:vector-copy r7:vector-copy! r7:vector-fill! r7:bytevector-copy r7:bytevector-copy! r7:read-bytevector! r7:write-string r7:write-bytevector ")))
+(define-macro (%trap-in who a b) `(%trap ',(symbol-append "r7:" (cadr who)) ,a ,b)) ; who is quoted
 
 (define-macro (%chars t who) `(if (text? ,t) (%record-ref ,t 1) (%wrong ,who "not a string" ,t))) ; the field of text
 (define-macro (%code c who) `(if (char? ,c) (char->integer ,c) (%wrong ,who "not a character" ,c)))
@@ -36,7 +38,7 @@
 (define-macro (%length n who) `(if (%index? ,n 1000000000000000) ,n (%wrong ,who "not a length" ,n)))
 (define-macro (%procedure f who) `(if (procedure? ,f) ,f (%wrong ,who "not a procedure" ,f)))
 ;; Is i an index of x, which has n elements?
-(define-macro (%index i n x who) `(if (%index? ,i ,n) ,i (%trap ,who ,x ,i)))
+(define-macro (%index i n x who) `(if (%index? ,i ,n) ,i (%trap-in ,who ,x ,i)))
 
 ;; (%with-range who l n (lambda (start end) body ...)): the value of the body with the range given by the
 ;; optional arguments l, for a sequence of n elements. who is quoted.
@@ -46,4 +48,4 @@
             (,end (if (and (pair? ,range) (pair? (cdr ,range))) (cadr ,range) ,size)))
        (if (and (fixnum? ,start) (fixnum? ,end) (<= 0 ,start ,end ,size))
            (begin ,@(cddr f))
-           (%trap ,who ,start ,end)))))
+           (%trap-in ,who ,start ,end)))))

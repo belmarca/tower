@@ -1,7 +1,8 @@
 ;; What errors say: the name of the procedure that the program has called, what is wrong, and with which operand.
 ;; The report leaves this to us, so other implementations fail here.
 (import (scheme base) (scheme char) (scheme cxr) (scheme inexact) (scheme file) (scheme read) (scheme write)
-        (scheme load) (scheme eval) (scheme process-context) (check))
+        (scheme load) (scheme eval) (scheme process-context) (check)
+        (prefix (only (tower core) substring string-copy string->list string-ref) core:))
 
 (define-syntax says                      ; (says e message irritant ...)
   (syntax-rules () ((_ e message irritant ...) (check e => (list 'error: message (list irritant ...))))))
@@ -193,5 +194,16 @@
 
 ;; A procedure is shown under the name that programs know.
 (check (let ((port (open-output-string))) (write string-append port) (substring (get-output-string port) 0 25)) => "#<procedure string-append")
+
+;; Procedures of the core with the names of ours, but their own mistakes: strings are bytes there, and the string is shown.
+(says (core:substring 5 0 1) "substring: not a string:" 5)
+(says (core:substring b 1 9) "substring: index out of range:" b '(1 9))
+(says (substring "ab" 1 9) "substring: start or end out of range:" 1 9)
+(says (core:string-copy 5) "string-copy: not a string:" 5)
+(says (string-copy "ab" 3) "string-copy: start or end out of range:" 3 2)
+(says (core:string->list 5) "string->list: not a string:" 5)
+(says (string->list "ab" 3) "string->list: start or end out of range:" 3 2)
+(says (core:string-ref b 2) "string-ref/byte-ref: index out of range:" b 2)
+(says (string-ref "ab" 2) "string-ref: not an index of:" "ab" 2)
 
 (finish)

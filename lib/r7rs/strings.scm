@@ -152,7 +152,7 @@
 (define (r7:substring t start end)
   (if (and (fixnum? start) (fixnum? end) (<= 0 start end (%chars-length (%chars t 'substring))))
       (%subtext t start end)
-      (%trap 'substring start end)))
+      (%trap-in 'substring start end)))
 (define r7:string-copy
   (case-lambda
     ((t) (%subtext t 0 (%chars-length (%chars t 'string-copy))))
