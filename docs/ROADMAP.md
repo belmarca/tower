@@ -179,6 +179,13 @@ Fast builds still count, as far as the development loop needs them. The expander
       (geometric mean of ours / Chez 1.31 over 11; `sheet`, where we lead, is being measured again: a procedure that Chez and Gambit got from us was quadratic; main dd0d705, 25 December): diff 2.14, markdown 1.40, pratt 1.39, minilang 1.36, events 1.32, query 1.31, squeeze 1.31, kdtree
       1.25, json 1.12, infer 1.10, rsa 1.06. **So this table comes before ecraven's from now on.** First finds: `(<= a x b)` with three operands made a list (23% of diff; repaired on `variadic`);
       the variables of nested loops with a call go through memory four times per turn (up to 22% of the rest of diff; branch `loops-in-place`). The causes are being counted, over all programs
+- [ ] **Calls and continuations first** (the owner, 25 December: "push the envelope"). What the literature says: native `ret` instead of a jump gives 2 to 7% on recursive programs, 1 to 2% on
+      mixed ones (Farvardin, Reppy 2020), so the return jump is not our problem, and direct C functions for closures gave 4 to 14% by hand (DIRECT.md). What we do: space tests only where a frame is really
+      pushed (`lazy-tests`); `call/cc` and `guard` that only escape compiled to jumps, and returning to a captured frame without a copy (`escapes`)
+- [ ] **Doors: one body, two entries** (being counted, not built; question 19). Tests that a procedure surely makes on its parameters move to its start, and a caller that has proved them enters behind them. Chosen
+      when compiling, so nothing is chosen at run time, and the code grows by tests, not by bodies. In diff, markdown and pratt 10, 17 and 11% of the executed tests ask what the other side of a call knew
+- [~] **C and low-level code in infix, without strings** (`infix`; after Bélanger and Feeley's syntax for JavaScript and Python in Gambit). Designed (docs/INFIX.md there), being built: `\c:double{ sqrt(`x:double) }` for C,
+      which we do not parse, only find its end; `\(h ^ x) * 5` for our own low-level language. First of all R7RS programs must be able to use host code at all: `(tower host)`
 - [~] **What a call costs** (counted in the 12 real programs, branch `inlining`): calls and returns take **24 to 51% of all instructions** (pratt 51, query 49, infer 48, minilang 45). A known call with its
       return is 24 instructions, an unknown one 32, each saved value 4 more. Next: these 24 one by one, beside what Chez executes (`cheap-calls`). Everything that Chez puts in line and we do not
       is at most 5% on average, 9% in the best program: `map` with a lambda makes a closure and an unknown call for each element (733 instructions for 10, a loop by hand 342);
