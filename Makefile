@@ -49,7 +49,8 @@ build/quick/stage1.c: $(COMPILER) | build/runtime.a
 	mkdir -p build/quick/by-last
 	build/tower-compiler src/main.scm --library lib/ -o build/quick/by-last/stage1.c
 	TOWER_PARTS=build/compiler-parts LDFLAGS=-rdynamic bin/tower build/quick/by-last/stage1.c -o build/quick/tower-compiler
-	build/quick/tower-compiler src/main.scm --strict --library lib/ -o $@
+	build/quick/tower-compiler src/main.scm --strict --library lib/ -o $@.new
+	mv $@.new $@                    # if it is there, it is complete, even if this make was killed
 
 # The compiler for R7RS programs: the same with another front end (docs/R7RS.md).
 # With -O2, it takes twice as long to build and is not any faster.
