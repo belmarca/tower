@@ -5,6 +5,7 @@
 # repl.in          in the REPL
 # constant.scm     what `specialize' leaves of a constant pattern
 # people.scm       what nobody mentions is dropped only if it is of the library
+# names.scm        a module's macros that use them, in a program with the same names: finder.scm
 # limits.py        a pattern with too many states, and the module again, compiled separately
 # compare.py       random patterns and texts, compared with Python's re, with `tower run'. More: compare.py first count
 # Who does not use them pays nothing: the same C as without them.
@@ -23,6 +24,8 @@ timeout 120 build/tower-compiler --repl < tests/regexp/repl.in 2>&1 | sed 's/^\(
 printf '"state 7"\n"cc"\n("a" "b")\n"state 7"\n"cc"\n("a" "b")\n' | diff - "$tmp/people"; ok "procedures that only people call, debugger and REPL"
 bin/tower --whole -c tests/regexp/people.scm -o "$tmp/people.c" && grep -q show_state "$tmp/people.c" && ! grep -q regexp_split "$tmp/people.c"
 ok "procedures that only people call, executable"
+{ timeout 60 bin/tower run tests/regexp/names.scm; bin/tower tests/regexp/names.scm -o "$tmp/names" && timeout 60 "$tmp/names"; } > "$tmp/names.out" 2>&1
+printf '3-14 bb (a b c) (1-2 3-4)\n(my-search 1 2) my date cc\n%.0s' 1 2 | diff - "$tmp/names.out"; ok "macros of a module"
 echo '(print "hi")' > "$tmp/without.scm"
 (echo '(include-library "regexp")'; cat "$tmp/without.scm") > "$tmp/with.scm"
 for name in with without; do       # variables have numbers, which differ
