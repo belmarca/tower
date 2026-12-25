@@ -192,9 +192,9 @@
               ((eq? op '%record) (result! (or (descriptor (cadr s)) 'record) s))
               ((and (eq? op 'global) (global-fixed? (global-info (cadr s))))
                (let* ((v (global-variable (cadr s))) (known (fact-of v)))
-                 (learn! v 'bound)
-                 (if (memq known '(any bound)) (result! 'any (if (eq? known 'any) s (list '%global (cadr s))))
-                     (result! known (list '%global (cadr s))))))
+                 ;; That it holds a flonum must be seen for each variable (src/ir-check.scm), so this is not passed on.
+                 (if (eq? known 'any) (begin (learn! v 'bound) (result! 'any s))
+                     (result! (if (memq known '(bound flo num)) 'any known) (list '%global (cadr s))))))
               ((memq op '(closure self)) (result! 'closure s))
               (else (result! (result-fact s) s))))))
 
