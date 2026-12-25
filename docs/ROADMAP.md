@@ -120,6 +120,17 @@ Decided by the owner: R7RS-small conformance comes first, and the core language 
 - [~] Classes, generic functions and a meta-object protocol, at no cost for programs that do not use it (branch `objects`, design first)
 - [ ] Which language does a file without `import` have, and the REPL? Now: the core language. See question 17
 
+## The main goal since 24 December, 23:40: run-time performance
+
+Decided by the owner: the fastest Scheme on ecraven's r7rs-benchmarks, by general optimizations and never by tuning for them. Both languages stay, the core and R7RS.
+Fast builds still count, as far as the development loop needs them. The expander and the objects stay small.
+- [~] ecraven's programs: which build and are right, then where we are behind (branch `seed`)
+- [~] **No useless checks** (branch `facts`): in a loop over a vector, we test in every turn that it is a vector, three times that the index is a fixnum, and the
+      index again after `(< i (vector-length v))`. One pass that carries facts along each path. Absorbs `counters`
+- [~] A study (branch `faster`): what Stalin, Chez, Gambit and Bigloo do that we do not; basic block versioning; what the smallest useful JIT would be here
+- [ ] A JIT compiler, if the study says that it pays
+- [~] A few SRFIs, at no cost for programs that do not import them (branch `srfi`, table first)
+
 ## 7. What a newcomer missed
 
 From writing a tutorial and a real program (examples/site) with nothing but the documentation. Thirteen kinds of
