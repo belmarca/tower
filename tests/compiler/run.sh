@@ -34,6 +34,7 @@ cmp "$tmp/seed.c" "$tmp/compiled.c"
 if ! command -v python3 >/dev/null; then echo "python3 not found: no random programs"; exit 0; fi
 python3 "$here/records.py"
 python3 "$here/checks.py"
+"$here/counts.sh"
 python3 "$here/fuzz/ranges.py" --count 2
 python3 "$here/sizes.py"
 python3 "$here/fuzz/test_limits.py"
