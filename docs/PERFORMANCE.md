@@ -81,6 +81,23 @@ do not matter in these programs. No place is good for all of them.
 each program for all four places and compares the means: it shows differences of about 3% in one program, if the machine is not too busy.
 Counting instructions has no such problem, but does not see these effects at all.
 
+**Options against it: none of them helps.** The mean time relative to `-O2`, over bytecode, nqueens, sha256, quicksort, spectral-norm, fib,
+conform, lattice and earley, each at the four places in two orders, least of 5 runs by turns, on a very busy machine (load 45):
+
+| | mean, +-1.9% | worst program | size of the code and constants |
+|---|--:|--:|--:|
+| functions and segments at multiples of 32 | 0.997 | 1.05 | +3.5% |
+| at multiples of 64 | 0.987 | 1.03 | +12% |
+| `-fno-align-jumps -fno-align-loops -fno-align-labels` | 1.011 | 1.03 | -4% |
+| `--param max-grow-copy-bb-insns=12` (8) | 1.002 | 1.02 | +0.2% |
+| `-falign-loops=32` | 1.015 | 1.07 | +0.2% |
+| `rt_retry`, `rt_retry_return` and `rt_trap` declared `cold` | 0.998 | 1.04 | +7% |
+
+A single program is uncertain by 3 to 9% here, so its worst value says little; a gain of the mean below 2% would not show. The last one moves the blocks
+that end in a slow path, a sixth to a fifth of the bytes of segments, away from the others; most of its 7% are tables for unwinding. GCC takes the same time for all, within 3%.
+`-falign-functions` does not reach segments, which have their own `aligned(16)` in vm.h: that was changed, too. `-mbranches-within-32B-boundaries`
+is for an erratum of Intel's Skylake and its successors, and was not tried.
+
 ## Parts
 
 GCC takes nearly all the time of a build, so a large program is divided into parts for it to compile at once: a new one
