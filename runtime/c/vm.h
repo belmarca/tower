@@ -193,8 +193,9 @@ typedef CONVENTION word (*segment)(REGISTERS);
 ** a procedure that makes a tail call or has a rest parameter; a loop tests each
 ** time around. In this way only a bounded amount of work and space lies between
 ** two tests. A segment that is returned to needs none if it takes no more than
-** the frame it pops: the space does not shrink. What fits in the reserve: 240 words for the segment (more must be asked for: `words`
-** below), then 510 for the rest list of the procedure it calls, then 259 for
+** the frame it pops: the space does not shrink. Nor does a frame for a call of slow arithmetic need one, up to 240 words: it is rare,
+** and that procedure tests, always. What fits in the reserve: 240 words for the segment (more must be asked for: `words`
+** below), then either such a frame, or 510 for the rest list of the procedure it calls, then 259 for
 ** the frame of rt_retry, and 5 for `capture`. With -DCHECK_HEAP, everything
 ** that takes space verifies that the last test allowed for it: see CHECK_SPACE.
 */

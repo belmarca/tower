@@ -565,7 +565,8 @@
   (case (car t)
     ((let) (+ (operation-cost (cadr t) (caddr t)) (segment-cost (cadddr t))))
     ((do) (+ (operation-cost #f (cadr t)) (segment-cost (caddr t))))
-    ((call) (+ 1 (length (list-ref t 5)) (passing (length (cadddr t))) (boxes (cadddr t)) (boxes (list-ref t 5))))
+    ((call) (let ((cost (+ 1 (length (list-ref t 5)) (passing (length (cadddr t))) (boxes (cadddr t)) (boxes (list-ref t 5)))))
+              (if (and (rarely-called? (caddr t)) (<= cost free-space)) 0 cost)))
     ((tail) (+ (passing (length (caddr t))) (boxes (caddr t))))
     ((return) (boxes (cdr t)))
     ((goto) (+ (passing (+ (length (cddr t)) (length (label-info (cadr t))))) (boxes (cddr t)) (boxes (label-info (cadr t)))))
@@ -590,13 +591,17 @@
 ;; replaces the result). It cannot be part of a cycle without one: somebody must
 ;; push that frame each time, starting from the entry of a procedure, which tests.
 ;;
+;; Nor does a call of slow arithmetic count, unless its frame is very large: it is rare, and the usual path shall not
+;; pay for it. The procedure that is called tests instead, always. Until then we have taken at most twice
+;; `free-space', which the reserve allows for.
+;;
 ;; There must be a test in every cycle of calls, or other threads could wait
-;; forever. A cycle has a call that pushes a frame, which costs, or else consists
+;; forever. A cycle has a call that pushes a frame, which costs (or is one of slow arithmetic), or else consists
 ;; of tail calls: so procedures that make some always test. Those of the runtime
 ;; just return, except for apply. The other case is a rest parameter: its list
 ;; was allocated without a test, relying on this one.
-(define (always-tests? rest? body)
-  (or rest?
+(define (always-tests? label rest? body)
+  (or rest? (rarely-called? (list 'known label))
       (let tail-calls? ((t body))
         (case (car t)
           ((tail) (let ((f (cadr t)))
@@ -1053,7 +1058,7 @@
        (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n")
        (let* ((body (annotate-live body)) (direct (direct-version label))
               (entry (if (eq? direct 'entry) (new-segment "slow") (named-procedure label))))
-         (request-segment! (need! entry) (if (always-tests? rest? body) 'tested-entry 'entry) params body #f)
+         (request-segment! (need! entry) (if (always-tests? label rest? body) 'tested-entry 'entry) params body #f)
          (if direct
              (emit-direct-procedure name label entry params closure? body))
          (generate-segments!))))))
