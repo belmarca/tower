@@ -174,7 +174,7 @@ Our own backtraces use the code table. The runtime and C files of the program ar
 through our procedures ([HOST](HOST.md#callbacks-the-rules)). It never could safely: with the tables the first ones arrived, but the runtime
 did not know that the callback had been left, and after 646 of them a test crashed. And a report of AddressSanitizer ends at the host
 procedure, without its callers, if the sanitizer comes from `CFLAGS` and not from `-g`; `-fasynchronous-unwind-tables` in `CFLAGS` brings them back.
-gdb shows the same stacks as before (`tests/limited-run`).
+gdb, and with it `tests/limited-run`, must guess the frames of our procedures: of one that calls itself directly it often shows only the innermost call.
 
 Rejected:
 
