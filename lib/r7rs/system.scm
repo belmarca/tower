@@ -32,4 +32,4 @@
 
 (define (r7:features) (map string->symbol %features))
 (define %features
-  '("r7rs" "exact-closed" "ieee-float" "full-unicode" "ratios" "posix" "unix" "linux" "tower"))
+  '("r7rs" "exact-closed" "exact-complex" "ieee-float" "full-unicode" "ratios" "posix" "unix" "linux" "tower"))

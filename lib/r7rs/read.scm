@@ -74,7 +74,7 @@
       (else
        (let ((start (%position port)) (token (%read-token port 1)))
          (cond ((string=? token ".") (%syntax-error port start "unexpected ."))
-               ((and (or (<= 48 b 57) (memv b '(43 45 46))) (%parse-number token 10)))
+               ((and (or (<= 48 b 57) (memv b '(43 45 46))) (%parse-any-number token 10)))
                (else (%make-symbol r token))))))))
 
 (define (%make-symbol r name)
@@ -137,7 +137,7 @@
                       (if (every (lambda (x) (and (fixnum? x) (<= 0 x 255))) l)
                           (apply r7:bytevector l)
                           (%syntax-error port start "not a byte in #u8(...)"))))
-                   ((%parse-number token 10))
+                   ((%parse-any-number token 10))
                    (else (bad token))))))))
 
 ;; #\ then any character, or a name, or x and a number.

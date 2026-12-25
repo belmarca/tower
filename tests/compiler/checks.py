@@ -21,6 +21,8 @@ R7RS = [
     # The sum may be any number, but neither the counter nor the index needs a test.
     ('sum', '(define (sum v) (let loop ((i 0) (s 0)) (if (< i (vector-length v)) (loop (+ i 1) (+ s (vector-ref v i))) s)))',
      ['IS_VECTOR', 'BOTH_FIXNUMS', 'FIX_ADD_OVERFLOWS', 'IS_FLONUM', 'IS_FLONUM']),
+    # `inexact' gives a flonum, so all of the loop is about flonums.
+    ('escape', '(define (escape x) (let ((c (inexact x))) (let loop ((z c) (n 0)) (if (or (= n 64) (> z 16.0)) n (loop (+ (* z z) c) (+ n 1))))))', []),
 ]
 
 def loops(c, name):                             # the segment that starts with the loop: what is done in each turn

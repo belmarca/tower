@@ -279,6 +279,12 @@ _Noreturn void space_error(const char *segment)
     fprintf(stderr, "%s: takes more space than the last test allowed for\n", segment);
     abort();
 }
+
+_Noreturn void not_a_flonum(word w)
+{
+    fprintf(stderr, "the compiler took %#llx for a flonum\n", (unsigned long long)w);
+    abort();
+}
 #endif
 
 /* What TRAP jumps to: self is where we were, the arguments are those of %trap. */

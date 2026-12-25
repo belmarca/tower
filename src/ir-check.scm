@@ -158,7 +158,7 @@
            (('do s rest . _) (operation s scope) (walk rest (succeeded s scope)))
            (('call x f args rest . _)
             (callee f args scope)
-            (if (not (and (memq (arithmetic-call f) '(+ - * /)) (any (lambda (a) (flonum-value? a scope)) args)))   ; see improve.scm
+            (if (not (flonum-call? f args (lambda (a) (flonum-value? a scope))))   ; see improve.scm
                 (holds x '(call) scope))
             (walk rest (bind x scope)))
            (('tail f args . _) (callee f args scope))
