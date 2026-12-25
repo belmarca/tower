@@ -125,7 +125,9 @@ runtime goes there without our help (`%with-continuation`).
 
 **Circular data.** `equal?`, `write` and `display` first count the steps that a simple
 traversal takes. If there are too many, they start again with a table of the objects
-seen: so they always terminate, and small data costs nothing extra.
+seen: so they always terminate, and small data costs nothing extra. `write` and `display` take turns,
+10000 steps, then a table of 100 objects, then ten times as much of each: a long list needs no large table,
+and a small cycle not many steps.
 
 **`eval`, `load`, environments.** Programs that use them contain `lib/r7rs/eval.scm`,
 which is the same front end followed by the core's evaluator. Errors in syntax are
@@ -315,7 +317,7 @@ file with `tower debug`, and more can be imported at any time.
 ## Tests
 
 `tests/r7rs/` has a program for each section of the report, with the examples of the
-report and more. `endings.sh` tests exit statuses and messages about mistakes. `reading/` reads random texts whose data Python knows. Known
+report and more. `endings.sh` tests exit statuses and messages about mistakes. `reading/` reads random texts, and `writing/` writes random data; Python knows what must come out. Known
 deviations are marked in the programs, and counted; `-v` shows them.
 
 They run with `tower run`, where the library is compiled already, as a part of

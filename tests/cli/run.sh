@@ -383,7 +383,21 @@ program made.scm <<'END'
 (print
   (cond (else)))
 END
-try 65 'made.scm:3: bad syntax' tower run made.scm
+try 65 'made.scm:3: bad syntax (cond (else))' tower run made.scm
+# The innermost form that the user wrote, and its line, also if it is the body of a procedure; and what an own macro made
+program made.scm <<'END'
+(define (f x)
+  (cond ((= x 1) 1)
+        (else)))
+END
+try 65 'made.scm:2: bad syntax (cond ((= x 1) 1) (else))' tower run made.scm
+program made.scm <<'END'
+(define-macro (my x) (list 'let (list (list x)) 1))
+(define (f x)
+  (+ 1
+     (my y)))
+END
+try 65 'made.scm:4: bad syntax (let ((y)) 1) in (my y)' tower run made.scm
 # what a macro of the library does not check fails inside of it
 inside() {                              # form, message
     printf '(define g 1)\n(define (f x)\n  (print x)\n  %s)\n' "$1" >inside.scm
@@ -450,6 +464,14 @@ program macros.scm <<'END'
 END
 try 0 '(1 2)341late' tower run macros.scm
 try 0 '(1 2)341late' tower debug macros.scm
+
+# ---- What is no port: the message says that, the backtrace what wanted one
+program no-port.scm <<'END'
+(define (f x) (display "a" x) 1)
+(f 5)
+END
+try 70 'not an output port: 5'         tower run no-port.scm
+try 70 ' in display (lib/output.scm:'  tower run no-port.scm
 
 # ---- Output that fails
 program much.scm <<'END'

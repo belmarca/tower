@@ -5,8 +5,8 @@ Type ,help for help.
   0 in f (typed:2)
 2> 1> > error: typed:6: bad if (if)
 > error: typed:7: two variables with the name `x' in (let ((x 1) (x 2)) x)
-> error: typed:8: two variables with the name `y' in (lambda (y y) y)
-> error: typed:9: two variables with the name `x' in (lambda () (define x 1) (define x 2) x)
+> error: typed:8: two variables with the name `y' in (define (g y y) y)
+> error: typed:9: two variables with the name `x' in (define (h) (define x 1) (define x 2) x)
 > error: typed:10: bad match: car: not a pair: () in (match 5 (a))
 > > error: typed:12: bad second-of: cdr: not a pair: 5 in (second-of 5)
   0 in second-of (typed:11): x = 5

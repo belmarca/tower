@@ -6,8 +6,4 @@
 (deep 100000)
 (deep 9.5)
 (deep 1000)
-,q
-,q
-(define (wide n a b c d e f g h) (let ((r (wide (- n 1) b c d e f g h (+ a 0.5)))) (+ r a b c d e f g h n)))
-(wide 9.5 1 2 3 4 5 6 7 8)
 (let* ((s (read-file "/proc/self/status")) (i (string-index s #\H))) (print "peak " (substring s i (+ i 22))))
