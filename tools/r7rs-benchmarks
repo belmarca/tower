@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Build and run ecraven's r7rs-benchmarks (https://github.com/ecraven/r7rs-benchmarks), of which nothing is kept here.
+
+    tools/r7rs-benchmarks DIRECTORY [name ...]
+        --share S       of the iterations that their inputs ask for (0.02; at least one)
+        --full          all iterations, for times
+        --system S,S    tower, tower-whole (tower --whole), gambit (gsc -exe, with their prelude: block, safe)
+        --opt -O2       for the C compiler
+        --keep DIR      sources and executables, else in build/r7rs-benchmarks and removed afterwards
+
+Each benchmark is one line: is it built, is its result right (they check that themselves), and if not, the first
+message; the CPU time of the build and of the run, the most memory that the run had, and the size of the executable.
+Times mean something only with --full and when nothing else runs; the CPU time of a build only without ccache.
+"""
+import argparse, os, re, resource, shutil, signal, subprocess, sys, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FAILED = re.compile(r'.*(?:rror|\*\*\*|arning: unbound).*')
+
+
+def limited(megabytes, seconds):
+    def f():
+        os.setsid()
+        resource.setrlimit(resource.RLIMIT_CPU, (seconds, seconds + 5))
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    return f
+
+
+def run(command, cwd, input=None, seconds=300, env=None, output=1 << 20):
+    """(status, what it printed, CPU seconds, peak memory in MB); of the command and what it waits for.
+    Linux counts the memory of the one who starts a program as its own; that of `time' is small."""
+    path = cwd + '/printed'
+    if os.path.exists('/usr/bin/time'):
+        command = ['/usr/bin/time', '-q', '-f', '%M', '-o', cwd + '/peak'] + command
+    with open(path, 'wb') as out:
+        p = subprocess.Popen(command, cwd=cwd, stdin=open(input) if input else subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                             env={**os.environ, **(env or {})}, preexec_fn=limited(0, seconds))
+        end = time.time() + 4 * seconds         # it may also wait for ever
+        while True:
+            pid, status, usage = os.wait4(p.pid, os.WNOHANG)
+            if pid:
+                break
+            if time.time() > end or os.path.getsize(path) > output:
+                os.killpg(p.pid, signal.SIGKILL)
+            time.sleep(.05)
+        p.returncode = 0
+    with open(path, 'rb') as f:
+        text = f.read(output).decode('utf-8', 'replace')
+    peak = usage.ru_maxrss
+    if os.path.exists(cwd + '/peak'):
+        with open(cwd + '/peak') as f:
+            peak = int(f.read().split()[-1])
+    status = os.waitstatus_to_exitcode(status)
+    return 128 - status if status < 0 else status, text, usage.ru_utime + usage.ru_stime, peak / 1024
+
+
+def source_for(system, directory, name):
+    read = lambda file: open(f'{directory}/src/{file}.scm', encoding='utf-8').read() if os.path.exists(f'{directory}/src/{file}.scm') else ''
+    if system == 'gambit':                      # as their script does it
+        program = re.sub(r'^\(import \(scheme.*\)$', '', read(name), flags=re.M)
+        return read('GambitC-prelude') + program + read('GambitC-postlude') + read('common') + read('common-postlude')
+    return read(name) + '\n(define (this-scheme-implementation-name) "tower")\n' + read('common') + read('common-postlude')
+
+
+def one(system, name, o):
+    dir = f'{o.keep}/{system}-{name}'
+    shutil.rmtree(dir, ignore_errors=True)
+    os.makedirs(dir + '/outputs')               # they write there
+    os.symlink(o.directory + '/inputs', dir + '/inputs')
+    with open(f'{dir}/{name}.scm', 'w', encoding='utf-8') as f:
+        f.write(source_for(system, o.directory, name))
+    with open(f'{o.directory}/inputs/{name}.input', encoding='utf-8') as f:
+        input = f.read()
+    iterations = re.search(r'^\s*(?:;.*\n\s*)*(\d+)', input)
+    count = int(iterations[1]) if o.full else max(1, round(int(iterations[1]) * o.share))
+    with open(dir + '/input', 'w', encoding='utf-8') as f:
+        f.write(input[:iterations.start(1)] + str(count) + input[iterations.end(1):])
+    if system == 'gambit':
+        command = ['gsc', '-exe', '-o', name, name + '.scm']
+    else:
+        command = [ROOT + '/bin/tower'] + ['--whole'] * (system == 'tower-whole') + [name + '.scm', '-o', name]
+    status, text, build, _ = run(command, dir, seconds=600, env={'OPT': o.opt})
+    row = {'system': system, 'name': name, 'iterations': count, 'build': build, 'result': 'right', 'message': ''}
+    if status != 0 or not os.path.exists(f'{dir}/{name}'):
+        row['result'] = 'NOT BUILT'
+    else:
+        warnings = [l for l in text.split('\n') if 'warning: ' in l]
+        row['size'] = os.path.getsize(f'{dir}/{name}') / 1e6
+        status, text, row['run'], row['memory'] = run(['./' + name], dir, dir + '/input', seconds=o.seconds)
+        if status in (128 + signal.SIGXCPU, 128 + signal.SIGKILL):
+            row['result'] = f'more than {o.seconds} s'
+        elif 'ERROR: returned incorrect result' in text:
+            row['result'] = 'WRONG'
+        elif status != 0 or 'Elapsed time' not in text:
+            row['result'] = f'FAILED ({status})'
+        else:
+            row['message'] = warnings[0] if warnings else ''
+    if row['result'] != 'right':
+        found = FAILED.search(text)
+        row['message'] = (found[0] if found else text.strip().split('\n')[-1]).strip()
+    if not o.kept:
+        shutil.rmtree(dir, ignore_errors=True)
+    return row
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('directory')
+    p.add_argument('names', nargs='*')
+    p.add_argument('--share', type=float, default=.02)
+    p.add_argument('--full', action='store_true')
+    p.add_argument('--system', default='tower')
+    p.add_argument('--opt', default='-O2')
+    p.add_argument('--seconds', type=int, default=120, help='of CPU, for a run')
+    p.add_argument('--keep')
+    o = p.parse_args()
+    o.directory = os.path.abspath(o.directory)
+    o.kept, o.keep = bool(o.keep), os.path.abspath(o.keep or ROOT + '/build/r7rs-benchmarks')
+    names = o.names or sorted(f[:-6] for f in os.listdir(o.directory + '/inputs') if f.endswith('.input'))
+    print(f'{"":12}{"":14}{"times":>8}  {"build s":>8}{"run s":>8}{"MB":>7}{"exe MB":>8}  result')
+    counts = {}
+    for name in names:
+        for system in o.system.split(','):
+            r = one(system, name, o)
+            counts[r['result'].split(' (')[0]] = counts.get(r['result'].split(' (')[0], 0) + 1
+            show = lambda key, width, digits: f'{r[key]:{width}.{digits}f}' if key in r else ' ' * width
+            print(f'{r["name"]:12}{r["system"]:14}{r["iterations"]:8}  {show("build", 8, 1)}{show("run", 8, 2)}{show("memory", 7, 1)}{show("size", 8, 2)}  '
+                  f'{r["result"]}{": " if r["message"] else ""}{r["message"][:200]}', flush=True)
+    print(', '.join(f'{n} {k}' for k, n in counts.items()))
+    sys.exit(0 if set(counts) <= {'right'} else 1)
+
+
+if __name__ == '__main__':
+    main()
