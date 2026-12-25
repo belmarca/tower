@@ -102,7 +102,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Exact and R7RS programs compiled separately are as fast as with `--whole` too (within 0.2%, MODULES.md)
 - [ ] Ranges of integers: `i` is small in the whole loop, so nothing overflows and no index is tested twice. C changed by hand gained 40% in
       spectral-norm and 30% in matmul (FLONUM-LOOPS.md); branch `ranges`
-- [~] One expansion of arithmetic for files with exact numbers and R7RS programs: spectral-norm in R7RS 1.44 -> 0.41 s (branch `r7rs-direct`)
+- [~] One expansion of arithmetic for files with exact numbers and R7RS programs: fib and spectral-norm in R7RS take a third of the instructions (branch `ranges`)
 - [ ] Direct functions that call closures, and those with flonums in C doubles (DIRECT.md, "Open")
 - [x] Exact integers without limit in the core language, for files that begin with `(exact-numbers)` (NUMBERS.md)
 - [x] A low level in the same syntax: words, addresses, memory layouts (`define-primitive`, docs/LOWLEVEL.md), for
@@ -113,7 +113,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 From writing a tutorial and a real program (examples/site) with nothing but the documentation. Thirteen kinds of
 problems were fixed on the way; these remain, the most annoying first.
 - [x] **Fast builds**, a goal of its own, without slower programs: separate compilation is the default. `fib` from nothing 0.6 s of CPU instead of 10.8.
-      What is left is above: `parts`, `small`, `lighter`
+      What is left is above: `small`, `lighter`, `passes`
 - [x] Files and the system: directories, times, environment, other programs (lib/files.scm)
 - [x] A file that is not closed keeps its data; `string-replace`, `let-values`, files as strings
 - [~] Messages name the primitive, not the procedure called: `(string-upcase 5)` says string-length (branch `lines`)
