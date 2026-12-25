@@ -114,11 +114,21 @@ This caught a real bug today. A change that removes tests for space and interrup
 |---:|---:|---:|---:|---:|
 | 0.53 | 0.72 | 0.82 | 0.85 | 0.86 to 1.0 |
 
-The idea being measured is one source and two builds. `(assume (vector? v))`, a form that exists as SRFI 145, is one test in the checked build, and the compiler can then drop the tests that follow from it. The trusting build does not test it either. So a wrong promise is found during development. Going further needs data without tags, such as vectors of raw doubles.
+Now also measured: promises in the source, such as `(assume (vector? v))`. Instructions of the program's own code, today = 1:
 
-**Generations as a build option.** Possible. With 300 MB alive, typical pauses were 2 to 4 ms instead of 200. They bring short pauses and less memory, but no more speed than a simple change that we already made. Price: a second build of the library, and the tests run twice.
+| | Promises tested | Promises trusted | Raw doubles, tested | Raw doubles, trusted |
+|:---|---:|---:|---:|---:|
+| puzzle | 1.05 | 0.32 | – | – |
+| fft | 0.95 | 0.70 | 0.48 | 0.28 |
+| simplex | 0.90 | 0.53 | 0.76 | 0.42 |
+| kdtree | 1.20 | 0.87 | 1.23 | 0.94 |
+| diff | 0.95 | 0.72 | – | – |
 
-**Arenas.** Our collector never touches dead objects, so an arena mostly saves the copying of live ones. The collector takes about 8% of the instructions of the real programs, 28% in json. The hard question is what happens when an older object points into the arena.
+Promises that are tested hardly help: the compiler finds most of them itself. Trusted ones do help. The best safe gain is vectors of raw doubles, except for programs with many tiny vectors, such as kdtree. And `(<= a b c)` should become two comparisons: that alone took kdtree to 0.83. Nothing of this is built. The proposal is `docs/HINTS.md` on the branch `hints`.
+
+**Generations as a build option.** Possible, but I recommend against it for now. On 12 real programs they save 4% of the time; programs that write a lot get slower (fannkuch by 17%). Collecting small heaps less often, after 32 MB instead of 16, already gives nearly half of the collector's gain: 25% less collector time and 2.5% less total time on 8 real programs. Its price: earley takes 11% longer and 26% more memory, list-ops 33% more memory. That change is on the branch `collector`; its tests are not complete. Generations would pay for programs with hundreds of MB of permanent data, or that need short pauses.
+
+**Arenas.** I recommend against them. Reusing warm memory gained nothing measurable, so the most an arena can save is the collector's time, about 7.5% over 8 real programs and 17% in json. The price is a check at every store, or a promise that no older object points into the arena. Blocks of raw memory for numbers and bytes, managed by hand, already work at the low level. What is missing is a typed block with checked access.
 
 **Ahead of time instead of a JIT.** We are counting how many type checks could go if a procedure had two entries, one for callers that have already made the checks. It is one body, not many versions, so the code stays small. Nothing is built before you decide.
 
@@ -126,11 +136,11 @@ The idea being measured is one source and two builds. `(assume (vector? v))`, a 
 
 ## Questions for you
 
-1. **Hints:** do you like "one source, a checked and a trusting build"? Should unsafe code be chosen for a whole file, or for a single body, or both?
+1. **Hints:** is this order right? Comparisons of three or more numbers, vectors of doubles, `assume` with a trusting build, then unchecked code. I would do the first two in any case, since they are safe.
 2. **Type checks:** ahead of time with two entries, at run time, or leave them as they are?
-3. **Generations:** worth a second build of the library, for short pauses only?
+3. **Generations:** close the question with "no", and keep the branch as a record? Take the 32 MB limit, with its price?
 4. **R7RS as the default** for files without `import` and for the REPL? Today it is the core language.
-5. **Arenas:** forbid pointers from older objects into an arena and test for them, or make that the programmer's promise?
+5. **Arenas:** drop them, and build typed blocks of raw memory instead?
 
 ## What we owe to others
 

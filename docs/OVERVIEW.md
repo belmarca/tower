@@ -205,7 +205,7 @@ Three things make copying fast:
 
 The collector is written so that its cost follows from allocation: the next collection comes when twice as much has been allocated as was alive.
 
-What it costs today: 8% of the instructions of our real programs, 28% in the JSON program, which makes many small objects that live. There an experiment with generations is under way. The price of generations is a test at each store into an object that may be old. In our measurements that made programs that write a lot, such as fannkuch, execute up to 13% more instructions. That is why I would make it an option at most. *(RUNTIME.md)*
+What it costs today: 8% of the instructions of our real programs, 28% in the JSON program, which makes many small objects that live. An experiment with generations is finished: 4% less time on 12 real programs, but fannkuch, which writes a lot, takes 17% more, because each store into an object that may be old needs a test. So I recommend against it for now. *(RUNTIME.md)*
 
 ## Threads
 
