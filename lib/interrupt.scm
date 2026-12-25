@@ -28,8 +28,11 @@
 ;; Make thread t call (f) soon, on top of whatever it is doing, even if it is
 ;; waiting. If f returns, t goes on, or waits, as before; if f leaves by an error or a
 ;; continuation, that is what t does. Returns #f if t has ended.
+;; While t cleans up, an error that leaves f has to wait: see below.
+(define (thread-interrupt! t f) (%interrupt! t (lambda () (if (%late) (try f %raise-or-keep) (f)))))
+
 ;; There may be a value in the slot of t, which it has been given but has not taken yet.
-(define (thread-interrupt! t f)
+(define (%interrupt! t f)
   (define (interruption) (let ((slot (thread-slot t))) (f) (set-thread-slot! t slot)))
   (define (ask)                         ; whole: or our end could leave t asleep, with a request
     (%hold!)
@@ -41,11 +44,45 @@
         ((eq? t (%thread)) (f) #t)
         ((ask) #t)
         ((eq? (thread-waiting t) #t) #f)
-        ((%thread) (%spin) (thread-interrupt! t f))     ; it has not started, or another one comes first
+        ((%thread) (%spin) (%interrupt! t f))     ; it has not started, or another one comes first
         (else #f)))
 
 ;; Raise c in thread t.
-(define (thread-raise! t c) (thread-interrupt! t (lambda () (raise c))))
+(define (thread-raise! t c) (%interrupt! t (lambda () (%raise-or-keep c))))
+
+;;; ---------------------------------------------------------------- Clean-up
+
+;; What must be done before an error may go on, such as unlocking a mutex, must not be cut short,
+;; or left out, by the next error that another thread sends. While a thread cleans up, there is a
+;; binding (thread . late) in its dynamic state, late being () or a list of the last error that came.
+;; An error must wait there. All else that `thread-interrupt!' calls does its work at once: control-C,
+;; or the debugger. And the report of a deadlock does not wait, since then the clean-up would never end.
+;;
+;; The dynamic state changes in one step. So there is no moment between the body and its clean-up,
+;; or between the clean-up and what follows, in which an error would find neither.
+
+;; Call (f) in the dynamic state `during', cleaning up; then go on in the state `next'.
+(define (%clean-up during f next)
+  (let ((late (cons (%thread) '())))
+    (%set-dynamic! (cons late during))
+    (f)
+    (%set-dynamic! next)
+    (if (pair? (cdr late)) (%raise-late! late))))
+;; Raise the error that we have kept; or if this clean-up was a part of another, that one keeps it.
+(define (%raise-late! late)
+  (let ((c (cadr late)) (outer (%late)))
+    (set-cdr! late '())                 ; dynamic-wind of R7RS uses the binding twice
+    (if outer (set-cdr! outer (list c)) (raise c))))
+
+;; Our binding, or #f if we are not cleaning up. A thread inherits the dynamic state of its parent, but
+;; does not clean up for it. That of the main thread may be from before there were threads.
+(define (%late)
+  (let ((me (%thread)) (state (%dynamic)))
+    (or (assq me state) (and (eq? me %main-thread) (assq #f state)))))
+;; To keep an error must be quick: if others send them faster than that, one comes on top of the other.
+(define (%raise-or-keep c) (%raise-late! (list #f c)))
+
+;;; ---------------------------------------------------------------- Waking a thread early
 
 ;; If t is waiting, take it out of the state of what it waits for, and wake it: `%wait'
 ;; returns 'again. It may have been woken by somebody else just now, or not be there yet;
@@ -99,7 +136,7 @@
 (define (%report-deadlock)
   (and %main-thread
        (not (pair? (thread-pending %main-thread)))
-       (thread-interrupt! %main-thread
+       (%interrupt! %main-thread
          (lambda ()
            (for-each (lambda (t) (if (not (eq? t %main-thread)) (%show-thread t stderr))) (named-threads))
            (%signal-trap 'deadlock #t #f)))))

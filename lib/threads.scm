@@ -102,17 +102,17 @@
 
 ;; The outermost handler of a thread. Outside of it there is itself again, so whatever goes
 ;; wrong here, or is raised by an interruption, comes back here, and not to the program. The
-;; latest error counts.
+;; latest error counts. While (leave) waits, we can still be told of things: it cleans up, so errors
+;; are kept until it is done.
 (define (%fail-thread t c leave report)
-  (let ((f (thread-pending t)))
-    (cond ((eq? f 'reported) (%finish-thread t #f c))
-          ((not (or (eq? f 'closed) (%record-cas! t %thread:pending f 'closed))) (%fail-thread t c leave report))
-          (else
-           (leave)
-           (set-thread-pending! t 'reported)
-           (report t c)
-           (if (procedure? f) (f))      ; it had arrived before
-           (%finish-thread t #f c)))))
+  (if (eq? (thread-pending t) 'reported) (%finish-thread t #f c))
+  (leave)
+  (let close ()
+    (let ((f (thread-pending t)))
+      (cond ((not (%record-cas! t %thread:pending f 'reported)) (close))
+            (else (report t c)
+                  (if (procedure? f) (f))         ; it had arrived before
+                  (%finish-thread t #f c))))))
 
 ;; Only once: nothing can fail here, and we hold interruptions back until we are gone, or a
 ;; signal handler that raises an error would bring us back here.
@@ -302,10 +302,10 @@
 ;; waits for a notification without it.
 (define-macro (with-mutex m . body) `(call-with-mutex ,m (lambda () ,@body)))
 (define (call-with-mutex m thunk)
-  (try (lambda ()
-         (mutex-lock! m)
-         (let ((value (thunk))) (mutex-unlock! m) value))
-       (lambda (c) (%release! m) (raise c))))
+  (%on-error (lambda ()
+               (mutex-lock! m)
+               (let ((value (thunk))) (mutex-unlock! m) value))
+             (lambda () (%release! m))))
 
 ;;; ---------------------------------------------------------------- Conditions
 
@@ -316,7 +316,7 @@
 ;; Release m and wait to be notified, then take m again. As usual, test what you
 ;; are waiting for in a loop. We have m again also if an error makes us leave.
 (define (wait-in! room m)
-  (try (lambda () (%wait-in! room m)) (lambda (c) (%keep! m) (raise c))))
+  (%on-error (lambda () (%wait-in! room m)) (lambda () (%keep! m))))
 (define (%wait-in! room m)
   ;; As soon as we are in the room, somebody can wake us, and we may run elsewhere before
   ;; we have got to unlocking m here. So we stop being its owner before that.
