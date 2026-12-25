@@ -1,0 +1,15 @@
+characters: 879224, depth 5
+Montréal: 28091456
+Paris: 26895124
+Zürich: 24117558
+Oslo: 26154625
+Lisboa: 27082930
+{"id":3,"customer":{"name":"Alan","city":"Zürich","tags":[]},"note":null,"lines":[{"item":"axle","count":12,"price":779.625,"gift":false},{"item":"back\\slash","count":1,"price":888.4375,"gift":true},{"item":"bolt","count":1,"price":1109.9375,"gift":false},{"item":"back\\slash","count":2,"price":322.5625,"gift":false},{"item":"naïve café","count":13,"price":534.1875,"gift":false},{"item":"washer 3/8\"","count":15,"price":919.75,"gift":false},{"item":"nut","count":13,"price":393.5625,"gift":false}]}
+[1, 2,, 3] => unexpected character at 6
+{"a": [true, false, null], "b" : -12.5e1} => {"a":[true,false,null],"b":-125.0}
+["\u0041\n"] => ["A\n"]
+{"a" 1} => expected : at 5
+[1, 2 => expected a comma or the end at 6
+tru => unknown word tru at 3
+[] 1 => something after the value at 3
+"\x" => unknown escape at 3

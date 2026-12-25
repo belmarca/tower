@@ -1,0 +1,54 @@
+  fib 28657
+  total 1875000
+=> [0 1 4 9 16 25 36 49 64 81]
+=> 1438
+  ordered: 1, smallest 10, largest 9994
+=> 291
+  1334 divisions by zero
+  caught: empty list; caught: unknown variable; caught: wrong number of arguments
+=> error: bad index: 3
+  fib 28657
+  total 1875000
+=> [0 1 4 9 16 25 36 49 64 81]
+=> 1438
+  ordered: 1, smallest 10, largest 9994
+=> 291
+  1334 divisions by zero
+  caught: empty list; caught: unknown variable; caught: wrong number of arguments
+=> error: bad index: 3
+  fib 28657
+  total 1875000
+=> [0 1 4 9 16 25 36 49 64 81]
+=> 1438
+  ordered: 1, smallest 10, largest 9994
+=> 291
+  1334 divisions by zero
+  caught: empty list; caught: unknown variable; caught: wrong number of arguments
+=> error: bad index: 3
+  fib 28657
+  total 1875000
+=> [0 1 4 9 16 25 36 49 64 81]
+=> 1438
+  ordered: 1, smallest 10, largest 9994
+=> 291
+  1334 divisions by zero
+  caught: empty list; caught: unknown variable; caught: wrong number of arguments
+=> error: bad index: 3
+  fib 28657
+  total 1875000
+=> [0 1 4 9 16 25 36 49 64 81]
+=> 1438
+  ordered: 1, smallest 10, largest 9994
+=> 291
+  1334 divisions by zero
+  caught: empty list; caught: unknown variable; caught: wrong number of arguments
+=> error: bad index: 3
+  fib 28657
+  total 1875000
+=> [0 1 4 9 16 25 36 49 64 81]
+=> 1438
+  ordered: 1, smallest 10, largest 9994
+=> 291
+  1334 divisions by zero
+  caught: empty list; caught: unknown variable; caught: wrong number of arguments
+=> error: bad index: 3

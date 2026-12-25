@@ -175,14 +175,22 @@ Fast builds still count, as far as the development loop needs them. The expander
       others 0 to 4). No place is good for all. `tools/compare-times` links each program for four places in two orders and says whether a difference is one; with
       a single executable, nothing below 10% is shown for one program. To do: an alignment that leaves nothing to chance; blocks that only end in rt_retry or
       rt_trap are 20% of the code, move them away; thread-local registers (`tls`, not merged) once more, measured in this way
-- [~] **Real programs** (branch `real`): 10 to 12 programs of 100 to 400 lines in the usual style, written without a thought of our compiler (JSON, type checker, simulation, diff ...),
-      against Gambit and Chez. All that we have tuned for so far are small old benchmarks; this tells whether general programs gain, too
+- [~] **Real programs** ([bench/real](../bench/real/README.md)): 12 programs of 190 to 360 lines in the usual style, written without a thought of our compiler. **On them Chez is faster than we are, in 11 of 12**
+      (geometric mean of ours / Chez 1.31 over 11; `sheet`, where we lead, is being measured again: a procedure that Chez and Gambit got from us was quadratic; main dd0d705, 25 December): diff 2.14, markdown 1.40, pratt 1.39, minilang 1.36, events 1.32, query 1.31, squeeze 1.31, kdtree
+      1.25, json 1.12, infer 1.10, rsa 1.06. **So this table comes before ecraven's from now on.** First finds: `(<= a x b)` with three operands made a list (23% of diff; repaired on `variadic`);
+      the variables of nested loops with a call go through memory four times per turn (up to 22% of the rest of diff; branch `loops-in-place`). The causes are being counted, over all programs
+- [~] **What a call costs** (counted in the 12 real programs, branch `inlining`): calls and returns take **24 to 51% of all instructions** (pratt 51, query 49, infer 48, minilang 45). A known call with its
+      return is 24 instructions, an unknown one 32, each saved value 4 more. Next: these 24 one by one, beside what Chez executes (`cheap-calls`). Everything that Chez puts in line and we do not
+      is at most 5% on average, 9% in the best program: `map` with a lambda makes a closure and an unknown call for each element (733 instructions for 10, a loop by hand 342);
+      a record access counts as 8 operations when we ask whether a procedure is small. Both are being repaired
 - [ ] **When is a version of a procedure for a known lambda worth it?** (`worth-specializing?` in optimize.scm.) Now: always, if its body has at most 80 nodes. So
       `%guard`, when it became shorter, was copied into each procedure with a guard: 4 KB of C for 12 to 50 of 500 to 1000 instructions. Better: only if the
       call is in a loop, or disappears; and count the uses. Measure on the compiler, Chibi's suite and ecraven's programs: size, gcc's time, instructions
 - [ ] An R7RS `guard` takes 55 to 200 instructions more in the runtime than before 1bcb8a1 (486 without an error). Presumably the way in which frames come back
 - [ ] A test hung once in more than 70 runs (threads, `races`, all cores, load 50; "nothing is left of a sleep"). Reading the code showed nothing. A program that is stopped
       by a time limit should first show the stacks of all its threads (tests; branch `lines`)
+- [ ] One run of the compiler, of 30 equal ones, took 53.5 s of user time instead of 1.8 (`TOWER_CORES=1`, load 31; the result was right). 300 other runs did not. It has one thread only and no
+      ticker then, and its tables do not hash addresses. Not explained; 200 runs with `tests/limited-run`, which shows where a program is, are under way
 - [ ] `<`, `=`, `+` as values cost too much: `list-sort` with `<` takes 4253 instructions for each element, `vector-sort!` with a lambda 1430 (branch `variadic`,
       after case-lambda). Small procedures in inner loops should cost no more than macros: in the hash tables macros brought 188 down to 86
 - [ ] Symbols as keys of hash tables: Gambit 0.37 s, ours 0.47 (bench/tables). Why? With strings and lists ours take a third of its time
@@ -247,9 +255,10 @@ Nothing waits for these; each says what is the case until you decide.
 7. **Host interface:** should `longjmp` over our frames be supported by default or on request; should `host-link` know
    pkg-config; may foreign OS threads call us back; are host values released when the program ends? See HOST.md.
 8. **Chibi's test suite for R7RS.** Decided (23:15): yes, and ecraven's benchmarks. See above.
-9. **Generational collector** (branch `generations`, some 160 lines in the runtime): with 300 MB of live data, typical pauses
-   go from 200 ms to 2-4 ms, and the compiler compiles itself in 0.66 s instead of 0.78. But the longest pause stays, programs that
-   mostly write into vectors take 15% longer or more, and programs of many threads gain nothing. Now: not merged.
+9. **Generational collector** (branch `generations`, some 200 lines in the runtime). Measured on 12 programs that allocate a lot, against the collector of 24 December (1.00): CPU time 0.84, time in the
+   collector 0.52, longest pause 0.71, peak memory 0.83. But each store into an object that may be old gets a test: fannkuch 13% more instructions, fft 11%, bytecode 8%. On 25 December I took one line
+   instead, collecting when twice as much has been allocated as was alive: CPU time 0.83, collector 0.65, longest pause 0.98, peak memory 1.07. So generations no longer win time; what
+   they bring is memory and short pauses (with 300 MB alive, typical ones took 2 to 4 ms instead of 200; the longest stays long). Now: not merged. I would wait for a program that needs the short pauses
 10. **The low level** (LOWLEVEL.md): it is a feature for all programs, though a mistake in it can corrupt memory, as only host code could
    before. The seed does not know it, so the compiler cannot use it for itself (some 100 lines of C would change that). The
    collector stays in C. Agreed?
