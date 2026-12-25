@@ -38,6 +38,11 @@ That copies code, so it is limited: not more than 400 operations in each procedu
 used as an index later on; and only in procedures where a flonum constant or an operation on flonums occurs. Programs
 with integers only stay as they were.
 
+Where the budget is used up, or what follows is longer, most often only the next operation uses the number, and then all paths join
+again. Then only that one gets two versions (`narrower-join`). And code that no path can reach any more, such as the call for unusual
+operands where the types are known, is dropped before its types are mixed with those of the others. With both, spectral-norm in R7RS
+executes 13% fewer instructions, and nbody, matmul, mandelbrot and fib the same to within 0.6%.
+
 A fourth change is in `runtime/c/word.h`: GCC is told that a flonum is most often in the word itself, not in a box, as `TO_DOUBLE` already
 did. Before, mandelbrot's inner loop took between 0.7 and 1.1 s, for the same machine code at different addresses.
 
