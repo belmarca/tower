@@ -134,7 +134,7 @@
 ;; ---- Their code ----------------------------------------------------------------------------
 
 (define direct-names (make-table))       ; label -> the C name of the function
-(define direct-declarations '())
+(define direct-functions '())             ; ((declaration . code) ...)
 (define (direct-name label)
   (or (table-ref direct-names label #f)
       (let ((name (unique-name (string-append "d_" (c-name label)))))
@@ -146,7 +146,7 @@
 (define current-stop #f)                 ; (label . used?), or #f when we are not in such a function
 (define (stop-c) (set-cdr! current-stop #t) (string-append "goto " (car current-stop)))
 (define (in-segment how-to-stop t tested?)              ; emit t, which starts one
-  (let ((outer current-stop) (stop (cons (string-append "stop_" (number->string (next-temporary))) #f)))
+  (let ((outer current-stop) (stop (cons (string-append "stop" (number->string (next-temporary))) #f)))
     (set! current-stop stop)
     (emit-direct t tested? #f)
     (if (cdr stop) (emit "  " (car stop) ":\n    " how-to-stop ";\n"))
@@ -286,12 +286,15 @@
     (string-append "word " (direct-name label) "(" (commas (cons "word *sp" (map (lambda (a) (string-append "word " a)) args))) ")"))
   (set! direct-label label) (set! direct-start start) (set! direct-params params)
   (set! direct-self closure?) (set! start-used? #f)
-  (set! direct-declarations (cons declaration direct-declarations))
   (set! c-out (open-output-string))
   (in-segment (stop-at start self (map var-c params)) body #f)
   (let ((function (get-output-string c-out)))
     (set! c-out port)
-    (emit "\ninline " declaration " {\n" (if start-used? "  start:;\n" "") function "}\n"))
+    (set! direct-functions
+          (cons (cons declaration
+                      (string-append "\n/* " (comment-text label (map var-name params)) " */\ninline " declaration " {\n"
+                                     (if start-used? "  start:;\n" "") function "}\n"))
+                direct-functions)))
   (when (not (eq? name start))
     (emit "\nSEGMENT(" name ") {\n")
     (enter-with params)

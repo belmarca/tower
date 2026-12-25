@@ -247,10 +247,13 @@
   (cons 'goto (cons label args)))
 
 ;; Our own variables look like those of the program in the IR and in C. In backtraces
-;; they appear as _: nobody shall take our t for the t of the program.
+;; they appear as _: nobody shall take our t for the t of the program. Those of macros have the
+;; name that gensym was given.
 (define temporary-t (make-symbol "t"))
 (define temporary-v (make-symbol "v"))
-(define (name-for-people v) (if (memq (var-name v) (list temporary-t temporary-v)) '_ (var-name v)))
+(define (name-for-people v) (if (memq (var-name v) (list temporary-t temporary-v)) '_ (ordinary-symbol (var-name v))))
+(define (ordinary-symbol name)           ; for constants: no two shall look the same
+  (string->symbol (symbol->string name)))
 
 ;; Give s a name unless it is an atom, then continue with (f atom).
 (define (named s f)
@@ -544,7 +547,7 @@
               (fn-rest f)
               (if closure? (length frees) 0)
               (if (and closure? (pair? frees)) (list 'let current-self '(self) (load-frees frees code)) code)
-              (list (fn-name f) (source-params f) (map var-name frees) (fn-source f) '()))))))
+              (list (and (fn-name f) (ordinary-symbol (fn-name f))) (source-params f) (map name-for-people frees) (fn-source f) '()))))))
 
 (define (load-frees frees code)
   (let loop ((l frees) (i 0))
@@ -552,7 +555,7 @@
         (list 'let (car l) (list 'free i) (loop (cdr l) (+ i 1))))))
 
 (define (source-params f)
-  (let loop ((l (map var-name (fn-params f))))
+  (let loop ((l (map name-for-people (fn-params f))))
     (cond ((null? l) '())
           ((and (null? (cdr l)) (fn-rest f)) (car l))
           (else (cons (car l) (loop (cdr l)))))))
