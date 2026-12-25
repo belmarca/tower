@@ -152,7 +152,7 @@
           (start-unit! path)
           (let* ((unit (parameterize ((units-in-progress (cons path waiting))) (compile-unit path)))
                  (library (append (if (exact-program?) (add-exact-part core) core) (append-map unit-items (used-units))))
-                 (items (optimize-module library (unit-items unit)))
+                 (items (optimize-module library (unit-items unit) (optional-in-unit unit)))
                  (program (lower-module library items)))
             (check-program program)
             (compile-module-files path (unit-name unit) program (interface-text unit))))))))

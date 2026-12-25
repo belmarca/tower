@@ -33,7 +33,10 @@ timeout 120 "$root/bin/tower" run "$here/operations.scm" >"$tmp/out" 2>&1 || fai
 timeout 60 "$root/bin/tower" -c "$tmp/large.scm" -o "$tmp/large.c" >"$tmp/out" 2>&1 &&
     JOBS=2 OPT=-O0 timeout 300 "$root/bin/tower" "$tmp/large.c" -o "$tmp/large" >"$tmp/out" 2>&1 &&
     "$tmp/large" >"$tmp/out" 2>&1 || fail "operations in several parts"
-grep -q 'PARTS=[2-9]' "$tmp/large.c" || fail "large.scm is compiled in one part"
+! grep -q 'PARTS=1\.' "$tmp/large.c" || fail "large.scm is compiled in one part"
+# All parts with one command, as somebody would who has only the C files
+timeout 300 ${CC:-gcc} -std=gnu23 -O0 -w -fno-math-errno -I"$root/runtime/c" "$tmp/large.c" "$root"/runtime/c/*.c -lpthread -lm -o "$tmp/large" >"$tmp/out" 2>&1 &&
+    "$tmp/large" >"$tmp/out" 2>&1 || fail "all parts compiled at once"
 echo "low: operations done"
 
 timeout 600 "$root/bin/tower" "$root/examples/vm.scm" -o "$tmp/vm" >"$tmp/out" 2>&1 &&
@@ -53,7 +56,7 @@ echo "low: modules done"
 
 # Not compared: messages of the C compiler (on stderr), times, backtraces, the numbers of variables.
 (cd "$root" && timeout 120 bin/tower <tests/low/repl.in 2>/dev/null) |
-    sed -e 's/ in [0-9]* ms$//' -e '/^  [0-9]* in /d' -e 's/[._][0-9][0-9][0-9][0-9]*//g' >"$tmp/out"
+    sed -e 's/ in [0-9]* ms$//' -e '/^  [0-9]* in /d' -e 's/[.][0-9][0-9][0-9][0-9]*//g' >"$tmp/out"
 expect repl.expected
 # The low-level procedures of the library are there from the start: nothing to compile.
 echo '(list (string=? "a" "a") (string->symbol "b"))' | CC=false timeout 60 "$root/bin/tower" >"$tmp/out" 2>&1

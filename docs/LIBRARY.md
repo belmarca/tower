@@ -17,6 +17,7 @@ program does not use. Names starting with `%` are internal.
 | `eval.scm` | `eval-core`; not in `all.scm` | all |
 | `low.scm` | strings in memory; `for` and `define-layout` for low-level procedures ([LOWLEVEL.md](LOWLEVEL.md)); only for the compiler | macros |
 | `exact.scm`, `integers.scm`, `digits.scm` | integers of any size and ratios, for files that start with `(exact-numbers)`: see NUMBERS.md; not in `all.scm` | all |
+| `regexp.scm` | regular expressions, for files that say `(include-library "regexp")`: see [REGEXP.md](REGEXP.md) | all |
 
 Tests: `tests/lib/run.sh [-f] ["command that runs a program"]`. `-f` runs many more random cases.
 
@@ -132,7 +133,8 @@ a byte above 127 once more; there, use `write-byte`, or `string->list` first.
     string-prefix? string-suffix? (part s)   string<?
     symbol->string symbol<? symbol-append (symbol-or-string ...)
 
-`string-index` takes an ASCII character, `string-split` one or a string. The text of a file, put into the program when it is
+`string-index` takes an ASCII character, `string-split` one or a string. For patterns there are regular expressions:
+[REGEXP.md](REGEXP.md). The text of a file, put into the program when it is
 compiled: `(include-string "file")`, see [LANGUAGE.md](LANGUAGE.md).
 
 ## Hash tables
