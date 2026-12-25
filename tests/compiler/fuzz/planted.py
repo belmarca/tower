@@ -68,7 +68,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('loop-boxes', 'a loop has no space test if all it uses are boxes for its own variables', 'src/backend-c.scm',
      '(and target (boxes-for? (cdr target) (cddr t)))', '#f'),
     ('stack-frames', 'a stack that comes back from the heap is cut in the middle of a frame', 'runtime/c/control.c',
-     '(to - from < least || TAG_OF(image[to]) != TAG_CODE)', '(to - from < least)'),
+     'while (to < end && TAG_OF(*to) != TAG_CODE) to++;', ''),
     ('restart-arguments', 'arguments after the third are lost when a procedure waits for a collection', 'runtime/c/control.c',
      '*(i < REGISTER_ARGS ? &r[i] : &vm.more[i - REGISTER_ARGS]) = SAVED(4 + i);', 'if (i < REGISTER_ARGS) r[i] = SAVED(4 + i);'),
     ('unused-self', 'the register of the closure is saved when a procedure waits for a collection, though nobody has set it', 'runtime/c/control.c',
@@ -112,8 +112,8 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('lost-carry', 'the sum of two big integers has no digit more than they', 'lib/integers.scm',
      '(%add-carry! r bn (%+ an 1) (%add-digits!', '(%add-carry! r bn an (%add-digits!', 'r7rs-eval'),
     ('wind-order', 'a jump into several dynamic-winds enters the inner ones first', 'lib/r7rs/control.scm',
-     '(enter (cdr l))\n            (%clean-up (vector-ref (car l) 2) (vector-ref (car l) 0) (%inside l))',
-     '(%clean-up (vector-ref (car l) 2) (vector-ref (car l) 0) (%inside l))\n            (enter (cdr l))', 'r7rs-eval'),
+     '(enter (cdr l) shared)\n      (%clean-up (vector-ref (car l) 2) (vector-ref (car l) 0) (%inside l))',
+     '(%clean-up (vector-ref (car l) 2) (vector-ref (car l) 0) (%inside l))\n      (enter (cdr l) shared)', 'r7rs-eval'),
     ('wind-state', 'the ends of dynamic-wind see the parameters of the place that is left', 'lib/r7rs/control.scm',
      '(%clean-up outside (vector-ref (car l) 1) outside)', '(%clean-up (%dynamic) (vector-ref (car l) 1) outside)', 'r7rs-eval'),
     # Separate compilation: hunted with tests/modules/projects.py
@@ -150,7 +150,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '(cons (try (lambda () (hash-of output)) (lambda (c) #f)) key)', '(cons #t key)', 'projects', 'nothing,nothing,nothing,nothing'),
     # Parts of a whole program that TOWER_PARTS keeps
     ('kept-options', 'the objects kept for make do not depend on the options of the C compiler', 'bin/tower',
-     'echo "${CC:-gcc} $flags $link $(basename "$c")"; ', '', 'parts'),
+     'echo "${CC:-gcc} $frames $flags $link $(basename "$c")"; ', '', 'parts'),
     # Exact numbers and flonums: hunted with --arithmetic
     ('sum-overflow', 'the sum of two fixnums is thought to be one', 'src/arithmetic.scm',
      '(+ %exact+ %sum-fits? %wrap+ +)', '(+ %exact+ #f %wrap+ +)', 'arithmetic'),
