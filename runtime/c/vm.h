@@ -114,7 +114,16 @@ extern _Thread_local struct processor vm;
 
 typedef CONVENTION word (*segment)(REGISTERS);
 #define DECLARE(name)   CONVENTION word name(REGISTERS)
-#define SEGMENT(name)   CONVENTION word name(REGISTERS)
+#define SEGMENT(name)   PIECE_CODE CONVENTION word name(REGISTERS)
+
+/* The library is divided into pieces: below. Its C defines DIVIDED, and PIECE to be the number of the present one. */
+#ifdef DIVIDED
+# define PIECE_CODE         __attribute__((section(PIECE_SECTION(PIECE))))
+# define PIECE_SECTION(n)   PIECE_SECTION_(n)
+# define PIECE_SECTION_(n)  ".text.piece_" #n
+#else
+# define PIECE_CODE
+#endif
 
 /*
 ** Code addresses are multiples of 16, so there is room for the tag 100. As
@@ -632,35 +641,81 @@ struct code_info {
     word info;          /* #(name parameters captured position source) */
     word saved;         /* list of names of the saved variables, or #f for an entry point */
 };
-extern const struct code_info code_table[];
-extern const long code_table_size;
 
-/* Static data, divided by what the collector has to look at. (A module has all in `data`.) */
-extern word data[];             /* pairs and vectors from the program: it can change them, so all of them */
+/*
+** Static data, divided by what the collector has to look at. A module has all in `data`. A program has the
+** rest in arrays of its own, and the library, which is divided into pieces so that the linker can drop what
+** a program does not need, has such arrays for each piece n. See docs/RUNTIME.md, "What gets into an executable".
+*/
+extern word data[];                 /* pairs and vectors from the program: it can change them, so all of them */
 extern const long data_size;
-extern word names[];            /* symbols, strings, numbers: only the values of symbols, the global variables */
-extern const word info[];       /* descriptions of procedures, closures: nothing, as nobody can change them */
-#ifdef FOR_MODULE
-extern word symbols[];     /* those of the running program, once linked */
-#else
-extern const word symbols[];
-#endif
-extern const long symbols_size;
+#define PIECE_DATA(n)                                                     \
+    extern word symbols_##n[];      /* only the values, the global variables */ \
+    extern word names_##n[];        /* strings and numbers: nothing */    \
+    extern const word info_##n[]    /* descriptions of procedures, closures: nothing, as nobody can change them */
 
 /* Pointers to them */
-#define PAIR(i)        ((word)(uintptr_t)&data[i] + TAG_PAIR)
-#define OBJECT_AT(i)   ((word)(uintptr_t)&data[i] + TAG_OBJECT)
-#define NAME_AT(i)     ((word)(uintptr_t)&names[i] + TAG_OBJECT)
-#define INFO_PAIR(i)   ((word)(uintptr_t)&info[i] + TAG_PAIR)
-#define INFO_AT(i)     ((word)(uintptr_t)&info[i] + TAG_OBJECT)
+#define PAIR(i)          ((word)(uintptr_t)&data[i] + TAG_PAIR)
+#define OBJECT_AT(i)     ((word)(uintptr_t)&data[i] + TAG_OBJECT)
+#define NAME_AT(n, i)    ((word)(uintptr_t)&names_##n[i] + TAG_OBJECT)
+#define INFO_PAIR(n, i)  ((word)(uintptr_t)&info_##n[i] + TAG_PAIR)
+#define INFO_AT(n, i)    ((word)(uintptr_t)&info_##n[i] + TAG_OBJECT)
 
-/* The code of a module does not depend on where in its data something is: it has a name for each
-** place, and only the part with the data says which one that is. */
-#define PLACE(name)    extern word name[]
-#define PAIR_IN(name)  ((word)(uintptr_t)(name) + TAG_PAIR)
-#define OBJECT_IN(name) ((word)(uintptr_t)(name) + TAG_OBJECT)
+/*
+** The runtime needs all symbols, all rows of the code table, and the first values of variables. These arrays are in
+** sections of the object file, one for each table, and the linker puts a table together from what it keeps: it runs
+** from __start_NAME to __stop_NAME. With `unique', arrays in one C file can be kept or dropped one by one. (There is
+** no other way to say this to GCC than in the name of the section, the rest of the line becoming a comment.)
+*/
+#if defined(DIVIDED) && !defined(__clang__)
+# ifdef __x86_64__
+#  define REST_IS_COMMENT  "#"
+# else
+#  define REST_IS_COMMENT  "//"
+# endif
+# define IN_TABLE(name, n)  __attribute__((aligned(8), section(name ",\"aw\",%progbits,unique," #n REST_IS_COMMENT)))
+#else
+# define IN_TABLE(name, n)  __attribute__((aligned(8), section(name)))
+#endif
+#define SYMBOLS(n)       IN_TABLE("tower_symbols", n) word symbols_##n[]
+#ifdef FOR_MODULE
+# define ROWS(n)         const struct code_info rows_##n[]        /* module.c knows where they are */
+#else
+# define ROWS(n)         REFER_TO(".Lrows_" #n); \
+    IN_TABLE("tower_code", n) const struct code_info rows_##n[] __asm__(".Lrows_" #n)
+#endif
+struct binding { word symbol, value; };         /* a procedure of piece n, whose closure is at i */
+#define BINDING(n, i, name, symbol)  IN_TABLE("tower_bindings", n) struct binding name = { symbol, INFO_AT(n, i) }
+
+/* Without this code, the linker may drop what has that name; with it, not. This makes a relocation, which has
+** no other effect. If there is no such thing, nothing happens: a variable of the library may have no first value,
+** and `tower run' has the whole library, which a module cannot see. */
+#ifndef DIVIDED
+# define PIECE_SECTION(n)  ".text"
+#endif
+#define KEEP(name)       __asm__(".weak " #name); REFER_TO(#name)
+#define REFER_TO(name)                                                    \
+    __asm__(".pushsection " PIECE_SECTION(PIECE) ",\"ax\",%progbits\n.reloc ., BFD_RELOC_NONE, " name "\n.popsection")
+/* For code that finds variables by names that it computes: KEEP(everything). */
+#define EVERYTHING(...)                                                   \
+    __asm__(".pushsection .rodata.everything,\"a\",%progbits\n.globl everything\neverything: .byte 0\n" \
+            ".irp name, " #__VA_ARGS__ "\n.reloc everything, BFD_RELOC_NONE, \\name\n.endr\n.popsection")
+
+/* The code has names for the places in the static data that it uses: k_f_1 for the first constant of f, s_x for
+** a symbol. In a program they are macros. The code of a module does not depend on where in its data something is,
+** so that a part is compiled again only if it changes: there they are external, and the part with the data
+** says where they are, with PLACE_IS. */
+#define PLACE(name)       extern word name[]
 #define PLACE_IS(name, array, i)                                          \
     __asm__(".globl " #name "\n.hidden " #name "\n.set " #name ", " #array " + 8 * " #i)
+#define PAIR_IN(name)     ((word)(uintptr_t)(name) + TAG_PAIR)
+#define OBJECT_IN(name)   ((word)(uintptr_t)(name) + TAG_OBJECT)
+/* A symbol, the one with a place s_x of its own, and the global variable of that name. Those that a module shares
+** with the running program are found when it is linked, and then s_x is where it says so. */
+#define SYM(x)            OBJECT_IN(s_##x)
+#define SHARED_SYM(x)     (*s_##x)
+#define GLOBAL(x)         SYMBOL_VALUE(SYM(x))
+#define SHARED_GLOBAL(x)  SYMBOL_VALUE(SHARED_SYM(x))
 
 DECLARE(f_main);
 
@@ -677,7 +732,7 @@ struct module {
 #define MODULE(name, ...)                                                 \
     __attribute__((visibility("default"))) struct module name = {         \
         data, sizeof data / sizeof data[0], symbols, sizeof symbols / sizeof symbols[0] - 1, \
-        code_table, sizeof code_table / sizeof code_table[0] - 1, f_main __VA_OPT__(,) __VA_ARGS__ }
+        rows_1, sizeof rows_1 / sizeof rows_1[0], f_main __VA_OPT__(,) __VA_ARGS__ }
 
 /* A program and the modules it uses, in the order in which they run. */
 #define LINKED_MODULES(...)                                               \

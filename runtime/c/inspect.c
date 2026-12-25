@@ -11,8 +11,8 @@
 
 static const struct code_info *search_code(word code)
 {
-    for (long i = 0; i < code_table_size; i++)
-        if (CODE(code_table[i].code) == code) return &code_table[i];
+    for (const struct code_info *c = __start_tower_code; c < __stop_tower_code; c++)
+        if (CODE(c->code) == code) return c;
     return find_module_code(code);
 }
 

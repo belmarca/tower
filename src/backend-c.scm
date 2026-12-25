@@ -88,7 +88,7 @@
 ;; one of `global-prefixes', and no variable does.
 (define local-names (make-table))        ; id -> C identifier; and x -> how many there are
 (define (forget-local-names!) (set! local-names (make-table)) (set! temporary-counter 0))
-(define global-prefixes '("f_" "d_" "p_" "c_" "h_" "k_" "s_" "rt_" "SYM_" "GLOBAL_"))
+(define global-prefixes '("f_" "d_" "p_" "c_" "h_" "k_" "s_" "v_" "rt_"))
 (define (local-name name id)
   (or (table-ref local-names id #f)
       (let* ((s (c-name name)) (x (if (any (lambda (p) (string-prefix? p s)) global-prefixes) (string-append "v_" s) s))
@@ -103,11 +103,22 @@
 
 (define c-image #f)
 (define (info-constant! d) (image-constant! c-image (image-info c-image) d))
-(define symbol-names (make-table))       ; symbol -> suffix used in SYM_x and GLOBAL_x
+(define symbol-names (make-table))       ; symbol -> s_x, the place written as SYM(x)
 
-(define (symbol-c s)
-  (name-in symbol-names s
-    (lambda (s) (image-symbol! c-image s) (unique-name (c-name s)))))
+(define (symbol-c macro s)
+  (let ((place (name-in symbol-names s
+                 (lambda (s)
+                   (let ((w (image-symbol! c-image s)) (place (unique-name (string-append "s_" (c-name s)))))
+                     (define-place! place w)
+                     place)))))
+    (string-append (if (own-symbol? s) "" "SHARED_") macro "(" (substring place 2 (string-length place)) ")")))
+;; In a module only the part with the data says where that is, see place-c. Else it is written into each part.
+(define (define-place! name w)
+  (define-name! name
+    (if for-module? (string-append "PLACE(" name ");\n")
+        (string-append "#define " name " (" (array-c (cadddr w)) " + " (number->string (cadr w)) ")\n"))))
+;; A module finds its symbols when it is loaded; but those of a main program that are not in the library are always its own.
+(define (own-symbol? s) (or (not for-module?) (and library-symbols (not (of-the-library? s)))))
 
 (define (constant-c d)
   (cond ((fixnum? d)
@@ -117,7 +128,7 @@
         ((eq? d #f) "FALSE")
         ((null? d) "NIL")
         ((char? d) (string-append "MAKE_CHAR(" (number->string (char->integer d)) ")"))
-        ((symbol? d) (string-append "SYM_" (symbol-c d)))
+        ((symbol? d) (symbol-c "SYM" d))
         ;; Optimizations copy constants around: all copies must stay the same object.
         ((assq d constant-words) => (lambda (e) (place-c (cdr e))))
         (else
@@ -132,21 +143,21 @@
         (loop (shift-right n 4) (- k 1)
               (cons (let ((d (bitwise-and n 15))) (substring "0123456789ABCDEF" d (+ d 1))) acc)))))
 
-;; A word of the image as a C expression, in code. In a module, each place in the static data that code
-;; refers to has a name, given in the part with the data: a new constant moves all that follow. It is called
+;; A word of the image as a C expression, in code. Each place in the static data that code refers to
+;; has a name, given in the part with the data: a new constant moves all that follow. It is called
 ;; after the first procedure that uses it. (Never two names for one place: GCC would think that they differ.)
 (define (place-c w)
-  (if (and for-module? (eq? (car w) 'pointer))
-      (let ((name (or (table-ref place-names (cadr w) #f)
+  (if (eq? (car w) 'pointer)
+      (let* ((places (array-places (cadddr w)))
+             (name (or (table-ref places (cadr w) #f)
                       (let ((name (unique-name (string-append "k" (substring this-procedure 1 (string-length this-procedure)) "_"
                                                               (number->string (next-place))))))
-                        (table-set! place-names (cadr w) name)
-                        (define-name! name (string-append "PLACE(" name ");\n"))
+                        (table-set! places (cadr w) name)
+                        (define-place! name w)
                         name))))
         (string-append (if (= (caddr w) 1) "PAIR_IN(" "OBJECT_IN(") (need! name) ")"))
       (word-c w)))
 (define for-module? #f)
-(define place-names (make-table))        ; index -> name
 (define place-count 0)                   ; in this procedure
 (define (next-place) (set! place-count (+ place-count 1)) place-count)
 
@@ -154,8 +165,13 @@
 (define (word-c w)
   (match w
     (('pointer index tag array)
-     (string-append (cadr (assq array (if (= tag 1) '((data "PAIR(") (info "INFO_PAIR(")) '((data "OBJECT_AT(") (names "NAME_AT(") (info "INFO_AT(")))))
-                    (number->string index) ")"))
+     (if (eq? (array-name array) 'symbols)
+         (symbol-c "SYM" (table-ref (array-places array) index #f))
+         (string-append (cadr (assq (array-name array)
+                                    (if (= tag 1) '((data "PAIR(") (info "INFO_PAIR("))
+                                        '((data "OBJECT_AT(") (names "NAME_AT(") (info "INFO_AT(")))))
+                        (if (= (array-piece array) 0) "" (string-append (number->string (array-piece array)) ", "))
+                        (number->string index) ")")))
     (('code label) (string-append "CODE(" (checked-name label) ")"))
     (('raw 0 5) "FALSE")
     (('raw 0 21) "TRUE")
@@ -336,6 +352,7 @@
     (else (constant-c op))))
 
 (define (emit-check op check args)
+  (if (memq op '(symbol-value set-symbol-value! symbol-bound?)) (keep! (and (not (record? (car args))) (cadr (car args)))))
   (if check
       (emit "    if (UNLIKELY(!(" (fill check args) "))) "
             (trap-c (blame-c op args) (atom-c (car args)) (if (pair? (cdr args)) (atom-c (cadr args)) "FALSE")) ";\n")))
@@ -443,13 +460,13 @@
           ((free) (result 'w (string-append "CLOSURE_VAR(self, " (number->string (car args)) ")")))
           ((%record-ref) (result 'w (record-field args)))
           ((%record-set!) (emit "    STORE(" (record-field args) ", " (atom-c (caddr args)) ");\n"))
-          ((%global) (result 'w (string-append "GLOBAL_" (symbol-c (car args)))))
+          ((%global) (result 'w (global-c (car args))))
           ((global)
-           (let ((g (string-append "GLOBAL_" (symbol-c (car args)))))
+           (let ((g (global-c (car args))))
              (emit "    if (UNLIKELY(" g " == UNBOUND)) " (trap-c (constant-c 'unbound) (constant-c (car args)) "FALSE") ";\n")
              (result 'w g)))
           ((set-global!)
-           (emit "    STORE(GLOBAL_" (symbol-c (car args)) ", " (atom-c (cadr args)) ");\n"))
+           (emit "    STORE(" (global-c (car args)) ", " (atom-c (cadr args)) ");\n"))
           (else (error "C back end: unknown operation" op)))))))))
 
 (define (record-field args)
@@ -478,6 +495,25 @@
            (emit-check (car s) (cadr e) (cdr s))
            (fill (caddr e) (cdr s))))))
 
+;; ---- What the linker keeps -----------------------------------------------------------------------------
+
+;; The library is divided into pieces, and the linker drops those that nobody refers to: docs/RUNTIME.md. A
+;; reference to a symbol does not keep the procedure that is its value from the start; the C must say so, with
+;; KEEP, where the variable is used. If its name is computed, that is every variable, so `everything`.
+(define (global-c s) (keep! s) (symbol-c "GLOBAL" s))
+(define (keep! name)                     ; or #f: we do not know which one
+  (cond ((not name) (need! "everything"))
+        ((not (and for-module? (table-has? (image-statics c-image) name))) (need! (variable-c name)))))     ; not our own
+(define (kept? c) (or (string=? c "everything") (string-prefix? "v_" c)))
+;; The name of a variable and its first value together, the same in the library as in what is linked to it.
+(define (variable-c name) (string-append "v_" (exact-c-name name)))
+;; Make them. We are in the piece with the procedure, so that is where its symbol and closure go, if they are new.
+(define (bind-variable! name)
+  (let ((symbol (image-symbol! c-image name)))
+    (set! bindings (cons (list name symbol (image-closure! c-image (table-ref (image-statics c-image) name #f))) bindings))))
+(define bindings '())                    ; ((variable symbol closure) ...)
+(define (divided?) (and library-symbols (not for-module?)))
+
 ;; ---- Segments --------------------------------------------------------------------------------------
 
 ;; Segments still to be generated for the current procedure: (name kind variables body)
@@ -491,7 +527,7 @@
   (set! label-code (cons (cons l (cons loop? (cons params body))) label-code)))
 (define inline-labels '())               ; ((label . used?) ...): C labels in the current function
 
-(define debug-entries '())               ; rows of code_table: (name info saved)
+(define debug-entries '())               ; rows of the code table: (name info saved)
 (define (info-with line)
   (if (not (assv line info-by-line))
       (set! info-by-line (cons (cons line (word-c (image-object! (image-info c-image) 2 (append this-description (list (info-constant! line))))))
@@ -940,6 +976,7 @@
                                          (car (cadddr info))         ; position
                                          (and include-source? (cdr (cadddr info))))))
        (set! this-info (image-object! (image-info c-image) 2 this-description))
+       (if (and (not for-module?) (table-has? (image-statics c-image) label)) (bind-variable! label))
        (set! info-by-line '())
        (set! return-points '())
        (set! label-segments '())
@@ -974,17 +1011,60 @@
 (define part-count 1)
 (define part-hashes '())                 ; of a module: of what GCC sees of each part, the last one first
 
-(define (code-parts first procs)         ; ((names . C) ...). first: emits what comes before the procedures
-  (define (one-part)
+;; Of the library, what every program needs comes first, as piece 1: what an error may lead to. The rest is divided
+;; into pieces of this size, in characters.
+(define piece-size 1200)
+(define start-up (make-table))           ; the labels of the procedures in piece 1
+(define (start-up-first procs)
+  (define bodies (make-table))
+  (define (reach! label)
+    (when (and (table-has? bodies label) (not (table-has? start-up label)))
+      (table-set! start-up label #t)
+      (visit (table-ref bodies label #f))))
+  (define (visit x)
+    (when (and (pair? x) (not (eq? (car x) 'quote)))
+      (if (memq (car x) '(proc known closure global %global)) (reach! (cadr x)))
+      (for-each visit x)))
+  (for-each (lambda (p) (table-set! bodies (cadr p) (list-ref p 5))) procs)
+  (for-each reach! '(%trap %main))
+  (append (filter (lambda (p) (table-has? start-up (cadr p))) procs)
+          (remove (lambda (p) (table-has? start-up (cadr p))) procs)))
+
+;; The parts, each a list of pieces: (number names . C). first: emits what comes before the procedures
+(define (code-parts first procs)
+  (define (piece-ends? size label)       ; and after this procedure there is another one
+    (and (divided?)
+         (if (table-has? start-up label) (not (table-has? start-up (cadr (car procs)))) (> size piece-size))))
+  (define (emit-piece size)              ; returns the size of the part, which was size, and why it ends here
     (first)
+    (set! first void)
     (let loop ()
-      (when (pair? procs)
-        (let ((label (cadr (car procs))))
-          (emit-procedure (car procs))
-          (set! procs (cdr procs))
-          (if (not (part-ends? (output-port-fill c-out) label)) (loop))))))
-  (let ((part (with-needs (lambda () (emitted one-part)))))
-    (cons part (if (pair? procs) (code-parts void procs) '()))))
+      (if (null? procs) (cons 0 'part)
+          (let ((label (cadr (car procs))))
+            (emit-procedure (car procs))
+            (set! procs (cdr procs))
+            (let ((size (+ size (output-port-fill c-out))))
+              (cond ((null? procs) (cons 0 'part))
+                    ((piece-ends? (output-port-fill c-out) label) (cons size (if (part-ends? size label) 'part 'piece)))
+                    ((part-ends? size label) (cons 0 'inside))
+                    (else (loop))))))))
+  (let part ((size 0) (pieces '()))
+    (let* ((end #f) (number (image-piece c-image))
+           (piece (with-needs (lambda () (emitted (lambda ()
+                                                    (set! end (emit-piece size))
+                                                    (if (divided?) (emit-rows)))))))
+           (pieces (cons (cons number piece) pieces)))
+      (if (and (divided?) (not (eq? (cdr end) 'inside))) (new-piece! c-image))
+      (cond ((eq? (cdr end) 'piece) (part (car end) pieces))
+            ((null? procs) (list (reverse pieces)))
+            (else (cons (reverse pieces) (part 0 '())))))))
+(define row-arrays 0)
+(define (emit-rows)
+  (set! row-arrays (+ row-arrays 1))
+  (emit "\nROWS(" row-arrays ") = {\n")
+  (for-each (lambda (e) (emit "    {" (need! (car e)) ", " (cadr e) ", " (caddr e) "},\n")) (reverse debug-entries))
+  (emit "};\n")
+  (set! debug-entries '()))
 
 ;; What a part has to declare. Names that are in neither table are segments.
 (define c-definitions (make-table))       ; name -> C
@@ -1010,8 +1090,13 @@
   (for-each visit names)
   (cons (reverse all) (reverse functions)))
 
-(define (emit-part all data repeated? code)      ; all: from all-needed
-  (define (declare name) (emit (or (table-ref c-definitions name #f) (string-append "DECLARE(" name ");\n"))))
+(define (emit-part all data repeated? pieces)    ; all: from all-needed
+  (define (declare name) (if (not (kept? name)) (emit (or (table-ref c-definitions name #f) (string-append "DECLARE(" name ");\n")))))
+  (define (emit-piece piece)
+    (if (divided?) (emit "\n#undef  PIECE\n#define PIECE  " (car piece)))
+    (emit-indented (cddr piece))
+    (when (or for-module? (divided?))
+      (for-each (lambda (name) (emit "KEEP(" name ");\n")) (filter kept? (car (all-needed (cadr piece)))))))
   (define (foreign? name) (or (table-has? foreign name) (string-prefix? "rt_" name)))
   (cond (for-module?                     ; its own names are not looked up in a table when it runs
          (for-each declare (filter foreign? (car all)))
@@ -1028,7 +1113,7 @@
                      (emit "#endif\n"))
                     (else (emit-indented function))))
             (cdr all))
-  (emit-indented code))
+  (for-each emit-piece pieces))
 
 ;; ---- The whole file ------------------------------------------------------------------------------------------------
 
@@ -1037,7 +1122,8 @@
   (set! used-names (make-table)) (set! symbol-names (make-table))
   (set! procedure-names (make-table)) (set! linked-names (make-table)) (set! low-procedure-names (make-table))
   (set! debug-entries '()) (set! segment-count 0) (set! needs '())
-  (set! c-definitions (make-table)) (set! inline-functions (make-table)) (set! foreign (make-table)) (set! place-names (make-table))
+  (set! c-definitions (make-table)) (set! inline-functions (make-table)) (set! foreign (make-table))
+  (set! bindings '()) (set! start-up (make-table)) (set! row-arrays 0)
   (set! constant-words '()) (set! direct-names (make-table)))
 
 ;; Indent the code of the procedures by the depth of its braces, so that nobody who
@@ -1091,9 +1177,8 @@
   (for-each low-procedure-c '(%hash-bytes %find-symbol))
   ;; None if steps are explored, or the tests of segments are a clock: see docs/REPLAY.md.
   (find-direct-procedures! (if (or steps? count-tests?) '() (remove low? (cddr program))))
-  (for-each (lambda (s) (symbol-c (car s))) (cadr program))
   (let* ((code (code-parts (lambda () (emit-host-segments (if for-module? (used-host-functions program) host-functions)))
-                           (remove low? (cddr program))))
+                           (let ((procs (remove low? (cddr program)))) (if (divided?) (start-up-first procs) procs))))
          (low (filter low? (cddr program)))
          (data (begin
                  (for-each note-low-procedure! low)
@@ -1109,24 +1194,31 @@
     (set! c-out out)
     (emit "/* PARTS=" part-count ". Generated by the compiler. The macros are explained in runtime/c/vm.h. */\n"
           (host-prologue-c)
-          "#include \"vm.h\"\n" (if (host-code-used?) "#include \"hostcall.h\"\n\n" "\n"))
+          (if (divided?) "#define DIVIDED\n" "") "#include \"vm.h\"\n" (if (host-code-used?) "#include \"hostcall.h\"\n\n" "\n"))
+    (if (not for-module?) (for-each (lambda (i) (emit "PIECE_DATA(" (+ i 1) ");\n")) (iota (image-piece c-image))))
     (if (= part-count 1)
-        (emit-hashed (all-needed (append (car data) (caar code))) (cdr data) (lambda (name) #f) (cdar code))
-        (let* ((parts (cons data code)) (needed (map (lambda (p) (all-needed (car p))) parts)) (uses (make-table)))
+        (emit-hashed (all-needed (append (car data) (append-map cadr (car code)))) (cdr data) (lambda (name) #f) (car code))
+        (let* ((parts (cons '() code)) (needed (cons (all-needed (car data)) (map (lambda (p) (all-needed (append-map cadr p))) code))) (uses (make-table)))
           (define (repeated? name) (> (table-ref uses name 0) 1))
           (for-each (lambda (all) (for-each (lambda (name) (table-update! uses name (lambda (n) (+ n 1)) 0)) (cdr all))) needed)
           (for-each (lambda (i p all)
                       (emit "\n#if IN_PART(" i ")\n")
-                      (emit-hashed all (if (= i 0) (cdr p) "") repeated? (if (= i 0) "" (cdr p)))
+                      (emit-hashed all (if (= i 0) (cdr data) "") repeated? p)
                       (emit "\n#endif\n"))
                     (iota (length parts)) parts needed)))))
 
 ;; The part with the data. It has one external definition of each low-level procedure too, for the runtime.
 (define (emit-data low linkage)
-  (define (emit-array type array)
-    (emit "\n" type " " (array-name array) "[] = {")
-    (emit-words (words-c array))
-    (emit "\n    0};\n"))
+  (define arrays (reverse (image-arrays c-image)))
+  (define (emit-array array)
+    (if (> (array-size array) 0)
+        (begin
+          (case (array-name array)
+            ((symbols) (emit "\nSYMBOLS(" (array-piece array) ")"))
+            ((names) (emit "\nword " (array-c array) "[]"))
+            ((info) (emit "\nconst word " (array-c array) "[]")))
+          (emit " = {") (emit-words (words-c array)) (emit "\n    };\n"))))
+  (define (place-is name array i) (emit "PLACE_IS(" name ", " array ", " i ");\n"))
   (if (and library-symbols (not for-module?))
       (let ((others (remove of-the-library? (table-keys (image-symbols c-image)))))
         (if (pair? others) (error "not from the source of the library, but from the compiler:" others))))
@@ -1135,34 +1227,32 @@
               (let ((prototype (table-ref c-definitions (low-procedure-c (cadr p)) #f)))
                 (emit "extern" (substring prototype 6 (string-length prototype)))))      ; not inline
             low)
-  (emit-array "word" (image-data c-image))
-  (emit "const long data_size = " (array-size (image-data c-image)) ";\n")
-  (when (not for-module?)
-    (emit-array "word" (image-names c-image))
-    (emit-array "const word" (image-info c-image)))
-  (emit "\n" (if for-module? "" "const ") "word symbols[] = {\n")
-  (let ((l (table->list (image-symbols c-image))))
-    (for-each (lambda (e) (emit "    " (word-c (cdr e)) ",\n")) l)
-    (emit "    0};\nconst long symbols_size = " (length l) ";\n\nconst struct code_info code_table[] = {\n")
-    (for-each (lambda (e) (emit "    {" (need! (car e)) ", " (cadr e) ", " (caddr e) "},\n")) (reverse debug-entries))
-    (emit "    {0, 0, 0}};\nconst long code_table_size = " (length debug-entries) ";\n")
-    (when for-module?
-      (emit (module-table-c (car linkage)) "\n")
-      (for-each (lambda (e) (emit "PLACE_IS(" (cdr e) ", data, " (car e) ");\n")) (table->list place-names)))
-    (for-each (lambda (e i)
-                (let ((name (table-ref symbol-names (car e) #f)))
-                  (if name (define-symbol! (car name) (car e) i (caddr e)))))
-              l (iota (length l)))))
-
-;; SYM_x and GLOBAL_x. In a program it is at names[at]. A module finds its symbols when it is loaded, this one in
-;; symbols[i]; but those of a main program that are not in the library are always its own.
-(define (define-symbol! name symbol i at)
-  (define-name! name
-    (if for-module?
-        (let ((own? (and library-symbols (not (of-the-library? symbol)))) (place (string-append "s_" name)))
-          (emit "PLACE_IS(" place (if own? ", data, " ", symbols, ") (if own? at i) ");\n")
-          (string-append "PLACE(" place ");\n#define SYM_" name (if own? " OBJECT_IN(" " (*") place ")\n#define GLOBAL_" name " SYMBOL_VALUE(SYM_" name ")\n"))
-        (string-append "#define SYM_" name " NAME_AT(" (number->string at) ")\n#define GLOBAL_" name " names[" (number->string (+ at 1)) "]\n"))))
+  (when (not for-module?)                ; the rest is done by the procedures themselves: see bind-variable!
+    (for-each (lambda (s) (if (not (assq s bindings)) (bind-variable! s))) (table-keys (image-statics c-image))))
+  (emit "\nword data[] = {") (emit-words (words-c (image-data c-image)))
+  (emit "\n    0};\nconst long data_size = " (array-size (image-data c-image)) ";\n")
+  (for-each emit-array (cdr arrays))
+  (for-each (lambda (b)
+              (define closure (caddr b))
+              (emit "BINDING(" (array-piece (cadddr closure)) ", " (cadr closure) ", " (variable-c (car b))", " (word-c (cadr b)) ");\n"))
+            (reverse bindings))
+  (if (not (divided?)) (emit-rows))
+  (when (divided?)
+    (emit "\nEVERYTHING(")
+    (emit-words (map (lambda (b) (variable-c (car b))) bindings))
+    (emit "everything);\n"))
+  (when for-module?
+    (let ((l (table->list (image-symbols c-image))))
+      (emit "\nword symbols[] = {\n")
+      (for-each (lambda (e) (emit "    " (word-c (cdr e)) ",\n")) l)
+      (emit "    0};\n" (module-table-c (car linkage)) "\n")
+      (for-each (lambda (e i)
+                  (let ((place (table-ref symbol-names (car e) #f)))
+                    (if place (if (own-symbol? (car e)) (place-is (car place) "data" (caddr e)) (place-is (car place) "symbols" i)))))
+                l (iota (length l))))
+    (for-each (lambda (e) (place-is (cdr e) "data" (car e))) (table->list (array-places (image-data c-image))))))
+(define (array-c a)
+  (string-append (symbol->string (array-name a)) (if (= (array-piece a) 0) "" (string-append "_" (number->string (array-piece a))))))
 
 (define (module-table-c linkage)
   (define (name module) (string-append "module_" (exact-c-name module)))

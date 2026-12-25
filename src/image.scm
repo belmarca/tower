@@ -1,26 +1,36 @@
 ;; Static data: turns the constants of a program into words of memory, laid out
 ;; as in docs/VALUES.md. Shared by all back ends with that layout.
 ;;
-;; There are three arrays, so that the garbage collector need not look at all of them:
-;;   data   pairs and vectors from the program, which can be changed: may refer to the heap
-;;   names  symbols, strings, and numbers: only the values of symbols can refer to the heap
-;;   info   what nobody can change: descriptions of procedures, and closures without variables
+;; There are several arrays, so that the garbage collector need not look at all of them:
+;;   data     pairs and vectors from the program, which can be changed: may refer to the heap
+;;   symbols  symbols, nothing else: only their values, the global variables, can refer to the heap
+;;   names    strings and numbers
+;;   info     what nobody can change: descriptions of procedures, and closures without variables
 ;; Each is a sequence of words, and each of these one of:
 ;;   (raw high low)            64 bits, as two 32-bit halves
 ;;   (pointer index tag array) the address of word `index` of that array, plus tag
 ;;   (code label)              the code address of a procedure
 ;; In a module, all are one. Its constants refer to symbols that are found when it is
-;; loaded, and may be in the heap.
+;; loaded, and may be in the heap. The library has new ones, except for data, for each of its
+;; pieces, numbered from 1: see docs/RUNTIME.md. What is there already is not made again.
 
-(define-record array name words size)
-(define-record image data names info symbols strings closures statics)
+(define-record array name piece words size places)     ; places: index -> name in C, see place-c; or symbol
+(define-record image data symbols-array names info arrays piece symbols strings closures statics)
 
 (define (new-image statics for-module?)
-  (define (new-array name) (make-array name (make-vector 1024 #f) 0))
-  (let ((t (make-table)) (data (new-array 'data)))
+  (let* ((t (make-table)) (data (new-array 'data 0))
+         (img (make-image data data data data (list data) 0 (make-table) (make-table) (make-table) t)))
     (for-each (lambda (s) (table-set! t (car s) (cdr s))) statics)
-    (make-image data (if for-module? data (new-array 'names)) (if for-module? data (new-array 'info))
-                (make-table) (make-table) (make-table) t)))
+    (if (not for-module?) (new-piece! img))
+    img))
+(define (new-array name piece) (make-array name piece (make-vector 64 #f) 0 (make-table)))
+(define (new-piece! img)
+  (define (new! name)
+    (let ((a (new-array name (image-piece img)))) (set-image-arrays! img (cons a (image-arrays img))) a))
+  (set-image-piece! img (+ (image-piece img) 1))
+  (set-image-symbols-array! img (new! 'symbols))
+  (set-image-names! img (new! 'names))
+  (set-image-info! img (new! 'info)))
 
 ;; Reserve n words; returns the index of the first.
 (define (array-allocate! a n)
@@ -32,7 +42,7 @@
     (set-array-size! a end)
     start))
 (define (array-put! a i w) (vector-set! (array-words a) i w))
-(define (pointer-to a index tag) (list 'pointer index tag (array-name a)))
+(define (pointer-to a index tag) (list 'pointer index tag a))
 
 (define (raw high low) (list 'raw high low))
 (define (header-word kind count)
@@ -99,14 +109,16 @@
         (table-set! (image-strings img) s result)
         result)))
 
-;; [header][value][name][hash]
+;; [header][value][name][hash]. The value is a procedure's closure if the name is one of `statics', but only in
+;; a module: elsewhere it is stored when the program starts, see `bind-variable!' in backend-c.scm.
 (define (image-symbol! img s)
   (or (table-ref (image-symbols img) s #f)
-      (let* ((a (image-names img)) (start (array-allocate! a 4)) (result (pointer-to a start 2)))
+      (let* ((a (image-symbols-array img)) (start (array-allocate! a 4)) (result (pointer-to a start 2)))
         (table-set! (image-symbols img) s result)
+        (if (not (eq? a (image-data img))) (table-set! (array-places a) start s))
         (array-put! a start (header-word 4 3))
         (array-put! a (+ start 1)
-                    (let ((label (table-ref (image-statics img) s #f)))
+                    (let ((label (and (eq? a (image-data img)) (table-ref (image-statics img) s #f))))
                       (if label (image-closure! img label) unbound-word)))
         (array-put! a (+ start 2) (image-string! img (symbol-name s)))
         (array-put! a (+ start 3) (fixnum-word (symbol-hash s)))

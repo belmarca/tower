@@ -42,7 +42,9 @@ compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
 # Our static data are full of addresses. The loader has to be told where: in 24 bytes for each of them, or like this
 # in a small fraction of it. LDFLAGS comes later, so it can say -Wl,-z,nopack-relative-relocs.
 relocations=-Wl,-z,pack-relative-relocs
-case $LDFLAGS in *-fuse-ld=*) relocations= ;; esac   # gold does not know it, and stops
+# What a program does not use of the library stays out: docs/RUNTIME.md, "What gets into an executable".
+collect=-Wl,--gc-sections,-z,start-stop-gc
+case $LDFLAGS in *-fuse-ld=*) relocations= collect= ;; esac   # gold does not know them, and stops
 optimize=${OPT:--O2} output= explain= only_c= input= debug= link= define= r7rs= whole=
 
 fail() { echo "tower: $*" >&2; exit 64; }
@@ -176,7 +178,7 @@ output=${output:-a.out}
 case $input in *.c) whole=1 ;; *) check_built; ! hides "$input" || whole=1 ;; esac
 
 if [ -z "$whole$debug$steps" ]; then    # the compiler links, and calls us with --archive
-    export OPT="$optimize" LIBRARY_CFLAGS="$CFLAGS" CFLAGS="$CFLAGS$define" LINK="$relocations $link $LDFLAGS" TOWER="$0" TOWER_COMPILER="$compiler"
+    export OPT="$optimize" LIBRARY_CFLAGS="$CFLAGS" CFLAGS="$CFLAGS$define" LINK="$relocations $collect $link $LDFLAGS" TOWER="$0" TOWER_COMPILER="$compiler"
     exec "$compiler" --library "$root/lib/" $explain --separate "$input" "$output"
 fi
 
@@ -192,6 +194,7 @@ esac
 parts=$(sed -n '1s/^.*PARTS=\([0-9]*\).*/\1/p' "$c")
 link="$relocations $define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
 flags="-std=gnu23 -fno-math-errno $optimize $CFLAGS -w ${steps:+-DEXPLORE}"
+case $output in *.a) flags="$flags -ffunction-sections -fdata-sections" ;; esac      # see collect
 cc() { ${CC:-gcc} $flags -I"$root/runtime/c" "$@"; }
 if [ "$parts" = 1 ]; then cc $link -c "$c" -o "$temporary/0.o"
 else
