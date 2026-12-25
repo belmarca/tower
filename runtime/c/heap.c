@@ -592,13 +592,13 @@ static void collect(struct processor *P)
     }
     check_heap("after");
     free(stacks);
-    /* Collect again when as much has been allocated as is alive now; or if that is not much, up to
+    /* Collect again when twice as much has been allocated as is alive now; or if that is not much, up to
     ** four times as much: more will have died, so less is copied. Programs that hardly need
     ** any memory still get the minimum. */
     size_t space = 4 * live, least = MINIMUM_BLOCKS * processor_count, usual = USUAL_BLOCKS * processor_count;
     if (space > usual) space = usual;
     if (space < least) space = least;
-    if (space < live) space = live;
+    if (space < 2 * live) space = 2 * live;
     blocks_limit = blocks_used + space;
     size_t most = most_alive(), may = may_survive();
     if (live > most && enough >= most && MAY_END(live > most_blocks)) fatal(NO_MEMORY);     /* after the last error */
