@@ -140,5 +140,19 @@ printf '%s\n' "$library" >e.scm
 if "$root/bin/tower" --r7rs e.scm -c -o e.c && grep -q '(test drop)effect!\|(test drop)used' e.c && ! grep -q 'unused' e.c
 then passed=$((passed + 1)); else failed=$((failed + 1)); echo '  FAILED: what is compiled of a library'; fi
 
+# Loops that capture their stack each time need no memory for that: no continuation leads to the one before.
+export TOWER_MEMORY=64
+ending 0 '2000000' '(import (scheme base) (scheme write))
+(define (f) (guard (e (#t 1)) 2))
+(define (loop i n) (if (= i 0) n (loop (- i 1) (+ n (f)))))
+(write (loop 1000000 0))
+(newline)' x
+ending 0 '1000000' '(import (scheme base) (scheme write))
+(define (f) (call/cc (lambda (k) (+ 1 (call/cc (lambda (j) (if (procedure? k) (j 0) 0)))))))
+(define (loop i n) (if (= i 0) n (loop (- i 1) (+ n (f)))))
+(write (loop 1000000 0))
+(newline)' x
+unset TOWER_MEMORY
+
 printf '%s passed, 0 known deviations, %s failed\n' $passed $failed
 [ $failed = 0 ]
