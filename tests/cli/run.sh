@@ -144,6 +144,36 @@ try 0 'warnings.scm:4: warning: unbound variable: prnt'                  tower r
 try 0 'warnings.scm:5: warning: f takes 1 argument, here it gets 2'      tower run warnings.scm
 try 0 'warnings.scm:6: warning: unbound variable: nosuch'                tower run warnings.scm
 try 0 'warnings.scm:4: warning: unbound variable: prnt'                  tower warnings.scm -c -o warnings.c
+# the library's procedures, which are not in the program: too few, too many, in a procedure not called
+wrong_number() {                        # program, warning, error
+    echo "$1" >wrong.scm
+    for how in "tower run wrong.scm" "tower wrong.scm -o wrong" "tower --whole wrong.scm -o wrong"; do
+        rm -f wrong
+        case $how in
+            *run*) if [ "$3" ]; then try 70 "$3" $how; else try 0 fine $how; fi ;;
+            *) try 0 "$2" $how; if [ "$3" ]; then try 70 "$3" ./wrong; else try 0 fine ./wrong; fi ;;
+        esac
+    done
+    try "$([ "$3" ] && echo 70 || echo 0)" "$2" tower run wrong.scm
+}
+wrong_number '(define (f k) (table-ref (make-table) k)) (print "fine")' 'wrong.scm:1: warning: table-ref takes 3 arguments, here it gets 2' ''
+wrong_number '(print "fine") (string-split "a b")' 'wrong.scm:1: warning: string-split takes 2 arguments, here it gets 1' 'takes 2 arguments (s separator), got 1'
+wrong_number '(define (f . l) (string-upcase "a" l)) (print (f))' 'wrong.scm:1: warning: string-upcase takes 1 argument, here it gets 2' 'takes 1 argument (s), got 2'
+wrong_number '(print (string-join))' 'wrong.scm:1: warning: string-join takes 2 arguments, here it gets 0' 'takes 2 arguments (strings separator), got 0'
+wrong_number '(import (scheme base) (scheme write)) (define (f k) (list-tail k)) (display "fine")' 'wrong number of arguments in call to list-tail' ''
+wrong_number '(import (scheme base) (scheme write)) (display "fine") (list-tail (list 1))' 'wrong number of arguments in call to list-tail' 'takes 2 arguments (l k), got 1'
+wrong_number "(print \"fine\") (define (g k) (if (= k 1) 'right (odd?))) (print (g 1))" 'wrong.scm:1: warning: odd? takes 1 argument, here it gets 0' ''
+wrong_number '(print "fine") (let ((f parallel-map)) (f))' 'wrong number of arguments in call to parallel-map' 'takes 2 arguments (f l), got 0'
+# in a module, and there from the REPL
+program wrong-module.scm <<'END'
+(export never not-taken through)
+(define (never k) (table-has? k))
+(define (not-taken k) (if (= k 1) 'right (odd?)))
+(define (through) (let ((f parallel-map)) (f)))
+END
+wrong_number '(use "wrong-module.scm") (print "fine") (print (not-taken 1)) (through)' '' 'takes 2 arguments (f l), got 0'
+echo '(use "wrong-module.scm") (print (not-taken 1)) (never 1)' >typed
+try 0 'takes 2 arguments (t k), got 1' sh -c 'tower <typed 2>&1'
 program assigns.scm <<'END'
 (define (sort l) l)
 (set! sort reverse)
