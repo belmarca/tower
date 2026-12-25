@@ -247,3 +247,4 @@ Newest entries at the bottom. Times are local (EST).
 - 23:11 main is 056c1d7. docs/ROADMAP.md is open in the user's editor in the main checkout since 23:07: main stays there until it is closed. NEXT for a full check: small, then lines, joins
 - 23:11 START full check of c9b04d8 = main + small 179a732 (executables contain only what they use of the library)
 - 23:26 DIRECTION from the user (23:15): a real Scheme, R7RS conformance first; sets of scopes; a meta-object protocol; Chibi's suite and r7rs-benchmarks allowed. First run of Chibi: 1222 passed, 17 failed, 52 forms with complex numbers left out. CPU at 100%: nothing ran away, on average 17 gcc for 16 cores, all from tests; now a compiler cache for the agents, passes and long counts stopped. START expander, objects, conformance
+- 23:28 MERGED c9b04d8, full check exit 0 (82 min of CPU): executables contain only what they use of the library
