@@ -13,7 +13,9 @@ built on the core. The core knows nothing of it and pays nothing for it.
 
 ## How it works
 
-    src/r7rs.scm            the front end: libraries, syntax-rules, forms -> core language
+    src/scopes.scm          identifiers, scopes, bindings
+    src/patterns.scm        patterns and templates of macros
+    src/r7rs.scm            the front end: libraries, forms -> core language
     src/r7rs-syntax.scm     derived forms that are syntax-rules macros, mostly as in the report
     src/r7rs-names.scm      what each standard library exports
     src/r7rs-compile.scm    puts the front end before the passes of src/compile.scm
@@ -33,12 +35,9 @@ These are the names in the C code and, without `main:`, in backtraces. So nothin
 cost nothing at run time: imports only exist in the compiler. What a program does not
 use is not compiled into it.
 
-**Hygiene** is by renaming with compile-time environments (Clinger and Rees, *Macros
-That Work*). Expanding a macro replaces each name it inserts by an *alias*: a new
-identifier that remembers the name and the environment of the macro's definition.
-Binding forms bind aliases like other identifiers, so nothing is captured by accident.
-An alias that is not bound where it is used means what its name meant at the
-definition. Literals such as `else` are recognized by meaning, not by spelling.
+**Hygiene** is by sets of scopes (Flatt, *Binding as Sets of Scopes*; [EXPANDER](EXPANDER.md)). Each binding form makes a scope for what it
+encloses, each expansion of a macro one for the names that it inserts. A name means the binding whose scopes are the largest subset
+of its own. So nothing is captured by accident, and literals such as `else` are recognized by meaning, not by spelling.
 
 **Numbers.** Integers of any size, ratios and flonums are those of `lib/exact.scm` ([NUMBERS](NUMBERS.md)), and arithmetic is
 compiled as in files with `(exact-numbers)`, by the same code (`src/arithmetic.scm`): `+ - * / = < > <= >= quotient remainder`

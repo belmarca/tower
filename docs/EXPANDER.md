@@ -1,8 +1,9 @@
 # The expander: sets of scopes, and a tower of phases
 
-**Status: a design. Nothing of this is implemented yet**; what is claimed about speed and size is a goal until there are numbers here.
+**Status**: scopes, contexts and `syntax-rules` work: all that is said below up to *Macros*, and the parts about `syntax-rules`. **`(tower syntax)`, phases and
+introspection are a design**, of which nothing is implemented yet.
 
-R7RS programs are expanded by `src/r7rs.scm` with renaming (Clinger and Rees), and their macros are `syntax-rules` only. We want macros
+R7RS programs were expanded with renaming (Clinger and Rees), and their macros are `syntax-rules` only. We want macros
 that are procedures, hygienic, at every level; so identifiers must be values that a procedure can hold, compare and make. The model is
 Matthew Flatt's, *Binding as Sets of Scopes* (POPL 2016): an identifier is a symbol with a set of scopes; each binding form makes a scope and
 adds it to all that it encloses; a reference means the binding of that symbol whose set is the largest subset of its own.
@@ -17,12 +18,12 @@ adds it to all that it encloses; a reference means the binding of that symbol wh
 
 ## Forms and scopes
 
-**A form is always understood together with a set of scopes**, that of the place where it stands: `(expand x scopes)`, where now it is `(expand x
-environment)`. What the reader gives stays plain pairs and symbols. A *syntax object* is a record `(datum scopes)`: "add these scopes to everything
+**A form is always understood together with a set of scopes**, that of the place where it stands: `(expand-r7rs x scopes)`, where
+renaming had an environment. What the reader gives stays plain pairs and symbols. A *syntax object* is a record `(datum scopes)`: "add these scopes to everything
 in there". It is made only where a form leaves its place: a macro's operand, a name that a template inserts. Descending into it joins the two sets.
 
 - This is the lazy propagation that keeps expansion fast: adding a scope to a form of any size is one step, and a program without macros
-  allocates no syntax objects at all. Quoted constants are never copied or traversed, so they may be circular.
+  allocates no syntax objects at all. Quoted constants are not copied, and may be circular.
 - **Lines** stay where they are, in the table from the reader's pairs to file and line. The datum in a syntax object *is* the reader's pair, so
   `(syntax-source stx)`, errors in transformers and backtraces find it through any number of macros.
 - *Rejected*: a record for each node, as in Racket. It costs memory for each pair of each program, and all of our code would have to unwrap.
@@ -33,26 +34,29 @@ scope knows the sets that start with it), so equal sets are `eq?`, and `bound-id
 
 **What a macro returns is expanded with the empty set**, not with that of the place of use: its operands carry the full set of the place already, inserted
 names carry that of the macro's definition, and neither may get the other's. Only scopes made afterwards, by binding forms in or around the result, are joined to it. Hence the
-*invariant of joins*: **every scope of the outer set is newer than all scopes in the object**, so the join is a prefix put before a list. A test build asserts it at each join. What could break it:
+*invariant of joins*: **every scope of the outer set is newer than all scopes in the object**, so the join is a prefix put before a list. It is checked at each join, which costs one comparison. What could break it:
 
 - A syntax object that a transformer kept from an earlier expansion, or got from `local-expand`: it is part of a result, so the outer set is empty.
 - `datum->syntax`, `define-macro`, and `eval` of data with syntax objects inside: the new scopes are for the raw parts only, and may be old. So these never wrap a datum that
   contains syntax objects: they go through it, and leave the objects as they are.
 
 **A binding** `(symbol set phase meaning)` is kept in the newest scope of its set: a short list, or a table in the scope of a module. A lookup walks down the
-identifier's set, as it walks through the environment now. If a binding's set is exactly the rest of the list from there on, all other candidates are
+identifier's set, as others walk through an environment. If a binding's set is exactly the rest of the list from there on, all other candidates are
 subsets of it, and the search ends: that is nearly every lookup. Otherwise it goes on, and two candidates of which none contains the other are the
-error `x is ambiguous here`, with both places. What a binding leads to is as today: a variable, a global, a form, a macro.
+error `x is ambiguous here`, with both places. What a binding leads to is a variable, a global, a form, a macro.
 
 ## Definition contexts
 
 - A binding form has **one** scope for its body. Racket has two for each body (an outside and an inside edge). The outside edge is needed: it keeps what
-  the body contains apart from what macros from elsewhere insert. The inside edge, we think, is not: all that a macro inserts has the new scope of that
-  expansion, so what it defines cannot meet anything else. *To be tested against the examples of the paper; if it fails, the second scope is a line.*
+  the body contains apart from what macros from elsewhere insert. The inside edge is not: all that a macro inserts has the new scope of that
+  expansion, so what it defines cannot meet anything else. That is an argument, not a proof. `tests/r7rs/4.3-scopes.scm` has the examples of the paper that `syntax-rules` can express, and more
+  macros that define, in bodies, names that are also their operands'; Guile, which uses marks, gives the same 50 answers.
 - If a body with parameters contains definitions, they get a scope of their own when the first one is found, added to all forms of the body so far.
   Bodies without definitions pay nothing.
 - **Use-site scopes** as in the paper: the operands of a macro that is used in the same context where it was defined get a further scope, which is
-  removed from names that are then defined. Macros from elsewhere (all of the library's) do not need it.
+  removed from names that are then defined. Macros from elsewhere (all of the library's) do not need it. **One difference from the paper**: it is not removed from a name that has since
+  become part of another macro's template, and is inserted by that. In the paper's `def-m`, where a macro defines `x` and a macro whose expansion defines the user's `x`, removing it
+  makes the reference to `x` ambiguous. Here it means the first one, as with renaming, in Guile, and in Tower before.
 - A variable knows whether we are in its scope, and at which phase. If a macro smuggles an identifier out of a binding, or a transformer mentions a
   variable of run time, that is an error with the name, not a wrong program.
 
@@ -62,7 +66,7 @@ A transformer is a procedure from a syntax object to a syntax object. Its input 
 inserted has it, what was passed through has not. Usually it is still the newest and the flip is a pop; after a `local-expand` in the transformer it is
 not, and has to be looked for. `syntax-rules` and `syntax-case` share **one matcher and one filler of templates**, which work on patterns translated
 in advance. `syntax-rules` is built in, not a macro on top: as it only moves its input, it skips the flip and marks just the inserted names.
-That is less work than the aliases of today. (*Rejected*: `syntax-rules` as a `syntax-case` macro. More elegant, but all R7RS programs would run the
+That is less work than renaming was. (*Rejected*: `syntax-rules` as a `syntax-case` macro. More elegant, but all R7RS programs would run the
 evaluator for each macro of their own.)
 
 `(tower syntax)` exports, with the meaning of R6RS: `syntax-case syntax with-syntax quasisyntax unsyntax unsyntax-splicing datum->syntax syntax->datum identifier?
@@ -97,8 +101,8 @@ A program is still compiled together with its libraries. When that changes, an i
 procedure, its expansion in the core language, which interfaces can already hold; the same for `begin-for-syntax`; and syntax constants as datum and scopes, which are
 numbered within the library, and made anew, in that order, when it is loaded. This design keeps to what that needs: patterns and templates are data, not closures.
 
-Numbers of scopes never get into the output. Names that a macro defines at top level are `counter~1` in the C code, numbered per name and module, where now there is a global count
-of all aliases: so **these names change once**, and afterwards an unrelated macro use no longer changes them. All other C stays the same, byte by byte. Expanding phase 1 does not
+Numbers of scopes never get into the output. Names that a macro defines at top level are `counter~1` in the C code, numbered per name and module, where renaming had a global count: so
+**these names changed once**, and an unrelated macro use no longer changes them. All other C stayed the same, byte by byte. Expanding phase 1 does not
 advance the counters of phase 0. A transformer can of course read the clock; that is the program's affair.
 
 ## The core's `define-macro`: one expander or two?
@@ -119,16 +123,27 @@ lookup are a file of their own, `src/scopes.scm`, in the language that the seed 
 library can give them another meaning. Here the same is possible: the set of the place is at hand wherever a form is expanded, `(lookup '#%app scopes)` is one more lookup there, and a
 module's forms are expanded by one procedure. Nothing in this design is in the way; nothing of it will be built now.
 
-## Files and tests
+## Files, tests, costs
 
-    src/scopes.scm      scopes, sets, syntax objects, bindings, lookup              about 150 lines
-    src/patterns.scm    matcher and templates, for syntax-rules, syntax-case, syntax          200
-    src/phases.scm      (tower syntax): transformers, phases, instances of libraries          250
-    src/r7rs.scm        as now, without aliases and syntax-rules                              750 (944)
+    src/scopes.scm      scopes, sets, syntax objects, bindings, lookup            155 lines
+    src/patterns.scm    matcher and templates, for all kinds of macros            173
+    src/r7rs.scm        libraries, contexts, forms                                933   (944 with renaming and syntax-rules)
+    src/phases.scm      (tower syntax): not written yet
 
-Tests: `tests/r7rs` and Chibi's suite as before; the C of the R7RS programs compared with that of today; instructions for expanding a large program, at most 1.1 of
-today's; `tests/r7rs/tower-syntax.scm` with the examples of the paper (macros that define macros, use-site scopes, local macros in bodies, ambiguity),
+`tests/compiler/scopes.scm` tests the first two alone, in the seed too: lookups on random sets of bindings are compared with the definition. To come with `(tower syntax)`: ambiguity,
 phases 0 to 3, a library for syntax only, state at phase 1, and each error message above.
+
+Instructions to expand a program once, in millions, counted with `tools/count-blocks` (the compiler built with `-O1`; 11 expansions less one, divided by 10; garbage collection included):
+
+| | renaming | sets of scopes | |
+|---|--:|--:|--:|
+| Chibi's R7RS suite, 1800 lines | 98.3 | 87.4 | 0.89 |
+| `tests/r7rs/tower-threads.scm` | 13.7 | 13.1 | 0.95 |
+| `tests/r7rs/4.2-derived.scm` | 10.9 | 8.2 | 0.75 |
+| `tests/r7rs/6.2-numbers.scm` | 6.7 | 6.8 | 1.01 |
+| `tests/r7rs/4.3-macros.scm` | 2.7 | 3.8 | 1.41 |
+
+The last one defines 40 macros and uses most of them once: patterns are translated when a macro is defined, whether or not it is used.
 
 ## Decided
 
