@@ -20,7 +20,7 @@ built on the core. The core knows nothing of it and pays nothing for it.
     src/r7rs-repl.scm       the REPL and the debugger: src/repl.scm with other procedures for some parts
     src/r7rs-main.scm       the compiler as a program: build/tower-r7rs
     lib/r7rs/               the run-time library, written in the core language
-    lib/r7rs/tables.scm     hash codes of any object, and tables: for circular data and SRFI 69
+    lib/r7rs/tables.scm     hash tables with any objects as keys: for circular data and SRFI 69
     lib/srfi/               the SRFIs, as R7RS libraries
     runtime/c/r7rs.c        three small system calls
 
@@ -167,8 +167,9 @@ imports none pays nothing. An executable that calls `eval` finds the libraries n
 it finds both.
 
 **Hash tables.** Tables keep the order of insertion, so `hash-table-walk` and the others give the same order in each run. Any equivalence can be the first argument of
-`make-hash-table`; `eq?`, `eqv?`, `equal?`, `=`, `string=?` and `string-ci=?` have a hash function, others need one as the second
-argument, a procedure of one argument that returns an exact integer.
+`make-hash-table`; `eq?`, `eqv?`, `equal?`, `=`, `string=?` and `string-ci=?` have a hash function. For others give one as the second
+argument, a procedure of one argument that returns an exact integer: without it, that of `equal?` is used, and keys that are equivalent but not
+`equal?` may not be found.
 
 - Numbers are found as the equivalence says: with `eqv?` and `equal?`, 2 and 2.0 are different keys, so are 0.0 and -0.0, and +nan.0 finds itself.
 - Keys of `equal?` may be circular or very large. Their hash code depends on 255 of their nodes at most.
