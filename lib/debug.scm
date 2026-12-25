@@ -106,9 +106,10 @@
                (loop (cdr l) ", "))))
   (newline port))
 
-;; Not a local procedure under its own name, nor one without a name, nor what has no value yet.
+;; Not a local procedure under its own name, nor one without a name, nor what has no value yet, nor
+;; what only the library calls like this.
 (define (%worth-showing? v)
-  (not (or (eq? (cdr v) (void)) (and (procedure? (cdr v)) (or (eq? (car v) '_) (eq? (procedure-name (cdr v)) (car v)))))))
+  (not (or (eq? (cdr v) (void)) (string-prefix? "%" (symbol->string (car v))) (and (procedure? (cdr v)) (or (eq? (car v) '_) (eq? (procedure-name (cdr v)) (car v)))))))
 
 (define (show-frames frames port)
   (let loop ((l frames) (i 0))

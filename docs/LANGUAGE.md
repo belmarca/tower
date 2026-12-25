@@ -34,6 +34,7 @@ Only `#f` is false.
     (define x e)  (define (f . params) body...)
     (define-macro (name . params) body...)     ; top level only
     (include "file")                           ; top level only, relative to the including file
+    (include-library "regexp")                 ; top level only: a part of the library that not everybody needs, see REGEXP.md
     (include-string "file")                    ; an expression: the contents of the file when we compile, a string
     (use "file" [name...])  (export name...)  (module-name name)     ; top level only, see MODULES.md
 

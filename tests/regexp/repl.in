@@ -1,0 +1,12 @@
+(include-library "regexp")
+(regexp-search (regexp "b+") "abbc")
+(define rx (regexp "(b+)c"))
+(regexp-matches rx "abbc")
+,compile
+(regexp-matches rx "abbc")
+(include-library "regexp")
+(regexp "(b")
+(include-library "foo")
+(regexp "a" 'foo)
+(define (count s) (length (regexp-matches (regexp "[^ ]+") s)))
+(count "one two three")

@@ -7,8 +7,10 @@ BAD SCHEDULE, found in run 8 (N ms): wrong result: 1
     runs thread 1   (count.scm:4)
   thread 1:
     looks whether to interrupt thread 1: no   (count.scm:4)
+    changes its dynamic state   (start, lib/threads.scm)
     reads count: 0   (work, count.scm:4)
     sets count: 0 -> 1   (work, count.scm:4)
+    holds interruptions back   (%finish-thread, lib/threads.scm)
     sets thread 1.ok?: #f -> #t   (%finish-thread, lib/threads.scm)
     sets thread 1.result: #f -> nothing   (%finish-thread, lib/threads.scm)
     reads thread 1.waiting: ()   (%finish-thread, lib/threads.scm)
@@ -19,5 +21,6 @@ BAD SCHEDULE, found in run 8 (N ms): wrong result: 1
     reads thread 1.ok?: #t   (thread-join, lib/threads.scm)
     reads thread 1.result: nothing   (thread-join, lib/threads.scm)
     reads count: 1   (lambda, lib/threads.scm)
+    holds interruptions back   (%finish-thread, lib/threads.scm)
 (14 steps on things that only one thread uses are not shown)
-to repeat it: 'schedule '((0 3) (1 15) (0 14))
+to repeat it: 'schedule '((0 3) (1 17) (0 15))

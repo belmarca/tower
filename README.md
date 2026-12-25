@@ -105,6 +105,7 @@ much longer, about an hour of processor time.
 - [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads; [DIRECT](docs/DIRECT.md): fast calls
 - [REPLAY](docs/REPLAY.md): checking concurrent programs under all schedules
 - [R7RS](docs/R7RS.md): standard Scheme programs, built on top: how, and what deviates
+- [REGEXP](docs/REGEXP.md): regular expressions, in linear time, compiled if they are constants
 - [SPECIALIZE](docs/SPECIALIZE.md): compilers from interpreters: partial evaluation, `define-language`, `#lang`
 - [PERFORMANCE](docs/PERFORMANCE.md): what was tried to make programs faster, and what it brought
 - [DEBUGGING](docs/DEBUGGING.md): backtraces, traces, breakpoints, profiles

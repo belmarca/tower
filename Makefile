@@ -42,8 +42,8 @@ build/tower-r7rs: build/tower-compiler build/version $(R7RS)
 
 # Compiled modules (docs/MODULES.md) are good for this compiler, library and runtime only. It never has
 # the version of another: there is none while the compiler is being replaced, and the new one comes at once.
-build/version: build/tower-compiler $(R7RS)
-	cat build/stage1.c $(wildcard runtime/c/*) $(R7RS) | sha256sum | cut -c 1-64 > $@
+build/version: build/tower-compiler $(R7RS) lib/regexp.scm
+	cat build/stage1.c $(wildcard runtime/c/*) $(R7RS) lib/regexp.scm | sha256sum | cut -c 1-64 > $@
 
 # To record and replay runs of programs (docs/REPLAY.md). bin/tower makes it when it is needed.
 build/tower-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADERS)
@@ -74,7 +74,7 @@ build:
 
 # ---- Tests: each can run alone; `make -j check` runs them together.
 
-CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-tutorial check-examples check-specialize check-schedules check-replay
+CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-tutorial check-examples check-specialize check-schedules check-replay check-regexp
 
 check: $(CHECKS)
 
@@ -98,6 +98,9 @@ check-replay: all               # record, replay, go back
 
 check-specialize: all           # partial evaluation: residual programs, limits, messages
 	tests/specialize/run.sh
+
+check-regexp: all               # regular expressions, compared with Python's
+	tests/regexp/run.sh
 
 check-host: all                # calling C and being called by it
 	tests/host/run.sh
