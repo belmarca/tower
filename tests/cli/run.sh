@@ -201,6 +201,22 @@ wrong_number '(import (scheme base) (scheme write)) (define (f k) (list-tail k))
 wrong_number '(import (scheme base) (scheme write)) (display "fine") (list-tail (list 1))' 'wrong number of arguments in call to list-tail' 'takes 2 arguments (l k), got 1'
 wrong_number "(print \"fine\") (define (g k) (if (= k 1) 'right (odd?))) (print (g 1))" 'wrong.scm:1: warning: odd? takes 1 argument, here it gets 0' ''
 wrong_number '(print "fine") (let ((f parallel-map)) (f))' 'wrong number of arguments in call to parallel-map' 'takes 2 arguments (f l), got 0'
+# A procedure that got inlined may also call what it was given in ways that are wrong, but not reached.
+program fits.scm <<'END'
+(define (both) (values 1 2))
+(print (call-with-values both cons))
+(define (use f x) (f x))
+(print (try (lambda () (use cons (begin (print 'evaluated) 1))) condition->string))
+END
+for how in "tower run fits.scm" "tower fits.scm -o fits" "tower --whole fits.scm -o fits"; do
+    rm -f fits
+    try 0 '' $how
+    if grep warning out; then failed=$((failed + 1)); echo "FAILED: no warning is right here: $how"; fi
+    if [ -x fits ]; then try 0 '' ./fits; fi
+    if [ "$(tr '\n' ' ' <out)" != '(1 . 2) evaluated wrong number of arguments: #<procedure cons> takes 2 arguments (a b), got 1 ' ]; then
+        failed=$((failed + 1)); echo "FAILED: $how"; cat out
+    fi
+done
 # in a module, and there from the REPL
 program wrong-module.scm <<'END'
 (export never not-taken through)
