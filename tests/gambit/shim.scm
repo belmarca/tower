@@ -188,8 +188,8 @@
       (let ((n (##string-length s)))
         (let loop ((i 0) (h 5381))
           (if (fx< i n)
-              (loop (##fx+ i 1) (##fxwrap+ (##fxwrap* h 33) (##char->integer (##string-ref s i))))
-              (##fxand h max-fix))))
+              (loop (##fx+ i 1) (##fxwrap* (##fxxor h (##char->integer (##string-ref s i))) #x9E3779B97F4A7C5))
+              (let ((h (##fxand h max-fix))) (##fxxor h (##fxarithmetic-shift-right h 30))))))
       (trap 'string-hash s #f)))
 
 (define (u#%closure-parts f) (vector #f))  ; we know nothing about it

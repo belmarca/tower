@@ -316,8 +316,11 @@
                                               (if (atom? s) rest (list 'do s rest)))))))))
         ((if)
          (share k (lambda (k)
-                    (lower (cadr x)
-                           (list 'test (lambda () (lower (caddr x) k)) (lambda () (lower (cadddr x) k)))))))
+                    (define (then)       ; (if t t e) comes from `or': where t is tested again, it is true
+                      (if (and (eq? (car k) 'test) (record? (cadr x)) (eq? (cadr x) (caddr x)))
+                          ((cadr k))
+                          (lower (caddr x) k)))
+                    (lower (cadr x) (list 'test then (lambda () (lower (cadddr x) k)))))))
         ((let)
          (let ((v (caar (cadr x))))
            (lower (cadar (cadr x))
