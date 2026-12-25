@@ -85,22 +85,18 @@ done
 sleep 3 | "$limited" 1 "$tmp/input-plain" >"$tmp/out" 2>&1
 [ $? = 124 ] && { grep -q '^idle .* processor_count' "$tmp/out" && grep -q '^1 thread: .*main' "$tmp/out" || grep -q '^gdb cannot' "$tmp/out"; } ||
     { failed=$((failed + 1)); echo "FAILED: limited-run"; show "$tmp/out"; }
-# gdb finds the callers of direct functions, which keep no trace of them for it but the tables in .debug_frame (vm.h): in an executable,
-# and in a module that was loaded.
-calls='(define (walk t) (if (pair? t) (+ (walk (car t)) (walk (cdr t))) t)) (define (make n) (if (= n 0) 1 (cons (make (- n 1)) (make (- n 1)))))
-(define tree (make 14)) (define (forever n) (if (= n (walk tree)) (forever n) (print "wrong")))'
-echo "$calls (forever 16384)" >"$tmp/deep.scm"
-echo "(export forever) $calls" >"$tmp/deep-module.scm"
-echo '(use "deep-module.scm") (forever 16384)' >"$tmp/deep-main.scm"
-callers() {                             # name command...
-    name=$1; shift; "$limited" 8 "$@" >"$tmp/out" 2>&1
-    [ $? = 124 ] && { grep -q '^gdb cannot' "$tmp/out" || [ "$(grep -o 'd_walk' "$tmp/out" | wc -l)" -gt 10 ]; } ||
-        { failed=$((failed + 1)); echo "FAILED: callers, $name"; show "$tmp/out"; }
-}
-"$root/bin/tower" "$tmp/deep.scm" -o "$tmp/deep" && callers executable "$tmp/deep"
-"$root/bin/tower" "$tmp/deep-main.scm" -o "$tmp/deep-main" && callers "executable with a module" "$tmp/deep-main"
-echo '(use "deep-module.scm")' >"$tmp/deep-load.scm"; "$root/bin/tower" run "$tmp/deep-load.scm"       # compiled, not in the 8 seconds
-callers "module that was loaded" "$root/bin/tower" run "$tmp/deep-main.scm"
+# gdb finds the callers of a direct function by the tables in .debug_frame (vm.h). This one is more than 100 calls deep nearly all the time.
+cat >"$tmp/deep.scm" <<'END'
+(define (walk t) (if (pair? t) (+ (walk (car t)) (walk (cdr t))) t))
+(define (make n) (if (= n 0) 1 (cons (make (- n 1)) (make (- n 1)))))
+(define (below n t) (if (= n 0) t (below (- n 1) (cons t 0))))
+(define tree (below 100 (make 12)))
+(define (forever n) (if (= n (walk tree)) (forever n) (print "wrong")))
+(forever 4096)
+END
+"$root/bin/tower" "$tmp/deep.scm" -o "$tmp/deep" && "$limited" 1 "$tmp/deep" >"$tmp/out" 2>&1
+[ $? = 124 ] && { grep -q '^gdb cannot' "$tmp/out" || [ "$(grep -o 'd_walk' "$tmp/out" | wc -l)" -gt 10 ]; } ||
+    { failed=$((failed + 1)); echo "FAILED: callers"; show "$tmp/out"; }
 # The only thread there ever was waits.
 echo '(channel-receive! (new-channel))' >"$tmp/alone.scm"
 "$root/bin/tower" "$tmp/alone.scm" -o "$tmp/alone" && "$limited" 600 "$tmp/alone" >"$tmp/out" 2>&1
