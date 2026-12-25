@@ -11,7 +11,7 @@
   core                                  ; an input-port or output-port of the core
   textual?
   open?
-  quick                                 ; core, or #f if the port is closed, or flushed by each operation
+  quick                                 ; core, or #f if the port is closed, or flushed by each operation; see read-line
   reader)                               ; the state of `read' (read.scm), once it has been used
 
 (define (%new-port core textual?) (make-port core textual? #t (if (%flushed-at-once? core) #f core) #f))
@@ -38,7 +38,8 @@
 
 ;; The core port of p, after checking that it is what operation `who' needs.
 (define (%input p textual? who)
-  (if (and (r7:input-port? p) (eq? (port-textual? p) textual?) (port-open? p)) (port-core p)
+  (if (and (r7:input-port? p) (eq? (port-textual? p) textual?) (port-open? p))
+      (begin (if (eq? (port-quick p) 'after-return) (%drop-newline! p)) (port-core p))
       (if textual? (%wrong who "not an open textual input port" p) (%wrong who "not an open binary input port" p))))
 (define (%output p textual? who)
   (if (and (r7:output-port? p) (eq? (port-textual? p) textual?) (port-open? p)) (port-core p)
@@ -134,16 +135,40 @@
                ((p) (let ((in (%quick-input p #f))) (or (and in (%next-byte in)) (%peek-u8-slowly p))))))
 (define (%peek-u8-slowly p) (peek-byte (%input p #f 'peek-u8)))
 
-(define (r7:char-ready? . l) (%input-ready? (%input (if (pair? l) (car l) (%current-input)) #t 'char-ready?)))
+(define (r7:char-ready? . l)
+  (let ((p (if (pair? l) (car l) (%current-input))))
+    (and (or (not (and (port? p) (eq? (port-quick p) 'after-return))) (%input-ready? (port-core p)))
+         (%input-ready? (%input p #t 'char-ready?)))))
 (define (r7:u8-ready? . l) (%input-ready? (%input (if (pair? l) (car l) (%current-input)) #f 'u8-ready?)))
 (define (%input-ready? port)
   (or (< (input-port-pos port) (input-port-end port))
       (not (input-port-fd port))
       (%ready? (input-port-fd port))))
 
-(define (r7:read-line . l)
-  (let ((line (read-line (%input (if (pair? l) (car l) (%current-input)) #t 'read-line))))
-    (if (eof-object? line) line (%bytes->text line))))
+;; LF, CR, or CR and LF end a line. If the buffer ends with the CR, then to look whether there is an LF could wait for
+;; someone who waits for us. So the port is not quick until the next operation, which drops this LF in %input.
+(define r7:read-line
+  (case-lambda
+    (() (r7:read-line (%current-input)))
+    ((p)
+     (let ((port (%input p #t 'read-line)))
+       (if (< (%peek port 0) 0)
+           (eof-object)
+           (let ((line (%take port (%line-size port 0))))
+             (if (< (input-port-pos port) (input-port-end port))
+                 (let ((return? (eq? (%peek port 0) 13)))
+                   (%skip! port)
+                   (cond ((not return?))
+                         ((< (input-port-pos port) (input-port-end port)) (if (eq? (%peek port 0) 10) (%skip! port)))
+                         ((input-port-fd port) (set-port-quick! p 'after-return)))))
+             (%bytes->text line)))))))
+(define (%line-size port k)             ; in bytes, up to its end or that of the file; the first k are no end
+  (or (%bytes-in-line port k)
+      (let ((k (- (input-port-end port) (input-port-pos port)))) (if (%refill! port) (%line-size port k) k))))
+(define (%drop-newline! p)
+  (let ((port (port-core p)))
+    (set-port-quick! p port)
+    (if (eq? (%peek port 0) 10) (%skip! port))))
 
 (define (r7:read-string k . l)
   (let ((port (%input (if (pair? l) (car l) (%current-input)) #t 'read-string)))

@@ -155,6 +155,34 @@ program port8.scm <<'END'
 END
 try 0 '(#t #\a #f)' tower run port8.scm
 
+# A CR ends a line, and so does CR LF: who types a line must not have to type more before the program answers. Here the LF
+# comes only after the answer.
+program return.scm <<'END'
+(import (scheme base) (scheme write))
+(define (say . l) (write l) (newline) (flush-output-port))
+(say (read-line))
+(say (char-ready?))
+(let* ((a (read-line)) (b (read-char))) (say a b))
+(let* ((a (read-line)) (b (read-line)) (c (read-line))) (say a b c (eof-object? (read-line))))
+END
+cat >return.sh <<'END'
+tower run return.scm <in >answers &
+exec 3>in
+exec 4<answers
+printf 'one\r' >&3; read -r answer <&4; echo "$answer"
+read -r answer <&4; echo "$answer"
+printf '\ntwo\r\n(' >&3; read -r answer <&4; echo "$answer"
+printf ')\r\rthree' >&3; exec 3>&-; read -r answer <&4; echo "$answer"
+END
+cat >expected <<'END'
+("one")
+(#f)
+("two" #\()
+(")" "" "three" #t)
+END
+mkfifo in answers
+try 0 'as expected' sh -c 'timeout 60 sh return.sh >got 2>&1; diff got expected && echo as expected'
+
 # The text of a file, when compiled
 mkdir -p texts; printf 'a "b"\\\n\377' >texts/some.txt
 echo '(define s (include-string "texts/some.txt")) (print (string-length s) (byte-ref s 7)) (write s)' >text.scm

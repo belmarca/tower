@@ -102,6 +102,34 @@
 (check (let ((l (let loop ((i 0)) (if (= i 100000) '() (cons i (loop (+ i 1))))))) (equal? (round-trip l) l)) => #t)
 (check (list (output write-string "abc") (output write-char #\λ) (output newline)) => '("abc" "λ" "\n"))
 (check (let ((p (open-output-string))) (write-string "abcdef" p 2) (write-string "abcdef" p 1 3) (get-output-string p)) => "cdefbc")
+;; What ends a line: LF, CR, or both. Files are read in pieces: the CR is the last byte of one, the LF the first of the next.
+(define (all-lines p) (let ((l (read-line p))) (if (eof-object? l) '() (cons l (all-lines p)))))
+(define (lines text) (all-lines (open-input-string text)))
+(check (map lines '("a\nb" "a\rb" "a\r\nb" "a\n" "a\r" "a\r\n" "" "\r\r\n\n\r" "a\n\rb" "\xE9;\r\x3BB;"))
+       => '(("a" "b") ("a" "b") ("a" "b") ("a") ("a") ("a") () ("" "" "" "") ("a" "" "b") ("\xE9;" "\x3BB;")))
+(define (through-file text f)
+  (call-with-output-file (path "lines.txt") (lambda (p) (write-string text p)))
+  (call-with-input-file (path "lines.txt") f))
+(check (through-file "a\r\nb\rc\nd" all-lines) => '("a" "b" "c" "d"))
+(check (let loop ((n 4080))             ; around the size of a buffer
+         (if (> n 4110) '()
+             (let ((long (make-string n #\x)))
+               (if (and (equal? (through-file (string-append long "\r\nb\r\n") all-lines) (list long "b"))
+                        (equal? (through-file (string-append long "\rb") all-lines) (list long "b"))
+                        (equal? (through-file (string-append long "\r\r\n") all-lines) (list long "")))
+                   (loop (+ n 1))
+                   (cons n (loop (+ n 1)))))))
+       => '())
+(define-syntax after-line               ; what follows a line of n characters and CR LF
+  (syntax-rules () ((_ p e) (map (lambda (n) (through-file (string-append (make-string n #\x) "\r\n(b) c") (lambda (p) (read-line p) e))) '(3 4094 4095 4096)))))
+(check (after-line p (read-char p)) => '(#\( #\( #\( #\())
+(check (after-line p (let* ((a (peek-char p)) (b (read-char p))) (list a b))) => '((#\( #\() (#\( #\() (#\( #\() (#\( #\()))
+(check (after-line p (read-string 3 p)) => '("(b)" "(b)" "(b)" "(b)"))
+(check (after-line p (read p)) => '((b) (b) (b) (b)))
+(check (after-line p (read-line p)) => '("(b) c" "(b) c" "(b) c" "(b) c"))
+(check (after-line p (list (char-ready? p) (read-char p))) => '((#t #\() (#t #\() (#t #\() (#t #\()))
+(check-error (after-line p (begin (close-port p) (read-char p))))
+
 ;; With and without a port, called directly, as a value, and with a list of operands
 (define-syntax three-ways               ; two of these are not known to the compiler
   (syntax-rules () ((_ f x ...) (let ((g (vector-ref (vector f) 0))) (let* ((a (f x ...)) (b (g x ...)) (c (apply f (list x ...)))) (list a b c))))))

@@ -76,6 +76,20 @@
           (loop (if (< (load-byte p) #x80) (+ p 1) (+ p (bitwise-and (%utf8-at p end) 7))) (- k 1))
           (word->fixnum (- p start))))))
 
+;; How many unread bytes come before the first LF or CR that is not one of the next k? #f if the buffer ends before.
+;; Eight bytes at a time if none of them is below 14: only then no bit is left at the end of (x - 14..14) & ~x & 80..80.
+(define-primitive (%bytes-in-line (in value) (k value)) value
+  (let* ((bytes (input-buffer-bytes in)) (start (%unread-start in bytes)) (end (%unread-end in bytes)) (ones #x0101010101010101))
+    (let loop ((p (+ start (fixnum->word k))))
+      (cond ((>= p end) #f)
+            ((and (= (bitwise-and p 7) 0) (<= (+ p 8) end)
+                  (let ((x (load p)))
+                    (= (bitwise-and (bitwise-and (- x (* ones 14)) (bitwise-xor x -1)) (shift-left ones 7)) 0)))
+             (loop (+ p 8)))
+            (else
+             (let ((b (load-byte p)))
+               (if (or (= b 10) (= b 13)) (word->fixnum (- p start)) (loop (+ p 1)))))))))
+
 ;; For `read'. Skip blanks, and return the byte that comes next; or #f if the buffer ends before.
 (define-primitive (%skip-spaces! (in value)) value
   (let* ((bytes (input-buffer-bytes in)) (end (%unread-end in bytes)))
