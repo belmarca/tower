@@ -50,7 +50,7 @@ error `x is ambiguous here`, with both places. What a binding leads to is a vari
 - A binding form has **one** scope for its body. Racket has two for each body (an outside and an inside edge). The outside edge is needed: it keeps what
   the body contains apart from what macros from elsewhere insert. The inside edge is not: all that a macro inserts has the new scope of that
   expansion, so what it defines cannot meet anything else. That is an argument, not a proof. `tests/r7rs/4.3-scopes.scm` has the examples of the paper that `syntax-rules` can express, and more
-  macros that define, in bodies, names that are also their operands'; Guile, which uses marks, gives the same 50 answers.
+  macros that define, in bodies, names that are also their operands'; Guile gives the same 50 answers.
 - If a body with parameters contains definitions, they get a scope of their own when the first one is found, added to all forms of the body so far.
   Bodies without definitions pay nothing.
 - **Use-site scopes** as in the paper: the operands of a macro that is used in the same context where it was defined get a further scope, which is
@@ -143,7 +143,13 @@ Instructions to expand a program once, in millions, counted with `tools/count-bl
 | `tests/r7rs/6.2-numbers.scm` | 6.7 | 6.8 | 1.01 |
 | `tests/r7rs/4.3-macros.scm` | 2.7 | 3.8 | 1.41 |
 
-The last one defines 40 macros and uses most of them once: patterns are translated when a macro is defined, whether or not it is used.
+Defining a macro costs more than it did, as its rules are translated then, and using it costs less. Measured apart, with 40 macros of three rules, without the runtime's share: 49,000
+instructions for a definition instead of 9,000, and 35,000 instead of 52,000 for a use that takes three expansions. The last program in the table contains 30 `syntax-rules`.
+
+A program that uses `eval` contains the expander: `tests/r7rs/tower-eval.scm` got 5.6% larger, 2,697,008 bytes instead of 2,553,944. The code of `scopes.scm` and `patterns.scm` is 59 KB of that;
+`r7rs.scm` did not get smaller, although renaming and its `syntax-rules` are gone, as the forms now handle syntax objects.
+
+What this step does *not* give: other answers. The expander with renaming passes all of `4.3-scopes.scm` as well. The gain is what comes next, macros that are procedures.
 
 ## Decided
 
