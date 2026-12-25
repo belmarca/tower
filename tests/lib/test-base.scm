@@ -226,7 +226,7 @@
 (check-error (substring 5 0 1) "substring: not a string: 5")
 (check-error (substring "abc" 0 9) "substring: index out of range: \"abc\" (0 9)")
 (check-error (display "a" 5) "not an output port: 5")         ; the backtrace says display: tests/cli/run.sh
-(check-error (write-string "a" 5) "write-string: bad argument: 5")
+(check-error (write-string "a" 5) "not an output port: 5")
 (check (list-copy 5) 5)                 ; as in R7RS
 (check (string-upcase "aZ[`{ \xe9; \x3bb;") (string-append "AZ[`{ " "\xe9; \x3bb;"))
 (check (string-downcase "aZ[`{@ \xc9;") (string-append "az[`{@ " "\xc9;"))
