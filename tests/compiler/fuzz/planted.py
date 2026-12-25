@@ -20,7 +20,7 @@ from fuzz import COMPILER_MEMORY, ROOT
 from limited import run, stop_all_on_signals
 
 JOBS = os.environ.get('JOBS', '2')
-BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
+BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc, changes
     ('parallel-assignment', 'variables of a loop that are exchanged are assigned one after the other', 'src/backend-c.scm',
      '(if clash?\n', '(if #f\n'),
     ('test-facts', 'what a test shows is believed in its other branch too', 'src/improve.scm',
@@ -109,19 +109,19 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      "(set! found (cons (cons (cadr x) core) found))\n                  (visit core)", "(visit core)", 'projects'),
     # Parts of a module and executables that are kept
     ('part-text', 'a part is taken for the one from last time if its text has the same length', 'src/backend-c.scm',
-     '(content-hash (string-append (host-prologue-c) text))', '(string-length text)', 'projects'),
+     '(content-hash (string-append (host-prologue-c) text))', '(string-length text)', 'projects', 'number,number,number,number'),
     ('part-order', 'the objects of parts are kept under the names of others', 'src/run.scm',
-     '(reverse part-hashes)', 'part-hashes', 'projects'),
+     '(reverse part-hashes)', 'part-hashes', 'projects', 'add,remove,number,body'),
     ('part-headers', 'a part that reads a header of the program is kept', 'src/run.scm',
-     '(clean (filter (lambda (p) (null? (used-by p))) new))', '(clean new)', 'projects'),
+     '(clean (filter (lambda (p) (null? (used-by p))) new))', '(clean new)', 'projects', 'header,header,header'),
     ('part-options', 'parts are kept when the options of the C compiler change', 'src/run.scm',
-     '(list (compiler-version) (compiler-command) hash all)', '(list (compiler-version) hash all)', 'projects'),
+     '(list (compiler-version) (compiler-command) hash all)', '(list (compiler-version) hash all)', 'projects', 'options,options,options'),
     ('places', 'the names of constants stay where they were when others are added', 'src/backend-c.scm',
-     '", data, " (car e) ");', '", data, " (min 1500 (car e)) ");', 'projects'),
+     '", data, " (car e) ");', '", data, " (min 1500 (car e)) ");', 'projects', 'add,remove,number,body'),
     ('link-objects', 'an executable is kept when a module has changed', 'src/run.scm',
-     '(map hash-of objects)', "'()", 'projects'),
+     '(map hash-of objects)', "'()", 'projects', 'number,number,body,number'),
     ('link-output', 'an executable is kept when somebody has replaced it', 'src/run.scm',
-     '(cons (try (lambda () (hash-of output)) (lambda (c) #f)) key)', '(cons #t key)', 'projects'),
+     '(cons (try (lambda () (hash-of output)) (lambda (c) #f)) key)', '(cons #t key)', 'projects', 'nothing,nothing,nothing,nothing'),
 ]
 
 
@@ -164,24 +164,31 @@ def plant(bug):
     return copy, None
 
 
-def hunt_projects(copy):
-    done = 0
-    for count in (12, 36):
-        status, out, err = run([ROOT + '/tests/modules/projects.py', '--tree', copy, '--build', copy + '/build/projects', '--first', str(done), '--count', str(count),
-                                '--quick', '--jobs', JOBS, '--no-reduce'], 7200, 4 * COMPILER_MEMORY)
-        done += count
+def hunt_projects(copy, kinds):
+    """kinds: of the changes that may show it. What fails must be right without the bug, or else we have found nothing."""
+    def projects(tree, *which):
+        status, out, err = run([ROOT + '/tests/modules/projects.py', '--tree', tree, '--build', copy + '/build/projects', *which,
+                                '--quick', '--jobs', JOBS, '--no-reduce'] + (['--kinds', kinds] if kinds else []), 7200, 4 * COMPILER_MEMORY)
         if status not in (0, 1):
-            return f'the tester itself failed: {status}: ' + err.decode('utf-8', 'replace')[-300:]
-        found = re.findall(r'^project (\d+): (.*)', out.decode('utf-8', 'replace'), flags=re.M)
+            sys.exit(f'the tester itself failed: {status}: ' + err.decode('utf-8', 'replace')[-300:])
+        return re.findall(r'^project (\d+): (.*)', out.decode('utf-8', 'replace'), flags=re.M)
+    done = 0
+    for count in (3, 9, 36):
+        found = projects(copy, '--first', str(done), '--count', str(count))
+        done += count
         if found:
-            kinds = collections.Counter(what for _, what in found)
-            return f'caught: {len(found)} of {done} projects, numbers {", ".join(n for n, _ in found)} (' + ', '.join(f'{k}: {n}' for k, n in kinds.items()) + ')'
+            numbers = [n for n, _ in found]
+            without = projects(ROOT, '--only', ','.join(numbers))
+            if without:
+                return f'NOT CAUGHT: without the bug, there are mistakes too: {without}'
+            what = collections.Counter(what for _, what in found)
+            return f'caught: {len(found)} of {done} projects, numbers {", ".join(numbers)} (' + ', '.join(f'{k}: {n}' for k, n in what.items()) + ')'
     return f'NOT CAUGHT in {done} projects'
 
 
-def hunt(copy, mode='gc'):
+def hunt(copy, mode='gc', kinds=''):
     if mode == 'projects':
-        return hunt_projects(copy)
+        return hunt_projects(copy, kinds)
     done = 0
     for count in (30, 90, 360):
         status, out, err = run([copy + '/tests/compiler/fuzz/fuzz.py', '--first', str(done), '--count', str(count), '--batch', '10' if done == 0 else '30',

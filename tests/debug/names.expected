@@ -2,4 +2,5 @@ mine
 (1 2)
 procedure car (a)
 error: vector-ref: index out of range: #(1 2) 5
-  0 in %main
+  0 in g (tests/debug/names.scm:5)
+  1 in %main

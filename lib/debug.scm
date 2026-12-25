@@ -9,6 +9,9 @@
 ;;; `captured' are the names of the variables the procedure has captured;
 ;;; position is "file:line"; source is there if the program was compiled with
 ;;; --source, or the procedure made by eval.
+;;;
+;;; What describes a place in the code can also be #(description outer): it is in a procedure
+;;; that has been inlined, and outer describes, in the same way, where that was.
 
 ;;; ---------------------------------------------------------------- Procedures
 
@@ -77,13 +80,17 @@
   (define (next f call) (frames (vector-ref f 3) (vector-ref f 2) call))
   (define (frames k i call)             ; call: what %disguised-frame said about the frame before
     (let* ((f (%stack-frame k i)) (info (and f (vector-ref f 0))) (seen (and info %disguised-frame (%disguised-frame f call))))
-      (cond ((or (not f) (eq? most 0)) '())
+      (cond ((or (not f) (and most (<= most 0))) '())
             ((pair? seen) (add (cdr seen) f (car seen)))
             ((or seen (not info)) (next f call))
             ((procedure? info)          ; was called with a wrong number of arguments
              (add (make-frame (or (%description info) (vector #f '() '() #f #f)) '()) f #f))
-            (else
-             (add (make-frame info (%saved-variables f)) f #f)))))
+            (else (inlined info f)))))
+  (define (inlined info f)               ; the variables are those of the procedure around all others
+    (if (= (vector-length info) 2)
+        (begin (if most (set! most (- most 1)))
+               (cons (make-frame (vector-ref info 0) '()) (inlined (vector-ref info 1) f)))
+        (add (make-frame info (%saved-variables f)) f #f)))
   (frames k 0 #f))
 
 (define (%saved-variables f)            ; of what %stack-frame returns

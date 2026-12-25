@@ -166,9 +166,9 @@ others now.)
 | wind-order (`r7rs-eval`) | 5 of 120, the first is number 38 |
 | wind-state (`r7rs-eval`) | 5 of 120, the first is number 32 |
 
-Four more are in the separate compilation of modules. `../../modules/projects.py` hunts them, with random programs of several
-modules that are changed step by step and built again. Here up to 48 projects of 8 changes were tried. Without a bug,
-numbers 0 to 15 were all right. (Headers, relative `-I`, two compilers at once and killed ones are left out, `KNOWN` in `planted.py`.)
+More are in the separate compilation of modules. `../../modules/projects.py` hunts them, with random programs of several
+modules that are changed step by step and built again. Up to 48 projects of 8 changes are tried. What fails is built again
+without the bug: if it fails then too, nothing was found. Without a bug, numbers 0 to 39 were all right.
 
 | Bug | Found |
 |---|---|
@@ -176,6 +176,19 @@ numbers 0 to 15 were all right. (Headers, relative `-I`, two compilers at once a
 | stale-includes | 2 of 4: another result |
 | stale-constants | 2 of 4: another result |
 | stale-helpers | 1 of 16, number 10: does not build |
+
+These four were hunted before modules had several parts. The next ones are about those parts, and about executables that are kept.
+Each names the changes that can show it, 3 or 4 for a project:
+
+| Bug | Found |
+|---|---|
+| part-text | 3 of 3: another result |
+| part-order | 3 of 3: does not build, or another result |
+| part-headers | 3 of 3: another result, or another object than in a build from nothing |
+| part-options | 2 of 3: another result |
+| places | 3 of 3: another result |
+| link-objects | 2 of 3: another result |
+| link-output | not in 3 projects: by chance none of them replaced the executable by another. `run.sh` there has a test for it |
 
 ## Planted bugs: direct functions
 

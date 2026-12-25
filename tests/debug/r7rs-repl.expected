@@ -77,4 +77,6 @@ Type ,help for help.
 1> 12
 > #\ß
 > (typed data)
+> > > > compiled 14 procedures
+> (#t p "hello!")
 > status 3

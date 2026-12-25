@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """The C for a long procedure must be proportional to its length: programs write such code, if not people.
 Characters are counted, not seconds, so the result is always the same. And it must be right: a program with all
-of these procedures, compiled, prints the same as with `tower run', which makes no C.
+of these procedures, compiled, prints the same as with the seed, which interprets it.
 
-    sizes.py           with 250 and 500 forms of each kind
-    sizes.py --table   sizes and CPU seconds for 125 to 1000
+    sizes.py           with 125 and 250 forms of each kind
+    sizes.py --table   sizes and CPU seconds for 10 to 1000
 
 And ordinary programs must not become larger without anybody noticing: some sizes are compared with those in
 sizes.expected, with 5% of room. If they are larger for a good reason:
@@ -17,13 +17,14 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..')
 COMPILER = os.environ.get('TOWER_COMPILER', ROOT + '/build/tower-compiler')
 START = '(define m 0)\n(define (note k) (if (> k 1000000) (note (- k 1)) (set! m (+ m k))))\n'
 
-# Forms in the body of a procedure of x.
+# Forms in the body of a procedure of x. Where a call is only made if x is just {i}, much is done after it without another
+# call: so it gets to where the C does not repeat what follows, but jumps.
 FORMS = {
     'cond': '(cond ((= x {i}) (note 5)) ((> x 300) (note 7)) (else (note 1)))',
-    'when': '(when (> x {i}) (note {i}))',
-    'assert': '(assert (> 2000 (+ x {i}))) (set! m (+ m x))',
+    'when': '(when (= x {i}) (note {i}))',
+    'assert': '(assert (not (= x {i}))) (set! m (+ m x))',
     'if': '(if (> x {i}) (set! m (+ m 1)) (set! m (- m x)))',            # calls nothing
-    'let': '(let ((y (if (> x {i}) (note x) {i}))) (if (eq? y {i}) (note 3)))',
+    'let': '(let ((y (if (= x {i}) (note x) {i}))) (if (eq? y 3) (note 3)))',
     'loop': '(do ((i 0 (+ i 1))) ((= i 2)) (when (> x i) (note {i})) (note 2))',
     'match': "(match (if (> x {i}) '(a 1) '(b)) (('a n) (note n)) (('b) (note 2)))"}
 
@@ -43,6 +44,11 @@ AROUND = {
     '': ('', ''),
     'in-loop': ('(let loop ((j 0)) (when (< j 3)\n', '\n(loop (+ j 1))))'),
     'after-call': ('(note x) (let loop ((j 0)) (when (< j 3)\n', '\n(loop (+ j 1))))')}
+# How many forms of a kind the program has that is compiled. gcc needs most of the time, so there are only as many as it
+# takes for the segments of a procedure to repeat more than they may (freely-repeated in src/backend-c.scm); the others never
+# do. To see from where on, compare --table with that of a compiler in which freely-repeated is very large.
+MANY = {'assert': 18, 'let': 18, 'when': 28, 'when in-loop': 28, 'when after-call': 28}
+FEW = 5
 KINDS = [*FORMS, 'cond in-loop', 'when in-loop', 'when after-call', 'if after-call', 'clauses', 'quoted']
 
 
@@ -52,7 +58,7 @@ def name_of(kind):
 
 def call(kind):
     name = name_of(kind)
-    return ''.join(f'({name} {x}) (print m)\n' for x in (0, 7, 400))
+    return ''.join(f'(with-handler (lambda (c) 0) (lambda () ({name} {x}))) (print m)\n' for x in (0, *range(7, 29, 3), 400))
 
 
 def compiled(text, directory):
@@ -102,22 +108,25 @@ def main():
         sizes = lambda kind, numbers: [compiled(START + procedure(kind, n) + call(kind), directory) for n in numbers]
         if sys.argv[1:] == ['--table']:
             for kind in KINDS:
-                print(f'{kind:16}' + ''.join(f'{(size - nothing) / 1000:9.0f} KB {seconds:5.2f} s' for size, seconds in sizes(kind, (125, 250, 500, 1000))), flush=True)
+                print(f'{kind:16}' + ''.join(f'{(size - nothing) / 1000:9.0f} KB {seconds:5.2f} s' for size, seconds in sizes(kind, (10, 20, 30, 125, 250, 500, 1000))), flush=True)
             return 0
         failures += compare(today(directory))
         for kind in KINDS:
-            small, large = [size - nothing for size, _ in sizes(kind, (250, 500))]
-            if large > 2.3 * small:
+            small, large = [size - nothing for size, _ in sizes(kind, (125, 250))]
+            if large > 2.15 * small:
                 failures += 1
-                print(f'{kind}: {small} characters of C for 250, but {large} for 500')
-        with open(directory + '/long.scm', 'w') as f:
-            f.write(START + ''.join(procedure(kind, 60) for kind in KINDS) + ''.join(call(kind) for kind in KINDS))
-        subprocess.run([ROOT + '/bin/tower', '--whole', directory + '/long.scm', '-o', directory + '/long'], check=True, timeout=600)
+                print(f'{kind}: {small} characters of C for 125, but {large} for 250')
+        program = START + ''.join(procedure(kind, MANY.get(kind, FEW)) for kind in KINDS) + ''.join(call(kind) for kind in KINDS)
+        for name, start in ('long', ''), ('interpreted', f'(include "{ROOT}/lib/all.scm")\n'):
+            with open(f'{directory}/{name}.scm', 'w') as f:
+                f.write(start + program)
+        subprocess.run([ROOT + '/bin/tower', directory + '/long.scm', '-o', directory + '/long'], check=True, timeout=600,
+                       env={**os.environ, 'OPT': '-O0'})
         got, expected = [subprocess.run(command, capture_output=True, text=True, timeout=300)
-                         for command in ([directory + '/long'], [ROOT + '/bin/tower', 'run', directory + '/long.scm'])]
+                         for command in ([directory + '/long'], [ROOT + '/build/seed', directory + '/interpreted.scm'])]
         if got.returncode or not got.stdout or (got.stdout, got.returncode) != (expected.stdout, expected.returncode):
             failures += 1
-            print(f'compiled, it prints\n{got.stdout[-500:]}{got.stderr[-500:]}and with tower run\n{expected.stdout[-500:]}{expected.stderr[-500:]}')
+            print(f'compiled, it prints\n{got.stdout[-500:]}{got.stderr[-500:]}and with the seed\n{expected.stdout[-500:]}{expected.stderr[-500:]}')
     print(f'sizes: {failures} FAILED' if failures else 'sizes: in proportion')
     return 1 if failures else 0
 

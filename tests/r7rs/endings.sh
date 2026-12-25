@@ -97,14 +97,16 @@ ending 70 'error: car: not a pair: 1
 # Warnings say where, errors use the names of the program.
 ending 70 'e.scm:3: warning: unbound variable: missing
 error: unbound variable: missing
-  0 in %main' '(import (scheme base))
+  0 in f (e.scm:2)
+  1 in %main' '(import (scheme base))
 (define (f)
   (+ (missing 1) 1))
 (+ 1 (f))'
 ending 70 'e.scm:2: warning: in the procedure that starts here, wrong number of arguments in call to g
 error: wrong number of arguments: #<procedure g e.scm:4> takes 2 arguments (a b), got 1
   0 in g (e.scm:4)
-  1 in %main' '(import (scheme base))
+  1 in f (e.scm:2)
+  2 in %main' '(import (scheme base))
 (define (f)
   (+ 1 (g 1)))
 (define (g a b) (if (> a 0) (g (- a 1) b) b))
@@ -152,6 +154,20 @@ e.scm:5: warning: in the procedure that starts here, wrong number of arguments i
 printf '%s\n' "$library" >e.scm
 if "$root/bin/tower" --r7rs e.scm -c -o e.c && grep -q '(test drop)effect!\|(test drop)used' e.c && ! grep -q 'unused' e.c
 then passed=$((passed + 1)); else failed=$((failed + 1)); echo '  FAILED: what is compiled of a library'; fi
+
+# Loops that capture their stack each time need no memory for that: no continuation leads to the one before.
+export TOWER_MEMORY=64
+ending 0 '2000000' '(import (scheme base) (scheme write))
+(define (f) (guard (e (#t 1)) 2))
+(define (loop i n) (if (= i 0) n (loop (- i 1) (+ n (f)))))
+(write (loop 1000000 0))
+(newline)' x
+ending 0 '1000000' '(import (scheme base) (scheme write))
+(define (f) (call/cc (lambda (k) (+ 1 (call/cc (lambda (j) (if (procedure? k) (j 0) 0)))))))
+(define (loop i n) (if (= i 0) n (loop (- i 1) (+ n (f)))))
+(write (loop 1000000 0))
+(newline)' x
+unset TOWER_MEMORY
 
 printf '%s passed, 0 known deviations, %s failed\n' $passed $failed
 [ $failed = 0 ]
