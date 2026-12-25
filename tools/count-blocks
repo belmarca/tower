@@ -12,6 +12,11 @@ program first shows the 20 functions of C that execute the most, themselves, wit
 they call; a procedure is one or several of them. For compiling, the environment is as for
 bin/tower (OPT, JOBS, LDFLAGS).
 
+With KINDS=1 when it compiles, it also sorts the instructions. For each function it then shows how often it
+was entered, and the percentage of moves to and from: the words of vm (arguments beyond the third, live
+variables of loops), the C stack (what gcc has no register for), frames, new objects in the heap; and of
+conditional jumps and of tests (test, cmp, and with 7: tags, space, ranges). Slower, once more 2 to 3 times.
+
 To compare two versions, look at the program's instructions. Those of the garbage collector
 depend on the moment when it is called, which any change moves: with the compiler that alone
 makes up to 7% of the total, more or less. And use TOWER_CORES=1, as the first form does:
@@ -36,7 +41,13 @@ COUNTER = r"""
 #include <stdio.h>
 #include <stdlib.h>
 /* One for each function, see `counter' below. The linker puts all together. */
-struct count { unsigned long n; const char *function; unsigned long runtime; };
+enum { KINDS = 6 };
+struct count { unsigned long n; const char *function; unsigned long runtime, entered, kinds[KINDS]; };
+static void show_kinds(const unsigned long *kinds, unsigned long n)
+{
+    static const char *const names[KINDS] = {"vm", "C stack", "frames", "heap", "jumps", "tests"};
+    for (int k = 0; k < KINDS; k++) fprintf(stderr, " %s %.1f%%", names[k], n ? 100. * kinds[k] / n : 0.);
+}
 extern struct count __start_block_counts[], __stop_block_counts[];
 void __real__exit(int);
 static int more(const void *a, const void *b)
@@ -49,33 +60,53 @@ __attribute__((destructor)) static void show(void)
     struct count *all = __start_block_counts;
     size_t size = __stop_block_counts - all, top = getenv("TOP") ? strtoul(getenv("TOP"), 0, 10) : 0;
     unsigned long sums[2] = {0, 0};
+    unsigned long kinds[2][KINDS] = {{0}}, entered = 0;
     fflush(stdout);
-    for (size_t i = 0; i < size; i++) sums[all[i].runtime] += all[i].n;
+    for (size_t i = 0; i < size; i++) {
+        sums[all[i].runtime] += all[i].n, entered += all[i].entered;
+        for (int k = 0; k < KINDS; k++) kinds[all[i].runtime][k] += all[i].kinds[k];
+    }
     if (top) qsort(all, size, sizeof *all, more);
-    for (size_t i = 0; i < size && i < top; i++) fprintf(stderr, "%12lu  %s\n", all[i].n, all[i].function);
+    for (size_t i = 0; i < size && i < top; i++) {
+        fprintf(stderr, "%12lu  %s", all[i].n, all[i].function);
+        if (entered) fprintf(stderr, " entered %lu:", all[i].entered), show_kinds(all[i].kinds, all[i].n);
+        fprintf(stderr, "\n");
+    }
+    for (int i = 0; i < 2 && entered; i++) {
+        fprintf(stderr, i ? "runtime:" : "program:"), show_kinds(kinds[i], sums[i]);
+        fprintf(stderr, "\n");
+    }
     fprintf(stderr, "program %lu, runtime %lu\n%lu\n", sums[0], sums[1], sums[0] + sums[1]);
 }
 void __wrap__exit(int status) { show(); __real__exit(status); }
 """
-ADD = ("\tleaq -128(%%rsp), %%rsp\n\tpushfq\n\tlock addq $%d, %s(%%rip)\n"
-       "\tpopfq\n\tleaq 128(%%rsp), %%rsp\n")
+# The first that fits. %r12 is sp, %r13 is hp: see REGISTERS in vm.h.
+KINDS = [re.compile(kind) for kind in (r"mov\S*\s.*%fs:", r"mov\S*\s.*\(%rsp", r"mov\S*\s.*\(%r12", r"mov\S*\s.*\(%r13",
+                                       r"j(?!mp)", r"test|cmp|and\S*\s+\$7,")]
+
+
+def add(counts):
+    return ("\tleaq -128(%rsp), %rsp\n\tpushfq\n" + "".join(f"\tlock addq ${n}, {place}(%rip)\n" for place, n in counts)
+            + "\tpopfq\n\tleaq 128(%rsp), %rsp\n")
 
 
 def counter(number, function, runtime):
-    return (f'\t.section block_counts,"aw"\n\t.balign 8\n.Lcount{number}:\n\t.quad 0, .Lcounted{number}, {int(runtime)}\n'
+    return (f'\t.section block_counts,"aw"\n\t.balign 8\n.Lcount{number}:\n\t.quad 0, .Lcounted{number}, {int(runtime)}, 0{", 0" * len(KINDS)}\n'
             f'\t.section .rodata\n.Lcounted{number}:\n\t.string "{function}"\n')
 
 
-def with_counts(lines, runtime):
-    out, code, saved, start, n = [], True, [], None, 0
+def with_counts(lines, runtime, sort):
+    out, code, saved, start, block = [], True, [], None, []
     functions = ["?"]                   # those of this file, the last is where we are; ? before the first
     names = {m[1] for m in (re.match(r"\s*\.type\s+([\w.$]+), *@function", line) for line in lines) if m}
 
     def end_block():
-        nonlocal start, n
-        if n:
-            out[start] = ADD % (n, f".Lcount{len(functions) - 1}")
-        start, n = None, 0
+        nonlocal start, block
+        if block:
+            here = f".Lcount{len(functions) - 1}"
+            kinds = [next((k for k, kind in enumerate(KINDS) if kind.match(s)), None) for s in block] if sort else []
+            out[start] = add([(here, len(block))] + [(f"{here}+{32 + 8 * k}", kinds.count(k)) for k in range(len(KINDS)) if k in kinds])
+        start, block = None, []
 
     for line in lines:
         s = line.strip()
@@ -91,12 +122,13 @@ def with_counts(lines, runtime):
             end_block()
             if s.split(":")[0] in names:
                 functions.append(s.split(":")[0])
+                line += add([(f".Lcount{len(functions) - 1}+24", 1)]) if sort else ""
         elif code and s and s[0] not in "#./":
             if start is None:
                 start = len(out)
                 out.append("")
             out.append(line)
-            n += 1
+            block.append(s)
             if re.match(r"(notrack\s+)?(j\w+|ret\w*)\b", s):
                 end_block()
             continue
@@ -105,7 +137,7 @@ def with_counts(lines, runtime):
     return out + [counter(i, f, runtime) for i, f in enumerate(functions)]
 
 
-def cc(arguments):
+def cc(arguments, sort):
     if "-c" not in arguments:           # link
         return subprocess.run(["gcc", *arguments, "-Wl,--wrap=_exit", "-x", "c", "-"],
                               input=COUNTER, text=True).returncode
@@ -117,19 +149,20 @@ def cc(arguments):
     if assembly.returncode:
         return assembly.returncode
     return subprocess.run(["gcc", "-c", "-x", "assembler", "-", "-o", result], text=True,
-                          input="".join(with_counts(assembly.stdout.splitlines(True), runtime))).returncode
+                          input="".join(with_counts(assembly.stdout.splitlines(True), runtime, sort))).returncode
 
 
 def main(arguments):
-    if arguments[:1] == ["--cc"]:
-        return cc(arguments[1:])
+    if arguments[:1] in (["--cc"], ["--cc-kinds"]):
+        return cc(arguments[1:], arguments[0] == "--cc-kinds")
     if not arguments or arguments[0] in ("-h", "--help") or arguments[0] == "-o" and len(arguments) != 3:
         print(__doc__)
         return 0 if arguments[:1] in (["-h"], ["--help"]) else 2
     here = os.path.realpath(__file__)
     tower = os.path.join(os.path.dirname(os.path.dirname(here)), "bin", "tower")
     # With CFLAGS, bin/tower compiles the runtime too, instead of taking build/runtime.a.
-    environment = dict(os.environ, CC=f"{sys.executable} {here} --cc", CFLAGS=os.environ.get("CFLAGS", "") + " -DCOUNT_BLOCKS=2")
+    mode = "--cc-kinds" if os.environ.get("KINDS") else "--cc"      # its name keeps the objects of both apart
+    environment = dict(os.environ, CC=f"{sys.executable} {here} {mode}", CFLAGS=os.environ.get("CFLAGS", "") + " -DCOUNT_BLOCKS=2")
 
     def compile(program, output):
         return subprocess.run([tower, program, "-o", output], env=environment).returncode
