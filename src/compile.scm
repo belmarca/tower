@@ -273,7 +273,7 @@
          (library (rename-globals library shared "lib:"))
          (modules (rename-globals (append-map unit-items (used-units)) shared "lib:"))
          (program (library-resolved program shared)))
-    (set! findable-names (append public (if hidden '() (defined-names (append modules program))) (defined-names library)))
+    (set! findable-names (append public (if hidden '() (defined-names program)) (defined-names modules) (defined-names library)))
     (compile-items library (then-exit (append modules program)) public)))
 ;; The library's variables in expansions of its macros, if the program has others of the same names.
 (define (library-resolved program shared)

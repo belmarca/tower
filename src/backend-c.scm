@@ -511,10 +511,12 @@
 (define (kept? c) (string-prefix? "KEEP(" c))
 ;; The code of a procedure of the runtime is not in a piece. It has one that contains only this label.
 (define (runtime-label name) (string-append "v_" (c-name name)))
-;; The first value of a variable: a procedure of this piece.
+;; The first value of a variable: a procedure of this piece. In a module, its symbol has it from the start.
 (define (bind-variable! name)
   (let ((value (table-ref (image-statics c-image) name #f)))
-    (if value (set! bindings (cons (list (image-symbol! c-image name) (image-closure! c-image value)) bindings)))))
+    (if value
+        (let ((symbol (image-symbol! c-image name)))
+          (if (not for-module?) (set! bindings (cons (list symbol (image-closure! c-image value)) bindings)))))))
 (define bindings '())                    ; ((symbol closure) ...), words
 (define (divided?) (and library-symbols (not for-module?)))
 
@@ -980,7 +982,7 @@
                                          (car (cadddr info))         ; position
                                          (and include-source? (cdr (cadddr info))))))
        (set! this-info (image-object! (image-info c-image) 2 this-description))
-       (if (not for-module?) (bind-variable! label))
+       (bind-variable! label)
        (set! info-by-line '())
        (set! return-points '())
        (set! label-segments '())
