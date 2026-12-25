@@ -181,23 +181,29 @@
 
 ;; Has `place-tests' (backend-c.scm) put the tests for space and interrupts where they must be? On each way through
 ;; the body of a procedure: before the test, nothing is allocated or changed, as it may start again there; and before
-;; it calls anything, except for the runtime, or enters a loop, it has made one. So whatever runs forever makes tests.
+;; it calls anything, except for the runtime, it has made one. Loops make one in each turn. So whatever runs forever
+;; makes tests.
 (define (check-tests label body)
   (define (wrong what t) (error "test for space:" what label (car t)))
   (define (pass s x tested? changed? t)  ; -> changed?
     (if (and (not tested?) (> (operation-cost x s) 0)) (wrong "space taken before it in" t))
     (or changed? (not (repeatable? s))))
-  (let walk ((t body) (tested? #f) (changed? #f))
+  ;; joins: ((label tested? . changed?) ...), of all ways that lead there: is it tested on each, changed on any?
+  (let walk ((t body) (tested? #f) (changed? #f) (joins '()))
     (case (car t)
-      ((let) (walk (cadddr t) tested? (pass (caddr t) (cadr t) tested? changed? t)))
-      ((do) (cond ((not (eq? (car (cadr t)) '%test)) (walk (caddr t) tested? (pass (cadr t) #f tested? changed? t)))
+      ((let) (walk (cadddr t) tested? (pass (caddr t) (cadr t) tested? changed? t) joins))
+      ((do) (cond ((not (eq? (car (cadr t)) '%test)) (walk (caddr t) tested? (pass (cadr t) #f tested? changed? t) joins))
                   ((or tested? changed?) (wrong (if tested? "twice in" "after a change in") t))
-                  (else (walk (caddr t) #t #f))))
+                  (else (walk (caddr t) #t #f joins))))
       ((if) (let ((changed? (pass (cadr t) #f tested? changed? t)))
-              (walk (caddr t) tested? changed?) (walk (cadddr t) tested? changed?)))
-      ;; the code of the join runs after its body, which may have changed something
-      ((join) (walk (list-ref t 4) tested? changed?) (walk (cadddr t) tested? #t))
-      ((goto) #t)
+              (walk (caddr t) tested? changed? joins) (walk (cadddr t) tested? changed? joins)))
+      ((join) (let ((ways (cons (cadr t) (cons #t #f))))
+                (walk (list-ref t 4) tested? changed? (cons ways joins))
+                (walk (cadddr t) (cadr ways) (cddr ways) joins)))
+      ((goto) (let ((ways (assq (cadr t) joins)))
+                (if ways (set-cdr! ways (cons (and (cadr ways) tested?) (or (cddr ways) changed?))))))
+      ((loop) (if (and (not tested?) (> (segment-cost t) 0)) (wrong "space taken before it in" t))
+              (walk (list-ref t 4) tested? #t joins))       ; the next turn comes after this one
       ((return) (if (and (not tested?) (> (segment-cost t) 0)) (wrong "space taken before it in" t)))
       ((tail) (if (not (or tested? (and (tests-or-returns? (cadr t)) (not (eq? label '%trap)) (= (segment-cost t) 0)))) (wrong "missing in" t)))
       ((call) (if (not (or tested? (untested-call? t))) (wrong "missing in" t)))

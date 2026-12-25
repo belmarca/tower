@@ -21,6 +21,18 @@
 (check "all" (all 1000000) 'ok)
 (check "each effect once" done 1000000)
 
+;; The same if only one of two ways that meet has changed something, before both need space.
+(set! done 0)
+(define (once-if-odd! n) (let ((v (if (odd? n) (begin (set! done (+ done 1)) 'odd) 'even))) (if (eq? n -1) v (cons v n))))
+(define (all-odd n) (if (= n 0) 'ok (begin (once-if-odd! n) (all-odd (- n 1)))))
+(check "all-odd" (all-odd 1000000) 'ok)
+(check "each effect on one way once" done 500000)
+
+;; Ways that only decide something, then space behind the place where they meet.
+(define (decided a b n) (if (or (and a (> n 3)) (and b (< n 9))) (cons n n) n))
+(define (sum-decided n s) (if (= n 0) s (let ((x (decided (odd? n) (even? n) n))) (sum-decided (- n 1) (+ s (if (pair? x) (car x) 1))))))
+(check "decided" (sum-decided 1000000 0) 250000500014)
+
 ;; Both must be interrupted from outside, though they take no space, or take only frames and never end.
 (define (ends-when-interrupted what thunk)
   (let ((t (spawn (lambda () (try thunk (lambda (e) (list 'stopped e)))))) (started #f))
