@@ -641,7 +641,7 @@
 ;; just return, except for apply. The other case is a rest parameter: its list
 ;; was allocated without a test, relying on this one.
 (define (always-tests? label rest? body)
-  (or rest? (rarely-called? (list 'known label))
+  (or rest? (table-has? clauses-with-rest label) (rarely-called? (list 'known label))
       (let tail-calls? ((t body))
         (case (car t)
           ((tail) (let ((f (cadr t)))
@@ -1101,13 +1101,20 @@
        (forget-local-names!)
        (set! debug-entries (cons (list (named-check label) (word-c this-info) "FALSE") debug-entries))
        (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
-       (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n")
+       (if (table-ref clause-entries label #f) (emit-choice name (table-ref clause-entries label #f))
+           (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n"))
        (let* ((body (annotate-live body)) (direct (direct-version label))
               (entry (if (eq? direct 'entry) (new-segment "slow") (named-procedure label))))
          (request-segment! (need! entry) (if (always-tests? label rest? body) 'tested-entry 'entry) params body #f)
          (if direct
              (emit-direct-procedure name label entry params closure? body))
          (generate-segments!))))))
+
+;; The entry of a `case-lambda' for calls that do not know what they call: it goes to the first clause that fits.
+(define (emit-choice name clauses)
+  (emit "SEGMENT(" name "_checked) {\n")
+  (for-each (lambda (c) (emit (if (cadr c) "    CLAUSE_REST(" "    CLAUSE(") (car c) ", " (procedure-name (caddr c)) ");\n")) clauses)
+  (emit "    FORWARD(rt_wrong_arguments);\n}\n"))
 
 (define (comment-text label params)
   (let ((p (open-output-string)))

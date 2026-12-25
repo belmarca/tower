@@ -298,7 +298,14 @@ DECLARE(rt_collect_rest);
 /* With a rest parameter, in addition to n required ones. */
 #define CHECKED_REST(name, n)                                             \
     SEGMENT(name##_checked) {                                             \
-        if (UNLIKELY(vm.argc < (n))) FORWARD(rt_wrong_arguments);         \
+        CLAUSE_REST(n, name)                                              \
+        FORWARD(rt_wrong_arguments);                                      \
+    }
+
+/* What a case-lambda does with n arguments, or with n and more. */
+#define CLAUSE(n, name)       if (vm.argc == (n)) FORWARD(name)
+#define CLAUSE_REST(n, name)                                              \
+    if (LIKELY(vm.argc >= (n))) {                                         \
         vm.retry_segment = (word)(uintptr_t)(name);                       \
         vm.retry_count = (n);                                             \
         FORWARD(rt_collect_rest);                                         \
