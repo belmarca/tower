@@ -252,6 +252,7 @@
          (shared (shared-names (defined-names library) program))
          (library (rename-globals library shared "lib:"))
          (modules (rename-globals (append-map unit-items (used-units)) shared "lib:")))
+    (set! findable-names (append public (if hidden '() (defined-names (append modules program))) (defined-names library)))
     (compile-items library (then-exit (append modules program))
                    (append public (if export? (append (defined-names modules) (defined-names library)) '())))))
 (define (then-exit program) (append program (list '(call (global exit) '0))))
@@ -282,7 +283,9 @@
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
   (reset-globals! library)
+  (set! found-names (make-table))
   (let* ((items (optimize library program (cons '%trap exported)))
+         (exported (append exported (table-keys found-names)))
          (procs (map improve (lower-program items))))
     (cons 'program
           (cons (if (null? exported)

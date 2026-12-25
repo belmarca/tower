@@ -543,7 +543,7 @@ def write_files(directory, files):
 
 
 def compiled_files(directory):
-    return sorted(os.path.relpath(os.path.join(w, n), directory) for w, _, names in os.walk(directory) if w.endswith('.tower') for n in names)
+    return sorted(os.path.relpath(os.path.join(w, n), directory) for w, _, names in os.walk(directory) if '.tower' in w.split('/') for n in names)
 
 
 class Tester:
@@ -599,8 +599,7 @@ class Tester:
             options = [f"-DOPTION={state['option']}", '-I' + headers]
             self.act(kind, luck, work, files, text, options)
             before = {p: os.stat(f'{work}/{p}').st_mtime_ns for p in compiled_files(work)}
-            if os.path.exists(work + '/program'):
-                os.remove(work + '/program')
+            self.spoil(work + '/program', luck)
             here, to = self.place(work, luck)
             relative = [options[0], '-I' + os.path.relpath(headers, here)] if kind == 'relative' else options
             built = self.tower(here, '-s', to + 'main.scm', '-o', to + 'program', *relative)
@@ -643,6 +642,8 @@ class Tester:
         if built[0] != 0 or again[0] != 0:
             raise Wrong('does not build from nothing', f'{where}: {built[0]} {again[0]}\n' + (built[2] + again[2]).decode('utf-8', 'replace')[-1500:])
         for p in compiled_files(new):
+            if p.endswith('.linked'):           # it has the path of the executable
+                continue
             if not os.path.exists(f'{work}/{p}') or settled(f'{work}/{p}') != settled(f'{new}/{p}'):
                 raise Wrong('not as from nothing: ' + os.path.splitext(p)[1], f'{where}: {p}')
         if self.outcome(self.program(new)) != separate:
@@ -661,6 +662,27 @@ class Tester:
             f.write(f'#!/bin/sh\nsleep 0.$(($$ * 7919 % 10))\nexec {shutil.which("mv")} "$@"\n')
         os.chmod(directory + '/slow/mv', 0o755)
         return {'PATH': directory + '/slow:' + os.environ['PATH']}
+
+    def spoil(self, program, luck):
+        """The executable from last time is kept if nothing has changed: but not when it is another file."""
+        what = ['delete', 'replace', 'change', 'mode', 'leave', 'leave'][int(luck * 1009) % 6]
+        if not os.path.exists(program):
+            return
+        self.count('executable: ' + what)
+        if what == 'delete':
+            os.remove(program)
+        elif what == 'replace':                 # with the time of the old one
+            t = os.stat(program).st_mtime_ns
+            shutil.copy('/bin/true', program)
+            os.utime(program, ns=(t, t))
+        elif what == 'change':                  # of a byte in the middle, with the same size
+            with open(program, 'r+b') as f:
+                f.seek(os.path.getsize(program) // 2)
+                b = f.read(1)
+                f.seek(-1, 1)
+                f.write(bytes([b[0] ^ 255]))
+        elif what == 'mode':
+            os.chmod(program, 0o644)
 
     def act(self, kind, luck, work, files, text, options):
         """What a step does besides changing the text."""

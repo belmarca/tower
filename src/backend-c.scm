@@ -1005,9 +1005,9 @@
 ;; A module ends a part where the name of a procedure says so: then the parts after a change begin
 ;; where they did before, and need not be compiled again. See docs/PERFORMANCE.md.
 (define (part-ends? size label)          ; size: in characters
-  (if for-module?
-      (or (> size 30000) (and (> size 8000) (even? (string-hash (symbol->string label)))))
-      (> size 90000)))
+  (cond ((not for-module?) (> size 90000))
+        ((host-code-used?) #f)           ; GCC should inline the C functions, and only one part can have them
+        (else (or (> size 30000) (and (> size 8000) (even? (string-hash (symbol->string label))))))))
 (define part-count 1)
 (define part-hashes '())                 ; of a module: of what GCC sees of each part, the last one first
 
@@ -1073,7 +1073,10 @@
 (define (define-inline! name prototype comment body)
   (define-name! name (string-append prototype ";\n"))
   (table-set! inline-functions name
-    (with-needs (lambda () (emitted (lambda () (emit "\n/* " comment " */\n" prototype " {\n") (body) (emit "}\n")))))))
+    (with-needs
+     (lambda ()
+       (let ((function (emitted (lambda () (emit "\n/* " comment " */\n" prototype " {\n") (body) (emit "}\n")))))
+         (emitted (lambda () (emit-indented function))))))))
 (define foreign (make-table))            ; for a module: the segments of the library
 
 ;; These names, and those that the inline functions among them need: (names . inline functions)
@@ -1109,9 +1112,8 @@
               (define function (cdr (table-ref inline-functions name #f)))
               (cond ((or for-module? (repeated? name))   ; if all parts are compiled at once, it is defined only once
                      (emit "\n#ifndef HAVE_" name "\n#define HAVE_" name)
-                     (emit-indented function)
-                     (emit "#endif\n"))
-                    (else (emit-indented function))))
+                     (emit function "#endif\n"))
+                    (else (emit function))))
             (cdr all))
   (for-each emit-piece pieces))
 
@@ -1148,13 +1150,12 @@
                        (substring code from stop) "\n")
                  (loop (+ stop 1) (if (byte-is? (- stop 1) #\{) (+ depth 1) depth)))))))))
 
-(define (words-c a) (map (lambda (i) (word-c (vector-ref (array-words a) i))) (iota (array-size a))))
-(define (emit-words l)                   ; four in a line
-  (let loop ((l l) (i 0))
-    (if (pair? l)
-        (begin (if (= (remainder i 4) 0) (emit "\n    "))
-               (emit (car l) ", ")
-               (loop (cdr l) (+ i 1))))))
+(define (emit-words a)                   ; four in a line
+  (let loop ((i 0))
+    (when (< i (array-size a))
+      (if (= (remainder i 4) 0) (emit "\n    "))
+      (emit (word-c (vector-ref (array-words a) i)) ", ")
+      (loop (+ i 1)))))
 
 ;; linkage: nothing for a whole program. For code that is linked to a system with the
 ;; library (runtime/c/module.c): the name of this module; or if it is a program,
@@ -1209,7 +1210,6 @@
 
 ;; The part with the data. It has one external definition of each low-level procedure too, for the runtime.
 (define (emit-data low linkage)
-  (define arrays (reverse (image-arrays c-image)))
   (define (emit-array array)
     (if (> (array-size array) 0)
         (begin
@@ -1217,7 +1217,7 @@
             ((symbols) (emit "\nSYMBOLS(" (array-piece array) ")"))
             ((names) (emit "\nword " (array-c array) "[]"))
             ((info) (emit "\nconst word " (array-c array) "[]")))
-          (emit " = {") (emit-words (words-c array)) (emit "\n    };\n"))))
+          (emit " = {") (emit-words array) (emit "\n    };\n"))))
   (define (place-is name array i) (emit "PLACE_IS(" name ", " array ", " i ");\n"))
   (if (and library-symbols (not for-module?))
       (let ((others (remove of-the-library? (table-keys (image-symbols c-image)))))
@@ -1229,9 +1229,9 @@
             low)
   (when (not for-module?)                ; the rest is done by the procedures themselves: see bind-variable!
     (for-each (lambda (s) (if (not (assq s bindings)) (bind-variable! s))) (table-keys (image-statics c-image))))
-  (emit "\nword data[] = {") (emit-words (words-c (image-data c-image)))
+  (emit "\nword data[] = {") (emit-words (image-data c-image))
   (emit "\n    0};\nconst long data_size = " (array-size (image-data c-image)) ";\n")
-  (for-each emit-array (cdr arrays))
+  (for-each emit-array (cdr (reverse (image-arrays c-image))))
   (for-each (lambda (b)
               (define closure (caddr b))
               (emit "BINDING(" (array-piece (cadddr closure)) ", " (cadr closure) ", " (variable-c (car b))", " (word-c (cadr b)) ");\n"))
@@ -1239,7 +1239,7 @@
   (if (not (divided?)) (emit-rows))
   (when (divided?)
     (emit "\nEVERYTHING(")
-    (emit-words (map (lambda (b) (variable-c (car b))) bindings))
+    (for-each (lambda (b) (emit (variable-c (car b)) ",\n    ")) bindings)
     (emit "everything);\n"))
   (when for-module?
     (let ((l (table->list (image-symbols c-image))))
