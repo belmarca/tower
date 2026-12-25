@@ -78,7 +78,7 @@ SPECIALIZE.md.
 
 Something that is not a list is an error where the procedure comes to its end: `(map car 5)` is "map: not a list: 5", and
 `(for-each print '(1 . 2))` prints 1 first. With several lists, the rest of a longer one is not looked at. The
-procedures that search (`memq`, `assq`, `find`, `any`, ...) and `list-copy` do not check: `(memq 'a 5)` is `#f`.
+procedures that search (`memq`, `assq`, `find`, `any`, ...) do not check: `(memq 'a 5)` is `#f`. `(list-copy 5)` is 5, as in R7RS.
 
 ## Multiple values
 

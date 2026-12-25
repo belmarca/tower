@@ -213,11 +213,21 @@
 
 (check (map (lambda (s) (string-split s ", ")) '("a, b, c" ", a" "" ",," "a, , ")) '(("a" "b" "c") ("" "a") ("") (",,") ("a" "" "")))
 (check (string-split "a--b---c" "--") '("a" "b" "-c"))
-(check-error (string-split "abc" "") "string-split: bad argument: \"\"")
+(check-error (string-split "abc" "") "string-split: an empty string: \"\"")
+(check-error (string-split 5 #\a) "string-split: not a string: 5")
 (check (map (lambda (s) (string-replace s "ab" "x")) '("ab" "aabb" "abab" "" "ba" "a")) '("x" "axb" "xx" "" "ba" "a"))
 (check (string-replace "a.b.c" "." "...") "a...b...c")
 (check (string-replace "aaa" "aa" "a") "aa")
-(check-error (string-replace "abc" "" "x") "string-replace: bad argument: \"\"")
+(check-error (string-replace "abc" "" "x") "string-replace: an empty string: \"\"")
+;; Errors name the procedure that the program has called.
+(check-error (string-replace "abc" "b" 5) "string-replace: not a string: 5")
+(check-error (string-upcase 5) "string-upcase: not a string: 5")
+(check-error (string-prefix? "a" 5) "string-prefix?: not a string: 5")
+(check-error (substring 5 0 1) "substring: not a string: 5")
+(check-error (substring "abc" 0 9) "substring: index out of range: \"abc\" (0 9)")
+(check-error (display "a" 5) "not an output port: 5")         ; the backtrace says display: tests/cli/run.sh
+(check-error (write-string "a" 5) "not an output port: 5")
+(check (list-copy 5) 5)                 ; as in R7RS
 (check (string-upcase "aZ[`{ \xe9; \x3bb;") (string-append "AZ[`{ " "\xe9; \x3bb;"))
 (check (string-downcase "aZ[`{@ \xc9;") (string-append "az[`{@ " "\xc9;"))
 

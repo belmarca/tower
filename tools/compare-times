@@ -3,13 +3,14 @@
 
     tools/compare-times OLD NEW                    the programs in bench/
     tools/compare-times OLD NEW fib sha256=300     only these; with another size than `time' in bench/bench.toml
+    tools/compare-times OLD NEW real/all           those in bench/real/, or real/json
     tools/compare-times OLD NEW --r7rs DIR r7rs/lattice r7rs/conform
                                                    ecraven's (see tools/r7rs-benchmarks), or r7rs/all
     tools/compare-times . . --new-opt "-O2 -falign-loops=32"      the same tree, other options for gcc
         --runs N        of each executable (5)
         --old-opt, --new-opt     OPT for bin/tower (-O2)
         --whole         compile with bin/tower --whole
-        --same          compare the source of NEW's bench/ in both trees, not each its own
+        --same          the programs of NEW's bench/ in both trees, not each its own; so, too, if OLD does not have one
 
 The same instructions take up to 21% more time at another place: what counts is the address modulo 64, the size of a
 cache line (docs/PERFORMANCE.md, "Placement"). Any change moves the code behind it, so one executable of each says little,
@@ -87,9 +88,11 @@ class Program:
             with open(f"{here}/{base}.scm", "w", encoding="utf-8") as f:
                 f.write(r7rs_tool().source_for("tower", self.o.r7rs, base))
         else:
-            source = (self.o.new if self.o.same else tree) + "/bench/"
-            shutil.copy(source + base + ".scm", here)
-            shutil.copytree(source + "support", here + "/support")
+            source = f"{tree}/bench/{self.name}.scm"
+            if self.o.same or not os.path.exists(source):
+                source = f"{self.o.new}/bench/{self.name}.scm"
+            shutil.copy(source, here)
+            shutil.copytree(self.o.new + "/bench/support", here + "/support")
         environment = dict(os.environ, OPT=opt, CC=f"{sys.executable} {HERE} --cc")
         made = subprocess.run([tree + "/bin/tower", *["--whole"] * self.o.whole, base + ".scm", "-o", base], cwd=here, env=environment,
                               capture_output=True, text=True)
@@ -142,11 +145,15 @@ def main():
     o.r7rs = o.r7rs and os.path.abspath(o.r7rs)
     with open(ROOT + "/bench/bench.toml", "rb") as f:
         sizes = {k: v["time"] for k, v in tomllib.load(f)["programs"].items() if "time" in v}
+    if not o.r7rs and any(n.startswith("r7rs/") for n in o.programs):
+        p.error("r7rs/...: needs --r7rs DIR")
     names = []
     for n in o.programs or sizes:
-        names += sorted("r7rs/" + f[:-6] for f in os.listdir(o.r7rs + "/inputs") if f.endswith(".input")) if n == "r7rs/all" else [n]
-    if not o.r7rs and any(n.startswith("r7rs/") for n in names):
-        p.error("r7rs/...: needs --r7rs DIR")
+        if n in ("r7rs/all", "real/all"):
+            directory, end = (o.r7rs + "/inputs", ".input") if n == "r7rs/all" else (o.new + "/bench/real", ".scm")
+            names += sorted(n[:5] + f[:-len(end)] for f in os.listdir(directory) if f.endswith(end))
+        else:
+            names.append(n)
     print(f"{'':16}{'old s':>8}{'new s':>8}{'new/old':>9}{'':>8}   by place")
     ratios, errors = [], []
     with tempfile.TemporaryDirectory(prefix="compare-times.") as o.directory:

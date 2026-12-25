@@ -288,7 +288,7 @@ class R7RSGenerator(Macros, Generator):
                 lambda: ['string-map', self.pick(['char-upcase', 'char-downcase']), e('str')], lambda: [self.pick(['string-upcase', 'string-downcase', 'string-foldcase']), self.pick(['"Abc"', '"xyZ"'])],
                 lambda: ['symbol->string', ['string->symbol', e('str')]], lambda: ['make-string', n(), e('chr')], lambda: ['vector->string', ['string->vector', e('str')]], lambda: ['utf8->string', ['string->utf8', e('str')]],
                 lambda: ['let', [['s', ['string-copy', e('str')]]], ['string-set!', 's', n(), e('chr')], 's'], lambda: ['let', [['s', ['string-copy', e('str')]]], ['string-copy!', 's', n(), e('str'), n()], 's'],
-                lambda: ['let', [['s', ['make-string', '4', '#\\-']]], ['string-fill!', 's', e('chr'), n()], 's'], lambda: ['let', [['p', ['open-output-string']]], ['write', e(self.pick(['str', 'sym', 'int'])), 'p'], ['display', e('str'), 'p'], ['get-output-string', 'p']],
+                lambda: ['let', [['s', ['make-string', '4', '#\\-']]], ['string-fill!', 's', e('chr'), n()], 's'], lambda: ['let', [['p', ['open-output-string']]], ['write-alike', e(self.pick(['str', 'sym', 'int'])), 'p'], ['display', e('str'), 'p'], ['get-output-string', 'p']],
                 lambda: ['let', [['p', ['open-input-string', e('str')]]], ['let*', [['a', ['read-char', 'p']], ['b', ['read-line', 'p']]], ['list', ['eof-object?', 'a'], ['eof-object?', 'b'], ['if', ['string?', 'b'], 'b', '0']]]]],
             'lst': [
                 lambda: ['append', e('lst'), e('lst')], lambda: ['reverse', e('lst')], lambda: ['list-tail', e('lst'), n()], lambda: ['cons', e(self.pick(['int', 'str', 'chr'])), e('lst')], lambda: ['vector->list', e('vec'), n()],

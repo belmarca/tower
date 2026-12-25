@@ -44,7 +44,7 @@ are translated into these:
 
 ## How it works
 
-A pattern becomes a nondeterministic automaton. We follow all its threads at once, best first, so each byte of the text is looked at once and the
+A pattern becomes a nondeterministic automaton. We follow all its threads at once (Thompson 1968), best first (after Rob Pike's matcher), so each byte of the text is looked at once and the
 first thread that arrives is the one that backtracking would find. What the threads do next depends only on the
 places where they are and on the byte. So each list of places becomes a *state*: a few instructions that test the byte, move the positions that the threads carry, and go
 to the next state. `%re-run`, 30 lines, interprets these instructions, and nothing else sees the text.

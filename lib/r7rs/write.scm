@@ -2,17 +2,21 @@
 ;;;
 ;;; `write' and `display' label the pairs and vectors that belong to cycles, as
 ;;; in #0=(a . #0#), and `write-shared' all those met twice. Finding them takes
-;;; a table of objects, so we first check that the datum is not simply a small tree.
+;;; a table of objects, so we first check that the datum is not simply a tree.
 
-(define (r7:write x . l) (%write-datum x (%output (if (pair? l) (car l) (%current-output)) #t 'write) #t))
-(define (r7:display x . l) (%write-datum x (%output (if (pair? l) (car l) (%current-output)) #t 'display) #f))
-(define (r7:write-shared x . l)
-  (%write-labelled x (%output (if (pair? l) (car l) (%current-output)) #t 'write-shared) #t (%find-labels x #t)))
-(define (r7:write-simple x . l)
-  (%write-labelled x (%output (if (pair? l) (car l) (%current-output)) #t 'write-simple) #t #f))
+(define r7:write
+  (case-lambda ((x) (r7:write x (%current-output))) ((x p) (%write-datum x (%output p #t 'write) #t))))
+(define r7:display
+  (case-lambda ((x) (r7:display x (%current-output))) ((x p) (%write-datum x (%output p #t 'display) #f))))
+(define r7:write-shared
+  (case-lambda
+    ((x) (r7:write-shared x (%current-output)))
+    ((x p) (let ((port (%output p #t 'write-shared))) (%write-labelled x port #t (%find-labels x #t -1))))))
+(define r7:write-simple
+  (case-lambda ((x) (r7:write-simple x (%current-output))) ((x p) (%write-labelled x (%output p #t 'write-simple) #t #f))))
 
 (define (%write-datum x port slashify?)
-  (%write-labelled x port slashify? (if (> (%steps-left x 10000) 0) #f (%find-labels x #f))))
+  (%write-labelled x port slashify? (if (or (pair? x) (vector? x)) (%find-cycles x) #f)))
 
 (define (%write-labelled x port slashify? labels)
   (%claim-port port)
@@ -31,17 +35,27 @@
            (if (= i (vector-length x)) n (loop (+ i 1) (%steps-left (vector-ref x i) n)))))
         (else n)))
 
+;; The labels for `write'. Large data without cycles should not need a table, and small data with some, not many steps:
+;; so we take turns, with more steps and larger tables each time, and in the end a table without a limit.
+(define (%find-cycles x)
+  (let loop ((steps 10000))
+    (if (> (%steps-left x steps) 0) #f
+        (let ((labels (%find-labels x #f (if (< steps 1000000) (quotient steps 100) -1))))
+          (if (eq? labels 'unknown) (loop (* steps 10)) labels)))))
+
 ;; A table where the objects to label have the value `label'; or #f if there are
-;; none. With `shared?', these are all the objects met more than once, otherwise
-;; only those met again inside of themselves.
-(define (%find-labels x shared?)
+;; none; or `unknown' if there are `limit' objects or more. With `shared?', these are
+;; all the objects met more than once, otherwise only those met again inside of themselves.
+(define (%find-labels x shared? limit)
   (define table (make-identities))
   (define found? #f)
+  (define left limit)                   ; never 0 if we start with -1
   (define (walk x)
-    (if (or (pair? x) (vector? x))
+    (if (and (or (pair? x) (vector? x)) (not (eq? left 0)))
         (let ((state (identity-ref table x #f)))
           (cond ((not state)
                  (identity-set! table x 'open)
+                 (set! left (- left 1))
                  (if (pair? x)
                      (begin (walk (car x)) (walk (cdr x)))
                      (vector-for-each walk x))
@@ -50,7 +64,7 @@
                  (identity-set! table x 'label)
                  (set! found? #t))))))
   (walk x)
-  (if found? table #f))
+  (cond ((eq? left 0) 'unknown) (found? table) (else #f)))
 
 ;;; ---------------------------------------------------------------- Printer
 
@@ -58,7 +72,7 @@
 ;; label for the first time, its value becomes its number.
 (define (%print-datum x port slashify? labels)
   (define next-label 0)
-  (define (put s) (%put-string s port))
+  (define (put s) (%put-range s 0 (string-length s) port))
   (define (labelled? x)
     (and labels (not (memq (identity-ref labels x 'done) '(open done)))))
 
@@ -76,8 +90,11 @@
             (else #f))))
 
   (define (print x)
-    (cond ((text? x) (if slashify? (%write-text x port) (put (text->utf8 x))))
+    (cond ((text? x) (%put-text x port slashify?))
           ((symbol? x) (if slashify? (%write-symbol x port) (put (symbol-name x))))
+          ((%quick-number? x)
+           (if (not (%room? port 32)) (%reserve! port 32))
+           (set-output-port-fill! port (%number-into! (output-port-buffer port) (output-port-fill port) x)))
           ((char? x) (if slashify? (%write-character x port) (%put-char x port)))
           ((exact:number? x) (put (exact:number->string x)))
           ((pair? x) (if (not (print-label x)) (print-pair x)))
@@ -100,19 +117,19 @@
   ;; f, with a space before each call but the first
   (define (separated f)
     (let ((first? #t))
-      (lambda (x) (if first? (set! first? #f) (put " ")) (f x))))
+      (lambda (x) (if first? (set! first? #f) (%put-ascii #\space port)) (f x))))
 
   (define (print-pair x)
     (let ((prefix (and (pair? (cdr x)) (not (labelled? (cdr x))) (%abbreviation x))))
       (cond (prefix (put prefix) (print (cadr x)))
             (else
-             (put "(")
+             (%put-ascii #\( port)
              (print (car x))
              (let loop ((x (cdr x)))
                (cond ((null? x))
-                     ((and (pair? x) (not (labelled? x))) (put " ") (print (car x)) (loop (cdr x)))
+                     ((and (pair? x) (not (labelled? x))) (%put-ascii #\space port) (print (car x)) (loop (cdr x)))
                      (else (put " . ") (print x))))
-             (put ")")))))
+             (%put-ascii #\) port)))))
 
   ;; #<point x: 1 y: ...>. What is inside is only shown if it is simple, as
   ;; records are often part of cycles.
@@ -174,31 +191,52 @@
            (%put-string (%fixnum->string (char->integer c) 16) port))
           (else (%put-char c port)))))
 
-(define (%write-text t port) (%write-quoted (text->utf8 t) 34 port))
+;; What is special in the text of data, for %find-class
+(define %quoted 1)                      ; " or \ or a control character: in a string, it is written in another way
+(define %barred 2)                      ; the same for a symbol between bars: |
+(define %not-in-names 4)                ; a symbol with this byte needs bars. What is not ASCII has them: 6.13.3.
+(define %text-classes
+  (let ((classes (make-string 256 0)))
+    (define (add! bits bytes) (for-each (lambda (b) (byte-set! classes b (bitwise-or bits (byte-ref classes b)))) bytes))
+    (add! 7 (append (iota 32) '(92 127)))
+    (add! %quoted '(34))
+    (add! %barred '(124))
+    (add! %not-in-names (append '(32 34 39 40 41 44 59 91 93 96 124) (map (lambda (i) (+ i 128)) (iota 128))))
+    classes))
 
-;; The bytes s between two quotes, which are the byte `mark'.
-(define (%write-quoted s mark port)
-  (%put-byte mark port)
-  (do ((i 0 (+ i 1))) ((= i (string-length s)))
-    (let ((b (byte-ref s i)))
-      (cond ((or (eq? b mark) (eq? b 92)) (%put-byte 92 port) (%put-byte b port))
-            ((and (<= 32 b) (not (eq? b 127))) (%put-byte b port))
-            ((assv b '((7 . "\\a") (8 . "\\b") (9 . "\\t") (10 . "\\n") (13 . "\\r")))
-             => (lambda (e) (%put-string (cdr e) port)))
-            (else (%put-string (string-append "\\x" (%fixnum->string b 16) ";") port)))))
-  (%put-byte mark port))
+(define (%put-text t port slashify?)
+  (let* ((chars (text-chars t)) (bytes (if (and (string? chars) (%ascii-bytes? chars 0 (string-length chars))) chars (text->utf8 t))))
+    (if slashify? (%write-quoted bytes #\" %quoted port) (%put-range bytes 0 (string-length bytes) port))))
+
+;; The bytes s between two quotes, which are the character `mark'. class: the bytes that are not just copied.
+(define (%write-quoted s mark class port)
+  (define end (string-length s))
+  (%put-ascii mark port)
+  (let loop ((start 0))
+    (let ((i (%find-class s start end class %text-classes)))
+      (%put-range s start i port)
+      (when (< i end)
+        (let ((escape (%escape (byte-ref s i)))) (%put-range escape 0 (string-length escape) port))
+        (loop (+ i 1)))))
+  (%put-ascii mark port))
+
+(define (%escape b)
+  (case b
+    ((34) "\\\"") ((92) "\\\\") ((124) "\\|") ((7) "\\a") ((8) "\\b") ((9) "\\t") ((10) "\\n") ((13) "\\r")
+    (else (string-append "\\x" (%fixnum->string b 16) ";"))))
 
 (define (%write-symbol s port)
   (let ((name (symbol-name s)))
-    (if (%plain-symbol? name) (%put-string name port) (%write-quoted name 124 port))))
+    (if (%plain-symbol? name) (%put-range name 0 (string-length name) port) (%write-quoted name #\| %barred port))))
 
-;; Would the reader take these bytes for a symbol, without bars around them? What is not ASCII has bars: 6.13.3.
+;; Would the reader take these bytes for a symbol, without bars around them?
 (define (%plain-symbol? name)
-  (define (plain? b) (and (< 32 b 127) (not (memv b '(34 39 40 41 44 59 91 92 93 96 124)))))
   (let ((n (string-length name)))
     (and (> n 0)
-         (not (eq? (byte-ref name 0) 35))
-         (not (string=? name "."))
-         (let loop ((i 0)) (or (= i n) (and (plain? (byte-ref name i)) (loop (+ i 1)))))
-         ;; Only what starts like a number can be one.
-         (not (and (memv (byte-ref name 0) '(43 45 46 48 49 50 51 52 53 54 55 56 57)) (%number-syntax? name))))))
+         (eq? (%find-class name 0 n %not-in-names %text-classes) n)
+         (case (byte-ref name 0)
+           ((35) #f)
+           ((43 45) (or (eq? n 1) (not (%number-syntax? name)))) ; only what starts like a number can be one
+           ((46) (and (not (eq? n 1)) (not (%number-syntax? name))))
+           ((48 49 50 51 52 53 54 55 56 57) (not (%number-syntax? name)))
+           (else #t)))))
