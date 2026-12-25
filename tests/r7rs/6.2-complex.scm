@@ -114,4 +114,18 @@
 (check (eval '(list (* +i 1+i) (sqrt -4) (+ 1.5 +i) (- +i)) (environment '(scheme base) '(scheme inexact))) => '(-1+i +2i 1.5+i -i))
 (check (cond-expand (exact-complex 'yes) (else 'no)) => 'yes)
 
+;; Inline roots: the compiler knows that some of these operands are not negative.
+(define (norm x y) (sqrt (+ (* x x) (* y y))))
+(check (norm 3. 4.) => 5.)
+(check (norm 3 4) => 5)
+(check (norm +i 0) => +i)
+(check (nan? (norm +nan.0 1.)) => #t)
+(define (three-halves x) (* x (sqrt x)))
+(check (map three-halves '(4. 4 -4. -4 -0.0)) => '(8. 8 -0.0-8.i -8i 0.0))
+(check (sqrt (sqrt 16.)) => 2.)
+(check (sqrt (* -1. (sqrt 16.))) => +2.i)
+(define (roots l) (let loop ((l l) (sum 0.)) (if (null? l) sum (loop (cdr l) (+ sum (sqrt (car l)))))))
+(check (roots '(1. 4. 9)) => 6.)
+(check (roots '(1. -4. 9)) => 4.+2.i)
+
 (finish)
