@@ -8,11 +8,15 @@
     (/ %exact/ #f #f /)
     (= %exact= #f = =) (< %exact< #f < <) (> %exact> #f > >) (<= %exact<= #f <= <=) (>= %exact>= #f >= >=)
     (quotient exact:quotient %divides? quotient #f) (remainder exact:remainder %divides? remainder #f)
+    (truncate-quotient exact:truncate-quotient %divides? quotient #f) ; errors tell it from quotient
+    (truncate-remainder exact:truncate-remainder %divides? remainder #f)
     (bitwise-and %exact-and #f bitwise-and #f) (bitwise-or %exact-or #f bitwise-or #f)
     (bitwise-xor %exact-xor #f bitwise-xor #f)))
 
 ;; Only called when something is no fixnum.
-(define (rare-operation? name) (or (memq name '(r7:inexact r7:sqrt)) (any (lambda (entry) (eq? (cadr entry) name)) exact-operations)))
+(define (rare-operation? name)
+  (or (memq name '(r7:inexact r7:sqrt %exact-zero? %exact-positive? %exact-negative?))
+      (any (lambda (entry) (eq? (cadr entry) name)) exact-operations)))
 
 (define (operation op args inline? new-name)
   (define (prim . l) (cons 'prim l))

@@ -39,11 +39,18 @@
 (define (link-options units)
   (string-append* (map (lambda (l) (string-append " " l)) (append (append-map unit-links units) (reverse host-links)))))
 
-;; Call f with the name of a new directory, which will be removed; returns its value.
+;; Call f with the name of a new directory, which begins with prefix; returns its value. The directory will be removed,
+;; however f ends, even with the process: see module.c. (cannot error) if there can be none.
+(define (with-directory prefix f cannot)
+  (let ((directory (%temporary-directory prefix)))
+    (define (remove!) (%remove-directory directory))
+    (if (fixnum? directory) (cannot directory)
+        (let ((value (with-handler (lambda (c) (remove!) (raise c)) (lambda () (f (string-append (symbol->string directory) "/"))))))
+          (remove!)
+          value))))
 (define (with-temporary-directory f)
-  (let* ((directory (symbol->string (%temporary-directory))) (value (f (string-append directory "/"))))
-    (%run-command (string-append "rm -r " (quoted directory)))
-    value))
+  (let ((parent (setting "TMPDIR" "/tmp")))
+    (with-directory (string-append parent "/tower-") f (lambda (error) (%file-error "cannot make a directory in" (string->symbol parent) error)))))
 
 ;; ---- Loading code into this process ---------------------------------------------------------------
 
@@ -187,22 +194,20 @@
 ;; the extension of what it goes with. A failure leaves the old files, which are out of date, as they
 ;; were. Returns #f if we cannot write there.
 (define (make-files path last-extension object text f)
-  (define (free-name name) (if (file-exists? name) (free-name (string-append name "-")) name))       ; we remove only what is ours
-  (let* ((base (file-name-of (module-file path ""))) (directory (directory-of (module-file path "")))
-         (process (car (string-split (read-file "/proc/self/stat") #\space)))
-         (new (string-append (free-name (string-append directory "new-" process)) "/")) (last (string-append base last-extension)))
-    (define (shell . parts)
-      (when (not (= 0 (%run-command (string-append* parts))))
-        (%run-command (string-append "rm -rf " (quoted new)))
-        (error "cannot compile" path)))
-    (and (= 0 (%run-command (string-append "{ mkdir -p " (quoted directory) " && mkdir " (quoted new) "; } 2>/dev/null")))
-         (let* ((headers (f new base shell)) (object (hash-of (string-append new base object)))
-                (entries (map (lambda (h) (list (if (string-prefix? "/" (car h)) (car h) (string-append (setting "PWD" "") "/" (car h))) (cdr h) #f)) headers))
-                (made (made-from (append entries sources) object)))
-           (shell "cd " (quoted new) " && mv -- " (quoted base) ".* ..")
-           (write-file (string-append new last) (string-append (with-output-to-string (lambda () (write made))) "\n" text))
-           (shell "cd " (quoted new) " && mv -- " (quoted last) " .. && rmdir \"$PWD\"")
-           #t))))
+  (let ((base (file-name-of (module-file path ""))) (directory (directory-of (module-file path ""))))
+    (define last (string-append base last-extension))
+    (define (shell . parts) (if (not (= 0 (%run-command (string-append* parts)))) (error "cannot compile" path)))
+    (%run-command (string-append "mkdir -p " (quoted directory) " 2>/dev/null"))
+    (with-directory (string-append directory "new-")
+      (lambda (new)
+        (let* ((headers (f new base shell)) (object (hash-of (string-append new base object)))
+               (entries (map (lambda (h) (list (if (string-prefix? "/" (car h)) (car h) (string-append (setting "PWD" "") "/" (car h))) (cdr h) #f)) headers))
+               (made (made-from (append entries sources) object)))
+          (shell "cd " (quoted new) " && mv -- " (quoted base) ".* ..")
+          (write-file (string-append new last) (string-append (with-output-to-string (lambda () (write made))) "\n" text))
+          (shell "cd " (quoted new) " && mv -- " (quoted last) " ..")
+          #t))
+      (lambda (error) #f))))
 
 ;; Compile file.c in this directory, whose name does not get into the object, to file.o: each part of it on its own, as
 ;; many at once as JOBS says. What is hidden becomes local, or else modules linked together could not define the
@@ -319,10 +324,12 @@
                 (for-each (lambda (u) (if (not (compiled? (unit-path u) '() "--explain")) (exit 65))) units))
             (if (or-exit report (lambda () (keep-program path ".main" ".main.o" (exact?) units (lambda (new base shell) (make new (string-append base ".main") shell)))))
                 (link-kept (exact?) (map unit-path units))
-                (with-temporary-directory
-                 (lambda (directory)
-                   (make directory "program" shell)
-                   (link (string-append directory "program.o") (exact?) (map unit-path units) (link-options units))))))))))
+                (or-exit report
+                  (lambda ()
+                    (with-temporary-directory
+                     (lambda (directory)
+                       (make directory "program" shell)
+                       (link (string-append directory "program.o") (exact?) (map unit-path units) (link-options units))))))))))))
 
 ;; ---- tower run program.scm argument ... -----------------------------------------------------
 

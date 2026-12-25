@@ -169,6 +169,14 @@ Splitting for fixnums, as for flonums, gains little (sha256 5%, ack 1%), for 430
 nbody is now faster than in the core, since the core does not split. [FLONUMS.md](FLONUMS.md) expects 27% from that there; raw fields in
 records gain more.
 
+### Two versions of a loop: an example, for the decision
+
+With `(scheme complex)` imported, mandelbrot executes 84% more instructions. The types are lost at two additions, `(+ (- r2 i2) cr)` and
+`(+ (* 2.0 zr zi) ci)`: `cr` and `ci` are parameters, so the result of the rare call could be complex. Then `zr` and `zi` are not known to be
+flonums at the jump back, and the whole loop tests its operands. The remedy: a general loop next to the one for flonums, and jumps that bring
+something else go there. A guess, not tried: 25 to 40 lines in src/improve.scm, where `specialize-types` now widens the variable, and
+twice the machine code for such loops.
+
 ## Why files with exact numbers take twice as long to compile
 
 Because of GCC, and because the library for exact numbers is compiled with each program: any `+` could overflow, and then needs it. fib,

@@ -112,7 +112,8 @@
         (apply next args))))
 
 (define (argument-variables params args)
-  (cond ((and (pair? params) (pair? args))
+  (cond ((%clauses? params) (list (cons 'arguments args)))
+        ((and (pair? params) (pair? args))
          (cons (cons (car params) (car args)) (argument-variables (cdr params) (cdr args))))
         ((symbol? params) (list (cons params args)))
         (else '())))

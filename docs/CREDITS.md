@@ -17,6 +17,7 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | Division of large integers | Burnikel, Ziegler, 1998; by a constant: Möller, Granlund, 2011 | lib/digits.scm |
 | Multiplication modulo a prime | Montgomery, 1985; Harvey, 2014 | lib/digits.scm |
 | Square root of large integers | Zimmermann: *Karatsuba square root*, 1999 | lib/integers.scm |
+| The name of a symbol as a constant string, not copied | Chez Scheme's `symbol->string` returns it, too (tried with 10.4.1) | lib/r7rs/strings.scm |
 | Elementary functions | argument reduction and polynomials of fdlibm, Sun Microsystems, 1993 | lib/numbers.scm |
 
 ## Studied, with an influence on what we build or do not build

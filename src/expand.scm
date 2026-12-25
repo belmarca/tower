@@ -575,6 +575,9 @@
     (('if _ _ otherwise) (case-description otherwise))
     (('call ('global '%trap) ('quote 'arity) ('quote (? vector? d)) _) d)
     (_ #f)))
+;; Are its clauses procedures of their own? `split-clauses' says so in the description: a clause that only calls something
+;; looks the same, but what it calls has other operands.
+(define (split-body? body) (let ((d (case-description body))) (and d (eq? (vector-ref d 4) 'split))))
 (define (with-name name e)               ; a nameless lambda
   (let ((d (case-description (list-ref e 4)))) (if d (vector-set! d 0 name)))
   (cons 'lambda (cons name (cddr e))))
@@ -602,6 +605,7 @@
                       (match x
                         (('if test x otherwise) (let ((x (clause x i))) (list 'if test x (loop otherwise (+ i 1)))))
                         (_ x)))))
+          (vector-set! (case-description body) 4 'split)
           (append (reverse new) (list (list 'define name (list 'lambda (cadr e) (caddr e) #t body (list-ref e 5))))))))
     (for-each (lambda (i) (if (split-before? i) (table-set! taken (cadr i) #t))) items)      ; by `include-library!'
     (append-map (lambda (i)
@@ -794,6 +798,8 @@
        ;; Not if the program has a procedure of this name.
        (when (and (not library?) (table-ref top-forms name #f) (not (table-ref macro-helpers name #f))))
        ((table-ref top-forms name #f) form))
+      ;; `optimize-parts' takes the definitions that a program needs from the library, and nothing else.
+      (_ (when (eq? library? #t)) (syntax-error "only definitions can be in the library, programs would not get this" form))
       (_ (list (expand form '()))))))
 
 (define (expand-definition d)

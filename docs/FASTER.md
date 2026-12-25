@@ -1,5 +1,7 @@
 # What would make our programs faster?
 
+[REAL.md](REAL.md) has the same question for twelve programs of everyday kinds, where library and runtime weigh more.
+
 A study, December 2026. Nothing here is built. "Measured" means counted for this page, on our generated C; what is from a paper or from other sources
 has a number in brackets; what is neither is called a guess. The machine was busy (load 20 to 30), so we counted instructions and did not take times.
 

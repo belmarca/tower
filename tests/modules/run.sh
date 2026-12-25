@@ -44,6 +44,20 @@ for d in all trace host exact borrowed names mentions; do
     cmp separate.out "$tmp/out" || { fail "tower -s, $d"; cat "$tmp/log"; }
 done
 
+# What a module, or an R7RS library, does at top level when it starts (set!, vector-set!, a table): the same in all
+# four, also if nobody else assigns or mentions the variable.
+cp -r "$here/effects" "$tmp/effects"; cd "$tmp/effects"
+for p in main r7rs; do
+    r7rs=; [ $p = r7rs ] && r7rs=--r7rs
+    "$tower" run $p.scm >run.out 2>&1
+    "$tower" -s $p.scm -o separate >separate.out 2>&1 && ./separate >separate.out 2>&1
+    "$tower" --whole $p.scm -o whole >whole.out 2>&1 && ./whole >whole.out 2>&1
+    "$tower" $r7rs <$p.scm 2>&1 | grep -o '(assigned.*(hook 1))' >repl.out
+    for how in run separate whole repl; do
+        [ "$(cat $how.out)" = "(assigned assigned #(0 stored 0) ((more) 1) (hook 1))" ] || { fail "effects, $p, $how"; cat $how.out; }
+    done
+done
+
 # Partial evaluation (docs/SPECIALIZE.md): in one file it is the same as always, and --explain says so
 cd "$tmp"
 cat >known.scm <<'END'

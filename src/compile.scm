@@ -314,6 +314,12 @@
     (or (table-has? library-symbols symbol) (built-in? symbol) (memq symbol '(%main self))
         (and (string-prefix? "a" name) (string->number (substring name 1 (string-length name)))))))
 
+;; A variable of the library whose value is a pair or vector from its source, as the tables of Unicode are. In an executable
+;; made with the compiled library it has that from the start, like a procedure, and is there only if somebody uses it.
+(define (constant-item? i)
+  (and library-symbols (eq? (car i) 'define) (global-fixed? (global-info (cadr i)))
+       (match (caddr i) (('quote d) (or (pair? d) (vector? d))) (_ #f))))
+
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
   (reset-globals! library)
@@ -321,13 +327,14 @@
   (let* ((items (optimize library program (cons '%trap exported) (optional-in program)))
          (exported (append exported (table-keys found-names)))
          (_ (set! executable? #t))
-         (procs (map improve (lower-program items))))
+         (procs (map improve (lower-program (remove constant-item? items)))))
     (cons 'program
           (cons (if (null? exported)
                     '()
                     (append
                      (map (lambda (p) (cons (car p) (car p)))
                           (filter (lambda (p) (runtime-procedure? (car p))) runtime-procedures))
+                     (map (lambda (i) (cons (cadr i) (caddr i))) (filter constant-item? items))
                      (static-procedures exported)))
                 (append procs (low-procedures-used procs '(%hash-bytes %find-symbol)))))))      ; for system.c
 
