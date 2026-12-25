@@ -41,19 +41,19 @@
     (%text-copy! r 0 t start end)
     r))
 
-;; Call (f start end) with the range given by the optional arguments l, for a
-;; sequence of n elements.
-(define (%with-range who l n f)
-  (let* ((start (if (pair? l) (car l) 0))
-         (end (if (and (pair? l) (pair? (cdr l))) (cadr l) n)))
-    (if (and (fixnum? start) (fixnum? end) (<= 0 start end n))
-        (f start end)
-        (%trap who start end))))
+;; (%with-range who l n (lambda (start end) body ...)): the value of the body with the range given by the
+;; optional arguments l, for a sequence of n elements.
+(define-macro (%with-range who l n f)
+  (let ((start (car (cadr f))) (end (cadr (cadr f))) (range (gensym "range")))
+    `(let* ((,range ,l) (,start (if (pair? ,range) (car ,range) 0))
+            (,end (if (and (pair? ,range) (pair? (cdr ,range))) (cadr ,range) ,n)))
+       (if (and (fixnum? ,start) (fixnum? ,end) (<= 0 ,start ,end ,n)) (begin ,@(cddr f)) (%trap ,who ,start ,end)))))
 
 ;;; ---------------------------------------------------------------- UTF-8
 
 ;; See utf-8.scm. What it gets is a copy, which it returns if there is nothing to convert.
 (define (utf8->text bytes) (%utf8-range->text bytes 0 (string-length bytes)))
+(define (%bytes->text bytes) (make-text (%utf8->chars bytes)))    ; if nobody else has these bytes
 (define (text->utf8 t) (%text-range->utf8 t 0 (%text-length t)))
 
 ;; A sequence that the end of the range cuts off is not well-formed.
