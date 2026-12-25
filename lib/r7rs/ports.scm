@@ -29,8 +29,8 @@
 (define (r7:output-port? x) (and (port? x) (output-port? (port-core x))))
 (define (r7:textual-port? x) (and (port? x) (port-textual? x)))
 (define (r7:binary-port? x) (and (port? x) (not (port-textual? x))))
-(define (r7:input-port-open? p) (if (r7:input-port? p) (port-open? p) (%trap 'input-port-open? p #f)))
-(define (r7:output-port-open? p) (if (r7:output-port? p) (port-open? p) (%trap 'output-port-open? p #f)))
+(define (r7:input-port-open? p) (if (r7:input-port? p) (port-open? p) (%wrong 'input-port-open? "not an input port" p)))
+(define (r7:output-port-open? p) (if (r7:output-port? p) (port-open? p) (%wrong 'output-port-open? "not an output port" p)))
 
 ;; The values of the parameters, without calling them.
 (define-macro (%current-input) '(%value-in-state r7:current-input-port (%dynamic) %stdin))
@@ -38,9 +38,11 @@
 
 ;; The core port of p, after checking that it is what operation `who' needs.
 (define (%input p textual? who)
-  (if (and (r7:input-port? p) (eq? (port-textual? p) textual?) (port-open? p)) (port-core p) (%trap who p #f)))
+  (if (and (r7:input-port? p) (eq? (port-textual? p) textual?) (port-open? p)) (port-core p)
+      (%trap (cons who (if textual? "not an open textual input port" "not an open binary input port")) p #f)))
 (define (%output p textual? who)
-  (if (and (r7:output-port? p) (eq? (port-textual? p) textual?) (port-open? p)) (port-core p) (%trap who p #f)))
+  (if (and (r7:output-port? p) (eq? (port-textual? p) textual?) (port-open? p)) (port-core p)
+      (%trap (cons who (if textual? "not an open textual output port" "not an open binary output port")) p #f)))
 
 ;; The same if it is also quick; else #f, whatever p is.
 (define-macro (%quick-input p textual?) `(%quick-core ,p ,textual? %type:port %type:input-port))
@@ -50,66 +52,67 @@
 
 (define (%r7-file-error message path error) (r7:raise (%file-condition message path error)))
 
-(define (%open-file path mode)          ; -> file descriptor
-  (let ((fd (%open (text->utf8 path) mode)))
-    (if (< fd 0) (%r7-file-error (if (= mode 0) "cannot open file:" "cannot write file:") path fd) fd)))
+(define (%open-file path mode)          ; the name in UTF-8 -> file descriptor
+  (let ((fd (%open path mode)))
+    (if (< fd 0) (%r7-file-error (if (= mode 0) "cannot open file:" "cannot write file:") (utf8->text path) fd) fd)))
 
-(define (%open-input-port path textual?)
-  (%new-port (%make-input (text->utf8 path) (%open-file path 0) (make-string 4096 0) 0) textual?))
-(define (%open-output-port path textual?) (%new-port (%open-port (%open-file path 1) (text->utf8 path)) textual?))
+(define (%open-input-port path textual? who)
+  (let ((path (%utf8 path who))) (%new-port (%make-input path (%open-file path 0) (make-string 4096 0) 0) textual?)))
+(define (%open-output-port path textual? who)
+  (let ((path (%utf8 path who))) (%new-port (%open-port (%open-file path 1) path) textual?)))
 
-(define (r7:open-input-file path) (%open-input-port path #t))
-(define (r7:open-binary-input-file path) (%open-input-port path #f))
-(define (r7:open-output-file path) (%open-output-port path #t))
-(define (r7:open-binary-output-file path) (%open-output-port path #f))
+(define (r7:open-input-file path) (%open-input-port path #t 'open-input-file))
+(define (r7:open-binary-input-file path) (%open-input-port path #f 'open-binary-input-file))
+(define (r7:open-output-file path) (%open-output-port path #t 'open-output-file))
+(define (r7:open-binary-output-file path) (%open-output-port path #f 'open-binary-output-file))
 
 ;; Of several threads that close it, one does. Another one that is still writing cannot reach a file that
 ;; gets the same number: see `close-output-port'.
 (define (r7:close-port p)
-  (check-arg port? p 'close-port)
+  (if (not (port? p)) (%wrong 'close-port "not a port" p))
   (set-port-quick! p #f)
   (when (%record-cas! p %port:open? #t #f) (close-port (port-core p))))
 (define %port:open? 3)
-(define (r7:close-input-port p) (r7:close-port (check-arg r7:input-port? p 'close-input-port)))
-(define (r7:close-output-port p) (r7:close-port (check-arg r7:output-port? p 'close-output-port)))
+(define (r7:close-input-port p) (if (r7:input-port? p) (r7:close-port p) (%wrong 'close-input-port "not an input port" p)))
+(define (r7:close-output-port p) (if (r7:output-port? p) (r7:close-port p) (%wrong 'close-output-port "not an output port" p)))
 
 (define (r7:call-with-port p f)
   (let ((result (f p)))
     (r7:close-port p)
     result))
-(define (r7:call-with-input-file path f) (r7:call-with-port (r7:open-input-file path) f))
-(define (r7:call-with-output-file path f) (r7:call-with-port (r7:open-output-file path) f))
+(define (r7:call-with-input-file path f) (r7:call-with-port (%open-input-port path #t 'call-with-input-file) f))
+(define (r7:call-with-output-file path f) (r7:call-with-port (%open-output-port path #t 'call-with-output-file) f))
+(define (%with-current-port parameter port thunk)
+  (r7:call-with-port port (lambda (p) (%parameterize (list (cons parameter p)) thunk))))
 (define (r7:with-input-from-file path thunk)
-  (r7:call-with-input-file path
-    (lambda (p) (%parameterize (list (cons r7:current-input-port p)) thunk))))
+  (%with-current-port r7:current-input-port (%open-input-port path #t 'with-input-from-file) thunk))
 (define (r7:with-output-to-file path thunk)
-  (r7:call-with-output-file path
-    (lambda (p) (%parameterize (list (cons r7:current-output-port p)) thunk))))
+  (%with-current-port r7:current-output-port (%open-output-port path #t 'with-output-to-file) thunk))
 
 ;; What cannot be read for another reason than not being there does exist.
 (define (r7:file-exists? path)
-  (let ((fd (%open (text->utf8 path) 0)))
+  (let ((fd (%open (%utf8 path 'file-exists?) 0)))
     (if (>= fd 0) (%close fd))
     (not (memv fd '(-2 -20)))))         ; ENOENT, ENOTDIR
 (define (r7:delete-file path)
-  (let ((result (%change-files 0 (text->utf8 path) "")))
+  (let ((result (%change-files 0 (%utf8 path 'delete-file) "")))
     (if (< result 0) (%r7-file-error "cannot delete file:" path result))))
 
 ;;; ---------------------------------------------------------------- Strings and bytevectors
 
-(define (r7:open-input-string t) (%new-port (open-input-string (text->utf8 t)) #t))
+(define (r7:open-input-string t) (%new-port (open-input-string (%utf8 t 'open-input-string)) #t))
 (define (%open-accumulator textual?) (%new-port (open-output-string) textual?))
 (define (r7:open-output-string) (%open-accumulator #t))
 (define (r7:get-output-string p) (utf8->text (%accumulated p #t 'get-output-string)))
 (define (r7:open-input-bytevector b)
-  (%new-port (open-input-string (check-arg string? b 'open-input-bytevector)) #f))
+  (%new-port (open-input-string (%bytes b 'open-input-bytevector)) #f))
 (define (r7:open-output-bytevector) (%open-accumulator #f))
 (define (r7:get-output-bytevector p) (%accumulated p #f 'get-output-bytevector))
 
 (define (%accumulated p textual? who)
   (if (and (r7:output-port? p) (eq? (port-textual? p) textual?) (not (output-port-fd (port-core p))))
       (get-output-string (port-core p))
-      (%trap who p #f)))
+      (%trap (cons who (if textual? "not a port from open-output-string" "not a port from open-output-bytevector")) p #f)))
 
 ;;; ---------------------------------------------------------------- Input
 
@@ -139,7 +142,7 @@
 
 (define (r7:read-string k . l)
   (let ((port (%input (if (pair? l) (car l) (%current-input)) #t 'read-string)))
-    (cond ((not (fixnum? k)) (%trap 'read-string k #f))
+    (cond ((not (fixnum? k)) (%wrong 'read-string "not a length" k))
           ((<= k 0) (make-text (make-string 0 0)))
           ((< (%peek port 0) 0) (eof-object))
           (else (%bytes->text (%read-chars port k '()))))))
@@ -163,12 +166,12 @@
     piece))
 
 (define (r7:read-bytevector k . p)
-  (let* ((b (make-string k 0)) (n (r7:read-bytevector! b (if (pair? p) (car p) (%current-input)))))
+  (let* ((b (make-string (%length k 'read-bytevector) 0)) (n (r7:read-bytevector! b (if (pair? p) (car p) (%current-input)))))
     (if (eof-object? n) n (substring b 0 n))))
 
 (define (r7:read-bytevector! b . more)
   (let ((port (%input (if (pair? more) (car more) (%current-input)) #f 'read-bytevector!)))
-    (%with-range 'read-bytevector! (if (pair? more) (cdr more) '()) (string-length b)
+    (%with-range 'read-bytevector! (if (pair? more) (cdr more) '()) (string-length (%bytes b 'read-bytevector!))
       (lambda (start end)
         (let loop ((i start))           ; a buffer at a time
           (cond ((and (< i end) (>= (%peek port 0) 0))
@@ -198,18 +201,18 @@
 
 (define (r7:write-char c . l)
   (let* ((p (if (pair? l) (car l) (%current-output))) (out (%quick-output p #t)))
-    (if (not (and out (%put-quickly! out c #t))) (write-char c (%output p #t 'write-char)))))
+    (if (not (and out (%put-quickly! out c #t))) (begin (%code c 'write-char) (write-char c (%output p #t 'write-char))))))
 (define (r7:newline . l)
   (let* ((p (if (pair? l) (car l) (%current-output))) (out (%quick-output p #t)))
     (if (not (and out (%put-quickly! out #\newline #t))) (newline (%output p #t 'newline)))))
 (define (r7:write-u8 b . l)
   (let* ((p (if (pair? l) (car l) (%current-output))) (out (%quick-output p #f)))
     (if (not (and out (%put-quickly! out b #f)))
-        (write-byte (check-arg fixnum? b 'write-u8) (%output p #f 'write-u8)))))
+        (write-byte (%byte b 'write-u8) (%output p #f 'write-u8)))))
 
 (define (r7:write-string t . l)
   (let ((port (%output (if (pair? l) (car l) (%current-output)) #t 'write-string)))
-    (%with-range 'write-string (if (pair? l) (cdr l) '()) (%text-length t)
+    (%with-range 'write-string (if (pair? l) (cdr l) '()) (%chars-length (%chars t 'write-string))
       (lambda (start end)
         (let ((chars (text-chars t)))
           (if (and (string? chars) (%ascii-bytes? chars start end))
@@ -218,9 +221,9 @@
 
 (define (r7:write-bytevector b . l)
   (let ((port (%output (if (pair? l) (car l) (%current-output)) #f 'write-bytevector)))
-    (%with-range 'write-bytevector (if (pair? l) (cdr l) '()) (string-length b)
+    (%with-range 'write-bytevector (if (pair? l) (cdr l) '()) (string-length (%bytes b 'write-bytevector))
       (lambda (start end) (%claim-port port) (%put-substring b start end port) (%done port)))))
 
 (define (r7:flush-output-port . l)
   (let ((p (if (pair? l) (car l) (%current-output))))
-    (flush-output (%output p (port-textual? p) 'flush-output-port))))
+    (flush-output (%output p (or (not (port? p)) (port-textual? p)) 'flush-output-port))))

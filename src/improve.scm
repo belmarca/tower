@@ -211,7 +211,7 @@
     (bignum? . bignum) (ratio? . ratio)))
 
 ;; These tell that both operands are fixnums.
-(define (fixnum-test? op) (memq op '(%sum-fits? %difference-fits? %product-fits?)))
+(define (fixnum-test? op) (memq op '(%sum-fits? %difference-fits? %product-fits? %index?)))
 
 ;; Is atom a known to be what is wanted? A `count` is a number of bits to shift by.
 (define (proves? a wanted)

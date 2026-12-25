@@ -302,6 +302,7 @@
         (%digit-count w #f "FIX(COUNT_OF($1))") (%negative-bignum? t #f "KIND_OF($1) == KIND_NEGATIVE")
         (%digit-ref w #f "ELEMENT_AT($1, $2)") (%digit-set! n #f "ELEMENT_AT($1, $2) = $3")
         (%low-digit w #f "LOW_DIGIT($1, $2, $3, $4, $5, $6)") (%high-digit w #f "HIGH_DIGIT($1, $2, $3, $4, $5, $6)")
+        (%index? t #f "IS_FIXNUM($1) && (word)$1 < (word)$2")
         (%sum-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_ADD_OVERFLOWS($1, $2, &(word){0})")
         (%difference-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_SUB_OVERFLOWS($1, $2, &(word){0})")
         (%product-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_MUL_OVERFLOWS($1, $2, &(word){0})")

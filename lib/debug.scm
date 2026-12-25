@@ -48,7 +48,7 @@
 
 (define (procedure->string f)           ; for example "#<procedure fib math.scm:12>"
   (let ((name (procedure-name f)) (position (procedure-position f)))
-    (string-append "#<procedure" (if name (string-append " " (symbol->string name)) "")
+    (string-append "#<procedure" (if name (string-append " " (symbol->string (%without-prefix name))) "")
                    (if position (string-append " " position) "") ">")))
 
 ;; The variables f has captured, with their values: ((name . value) ...)

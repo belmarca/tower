@@ -16,7 +16,7 @@
                       '())))
               (%proc-strings "/proc/self/environ")))
 (define (r7:get-environment-variable name)
-  (let ((entry (r7:assoc name (r7:get-environment-variables))))
+  (let ((entry (r7:assoc (if (text? name) name (%wrong 'get-environment-variable "not a string" name)) (r7:get-environment-variables))))
     (if entry (cdr entry) #f)))
 
 (define (%exit-status l)

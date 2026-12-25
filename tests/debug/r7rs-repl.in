@@ -73,6 +73,8 @@ l
 ,go
 (char-upcase (read-char))ß(read)
 (typed data)
+;; A name of a library that is not imported; other names may be defined later.
+(define (later) (mutex? (soon)))
 ;; Constants that are no static data: the compiled procedure has the same objects as the evaluated one had.
 (define (greeting) "hello")
 (define (third) (caddr '#0=(p q . #0#)))

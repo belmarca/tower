@@ -102,6 +102,11 @@ error: unbound variable: missing
 (define (f)
   (+ (missing 1) 1))
 (+ 1 (f))'
+# A forgotten import is named.
+ending 70 'e.scm:2: warning: unbound variable, as (import (scheme write)) is missing: display
+error: unbound variable: display
+  0 in %main' '(import (scheme base))
+(display 1)'
 ending 70 'e.scm:2: warning: in the procedure that starts here, wrong number of arguments in call to g
 error: wrong number of arguments: #<procedure g e.scm:4> takes 2 arguments (a b), got 1
   0 in g (e.scm:4)

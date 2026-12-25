@@ -295,7 +295,6 @@ Allowed by the report, but maybe surprising:
 - These errors are not reported: assigning to a variable imported from a library of
   one's own, importing two things under the same name (the last one counts), changing a
   literal constant.
-- Errors found by string operations may name an internal procedure, like `text-chars`.
 - `(current-jiffy)` counts nanoseconds.
 
 ## Not done yet

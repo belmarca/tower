@@ -4,13 +4,18 @@
 
 ;; The front end serves two masters. For the program's `eval' it knows only the standard
 ;; libraries (see `provide-eval'); for us, also those that the program has loaded. This is our
-;; side: ((exports loading library-root instance) . module), where module is the program's top level.
+;; side: ((exports loading library-root instance warn-unbound) . module), where module is the program's top level.
 (define our-world #f)
 
+;; Of what is typed, other names may be defined later.
+(define (warn-of-forgotten-import symbol where)
+  (let ((message (forgotten-import symbol))) (if message (warn #f message symbol))))
+
 (define (in-our-world thunk)
-  (define (world) (list library-exports loading library-root instance))
+  (define (world) (list library-exports loading library-root instance warn-unbound))
   (define (enter! w)
-    (set! library-exports (car w)) (set! loading (cadr w)) (set! library-root (caddr w)) (set! instance (cadddr w)))
+    (set! library-exports (car w)) (set! loading (cadr w)) (set! library-root (caddr w)) (set! instance (cadddr w))
+    (set! warn-unbound (car (cddddr w))))
   (%expanding
    (lambda ()
      (let ((theirs (world)))
@@ -103,14 +108,14 @@
       (set! note-program!
         (lambda (module items)
           (set! program-names (defined-names items))
-          (set! our-world (cons (list library-exports loading library-root instance) module))))
+          (set! our-world (cons (list library-exports loading library-root instance warn-of-forgotten-import) module))))
       (debug path arguments))))
 
 (define (r7rs-repl files)
   (let ((module (new-module "main:")))
     (import! (map car r7rs-libraries) module)
     (set! keep-source? #t)
-    (set! our-world (cons (list library-exports '() "" "") module))
+    (set! our-world (cons (list library-exports '() "" "" warn-of-forgotten-import) module))
     (provide-eval)
     (set! %interaction-environment module)
     (repl files)))

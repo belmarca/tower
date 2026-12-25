@@ -191,7 +191,7 @@
 (define arithmetic-operations
   '((r7:+ . +) (r7:- . -) (r7:* . *) (r7:/ . /) (r7:= . =) (r7:< . <) (r7:> . >) (r7:<= . <=) (r7:>= . >=)
     (r7:quotient . quotient) (r7:remainder . remainder)
-    (r7:truncate-quotient . quotient) (r7:truncate-remainder . remainder)))
+    (r7:truncate-quotient . truncate-quotient) (r7:truncate-remainder . truncate-remainder)))
 
 ;; The code for a call of the global variable `name' if this is arithmetic that is done in line, or else #f.
 (define (inline-arithmetic name args)
@@ -528,7 +528,7 @@
 
 ;; All the forms of a file. Their positions are added to `source-places`.
 (define (read-source-file path fold?)
-  (let* ((port (%make-input path (%open-file (utf8->text path) 0) (make-string 4096 0) 0))
+  (let* ((port (%make-input path (%open-file path 0) (make-string 4096 0) 0))
          (note (lambda (pair line) (identity-set! source-places pair (cons path line))))
          (reader (make-reader port note fold? '())))
     (let loop ((forms '()))
@@ -702,7 +702,8 @@
       (define (among? f l) (any (lambda (x) (same-name? f '() x '())) l))
       (define (quoted x) (list (base 'quote) x))
       (define (define-it name params body) (list (base 'define) (cons name params) body))
-      (define (trap name value) (list (base '%trap) (quoted name) r value))
+      (define what (string-append "not of type " (symbol-name (bare (record-name type)))))
+      (define (trap name value) (list (base '%trap) (quoted (cons name what)) r value)) ; see lib/errors.scm
       (define (checked body failure) (list (base 'if) (list (base '%record?) r type) body failure))
       (check-form (and (identifier? type)
                        (every (lambda (f) (and (list? f) (<= 1 (length f) 3) (every identifier? f))) fields)

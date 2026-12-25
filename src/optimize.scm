@@ -351,6 +351,7 @@
 ;; Arithmetic with exact numbers (src/arithmetic.scm) without what it does if the operands or the result
 ;; are no fixnums. Or else no procedure that adds something would be small. This part consists of tests and
 ;; operations on atoms, and ends in the call of the procedure for all cases. Whatever else ends so is the program's own.
+;; And without the calls of %trap for wrong operands, of which only the tests are left.
 (define (usual-part e)
   (define (atomic? x) (or (record? x) (memq (car x) '(quote global))))
   (define (simple? x)
@@ -363,6 +364,7 @@
       (_ #f)))
   (match e
     (('if _ x (? unusual? _)) (usual-part x))
+    (('if test x ('call '(global %trap) . (? (lambda (args) (every atomic? args)) _))) (list 'begin test x))
     (_ e)))
 (define (any-usual? p e) (core-any-within? p e (and exact-names usual-part)))
 

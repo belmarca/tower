@@ -32,7 +32,14 @@
   (lambda (symbol where)
     (when (not (memq symbol unbound-names))
       (set! unbound-names (cons symbol unbound-names))
-      (warn where "unbound variable:" symbol))))
+      (warn where (or (forgotten-import symbol) "unbound variable:") symbol))))
+
+;; What to say if one of our libraries has this name; else #f. Many names of the others are also in (scheme r5rs).
+(define (forgotten-import symbol)
+  (define (search l) (find (lambda (library) (memq symbol (cdr library))) l))
+  (define (r5rs? library) (equal? (car library) '(scheme r5rs)))
+  (let ((library (or (search (remove r5rs? (built-in-libraries))) (search (built-in-libraries)))))
+    (and library (string-append "unbound variable, as (import " (with-output-to-string (lambda () (write (car library)))) ") is missing:"))))
 
 (define (compile-r7rs-file path)          ; returns the IR
   (expand-r7rs-file path #t

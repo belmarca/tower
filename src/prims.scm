@@ -51,7 +51,7 @@
     (%ratio 2 any pure alloc) (%numerator 1 any pure) (%denominator 1 any pure)
     (%digit-count 1 fix pure) (%digit-ref 2 fix pure) (%digit-set! 3 none) (%negative-bignum? 1 bool test pure)
     (%low-digit 6 fix pure) (%high-digit 6 fix pure)
-    (%sum-fits? 2 bool test pure) (%difference-fits? 2 bool test pure) (%product-fits? 2 bool test pure)
+    (%sum-fits? 2 bool test pure) (%difference-fits? 2 bool test pure) (%product-fits? 2 bool test pure) (%index? 2 bool test pure)
 
     ;; Flonums
     (fixnum->flonum 1 flo fails alloc) (flonum->fixnum 1 fix fails)

@@ -38,11 +38,14 @@
     (%with-binding 'handlers outer (lambda () (raise c)))
     (%uncaught c)))
 
+;; op is the name of the primitive that failed. Or it is (name . text): a procedure of the library that the program
+;; called has looked at its operands itself, and says under its own name what is wrong with a, and b if that is not #f.
 (define (%signal-trap op a b)
   (if (and (eq? op 'deadlock) (not a)) (show-threads stderr))
-  (raise (if (memq op '(host-argument host-null host-overflow))
-             (%host-condition op a b)
-             (make-condition op (%trap-message op a b) (%trap-irritants op a b)))))
+  (raise (cond ((pair? op)
+                (make-condition (car op) (string-append (symbol-name (car op)) ": " (cdr op) ":") (if b (list a b) (list a))))
+               ((memq op '(host-argument host-null host-overflow)) (%host-condition op a b))
+               (else (make-condition op (%trap-message op a b) (%trap-irritants op a b))))))
 
 ;; Every program carries what follows, so it is short: a table instead of code, and texts, as each
 ;; symbol would cost more than its name.
@@ -91,7 +94,7 @@
     (index . " vector-ref vector-set! byte-ref byte-set! ")
     ((number "not a number" "not both numbers" "not both fixnums or flonums") . " + - * / = < > <= >= ")
     ((whole "not an integer" "not both fixnums" "not both fixnums")
-     . " quotient remainder modulo floor-quotient bitwise-and bitwise-or bitwise-xor ")
+     . " quotient remainder modulo floor-quotient floor-remainder truncate-quotient truncate-remainder floor/ truncate/ bitwise-and bitwise-or bitwise-xor ")
     ("not a symbol" . " symbol-name symbol-value set-symbol-value! symbol-bound? symbol-hash ")
     ("not a string" . " string-length string-hash ")
     ("not both strings" . " string=? ")
@@ -102,11 +105,12 @@
     ("not both fixnums" . " wrap+ wrap- wrap* ")
     ((number "not a number" "the result is too large") . " expt ")
     ((number "not a number" "not possible for this number")
-     . " max min abs exact inexact exact->inexact inexact->exact exact? inexact? finite? infinite? nan? floor ceiling round truncate numerator denominator ")
+     . " zero? positive? negative? sqrt exp log sin cos tan asin acos atan real-part imag-part magnitude angle
+          max min abs rationalize exact inexact exact->inexact inexact->exact exact? inexact? finite? infinite? nan? floor ceiling round truncate numerator denominator ")
     ((whole "not an integer" "not possible for this number")
      . " gcd lcm odd? even? bitwise-not integer-length bit-count arithmetic-shift bit-set? exact-integer-sqrt ")
     ((number "not a number" "not possible with this radix") . " number->string ")
-    ((string "not a string" "not possible with this radix") . " string->number ")))
+    ("not possible with this radix" . " string->number ")))
 (define (%operand-rule op)
   (let ((name (string-append " " (symbol-name op) " ")))
     (cond ((find (lambda (rule) (string-search (cdr rule) name)) %operand-rules) => car) (else "bad argument"))))
@@ -138,7 +142,7 @@
                (index "not a string" (and (string? a) (string-length a)))))
           (else
            (let ((ok? (%of-kind? (car rule) a)) (texts (cdr rule)))
-             (cond ((if (eq? op 'expt) (eq? a 0) (and ok? (eq? b 0) (memq op '(/ quotient remainder modulo floor-quotient))))
+             (cond ((if (eq? op 'expt) (eq? a 0) (and ok? (eq? b 0) (memq op '(/ quotient remainder modulo floor-quotient floor-remainder truncate-quotient truncate-remainder floor/ truncate/))))
                     "division by zero")
                    ((null? (cddr texts)) (if ok? (cadr texts) (car texts)))
                    ((not (or ok? b)) (car texts))
