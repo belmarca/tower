@@ -179,6 +179,10 @@ Fast builds still count, as far as the development loop needs them. The expander
       (geometric mean of ours / Chez 1.31 over 11; `sheet`, where we lead, is being measured again: a procedure that Chez and Gambit got from us was quadratic; main dd0d705, 25 December): diff 2.14, markdown 1.40, pratt 1.39, minilang 1.36, events 1.32, query 1.31, squeeze 1.31, kdtree
       1.25, json 1.12, infer 1.10, rsa 1.06. **So this table comes before ecraven's from now on.** First finds: `(<= a x b)` with three operands made a list (23% of diff; repaired on `variadic`);
       the variables of nested loops with a call go through memory four times per turn (up to 22% of the rest of diff; branch `loops-in-place`). The causes are being counted, over all programs
+- [~] **What a call costs** (counted in the 12 real programs, branch `inlining`): calls and returns take **24 to 51% of all instructions** (pratt 51, query 49, infer 48, minilang 45). A known call with its
+      return is 24 instructions, an unknown one 32, each saved value 4 more. Next: these 24 one by one, beside what Chez executes (`cheap-calls`). Everything that Chez puts in line and we do not
+      is at most 5% on average, 9% in the best program: `map` with a lambda makes a closure and an unknown call for each element (733 instructions for 10, a loop by hand 342);
+      a record access counts as 8 operations when we ask whether a procedure is small. Both are being repaired
 - [ ] **When is a version of a procedure for a known lambda worth it?** (`worth-specializing?` in optimize.scm.) Now: always, if its body has at most 80 nodes. So
       `%guard`, when it became shorter, was copied into each procedure with a guard: 4 KB of C for 12 to 50 of 500 to 1000 instructions. Better: only if the
       call is in a loop, or disappears; and count the uses. Measure on the compiler, Chibi's suite and ecraven's programs: size, gcc's time, instructions
