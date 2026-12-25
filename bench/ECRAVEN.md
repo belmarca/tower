@@ -1,6 +1,6 @@
 # ecraven's r7rs-benchmarks
 
-Written with `tools/r7rs-benchmarks DIRECTORY --share .1 --runs 5 --compare` on 25 December 2026, 07:10 to 07:45, main dd0d705, AMD Ryzen 7 PRO 6850U, hardly any other
+Written with `tools/r7rs-benchmarks DIRECTORY --share .1 --runs 5 --compare` on 25 December 2026, 07:10 to 07:30, main dd0d705, AMD Ryzen 7 PRO 6850U, hardly any other
 load. Seconds that each program shows, so without the time to start; a tenth of the usual number of iterations, least of five runs by turns, one processor, at most 1200 MB for our heap.
 Gambit v4.9.7-86, Chez 10.4.1 (optimize-level 2), Bigloo 4.7b. The programs are not part of this repository: https://github.com/ecraven/r7rs-benchmarks.
 
