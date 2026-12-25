@@ -61,17 +61,23 @@
 (define (note-use! name nargs)
   (if note-uses? (set! global-uses (cons (vector name nargs enclosing source-file source-lines) global-uses))))
 
+;; Where global variables are assigned, the last one first: ((name . place) ...). Only at the end
+;; of the file do we know whose they are.
+(define assignments '())
+(define (note-assignment! name)
+  (set! assignments (cons (cons name (place enclosing source-file source-lines)) assignments)))
+
 ;; A macro of the library or a core form that gets something that no program should contain does
 ;; not check that: something fails inside of it. Then say where in the program; and also if a
-;; macro calls `error'. The handler is that of a whole top-level form; the innermost form with a
+;; macro calls `error', or a file to include is not there. The handler is that of a whole top-level form; the innermost form with a
 ;; line is what the user wrote.
 (define (saying-where thunk)
   (with-handler
    (lambda (c)
-     (if (and (condition? c) (pair? enclosing) (not (memq (condition-kind c) '(read file syntax interrupt memory deadlock))))
+     (if (and (condition? c) (pair? enclosing) (not (memq (condition-kind c) '(read syntax interrupt memory deadlock))))
          (let ((form (or (find (lambda (x) (assq x source-lines)) enclosing) (last enclosing))))
            (mistake (string-append (place (list form) source-file source-lines) ": "
-                                   (if (and (pair? form) (not (eq? (condition-kind c) 'error)))
+                                   (if (and (pair? form) (not (memq (condition-kind c) '(error file))))
                                        (string-append "bad " (%brief (with-all-names (car form)) 30) ": ") "")
                                    (condition->string c) " in " (%brief (with-all-names form) 60))))
          (raise c)))
@@ -349,7 +355,7 @@
            (primitive-of x x)            ; an error, if it is on words
            (variable-named x #f)))))
 (define (variable-named name use)       ; use: see note-use!
-  (let ((full (or (stands-for name) name))) (note-use! full use) (list 'global full)))
+  (let ((full (or (stands-for name) name))) (note-use! full use) (if (eq? use 'set!) (note-assignment! full)) (list 'global full)))
 
 (define (expand-all l env) (map (lambda (x) (expand x env)) l))
 

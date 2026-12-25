@@ -234,7 +234,7 @@ class Program:
     def mentioned(self, macro, m, at, name, own):
         """The same for a name in the expansion of a macro that is used before item `at' of module m."""
         if macro.module == m['index']:
-            found = self.own(m, at, name) if own else self.look_up(m, at, name)
+            found = self.own(m, at, name) if own and not m['last'] else self.look_up(m, at, name)     # own-name does nothing in the main program
         else:
             theirs = self.done[macro.module]
             found = self.final(theirs, name)

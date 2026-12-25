@@ -94,7 +94,15 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('stale-users', 'a module is not compiled again when the interface of one that it uses has changed', 'src/run.scm',
      '(equal? (unit-hash (unit-at u)) (cdr u))', '(unit-at u)', 'projects'),
     ('stale-includes', 'an interface does not record which files were included', 'src/modules.scm',
-     '(if this-unit (set! sources', '(if (and this-unit (string=? path-being-read "")) (set! sources', 'projects'),
+     '(cond (this-unit (note! (path-in-module path)))', '(cond ((and this-unit (string=? path-being-read "")) (note! (path-in-module path)))', 'projects'),
+    ('stale-headers', 'an interface does not record the headers', 'src/run.scm',
+     "(cdr h) #f)) headers))", "(cdr h) #f)) '()))", 'projects'),
+    ('stale-options', 'an interface does not record the options of the C compiler', 'src/run.scm',
+     '(cons (compiler-command) (setting "PWD" "")) (compiler-command))', '(cons (compiler-command) (setting "PWD" "")) "")', 'projects'),
+    ('stale-objects', 'the object may be another than the one the interface was written for', 'src/run.scm',
+     '(if object (hash-of (module-file path object)) (last (car made)))', '(last (car made))', 'projects'),
+    ('stale-lines', 'that lines have moved does not count as a change', 'src/modules.scm',
+     '(lambda (pair line) (write line out) (write-char #\\space out))', '(lambda (pair line) #f)', 'projects'),
     ('stale-constants', 'an interface gives the first value of a variable that its module assigns', 'src/modules.scm',
      '(cond ((not (global-fixed? g))\n', '(cond ((and (not (global-fixed? g)) (not (small-constant? e)))\n', 'projects'),
     ('stale-helpers', 'an interface leaves out what a macro needs when it runs', 'src/modules.scm',
@@ -143,7 +151,7 @@ def plant(bug):
 
 def hunt_projects(copy):
     done = 0
-    for count in (4, 12, 32):
+    for count in (12, 36):
         status, out, err = run([ROOT + '/tests/modules/projects.py', '--tree', copy, '--build', copy + '/build/projects', '--first', str(done), '--count', str(count),
                                 '--quick', '--jobs', JOBS, '--no-reduce'], 7200, 4 * COMPILER_MEMORY)
         done += count
@@ -152,7 +160,7 @@ def hunt_projects(copy):
         found = re.findall(r'^project (\d+): (.*)', out.decode('utf-8', 'replace'), flags=re.M)
         if found:
             kinds = collections.Counter(what for _, what in found)
-            return f'caught: {len(found)} of {done} projects, the first is number {found[0][0]} (' + ', '.join(f'{k}: {n}' for k, n in kinds.items()) + ')'
+            return f'caught: {len(found)} of {done} projects, numbers {", ".join(n for n, _ in found)} (' + ', '.join(f'{k}: {n}' for k, n in kinds.items()) + ')'
     return f'NOT CAUGHT in {done} projects'
 
 

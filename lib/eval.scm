@@ -58,12 +58,21 @@
          (let ((i (%variable-index x vars)) (v (%gen v vars #f)))
            (lambda (e) (let ((value (v e))) (set-car! (list-tail e i) value)))))
         (('set-global! g v)
-         (let ((v (%gen v vars #f))) (lambda (e) (let ((value (v e))) (%blame! e) (set-symbol-value! g value)))))
+         (let ((v (%gen v vars #f)))
+           (lambda (e)
+             (let ((value (v e)))
+               (%blame! e)
+               (if (not (symbol-bound? g)) (%warn-of-unbound g))
+               (set-symbol-value! g value)))))
         (('specialized x) (%gen x vars tail?))
         (('hint . l) (%gen (last l) vars tail?))
         (_ (error "eval-core: not a core expression:" x)))))
 
 (define (%gen-all l vars) (map (lambda (x) (%gen x vars #f)) l))
+
+;; Assigned, and not defined before: probably a mistake in the name. The compiler warns too.
+(define (%warn-of-unbound name)
+  (write-string (string-append "warning: unbound variable: " (symbol->string name) "\n") stderr))
 
 ;;; ---------------------------------------------------------------- Variables
 
