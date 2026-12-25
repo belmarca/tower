@@ -615,10 +615,14 @@ static void collect(struct processor *P)
     size_t last = enough + (most - enough) / 2;
     if (last < blocks_used + spare) last = blocks_used + spare;
     if (blocks_limit > last) blocks_limit = last;
-    /* Until the end of the next collection we will need this much again: what is
-    ** allocated before it, and what it copies. Getting memory from the system is
-    ** slower than copying to it. */
-    release_memory(blocks_limit - blocks_used + live);
+    /* Until the end of the next collection we will need this much: what is allocated before it, and
+    ** what it copies. If it was more before, it may soon be more again, and memory from the system
+    ** is slower than copying to it: so give back what is too much little by little. */
+    static size_t kept;
+    size_t needed = blocks_limit - blocks_used + live;
+    kept -= kept / 8;
+    if (kept < needed) kept = needed;
+    release_memory(kept);
 }
 
 
