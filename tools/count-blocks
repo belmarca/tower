@@ -7,8 +7,10 @@ tools/count-instructions, such as the compiler itself: 5 to 10 times slower than
     /tmp/tc src/main.scm --library lib/ -o /tmp/x.c
 
 The last line of stderr is the number; the line before it says how many of them are in the
-program, with the library, and how many in runtime/c. Environment: as for bin/tower (OPT,
-JOBS, LDFLAGS).
+program, with the library, and how many in runtime/c. With TOP=20 in its environment, the
+program first shows the 20 functions of C that execute the most, themselves, without those
+they call; a procedure is one or several of them. For compiling, the environment is as for
+bin/tower (OPT, JOBS, LDFLAGS).
 
 To compare two versions, look at the program's instructions. Those of the garbage collector
 depend on the moment when it is called, which any change moves: with the compiler that alone
@@ -32,12 +34,26 @@ import os, re, subprocess, sys, tempfile
 
 COUNTER = r"""
 #include <stdio.h>
-unsigned long blocks_counter, blocks_counter_runtime;
+#include <stdlib.h>
+/* One for each function, see `counter' below. The linker puts all together. */
+struct count { unsigned long n; const char *function; unsigned long runtime; };
+extern struct count __start_block_counts[], __stop_block_counts[];
 void __real__exit(int);
+static int more(const void *a, const void *b)
+{
+    unsigned long x = ((const struct count *)a)->n, y = ((const struct count *)b)->n;
+    return (x < y) - (x > y);
+}
 __attribute__((destructor)) static void show(void)
 {
+    struct count *all = __start_block_counts;
+    size_t size = __stop_block_counts - all, top = getenv("TOP") ? strtoul(getenv("TOP"), 0, 10) : 0;
+    unsigned long sums[2] = {0, 0};
     fflush(stdout);
-    fprintf(stderr, "program %lu, runtime %lu\n%lu\n", blocks_counter, blocks_counter_runtime, blocks_counter + blocks_counter_runtime);
+    for (size_t i = 0; i < size; i++) sums[all[i].runtime] += all[i].n;
+    if (top) qsort(all, size, sizeof *all, more);
+    for (size_t i = 0; i < size && i < top; i++) fprintf(stderr, "%12lu  %s\n", all[i].n, all[i].function);
+    fprintf(stderr, "program %lu, runtime %lu\n%lu\n", sums[0], sums[1], sums[0] + sums[1]);
 }
 void __wrap__exit(int status) { show(); __real__exit(status); }
 """
@@ -45,13 +61,20 @@ ADD = ("\tleaq -128(%%rsp), %%rsp\n\tpushfq\n\tlock addq $%d, %s(%%rip)\n"
        "\tpopfq\n\tleaq 128(%%rsp), %%rsp\n")
 
 
-def with_counts(lines, counter):
+def counter(number, function, runtime):
+    return (f'\t.section block_counts,"aw"\n\t.balign 8\n.Lcount{number}:\n\t.quad 0, .Lcounted{number}, {int(runtime)}\n'
+            f'\t.section .rodata\n.Lcounted{number}:\n\t.string "{function}"\n')
+
+
+def with_counts(lines, runtime):
     out, code, saved, start, n = [], True, [], None, 0
+    functions = ["?"]                   # those of this file, the last is where we are; ? before the first
+    names = {m[1] for m in (re.match(r"\s*\.type\s+([\w.$]+), *@function", line) for line in lines) if m}
 
     def end_block():
         nonlocal start, n
         if n:
-            out[start] = ADD % (n, counter)
+            out[start] = ADD % (n, f".Lcount{len(functions) - 1}")
         start, n = None, 0
 
     for line in lines:
@@ -66,6 +89,8 @@ def with_counts(lines, counter):
                     or section[2].split(",")[0].strip().startswith(".text"))
         elif re.match(r"[\w.$]+:", s):
             end_block()
+            if s.split(":")[0] in names:
+                functions.append(s.split(":")[0])
         elif code and s and s[0] not in "#./":
             if start is None:
                 start = len(out)
@@ -77,7 +102,7 @@ def with_counts(lines, counter):
             continue
         out.append(line)
     end_block()
-    return out
+    return out + [counter(i, f, runtime) for i, f in enumerate(functions)]
 
 
 def cc(arguments):
@@ -92,7 +117,7 @@ def cc(arguments):
     if assembly.returncode:
         return assembly.returncode
     return subprocess.run(["gcc", "-c", "-x", "assembler", "-", "-o", result], text=True,
-                          input="".join(with_counts(assembly.stdout.splitlines(True), "blocks_counter" + "_runtime" * runtime))).returncode
+                          input="".join(with_counts(assembly.stdout.splitlines(True), runtime))).returncode
 
 
 def main(arguments):
@@ -104,7 +129,7 @@ def main(arguments):
     here = os.path.realpath(__file__)
     tower = os.path.join(os.path.dirname(os.path.dirname(here)), "bin", "tower")
     # With CFLAGS, bin/tower compiles the runtime too, instead of taking build/runtime.a.
-    environment = dict(os.environ, CC=f"{sys.executable} {here} --cc", CFLAGS=os.environ.get("CFLAGS", "") + " -DCOUNT_BLOCKS")
+    environment = dict(os.environ, CC=f"{sys.executable} {here} --cc", CFLAGS=os.environ.get("CFLAGS", "") + " -DCOUNT_BLOCKS=2")
 
     def compile(program, output):
         return subprocess.run([tower, program, "-o", output], env=environment).returncode
