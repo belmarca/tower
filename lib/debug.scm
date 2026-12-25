@@ -40,6 +40,7 @@
   (let ((parts (if (vector? f) f (%closure-parts f))))
     (if (symbol? (vector-ref parts 0)) (vector-ref parts 0) (%part f 0))))
 (define (procedure-parameters f) (%copy (%part f 1)))
+(define (%clauses? params) (and (pair? params) (not (symbol? (car params)))))    ; those of a `case-lambda', a list of them
 (define (procedure-position f) (%part f 3))
 (define (procedure-source f) (%copy (%part f 4)))
 ;; Those of compiled procedures are in memory that cannot be written; callers get their own.

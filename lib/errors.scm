@@ -171,7 +171,7 @@
                      (if (null? p) "" (with-output-to-string (lambda () (write-char #\space) (write-limited p (current-output) 4 12)))))))
   (string-append "wrong number of arguments: " (procedure->string f)
                  (if (%description f)
-                     (let* ((p (%part f 1)) (all (if (and (pair? p) (not (symbol? (car p)))) p (list p))))   ; `case-lambda': several
+                     (let* ((p (%part f 1)) (all (if (%clauses? p) p (list p))))
                        (string-append " takes "
                                       (string-join (%map1 takes (filter (lambda (p) (not (any (lambda (q) (covers? q p)) all))) all)) ", or ")
                                       ","))

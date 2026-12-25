@@ -338,8 +338,7 @@
 
 ;; Is it a (case-lambda ...) whose clauses are global procedures, from `split-clauses'? Nothing in there is to be simplified.
 (define (split? e)
-  (and (lambda-form? e) (list-ref e 3)
-       (match (list-ref e 4) (('if _ ('call ('global _) . _) _) (if (case-description (list-ref e 4)) #t #f)) (_ #f))))
+  (and (lambda-form? e) (list-ref e 3) (split-body? (list-ref e 4))))
 ;; Its first clause that fits these arguments, called with them; or #f.
 (define (call-of-clause e args)
   (let loop ((params (vector-ref (case-description (list-ref e 4)) 1)) (x (list-ref e 4)))

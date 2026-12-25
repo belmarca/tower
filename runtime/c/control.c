@@ -32,7 +32,7 @@ static void on_signal(int signal)
     if (signal == SIGINT) { replay_signal(); return; }
 #endif
     struct event *e = &events[signal == SIGPROF];
-    if (__atomic_fetch_add(&e->count, 1, __ATOMIC_RELAXED) && signal == SIGINT) _exit(130);
+    if (__atomic_fetch_add(&e->count, 1, __ATOMIC_RELAXED) && signal == SIGINT) { remove_directories(); _exit(130); }
     for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++) interrupt(processors[i]);
 }
 
