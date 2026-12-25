@@ -163,15 +163,37 @@
 
 ;; ---- Operations --------------------------------------------------------------------------------
 
+(define this-info-data #f)               ; the description of this procedure, as static data
 (define this-info "")                    ; C expression for the description of this procedure
 (define this-description '())            ; its elements, as static data; one of them may be the whole source
 (define info-by-line '())                ; ((line . C expression for the description with this line) ...)
 (define next-call-line #f)               ; what %line said, or #f
-(define blamed "")                       ; the same, or what %blame! put in its place
+(define blamed "")                       ; the same, or what %blame! or `blaming' put in its place
 
 (define (trap-c op a b)
   (if current-stop (stop-c)              ; and do it again: see direct.scm
       (string-append "TRAP(" blamed ", " op ", " a ", " b ")")))
+
+;; Descriptions of places in procedures that have been inlined, #(info outer): lib/debug.scm makes
+;; several frames of it. origin: see `placed' in lower.scm.
+(define inlined-used '())                ; all `inlinee's that have static data in this image
+(define (forget-inlined!) (for-each (lambda (i) (set-inlinee-info! i #f)) inlined-used) (set! inlined-used '()))
+(define (inlined-data i line)
+  (define (data more) (image-object! (image-info c-image) 2 (append (map info-constant! (inlinee-description i)) more)))
+  (cond (line (data (list (info-constant! line))))
+        (else (if (not (inlinee-info i)) (begin (set-inlinee-info! i (data '())) (set! inlined-used (cons i inlined-used))))
+              (inlinee-info i))))
+(define (origin-data origin line)
+  (define (data) (image-object! (image-info c-image) 2 (let ((inner (inlined-data (spot-inlinee (car origin)) line))) (list inner (origin-data (cdr origin) #f)))))
+  (cond ((null? origin) this-info-data)
+        (line (data))
+        (else (if (not (spot-info (car origin))) (set-spot-info! (car origin) (data)))
+              (spot-info (car origin)))))
+(define (blaming origin emit)            ; the operation from there is to blame, if one fails
+  (let ((before blamed))
+    (set! blamed (word-c (origin-data origin #f)))
+    (let ((result (emit))) (set! blamed before) result)))
+(define (nobody-else? origin) (or (null? origin) current-stop low-level?))
 
 ;; Fixed templates: $1 $2 $3 are the operands as words, #1 #2 as doubles.
 (define op-templates
@@ -463,8 +485,8 @@
       (set! info-by-line (cons (cons line (word-c (image-object! (image-info c-image) 2 (append this-description (list (info-constant! line))))))
                                info-by-line)))
   (cdr (assv line info-by-line)))
-(define (add-debug-entry! name vars line)
-  (define info (if line (info-with line) this-info))
+(define (add-debug-entry! name vars line origin)
+  (define info (cond ((pair? origin) (word-c (origin-data origin line))) (line (info-with line)) (else this-info)))
   (set! debug-entries (cons (list name info (word-c (info-constant! (map name-for-people vars)))) debug-entries)))
 
 (define (new-segment-name suffix) (unique-name (string-append this-procedure "_" suffix)))
@@ -637,7 +659,7 @@
 ;; If the test fails, the variables are saved in a frame (rt_retry in control.c):
 ;; name them, for debuggers.
 (define (emit-entry-poll name vars line label?)
-  (add-debug-entry! name vars line)
+  (add-debug-entry! name vars line '())
   (emit "    " (if (and label? count-tests?) "LABEL_" ""))
   (if (= extra-space 0)
       (emit "POLL(" name ", " (length vars) ");\n")
@@ -666,7 +688,9 @@
 
 (define (emit-tail t)
   (case (car t)
-    ((let) (if (not (and low-level? (becomes-expression? t))) (emit-op (cadr t) (caddr t))) (emit-tail (cadddr t)))
+    ((let) (if (not (and low-level? (becomes-expression? t)))
+               (if (nobody-else? (cddddr t)) (emit-op (cadr t) (caddr t)) (blaming (cddddr t) (lambda () (emit-op (cadr t) (caddr t))))))
+           (emit-tail (cadddr t)))
     ((do)
      (cond ((eq? (car (cadr t)) '%blame!)  ; until the end of the segment, or of this branch
             (let ((before blamed))
@@ -676,17 +700,18 @@
            ((eq? (car (cadr t)) '%line)
             (let ((where (cadr (cadr t)))) (set! next-call-line (and (constant? where) (cadr where))))
             (emit-tail (caddr t)))
-           (else (emit-op #f (cadr t)) (emit-tail (caddr t)))))
+           (else (if (nobody-else? (cdddr t)) (emit-op #f (cadr t)) (blaming (cdddr t) (lambda () (emit-op #f (cadr t)))))
+                 (emit-tail (caddr t)))))
     ((return) (if low-level? (emit-low-return (cadr t)) (emit "    RETURN(" (atom-c (cadr t)) ");\n")))
     ((if)
      (let loop ((t t) (start "    if ("))
-       (let ((c (condition-c (cadr t))))
+       (let ((c (if (nobody-else? (cddddr t)) (condition-c (cadr t)) (blaming (cddddr t) (lambda () (condition-c (cadr t)))))))
          (emit start c ") {\n") (emit-tail (caddr t)))
        (if (and low-level? (eq? (car (cadddr t)) 'if))      ; elsewhere, conditions can need statements
            (loop (cadddr t) "    } else if (")
            (begin (emit "    } else {\n") (emit-tail (cadddr t)) (emit "    }\n")))))
-    ((tail) (emit-call (cadr t) (caddr t)))
-    ((call) (emit-frame t) (emit-call (caddr t) (cadddr t)))
+    ((tail) (emit-call (cadr t) (caddr t) (cdddr t)))
+    ((call) (emit-frame t) (emit-call (caddr t) (cadddr t) 'has-a-frame))
     ((join)
      (match t
        ((_ j params after body)
@@ -796,23 +821,27 @@
   (or (assq-node t return-points)
       (let ((back (new-segment-name (string-append "r" (number->string (next-segment))))) (live (list-ref t 5)))
         (set! return-points (cons (cons t back) return-points))
-        (add-debug-entry! back live next-call-line)
+        (add-debug-entry! back live next-call-line (cdr (cdr (cddddr t))))
         (request-segment! back 'return (cons (cadr t) live) (list-ref t 4) (rarely-called? (caddr t)))
         back)))
 (define (assq-node t l) (let ((e (assq t l))) (and e (cdr e))))
 (define (next-segment) (set! segment-count (+ segment-count 1)) segment-count)
 
-(define (emit-call f args)
+(define (emit-call f args origin)         ; or has-a-frame: that one says already who is to blame
+  (define (trap op a b)
+    (cond ((and (eq? origin 'has-a-frame) (not current-stop)) (string-append "TRAP(FALSE, " op ", " a ", " b ")"))
+          ((or (symbol? origin) (nobody-else? origin)) (trap-c op a b))
+          (else (blaming origin (lambda () (trap-c op a b))))))
   (let ((values (map atom-c args)))
     (cond ((equal? f '(known %trap))        ; with a frame that says where
-           (emit "    " (apply trap-c values) ";\n"))
+           (emit "    " (apply trap values) ";\n"))
           ((and (pair? f) (eq? (car f) 'known))
            (emit-jump (procedure-name (cadr f)) (if (pair? (cddr f)) (atom-c (caddr f)) "NOTHING") values))
           (else
            (let ((fc (atom-c f)))
              (if (> (length args) max-arguments) (error "call with more than 255 arguments in" this-procedure))
              (emit "    if (UNLIKELY(!IS_CLOSURE(" fc "))) "
-                   (trap-c (constant-c 'call) fc (string-append "FIX(" (number->string (length args)) ")")) ";\n")
+                   (trap (constant-c 'call) fc (string-append "FIX(" (number->string (length args)) ")")) ";\n")
              (emit "    ARGC(" (length args) ");\n")
              (emit-jump (string-append "CODE_OF(" fc ")") fc values))))))
 
@@ -905,7 +934,8 @@
                                    (list (or (car info) 'lambda) (cadr info) (caddr info)
                                          (car (cadddr info))         ; position
                                          (and include-source? (cdr (cadddr info))))))
-       (set! this-info (word-c (image-object! (image-info c-image) 2 this-description)))
+       (set! this-info-data (image-object! (image-info c-image) 2 this-description))
+       (set! this-info (word-c this-info-data))
        (set! info-by-line '())
        (set! return-points '())
        (set! label-segments '())
@@ -995,6 +1025,7 @@
   (reset-backend!)
   (if for-module? (set! part-size 1000000000))
   (set! c-image (new-image (cadr program) for-module?))
+  (forget-inlined!)
   (set! c-out (open-output-string))
   (for-each (lambda (n)
               (if (table-has? linked-names n) (error "the library defines this twice:" n))

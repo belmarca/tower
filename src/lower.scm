@@ -66,9 +66,10 @@
            ((quote global) x)
            ((if) (let* ((a (inner (cadr x))) (b (tail (caddr x)))) (list 'if a b (tail (cadddr x)))))
            ((begin)
-            (cons 'begin (let loop ((l (cdr x)))
-                           (if (null? (cdr l)) (list (tail (car l)))
-                               (let ((a (inner (car l)))) (cons a (loop (cdr l))))))))
+            (if (inlined? x) (list 'begin (cadr x) (tail (caddr x)))
+                (cons 'begin (let loop ((l (cdr x)))
+                               (if (null? (cdr l)) (list (tail (car l)))
+                                   (let ((a (inner (car l)))) (cons a (loop (cdr l)))))))))
            ((let)
             (let* ((b (caadr x)) (v (car b)))
               (cond ((and (lambda-form? (cadr b)) (not (assigned? v)))
@@ -237,7 +238,7 @@
     ((test) (cond ((and (pair? s) (eq? (car s) 'quote)) (if (cadr s) ((cadr k)) ((caddr k))))
                   ((and (pair? s) (eq? (car s) 'proc)) ((cadr k)))
                   ((or (record? s) (op-flag? (car s) 'test))
-                   (let ((then ((cadr k)))) (list 'if s then ((caddr k)))))
+                   (let* ((at (origin-of-operation s)) (then ((cadr k)))) (node4 'if s then ((caddr k)) at)))
                   (else (named s (lambda (a) (deliver a k))))))
     ((return) (named s (lambda (a) (list 'return a))))
     ((goto) (named s (lambda (a) (jump (cadr k) (list a)))))))
@@ -258,9 +259,47 @@
 ;; Give s a name unless it is an atom, then continue with (f atom).
 (define (named s f)
   (if (atom? s) (f s)
-      (let ((t (new-var temporary-t))) (list 'let t s (f t)))))
+      (let ((t (new-var temporary-t)) (at (origin-of-operation s))) (node4 'let t s (f t) at))))
 
-(define (effect s k) (list 'do s (deliver void-atom k)))
+(define (effect s k) (let ((at (origin-of-operation s))) (node3 'do s (deliver void-atom k) at)))
+
+;; Where are we, if it is in the body of an inlined procedure? The origin of an operation is a list of
+;; `spot's: the procedure it comes from, the one in which that was inlined, and so on. The last of all, the
+;; one that we are compiling, does not count; so for most operations it is (). It is the tail of the forms
+;; let, do, if, call and tail (docs/IR.md), and all passes keep it. As the operation can be delivered to where
+;; it does not come from, but at once, we remember the last one.
+(define-record spot inlinee info)        ; what `inside' made (optimize.scm); static data: see origin-data
+(define origin '())
+(define origins '())                     ; those of the current procedure: only one of each
+(define last-operation #f)
+(define last-origin '())
+(define (placed s)                       ; operation s, which may fail
+  (if (pair? origin) (begin (set! last-operation s) (set! last-origin origin)))
+  s)
+(define (origin-of-operation s) (if (eq? s last-operation) last-origin '()))
+
+;; Forms of 3, 4 or 5 elements with their origin.
+(define (node3 a b c origin) (cons a (cons b (cons c origin))))
+(define (node4 a b c d origin) (cons a (cons b (cons c (cons d origin)))))
+(define (node5 a b c d e origin) (cons a (cons b (cons c (cons d (cons e origin))))))
+
+;; As (lower e k), when e was the body of a procedure; k is outside.
+(define (lower-inside inlinee e k)
+  (define outer origin)
+  (define here
+    (or (find (lambda (o) (and (eq? (spot-inlinee (car o)) inlinee) (eq? (cdr o) outer))) origins)
+        (let ((new (cons (make-spot inlinee #f) outer))) (set! origins (cons new origins)) new)))
+  (define (outside f)
+    (lambda l
+      (set! origin outer)
+      (let ((code (apply f l))) (set! origin here) code)))
+  (set! origin here)
+  (let ((code (lower e (case (car k)
+                         ((bind) (list 'bind (outside (cadr k))))
+                         ((test) (cons 'test (cons (outside (cadr k)) (cons (outside (caddr k)) (cdddr k)))))
+                         (else k)))))
+    (set! origin outer)
+    code))
 
 ;; Call (f k*) where k* does the same as k but can be used many times.
 (define (share k f)
@@ -304,16 +343,17 @@
       (deliver (if (assigned? x) (list 'cell-ref (or (var-type x) x)) (variable-value x)) k)
       (case (car x)
         ((quote) (deliver x k))
-        ((global) (deliver (global-value-op (cadr x)) k))
+        ((global) (deliver (placed (global-value-op (cadr x))) k))
         ((fn) (make-closure (cadr x) (lambda (s) (deliver s k))))
         ((set-local!) (lower-atom (caddr x) (lambda (a) (effect (list 'cell-set! (variable-value (cadr x)) a) k))))
         ((set-global!) (lower-atom (caddr x) (lambda (a) (effect (list 'set-global! (cadr x) a) k))))
         ((begin)
+         (if (inlined? x) (lower-inside (cadr (caddr (cadr x))) (caddr x) k)
          (let loop ((l (if (marked-call? x) (begin (set! call-mark (cadr x)) (cddr x)) (cdr x))))
            (if (null? (cdr l)) (lower (car l) k)
                (lower (car l) (list 'bind (lambda (s)
-                                            (let ((rest (loop (cdr l))))
-                                              (if (atom? s) rest (list 'do s rest)))))))))
+                                            (let* ((at (origin-of-operation s)) (rest (loop (cdr l))))
+                                              (if (atom? s) rest (node3 'do s rest at))))))))))
         ((if)
          (share k (lambda (k)
                     (lower (cadr x)
@@ -332,7 +372,7 @@
          (set-var-type! v #f)
          (named s (lambda (a) (list 'let v (list 'cell a) (rest)))))
         ((atom? s) (set-var-type! v s) (rest))
-        (else (set-var-type! v #f) (list 'let v s (rest)))))
+        (else (set-var-type! v #f) (let ((at (origin-of-operation s))) (node4 'let v s (rest) at)))))
 
 (define (lower-prim op args k)
   (lower-atoms args
@@ -340,8 +380,8 @@
       (cond ((eq? op '%tail-apply) (cons 'tail-apply atoms))
             ((eq? op '%return-to) (cons 'return-to atoms))
             ((eq? op 'void) (deliver void-atom k))
-            ((eq? (primitive-result (primitive op)) 'none) (effect (cons op atoms) k))
-            (else (deliver (cons op atoms) k))))))
+            ((eq? (primitive-result (primitive op)) 'none) (effect (placed (cons op atoms)) k))
+            (else (deliver (placed (cons op atoms)) k))))))
 
 ;; ---- Procedures ---------------------------------------------------------------------------
 
@@ -433,8 +473,8 @@
 (define (lower-call op args k)
   (define mark call-mark)
   (define (call f atoms k)
-    (if (eq? (car k) 'return) (list 'tail f atoms)
-        (let* ((v (new-var temporary-v)) (code (list 'call v f atoms (deliver v k))))
+    (if (eq? (car k) 'return) (node3 'tail f atoms origin)
+        (let* ((at origin) (v (new-var temporary-v)) (code (node5 'call v f atoms (deliver v k) at)))
           (if mark (list 'do (cdr mark) code) code))))
   (set! call-mark #f)
   (let ((f (and (record? op) (var-fn op)))
@@ -533,6 +573,7 @@
 
 (define (generate f)
   (set! current-fn f)
+  (set! origin '()) (set! origins '())
   (set! current-self (new-var 'self))
   (let* ((closure? (eq? (fn-mode f) 'closure)) (frees (fn-frees f)))
     (for-each (lambda (v) (set-var-type! v #f)) frees)

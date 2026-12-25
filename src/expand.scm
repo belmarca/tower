@@ -181,7 +181,12 @@
       e))
 (define (marked-call? x)
   (and (pair? x) (eq? (car x) 'begin) (pair? (cadr x)) (eq? (car (cadr x)) 'prim) (eq? (cadr (cadr x)) '%line)))
-(define (without-marks x) (if (marked-call? x) (without-marks (caddr x)) (map-core without-marks x)))
+;; And (begin (prim %inside 'description) e): e is the body of a procedure of the program that has been
+;; inlined here. See `inside' in optimize.scm, and lower-inside.
+(define (inlined? x)
+  (and (pair? x) (eq? (car x) 'begin) (pair? (cadr x)) (eq? (car (cadr x)) 'prim) (eq? (cadr (cadr x)) '%inside)))
+(define (marked? x) (or (marked-call? x) (inlined? x)))
+(define (without-marks x) (if (marked? x) (without-marks (caddr x)) (map-core without-marks x)))
 
 ;; ---- Expressions ------------------------------------------------------------------------
 

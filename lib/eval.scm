@@ -239,8 +239,8 @@
        (let ((d (part 'd)))
          (and (evaluated? d) (cons (evaluated-info d) (%environment-variables (part 'e)))))))
 
-(define (%evaluator? info)
-  (and (vector? info) (vector-ref info 3) (string-prefix? "lib/eval.scm" (vector-ref info 3))))
+(define (%evaluator? info)               ; #(info outer), see debug.scm, is never ours
+  (and (vector? info) (> (vector-length info) 2) (vector-ref info 3) (string-prefix? "lib/eval.scm" (vector-ref info 3))))
 
 ;; Given a frame, as returned by %stack-frame: #f if it is none of ours; #t if it is, but
 ;; nothing to show; or (call . frame). We may have several frames for one call of a

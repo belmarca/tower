@@ -28,6 +28,10 @@ all the fields of a record, and `write` and `print` do in programs.
 A mistake in what you type, such as `(if)`, is only a message: nothing has run, so there is no new level.
 Control-C stops what is running; at the prompt, it drops the line that you have begun.
 
+Backtraces are the same without the debugger, in executables too, except for the values of some variables. A procedure
+that has been inlined has its line as well, without variables: those are shown with the procedure around it. What
+`define-record` makes, and small procedures of the library, have none.
+
 Tail calls are proper, so procedures that made one are gone. There is one exception, which takes no space: the
 last evaluated procedure that called a compiled one in tail position is shown.
 
