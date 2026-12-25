@@ -140,21 +140,22 @@
 ;; scope on is the largest: other candidates are kept in older scopes, so they are subsets of
 ;; it. That is the usual case; for others we have to see all candidates.
 (define (find-binding symbol set phase)
-  (define (fits? b) (and (eq? (binding-symbol b) symbol) (eq? (binding-phase b) phase)))
   (let next-scope ((rest set))
     (if (null? rest) #f
         (let look ((l (bindings-of symbol (scopes-newest rest))) (other? #f))
           (cond ((pair? l)
-                 (cond ((not (fits? (car l))) (look (cdr l) other?))
+                 (cond ((not (binds? (car l) symbol phase)) (look (cdr l) other?))
                        ((eq? (binding-scopes (car l)) rest) (car l))
                        (else (look (cdr l) (or other? (subset? (binding-scopes (car l)) set))))))
-                (other? (largest-binding (candidates symbol rest fits?) symbol))
+                (other? (largest-binding (candidates symbol rest phase) symbol))
                 (else (next-scope (scopes-others rest))))))))
 
-(define (candidates symbol set fits?)
+;; Not a closure in find-binding, which is called for each name of a program.
+(define (binds? b symbol phase) (and (eq? (binding-symbol b) symbol) (eq? (binding-phase b) phase)))
+(define (candidates symbol set phase)
   (let loop ((rest set))
     (if (null? rest) '()
-        (append (filter (lambda (b) (and (fits? b) (subset? (binding-scopes b) set))) (bindings-of symbol (scopes-newest rest)))
+        (append (filter (lambda (b) (and (binds? b symbol phase) (subset? (binding-scopes b) set))) (bindings-of symbol (scopes-newest rest)))
                 (loop (scopes-others rest))))))
 
 (define (largest-binding l symbol)
