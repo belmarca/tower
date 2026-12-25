@@ -171,15 +171,16 @@ With a linker that does not know these options the executable is larger, and oth
 
 The tables for unwinding of the C that we generate, 8 to 10% of an executable, are in `.debug_frame` and not in `.eh_frame` (`FRAMES_FOR_GDB` in
 vm.h). Nothing in a program that runs needs them, as our own backtraces use the code table. gdb does: without them it finds only
-the innermost call of a procedure that calls itself directly. There they are not loaded, and `strip` removes them. Bytes, before and after:
+the innermost call of a procedure that calls itself directly. There they are not loaded, and `strip` removes them. Bytes, before and after (d9bcba9):
 
 | | as written | stripped |
 |---|--:|--:|
-| fib | 430416 → 455080 | 369904 → 341200 |
-| lattice | 2816960 → 2790512 | 2334272 → 2088512 |
+| fib | 430416 → 412688 | 369904 → 341200 |
+| lattice | 2816960 → 2618352 | 2334272 → 2088512 |
 | the compiler | 7889016 → 7816944 | 6802480 → 6204592 |
 
-fib grows, because the linker leaves the entries of dropped code in `.debug_frame`: 834 of 1953. Sanitizers read only `.eh_frame`, so with `-fsanitize`
+The linker leaves the entries of dropped code in `.debug_frame`, 834 of 1953 in fib, so we have it compress that section; without, fib would be 6% larger
+than before. With `--whole`, and for the compiler itself, it is not compressed. Sanitizers read only `.eh_frame`, so with `-fsanitize`
 in `CFLAGS`, and with `-g`, the tables are there. The runtime and C files of the program are compiled as usual. A C++ exception cannot pass
 through our procedures ([HOST](HOST.md#callbacks-the-rules)). It never could safely: with the tables the first ones arrived, but the runtime
 did not know that the callback had been left, and after 646 of them a test crashed.
