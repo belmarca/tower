@@ -424,6 +424,14 @@ END
 try 0 '(1 2)341late' tower run macros.scm
 try 0 '(1 2)341late' tower debug macros.scm
 
+# ---- What is no port: the message says that, the backtrace what wanted one
+program no-port.scm <<'END'
+(define (f x) (display "a" x) 1)
+(f 5)
+END
+try 70 'not an output port: 5'         tower run no-port.scm
+try 70 ' in display (lib/output.scm:'  tower run no-port.scm
+
 # ---- Output that fails
 program much.scm <<'END'
 (let loop ((i 0)) (print i) (loop (+ i 1)))
