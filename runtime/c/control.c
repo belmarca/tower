@@ -467,7 +467,7 @@ SEGMENT(rt_continue_otherwise)                              /* a1: the list of t
         }                                                                   \
         vm.host->escape = procedure;                                        \
         vm.host->escape_value = value;                                      \
-        vm.sp = vm.high;                                                    \
+        vm.sp = sp;                                         /* an exit has its mark there */ \
         vm.hp = hp;                                                         \
         return 0;                                                           \
     } while (0)

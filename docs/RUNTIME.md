@@ -118,6 +118,11 @@ represented by ranges of addresses, which the workers share when somebody has
 nothing to do. To claim an object, a worker copies it, then replaces its first word
 with the new address by compare-and-swap.
 
+A stack that has been captured stays in one piece, though the program returns from its frames one by one. So the collector does not copy the
+frames that have been returned to, nor what only they refer to: it puts what is left behind the frames of the stack (`without_old_frames`). Before, a
+loop over a lazy structure could keep all of it alive, if the first collection had come in the middle of making a part of it. A stack of more than half a block,
+and those of threads that wait, are left as they are.
+
 Three things make copying fast (`scan` and `copy_list` in heap.c):
 
 - *Lists stay in order.* After a pair comes the pair in its cdr. Programs find the next pair next to the last one, and so does
