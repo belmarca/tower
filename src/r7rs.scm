@@ -184,11 +184,9 @@
        ((r7:sqrt)
         (with-atoms args
           (lambda (a)
-            (let ((root (new-var 'root)) (call (list 'call '(global r7:sqrt) a)))
-              ;; That of a negative flonum is nan here, but a complex number.
-              (when-type 'flonum? a
-                (list 'let (list (list root (list 'prim 'flsqrt a))) (list 'if (list 'prim '= root root) root call))
-                call)))))
+            ;; That of -1. is +i. The test is dropped for a sum of squares: see `not-negative' in src/improve.scm.
+            (list 'if (list 'if (list 'prim 'flonum? a) (list 'if (list 'prim '< a ''0.) ''#f ''#t) ''#f)
+                  (list 'prim 'flsqrt a) (list 'call '(global r7:sqrt) a)))))
        ((r7:inexact)
         (with-atoms args
           (lambda (a) (when-type 'fixnum? a (list 'prim 'fixnum->flonum a)

@@ -91,6 +91,7 @@
 
 ;; Give the parts of the program to f, as core language: the library, definitions of
 ;; literals, the program with its own libraries; and names needed at run time.
+;; What nobody uses of those libraries is not compiled: see `optional-names' in src/compile.scm.
 ;; with-eval?: a program that uses `eval' contains lib/r7rs/eval.scm.
 (define (expand-r7rs-file path with-eval? f)
   (let* ((library (r7rs-library (expand-library #t)))
@@ -106,6 +107,7 @@
              (eval-items (if (and with-eval? (uses-eval? items)) (r7rs-library-file "eval.scm") '())))
         (if (refers-to? '(r7:make-rectangular r7:make-polar) (append library-items items)) (set! complex-numbers 'wanted))
         (note-program! main (append library-items items))
+        (set! optional-names (defined-names library-items))
         (f library
            (reverse literal-items)
            (append eval-items (reverse library-items) items)
