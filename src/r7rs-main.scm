@@ -40,6 +40,7 @@
 (include "scopes.scm")
 (include "patterns.scm")
 (include "r7rs.scm")
+(include "phases.scm")
 (include "../lib/r7rs/environments.scm")
 (include "r7rs-compile.scm")
 (include "r7rs-repl.scm")

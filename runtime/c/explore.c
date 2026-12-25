@@ -52,7 +52,7 @@ SEGMENT(rt_stepped)
     }
     if (a1 == FIX(-1) || a1 == FIX(-2)) {
         sp[0] = CODE(rt_step_again);
-        if (a1 == FIX(-2)) JUMP0(rt_yield, NOTHING);
+        if (a1 == FIX(-2)) JUMP0(rt_yield, UNUSED);
         notice = 1;
         FORWARD(rt_serve_signals);
     }
@@ -64,10 +64,10 @@ SEGMENT(rt_step_again)
 {
     a1 = SAVED(3), a2 = SAVED(4), a3 = SAVED(5), MORE(4) = SAVED(6);
     POP_FRAME(6);
-    JUMP3(rt_step, NOTHING, a1, a2, a3);
+    JUMP3(rt_step, UNUSED, a1, a2, a3);
 }
 
-/* A step of a segment written in C: as rt_retry in control.c, then go on after STEP. */
+/* A step of a segment written in C: as rt_retry in control.c, then go on after STEP. None of these reads `self`. */
 SEGMENT(rt_step_passed)
 {
     step_here.passed = 1;
@@ -80,11 +80,11 @@ SEGMENT(rt_step_here)
     size_t n = vm.retry_count;                              /* at most 3 */
     word arguments[REGISTER_ARGS] = { a1, a2, a3 };
     FRAME(n + 3, rt_restart);
-    SAVED(1) = vm.retry_segment, SAVED(2) = FIX(n), SAVED(3) = self;
+    SAVED(1) = vm.retry_segment, SAVED(2) = FIX(n), SAVED(3) = NOTHING;
     for (size_t i = 0; i < n; i++) SAVED(4 + i) = arguments[i];
     FRAME(0, rt_step_passed);
     MORE(4) = step_here.old;
-    JUMP3(rt_step, NOTHING, step_here.operation, step_here.object, step_here.field);
+    JUMP3(rt_step, UNUSED, step_here.operation, step_here.object, step_here.field);
 }
 
 /* (%explore f): from now on f is the explorer; #f: the program runs as usual. */

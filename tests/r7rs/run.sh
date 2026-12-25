@@ -38,7 +38,7 @@ trap 'exit 1' HUP INT TERM                  # with the line above: clean up then
 # files work in $tmp, given as argument.
 cat >"$tmp/one" <<END
 section=\$(basename "\$1" .scm); section=\${section%.sh} with="$with"
-case $executables\$section in [0-9]*) [ -n "\$with" ] || with="env OPT=\${OPT:--O0} $root/bin/tower run" ;; esac
+case $executables\$section in [0-9]*|srfi-*) [ -n "\$with" ] || with="env OPT=\${OPT:--O0} $root/bin/tower run" ;; esac
 exec >"$tmp/\$section.out" 2>&1
 case \$section in endings|reading) sh "\$1" $executables || echo "status \$?"; exit ;; esac
 if [ -n "\$with" ]; then
@@ -61,7 +61,7 @@ fi
 END
 
 files=
-for f in "$here"/[0-9]*.scm "$here"/tower-*.scm "$here/endings.sh" "$here/reading/reading.sh"; do
+for f in "$here"/[0-9]*.scm "$here"/srfi-*.scm "$here"/tower-*.scm "$here/endings.sh" "$here/reading/reading.sh"; do
     [ $# = 0 ] && [ -n "$with" ] && case $f in */tower-*|*.sh) continue ;; esac
     [ $# = 0 ] && files="$files $f"
     for s in "$@"; do case $(basename "$f") in "$s"*) files="$files $f" ;; esac; done

@@ -225,6 +225,19 @@
              ,@body
              (,loop ,@(%map1 (lambda (s) (if (null? (%cddr s)) (car s) (car (%cddr s)))) specs)))))))
 
+;; A procedure that does something else for each number of arguments: the first clause that fits is taken.
+;;     (define area (case-lambda ((side) (* side side)) ((a b) (* a b)) ((a b . more) ...)))
+(define-macro (case-lambda . clauses) (cons '%case-lambda clauses))
+;; For the seed. The compiler has a core form, with which each clause is as fast as a procedure of its own.
+(define-macro (%case-lambda . clauses)
+  (define (required p) (if (pair? p) (+ 1 (required (cdr p))) 0))
+  (define (rest? p) (if (pair? p) (rest? (cdr p)) (not (null? p))))
+  (let ((l (gensym)) (n (gensym)))
+    `(lambda ,l
+       (let ((,n (%length ,l)))
+         (cond ,@(%map1 (lambda (c) `((,(if (rest? (car c)) '>= '=) ,n ,(required (car c))) (apply (lambda ,@c) ,l))) clauses)
+               (else (%trap 'arity (vector 'case-lambda ',(%map1 car clauses) '() #f #f) ,n)))))))
+
 (define-macro (while test . body)
   (let ((loop (gensym "while")))
     `(let ,loop () (if ,test (begin ,@body (,loop))))))

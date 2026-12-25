@@ -187,14 +187,15 @@
 ;; the extension of what it goes with. A failure leaves the old files, which are out of date, as they
 ;; were. Returns #f if we cannot write there.
 (define (make-files path last-extension object text f)
+  (define (free-name name) (if (file-exists? name) (free-name (string-append name "-")) name))       ; we remove only what is ours
   (let* ((base (file-name-of (module-file path ""))) (directory (directory-of (module-file path "")))
          (process (car (string-split (read-file "/proc/self/stat") #\space)))
-         (new (string-append directory "new-" process "/")) (last (string-append base last-extension)))
+         (new (string-append (free-name (string-append directory "new-" process)) "/")) (last (string-append base last-extension)))
     (define (shell . parts)
       (when (not (= 0 (%run-command (string-append* parts))))
         (%run-command (string-append "rm -rf " (quoted new)))
         (error "cannot compile" path)))
-    (and (= 0 (%run-command (string-append "{ mkdir -p " (quoted directory) " && rm -rf " (quoted new) " && mkdir " (quoted new) "; } 2>/dev/null")))
+    (and (= 0 (%run-command (string-append "{ mkdir -p " (quoted directory) " && mkdir " (quoted new) "; } 2>/dev/null")))
          (let* ((headers (f new base shell)) (object (hash-of (string-append new base object)))
                 (entries (map (lambda (h) (list (if (string-prefix? "/" (car h)) (car h) (string-append (setting "PWD" "") "/" (car h))) (cdr h) #f)) headers))
                 (made (made-from (append entries sources) object)))
@@ -213,30 +214,35 @@
 ;; that reads a header of the program, as host code may, is not kept.
 (define (compile-object directory file shell kept)
   (define (name extension) (quoted (string-append directory file extension)))
-  (define command (string-append (compiler-command) (include-option) "-ffile-prefix-map=" (quoted directory) "= -MMD -c " (name ".c")))
+  (define cut (string-append directory "parts/"))          ; there, parts.awk writes 0/file.c, 1/file.c ...
+  (define command
+    (string-append (compiler-command) (include-option) "-ffile-prefix-map=" (quoted cut) "$0/= -MMD -DPART=$0 -c "
+                   (quoted cut) "$0/" (quoted (string-append file ".c")) " -o " (quoted cut) "$1.o -MF " (quoted cut) "$1.d"))
   (define all (if (any (lambda (w) (string-prefix? "-g" w)) (string-split command #\space)) (hash-of (string-append directory file ".c")) 0))
   (define parts                          ; their names. With -g, lines of the whole file are in each object
     (map (lambda (hash) (hash-name (with-output-to-string (lambda () (write (list (compiler-version) (compiler-command) hash all))))))
          (reverse part-hashes)))
-  (define (each extension) (string-append* (map (lambda (p) (string-append " " (quoted (string-append directory p extension)))) parts)))
+  (shell "mkdir " (quoted cut) " && FILE=" (quoted (string-append file ".c")) " TO=" (quoted cut) " awk -f "
+         (quoted (string-append (runtime-directory) "/parts.awk")) " < " (name ".c"))
   (shell "i=0; for p in " (string-join parts " ") "; do "
-         (if kept (string-append "cp " (quoted kept) "$p.o " (quoted directory) " 2>/dev/null || ") "") "echo $i $p; i=$((i+1)); done | "
-         "xargs -r -P \"${JOBS:-$(nproc)}\" -n 2 sh -c " (quoted (string-append command " -DPART=$0 -o " (quoted directory) "$1.o -MF " (quoted directory) "$1.d")))
-  (shell "ld -r -o " (name ".o") (each ".o") " && objcopy --localize-hidden " (name ".o"))
-  (let* ((new (filter (lambda (p) (file-exists? (string-append directory p ".d"))) parts))
-         (ours (list (string-append directory file ".c") (string-append (runtime-directory) "/")))
+         (if kept (string-append "cp " (quoted kept) "$p.o " (quoted cut) " 2>/dev/null || ") "") "echo $i $p; i=$((i+1)); done | "
+         "xargs -r -P \"${JOBS:-$(nproc)}\" -n 2 sh -c " (quoted command))
+  (shell "ld -r -o " (name ".o") (string-append* (map (lambda (p) (string-append " " (quoted (string-append cut p ".o")))) parts))
+         " && objcopy --localize-hidden " (name ".o"))
+  (let* ((new (filter (lambda (p) (file-exists? (string-append cut p ".d"))) parts))
+         (ours (list cut (string-append (runtime-directory) "/")))
          (used-by (lambda (p) (filter (lambda (h) (not (any (lambda (o) (string-prefix? o h)) ours)))
-                                      (dependencies (read-file (string-append directory p ".d"))))))
+                                      (dependencies (read-file (string-append cut p ".d"))))))
          (used (delete-duplicates (append-map used-by new)))
          (list-of-them (string-append* (map (lambda (h) (string-append " " (quoted h))) used)))
          (old? (or (null? used) (= 0 (%run-command (string-append "[ -z \"$(find" list-of-them " -newer " (name ".c") ")\" ]")))))
          (clean (filter (lambda (p) (null? (used-by p))) new)))
     (when kept
       (shell "mkdir -p " (quoted kept)
-             (string-append* (map (lambda (p) (string-append " && mv " (quoted (string-append directory p ".o")) " " (quoted kept))) clean))
+             (string-append* (map (lambda (p) (string-append " && mv " (quoted (string-append cut p ".o")) " " (quoted kept))) clean))
              (if (setting "TOWER_CACHE" #f) ""     ; there, they are those of many programs
                  (string-append " && cd " (quoted kept) " && for f in *.o; do case ' " (string-join parts " ") " ' in *\" ${f%.o} \"*) ;; *) rm -f \"$f\" ;; esac; done"))))
-    (shell "rm -f" (each ".o") (each ".d"))
+    (shell "rm -r " (quoted cut))
     (map (lambda (h) (cons h (and old? (hash-of h)))) used)))
 
 ;; The files in a rule for make written by gcc, without its target. A \ protects a space or ends a line; $ is $$.

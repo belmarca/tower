@@ -77,6 +77,10 @@ start; fib 0.1% and binary-trees 2% less, as GCC inlines more levels of the recu
 (`threads` varies by several percent from run to run.) `#ifndef HAVE_d_f` around a repeated function lets one command compile the
 whole file: `gcc prog.c`, without `-DPART`.
 
+GCC gets only the text of its own part: `runtime/c/parts.awk` cuts the file, in 0.1 s for the 14 MB of the compiler. With `-DPART=k`
+and the whole file, GCC took 0.3 s for each of 81 parts just to skip the others. The parts exist only while GCC runs, in `prog.tower/`
+next to the executable. By `#line`, messages and debuggers speak of the one file that people read.
+
 **After a change, only the parts that differ are compiled again**, in modules and main programs compiled separately
 ([MODULES.md](MODULES.md)). For this, what GCC sees of a part must not depend on the rest:
 
@@ -143,9 +147,6 @@ the sizes and seconds for 125 to 1000 of them.
   only, by putting the popped frame back, saves 5 of 44 instructions for each call of fib, about 6% of
   the time. It works, but takes 75 lines of analysis to know where one may still go back.
 
-- **Leaving garbage in unused argument registers**, instead of zeroing them with three
-  `xor`: GCC then copies some live register into them. One instruction saved per
-  jump, not three.
 - **A higher inline limit for all procedures** (20, 28, 40): the C code of the compiler grows by
   2.5%, 8%, 9%. Of sha256, spectral-norm, nbody and bytecode only the first two gain,
   and these gain as much from the limit for leaves.

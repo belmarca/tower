@@ -15,12 +15,14 @@ else limited="timeout 600"; fi
 $limited "$root/build/seed" "$here/regressions.scm"
 $limited "$root/build/seed" "$here/scopes.scm"               # the parts of the expander for R7RS
 $limited "$root/tools/compile-and-run" "$here/scopes.scm"
+$limited "$root/build/seed" "$here/../lib/test-case-lambda.scm"
 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
 $limited "$root/tools/compile-and-run" "$here/unwinding.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/unwinding.scm" 20000
 $limited "$root/tools/compile-and-run" "$here/direct.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/direct.scm" 20000
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/slow-arithmetic.scm"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 "$root/build/seed" "$root/src/main.scm" "$here/macro-names.scm" --library "$root/lib/" -o "$tmp/seed.c"

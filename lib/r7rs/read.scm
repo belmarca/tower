@@ -143,6 +143,9 @@
       (if (list? l) l (%syntax-error port start "dot in a vector"))))
   (let ((b (%peek port 1)))
     (cond ((eq? b 40) (%skip! port) (list->vector (elements)))
+          ((eq? b 39) (%r7-read-prefixed r 2 'syntax))
+          ((eq? b 96) (%r7-read-prefixed r 2 'quasisyntax))
+          ((eq? b 44) (if (eq? (%peek port 2) 64) (%r7-read-prefixed r 3 'unsyntax-splicing) (%r7-read-prefixed r 2 'unsyntax)))
           ((eq? b 92) (%r7-read-character r bad))
           ((<= 48 b 57) (%read-label r bad))
           ((and (or (eq? b 116) (eq? b 102)) (%at-delimiter? port 2)) (%advance! port 2) (eq? b 116)) ; #t #f

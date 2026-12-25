@@ -3,13 +3,13 @@
 #
 #     tests/lib/run.sh [-f] ["command that runs programs"]
 #
-# The command is given a program and its arguments. By default it is the Gambit
-# shim. With -f, do more: long runs, many random cases.
+# The command is given a program and its arguments. By default the program is
+# compiled. With -f, do more: long runs, many random cases.
 
 here=$(cd "$(dirname "$0")" && pwd)
 full= numbers=1000 fuzz=3000 limit=600
 if [ "$1" = -f ]; then full=full numbers=20000 fuzz=100000 limit=1800; shift; fi
-runner=${1:-$here/../gambit/run.scm}
+runner=${1:-$here/../../tools/compile-and-run}
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
@@ -71,12 +71,13 @@ else
 fi
 
 job run test-macros
+job run test-case-lambda
 job run test-base
 job run test-hash
 job run test-errors
 mkdir "$tmp/io"
 job run test-io "$tmp/io"
-[ -z "$1" ] || job run test-files "$tmp/io"    # not for the Gambit shim, which cannot do this
+job run test-files "$tmp/io"
 job run test-eval
 job run test-numbers $numbers_file
 job run fuzz-reader $fuzz 1

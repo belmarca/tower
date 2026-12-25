@@ -57,6 +57,14 @@
         ((eq? (scope-use-in (scopes-newest set)) context) (without-uses (scopes-others set) context))
         (else (add-scope (scopes-newest set) (without-uses (scopes-others set) context)))))
 
+;; For a template: without the scopes of the bindings around it that belong to its transformer, which are newer than the number. So the
+;; same name is the same in all templates of a transformer, whatever variables it has there.
+(define (without-bindings set number)
+  (cond ((or (null? set) (<= (scope-number (scopes-newest set)) number)) set)
+        ((or (scope-expansion? (scopes-newest set)) (table? (scope-bindings (scopes-newest set))))
+         (add-scope (scopes-newest set) (without-bindings (scopes-others set) number)))
+        (else (without-bindings (scopes-others set) number))))
+
 (define (subset? a b)
   (cond ((or (eq? a b) (null? a)) #t)
         ((null? b) #f)
@@ -119,7 +127,9 @@
   (find (lambda (b) (and (eq? (binding-symbol b) symbol) (eq? (binding-scopes b) set) (eq? (binding-phase b) phase)))
         (bindings-of symbol (scopes-newest set))))
 
+(define highest-phase 0)                 ; of all bindings
 (define (bind! symbol set phase meaning where)
+  (if (> phase highest-phase) (set! highest-phase phase))
   (let ((old (own-binding symbol set phase)) (scope (scopes-newest set)))
     (if old
         (begin (set-binding-meaning! old meaning) (set-binding-where! old where))

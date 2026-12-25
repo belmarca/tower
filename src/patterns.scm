@@ -92,8 +92,8 @@
 ;; ---- Templates ------------------------------------------------------------------------------------------
 
 ;; Translate template t. (variable symbol set) gives (depth . number) for the variables of patterns, else #f.
-;; (ellipsis? symbol set): is it one?
-(define (translate-template t set variable ellipsis?)
+;; (ellipsis? symbol set): is it one? (kept set): the scopes that an inserted part keeps.
+(define (translate-template t set variable ellipsis? kept)
   ;; uses: the variables in what was translated last, as ((number . depth) ...)
   (define (walk t set ellipsis? k)       ; k gets the template and its uses
     (let ((set (scopes-of t set)) (t (bare t)))
@@ -101,7 +101,7 @@
              (let ((v (variable t set)))
                (cond (v (k (cdr v) (list (cons (cdr v) (car v)))))
                      ((ellipsis? t set) (r7rs-error "an ellipsis with nothing before it in a template:" t))
-                     (else (k (vector 'insert (make-stx t set)) '())))))
+                     (else (k (vector 'insert (make-stx t (kept set))) '())))))
             ((pair? t)
              (let ((escaped (and (identifier? (car t)) (after-ellipsis t set ellipsis?))))
                (if (and escaped (pair? (bare (car escaped))))               ; (... template)
