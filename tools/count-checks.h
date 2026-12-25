@@ -2,13 +2,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-enum check_kind { FIXNUM, FLONUM, PAIR_, VECTOR_, STRING_, RECORD_, SYMBOL_, CHAR_, PROCEDURE, INDEX, OVERFLOW, ARITY, POLL_, SPACE, KINDS,
+enum check_kind { FIXNUM, FLONUM, PAIR_, VECTOR_, STRING_, RECORD_, SYMBOL_, CHAR_, PROCEDURE, INDEX, OVERFLOW, ARITY, POLL_, SPACE, UNBOUND_, KINDS,
                   BELOW = KINDS, ABOVE, LENGTH };            /* these are only facts */
 struct check_site { int kind; const char *what, *where; unsigned long count, passed, variable, value; unsigned seen_a, seen_b; struct check_site *next; };
 __attribute__((weak)) struct check_site *check_sites;
 __attribute__((weak)) unsigned long check_activation, check_activations[1 << 16];
 
 static word *const sp = 0;      /* for low-level procedures, which have none */
+/* Between FRAME and the jump, sp is that of the callee; facts are about the caller. */
+__attribute__((weak)) int check_pushed;
+#define CALLER_SP  (sp + check_pushed)
 
 /* What has been tested in this activation of the procedure: key -> set of kinds. It is a cache: what is overwritten
 ** is forgotten, so we find too few repetitions, not too many. The key is a value or a variable. What is known of a value
@@ -84,10 +87,10 @@ static void check(struct check_site *s, word *sp, word a, const char *an, bool a
 #define SITE(k, text)  static struct check_site s_ = { .kind = k, .what = text, .where = CHECK_WHERE }
 #define CONSTANT_(x)   __builtin_constant_p(x)
 #define CHECK2(k, what, a, b, test) \
-    __extension__({ SITE(k, what); bool c_ = (test); check(&s_, sp, a, #a, CONSTANT_(a), b, #b, CONSTANT_(b), c_); c_; })
+    __extension__({ SITE(k, what); bool c_ = (test); check(&s_, CALLER_SP, a, #a, CONSTANT_(a), b, #b, CONSTANT_(b), c_); c_; })
 #define CHECK1(k, what, a, test) \
-    __extension__({ SITE(k, what); bool c_ = (test); check(&s_, sp, a, #a, CONSTANT_(a), a, #a, CONSTANT_(a), c_); c_; })
-#define COUNT_(k, what, test)  __extension__({ SITE(k, what); check(&s_, sp, 0, "", 1, 0, "", 1, 0); (test); })
+    __extension__({ SITE(k, what); bool c_ = (test); check(&s_, CALLER_SP, a, #a, CONSTANT_(a), a, #a, CONSTANT_(a), c_); c_; })
+#define COUNT_(k, what, test)  __extension__({ SITE(k, what); check(&s_, CALLER_SP, 0, "", 1, 0, "", 1, 0); (test); })
 
 #undef IS_FIXNUM
 #undef BOTH_FIXNUMS
@@ -118,7 +121,7 @@ static void check(struct check_site *s, word *sp, word a, const char *an, bool a
     do {                                                                  \
         word a_ = (a), b_ = (b), r_;                                      \
         if (BOTH_FIXNUMS(a, b)) { if (OVERFLOWS(a, b, &r_)) __VA_ARGS__; } \
-        else { double p_, q_; TWO_DOUBLES(p_, q_, a, b, __VA_ARGS__); r_ = FLO(p_ operator q_); check_learn(sp, r_, 1 << FLONUM); } \
+        else { double p_, q_; TWO_DOUBLES(p_, q_, a, b, __VA_ARGS__); r_ = FLO(p_ operator q_); check_learn(CALLER_SP, r_, 1 << FLONUM); } \
         x = r_;                                                           \
     } while (0)
 #undef ARITHMETIC_DOUBLE
@@ -151,7 +154,7 @@ static void check(struct check_site *s, word *sp, word a, const char *an, bool a
     } while (0)
 
 /* (sword)a < (sword)b becomes COMPARED(a, <, b). A fixnum below another is not the largest one. */
-#define COMPARED(a, operator, b) check_compared(sp, a, b, (sword)(a) operator (sword)(b))
+#define COMPARED(a, operator, b) check_compared(CALLER_SP, a, b, (sword)(a) operator (sword)(b))
 static bool check_compared(word *sp, word a, word b, bool result)
 {
     if ((sword)a < (sword)b) { check_learn(sp, a, 1ul << BELOW); check_learn(sp, b, 1ul << ABOVE); check_learn(sp, a * 31 + b, 1ul << LENGTH); }
@@ -170,7 +173,15 @@ static bool check_index(struct check_site *s, word *sp, word w, word i, word len
 }
 #undef INDEX_OK
 #define INDEX_OK(w, i)  (IS_FIXNUM(i) && INDEX_BELOW(w, i, HEADER_COUNT_FIX(HEADER_OF(w))))
-#define INDEX_BELOW(w, i, length)  __extension__({ SITE(INDEX, #w ", " #i); check_index(&s_, sp, w, i, length); })
+/* Once a global variable has a value, it always has one. */
+static bool check_unbound(struct check_site *s, word *sp, const char *name, bool unbound)
+{
+    check(s, sp, 0, "", 1, 0, "", 1, !unbound);
+    if (check_known_as(sp, name, 1, 1ul << UNBOUND_)) s->variable++, s->value++;
+    return unbound;
+}
+#define UNBOUND_GLOBAL(name)  __extension__({ SITE(UNBOUND_, #name); check_unbound(&s_, CALLER_SP, #name, GLOBAL(name) == UNBOUND); })
+#define INDEX_BELOW(w, i, length)  __extension__({ SITE(INDEX, #w ", " #i); check_index(&s_, CALLER_SP, w, i, length); })
 
 /* One needs no test for overflow if the other operand is a small constant and it has been compared with a fixnum
 ** on the right side. */
@@ -182,9 +193,9 @@ static bool check_overflow(struct check_site *s, word *sp, bool overflow, word r
     if (!overflow) check_learn(sp, r, 1 << FIXNUM);
     return overflow;
 }
-#define KNOWN_SIDE(x, up)  (check_known(sp, x, 1ul << ((up) ? BELOW : ABOVE)) != 0)
+#define KNOWN_SIDE(x, up)  (check_known(CALLER_SP, x, 1ul << ((up) ? BELOW : ABOVE)) != 0)
 #define OVERFLOW_(what, a, b, r, builtin, easy) \
-    __extension__({ SITE(OVERFLOW, what); word o_; bool f_ = builtin; *(r) = o_; check_overflow(&s_, sp, f_, o_, easy); })
+    __extension__({ SITE(OVERFLOW, what); word o_; bool f_ = builtin; *(r) = o_; check_overflow(&s_, CALLER_SP, f_, o_, easy); })
 #undef FIX_ADD_OVERFLOWS
 #undef FIX_SUB_OVERFLOWS
 #undef FIX_MUL_OVERFLOWS
@@ -209,6 +220,17 @@ static bool check_overflow(struct check_site *s, word *sp, bool overflow, word r
 #define STACK_LEFT        COUNT_(SPACE, "stack", STACK_ENOUGH)
 #define HEAP_LEFT(words)  COUNT_(SPACE, "heap", HEAP_ENOUGH(words))
 
+#undef FRAME
+#define FRAME(n, back)   (sp -= (n) + 1, CHECK_SPACE(), sp[0] = CODE(back), check_pushed = (n) + 1)
+#undef JUMP0
+#undef JUMP1
+#undef JUMP2
+#undef JUMP3
+#define JUMP0(f, S)           do { check_pushed = 0; GOTO f(sp, hp, S, NOTHING, NOTHING, NOTHING); } while (0)
+#define JUMP1(f, S, a)        do { check_pushed = 0; GOTO f(sp, hp, S, a, NOTHING, NOTHING); } while (0)
+#define JUMP2(f, S, a, b)     do { check_pushed = 0; GOTO f(sp, hp, S, a, b, NOTHING); } while (0)
+#define JUMP3(f, S, a, b, c)  do { check_pushed = 0; GOTO f(sp, hp, S, a, b, c); } while (0)
+
 /* At the start of a procedure. */
 #define NEW_ACTIVATION  (check_activations[(uintptr_t)sp >> 3 & 0xFFFF] = ++check_activation)
 
@@ -216,7 +238,7 @@ static bool check_overflow(struct check_site *s, word *sp, bool overflow, word r
 __attribute__((weak)) void check_show(void)
 {
     static const char *names[] = { "fixnum", "flonum", "pair", "vector", "string", "record", "symbol", "char", "procedure",
-                                   "index", "overflow", "arity", "poll", "space" };
+                                   "index", "overflow", "arity", "poll", "space", "unbound" };
     const char *path = getenv("CHECKS");
     FILE *f = path ? fopen(path, "w") : stderr;
     for (struct check_site *s = check_sites; s; s = s->next)
