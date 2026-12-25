@@ -99,7 +99,7 @@ This caught a real bug today. A change that removes tests for space and interrup
 | Work | Status |
 |:---|:---|
 | Expander with sets of scopes, SRFIs, cheaper loops and printing, errors with line numbers | in `main` |
-| 15% round, R7RS error messages, unused constants left out, cleaning up after failed builds | all known failures repaired, full check running |
+| 15% round, R7RS error messages, unused constants left out, cleaning up after failed builds | passed every check, in `main` since noon |
 | Continuations | two of four steps done, then the full check |
 | Fewer tests for space and interrupts | repaired, being tested |
 | Better inlining (1.6% fewer instructions in the programs' own code); cheaper tests of tags | being tested |
