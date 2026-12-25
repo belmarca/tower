@@ -26,11 +26,11 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | source | what we took from it |
 |---|---|
 | Gambit (Marc Feeley and others) | we compare with it, and check that it can run our compiler with the same result (`make check-gambit`) |
-| Chez Scheme (R. Kent Dybvig and others) | the measure for calls and returns: docs/PERFORMANCE.md counts our instructions beside its |
+| Chez Scheme (R. Kent Dybvig and others) | the measure for calls and returns: docs/PERFORMANCE.md counts our instructions beside its. A procedure tests for space only on the ways that need it, as seen in the code that version 10.4.1 generates: `place-tests` in src/backend-c.scm |
 | Melançon, Feeley, Serrano: *Static Basic Block Versioning*, ECOOP 2024; Chevalier-Boisvert, Feeley, ECOOP 2015 | docs/FASTER.md: what versions by types can give |
 | Farvardin, Reppy: *From Folklore to Fact*, PLDI 2020 | the return jump is not what makes calls slow |
 | Flatt, Dybvig: *Compiler and Runtime Support for Continuation Marks*, PLDI 2020 | one-shot continuations that are found when they are returned to (being studied on `escapes`) |
-| Sivaramakrishnan and others: *Retrofitting Effect Handlers onto OCaml*, PLDI 2021 | no stack test in small leaf functions (being studied on `lazy-tests`) |
+| Sivaramakrishnan and others: *Retrofitting Effect Handlers onto OCaml*, PLDI 2021 | no stack test in small leaf functions: ours leave it out on ways that take no space and just return, `place-tests` in src/backend-c.scm |
 | Bélanger, Feeley: *A Scheme Foreign Function Interface to JavaScript Based on an Infix Extension*, 2021, and *A Foreign Function Interface between Gambit Scheme and CPython*, 2022 | foreign code by a switch of the reader, in the spirit of quasiquotation; a macro decides the meaning; splices are parameters of a function made once (docs/INFIX.md) |
 | Gambit's reader of infix syntax (Marc Feeley and others; `lib/_io.scm`, `lib/_six`) | compared by size with ours (docs/INFIX.md) |
 | DeVito, Hegarty, Aiken, Hanrahan, Vitek: *Terra: A Multi-Stage Language for High-Performance Computing*, PLDI 2013 | a typed low-level language inside of a dynamic one (docs/INFIX.md) |

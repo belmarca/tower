@@ -10,7 +10,7 @@
 ;;         fails   no effect, but may trap
 ;;         alloc   allocates a small, fixed amount
 ;;         low     only for low-level procedures; low.scm adds those operations
-;; An operation with neither pure nor fails has an effect.
+;; An operation with neither pure nor fails has an effect. If its name ends in !, it must be one: see check-operations.
 
 (define primitive-list
   '(;; Pairs
@@ -83,7 +83,7 @@
     (%dynamic 0 any fails) (%set-dynamic! 1 none)
     (%blame! 1 none) (%note-caller! 1 none)                  ; for debuggers: see lib/eval.scm
     (%line 1 none)                       ; the call that follows is here: see src/expand.scm
-    (%thread 0 any fails) (%set-thread! 1 none) (%record-cas! 4 bool test fails)
+    (%thread 0 any fails) (%set-thread! 1 none) (%record-cas! 4 bool test)
     (%hold! 0 none) (%let-go! 0 none)))      ; no interruptions between these: HOLD in runtime/c/vm.h
 
 ;; Procedures provided by the target's runtime: (name number-of-arguments).
