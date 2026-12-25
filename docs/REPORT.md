@@ -102,9 +102,10 @@ This caught a real bug today. A change that removes tests for space and interrup
 | 15% round, R7RS error messages, unused constants left out, cleaning up after failed builds | passed every check, in `main` since noon |
 | Continuations | two of four steps done, then the full check |
 | Fewer tests for space and interrupts | repaired, being tested |
-| Better inlining (1.6% fewer instructions in the programs' own code); cheaper tests of tags | being tested |
-| Cheaper reading of the interrupt flag | one program got 3.6% slower, being studied |
-| Faster rebuilds, tables for gdb, host code from R7RS | nearly done, being tested |
+| Better inlining, cheaper strings, ports and tables, tables for gdb no longer loaded | together 9.2% fewer instructions in the real programs, full check running |
+| Cheaper reading of the interrupt flag | works, but gains only 0.2% in real programs, and a loop that waits for memory written by C could hang: left out |
+| Comparisons of three numbers in line (kdtree −19%), host code from R7RS | done, in the next check |
+| Faster rebuilds | being tested |
 
 ## Your ideas
 
@@ -130,14 +131,23 @@ Promises that are tested hardly help: the compiler finds most of them itself. Tr
 
 **Arenas.** I recommend against them. Reusing warm memory gained nothing measurable, so the most an arena can save is the collector's time, about 7.5% over 8 real programs and 17% in json. The price is a check at every store, or a promise that no older object points into the arena. Blocks of raw memory for numbers and bytes, managed by hand, already work at the low level. What is missing is a typed block with checked access.
 
-**Ahead of time instead of a JIT.** We are counting how many type checks could go if a procedure had two entries, one for callers that have already made the checks. It is one body, not many versions, so the code stays small. Nothing is built before you decide.
+**Ahead of time instead of a JIT.** Counted in four of the real programs: the most that each way of removing type tests could save, in percent of the program's instructions. Nothing is built.
+
+| | diff | markdown | pratt | query | Code size |
+|:---|---:|---:|---:|---:|:---|
+| **Types over the whole program** | 6.8 | 7.0 | 4.2 | 4.5 | smaller |
+| Two entries for each procedure | 1.5 | 6.3 | 1.1 | 1.4 | larger |
+| Two versions of loops and joins | 7.4 | 0.5 | 0.4 | 0.4 | larger |
+| Always the same type, but nothing proves it | 6.9 | 12.2 | 13.6 | 9.5 | larger |
+
+I recommend types over the whole program: they help in all four, make the code smaller, and decide nothing at run time. My favourite, two entries, pays in only one program of four. The last row is what a JIT could reach before it pays for its guards, or a promise in the source for nothing. Your idea of a statically typed part of R7RS would find little to work on: procedures in which every test can be proved run only 4 to 14% of the instructions.
 
 **C in infix notation.** A design and a draft exist. You will see examples first.
 
 ## Questions for you
 
 1. **Hints:** is this order right? Comparisons of three or more numbers, vectors of doubles, `assume` with a trusting build, then unchecked code. I would do the first two in any case, since they are safe.
-2. **Type checks:** ahead of time with two entries, at run time, or leave them as they are?
+2. **Type checks:** build the analysis of types over the whole program? Modules compiled separately, `eval` and the REPL would keep their tests.
 3. **Generations:** close the question with "no", and keep the branch as a record? Take the 32 MB limit, with its price?
 4. **R7RS as the default** for files without `import` and for the REPL? Today it is the core language.
 5. **Arenas:** drop them, and build typed blocks of raw memory instead?
