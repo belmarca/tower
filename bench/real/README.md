@@ -59,10 +59,16 @@ memory at its peak, start included. Ratio: Tower to the faster of the other two.
 | rsa | 0.36 | 0.61 | 0.34 | 1.06 | 11 | 22 | 47 |
 | sheet | 0.31 | 0.97 | 0.87 | 0.35 | 65 | 247 | 153 |
 
+**The row `sheet` is wrong, and with it the means over all 12:** Chez and Gambit got a `delete-duplicates` from `support/lists.scm` that copies the list for each element, ours does not. It will be measured again.
+Without this row, Tower needs 1.31 times the time of Chez.
+
 Geometric means: Tower needs 1.18 times the time of Chez and 0.69 times that of Gambit. Chez is faster in 11 of the 12 programs.
 
 - The machine was not empty: a load of about 6 on 16 cores, from other compilers. The spread of the runs was not recorded.
-- The mean against Chez leans on sheet, which is not explained yet; without it, it is 1.31.
+- **The row of sheet is unfair to Gambit and Chez**, and so is the mean of 1.18 that leans on it: `support/lists.scm` gave them a
+  `delete-duplicates` that copies the rest of the list for each element, which ours does not do. It is corrected, but the times above are from
+  before; with it, Chez needed roughly a quarter less time and Gambit a tenth less (busy machine). To be measured again. Without sheet the mean
+  against Chez is 1.31.
 - The place of the code in memory alone can move a time by up to 20%, so ratios near 1.3 or below say little about one program. events, query
   and squeeze are such; that Chez is ahead in 11 of 12 is not in doubt because of it.
 - Sizes were changed before this table, to come to about half a second or more; nothing was changed because of what Tower is good or bad at.

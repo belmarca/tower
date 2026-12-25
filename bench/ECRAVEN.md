@@ -1,7 +1,7 @@
 # ecraven's r7rs-benchmarks
 
-Written with `tools/r7rs-benchmarks DIRECTORY --share .1 --runs 5 --compare` on 25 December 2026, 07:10 to 07:30, main dd0d705, AMD Ryzen 7 PRO 6850U, hardly any other
-load. Seconds that each program shows, so without the time to start; a tenth of the usual number of iterations, least of five runs by turns, one processor, at most 1200 MB for our heap.
+Written with `tools/r7rs-benchmarks DIRECTORY --share .1 --runs 5 --compare` on 25 December 2026, 07:10 to 07:30, main dd0d705, AMD Ryzen 7 PRO 6850U, with a few other
+jobs of low priority on the 16 processors (load 4 to 6), which all four systems met alike. Seconds that each program shows, so without the time to start; a tenth of the usual number of iterations, least of five runs by turns, one processor, at most 1200 MB for our heap.
 Gambit v4.9.7-86, Chez 10.4.1 (optimize-level 2), Bigloo 4.7b. The programs are not part of this repository: https://github.com/ecraven/r7rs-benchmarks.
 
 **Geometric means of the ratio to the fastest system of each program:** ours 1.22 (itself the fastest in 25 programs), Chez 1.60 (12), Gambit 1.70 (5), Bigloo 1.82 (12).

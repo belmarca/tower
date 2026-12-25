@@ -35,6 +35,7 @@ if ! command -v python3 >/dev/null; then echo "python3 not found: no random prog
 python3 "$here/records.py"
 python3 "$here/checks.py"
 python3 "$here/inline.py"
+"$here/counts.sh"
 python3 "$here/fuzz/ranges.py" --count 2
 python3 "$here/sizes.py"
 python3 "$here/fuzz/test_limits.py"
