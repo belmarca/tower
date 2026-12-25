@@ -86,6 +86,10 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
       of a 308-line module 1.3 to 1.6 s of CPU instead of 6 to 7, nothing changed 0.04 s instead of 0.19. From nothing a module costs gcc 16% more CPU, but several
       parts are compiled at once
 - [x] **Separate compilation is the default**, `--whole` for one small executable. `fib` from nothing: 0.58 s of CPU instead of 10.8 (`gsc -exe`: 1.39)
+- [~] **Why `hello` has 812 KB** (R7RS, 25 December; savings computed from the graph of references, not measured). Most of it is arithmetic: products and quotients of large integers 118 KB, flonums to and
+      from text 78, integers 59; unwinding tables 75; tables of Unicode 54, which only the library's start-up code mentions, to store them in their variables. Being done: static data in pieces *and* library variables with constant values set as those of procedures are, so that the linker can drop both (at most -54 KB; pieces alone gave 2.5); whether a name could be a
+      number, from its spelling alone (-67). Being tried: unwinding tables in a section that is not loaded (-75 in a stripped file; without any, gdb loses the stack of some programs). *Later*: whoever makes a type keeps its printer, up to 395 of the 812 KB together with the first two; but a maker that
+      we forget would give a wrong message at the worst moment
 - [~] Smaller executables without `--whole` (1.4 MB; whole 0.44): the linker takes only the procedures of the library that are needed (branch
       `small`; the prototype makes fib as small as `--whole`, 446 KB, for 0.025 s more in the linker)
 - [ ] `,trace` in the REPL does not see calls from modules to the library: objects of their own for it, about 15 lines, but a second compilation
@@ -179,6 +183,20 @@ Fast builds still count, as far as the development loop needs them. The expander
       (geometric mean of ours / Chez 1.31 over 11; `sheet`, where we lead, is being measured again: a procedure that Chez and Gambit got from us was quadratic; main dd0d705, 25 December): diff 2.14, markdown 1.40, pratt 1.39, minilang 1.36, events 1.32, query 1.31, squeeze 1.31, kdtree
       1.25, json 1.12, infer 1.10, rsa 1.06. **So this table comes before ecraven's from now on.** First finds: `(<= a x b)` with three operands made a list (23% of diff; repaired on `variadic`);
       the variables of nested loops with a call go through memory four times per turn (up to 22% of the rest of diff; branch `loops-in-place`). The causes are being counted, over all programs
+- [ ] **Calls and continuations first** (the owner, 25 December: "push the envelope"). What the literature says: native `ret` instead of a jump gives 2 to 7% on recursive programs, 1 to 2% on
+      mixed ones (Farvardin, Reppy 2020), so the return jump is not our problem, and direct C functions for closures gave 4 to 14% by hand (DIRECT.md). What we do: space tests only where a frame is really
+      pushed (`lazy-tests`); `call/cc` and `guard` that only escape compiled to jumps, and returning to a captured frame without a copy (`escapes`)
+- [ ] **Doors: one body, two entries** (being counted, not built; question 19). Tests that a procedure surely makes on its parameters move to its start, and a caller that has proved them enters behind them. Chosen
+      when compiling, so nothing is chosen at run time, and the code grows by tests, not by bodies. In diff, markdown and pratt 10, 17 and 11% of the executed tests ask what the other side of a call knew
+- [ ] **Hints to the compiler, and programs that promise to be right** (the owner, 25 December; branch `hints`, design first). *A promise about data*, `(assume (vector? v))` as in SRFI 145: in a checked build it is
+      one test, after which the loop behind it needs none, so it is fast **and** safe; in a trusting build it is not tested at all. *A promise about code*, as Gambit's `(declare (not safe))`, for a body or a file. Same source,
+      two builds: what the trusting one assumes, the checked one has tested. The most that unsafe code can give (time, FASTER.md): puzzle 0.53, array1 0.72, fft 0.82, simplex 0.85, others 0.86 to 1.0. More can
+      only come from data without tags: vectors of doubles and words, records with raw fields. Standard Scheme programs stay fully safe
+- [ ] **Arenas** (the same day): `(with-arena e)` allocates in blocks of its own, copies the value of e out, and gives the blocks back without looking at what is dead. What a store into an older object may do has to be
+      decided. A copying collector does not look at what is dead either, so the gain is at most the collector's share: 8% of the instructions of our real programs, 28% in json. To be estimated before anything is built
+- [ ] **Generations as a build option** (the same day): possible, the barrier is a macro. For short pauses and less memory, not for speed (question 9). Price: the library compiled twice, all suites twice
+- [~] **C and low-level code in infix, without strings** (`infix`; after Bélanger and Feeley's syntax for JavaScript and Python in Gambit). Designed (docs/INFIX.md there), being built: `\c:double{ sqrt(`x:double) }` for C,
+      which we do not parse, only find its end; `\(h ^ x) * 5` for our own low-level language. First of all R7RS programs must be able to use host code at all: `(tower host)`
 - [~] **What a call costs** (counted in the 12 real programs, branch `inlining`): calls and returns take **24 to 51% of all instructions** (pratt 51, query 49, infer 48, minilang 45). A known call with its
       return is 24 instructions, an unknown one 32, each saved value 4 more. Next: these 24 one by one, beside what Chez executes (`cheap-calls`). Everything that Chez puts in line and we do not
       is at most 5% on average, 9% in the best program: `map` with a lambda makes a closure and an unknown call for each element (733 instructions for 10, a loop by hand 342);
