@@ -136,6 +136,8 @@ problems were fixed on the way; these remain, the most annoying first.
       (667 in one body: 22 s)
 - [x] Regular expressions in linear time, constant ones compiled to code (`(include-library "regexp")`, REGEXP.md)
 - [ ] Regular expressions for R7RS programs; alternatives of words (1.4 times the instructions of glibc)
+- [~] The code after each join point is repeated: 500 `cond`s in one body give 127 MB of C. Share it above some size, at no cost at run time
+      (branch `lighter`)
 - [~] gcc's time for interruptible loops that reach each other: each becomes a C function with all that it reaches
 - [ ] `format`; optional and keyword arguments; records as keys of tables
 
