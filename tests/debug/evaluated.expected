@@ -36,4 +36,7 @@ Type ,help for help.
 1> > > > error: vector-ref: not a vector: (1) 0
   0 in first-of (typed:52): a = 1, l = (2 3), b = (1)
 1> (1 (1))
+1> > > error: car: not a pair: 6
+  0 in pick (typed:57): arguments = (5 6), a = 5, b = 6
+1> (5 6)
 1> > 

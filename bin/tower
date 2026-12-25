@@ -38,6 +38,7 @@
 # TOWER_CACHE (a directory for compiled modules, instead of .tower next to each),
 # TOWER_REPLAY (build/tower-replay, the same with -DREPLAY).
 set -e
+trap 'exit 130' HUP INT TERM           # and so do what is to be done at EXIT
 root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
 # Our static data are full of addresses. The loader has to be told where: in 24 bytes for each of them, or like this
@@ -184,7 +185,6 @@ if [ -z "$whole$debug$steps" ]; then    # the compiler links, and calls us with 
 fi
 
 temporary=$(mktemp -d); trap 'rm -rf "$temporary"' EXIT
-trap 'exit 130' INT TERM
 case $input in
     *.c) c=$input ;;
     *)   c=$temporary/program.c
