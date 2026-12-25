@@ -501,14 +501,14 @@
                              (lambda (self) (call (list 'known (fn-label f) self) atoms k))))))))))
           ((and g (or (known-global? g) (global-linked? g)))
            (let ((params (caddr (global-value g))) (rest? (list-ref (global-value g) 3)))
-             (if (takes? (global-value g) args)
+             (if (and (takes? (global-value g) args) (not (split? (global-value g))))
                  (lower-atoms args
                    (lambda (atoms)
                      (with-rest-list atoms params rest?
                        ;; %trap does not return: whatever comes next is unreachable.
                        (lambda (atoms) (call (list 'known (global-name g)) atoms (if (eq? (global-name g) '%trap) return-k k))))))
                  (begin                   ; by the procedure's value, which may be in the library
-                   (warn-arguments (global-name g) (fn-source current-fn))
+                   (if (not (takes? (global-value g) args)) (warn-arguments (global-name g) (fn-source current-fn)))
                    (lower-atom op (lambda (fa) (lower-atoms args (lambda (atoms) (call fa atoms k)))))))))
           ((and g (runtime-procedure? (global-name g)) (= (length args) (cadr (assq (global-name g) runtime-procedures))))
            (lower-atoms args (lambda (atoms) (call (list 'known (global-name g)) atoms k))))

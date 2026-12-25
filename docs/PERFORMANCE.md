@@ -59,10 +59,27 @@ runs each: trust the direction, not the digits.
 
 ## Placement
 
-The same machine code of fib takes 0.45, 0.50, 0.53 or 0.54 s when it starts 0, 16, 32 or 48 bytes
-after a multiple of 64 (fib 37, minimum of 25 interleaved runs, Ryzen 6850U). That is more
-than most changes above bring. So: a difference below 25% in one small program says nothing
-by itself. Count instructions, or compare at equal offsets.
+The same instructions take more or less time at another place. What counts is the address of the hot code modulo 64, the size of a
+cache line. Segments start at multiples of 16, so there are four places, and any change to the code in front of them
+may move them to another. The time at each, relative to the least (the same objects, linked with 0, 16, 32 or 48
+bytes in front of the program's own; mean of two orders of the objects; the least CPU time of 7 runs by turns, Ryzen 6850U, Zen 3+, busy machine):
+
+| | 0 | 16 | 32 | 48 | slowest/fastest | the other order, same place |
+|---|--:|--:|--:|--:|--:|--:|
+| lattice | 1.00 | 1.21 | 1.12 | 1.06 | 20.6% | 2.2% |
+| fib | 1.02 | 1.05 | 1.13 | 1.00 | 12.7% | 1.3% |
+| bytecode | 1.09 | 1.02 | 1.00 | 1.05 | 8.8% | 3.7% |
+| nqueens | 1.02 | 1.05 | 1.07 | 1.00 | 7.0% | 1.7% |
+| spectral-norm | 1.04 | 1.00 | 1.00 | 1.03 | 3.9% | 2.2% |
+| quicksort | 1.02 | 1.00 | 1.01 | 1.00 | 2.5% | 2.1% |
+| conform, earley, sha256 | | | | | 1.1 to 1.9% | 1.6 to 3.1% |
+
+The last column is about the noise of the measurement. So the order of the objects, their distances and the place of the data and of `vm`
+do not matter in these programs. No place is good for all of them.
+
+**Comparing times.** One executable of each version cannot show a difference below 10 or 20%, however often it runs. `tools/compare-times` links
+each program for all four places and compares the means: it shows differences of about 3% in one program, if the machine is not too busy.
+Counting instructions has no such problem, but does not see these effects at all.
 
 ## Parts
 
@@ -134,6 +151,44 @@ Lines are indented by 60 columns at most: of the 12.3 MB for one `cond` of 1000 
 `tests/compiler/sizes.py` checks that twice as many forms of a kind take at most 2.3 times the C, without measuring time; `--table` prints
 the sizes and seconds for 125 to 1000 of them.
 
+## Calls, returns and loops
+
+Three changes that every program gets:
+
+- **A. Unused registers keep what they hold.** A jump passes six registers, and we cleared those that it does not use. Nobody reads them
+  (`UNUSED` in runtime/c/vm.h), but `self` was saved when a procedure waits for a collection; now it is only if the procedure
+  reads it (`WITH_SELF`). In C one says "anything" with an empty instruction that is said to set the variable. An earlier attempt gave nothing: GCC
+  takes identical ones for the same, makes one, and copies its result to the other registers. So they are numbered.
+- **B. A loop is not tested when it is entered**, only when it goes around: the segment has just made its own test.
+- **C. A call of slow arithmetic needs no space test in the segment that makes it**, as that procedure always tests. Many returns
+  tested only for such a call.
+
+Millions of instructions, own code and library, of ecraven's programs with 2% of the iterations (`tools/r7rs-benchmarks --system count`):
+
+| | before | A | A, B | A, B, C | |
+|---|--:|--:|--:|--:|--:|
+| conform | 877 | 770 | 766 | 766 | -13% |
+| quicksort | 1000 | 940 | 939 | 889 | -11% |
+| matrix | 388 | 359 | 350 | 345 | -11% |
+| lattice | 5234 | 4882 | 4786 | 4785 | -9% |
+| scheme | 770 | 700 | 703 | 703 | -9% |
+| nqueens | 6210 | 5878 | 5878 | 5796 | -7% |
+| maze | 202 | 181 | 178 | 173 | -14% |
+| cpstak | 42998 | | 40961 | 40961 | -5% |
+| nucleic | 343 | 333 | 332 | 331 | -3% |
+
+CPU time against before, the least of 9 runs by turns, on a busy machine, so good to a few percent only; programs that run for less than 0.1 s are left out:
+
+| | s before | A | A, B | A, B, C |
+|---|--:|--:|--:|--:|
+| lattice | 1.057 | 0.96 | 0.92 | 0.90 |
+| nqueens | 1.074 | 1.00 | 0.99 | 0.97 |
+| quicksort | 0.197 | 1.00 | 0.96 | 0.95 |
+| conform | 0.188 | 0.94 | 0.92 | 0.93 |
+| scheme | 0.157 | 0.82 | 0.94 | 0.90 |
+
+A alone gives nqueens and quicksort 5 to 6% fewer instructions and no time. The code of the compiler shrinks from 4478 KB to 4349, that of fib with its library from 249 to 240.
+
 ## Dead ends
 
 - **A case for flonums in line where `x` is compared with an exact constant**, `(> x 7)` in R7RS programs. Only fixnums are; a
@@ -146,6 +201,7 @@ the sizes and seconds for 125 to 1000 of them.
   path for flonums takes space, for a box, and yet every return tests. Testing on that path
   only, by putting the popped frame back, saves 5 of 44 instructions for each call of fib, about 6% of
   the time. It works, but takes 75 lines of analysis to know where one may still go back.
+  For slow paths that call a procedure, C above does it without going back; for boxes the test remains.
 
 - **A higher inline limit for all procedures** (20, 28, 40): the C code of the compiler grows by
   2.5%, 8%, 9%. Of sha256, spectral-norm, nbody and bytecode only the first two gain,

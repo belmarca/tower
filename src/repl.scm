@@ -343,6 +343,7 @@
   (find (lambda (u) (string-prefix? (string-append (symbol-name (unit-name u)) "#") (symbol-name name))) (used-units)))
 
 (define (evaluate-item item)
+  (forget-assigned! item)
   (match item
     (('define name marked)
      (let* ((e (without-marks marked)) (x (if (specialize-form? e) (with-known-values e) marked)))
@@ -363,6 +364,14 @@
 
 ;; Procedures defined here, latest first: (name core-form compiled?)
 (define definitions '())
+;; What some expression assigns is not among them: ,compile would give it the value of its definition again. And it is not
+;; what others call directly: they look at the variable.
+(define assigned '())
+(define (forget-assigned! item)
+  (for-each (lambda (name)
+              (set! assigned (cons name assigned))
+              (if (assq name definitions) (remember-definition! name #f)))
+            (filter (lambda (name) (not (memq name assigned))) (assigned-names (list item)))))
 (define (remember-definition! name e)
   (let ((old (assq name definitions)))
     (cond (open-calls? #f)
@@ -371,7 +380,7 @@
           ((and old (caddr old))
            (print "note: other compiled procedures may still use the old " (%without-prefix name) "; ,compile again to update them")))
     (set! definitions (filter (lambda (d) (not (eq? (car d) name))) definitions))
-    (if (or (lambda-form? e) (specialize-form? e)) (set! definitions (cons (list name e #f) definitions)))))
+    (if (and (or (lambda-form? e) (specialize-form? e)) (not (memq name assigned))) (set! definitions (cons (list name e #f) definitions)))))
 
 ;; (define p (specialize f a ...)): the definition is used twice, now and by ,compile. So we
 ;; evaluate f and the arguments here, once, and put their values in place of the expressions:

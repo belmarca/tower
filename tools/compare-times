@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Is NEW faster than OLD? Both are trees with a built compiler: copies or worktrees of this repository.
+
+    tools/compare-times OLD NEW                    the programs in bench/
+    tools/compare-times OLD NEW fib sha256=300     only these; with another size than `time' in bench/bench.toml
+    tools/compare-times OLD NEW --r7rs DIR r7rs/lattice r7rs/conform
+                                                   ecraven's (see tools/r7rs-benchmarks), or r7rs/all
+    tools/compare-times . . --new-opt "-O2 -falign-loops=32"      the same tree, other options for gcc
+        --runs N        of each executable (5)
+        --old-opt, --new-opt     OPT for bin/tower (-O2)
+        --whole         compile with bin/tower --whole
+        --same          compare the source of NEW's bench/ in both trees, not each its own
+
+The same instructions take up to 21% more time at another place: what counts is the address modulo 64, the size of a
+cache line (docs/PERFORMANCE.md, "Placement"). Any change moves the code behind it, so one executable of each says little,
+however often it runs. Segments start at multiples of 16: that leaves four places. We link each program for all of them, with
+0, 16, 32 and 48 bytes in front of each object, and all that twice, with the objects in another order, which should make no
+difference: so it shows the noise. Of each of the 8 executables we take the least CPU time (of user code) of N runs, all by turns,
+on one processor of ours (TOWER_CORES=1). Then for each program:
+
+    old, new        seconds, the geometric mean over the places
+    new/old         their ratio, and by how much noise may have changed it (with 95% probability not more).
+                    If 1 is within that, `no difference shown'
+    by place        the slowest place against the fastest, old and new
+
+The last line is the geometric mean of the ratios. Compiling takes longer than running: the first time, gcc
+compiles the library for each tree. The programs of the second tree are compiled by its own compiler."""
+import argparse, glob, importlib.machinery, importlib.util, math, os, random, re, resource, shutil, statistics, subprocess, sys, tempfile, tomllib
+
+HERE = os.path.realpath(__file__)
+ROOT = os.path.dirname(os.path.dirname(HERE))
+PLACES = [(order, padding) for order in range(2) for padding in (0, 16, 32, 48)]
+T95 = 2.31                              # Student's t, for the 8 differences between the orders
+
+
+def cc(arguments):
+    """gcc, called by bin/tower. An executable is linked once for each place: program.0, program.1, ..."""
+    if "-c" in arguments or "-shared" in arguments or "-o" not in arguments:
+        return subprocess.run(["gcc", *arguments]).returncode
+    at = arguments.index("-o")
+    output, rest = arguments[at + 1], arguments[:at] + arguments[at + 2:]
+    with tempfile.TemporaryDirectory() as directory:
+        objects, others = [], []
+        for a in rest:
+            if a.endswith(".a"):                # its objects, as an archive is always one block
+                inside = os.path.join(directory, str(len(others)))
+                os.mkdir(inside)
+                subprocess.run(["ar", "x", os.path.abspath(a)], cwd=inside, check=True)
+                objects += sorted(glob.glob(inside + "/*.o"))
+            else:
+                (objects if a.endswith(".o") else others).append(a)
+        orders = [objects, random.Random(1).sample(objects, len(objects))]
+        for i, (order, padding) in enumerate(PLACES):
+            space = f"{directory}/{padding}.o"          # retained (R), though nobody refers to it
+            subprocess.run(["gcc", "-x", "assembler", "-c", "-", "-o", space], check=True, text=True, input=
+                           f'.section .text,"axR",@progbits\n.p2align 6\n.skip {64 + padding}\n.section .note.GNU-stack,"",@progbits\n')
+            spaced = [x for o in orders[order] for x in (space, o)]
+            status = subprocess.run(["gcc", *spaced, *others, "-o", f"{output}.{i}"]).returncode
+            if status:
+                return status
+    shutil.copy(output + ".0", output)
+    return 0
+
+
+def r7rs_tool():
+    path = ROOT + "/tools/r7rs-benchmarks"
+    spec = importlib.util.spec_from_loader("r7rs_benchmarks", importlib.machinery.SourceFileLoader("r7rs_benchmarks", path))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Program:
+    def __init__(self, name, o, sizes):
+        self.name, _, size = name.partition("=")
+        self.theirs = self.name.startswith("r7rs/")
+        self.arguments = [size or str(sizes.get(self.name, ""))] if not self.theirs else []
+        self.arguments = [a for a in self.arguments if a]
+        self.o, self.input = o, None
+
+    def build(self, tree, side, opt):
+        self.directory = f"{self.o.directory}/{self.name.replace('/', '-')}"
+        here = f"{self.directory}/{side}"
+        os.makedirs(here)
+        base = os.path.basename(self.name)
+        if self.theirs:
+            with open(f"{here}/{base}.scm", "w", encoding="utf-8") as f:
+                f.write(r7rs_tool().source_for("tower", self.o.r7rs, base))
+        else:
+            source = (self.o.new if self.o.same else tree) + "/bench/"
+            shutil.copy(source + base + ".scm", here)
+            shutil.copytree(source + "support", here + "/support")
+        environment = dict(os.environ, OPT=opt, CC=f"{sys.executable} {HERE} --cc")
+        made = subprocess.run([tree + "/bin/tower", *["--whole"] * self.o.whole, base + ".scm", "-o", base], cwd=here, env=environment,
+                              capture_output=True, text=True)
+        if made.returncode or not os.path.exists(f"{here}/{base}.0"):
+            sys.exit(f"{self.name} in {tree}: not built\n{made.stderr[-2000:]}")
+        return [f"{here}/{base}.{i}" for i in range(len(PLACES))]
+
+    def prepare(self, executable):              # theirs: as many iterations as take about half a second
+        if not self.theirs:
+            return
+        for name in ("inputs", "outputs"):
+            if name == "inputs":
+                os.symlink(self.o.r7rs + "/inputs", self.directory + "/inputs")
+            else:
+                os.mkdir(self.directory + "/outputs")
+        with open(f"{self.o.r7rs}/inputs/{os.path.basename(self.name)}.input", encoding="utf-8") as f:
+            text = f.read()
+        count = re.search(r"^\s*(?:;.*\n\s*)*(\d+)", text)
+
+        def write(n):
+            self.input = self.directory + "/input"
+            with open(self.input, "w", encoding="utf-8") as f:
+                f.write(text[:count.start(1)] + str(n) + text[count.end(1):])
+        write(1)
+        write(max(1, min(int(count[1]), round(.5 / max(self.run(executable), .001)))))
+
+    def run(self, executable):
+        before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime
+        with open(self.input or os.devnull) as f:
+            status = subprocess.run([executable, *self.arguments], cwd=self.directory, stdin=f, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, env={**os.environ, "TOWER_CORES": "1"}).returncode
+        if status:
+            sys.exit(f"{executable} {' '.join(self.arguments)}: exit status {status}")
+        return resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime - before
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("old")
+    p.add_argument("new")
+    p.add_argument("programs", nargs="*")
+    p.add_argument("--runs", type=int, default=5)
+    p.add_argument("--old-opt", default="-O2")
+    p.add_argument("--new-opt", default="-O2")
+    p.add_argument("--r7rs")
+    p.add_argument("--whole", action="store_true")
+    p.add_argument("--same", action="store_true")
+    o = p.parse_args()
+    o.old, o.new = os.path.abspath(o.old), os.path.abspath(o.new)
+    o.r7rs = o.r7rs and os.path.abspath(o.r7rs)
+    with open(ROOT + "/bench/bench.toml", "rb") as f:
+        sizes = {k: v["time"] for k, v in tomllib.load(f)["programs"].items() if "time" in v}
+    names = []
+    for n in o.programs or sizes:
+        names += sorted("r7rs/" + f[:-6] for f in os.listdir(o.r7rs + "/inputs") if f.endswith(".input")) if n == "r7rs/all" else [n]
+    if not o.r7rs and any(n.startswith("r7rs/") for n in names):
+        p.error("r7rs/...: needs --r7rs DIR")
+    print(f"{'':16}{'old s':>8}{'new s':>8}{'new/old':>9}{'':>8}   by place")
+    ratios, errors = [], []
+    with tempfile.TemporaryDirectory(prefix="compare-times.") as o.directory:
+        for name in names:
+            program = Program(name, o, sizes)
+            sides = [program.build(o.old, "old", o.old_opt), program.build(o.new, "new", o.new_opt)]
+            program.prepare(sides[0][0])
+            least = {x: math.inf for side in sides for x in side}
+            for i in range(o.runs):
+                order = list(least)
+                random.Random(i).shuffle(order)
+                for x in order:
+                    least[x] = min(least[x], program.run(x))
+            logs = [[math.log(max(least[x], .001)) for x in side] for side in sides]
+            old, new = map(statistics.mean, logs)
+            half = len(PLACES) // 2
+            # The two orders of a place differ by d; so one executable has the variance d^2 / 2, and the mean of 8 an eighth of it.
+            error = T95 * math.sqrt(sum(statistics.mean((l[i] - l[i + half]) ** 2 for i in range(half)) / 2 / len(PLACES) for l in logs))
+            by_place = [max(m) - min(m) for m in ([(l[i] + l[i + half]) / 2 for i in range(half)] for l in logs)]
+            ratios.append(new - old)
+            errors.append(error)
+            print(f"{program.name:16}{math.exp(old):8.3f}{math.exp(new):8.3f}{math.exp(new - old):9.3f} +-{error:5.1%}"
+                  f"   {math.exp(by_place[0]) - 1:5.1%} {math.exp(by_place[1]) - 1:5.1%}"
+                  f"{'' if abs(new - old) > error else '   no difference shown'}", flush=True)
+            shutil.rmtree(program.directory)
+    mean, error = statistics.mean(ratios), math.sqrt(sum(e * e for e in errors)) / len(errors)
+    print(f"{'geometric mean':32}{math.exp(mean):9.3f} +-{error:5.1%}{'' if abs(mean) > error else '                 no difference shown'}")
+
+
+if __name__ == "__main__":
+    sys.exit(cc(sys.argv[2:]) if sys.argv[1:2] == ["--cc"] else main())

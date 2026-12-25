@@ -181,8 +181,11 @@
         ((%only-eq? x) (assq x l))
         (else (let loop ((l l)) (and (pair? l) (if (r7:equal? x (caar l)) (car l) (loop (cdr l))))))))
 
-(define (r7:apply f a . l)
-  (apply f (let loop ((a a) (l l)) (if (null? l) a (cons a (loop (car l) (cdr l)))))))
+(define r7:apply
+  (case-lambda
+    ((f l) (apply f l))
+    ((f a l) (apply f (cons a l)))
+    ((f a . l) (apply f (let loop ((a a) (l l)) (if (null? l) a (cons a (loop (car l) (cdr l)))))))))
 
 ;; Compositions of three and four car and cdr that the core does not have.
 (define (r7:caaaar x) (car (caaar x)))
@@ -217,10 +220,29 @@
 (define (r7:vector-fill! v x . range)
   (%with-range 'vector-fill! range (vector-length v)
     (lambda (start end) (do ((i start (+ i 1))) ((= i end)) (vector-set! v i x)))))
-(define (r7:vector-append . l) (list->vector (append-map vector->list l)))
-(define (r7:vector-map f v . more) (list->vector (apply map f (map vector->list (cons v more)))))
-(define (r7:vector-for-each f v . more)
-  (if (null? more) (vector-for-each f v) (apply for-each f (map vector->list (cons v more)))))
+(define r7:vector-append
+  (case-lambda ((a b) (vector-append a b)) (l (list->vector (append-map vector->list l)))))
+;; What f has returned is put into a new vector at the end: f may return again.
+(define r7:vector-map
+  (case-lambda
+    ((f v)
+     (let ((n (vector-length v)))
+       (let loop ((i 0) (l '())) (if (< i n) (loop (+ i 1) (cons (f (vector-ref v i)) l)) (%reversed->vector l n)))))
+    ((f v w)
+     (let ((n (min (vector-length v) (vector-length w))))
+       (let loop ((i 0) (l '()))
+         (if (< i n) (loop (+ i 1) (cons (f (vector-ref v i) (vector-ref w i)) l)) (%reversed->vector l n)))))
+    ((f v . more) (list->vector (apply map f (map vector->list (cons v more)))))))
+(define (%reversed->vector l n)
+  (let ((v (make-vector n 0)))
+    (do ((i (- n 1) (- i 1)) (l l (cdr l))) ((< i 0) v) (vector-set! v i (car l)))))
+(define r7:vector-for-each
+  (case-lambda
+    ((f v) (vector-for-each f v))
+    ((f v w)
+     (let ((n (min (vector-length v) (vector-length w))))
+       (do ((i 0 (+ i 1))) ((= i n)) (f (vector-ref v i) (vector-ref w i)))))
+    ((f v . more) (apply for-each f (map vector->list (cons v more))))))
 
 ;;; ---------------------------------------------------------------- Bytevectors: core strings
 

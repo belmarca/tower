@@ -40,8 +40,7 @@ error: cannot share 1 0
 at time T
   0 in assq (lib/base.scm): l = ((plum . "5") (fig . 6)), x = plum
   1 in add-item! (tests/replay/back.scm:6): cart = #<cart items: (pear apple) total: 4>, name = plum
-  2 in for-each (lib/base.scm): f = #<procedure lambda tests/replay/back.scm:27>, l = (plum)
-  3 in %main
+  2 in %main: l = (plum)
 1> at time T
   0 in busy (tests/replay/back.scm:11): i = 0, l = (), n = 5000000
   1 in %main

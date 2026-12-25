@@ -109,8 +109,9 @@ object at a time, and prefetching comes too late: such a chain of 1500000 pairs 
 Tried without gain: queues of 4 and 16 (the same within the noise); prefetching what the word 8 further on points to (in dynamic 60% of the gain of
 the queue); copying at once, without the queue, what lies near the last object (slower by up to 46%: a jump that cannot be predicted).
 
-The next collection happens when as much has been allocated as was found alive, so the cost of collection is
-proportional to that of allocation. If less than 16 MB for each processor are alive, it waits for four times as much, up to these 16 MB,
+The next collection happens when twice as much has been allocated as was found alive, so the cost of collection is
+proportional to that of allocation. (With as much, not twice, 12 programs that allocate a lot take 20% more CPU time and 7% less memory at their
+peak, on average; the extremes in memory are nboyer, 25% less, and mperm, 25% more.) If less than 16 MB for each processor are alive, it waits for four times as much, up to these 16 MB,
 and at least for 4: copying a small heap often costs more than it saves, but a program that needs hardly any
 memory shall not take 16 MB more.
 

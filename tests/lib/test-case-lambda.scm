@@ -71,6 +71,15 @@
   (check (procedure-parameters two) '((a) (a b c . d)))
   (check (procedure-name two) 'two)
   (check (procedure-parameters (case-lambda ((x) x))) '((x))))
+;; Through a value: the entry goes to the clause. Only the clause with a rest parameter makes a list, and must test
+;; for space: nothing else in this loop does.
+(define many (case-lambda
+  (() 0) ((a b c d e) (- a e)) ((a b) (+ a b)) ((a . l) l) ))
+(define (call-often f n l) (if (= n 0) l (call-often f (- n 1) (f n 2 3))))
+(define (calls f)
+  (list (f) (f 1) (f 1 2) (f 1 2 3) (f 1 2 3 4) (f 1 2 3 4 5) (f 1 2 3 4 5 6) (apply f 1 (iota 300)) (call-often f 1000000 '())))
+(check (calls many) (list 0 '() 3 '(2 3) '(2 3 4) -4 '(2 3 4 5 6) (iota 300) '(2 3)))
+(check (calls (car (list many))) (calls (lambda l (apply many l))))
 
 ;; A variable that is assigned, or defined twice: calls see the new procedure, and the old one is as it was.
 (define changing (case-lambda ((a) (list 'old a)) ((a b) (changing (list a b)))))

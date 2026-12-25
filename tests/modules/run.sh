@@ -58,7 +58,7 @@ sed 1d out | tr '\n' ' ' | grep -qF '(define (cube x) (* x (* x (* x 1)))) 125' 
 echo "(print (list-tail '(1 2 3) 2))" >direct.scm
 echo "(exact-numbers) (print (gcd 12 18))" >direct-exact.scm
 echo "(import (scheme base) (scheme write)) (write (assoc 2 '((1 . 2) (2 . 3))))" >direct-r7rs.scm
-for t in direct:list_tail direct-exact:exact__gcd direct-r7rs:r7__assoc; do
+for t in direct:list_tail direct-exact:_gcd direct-r7rs:r7__assoc; do
     "$tower" ${t%:*}.scm -o direct && ./direct >/dev/null && objdump -d direct |
         awk -v f="<f_${t#*:}>" '/^[0-9a-f]+ </ { main = $2 ~ "^<f__main" } main && $NF == f { found = 1 } END { exit !found }' ||
         fail "a direct call, ${t%:*}"
@@ -293,6 +293,20 @@ cp .tower/m.interface one.interface; cp part1.scm part.scm; three "clauses again
 no$old"
 cp one.interface .tower/m.interface; three "clauses, an interface without them" "$old
 no$old"
+# Procedures of the library that a program uses only as values: the linker keeps what the program names, and leaves out
+# the rest of the library.
+echo "(display (map (lambda (p) (p 7 3)) (list + - * = < > <= >= min max bitwise-and bitwise-or bitwise-xor)))
+(display (map (lambda (p) (p list '(1))) (list map (lambda (f l) (for-each f l) '())))) (display ((car (list append)) '(1) '(2)))
+(display (map procedure? (list for-each /)))" >values.scm
+"$tower" values.scm -o p >/dev/null 2>&1        # may have to compile the library first, and say so
+expect "library procedures as values" "(10 4 21 #f #f #t #f #t 3 7 3 7 4)(((1)) ())(1 2)(#t #t)" both values.scm
+echo "(import (scheme base) (scheme write))
+(display (map (lambda (p) (p 7 3)) (list + - * / = < > <= >= min max gcd lcm)))
+(define (apply-to-vector f v) ((car (list apply)) f (vector->list v)))
+(display (map (lambda (p) (p list '#(1))) (list vector-map apply-to-vector)))
+(display (map procedure? (list map for-each append vector-for-each vector-append symbol=? boolean=?)))" >values.scm
+"$tower" values.scm -o p >/dev/null 2>&1
+expect "library procedures of R7RS as values" "(10 4 21 7/3 #f #f #t #f #t 3 7 1 21)(#((1)) (1))(#t #t #t #t #t #t #t)" both values.scm
 cp "$here/clauses.in" repl.in
 "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/out"
 check clauses-repl

@@ -148,15 +148,17 @@
 (define (%arity-message f got)
   (define (required p n) (if (pair? p) (required (cdr p) (+ n 1)) n))
   (define (at-least p) (if (pair? p) (at-least (cdr p)) (if (null? p) "" "at least ")))
+  ;; With q = (a b . more), nobody needs to know that there is (a b c), too.
+  (define (covers? q p) (and (not (list? q)) (list? p) (<= (required q 0) (required p 0))))
   (define (takes p)
     (let ((n (required p 0)))
       (string-append (at-least p) (number->string n) (if (= n 1) " argument" " arguments")
                      (if (null? p) "" (with-output-to-string (lambda () (write-char #\space) (write-limited p (current-output) 4 12)))))))
   (string-append "wrong number of arguments: " (procedure->string f)
                  (if (%description f)
-                     (let ((p (%part f 1)))
+                     (let* ((p (%part f 1)) (all (if (and (pair? p) (not (symbol? (car p)))) p (list p))))   ; `case-lambda': several
                        (string-append " takes "
-                                      (string-join (%map1 takes (if (and (pair? p) (not (symbol? (car p)))) p (list p))) ", or ")   ; `case-lambda': several
+                                      (string-join (%map1 takes (filter (lambda (p) (not (any (lambda (q) (covers? q p)) all))) all)) ", or ")
                                       ","))
                      "")
                  " got " (number->string got)))

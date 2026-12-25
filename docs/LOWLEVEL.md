@@ -4,8 +4,8 @@ Below the language with pairs, closures and a collector there is a smaller one: 
 loads and stores. It has the same syntax, the same macros and the same compiler. Nothing in it allocates, collects,
 checks a type or fails. Parts of the runtime can be written in it once, instead of once for each host.
 
-This is a prototype. Strings (`lib/low.scm`), UTF-8 for R7RS (`lib/r7rs/utf-8.scm`) and a small virtual machine
-(`examples/vm.scm`) use it.
+This is a prototype. Strings (`lib/low.scm`), UTF-8, characters, tokens and short numbers in the buffers of ports for R7RS
+(`lib/r7rs/utf-8.scm`, `lib/r7rs/buffers.scm`) and a small virtual machine (`examples/vm.scm`) use it.
 
 ## In one example
 

@@ -82,26 +82,26 @@ requires = ["gsi", "{root}/tests/gambit/run.scm"]
 run = "{root}/tests/gambit/run.scm {src}"
 measure = false
 
-# Programs, with the problem size for --check. The default sizes are in the
-# programs themselves. `variant_of`: only the C source differs; the other
+# Programs, with the problem size for --check, and for tools/compare-times: about
+# half a second. The default sizes are in the programs themselves. `variant_of`: only the C source differs; the other
 # languages' results are those of the original, and the program does not count
 # in the geometric mean.
 
 [programs]
-fib = { check = 15 }
-ack = { check = 3 }
-nqueens = { check = 6 }
-sieve = { check = 5000 }
-matmul = { check = 12 }
-nbody = { check = 100 }
-mandelbrot = { check = 16 }
-spectral-norm = { check = 12 }
-fannkuch = { check = 6 }
-quicksort = { check = 2000 }
-binary-trees = { check = 6 }
+fib = { check = 15, time = 39 }
+ack = { check = 3, time = 11 }
+nqueens = { check = 6, time = 12 }
+sieve = { check = 5000, time = 30000000 }
+matmul = { check = 12, time = 500 }
+nbody = { check = 100, time = 500000 }
+mandelbrot = { check = 16, time = 1100 }
+spectral-norm = { check = 12, time = 1200 }
+fannkuch = { check = 6, time = 10 }
+quicksort = { check = 2000, time = 1500000 }
+binary-trees = { check = 6, time = 17 }
 binary-trees-arena = { check = 6, variant_of = "binary-trees" }
-list-ops = { check = 500 }
-sha256 = { check = 1 }
-word-count = { check = 1000 }
-closures = { check = 60 }
-bytecode = { check = 60 }
+list-ops = { check = 500, time = 1000000 }
+sha256 = { check = 1, time = 300 }
+word-count = { check = 1000, time = 800000 }
+closures = { check = 60, time = 100000 }
+bytecode = { check = 60, time = 50000 }

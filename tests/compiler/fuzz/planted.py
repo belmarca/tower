@@ -75,6 +75,9 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      'vm.retry_count & WITH_SELF ? self : NOTHING', 'self'),
     ('lost-self', 'the closure is not saved when a procedure that reads it waits for a collection', 'src/backend-c.scm',
      '(if (and closure? (not label?)) " | WITH_SELF" "")', '""'),
+    ('slow-untested', 'slow arithmetic makes no space test, though its caller has made none either', 'src/backend-c.scm',
+     "(if (or (> cost 0) (eq? kind 'tested-entry))",
+     "(if (and (not (string-prefix? \"f__exact\" name)) (or (> cost 0) (eq? kind 'tested-entry)))", 'exact'),
     ('module-names', 'variables of different modules with one name are the same', 'src/modules.scm',
      '(if this-unit (symbol-append this-unit "#" name) name)', 'name', 'separate'),
     ('imported-names', 'an imported name wins over the definition of the module itself', 'src/modules.scm',
@@ -150,8 +153,8 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '(let* ((g (%integer-gcd a b)) (g (if', '(let* ((g 1) (g (if', 'arithmetic'),
     # Messages: hunted with mistakes.py, one program at a time
     ('not-in-the-program', 'a call with a wrong number of arguments is all that mentions a procedure of the library: it is not there', 'src/lower.scm',
-     '(fn-source current-fn))\n                   (lower-atom op (lambda (fa) (lower-atoms args (lambda (atoms) (call fa atoms k)))))',
-     "(fn-source current-fn))\n                   (lower-atoms args (lambda (atoms) (call (list 'proc (global-name g)) atoms k)))", 'mistakes'),
+     '(fn-source current-fn)))\n                   (lower-atom op (lambda (fa) (lower-atoms args (lambda (atoms) (call fa atoms k)))))',
+     "(fn-source current-fn)))\n                   (lower-atoms args (lambda (atoms) (call (list 'proc (global-name g)) atoms k)))", 'mistakes'),
     ('silent-assignment', 'an assignment defines the variable', 'src/compile.scm',
      "(eq? (car x) 'set-global!) (known? (resolve (cadr x))))", "(eq? (car x) 'set-global!))", 'mistakes'),
     ('no-place', 'a macro that fails does not say where it was used', 'src/expand.scm',
@@ -266,7 +269,7 @@ def hunt(copy, mode='gc', kinds=''):
         found = sorted(int(n) for n in re.findall(r'^case (\d+)', text, flags=re.M))
         if found:
             kinds = collections.Counter(
-                'not compiled' if 'NOT COMPILE' in l else 'died' if 'DIED' in l else 'stopped' if 'STOPPED' in l else 'wrong'
+                'died at once' if 'NOT COMPILE: status' in l else 'not compiled' if 'NOT COMPILE' in l else 'died' if 'DIED' in l else 'stopped' if 'STOPPED' in l else 'wrong'
                 for l in text.split('\n') if l.startswith('  compiled:'))
             return f'caught: {len(found)} of {done} programs, the first is number {found[0]} (' + \
                 ', '.join(f'{k}: {n}' for k, n in kinds.items()) + ')'
