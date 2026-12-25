@@ -58,7 +58,8 @@ its number of instructions, plus the places in all its states, plus, for each ju
 That is what gcc's time grows with; the number of states says little.
 
 - When we compile: above 2500 (`%re-largest-constant`), the pattern is treated as if it were known only at run time, without a message. The results are the
-  same. What is below took gcc at most 5 s and 170 MB, on a busy machine.
+  same. What is below takes gcc 1 to 3 s in usual cases; the worst found, a word of 100
+  letters, 11 s and 207 MB, on a busy machine: loops in loops are copied (one more copy for each loop around).
 - At run time: above 100000 (`%re-largest`) all states are forgotten, and made again as needed. At worst this happens
   all the time, and we follow the threads one by one, slowly but linearly: `(a|b)*a(a|b){12}c` takes 28 µs for each byte of random
   text, `(a|b)*a(a|b){300}c` 550 µs. The whole program needed 17 MB for 20000 bytes and for 80000, an empty one 12.
