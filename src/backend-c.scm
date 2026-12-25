@@ -691,9 +691,11 @@
       ((call) (k (if (untested-call? t) 'never 'needed) t))
       (else (k 'needed t))))
   (place body finish))
-(define (tests-or-returns? f)             ; does this procedure do one of these before anything else?
+;; Does this procedure make a test, or return, before it calls anything? That of %trap, which is called as if a primitive
+;; had failed (`emit-call'), is shown by check-tests like that of all others: so it must not count on this for itself.
+(define (tests-or-returns? f)
   (and (pair? f) (eq? (car f) 'known)
-       (or (rarely-called? f) (and (not (eq? (cadr f) 'apply)) (runtime-procedure? (cadr f))))))
+       (or (rarely-called? f) (eq? (cadr f) '%trap) (and (not (eq? (cadr f) 'apply)) (runtime-procedure? (cadr f))))))
 (define (repeatable? s)                  ; can s be done twice without anybody noticing? (%line and %blame! are for us)
   (or (atom? s) (memq (car s) '(free self global %global cell-ref %line %blame!)) (op-flag? (car s) 'pure) (op-flag? (car s) 'fails)))
 

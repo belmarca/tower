@@ -199,6 +199,6 @@
       ((join) (walk (list-ref t 4) tested? changed?) (walk (cadddr t) tested? #t))
       ((goto) #t)
       ((return) (if (and (not tested?) (> (segment-cost t) 0)) (wrong "space taken before it in" t)))
-      ((tail) (if (not (or tested? (and (tests-or-returns? (cadr t)) (= (segment-cost t) 0)))) (wrong "missing in" t)))
+      ((tail) (if (not (or tested? (and (tests-or-returns? (cadr t)) (not (eq? label '%trap)) (= (segment-cost t) 0)))) (wrong "missing in" t)))
       ((call) (if (not (or tested? (untested-call? t))) (wrong "missing in" t)))
       (else (if (not tested?) (wrong "missing in" t))))))
