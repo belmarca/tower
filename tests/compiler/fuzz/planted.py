@@ -20,7 +20,6 @@ from fuzz import COMPILER_MEMORY, ROOT
 from limited import run, stop_all_on_signals
 
 JOBS = os.environ.get('JOBS', '2')
-KNOWN = 'header,two,interrupt,relative'         # steps of projects.py that go wrong without any planted bug
 BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('parallel-assignment', 'variables of a loop that are exchanged are assigned one after the other', 'src/backend-c.scm',
      '(if clash?\n', '(if #f\n'),
@@ -146,7 +145,7 @@ def hunt_projects(copy):
     done = 0
     for count in (4, 12, 32):
         status, out, err = run([ROOT + '/tests/modules/projects.py', '--tree', copy, '--build', copy + '/build/projects', '--first', str(done), '--count', str(count),
-                                '--quick', '--jobs', JOBS, '--no-reduce', '--without', KNOWN], 7200, 4 * COMPILER_MEMORY)
+                                '--quick', '--jobs', JOBS, '--no-reduce'], 7200, 4 * COMPILER_MEMORY)
         done += count
         if status not in (0, 1):
             return f'the tester itself failed: {status}: ' + err.decode('utf-8', 'replace')[-300:]

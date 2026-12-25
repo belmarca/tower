@@ -18,7 +18,8 @@ ending() {                              # status output program [x]
     else
         got=$(timeout 60 "$root/bin/tower" run e.scm 2>&1; echo "status $?")
     fi
-    got=$(printf '%s\n' "$got" | sed 's/ (lib\/.*//')     # the lines of the library will change
+    # The lines of the library will change; the first executable has it compiled
+    got=$(printf '%s\n' "$got" | sed 's/ (lib\/.*//; /^tower: compiling the library.*once$/d')
     if [ "$got" = "$2
 status $1" ]; then
         passed=$((passed + 1))

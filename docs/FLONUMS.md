@@ -52,7 +52,7 @@ loops of `advance!` as C loops.
 
 The word `flonum` is optional: a record without it is what it is now, with the same C code. In such a field a flonum is stored
 raw, and storing anything else is an error that names the setter. Nothing has to be proven, so it holds in every mode: for exported
-records, with `tower -s`, in the REPL and with `eval`.
+records, in modules, in the REPL and with `eval`.
 
 **Layout.** The raw fields come last, as an object with raw contents inside the record:
 

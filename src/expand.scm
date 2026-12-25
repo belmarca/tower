@@ -368,7 +368,7 @@
   (lambda (x env)
     (check-syntax (and (= (length x) 2) (string? (cadr x)) (not (string=? (cadr x) ""))) x)
     (let ((path (included-path (cadr x))))
-      (list 'quote (try (lambda () (let ((text (read-file path))) (note-source! path text) text))
+      (list 'quote (try (lambda () (let ((text (read-file path))) (note-source! path text #f) text))
                         (lambda (c) (syntax-error (condition->string c) x)))))))
 
 (define-core-form 'if

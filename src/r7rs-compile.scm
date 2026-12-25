@@ -59,6 +59,7 @@
 (define (compile-r7rs-separate path)
   (expand-r7rs-file path #t
     (lambda (library literals program exported)
+      (note-library-symbols! library)
       (compile-module library (then-exit (append literals (set-uncaught program)))))))
 (define (compile-r7rs-library) (compile-library-items (r7rs-library (expand-library #t))))
 
