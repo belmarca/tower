@@ -28,9 +28,10 @@
   (some-part? (lambda (t) (case (car t) ((let) (effect? (caddr t))) ((do) (effect? (cadr t))) (else #f))) t))
 
 ;; Is this the procedure for what arithmetic hardly ever meets, integers of any size and ratios? We do
-;; not call it, but stop. So for direct functions this is no call.
+;; not call it, but stop. So for direct functions this is no call. Nor is eqv? of what is neither the same object
+;; nor a flonum: %same-number? is where the library asks lib/exact.scm.
 (define (exact-procedure? f)
-  (rare-operation? (called-name f)))
+  (let ((name (called-name f))) (or (eq? name '%same-number?) (rare-operation? name))))
 (define (exact-arithmetic? t)
   (some-part? (lambda (t) (case (car t) ((call) (exact-procedure? (caddr t))) ((tail) (exact-procedure? (cadr t))) (else #f))) t))
 (define (as-double? v) (and v (flonum-var? v)))        ; there is no variable if nobody uses the result

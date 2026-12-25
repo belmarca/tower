@@ -2,7 +2,7 @@
 ;; given, and macros that define macros. After the examples in M. Flatt, "Binding as Sets of Scopes"
 ;; (POPL 2016), with syntax-rules alone, so that other implementations can run them. Those with
 ;; procedural macros are in tower-syntax.scm.
-(import (scheme base) (check))
+(import (scheme base) (scheme case-lambda) (check))
 
 ;; What a macro inserts is not captured, what it gets is not captured by what it inserts.
 (check (let ((x 1)) (let-syntax ((m (syntax-rules () ((_) x)))) (let ((x 2)) (m)))) => 1)
@@ -151,4 +151,11 @@
 (check (let () (define-syntax q (syntax-rules () ((_ d) (quote d)))) (q (1 x #(y) . z))) => '(1 x #(y) . z))
 (define-syntax same (syntax-rules (a) ((_ a) 'literal) ((_ x) 'other)))
 (check (list (same a) (let ((a 1)) (same a)) (let () (define a 1) (same a)) (same b)) => '(literal other other other))
+;; ---- case-lambda: each clause binds its own
+(define-syntax by-count                  ; the rest parameter is the macro's
+  (syntax-rules () ((_ x one more) (case-lambda ((x) one) ((x . rest) (list more rest))))))
+(check (let* ((rest 'mine) (f (by-count x (list x rest) (list x rest)))) (list (f 1) (f 1 2 3))) => '((1 mine) ((1 mine) (2 3))))
+(define-syntax clauses (syntax-rules () ((_ clause ...) (case-lambda clause ... (rest (cons 'other rest))))))
+(check (let* ((rest 0) (f (clauses (() rest) ((a b) (+ a b rest))))) (list (f) (f 1 2) (f 1))) => '(0 3 (other 1)))
+
 (finish)

@@ -20,6 +20,14 @@ the segment's arguments are saved in a frame that will start the segment again
 points where anything can happen to a program, and code between two tests can use
 untagged pointers and half-initialized objects freely.
 
+Two places go without a test, though they take space. A loop is not tested when it is entered, only each time it goes around: the
+segment has tested for the first turn. And a call of slow arithmetic, which is rare, pushes its frame out
+of the reserve; the procedure that is called always tests.
+
+What a segment does not pass on stays in the registers as it was (`UNUSED` in `vm.h`). That may be a word that is
+no value any more, so it must never get into memory. Hence each test says how many arguments there are, and if `self` counts.
+With `-DCHECK_HEAP`, these registers hold a pointer that the check of the heap recognizes.
+
 Procedures whose recursion is a tree, like fib, are also compiled to ordinary C functions,
 which call each other on the stack of C. They have the same tests. When one fails, or anything else happens
 that they do not know about, they put on our stack the frames that they did not push,
@@ -72,6 +80,34 @@ Processors that stop for a collection help with it. What is still to be scanned 
 represented by ranges of addresses, which the workers share when somebody has
 nothing to do. To claim an object, a worker copies it, then replaces its first word
 with the new address by compare-and-swap.
+
+Three things make copying fast (`scan` and `copy_list` in heap.c):
+
+- *Lists stay in order.* After a pair comes the pair in its cdr. Programs find the next pair next to the last one, and so does
+  the next collection.
+- *Objects are asked for before they are needed.* A word that points to an object still to be copied waits in a queue of eight, while the
+  processor fetches the object. This is worth most where the live data does not fit into the cache.
+- *Work is divided when somebody has none.* Every 64 words a worker looks if another one is hungry, and gives it a range, or
+  half of its own. Before, a list of short lists was copied by one worker alone.
+
+Only processors that were running a thread help. In a program with one busy thread the collector works alone, however many processors there are.
+
+Measured against the collector before, CPU time of the collector in ms, the least of 4 runs by turns on a busy machine (load 40), one processor. The
+number of collections and the memory are the same. The programs are ecraven's (`tools/r7rs-benchmarks`), the last two ours.
+
+| | before | now | | before | now |
+|---|--:|--:|---|--:|--:|
+| gcbench | 2301 | 2216 | paraffins | 1052 | 849 |
+| graphs | 1360 | 1338 | mperm | 1335 | 907 |
+| earley (14) | 1391 | 840 | the compiler, compiling itself | 761 | 469 |
+| dynamic | 738 | 484 | binary-trees | 75 | 68 |
+| nboyer | 3040 | 1787 | sboyer | 465 | 263 |
+
+What loses: a chain that goes through the car, or through a field of vectors or records, and nothing else. There the queue holds one
+object at a time, and prefetching comes too late: such a chain of 1500000 pairs took 3.8 s instead of 3.0.
+
+Tried without gain: queues of 4 and 16 (the same within the noise); prefetching what the word 8 further on points to (in dynamic 60% of the gain of
+the queue); copying at once, without the queue, what lies near the last object (slower by up to 46%: a jump that cannot be predicted).
 
 The next collection happens when as much has been allocated as was found alive, so the cost of collection is
 proportional to that of allocation. If less than 16 MB for each processor are alive, it waits for four times as much, up to these 16 MB,

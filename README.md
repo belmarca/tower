@@ -51,7 +51,7 @@ much longer, about an hour of processor time.
   separately, when they have changed; small procedures are inlined in either case ([docs/MODULES.md](docs/MODULES.md)).
 - **Write an interpreter, get a compiler.** `(specialize run '(if0 x 1 (* x (self (- x 1)))))`: the interpreter `run` is
   evaluated away when your program is compiled, and what remains is a factorial. In our examples this is about as fast
-  as the same program written by hand ([the tour](docs/TUTORIAL.md#10-an-interpreter-that-disappears), [docs/SPECIALIZE.md](docs/SPECIALIZE.md)).
+  as the same program written by hand ([the tour](docs/TUTORIAL.md#11-an-interpreter-that-disappears), [docs/SPECIALIZE.md](docs/SPECIALIZE.md)).
 - **First-class continuations in constant time**, recursion limited by memory only,
   and a parallel garbage collector.
 - **Runs standard Scheme too.** R7RS-small, with hygienic macros and libraries, is a layer
@@ -113,7 +113,7 @@ much longer, about an hour of processor time.
 
 ## Requirements
 
-Linux on x86-64, GCC 15 or later (for `musttail` and `preserve_none`), make. gcc is also needed to
+Linux on x86-64, GCC 15 or later (for `musttail` and `preserve_none`), make, and awk (any). gcc is also needed to
 *use* the system: `tower run`, `,compile` and host code call it. If `rlwrap` is installed, the REPL has
 line editing and history.
 

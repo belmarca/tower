@@ -97,6 +97,8 @@ extern int poked, missed;                               /* missed: a poke came w
     do {                                                                    \
         if (EXPLORING) {                                                    \
             step_here = (struct step_here){ FIX(STEP_FAILED), intern(message, sizeof message - 1, &vm), FALSE, FALSE, 0 }; \
+            vm.retry_segment = (word)(uintptr_t)rt_schedule;                \
+            vm.retry_count = 0;                                             \
             FORWARD(rt_step_here);                                          \
         }                                                                   \
         fatal(message);                                                     \
