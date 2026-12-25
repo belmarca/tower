@@ -31,7 +31,8 @@ contain it.
 a standard procedure is `r7:x`, or the core's own `x` where both agree (`car`, `map`...).
 These are the names in the C code and, without `main:`, in backtraces. So nothing can clash, and libraries
 cost nothing at run time: imports only exist in the compiler. What a program does not
-use is not compiled into it.
+use of its libraries is not compiled into it, whether they are ours or its own; what the body of a library
+does stays, with all it uses. (In the debugger and the REPL everything stays.)
 
 **Hygiene** is by renaming with compile-time environments (Clinger and Rees, *Macros
 That Work*). Expanding a macro replaces each name it inserts by an *alias*: a new

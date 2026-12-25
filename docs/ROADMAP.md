@@ -126,10 +126,15 @@ Decided by the owner: R7RS-small conformance comes first, and the core language 
 
 Decided by the owner: the fastest Scheme on ecraven's r7rs-benchmarks, by general optimizations and never by tuning for them. Both languages stay, the core and R7RS.
 Fast builds still count, as far as the development loop needs them. The expander and the objects stay small.
-- [~] ecraven's programs (`tools/r7rs-benchmarks`): 54 of 57 right. **Against Gambit: 0.80 of its CPU time**, the geometric mean of 41 programs (least of 5, a tenth
-      of the iterations, busy machine), slower in 10. Furthest behind: cat 4.3 times, equal 2.4, browse 2.4, conform 1.4, parsing 1.3, ray 1.3. Furthest ahead: gcbench 0.21,
+- [~] ecraven's programs (`tools/r7rs-benchmarks`): 54 of 57 right. **Against Gambit: 0.83 of its CPU time**, the geometric mean of 53 programs (least of 5, a tenth
+      of the iterations, busy machine), slower in 16. Furthest behind: cat 4.3 times, wc 3.7, equal 2.4, browse 2.4, conform 1.4, parsing 1.3, ray 1.3. Furthest ahead: gcbench 0.21,
       bv2string 0.25, fft 0.38, mbrot 0.40. Chez and Bigloo are being measured
+- [~] **Base cases before registers are saved** (branch `entry`): direct functions save up to six registers even if they return at once, as three of four calls in tak do. By hand in
+      the C: (tak 32 16 8) from 0.33 to 0.14 s, where C itself takes 0.17 and Chez 0.23. Being built in a general form
 - [~] **A fast R7RS library** (branch `library-speed`): the three furthest behind lose their time in ours: characters in and out, `equal?`, `symbol->string`
+      First: comparing a flonum with an exact integer made a ratio, with shifts and a gcd: (< .3 1) takes about 200 ns and (< 1e-9 0) 600, where 10 are enough.
+      Measured, 151 operations, instructions of ours: read-char 351, write-char 294, symbol->string 371, read-line of 49 characters 1445, read-string of 50 23,551, `read` of a
+      list of 10 21,509, write of a symbol 10,924, flonum < fixnum 943. Order: numbers; characters and bytes; equal? and its relatives; strings; write and read
 - [~] **No useless checks** (branch `facts`): in a loop over a vector, we test in every turn that it is a vector, three times that the index is a fixnum, and the
       index again after `(< i (vector-length v))`. One pass that carries facts along each path. Absorbs `counters`
 - [~] Library procedures that take any number of operands build a list of them, also for two: `(min a b)` takes some 50 instructions. One general mechanism
@@ -143,6 +148,14 @@ Fast builds still count, as far as the development loop needs them. The expander
       the rest is the same value under another name); 25% are overflow and index tests, questions of values and not of types; 16% follow from types through the
       whole program (ahead of time); 5% only from the types of the input (run time); 4% between these two; 0.4% see several types; 16% are polls and space. So
       here 60% need neither, types across calls add 16 to 19%, run time alone 5 to 8%. ecraven's programs are being counted: they decide more than these
+      **The study's answer (docs/FASTER.md on branch `faster`), for the owner to judge:** if no test ever failed, seven of ecraven's programs would execute 6 to 20% fewer
+      instructions of their own code, 14 to 27% also without slow arithmetic. **Not an upper bound:** an eighth, `puzzle` (loops over vectors), would execute 61% fewer; whether
+      this is real or an effect of the method is being looked at. Time gains less (static BBV: about 10% in its paper, with 2 versions as with 20). It
+      recommends ahead of time, in steps: facts inside a procedure; two versions of a join or loop for all types, some 100 lines; types of parameters and results
+      inside a module; stop when a step gives less than 3%. No JIT and no profiles, unless more than 20% of the tests of ecraven's programs depend on input only
+      **Waits for the owner's decision:** a second body `usual` of a procedure in the IR, which holds until a rare call (big integers and the like) has returned, and a way back
+      into the loop after it. That is versioning with a limit of two, so it is designed (docs/CHECKS.md on branch `facts`) and measured by hand, but not built.
+      Facts inside a procedure (step 1) are being built, as every choice needs them
 - [ ] **What is next to the compiler but decides speed too** (asked for by the owner, 24 December, 23:58). To measure first, on ecraven's programs and
       bench/: the collector (branch `generations`: decide again with programs that allocate much; size of the young part against the caches; huge pages);
       layout of objects and frames; the R7RS library (strings, output, `equal?`, `assoc`, hash tables, bignums); placement and alignment of code (moves small programs by up to
