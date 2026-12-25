@@ -26,7 +26,7 @@ cmp "$tmp/seed.c" "$tmp/compiled.c"
 [ "$($limited "$root/tools/compile-and-run" "$here/macro-names.scm")" = "(6 ((1 . 2)) (3 4) #t)" ]
 if ! command -v python3 >/dev/null; then echo "python3 not found: no random programs"; exit 0; fi
 python3 "$here/records.py"
-OPT=-O0 python3 "$here/sizes.py"
+python3 "$here/sizes.py"
 python3 "$here/fuzz/test_limits.py"
 python3 "$here/fuzz/fuzz.py" --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc,eval
 python3 "$here/fuzz/fuzz.py" --first 0 --count 2000 --batch 200 --jobs "$JOBS" --modes r7rs-eval
