@@ -20,18 +20,18 @@ Type ,help for help.
      (let t (twice t)
      (let t (word->fixnum t) (return t))))))
 1> /* (four-times x) */
-inline word p_four_times(word x)
+inline word p_four_times(word x_1)
 {
-    return p_word_gtfixnum(p_twice(p_twice(p_fixnum_gtword(x))));
+    return p_word_gtfixnum(p_twice(p_twice(p_fixnum_gtword(x_1))));
 }
 
 /* (four-times x) */
 CHECKED(f_four_times, 1)
 
 SEGMENT(f_four_times) {
-    word x = a1;
-    word t = p_four_times(x);
-    RETURN(t);
+    word x_1 = a1;
+    word t_1 = p_four_times(x_1);
+    RETURN(t_1);
 }
 
 
