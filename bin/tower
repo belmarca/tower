@@ -42,7 +42,7 @@ compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
 # in a small fraction of it. LDFLAGS comes later, so it can say -Wl,-z,nopack-relative-relocs.
 relocations=-Wl,-z,pack-relative-relocs
 # What a program does not use of the library stays out: docs/RUNTIME.md, "What gets into an executable".
-collect=-Wl,--gc-sections,-z,start-stop-gc
+collect=-Wl,-z,start-stop-gc,--gc-sections        # in this order it is among those that src/run.scm knows
 case $LDFLAGS in *-fuse-ld=*) relocations= collect= ;; esac   # gold does not know them, and stops
 optimize=${OPT:--O2} output= explain= only_c= input= debug= link= define= r7rs= whole=
 

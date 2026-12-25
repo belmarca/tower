@@ -714,11 +714,12 @@ struct binding { word symbol, value; };
 #define PAIR_IN(name)     ((word)(uintptr_t)(name) + TAG_PAIR)
 #define OBJECT_IN(name)   ((word)(uintptr_t)(name) + TAG_OBJECT)
 /* A symbol, the one with a place s_x of its own, and the global variable of that name. Those that a module shares
-** with the running program are found when it is linked, and then s_x is where it says so. */
+** with the running program are found when it is linked, and then s_x is where it says so. (Only as an operand of ##
+** is x left alone if some header defines a macro of that name.) */
 #define SYM(x)            OBJECT_IN(s_##x)
 #define SHARED_SYM(x)     (*s_##x)
-#define GLOBAL(x)         SYMBOL_VALUE(SYM(x))
-#define SHARED_GLOBAL(x)  SYMBOL_VALUE(SHARED_SYM(x))
+#define GLOBAL(x)         SYMBOL_VALUE(OBJECT_IN(s_##x))
+#define SHARED_GLOBAL(x)  SYMBOL_VALUE(*s_##x)
 
 DECLARE(f_main);
 

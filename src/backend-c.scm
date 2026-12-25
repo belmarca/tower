@@ -1020,12 +1020,12 @@
 ;; A large program is divided into parts, for the C compiler to work on several
 ;; at once: it is given -DPART=0, -DPART=1... or nothing to compile everything.
 ;; Part 0 is the data. A small program is a single part.
-;; A module ends a part where the name of a procedure says so: then the parts after a change begin
+;; A module ends a part where the name of a procedure says so, one of seven: then the parts after a change begin
 ;; where they did before, and need not be compiled again. See docs/PERFORMANCE.md.
 (define (part-ends? size label)          ; size: in characters
   (cond ((not for-module?) (> size 90000))
         ((host-code-used?) #f)           ; GCC should inline the C functions, and only one part can have them
-        (else (or (> size 30000) (and (> size 8000) (even? (string-hash (symbol->string label))))))))
+        (else (or (> size 30000) (and (> size 8000) (= 0 (remainder (string-hash (symbol->string label)) 7)))))))
 (define part-count 1)
 (define part-hashes '())                 ; of a module: of what GCC sees of each part, the last one first
 
