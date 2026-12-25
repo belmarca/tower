@@ -157,6 +157,23 @@
       (let ((value (with-handler (lambda (c) (k (lambda () (handler c)))) thunk)))
         (lambda () value))))))
 
+;; The value of (thunk). If an error leaves it, call (f) before anything else happens: see `%clean-up' in
+;; interrupt.scm. This is done on top of the stack that failed. The handler is also the one outside
+;; of itself: so an error that comes before it cleans up starts it again.
+(define (%on-error thunk f)
+  (let ((outside (%dynamic)))
+    ((call/cc
+      (lambda (k)
+        (let ((handlers (list (lambda (c) (%clean-up outside f outside) (k (lambda () (raise c)))))))
+          (set-cdr! handlers handlers)
+          (let ((value (%with-binding 'handlers handlers thunk))) (lambda () value))))))))
+
+;; The value of (thunk). When it has one, or an error leaves it, call (f), once and whole. An error that
+;; another thread sends may come just before (thunk).
+(define (with-cleanup thunk f)
+  (let ((outside (%dynamic)))
+    (%on-error (lambda () (let ((value (thunk))) (%clean-up outside f outside) value)) f)))
+
 ;;; ---------------------------------------------------------------- Reporting
 
 ;; One line of bounded size, whatever the irritants: "message irritant ...".

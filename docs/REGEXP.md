@@ -131,5 +131,5 @@ So a pattern known only at run time costs once what several constants do: gcc co
   the same.
 - `regexp` is syntax: write `(lambda (p) (regexp p))` where a procedure is needed.
 
-Tests: `tests/regexp/`. `compare.py first count` compares random patterns with Python's `re`; 1947 patterns with 8 texts each, both as constants and at run time, gave
+Tests: `tests/regexp/`. `compare.py first count` compares random patterns with Python's `re`; 2438 patterns with 8 texts each, both as constants and at run time, gave
 no difference. `make check` does 25.

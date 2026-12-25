@@ -31,7 +31,7 @@ Stress tests find a race if it happens. Two other ways are described here:
       main:
         sets count: 1   (count.scm:4)
         ...
-    to repeat it: 'schedule '((0 3) (1 15) (0 14))
+    to repeat it: 'schedule '((0 3) (1 17) (0 15))
 
 (This is `tests/schedules/count.scm`; `make check` compares the report.)
 
@@ -50,6 +50,8 @@ The real library and the real C of `scheduler.c` run, not a model of them. They 
 - `src/steps.scm` announces accesses to shared data: `(%step operation object field old)` is called before each. In
   `lib/threads.scm` and `lib/interrupt.scm` these are the fields of records and `%record-cas!`. In the program itself they are
   also the elements of vectors, global variables that are assigned, and local variables that are assigned and captured.
+  Changes of the dynamic state and `%hold!` are steps too: nobody else sees them, but an interruption just before or after
+  makes a difference. (Until they were, no schedule could show that a second error skips the clean-up of `with-mutex`.)
 - `runtime/c/explore.h` does the same for C. `STEP` works like the test for space at the start of a segment: it saves the
   arguments in a frame, calls the explorer, and starts the segment again later. `NEXT_STEP` cuts a segment in two, so that
   something can happen between reading `resume` and swapping it. Without `-DEXPLORE` all of this expands to nothing.
@@ -155,8 +157,11 @@ done, the others stopped at 100000; nothing new was found, and all of the bugs b
 | an interruption overwrites a value that was just given (*) | interrupt.scm | 19 | 1 ms |
 | an error ends a thread that has taken another out of a queue (*) | threads.scm | 1097 | 290 ms |
 | a second error for a thread reaches the program (*) | threads.scm | 75 | 10 ms |
+| a second error skips a clean-up that has not begun | errors.scm | 2016 | 563 ms |
+| a second error ends a clean-up that has begun | interrupt.scm | 101 | 35 ms |
 
-The time is that of the search, on a busy machine; to compile the test takes much longer. Most checks were written knowing
+The last two came later, with `tests/schedules/cleanup.scm`; there, `dynamic-wind` of R7RS is explored as a part of a core program. The
+bug itself was known. On 16 cores it left 74 of 20000 mutexes locked. The time is that of the search, on a busy machine; to compile the test takes much longer. Most checks were written knowing
 these bugs, so this shows that such bugs are found, not that all are.
 
 (*) These were in the library when we began to explore the new `thread-interrupt!`, and the stress tests had not found them:
