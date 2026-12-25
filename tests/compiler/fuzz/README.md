@@ -24,6 +24,7 @@ programs that once failed are kept. When you fix a bug, add it there, reduced.
 | `r7rs.py`, `macros.py`, `prelude-r7rs.scm` | programs in R7RS, see below |
 | `coverage.py`, `constructs.scm` | list the constructs that people write and random programs do not contain |
 | `modules.py` | divides a program over several files |
+| `mistakes.py` | small programs with one mistake each, run one by one: `tower run`, executables and the REPL must say the same, with the line of the mistake, and never show our own frames. 20 of them are in `tests/cli/run.sh` |
 | `limited.py` | runs a program with limits of time, memory and output |
 | `planted.py` | plants known bugs in a copy of the system, to see if they are found |
 
