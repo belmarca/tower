@@ -24,7 +24,7 @@
 (define this-directory "")               ; with the / at the end
 (define exported-names #f)               ; #f if there is no `export' so far
 (define units-used '())                  ; ((path as written . unit) ...), latest first
-(define sources '())                     ; the files read: ((path in module . hash) ...)
+(define sources '())                     ; the files read: ((path in module, hash, data-hash) ...)
 (define program-macros '())              ; ((name params body ...) ...), latest first
 (define path-being-read "")              ; of the file being read, which may be included
 
@@ -72,12 +72,20 @@
 
 ;; Positions in a module do not depend on where the module is.
 (define (path-in-module path)
-  (if (and this-unit (string-prefix? this-directory path))
-      (substring path (string-length this-directory) (string-length path))
-      path))
+  (if this-unit (relative-path this-directory path) path))
+;; The inverse of `path-from': both are relative to the same directory, or absolute.
+(define (relative-path directory path)
+  (let loop ((from (string-split directory #\/)) (to (string-split path #\/)))     ; from ends with ""
+    (cond ((and (pair? (cdr from)) (pair? (cdr to)) (string=? (car from) (car to))) (loop (cdr from) (cdr to)))
+          ((or (member ".." from) (not (eq? (string-prefix? "/" directory) (string-prefix? "/" path)))) path)
+          (else (string-append (string-append* (map (lambda (d) "../") (cdr from))) (string-join to "/"))))))
 
-(define (note-source! path text)
-  (if this-unit (set! sources (cons (cons (path-in-module path) (content-hash text)) sources))))
+(define main-directory #f)               ; if the sources of the main program are wanted too: see `cached-program'
+;; scheme?: or is it just a text, in which nothing is a comment?
+(define (note-source! path text scheme?)
+  (define (note! name) (set! sources (cons (list name (content-hash text) (and scheme? (data-hash text))) sources)))
+  (cond (this-unit (note! (path-in-module path)))
+        (main-directory (note! (relative-path main-directory path)))))
 
 ;; FNV-1a, with 61 bits.
 (define (content-hash s)
@@ -85,6 +93,18 @@
     (let loop ((i 0) (h 875011580284897061))
       (if (= i n) h
           (loop (+ i 1) (wrap* (bitwise-xor h (byte-ref s i)) 1099511628211))))))
+
+;; The same for two texts if only comments and blanks differ, and all is still on its line: of what the reader
+;; makes of it, and the lines. #f if it is not Scheme.
+(define (data-hash text)
+  (and (not (language-of text))
+       (try (lambda ()
+              (let ((port (open-input-string text)) (out (open-output-string)))
+                (let loop ()
+                  (let ((x (read-with-positions port (lambda (pair line) (write line out) (write-char #\space out)))))
+                    (write x out)
+                    (if (eof-object? x) (content-hash (get-output-string out)) (loop))))))
+            (lambda (c) #f))))
 
 ;; ---- (export name ...), (module-name name) and (use "file" name ...) -----------------------------
 
@@ -351,21 +371,21 @@
               (interface-items (defined-names (unit-items unit)) (map cdr (unit-exports unit))))
     (get-output-string port)))
 
-;; The unit from this text; but `uses' are (path . hash).
-(define (interface->unit path text)
-  (let ((unit (make-unit #f path '() '() '() '() '() '() '() #f (content-hash text))))
+;; The unit from the data in this file, whose hash is given; uses: the units that it names.
+(define (interface->unit path hash data uses)
+  (let ((unit (make-unit #f path '() '() '() '() '() '() '() #f hash)))
     (for-each
      (lambda (x)
        (case (car x)
          ((module) (set-unit-name! unit (cadr x)) (set-unit-exact?! unit (caddr x)))
-         ((uses) (set-unit-uses! unit (cdr x)))
+         ((uses) (set-unit-uses! unit uses))
          ((exports) (set-unit-exports! unit (cdr x)))
          ((links) (set-unit-links! unit (cdr x)))
          ((macro) (set-unit-macros! unit (cons (cons (cadr x) (cons (datum->core (caddr x)) (cdddr x))) (unit-macros unit))))
          ((primitive) (set-unit-primitives! unit (append (unit-primitives unit) (list (cdr x)))))
          ((helper) (set-unit-helpers! unit (cons (cons (cadr x) (datum->core (caddr x))) (unit-helpers unit))))
          (else (set-unit-items! unit (cons (list (car x) (cadr x) (datum->core (caddr x))) (unit-items unit))))))
-     (read-exactly text))
+     data)
     unit))
 
 (define (read-exactly text) (with-exact-syntax #t (lambda () (read-from-string text))))

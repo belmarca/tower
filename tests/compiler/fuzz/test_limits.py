@@ -54,7 +54,7 @@ with tempfile.TemporaryDirectory() as tmp:
 (run-test 4 (lambda () (let loop () (loop))))
 (run-test 5 (lambda () 'last))
 ''')
-    status, _, err = run([ROOT + '/bin/tower', path, '-o', tmp + '/program'], 600, 1500, env={**os.environ, 'OPT': '-O0', 'JOBS': '1'})
+    status, _, err = run([ROOT + '/bin/tower', '--whole', path, '-o', tmp + '/program'], 600, 1500, env={**os.environ, 'OPT': '-O0', 'JOBS': '1'})
     check(f'compiling: {status} {err[-300:]}', status == 0)
     # A compiled program knows its limit (TOWER_MEMORY), and ends the case itself.
     memory_error = 'error #<condition (memory "out of memory" ())>\n'

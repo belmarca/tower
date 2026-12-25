@@ -76,7 +76,7 @@ def main():
     empty = f'{build}/empty'
     with open(empty + '.scm', 'w') as f:
         f.write('(print 1)\n')
-    run([ROOT + '/bin/tower', empty + '.scm', '-o', empty], env=env)
+    run([ROOT + '/bin/tower', '--whole', empty + '.scm', '-o', empty], env=env)
     print('Seconds, minimum of %d; in brackets KB of code more than a program that only prints 1.\n' % o.rounds)
     print('| | ' + ' | '.join(VARIANTS) + ' | specialized / by hand | compiler: interpreted, specialized |\n|---|' + '---:|' * 6)
     for name in names:

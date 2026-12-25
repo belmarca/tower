@@ -43,7 +43,7 @@ try 64 'which program?'               tower -o x
 try 64 'one program at a time'        tower one.scm two.scm
 try 64 'cannot write in /nonexistent' tower one.scm -o /nonexistent/x
 try 65 'cannot write file'            tower one.scm -c -o /nonexistent/x.c
-try 70 'make a directory in /nonexistent' env TMPDIR=/nonexistent tower run one.scm
+try 70 'make a directory in /nonexistent' env TMPDIR=/nonexistent tower debug one.scm
 try 0  'SEGMENT'                      tower one.scm -c
 
 # A file next to the program that has the name of our C code is not ours.
@@ -51,6 +51,21 @@ echo 'precious' >one.c
 try 0 '' tower one.scm -o one
 try 0 one ./one
 try 0 precious cat one.c
+
+# Compiled separately, or as a whole if somebody asks for it; (hide-program) does.
+try 0 '' tower --whole one.scm -o whole
+try 0 one ./whole
+[ "$(wc -c <whole)" -lt $(($(wc -c <one) / 2)) ] || { failed=$((failed + 1)); echo "FAILED: --whole is not smaller"; }
+try 0 '' tower -s one.scm -o separate                   # the default had to be asked for once
+try 0 '' cmp one separate
+program hides.scm <<'END'
+(define shown 1)
+(hide-program)
+(define hidden 2)
+(print (symbol-bound? 'shown) " " (symbol-bound? 'hidden) " " (+ shown hidden))
+END
+try 0 '' tower hides.scm -o hides
+try 0 '#t #f 3' ./hides
 
 # Files that are open when the program ends, in whichever way, are complete.
 program ends.scm <<'END'

@@ -67,7 +67,7 @@ keep, compare, print and pass on any object. So a program with fixnums can use a
 it adds 1 to such an integer itself, that is an error. *Rejected*: the main program decides for all. Then a module would be
 compiled twice, and its author could not know what `+` does.
 
-- The library is the one with exact numbers if any file of the program wants them. `tower -s` compiles two
+- The library is the one with exact numbers if any file of the program wants them. `tower` compiles two
   libraries, each when first needed, and links the smaller one if it can.
 - What is *read* at run time by `read` is up to the main program; `string->number` belongs to the file, like `+`.
 - An exported integer that is no fixnum, or a ratio, stays one object, found through its variable. Fixnums are

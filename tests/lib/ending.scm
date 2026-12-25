@@ -1,4 +1,5 @@
 ;;; The ways in which a program can end; see run.sh.
+(hide-program)                          ; so it is compiled as a whole, as it replaces a procedure of the library
 (include "../../lib/all.scm")
 
 (display "some output")

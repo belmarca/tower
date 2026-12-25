@@ -121,6 +121,7 @@ DECLARE(rt_end);
 word  clock_ns(void);
 void  print_statistics(void);                           /* about the collector; at exit if TOWER_STATS is set */
 
+word  intern_static(word symbol);       /* the symbol with the same name; this one from now on, if there was none */
 word  intern(const char *bytes, size_t length, struct processor *P);     /* may allocate, within the reserve or in malloc memory */
 _Noreturn void fatal(const char *message);
 #define NO_MEMORY  "out of memory (the limit is TOWER_MEMORY, in MB)"

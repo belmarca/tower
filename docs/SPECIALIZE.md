@@ -143,10 +143,10 @@ our tests that ends takes 2.9 s and 334 MB. (`tests/specialize/errors/`.)
 
 ## Limits
 
-- **The interpreter must be visible.** If it comes with `use` from a module compiled separately (`tower run`, `tower -s`),
+- **The interpreter must be visible.** If it comes with `use` from another module, which is compiled separately,
   only its name is known here. The program is right, but not specialized, and the compiler warns. `include` it, or
-  compile the program as a whole. What is in one file, with what it includes, is specialized in every mode, and so are files with
-  `#lang`, which includes the language. So if `tower -s` became the default, only interpreters in modules of their own would be affected.
+  compile the program as a whole, with `tower --whole`. What is in one file, with what it includes, is always specialized, and so are files with
+  `#lang`, which includes the language.
 - **Known data are constants.** Changing them is an error at compile time if it is seen, and otherwise undefined, as for
   every quoted constant. Lists in global variables count as constants only if the program never uses `set-car!` or `set-cdr!`.
 - A procedure that is made real in two places is two procedures: do not compare procedures with `eq?`.
