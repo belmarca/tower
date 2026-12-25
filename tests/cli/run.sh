@@ -143,6 +143,15 @@ try 0 'all of it' cat end1
 tower ends7.scm -o ends7; rm -f end1; ./ends7 2>/dev/null
 try 0 'all of it' cat end1
 
+# `tower run' calls procedures of the library, which is in the compiler, by their names in C. %make-port and make-port
+# had the same but for a number, and that was another one there: the fields of new ports were wrong.
+program port8.scm <<'END'
+(import (scheme base) (scheme write))
+(define p (open-input-string "abc"))
+(write (list (input-port-open? p) (read-char p) (begin (close-port p) (input-port-open? p))))
+END
+try 0 '(#t #\a #f)' tower run port8.scm
+
 # The text of a file, when compiled
 mkdir -p texts; printf 'a "b"\\\n\377' >texts/some.txt
 echo '(define s (include-string "texts/some.txt")) (print (string-length s) (byte-ref s 7)) (write s)' >text.scm
@@ -218,6 +227,18 @@ for how in "tower run fits.scm" "tower fits.scm -o fits" "tower --whole fits.scm
         failed=$((failed + 1)); echo "FAILED: $how"; cat out
     fi
 done
+# This one was taken for small, and inlined into itself without end: the `else' that ends in an addition looked like
+# the rare part of exact arithmetic, which does not count. See usual-part.
+program recursive.scm <<'END'
+(import (scheme base) (scheme write))
+(define (q n b c)
+  (if (not (< 0 n)) (+ b 1)
+      (if (not (> c n)) (q (- n 1) (q (- n 1) (q (- n 1) (- b c) b) b) b) (+ b 1))))
+(display (q 3 1 2))
+END
+try 0 '' env TOWER_MEMORY=500 tower recursive.scm -o recursive
+try 0 '14' ./recursive
+
 # The names of procedures in C: never the same for two symbols, as others jump to them. See procedure-c-name.
 program clashes.scm <<'END'
 ;; Names that differ only in characters that C does not have, or that look like what the compiler makes itself.

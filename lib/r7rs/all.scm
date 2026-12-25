@@ -12,6 +12,7 @@
 (include "data.scm")
 (include "control.scm")
 (include "threads.scm")
+(include "buffers.scm")
 (include "ports.scm")
 (include "write.scm")
 (include "read.scm")

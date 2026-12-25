@@ -409,18 +409,16 @@
     ((call)
      (match t
        ((_ v f args rest . at)
-        (let ((op (arithmetic-call f)))
+        (let ((op (arithmetic-call f)) (flonum? (flonum-call? f args (lambda (a) (eq? (type-of a) 'flo)))))
           (cond ((and op (on-flonums-only? args)) (specialize-types (node4 'let v (cons op args) rest at)))
-                ((not (flonum-call? f args (lambda (a) (eq? (type-of a) 'flo))))
-                 (define-type! v 'any)
-                 (if (and (equal? f '(known make-vector)) (runtime-procedure? 'make-vector)) (vector-made! v (car args)))
-                 (node5 'call v f args (specialize-types rest) at))
-                ((eq? complex-numbers 'none) (define-type! v 'flo) (node5 'call v f args (specialize-types rest) at))
-                (else
+                ((and flonum? (not (eq? complex-numbers 'none)))
                  (let ((result (new-var 'result)))
                    (define-type! result 'any)
                    (node5 'call result f args
-                          (specialize-types (node4 'let v (list '%need-flonum result (list 'quote (or op 'inexact))) rest at)) at))))))))
+                          (specialize-types (node4 'let v (list '%need-flonum result (list 'quote (or op 'inexact))) rest at)) at)))
+                (else (define-type! v (if flonum? 'flo 'any))
+                      (if (and (equal? f '(known make-vector)) (runtime-procedure? 'make-vector)) (vector-made! v (car args)))
+                      (node5 'call v f args (specialize-types rest) at)))))))
     ;; Never a tail call: if it is an error, the backtrace tells where, and the operands (see also live.scm).
     ((tail)
      (if (arithmetic-call (cadr t))

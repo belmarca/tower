@@ -350,12 +350,16 @@
                 (list (fold-right (lambda (a l) (list 'prim 'cons a l)) ''() (list-tail args n)))))))
 
 ;; Arithmetic with exact numbers (src/arithmetic.scm) without what it does if the operands or the result
-;; are no fixnums. Or else no procedure that adds something would be small.
+;; are no fixnums. Or else no procedure that adds something would be small. This part consists of tests and
+;; operations on atoms, and ends in the call of the procedure for all cases. Whatever else ends so is the program's own.
 (define (usual-part e)
+  (define (atomic? x) (or (record? x) (memq (car x) '(quote global))))
+  (define (simple? x)
+    (or (atomic? x) (and (eq? (car x) 'prim) (every atomic? (cddr x))) (and (eq? (car x) 'if) (every simple? (cdr x)))))
   (define (unusual? x)
     (match x
-      (('call ('global name) . _) (rare-operation? name))
-      (('if _ _ x) (unusual? x))
+      (('call ('global name) . args) (and (rare-operation? name) (every atomic? args)))
+      (('if test then x) (and (simple? test) (simple? then) (unusual? x)))
       (('begin ('prim '%inside . _) x) (unusual? x))
       (_ #f)))
   (match e

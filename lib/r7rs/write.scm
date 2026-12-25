@@ -4,18 +4,18 @@
 ;;; in #0=(a . #0#), and `write-shared' all those met twice. Finding them takes
 ;;; a table of objects, so we first check that the datum is not simply a small tree.
 
-(define (r7:write x . p) (%write-datum x (%output p #t 'write) #t))
-(define (r7:display x . p) (%write-datum x (%output p #t 'display) #f))
-(define (r7:write-shared x . p)
-  (%write-labelled x (%output p #t 'write-shared) #t (%find-labels x #t)))
-(define (r7:write-simple x . p)
-  (%write-labelled x (%output p #t 'write-simple) #t #f))
+(define (r7:write x . l) (%write-datum x (%output (if (pair? l) (car l) (%current-output)) #t 'write) #t))
+(define (r7:display x . l) (%write-datum x (%output (if (pair? l) (car l) (%current-output)) #t 'display) #f))
+(define (r7:write-shared x . l)
+  (%write-labelled x (%output (if (pair? l) (car l) (%current-output)) #t 'write-shared) #t (%find-labels x #t)))
+(define (r7:write-simple x . l)
+  (%write-labelled x (%output (if (pair? l) (car l) (%current-output)) #t 'write-simple) #t #f))
 
 (define (%write-datum x port slashify?)
   (%write-labelled x port slashify? (if (> (%steps-left x 10000) 0) #f (%find-labels x #f))))
 
 (define (%write-labelled x port slashify? labels)
-  (%claim (list port))
+  (%claim-port port)
   (%print-datum x port slashify? labels)
   (%done port))
 

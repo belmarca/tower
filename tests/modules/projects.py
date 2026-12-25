@@ -663,9 +663,13 @@ class Tester:
                 if loaded != separate:
                     raise Wrong('another result of tower run', f'{where}\n--- tower -s:\n{separate}\n--- tower run:\n{loaded}')
         if thorough and not any(m['broken'] for m in states[-1][0]['modules']):
-            self.compare_with_new(directory, work, files, separate, options, where)
+            lost = any((a or ['first'])[0] in ('two', 'interrupt', 'lose') for _, a in states)
+            self.compare_with_new(directory, work, files, separate, options, where, lost)
 
-    def compare_with_new(self, directory, work, files, separate, options, where):
+    def compare_with_new(self, directory, work, files, separate, options, where, lost):
+        """lost: may a part of a module be missing? We have removed one (lose), or another compiler, with other
+        options, has put its own parts in the place of ours; if it was killed before it replaced the module, that
+        one is still right."""
         new = directory + '/new'
         write_files(new, files)
         again = self.tower(work, '-s', 'main.scm', '-o', 'program', *options)      # after `tower run', and `relative'
@@ -676,7 +680,11 @@ class Tester:
         for p in compiled_files(new):
             if p.endswith('.linked'):           # it has the path of the executable
                 continue
-            if not os.path.exists(f'{work}/{p}') or settled(f'{work}/{p}') != settled(f'{new}/{p}'):
+            if not os.path.exists(f'{work}/{p}'):
+                if not (lost and '.parts/' in p):
+                    raise Wrong('missing: ' + os.path.splitext(p)[1], f'{where}: {p}')
+                self.count('missing parts')
+            elif settled(f'{work}/{p}') != settled(f'{new}/{p}'):
                 raise Wrong('not as from nothing: ' + os.path.splitext(p)[1], f'{where}: {p}')
         if self.outcome(self.program(new)) != separate:
             raise Wrong('another result from nothing', where)
