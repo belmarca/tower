@@ -209,9 +209,10 @@
   (for-each (lambda (b) (check-arg type? b who)) l)
   (every (lambda (b) (eq? a b)) l))
 
-(define (r7:number->string x . radix)
-  (let ((radix (if (pair? radix) (car radix) 10)))
-    (make-text (if (%complex? x) (%complex-arithmetic 'number->string x radix) (exact:number->string x radix)))))
+(define r7:number->string
+  (case-lambda
+    ((x) (if (%quick-number? x) (make-text (%number->bytes x)) (r7:number->string x 10)))
+    ((x radix) (make-text (if (%complex? x) (%complex-arithmetic 'number->string x radix) (exact:number->string x radix))))))
 (define (r7:string->number t . radix)
   (let ((radix (if (pair? radix) (%radix radix 'string->number (text->utf8 t)) 10)) (chars (text-chars t)))
     (or (and (eq? radix 10) (string? chars) (%parse-short chars 0 (string-length chars)))
