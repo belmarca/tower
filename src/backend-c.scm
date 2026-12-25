@@ -968,9 +968,9 @@
 ;; A module ends a part where the name of a procedure says so: then the parts after a change begin
 ;; where they did before, and need not be compiled again. See docs/PERFORMANCE.md.
 (define (part-ends? size label)          ; size: in characters
-  (if for-module?
-      (or (> size 30000) (and (> size 8000) (even? (string-hash (symbol->string label)))))
-      (> size 90000)))
+  (cond ((not for-module?) (> size 90000))
+        ((host-code-used?) #f)           ; GCC should inline the C functions, and only one part can have them
+        (else (or (> size 30000) (and (> size 8000) (even? (string-hash (symbol->string label))))))))
 (define part-count 1)
 (define part-hashes '())                 ; of a module: of what GCC sees of each part, the last one first
 
@@ -993,7 +993,10 @@
 (define (define-inline! name prototype comment body)
   (define-name! name (string-append prototype ";\n"))
   (table-set! inline-functions name
-    (with-needs (lambda () (emitted (lambda () (emit "\n/* " comment " */\n" prototype " {\n") (body) (emit "}\n")))))))
+    (with-needs
+     (lambda ()
+       (let ((function (emitted (lambda () (emit "\n/* " comment " */\n" prototype " {\n") (body) (emit "}\n")))))
+         (emitted (lambda () (emit-indented function))))))))
 (define foreign (make-table))            ; for a module: the segments of the library
 
 ;; These names, and those that the inline functions among them need: (names . inline functions)
@@ -1024,9 +1027,8 @@
               (define function (cdr (table-ref inline-functions name #f)))
               (cond ((or for-module? (repeated? name))   ; if all parts are compiled at once, it is defined only once
                      (emit "\n#ifndef HAVE_" name "\n#define HAVE_" name)
-                     (emit-indented function)
-                     (emit "#endif\n"))
-                    (else (emit-indented function))))
+                     (emit function "#endif\n"))
+                    (else (emit function))))
             (cdr all))
   (emit-indented code))
 
@@ -1062,13 +1064,12 @@
                        (substring code from stop) "\n")
                  (loop (+ stop 1) (if (byte-is? (- stop 1) #\{) (+ depth 1) depth)))))))))
 
-(define (words-c a) (map (lambda (i) (word-c (vector-ref (array-words a) i))) (iota (array-size a))))
-(define (emit-words l)                   ; four in a line
-  (let loop ((l l) (i 0))
-    (if (pair? l)
-        (begin (if (= (remainder i 4) 0) (emit "\n    "))
-               (emit (car l) ", ")
-               (loop (cdr l) (+ i 1))))))
+(define (emit-words a)                   ; four in a line
+  (let loop ((i 0))
+    (when (< i (array-size a))
+      (if (= (remainder i 4) 0) (emit "\n    "))
+      (emit (word-c (vector-ref (array-words a) i)) ", ")
+      (loop (+ i 1)))))
 
 ;; linkage: nothing for a whole program. For code that is linked to a system with the
 ;; library (runtime/c/module.c): the name of this module; or if it is a program,
@@ -1125,7 +1126,7 @@
 (define (emit-data low linkage)
   (define (emit-array type array)
     (emit "\n" type " " (array-name array) "[] = {")
-    (emit-words (words-c array))
+    (emit-words array)
     (emit "\n    0};\n"))
   (if (and library-symbols (not for-module?))
       (let ((others (remove of-the-library? (table-keys (image-symbols c-image)))))
