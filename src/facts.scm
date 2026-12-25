@@ -238,7 +238,7 @@
 ;; Is the result of this operation on two fixnums always a fixnum?
 (define greatest-product 288230376151711744)             ; 2^58
 (define (size a) (let ((l (low a)) (h (high a))) (and l h (if (< (- l) h) h (- l)))))
-(define (fits? op a b)
+(define (result-fits? op a b)
   (case op
     ((+) (let ((la (low a)) (lb (low b)) (ha (high a)) (hb (high b)))
            (and (or (and la lb) (at-least? a 0) (at-least? b 0))
@@ -268,7 +268,7 @@
       ((+) (let ((low (and la lb (bounded (+ la lb)))) (high (and ha hb (bounded (+ ha hb)))))
              (if (record? a) (sum low high a hb) (sum low high b ha))))
       ((-) (sum (and la hb (bounded (- la hb))) (and ha lb (bounded (- ha lb))) a (and lb (- lb))))
-      ((*) (if (not (fits? '* a b)) 'fix
+      ((*) (if (not (result-fits? '* a b)) 'fix
                (let ((l (list (* la lb) (* la hb) (* ha lb) (* ha hb))))
                  (range (bounded (fold-left least (car l) l)) (bounded (fold-left greatest (car l) l))))))
       ((bitwise-and)

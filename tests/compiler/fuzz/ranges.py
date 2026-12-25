@@ -2,7 +2,7 @@
 """Random loops over vectors and integers, with first values, bounds and steps near the ends of what fits: does the
 compiler (src/facts.scm) leave out a test for overflow or for an index that was needed?
 
-    ranges.py [--first N] [--count N] [--procedures N] [--r7rs] [--keep]
+    ranges.py [--first N] [--count N] [--procedures N] [--r7rs] [--keep] [--limit SECONDS]
 
 Each program has some procedures, called with several arguments each. In the core language, the seed runs it, too, and
 must agree in each value and each error. With --r7rs, integers have any size, and Gambit (gsi) must agree in the
@@ -94,8 +94,10 @@ def program(number, procedures, r7rs):
     return "\n".join(parts) + "\n"
 
 
-def output(command, environment=None):
-    status, out, err = run(command, 600, 2000, env=environment)
+def output(command, limit, environment=None, must_end=True):
+    status, out, err = run(command, limit, 2000, env=environment)
+    if must_end and isinstance(status, str):       # that says nothing about the compiler's facts
+        sys.exit(f"ranges.py: stopped ({status}): {' '.join(command)}")
     text = out.decode("utf-8", "replace")
     return text + (f"status {status} " + err.decode("utf-8", "replace")[-500:] if status else "")
 
@@ -107,6 +109,7 @@ def main():
     a.add_argument("--procedures", type=int, default=150)
     a.add_argument("--r7rs", action="store_true")
     a.add_argument("--keep", action="store_true")
+    a.add_argument("--limit", type=int, default=600, help="seconds for each compilation and each run")
     a = a.parse_args()
     stop_all_on_signals()
     directory = os.path.join(ROOT, "build", "ranges")
@@ -117,14 +120,14 @@ def main():
         with open(base + ".scm", "w") as f:
             f.write(program(number, a.procedures, a.r7rs))
         if a.r7rs:
-            wanted = output(["gsi", "-:r7rs", base + ".scm"])
+            wanted = output(["gsi", "-:r7rs", base + ".scm"], a.limit)
         else:
             with open(base + ".seed.scm", "w") as f:
                 f.write(f'(include "{ROOT}/lib/all.scm")\n(include "{number}.scm")\n')
-            wanted = output([os.path.join(ROOT, "build", "seed"), base + ".seed.scm"])
+            wanted = output([os.path.join(ROOT, "build", "seed"), base + ".seed.scm"], a.limit)
         environment = {"OPT": "-O1", **os.environ, "TOWER_CORES": "1"}
-        built = output([os.path.join(ROOT, "bin", "tower"), base + ".scm", "-o", base], environment)
-        got = output([base], environment) if os.path.exists(base) else built
+        built = output([os.path.join(ROOT, "bin", "tower"), base + ".scm", "-o", base], a.limit, environment)
+        got = output([base], a.limit, environment, must_end=False) if os.path.exists(base) else built
         if got != wanted:
             bad += 1
             print(f"{base}.scm:")

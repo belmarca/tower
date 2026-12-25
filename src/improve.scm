@@ -161,7 +161,7 @@
 ;; sure that it is forgotten where it must be.
 (define fitting (new-var 'fitting))
 (define (known-to-fit? op a b)
-  (or (fits? op a b)
+  (or (result-fits? op a b)
       (let ((f (var-type fitting)))      ; as a vector: a list would be a range
         (and (vector? f) (eq? (vector-ref f 0) op) (same-atom? (vector-ref f 1) a) (same-atom? (vector-ref f 2) b)))))
 (define (same-atom? a b) (or (eq? a b) (and (pair? a) (pair? b) (equal? a b))))
@@ -215,7 +215,7 @@
   (let ((da (decided? (type-of a) 'fix)) (db (decided? (type-of b) 'fix)))
     (cond ((or (eq? da 'no) (eq? db 'no)) ''#f)
           ((not (and da db)) (list (car e) a b))
-          ((fits? (caddr e) a b) ''#t)
+          ((result-fits? (caddr e) a b) ''#t)
           (else (list (cadr e) a b)))))
 
 ;; What is known of the result of s if it succeeds.
@@ -250,7 +250,7 @@
     (cond ((and (eq? ta 'fix) (eq? tb 'fix))
            (cond ((not fix-op) (done 'num s))
                  (test? (let ((answer (compared fix-op a b))) (done 'bool (if answer (list 'quote (eq? answer 'yes)) (list fix-op a b)))))
-                 (else (done (range-of-result op a b) (list (if (fits? op a b) (cadddr v) fix-op) a b)))))
+                 (else (done (range-of-result op a b) (list (if (result-fits? op a b) (cadddr v) fix-op) a b)))))
           ((and (eq? ta 'flo) (eq? tb 'flo)) (done 'flo (list flo-op a b)))
           ((and (eq? ta 'flo) (pair? b) (eq? tb 'fix)) (done 'flo (list flo-op a (flonum-constant b))))
           ((and (eq? tb 'flo) (pair? a) (eq? ta 'fix)) (done 'flo (list flo-op (flonum-constant a) b)))
