@@ -301,5 +301,5 @@
 (define (%parameter-names p)
   (cond ((null? p) '())
         ((not (pair? p)) (list p))
-        ((or (pair? (car p)) (null? (car p))) '(arguments)) ; a `case-lambda', before it has chosen a clause
+        ((%clauses? p) '(arguments))     ; before it has chosen one
         (else (cons (car p) (%parameter-names (cdr p))))))
