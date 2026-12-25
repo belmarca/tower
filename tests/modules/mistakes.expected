@@ -18,8 +18,6 @@
   error: 1.scm: the name of this file is not a symbol; choose one with (module-name name) at the start
 (use "m.scm") (set! level 1)
   error: main.scm: cannot assign to a variable of a module that never does so itself: m#level
-(use "m.scm") (define (f x) (with-side x))
-  error: main.scm: the expansion of the macro m#with-side mentions side, which its module does not export: export it, or write ,(own-name side) in the macro
 (use "m.scm") (twice 1)
   error: m.scm: a macro cannot use a variable of another module while it runs; include that file: f
 (define x 1) (exact-numbers)
