@@ -182,17 +182,18 @@
               (if (pair? part) (car part) form)))
 
 ;; The evaluator finds them by these names, in the compiler and in programs that contain `eval'.
-(for-each (lambda (p) (set-symbol-value! (car p) (cdr p)))
-          (list (cons '%match-syntax match-syntax) (cons '%no-clause no-clause) (cons '%fill-syntax fill-syntax)
-                (cons '%unhygienic make-unhygienic)
-                (cons 'r7:bound-identifier=? (lambda (a b) (same-name? a '() b '())))
-                (cons 'r7:free-identifier=? (lambda (a b) (same-identifier? a '() b '())))
-                (cons 'r7:datum->syntax datum->syntax) (cons 'r7:syntax->datum strip) (cons 'r7:syntax->list syntax->list)
-                (cons 'r7:generate-temporaries (lambda (l) (map (lambda (x) (temporary 'temporary)) (syntax->list l))))
-                (cons 'r7:gensym gensym) (cons 'r7:identifier? identifier?) (cons 'r7:local-expand local-expand)
-                (cons 'r7:make-variable-transformer make-variable-transformer)
-                (cons 'r7:syntax-local-value syntax-local-value) (cons 'r7:syntax-violation syntax-violation)
-                (cons 'r7:syntax-source (lambda (x) (place-among (list x))))))
+(define syntax-procedures
+  (list (cons '%match-syntax match-syntax) (cons '%no-clause no-clause) (cons '%fill-syntax fill-syntax)
+        (cons '%unhygienic make-unhygienic)
+        (cons 'r7:bound-identifier=? (lambda (a b) (same-name? a '() b '())))
+        (cons 'r7:free-identifier=? (lambda (a b) (same-identifier? a '() b '())))
+        (cons 'r7:datum->syntax datum->syntax) (cons 'r7:syntax->datum strip) (cons 'r7:syntax->list syntax->list)
+        (cons 'r7:generate-temporaries (lambda (l) (map (lambda (x) (temporary 'temporary)) (syntax->list l))))
+        (cons 'r7:gensym gensym) (cons 'r7:identifier? identifier?) (cons 'r7:local-expand local-expand)
+        (cons 'r7:make-variable-transformer make-variable-transformer)
+        (cons 'r7:syntax-local-value syntax-local-value) (cons 'r7:syntax-violation syntax-violation)
+        (cons 'r7:syntax-source (lambda (x) (place-among (list x))))))
+(for-each (lambda (p) (set-symbol-value! (car p) (cdr p))) syntax-procedures)
 
 ;; ---- What the expander does, step by step ----------------------------------------------------------------------------
 

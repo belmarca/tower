@@ -194,6 +194,14 @@ try 0 'warnings.scm:4: warning: unbound variable: prnt'                  tower r
 try 0 'warnings.scm:5: warning: f takes 1 argument, here it gets 2'      tower run warnings.scm
 try 0 'warnings.scm:6: warning: unbound variable: nosuch'                tower run warnings.scm
 try 0 'warnings.scm:4: warning: unbound variable: prnt'                  tower warnings.scm -c -o warnings.c
+echo '(define (f) 1)
+(define (g) 2)
+(define (f) 3)
+(print (f))' >twice.scm
+try 0 'twice.scm:3: warning: f is defined twice, before at twice.scm:1'  tower twice.scm -o twice
+try 0 3                                                                 ./twice
+try 65 'error: --strict: there are warnings'                            tower twice.scm --strict -o twice
+try 65 'twice.scm:3: warning: f is defined twice, before at twice.scm:1' tower --whole --strict twice.scm -o twice
 # the library's procedures, which are not in the program: too few, too many, in a procedure not called
 wrong_number() {                        # program, warning, error
     echo "$1" >wrong.scm

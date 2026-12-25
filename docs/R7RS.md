@@ -220,7 +220,7 @@ have only `syntax-rules`, and pay nothing.
 - `(import (for-syntax (my helpers)))` imports a library for transformers only: it runs in the compiler, and is not part of the program. `(for-syntax (for-syntax ...))` is for
   the transformers of transformers. Without any `for-syntax`, transformers can use all that is imported for the program; a library then has variables of its own at each phase.
 - The variables of the program itself have no values yet when a transformer runs: use `define-for-syntax`.
-- Transformers are run by the evaluator of the REPL, not compiled. There are no syntax objects at run time, except in `eval`: a procedure of the program that uses `syntax` fails when it is called.
+- Transformers are run by the evaluator of the REPL, not compiled. There are no syntax objects at run time, except in `eval`: a procedure of the program that uses `syntax`, or one of these procedures but `gensym`, fails with a message when it is called. In a library that is imported `for-syntax`, it works.
 
 ## SRFIs
 

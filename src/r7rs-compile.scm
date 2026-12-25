@@ -109,14 +109,21 @@
       (set! complex-numbers 'possible)   ; until the program or one of its libraries asks for them
       (let* ((items (expand-program forms main))
              (eval-items (if (and with-eval? (uses-eval? items)) (r7rs-library-file "eval.scm") '())))
-        (define theirs (split-clauses (reverse library-items)))
+        (define theirs (split-clauses (at-run-time (reverse library-items))))
         (if (refers-to? '(r7:make-rectangular r7:make-polar) (append library-items items)) (set! complex-numbers 'wanted))
         (note-program! main (append library-items items))
         (set! optional-names (defined-names theirs))
         (f library
            (reverse literal-items)
-           (append eval-items theirs (split-clauses items))
+           (append eval-items theirs (split-clauses (at-run-time items)))
            (if (null? eval-items) '() (standard-globals)))))))
+
+;; There are no syntax objects at run time: the procedures for them are for transformers, and fail if the program calls them.
+(define (at-run-time items)
+  (let ((new (make-table)))
+    (for-each (lambda (p) (table-set! new (car p) '%only-for-syntax)) syntax-procedures)
+    (table-set! new 'r7:gensym 'gensym)  ; it makes symbols, and works everywhere
+    (replace-globals items new)))
 
 ;; Does the program, or a library it uses, refer to a procedure of lib/r7rs/eval.scm?
 (define (uses-eval? items) (refers-to? (map car evaluator) (append library-items items)))

@@ -111,6 +111,17 @@ error: wrong number of arguments: #<procedure g e.scm:4> takes 2 arguments (a b)
   (+ 1 (g 1)))
 (define (g a b) (if (> a 0) (g (- a 1) b) b))
 (+ 1 (f))'
+# There are no syntax objects at run time
+for how in '' x; do
+ending 70 '#t
+error: syntax objects exist only while a program is expanded: in transformers, and in define-for-syntax
+  0 in f (e.scm:2)
+  1 in %main' '(import (scheme base) (scheme write) (tower syntax))
+(define (f x) (datum->syntax (syntax x) x))
+(display (symbol? (gensym)))
+(newline)
+(f 5)' $how
+done
 ending 65 "error: e.scm:2: two variables with the name \`x' in (let ((x 1) (x 2)) x)" '(import (scheme base))
 (let ((x 1) (x 2)) x)'
 # The names of (tower threads) are free if it is not imported.
