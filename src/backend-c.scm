@@ -586,7 +586,7 @@
 (define pending '())
 (define requested '())                   ; those that come after them, latest first
 (define this-procedure "")               ; C name
-(define return-points '())               ; ((live . name) ...): identity of a call -> its return segment
+(define return-points '())               ; ((call credit . name) ...): identity of a call -> its return segment
 (define segment-count 0)
 (define label-segments '())              ; ((label . name) ...) already requested
 (define label-code '())                  ; ((label loop? params . body) ...) of all labels seen
@@ -604,6 +604,12 @@
   (define info (word-c (origin-data origin line)))
   (set! debug-entries (cons (list (new-named name #f) info (word-c (info-constant! (map name-for-people vars)))) debug-entries)))
 
+(define usual-frame 32)                  ; words: see RESERVE in vm.h
+(define credit #f)                       ; what is left for segments that are returned to; #f: this one has tested
+(define (credit-behind t)                ; for the call t. Slow arithmetic always tests.
+  (let ((frame (+ 1 (length (list-ref t 5)))))
+    (if (or (not credit) (rarely-called? (caddr t))) frame (min frame credit))))
+
 (define (new-segment suffix) (new-named (unique-name (string-append this-procedure "_" suffix)) #f))
 (define (new-segment-name suffix) (need! (new-segment suffix)))      ; a procedure is never divided: it needs a declaration only here
 
@@ -613,7 +619,7 @@
   (case (car t)
     ((let) (+ (operation-cost (cadr t) (caddr t)) (segment-cost (cadddr t))))
     ((do) (+ (operation-cost #f (cadr t)) (segment-cost (caddr t))))
-    ((call) (if (untested-call? t) 0 (call-cost t)))
+    ((call) (if (untested-call? t) 0 (- (call-cost t) (if heap-only? (+ 1 (length (list-ref t 5))) 0))))
     ((tail) (+ (passing (length (caddr t))) (boxes (caddr t))))
     ((return) (boxes (cdr t)))
     ((goto) (+ (passing (+ (length (cddr t)) (length (label-info (cadr t))))) (boxes (cddr t)) (boxes (label-info (cadr t)))))
@@ -625,9 +631,13 @@
 (define (call-cost t) (+ 1 (length (list-ref t 5)) (passing (length (cadddr t))) (boxes (cadddr t)) (boxes (list-ref t 5))))
 (define (untested-call? t) (and (rarely-called? (caddr t)) (<= (call-cost t) free-space)))
 (define join-costs (make-table))         ; id of a label -> cost, which we need for each segment before it
+(define join-heaps (make-table))         ; the same without frames
 (define (cost-after j code)
-  (or (table-ref join-costs (label-id j) #f)
-      (let ((cost (segment-cost code))) (table-set! join-costs (label-id j) cost) cost)))
+  (let ((known (if heap-only? join-heaps join-costs)))
+    (or (table-ref known (label-id j) #f)
+        (let ((cost (segment-cost code))) (table-set! known (label-id j) cost) cost))))
+(define heap-only? #f)                   ; do not count the frames of calls?
+(define (segment-heap t) (set! heap-only? #t) (let ((n (segment-cost t))) (set! heap-only? #f) n))
 
 ;; If the segment we jump to has no space, it saves its arguments in a frame. The
 ;; reserve allows for 255 of them.
@@ -635,10 +645,18 @@
 (define max-arguments 255)               ; MAX_ARGS in vm.h
 (define max-passed 4000)                 ; MAX_PASSED
 
-;; A segment that is returned to needs no test either if it takes no more than
-;; the frame it pops (whose size is the length of its vars: the return address
-;; replaces the result). It cannot be part of a cycle without one: somebody must
-;; push that frame each time, starting from the entry of a procedure, which tests.
+;; A segment that is returned to needs no test either if it takes no more on the heap than its credit, and has a
+;; frame of usual size. The credit is what the frame it pops gives back (its size is the length of vars: the return
+;; address replaces the result). For what the heap gets, the stack must give up as much, or else the space would shrink
+;; with each return from a deep recursion. But frames take turns at the same place: however many calls a procedure
+;; makes one after the other, all it takes on the stack is its largest frame. So the reserve allows for one such frame
+;; (`usual-frame'), and we need not ask again before each. A segment that relied on its credit passes on what is left
+;; of it to those behind its own calls: together they must get along with the smallest of these frames. Behind a test
+;; the count starts afresh. Such a segment cannot be part of a cycle without a test: somebody must push the first frame
+;; each time, starting from the entry of a procedure, which tests before that.
+;;
+;; Chez Scheme, too, tests once in a procedure for all frames of usual size: M. Flatt and R. K. Dybvig, Compiler and
+;; Runtime Support for Continuation Marks, PLDI 2020. There heap and stack are apart, so it needs no credit.
 ;;
 ;; Nor does a call of slow arithmetic count, unless its frame is very large: it is rare, and the usual path shall not
 ;; pay for it. The procedure that is called tests instead, always. Until then we have taken at most twice
@@ -827,6 +845,7 @@
            (set! repeated-before (+ repeated-before (or repeated 0)))
            (set! repeated (if (memq kind '(return join)) 0 #f))
            (emit "\nSEGMENT(" name ") {\n")
+           (set! credit #f)
            (set! blamed (place-c this-info)) (set! blamed-first blamed)
            (case kind
              ((entry tested-entry join)
@@ -841,13 +860,14 @@
               (set-extra-space! (segment-cost (cddr body)))
               (emit-entry-poll name vars (label-line (car body)) #t)
               (emit-loop-body (car body) (cadr body) (cddr body)))
-             ((return)                   ; vars: (result . saved)
+             ((return)                   ; vars: (result . saved), body: (credit . code)
               (if (car vars)
                   (emit "    " (declare-c (car vars)) " = " (if (flonum-var? (car vars)) "flonum_value(a1)" "a1") ";\n"))
-              (let ((cost (segment-cost body)))
+              (let ((cost (segment-cost (cdr body))) (left (- (car body) (segment-heap (cdr body)))))
                 (set-extra-space! cost)
+                (set! credit (and (>= left 0) (or (<= cost usual-frame) (<= cost (car body))) left))
                 (cond ((= cost 0) #f)
-                      ((<= cost (length vars)) (emit "    UNTESTED_RETURN(" cost ");\n"))
+                      (credit (emit "    UNTESTED_RETURN(" cost ");\n"))
                       (else (emit "    POLL_RETURN(" extra-space ");\n"))))
               (let loop ((l (cdr vars)) (i 1))
                 (if (pair? l)
@@ -855,7 +875,7 @@
                                  (if (flonum-var? (car l)) "flonum_value(" "(") "SAVED(" i "));\n")
                            (loop (cdr l) (+ i 1)))))
               (emit "    POP_FRAME(" (length (cdr vars)) ");\n")
-              (emit-tail body)))
+              (emit-tail (cdr body))))
            (emit "}\n")))
         (generate-segments!))))
 
@@ -1042,13 +1062,15 @@
     (if (pair? l) (begin (emit " SAVED(" i ") = " (car l) ";") (loop (cdr l) (+ i 1))))))
 ;; The name of the segment it returns to.
 (define (return-segment t)
-  (or (assq-node t return-points)
+  (define left (credit-behind t))
+  ;; If t is in several segments, one that it returns to may have counted on more than this one has left.
+  (or (let find ((l return-points))
+        (and (pair? l) (if (and (eq? (car (car l)) t) (<= (cadr (car l)) left)) (cddr (car l)) (find (cdr l)))))
       (let ((back (new-segment-name (string-append "r" (number->string (next-segment))))) (live (list-ref t 5)))
-        (set! return-points (cons (cons t back) return-points))
+        (set! return-points (cons (cons t (cons left back)) return-points))
         (add-debug-entry! back live next-call-line (cdr (cdr (cddddr t))))
-        (request-segment! back 'return (cons (cadr t) live) (list-ref t 4) (rarely-called? (caddr t)))
+        (request-segment! back 'return (cons (cadr t) live) (cons left (list-ref t 4)) (rarely-called? (caddr t)))
         back)))
-(define (assq-node t l) (let ((e (assq t l))) (and e (cdr e))))
 (define (next-segment) (set! segment-count (+ segment-count 1)) segment-count)
 
 (define (emit-call f args)
@@ -1167,6 +1189,7 @@
        (set! label-code '())
        (set! rare? #f)
        (table-clear! join-costs)
+       (table-clear! join-heaps)
        (set! repeated #f)
        (set! repeated-before 0)
        (set! segment-count 0)
