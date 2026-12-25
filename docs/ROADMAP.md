@@ -126,9 +126,12 @@ Decided by the owner: R7RS-small conformance comes first, and the core language 
 
 Decided by the owner: the fastest Scheme on ecraven's r7rs-benchmarks, by general optimizations and never by tuning for them. Both languages stay, the core and R7RS.
 Fast builds still count, as far as the development loop needs them. The expander and the objects stay small.
-- [~] ecraven's programs (`tools/r7rs-benchmarks`): 54 of 57 right. **Against Gambit: 0.83 of its CPU time**, the geometric mean of 53 programs (least of 5, a tenth
-      of the iterations, busy machine), slower in 16. Furthest behind: cat 4.3 times, wc 3.7, equal 2.4, browse 2.4, conform 1.4, parsing 1.3, ray 1.3. Furthest ahead: gcbench 0.21,
-      bv2string 0.25, fft 0.38, mbrot 0.40. Chez and Bigloo are being measured
+- [~] **ecraven's programs** (`tools/r7rs-benchmarks`), 54 of 57 right. Mean ratio to the fastest system of each program, 1 would be always the first: **ours 1.37, Chez 1.48, Gambit 1.61,
+      Bigloo 1.74** (main 34b962e at 01:45; a tenth of the iterations, busy machine: to be repeated on a quiet one). First in 17 programs, Chez in 19, Bigloo in 13, Gambit in 5. Behind the fastest:
+      wc and cat 4.5, sum1 3.0, read1 2.7, ctak 2.6, equal and fibc 2.5, browse 2.4, parsing 2.1, conform 1.9, dynamic 1.8, graphs 1.7, simplex 1.6, gcbench 1.55, ray and quicksort 1.5.
+      If we were level there: with input 1.25, with equal and browse 1.21, with call/cc 1.17
+- [~] **call/cc** (branch `callcc`): the usual case of an R7RS continuation in the runtime, and only the frames that are needed are copied back: ctak 0.20 to 0.14 s, two stacks that take turns 0.73 to 0.17
+- [~] **The collector** (branch `collector`): 60% of gcbench, 57% of earley, 41% of graphs, 33% of dynamic. First a picture, then `generations` brought up to date (question 9)
 - [~] **Base cases before registers are saved** (branch `entry`): direct functions save up to six registers even if they return at once, as three of four calls in tak do. By hand in
       the C: (tak 32 16 8) from 0.33 to 0.14 s, where C itself takes 0.17 and Chez 0.23. Being built in a general form
 - [~] **A fast R7RS library** (branch `library-speed`): the three furthest behind lose their time in ours: characters in and out, `equal?`, `symbol->string`
