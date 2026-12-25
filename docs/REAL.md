@@ -49,6 +49,8 @@ The twelve programs together execute 53.9 G instructions. "Saved" is the number 
   exist in the hottest procedures: the compiler knows a type inside a branch but forgets it where the branches meet, so `string-copy` tests its string and its characters twice. *Cure:* keep the
   facts across joins. The types of the library need one more load, as they sit in a cell.
 - **Tests of space:** 1.18 G at 4 to 5 instructions, about 10% of the sum. One of the five loads the constant address of `vm.reserve` into a register; if the comparison could hold it, up to 1.2 G would go.
+  Another way: 303 M of them, a quarter, are made on entry to paths that then take no space and only return (counted for the branch `lazy-tests`, on b3bbf9c). This is an upper bound, too: about 1.5 G at 5 instructions,
+  0.7 to 4.9% of a program. The two savings overlap.
 
 ## Not worth it now
 
