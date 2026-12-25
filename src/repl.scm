@@ -190,7 +190,7 @@
   (with-handler expansion-failed thunk))
 (define (expansion-failed c)
   (define (without l files) (filter (lambda (f) (not (%frame-from? f files))) l))
-  (let* ((frames (without (program-frames (call/cc error-frames) 1) '("src/"))) (theirs (without frames '("lib/"))))
+  (let* ((frames (without (program-frames (call/cc error-frames) 1) '("src/"))) (theirs (without frames '("lib/" "library/"))))
     (if (null? theirs)
         (begin
           (if (and (condition? c) (not (eq? (condition-kind c) 'error)) (pair? enclosing))     ; a macro of the library is confused

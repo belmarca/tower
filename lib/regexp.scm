@@ -18,7 +18,7 @@
 
 ;;; ---------------------------------------------------------------- Trees
 
-;; "text"  #\c  any  start  end  word-edge  not-word-edge
+; "text"  #\c  any  digit  space  word  start  end  word-edge  not-word-edge
 ;; (seq x ...) (or x ...) (group x ...) (set item ...) (not-set item ...)
 ;; (* x ...) (+ x ...) (? x ...) (repeat from to x ...), where `to' can be #f; and lazy ones, which
 ;; try to go on without x first: (*? x ...) (+? x ...) (?? x ...) (lazy-repeat from to x ...)
@@ -84,7 +84,11 @@
         ((#\\) (escape #f))
         (else c))))
   (define (escape in-set?)
-    (define (hex n) (or (and n (string->number (list->string n) 16)) (wrong "bad \\x")))
+    (define (digit c)
+      (let ((i (char->integer (char-downcase c)))) (cond ((<= 48 i 57) (- i 48)) ((<= 97 i 102) (- i 87)) (else (wrong "bad \\x")))))
+    (define (hex l)
+      (let ((n (fold-left (lambda (n c) (min #x110000 (+ (* 16 n) (digit c)))) 0 l)))
+        (if (or (null? l) (> n #x10FFFF) (<= #xD800 n #xDFFF)) (wrong "bad \\x") n)))
     (let ((c (next!)))
       (case c
         ((#f) (wrong "\\ at the end"))
@@ -95,8 +99,8 @@
         ((#\x) (integer->char
                 (hex (if (next-is? #\{)
                          (let loop ((l '()))
-                           (cond ((next-is? #\}) (reverse l)) ((peek) (loop (cons (next!) l))) (else #f)))
-                         (let* ((a (next!)) (b (next!))) (and a b (list a b)))))))
+                           (cond ((next-is? #\}) (reverse l)) ((peek) (loop (cons (next!) l))) (else '())))
+                         (let* ((a (next!)) (b (next!))) (if (and a b) (list a b) '()))))))
         (else
          (cond ((and (not in-set?) (assv c '((#\D not-set digit) (#\S not-set space) (#\W not-set word)
                                              (#\b . word-edge) (#\B . not-word-edge)))) => cdr)
@@ -225,6 +229,7 @@
       ('any (characters (%re-others '((10 . 10)) last) next))
       ('start (test (if lines? 'line-start 'start) next))
       ('end (test (if lines? 'line-end 'end) next))
+      ((? symbol?) (when (memq x '(digit space word))) (characters (%re-ranges (list x) wrong) next))
       ('word-edge (test x next))
       ('not-word-edge (test x next))
       (('set . items) (characters (%re-ranges items wrong) next))
@@ -351,20 +356,25 @@
 ;;   #(below n next else)   is the byte less than n?
 ;;   #(here r next)         r := this position
 ;;   #(move r q next)       r := q
-;;   #(clear r next)        r := #f
-;;   #(next state)          to the next byte
+;;   #(clear r next)        r := -1, for a group that has not taken part
+;;   #(forget rs next)      these registers are not used now; only for constant patterns
+;;   #(next state n)        to the next byte; that state uses n registers
 ;;   #(found slots)  #(failed)
 ;;   #(state key first)     only at run time: make the code when it is needed
 ;;
-;; Returns a procedure that makes the code for a key. (intern key) is the number of a state, or
+;; Returns a procedure that makes the code for a key: its first instruction, or a reference to it. (intern key) is the number of a state, or
 ;; what else refers to it; (emit! instruction) likewise.
-(define (%re-state-maker program intern emit!)
+(define (%re-state-maker program intern emit! constant?)
   (define code (vector-ref program 0))
   (define slots (vector-ref program 2))
   (define tests? (vector-ref program 3))
   (define cuts (%re-cuts code tests?))
   (define set-slots (%re-set-slots code))
   (define (register thread slot) (+ (* (+ thread 1) slots) slot 1))
+  (define (registers-of matched? places)
+    (let loop ((l places) (thread 0) (found (if matched? (iota (+ slots 1)) '())))
+      (if (null? l) found
+          (loop (cdr l) (+ thread 1) (append (map (lambda (slot) (register thread slot)) (vector-ref set-slots (car l))) found)))))
   (define (make before matched? places)
     (define reached '())                 ; what `%re-reach' has returned, by what is after us
     (define (reach after)
@@ -402,7 +412,11 @@
         ;; The order of the threads never changes, so in this order nothing is overwritten that is still needed.
         (define moves
           (fold-right (lambda (t next) (transfer (cdr t) (lambda (slot) (register (car t) slot)) #f next))
-                      (emit! (cond ((car event) (vector 'next (intern (car event))))
+                      (emit! (cond ((car event)
+                                    (let* ((after (registers-of (cadar event) (cddar event)))
+                                           (rest (if constant? (filter (lambda (r) (not (memv r after))) (registers-of matched? places)) '()))
+                                           (go (vector 'next (intern (car event)) (length after))))
+                                      (if (null? rest) go (vector 'forget rest (emit! go)))))
                                    ((or matched? match) (vector 'found slots))
                                    (else (vector 'failed))))
                       (append (reverse up) down stay)))
@@ -430,7 +444,8 @@
        (if (and (= c (+ b 1)) (nothing? a) (nothing? d))
            (vector 'find b (action e) end)
            (vector 'read (tree events 3) end)))
-      (_ (vector 'read (tree events (length events)) end))))
+      (_ (let ((first (tree events (length events))))
+           (if (eqv? first end) end (vector 'read first end))))))       ; the byte does not matter
   (lambda (key) (make (car key) (cadr key) (cddr key))))
 
 (define (%re-start-keys program)         ; by what is before the first byte
@@ -438,13 +453,19 @@
 
 ;; An automaton: #(code starts registers). Its starts are the references to the states of `%re-start-keys'.
 ;;
-;; With all states, for a constant pattern: code is a vector, and references are numbers. #f if there
-;; are more than `most' instructions.
+;; There can be exponentially many states, so both kinds have a limit: for the size, which is the number
+;; of instructions, of the places in all keys, and of registers in use at each `next'. In code, those are the variables
+;; that a jump takes along, and what a C compiler needs grows with them.
+(define (%re-weight instruction) (if (eq? (vector-ref instruction 0) 'next) (+ 1 (vector-ref instruction 2)) 1))
+
+;; With all states, for a constant pattern: code is a vector, and references are numbers. #f if it
+;; would be larger than `most'.
 (define (%re-all-states program most)
   (define numbers (make-table))          ; key -> number
   (define waiting '())
   (define code (make-vector 64 #f))
   (define size 0)
+  (define weight 0)
   (define registers 0)
   (define (new!)
     (if (= size (vector-length code)) (set! code (vector-grow code (* 2 size))))
@@ -452,43 +473,61 @@
     (- size 1))
   (define (emit! instruction)
     (let ((n (new!)))
+      (set! weight (+ weight (%re-weight instruction)))
       (if (memq (vector-ref instruction 0) '(here move clear)) (set! registers (max registers (+ (vector-ref instruction 1) 1))))
       (vector-set! code n instruction)
       n))
   (define (intern key)
     (or (table-ref numbers key #f)
-        (let ((n (new!))) (table-set! numbers key n) (set! waiting (cons key waiting)) n)))
-  (define make (%re-state-maker program intern emit!))
+        (let ((n (new!)))
+          (set! weight (+ weight (length key)))
+          (table-set! numbers key n) (set! waiting (cons key waiting)) n)))
+  (define make (%re-state-maker program intern emit! #t))
   (let ((starts (map intern (%re-start-keys program))))
     (let loop ()
-      (cond ((> size most) #f)
-            ((null? waiting) (vector (subvector code 0 size) starts (max registers (+ (vector-ref program 2) 1))))
+      (cond ((> (max weight (vector-length (vector-ref program 0))) most) #f)
+            ((null? waiting)
+             (let* ((n (max registers (+ (vector-ref program 2) 1)))
+                    (starts (map (lambda (start) (emit! (vector 'forget (iota n) start))) starts)))
+               (vector (subvector code 0 size) starts n)))
             (else (let ((key (car waiting)))
                     (set! waiting (cdr waiting))
-                    (let ((first (make key))) (vector-set! code (table-ref numbers key #f) first))      ; this may be another `code' now
+                    (let ((first (make key)))      ; from here on, `code' may be another vector
+                      (vector-set! code (table-ref numbers key #f) (if (fixnum? first) (vector-ref code first) first)))
                     (loop)))))))
 
 ;; With those that a text needs, made when it does. References are the instructions themselves, and code is
-;; the procedure that makes them for a state. There can be exponentially many states, so we forget
-;; them all from time to time; those in use stay alive.
+;; the procedure that makes them for a state. When they are too large, we forget them all, and start
+;; again: if this happens for each byte, it takes as long as to follow all threads.
+;;
+;; Several threads can use them at once. To make a state takes the mutex. To go through one that is there does
+;; not: its last field changes from #f to instructions that are complete, and either will do.
+(define %re-largest 100000)
 (define (%re-some-states program)
   (define known (make-table))
+  (define size 0)
   (define mutex (new-mutex))
   (define (intern key)
     (or (table-ref known key #f)
-        (let ((state (vector 'state key #f))) (table-set! known key state) state)))
-  (define make (%re-state-maker program intern (lambda (instruction) instruction)))
+        (let ((state (vector 'state key #f)))
+          (set! size (+ size (length key)))
+          (table-set! known key state)
+          state)))
+  (define make (%re-state-maker program intern (lambda (instruction) (set! size (+ size (%re-weight instruction))) instruction) #f))
+  (define starts (with-mutex mutex (map intern (%re-start-keys program))))
+  (define (forget!)                      ; also what the first ones refer to, which is everything
+    (table-clear! known)
+    (set! size 0)
+    (for-each (lambda (state) (vector-set! state 2 #f) (table-set! known (vector-ref state 1) state)) starts))
   (define (first! state)
-    (let ((first (with-mutex mutex
-                   (if (> (table-count known) 1000) (table-clear! known))
-                   (table-set! known (vector-ref state 1) state)
-                   (make (vector-ref state 1)))))
-      (vector-set! state 2 first)        ; now other threads may see it
-      first))
+    (with-mutex mutex
+      (if (> size %re-largest) (forget!))
+      (table-set! known (vector-ref state 1) state)
+      (let ((first (make (vector-ref state 1)))) (vector-set! state 2 first) first)))
   (define slots (vector-ref program 2))
   ;; There are no more threads than instructions `bytes'.
   (define threads (let loop ((n 1) (l (vector->list (vector-ref program 0)))) (if (null? l) n (loop (if (eq? (caar l) 'bytes) (+ n 1) n) (cdr l)))))
-  (vector first! (with-mutex mutex (map intern (%re-start-keys program))) (+ 1 (* slots (+ threads 1)))))
+  (vector first! starts (+ 1 (* slots (+ threads 1)))))
 
 ;;; ---------------------------------------------------------------- The machine
 
@@ -504,11 +543,17 @@
            (%re-run code (vector-ref x 2) s i #f registers)))
       ((next) (%re-run code (vector-ref x 1) s (+ i 1) #f registers))
       ((state) (%re-run code (or (vector-ref x 2) (code x)) s i #f registers))
-      ((here) (vector-set! registers (vector-ref x 1) i) (%re-run code (vector-ref x 2) s i #f registers))
+      ;; `bitwise-or' and as-unknown make a variable of its own for the specializer. So a state always finds the same: each
+      ;; register is another variable. Which are the same, or constants, would make a difference to it. Variables
+      ;; that are not used any more disappear.
+      ((here) (vector-set! registers (vector-ref x 1) (bitwise-or i 0)) (%re-run code (vector-ref x 2) s i #f registers))
       ((move)
-       (vector-set! registers (vector-ref x 1) (vector-ref registers (vector-ref x 2)))
+       (vector-set! registers (vector-ref x 1) (bitwise-or (vector-ref registers (vector-ref x 2)) 0))
        (%re-run code (vector-ref x 3) s i #f registers))
-      ((clear) (vector-set! registers (vector-ref x 1) (as-unknown #f)) (%re-run code (vector-ref x 2) s i #f registers))
+      ((clear) (vector-set! registers (vector-ref x 1) (as-unknown -1)) (%re-run code (vector-ref x 2) s i #f registers))
+      ((forget)
+       (for-each (lambda (r) (vector-set! registers r (as-unknown 0))) (vector-ref x 1))
+       (%re-run code (vector-ref x 2) s i #f registers))
       ((find)
        (let ((j (%find-byte s (vector-ref x 1) i (string-length s))))
          (if j (%re-run code (vector-ref x 2) s j #f registers)
@@ -518,7 +563,7 @@
 
 ;; The first match in s from position i on, or #f.
 (define (%re-find automaton s i)
-  (define registers (make-vector (vector-ref automaton 2) i))
+  (define registers (make-vector (vector-ref automaton 2) 0))
   (define (from start)
     (%re-run (vector-ref automaton 0) start s i #f registers))
   (if (not (and (fixnum? i) (<= 0 i (string-length s)))) (error "regexp: no position in the text:" i))
@@ -535,14 +580,18 @@
   (define (register n) (vector-ref registers n))
   (case slots
     ((1) (vector s (register 1) (register 0)))
-    ((3) (vector s (register 1) (register 0) (register 2) (register 3)))
-    ((5) (vector s (register 1) (register 0) (register 2) (register 3) (register 4) (register 5)))
+    ((3) (%re-without-missing (as-unknown (vector s (register 1) (register 0) (register 2) (register 3)))))
+    ((5) (%re-without-missing (as-unknown (vector s (register 1) (register 0) (register 2) (register 3) (register 4) (register 5)))))
     (else (let ((result (make-vector (+ slots 2) s)))
             (vector-set! result 1 (register 1))
             (vector-set! result 2 (register 0))
             (let loop ((n 2))
-              (if (> n slots) result
+              (if (> n slots) (%re-without-missing (as-unknown result))
                   (begin (vector-set! result (+ n 1) (register n)) (loop (+ n 1)))))))))
+(define (%re-without-missing m)          ; -1 -> #f. Here, or else there would be code for each case
+  (let loop ((n (- (vector-length m) 1)))
+    (if (< n 3) m
+        (begin (if (< (vector-ref m n) 0) (vector-set! m n #f)) (loop (- n 1))))))
 
 ;;; ---------------------------------------------------------------- What programs use
 
@@ -551,12 +600,12 @@
 (define-macro (regexp pattern . options)
   (define (constant x) (match x ((? string?) x) (('quote y) y) (_ #f)))
   (let* ((p (constant pattern)) (names (map constant options))
-         (automaton (and p (every symbol? names) (%re-all-states (%re-program p names) %re-most-instructions))))
+         (automaton (and p (every symbol? names) (%re-all-states (%re-program p names) %re-largest-constant))))
     (if automaton `(lambda (s i) (specialized (%re-find ',automaton s i)))
         `(%re-at-run-time ,pattern (list ,@options)))))
 
-;; One with more is made at run time, too: as code, it would be large, and take long to compile.
-(define %re-most-instructions 1500)
+;; One that is larger is made at run time, too: as code, it would take long to compile.
+(define %re-largest-constant 2500)
 
 (define (%re-program pattern options)
   (for-each (lambda (o) (if (not (memq o '(any-case lines bytes here))) (error "regexp: unknown option:" o))) options)

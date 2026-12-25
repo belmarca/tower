@@ -131,7 +131,7 @@
           (start-unit! path)
           (let* ((unit (parameterize ((units-in-progress (cons path waiting))) (compile-unit path)))
                  (library (append (if (exact-program?) (add-exact-part core) core) (append-map unit-items (used-units))))
-                 (items (optimize-module library (unit-items unit)))
+                 (items (optimize-module library (unit-items unit) (names-to-keep unit)))
                  (made (with-output-to-string (lambda () (write (made-from sources)))))
                  (interface (string-append made "\n" (interface-text unit)))
                  (program (lower-module library items)))
@@ -197,7 +197,7 @@
              (set! program-units (map unit-name units))
              (set! unit-of-file unit-from-interface)     ; for those that are used later
              (compile-module library (then-exit (append modules program))))
-            (else (compile-module (append library modules) (then-exit program)))))))
+            (else (compile-main (append library modules) (then-exit program)))))))
 
 (define (on-start) #f)                  ; called when the program is compiled and loaded
 

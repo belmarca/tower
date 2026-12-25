@@ -503,12 +503,14 @@
 ;; library files, whose definitions are dropped when unused (their
 ;; initializers must not have effects that matter).
 ;;
+;; `keep': names of definitions of the program that somebody else may use; #f: all of them.
+;;
 ;; Returns the list of items the program needs, in order.
-(define (optimize library program roots)
-  (let ((parts (optimize-parts library program roots))) (append (car parts) (cdr parts))))
+(define (optimize library program roots keep)
+  (let ((parts (optimize-parts library program roots keep))) (append (car parts) (cdr parts))))
 
 ;; The same as (library items . program items)
-(define (optimize-parts library program roots)
+(define (optimize-parts library program roots keep)
   (define (simplify-item item)
     (if (and (pair? item) (eq? (car item) 'define))
         (let ((g (global-info (cadr item))))
@@ -521,6 +523,7 @@
          (program (if to-specialize?
                       (begin (find-early-reads! program) (specialize-items program))
                       program))
+         (program (if keep (without-unused program keep) program))
          (_ (if open-calls?
                 (for-each (lambda (i) (if (and (eq? (car i) 'define) (stays-open? (caddr i))) (set-global-open?! (global-info (cadr i)) #t)))
                           program)))
@@ -561,6 +564,25 @@
                          '()))
                    library)
        program))))
+
+;; The program without the definitions that nobody mentions: a file that is included may have more than
+;; we use, and `specialize' leaves interpreters behind that have done their work.
+(define (without-unused program keep)
+  (let ((definitions (make-table)) (needed (make-table)))
+    (define (optional? item) (and (eq? (car item) 'define) (droppable? (caddr item))))
+    (define (visit x)
+      (if (pair? x)
+          (begin (if (memq (car x) '(global set-global!)) (need (cadr x)))
+                 (for-each-core visit x))))
+    (define (need name)
+      (if (not (table-ref needed name #f))
+          (begin (table-set! needed name #t)
+                 (for-each visit (table-ref definitions name '())))))
+    (for-each (lambda (i) (if (optional? i) (table-set! definitions (cadr i) (cons (caddr i) (table-ref definitions (cadr i) '())))))
+              program)
+    (for-each need keep)
+    (for-each (lambda (i) (if (not (optional? i)) (visit (if (eq? (car i) 'define) (caddr i) i)))) program)
+    (filter (lambda (i) (or (not (optional? i)) (table-ref needed (cadr i) #f))) program)))
 
 ;; Which globals of the program may be read before their definition has run? Those
 ;; that code running earlier mentions, or a procedure it mentions, and so on. Such

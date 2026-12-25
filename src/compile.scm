@@ -22,11 +22,12 @@
 (define (included-path file)
   (if (char=? (string-ref file 0) #\/) file (string-append (directory-of path-being-read) file)))
 
-;; What positions call a file: those of the library, wherever it is, lib/name.scm. The R7RS
+;; What positions call a file: those of the library, wherever it is, lib/name.scm; the parts of it that
+;; a program includes, library/name.scm: `specialize' does not look into what starts with lib/. The R7RS
 ;; library is a part of the program when we compile the compiler for R7RS.
 (define (source-name path library?)
-  (if (or library? (library-part? path) (string-suffix? "lib/r7rs/" (directory-of path))) (string-append "lib/" (file-name-of path))
-      (path-in-module path)))
+  (if (or library? (string-suffix? "lib/r7rs/" (directory-of path))) (string-append "lib/" (file-name-of path))
+      (if (library-part? path) (string-append "library/" (file-name-of path)) (path-in-module path))))
 
 ;; The core forms of all top-level forms in the file. It is read only once: what the interface of
 ;; a module says about the file must be true of what we compile, even if somebody saves it now.
@@ -44,9 +45,10 @@
   (check-syntax (and (list? form) (= (length form) 2)) form)
   (let ((name (cadr form)))
     (if (not (member name '("regexp"))) (syntax-error "there is no such part of the library" form))
-    (if (member name library-parts) '()
-        (begin (set! library-parts (cons name library-parts))
-               (expand-file (string-append library-directory name ".scm") #f)))))
+    (if (assoc name library-parts) '()
+        (let ((items (expand-file (string-append library-directory name ".scm") #f)))
+          (set! library-parts (cons (cons name (defined-names items)) library-parts))
+          items))))
 (table-set! top-forms 'include-library include-library!)
 
 ;; A first line "#lang name" says that the rest is a program in another language, which
@@ -274,7 +276,7 @@
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
   (reset-globals! library)
-  (let* ((items (optimize library program (cons '%trap exported)))
+  (let* ((items (optimize library program (cons '%trap exported) (if (exports-library? program) #f exported)))
          (procs (map improve (lower-program items))))
     (cons 'program
           (cons (if (null? exported)
@@ -289,13 +291,16 @@
 ;; modules, described by the items in `library' too. These procedures can still be
 ;; inlined in ours; after that they are global variables like any other.
 (define (compile-module library program)
-  (lower-module library (optimize-module library program)))
+  (lower-module library (optimize-module library program #f)))
+;; The same for a program, whose definitions nobody else can use.
+(define (compile-main library program)
+  (lower-module library (optimize-module library program (if (exports-library? program) #f '()))))
 
-(define (optimize-module library program)
+(define (optimize-module library program keep)
   (reset-globals! library)
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))
-  (cdr (optimize-parts (linkable library) program '())))
+  (cdr (optimize-parts (linkable library) program '() keep)))
 
 (define (check-calls x source)           ; of procedures that are not ours; `lower-call' looks at the others
   (match x

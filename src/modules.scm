@@ -27,7 +27,7 @@
 (define sources '())                     ; the files read: ((path in module . hash) ...)
 (define program-macros '())              ; ((name params body ...) ...), latest first
 (define path-being-read "")              ; of the file being read, which may be included
-(define library-parts '())               ; included by (include-library "name")
+(define library-parts '())               ; by (include-library "name"): ((name defined ...) ...)
 
 (define (this-state)
   (list this-unit this-directory exported-names units-used sources imports
@@ -367,6 +367,15 @@
           ((vector-ref x 0) => string->symbol)
           (else (list->vector (map decode (cdr (vector->list x)))))))
   (if (eq? (car x) 'encoded) (list 'quote (decode (cadr x))) x))
+
+;; What the module just expanded has to define: all but what comes from a part of the library and is
+;; not for others, be it in the template of a macro. #f: everything.
+(define (names-to-keep unit)
+  (let ((optional (map full-name (append-map cdr library-parts))))
+    (if (null? optional) #f
+        (append (filter (lambda (n) (not (memq n optional))) (defined-names (unit-items unit)))
+                (map cdr (unit-exports unit))
+                (map full-name (append-map cddr (unit-macros unit)))))))
 
 ;; Items that say about our variables what the optimizer may use elsewhere. Those that
 ;; are not exported matter too if a procedure to be inlined mentions them.
