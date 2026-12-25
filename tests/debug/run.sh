@@ -99,8 +99,8 @@ timeout 120 build/tower-compiler --repl < tests/debug/waiting.in > "$tmp/waiting
 check waiting
 timeout 120 bin/tower < tests/debug/native.in 2>&1 | sed 's/ in [0-9]* ms$//' > "$tmp/native"
 check native
-# without the numbers of variables, which change with the library
-timeout 120 bin/tower < tests/debug/compiled.in 2>&1 | sed -E 's/([a-z?])[._][0-9]+/\1/g; s/AT\([0-9]+/AT(/g' > "$tmp/compiled"
+# without the numbers of variables in the IR, which change with the library
+timeout 120 bin/tower < tests/debug/compiled.in 2>&1 | sed -E 's/([a-z?])\.[0-9]+/\1/g' > "$tmp/compiled"
 check compiled
 # R7RS programs; (stack) is a library of the program, found next to it, or where we are.
 OPT=-O1 timeout 120 bin/tower debug -t report tests/debug/r7rs-debug.scm < tests/debug/r7rs-debug.in > "$tmp/r7rs-debug" 2>&1; echo "status $?" >> "$tmp/r7rs-debug"
