@@ -102,6 +102,15 @@ error: unbound variable: missing
 (define (f)
   (+ (missing 1) 1))
 (+ 1 (f))'
+# A forgotten import is named.
+ending 70 'e.scm:2: warning: unbound variable, as (import (scheme write)) is missing: display
+error: unbound variable: display
+  0 in %main' '(import (scheme base))
+(display 1)'
+ending 70 'e.scm:2: warning: unbound variable, as (import (srfi 1)) is missing: iota
+error: unbound variable: iota
+  0 in %main' '(import (scheme base))
+(iota 1)'
 ending 70 'e.scm:2: warning: in the procedure that starts here, wrong number of arguments in call to g
 error: wrong number of arguments: #<procedure g e.scm:4> takes 2 arguments (a b), got 1
   0 in g (e.scm:4)
@@ -177,6 +186,11 @@ e.scm:5: warning: in the procedure that starts here, wrong number of arguments i
 printf '%s\n' "$library" >e.scm
 if "$root/bin/tower" --r7rs e.scm -c -o e.c && grep -q '(test drop)effect!\|(test drop)used' e.c && ! grep -q 'unused' e.c
 then passed=$((passed + 1)); else failed=$((failed + 1)); echo '  FAILED: what is compiled of a library'; fi
+
+# In the REPL the evaluator runs the code of our SRFIs, with all primitives that it uses.
+if [ "$(printf '%s\n' '(import (scheme base) (srfi 69) (srfi 151))' '(define t (make-hash-table))' '(hash-table-set! t "a" 5)' \
+        '(list (hash-table-ref/default t "a" 0) (bitwise-xor 5 1) (arithmetic-shift 1 4))' | "$root/bin/tower" --r7rs 2>&1 | grep -o '(5 .*')" = '(5 4 16)' ]
+then passed=$((passed + 1)); else failed=$((failed + 1)); echo '  FAILED: SRFIs in the REPL'; fi
 
 # SRFIs: a library of the program itself goes before ours; mistakes have the same place wherever we are installed.
 mkdir -p srfi

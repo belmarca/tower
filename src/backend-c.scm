@@ -303,6 +303,7 @@
         (%digit-count w #f "FIX(COUNT_OF($1))") (%negative-bignum? t #f "KIND_OF($1) == KIND_NEGATIVE")
         (%digit-ref w #f "ELEMENT_AT($1, $2)") (%digit-set! n #f "ELEMENT_AT($1, $2) = $3")
         (%low-digit w #f "LOW_DIGIT($1, $2, $3, $4, $5, $6)") (%high-digit w #f "HIGH_DIGIT($1, $2, $3, $4, $5, $6)")
+        (%index? t #f "IS_FIXNUM($1) && (word)$1 < (word)$2")
         (%sum-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_ADD_OVERFLOWS($1, $2, &(word){0})")
         (%difference-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_SUB_OVERFLOWS($1, $2, &(word){0})")
         (%product-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_MUL_OVERFLOWS($1, $2, &(word){0})")
@@ -644,7 +645,8 @@
 ;; There must be a test in every cycle of calls, or other threads could wait
 ;; forever. A cycle has a call that pushes a frame, which costs (or is one of slow arithmetic), or else consists
 ;; of tail calls: so procedures that make some always test. Those of the runtime
-;; just return, except for apply. The other case is a rest parameter: its list
+;; just return, except for apply; and %trap, which is called as if a primitive had failed (`emit-call'), tests
+;; itself. The other case is a rest parameter: its list
 ;; was allocated without a test, relying on this one.
 (define (always-tests? label rest? body)
   (or rest? (table-has? clauses-with-rest label) (rarely-called? (list 'known label))
@@ -652,7 +654,7 @@
         (case (car t)
           ((tail) (let ((f (cadr t)))
                     (not (and (pair? f) (eq? (car f) 'known) (not (eq? (cadr f) 'apply))
-                              (runtime-procedure? (cadr f))))))
+                              (or (eq? (cadr f) '%trap) (runtime-procedure? (cadr f)))))))
           ((tail-apply) #t)
           ((let) (tail-calls? (cadddr t)))
           ((do) (tail-calls? (caddr t)))

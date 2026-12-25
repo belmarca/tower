@@ -115,6 +115,7 @@ its errors are those of `(- x)`.
 **Large integers** (NUMBERS.md; unchecked):
 
     %low-digit %high-digit        (a b c d e f) the digits in base 2^60 of a b + c d + e + f
+    %index?                       (i n), where n is a length, a fixnum that is not negative: test, is i a fixnum from 0 to n-1?
     %sum-fits? %difference-fits? %product-fits?      test: two fixnums (anything else: no), and the result is one
     %digit-count %digit-ref %digit-set! %negative-bignum?      of a large integer
     %ratio %numerator %denominator

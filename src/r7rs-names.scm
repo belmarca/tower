@@ -88,9 +88,9 @@
 (define (built-in-libraries) (append r7rs-libraries tower-libraries))
 
 (define r7rs-core-names
-  '(append assq boolean? caaar caadr caar cadar cadddr caddr cadr car cdaar cdadr cdar cddar cddddr cdddr cddr cdr
+  '(append boolean? car cdr
     char->integer char? cons eof-object eof-object? eq? for-each integer->char length list list->vector list-copy
-    list-ref list-tail list? map memq not null? pair? procedure? reverse set-car! set-cdr! symbol? vector
+    list? map memq not null? pair? procedure? reverse set-car! set-cdr! symbol? vector
     vector-length vector-ref vector-set! vector?
     ;; of (tower threads)
     channel-close! channel-for-each channel-receive! channel-send! channel? current-thread mutex-lock! mutex-owner
@@ -101,7 +101,7 @@
 
 ;; Procedures with a faster version for exactly two arguments. (Arithmetic is in r7rs.scm.)
 (define r7rs-binary-versions
-  '((r7:char=? . char=?) (r7:char<? . char<?) (r7:string=? . %text=?) (r7:apply . apply)))
+  '((r7:char=? . %char=?) (r7:char<? . %char<?) (r7:string=? . %text=?) (r7:apply . apply)))
 
 ;; Globals that expansions refer to, besides the standard ones: `eval` must be
 ;; able to find them.
