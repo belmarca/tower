@@ -244,3 +244,4 @@ Newest entries at the bottom. Times are local (EST).
 - 22:53 INTERIM passes: gcc spends its time in some 200 optimization passes, none large; starting it and vm.h are 6% for fib, so no precompiled header. 66 of 100 options change no program when turned off alone. FOUND: without code hoisting ack needs 16% fewer instructions, nqueens 5%, none more; to be confirmed in time, then a commit of its own
 - 22:53 Reviewed ranges 5f265d0 (one expansion of arithmetic, src/arithmetic.scm, for exact files and R7RS) and seed a1c1f21 (lines for wrong imports in R7RS): right. START full check of both, 83b1330
 - 23:09 MERGED 83b1330, full check exit 0 (R7RS 1089 passed, 1 deviation): one expansion of arithmetic for exact files and R7RS; lines for wrong imports in R7RS
+- 23:11 main is 056c1d7. docs/ROADMAP.md is open in the user's editor in the main checkout since 23:07: main stays there until it is closed. NEXT for a full check: small, then lines, joins
