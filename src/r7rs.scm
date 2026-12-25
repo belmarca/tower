@@ -289,7 +289,7 @@
 (define (expand-value v x env)
   (let ((e (within x (lambda () (expand-r7rs x env)))))
     (if (and v (pair? e) (eq? (car e) 'lambda) (not (cadr e)))
-        (cons 'lambda (cons (if (var? v) (var-name v) (%without-prefix v)) (cddr e)))
+        (with-name (if (var? v) (var-name v) (%without-prefix v)) e)
         e)))
 
 ;; ---- The forms -------------------------------------------------------------------------------
@@ -356,6 +356,11 @@
                    ;; What debuggers see: the position, and the source without the body.
                    (append (list (position-of (cons x body)) 'lambda (strip formals)) (if keep-source? (core-source (strip body)) '(...)))))))))
 (define keep-source? #f)                 ; for the REPL and the debugger
+(define-special 'case-lambda             ; see `case-procedure' in expand.scm
+  (lambda (x env)
+    (check-length x 1)
+    (case-procedure (map (lambda (clause) (check-length clause 2) (expand-procedure (car clause) (cdr clause) env x)) (cdr x))
+                    (cons (position-of (cons x (cdr x))) (if keep-source? (core-source (strip x)) '(case-lambda ...))))))
 
 ;; x as the core can print it, and keep it as static data: it has other strings.
 (define (core-source x)
@@ -578,28 +583,6 @@
               (list (list chosen (list (base '%select) (cons (base 'vector) (reverse operations))
                                        (if limit (list (base 'inexact) limit) #f) else?)))
               (cons (base 'cond) clauses))))))
-
-;; Choose the first clause that accepts the number of arguments.
-(define-r7rs-macro 'case-lambda
-  (lambda (x env)
-    (check-length x 1)
-    (let ((args (base 'args)) (n (base 'n)) (f (base 'f)))
-      (list (base 'letrec)
-            (list (list f
-                        (list (base 'lambda) args
-                              (list (base 'let) (list (list n (list (base 'length) args)))
-                                    (cons (base 'cond)
-                                          (append
-                                           (map (lambda (clause)
-                                                  (check-length clause 2)
-                                                  (let ((required (required-count (car clause))))
-                                                    (list (list (base (if (list? (car clause)) '= '>=)) n required)
-                                                          (list (base 'apply) (cons (base 'lambda) clause) args))))
-                                                (cdr x))
-                                           (list (list (base 'else)
-                                                       (list (base '%trap) (list (base 'quote) 'arity) f n)))))))))
-            f))))
-(define (required-count formals) (if (pair? formals) (+ 1 (required-count (cdr formals))) 0))
 
 ;; (define-record-type name (constructor field ...) predicate (field accessor [modifier]) ...)
 ;; The representation is that of define-record in lib/macros.scm. Instead of

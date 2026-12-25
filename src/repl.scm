@@ -451,14 +451,15 @@
   (compile-module (append (expand-library (exact-program?)) (append-map (lambda (u) (map (copy-item copy-core) (unit-items u))) (used-units))) program))
 
 ;; copy: copy-core or more; the compiler changes its input.
-(define (definitions-to-compile copy) (map (lambda (d) ((copy-item copy) (list 'define (car d) (cadr d)))) (reverse definitions)))
+(define (definitions-to-compile copy)
+  (split-clauses (map (lambda (d) ((copy-item copy) (list 'define (car d) (cadr d)))) (reverse definitions))))
 (define (copy-item copy) (lambda (i) (list (car i) (cadr i) (copy (caddr i)))))
 
 ;; ---- Looking at compiled code -------------------------------------------------------------
 
 ;; Procedures made from the one called name: itself, and name/inner ones.
 (define (made-from? label name)
-  (or (string=? label name) (string-prefix? (string-append name "/") label)))
+  (or (string=? label name) (string-prefix? (string-append name "/") label) (string-prefix? (string-append name ":clause") label)))
 
 ;; Compile what is defined here, and give the result to f; if name is part of that.
 (define (with-compiled name f)

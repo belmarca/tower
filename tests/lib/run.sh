@@ -70,6 +70,7 @@ else
 fi
 
 job run test-macros
+job run test-case-lambda
 job run test-base
 job run test-hash
 job run test-errors

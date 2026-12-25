@@ -13,6 +13,7 @@ if command -v python3 >/dev/null; then limited="$here/fuzz/limited.py 600 2000"
 else limited="timeout 600"; fi
 
 $limited "$root/build/seed" "$here/regressions.scm"
+$limited "$root/build/seed" "$here/../lib/test-case-lambda.scm"
 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
 $limited "$root/tools/compile-and-run" "$here/unwinding.scm"
