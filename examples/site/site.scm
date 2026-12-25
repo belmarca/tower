@@ -1,6 +1,6 @@
 ;;; site.scm -- a web site from a directory of Markdown files.
 ;;;
-;;;     tower -s examples/site/site.scm -o site
+;;;     tower examples/site/site.scm -o site
 ;;;     ./site [-t TITLE] [-p PAGE.html] [-w] SOURCE TARGET
 ;;;
 ;;; Each .md file becomes a page, with a menu of all pages; other files are copied. Links

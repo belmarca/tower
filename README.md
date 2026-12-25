@@ -6,13 +6,16 @@ readable C, built from nothing but a C compiler.
     $ make -j8                    # 2300 lines of C interpret the compiler, which compiles itself
     $ bin/tower                   # read, evaluate, print
     $ bin/tower run prog.scm      # compile and run, at once
-    $ bin/tower prog.scm -o prog  # a native program
-    $ bin/tower -s prog.scm -o prog      # the same, compiling only what has changed
+    $ bin/tower prog.scm -o prog  # a native program, compiling only what has changed
+    $ bin/tower --whole prog.scm -o prog     # all at once: a smaller executable (fib: 0.44 MB, not 1.4), and a slow build
     $ make -j6 check              # all tests
+
+A program in the core language compiled without `--whole` is as fast: those in `bench/` execute the same number of instructions, within 0.1%.
+Calls between modules cost more, and programs with exact numbers and R7RS programs may, too ([when to use `--whole`](docs/MODULES.md#what-it-costs)).
 
 New here? Take the [tour](docs/TUTORIAL.md), twenty minutes.
 
-The build takes some 330 seconds of processor time, nearly all of them in gcc. It starts as many C
+The build takes some 400 seconds of processor time, nearly all of them in gcc. It starts as many C
 compilers at once as there are cores, whatever `-j` says; `JOBS=4 make` limits it. The tests take
 much longer, about an hour of processor time.
 
@@ -96,6 +99,7 @@ much longer, about an hour of processor time.
 - [VALUES](docs/VALUES.md): how data is represented
 - [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target
 - [NUMBERS](docs/NUMBERS.md): integers of any size and ratios, for programs that want them
+- [FLONUM-LOOPS](docs/FLONUM-LOOPS.md): how such programs compute with flonums, and what it costs
 - [HOST](docs/HOST.md): calling C, and being called by it
 - [LOWLEVEL](docs/LOWLEVEL.md): words, addresses and memory, in the same language
 - [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads; [DIRECT](docs/DIRECT.md): fast calls
@@ -112,9 +116,10 @@ Linux on x86-64, GCC 15 or later (for `musttail` and `preserve_none`), make. gcc
 *use* the system: `tower run`, `,compile` and host code call it. If `rlwrap` is installed, the REPL has
 line editing and history.
 
-Executables need glibc 2.36 or later where they run, as the addresses in them are written in a compact form, which makes them a quarter
-to a third smaller. For an older system: `LDFLAGS=-Wl,-z,nopack-relative-relocs bin/tower ...`. GNU ld knows this form since 2.38;
-an older one warns and does without. If `LDFLAGS` chooses another linker (`-fuse-ld=...`), it is not asked for the compact form.
+Executables need nothing of Tower where they run, and no gcc unless they compile code themselves: only glibc. How new it must be depends on
+the one they were made with: made with glibc 2.43, they need 2.38. So compile on the oldest system that is to run them. 2.36 is the
+least, for the compact form in which GNU ld (2.38 or later; an older one warns and does without) writes the addresses in them, which
+makes them a quarter to a third smaller; `LDFLAGS=-Wl,-z,nopack-relative-relocs` turns it off, and if `LDFLAGS` chooses another linker, it is not used.
 
 The tests and benchmarks need Python 3.11 and the sanitizers of GCC (packages `libasan` and
 `libtsan`, where they are not part of gcc). Some tests are only done if zlib is there. For

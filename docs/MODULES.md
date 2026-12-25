@@ -10,9 +10,9 @@ A module is a file that says what it exports. Another file uses it:
     (define-macro (with-square s . body)
       `(let ((it (make-square ,s))) ,@body))
 
-    $ tower main.scm -o main        # the whole program at once, as ever: the fastest code
-    $ tower -s main.scm -o main     # each module by itself, and the library only once: the fastest build
-    $ tower run main.scm            # the same modules, loaded into a process that has the library
+    $ tower main.scm -o main            # each module by itself, if it has changed; the library only once
+    $ tower run main.scm                # the same modules, loaded into a process that has the library
+    $ tower --whole main.scm -o main    # the whole program at once: a smaller executable, but a slow build
 
 ## The language
 
@@ -58,9 +58,14 @@ would be misread, like a symbol `1/2`, is written in another way.
 around. Compiled separately, each module is a C file of its own. In the whole program they share one, and with it all
 names of C: do not define a C function `helper` in two modules.
 
-The program means the same in all three modes, but for this, and for one thing that `tower run` never did either: a
-program that assigns or replaces a variable of the *library*, like `(set! condition->string ...)`, changes what the
-library itself calls only if both are compiled together. (`%uncaught`, which is there to be replaced, always works.)
+The program means the same in all three modes, but for this, and for one thing: a program that assigns a variable of
+the *library*, like `(set! condition->string ...)`, changes what the library itself calls, and what other modules call, only
+if all is compiled together (`tower --whole`). The compiler warns. (`%uncaught`, which is there to be replaced, always works. `tower
+debug` can trace and stop in all procedures: there, all calls look at the variable.)
+
+A main program with `(hide-program)` at the start of a line is always compiled as a whole. The form says which variables code that
+the program evaluates may see: those before it, but not those after it. When modules are linked, all of them can be found by name.
+A program that must be whole for another reason can use the form for that.
 
 ## What is recorded
 
@@ -69,6 +74,14 @@ For `shapes.scm` the compiler writes, in the directory `.tower` next to it:
     shapes.c           the code, for people
     shapes.o           the same, compiled
     shapes.interface   what other modules need to know
+
+For the main program, `main.scm`, there are three files `main.run*` from `tower run`, the last of them the shared object with all
+modules in it, and three files `main.main*` from `tower main.scm`. So a program that has not changed starts without compiling anything,
+not even the library's macros are read. (Always compiled again are main programs with host code or C options of
+their own, those with warnings, so that you see them again, and R7RS programs.)
+
+`.tower` is only a memory of earlier work: it can be deleted at any time, and what another version of Tower has left there is
+ignored. It does not belong into version control.
 
 If the environment variable `TOWER_CACHE` names a directory, everything goes there instead, for sources in places that
 cannot be written. (So does the compiled library, if Tower's own `build/` cannot be written.) The file names then contain a hash of the source: `shapes-123456789.o`. Files are written elsewhere
@@ -89,8 +102,12 @@ but only as far as this is of use to others:
 
 To compile a file that uses `shapes.scm`, these items are given to the optimizer *as if they were part of the
 library*: this is what `tower run` has always done with the library itself. It inlines, specializes and checks numbers of
-arguments, knowing nothing about modules. What was not inlined is a global variable, found through its symbol when the module
-is linked (`runtime/c/module.c`).
+arguments, knowing nothing about modules. Procedures of the library that were not inlined are called directly, as in a whole
+program: both compilations give them the same C names (`library-procedures` in `src/compile.scm`), and the linker
+does the rest. Other variables are global variables, found through their symbols when the module is linked
+(`runtime/c/module.c`): each access loads the address of the symbol first. The main program of an executable
+does without that for its own variables: its symbols are linked first, so they are the ones that all others get.
+(Except for names that occur in the library. The compiler knows them all, and makes sure of it when it compiles the library.)
 
 An object is position independent and knows nothing of who uses it, so one serves both for executables (linked) and for
 `tower run` and the REPL (in a shared object). An executable starts with the library and the runtime, compiled once
@@ -100,10 +117,17 @@ that links a module to a running system.
 ## When is a module compiled again?
 
 The first line of an interface says what the module was made from: the version of the compiler (a hash of the compiler,
-library and runtime, made by `make`), the C compiler and its options, a hash of each source file and of each file it takes in with `include-string`, and a hash of the interface
-of each module it uses. If one of them is not what it was, it is compiled again. Times do not matter.
+library and runtime, made by `make`), the C compiler and its options, a hash of each source file, of each file it takes in with
+`include-string` and of each C header (those of the system excepted), and a hash of the interface of each module it uses. If one
+of them is not what it was, it is compiled again. Times do not matter. The line also has a hash of the object, and is written last:
+an object and an interface that two compilers have left there at the same time are not taken for a pair. The records of main
+programs are of the same kind.
 
-So a change that others cannot see, in the body of a larger procedure or in a comment, recompiles one module. If the
+Comments and blanks may change, as long as everything stays on its line. For this there is a second hash of each file with Scheme, of the
+data that the reader makes of it and their lines; it is needed only if the first one differs. (With `TOWER_CACHE`, whose
+file names depend on the text, a new comment does cost a compilation.)
+
+So a change that others cannot see, in the body of a larger procedure, recompiles one module and the main program. If the
 interface changes, those that use the module follow, and so on.
 
 There is no build file: whoever needs a module checks it, after the modules it uses, and has it compiled by another
@@ -114,7 +138,7 @@ same state. Paths are relative to the module, so the same sources give the same 
 
 Nothing is special. Descriptions of procedures and frames are found by code address, in the program or in one of its
 modules. Procedures have their short names and positions like `shapes.scm:5`, relative to the directory of the
-module. Separately compiled modules also contain the source of procedures, and for the profiler the line of each call. Traces,
+module. Separately compiled modules and main programs also contain the source of procedures, which `describe` shows, and for the profiler the line of each call. Traces,
 breakpoints and profiles: [DEBUGGING.md](DEBUGGING.md).
 
 ## In the REPL
@@ -130,38 +154,44 @@ your own definitions, `,compile` again brings all up to date; for modules, chang
 
 ## What it costs
 
-CPU time, the minimum of 7 interleaved builds (Ryzen 6850U, gcc 16, `-O2`). `tests/modules/all` has a main program and 7
-modules, all small:
+**Building.** CPU time, the minimum of 7 interleaved builds (Ryzen 6850U, gcc 16, `-O2`, other work on the machine).
+`examples/site` has a main program of 35 lines and two modules; the largest, `markdown.scm`, has 308 lines.
 
-| | `print` one line | `tests/modules/all` |
-|---|---|---|
-| whole program | 7.3 s | 9.2 s |
-| `-s`, no module compiled yet | 0.28 s | 2.1 s |
-| `-s`, one module changed, but not its interface | | 0.95 s |
-| `-s`, an interface changed that others use | | 1.4 s |
-| `-s`, nothing changed (the main program is always compiled) | | 0.75 s |
-| `tower run` | 0.14 s | |
-| size of the executable, whole and `-s` | 0.47 and 1.7 MB | 0.55 and 1.9 MB |
+| | CPU time | runs of gcc |
+|---|--:|--:|
+| `tower fib.scm`, from nothing | 0.58 s | 2 |
+| ... nothing changed | 0.13 s | 1, which links |
+| ... `--whole` | 10.8 s | 4 |
+| `tower run site.scm`, nothing changed | 0.02 s | 0 |
+| ... a comment in `markdown.scm` changed | 0.02 s | 0 |
+| ... a procedure of the main program changed | 0.51 s | 1 |
+| ... a procedure of `markdown.scm` changed | 5.5 s | 2 |
 
-The very first `-s` compiles the library, which takes 41 s of CPU time; again after each change of Tower, and for other C
-options.
+A changed module is compiled as a whole, and nearly all the time is gcc's. So small modules are quicker to work on. `make` compiles the
+library, which takes 40 to 50 s, if its C has changed; for other C options, or exact numbers, that happens when they are first used.
 
-Speed, on the programs of `bench/`: the time with `-s` divided by that of the whole program, CPU time on one core, the minimum of 9
-interleaved runs.
+**Size.** All of the library is in each executable: `fib` has 1.4 MB, and 0.44 MB with `--whole`; `nbody` 1.5 and 0.49.
 
-| | | | | | |
-|---|---|---|---|---|---|
-| spectral-norm 0.89 | ack 0.92 | matmul 0.94 | mandelbrot 0.99 | nbody 1.00 | quicksort 1.00 |
-| sha256 1.00 | sieve 1.01 | fannkuch 1.02 | bytecode 1.03 | fib 1.05 | closures 1.14 |
-| word-count 1.17 | nqueens 1.20 | list-ops 1.26 | binary-trees 1.29 | | |
+**Speed.** In the core language next to nothing, and `--whole` is not needed for it. (Programs with exact numbers were up to 1.16 times as slow
+when last measured, before the latest changes; R7RS programs have not been compared yet.) Instructions of the programs in `bench/` on small problems, counted
+one by one, with the library compiled separately, divided by those of the whole program: 1.000 to 1.001, for all 16 (without the
+start of the library, some 2300 instructions).
+Library procedures are inlined as in a whole program, or called at a known address. What remains is the garbage collector, as each
+collection also looks at the constants of the whole library: a program that does little else than allocate needs 0.4% more.
+CPU times at full size show no difference that stays: on a busy machine, nbody was at 1.36 and nqueens at 0.78 in one series, and at 1.05 and
+0.98 in the next, longer one; the inner loop of nbody is the same, instruction by instruction. Where code is placed also
+moves small programs ([PERFORMANCE.md](PERFORMANCE.md)).
 
-The mean is 1.05; in another series, on a busier machine, it was 1.03. Do not read much into one line: where code is placed
-moves small programs by up to 20% ([PERFORMANCE.md](PERFORMANCE.md)), and nqueens was 1.01 in the other series, ack 1.07. The loop
-of fib is the same in both executables, instruction by instruction.
+Calls *between modules* do cost something. One that is not inlined loads a global variable, checks that it is a procedure, and passes the
+number of arguments, instead of jumping to a known address. A program made for this, whose inner loops call small recursive
+procedures of another module and give a closure to one that loops, took 1.18 times as long as the whole program (measured
+when modules were new).
 
-These programs are single files, so this is the cost of a separate library. Part of it is the garbage collector:
-each collection also scans the constants of the whole library, 340 KB instead of 90. With the same number of
-collections, copying the same amount, closures spent about twice as long in them. Calls between modules cost more: a program whose
-inner loops call small and recursive procedures of another module, and give a closure to one that loops, takes 1.18
-times as long. Such a call, if it is not inlined, loads a global variable, checks that it is a procedure, and passes the
-number of arguments, instead of jumping to a known address.
+**When to use `--whole`:**
+
+- for a small executable;
+- for the last percent, if inner loops call procedures of other modules that are not inlined: measure both;
+- if an interpreter in another module is to be specialized ([SPECIALIZE.md](SPECIALIZE.md));
+- if the program assigns procedures of the library, and the library itself is to use the new ones.
+
+Where they run, both kinds of executables need the same: see Requirements in the [README](../README.md).

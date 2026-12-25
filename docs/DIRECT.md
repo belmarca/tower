@@ -32,19 +32,19 @@ comes with it. (The machine was busy: compare within a column.)
 ## How it works
 
     inline word d_fib(word *sp, word n) {
-        int c; DIRECT_COMPARE(c, n, <, FIX(2), goto stop_1);
+        int c; DIRECT_COMPARE(c, n, <, FIX(2), goto stop1);
         if (c) {
             return n;
         } else {
-            word t; DIRECT_SUB(t, n, FIX(1), goto stop_1);
-            if (!STACK_LEFT) goto stop_1;
+            word t; DIRECT_SUB(t, n, FIX(1), goto stop1);
+            if (!STACK_LEFT) goto stop1;
             word v = d_fib(sp - 2, t);
             if (UNLIKELY(v == STOPPED)) { LATE_FRAME(1, f_fib_r1); SAVED(1) = n; return STOPPED; }
             ...
-          stop_3:
+          stop3:
             STOP_RETURNING(v, f_fib_r1, 1, n);
         }
-      stop_1:
+      stop1:
         STOP_AT(f_fib_slow, NOTHING, 1, n);
     }
 
@@ -71,6 +71,9 @@ final place, innermost first, and the space test is the usual one.
 - *Proper tail calls*: to itself a `goto`, to another a `musttail`.
 - *Effects happen once.* The current segment starts again, so there must be no effect in it before a point where it
   may stop. A procedure where this is not so has no direct version.
+
+**Parts.** A large program is compiled in parts (docs/PERFORMANCE.md). Direct functions come before them, like low-level
+procedures, so each part has its own copy for GCC to inline, and one external definition serves for the rest.
 
 **The depth** of the C stack is limited: `vm.floor` divides the space of the region, and leaves at most 1/16 of
 the size of the C stack for frames (512 KB of 8 MB), as a frame of C takes up to 13 times
@@ -107,7 +110,7 @@ at a variable: procedures of the same program or module that nobody assigns.
 
 - A procedure of another module, or of the library if that is compiled separately, is called through its global
   variable, as before: its first segment tries its own direct version. A procedure that calls such a one has
-  no direct version, unless the whole program is compiled at once.
+  no direct version, unless the whole program is compiled at once (`tower --whole`).
 - What is defined again in the REPL is seen by the same calls as before direct functions: those through the
   variable. After `,compile`, new versions call each other. `tests/debug/native.in` and `tests/modules` test
   both; their expected output was made by a compiler without direct functions.

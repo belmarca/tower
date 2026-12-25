@@ -48,3 +48,8 @@ l
 (total '((1) (2) 3))
 sum
 ,q
+(define-macro (my-or x y) (let ((a (gensym "a"))) `(let ((,a ,x)) (if ,a ,a ,y))))
+(define (first-of a l) (let ((b (list a))) (my-or (memq a l) (vector-ref b 0))))
+(first-of 1 '(2 3))
+(list a b)
+,q

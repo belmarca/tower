@@ -236,8 +236,8 @@ Allowed by the report, but maybe surprising:
 
 ## Not done yet
 
-- Compiling libraries (`define-library`) separately. `bin/tower -s` compiles the run-time library only once, which is most of what
+- Compiling libraries (`define-library`) separately. `bin/tower` compiles the run-time library only once, which is most of what
   gcc sees (0.9 MB of C for a program that prints a line), but a program and its libraries are compiled together.
-  Programs lose little speed by `-s`, as library procedures are still inlined (whole / `-s`, CPU s, best of 15): mandelbrot
+  Programs lose little speed by that, as library procedures are still inlined (`--whole` / usual, CPU s, best of 15): mandelbrot
   0.147 / 0.144, fib 0.441 / 0.502, nbody 0.191 / 0.201, matmul 0.054 / 0.047. Differences of this size
   also come from the placement of the code alone (docs/PERFORMANCE.md).

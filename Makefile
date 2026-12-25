@@ -15,7 +15,13 @@ COMPILER = $(filter-out src/r7rs%, $(wildcard src/*.scm)) $(wildcard lib/*.scm)
 R7RS     = $(wildcard src/r7rs*.scm lib/r7rs/*.scm)
 HEADERS  = $(wildcard runtime/c/*.h)
 
+default: all library
 all: build/tower-compiler build/version build/tower-r7rs
+
+# Last, and not needed by the tests: the library that executables are linked with, so that the first of them
+# does not have to wait. If its C is still the same, nothing is compiled.
+library: all
+	bin/tower --archive plain
 
 .DELETE_ON_ERROR:
 
