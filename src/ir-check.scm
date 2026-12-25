@@ -9,6 +9,7 @@
 
 (define (check-program program)
   (define (low? p) (eq? (car p) 'low))
+  (check-operations)
   (let ((procs (make-table)) (count 0))
     (define (wrong what . where)
       (set! count (+ count 1))
@@ -178,6 +179,15 @@
        (for-each (lambda (p) (holds p '(call) '())) params)
        (walk body (bind-all params '()))))
     (_ (wrong "not a procedure:" proc))))
+
+;; All that is said about effects, so also check-tests below, relies on the flags in prims.scm: does an operation whose
+;; name says that it changes something claim to have no effect? One did, %record-cas!, and a claim was made twice.
+(define (check-operations)
+  (for-each (lambda (p)
+              (let ((name (symbol->string (car p))))
+                (if (and (char=? (string-ref name (- (string-length name) 1)) #\!) (or (memq 'pure (cdddr p)) (memq 'fails (cdddr p))))
+                    (error "prims.scm: this operation has an effect, and says that it has none:" (car p)))))
+            primitive-list))
 
 ;; Has `place-tests' (backend-c.scm) put the tests for space and interrupts where they must be? On each way through
 ;; the body of a procedure: before the test, nothing is allocated or changed, as it may start again there; and before

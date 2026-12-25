@@ -28,6 +28,14 @@
 (check "all-odd" (all-odd 1000000) 'ok)
 (check "each effect on one way once" done 500000)
 
+;; A claim changes something, though it is written as a condition: space is needed after it, and if the procedure started
+;; again there, it would find its own claim and take it for that of somebody else. (So `select' waited forever.)
+(define-record claim owner)
+(define claim-and-cons! #f)             ; assigned, and so never inlined
+(set! claim-and-cons! (lambda (c n) (if (%record-cas! c 1 #f n) (cons n n) #f)))
+(define (claims n) (cond ((= n 0) 'ok) ((claim-and-cons! (make-claim #f) n) (claims (- n 1))) (else (list 'claimed-twice n))))
+(check "claims" (claims 1000000) 'ok)
+
 ;; Ways that only decide something, then space behind the place where they meet.
 (define (decided a b n) (if (or (and a (> n 3)) (and b (< n 9))) (cons n n) n))
 (define (sum-decided n s) (if (= n 0) s (let ((x (decided (odd? n) (even? n) n))) (sum-decided (- n 1) (+ s (if (pair? x) (car x) 1))))))
