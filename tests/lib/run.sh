@@ -21,7 +21,7 @@ jobs=0
 job() {                                 # job command arg...: start it
     jobs=$((jobs + 1))
     mkdir "$tmp/$jobs"
-    ( out=$tmp/$jobs; "$@" >"$out/report" 2>&1 || : >"$out/failed" ) &
+    ( export JOBS=1; out=$tmp/$jobs; "$@" >"$out/report" 2>&1 || : >"$out/failed" ) &
     [ $((jobs % ${JOBS:-4})) = 0 ] && wait
 }
 report() {

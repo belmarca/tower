@@ -49,9 +49,9 @@ Type ,help for help.
 > new
 > > > error: text-chars: bad argument: 7
   0 in r7:string-length (lib/strings.scm:N)
-  1 in weigh (typed:56): x = 7, l = (5), operand = 5
+  1 in weigh (typed:56): x = 7, l = (5), operand = 10
   2 in shadow (typed:57): x = 7, l = (5)
-1>   1 in weigh (typed:56): x = 7, l = (5), operand = 5
+1>   1 in weigh (typed:56): x = 7, l = (5), operand = 10
 1> 7
 1> > > traced: (product r7:string-append)
 > (product (2 1/2))

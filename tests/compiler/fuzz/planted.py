@@ -107,6 +107,21 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '(cond ((not (global-fixed? g))\n', '(cond ((and (not (global-fixed? g)) (not (small-constant? e)))\n', 'projects'),
     ('stale-helpers', 'an interface leaves out what a macro needs when it runs', 'src/modules.scm',
      "(set! found (cons (cons (cadr x) core) found))\n                  (visit core)", "(visit core)", 'projects'),
+    # Parts of a module and executables that are kept
+    ('part-text', 'a part is taken for the one from last time if its text has the same length', 'src/backend-c.scm',
+     '(content-hash (string-append (host-prologue-c) text))', '(string-length text)', 'projects'),
+    ('part-order', 'the objects of parts are kept under the names of others', 'src/run.scm',
+     '(reverse part-hashes)', 'part-hashes', 'projects'),
+    ('part-headers', 'a part that reads a header of the program is kept', 'src/run.scm',
+     '(clean (filter (lambda (p) (null? (used-by p))) new))', '(clean new)', 'projects'),
+    ('part-options', 'parts are kept when the options of the C compiler change', 'src/run.scm',
+     '(list (compiler-version) (compiler-command) hash all)', '(list (compiler-version) hash all)', 'projects'),
+    ('places', 'the names of constants stay where they were when others are added', 'src/backend-c.scm',
+     '", data, " (car e) ");', '", data, " (min 1500 (car e)) ");', 'projects'),
+    ('link-objects', 'an executable is kept when a module has changed', 'src/run.scm',
+     '(map hash-of objects)', "'()", 'projects'),
+    ('link-output', 'an executable is kept when somebody has replaced it', 'src/run.scm',
+     '(cons (try (lambda () (hash-of output)) (lambda (c) #f)) key)', '(cons #t key)', 'projects'),
 ]
 
 

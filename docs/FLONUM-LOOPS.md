@@ -75,8 +75,10 @@ R7RS programs gain from the third change. They already had a remedy for simple l
 | matmul | 1.73 | 3.00 | 2.75 |
 | nbody | 5.02 | 6.38 | 5.03 |
 
-spectral-norm is still slow there. We have not examined why; probably the procedure with the loop is too large to be specialized, as nested
-arithmetic exists twice in it.
+spectral-norm was still slow there, because `src/r7rs.scm` had an expansion of arithmetic of its own: a nested expression existed twice,
+once for flonums only, and once with all tests. So the procedure that computes an element was too large to be inlined, and `quotient` was
+always a call. Now both languages share one (`src/arithmetic.scm`), and it takes 0.42 s instead of 1.45 (n = 1000; the core: 0.28), and the
+compiler is 111 lines shorter. Other programs gain as well: [R7RS.md](R7RS.md).
 
 ## What it costs
 

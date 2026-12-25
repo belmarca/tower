@@ -51,6 +51,10 @@ else
                 { status=\$?; cat "$tmp/cores"; echo "status \$status, cores: \$cores"; exit; }
         done ;;
     esac &&
+    case \$section in tower-eval)       # it contains the front end, in another way than one with a separate library
+        OPT=-O0 "$root/bin/tower" --whole "\$1" -o "$tmp/whole" && timeout 180 "$tmp/whole" >"$tmp/whole.out" 2>&1 </dev/null ||
+            { status=\$?; cat "$tmp/whole.out"; echo "status \$status, with --whole"; exit; } ;;
+    esac &&
     TOWER_TEST=yes timeout 180 "$tmp/\$section" "$tmp" </dev/null || echo "status \$?"
 fi
 END

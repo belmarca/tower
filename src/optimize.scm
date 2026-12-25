@@ -38,7 +38,6 @@
   (and (lambda-form? x)
        (not (core-any? (lambda (x) (and (pair? x) (eq? (car x) 'prim) (memq (cadr x) '(%record %record?)))) x))))
 
-(define (constant? x) (and (pair? x) (eq? (car x) 'quote)))
 ;; A constant that may be duplicated: no identity to preserve, no space used.
 (define (small-constant? x)
   (and (constant? x)
@@ -299,7 +298,7 @@
         (append (list-head args n)
                 (list (fold-right (lambda (a l) (list 'prim 'cons a l)) ''() (list-tail args n)))))))
 
-;; Arithmetic with exact numbers (src/exact.scm) without what it does if the operands or the result
+;; Arithmetic with exact numbers (src/arithmetic.scm) without what it does if the operands or the result
 ;; are no fixnums. Or else no procedure that adds something would be small.
 (define (usual-part e)
   (define (unusual? x)

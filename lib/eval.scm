@@ -218,6 +218,7 @@
         symbol-value symbol-bound? symbol-name symbol-hash %set-dynamic!)
    ((a b) cons set-car! set-cdr! eq? + - * / = < > <= >= quotient remainder
           bitwise-and bitwise-or bitwise-xor shift-left shift-right wrap+ wrap- wrap*
+          %sum-fits? %difference-fits? %product-fits? %wrap+ %wrap- %wrap*       ; src/arithmetic.scm
           make-flonum byte-ref vector-ref set-symbol-value! %record? %record-ref)
    ((a b c) byte-set! vector-set! %record-set!)))
 

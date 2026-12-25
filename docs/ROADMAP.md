@@ -82,8 +82,9 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
       with measurements says no: short pauses make other programs 10 to 15% slower, and the memory cannot be promised
       (branch `generations`, docs/GENERATIONS.md and docs/MARKING.md there)
 - [x] `,trace` and `,break` of library procedures see calls from code that `,compile` made; for modules there is a note (question 14)
-- [~] After a change in a module, compile only the parts of its C that differ (branch `parts`). examples/site, on a busy machine: one procedure of
-      markdown.scm changed 5.3 -> 1.2 s, a comment 4.8 -> 0.7, from nothing 6.8 -> 2.4 (but more CPU time: 1.2 times with one job)
+- [x] After a change in a large module, compile only the parts of its C that differ, and link only if something has changed (docs/MODULES.md): a procedure
+      of a 308-line module 1.3 to 1.6 s of CPU instead of 6 to 7, nothing changed 0.04 s instead of 0.19. From nothing a module costs gcc 16% more CPU, but several
+      parts are compiled at once
 - [x] **Separate compilation is the default**, `--whole` for one small executable. `fib` from nothing: 0.58 s of CPU instead of 10.8 (`gsc -exe`: 1.39)
 - [~] Smaller executables without `--whole` (1.4 MB; whole 0.44): the linker takes only the procedures of the library that are needed (branch
       `small`; the prototype makes fib as small as `--whole`, 446 KB, for 0.025 s more in the linker)
@@ -99,9 +100,10 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [~] Types of fields and parameters over a whole program (branch field-types: done, to be decided)
 - [x] Cheaper calls and returns: direct functions (docs/DIRECT.md): `fib` takes 1.9 times as long as in C instead of 4.4
 - [x] Exact and R7RS programs compiled separately are as fast as with `--whole` too (within 0.2%, MODULES.md)
-- [ ] Ranges of integers: `i` is small in the whole loop, so nothing overflows and no index is tested twice. C changed by hand gained 40% in
-      spectral-norm and 30% in matmul (FLONUM-LOOPS.md); branch `ranges`
-- [~] One expansion of arithmetic for files with exact numbers and R7RS programs: spectral-norm in R7RS 1.44 -> 0.41 s (branch `r7rs-direct`)
+- [ ] Counters: a variable that starts small and changes by 1 stays a fixnum, so its sums need no call. C changed by hand gained 18% in
+      spectral-norm and 5 to 20% in matmul, both with exact numbers
+- [x] One expansion of arithmetic for files with exact numbers and R7RS programs (`src/arithmetic.scm`): fib and spectral-norm in R7RS
+      take a third of the instructions (R7RS.md)
 - [ ] Direct functions that call closures, and those with flonums in C doubles (DIRECT.md, "Open")
 - [x] Exact integers without limit in the core language, for files that begin with `(exact-numbers)` (NUMBERS.md)
 - [x] A low level in the same syntax: words, addresses, memory layouts (`define-primitive`, docs/LOWLEVEL.md), for
@@ -112,7 +114,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 From writing a tutorial and a real program (examples/site) with nothing but the documentation. Thirteen kinds of
 problems were fixed on the way; these remain, the most annoying first.
 - [x] **Fast builds**, a goal of its own, without slower programs: separate compilation is the default. `fib` from nothing 0.6 s of CPU instead of 10.8.
-      What is left is above: `parts`, `small`, `lighter`
+      What is left is above: `small`, `lighter`, `passes`
 - [x] Files and the system: directories, times, environment, other programs (lib/files.scm)
 - [x] A file that is not closed keeps its data; `string-replace`, `let-values`, files as strings
 - [~] Messages name the primitive, not the procedure called: `(string-upcase 5)` says string-length (branch `lines`)
