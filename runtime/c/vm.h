@@ -22,6 +22,12 @@
 #ifndef VM_H
 #define VM_H
 
+/* What both branches of a test compute, GCC would compute before it; if that is an addition with a
+** test for overflow, its flag has to be saved, and the sum kept in a register meanwhile. */
+#if defined(__GNUC__) && !defined(__clang__)
+# pragma GCC optimize("no-code-hoisting")
+#endif
+
 #include "word.h"
 
 /* Is part n of the generated file to be compiled? See `part-size` in backend-c.scm. */
