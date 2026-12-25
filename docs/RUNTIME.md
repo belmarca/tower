@@ -83,6 +83,20 @@ the continuation does. Rejected: `memcpy`, with which all of
 `bench/control` that captures takes more instructions; a loop that copies word by word, and a minimum computed at each return though it is only of use from the
 second frame of a stack on. With both, threads took 13240 instead of 12385 with `memcpy`, and without the minimum 12953; now 12063.
 
+**Exits.** Many continuations are only called, and only while the `call/cc` that made them has not returned: the way out of a search, and those of
+`guard` and `try`. They need no capture. `(%exit-to f otherwise)` pushes a *mark*, a frame of two words that does nothing when it is returned to,
+and `(f k)` runs above it; to call `k` is to cut the stack at the mark. If the stack has been captured in between, the mark is in a
+continuation that the stack leads to, and is found by going through the frames. The compiler finds the `call/cc` that can be written so
+(src/downward.scm), over procedures as far as it knows them; the library says of its handlers that they are only called further
+down (`%downward`), since a handler is in the dynamic state, and that is only in force on a stack with the mark. For this to be true, `before`
+of a `dynamic-wind` runs on the stack that is entered, and `after` on that which is left (`%leave`). Should an exit be called
+too late nevertheless, the mark is nowhere: an error with a message, in every build, and never a jump to a wrong place.
+Two exits with the same meaning share a mark, also if a note lies between them, so a loop through a handler takes no stack. An exit that is made in a
+tail call, as `guard` often is, says for backtraces which procedure made it, as the frame of a trap does; else there would be no trace of that procedure.
+
+`guard` tests its clauses on top of the stack of the `raise`, in the dynamic state of the `guard`: when no clause fits there is nothing to come back to.
+Only if there is a `dynamic-wind` in between, or memory has run out, does it leave first and capture a continuation to come back.
+
 **Rejected: leave the frames where they are**, as nobody holds the continuation any more when the receiver has returned, or
 has not stored it. In `(+ x (call/cc (lambda (c) (set! k c) 0)))` the frame with `x` would be used in place and popped after the first
 return. The next push writes over it; and `(k 5)`, later, adds what is there now. So one must know at the return

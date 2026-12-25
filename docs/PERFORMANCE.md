@@ -279,25 +279,25 @@ Instructions for one of each kind (`bench/control`, whose README says what each 
 | loop-exit | 134 | 528 | 672 | 237 |
 | loop-no-exit | 177 | 580 | 613 | 244 |
 | loop-by-hand | 147 | 100 | 130 | |
-| recursion-exit | 551 | 516 | 892 | 446 |
-| passed-on | 557 | 516 | 843 | |
-| unknown-exit | 693 | 562 | 1002 | 588 |
+| recursion-exit | 500 | 516 | 892 | 446 |
+| passed-on | 506 | 516 | 843 | |
+| unknown-exit | 691 | 562 | 1002 | 588 |
 | unknown-no-exit | 707 | 588 | 945 | 618 |
 | capture | 164 | 217 | 425 | 173 |
-| throw | 213 | 216 | 534 | 218 |
+| throw | 211 | 216 | 534 | 218 |
 | nested-10 | 1747 | 1664 | 4265 | 1860 |
-| generator-8 | 4808 | 4039 | 10547 | 5146 |
-| threads-4-turns-10 | 12063 | 12706 | 24847 | 12708 |
-| choices | 5830 | 7619 | 12581 | 6100 |
-| guard | 383 | 583 | 514 | 153 |
-| guard-raise | 662 | 1310 | 656 | 332 |
-| guard-raise-else | 650 | 1307 | 674 | |
-| guard-raise-again | 1705 | 3742 | 1140 | |
-| handler-exit | 431 | 1122 | 904 | 297 |
+| generator-8 | 4774 | 4039 | 10547 | 5146 |
+| threads-4-turns-10 | 11981 | 12706 | 24847 | 12708 |
+| choices | 5796 | 7619 | 12581 | 6100 |
+| guard | 220 | 583 | 514 | 153 |
+| guard-raise | 513 | 1310 | 656 | 332 |
+| guard-raise-else | 495 | 1307 | 674 | |
+| guard-raise-again | 996 | 3742 | 1140 | |
+| handler-exit | 437 | 1122 | 904 | 297 |
 | handler-no-exit | 276 | 560 | 704 | 187 |
 | raise-continuable | 204 | 729 | 724 | |
 | dynamic-wind | 168 | 157 | 897 | |
-| dynamic-wind-exit | 392 | 551 | 1164 | |
+| dynamic-wind-exit | 406 | 551 | 1164 | |
 | parameterize | 269 | 302 | 931 | |
 
 Small runs, so no garbage collection: what is allocated costs only the instructions that do it. Chez 10.4.1 at `optimize-level` 2, the whole program at once;
@@ -330,12 +330,11 @@ it has become a jump ([IR.md](IR.md)), and takes 133. `dynamic-wind-exit` gains,
 and as `rt_continue` sees itself when only handlers or parameters are to be dropped, and `%rewind!` when nothing is to be entered: `capture` 171 to 164, `threads-4-turns-10`
 12385 to 12063, `guard-raise` 861 to 662, `handler-exit` 616 to 431, `dynamic-wind-exit` 558 to 392, `parameterize` (no lists for a single one) 350 to 269.
 
-**What other exits could cost.** Here the continuation is still only called, but by other procedures. In the last
-column are two changes made by hand in the generated C, as in [DIRECT.md](DIRECT.md), to see what they would bring; the second is built:
-
-- *Exits*: a continuation that is only called, while its `call/cc` has not returned, needs no capture. A mark is pushed on the stack, a frame of two words, and calling the
-  continuation cuts the stack there. For `guard` moreover the tests of the clauses run before the stack is left, so there is no second capture.
-- *All other kinds of continuations*: one closure instead of three for `call/cc` of R7RS.
+**Exits.** Here the continuation is still only called, but by other procedures: a mark on the stack takes the place of the capture ([RUNTIME.md](RUNTIME.md)). `recursion-exit`
+551 to 500, `guard` 383 to 220, and as the tests of its clauses run before the stack is left, `guard-raise` 662 to 513 and `guard-raise-again` 1705 to 996.
+`dynamic-wind-exit` loses: 392 to 406, as what is left to do after `after` is now a call at the place where we go. `unknown-exit` gains nothing: its continuation is given to a procedure that is not known.
+The last column of the table was tried before, by hand in the generated C, as in [DIRECT.md](DIRECT.md), to see what marks and a single closure would bring. Of the 12 real programs (`bench/real`) none
+gains, as they do not spend their time here; `infer` executes 0.3% more.
 
 ## What a small program contains
 

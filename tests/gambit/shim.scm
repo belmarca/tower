@@ -275,3 +275,9 @@
   (let ((saved dynamic))
     (call-with-current-continuation
      (lambda (k) (f (lambda (v) (set! dynamic saved) (k v)))))))
+;; An exit is like any continuation here. (%call-at k f) calls (f) where %exit-to returns.
+(define call-there (list 'call-there))
+(define (u#%exit-to f otherwise)
+  (let ((r (u#call/cc f)))
+    (if (and (vector? r) (= (vector-length r) 2) (eq? (vector-ref r 0) call-there)) ((vector-ref r 1)) r)))
+(define (u#%call-at k f) (k (vector call-there f)))

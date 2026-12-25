@@ -102,6 +102,35 @@
 (define (nested-value x) (+ 1 (call/cc (lambda (k) (k (+ 1 (call/cc (lambda (j) (if x (j 10) (k 20))))))))))
 (check 'nested-value (list (nested-value #t) (nested-value #f)) '(12 21))
 
+;; Exits of several procedures, src/downward.scm: passed on, in closures, out of recursion, and through handlers
+(define (find-in tree good? k) (if (pair? tree) (begin (find-in (car tree) good? k) (find-in (cdr tree) good? k)) (if (good? tree) (k tree) #f)))
+(define (search tree good?) (call/cc (lambda (k) (find-in tree good? k) 'none)))
+(check 'recursion (list (search '((1 a) (b 2)) symbol?) (search '(1 2) symbol?)) '(a none))
+(define (each f l) (if (pair? l) (begin (f (car l)) (each f (cdr l))) #f))
+(define (closure-exit l) (+ 1 (call/cc (lambda (k) (each (lambda (x) (each (lambda (y) (if (= y 3) (k y) #f)) x)) l) 0))))
+(check 'closures (list (closure-exit '((1 2) (3 4))) (closure-exit '((1)))) '(4 1))
+(define (down-to n k) (if (= n 0) (k 'bottom) (+ 1 (down-to (- n 1) k))))
+(define (bottom n) (list n (call/cc (lambda (k) (down-to n k)))))
+(check 'deep (map bottom (list 0 1 100 turns)) (map (lambda (n) (list n 'bottom)) (list 0 1 100 turns)))
+(define (kept-by x) (let ((v (vector x))) (lambda () ((vector-ref v 0) 'late))))
+(define (outlives) (let ((n 0) (f #f)) (let ((r (call/cc (lambda (k) (set! f (kept-by k)) 'first)))) (set! n (+ n 1)) (if (= n 1) (f) (list r n)))))
+(check 'outlives (outlives) '(late 2))
+;; k and the exit of `try' share a place, and the handler calls k; a loop through a handler
+(define (shared x) (call/cc (lambda (k) (try (lambda () (if x (error "e") 'no)) (lambda (c) (+ 1 (k 'from-handler)))))))
+(check 'shared (list (shared #t) (shared #f)) '(from-handler no))
+(define (handler-loop n) (try (lambda () (if (= n 0) 'end (error "again"))) (lambda (c) (handler-loop (- n 1)))))
+(check 'handler-loop (handler-loop turns) 'end)
+(define (exit-loop n) (call/cc (lambda (k) (if (= n 0) (find-in 'x symbol? k) (exit-loop (- n 1))))))
+(check 'exit-loop (exit-loop turns) 'x)
+;; A continuation from inside comes back, and leaves by the exit again
+(define (come-back)
+  (let* ((again #f) (n 0)
+         (r (call/cc (lambda (k) (each (lambda (x) (let ((y (call/cc (lambda (c) (set! again c) x)))) (if (> y 5) (k y) #f))) '(1 2 3)) 'all))))
+    (set! n (+ n 1))
+    (cond ((= n 1) (again 1)) ((= n 2) (again 7)) (else (list r n)))))
+(check 'come-back (come-back) '(7 3))
+(check 'clean-up (let* ((l '()) (r (call/cc (lambda (k) (with-cleanup (lambda () (find-in '(1 b) symbol? (lambda (x) (error "x")))) (lambda () (set! l (cons 'clean l)) (k 'left))))))) (list r l)) '(left (clean)))
+
 ;; The wrong number of arguments remains an error
 (check 'arguments (try (lambda () (call/cc (lambda (k) (if (opaque #t) (k 1 2)) 3))) (lambda (c) 'error)) 'error)
 

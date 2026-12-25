@@ -159,6 +159,9 @@ enum {
 #define IMAGE_WORDS(k)    (COUNT_OF(k) - 1)
 
 DECLARE(rt_continue);
+DECLARE(rt_leave);
+DECLARE(rt_mark);
+#define EXIT_PLACE(k)  CLOSURE_VAR(k, 4)                  /* the description of the procedure that made an exit, or #f */
 DECLARE(rt_after_trap);
 
 #define UNDERFLOW_WORDS  3                              /* size of an underflow frame */

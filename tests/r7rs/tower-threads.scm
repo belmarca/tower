@@ -391,4 +391,15 @@
       (every? (lambda (x) (or (not (symbol? x)) (eq? x (string->symbol (symbol->string x))))) (apply append (parallel-map read-some (iota 4)))))))
 (check (every? all-interned? (iota 20)) => #t)
 
+;; A `before' that waits for another thread, when a continuation comes back; many at a time. And guards, whose tests wait, too
+(define (come-back-slowly i)
+  (let ((ch (new-channel)) (k #f) (n 0) (seen '()))
+    (let ((r (guard (e ((begin (spawn (lambda () (channel-send! ch 'test))) (channel-receive! ch) (number? e)) (list 'caught e)))
+               (dynamic-wind
+                (lambda () (spawn (lambda () (channel-send! ch n))) (set! seen (cons (channel-receive! ch) seen)))
+                (lambda () (call/cc (lambda (c) (set! k c))) (if (= n 2) (raise i) n))
+                (lambda () #f)))))
+      (set! n (+ n 1))
+      (if (< n 3) (k 0) (list r seen)))))
+(check (parallel-map come-back-slowly '(1 2 3 4 5 6 7 8)) => (map (lambda (i) (list (list 'caught i) '(2 1 0))) '(1 2 3 4 5 6 7 8)))
 (finish)

@@ -335,7 +335,7 @@ SEGMENT(rt_host_failed)
 {
     if (vm.more[0] == FALSE) TRAP(FALSE, vm.more[1], vm.more[2], vm.more[3]);
     ARGC(1);
-    JUMP1(rt_continue, vm.more[0], vm.more[1]);
+    JUMP1(CODE_OF(vm.more[0]), vm.more[0], vm.more[1]);
 }
 
 

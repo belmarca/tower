@@ -142,11 +142,11 @@
 
 (define (leaves-only? x)                 ; may it be such a call?
   (let ((op (cadr x)) (args (cddr x)))
-    (and (pair? op) (eq? (car op) 'global) (memq (cadr op) '(call/cc %call/cc-or)) (runtime-procedure? (cadr op))
+    (and (pair? op) (eq? (car op) 'global) (memq (cadr op) '(call/cc %call/cc-or %exit-to)) (runtime-procedure? (cadr op))
          (= (length args) (cadr (assq (cadr op) runtime-procedures)))
          (match (car args)
            (('lambda _ (k) #f body _)
-            (and (not (assigned? k)) (not (memq k kept)) (or (null? (cdr args)) (eq? (car (cadr args)) 'global)) (not (uses? '(%hold! %let-go!) body))))
+            (and (not (assigned? k)) (not (memq k kept)) (or (null? (cdr args)) (member (cadr args) '((global %go-to) '#f))) (not (uses? '(%hold! %let-go!) body))))
            (_ #f)))))
 ;; What an inlined procedure that calls call/cc with its argument leaves, such as that of R7RS: b is (v (lambda ...)), x
 ;; is (call/cc v). Then (call/cc (lambda ...)), if it may be such a call; or #f.
@@ -163,7 +163,7 @@
   (match (cddr x)
     ((('lambda _ (k) #f body _) . go-to)
      (let* ((state (and (uses? '(%set-dynamic! %clean-up %rewind!) body) (new-var temporary-t)))
-            (e (make-exit ctx '() state (and (pair? go-to) (car go-to)) #f)))
+            (e (make-exit ctx '() state (and (pair? go-to) (not (constant? (car go-to))) (car go-to)) #f)))
        (set-var-value! k e)
        (set! exits (cons k exits))
        (let ((code (list 'exit k (analyze body ctx prefix))))
@@ -456,9 +456,11 @@
         ((exit) (set! call-mark #f)
                 (share k (lambda (k) (set-exit-continuation! (var-value (cadr x)) k) (lower (caddr x) k))))
         ((prim) (lower-prim (cadr x) (cddr x) k))
-        ((call) (if (exit-call? x)
-                    (begin (set! call-mark #f) (lower (caddr x) (exit-continuation (var-value (cadr x)))))
-                    (lower-call (cadr x) (cddr x) k))))))
+        ((call) (cond
+                  ((self? (cadr x) '%downward) (lower (caddr x) k))      ; only for downward.scm
+                  ((exit-call? x)
+                    (begin (set! call-mark #f) (lower (caddr x) (exit-continuation (var-value (cadr x))))))
+                  (else (lower-call (cadr x) (cddr x) k)))))))
 
 ;; Bind v to the simple operation or atom s, then continue with (rest).
 (define (bind-value v s rest)
@@ -726,7 +728,8 @@
           (else (cons (car l) (loop (cdr l)))))))
 
 ;; items: the output of `optimize`. Returns the IR of the program.
-(define (lower-program items)
+(define (lower-program items) (lower-items (if (or open-calls? interactive?) items (map use-exits items))))
+(define (lower-items items)
   (define (procedure-item? i)
     (and (eq? (car i) 'define) (global-procedure? (global-info (cadr i)))))
   (let* ((procs (append-map (lambda (i) (lower-procedure (cadr i) (caddr i))) (filter procedure-item? items)))

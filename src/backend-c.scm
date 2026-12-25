@@ -251,7 +251,8 @@
 
 (define (trap-c op a b)
   (if current-stop (stop-c)              ; and do it again: see direct.scm
-      (string-append "TRAP(" (if (pair? blamed) (place-c (origin-data blamed #f)) blamed) ", " op ", " a ", " b ")")))
+      (string-append "TRAP(" (blamed-c) ", " op ", " a ", " b ")")))
+(define (blamed-c) (if (pair? blamed) (place-c (origin-data blamed #f)) blamed))
 
 ;; Descriptions of places in procedures that have been inlined, #(info outer): lib/debug.scm makes
 ;; several frames of it. origin: see `placed' in lower.scm.
@@ -1001,6 +1002,8 @@
   (let ((values (map atom-c args)))
     (cond ((equal? f '(known %trap))        ; with a frame that says where
            (emit "    " (apply trap-c values) ";\n"))
+          ((equal? f '(known %exit-to))    ; its mark says where, if this is a tail call; so guards leave a trace
+           (emit-jump (procedure-name '%exit-to) (blamed-c) values))
           ((and (pair? f) (eq? (car f) 'known))
            (emit-jump (procedure-name (cadr f)) (if (pair? (cddr f)) (atom-c (caddr f)) "UNUSED") values))
           (else

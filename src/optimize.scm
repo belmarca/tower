@@ -306,7 +306,7 @@
          (apply-lambda f args))
         ;; Most procedures mention %trap, which is never inlined. To simplify it now, and with it all that shows errors, would
         ;; be too early: what we are in is not finished, so nothing in there could inline it.
-        ((self? f '%trap) (cons 'call (cons f args)))
+        ((or (self? f '%trap) (self? f '%downward)) (cons 'call (cons f args)))    ; the latter: see downward.scm
         ((eq? (car f) 'global)
          (let ((g (global-info (cadr f))))
            (cond ((and (known-global? g) (not (eq? (global-state g) 'busy)))
