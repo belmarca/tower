@@ -231,6 +231,11 @@ between `%hold!` and `%let-go!` there are no interruptions, and the time slice d
 processor (`leaving`, in `vm.h`), added to and subtracted from by two instructions in the compiled code. A space test that
 fails there still lets a collection happen; otherwise it leaves a mark, and `%let-go!` makes another test fail.
 
+**What one thread changes, others see** at their next interruption at the latest, and every processor is interrupted each 5 ms,
+also if no thread waits for it. GCC may read a variable once, before a loop, and keep it in a register; only the call of
+the runtime after a failed test makes it read again. So such loops cost nothing more, and `(let loop () (if go-on? (loop)))` ends when
+another thread changes `go-on?`. To wait for somebody, a channel or `wait-in!` is better: it takes no processor.
+
 **Interrupting a thread** (`thread-interrupt!`, `lib/interrupt.scm`) makes it call a
 procedure on top of its stack. Control-C in the REPL, the report of a deadlock, and
 `thread-raise!`, which can end a thread, are made of it. The procedure goes into the

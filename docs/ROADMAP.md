@@ -133,7 +133,12 @@ Fast builds still count, as far as the development loop needs them. The expander
 - [x] The study of what would make programs faster: docs/FASTER.md, with an ordered list of 11 points in section 6
 - [~] **Cheaper calls and returns** (branch `cheap-calls`): a call of an unknown procedure takes 60 instructions, 47 in Gambit, 23 in Chez. Three changes for every program: 3 to 7% of the instructions
 - [x] **call/cc** (branch `callcc`, merged): the usual case of an R7RS continuation in the runtime, and only the frames that are needed are copied back: ctak 0.20 to 0.14 s, two stacks that take turns 0.73 to 0.17
-- [~] **The collector** (branch `collector`): 60% of gcbench, 57% of earley, 41% of graphs, 33% of dynamic. First a picture, then `generations` brought up to date (question 9)
+- [ ] Assigned variables of local procedures that share state (a lexer, say) in one object, not in a cell each: parsing passes up to 8 cells at each call,
+      0.79 of the time if done by hand; simplex, too (proposal first, branch `shared-cells`)
+- [~] The placement of code: how much of each time is chance, and which options of gcc help all programs (branch `placement`)
+- [x] **The collector**: copying in line, following the cdr, fetching ahead: nboyer, earley, mperm and the compiler need 0.74 to 0.78 of the time, at the same
+      peak of memory; memory is given back little by little (list-ops 0.63)
+- [~] Generations, brought up to date for question 9: 68 to 98% of what is copied has been copied before (branch `collector`)
 - [-] **Base cases before registers are saved** (branch `entry`, 59743a1, works, NOT merged): tak takes 0.46 of the time, but of all programs only tak gains, for 100 lines:
       that would be work for a benchmark, not for programs. Splitting other recursions, too, made fib 12% better, but binary-trees 6% and primes 5% worse (instructions)
 - [~] The address of the thread's state is loaded again and again: cheaper with `-ftls-model=local-exec` for code that can only be in an executable. Tried: primes -5% instructions, ack and fib -2%
