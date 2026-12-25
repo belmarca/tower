@@ -125,8 +125,11 @@ Mostly a continuation gets one value, in the dynamic state in which it was made:
 runtime goes there without our help (`%with-continuation`).
 
 **Circular data.** `equal?`, `write` and `display` first count the steps that a simple
-traversal takes. If there are too many, they start again with a table of the objects
-seen: so they always terminate, and small data costs nothing extra. `write` and `display` take turns,
+traversal takes: so they always terminate, and small data costs nothing extra. If there are
+too many, `equal?` goes on where it is, and from there remembers some of the objects it has compared, not all (Adams and
+Dybvig 2008): for a list of a million, a table of all would cost far more than the comparison. After it has met 32 large parts
+again, it remembers all that follows, as in a graph with much sharing it would else compare the same parts many times.
+`write` and `display` start again with a table of the objects seen. They take turns,
 10000 steps, then a table of 100 objects, then ten times as much of each: a long list needs no large table,
 and a small cycle not many steps.
 

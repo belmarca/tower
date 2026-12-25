@@ -88,17 +88,13 @@
         ((%complex? a) (%complex-arithmetic 'eqv? a b))
         (else (%same-number? a b))))
 
-;; equal? must terminate on circular data. Nearly all data is small, so first
-;; compare while counting steps. If that takes too long, there may be a cycle:
-;; start again and remember the pairs of objects that we have assumed equal.
+;; equal? must terminate on circular data, and soon if the same parts appear again and again. But to remember what
+;; we have compared costs much more than to compare it. So we count steps, and only if they are used up, remember some.
 (define (r7:equal? a b)
   (let ((same (%same-texts a b %type:text))) (if (eq? same 0) (%equal? a b) same)))
 (define (%equal? a b)
   (if (or (pair? a) (vector? a))
-      (let ((left (%equal-steps a b 1000000)))
-        (cond ((> left 0) #t)
-              ((< left 0) #f)
-              (else (%equal-graphs? a b (make-identities)))))
+      (let ((n (%equal-steps a b 10000 #f))) (or (not (fixnum? n)) (>= n 0)))
       (%equal-leaves? a b)))
 
 (define (%equal-leaves? a b)
@@ -111,53 +107,72 @@
                  ((%same-contents? a b) #t)
                  (else (r7:eqv? a b)))))))
 
-;; -1 if a and b differ. Otherwise the number of steps left of the n we had: if it is 0, we do not know.
-;; A step is a pair or a vector; the stack only grows with the depth of the cars.
-(define-macro (%equal-parts x y n)      ; most parts need no call
+;; The result is -1 if a and b differ, else the number of steps left of the n that we had. A step is a pair or a
+;; vector; the stack only grows with the depth of the cars. At first there is no state. If the steps are used up then,
+;; %equal-further makes one and the result is this state, with the number of steps in it: whoever called us goes on
+;; with that. If the state is #t, then the result is -2: we do not know. This is a direct function, which stops at
+;; %equal-further (src/direct.scm).
+(define-macro (%equal-parts x y n state)        ; most parts need no call
   (let ((a (gensym "a")) (b (gensym "b")))
-    `(let ((,a ,x) (,b ,y)) (cond ((eq? ,a ,b) ,n) ((%only-eq? ,a) -1) (else (%equal-steps ,a ,b ,n))))))
-(define (%equal-steps a b n)
-  (cond ((= n 0) 0)
-        ((pair? a)
-         (if (pair? b)
-             (let ((n (%equal-parts (car a) (car b) (- n 1))))
-               (if (> n 0) (%equal-parts (cdr a) (cdr b) n) n))
-             -1))
+    `(let ((,a ,x) (,b ,y)) (cond ((eq? ,a ,b) ,n) ((%only-eq? ,a) -1) (else (%equal-steps ,a ,b ,n ,state))))))
+(define (%equal-steps a b n state)
+  (cond ((pair? a)
+         (cond ((not (pair? b)) -1)
+               ((= n 0) (%equal-further a b n state))
+               (else (let ((n (%equal-parts (car a) (car b) (- n 1) state)))
+                       (cond ((not (fixnum? n)) (%equal-further (cdr a) (cdr b) n state))
+                             ((< n 0) n)
+                             (else (%equal-parts (cdr a) (cdr b) n state)))))))
         ((vector? a)
-         (if (and (vector? b) (= (vector-length a) (vector-length b)))
-             (let loop ((i 0) (n (- n 1)))
-               (if (or (<= n 0) (= i (vector-length a)))
-                   n
-                   (loop (+ i 1) (%equal-parts (vector-ref a i) (vector-ref b i) n))))
-             -1))
+         (cond ((not (and (vector? b) (= (vector-length a) (vector-length b)))) -1)
+               ((= n 0) (%equal-further a b n state))
+               (else (let loop ((i 0) (n (- n 1)))
+                       (if (= i (vector-length a))
+                           n
+                           (let ((x (vector-ref a i)) (y (vector-ref b i)))
+                             (cond ((eq? x y) (loop (+ i 1) n))
+                                   ((%only-eq? x) -1)
+                                   ((not (fixnum? n)) (let ((n (%equal-further x y n state))) (if (eq? n -1) n (loop (+ i 1) n))))
+                                   (else (let ((n (%equal-steps x y n state))) (if (and (fixnum? n) (< n 0)) n (loop (+ i 1) n)))))))))))
         ((%equal-leaves? a b) n)
         (else -1)))
 
-;; Objects assumed equal are in the same class. A class is a tree, whose nodes
-;; know their parent. Each comparison of two pairs or vectors merges two
-;; classes, so there are fewer of them than there are objects.
-(define (%equal-graphs? a b parents)
+;; After "Efficient Nondestructive Equality Checking for Trees and Graphs", Adams and Dybvig, 2008. Two objects that we
+;; have met are assumed to be equal: if they are not, that is found where we met them. They are in the same class. A
+;; class is a tree, whose nodes know their parent. We look for the classes of 20 pairs of objects, then compare without
+;; for a number of steps. It is random, lest it fits the length of a cycle, and below a limit: 256 after we have found
+;; objects of the same class, and twice as much whenever we have not, up to 8192. But that we found parts which are
+;; compared in 16 steps does not count, as to look for a class costs more. In a large graph such luck is rare, but what we
+;; compare without looking is compared again and again. So after 32 times we look for the classes of all pairs that
+;; follow, and then no two objects are compared twice. In a list or a tree without shared parts it never happens.
+;; State: #(steps-left table-of-parents classes-to-look-for last-random-number limit-1 finds-left), looking for -1: for all.
+(define (%equal-further a b n state)
+  (cond ((eq? state #t) -2)
+        (state                          ; then n = 0, and a is a pair or a vector
+         (let ((found? (%same-class? a b (vector-ref state 1))) (looks (vector-ref state 2)))
+           (cond ((< looks 0) (if found? 0 (%equal-steps a b 1 state)))
+                 ((and found? (= (%equal-steps a b 16 #t) -2))
+                  (let ((finds (- (vector-ref state 5) 1)))
+                    (vector-set! state 2 (if (= finds 0) -1 20)) (vector-set! state 4 255) (vector-set! state 5 finds) 0))
+                 ((> looks 0) (vector-set! state 2 (- looks 1)) (if found? 0 (%equal-steps a b 1 state)))
+                 (found? 0)
+                 (else (let ((r (%mix (+ (vector-ref state 3) 1))) (limit (vector-ref state 4)))
+                         (vector-set! state 2 20)
+                         (vector-set! state 3 r)
+                         (vector-set! state 4 (if (< limit 8191) (+ limit limit 1) limit))
+                         (%equal-steps a b (+ (bitwise-and r limit) 1) state))))))
+        (else
+         (let* ((state (if (fixnum? n) (vector 0 (make-identities) 20 1 255 32) n)) (n (%equal-parts a b (vector-ref state 0) state)))
+           (if (< n 0) n (begin (vector-set! state 0 n) state))))))
+
+(define (%same-class? a b parents)      ; if not, now they are
   (define (root x)
     (let ((parent (identity-ref parents x #f)))
       (if parent
-          (let ((r (root parent))) (identity-set! parents x r) r)
+          (let ((r (root parent))) (if (not (eq? r parent)) (identity-set! parents x r)) r)
           x)))
-  (define (same-class? a b)             ; if not, now they are
-    (let ((ra (root a)) (rb (root b)))
-      (or (eq? ra rb) (begin (identity-set! parents ra rb) #f))))
-  (let equal ((a a) (b b))
-    (cond ((eq? a b) #t)
-          ((pair? a)
-           (and (pair? b)
-                (or (same-class? a b) (and (equal (car a) (car b)) (equal (cdr a) (cdr b))))))
-          ((vector? a)
-           (and (vector? b)
-                (= (vector-length a) (vector-length b))
-                (or (same-class? a b)
-                    (let loop ((i 0))
-                      (or (= i (vector-length a))
-                          (and (equal (vector-ref a i) (vector-ref b i)) (loop (+ i 1))))))))
-          (else (%equal-leaves? a b)))))
+  (let ((ra (root a)) (rb (root b)))
+    (or (eq? ra rb) (begin (identity-set! parents ra rb) #f))))
 
 ;;; ---------------------------------------------------------------- Lists
 

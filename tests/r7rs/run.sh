@@ -41,7 +41,7 @@ cat >"$tmp/one" <<END
 section=\$(basename "\$1" .scm); section=\${section%.sh} with="$with"
 case $executables\$section in 6.11-messages) ;; [0-9]*|srfi-*) [ -n "\$with" ] || with="env OPT=\${OPT:--O0} $root/bin/tower run" ;; esac
 exec >"$tmp/\$section.out" 2>&1
-case \$section in endings|reading|writing) sh "\$1" $executables || echo "status \$?"; exit ;; esac
+case \$section in endings|reading|writing|steps) sh "\$1" $executables || echo "status \$?"; exit ;; esac
 if [ -n "\$with" ]; then
     cd "$here"; TOWER_TEST=yes timeout 180 \$with "\$1" "$tmp" </dev/null || echo "status \$?"
 else
@@ -62,7 +62,7 @@ fi
 END
 
 files=
-for f in "$here"/[0-9]*.scm "$here"/srfi-*.scm "$here"/tower-*.scm "$here/endings.sh" "$here/reading/reading.sh" "$here/writing/writing.sh"; do
+for f in "$here"/[0-9]*.scm "$here"/srfi-*.scm "$here"/tower-*.scm "$here/endings.sh" "$here/reading/reading.sh" "$here/writing/writing.sh" "$here/steps/steps.sh"; do
     [ $# = 0 ] && [ -n "$with" ] && case $f in */tower-*|*.sh) continue ;; esac
     [ $# = 0 ] && files="$files $f"
     for s in "$@"; do case $(basename "$f") in "$s"*) files="$files $f" ;; esac; done
