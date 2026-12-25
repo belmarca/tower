@@ -572,6 +572,7 @@
      (let ((body (clean body)))
        (set! trail '())
        (set! length-variables (make-table))
+       (set! ends '())
        (set! split-budget (if (and exact-names (mentions-flonums? body)) split-limit 0))
        (set! mentions (and (> split-budget 0) (make-table)))
        (if mentions (count-mentions! body))

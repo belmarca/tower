@@ -134,12 +134,18 @@
       (and (pair? a) (pair? b) (eq? (cadr a) (cadr b)) (eq? (caddr a) (caddr b))
            (same? (cadddr a) (cadddr b)) (same? (list-ref a 4) (list-ref b 4)))))
 
-;; For a variable of a loop that had `old`, and one turn later `new`. Do not count to the end of the range one by one.
+;; For a variable of a loop that had `old`, and one turn later `new`. Do not count to the end of the range one by one:
+;; try a constant that something is compared with, as 10 if a loop ends with (= i 10), then the greatest length.
+(define ends '())                        ; such constants in this procedure
+(define (note-end! a) (if (and (pair? a) (not (memq (cadr a) ends))) (set! ends (cons (cadr a) ends))))
 (define (widened old new)
+  (define (next h)
+    (let ((l (if (memq (caddr old) ends) '() (filter (lambda (n) (<= h n greatest-length)) ends))))
+      (if (null? l) greatest-length (fold-left least (car l) (cdr l)))))
   (if (not (and (pair? old) (pair? new))) new
       (let ((l (cadr new)) (h (caddr new)))
         (make-range (cond ((eq? l (cadr old)) l) ((and l (>= l 0)) 0) (else #f))
-                    (cond ((eq? h (caddr old)) h) ((and h (<= h greatest-length)) greatest-length) (else #f))
+                    (cond ((eq? h (caddr old)) h) ((and h (<= h greatest-length)) (next h)) (else #f))
                     (cadddr new) (list-ref new 4)))))
 ;; What is known in a turn of a loop can be about variables of this turn. Only what is known about those that were there
 ;; before the loop, when `time` was what it is here, is true in the next one.
@@ -218,7 +224,8 @@
     ((%fx>) (compared '%fx< b a))
     ((%fx<=) (decide (not-greater? a b) (less? b a)))
     ((%fx>=) (compared '%fx<= b a))
-    ((%fx=) (decide (and (not-greater? a b) (not-greater? b a)) (or (less? a b) (less? b a))))
+    ((%fx=) (note-end! a) (note-end! b)
+            (decide (and (not-greater? a b) (not-greater? b a)) (or (less? a b) (less? b a))))
     (else #f)))
 (define (learn-compared! op a b true?)
   (case op

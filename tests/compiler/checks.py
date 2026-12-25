@@ -14,6 +14,7 @@ CORE = [
     # n may be more than the length, and i + 2 more than n: these tests are needed.
     ('part', '(define (part v n) (let loop ((i 0) (s 0)) (if (< i n) (loop (+ i 1) (bitwise-xor s (vector-ref v i))) s)))', ['FIX_ADD_OVERFLOWS', 'HEADER_COUNT_FIX', 'BOTH_FIXNUMS']),
     ('twos', '(define (twos v) (let ((n (vector-length v))) (do ((i 0 (+ i 2)) (x 0 (vector-ref v i))) ((= i n) x))))', ['FIX_ADD_OVERFLOWS', 'HEADER_COUNT_FIX']),
+    ('ten', "(define (ten x) (do ((i 0 (+ i 1)) (s '() (cons x s))) ((= i 10) s)))", []),
     ('changes', '(define (changes v) (let loop ((i 0) (v v)) (if (< i (vector-length v)) (loop (+ i 1) (vector-ref v i)) i)))', ['IS_VECTOR']),
 ]
 R7RS = [
@@ -21,12 +22,13 @@ R7RS = [
     # The sum may be any number, but neither the counter nor the index needs a test.
     ('sum', '(define (sum v) (let loop ((i 0) (s 0)) (if (< i (vector-length v)) (loop (+ i 1) (+ s (vector-ref v i))) s)))',
      ['IS_VECTOR', 'BOTH_FIXNUMS', 'FIX_ADD_OVERFLOWS', 'IS_FLONUM', 'IS_FLONUM']),
+    ('ten', "(define (ten x) (do ((i 0 (+ i 1)) (s '() (cons x s))) ((= i 10) s)))", []),
     # `inexact' gives a flonum, so all of the loop is about flonums.
-    ('escape', '(define (escape x) (let ((c (inexact x))) (let loop ((z c) (n 0)) (if (or (= n 64) (> z 16.0)) n (loop (+ (* z z) c) (+ n 1))))))', []),
+    ('escape', '(define (escape x) (let ((c (inexact x))) (let loop ((z c) (n 0)) (if (= n 64) z (loop (+ (* z z) c) (+ n 1))))))', []),
 ]
 
 def loops(c, name):                             # the segment that starts with the loop: what is done in each turn
-    found = re.findall(r'^SEGMENT\(f_(?:main_)?' + name + r'(?:_\d+)?_(?:loop|do)_\d+\) \{\n(.*?)^\}', c, flags=re.M | re.S)
+    found = re.findall(r'^SEGMENT\(f_(?:main_+)?' + name + r'(?:_\d+)?_(?:loop|do)_\d+\) \{\n(.*?)^\}', c, flags=re.M | re.S)
     return re.findall(TESTS, found[-1]) if found else 'no such loop'
 
 

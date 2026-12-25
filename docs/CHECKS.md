@@ -23,7 +23,7 @@ where it fails, so loops that end with `(= i n)` need no more tests than others.
 
 Where paths join, only what is true on all of them remains. A loop starts with what is
 known about its first values, and is walked again until the next turn knows as much. So that this ends soon, a bound that moves goes at
-once to 0 or to the greatest length, and after that away. What a turn knows about variables of its own is forgotten when it jumps
+once to 0, or to a constant that the procedure compares with, as 10 in `(= i 10)`, then to the greatest length, and after that away. What a turn knows about variables of its own is forgotten when it jumps
 back: they have other values in the next one.
 
 This is sound because variables never change (assigned ones are cells, about whose contents we know nothing), and neither

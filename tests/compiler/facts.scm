@@ -166,6 +166,20 @@
 (check 'changing (value (lambda () (changing-at 3))) (list 'vector-ref (list (vector) 3)))
 
 
+;; ---- Loops that end when a counter is equal to a constant: it may also start behind it, or jump over it
+(define (up-to-ten v i step) (let loop ((i i) (n 0)) (if (= i 10) n (if (= n 20) (list i) (loop (+ i step) (+ n 1))))))
+(define (even-to-ten v) (let loop ((i 0) (s 0)) (if (= i 10) s (loop (+ i 2) (+ s (vector-ref v i))))))
+(define (thirds-to-ten v) (let loop ((i 0) (s 0)) (if (= i 10) s (loop (+ i 3) (+ s (vector-ref v i))))))
+(define (two-ends v) (let loop ((i 0) (s 0)) (if (= i 3) (loop 7 s) (if (= i 10) s (loop (+ i 1) (+ s (vector-ref v i)))))))
+(define (doubling) (let loop ((i 1)) (if (= i 10) 'ten (loop (+ i i)))))
+(define v10 (make-vector 10 1))
+(check 'up-to-ten (map (lambda (i) (up-to-ten v3 i 1)) (list 0 10 9 11 -1)) (list 10 0 1 (list 31) 11))
+(check 'behind-ten (value (lambda () (up-to-ten v3 (- greatest 5) 1))) (list 'overflow (list greatest 1)))
+(check 'even-to-ten (list (even-to-ten v10) (value (lambda () (even-to-ten v5)))) (list 5 (list 'vector-ref (list v5 6))))
+(check 'thirds-to-ten (value (lambda () (thirds-to-ten v10))) (list 'vector-ref (list v10 12)))
+(check 'two-ends (list (two-ends v10) (value (lambda () (two-ends v5)))) (list 6 (list 'vector-ref (list v5 7))))
+(check 'doubling (value doubling) (list 'overflow (list 576460752303423488 576460752303423488)))
+
 ;; ---- Globals read before their definition has run, by a procedure that is found by name
 (define (read-late) (cons defined-late 1))
 (define too-early (value (lambda () ((symbol-value (string->symbol "read-late"))))))
@@ -187,6 +201,6 @@
                                      (lambda () ((symbol-value (string->symbol "twice-read"))))))
        '((returned (vector-ref)) (returned (car)) (returned (overflow)) (returned (+)) (returned (unbound))))
 (check 'went-on went-on '())
-(define unbound-yet 1)
+(define unbound-yet (list 1))             ; a constant would be known before
 
 (if (> failures 0) (exit 1))
