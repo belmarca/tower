@@ -218,6 +218,26 @@ for how in "tower run fits.scm" "tower fits.scm -o fits" "tower --whole fits.scm
         failed=$((failed + 1)); echo "FAILED: $how"; cat out
     fi
 done
+# The names of procedures in C: never the same for two symbols, as others jump to them. See procedure-c-name.
+program clashes.scm <<'END'
+;; Names that differ only in characters that C does not have, or that look like what the compiler makes itself.
+(define (f x) (list 'f x))
+(define (f-checked x) (list 'f-checked x))
+(define (g? x) (list 'g? x))
+(define (gP x) (list 'gP x))
+(define (h-r1 x) (list 'h-r1 x))
+(define (h x) (cons (h-r1 x) (map h-r1 (list x))))
+(define (list->vector-2 x) (list 'list->vector-2 x))
+(define (%length x) (list 'my-%length x))
+(print (map f '(1)) (map f-checked '(1)) (map g? '(1)) (map gP '(1)) (h 1) (list->vector-2 1) (%length 1) (length '(1 2)))
+END
+clashes="((f 1))((f-checked 1))((g? 1))((gP 1))((h-r1 1) (h-r1 1))(list->vector-2 1)(my-%length 1)2"
+for how in "tower run clashes.scm" "tower clashes.scm -o clashes" "tower --whole clashes.scm -o clashes"; do
+    rm -f clashes
+    try 0 '' $how
+    if [ -x clashes ]; then try 0 '' ./clashes; fi
+    [ "$(cat out)" = "$clashes" ] || { failed=$((failed + 1)); echo "FAILED: $how"; cat out; }
+done
 # in a module, and there from the REPL
 program wrong-module.scm <<'END'
 (export never not-taken through)
