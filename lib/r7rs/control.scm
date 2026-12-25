@@ -33,11 +33,12 @@
 (define (%inside winds) (cons (cons 'winds winds) (vector-ref (car winds) 2)))
 
 ;; The winds are part of the dynamic state. If that is still the same, and there is one value, as is usual, the
-;; runtime goes to k by itself. Otherwise it calls this, state being that in which k was made.
+;; runtime goes to k by itself. Otherwise it calls this, state being that in which k was made. If the compiler has
+;; made a jump of k (analyze-exit in src/lower.scm), k is #f, and the jump comes after this.
 (define (%go-to k values state)
   (%rewind! (%winds) (%winds-in state))
   (%set-dynamic! state)
-  (k (%list->values values)))
+  (let ((value (%list->values values))) (if k (k value) value)))
 (define (r7:call/cc f) (%call/cc-or f %go-to))
 (define (r7:call-with-current-continuation f) (r7:call/cc f))
 

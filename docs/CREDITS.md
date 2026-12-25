@@ -9,6 +9,7 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 |---|---|---|
 | Flonums inside of tagged words | Melançon, Serrano, Feeley: *Float Self-Tagging*, 2025 | runtime/c/word.h, docs/VALUES.md |
 | Hygiene | Flatt: *Binding as Sets of Scopes*, POPL 2016. Some names of syntactic forms are Racket's | src/scopes.scm, docs/EXPANDER.md |
+| Continuations that become jumps | `block` and `return-from` of Common Lisp; CMUCL (its internals manual, *ICR representation of non-local exits*) keeps local exits apart from the others, which alone need code at run time | src/lower.scm, docs/IR.md |
 | Pattern matching | the matrix algorithm: Wadler, in Peyton Jones, *The Implementation of Functional Programming Languages*, 1987 | lib/macros.scm |
 | All schedules of threads | source sets: Abdulla, Aronis, Jonsson, Sagonas, POPL 2014; bounds: Musuvathi, Qadeer, PLDI 2007, and Coons, Musuvathi, McKinley, OOPSLA 2013 | lib/explore.scm, docs/REPLAY.md |
 | Regular expressions in linear time | all threads of the automaton at once: Thompson, *Regular Expression Search Algorithm*, CACM 1968; the best first, with their groups: Rob Pike's matcher, as Russ Cox describes it | lib/regexp.scm, docs/REGEXP.md |
@@ -26,7 +27,7 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | Chez Scheme (R. Kent Dybvig and others) | the measure for calls and returns: docs/PERFORMANCE.md counts our instructions beside its |
 | Melançon, Feeley, Serrano: *Static Basic Block Versioning*, ECOOP 2024; Chevalier-Boisvert, Feeley, ECOOP 2015 | docs/FASTER.md: what versions by types can give |
 | Farvardin, Reppy: *From Folklore to Fact*, PLDI 2020 | the return jump is not what makes calls slow |
-| Flatt, Dybvig: *Compiler and Runtime Support for Continuation Marks*, PLDI 2020 | one-shot continuations that are found when they are returned to (being studied on `escapes`) |
+| Flatt, Dybvig: *Compiler and Runtime Support for Continuation Marks*, PLDI 2020 | one-shot continuations that are found when they are returned to: why ours cannot be joined to the stack again, docs/RUNTIME.md |
 | Sivaramakrishnan and others: *Retrofitting Effect Handlers onto OCaml*, PLDI 2021 | no stack test in small leaf functions (being studied on `lazy-tests`) |
 | Bélanger, Feeley: *A Scheme Foreign Function Interface to JavaScript Based on an Infix Extension*, 2021, and *A Foreign Function Interface between Gambit Scheme and CPython*, 2022 | foreign code by a switch of the reader, in the spirit of quasiquotation (being designed on `infix`) |
 | ecraven's r7rs-benchmarks; Chibi Scheme's tests of R7RS (Alex Shinn) | measured and tested with; not part of this repository |

@@ -49,17 +49,18 @@
 ;; ---- 1. Analysis ---------------------------------------------------------------------
 
 ;; Walk the body, making an fn for every lambda and recording how each is
-;; used. A tail context is an fn (tail position of its body) or a unique
-;; object for each non-tail position. Returns the form with (lambda ...)
-;; replaced by (fn f).
+;; used. A tail context is an fn (tail position of its body) or a new list
+;; (context c) for each non-tail position, c being the one around it. Returns the
+;; form with (lambda ...) replaced by (fn f).
 (define (analyze x ctx prefix)
-  (define (inner x) (analyze x (list 'context) prefix))
+  (define (inner x) (analyze x (list 'context ctx) prefix))
   (define (tail x) (analyze x ctx prefix))
   (define (enter! f)
     (set-fn-body! f (analyze (fn-body f) f prefix))
     (for-each (lambda (v) (set-var-value! v #f)) (fn-params f)))
   (cond ((record? x)
-         (if (var-fn x) (set-fn-mode! (var-fn x) 'closure))
+         (cond ((var-fn x) (set-fn-mode! (var-fn x) 'closure))
+               ((exit? (var-value x)) (keep-continuation! x)))
          x)
         (else
          (case (car x)
@@ -72,7 +73,8 @@
                                    (let ((a (inner (car l)))) (cons a (loop (cdr l)))))))))
            ((let)
             (let* ((b (caadr x)) (v (car b)))
-              (cond ((and (lambda-form? (cadr b)) (not (assigned? v)))
+              (cond ((with-receiver b (caddr x)) => tail)
+                    ((and (lambda-form? (cadr b)) (not (assigned? v)))
                      (let ((f (make-local-fn (cadr b) v ctx prefix)))
                        (enter! f)
                        (set-var-value! v f)
@@ -106,17 +108,95 @@
               (enter! f)
               (list 'fn f)))
            ((call)
+            (if (leaves-only? x) (analyze-exit x ctx prefix)
             (let* ((op (cadr x)) (f (and (record? op) (var-fn op))) (args (map inner (cddr x))))
               (cond ((and f (argument-count-ok? args (fn-params f) (fn-rest f)))
                      (set-fn-calls! f (cons ctx (fn-calls f)))
                      (cons 'call (cons op args)))
-                    (else (let ((op (inner op))) (cons 'call (cons op args)))))))
+                    ((and (record? op) (exit? (var-value op)) (leave op (var-value op) args ctx)))
+                    (else (let ((op (inner op))) (cons 'call (cons op args))))))))
            (else (map-core inner x))))))
 
 (define (argument-count-ok? args params rest?)
   (if rest?
       (>= (length args) (- (length params) 1))
       (= (length args) (length params))))
+
+;; ---- Continuations that are jumps
+
+;; In (call/cc (lambda (k) body)), k is often there to leave a loop, or a nest of tests, and nothing else is done
+;; with it. If k is only called, and each call is in the procedure of the call/cc itself (after loops and local
+;; procedures have become labels), then no continuation is made: body is a part of the procedure, and (k e) means
+;; that e is what the call/cc returns, wherever we are. The form (exit k body) says so in what `analyze' returns.
+;; Which procedure the calls will be in, we only know after `decide-gotos!'. So we first suppose that all is well;
+;; and if it is not, the whole procedure is analyzed again, with k among those to be kept: see lower-procedure.
+(define-record exit
+  home         ; tail context of the call/cc
+  calls        ; contexts of the calls of k
+  state        ; if the body changes the dynamic state: the variable that has the one outside
+  go-to        ; for R7RS: what restores the state, see lib/r7rs/control.scm
+  continuation) ; what to do with the value: see `lower'
+(define exits '())                       ; those of the procedure: k ...
+(define kept '())                        ; and those that are not
+(define (keep-continuation! k) (if (not (memq k kept)) (set! kept (cons k kept))))
+
+(define (leaves-only? x)                 ; may it be such a call?
+  (let ((op (cadr x)) (args (cddr x)))
+    (and (pair? op) (eq? (car op) 'global) (memq (cadr op) '(call/cc %call/cc-or)) (runtime-procedure? (cadr op))
+         (= (length args) (cadr (assq (cadr op) runtime-procedures)))
+         (match (car args)
+           (('lambda _ (k) #f body _)
+            (and (not (assigned? k)) (not (memq k kept)) (or (null? (cdr args)) (eq? (car (cadr args)) 'global)) (not (uses? '(%hold! %let-go!) body))))
+           (_ #f)))))
+;; What an inlined procedure that calls call/cc with its argument leaves, such as that of R7RS: b is (v (lambda ...)), x
+;; is (call/cc v). Then (call/cc (lambda ...)), if it may be such a call; or #f.
+(define (with-receiver b x)
+  (cond ((not (and (lambda-form? (cadr b)) (pair? x))) #f)
+        ((marked? x) (let ((e (with-receiver b (caddr x)))) (and e (list 'begin (cadr x) e))))
+        ((and (eq? (car x) 'call) (pair? (cddr x)) (eq? (caddr x) (car b)))
+         (let ((call (cons 'call (cons (cadr x) (cons (cadr b) (cdddr x)))))) (and (leaves-only? call) call)))
+        (else #f)))
+(define (uses? names x)                  ; primitives or procedures
+  (core-any? (lambda (x) (and (pair? x) (memq (car x) '(prim global)) (memq (cadr x) names))) x))
+
+(define (analyze-exit x ctx prefix)
+  (match (cddr x)
+    ((('lambda _ (k) #f body _) . go-to)
+     (let* ((state (and (uses? '(%set-dynamic! %clean-up %rewind!) body) (new-var temporary-t)))
+            (e (make-exit ctx '() state (and (pair? go-to) (car go-to)) #f)))
+       (set-var-value! k e)
+       (set! exits (cons k exits))
+       (let ((code (list 'exit k (analyze body ctx prefix))))
+         (if state (list 'let (list (list state '(prim %dynamic))) code) code))))))
+
+;; A call of k, whose arguments have been analyzed. #f if it must be kept.
+(define (leave k e args ctx)
+  (define (back values)                  ; to the state outside, unless that is ours; and the value for several values
+    (list 'call (exit-go-to e) ''#f values (or (exit-state e) '(prim %dynamic))))
+  (define (as-list l) (if (null? l) ''() (list 'prim 'cons (car l) (as-list (cdr l)))))
+  (define (return value) (list 'call k value))
+  (set-exit-calls! e (cons ctx (exit-calls e)))
+  (cond ((not (= (length args) 1)) (and (exit-go-to e) (return (back (as-list args)))))
+        ((not (exit-state e)) (return (car args)))
+        (else
+         (let ((v (new-var temporary-v)) (state (exit-state e)))
+           (list 'let (list (list v (car args)))
+                 (list 'begin
+                       (if (exit-go-to e)
+                           (list 'if (list 'prim 'eq? '(prim %dynamic) state) void-constant (back ''()))
+                           (list 'prim '%set-dynamic! state))
+                       (return v)))))))
+
+;; Keep the k whose calls are not all in the procedure of the call/cc.
+(define (check-exits!)
+  (define (owner ctx)
+    (cond ((not (fn? ctx)) (owner (cadr ctx)))
+          ((eq? (fn-mode ctx) 'goto) (owner (fn-home ctx)))
+          (else ctx)))
+  (for-each (lambda (k)
+              (let* ((e (var-value k)) (home (owner (exit-home e))))
+                (if (not (every (lambda (ctx) (eq? (owner ctx) home)) (exit-calls e))) (keep-continuation! k))))
+            exits))
 
 ;; ---- 2. Which procedures are just gotos? ---------------------------------------------
 
@@ -181,9 +261,11 @@
                     (for-each (lambda (g) (enter g f)) (cadr x))
                     (walk (caddr x) f))
              ((fn) (enter (cadr x) f) (use-fn! (cadr x) f))
+             ((exit) (walk (caddr x) f))
              ((call)
               (let ((g (and (record? (cadr x)) (var-fn (cadr x)))))
-                (cond ((not g) (walk (cadr x) f))
+                (cond ((exit-call? x) #f)
+                      ((not g) (walk (cadr x) f))
                       ((eq? (fn-mode g) 'lift)
                        (if (not (memq g (fn-callees f))) (set-fn-callees! f (cons g (fn-callees f)))))
                       ((eq? (fn-mode g) 'closure) (use-fn! g f)))
@@ -206,6 +288,8 @@
                     (if (and (pair? (fn-frees g)) (fn-var g)) (capture! (fn-var g) user))))
                 closure-uses)
       (if (> (total-frees) before) (loop)))))
+
+(define (exit-call? x) (and (record? (cadr x)) (exit? (var-value (cadr x)))))
 
 (define (total-frees) (fold-left (lambda (n f) (+ n (length (fn-frees f)))) 0 all-fns))
 
@@ -369,8 +453,12 @@
            (lower (cadar (cadr x))
                   (list 'bind (lambda (s) (bind-value v s (lambda () (lower (caddr x) k))))))))
         ((fix) (lower-fix (cadr x) (caddr x) k))
+        ((exit) (set! call-mark #f)
+                (share k (lambda (k) (set-exit-continuation! (var-value (cadr x)) k) (lower (caddr x) k))))
         ((prim) (lower-prim (cadr x) (cddr x) k))
-        ((call) (lower-call (cadr x) (cddr x) k)))))
+        ((call) (if (exit-call? x)
+                    (begin (set! call-mark #f) (lower (caddr x) (exit-continuation (var-value (cadr x)))))
+                    (lower-call (cadr x) (cddr x) k))))))
 
 ;; Bind v to the simple operation or atom s, then continue with (rest).
 (define (bind-value v s rest)
@@ -558,7 +646,10 @@
 
 ;; Returns the list of procs for x, a simplified (lambda ...), and all the
 ;; procedures inside it.
-(define (lower-procedure label x)
+(define (lower-procedure label x) (set! kept '()) (lower-with-exits label x))
+(define (lower-with-exits label x)
+  (define before (length kept))
+  (set! exits '())
   (set! all-fns '())
   (set! label-counter 0)
   (match x
@@ -567,15 +658,20 @@
        (for-each (lambda (v) (set-var-value! v #f)) params)
        (set-fn-body! top (analyze body top label))
        (decide-gotos! all-fns)
-       (for-each (lambda (v) (set-var-info! v top)) params)
-       (find-frees! (fn-body top) top)
-       (set! pending-fns (list top))
-       (let loop ((procs '()))
-         (if (null? pending-fns)
-             (reverse procs)
-             (let ((f (car pending-fns)))
-               (set! pending-fns (cdr pending-fns))
-               (loop (cons (generate f) procs)))))))))
+       (check-exits!)
+       (if (> (length kept) before)
+           (begin (for-each (lambda (k) (set-var-value! k #f)) exits) (lower-with-exits label x))
+           (generate-all top params))))))
+(define (generate-all top params)
+  (for-each (lambda (v) (set-var-info! v top)) params)
+  (find-frees! (fn-body top) top)
+  (set! pending-fns (list top))
+  (let loop ((procs '()))
+    (if (null? pending-fns)
+        (reverse procs)
+        (let ((f (car pending-fns)))
+          (set! pending-fns (cdr pending-fns))
+          (loop (cons (generate f) procs))))))
 
 ;; The clauses that the value of a global `case-lambda' goes to: label -> ((required rest? label of the clause) ...), or #f.
 ;; See `split-clauses' in expand.scm. The back end makes an entry of them, so that no list is made for a clause without

@@ -20,6 +20,9 @@ $limited "$root/tools/compile-and-run" "$here/regressions.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
 $limited "$root/build/seed" "$here/facts.scm"
 $limited "$root/tools/compile-and-run" "$here/facts.scm"
+$limited "$root/build/seed" "$here/exits.scm"                 # 1000 turns: its memory grows with their square
+$limited "$root/tools/compile-and-run" "$here/exits.scm" 1000000
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/exits.scm" 100000
 $limited "$root/tools/compile-and-run" "$here/unwinding.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/unwinding.scm" 20000
 $limited "$root/tools/compile-and-run" "$here/direct.scm"

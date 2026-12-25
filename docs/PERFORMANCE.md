@@ -271,8 +271,8 @@ Instructions for one of each kind (`bench/control`, whose README says what each 
 
 | | ours | Chez | Gambit | tried by hand |
 |---|--:|--:|--:|--:|
-| loop-exit | 344 | 528 | 672 | 237 |
-| loop-no-exit | 340 | 580 | 613 | 244 |
+| loop-exit | 133 | 528 | 672 | 237 |
+| loop-no-exit | 173 | 580 | 613 | 244 |
 | loop-by-hand | 147 | 100 | 130 | |
 | recursion-exit | 553 | 516 | 892 | 446 |
 | passed-on | 559 | 516 | 843 | |
@@ -285,14 +285,14 @@ Instructions for one of each kind (`bench/control`, whose README says what each 
 | threads-4-turns-10 | 12385 | 12706 | 24847 | 12708 |
 | choices | 6069 | 7619 | 12581 | 6100 |
 | guard | 404 | 583 | 514 | 153 |
-| guard-raise | 857 | 1310 | 656 | 332 |
-| guard-raise-else | 845 | 1307 | 674 | |
-| guard-raise-again | 2075 | 3742 | 1140 | |
-| handler-exit | 612 | 1122 | 904 | 297 |
+| guard-raise | 861 | 1310 | 656 | 332 |
+| guard-raise-else | 849 | 1307 | 674 | |
+| guard-raise-again | 2087 | 3742 | 1140 | |
+| handler-exit | 616 | 1122 | 904 | 297 |
 | handler-no-exit | 283 | 560 | 704 | 187 |
 | raise-continuable | 204 | 729 | 724 | |
 | dynamic-wind | 169 | 157 | 897 | |
-| dynamic-wind-exit | 824 | 551 | 1164 | |
+| dynamic-wind-exit | 558 | 551 | 1164 | |
 | parameterize | 350 | 302 | 931 | |
 
 Small runs, so no garbage collection: what is allocated costs only the instructions that do it. Chez 10.4.1 at `optimize-level` 2, the whole program at once;
@@ -318,7 +318,10 @@ programs that have none. In `generator-8`, 1973 of 6378 are for the way back: 22
 - **`dynamic-wind-exit`, 886**: 301 in `%rewind!` and `%clean-up`, to find out what two lists have in common, whose lengths are 1 and 0, and to call `after`; 168 to get there.
 - **`parameterize`, 351**: 81 to make lists of the arguments of `(p)` and `(p %convert v)`, 70 for a `map` over one binding.
 
-**What an exit could cost.** `loop-exit` takes 420 instructions, and 148 when it is written as a loop with two ends. Its continuation is only called, and by the same procedure. In the last
+**Jumps.** `loop-exit` took 420 instructions, and 148 when it is written as a loop with two ends. Its continuation is only called, and by the same procedure: so
+it has become a jump ([IR.md](IR.md)), and takes 133. `dynamic-wind-exit` gains, too: the body of its `dynamic-wind` is a part of the procedure, so what is left to do is to run `after`.
+
+**What other exits could cost.** Here the continuation is still only called, but by other procedures. In the last
 column are two changes made by hand in the generated C, as in [DIRECT.md](DIRECT.md), to see what they would bring; the second is built:
 
 - *Exits*: a continuation that is only called, while its `call/cc` has not returned, needs no capture. A mark is pushed on the stack, a frame of two words, and calling the
