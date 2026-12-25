@@ -103,7 +103,8 @@
                     s)))))))
 
 ;; Powers of 10 with 128 bits: 10^e * 2^i, rounded up, where i is such that the first bit is 1. Each is made when it is
-;; first needed; if two threads do that at the same time, they make the same.
+;; first needed; if two threads do that at the same time, they make the same. Another processor must see the bytes of a
+;; power before the vector has it: x86-64 keeps stores in this order, but a target that does not needs a barrier here.
 (define %wide-powers (make-vector 617 #f)) ; for e from -292 to 324
 (define (%wide-power e)
   (or (vector-ref %wide-powers (+ e 292))
