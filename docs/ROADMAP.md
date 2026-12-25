@@ -171,10 +171,10 @@ Fast builds still count, as far as the development loop needs them. The expander
       **Waits for the owner's decision:** a second body `usual` of a procedure in the IR, which holds until a rare call (big integers and the like) has returned, and a way back
       into the loop after it. That is versioning with a limit of two, so it is designed (docs/CHECKS.md on branch `facts`) and measured by hand, but not built.
       Facts inside a procedure (step 1) are being built, as every choice needs them
-- [~] **Where the code happens to lie** (branch `placement`): the same object files, linked in another order, run up to 23% faster or slower (lattice; bytecode 12.5, sha256
-      9.6, fib 8.5, quicksort 2). So one executable of each kind shows nothing below 10% for one program: compare times over several placements (a tool for it is being
-      made). To do: can gcc's options or ours avoid bad placements? Blocks that only end in rt_retry or rt_trap are 20% of the code: move them away. And
-      measure thread-local registers (`tls`, not merged) again in this way
+- [~] **Where the code happens to lie** (branch `placement`): the same code runs up to 21% slower at another address modulo 64 (lattice; fib 13, bytecode 9, nqueens 7,
+      others 0 to 4). No place is good for all. `tools/compare-times` links each program for four places in two orders and says whether a difference is one; with
+      a single executable, nothing below 10% is shown for one program. To do: an alignment that leaves nothing to chance; blocks that only end in rt_retry or
+      rt_trap are 20% of the code, move them away; thread-local registers (`tls`, not merged) once more, measured in this way
 - [~] **Real programs** (branch `real`): 10 to 12 programs of 100 to 400 lines in the usual style, written without a thought of our compiler (JSON, type checker, simulation, diff ...),
       against Gambit and Chez. All that we have tuned for so far are small old benchmarks; this tells whether general programs gain, too
 - [ ] **When is a version of a procedure for a known lambda worth it?** (`worth-specializing?` in optimize.scm.) Now: always, if its body has at most 80 nodes. So
