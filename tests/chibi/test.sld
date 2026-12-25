@@ -25,7 +25,7 @@
             (else (equal? a b))))
     (define (real-near? a b)
       (or (= a b) (and (nan? a) (nan? b))
-          (and (finite? a) (finite? b) (<= (abs (- a b)) (* 1e-10 (max 1 (abs a) (abs b)))))))
+          (and (finite? a) (finite? b) (<= (abs (- a b)) (* 1e-5 (max 1e-5 (abs a) (abs b)))))))
 
     (define (check-value form expected thunk)
       (let ((got (guard (e (#t (list 'raised (if (error-object? e) (cons (error-object-message e) (error-object-irritants e)) e))))

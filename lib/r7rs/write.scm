@@ -200,4 +200,4 @@
          (not (eq? (byte-ref name 0) 35))
          (not (string=? name "."))
          (let loop ((i 0)) (or (= i n) (and (plain? (byte-ref name i)) (loop (+ i 1)))))
-         (not (%parse-any-number name 10)))))
+         (not (%number-syntax? name)))))

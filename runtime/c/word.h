@@ -325,9 +325,17 @@ static inline double flonum_decode(word w)
     return bits_to_double(ROTATE_RIGHT(b, FLONUM_ROTATE));
 }
 
+#ifdef CHECK_HEAP
+_Noreturn void not_a_flonum(word w);    /* the compiler was wrong about a type */
+# define CHECK_FLONUM(w)  (IS_FLONUM(w) ? (void)0 : not_a_flonum(w))
+#else
+# define CHECK_FLONUM(w)  ((void)0)
+#endif
+
 /* The double in any flonum. */
 static inline double flonum_value(word w)
 {
+    CHECK_FLONUM(w);
     return __builtin_expect(IS_FLONUM_WORD(w), 1) ? flonum_decode(w) : bits_to_double(FLONUM_BOX_BITS(w));
 }
 

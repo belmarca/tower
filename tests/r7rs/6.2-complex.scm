@@ -68,7 +68,7 @@
 (check (list (expt 1+i 2) (expt 1+i 10) (expt +i -1) (expt +i 0) (expt 1/2+i 3) (expt 0 1+i)) => '(+2i +32i -i 1 -11/8-1/4i 0))
 (check (near? (expt -8 1/3) 1+1.7320508075688772i) => #t)
 (check (near? (expt +i +i) 0.20787957635076193) => #t)
-(check (near? (expt 2 0.5+i) 1.0878994892297013+0.9035945307955254i) => #t)
+(check (near? (expt 2 0.5+i) 1.087868087013909+0.903627702793965i) => #t)
 (check (list (expt -8 3) (expt -2.0 3) (expt -2.0 3.0)) => '(-512 -8.0 -8.0))
 
 ;; Functions: values computed by Python's cmath
@@ -77,6 +77,7 @@
 (check (near? (log -2.5) 0.9162907318741551+3.141592653589793i) => #t)
 (check (near? (log 1+i) 0.3465735902799727+0.7853981633974483i) => #t)
 (check (near? (log -8 2) 3+4.532360141827194i) => #t)
+(check (list (real? (log 8 2)) (real? (log 8.0 0.5)) (real? (asin 0.5)) (real? (acos 1)) (real? (expt 2.0 0.5))) => '(#t #t #t #t #t))
 (check (near? (sin 1+i) 1.2984575814159773+0.6349639147847361i) => #t)
 (check (near? (cos 1+i) 0.8337300251311491-0.9888977057628651i) => #t)
 (check (near? (tan 1+i) 0.2717525853195118+1.0839233273386946i) => #t)

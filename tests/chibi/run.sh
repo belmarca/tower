@@ -9,7 +9,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/chibi" && cp "$here/test.sld" "$tmp/chibi/" && cp "$1/tests/r7rs-tests.scm" "$tmp/" || exit 1
 cd "$tmp" && OPT=${OPT:--O0} timeout 600 "$here/../../bin/tower" run r7rs-tests.scm >out 2>messages </dev/null
 status=$?
-grep '^FAIL' out
+grep '^FAIL \[' out
 tail -n 1 out
-[ $status = 0 ] && [ "$(grep '^FAIL' out | sed 's/.*, got //')" = "$(cat "$here/expected")" ] || {
+[ $status = 0 ] && [ "$(grep '^FAIL \[' out | sed 's/.*, got //')" = "$(cat "$here/expected")" ] || {
     tail -n 5 messages; echo "FAILED: not the failures that we expect (tests/chibi/expected), status $status"; exit 1; }

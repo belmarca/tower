@@ -181,10 +181,14 @@
     ((1)
      (case name
        ((r7:-) (operation '%negate (cons ''-1 args) #t (lambda (name) name)))
-       ((r7:sqrt) 
+       ((r7:sqrt)
         (with-atoms args
-          (lambda (a)                    ; that of -1. is +i
-            (list 'if (list 'if (list 'prim 'flonum? a) (list 'if (list 'prim '< a ''0.) ''#f ''#t) ''#f) (list 'prim 'flsqrt a) (list 'call '(global r7:sqrt) a)))))
+          (lambda (a)
+            (let ((root (new-var 'root)) (call (list 'call '(global r7:sqrt) a)))
+              ;; That of a negative flonum is nan here, but a complex number.
+              (when-type 'flonum? a
+                (list 'let (list (list root (list 'prim 'flsqrt a))) (list 'if (list 'prim '= root root) root call))
+                call)))))
        ((r7:inexact)
         (with-atoms args
           (lambda (a) (when-type 'fixnum? a (list 'prim 'fixnum->flonum a)

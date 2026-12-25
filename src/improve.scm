@@ -325,8 +325,32 @@
     (let* ((s (case (car t) ((let) (caddr t)) ((do if) (cadr t)) (else #f))) (e (and (pair? s) (table-ref checked-operations (car s) #f))))
       (and e (not (every-pair? (lambda (a wanted) (not (and (eq? wanted 'fix) (memq a params)))) (cdr s) (car e))))))
   (and (> split-budget 0) (pair? params) (<= (tail-size after) split-budget)
-       (some-part? (lambda (t) (and (eq? (car t) 'call) (arithmetic-call (caddr t)))) body)
+       (unusual-path? body)
        (not (some-part? index? after))))
+(define (unusual-path? body)             ; or is it a flonum there, too?
+  (some-part? (lambda (t) (and (eq? (car t) 'call)
+                               (or (arithmetic-call (caddr t)) (memq (called-name (caddr t)) '(r7:sqrt r7:inexact)))))
+              body))
+
+;; If that is too much to copy: most often only the next operation uses the parameters, as in (* x (sqrt y)), and then all
+;; paths join again. So (join j params (join k more rest next) body) is (join k more rest (join j params next body)) if
+;; `rest' does not mention the parameters, and there is only `next' to copy.
+(define next-limit 20)
+(define mentions #f)                     ; how often is each variable mentioned? A table, or #f where nothing is split
+(define (count-mentions! t)
+  (let walk ((t t))
+    (cond ((pair? t) (if (not (eq? (car t) 'quote)) (begin (walk (car t)) (walk (cdr t)))))
+          ((and (record? t) (not (label? t))) (table-set! mentions (var-id t) (+ 1 (table-ref mentions (var-id t) 0)))))))
+(define (narrower-join t)                ; or #f
+  (match t
+    ((_ j params ('join k more rest next) body)
+     (define (count v t) (cond ((pair? t) (if (eq? (car t) 'quote) 0 (+ (count v (car t)) (count v (cdr t))))) ((eq? t v) 1) (else 0)))
+     (and mentions (pair? params) (unusual-path? body)
+          (<= (tail-size next) next-limit)
+          (every (lambda (p) (= (+ 1 (count p next)) (table-ref mentions (var-id p) 0))) params) ; and once in params
+          (begin (set! split-budget (max split-budget (tail-size next)))
+                 (list 'join k more rest (list 'join j params next body)))))
+    (_ #f)))
 
 ;; Programs with integers only should not pay for this, and those without exact numbers not even for finding out. (That arithmetic tests for flonums tells nothing: it always does.)
 (define (mentions-flonums? t)
@@ -348,7 +372,13 @@
 ;; With new variables and labels for those bound in t.
 (define (copy-tail t)
   (define new (make-table))
-  (define (v x) (if x (let ((n (copy-var x))) (table-set! new (var-id x) n) n) x))
+  (define (v x)
+    (if x
+        (let ((n (copy-var x)))
+          (if mentions (table-set! mentions (var-id n) (table-ref mentions (var-id x) 0)))
+          (table-set! new (var-id x) n)
+          n)
+        x))
   (define (l x) (let ((n (copy-label x))) (table-set! new (label-id x) n) n))
   (define (a x) (if (record? x) (table-ref new (if (label? x) (label-id x) (var-id x)) x) x))
   (define (s x) (map-atoms a x))
@@ -415,24 +445,8 @@
     ((join)
      (match t
        ((_ j params after body)
-        (let ((f (and (worth-splitting? params after body) (copy-label j))) (mark trail))
-          (define (reached? j) (cadr (label-info j)))
-          (define (after-join j params after)
-            (undo-to! mark)
-            (for-each (lambda (p type) (define-type! p (or type 'any))) params (car (label-info j)))
-            (for-each (lambda (f) (learn! (car f) (cdr f))) (or (cadr (label-info j)) '()))
-            (specialize-types after))
-          (if f (set-label-info! f (list (map (lambda (p) #f) params) #f trail #f)))
-          (set-label-info! j (list (map (lambda (p) #f) params) #f trail f))
-          (let ((body (specialize-types body)))
-            (cond ((not (and f (reached? f))) (list 'join j params (after-join j params after) body))
-                  ((not (reached? j)) (list 'join f params (after-join f params after) body))
-                  (else
-                   (set! split-budget (- split-budget (tail-size after)))
-                   (let* ((copy (copy-tail (list 'loop f params '() after)))
-                          (on-flonums (after-join f (caddr copy) (list-ref copy 4))))
-                     (list 'join f (caddr copy) on-flonums
-                           (list 'join j params (after-join j params after) body))))))))))
+        (let* ((split? (worth-splitting? params after body)) (narrower (and (not split?) (narrower-join t))))
+          (if narrower (specialize-types narrower) (specialize-join t split?))))))
     ((loop)
      (match t
        ((_ l params inits body)
@@ -450,6 +464,28 @@
                   (list 'loop l params inits new)
                   (try found budget))))))))
     (else t)))
+
+(define (specialize-join t split?)       ; split?: with a version of its own for flonums
+  (match t
+    ((_ j params after body)
+     (let ((f (and split? (copy-label j))) (mark trail))
+       (define (reached? j) (cadr (label-info j)))
+       (define (after-join j params after)
+         (undo-to! mark)
+         (for-each (lambda (p type) (define-type! p (or type 'any))) params (car (label-info j)))
+         (for-each (lambda (f) (learn! (car f) (cdr f))) (or (cadr (label-info j)) '()))
+         (specialize-types after))
+       (if f (set-label-info! f (list (map (lambda (p) #f) params) #f trail #f)))
+       (set-label-info! j (list (map (lambda (p) #f) params) #f trail f))
+       (let ((body (specialize-types body)))
+         (cond ((not (and f (reached? f))) (list 'join j params (after-join j params after) body))
+               ((not (reached? j)) (list 'join f params (after-join f params after) body))
+               (else
+                (set! split-budget (- split-budget (tail-size after)))
+                (let* ((copy (copy-tail (list 'loop f params '() after)))
+                       (on-flonums (after-join f (caddr copy) (list-ref copy 4))))
+                  (list 'join f (caddr copy) on-flonums
+                        (list 'join j params (after-join j params after) body))))))))))
 
 ;; Is this atom held as a double? Arithmetic with one of them is done on doubles.
 (define (double-atom? a)
@@ -518,6 +554,8 @@
      (let ((body (clean body)))
        (set! trail '())
        (set! split-budget (if (and exact-names (mentions-flonums? body)) split-limit 0))
+       (set! mentions (and (> split-budget 0) (make-table)))
+       (if mentions (count-mentions! body))
        (for-each (lambda (p) (define-type! p 'any)) params)
        (let ((body (specialize-types body)))
          (undo-to! '())                   ; that a global is bound holds on these paths only

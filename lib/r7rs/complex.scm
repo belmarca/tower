@@ -25,29 +25,13 @@
                         (else (,(named "exact:" (car n)) x)))))
              names)))
 (%complex-names (exact . exact) (inexact . inexact) (inexact->exact . exact) (exact->inexact . inexact)
-  (exact? . exact?) (inexact? . inexact?) (finite? . finite?) (infinite? . infinite?) (nan? . nan?)
-  (exp . exp) (sin . sin) (cos . cos) (tan . tan))
+  (exact? . exact?) (inexact? . inexact?) (finite? . finite?) (infinite? . infinite?) (nan? . nan?))
 
 (define (r7:number? x) (if (exact:number? x) #t (%complex? x)))
 (define (r7:complex? x) (r7:number? x))
-(define (r7:atan y . x)
-  (cond ((pair? x) (exact:atan y (car x)))
-        ((%complex? y) (%complex-arithmetic 'atan y #f))
-        (else (exact:atan y))))
 
-;;; ---------------------------------------------------------------- (scheme complex)
-
-(define (r7:make-rectangular a b)
-  (%rectangular (%check-number a 'make-rectangular) (%check-number b 'make-rectangular)))
-(define (r7:make-polar r angle) (%polar (%check-number r 'make-polar) (%check-number angle 'make-polar)))
-(define (%polar r angle) (if (eq? r 0) 0 (%rectangular (%exact* r (exact:cos angle)) (%exact* r (exact:sin angle)))))
 (define (r7:real-part x) (if (%complex? x) (%complex-real x) (%check-number x 'real-part)))
 (define (r7:imag-part x) (if (%complex? x) (%complex-imaginary x) (begin (%check-number x 'imag-part) 0)))
-(define (r7:magnitude x) (if (%complex? x) (%complex-arithmetic 'magnitude x #f) (exact:abs (%check-number x 'magnitude))))
-(define (r7:angle x)
-  (if (%complex? x)
-      (exact:atan (%complex-imaginary x) (%complex-real x))
-      (exact:atan 0 (%check-number x 'angle))))
 
 ;;; ---------------------------------------------------------------- What %exact+ and the others ask for
 
@@ -76,27 +60,20 @@
     ((finite?) (both? exact:finite?))
     ((infinite?) (either? exact:infinite?))
     ((nan?) (either? exact:nan?))
-    ((magnitude) (a-in (lambda (x y) (%hypotenuse (exact:abs x) (exact:abs y)))))
-    ((exp) (a-in (lambda (x y) (%polar (exact:exp x) y))))
-    ((sin) (a-in (lambda (x y) (%rectangular (%exact* (exact:sin x) (%cosh y)) (%exact* (exact:cos x) (%sinh y))))))
-    ((cos) (a-in (lambda (x y) (%rectangular (%exact* (exact:cos x) (%cosh y)) (%exact-negate (%exact* (exact:sin x) (%sinh y)))))))
-    ((tan) (%complex-tan (%complex-real a) (%complex-imaginary a)))
-    ((atan)                             ; (log(1 + iz) - log(1 - iz)) / 2i
-     (let ((iz (%i* a)))
-       (%on-complex '/ (%on-complex '- (r7:log (%exact+ 1 iz)) (r7:log (%exact- 1 iz))) (%rectangular 0 2))))
     (else (%trap who a b))))
 
-;; (x + yi) op (u + vi). A part that is an exact 0 is no factor: infinities would make a nan of it.
+;; (x + yi) op (u + vi). A part that is an exact 0 is no factor: infinities would make a nan of it, and flonums 0.
 (define (%on-parts op x y u v)
+  (define (of-y f) (if (eq? y 0) 0 (f y u)))
   (case op
     ((+) (%rectangular (%exact+ x u) (%exact+ y v)))
     ((-) (if (and (eq? x 0) (eq? y 0))
              (%rectangular (%exact-negate u) (%exact-negate v)) ; -0. as well
              (%rectangular (%exact- x u) (%exact- y v))))
-    ((*) (cond ((eq? v 0) (%rectangular (%exact* x u) (%exact* y u)))
+    ((*) (cond ((eq? v 0) (%rectangular (%exact* x u) (of-y %exact*)))
                ((eq? y 0) (%rectangular (%exact* x u) (%exact* x v)))
                (else (%rectangular (%exact- (%exact* x u) (%exact* y v)) (%exact+ (%exact* x v) (%exact* y u))))))
-    ((/) (cond ((eq? v 0) (%rectangular (%exact/ x u) (%exact/ y u)))
+    ((/) (cond ((eq? v 0) (%rectangular (%exact/ x u) (of-y %exact/)))
                ;; Smith's algorithm: u^2 + v^2 could overflow.
                ((%exact>= (exact:abs u) (exact:abs v))
                 (let* ((r (%exact/ v u)) (d (%exact+ u (%exact* v r))))
@@ -106,18 +83,93 @@
                   (%rectangular (%exact/ (%exact+ (%exact* x r) y) d) (%exact/ (%exact- (%exact* y r) x) d))))))
     (else (if (and (%exact= x u) (%exact= y v)) 0 1)))) ; =, see %order
 
-(define (%hypotenuse a b)               ; neither is negative
-  (cond ((and (%exact? a) (%exact? b)) (exact:sqrt (%exact+ (%exact* a a) (%exact* b b))))
-        ((or (exact:infinite? a) (exact:infinite? b)) +inf.0)
-        (else
-         (let* ((a (exact:inexact a)) (b (exact:inexact b)) (large (if (< a b) b a)) (small (if (< a b) a b)))
-           (if (= large 0.) 0. (let ((q (/ small large))) (* large (flsqrt (+ 1. (* q q))))))))))
+;;; ---------------------------------------------------------------- Text
+
+;; In a radix other than 10, #i makes both parts inexact.
+(define (%complex->string z radix)
+  (let* ((a (%complex-real z)) (b (%complex-imaginary z)) (inexact? #f))
+    (define (text x)                    ; without a prefix
+      (let ((s (exact:number->string x radix)))
+        (if (string-prefix? "#i" s) (begin (set! inexact? #t) (substring s 2 (string-length s))) s)))
+    (define (signed s)
+      (cond ((string=? s "1") "+")
+            ((string=? s "-1") "-")
+            ((memv (byte-ref s 0) '(43 45)) s)
+            (else (string-append "+" s))))
+    (let* ((real (if (eq? a 0) "" (text a))) (imaginary (signed (text b))))
+      (if (and inexact? (not (eq? a 0)) (not (and (flonum? a) (flonum? b)))) (%trap 'number->string z #f))
+      (string-append (if inexact? "#i" "") real imaginary "i"))))
+
+;; Syntax: a real number; or one or none, then one with a sign, or only a sign, then i; or a@b, for polar coordinates.
+;; Prefixes are for both parts. rectangular and polar make the number of the parts.
+(define (%parse-any-number s radix) (%parse-parts s radix %rectangular %polar))
+(define (%number-syntax? s) (if (%parse-parts s 10 (lambda (a b) 0) (lambda (r angle) 0)) #t #f)) ; this makes none
+(define (%parse-parts s radix rectangular polar)
+  (or (%parse-number s radix)
+      (let ((end (string-length s)))
+        (define (prefix-end i) (if (and (< (+ i 1) end) (eq? (byte-ref s i) 35)) (prefix-end (+ i 2)) i))
+        (define start (prefix-end 0))
+        (define prefix (substring s 0 start))
+        (define (part i j) (%parse-number (string-append prefix (substring s i j)) radix))
+        (define (imaginary i)           ; which starts with a sign at i
+          (if (= i (- end 2))
+              (%parse-number (string-append prefix (substring s i (- end 1)) "1") radix)
+              (part i (- end 1))))
+        (define (last-is? b) (and (> end (+ start 1)) (eq? (bitwise-or (byte-ref s (- end 1)) 32) b)))
+        (cond ((last-is? 105)
+               ;; Which sign is it? That of an exponent leaves something that is no number.
+               (let loop ((i (- end 2)))
+                 (cond ((< i start) #f)
+                       ((not (memv (byte-ref s i) '(43 45))) (loop (- i 1)))
+                       (else
+                        (let ((a (if (= i start) 0 (part start i))) (b (imaginary i)))
+                          (if (and a b) (rectangular a b) (loop (- i 1))))))))
+              ((string-index s #\@)
+               => (lambda (at)
+                    (let ((r (part start at)) (angle (part (+ at 1) end)))
+                      (and r angle
+                           (let ((z (polar r angle))) ; #e1@2 is exact
+                             (if (or (string-index prefix #\e) (string-index prefix #\E)) (r7:exact z) z))))))
+              (else #f)))))
+
+(define (%polar r angle) (if (eq? r 0) 0 (%rectangular (%exact* r (exact:cos angle)) (%exact* r (exact:sin angle)))))
+
+;;; ---------------------------------------------------------------- (scheme complex)
+
+(define (r7:make-rectangular a b)
+  (%rectangular (%check-number a 'make-rectangular) (%check-number b 'make-rectangular)))
+(define (r7:make-polar r angle) (%polar (%check-number r 'make-polar) (%check-number angle 'make-polar)))
+(define (r7:magnitude x)
+  (if (%complex? x)
+      (%hypotenuse (exact:abs (%complex-real x)) (exact:abs (%complex-imaginary x)))
+      (exact:abs (%check-number x 'magnitude))))
+(define (r7:angle x)
+  (if (%complex? x)
+      (exact:atan (%complex-imaginary x) (%complex-real x))
+      (exact:atan 0 (%check-number x 'angle))))
 
 ;;; ---------------------------------------------------------------- Functions
 
 (define (%i* z) (%rectangular (%exact-negate (r7:imag-part z)) (r7:real-part z)))
 (define (%negative-real? x) (if (flonum? x) (< x 0.) (and (%exact? x) (exact:negative? x))))
 (define (%minus? x) (if (flonum? x) (%negative-sign? x) (exact:negative? x))) ; also -0.
+
+;; (%complex-functions ((f x y) complex) ...): r7:f is exact:f, and the expression `complex' for x + yi.
+(define-macro (%complex-functions . functions)
+  (define (named prefix f) (string->symbol (string-append prefix (symbol->string f))))
+  (cons 'begin
+        (map (lambda (l)
+               (let ((f (caar l)))
+                 `(define (,(named "r7:" f) z)
+                    (cond ((flonum? z) (,(named "exact:" f) z))
+                          ((%complex? z) (let ((,(cadr (car l)) (%complex-real z)) (,(caddr (car l)) (%complex-imaginary z))) ,(cadr l)))
+                          (else (,(named "exact:" f) z))))))
+             functions)))
+(%complex-functions
+  ((exp x y) (%polar (exact:exp x) y))
+  ((sin x y) (%rectangular (%exact* (exact:sin x) (%cosh y)) (%exact* (exact:cos x) (%sinh y))))
+  ((cos x y) (%rectangular (%exact* (exact:cos x) (%cosh y)) (%exact-negate (%exact* (exact:sin x) (%sinh y)))))
+  ((tan x y) (%complex-tan x y)))
 
 (define (%cosh x) (let ((e (exp (exact:inexact x)))) (/ (+ e (/ 1. e)) 2.)))
 (define (%sinh x)
@@ -132,6 +184,13 @@
       (%rectangular (%exact* 0. (exact:sin (%exact* 2 x))) (if (%minus? y) -1. 1.))
       (let ((d (%exact+ (exact:cos (%exact* 2 x)) (%cosh (%exact* 2 y)))))
         (%rectangular (%exact/ (exact:sin (%exact* 2 x)) d) (%exact/ (%sinh (%exact* 2 y)) d)))))
+
+(define (%hypotenuse a b)               ; neither is negative
+  (cond ((and (%exact? a) (%exact? b)) (exact:sqrt (%exact+ (%exact* a a) (%exact* b b))))
+        ((or (exact:infinite? a) (exact:infinite? b)) +inf.0)
+        (else
+         (let* ((a (exact:inexact a)) (b (exact:inexact b)) (large (if (< a b) b a)) (small (if (< a b) a b)))
+           (if (= large 0.) 0. (let ((q (/ small large))) (* large (flsqrt (+ 1. (* q q))))))))))
 
 (define (r7:sqrt x)
   (cond ((flonum? x) (if (< x 0.) (%rectangular 0 (flsqrt (- x))) (flsqrt x)))
@@ -165,6 +224,13 @@
 (define (%complex-asin-1 z)
   (%exact- 0 (%i* (r7:log (%on-complex '+ (%i* z) (%on-complex '* (r7:sqrt (%exact- 1 z)) (r7:sqrt (%exact+ 1 z))))))))
 
+(define (r7:atan y . x)
+  (cond ((pair? x) (exact:atan y (car x)))
+        ((%complex? y)                  ; (log(1 + iy) - log(1 - iy)) / 2i
+         (let ((iy (%i* y)))
+           (%on-complex '/ (%on-complex '- (r7:log (%exact+ 1 iy)) (r7:log (%exact- 1 iy))) (%rectangular 0 2))))
+        (else (exact:atan y))))
+
 (define (r7:expt a b)
   (define (complex-power)
     (cond ((not (and (r7:number? a) (r7:number? b))) (%trap 'expt a b))
@@ -182,51 +248,3 @@
         ((and (%negative-real? a) (exact:number? b) (exact:finite? a) (exact:finite? b) (not (exact:integer? b)))
          (complex-power))
         (else (exact:expt a b))))
-
-;;; ---------------------------------------------------------------- Text
-
-;; In a radix other than 10, #i makes both parts inexact.
-(define (%complex->string z radix)
-  (let* ((a (%complex-real z)) (b (%complex-imaginary z)) (inexact? #f))
-    (define (text x)                    ; without a prefix
-      (let ((s (exact:number->string x radix)))
-        (cond ((not (string-prefix? "#i" s)) s)
-              (else (set! inexact? #t) (substring s 2 (string-length s))))))
-    (define (signed s)
-      (cond ((string=? s "1") "+")
-            ((string=? s "-1") "-")
-            ((memv (byte-ref s 0) '(43 45)) s)
-            (else (string-append "+" s))))
-    (let* ((real (if (eq? a 0) "" (text a))) (imaginary (signed (text b))))
-      (if (and inexact? (not (eq? a 0)) (not (and (flonum? a) (flonum? b)))) (%trap 'number->string z #f))
-      (string-append (if inexact? "#i" "") real imaginary "i"))))
-
-;; Syntax: a real number; or one or none, then one with a sign, or only a sign, then i; or a@b, for polar coordinates.
-;; Prefixes are for both parts.
-(define (%parse-any-number s radix)
-  (or (%parse-number s radix)
-      (let ((end (string-length s)))
-        (define (prefix-end i) (if (and (< (+ i 1) end) (eq? (byte-ref s i) 35)) (prefix-end (+ i 2)) i))
-        (define start (prefix-end 0))
-        (define prefix (substring s 0 start))
-        (define (part i j) (%parse-number (string-append prefix (substring s i j)) radix))
-        (define (imaginary i)           ; which starts with a sign at i
-          (if (= i (- end 2))
-              (%parse-number (string-append prefix (substring s i (- end 1)) "1") radix)
-              (part i (- end 1))))
-        (define (last-is? b) (and (> end (+ start 1)) (eq? (bitwise-or (byte-ref s (- end 1)) 32) b)))
-        (cond ((last-is? 105)
-               ;; Which sign is it? That of an exponent leaves something that is no number.
-               (let loop ((i (- end 2)))
-                 (cond ((< i start) #f)
-                       ((not (memv (byte-ref s i) '(43 45))) (loop (- i 1)))
-                       (else
-                        (let ((a (if (= i start) 0 (part start i))) (b (imaginary i)))
-                          (if (and a b) (%rectangular a b) (loop (- i 1))))))))
-              ((string-index s #\@)
-               => (lambda (at)
-                    (let ((r (part start at)) (angle (part (+ at 1) end)))
-                      (and r angle
-                           (let ((z (%polar r angle))) ; #e1@2 is exact
-                             (if (or (string-index prefix #\e) (string-index prefix #\E)) (r7:exact z) z))))))
-              (else #f)))))
