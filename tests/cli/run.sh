@@ -55,7 +55,7 @@ try 0 precious cat one.c
 # Compiled separately, or as a whole if somebody asks for it; (hide-program) does.
 try 0 '' tower --whole one.scm -o whole
 try 0 one ./whole
-[ "$(wc -c <whole)" -lt $(($(wc -c <one) / 2)) ] || { failed=$((failed + 1)); echo "FAILED: --whole is not smaller"; }
+[ "$(wc -c <whole)" -lt "$(wc -c <one)" ] || { failed=$((failed + 1)); echo "FAILED: --whole is not smaller"; }
 try 0 '' tower -s one.scm -o separate                   # the default had to be asked for once
 try 0 '' cmp one separate
 program hides.scm <<'END'
@@ -66,6 +66,43 @@ program hides.scm <<'END'
 END
 try 0 '' tower hides.scm -o hides
 try 0 '#t #f 3' ./hides
+
+# Executables contain only what they need of the library: docs/RUNTIME.md. Variables found by name are needed.
+program all.scm <<'END'
+(export-library)
+(print "all")
+END
+tower all.scm -o all
+smaller() { [ "$(wc -c <"$1")" -lt $(($(wc -c <all) / 2)) ] || { failed=$((failed + 1)); echo "FAILED: $1 has too much of the library"; }; }
+smaller one
+finds() {                               # name expected program: compiled in both ways, and by \`tower run'
+    echo "$3" >"$1.scm"
+    for way in '' --whole; do try 0 '' tower $way "$1.scm" -o "$1"; try 0 "$2" "./$1"; done
+    try 0 "$2" tower run "$1.scm"
+}
+finds local "one" '(define (f names info symbols data rows) (string-append names (car info) "e")) (print (f "o" (list "n") 1 2 3))'
+finds quoted 'sort (1 2) #t #f' "(print 'sort \" \" ((symbol-value 'list-tail) '(0 1 2) 1) \" \" (symbol-bound? 'list-index) \" \" (symbol-bound? 'zork))"
+smaller quoted
+finds assigned '7 8' "(define x 1) (set-symbol-value! 'x 7) (set-symbol-value! 'zork 8) (print x \" \" (symbol-value 'zork))"
+smaller assigned
+finds computed '(1 2) 5 #t #f' '(define mine 5) (define (s . l) (string->symbol (string-append* l)))
+    (print ((symbol-value (s "list" "-tail")) (list 0 1 2) 1) " " (symbol-value (s "mi" "ne")) " " (symbol-bound? (s "list-" "index")) " " (symbol-bound? (s "zo" "rk")))'
+finds value '(1 2)' "(print ((car (map symbol-value '(list-tail))) '(0 1 2) 1))"
+finds evaluated '(2 3)' "(print (eval-core '(call (global list-tail) (quote (1 2 3)) (quote 1))))"
+finds described 'procedure list-index (ok? l), from lib/' "(describe 'list-index)"
+finds traced '(list-tail (0 1 2) 1)' "(trace 'list-tail) (list-tail (list 0 1 2) 1)"
+echo '(export find) (define (find s) (symbol-value (string->symbol s)))' >finder.scm
+finds module '(1 2)' '(use "finder.scm") (print ((find "list-tail") (list 0 1 2) 1))'
+program names7.scm <<'END'
+(import (scheme base) (scheme write) (scheme eval))
+(display ((eval 'list-tail (environment '(scheme base))) '(0 1 2) 1))
+END
+tower names7.scm -o names7; try 0 '(1 2)' ./names7
+# Another linker, or an older one, drops nothing; the rest is the same.
+for flags in -Wl,-z,nostart-stop-gc -Wl,--no-gc-sections -fuse-ld=gold; do
+    case $flags in -fuse*) command -v ld.gold >/dev/null || continue ;; esac
+    LDFLAGS=$flags tower quoted.scm -o quoted; try 0 'sort (1 2) #t #f' ./quoted
+done
 
 # Files that are open when the program ends, in whichever way, are complete.
 program ends.scm <<'END'

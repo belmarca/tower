@@ -126,10 +126,6 @@
 
 ;; ---- Compiling --------------------------------------------------------------------------
 
-;; A program containing the top-level form (export-library) keeps every library
-;; procedure, to be found by name at run time: for programs that use `eval-core`.
-(define (exports-library? items) (member '(call (global export-library)) items))
-
 ;; With (hide-program), code evaluated or loaded later does not see the variables
 ;; defined after this form: a REPL whose users can call their procedures as they
 ;; like. What is defined before it is exported like the library. Returns the items
@@ -247,14 +243,12 @@
          (library (if (or (exact-program?) (exact-library-wanted? program)) (add-exact-part core) core))
          (hidden (hidden-part program))
          (public (if hidden (defined-names (list-head program (- (length program) (length hidden)))) '()))
-         (export? (exports-library? program))
          (program (if hidden (rename-globals program (defined-names hidden) "program:") program))
          (shared (shared-names (defined-names library) program))
          (library (rename-globals library shared "lib:"))
          (modules (rename-globals (append-map unit-items (used-units)) shared "lib:")))
     (set! findable-names (append public (if hidden '() (defined-names (append modules program))) (defined-names library)))
-    (compile-items library (then-exit (append modules program))
-                   (append public (if export? (append (defined-names modules) (defined-names library)) '())))))
+    (compile-items library (then-exit (append modules program)) public)))
 (define (then-exit program) (append program (list '(call (global exit) '0))))
 
 ;; The library alone, for executables made of modules that are linked to it.

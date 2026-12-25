@@ -650,16 +650,16 @@ struct code_info {
 extern word data[];                 /* pairs and vectors from the program: it can change them, so all of them */
 extern const long data_size;
 #define PIECE_DATA(n)                                                     \
-    extern word symbols_##n[];      /* only the values, the global variables */ \
-    extern word names_##n[];        /* strings and numbers: nothing */    \
-    extern const word info_##n[]    /* descriptions of procedures, closures: nothing, as nobody can change them */
+    extern word symbols##n[];      /* only the values, the global variables */ \
+    extern word names##n[];        /* strings and numbers: nothing */    \
+    extern const word info##n[]    /* descriptions of procedures, closures: nothing, as nobody can change them */
 
 /* Pointers to them */
 #define PAIR(i)          ((word)(uintptr_t)&data[i] + TAG_PAIR)
 #define OBJECT_AT(i)     ((word)(uintptr_t)&data[i] + TAG_OBJECT)
-#define NAME_AT(n, i)    ((word)(uintptr_t)&names_##n[i] + TAG_OBJECT)
-#define INFO_PAIR(n, i)  ((word)(uintptr_t)&info_##n[i] + TAG_PAIR)
-#define INFO_AT(n, i)    ((word)(uintptr_t)&info_##n[i] + TAG_OBJECT)
+#define NAME_AT(n, i)    ((word)(uintptr_t)&names##n[i] + TAG_OBJECT)
+#define INFO_PAIR(n, i)  ((word)(uintptr_t)&info##n[i] + TAG_PAIR)
+#define INFO_AT(n, i)    ((word)(uintptr_t)&info##n[i] + TAG_OBJECT)
 
 /*
 ** The runtime needs all symbols, all rows of the code table, and the first values of variables. These arrays are in
@@ -677,12 +677,12 @@ extern const long data_size;
 #else
 # define IN_TABLE(name, n)  __attribute__((aligned(8), section(name)))
 #endif
-#define SYMBOLS(n)       IN_TABLE("tower_symbols", n) word symbols_##n[]
+#define SYMBOLS(n)       IN_TABLE("tower_symbols", n) word symbols##n[]
 #ifdef FOR_MODULE
-# define ROWS(n)         const struct code_info rows_##n[]        /* module.c knows where they are */
+# define ROWS(n)         const struct code_info rows##n[]        /* module.c knows where they are */
 #else
-# define ROWS(n)         REFER_TO(".Lrows_" #n); \
-    IN_TABLE("tower_code", n) const struct code_info rows_##n[] __asm__(".Lrows_" #n)
+# define ROWS(n)         REFER_TO(".Lrows" #n); \
+    IN_TABLE("tower_code", n) const struct code_info rows##n[] __asm__(".Lrows" #n)
 #endif
 struct binding { word symbol, value; };         /* a procedure of piece n, whose closure is at i */
 #define BINDING(n, i, name, symbol)  IN_TABLE("tower_bindings", n) struct binding name = { symbol, INFO_AT(n, i) }
@@ -732,7 +732,7 @@ struct module {
 #define MODULE(name, ...)                                                 \
     __attribute__((visibility("default"))) struct module name = {         \
         data, sizeof data / sizeof data[0], symbols, sizeof symbols / sizeof symbols[0] - 1, \
-        rows_1, sizeof rows_1 / sizeof rows_1[0], f_main __VA_OPT__(,) __VA_ARGS__ }
+        rows1, sizeof rows1 / sizeof rows1[0], f_main __VA_OPT__(,) __VA_ARGS__ }
 
 /* A program and the modules it uses, in the order in which they run. */
 #define LINKED_MODULES(...)                                               \

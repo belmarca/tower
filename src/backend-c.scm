@@ -1251,8 +1251,9 @@
                     (if place (if (own-symbol? (car e)) (place-is (car place) "data" (caddr e)) (place-is (car place) "symbols" i)))))
                 l (iota (length l))))
     (for-each (lambda (e) (place-is (cdr e) "data" (car e))) (table->list (array-places (image-data c-image))))))
+;; data, or names17: not like names17, which could be a variable, in whose scope places are used.
 (define (array-c a)
-  (string-append (symbol->string (array-name a)) (if (= (array-piece a) 0) "" (string-append "_" (number->string (array-piece a))))))
+  (string-append (symbol->string (array-name a)) (if (= (array-piece a) 0) "" (number->string (array-piece a)))))
 
 (define (module-table-c linkage)
   (define (name module) (string-append "module_" (exact-c-name module)))
