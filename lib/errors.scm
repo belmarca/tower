@@ -55,6 +55,8 @@
 
 (define (%trap-message op a b)
   (cond ((eq? op 'arity) (%arity-message a b))
+        ((eq? op '%need-flonum)          ; see flonum-call? in src/improve.scm
+         (string-append (%operation-name b) ": a complex number where the compiler expected a flonum; import (scheme complex) to allow this:"))
         ((and (eq? op 'memory) (not a)) "out of memory")
         ((assq op %trap-messages) => cdr)
         (else (string-append (%operation-name op) ": " (%what-is-wrong op a b) ":"))))
@@ -64,7 +66,7 @@
   (cond ((memq op '(deadlock host-depth callback-over)) '())
         ((eq? op 'memory) (if a (list a) '()))
         ((eq? op 'unbound) (list (%without-prefix a)))
-        ((or (eq? op 'call) (not (or b (eq? op 'arity) (%second-operand? (%operand-rule op) a)))) (list a))
+        ((or (memq op '(call %need-flonum)) (not (or b (eq? op 'arity) (%second-operand? (%operand-rule op) a)))) (list a))
         (else (list a b))))
 
 ;; Global variables of a program may have a prefix that keeps them apart from the library's.

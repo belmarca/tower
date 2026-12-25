@@ -135,6 +135,10 @@ check-numbers: all             # exact numbers of any size, compared with Python
 check-r7rs: all               # section by section of the report
 	tests/r7rs/run.sh
 
+# Chibi-Scheme's tests for R7RS, from its sources, which you must have: make check-chibi CHIBI=directory
+check-chibi: all
+	tests/chibi/run.sh "$(CHIBI)"
+
 # The compiler run by Gambit, if you have it, must also give the same bytes.
 check-gambit: all
 	tests/gambit/run.scm src/main.scm src/main.scm --library lib/ -o build/stage1-gambit.c

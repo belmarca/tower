@@ -61,6 +61,7 @@
 (define (r7:eqv? a b)
   (cond ((eq? a b) #t)
         ((flonum? a) (eqv? a b))
+        ((%complex? a) (%complex-arithmetic 'eqv? a b))
         (else (%same-number? a b))))
 
 ;; equal? must terminate on circular data. Nearly all data is small, so first
