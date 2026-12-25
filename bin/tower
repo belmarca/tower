@@ -195,8 +195,10 @@ flags="-std=gnu23 -fno-math-errno $optimize $CFLAGS -w ${steps:+-DEXPLORE}"
 case $output in *.a) flags="$flags -ffunction-sections -fdata-sections" ;; esac      # see collect
 cc() { ${CC:-gcc} $flags -I"$root/runtime/c" "$@"; }
 
-# Not below $temporary: ccache knows a part again only if it has the same path as last time.
-parts=$output.tower; rm -rf "$parts"; trap 'rm -rf "$temporary" "$parts"' EXIT; mkdir "$parts"
+# ccache knows a part again only if it has the same path as last time. But if there is something of this name, it is not ours.
+parts=$output.tower
+mkdir "$parts" 2>/dev/null || { parts=$temporary/parts; mkdir "$parts"; }
+trap 'rm -rf "$temporary" "$parts"' EXIT
 FILE=$c TO=$parts/ awk -f "$root/runtime/c/parts.awk" < "$c"
 ls "$parts" | xargs -P "${JOBS:-$(nproc)}" -I{} \
     ${CC:-gcc} $flags -I"$root/runtime/c" -iquote "$(dirname "$c")" -ffile-prefix-map="$parts/{}/=" $link \

@@ -187,14 +187,15 @@
 ;; the extension of what it goes with. A failure leaves the old files, which are out of date, as they
 ;; were. Returns #f if we cannot write there.
 (define (make-files path last-extension object text f)
+  (define (free-name name) (if (file-exists? name) (free-name (string-append name "-")) name))       ; we remove only what is ours
   (let* ((base (file-name-of (module-file path ""))) (directory (directory-of (module-file path "")))
          (process (car (string-split (read-file "/proc/self/stat") #\space)))
-         (new (string-append directory "new-" process "/")) (last (string-append base last-extension)))
+         (new (string-append (free-name (string-append directory "new-" process)) "/")) (last (string-append base last-extension)))
     (define (shell . parts)
       (when (not (= 0 (%run-command (string-append* parts))))
         (%run-command (string-append "rm -rf " (quoted new)))
         (error "cannot compile" path)))
-    (and (= 0 (%run-command (string-append "{ mkdir -p " (quoted directory) " && rm -rf " (quoted new) " && mkdir " (quoted new) "; } 2>/dev/null")))
+    (and (= 0 (%run-command (string-append "{ mkdir -p " (quoted directory) " && mkdir " (quoted new) "; } 2>/dev/null")))
          (let* ((headers (f new base shell)) (object (hash-of (string-append new base object)))
                 (entries (map (lambda (h) (list (if (string-prefix? "/" (car h)) (car h) (string-append (setting "PWD" "") "/" (car h))) (cdr h) #f)) headers))
                 (made (made-from (append entries sources) object)))
