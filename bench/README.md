@@ -59,6 +59,18 @@ ours.
   are missing it says how many it covers, and such means are not comparable
   with each other. `binary-trees-arena` does not count.
 
+## Has a change made it faster?
+
+    tools/compare-times OLD NEW                     two trees with a built compiler, all programs
+    tools/compare-times OLD NEW fib sha256=300      only these, with another size
+    tools/compare-times . . --new-opt "-O2 -falign-loops=32" fib       the same tree, other options for gcc
+    tools/compare-times OLD NEW --r7rs DIR r7rs/lattice r7rs/all       ecraven's programs, from DIR
+
+`run.py` runs one executable of each program, and is for comparing with C and others. For two versions of ours that is not enough: the same
+instructions take up to 21% more time at another address modulo 64, and any change moves code (docs/PERFORMANCE.md, "Placement").
+`compare-times` links each program 8 times, so that its code is once at each of the four places in two orders, runs all by turns, and prints
+the ratio of the means and how much noise there is in it, or `no difference shown`. The sizes are `time` in bench.toml.
+
 ## Fairness, and what to keep in mind
 
 **C is not checked.** Our language checks types, bounds and overflow. The C
