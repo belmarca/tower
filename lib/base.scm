@@ -508,9 +508,9 @@
 ;; Return x if it satisfies ok?, otherwise signal a type error on behalf of `who'.
 (define (check-arg ok? x who) (if (ok? x) x (%trap who x #f)))
 
-;; Does nothing by itself; seeing it, the compiler keeps the whole library, for
-;; programs that look up procedures by name (src/compile.scm).
-(define (export-library) (void))
+;; Keeps the whole library, for programs that find procedures by name in ways that the compiler does not see. It does
+;; see a name that is computed (docs/RUNTIME.md); so this is one.
+(define (export-library) (set-symbol-value! (string->symbol "%exported") #t))
 
 ;; Likewise: code evaluated later does not see the program's own variables.
 (define (hide-program) (void))

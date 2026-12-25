@@ -203,7 +203,9 @@ The last run of gcc links. From nothing it is more work, but several parts are c
 `make` compiles the
 library, which takes 40 to 50 s, if its C has changed; for other C options, or exact numbers, that happens when they are first used.
 
-**Size.** All of the library is in each executable: `fib` has 1.4 MB, and 0.44 MB with `--whole`; `nbody` 1.5 and 0.49.
+**Size.** An executable contains what it needs of the library ([RUNTIME.md](RUNTIME.md), What gets into an executable): `fib` has 447 KB,
+and 445 with `--whole`; `nbody` 507 and 493. A program that looks up variables by names that it computes, or uses `eval-core`, contains
+all of the library: 1.5 MB.
 
 **Speed.** Next to nothing, and `--whole` is not needed for it. Instructions of the programs in `bench/` on small problems, counted
 one by one, with the library compiled separately, divided by those of the whole program, without the start:
@@ -217,7 +219,8 @@ one by one, with the library compiled separately, divided by those of the whole 
 which calls `assoc`. The procedures of `lib/r7rs/` were not among those that a module calls directly; now they are. The start of such an
 executable takes longer: 0.7 ms with exact numbers, 1.1 ms in R7RS (medians of 300 runs of fib, on a busy machine).
 Library procedures are inlined as in a whole program, or called at a known address. What remains is the garbage collector, as each
-collection also looks at the constants of the whole library: a program that does little else than allocate needs 0.4% more.
+collection also looks at the constants of the library that are in the executable: 0.4% more, when that was still the whole library, for a
+program that does little else than allocate.
 CPU times at full size show no difference that stays: on a busy machine, nbody was at 1.36 and nqueens at 0.78 in one series, and at 1.05 and
 0.98 in the next, longer one; the inner loop of nbody is the same, instruction by instruction. Where code is placed also
 moves small programs ([PERFORMANCE.md](PERFORMANCE.md)).
@@ -229,7 +232,6 @@ when modules were new).
 
 **When to use `--whole`:**
 
-- for a small executable;
 - for the last percent, if inner loops call procedures of other modules that are not inlined: measure both;
 - if an interpreter in another module is to be specialized ([SPECIALIZE.md](SPECIALIZE.md));
 - if the program assigns procedures of the library, and the library itself is to use the new ones.

@@ -146,8 +146,7 @@
 
 ;; ---- Compiling --------------------------------------------------------------------------
 
-;; A program containing the top-level form (export-library) keeps every library
-;; procedure, to be found by name at run time: for programs that use `eval-core`.
+;; A program with this top-level form keeps everything (see lib/base.scm), also of what it includes.
 (define (exports-library? items) (member '(call (global export-library)) items))
 
 ;; With (hide-program), code evaluated or loaded later does not see the variables
@@ -270,14 +269,13 @@
          (library (if (or (exact-program?) (exact-library-wanted? program)) (add-exact-part core) core))
          (hidden (hidden-part program))
          (public (if hidden (defined-names (list-head program (- (length program) (length hidden)))) '()))
-         (export? (exports-library? program))
          (program (if hidden (rename-globals program (defined-names hidden) "program:") program))
          (shared (shared-names (defined-names library) program))
          (library (rename-globals library shared "lib:"))
          (modules (rename-globals (append-map unit-items (used-units)) shared "lib:"))
          (program (library-resolved program shared)))
-    (compile-items library (then-exit (append modules program))
-                   (append public (if export? (append (defined-names modules) (defined-names library)) '())))))
+    (set! findable-names (append public (if hidden '() (defined-names program)) (defined-names modules) (defined-names library)))
+    (compile-items library (then-exit (append modules program)) public)))
 ;; The library's variables in expansions of its macros, if the program has others of the same names.
 (define (library-resolved program shared)
   (let ((new (make-table)))
@@ -312,7 +310,9 @@
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
   (reset-globals! library)
+  (set! found-names (make-table))
   (let* ((items (optimize library program (cons '%trap exported) (optional-in program)))
+         (exported (append exported (table-keys found-names)))
          (procs (map improve (lower-program items))))
     (cons 'program
           (cons (if (null? exported)

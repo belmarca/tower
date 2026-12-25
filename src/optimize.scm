@@ -544,6 +544,11 @@
 (define (optimize library program roots optional)
   (let ((parts (optimize-parts library program roots optional))) (append (car parts) (cdr parts))))
 
+;; Variables that code finds by name when it runs: symbol-value and its like keep the one that they mention, or if
+;; the name is computed all of these. (Compiled separately, a program does the same with `keep!' in backend-c.scm.)
+(define findable-names '())
+(define found-names (make-table))
+
 ;; The same as (library items . program items)
 (define (optimize-parts library program roots optional)
   (define (simplify-item item)
@@ -574,7 +579,15 @@
         (if (pair? x)
             (begin
               (if (memq (car x) '(global set-global!)) (need (cadr x)))
+              (if (and (eq? (car x) 'prim) (memq (cadr x) '(symbol-value set-symbol-value! symbol-bound?)))
+                  (match (caddr x)
+                    (('quote name) (find! name))
+                    (_ (for-each find! findable-names))))
               (for-each-core visit x))))
+      (define (find! name)
+        (when (and (symbol? name) (not (table-has? found-names name)))
+          (table-set! found-names name #t)
+          (need name)))
       (define (need name)
         (let ((g (global-info name)))
           (if (not (global-used g))
