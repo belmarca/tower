@@ -171,6 +171,11 @@ Fast builds still count, as far as the development loop needs them. The expander
       **Waits for the owner's decision:** a second body `usual` of a procedure in the IR, which holds until a rare call (big integers and the like) has returned, and a way back
       into the loop after it. That is versioning with a limit of two, so it is designed (docs/CHECKS.md on branch `facts`) and measured by hand, but not built.
       Facts inside a procedure (step 1) are being built, as every choice needs them
+- [ ] `<`, `=`, `+` as values cost too much: `list-sort` with `<` takes 4253 instructions for each element, `vector-sort!` with a lambda 1430 (branch `variadic`,
+      after case-lambda). Small procedures in inner loops should cost no more than macros: in the hash tables macros brought 188 down to 86
+- [ ] Symbols as keys of hash tables: Gambit 0.37 s, ours 0.47 (bench/tables). Why? With strings and lists ours take a third of its time
+- [ ] An object that is hashed by its address could keep a number of its own, so that no table has to be made again after a collection. What would it cost the others?
+      Decide together with the generations (question 9): with them most objects stay where they are
 - [ ] **What is next to the compiler but decides speed too** (asked for by the owner, 24 December, 23:58). To measure first, on ecraven's programs and
       bench/: the collector (branch `generations`: decide again with programs that allocate much; size of the young part against the caches; huge pages);
       layout of objects and frames; the R7RS library (strings, output, `equal?`, `assoc`, hash tables, bignums); placement and alignment of code (moves small programs by up to
