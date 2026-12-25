@@ -269,6 +269,23 @@ and the rule for space tests in RUNTIME.md: larger, and only after A to C.
 
 Too little for an attribute that ties us to one compiler, a linker script, and a check at the start of each program.
 
+### The call of a known procedure
+
+infer calls `prune` from `generalize`: a frame with two saved values, and `prune` returns at once. x86-64 instructions without the two bodies, the arguments and the saved values, which are the same:
+
+| | before | now | Chez 10.4.1, optimize-level 2 | what is left |
+|---|---|---|---|---|
+| test of the caller | 5 | 5 | 4 | the address of `vm`: branches `tls` and `quiet-poll` |
+| frame: address, stack pointer, store | 3 | 3 | 3 | |
+| jump | 1 | 1 | 1 | |
+| test of the procedure that is called | 5 | **0** | 0 | made only on the ways that take space: `place-tests` |
+| return: load, take off the tag, jump | 3 | 3 | 1 | rejected, see above |
+| pop | 1 | 1 | 1 | |
+| together | 18 | **13** | 10 | |
+
+What follows the call may test once more (5). It does so only if it takes more on the heap than its `credit` (src/backend-c.scm); that removed 58% of these tests in five programs (infer, json, pratt, query, rsa: 20.7 million
+are left of 49.7). Over the twelve programs of bench/real, `place-tests` saves 1.6% of the instructions (0.1 to 3.6%), `credit` another 0.5% (0 to 1.2%).
+
 ## 6. The list
 
 By (gain over many programs) / (lines). Lines of things not built are guesses. "Failed if" is meant for time on a quiet machine, over all of ecraven's programs and bench/.
