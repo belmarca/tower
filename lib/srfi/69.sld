@@ -36,7 +36,8 @@
           hash string-hash string-ci-hash hash-by-identity)
   (import (scheme base) (scheme char) (scheme cxr)
           (rename (only (tower core) %hash %mix %text=? text-chars string-hash symbol-hash %gc-count
-                        fixnum? flonum? bignum? ratio? %fx< %fx>= %fxand %fxor %fxxor %wrap+ %wrap- %wrap* %shift-left %shift-right)
+                        fixnum? flonum? bignum? ratio? %complex? %complex-real %complex-imaginary
+                        %fx< %fx>= %fxand %fxor %fxxor %wrap+ %wrap- %wrap* %shift-left %shift-right)
                   (string-hash bytes-hash)))
   (begin
 
@@ -49,7 +50,7 @@
       (let ((n (%shift-right (%wrap* (%fxxor n (%shift-right n 32)) 880753656798294137) 30)))
         (%fxand (%fxxor n (%shift-right n 12)) 2147483646)))
     ;; An address is a fixnum when its tag has been cleared (docs/VALUES.md, rule 2).
-    (define (address-code x) (%fxor (code (%fxand x -1)) 1))
+    (define-syntax address-code (syntax-rules () ((_ x) (%fxor (code (%fxand x -1)) 1))))
     ;; Of a fixnum or symbol. That of a symbol is not that of the string.
     (define (word-code x) (code (if (fixnum? x) x (%fxxor (symbol-hash x) 1))))
 
@@ -61,7 +62,10 @@
             (else (address-code x))))
     ;; Another kind of number that eqv? compares by value must be added here.
     (define (eqv-code x)
-      (if (or (bignum? x) (ratio? x)) (code (%hash x)) (eq-code x)))
+      (cond ((or (bignum? x) (ratio? x)) (code (%hash x)))
+            ((%complex? x) (code-of-parts (eqv-code (%complex-real x)) (eqv-code (%complex-imaginary x))))
+            (else (eq-code x))))
+    (define (code-of-parts a b) (code (%wrap+ (%wrap* a 31) b)))
 
     ;; For equal?. Keys may be circular, or large: only their first 255 nodes count. Fewer would be faster for
     ;; keys that differ at once, but those that do not all have the same code. A position in a game is a
@@ -119,7 +123,10 @@
     (define (string-code s) (code (text-hash s)))
     (define (string-ci-code s) (string-code (string-foldcase s)))
     ;; Numbers that are = have the same value as inexact numbers, but for the two zeros.
-    (define (number-code x) (code (%hash (+ (inexact x) 0.0))))
+    (define (number-code x)
+      (cond ((not (%complex? x)) (code (%hash (+ (inexact x) 0.0))))
+            ((zero? (%complex-imaginary x)) (number-code (%complex-real x)))         ; an inexact 0
+            (else (code-of-parts (number-code (%complex-real x)) (number-code (%complex-imaginary x))))))
 
     ;; ---- Hash functions
 
@@ -204,7 +211,7 @@
                  (else (eq-code k)))))))
     (define-syntax same-key?
       (syntax-rules ()
-        ((_ t key k) (or (eq? key k) (let ((same? (same-of t))) (and same? (not (eq? key hole)) (same? key k)))))))
+        ((_ same? key k) (or (eq? key k) (and same? (not (eq? key hole)) (same? key k))))))
     ;; The place of the key k, of code h, among the entries, or a negative number.
     (define-syntax search
       (syntax-rules ()
@@ -212,7 +219,7 @@
          (let ((entries (entries-of t)) (start (index-start h index)))
            (let loop ((i start))
              (let ((w (vector-ref index i)))
-               (cond ((and (eq? (%shift-right w 29) h) (let ((key (vector-ref entries (word-place w)))) (same-key? t key k)))
+               (cond ((and (eq? (%shift-right w 29) h) (let ((key (vector-ref entries (word-place w)))) (let ((same? (same-of t))) (same-key? same? key k))))
                       (word-place w))
                      ((%fx< w 0) -1)
                      (else (let ((i (index-next i index))) (if (eq? i start) -1 (loop i)))))))))))
@@ -224,9 +231,8 @@
              (find-moving t k h)))))
     (define (place t key) (let ((h (code-of t key))) (find t key h)))
 
-    ;; The code of a key of t whose code is known to depend on an address
-    (define (moving-code t k)
-      (let ((hash (hash-of t))) (if hash (hash k) (address-code k))))
+    ;; The code of a key whose code is known to depend on an address
+    (define-syntax moving-code (syntax-rules () ((_ hash k) (if hash (hash k) (address-code k)))))
     (define (find-moving t k h)
       (let ((index (index-of t)))
         (cond ((not (collections index)) -1)
@@ -234,29 +240,32 @@
                (let ((at (search index t k h)))
                  (cond ((%fx>= at 0) at)
                        ;; Not there, if h and the index are from after the last collection.
-                       ((and (eq? h (moving-code t k)) (eq? (collections index) (%gc-count))) -1)
+                       ((and (eq? h (let ((hash (hash-of t))) (moving-code hash k))) (eq? (collections index) (%gc-count))) -1)
                        (else (find-moved t k)))))
               (else (find-moved t k)))))
     ;; Make a new index for the next search. This one looks through the entries, which is right whatever moves.
     (define (find-moved t k)
-      (let ((entries (entries-of t)) (used (used-of t)) (index (index-of t)))
+      (let ((entries (entries-of t)) (used (used-of t)) (index (index-of t)) (same? (same-of t)))
         (if (not (eq? (collections index) (%gc-count)))
-            (set-index! t (make-index t entries used (- (vector-length index) 1))))
+            (set-index! t (make-index (hash-of t) entries used (- (vector-length index) 1))))
         (let loop ((at 0))
           (cond ((>= at used) -1)
-                ((let ((key (vector-ref entries at))) (same-key? t key k)) at)
+                ((let ((key (vector-ref entries at))) (same-key? same? key k)) at)
                 (else (loop (+ at 3)))))))
 
     ;; ---- Changes
 
     ;; Half of the index is free, so there is a place.
-    (define (place! index h at)
-      (let loop ((i (index-start h index)))
-        (if (%fx< (vector-ref index i) 0)
-            (vector-set! index i (%fxor (%shift-left h 29) at))
-            (loop (index-next i index)))))
+    (define-syntax place!
+      (syntax-rules ()
+        ((_ index code at)
+         (let ((h code))
+           (let loop ((i (index-start h index)))
+             (if (%fx< (vector-ref index i) 0)
+                 (vector-set! index i (%fxor (%shift-left h 29) at))
+                 (loop (index-next i index))))))))
 
-    (define (make-index t entries used size)
+    (define (make-index hash entries used size)
       (let ((index (new-index size)) (collections (%gc-count)))         ; before we look at any address
         (let next ((at 0))
           (if (%fx< at used)
@@ -265,7 +274,7 @@
                       ((eq? (%fxand h 1) 0) (place! index h at))
                       (else
                        (vector-set! index size collections)
-                       (place! index (moving-code t (vector-ref entries at)) at)))
+                       (let ((k (vector-ref entries at))) (place! index (moving-code hash k) at))))
                 (next (%wrap+ at 3)))
               index))))
 
@@ -277,7 +286,7 @@
         (if (> size 268435456) (error "too many keys in a table"))
         (let loop ((from 0) (to 0))
           (cond ((>= from used)
-                 (set-index! t (make-index t entries to size))
+                 (set-index! t (make-index (hash-of t) entries to size))
                  (set-entries! t entries)
                  (set-used! t to)
                  (set-holes! t 0))
@@ -300,7 +309,7 @@
             ;; Its address may have changed since h was computed. If the others have moved too, the index is
             ;; no longer good for any of them: no number of collections is -1.
             (let ((now (%gc-count)))
-              (place! index (moving-code t k) at)
+              (let ((hash (hash-of t))) (place! index (moving-code hash k) at))
               (if (not (eq? (collections index) now))
                   (vector-set! index (- (vector-length index) 1) (if (collections index) -1 now)))))
         (set-used! t (%wrap+ at 3))))

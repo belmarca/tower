@@ -231,10 +231,11 @@ argument, a procedure of one argument that returns an exact integer: without it,
 - Keys of `equal?` may be circular or very large. Their hash code depends on 255 of their nodes at most.
 - **Do not change a key while it is in a table** with `equal?` or `string=?`: then it may not be found, by the old value or the new one. `eq?` and
   `eqv?` tables do not mind.
-- Pairs, vectors, records and procedures as keys of `eq?` and `eqv?` tables have nothing to hash but their address, and each garbage collection moves
-  everything. So the first search for such a key after a collection makes a new index for the whole table, some 75 instructions for each key in it. In
-  100,000 entries, finding such a key takes 1.4 times the instructions of Gambit's tables and adding one 2.2 times; for strings and flonums it is
-  about half and for fixnums and symbols a little less than in Gambit when finding, but up to 1.6 times when adding. A collector with generations would change this.
+- **Where speed counts, use fixnums, symbols or strings as keys.** Pairs, vectors, records and procedures in `eq?` and `eqv?` tables have nothing to
+  hash but their address, and each garbage collection moves everything. So the first search for such a key after a collection makes a new index
+  for the whole table: some 85 instructions for each key in it. In 100,000 entries, finding such a key takes 1.5 times the instructions of
+  Gambit's tables and adding one 2.3 times. Strings and lists take about half to two thirds of Gambit's, fixnums and symbols 0.8 times for finding and up to
+  1.3 times for adding. A collector with generations would change this.
 - Several threads may look things up at once. One that changes a table must be alone with it: use a mutex. Without, answers may
   be wrong.
 - There are no weak keys: what is in a table stays alive. (The collector would need a list of the tables with such keys, and after marking or copying a pass over their

@@ -1,5 +1,5 @@
 ;; SRFI 69: hash tables
-(import (scheme base) (scheme char) (scheme write) (srfi 69) (check))
+(import (scheme base) (scheme complex) (scheme char) (scheme write) (srfi 69) (check))
 
 ;; ---- What the text says
 
@@ -202,6 +202,7 @@
 ;; Of each, 20 different ones; all but records, procedures and so on are made again each time.
 (define makers
   (vector (lambda (i) i) (lambda (i) (* i (expt 2 45))) (lambda (i) (inexact i)) (lambda (i) (- (/ i 7))) (lambda (i) (- (/ (inexact i) 7.)))
+          (lambda (i) (make-rectangular (modulo i 4) (+ 1 (quotient i 4)))) (lambda (i) (list (make-rectangular (inexact i) -0.0)))
           (lambda (i) (* i (expt 10 25))) (lambda (i) (/ i (expt 10 25)))
           (lambda (i) (integer->char (* i 50))) (lambda (i) (string->symbol (string-append "s" (number->string i))))
           (lambda (i) (number->string i)) (lambda (i) (make-string (modulo i 5) (integer->char (+ 250 i)))) (lambda (i) (string (integer->char (* i 1000))))
@@ -209,6 +210,43 @@
           (lambda (i) (list i (number->string i))) (lambda (i) (cons (modulo i 3) (list-ref records i))) (lambda (i) (vector i (modulo i 2) 0.5))
           (lambda (i) (make-vector i 'x)) (lambda (i) (bytevector i 1)) (lambda (i) (list-ref '(#t #f () #\nul) (modulo i 4)))
           (lambda (i) (nest i (modulo i 10)))))
+;; Numbers of all kinds as keys, alone and inside of data: each is made twice, with a collection in between.
+(define (numbers)
+  (define (n x) (string->number x))
+  (list (n "0") (n "-0.0") (n "0.0") (n "1") (n "1.0") (n "+nan.0") (n "+inf.0") (n "-inf.0")
+        (n "1/3") (n "-1/3") (/ (expt 7 60) (expt 2 100)) (expt 10 30) (- (expt 10 30)) (inexact (expt 10 30)) (n "1e-320")
+        (n "1+2i") (n "2+1i") (n "1.0+2i") (n "1.0+2.0i") (n "1+2.0i") (n "+i") (n "1/3-1/2i") (n "0.0-0.0i") (n "0.0+0.0i") (n "-0.0+0.0i")
+        (n "+nan.0+1.0i") (make-rectangular (expt 10 30) (/ 1 (expt 10 30)))))
+(define (found same? wrap)
+  (let ((t (make-hash-table same?)) (first (map wrap (numbers))))
+    (for-each (lambda (x i) (hash-table-set! t x i)) first (iota* (length first)))
+    (collect!)
+    (let ((places (map (lambda (x) (hash-table-ref/default t x #f)) (map wrap (numbers)))))
+      (list (= (length first) (hash-table-size t)) (equal? places (iota* (length first)))))))
+(define (iota* n) (let loop ((i (- n 1)) (l '())) (if (< i 0) l (loop (- i 1) (cons i l)))))
+(check (found eqv? (lambda (x) x)) => '(#t #t))
+(check (found equal? (lambda (x) x)) => '(#t #t))
+(check (found equal? (lambda (x) (list 'a x))) => '(#t #t))
+(check (found equal? (lambda (x) (vector x (cons x "b")))) => '(#t #t))
+;; For the hash codes, keys that are the same must have the same: the list has some that are = but not eqv?.
+(define (agree? same? hash)
+  (let ((l (numbers)) (m (numbers)))
+    (every? (lambda (a) (every? (lambda (b) (or (not (same? a b)) (= (hash a) (hash b)))) m)) l)))
+(check (agree? eqv? hash) => #t)
+(check (agree? equal? hash) => #t)
+(check (agree? = (hash-table-hash-function (make-hash-table =))) => #t)
+(check (let ((t (make-hash-table =)))
+         (hash-table-set! t (string->number "1+2i") 'complex)
+         (hash-table-set! t 1 'one)
+         (hash-table-set! t 0.0 'zero)
+         (map (lambda (x) (hash-table-ref/default t x #f)) (list 1.0 (make-rectangular 1 0.0) (make-rectangular 1.0 2.0) -0.0 0 (make-rectangular -0.0 -0.0) 2)))
+       => '(one one complex zero zero zero #f))
+;; The sign of a nan is not to be seen; if eqv? says that two are the same, a table does so as well.
+(check (let ((t (make-hash-table eqv?)) (a (string->number "+nan.0")) (b (- (string->number "+nan.0"))))
+         (hash-table-set! t a 'nan)
+         (eq? (eqv? a b) (hash-table-exists? t b)))
+       => #t)
+
 (define (random-key) (let ((maker (vector-ref makers (random (vector-length makers))))) (maker (random 20))))
 (define (try-random same? size steps)
   (define table (make-hash-table same?))
