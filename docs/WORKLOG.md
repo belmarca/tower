@@ -228,3 +228,4 @@ Newest entries at the bottom. Times are local (EST).
 - 21:52 MERGED df1c52b, full check exit 0: lines c08e2dd. (string-split "a b") compiles with a warning again, in all modes
 - 21:53 main is 02bacb4. Reviewed parts up to e5534e4 (one record for each C name; another version of gcc compiles again; --explain twice): right; WAITING for its numbers and documents, then its full check
 - 21:57 MEASURED parts e5534e4 merged with main (3372081), examples/site, elapsed: a body in markdown.scm 5.3 -> 1.2 s, a comment 4.8 -> 0.7, nothing 0.16 -> 0.04, from nothing 6.8 -> 2.4 (CPU with one job about 1.2 times as much). START an early full check of 3372081. Roadmap: finished items marked
+- 21:58 STOP loops, dead end with good numbers: copies of loops cost ordinary programs 0 to 4% of gcc's time, nothing to build. START passes: which options of gcc give the same instructions in less time
