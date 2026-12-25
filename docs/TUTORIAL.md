@@ -232,34 +232,34 @@ In between, there is an intermediate language, small enough to be described in
 CHECKED(f_sum_of_squares, 1)
 
 SEGMENT(f_sum_of_squares) {
-    word l_8634 = a1;
+    word l_1 = a1;
     POLL(f_sum_of_squares, 1);
-    word acc_11404 = FIX(0);
-    word l_11405 = l_8634;
-  fold_left_11479:
+    word acc_1 = FIX(0);
+    word l_2 = l_1;
+  fold_left_1:
     if (!SPACE_FOR(0)) {
-        JUMP2(f_sum_of_squares_fold_left_11479, NOTHING, acc_11404, l_11405);
+        JUMP2(f_sum_of_squares_fold_left_1, NOTHING, acc_1, l_2);
     }
     {
-        if (IS_PAIR(l_11405)) {
-            word x_11407 = CAR(l_11405);
-            word t_11480; MUL(t_11480, x_11407, x_11407, TRAP(OBJECT_AT(974), BLAME(SYM_star, SYM_overflow, x_11407, x_11407), x_11407, x_11407));
-            word t_11481; ADD(t_11481, acc_11404, t_11480, TRAP(OBJECT_AT(974), BLAME(SYM_plus, SYM_overflow, acc_11404, t_11480), acc_11404, t_11480));
-            word t_11482 = CDR(l_11405);
-            acc_11404 = t_11481;
-            l_11405 = t_11482;
-            goto fold_left_11479;
+        if (IS_PAIR(l_2)) {
+            word x_1 = CAR(l_2);
+            word t_1; MUL(t_1, x_1, x_1, TRAP(OBJECT_AT(974), BLAME(SYM_star, SYM_overflow, x_1, x_1), x_1, x_1));
+            word t_2; ADD(t_2, acc_1, t_1, TRAP(OBJECT_AT(974), BLAME(SYM_plus, SYM_overflow, acc_1, t_1), acc_1, t_1));
+            word t_3 = CDR(l_2);
+            acc_1 = t_2;
+            l_2 = t_3;
+            goto fold_left_1;
         } else {
-            if (l_11405 == NIL) {
-                RETURN(acc_11404);
+            if (l_2 == NIL) {
+                RETURN(acc_1);
             } else {
-                TRAP(OBJECT_AT(974), SYM_fold_left, l_11405, FALSE);
+                TRAP(OBJECT_AT(974), SYM_fold_left, l_2, FALSE);
             }
         }
     }
 }
 
-SEGMENT(f_sum_of_squares_fold_left_11479) {
+SEGMENT(f_sum_of_squares_fold_left_1) {
 ...
 ```
 

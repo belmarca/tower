@@ -357,6 +357,16 @@
   (let ((i (string-index s #\#))) (if i (k (substring s 0 i) (substring s i (string-length s))) (k s ""))))
 (define (name-splitter x) (lambda (s) (split-name s (lambda (a b) (string-append (string-append a x) b)))))
 (check 'label-without-name (map (name-splitter "x") '("a#b" "c")) '("ax#b" "cx"))
+;; Variables that could have the names in C of procedures, of a label or of a number.
+(define (x-1 n) (if (= n 0) '() (cons n (x-1 (- n 1)))))
+(define (%1 n) (if (= n 0) '(%1) (cons n (%1 (- n 1)))))
+(define (names f-x new-x x 1+ %2 f)
+  (let loop ((f-x f-x) (new-x new-x) (x x) (n 3))
+    (if (= n 0) (list f-x new-x x 1+ %2 (f 1) (x-1 2) (%1 1)) (loop new-x x f-x (- n 1)))))
+(define (tree-stop t)
+  (if (pair? t) (+ (tree-stop (car t)) (tree-stop (cdr t)))
+      (let stop ((i t) (sum 0)) (if (= i 0) sum (stop (- i 1) (+ sum 1))))))
+(check 'names-in-c (list (names 'a 'b 'c 'd 'e list) (tree-stop '((1 . 2) . (3 . 4)))) '((a b c d e (1) (2 1) (1 %1)) 10))
 
 (display (if (= failures 0) "regressions: all good" "regressions: FAILURES"))
 (newline)

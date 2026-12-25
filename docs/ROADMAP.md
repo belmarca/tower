@@ -88,6 +88,9 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
       gcc inlines are repeated in each part; a module compiled for the first time costs 4 to 10% more. Needs: numbers of variables per
       procedure, names instead of offsets for constants, only the declarations that a part uses
 - [x] **Separate compilation is the default**, `--whole` for one small executable. `fib` from nothing: 0.58 s of CPU instead of 10.8 (`gsc -exe`: 1.39)
+- [~] Smaller executables without `--whole` (1.4 MB; whole 0.44): the linker takes only the procedures of the library that are needed (branch
+      `small`, first a prototype)
+- [ ] `,trace` in the REPL does not see calls from modules to the library: objects of their own for it, about 15 lines, but a second compilation
 - [ ] A changed procedure in a module of 300 lines costs 5.5 s of CPU, a new one as well: compile only that part (branch `parts`)
 - [x] A file saved while `tower -s` compiles it is no longer taken for up to date.
 - [x] Memory that ends again after an error is an error again, at every limit, and near the end a program gets slower only within bounds.
@@ -99,6 +102,11 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
       It has found three bugs in `thread-interrupt!` that no stress test showed
 - [~] Types of fields and parameters over a whole program (branch field-types: done, to be decided)
 - [x] Cheaper calls and returns: direct functions (docs/DIRECT.md): `fib` takes 1.9 times as long as in C instead of 4.4
+- [ ] **Exact and R7RS programs compiled separately**: are they as fast as with `--whole`? In the core they are (within 0.1%); fib with exact
+      numbers took 2.2 s instead of 1.9 (being counted)
+- [ ] Ranges of integers: `i` is small in the whole loop, so nothing overflows and no index is tested twice. C changed by hand gained 40% in
+      spectral-norm and 30% in matmul (FLONUM-LOOPS.md); branch `ranges`
+- [ ] spectral-norm as an R7RS program takes 6.7 times as long as in the core: why?
 - [ ] Direct functions that call closures, and those with flonums in C doubles (DIRECT.md, "Open")
 - [x] Exact integers without limit in the core language, for files that begin with `(exact-numbers)` (NUMBERS.md)
 - [x] A low level in the same syntax: words, addresses, memory layouts (`define-primitive`, docs/LOWLEVEL.md), for

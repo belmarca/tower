@@ -56,11 +56,18 @@
   (prepare-debugger!)
   (set! mark-line mark-call)             ; for ,profile
   (set! unit-of-file unit-from-interface)
-  (for-each load-file files)
+  (for-each load-first files)
   (write-string "Type ,help for help.\n")
   (current-thread)                       ; from now on, control-C can interrupt our waiting for input
   (repl-level 0 '() #f #f #f)
   (newline))
+
+;; An error in the file is treated as if it had been typed; then the next file follows.
+(define (load-first path)
+  (call/cc
+   (lambda (leave)
+     (set-here! (make-place 1 (leaving leave)))
+     (with-handler error-level (lambda () (load-file path))))))
 
 ;; frames: of the program that was interrupted; resume: returns a value to it, or #f; go: lets
 ;; it go on, or #f
@@ -187,14 +194,12 @@
 (define (expanding thunk)
   (set! enclosing '())                   ; the last time it may have failed
   (set! current-line #f)
-  (with-handler expansion-failed thunk))
+  (with-handler expansion-failed (lambda () (saying-where thunk))))
 (define (expansion-failed c)
   (define (without l files) (filter (lambda (f) (not (%frame-from? f files))) l))
   (let* ((frames (without (program-frames (call/cc error-frames) 1) '("src/"))) (theirs (without frames '("lib/" "library/"))))
     (if (null? theirs)
         (begin
-          (if (and (condition? c) (not (eq? (condition-kind c) 'error)) (pair? enclosing))     ; a macro of the library is confused
-              (print (place enclosing source-file source-lines) ": in the expansion of " (%brief (car enclosing) 60)))
           (only-message c)
           ((place-leave (here)) #t))
         (error-level-with c (let up-to-theirs ((l frames)) (cons (car l) (if (eq? (car l) (last theirs)) '() (up-to-theirs (cdr l)))))))))
