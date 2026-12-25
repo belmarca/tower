@@ -175,4 +175,18 @@
 (define (assign-late!) (set! assigned-late (+ assigned-late 1)) assigned-late)
 (check 'assigned-late (list (assign-late!) (assign-late!)) '(1 2))
 
+;; ---- What a test has proved stays true only because no handler can make a failed operation return
+(define went-on '())
+(define (go-on! where) (set! went-on (cons where went-on)))
+(define (twice-ref v i) (vector-ref v i) (go-on! 'vector-ref) (vector-ref v i))
+(define (twice-car x) (car x) (go-on! 'car) (car x))
+(define (twice-sum a b) (+ a b) (go-on! '+) (+ a b))
+(define (twice-read) (set! went-on (cons unbound-yet went-on)) (go-on! 'unbound) unbound-yet)
+(define (answered thunk) (value (lambda () (with-handler (lambda (c) 0) thunk))))
+(check 'answered (map answered (list (lambda () (twice-ref v3 3)) (lambda () (twice-car 5)) (lambda () (twice-sum greatest 1)) (lambda () (twice-sum 'a 1))
+                                     (lambda () ((symbol-value (string->symbol "twice-read"))))))
+       '((returned (vector-ref)) (returned (car)) (returned (overflow)) (returned (+)) (returned (unbound))))
+(check 'went-on went-on '())
+(define unbound-yet 1)
+
 (if (> failures 0) (exit 1))
