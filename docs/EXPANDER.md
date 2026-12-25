@@ -92,7 +92,7 @@ advance the counters of phase 0. A transformer can of course read the clock; tha
 
 ## The core's `define-macro`: one expander or two?
 
-One is the right end. A third of `src/expand.scm` and a part of `src/modules.scm` (`taken`, stand-ins, `(%library error)`, `expand-with`, `own-name`) exist only because a symbol
+One is the right end. More than a sixth of `src/expand.scm` and a part of `src/modules.scm` (`taken`, stand-ins, `(%library error)`, `expand-with`, `own-name`) exist only because a symbol
 cannot say where it comes from; with scopes, a macro of the library or a module inserts names that have its scope, and all this goes away, while operands
 stay unhygienic. But the core's expander compiles the compiler, must run in the seed, and has other rules for modules. So: **not in this step**. Scopes, sets and
 lookup are a file of their own, `src/scopes.scm`, in the language that the seed runs, so that `src/expand.scm` can take it over next.
