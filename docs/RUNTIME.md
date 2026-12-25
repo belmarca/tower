@@ -169,6 +169,13 @@ select, and four things make it possible:
 
 With a linker that does not know these options the executable is larger, and otherwise the same.
 
+The C that we generate has no tables for unwinding (`-fno-asynchronous-unwind-tables`), except with `-g`. They were 8% of an executable.
+Our own backtraces use the code table. The runtime and C files of the program are compiled as before. What is lost: a C++ exception cannot pass
+through our procedures ([HOST](HOST.md#callbacks-the-rules)). It never could safely: with the tables the first ones arrived, but the runtime
+did not know that the callback had been left, and after 646 of them a test crashed. And a report of AddressSanitizer ends at the host
+procedure, without its callers, if the sanitizer comes from `CFLAGS` and not from `-g`; `-fasynchronous-unwind-tables` in `CFLAGS` brings them back.
+gdb shows the same stacks as before (`tests/limited-run`).
+
 Rejected:
 
 - *A section for each procedure and each constant.* The smallest executables, but reading 13000 sections takes the linker 0.4 s, not 0.15.
