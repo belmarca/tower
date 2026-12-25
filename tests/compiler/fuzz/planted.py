@@ -11,8 +11,8 @@ something shows: 30 programs, 90 more, then 360 more. A bug that is not caught m
 the programs lack something: extend generate.py. After a change of generate.py,
 run this again, and put the results into README.md.
 
-If the text to replace is not there any more, that is reported; find the place
-where the same mistake could be made now.
+    planted.py --check          is the text that each replaces in its file, exactly once? (Also with --list, and in
+                                make check.) If not, find the place where the same mistake could be made now.
 """
 import collections, os, re, shutil, sys
 
@@ -55,7 +55,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('loop-boxes', 'a loop has no space test if all it uses are boxes for its own variables', 'src/backend-c.scm',
      '(and target (boxes-for? (cdr target) (cddr t)))', '#f'),
     ('stack-frames', 'a stack that comes back from the heap is cut in the middle of a frame', 'runtime/c/control.c',
-     '(to - from < 32 || TAG_OF(image[to]) != TAG_CODE)', '(to - from < 32)'),
+     '(to - from < least || TAG_OF(image[to]) != TAG_CODE)', '(to - from < least)'),
     ('restart-arguments', 'arguments after the third are lost when a procedure waits for a collection', 'runtime/c/control.c',
      '*(i < REGISTER_ARGS ? &r[i] : &vm.more[i - REGISTER_ARGS]) = SAVED(4 + i);', 'if (i < REGISTER_ARGS) r[i] = SAVED(4 + i);'),
     ('unused-self', 'the register of the closure is saved when a procedure waits for a collection, though nobody has set it', 'runtime/c/control.c',
@@ -84,16 +84,18 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '"    if (!HEAP_LEFT(" words "))', '"    if (!HEAP_LEFT(" 1 "))', 'direct'),
     ('returned-value', 'the value of the last call is lost when a direct function stops', 'runtime/c/control.c',
      'LATE_FRAME(1, rt_return_again);\n    SAVED(1) = value;', 'LATE_FRAME(1, rt_return_again);\n    SAVED(1) = NIL;', 'direct'),
-    ('macro-scope', 'what a local macro inserts means the global variable, not the one around the macro', 'src/r7rs.scm',
-     '(else (lookup (alias-name id) (alias-environment id)))', '(else (lookup (alias-name id) env))', 'r7rs-eval'),
-    ('macro-literals', 'literals of macros are recognized by spelling', 'src/r7rs.scm',
-     '(same-identifier? x use-env p env)', '(eq? (identifier-symbol x) (identifier-symbol p))', 'r7rs-eval'),
+    ('macro-scope', 'what a local macro inserts means the global variable, not the one around the macro', 'src/patterns.scm',
+     "(vector 'insert (make-stx t set))",
+     "(vector 'insert (make-stx t (let oldest ((s set)) (if (or (null? s) (null? (scopes-others s))) s (oldest (scopes-others s))))))", 'r7rs-eval'),
+    ('macro-literals', 'literals of macros are recognized by spelling', 'src/patterns.scm',
+     "(same-identifier? (vector-ref p 1) '() x set)", '(eq? (bare (vector-ref p 1)) x)', 'r7rs-eval'),
     ('lost-carry', 'the sum of two big integers has no digit more than they', 'lib/integers.scm',
      '(%add-carry! r bn (%+ an 1) (%add-digits!', '(%add-carry! r bn an (%add-digits!', 'r7rs-eval'),
     ('wind-order', 'a jump into several dynamic-winds enters the inner ones first', 'lib/r7rs/control.scm',
-     '(enter (cdr l)) (run (car l) 0)', '(run (car l) 0) (enter (cdr l))', 'r7rs-eval'),
+     '(enter (cdr l))\n            (%clean-up (vector-ref (car l) 2) (vector-ref (car l) 0) (%inside l))',
+     '(%clean-up (vector-ref (car l) 2) (vector-ref (car l) 0) (%inside l))\n            (enter (cdr l))', 'r7rs-eval'),
     ('wind-state', 'the ends of dynamic-wind see the parameters of the place that is left', 'lib/r7rs/control.scm',
-     '    (%set-dynamic! (vector-ref wind 2))\n', '', 'r7rs-eval'),
+     '(%clean-up outside (vector-ref (car l) 1) outside)', '(%clean-up (%dynamic) (vector-ref (car l) 1) outside)', 'r7rs-eval'),
     # Separate compilation: hunted with tests/modules/projects.py
     ('stale-users', 'a module is not compiled again when the interface of one that it uses has changed', 'src/run.scm',
      '(equal? (unit-hash (unit-at u)) (cdr u))', '(unit-at u)', 'projects'),
@@ -121,7 +123,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('part-options', 'parts are kept when the options of the C compiler change', 'src/run.scm',
      '(list (compiler-version) (compiler-command) hash all)', '(list (compiler-version) hash all)', 'projects', 'options,options,options'),
     ('places', 'the names of constants stay where they were when others are added', 'src/backend-c.scm',
-     '", data, " (car e) ");', '", data, " (min 1500 (car e)) ");', 'projects', 'add,remove,number,body'),
+     '(place-is (named-c (cdr e)) "data" (car e))', '(place-is (named-c (cdr e)) "data" (min 1500 (car e)))', 'projects', 'add,remove,number,body'),
     ('link-objects', 'an executable is kept when a module has changed', 'src/run.scm',
      '(map hash-of objects)', "'()", 'projects', 'number,number,body,number'),
     ('link-output', 'an executable is kept when somebody has replaced it', 'src/run.scm',
@@ -243,11 +245,26 @@ def hunt(copy, mode='gc', kinds=''):
     return f'NOT CAUGHT in {done} programs'
 
 
+def misplaced():
+    """The bugs that cannot be planted, as the code has changed: their text must be in the file exactly once."""
+    texts = {}
+    for name, _, file, old, *_ in BUGS:
+        if file not in texts:
+            with open(f'{ROOT}/{file}', encoding='utf-8') as f:
+                texts[file] = f.read()
+        if texts[file].count(old) != 1:
+            yield f'{name}: the text to replace is {texts[file].count(old)} times in {file}, not once: ' + old.strip().split('\n')[0]
+
+
 def main():
-    if '--list' in sys.argv:
-        for name, what, file, *_ in BUGS:
-            print(f'{name:22}{file:24}{what}')
-        return 0
+    if '--list' in sys.argv or '--check' in sys.argv:
+        if '--list' in sys.argv:
+            for name, what, file, *_ in BUGS:
+                print(f'{name:22}{file:24}{what}')
+        wrong = list(misplaced())
+        for line in wrong:
+            print('planted.py: ' + line, file=sys.stderr)
+        return 1 if wrong else 0
     names = sys.argv[1:] or [b[0] for b in BUGS]
     unknown = set(names) - {b[0] for b in BUGS}
     if unknown:

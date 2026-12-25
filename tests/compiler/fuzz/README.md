@@ -140,6 +140,9 @@ something else. `planted.py --list` says what each one is. Without a bug, the sa
 480 programs showed no difference. (macro-scope and lost-carry were tried before `r7rs.py` was last extended: the numbers may be
 others now.)
 
+stack-frames, macro-scope, macro-literals, wind-order, wind-state and places have moved with the code since their numbers were
+found, and have not been tried again.
+
 | Bug | Found |
 |---|---|
 | parallel-assignment | 9 of 120, the first is number 31 |
