@@ -34,7 +34,7 @@
   (if (and (eq? op 'deadlock) (not a) (%report-deadlock)) (%schedule))
   (%signal-trap op a b)
   (let ((outer (if (pair? (%handlers)) (cdr (%handlers)) '()))
-        (c (make-condition 'returned "handler returned from an error in" (list (if (symbol? op) op b)))))
+        (c (make-condition 'returned "handler returned from an error in" (list (if (symbol? op) (%without-prefix op) b)))))
     (%with-binding 'handlers outer (lambda () (raise c)))
     (%uncaught c)))
 
@@ -47,7 +47,7 @@
   (raise (cond ((fixnum? op) (named (vector-ref %operand-texts op)))
                ((record? op) (named (string-append "not of type " (symbol-name (%record-ref op 1)))))
                ((memq op '(host-argument host-null host-overflow)) (%host-condition op a b))
-               (else (make-condition op (%trap-message op a b) (%trap-irritants op a b))))))
+               (else (make-condition (%without-prefix op) (%trap-message op a b) (%trap-irritants op a b))))))
 (define %operand-texts '#())             ; R7RS programs have another, and more rules: lib/r7rs/operands.scm
 (define %more-operand-rules '())
 
@@ -135,7 +135,7 @@
 ;; left of those after inlining is only the primitive.
 (define (%operation-name op)
   (cond ((assq op '((byte-ref . "string-ref/byte-ref") (byte-set! . "string-set!/byte-set!") (symbol-name . "symbol->string/symbol-name"))) => cdr)
-        (else (symbol-name op))))
+        (else (symbol-name (%without-prefix op)))))         ; r7:substring is ours, see lib/r7rs/operands.scm
 
 ;; The operations on exact numbers check one operand after the other.
 (define (%what-is-wrong op a b)
