@@ -42,33 +42,29 @@ written, whether `(/ 0 1.5)` is exact. `expected/` was made from a run in which 
 
 ## Results
 
-Tower dd0d705, Gambit 4.9.7-86, Chez 10.4.1; 25 December 2026. CPU seconds without the start, the least of 7 runs, by turns, `TOWER_CORES=1`;
+Tower a588501, Gambit 4.9.7-86, Chez 10.4.1; 25 December 2026, 15:12, nothing else at work. CPU seconds without the start, the least of 5 runs, by turns, `TOWER_CORES=1`;
 memory at its peak, start included. Ratio: Tower to the faster of the other two.
 
 | program | Tower s | Gambit s | Chez s | ratio | Tower MB | Gambit MB | Chez MB |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| (start) | 0.00 | 0.01 | 0.07 | | 5 | 10 | 47 |
-| diff | 0.60 | 0.40 | 0.28 | 2.14 | 39 | 28 | 47 |
-| markdown | 0.58 | 0.88 | 0.42 | 1.40 | 49 | 69 | 83 |
-| pratt | 0.73 | 1.18 | 0.52 | 1.39 | 11 | 22 | 47 |
-| minilang | 0.69 | 0.83 | 0.51 | 1.36 | 11 | 24 | 47 |
-| events | 0.47 | 0.50 | 0.36 | 1.32 | 38 | 50 | 47 |
-| query | 0.61 | 0.73 | 0.47 | 1.31 | 29 | 28 | 47 |
-| squeeze | 0.40 | 0.88 | 0.31 | 1.31 | 45 | 51 | 55 |
-| kdtree | 0.46 | 0.37 | 0.37 | 1.25 | 29 | 24 | 47 |
-| json | 0.46 | 0.90 | 0.41 | 1.12 | 43 | 83 | 67 |
-| infer | 0.50 | 0.89 | 0.46 | 1.10 | 21 | 23 | 47 |
-| rsa | 0.36 | 0.61 | 0.34 | 1.06 | 11 | 22 | 47 |
-| sheet | 0.31 | 0.97 | 0.87 | 0.35 | 65 | 247 | 153 |
+| (start) | 0.00 | 0.01 | 0.05 | | 4 | 10 | 47 |
+| diff | 0.24 | 0.29 | 0.21 | 1.15 | 29 | 28 | 47 |
+| rsa | 0.27 | 0.45 | 0.25 | 1.06 | 11 | 22 | 47 |
+| markdown | 0.28 | 0.70 | 0.32 | 0.88 | 28 | 69 | 83 |
+| pratt | 0.34 | 0.86 | 0.38 | 0.88 | 11 | 22 | 47 |
+| events | 0.20 | 0.36 | 0.24 | 0.86 | 33 | 50 | 47 |
+| minilang | 0.32 | 0.59 | 0.38 | 0.84 | 11 | 24 | 47 |
+| squeeze | 0.18 | 0.68 | 0.22 | 0.79 | 49 | 52 | 55 |
+| json | 0.21 | 0.65 | 0.28 | 0.76 | 49 | 83 | 62 |
+| query | 0.25 | 0.53 | 0.33 | 0.76 | 23 | 28 | 47 |
+| infer | 0.25 | 0.63 | 0.34 | 0.75 | 20 | 23 | 47 |
+| kdtree | 0.20 | 0.29 | 0.27 | 0.73 | 23 | 24 | 47 |
+| sheet | 0.14 | 0.61 | 0.34 | 0.41 | 83 | 105 | 59 |
 
-Geometric means: Tower needs 1.18 times the time of Chez and 0.69 times that of Gambit. Chez is faster in 11 of the 12 programs.
+Geometric means: Tower needs 0.80 times the time of Chez, 0.44 times that of Gambit, and 0.80 times that of the faster of the two (0.85 without sheet). Chez is ahead in diff and rsa.
 
-- The machine was not empty: a load of about 6 on 16 cores, from other compilers. The spread of the runs was not recorded.
-- **The row of sheet is unfair to Gambit and Chez**, and so is the mean of 1.18 that leans on it: `support/lists.scm` gave them a
-  `delete-duplicates` that copies the rest of the list for each element, which ours does not do. It is corrected, but the times above are from
-  before; with it, Chez needed roughly a quarter less time and Gambit a tenth less (busy machine). To be measured again. Without sheet the mean
-  against Chez is 1.31.
-- The place of the code in memory alone can move a time by up to 20%, so ratios near 1.3 or below say little about one program. events, query
-  and squeeze are such; that Chez is ahead in 11 of 12 is not in doubt because of it.
-- Sizes were changed before this table, to come to about half a second or more; nothing was changed because of what Tower is good or bad at.
+- We have looked at where these programs spend their time, and improved the library and the compiler by it (short strings, ports, string tables, inlining). No program was changed for it, and nothing recognizes them;
+  but they are no longer programs that nobody has looked at.
+- The place of the code in memory alone can move a time by up to 20%, so ratios near 1 say little about one program.
+- Sizes were changed once, before the first table, to come to about half a second or more on a busy machine; nothing was changed because of what Tower is good or bad at.
 - SRFI 69 is mapped to each system's own hash tables, SRFI 1 to a few plain procedures where a system lacks them (`support/`).

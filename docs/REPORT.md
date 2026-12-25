@@ -1,74 +1,78 @@
 ---
 title: "Tower: where we are"
 subtitle: "Report for the owner"
-date: "25 December 2026, noon"
+date: "25 December 2026, afternoon"
 ---
 
 ## In short
 
-Tower is a self-hosting Scheme compiler that writes readable C. It started on 24 December at 02:29; since then there have been about 1280 commits. It has 13,400 lines of compiler, 12,000 of library and 7,000 of C runtime.
+Tower is a self-hosting Scheme compiler that writes readable C. It started on 24 December at 02:29; since then there have been about 1450 commits. It has 13,900 lines of compiler, 10,900 of library and 7,400 of C runtime.
 
-- **On ecraven's 53 benchmarks we are the fastest of the four systems we measured**, ahead of Chez, Gambit and Bigloo.
-- **On 12 larger programs we are now the fastest as well.** We need 0.81 of the time of the faster of Chez and Gambit. This morning we were about level with Chez.
-- **Continuations got much cheaper today.** Leaving a loop early with `call/cc` takes a quarter of the instructions it takes in Chez.
+- **On ecraven's benchmarks we are the fastest of the four systems we measured**, ahead of Chez, Gambit and Bigloo: 1.09 times the fastest system on average, Chez 1.68.
+- **On 12 larger programs we are the fastest as well.** We need 0.80 of the time of the faster of Chez and Gambit. On the morning of the 25th we were about level with Chez.
+- **Continuations got much cheaper.** Leaving a loop early with `call/cc` takes less than a quarter of the instructions it takes in Chez, and a `guard` that catches nothing 40%.
+- **Everything is in `main`**, and passed the full check.
 
 ## How fast are we?
 
 ### ecraven's benchmarks
 
-53 programs, measured this morning on a lightly loaded machine, one processor, without start-up time. For each program we divide a system's time by that of the fastest system, then take the mean. 1.00 would mean "the fastest everywhere".
+Measured on the afternoon of the 25th on a quiet machine, one processor, without start-up time. For each program we divide a system's time by that of the fastest system, then take the mean. 1.00 would mean "the fastest everywhere".
 
-| System | Mean ratio to the fastest |
-|:---|---:|
-| **Tower** | **1.22** |
-| Chez 10.4.1 | 1.60 |
-| Gambit 4.9.7-86 | 1.70 |
-| Bigloo | 1.82 |
+| System | Mean ratio to the fastest | Fastest in | Programs right |
+|:---|---:|---:|---:|
+| **Tower** | **1.09** | 34 | 56 |
+| Chez 10.4.1 | 1.68 | 9 | 57 |
+| Gambit 4.9.7-86 | 1.81 | 4 | 55 |
+| Bigloo | 1.98 | 10 | 51 |
 
-Tower is the fastest in 25 of the 53 programs.
+- Over the 49 programs that all four get right, the means are 1.09, 1.72, 1.79 and 1.93.
+- Many programs are short here. Where the fastest system needs at least 0.05 s, 44 programs, the means are 1.12, 1.42, 1.54 and 1.68. That is the more careful comparison.
+- This morning we had 1.23, over the 53 programs that were right both times. About 15% of the time is gone since then; the rest of the difference in seconds is the quieter machine, which helped the others as well.
+- We are furthest behind in parsing (2.15), mbrotZ (1.82, complex numbers), conform (1.67), quicksort (1.61) and graphs (1.50). `earley` does not fit into the 1200 MB that we allowed ourselves and Gambit.
 
 ### Twelve real programs
 
-These are programs of the size and kind that people write. CPU seconds, the least of 10 to 25 runs, the systems by turns on a fairly quiet machine. "Morning" is Tower before today's work. The last column divides our time by that of the faster of the other two.
+These are programs of the size and kind that people write. CPU seconds, the least of 5 runs, the systems by turns on a quiet machine. The last column divides our time by that of the faster of the other two.
 
-| Program | Morning | Now | Gambit | Chez | Ratio |
-|:---|---:|---:|---:|---:|---:|
-| diff | 0.33 | **0.26** | 0.36 | 0.23 | 1.13 |
-| rsa | 0.31 | **0.29** | 0.51 | 0.28 | 1.04 |
-| minilang | 0.44 | **0.38** | 0.72 | 0.42 | 0.90 |
-| markdown | 0.54 | **0.32** | 0.85 | 0.37 | 0.86 |
-| pratt | 0.51 | **0.37** | 1.07 | 0.43 | 0.86 |
-| events | 0.27 | **0.24** | 0.45 | 0.28 | 0.86 |
-| squeeze | 0.25 | **0.19** | 0.76 | 0.24 | 0.79 |
-| json | 0.36 | **0.26** | 0.81 | 0.33 | 0.79 |
-| query | 0.41 | **0.29** | 0.61 | 0.37 | 0.78 |
-| infer | 0.38 | **0.29** | 0.81 | 0.38 | 0.76 |
-| kdtree | 0.31 | **0.22** | 0.36 | 0.32 | 0.69 |
-| sheet | 0.22 | **0.17** | 0.72 | 0.39 | 0.44 |
+| Program | Tower | Gambit | Chez | Ratio |
+|:---|---:|---:|---:|---:|
+| diff | **0.24** | 0.29 | 0.21 | 1.15 |
+| rsa | **0.27** | 0.45 | 0.25 | 1.06 |
+| markdown | **0.28** | 0.70 | 0.32 | 0.88 |
+| pratt | **0.34** | 0.86 | 0.38 | 0.88 |
+| events | **0.20** | 0.36 | 0.24 | 0.86 |
+| minilang | **0.32** | 0.59 | 0.38 | 0.84 |
+| squeeze | **0.18** | 0.68 | 0.22 | 0.79 |
+| json | **0.21** | 0.65 | 0.28 | 0.76 |
+| query | **0.25** | 0.53 | 0.33 | 0.76 |
+| infer | **0.25** | 0.63 | 0.34 | 0.75 |
+| kdtree | **0.20** | 0.29 | 0.27 | 0.73 |
+| sheet | **0.14** | 0.61 | 0.34 | 0.41 |
 
-On average we need **0.81 of the time of the faster of the other two**, and 0.42 of the time of Gambit. Chez is ahead in 2 of the 12. Without `sheet`, where we win by most, the average is 0.85.
+On average we need **0.80 of the time of the faster of the other two**, and 0.44 of the time of Gambit. Chez is ahead in 2 of the 12. Without `sheet`, where we win by most, the average is 0.85.
 
-The first version of this report said 1.31, for a slightly older version and measured on a busier machine. Measured again by turns with today's, the version of this morning was already about level with Chez.
+The first version of this report said 1.31, for a slightly older version and measured on a busier machine. Measured again by turns with the current one, the version of that morning was already about level with Chez.
 
 What to keep in mind:
 
 - We looked at where these programs spend their time, and that is how we found what to improve: short strings, ports, string tables, inlining. The changes are in the library and the compiler and help any program. No program was changed for this, and nothing recognizes them. But they are no longer programs that nobody has looked at.
 - Chez runs at `optimize-level` 2 with its own hash tables, Gambit with the declarations of ecraven's benchmarks. Procedures of SRFI 1 that they lack come from us, written as in our library.
 
-### Faster by 27% in one day
+### 29% fewer instructions in one day
 
-Instructions of the real programs, in percent less than this morning's `main` (53,861 million together). "Noon" is in `main` (44,308 million). "Now" is the round of the afternoon, in `main` since 13:30 (39,154 million).
+Instructions of the real programs, in percent less than in `main` on the morning of the 25th: 53,861 million together then, 44,308 at noon, 38,274 now.
 
 | Program | Noon | Now | Program | Noon | Now |
 |:---|---:|---:|:---|---:|---:|
-| pratt | 15 | 38 | squeeze | 7 | 24 |
-| markdown | 32 | 37 | infer | 15 | 23 |
-| query | 27 | 36 | diff | 12 | 18 |
-| kdtree | 12 | 31 | minilang | 1 | 14 |
-| sheet | 22 | 30 | events | 6 | 11 |
-| json | 19 | 24 | rsa | 0 | 1 |
+| markdown | 32 | 39 | json | 19 | 25 |
+| pratt | 15 | 39 | squeeze | 7 | 24 |
+| query | 27 | 37 | minilang | 1 | 19 |
+| sheet | 22 | 34 | diff | 12 | 18 |
+| kdtree | 12 | 32 | events | 6 | 11 |
+| infer | 15 | 25 | rsa | 0 | 2 |
 
-Noon: short strings and printing. Afternoon: better inlining, ports, string tables, comparisons of three numbers in line, and fewer tests for space. The times are in the table above.
+Noon: short strings and printing. Afternoon: better inlining, ports, string tables, comparisons of three numbers in line, fewer tests for space, cheaper returns.
 
 ## Continuations
 
@@ -76,19 +80,22 @@ You asked for calls and continuations first. We compared 23 kinds of control flo
 
 | | Before | Now | Chez | Gambit |
 |:---|---:|---:|---:|---:|
-| Leave a loop early with `call/cc` | 420 | **133** | 528 | 672 |
-| The same loop, never left early | 415 | **177** | 580 | 613 |
-| Leave through `dynamic-wind` | 886 | **392** | 551 | 1164 |
-| Capture a continuation | 246 | **164** | 217 | 425 |
-| Call a captured continuation | 291 | **215** | 216 | 534 |
-| Generator of 8 values | 6378 | **5102** | 4039 | 10547 |
-| `guard`, nothing raised | 432 | **404** | 583 | 514 |
+| Leave a loop early with `call/cc` | 420 | **120** | 552 | 643 |
+| The same loop, never left early | 415 | **158** | 585 | 570 |
+| Leave through `dynamic-wind` | 886 | **378** | 556 | 1135 |
+| Capture a continuation | 246 | **162** | 216 | 396 |
+| Call a captured continuation | 291 | **208** | 216 | 505 |
+| `guard`, nothing raised | 432 | **214** | 546 | 485 |
+| `guard`, something raised and caught | – | **484** | 1362 | 671 |
+| Generator of 8 values | 6378 | **4702** | 4146 | 10203 |
+
+We need fewer instructions than Gambit in all 23, and fewer than Chez in 18. Chez is ahead in generators (by 12%), in exits through a procedure that the compiler does not know (12%), in captures at each level of a recursion (4%), and in plain loops written by hand.
 
 If a continuation is only used to leave the procedure in which it was made, the compiler makes a jump of it and no continuation exists. This happens ahead of time, in ordinary R7RS programs, without hints. A kept continuation is now one object instead of three.
 
-Being tested: a `guard` that costs 207 instead of 383 when nothing is raised.
+A `guard` no longer makes a continuation either: it marks its place on the stack, and an exception cuts the stack there.
 
-**Calls** are the next target. A call with its return takes 18 instructions, in Chez 10. Calls and returns are 24 to 51% of the instructions of real programs.
+**Calls.** A call with its return takes 13 instructions; it was 18, and Chez needs 10. A procedure that is returned to no longer tests for space if the frame it pops gives back enough. Calls and returns were 24 to 51% of the instructions of real programs.
 
 ## How we know that it works
 
@@ -98,7 +105,15 @@ Being tested: a `guard` that costs 207 instead of 383 when nothing is raised.
 - **Planted errors:** we put known mistakes into the compiler and check that the tests find them.
 - **Threads** are tested on several cores with small heaps, sanitizers, and systematic exploration of schedules.
 
-This caught a real bug today. A change that removes tests for space and interrupts made threads miss a wake-up. An operation was wrongly listed as having no effect, so a thread could claim something twice and wait for itself. It never reached `main`. The compiler now rejects such an entry.
+The checks earned their keep on the 25th. None of these three new faults reached `main`:
+
+- A change that removes tests for space and interrupts made threads miss a wake-up. An operation was wrongly listed as having no effect. The compiler now rejects such an entry.
+- An exit out of a C function that had called back into Scheme did not find its mark on the stack.
+- Reading a short substring could race with another thread that changed the string.
+
+They also found an old one, which was in `main`: the collector kept what frames refer to that the program had already returned from. One regular expression held 115 MB instead of 11. Repaired, except for very deep stacks and those of waiting threads.
+
+**One gap:** a mistake planted in the new rule for returns was not found by 480 random programs. The test written for that rule does find it.
 
 ## State of the work
 
@@ -106,8 +121,8 @@ This caught a real bug today. A change that removes tests for space and interrup
 |:---|:---|
 | Expander with sets of scopes, SRFIs, cheaper loops and printing, errors with line numbers | in `main` |
 | 15% round, R7RS error messages, unused constants left out, cleaning up after failed builds | passed every check, in `main` since noon |
-| Continuations | three of four steps in `main`; `guard` is the last |
-| Fewer tests for space and interrupts | in `main`; one more step for returns to come |
+| Continuations, and exits as marks on the stack for `guard` | in `main` |
+| Fewer tests for space and interrupts, also after returns | in `main` |
 | Better inlining, cheaper strings, ports and tables, tables for gdb no longer loaded | in `main` |
 | Cheaper reading of the interrupt flag | works, but gains only 0.2% in real programs, and a loop that waits for memory written by C could hang: left out |
 | Comparisons of three numbers in line (kdtree −19%), host code from R7RS | in `main` |
