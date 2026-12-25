@@ -23,6 +23,11 @@
           (if (= b 0) '() (list (/ a b)))))
 (define (flonums x a)                   ; a flonum and an exact number
   (list (inexact->exact x) (bool (< x a)) (bool (= x a)) (bool (> x a)) (bool (= (exact->inexact (inexact->exact x)) x))))
+;; The two in both orders, and the flonum alone.
+(define (mixed x a)
+  (append (map bool (list (< x a) (= x a) (> x a) (<= x a) (>= x a) (< a x) (= a x) (> a x) (<= a x) (>= a x)
+                          (negative? x) (zero? x) (positive? x)))
+          (list (+ x a) (+ a x) (- x a) (- a x) (* x a) (* a x) (/ x a) (/ a x) (min x a) (max x a) (abs x))))
 
 (define (calculate op l)
   (define a (car l))
@@ -33,6 +38,7 @@
     ((nested) (nested a b))
     ((ratios) (ratios a b))
     ((flonums) (flonums a b))
+    ((mixed) (mixed a b))
     ((shift) (list (arithmetic-shift a b)))
     ((expt) (list (expt a b)))
     ((sqrt) (let ((s (exact-integer-sqrt a))) (list (car s) (cdr s))))

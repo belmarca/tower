@@ -9,6 +9,8 @@
 (include "../../src/arithmetic.scm")
 (include "../../src/r7rs-names.scm")
 (include "../../src/r7rs-syntax.scm")
+(include "../../src/scopes.scm")
+(include "../../src/patterns.scm")
 (include "../../src/r7rs.scm")
 (include "environments.scm")
 

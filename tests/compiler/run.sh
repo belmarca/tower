@@ -1,7 +1,7 @@
 #!/bin/sh
 # Test the compiler: first the programs that were once compiled wrongly, run by
 # the seed and compiled, also with the checks of the runtime; then about a hundred
-# random programs, and 2000 in R7RS that need no C compiler; the size of the C for long procedures. To look for new bugs: make fuzz.
+# random programs, and 2000 in R7RS that need no C compiler; the size of the C for long procedures, and of ordinary programs. To look for new bugs: make fuzz.
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..
 export JOBS="${JOBS:-3}"
@@ -13,6 +13,8 @@ if command -v python3 >/dev/null; then limited="$here/fuzz/limited.py 600 2000"
 else limited="timeout 600"; fi
 
 $limited "$root/build/seed" "$here/regressions.scm"
+$limited "$root/build/seed" "$here/scopes.scm"               # the parts of the expander for R7RS
+$limited "$root/tools/compile-and-run" "$here/scopes.scm"
 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
 $limited "$root/tools/compile-and-run" "$here/unwinding.scm"
