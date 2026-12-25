@@ -77,6 +77,10 @@ start; fib 0.1% and binary-trees 2% less, as GCC inlines more levels of the recu
 (`threads` varies by several percent from run to run.) `#ifndef HAVE_d_f` around a repeated function lets one command compile the
 whole file: `gcc prog.c`, without `-DPART`.
 
+GCC gets only the text of its own part: `runtime/c/parts.awk` cuts the file, in 0.1 s for the 14 MB of the compiler. With `-DPART=k`
+and the whole file, GCC took 0.3 s for each of 81 parts just to skip the others. The parts exist only while GCC runs, in `prog.tower/`
+next to the executable. By `#line`, messages and debuggers speak of the one file that people read.
+
 **After a change, only the parts that differ are compiled again**, in modules and main programs compiled separately
 ([MODULES.md](MODULES.md)). For this, what GCC sees of a part must not depend on the rest:
 

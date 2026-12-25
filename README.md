@@ -113,7 +113,7 @@ much longer, about an hour of processor time.
 
 ## Requirements
 
-Linux on x86-64, GCC 15 or later (for `musttail` and `preserve_none`), make. gcc is also needed to
+Linux on x86-64, GCC 15 or later (for `musttail` and `preserve_none`), make, and awk (any). gcc is also needed to
 *use* the system: `tower run`, `,compile` and host code call it. If `rlwrap` is installed, the REPL has
 line editing and history.
 

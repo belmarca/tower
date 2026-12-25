@@ -55,6 +55,9 @@ try 0 precious cat one.c
 
 # Compiled separately, or as a whole if somebody asks for it; (hide-program) does.
 try 0 '' tower --whole one.scm -o whole
+mkdir two.tower; echo mine >two.tower/0                 # we write such a directory, but this one is not ours
+try 0 '' tower --whole one.scm -o two; try 0 one ./two; try 0 mine cat two.tower/0
+try 1 '' test -e whole.tower
 try 0 one ./whole
 [ $(($(wc -c <whole) * 10)) -lt $(($(wc -c <one) * 11)) ] || { failed=$((failed + 1)); echo "FAILED: --whole is larger"; }
 try 0 '' tower -s one.scm -o separate                   # the default had to be asked for once
