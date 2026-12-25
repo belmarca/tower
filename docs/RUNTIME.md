@@ -95,7 +95,7 @@ number of collections and the memory are the same. The programs are ecraven's (`
 What loses: a chain that goes through the car, or through a field of vectors or records, and nothing else. There the queue holds one
 object at a time, and prefetching comes too late: such a chain of 1500000 pairs took 3.8 s instead of 3.0.
 
-Tried without gain: queues of 4 and 16 (the same within the noise); prefetching what the word 8 further on points to (half of the gain of
+Tried without gain: queues of 4 and 16 (the same within the noise); prefetching what the word 8 further on points to (in dynamic 60% of the gain of
 the queue); copying at once, without the queue, what lies near the last object (slower by up to 46%: a jump that cannot be predicted).
 
 The next collection happens when as much has been allocated as was found alive, so the cost of collection is
