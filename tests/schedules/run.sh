@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run the operations on threads under all schedules, up to some number of them. Then
+# Run the operations on threads, and their clean-up, under all schedules, up to some number of them. Then
 # put old bugs back, in a copy, and see that they are found: those of scheduler.c. With -f
 # (`make explore'): hundreds of times more schedules, and also the bugs of the library.
 here=$(cd "$(dirname "$0")" && pwd)
@@ -27,13 +27,13 @@ object() {                              # name program library: to be linked wit
 }
 link() { $cc "$@" "$root/build/explore.a" -lpthread -lm; }
 object operations operations "$root/lib/" & object reduction reduction "$root/lib/" & wait
-object channels channels "$root/lib/"
+object channels channels "$root/lib/" & object cleanup cleanup "$root/lib/" & wait
 link "$tmp/operations.o" -o "$tmp/operations" && link "$tmp/reduction.o" -o "$tmp/reduction" &&
-    link "$tmp/channels.o" -o "$tmp/channels" || exit 1
-for test in "operations $runs" "reduction $programs" "channels $programs 0 $runs"; do
+    link "$tmp/channels.o" -o "$tmp/channels" && link "$tmp/cleanup.o" -o "$tmp/cleanup" || exit 1
+for test in "operations $runs" "cleanup $((runs * 10))" "reduction $programs" "channels $programs 0 $runs"; do
     limited "$tmp/"$test >"$tmp/out" 2>&1 || { failed=$((failed + 1)); echo "FAILED: $test"; head -c 20000 "$tmp/out"; }
     [ "$1" = -f ] && cat "$tmp/out"
-    case $test in operations*) echo "operations: $(grep -c ': ok' "$tmp/out") checks passed, $(grep -c 'ok: all schedules, in' "$tmp/out") of them under all schedules" ;; *) tail -n 1 "$tmp/out" ;; esac
+    case $test in operations*|cleanup*) echo "${test%% *}: $(grep -c ': ok' "$tmp/out") checks passed, $(grep -c 'ok: all schedules, in' "$tmp/out") of them under all schedules" ;; *) tail -n 1 "$tmp/out" ;; esac
 done
 
 # The report: the lines of the library may change, and the time.
@@ -43,7 +43,7 @@ limited "$tmp/count" 2>&1 | sed 's/([0-9]* ms)/(N ms)/; s#\(lib/[a-z]*\.scm\):[0
 if diff "$here/count.expected" "$tmp/out"; then echo "report: ok"
 else failed=$((failed + 1)); echo "FAILED: the report has changed"; fi
 
-# A bug: its name, a check that must find it, the file, what to change there, by sed.
+# A bug: its name, a check that must find it, the file, what to change there, by sed; the program, if not operations.
 bug() {
     case $bugs/$3 in all/*|c/*.c) ;; *) return ;; esac
     if [ "$3" = scheduler.c ]; then
@@ -51,7 +51,7 @@ bug() {
         ! cmp -s "$tmp/$3" "$root/runtime/c/$3" && $cc -c "$tmp/$3" -o "$tmp/bug.o" && link "$tmp/operations.o" "$tmp/bug.o" -o "$tmp/bug"
     else
         rm -rf "$tmp/lib"; cp -r "$root/lib" "$tmp/" && sed -i "$4" "$tmp/lib/$3"
-        ! cmp -s "$tmp/lib/$3" "$root/lib/$3" && object bug operations "$tmp/lib/" && link "$tmp/bug.o" -o "$tmp/bug"
+        ! cmp -s "$tmp/lib/$3" "$root/lib/$3" && object bug "${5:-operations}" "$tmp/lib/" && link "$tmp/bug.o" -o "$tmp/bug"
     fi || { failed=$((failed + 1)); echo "FAILED: cannot put back the bug $1"; return; }
     start=$(date +%s%N)
     limited "$tmp/bug" 100000 "$2" >"$tmp/out" 2>&1
@@ -87,7 +87,7 @@ bug too-early "raise: ends a thread that waits" threads.scm \
     "s|(if (pair? name) (car name) #f) 'closed #f)|(if (pair? name) (car name) #f) #f #f)|"
 # wait-in! was in the room, but still owned the mutex: it was released twice.
 bug released-twice "for a notification" threads.scm \
-    's|(leave-to! room) (enter me)|(enter me)|; s|(lambda (c) (%keep! m) (raise c))|raise|'
+    's|(leave-to! room) (enter me)|(enter me)|; s|(lambda () (%keep! m))|(lambda () #f)|'
 # An interruption that receives a value overwrote the one that its thread had been given.
 bug slot-used-twice "just given" interrupt.scm \
     's|(f) (set-thread-slot! t slot)|(f)|'
@@ -98,6 +98,12 @@ bug half-done "hands over" threads.scm \
 # The second error for a thread came while the first was being handled: it reached the program.
 bug second-error "two errors" threads.scm \
     's|(set-cdr! handlers handlers).*$||'
+# The second error found the handlers outside of a clean-up that had not begun.
+bug clean-up-skipped "with-mutex" errors.scm \
+    's|(set-cdr! handlers handlers)|(set-cdr! handlers (%handlers))|' cleanup
+# The second error left a clean-up that had begun.
+bug clean-up-cut-short "with-cleanup" interrupt.scm \
+    's|(if outer (set-cdr! outer (list c)) (raise c))|(raise c)|' cleanup
 
 [ $failed = 0 ] && echo "schedules: all tests passed"
 exit $((failed > 0))

@@ -29,10 +29,11 @@ There are three worlds. Which one a text is in, its file says:
 | executable, fib | 457 KB | 859 KB | 1179 KB |
 | compiling it, processor time | 9 s | 18 s | 28 s |
 | running fib, relative | 1 | 1.0 | 1.9 |
-| running a loop with flonums, relative | 1 | 7 | 2 |
+| running a loop with flonums, relative | 1 | 1.0 | 1.0 |
 
-The last lines: `(fib 38)` and the inner loop of bench/mandelbrot, the same text in the three worlds, on a busy machine; minimum
-of 5 runs. The loop is the worst case that we know; see [Measurements](#measurements).
+The last lines: `(fib 38)` and bench/mandelbrot, the same text in the three worlds, on a busy machine; minimum of 5 runs for
+fib, median of 8 for the loop. Other programs with flonums take 0.8 to 1.6 times as long with exact numbers as in the core:
+[FLONUM-LOOPS.md](FLONUM-LOOPS.md).
 
 In the REPL, definitions made before the form keep their arithmetic until they are typed again.
 
@@ -202,10 +203,10 @@ two procedures of the runtime.
 | ack 1.6 | fixnums; it has the same direct function, but GCC makes less of it. Not examined |
 | sha256 2.6 | bitwise operations. Not examined |
 | fannkuch 1.2, list-ops 1.1, closures 1.0, bytecode 1.0 | fixnums; measured before direct functions (DIRECT.md) |
-| nbody 1.7, matmul 4.1, spectral-norm 4.0, mandelbrot 5.7 | flonums; the same |
+| nbody 0.8, matmul 1.6, spectral-norm 1.1, mandelbrot 1.0 | flonums; measured later, see [FLONUM-LOOPS.md](FLONUM-LOOPS.md) |
 
 The executable is about twice as large (fib: 457 KB, then 859), compiling takes 1.7 to 2.2 times the processor time, and some
-100 000 instructions more run at the start. That flonums suffer is not in the nature of things: see Open.
+100 000 instructions more run at the start. With `tower -s`, a program is compiled in 0.6 s, as the library is compiled once.
 
 **Large numbers**, milliseconds (`tests/numbers/bench/`):
 
@@ -229,7 +230,4 @@ In Gambit, the modular power is a loop in the test, with `modulo`. Python was no
 - Products and divisions run to the end on one processor. They let other threads run in between, as all loops do.
 - Printing computes the transforms of the powers and their inverses again for each division. Keeping them should
   save about a third of the time for huge numbers: a guess.
-- Loops with flonums. If the type of an operand is unknown, that of the sum is, too, and it does not stay in a register. R7RS
-  programs do better: the loop that takes 7 times as long here takes twice as long there. What `src/r7rs.scm` does
-  should be possible here as well. This matters most if exact numbers should ever become the default.
 - The seed does not know large integers. A program that needs them is not run by it.

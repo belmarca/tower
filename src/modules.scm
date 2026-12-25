@@ -27,25 +27,26 @@
 (define sources '())                     ; the files read: ((path in module, hash, data-hash) ...)
 (define program-macros '())              ; ((name params body ...) ...), latest first
 (define path-being-read "")              ; of the file being read, which may be included
+(define library-parts '())               ; the names of those that this file includes: include-library!, in compile.scm
 
 (define (this-state)
   (list this-unit this-directory exported-names units-used sources imports
         macro-table program-macros macro-helpers helper-prefix user-globals global-uses %exact-syntax? unit-begun?
-        program-primitives taken long-names))
+        program-primitives taken long-names library-parts))
 (define (set-state! l)
   (match l
-    ((name directory exported used files names macros new-macros helpers prefix globals uses exact? begun? primitives others changed)
+    ((name directory exported used files names macros new-macros helpers prefix globals uses exact? begun? primitives others changed parts)
      (set! this-unit name) (set! this-directory directory) (set! exported-names exported) (set! units-used used)
      (set! sources files) (set! imports names)
      (set! macro-table macros) (set! program-macros new-macros)
      (set! macro-helpers helpers) (set! helper-prefix prefix) (set! user-globals globals)
      (set! global-uses uses) (set! %exact-syntax? exact?) (set! unit-begun? begun?)
-     (set! program-primitives primitives) (set! taken others) (set! long-names changed))))
+     (set! program-primitives primitives) (set! taken others) (set! long-names changed) (set! library-parts parts))))
 
 ;; Start a module: it sees the library, and nothing of the file that uses it.
 (define (start-unit! path)
   (set-state! (list #f (directory-of path) #f '() '() (make-table)
-                    (table-copy (car library-names)) '() (make-table) #f (table-copy (cdr library-names)) '() #f #f '() '() '()))
+                    (table-copy (car library-names)) '() (make-table) #f (table-copy (cdr library-names)) '() #f #f '() '() '() '()))
   (name-unit! (default-name path)))
 (define (name-unit! name)
   (set! this-unit name)
@@ -407,6 +408,12 @@
           ((vector-ref x 0) => string->symbol)
           (else (list->vector (map decode (cdr (vector->list x)))))))
   (if (eq? (car x) 'encoded) (list 'quote (decode (cadr x))) x))
+
+;; Those of the optional names that this module, just expanded, does not have to define: others can use what it
+;; exports, and what is in the templates of its macros.
+(define (optional-in-unit unit)
+  (let ((theirs (append (map cdr (unit-exports unit)) (map full-name (append-map cddr (unit-macros unit))))))
+    (filter (lambda (n) (not (memq n theirs))) optional-names)))
 
 ;; Items that say about our variables what the optimizer may use elsewhere. Those that
 ;; are not exported matter too if a procedure to be inlined mentions them.

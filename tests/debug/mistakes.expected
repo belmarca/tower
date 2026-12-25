@@ -7,9 +7,8 @@ Type ,help for help.
 > error: typed:7: two variables with the name `x' in (let ((x 1) (x 2)) x)
 > error: typed:8: two variables with the name `y' in (lambda (y y) y)
 > error: typed:9: two variables with the name `x' in (lambda () (define x 1) (define x 2) x)
-> typed:10: in the expansion of (match 5 (a))
-error: car: not a pair: ()
-> > error: cdr: not a pair: 5
+> error: typed:10: bad match: car: not a pair: () in (match 5 (a))
+> > error: typed:12: bad second-of: cdr: not a pair: 5 in (second-of 5)
   0 in second-of (typed:11): x = 5
 1> > error: cdr: not a pair: 5
   0 in second-of (typed:11): x = 5
@@ -29,4 +28,11 @@ error: car: not a pair: ()
 > ("\0..." "a\0b" "abc\0..." "a\0")
 > > error: car: not a pair: "\0..."
   0 in wait (typed:30): buffer = "\0..."
+1> > error: typed:33: bad case: map: not a list: 1 in (case 1 (1 3))
+> error: typed:35: bad cond: car: not a pair: 5 in (cond 5)
+> error: typed:36: bad begin: map: not a list: 2 in (begin 1 . 2)
+> > error: typed:38: bad bad-case: map: not a list: 1 in (bad-case (list 1 2 3 4 5 6 7 ...))
+> > error: car: not a pair: 5
+  0 in k (typed:39): x = 5
+1> error: typed:41: bad case: map: not a list: 1 in (case x (1 3))
 1> > 

@@ -185,6 +185,26 @@ busy; and it may only wait for what comes without anybody's interrupting it, sin
 A thread that is ending has `closed` in that field: it can print, and is not interrupted any more. All the rest needs neither,
 but cleans up after errors, as `with-mutex` does.
 
+**Clean-up** must not be left out because a second error comes. Once the body of `with-mutex`, `wait-in!` or `with-cleanup`
+has begun, or `before` of an R7RS `dynamic-wind`, its clean-up runs, whole and once. An error that another thread sends meanwhile is kept, and
+raised when that is done. Everything else gets through at once: control-C, what `thread-interrupt!` calls, the
+report of a deadlock. This takes no lock and no state in C (`%clean-up`, `lib/interrupt.scm`):
+
+- A thread that cleans up has a binding `(thread . late)` in its dynamic state, and what `thread-raise!` makes it call looks for that. If
+  it is there, the error goes into it, and nothing is raised.
+- Body, clean-up and what follows are three dynamic states, and one assignment leads from each to the next. So an error
+  finds either the handler of the body, or the binding, or the handlers outside.
+- That handler is also the one outside of itself (`%on-error`, `lib/errors.scm`): between `raise` and the clean-up, another error starts it again.
+  It cleans up on top of the stack that failed, and unwinds after that.
+
+If nobody raises anything, `with-mutex` and `wait-in!` do nothing for this, `with-cleanup` and `dynamic-wind` allocate two pairs. To keep an error must be
+fast: when it took longer than to send one, a thread that was sent errors without a pause got one on top of the other, until the memory was full.
+
+Rejected: to run every handler like this, as Haskell does with `catch`. The handler of a `try` is called in tail position, and may be all that
+the program does from then on; nobody could end such a thread any more. Haskell has an exception for operations that wait, but the clean-up of `wait-in!` is one of those.
+To hold requests back until the handler has been entered is not enough, since the clean-up is in the handler. And with `%busy`,
+control-C would have to wait too, and a clean-up that waits for ever would not be reported.
+
 A program must protect data it shares (with mutexes, or better, by sending it
 through channels). Races cannot corrupt memory: objects are published with release
 stores, so whoever sees a pointer sees an initialized object.

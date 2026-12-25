@@ -11,6 +11,7 @@ trap 'rm -rf "$tmp"' EXIT
 "$root/bin/tower" -c "$here/input.scm" -o "$tmp/input.c" || exit 1
 "$root/bin/tower" -c "$here/start.scm" -o "$tmp/start.c" || exit 1
 "$root/bin/tower" -c "$here/ports.scm" -o "$tmp/ports.c" || exit 1
+"$root/bin/tower" -c "$here/cleanup.scm" -o "$tmp/cleanup.c" || exit 1
 
 variant() {                             # name flags [program]
     ${CC:-gcc} -std=gnu23 -w -I"$root/runtime/c" $2 "$tmp/${3:-stress}.c" "$root"/runtime/c/*.c -o "$tmp/$1" -lpthread -lm
@@ -25,11 +26,13 @@ variant input-plain -O2 input &
 variant input-races "-O1 -g -fsanitize=thread" input &
 variant ports-tiny "-O2 -DBLOCK_BYTES=32768" ports &
 variant ports-races "-O1 -g -fsanitize=thread" ports &
+variant cleanup-tiny "-O2 -DBLOCK_BYTES=32768" cleanup &
+variant cleanup-races "-O1 -g -fsanitize=thread" cleanup &
 wait
 
 export TSAN_OPTIONS="suppressions=$here/tsan.supp"
 failed=0
-for v in plain tiny checked addresses races ports-tiny ports-races; do
+for v in plain tiny checked addresses races ports-tiny ports-races cleanup-tiny cleanup-races; do
     for cores in 1 3 ""; do
         for i in $(seq $rounds); do
             if ! TOWER_CORES=$cores timeout 600 "$tmp/$v" >"$tmp/out" 2>&1; then
@@ -80,6 +83,15 @@ cat >"$tmp/busy.scm" <<'END'
 END
 "$root/bin/tower" "$tmp/busy.scm" -o "$tmp/busy" && timeout 20 "$tmp/busy" >"$tmp/out" 2>&1
 [ $? = 70 ] && grep -q '^error: deadlock' "$tmp/out" || { failed=$((failed + 1)); echo "FAILED: busy"; head -20 "$tmp/out"; }
+
+# A clean-up that waits for ever is a deadlock as well: also if errors are kept until it is done.
+for clean_up in "(with-cleanup (lambda () (car 1)) wait)" \
+    "(let ((t (spawn (lambda () (with-cleanup (lambda () 1) wait)) 'sleeper))) (sleep .01) (thread-raise! t 'a) (thread-raise! t 'b) (thread-join t))"; do
+    echo "(define (wait) (channel-receive! (new-channel))) $clean_up" >"$tmp/waits.scm"
+    "$root/bin/tower" "$tmp/waits.scm" -o "$tmp/waits" && timeout 20 "$tmp/waits" >"$tmp/out" 2>&1
+    [ $? = 70 ] && grep -q '^error: deadlock' "$tmp/out" && { [ "$clean_up" = "${clean_up#*sleeper}" ] || grep -q '^thread sleeper (cleaning up) waits for a channel' "$tmp/out"; } ||
+        { failed=$((failed + 1)); echo "FAILED: $clean_up"; head -20 "$tmp/out"; }
+done
 
 [ $failed = 0 ] && echo "threads: all tests passed"
 exit $((failed > 0))

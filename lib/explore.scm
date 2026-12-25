@@ -42,6 +42,7 @@
 (define %op:choose 14)                  ; any of 0 ... object - 1
 (define %op:start 15)                   ; of a new context
 (define %op:wake 16)                    ; the timer of a thread
+(define %op:private 17)                 ; object: a primitive that only concerns the thread itself, but also when it can be interrupted
 
 ;; What a context can do at a step, besides going on, or choosing a number:
 (define %notice -1)                     ; an interruption, then the step
@@ -345,8 +346,10 @@
 ;; in runtime/c/vm.h, a number.
 (define (%explorer op object field old leaving poked?)
   (let ((c %running))
-    (if %trace? (%tell %finish-line!))
-    (cond ((= op %op:end) (%end-context! c) (%resume! (%choose!)))
+    (define ours? (and (= op %op:private) (not (%thread))))     ; see %tell
+    (if (and %trace? (not ours?)) (%tell %finish-line!))
+    (cond (ours? 0)
+          ((= op %op:end) (%end-context! c) (%resume! (%choose!)))
           ((= op %op:failed) (%leave! (list 'failed (symbol->string object))))
           ((and (< op 3) (not (record? object)) (not (vector? object)) (not (symbol? object))) 0)     ; an error, soon
           (else
@@ -653,6 +656,7 @@
         ((= op %op:let-go) (if (%context-missed? c) "can be interrupted again: somebody has asked for it" "starts"))
         ((= op %op:run) (string-append "runs " (%label-of-thread object)))
         ((= op %op:look) (string-append "looks whether to interrupt " (%label-of-thread object) (if (procedure? (thread-pending object)) ": yes" ": no")))
+        ((= op %op:private) (if (eq? object '%hold!) "holds interruptions back" "changes its dynamic state"))
         ((= op %op:choose) (string-append "chooses " (number->string alternative)))
         (else "starts")))
 

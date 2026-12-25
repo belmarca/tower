@@ -17,6 +17,7 @@ program does not use. Names starting with `%` are internal.
 | `eval.scm` | `eval-core`; not in `all.scm` | all |
 | `low.scm` | strings in memory; `for` and `define-layout` for low-level procedures ([LOWLEVEL.md](LOWLEVEL.md)); only for the compiler | macros |
 | `exact.scm`, `integers.scm`, `digits.scm` | integers of any size and ratios, for files that start with `(exact-numbers)`: see NUMBERS.md; not in `all.scm` | all |
+| `regexp.scm` | regular expressions, for files that say `(include-library "regexp")`: see [REGEXP.md](REGEXP.md) | all |
 
 Tests: `tests/lib/run.sh [-f] ["command that runs a program"]`. `-f` runs many more random cases.
 
@@ -130,7 +131,8 @@ a byte above 127 once more; there, use `write-byte`, or `string->list` first.
     string-prefix? string-suffix? (part s)   string<?
     symbol->string symbol<? symbol-append (symbol-or-string ...)
 
-`string-index` takes an ASCII character, `string-split` one or a string. The text of a file, put into the program when it is
+`string-index` takes an ASCII character, `string-split` one or a string. For patterns there are regular expressions:
+[REGEXP.md](REGEXP.md). The text of a file, put into the program when it is
 compiled: `(include-string "file")`, see [LANGUAGE.md](LANGUAGE.md).
 
 ## Hash tables
@@ -152,12 +154,17 @@ does not move it.
     (with-handler handler thunk)          (handler c) runs at the point of the error; if it returns, `raise' and
                                           `error' do too; if a primitive failed, that is another error
     (try thunk handler)                   the value of (thunk), or if it signals c, of (handler c), after unwinding
+    (with-cleanup thunk f)                the value of (thunk); before that, or before an error goes on, call (f):
+                                          once and whole, even if other threads send errors meanwhile
     (condition->string c)                 one line of bounded size
     (check-arg pred x who)                x, or an error on behalf of the symbol `who'
 
 A condition is a record with `condition-kind`, `condition-message` (a string) and `condition-irritants` (a list). The
 kind is `error`, `read` (syntax error), `file` (the system refused something), `overflow`, `unbound`, `call`, `arity`, or
 the name of the primitive or accessor that got bad arguments.
+
+`with-cleanup` is about values and errors: who jumps out of `thunk` with `call/cc` does not call `f`. An error sent by another
+thread may come just before `thunk` begins, and `f` is called then too: so take in `thunk` what `f` gives back, and look in `f` whether it is there.
 
 While a handler runs, only those outside of it are in force. A condition that nobody handles goes to `(%uncaught c)`,
 which prints it on stderr and exits with status 70. It is a global variable, and can be set.
@@ -293,9 +300,9 @@ Green threads, spread over all cores. How they work: [RUNTIME.md](RUNTIME.md).
     (wait-for-output fd [seconds])  for host code: ports do this by themselves
 
     (thread-interrupt! t f)    make t call (f) now, whatever it is doing, then go on; #f if it has ended
-    (thread-raise! t x)        raise x in t: ends it, unless it handles x
+    (thread-raise! t x)        raise x in t: ends it, unless it handles x; #f if it has ended. If t is cleaning up, after that
 
-    (show-threads)             what the threads with a name are doing, with their frames
+    (show-threads)             what the threads with a name are doing, with their frames; also if they are cleaning up
     (named-threads)  (thread-frames t)
 
 `wait-for-input` returns `#f` if so many seconds have passed, else `#t`: then try to read. Rarely, there is nothing
@@ -317,17 +324,21 @@ a deadlock, step by step. See [REPLAY.md](REPLAY.md).
 
 An interruption can come at any moment, like a signal in C, also on top of another one:
 `f` should not take a mutex that `t` may be holding. (Printing is safe: a thread that is writing to a port finishes
-that first.) What is guaranteed if `f` raises an error:
+that first.) What is guaranteed if `f` raises an error, or for `thread-raise!`:
 
-- `with-mutex` releases the mutex if it has it, and `wait-in!` has it again when the error leaves it.
-  After `mutex-lock!` alone, that is up to you.
+- `with-mutex` releases the mutex if it has it, `wait-in!` has it again when the error leaves it, and
+  `with-cleanup` calls its `f`, once and whole, if `thunk` has begun: however many errors come, and whenever.
+  An error that comes during such a clean-up is kept, and raised when that is done, in place of the one before; of several,
+  the last. So a thread whose clean-up takes long, or waits, cannot be ended by `thread-raise!` until then.
+- All else gets through to a thread that cleans up: what `thread-interrupt!` calls runs at once, only its errors are
+  kept, and a deadlock is reported, which gives the clean-up up. A jump out of it with `call/cc` does, too.
 - Operations of this section are done for the other threads completely or not at all: nobody is left
   waiting because the thread that was about to wake it has been ended.
 - An error that nobody handles ends its thread, once, and never the program, even if others follow.
 
-What is not: a value or notification that was on its way to `t` itself is lost. And if a second error
-comes while the first is on its way to its handler, a clean-up between the two can be left out:
-a mutex may then stay locked.
+What is not: a value or notification that was on its way to `t` itself is lost. After `mutex-lock!` alone, to unlock is
+up to you. And the handler of a `try` is code like any other: the next error can end it anywhere, even before its first
+step. So do not clean up there and raise again, but use `with-cleanup`.
 
 ## Looking inside
 
