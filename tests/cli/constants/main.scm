@@ -1,0 +1,11 @@
+;; Uses of library.scm, from a program that is linked to the library, compiled with it, or loaded.
+(define (same? . l) (or (null? (cdr l)) (and (eq? (car l) (cadr l)) (apply same? (cdr l)))))
+(print (test-user 0) " " %test-sum)
+(print (same? (test-table) %test-table %test-alias (symbol-value '%test-table) (symbol-value '%test-alias)))
+(set-car! (test-user 2) 31)
+(vector-set! %test-table 1 (list 'new))
+(print (test-table) " " %test-alias)
+(test-assign! '(3))
+(print (test-assigned) " " (symbol-value '%test-assigned-later))
+(set-symbol-value! '%test-assigned-later '(4))
+(print (test-assigned))
