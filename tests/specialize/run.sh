@@ -38,6 +38,9 @@ done
   bin/tower run tests/specialize/r7rs.scm 2>&1
   bin/tower tests/specialize/low.scm --explain -o "$tmp/low" 2>&1 && "$tmp/low"; } | grep -v "^tower: compiling the library" > "$tmp/explain"
 check explain
+# The same again, when all is compiled already; and what became of the modules
+bin/tower tests/specialize/separate.scm --explain -o "$tmp/separate" > "$tmp/explain1" 2>&1; bin/tower tests/specialize/separate.scm --explain -o "$tmp/separate" > "$tmp/explain2" 2>&1
+grep -v "^tower: compiling the library" "$tmp/explain1" | cmp - "$tmp/explain2" && grep -q "^specialized" "$tmp/explain2" || { echo "FAILED: --explain, twice"; failed=1; }
 for name in tests/specialize/errors/*.scm; do
     echo "== $(basename "$name")"
     timeout 60 build/tower-compiler "$name" --library lib/ -o "$tmp/error.c" 2>&1; echo "status $?"
