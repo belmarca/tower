@@ -757,9 +757,8 @@ struct binding { word symbol, value; };
             ".irp name, " #__VA_ARGS__ "\n.reloc everything, BFD_RELOC_NONE, \\name\n.endr\n.popsection")
 
 /* The code has names for the places in the static data that it uses: k_f_1 for the first constant of f, s_x for
-** a symbol. In a program they are macros. The code of a module does not depend on where in its data something is,
-** so that a part is compiled again only if it changes: there they are external, and the part with the data
-** says where they are, with PLACE_IS. */
+** a symbol. They are external, and the part with the data says where they are, with PLACE_IS: so the other parts do
+** not depend on where in the data something is, and are compiled again only if they change themselves. */
 #define PLACE(name)       extern word name[]
 #define PLACE_IS(name, array, i)                                          \
     __asm__(".globl " #name "\n.hidden " #name "\n.set " #name ", " #array " + 8 * " #i)

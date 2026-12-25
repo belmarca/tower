@@ -293,7 +293,7 @@
     (define (link object exact? modules options)
       (shell "library=$(CFLAGS=$LIBRARY_CFLAGS \"$TOWER\" --archive " (if exact? "exact" "plain") ") && "
              (compiler-command) " " (quoted object) (object-files modules) " \"$library\" $LINK" options
-             " -lpthread -lm -o " (quoted (car arguments))))
+             " -lpthread -lm -o " (quoted (car arguments)) " && objcopy --wildcard -N 'k_*' -N 's_*' " (quoted (car arguments))))
     ;; The same for a main program that is kept: nothing, if that is what is there already.
     (define (link-kept exact? modules)
       (let* ((objects (cons (module-file path ".main.o") (map (lambda (m) (module-file m ".o")) modules)))

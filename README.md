@@ -4,6 +4,7 @@
 readable C, built from nothing but a C compiler.
 
     $ make -j8                    # 2300 lines of C interpret the compiler, which compiles itself
+    $ make quick                  # after a change in src/, lib/ or runtime/: seconds, but not from the seed
     $ bin/tower                   # read, evaluate, print
     $ bin/tower run prog.scm      # compile and run, at once
     $ bin/tower prog.scm -o prog  # a native program, compiling only what has changed
@@ -18,6 +19,10 @@ New here? Take the [tour](docs/TUTORIAL.md), twenty minutes.
 The build takes some 400 seconds of processor time, nearly all of them in gcc. It starts as many C
 compilers at once as there are cores, whatever `-j` says; `JOBS=4 make` limits it. The tests take
 much longer, about an hour of processor time.
+
+While you work on the compiler, use `make quick`: some 30 seconds of processor time after a small change, as the last compiler makes the new
+one and gcc compiles only what differs. It replaces the compiler only by one that reproduces itself. Before you commit, use `make`: it starts
+from the seed, and is needed too when `make quick` fails though the sources are right.
 
 - **Bootstraps from source.** `seed/seed.c`, a simple interpreter, runs the compiler
   on its own source. The result compiles itself again, and must produce the same

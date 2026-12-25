@@ -204,7 +204,20 @@ parts=$output.tower
 mkdir "$parts" 2>/dev/null || { parts=$temporary/parts; mkdir "$parts"; }
 trap 'rm -rf "$temporary" "$parts"' EXIT
 FILE=$c TO=$parts/ awk -f "$root/runtime/c/parts.awk" < "$c"
-ls "$parts" | xargs -P "${JOBS:-$(nproc)}" -I{} \
+
+# In the directory TOWER_PARTS, with nothing else in it, the objects are kept for the next time: make says so for the compiler.
+# Their names are hashes of all that gcc makes them from. That lines have moved does not matter without -g; with host code,
+# other headers may have changed.
+keep=$TOWER_PARTS
+case " $flags" in *' -g'*) keep= ;; esac
+[ "$(grep '^#include' "$c")" = '#include "vm.h"' ] || keep=
+if [ "$keep" ]; then
+    key=$({ echo "${CC:-gcc} $frames $flags $link $(basename "$c")"; ${CC:-gcc} -v; cat "$root"/runtime/c/*.h; } 2>&1 | sha256sum | cut -c 1-16)
+    (cd "$parts" && sha256sum */text) | while read -r hash part; do
+        part=${part%/text}; echo "$part $hash-$key.o" >>"$temporary/names"
+        cp "$keep/$hash-$key.o" "$temporary/$part.o" 2>/dev/null || echo "$part"
+    done
+else ls "$parts"; fi | xargs -r -P "${JOBS:-$(nproc)}" -I{} \
     ${CC:-gcc} $frames $flags -I"$root/runtime/c" -iquote "$(dirname "$c")" -ffile-prefix-map="$parts/{}/=" $link \
     -DPART={} -c "$parts/{}/$(basename "$c")" -o "$temporary/{}.o"
 
@@ -218,5 +231,14 @@ if [ -z "$runtime" ] || [ -n "$debug$CFLAGS" ] || [ ! -f "$runtime" ]; then
 fi
 case $output in
     *.a) ar rcs "$output" "$temporary"/*.o ;;
-    *)   cc "$temporary"/*.o ${runtime:+"$runtime"} -o "$output" $link ;;
+    *)   cc "$temporary"/*.o ${runtime:+"$runtime"} -o "$output" $link
+         objcopy --wildcard -N 'k_*' -N 's_*' "$output" ;;      # only the parts needed the names of places (vm.h) in the data
 esac
+if [ "$keep" ]; then                    # those of now, and no others
+    mkdir -p "$keep"; now=
+    while read -r part name; do
+        now="$now $name"
+        [ -f "$keep/$name" ] || { cp "$temporary/$part.o" "$keep/new" && mv "$keep/new" "$keep/$name"; }
+    done <"$temporary/names"
+    for f in "$keep"/*.o; do case "$now " in *" ${f##*/} "*) ;; *) rm "$f" ;; esac; done
+fi
