@@ -126,7 +126,10 @@ Decided by the owner: R7RS-small conformance comes first, and the core language 
 
 Decided by the owner: the fastest Scheme on ecraven's r7rs-benchmarks, by general optimizations and never by tuning for them. Both languages stay, the core and R7RS.
 Fast builds still count, as far as the development loop needs them. The expander and the objects stay small.
-- [~] ecraven's programs: which build and are right, then where we are behind (branch `seed`)
+- [~] ecraven's programs (`tools/r7rs-benchmarks`): 54 of 57 right. **Against Gambit: 0.80 of its CPU time**, the geometric mean of 41 programs (least of 5, a tenth
+      of the iterations, busy machine), slower in 10. Furthest behind: cat 4.3 times, equal 2.4, browse 2.4, conform 1.4, parsing 1.3, ray 1.3. Furthest ahead: gcbench 0.21,
+      bv2string 0.25, fft 0.38, mbrot 0.40. Chez and Bigloo are being measured
+- [~] **A fast R7RS library** (branch `library-speed`): the three furthest behind lose their time in ours: characters in and out, `equal?`, `symbol->string`
 - [~] **No useless checks** (branch `facts`): in a loop over a vector, we test in every turn that it is a vector, three times that the index is a fixnum, and the
       index again after `(< i (vector-length v))`. One pass that carries facts along each path. Absorbs `counters`
 - [~] Library procedures that take any number of operands build a list of them, also for two: `(min a b)` takes some 50 instructions. One general mechanism
