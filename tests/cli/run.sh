@@ -227,6 +227,18 @@ for how in "tower run fits.scm" "tower fits.scm -o fits" "tower --whole fits.scm
         failed=$((failed + 1)); echo "FAILED: $how"; cat out
     fi
 done
+# This one was taken for small, and inlined into itself without end: the `else' that ends in an addition looked like
+# the rare part of exact arithmetic, which does not count. See usual-part.
+program recursive.scm <<'END'
+(import (scheme base) (scheme write))
+(define (q n b c)
+  (if (not (< 0 n)) (+ b 1)
+      (if (not (> c n)) (q (- n 1) (q (- n 1) (q (- n 1) (- b c) b) b) b) (+ b 1))))
+(display (q 3 1 2))
+END
+try 0 '' env TOWER_MEMORY=500 tower recursive.scm -o recursive
+try 0 '14' ./recursive
+
 # The names of procedures in C: never the same for two symbols, as others jump to them. See procedure-c-name.
 program clashes.scm <<'END'
 ;; Names that differ only in characters that C does not have, or that look like what the compiler makes itself.
