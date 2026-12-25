@@ -67,7 +67,7 @@ take between 0.33 and 0.35 s on a smaller problem.
 **Complex numbers** (`lib/r7rs/complex.scm`) are records with two real parts, each exact or inexact by itself: `1+2.5i` stays that.
 If the imaginary part is an exact 0, the number is an ordinary real one; `1.0+0.0i` is complex. Real arithmetic does not know of
 them: `%exact+` and the others ask for integers, ratios and flonums, and what would be the error "not both numbers" is given to
-`%complex-arithmetic`, a variable that the first complex number sets. So an executable has this file only if the program uses
+`%complex-arithmetic`, a variable that the first complex number sets. So an executable has the arithmetic only if the program uses
 something that can make a complex number: `sqrt`, `log`, `asin`, `acos`, `expt`, `string->number`, `read`, or `(scheme complex)`.
 
 The compiler takes `(+ x y)` for a flonum if `x` is one. That is false if `y` is complex, so in `src/improve.scm` there are three
@@ -85,7 +85,28 @@ What it costs, in instructions of the numerical programs, against the compiler b
 | mandelbrot | 1.00 | 1.84 |
 
 (spectral-norm gains by another change that was made on the way, [FLONUM-LOOPS](FLONUM-LOOPS.md).)
-@@SIZE
+
+And in the size of executables (machine code, constants and tables for unwinding; main at ce36050, and with complex numbers):
+
+| | usual | `--whole` |
+|---|--:|--:|
+| prints a string | 465 KB → 476 KB, + 11 | 478 → 489, + 11 |
+| fib, which reads its argument with `string->number` | 492 → 544, + 53 | 497 → 534, + 36 |
+
+Every program with `write` or `display` pays the 11 KB: to write a symbol, it must know whether the name could be read as a number.
+Where the 36 KB of fib are:
+
+| | KB |
+|---|--:|
+| reading and writing the text of complex numbers | 9.2 |
+| `+ - * / =`, `exact`, `eqv?`... of them | 7.9 |
+| `sin` and `cos`, and what makes `1@2` a number with them | 7.4 |
+| other procedures, which these call | 4.4 |
+| tables for unwinding, code that the C compiler moved out of line, alignment | 7.4 |
+
+In the usual executable, some 12 KB more are procedures that have nothing to do with it: the library is linked in pieces of
+neighbours, and their borders have moved. The code for complex numbers is all calls already; `cold`, by which GCC makes procedures
+small, saves only 2 KB.
 
 **Strings** are records pointing to the characters: a byte string if all of them are
 below 256, otherwise a vector of characters. So `string-ref` and `string-set!` take
