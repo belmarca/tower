@@ -30,11 +30,17 @@ enum { FREE, SMALL, LARGE, MORE };
 
 static struct {
     unsigned char use;                                      /* FREE... */
-    unsigned char old;                                      /* existed before the collection in progress */
     unsigned char marked;                                   /* large: reached by this collection */
     unsigned char dirty;                                    /* free, but still holding memory */
     word *end;                                              /* small: end of its objects; large: number of words */
 } block[HEAP_BLOCKS];
+
+/*
+** What the collection in progress does with the objects of a block: nothing, as they are copies already;
+** copy them; or mark them, as they are large. One byte for each block, as nothing is looked up more often.
+*/
+enum { STAYS, MOVES, MARKS };
+static unsigned char fate[HEAP_BLOCKS];
 
 static word  *heap;                                         /* address of block 0 */
 static size_t blocks_used, blocks_limit;                    /* collect when used reaches limit */
@@ -118,7 +124,7 @@ static size_t take_blocks(size_t n, int use)
     if (b + n > blocks_top) blocks_top = b + n;
     blocks_used += n;
     for (size_t i = 0; i < n; i++)
-        block[b + i].use = i ? MORE : use, block[b + i].old = 0, block[b + i].marked = 1;
+        block[b + i].use = i ? MORE : use;
     return b;
 }
 
@@ -230,10 +236,19 @@ static void change_block(struct worker *w, size_t n)
     w->end = w->next + BLOCK_WORDS;
 }
 
-static word *make_room(struct worker *w, size_t n)
+static inline word *make_room(struct worker *w, size_t n)
 {
-    if ((size_t)(w->end - w->next) < n) change_block(w, n);
+    if (UNLIKELY((size_t)(w->end - w->next) < n)) change_block(w, n);
     return w->next;
+}
+
+/* Most objects have so few words that a call of memcpy would take longer than to copy them. */
+static inline void copy_words(word *to, const word *from, size_t n)
+{
+    if (UNLIKELY(n > 32)) { memcpy(to, from, n * sizeof(word)); return; }
+    if (n % 2) *to++ = *from++, n--;
+#pragma GCC novector
+    for (size_t i = 0; i < n; i += 2) memcpy(to + i, from + i, 2 * sizeof(word));    /* one instruction to load, one to store */
 }
 
 /*
@@ -252,10 +267,9 @@ static inline __attribute__((always_inline)) word forward(struct worker *w, word
     word tag = TAG_OF(v);
     if (tag != TAG_PAIR && tag != TAG_OBJECT) return v;
     word *p = UNTAG_PTR(v, tag);
-    if (!IN_HEAP(p)) return v;                              /* static data */
     size_t b = BLOCK_OF(p);
-    if (!block[b].old) return v;                            /* already the new address */
-    if (block[b].use == LARGE) {
+    if (b >= HEAP_BLOCKS || fate[b] == STAYS) return v;     /* static data; already the new address */
+    if (UNLIKELY(fate[b] == MARKS)) {
         if (!__atomic_exchange_n(&block[b].marked, 1, __ATOMIC_RELAXED)) push_large(w, p, (size_t)block[b].end);
         return v;
     }
@@ -270,7 +284,7 @@ static inline __attribute__((always_inline)) word forward(struct worker *w, word
     } else {
         if (!IS_HEADER(first)) return first;
         to = make_room(w, n = OBJECT_WORDS(first));
-        memcpy(to + 1, p + 1, (n - 1) * sizeof(word));
+        copy_words(to + 1, p + 1, n - 1);
         moved = v = TAG_PTR(to, TAG_OBJECT);
     }
     to[0] = first;
@@ -291,9 +305,15 @@ static inline __attribute__((always_inline)) word forward(struct worker *w, word
 static void scan(struct worker *w, word *p, word *end)
 {
     while (p < end) {
-        word v = *p;
-        if (IS_HEADER(v) && HEADER_KIND(v) >= KIND_RAW) p += OBJECT_WORDS(v);
-        else *p++ = forward(w, v);
+        word v = *p, tag = TAG_OF(v);
+        if (tag == TAG_PAIR || tag == TAG_OBJECT) {
+            word new = forward(w, v);
+            if (new != v) *p = new;
+        } else if (UNLIKELY(IS_HEADER(v) && HEADER_KIND(v) >= KIND_RAW)) {
+            p += OBJECT_WORDS(v);
+            continue;
+        }
+        p++;
     }
 }
 
@@ -413,7 +433,7 @@ static void scan_static(word *start, word *end) { scan(&worker, start, end); }
 static word survivor(word v)
 {
     word *p = UNTAG_PTR(v, TAG_OBJECT);
-    if (!IN_HEAP(p) || !block[BLOCK_OF(p)].old) return v;
+    if (!IN_HEAP(p) || fate[BLOCK_OF(p)] == STAYS) return v;
     if (block[BLOCK_OF(p)].use == LARGE) return block[BLOCK_OF(p)].marked ? v : 0;
     return IS_HEADER(*p) ? 0 : *p;
 }
@@ -425,7 +445,7 @@ static word new_value(word v)
     if (TAG_OF(v) == TAG_OBJECT) return survivor(v);
     if (TAG_OF(v) != TAG_PAIR) return v;
     word *p = UNTAG_PTR(v, TAG_PAIR);
-    if (!IN_HEAP(p) || !block[BLOCK_OF(p)].old) return v;
+    if (!IN_HEAP(p) || fate[BLOCK_OF(p)] == STAYS) return v;
     return IS_MOVED(*p) ? TAG_PTR(MOVED_ADDRESS(*p), TAG_PAIR) : 0;
 }
 #endif
@@ -437,7 +457,10 @@ static void collect(struct processor *P)
     if (!stacks) fatal("out of memory");
     for (int i = 0; i < processor_count; i++) stacks[i] = close_region(processors[i]);
     check_heap("before");
-    for (size_t b = 0; b < blocks_top; b++) block[b].old = 1, block[b].marked = 0;
+    for (size_t b = 0; b < blocks_top; b++) {
+        block[b].marked = 0;
+        fate[b] = block[b].use == SMALL ? MOVES : block[b].use == LARGE ? MARKS : STAYS;
+    }
     alone = processor_count == 1;
 
     for (int i = 0; i < processor_count; i++) {
@@ -469,9 +492,10 @@ static void collect(struct processor *P)
     /* Free what was not reached. */
     int dead = 0;                                           /* is the large object we are in? */
     for (size_t b = 0; b < blocks_top; b++) {
-        if (!block[b].old || block[b].use == FREE) continue;
-        if (block[b].use != MORE) dead = block[b].use == SMALL || !block[b].marked;
+        if (block[b].use == FREE) continue;
+        if (block[b].use != MORE) dead = fate[b] == MOVES || (fate[b] == MARKS && !block[b].marked);
         if (dead) free_block(b);
+        fate[b] = STAYS;
     }
 
     size_t live = blocks_used;
