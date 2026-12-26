@@ -107,13 +107,14 @@
 
 ;; The first datum of an interface says what the module was made from, and what the object is that goes
 ;; with it: files are replaced one at a time, perhaps by several compilers. sources: ((file hash data-hash) ...)
-;; Our version, and of the C compiler, which may be two words, when its programs were installed.
+;; Our version, the language (a file without imports can be compiled as either, and what it was made into has the same name), and
+;; of the C compiler, which may be two words, when its programs were installed.
 (define (compiler-version)
   (define (time-of file) (try (lambda () (file-time file)) (lambda (c) #f)))
   (define (installed word)
     (if (string-index word #\/) (time-of word)
         (any (lambda (directory) (time-of (string-append directory "/" word))) (string-split (setting "PATH" "") #\:))))
-  (list (read-file (string-append library-directory "../build/version")) (map installed (string-split (setting "CC" "gcc") #\space))))
+  (list (read-file (string-append library-directory "../build/version")) compiler-language (map installed (string-split (setting "CC" "gcc") #\space))))
 (define (made-from sources object)
   (list 'made-from (compiler-version)
         (if (relative-options? (compiler-command)) (cons (compiler-command) (setting "PWD" "")) (compiler-command))

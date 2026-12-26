@@ -33,6 +33,7 @@
 (include "modules.scm")
 (include "exact.scm")
 (include "compile.scm")
+(define compiler-language 'r7rs)         ; for run.scm
 (include "run.scm")
 (include "profile.scm")
 (include "repl.scm")

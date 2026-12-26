@@ -54,16 +54,17 @@ program which.scm <<'END'
 END
 scheme='env -u TOWER_LANGUAGE tower'
 try 0 '(1 1/2)'                       $scheme run which.scm
-try 0 '(2 0.5)'                         $scheme run --core which.scm
-try 0 '(2 0.5)'                         $scheme --core run which.scm
+try 0 '(2 0.5)'                       $scheme run --core which.scm
+try 0 '(2 0.5)'                       $scheme --core run which.scm
 try 0 '(1 1/2)'                       tower run --r7rs which.scm
-try 0 '(2 0.5)'                         tower run which.scm
+try 0 '(2 0.5)'                       tower run which.scm
+try 0 '(1 1/2)'                       $scheme run which.scm         # not what was made of it last
 try 0 '' $scheme which.scm -o which; try 0 '(1 1/2)' ./which
 try 0 '' $scheme --core which.scm -o which; try 0 '(2 0.5)' ./which
-try 0 'main:'                         $scheme which.scm -c
+try 0 'SEGMENT(f__main'               $scheme which.scm -c
 try 64 'tower record --core'          $scheme record which.scm
 try 64 'tower explore --core'         $scheme explore which.scm
-try 0 '(2 0.5)'                         $scheme --core record -o which.replay which.scm
+try 0 '(2 0.5)'                       $scheme --core record -o which.replay which.scm
 try 64 'not core or r7rs'             env TOWER_LANGUAGE=C tower run which.scm
 echo '(/ 1 2)' >which.in
 try 0 '1/2'                           sh -c "$scheme <which.in"

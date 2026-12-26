@@ -39,6 +39,7 @@
 (include "modules.scm")
 (include "exact.scm")
 (include "compile.scm")
+(define compiler-language 'core)         ; for run.scm
 (include "run.scm")
 (include "repl.scm")
 (include "debugger.scm")
