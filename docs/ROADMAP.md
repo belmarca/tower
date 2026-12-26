@@ -313,7 +313,7 @@ Nothing waits for these; each says what is the case until you decide.
     are written as that one byte: copying is right then, and searching for ASCII stays fast; `(char->integer (string-ref s i))` on
     binary data would have to be `byte-ref`. Or leave it as it is, documented? Other ways cost more: an error for such bytes,
     counting code points (slow), no `string-ref` at all.
-17. **R7RS as the default** for files without `import` and for the REPL, with the core language on request (`#lang core` or an option)? Now: the core.
+17. **R7RS as the default** for files without `import` and for the REPL: decided by the owner on 26 December 2026, and done. `--core` is for the core language.
 18. **Phases of macros** (docs/EXPANDER.md on branch `expander`): a name without a meaning at phase n means what it means at phase n-1, so
     `(import (scheme base) (tower syntax))` is enough to write a transformer; `for-syntax` imports are possible. Or Racket's strict rule, where everything is imported
     for each phase? Being built: the first; it is one line.

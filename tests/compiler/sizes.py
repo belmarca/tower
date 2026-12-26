@@ -12,6 +12,7 @@ sizes.expected, with 5% of room. If they are larger for a good reason:
     sizes.py --renew   write the sizes of today to that file; say why in the commit
 """
 import os, resource, subprocess, sys, tempfile
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..')
 COMPILER = os.environ.get('TOWER_COMPILER', ROOT + '/build/tower-compiler')

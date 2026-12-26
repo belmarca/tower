@@ -1,6 +1,6 @@
 ;;; vm.scm -- a virtual machine described by one table.
 ;;;
-;;;     bin/tower examples/vm.scm -o vm
+;;;     bin/tower --core examples/vm.scm -o vm
 ;;;     ./vm 100000       run the program below: steps of the Collatz sequences from 1 to n
 ;;;     ./vm code         its machine code, disassembled
 ;;;     ./vm manual       the manual of the machine

@@ -30,6 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE + '/../compiler/fuzz')
 from limited import run, stop_all_on_signals
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
 LIBRARY = {'abs': 1, 'min': 2, 'max': 2, 'gcd': 2, 'modulo': 2}      # name -> number of arguments; modules may have their own

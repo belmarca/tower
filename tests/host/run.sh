@@ -5,6 +5,7 @@
 #
 #     run.sh            check
 #     run.sh --accept   what the REPL prints now becomes the expected output
+export TOWER_LANGUAGE=core              # of files without imports
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..
 tmp=$(mktemp -d) || exit 1

@@ -1,6 +1,6 @@
 ;;; sort.scm -- sort lines with the C library's qsort: a callback, and memory of C.
 ;;;
-;;;     bin/tower examples/sort.scm -o sort && ./sort < file
+;;;     bin/tower --core examples/sort.scm -o sort && ./sort < file
 
 (host-declare (c "#include <stdlib.h>" "#include <string.h>"))
 

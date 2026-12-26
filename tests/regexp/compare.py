@@ -11,6 +11,7 @@ at run time. The same numbers are always the same patterns. Restricted to what b
   - $ is \\Z in Python, and \\d \\w \\s are ASCII
 """
 import os, random, re, subprocess, sys, tempfile
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 top = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 first = int(sys.argv[1]) if len(sys.argv) > 1 else 0

@@ -12,8 +12,8 @@
 #     tower prog.scm -o prog --explain   what became of each (specialized ...)
 #     tower prog.scm -o prog --strict    stop if a variable is unbound or defined twice, or a
 #                                   call has a wrong number of arguments; else a warning
-#     tower --r7rs prog.scm -o prog an R7RS program; implied if one of its lines
-#                                   starts with (import or (define-library
+#     tower --core prog.scm -o prog a program in the core language, docs/LANGUAGE.md. Without it, programs
+#                                   are in Scheme, R7RS; without imports they have all the standard libraries
 #     tower run prog.scm arg ...    compile and run at once, without an executable;
 #                                   for scripts: #!/usr/bin/env -S tower run
 #     tower debug prog.scm arg ...  the same, but an error starts the REPL, inside of
@@ -27,7 +27,8 @@
 #                                   that the program does not determine
 #     tower replay log              do exactly the same again
 #     tower debug --replay log      the same, and go back in time from an error
-#     tower                         read, evaluate, print; tower --r7rs: the same for R7RS
+#     tower                         read, evaluate, print; tower --core: the same for the core language
+#     tower --core run prog.scm     and so on: before the name of a command, or right after it
 #
 # Options for the C compiler, for programs using host code (docs/HOST.md), are
 # passed on: -lNAME -LDIR -IDIR -DNAME, and files *.o *.a *.so. A program can also
@@ -35,6 +36,7 @@
 #
 # Environment: CC, CFLAGS (added), LDFLAGS, OPT (-O2),
 # JOBS (C compilers to run at once), TOWER_COMPILER (build/tower-compiler; not for R7RS),
+# TOWER_LANGUAGE (core: the language of files without imports, and of the REPL, if no option says it),
 # TOWER_CACHE (a directory for compiled modules, instead of .tower next to each),
 # TOWER_REPLAY (build/tower-replay, the same with -DREPLAY).
 set -e
@@ -48,10 +50,19 @@ relocations=-Wl,-z,pack-relative-relocs
 # It leaves the entries of dropped code in .debug_frame, which is small if it is compressed.
 collect=-Wl,-z,start-stop-gc,--gc-sections,--compress-debug-sections=zlib       # one word, -z first: src/run.scm knows it
 case $LDFLAGS in *-fuse-ld=*) relocations= collect= ;; esac   # gold does not know them, and stops
-optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= r7rs= whole=
+optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= whole=
 
 fail() { echo "tower: $*" >&2; exit 64; }
-is_r7rs() { grep -q '^(import[ (]\|^(define-library ' "$1"; }
+# Is this program, or without a name the REPL, in R7RS? An option says it, or else imports, a language defined by a file
+# (those are made from the core), TOWER_LANGUAGE; else it is.
+is_r7rs() {
+    case $language in core) return 1 ;; r7rs) return 0 ;; esac
+    if [ -n "$1" ]; then
+        ! grep -q '^(import[ (]\|^(define-library ' "$1" || return 0
+        case $(head -n 1 "$1" | tr -d '\0') in '#lang '*) return 1 ;; esac
+    fi
+    case $TOWER_LANGUAGE in ''|r7rs) return 0 ;; core) return 1 ;; *) fail "TOWER_LANGUAGE is $TOWER_LANGUAGE, not core or r7rs" ;; esac
+}
 hides() { grep -q '^(hide-program)' "$1"; }         # from code that it evaluates: only a whole program can
 check_input() {
     [ ! -d "$1" ] || fail "$1 is a directory"
@@ -92,6 +103,13 @@ if [ "$1" = --archive ]; then
     exit
 fi
 
+case $1$2 in                            # for a command, the option can come first
+    --corerun|--coredebug|--coreprofile|--corerecord|--coreexplore|--r7rsrun|--r7rsdebug|--r7rsprofile|--r7rsrecord|--r7rsexplore)
+        option=$1 command=$2; shift 2; set -- "$command" "$option" "$@" ;;
+esac
+case $1 in run|debug|profile|record|explore)
+    case $2 in --core|--r7rs) language=${2#--} command=$1; shift 2; set -- "$command" "$@" ;; esac ;;
+esac
 case $1 in
     -h|--help) sed -n '/^set -e/q; 2,$s/^# \{0,1\}//p' "$0"; exit ;;
     record)
@@ -99,7 +117,7 @@ case $1 in
         while :; do case $1 in -o) log=$2; shift 2 ;; -s) seed=$2; shift 2 ;; *) break ;; esac; done
         [ $# -gt 0 ] || fail "usage: tower record [-o log] [-s seed] prog.scm argument ..."
         check_input "$1"
-        ! is_r7rs "$1" || fail "R7RS programs cannot be recorded yet"
+        ! is_r7rs "$1" || fail "R7RS programs cannot be recorded yet (one in the core language: tower record --core)"
         with_replay --record "${log:-$(basename "$1" .scm).replay}" "$seed" "$@" ;;
     replay)
         [ $# = 2 ] || fail "usage: tower replay log"
@@ -109,9 +127,9 @@ case $1 in
         [ $# -gt 1 ] || fail "usage: tower explore prog.scm argument ..."
         program=$2; shift 2
         check_input "$program"
-        ! is_r7rs "$program" || fail "the schedules of R7RS programs cannot be explored yet"
+        ! is_r7rs "$program" || fail "the schedules of R7RS programs cannot be explored yet (one in the core language: tower explore --core)"
         temporary=$(mktemp -d); trap 'rm -rf "$temporary"' EXIT
-        OPT=${OPT:--O1} "$0" --steps "$program" -o "$temporary/program"
+        OPT=${OPT:--O1} "$0" --core --steps "$program" -o "$temporary/program"
         status=0; "$temporary/program" "$@" || status=$?
         exit $status ;;
     run|debug|profile)
@@ -150,7 +168,7 @@ while [ $# -gt 0 ]; do
         -s) ;;                          # separately: that is what we do anyway
         -[ID]*) define="$define $1" ;;
         -[lL]*|*.o|*.a|*.so) link="$link $1" ;;
-        --r7rs) r7rs=1 ;;
+        --core|--r7rs) language=${1#--} ;;
         --steps) steps=--steps ;;
         -*) fail "unknown option $1 (tower --help shows them all)" ;;
         *)  [ -z "$input" ] || fail "one program at a time: $input or $1? (To run a program with arguments: tower run)"
@@ -160,17 +178,16 @@ while [ $# -gt 0 ]; do
 done
 if [ -z "$input" ]; then
     [ -z "$output$only_c$debug$link$define$whole" ] || fail "which program? (tower --help shows how to use this command)"
+    ! is_r7rs || compiler=$root/build/tower-r7rs
     check_built
-    [ -z "$r7rs" ] || compiler=$root/build/tower-r7rs
     edit=                               # line editing and history, if we can
     [ -t 0 ] && command -v rlwrap >/dev/null && edit="rlwrap -C tower"
     exec $edit "$compiler" --library "$root/lib/" --repl
 fi
 check_input "$input"
 case $input in *.c) ;; *)
-    ! is_r7rs "$input" || r7rs=1 ;;
+    ! is_r7rs "$input" || compiler=$root/build/tower-r7rs ;;
 esac
-[ -z "$r7rs" ] || compiler=$root/build/tower-r7rs
 if [ -n "$only_c" ]; then
     check_built
     exec "$compiler" "$input" $steps $options --library "$root/lib/" ${output:+-o "$output"}

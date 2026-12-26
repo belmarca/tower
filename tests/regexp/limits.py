@@ -2,6 +2,7 @@
 """The bounds that docs/REGEXP.md gives, for a pattern with exponentially many states: compiling it takes about as long as
 compiling another one, and at run time memory does not grow with the text. usage: limits.py directory"""
 import os, resource, subprocess, sys
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 top = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 def cpu(command):

@@ -5,6 +5,7 @@
 #
 # The command is given a program and its arguments. By default the program is
 # compiled. With -f, do more: long runs, many random cases.
+export TOWER_LANGUAGE=core              # of files without imports
 
 here=$(cd "$(dirname "$0")" && pwd)
 full= numbers=1000 fuzz=3000 limit=600

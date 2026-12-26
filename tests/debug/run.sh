@@ -3,6 +3,7 @@
 #
 #     run.sh            check
 #     run.sh --accept   the current output becomes the expected one
+export TOWER_LANGUAGE=core              # of files without imports
 cd "$(dirname "$0")/../.." || exit 1
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too

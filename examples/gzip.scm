@@ -1,7 +1,7 @@
 ;;; gzip.scm -- compress the standard input with zlib: state kept by C,
 ;;; buffers, constants.
 ;;;
-;;;     bin/tower examples/gzip.scm -o gz && ./gz < file | gunzip
+;;;     bin/tower --core examples/gzip.scm -o gz && ./gz < file | gunzip
 
 (host-declare (c "#include <string.h>" "#include <zlib.h>"))
 (host-link (c "-lz"))

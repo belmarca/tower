@@ -1,6 +1,6 @@
 ;;; http.scm -- a small web server: one green thread for each connection.
 ;;;
-;;;     bin/tower examples/http.scm -o http && ./http 8080
+;;;     bin/tower --core examples/http.scm -o http && ./http 8080
 ;;;
 ;;; A client that does not send all of its request within 10 seconds, or takes nothing
 ;;; of the answer for so long, is dropped; a second argument is another number of seconds.

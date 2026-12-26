@@ -5,6 +5,7 @@
 #
 #     run.sh            check
 #     run.sh --accept   the current output becomes the expected one
+export TOWER_LANGUAGE=core              # of files without imports
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 tower=$root/bin/tower

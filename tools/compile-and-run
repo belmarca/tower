@@ -5,6 +5,7 @@
 #
 # The compiled program is kept in build/programs, until it, the compiler, the
 # library or the runtime change. Exit status 99 means that compilation failed.
+export TOWER_LANGUAGE=core              # of files without imports
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 program=$1; shift

@@ -27,6 +27,7 @@ on one processor of ours (TOWER_CORES=1). Then for each program:
 The last line is the geometric mean of the ratios. Compiling takes longer than running: the first time, gcc
 compiles the library for each tree. The programs of the second tree are compiled by its own compiler."""
 import argparse, glob, importlib.machinery, importlib.util, math, os, random, re, resource, shutil, statistics, subprocess, sys, tempfile, tomllib
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 HERE = os.path.realpath(__file__)
 ROOT = os.path.dirname(os.path.dirname(HERE))

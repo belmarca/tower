@@ -3,6 +3,7 @@
 # Python's. Also run by `tower run' and by the REPL; with several threads; with the checks
 # of the runtime and tiny blocks, so that there are collections all the time; and with
 # sanitizers. With -f, more and larger numbers.
+export TOWER_LANGUAGE=core              # of files without imports
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..
 count=600 rounds=1 largest=701

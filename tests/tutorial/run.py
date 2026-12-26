@@ -138,7 +138,7 @@ def main():
     environment["TOWER"] = str(ROOT)
     os.environ["PATH"] = environment["PATH"]
     repls = {"": f"{ROOT}/build/tower-compiler --library {ROOT}/lib/ --repl",      # without rlwrap
-             "tower --r7rs": f"{ROOT}/build/tower-r7rs --library {ROOT}/lib/ --repl"}
+             "tower": f"{ROOT}/build/tower-r7rs --library {ROOT}/lib/ --repl"}
     directory = tempfile.mkdtemp()
     session, blocks, failures, skip = None, 0, 0, False
     text = TEXT.read_text().split("\n")

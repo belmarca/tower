@@ -2,6 +2,7 @@
 # Test threads: the same program on 1, 3 and all cores; with tiny blocks, so that
 # there are collections all the time, and the heap checked at each; and with
 # sanitizers. With -f, repeat each many times.
+export TOWER_LANGUAGE=core              # of files without imports
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..
 rounds=2; [ "$1" = -f ] && rounds=30

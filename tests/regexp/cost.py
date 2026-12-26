@@ -3,6 +3,7 @@
 program that has a trivial procedure in its place. With the usual separate
 compilation. The least of 7 runs. For the table in docs/REGEXP.md."""
 import os, resource, shutil, subprocess, tempfile
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 top = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 patterns = [("a word", "ERROR"), ("a date with groups", "([0-9]+)-([0-9]+)-([0-9]+)"),

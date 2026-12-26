@@ -1,11 +1,11 @@
 # Tower
 
-(A working name.) A small, dynamic, Scheme-like language that compiles itself to
-readable C, built from nothing but a C compiler.
+(A working name.) A Scheme system, R7RS-small, that compiles itself to readable C, built from nothing but
+a C compiler. Below Scheme is a smaller language, the core, in which the system itself is written.
 
     $ make -j8                    # 2300 lines of C interpret the compiler, which compiles itself
     $ make quick                  # after a change in src/, lib/ or runtime/: seconds, but not from the seed
-    $ bin/tower                   # read, evaluate, print
+    $ bin/tower                   # read, evaluate, print: Scheme; with --core, here and below, the core language
     $ bin/tower run prog.scm      # compile and run, at once
     $ bin/tower prog.scm -o prog  # a native program, compiling only what has changed
     $ bin/tower --whole prog.scm -o prog     # all at once, a slow build: for calls between modules in inner loops
@@ -60,10 +60,12 @@ from the seed, and is needed too when `make quick` fails though the sources are 
   as the same program written by hand ([the tour](docs/TUTORIAL.md#11-an-interpreter-that-disappears), [docs/SPECIALIZE.md](docs/SPECIALIZE.md)).
 - **First-class continuations in constant time**, recursion limited by memory only,
   and a parallel garbage collector.
-- **Runs standard Scheme too.** R7RS-small, with hygienic macros and libraries, is a layer
-  on top ([docs/R7RS.md](docs/R7RS.md)). Programs starting with an `import` are compiled that way.
+- **Standard Scheme.** R7RS-small, with hygienic macros and libraries, is a layer
+  on top of the core ([docs/R7RS.md](docs/R7RS.md)). It is the default; `--core` is for programs in the core language.
 
 ## An example
+
+In the core language: `bin/tower run --core primes.scm`.
 
 ```scheme
 (define (count-primes from to)

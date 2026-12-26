@@ -56,7 +56,7 @@ build/quick/stage1.c: $(COMPILER) | build/runtime.a
 # The compiler for R7RS programs: the same with another front end (docs/R7RS.md).
 # With -O2, it takes twice as long to build and is not any faster.
 build/tower-r7rs: build/tower-compiler build/version $(R7RS)
-	TOWER_PARTS=build/r7rs-parts OPT=-O1 LDFLAGS=-rdynamic bin/tower --strict src/r7rs-main.scm -o $@
+	TOWER_PARTS=build/r7rs-parts OPT=-O1 LDFLAGS=-rdynamic bin/tower --core --strict src/r7rs-main.scm -o $@
 
 # Compiled modules (docs/MODULES.md) are good for this compiler, library and runtime only. It never has
 # the version of another: there is none while the compiler is being replaced, and the new one comes at once.

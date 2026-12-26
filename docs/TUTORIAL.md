@@ -19,7 +19,7 @@ Times, and the numbers in names like `x.123`, will be different for you.
 12. [The bootstrap](#12-the-bootstrap)
 
 Build it first, with `make -j8`. For line editing and history in the REPL, install `rlwrap`:
-`bin/tower` uses it if it is there. Below, `tower` is `bin/tower`; put it in your path, or
+`bin/tower` uses it if it is there. The first eight parts are about the core language, in which the system is written, so the REPL there is `tower --core`; Scheme is [part 9](#9-standard-scheme). Below, `tower` is `bin/tower`; put it in your path, or
 make a link to it.
 
 ## 1. The REPL, and errors
@@ -437,7 +437,7 @@ Put this in a file `words.scm`. It counts the words of a line, and has a mistake
 
 ```sh
 $ echo "the cat and the dog and the bird" >input
-$ tower run words.scm input
+$ tower run --core words.scm input
 5 words, the longest is bird
 error: >: not both numbers: ("cat" . 1) ("the" . 3)
   0 in lambda (words.scm:14)
@@ -451,7 +451,7 @@ The backtrace is that of optimized machine code: some procedures are inlined, an
 no frame, and only variables that are still needed are there. `tower debug` starts the REPL instead of ending. It is the one of section 1, so the
 variables of the program can be used:
 
-```repl tower debug words.scm input
+```repl tower debug --core words.scm input
 5 words, the longest is bird
 error: >: not both numbers: ("cat" . 1) ("the" . 3)
   0 in lambda (words.scm:14)
@@ -467,12 +467,12 @@ program that needs nothing of all this, not even a library of ours:
 
 ```sh
 $ sed -i 's/(> a b)/(> (cdr a) (cdr b))/' words.scm
-$ tower words.scm -o words
+$ tower --core words.scm -o words
 ...
 $ ./words input
 5 words, the longest is bird
 most frequent: the
-$ tower words.scm -c | wc -l    # the C code
+$ tower --core words.scm -c | wc -l    # the C code
 ...
 ```
 
@@ -480,7 +480,7 @@ To stop somewhere before it goes wrong, say so at the start: `-b` with a procedu
 procedure to trace. Lines are run by the interpreter, and only in the procedure where you ask for them; the rest
 of the program remains compiled.
 
-```repl tower debug -b words.scm:9 -t longest words.scm input
+```repl tower debug --core -b words.scm:9 -t longest words.scm input
 (longest ("the" "cat" "and" "dog" "bird"))
 stopped at words.scm:9: (car words)
   0 in longest (words.scm:8): words = ("the" "cat" "and" "dog" "bird")
@@ -511,7 +511,7 @@ same as without it, and as fast.
 ```
 
 ```sh
-$ tower profile slow.scm
+$ tower profile --core slow.scm
 6142234
 
 ... samples
@@ -562,7 +562,7 @@ A file that says what it exports is a module. Others `use` it, all of it or some
 ```
 
 ```sh
-$ tower run rpn.scm 3 4 + 5 '*'
+$ tower run --core rpn.scm 3 4 + 5 '*'
 35
 $ ls .tower/stack.[cio]*
 .tower/stack.c
@@ -579,10 +579,10 @@ the program and that part of the library at once: that takes many times as long,
 smaller, and as fast as the other. It is for programs whose inner loops call other modules, or change the library.
 
 ```sh
-$ tower rpn.scm -o rpn
+$ tower --core rpn.scm -o rpn
 $ ./rpn 1 2 -
 -1
-$ tower --whole rpn.scm -o rpn
+$ tower --core --whole rpn.scm -o rpn
 $ ./rpn 1 2 -
 -1
 ```
@@ -607,8 +607,8 @@ Macros can be exported too. All of this is in [MODULES.md](MODULES.md).
 
 ## 9. Standard Scheme
 
-A program that starts with an `import` is an R7RS program: hygienic macros, libraries, strings of
-characters, exact integers of any size and ratios. It is another front end for the same compiler.
+Without `--core`, programs are in Scheme as R7RS defines it: hygienic macros, libraries, strings of
+characters, exact integers of any size and ratios. It is another front end for the same compiler. A program without any `import` has all the standard libraries.
 
 ```scheme fact.scm
 (import (scheme base) (scheme write))
@@ -629,9 +629,9 @@ $ tower run fact.scm
 (435/2 1 3)
 ```
 
-`tower --r7rs` is a REPL for this language, with the same commands, and `tower debug` works too:
+`tower` alone is the REPL for it, with the same commands, and `tower debug` works too:
 
-```repl tower --r7rs
+```repl tower
 Type ,help for help.
 > (define-syntax swap! (syntax-rules () ((_ a b) (let ((tmp a)) (set! a b) (set! b tmp)))))
 > (define tmp 1)
@@ -660,7 +660,7 @@ What differs from the report is listed in [R7RS.md](R7RS.md#deviations).
 
 The macros of the report are rules, and rules cannot say what is wrong. Here is a loop, first with one:
 
-```repl tower --r7rs
+```repl tower
 Type ,help for help.
 > (define-syntax for
     (syntax-rules (in) ((_ x in l body ...) (for-each (lambda (x) body ...) l))))
@@ -745,7 +745,7 @@ variable, `x`, and calls of the program itself:
 the compiler can do all that depends on it only, in advance. `--explain` shows what is left:
 
 ```sh
-$ tower arith.scm -o arith --explain
+$ tower --core arith.scm -o arith --explain
 specialized in factorial: ... steps, ... versions, 0 restarts; ... operations left
 (define (run~1 x) (if (= x 0) 1 (* x (run~1 (- x 1)))))
 (define (factorial x) (run~1 x))
@@ -780,7 +780,7 @@ text; one that is known only when the program runs is interpreted, by the same c
 ```
 
 ```sh
-$ tower run dates.scm
+$ tower run --core dates.scm
 (#(from 12-24 to 12-26 5 10 5 7 8 10) #(from 12-24 to 12-26 14 19 14 16 17 19))
 from 24.12. to 26.12.
 ```

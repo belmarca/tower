@@ -2,6 +2,7 @@
 """What the optimizer puts in the place of a call: in the C of these procedures there are so many closures made, and so many
 calls of a procedure that is not known. And the programs give the right results, whoever inlined what."""
 import os, re, subprocess, sys, tempfile
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..')
 # name, source, closures, unknown calls, a call, its value

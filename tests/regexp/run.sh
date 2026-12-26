@@ -10,6 +10,7 @@
 # compare.py       random patterns and texts, compared with Python's re, with `tower run'. More: compare.py first count
 # Who does not use them pays nothing: the same C as without them.
 # bench.py         is not a test, but makes the table in the document
+export TOWER_LANGUAGE=core              # of files without imports
 cd "$(dirname "$0")/../.." || exit 1
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too

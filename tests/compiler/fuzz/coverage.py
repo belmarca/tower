@@ -13,6 +13,7 @@ import argparse, collections, glob, os, subprocess, sys
 from fuzz import HERE, ROOT, program
 from generate import Generator
 from limited import run, stop_all_on_signals
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 WRITTEN = ['examples/*.scm', 'bench/*.scm', 'src/main.scm', 'tests/lib/test-*.scm', 'tests/threads/*.scm',
            'tests/host/*.scm', 'tests/modules/*/main.scm', 'tests/compiler/*.scm', 'r7:tests/r7rs/[2-6]*.scm']

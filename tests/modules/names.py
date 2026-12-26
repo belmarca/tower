@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from projects import ROOT, Tester, Wrong, run, stop_all_on_signals, write_files
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 # How to use what the library calls so; E is an expression. The other names must not occur in NAMES.
 LIBRARY_MACROS = {

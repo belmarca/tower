@@ -12,6 +12,7 @@ There is no garbage collection in so short a run, so what is allocated costs not
 allocate it. CHEZ and SCHEMEHEAPDIRS as Chez needs them, GSC is Gambit's compiler, BIGLOO Bigloo's.
 """
 import argparse, os, re, shutil, subprocess, sys
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))

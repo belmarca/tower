@@ -14,6 +14,7 @@
 # errors/*.scm     programs for which the compiler has to give up, or complain
 # repl.in          `specialize' with ,compile, and another language in the REPL
 # Then random programs, and the programs that examples/languages/bench measures.
+export TOWER_LANGUAGE=core              # of files without imports
 cd "$(dirname "$0")/../.." || exit 1
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too

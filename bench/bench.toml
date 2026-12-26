@@ -41,7 +41,7 @@ artifact = "{out}"
 label = "Tower (C)"
 language = "scm"
 requires = ["{root}/build/tower-compiler", "gcc"]
-build = ["rm -f {bench}/.tower/{name}.main", "{root}/bin/tower {src} -o {out}"]
+build = ["rm -f {bench}/.tower/{name}.main", "{root}/bin/tower --core {src} -o {out}"]
 run = "{out}"
 artifact = "{out}"
 
@@ -49,7 +49,7 @@ artifact = "{out}"
 label = "Tower, --whole"
 language = "scm"
 requires = ["{root}/build/tower-compiler", "gcc"]
-build = ["{root}/bin/tower --whole {src} -o {out}"]
+build = ["{root}/bin/tower --core --whole {src} -o {out}"]
 run = "{out}"
 artifact = "{out}"
 

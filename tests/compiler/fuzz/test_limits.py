@@ -7,6 +7,7 @@ import os, resource, subprocess, sys, tempfile, time
 
 from fuzz import HEADER, ROOT, outcomes
 from limited import OUTPUT, run
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 failures = 0
 

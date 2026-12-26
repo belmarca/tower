@@ -1,0 +1,35 @@
+mutual #t
+assigned globals ok
+direct and tail ok
+three direct, mutual 0
+1 9 5 arguments ok
+apply, rest 5
+apply of unknown ok
+case-lambda ok
+cond ok
+cond => ok
+cond => known ok
+case ok
+case => ok
+and or ok
+or ok
+when unless ok
+let family ok
+macros ok
+do ok
+guard clause ok
+guard => ok
+call/cc ok
+call/cc unknown ok
+re-entered ok
+call-with-values ok
+call-with-values unknown ok
+eval ok
+loop in eval ok
+delay-force ok
+stream 3000000
+cps ok
+handler ok
+deep, not tail 1000000
+deep2 1000000
+map deep 1000000

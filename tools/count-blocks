@@ -36,6 +36,7 @@ How close it is: 1000 calls more of a recursive procedure are 39340 instructions
 39327 with tools/count-instructions; bench/list-ops.scm with 240 less that with 40 is 281197
 with both."""
 import os, re, subprocess, sys, tempfile
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 COUNTER = r"""
 #include <stdio.h>

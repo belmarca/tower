@@ -31,6 +31,7 @@ import argparse, os, random, re, shutil, sys, threading
 from concurrent.futures import ThreadPoolExecutor
 
 from limited import run, stop_all_on_signals
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))

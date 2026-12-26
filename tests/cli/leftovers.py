@@ -6,6 +6,7 @@
 # The C compiler fails, is killed, fails for one of several parts, or cannot write any more; control-C, SIGTERM or SIGHUP
 # come while it runs, or while our compiler writes the C.
 import glob, os, resource, shutil, signal, subprocess, sys, tempfile, time
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 tower = root + '/bin/tower'

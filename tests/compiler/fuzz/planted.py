@@ -18,6 +18,7 @@ import collections, os, re, shutil, sys
 
 from fuzz import COMPILER_MEMORY, ROOT
 from limited import run, stop_all_on_signals
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 JOBS = os.environ.get('JOBS', '2')
 BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc, changes

@@ -3,6 +3,7 @@
 #
 #     run.sh            check
 #     run.sh --accept   the current output of the debugger becomes the expected one
+export TOWER_LANGUAGE=core              # of files without imports
 cd "$(dirname "$0")/../.." || exit 1
 [ "$TOWER_REPLAY" ] || make -s build/tower-replay || exit 1
 

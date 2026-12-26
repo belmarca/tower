@@ -4,10 +4,10 @@ The core language differs from Scheme on purpose: strings are bytes, overflow is
 error, macros are not hygienic, there are no libraries. R7RS is another language,
 built on the core. The core knows nothing of it and pays nothing for it.
 
-    bin/tower prog.scm -o prog          # if a line starts with (import or (define-library
-    bin/tower --r7rs prog.scm -o prog   # without imports, all the standard libraries are there
+    bin/tower prog.scm -o prog          # without imports, all the standard libraries are there
+    bin/tower --core prog.scm -o prog   # not R7RS: a program in the core language
     bin/tower run prog.scm arg ...      # compile and run at once (0.3 s)
-    bin/tower --r7rs                    # the REPL, with all the standard libraries
+    bin/tower                           # the REPL, with all the standard libraries
     bin/tower debug prog.scm arg ...    # an error starts the REPL, inside the failed computation
     tests/r7rs/run.sh [-v] [section...] # the tests, by section of the report; also `make check-r7rs`
 

@@ -15,7 +15,7 @@ Stress tests find a race if it happens. Two other ways are described here:
           (work) (thread-join t) count))
       'expect (lambda (n) (= n 2)))
 
-    $ bin/tower explore count.scm
+    $ bin/tower explore --core count.scm
     BAD SCHEDULE, found in run 8 (0 ms): wrong result: 1
       main:
         sets thread 1.resume: #f -> <procedure start>   (%spawn, lib/threads.scm)

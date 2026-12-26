@@ -2,6 +2,7 @@
 # Run the operations on threads, and their clean-up, under all schedules, up to some number of them. Then
 # put old bugs back, in a copy, and see that they are found: those of scheduler.c. With -f
 # (`make explore'): hundreds of times more schedules, and also the bugs of the library.
+export TOWER_LANGUAGE=core              # of files without imports
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 runs=300 programs=25 bugs=c optimize=-O0

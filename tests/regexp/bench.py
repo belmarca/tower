@@ -18,6 +18,7 @@ run on 0 bytes.
               code. If the library is there; we declare what we need ourselves
 """
 import os, random, resource, subprocess, sys
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 top = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 build = os.path.join(top, "build/regexp"); os.makedirs(build, exist_ok=True)

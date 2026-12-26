@@ -1,0 +1,16 @@
+;; Direct C functions: many parameters, doubles, different numbers of parameters; each recursive outside of tail position, too.
+(import (scheme base) (scheme write))
+(define N 3000000)
+(define (d9 n a b c d e f g h) (cond ((= n 0) (+ a h)) ((= n -1) (+ 1 (d9 0 a b c d e f g h))) (else (d2 (- n 1) (+ (d9 0 1 0 0 0 0 0 0 0) h -1)))))
+(define (d2 n x) (cond ((= n 0) x) ((= n -1) (+ 1 (d2 0 x))) (else (d9 (- n 1) x 1 2 3 4 5 6 x))))
+(display (d9 N 1 2 3 4 5 6 7 8)) (newline)
+(define (f7 n x y z u v w) (cond ((= n 0) (+ x y z u v w)) ((= n -1) (* 2. (f7 0 x y z u v w))) (else (f1 (- n 1) (+ x .5)))))
+(define (f1 n x) (cond ((= n 0) x) ((= n -1) (* 2. (f1 0 x))) (else (f7 (- n 1) x 1. 2. 3. 4. 5.))))
+(display (f7 N 0. 1. 2. 3. 4. 5.)) (newline)
+;; stopped in the middle again and again by collections and by a second thread; entered again from outside
+(define (tree d) (if (= d 0) '() (cons (tree (- d 1)) (tree (- d 1)))))
+(define (size t) (if (null? t) 1 (+ (size (car t)) (size (cdr t)))))
+(define k #f) (define turns 0)
+(define (walk t) (cond ((null? t) (call/cc (lambda (c) (if (not k) (set! k c)) 1))) (else (let* ((a (walk (car t))) (b (walk (cdr t)))) (+ a b)))))
+(let ((r (walk (tree 12)))) (set! turns (+ turns 1)) (if (not (= r (+ 4095 (if (= turns 1) 1 turns)))) (error "wrong" r turns)) (if (< turns 50) (k (+ turns 1))))
+(display (list turns (size (tree 20)))) (newline)

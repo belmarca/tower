@@ -3,6 +3,7 @@
 # as a build from nothing, after an edit, after undoing it, and with other options; and gcc runs only for the parts that differ.
 #
 #     parts.sh [tree]       ../compiler/fuzz/planted.py gives the tree, with a bug
+export TOWER_LANGUAGE=core              # of files without imports
 root=$(cd "${1:-$(dirname "$0")/../..}" && pwd)
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT

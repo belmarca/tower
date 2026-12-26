@@ -42,6 +42,7 @@ from generate import Generator, size, text
 from limited import run, stop_all_on_signals
 from modules import defined, names, translate, write_modules
 from r7rs import ExactGenerator, R7RSGenerator
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))

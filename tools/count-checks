@@ -16,6 +16,7 @@ How it works: bin/tower --whole compiles, but with this program as CC. It includ
 in the generated C, also in that of the library, which has the same macros with counters.
 """
 import collections, os, re, subprocess, sys, tempfile
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 HERE = os.path.realpath(__file__)
 TOOLS = os.path.dirname(HERE)
