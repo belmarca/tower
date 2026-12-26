@@ -9,6 +9,7 @@ the CPU time of N interleaved runs. Code is the size of the machine code (text s
 less that of a program that only prints 1: that is the runtime and the common library.
 """
 import argparse, os, re, resource, subprocess, sys
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
