@@ -285,7 +285,7 @@ Nothing waits for these; each says what is the case until you decide.
 7. **Host interface:** should `longjmp` over our frames be supported by default or on request; should `host-link` know
    pkg-config; may foreign OS threads call us back; are host values released when the program ends? See HOST.md.
 8. **Chibi's test suite for R7RS.** Decided (23:15): yes, and ecraven's benchmarks. See above.
-9. **Generational collector** (branch `generations`, some 200 lines in the runtime). Measured on 12 programs that allocate a lot, against the collector of 24 December (1.00): CPU time 0.84, time in the
+9. **Decided by the owner on 26 December 2026: no generations; the branch is kept.** Generational collector (branch `generations`, some 200 lines in the runtime). Measured on 12 programs that allocate a lot, against the collector of 24 December (1.00): CPU time 0.84, time in the
    collector 0.52, longest pause 0.71, peak memory 0.83. But each store into an object that may be old gets a test: fannkuch 13% more instructions, fft 11%, bytecode 8%. On 25 December I took one line
    instead, collecting when twice as much has been allocated as was alive: CPU time 0.83, collector 0.65, longest pause 0.98, peak memory 1.07. So generations no longer win time; what
    they bring is memory and short pauses (with 300 MB alive, typical ones took 2 to 4 ms instead of 200; the longest stays long). Now: not merged. I would wait for a program that needs the short pauses

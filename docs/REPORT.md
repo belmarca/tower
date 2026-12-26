@@ -173,8 +173,8 @@ I recommend types over the whole program: they help in all four, make the code s
 
 1. **Hints:** is this order right? Vectors of doubles, `assume` with a trusting build, then unchecked code. I would do the first in any case, since it is safe.
 2. **Type checks:** build the analysis of types over the whole program? Modules compiled separately, `eval` and the REPL would keep their tests.
-3. **Generations:** close the question with "no", and keep the branch as a record? Take the 32 MB limit, with its price?
-4. **R7RS as the default** for files without `import` and for the REPL? Today it is the core language.
+3. **Generations:** decided on 26 December: no; the branch is kept. Still open: take the 32 MB limit, with its price?
+4. **R7RS as the default:** decided on 26 December, and done. `--core` is for the core language.
 5. **Arenas:** drop them, and build typed blocks of raw memory instead?
 6. **C in infix notation:** is the syntax in `docs/INFIX.md` what you want?
 
