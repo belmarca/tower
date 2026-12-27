@@ -26,6 +26,10 @@
 ** test for overflow, its flag has to be saved, and the sum kept in a register meanwhile. */
 #if defined(__GNUC__) && !defined(__clang__)
 # pragma GCC optimize("no-code-hoisting")
+/* Nor may GCC load two words at once that lie side by side, as two arguments in vm.more or two saved variables. They have
+** just been stored one by one, and the processor cannot pass two stores on to one load: that waits until both are in the
+** cache, 13 cycles and more. (Counted loops are vectorized all the same: that is another pass.) */
+# pragma GCC optimize("no-tree-slp-vectorize")
 #endif
 
 #include "word.h"
