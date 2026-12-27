@@ -71,6 +71,7 @@ are named `let`s.
 | type | what it is | literals |
 |---|---|---|
 | `word` | 64 bits. Addresses and bytes are words too | `5` `-1` `#xFF` |
+| `wide` | 128 bits, without a sign: the product of two words | |
 | `double` | a floating point number | `1.5` |
 | `value` | a tagged value, that the rest of the system understands | `#t` `()` `#\a` `"text"` `'(1 2)` `'name` |
 | `void` | nothing; only as a result | |
@@ -110,6 +111,11 @@ operation on words. So a raw word cannot get into a frame, a closure or a heap o
 | `(word->double w) (double->word x)` (truncates; it must fit) | casts | `cvtsi2sd cvttsd2si` | `Number`, `BigInt(Math.trunc(x))` |
 | `+ - * / = < > <= >= flsqrt flfloor` on doubles | the same | `addsd`... | the same |
 | `(eq? a b)` on values | `==` | `cmp` | `===` |
+| `(count-leading-zeros w) (count-trailing-zeros w)` (not of 0) | `__builtin_clzll`, `__builtin_ctzll` | `bsr bsf` | `Math.clz32` of the halves |
+| `(wide* a b) (word->wide a)`: of words without a sign | a product or cast to `unsigned __int128` | `mul`; `xor` | BigInt |
+| `+ -` on wide and wide or word, `<` on wide, `shift-left unsigned-shift-right` of a wide (by 0 to 127) | the same | `add adc`, `sub sbb`, `shld shrd` | BigInt, `asUintN(128, x)` |
+| `(low-word x) (high-word x)` | casts | nothing | `asIntN(64, x)`, `x >> 64n` |
+| `(quotient x w)` of a wide and a word; the result must fit in a word | `/` | `div` | BigInt |
 
 There is no operation that is about C, and none that a machine lacks. C sees plain functions, static in effect, that
 the C compiler inlines; an assembler would see registers and labels, as the code is already in the form of the

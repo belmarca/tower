@@ -671,6 +671,8 @@ word rt_divide(word a, word b);                             /* or STOPPED */
 #define WORD_REMAINDER(a, b)    ((word)((sword)(a) % (sword)(b)))
 #define WORD_SHIFT_RIGHT(a, n)  ((word)((sword)(a) >> (n)))
 
+typedef unsigned __int128 wide;                             /* two words: products, sums of them */
+
 /* Memory at address p. It may hold anything, whatever C thinks it is. */
 typedef word   __attribute__((may_alias)) any_word;
 typedef double __attribute__((may_alias)) any_double;

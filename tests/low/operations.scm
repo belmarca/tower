@@ -72,6 +72,61 @@
 (define-primitive (minus (a value)) value (word->fixnum (- (fixnum->word a))))
 (check 'minus (map minus '(0 5 -5)) '(0 -5 5))
 
+;; ---- Two words
+
+;; Compared with lists of digits in base 2^20, the first one first. Digit i of x, which is of type wide:
+(define-macro (digit-20 x i) `(word->fixnum (bitwise-and (low-word (unsigned-shift-right ,x (* 20 (fixnum->word ,i)))) 1048575)))
+(define-primitive (wide-product (a value) (b value) (i value)) value (digit-20 (wide* (fixnum->word a) (fixnum->word b)) i))
+(define-primitive (wide-sum (a value) (b value) (i value)) value ; a b + b b + a, a loop with a variable that is wide
+  (let ((a (fixnum->word a)) (b (fixnum->word b)))
+    (let loop ((s (word->wide a)) (n 0) (x a))
+      (if (< n 2) (loop (+ s (wide* x b)) (+ n 1) b) (digit-20 s i)))))
+(define-primitive (wide-difference (a value) (b value) (i value)) value ; a b + a - b - a b + b
+  (let* ((a (fixnum->word a)) (b (fixnum->word b)) (p (wide* a b))) (digit-20 (+ (- (- (+ p a) b) p) b) i)))
+(define-primitive (wide-shifted (a value) (n value) (i value)) value (digit-20 (shift-left (word->wide (fixnum->word a)) (fixnum->word n)) i))
+(define-primitive (wide-quotient (a value) (b value) (r value)) value
+  (word->fixnum (quotient (+ (wide* (fixnum->word a) (fixnum->word b)) (fixnum->word r)) (fixnum->word b))))
+(define-primitive (wide-less? (a value) (b value) (c value) (d value)) value
+  (< (wide* (fixnum->word a) (fixnum->word b)) (wide* (fixnum->word c) (fixnum->word d))))
+(define-primitive (high-of-product (a value)) value (word->fixnum (high-word (wide* (fixnum->word a) -1)))) ; words have no sign here
+(define-primitive (high-of-sum (a value)) value (word->fixnum (high-word (+ (word->wide (fixnum->word a)) -1))))
+(define-primitive (high-of-difference (a value)) value (word->fixnum (high-word (- (wide* (fixnum->word a) -1) (word->wide -1)))))
+(define-primitive (zeros-before (a value)) value (word->fixnum (count-leading-zeros (fixnum->word a))))
+(define-primitive (zeros-after (a value)) value (word->fixnum (count-trailing-zeros (fixnum->word a))))
+
+(define (digits-20 n) (map (lambda (i) (if (< i 3) (bitwise-and (shift-right n (* 20 i)) 1048575) 0)) (iota 6)))
+(define (carried l) (let loop ((l l) (carry 0)) (if (null? l) '() (let ((x (+ (car l) carry))) (cons (bitwise-and x 1048575) (loop (cdr l) (shift-right x 20)))))))
+(define (slow-product a b)
+  (let ((x (digits-20 a)) (y (digits-20 b)))
+    (carried (map (lambda (k) (apply + (map (lambda (i) (* (list-ref x i) (list-ref y (- k i)))) (iota (+ k 1))))) (iota 6)))))
+(define (slow-sum . l) (carried (apply map + l)))
+(define (slow-less? x y) (let loop ((x (reverse x)) (y (reverse y))) (cond ((null? x) #f) ((= (car x) (car y)) (loop (cdr x) (cdr y))) (else (< (car x) (car y))))))
+(define (all-digits f) (map f (iota 6)))
+
+(define naturals (filter (lambda (n) (>= n 0)) numbers))
+(define small-naturals (map (lambda (n) (shift-right n 2)) naturals))  ; so that sums of products have 120 bits
+(for-each (lambda (a)
+            (for-each (lambda (b)
+                        (check (list 'wide* a b) (all-digits (lambda (i) (wide-product a b i))) (slow-product a b))
+                        (check (list 'wide-less? a b) (wide-less? a a a b) (slow-less? (slow-product a a) (slow-product a b)))
+                        (if (> b 0) (check (list 'wide-quotient a b) (wide-quotient a b (- b 1)) a)))
+                      naturals)
+            (check (list 'high-word a) (high-of-product a) (if (= a 0) 0 (- a 1)))
+            (check (list 'high-word a) (high-of-sum a) (if (= a 0) 0 1))
+            (check (list 'high-word a) (if (= a 0) 0 (high-of-difference a)) (max 0 (- a 2)))
+            (for-each (lambda (n) (check (list 'wide-shift a n) (all-digits (lambda (i) (wide-shifted a n i))) (slow-product a (shift-left 1 n)))) '(0 1 19 59)))
+          naturals)
+(for-each (lambda (a)
+            (for-each (lambda (b)
+                        (check (list 'wide+ a b) (all-digits (lambda (i) (wide-sum a b i))) (slow-sum (slow-product a b) (slow-product b b) (digits-20 a)))
+                        (check (list 'wide- a b) (all-digits (lambda (i) (wide-difference a b i))) (digits-20 a)))
+                      small-naturals))
+          small-naturals)
+(for-each (lambda (i)
+            (check (list 'count-leading-zeros i) (zeros-before (shift-left 1 i)) (- 63 i))
+            (check (list 'count-trailing-zeros i) (zeros-after (bitwise-or (shift-left 1 i) (shift-left 1 59))) i))
+          (iota 60))
+
 ;; ---- Doubles
 
 (define-primitive (length-of (x double) (y double)) double (flsqrt (+ (* x x) (* y y))))
