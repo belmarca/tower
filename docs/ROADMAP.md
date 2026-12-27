@@ -330,11 +330,11 @@ Nothing waits for these; each says what is the case until you decide.
 ## Ideas from Gerbil
 
 Read on 26 December 2026: the guide of Gerbil Scheme (https://cons.io), a language on top of Gambit. What fits here, in this order:
-1. **Types at the door, a worker behind it.** `(def (f (s :- :string)) ...)`: the public entry checks, the body that known callers reach does not. We
+1. **Types at the door, a worker behind it.** `(def (f (s : :string)) ...)`: the public entry checks, the body that known callers reach does not. We
    have the two entries for direct functions already; branch `types` can use them for parameters that a person has declared.
 2. **Interfaces.** `(interface Readable (reading) => :fixnum)`; an operation is looked up once for a type and then called directly, or known while compiling. It
    is the fast half of a meta-object protocol.
-3. **A dotted name with a type**, `(using (m :- Meter) m.value)`: short, and the access needs no test. A macro over records would do.
+3. **A dotted name with a type**, `(using (m : Meter) m.value)`: short, and after one check at the top the accesses need none. A macro over records would do.
 4. **Iteration that collects**: `(for/collect ((e (in-list l)) when (hit? e)) ...)`, a macro without closures.
 Not taken: Gerbil publishes no measurements of these on the pages we read, so each needs its own proof of gain.
 
