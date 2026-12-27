@@ -110,6 +110,28 @@
   (let ((p (f 1)) (q (f 1 2)) (r (f 1 5)))
     (check 'inner (let* ((a (p)) (b (q)) (c (q)) (d (r))) (list a b c d)) '((0 1) (0 1 3) (0 1 4) (0 1 6)))))
 
+;; Many variables: clauses that only need some of them, with calls in between, so that frames may keep the closure; and as procedures that are only
+;; called, in loops, where they become closures of their own.
+(define (many a b c d e g)
+  (define f
+    (case-lambda
+      ((x) (let ((y ((vector-ref hidden 3) x))) (let ((z ((vector-ref hidden 3) y))) (list a b y z))))
+      ((x y) (let ((z ((vector-ref hidden 3) x))) (list a b c d e g z ((vector-ref hidden 3) y) (f z) a g)))
+      ((x y . more) (let loop ((l more) (s 0)) (if (pair? l) (loop (cdr l) (+ s ((vector-ref hidden 3) (car l)) c d)) (list s e g))))))
+  f)
+(define (many-called a b c d e g n)
+  (define f
+    (case-lambda
+      ((x) (let ((y ((vector-ref hidden 3) x))) (if (> x 0) (+ a b (f (- x 1) y)) (+ a b c d e g))))
+      ((x y) (let ((z ((vector-ref hidden 3) y))) (if (> x 0) (+ c d (f (- x 1))) (- z y a b c d e g))))))
+  (let loop ((i 0) (s 0)) (if (< i n) (loop (+ i 1) (+ s (f 5) (f 4 i))) s)))
+(vector-set! hidden 3 (lambda (x) (make-vector 20 x) (+ x 1)))
+(let ((f (hide (many 1 2 3 4 5 6))))
+  (check 'many-1 (f 10) '(1 2 11 12))
+  (check 'many-2 (f 10 20) '(1 2 3 4 5 6 11 21 (1 2 12 13) 1 6))
+  (check 'many-rest (f 1 2 3 4 5) '(36 5 6)))
+(check 'many-called (many-called 1 2 3 4 5 6 1000) (let ((five (+ 3 7 3 7 3 (- 1 21))) (four (+ 7 3 7 3 (- 1 21)))) (* 1000 (+ five four))))
+
 ;; It is mentioned, but nobody can call it: the program must be linked nevertheless.
 (define (never-called b) (let ((f (lambda l (cons b '())))) (if (procedure? f) 'made (map f (list b)))))
 (define (mentioned) (let ((f (lambda l '(1)))) (if (eq? f (vector-ref hidden 3)) (if (pair? f) (f 1 2) (f)) 'other)))
