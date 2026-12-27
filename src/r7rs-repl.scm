@@ -56,6 +56,12 @@
       (if (ours?) (set! files-read (cons (cons source-file (cons path (hash-of path))) files-read)))
       (read path fold?))))
 
+(set! help-of-language
+  (lambda (text)
+    (string-append (substring text 0 (string-search text "  (use \"file\")"))
+                   "  (import (library))  import it, and load again what has changed of the libraries in use\n"
+                   (substring text (string-search text "  ,compile name") (string-length text)))))
+
 (define (expand-with-changed-libraries x)
   (define (changed? l) (any (lambda (f) (and (string=? (car f) (cdr l)) (not (eqv? (hash-of (cadr f)) (cddr f))))) files-read))
   (define (library l) (table-ref libraries (library-prefix (car l)) #f))
@@ -120,6 +126,13 @@
               (lambda ()
                 (if (top-level-form? x) (expand-program (list x) module)
                     (in-module module (lambda () (expand-r7rs x (module-scopes module)))))))))))))
+
+(set! names-to-complete
+  (lambda ()
+    (let loop ((set (module-scopes (cdr our-world))) (names '()))
+      (if (null? set) names
+          (loop (scopes-others set)
+                (let ((l (scope-bindings (scopes-newest set)))) (append (if (list? l) (map car l) (table-keys l)) names)))))))
 
 (set! show-source (lambda (x) (pretty-print (core-source x) stdout)))
 

@@ -23,6 +23,7 @@ with tempfile.TemporaryDirectory() as directory:
         for w in wanted:
             if w not in got: sys.exit(f'reload: {line}: {got!r} lacks {w!r}')
         return got
+    if '(use "file")' in ask(',help', '(import (library))'): sys.exit('reload: ,help offers what R7RS does not have')
     ask('(import (n) (only (m) answer))')
     ask('(define (ask) (answer))'); ask(',compile ask', 'compiled 1 procedure ')
     ask('(list (ask) (both))', '(old (old old))')

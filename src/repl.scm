@@ -37,6 +37,7 @@
                       them; without a name: all defined so far
   ,ir name            what the compiler makes of a procedure defined here:
   ,c name             its intermediate representation, its C code,
+  ,cpp name           the same with all macros of C expanded,
   ,asm name           and its machine code
   ,explain name       what is left of a definition with (specialize ...)
   ,return expression  make the call to `error', or one at a breakpoint, return this value
@@ -45,6 +46,7 @@
                       without a place: show the breakpoints
   ,unbreak place ...  remove them; without a place: all
   ,step               go on to the next call, or line of a procedure entered this way
+  ,step expression    evaluate it, and stop at the first call of a procedure of yours
   ,next               go on to the next line, not stopping in calls
   ,q                  leave this level (or end of file: control-D)
 ")
@@ -75,6 +77,8 @@
      (set-here! (make-place 1 (leaving leave)))
      (with-handler error-level (lambda () (load-file path))))))
 
+(define (help-of-language text) text)    ; for R7RS: src/r7rs-repl.scm
+
 ;; frames: of the program that was interrupted; resume: returns a value to it, or #f; go: lets
 ;; it go on, or #f
 (define (repl-level level frames guest? resume go)
@@ -93,7 +97,7 @@
     (if (not (and replay-command (replay-command name selected argument value))) (usual-command name)))
   (define (usual-command name)
     (case name
-      ((help h) (write-string repl-help))
+      ((help h) (write-string (help-of-language repl-help)))
       ((b) (show-frames frames stdout))
       ((f) (select! (argument)))
       ((d) (describe (value (argument))))
@@ -122,12 +126,14 @@
       ((compile) (compile-definitions-here! (map procedure-meant (arguments))))
       ((ir) (show-ir (argument)))
       ((c) (show-c (argument)))
+      ((cpp) (show-expanded-c (argument)))
       ((asm) (show-machine-code (argument)))
       ((explain) (explain-definition (argument)))
       ((return) (let ((v (value (argument))))
                   (if resume (resume v) (print "there is nothing to return to"))))
       ((go) (go-on void))
-      ((step) (go-on (lambda () (step! #t))))
+      ((step) (if (more-on-line?) (let ((x (argument))) (step! #t) (show (value x)))
+                  (go-on (lambda () (step! #t)))))
       ((next) (go-on (lambda () (step! #f))))
       ((break) (for-each-possible break-at! (arguments)) (show-breakpoints))
       ((unbreak) (let ((l (arguments))) (if (null? l) (remove-all-breakpoints!) (for-each remove-breakpoint! l))) (show-breakpoints))
@@ -148,9 +154,8 @@
               (with-handler error-level
                 (lambda ()
                   (forget-line-if-interrupted! leave)      ; first, as control-C may come right after the prompt
-                  (write-string (string-append (if language (symbol->string language) "") (if (= level 0) "" (number->string level)) "> "))
-                  (flush-output)
-                  (let ((x (if language (read-line repl-input) (read-with-lines repl-input))))
+                  (prompt! (string-append (if language (symbol->string language) "") (if (= level 0) "" (number->string level)) "> ") language)
+                  (let ((x (next-form language)))
                     (if (not guest?) (release-terminal!))
                     (listen! (current-thread))
                     (cond ((eof-object? x) #f)
@@ -160,10 +165,43 @@
                           (else (step x))))))))))
       (if go-on? (loop) #f))))
 
+;; At a terminal, src/editor.scm reads all of the next expression first, and we append it to what repl-input has. If that still
+;; has something from the line before, this comes first.
+(define editing? #f)
+(define (prompt! text whole-lines?)
+  (define port repl-input)
+  (define rest (substring (input-port-buffer port) (input-port-pos port) (input-port-end port)))
+  (if (not (and (eq? port stdin) (can-edit?) (not (structure-something? (structure-of rest)))))
+      (begin (write-string text) (flush-output))
+      (begin
+        (flush-output stdout)
+        (set! editing? #t)
+        (let ((typed (edit-expression text whole-lines?)))
+          (set! editing? #f)
+          (if typed (add-input! port rest (string-append typed "\n")) (set! at-end? #t))))))
+(define at-end? #f)                      ; control-D
+(define (add-input! port rest typed)
+  (let ((new (string-append rest typed)))
+    (set-input-port-line-start! port (- (input-port-line-start port) (input-port-pos port)))
+    (set-input-port-buffer! port new) (set-input-port-pos! port 0) (set-input-port-end! port (string-length new))))
+(define (next-form language)
+  (cond (at-end? (set! at-end? #f) (eof-object))
+        (language (read-line repl-input))
+        (else (read-with-lines repl-input))))
+
+;; After a mistake in what was typed: without the rest of it.
+(define (forget-rest!)
+  (if (can-edit?) (set-input-port-pos! repl-input (input-port-end repl-input)) (read-line repl-input)))
+
 ;; Control-C while we read: a new prompt.
 (define (forget-line-if-interrupted! leave)
   (let ((reader (current-thread)))
-    (%on-signal 0 (lambda (n) (thread-interrupt! reader (lambda () (newline stdout) (leave #t)))))))
+    (%on-signal 0 (lambda (n) (thread-interrupt! reader (lambda () (if editing? (begin (set! editing? #f) (forget-text!)) (newline stdout)) (leave #t)))))))
+
+(define (more-on-line?)
+  (let loop ((i (input-port-pos repl-input)))
+    (and (< i (input-port-end repl-input))
+         (case (byte-ref (input-port-buffer repl-input) i) ((32) (loop (+ i 1))) ((10) #f) (else #t)))))
 
 ;; What has been read ends here, unless there is more on the line: so (read-line) gets the next one.
 (define (skip-end-of-line!)
@@ -188,7 +226,7 @@
 ;; by the call to `error'.
 (define (error-level c)
   (define (kind? k) (and (condition? c) (eq? (condition-kind c) k)))
-  (if (kind? 'read) (begin (only-message c) (read-line repl-input) ((place-leave (here)) #t)))
+  (if (kind? 'read) (begin (only-message c) (forget-rest!) ((place-leave (here)) #t)))
   (error-level-with c (%whole-stack c (program-frames (call/cc error-frames) (if (kind? 'interrupt) 2 1)))))
 (define (error-level-with c frames)
   (let ((value (enter-level (error-text c) frames frames (can-return? c) (can-return? c))))
@@ -545,7 +583,8 @@
     (let ((port (open-output-string)))
       (generate-c program port '())
       (for-each-line-of-c (get-output-string port) name print)))))
-(define (for-each-line-of-c text name f)
+(define (for-each-line-of-c text name f) (walk-c text name (lambda (line ours?) (if ours? (f line)))))
+(define (walk-c text name f)             ; (f line ours?) for all lines
   (define (comment-name line)            ; or #f
     (and (string-prefix? "/* (" line)
          (let ((space (string-index line #\space 4)) (end (or (string-index line #\) 4) 4)))
@@ -554,8 +593,68 @@
     (if (pair? lines)
         (let* ((made (comment-name (car lines)))
                (ours? (if made (made-from? made name) (and ours? (not (string-prefix? "#" (car lines)))))))
-          (if ours? (f (car lines)))
+          (f (car lines) ours?)
           (loop (cdr lines) ours?)))))
+
+;; The same after the preprocessor of C: between these two comments, which it keeps, is what we want of its output.
+(define (show-expanded-c name)
+  (define start "/* >>> tower */") (define end "/* <<< tower */")
+  (with-compiled name
+    (lambda (program name)
+      (let ((text (with-temporary-directory
+                    (lambda (directory)
+                      (define file (string-append directory "module"))
+                      (define inside? #f)
+                      (define marked '())
+                      (define (add! line) (set! marked (cons "\n" (cons line marked))))
+                      (write-c program (string-append file ".c") (map unit-name (used-units)))
+                      (walk-c (read-file (string-append file ".c")) name
+                        (lambda (line ours?)
+                          (if (not (eq? ours? inside?)) (add! (if ours? start end)))
+                          (set! inside? ours?)
+                          (add! line)))
+                      (write-file (string-append file ".c") (string-append* (reverse marked)))
+                      (if (not (= 0 (%run-command (string-append (compiler-command) (include-option) "-E -C -P " (quoted (string-append file ".c"))
+                                                                 " > " (quoted (string-append file ".i"))))))
+                          (error "cannot expand the C code: gcc failed"))
+                      (read-file (string-append file ".i"))))))
+        (let loop ((lines (string-split text #\newline)) (ours? #f))
+          (if (pair? lines)
+              (cond ((string=? (car lines) start) (loop (cdr lines) #t))
+                    ((string=? (car lines) end) (loop (cdr lines) #f))
+                    (else (if ours? (for-each print (lines-of-c (car lines)))) (loop (cdr lines) ours?)))))))))
+
+;; A macro becomes one line. If that is long: a new one after each { and ; and before }, unless they stand in parentheses.
+(define (lines-of-c line)
+  (define n (string-length line))
+  (define (spaces i) (if (and (< i n) (char=? (string-ref line i) #\space)) (spaces (+ i 1)) i))
+  (define margin (let ((i (spaces 0))) (if (= i 1) 0 i)))
+  (define (piece from to margin) (string-append (make-string margin 32) (substring line from to)))
+  (if (<= n 110) (list (piece (spaces 0) n margin))
+      (let loop ((i (spaces 0)) (from (spaces 0)) (depth 0) (margin margin) (result '()))
+        (define (cut to margin result)
+          (cond ((<= to from) result)
+                ((char=? (string-ref line (- to 1)) #\space) (cut (- to 1) margin result))
+                (else (cons (piece from to margin) result))))
+        (if (>= i n) (reverse (cut n margin result))
+            (case (string-ref line i)
+              ((#\( #\[) (loop (+ i 1) from (+ depth 1) margin result))
+              ((#\) #\]) (loop (+ i 1) from (- depth 1) margin result))
+              ((#\" #\') (loop (after-quoted line i) from depth margin result))
+              ((#\{) (if (> depth 0) (loop (+ i 1) from depth margin result)
+                         (let ((next (spaces (+ i 1)))) (loop next next depth (+ margin 4) (cut (+ i 1) margin result)))))
+              ((#\;) (if (> depth 0) (loop (+ i 1) from depth margin result)
+                         (let ((next (spaces (+ i 1)))) (loop next next depth margin (cut (+ i 1) margin result)))))
+              ((#\}) (if (> depth 0) (loop (+ i 1) from depth margin result)
+                         (loop (+ i 1) i depth (max 0 (- margin 4)) (cut i margin result))))
+              (else (loop (+ i 1) from depth margin result)))))))
+(define (after-quoted line i)            ; "..." or '...' starts at i
+  (let ((mark (string-ref line i)))
+    (let loop ((i (+ i 1)))
+      (cond ((>= i (string-length line)) i)
+            ((char=? (string-ref line i) #\\) (loop (+ i 2)))
+            ((char=? (string-ref line i) mark) (+ i 1))
+            (else (loop (+ i 1)))))))
 
 ;; Its segments, with the names that they have in C, as objdump of the GNU binutils shows them.
 (define (show-machine-code name)

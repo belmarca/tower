@@ -141,7 +141,7 @@ check-cli: all                 # bin/tower: mistakes of all kinds must give help
 check-examples: all            # the larger programs in examples/
 	tests/examples/run.sh
 
-check-tutorial: all            # the examples of docs/TUTORIAL.md
+check-tutorial: all            # the examples of docs/TUTORIAL.md and docs/REPL.md
 	tests/tutorial/run.py
 
 check-threads: all

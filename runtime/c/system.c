@@ -5,6 +5,8 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/ioctl.h>
+#include <termios.h>
 #include <time.h>
 #include <unistd.h>
 #include "runtime.h"
@@ -385,15 +387,16 @@ SEGMENT(rt_error_text)
     RETURN(intern(text, strlen(text), &vm));
 }
 
-/* (%open path mode): 0 read, 1 write, 2 write an executable */
+/* (%open path mode): 0 read, 1 write, 2 write an executable, 3 write at the end of a file that only we may read */
 SEGMENT(rt_open)
 {
-    static const int flags[] = { O_RDONLY, O_WRONLY | O_CREAT | O_TRUNC, O_WRONLY | O_CREAT | O_TRUNC };
-    if (!IS_STRING(a1) || !IS_FIXNUM(a2) || a2 > FIX(2)) FAIL("%open", a1, a2);
+    static const int flags[] = { O_RDONLY, O_WRONLY | O_CREAT | O_TRUNC, O_WRONLY | O_CREAT | O_TRUNC,
+                                 O_WRONLY | O_CREAT | O_APPEND };
+    if (!IS_STRING(a1) || !IS_FIXNUM(a2) || a2 > FIX(3)) FAIL("%open", a1, a2);
     char path[PATH_BYTES];
     int error = c_path(a1, path);
     if (error) RETURN(FIX(error));
-    int fd = REPLAYED('o', open(path, flags[UNFIX(a2)] | O_CLOEXEC, a2 == FIX(2) ? 0777 : 0666));
+    int fd = REPLAYED('o', open(path, flags[UNFIX(a2)] | O_CLOEXEC, a2 == FIX(2) ? 0777 : a2 == FIX(3) ? 0600 : 0666));
     RETURN(FIX(fd < 0 ? -REPLAYED('e', errno) : fd));
 }
 
@@ -420,6 +423,40 @@ SEGMENT(rt_exit)
 SEGMENT(rt_terminalP)
 {
     RETURN(IS_FIXNUM(a1) && isatty((int)UNFIX(a1)) ? TRUE : FALSE);
+}
+
+/* (%edit-terminal fd on?): for a line editor, each byte is there at once, and none is shown; control-C is still a signal.
+** Returns the width, or #f if fd is no terminal. Off, or when the program ends: as it was before. */
+static struct termios usual_terminal;
+static int edited_terminal = -1;
+
+static void restore_terminal(void)
+{
+    if (edited_terminal >= 0) tcsetattr(edited_terminal, TCSADRAIN, &usual_terminal);
+    edited_terminal = -1;
+}
+
+SEGMENT(rt_edit_terminal)
+{
+    int fd = IS_FIXNUM(a1) ? (int)UNFIX(a1) : -1;
+    if (a2 == FALSE) {
+        restore_terminal();
+        RETURN(FALSE);
+    }
+    if (edited_terminal < 0) {
+        static int registered;
+        if (tcgetattr(fd, &usual_terminal)) RETURN(FALSE);
+        if (!registered++) atexit(restore_terminal);
+        struct termios t = usual_terminal;
+        t.c_lflag &= ~(tcflag_t)(ICANON | ECHO | IEXTEN);
+        t.c_iflag &= ~(tcflag_t)(IXON | ICRNL | INLCR | ISTRIP);
+        t.c_cc[VMIN] = 1;
+        t.c_cc[VTIME] = 0;
+        if (tcsetattr(fd, TCSADRAIN, &t)) RETURN(FALSE);
+        edited_terminal = fd;
+    }
+    struct winsize size;
+    RETURN(ioctl(fd, TIOCGWINSZ, &size) ? FALSE : FIX(size.ws_col));
 }
 
 word clock_ns(void)
