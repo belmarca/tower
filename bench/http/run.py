@@ -141,8 +141,12 @@ class Server:
         for name in sorted(os.listdir(self.logs)):
             if name.startswith('output'):
                 with open(f'{self.logs}/{name}') as f: print(f.read()[:2000])
+        with open('/proc/net/tcp') as f: lines = [l.split() for l in f if f':{self.port:04X} ' in l]
+        for (local, remote, state), n in collections.Counter((l[1] if l[1].endswith(f':{self.port:04X}') else 'other', l[2] if l[2].endswith(f':{self.port:04X}') else 'other', l[3])
+                                                             for l in lines).items(): print(f'port {self.port:04X}: from {local} to {remote}, state {state}: {n}')
+        if shutil.which('ss'): print(subprocess.run(['ss', '-tlnp', f'sport = :{self.port}'], capture_output=True, text=True).stdout)
         self.stop()
-        sys.exit(f'{self.system}: does not answer')
+        sys.exit(f'{self.system}, {len(self.processes)} processes: does not answer')
 
     def check(self):
         """The same answers from all."""
@@ -201,6 +205,8 @@ class Server:
             except subprocess.TimeoutExpired:
                 os.killpg(p.pid, signal.SIGKILL)
                 p.wait()
+        end = time.time() + 10                              # the workers of Node can outlive the process that we know, and hold the port
+        while self.listening() and time.time() < end: time.sleep(.005)
         shutil.rmtree(self.logs, ignore_errors=True)
 
 def load(server, workload, mode, seconds, warm, cpus, connections, www):
@@ -266,14 +272,12 @@ def main():
             with open(f'{www}/{name}.txt', 'wb') as f: f.write((b'%s, a line of text for a benchmark of web servers\n' % name.encode() * (size // 40 + 1))[:size])
         systems = build(systems, a.gerbil, tmp)
         if not systems: sys.exit('nothing to measure')
-        # Few ports, as the firewall keeps an entry for each pair of them. But several processes of gxhttpd share theirs by SO_REUSEPORT
-        # alone, and as long as their last connections are in TIME_WAIT the system refuses it to servers that have only SO_REUSEADDR.
-        port, shared_port = free_port(), free_port()
+        port = free_port()                                  # one for all, as the firewall keeps an entry for each pair of ports
         print(f'servers on processors {server_cpus[:max(workers)]}, clients on {client_cpus}, {a.connections} connections, {seconds:g} s each, load average {os.getloadavg()[0]:.1f}', flush=True)
         for run in range(1 if a.count else a.runs):
             for w in workers:
                 for s in systems[run % len(systems):] + systems[:run % len(systems)]:
-                    server = Server(s, w, server_cpus, shared_port if s in HEAPS and w > 1 else port, www, tmp, a.gerbil)
+                    server = Server(s, w, server_cpus, port, www, tmp, a.gerbil)
                     if run == 0 and s != 'canned': server.check()
                     first = 'small' if s == 'canned' else workloads[0]
                     if a.count:
