@@ -26,6 +26,10 @@
 ** test for overflow, its flag has to be saved, and the sum kept in a register meanwhile. */
 #if defined(__GNUC__) && !defined(__clang__)
 # pragma GCC optimize("no-code-hoisting")
+/* Nor may GCC load two words at once that lie side by side, as two arguments in vm.more or two saved variables. They have
+** just been stored one by one, and the processor cannot pass two stores on to one load: that waits until both are in the
+** cache. (Counted loops are vectorized all the same: that is another pass.) */
+# pragma GCC optimize("no-tree-slp-vectorize")
 #endif
 
 #include "word.h"
@@ -113,7 +117,11 @@ void let_in(void);
 
 /* The processor we run on. An OS thread is a processor, so this is a variable
 ** of the thread: on x86-64, reached through %fs in a single instruction. */
+#if defined(FOR_MODULE) && !defined(FOR_EXECUTABLE)
 extern _Thread_local struct processor vm;
+#else                           /* in the same executable: its offset is a constant, and no register is needed for it */
+extern _Thread_local struct processor vm __attribute__((tls_model("local-exec")));
+#endif
 
 #define REGISTERS   word *sp, word *hp, word self, word a1, word a2, word a3
 
@@ -306,7 +314,7 @@ _Noreturn void space_error(const char *segment);
         word left = ((limit) - (a)) / FIX(step);                          \
         if (left < rounds) rounds = left;                                 \
     } while (0)
-#define ROOM_FOR_ROUNDS(a)  ((sword)(a) < (sword)1 << 62)   /* grows by less than 2^20 * 2^10 */
+#define ROOM_FOR_ROUNDS(a)  ((a) + ((word)1 << 62) < (word)1 << 63)   /* |a| < 2^62; it grows or falls by less than 2^20 * 2^10 */
 
 /*
 ** With -DREPLAY, for programs whose run is recorded or replayed (replay.c): the

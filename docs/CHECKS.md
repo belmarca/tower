@@ -54,6 +54,9 @@ debugger and in modules the test stays: there, a definition can fail, and one go
 - **Two operations in one place**, `(usually S' S)`, for what follows. The versions differ in more than operations: where a test is decided, a
   whole branch disappears.
 
+- **Reading the word of the polls as `volatile`** in place of `__atomic_load_n`, which for GCC may change all memory, so that loops could keep variables and lengths in registers.
+  Tried on 27 December: puzzle 0.97 of the instructions, nqueens 0.99, matrix 0.99, fft, simplex, matmul, fannkuch 1.00, quicksort and sha256 1.01, sieve without tests 1.09. GCC does not move what is read behind a condition anyway.
+
 ## Which polls are needed (not started)
 
 A poll asks two things with one comparison (`vm.h`): is there space, and does somebody want us to stop? What it costs on x86-64, from the

@@ -80,7 +80,10 @@ SEGMENT(rt_stack_frame)
     word code = image[i], *values = image + i + 1;
     if (code == CODE(rt_restart)) code = CODE((segment)(uintptr_t)image[i + 1]), values = image + i + 4;
     const struct code_info *c = find_code(code);
-    if (values != image + i + 1) next = i + 4 + UNFIX(image[i + 2]);
+    if (values != image + i + 1) {
+        next = i + 4 + UNFIX(image[i + 2]);
+        if (c && IS_PAIR(c->saved) && !IS_SYMBOL(CAR(c->saved))) values--;      /* the first is in the closure: see live.scm */
+    }
     else if (c) for (word l = c->saved; IS_PAIR(l); l = CDR(l)) next++;
     else while (next < end && TAG_OF(image[next]) != TAG_CODE) next++;
     size_t skipped = values - (image + i), n = next - i - skipped + 6;
@@ -94,7 +97,7 @@ SEGMENT(rt_stack_frame)
     VECTOR_REF(frame, 2) = FIX(next);
     VECTOR_REF(frame, 3) = k;
     VECTOR_REF(frame, 4) = FIX(cuts);
-    VECTOR_REF(frame, 5) = skipped > 1 && IS_CLOSURE(values[-1]) ? values[-1] : FALSE;
+    VECTOR_REF(frame, 5) = skipped > 1 && IS_CLOSURE(image[i + 3]) ? image[i + 3] : FALSE;
     for (size_t j = 6; j < n; j++) VECTOR_REF(frame, j) = value_of(values[j - 6]);
     RETURN(frame);
 }

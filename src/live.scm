@@ -69,4 +69,40 @@
               (walk (list-ref t 4))))))
 
 (define (annotate-live t)
-  (let ((t (annotate t))) (expand-labels! t) t))
+  (let ((t (annotate t))) (expand-labels! t) (pack-captured! t) t))
+
+;; A closure holds the variables that it has captured as long as it lives. So where two or more of them are still needed, one
+;; word is saved in their place, the closure, and they are fetched from it again when they are used. A `pack' in a set stands for that.
+;; It is always in `self' where a segment goes on: jumps to joins and loops pass it there.
+;; If a set at a label has one, so do all sets on the way there: they contain these variables, too. That is why it does not matter whether
+;; one variable alone is worth it. But if one of the variables is not needed any more, what it holds must not live on because of that: then
+;; each is saved. (Chez Scheme and Gambit keep the closure in frames in any case.)
+(define-record pack vars)                ; ((variable . the operation that fetches it) ...)
+
+(define captured-by-all 0)               ; if this is a clause (clauses.scm): the variables in the closure that it shares with others. It fetches only its own.
+
+(define (pack-captured! t)
+  (define places '())
+  (define (all-fetched?) (>= (length (filter (lambda (e) (eq? (cadr e) 'free)) places)) captured-by-all))
+  (define (note! t)
+    (case (car t)
+      ((let) (if (and (pair? (caddr t)) (memq (car (caddr t)) '(free self)))
+                 (set! places (cons (cons (cadr t) (caddr t)) places)))
+             (note! (cadddr t)))
+      ((do) (note! (caddr t)))))
+  (define (packed set)
+    (let ((inside (filter (lambda (e) (memq (car e) set)) places)))
+      (if (or (null? inside) (null? (cdr inside)) (any (lambda (e) (and (eq? (cadr e) 'free) (not (memq (car e) set)))) places)) set
+          (append (remove (lambda (x) (assq x places)) set) (list (make-pack (reverse inside)))))))
+  (define (walk! t)
+    (case (car t)
+      ((let) (walk! (cadddr t)))
+      ((do) (walk! (caddr t)))
+      ((call) (set-car! (list-tail t 5) (packed (list-ref t 5))) (walk! (list-ref t 4)))
+      ((if) (walk! (caddr t)) (walk! (cadddr t)))
+      ((join) (set-label-info! (cadr t) (packed (label-info (cadr t)))) (walk! (cadddr t)) (walk! (list-ref t 4)))
+      ((loop) (set-label-info! (cadr t) (packed (label-info (cadr t)))) (walk! (list-ref t 4)))))
+  (when (not count-tests?)                ; else it is recorded: replay.c looks for variables in frames
+    (note! t)
+    (if (and (pair? places) (all-fetched?)) (walk! t))))
+(define (pack-of set) (and (pair? set) (let ((x (last set))) (and (pack? x) x))))

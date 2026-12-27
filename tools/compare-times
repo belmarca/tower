@@ -8,7 +8,7 @@
                                                    ecraven's (see tools/r7rs-benchmarks), or r7rs/all
     tools/compare-times . . --new-opt "-O2 -falign-loops=32"      the same tree, other options for gcc
         --runs N        of each executable (5)
-        --old-opt, --new-opt     OPT for bin/tower (-O2)
+        --old-opt, --new-opt     OPT for bin/tower (what it takes by itself)
         --whole         compile with bin/tower --whole
         --same          the programs of NEW's bench/ in both trees, not each its own; so, too, if OLD does not have one
 
@@ -94,7 +94,7 @@ class Program:
                 source = f"{self.o.new}/bench/{self.name}.scm"
             shutil.copy(source, here)
             shutil.copytree(self.o.new + "/bench/support", here + "/support")
-        environment = dict(os.environ, OPT=opt, CC=f"{sys.executable} {HERE} --cc")
+        environment = dict(os.environ, **({"OPT": opt} if opt else {}), CC=f"{sys.executable} {HERE} --cc")
         made = subprocess.run([tree + "/bin/tower", *["--whole"] * self.o.whole, base + ".scm", "-o", base], cwd=here, env=environment,
                               capture_output=True, text=True)
         if made.returncode or not os.path.exists(f"{here}/{base}.0"):
@@ -136,8 +136,8 @@ def main():
     p.add_argument("new")
     p.add_argument("programs", nargs="*")
     p.add_argument("--runs", type=int, default=5)
-    p.add_argument("--old-opt", default="-O2")
-    p.add_argument("--new-opt", default="-O2")
+    p.add_argument("--old-opt")
+    p.add_argument("--new-opt")
     p.add_argument("--r7rs")
     p.add_argument("--whole", action="store_true")
     p.add_argument("--same", action="store_true")

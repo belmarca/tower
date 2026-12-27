@@ -155,7 +155,7 @@
 
 (define (stop-at segment self args)      ; args: C expressions
   (string-append "STOP_AT(" (commas (cons segment (cons self (cons (number->string (length args)) args)))) ")"))
-(define (stop-at-label l args) (stop-at (label-segment l) "NOTHING" (append (map atom-c args) (map atom-c (label-info l)))))
+(define (stop-at-label l args) (stop-at (label-segment l) (if (pack-of (label-info l)) "self" "NOTHING") (label-arguments l args)))
 
 ;; The words that operation s allocates; and those of t before its next call or loop.
 (define (words-of s)
@@ -210,16 +210,15 @@
        (know-label! l #t params body)
        (for-each (lambda (p a) (emit "    " (declare-c p) " = " (atom-c a) ";\n")) params (cadddr t))
        (set! inline-labels (cons entry inline-labels))
-       (emit "  " (label-c l) ":;\n    {\n")
-       (in-segment (stop-at-label l params) body #f)
-       (emit "    }\n")
+       (emit "  " (label-c l) ":;\n")
+       (emit-rounds l params body (lambda () (in-segment (stop-at-label l params) body #f)))
        (set! inline-labels (delete-entry entry inline-labels))))
     ((goto)
      (let* ((l (cadr t)) (code (cdr (assq l label-code))))
-       (if (and (car code) (not (or tested? space?))) (test-interrupt (stop-at-label l (cddr t))))
+       (if (and (car code) (not (or tested? space? (next-round? l)))) (test-interrupt (stop-at-label l (cddr t))))
        (set-cdr! (assq l inline-labels) #t)
        (assign-parallel (cadr code) (cddr t))
-       (emit "    goto " (label-c l) ";\n")))))
+       (emit "    goto " (if (car code) (round-label l) (label-c l)) ";\n")))))
 
 (define (test-stack tested?) (if (not tested?) (emit "    if (!STACK_LEFT) " (stop-c) ";\n")))
 (define (test-interrupt how-to-stop) (emit "    if (!NO_INTERRUPT) " how-to-stop ";\n"))

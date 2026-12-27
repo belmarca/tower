@@ -95,7 +95,7 @@
              ((global %global) (if (not (symbol? (cadr s))) (complain "not a name:" s)))
              ((set-global!) (count= s 3 s) (atom (caddr s) scope)
               (if (table-ref global-slots (cadr s) #f) (stored! (table-ref global-slots (cadr s) #f) (caddr s) scope s)))
-             ((closure) (target (cadr s) (length (cddr s)) s) (atoms (cddr s) scope) (called-by-anybody (cadr s))
+             ((closure) (target (cadr s) (length (cddr s)) s) (atoms (cddr s) scope) (if (not (table-has? only-called (cadr s))) (called-by-anybody (cadr s)))
               (if (notes-of (cadr s)) (all-stored! (notes-free (notes-of (cadr s))) (cddr s) scope s)))
              ((closure-set!) (count= s 4 s) (atom (cadr s) scope) (atom (cadddr s) scope)
               (if (not (fixnum? (caddr s))) (complain "not an index:" s)))
@@ -118,6 +118,8 @@
                       ((memq (car s) '(%flcomplex %flmagnitude %flquotient-real %flquotient-imag))
                        (for-each (lambda (a) (flonum a scope s)) (cdr s)))
                       ((computes-doubles? s scope) (for-each (lambda (a) (number a scope)) (cdr s)))
+                      ;; It believes places.scm, and so it can only stand where that has said it.
+                      ((eq? (car s) '%flonum) (flonum (cadr s) scope s))
                       (else (atoms (cdr s) scope)))))))))
        (define (number a scope)           ; needed only as a double
          (if (not (and (var? a) (memq a scope))) (atom a scope)))
@@ -125,7 +127,7 @@
          (number a scope)
          (if (not (flonum-value? a scope)) (complain "a raw double, but maybe no flonum:" a where)))
        (define (computes-doubles? s scope)
-         (or (memq (car s) '(%fl+ %fl- %fl* %fl/ %fl= %fl< %fl> %fl<= %fl>=))
+         (or (memq (car s) '(%fl+ %fl- %fl* %fl/ %fl= %fl< %fl> %fl<= %fl>= %promised-flonum))
              (and (memq (car s) '(+ - * %negate / = < > <= >=)) (any (lambda (a) (flonum-value? a scope)) (cdr s)))))
 
        (define (condition c scope)
@@ -146,6 +148,7 @@
                          (if (notes-of (cadr f)) (all-stored! (notes-params (notes-of (cadr f))) args scope f))
                          (if (not (eq? (> (list-ref p 4) 0) (pair? (cddr f))))
                              (complain "closure missing, or not needed:" f))))))
+               ((and (pair? f) (eq? (car f) 'unchecked)) (count= f 2 f) (atom (cadr f) scope))
                (else (atom f scope))))
 
        ;; x is about to hold the value of s. Besides its variables, a scope tells
@@ -162,7 +165,7 @@
                (else (let ((p (primitive (car s)))) (and p (eq? (primitive-result p) 'flo))))))
        ;; After s has succeeded, operands that must be flonums are known to be.
        (define (succeeded s scope)
-         (let ((e (and (pair? s) (table-ref checked-operations (car s) #f))))
+         (let ((e (and (pair? s) (if (eq? (car s) '%promised-flonum) '((flo)) (table-ref checked-operations (car s) #f)))))
            (if (not e) scope
                (let loop ((l (cdr s)) (wanted (car e)) (scope scope))
                  (cond ((or (null? l) (null? wanted)) scope)

@@ -217,7 +217,7 @@
           ((free self) #f)
           ((global %global) (name! (cadr s)))
           ((known) (name! (cadr s)) (values! (cddr s)))
-          ((closure) (escape! (cadr s)) (values! (cddr s)))
+          ((closure) (if (table-has? only-called (cadr s)) (reach! (cadr s)) (escape! (cadr s))) (values! (cddr s)))
           ((set-global!) (value! (caddr s)))
           ((closure-set!) (value! (cadddr s)))
           ((%record) (values! (cddr s)))

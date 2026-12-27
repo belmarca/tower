@@ -14,8 +14,10 @@
 
 ;; The same object serves for shared objects and executables. What a module
 ;; defines is hidden from others, except for its description, `struct module'.
+;; -O3 is for the program and its modules only. With a library compiled so, executables are a third larger instead of 4%, for little more
+;; speed (docs/PERFORMANCE.md, "Other options for GCC").
 (define (compiler-command)
-  (string-append (setting "CC" "gcc") " -std=gnu23 " (setting "OPT" "-O2") " "
+  (string-append (setting "CC" "gcc") " -std=gnu23 " (setting "OPT" "-O3") " "
                  (setting "CFLAGS" "") (if (string-search (setting "CFLAGS" "") "-fsanitize") "" " -DFRAMES_FOR_GDB")
                  " -w -fno-math-errno -fPIC -fno-plt -fvisibility=hidden -ftls-model=initial-exec -DFOR_MODULE"))
 (define (runtime-directory) (string-append library-directory "../runtime/c"))
@@ -114,7 +116,7 @@
   (define (installed word)
     (if (string-index word #\/) (time-of word)
         (any (lambda (directory) (time-of (string-append directory "/" word))) (string-split (setting "PATH" "") #\:))))
-  (list (read-file (string-append library-directory "../build/version")) compiler-language (map installed (string-split (setting "CC" "gcc") #\space))))
+  (list (read-file (string-append library-directory "../build/version")) (if always-safe? (list compiler-language 'safe) compiler-language) (map installed (string-split (setting "CC" "gcc") #\space))))
 (define (made-from sources object)
   (list 'made-from (compiler-version)
         (if (relative-options? (compiler-command)) (cons (compiler-command) (setting "PWD" "")) (compiler-command))
@@ -133,7 +135,7 @@
 ;; By a new process, as output must not depend on what this one has done. The parent of the shell is us.
 ;; waiting: the modules that wait for this one.
 (define (compiled? path waiting . options)
-  (let ((arguments (append options (list "--library" library-directory "--module" path) waiting)))
+  (let ((arguments (append options (if always-safe? '("--safe") '()) (list "--library" library-directory "--module" path) waiting)))
     (= 0 (%run-command (string-append* (cons "/proc/$PPID/exe" (map (lambda (a) (string-append " " (quoted a))) arguments)))))))
 
 (define (current-unit path)              ; or #f
@@ -218,15 +220,17 @@
 ;; In the directory `kept', or #f, are the objects of the parts from last time. Their names are hashes of all
 ;; that gcc makes them from. So those that are there need not be compiled, and only those of now are left. But a part
 ;; that reads a header of the program, as host code may, is not kept.
-(define (compile-object directory file shell kept)
+(define (compile-object directory file shell kept . for-executable)
+  (define compiler                       ; the main program of an executable need not find its variables, and those of the runtime, through tables
+    (if (null? for-executable) (compiler-command) (string-append (compiler-command) " -fPIE -DFOR_EXECUTABLE")))
   (define (name extension) (quoted (string-append directory file extension)))
   (define cut (string-append directory "parts/"))          ; there, parts.awk writes 0/file.c, 1/file.c ...
   (define command
-    (string-append (compiler-command) (include-option) "-ffile-prefix-map=" (quoted cut) "$0/= -MMD -DPART=$0 -c "
+    (string-append compiler (include-option) "-ffile-prefix-map=" (quoted cut) "$0/= -MMD -DPART=$0 -c "
                    (quoted cut) "$0/" (quoted (string-append file ".c")) " -o " (quoted cut) "$1.o -MF " (quoted cut) "$1.d"))
   (define all (if (any (lambda (w) (string-prefix? "-g" w)) (string-split command #\space)) (hash-of (string-append directory file ".c")) 0))
   (define parts                          ; their names. With -g, lines of the whole file are in each object
-    (map (lambda (hash) (hash-name (with-output-to-string (lambda () (write (list (compiler-version) (compiler-command) hash all))))))
+    (map (lambda (hash) (hash-name (with-output-to-string (lambda () (write (list (compiler-version) compiler hash all))))))
          (reverse part-hashes)))
   (shell "mkdir " (quoted cut) " && FILE=" (quoted (string-append file ".c")) " TO=" (quoted cut) " awk -f "
          (quoted (string-append (runtime-directory) "/parts.awk")) " < " (name ".c"))
@@ -292,7 +296,7 @@
   (lambda (path arguments)
     (define (shell . parts) (if (not (= 0 (%run-command (string-append* parts)))) (exit 65)))
     (define (link object exact? modules options)
-      (shell "library=$(CFLAGS=$LIBRARY_CFLAGS \"$TOWER\" --archive " (if exact? "exact" "plain") ") && "
+      (shell "library=$(CFLAGS=$LIBRARY_CFLAGS OPT=$LIBRARY_OPT \"$TOWER\" --archive " (if exact? "exact" "plain") ") && "
              (compiler-command) " " (quoted object) (object-files modules) " \"$library\" $LINK" options
              " -lpthread -lm -o " (quoted (car arguments)) " && objcopy --wildcard -N 'k_*' -N 's_*' " (quoted (car arguments))))
     ;; The same for a main program that is kept: nothing, if that is what is there already.
@@ -320,11 +324,11 @@
           (let ((program (compile path compile-program report)) (units (used-units)))
             (define (make directory file shell)
               (define leaves (string-append directory file ".leaves"))
-              (shell "library=$(CFLAGS=$LIBRARY_CFLAGS \"$TOWER\" --archive " (if (exact?) "exact" "plain") ") && cp \"$library.leaves\" " (quoted leaves))
+              (shell "library=$(CFLAGS=$LIBRARY_CFLAGS OPT=$LIBRARY_OPT \"$TOWER\" --archive " (if (exact?) "exact" "plain") ") && cp \"$library.leaves\" " (quoted leaves))
               (set! library-leaves (car (read-from-string (read-file leaves))))
               (shell "rm " (quoted leaves))
               (write-c program (string-append directory file ".c") (map unit-name units))
-              (compile-object directory file shell (parts-directory path ".main")))
+              (compile-object directory file shell (parts-directory path ".main") #t))
             (if spec-explain?            ; what is there says nothing about modules; the C compiler has nothing to do for this
                 (for-each (lambda (u) (if (not (compiled? (unit-path u) '() "--explain")) (exit 65))) units))
             (if (or-exit report (lambda () (keep-program path ".main" ".main.o" (exact?) units (lambda (new base shell) (make new (string-append base ".main") shell)))))

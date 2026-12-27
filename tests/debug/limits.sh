@@ -29,7 +29,9 @@ session() {   # input, errors at least, megabytes; the rest is for env
         { echo "limits: FAILED, $input at $limit MB $*, status $status"; failures=1; }
 }
 # Places where an earlier collector failed, each in one of its ways (docs/RUNTIME.md says what the limit means).
-for limit in 64 100 200 280 400 560 680; do try $limit; done
+# At 64 MB there are only 23 blocks to fill (on 16 processors): whether what comes after the second error finds room for a third depends on a block more or less
+# at a collection. The version before 27 December ended at 80, and went on at 64; now it is the other way round.
+for limit in 72 100 200 280 400 560 680; do try $limit; done
 for limit in 220 340 620; do try $limit TOWER_CORES=1; done
 [ $failures = 0 ] && echo "limits: ok"
 exit $failures

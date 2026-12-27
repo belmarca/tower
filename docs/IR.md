@@ -67,6 +67,7 @@ all operands are atoms, and evaluation order is the order of the text.
        | (goto j A ...)
 
     F := A                              unknown procedure: check it is one, pass the argument count
+       | (unchecked A)                  the same, but it is a procedure: after (declare (not safe)), HINTS.md
        | (known label)                  direct call; nfree = 0. Argument count already checked, and
                                         rest arguments already consed: exactly one A per param.
                                         In a module, `%trap` is the program's
@@ -127,6 +128,13 @@ its errors are those of `(- x)`.
     %f64vector-ref %f64vector-set! %f64-element %set-f64-element!     the same for vectors of raw doubles; what is stored is a flonum
     %f64vector-store!             (v i x) only x is known: to be a flonum
     %flonum                       (x) x, held as a double
+    %promised-flonum              (x) the same, but only the program says that x is a flonum
+
+**After `(declare (not safe))`** (HINTS.md) the front ends make some of these at once: `%car`, `%element`, `%set-byte!`, `%wrap+`, `%fl+`. What `improve` then learns from such an operation
+is that its operands were right. `%char->integer` and `%integer->char` belong to them, too; `%any+ %any- %any*`, which are those of the core language without overflow, exist only until types are known.
+
+**Promises.** `(if C T (tail (known %trap) ('"a promise was not kept:" 'who '#f)))` is a test for all passes, and for src/ir-check.scm. After that, and before C is made, `believed` (src/improve.scm) puts T in
+its place.
 
 **Raw doubles in records** (FLONUMS.md, made by src/places.scm only; unchecked; `i` counts the words of the record):
 

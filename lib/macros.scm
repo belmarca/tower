@@ -249,6 +249,14 @@
 (define-macro (assert e)
   `(if ,e (if #f #f) ((%library error) "assertion failed:" ',e)))
 
+;; What the compiler may rely on: docs/HINTS.md. (assume e ... ["message" irritant ...]), (the p e): the value of e, for which
+;; p is true. These are tested, but not in code after (declare (not safe)), as in (unchecked body ...).
+(define-macro (assume . l)
+  (let* ((n (list-index string? l)) (tests (if n (list-head l n) l)) (rest (if n (list-tail l n) '(#f))))
+    `(begin ,@(map (lambda (e) (list '%assume e (car rest) (cdr rest))) tests) (if #f #f))))
+(define-macro (the p e) (list '%the p e))
+(define-macro (unchecked . body) `(let () (declare (not safe)) ,@body))
+
 ;; Partial evaluation (docs/SPECIALIZE.md) changes how fast something is, not what it
 ;; does. So whoever does not know about it can do without. The compiler does not use the
 ;; first four macros: it has core forms of these names.

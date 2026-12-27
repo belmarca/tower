@@ -373,6 +373,54 @@ first two, 88; without all three, 297 (in `fib`, whose `+` needs some of it: 67,
   in their variables. Now a variable whose value is a constant has it from the start, like a procedure: [RUNTIME](RUNTIME.md).
 - **Pieces for the pairs and vectors alone** save 2.5 KB: that code still refers to them.
 
+## Why some programs were slower than elsewhere (27 December)
+
+Eleven programs of ecraven's suite and four of `bench/` where another system, or C, was ahead. The profiles are samples of the program counter; the shares
+of time, unless "instructions" is said, are of what a program took before the change.
+
+| cause | share of the time | where | what was done |
+|---|---|---|---|
+| GCC loads two arguments or saved variables at once (SLP vectorization), which have just been stored one by one: the processor waits until both are in the cache | 30% quicksort, 16% parsing, 14% matrix, 8% kdtree | wherever arguments pass through memory | `no-tree-slp-vectorize` in vm.h; counted loops are vectorized as before |
+| lifted procedures with many free variables: loops of calls pass on all of them through memory | 35% parsing (with the next) | recursive descent, automata, nested loops with calls | they are closures (`worth-a-closure`, src/lower.scm) |
+| each captured variable is saved in the frame and loaded again | above | closures that call | the frame keeps the closure (`pack-captured!`, src/live.scm), if all it holds is still needed |
+| global procedures taken for not yet defined | 40% conform | procedures mentioned in what a definition only makes, as in `(define get (make-getter 1))` | `find-early-reads!` (src/optimize.scm) knows what a definition runs |
+| the test for interruptions, in each round | 20% takl | tiny loops in direct functions | once in four rounds, as elsewhere |
+| `read-char`: a call with a frame for each character | 25% wc | loops that read characters | it is a leaf now: leaves may use a low-level procedure that says with its result whether it has changed anything (src/leaves.scm) |
+| tests of an index, of the end and for interruptions in each round | 31% matmul, 12% sieve, 10% spectral-norm, 10 to 23% sha256 | loops over vectors and strings | counted loops (src/counted.scm) are no longer only for vectors of doubles |
+| calls of unknown procedures, and the frames around them | the procedures that consist of them take 65% in quicksort and, roughly, 80% in lattice, 50% in matrix, 10% in conform | | not here, but by the loops around unknown calls: DIRECT.md |
+| the collector | 36% of the instructions of graphs | | not touched: no generations |
+| three loads of memory that is not in the cache for each word (index, entry, string), against two in C | 70% word-count | tables with more than some 10000 strings | nothing: to put a part of the hash into the index would save the third only for other keys |
+
+All of it together, over the version that has the loops around unknown calls already (`tools/compare-times`, 8 executables each, least of 3 runs, load 9 to 15): the eleven programs and six others of
+ecraven's 0.848 +- 3.7% (parsing 0.56, conform 0.60, ack 0.63, ntakl 0.66, takl 0.68; the others within the noise, none shown to be slower), bench/ 0.938 +- 1.5% (matmul 0.58,
+spectral-norm 0.88, binary-trees and sieve 0.90), bench/real 0.984 +- 3.8%, no difference shown.
+
+The eleven programs then take 1.03 times as long as the fastest of Tower, Chez 10.4.1 and Bigloo (`-O6`, its C with `-O3`), in the geometric mean; tools/r7rs-benchmarks, a tenth of
+the iterations, least of 5 runs, load 7 to 19: wc 1.21 (Chez), lattice 1.08 (Bigloo), parsing, fibfp and takl 1.03 (Bigloo), quicksort and graphs 1.01; conform, ntakl, matrix and ack 1.00.
+
+Tried, and not kept:
+
+- **Direct functions for procedures on flonums.** `fibfp` becomes one, and takes the same time: probably what counts is the way
+  of each number from a double to a word and back. ecraven's nucleic took 1.2 times as long, in two measurements.
+- **Counted loops in which an element decides the way**, leaving them when it is the other one. ecraven's graphs took 1.17 times as long, `bench/quicksort` 1.35.
+  Such loops are left soon, and all that was computed before them is lost.
+- **Other options for GCC** (one was kept: see the end), over the twelve programs of `bench/real`, six of ecraven's and two of `bench/` (one executable each, least of 11 runs by turns, busy
+  machine):
+
+  | | bench/real | the other eight | size |
+  |---|--:|--:|--:|
+  | `-O3` | 0.963 | 0.918 | +33% |
+  | `-O2 -march=x86-64-v3 -ffp-contract=off` | 0.996 | 0.980 | +0.6% |
+  | `-O2 -fno-pie -no-pie` | 0.994 | 0.978 | +18% |
+
+  Single programs are uncertain by 5 to 10% here. The passes of `-O3` that cost no size (`-ftree-partial-pre -fsplit-paths -fgcse-after-reload
+  -fpeel-loops -funswitch-loops`: at most 1%) showed no difference in any program, measured with `tools/compare-times`. So what helps is what makes the code larger, inlining and copies.
+  An option for a newer processor was not made, as it would not pay.
+
+  **`-O3` for the program and its modules only**, the library and the runtime with `-O2` as before, makes executables 4% larger (pratt, json), and that is what
+  is done now, but for `--whole` and `-g`. With `tools/compare-times` (8 executables each, least of 3 runs, load 12 to 18): all 57 of ecraven's 0.943 +- 3.0%, bench/real 0.978 +- 4.2%.
+  Shown to be faster: ack 0.63, tak 0.80, gcbench and ntakl 0.83, cat 0.87, quicksort 0.88, ctak 0.89, sumfp 0.96; slower: earley 1.08, bv2string 1.07, mbrotZ 1.03.
+
 ## Dead ends
 
 - **A case for flonums in line where `x` is compared with an exact constant**, `(> x 7)` in R7RS programs. Only fixnums are; a

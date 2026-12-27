@@ -185,8 +185,14 @@
                     ((other-name g) => (lambda (h) (simplify (list 'global h))))
                     (else x))))
            ((if) (simplify-if (simplify (cadr x)) (caddr x) (cadddr x)))
-           ((begin) (if (marked-call? x) (mark-calls (cadr x) (simplify (caddr x)))
-                        (if (inlined? x) (with-mark (cadr x) (simplify (caddr x))) (simplify-begin (cdr x)))))
+           ((begin) (cond ((marked-call? x) (mark-calls (cadr x) (simplify (caddr x))))
+                          ((inlined? x) (with-mark (cadr x) (simplify (caddr x))))
+                          ((unchecked? x) (simplify-unchecked x))
+                          ((inlining? x) (simplify (caddr x)))           ; it has been inlined: the mark was for that
+                          (else (simplify-begin (cdr x)))))
+           ((lambda)
+            (match x (('lambda name params rest? body source)
+                      (list 'lambda name params rest? (if (inlining? body) (list 'begin (cadr body) (simplify (caddr body))) (simplify body)) source))))
            ((let)
             (let loop ((b (cadr x)) (kept '()))
               (if (null? b)
@@ -212,6 +218,22 @@
            ((prim) (simplify-prim (cadr x) (map simplify (cddr x))))
            ((call) (simplify-call (cadr x) (map simplify (cddr x))))
            (else (map-core simplify x))))))
+
+;; (begin (prim %unchecked) e), from src/declare.scm: the mark stays if e is a call of what is not known, or a variable. If e
+;; becomes the body of an inlined procedure, it must go: that has not said that its calls are good.
+(define (simplify-unchecked x)
+  (define e (caddr x))
+  (define (unknown? f)
+    (cond ((not (record? f)) (not (or (lambda-form? f) (and (eq? (car f) 'global) (known-global? (global-info (cadr f)))))))
+          ((not (var-value f)) #t)
+          ((and (pair? (var-value f)) (memq (car (var-value f)) '(inline copy))) #f)
+          (else (unknown? (var-value f)))))
+  (let ((keep? (case (car e)
+                 ((call) (unknown? (cadr e)))
+                 ((global) (unknown? e))
+                 (else (and (marked-call? e) (unknown? (cadr (caddr e)))))))
+        (new (simplify e)))
+    (if (and keep? (not (constant? new))) (list 'begin (cadr x) new) new)))
 
 ;; Of these local procedures the ones to keep, simplified. The others are small, like the global ones that become part of their
 ;; callers, and are only called: by those that come after them, and by the body.
@@ -275,7 +297,23 @@
 
 (define (simplify-if test a b)
   (cond ((constant? test) (simplify (if (cadr test) a b)))
+        ((and (promised? b) (not (only-looks? test))) (simplify a))
         (else (list 'if test (simplify a) (simplify b)))))
+
+;; (if test e b), where b is the %trap for a promise, src/declare.scm. If the test calls something that has not been inlined, or
+;; changes something, then no pass can learn from it. As nobody shall wait for a test that is not made, it goes here.
+(define (promised? b)
+  (match b (('call ('global '%trap) op . _) (equal? op broken-promise)) (_ #f)))
+(define (only-looks? x)
+  (or (record? x)
+      (case (car x)
+        ((quote global) #t)
+        ((prim) (and (or (op-flag? (cadr x) 'pure) (op-flag? (cadr x) 'fails)) (every only-looks? (cddr x))))
+        ((if) (every only-looks? (cdr x)))
+        ((let) (and (every (lambda (b) (only-looks? (cadr b))) (cadr x)) (only-looks? (caddr x))))
+        ((begin) (only-looks? (last x)))
+        ((call) (and (pair? (cadr x)) (eq? (car (cadr x)) 'global) (or (self? (cadr x) '%trap) (rare-operation? (cadr (cadr x)))) (every only-looks? (cddr x))))
+        (else #f))))
 
 (define (simplify-begin l)
   (let loop ((l l) (kept '()))
@@ -425,14 +463,25 @@
       (('begin ('prim '%inside . _) x) (unusual? x))
       (_ #f)))
   (match e
+    (('if _ x (? promised? _)) x)         ; it costs nothing
     (('if ('prim '%record? . _) x ('call '(global %trap) . _)) x)
     (('if _ x (? unusual? _)) (if exact-names (usual-part x) e))
     (('if test x ('call '(global %trap) . (? (lambda (args) (every atomic? args)) _))) (list 'begin test x))
     (_ e)))
 (define (any-usual? p e) (core-any-within? p e usual-part))
 
+;; In a procedure after (declare (not inline)) or (inlining-limit n): how much of the usual size may it have, in percent?
+(define (inlining-of e)
+  (let ((body (if (lambda-form? e) (list-ref e 4) e)))
+    (cond ((inlining? body) (cadr (caddr (cadr body))))
+          ((and (pair? body) (eq? (car body) 'letrec) (null? (cdr (cadr body)))) (inlining-of (cadr (car (cadr body)))))    ; from `loopify'
+          (else 100))))
+
 ;; Is e at most this big, with no part that satisfies `bad?`?
 (define (within? e budget bad?)
+  (let ((percent (inlining-of e)))
+    (and (> percent 0) (within-budget? e (if (= percent 100) budget (quotient (* percent budget) 100)) bad?))))
+(define (within-budget? e budget bad?)
   (not (any-usual? (lambda (x) (set! budget (- budget 1)) (or (< budget 0) (bad? x))) e)))
 (define (self? x name) (and (pair? x) (eq? (car x) 'global) (eq? (cadr x) name)))
 
@@ -546,7 +595,7 @@
           (else
            (case (car x)
              ((set-local!) (list 'set-local! (renamed (cadr x)) (copy (caddr x))))
-             ((begin) (if (inlined? x) (list 'begin (cadr x) (copy (caddr x))) (map-core copy x)))
+             ((begin) (if (marked? x) (list 'begin (cadr x) (copy (caddr x))) (map-core copy x)))
              ((let letrec)
               (for-each (lambda (b) (fresh! (car b))) (cadr x))
               (list (car x) (map (lambda (b) (list (renamed (car b)) (copy (cadr b)))) (cadr x))
@@ -741,26 +790,44 @@
 ;; that code running earlier mentions, or a procedure it mentions, and so on. Such
 ;; a read is an error, so it has to stay, with its test; this is rare, and nothing
 ;; is lost for the other globals. (We trust the library.)
+;; A procedure that is the value of a definition, as in (define get (make-getter 1)), does not run in it: what its body mentions counts
+;; from where the variable is mentioned.
 ;; Code that gets the name of a variable when it runs, as `eval' does, may read any. It is not known to
 ;; do so, therefore those that are defined later are not `early?', but not `certain?' either.
 (define (find-early-reads! program)
-  (let ((ours (make-table)) (defined (make-table)) (visited (make-table)) (by-name? #f))
+  (let ((ours (make-table)) (defined (make-table)) (visited (make-table)) (called (make-table)) (by-name? #f))
     (define (visit x)
       (if (pair? x)
           (begin
             (if (and (eq? (car x) 'prim) (eq? (cadr x) 'symbol-value) (not (constant? (caddr x)))) (set! by-name? #t))
             (if (eq? (car x) 'global)
                 (let ((name (cadr x)))
-                  (if (and (table-ref ours name #f) (not (table-ref defined name #f)))
-                      (set-global-early?! (global-info name) #t))
+                  (read! name)
                   (if (not (table-ref visited name #f))
                       (begin (table-set! visited name #t)
                              (visit (global-value (global-info name)))))))
             (for-each-core visit x))))
+    (define (read! name)
+      (if (and (table-ref ours name #f) (not (table-ref defined name #f))) (set-global-early?! (global-info name) #t)))
+    (define (visit-value x)              ; what runs until x has its value, which is that of a definition
+      (match x
+        (('lambda . _) #f)
+        (('if test then other) (visit test) (visit-value then) (visit-value other))
+        (((or 'let 'letrec) bindings body) (for-each (lambda (b) (visit (cadr b))) bindings) (visit-value body))
+        (('begin . l) (for-each visit (list-head l (- (length l) 1))) (visit-value (last l)))
+        (('call ('lambda _ _ _ body _) . args) (for-each visit args) (visit-value body))
+        (('call ('global name) . args)
+         (let* ((g (global-info name)) (e (global-value g)))
+           (for-each visit args)
+           (cond ((not (and (= (global-defs g) 1) (= (global-sets g) 0) (lambda-form? e))) (visit (cadr x)))
+                 (else (read! name)
+                       (if (not (or (table-ref visited name #f) (table-ref called name #f)))
+                           (begin (table-set! called name #t) (visit-value (list-ref e 4))))))))
+        (_ (visit x))))
     (for-each (lambda (i) (if (eq? (car i) 'define) (table-set! ours (cadr i) #t))) program)
     (for-each (lambda (i)
                 (cond ((not (eq? (car i) 'define)) (visit i))
-                      (else (if (not (lambda-form? (caddr i))) (visit (caddr i)))
+                      (else ((if (= (global-defs (global-info (cadr i))) 1) visit-value visit) (caddr i))
                             (table-set! defined (cadr i) #t)
                             (set-global-certain?! (global-info (cadr i)) (not by-name?)))))
               program)))

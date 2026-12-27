@@ -252,7 +252,8 @@
 
 ;; An atom as a C expression of type word...
 (define (atom-c a)
-  (cond ((and (record? a) (expression-of a)) => low-operand-c)
+  (cond ((pack? a) "self")               ; stands for captured variables: live.scm
+        ((and (record? a) (expression-of a)) => low-operand-c)
         ((record? a) (cond ((not (flonum-var? a)) (var-c a))
                            (current-stop (string-append "UNBOXED(" (var-c a) ", " (stop-c) ")"))
                            (else (string-append "FLO(" (var-c a) ")"))))
@@ -345,7 +346,7 @@
         (%fl<= t #f "#1 <= #2") (%fl>= t #f "#1 >= #2") (%root? t #f "#1 == #1") ; is (flsqrt #2) a number?
         (fixnum->flonum d "IS_FIXNUM($1)" "(double)UNFIX($1)")
         (flonum->fixnum w "IS_FLONUM($1) && FITS_FIXNUM(#1)" "FIX((sword)#1)")
-        (%flonum d #f "#1") (%fixnum->flonum d #f "(double)UNFIX($1)") (%flsqrt d #f "__builtin_sqrt(#1)") (%flfloor d #f "__builtin_floor(#1)")
+        (%flonum d #f "#1") (%promised-flonum d #f "#1") (%fixnum->flonum d #f "(double)UNFIX($1)") (%flsqrt d #f "__builtin_sqrt(#1)") (%flfloor d #f "__builtin_floor(#1)")
         (flsqrt d "IS_FLONUM($1)" "__builtin_sqrt(#1)") (flfloor d "IS_FLONUM($1)" "__builtin_floor(#1)")
         (%need-flonum d "IS_FLONUM($1)" "#1")
         (%flcomplex? t #f "IS_COMPLEX($1)") (%flreal d #f "complex_part($1, 1)") (%flimag d #f "complex_part($1, 2)")
@@ -354,6 +355,7 @@
         (flonum-high w "IS_FLONUM($1)" "FLONUM_HIGH(#1)") (flonum-low w "IS_FLONUM($1)" "FLONUM_LOW(#1)")
         (make-flonum d "BOTH_FIXNUMS($1, $2) && HALF_OK($1) && HALF_OK($2)" "MAKE_DOUBLE($1, $2)")
         (char->integer w "IS_CHAR($1)" "FIX(CHAR_CODE($1))")
+        (%char->integer w #f "FIX(CHAR_CODE($1))") (%integer->char w #f "MAKE_CHAR(UNFIX($1))")
         (integer->char w "IS_FIXNUM($1) && $1 <= FIX(CHAR_MAX_CODE)" "MAKE_CHAR(UNFIX($1))")
         (string-length w "IS_STRING($1)" "FIX(STRING_LENGTH($1))") (%string-length w #f "FIX(STRING_LENGTH($1))")
         (byte-ref w "IS_STRING($1) && IS_FIXNUM($2) && UNFIX($2) >= 0 && (word)UNFIX($2) < STRING_LENGTH($1)" "FIX(BYTE_AT($1, $2))")
@@ -365,7 +367,7 @@
         (%vector-ref w "(word)$2 < HEADER_COUNT_FIX(HEADER_OF($1))" "ELEMENT_AT($1, $2)")
         (vector-set! n "IS_VECTOR($1) && INDEX_OK($1, $2)" "STORE(ELEMENT_AT($1, $2), $3)")
         (%vector-set! n "(word)$2 < HEADER_COUNT_FIX(HEADER_OF($1))" "STORE(ELEMENT_AT($1, $2), $3)")
-        (%byte w #f "FIX(BYTE_AT($1, $2))") (%element w #f "ELEMENT_AT($1, $2)") (%set-element! n #f "STORE(ELEMENT_AT($1, $2), $3)")
+        (%byte w #f "FIX(BYTE_AT($1, $2))") (%set-byte! n #f "BYTE_AT($1, $2) = (unsigned char)UNFIX($3)") (%element w #f "ELEMENT_AT($1, $2)") (%set-element! n #f "STORE(ELEMENT_AT($1, $2), $3)")
         (f64vector? t #f "IS_DOUBLES($1)")
         (f64vector-length w "IS_DOUBLES($1)" "FIX(COUNT_OF($1))") (%f64vector-length w #f "FIX(COUNT_OF($1))")
         (f64vector-ref d "IS_DOUBLES($1) && INDEX_OK($1, $2)" "DOUBLE_ELEMENT($1, $2)")
@@ -670,7 +672,12 @@
   (cdr (assv line info-by-line)))
 (define (add-debug-entry! name vars line origin)
   (define info (word-c (origin-data origin line)))
-  (set! debug-entries (cons (list (new-named name #f) info (word-c (info-constant! (map name-for-people vars)))) debug-entries)))
+  (set! debug-entries (cons (list (new-named name #f) info (word-c (info-constant! (map names-in-frame vars)))) debug-entries)))
+;; Of a pack: ((name . place in the closure) ...), which `%saved-variables' in lib/debug.scm knows
+(define (names-in-frame v)
+  (if (pack? v) (append-map (lambda (e) (if (eq? (cadr e) 'free) (list (cons (name-for-people (car e)) (caddr e))) '())) (pack-vars v))
+      (name-for-people v)))
+(define (fetch-captured! pack) (if pack (for-each (lambda (e) (emit-op (car e) (cdr e))) (pack-vars pack))))
 
 (define usual-frame 32)                  ; words: see RESERVE in vm.h
 (define credit #f)                       ; what is left for segments that are returned to; #f: this one has tested
@@ -860,11 +867,14 @@
 
 (define (enter-with vars)                ; variables arrive in argument registers
   (let loop ((l vars) (i 1))
-    (if (pair? l)
+    (cond
+     ((null? l) #f)
+     ((pack? (car l)) (fetch-captured! (car l)))         ; the last one
+     (else
         (let ((source (if (<= i register-args) (string-append "a" (number->string i)) (string-append "MORE(" (number->string i) ")"))))
           (emit "    " (declare-c (car l)) " = "
                 (if (flonum-var? (car l)) (string-append "flonum_value(" source ")") source) ";\n")
-          (loop (cdr l) (+ i 1))))))
+          (loop (cdr l) (+ i 1)))))))
 
 (define register-args 3)                 ; REGISTER_ARGS in vm.h
 
@@ -966,10 +976,12 @@
                       (else (set! polled? #t) (emit "    POLL_RETURN(" extra-space ");\n"))))
               (set! still-saved (unchanged-in (cddr body) (cdr vars)))
               (let loop ((l (cdr vars)) (i 1))
-                (if (pair? l)
-                    (begin (emit "    " (declare-c (car l)) " = "
-                                 (if (flonum-var? (car l)) "flonum_value(" "(") "SAVED(" i "));\n")
-                           (loop (cdr l) (+ i 1)))))
+                (cond ((null? l) #f)
+                      ((pack? (car l)) (emit "    self = SAVED(" i ");\n") (fetch-captured! (car l)) (loop (cdr l) (+ i 1)))
+                      (else
+                       (emit "    " (declare-c (car l)) " = "
+                             (if (flonum-var? (car l)) "flonum_value(" "(") "SAVED(" i "));\n")
+                       (loop (cdr l) (+ i 1)))))
               (let ((code (emitted (lambda ()
                                      (emit "    POP_FRAME(" (length (cdr vars)) ");\n")
                                      (emit-with-copies vars (cddr body))))))
@@ -1146,9 +1158,11 @@
 (define emit-test! #f)                   ; makes the test of the current segment
 (define known-entry #f)                  ; it can be at several places, but the debugger needs to know it once
 (define (emit-entry-poll name vars line label?)
-  (if (not (eq? name known-entry)) (add-debug-entry! name vars line '()))
+  (define pack (pack-of vars))           ; in `self', not among the arguments
+  (define arguments (if pack (remove pack? vars) vars))
+  (if (not (eq? name known-entry)) (add-debug-entry! name (if pack (cons pack arguments) arguments) line '()))
   (emit "    " (if (and label? count-tests?) "LABEL_" ""))
-  (let ((count (string-append (number->string (length vars)) (if (and closure? (not label?)) " | WITH_SELF" ""))))
+  (let ((count (string-append (number->string (length arguments)) (if (or pack (and closure? (not label?))) " | WITH_SELF" ""))))
     (if (= extra-space 0)
         (emit "POLL(" name ", " count ");\n")
         (emit "POLL_MORE(" name ", " count ", " extra-space ");\n"))))
@@ -1170,7 +1184,8 @@
           name))))
 
 (define (jump-to-label-segment l args)
-  (emit-jump (label-segment l) "UNUSED" (append (map atom-c args) (map atom-c (label-info l)))))
+  (emit-jump (label-segment l) (if (pack-of (label-info l)) "self" "UNUSED") (label-arguments l args)))
+(define (label-arguments l args) (append (map atom-c args) (map atom-c (remove pack? (label-info l)))))      ; those that are not in `self'
 
 ;; ---- Tail expressions --------------------------------------------------------------------------------
 
@@ -1346,7 +1361,7 @@
             ((eq? back this-segment)
              (set! frame-again? #t)
              (emit "    " (if still-saved "SAME_FRAME(" "FRAME_AGAIN(") (length live) ", " back ");")
-             (if still-saved (set! values (map (lambda (x v) (and (not (memq x still-saved)) v)) live values))))
+             (if still-saved (set! values (map (lambda (x v) (and (not (if (pack? x) (any pack? still-saved) (memq x still-saved))) v)) live values))))
             (else (emit "    FRAME(" (length live) ", " back ");")))
       (emit-saved values)
       (emit "\n"))))
@@ -1380,12 +1395,12 @@
           ((and (pair? f) (eq? (car f) 'known))
            (emit-jump (procedure-name (cadr f)) (if (pair? (cddr f)) (atom-c (caddr f)) "UNUSED") values))
           (else
-           (let ((fc (atom-c f)))
+           (let* ((unchecked? (and (pair? f) (eq? (car f) 'unchecked))) (fc (atom-c (if unchecked? (cadr f) f))))
              (if (> (length args) max-arguments) (error "call with more than 255 arguments in" this-procedure))
              (let* ((n (length args)) (count (number->string n)) (few? (<= n max-taken)))
                (emit-more values)
                (when few?
-                 (emit "    if (LIKELY(" (if (memq f known-procedures) "PROCEDURE_" "") "TAKES(" fc ", " count "))) ")
+                 (emit "    if (LIKELY(" (if (or unchecked? (memq f known-procedures)) "PROCEDURE_" "") "TAKES(" fc ", " count "))) ")
                  (emit-jump-only (string-append "CODE_OF(" fc ")") fc values))
                (if (not few?) (emit "    vm.argc = " count ";\n"))
                (emit "    ")             ; a frame says already who calls
@@ -1493,7 +1508,7 @@
        (set! return-points '())
        (set! label-segments '())
        (set! label-code '())
-       (set! with-clauses '()) (set! clause? (table-has? clause-of label))
+       (set! with-clauses '()) (set! clause? (table-has? clause-of label)) (set! captured-by-all (if clause? nfree 0))
        (set! rare? #f)
        (set! left-to-copy (if (let ((place (car (cadddr info)))) (and place (in-library? place))) freely-copied-in-library freely-copied))
        (table-clear! join-costs)
@@ -1709,7 +1724,8 @@
 ;; linkage: nothing for a whole program. For code that is linked to a system with the
 ;; library (runtime/c/module.c): the name of this module; or if it is a program,
 ;; the list of the names of modules it needs, in the order in which they run.
-(define (generate-c program out . linkage)
+(define (generate-c checked out . linkage)
+  (define program (believed checked))    ; src/improve.scm: promises have served
   (reset-backend!)
   (set! for-module? (pair? linkage))
   (set! c-image (new-image (cadr program) for-module?))

@@ -17,7 +17,7 @@ check() {   # name; compares $tmp/name with the expected output, without line nu
 }
 [ "$1" = --accept ] && accept=1
 
-for name in backtrace inlined names deadlock entered; do
+for name in backtrace inlined captured names deadlock entered; do
     bin/tower tests/debug/$name.scm -o "$tmp/program" || exit 1
     timeout 120 "$tmp/program" > "$tmp/$name" 2>&1
     check $name

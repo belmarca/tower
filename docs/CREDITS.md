@@ -27,6 +27,7 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | Libraries lib/srfi | the interfaces are those of the SRFI documents and their authors, srfi.schemers.org; the code is ours. `vector-unfold!` of SRFI 133 does as Chibi Scheme where the text is silent | lib/srfi |
 | Tests of ranges once before a loop | Rajiv Gupta, *Optimizing array bound checks using flow analysis*, ACM LOPLAS 1993; loops without tests between two with them: Java's HotSpot compiler | src/counted.scm |
 | Vectors of raw doubles, and raw doubles in records | the interface: SRFI 160, John Cowan and Shiro Kawai; the idea: Gambit's `f64vector` and flonum fields of structures (Marc Feeley and others), read and not copied | lib/srfi/160/f64.sld, src/places.scm, docs/FLONUMS.md |
+| Declarations and promises | `(declare ...)`, its declarations and their scopes: Gambit (Marc Feeley), from its manual; `assume`: SRFI 145, Marc Nieper-Wißkirchen; `the`: Common Lisp, and that such a promise is tested in safe code and believed in other code: SBCL (from memory). Nothing copied | src/declare.scm, docs/HINTS.md |
 | Arrays, so far only a judgement | SRFI 231, *Intervals and Generalized Arrays*, Bradley J. Lucier, 2022, and its implementation in Gambit by the same author; read, nothing copied | docs/ARRAYS.md |
 | Hash tables that keep the order of insertion, and the table of identities in `lib/r7rs/data.scm` | the layout of Python's dictionaries, Raymond Hettinger's idea; Fibonacci hashing: Knuth, *The Art of Computer Programming*, volume 3, 6.4. Gambit's tables (`lib/mem.c`), too, get their order back at the first use after a collection; we measured against them | lib/hash.scm, lib/srfi/69.sld |
 | Division of large integers | Burnikel, Ziegler, 1998, lib/digits.scm; by a constant: Möller, Granlund, 2011; by hand: Knuth, *The Art of Computer Programming*, volume 2, 4.3.1, algorithm D | lib/digit-loops.scm |
@@ -58,6 +59,8 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | DeVito, Hegarty, Aiken, Hanrahan, Vitek: *Terra: A Multi-Stage Language for High-Performance Computing*, PLDI 2013 | a typed low-level language inside of a dynamic one (docs/INFIX.md) |
 | `inline-c` for Haskell (Francesco Mazzoli and others, about 2015; from memory) | types written at the result and at each spliced value (docs/INFIX.md) |
 | Bigloo's `pragma` (Manuel Serrano); CHICKEN's `#> ... <#` (Felix Winkelmann; from memory) | C text in the middle of Scheme (docs/INFIX.md) |
+| Keep, Hearn, Dybvig: *Optimizing closures in O(0) time*, Scheme Workshop 2012 | which free variables deserve a closure; ours only decides between lifting and a closure (`worth-a-closure`, src/lower.scm) |
+| Chez Scheme (Dybvig and others) and Gambit (Feeley and others) | frames keep the closure instead of what it has captured; ours only if all of that is still needed (src/live.scm) |
 | ecraven's r7rs-benchmarks; Chibi Scheme's tests of R7RS (Alex Shinn) | measured and tested with; not part of this repository |
 
 docs/FASTER.md lists more papers, with what each of them says.
