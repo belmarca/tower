@@ -158,6 +158,7 @@ def check(compiler, directory):
     step("control-C stops a program", [control("C")], *(["  0 in loop (typed:18)", "1> "] if compiler == "tower-compiler" else ["1> "]))
     step("the prompt of an error", [",q", RETURN], "1> ,q", "> ")
     step("the program can read a line", ["(begin (define l (read-line)) (string-length l))", RETURN, "seven77", RETURN], "seven77", "7", "> ")
+    step("several at once, the last with an arrow", ["(* 2 21)", RETURN, "(* 3 1)", LEFT, "4", RETURN], "42", "> (* 3 14)", "42", "> ")
     r.type(control("D"))
     r.ended()
 

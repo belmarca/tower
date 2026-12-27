@@ -362,6 +362,18 @@
     (%edit-terminal 0 #f)
     text))
 (define (key-typed-ahead?) (< (input-port-pos edit-input) (input-port-end edit-input)))
+
+;; What was typed after the Return belongs to the program, if that reads; what it leaves are keys again. A line ends with 13 for us, 10 for it.
+(define (take-keys!)
+  (let ((s (substring (input-port-buffer edit-input) (input-port-pos edit-input) (input-port-end edit-input))))
+    (set-input-port-pos! edit-input (input-port-end edit-input))
+    (exchange s 13 10)))
+(define (give-keys! s)
+  (let ((all (string-append (exchange s 10 13) (exchange (take-keys!) 10 13))))
+    (set-input-port-buffer! edit-input all) (set-input-port-pos! edit-input 0) (set-input-port-end! edit-input (string-length all))))
+(define (exchange s from to)
+  (let loop ((i 0)) (if (= i (string-length s)) s (begin (if (= (byte-ref s i) from) (byte-set! s i to)) (loop (+ i 1))))))
+
 (define (set-width!) (let ((w (%edit-terminal 0 #t))) (set! edit-width (if (and w (> w 10)) w 80))))
 
 ;; Control-C: what was typed is gone.

@@ -174,6 +174,10 @@
 (define (prompt! text whole-lines?)
   (define port repl-input)
   (define rest (substring (input-port-buffer port) (input-port-pos port) (input-port-end port)))
+  (when (and (eq? port stdin) (< 0 (string-length rest)) (<= (string-length rest) typed-ahead))
+    (give-keys! rest)
+    (set! rest "")
+    (set-input-port-pos! port (input-port-end port)))
   (cond
     ((not (and (eq? port stdin) (can-edit?))) (write-string text) (flush-output))
     ((structure-something? (structure-of rest)) (flush-output))
@@ -182,8 +186,12 @@
         (set! editing? #t)
         (let ((typed (edit-expression text whole-lines?)))
           (set! editing? #f)
-          (if typed (add-input! port rest (string-append typed "\n")) (set! at-end? #t))))))
+          (if (not typed) (set! at-end? #t)
+              (let ((ahead (take-keys!)))
+                (set! typed-ahead (string-length ahead))
+                (add-input! port rest (string-append typed "\n" ahead))))))))
 (define at-end? #f)                      ; control-D
+(define typed-ahead 0)                   ; so many bytes at the end of the input were typed after the expression
 (define (add-input! port rest typed)
   (let ((new (string-append rest typed)))
     (set-input-port-line-start! port (- (input-port-line-start port) (input-port-pos port)))
@@ -195,7 +203,7 @@
 
 ;; After a mistake in what was typed: without the rest of it.
 (define (forget-rest!)
-  (if (can-edit?) (set-input-port-pos! repl-input (input-port-end repl-input)) (read-line repl-input)))
+  (if (can-edit?) (set-input-port-pos! repl-input (max (input-port-pos repl-input) (- (input-port-end repl-input) typed-ahead))) (read-line repl-input)))
 
 ;; Control-C while we read: a new prompt.
 (define (forget-line-if-interrupted! leave)
