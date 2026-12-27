@@ -36,11 +36,19 @@
 (set! evaluate
   (lambda (x variables)
     (if (or (null? variables) (top-level-form? x))
-        (evaluate-items (expanding (lambda () (in-our-world (lambda () (expand-with-changed-libraries x))))))
+        (evaluate-items (expanding (lambda () (in-our-world (lambda () (with-lines-of-calls (lambda () (expand-with-changed-libraries x))))))))
         (let* ((distinct (remove-shadowed variables)) (module (cdr our-world)) (set (add-scope (new-scope) (module-scopes module)))
                (vars (bind-variables! (map car distinct) set x))
                (body (expanding (lambda () (in-our-world (lambda () (in-module module (lambda () (expand-r7rs x set)))))))))
           (run-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) body))))))
+
+;; For ,cfg and ,profile. The evaluator gets it without them: see `evaluate-item' in repl.scm.
+(define (with-lines-of-calls thunk)
+  (define before mark-form)
+  (set! mark-form mark-call-line)
+  (let ((result (try thunk (lambda (c) (set! mark-form before) (r7:raise c)))))
+    (set! mark-form before)
+    result))
 
 ;; (import set ...) typed again loads a library again if its file, or one that it includes, has changed; with it, all those that import it,
 ;; as they may use its macros. The variables get their new values: so procedures defined here, and threads that run, call the new

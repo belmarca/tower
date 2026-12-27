@@ -385,6 +385,7 @@
 ;; Which procedures and variables may others use, code that we do not see? For src/places.scm. #f: in the REPL and the debugger, now or later (tower record), anything
 ;; may happen. All, if this is a module, or if modules are linked to this program; or if the program, or what it uses of
 ;; the library, looks up variables by names that it computes, as `eval' does. Else none, and all calls are here.
+(define keep-all? #f)                    ; as if others might call all that is here: tower cfg --all
 (define recorded? #f)                    ; will the debugger replay this run, and ask for anything by name?
 (define (names-of-others library items)
   (define values (make-table))
@@ -402,7 +403,7 @@
          (begin (table-set! seen name #t) (any by-name? (table-ref values name '())))))
   (define (value i) (if (eq? (car i) 'define) (caddr i) i))
   (cond ((or open-calls? interactive? steps? recorded?) #f)
-        ((or this-unit (pair? (used-units))
+        ((or this-unit keep-all? (pair? (used-units))
              (begin
                (for-each (lambda (i) (if (eq? (car i) 'define) (table-set! values (cadr i) (cons (caddr i) (table-ref values (cadr i) '()))))) library)
                (any (lambda (i) (by-name? (value i))) items)))

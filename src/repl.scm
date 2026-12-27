@@ -40,6 +40,8 @@
   ,c name             its intermediate representation, its C code,
   ,cpp name           the same with all macros of C expanded,
   ,asm name           and its machine code
+  ,cfg name           its control-flow graph, in the browser; ,cfg name \"file\": as file.dot or
+                      file.html; without a name: all, with the graph of calls
   ,explain name       what is left of a definition with (specialize ...)
   ,return expression  make the call to `error', or one at a breakpoint, return this value
   ,go                 after an interruption (control-C) or at a breakpoint: go on
@@ -131,6 +133,7 @@
               (set! run (evaluate (list name) '()))
               (set! language name)))
       ((compile) (compile-definitions-here! (map procedure-meant (arguments))))
+      ((cfg) (apply show-cfg (arguments)))
       ((ir) (apart ".scm" show-ir))
       ((c) (apart ".c" show-c))
       ((cpp) (apart ".c" show-expanded-c))

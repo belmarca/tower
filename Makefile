@@ -101,7 +101,7 @@ build:
 
 # ---- Tests: each can run alone; `make -j check` runs them together.
 
-CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-tutorial check-examples check-specialize check-schedules check-replay check-regexp
+CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-tutorial check-examples check-specialize check-schedules check-replay check-regexp check-cfg
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
 WITH_PARTS = cli compiler modules
@@ -142,6 +142,9 @@ check-seed: build/seed
 
 check-debug: all                # backtraces, descriptions of values, the REPL
 	@tests/part debug all
+
+check-cfg: all                  # control-flow graphs, as DOT and as a page
+	tests/cfg/run.sh
 
 check-replay: all build/tower-replay build/tower-r7rs-replay               # record, replay, go back
 	@tests/part replay all

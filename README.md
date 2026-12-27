@@ -47,6 +47,8 @@ from the seed, and is needed too when `make quick` fails though the sources are 
   machine code of a procedure, with an example for each command: [REPL](docs/REPL.md).
 - **Races are found, not awaited.** `bin/tower explore prog.scm` runs a small concurrent program
   under all schedules of its threads, and shows the first that goes wrong, step by step.
+- **Control-flow graphs.** `,cfg name` in the REPL and `bin/tower cfg prog.scm` show the blocks of compiled procedures, the frames of their calls, their
+  loops, and who calls whom, as a page to explore in the browser, or as DOT. [docs/REPL.md](docs/REPL.md#the-control-flow-graph)
 - **Going back in time.** `bin/tower record prog.scm` writes a small log of the run, with threads; `bin/tower replay
   prog.replay` repeats it exactly, and in `bin/tower debug --replay prog.replay`, `,back` goes back, and `,when x` goes to
   where x got its value. [docs/REPLAY.md](docs/REPLAY.md)
@@ -94,7 +96,7 @@ In the core language: `bin/tower run --core primes.scm`.
 | | |
 |---|---|
 | `seed/`      | the interpreter in C that starts everything |
-| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `low`, `live`, `backend-c`, `direct`, `leaves`; partial evaluation (`specialize`); modules; the REPL |
+| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `low`, `live`, `backend-c`, `direct`, `leaves`; partial evaluation (`specialize`); modules; the REPL; graphs (`cfg`) |
 | `lib/`       | the library, in the language itself |
 | `runtime/c/` | memory, continuations, threads, system calls |
 | `tests/`     | tests and fuzzers for each part |
