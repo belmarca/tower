@@ -37,7 +37,7 @@ of **bytes**. Kinds are < 32, so `header >> 13` is exactly the *tagged fixnum*
 
 | kind | object | fields |
 |------|--------|--------|
-| 1 | closure | `[code][free variable]...` |
+| 1 | closure | `[code][free variable]...`, and how many arguments it takes, see below |
 | 2 | vector | elements |
 | 3 | record | `[type descriptor][field]...`, and after them perhaps `[header: 17, n][raw double]...` (FLONUMS.md) |
 | 4 | symbol | `[value][name string][hash fixnum]` |
@@ -48,6 +48,15 @@ of **bytes**. Kinds are < 32, so `header >> 13` is exactly the *tagged fixnum*
 | 17 | flonum | one raw double (only for doubles that do not fit in a word) |
 | 18, 19 | integer that is no fixnum, positive or negative | digits of the absolute value in base 2^60, as fixnums, least significant first |
 | 20 | f64vector | raw doubles (FLONUMS.md) |
+
+### Closures say how many arguments they take
+
+The kind byte of a closure has three free bits at the top: n + 1 if its code takes exactly n arguments, 0 to 6; 0 if the code looks at
+`vm.argc` itself (rest parameters, more than 6). So one comparison of one byte tests that a procedure is called, and with the right
+number of arguments (`TAKES` in `runtime/c/word.h`), and only calls that fail it store the number: DIRECT.md. All that reads a kind masks these bits.
+
+The code is an address without a tag; it is aligned to 16 bytes, so for the collector it is a fixnum. A `case-lambda` is a constant
+`[code for n arguments][clauses][code for any other number]`, where `clauses` is a constant that can be no free variable, and n is that of the clause for the usual calls.
 
 ### Flonums in the word ("float self-tagging")
 

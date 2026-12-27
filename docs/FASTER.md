@@ -297,6 +297,9 @@ and the rule for space tests in RUNTIME.md: larger, and only after A to C.
 
 Too little for an attribute that ties us to one compiler, a linker script, and a check at the start of each program.
 
+**Since then** a turn of such a loop is one segment, and the call is one comparison and a jump: 21 instructions with the procedure that is called instead of 47. See "Unknown calls,
+and loops around calls" in [DIRECT.md](DIRECT.md).
+
 ### The call of a known procedure
 
 infer calls `prune` from `generalize`: a frame with two saved values, and `prune` returns at once. x86-64 instructions without the two bodies, the arguments and the saved values, which are the same:

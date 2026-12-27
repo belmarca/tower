@@ -112,6 +112,7 @@
 (define (taken-by label)
   (define (few n) (and n (<= n max-taken) n))
   (cond ((usual-clause label) => car)
+        ((table-ref clause-entries label #f) #f)         ; all have rest parameters, or come after one that takes the same
         ((eq? label 'apply) #f)
         ((assq label runtime-procedures) => (lambda (p) (few (cadr p))))
         ((table-has? arities label) (few (table-ref arities label #f)))
@@ -127,7 +128,8 @@
 (define (closure-words label)            ; of a closure without free variables
   (let ((clause (usual-clause label)))
     (if clause (list (list 'code (caddr clause)) clauses-word (list 'other-code label)) (list (list 'code label)))))
-(define (closure-entry label) (need! (if (taken-by label) (named-procedure label) (named-check label))))      ; what a closure points to
+(define (closure-entry label)            ; what a closure points to
+  (need! (if (or (taken-by label) (table-ref clause-entries label #f)) (named-procedure label) (named-check label))))
 (define (named-check label)              ; the entry that checks the number of arguments
   (named-in check-names label
     (lambda (label)
@@ -976,6 +978,30 @@
   (let ((left (- left-to-copy (segment-size code))))
     (and copies? (>= left 0)
          (begin (set! left-to-copy left) #t))))
+;; Can a copy of this body do without a test for space?
+(define (needs-no-space? body loop?)
+  (let ((cost (segment-cost body)))
+    (and (= (segment-heap body) 0) (<= cost usual-frame) (or (not credit) (and (<= cost credit) (or (not loop?) (= credit given-credit)))))))
+;; If l can be copied into this segment, it will be: then it is one of inline-labels.
+(define (copy-label? l)
+  (and (not low-level?) (copy? l (cddr (cdr (assq l label-code))))
+       (begin (own-label! l)
+              (set! copies (cons l copies))
+              (set! inline-labels (append inline-labels (list (cons l #t))))
+              #t)))
+;; A procedure that calls itself and then goes on by itself, as (begin (walk (car t)) (walk (cdr t))), is a loop for the segments behind
+;; the first call: this label stands for all of the body. The loop's own segment is the first of the procedure, which is as before. If the body
+;; takes space, that is better: it tests only on the ways that need it (`place-tests').
+(define self-label #f)
+(define self-procedure #f)               ; (known label)
+(define self-segment #f)
+(define (know-self! label segment params body)
+  (set! self-label (new-label 'again #f))
+  (set! self-procedure (list 'known label))
+  (set! self-segment segment)
+  (set-label-info! self-label '())
+  (set! label-segments (cons (cons self-label segment) label-segments))
+  (know-label! self-label #t params body))
 (define (segment-size t)                 ; operations of the segment, without what follows its calls
   (case (car t)
     ((let) (+ 1 (segment-size (cadddr t))))
@@ -1004,7 +1030,7 @@
 (define (emit-copy l code)               ; code: (loop? params . body)
   (define body (cddr code))
   (define cost (segment-cost body))
-  (define free? (and (= (segment-heap body) 0) (<= cost usual-frame) (or (not credit) (and (<= cost credit) (or (not (car code)) (= credit given-credit))))))
+  (define free? (needs-no-space? body (car code)))
   (emit "  " (label-c l) ":\n")
   (set-extra-space! cost)
   (if (not free?) (set! credit #f))
@@ -1116,7 +1142,10 @@
        (if (and low-level? (eq? (car (cadddr t)) 'if))      ; elsewhere, conditions can need statements
            (loop (cadddr t) "    } else if (")
            (begin (emit "    } else {\n") (emit-tail (cadddr t)) (emit "    }\n")))))
-    ((tail) (let ((before (blame-origin! (cdddr t)))) (emit-call (cadr t) (caddr t)) (set! blamed before)))
+    ((tail)
+     (if (and self-label (not (eq? this-segment self-segment)) (equal? (cadr t) self-procedure) (or (assq self-label inline-labels) (and (needs-no-space? (cddr (cdr (assq self-label label-code))) #t) (copy-label? self-label))))
+         (emit-tail (cons 'goto (cons self-label (caddr t))))
+         (let ((before (blame-origin! (cdddr t)))) (emit-call (cadr t) (caddr t)) (set! blamed before))))
     ((call)                              ; the frame says already who is to blame if this is no procedure, unless %blame! knows better
      (emit-frame t)
      (let ((before blamed)) (if (eq? blamed blamed-first) (set! blamed "FALSE")) (emit-call (caddr t) (cadddr t)) (set! blamed before)))
@@ -1145,11 +1174,7 @@
               (with-own-label l (lambda () (emit-loop-body l params body))))))))
     ((goto)
      (let* ((l (cadr t)) (entry (assq l inline-labels)))
-       (if (and (not entry) (not low-level?) (copy? l (cddr (cdr (assq l label-code)))))
-           (begin (set! entry (cons l #t))
-                  (own-label! l)
-                  (set! copies (cons l copies))
-                  (set! inline-labels (append inline-labels (list entry)))))
+       (if (and (not entry) (copy-label? l)) (set! entry (assq l inline-labels)))
        (if entry
            (begin
              (set-cdr! entry #t)
@@ -1439,7 +1464,9 @@
           (request-segment! (need! entry) 'entry params tested #f)))
     (if direct                           ; it calls other direct functions, not leaves
         (emit-direct-procedure name label entry params closure? (annotate-live plain)))
+    (if (and (not direct) (not rest?) (not closure?)) (know-self! label (need! entry) params body))
     (generate-segments!)
+    (set! self-label #f)
     (if (table-ref leaf-table label #f) (emit-leaf-procedure label params closure? plain))))
 
 ;; The entry of a `case-lambda' for calls that do not know what they call: it goes to the first clause that fits.

@@ -140,6 +140,13 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      "(if (or (leaf-facts-effect? leaf) (leaf-facts-loops? leaf)) '%leaf! '%leaf)", "'%leaf", 'leaves'),
     ('leaf-results', 'where a leaf has stopped, the value of the usual call is lost', 'src/backend-c.scm',
      "(cons (and (pair? (cadr code)) (car (cadr code))) live)", "(cons #f live)", 'leaves'),
+    # Loops that are copied behind a call: hunted with tests/compiler/calls.scm
+    ('copied-loops', 'the copy of a loop never looks for interrupts', 'src/backend-c.scm',
+     '(when (if free? (car code) (> cost 0))', '(when (if free? #f (> cost 0))', 'calls'),
+    ('copied-space', 'the copy of a loop never tests for space', 'src/backend-c.scm',
+     '(define free? (and (= (segment-heap body) 0)', '(define free? (or #t (= (segment-heap body) 0)', 'calls'),
+    ('called-before', 'a variable that is bound in the loop is thought to hold a procedure in the next turn, as in the last', 'src/backend-c.scm',
+     '(filter (lambda (f) (memq f (label-info l))) known)', 'known', 'calls'),
     ('macro-scope', 'what a local macro inserts means the global variable, not the one around the macro', 'src/patterns.scm',
      "(vector 'insert (make-stx t (kept set)))",
      "(vector 'insert (make-stx t (let oldest ((s (kept set))) (if (or (null? s) (null? (scopes-others s))) s (oldest (scopes-others s))))))", 'r7rs-eval'),
@@ -212,7 +219,8 @@ def plant(bug):
     shutil.rmtree(copy, ignore_errors=True)
     for part in ('bin', 'lib', 'runtime', 'src', 'tests/compiler/fuzz'):
         shutil.copytree(f'{ROOT}/{part}', f'{copy}/{part}', ignore=shutil.ignore_patterns('__pycache__'))
-    shutil.copy(ROOT + '/tests/compiler/leaves.scm', copy + '/tests/compiler')
+    for test in ('leaves', 'calls'):
+        shutil.copy(f'{ROOT}/tests/compiler/{test}.scm', copy + '/tests/compiler')
     os.makedirs(copy + '/build')
     shutil.copy(ROOT + '/build/seed', copy + '/build')
     with open(copy + '/build/version', 'w') as f:
@@ -300,13 +308,13 @@ def hunt(copy, mode='gc', kinds=''):
     if mode == 'parts':
         status, out, err = run([ROOT + '/tests/cli/parts.sh', copy], 1800, COMPILER_MEMORY)
         return 'NOT CAUGHT' if status == 0 else 'caught by tests/cli/parts.sh: ' + '; '.join(re.findall('FAILED: (.*)', out.decode()))
-    if mode == 'leaves':
-        for command, seconds in (['bin/tower', '--whole', 'tests/compiler/leaves.scm', '-o', 'build/leaves'], 1800), (['build/leaves', '5000'], 60):
+    if mode in ('leaves', 'calls'):
+        for command, seconds in (['bin/tower', '--whole', f'tests/compiler/{mode}.scm', '-o', f'build/{mode}'], 1800), ([f'build/{mode}', '5000'], 60):
             os.chdir(copy)
             status, out, err = run(command, seconds, COMPILER_MEMORY)
             if status != 0 and command[0] == 'bin/tower':
-                return 'caught: leaves.scm is not compiled: ' + (out + err).decode('utf-8', 'replace').strip().split('\n')[0][:150]
-        return 'NOT CAUGHT' if status == 0 else f'caught by leaves.scm: status {status}: ' + (out + err).decode('utf-8', 'replace').strip().split('\n')[0][:150]
+                return f'caught: {mode}.scm is not compiled: ' + (out + err).decode('utf-8', 'replace').strip().split('\n')[0][:150]
+        return 'NOT CAUGHT' if status == 0 else f'caught by {mode}.scm: status {status}: ' + (out + err).decode('utf-8', 'replace').strip().split('\n')[0][:150]
     if mode == 'mistakes':
         return hunt_mistakes(copy)
     if mode == 'projects':
