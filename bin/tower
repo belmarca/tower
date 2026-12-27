@@ -25,6 +25,10 @@
 #                                   -b prog.scm:12 to stop there, -t name to show all calls
 #     tower profile prog.scm arg... the same, and show where the time goes, by procedure and
 #                                   line; with -o file: write stacks, for flame graphs
+#     tower cfg prog.scm [procedure] [-o out.dot|out.html] [--all]
+#                                   control-flow graphs of the compiled procedures, or of this one, and who calls whom:
+#                                   as a page in the browser (BROWSER, or xdg-open), or in a file. --all: also
+#                                   procedures that the program never calls: docs/REPL.md
 #     tower explore prog.scm arg... run a program that calls check-schedules: docs/REPLAY.md
 #     tower record [-o log] [-s seed] prog.scm arg ...
 #                                   run on one processor, and write to prog.replay all
@@ -289,10 +293,10 @@ case "$1 $2" in                          # for a command, the option can come fi
     "run --safe"|"profile --safe"|"record --safe") safely=--safe command=$1; shift 2; set -- "$command" "$@" ;;
 esac
 case $1$2 in
-    --corerun|--coredebug|--coreprofile|--corerecord|--coreexplore|--r7rsrun|--r7rsdebug|--r7rsprofile|--r7rsrecord|--r7rsexplore)
+    --corerun|--coredebug|--coreprofile|--corerecord|--coreexplore|--r7rsrun|--r7rsdebug|--r7rsprofile|--r7rsrecord|--r7rsexplore|--corecfg|--r7rscfg)
         option=$1 command=$2; shift 2; set -- "$command" "$option" "$@" ;;
 esac
-case $1 in run|debug|profile|record|explore)
+case $1 in run|debug|profile|record|explore|cfg)
     case $2 in --core|--r7rs) language=${2#--} command=$1; shift 2; set -- "$command" "$@" ;; esac ;;
 esac
 case $1 in
@@ -338,6 +342,13 @@ case $1 in
         OPT=${OPT:--O1} "$0" $this --steps "$program" -o "$temporary/program"
         status=0; "$temporary/program" "$@" || status=$?
         exit $status ;;
+    cfg)
+        [ $# -gt 1 ] || fail "usage: tower cfg prog.scm [procedure] [-o out.dot|out.html] [--all]"
+        check_input "$2"
+        ! is_r7rs "$2" || compiler=$root/build/tower-r7rs
+        [ "$language" != r7rs ] || strictly=--r7rs
+        check_built; shift
+        exec "$compiler" --library "$root/lib/" $strictly --cfg "$@" ;;
     run|debug|profile)
         if [ "$1 $2" = "debug --replay" ]; then
             [ $# = 3 ] || fail "usage: tower debug --replay log"

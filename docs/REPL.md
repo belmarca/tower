@@ -9,6 +9,7 @@ The commands of the REPL, each with an example: from a macro to the machine code
 | [compile](#compile-all-or-one-procedure) all, or one procedure | `,compile` `,compile name ...` |
 | [measure](#measure) | `,time e` `(time e)` `,bench e` `,profile e` |
 | [see what becomes of it](#from-scheme-to-machine-code) | `,ir name` `,c name` `,cpp name` `,asm name` |
+| [see how control flows](#the-control-flow-graph), in the browser | `,cfg name` |
 | [expand macros](#macros-step-by-step), once or step by step | `,m e` `,expand e` |
 | [go step by step](#step-by-step-through-an-expression) | `,step e` `,step` `,next` `,go` |
 | [stop, look, go on](#breakpoints-and-errors) | `,break` `,b` `,f n` `,return e` `,trace` |
@@ -266,6 +267,66 @@ And what GCC makes of it, with its options for programs (`objdump` of the GNU bi
 ...
 > ,q
 ```
+
+## The control-flow graph
+
+`,cfg count` compiles `count`, writes a page to a file, says where it is, and opens it in the browser: the one that `BROWSER` names, or else `xdg-open`. `,cfg count "count.dot"` or
+`"count.html"` writes only this file; `,cfg` alone shows all that you have defined, and who calls whom. The command `tower cfg` does the same for a program:
+
+```scheme count.scm
+(define (count l)
+  (if (pair? l)
+      (+ 1 (count (cdr l)))
+      0))
+(display (count '(a b c)))
+```
+
+```sh
+$ tower cfg count.scm count -o count.html
+$ tower cfg count.scm count -o count.dot
+$ cat count.dot
+digraph "main:count" {
+  graph [label="(main:count l)   count.scm:1\l", labelloc=t, labeljust=l, fontname=monospace, fontsize=11];
+  node [shape=box, fontname=monospace, fontsize=10];
+  edge [fontname=monospace, fontsize=9];
+  subgraph "cluster main:count" {
+    label="(main:count l)   count.scm:1\l";
+    "main:count 0" [class=entry, penwidth=2, label="0 entry (l)\lif (pair? l)\l"];
+    "main:count 1" [class=block, label="1\lt.1 = (%cdr l)\lcall main:count (t.1)   ; line 3\lframe: return point\l"];
+    "main:count 2" [class=return, style=rounded, label="2 return point\lv = value returned\lif (%sum-fits? 1 v)\l"];
+    "main:count 3" [class=block, label="3\lt.2 = (%wrap+ 1 v)\lreturn t.2\l"];
+    "main:count 4" [class=block, label="4\lcall %exact+ (1 v)\lframe: return point, v\l"];
+    "main:count 5" [class=return, style=rounded, label="5 return point\lresult = value returned\lreturn result\l"];
+    "main:count 6" [class=block, label="6\lreturn 0\l"];
+  }
+  "main:count 0" -> "main:count 1" [class=true, label="true"];
+  "main:count 0" -> "main:count 6" [class=false, label="false"];
+  "main:count 1" -> "main:count 2" [class=return, style=dashed, label="returns"];
+  "main:count 2" -> "main:count 3" [class=true, label="true"];
+  "main:count 2" -> "main:count 4" [class=false, label="false"];
+  "main:count 4" -> "main:count 5" [class=return, style=dashed, label="returns"];
+}
+```
+
+This is DOT, the language of Graphviz, which you need not have: the page draws the same text by itself. How to read it:
+
+- **A block** is code that runs from its first line to its last. The code is that of the intermediate language ([IR.md](IR.md)), but variables have a number only if there are several of the
+  same name, and `(a b) := (x y)` assigns the parameters of a loop or a join, all at once. Behind a semicolon stand the line of a call and, for code that was inlined, the procedure that it is `from`.
+- **A call ends a segment.** It pushes a frame, and `frame:` says what is in it: the return point and the variables that are still needed. A dashed edge leads to the *return point*, which is
+  another segment, another function in the C code ([RUNTIME.md](RUNTIME.md)). That C may make the whole call on its own stack, by a direct function or a leaf ([DIRECT.md](DIRECT.md)), is not shown: these are second versions of the same code.
+- **A loop** has a header, and a heavy edge comes back to it for each `next round`. A tail call of the procedure itself comes back to its entry.
+- **Closures** and local procedures are graphs of their own beside it; a dotted edge says where a closure is made.
+- **A trap** is an error that the compiler has made a test for. Operations without `%`, as `(car x)`, can fail as well, and have no edge for that.
+- `unknown` is a call whose procedure is known only when it runs.
+
+In the page: drag to move, turn the wheel for the size, click a block to see where one comes from and goes to, type `/` to search in names and code, and `f` to see all. For a whole program there is first the
+graph of calls; a double click there shows the procedure. The graphs show the program as an executable gets it, so what has been inlined everywhere, or is never called, is missing; `--all` keeps it, for a
+file that is only a part of a program, for example.
+
+Pages are placed in a new directory in `/tmp` (or `TMPDIR`), and we do not remove them: the browser may want to read them again.
+
+*Rejected*: to compute the places of the blocks in the compiler. The page knows how wide its letters are, places a graph only when somebody looks at it (the compiler itself has 1700), and a procedure of
+680 blocks takes 50 ms. And a second format for the page: it reads the DOT text that you can also have, so both always say the same.
 
 ## Macros, step by step
 

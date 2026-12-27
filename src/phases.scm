@@ -61,6 +61,7 @@
   (define (walk x)
     (cond ((not (pair? x)) x)
           ((eq? (car x) 'quote) x)
+          ((marked-call? x) (walk (caddr x)))        ; the evaluator knows no lines
           ((eq? (car x) 'lambda) (append (list-head x 4) (list (walk (list-ref x 4)) (list-ref x 5))))
           ((and (memq (car x) '(global set-global! define)) (library-of (cadr x)))
            (cons (car x) (cons (symbol-append (number->string phase) ":" (cadr x)) (map walk (cddr x)))))

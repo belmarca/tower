@@ -203,6 +203,11 @@
     (if (or (not place) (not (pair? e)) (memq (car e) '(quote global lambda))) e
         (list 'begin (list 'set-global! '%at (list 'quote place)) e))))
 
+;; The line of each call, as `mark-call' in src/expand.scm says it.
+(define (mark-call-line x expand)
+  (let ((place (and (= current-phase 0) (position-of-forms (list x)))) (e (expand)))
+    (if (and place (pair? e) (eq? (car e) 'call)) (list 'begin (list 'prim '%line (list 'quote place)) e) e)))
+
 (define (announce-accesses x)
   (define (walk x at)
     ;; The operands may have been on other lines: say again where we are.
