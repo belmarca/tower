@@ -137,13 +137,13 @@
      (let ((l (list-of (+ cores 1 (quotient cores 3)) (lambda (i) (start compute)))))
        (nap 2) (set! go-on? #f)
        (shares "equal threads that compute" (map finish l))))
-    ((mixed)                            ; as many that compute as that yield all the time; alone: how fast is computing?
-     (let* ((alone (begin (start (lambda () (nap .3) (set! go-on? #f))) (compute)))
+    ((mixed)                            ; as many that compute as that yield all the time; alone: how much do they do without those?
+     (let* ((alone (let ((l (list-of cores (lambda (i) (start compute))))) (nap .5) (set! go-on? #f) (apply + (map finish l))))
             (count (lambda () (let loop ((n 0)) (if go-on? (begin (pass) (loop (+ n 1))) n))))
             (l (begin (set! go-on? #t) (list-of cores (lambda (i) (start compute)))))
             (l2 (list-of cores (lambda (i) (start count)))))
        (nap 1.5) (set! go-on? #f)
-       (say "computing beside as many that yield, share" (/ (* 100. (/ (apply + (map finish l)) cores)) (* 5 alone)) "%")
+       (say "computing beside as many that yield, share" (/ (* 100. (apply + (map finish l))) (* 3 alone)) "%")
        (say "yields beside as many that compute" (/ (apply + (map finish l2)) 1.5 cores) "per second")))
     ((crowd)                            ; more threads than any queue has room for; all yield
      (let* ((n 3000) (counts (make-vector n 0)) (count (lambda (i) (let loop () (if go-on? (begin (vector-set! counts i (+ 1 (vector-ref counts i))) (pass) (loop))))))

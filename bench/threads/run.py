@@ -49,6 +49,8 @@ def main():
     a.add_argument('-o')
     a = a.parse_args()
     systems, table = a.s.split(','), {}
+    load = lambda: open('/proc/loadavg').read().split()[0]
+    before = load()
     with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as directory:
         programs = {s.split('=')[0]: build(s, directory) for s in systems}
         for _ in range(a.n):
@@ -65,7 +67,7 @@ def main():
             x = min(l) if least else sorted(l)[len(l) // 2]
             return f'{x:.0f}' if abs(x) >= 100 else f'{x:.1f}'
         print(f'| {name}, {unit} | {cores} | ' + ' | '.join(cell(row.get(s)) for s in programs) + ' |')
-    print('load:', open('/proc/loadavg').read().split()[0])
+    print('load before:', before, 'after:', load())
     if a.o: json.dump([[*k, v] for k, v in table.items()], open(a.o, 'w'), indent=0)
 
 main()

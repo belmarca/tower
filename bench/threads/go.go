@@ -195,10 +195,15 @@ func main() {
 		stop.Store(true)
 		shares("equal threads that compute", w())
 	case "mixed":
-		go func() { time.Sleep(300 * time.Millisecond); stop.Store(true) }()
-		alone := compute()
-		stop.Store(false)
 		w := all(cores, func(int) float64 { return compute() })
+		time.Sleep(500 * time.Millisecond)
+		stop.Store(true)
+		alone := 0.
+		for _, x := range w() {
+			alone += x
+		}
+		stop.Store(false)
+		w = all(cores, func(int) float64 { return compute() })
 		w2 := all(cores, func(int) float64 {
 			n := 0.
 			for ; !stop.Load(); n++ {
@@ -215,7 +220,7 @@ func main() {
 		for _, x := range w2() {
 			b += x
 		}
-		say("computing beside as many that yield, share", 100*a/float64(cores)/(5*alone), "%")
+		say("computing beside as many that yield, share", 100*a/(3*alone), "%")
 		say("yields beside as many that compute", b/1.5/float64(cores), "per second")
 	case "crowd":
 		w := all(3000, func(int) float64 {
