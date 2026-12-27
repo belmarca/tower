@@ -1,0 +1,20 @@
+#!/bin/sh
+# A document as a PDF to print: tools/report-pdf docs/REPORT-2026-12-27.md [out.pdf]. Needs pandoc and xelatex.
+# Links to other documents become plain text, as they lead nowhere on paper; the first column of a table is wider.
+set -e
+[ -f "$1" ] || { echo "usage: tools/report-pdf file.md [out.pdf]" >&2; exit 64; }
+out=${2:-tower-$(basename "$1" .md | tr 'A-Z' 'a-z').pdf}
+rm -f "$out"
+head=$(mktemp); trap 'rm -f "$head"' EXIT
+cat >"$head" <<'END'
+\usepackage{fvextra}
+\DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,commandchars=\\\{\}}
+\usepackage{etoolbox}
+\AtBeginEnvironment{longtable}{\small}
+\setlength{\emergencystretch}{3em}
+END
+sed 's/^|---|/|------|/; s/\[\([^]]*\)\](\([^)h][^)]*\))/\1/g' "$1" |
+    pandoc -f markdown-tex_math_dollars-yaml_metadata_block+lists_without_preceding_blankline --pdf-engine=xelatex -H "$head" \
+        -V papersize=letter -V geometry:margin=2.1cm -V fontsize=10pt -V documentclass=scrartcl \
+        -V mainfont="DejaVu Serif" -V sansfont="DejaVu Sans" -V monofont="DejaVu Sans Mono" -V monofontoptions="Scale=0.82" -V mainfontoptions="Scale=0.9" -o "$out"
+echo "$out"
