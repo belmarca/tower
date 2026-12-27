@@ -184,6 +184,6 @@
               (cdr state)
               (let ((next ((cdr state))) (box (promise-box p)))
                 ;; Unless the thunk has forced p itself, or another thread has:
-                (if (%record-cas! box 1 state (promise-box-state (promise-box next)))
+                (if (%record-word-cas! box 1 state (promise-box-state (promise-box next)))
                     (set-promise-box! next box))
                 (loop)))))))

@@ -74,7 +74,7 @@
 (define (r7:close-port p)
   (if (not (port? p)) (%wrong 'close-port "not a port" p))
   (set-port-quick! p #f)
-  (when (%record-cas! p %port:open? #t #f) (close-port (port-core p))))
+  (when (%record-word-cas! p %port:open? #t #f) (close-port (port-core p))))
 (define %port:open? 3)
 (define (r7:close-input-port p) (if (r7:input-port? p) (r7:close-port p) (%wrong 'close-input-port "not an input port" p)))
 (define (r7:close-output-port p) (if (r7:output-port? p) (r7:close-port p) (%wrong 'close-output-port "not an output port" p)))
@@ -224,9 +224,9 @@
 (define (%put-alone! out x textual?)
   (%hold!)
   (let* ((mutex (output-port-mutex out)) (me (%thread))
-         (done? (and (%record-cas! mutex 1 #f me)
+         (done? (and (%record-word-cas! mutex 1 #f me)
                      (let ((done? (%add! out x textual?)))
-                       (if (not (%record-cas! mutex 1 me #f)) (mutex-unlock! mutex)) ; somebody waits for it
+                       (if (not (%record-word-cas! mutex 1 me #f)) (mutex-unlock! mutex)) ; somebody waits for it
                        done?))))
     (%let-go!)
     done?))

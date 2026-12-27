@@ -38,7 +38,7 @@
     (if (< fd 0) (%file-error "cannot write file:" path fd) (%open-port fd path))))
 
 ;; Those of files that are open: the end of the program flushes them. Several threads may
-;; change the list, so it is in a record; see %record-cas!. With a type of its own: src/places.scm must see that what is
+;; change the list, so it is in a record; see %record-word-cas!. With a type of its own: src/places.scm must see that what is
 ;; stored there goes to no record of the program.
 (define-record %open-files ports)
 (define %open-ports (make-%open-files '()))
@@ -46,7 +46,7 @@
 (define (%change-open-ports! f)
   (let* ((old (%open-files-ports %open-ports)) (new (f old)))
     (cond ((not (%thread)) (set-%open-files-ports! %open-ports new))
-          ((not (%record-cas! %open-ports 1 old new)) (%change-open-ports! f)))))
+          ((not (%record-word-cas! %open-ports 1 old new)) (%change-open-ports! f)))))
 
 (define (%open-port fd name)
   (let ((port (%open-fd fd name)))
@@ -151,9 +151,9 @@
 (define (%lock-port mutex me)
   (let ((f (thread-pending me)))
     (cond ((procedure? f)               ; somebody has just asked
-           (if (%record-cas! me %thread:pending f #f) (f))
+           (if (%record-word-cas! me %thread:pending f #f) (f))
            (%lock-port mutex me))
-          ((or f (%record-cas! me %thread:pending #f %busy)) (mutex-lock! mutex))      ; f: 'closed, and stays so
+          ((or f (%record-word-cas! me %thread:pending #f %busy)) (mutex-lock! mutex))      ; f: 'closed, and stays so
           (else (%lock-port mutex me)))))
 
 ;; If we have claimed it, that is: an interruption may have started the first thread.

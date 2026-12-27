@@ -133,6 +133,7 @@ its errors are those of `(- x)`.
     %record-with-flonums          ('n type A ... D ...) the last n operands are flonums, stored as raw doubles
     %record-ref-flonum %record-set-flonum!      (r i) (r i D)      a D is needed as a double only, and must be proven to be a flonum
     %record-word                  (r i) as %record-ref, for the library: any record, and a field that is no raw double
+    %record-word-cas!             (r i old new) as %record-cas!, for the library: a record of one of its own types
 
 **Large integers** (NUMBERS.md; unchecked):
 

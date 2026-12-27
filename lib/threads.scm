@@ -9,7 +9,7 @@
 ;;;                          returns, go on
 ;;;     (%schedule)          run another thread, forgetting the current stack
 ;;;     (%ready! t)          t may run again
-;;;     (%record-cas! r i old new)
+;;;     (%record-word-cas! r i old new)
 ;;;                          if field i of r is `old', make it `new', in one step
 ;;;     (%hold!) (%let-go!)  between these, the current thread is not interrupted
 ;;;
@@ -95,7 +95,7 @@
 (define (%end-thread t ok? result)
   (let loop ()
     (let ((f (thread-pending t)))
-      (if (not (%record-cas! t %thread:pending f (if (procedure? f) #f 'closed)))
+      (if (not (%record-word-cas! t %thread:pending f (if (procedure? f) #f 'closed)))
           (loop)
           (if (procedure? f) (begin (f) (loop))))))
   (%finish-thread t ok? result))
@@ -109,7 +109,7 @@
   (leave)
   (let close ()
     (let ((f (thread-pending t)))
-      (cond ((not (%record-cas! t %thread:pending f 'reported)) (close))
+      (cond ((not (%record-word-cas! t %thread:pending f 'reported)) (close))
             (else (report t c)
                   (if (procedure? f) (f))         ; it had arrived before
                   (%finish-thread t #f c))))))
@@ -123,7 +123,7 @@
   (if (thread-name t) (%unregister! t))
   (let loop ()
     (let ((waiting (thread-waiting t)))
-      (if (%record-cas! t %thread:waiting waiting #t)
+      (if (%record-word-cas! t %thread:waiting waiting #t)
           (for-each %ready! waiting)
           (loop))))
   (%schedule))
@@ -139,7 +139,7 @@
   (define (enter me)                    ; #f if there is no need to
     (let ((waiting (thread-waiting t)))
       (cond ((eq? waiting #t) #f)
-            ((%record-cas! t %thread:waiting waiting (cons me waiting)))
+            ((%record-word-cas! t %thread:waiting waiting (cons me waiting)))
             (else (enter me)))))
   (if (not (eq? (thread-waiting t) #t))
       (if (eq? (%wait t enter) 'again) (%wait-for-end t))))
@@ -195,10 +195,10 @@
 
 (define (%register! t)
   (let ((l (registry-threads %registry)))
-    (if (not (or (memq t l) (%record-cas! %registry 1 l (cons t l)))) (%register! t))))
+    (if (not (or (memq t l) (%record-word-cas! %registry 1 l (cons t l)))) (%register! t))))
 (define (%unregister! t)
   (let ((l (registry-threads %registry)))
-    (if (not (%record-cas! %registry 1 l (filter (lambda (x) (not (eq? x t))) l))) (%unregister! t))))
+    (if (not (%record-word-cas! %registry 1 l (filter (lambda (x) (not (eq? x t))) l))) (%unregister! t))))
 
 (define (named-threads) (reverse (registry-threads %registry)))
 
@@ -279,10 +279,10 @@
 (define (mutex-lock! m)
   (define (enter me)                    ; #f if we got it after all
     (let ((state (mutex-state m)))
-      (cond ((not state) (if (%record-cas! m 1 #f me) #f (enter me)))
-            ((pair? state) (or (%record-cas! m 1 state (cons (car state) (%queue-add (cdr state) me))) (enter me)))
-            (else (or (%record-cas! m 1 state (cons state (%queue-add %no-queue me))) (enter me))))))
-  (if (not (%record-cas! m 1 #f (or (%thread) #t)))
+      (cond ((not state) (if (%record-word-cas! m 1 #f me) #f (enter me)))
+            ((pair? state) (or (%record-word-cas! m 1 state (cons (car state) (%queue-add (cdr state) me))) (enter me)))
+            (else (or (%record-word-cas! m 1 state (cons state (%queue-add %no-queue me))) (enter me))))))
+  (if (not (%record-word-cas! m 1 #f (or (%thread) #t)))
       (if (eq? (%wait m enter) 'again) (mutex-lock! m))))
 
 ;; If somebody waits, the mutex becomes theirs without being free in between.
@@ -292,10 +292,10 @@
           ((pair? state)
            (let* ((q (%queue-ready (cdr state))) (next (%queue-first q)) (rest (%queue-rest q)))
              (%hold!)
-             (if (%record-cas! m 1 state (if (%queue-empty? rest) next (cons next rest)))
+             (if (%record-word-cas! m 1 state (if (%queue-empty? rest) next (cons next rest)))
                  (begin (%ready! next) (%let-go!))
                  (begin (%let-go!) (mutex-unlock! m)))))
-          ((not (%record-cas! m 1 state #f)) (mutex-unlock! m)))))
+          ((not (%record-word-cas! m 1 state #f)) (mutex-unlock! m)))))
 
 ;; The value of the body, evaluated while holding m. An error releases it, wherever it
 ;; happens: an interruption may raise one before we have the mutex, or while the body
@@ -322,10 +322,10 @@
   ;; we have got to unlocking m here. So we stop being its owner before that.
   (define (leave-to! owner)
     (let ((state (mutex-state m)))
-      (if (not (%record-cas! m 1 state (if (pair? state) (cons owner (cdr state)) owner))) (leave-to! owner))))
+      (if (not (%record-word-cas! m 1 state (if (pair? state) (cons owner (cdr state)) owner))) (leave-to! owner))))
   (define (enter me)
     (let ((q (waiting-room-queue room)))
-      (if (%record-cas! room 1 q (%queue-add q me))
+      (if (%record-word-cas! room 1 q (%queue-add q me))
           (begin (mutex-unlock! m) #t)
           (enter me))))
   (if (not (%mine? m)) (error "wait-in!: this thread has not locked the mutex"))
@@ -337,14 +337,14 @@
     (if (not (%queue-empty? state))
         (let ((q (%queue-ready state)))
           (%hold!)
-          (if (%record-cas! room 1 state (%queue-rest q))
+          (if (%record-word-cas! room 1 state (%queue-rest q))
               (begin (%ready! (%queue-first q)) (%let-go!))
               (begin (%let-go!) (notify-one! room)))))))
 
 (define (notify-all! room)
   (let ((state (waiting-room-queue room)))
     (%hold!)
-    (if (%record-cas! room 1 state %no-queue)
+    (if (%record-word-cas! room 1 state %no-queue)
         (begin (for-each %ready! (car state))
                (for-each %ready! (reverse (cdr state)))
                (%let-go!))
@@ -367,7 +367,7 @@
   (make-channel (vector %no-queue 0 %no-queue %no-queue #t) (if (pair? capacity) (car capacity) 0)))
 
 (define (%channel-cas! c old items count senders receivers open?)
-  (%record-cas! c 1 old (vector items count senders receivers open?)))
+  (%record-word-cas! c 1 old (vector items count senders receivers open?)))
 
 ;; What waits in these queues is a thread or, for `select', an offer: "I would take
 ;; a value here (or give this one), unless something else happens first". Offers of
@@ -382,7 +382,7 @@
   again?        ; nothing happened yet, but now that clause is possible: try again
   timer)        ; a thread that sleeps until it is too late, or #f
 (define (%stop-timer! choice) (if (choice-timer choice) (%cancel-sleep (choice-timer choice))))
-(define (%claim! choice) (%record-cas! choice 2 #f #t))
+(define (%claim! choice) (%record-word-cas! choice 2 #f #t))
 (define (%decide! choice clause value again?)    ; by the one who claimed it
   (set-choice-clause! choice clause)
   (set-choice-value! choice value)

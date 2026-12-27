@@ -129,7 +129,7 @@
 (define (%thread-label t)
   (define (next)
     (let ((n (%counter-value %thread-numbers)))
-      (if (%record-cas! %thread-numbers 1 n (+ n 1)) (+ n 1) (next))))
+      (if (%record-word-cas! %thread-numbers 1 n (+ n 1)) (+ n 1) (next))))
   (cond ((or (not t) (eq? t %main-thread)) "")
         (else
          (if (not (thread-name t)) (set-thread-name! t (next)))

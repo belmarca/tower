@@ -98,13 +98,7 @@
     ((%record-ref) (if (not (or (var? (type-of (cadr s))) (equal? (caddr s) ''0))) (read-any-field!)))
     ((%record-cas!)                      ; such a field is never raw
      (let ((p (field-slot (type-of (cadr s)) (caddr s))))
-       (cond (p (add-to-place! p 'any)) (program-swaps? (store-field! (type-of (cadr s)) (caddr s) (list-ref s 4))))))))
-;; Does the program itself use %record-cas!, before anything of the library is inlined there? If not, all that are left belong to the
-;; library, which uses it for its own types only: mutexes, threads and so on, often where their type is not known.
-(define program-swaps? #t)
-(define (note-swaps! program)
-  (set! program-swaps?
-    (any (lambda (i) (core-any? (lambda (x) (and (pair? x) (eq? (car x) 'prim) (eq? (cadr x) '%record-cas!))) (if (eq? (car i) 'define) (caddr i) i))) program)))
+       (cond (p (add-to-place! p 'any)) (else (store-field! (type-of (cadr s)) (caddr s) (list-ref s 4))))))))
 
 (define (store-field! type i a)
   (cond ((field-slot type i) => (lambda (p) (add-to-place! p (fact-of a))))
@@ -146,8 +140,7 @@
 ;; An operation on a record, for its new layout. It gets a word less if some fields before it are raw.
 (define (place-in-record s)              ; %record-ref, %record-set! or %record-cas!
   (let* ((type (type-of (cadr s))) (raw (raw-of type)) (i (caddr s)))
-    (cond ((and (eq? (car s) '%record-cas!) (not (var? type)) (not program-swaps?)) s)
-          ((and raw-fields? (not (var? type)) (not (equal? i ''0))) (error "a field of an unknown record, but some are raw:" s))
+    (cond ((and raw-fields? (not (var? type)) (not (equal? i ''0))) (error "a field of an unknown record, but some are raw:" s))
           ((or (not raw) (equal? i ''0)) s)
           ((list-ref raw (- (cadr i) 1)) =>
            (lambda (place)

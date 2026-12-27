@@ -92,7 +92,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '(number->string (table-count names))', '"0"', 'separate'),
     ('interface-assigned', 'interfaces give the first value of variables that are assigned', 'src/modules.scm',
      '(not (global-fixed? g))', '#f', 'separate'),
-    # Types of places and raw doubles in records, found with --records. (Run them with TOWER_CHECK_TYPES=1: README.md.)
+    # Types of places and raw doubles in records, found with --records
     ('stored-by-setter', 'what a setter stores does not change the type of a field', 'src/places.scm',
      "((%record-set!) (store-field! (type-of (cadr s)) (caddr s) (cadddr s)))", "((%record-set!) #f)", 'records'),
     ('stored-by-cas', 'what compare and swap stores does not change the type of a field', 'src/places.scm',
@@ -279,6 +279,9 @@ def hunt_mistakes(copy):
     return f'NOT CAUGHT in {done} programs'
 
 
+# Without any planted bug, these programs of --records differ, since the seed's errors have other irritants or another order.
+KNOWN_RECORDS = {149, 392}
+
 def hunt(copy, mode='gc', kinds=''):
     if mode == 'parts':
         status, out, err = run([ROOT + '/tests/cli/parts.sh', copy], 1800, COMPILER_MEMORY)
@@ -289,6 +292,9 @@ def hunt(copy, mode='gc', kinds=''):
         return hunt_projects(copy, kinds)
     if mode == 'ranges':
         return hunt_ranges(copy)
+    known = KNOWN_RECORDS if mode == 'records' else set()
+    if mode == 'records':
+        os.environ['TOWER_CHECK_TYPES'] = '1'       # programs check what places.scm says
     more = {'direct': ['--direct'], 'records': ['--records'], 'arithmetic': ['--arithmetic']}.get(mode, [])
     mode = {'direct': 'gc', 'records': 'gc', 'arithmetic': 'r7rs'}.get(mode, mode)
     done = 0
@@ -299,7 +305,7 @@ def hunt(copy, mode='gc', kinds=''):
         if status not in (0, 1):
             return f'the fuzzer itself failed: {status}: ' + err.decode('utf-8', 'replace')[-300:]
         text = out.decode('utf-8', 'replace')
-        found = sorted(int(n) for n in re.findall(r'^case (\d+)', text, flags=re.M))
+        found = sorted({int(n) for n in re.findall(r'^case (\d+)', text, flags=re.M)} - known)
         if found:
             kinds = collections.Counter(
                 'died at once' if 'NOT COMPILE: status' in l else 'not compiled' if 'NOT COMPILE' in l else 'died' if 'DIED' in l else 'stopped' if 'STOPPED' in l else 'wrong'

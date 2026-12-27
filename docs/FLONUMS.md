@@ -21,8 +21,8 @@ If the program stores nothing but flonums in the field `x` of any `body`, all of
 - *The descriptor* tells where things are: in its list of names, `x` is `(x . 4)`, the fourth word of the record. `%record-fields` gives names and values for
   a record of any type: `write` and `describe` use it.
 - *All code of the program must know the type* where it reads or changes a raw field, since a word there is no value. If some code does not, no type of the program has raw
-  fields. Code of the library reads others with `%record-word`. Its `%record-cas!`
-  on a record of unknown type does not count, as that is one of its own mutexes or threads, unless the program itself uses `%record-cas!`.
+  fields. Code of the library reads others with `%record-word`. It changes mutexes, threads
+  and so on with `%record-word-cas!`, often where their type is not known. Both are promises of the library, and nothing proves them.
 - *Reading* makes the word again, with a new box for a magnitude that needs one: then `eqv?` holds, and not `eq?`, as for results of arithmetic.
 - *Size*: a word more for each record; no boxes.
 

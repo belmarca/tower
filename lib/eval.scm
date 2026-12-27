@@ -219,13 +219,13 @@
    (() void eof-object %dynamic)
    ((a) car cdr pair? null? fixnum? bignum? ratio? flonum? char? symbol? string? vector? procedure? record?
         fixnum->flonum flonum->fixnum flsqrt flfloor flonum-high flonum-low
-        char->integer integer->char string-length vector-length
+        char->integer integer->char string-length vector-length f64vector? f64vector-length
         symbol-value symbol-bound? symbol-name symbol-hash %set-dynamic!)
    ((a b) cons set-car! set-cdr! eq? + - * / = < > <= >= quotient remainder
           bitwise-and bitwise-or bitwise-xor shift-left shift-right wrap+ wrap- wrap*
           %sum-fits? %difference-fits? %product-fits? %wrap+ %wrap- %wrap* %root? %index?  ; src/arithmetic.scm, src/r7rs.scm
-          make-flonum byte-ref vector-ref set-symbol-value! %record? %record-ref)
-   ((a b c) byte-set! vector-set! %record-set!)))
+          make-flonum byte-ref vector-ref f64vector-ref set-symbol-value! %record? %record-ref)
+   ((a b c) byte-set! vector-set! f64vector-set! %record-set!)))
 
 ;; Make op an operation that calls the procedure f. For the REPL, whose users can
 ;; add operations written in C.

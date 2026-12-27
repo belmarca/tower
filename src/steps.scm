@@ -55,8 +55,8 @@
     (let ((vars (map (lambda (a) (new-var 'operand)) l)))
       (list 'let (map list vars l) (here (cons 'begin (f vars))))))
   (match e
-    (('prim '%record-cas! r i old new)
-     (with-operands (cddr e) (lambda (v) (list (step step:cas (car v) (cadr v) (caddr v)) (append '(prim %record-cas!) v)))))
+    (('prim (? (lambda (op) (memq op '(%record-cas! %record-word-cas!))) op) r i old new)
+     (with-operands (cddr e) (lambda (v) (list (step step:cas (car v) (cadr v) (caddr v)) (append (list 'prim op) v)))))
     (('prim (? (lambda (op) (memq op '(%set-dynamic! %hold!))) op) . operands)
      (with-operands operands (lambda (v) (list (step step:private (list 'quote op) ''0 ''#f) (append (list 'prim op) v)))))
     (('prim '%let-go!) (here (list 'begin (step step:let-go '(prim %thread) ''0 ''#f) e)))

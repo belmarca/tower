@@ -323,7 +323,6 @@
 
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
-  (note-swaps! program)
   (reset-globals! library)
   (set! found-names (make-table))
   (let* ((items (optimize library (append (host-setup) program) (cons '%trap exported) (optional-in program)))
@@ -351,7 +350,6 @@
 
 (define (optimize-module library program optional)
   (reset-globals! library)
-  (note-swaps! program)
   (set! executable? #f)
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))

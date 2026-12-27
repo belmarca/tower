@@ -9,12 +9,21 @@ other store hides that. Stores also happen in handlers after an error.
 from generate import Generator
 
 
+def without_computed_names(x):
+    """A program that looks up a variable by a name that it computes can use all of them, so nothing is known about any place."""
+    if not isinstance(x, list):
+        return x
+    if len(x) == 2 and x[0] == 'symbol-value' and isinstance(x[1], list) and x[1][0] == 'opaque':
+        return x[1]
+    return [without_computed_names(y) for y in x]
+
+
 class RecordGenerator(Generator):
     def __init__(self, number):
         super().__init__(f'records {number}')
         self.fields = {f: self.pick(['flo', 'flo', 'int']) for f in 'abc'}      # those with flonums only become raw doubles
         # One store into a record of unknown type, anywhere in the program, and nothing is
-        # known about fields any more: so not in all batches (of 200 cases).
+        # known about fields any more: so not in all batches (of 200 cases). These have computed names, too.
         self.pokes = number // 200 % 4 == 3
         self.wrong = self.pick(['none', 'set', 'set', 'cas', 'make', 'call', 'escape'] + 5 * self.pokes * ['poke'])   # who may store another type
         if self.wrong == 'cas':
@@ -84,7 +93,8 @@ class RecordGenerator(Generator):
             ['define', 'global@', ['opaque', self.simple(late, {})]]]
         after = ['try', ['lambda', [], ['run@', self.pick(['1', '2', '5'])]], ['lambda', ['c'], ['note!', 'c']]]
         values = [[f'body@-{f}', 'r@'] for f in 'abc'] + ['early@', 'global@']
-        return out + definitions + [test[:2] + [after] + test[2:-1] + [test[-1] + values]]
+        forms = out + definitions + [test[:2] + [after] + test[2:-1] + [test[-1] + values]]
+        return forms if self.pokes else without_computed_names(forms)
 
 
 if __name__ == '__main__':

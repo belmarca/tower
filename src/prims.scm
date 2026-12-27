@@ -92,6 +92,7 @@
     (%blame! 1 none) (%note-caller! 1 none)                  ; for debuggers: see lib/eval.scm
     (%line 1 none)                       ; the call that follows is here: see src/expand.scm
     (%thread 0 any fails) (%set-thread! 1 none) (%record-cas! 4 bool test)
+    (%record-word-cas! 4 bool test)      ; the same for the library, which knows that it is a record of a type of its own
     (%hold! 0 none) (%let-go! 0 none)))      ; no interruptions between these: HOLD in runtime/c/vm.h
 
 ;; Procedures provided by the target's runtime: (name number-of-arguments).
