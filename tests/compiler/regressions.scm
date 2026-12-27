@@ -380,6 +380,12 @@
       (let stop ((i t) (sum 0)) (if (= i 0) sum (stop (- i 1) (+ sum 1))))))
 (check 'names-in-c (list (names 'a 'b 'c 'd 'e list) (tree-stop '((1 . 2) . (3 . 4)))) '((a b c d e (1) (2 1) (1 %1)) 10))
 
+;; A case-lambda that may be called before its definition: its clauses are no procedures of their own. The program was not linked.
+(define (call-early) (defined-later 1))
+(if (> failures 1000) (call-early))
+(define defined-later (case-lambda ((a) (list 'one a)) ((a b) (list 'two a b)) ((a . r) (list 'more a r))))
+(check 'case-lambda-early (list (call-early) (map defined-later '(1) '(2)) (apply defined-later '(1 2 3))) '((one 1) ((two 1 2)) (more 1 (2 3))))
+
 (display (if (= failures 0) "regressions: all good" "regressions: FAILURES"))
 (newline)
 (exit (if (= failures 0) 0 1))

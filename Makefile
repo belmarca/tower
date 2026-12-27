@@ -176,6 +176,11 @@ check-gambit: all
 check-gsc: all
 	tests/gambit-compiler/run.sh
 
+# Programs in Gerbil, a language on top of Gambit, compiled by its own compiler and then by Tower instead of Gambit. GERBIL=directory of its
+# sources, version 0.19, after its build.sh. With times: tests/gerbil/run.sh --times
+check-gerbil: all
+	tests/gerbil/run.sh
+
 # More random programs. The same numbers are always the same programs, so go on
 # where the last run stopped: make fuzz FIRST=100000 COUNT=5000
 FIRST = 10000
@@ -193,4 +198,4 @@ reproduce:
 clean:
 	rm -rf build
 
-.PHONY: all quick check $(CHECKS) explore check-gambit check-gsc fuzz bench reproduce clean
+.PHONY: all quick check $(CHECKS) explore check-gambit check-gsc check-gerbil fuzz bench reproduce clean
