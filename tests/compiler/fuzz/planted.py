@@ -196,7 +196,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '(let* ((g (%integer-gcd a b)) (g (if', '(let* ((g 1) (g (if', 'arithmetic'),
     # Messages: hunted with mistakes.py, one program at a time
     ('not-in-the-program', 'a call with a wrong number of arguments is all that mentions a procedure of the library: it is not there', 'src/lower.scm',
-     '(fn-source current-fn)))\n                   (lower-atom op (lambda (fa) (lower-atoms args (lambda (atoms) (call fa atoms k)))))',
+     '(fn-source current-fn)))\n                   (call-value op args k)',
      "(fn-source current-fn)))\n                   (lower-atoms args (lambda (atoms) (call (list 'proc (global-name g)) atoms k)))", 'mistakes'),
     ('silent-assignment', 'an assignment defines the variable', 'src/compile.scm',
      "(eq? (car x) 'set-global!) (known? (resolve (cadr x))))", "(eq? (car x) 'set-global!))", 'mistakes'),

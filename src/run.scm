@@ -218,15 +218,17 @@
 ;; In the directory `kept', or #f, are the objects of the parts from last time. Their names are hashes of all
 ;; that gcc makes them from. So those that are there need not be compiled, and only those of now are left. But a part
 ;; that reads a header of the program, as host code may, is not kept.
-(define (compile-object directory file shell kept)
+(define (compile-object directory file shell kept . for-executable)
+  (define compiler                       ; the main program of an executable need not find its variables, and those of the runtime, through tables
+    (if (null? for-executable) (compiler-command) (string-append (compiler-command) " -fPIE -DFOR_EXECUTABLE")))
   (define (name extension) (quoted (string-append directory file extension)))
   (define cut (string-append directory "parts/"))          ; there, parts.awk writes 0/file.c, 1/file.c ...
   (define command
-    (string-append (compiler-command) (include-option) "-ffile-prefix-map=" (quoted cut) "$0/= -MMD -DPART=$0 -c "
+    (string-append compiler (include-option) "-ffile-prefix-map=" (quoted cut) "$0/= -MMD -DPART=$0 -c "
                    (quoted cut) "$0/" (quoted (string-append file ".c")) " -o " (quoted cut) "$1.o -MF " (quoted cut) "$1.d"))
   (define all (if (any (lambda (w) (string-prefix? "-g" w)) (string-split command #\space)) (hash-of (string-append directory file ".c")) 0))
   (define parts                          ; their names. With -g, lines of the whole file are in each object
-    (map (lambda (hash) (hash-name (with-output-to-string (lambda () (write (list (compiler-version) (compiler-command) hash all))))))
+    (map (lambda (hash) (hash-name (with-output-to-string (lambda () (write (list (compiler-version) compiler hash all))))))
          (reverse part-hashes)))
   (shell "mkdir " (quoted cut) " && FILE=" (quoted (string-append file ".c")) " TO=" (quoted cut) " awk -f "
          (quoted (string-append (runtime-directory) "/parts.awk")) " < " (name ".c"))
@@ -324,7 +326,7 @@
               (set! library-leaves (car (read-from-string (read-file leaves))))
               (shell "rm " (quoted leaves))
               (write-c program (string-append directory file ".c") (map unit-name units))
-              (compile-object directory file shell (parts-directory path ".main")))
+              (compile-object directory file shell (parts-directory path ".main") #t))
             (if spec-explain?            ; what is there says nothing about modules; the C compiler has nothing to do for this
                 (for-each (lambda (u) (if (not (compiled? (unit-path u) '() "--explain")) (exit 65))) units))
             (if (or-exit report (lambda () (keep-program path ".main" ".main.o" (exact?) units (lambda (new base shell) (make new (string-append base ".main") shell)))))
