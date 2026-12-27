@@ -12,7 +12,7 @@
         --runs N        the least time of so many runs, by turns with the other systems
         --compare       at the end, the systems side by side: for each program the fastest, and the first system's
                         ratio to it, by the time shown; then the geometric means of these ratios
-        --opt -O2       for the C compiler
+        --opt -O2       for the C compiler, instead of what bin/tower takes
         --keep DIR      sources and executables, else in build/r7rs-benchmarks and removed afterwards
 
 Each benchmark is one line: is it built, is its result right (they check that themselves), and if not, the first
@@ -105,7 +105,7 @@ def build(system, name, o):
         command = [os.environ.get('BIGLOO', 'bigloo'), name + '.scm', '-O6', '-call/cc', '-copt', '-O3', '-o', name]
     else:
         command = [ROOT + '/bin/tower'] + ['--whole'] * (system == 'tower-whole') + [name + '.scm', '-o', name]
-    status, text, seconds, _ = run(command, dir, seconds=900, env={'OPT': o.opt})
+    status, text, seconds, _ = run(command, dir, seconds=900, env={'OPT': o.opt} if o.opt else {})
     row = {'system': system, 'name': name, 'iterations': count, 'build': seconds, 'result': 'right', 'message': '', 'dir': dir}
     made = f'{dir}/{name}.so' if system == 'chez' else f'{dir}/{name}'
     if status != 0 or not os.path.exists(made):
@@ -179,7 +179,7 @@ def main():
     p.add_argument('--share', type=float, default=.02)
     p.add_argument('--full', action='store_true')
     p.add_argument('--system', default='tower')
-    p.add_argument('--opt', default='-O2')
+    p.add_argument('--opt')
     p.add_argument('--seconds', type=int, default=120, help='of CPU, for a run')
     p.add_argument('--runs', type=int, default=1)
     p.add_argument('--compare', action='store_true')

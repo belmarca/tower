@@ -14,8 +14,10 @@
 
 ;; The same object serves for shared objects and executables. What a module
 ;; defines is hidden from others, except for its description, `struct module'.
+;; -O3 is for the program and its modules only. With a library compiled so, executables are a third larger instead of 4%, for little more
+;; speed (docs/PERFORMANCE.md, "Other options for GCC").
 (define (compiler-command)
-  (string-append (setting "CC" "gcc") " -std=gnu23 " (setting "OPT" "-O2") " "
+  (string-append (setting "CC" "gcc") " -std=gnu23 " (setting "OPT" "-O3") " "
                  (setting "CFLAGS" "") (if (string-search (setting "CFLAGS" "") "-fsanitize") "" " -DFRAMES_FOR_GDB")
                  " -w -fno-math-errno -fPIC -fno-plt -fvisibility=hidden -ftls-model=initial-exec -DFOR_MODULE"))
 (define (runtime-directory) (string-append library-directory "../runtime/c"))
@@ -292,7 +294,7 @@
   (lambda (path arguments)
     (define (shell . parts) (if (not (= 0 (%run-command (string-append* parts)))) (exit 65)))
     (define (link object exact? modules options)
-      (shell "library=$(CFLAGS=$LIBRARY_CFLAGS \"$TOWER\" --archive " (if exact? "exact" "plain") ") && "
+      (shell "library=$(CFLAGS=$LIBRARY_CFLAGS OPT=$LIBRARY_OPT \"$TOWER\" --archive " (if exact? "exact" "plain") ") && "
              (compiler-command) " " (quoted object) (object-files modules) " \"$library\" $LINK" options
              " -lpthread -lm -o " (quoted (car arguments)) " && objcopy --wildcard -N 'k_*' -N 's_*' " (quoted (car arguments))))
     ;; The same for a main program that is kept: nothing, if that is what is there already.
@@ -320,7 +322,7 @@
           (let ((program (compile path compile-program report)) (units (used-units)))
             (define (make directory file shell)
               (define leaves (string-append directory file ".leaves"))
-              (shell "library=$(CFLAGS=$LIBRARY_CFLAGS \"$TOWER\" --archive " (if (exact?) "exact" "plain") ") && cp \"$library.leaves\" " (quoted leaves))
+              (shell "library=$(CFLAGS=$LIBRARY_CFLAGS OPT=$LIBRARY_OPT \"$TOWER\" --archive " (if (exact?) "exact" "plain") ") && cp \"$library.leaves\" " (quoted leaves))
               (set! library-leaves (car (read-from-string (read-file leaves))))
               (shell "rm " (quoted leaves))
               (write-c program (string-append directory file ".c") (map unit-name units))

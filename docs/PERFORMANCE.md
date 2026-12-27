@@ -397,7 +397,7 @@ Tried, and not kept:
   of each number from a double to a word and back. ecraven's nucleic took 1.2 times as long, in two measurements.
 - **Counted loops in which an element decides the way**, leaving them when it is the other one. ecraven's graphs took 1.17 times as long, `bench/quicksort` 1.35.
   Such loops are left soon, and all that was computed before them is lost.
-- **Other options for GCC**, over the twelve programs of `bench/real`, six of ecraven's and two of `bench/` (one executable each, least of 11 runs by turns, busy
+- **Other options for GCC** (one was kept: see the end), over the twelve programs of `bench/real`, six of ecraven's and two of `bench/` (one executable each, least of 11 runs by turns, busy
   machine):
 
   | | bench/real | the other eight | size |
@@ -408,7 +408,11 @@ Tried, and not kept:
 
   Single programs are uncertain by 5 to 10% here. The passes of `-O3` that cost no size (`-ftree-partial-pre -fsplit-paths -fgcse-after-reload
   -fpeel-loops -funswitch-loops`: at most 1%) showed no difference in any program, measured with `tools/compare-times`. So what helps is what makes the code larger, inlining and copies.
-  Nothing was changed. An option for a newer processor was not made, as it would not pay.
+  An option for a newer processor was not made, as it would not pay.
+
+  **`-O3` for the program and its modules only**, the library and the runtime with `-O2` as before, makes executables 4% larger (pratt, json), and that is what
+  is done now, but for `--whole` and `-g`. With `tools/compare-times` (8 executables each, least of 3 runs, load 12 to 18): all 57 of ecraven's 0.943 +- 3.0%, bench/real 0.978 +- 4.2%.
+  Shown to be faster: ack 0.63, tak 0.80, gcbench and ntakl 0.83, cat 0.87, quicksort 0.88, ctak 0.89, sumfp 0.96; slower: earley 1.08, bv2string 1.07, mbrotZ 1.03.
 
 ## Dead ends
 

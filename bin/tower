@@ -44,7 +44,7 @@
 # passed on: -lNAME -LDIR -IDIR -DNAME, and files *.o *.a *.so. A program can also
 # ask for libraries itself, with (host-link (c "-lz")).
 #
-# Environment: CC, CFLAGS (added), LDFLAGS, OPT (-O2),
+# Environment: CC, CFLAGS (added), LDFLAGS, OPT (-O3 for the program; -O2 for the library, and with --whole or -g),
 # JOBS (C compilers to run at once), TOWER_COMPILER (build/tower-compiler; not for R7RS),
 # TOWER_LANGUAGE (core: the language of files without imports, and of the REPL, if no option says it),
 # TOWER_CACHE (a directory for compiled modules, instead of .tower next to each),
@@ -400,7 +400,7 @@ output=${output:-a.out}
 case $input in *.c) whole=1 ;; *) check_built; ! hides "$input" || whole=1 ;; esac
 
 if [ -z "$whole$debug$steps" ]; then    # the compiler links, and calls us with --archive
-    export OPT="$optimize" LIBRARY_CFLAGS="$CFLAGS" CFLAGS="$CFLAGS$define" LINK="$relocations $collect $link $LDFLAGS" TOWER="$0" TOWER_COMPILER="$compiler"
+    export LIBRARY_OPT="$optimize" OPT="${OPT:--O3}" LIBRARY_CFLAGS="$CFLAGS" CFLAGS="$CFLAGS$define" LINK="$relocations $collect $link $LDFLAGS" TOWER="$0" TOWER_COMPILER="$compiler"
     exec "$compiler" --library "$root/lib/" $options --separate "$input" "$output"
 fi
 
