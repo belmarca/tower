@@ -58,6 +58,11 @@ BOTH = [
 CORE = [
     ('a macro inserts it', '''(define-macro (careless . body) `(let () (declare (not safe)) ,@body))
      (define (fast x) (careless (car x))) (define (slow x) (careless x x) (car x))''', {'fast': [], 'slow': C}),
+    # No sum is too large; but (+ 1 0.5) is no error, so the operands may need tests.
+    ('numbers', '''(declare (not safe))
+     (define (total v n) (assume (fixnum? n)) (let loop ((i 0) (s 0)) (if (= i n) s (loop (+ i 1) (+ s (bitwise-and i 7))))))
+     (define (area v n) (assume (fixnum? n)) (let loop ((i 0) (s 1.5)) (if (< i n) (loop (+ i 1) (+ s (the flonum? (vector-ref v i)))) s)))
+     (define (half n) (quotient n 2)) (define (mask n) (bitwise-and n 255))''', {'total': [], 'area': [], 'half': [], 'mask': []}),
     ('bytes', '(declare (not safe)) (define (get s i) (byte-ref s i)) (define (put s i x) (byte-set! s i x))', {'get': [], 'put': []}),
     ('a record', '''(define-record point x y) (declare (not safe)) (define-record place x y)
      (define (safe p) (point-x p)) (define (unsafe p) (place-x p))''', {'safe': ['IS_RECORD'], 'unsafe': []}),
@@ -113,6 +118,18 @@ with tempfile.TemporaryDirectory() as directory:
         # With --safe, or in the REPL, all are there; and what is no declaration is told.
         c, said = compile_(compiler, '(declare (not safe))\n(define (f x) (car x))\n(define k (list f)) (set! k (cons k k))\n(write (null? k))\n', directory, '--safe')
         expect(tests_of(c, 'f') == C, compiler, '--safe leaves', tests_of(c, 'f'))
+        if compiler == 'tower-compiler':
+            text = '''(define (f a b x v) (list (+ a b 1) (- a b) (* a x) (* x b) (< a b 3) (= x x) (>= a b)
+                         (let loop ((i 0) (s 0.5)) (if (< i (vector-length v)) (loop (+ i 1) (+ s (vector-ref v i))) s))
+                         (let loop ((i 5) (l '())) (if (= i a) l (loop (- i 1) (cons (* i x) l))))))
+                      (define (g a b) (list (quotient b a) (remainder b a) (bitwise-xor a b) (bitwise-or a b) (bitwise-and a b)))
+                      (write (f 2 7 2 (vector 1.5 2))) (write (f 2. 7 2. (vector 1 2.5))) (write (g 2 -7))'''
+            shown = []
+            for start in ('', '(declare (not safe))'):
+                with open(directory + '/r.scm', 'w') as f: f.write(start + text)
+                p = subprocess.run([ROOT + '/bin/tower', '--core', directory + '/r.scm', '-o', directory + '/r'], capture_output=True, text=True)
+                shown.append(p.stderr + subprocess.run([directory + '/r'], capture_output=True, text=True).stdout)
+            expect(shown[0] == shown[1] and '(-3 -1 ' in shown[0], 'numbers without tests differ:', *shown)
         c, said = compile_(compiler, '(declare (not sofe))\n(write 1)\n', directory)
         expect('unknown declaration' in said and '(not sofe)' in said, compiler, 'does not know (not sofe), and says', said)
 sys.exit(wrong > 0)

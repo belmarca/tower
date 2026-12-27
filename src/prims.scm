@@ -34,6 +34,9 @@
     (= 2 bool test fails) (< 2 bool test fails) (> 2 bool test fails)
     (<= 2 bool test fails) (>= 2 bool test fails)
 
+    ;; The same after (declare (not safe)) in the core language; src/improve.scm makes one of the others of them.
+    (%any+ 2 num fails alloc) (%any- 2 num fails alloc) (%any* 2 num fails alloc)
+
     ;; Fixnums
     (quotient 2 fix fails) (remainder 2 fix fails)
     (bitwise-and 2 fix fails) (bitwise-or 2 fix fails) (bitwise-xor 2 fix fails)

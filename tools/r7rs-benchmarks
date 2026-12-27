@@ -13,6 +13,7 @@
         --compare       at the end, the systems side by side: for each program the fastest, and the first system's
                         ratio to it, by the time shown; then the geometric means of these ratios
         --opt -O2       for the C compiler
+        --declare D     (declare D) before each program, such as '(not safe) (fixnum)'; Chez Scheme gets --optimize-level 3 instead
         --keep DIR      sources and executables, else in build/r7rs-benchmarks and removed afterwards
 
 Each benchmark is one line: is it built, is its result right (they check that themselves), and if not, the first
@@ -68,15 +69,20 @@ def run(command, cwd, input=None, seconds=300, env=None, output=1 << 20):
 THEIR_PRELUDE = {'chez': 'Chez', 'bigloo': 'Bigloo'}
 
 
-def source_for(system, directory, name):
+def source_for(system, directory, name, declare=None):
     read = lambda file: open(f'{directory}/src/{file}.scm', encoding='utf-8').read() if os.path.exists(f'{directory}/src/{file}.scm') else ''
     if system == 'gambit':                      # as their script does it
         program = re.sub(r'^\(import \(scheme.*\)$', '', read(name), flags=re.M)
+        if declare: program = f'(declare {declare})\n{program}\n(declare (safe) (generic))\n'
         return read('GambitC-prelude') + program + read('GambitC-postlude') + read('common') + read('common-postlude')
     if system in THEIR_PRELUDE:
         their = THEIR_PRELUDE[system]
         return '\n'.join([read(their + '-prelude'), read(name), read('common'), read(their + '-postlude'), read('common-postlude')])
-    return read(name) + '\n(define (this-scheme-implementation-name) "tower")\n' + read('common') + read('common-postlude')
+    program = read(name)
+    if declare:
+        program = re.sub(r'^\(import(?:[^()]|\([^()]*\))*\)', lambda m: f'{m[0]}\n(import (tower declare))\n(declare {declare})\n', program, count=1, flags=re.M)
+        program += '\n(declare (safe) (generic))\n'
+    return program + '\n(define (this-scheme-implementation-name) "tower")\n' + read('common') + read('common-postlude')
 
 
 def build(system, name, o):
@@ -86,7 +92,7 @@ def build(system, name, o):
     os.makedirs(dir + '/outputs')               # they write there
     os.symlink(o.directory + '/inputs', dir + '/inputs')
     with open(f'{dir}/{name}.scm', 'w', encoding='utf-8') as f:
-        f.write(source_for(system, o.directory, name))
+        f.write(source_for(system, o.directory, name, o.declare))
     with open(f'{o.directory}/inputs/{name}.input', encoding='utf-8') as f:
         input = f.read()
     iterations = re.search(r'^\s*(?:;.*\n\s*)*(\d+)', input)
@@ -99,7 +105,7 @@ def build(system, name, o):
         command = [ROOT + '/tools/count-blocks', '-o', name, name + '.scm']
     elif system == 'chez':                      # what --program does, in two steps
         with open(dir + '/build.ss', 'w') as f:
-            f.write(f'(optimize-level 2) (compile-imported-libraries #t) (compile-program "{name}.scm" "{name}.so")')
+            f.write(f'(optimize-level {3 if o.declare else 2}) (compile-imported-libraries #t) (compile-program "{name}.scm" "{name}.so")')
         command = [CHEZ, *CHEZ_LIBRARIES, '--script', 'build.ss']
     elif system == 'bigloo':
         command = [os.environ.get('BIGLOO', 'bigloo'), name + '.scm', '-O6', '-call/cc', '-copt', '-O3', '-o', name]
@@ -180,6 +186,7 @@ def main():
     p.add_argument('--full', action='store_true')
     p.add_argument('--system', default='tower')
     p.add_argument('--opt', default='-O2')
+    p.add_argument('--declare')
     p.add_argument('--seconds', type=int, default=120, help='of CPU, for a run')
     p.add_argument('--runs', type=int, default=1)
     p.add_argument('--compare', action='store_true')

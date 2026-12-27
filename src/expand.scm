@@ -424,7 +424,7 @@
 (define (expand-primitive op x args)
   (let ((n (length args)) (expected (primitive-args (primitive op))))
     (cond ((declared-operation op args (lambda (name . args) #f)))
-          ((or (not expected) (= n expected)) (cons 'prim (cons op args)))
+          ((or (not expected) (= n expected)) (cons 'prim (cons (core-operation op) args)))
           ((memq op '(+ * bitwise-or bitwise-xor bitwise-and))
            (cond ((= n 0) (list 'quote (case op ((*) 1) ((bitwise-and) -1) (else 0))))
                  ((= n 1) (list 'prim op (car args) (list 'quote (case op ((*) 1) ((bitwise-and) -1) (else 0)))))
@@ -440,15 +440,14 @@
                                              (symbol->string op)) x)))))
 
 (define (fold-operands op args)
-  (fold-left (lambda (acc arg) (list 'prim op acc arg))
-             (list 'prim op (car args) (cadr args))
-             (cddr args)))
+  (let ((op (core-operation op)))
+    (fold-left (lambda (acc arg) (list 'prim op acc arg)) (list 'prim op (car args) (cadr args)) (cddr args))))
 
 ;; (< a b c) evaluates all its operands once, then compares pairwise.
 (define (chain-comparison op args)
   (let* ((vars (map (lambda (a) (new-var 'operand)) args))
          (body (let loop ((v vars))
-                 (let ((test (list 'prim op (car v) (cadr v))))
+                 (let ((test (list 'prim (core-operation op) (car v) (cadr v))))
                    (if (null? (cddr v)) test
                        (list 'if test (loop (cdr v)) ''#f))))))
     (list 'let (map list vars args) body)))

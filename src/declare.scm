@@ -238,6 +238,13 @@
     (and (<= 4 n 6) (char=? (string-ref s 0) #\c) (char=? (string-ref s (- n 1)) #\r)
          (let ((l (map (lambda (i) (string-ref s i)) (iota (- n 2) 1)))) (and (every (lambda (c) (or (char=? c #\a) (char=? c #\d))) l) l)))))
 
+;; In the core language it is an error if the sum of two fixnums is none; so without tests it does not happen. (In R7RS it is a larger number.)
+(define core-operations
+  '((+ . %any+) (- . %any-) (* . %any*) (quotient . %fxquotient) (remainder . %fxremainder)
+    (bitwise-and . %fxand) (bitwise-or . %fxor) (bitwise-xor . %fxxor)))
+(define (core-operation name)
+  (let ((e (and (unsafe?) (not %exact-syntax?) (assq name core-operations)))) (if e (cdr e) name)))
+
 ;; ---- Promises
 
 ;; (if test then (%trap ...)), in the program or made by the forms for records: in code without tests, that is a promise.

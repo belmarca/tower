@@ -378,7 +378,7 @@
       (for-each (lambda (n) (let ((g (global-info n))) (if (global-procedure? g) (set-global-linked?! g #t)))) library-procedures))
   ;; Except for %trap, which every target provides: `lower-call' knows that it does not return.
   (for-each (lambda (n) (if (not (eq? n '%trap)) (set-global-defs! (global-info n) 0))) (defined-names library))
-  (let ((procs (improve (lower-program items) (and roots items) (or roots '()))))
+  (let ((procs (improve-module (lower-program items) (and roots items) (or roots '()))))
     (define (there? s) (any (lambda (p) (eq? (cadr p) (cdr s))) procs))
     (cons 'program (cons (filter there? (static-procedures (defined-names items))) (append procs (low-procedures-used procs '()))))))
 

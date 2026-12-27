@@ -125,7 +125,7 @@
          (number a scope)
          (if (not (flonum-value? a scope)) (complain "a raw double, but maybe no flonum:" a where)))
        (define (computes-doubles? s scope)
-         (or (memq (car s) '(%fl+ %fl- %fl* %fl/ %fl= %fl< %fl> %fl<= %fl>=))
+         (or (memq (car s) '(%fl+ %fl- %fl* %fl/ %fl= %fl< %fl> %fl<= %fl>= %promised-flonum))
              (and (memq (car s) '(+ - * %negate / = < > <= >=)) (any (lambda (a) (flonum-value? a scope)) (cdr s)))))
 
        (define (condition c scope)

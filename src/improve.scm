@@ -178,6 +178,14 @@
   '((+ %fx+ %fl+ %wrap+) (- %fx- %fl- %wrap-) (* %fx* %fl* %wrap*) (%negate %fxnegate %fl* %wrap*) (/ #f %fl/)
     (= %fx= %fl=) (< %fx< %fl<) (> %fx> %fl>) (<= %fx<= %fl<=) (>= %fx>= %fl>=)))
 
+;; Of the core language after (declare (not safe)), see core-operations in declare.scm: (operation, as above, for fixnums).
+(define any-operations
+  '((%any+ + %wrap+) (%any- - %wrap-) (%any* * %wrap*)))
+(define (specialize-any s e result!)
+  (if (every (lambda (a) (eq? (type-of a) 'fix)) (cdr s))
+      (result! (range-of-result (cadr e) (cadr s) (caddr s)) (cons (caddr e) (cdr s)))
+      (specialize-op (cons (cadr e) (cdr s)))))
+
 (define type-tests
   '((pair? . pair) (null? . null) (fixnum? . fix) (flonum? . flo) (char? . char) (symbol? . symbol)
     (string? . string) (vector? . vector) (procedure? . closure) (record? . record)
@@ -214,6 +222,7 @@
       (let ((op (car s)))
         (if searching? (note-stores! s))
         (cond ((assq op arithmetic-variants) => (lambda (v) (specialize-arithmetic s v)))
+              ((assq op any-operations) => (lambda (e) (specialize-any s e result!)))
               ((and (assq op type-tests) (decided? (type-of (cadr s)) (cdr (assq op type-tests))))
                => (lambda (d) (result! 'bool (list 'quote (eq? d 'yes)))))
               ((and (eq? op 'f64vector-set!) (eq? (type-of (cadddr s)) 'flo)) (specialize-op (cons '%f64vector-store! (cdr s))))
@@ -455,6 +464,9 @@
     (_ #f)))
 
 ;; Programs with integers only should not pay for this, and those without exact numbers not even for finding out. (That arithmetic tests for flonums tells nothing: it always does.)
+;; One that computes with flonums may do so in a procedure that mentions none: they are in its vectors. So a program or module that is
+;; linked to the library is judged as a whole (see improve-module), and in the library each procedure by itself.
+(define flonums-near? #f)
 (define (mentions-flonums? t)
   (cond ((not (pair? t)) #f)
         ((eq? (car t) 'quote) (flonum? (cadr t)))
@@ -678,6 +690,13 @@
   (if (not items) (map (lambda (p) (improve-procedure (clean-procedure p))) procs)
       (map improve-procedure (find-places! (map clean-procedure procs) items roots))))
 
+;; The same for a program or module that is linked to the library.
+(define (improve-module procs items roots)
+  (set! flonums-near? (and exact-names (any (lambda (p) (mentions-flonums? (list-ref p 5))) procs)))
+  (let ((improved (improve procs items roots)))
+    (set! flonums-near? #f)
+    improved))
+
 (define (clean-procedure proc)
   (match proc
     ((_ label params rest? nfree body info)
@@ -687,7 +706,7 @@
 (define (improve-procedure proc)
   (match proc
     ((_ label params rest? nfree body info)
-     (set! split-budget (if (and exact-names (mentions-flonums? body)) split-limit 0))
+     (set! split-budget (if (and exact-names (or flonums-near? (mentions-flonums? body))) split-limit 0))
      (set! mentions (and (> split-budget 0) (make-table)))
      (if mentions (count-mentions! body))
      (let* ((body (sweep (find-types proc))) (known (this-known))
