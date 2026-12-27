@@ -19,16 +19,16 @@
         (else (if (not %complex-arithmetic) (set! %complex-arithmetic %on-complex))
               (if (and (flonum? a) (flonum? b)) (%flcomplex a b) (make-%mixed a b)))))
 
-;; (%complex-names (f . how) ...): r7:f is exact:f, and (%complex-arithmetic 'how x #f) for a complex number.
+;; (%complex-names (f . how) ...): r7:f is exact:f, and (%complex-arithmetic 'how x #f) for a complex number. The case of flonums is
+;; the most frequent, and small enough to be done where it is called.
 (define-macro (%complex-names . names)
   (define (named prefix f) (string->symbol (string-append prefix (symbol->string f))))
   (cons 'begin
-        (map (lambda (n)
-               `(define (,(named "r7:" (car n)) x)
-                  (cond ((flonum? x) (,(named "exact:" (car n)) x)) ; first, as this is the most frequent
-                        ((%complex? x) (%complex-arithmetic ',(cdr n) x #f))
-                        (else (,(named "exact:" (car n)) x)))))
-             names)))
+        (append-map (lambda (n)
+                      (let ((exact (named "exact:" (car n))) (others (named "%any-" (car n))))
+                        `((define (,(named "r7:" (car n)) x) (if (flonum? x) (,exact x) (,others x)))
+                          (define (,others x) (if (%complex? x) (%complex-arithmetic ',(cdr n) x #f) (,exact x))))))
+                    names)))
 (%complex-names (exact . exact) (inexact . inexact) (inexact->exact . exact) (exact->inexact . inexact)
   (exact? . exact?) (inexact? . inexact?) (finite? . finite?) (infinite? . infinite?) (nan? . nan?))
 

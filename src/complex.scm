@@ -26,15 +26,15 @@
   (match t
     ((_ v f args rest . at)
      (let* ((name (called-name f)) (op (if (eq? name '%exact-zero?) '= (arithmetic-call f)))
-            (args (if (eq? name '%exact-zero?) (list (car args) ''0) args)))
+            (operands (if (eq? name '%exact-zero?) (list (car args) ''0) args)))
        (define (unknown? a) (and (record? a) (eq? (type-of a) 'any)))
        (define (easy? a)                 ; do we know its parts, or at least its type?
          (or (complex? a) (flo? a) (small-exact? a) (and (eq? (type-of a) 'fix) (not (eq? op '=)))))
        (cond ((and (eq? name 'r7:inexact) (complex? (car args))) (with-parts (car args) at (lambda (x y) (node4 'let v (list '%flcomplex x y) rest at))))
              ((not (memq op '(+ - * / =))) #f)
-             ((and (any complex? args) (every easy? args)) (on-doubles op (car args) (cadr args) v rest at))
+             ((and (any complex? operands) (every easy? operands)) (on-doubles op (car operands) (cadr operands) v rest at))
              ((and (eq? complex-numbers 'used) (not searching?) (not (memq args tested-operands))
-                   (any unknown? args) (every (lambda (a) (or (easy? a) (unknown? a))) args))
+                   (any unknown? operands) (every (lambda (a) (or (easy? a) (unknown? a))) operands))
               (test-operands f args v rest at))
              (else #f))))))
 (define (small-exact? a) (and (pair? a) (eq? (type-of a) 'fix) (<= -9007199254740992 (cadr a) 9007199254740992)))
