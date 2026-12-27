@@ -91,7 +91,7 @@ For `shapes.scm` the compiler writes, in the directory `.tower` next to it:
 For the main program, `main.scm`, there are three files `main.run*` from `tower run`, the last of them the shared object with all
 modules in it, and the files `main.main*` from `tower main.scm`. So a program that has not changed starts without compiling anything,
 not even the library's macros are read. (Always compiled again are main programs with host code or C options of
-their own, those with warnings, so that you see them again, and R7RS programs.)
+their own, those with warnings, so that you see them again, and R7RS programs with a macro that may read files when it is expanded.)
 
 `.tower` is only a memory of earlier work: it can be deleted at any time, and what another version of Tower has left there is
 ignored. It does not belong into version control.
@@ -150,6 +150,11 @@ several at once if there are processors for it (`JOBS`). Each part is compiled t
 linker joins them to `shapes.o`. So lines inserted above cost one part, that with the data, and a new body two, sometimes three. Main programs and the shared
 objects of `tower run` are made in the same way. A part that reads a C header of yours is always compiled, as its text does not say what is in the header.
 A module with host code is a single part: `gcc` should inline the C functions, and only one part can have them.
+
+**Side by side.** Before a program is compiled, `compile-modules-ahead!` (src/run.scm) reads which modules it uses, and which these use, and
+compiles what is out of date in levels: first the modules that use no others, then those that use only these, and so on; those of one level at the
+same time, with as many processes as there are processors (`JOBS=n`: n). Eight modules of 60 procedures that do not use each other: 14 s instead
+of 27, on a busy machine with 16 processors. This only prepares: afterwards each `use` asks again whether its module is up to date, as always.
 
 **The executable** is kept, too: `main.main.linked` says what it was linked from, with which options, and has a hash of the file itself. If all
 that is still so, there is nothing to do. (With libraries of yours, `-l` or files among the options, it is linked each time, as they may have changed.)

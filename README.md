@@ -25,6 +25,9 @@ While you work on the compiler, use `make quick`: some 30 seconds of processor t
 one and gcc compiles only what differs. It replaces the compiler only by one that reproduces itself. Before you commit, use `make`: it starts
 from the seed, and is needed too when `make quick` fails though the sources are right.
 
+`make check` runs all tests, with as many processes as there are processors, and says at the end what took longest. The large suites consist of
+parts, and each is a target, so one can repeat what matters: `make check-cli`, or `make check-compiler.ranges`; `tests/part compiler` lists them.
+
 - **Bootstraps from source.** `seed/seed.c`, a simple interpreter, runs the compiler
   on its own source. The result compiles itself again, and must produce the same
   bytes. No binary or generated code is in the repository.

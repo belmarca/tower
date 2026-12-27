@@ -144,7 +144,7 @@ check-debug: all                # backtraces, descriptions of values, the REPL
 	@tests/part debug all
 
 check-cfg: all                  # control-flow graphs, as DOT and as a page
-	tests/cfg/run.sh
+	@tests/part cfg all
 
 check-replay: all build/tower-replay build/tower-r7rs-replay               # record, replay, go back
 	@tests/part replay all
