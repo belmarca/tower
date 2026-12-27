@@ -72,6 +72,25 @@
 (define-long (spin-if n) (if (eq? n 'none) n (let ((x (spin n))) (list x x))))
 (check 'spin (list (thread-join (spawn (lambda () (spin-if 'none)))) (spin-if 100000000)) '(none (done done)))
 
+;; The same with an effect: its turns must not be made again.
+(define-long (count-down! n) (if (> n 0) (let ((n (- n 1))) (set! count (+ count 1)) (count-down! n)) 'done))
+(define-long (count-down-if n) (if (eq? n 'none) n (let ((x (count-down! n))) (list x count))))
+(set! count 0)
+(check 'count-down (list (count-down-if 'none) (count-down-if 100000000)) '(none (done 100000000)))
+
+;; The effect is that of another leaf, and then there is an error.
+(define-long (note! x) (set! count (+ count 1)) x)
+(define-long (note-and-take x) (note! x) (car x))
+(define-long (take-if x) (if (eq? x 'none) x (let ((y (note-and-take x))) (list y y))))
+(set! count 0)
+(check 'note-and-take (list (take-if '(1)) (try (lambda () (take-if 5)) (lambda (c) 'error)) count) '((1 1) error 2))
+
+;; After the effect, a double may need a box (1e300 does).
+(define-long (note-and-halve x) (if (flonum? x) (let ((y (* x .5))) (set! count (+ count 1)) y) x))
+(define-long (halve-if x) (if (eq? x 'none) x (let ((y (note-and-halve x))) (list y y))))
+(set! count 0)
+(check 'note-and-halve (list (halve-if 3.) (halve-if 1e300) count) '((1.5 1.5) (5e299 5e299) 2))
+
 ;; ---- Numbers: not both fixnums, overflow, flonums that need a box
 (define-long (step x y) (cond ((< x y) (+ x 1)) ((= x y) (- x 1)) (else (* x y))))
 (define (steps x y) (let loop ((i 0) (s '())) (if (= i 3) s (loop (+ i 1) (cons (step x y) s)))))

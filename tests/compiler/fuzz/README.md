@@ -233,6 +233,12 @@ And one is in the parts that `make` keeps: kept-options, which the test of the k
 The 60 programs of `make check` find late-variable and returned-value; the other three need longer runs. (Whether `../direct.scm`
 finds them as well was tried only for direct-space.)
 
+## Planted bugs: leaves
+
+Six in src/leaves.scm and what it adds to src/backend-c.scm (docs/DIRECT.md). `planted.py` hunts them with `../leaves.scm`, not with random programs: of 480, 2 found
+leaf-effects-twice, and none leaf-calls-twice. `../leaves.scm` finds all: five by a wrong answer or by not ending (leaf-space), and the C for leaf-results is refused by gcc.
+At first it missed leaf-calls-twice, leaf-loops and leaf-boxes; their cases were added then.
+
 ## Planted bugs: types of places, and raw doubles in records
 
 Ten in src/places.scm (docs/TYPES.md, docs/FLONUMS.md) and the collector, each hunted with up to 480 programs of `--records`, which
