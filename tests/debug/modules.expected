@@ -1,4 +1,3 @@
-Type ,help for help.
 > > > note: shapes#area is compiled; calls from procedures compiled with it are not seen
 traced: (shapes#area)
 > (area #<square side: 3>)

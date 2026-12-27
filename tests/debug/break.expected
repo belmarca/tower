@@ -1,4 +1,3 @@
-Type ,help for help.
 > > breakpoints: (fact)
 > stopped at a call of fact
   0 in fact (typed:2): n = 2

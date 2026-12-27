@@ -68,7 +68,7 @@ class Repl:
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.chdir(directory)
-            os.environ.update(TERM="xterm", TOWER_HISTORY=directory + "/history")
+            os.environ.update(TERM="xterm", TOWER_HISTORY=directory + "/history", TOWER_PAGER=f"mv -t {directory}")
             command = [f"{ROOT}/build/{compiler}", "--library", f"{ROOT}/lib/", "--repl"]
             time.sleep(0.1)                       # until our parent has set the size of the terminal
             os.execv(command[0], command)
@@ -84,16 +84,22 @@ class Repl:
         self.screen.write(text)
         return bool(data)
 
-    def expect(self, what, *last):
+    def lines(self):
+        """Without the modeline, which stands below the text that is typed."""
+        lines = self.screen.lines()
+        self.modeline = lines[-1] if self.screen.pasting and len(lines) > 1 else ""
+        return lines[:-1] if self.modeline else lines
+
+    def expect(self, what, *last, modeline=""):
         """Wait until the last lines of the screen are these, and the cursor is where ^ is, or at the end."""
         wanted = list(last)
         place = next(((i, l.index("^")) for i, l in enumerate(wanted) if "^" in l), None)
         wanted = [l.replace("^", "") for l in wanted]
         end = time.time() + LIMIT
         while time.time() < end:
-            lines = self.screen.lines()
+            lines = self.lines()
             first = len(lines) - len(wanted)
-            if lines[max(first, 0):] == [l.rstrip() for l in wanted] and self.screen.pasting and \
+            if lines[max(first, 0):] == [l.rstrip() for l in wanted] and re.search(modeline or ",help", self.modeline) and \
                (self.screen.row, self.screen.column) == ((first + place[0], place[1]) if place else (len(lines) - 1, len(wanted[-1]))):
                 break
             if not self.read(): break
@@ -122,7 +128,9 @@ def check(compiler, directory):
         r.type(*keys)
         r.expect(what, *last)
 
-    r.expect("the first prompt", "> ")
+    language = "core language" if compiler == "tower-compiler" else "Scheme R7RS"
+    r.expect("the first prompt", "> ", modeline=f"^ {language}  ,help \\| ♜ Tower [0-9.]+ ")
+    if r.screen.lines() != [">", r.modeline]: raise SystemExit("FAILED: editor: there is more than a prompt and the modeline")
     step("a value", ["(+ 1 2)", RETURN], "> (+ 1 2)", "3", "> ")
     step("the cursor in the middle", ["(* 2 3)", LEFT, LEFT, "1"], "> (* 2 1^3)")
     step("Return in the middle ends it, too", [RETURN], "> (* 2 13)", "26", "> ")
@@ -148,7 +156,7 @@ def check(compiler, directory):
     step("a file in a string", [control("U"), '(string-append "hist', "\t"], '> (string-append "history')
     step("a long line", [control("U"), "(string-length \"" + "abcdefghij" * 6], "> (string-length \"" + ("abcdefghij" * 6)[:42], ("abcdefghij" * 6)[42:])
     step("its end", ['")', RETURN], ("abcdefghij" * 6)[42:] + '")', "60", "> ")
-    step("paste: nothing is indented, or evaluated before Return", ["\x1b[200~(define (g)\r\n  (f\t1))\r\n(g)\x1b[201~"], "> (define (g)", "    (f  1))", "  (g)")
+    step("paste: nothing is indented, or evaluated before Return", ["\x1b[200~(define (g)\r  (f\t1))\r(g)\x1b[201~"], "> (define (g)", "    (f  1))", "  (g)")
     step("two expressions", [RETURN], "  (g)", "1", "> ")
     step("search", [control("R"), "f -"], "search f -: (^f -5)")
     step("and evaluate", [RETURN], "> (f -5)", "5", "> ")
@@ -156,8 +164,11 @@ def check(compiler, directory):
     r.type("(let loop () (loop))", RETURN)
     time.sleep(1)                                 # so that it runs
     step("control-C stops a program", [control("C")], *(["  0 in loop (typed:18)", "1> "] if compiler == "tower-compiler" else ["1> "]))
+    r.expect("the level is in the modeline", "1> ", modeline=f"^ {language}  level 1, ,q leaves it \\|")
     step("the prompt of an error", [",q", RETURN], "1> ,q", "> ")
-    step("the program can read a line", ["(begin (define l (read-line)) (string-length l))", RETURN, "seven77", RETURN], "seven77", "7", "> ")
+    step("the C of a procedure is shown apart", [",c f", RETURN], "> ,c f", "> ")
+    if "SEGMENT(" not in Path(directory, "f.c").read_text(): raise SystemExit("FAILED: editor: the pager did not get the C")
+    step("the program can read a line", ["(begin (define l (read-line)) (string-length l))", RETURN, "seven77", RETURN], "7", "> ")
     step("several at once, the last with an arrow", ["(* 2 21)", RETURN, "(* 3 1)", LEFT, "4", RETURN], "42", "> (* 3 14)", "42", "> ")
     r.type(control("D"))
     r.ended()
@@ -165,7 +176,7 @@ def check(compiler, directory):
     r = Repl(compiler, directory)                 # the history is kept
     r.expect("a new session", "> ")
     r.type(control("R"), "define (f")
-    r.expect("the history of another session", "search define (f: (^define (f x)", "                      (if (> x 0)", "                          x", "                          (- x)))")
+    r.expect("the history of another session", "search define (f: (^define (f x)", "                    (if (> x 0)", "                        x", "                        (- x)))")
     r.type(control("G"), ",q", RETURN)
     r.ended()
     if os.stat(directory + "/history").st_mode & 0o77: raise SystemExit("FAILED: editor: others can read the history")

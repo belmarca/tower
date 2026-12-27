@@ -9,7 +9,7 @@
 ;; src/r7rs-repl.scm replaces what depends on the language: these, and `evaluate',
 ;; `read-with-lines', `show' and others.
 (define (error-message c) (condition->string c))
-(define (show-source x) (pretty-print x stdout))
+(define (show-source x) (pretty-print x))
 (define (returning c) #f)                ; the call that has raised c is about to return
 (define (leaving leave) leave)           ; what to do to leave a level, given what the REPL does
 
@@ -66,7 +66,7 @@
   (set! leaves? #f)
   (set! unit-of-file unit-from-interface)
   (for-each load-first files)
-  (write-string "Type ,help for help.\n")
+  (set! about (try (lambda () (string-trim (read-file (string-append library-directory "../build/about")))) (lambda (c) "")))
   (current-thread)                       ; from now on, control-C can interrupt our waiting for input
   (repl-level 0 '() #f #f #f)
   (newline))
@@ -95,19 +95,20 @@
     (set! run-with how)
     (let ((v (value (if (and (pair? x) (eq? (car x) 'begin)) (cons* 'let '() (cdr x)) x)))) (set! run-with #f) v))
   (define (argument) (read-with-lines repl-input))
+  (define (apart ending show) (let ((name (argument))) (show-apart name ending (lambda () (show name)))))
   (define (arguments) (read-from-string (read-line repl-input)))    ; the rest of the line
   (define (go-on prepare) (skip-end-of-line!) (if go (begin (prepare) (go)) (print "nothing was interrupted")))
   (define (command name)
     (if (not (and replay-command (replay-command name selected argument value))) (usual-command name)))
   (define (usual-command name)
     (case name
-      ((help h) (write-string (help-of-language repl-help)))
+      ((help h) (show-apart 'help "" (lambda () (write-string (help-of-language repl-help)))))
       ((b) (show-frames frames stdout))
       ((f) (select! (argument)))
       ((d) (describe (value (argument))))
       ((s) (let ((x (argument))) (show-source-of x (value x))))
       ((m) (let ((x (argument))) (show-source (expanding (lambda () (expand-once x))))))
-      ((expand) (show-steps (argument)))
+      ((expand) (let ((x (argument))) (show-apart 'expansion ".scm" (lambda () (show-steps x)))))
       ((time) (let ((x (argument))) (show (measured x (lambda (thunk) (%timed thunk (lambda () (write x stderr))))))))
       ((bench) (show (measured (argument) %bench)))
       ((profile) (let ((x (argument)))
@@ -127,11 +128,11 @@
               (set! run (evaluate (list name) '()))
               (set! language name)))
       ((compile) (compile-definitions-here! (map procedure-meant (arguments))))
-      ((ir) (show-ir (argument)))
-      ((c) (show-c (argument)))
-      ((cpp) (show-expanded-c (argument)))
-      ((asm) (show-machine-code (argument)))
-      ((explain) (explain-definition (argument)))
+      ((ir) (apart ".scm" show-ir))
+      ((c) (apart ".c" show-c))
+      ((cpp) (apart ".c" show-expanded-c))
+      ((asm) (apart ".s" show-machine-code))
+      ((explain) (apart ".scm" explain-definition))
       ((return) (let ((v (value (argument))))
                   (if resume (resume v) (print "there is nothing to return to"))))
       ((go) (go-on stop-stepping!))
@@ -168,6 +169,43 @@
                           (else (step x))))))))))
       (if go-on? (loop) #f))))
 
+;; The line below what is typed: where are we, and how is the system? The language comes first, in a colour of its own.
+(define about "")                        ; version and commit, written by the build
+(define (language-name) "core language") ; for R7RS: src/r7rs-repl.scm
+(define (language-colour) "30;43")
+(define (modeline width guest-language)
+  (define level (- (place-level (here)) 1))
+  (define collections (%gc-count))
+  (define parts                          ; the most important ones first: the others go if there is no room
+    (append (list (string-append " " (if guest-language (symbol->string guest-language) (language-name)) " "))
+            (if (> level 0) (list (string-append " level " (number->string level) ", ,q leaves it ")) '())
+            (list " ,help "
+                  (string-append " ♜ Tower " about " ")
+                  (string-append " heap " (number->string (quotient (%usage 7) 1000000)) " MB ")
+                  (string-append " " (number->string collections) (if (= collections 1) " collection, " " collections, ") (%show-ns (%usage 4)) " "))))
+  (let loop ((l parts) (used 0) (shown '()))
+    (let ((w (if (pair? l) (+ 1 (fold-left (lambda (n c) (+ n (columns (char->integer c)))) 0 (string->list (car l)))) 0)))
+      (if (and (pair? l) (< (+ used w) width)) (loop (cdr l) (+ used w) (cons (car l) shown))
+          (let ((shown (reverse shown)))
+            (string-append "\x1b;[" (language-colour) "m" (car shown) "\x1b;[0;7m"
+                           (string-join (if (pair? (cdr shown)) (cdr shown) '("")) "|") (make-string (max 0 (- width used 1)) 32) "\x1b;[0m"))))))
+
+;; Long texts, as the C of a procedure, do not go where we work: at a terminal, `less' shows them, or what TOWER_PAGER says (it gets a file,
+;; whose name says what is in it, for editors that know colours; `cat' if you want them here, after all).
+(define (show-apart name ending thunk)
+  (define (plain? b) (or (<= 48 b 57) (<= 65 b 90) (<= 97 b 122) (memv b '(33 37 42 43 45 61 63 95))))
+  (define (file-name)
+    (let ((s (if (symbol? name) (symbol->string name) "text")))
+      (let loop ((i 0)) (cond ((= i (string-length s)) (string-append s ending)) ((plain? (byte-ref s i)) (loop (+ i 1))) (else (string-append "text" ending))))))
+  (if (not (can-edit?)) (thunk)
+      (let ((text (with-output-to-string thunk)) (pager (or (environment-variable "TOWER_PAGER") "LESS= less -RS")))
+        (if (not (string=? text ""))
+            (with-temporary-directory
+              (lambda (directory)
+                (let ((file (string-append directory (file-name))))
+                  (write-file file text)
+                  (if (not (= 0 (%run-command (string-append pager " " (quoted file))))) (write-string text)))))))))
+
 ;; At a terminal, src/editor.scm reads all of the next expression first, and we append it to what repl-input has. If that still
 ;; has something from the line before, this comes first.
 (define editing? #f)
@@ -184,7 +222,7 @@
     (else
         (flush-output stdout)
         (set! editing? #t)
-        (let ((typed (edit-expression text whole-lines?)))
+        (let ((typed (edit-expression text whole-lines? (lambda (width) (modeline width whole-lines?)))))
           (set! editing? #f)
           (if (not typed) (set! at-end? #t)
               (let ((ahead (take-keys!)))
@@ -593,7 +631,7 @@
     (lambda (program name)
       (for-each (lambda (proc)
                   (if (made-from? (symbol->string (cadr proc)) name)
-                      (pretty-print (ir->datum (if (low? proc) proc (list-head proc 6))) stdout style)))   ; without the info
+                      (pretty-print (ir->datum (if (low? proc) proc (list-head proc 6))) (current-output) style)))   ; without the info
                 (cddr program)))))
 
 ;; In the C code, the segments of a procedure follow a comment: /* (name parameter ...) */

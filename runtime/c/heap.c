@@ -825,6 +825,7 @@ static struct { size_t collections, blocks_copied, most_blocks; word stopping, c
 
 size_t collection_count(void) { return statistics.collections; }
 word collecting_ns(void) { return statistics.collecting; }
+size_t heap_in_use(void) { return __atomic_load_n(&blocks_used, __ATOMIC_RELAXED) * BLOCK_BYTES; }
 
 /* What others have in their regions is only as new as their last visit to the runtime. */
 size_t bytes_allocated(word *hp)

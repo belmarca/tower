@@ -1,4 +1,3 @@
-Type ,help for help.
 > > > > (fib 10)
     N real time
     N cpu time
@@ -24,7 +23,6 @@ machine code: <f_other>:
 > nosuch is not a procedure defined here
 > compiled 3 procedures
 > 
-Type ,help for help.
 > > > > (fib 10)
     N real time
     N cpu time

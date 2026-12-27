@@ -366,9 +366,12 @@ Not taken: Gerbil publishes no measurements of these on the pages we read, so ea
   execute 12.1% fewer instructions (12.9% without argument counts as well), but take only 6% less time (26 December, least of 9 runs by turns, on a
   busy machine; from 0.81 for infer to 1.08 for diff). So much, and no more, can proofs, types and ranges bring by removing checks. What they allow besides,
   raw numbers in records and variables, is not in this number.
-- [ ] Tiny loops: several steps for one test of interruptions. `assq` executes 40% of the instructions of Gambit's compiler (`make check-gsc`), 14 for each element, 3 of
+- [x] Tiny loops: several steps for one test of interruptions. `assq` executes 40% of the instructions of Gambit's compiler (`make check-gsc`), 14 for each element, 3 of
   them for this test. In C, a list of 70: 1.83 ns for each element, 1.48 without the test, 1.53 with one test for 4 steps; without type checks 1.49,
   so those cost nothing. After the merge of `calls-3`, for all small loops that call nothing and allocate nothing.
+- [ ] From Astra's review (27 December): leaves on and off with direct recursion as it is, and the reverse, on bench/real: median and range, size of the code, peak memory, how many
+  leaves stop, for several orders of linking (placement alone can move a program by some percent)
+- [ ] Also from it: live memory during a long lazy traversal, with the first collection at different depths (what captured stacks keep alive: docs/RUNTIME.md)
 - [ ] Loops without intermediate lists: `map`, `filter`, `fold` and `vector-map` over each other's results become one loop (Rust's iterators)
 - [ ] Specialized copies of procedures by the types of their arguments, not only by closures (Rust's generics); after the branch `types`
 - [ ] Update in place of what nobody else holds (Ullrich, de Moura: *Counting Immutable Beans*, 2019; Lean 4), by analysis and not by counting. A

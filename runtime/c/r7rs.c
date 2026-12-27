@@ -27,7 +27,7 @@ SEGMENT(rt_wall_clock)
 }
 
 /* (%usage n): of the program so far, 0: bytes allocated; nanoseconds, 1: of all processors, 2: of them in the program itself, and 3: in the system,
-** 4: in the collector, by the clock on the wall; page faults, 5: minor, and 6: major. 2 and 3 are rough, as the system counts them. */
+** 4: in the collector, by the clock on the wall; page faults, 5: minor, and 6: major; 7: bytes of the heap in use now. 2 and 3 are rough, as the system counts them. */
 SEGMENT(rt_usage)
 {
     if (!IS_FIXNUM(a1)) FAIL("%usage", a1);
@@ -35,6 +35,7 @@ SEGMENT(rt_usage)
     word n = 0;
     if (what == 0) n = (word)bytes_allocated(hp);
     else if (what == 4) n = collecting_ns();
+    else if (what == 7) n = (word)heap_in_use();
     else if (what == 1) {
         struct timespec t;
         clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t);

@@ -26,7 +26,6 @@ make a link to it.
 Start `tower`, without arguments.
 
 ```repl
-Type ,help for help.
 > (define (sum l) (if (null? l) 0 (+ (car l) (sum (cdr l)))))
 > (sum '(1 2 3))
 6
@@ -599,7 +598,6 @@ There is no hidden state: the variable `stack-items` of the module is the global
 `stack#stack-items`, also in the REPL, whether it is exported or not.
 
 ```repl
-Type ,help for help.
 > (use "stack.scm")
 > (define s (new-stack))
 > (push! s 'something)
@@ -640,7 +638,6 @@ $ tower run fact.scm
 `tower` alone is the REPL for it, with the same commands, and `tower debug` works too:
 
 ```repl tower
-Type ,help for help.
 > (define-syntax swap! (syntax-rules () ((_ a b) (let ((tmp a)) (set! a b) (set! b tmp)))))
 > (define tmp 1)
 > (define other 2)
@@ -669,7 +666,6 @@ What differs from the report is listed in [R7RS.md](R7RS.md#deviations).
 The macros of the report are rules, and rules cannot say what is wrong. Here is a loop, first with one:
 
 ```repl tower
-Type ,help for help.
 > (define-syntax for
     (syntax-rules (in) ((_ x in l body ...) (for-each (lambda (x) body ...) l))))
 > (for x in '(1 2 3) (write (* x x)) (newline))
@@ -765,7 +761,6 @@ No `match`, no list, no `eval`: you have written an interpreter, and got a compi
 where `,compile` does it:
 
 ```repl
-Type ,help for help.
 > (define (power n x) (if (= n 0) 1 (* x (power (- n 1) x))))
 > (define cube (specialize power 3))
 > (cube 5)
