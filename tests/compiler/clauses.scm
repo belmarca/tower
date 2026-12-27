@@ -110,6 +110,11 @@
   (let ((p (f 1)) (q (f 1 2)) (r (f 1 5)))
     (check 'inner (let* ((a (p)) (b (q)) (c (q)) (d (r))) (list a b c d)) '((0 1) (0 1 3) (0 1 4) (0 1 6)))))
 
+;; It is mentioned, but nobody can call it: the program must be linked nevertheless.
+(define (never-called b) (let ((f (lambda l (cons b '())))) (if (procedure? f) 'made (map f (list b)))))
+(define (mentioned) (let ((f (lambda l '(1)))) (if (eq? f (vector-ref hidden 3)) (if (pair? f) (f 1 2) (f)) 'other)))
+(check 'mentioned (list (never-called 1) (mentioned)) '(made other))
+
 ;; ---- Parameters: how the library uses them -----------------------------------------------------------
 (define p (make-parameter 1))
 (define q (make-parameter '(2) (lambda (x) (cons 'q x))))

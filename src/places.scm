@@ -191,6 +191,7 @@
   (let ((k (table-ref procedure-notes label #f)))
     (when (and k (not (notes-reached? k)))
       (set-notes-reached?! k #t)
+      (for-each (lambda (c) (reach! (caddr c))) (or (table-ref clause-entries label #f) '()))       ; its code mentions them, even if nobody calls it
       (look-at-values! (notes-proc k))
       (wake! label))))
 (define (escape! label)                  ; it is a value, so anybody may call it

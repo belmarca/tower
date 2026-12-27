@@ -160,6 +160,7 @@
 (define captures '(apply call/cc %call/cc-or %exit-to %call-at %suspend %load-module %run-command %replay))      ; of the runtime
 (define (may-return-twice? x me?)
   (define looked-at '())                 ; globals, if all is well with the others
+  (define locals-looked-at '())          ; and procedures that are local outside of x
   (define (known? g) (and (or (known-global? g) (global-linked? g)) (global-procedure? g)))
   (define (loud? x known-locals me?)
     (define (inside? x) (loud? x known-locals me?))
@@ -177,13 +178,16 @@
              ((call)
               (or (let ((f (cadr x)))
                     (cond ((me? f) #f)
-                          ((record? f) (not (memq f known-locals)))
+                          ((record? f) (not (or (memq f known-locals) (memq f locals-looked-at) (quiet-local? f))))
                           ((eq? (car f) 'global) (loud-global? (cadr f)))
                           (else #t)))
                   (any inside? (cddr x))))
              (else (any inside? (cdr x)))))))
+  (define (quiet-local? f)
+    (let ((p (procedure-of f)))
+      (and p (begin (set! locals-looked-at (cons f locals-looked-at)) (not (loud? (list-ref p 4) '() (lambda (f) #f)))))))
   (define (loud-global? name)
-    (cond ((or (eq? name '%trap) (rare-operation? name)) #f)
+    (cond ((or (eq? name '%trap) (rare-procedure? name)) #f)
           ((table-has? quiet-globals name) (not (table-ref quiet-globals name #f)))
           ((memq name looked-at) #f)
           ((runtime-procedure? name) (memq name captures))
