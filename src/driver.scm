@@ -58,6 +58,7 @@
 ;; gets the path of a program and its arguments
 (define (main compile-file report start-repl commands arguments)
   (if (environment-variable "TOWER_CHECK_TYPES") (set! check-types? #t))       ; improve.scm
+  (choose-collector!)
   (set! always-safe? #f)
   (let loop ((l arguments) (input #f) (output #f) (ir? #f))
     (cond ((null? l)

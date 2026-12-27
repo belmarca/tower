@@ -96,9 +96,10 @@
 ;; ---- Compiled modules ---------------------------------------------------------------------------------
 
 ;; What we make from dir/name.scm is dir/.tower/name.c, .o and .interface. If TOWER_CACHE
-;; is a directory, they are all there, and their names contain a hash of the source.
+;; is a directory, they are all there, and their names contain a hash of the source. Those for the generational collector
+;; are in a directory of their own, so that one can compare without compiling all again.
 (define (module-file path extension)
-  (let ((cache (setting "TOWER_CACHE" #f)) (name (symbol->string (default-name path))))
+  (let ((cache (setting "TOWER_CACHE" #f)) (name (string-append (if generational? "generational/" "") (symbol->string (default-name path)))))
     (if cache
         (string-append cache "/" name "-" (hash-name (read-file path)) extension)
         (string-append (directory-of path) ".tower/" name extension))))
@@ -116,7 +117,7 @@
   (define (installed word)
     (if (string-index word #\/) (time-of word)
         (any (lambda (directory) (time-of (string-append directory "/" word))) (string-split (setting "PATH" "") #\:))))
-  (list (read-file (string-append library-directory "../build/version")) (if always-safe? (list compiler-language 'safe) compiler-language) (map installed (string-split (setting "CC" "gcc") #\space))))
+  (list (read-file (string-append library-directory "../build/version")) (if always-safe? (list compiler-language 'safe) compiler-language) (if generational? 'generational 'copying) (map installed (string-split (setting "CC" "gcc") #\space))))
 (define (made-from sources object)
   (list 'made-from (compiler-version)
         (if (relative-options? (compiler-command)) (cons (compiler-command) (setting "PWD" "")) (compiler-command))
