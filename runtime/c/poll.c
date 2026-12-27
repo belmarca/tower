@@ -142,6 +142,14 @@ int ask_files(int wait, word until)
 }
 #endif
 
+/* Is what the thread waits for there? */
+int file_ready(int fd, word thread)
+{
+    for (int i = EPOLL ? files[fd].first : -1; i >= 0; i = waiters[i].next)      /* a replay must not ask: when it wakes whom is in the log */
+        if (waiters[i].thread == thread) return poll(&(struct pollfd){ .fd = fd, .events = waiters[i].events }, 1, 0) != 0;
+    return 0;
+}
+
 int stop_waiting(int fd, word thread)
 {
     if (fd < 0 || fd >= file_count) return 0;
