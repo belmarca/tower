@@ -244,7 +244,7 @@ systems take about twice as long as alone). *Before* is the version with loops i
 |  | 10 | 1113 | 552 | 2331 | 1385 |
 |  | 100 | 37.8 µs | 24.4 µs | 133.3 µs | 114.2 µs |
 
-**Large numbers**, milliseconds (`tests/numbers/bench/`), before the loops on words):
+**Large numbers**, milliseconds (`tests/numbers/bench/`), measured before the loops on words:
 
 | | Tower | Python 3.14 | Gambit | GMP, from C |
 |---|--:|--:|--:|--:|
