@@ -258,6 +258,10 @@
                    (make-notes p (map (lambda (x) (new-slot 'none)) params) (new-slot 'none)
                                          (map (lambda (i) (new-slot 'none)) (iota nfree)) #f #f #f)))))
             procs)
+  (for-each (lambda (p)                  ; the clauses of a procedure read what is stored in its closure
+              (let ((whole (table-ref clause-of (cadr p) #f)))
+                (if whole (set-notes-free! (table-ref procedure-notes (cadr p) #f) (notes-free (table-ref procedure-notes whole #f))))))
+            procs)
   (for-each (lambda (name) (table-set! known-to-others name #t)) roots)
   (for-each (lambda (i)
               (match i

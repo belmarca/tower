@@ -24,6 +24,8 @@
 (include "host.scm")
 (include "optimize.scm")
 (include "downward.scm")
+(include "forwards.scm")
+(include "clauses.scm")
 (include "lower.scm")
 (include "facts.scm")
 (include "improve.scm")

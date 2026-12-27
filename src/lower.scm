@@ -18,7 +18,9 @@
   mode       ; goto lift closure
   frees      ; variables it captures
   callees    ; lifted procedures it calls
-  recursive)
+  recursive
+  clauses    ; if it has a rest parameter: a procedure for each number of arguments, see clauses.scm; or '()
+  whole)     ; for one of these: the procedure whose clause it is, or #f
 
 ;; A join or loop label. line: where the loop is, if the profiler wants to know.
 (define-record label name id uses info line)
@@ -42,9 +44,29 @@
     (('lambda name params rest? body source)
      (set! label-counter (+ label-counter 1))
      (let ((f (make-fn (symbol-append prefix '/ (or name 'lambda) '- (string->symbol (number->string label-counter)))
-                       name params rest? body source var #f home '() 'goto '() '() #f)))
+                       name params rest? body source var #f home '() 'goto '() '() #f '() #f)))
        (set! all-fns (cons f all-fns))
+       (if rest? (add-clauses! f (clauses-for params body)))
        f))))
+(define (add-clauses! f l)               ; l: ((parameters rest? body) ...)
+  (define count 0)
+  (define (clause c)
+    (set! count (+ count 1))
+    (make-fn (symbol-append (fn-label f) (string->symbol (string-append ":clause" (number->string count))))
+             (fn-name f) (car c) (cadr c) (caddr c) (fn-source f) (new-var (fn-name f)) #f (fn-home f) '() 'goto '() '() #f '() f))
+  (set-fn-clauses! f (map clause l))
+  (set! all-fns (append (fn-clauses f) all-fns)))
+;; Who gets a call of f with these arguments: a clause, or f.
+(define (called f args)
+  (or (find (lambda (g) (argument-count-ok? args (fn-params g) (fn-rest g))) (fn-clauses f)) f))
+(define (can-call? f args)
+  (if (null? (fn-clauses f)) (argument-count-ok? args (fn-params f) (fn-rest f)) (not (eq? (called f args) f))))
+;; If a procedure with clauses is never used as a value, only these are left.
+(define (split-up fs)
+  (append-map (lambda (f) (if (and (pair? (fn-clauses f)) (not (eq? (fn-mode f) 'closure))) (filter (lambda (g) (pair? (fn-calls g))) (fn-clauses f)) (list f))) fs))
+(define (decide-clauses!)
+  (for-each (lambda (f) (if (eq? (fn-mode f) 'closure) (for-each (lambda (g) (set-fn-mode! g 'closure)) (fn-clauses f)))) all-fns)
+  (set! all-fns (filter (lambda (f) (or (eq? (fn-mode f) 'closure) (null? (fn-clauses f)))) all-fns)))
 
 ;; ---- 1. Analysis ---------------------------------------------------------------------
 
@@ -56,7 +78,8 @@
   (define (inner x) (analyze x (list 'context ctx) prefix))
   (define (tail x) (analyze x ctx prefix))
   (define (enter! f)
-    (set-fn-body! f (analyze (fn-body f) f prefix))
+    (if (pair? (fn-clauses f)) (for-each enter! (fn-clauses f))
+        (set-fn-body! f (analyze (fn-body f) f prefix)))
     (for-each (lambda (v) (set-var-value! v #f)) (fn-params f)))
   (cond ((record? x)
          (cond ((var-fn x) (set-fn-mode! (var-fn x) 'closure))
@@ -110,8 +133,8 @@
            ((call)
             (if (leaves-only? x) (analyze-exit x ctx prefix)
             (let* ((op (cadr x)) (f (and (record? op) (var-fn op))) (args (map inner (cddr x))))
-              (cond ((and f (argument-count-ok? args (fn-params f) (fn-rest f)))
-                     (set-fn-calls! f (cons ctx (fn-calls f)))
+              (cond ((and f (can-call? f args))
+                     (let ((f (called f args))) (set-fn-calls! f (cons ctx (fn-calls f))))
                      (cons 'call (cons op args)))
                     ((and (record? op) (exit? (var-value op)) (leave op (var-value op) args ctx)))
                     (else (let ((op (inner op))) (cons 'call (cons op args))))))))
@@ -245,7 +268,7 @@
   (define closure-uses '())              ; (user . fn) for procedures used as values
   (define (capture! v user)              ; v is needed in user: also in everything between it and v's owner
     (let loop ((p user))
-      (if (not (or (eq? p (var-info v)) (eq? p (var-value v))))
+      (if (not (or (eq? p (var-info v)) (eq? (or (fn-whole p) p) (var-value v))))
           (if (memq v (fn-frees p)) #f
               (begin (set-fn-frees! p (append (fn-frees p) (list v)))
                      (loop (fn-parent p)))))))
@@ -257,13 +280,14 @@
            (case (car x)
              ((set-local!) (capture! (cadr x) f) (walk (caddr x) f))
              ((let) (let ((b (caadr x))) (walk (cadr b) f) (own! (car b) f) (walk (caddr x) f)))
-             ((fix) (for-each (lambda (g) (own! (fn-var g) f)) (cadr x))
-                    (for-each (lambda (g) (enter g f)) (cadr x))
+             ((fix) (let ((l (split-up (cadr x))))
+                      (for-each (lambda (g) (own! (fn-var g) f)) l)
+                      (for-each (lambda (g) (enter g f)) l))
                     (walk (caddr x) f))
              ((fn) (enter (cadr x) f) (use-fn! (cadr x) f))
              ((exit) (walk (caddr x) f))
              ((call)
-              (let ((g (and (record? (cadr x)) (var-fn (cadr x)))))
+              (let* ((g (and (record? (cadr x)) (var-fn (cadr x)))) (g (and g (if (eq? (fn-mode g) 'closure) g (called g (cddr x))))))
                 (cond ((exit-call? x) #f)
                       ((not g) (walk (cadr x) f))
                       ((eq? (fn-mode g) 'lift)
@@ -275,7 +299,8 @@
     (set-fn-parent! g f)
     (let ((owner (if (eq? (fn-mode g) 'goto) f g)))
       (for-each (lambda (v) (own! v owner)) (fn-params g))
-      (walk (fn-body g) owner)))
+      (if (pair? (fn-clauses g)) (for-each (lambda (c) (enter c g)) (fn-clauses g))
+          (walk (fn-body g) owner))))
   (walk x top)
   (let loop ()
     (let ((before (total-frees)))
@@ -415,7 +440,7 @@
 (define (variable-value v)
   (let ((f (var-fn v)))
     (cond ((and f (static-closure? f)) (list 'proc (fn-label f)))
-          ((and f (eq? f current-fn)) current-self)
+          ((and f (eq? f (or (fn-whole current-fn) current-fn))) current-self)
           (else (or (var-type v) v)))))
 
 ;; Call f with atoms for the values of vars; #f stands for one not known yet.
@@ -456,6 +481,9 @@
         ((exit) (set! call-mark #f)
                 (share k (lambda (k) (set-exit-continuation! (var-value (cadr x)) k) (lower (caddr x) k))))
         ((prim) (lower-prim (cadr x) (cddr x) k))
+        ((call-clause)                   ; made by `dispatch'
+         (let ((g (cadr x)))
+           (lower-atoms (cddr x) (lambda (atoms) (node3 'tail (cons 'known (cons (fn-label g) (if (static-closure? (fn-whole g)) '() (list current-self)))) atoms '())))))
         ((call) (cond
                   ((self? (cadr x) '%downward) (lower (caddr x) k))      ; only for downward.scm
                   ((exit-call? x)
@@ -482,8 +510,9 @@
 ;; ---- Procedures ---------------------------------------------------------------------------
 
 (define (lower-fix fs body k)
-  (let ((gotos (filter (lambda (f) (eq? (fn-mode f) 'goto)) fs))
-        (others (filter (lambda (f) (not (eq? (fn-mode f) 'goto))) fs)))
+  (let* ((fs (split-up fs))
+         (gotos (filter (lambda (f) (eq? (fn-mode f) 'goto)) fs))
+         (others (filter (lambda (f) (not (eq? (fn-mode f) 'goto))) fs)))
     (set! pending-fns (append others pending-fns))
     (create-closures (filter (lambda (f) (and (eq? (fn-mode f) 'closure) (pair? (fn-frees f)))) others)
       (lambda ()
@@ -573,11 +602,11 @@
         (let* ((at origin) (v (new-var temporary-v)) (code (node5 'call v f atoms (deliver v k) at)))
           (if mark (list 'do (cdr mark) code) code))))
   (set! call-mark #f)
-  (let ((f (and (record? op) (var-fn op)))
+  (let ((f (and (record? op) (var-fn op) (called (var-fn op) args)))
         (g (and (pair? op) (eq? (car op) 'global) (global-info (cadr op)))))
     (cond ((and f (eq? (fn-mode f) 'goto))
            (lower-atoms args (lambda (atoms) (jump (fn-label f) atoms))))
-          ((and f (argument-count-ok? args (fn-params f) (fn-rest f)))
+          ((and f (null? (fn-clauses f)) (argument-count-ok? args (fn-params f) (fn-rest f)))
            (lower-atoms args
              (lambda (atoms)
                (with-rest-list atoms (fn-params f) (fn-rest f)
@@ -585,7 +614,7 @@
                    (if (eq? (fn-mode f) 'lift)
                        (with-captured (fn-frees f)
                          (lambda (extra) (call (list 'known (fn-label f)) (append atoms extra) k)))
-                       (if (static-closure? f)
+                       (if (static-closure? (or (fn-whole f) f))
                            (call (list 'known (fn-label f)) atoms k)
                            (named (variable-value op)
                              (lambda (self) (call (list 'known (fn-label f) self) atoms k))))))))))
@@ -656,9 +685,10 @@
   (set! label-counter 0)
   (match x
     (('lambda name params rest? body source)
-     (let ((top (make-fn label name params rest? body source #f #f #f '() 'closure '() '() #f)))
+     (let ((top (make-fn label name params rest? body source #f #f #f '() 'closure '() '() #f '() #f)))
        (for-each (lambda (v) (set-var-value! v #f)) params)
        (set-fn-body! top (analyze body top label))
+       (decide-clauses!)
        (decide-gotos! all-fns)
        (check-exits!)
        (if (> (length kept) before)
@@ -680,6 +710,7 @@
 ;; a rest parameter; what the others get is allocated without a test, so these make one.
 (define clause-entries (make-table))
 (define clauses-with-rest (make-table))
+(define clause-of (make-table))          ; label of a clause that has the captured variables of the whole procedure -> label of that
 (define (clauses-of body)
   (define (required p) (if (pair? p) (+ 1 (required (cdr p))) 0))
   (define (rest? p) (if (pair? p) (rest? (cdr p)) (not (null? p))))
@@ -692,13 +723,19 @@
              (_ (if (null? params) '() #f)))))))
 
 (define (generate f)
-  (let ((clauses (and (fn-rest f) (clauses-of (fn-body f)))))
+  (let ((clauses (and (fn-rest f)
+                      (if (pair? (fn-clauses f)) (map (lambda (g) (list (- (length (fn-params g)) (if (fn-rest g) 1 0)) (fn-rest g) (fn-label g))) (fn-clauses f))
+                          (clauses-of (fn-body f))))))
+    (when (pair? (fn-clauses f))
+      (set! pending-fns (append (fn-clauses f) pending-fns))
+      (for-each (lambda (g) (table-set! clause-of (fn-label g) (fn-label f))) (fn-clauses f))
+      (set-fn-body! f (dispatch f)))
     (table-set! clause-entries (fn-label f) clauses)
     (if clauses (for-each (lambda (c) (if (cadr c) (table-set! clauses-with-rest (caddr c) #t))) clauses)))
   (set! current-fn f)
   (set! origin '()) (set! origins '())
   (set! current-self (new-var 'self))
-  (let* ((closure? (eq? (fn-mode f) 'closure)) (frees (fn-frees f)))
+  (let* ((closure? (eq? (fn-mode f) 'closure)) (frees (fn-frees f)) (captured (if (fn-whole f) (fn-frees (fn-whole f)) frees)))
     (for-each (lambda (v) (set-var-type! v #f)) frees)
     (let ((params '()))
       (let ((code (with-parameters (fn-params f)
@@ -709,14 +746,15 @@
         (list 'proc (fn-label f)
               (if closure? params (append params frees))
               (fn-rest f)
-              (if closure? (length frees) 0)
-              (if (and closure? (pair? frees)) (list 'let current-self '(self) (load-frees frees code)) code)
+              (if closure? (length captured) 0)
+              (if (and closure? (pair? captured)) (list 'let current-self '(self) (load-frees captured frees code)) code)
               (list (and (fn-name f) (ordinary-symbol (fn-name f))) (source-params f) (map name-for-people frees) (fn-source f) '()))))))
 
-(define (load-frees frees code)
-  (let loop ((l frees) (i 0))
-    (if (null? l) code
-        (list 'let (car l) (list 'free i) (loop (cdr l) (+ i 1))))))
+(define (load-frees captured frees code) ; frees: those of them that are needed
+  (let loop ((l captured) (i 0))
+    (cond ((null? l) code)
+          ((memq (car l) frees) (list 'let (car l) (list 'free i) (loop (cdr l) (+ i 1))))
+          (else (loop (cdr l) (+ i 1))))))
 
 (define (source-params f)
   (define d (case-description (fn-body f)))
@@ -728,7 +766,9 @@
           (else (cons (car l) (loop (cdr l)))))))
 
 ;; items: the output of `optimize`. Returns the IR of the program.
-(define (lower-program items) (lower-items (if (or open-calls? interactive?) items (map use-exits items))))
+(define (lower-program items)
+  (set! quiet-globals (make-table))
+  (lower-items (cond ((or open-calls? interactive?) items) (steps? (map use-exits items)) (else (map use-exits (map build-forwards items))))))
 (define (lower-items items)
   (define (procedure-item? i)
     (and (eq? (car i) 'define) (global-procedure? (global-info (cadr i)))))

@@ -42,15 +42,15 @@ static word value_of(word w)
 SEGMENT(rt_closure_parts)
 {
     if (!IS_CLOSURE(a1)) TRAP(FALSE, intern("%closure-parts", 14, &vm), a1, FALSE);
-    int clauses = COUNT_OF(a1) == 3 && CLOSURE_VAR(a1, 0) == CLAUSES;
-    size_t n = clauses ? 1 : COUNT_OF(a1);
+    int clauses = COUNT_OF(a1) >= 3 && CLOSURE_VAR(a1, 0) == CLAUSES ? 2 : 0;
+    size_t n = COUNT_OF(a1) - clauses;
     POLL_MORE(rt_closure_parts, 1, n + 1);
     word parts = TAG_PTR(hp, TAG_OBJECT);
     hp += n + 1;
     const struct code_info *c = find_code((clauses ? CLOSURE_VAR(a1, 1) : CLOSURE_CODE(a1)) + TAG_CODE);
     HEADER_OF(parts) = HEADER(KIND_VECTOR, n);
     VECTOR_REF(parts, 0) = c ? c->info : CLOSURE_CODE(a1) == ENTRY(rt_continue) ? intern("continuation", 12, &vm) : FALSE;
-    for (size_t i = 1; i < n; i++) VECTOR_REF(parts, i) = value_of(CLOSURE_VAR(a1, i - 1));
+    for (size_t i = 1; i < n; i++) VECTOR_REF(parts, i) = value_of(CLOSURE_VAR(a1, i - 1 + clauses));
     RETURN(parts);
 }
 

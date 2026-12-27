@@ -728,6 +728,7 @@ SEGMENT(rt_stay)                                        /* f returned: we go on 
     do {                                                                    \
         vm.sp = sp;                                                         \
         word k_ = capture(&vm), resume_ = k_;                               \
+        NEXT_OPEN_END();                                                    \
         sp = vm.sp;                                                         \
         if (CURRENT_LEVEL) {                                                \
             vm.host->thread = vm.thread;                                    \

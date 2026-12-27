@@ -64,6 +64,7 @@ struct processor {
     word argc;                  /* arguments passed to a procedure called through its closure */
     word blamed;                /* who makes a tail call: see TAIL_CALL_1 */
     word dynamic;               /* dynamic state of the current thread */
+    word open_end;              /* see OPEN_END */
     word more[MAX_PASSED];      /* arguments 4, 5... */
     /* What to retry, for the runtime: see POLL */
     word retry_segment, retry_count;
@@ -194,7 +195,7 @@ static inline segment entry_of(word f, word n)
     word kind = KIND_BYTE(f);
     vm.argc = n;
     if (kind == KIND_CLOSURE || kind == CLOSURE_TAKING(n)) return CODE_OF(f);
-    if (COUNT_OF(f) == 3 && CLOSURE_VAR(f, 0) == CLAUSES) return (segment)(uintptr_t)CLOSURE_VAR(f, 1);
+    if (COUNT_OF(f) >= 3 && CLOSURE_VAR(f, 0) == CLAUSES) return (segment)(uintptr_t)CLOSURE_VAR(f, 1);
     return rt_wrong_arguments;
 }
 #define OTHER_CALLS(m)    m(0) m(1) m(2) m(3) m(4) m(5) m(6)
@@ -240,6 +241,8 @@ DECLARE(rt_tail_call_many);
 #define POP_FRAME(n)     (sp += (n) + 1)
 /* The same frame again, in the segment `back' itself, which has popped it: the address was `returned_to'. gcc sees that it is there already. */
 #define FRAME_AGAIN(n, back)  (sp -= (n) + 1, CHECK_SPACE(), sp[0] = returned_to)
+/* If we know that nothing has been written there, only what has changed is stored. */
+#define SAME_FRAME(n, back)   (sp -= (n) + 1, CHECK_SPACE())
 
 
 /* ---- Space and interrupts ---------------------------------------------------- */

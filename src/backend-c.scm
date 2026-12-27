@@ -124,6 +124,10 @@
          (l (filter (lambda (c) (and (not (cadr c)) (<= (car c) max-taken) (first? c))) clauses)))
     (and (pair? l)
          (or (and (any cadr clauses) (find (lambda (c) (= (car c) 2)) l)) (car l)))))
+(define with-clauses '())                ; variables of this procedure that hold a closure made by it whose variables come after these words
+(define (closure-size s)                 ; (closure label variable ...): in the heap
+  (+ (length s) (if (usual-clause (cadr s)) 2 0)))
+(define clause? #f)                      ; is this procedure a clause of another, and uses its closure?
 (define (closure-kind n) (if n (+ 1 (shift-left (+ n 1) 5)) 1))
 (define (closure-words label)            ; of a closure without free variables
   (let ((clause (usual-clause label)))
@@ -307,7 +311,7 @@
         (car w "IS_PAIR($1)" "CAR($1)") (cdr w "IS_PAIR($1)" "CDR($1)")
         (%set-car! n #f "STORE(CAR($1), $2)") (%set-cdr! n #f "STORE(CDR($1), $2)")
         (set-car! n "IS_PAIR($1)" "STORE(CAR($1), $2)") (set-cdr! n "IS_PAIR($1)" "STORE(CDR($1), $2)")
-        (eq? t #f "$1 == $2") (pair? t #f "IS_PAIR($1)") (null? t #f "$1 == NIL")
+        (eq? t #f "$1 == $2") (pair? t #f "IS_PAIR($1)") (null? t #f "$1 == NIL") (%open? t #f "CDR($1) == vm.open_end")
         (fixnum? t #f "IS_FIXNUM($1)") (flonum? t #f "IS_FLONUM($1)") (char? t #f "IS_CHAR($1)")
         (symbol? t #f "IS_SYMBOL($1)") (string? t #f "IS_STRING($1)") (vector? t #f "IS_VECTOR($1)")
         (procedure? t #f "IS_CLOSURE($1)") (record? t #f "IS_RECORD($1)")
@@ -551,6 +555,8 @@
           ((cons) (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))))
                     (emit "    word " r "; " (if current-stop "WITH_HP(" "") "CONS(" r ", " (atom-c (car args)) ", " (atom-c (cadr args)) ")"
                           (if current-stop ")" "") ";\n")))
+          ((%open-pair) (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))))
+                          (emit "    word " r "; " (if current-stop "WITH_HP(" "") "CONS(" r ", " (atom-c (car args)) ", vm.open_end)" (if current-stop ")" "") ";\n")))
           ((vector) (object "KIND_VECTOR" (map atom-c args)))
           ((%record) (object "KIND_RECORD" (map atom-c args)))
           ((%record-with-flonums)        ; the doubles are an object inside of the record
@@ -563,12 +569,16 @@
           ((%flcomplex) (object "KIND_COMPLEX" (map (lambda (a) (string-append "double_to_bits(" (atom-double-c a) ")")) args)))
           ((cell) (object "KIND_CELL" (map atom-c args)))
           ((%ratio) (object "KIND_RATIO" (map atom-c args)))
-          ((closure) (object (let ((n (taken-by (car args)))) (if n (string-append "CLOSURE_TAKING(" (number->string n) ")") "KIND_CLOSURE"))
-                             (cons (string-append "ENTRY(" (closure-entry (car args)) ")")
-                                   (map atom-c (cdr args)))))
+          ((closure)
+           (let ((clause (usual-clause (car args))) (n (taken-by (car args))))
+             (if clause (set! with-clauses (cons x with-clauses)))
+             (object (if n (string-append "CLOSURE_TAKING(" (number->string n) ")") "KIND_CLOSURE")
+                     (append (if clause (list (string-append "ENTRY(" (procedure-name (caddr clause)) ")") "CLAUSES") '())
+                             (list (string-append "ENTRY(" (closure-entry (car args)) ")"))
+                             (map atom-c (cdr args))))))
           ((closure-set!)
-           (emit "    CLOSURE_VAR(" (atom-c (car args)) ", " (cadr args) ") = " (atom-c (caddr args)) ";\n"))
-          ((free) (result 'w (string-append "CLOSURE_VAR(self, " (number->string (car args)) ")")))
+           (emit "    CLOSURE_VAR(" (atom-c (car args)) ", " (+ (cadr args) (if (memq (car args) with-clauses) 2 0)) ") = " (atom-c (caddr args)) ";\n"))
+          ((free) (result 'w (string-append "CLOSURE_VAR(self, " (number->string (+ (car args) (if clause? 2 0))) ")")))
           ((%record-ref %record-word) (result 'w (record-field args)))
           ((%record-set!) (emit "    STORE(" (record-field args) ", " (atom-c (caddr args)) ");\n"))
           ((%global) (result 'w (global-c (car args))))
@@ -805,8 +815,9 @@
         ((find-host-function (car s)) => (lambda (f) (+ (boxes (cdr s)) (host-call-words f))))
         (else (+ (boxes (stored-as-words s))
                  (case (car s)
-                   ((cons cell) 2)
-                   ((closure vector %record %record-with-flonums %ratio) (length s))
+                   ((cons cell %open-pair) 2)
+                   ((closure) (closure-size s))
+                   ((vector %record %record-with-flonums %ratio) (length s))
                    ((%note-caller!) 2)
                    (else (if (op-flag? (car s) 'alloc) (result) 0)))))))
 
@@ -919,7 +930,7 @@
           ((name kind vars body is-rare?)
            (set! rare? is-rare?)
            (set! copies? (and (not is-rare?) (not count-tests?)))
-           (set! this-segment name) (set! frame-again? #f)
+           (set! this-segment name) (set! frame-again? #f) (set! polled? #f)
            (set! known-procedures '())
            (set! repeated-before (+ repeated-before (or repeated 0)))
            (set! repeated (if (memq kind '(return join)) 0 #f))
@@ -952,7 +963,8 @@
                 (set! given-credit (and credit (car body)))
                 (cond ((= cost 0) #f)
                       (credit (emit "    UNTESTED_RETURN(" cost ");\n"))
-                      (else (emit "    POLL_RETURN(" extra-space ");\n"))))
+                      (else (set! polled? #t) (emit "    POLL_RETURN(" extra-space ");\n"))))
+              (set! still-saved (unchanged-in (cddr body) (cdr vars)))
               (let loop ((l (cdr vars)) (i 1))
                 (if (pair? l)
                     (begin (emit "    " (declare-c (car l)) " = "
@@ -961,7 +973,7 @@
               (let ((code (emitted (lambda ()
                                      (emit "    POP_FRAME(" (length (cdr vars)) ");\n")
                                      (emit-with-copies vars (cddr body))))))
-                (if frame-again? (emit "    word returned_to = sp[0];\n"))
+                (if (and frame-again? (not still-saved)) (emit "    word returned_to = sp[0];\n"))
                 (emit code))))
            (emit "}\n") (forget-labels!)))
         (generate-segments!))))
@@ -1039,7 +1051,7 @@
   (emit "  " (label-c l) ":\n")
   (set-extra-space! cost)
   (if (not free?) (set! credit #f))
-  (when (if free? (car code) (> cost 0))
+  (when (if free? (and (car code) (not (and polled? (once-in-segment? l)))) (> cost 0))
     (emit "    if (!" (if free? "NO_INTERRUPT" (string-append "SPACE_FOR(" (number->string extra-space) ")")) ") {\n")
     (jump-to-label-segment l (cadr code))
     (emit "    }\n"))
@@ -1048,6 +1060,48 @@
     (if (car code) (emit-rounds l (cadr code) body (lambda () (emit-tail body)))
         (begin (emit "    {\n") (emit-tail body) (emit "    }\n")))
     (set! repeated before)))
+;; Can the copy of l be reached from itself without a call in between? If not, the test with which the segment has started is enough.
+(define polled? #f)                      ; did it, with one that looks for interrupts?
+(define (once-in-segment? l)
+  (let ((again? #f))
+    (for-each-here (lambda (t) (if (and (eq? (car t) 'goto) (eq? (cadr t) l)) (set! again? #t))) (cddr (cdr (assq l label-code))))
+    (not again?)))
+;; f gets all parts of tail expression t, and of the code of all labels that it can go to, without what follows calls: so all that a
+;; segment with t may have.
+(define (for-each-here f t)
+  (let ((seen '()))
+    (define (look t)
+      (case (car t)
+        ((let) (f t) (look (cadddr t)))
+        ((do) (f t) (look (caddr t)))
+        ((if) (f t) (look (caddr t)) (look (cadddr t)))
+        ((join) (f t) (look (cadddr t)) (look (list-ref t 4)))
+        ((loop) (f t) (look (list-ref t 4)))
+        ((goto)
+         (f t)
+         (let ((code (and (not (memq (cadr t) seen)) (assq (cadr t) label-code))))      ; the others are in t
+           (when code (set! seen (cons (cadr t) seen)) (look (cddr (cdr code))))))
+        ((tail) (if (and self-label (equal? (cadr t) self-procedure)) (look (cons 'goto (cons self-label (caddr t)))) (f t)))
+        (else (f t))))
+    (look t)))
+;; Those of vars, which a segment with the code t has found in its frame, that nothing in it changes. If it pushes the same frame again, they are
+;; there already, as nothing is written to where it was; except by a host function, which can call us back: then #f.
+(define (unchanged-in t vars)
+  (define changed '())
+  (define host? #f)
+  (define (change! x) (set! changed (cons x changed)))
+  (define (operation! s) (if (and (pair? s) (find-host-function (car s))) (set! host? #t)))
+  (for-each-here (lambda (t)
+                   (case (car t)
+                     ((let) (change! (cadr t)) (operation! (caddr t)))
+                     ((do if) (operation! (cadr t)))
+                     ((join loop) (for-each change! (caddr t)))
+                     ((goto) (let ((code (assq (cadr t) label-code)))
+                               (if code (for-each (lambda (p a) (if (not (eq? p a)) (change! p))) (cadr (cdr code)) (cddr t)))))))
+                 t)
+  (and (not host?) (filter (lambda (v) (not (memq v changed))) vars)))
+(define still-saved #f)                  ; for the current segment
+
 (define given-credit #f)                 ; that of the segment, before its own code
 
 ;; Labels of C are known in all of the function: if a loop or join is written a second time in a segment, its label gets another name, meanwhile.
@@ -1289,13 +1343,18 @@
     (set! next-call-line #f)
     (let ((values (map atom-c live)))    ; flonums may be boxed: before moving sp
       (cond ((untested-call? t) (emit "    RARE_FRAME(" (length live) ", " back ");"))
-            ((eq? back this-segment) (set! frame-again? #t) (emit "    FRAME_AGAIN(" (length live) ", " back ");"))
+            ((eq? back this-segment)
+             (set! frame-again? #t)
+             (emit "    " (if still-saved "SAME_FRAME(" "FRAME_AGAIN(") (length live) ", " back ");")
+             (if still-saved (set! values (map (lambda (x v) (and (not (memq x still-saved)) v)) live values))))
             (else (emit "    FRAME(" (length live) ", " back ");")))
       (emit-saved values)
       (emit "\n"))))
 (define (emit-saved values)
   (let loop ((l values) (i 1))
-    (if (pair? l) (begin (emit " SAVED(" i ") = " (car l) ";") (loop (cdr l) (+ i 1))))))
+    (when (pair? l)
+      (if (car l) (emit " SAVED(" i ") = " (car l) ";"))         ; #f: it is there
+      (loop (cdr l) (+ i 1)))))
 ;; The name of the segment it returns to.
 (define (return-segment t)
   (define left (credit-behind t))
@@ -1434,6 +1493,7 @@
        (set! return-points '())
        (set! label-segments '())
        (set! label-code '())
+       (set! with-clauses '()) (set! clause? (table-has? clause-of label))
        (set! rare? #f)
        (set! left-to-copy (if (let ((place (car (cadddr info)))) (and place (in-library? place))) freely-copied-in-library freely-copied))
        (table-clear! join-costs)

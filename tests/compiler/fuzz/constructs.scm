@@ -19,6 +19,8 @@
 (include "../../../src/host.scm")
 (include "../../../src/optimize.scm")
 (include "../../../src/downward.scm")
+(include "../../../src/forwards.scm")
+(include "../../../src/clauses.scm")
 (include "../../../src/lower.scm")
 (include "../../../src/facts.scm")
 (include "../../../src/improve.scm")

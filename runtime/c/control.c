@@ -425,6 +425,7 @@ word capture(struct processor *P)
     do {                                                                    \
         vm.sp = sp;                                                         \
         word k_ = capture(&vm), procedure_;                                 \
+        NEXT_OPEN_END();                                                    \
         sp = vm.sp;                                                         \
         CONTINUATION(procedure_, k_, otherwise);                            \
         if (UNLIKELY(!IS_CLOSURE(a1))) TRAP(FALSE, intern("call", 4, &vm), a1, FIX(1)); \

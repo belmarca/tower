@@ -6,8 +6,8 @@
 ;;; bindings, or a parameter object.
 
 (define (%dynamic-ref key default)
-  (let ((binding (assq key (%dynamic))))
-    (if binding (cdr binding) default)))
+  (let loop ((l (%dynamic)))
+    (if (pair? l) (let ((binding (car l))) (if (eq? (car binding) key) (cdr binding) (loop (cdr l)))) default)))
 
 (define (%with-binding key value thunk)
   (let ((saved (%dynamic)))
