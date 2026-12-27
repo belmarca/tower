@@ -2,5 +2,6 @@
 error: car: not a pair: ()
   0 in lambda (tests/debug/inlined.scm:13)
   1 in each (tests/debug/inlined.scm:6)
-  2 in each (tests/debug/inlined.scm:6): x = 3
-  3 in %main
+  2 in wrapped (tests/debug/inlined.scm:10)
+  3 in first-ones (tests/debug/inlined.scm:12)
+  4 in %main
