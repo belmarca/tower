@@ -1,11 +1,13 @@
 ;; Evaluated procedures that are interrupted when they have just been called: they have done nothing yet, but backtraces show them.
-;; To hit that moment, a thread holds interruptions back until there is one, and calls the procedure right after.
+;; To hit that moment, a thread holds interruptions back until there is one, and calls the procedure right after. That there is one
+;; can be seen a moment before our processor is told (thread-raise! does it in this order), so we tell it ourselves.
 (define (interrupted f . args)
   (let* ((held #f)
          (t (spawn (lambda ()
                      (%hold!)
                      (set! held #t)
                      (let wait () (if (not (thread-pending (current-thread))) (wait)))
+                     (%poke (current-thread))
                      (%let-go!)
                      (+ 1 (apply f args))))))
     (let wait () (if (not held) (begin (thread-yield) (wait))))
