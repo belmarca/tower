@@ -222,7 +222,8 @@
 
 ;; An atom as a C expression of type word...
 (define (atom-c a)
-  (cond ((and (record? a) (expression-of a)) => low-operand-c)
+  (cond ((pack? a) "self")               ; stands for captured variables: live.scm
+        ((and (record? a) (expression-of a)) => low-operand-c)
         ((record? a) (cond ((not (flonum-var? a)) (var-c a))
                            (current-stop (string-append "UNBOXED(" (var-c a) ", " (stop-c) ")"))
                            (else (string-append "FLO(" (var-c a) ")"))))
@@ -630,7 +631,12 @@
   (cdr (assv line info-by-line)))
 (define (add-debug-entry! name vars line origin)
   (define info (word-c (origin-data origin line)))
-  (set! debug-entries (cons (list (new-named name #f) info (word-c (info-constant! (map name-for-people vars)))) debug-entries)))
+  (set! debug-entries (cons (list (new-named name #f) info (word-c (info-constant! (map names-in-frame vars)))) debug-entries)))
+;; Of a pack: ((name . place in the closure) ...), which `%saved-variables' in lib/debug.scm knows
+(define (names-in-frame v)
+  (if (pack? v) (append-map (lambda (e) (if (eq? (cadr e) 'free) (list (cons (name-for-people (car e)) (caddr e))) '())) (pack-vars v))
+      (name-for-people v)))
+(define (fetch-captured! pack) (if pack (for-each (lambda (e) (emit-op (car e) (cdr e))) (pack-vars pack))))
 
 (define usual-frame 32)                  ; words: see RESERVE in vm.h
 (define credit #f)                       ; what is left for segments that are returned to; #f: this one has tested
@@ -818,11 +824,14 @@
 
 (define (enter-with vars)                ; variables arrive in argument registers
   (let loop ((l vars) (i 1))
-    (if (pair? l)
+    (cond
+     ((null? l) #f)
+     ((pack? (car l)) (fetch-captured! (car l)))         ; the last one
+     (else
         (let ((source (if (<= i register-args) (string-append "a" (number->string i)) (string-append "MORE(" (number->string i) ")"))))
           (emit "    " (declare-c (car l)) " = "
                 (if (flonum-var? (car l)) (string-append "flonum_value(" source ")") source) ";\n")
-          (loop (cdr l) (+ i 1))))))
+          (loop (cdr l) (+ i 1)))))))
 
 (define register-args 3)                 ; REGISTER_ARGS in vm.h
 
@@ -911,10 +920,12 @@
                       (credit (emit "    UNTESTED_RETURN(" cost ");\n"))
                       (else (emit "    POLL_RETURN(" extra-space ");\n"))))
               (let loop ((l (cdr vars)) (i 1))
-                (if (pair? l)
-                    (begin (emit "    " (declare-c (car l)) " = "
-                                 (if (flonum-var? (car l)) "flonum_value(" "(") "SAVED(" i "));\n")
-                           (loop (cdr l) (+ i 1)))))
+                (cond ((null? l) #f)
+                      ((pack? (car l)) (emit "    self = SAVED(" i ");\n") (fetch-captured! (car l)) (loop (cdr l) (+ i 1)))
+                      (else
+                       (emit "    " (declare-c (car l)) " = "
+                             (if (flonum-var? (car l)) "flonum_value(" "(") "SAVED(" i "));\n")
+                       (loop (cdr l) (+ i 1)))))
               (emit "    POP_FRAME(" (length (cdr vars)) ");\n")
               (emit-tail (cdr body))))
            (emit "}\n")))
@@ -930,9 +941,11 @@
 (define emit-test! #f)                   ; makes the test of the current segment
 (define known-entry #f)                  ; it can be at several places, but the debugger needs to know it once
 (define (emit-entry-poll name vars line label?)
-  (if (not (eq? name known-entry)) (add-debug-entry! name vars line '()))
+  (define pack (pack-of vars))           ; in `self', not among the arguments
+  (define arguments (if pack (remove pack? vars) vars))
+  (if (not (eq? name known-entry)) (add-debug-entry! name (if pack (cons pack arguments) arguments) line '()))
   (emit "    " (if (and label? count-tests?) "LABEL_" ""))
-  (let ((count (string-append (number->string (length vars)) (if (and closure? (not label?)) " | WITH_SELF" ""))))
+  (let ((count (string-append (number->string (length arguments)) (if (or pack (and closure? (not label?))) " | WITH_SELF" ""))))
     (if (= extra-space 0)
         (emit "POLL(" name ", " count ");\n")
         (emit "POLL_MORE(" name ", " count ", " extra-space ");\n"))))
@@ -954,7 +967,8 @@
           name))))
 
 (define (jump-to-label-segment l args)
-  (emit-jump (label-segment l) "UNUSED" (append (map atom-c args) (map atom-c (label-info l)))))
+  (emit-jump (label-segment l) (if (pack-of (label-info l)) "self" "UNUSED") (label-arguments l args)))
+(define (label-arguments l args) (append (map atom-c args) (map atom-c (remove pack? (label-info l)))))      ; those that are not in `self'
 
 ;; ---- Tail expressions --------------------------------------------------------------------------------
 

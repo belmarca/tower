@@ -155,7 +155,7 @@
 
 (define (stop-at segment self args)      ; args: C expressions
   (string-append "STOP_AT(" (commas (cons segment (cons self (cons (number->string (length args)) args)))) ")"))
-(define (stop-at-label l args) (stop-at (label-segment l) "NOTHING" (append (map atom-c args) (map atom-c (label-info l)))))
+(define (stop-at-label l args) (stop-at (label-segment l) (if (pack-of (label-info l)) "self" "NOTHING") (label-arguments l args)))
 
 ;; The words that operation s allocates; and those of t before its next call or loop.
 (define (words-of s)

@@ -98,7 +98,11 @@
 
 (define (%saved-variables f)            ; of what %stack-frame returns
   (let loop ((names (vector-ref f 1)) (i 5))
-    (if (null? names) '() (cons (cons (car names) (vector-ref f i)) (loop (cdr names) (+ i 1))))))
+    (cond ((null? names) '())
+          ((symbol? (car names)) (cons (cons (car names) (vector-ref f i)) (loop (cdr names) (+ i 1))))
+          (else                          ; the closure, and which of its variables were still needed: src/live.scm
+           (let ((parts (%closure-parts (vector-ref f i))))
+             (append (map (lambda (e) (cons (car e) (vector-ref parts (+ (cdr e) 1)))) (car names)) (loop (cdr names) (+ i 1))))))))
 
 ;;; ---------------------------------------------------------------- Showing
 
