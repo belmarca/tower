@@ -231,3 +231,25 @@ And one is in the parts that `make` keeps: kept-options, which the test of the k
 
 The 60 programs of `make check` find late-variable and returned-value; the other three need longer runs. (Whether `../direct.scm`
 finds them as well was tried only for direct-space.)
+
+## Planted bugs: types of places, and raw doubles in records
+
+Ten in src/places.scm (docs/TYPES.md, docs/FLONUMS.md) and the collector, each hunted with up to 480 programs of `--records`, which
+check the types while they run (`TOWER_CHECK_TYPES`):
+
+| Bug | Found |
+|---|---|
+| stored-by-setter | 9 of 30 |
+| stored-by-cas | 14 of 30, 12 of them by src/ir-check.scm |
+| stored-by-allocation | 29 of 30 |
+| stored-blindly | 2 of 480, the first is number 166 |
+| escaping-parameters | 30 of 30, by src/ir-check.scm |
+| other-arguments | 30 of 30 |
+| stale-readers | the compiler does not compile itself |
+| forgotten-globals | 30 of 30 |
+| raw-place | 14 of 30 |
+| raw-doubles-scanned | no: hardly any double looks like a pointer. Those of `../../threads/records.scm` do, and it crashes |
+
+At first none of these programs had a raw field, and nobody noticed until a planted bug was not found: a program that computes the name of a variable, or
+uses `%record-cas!` like the library, has none, and one such case is enough for its whole batch. So computed names are now only in the
+batches with `poke`. Programs 149 and 392 differ without any bug, in the text or order of errors, and do not count.
