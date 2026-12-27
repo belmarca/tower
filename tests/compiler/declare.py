@@ -115,6 +115,10 @@ with tempfile.TemporaryDirectory() as directory:
             for name, tests in wanted.items():
                 got = tests_of(c, name)
                 expect(tests is None or got == tests, f'{compiler}: {what}: {name} has the tests {got}, not {tests}')
+        # What a loop starts with is promised in its first round, and so in front of it.
+        c, said = compile_(compiler, ('(import (scheme base) (tower declare))\n' if compiler == 'tower-r7rs' else '') + '''(define (f from to) (declare (not safe) (flonum))
+            (let loop ((x from) (s 0.)) (if (< x to) (loop (+ x 1) (+ s x)) s)))\n(define k (list f)) (set! k (cons k k))\n''', directory)
+        expect(re.search(r'double x_1 = flonum_1;', c), compiler, 'the variable of a loop is no double')
         # With --safe, or in the REPL, all are there; and what is no declaration is told.
         c, said = compile_(compiler, '(declare (not safe))\n(define (f x) (car x))\n(define k (list f)) (set! k (cons k k))\n(write (null? k))\n', directory, '--safe')
         expect(tests_of(c, 'f') == C, compiler, '--safe leaves', tests_of(c, 'f'))

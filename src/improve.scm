@@ -575,7 +575,10 @@
        ((_ j params after body)
         (let* ((split? (worth-splitting? params after body)) (narrower (and (not split?) (narrower-join t))))
           (if narrower (specialize-types narrower) (specialize-join t split?))))))
-    ((loop)
+    ((loop) (specialize-loop (promise-before-loop t)))
+    (else t)))
+(define (specialize-loop t)
+  (if (eq? (car t) 'let) (specialize-types t)
      (match t
        ((_ l params inits body)
         ;; Assume the types of the initial values; widen until the jumps back agree. An inner
@@ -593,8 +596,26 @@
             (if (every-pair? same-fact? found types)
                 (begin (set-label-info! l (cons types start)) (list 'loop l params inits new))
                 ;; The jumps back may tell that a variable is not greater than x: is that true for its first value?
-                (try (map widened types (if first? (with-first (cdr back)) found)) #f budget)))))))
-    (else t)))
+                (try (map widened types (if first? (with-first (cdr back)) found)) #f budget))))))))
+
+;; Does each round begin by promising that p is a flonum? Then its first value a is one, too. If nothing else tells that, we promise it before the loop,
+;; and p can be a raw double.
+(define (promised-at-start? p a body)
+  (and (record? a) (memq (type-of a) '(any num bound))
+       (let walk ((t body))
+         (case (car t)
+           ((let) (or (equal? (caddr t) (list '%promised-flonum p)) (walk (cadddr t))))
+           ((do) (walk (caddr t)))
+           ((join) (walk (list-ref t 4)))
+           (else #f)))))
+(define (promise-before-loop t)          ; the same loop, or (let q (%promised-flonum a) loop)
+  (match t
+    ((_ l params inits body)
+     (let ((promised (map (lambda (p a) (and (promised-at-start? p a body) (cons (new-var 'flonum) a))) params inits)))
+       (if (not (any (lambda (e) e) promised)) t
+           (fold-left (lambda (t e) (if e (list 'let (car e) (list '%promised-flonum (cdr e)) t) t))
+                      (list 'loop l params (map (lambda (e a) (if e (car e) a)) promised inits) body)
+                      promised))))))
 
 (define (specialize-join t split?)       ; split?: with a version of its own for flonums
   (match t
@@ -635,11 +656,16 @@
 ;; From the end backwards, so that when we reach a binding we have seen all its uses.
 ;; var-sets counts those that need the value as a word. When a number is only
 ;; ever used as a double, it can be one from the start.
+;; An operation may have turned out to be nothing but one of its operands: that is used in its place from here on.
 (define (sweep t)
+  (define same (make-table))             ; (let v a ...): v -> a
+  (define (meant a) (if (record? a) (table-ref same (var-id a) a) a))
   (define (use! a)
-    (if (record? a) (set-var-sets! a (+ (var-sets a) 1)))
-    (use-double! a))
-  (define (use-double! a) (if (record? a) (set-var-refs! a (+ (var-refs a) 1))) a)
+    (let ((a (meant a)))
+      (if (record? a) (set-var-sets! a (+ (var-sets a) 1)))
+      (count-use! a)))
+  (define (use-double! a) (count-use! (meant a)))
+  (define (count-use! a) (if (record? a) (set-var-refs! a (+ (var-refs a) 1))) a)
   (define (used s)
     (let ((params (and (pair? s) (typed-parameters (car s)))))
       (if params
@@ -657,6 +683,7 @@
       ((let)
        (let ((v (cadr t)) (s (caddr t)))
          (fresh! v)
+         (if (and v (atom? s)) (table-set! same (var-id v) (meant s)))
          (let ((rest (walk (cadddr t))))
            (cond ((> (var-refs v) 0)
                   (if (and (= (var-sets v) 0) (pair? s) (memq (car s) '(+ - * %negate /))) (set-var-info! v #t))
