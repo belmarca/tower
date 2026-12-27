@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Turn the Scheme that gxc writes for Gambit into one R7RS program for Tower.
 
-  python3 -I convert.py [-v] [-main name] gambit.sld file.scm ... > program.scm
+  python3 -I convert.py [-v] [-declare] [-main name] gambit.sld file.scm ... > program.scm
 
 The files are taken in the order given, as if each were loaded after the one before it. What the program wants from Gambit comes from the library (gambit); names
-that neither it nor the program defines become procedures that say so when they are called (-v lists them on standard error). -main: call this procedure with the arguments of the command line.
+that neither it nor the program defines become procedures that say so when they are called (-v lists them on standard error). -declare: keep (declare (not safe)).
+-main: call this procedure with the arguments of the command line.
 All that has to do with the syntax of Gambit is here: declarations, #!optional, keywords, constants, calls marked ##fast-call."""
 import os
 import re
@@ -25,6 +26,7 @@ LOCAL = re.compile(r"_%.*%_\Z|_g\d+_\Z|__[a-z]+\d{3,}\Z")
 CHARS = {"nul": "null", "page": "x0C", "linefeed": "newline", "vtab": "x0B", "esc": "escape"}
 
 declarations = {}                       # what was declared, and how often
+keep = False                            # -declare: Tower has its own
 hoisted, constants = {}, []             # constants that a program must build: text -> variable
 defined, used, assigned = set(), set(), set()
 exports = set()                         # of (gambit)
@@ -108,8 +110,13 @@ def body(forms):
     return out
 
 
+def declared(forms):                    # what of it is for Tower: only with -declare
+    kept = [d for f in forms if isinstance(f, list) and f and f[0] == "declare" for d in f[1:] if d[-1] in ("safe", "fixnum", "flonum")]
+    return "(declare " + " ".join(map(datum, kept)) + ") " if keep and kept else ""
+
+
 def sequence(forms):
-    return " ".join(map(expression, body(forms))) or "(|##void|)"
+    return declared(forms) + (" ".join(map(expression, body(forms))) or "(|##void|)")
 
 
 def parameters(p):
@@ -183,7 +190,7 @@ def expression(x):
     if h in ("let", "let*", "letrec", "letrec*"):
         if isinstance(x[1], str):
             return "(let %s %s %s)" % (name(x[1]), bindings(x[2]), sequence(x[3:]))
-        if not x[1] and len(body(x[2:])) == 1 and not (isinstance(x[-1], list) and x[-1] and x[-1][0] in ("define", "begin")):
+        if not x[1] and len(body(x[2:])) == 1 and not declared(x[2:]) and not (isinstance(x[-1], list) and x[-1] and x[-1][0] in ("define", "begin")):
             return expression(x[-1])
         return "(%s %s %s)" % (h, bindings(x[1]), sequence(x[2:]))
     if h == "begin":
@@ -240,6 +247,8 @@ def top(x, out):
 def main():
     args = sys.argv[1:]
     verbose = args[0] == "-v" and bool(args.pop(0))
+    global keep
+    keep = args[0] == "-declare" and bool(args.pop(0))
     start = args[0] == "-main" and (args.pop(0), args.pop(0))[1]
     exports.update(name(t) for t in parse(open(args[0]).read())[0][2][1:])
     out = []
@@ -258,7 +267,7 @@ def main():
     replaced = sorted(n for n in defined & (exports | STANDARD))
     if verbose:
         print("replaced:", " ".join(replaced), file=sys.stderr)
-    print("(import (scheme base) (scheme char) (scheme cxr) (scheme file) (scheme process-context) (scheme case-lambda) (gambit)")
+    print("(import (scheme base) (scheme char) (scheme cxr) (scheme file) (scheme process-context) (scheme case-lambda) %s(gambit)" % ("(only (tower declare) declare) " if keep else ""))
     print("        (prefix (only (scheme base) %s) gambit:) (prefix (only (gambit) %s) gambit:))" % (" ".join(n for n in replaced if n not in exports), " ".join(n for n in replaced if n in exports)))
     for n in replaced:
         print("(define %s gambit:%s)" % (n, n))

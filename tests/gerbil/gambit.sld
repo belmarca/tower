@@ -65,7 +65,7 @@
           (prefix (only (tower threads) spawn thread-join thread-yield new-mutex mutex-lock! mutex-unlock!) t:)
           (only (tower host) define-host)
           (rename (only (tower core) %car %cdr %set-car! %set-cdr! void eof-object %element %set-element! fixnum? record? %record %make-record %convert %dynamic %with-binding
-                        %wrap+ %wrap- %wrap* %fx+ %fx- %fx* %fx= %fx< %fx> %fx<= %fx>= %fxand %fxor %fxxor %fxquotient symbol-hash make-symbol symbol-name
+                        %wrap+ %wrap- %wrap* %fx+ %fx- %fx* %fx= %fx< %fx> %fx<= %fx>= %fxand %fxor %fxxor %fxquotient %fxremainder shift-left shift-right symbol-hash make-symbol symbol-name
                         condition? condition-kind condition-message condition-irritants
                         run-program)
                   (%car |##car|) (%cdr |##cdr|) (%set-car! |##set-car!|) (%set-cdr! |##set-cdr!|) (void |##void|) (eof-object |##eof|)

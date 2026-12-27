@@ -52,7 +52,6 @@
 (define (|##fxnot| a) (- -1 a))
 (define (fxxor a b) (|##fxxor| a b))
 (define (fxmax a . l) (apply max a l))
-(define (fxarithmetic-shift-left a n) (fxarithmetic-shift a n))
 (define (integer-length n)
   (let loop ((n (if (< n 0) (- -1 n) n)) (k 0)) (if (= n 0) k (loop (quotient n 2) (+ k 1)))))
 
