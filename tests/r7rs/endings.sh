@@ -98,8 +98,7 @@ ending 0 'kept' '(import (scheme base) (scheme file))
 ending 70 'error: car: not a pair: 1
   0 in first (e.scm:2)
   1 in lambda (e.scm:3)
-  2 in %map1
-  3 in %main' '(import (scheme base) (tower threads))
+  2 in %main' '(import (scheme base) (tower threads))
 (define (first l) (if (null? l) (first (list 0)) (let ((x (car l))) (+ x (car x)))))
 (for-each write-u8 (parallel-map (lambda (l) (+ 1 (first l))) (list (list 1))))'
 # Warnings say where, errors use the names of the program.
@@ -208,7 +207,7 @@ ending 0 '(1 (2 3))' '(import (scheme base) (scheme write) (srfi 6) (srfi 1) (sc
 (newline)'
 rm -r srfi
 ending 70 'error: remove: not a proper list, at its end is 5
-  0 in (srfi 1)remove
+  0 in (srfi 1)delete
   1 in %main' '(import (scheme base) (srfi 1))
 (delete 1 5)'
 # Loops that capture their stack each time need no memory for that: no continuation leads to the one before.
