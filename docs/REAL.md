@@ -58,7 +58,8 @@ The twelve programs together execute 53.9 G instructions. "Saved" is the number 
 - **`assq`** takes 1.6 G, but at 16 instructions per element (Chez 18): the programs chose that algorithm.
 - **Hash tables.** With strings as keys 270 instructions, Chez 284. With symbols 169 and 74, but few calls.
 - **Lists of rest arguments** made by the runtime: less than 0.5 M are left.
-- **Large integers** are 80% of rsa, which needs 1.06 times the time of Chez.
+- **Large integers** were 80% of rsa, which needed 1.06 times the time of Chez. With loops on words ([NUMBERS.md](NUMBERS.md)) it executes half as many instructions, and
+  needs 0.51 times the time of Chez.
 
 ## Who spends it
 

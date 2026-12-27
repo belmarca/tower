@@ -208,7 +208,43 @@ two procedures of the runtime.
 The executable is about twice as large (fib: 457 KB, then 859), compiling takes 1.7 to 2.2 times the processor time, and some
 100 000 instructions more run at the start. With `tower -s`, a program is compiled in 0.6 s, as the library is compiled once.
 
-**Large numbers**, milliseconds (`tests/numbers/bench/`):
+**Small sizes**, ns for one operation in an R7RS program, with the loop around it; the least of 5 to 9 runs by turns, at a load of 12 (2 digits: 30, so all
+systems take about twice as long as alone). *Before* is the version with loops in ordinary code:
+
+| | digits | before | now | Gambit | Chez |
+|---|--:|--:|--:|--:|--:|
+| a + b | 2 | 77 | 57 | 143 | 77 |
+|  | 10 | 57 | 34 | 89 | 55 |
+|  | 100 | 232 | 112 | 242 | 313 |
+| a b | 2 | 106 | 71 | 176 | 122 |
+|  | 10 | 262 | 184 | 588 | 540 |
+|  | 100 | 13.6 µs | 8955 | 41.7 µs | 49.8 µs |
+| quotient, 2n by n | 2 | 434 | 145 | 699 | 194 |
+|  | 10 | 799 | 434 | 1853 | 750 |
+|  | 100 | 28.4 µs | 17.5 µs | 101.5 µs | 62.1 µs |
+| modulo, 2n by n | 2 | 441 | 130 | 592 | 220 |
+|  | 10 | 789 | 427 | 1812 | 787 |
+|  | 100 | 27.5 µs | 17.7 µs | 99.3 µs | 62.4 µs |
+| quotient by a fixnum | 2 | 246 | 54 | 184 | 66 |
+|  | 10 | 200 | 89 | 276 | 124 |
+|  | 100 | 1020 | 870 | 1735 | 1314 |
+| gcd | 2 | 801 | 306 | 1603 | 1346 |
+|  | 10 | 4040 | 4086 | 48.0 µs | 27.4 µs |
+|  | 100 | 117.7 µs | 108.9 µs | 1344.7 µs | 2969.5 µs |
+| exact-integer-sqrt | 2 | 946 | 129 | 853 | 591 |
+|  | 10 | 2410 | 1143 | 3394 | 1696 |
+|  | 100 | 11.8 µs | 6305 | 21.6 µs | 18.9 µs |
+| number->string | 2 | 1184 | 305 | 1699 | 2062 |
+|  | 10 | 2516 | 1012 | 5335 | 4489 |
+|  | 100 | 42.0 µs | 21.1 µs | 107.6 µs | 101.7 µs |
+| string->number | 2 | 1875 | 871 | 986 | 2900 |
+|  | 10 | 4765 | 2062 | 2638 | 15.2 µs |
+|  | 100 | 56.6 µs | 26.5 µs | 50.2 µs | 961.4 µs |
+| a a modulo b | 2 | 624 | 179 | 855 | 370 |
+|  | 10 | 1113 | 552 | 2331 | 1385 |
+|  | 100 | 37.8 µs | 24.4 µs | 133.3 µs | 114.2 µs |
+
+**Large numbers**, milliseconds (`tests/numbers/bench/`), before the loops on words):
 
 | | Tower | Python 3.14 | Gambit | GMP, from C |
 |---|--:|--:|--:|--:|
