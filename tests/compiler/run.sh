@@ -57,4 +57,4 @@ python3 "$here/fuzz/fuzz.py" --control --first 0 --count 1000 --batch 200 --jobs
 python3 "$here/fuzz/fuzz.py" --control --first 0 --count 100 --batch 50 --jobs "$JOBS" --modes r7rs-separate
 TOWER_CHECK_TYPES=1 python3 "$here/fuzz/fuzz.py" --records --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc
 python3 "$here/fuzz/fuzz.py" --direct --first 0 --count 60 --batch 30 --jobs "$JOBS" --modes gc
-python3 "$here/fuzz/unsafe.py" --first 1000 --count 100
+python3 "$here/fuzz/unsafe.py" --first 1000 --count 200
