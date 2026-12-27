@@ -153,7 +153,8 @@
 ;; Compile the modules that this file uses, directly or not, before it is compiled itself: in levels, first those that use no
 ;; others, and those of one level side by side. We only look at the (use "file") at top level of what we can read. That is
 ;; enough, as `unit-from-interface' asks again for each module, in order, and compiles what is missing: also one that fails here, for
-;; its message. Warnings come in that order, too.
+;; its message. Warnings come in that order, too; if a module has an error, before it also those of all that were compiled beside it, as
+;; these are done and will not be compiled again.
 (define (compile-modules-ahead! path)
   (define levels (make-table))           ; path of a module -> 0 if it uses none, or one more than the highest of those that it uses
   (define needed (make-table))           ; -> does it have to be compiled, as far as one can say now?
