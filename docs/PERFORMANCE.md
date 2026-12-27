@@ -112,7 +112,7 @@ GCC takes nearly all the time of a build, so a large program is divided into par
 150000 characters in a whole program (`part-ends?` in src/backend-c.scm). With 250000 characters, the
 longest part of a small program took 7.0 s; with 90000 it took 3.3 s.
 
-Each part declares what it uses, and nothing else. Low-level procedures and direct functions are repeated in the parts that use them,
+Each part declares what it uses, and nothing else. Low-level procedures, direct functions and leaves are repeated in the parts that use them,
 since GCC must see them to inline them: nqueens executed 9.3% more instructions when the caller of a direct function was in
 another part. With them, the programs in bench/ execute the same instructions as with large parts, but for at most 72 at the
 start; fib 0.1% and binary-trees 2% less, as GCC inlines more levels of the recursion, for 10 and 7 KB more code.
@@ -129,7 +129,7 @@ next to the executable. By `#line`, messages and debuggers speak of the one file
 | what depended on the rest of the program | now |
 |---|---|
 | numbers of variables and labels, and those of `gensym` | start anew in each procedure |
-| direct functions, if they were only in the part that defined them | each part that uses them has them |
+| direct functions and leaves, if they were only in the part that defined them | each part that uses them has them |
 | places in `data[]` and `symbols[]`: a new constant moves all that follow | names like `k_fib_1` and `s_append`; the part with the data says where they are |
 | the declarations before the parts | in each part, only those that it uses |
 | where a part begins: after one longer procedure, up to 5 others began elsewhere | a part ends after a procedure with a certain name, one of seven, if it has 8000 characters (60000 in a whole program), and at 30000 (150000) in any case |

@@ -213,7 +213,8 @@ that test, or by a restart. The compiler calls them `LABEL_POLL` in this build (
 
 **No direct functions** ([DIRECT.md](DIRECT.md)): how deep they go before they stop depends on the heap and the C
 stack, and the segment that starts again would make its tests twice. So this build, and that for exploration, is
-compiled without them, and a program that gains from them (`fib`) loses that when it is recorded.
+compiled without them, and a program that gains from them (`fib`) loses that when it is recorded. Nor are there leaves (also there): when one stops, the turns
+of its loops are made again.
 
 **Interruptions come at a test that counts.** `thread-interrupt!`, and `%let-go!` if something came while
 interruptions were held back, take the fuel away, as a control-C does. An ordinary build makes the next test for
