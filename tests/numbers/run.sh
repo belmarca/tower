@@ -89,11 +89,13 @@ done
 # tiny blocks, with what src/places.scm claims tested, and with the library compiled before; and with sanitizers.
 for p in corners kernels; do
     TOWER_CHECK_TYPES=1 "$root/bin/tower" -c "$here/complex-$p.scm" -o "$tmp/$p.c" && "$root/bin/tower" "$here/complex-$p.scm" -o "$tmp/$p-separate" || exit 1
-    variant $p -O1 $p
-    variant $p-tiny "-O1 -DBLOCK_BYTES=32768 -DCHECK_HEAP" $p
-    [ $p = corners ] || variant $p-addresses "-O1 -g -fsanitize=address,undefined -fno-sanitize=float-divide-by-zero" $p
-    for v in $p $p-tiny $p-separate $p-addresses; do
-        [ ! -x "$tmp/$v" ] || timeout 300 "$tmp/$v" >"$tmp/out" 2>&1 || { fail "complex numbers: $v" $?; tail -n 20 "$tmp/out"; }
+    case $p in
+    corners) sanitizer="-fsanitize=thread" ;;       # it has threads
+    kernels) sanitizer="-fsanitize=address,undefined -fno-sanitize=float-divide-by-zero" ;;
+    esac
+    variant $p-tiny "-O1 -DBLOCK_BYTES=32768 -DCHECK_HEAP" $p && variant $p-sanitizer "-O1 -g $sanitizer" $p || exit 1
+    for v in $p-tiny $p-separate $p-sanitizer; do
+        timeout 300 "$tmp/$v" >"$tmp/out" 2>&1 || { fail "complex numbers: $v" $?; tail -n 20 "$tmp/out"; }
     done
 done
 echo "numbers: complex numbers done"

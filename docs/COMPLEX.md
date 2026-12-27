@@ -13,6 +13,8 @@ R7RS lets each part be exact or not by itself. Nearly all have two flonums, and 
 
     [header: 21, 2][real part][imaginary part]          two raw doubles
 
+Chez Scheme has the same, its `inexactnum`.
+
 - *Any other* (`1+2i`, `1+2.5i`) is a record `%mixed` of lib/r7rs/complex.scm, as all of them were before. An imaginary part that is an exact 0 is
   not possible in either: that is a real number.
 - *There is one form for each number*: `%rectangular` decides. So for two of kind 21 `eqv?` compares the contents, bit by bit, as for flonums.
@@ -64,18 +66,21 @@ machine with other work (load 11 to 15), so only the relations mean something.
 Being faster than with separate parts is no general rule. We think that it is because a vector of complex numbers takes one load and one test of
 the type for each number, where two vectors take two; this was not measured by itself.
 
-MBROTZ
+mbrotZ of [ecraven's benchmarks](../bench/ECRAVEN.md) (a set of Mandelbrot, with complex numbers), 1000 times: on a quiet machine, before this work, 8.5 s, and Chez Scheme
+4.1 s. Now 0.8 s, but measured on a busy machine (load 20), where Chez needed 13.6 s: so at least 5 times as fast as Chez, and how much exactly is open until it is
+quiet again. In instructions, for 20 times and the start: 3261 million before, 70 now.
 
-Programs without complex numbers have the same instructions as before in what they compute. All twelve programs of bench/real were counted:
-
-COUNTS
+Programs without complex numbers pay nothing. All twelve programs of bench/real were counted: from 0.2% less (squeeze, as `expt` asks for fixnums and flonums first) to
+0.00002% more (minilang, 600 instructions of 3819 million, in no procedure in particular). bench/control gives the same for every kind; the core
+programs of bench/ that we compared (nbody, matmul, spectral-norm, quicksort, sha256) have the same C, but for the numbers in names.
 
 ## Tests
 
-- tests/numbers/complex-corners.scm: 253452 results with zeros of both signs, infinities, nans, and numbers near the largest and the smallest. The three ways
+- tests/numbers/complex-corners.scm: 253457 results with zeros of both signs, infinities, nans, and numbers near the largest and the smallest. The three ways
   must agree, and all were compared once with the compiler before this work: the same, but for the sign of nans, which is not compared.
 - tests/numbers/complex-kernels.scm: the two programs above give the same numbers both ways, to the last bit.
-- Both also with blocks of 32 KB and `CHECK_HEAP`, with the types tested, and the kernels with the sanitizers for addresses and undefined behaviour: `make check-numbers`.
+- Both also with blocks of 32 KB and `CHECK_HEAP`, with the types tested, and with sanitizers: the corners, which have threads, for races; the kernels for addresses
+  and undefined behaviour. All this is part of `make check-numbers`.
 - tests/numbers/complex.py, against Python; tests/r7rs/6.2-complex.scm, by default and with `--r7rs`; Chibi's tests.
 
 ## Rejected
@@ -87,6 +92,6 @@ COUNTS
 
 ## Open
 
-- `(sum 0)` before a loop that adds complex numbers: the first value is a fixnum, so the variable is of no single type and stays a word. `0.+0.i` instead is fast.
+- `(let loop ((sum 0) ...) ...)` that adds complex numbers: the first value is a fixnum, so the variable is of no single type and stays a word. `0.+0.i` instead is fast.
 - `(vector-ref v i)` of a vector of complex numbers tests the type each time. A `c128vector` (SRFI 160) would hold raw parts; it does not exist yet.
 - `sin`, `exp` and the others of a complex number use the general way, with an object for the result.
