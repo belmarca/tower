@@ -11,7 +11,7 @@
 ;;; src/improve.scm). So where a flonum may meet a complex number, we have to call %on-complex.
 
 (define-record %mixed real imaginary)
-(define (%complex? x) (if (%flcomplex? x) #t (%mixed? x)))
+(define (%complex? x) (cond ((fixnum? x) #f) ((%flcomplex? x) #t) (else (%mixed? x)))) ; fixnums are frequent: one test for them
 (define (%complex-real x) (if (%flcomplex? x) (%flreal x) (%mixed-real x)))
 (define (%complex-imaginary x) (if (%flcomplex? x) (%flimag x) (%mixed-imaginary x)))
 (define (%rectangular a b)
@@ -240,10 +240,10 @@
 
 (define (r7:log x . base)
   (cond ((pair? base) (%on-complex '/ (r7:log x) (r7:log (car base))))
-        ((or (%complex? x) (%negative-real? x)) (%rectangular (exact:log (r7:magnitude x)) (r7:angle x)))
+        ((if (flonum? x) (< x 0.) (or (%complex? x) (%negative-real? x))) (%rectangular (exact:log (r7:magnitude x)) (r7:angle x)))
         (else (exact:log x))))
 
-(define (%beyond-1? x) (or (%complex? x) (and (exact:number? x) (%exact> (exact:abs x) 1))))
+(define (%beyond-1? x) (if (flonum? x) (> (abs x) 1.) (or (%complex? x) (and (exact:number? x) (%exact> (exact:abs x) 1)))))
 (define (r7:asin x) (if (%beyond-1? x) (%complex-asin x) (exact:asin x)))
 (define (r7:acos x) (if (%beyond-1? x) (%on-complex '- 1.5707963267948966 (%complex-asin x)) (exact:acos x)))
 ;; -i log(iz + sqrt(1 - z^2)). It is an odd function: take z or -z, such that the sum does not cancel digits.
@@ -257,6 +257,7 @@
 
 (define (r7:atan y . x)
   (cond ((pair? x) (exact:atan y (car x)))
+        ((flonum? y) (exact:atan y))
         ((%complex? y)                  ; (log(1 + iy) - log(1 - iy)) / 2i
          (let ((iy (%i* y)))
            (%on-complex '/ (%on-complex '- (r7:log (%exact+ 1 iy)) (r7:log (%exact- 1 iy))) (%rectangular 0 2))))
@@ -271,7 +272,8 @@
   (define (power a n result)
     (let ((result (if (odd? n) (%on-complex '* result a) result)) (n (shift-right n 1)))
       (if (= n 0) result (power (%exact* a a) n result))))
-  (cond ((%complex? a)
+  (cond ((and (fixnum? b) (or (fixnum? a) (flonum? a))) (exact:expt a b)) ; the usual cases
+        ((%complex? a)
          (cond ((not (fixnum? b)) (complex-power))
                ((< b 0) (%exact/ 1 (power a (- b) 1)))
                (else (power a b 1))))
