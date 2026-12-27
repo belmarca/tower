@@ -734,26 +734,44 @@
 ;; that code running earlier mentions, or a procedure it mentions, and so on. Such
 ;; a read is an error, so it has to stay, with its test; this is rare, and nothing
 ;; is lost for the other globals. (We trust the library.)
+;; A procedure that is the value of a definition, as in (define get (make-getter 1)), does not run in it: what its body mentions counts
+;; from where the variable is mentioned.
 ;; Code that gets the name of a variable when it runs, as `eval' does, may read any. It is not known to
 ;; do so, therefore those that are defined later are not `early?', but not `certain?' either.
 (define (find-early-reads! program)
-  (let ((ours (make-table)) (defined (make-table)) (visited (make-table)) (by-name? #f))
+  (let ((ours (make-table)) (defined (make-table)) (visited (make-table)) (called (make-table)) (by-name? #f))
     (define (visit x)
       (if (pair? x)
           (begin
             (if (and (eq? (car x) 'prim) (eq? (cadr x) 'symbol-value) (not (constant? (caddr x)))) (set! by-name? #t))
             (if (eq? (car x) 'global)
                 (let ((name (cadr x)))
-                  (if (and (table-ref ours name #f) (not (table-ref defined name #f)))
-                      (set-global-early?! (global-info name) #t))
+                  (read! name)
                   (if (not (table-ref visited name #f))
                       (begin (table-set! visited name #t)
                              (visit (global-value (global-info name)))))))
             (for-each-core visit x))))
+    (define (read! name)
+      (if (and (table-ref ours name #f) (not (table-ref defined name #f))) (set-global-early?! (global-info name) #t)))
+    (define (visit-value x)              ; what runs until x has its value, which is that of a definition
+      (match x
+        (('lambda . _) #f)
+        (('if test then other) (visit test) (visit-value then) (visit-value other))
+        (((or 'let 'letrec) bindings body) (for-each (lambda (b) (visit (cadr b))) bindings) (visit-value body))
+        (('begin . l) (for-each visit (list-head l (- (length l) 1))) (visit-value (last l)))
+        (('call ('lambda _ _ _ body _) . args) (for-each visit args) (visit-value body))
+        (('call ('global name) . args)
+         (let* ((g (global-info name)) (e (global-value g)))
+           (for-each visit args)
+           (cond ((not (and (= (global-defs g) 1) (= (global-sets g) 0) (lambda-form? e))) (visit (cadr x)))
+                 (else (read! name)
+                       (if (not (or (table-ref visited name #f) (table-ref called name #f)))
+                           (begin (table-set! called name #t) (visit-value (list-ref e 4))))))))
+        (_ (visit x))))
     (for-each (lambda (i) (if (eq? (car i) 'define) (table-set! ours (cadr i) #t))) program)
     (for-each (lambda (i)
                 (cond ((not (eq? (car i) 'define)) (visit i))
-                      (else (if (not (lambda-form? (caddr i))) (visit (caddr i)))
+                      (else ((if (= (global-defs (global-info (cadr i))) 1) visit-value visit) (caddr i))
                             (table-set! defined (cadr i) #t)
                             (set-global-certain?! (global-info (cadr i)) (not by-name?)))))
               program)))

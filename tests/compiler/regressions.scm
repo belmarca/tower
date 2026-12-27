@@ -62,6 +62,18 @@
 (check 'too-early too-early
        '((unbound late-constant) (unbound late-list) (unbound late-list) (unbound late-alias) (unbound late-procedure) (unbound late-procedure)))
 (check 'in-time (all-of-them) '(5 read (1) 5 3 1))
+;; A procedure that a definition has made is called too early, or not
+(define (make-early-getter select) (lambda (x) (if (late-test? x) 'late (select x))))
+(define (make-early-pair select) (cons 1 (lambda (x) (if (later-test? x) 'late (select x)))))
+(define early-getter (make-early-getter car))
+(define early-pair (make-early-pair car))
+(define early-result (try (lambda () (early-getter '(1))) (lambda (c) (cons (condition-kind c) (condition-irritants c)))))
+(define early-result-2 (try (lambda () ((cdr early-pair) '(1))) (lambda (c) (cons (condition-kind c) (condition-irritants c)))))
+(define timely-getter (make-early-getter cadr))
+(define (late-test? x) (eq? x late-constant))
+(define (later-test? x) (eq? x late-list))
+(check 'called-too-early (list early-result early-result-2 (early-getter '(1)) (timely-getter '(1 2)) (timely-getter 5) ((cdr early-pair) '(3)))
+       '((unbound late-test?) (unbound later-test?) 1 2 late 3))
 
 ;; Shown to be a flonum on both ways to a join (the IR checker did not know)
 (define (both-ways m test)
