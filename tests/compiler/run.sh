@@ -28,6 +28,8 @@ $limited "$root/tools/compile-and-run" "$here/unwinding.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/unwinding.scm" 20000
 $limited "$root/tools/compile-and-run" "$here/direct.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/direct.scm" 20000
+$limited "$root/tools/compile-and-run" "$here/leaves.scm"
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/leaves.scm" 5000
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/slow-arithmetic.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/lazy-tests.scm"
 $limited "$root/tools/compile-and-run" "$here/lazy-tests.scm"
