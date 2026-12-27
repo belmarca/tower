@@ -86,7 +86,45 @@ In unsafe code it also learns from the operations: after `(vector-ref v i)`, `v`
 
 ## What it gives
 
-RESULTS
+Programs of ecraven's r7rs-benchmarks, 27 December 2026, with one line at the top. Instructions of the program with the library, relative to the same program without the line
+(tools/r7rs-benchmarks `--declare`, `--system count`):
+
+| | puzzle | fft | simplex | quicksort | matrix | nqueens |
+|---|--:|--:|--:|--:|--:|--:|
+| `(not safe)` | 0.43 | 0.85 | 0.70 | 0.86 | 0.86 | 0.93 |
+| `(not safe) (fixnum)` | 0.38 | - | - | - | 0.78 | 0.53 |
+
+Seconds, a tenth of the usual iterations, the least of 9 runs by turns, on a busy machine (load 17 to 20 on 16 processors), so differences below 10% say nothing. Gambit has the same line, Chez Scheme `(optimize-level 3)`:
+
+| | puzzle | fft | simplex | quicksort | matrix | nqueens |
+|---|--:|--:|--:|--:|--:|--:|
+| Tower | 0.40 | 0.058 | 0.23 | 0.87 | 0.29 | 1.11 |
+| Tower `(not safe)` | 0.29 | 0.054 | 0.19 | 0.88 | 0.27 | 0.87 |
+| Tower `(not safe) (fixnum)` | 0.21 | - | - | - | 0.27 | 0.76 |
+| Gambit | 0.82 | 0.23 | 0.51 | 0.91 | 0.43 | 1.44 |
+| Gambit `(not safe)` | 0.55 | 0.18 | 0.31 | 0.79 | crashes | 1.09 |
+| Gambit `(not safe) (fixnum)` | 0.41 | - | - | - | crashes | 1.01 |
+| Chez, level 2 | 0.55 | 0.80 | 0.62 | 0.85 | 0.32 | 0.95 |
+| Chez, level 3 | 0.24 | 0.76 | 0.52 | 0.72 | 0.23 | 0.93 |
+
+`-`: `(fixnum)` would be wrong there, as `+` also adds flonums. Programs of bench/, in the core language, seconds of CPU, least of 7:
+
+| | matmul 400 | sha256 150 | sieve 20000000 | fannkuch 10 |
+|---|--:|--:|--:|--:|
+| C, gcc -O2 | 0.075 | 0.069 | 0.141 | 0.28 |
+| as it is | 0.23 | 0.19 | 0.17 | 0.46 |
+| `(not safe)` | 0.13 | 0.19 | 0.15 | 0.50 |
+| `(not safe) (fixnum)`; matmul: `(the flonum? ...)` at two reads | 0.13 | 0.13 | 0.13 | 0.46 |
+| instructions of the last, relative to the program as it is | 0.62 | 0.63 | 0.33 | 0.69 |
+
+What is still in the loops that C would not have:
+
+1. **Flonums in general vectors.** A read is a test and three operations, as most flonums are encoded in the word and the rest are objects; a store encodes. `(srfi 160 f64)` has none of this.
+2. **Which kind of number?** `(not safe)` alone leaves the choice between fixnum, flonum and large number in each `+` and `<` of an R7RS program: half of nqueens. `(fixnum)` or `assume` takes it out.
+3. **The poll**: a compare with memory and a branch in each round.
+4. **Variables read again in each round**: globals, and boxes of variables that are assigned and captured. GCC cannot keep them in registers across a store into a vector.
+5. **Frames for calls of unknown procedures**, with all live variables saved and loaded again: quicksort, whose loops call a procedure that they get as an argument.
+6. One bit of each fixnum operation: indices are multiplied by 8 in advance, but bytes need a shift.
 
 ## How
 
