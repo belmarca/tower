@@ -7,6 +7,7 @@
   (|##string->uninterned-keyword| string->uninterned-keyword) (|##string->utf8| string->utf8) (|##utf8->string| utf8->string) (|##u8vector-length| bytevector-length)
   (|##keyword?| keyword?) (|##char->integer| char->integer))
 (define (|##string=?| a b) (string=? a b))
+(define (|##string<?| a b) (string<? a b))
 (define (|##string=?-hash| s) (string-hash s))
 (define (|##char<=?| a b) (char<=? a b))
 (define (|##char>=?| a b) (char>=? a b))

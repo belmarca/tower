@@ -38,7 +38,18 @@
           ((arity) (make-gambit-exception 'wrong-number-of-arguments-exception 'procedure (car irritants) 'arguments (cdr irritants)))
           ((file) (make-gambit-exception 'no-such-file-or-directory-exception 'procedure 'open 'arguments irritants))
           ((memory) (make-gambit-exception 'heap-overflow-exception))
-          (else (make-gambit-exception 'error-exception 'message (text (condition-message x)) 'parameters irritants))))))
+          ((error read) (make-gambit-exception 'error-exception 'message (text (condition-message x)) 'parameters irritants))
+          (else                           ; the kind is the primitive that failed
+           (let* ((m (text (condition-message x))) (n (string-length m)) (k (+ (string-length (symbol->string kind)) 2)) (m (if (< k n) (substring m k (- n 1)) m)))     ; "car: not a pair:"
+             (cond ((string=? m "division by zero") (make-gambit-exception 'divide-by-zero-exception 'procedure kind 'arguments irritants))
+                   ((string=? m "index out of range") (make-gambit-exception 'range-exception 'arg-id 2 'procedure kind 'arguments irritants))
+                   ((assoc m '(("not a number" . NUMBER) ("not both numbers" . NUMBER) ("not a pair" . PAIR) ("not a list" . LIST) ("not a string" . STRING) ("not a symbol" . SYMBOL)
+                               ("not a vector" . VECTOR) ("not an index" . INDEX) ("not a character" . CHARACTER) ("not an integer" . INTEGER) ("not both fixnums" . FIXNUM)))
+                    => (lambda (p) (make-gambit-exception 'type-exception 'arg-id (wrong-one (cdr p) irritants) 'type-id (cdr p) 'procedure kind 'arguments irritants)))
+                   (else (make-gambit-exception 'error-exception 'message m 'parameters irritants)))))))))
+(define (wrong-one type arguments)
+  (let ((ok? (case type ((NUMBER INTEGER FIXNUM) number?) (else (lambda (x) #f)))))
+    (let loop ((l arguments) (i 1)) (cond ((or (null? l) (null? (cdr l))) i) ((ok? (car l)) (loop (cdr l) (+ i 1))) (else i)))))
 (define (exception-kind? x kind) (and (macro-exception? x) (eq? (exception-kind (translated x)) kind)))
 (define (exception-field x field) (let ((f (assq field (exception-fields (translated x))))) (if f (cdr f) (error "exception without this field:" field x))))
 

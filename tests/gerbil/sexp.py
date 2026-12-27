@@ -9,6 +9,10 @@ class Vector(list):
     pass
 
 
+class Bytes(Vector):
+    pass
+
+
 class Improper(list):                   # the last element is what follows the dot
     pass
 
@@ -41,6 +45,9 @@ def parse(text):
         elif t == "#":
             assert next(toks) == "("
             stack.append(Vector())
+        elif t == "#u8":
+            assert next(toks) == "("
+            stack.append(Bytes())
         elif t in (")", "]"):
             x = stack.pop()
             if len(x) > 2 and x[-2] == ".":

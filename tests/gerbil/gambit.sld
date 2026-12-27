@@ -8,7 +8,7 @@
 ;;; Tower does not use): a vector for which `vector?' is false.
 
 (define-library (gambit)
-  (export cons* missing-argument macro-number-dispatch |#!unbound2| fixnum? macro-max-fixnum32 |##greatest-fixnum| path-normalize |##delete-file| |##rename-file|
+  (export |##string<?| iota last list-sort list-sort! cons* missing-argument macro-number-dispatch |#!unbound2| fixnum? macro-max-fixnum32 |##greatest-fixnum| path-normalize |##delete-file| |##rename-file|
     |##car| |##cdr| |##set-car!| |##set-cdr!| |##cadr| |##eq?| |##pair?| |##null?| |##vector?| |##procedure?| |##memq| |##length| |##apply| |##list| |##cons| |##not|
     |##append| |##void| |##eof| |##vector-ref| |##vector-set!| |##vector-length| |##vector->list| |##make-vector| |##vector| |##list-tail| |##equal?| |##eqv?|
     |##number?| |##string?| |##symbol?| |##fx+| |##fx-| |##fx*| |##fx=| |##fx<| |##fx>| |##fx<=| |##fx>=| |##fxand| |##fxior| |##fxzero?| |##fxmodulo|

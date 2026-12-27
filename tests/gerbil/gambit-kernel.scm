@@ -68,6 +68,17 @@
   (let ((start (if (pair? l) (car l) 0)) (step (if (and (pair? l) (pair? (cdr l))) (cadr l) 1)))
     (let loop ((i (- n 1)) (r '())) (if (< i 0) r (loop (- i 1) (cons (+ start (* i step)) r))))))
 
+(define (iota n . l) (apply |##iota| n l))
+(define (last l) (if (pair? (cdr l)) (last (cdr l)) (car l)))
+(define (list-sort less? l)               ; a stable merge
+  (define (merge a b)
+    (let loop ((a a) (b b) (r '()))
+      (cond ((null? a) (append-reverse r b)) ((null? b) (append-reverse r a)) ((less? (car b) (car a)) (loop a (cdr b) (cons (car b) r))) (else (loop (cdr a) b (cons (car a) r))))))
+  (define (sort l n)
+    (if (< n 2) (if (= n 0) '() (list (car l))) (let ((h (quotient n 2))) (merge (sort l h) (sort (list-tail l h) (- n h))))))
+  (sort l (length l)))
+(define (list-sort! less? l) (list-sort less? l))
+
 ;; ---- Several values: a box is one value for `##values-length', as in Gambit
 (define (|##values-length| x) (if (box? x) 1 (count-words x)))
 (define (|##values-ref| x i) (|##vector-ref| x i))

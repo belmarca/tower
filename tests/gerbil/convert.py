@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Turn the Scheme that gxc writes for Gambit into one R7RS program for Tower.
 
-  python3 -I convert.py [-v] gambit.sld file.scm ... > program.scm
+  python3 -I convert.py [-v] [-main name] gambit.sld file.scm ... > program.scm
 
 The files are taken in the order given, as if each were loaded after the one before it. What the program wants from Gambit comes from the library (gambit); names
-that neither it nor the program defines become procedures that say so when they are called (-v lists them on standard error).
+that neither it nor the program defines become procedures that say so when they are called (-v lists them on standard error). -main: call this procedure with the arguments of the command line.
 All that has to do with the syntax of Gambit is here: declarations, #!optional, keywords, constants, calls marked ##fast-call."""
 import os
 import re
@@ -12,7 +12,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from scheme import STANDARD                                                                                  # noqa: E402
-from sexp import Improper, Vector, parse                                                                    # noqa: E402
+from sexp import Bytes, Improper, Vector, parse                                                                    # noqa: E402
 
 FORMS = {"quote", "lambda", "define", "let", "let*", "letrec", "letrec*", "if", "begin", "set!", "cond", "case", "and", "or", "else", "=>", "quasiquote", "do",
          "case-lambda", "delay", "macro-number-dispatch", "when", "unless", "parameterize", "define-syntax", "let-values", "define-values"}
@@ -21,7 +21,7 @@ SPECIAL = {"#!void": "(|##void|)", "#!eof": "(|##eof|)", "#!key": "|#!key|", "#!
 NARY = {"fx+": "0", "fx*": "1", "##fx+": "0", "##fx*": "1", "fxand": "-1", "##fxand": "-1", "fxior": "0", "##fxior": "0", "fxxor": "0", "##fxxor": "0", "fxmax": None}
 PLAIN = re.compile(r"[a-zA-Z_%!$&*/:<=>?^~][a-zA-Z0-9_%!$&*/:<=>?^~.@+-]*\Z")
 NUMBER = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\Z|[-+]?\d+/\d+\Z")
-LOCAL = re.compile(r"_%.*%_\Z|_g\d+_\Z|__[a-z]+\d{5,}\Z")
+LOCAL = re.compile(r"_%.*%_\Z|_g\d+_\Z|__[a-z]+\d{3,}\Z")
 CHARS = {"nul": "null", "page": "x0C", "linefeed": "newline", "vtab": "x0B", "esc": "escape"}
 
 declarations = {}                       # what was declared, and how often
@@ -76,7 +76,7 @@ def datum(x):
         return atom(x)
     if isinstance(x, Improper):
         return "(" + " ".join(map(datum, x[:-1])) + " . " + datum(x[-1]) + ")"
-    return ("#(" if isinstance(x, Vector) else "(") + " ".join(map(datum, x)) + ")"
+    return ("#u8(" if isinstance(x, Bytes) else "#(" if isinstance(x, Vector) else "(") + " ".join(map(datum, x)) + ")"
 
 
 def built(x):                           # an expression for the constant x
@@ -220,8 +220,8 @@ def top(x, out):
             top(f, out)
     elif x[0] == "declare":
         body([x])
-    elif x[0] == "define-type-of-thread":
-        pass                            # in the library
+    elif x[0] in ("define-type-of-thread", "##meta-info"):
+        pass                            # the first is in the library, the second for the C compiler
     elif x[0] == "define":
         n = name(x[1])
         again = n in defined or n in exports or n in STANDARD
@@ -240,6 +240,7 @@ def top(x, out):
 def main():
     args = sys.argv[1:]
     verbose = args[0] == "-v" and bool(args.pop(0))
+    start = args[0] == "-main" and (args.pop(0), args.pop(0))[1]
     exports.update(name(t) for t in parse(open(args[0]).read())[0][2][1:])
     out = []
     for f in args[1:]:
@@ -252,6 +253,8 @@ def main():
         print("undefined:", " ".join(n for n in missing if not re.search("-exception(\\?|-)", n)), file=sys.stderr)
         print("declared:", declarations, file=sys.stderr)
     # What the program defines although Gambit has it: until then, Gambit's is there.
+    if start:                           # as gxc -exe does it
+        out.append("(|##run-main| (lambda () (gerbil-runtime-init! '(\"gerbil/runtime\")) (apply %s (cdr (command-line)))))" % name(start))
     replaced = sorted(n for n in defined & (exports | STANDARD))
     if verbose:
         print("replaced:", " ".join(replaced), file=sys.stderr)
