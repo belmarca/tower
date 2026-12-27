@@ -439,7 +439,7 @@ else ls "$parts"; fi | xargs -r -P "${JOBS:-$(nproc)}" -I{} \
 
 # The runtime with default options is compiled once, by make. An archive, for -s, contains it.
 runtime=$root/build/runtime.a
-[ -z "$steps" ] || runtime=$root/build/explore.a
+[ -z "$steps" ] || { runtime=$root/build/explore.a; [ ! -w "$root/build" ] || make -s -C "$root" build/explore.a >&2; }
 case $output in *.a) runtime= ;; esac
 if [ -z "$runtime" ] || [ -n "$debug$CFLAGS" ] || [ ! -f "$runtime" ]; then
     runtime=
