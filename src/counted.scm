@@ -138,6 +138,7 @@
       (define (fixnum-operation fits plain) (and (condition! (list fits (car args) (cadr args)) #t) (let! x (cons plain args))))
       (define (fails?) (not (and (op-flag? op 'pure) (without-check? op))))
       (cond
+       ((> (words-of s) 0) #f)             ; nobody has tested for space
        ((access op) => (lambda (e)
                          (and (element! (car args) (cadr args) (car e) (cadr e))
                               (compute! x (cons (caddr e) args) (and (eq? (caddr e) '%f64-element) (not (flonum-var? x))) #t))))

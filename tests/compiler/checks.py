@@ -4,7 +4,7 @@ import os, re, subprocess, sys, tempfile
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..')
 # ADD, SUB: are both fixnums, and does the result fit? _OVERFLOWS: does it fit? HEADER_COUNT_FIX: is the index good?
-TESTS = r'\b(?:ADD|SUB|MUL|INDEX_OK|IS_[A-Z]+|BOTH_[A-Z]+|HEADER_COUNT_FIX|FIX_[A-Z]+_OVERFLOWS|UNBOUND)\b'
+TESTS = r'\b(?:(?:DIRECT_)?ADD|SUB|MUL|INDEX_OK|IS_[A-Z]+|BOTH_[A-Z]+|HEADER_COUNT_FIX|FIX_[A-Z]+_OVERFLOWS|UNBOUND)\b'
 CORE = [
     ('sum', '(define (sum v) (let loop ((i 0) (s 0)) (if (< i (vector-length v)) (loop (+ i 1) (+ s (vector-ref v i))) s)))', ['ADD']),
     ('until', '(define (until v) (let ((n (vector-length v))) (do ((i 0 (+ i 1)) (s 0 (+ s (vector-ref v i)))) ((= i n) s))))', ['ADD']),
@@ -27,9 +27,16 @@ R7RS = [
     ('escape', '(define (escape x) (let ((c (inexact x))) (let loop ((z c) (n 0)) (if (= n 64) z (loop (+ (* z z) c) (+ n 1))))))', []),
 ]
 
-def loops(c, name):                             # the segment that starts with the loop: what is done in each turn
+FAST = {'part': ['BOTH_FIXNUMS'], 'twos': [], 'sum': ['DIRECT_ADD'], 'until': ['DIRECT_ADD'], 'down': ['DIRECT_ADD'], 'fill': [], 'bytes': []}
+
+def loops(c, name, compiler):                             # the segment that starts with the loop: what is done in each turn
     found = re.findall(r'^SEGMENT\(f_(?:main_+)?' + name + r'(?:_\d+)?_(?:loop|do)_\d+\) \{\n(.*?)^\}', c, flags=re.M | re.S)
     if not found: return 'no such loop'
+    # Before some loops are the rounds that need fewer tests (src/counted.scm): FAST says which they still have.
+    fast = re.search(r'^ +\w+_fast: \{\n(.*?)^    \}\n', found[-1], flags=re.M | re.S)
+    if fast: found[-1] = found[-1].replace(fast[0], '')
+    in_fast = re.findall(TESTS, re.search(r'for \(word round.*?^        \}\n', fast[1], flags=re.M | re.S)[0]) if fast else None
+    if in_fast != (FAST.get(name) if compiler == 'tower-compiler' else None): return f'fast rounds with {in_fast}'
     tests = re.findall(TESTS, found[-1])
     if re.search(r'^ +\w+_4:;', found[-1], flags=re.M):       # a tiny loop: its body four times, see emit-rounds
         one = tests[:len(tests) // 4]
@@ -47,7 +54,7 @@ with tempfile.TemporaryDirectory() as directory:
         with open(source + '.c') as f:
             c = f.read()
         for name, _, wanted in programs:
-            tests = loops(c, name)
+            tests = loops(c, name, compiler)
             if '--show' in sys.argv or tests != wanted:
                 print(f'{compiler} {name}: {tests}' + ('' if tests == wanted else f', wanted {wanted}'))
             wrong += tests != wanted

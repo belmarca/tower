@@ -94,6 +94,13 @@
 (expect (map number->string (list 1.5-2.i -0.+0.i (make-rectangular 0 1.) 1e300+1e-300i)) '("1.5-2.0i" "-0.0+0.0i" "+1.0i" "1e300+1e-300i"))
 (expect (map (lambda (z) (list (complex? z) (real? z) (number? z) (finite? z) (nan? z))) (list 1.+2.i +inf.0+2.i 1.+nan.0i)) '((#t #f #t #t #f) (#t #f #t #f #f) (#t #f #t #f #t)))
 
+;; Loops over vectors of them (src/counted.scm): what is stored needs space, in each round.
+(define (scale! v z) (do ((i 0 (+ i 1))) ((= i (vector-length v)) v) (vector-set! v i (* z (vector-ref v i)))))
+(define (total v) (do ((i 0 (+ i 1)) (s 0.+0.i (+ s (vector-ref v i)))) ((= i (vector-length v)) s)))
+(let ((v (vector-map (lambda (x) (make-rectangular x 1.)) (make-vector 3000 2.))))
+  (do ((k 0 (+ k 1))) ((= k 400)) (scale! v 0.+1.i))
+  (expect (list (vector-ref v 0) (vector-ref v 2999) (total v)) '(2.+1.i 2.+1.i 6000.+3000.i)))
+
 ;; Several threads make such numbers, and the collector moves them.
 (define (work k) (let loop ((i 0) (z (make-rectangular 1. (inexact k))) (l '())) (if (= i 30000) (list z (length l)) (loop (+ i 1) (* z 0.+1.i) (if (= 0 (modulo i 10)) (cons z (if (= 0 (modulo i 1000)) '() l)) l)))))
 (expect (let ((threads (map (lambda (k) (spawn (lambda () (work k)))) '(1 2 3 4 5 6)))) (map thread-join threads))
