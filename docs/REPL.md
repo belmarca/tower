@@ -33,14 +33,13 @@ parenthesis at the cursor and its partner are shown. The keys are those of GNU R
 | alt-Return | a new line, though the expression is complete |
 | control-L; control-C; control-D | clear the screen; forget what was typed; leave, if nothing is typed |
 
-Below what you type stands the modeline:
+The last row of the terminal is the modeline, also while a program runs; everything else scrolls above it:
 
-    > (define (f x)
-        x)
-     Scheme R7RS  ,help | ♜ Tower 0.1.0 6393cfe | heap 17 MB | 3 collections, 1.52 ms
+     ♜ Tower 0.1.0 6393cfe  Scheme R7RS  heap 17 MB | 3 collections, 1.52 ms
 
-First the language, blue for Scheme and yellow for the core language, or the name of the one that `,in` has started. After an error, the level that we are in. Then the version, and the
-commit that Tower was built from, with a `+` if there were other changes; the memory in use, in blocks of 1 MB, and garbage collections so far, with the time they took. In a narrow terminal the last parts are left out.
+First the version, and the commit that Tower was built from, with a `+` if there were other changes. Then the language, blue for Scheme and yellow for the core language, or the
+name of the one that `,in` has started; after an error, the level that we are in, which `,q` leaves; the memory in use, in blocks of 1 MB, and garbage collections so far, with the time they took.
+These are brought up to date at each prompt. In a narrow terminal the last parts are left out. `,help` shows the commands.
 
 Long texts are shown apart, in `less`, so that they do not fill the session: `,ir`, `,c`, `,cpp`, `,asm`, `,explain`, `,expand` and `,help`. `TOWER_PAGER` names another program, which gets a file, like
 `fib.c`: with `TOWER_PAGER="vim -R"`, the C has colours; with `TOWER_PAGER=cat`, it stays in the session. Without a terminal, as in the examples here, everything is simply printed.

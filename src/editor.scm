@@ -14,7 +14,8 @@
 (define edit-row 0)                      ; of the cursor, below the start of the prompt, as drawn last
 (define edit-rows 0)                     ; of the end of the text
 (define edit-width 80)
-(define edit-modeline "")                ; shown below the text while it is edited
+(define edit-height 0)                   ; rows of the terminal
+(define edit-modeline "")                ; stands in the last one; the others scroll above it
 (define edit-input (%make-input "terminal" 0 (make-string 256 0) 0))     ; keys typed ahead stay here
 
 (define (can-edit?)
@@ -97,6 +98,9 @@
 
 ;; The prompt and the text; each further line of the text starts below its first one. The parenthesis at the cursor and its partner are shown.
 (define (draw prompt)
+  (if (new-size?) (reserve-row!))
+  (draw-text prompt))
+(define (draw-text prompt)
   (define margin (string-length prompt))
   (define s edit-text)
   (define n (string-length s))
@@ -111,7 +115,7 @@
            (set! edit-row (car cursor))
            (set! edit-rows row)
            (write-string (string-append* (reverse (cons* (if (> (cdr cursor) 0) (code (number->string (cdr cursor)) "C") "") "\r"
-                                                         (code (number->string (- (+ row 1) (car cursor))) "A") edit-modeline "\r\n" out)))
+                                                         (if (> row (car cursor)) (code (number->string (- row (car cursor))) "A") "") (in-last-row edit-modeline) out)))
                          stdout)
            (flush-output stdout))
           ((= (byte-ref s i) 10) (loop (+ i 1) (+ row 1) margin (cons* (make-string margin 32) "\r\n" out)))
@@ -122,10 +126,23 @@
                    (else (loop next row (+ column w) (cons shown out)))))))))
 (define (cons* a . l) (if (null? l) a (cons a (apply cons* l))))
 
+;; The modeline has the last row of the terminal for itself, also when the program runs: a terminal can scroll only some of its rows. Said again before each
+;; prompt, as programs may have changed that. With all rows, a new line and back up moves the text only if the cursor is in the last row.
+(define (in-last-row s)                  ; the cursor comes back
+  (if (room-for-modeline?) (string-append "\x1b;7" (code (number->string edit-height) ";1H") s (code "K") "\x1b;8") ""))
+(define (room-for-modeline?) (> edit-height 3))
+(define make-modeline #f)                ; from the width to a string, see src/repl.scm
+(define (reserve-row!)
+  (set! edit-modeline (make-modeline edit-width))
+  (when (room-for-modeline?)
+    (%edit-terminal 0 edit-height)
+    (write-string (string-append "\x1b;7" (code "r") "\x1b;8\r\n" (code "A") "\x1b;7" (code "1;" (number->string (- edit-height 1)) "r") "\x1b;8") stdout)))
+(define (free-row!) (flush-output stdout) (%edit-terminal 0 0))       ; for a program that uses the whole screen
+
 ;; To below the text; after that the program can write.
 (define (leave-text)
   (if (> edit-rows edit-row) (write-string (code (number->string (- edit-rows edit-row)) "B") stdout))
-  (write-string (string-append "\r\n" (code "J")) stdout)              ; the modeline goes
+  (write-string "\r\n" stdout)
   (flush-output stdout)
   (set! edit-row 0) (set! edit-rows 0))
 
@@ -276,7 +293,7 @@
                           (let loop ((i i)) (if (and (> i 0) (in-word? (- i 1))) (loop (- i 1)) i))))
 
 ;; whole-lines?: Return always ends it, as in languages whose texts we do not know.
-(define (edit-expression prompt whole-lines? modeline)                    ; modeline: from the width to a string, see src/repl.scm
+(define (edit-expression prompt whole-lines? modeline)                    ; modeline: see `make-modeline'
   (define older #f)                      ; entries of the history not yet shown,
   (define newer '())                     ; and those after the one that is shown; the last is what was typed
   (define column #f)                     ; that up and down try to keep
@@ -320,7 +337,7 @@
   (define (next) (act (read-key)))
   (define (act key)
     (define n (string-length edit-text))
-    (define (then) (if (not (memv key '(up down 14 16))) (set! column #f)) (set-width!) (if (not (key-typed-ahead?)) (draw prompt)) (next))
+    (define (then) (if (not (memv key '(up down 14 16))) (set! column #f)) (if (not (key-typed-ahead?)) (draw prompt)) (next))
     (cond
       ((string? key) (insert! key) (then))
       (else
@@ -354,8 +371,9 @@
          (else (then))))))
   (if (not history) (read-history!))
   (fresh!)
-  (set-width!)
-  (set! edit-modeline (modeline edit-width))
+  (set! make-modeline modeline)
+  (new-size?)
+  (reserve-row!)
   (write-string (code "?2004h") stdout)
   (draw prompt)
   (let ((text (next)))
@@ -374,7 +392,10 @@
   (let ((all (string-append s (take-keys!))))
     (set-input-port-buffer! edit-input all) (set-input-port-pos! edit-input 0) (set-input-port-end! edit-input (string-length all))))
 
-(define (set-width!) (let ((w (%edit-terminal 0 #t))) (set! edit-width (if (and w (> w 10)) w 80))))
+(define (new-size?)
+  (let* ((size (or (%edit-terminal 0 #t) 0)) (w (remainder size 65536)) (w (if (> w 10) w 80)) (h (quotient size 65536)) (new? (not (and (= w edit-width) (= h edit-height)))))
+    (set! edit-width w) (set! edit-height h)
+    new?))
 
 ;; Control-C: what was typed is gone.
 (define (forget-text!) (leave-text) (write-string (code "?2004l") stdout) (flush-output stdout) (%edit-terminal 0 #f))
