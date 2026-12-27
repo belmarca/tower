@@ -143,7 +143,8 @@
                          (and (element! (car args) (cadr args) (car e) (cadr e))
                               (compute! x (cons (caddr e) args) (and (eq? (caddr e) '%f64-element) (not (flonum-var? x))) #t))))
        ((eq? op '%global) (know! x 0) (before! (list 'let x s)))
-       ((not (computes? op)) (and (every same? args) (op-flag? op 'pure) (without-check? op) (not (op-flag? op 'reads)) (index-step 0 s)))
+       ((not (computes? op))
+        (and (every same? args) (or (op-flag? op 'pure) (op-flag? op 'fails)) (table-ref op-templates op #f) (not (op-flag? op 'reads)) (index-step 0 s)))
        ((every same? args) (know! x 0) (before! (list 'let x s)))
        ((and (eq? op '%fx+) (sum (car args) (cadr args))) (fixnum-operation '%fx-sum-fits? '%wrap+))
        ((and (eq? op '%fx-) (difference (car args) (cadr args))) (fixnum-operation '%fx-difference-fits? '%wrap-))
@@ -165,9 +166,10 @@
     (define (it) (before! (list (if yes? 'yes 'no) c)))
     (cond
      ((atom? c) (and (same? c) (it)))
+     ((effect? c) #f)                      ; %record-cas!
      ;; What an element is decides: then the other way is often taken, and we come here in vain. (With such loops, ecraven's graphs
-     ;; was 17% slower.) Only a test of its type is nearly always passed.
-     ((not (every growth-of (cdr c))) (and yes? (assq (car c) type-tests) (body! (list 'yes c) (cdr c) #t #f)))
+     ;; was 17% slower.) Only a test of its type, or whether a sum is a fixnum, is nearly always passed.
+     ((not (every growth-of (cdr c))) (and yes? (or (assq (car c) type-tests) (assq (car c) fixnum-tests) (any (lambda (e) (eq? (cadr e) (car c))) fixnum-tests)) (body! (list 'yes c) (cdr c) #t #f)))
      ((and (not (any double-atom? (cdr c))) (assq (car c) fixnum-comparisons))
       => (lambda (e) (two-fixnums! (cdr c)) (condition! (cons (cdr e) (cdr c)) yes?)))
      ((not (without-check? (car c))) #f)

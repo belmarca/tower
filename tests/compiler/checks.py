@@ -28,6 +28,7 @@ R7RS = [
 ]
 
 FAST = {'part': ['BOTH_FIXNUMS'], 'twos': [], 'sum': ['DIRECT_ADD'], 'until': ['DIRECT_ADD'], 'down': ['DIRECT_ADD'], 'fill': [], 'bytes': []}
+FAST_R7RS = {'fill': [], 'sum': ['BOTH_FIXNUMS', 'FIX_ADD_OVERFLOWS']}
 
 def loops(c, name, compiler):                             # the segment that starts with the loop: what is done in each turn
     found = re.findall(r'^SEGMENT\(f_(?:main_+)?' + name + r'(?:_\d+)?_(?:loop|do)_\d+\) \{\n(.*?)^\}', c, flags=re.M | re.S)
@@ -36,7 +37,7 @@ def loops(c, name, compiler):                             # the segment that sta
     fast = re.search(r'^ +\w+_fast: \{\n(.*?)^    \}\n', found[-1], flags=re.M | re.S)
     if fast: found[-1] = found[-1].replace(fast[0], '')
     in_fast = re.findall(TESTS, re.search(r'for \(word round.*?^        \}\n', fast[1], flags=re.M | re.S)[0]) if fast else None
-    if in_fast != (FAST.get(name) if compiler == 'tower-compiler' else None): return f'fast rounds with {in_fast}'
+    if in_fast != (FAST if compiler == 'tower-compiler' else FAST_R7RS).get(name): return f'fast rounds with {in_fast}'
     tests = re.findall(TESTS, found[-1])
     if re.search(r'^ +\w+_4:;', found[-1], flags=re.M):       # a tiny loop: its body four times, see emit-rounds
         one = tests[:len(tests) // 4]
