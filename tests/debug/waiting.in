@@ -9,7 +9,7 @@
 ,go
 (+ 1 2)
 (define t (spawn (lambda () (sleep 1000))))
-(begin (thread-raise! t "enough") (try (lambda () (thread-join t)) (lambda (x) (list 'ended x))))
+(begin (sleep 0.2) (thread-raise! t "enough") (try (lambda () (thread-join t)) (lambda (x) (list 'ended x))))
 (thread-interrupt! t (lambda () 1))
 (define m (new-mutex))
 (define (locked x) (with-mutex m (* 2 x)))
