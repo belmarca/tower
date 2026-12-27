@@ -33,7 +33,7 @@ compiled separately, as `tower prog.scm -o prog` does. That library knows no nam
 | the descriptor of a record type that is used as a value, or a store into a record of unknown type | all fields of the type, or of all types, are `any` |
 | names that others know: what a module defines, all definitions of a program with modules | `any` |
 | a program that looks up variables by names that it computes: `eval`, `symbol-value` | the same |
-| the REPL, `tower debug`, `tower explore` | nothing is looked for: code comes later, or someone changes variables |
+| the REPL, `tower debug`, `tower record`, `tower explore` | nothing is looked for: code comes later, or someone changes variables |
 
 ## What else it is used for
 

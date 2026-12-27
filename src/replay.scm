@@ -30,6 +30,7 @@
   (lambda (log seed+program)
     (let ((path (cadr seed+program)) (arguments (cddr seed+program)) (seed (string->number (car seed+program))))
       (check-can-replay)
+      (set! recorded? #t)
       (set! on-start
         (lambda ()
           (let ((text (with-output-to-string (lambda () (write (list path arguments native-code-hash %at-terminal?))))))
@@ -40,6 +41,7 @@
 (define (replayer run debug?)
   (lambda (log ignored)
     (check-can-replay)
+    (set! recorded? #t)                  ; the code must be the same
     (let ((text (replay open-log log)))
       (if (not text) (replay-error log " is not a log made by tower record"))
       (match (car (read-from-string text))
@@ -188,11 +190,9 @@
 (define (field-number accessor r)        ; point-x -> 1, for a record of type point
   (let ((type (%record-ref r 0)))
     (and (record? type)
-         (let loop ((names (%record-ref type 2)) (i 1))        ; a pair: a raw double, and where it is
-           (define (this? name) (eq? accessor (symbol-append (%record-ref type 1) '- name)))
+         (let loop ((names (%record-ref type 2)) (i 1))
            (cond ((null? names) #f)
-                 ((pair? (car names)) (if (this? (caar names)) (cdar names) (loop (cdr names) i)))
-                 ((this? (car names)) i)
+                 ((eq? accessor (symbol-append (%record-ref type 1) '- (car names))) i)
                  (else (loop (cdr names) (+ i 1))))))))
 
 ;; Where the selected frame is on the stack: (continuation . word). Frames do not know,

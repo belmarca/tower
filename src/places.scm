@@ -50,7 +50,7 @@
   (if (and searching? (not (memq this-label (slot-readers p)))) (set-slot-readers! p (cons this-label (slot-readers p))))
   (slot-fact p))
 
-(define (store! p fact)
+(define (add-to-place! p fact)
   (if searching?
       (let* ((old (slot-fact p)) (new (fact-for-others fact))
              (new (if (eq? old 'none) new (widened old (type-join old new)))))
@@ -81,24 +81,24 @@
 ;; An operation that may store something, with its operands.
 (define (note-stores! s)
   (case (car s)
-    ((set-global!) (let ((p (table-ref global-slots (cadr s) #f))) (if p (store! p (fact-of (caddr s))))))
+    ((set-global!) (let ((p (table-ref global-slots (cadr s) #f))) (if p (add-to-place! p (fact-of (caddr s))))))
     ((closure)
      (let ((k (table-ref procedure-notes (cadr s) #f)))
-       (if k (for-each (lambda (p a) (store! p (fact-of a))) (notes-free k) (cddr s)))))
+       (if k (for-each (lambda (p a) (add-to-place! p (fact-of a))) (notes-free k) (cddr s)))))
     ((closure-set!)
      (let* ((made (var-value (cadr s))) (k (and (pair? made) (eq? (car made) 'closure) (table-ref procedure-notes (cadr made) #f))))
-       (cond (k (store! (list-ref (notes-free k) (caddr s)) (fact-of (cadddr s))))
+       (cond (k (add-to-place! (list-ref (notes-free k) (caddr s)) (fact-of (cadddr s))))
              (else (error "closure-set! of an unknown closure" s)))))
     ((%record)
      (let ((type (descriptor (cadr s))))
        (cond (type (let ((t (table-ref record-types (var-id type) #f)))
-                     (if t (for-each (lambda (p a) (store! p (fact-of a))) (layout-fields t) (cddr s)))))
+                     (if t (for-each (lambda (p a) (add-to-place! p (fact-of a))) (layout-fields t) (cddr s)))))
              ((not (constant? (cadr s))) (forget-fields!)))))
     ((%record-set!) (store-field! (type-of (cadr s)) (caddr s) (cadddr s)))
     ((%record-ref) (if (not (or (var? (type-of (cadr s))) (equal? (caddr s) ''0))) (read-any-field!)))
     ((%record-cas!)                      ; such a field is never raw
      (let ((p (field-slot (type-of (cadr s)) (caddr s))))
-       (cond (p (store! p 'any)) (program-swaps? (store-field! (type-of (cadr s)) (caddr s) (list-ref s 4))))))))
+       (cond (p (add-to-place! p 'any)) (program-swaps? (store-field! (type-of (cadr s)) (caddr s) (list-ref s 4))))))))
 ;; Does the program itself use %record-cas!, before anything of the library is inlined there? If not, all that are left belong to the
 ;; library, which uses it for its own types only: mutexes, threads and so on, often where their type is not known.
 (define program-swaps? #t)
@@ -107,7 +107,7 @@
     (any (lambda (i) (core-any? (lambda (x) (and (pair? x) (eq? (car x) 'prim) (eq? (cadr x) '%record-cas!))) (if (eq? (car i) 'define) (caddr i) i))) program)))
 
 (define (store-field! type i a)
-  (cond ((field-slot type i) => (lambda (p) (store! p (fact-of a))))
+  (cond ((field-slot type i) => (lambda (p) (add-to-place! p (fact-of a))))
         ((not (and (var? type) (pair? i))) (forget-fields!))))      ; else it is a type of the library
 
 ;; Something may store anything in any record.
@@ -116,7 +116,7 @@
   (when (and searching? (not fields-forgotten?))
     (set! fields-forgotten? #t)
     (table-for-each (lambda (id t) (forget-type! t)) record-types)))
-(define (forget-type! t) (for-each (lambda (p) (store! p 'any)) (layout-fields t)))
+(define (forget-type! t) (for-each (lambda (p) (add-to-place! p 'any)) (layout-fields t)))
 
 ;; ---- Raw doubles in records -------------------------------------------------------------------------
 ;;
@@ -186,13 +186,13 @@
 (define (call-fact f args)
   (let* ((label (and (pair? f) (eq? (car f) 'known) (cadr f))) (k (and label (table-ref procedure-notes label #f))))
     (if (and k searching?)
-        (begin (reach! label) (for-each (lambda (p a) (store! p (fact-of a))) (notes-params k) args)))
+        (begin (reach! label) (for-each (lambda (p a) (add-to-place! p (fact-of a))) (notes-params k) args)))
     (cond ((and places? (memq label never-return)) 'none)
           (k (read-slot (notes-result k)))
           (else 'any))))
 
 (define (note-result! fact)              ; of the procedure that we are going through
-  (if (and searching? (not (eq? fact 'none))) (store! (notes-result (this-known)) fact)))
+  (if (and searching? (not (eq? fact 'none))) (add-to-place! (notes-result (this-known)) fact)))
 
 (define (reach! label)
   (let ((k (table-ref procedure-notes label #f)))
@@ -204,7 +204,7 @@
   (let ((k (table-ref procedure-notes label #f)))
     (when (and k (not (notes-escapes? k)))
       (set-notes-escapes?! k #t)
-      (for-each (lambda (p) (store! p 'any)) (notes-params k))
+      (for-each (lambda (p) (add-to-place! p 'any)) (notes-params k))
       (reach! label))))
 
 ;; ---- What is used as a value --------------------------------------------------------------------------
@@ -291,7 +291,7 @@
       (let ((k (table-ref procedure-notes (cadr p) #f)))
         (and (notes-reached? k) (eq? (slot-fact (notes-result k)) 'none) (not (memq (cadr p) never-return)) k)))
     (let ((l (filter never-returns? procs)))
-      (for-each (lambda (p) (store! (notes-result (never-returns? p)) 'any)) l)
+      (for-each (lambda (p) (add-to-place! (notes-result (never-returns? p)) 'any)) l)
       (go-through-work!)
       (if (pair? l) (again))))
   (set! searching? #f)

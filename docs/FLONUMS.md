@@ -19,14 +19,14 @@ If the program stores nothing but flonums in the field `x` of any `body`, all of
   words are divided without looking at them; a type with 4000 fields or more has no raw ones.)
 - *Threads*: a raw double is one word, so a reader sees the old value or the new one. The layout of a type never changes while the program runs.
 - *The descriptor* tells where things are: in its list of names, `x` is `(x . 4)`, the fourth word of the record. `%record-fields` gives names and values for
-  a record of any type: `write`, `describe`, the debugger and the replayer use it, or look there themselves.
+  a record of any type: `write` and `describe` use it.
 - *All code of the program must know the type* where it reads or changes a raw field, since a word there is no value. If some code does not, no type of the program has raw
   fields. Code of the library reads others with `%record-word`. Its `%record-cas!`
   on a record of unknown type does not count, as that is one of its own mutexes or threads, unless the program itself uses `%record-cas!`.
 - *Reading* makes the word again, with a new box for a magnitude that needs one: then `eqv?` holds, and not `eq?`, as for results of arithmetic.
 - *Size*: a word more for each record; no boxes.
 
-A type that a module defines has no raw fields, as others may store anything there; nor has any in the REPL, `tower debug` and `tower explore`.
+A type that a module defines has no raw fields, as others may store anything there; nor has any in the REPL, `tower debug`, `tower record` and `tower explore`.
 
 ## Vectors: (srfi 160 f64)
 

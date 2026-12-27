@@ -380,9 +380,10 @@
     (define (there? s) (any (lambda (p) (eq? (cadr p) (cdr s))) procs))
     (cons 'program (cons (filter there? (static-procedures (defined-names items))) (append procs (low-procedures-used procs '()))))))
 
-;; Which procedures and variables may others use, code that we do not see? For src/places.scm. #f: in the REPL and the debugger, anything
+;; Which procedures and variables may others use, code that we do not see? For src/places.scm. #f: in the REPL and the debugger, now or later (tower record), anything
 ;; may happen. All, if this is a module, or if modules are linked to this program; or if the program, or what it uses of
 ;; the library, looks up variables by names that it computes, as `eval' does. Else none, and all calls are here.
+(define recorded? #f)                    ; will the debugger replay this run, and ask for anything by name?
 (define (names-of-others library items)
   (define values (make-table))
   (define seen (make-table))
@@ -398,7 +399,7 @@
     (and (not (table-has? seen name))
          (begin (table-set! seen name #t) (any by-name? (table-ref values name '())))))
   (define (value i) (if (eq? (car i) 'define) (caddr i) i))
-  (cond ((or open-calls? interactive? steps?) #f)
+  (cond ((or open-calls? interactive? steps? recorded?) #f)
         ((or this-unit (pair? (used-units))
              (begin
                (for-each (lambda (i) (if (eq? (car i) 'define) (table-set! values (cadr i) (cons (caddr i) (table-ref values (cadr i) '()))))) library)
