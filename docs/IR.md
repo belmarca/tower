@@ -186,3 +186,6 @@ with `define-primitive` ([LOWLEVEL.md](LOWLEVEL.md)). Each stands behind those t
   and the names of the saved variables.
 
 Liveness, needed by all of this, is computed once for every back end by `src/live.scm`.
+
+The back end for C adds three operations of its own, `%leaf`, `%leaf!` and `%stopped?` (src/leaves.scm; "Leaves" in DIRECT.md): it calls a procedure as a function of C first, and
+makes the call above only if that stops. No other back end meets them.

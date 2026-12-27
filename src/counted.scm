@@ -168,7 +168,8 @@
 
 ;; ---- In C ----------------------------------------------------------------------------------------------
 
-(define (emit-fast-rounds l params plan entered)
+;; After FAST_ROUNDS, if others want to run: `interrupted', a statement. `entered': the label of the loop as it is.
+(define (emit-fast-rounds l params plan entered interrupted)
   (let ((fast (string-append (label-c l) "_fast")))
     (define (unless-true c) (emit "        if (!(" c ")) goto " entered ";\n"))
     (emit "  " fast ": {\n        word rounds = FAST_ROUNDS;\n")
@@ -185,4 +186,4 @@
     (emit "        for (word round = 0; round < rounds; round++) {\n")
     (for-each (lambda (step) (if (eq? (car step) 'let) (emit-op (cadr step) (caddr step)) (emit-op #f (cadr step)))) (cadr plan))
     (assign-parallel params (caddr plan))
-    (emit "        }\n        if (rounds == FAST_ROUNDS) { if (NO_INTERRUPT) goto " fast "; goto " (label-c l) "; }\n    }\n")))
+    (emit "        }\n        if (rounds == FAST_ROUNDS) { if (NO_INTERRUPT) goto " fast "; " interrupted " }\n    }\n")))

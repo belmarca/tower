@@ -31,7 +31,8 @@ With `-DCHECK_HEAP`, these registers hold a pointer that the check of the heap r
 Procedures whose recursion is a tree, like fib, are also compiled to ordinary C functions,
 which call each other on the stack of C. They have the same tests. When one fails, or anything else happens
 that they do not know about, they put on our stack the frames that they did not push,
-and segments go on from there. So the rest of this document applies to them as well: see DIRECT.md.
+and segments go on from there. So the rest of this document applies to them as well: see DIRECT.md. *Leaves*, also there, are functions of C for what calls and
+allocates nothing: they touch neither our stack nor the heap, and when they stop, the usual call is made.
 
 ## The stack is an object waiting to happen
 

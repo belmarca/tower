@@ -58,6 +58,7 @@
   (remember-library-names!)
   (prepare-debugger!)
   (set! mark-line mark-call)             ; for ,profile
+  (set! leaves? #f)
   (set! unit-of-file unit-from-interface)
   (for-each load-first files)
   (write-string "Type ,help for help.\n")

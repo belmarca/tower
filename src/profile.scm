@@ -160,6 +160,7 @@
 (define (profiler run)
   (define (start path arguments report)
     (set! mark-line mark-call)
+    (set! leaves? #f)
     (at-exit (lambda () (stop-profile!) (flush-output stdout) (report)))
     (set! on-start start-profile!)
     (run path arguments))

@@ -74,6 +74,9 @@
     (%vector-length 1 fix pure) (%vector-ref 2 any fails) (%vector-set! 3 none)
     (%byte 2 fix pure) (%element 2 any pure) (%set-element! 3 none)      ; UNCHECKED: the index is known to be good
 
+    ;; (label argument ...): what the leaf of this procedure returns, see src/leaves.scm. Only the back end makes these.
+    (%leaf #f any pure) (%leaf! #f any) (%stopped? 1 bool test pure)
+
     ;; Symbols and records
     ;; Vectors of raw doubles. UNCHECKED are those that end in element or element!
     (f64vector? 1 bool test pure) (f64vector-length 1 fix fails) (%f64vector-length 1 fix pure)

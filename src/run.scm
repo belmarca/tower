@@ -319,6 +319,10 @@
       (if l (link-cached l)
           (let ((program (compile path compile-program report)) (units (used-units)))
             (define (make directory file shell)
+              (define leaves (string-append directory file ".leaves"))
+              (shell "library=$(CFLAGS=$LIBRARY_CFLAGS \"$TOWER\" --archive " (if (exact?) "exact" "plain") ") && cp \"$library.leaves\" " (quoted leaves))
+              (set! library-leaves (car (read-from-string (read-file leaves))))
+              (shell "rm " (quoted leaves))
               (write-c program (string-append directory file ".c") (map unit-name units))
               (compile-object directory file shell (parts-directory path ".main")))
             (if spec-explain?            ; what is there says nothing about modules; the C compiler has nothing to do for this

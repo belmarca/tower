@@ -38,9 +38,11 @@
 
 (define (library-compiler compile-library)     ; f: -> IR
   (lambda (path rest)
-    (let ((port (open-output-file path)))
-      (generate-c (compile-library) port)
-      (close-output-port port))))
+    (let ((program (compile-library)) (port (open-output-file path)))
+      (generate-c program port)
+      (close-output-port port)
+      (write-file (string-append path ".leaves")     ; for `program-linker'
+                  (with-output-to-string (lambda () (write (leaves-for-programs (remove low? (cddr program))))))))))
 
 ;; The IR of a main program as its executable gets it, when the library is compiled separately: to see, and to test, what
 ;; the passes have found out.

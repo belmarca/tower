@@ -1,4 +1,4 @@
-# Calls and returns: direct functions
+# Calls and returns: direct functions and leaves
 
 fib took five times as long as in C, ack almost four times, and most other programs one to three
 times. This is about where that time goes, and about the direct functions that remove most
@@ -99,7 +99,7 @@ does not exclude a procedure. The segment starts again, meets the same numbers, 
 **Rare calls.** The same way out is open to a procedure of the library that hardly ever needs one that is not direct:
 `exact-procedure?` has the names. `equal?` compares without a table, and stops when it wants one.
 
-**Leaves.** `equal?` and `hash` recurse as a tree, but are mostly called with strings and symbols. So the first
+**Ways without a call.** `equal?` and `hash` recurse as a tree, but are mostly called with strings and symbols. So the first
 segment itself follows the paths that return without a call, an effect or allocation, and tries the direct function
 only for the others. Without this, word-count executed 8.3% more instructions than before; with it 1.4% fewer.
 
@@ -117,6 +117,59 @@ at a variable: procedures of the same program or module that nobody assigns.
 - What is defined again in the REPL is seen by the same calls as before direct functions: those through the
   variable. After `,compile`, new versions call each other. `tests/debug/native.in` and `tests/modules` test
   both; their expected output was made by a compiler without direct functions.
+
+## Leaves
+
+Direct functions serve recursions that branch. The programs of bench/real have almost none, but make 425 million calls that push a frame (all
+twelve together), and return from most of them without having called or allocated anything:
+
+| returns, % | diff | events | infer | json | kdtree | markdown | minilang | pratt | query | rsa | sheet | squeeze |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| from known procedures that called and allocated nothing | 84 | 55 | 65 | 77 | 81 | 44 | 46 | 42 | 35 | 68 | 18 | 66 |
+
+(That most activations are such leaves in effect, though few procedures have no call at all, is known from Chez Scheme: over two thirds, in Burger, Waddell,
+Dybvig, *Register Allocation Using Lazy Saves, Eager Restores, and Greedy Shuffling*, PLDI 1995. There registers are saved only on the ways
+that make a call. This inspired what follows, which does it with functions of C.)
+
+The ways through a procedure that call nothing and allocate nothing are therefore also a function of C, its *leaf*:
+
+    /* (index x l) */
+    static inline word l_index(word x, word l) {
+        word i = FIX(0);
+      loop_1:;
+        if (l == NIL) return FALSE;
+        if (UNLIKELY(!IS_PAIR(l))) return STOPPED;
+        ...
+        if (!NO_INTERRUPT) return STOPPED;
+        goto loop_1;
+    }
+
+and the caller tries it before it makes the usual call:
+
+    word r = l_index(x, l);
+    if (r == STOPPED) { POLL(...); FRAME(...); ... JUMP2(f_index, UNUSED, x, l); } else { v = r; goto after_1; }
+
+No frame, no test for space, no arguments in fixed registers, a return that the processor predicts, and GCC can inline it. A loop around the call
+stays a loop of C with its variables in registers; before, each turn went through two segments.
+
+**When it stops, everything starts from the beginning**, by the usual call. So a leaf may stop only while nothing has changed: `as-leaf` in src/leaves.scm
+follows all ways, and a procedure where one stops after an effect has no leaf. That holds for whatever can fail behind an effect, a double that might need
+a box, and any loop with an effect, as an interrupt stops loops. Nor has one a leaf if it stops, other than for errors and slow arithmetic, after more than 12
+operations, which would be done in vain (`leaf-waste`). An arm of an `if` from which nothing returns is not started at all.
+
+**Leaves call leaves**, up to a height of 3 and never in a circle, so they need no test for the C stack. Everything else, calls of closures too, stops.
+
+**Which calls try it?** What follows such a call exists twice, behind the leaf and in the segment that the procedure returns to. The limits are for the sum
+over a procedure, starting with the calls that have least behind them: 1000 operations for calls in loops, 100 for others, and in the library, which is in every executable,
+18 for others and none in loops (they gained nothing there, and made executables 3 to 10% larger).
+
+**Tests for space** are on the way of the usual call only, if the leaf has no effect and no loop; else before the leaf, since the segment starts again if the test fails.
+(A loop stops for an interrupt. If the test failed for the same interrupt, and the leaf were tried again, a loop longer than a time slice would never end.) `place-tests`
+and `check-tests` know this construction, which is written in IR: `(let r (%leaf f arg ...) (if (%stopped? r) ...))`.
+
+**The library** is compiled separately (`tower prog.scm`). With it comes a list of its leaves (`leaves-for-programs`), and programs call them as functions that GCC does not
+see. Modules and `tower run` use only leaves of what is compiled together. There are none where steps or tests are counted (REPLAY.md), nor in the REPL and in what the
+profiler compiles, as they show the procedures that run. (Modules have them even then: there, the time in a leaf counts for its caller.)
 
 ## Measurements
 

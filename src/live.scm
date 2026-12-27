@@ -52,10 +52,11 @@
                  (result (add-atoms inits live) (list 'loop l params inits body))))))))
 
 ;; Replace labels in the sets by what is live there. Outer labels come first,
-;; so by the time a label is met its own set holds only variables.
+;; so by the time a label is met its own set holds only variables. This turns the order of a set around, but
+;; at a join that is there only for a leaf (leaves.scm): a backtrace shall show the variables as without it.
 (define (expand-labels! t)
   (define (expanded set)
-    (fold-left (lambda (acc x) (if (label? x) (union (label-info x) acc) (adjoin x acc))) '() set))
+    (fold-left (lambda (acc x) (if (label? x) (union (if (memq x leaf-joins) (reverse (label-info x)) (label-info x)) acc) (adjoin x acc))) '() set))
   (let walk ((t t))
     (case (car t)
       ((let) (walk (cadddr t)))

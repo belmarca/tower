@@ -184,7 +184,7 @@ options.) "Hello world" took somebody 5 s to compile [12].
 | Closures that disappear | "in half of the benchmarks" all of them, with all indirections [11] | yes | **we have it.** lower.scm makes each local procedure a jump, a lifted procedure, or a closure as the last choice. Measured in nine programs: their own code makes at most one closure in 5900 instructions |
 | Variables that become global when only one instance can exist | nothing to pass and save | no: two threads can run the same procedure | one pointer to a block of the variables that never change, instead of each as a parameter: earley saves 10 words in each frame (the others 2 to 5); its main procedure hands 6 of its 9 parameters on unchanged. Only worthwhile if more programs look like this |
 | Allocation on the stack or in regions, by lifetime | no collector | stacks are captured in constant time, so nothing may point into them | nothing. The collector takes 1% of cat, equal, parsing and ray; where it takes much (earley, 54% of the time) the objects do live long |
-| Direct style, except where `call/cc` needs more | cheap calls | our stack makes `call/cc` cheap for everybody | direct functions: built |
+| Direct style, except where `call/cc` needs more | cheap calls | our stack makes `call/cc` cheap for everybody | direct functions and leaves: built |
 
 So of Stalin we lack the flow of *types* between procedures, and little else.
 
@@ -313,6 +313,8 @@ infer calls `prune` from `generalize`: a frame with two saved values, and `prune
 
 What follows the call may test once more (5). It does so only if it takes more on the heap than its `credit` (src/backend-c.scm); that removed 58% of these tests in five programs (infer, json, pratt, query, rsa: 20.7 million
 are left of 49.7). Over the twelve programs of bench/real, `place-tests` saves 1.6% of the instructions (0.1 to 3.6%), `credit` another 0.5% (0 to 1.2%).
+
+Since then most calls of procedures like `prune` make none of this: they are tried as a function of C first, see "Leaves" in [DIRECT.md](DIRECT.md).
 
 ## 6. The list
 

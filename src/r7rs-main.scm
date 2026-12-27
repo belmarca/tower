@@ -34,6 +34,7 @@
 (include "backend-c.scm")
 (include "direct.scm")
 (include "counted.scm")
+(include "leaves.scm")
 (include "host-c.scm")
 (include "ir-check.scm")
 (include "modules.scm")
