@@ -64,10 +64,16 @@ build/version: build/tower-compiler $(R7RS) lib/regexp.scm
 	cat $(STAGE1) $(wildcard runtime/c/*) $(R7RS) lib/regexp.scm | sha256sum | cut -c 1-64 > $@
 
 # To record and replay runs of programs (docs/REPLAY.md). bin/tower makes it when it is needed.
+# Two of them may do so at the same time: so each works on files of its own.
+define make-replay
+	new=$@.$$$$ && trap "rm -f $$new $$new.c" EXIT && \
+	build/tower-compiler $(1) --library lib/ --replay-build -o $$new.c && \
+	CFLAGS="$$CFLAGS -DREPLAY" LDFLAGS=-rdynamic bin/tower $$new.c -o $$new && mv $$new $@
+endef
 build/tower-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADERS)
-	build/tower-compiler src/main.scm --library lib/ --replay-build -o build/replay.c
-	CFLAGS="$$CFLAGS -DREPLAY" LDFLAGS=-rdynamic bin/tower build/replay.c -o $@.new
-	mv $@.new $@
+	$(call make-replay,src/main.scm)
+build/tower-r7rs-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADERS) build/tower-r7rs
+	OPT=-O1; export OPT; $(call make-replay,src/r7rs-main.scm)
 
 build/seed: seed/seed.c | build
 	$(CC) -std=gnu11 -O2 -Wall -Wextra $< -o $@ -lm
@@ -92,7 +98,7 @@ build:
 
 # ---- Tests: each can run alone; `make -j check` runs them together.
 
-CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-tutorial check-examples check-specialize check-schedules check-replay check-regexp
+CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-tutorial check-examples check-specialize check-schedules check-replay check-regexp
 
 check: $(CHECKS)
 
@@ -112,7 +118,7 @@ check-compiler: all            # old bugs; then random programs, compiled and ru
 check-debug: all                # backtraces, descriptions of values, the REPL
 	tests/debug/run.sh
 
-check-replay: all               # record, replay, go back
+check-replay: all build/tower-replay build/tower-r7rs-replay               # record, replay, go back
 	tests/replay/run.sh
 
 check-specialize: all           # partial evaluation: residual programs, limits, messages
@@ -127,6 +133,8 @@ check-host: all                # calling C and being called by it
 check-low: all                 # procedures on words and memory
 	tests/low/run.sh
 
+check-projects: all            # projects of others: versions, hashes, vendor
+	tests/projects/run.sh
 check-cli: all                 # bin/tower: mistakes of all kinds must give helpful messages
 	tests/cli/run.sh
 
@@ -163,6 +171,11 @@ check-gambit: all
 	tests/gambit/run.scm src/main.scm src/main.scm --library lib/ -o build/stage1-gambit.c
 	cmp build/stage1.c build/stage1-gambit.c
 
+# The other way round: does Gambit's compiler, compiled by Tower, still write the same C? GAMBIT=directory of its sources;
+# GSC=a gsc built from these sources, if they are not those that we have checksums of.
+check-gsc: all
+	tests/gambit-compiler/run.sh
+
 # More random programs. The same numbers are always the same programs, so go on
 # where the last run stopped: make fuzz FIRST=100000 COUNT=5000
 FIRST = 10000
@@ -180,4 +193,4 @@ reproduce:
 clean:
 	rm -rf build
 
-.PHONY: all quick check $(CHECKS) explore check-gambit fuzz bench reproduce clean
+.PHONY: all quick check $(CHECKS) explore check-gambit check-gsc fuzz bench reproduce clean

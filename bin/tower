@@ -14,6 +14,8 @@
 #                                   call has a wrong number of arguments; else a warning
 #     tower --core prog.scm -o prog a program in the core language, docs/LANGUAGE.md. Without it, programs
 #                                   are in Scheme, R7RS; without imports they have all the standard libraries
+#     tower --r7rs prog.scm -o prog strictly R7RS: also where usual programs are faster because we are not. That is
+#                                   one thing, docs/R7RS.md: (+ 1.0 (sqrt -2)) in programs that do not import (scheme complex)
 #     tower run prog.scm arg ...    compile and run at once, without an executable;
 #                                   for scripts: #!/usr/bin/env -S tower run
 #     tower debug prog.scm arg ...  the same, but an error starts the REPL, inside of
@@ -27,6 +29,14 @@
 #                                   that the program does not determine
 #     tower replay log              do exactly the same again
 #     tower debug --replay log      the same, and go back in time from an error
+#     tower new name                make a directory with a new project: docs/PROJECTS.md. In it, or below:
+#     tower build [option ...]      compile its src/main.scm to build/name
+#     tower run [-- arg ...]        run src/main.scm
+#     tower test [file ...]         run the programs in tests/, or these; which of them fail?
+#     tower add repository[@version]   use a project of somebody else, the newest version or this one
+#     tower fetch                   get what the project uses, and check that it is what it was
+#     tower vendor                  copy all of it into vendor/, for builds without a network
+#     tower publish                 test, and make the tag that is a version; pushing it is up to you
 #     tower                         read, evaluate, print; tower --core: the same for the core language
 #     tower --core run prog.scm     and so on: before the name of a command, or right after it
 #
@@ -38,7 +48,7 @@
 # JOBS (C compilers to run at once), TOWER_COMPILER (build/tower-compiler; not for R7RS),
 # TOWER_LANGUAGE (core: the language of files without imports, and of the REPL, if no option says it),
 # TOWER_CACHE (a directory for compiled modules, instead of .tower next to each),
-# TOWER_REPLAY (build/tower-replay, the same with -DREPLAY).
+# TOWER_REPLAY (build/tower-replay, the same with -DREPLAY; not for R7RS).
 set -e
 trap 'exit 130' HUP INT TERM           # and so do what is to be done at EXIT
 root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
@@ -50,7 +60,7 @@ relocations=-Wl,-z,pack-relative-relocs
 # It leaves the entries of dropped code in .debug_frame, which is small if it is compressed.
 collect=-Wl,-z,start-stop-gc,--gc-sections,--compress-debug-sections=zlib       # one word, -z first: src/run.scm knows it
 case $LDFLAGS in *-fuse-ld=*) relocations= collect= ;; esac   # gold does not know them, and stops
-optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= whole=
+optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= whole=
 
 fail() { echo "tower: $*" >&2; exit 64; }
 # Is this program, or without a name the REPL, in R7RS? An option says it, or else imports, a language defined by a file
@@ -70,10 +80,176 @@ check_input() {
 }
 check_built() { [ -x "$compiler" ] || fail "$compiler does not exist yet: run make in $root"; }
 
-# Programs that are recorded run in a compiler of their own, made the first time.
-with_replay() {
-    [ -n "$TOWER_REPLAY" ] || JOBS=${JOBS:-2} make -s -C "$root" build/tower-replay >&2
-    CFLAGS="$CFLAGS -DREPLAY" exec "${TOWER_REPLAY:-$root/build/tower-replay}" --library "$root/lib/" "$@"
+# Programs that are recorded run in a compiler of their own, made the first time; for R7RS it is another one.
+# The directory of the project that we are in, as src/r7rs-project.scm finds it: empty, or ../ some times
+find_project() {
+    project= left=30
+    until [ -f "${project}project.scm" ] && grep -q '^(project ' "${project}project.scm"; do
+        left=$((left - 1)); [ $left -gt 0 ] || return 1
+        project=../$project
+    done
+}
+in_project() { find_project || fail "there is no project.scm here or above ('tower new name' makes a project)"; }
+new_project() {
+    name=$(basename "$1")
+    case $name in ''|[!a-z]*|*[!a-z0-9-]*) fail "the name of a project has small letters, digits and -, and starts with a letter: $name" ;; esac
+    case $name in scheme|srfi|tower) fail "libraries (${name} ...) exist already: choose another name" ;; esac
+    [ ! -e "$1" ] || fail "$1 exists already"
+    mkdir -p "$1/src/$name" "$1/tests"
+    printf '(project %s\n  (version "0.1.0")\n  (uses))\n' "$name" >"$1/project.scm"
+    printf '/build/\n.tower/\n' >"$1/.gitignore"
+    cat >"$1/src/main.scm" <<END
+(import (scheme base) (scheme write) ($name greeting))
+
+(display (greeting "world"))
+(newline)
+END
+    cat >"$1/src/$name/greeting.sld" <<END
+(define-library ($name greeting)
+  (export greeting)
+  (import (scheme base))
+  (begin
+    (define (greeting name)
+      (string-append "Hello, " name "!"))))
+END
+    cat >"$1/tests/greeting.scm" <<END
+;; A test is a program. It fails if it ends with an error, or with (exit #f).
+(import (scheme base) ($name greeting))
+
+(define (check-equal got expected)
+  (if (not (equal? got expected)) (error "not as expected:" got expected)))
+
+(check-equal (greeting "you") "Hello, you!")
+END
+    echo "$1: a new project. There, try: tower run, tower test, tower build"
+}
+# ---- Projects of others: docs/PROJECTS.md. src/r7rs-project.scm decides which versions, and checks names and addresses
+resolve() { "$root/build/tower-r7rs" --library "$root/lib/" --project "${project:-./}" >"$temporary/uses" || exit $?; }
+remote_of() { case $1 in *://*) echo "$1" ;; *) echo "https://$1" ;; esac; }
+hash_of() {                             # of names and contents
+    (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c 1-64)
+}
+# Nothing of what comes is run: no hooks, submodules or links, and files are as they are in the repository.
+fetch_version() {                       # repository version directory
+    new=$temporary/new; rm -rf "$new"; mkdir "$new"
+    git -C "$new" -c init.defaultBranch=main init -q --template=
+    git -C "$new" config core.symlinks false; git -C "$new" config core.autocrlf false; git -C "$new" config core.hooksPath /dev/null
+    git -C "$new" fetch -q --depth 1 --no-recurse-submodules -- "$(remote_of "$1")" "refs/tags/v$2" ||
+        fail "cannot get the tag v$2 of $(remote_of "$1")"
+    git -C "$new" checkout -q FETCH_HEAD
+    rm -rf "$new/.git"
+    [ -f "$new/project.scm" ] || fail "$1 $2 is not a project: it has no project.scm"
+    mkdir -p "$(dirname "$3")"
+    hash=$(hash_of "$new")
+    chmod -R a-w "$new"; chmod u+w "$new"       # nobody shall change it by mistake; a directory that moves must be writable
+    if mv -T "$new" "$3" 2>/dev/null; then echo "$hash" >"$3.hash"; chmod a-w "$3"; else chmod -R u+w "$new"; fi    # else another process was first
+    echo "$1 $2"
+}
+fetch_project() {
+    command -v git >/dev/null || fail "projects of others are fetched with git"
+    while resolve; grep -q '^missing' "$temporary/uses"; do
+        grep '^missing' "$temporary/uses" | sort -u >"$temporary/missing"
+        while read -r _ name repository version place; do fetch_version "$repository" "$version" "$place" || exit $?; done <"$temporary/missing"
+    done
+    sums=${project}project.sums
+    grep '^asked' "$temporary/uses" | while read -r _ name repository version place; do
+        hash=$(hash_of "$place")
+        [ "$hash" = "$(cat "$place.hash")" ] || fail "somebody has changed $place: delete it, and what 'tower fetch' gets then is right"
+        before=$(awk -v r="$repository" -v v="$version" '$1 == r && $2 == v { print $3 }' "$sums" 2>/dev/null)
+        [ -z "$before" ] || [ "$before" = "$hash" ] ||
+            fail "$repository $version is not what it was when $sums was made: the tag has been moved. Ask its author why"
+        echo "$repository $version $hash"
+    done >"$temporary/sums" || exit $?
+    grep -q '^asked' "$temporary/uses" || { rm -f "$sums"; return; }
+    LC_ALL=C sort -u "$temporary/sums" >"$temporary/sorted"
+    cmp -s "$temporary/sorted" "$sums" || cat "$temporary/sorted" >"$sums"
+}
+add_project() {                         # repository[@version]
+    repository=${1%@[0-9]*} version=; [ "$repository" = "$1" ] || version=${1##*@}
+    repository=${repository#https://}; repository=${repository%/}; repository=${repository%.git}
+    # As in repository? of src/r7rs-project.scm, which looks at it again
+    case $repository in -*|*[!a-zA-Z0-9._~/:@-]*|*..*) fail "not the address of a repository, like github.com/ann/json: $repository" ;; esac
+    case $repository in ssh://*/*|file:///*) ;; *:*|/*) fail "not the address of a repository, like github.com/ann/json: $repository" ;; */*) ;;
+        *) fail "not the address of a repository, like github.com/ann/json: $repository" ;; esac
+    if [ -z "$version" ]; then
+        git ls-remote --tags --refs -- "$(remote_of "$repository")" >"$temporary/tags" || fail "cannot read $(remote_of "$repository")"
+        version=$(sed -n 's|^.*refs/tags/v\([0-9]*\.[0-9]*\.[0-9]*\)$|\1|p' "$temporary/tags" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+        [ -n "$version" ] || fail "$repository has no version: that is a tag like v1.0.0"
+    fi
+    case $version in *[!0-9.]*) fail "not a version, like 1.2.0: $version" ;; esac
+    # What is it called? Then change project.scm, and take that back if the result is no good.
+    mkdir "$temporary/one"; new=$temporary/one
+    git -C "$new" init -q --template=
+    git -C "$new" fetch -q --depth 1 -- "$(remote_of "$repository")" "refs/tags/v$version" || fail "cannot get the tag v$version of $(remote_of "$repository")"
+    name=$(git -C "$new" show FETCH_HEAD:project.scm 2>/dev/null | sed -n 's/^(project  *\([^ ()]*\).*/\1/p' | head -n 1)
+    case $name in ''|*[!a-zA-Z0-9-]*) fail "$repository $version is not a project: it has no project.scm that starts with (project name" ;; esac
+    file=${project}project.scm entry="($name \"$repository\" \"$version\")"
+    cp "$file" "$temporary/before"
+    # An older version of it, or a new entry at the end of a line that starts the list
+    ENTRY=$entry NAME=$name REPOSITORY=$repository awk '
+        BEGIN { old = "(" ENVIRON["NAME"] " \"" ENVIRON["REPOSITORY"] "\" \"" }
+        !done && (i = index($0, old)) { rest = substr($0, i + length(old)); sub(/^[^"]*"\)/, "", rest); $0 = substr($0, 1, i - 1) ENVIRON["ENTRY"] rest; done = 1 }
+        { line[NR] = $0 }
+        END { for (n = 1; n <= NR; n++) {
+                  if (!done && match(line[n], /^ *\(uses/)) {
+                      rest = substr(line[n], RLENGTH + 1); sub(/^ */, "", rest)
+                      line[n] = substr(line[n], 1, RLENGTH) " " ENVIRON["ENTRY"] (rest ~ /^[)]/ || rest == "" ? "" : "\n        ") rest; done = 1 }
+                  print line[n] }
+              exit !done }' "$temporary/before" >"$temporary/after" || fail "$file has no line that starts with (uses: write $entry there yourself"
+    cat "$temporary/after" >"$file"
+    (fetch_project) || { status=$?; cat "$temporary/before" >"$file"; echo "tower: $file is as it was" >&2; exit $status; }
+    echo "$name $version: (import ($name ...))"
+}
+vendor_project() {
+    fetch_project
+    vendor=${project}vendor
+    [ ! -e "$vendor" ] || [ -f "$vendor/versions" ] || fail "$vendor exists, and is not made by 'tower vendor'"
+    grep '^use' "$temporary/uses" >"$temporary/used" || { rm -rf "$vendor"; echo "nothing to copy"; return; }
+    mkdir "$temporary/vendor"
+    while read -r _ name repository version place; do
+        cp -r "$place" "$temporary/vendor/$name"; echo "$name $repository $version"
+    done <"$temporary/used" >"$temporary/versions"
+    chmod -R u+w "$temporary/vendor"; mv "$temporary/versions" "$temporary/vendor/versions"
+    rm -rf "$vendor"; cp -r "$temporary/vendor" "$vendor"
+    echo "$vendor: $(wc -l <"$vendor/versions") projects"
+}
+publish_project() {
+    fetch_project
+    version=$(sed -n 's/^project [^ ]* //p' "$temporary/uses")
+    [ "$version" != none ] || fail "project.scm says no (version \"1.0.0\")"
+    ! grep '^path' "$temporary/uses" >"$temporary/paths" ||
+        fail "others do not have what is used by a path: $(cut -d' ' -f2 "$temporary/paths" | tr '\n' ' ')"
+    [ "$(git -C "${project:-.}" rev-parse --show-prefix 2>/dev/null || echo none)" = "" ] || fail "the project must be the top directory of a git repository"
+    [ -z "$(git -C "${project:-.}" status --porcelain)" ] || fail "commit first: git status shows changes, or files that git does not know"
+    ! git -C "${project:-.}" rev-parse -q --verify "refs/tags/v$version" >/dev/null || fail "there is a version $version already: a version never changes, take the next one"
+    set -- "${project}"tests/*.scm
+    [ ! -e "$1" ] || "$0" test || fail "not published: a test fails"
+    git -C "${project:-.}" tag -a "v$version" -m "Version $version"
+    echo "Version $version is the tag v$version. Others can use it after: git push origin v$version"
+}
+
+test_project() {
+    [ $# -gt 0 ] || { [ -d "${project}tests" ] || fail "the project has no directory tests"; set -- "${project}"tests/*.scm; }
+    [ -e "$1" ] || fail "there is no test $1"
+    temporary=$(mktemp -d); trap 'rm -rf "$temporary"' EXIT
+    printf '%s\0' "$@" | xargs -0 -P "${JOBS:-$(nproc)}" -n 1 sh -c '
+        out=$(mktemp "$1/XXXXXX")
+        if "$0" run "$2" >"$out" 2>&1 </dev/null; then echo "ok      $2"
+        else status=$?; echo "$2" >>"$1/failed"; { echo "FAILED  $2 (status $status)"; sed "s/^/        /" "$out"; } >"$out.all"; cat "$out.all"; fi' "$0" "$temporary"
+    [ -f "$temporary/failed" ] || { echo "$# passed"; return 0; }
+    echo "$(wc -l <"$temporary/failed") of $# failed"
+    return 1
+}
+
+with_replay() {                         # core or r7rs, then its arguments
+    case $1 in r7rs) replayer=$root/build/tower-r7rs-replay ;; *) replayer=${TOWER_REPLAY:-$root/build/tower-replay} ;; esac
+    shift
+    [ "$language" != r7rs ] || strictly=--r7rs
+    [ -n "$TOWER_REPLAY" ] && [ "$replayer" = "$TOWER_REPLAY" ] || JOBS=${JOBS:-2} make -s -C "$root" "build/$(basename "$replayer")" >&2
+    CFLAGS="$CFLAGS -DREPLAY" exec "$replayer" --library "$root/lib/" $strictly "$@"
+}
+language_of_log() {                     # it starts with what src/replay.scm has written
+    head -c 65536 "$1" | tr -d '\0' | grep -aqE '\(r7rs(-strict)? "' && echo r7rs || echo core
 }
 
 # For -s, from the compiler: where are the library, with exact numbers or plain, and the
@@ -111,32 +287,53 @@ case $1 in run|debug|profile|record|explore)
     case $2 in --core|--r7rs) language=${2#--} command=$1; shift 2; set -- "$command" "$@" ;; esac ;;
 esac
 case $1 in
+    new) [ $# = 2 ] || fail "usage: tower new name"; new_project "$2"; exit ;;
+    build)
+        shift; in_project
+        [ -f "${project}src/main.scm" ] || fail "the project has no src/main.scm: its libraries are compiled with the programs that use them"
+        name=$(sed -n 's/^(project  *\([^ ()]*\).*/\1/p' "${project}project.scm" | head -n 1)
+        mkdir -p "${project}build"
+        "$0" "${project}src/main.scm" -o "${project}build/$name" "$@"
+        exit ;;
+    test) shift; in_project; test_project "$@"; exit ;;
+    add|fetch|vendor|publish)
+        case $1 in add) [ $# = 2 ] || fail "usage: tower add repository[@version]" ;; *) [ $# = 1 ] || fail "usage: tower $1" ;; esac
+        in_project; [ -x "$root/build/tower-r7rs" ] || fail "$root/build/tower-r7rs does not exist yet: run make in $root"
+        temporary=$(mktemp -d); trap 'chmod -R u+w "$temporary"; rm -rf "$temporary"' EXIT
+        "$1_project" "$2"; exit ;;
+    run)
+        if [ $# = 1 ] || [ "$2" = -- ]; then
+            find_project || fail "usage: tower run prog.scm argument ...; or, in a project, tower run -- argument ..."
+            shift; [ $# = 0 ] || shift
+            set -- run "${project}src/main.scm" "$@"
+        fi ;;
+esac
+case $1 in
     -h|--help) sed -n '/^set -e/q; 2,$s/^# \{0,1\}//p' "$0"; exit ;;
     record)
         shift; log= seed=$(date +%N | sed 's/^0*//')
         while :; do case $1 in -o) log=$2; shift 2 ;; -s) seed=$2; shift 2 ;; *) break ;; esac; done
         [ $# -gt 0 ] || fail "usage: tower record [-o log] [-s seed] prog.scm argument ..."
         check_input "$1"
-        ! is_r7rs "$1" || fail "R7RS programs cannot be recorded yet (one in the core language: tower record --core)"
-        with_replay --record "${log:-$(basename "$1" .scm).replay}" "$seed" "$@" ;;
+        with_replay "$(is_r7rs "$1" && echo r7rs || echo core)" --record "${log:-$(basename "$1" .scm).replay}" "$seed" "$@" ;;
     replay)
         [ $# = 2 ] || fail "usage: tower replay log"
         check_input "$2"
-        with_replay --replay "$2" ;;
+        with_replay "$(language_of_log "$2")" --replay "$2" ;;
     explore)
         [ $# -gt 1 ] || fail "usage: tower explore prog.scm argument ..."
         program=$2; shift 2
         check_input "$program"
-        ! is_r7rs "$program" || fail "the schedules of R7RS programs cannot be explored yet (one in the core language: tower explore --core)"
+        is_r7rs "$program" && this=--r7rs || this=--core
         temporary=$(mktemp -d); trap 'rm -rf "$temporary"' EXIT
-        OPT=${OPT:--O1} "$0" --core --steps "$program" -o "$temporary/program"
+        OPT=${OPT:--O1} "$0" $this --steps "$program" -o "$temporary/program"
         status=0; "$temporary/program" "$@" || status=$?
         exit $status ;;
     run|debug|profile)
         if [ "$1 $2" = "debug --replay" ]; then
             [ $# = 3 ] || fail "usage: tower debug --replay log"
             check_input "$3"
-            with_replay --debug-replay "$3"
+            with_replay "$(language_of_log "$3")" --debug-replay "$3"
         fi
         command=--$1; shift
         program= previous=              # after options that all have an argument
@@ -153,8 +350,9 @@ case $1 in
         esac
         check_input "$program"
         ! is_r7rs "$program" || compiler=$root/build/tower-r7rs
+        [ "$language" != r7rs ] || strictly=--r7rs
         check_built
-        exec "$compiler" --library "$root/lib/" "$command" "$@" ;;
+        exec "$compiler" --library "$root/lib/" $strictly "$command" "$@" ;;
 esac
 steps=                                  # is this for the exploration of schedules?
 while [ $# -gt 0 ]; do
@@ -168,7 +366,8 @@ while [ $# -gt 0 ]; do
         -s) ;;                          # separately: that is what we do anyway
         -[ID]*) define="$define $1" ;;
         -[lL]*|*.o|*.a|*.so) link="$link $1" ;;
-        --core|--r7rs) language=${1#--} ;;
+        --core) language=core strictly= ;;
+        --r7rs) language=r7rs strictly=--r7rs; options="$options --r7rs" ;;
         --steps) steps=--steps ;;
         -*) fail "unknown option $1 (tower --help shows them all)" ;;
         *)  [ -z "$input" ] || fail "one program at a time: $input or $1? (To run a program with arguments: tower run)"
@@ -242,7 +441,7 @@ else ls "$parts"; fi | xargs -r -P "${JOBS:-$(nproc)}" -I{} \
 
 # The runtime with default options is compiled once, by make. An archive, for -s, contains it.
 runtime=$root/build/runtime.a
-[ -z "$steps" ] || runtime=$root/build/explore.a
+[ -z "$steps" ] || { runtime=$root/build/explore.a; [ ! -w "$root/build" ] || make -s -C "$root" build/explore.a >&2; }
 case $output in *.a) runtime= ;; esac
 if [ -z "$runtime" ] || [ -n "$debug$CFLAGS" ] || [ ! -f "$runtime" ]; then
     runtime=

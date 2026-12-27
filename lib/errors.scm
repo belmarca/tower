@@ -64,7 +64,7 @@
 (define (%trap-message op a b)
   (cond ((eq? op 'arity) (%arity-message a b))
         ((eq? op '%need-flonum)          ; see flonum-call? in src/improve.scm
-         (string-append (%operation-name b) ": a complex number where the compiler expected a flonum; import (scheme complex) to allow this:"))
+         (string-append (%operation-name b) ": a complex number where the compiler expected a flonum; import (scheme complex), or use tower --r7rs, to allow this:"))
         ((and (eq? op 'memory) (not a)) "out of memory")
         ((assq op %trap-messages) => cdr)
         ((string-prefix? "output-port-" (symbol-name op)) "not an output port:")        ; the frame says who wanted one

@@ -1,5 +1,6 @@
 ;; Patterns and templates of macros: for syntax-rules, and for syntax-case and syntax.
 ;;
+;; Patterns with ellipses are from Kohlbecker and Wand, "Macro-by-Example", POPL 1987.
 ;; Both are translated once, to data (so that they can be constants), and then interpreted. The
 ;; variables of a pattern are numbered; matching puts their values into a vector. The value of a variable
 ;; under an ellipsis is a list of values.

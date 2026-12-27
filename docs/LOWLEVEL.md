@@ -5,7 +5,8 @@ loads and stores. It has the same syntax, the same macros and the same compiler.
 checks a type or fails. Parts of the runtime can be written in it once, instead of once for each host.
 
 This is a prototype. Strings (`lib/low.scm`), UTF-8, characters, tokens and short numbers in the buffers of ports for R7RS
-(`lib/r7rs/utf-8.scm`, `lib/r7rs/buffers.scm`), the shortest digits of flonums (`lib/r7rs/decimals.scm`) and a small virtual machine (`examples/vm.scm`) use it.
+(`lib/r7rs/utf-8.scm`, `lib/r7rs/buffers.scm`), the shortest digits of flonums (`lib/r7rs/decimals.scm`), the inner loops of large integers
+(`lib/digit-loops.scm`, `lib/digit-transforms.scm`) and a small virtual machine (`examples/vm.scm`) use it.
 
 ## In one example
 
@@ -71,6 +72,7 @@ are named `let`s.
 | type | what it is | literals |
 |---|---|---|
 | `word` | 64 bits. Addresses and bytes are words too | `5` `-1` `#xFF` |
+| `wide` | 128 bits, without a sign: the product of two words | |
 | `double` | a floating point number | `1.5` |
 | `value` | a tagged value, that the rest of the system understands | `#t` `()` `#\a` `"text"` `'(1 2)` `'name` |
 | `void` | nothing; only as a result | |
@@ -110,6 +112,11 @@ operation on words. So a raw word cannot get into a frame, a closure or a heap o
 | `(word->double w) (double->word x)` (truncates; it must fit) | casts | `cvtsi2sd cvttsd2si` | `Number`, `BigInt(Math.trunc(x))` |
 | `+ - * / = < > <= >= flsqrt flfloor` on doubles | the same | `addsd`... | the same |
 | `(eq? a b)` on values | `==` | `cmp` | `===` |
+| `(count-leading-zeros w) (count-trailing-zeros w)` (not of 0) | `__builtin_clzll`, `__builtin_ctzll` | `bsr bsf` | `Math.clz32` of the halves |
+| `(wide* a b) (word->wide a)`: of words without a sign | a product or cast to `unsigned __int128` | `mul`; `xor` | BigInt |
+| `+ -` on wide and wide or word, `<` on wide, `shift-left unsigned-shift-right` of a wide (by 0 to 127) | the same | `add adc`, `sub sbb`, `shld shrd` | BigInt, `asUintN(128, x)` |
+| `(low-word x) (high-word x)` | casts | nothing | `asIntN(64, x)`, `x >> 64n` |
+| `(quotient x w)` of a wide and a word; the result must fit in a word | `/` | `div` | BigInt |
 
 There is no operation that is about C, and none that a machine lacks. C sees plain functions, static in effect, that
 the C compiler inlines; an assembler would see registers and labels, as the code is already in the form of the
@@ -175,7 +182,7 @@ places: both add an operation to the table of primitives, and both are native co
 `runtime/c/system.c` calls them as `p_hash_bytes` and `p_find_symbol`: the same arrangement as for `%trap`, which the
 runtime also takes from the library.
 
-*The seed does not know about any of this*, and did not change. It has to run the compiler, and the compiler contains no
+*The seed does not know about any of this*: it skips the form. It has to run the compiler, and the compiler contains no
 low-level code: it only translates it. `string=?`, `string-hash`, `string-copy!` and `%find-byte` are part of the contract
 in [LANGUAGE.md](LANGUAGE.md); the seed implements them in C, Gambit in Scheme, and the compiled system in `lib/low.scm`,
 which only the compiler loads. This works as long as low-level code implements what the seed also has. If the *compiler*
@@ -282,7 +289,8 @@ variable for each operation.) And a new target has to provide the operations bef
 
 The low level is worth having for what is *new*: byte-code interpreters, parsers, codecs, checksums, matrices; and as
 the place where a second target with memory starts. Its value grows with the number of targets, and today there is
-one.
+one. The type `wide` came with large integers: their products need the high word of a product, and carries that stay in registers
+([NUMBERS.md](NUMBERS.md)). With it, 2 to 10 digits are added and multiplied in 55 to 70% of the time that ordinary code took.
 
 **Decided.** It is a feature for programs too, with this warning: a mistake in low-level code corrupts memory, and
 nothing else in the language can do that, except `define-host`. The compiler does not use it for itself, so the seed

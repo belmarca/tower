@@ -27,6 +27,44 @@ program one.scm <<'END'
 (print "one")
 END
 
+# ---- Projects
+try 64 "there is no project.scm"      tower build
+try 64 "there is no project.scm"      tower test
+try 64 'has small letters'            tower new Bad
+try 0  'a new project'                tower new colors
+try 0  'a new project'                tower new hello
+try 64 'hello exists already'         tower new hello
+sed -i 's|(uses)|(uses (colors (path "../colors")))|' hello/project.scm
+sed -i 's|(hello greeting)|(hello greeting) (prefix (colors greeting) c:)|; s|"world"|(c:greeting "world")|' hello/src/main.scm
+cd hello/src/hello
+try 0  'Hello, Hello, world!!'        tower run
+try 0  '1 passed'                     tower test
+cd ../..
+try 0  ''                             tower build
+try 0  'Hello, Hello, world!!'        build/hello
+echo '(import (scheme base)) (error "wrong" 5)' >tests/bad.scm
+try 1  'error: wrong 5'               tower test
+try 1  '1 of 2 failed'                tower test
+sed -i 's|(colors |(colours |' project.scm
+try 65 'has another name than here, colors: colours' tower run
+sed -i 's|(path .*|(path))))|' project.scm
+try 65 'expected (name (path "directory")) or (name "repository" "version"): (colours (path))' tower run
+echo '(display "no project")' >project.scm
+try 64 'there is no project.scm'      tower build
+cd ..
+
+# What a library has but nobody uses stays out, and so does what only that needs: with `eval', this would have 3.6 MB.
+mkdir geo; cat >geo/tools.sld <<'END'
+(define-library (geo tools) (export small huge) (import (scheme base) (scheme eval))
+  (begin (define (small x) (+ x 1)) (define (huge x) (eval x (environment '(scheme base))))))
+END
+echo '(import (scheme base) (scheme write) (geo tools)) (display (small 1))' >small.scm
+echo '(import (scheme base) (scheme write) (geo tools)) (display (huge (list (quote +) 1 1)))' >huge.scm
+try 0 ''  tower small.scm -o small
+try 0 '2' ./small
+try 0 '2' tower run huge.scm
+try 0 ''  test "$(wc -c <small)" -lt 1500000
+
 # ---- Arguments
 try 0  'tower run prog.scm arg'       tower --help
 try 64 'cannot read nosuch.scm'       tower nosuch.scm -o x
@@ -55,6 +93,13 @@ END
 scheme='env -u TOWER_LANGUAGE tower'
 try 0 '(1 1/2)'                       $scheme run which.scm
 try 0 '(2 0.5)'                       $scheme run --core which.scm
+echo '(import (scheme base) (scheme inexact) (scheme write)) (define (f x) (+ 1.0 (sqrt x))) (display (list (f 4) (f -4)))' >letter.scm
+try 70 'use tower --r7rs'             tower run letter.scm
+try 0 '(3.0 1.0+2i)'                tower run --r7rs letter.scm
+try 70 'use tower --r7rs'             tower run letter.scm             # not what was made of it last
+try 0 '' tower --r7rs letter.scm -o letter; try 0 '(3.0 1.0+2i)' ./letter
+try 0 '(3.0 1.0+2i)'                tower record --r7rs -o letter.replay letter.scm
+try 0 '(3.0 1.0+2i)'                tower replay letter.replay
 try 0 '(2 0.5)'                       $scheme --core run which.scm
 try 0 '(1 1/2)'                       tower run --r7rs which.scm
 try 0 '(2 0.5)'                       tower run which.scm
@@ -62,9 +107,13 @@ try 0 '(1 1/2)'                       $scheme run which.scm         # not what w
 try 0 '' $scheme which.scm -o which; try 0 '(1 1/2)' ./which
 try 0 '' $scheme --core which.scm -o which; try 0 '(2 0.5)' ./which
 try 0 'SEGMENT(f__main'               $scheme which.scm -c
-try 64 'tower record --core'          $scheme record which.scm
-try 64 'tower explore --core'         $scheme explore which.scm
+try 0 '(1 1/2)'                       $scheme record -o scheme.replay which.scm
+try 0 '(1 1/2)'                       tower replay scheme.replay
+try 0 '(1 1/2)'                       $scheme explore which.scm
+echo '(import (scheme base) (tower schedules)) (check-schedules (lambda () #f))' >schedules.scm
+try 65 'only for programs that are run with'  tower run schedules.scm
 try 0 '(2 0.5)'                       $scheme --core record -o which.replay which.scm
+try 0 '(2 0.5)'                       tower replay which.replay
 try 64 'not core or r7rs'             env TOWER_LANGUAGE=C tower run which.scm
 echo '(/ 1 2)' >which.in
 try 0 '1/2'                           sh -c "$scheme <which.in"

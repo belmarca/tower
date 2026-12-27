@@ -601,25 +601,6 @@ static inline double number_value(word w) { return IS_FIXNUM(w) ? (double)UNFIX(
         x = r_;                                                           \
     } while (0)
 
-/*
-** The sum of products a * b + c * d + e + f, where all are digits in base 2^60
-** except f, which may be up to 2 * 2^60 - 1, as a fixnum that has wrapped. So is the
-** high part of the result, which can be the next f. Tagged digits are digits * 8, and
-** so is this sum: the bits of its high part start in the first half, at the last one.
-**
-** Nearly always, both parts are needed: that they come from the halves of a union, and
-** not from a conversion, keeps GCC from multiplying twice.
-*/
-union digit_sum { unsigned __int128 all; word half[2]; };
-static inline union digit_sum digit_sum(word a, word b, word c, word d, word e, word f)
-{
-    return (union digit_sum){ (unsigned __int128)(a >> TAG_BITS) * b + (unsigned __int128)(c >> TAG_BITS) * d + e + f };
-}
-static inline word low_digit(union digit_sum s)   { return s.half[0] & DIGIT_MASK; }
-static inline word high_digit(union digit_sum s)  { return s.half[1] << 4 | (s.half[0] >> 60 & 8); }
-#define LOW_DIGIT(a, b, c, d, e, f)   low_digit(digit_sum(a, b, c, d, e, f))
-#define HIGH_DIGIT(a, b, c, d, e, f)  high_digit(digit_sum(a, b, c, d, e, f))
-
 /* Sets the C integer c to the result of the comparison. */
 #define COMPARE(c, a, operator, b, ...)                                   \
     do {                                                                  \
@@ -690,6 +671,8 @@ typedef double __attribute__((may_alias)) double_in_word;   /* GCC vectorizes lo
 #define WORD_QUOTIENT(a, b)     ((word)((sword)(a) / (sword)(b)))
 #define WORD_REMAINDER(a, b)    ((word)((sword)(a) % (sword)(b)))
 #define WORD_SHIFT_RIGHT(a, n)  ((word)((sword)(a) >> (n)))
+
+typedef unsigned __int128 wide;                             /* two words: products, sums of them */
 
 /* Memory at address p. It may hold anything, whatever C thinks it is. */
 typedef word   __attribute__((may_alias)) any_word;

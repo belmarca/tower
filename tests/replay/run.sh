@@ -117,6 +117,20 @@ if [ "$1" = --accept ]; then cp "$tmp/back" tests/replay/back.expected
 elif diff tests/replay/back.expected "$tmp/back"; then echo "replay: back done"
 else fail back; fi
 
+# A program in R7RS: another compiler, accessors with any name, and what is typed is read by another reader.
+make -s build/tower-r7rs-replay || exit 1
+timeout 60 bin/tower record --r7rs -s 1 -o "$tmp/log" tests/replay/scheme.scm > "$tmp/recorded" 2>&1
+[ $? = 70 ] && grep -q '^error: overdrawn "ann" -5' "$tmp/recorded" || { fail "scheme.scm"; cat "$tmp/recorded"; }
+for i in 1 2 3; do
+    timeout 60 bin/tower replay "$tmp/log" > "$tmp/replayed" 2>&1 < /dev/null; [ $? = 70 ] || fail "scheme.scm: status of replay"
+    cmp "$tmp/recorded" "$tmp/replayed" || fail "scheme.scm: another result"
+done
+timeout 120 bin/tower debug --replay "$tmp/log" < tests/replay/scheme.in 2>&1 |
+    sed 's/\b[0-9]\{12,18\}\b/N/g; s/at time [0-9]*/at time T/; s#\(lib/[a-z0-9/]*\.scm\):[0-9]*#\1#g' > "$tmp/scheme"
+if [ "$1" = --accept ]; then cp "$tmp/scheme" tests/replay/scheme.expected
+elif diff tests/replay/scheme.expected "$tmp/scheme"; then echo "replay: scheme done"
+else fail scheme; fi
+
 timeout 60 bin/tower record -o "$tmp/log" tests/replay/captured.scm > "$tmp/recorded" 2>&1
 printf ',when n\n,q\n' | timeout 60 bin/tower debug --replay "$tmp/log" > "$tmp/replayed" 2>&1
 grep -q 'n is still 5 here' "$tmp/replayed" && [ "$(grep -c 'd = 4' "$tmp/replayed")" = 1 ] || { fail "captured variable"; cat "$tmp/replayed"; }

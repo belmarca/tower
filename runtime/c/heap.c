@@ -37,10 +37,16 @@ static struct {
 
 /*
 ** What the collection in progress does with the objects of a block: nothing, as they are copies already;
-** copy them; or mark them, as they are large. One byte for each block, as nothing is looked up more often.
+** copy them; or mark them, as they are large. Nothing is looked up more often. So there is a byte for each block
+** of all addresses, not just of the heap: static data stay where they are, too, and nobody has to ask first whether
+** something is in the heap. The table is as large as a few of its pages, as the system makes the others only when they are written.
 */
 enum { STAYS, MOVES, MARKS };
-static unsigned char fate[HEAP_BLOCKS];
+#define ADDRESS_BITS  48
+#define BLOCK_SHIFT   __builtin_ctzl(BLOCK_BYTES)
+static unsigned char *fates;                                /* for address 0 on */
+static unsigned char *fate;                                 /* for block 0 on */
+#define FATE_OF(w)    (fates[(word)(w) >> BLOCK_SHIFT])     /* w: a pointer, with its tag or without */
 
 static word  *heap;                                         /* address of block 0 */
 static size_t blocks_used, blocks_limit;                    /* collect when used reaches limit */
@@ -91,12 +97,19 @@ static size_t most_alive(void)
 
 static size_t may_survive(void) { return most_alive() - most_alive() / 4; }
 
+static void *reserve(size_t bytes)                          /* addresses; memory comes when it is written */
+{
+    void *p = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (p == MAP_FAILED) fatal("cannot reserve address space for the heap");
+    return p;
+}
+
 void heap_init(void)
 {
-    char *p = mmap(NULL, HEAP_BLOCKS * BLOCK_BYTES, PROT_READ | PROT_WRITE,
-                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    if (p == MAP_FAILED) fatal("cannot reserve address space for the heap");
-    heap = (word *)p;
+    char *p = reserve((HEAP_BLOCKS + 1) * BLOCK_BYTES);
+    heap = (word *)(((uintptr_t)p + BLOCK_BYTES - 1) & ~(uintptr_t)(BLOCK_BYTES - 1));
+    fates = reserve((size_t)1 << (ADDRESS_BITS - BLOCK_SHIFT));
+    fate = &FATE_OF(heap);
     blocks_limit = MINIMUM_BLOCKS;
     char *s = getenv("TOWER_MEMORY");
     size_t megabytes = s ? strtoul(s, NULL, 10) : 0;
@@ -174,21 +187,21 @@ void add_root(word *place)
 struct range { word *start, *end; };
 struct ranges { struct range *at; size_t count, size; };
 
-#define WAITING 8
+#define WAITING 16
 
 struct worker {
     word *scan, *next, *end;                                /* the block being copied into */
     struct ranges grey;
     struct ranges holes;                                    /* room left in others, where something did not fit */
     word *waiting[WAITING];                                 /* grey words whose objects are on their way to the cache, */
-    unsigned turn;                                          /* the oldest of them: see `scan` */
+    unsigned turn;                                          /* the oldest of them: see `scan_words` */
 };
 
 static pthread_mutex_t collect_lock = PTHREAD_MUTEX_INITIALIZER;    /* for the following, and taking blocks */
 static struct ranges shared;
 static int working;                                         /* workers that may still find grey objects */
 static int hungry;                                          /* workers looking at `shared` */
-static int alone;                                           /* only one worker: no need for atomic operations */
+static int alone;                                           /* only one worker, also if others wake up: no need for atomic operations */
 
 static void push_range(struct ranges *r, word *start, word *end)
 {
@@ -240,31 +253,62 @@ static void change_block(struct worker *w, size_t n)
     w->end = w->next + BLOCK_WORDS;
 }
 
-static inline word *make_room(struct worker *w, size_t n)
-{
-    if (UNLIKELY((size_t)(w->end - w->next) < n)) change_block(w, n);
-    return w->next;
-}
-
-/* Most objects have so few words that a call of memcpy would take longer than to copy them. */
-static inline void copy_words(word *to, const word *from, size_t n)
-{
-    if (UNLIKELY(n > 32)) { memcpy(to, from, n * sizeof(word)); return; }
-    if (n % 2) *to++ = *from++, n--;
-#pragma GCC novector
-    for (size_t i = 0; i < n; i += 2) memcpy(to + i, from + i, 2 * sizeof(word));    /* one instruction to load, one to store */
-}
-
 /* gcc finds the following too large to put into `scan`. */
 #define ALWAYS_INLINE  inline __attribute__((always_inline))
 
-/* May this object move? If it is large, it is only marked. */
-static ALWAYS_INLINE int moves(struct worker *w, word *p)
+/*
+** Where we copy to: the fields of the worker, in registers while we scan. Whoever may change block writes them
+** back before (`make_room`). Objects end at `limit` at the latest: SLACK words before the end, see `copy_words`.
+*/
+struct space { word *next, *limit; };
+#define SLACK        7
+#define SPACE_OF(w)  { (w)->next, (w)->end ? (w)->end - SLACK : NULL }
+
+static ALWAYS_INLINE void make_room(struct worker *w, struct space *s, size_t n)
 {
+    if (LIKELY(s->next + n <= s->limit)) return;
+    w->next = s->next;
+    change_block(w, n + SLACK);
+    *s = (struct space)SPACE_OF(w);
+}
+
+/* One instruction to load, one to store. */
+static ALWAYS_INLINE void copy_two(word *to, const word *from) { memcpy(to, from, 2 * sizeof(word)); }
+
+/*
+** Most objects have so few words that a call of memcpy, or even a loop, would take longer than to copy them. So we copy four
+** words, or eight, also if the object has less: what follows it there is ours, and still empty, and it does no harm to have
+** read what follows it here. (But the sanitizers would complain.)
+*/
+#if defined __SANITIZE_THREAD__ || defined __SANITIZE_ADDRESS__
+#define UP_TO(m, n)  0
+#else
+#define UP_TO(m, n)  LIKELY((n) <= (m))
+#endif
+static ALWAYS_INLINE void copy_words(word *to, const word *from, size_t n)
+{
+    if (UP_TO(4, n)) { copy_two(to, from), copy_two(to + 2, from + 2); return; }
+    if (UP_TO(8, n)) { copy_two(to, from), copy_two(to + 2, from + 2), copy_two(to + 4, from + 4), copy_two(to + 6, from + 6); return; }
+    if (n > 32) { memcpy(to, from, n * sizeof(word)); return; }
+    if (n % 2) *to++ = *from++, n--;
+#pragma GCC novector
+    for (size_t i = 0; i < n; i += 2) copy_two(to + i, from + i);
+}
+
+/* The object that v points to is large: it stays, but is scanned, too. */
+static __attribute__((noinline)) void mark_large(struct worker *w, word v)
+{
+    word *p = UNTAG_PTR(v, TAG_OF(v));
     size_t b = BLOCK_OF(p);
-    if (b >= HEAP_BLOCKS || fate[b] == STAYS) return 0;     /* static data; or already the new address */
-    if (LIKELY(fate[b] == MOVES)) return 1;
     if (!__atomic_exchange_n(&block[b].marked, 1, __ATOMIC_RELAXED)) push_large(w, p, (size_t)block[b].end);
+}
+
+/* Does what the pointer v leads to move? If it is large, it is only marked. */
+static ALWAYS_INLINE int moves(struct worker *w, word v)
+{
+    unsigned f = FATE_OF(v);
+    if (f == MOVES) return 1;
+    if (UNLIKELY(f == MARKS)) mark_large(w, v);
     return 0;
 }
 
@@ -273,24 +317,27 @@ static ALWAYS_INLINE int moves(struct worker *w, word *p)
 ** others, the new value, as a pointer cannot be mistaken for a header.
 **
 ** Two workers may come to the same object. Both copy it, then try to put the new
-** address in the old object. The one who is late takes back its copy.
+** address in the old object. The one who is late takes back its copy. A worker that is `alone` need not ask: the
+** following is compiled twice, for this case and for the other.
 */
-static inline int claim(word *p, word *first, word moved)
+static ALWAYS_INLINE int claim(word *p, word *first, word moved, int alone)
 {
     if (alone) { *p = moved; return 1; }
     return __atomic_compare_exchange_n(p, first, moved, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 }
 
-static ALWAYS_INLINE word copy_object(struct worker *w, word *p)
+static ALWAYS_INLINE word copy_object(struct worker *w, struct space *s, word *p, int alone)
 {
     word first = __atomic_load_n(p, __ATOMIC_ACQUIRE);
     if (!IS_HEADER(first)) return first;
-    size_t n = OBJECT_WORDS(first);
-    word *to = make_room(w, n), v = TAG_PTR(to, TAG_OBJECT);
+    size_t n = HEADER_COUNT(first);
+    if (HEADER_KIND(first) == KIND_STRING) n = BYTES_TO_WORDS(n);
+    make_room(w, s, 1 + n);
+    word *to = s->next, v = TAG_PTR(to, TAG_OBJECT);
     to[0] = first;
-    copy_words(to + 1, p + 1, n - 1);
-    if (!claim(p, &first, v)) return first;
-    w->next += n;
+    copy_words(to + 1, p + 1, n);
+    if (!claim(p, &first, v, alone)) return first;
+    s->next = to + 1 + n;
 #ifdef REPLAY
     if (UNLIKELY(replay_header) && first == replay_header) replay_copied(to, p);
 #endif
@@ -302,40 +349,51 @@ static ALWAYS_INLINE word copy_object(struct worker *w, word *p)
 ** pairs that programs read one after the other. We stop at the end of a block, as others may already
 ** be scanning the pairs in there.
 */
-static ALWAYS_INLINE word copy_list(struct worker *w, word *p)
+static ALWAYS_INLINE word copy_list(struct worker *w, struct space *s, word *p, int alone)
 {
     word first = __atomic_load_n(p, __ATOMIC_ACQUIRE);
-    word *start = make_room(w, PAIR_WORDS), *to = start, *last = w->end - PAIR_WORDS;
-    while (!IS_MOVED(first)) {
+    if (IS_MOVED(first)) return TAG_PTR(MOVED_ADDRESS(first), TAG_PAIR);
+    make_room(w, s, PAIR_WORDS);
+    word *start = s->next, *to = start, *last = s->limit - PAIR_WORDS;
+    for (;;) {
         word rest = p[1];
         to[0] = first, to[1] = rest;
-        if (!claim(p, &first, MOVED_TO(to))) break;
+        if (!claim(p, &first, MOVED_TO(to), alone)) break;
 #ifdef REPLAY
         if (UNLIKELY(replay_header)) replay_copied(to, p);
 #endif
-        if (to != start) to[-1] = TAG_PTR(to, TAG_PAIR);    /* the cdr before */
         to += PAIR_WORDS;
+        if (!IS_PAIR(rest) || to > last || !moves(w, rest)) goto done;
         p = UNTAG_PTR(rest, TAG_PAIR);
-        if (!IS_PAIR(rest) || to > last || !moves(w, p)) { w->next = to; return TAG_PTR(start, TAG_PAIR); }
         first = __atomic_load_n(p, __ATOMIC_ACQUIRE);
+        if (IS_MOVED(first)) break;
+        to[-1] = TAG_PTR(to, TAG_PAIR);                     /* the cdr before */
     }
-    word moved = TAG_PTR(MOVED_ADDRESS(first), TAG_PAIR);
-    if (to == start) return moved;
-    to[-1] = moved;
-    w->next = to;
+    /* Somebody else has copied p. */
+    if (to == start) return TAG_PTR(MOVED_ADDRESS(first), TAG_PAIR);
+    to[-1] = TAG_PTR(MOVED_ADDRESS(first), TAG_PAIR);
+  done:
+    s->next = to;
     return TAG_PTR(start, TAG_PAIR);
 }
 
-static ALWAYS_INLINE word copy(struct worker *w, word v)
+static ALWAYS_INLINE word copy(struct worker *w, struct space *s, word v, int alone)
 {
-    return IS_PAIR(v) ? copy_list(w, UNTAG_PTR(v, TAG_PAIR)) : copy_object(w, UNTAG_PTR(v, TAG_OBJECT));
+    return IS_PAIR(v) ? copy_list(w, s, UNTAG_PTR(v, TAG_PAIR), alone) : copy_object(w, s, UNTAG_PTR(v, TAG_OBJECT), alone);
 }
+
+/* Is v a pair or an object? One instruction, `bt`: see FLONUM_TAGS. */
+#define POINTER_TAGS   ((uint32_t)0x06060606)
+#define IS_POINTER(v)  ((POINTER_TAGS >> ((v) & 31)) & 1)
 
 /* The new value of word v. */
 static word forward(struct worker *w, word v)
 {
-    word tag = TAG_OF(v);
-    return (tag == TAG_PAIR || tag == TAG_OBJECT) && moves(w, UNTAG_PTR(v, tag)) ? copy(w, v) : v;
+    if (!IS_POINTER(v) || !moves(w, v)) return v;
+    struct space s = SPACE_OF(w);
+    v = copy(w, &s, v, alone);
+    w->next = s.next;
+    return v;
 }
 
 /*
@@ -344,18 +402,35 @@ static word forward(struct worker *w, word v)
 **
 ** Much of that is waiting for memory. So we ask for the object that a word points to, let the word wait in a
 ** queue, and copy meanwhile what the oldest word there points to.
+**
+** A worker that is alone goes on with what it has copied meanwhile, and then with what the youngest word in the queue points to.
+** Others come back for that, to see if somebody is hungry (`work_on`).
 */
-static word *scan(struct worker *w, word *p, word *end)
+static ALWAYS_INLINE word *scan_words(struct worker *w, word *p, word *end, int alone)
 {
+    struct space s = SPACE_OF(w);
     unsigned turn = w->turn;
-    while (p < end) {
-        word v = *p, tag = TAG_OF(v);
-        if (tag == TAG_PAIR || tag == TAG_OBJECT) {
-            if (moves(w, UNTAG_PTR(v, tag))) {
-                __builtin_prefetch(UNTAG_PTR(v, tag));
-                word **oldest = &w->waiting[turn++ % WAITING], *place = *oldest;
+    for (;;) {
+        if (UNLIKELY(p >= end)) {
+            if (!alone) break;
+            if (w->scan == s.next) {
+                word **youngest = &w->waiting[(turn + WAITING - 1) % WAITING], *place = *youngest;
+                if (!place) break;
+                turn = youngest - w->waiting;
+                *youngest = NULL;
+                *place = copy(w, &s, *place, 1);
+            }
+            p = w->scan, end = w->scan = s.next;
+            continue;
+        }
+        word v = *p;
+        if (IS_POINTER(v)) {
+            if (moves(w, v)) {
+                __builtin_prefetch((void *)v);
+                word **oldest = &w->waiting[turn], *place = *oldest;
+                turn = (turn + 1) % WAITING;
                 *oldest = p;
-                if (place) *place = copy(w, *place);
+                if (LIKELY(place != NULL)) *place = copy(w, &s, *place, alone);
             }
         } else if (UNLIKELY(IS_HEADER(v) && HEADER_KIND(v) >= KIND_RAW)) {
             p += OBJECT_WORDS(v);
@@ -364,17 +439,23 @@ static word *scan(struct worker *w, word *p, word *end)
         p++;
     }
     w->turn = turn;
+    w->next = s.next;
     return p;
 }
+
+/* This one has scanned more at the end than it was asked for: where it stopped means nothing. */
+static __attribute__((noinline)) void scan_alone(struct worker *w, word *p, word *end) { scan_words(w, p, end, 1); }
+static __attribute__((noinline)) word *scan_with_others(struct worker *w, word *p, word *end) { return scan_words(w, p, end, 0); }
 
 /* Nothing else is grey: copy what the youngest word in the queue points to. Was there one? */
 static int copy_waiting(struct worker *w)
 {
     for (int i = 0; i < WAITING; i++) {
-        word **youngest = &w->waiting[--w->turn % WAITING], *place = *youngest;
+        w->turn = (w->turn + WAITING - 1) % WAITING;
+        word **youngest = &w->waiting[w->turn], *place = *youngest;
         if (!place) continue;
         *youngest = NULL;
-        *place = copy(w, *place);
+        *place = forward(w, *place);
         return 1;
     }
     return 0;
@@ -434,9 +515,10 @@ static void work_on(struct worker *w)
             continue;
         else if (!take_shared(&r))
             break;
-        while (r.start < r.end) {
+        if (alone) scan_alone(w, r.start, r.end);
+        else while (r.start < r.end) {
             if (UNLIKELY(__atomic_load_n(&hungry, __ATOMIC_RELAXED))) share(w, &r);
-            r.start = scan(w, r.start, alone || r.end - r.start < PIECE ? r.end : r.start + PIECE);
+            r.start = scan_with_others(w, r.start, r.end - r.start < PIECE ? r.end : r.start + PIECE);
         }
     }
     if (w->next) block[BLOCK_OF(w->end - 1)].end = w->next;
@@ -554,7 +636,10 @@ static void forward_place(word *place)
     word v = forward(&worker, *place);
     if (v != *place) *place = v;
 }
-static void scan_static(word *start, word *end) { scan(&worker, start, end); }
+static void scan_static(word *start, word *end)
+{
+    if (alone) scan_alone(&worker, start, end); else scan_with_others(&worker, start, end);
+}
 
 /* When everything reachable has been copied: the new value of object v, or 0 if it was not reached. */
 static word survivor(word v)
@@ -578,7 +663,7 @@ static word new_value(word v)
 #endif
 
 /* All other processors are stopped, and we, P, hold heap_lock. */
-static void collect(struct processor *P)
+static void collect(struct processor *P, int nobody_helps)
 {
     word *stacks = malloc(processor_count * sizeof(word));
     if (!stacks) fatal("out of memory");
@@ -591,7 +676,7 @@ static void collect(struct processor *P)
         block[b].marked = 0;
         fate[b] = block[b].use == SMALL ? MOVES : block[b].use == LARGE ? MARKS : STAYS;
     }
-    alone = processor_count == 1;
+    alone = nobody_helps;
 
     for (int i = 0; i < processor_count; i++) {
         forward_place(&stacks[i]);
@@ -601,7 +686,7 @@ static void collect(struct processor *P)
     for (size_t i = 0; i < root_count; i++) forward_place(roots[i]);
     if (visit_scheduler_roots) visit_scheduler_roots(forward_place);
     host_visit_roots(forward_place);
-    scan(&worker, __start_tower_data, __stop_tower_data);
+    scan_static(__start_tower_data, __stop_tower_data);
     for (word *s = __start_tower_symbols; s < __stop_tower_symbols; s += 1 + SYMBOL_FIELDS) forward_place(s + 1);     /* the value */
     visit_modules(scan_static);
 
@@ -661,9 +746,10 @@ static void collect(struct processor *P)
     if (blocks_limit > last) blocks_limit = last;
     /* Until the end of the next collection we will need this much: what is allocated before it, and
     ** what it copies. If it was more before, it may soon be more again, and memory from the system
-    ** is slower than copying to it: so give back what is too much little by little. */
+    ** is slower than copying to it: so give back what is too much little by little. For each processor two blocks more, as
+    ** a region and a copy end somewhere in a block: else a small heap would give some back each time, and ask for them again. */
     static size_t kept;
-    size_t needed = blocks_limit - blocks_used + live;
+    size_t needed = blocks_limit - blocks_used + live + 2 * processor_count + 1;
     kept -= kept / 8;
     if (kept < needed) kept = needed;
     release_memory(kept);
@@ -687,7 +773,7 @@ static void set_reserve(struct processor *P, word n) { __atomic_store_n(&P->rese
 static void wait_while_stopped(void)
 {
     while (stop) {
-        if (!collecting) { pthread_cond_wait(&resumed, &heap_lock); continue; }
+        if (!collecting || alone) { pthread_cond_wait(&resumed, &heap_lock); continue; }
         helpers++;
         pthread_mutex_unlock(&heap_lock);
         pthread_mutex_lock(&collect_lock);
@@ -752,9 +838,10 @@ static void stop_and_collect(struct processor *P)
     if (blocks_used > statistics.most_blocks) statistics.most_blocks = blocks_used;
     stop = 1;
     for (int i = 0; i < processor_count; i++) set_reserve(processors[i], HUGE_RESERVE);
+    int nobody_helps = running == 1;                        /* all others sleep, or wait for something */
     while (running > 1) pthread_cond_wait(&stopped, &heap_lock);
     ready = clock_ns();
-    collect(P);
+    collect(P, nobody_helps);
     statistics.collections++;
     statistics.blocks_copied += blocks_used - processor_count;
     statistics.stopping += ready - start;

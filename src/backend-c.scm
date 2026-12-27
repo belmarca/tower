@@ -234,7 +234,8 @@
         ((record? a) (if (flonum-var? a) (var-c a) (string-append "flonum_value(" (var-c a) ")")))
         (else (double-c (if (flonum? (cadr a)) (cadr a) 0.0)))))
 
-(define (declare-c v) (string-append (if (flonum-var? v) "double " "word ") (var-c v)))
+(define (type-c v) (cond ((flonum-var? v) "double") ((and low-level? (member (var-type v) '(wide (cell wide)))) "wide") (else "word")))
+(define (declare-c v) (string-append (type-c v) " " (var-c v)))
 (define (as-variable v a) (without-parentheses (if (flonum-var? v) (atom-double-c a) (atom-c a))))
 
 ;; ---- Operations --------------------------------------------------------------------------------
@@ -300,7 +301,6 @@
         (%numerator w #f "OBJECT_FIELD($1, 1)") (%denominator w #f "OBJECT_FIELD($1, 2)")
         (%digit-count w #f "FIX(COUNT_OF($1))") (%negative-bignum? t #f "KIND_OF($1) == KIND_NEGATIVE")
         (%digit-ref w #f "ELEMENT_AT($1, $2)") (%digit-set! n #f "ELEMENT_AT($1, $2) = $3")
-        (%low-digit w #f "LOW_DIGIT($1, $2, $3, $4, $5, $6)") (%high-digit w #f "HIGH_DIGIT($1, $2, $3, $4, $5, $6)")
         (%index? t #f "IS_FIXNUM($1) && (word)$1 < (word)$2")
         (%sum-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_ADD_OVERFLOWS($1, $2, &(word){0})")
         (%difference-fits? t #f "BOTH_FIXNUMS($1, $2) && !FIX_SUB_OVERFLOWS($1, $2, &(word){0})")
@@ -365,6 +365,11 @@
         (%word<= t #f "(sword)$1 <= (sword)$2") (%word>= t #f "(sword)$1 >= (sword)$2")
         (word->double d #f "(double)(sword)$1") (double->word w #f "(word)(sword)#1")
         (value->word w #f "$1") (word->value w #f "$1")
+        (count-leading-zeros w #f "(word)__builtin_clzl($1)") (count-trailing-zeros w #f "(word)__builtin_ctzl($1)")
+        (wide* w #f "(wide)(word)$1 * (word)$2") (word->wide w #f "(wide)(word)$1") ; (word), as -1 is an int in C
+        (%wide+ w #f "$1 + $2") (%wide- w #f "$1 - $2") (%wide+word w #f "$1 + (word)$2") (%wide-word w #f "$1 - (word)$2")
+        (%wide-shift-left w #f "$1 << $2") (%wide-shift-right w #f "$1 >> $2") (%wide< t #f "$1 < $2") (low-word w #f "(word)$1") (high-word w #f "(word)($1 >> 64)")
+        (%wide-quotient w #f "(word)($1 / (word)$2)")
         (load w #f "WORD_AT($1)") (store! n #f "WORD_AT($1) = $2")
         (load-byte w #f "BYTE_AT_ADDRESS($1)") (store-byte! n #f "BYTE_AT_ADDRESS($1) = $2")
         (load-double d #f "DOUBLE_AT($1)") (store-double! n #f "DOUBLE_AT($1) = #2")
@@ -1070,7 +1075,7 @@
     (if clash?
         (begin
           (emit "    {")
-          (for-each (lambda (m) (emit " " (if (flonum-var? (car m)) "double" "word") " " (var-c (car m)) "_new = "
+          (for-each (lambda (m) (emit " " (declare-c (car m)) "_new = "
                                       (as-variable (car m) (cadr m)) ";")) moves)
           (for-each (lambda (m) (emit " " (var-c (car m)) " = " (var-c (car m)) "_new;")) moves)
           (emit " }\n"))
@@ -1125,7 +1130,7 @@
 ;; differences while `low-level?' is true: literal numbers are words, and an operation
 ;; whose result is used only once is written where it is used, if nothing gets in its way.
 
-(define (low-type-c type) (case type ((void) "void") ((double) "double") (else "word")))
+(define (low-type-c type) (case type ((void) "void") ((double) "double") ((wide) "wide") (else "word")))
 (define (low-call-c p args)
   (string-append (low-procedure-c (low-procedure-name p)) "("
                  (commas (map (lambda (p a) (without-parentheses (if (eq? (cdr p) 'double) (atom-double-c a) (atom-c a))))

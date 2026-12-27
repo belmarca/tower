@@ -83,6 +83,7 @@
      begin-for-syntax bound-identifier=? datum->syntax define-for-syntax define-macro free-identifier=? generate-temporaries
      gensym identifier? local-expand make-variable-transformer quasisyntax syntax syntax->datum syntax->list
      syntax-case syntax-local-value syntax-source syntax-violation unsyntax unsyntax-splicing with-syntax)
+    ((tower schedules) check-schedules) ; lib/r7rs/schedules.scm
     ((tower core))                      ; all names of the core, but only by name: `import-set' in r7rs.scm
     ((tower specialize) as-known as-named as-unknown specialize specialized))) ; see r7rs-specialize.scm
 (define (built-in-libraries) (append r7rs-libraries tower-libraries))

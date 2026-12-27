@@ -21,10 +21,12 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Input and output that suspends the green thread and not the processor (epoll)
 - [x] Remove the timers of finished `select`s from the sleepers, rather than let them expire
 - [x] All schedules of small programs, checked one by one: `tower explore`, `make check-schedules` (docs/REPLAY.md)
+- [x] `tower record`, `replay`, `debug --replay` and `explore` for R7RS programs too, and `,step` `,next` `,break file:line` line by line (26 December)
 - [ ] The same for the queues of the processors, their sleep, and the order of stores in memory
 - [ ] Mutexes that spin a little when their owner is running
 - [x] A second `thread-raise!` cannot make a thread skip its clean-up: it is kept until that is done; `with-cleanup`
-- [ ] Replay: R7RS programs, executables, results of `define-host` procedures; on several processors (REPLAY.md, section 3)
+- [x] Replay is complete for now (26 December, the user: wind it down): what exists stays, and stays tested. Later, if ever: executables, results of
+  `define-host` procedures, several processors (REPLAY.md, section 3)
 - [x] What are the named threads doing? Also shown when there is a deadlock
 - [x] Interrupt a thread, raise an error in it, end it (`thread-interrupt!`, `thread-raise!`); control-C
       and deadlocks reach the main thread while it waits
@@ -325,6 +327,43 @@ Nothing waits for these; each says what is the case until you decide.
     versions at most), and types of parameters and results inside a module. The first is designed, the second only sketched; neither is built.
 20. (Not urgent.) **The processor's counters** (cache misses, wrong predictions) would make work on the collector and on memory less of a guess. They are closed here; opening them,
     `sudo sysctl kernel.perf_event_paranoid=1`, lowers a protection of the whole system until the next start. We manage without; tak, for which we first wanted them, is explained.
+
+## Ideas from Gerbil
+
+Read on 26 December 2026: the guide of Gerbil Scheme (https://cons.io), a language on top of Gambit. What fits here, in this order:
+1. **Types at the door, a worker behind it.** `(def (f (s : :string)) ...)`: the public entry checks, the body that known callers reach does not. We
+   have the two entries for direct functions already; branch `types` can use them for parameters that a person has declared.
+2. **Interfaces.** `(interface Readable (reading) => :fixnum)`; an operation is looked up once for a type and then called directly, or known while compiling. It
+   is the fast half of a meta-object protocol.
+3. **A dotted name with a type**, `(using (m : Meter) m.value)`: short, and after one check at the top the accesses need none. A macro over records would do.
+4. **Iteration that collects**: `(for/collect ((e (in-list l)) when (hit? e)) ...)`, a macro without closures.
+Not taken: Gerbil publishes no measurements of these on the pages we read, so each needs its own proof of gain.
+
+## Modules and projects (docs/PROJECTS.md)
+
+- [x] `project.scm`, `tower new`, `build`, `run`, `test`; projects that use others by path
+- [x] Projects of others by git tag: `tower add`, `fetch`, `vendor`, `publish`, `project.sums` (the user agreed on 26 December)
+- [ ] R7RS libraries compiled separately, for development builds; the release stays one program, so that calls between libraries cost nothing
+- [ ] `tower build --static`; binaries of Tower itself: what to do about GCC 15, which it needs on the user's machine?
+
+## Numerical code (docs/ARRAYS.md): very important to the user, 26 December
+
+- [ ] Counted loops over vectors of doubles: tests of the range before the loop, interruptions once for some 1000 rounds, so that gcc vectorizes. 2 to 6 times
+- [ ] `(tower blas)`, `(tower lapack)`; an array type after SRFI 231; whole expressions and index notation as one loop nest
+
+## Ideas from Rust and Lean 4, for performance
+
+- [x] What do our checks cost? With `TRAP` as unreachable, so that gcc deletes every check that can only end in an error, the twelve programs of bench/real
+  execute 12.1% fewer instructions (12.9% without argument counts as well), but take only 6% less time (26 December, least of 9 runs by turns, on a
+  busy machine; from 0.81 for infer to 1.08 for diff). So much, and no more, can proofs, types and ranges bring by removing checks. What they allow besides,
+  raw numbers in records and variables, is not in this number.
+- [ ] Tiny loops: several steps for one test of interruptions. `assq` executes 40% of the instructions of Gambit's compiler (`make check-gsc`), 14 for each element, 3 of
+  them for this test. In C, a list of 70: 1.83 ns for each element, 1.48 without the test, 1.53 with one test for 4 steps; without type checks 1.49,
+  so those cost nothing. After the merge of `calls-3`, for all small loops that call nothing and allocate nothing.
+- [ ] Loops without intermediate lists: `map`, `filter`, `fold` and `vector-map` over each other's results become one loop (Rust's iterators)
+- [ ] Specialized copies of procedures by the types of their arguments, not only by closures (Rust's generics); after the branch `types`
+- [ ] Update in place of what nobody else holds (Ullrich, de Moura: *Counting Immutable Beans*, 2019; Lean 4), by analysis and not by counting. A
+  continuation that is entered twice breaks it, so none may be captured in between
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.

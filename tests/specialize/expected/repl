@@ -24,7 +24,7 @@ new #<procedure>
 small> small> 6
 small> error: small: unknown variable y
   0 in look-up (examples/languages/small.scm:42): x = y, env = ()
-  1 in %map1 (lib/macros.scm:31): f = #<procedure examples/languages/small.scm:75>, l = (y)
+  1 in %map1 (lib/macros.scm:30): f = #<procedure examples/languages/small.scm:75>, l = (y)
   2 in fail (examples/languages/small.scm:62): args = (y), f = #<procedure examples/languages/small.scm:101>, x = (fact y), env = ((#f (fact y)) (#f (set! x ...) x) (#f (define x 5)) (x #...
   3 in fail (examples/languages/small.scm:24): rest = (), x = (fact y), l = ((fact y)), forms = ((fact y)), return = #<procedure examples/languages/small.scm:22>, env = ((#f (fact y)) (#f (set! x ...) x) (#f (define x 5)) (x #...
 1> 3

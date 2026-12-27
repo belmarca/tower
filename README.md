@@ -1,7 +1,8 @@
 # Tower
 
-(A working name.) A Scheme system, R7RS-small, that compiles itself to readable C, built from nothing but
-a C compiler. Below Scheme is a smaller language, the core, in which the system itself is written.
+(A working name.) A Scheme system, R7RS-small, that compiles to readable C, built from nothing but a C compiler.
+Below Scheme is a smaller language, the core, in which the system itself is written: the compiler for the core compiles
+itself, and it also compiles the front end for R7RS. [What is written in what](docs/R7RS.md#what-is-written-in-what).
 
     $ make -j8                    # 2300 lines of C interpret the compiler, which compiles itself
     $ make quick                  # after a change in src/, lib/ or runtime/: seconds, but not from the seed
@@ -116,6 +117,8 @@ In the core language: `bin/tower run --core primes.scm`.
 - [REGEXP](docs/REGEXP.md): regular expressions, in linear time, compiled if they are constants
 - [SPECIALIZE](docs/SPECIALIZE.md): compilers from interpreters: partial evaluation, `define-language`, `#lang`
 - [PERFORMANCE](docs/PERFORMANCE.md): what was tried to make programs faster, and what it brought
+- [PROJECTS](docs/PROJECTS.md): `tower new`, `build`, `test`; libraries of a project, and projects that use others
+- [ARRAYS](docs/ARRAYS.md): a proposal for numerical code, with first measurements against numpy
 - [DEBUGGING](docs/DEBUGGING.md): backtraces, traces, breakpoints, profiles
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened
 
@@ -132,4 +135,4 @@ makes them a quarter to a third smaller; `LDFLAGS=-Wl,-z,nopack-relative-relocs`
 
 The tests and benchmarks need Python 3.11 and the sanitizers of GCC (packages `libasan` and
 `libtsan`, where they are not part of gcc). Some tests are only done if zlib is there. For
-`make check-gambit`, Gambit.
+`make check-gambit`, Gambit. `make check-gsc GAMBIT=directory` compiles Gambit's own compiler, 33,000 lines, and compares the C that it writes.

@@ -30,6 +30,7 @@
            (list 'call '(global %read-literal) (list 'quote (get-output-string port)))))))
 
 (set! installed-libraries (lambda () library-directory))
+(set! fetched-libraries (lambda () (fetched-projects)))
 
 (define unbound-names '())
 (set! warn-unbound
@@ -58,7 +59,9 @@
   (expand-r7rs-file path #t
     (lambda (library literals program exported)
       ;; Literals come with the library: they are there before the program starts.
-      (compile-items (append library literals) (then-exit (set-uncaught program)) exported))))
+      (compile-items (append library literals)
+                     (then-exit (set-uncaught (if steps? (announce-variables (map announce-accesses program)) program)))
+                     exported))))
 (define (set-uncaught program) (cons '(set-global! %uncaught (global r7:uncaught)) program))
 
 (define (r7rs-library-file name library?) (split-clauses (expand-file (string-append library-directory "r7rs/" name) library?)))
@@ -66,7 +69,8 @@
   (let* ((r7rs (r7rs-library-file "all.scm" #t))
          (items (append (without-definitions '(%brief %operand-texts %more-operand-rules %hidden-prefixes)   ; it has its own
                                             (separate-names core r7rs))
-                       r7rs)))
+                       r7rs
+                       (if steps? (r7rs-library-file "schedules.scm" #t) '()))))
     (set! library-procedures (defined-names items))                                             ; a program calls them directly
     items))
 
@@ -98,6 +102,7 @@
   (set! library-items '())
   (set! loading '())
   (set! library-root "")
+  (set! project-directories '())
   (set! source-file "")
   (set! instance "eval:")
   (set! literal (lambda (x) (list 'quote x)))
@@ -118,13 +123,16 @@
 (define (expand-r7rs-file path with-eval? f)
   (let* ((library (r7rs-library (expand-library #t)))
          (main (new-module "main:")))
+    (if steps? (set! mark-form mark-position))
     (set! library-root (directory-of path))
+    (set! project-directories (find-project library-root))
     (set! source-file path)
     (let ((forms (read-source-file path #f)))
       ;; Without any import, everything is there.
       (if (not (any (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms))
           (import! (map car r7rs-libraries) main))
-      (set! complex-numbers 'possible)   ; until the program or one of its libraries asks for them
+      ;; Until the program or one of its libraries asks for them; or the option --r7rs does, for all programs.
+      (set! complex-numbers (if (eq? compiler-language 'r7rs-strict) 'wanted 'possible))
       (let* ((items (expand-program forms main))
              (eval-items (if (and with-eval? (uses-eval? items)) (r7rs-library-file "eval.scm" 'in-program) '())))
         (define theirs (split-clauses (at-run-time (reverse library-items))))
@@ -143,8 +151,29 @@
     (table-set! new 'r7:gensym 'gensym)  ; it makes symbols, and works everywhere
     (replace-globals items new)))
 
-;; Does the program, or a library it uses, refer to a procedure of lib/r7rs/eval.scm?
-(define (uses-eval? items) (refers-to? (map car evaluator) (append library-items items)))
+;; Does the program refer to a procedure of lib/r7rs/eval.scm, itself or by a procedure of a library that it uses?
+(define (uses-eval? items)
+  (and (refers-to? (map car evaluator) (append library-items items))
+       (refers-to? (map car evaluator) (append (reached-items items library-items) items))))
+;; What `items' use of the others, directly or not. An item that is no definition of a procedure may do something, so it counts.
+(define (reached-items items others)
+  (let ((procedures (make-table)) (reached '()))
+    (define (visit! x)
+      (core-any? (lambda (e)
+                   (if (and (pair? e) (eq? (car e) 'global)) (reach! (cadr e)))
+                   #f)
+                 (if (eq? (car x) 'define) (caddr x) x)))
+    (define (reach! name)
+      (let ((x (table-ref procedures name #f)))
+        (when x
+          (table-set! procedures name #f)
+          (set! reached (cons x reached))
+          (visit! x))))
+    (define (procedure? x) (and (eq? (car x) 'define) (pair? (caddr x)) (memq (car (caddr x)) '(lambda case-lambda))))
+    (for-each (lambda (x) (if (procedure? x) (table-set! procedures (cadr x) x))) others)
+    (for-each (lambda (x) (when (not (procedure? x)) (set! reached (cons x reached)) (visit! x))) others)
+    (for-each visit! items)
+    reached))
 (define (refers-to? names items)
   (define (refers? x)
     (core-any? (lambda (e) (and (pair? e) (eq? (car e) 'global) (memq (cadr e) names)))
@@ -160,3 +189,29 @@
                          (append-map (lambda (e) (if (pair? (cdr e)) (list (cddr e)) '()))
                                      (table-ref library-exports (car l) '())))
                        (built-in-libraries)))))
+
+;; ---- tower explore --------------------------------------------------------------------------
+
+;; What src/steps.scm does for the core. Here, macros and record types have become core forms before we see them. So positions come first, by `mark-form' of
+;; src/r7rs.scm, and then all accesses in these forms are announced: those to records are in the accessors.
+(define (mark-position x expand)
+  (let ((place (position-of-forms (list x))) (e (expand)))
+    (if (or (not place) (not (pair? e)) (memq (car e) '(quote global lambda))) e
+        (list 'begin (list 'set-global! '%at (list 'quote place)) e))))
+
+(define (announce-accesses x)
+  (define (walk x at)
+    ;; The operands may have been on other lines: say again where we are.
+    (define (announce operation f)
+      (let ((vars (map (lambda (a) (new-var 'operand)) (cddr x))))
+        (list 'let (map (lambda (v a) (list v (walk a at))) vars (cddr x))
+              (cons 'begin (append (if at (list (list 'set-global! '%at at)) '())
+                                   (list (f operation vars) (append (list 'prim (cadr x)) vars)))))))
+    (define (element operation vars) (step operation (car vars) (cadr vars) ''#f))
+    (match x
+      (('begin ('set-global! '%at place) e) (list 'begin (cadr x) (walk e place)))
+      (('prim '%record-ref _ ''0) (map-core (lambda (y) (walk y at)) x))       ; the type
+      (('prim (? (lambda (op) (memq op '(%record-ref vector-ref %vector-ref))) op) _ _) (announce step:read element))
+      (('prim (? (lambda (op) (memq op '(%record-set! vector-set! %vector-set!))) op) _ _ _) (announce step:write element))
+      (_ (map-core (lambda (y) (walk y at)) x))))
+  (walk x #f))

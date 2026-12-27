@@ -7,6 +7,13 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 
 | idea | from | where |
 |---|---|---|
+| Evaluation by closures: `eval`, the REPL and procedural macros | Feeley, Lapalme: *Using Closures for Code Generation*, Computer Languages 12(1), 1987, pages 47 to 66 | lib/eval.scm |
+| The collector | Cheney: *A Nonrecursive List Compacting Algorithm*, CACM 1970 | runtime/c/heap.c |
+| The shortest decimal digits of a flonum | Steele, White: *How to Print Floating-Point Numbers Accurately*, PLDI 1990; Burger, Dybvig: *Printing Floating-Point Numbers Quickly and Accurately*, PLDI 1996, which ours follows | lib/numbers.scm |
+| Quasiquotation | Bawden: *Quasiquotation in Lisp*, 1999 | src/r7rs.scm |
+| Patterns of macros | Kohlbecker, Wand: *Macro-by-Example*, POPL 1987 | src/patterns.scm |
+| Specialization | partial evaluation: Futamura, 1971; Jones, Gomard, Sestoft: *Partial Evaluation and Automatic Program Generation*, 1993 | src/specialize.scm, docs/SPECIALIZE.md |
+| Processors that steal threads from each other | work stealing: Blumofe, Leiserson: *Scheduling Multithreaded Computations by Work Stealing*, FOCS 1994 | runtime/c/scheduler.c |
 | Flonums inside of tagged words | Melançon, Serrano, Feeley: *Float Self-Tagging*, 2025 | runtime/c/word.h, docs/VALUES.md |
 | Hygiene | Flatt: *Binding as Sets of Scopes*, POPL 2016. Some names of syntactic forms are Racket's | src/scopes.scm, docs/EXPANDER.md |
 | Continuations that become jumps | `block` and `return-from` of Common Lisp; CMUCL (its internals manual, *ICR representation of non-local exits*) keeps local exits apart from the others, which alone need code at run time | src/lower.scm, docs/IR.md |
@@ -15,10 +22,15 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | All schedules of threads | source sets: Abdulla, Aronis, Jonsson, Sagonas, POPL 2014; bounds: Musuvathi, Qadeer, PLDI 2007, and Coons, Musuvathi, McKinley, OOPSLA 2013 | lib/explore.scm, docs/REPLAY.md |
 | Regular expressions in linear time | all threads of the automaton at once: Thompson, *Regular Expression Search Algorithm*, CACM 1968; the best first, with their groups: Rob Pike's matcher, as Russ Cox describes it | lib/regexp.scm, docs/REGEXP.md |
 | Libraries lib/srfi | the interfaces are those of the SRFI documents and their authors, srfi.schemers.org; the code is ours. `vector-unfold!` of SRFI 133 does as Chibi Scheme where the text is silent | lib/srfi |
+| Tests of ranges once before a loop | Rajiv Gupta, *Optimizing array bound checks using flow analysis*, ACM LOPLAS 1993; loops without tests between two with them: Java's HotSpot compiler | src/counted.scm |
 | Vectors of raw doubles, and raw doubles in records | the interface: SRFI 160, John Cowan and Shiro Kawai; the idea: Gambit's `f64vector` and flonum fields of structures (Marc Feeley and others), read and not copied | lib/srfi/160/f64.sld, src/places.scm, docs/FLONUMS.md |
-| Hash tables that keep the order of insertion | the layout of Python's dictionaries, Raymond Hettinger's idea; Fibonacci hashing: Knuth, *The Art of Computer Programming*, volume 3, 6.4. Gambit's tables (`lib/mem.c`), too, get their order back at the first use after a collection; we measured against them | lib/hash.scm, lib/srfi/69.sld |
+| Hash tables that keep the order of insertion, and the table of identities in `lib/r7rs/data.scm` | the layout of Python's dictionaries, Raymond Hettinger's idea; Fibonacci hashing: Knuth, *The Art of Computer Programming*, volume 3, 6.4. Gambit's tables (`lib/mem.c`), too, get their order back at the first use after a collection; we measured against them | lib/hash.scm, lib/srfi/69.sld |
 | Division of large integers | Burnikel, Ziegler, 1998; by a constant: Möller, Granlund, 2011 | lib/digits.scm |
 | Multiplication modulo a prime | Montgomery, 1985; Harvey, 2014 | lib/digits.scm |
+| Hash tables that keep the order of insertion | the layout of Python's dictionaries, Raymond Hettinger's idea; Fibonacci hashing: Knuth, *The Art of Computer Programming*, volume 3, 6.4. Gambit's tables (`lib/mem.c`), too, get their order back at the first use after a collection; we measured against them | lib/hash.scm, lib/srfi/69.sld |
+| Division of large integers | Burnikel, Ziegler, 1998, lib/digits.scm; by a constant: Möller, Granlund, 2011; by hand: Knuth, *The Art of Computer Programming*, volume 2, 4.3.1, algorithm D | lib/digit-loops.scm |
+| Multiplication modulo a prime | Montgomery, 1985; Shoup's quotient and Harvey, 2014 | lib/digit-transforms.scm |
+| Greatest common divisor of two words | J. Stein, 1967; Knuth, volume 2, 4.5.2, algorithm B | lib/digit-loops.scm |
 | Square root of large integers | Zimmermann: *Karatsuba square root*, 1999 | lib/integers.scm |
 | The name of a symbol as a constant string, not copied | Chez Scheme's `symbol->string` returns it, too (tried with 10.4.1) | lib/r7rs/strings.scm |
 | Hash codes of texts, 8 bytes at a time | a multiplication, then the high half brought down, as in MurmurHash, Austin Appleby | lib/r7rs/strings.scm |
@@ -28,13 +40,15 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 
 | source | what we took from it |
 |---|---|
-| Gambit (Marc Feeley and others) | we compare with it, and check that it can run our compiler with the same result (`make check-gambit`) |
+| Gambit (Marc Feeley and others) | we compare with it, and check that it can run our compiler with the same result (`make check-gambit`). Its compiler, read from the user's own copy, is also our largest test program (`tests/gambit-compiler`): nothing of it is in this repository |
+| Go's modules (Russ Cox: *Minimal Version Selection*, 2018) and Rust's Cargo | the model of docs/PROJECTS.md, and its commands |
 | Chez Scheme (R. Kent Dybvig and others) | the measure for calls and returns: docs/FASTER.md counts our instructions beside its. A procedure tests for space only on the ways that need it, as seen in the code that version 10.4.1 generates: `place-tests` in src/backend-c.scm. One test covers all frames of usual size of a procedure (M. Flatt and R. K. Dybvig, Compiler and Runtime Support for Continuation Marks, PLDI 2020): `credit` in the same file |
 | Siskind: *Flow-Directed Lightweight Closure Conversion* and the compiler Stalin, 1999; Shivers: *Control-Flow Analysis in Scheme*, PLDI 1988 | types that flow through a whole program: src/places.scm, in their simplest form, one type for each place (docs/TYPES.md) |
 | Melançon, Feeley, Serrano: *Static Basic Block Versioning*, ECOOP 2024; Chevalier-Boisvert, Feeley, ECOOP 2015 | docs/FASTER.md: what versions by types can give |
 | Farvardin, Reppy: *From Folklore to Fact*, PLDI 2020 | the return jump is not what makes calls slow |
 | Flatt, Dybvig: *Compiler and Runtime Support for Continuation Marks*, PLDI 2020 | one-shot continuations that are found when they are returned to: why ours cannot be joined to the stack again, docs/RUNTIME.md |
 | Sivaramakrishnan and others: *Retrofitting Effect Handlers onto OCaml*, PLDI 2021 | no stack test in small leaf functions: ours leave it out on ways that take no space and just return, `place-tests` in src/backend-c.scm |
+| Gerbil Scheme, https://cons.io, by Dimitris Vyzovitis and others | read for ideas (docs/ROADMAP.md, *Ideas from Gerbil*); nothing is built from it yet |
 | Bélanger, Feeley: *A Scheme Foreign Function Interface to JavaScript Based on an Infix Extension*, 2021, and *A Foreign Function Interface between Gambit Scheme and CPython*, 2022 | foreign code by a switch of the reader, in the spirit of quasiquotation; a macro decides the meaning; splices are parameters of a function made once (docs/INFIX.md) |
 | Gambit's reader of infix syntax (Marc Feeley and others; `lib/_io.scm`, `lib/_six`) | compared by size with ours (docs/INFIX.md) |
 | DeVito, Hegarty, Aiken, Hanrahan, Vitek: *Terra: A Multi-Stage Language for High-Performance Computing*, PLDI 2013 | a typed low-level language inside of a dynamic one (docs/INFIX.md) |
@@ -47,4 +61,5 @@ docs/FASTER.md lists more papers, with what each of them says.
 ## To be completed
 
 This page was begun on 25 December 2026 from the names that the sources mention. An idea that came from somewhere and is not named in the code is missing
-here, too. Whoever wrote a part adds what it owes.
+here, too. Whoever wrote a part adds what it owes. On 26 December the user missed Feeley and Lapalme; a search for other
+classic techniques found the collector, printing of flonums, quasiquotation, patterns, specialization and work stealing.

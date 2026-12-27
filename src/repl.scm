@@ -48,6 +48,7 @@
 ")
 
 (define repl-input stdin)
+(define (input-changed) (void))          ; after repl-input was replaced: for a reader that keeps its port
 (define replay-command #f)               ; more commands, see replay.scm
 (define repl-frames '())                 ; those that ,f selects from
 

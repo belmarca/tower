@@ -1,0 +1,9 @@
+(balance-of a)
+,when (balance-of a)
+(account-owner a)
+l
+,when (balance-of a)
+(balance-of a)
+,go
+,q
+,q

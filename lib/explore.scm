@@ -582,7 +582,8 @@
         ((eq? outcome 'changes) "the program does not do the same thing each time: it must create all that it changes itself")
         ((eq? (car outcome) 'failed) (cadr outcome))
         ((eq? (car outcome) 'result) (string-append "wrong result: " (%brief (cadr outcome) 200)))
-        (else (string-append "error in " (%label-of-thread (cadr outcome)) ": " (condition->string (caddr outcome))))))
+        (else (string-append "error in " (%label-of-thread (cadr outcome)) ": " (%outcome-text (caddr outcome))))))
+(define (%outcome-text c) (condition->string c))          ; R7RS programs have another
 
 (define (%label-of-thread t)
   (if (thread-name t) (%name->string (thread-name t)) (%object-label t)))

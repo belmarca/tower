@@ -22,7 +22,9 @@
 ;;; of the index is the number of collections, (%gc-count), when all such keys had their places,
 ;;; or #f if there are none. If there has been a collection since, or there is one during the search,
 ;;; whoever looks for such a key goes through all entries, and makes a new index for the next
-;;; one. So this ends, however many collections there are. Gambit's tables (Marc Feeley and others; lib/mem.c) also
+;;; one. So this ends, however many collections there are. If a key is found by its address alone, so that same means eq?,
+;;; its code in `entries' is 1, and low-level procedures of lib/r7rs/data.scm do all that: these take no time in the sense of
+;;; `tower replay' (docs/REPLAY.md), as how long a search takes is different in each run. Gambit's tables (Marc Feeley and others; lib/mem.c) also
 ;;; get their order back at the first use after a collection.
 ;;;
 ;;; **Threads.** Several can look things up in a table at once: a new index takes the place of
@@ -38,6 +40,7 @@
           hash string-hash string-ci-hash hash-by-identity)
   (import (scheme base) (scheme char) (scheme cxr)
           (rename (only (tower core) %hash %mix %text=? %same-texts %hash-text %hash-words %type:text text-chars string-hash symbol-hash %gc-count
+                        %address-find %address-scan %address-fill!
                         fixnum? flonum? bignum? ratio? %complex? %complex-real %complex-imaginary
                         %fx< %fx>= %fxand %fxor %fxxor %wrap+ %wrap- %wrap* %shift-left %shift-right)
                   (string-hash bytes-hash)))
@@ -52,16 +55,18 @@
       (let ((n (%shift-right (%wrap* (%fxxor n (%shift-right n 32)) 880753656798294137) 30)))
         (%fxand (%fxxor n (%shift-right n 12)) 2147483646)))
     ;; An address is a fixnum when its tag has been cleared (docs/VALUES.md, rule 2).
+    ;; Not 1, which is for keys that are nothing but an address.
     (define-syntax address-code (syntax-rules () ((_ x) (%fxor (code (%fxand x -1)) 1))))
+    (define (odd-code c) (if (eq? c 0) 3 (%fxor c 1)))
     ;; Of a fixnum or symbol. That of a symbol is not that of the string.
     (define (word-code x) (code (if (fixnum? x) x (%fxxor (symbol-hash x) 1))))
 
     (define (eq-code x)
-      (cond ((pair? x) (address-code x))
+      (cond ((pair? x) 1)
             ((or (fixnum? x) (symbol? x)) (word-code x))
             ((char? x) (code (- -1 (char->integer x))))
             ((or (flonum? x) (null? x) (boolean? x)) (code (%hash x)))
-            (else (address-code x))))
+            (else 1)))
     ;; Another kind of number that eqv? compares by value must be added here.
     (define (eqv-code x)
       (cond ((or (bignum? x) (ratio? x)) (code (%hash x)))
@@ -75,7 +80,7 @@
     (define (equal-code x)
       (cond ((or (pair? x) (vector? x))
              (let ((s (hash-nodes 255 x)))
-               (%fxor (code (%shift-right s 10)) (%fxand (%shift-right s 8) 1))))
+               (if (eq? (%fxand s 256) 0) (code (%shift-right s 10)) (odd-code (code (%shift-right s 10))))))
             ((string? x) (string-code x))
             ((bytevector? x) (code (+ 1 (bytes-hash x))))
             (else (eqv-code x))))
@@ -98,7 +103,7 @@
             (else
              (let ((h (equal-code x)) (s (%wrap- s 1)))
                (cond ((eq? (%fxand h 1) 0) (blend s h))
-                     ((eq? (%fxand s 512) 0) (blend (%fxor s 256) h))
+                     ((eq? (%fxand s 512) 0) (blend (%fxor s 256) (if (eq? h 1) (address-code x) h)))
                      (else (blend s 7)))))))
     (define (hash-word s x)
       (if (eq? (%fxand s 255) 0) s (blend (%wrap- s 1) (if (fixnum? x) x (symbol-hash x)))))
@@ -235,13 +240,23 @@
     (define-syntax find
       (syntax-rules ()
         ((_ t k h)
-         (if (eq? (%fxand h 1) 0)
-             (let ((index (index-of t))) (search index t k h))
-             (find-moving t k h)))))
+         (cond ((eq? (%fxand h 1) 0) (let ((index (index-of t))) (search index t k h)))
+               ((eq? h 1) (find-address t k))
+               (else (find-moving t k h))))))
     (define (place t key) (let ((h (code-of t key))) (find t key h)))
 
-    ;; The code of a key whose code is known to depend on an address
-    (define-syntax moving-code (syntax-rules () ((_ hash k) (if hash (hash k) (address-code k)))))
+    ;; As many steps wherever things are, and whenever they move.
+    (define (find-address t k)
+      (let ((mark (collections (index-of t))))
+        (if (and mark (not (eq? mark (%gc-count)))) (renew-index! t)))
+      (let* ((index (index-of t)) (at (%address-find index (entries-of t) k)))
+        (if (or (%fx>= at 0) (not (collections index)) (eq? (collections index) (%gc-count)))
+            at
+            (%address-scan (entries-of t) (used-of t) k))))     ; another processor has just made a collection
+    (define (renew-index! t)
+      (set-index! t (make-index (hash-of t) (entries-of t) (used-of t) (- (vector-length (index-of t)) 1))))
+
+    ;; A key with an address somewhere inside
     (define (find-moving t k h)
       (let ((index (index-of t)))
         (cond ((not (collections index)) -1)
@@ -249,14 +264,13 @@
                (let ((at (search index t k h)))
                  (cond ((%fx>= at 0) at)
                        ;; Not there, if h and the index are from after the last collection.
-                       ((and (eq? h (let ((hash (hash-of t))) (moving-code hash k))) (eq? (collections index) (%gc-count))) -1)
+                       ((and (eq? h ((hash-of t) k)) (eq? (collections index) (%gc-count))) -1)
                        (else (find-moved t k)))))
               (else (find-moved t k)))))
     ;; Make a new index for the next search. This one looks through the entries, which is right whatever moves.
     (define (find-moved t k)
       (let ((entries (entries-of t)) (used (used-of t)) (index (index-of t)))
-        (if (not (eq? (collections index) (%gc-count)))
-            (set-index! t (make-index (hash-of t) entries used (- (vector-length index) 1))))
+        (if (not (eq? (collections index) (%gc-count))) (renew-index! t))
         (let loop ((at 0))
           (cond ((>= at used) -1)
                 ((let ((key (vector-ref entries at))) (same-key? t key k)) at)
@@ -275,17 +289,15 @@
                  (loop (index-next i index))))))))
 
     (define (make-index hash entries used size)
-      (let ((index (new-index size)) (collections (%gc-count)))         ; before we look at any address
-        (let next ((at 0))
-          (if (%fx< at used)
-              (let ((h (vector-ref entries (%wrap+ at 2))))
-                (cond ((%fx< h 0) #f)       ; a hole
-                      ((eq? (%fxand h 1) 0) (place! index h at))
-                      (else
-                       (vector-set! index size collections)
-                       (let ((k (vector-ref entries at))) (place! index (moving-code hash k) at))))
-                (next (%wrap+ at 3)))
-              index))))
+      (let* ((index (new-index size)) (collections (%gc-count)) (kinds (%address-fill! index entries 0 used)))
+        (if (not (eq? kinds 0)) (vector-set! index size collections))   ; counted before we looked at any address
+        (if (%fx< 1 kinds)
+            (let next ((at 0))
+              (if (%fx< at used)
+                  (let ((h (vector-ref entries (%wrap+ at 2))))
+                    (if (and (%fx< 1 h) (eq? (%fxand h 1) 1)) (place! index (hash (vector-ref entries at)) at))
+                    (next (%wrap+ at 3))))))
+        index))
 
     ;; The entries are full: leave out the holes, and take a size of which at most half is used then.
     (define (make-room! t)
@@ -318,7 +330,7 @@
             ;; Its address may have changed since h was computed. If the others have moved too, the index is
             ;; no longer good for any of them: no number of collections is -1.
             (let ((now (%gc-count)))
-              (let ((hash (hash-of t))) (place! index (moving-code hash k) at))
+              (if (eq? h 1) (%address-fill! index entries at (%wrap+ at 3)) (place! index ((hash-of t) k) at))
               (if (not (eq? (collections index) now))
                   (vector-set! index (- (vector-length index) 1) (if (collections index) -1 now)))))
         (set-used! t (%wrap+ at 3))))

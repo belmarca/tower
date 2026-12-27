@@ -4,7 +4,7 @@
 
 ;; The front end serves two masters. For the program's `eval' it knows only the standard
 ;; libraries (see `provide-eval'); for us, also those that the program has loaded. This is our
-;; side: ((exports loading library-root instance warn-unbound) . module), where module is the program's top level.
+;; side: ((exports loading library-root instance warn-unbound project-directories) . module), where module is the program's top level.
 (define our-world #f)
 
 ;; Of what is typed, other names may be defined later.
@@ -12,9 +12,9 @@
   (let ((message (forgotten-import symbol))) (if message (warn #f message symbol))))
 
 (define (in-our-world thunk)
-  (define (world) (list library-exports loading library-root instance warn-unbound))
+  (define (world) (list library-exports loading library-root instance warn-unbound project-directories))
   (define (enter! w)
-    (set! library-exports (car w)) (set! loading (cadr w)) (set! library-root (caddr w)) (set! instance (cadddr w))
+    (set! library-exports (car w)) (set! loading (cadr w)) (set! library-root (caddr w)) (set! instance (cadddr w)) (set! project-directories (list-ref w 5))
     (set! warn-unbound (car (cddddr w))))
   (%expanding
    (lambda ()
@@ -27,8 +27,10 @@
 
 ;; ---- Read, evaluate, print --------------------------------------------------------------------
 
+(define (typed-into port) (make-reader port (lambda (pair line) (identity-set! source-places pair (cons "typed" line))) #f '()))
 (define typed-forms                      ; its port is also that of (current-input-port)
-  (make-reader stdin (lambda (pair line) (identity-set! source-places pair (cons "typed" line))) #f '()))
+  (typed-into stdin))
+(set! input-changed (lambda () (set! typed-forms (typed-into repl-input))))
 (set! read-with-lines (lambda (port) (%read-next typed-forms)))
 
 (set! evaluate
@@ -109,8 +111,48 @@
     (lambda (l ours)
       (filter (lambda (f) (not (%frame-from? f '("lib/control.scm" "src/scopes.scm" "src/patterns.scm" "src/r7rs.scm")))) (core-frames l ours)))))
 
-;; The front end does not mark lines, so ,step only stops at calls: of all that the program
-;; and its libraries define, or that was typed.
+;; ---- Going on line by line --------------------------------------------------------------------------
+
+;; As in src/debugger.scm: the definition is expanded again, with marks where a new line starts. Here it is an `item' of
+;; the expander, which knows its scopes, and what its names mean is known by its module.
+(set! note-item!
+  (lambda (item module)
+    (let ((place (place-of (list (item-source item)))))
+      (if (and place (= current-phase 0))
+          (let ((lines '()))
+            (define (walk x)
+              (cond ((stx? x) (walk (stx-datum x)))
+                    ((pair? x)
+                     (let ((p (identity-ref source-places x #f)))
+                       (if (and p (string=? (car p) (car place))) (set! lines (cons (cons #f (cdr p)) lines))))
+                     (walk (car x))
+                     (walk (cdr x)))))
+            (if (not (circular? (strip (item-source item)))) (walk (item-source item)))
+            (table-set! sources-known (item-variable item) (make-written (item-variable item) item lines (car place) module)))))))
+(define (item-source item) (let ((form (item-form item))) (if (procedure-form? form) (procedure-form-source form) form)))
+
+(set! expand-by-lines
+  (lambda (source)
+    (define line #f)                     ; that of the expression around
+    (define (mark x expand)
+      (let* ((place (identity-ref source-places x #f)) (outer line)
+             (new? (and place (string=? (car place) (written-file source)) (not (eqv? (cdr place) outer)))))
+        (if new? (set! line (cdr place)))
+        (let ((e (expand)) (here line))
+          (set! line outer)
+          (if (or (not new?) (not (pair? e)) (memq (car e) '(quote global lambda))) e
+              (list 'begin (list 'call '(global %at-line) (list 'quote (position-in source here)) (list 'quote (core-source (strip x)))) e)))))
+    (expanding
+      (lambda ()
+        (in-our-world
+          (lambda ()
+            (set! mark-form mark)
+            (let ((e (try (lambda () (in-module (written-scope source) (lambda () (expand-item (written-x source)))))
+                          (lambda (c) (set! mark-form #f) (r7:raise c)))))
+              (set! mark-form #f)
+              e)))))))
+
+;; ,step stops at calls of all that the program and its libraries define, or that was typed.
 (define program-names '())
 (set! steppable-names
   (lambda ()
@@ -123,17 +165,22 @@
   (let ((debug (debugger run)))
     (lambda (path arguments)
       (set! keep-source? #t)
-      (set! note-program!
-        (lambda (module items)
-          (set! program-names (defined-names items))
-          (set! our-world (cons (list library-exports loading library-root instance warn-of-forgotten-import) module))))
+      (watch-program!)
       (debug path arguments))))
+(define (watch-program!)                 ; what is typed later means what it means in the program
+  (set! note-program!
+    (lambda (module items)
+      (set! program-names (defined-names items))
+      (set! our-world (cons (list library-exports loading library-root instance warn-of-forgotten-import project-directories) module)))))
+(define (debug-recorded-r7rs run)
+  (let ((debug (replayer run #t)))
+    (lambda (log ignored) (watch-program!) (debug log ignored))))
 
 (define (r7rs-repl files)
   (let ((module (new-module "main:")))
     (import! (map car r7rs-libraries) module)
     (set! keep-source? #t)
-    (set! our-world (cons (list library-exports '() "" "" warn-of-forgotten-import) module))
+    (set! our-world (cons (list library-exports '() "" "" warn-of-forgotten-import (find-project "")) module))
     (provide-eval)
     (set! %interaction-environment module)
     (repl files)))

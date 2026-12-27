@@ -51,7 +51,6 @@
     (bignum? 1 bool test pure) (ratio? 1 bool test pure)
     (%ratio 2 any pure alloc) (%numerator 1 any pure) (%denominator 1 any pure)
     (%digit-count 1 fix pure) (%digit-ref 2 fix pure) (%digit-set! 3 none) (%negative-bignum? 1 bool test pure)
-    (%low-digit 6 fix pure) (%high-digit 6 fix pure)
     (%sum-fits? 2 bool test pure) (%difference-fits? 2 bool test pure) (%product-fits? 2 bool test pure)
     (%fx-sum-fits? 2 bool test pure) (%fx-difference-fits? 2 bool test pure) (%fx-product-fits? 2 bool test pure)
     (%index? 2 bool test pure)
@@ -97,7 +96,7 @@
 
 ;; Procedures provided by the target's runtime: (name number-of-arguments).
 (define runtime-procedures
-  '((make-vector 2) (make-f64vector 2) (%make-record 2) (make-string 2) (substring 3) (%string-append 2) (%short-subtext 3) (%short-append 3) (%make-digits 1) (%finish-digits! 3)
+  '((make-vector 2) (make-f64vector 2) (%make-record 2) (make-string 2) (substring 3) (%string-append 2) (%short-subtext 3) (%short-append 3) (%make-digits 1) (%new-digits 1)
     (string->symbol 1) (%substring->symbol 3) (make-symbol 1) (apply 2) (call/cc 1) (%call/cc-or 2) (%exit-to 2) (%call-at 2)
     (%suspend 1) (%schedule 0) (%poke 1) (%ready! 1) (%yield 0) (%sleep-until 2) (%cancel-sleep 1) (%wait-for-fd 4) (%cancel-wait-for-fd 2) (%core-count 0)
     (%read 4) (%write 4) (%open 2) (%close 1) (%error-text 1) (%exit 1) (%clock 0) (%terminal? 1)

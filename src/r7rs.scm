@@ -162,13 +162,15 @@
 (define (expand-r7rs x set)
   (cond ((stx? x) (expand-r7rs (stx-datum x) (join set (stx-scopes x))))
         ((symbol? x) (expand-identifier x set))
-        ((pair? x)
-         (let ((meaning (if (identifier? (car x)) (lookup (car x) set) #f)))
-           (cond ((special? meaning) ((special-expander meaning) (plain-form x) set))
-                 ((macro? meaning) (use-macro meaning x set))
-                 (else (expand-application (plain-form x) set)))))
+        ((pair? x) (if mark-form (mark-form x (lambda () (expand-form-r7rs x set))) (expand-form-r7rs x set)))
         ((null? x) (r7rs-error "() is not an expression, quote it" x))
         (else (constant (strip x)))))
+(define (expand-form-r7rs x set)
+  (let ((meaning (if (identifier? (car x)) (lookup (car x) set) #f)))
+    (cond ((special? meaning) ((special-expander meaning) (plain-form x) set))
+          ((macro? meaning) (use-macro meaning x set))
+          (else (expand-application (plain-form x) set)))))
+(define mark-form #f)                    ; for the debugger: (x expand) gives the core form of x, perhaps with a mark
 (define (use-macro macro x set) (within x (lambda () (expand-r7rs (apply-macro macro x set) '()))))
 
 (define (plain-form x) (let ((new (plain x))) (if (eq? new x) x (at-place-of x new))))
@@ -625,6 +627,7 @@
             (cons (base 'cond) (map clause (cddr x)))))))
 
 ;; Constant parts of the template stay as they are: only what surrounds an unquote is taken apart.
+;; Expanded by walking through the template with its depth of nesting: Bawden, "Quasiquotation in Lisp", 1999.
 (define-r7rs-macro 'quasiquote
   (lambda (x)
     (define (constant x set) (list (base 'quote) (wrap x set)))
@@ -885,21 +888,27 @@
 (define (library-exists? name)
   (or (table-has? library-exports (library-key name)) (if (library-path name) #t #f)))
 
-;; (a b 1) is in a/b/1.sld, next to the main program, or else among those that come with us: lib/srfi/.
+;; (a b 1) is in a/b/1.sld, next to the main program; or in its project, or one that that uses (src/r7rs-project.scm);
+;; or else among those that come with us: lib/srfi/.
 (define library-root "")
+(define project-directories '())         ; ((name or #f . directory) ...)
 (define (installed-libraries) #f)        ; their directory, if there is one: src/r7rs-compile.scm
 (define (library-path name)
   (let ((file (string-append (string-join (map (lambda (x) (if (symbol? x) (symbol-name x) (number->string x))) name) "/") ".sld")))
     (any (lambda (directory)
            (let ((path (if directory (string-append directory file) #f)))
              (if (and path (r7:file-exists? (utf8->text path))) path #f)))
-         (list library-root (installed-libraries)))))
+         (append (list library-root)
+                 (map cdr (filter (lambda (p) (or (not (car p)) (eq? (car p) (car name)))) project-directories))
+                 (list (installed-libraries))))))
 ;; Positions do not tell where we are installed: C code and backtraces are the same everywhere.
 (define (shown-path path)
   (let ((directory (installed-libraries)))
     (if (and directory (string-prefix? directory path))
         (string-append "lib/" (substring path (string-length directory) (string-length path)))
-        path)))
+        (let ((fetched (fetched-libraries)))
+          (if (and fetched (string-prefix? fetched path)) (substring path (string-length fetched) (string-length path)) path)))))
+(define (fetched-libraries) #f)          ; where projects of others are: src/r7rs-project.scm
 
 ;; The global variables of library (a b) are named (a b)x. No symbol of the core
 ;; contains a parenthesis.
@@ -929,6 +938,8 @@
          (let ((l (import-set (cadr x))))
            (for-each (lambda (r) (check-form (and (list? r) (= (length r) 2)) x) (entry (car r) l)) (cddr x))
            (map (lambda (e) (let ((r (assq (car e) (cddr x)))) (if r (cons (cadr r) (cdr e)) e))) l)))
+        ((and (equal? x '(tower schedules)) (not steps?))
+         (r7rs-error "only for programs that are run with `tower explore':" x))
         (else (find-library x))))
 
 ;; (for-syntax set ...) imports for the next phase, and can contain others.
@@ -987,9 +998,11 @@
 ;; and definitions (define g e), as src/optimize.scm wants them.
 (define (expand-top-level forms module)
   (in-module module (lambda () (expand-definitions forms (module-scopes module)))))
+(define (note-item! item module) (void)) ; for the debugger, which may expand it again
 (define (expand-definitions forms set)
   (map (lambda (item)
          (let ((e (expand-item item)))
+           (if (and keep-source? (item-variable item)) (note-item! item current-module))
            (if (item-variable item) (list 'define (item-variable item) e) e)))
        (scan-forms forms set (lambda () #f) define-global!)))
 

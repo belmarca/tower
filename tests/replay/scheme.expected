@@ -1,0 +1,23 @@
+N
+(#(N N N N) 1267650600228229401496703205376)
+"caughté"
+(3000 3000)
+at time T
+error: overdrawn "ann" -5
+  0 in %main
+1> -5
+1> (balance-of a) is still 0 here; it changes right after this:
+at time T
+  0 in work (tests/replay/scheme.scm:6): l = (5)
+  1 in %main
+1> "ann"
+1> (5)
+1> (balance-of a) is still 70 here; it changes right after this:
+at time T
+  0 in work (tests/replay/scheme.scm:6): l = (70 5)
+  1 in %main
+1> 70
+1> at time T
+error: overdrawn "ann" -5
+  0 in %main
+1> 

@@ -66,4 +66,6 @@
 (t "promise reentry" (letrec ((c 0) (p (delay (begin (set! c (+ c 1)) (if (> c 5) c (force p)))))) (force p)) 6)
 (t "make-promise" (list (promise? (make-promise 1)) (force 7) (force (make-promise (make-promise 1)))) (list #t 7 1))
 (t "eval" (eval '(let ((x 2)) (* x 3)) (environment '(scheme base))) 6) (t "eval env" (guard (e (#t 'err)) (eval '(display 1) (environment '(scheme base)))) 'err)
+(t "append copies" (let* ((l (list 1 2)) (c (append l '()))) (set-car! c 5) (list l c (eq? l (append '() l)) (eq? l (append l)))) '((1 2) (5 2) #t #t))
+(t "append copies, more" (let* ((l (list 1 2)) (c (apply append (list l '() '())))) (set-car! c 5) l) '(1 2)) (t "append atom" (append '() 5) 5)
 (finish)

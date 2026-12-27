@@ -1,5 +1,6 @@
 ;; The partial evaluator: (specialized e) -> what is left of e when all that is
-;; known about it at compile time has been done. See docs/SPECIALIZE.md.
+;; known about it at compile time has been done. See docs/SPECIALIZE.md. The field: Jones, Gomard,
+;; Sestoft, "Partial Evaluation and Automatic Program Generation", 1993.
 ;;
 ;; It runs the core language on *symbolic* values, in continuation-passing style:
 ;; (pe x env ctx k) returns the code for "evaluate x, then do what k says". An
