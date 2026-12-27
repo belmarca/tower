@@ -7,7 +7,7 @@
 ;;; ordinary: the result is negative, -errno (see `socket-error'). A time limit that has passed is `timed-out'.
 
 (host-declare (c "#include <errno.h>" "#include <netinet/in.h>" "#include <netinet/tcp.h>" "#include <signal.h>" "#include <string.h>"
-                 "#include <sys/sendfile.h>" "#include <sys/socket.h>" "#include <unistd.h>"
+                 "#include <sys/sendfile.h>" "#include <sys/socket.h>" "#include <time.h>" "#include <unistd.h>"
                  ""
                  "/* What a system call returned, or else -errno: errno is only good until something else runs. */"
                  "#define RESULT(call)  ({ long r_ = (call); r_ < 0 ? -errno : r_; })"))
@@ -40,6 +40,9 @@
 (define-host (%send-file (to int) (from int) (at int64) (count size)) ssize blocking
   (c "off_t offset = at;" "return RESULT(sendfile(to, from, &offset, count));"))
 (define-host (%shut-down (fd int)) int (c "RESULT(shutdown(fd, SHUT_WR))"))
+
+;; Nanoseconds, as `%clock', but some milliseconds late: for time limits, and never a system call.
+(define-host (late-clock) int64 (c "struct timespec t;" "clock_gettime(CLOCK_MONOTONIC_COARSE, &t);" "return t.tv_sec * 1000000000 + t.tv_nsec;"))
 
 ;; Do it until it need not wait, or until (wait) says that the time is over.
 (define-macro (waiting-by wait operation)
@@ -78,10 +81,10 @@
 ;; Close it after an answer to somebody who may still be sending. To close with bytes unread is to break the
 ;; connection, and the other side could lose the answer. So say that there is no more, and read what comes, for a while.
 (define (socket-close-gently fd)
-  (define until (+ (%clock) 1000000000))
+  (define until (+ (late-clock) 1000000000))
   (define buffer (make-string 4096 0))
   (if (= (%shut-down fd) 0)
       (let loop ((left 100))
-        (let ((time (- until (%clock))))
+        (let ((time (- until (late-clock))))
           (if (and (> left 0) (> time 0) (> (socket-receive! fd buffer 0 4096 (/ time 1e9)) 0)) (loop (- left 1))))))
   (socket-close fd))

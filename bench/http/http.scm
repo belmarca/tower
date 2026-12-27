@@ -23,7 +23,7 @@
   buffer                                ; a string; grows up to head-limit
   start                                 ; first byte that belongs to no request so far
   end                                   ; and the end of what has arrived
-  until)                                ; %clock: when the head must be there; #f before its first byte
+  until)                                ; late-clock: when the head must be there; #f before its first byte
 
 (define-record request
   connection method path query
@@ -45,9 +45,9 @@
       (set-connection-end! c (- end start)))
     (cond ((< end length)
            (let* ((until (connection-until c))
-                  (n (socket-receive! (connection-socket c) buffer end length (if until (/ (- until (%clock)) 1e9) idle-time))))
+                  (n (socket-receive! (connection-socket c) buffer end length (if until (/ (- until (late-clock)) 1e9) idle-time))))
              (cond ((> n 0)
-                    (if (not until) (set-connection-until! c (+ (%clock) (* head-time 1000000000))))
+                    (if (not until) (set-connection-until! c (+ (late-clock) (* head-time 1000000000))))
                     (set-connection-end! c (+ end n)))
                    ((and until (= n timed-out)) (refuse 408))
                    (else (refuse #f)))))
@@ -72,19 +72,19 @@
        (let loop ((i from) (j 0))
          (or (= i to) (and (= (lower (byte-ref s i)) (byte-ref name j)) (loop (+ i 1) (+ j 1)))))))
 
-(define token-bytes                     ; what a method or the name of a header is made of
-  (let ((s (make-string 256 0)))
-    (for-each (lambda (ch) (byte-set! s (char->integer ch) 1))
+(define byte-kinds                      ; 2: what a method or the name of a header is made of; 1: other text; 0: control characters
+  (let ((s (make-string 256 1)))
+    (for-each (lambda (i) (if (not (= i 9)) (byte-set! s i 0))) (cons 127 (iota 32)))
+    (for-each (lambda (ch) (byte-set! s (char->integer ch) 2))
               (string->list "!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"))
     s))
-(define (token-end s from to)
-  (let loop ((i from)) (if (and (< i to) (= (byte-ref token-bytes (byte-ref s i)) 1)) (loop (+ i 1)) i)))
+(define (skip-kind s from to least)
+  (let loop ((i from)) (if (and (< i to) (>= (byte-ref byte-kinds (byte-ref s i)) least)) (loop (+ i 1)) i)))
+(define (token-end s from to) (skip-kind s from to 2))
+(define (visible? s from to) (= (skip-kind s from to 1) to))
 (define (blank? b) (or (= b 32) (= b 9)))
 (define (skip-blanks s from to) (let loop ((i from)) (if (and (< i to) (blank? (byte-ref s i))) (loop (+ i 1)) i)))
 (define (drop-blanks s from to) (let loop ((i to)) (if (and (> i from) (blank? (byte-ref s (- i 1)))) (loop (- i 1)) i)))
-(define (visible? s from to)            ; no control characters
-  (let loop ((i from))
-    (or (= i to) (let ((b (byte-ref s i))) (and (or (> b 31) (= b 9)) (not (= b 127)) (loop (+ i 1)))))))
 
 ;; Is the word in this list, whose elements commas separate?
 (define (listed? s from to word)
@@ -100,7 +100,7 @@
 
 ;; The next request. (refuse status) if there is a mistake in it; #f if there is none, as the client has gone.
 (define (read-request c refuse)
-  (set-connection-until! c (if (< (connection-start c) (connection-end c)) (+ (%clock) (* head-time 1000000000)) #f))
+  (set-connection-until! c (if (< (connection-start c) (connection-end c)) (+ (late-clock) (* head-time 1000000000)) #f))
   (if (= (connection-start c) (connection-end c)) (begin (set-connection-start! c 0) (set-connection-end! c 0)))
   (let* ((end (request-line-end c refuse)) (s (connection-buffer c)) (start (connection-start c)) (to (+ start end))
          (method-end (token-end s start to))
@@ -183,11 +183,11 @@
 
 ;; The value of the first header with this name, in lower case, or #f. Only before the answer is sent and the next request read.
 (define (request-header r name)
-  (let ((s (connection-buffer (request-connection r))) (to (request-headers-end r)))
+  (let ((s (connection-buffer (request-connection r))) (to (request-headers-end r)) (length (string-length name)))
     (let loop ((at (request-headers r)))
       (and (< at to)
-           (let ((colon (%find-byte s 58 at to)) (end (%find-byte s 13 at to)))
-             (if (name-at? s at colon name)
+           (let ((colon (+ at length)) (end (%find-byte s 13 at to)))
+             (if (and (< colon end) (= (byte-ref s colon) 58) (name-at? s at colon name))
                  (let ((value (skip-blanks s (+ colon 1) end))) (substring s value (drop-blanks s value end)))
                  (loop (+ end 2))))))))
 
