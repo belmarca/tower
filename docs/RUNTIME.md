@@ -123,16 +123,24 @@ frames that have been returned to, nor what only they refer to: it puts what is 
 loop over a lazy structure could keep all of it alive, if the first collection had come in the middle of making a part of it. A stack of more than half a block,
 and those of threads that wait, are left as they are.
 
-Three things make copying fast (`scan` and `copy_list` in heap.c):
+These things make copying fast (`scan_words` and `copy_list` in heap.c):
 
 - *Lists stay in order.* After a pair comes the pair in its cdr. Programs find the next pair next to the last one, and so does
   the next collection.
-- *Objects are asked for before they are needed.* A word that points to an object still to be copied waits in a queue of eight, while the
+- *Objects are asked for before they are needed.* A word that points to an object still to be copied waits in a queue of 16, while the
   processor fetches the object. This is worth most where the live data does not fit into the cache.
 - *Work is divided when somebody has none.* Every 64 words a worker looks if another one is hungry, and gives it a range, or
   half of its own. Before, a list of short lists was copied by one worker alone.
 
-Only processors that were running a thread help. In a program with one busy thread the collector works alone, however many processors there are.
+- *One look tells what to do with a pointer.* There is a byte for each block of all addresses, not just of the heap, so static data need no test
+  of their own: a shift and a load. That the table is for 2^48 addresses costs nothing, as only the pages with a block of the heap are ever written.
+- *Small objects are copied without a loop*, four words or eight, also if they have less. So the space that a worker copies into ends 7 words before
+  its block does.
+- *A worker that is alone* writes the new address without compare-and-swap, and goes on scanning what it has just copied without leaving `scan_words`: the
+  same text, compiled a second time.
+
+Only processors that were running a thread help. In a program with one busy thread the collector works alone, however many processors there are; what
+wakes up meanwhile waits for the end.
 
 Measured against the collector before, CPU time of the collector in ms, the least of 4 runs by turns on a busy machine (load 40), one processor. The
 number of collections and the memory are the same. The programs are ecraven's (`tools/r7rs-benchmarks`), the last two ours.
@@ -145,11 +153,22 @@ number of collections and the memory are the same. The programs are ecraven's (`
 | dynamic | 738 | 484 | binary-trees | 75 | 68 |
 | nboyer | 3040 | 1787 | sboyer | 465 | 263 |
 
-What loses: a chain that goes through the car, or through a field of vectors or records, and nothing else. There the queue holds one
-object at a time, and prefetching comes too late: such a chain of 1500000 pairs took 3.8 s instead of 3.0.
+The last three of the list, and a queue of 16 instead of 8, came later. Time of the collector in ms, the least of 7 runs by turns, one processor (load 10);
+each program keeps many objects of one kind, and replaces them at random:
 
-Tried without gain: queues of 4 and 16 (the same within the noise); prefetching what the word 8 further on points to (in dynamic 60% of the gain of
-the queue); copying at once, without the queue, what lies near the last object (slower by up to 46%: a jump that cannot be predicted).
+| | before | now | | before | now |
+|---|--:|--:|---|--:|--:|
+| trees of pairs | 28.2 | 24.6 | vectors of 2 to 40 | 76.3 | 74.6 |
+| lists | 13.7 | 12.0 | strings | 40.4 | 27.9 |
+| records | 115 | 94.6 | large and small ones | 148 | 121 |
+| association lists | 76.4 | 56.0 | hardly anything | 6.6 | 2.4 |
+| closures | 101 | 90.6 | four threads | 64.4 | 55.9 |
+
+A chain that goes through the car, or through a field of vectors or records, and nothing else, gains nothing from the queue, as that holds one object at a time.
+
+Tried without gain: a queue of 4 (records 11% slower than with 8), of 8 (records, closures 17% slower than with 16), of 24 and 32 (these are the same, but trees
+28% and 39% slower: probably since they are copied in another order, and the next collection finds them scattered); prefetching for writing (the same); prefetching what the word 8 further on points to
+(in dynamic 60% of the gain of the queue); copying at once, without the queue, what lies near the last object (slower by up to 46%: a jump that cannot be predicted).
 
 The next collection happens when twice as much has been allocated as was found alive, so the cost of collection is
 proportional to that of allocation. (With as much, not twice, 12 programs that allocate a lot take 20% more CPU time and 7% less memory at their
