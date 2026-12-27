@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The web server of this directory against others: see README.md.
 
-    bench/http/run.py                                   all of it: some 25 minutes
+    bench/http/run.py                                   all of it: some 30 minutes
     bench/http/run.py --share .1                        with a tenth of the time for each measurement: 3 minutes
     bench/http/run.py --system tower,go --workers 1 --only small,calc --mode close
 
@@ -78,6 +78,8 @@ def free_port():
             except OSError: continue
             return port
 
+started = []                                                # all processes, for the end
+
 class Server:
     def __init__(self, system, workers, cpus, port, www, tmp, gerbil):
         self.port, self.system, self.processes = port, system, []
@@ -87,6 +89,7 @@ class Server:
             with open(f'{self.logs}/output-{i}', 'w') as output:
                 self.processes.append(subprocess.Popen(['taskset', '-c', ','.join(map(str, cpus)), *command], stdin=subprocess.DEVNULL, stdout=output,
                                                        stderr=output, start_new_session=True, env={**os.environ, **environment}))
+                started.append(self.processes[-1])
         cpus = cpus[:workers]
         if system == 'tower':
             start([out + '/server', www, str(self.port), log], cpus, TOWER_CORES=str(workers))
@@ -97,15 +100,19 @@ class Server:
         elif system == 'node':
             start(['node', HERE + '/controls/server.mjs', www, str(self.port), log, str(workers)], cpus)
         else:                                               # a process for each worker, on a processor of its own
-            for i in range(workers):
-                gxhttpd = [gerbil + '/run.sh', 'env', f'GERBIL_LOADPATH={gerbil}/build/lib:{tmp}/gerbil/lib', 'gxi', *([f'-:{HEAPS[system]}'] if HEAPS[system] else []), '-e', '(import :gerbil/tools/gxhttpd)', '-e']
-                config = f'{self.logs}/config-{i}'
-                arguments = ['config', '-c', config, '--root', www, '--listen', f'("inet4:127.0.0.1:{self.port}")', '--log-dir', f'{self.logs}/{i}',
-                             '--handlers', '(("/calc" . :calc))', *(['--reuse-port'] if workers > 1 else [])]
-                call = lambda l: '(main ' + ' '.join(json.dumps(a) for a in l) + ')'
-                environment = {'GERBIL_PATH': tmp + '/gerbil'}
-                subprocess.run([*gxhttpd, call(arguments)], check=True, stdout=subprocess.DEVNULL, env={**os.environ, **environment})
-                start([*gxhttpd, call(['server', '-c', config])], cpus[i:i + 1], i, **environment)
+            environment = {'GERBIL_PATH': tmp + '/gerbil'}
+            call = lambda *l: '(main ' + ' '.join(json.dumps(a) for a in l) + ')'
+            def gxhttpd(*options):
+                return [gerbil + '/run.sh', 'env', f'GERBIL_LOADPATH={gerbil}/build/lib:{tmp}/gerbil/lib', 'gxi', *options, '-e', '(import :gerbil/tools/gxhttpd)', '-e']
+            configs = [f'{tmp}/gxhttpd-{workers}-{i}' for i in range(workers)]
+            making = [subprocess.Popen([*gxhttpd(), call('config', '-c', c, '--root', www, '--listen', f'("inet4:127.0.0.1:{port}")', '--log-dir', c + '-log',
+                                                         '--handlers', '(("/calc" . :calc))', *(['--reuse-port'] if workers > 1 else []))],
+                                       stdout=subprocess.DEVNULL, start_new_session=True, env={**os.environ, **environment}) for c in configs if not os.path.exists(c)]
+            started.extend(making)
+            if any([p.wait() for p in making]): sys.exit('gxhttpd: cannot make its configuration')
+            for i, c in enumerate(configs):
+                shutil.rmtree(c + '-log', ignore_errors=True)
+                start([*gxhttpd(*([f'-:{HEAPS[system]}'] if HEAPS[system] else [])), call('server', '-c', c)], cpus[i:i + 1], i, **environment)
         self.wait()
 
     def fetch(self, path):
@@ -116,15 +123,18 @@ class Server:
         c.close()
         return r.status, body
 
+    def listening(self):
+        """How many sockets accept connections on our port? With SO_REUSEPORT each process has one."""
+        with open('/proc/net/tcp') as f: return sum(l.split()[1:4:2] == [f'0100007F:{self.port:04X}', '0A'] for l in f)
+
     def wait(self):
-        for _ in range(200):
+        end = time.time() + 60
+        while time.time() < end:
             if any(p.poll() is not None for p in self.processes):
                 break
             try:
                 if self.system == 'canned' or self.fetch('/calc/1+1') == (200, b'2'):
-                    if self.system.startswith('gxhttpd') and len(self.processes) > 1:
-                        time.sleep(.5)                      # the others are up in a moment, too
-                    return
+                    if self.listening() >= len(self.processes): return
             except OSError:
                 pass
             time.sleep(.05)
@@ -256,12 +266,14 @@ def main():
             with open(f'{www}/{name}.txt', 'wb') as f: f.write((b'%s, a line of text for a benchmark of web servers\n' % name.encode() * (size // 40 + 1))[:size])
         systems = build(systems, a.gerbil, tmp)
         if not systems: sys.exit('nothing to measure')
-        port = free_port()                                  # one for all, as the firewall keeps an entry for each pair of ports
+        # Few ports, as the firewall keeps an entry for each pair of them. But several processes of gxhttpd share theirs by SO_REUSEPORT
+        # alone, and as long as their last connections are in TIME_WAIT the system refuses it to servers that have only SO_REUSEADDR.
+        port, shared_port = free_port(), free_port()
         print(f'servers on processors {server_cpus[:max(workers)]}, clients on {client_cpus}, {a.connections} connections, {seconds:g} s each, load average {os.getloadavg()[0]:.1f}', flush=True)
         for run in range(1 if a.count else a.runs):
             for w in workers:
                 for s in systems[run % len(systems):] + systems[:run % len(systems)]:
-                    server = Server(s, w, server_cpus, port, www, tmp, a.gerbil)
+                    server = Server(s, w, server_cpus, shared_port if s in HEAPS and w > 1 else port, www, tmp, a.gerbil)
                     if run == 0 and s != 'canned': server.check()
                     first = 'small' if s == 'canned' else workloads[0]
                     if a.count:
@@ -294,7 +306,9 @@ def main():
                 json.dump({'loads': loads, 'samples': [{'system': s, 'workers': w, 'workload': l, 'mode': m, **r} for (s, w, l, m), rs in samples.items() for r in rs]}, f, indent=1)
         if errors: sys.exit(1)
     finally:
-        if server: server.stop()
+        for p in started:                                   # also those of a server that has not answered yet
+            if p.poll() is None: os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
         shutil.rmtree(tmp, ignore_errors=True)
 
 main()
