@@ -23,6 +23,7 @@
 #include "runtime.h"
 #include <dlfcn.h>
 #include <errno.h>
+#include <pthread.h>
 #include <signal.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -212,8 +213,14 @@ SEGMENT(rt_temporary_directory)
         if (!sigaction(signals[i], NULL, &before) && before.sa_handler == SIG_DFL) signal(signals[i], ended);
     }
     if (!directories) atexit(remove_directories);
-    if (!mkdtemp(d->path)) { int error = errno; free(d); RETURN(FIX(-error)); }
-    directories = d;
+    sigset_t ours, before;                                  /* one that comes now waits until we know what to remove */
+    sigemptyset(&ours);
+    for (size_t i = 0; i < sizeof signals / sizeof *signals; i++) sigaddset(&ours, signals[i]);
+    pthread_sigmask(SIG_BLOCK, &ours, &before);
+    int error = mkdtemp(d->path) ? 0 : errno;
+    if (!error) directories = d;
+    pthread_sigmask(SIG_SETMASK, &before, NULL);
+    if (error) { free(d); RETURN(FIX(-error)); }
     RETURN(intern(d->path, n - 1, &vm));
 }
 
