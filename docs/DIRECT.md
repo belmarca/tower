@@ -188,6 +188,10 @@ Tried and rejected, by the time of the same programs (the first two on a busy ma
 - *Leaves of unknown procedures*, found by a word in front of their code. By hand in the C of sheet, for the two procedures that get half of its 21 million unknown calls, and with the
   address loaded from memory: 0.96. Only pratt and query also make many unknown calls, and most of what they call is no leaf: over all twelve programs, below 1%.
 
+A leaf that gcc does not inline is a real call in the middle of a segment, and gcc then keeps the variables elsewhere on all ways through it, also on those that never call. That made a loop of an older mbrotZ 50% longer
+in instructions, where `%check-number` was called behind a test that never holds. Since fixnums need no call for `exact?` this has no effect any more: refusing the leaf of `%check-number` changed the instructions of eleven programs of bench/real
+by less than 0.1%, and those of json by +0.2%. So it has a leaf. In general the compiler does not know which side of a test is the usual one: open.
+
 Not solved: some leaves nearly always stop, as those of `append` and `map`, which are only good for empty lists (query: 2.8 of 6.3 million tries in vain). Refusing leaves for procedures whose own recursion is not in them would also
 refuse the best (`prune` in infer: 0.7 of 7.1 million in vain).
 
