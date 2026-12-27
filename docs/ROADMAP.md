@@ -348,7 +348,13 @@ Not taken: Gerbil publishes no measurements of these on the pages we read, so ea
 
 ## Ideas from Rust and Lean 4, for performance
 
-- [ ] What do our checks cost? An upper bound for all that proofs, types and ranges can bring: `TRAP` as unreachable, bench/real
+- [x] What do our checks cost? With `TRAP` as unreachable, so that gcc deletes every check that can only end in an error, the twelve programs of bench/real
+  execute 12.1% fewer instructions (12.9% without argument counts as well), but take only 6% less time (26 December, least of 9 runs by turns, on a
+  busy machine; from 0.81 for infer to 1.08 for diff). So much, and no more, can proofs, types and ranges bring by removing checks. What they allow besides,
+  raw numbers in records and variables, is not in this number.
+- [ ] Tiny loops: several steps for one test of interruptions. `assq` executes 40% of the instructions of Gambit's compiler (`make check-gsc`), 14 for each element, 3 of
+  them for this test. In C, a list of 70: 1.83 ns for each element, 1.48 without the test, 1.53 with one test for 4 steps; without type checks 1.49,
+  so those cost nothing. After the merge of `calls-3`, for all small loops that call nothing and allocate nothing.
 - [ ] Loops without intermediate lists: `map`, `filter`, `fold` and `vector-map` over each other's results become one loop (Rust's iterators)
 - [ ] Specialized copies of procedures by the types of their arguments, not only by closures (Rust's generics); after the branch `types`
 - [ ] Update in place of what nobody else holds (Ullrich, de Moura: *Counting Immutable Beans*, 2019; Lean 4), by analysis and not by counting. A
