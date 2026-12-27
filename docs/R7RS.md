@@ -83,10 +83,11 @@ take between 0.33 and 0.35 s on a smaller problem.
 
 `eval` uses the same expansion, so the evaluator (`lib/eval.scm`) has the operations that it needs. There, fib of 30 takes 0.44 s instead of 0.79.
 
-**Complex numbers** (`lib/r7rs/complex.scm`) are records with two real parts, each exact or inexact by itself: `1+2.5i` stays that.
+**Complex numbers** (`lib/r7rs/complex.scm`) have two real parts, each exact or inexact by itself: `1+2.5i` stays that. If both are flonums, they are two raw
+doubles in an object, and the compiler computes with them in line and in registers: [COMPLEX.md](COMPLEX.md). The others are records.
 If the imaginary part is an exact 0, the number is an ordinary real one; `1.0+0.0i` is complex. Real arithmetic does not know of
 them: `%exact+` and the others ask for integers, ratios and flonums, and what would be the error "not both numbers" is given to
-`%complex-arithmetic`, a variable that the first complex number sets. So an executable has the arithmetic only if the program uses
+`%complex-arithmetic`, a variable that the first complex number sets (or the start of the program, if the compiler makes some itself). So an executable has the arithmetic only if the program uses
 something that can make a complex number: `sqrt`, `log`, `asin`, `acos`, `expt`, `string->number`, `read`, or `(scheme complex)`.
 
 The compiler takes `(+ x y)` for a flonum if `x` is one. That is false if `y` is complex, so in `src/improve.scm` there are three

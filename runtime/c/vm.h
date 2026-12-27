@@ -453,6 +453,31 @@ word *rt_drop_note(word *sp);
         w_; })
 
 
+/* ---- Complex numbers ------------------------------------------------------------------------- */
+
+/* The parts of (x + yi) / (u + vi) and the magnitude of x + yi, step by step as lib/r7rs/complex.scm computes them. gcc finds
+** what both parts have in common. */
+static inline double quotient_real(double x, double y, double u, double v)
+{
+    if (__builtin_fabs(u) >= __builtin_fabs(v)) { double r = v / u, d = u + v * r; return (x + y * r) / d; }
+    else                                        { double r = u / v, d = v + u * r; return (x * r + y) / d; }
+}
+static inline double quotient_imag(double x, double y, double u, double v)
+{
+    if (__builtin_fabs(u) >= __builtin_fabs(v)) { double r = v / u, d = u + v * r; return (y - x * r) / d; }
+    else                                        { double r = u / v, d = v + u * r; return (y * r - x) / d; }
+}
+static inline double complex_magnitude(double x, double y)
+{
+    double a = __builtin_fabs(x), b = __builtin_fabs(y);
+    if (__builtin_isinf(a) || __builtin_isinf(b)) return __builtin_inf();
+    double large = a < b ? b : a, small = a < b ? a : b;
+    if (large == 0.0) return 0.0;
+    double q = small / large;
+    return large * __builtin_sqrt(1.0 + q * q);
+}
+
+
 /* ---- Direct functions ------------------------------------------------------------------------ */
 
 /*

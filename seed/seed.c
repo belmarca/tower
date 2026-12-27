@@ -866,6 +866,7 @@ enum { INLINE, FOLDS, CHAINS, SPREAD, CONTROL };
     P(SYMBOL_HASH, "symbol-hash", 1, INLINE)                                  \
     P(RECORD_IS, "%record?", 2, INLINE)   P(RECORD_REF, "%record-ref", 2, INLINE) \
     P(RECORD_WORD, "%record-word", 2, INLINE) P(IS_F64VECTOR, "f64vector?", 1, INLINE) \
+    P(IS_COMPLEX, "%flcomplex?", 1, INLINE)                                   \
     P(RECORD_SET, "%record-set!", 3, INLINE)                                  \
     P(VOID, "void", 0, INLINE)            P(EOF, "eof-object", 0, INLINE)     \
     P(MAKE_VECTOR, "make-vector", 2, INLINE)                                  \
@@ -2024,7 +2025,7 @@ static word run(word f, word args)
     case OP_IS_RECORD:    acc = BOOL(IS_RECORD(acc)); NEXT;
     case OP_IS_BIGNUM:    acc = BOOL(IS_BIGNUM(acc)); NEXT;
     case OP_IS_RATIO:     acc = BOOL(IS_RATIO(acc)); NEXT;
-    case OP_IS_F64VECTOR: acc = FALSE; NEXT;                /* there are none here */
+    case OP_IS_F64VECTOR: case OP_IS_COMPLEX: acc = FALSE; NEXT;    /* there are none here */
     case OP_IS_PROCEDURE: acc = BOOL(IS_CLOSURE(acc) || IS_CONTINUATION(acc)); NEXT;
     case OP_VOID:         acc = VOID; NEXT;
     case OP_EOF:          acc = EOFVAL; NEXT;
