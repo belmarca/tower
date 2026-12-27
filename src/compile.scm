@@ -100,12 +100,13 @@
               (if (not (or library? (opening-form? form))) (set! unit-begun? #t))
               (loop (cons new items))))))))
 
-;; Procedures for the primitives that take a fixed number of arguments.
+;; Procedures for the primitives that take a fixed number of arguments. Not for what takes only what is
+;; known to be a flonum.
 (define (fixed-wrappers)
   (append-map
    (lambda (p)
      (let ((name (car p)) (n (cadr p)))
-       (if (or (not n) (memq name '(+ - * %negate / = < > <= >= bitwise-and bitwise-or bitwise-xor))
+       (if (or (not n) (memq name '(+ - * %negate / = < > <= >= bitwise-and bitwise-or bitwise-xor %record-set-flonum! %f64vector-store! %f64vector-set! %set-f64-element!))
                (string-prefix? "%fx" (symbol-name name)) (string-prefix? "%fl" (symbol-name name)))
            '()
            (let ((params (list-head '(a b c d e f) n)))
@@ -322,6 +323,7 @@
 
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
+  (note-swaps! program)
   (reset-globals! library)
   (set! found-names (make-table))
   (let* ((items (optimize library (append (host-setup) program) (cons '%trap exported) (optional-in program)))
@@ -349,6 +351,7 @@
 
 (define (optimize-module library program optional)
   (reset-globals! library)
+  (note-swaps! program)
   (set! executable? #f)
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))

@@ -215,6 +215,13 @@
 (define (u#%record . l) (make-rec (list->vector l)))
 (define (u#%record? r t) (and (rec? r) (eq? (##vector-ref (rec-fields r) 0) t)))
 (define (u#%record-ref r i) (vector-ref (rec-fields r) i))
+(define u#%record-word u#%record-ref)
+(define (u#%record-ref-flonum r i) (vector-ref (rec-fields r) i))        ; there are no raw doubles here
+(define u#f64vector? f64vector?)
+(define u#f64vector-length f64vector-length)
+(define u#f64vector-ref f64vector-ref)
+(define (u#f64vector-set! v i x) (f64vector-set! v i x) (void))
+(define (u#make-f64vector n x) (make-f64vector n x))
 (define (u#%record-set! r i v) (vector-set! (rec-fields r) i v) (void))
 
 ;; ---- Files -------------------------------------------------------------------

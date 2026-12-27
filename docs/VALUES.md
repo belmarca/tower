@@ -39,7 +39,7 @@ of **bytes**. Kinds are < 32, so `header >> 13` is exactly the *tagged fixnum*
 |------|--------|--------|
 | 1 | closure | `[code][free variable]...` |
 | 2 | vector | elements |
-| 3 | record | `[type descriptor][field]...` |
+| 3 | record | `[type descriptor][field]...`, and after them perhaps `[header: 17, n][raw double]...` (FLONUMS.md) |
 | 4 | symbol | `[value][name string][hash fixnum]` |
 | 5 | continuation | `[dynamic state][stack word]...` |
 | 6 | cell | `[value]`, for captured variables that are assigned |
@@ -47,6 +47,7 @@ of **bytes**. Kinds are < 32, so `header >> 13` is exactly the *tagged fixnum*
 | 16 | string | raw bytes, padded to 8 (kinds >= 16 hold raw data: the GC does not look inside) |
 | 17 | flonum | one raw double (only for doubles that do not fit in a word) |
 | 18, 19 | integer that is no fixnum, positive or negative | digits of the absolute value in base 2^60, as fixnums, least significant first |
+| 20 | f64vector | raw doubles (FLONUMS.md) |
 
 ### Flonums in the word ("float self-tagging")
 

@@ -72,6 +72,18 @@ SEGMENT(rt_make_vector)
     RETURN(v);
 }
 
+/* (make-f64vector n flonum) */
+SEGMENT(rt_make_f64vector)
+{
+    if (!COUNT_OK(a1) || !IS_FLONUM(a2)) FAIL("make-f64vector", a1, a2);
+    size_t n = UNFIX(a1);
+    double d = flonum_value(a2);
+    word v;
+    ALLOCATE(v, rt_make_f64vector, 2, HEADER(KIND_DOUBLES, n), n);
+    for (size_t i = 0; i < n; i++) OBJECT_FIELD(v, 1 + i) = double_to_bits(d);
+    RETURN(v);
+}
+
 /* (%make-record type n): n fields besides the type, all #f */
 SEGMENT(rt_make_record)
 {
@@ -450,6 +462,7 @@ SEGMENT(rt_command_line)
 }
 
 CHECKED(rt_make_vector, 2)
+CHECKED(rt_make_f64vector, 2)
 CHECKED(rt_make_string, 2)
 CHECKED(rt_substring, 3)
 CHECKED(rt_string_append, 2)

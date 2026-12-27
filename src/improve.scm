@@ -90,6 +90,11 @@
       (set! loop-depth (- loop-depth 1))
       (list 'join again next (clean-loop l params next body) first))))
 
+;; Their second operand is an index for the first.
+(define indexing-operations '(vector-ref vector-set! byte-ref byte-set! f64vector-ref f64vector-set! %f64vector-store!))
+;; These take a flonum as a double: their third operand.
+(define flonum-stores '(%record-set-flonum! %f64vector-store! %f64vector-set! %set-f64-element!))
+
 ;; Is this a small innermost loop, without calls, that indexes a vector or
 ;; string which is always the same?
 (define peel-limit 150)
@@ -97,7 +102,7 @@
   (let ((size 0) (bound params) (found #f))
     (define (see! s)
       (set! size (+ size 1))
-      (if (and (pair? s) (memq (car s) '(vector-ref vector-set! byte-ref byte-set!)) (not (memq (cadr s) bound)))
+      (if (and (pair? s) (memq (car s) indexing-operations) (not (memq (cadr s) bound)))
           (set! found #t)))
     (and (let walk ((t body))
            (case (car t)
@@ -139,6 +144,8 @@
         (byte-ref (string fix) %byte-ref %byte) (byte-set! (string fix fix) %byte-set! #f)
         (vector-length (vector) %vector-length)
         (vector-ref (vector fix) %vector-ref %element) (vector-set! (vector fix any) %vector-set! %set-element!)
+        (f64vector-length (doubles) %f64vector-length) (f64vector-ref (doubles fix) %f64vector-ref %f64-element)
+        (f64vector-set! (doubles fix flo) #f) (%f64vector-store! (doubles fix flo) %f64vector-set! %set-f64-element!)
         (symbol-value (symbol) #f) (set-symbol-value! (symbol any) #f) (symbol-bound? (symbol) #f)
         (symbol-name (symbol) #f) (symbol-hash (symbol) #f)))
     t))
@@ -151,7 +158,7 @@
 (define type-tests
   '((pair? . pair) (null? . null) (fixnum? . fix) (flonum? . flo) (char? . char) (symbol? . symbol)
     (string? . string) (vector? . vector) (procedure? . closure) (record? . record)
-    (bignum? . bignum) (ratio? . ratio)))
+    (bignum? . bignum) (ratio? . ratio) (f64vector? . doubles)))
 
 ;; These tell that both operands are fixnums, and that the result of an operation is one, too. If we know
 ;; the first, there is a variant that asks only for the second.
@@ -186,6 +193,7 @@
         (cond ((assq op arithmetic-variants) => (lambda (v) (specialize-arithmetic s v)))
               ((and (assq op type-tests) (decided? (type-of (cadr s)) (cdr (assq op type-tests))))
                => (lambda (d) (result! 'bool (list 'quote (eq? d 'yes)))))
+              ((and (eq? op 'f64vector-set!) (eq? (type-of (cadddr s)) 'flo)) (specialize-op (cons '%f64vector-store! (cdr s))))
               ((table-ref checked-operations op #f) => (lambda (e) (let ((s (specialize-checked s e))) (result! (result-fact s) s))))
               ((fixnum-test op) => (lambda (e) (result! 'bool (specialize-fixnum-test e (cadr s) (caddr s)))))
               ((eq? op '%index?)
@@ -194,7 +202,8 @@
                (let ((wanted (descriptor (caddr s))) (type (type-of (cadr s))))
                  (result! 'bool (if (and wanted (eq? type wanted)) ''#t s))))
               ((and (eq? op '%root?) (not-negative? (caddr s) 8)) (result! 'bool ''#t))
-              ((eq? op '%record) (result! (or (descriptor (cadr s)) 'record) s))
+              ((eq? op '%record) (result! (or (descriptor (cadr s)) 'record) (raw-record s)))
+              ((memq op '(%record-set! %record-cas!)) (let ((s (place-in-record s))) (result! (result-fact s) s)))
               ((and (memq op '(global %global)) (global-fixed? (global-info (cadr s))))
                (let* ((v (global-variable (cadr s))) (known (fact-of v)) (stored (global-fact (cadr s))))
                  ;; That it holds a flonum must be seen for each variable (src/ir-check.scm), so what tests tell is not passed on.
@@ -202,13 +211,15 @@
                      (result! (if (memq known '(bound flo num)) stored known) (list '%global (cadr s))))))
               ((memq op '(global %global)) (result! (global-fact (cadr s)) s))
               ((eq? op 'free) (result! (free-fact (cadr s)) s))
-              ((eq? op '%record-ref) (result! (field-fact (type-of (cadr s)) (caddr s)) s))
+              ((eq? op '%record-ref)
+               (let ((new (place-in-record s)))
+                 (result! (if (eq? (car new) '%record-ref) (field-fact (type-of (cadr s)) (caddr s)) 'flo) new)))
               ((memq op '(closure self)) (result! 'closure s))
               (else (result! (result-fact s) s))))))
 
 (define (specialize-checked s e)         ; e: from checked-operations
   (let* ((args (cdr s)) (wanted (car e)) (proven? (every-pair? proves? args wanted))
-         (index? (memq (car s) '(vector-ref vector-set! byte-ref byte-set!)))
+         (index? (memq (car s) indexing-operations))
          (index-proven? (and index? proven? (index-of? (cadr args) (car args)))))
     (for-each (lambda (a w) (learn! a (if (memq w '(count divisor)) 'fix w))) args wanted)
     (if index?
@@ -242,7 +253,7 @@
            (lambda (e) (if (known-to-fit? (cdr e) (cadr s) (caddr s)) (range-of-result (cdr e) (cadr s) (caddr s)) 'fix)))
           (else
            (case op
-             ((vector-length %vector-length string-length %string-length)
+             ((vector-length %vector-length string-length %string-length f64vector-length %f64vector-length)
               (if (record? (cadr s)) (fact-of (length-variable (cadr s))) (make-range 0 greatest-length '() '())))
              ((byte-ref %byte-ref %byte) (make-range 0 255 '() '()))
              ((char->integer) (make-range 0 1114111 '() '()))
@@ -355,10 +366,10 @@
         value
         s)))
 
-(define (vector-made! v n)
+(define (vector-made! v n type)
   (learn! n 'fix)
   (narrow! n 0 greatest-length '() '())
-  (if v (begin (define-type! v 'vector) (learn-equal! n (length-variable v)))))
+  (if v (begin (define-type! v type) (learn-equal! n (length-variable v)))))
 
 ;; Arithmetic on numbers of any kind (src/arithmetic.scm), that is, a call: if one operand is a flonum, so is the
 ;; result; and `inexact' always gives one. (Without this, one such call in a loop would spoil all its types.) If both
@@ -459,7 +470,7 @@
 
 (define (specialize-types t)
   (case (car t)
-    ((let) (let ((s (specialize-op (caddr t))))
+    ((let) (let ((s (specialize-op (raw-descriptor (caddr t)))))
              (cond ((eq? result-type 'none) (node4 'let (cadr t) s (never-reached (cadr t) (cadddr t)) (cddddr t)))
                    (else
                     (let ((claim (and (pair? s) (memq (car s) '(free global %global %record-ref)) result-type)))
@@ -482,7 +493,8 @@
                    (cond ((eq? type 'none) (node5 'call v f args (never-reached v rest) at))
                          (else
                           ((if flonum? define-type! define-word!) v type)
-                          (if (and (equal? f '(known make-vector)) (runtime-procedure? 'make-vector)) (vector-made! v (car args)))
+                          (if (and (pair? f) (eq? (car f) 'known) (memq (cadr f) '(make-vector make-f64vector)) (runtime-procedure? (cadr f)))
+                              (vector-made! v (car args) (if (eq? (cadr f) 'make-vector) 'vector 'doubles)))
                           (node5 'call v f args (after-claim v (and (not flonum?) type) (specialize-types rest)) at))))))))))
     ;; Never a tail call: if it is an error, the backtrace tells where, and the operands (see also live.scm).
     ((tail)
@@ -575,7 +587,7 @@
 (define (double-atom? a)
   (if (record? a) (var-info a) (flonum? (cadr a))))
 (define (arithmetic? op) (and (assq op arithmetic-variants) #t))
-(define flonum-ops (append '(%flsqrt %flfloor %root?) (map caddr arithmetic-variants)))   ; they take doubles
+(define flonum-ops (append '(%flonum %flsqrt %flfloor %root?) (map caddr arithmetic-variants)))   ; they take doubles
 (define (flonum-op? op) (memq op flonum-ops))
 
 ;; ---- 3. Sweep ---------------------------------------------------------------------------------
@@ -650,7 +662,8 @@
      (set! split-budget (if (and exact-names (mentions-flonums? body)) split-limit 0))
      (set! mentions (and (> split-budget 0) (make-table)))
      (if mentions (count-mentions! body))
-     (let ((body (sweep (find-types proc))))
+     (let* ((body (sweep (find-types proc))) (known (this-known))
+            (body (if known (doubles-before-loops body (filter (lambda (p) (eq? (var-type p) 'flo)) params)) body)))
        (list 'proc label params rest? nfree body
              (append (list-head info 4) (list (flonum-variables body))))))))
 
@@ -669,6 +682,57 @@
       (undo-to! '())                     ; that a global is bound holds on these paths only
       (claims-at-start params types body))))
 (define procedure-start 0)               ; `time' then
+
+;; ---- 4. Doubles for loops ------------------------------------------------------------------------
+;;
+;; A parameter, a global or captured variable and the result of a call are words. If places.scm knows that one is a flonum, and a loop
+;; computes with it, it becomes a double before the loop. Not if there are calls in the loop: they would have to save it as a word.
+
+(define (doubles-before-loops t words)   ; words: variables that are flonums, but no doubles
+  (define (known-word x s) (if (and x (not (var-info x)) (claimed-flonum? this-label s)) (cons x words) words))
+  (case (car t)
+    ((let) (let ((words (known-word (cadr t) (caddr t)))) (node4 'let (cadr t) (caddr t) (doubles-before-loops (cadddr t) words) (cddddr t))))
+    ((do) (node3 'do (cadr t) (doubles-before-loops (caddr t) words) (cdddr t)))
+    ((call) (let ((words (known-word (cadr t) (caddr t)))) (node5 'call (cadr t) (caddr t) (cadddr t) (doubles-before-loops (list-ref t 4) words) (cdr (cddddr t)))))
+    ((if) (let ((a (doubles-before-loops (caddr t) words))) (node4 'if (cadr t) a (doubles-before-loops (cadddr t) words) (cddddr t))))
+    ((join) (let ((after (doubles-before-loops (cadddr t) words))) (list 'join (cadr t) (caddr t) after (doubles-before-loops (list-ref t 4) words))))
+    ((loop)
+     (match t
+       ((_ l params inits body)
+        (if (or (null? words) (calls-inside? body)) (list 'loop l params inits (doubles-before-loops body words))
+            (let* ((doubles '()) (body (with-doubles body words (lambda (v)
+                                                                  (let ((known (assq v doubles)))
+                                                                    (if known (cdr known)
+                                                                        (let ((d (copy-var v)))
+                                                                          (set-var-info! d #t)
+                                                                          (set! doubles (cons (cons v d) doubles))
+                                                                          d)))))))
+              (fold-left (lambda (t d) (list 'let (cdr d) (list '%flonum (car d)) t)) (list 'loop l params inits body) doubles))))))
+    (else t)))
+(define (calls-inside? t)
+  (case (car t)
+    ((let) (calls-inside? (cadddr t)))
+    ((do) (calls-inside? (caddr t)))
+    ((if) (or (calls-inside? (caddr t)) (calls-inside? (cadddr t))))
+    ((join) (or (calls-inside? (cadddr t)) (calls-inside? (list-ref t 4))))
+    ((loop) (calls-inside? (list-ref t 4)))
+    ((call) #t)
+    (else #f)))
+(define (with-doubles t words double)    ; t, where operations on doubles use (double x) in place of a word x
+  (define (as-operand a) (if (and (record? a) (memq a words)) (double a) a))
+  (define (operation s)
+    (cond ((not (pair? s)) s)
+          ((flonum-op? (car s)) (cons (car s) (map as-operand (cdr s))))
+          ((memq (car s) flonum-stores) (list (car s) (cadr s) (caddr s) (as-operand (cadddr s))))
+          (else s)))
+  (let walk ((t t))
+    (case (car t)
+      ((let) (let ((s (operation (caddr t)))) (node4 'let (cadr t) s (walk (cadddr t)) (cddddr t))))
+      ((do) (let ((s (operation (cadr t)))) (node3 'do s (walk (caddr t)) (cdddr t))))
+      ((if) (let* ((s (operation (cadr t))) (a (walk (caddr t)))) (node4 'if s a (walk (cadddr t)) (cddddr t))))
+      ((join) (let ((after (walk (cadddr t)))) (list 'join (cadr t) (caddr t) after (walk (list-ref t 4)))))
+      ((loop) (list 'loop (cadr t) (caddr t) (cadddr t) (walk (list-ref t 4))))
+      (else t))))
 
 (define (flonum-variables t)
   (let walk ((t t) (acc '()))

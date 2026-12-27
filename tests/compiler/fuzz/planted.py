@@ -92,6 +92,28 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '(number->string (table-count names))', '"0"', 'separate'),
     ('interface-assigned', 'interfaces give the first value of variables that are assigned', 'src/modules.scm',
      '(not (global-fixed? g))', '#f', 'separate'),
+    # Types of places and raw doubles in records, found with --records. (Run them with TOWER_CHECK_TYPES=1: README.md.)
+    ('stored-by-setter', 'what a setter stores does not change the type of a field', 'src/places.scm',
+     "((%record-set!) (store-field! (type-of (cadr s)) (caddr s) (cadddr s)))", "((%record-set!) #f)", 'records'),
+    ('stored-by-cas', 'what compare and swap stores does not change the type of a field', 'src/places.scm',
+     "(let ((p (field-slot (type-of (cadr s)) (caddr s)))) (if p (store! p 'any) ", "(let ((p (field-slot (type-of (cadr s)) (caddr s)))) (if p #f ", 'records'),
+    ('stored-by-allocation', 'the first values of the fields do not count', 'src/places.scm',
+     '(if t (for-each (lambda (p a) (store! p (fact-of a))) (layout-fields t) (cddr s)))', '#f', 'records'),
+    ('stored-blindly', 'a store into a record of unknown type changes the type of no field', 'src/places.scm',
+     '((not (and (var? type) (pair? i))) (forget-fields!))', '(#f #f)', 'records'),
+    ('escaping-parameters', 'only calls by name count for a procedure that is used as a value', 'src/places.scm',
+     "(for-each (lambda (p) (store! p 'any)) (notes-params k))", '#f', 'records'),
+    ('other-arguments', 'only the first call of a procedure counts', 'src/places.scm',
+     '(begin (reach! label) (for-each (lambda (p a) (store! p (fact-of a))) (notes-params k) args))',
+     '(begin (if (not (notes-reached? k)) (for-each (lambda (p a) (store! p (fact-of a))) (notes-params k) args)) (reach! label))', 'records'),
+    ('stale-readers', 'a procedure is not looked at again when the type of a place that it reads has changed', 'src/places.scm',
+     '(for-each wake! (slot-readers p))))))', '#f))))', 'records'),
+    ('forgotten-globals', 'an assignment does not change the type of a global variable', 'src/places.scm',
+     '(if p (store! p (fact-of (caddr s))))', "(if (and p (eq? (slot-fact p) 'none)) (store! p (fact-of (caddr s))))", 'records'),
+    ('raw-place', 'words after a raw double in the declaration are looked for where they would be without it', 'src/places.scm',
+     '(remove (lambda (x) x) (cons #f (list-head raw (- (cadr i) 1))))', '(cons #f (list-head raw (- (cadr i) 1)))', 'records'),
+    ('raw-doubles-scanned', 'the collector takes raw doubles in records for values', 'runtime/c/heap.c',
+     '            p += OBJECT_WORDS(v);\n            continue;', '            p += HEADER_KIND(v) == KIND_FLONUM ? 1 : OBJECT_WORDS(v);\n            continue;', 'records'),
     # Of direct functions, and so found with --direct:
     ('late-frame', 'a direct function that stops does not leave its frame if there is nothing to save in it', 'src/direct.scm',
      '{ LATE_FRAME(" n ", " back ");")', '{ if (" n ") LATE_FRAME(" n ", " back ");")', 'direct'),
@@ -267,8 +289,8 @@ def hunt(copy, mode='gc', kinds=''):
         return hunt_projects(copy, kinds)
     if mode == 'ranges':
         return hunt_ranges(copy)
-    more = {'direct': ['--direct'], 'arithmetic': ['--arithmetic']}.get(mode, [])
-    mode = {'direct': 'gc', 'arithmetic': 'r7rs'}.get(mode, mode)
+    more = {'direct': ['--direct'], 'records': ['--records'], 'arithmetic': ['--arithmetic']}.get(mode, [])
+    mode = {'direct': 'gc', 'records': 'gc', 'arithmetic': 'r7rs'}.get(mode, mode)
     done = 0
     for count in (30, 90, 360):
         status, out, err = run([copy + '/tests/compiler/fuzz/fuzz.py', '--first', str(done), '--count', str(count), '--batch', '10' if done == 0 else '30',

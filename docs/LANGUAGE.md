@@ -98,6 +98,7 @@ exactly the number of arguments shown, and are also first-class values.
     char->integer integer->char
     string-length byte-ref byte-set!      (s i) (s i byte)
     vector-length vector-ref vector-set!
+    f64vector? f64vector-length f64vector-ref f64vector-set!      vectors of raw doubles, for flonums only; (make-f64vector n x)
     vector                       any number of arguments
     symbol-value set-symbol-value!   (sym) (sym v) global variable by name; reading unbound is an error
     symbol-bound?

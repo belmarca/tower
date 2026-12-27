@@ -351,7 +351,7 @@
     (cond (ours? 0)
           ((= op %op:end) (%end-context! c) (%resume! (%choose!)))
           ((= op %op:failed) (%leave! (list 'failed (symbol->string object))))
-          ((and (< op 3) (not (record? object)) (not (vector? object)) (not (symbol? object))) 0)     ; an error, soon
+          ((and (< op 3) (not (record? object)) (not (vector? object)) (not (f64vector? object)) (not (symbol? object))) 0)     ; an error, soon
           (else
            (set-%context-op! c op)
            (set-%context-object! c object)
@@ -600,7 +600,7 @@
            label))))
 
 (define (%stack? x)                     ; what is left: a continuation
-  (not (or (record? x) (procedure? x) (vector? x) (string? x) (symbol? x) (pair? x) (null? x) (boolean? x)
+  (not (or (record? x) (procedure? x) (vector? x) (f64vector? x) (string? x) (symbol? x) (pair? x) (null? x) (boolean? x)
            (fixnum? x) (flonum? x) (char? x) (eof-object? x) (void? x))))
 (define (%value->string x depth)
   (define (all l) (string-join (map (lambda (x) (%value->string x (- depth 1))) l) " "))
@@ -628,13 +628,14 @@
     (cond ((> op %op:suspend) #f)
           ((record? object) (%record-ref object field))
           ((vector? object) (if (and (fixnum? field) (< -1 field (vector-length object))) (vector-ref object field) #f))
+          ((f64vector? object) (if (and (fixnum? field) (< -1 field (f64vector-length object))) (f64vector-ref object field) #f))
           ((symbol-bound? object) (symbol-value object))
           (else #f))))
 
 (define (%place-name object field)      ; channel 1.state
   (let ((type (if (record? object) (%record-ref object 0) #f)))
     (cond ((symbol? object) (symbol->string object))
-          ((vector? object) (string-append (%object-label object) "[" (%brief field 20) "]"))
+          ((or (vector? object) (f64vector? object)) (string-append (%object-label object) "[" (%brief field 20) "]"))
           ((symbol? type) (%object-label object))      ; a variable
           (else (string-append (if (thread? object) (%label-of-thread object) (%object-label object))
                                "." (symbol->string (list-ref (%record-ref type 2) (- field 1))))))))

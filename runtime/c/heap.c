@@ -529,8 +529,10 @@ static void check_heap(const char *when)
             while (p < end) {
                 size_t n = IS_HEADER(*p) ? OBJECT_WORDS(*p) : PAIR_WORDS, i = p - heap;
                 if (pass == 0) starts[i / 8] |= 1 << i % 8;
-                else if (!IS_HEADER(*p) || HEADER_KIND(*p) < KIND_RAW)
-                    for (size_t j = 0; j < n; j++) check_word(when, p + j, p[j]);
+                else
+                    for (size_t j = 0; j < n; j++)          /* raw contents may be a part only: see RECORD_DOUBLE */
+                        if (IS_HEADER(p[j]) && HEADER_KIND(p[j]) >= KIND_RAW) j += OBJECT_WORDS(p[j]) - 1;
+                        else check_word(when, p + j, p[j]);
                 p += n;
             }
         }

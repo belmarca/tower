@@ -15,7 +15,7 @@
 
 ;; As a fixnum, for comparing and printing.
 (define (host-address x)
-  (if (host-value? x) (%record-ref x 1) (%trap 'host-address x #f)))
+  (if (host-value? x) (%record-word x 1) (%trap 'host-address x #f)))
 
 (define (host-released? x) (eq? (host-address x) 0))
 
@@ -23,7 +23,7 @@
 ;; no effect.
 (define (host-release! x)
   (if (not (host-released? x))
-      (let ((release (%record-ref (%record-ref x 0) 3)))
+      (let ((release (%record-word (%record-ref x 0) 3)))
         (if release
             (release x)
             (error "host-release!: this type has no release procedure:" x)))))

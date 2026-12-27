@@ -1005,6 +1005,19 @@ static void start_run(int debug, word f)
     arm();
 }
 
+/* The word of an object at this index. In a record it may be a raw double: see RECORD_DOUBLE. Makes at most one box. */
+static word value_at(word *object, long index)
+{
+    if (IS_HEADER(object[0]) && HEADER_KIND(object[0]) == KIND_RECORD)
+        for (long i = 1; i < index; i++)
+            if (IS_HEADER(object[i]) && HEADER_KIND(object[i]) == KIND_FLONUM) {
+                word *hp = vm.hp, v = FLO(bits_to_double(object[index]));
+                vm.hp = hp;
+                return v;
+            }
+    return object[index];
+}
+
 /* The operations. */
 enum { CAN, OPEN_RECORD, OPEN_LOG, START, ARRIVE, GO_LIVE, TIME, MESSAGE, TEXT, GO, LOCAL_IS, SEARCH_LOCAL, SEARCH_PLACE, VALUE };
 
@@ -1041,7 +1054,7 @@ SEGMENT(rt_replay)
         break;
     }
     case VALUE:                                         /* of the place, now */
-        result = UNTAG_PTR(shared->object, TAG_OF(shared->object))[shared->index];
+        result = value_at(UNTAG_PTR(shared->object, TAG_OF(shared->object)), shared->index);
         break;
 
     case GO:                                            /* n = 0: until the end; < 0: back; > 0: that many steps; */

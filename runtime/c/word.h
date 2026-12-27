@@ -200,9 +200,10 @@ static inline word *seen(word *place) { (void)__atomic_load_n(place, __ATOMIC_AC
 #define KIND_RATIO         7    /* [numerator][denominator]    */
 #define KIND_RAW          16
 #define KIND_STRING       16    /* bytes, padded to a word     */
-#define KIND_FLONUM       17    /* one raw double              */
+#define KIND_FLONUM       17    /* one raw double; in records: several */
 #define KIND_BIGNUM       18    /* a large integer: digits...  */
 #define KIND_NEGATIVE     19    /* ... of its absolute value   */
+#define KIND_DOUBLES      20    /* f64vector: raw doubles      */
 
 /* Field 0 is the header, so the fields proper are numbered from 1. */
 #define OBJECT_FIELD(w, i)  FIELD(w, TAG_OBJECT, i)
@@ -232,6 +233,26 @@ static inline word *seen(word *place) { (void)__atomic_load_n(place, __ATOMIC_AC
 #define IS_RECORD(w)        HAS_KIND(w, KIND_RECORD)           /* (*) */
 #define RECORD_TYPE(w)      OBJECT_FIELD(w, 1)
 #define RECORD_REF(w, i)    OBJECT_FIELD(w, 1 + (i))           /* i = 0 is the type */
+
+/*
+** Fields that only ever hold flonums (src/places.scm finds them; docs/FLONUMS.md) come last, as raw doubles, in an object of kind 17 inside of the record:
+**
+**     [header][type][field]... [header: 17, n][double 1]...[double n]
+**
+** So whoever looks at the words one by one finds a header there, and skips them.
+** (The collector divides objects of more than 8192 words into ranges, without looking. A record with raw
+** doubles is smaller: src/places.scm makes sure of that.)
+*/
+#ifndef __SANITIZE_THREAD__
+#define RECORD_DOUBLE(w, i)         bits_to_double(RECORD_REF(w, i))
+#define SET_RECORD_DOUBLE(w, i, d)  (RECORD_REF(w, i) = double_to_bits(d))
+#else                                                          /* one thread may write what another reads */
+#define RECORD_DOUBLE(w, i)         bits_to_double(__atomic_load_n(&RECORD_REF(w, i), __ATOMIC_RELAXED))
+#define SET_RECORD_DOUBLE(w, i, d)  __atomic_store_n(&RECORD_REF(w, i), double_to_bits(d), __ATOMIC_RELAXED)
+#endif
+
+/* Vectors of raw doubles: (srfi 160 f64). RECORD_DOUBLE counts from field 1, too. */
+#define IS_DOUBLES(w)               HAS_KIND(w, KIND_DOUBLES)  /* (*) */
 
 #define IS_SYMBOL(w)        HAS_KIND(w, KIND_SYMBOL)           /* (*) */
 #define SYMBOL_FIELDS       3

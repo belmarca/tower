@@ -12,7 +12,7 @@ from generate import Generator
 class RecordGenerator(Generator):
     def __init__(self, number):
         super().__init__(f'records {number}')
-        self.fields = {f: self.pick(['flo', 'flo', 'int']) for f in 'abc'}
+        self.fields = {f: self.pick(['flo', 'flo', 'int']) for f in 'abc'}      # those with flonums only become raw doubles
         # One store into a record of unknown type, anywhere in the program, and nothing is
         # known about fields any more: so not in all batches (of 200 cases).
         self.pokes = number // 200 % 4 == 3

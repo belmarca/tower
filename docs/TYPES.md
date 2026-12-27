@@ -35,6 +35,13 @@ compiled separately, as `tower prog.scm -o prog` does. That library knows no nam
 | a program that looks up variables by names that it computes: `eval`, `symbol-value` | the same |
 | the REPL, `tower debug`, `tower explore` | nothing is looked for: code comes later, or someone changes variables |
 
+## What else it is used for
+
+- A field that holds nothing but flonums is a raw double in the record, if all code that reads or changes it knows the type:
+  [FLONUMS.md](FLONUMS.md). One read of a field of a record of unknown type, anywhere in the program, and there are none.
+- A loop without calls that computes with a parameter, captured variable, global or result that is a flonum gets it as a double, decoded once before the loop
+  (`doubles-before-loops` in src/improve.scm).
+
 ## Why to believe it
 
 - Whatever is said to be a flonum is proved again by src/ir-check.scm, in each compilation, since C code that takes something else for a

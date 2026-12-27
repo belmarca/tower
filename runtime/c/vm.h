@@ -663,6 +663,8 @@ word rt_divide(word a, word b);                             /* or STOPPED */
 #define BYTE_OK(b)            ((b) <= FIX(255) && IS_FIXNUM(b))
 #define BYTE_AT(s, i)         (STRING_BYTES(s)[UNFIX(i)])
 #define ELEMENT_AT(v, i)      (*(word *)((char *)&OBJECT_FIELD(v, 1) + (i)))    /* a fixnum is a byte offset */
+#define DOUBLE_ELEMENT(v, i)         RECORD_DOUBLE(v, UNFIX(i))
+#define SET_DOUBLE_ELEMENT(v, i, d)  SET_RECORD_DOUBLE(v, UNFIX(i), d)
 
 
 /* ---- Words, in low-level procedures ------------------------------------------------------------ */

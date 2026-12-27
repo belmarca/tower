@@ -38,12 +38,14 @@
     (if (< fd 0) (%file-error "cannot write file:" path fd) (%open-port fd path))))
 
 ;; Those of files that are open: the end of the program flushes them. Several threads may
-;; change the list, so it is in a record; see %record-cas!.
-(define %open-ports (%record 'open-ports '()))
+;; change the list, so it is in a record; see %record-cas!. With a type of its own: src/places.scm must see that what is
+;; stored there goes to no record of the program.
+(define-record %open-files ports)
+(define %open-ports (make-%open-files '()))
 (define %host-output (cons stdout %open-ports))         ; what to write if host code crashes: see runtime/c/host.c
 (define (%change-open-ports! f)
-  (let* ((old (%record-ref %open-ports 1)) (new (f old)))
-    (cond ((not (%thread)) (%record-set! %open-ports 1 new))
+  (let* ((old (%open-files-ports %open-ports)) (new (f old)))
+    (cond ((not (%thread)) (set-%open-files-ports! %open-ports new))
           ((not (%record-cas! %open-ports 1 old new)) (%change-open-ports! f)))))
 
 (define (%open-port fd name)
@@ -217,7 +219,7 @@
 
 ;; Each only once, even if that fails and we come here again.
 (define (%flush-files flush)
-  (let ((ports (%record-ref %open-ports 1)))
+  (let ((ports (%open-files-ports %open-ports)))
     (when (pair? ports)
       (%forget-port! (car ports))
       (flush (car ports))
@@ -255,7 +257,12 @@
          (%put-string (if (< depth 1000000) (procedure->string x) "#<procedure>") port))
         ((void? x) (%put-string "#<void>" port))
         ((eof-object? x) (%put-string "#<eof>" port))
+        ((f64vector? x)
+         (%put-string "#f64" port)
+         (%print (%f64vector->list x) port slashify? depth length))
         (else (%put-string (or (%other->string x) "#<unknown>") port))))
+(define (%f64vector->list v)
+  (let loop ((i (- (f64vector-length v) 1)) (l '())) (if (< i 0) l (loop (- i 1) (cons (f64vector-ref v i) l)))))
 (define (%other->string x) #f)          ; for exact numbers: see lib/exact.scm
 
 ;; The digits, by recursion. We work on negative numbers, as the absolute value
@@ -316,18 +323,17 @@
     (cond ((<= depth 0) (%put-string "#<...>" port))
           ((%type-descriptor? type)
            (%put-string "#<" port)
-           (%put-string (symbol-name (%record-ref type 1)) port)
-           (let loop ((fields (%record-ref type 2)) (i 1))
-             (when (pair? fields)
-               (%put-byte 32 port)
-               (%put-string (symbol-name (car fields)) port)
-               (%put-string ": " port)
-               (%print (%record-ref r i) port #t (- depth 1) length)
-               (loop (cdr fields) (+ i 1))))
+           (%put-string (symbol-name (%record-word type 1)) port)
+           (for-each (lambda (field)
+                       (%put-byte 32 port)
+                       (%put-string (symbol-name (car field)) port)
+                       (%put-string ": " port)
+                       (%print (cdr field) port #t (- depth 1) length))
+                     (%record-fields r))
            (%put-byte 62 port))
           ((%type-descriptor? r)
            (%put-string "#<type " port)
-           (%put-string (symbol-name (%record-ref r 1)) port)
+           (%put-string (symbol-name (%record-word r 1)) port)
            (%put-byte 62 port))
           (else (%put-string "#<record>" port)))))
 
@@ -343,7 +349,7 @@
 (define (%short-form x)
   (cond ((%record-name x)
          => (lambda (name)
-              (string-append (symbol-name (%record-ref (%record-ref x 0) 1)) " " (if (symbol? name) (symbol-name name) name))))
+              (string-append (symbol-name (%record-word (%record-ref x 0) 1)) " " (if (symbol? name) (symbol-name name) name))))
         (else (%library-form x))))
 (define (%library-form x)
   (cond ((hash-table? x)
@@ -369,12 +375,16 @@
 (define (%record-name x)
   (let ((type (%record-ref x 0)))
     (if (%type-descriptor? type)
-        (let loop ((l (%record-ref type 2)) (i 1))
-          (cond ((not (pair? l)) #f)
-                ((eq? (car l) 'name)
-                 (let ((name (%record-ref x i))) (if (or (symbol? name) (string? name)) name #f)))
-                (else (loop (cdr l) (+ i 1)))))
+        (let* ((field (assq 'name (%record-fields x))) (name (if field (cdr field) #f)))
+          (if (or (symbol? name) (string? name)) name #f))
         #f)))
+
+;; ((name . value) ...), for a record of any type. See define-record.
+(define (%record-fields r)
+  (let loop ((l (%record-word (%record-ref r 0) 2)) (i 1))
+    (cond ((not (pair? l)) '())
+          ((pair? (car l)) (cons (cons (caar l) (%record-ref-flonum r (cdar l))) (loop (cdr l) i)))
+          (else (cons (cons (car l) (%record-word r i)) (loop (cdr l) (+ i 1)))))))
 
 ;; Made by define-record: a record of type #f. Or by define-host-type: of type #t.
 (define (%type-descriptor? x)

@@ -45,7 +45,7 @@
   (define (named text) (make-condition b (string-append (symbol-name b) ": " text ":") (list a)))
   (if (and (eq? op 'deadlock) (not a)) (show-threads stderr))
   (raise (cond ((fixnum? op) (named (vector-ref %operand-texts op)))
-               ((record? op) (named (string-append "not of type " (symbol-name (%record-ref op 1)))))
+               ((record? op) (named (string-append "not of type " (symbol-name (%record-word op 1)))))
                ((memq op '(host-argument host-null host-overflow)) (%host-condition op a b))
                (else (make-condition (%without-prefix op) (%trap-message op a b) (%trap-irritants op a b))))))
 (define %operand-texts '#())             ; R7RS programs have another, and more rules: lib/r7rs/operands.scm

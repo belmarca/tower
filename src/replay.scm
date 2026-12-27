@@ -188,9 +188,11 @@
 (define (field-number accessor r)        ; point-x -> 1, for a record of type point
   (let ((type (%record-ref r 0)))
     (and (record? type)
-         (let loop ((names (%record-ref type 2)) (i 1))
+         (let loop ((names (%record-ref type 2)) (i 1))        ; a pair: a raw double, and where it is
+           (define (this? name) (eq? accessor (symbol-append (%record-ref type 1) '- name)))
            (cond ((null? names) #f)
-                 ((eq? accessor (symbol-append (%record-ref type 1) '- (car names))) i)
+                 ((pair? (car names)) (if (this? (caar names)) (cdar names) (loop (cdr names) i)))
+                 ((this? (car names)) i)
                  (else (loop (cdr names) (+ i 1))))))))
 
 ;; Where the selected frame is on the stack: (continuation . word). Frames do not know,

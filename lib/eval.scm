@@ -79,7 +79,7 @@
 ;; What says in the environment what these variables are; or #f, if they are all made
 ;; by macros, and it is not worth a word.
 (define (%scope-of vars)
-  (let ((names (map (lambda (v) (%record-ref v 1)) vars)))
+  (let ((names (map (lambda (v) (%record-word v 1)) vars)))
     (if (any (lambda (n) (eq? n (string->symbol (symbol-name n)))) names) (make-%scope names) #f)))
 
 (define (%extend new scope vars) (append-reverse new (if scope (cons #f vars) vars)))
@@ -143,8 +143,8 @@
 (define (%description-of name params rest? source body)
   (define (names l)
     (cond ((null? l) '())
-          ((and rest? (null? (cdr l))) (%record-ref (car l) 1))
-          (else (cons (%record-ref (car l) 1) (names (cdr l))))))
+          ((and rest? (null? (cdr l))) (%record-word (car l) 1))
+          (else (cons (%record-word (car l) 1) (names (cdr l))))))
   (let* ((position (if (and (pair? source) (or (string? (car source)) (not (car source)))) (car source) #f))
          (form (if (and (pair? source) (not (eq? (car source) 'lambda))) (cdr source) source)))
     (vector name (or (%clauses-of body) (names params)) '() position form)))

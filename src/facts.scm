@@ -187,7 +187,7 @@
           x))))
 (define (represented n)                  ; the variable that stands for n in facts
   (let ((s (var-value n)))
-    (if (and (pair? s) (memq (car s) '(vector-length %vector-length string-length %string-length)) (record? (cadr s)))
+    (if (and (pair? s) (memq (car s) '(vector-length %vector-length string-length %string-length f64vector-length %f64vector-length)) (record? (cadr s)))
         (length-variable (cadr s))
         n)))
 

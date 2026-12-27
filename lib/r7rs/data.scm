@@ -84,7 +84,7 @@
 (define (r7:eqv? a b)
   (cond ((eq? a b) #t)
         ((%only-eq? a) #f)
-        ((%same-contents? a b) (not (string? a)))
+        ((%same-contents? a b) (not (or (string? a) (f64vector? a))))
         ((%complex? a) (%complex-arithmetic 'eqv? a b))
         (else (%same-number? a b))))
 

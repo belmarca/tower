@@ -31,7 +31,9 @@
 (define procedure-notes (make-table))   ; label -> notes, of the program
 (define global-slots (make-table))      ; name -> place, of globals of the program
 (define record-types (make-table))       ; number of the variable for the descriptor -> record-type, of the program
-(define-record layout fields)         ; list of places
+;; fields: list of places. made: the operation that makes the descriptor. raw: for each field #f, or its place in the record, if it is
+;; stored as a raw double; or #f, if there are none.
+(define-record layout fields made raw)
 
 (define work '())                        ; those to go through, again
 (define this-label #f)                   ; that which we are going through
@@ -71,8 +73,10 @@
   (let ((t (and (var? type) (table-ref record-types (var-id type) #f))))
     (and t (pair? i) (fixnum? (cadr i)) (<= 1 (cadr i) (length (layout-fields t)))
          (list-ref (layout-fields t) (- (cadr i) 1)))))
-;; That a field holds flonums would have to be proved by src/ir-check.scm, too, so we do not say it.
-(define (field-fact type i) (let* ((p (field-slot type i)) (fact (if p (read-slot p) 'any))) (if (eq? fact 'flo) 'any fact)))
+;; That a field holds flonums would have to be proved by src/ir-check.scm, too, so we do not say it, if it is not raw.
+(define (field-fact type i)
+  (let* ((p (field-slot type i)) (fact (if p (read-slot p) 'any)))
+    (if (and (eq? fact 'flo) (not (raw-possible? (table-ref record-types (var-id type) #f)))) 'any fact)))
 
 ;; An operation that may store something, with its operands.
 (define (note-stores! s)
@@ -91,7 +95,16 @@
                      (if t (for-each (lambda (p a) (store! p (fact-of a))) (layout-fields t) (cddr s)))))
              ((not (constant? (cadr s))) (forget-fields!)))))
     ((%record-set!) (store-field! (type-of (cadr s)) (caddr s) (cadddr s)))
-    ((%record-cas!) (store-field! (type-of (cadr s)) (caddr s) (list-ref s 4)))))
+    ((%record-ref) (if (not (or (var? (type-of (cadr s))) (equal? (caddr s) ''0))) (read-any-field!)))
+    ((%record-cas!)                      ; such a field is never raw
+     (let ((p (field-slot (type-of (cadr s)) (caddr s))))
+       (cond (p (store! p 'any)) (program-swaps? (store-field! (type-of (cadr s)) (caddr s) (list-ref s 4))))))))
+;; Does the program itself use %record-cas!, before anything of the library is inlined there? If not, all that are left belong to the
+;; library, which uses it for its own types only: mutexes, threads and so on, often where their type is not known.
+(define program-swaps? #t)
+(define (note-swaps! program)
+  (set! program-swaps?
+    (any (lambda (i) (core-any? (lambda (x) (and (pair? x) (eq? (car x) 'prim) (eq? (cadr x) '%record-cas!))) (if (eq? (car i) 'define) (caddr i) i))) program)))
 
 (define (store-field! type i a)
   (cond ((field-slot type i) => (lambda (p) (store! p (fact-of a))))
@@ -104,6 +117,65 @@
     (set! fields-forgotten? #t)
     (table-for-each (lambda (id t) (forget-type! t)) record-types)))
 (define (forget-type! t) (for-each (lambda (p) (store! p 'any)) (layout-fields t)))
+
+;; ---- Raw doubles in records -------------------------------------------------------------------------
+;;
+;; A field that only ever gets flonums is stored as a raw double (docs/FLONUMS.md): after the other fields, as an object
+;; with raw contents inside the record. The descriptor says where: in its list of names there is (x . place) for x.
+;; All code of the program that reads or changes such a field must know the type. If some does not, there are none;
+;; the library, which prints records of any type, looks at the descriptor.
+
+(define any-field-read? #f)              ; does the program read a field of a record of unknown type?
+(define (raw-possible? t) (and (layout-made t) (not any-field-read?)))
+(define (read-any-field!)                ; then those that have read a flonum must know that it is not raw
+  (when (not any-field-read?)
+    (set! any-field-read? #t)
+    (table-for-each (lambda (id t) (for-each (lambda (p) (if (eq? (slot-fact p) 'flo) (for-each wake! (slot-readers p)))) (layout-fields t))) record-types)))
+(define raw-fields? #f)                  ; are there raw fields in this program?
+(define (choose-raw-fields!)
+  (table-for-each
+    (lambda (id t)
+      (let* ((flo? (lambda (p) (eq? (slot-fact p) 'flo))) (fields (layout-fields t)) (words (length (remove flo? fields))))
+        (when (and (raw-possible? t) (any flo? fields) (< (length fields) 4000))     ; see RECORD_DOUBLE in runtime/c/word.h
+          (set! raw-fields? #t)
+          (set-layout-raw! t (let loop ((l fields) (place (+ words 2)))
+                               (cond ((null? l) '()) ((flo? (car l)) (cons place (loop (cdr l) (+ place 1)))) (else (cons #f (loop (cdr l) place)))))))))
+    record-types))
+
+(define (raw-of type) (let ((t (and raw-fields? (var? type) (table-ref record-types (var-id type) #f)))) (and t (layout-raw t))))
+;; An operation on a record, for its new layout. It gets a word less if some fields before it are raw.
+(define (place-in-record s)              ; %record-ref, %record-set! or %record-cas!
+  (let* ((type (type-of (cadr s))) (raw (raw-of type)) (i (caddr s)))
+    (cond ((and (eq? (car s) '%record-cas!) (not (var? type)) (not program-swaps?)) s)
+          ((and raw-fields? (not (var? type)) (not (equal? i ''0))) (error "a field of an unknown record, but some are raw:" s))
+          ((or (not raw) (equal? i ''0)) s)
+          ((list-ref raw (- (cadr i) 1)) =>
+           (lambda (place)
+             (cons (case (car s) ((%record-ref) '%record-ref-flonum) ((%record-set!) '%record-set-flonum!) (else (error "a raw field:" s)))
+                   (cons (cadr s) (cons (list 'quote place) (cdddr s))))))
+          (else (cons (car s) (cons (cadr s) (cons (list 'quote (length (remove (lambda (x) x) (cons #f (list-head raw (- (cadr i) 1)))))) (cdddr s))))))))
+(define (raw-record s)                   ; %record
+  (let ((raw (raw-of (descriptor (cadr s)))))
+    (define (those p?) (map car (filter (lambda (e) (p? (cdr e))) (map cons (cddr s) raw))))
+    (if (not raw) s
+        (let ((doubles (those (lambda (r) r))))
+          (cons '%record-with-flonums (cons (list 'quote (length doubles)) (cons (cadr s) (append (those not) doubles))))))))
+(define (raw-descriptor s)               ; what makes the descriptor
+  (let ((t (and raw-fields? (find (lambda (t) (eq? (layout-made t) s)) (map cdr (table->list record-types))))))
+    (match s
+      ((op type name ('quote names)) (if (and t (layout-raw t)) (list op type name (list 'quote (map (lambda (n r) (if r (cons n r) n)) names (layout-raw t)))) s))
+      (_ s))))
+
+;; Is the value of s, in the procedure `label', a word that is a flonum because the place that it comes from holds only these?
+(define (always-flonum? slot) (eq? (slot-fact slot) 'flo))
+(define (claimed-flonum? label s)
+  (and (pair? s)
+       (let ((slot (case (car s)
+                     ((global %global) (table-ref global-slots (cadr s) #f))
+                     ((free) (let ((k (table-ref procedure-notes label #f))) (and k (list-ref (notes-free k) (cadr s)))))
+                     ((known) (let ((k (table-ref procedure-notes (cadr s) #f))) (and k (notes-result k))))
+                     (else #f))))
+         (and slot (always-flonum? slot)))))
 
 ;; ---- Calls -----------------------------------------------------------------------------------------
 
@@ -164,6 +236,10 @@
        (let* ((s (caddr t)) (type (and (pair? s) (memq (car s) '(global %global)) (descriptor-named (cadr s))))
               (known (and type (table-ref record-types (var-id type) #f))))
          (if known (set! descriptors (cons (cons (cadr t) known) descriptors)))
+         (match t
+           (('let v ('%record ''#f . _) ('do ('set-global! name a) _) . _)
+            (let ((t (and (descriptor-named name) (table-ref record-types (var-id (global-variable name)) #f)))) (if (and t (eq? a v)) (set-layout-made! t s))))
+           (_ #f))
          (operation! s)
          (walk (cadddr t))))
       ((do) (operation! (cadr t)) (walk (caddr t)))
@@ -198,7 +274,7 @@
                  (match value
                    (('prim '%record ''#f _ ('quote fields))
                     (if (and (global-fixed? (global-info name)) (table-has? global-slots name))
-                        (table-set! record-types (var-id (global-variable name)) (make-layout (map (lambda (f) (new-slot 'none)) fields)))))
+                        (table-set! record-types (var-id (global-variable name)) (make-layout (map (lambda (f) (new-slot 'none)) fields) #f #f))))
                    (_ #f)))
                 (_ #f)))
             items)
@@ -219,6 +295,7 @@
       (go-through-work!)
       (if (pair? l) (again))))
   (set! searching? #f)
+  (choose-raw-fields!)
   (filter (lambda (p) (notes-reached? (table-ref procedure-notes (cadr p) #f))) procs))
 (define (go-through-work!)
   (when (pair? work)
@@ -231,6 +308,6 @@
                 l)
       (go-through-work!))))
 (define (forget-places!)
-  (set! places? #f) (set! searching? #f) (set! fields-forgotten? #f)
+  (set! places? #f) (set! searching? #f) (set! fields-forgotten? #f) (set! any-field-read? #f) (set! raw-fields? #f)
   (set! procedure-notes (make-table)) (set! global-slots (make-table)) (set! record-types (make-table))
   (set! work '()))

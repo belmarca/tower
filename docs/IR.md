@@ -123,7 +123,16 @@ its errors are those of `(- x)`.
     %vector-ref %vector-set!      (vector and fixnum known; bounds)
     %byte-ref %byte-set!          (string and fixnum index known; bounds, and byte must be a fixnum 0..255)
     %element %set-element! %byte  the same, and the index is known to be good: no test
-    %vector-length %string-length
+    %vector-length %string-length %f64vector-length
+    %f64vector-ref %f64vector-set! %f64-element %set-f64-element!     the same for vectors of raw doubles; what is stored is a flonum
+    %f64vector-store!             (v i x) only x is known: to be a flonum
+    %flonum                       (x) x, held as a double
+
+**Raw doubles in records** (FLONUMS.md, made by src/places.scm only; unchecked; `i` counts the words of the record):
+
+    %record-with-flonums          ('n type A ... D ...) the last n operands are flonums, stored as raw doubles
+    %record-ref-flonum %record-set-flonum!      (r i) (r i D)      a D is needed as a double only, and must be proven to be a flonum
+    %record-word                  (r i) as %record-ref, for the library: any record, and a field that is no raw double
 
 **Large integers** (NUMBERS.md; unchecked):
 

@@ -132,7 +132,7 @@
         (else (%same-number? a b))))
 (define (%same-number? a b) #f)         ; for exact numbers: see lib/exact.scm
 
-;; Structural on pairs, vectors and strings. Loops on circular data.
+;; Structural on pairs, vectors, strings and f64vectors. Loops on circular data.
 (define (equal? a b)
   (cond ((eq? a b) #t)
         ((pair? a)
@@ -145,6 +145,11 @@
                      (let loop ((i 0))
                        (or (= i n)
                            (and (equal? (vector-ref a i) (vector-ref b i)) (loop (+ i 1)))))))))
+        ((f64vector? a)
+         (and (f64vector? b)
+              (let ((n (f64vector-length a)))
+                (and (= n (f64vector-length b))
+                     (let loop ((i 0)) (or (= i n) (and (eqv? (f64vector-ref a i) (f64vector-ref b i)) (loop (+ i 1)))))))))
         (else (eqv? a b))))
 
 ;;; ---------------------------------------------------------------- Quasiquote

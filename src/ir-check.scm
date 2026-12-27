@@ -39,18 +39,11 @@
        (define (complain what . where) (apply wrong (cons (string-append (symbol->string name) ": " what) where)))
 
        ;; What places.scm says of flonums.
-       (define (claimed? slot) (eq? (slot-fact slot) 'flo))
+       (define (claimed? slot) (always-flonum? slot))
        (define (stored! slot a scope where) (if (and (claimed? slot) (not (flonum-value? a scope))) (complain "a place for flonums gets" a where)))
        (define (all-stored! slots atoms scope where) (for-each (lambda (s a) (stored! s a scope where)) slots atoms))
        (define (notes-of label) (table-ref procedure-notes label #f))
-       (define (claimed-value? s)        ; is the value of s a flonum, by such a claim?
-         (and (pair? s)
-              (let ((slot (case (car s)
-                            ((global %global) (table-ref global-slots (cadr s) #f))
-                            ((free) (let ((k (notes-of name))) (and k (list-ref (notes-free k) (cadr s)))))
-                            ((known) (let ((k (notes-of (cadr s)))) (and k (notes-result k))))
-                            (else #f))))
-                (and slot (claimed? slot)))))
+       (define (claimed-value? s) (claimed-flonum? name s))
        (define (filter-by p? l of) (map car (filter (lambda (e) (p? (cdr e))) (map cons l of))))
        (define (with-claim x s scope) (if (and x (claimed-value? s)) (cons (list 'flonum x) scope) scope))
        (define (returned! s scope)       ; s: an atom, or the procedure whose result this is
@@ -117,10 +110,18 @@
                        (lambda (params)
                          (for-each (lambda (p a) (if (double-parameter? p) (number a scope) (atom a scope)))
                                    params (cdr s))))
+                      ((memq (car s) flonum-stores) (atoms (list-head (cdr s) 2) scope) (flonum (cadddr s) scope s))
+                      ((eq? (car s) '%record-with-flonums)
+                       (let ((words (- (length (cddr s)) (cadr (cadr s)))))
+                         (atoms (list-head (cddr s) words) scope)
+                         (for-each (lambda (a) (flonum a scope s)) (list-tail (cddr s) words))))
                       ((computes-doubles? s scope) (for-each (lambda (a) (number a scope)) (cdr s)))
                       (else (atoms (cdr s) scope)))))))))
        (define (number a scope)           ; needed only as a double
          (if (not (and (var? a) (memq a scope))) (atom a scope)))
+       (define (flonum a scope where)    ; stored as a raw double
+         (number a scope)
+         (if (not (flonum-value? a scope)) (complain "a raw double, but maybe no flonum:" a where)))
        (define (computes-doubles? s scope)
          (or (memq (car s) '(%fl+ %fl- %fl* %fl/ %fl= %fl< %fl> %fl<= %fl>=))
              (and (memq (car s) '(+ - * %negate / = < > <= >=)) (any (lambda (a) (flonum-value? a scope)) (cdr s)))))

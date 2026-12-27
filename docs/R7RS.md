@@ -266,6 +266,7 @@ have only `syntax-rules`, and pay nothing.
 | 133 | vectors |
 | 151 | bitwise operations on integers of any size |
 | 152 | strings |
+| 160 | only `(srfi 160 f64)`: vectors of raw doubles, see [FLONUMS.md](FLONUMS.md). No comparator, and no literals `#f64(...)`, though they are printed like that. As the other types are missing, `(features)` does not say `srfi-160`; ask for `(library (srfi 160 f64))` |
 | 6, 9, 11, 16, 23, 39 | string ports, `define-record-type`, `let-values`, `case-lambda`, `error`, parameters: parts of R7RS, there for programs that import them by number |
 
 `(features)` has their names, `srfi-1`..., and `(cond-expand ((library (srfi 1)) ...))` works too.

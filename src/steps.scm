@@ -60,10 +60,10 @@
     (('prim (? (lambda (op) (memq op '(%set-dynamic! %hold!))) op) . operands)
      (with-operands operands (lambda (v) (list (step step:private (list 'quote op) ''0 ''#f) (append (list 'prim op) v)))))
     (('prim '%let-go!) (here (list 'begin (step step:let-go '(prim %thread) ''0 ''#f) e)))
-    (('prim (? (lambda (op) (memq op '(vector-ref vector-set!))) op) . operands)
+    (('prim (? (lambda (op) (memq op '(vector-ref vector-set! f64vector-ref f64vector-set!))) op) . operands)
      (if (string-prefix? "lib/" source-file) e       ; there they are immutable
          (with-operands operands
-           (lambda (v) (list (step (if (eq? op 'vector-ref) step:read step:write) (car v) (cadr v) ''#f)
+           (lambda (v) (list (step (if (memq op '(vector-ref f64vector-ref)) step:read step:write) (car v) (cadr v) ''#f)
                              (append (list 'prim op) v))))))
     (('call ('global name) . operands)
      (let ((access (table-ref step-accessors name #f)))

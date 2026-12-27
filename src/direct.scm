@@ -158,7 +158,7 @@
 ;; The words that operation s allocates; and those of t before its next call or loop.
 (define (words-of s)
   (if (pair? s)
-      (case (car s) ((cons cell) 2) ((closure vector %record %ratio) (length s)) (else 0))
+      (case (car s) ((cons cell) 2) ((closure vector %record %record-with-flonums %ratio) (length s)) (else 0))
       0))
 (define (allocates t)
   (case (car t)
