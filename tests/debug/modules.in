@@ -18,6 +18,9 @@ n
 ,step
 ,step
 ,step
+,step
+,step
+,step
 ,unbreak
 ,go
 (define (shapes#area s) 100)

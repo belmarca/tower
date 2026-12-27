@@ -1,0 +1,51 @@
+> > > > (fib 10)
+    N real time
+    N cpu time
+    N no collections
+    N bytes allocated
+    N page faults
+55
+> compiled 1 procedure
+> nosuch is not a procedure defined here
+compiled 1 procedure
+> 110
+> note: other compiled procedures may still use the old fib; ,compile again to update them
+> compiled 2 procedures
+> 14
+> (string-length "a b")
+    N real time
+    N cpu time
+    N no collections
+    N bytes allocated
+    N page faults
+3
+machine code: <f_other>:
+> nosuch is not a procedure defined here
+> compiled 3 procedures
+> 
+> > > > (fib 10)
+    N real time
+    N cpu time
+    N no collections
+    N bytes allocated
+    N page faults
+55
+> compiled 1 procedure
+> nosuch is not a procedure defined here
+compiled 1 procedure
+> 110
+> note: other compiled procedures may still use the old fib; ,compile again to update them
+> compiled 2 procedures
+> 14
+> (string-length "a b")
+    N real time
+    N cpu time
+    N no collections
+    N bytes allocated
+    N page faults
+3
+machine code: <f_main__other_r1>:
+machine code: <f_main__other>:
+> nosuch is not a procedure defined here
+> compiled 3 procedures
+> 

@@ -1,4 +1,3 @@
-Type ,help for help.
 > > > error: deadlock: all threads are waiting for each other
   0 in channel-receive! (lib/threads.scm:N): _ = #<thread main>, c = #<channel with 0 items>
   1 in wait-for-value (typed:2): name = first

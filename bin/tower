@@ -412,9 +412,7 @@ if [ -z "$input" ]; then
     ! is_r7rs || compiler=$root/build/tower-r7rs
     choose_running_compiler
     check_built
-    edit=                               # line editing and history, if we can
-    [ -t 0 ] && command -v rlwrap >/dev/null && edit="rlwrap -C tower"
-    exec $edit "$compiler" --library "$root/lib/" --repl
+    exec "$compiler" --library "$root/lib/" --repl
 fi
 check_input "$input"
 case $input in *.c) ;; *)

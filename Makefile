@@ -63,6 +63,9 @@ build/tower-r7rs: build/tower-compiler build/version $(R7RS)
 # the version of another: there is none while the compiler is being replaced, and the new one comes at once.
 build/version: build/tower-compiler $(R7RS) lib/regexp.scm
 	cat $(STAGE1) $(wildcard runtime/c/*) $(R7RS) lib/regexp.scm | sha256sum | cut -c 1-64 > $@
+	@# for people: the version, and the commit, with + if there are changes that are not in it
+	@{ cat VERSION; git rev-parse --short HEAD 2>/dev/null && { git diff-index --quiet HEAD -- || echo +; }; } | \
+	    awk 'NR == 1 { s = $$0 } NR == 2 { s = s " " $$0 } NR == 3 { s = s $$0 } END { print s }' > build/about
 
 # To record and replay runs of programs (docs/REPLAY.md). bin/tower makes it when it is needed.
 # Two of them may do so at the same time: so each works on files of its own.
@@ -162,7 +165,7 @@ check-cli: all                 # bin/tower: mistakes of all kinds must give help
 check-examples: all            # the larger programs in examples/
 	tests/examples/run.sh
 
-check-tutorial: all            # the examples of docs/TUTORIAL.md
+check-tutorial: all            # the examples of docs/TUTORIAL.md and docs/REPL.md
 	tests/tutorial/run.py
 
 check-threads: all

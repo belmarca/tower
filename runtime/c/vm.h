@@ -75,6 +75,7 @@ struct processor {
     /* The rest belongs to the runtime (runtime.c). */
     word *low, *high;           /* the region: heap and stack */
     word *sp, *hp;              /* saved while in the runtime */
+    size_t allocated;           /* words, in regions before this one, and large objects */
     word thread;                /* the running green thread */
     int  id;
     int  preempt;               /* set by the ticker: let another thread run */

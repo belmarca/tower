@@ -47,6 +47,7 @@
 (include "compile.scm")
 (define compiler-language 'core)         ; for run.scm
 (include "run.scm")
+(include "editor.scm")
 (include "repl.scm")
 (include "debugger.scm")
 (include "profile.scm")
