@@ -177,7 +177,8 @@ Has anything happened that others can see? A wrong answer there changes the resu
           'taken))
 
 If the leaf opened the door and then stopped for the list, the usual call would find the door open and answer `taken`, though nobody else was there. So a
-way that has changed something must not stop after it: this one is not in the leaf. (tests/compiler/leaves.scm, `claims`)
+way that has changed something must not stop after it. A test that changes something, as here, is not in leaves at all: this one stops before the door, even for
+`quick`, which it could serve. Other effects are, if nothing after them can stop. (tests/compiler/leaves.scm, `claims`)
 
 **The library** is compiled separately (`tower prog.scm`). With it comes a list of its leaves (`leaves-for-programs`), and programs call them as functions that GCC does not
 see. Modules and `tower run` use only leaves of what is compiled together. There are none where steps or tests are counted (REPLAY.md), nor in the REPL and in what the
