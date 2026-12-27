@@ -15,6 +15,7 @@ trap 'exit 1' HUP INT TERM                  # with the line above: clean up then
 "$root/bin/tower" -c "$here/ports.scm" -o "$tmp/ports.c" || exit 1
 "$root/bin/tower" -c "$here/cleanup.scm" -o "$tmp/cleanup.c" || exit 1
 "$root/bin/tower" -c "$here/seeing.scm" -o "$tmp/seeing.c" || exit 1
+"$root/bin/tower" -c "$here/old.scm" -o "$tmp/old.c" || exit 1
 "$root/bin/tower" -c "$here/records.scm" -o "$tmp/records.c" && [ "$(grep -c '[^_]RECORD_DOUBLE' "$tmp/records.c")" -ge 7 ] ||
     { echo "FAILED: records.scm does not compile, or not all of its 7 fields are raw"; exit 1; }
 
@@ -42,6 +43,13 @@ variant records-checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" records &
 variant records-addresses "-O1 -g -fsanitize=address,undefined -DBLOCK_BYTES=65536" records &
 variant records-races "-O1 -g -fsanitize=thread" records &
 wait
+variant old-plain -O2 old &
+variant old-tiny "-O2 -DBLOCK_BYTES=32768" old &
+wait
+variant old-checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" old &
+variant old-addresses "-O1 -g -fsanitize=address,undefined -DBLOCK_BYTES=65536" old &
+variant old-races "-O1 -g -fsanitize=thread" old &
+wait
 
 export TSAN_OPTIONS="suppressions=$here/tsan.supp"
 limited=$here/../limited-run             # as timeout, but it says where a program was that hangs
@@ -62,16 +70,16 @@ for v in plain tiny checked addresses races ports-tiny ports-races cleanup-tiny 
     done
     echo "threads: $v done"
 done
-# Raw doubles in records that look like pointers and headers. More rounds where that is quick, as with many processors there
-# are few collections.
-for v in plain tiny checked addresses races; do
-    scale=2; case $v in plain|tiny) scale=10 ;; esac
+# Raw doubles in records that look like pointers and headers; old objects that are changed. More rounds where that is quick, as with many
+# processors there are few collections.
+for v in records-plain records-tiny records-checked records-addresses records-races old-plain old-tiny old-checked old-addresses old-races; do
+    scale=2; case $v in *plain|*tiny) scale=10 ;; esac
     for cores in 1 3 ""; do
-        if ! TOWER_CORES=$cores "$limited" 600 "$tmp/records-$v" $scale >"$tmp/out" 2>&1; then
-            failed=$((failed + 1)); echo "FAILED: records-$v, cores: ${cores:-all}"; show "$tmp/out"
+        if ! TOWER_CORES=$cores "$limited" 600 "$tmp/$v" $scale >"$tmp/out" 2>&1; then
+            failed=$((failed + 1)); echo "FAILED: $v, cores: ${cores:-all}"; show "$tmp/out"
         fi
     done
-    echo "threads: records-$v done"
+    echo "threads: $v done"
 done
 for cores in 1 2 3 ""; do
     TOWER_CORES=$cores "$limited" 20 "$tmp/seeing" >"$tmp/out" 2>&1 && [ "$(grep -c ' seen$' "$tmp/out")" = 5 ] ||

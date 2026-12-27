@@ -23,7 +23,7 @@ check() {   # name; compares $tmp/out with the expected output
 }
 [ "$1" = --accept ] && accept=1
 
-for d in all trace host exact borrowed names mentions repl; do cp -r "$here/$d" "$tmp/$d"; done
+for d in all trace host exact borrowed names mentions moved repl; do cp -r "$here/$d" "$tmp/$d"; done
 rm -rf "$tmp"/*/.tower
 
 # ---- The same in the three modes
@@ -32,7 +32,7 @@ rm -rf "$tmp"/*/.tower
 # know of it does not contain the line (`file-only' in src/modules.scm).
 without_line() { sed -i 's/^\(  [0-9]* in check-node (check.scm\):4)$/\1)/' "$1"; }
 
-for d in all trace host exact borrowed names mentions; do
+for d in all trace host exact borrowed names mentions moved; do
     cd "$tmp/$d"
     "$tower" --whole main.scm -o whole >"$tmp/out" 2>&1 && ./whole one "two words" >"$tmp/out" 2>&1; echo "status $?" >>"$tmp/out"
     without_line "$tmp/out"
