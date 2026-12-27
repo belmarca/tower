@@ -417,8 +417,8 @@
            (let loop ((x (shift-right a (count-trailing-zeros a))) (y (shift-right b (count-trailing-zeros b)))) ; both are odd
              (if (= x y)
                  (word->fixnum (shift-left x (count-trailing-zeros (bitwise-or a b))))
-                 (let ((d (- x y)))
-                   (loop (if (< d 0) x y) (shift-right (if (< d 0) (- 0 d) d) (count-trailing-zeros d))))))))))
+                 (let* ((d (- x y)) (sign (shift-right d 63))) ; go on with the smaller one and |d|, without a jump that nobody can predict
+                   (loop (+ y (bitwise-and d sign)) (shift-right (- (bitwise-xor d sign) sign) (count-trailing-zeros d))))))))))
 
 ;; floor(sqrt(n)) for an integer of two digits. The root of the nearest flonum has 52 right bits, and a step of
 ;; Newton's method doubles that.
