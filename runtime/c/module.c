@@ -65,7 +65,7 @@ static void link_module(struct module *m)
     for (long i = 0; i < m->symbols_size; i++) {
         word own = m->symbols[i], value = SYMBOL_VALUE(own), s = intern_static(own);
         if (s == own) continue;
-        if (value != UNBOUND) STORE(SYMBOL_VALUE(s), value);
+        if (value != UNBOUND) STORE(SYMBOL_VALUE(s), value);        /* interned symbols do not move, and what the value is does not either */
         SYMBOL_VALUE(own) = s;                          /* so that the next loop finds it */
         m->symbols[i] = s;
     }
@@ -89,6 +89,15 @@ void visit_modules(void (*visit)(word *start, word *end))
     }
 }
 
+#ifdef GENERATIONAL
+/* The values of all symbols that modules mention, their own among them. The symbols do not move. */
+void visit_module_values(void (*visit)(word *))
+{
+    for (struct module *m = modules; m; m = m->next)
+        for (long i = 0; i < m->symbols_size; i++) visit(&SYMBOL_VALUE(m->symbols[i]));
+}
+#endif
+
 /* For inspect.c. */
 const struct code_info *find_module_code(word code)
 {
@@ -108,6 +117,9 @@ static char *c_string(word s)
     copy[STRING_LENGTH(s)] = 0;
     return copy;
 }
+
+#define NAME_OF(macro)    NAME_OF_(macro)
+#define NAME_OF_(name)    #name
 
 /* What a main program returns to. (Most never do, but call `exit`.) The library, as
 ** the main program of an executable made of modules, does: then their turn comes. */
@@ -135,7 +147,11 @@ SEGMENT(rt_load_module)
     if (!path) TRAP(FALSE, intern("%load-module", 12, &vm), a1, FALSE);
     void *library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     free(path);
-    struct module *const *first = library ? dlsym(library, "linked_modules") : NULL;
+    struct module *const *first = library ? dlsym(library, NAME_OF(linked_modules)) : NULL;
+    if (library && !first && dlsym(library, OTHER_MODULES)) {
+        const char *message = "it was compiled for another garbage collector than this program: see tower --gc";
+        RETURN(intern(message, strlen(message), &vm));
+    }
     if (!first) {
         const char *message = dlerror();
         RETURN(intern(message, strlen(message), &vm));

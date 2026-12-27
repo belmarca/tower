@@ -113,6 +113,7 @@ void  visit_waiters(void (*visit)(word *));
 /* ---- Modules ---- */
 
 void  visit_modules(void (*visit)(word *start, word *end));
+void  visit_module_values(void (*visit)(word *));        /* only the global variables; for GENERATIONAL */
 /* The tables that the linker makes from IN_TABLE in vm.h. There may be no bindings. */
 #define TABLE_OF(type, name)  extern type __start_##name[] __attribute__((weak, visibility("hidden"))), \
                                           __stop_##name[] __attribute__((weak, visibility("hidden")))

@@ -14,11 +14,25 @@
 ** reached into fresh blocks (Cheney's algorithm, so no recursion), marks the
 ** large ones in place, and frees the rest. It needs no maps of the stack or
 ** of the registers: every word there is tagged. See docs/VALUES.md.
+**
+** Compiled with -DGENERATIONAL, this file is another collector, made of the same parts (docs/GENERATIONS.md). What has survived a
+** collection is `old`, and most collections leave old objects where they are: they look only for the new ones, from the roots and
+** from those old objects that have been changed (STORE in vm.h). After Ungar, "Generation Scavenging", 1984. What is only for that one is
+** in `if (GENERATIONS ...)`, or in a section of its own, and gcc leaves it out of the usual collector.
 */
 #define _GNU_SOURCE
 #include <sys/mman.h>
 #include <unistd.h>
 #include "runtime.h"
+
+#ifdef GENERATIONAL
+enum { GENERATIONS = 1 };
+# if defined REPLAY || defined EXPLORE
+#  error "docs/REPLAY.md: only with the copying collector"
+# endif
+#else
+enum { GENERATIONS = 0 };
+#endif
 
 #ifdef EXPLORE
 #define HEAP_BLOCKS  ((size_t)1 << 9)                       /* 512 MB: nothing explored needs more, unless it is stuck */
@@ -32,6 +46,7 @@ static struct {
     unsigned char use;                                      /* FREE... */
     unsigned char marked;                                   /* large: reached by this collection */
     unsigned char dirty;                                    /* free, but still holding memory */
+    unsigned char old;                                      /* its objects have survived a collection (only with GENERATIONS) */
     word *end;                                              /* small: end of its objects; large: number of words */
 } block[HEAP_BLOCKS];
 
@@ -50,6 +65,14 @@ static unsigned char *fate;                                 /* for block 0 on */
 
 static word  *heap;                                         /* address of block 0 */
 static size_t blocks_used, blocks_limit;                    /* collect when used reaches limit */
+#ifdef GENERATIONAL
+static size_t all_limit;                                    /* collect everything, not only new objects, when used reaches this */
+static int all_next = 1;                                    /* or if this is set: at the next collection */
+static int everything;                                      /* does the present collection do that? */
+#else
+# define all_limit  blocks_limit
+enum { everything = 1 };
+#endif
 static size_t blocks_top;                                   /* no block beyond was ever used */
 static size_t first_free;                                   /* no free block before this one */
 
@@ -122,6 +145,65 @@ void heap_init(void)
     enough = may_survive();
 }
 
+/* ---- Cards, with GENERATIONS ---------------------------------------------------- */
+
+#ifdef GENERATIONAL
+unsigned char card[CARDS];                                  /* see STORE in vm.h */
+
+#define CARD_WORDS   (((size_t)1 << CARD_SHIFT) / sizeof(word))
+#define BLOCK_CARDS  (BLOCK_WORDS / CARD_WORDS)
+_Static_assert(HEAP_BLOCKS * BLOCK_CARDS <= CARDS, "two places of the heap must not have the same card");
+
+/*
+** A collection of new objects reads the marked cards of old blocks, from the start of the card on, wherever that is in an object. Every
+** word says what it is, except in raw data. So strings, digits and boxes are at the other end of their block (`copy_raw`), and the
+** cards from `raw` on are never read. What remains are raw doubles in records (RECORD_DOUBLE in word.h). Whoever scans such a
+** record after it has been copied notes for each card that starts among them how many words to skip there.
+*/
+static struct {
+    word *raw;                                              /* small: strings and so on, from here on */
+    word *cards_end;                                        /* in this collection, look at the cards up to here */
+    unsigned char skips;                                    /* is there anything in `skip`? */
+} old_part[HEAP_BLOCKS];
+static unsigned char skip[HEAP_BLOCKS * BLOCK_CARDS];       /* words, at most CARD_WORDS */
+
+static __attribute__((noinline)) void note_raw_doubles(word *header)
+{
+    word *end = header + OBJECT_WORDS(*header);
+    size_t c = (header - heap) / CARD_WORDS + 1;
+    if (!IN_HEAP(header)) return;
+    for (word *start = heap + c * CARD_WORDS; start < end; start += CARD_WORDS, c++) {
+        skip[c] = (size_t)(end - start) < CARD_WORDS ? (size_t)(end - start) : CARD_WORDS;
+        __atomic_store_n(&old_part[BLOCK_OF(start)].skips, 1, __ATOMIC_RELAXED);
+    }
+}
+
+static void forget_cards(size_t b)                          /* of a block that is free now */
+{
+    memset(&card[CARD_NUMBER(BLOCK_START(b))], 0, BLOCK_CARDS);
+    if (old_part[b].skips) memset(&skip[b * BLOCK_CARDS], 0, BLOCK_CARDS), old_part[b].skips = 0;
+}
+
+/* The first marked card from i on, or n. Most are not marked: look at 8 at once. */
+static size_t marked_card(const unsigned char *c, size_t i, size_t n)
+{
+    for (word eight; i < n; i++) {
+        while (i % 8 == 0 && i + 8 <= n && (memcpy(&eight, c + i, 8), eight == 0)) i += 8;
+        if (i < n && c[i]) break;
+    }
+    return i;
+}
+
+/* Any marked one between these places, wherever they are? */
+static int written_between(word *start, word *end)
+{
+    if (start >= end) return 0;
+    for (word *p = start; p < end; p += CARD_WORDS) if (card[CARD_NUMBER(p)]) return 1;
+    return card[CARD_NUMBER(end - 1)];
+}
+#endif
+
+
 /* ---- Blocks ------------------------------------------------------------------- */
 
 /* Find n consecutive free blocks. The caller holds heap_lock, or the world is stopped. */
@@ -136,8 +218,13 @@ static size_t take_blocks(size_t n, int use)
     if (b == first_free) first_free = b + n;
     if (b + n > blocks_top) blocks_top = b + n;
     blocks_used += n;
-    for (size_t i = 0; i < n; i++)
+    for (size_t i = 0; i < n; i++) {
         block[b + i].use = i ? MORE : use;
+#ifdef GENERATIONAL
+        block[b + i].old = 0;
+        old_part[b + i].raw = BLOCK_START(b + i + 1);       /* nothing there yet */
+#endif
+    }
     return b;
 }
 
@@ -145,6 +232,9 @@ static void free_block(size_t b)
 {
     block[b].use = FREE;
     block[b].dirty = 1;
+#ifdef GENERATIONAL
+    forget_cards(b);
+#endif
     blocks_used--;
     if (b < first_free) first_free = b;
 }
@@ -183,6 +273,11 @@ void add_root(word *place)
 ** they are ranges of addresses, [scan, next) in the block being copied into, and
 ** those on the worker's stack `grey`. Workers with nothing left take ranges from
 ** `shared`, where others put some when they see that somebody is hungry.
+**
+** With GENERATIONS a worker goes on filling its block at the next collection, from both sides:
+**
+**     [ objects with pointers |  free  | strings and other raw data ]
+**                      scan  next     end
 */
 struct range { word *start, *end; };
 struct ranges { struct range *at; size_t count, size; };
@@ -195,6 +290,10 @@ struct worker {
     struct ranges holes;                                    /* room left in others, where something did not fit */
     word *waiting[WAITING];                                 /* grey words whose objects are on their way to the cache, */
     unsigned turn;                                          /* the oldest of them: see `scan_words` */
+#ifdef GENERATIONAL
+    size_t collection;                                      /* the last of everything when we got the block */
+    size_t room;                                            /* what was free in it when `words_copied` was last correct */
+#endif
 };
 
 static pthread_mutex_t collect_lock = PTHREAD_MUTEX_INITIALIZER;    /* for the following, and taking blocks */
@@ -231,13 +330,30 @@ static void push_large(struct worker *w, word *p, size_t words)
         push_grey(w, p + i, p + (words - i < RANGE_WORDS ? words : i + RANGE_WORDS));
 }
 
+/* The block we copy into shall look like any other. */
+#ifdef GENERATIONAL
+static size_t all_collections;                              /* of everything: how many there were */
+static size_t words_copied;                                 /* since the program started */
+#endif
+static inline void close_block(struct worker *w)
+{
+    if (!w->next) return;
+    size_t b = BLOCK_OF(w->end - 1);
+    block[b].end = w->next;
+#ifdef GENERATIONAL
+    old_part[b].raw = w->end;
+    __atomic_add_fetch(&words_copied, w->room - (w->end - w->next), __ATOMIC_RELAXED);
+    w->room = w->end - w->next;
+#endif
+}
+
 /*
 ** Large objects, like pieces of a deep stack, often do not fit into what is left of a block. We come
 ** back to that for smaller ones: otherwise the copy could take much more room than the original.
 */
 static void change_block(struct worker *w, size_t n)
 {
-    if (w->next) block[BLOCK_OF(w->end - 1)].end = w->next;
+    close_block(w);
     if (w->scan < w->next) push_grey(w, w->scan, w->next);
     if ((size_t)(w->end - w->next) >= BLOCK_WORDS / 64) push_range(&w->holes, w->next, w->end);
     for (size_t i = w->holes.count; i-- > 0; ) {
@@ -245,12 +361,19 @@ static void change_block(struct worker *w, size_t n)
         if ((size_t)(hole.end - hole.start) < n) continue;
         w->holes.at[i] = w->holes.at[--w->holes.count];
         w->scan = w->next = hole.start, w->end = hole.end;
+#ifdef GENERATIONAL
+        w->room = hole.end - hole.start;
+#endif
         return;
     }
     pthread_mutex_lock(&collect_lock);
     w->scan = w->next = BLOCK_START(take_blocks(1, SMALL));
     pthread_mutex_unlock(&collect_lock);
     w->end = w->next + BLOCK_WORDS;
+#ifdef GENERATIONAL
+    block[BLOCK_OF(w->next)].old = 1;
+    w->room = BLOCK_WORDS;
+#endif
 }
 
 /* gcc finds the following too large to put into `scan`. */
@@ -326,6 +449,18 @@ static ALWAYS_INLINE int claim(word *p, word *first, word moved, int alone)
     return __atomic_compare_exchange_n(p, first, moved, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 }
 
+/* With GENERATIONS, strings and other raw data go to the other end of the block. There is no room behind them for words too many. */
+static ALWAYS_INLINE word copy_raw(struct worker *w, struct space *s, word *p, word first, size_t n, int alone)
+{
+    word *to = w->end - n, v = TAG_PTR(to, TAG_OBJECT);
+    to[0] = first;
+    if (n == FLONUM_WORDS) to[1] = p[1]; else memcpy(to + 1, p + 1, (n - 1) * sizeof(word));
+    if (!claim(p, &first, v, alone)) return first;
+    w->end = to;
+    s->limit = to - SLACK;
+    return v;
+}
+
 static ALWAYS_INLINE word copy_object(struct worker *w, struct space *s, word *p, int alone)
 {
     word first = __atomic_load_n(p, __ATOMIC_ACQUIRE);
@@ -333,6 +468,7 @@ static ALWAYS_INLINE word copy_object(struct worker *w, struct space *s, word *p
     size_t n = HEADER_COUNT(first);
     if (HEADER_KIND(first) == KIND_STRING) n = BYTES_TO_WORDS(n);
     make_room(w, s, 1 + n);
+    if (GENERATIONS && HEADER_IS_RAW(first)) return copy_raw(w, s, p, first, 1 + n, alone);
     word *to = s->next, v = TAG_PTR(to, TAG_OBJECT);
     to[0] = first;
     copy_words(to + 1, p + 1, n);
@@ -382,10 +518,6 @@ static ALWAYS_INLINE word copy(struct worker *w, struct space *s, word v, int al
     return IS_PAIR(v) ? copy_list(w, s, UNTAG_PTR(v, TAG_PAIR), alone) : copy_object(w, s, UNTAG_PTR(v, TAG_OBJECT), alone);
 }
 
-/* Is v a pair or an object? One instruction, `bt`: see FLONUM_TAGS. */
-#define POINTER_TAGS   ((uint32_t)0x06060606)
-#define IS_POINTER(v)  ((POINTER_TAGS >> ((v) & 31)) & 1)
-
 /* The new value of word v. */
 static word forward(struct worker *w, word v)
 {
@@ -402,6 +534,8 @@ static word forward(struct worker *w, word v)
 **
 ** Much of that is waiting for memory. So we ask for the object that a word points to, let the word wait in a
 ** queue, and copy meanwhile what the oldest word there points to.
+**
+** While a word waits, nobody else may forward it: what it points to then would be copied again.
 **
 ** A worker that is alone goes on with what it has copied meanwhile, and then with what the youngest word in the queue points to.
 ** Others come back for that, to see if somebody is hungry (`work_on`).
@@ -433,6 +567,9 @@ static ALWAYS_INLINE word *scan_words(struct worker *w, word *p, word *end, int 
                 if (LIKELY(place != NULL)) *place = copy(w, &s, *place, alone);
             }
         } else if (UNLIKELY(HEADER_IS_RAW(v))) {
+#ifdef GENERATIONAL
+            note_raw_doubles(p);
+#endif
             p += OBJECT_WORDS(v);
             continue;
         }
@@ -501,10 +638,45 @@ static void share(struct worker *w, struct range *r)
     pthread_mutex_unlock(&collect_lock);
 }
 
+#ifdef GENERATIONAL
+/*
+** The fields of old objects that may point to new ones: those in marked cards. Workers take one block after the
+** other. Afterwards nothing new is left, so we remove the marks.
+*/
+static size_t next_block, end_block;                        /* blocks_top grows meanwhile */
+
+static void scan_cards(struct worker *w)
+{
+    for (size_t b; (b = __atomic_fetch_add(&next_block, 1, __ATOMIC_RELAXED)) < end_block; ) {
+        word *start = BLOCK_START(b), *end = old_part[b].cards_end;
+        unsigned char *c = &card[CARD_NUMBER(start)];
+        size_t n = end > start ? (end - start + CARD_WORDS - 1) / CARD_WORDS : 0;
+        for (size_t i = 0; (i = marked_card(c, i, n)) < n; i++) {
+            word *from = start + i * CARD_WORDS + skip[b * BLOCK_CARDS + i], *to = i + 1 < n ? start + (i + 1) * CARD_WORDS : end;
+            c[i] = 0;
+            if (from >= to) continue;
+            if (alone) scan_alone(w, from, to); else scan_with_others(w, from, to);
+        }
+    }
+}
+
+/* When everything is collected, the blocks we were filling will be freed, too. */
+static void begin_work(struct worker *w)
+{
+    if (w->collection == all_collections) return;
+    w->collection = all_collections;
+    w->scan = w->next = w->end = NULL;
+    w->holes.count = 0;
+}
+#endif
+
 /* Scan what is grey, which may copy more, until nobody has anything left. */
 static void work_on(struct worker *w)
 {
     struct range r;
+#ifdef GENERATIONAL
+    scan_cards(w);
+#endif
     for (;;) {
         if (w->scan < w->next) {
             r = (struct range){ w->scan, w->next };
@@ -521,7 +693,8 @@ static void work_on(struct worker *w)
             r.start = scan_with_others(w, r.start, r.end - r.start < PIECE ? r.end : r.start + PIECE);
         }
     }
-    if (w->next) block[BLOCK_OF(w->end - 1)].end = w->next;
+    close_block(w);
+    if (GENERATIONS) return;
     w->scan = w->next = w->end = NULL;
     w->holes.count = 0;
 }
@@ -551,9 +724,25 @@ static word close_region(struct processor *P)
 ** returned to: nobody needs it, but it would be copied with the rest, and with it all that it refers to; for as long as
 ** the frames below wait, and that may be as long as the program runs. So put the frames that are left behind those of the stack, in an object of
 ** their own. That is no more work than to copy them where they are. Only a very deep stack stays as it is.
+**
+** With GENERATIONS, the older continuations stay in memory until everything is collected. So a collection of new objects does not join them:
+** a deep stack would be copied each time. Then there can be a long chain of them, and the first may be needed whole, but not those after it.
 */
+static int frames_left_behind(word stack)
+{
+    for (size_t words = 0; words <= BLOCK_WORDS / 2; ) {
+        word *last = STACK_IMAGE(stack) + IMAGE_WORDS(stack) - UNDERFLOW_WORDS;
+        words += IMAGE_WORDS(stack);
+        if (IMAGE_WORDS(stack) < UNDERFLOW_WORDS || last[0] != CODE(rt_underflow)) return 0;
+        if (UNFIX(last[2]) > 0) return 1;
+        stack = last[1];
+    }
+    return 0;
+}
+
 static word without_old_frames(word stack)
 {
+    if (GENERATIONS && !frames_left_behind(stack)) return stack;
     word *from = STACK_IMAGE(stack), *to = NULL, *p = NULL;
     size_t n = IMAGE_WORDS(stack), b = 0;
     for (;;) {
@@ -561,11 +750,11 @@ static word without_old_frames(word stack)
         int leads_on = n >= UNDERFLOW_WORDS && last[0] == CODE(rt_underflow);
         size_t offset = leads_on ? UNFIX(last[2]) : 0, rest = leads_on ? IMAGE_WORDS(last[1]) - offset : 0;
         if (!to) {
-            if (offset == 0 || n + rest > BLOCK_WORDS / 2) return stack;
+            if ((!GENERATIONS && offset == 0) || n + rest > BLOCK_WORDS / 2) return stack;
             b = take_blocks(1, SMALL);
             to = BLOCK_START(b), p = to + 2;
         }
-        leads_on = offset > 0 && (size_t)(p - to) + n + rest <= BLOCK_WORDS / 2;
+        leads_on = (GENERATIONS ? leads_on : offset > 0) && (size_t)(p - to) + n + rest <= BLOCK_WORDS / 2;
         if (leads_on) n -= UNDERFLOW_WORDS;
         memcpy(p, from, n * sizeof(word));
         p += n;
@@ -586,6 +775,35 @@ static word without_old_frames(word stack)
 */
 static unsigned char *starts;                               /* a bit for each word of the heap */
 
+#ifdef GENERATIONAL
+/* Would a collection of new objects miss that the word at this place, w, points to one? */
+static int is_missed(word *at, word w)
+{
+    word *p = UNTAG_PTR(w, TAG_OF(w));
+    return IS_POINTER(w) && IN_HEAP(p) && !block[BLOCK_OF(p)].old && !(IN_HEAP(at) && !block[BLOCK_OF(at)].old) && !card[CARD_NUMBER(at)];
+}
+
+/* STORE_UNMARKED in vm.h. (That an object is in a new block does not say yet that there was no space test: the check of the heap may.) */
+void check_unmarked(word *place, word v, const char *segment)
+{
+    if (!is_missed(place, v)) return;
+    fprintf(stderr, "%s: a store of %lx into an old object, or a constant, without a mark\n", segment, (long)v);
+    abort();
+}
+
+/* Constants need marks, as objects do. The values of symbols, global variables, need none. */
+static void check_static(word *p, word *end)
+{
+    while (p < end) {
+        size_t n = IS_HEADER(*p) ? OBJECT_WORDS(*p) : PAIR_WORDS;
+        if (!HEADER_IS_RAW(*p) && !(IS_HEADER(*p) && HEADER_KIND(*p) == KIND_SYMBOL))
+            for (size_t j = 0; j < n && p + j < end; j++)
+                if (is_missed(p + j, p[j])) fprintf(stderr, "heap check: a constant points to something new, without a mark, in word %p\n", (void *)(p + j)), abort();
+        p += n;
+    }
+}
+#endif
+
 static void check_word(const char *when, word *at, word w)
 {
     word tag = TAG_OF(w), *p = UNTAG_PTR(w, tag);
@@ -593,10 +811,29 @@ static void check_word(const char *when, word *at, word w)
     if ((tag != TAG_PAIR && tag != TAG_OBJECT) || !IN_HEAP(p)) return;
     size_t i = p - heap, b = BLOCK_OF(p);
     if (block[b].use == LARGE ? p == BLOCK_START(b) : block[b].use == SMALL && (starts[i / 8] >> i % 8 & 1)
-        && IS_HEADER(*p) == (tag == TAG_OBJECT)) return;
+        && IS_HEADER(*p) == (tag == TAG_OBJECT)) {
+#ifdef GENERATIONAL
+        if (IN_HEAP(at) && is_missed(at, w)) fprintf(stderr, "heap check %s collection: word %p, in an old object, points to something new, without a mark\n", when, (void *)at), abort();
+#endif
+        return;
+    }
     fprintf(stderr, "heap check %s collection: bad pointer %lx in word %p of block %zu (use %d)\n",
             when, (long)w, (void *)at, BLOCK_OF(at), block[BLOCK_OF(at)].use);
     abort();
+}
+
+/* The objects from p to end: note where they start (pass 0), check their words (pass 1). */
+static void check_objects(const char *when, int pass, word *p, word *end)
+{
+    while (p < end) {
+        size_t n = IS_HEADER(*p) ? OBJECT_WORDS(*p) : PAIR_WORDS, i = p - heap;
+        if (pass == 0) starts[i / 8] |= 1 << i % 8;
+        else
+            for (size_t j = 0; j < n; j++)                  /* raw contents may be a part only: see RECORD_DOUBLE */
+                if (HEADER_IS_RAW(p[j])) j += OBJECT_WORDS(p[j]) - 1;
+                else check_word(when, p + j, p[j]);
+        p += n;
+    }
 }
 
 static void check_heap(const char *when)
@@ -607,20 +844,19 @@ static void check_heap(const char *when)
     for (int pass = 0; pass < 2; pass++)
         for (size_t b = 0; b < blocks_top; b++) {
             if (block[b].use != SMALL && block[b].use != LARGE) continue;
-            word *p = BLOCK_START(b), *end = block[b].use == SMALL ? block[b].end : p + (size_t)block[b].end;
-            while (p < end) {
-                size_t n = IS_HEADER(*p) ? OBJECT_WORDS(*p) : PAIR_WORDS, i = p - heap;
-                if (pass == 0) starts[i / 8] |= 1 << i % 8;
-                else
-                    for (size_t j = 0; j < n; j++)          /* raw contents may be a part only: see RECORD_DOUBLE */
-                        if (HEADER_IS_RAW(p[j])) j += OBJECT_WORDS(p[j]) - 1;
-                        else check_word(when, p + j, p[j]);
-                p += n;
-            }
+            word *p = BLOCK_START(b);
+            check_objects(when, pass, p, block[b].use == SMALL ? block[b].end : p + (size_t)block[b].end);
+#ifdef GENERATIONAL
+            if (block[b].use == SMALL) check_objects(when, pass, old_part[b].raw, p + BLOCK_WORDS);
+#endif
         }
     for (int i = 0; i < processor_count; i++)
         for (word *p = processors[i]->sp; p < processors[i]->high; p++) check_word(when, p, *p);
     for (size_t i = 0; i < root_count; i++) check_word(when, roots[i], *roots[i]);
+#ifdef GENERATIONAL
+    check_static(__start_tower_data, __stop_tower_data);
+    visit_modules(check_static);
+#endif
 }
 #else
 #define check_heap(when)  ((void)0)
@@ -640,6 +876,15 @@ static void scan_static(word *start, word *end)
 {
     if (alone) scan_alone(&worker, start, end); else scan_with_others(&worker, start, end);
 }
+
+#ifdef GENERATIONAL
+/*
+** Constants can point to new objects only if somebody has stored something in them, and that is rare. Then there is a
+** mark, which stays: it says to look at all of them, as strings may be among them. (It disappears
+** only with the mark of a card of the heap that has the same number, in a collection: so we come before that.)
+*/
+static void scan_written(word *start, word *end) { if (written_between(start, end)) scan_static(start, end); }
+#endif
 
 /* When everything reachable has been copied: the new value of object v, or 0 if it was not reached. */
 static word survivor(word v)
@@ -662,20 +907,51 @@ static word new_value(word v)
 }
 #endif
 
+#ifdef GENERATIONAL
+/*
+** After a collection. The next one looks at new objects only, if `space` blocks can still be allocated before everything must be collected.
+** Values of C that nobody refers to any more are found by collections of everything only, if they are old. They may hold much more
+** than our memory; so if there are any, such a collection comes some day, however little gets old.
+*/
+static size_t allocated, used_before;                       /* blocks, since the last collection of everything; used after the last one */
+static void plan_generations(size_t space)
+{
+    all_next = blocks_used + space >= all_limit || (allocated > 4 * all_limit && host_values_managed());
+    blocks_limit = all_next ? all_limit : blocks_used + space;
+    used_before = blocks_used;
+}
+#endif
+
 /* All other processors are stopped, and we, P, hold heap_lock. */
 static void collect(struct processor *P, int nobody_helps)
 {
+#ifdef GENERATIONAL
+    allocated = everything ? 0 : allocated + blocks_used - used_before;
+#endif
     word *stacks = malloc(processor_count * sizeof(word));
     if (!stacks) fatal("out of memory");
     for (int i = 0; i < processor_count; i++) {
         stacks[i] = close_region(processors[i]);
-        if (stacks[i] != FALSE) stacks[i] = without_old_frames(stacks[i]);
+        if (stacks[i] != FALSE && everything) stacks[i] = without_old_frames(stacks[i]);
     }
     check_heap("before");
     for (size_t b = 0; b < blocks_top; b++) {
         block[b].marked = 0;
         fate[b] = block[b].use == SMALL ? MOVES : block[b].use == LARGE ? MARKS : STAYS;
     }
+#ifdef GENERATIONAL
+    all_collections += everything;
+    begin_work(&worker);
+    word *end = NULL;                                       /* of the large object we are in, if it can point to new ones */
+    for (size_t b = 0; b < blocks_top; b++) {
+        word *start = BLOCK_START(b);
+        int look = block[b].use != FREE && block[b].old && !everything;
+        if (look) fate[b] = STAYS;
+        if (block[b].use == LARGE) end = HEADER_IS_RAW(*start) ? NULL : start + (size_t)block[b].end;
+        old_part[b].cards_end = !look ? NULL : block[b].use == SMALL ? block[b].end : end < start + BLOCK_WORDS ? end : start + BLOCK_WORDS;
+    }
+    next_block = 0, end_block = blocks_top;
+#endif
     alone = nobody_helps;
 
     for (int i = 0; i < processor_count; i++) {
@@ -686,9 +962,16 @@ static void collect(struct processor *P, int nobody_helps)
     for (size_t i = 0; i < root_count; i++) forward_place(roots[i]);
     if (visit_scheduler_roots) visit_scheduler_roots(forward_place);
     host_visit_roots(forward_place);
+#ifdef GENERATIONAL
+    if (!everything) {
+        visit_module_values(forward_place);                 /* first: some are among the data, and then nothing may wait for them in `scan_words` */
+        scan_written(__start_tower_data, __stop_tower_data);
+        visit_modules(scan_written);
+    } else
+#endif
     scan_static(__start_tower_data, __stop_tower_data);
     for (word *s = __start_tower_symbols; s < __stop_tower_symbols; s += 1 + SYMBOL_FIELDS) forward_place(s + 1);     /* the value */
-    visit_modules(scan_static);
+    if (everything) visit_modules(scan_static);
 
     /* Let the others help. */
     working = 1;
@@ -710,6 +993,7 @@ static void collect(struct processor *P, int nobody_helps)
         if (block[b].use == FREE) continue;
         if (block[b].use != MORE) dead = fate[b] == MOVES || (fate[b] == MARKS && !block[b].marked);
         if (dead) free_block(b);
+        else if (GENERATIONS) block[b].old = 1;             /* now it points to nothing new */
         fate[b] = STAYS;
     }
 
@@ -726,8 +1010,16 @@ static void collect(struct processor *P, int nobody_helps)
     size_t space = 4 * live, least = MINIMUM_BLOCKS * processor_count, usual = USUAL_BLOCKS * processor_count;
     if (space > usual) space = usual;
     if (space < least) space = least;
+#ifdef GENERATIONAL
+    if (!everything) { plan_generations(space); return; }   /* some of what is old may be garbage: only when all is collected can we tell */
+    size_t new = space;
+    /* What gets old and dies then may take twice what is alive, less the new objects, or as much if that is more. The
+    ** old objects are copied half as often as if it were half of that, and the most in use is hardly more. */
+    space += live > 2 * new ? 2 * (live - new) : live > 2 ? live : 2;
+#else
     if (space < 2 * live) space = 2 * live;
-    blocks_limit = blocks_used + space;
+#endif
+    all_limit = blocks_used + space;
     size_t most = most_alive(), may = may_survive();
     if (live > most && enough >= most && MAY_END(live > most_blocks)) fatal(NO_MEMORY);     /* after the last error */
     size_t next = live > most ? most : live > may ? live + (most - live) / 2 : may;
@@ -743,16 +1035,19 @@ static void collect(struct processor *P, int nobody_helps)
     ** must be used, also if that takes a collection for every few blocks. */
     size_t last = enough + (most - enough) / 2;
     if (last < blocks_used + spare) last = blocks_used + spare;
-    if (blocks_limit > last) blocks_limit = last;
+    if (all_limit > last) all_limit = last;
     /* Until the end of the next collection we will need this much: what is allocated before it, and
     ** what it copies. If it was more before, it may soon be more again, and memory from the system
     ** is slower than copying to it: so give back what is too much little by little. For each processor two blocks more, as
     ** a region and a copy end somewhere in a block: else a small heap would give some back each time, and ask for them again. */
     static size_t kept;
-    size_t needed = blocks_limit - blocks_used + live + 2 * processor_count + 1;
+    size_t needed = all_limit - blocks_used + live + 2 * processor_count + 1;
     kept -= kept / 8;
     if (kept < needed) kept = needed;
     release_memory(kept);
+#ifdef GENERATIONAL
+    plan_generations(new);
+#endif
 }
 
 
@@ -779,6 +1074,9 @@ static void wait_while_stopped(void)
         pthread_mutex_lock(&collect_lock);
         working++;
         pthread_mutex_unlock(&collect_lock);
+#ifdef GENERATIONAL
+        begin_work(&worker);
+#endif
         work_on(&worker);
         pthread_mutex_lock(&heap_lock);
         if (--helpers == 0) pthread_cond_signal(&stopped);
@@ -824,16 +1122,36 @@ static struct { size_t collections, blocks_copied, most_blocks; word stopping, c
 
 size_t collection_count(void) { return statistics.collections; }
 
+#ifdef TIME_PAUSES                                               /* for bench/collectors.py: each one, in processor time of the collecting thread */
+static word pause_clock(void) { struct timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return t.tv_sec * 1000000000L + t.tv_nsec; }
+# define PAUSE_BEGINS()          word pause = pause_clock()
+# define PAUSE_ENDS(everything)  fprintf(stderr, "pause %c %.3f ms\n", (everything) ? 'e' : 'n', (pause_clock() - pause) / 1e6)
+#else
+# define PAUSE_BEGINS()          ((void)0)
+# define PAUSE_ENDS(everything)  ((void)0)
+#endif
+
+#ifdef GENERATIONAL
+# define MEGABYTES_COPIED  (words_copied * sizeof(word) >> 20)
+#else
+# define MEGABYTES_COPIED  (statistics.blocks_copied * BLOCK_BYTES >> 20)
+#endif
 void print_statistics(void)
 {
     fprintf(stderr, "collections: %zu, %.1f ms (longest %.2f ms, waiting for others to stop %.1f ms); "
             "copied %zu MB; at most %zu MB in use; %d processors\n",
             statistics.collections, statistics.collecting / 1e6, statistics.longest / 1e6, statistics.stopping / 1e6,
-            statistics.blocks_copied * BLOCK_BYTES >> 20, statistics.most_blocks * BLOCK_BYTES >> 20, processor_count);
+            MEGABYTES_COPIED, statistics.most_blocks * BLOCK_BYTES >> 20, processor_count);
+#ifdef GENERATIONAL
+    fprintf(stderr, "generations: %zu of the collections were of everything\n", all_collections);
+#endif
 }
 
 static void stop_and_collect(struct processor *P)
 {
+#ifdef GENERATIONAL
+    everything = all_next || blocks_used > all_limit;
+#endif
     word start = clock_ns(), ready;
     if (blocks_used > statistics.most_blocks) statistics.most_blocks = blocks_used;
     stop = 1;
@@ -841,7 +1159,9 @@ static void stop_and_collect(struct processor *P)
     int nobody_helps = running == 1;                        /* all others sleep, or wait for something */
     while (running > 1) pthread_cond_wait(&stopped, &heap_lock);
     ready = clock_ns();
+    PAUSE_BEGINS();
     collect(P, nobody_helps);
+    PAUSE_ENDS(everything);
     statistics.collections++;
     statistics.blocks_copied += blocks_used - processor_count;
     statistics.stopping += ready - start;
@@ -895,6 +1215,9 @@ int room_for(struct processor *P, size_t words)
     if (!ok) replay_end();
 #endif
     if (!ok) blocks_limit = 0, set_reserve(P, HUGE_RESERVE);
+#ifdef GENERATIONAL
+    if (!ok) all_next = 1;                                  /* what is old may be garbage */
+#endif
     pthread_mutex_unlock(&heap_lock);
     return ok;
 }
@@ -932,6 +1255,9 @@ void start_processor(struct processor *P)
     __atomic_store_n(&processor_count, processor_count + 1, __ATOMIC_RELEASE);
     if (enough > may_survive()) enough = may_survive();     /* less, now that there is one more */
     if (blocks_limit > most_alive()) blocks_limit = most_alive();
+#ifdef GENERATIONAL
+    if (all_limit > most_alive()) all_limit = most_alive();
+#endif
     pthread_mutex_unlock(&heap_lock);
 }
 

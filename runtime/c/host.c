@@ -156,6 +156,10 @@ void host_values_survive(word (*survivor)(word))
     managed_count = kept;
 }
 
+#ifdef GENERATIONAL
+size_t host_values_managed(void) { return managed_count; }
+#endif
+
 void host_release_values(void)
 {
     if (!__atomic_load_n(&dead_count, __ATOMIC_RELAXED)) return;
