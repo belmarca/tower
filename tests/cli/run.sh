@@ -53,6 +53,18 @@ echo '(display "no project")' >project.scm
 try 64 'there is no project.scm'      tower build
 cd ..
 
+# What a library has but nobody uses stays out, and so does what only that needs: with `eval', this would have 3.6 MB.
+mkdir geo; cat >geo/tools.sld <<'END'
+(define-library (geo tools) (export small huge) (import (scheme base) (scheme eval))
+  (begin (define (small x) (+ x 1)) (define (huge x) (eval x (environment '(scheme base))))))
+END
+echo '(import (scheme base) (scheme write) (geo tools)) (display (small 1))' >small.scm
+echo '(import (scheme base) (scheme write) (geo tools)) (display (huge (list (quote +) 1 1)))' >huge.scm
+try 0 ''  tower small.scm -o small
+try 0 '2' ./small
+try 0 '2' tower run huge.scm
+try 0 ''  test "$(wc -c <small)" -lt 1500000
+
 # ---- Arguments
 try 0  'tower run prog.scm arg'       tower --help
 try 64 'cannot read nosuch.scm'       tower nosuch.scm -o x

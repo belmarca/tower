@@ -150,8 +150,29 @@
     (table-set! new 'r7:gensym 'gensym)  ; it makes symbols, and works everywhere
     (replace-globals items new)))
 
-;; Does the program, or a library it uses, refer to a procedure of lib/r7rs/eval.scm?
-(define (uses-eval? items) (refers-to? (map car evaluator) (append library-items items)))
+;; Does the program refer to a procedure of lib/r7rs/eval.scm, itself or by a procedure of a library that it uses?
+(define (uses-eval? items)
+  (and (refers-to? (map car evaluator) (append library-items items))
+       (refers-to? (map car evaluator) (append (reached-items items library-items) items))))
+;; What `items' use of the others, directly or not. An item that is no definition of a procedure may do something, so it counts.
+(define (reached-items items others)
+  (let ((procedures (make-table)) (reached '()))
+    (define (visit! x)
+      (core-any? (lambda (e)
+                   (if (and (pair? e) (eq? (car e) 'global)) (reach! (cadr e)))
+                   #f)
+                 (if (eq? (car x) 'define) (caddr x) x)))
+    (define (reach! name)
+      (let ((x (table-ref procedures name #f)))
+        (when x
+          (table-set! procedures name #f)
+          (set! reached (cons x reached))
+          (visit! x))))
+    (define (procedure? x) (and (eq? (car x) 'define) (pair? (caddr x)) (memq (car (caddr x)) '(lambda case-lambda))))
+    (for-each (lambda (x) (if (procedure? x) (table-set! procedures (cadr x) x))) others)
+    (for-each (lambda (x) (when (not (procedure? x)) (set! reached (cons x reached)) (visit! x))) others)
+    (for-each visit! items)
+    reached))
 (define (refers-to? names items)
   (define (refers? x)
     (core-any? (lambda (e) (and (pair? e) (eq? (car e) 'global) (memq (cadr e) names)))
