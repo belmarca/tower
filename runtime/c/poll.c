@@ -31,7 +31,7 @@ static int waiter_count, waiter_size, free_waiters = -1;    /* free_waiters: lis
 static int *first;                                      /* first[fd]: its list, or -1 */
 static int first_size;
 static int waiting;                                     /* number of threads */
-static int epoll = -1, alarm_fd;                        /* alarm_fd: ready if poll_files shall return */
+static int epoll = -1, alarm_fd, tick_fd;               /* alarm_fd: ready if poll_files shall return; tick_fd: if tick_wait shall */
 
 #ifdef REPLAY                                           /* the processor itself asks: ask_files */
 # define EPOLL 0
@@ -142,8 +142,9 @@ void start_polling(void)
 {
     epoll = epoll_create1(EPOLL_CLOEXEC);
     alarm_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    tick_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
     struct epoll_event e = { .events = EPOLLIN, .data.fd = alarm_fd };
-    if (epoll < 0 || alarm_fd < 0 || epoll_ctl(epoll, EPOLL_CTL_ADD, alarm_fd, &e)) fatal("cannot wait for files");
+    if (epoll < 0 || alarm_fd < 0 || tick_fd < 0 || epoll_ctl(epoll, EPOLL_CTL_ADD, alarm_fd, &e)) fatal("cannot wait for files");
 }
 
 static _Thread_local struct epoll_event ready[64];      /* what the system has told this processor */
@@ -189,6 +190,23 @@ void poll_alarm(int on)
     uint64_t n = 1;
     ssize_t r = on ? write(alarm_fd, &n, sizeof n) : read(alarm_fd, &n, sizeof n);
     (void)r;
+}
+
+/* For the ticker: wait until a time, until somebody calls wake_ticker, or if `files`, until some are ready. Are there any? They
+** remain so: poll_now of a processor will find them. */
+int tick_wait(word until, int files)
+{
+    struct pollfd p[2] = { { .fd = tick_fd, .events = POLLIN }, { .fd = epoll, .events = POLLIN } };
+    word now = clock_ns(), left = until > now ? until - now : 0;
+    uint64_t n;
+    int ready = ppoll(p, files ? 2 : 1, &(struct timespec){ left / 1000000000, left % 1000000000 }, NULL);
+    if (ready > 0 && p[0].revents) (void)!read(tick_fd, &n, sizeof n);
+    return ready > 0 && files && p[1].revents;
+}
+void wake_ticker(void)
+{
+    uint64_t n = 1;
+    (void)!write(tick_fd, &n, sizeof n);
 }
 
 /* Close fd. Whoever waits for it will find out when trying: so we close it before

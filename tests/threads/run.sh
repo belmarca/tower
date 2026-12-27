@@ -15,6 +15,7 @@ trap 'exit 1' HUP INT TERM                  # with the line above: clean up then
 "$root/bin/tower" -c "$here/ports.scm" -o "$tmp/ports.c" || exit 1
 "$root/bin/tower" -c "$here/cleanup.scm" -o "$tmp/cleanup.c" || exit 1
 "$root/bin/tower" -c "$here/seeing.scm" -o "$tmp/seeing.c" || exit 1
+"$root/bin/tower" -c "$here/fair.scm" -o "$tmp/fair.c" || exit 1
 "$root/bin/tower" -c "$here/records.scm" -o "$tmp/records.c" && [ "$(grep -c '[^_]RECORD_DOUBLE' "$tmp/records.c")" -ge 7 ] ||
     { echo "FAILED: records.scm does not compile, or not all of its 7 fields are raw"; exit 1; }
 
@@ -35,6 +36,8 @@ variant cleanup-tiny "-O2 -DBLOCK_BYTES=32768" cleanup &
 variant cleanup-races "-O1 -g -fsanitize=thread" cleanup &
 variant seeing -O2 seeing &
 wait
+variant fair-tiny "-O2 -DBLOCK_BYTES=32768" fair &
+variant fair-races "-O1 -g -fsanitize=thread" fair &
 variant records-plain -O2 records &
 variant records-tiny "-O2 -DBLOCK_BYTES=32768" records &
 wait
@@ -78,6 +81,14 @@ for cores in 1 2 3 ""; do
         { failed=$((failed + 1)); echo "FAILED: seeing, cores: ${cores:-all}"; show "$tmp/out"; }
 done
 echo "threads: seeing done"
+# Nobody starves: if somebody does, this does not end.
+for v in fair-tiny fair-races; do
+    for cores in 1 3 ""; do
+        TOWER_CORES=$cores "$limited" 300 "$tmp/$v" >"$tmp/out" 2>&1 && grep -q '^fair: done' "$tmp/out" ||
+            { failed=$((failed + 1)); echo "FAILED: $v, cores: ${cores:-all}"; show "$tmp/out"; }
+    done
+    echo "threads: $v done"
+done
 # While the processors start: many processes at once, more than there are cores,
 # so that some start late. (A collection could go wrong then, in one run of 500.)
 starts() {                              # number

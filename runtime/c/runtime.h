@@ -107,6 +107,8 @@ int   poll_files(word until);                           /* wait for some; how ma
 void  poll_alarm(int on);                               /* poll_files shall return */
 void  poll_wake(int n);                                 /* make ready the threads that wait for these n files */
 void  poll_now(void);                                   /* the same, if there are any now */
+int   tick_wait(word until, int files);
+void  wake_ticker(void);
 int   poll_close(int fd);                               /* and wake those who wait for it */
 void  visit_waiters(void (*visit)(word *));
 
