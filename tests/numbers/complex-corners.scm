@@ -16,7 +16,7 @@
     (write (list "WRONG:" what a b results)) (newline)))
 
 (define values-of-parts '(0. -0. 1. -1. .1 -2.5 3e200 -1e-200 5e-324 +inf.0 -inf.0 +nan.0))
-(define reals (append values-of-parts '(1 -1 2 7 -3 1152921504606846975 123456789012345678901234567890 1/3)))      ; 0 is apart
+(define reals (append values-of-parts '(0 1 -1 2 7 -3 1152921504606846975 123456789012345678901234567890 1/3)))
 
 (define (as-boolean x) (if (eq? x 0) #t (if (eq? x 1) #f x)))
 (define-syntax in-line

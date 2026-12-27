@@ -43,7 +43,28 @@
 
 ;;; ---------------------------------------------------------------- What %exact+ and the others ask for
 
+;; First what is frequent and simple: two flonums as parts, and a flonum or a fixnum. It gives what %on-parts would: a fixnum meets
+;; a flonum in each operation, and so does the exact 0 that is the imaginary part of the real number.
 (define (%on-complex who a b)
+  (define (near-real? r) (or (flonum? r) (fixnum? r)))
+  (define (double r) (if (flonum? r) r (fixnum->flonum r)))
+  (cond ((and (%flcomplex? a) (near-real? b))
+         (let ((x (%flreal a)) (y (%flimag a)))
+           (cond ((eq? who '*) (let ((u (double b))) (%flcomplex (* x u) (* y u))))
+                 ((eq? who '+) (let ((u (double b))) (%flcomplex (+ x u) (+ y 0.))))
+                 ((eq? who '-) (let ((u (double b))) (%flcomplex (- x u) (- y 0.))))
+                 ((eq? who '/) (let ((u (double b))) (%flcomplex (/ x u) (/ y u))))
+                 (else (%on-others who a b)))))
+        ((and (%flcomplex? b) (near-real? a))
+         (let ((u (%flreal b)) (v (%flimag b)))
+           (cond ((eq? who '*) (let ((x (double a))) (%flcomplex (* x u) (* x v))))
+                 ((eq? who '+) (let ((x (double a))) (%flcomplex (+ x u) (+ 0. v))))
+                 ((eq? who '-) (if (eq? a 0) (%flcomplex (- u) (- v)) (let ((x (double a))) (%flcomplex (- x u) (- 0. v)))))
+                 ((eq? who '/) (let ((x (double a))) (%flcomplex (%flquotient-real x 0. u v) (%flquotient-imag x 0. u v))))
+                 (else (%on-others who a b)))))
+        (else (%on-others who a b))))
+
+(define (%on-others who a b)
   (define (a-in f) (f (%complex-real a) (%complex-imaginary a)))
   (define (both? f) (a-in (lambda (x y) (and (f x) (f y)))))
   (define (either? f) (a-in (lambda (x y) (or (f x) (f y)))))
