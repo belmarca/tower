@@ -16,8 +16,9 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | Regular expressions in linear time | all threads of the automaton at once: Thompson, *Regular Expression Search Algorithm*, CACM 1968; the best first, with their groups: Rob Pike's matcher, as Russ Cox describes it | lib/regexp.scm, docs/REGEXP.md |
 | Libraries lib/srfi | the interfaces are those of the SRFI documents and their authors, srfi.schemers.org; the code is ours. `vector-unfold!` of SRFI 133 does as Chibi Scheme where the text is silent | lib/srfi |
 | Hash tables that keep the order of insertion | the layout of Python's dictionaries, Raymond Hettinger's idea; Fibonacci hashing: Knuth, *The Art of Computer Programming*, volume 3, 6.4. Gambit's tables (`lib/mem.c`), too, get their order back at the first use after a collection; we measured against them | lib/hash.scm, lib/srfi/69.sld |
-| Division of large integers | Burnikel, Ziegler, 1998; by a constant: Möller, Granlund, 2011 | lib/digits.scm |
-| Multiplication modulo a prime | Montgomery, 1985; Harvey, 2014 | lib/digits.scm |
+| Division of large integers | Burnikel, Ziegler, 1998, lib/digits.scm; by a constant: Möller, Granlund, 2011; by hand: Knuth, *The Art of Computer Programming*, volume 2, 4.3.1, algorithm D | lib/digit-loops.scm |
+| Multiplication modulo a prime | Montgomery, 1985; Shoup's quotient and Harvey, 2014 | lib/digit-transforms.scm |
+| Greatest common divisor of two words | J. Stein, 1967; Knuth, volume 2, 4.5.2, algorithm B | lib/digit-loops.scm |
 | Square root of large integers | Zimmermann: *Karatsuba square root*, 1999 | lib/integers.scm |
 | The name of a symbol as a constant string, not copied | Chez Scheme's `symbol->string` returns it, too (tried with 10.4.1) | lib/r7rs/strings.scm |
 | Hash codes of texts, 8 bytes at a time | a multiplication, then the high half brought down, as in MurmurHash, Austin Appleby | lib/r7rs/strings.scm |

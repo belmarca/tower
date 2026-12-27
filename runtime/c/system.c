@@ -173,14 +173,17 @@ SEGMENT(rt_make_digits)
     RETURN(x);
 }
 
-/* (%finish-digits! x n negative?): keep the first n digits, and set the sign. What is
-** left over becomes an object of its own, as others may walk through the heap. */
-SEGMENT(rt_finish_digitsX)
+/* (%new-digits n): the same, but there may be anything in it, as each digit will be written before it is read */
+SEGMENT(rt_new_digits)
 {
-    size_t n = UNFIX(a2), old = COUNT_OF(a1);
-    if (n < old) OBJECT_FIELD(a1, n + 1) = HEADER(KIND_BIGNUM, old - n - 1);
-    HEADER_OF(a1) = HEADER(a3 == FALSE ? KIND_BIGNUM : KIND_NEGATIVE, n);
-    RETURN(a1);
+    if (!COUNT_OK(a1)) FAIL("%new-digits", a1, FALSE);
+    size_t n = UNFIX(a1);
+    word x;
+    ALLOCATE(x, rt_new_digits, 1, HEADER(KIND_BIGNUM, n), n);
+#ifdef CHECK_HEAP
+    memset(&OBJECT_FIELD(x, 1), 0xA5, n * sizeof(word));
+#endif
+    RETURN(x);
 }
 
 
@@ -457,7 +460,7 @@ CHECKED(rt_short_subtext, 3)
 CHECKED(rt_short_append, 3)
 CHECKED(rt_make_record, 2)
 CHECKED(rt_make_digits, 1)
-CHECKED(rt_finish_digitsX, 3)
+CHECKED(rt_new_digits, 1)
 CHECKED(rt_string_gtsymbol, 1)
 CHECKED(rt_substring_gtsymbol, 3)
 CHECKED(rt_make_symbol, 1)

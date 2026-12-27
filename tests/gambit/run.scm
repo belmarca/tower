@@ -55,6 +55,7 @@
 (eval '(##namespace ("u#")))
 (eval `(##namespace ("" ,@core)))
 (eval '(define-macro (letrec . l) (cons 'letrec* l))) ; our letrec is letrec*
+(eval '(define-macro (define-primitive . l) '(begin))) ; no words here: who calls it finds it unbound
 (with-traps
  (lambda ()
    (load-program program)

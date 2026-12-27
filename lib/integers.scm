@@ -16,13 +16,15 @@
         (else (let ((r (%make-digits 1))) (%digit-set! r 0 (if (%< n 0) (%- 0 n) n)) r))))
 
 ;; The integer whose absolute value is the first n digits of r. r is used up.
-(define (%finish r n negative?)
-  (let ((n (%significant r 0 n)))
-    (cond ((eq? n 0) 0)
-          ((eq? n 1) (let ((x (%digit-ref r 0))) (if negative? (%- 0 x) x)))
-          ((if negative? (if (eq? n 2) (if (eq? (%digit-ref r 1) 1) (eq? (%digit-ref r 0) 0) #f) #f) #f)
-           -1152921504606846976)
-          (else (%finish-digits! r n negative?)))))
+(define (%finish r n negative?) (%integer-of r (%significant r 0 n) negative?))
+(define (%integer-of r n negative?)     ; the same if there are no leading zeros
+  (cond ((%< 2 n) (%finish-digits! r n negative?))
+        ((eq? n 2)
+         (if (if negative? (if (eq? (%digit-ref r 1) 1) (eq? (%digit-ref r 0) 0) #f) #f)
+             -1152921504606846976
+             (%finish-digits! r n negative?)))
+        ((eq? n 0) 0)
+        (else (let ((x (%digit-ref r 0))) (if negative? (%- 0 x) x)))))
 
 ;;; ---------------------------------------------------------------- Sums and products
 
@@ -30,61 +32,69 @@
   (let ((an (%digit-count a)) (bn (%digit-count b)))
     (cond ((%< an bn) -1) ((%< bn an) 1) (else (%compare-digits a 0 b 0 an)))))
 
-(define (%compare-integers a b)         ; -1, 0 or 1
-  (if (if (fixnum? a) (fixnum? b) #f)
-      (cond ((%< a b) -1) ((eq? a b) 0) (else 1))
-      (let ((a-negative? (%negative? a)))
-        (cond ((not (eq? a-negative? (%negative? b))) (if a-negative? -1 1))
-              (a-negative? (%compare-magnitudes (%magnitude b) (%magnitude a)))
-              (else (%compare-magnitudes (%magnitude a) (%magnitude b)))))))
+(define (%compare-integers a b)         ; -1, 0 or 1. A large integer is larger than all fixnums, or smaller
+  (cond ((fixnum? a)
+         (if (fixnum? b)
+             (cond ((%< a b) -1) ((eq? a b) 0) (else 1))
+             (if (%negative-bignum? b) 1 -1)))
+        ((fixnum? b) (if (%negative-bignum? a) -1 1))
+        ((%negative-bignum? a) (if (%negative-bignum? b) (%compare-magnitudes b a) -1))
+        (else (if (%negative-bignum? b) 1 (%compare-magnitudes a b)))))
 
 (define (%integer+ a b)
-  (if (if (fixnum? a) (if (fixnum? b) (%sum-fits? a b) #f) #f)
-      (%+ a b)
-      (%add-signed (%negative? a) (%magnitude a) (%negative? b) (%magnitude b))))
+  (cond ((fixnum? a)
+         (cond ((bignum? b) (let ((b-negative? (%negative-bignum? b))) (%change-by-fixnum b a b-negative? (not (eq? (%< a 0) b-negative?)))))
+               ((%sum-fits? a b) (%+ a b))
+               (else (let ((r (%new-digits 2))) (%store-sum! r a b) (%finish-digits! r 2 (%< a 0))))))
+        ((fixnum? b) (let ((a-negative? (%negative-bignum? a))) (%change-by-fixnum a b a-negative? (not (eq? (%< b 0) a-negative?)))))
+        (else (%add-signed (%negative-bignum? a) a (%negative-bignum? b) b))))
 (define (%integer- a b)
-  (if (if (fixnum? a) (if (fixnum? b) (%difference-fits? a b) #f) #f)
-      (%- a b)
-      (%add-signed (%negative? a) (%magnitude a) (not (%negative? b)) (%magnitude b))))
+  (cond ((fixnum? a)
+         (cond ((bignum? b) (let ((b-negative? (%negative-bignum? b))) (%change-by-fixnum b a (not b-negative?) (eq? (%< a 0) b-negative?))))
+               ((%difference-fits? a b) (%- a b))
+               (else (let ((r (%new-digits 2))) (%store-difference! r a b) (%finish-digits! r 2 (%< a 0))))))
+        ((fixnum? b) (let ((a-negative? (%negative-bignum? a))) (%change-by-fixnum a b a-negative? (eq? (%< b 0) a-negative?))))
+        (else (%add-signed (%negative-bignum? a) a (not (%negative-bignum? b)) b))))
 (define (%negate n) (%integer- 0 n))
 (define (%absolute n) (if (%negative? n) (%negate n) n))
 
+(define (%change-by-fixnum a n negative? subtract?) ; |a| + |n| or |a| - |n|, with this sign, for a large integer a
+  (let* ((an (%digit-count a)) (r (%new-digits (%+ an 1))))
+    (%integer-of r (%change-by-fixnum! r a an n subtract?) negative?)))
+
 (define (%add-signed a-negative? a b-negative? b)
-  (cond ((eq? a-negative? b-negative?)
-         (if (%< (%digit-count a) (%digit-count b))
-             (%add-magnitudes b a a-negative?)
-             (%add-magnitudes a b a-negative?)))
-        ((%< (%compare-magnitudes a b) 0) (%subtract-magnitudes b a b-negative?))
-        (else (%subtract-magnitudes a b a-negative?))))
-
-(define (%add-magnitudes a b negative?) ; a has at least as many digits
-  (let* ((an (%digit-count a)) (bn (%digit-count b)) (r (%make-digits (%+ an 1))))
-    (%copy-digits! r bn a bn (%- an bn))
-    (%add-carry! r bn (%+ an 1) (%add-digits! r 0 a 0 b 0 bn 0))
-    (%finish r (%+ an 1) negative?)))
-
-(define (%subtract-magnitudes a b negative?) ; a >= b
-  (let* ((an (%digit-count a)) (bn (%digit-count b)) (r (%make-digits an)))
-    (%copy-digits! r bn a bn (%- an bn))
-    (%subtract-borrow! r bn an (%subtract-digits! r 0 a 0 b 0 bn 0))
-    (%finish r an negative?)))
+  (let ((an (%digit-count a)) (bn (%digit-count b)))
+    (if (%< an bn)
+        (%add-shorter b-negative? b bn a-negative? a an)
+        (%add-shorter a-negative? a an b-negative? b bn))))
+(define (%add-shorter a-negative? a an b-negative? b bn)
+  (let ((r (%new-digits (%+ an 1))))
+    (if (eq? a-negative? b-negative?)
+        (%integer-of r (%magnitude-sum! r a an b bn) a-negative?)
+        (let ((n (%magnitude-difference! r a an b bn)))
+          (if (%< n 0) (%integer-of r (%- 0 n) b-negative?) (%integer-of r n a-negative?))))))
 
 (define (%integer* a b)
-  (cond ((if (fixnum? a) (if (fixnum? b) (%product-fits? a b) #f) #f) (%* a b))
-        ((if (eq? a 0) #t (eq? b 0)) 0)
+  (cond ((fixnum? a)
+         (cond ((bignum? b) (%multiply-by-fixnum b a))
+               ((%product-fits? a b) (%* a b))
+               (else (let ((r (%new-digits 3))) (%finish-digits! r (%store-product! r a b) (not (eq? (%< a 0) (%< b 0))))))))
+        ((fixnum? b) (%multiply-by-fixnum a b))
         (else
-         (let* ((negative? (not (eq? (%negative? a) (%negative? b))))
-                (x (%magnitude a)) (y (if (eq? a b) x (%magnitude b))))
-           (if (%< (%digit-count x) (%digit-count y))
-               (%multiply-magnitudes y x negative?)
-               (%multiply-magnitudes x y negative?))))))
+         (let ((negative? (not (eq? (%negative-bignum? a) (%negative-bignum? b)))))
+           (if (%< (%digit-count a) (%digit-count b))
+               (%multiply-magnitudes b a negative?)
+               (%multiply-magnitudes a b negative?))))))
+
+(define (%multiply-by-fixnum a n)
+  (if (eq? n 0) 0
+      (let* ((an (%digit-count a)) (r (%new-digits (%+ an 1))) (count (%multiply-by-fixnum! r a an n)))
+        (%integer-of r count (not (eq? (%negative-bignum? a) (%< n 0)))))))
 
 (define (%multiply-magnitudes a b negative?)
-  (let* ((an (%digit-count a)) (bn (%digit-count b)) (n (%+ an bn)) (r (%make-digits n)))
-    (if (eq? bn 1)
-        (%digit-set! r an (%multiply-digit! r 0 a 0 an (%digit-ref b 0) 0))
-        (%multiply! r 0 a 0 an b 0 bn))
-    (%finish r n negative?)))
+  (let* ((an (%digit-count a)) (bn (%digit-count b)) (n (%+ an bn)) (r (%new-digits n)))
+    (%multiply! r 0 a 0 an b 0 bn)
+    (%integer-of r (if (eq? (%digit-ref r (%- n 1)) 0) (%- n 1) n) negative?)))
 
 ;;; ---------------------------------------------------------------- Division
 
@@ -117,19 +127,54 @@
           (let ((r (%finish r (%+ zeros n) negative?)))
             (cons (%finish q qn (not (eq? negative? (%negative? b)))) r))))))
 
-(define (%integer-divide a b)           ; b is not 0
-  (if (if (fixnum? a) (if (fixnum? b) (not (eq? b -1)) #f) #f) ; -2^60 / -1 is not a fixnum
-      (cons (quotient a b) (remainder a b))
-      (%divide-by a (%prepare-divisor b #f))))
-(define (%integer-quotient a b) (car (%integer-divide a b)))
-(define (%integer-remainder a b) (cdr (%integer-divide a b)))
+;; b is not 0 in any of these.
+(define (%integer-divide a b)           ; (quotient . remainder)
+  (cond ((if (fixnum? a) (if (fixnum? b) (not (eq? b -1)) #f) #f) ; -2^60 / -1 is not a fixnum
+         (cons (quotient a b) (remainder a b)))
+        ((%by-hand? a b)
+         (let* ((r (%divide-by-hand a b)) (q (%quotient-part r a b))) (cons q (%remainder-part r a b))))
+        ((if (bignum? a) (fixnum? b) #f) (let ((q (%integer-quotient a b))) (cons q (%integer-remainder a b))))
+        (else (%divide-by a (%prepare-divisor b #f)))))
+(define (%integer-quotient a b)
+  (cond ((if (fixnum? a) (if (fixnum? b) (not (eq? b -1)) #f) #f) (quotient a b))
+        ((if (bignum? a) (fixnum? b) #f)
+         (let* ((n (%digit-count a)) (q (%new-digits n)))
+           (%divide-by-digit! q 0 a 0 n b)
+           (%finish q n (not (eq? (%negative-bignum? a) (%< b 0))))))
+        ((%by-hand? a b) (%quotient-part (%divide-by-hand a b) a b))
+        (else (car (%divide-by a (%prepare-divisor b #f))))))
+(define (%integer-remainder a b)
+  (cond ((if (fixnum? a) (if (fixnum? b) (not (eq? b -1)) #f) #f) (remainder a b))
+        ((if (bignum? a) (fixnum? b) #f)
+         (let ((r (%remainder-by-digit a (%digit-count a) b))) (if (%negative-bignum? a) (%- 0 r) r)))
+        ((%by-hand? a b) (%remainder-part (%divide-by-hand a b) a b))
+        (else (cdr (%divide-by a (%prepare-divisor b #f))))))
+
+;; Two large integers, of which the first has at least as many digits, and few enough that this is one short step.
+(define (%by-hand? a b)
+  (if (if (bignum? a) (bignum? b) #f)
+      (let ((m (%- (%digit-count a) (%digit-count b)))) (if (%< m 0) #f (%< (%* (%+ m 1) (%digit-count b)) 2500)))
+      #f))
+;; The digits of the remainder, as many as b has, and after them those of the quotient.
+(define (%divide-by-hand a b)
+  (let* ((an (%digit-count a)) (r (%new-digits (%+ an 1))))
+    (%copy-digits! r 0 a 0 an)
+    (%digit-set! r an 0)
+    (%divide-in-place! r 0 (%+ an 1) b 0 (%digit-count b))
+    r))
+(define (%quotient-part r a b)
+  (let* ((bn (%digit-count b)) (n (%- (%digit-count r) bn)) (q (%new-digits n)))
+    (%copy-digits! q 0 r bn n)
+    (%finish q n (not (eq? (%negative-bignum? a) (%negative-bignum? b))))))
+(define (%remainder-part r a b) (%finish r (%digit-count b) (%negative-bignum? a)))
 
 ;; Rounding down: the remainder has the sign of b.
+(define (%rounds-up? r b) (if (eq? r 0) #f (not (eq? (%negative? r) (%negative? b)))))
 (define (%integer-floor-divide a b)
   (let* ((q+r (%integer-divide a b)) (r (cdr q+r)))
-    (if (if (eq? r 0) #t (eq? (%negative? r) (%negative? b)))
-        q+r
-        (cons (%integer- (car q+r) 1) (%integer+ r b)))))
+    (if (%rounds-up? r b) (cons (%integer- (car q+r) 1) (%integer+ r b)) q+r)))
+(define (%integer-modulo a b)
+  (let ((r (%integer-remainder a b))) (if (%rounds-up? r b) (%integer+ r b) r)))
 
 ;;; ---------------------------------------------------------------- Greatest common divisor
 
@@ -141,7 +186,7 @@
 ;; many steps of Euclid's algorithm. Do them on these, and then all at once on a and b.
 (define (%reduce-pair a b)
   (cond ((eq? b 0) a)
-        ((fixnum? a) (%fixnum-gcd a b))
+        ((fixnum? a) (%digit-gcd a b))
         ((if (fixnum? b) #t (%< (%+ (%digit-count b) 1) (%digit-count a))) (%reduce-pair b (%integer-remainder a b)))
         (else
          (let* ((n (%digit-count a)) (up (%- 60 (%digit-bits (%digit-ref a (%- n 1)))))
@@ -161,17 +206,14 @@
                      (odd? (%reduce-pair (%combine b s a t n) (%combine a v b u n)))
                      (else (%reduce-pair (%combine a s b t n) (%combine b v a u n))))))))))
 
-(define (%fixnum-gcd a b) (if (eq? b 0) a (%fixnum-gcd b (remainder a b))))
-
-;; a s - b t, which is not negative, in one pass: - b is the complement of b, plus 1.
+;; a s - b t, which is not negative, for a and b of at most n digits.
 (define (%combine a s b t n)
-  (let ((r (%make-digits n)) (an (%digit-count a)) (bn (%digit-count b)))
-    (let loop ((e 0) (carry t))
-      (if (%< e n)
-          (let ((x (if (%< e an) (%digit-ref a e) 0))
-                (y (%- 1152921504606846975 (if (%< e bn) (%digit-ref b e) 0))))
-            (%digit-set! r e (%low-digit x s y t 0 carry))
-            (loop (%+ e 1) (%high-digit x s y t 0 carry)))))
+  (let ((r (%new-digits n)))
+    (if (%< n 2048)
+        (%combine-rows! r a s b t 0 n t)
+        (let loop ((from 0) (carry t))
+          (if (%< from n)
+              (let ((to (if (%< (%- n from) 2048) n (%+ from 2048)))) (loop to (%combine-rows! r a s b t from to carry))))))
     (%finish r n #f)))
 
 ;;; ---------------------------------------------------------------- Bits: two's complement
@@ -185,22 +227,24 @@
 
 (define (%trailing-zeros n)             ; n is not 0
   (if (fixnum? n)
-      (if (eq? n -1152921504606846976) 60 (%- (%digit-bits (%fxand n (%- 0 n))) 1))
+      (%trailing-zero-bits n)
       (let loop ((e 0))
         (let ((x (%digit-ref n e))) (if (eq? x 0) (loop (%+ e 1)) (%+ (%* 60 e) (%trailing-zeros x)))))))
 
 (define (%integer-shift n s)            ; floor(n 2^s)
   (cond ((if (eq? s 0) #t (eq? n 0)) n)
         ((%< 0 s)
-         (let* ((m (%magnitude n)) (k (%digit-count m)) (digits (quotient s 60)) (r (%make-digits (%+ k digits 1))))
+         (let* ((m (%magnitude n)) (k (%digit-count m)) (digits (quotient s 60)) (r (%new-digits (%+ k digits 1))))
+           (%clear-digits! r 0 digits)
            (%digit-set! r (%+ k digits) (%shift-up! r digits m 0 k (remainder s 60)))
            (%finish r (%+ k digits 1) (%negative? n))))
         ((fixnum? n) (%shift-right n (if (%< s -60) 60 (%- 0 s))))
         (else
          (let* ((s (%- 0 s)) (digits (quotient s 60)) (k (%- (%digit-count n) digits)) (negative? (%negative-bignum? n)))
            (if (%< 0 k)
-               (let ((r (%make-digits (%+ k 1))) (exact? (%< (%- s 1) (%trailing-zeros n))))
+               (let ((r (%new-digits (%+ k 1))) (exact? (%< (%- s 1) (%trailing-zeros n))))
                  (%shift-down! r 0 n digits k (remainder s 60) 0)
+                 (%digit-set! r k 0)
                  (if (if negative? (not exact?) #f) (%add-carry! r 0 (%+ k 1) 1))
                  (%finish r (%+ k 1) negative?))
                (if negative? -1 0))))))
@@ -256,10 +300,14 @@
 ;; (1999): from the root of the first half of the bits, a division gives the others.
 (define (%integer-sqrt n)
   (let ((bits (%integer-length n)))
-    (if (%< bits 60)
+    (cond
+      ((fixnum? n)
         (let* ((s (flonum->fixnum (flsqrt (%fixnum->flonum n))))
-               (s (if (%< n (%* s s)) (%- s 1) s)) (r (%- n (%* s s))))
-          (if (%< (%* 2 s) r) (cons (%+ s 1) (%- r (%+ (%* 2 s) 1))) (cons s r)))
+               (s (if (if (eq? s 1073741824) #t (%< n (%* s s))) (%- s 1) s)) ; the square of 2^30 is no fixnum
+               (r (%- n (%* s s))))
+          (if (%< (%* 2 s) r) (cons (%+ s 1) (%- r (%+ (%* 2 s) 1))) (cons s r))))
+      ((%< bits 121) (let ((s (%root-of-two n))) (cons s (%integer- n (%integer* s s)))))
+      (else
         (let* ((k (quotient (%- bits 1) 4)) (down (%- 0 k)) (rest (%low-bits n (%* 2 k)))
                (s+r (%integer-sqrt (%integer-shift n (%* 2 down)))) (s (car s+r))
                (q+u (%integer-divide (%integer+ (%integer-shift (cdr s+r) k) (%integer-shift rest down)) (%integer* 2 s)))
@@ -267,7 +315,7 @@
                (r (%integer- (%integer+ (%integer-shift (cdr q+u) k) (%low-bits rest k)) (%integer* q q))))
           (if (%negative? r)
               (cons (%integer- s 1) (%integer+ r (%integer- (%integer* 2 s) 1)))
-              (cons s r))))))
+              (cons s r)))))))
 
 (define (%low-bits n k)                 ; n modulo 2^k, for n >= 0
   (if (fixnum? n)
@@ -310,20 +358,10 @@
     (%multiply! t 0 x 0 xn y 0 yn)
     (%clear-digits! t (%+ xn yn) (%- (%digit-count t) (%+ xn yn)))))
 
-;; t / 2^(60 k) modulo m: make the last digits 0 by adding multiples of m, two at a time.
+;; t / 2^(60 k) modulo m
 (define (%divide-by-power! t m k inverse)
-  (define (add-above! e carry) (%add-carry! t e (%digit-count t) carry))
-  (let loop ((e 0))
-    (if (%< e k)
-        (let* ((x (%low-digit (%digit-ref t e) inverse 0 0 0 0)))
-          (if (eq? (%+ e 1) k)
-              (add-above! (%+ e k) (%add-product! t e m 0 k x))
-              (let* ((next (%low-digit x (%digit-ref m 1) 0 0 (%digit-ref t (%+ e 1))
-                                       (%high-digit x (%digit-ref m 0) 0 0 (%digit-ref t e) 0)))
-                     (y (%low-digit next inverse 0 0 0 0)))
-                (add-above! (%+ e k 1) (%add-two-products! t e m 0 k x y))
-                (loop (%+ e 2)))))))
-  (let ((r (%make-digits (%+ k 1))))
+  (%clear-by-multiples! t m k inverse)
+  (let ((r (%new-digits (%+ k 1))))
     (%copy-digits! r 0 t k (%+ k 1))
     (if (if (eq? (%digit-ref r k) 0) (%< (%compare-digits r 0 m 0 k) 0) #f)
         #f
@@ -361,11 +399,15 @@
 ;; In every radix, text is made of chunks: as many characters as fit in a digit. For a
 ;; radix that is a power of 2, and divides 2^60, the chunks are the digits.
 (define (%chunk-width radix)
+  (if (eq? radix 10) 18 (%find-chunk-width radix)))
+(define (%find-chunk-width radix)
   (let loop ((w 1) (power radix)) (if (%< (quotient 1152921504606846975 radix) power) w (loop (%+ w 1) (%* power radix)))))
+(define (%chunk-unit radix width) (if (eq? radix 10) 1000000000000000000 (%integer-power radix width)))
 (define (%digit-radix? radix)
   (if (eq? (%fxand radix (%- radix 1)) 0) (eq? (remainder 60 (%- (%digit-bits radix) 1)) 0) #f))
 
-(define %conversion-by-hand-to 30)      ; digits
+(define %printing-by-hand-to 10)        ; digits
+(define %reading-by-hand-to 40)
 
 (define (%integer->string n radix)
   (if (fixnum? n)
@@ -376,7 +418,7 @@
              (powers (if binary? '() (%conversion-powers radix width m)))
              (chunks (cond (binary? (%digit-count m))
                            (else (%+ 1 (quotient (%* 60 (%digit-count m))
-                                                 (%- (%digit-bits (%integer-power radix width)) 1))))))
+                                                 (%- (%digit-bits (%chunk-unit radix width)) 1))))))
              (s (make-string (%+ (%* width chunks) 1) 48)))
         (if binary?
             (%loop (e 0 chunks) (%put-chunk! s (%- (%+ 1 (%* width chunks)) (%* width e)) (%digit-ref m e) radix))
@@ -387,27 +429,29 @@
               (substring s start (string-length s)))))))
 
 (define (%conversion-powers radix width m)
-  (let loop ((p (%integer-power radix width)) (chunks 1) (powers '()))
+  (let loop ((p (%chunk-unit radix width)) (chunks 1) (powers '()))
     (if (%< (%digit-count m) (%* 2 (%digit-count (%magnitude p))))
         (map (lambda (x) (cons (%prepare-divisor (car x) #t) (cdr x))) powers)
         (loop (%integer* p p) (%* 2 chunks)
-              (if (%< chunks (quotient %conversion-by-hand-to 2)) powers (cons (cons p chunks) powers))))))
+              (if (%< chunks (quotient %printing-by-hand-to 2)) powers (cons (cons p chunks) powers))))))
 
 ;; Write n so that it ends before index `end' of s, which is full of zeros.
 (define (%put-integer! s end n radix width powers)
   (cond ((fixnum? n) (%put-chunk! s end n radix))
-        ((if (pair? powers) (%< %conversion-by-hand-to (%digit-count n)) #f)
+        ((if (pair? powers) (%< %printing-by-hand-to (%digit-count n)) #f)
          (let ((q+r (%divide-by n (car (car powers)))))
            (%put-integer! s end (cdr q+r) radix width (cdr powers))
            (%put-integer! s (%- end (%* width (cdr (car powers)))) (car q+r) radix width powers)))
         (else
-         (let ((x (%make-digits (%digit-count n))) (d (%integer-power radix width)))
+         (let ((x (%new-digits (%digit-count n))) (d (%chunk-unit radix width)))
            (%copy-digits! x 0 n 0 (%digit-count n))
+           (if (eq? radix 10)
+               (%digits->decimals! s end x (%digit-count n))
            (let loop ((n (%digit-count n)) (end end))
              (if (%< 0 n)
                  (begin
                    (%put-chunk! s end (%divide-by-digit! x 0 x 0 n d) radix)
-                   (loop (%significant x 0 n) (%- end width)))))))))
+                   (loop (%significant x 0 n) (%- end width))))))))))
 
 (define (%put-chunk! s end n radix)
   (if (eq? n 0) #f
@@ -425,22 +469,25 @@
          (chunk-before (lambda (end) (chunk (if (%< (%- end width) start) start (%- end width)) end))))
     (cond ((%< chunks 2) (chunk start end))
           (binary?
-           (let ((r (%make-digits chunks)))
+           (let ((r (%new-digits chunks)))
              (%loop (e 0 chunks) (%digit-set! r e (chunk-before (%- end (%* width e)))))
              (%finish r chunks #f)))
           (else
-           (let ((unit (%integer-power radix width)))
+           (let ((unit (%chunk-unit radix width)))
              (define (by-hand chunks end) ; the first digits first
-               (let ((r (%make-digits chunks)))
+               (let ((r (%new-digits chunks)))
+                 (if (eq? radix 10)
+                     (let* ((at (%- end (%* width chunks))) (n (%decimals->digits! r s (if (%< at start) start at) end)))
+                       (%integer-of r n #f))
                  (let loop ((left chunks) (n 0))
                    (if (%< 0 left)
                        (let ((carry (%multiply-digit! r 0 r 0 n unit (chunk-before (%- end (%* width (%- left 1)))))))
                          (if (%< n chunks) (%digit-set! r n carry))
                          (loop (%- left 1) (%significant r 0 (if (%< n chunks) (%+ n 1) n))))
-                       (%finish r n #f)))))
+                       (%finish r n #f))))))
              ;; powers: ((unit^k . k) ...), the largest first
              (define (convert chunks end powers)
-               (cond ((%< chunks %conversion-by-hand-to) (by-hand chunks end))
+               (cond ((%< chunks %reading-by-hand-to) (by-hand chunks end))
                      ((%< (cdr (car powers)) chunks)
                       (let* ((k (cdr (car powers))) (high (convert (%- chunks k) (%- end (%* width k)) powers)))
                         (%integer+ (%integer* high (car (car powers))) (convert k end (cdr powers)))))
