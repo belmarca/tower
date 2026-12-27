@@ -27,6 +27,11 @@
 
 ;; Defined exactly once, before it is used, and never assigned: its value is known.
 (define (global-fixed? g) (and (= (global-defs g) 1) (= (global-sets g) 0) (not (global-early? g))))
+;; (define g h), and h is a procedure that stays: the name h, or #f.
+(define (other-name g)
+  (let ((v (global-value g)))
+    (and (global-fixed? g) (pair? v) (eq? (car v) 'global) (not (eq? (cadr v) (global-name g)))
+         (let ((h (global-info (cadr v)))) (and (or (global-procedure? h) (other-name h)) (cadr v))))))
 (define (lambda-form? x) (and (pair? x) (eq? (car x) 'lambda)))
 (define (global-procedure? g) (and (global-fixed? g) (lambda-form? (global-value g))))
 ;; Does a call of it go to the procedure we know?
@@ -176,7 +181,9 @@
            ((quote) x)
            ((global)
             (let ((g (global-info (cadr x))))
-              (if (and (global-fixed? g) (small-constant? (global-value g))) (global-value g) x)))
+              (cond ((and (global-fixed? g) (small-constant? (global-value g))) (global-value g))
+                    ((other-name g) => (lambda (h) (simplify (list 'global h))))
+                    (else x))))
            ((if) (simplify-if (simplify (cadr x)) (caddr x) (cadddr x)))
            ((begin) (cond ((marked-call? x) (mark-calls (cadr x) (simplify (caddr x))))
                           ((inlined? x) (with-mark (cadr x) (simplify (caddr x))))

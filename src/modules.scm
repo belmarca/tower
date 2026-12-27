@@ -472,6 +472,7 @@
                  (add! (list 'define name void-constant))
                  (add! (list 'set-global! name void-constant)))
                 ((small-constant? e) (add! (list 'define name e)))
+                ((other-name g) => (lambda (h) (add! (list 'define name (list 'global h))) (describe! h)))
                 ((not (lambda-form? e)) (add! (list 'define name void-constant)))
                 ((or (split? e) (useful-elsewhere? e name))
                  (define-procedure! name e (list-ref e 4) (file-only (list-ref e 5)))

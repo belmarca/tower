@@ -688,7 +688,8 @@
 
 ;; The clauses that the value of a global `case-lambda' goes to: label -> ((required rest? label of the clause) ...), or #f.
 ;; See `split-clauses' in expand.scm. The back end makes an entry of them, so that no list is made for a clause without
-;; a rest parameter; what the others get is allocated without a test, so these make one.
+;; a rest parameter; what the others get is allocated without a test, so these make one. It is #f if a clause is only
+;; the value of a variable, as when the program may have called the procedure before its definition.
 (define clause-entries (make-table))
 (define clauses-with-rest (make-table))
 (define (clauses-of body)
@@ -699,7 +700,8 @@
          (let loop ((x body) (params (vector-ref d 1)))
            (match x
              (('if _ ('call ('global g) . _) otherwise)
-              (let ((l (loop otherwise (cdr params)))) (and l (cons (list (required (car params)) (rest? (car params)) g) l))))
+              (let ((l (and (global-procedure? (global-info g)) (loop otherwise (cdr params)))))
+                (and l (cons (list (required (car params)) (rest? (car params)) g) l))))
              (_ (if (null? params) '() #f)))))))
 
 (define (generate f)

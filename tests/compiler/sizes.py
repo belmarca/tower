@@ -85,8 +85,9 @@ def today(directory):
         with open(directory + '/guards.scm', 'w') as f:
             f.write('(import (scheme base) (scheme write))\n(define (f x) (if (= x 3) (raise x) (* x 2)))\n' + ''.join(
                 f'(define (g{i} y) (guard (e ((symbol? e) (list e {i})) ((string? e) {i})) (f (+ y {i}))))\n(display (g{i} 9))\n' for i in range(n)))
-        subprocess.run([ROOT + '/build/tower-r7rs', directory + '/guards.scm', '--library', 'lib/', '-o', directory + '/program.c'],
-                       check=True, timeout=300, cwd=ROOT)
+        # The C has the name of the file, for each guard: so without a directory, whose length differs.
+        subprocess.run([ROOT + '/build/tower-r7rs', 'guards.scm', '--library', os.path.abspath(ROOT) + '/lib/', '-o', 'program.c'],
+                       check=True, timeout=300, cwd=directory)
         guards.append(os.path.getsize(directory + '/program.c'))
     result['a guard of R7RS, C'] = (guards[1] - guards[0]) // 40
     environment = {name: value for name, value in os.environ.items() if name not in ('OPT', 'CFLAGS')}
