@@ -3,7 +3,8 @@
 
     bench/real/run.py [name ...]
         --system S,S    of tower, tower-whole (with --whole), gambit, chez, count (Tower with tools/count-blocks: millions of
-                        instructions, of the program with the library and of the runtime in C); default tower
+                        instructions, of the program with the library and of the runtime in C); default tower.
+                        generational, count-generational: the same with the other garbage collector, docs/GENERATIONS.md
         --runs N        the least CPU time of so many runs, by turns with the other systems (1)
         --small         small inputs: a test, not a measurement. The systems are compared with each other, not with expected/
         --compare       at the end one table: seconds without the start, our ratio to the faster of the others, memory
@@ -43,7 +44,7 @@ def read(path):
         return f.read()
 
 
-def run(command, dir, seconds):
+def run(command, dir, seconds, env={}):
     """(status, output, CPU seconds, peak memory in MB)"""
     def limits():
         resource.setrlimit(resource.RLIMIT_CPU, (seconds, seconds + 2))
@@ -51,7 +52,7 @@ def run(command, dir, seconds):
         resource.setrlimit(resource.RLIMIT_FSIZE, (1 << 28, 1 << 28))
     with open(dir + '/printed', 'wb') as out:   # /usr/bin/time: the memory of Python, which starts it, does not count
         p = subprocess.Popen(['/usr/bin/time', '-q', '-f', '%M', '-o', dir + '/peak', *command], cwd=dir, stdin=subprocess.DEVNULL,
-                             stdout=out, stderr=subprocess.STDOUT, preexec_fn=limits, env={**os.environ, 'TOWER_CORES': '1'})
+                             stdout=out, stderr=subprocess.STDOUT, preexec_fn=limits, env={**os.environ, 'TOWER_CORES': '1', **env})
         _, status, usage = os.wait4(p.pid, 0)
         p.returncode = 0
     with open(dir + '/printed', 'rb') as f:
@@ -76,11 +77,11 @@ def build(system, name, source):
                     f'(compile-program "{name}.scm" "{name}.so") (compile-whole-program "{name}.wpo" "{name}")')
         command = [CHEZ[0], '--script', 'build.ss']
     else:
-        command = [ROOT + ('/tools/count-blocks' if system == 'count' else '/bin/tower')] + ['--whole'] * (system == 'tower-whole') \
+        command = [ROOT + ('/tools/count-blocks' if system.startswith('count') else '/bin/tower')] + ['--whole'] * (system == 'tower-whole') \
             + ['-o', name, name + '.scm']
     with open(f'{dir}/{name}.scm', 'w', encoding='utf-8') as f:
         f.write(source)
-    status, text, seconds, _ = run(command, dir, 900)
+    status, text, seconds, _ = run(command, dir, 900, {'TOWER_GC': 'generational' if system.endswith('generational') else 'copying'})
     row = {'system': system, 'name': name, 'dir': dir, 'build': seconds, 'result': 'right'}
     if status != 0 or not os.path.exists(f'{dir}/{name}'):
         row['result'] = 'NOT BUILT: ' + text[-1500:]
@@ -109,7 +110,7 @@ def run_once(row, expected):
 
 
 def compare(table, systems):
-    others = [s for s in systems if s != systems[0] and s != 'count']
+    others = [s for s in systems if s != systems[0] and not s.startswith('count')]
     shown = [systems[0]] + others
     start = {s: table['start'][s].get('run', 0) for s in shown}
     print('\n| program |' + ''.join(f' {s} s |' for s in shown) + ' ratio |' + ''.join(f' {s} MB |' for s in shown))
@@ -154,14 +155,14 @@ def main():
         table[name] = {r['system']: r for r in rows}
         for i in range(o.runs):                 # by turns, so that all see the same machine
             for r in rows:
-                if i == 0 or r['system'] != 'count':
+                if i == 0 or not r['system'].startswith('count'):
                     text = run_once(r, expected)
                     if o.small and text is not None:
                         expected = expected or text     # the first system's is compared with those that follow
         for r in rows:
             wrong += r['result'] != 'right'
             show = lambda key, form: format(r[key], form) if key in r else ' ' * int(form.split('.')[0])
-            print(f'{name:10}{r["system"]:12} build {show("build", "6.1f")} s  run {show("run", "6.2f")} s {show("memory", "6.1f")} MB'
+            print(f'{name:10}{r["system"]:18} build {show("build", "6.1f")} s  run {show("run", "6.2f")} s {show("memory", "6.1f")} MB'
                   f'{show("program", "9.0f")}{show("runtime", "8.0f")}  {r["result"]}{", not compared" if "unchecked" in r else ""}', flush=True)
             if not o.keep and r['result'] == 'right':
                 shutil.rmtree(r['dir'], ignore_errors=True)
