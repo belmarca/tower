@@ -297,7 +297,7 @@ def say(mode, program, dir):
         status, out, err = go([tower, 'run', dir + '/main.scm'])
     elif mode == 'repl':
         status, out, err = go([tower] + ['--r7rs'] * r7rs, f',load "{dir}/main.scm"\n'.encode())
-        out = re.sub(rb'^.*?\n> ', b'', out, count=1, flags=re.S)
+        out = re.sub(rb'^> ', b'', out)      # the first prompt
         out = re.sub(rb'(\n?)> \n?$', rb'\1', out)
     elif mode == 'c':
         status, out, err = go([tower, '--whole', dir + '/main.scm', '-c', '-o', dir + '/main.c'])
