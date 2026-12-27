@@ -118,6 +118,7 @@ In the core language: `bin/tower run --core primes.scm`.
 - [SPECIALIZE](docs/SPECIALIZE.md): compilers from interpreters: partial evaluation, `define-language`, `#lang`
 - [PERFORMANCE](docs/PERFORMANCE.md): what was tried to make programs faster, and what it brought
 - [PROJECTS](docs/PROJECTS.md): `tower new`, `build`, `test`; libraries of a project, and projects that use others
+- [ARRAYS](docs/ARRAYS.md): a proposal for numerical code, with first measurements against numpy
 - [DEBUGGING](docs/DEBUGGING.md): backtraces, traces, breakpoints, profiles
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened
 

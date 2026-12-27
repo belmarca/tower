@@ -346,6 +346,11 @@ Not taken: Gerbil publishes no measurements of these on the pages we read, so ea
 - [ ] R7RS libraries compiled separately, for development builds; the release stays one program, so that calls between libraries cost nothing
 - [ ] `tower build --static`; binaries of Tower itself: what to do about GCC 15, which it needs on the user's machine?
 
+## Numerical code (docs/ARRAYS.md): very important to the user, 26 December
+
+- [ ] Counted loops over vectors of doubles: tests of the range before the loop, interruptions once for some 1000 rounds, so that gcc vectorizes. 2 to 6 times
+- [ ] `(tower blas)`, `(tower lapack)`; an array type after SRFI 231; whole expressions and index notation as one loop nest
+
 ## Ideas from Rust and Lean 4, for performance
 
 - [x] What do our checks cost? With `TRAP` as unreachable, so that gcc deletes every check that can only end in an error, the twelve programs of bench/real
