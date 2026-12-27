@@ -34,6 +34,12 @@ $limited "$root/tools/compile-and-run" "$here/leaves.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/leaves.scm" 5000
 $limited "$root/tools/compile-and-run" "$here/calls.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/calls.scm" 2000
+for t in clauses lists; do
+    $limited "$root/tools/compile-and-run" "$here/$t.scm" 20000
+    for cores in 1 3 16; do
+        CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 TOWER_CORES=$cores $limited "$root/tools/compile-and-run" "$here/$t.scm" 2000
+    done
+done
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/slow-arithmetic.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/lazy-tests.scm"
 $limited "$root/tools/compile-and-run" "$here/lazy-tests.scm"
