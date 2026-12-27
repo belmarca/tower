@@ -683,8 +683,7 @@ SEGMENT(rt_schedule)
     if (IS_VECTOR(a2)) a2 = VECTOR_REF(a2, 0);
     if (IS_CLOSURE(a2)) {
         FRAME(0, rt_schedule_again);
-        ARGC(0);
-        JUMP0(CODE_OF(a2), a2);
+        JUMP0(ENTRY_OF(a2, 0), a2);
     }
     vm.sp = sp;
     push_underflow(&vm, a2, 0);
@@ -747,8 +746,7 @@ SEGMENT(rt_suspend)
     SAVE_THREAD();
     vm.leaving = ON_THE_WAY;
     FRAME(0, rt_stay);
-    ARGC(1);
-    JUMP1(CODE_OF(a1), a1, vm.thread);
+    JUMP1(ENTRY_OF(a1, 1), a1, vm.thread);
 }
 
 /* (%ready! thread) */
@@ -822,16 +820,5 @@ SEGMENT(rt_wake)
 {
     RETURN(BOOL(cancel_sleep(a1)));
 }
-CHECKED(rt_run_ready, 1)
-CHECKED(rt_made_ready, 0)
-CHECKED(rt_wake, 1)
 #endif
 
-CHECKED(rt_schedule, 0)
-CHECKED(rt_suspend, 1)
-CHECKED(rt_readyX, 1)
-CHECKED(rt_yield, 0)
-CHECKED(rt_sleep_until, 2)
-CHECKED(rt_core_count, 0)
-CHECKED(rt_cancel_sleep, 1)
-CHECKED(rt_poke, 1)

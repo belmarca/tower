@@ -105,6 +105,27 @@
       (if (assq label runtime-procedures)
           (make-named (string-append "rt_" (c-name label)) #f #f #t 0 0)
           (or (table-ref linked-names label #f) (new-named (unique-name (string-append "f_" (procedure-c-name label))) #f))))))
+;; Closures say how many arguments their code takes: see CLOSURE_CODE in runtime/c/word.h. This is that number, or #f: then
+;; the code tests it. Of a procedure with clauses, it is that of a clause, if possible.
+(define max-taken 6)                     ; MAX_TAKEN
+(define arities (make-table))            ; label -> number of parameters, or #f if there is a rest parameter
+(define (taken-by label)
+  (define (few n) (and n (<= n max-taken) n))
+  (cond ((usual-clause label) => car)
+        ((eq? label 'apply) #f)
+        ((assq label runtime-procedures) => (lambda (p) (few (cadr p))))
+        ((table-has? arities label) (few (table-ref arities label #f)))
+        (else (error "closure of an unknown procedure:" label))))
+;; The clause for the usual calls: for two arguments, if any number is possible, as for +; else the first, without optional ones.
+(define (usual-clause label)             ; (required rest? label), or #f
+  (let* ((clauses (or (table-ref clause-entries label #f) '())) (l (filter (lambda (c) (and (not (cadr c)) (<= (car c) max-taken))) clauses)))
+    (and (pair? l)
+         (or (and (any cadr clauses) (find (lambda (c) (= (car c) 2)) l)) (car l)))))
+(define (closure-kind n) (if n (+ 1 (shift-left (+ n 1) 5)) 1))
+(define (closure-words label)            ; of a closure without free variables
+  (let ((clause (usual-clause label)))
+    (if clause (list (list 'code (caddr clause)) clauses-word (list 'other-code label)) (list (list 'code label)))))
+(define (closure-entry label) (need! (if (taken-by label) (named-procedure label) (named-check label))))      ; what a closure points to
 (define (named-check label)              ; the entry that checks the number of arguments
   (named-in check-names label
     (lambda (label)
@@ -112,7 +133,6 @@
         (make-named (string-append (named-c e) "_checked") #f #f (named-foreign? e) 0 0)))))
 (define check-names (make-table))
 (define (procedure-name label) (need! (named-procedure label)))
-(define (checked-name label) (need! (named-check label)))
 (define (named-low-procedure name)
   (named-in low-procedure-names name (lambda (name) (new-named (unique-name (string-append "p_" (c-name name))) #f))))
 (define (low-procedure-c name) (need! (named-low-procedure name)))
@@ -198,13 +218,15 @@
                                     (if (= tag 1) '((data "PAIR(") (info "INFO_PAIR("))
                                         '((data "OBJECT_AT(") (names "NAME_AT(") (info "INFO_AT(")))))
                         (number->string (array-piece array)) ", " (number->string index) ")")))
-    (('code label) (string-append "CODE(" (checked-name label) ")"))
+    (('code label) (string-append "ENTRY(" (closure-entry label) ")"))
+    (('other-code label) (string-append "ENTRY(" (procedure-name label) ")"))
     (('raw 0 5) "FALSE")
     (('raw 0 21) "TRUE")
     (('raw 0 37) "NIL")
     (('raw 0 53) "VOID")
     (('raw 0 69) "EOFVAL")
     (('raw 0 85) "UNBOUND")
+    (('raw 0 117) "CLAUSES")
     (('raw high low)
      (string-append "0x" (if (= high 0) "" (hex high 8)) (hex low 8) "u"))))
 
@@ -533,8 +555,8 @@
                                   (list-tail (cdr args) words))))))
           ((cell) (object "KIND_CELL" (map atom-c args)))
           ((%ratio) (object "KIND_RATIO" (map atom-c args)))
-          ((closure) (object "KIND_CLOSURE"
-                             (cons (string-append "CODE(" (checked-name (car args)) ")")
+          ((closure) (object (let ((n (taken-by (car args)))) (if n (string-append "CLOSURE_TAKING(" (number->string n) ")") "KIND_CLOSURE"))
+                             (cons (string-append "ENTRY(" (closure-entry (car args)) ")")
                                    (map atom-c (cdr args)))))
           ((closure-set!)
            (emit "    CLOSURE_VAR(" (atom-c (car args)) ", " (cadr args) ") = " (atom-c (caddr args)) ";\n"))
@@ -595,7 +617,7 @@
 ;; runtime is not in a piece, and a constant has none: each has a piece that contains only this label, and the binding.
 (define (value-label name)
   (if (assq name runtime-procedures) (string-append "v_" (c-name name))
-      (string-append (named-c (table-ref linked-names name #f)) "_checked")))
+      (named-c (table-ref linked-names name #f))))
 (define (label-only? name) (or (assq name runtime-procedures) (pair? (table-ref (image-statics c-image) name #f))))
 ;; The first value of a variable: a procedure or constant of this piece. In a module, its symbol has it from the start.
 (define (bind-variable! name)
@@ -827,11 +849,17 @@
 (define register-args 3)                 ; REGISTER_ARGS in vm.h
 
 (define (emit-jump f self args)          ; args: C expressions
+  (emit-more args)
+  (emit "    ")
+  (emit-jump-only f self args))
+(define (emit-more args)                 ; those that are not passed in registers
   (let ((n (length args)))
     (if (> n max-passed) (error "procedure too large: too many variables live at once in" this-procedure))
     (let loop ((l (if (> n register-args) (list-tail args register-args) '())) (i (+ register-args 1)))
-      (if (pair? l) (begin (emit "    MORE(" i ") = " (car l) ";\n") (loop (cdr l) (+ i 1)))))
-    (emit "    JUMP" (min n register-args) "(" f ", " self)
+      (if (pair? l) (begin (emit "    MORE(" i ") = " (car l) ";\n") (loop (cdr l) (+ i 1)))))))
+(define (emit-jump-only f self args)
+  (let ((n (length args)))
+    (emit "JUMP" (min n register-args) "(" f ", " self)
     (for-each (lambda (a) (emit ", " a)) (if (> n register-args) (list-head args register-args) args))
     (emit ");\n")))
 
@@ -877,10 +905,13 @@
   (if (pair? pending)
       (let ((s (car pending)))
         (set! pending (cdr pending))
-        (set! inline-labels '())
+        (set! inline-labels '()) (set! copies '())
         (match s
           ((name kind vars body is-rare?)
            (set! rare? is-rare?)
+           (set! copies? (and (not is-rare?) (not count-tests?)))
+           (set! this-segment name) (set! frame-again? #f)
+           (set! known-procedures '())
            (set! repeated-before (+ repeated-before (or repeated 0)))
            (set! repeated (if (memq kind '(return join)) 0 #f))
            (emit "\nSEGMENT(" name ") {\n")
@@ -895,18 +926,21 @@
                 (set! emit-test! (lambda () (emit-entry-poll name vars #f (eq? kind 'join)) (set! known-entry name)))
                 (if (or (eq? kind 'tested-entry) (and (eq? kind 'join) (> cost 0))) (emit-test!))
                 (if (eq? kind 'join) (set! emit-test! void)))
-              (emit-tail body))
+              (emit-with-copies vars body))
              ((loop)                     ; body: (label params . code)
               (enter-with vars)
               (set-extra-space! (segment-cost (cddr body)))
               (emit-entry-poll name vars (label-line (car body)) #t)
-              (emit-loop-body (car body) (cadr body) (cddr body)))
-             ((return)                   ; vars: (result . saved), body: (credit . code)
+              (own-label! (car body))
+              (emit-copies vars (emitted (lambda () (emit-loop-body (car body) (cadr body) (cddr body))))))
+             ((return)                   ; vars: (result . saved), body: (credit known . code)
               (if (car vars)
                   (emit "    " (declare-c (car vars)) " = " (if (flonum-var? (car vars)) "flonum_value(a1)" "a1") ";\n"))
-              (let ((cost (segment-cost (cdr body))) (left (- (car body) (segment-heap (cdr body)))))
+              (set! known-procedures (cadr body))
+              (let ((cost (segment-cost (cddr body))) (left (- (car body) (segment-heap (cddr body)))))
                 (set-extra-space! cost)
                 (set! credit (and (>= left 0) (or (<= cost usual-frame) (<= cost (car body))) left))
+                (set! given-credit (and credit (car body)))
                 (cond ((= cost 0) #f)
                       (credit (emit "    UNTESTED_RETURN(" cost ");\n"))
                       (else (emit "    POLL_RETURN(" extra-space ");\n"))))
@@ -915,10 +949,105 @@
                     (begin (emit "    " (declare-c (car l)) " = "
                                  (if (flonum-var? (car l)) "flonum_value(" "(") "SAVED(" i "));\n")
                            (loop (cdr l) (+ i 1)))))
-              (emit "    POP_FRAME(" (length (cdr vars)) ");\n")
-              (emit-tail (cdr body))))
-           (emit "}\n")))
+              (let ((code (emitted (lambda ()
+                                     (emit "    POP_FRAME(" (length (cdr vars)) ");\n")
+                                     (emit-with-copies vars (cddr body))))))
+                (if frame-again? (emit "    word returned_to = sp[0];\n"))
+                (emit code))))
+           (emit "}\n") (forget-labels!)))
         (generate-segments!))))
+
+;; A turn of a loop that calls something would be two segments: the one that the call returns to would jump to that of the loop, with all
+;; variables in registers and `vm.more', and this would push the same frame again. Instead, the segment has a copy of the body of the loop: behind its
+;; own code, with a label, so that it is there once for all ways that lead to it; and the same for what follows a join. The next call of the
+;; same procedure at the same place returns to this very segment: so a turn is one segment. Its frame is where the last one was: gcc sees that a variable that has not changed
+;; is there already (which is why the test for interrupts must not look like something that changes memory: vm.h).
+;;
+;; The test: a loop needs one in each turn. If a turn allocates nothing, and its frames have the usual size, it is enough to look
+;; for interrupts, as the frames take turns at the same place (see `usual-frame'). Else it tests for space, and the credit starts afresh.
+(define copies? #f)                      ; may this segment have any?
+(define copies '())                      ; labels of those not yet written, the last one first
+(define freely-copied 1000)              ; operations, in a procedure
+(define freely-copied-in-library 150)
+(define left-to-copy 0)
+(define (copy? l code)
+  (let ((left (- left-to-copy (segment-size code))))
+    (and copies? (>= left 0)
+         (begin (set! left-to-copy left) #t))))
+(define (segment-size t)                 ; operations of the segment, without what follows its calls
+  (case (car t)
+    ((let) (+ 1 (segment-size (cadddr t))))
+    ((do) (+ 1 (segment-size (caddr t))))
+    ((if) (+ 1 (segment-size (caddr t)) (segment-size (cadddr t))))
+    ((join) (+ (segment-size (cadddr t)) (segment-size (list-ref t 4))))
+    ((loop) (+ 1 (segment-size (list-ref t 4))))
+    (else 1)))
+(define (emit-with-copies vars t) (emit-copies vars (emitted (lambda () (emit-tail t)))))
+(define (emit-copies vars code)          ; vars: those that the segment has declared; code: C, its own
+  (define (declared-for l) (filter (lambda (p) (not (memq p vars))) (cadr (cdr (assq l label-code)))))
+  (define given credit) (define known known-procedures)
+  (let loop ((all '()) (texts '()))
+    (if (pair? copies)
+        (let ((l (car copies)))
+          (set! copies (cdr copies))
+          (set! credit given)
+          ;; Those that are bound inside of a loop are others in the next turn.
+          (set! known-procedures (filter (lambda (f) (memq f (label-info l))) known))
+          (let ((text (emitted (lambda () (emit-copy l (cdr (assq l label-code)))))))
+            (loop (cons l all) (cons text texts))))
+        (begin
+          (for-each (lambda (l) (for-each (lambda (p) (emit "    " (declare-c p) ";\n")) (declared-for l))) all)
+          (emit (if (pair? all) "    {\n" "") code (if (pair? all) "    }\n" ""))
+          (for-each emit (reverse texts))))))
+(define (emit-copy l code)               ; code: (loop? params . body)
+  (define body (cddr code))
+  (define cost (segment-cost body))
+  (define free? (and (= (segment-heap body) 0) (<= cost usual-frame) (or (not credit) (and (<= cost credit) (or (not (car code)) (= credit given-credit))))))
+  (emit "  " (label-c l) ":\n")
+  (set-extra-space! cost)
+  (if (not free?) (set! credit #f))
+  (when (if free? (car code) (> cost 0))
+    (emit "    if (!" (if free? "NO_INTERRUPT" (string-append "SPACE_FOR(" (number->string extra-space) ")")) ") {\n")
+    (jump-to-label-segment l (cadr code))
+    (emit "    }\n"))
+  (let ((before repeated))
+    (set! repeated #f)
+    (if (car code) (emit-rounds l (cadr code) body (lambda () (emit-tail body)))
+        (begin (emit "    {\n") (emit-tail body) (emit "    }\n")))
+    (set! repeated before)))
+(define given-credit #f)                 ; that of the segment, before its own code
+
+;; Labels of C are known in all of the function: if a loop or join is written a second time in a segment, its label gets another name, meanwhile.
+(define labels-here '())                 ; ((label . its first name) ...)
+(define (own-label! l)
+  (let ((name (label-c l)) (n (length (filter (lambda (e) (eq? (car e) l)) labels-here))))
+    (set! labels-here (cons (cons l name) labels-here))
+    (if (> n 0) (table-set! local-names (label-id l) (string-append (cdr (assq l (reverse labels-here))) "_again" (number->string n))))
+    name))
+(define (with-own-label l f)
+  (let ((name (own-label! l))) (f) (table-set! local-names (label-id l) name)))
+(define (forget-labels!)                 ; at the end of a segment
+  (for-each (lambda (e) (table-set! local-names (label-id (car e)) (cdr e))) labels-here)      ; the first one comes last
+  (set! labels-here '()))
+
+(define this-segment "")
+(define frame-again? #f)                 ; does it push again the frame that it has popped?
+(define known-procedures '())            ; variables that hold procedures: they have been called already
+
+;; What is known so after each call: ((call variable ...) ...)
+(define called-before '())
+(define (note-called! t known)
+  (case (car t)
+    ((let) (note-called! (cadddr t) known))
+    ((do) (note-called! (caddr t) known))
+    ((if) (note-called! (caddr t) known) (note-called! (cadddr t) known))
+    ((join) (note-called! (cadddr t) known) (note-called! (list-ref t 4) known))
+    ((loop) (note-called! (list-ref t 4) known))
+    ((call) (let ((known (if (and (record? (caddr t)) (not (memq (caddr t) known))) (cons (caddr t) known) known)))
+              (if (pair? known) (set! called-before (cons (cons t known) called-before)))
+              (note-called! (list-ref t 4) known)))
+    (else #f)))
+(define (known-after t) (let ((e (assq t called-before))) (if e (cdr e) '())))
 
 ;; To record and replay runs, the tests that a program passes are counted: see REPLAY in
 ;; vm.h. Those of loops and joins are not, and need another name.
@@ -995,12 +1124,14 @@
         (know-label! j #f params after)
         (let ((entry (cons j #f)))
           (set! inline-labels (cons entry inline-labels))
-          (for-each (lambda (p) (emit "    " (declare-c p) ";\n")) (needed params))
-          (emit "    {\n") (emit-tail body) (emit "    }\n")
-          (set! inline-labels (delete-entry entry inline-labels))
-          (if (cdr entry)
-              (begin (emit "  " (label-c j) ":;\n")
-                     (if (repeat? j after) (emit-tail after) (jump-to-label-segment j params))))))))
+          (with-own-label j
+            (lambda ()
+              (for-each (lambda (p) (emit "    " (declare-c p) ";\n")) (needed params))
+              (emit "    {\n") (emit-tail body) (emit "    }\n")
+              (set! inline-labels (delete-entry entry inline-labels))
+              (if (cdr entry)
+                  (begin (emit "  " (label-c j) ":;\n")
+                         (if (repeat? j after) (emit-tail after) (jump-to-label-segment j params))))))))))
     ((loop)
      (match t
        ((_ l params inits body)
@@ -1009,9 +1140,14 @@
             (jump-to-label-segment l inits)
             (begin
               (for-each (lambda (p a) (emit "    " (declare-c p) " = " (as-variable p a) ";\n")) params inits)
-              (emit-loop-body l params body))))))
+              (with-own-label l (lambda () (emit-loop-body l params body))))))))
     ((goto)
      (let* ((l (cadr t)) (entry (assq l inline-labels)))
+       (if (and (not entry) (not low-level?) (copy? l (cddr (cdr (assq l label-code)))))
+           (begin (set! entry (cons l #t))
+                  (own-label! l)
+                  (set! copies (cons l copies))
+                  (set! inline-labels (append inline-labels (list entry)))))
        (if entry
            (begin
              (set-cdr! entry #t)
@@ -1120,7 +1256,9 @@
   (let ((live (list-ref t 5)) (back (return-segment t)))
     (set! next-call-line #f)
     (let ((values (map atom-c live)))    ; flonums may be boxed: before moving sp
-      (emit (if (untested-call? t) "    RARE_FRAME(" "    FRAME(") (length live) ", " back ");")
+      (cond ((untested-call? t) (emit "    RARE_FRAME(" (length live) ", " back ");"))
+            ((eq? back this-segment) (set! frame-again? #t) (emit "    FRAME_AGAIN(" (length live) ", " back ");"))
+            (else (emit "    FRAME(" (length live) ", " back ");")))
       (emit-saved values)
       (emit "\n"))))
 (define (emit-saved values)
@@ -1137,8 +1275,8 @@
         (add-debug-entry! back live next-call-line (cdr (cdr (cddddr t))))
         (let* ((rest (list-ref t 4)) (code (and (eq? (car rest) 'goto) (memq (cadr rest) leaf-joins) (cdr (assq (cadr rest) label-code)))))
           (if code                       ; the segment has what follows the join itself
-              (request-segment! back 'return (cons (and (pair? (cadr code)) (car (cadr code))) live) (cons left (cddr code)) #f)
-              (request-segment! back 'return (cons (cadr t) live) (cons left rest) (rarely-called? (caddr t)))))
+              (request-segment! back 'return (cons (and (pair? (cadr code)) (car (cadr code))) live) (cons left (cons (known-after t) (cddr code))) #f)
+              (request-segment! back 'return (cons (cadr t) live) (cons left (cons (known-after t) rest)) (rarely-called? (caddr t)))))
         back)))
 (define (next-segment) (set! segment-count (+ segment-count 1)) segment-count)
 
@@ -1153,10 +1291,18 @@
           (else
            (let ((fc (atom-c f)))
              (if (> (length args) max-arguments) (error "call with more than 255 arguments in" this-procedure))
-             (emit "    if (UNLIKELY(!IS_CLOSURE(" fc "))) "
-                   (trap-c (constant-c 'call) fc (string-append "FIX(" (number->string (length args)) ")")) ";\n")
-             (emit "    ARGC(" (length args) ");\n")
-             (emit-jump (string-append "CODE_OF(" fc ")") fc values))))))
+             (let* ((n (length args)) (count (number->string n)) (few? (<= n max-taken)))
+               (emit-more values)
+               (when few?
+                 (emit "    if (LIKELY(" (if (memq f known-procedures) "PROCEDURE_" "") "TAKES(" fc ", " count "))) ")
+                 (emit-jump-only (string-append "CODE_OF(" fc ")") fc values))
+               (if (not few?) (emit "    vm.argc = " count ";\n"))
+               (emit "    ")             ; a frame says already who calls
+               (if (not (equal? (blamed-c) "FALSE")) (emit "TAIL_"))
+               (emit "CALL_" (if few? count "MANY") "(" fc)
+               (for-each (lambda (a) (emit ", " a)) (if (> n register-args) (list-head values register-args) values))
+               (if (not (equal? (blamed-c) "FALSE")) (emit ", " (blamed-c)))
+               (emit ");\n")))))))
 
 ;; ---- Low-level procedures ------------------------------------------------------------------------------------
 
@@ -1257,28 +1403,37 @@
        (set! label-segments '())
        (set! label-code '())
        (set! rare? #f)
+       (set! left-to-copy (if (let ((place (car (cadddr info)))) (and place (in-library? place))) freely-copied-in-library freely-copied))
        (table-clear! join-costs)
        (table-clear! join-heaps)
        (set! repeated #f)
        (set! repeated-before 0)
        (set! segment-count 0)
        (forget-local-names!)
-       (set! debug-entries (cons (list (named-check label) (word-c this-info) "FALSE") debug-entries))
        (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
-       (let ((clauses (table-ref clause-entries label #f)))
-         (if clauses (emit-choice name clauses)     ; nobody calls it directly: see `lower-call'
-             (begin
-               (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n")
-               (start-leaves! label body (car (cadddr info)))
-               (emit-procedure-body name label params rest? closure? body))))))))
+       (let ((clauses (table-ref clause-entries label #f)) (before debug-entries))
+         (define (describe! e) (set! debug-entries (cons (list e (word-c this-info) "FALSE") debug-entries)))
+         (cond (clauses (describe! (named-procedure label))
+                        (emit-choice name clauses))      ; nobody calls it directly: see `lower-call'
+               (else
+                (when (not (taken-by label))
+                  (describe! (named-check label))
+                  (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n"))
+                (start-leaves! label body (car (cadddr info)))
+                (emit-procedure-body name label params rest? closure? body)
+                ;; Its first segment may have an entry already, which says what a failed test saves.
+                (if (not (let known? ((l debug-entries)) (and (not (eq? l before)) (or (string=? (named-c (car (car l))) name) (known? (cdr l))))))
+                    (describe! (named-procedure label))))))))))
 
 (define (emit-procedure-body name label params rest? closure? body)
   (let* ((plain body) (body (annotate-live (try-leaves body #f))) (direct (direct-version label))
          (entry (if (eq? direct 'entry) (new-segment "slow") (named-procedure label))))
     (if (tests-first? label rest?)
-        (request-segment! (need! entry) 'tested-entry params body #f)
+        (begin (set! called-before '()) (note-called! body '())
+               (request-segment! (need! entry) 'tested-entry params body #f))
         (let ((tested (place-tests body)))
           (check-tests label tested)
+          (set! called-before '()) (note-called! tested '())
           (request-segment! (need! entry) 'entry params tested #f)))
     (if direct                           ; it calls other direct functions, not leaves
         (emit-direct-procedure name label entry params closure? (annotate-live plain)))
@@ -1287,7 +1442,7 @@
 
 ;; The entry of a `case-lambda' for calls that do not know what they call: it goes to the first clause that fits.
 (define (emit-choice name clauses)
-  (emit "SEGMENT(" name "_checked) {\n")
+  (emit "SEGMENT(" name ") {\n")
   (for-each (lambda (c) (emit (if (cadr c) "    CLAUSE_REST(" "    CLAUSE(") (car c) ", " (procedure-name (caddr c)) ");\n")) clauses)
   (emit "    FORWARD(rt_wrong_arguments);\n}\n"))
 
@@ -1424,6 +1579,7 @@
   (set! debug-entries '()) (set! segment-count 0) (set! needs '())
   (set! user 0) (set! users 0) (set! check-names (make-table)) (set! keep-names (make-table))
   (set! bindings '()) (set! start-up (make-table))
+  (set! arities (make-table))
   (set! constant-words '()) (set! direct-names (make-table)) (set! leaf-names (make-table)))
 
 ;; Indent the code of the procedures by the depth of its braces, so that nobody who
@@ -1470,7 +1626,10 @@
               (if (not (runtime-procedure? n))
                   (table-set! linked-names n (make-named (unique-name (string-append "f_" (procedure-c-name n))) #f #f #t 0 0))))
             library-procedures)
-  (for-each named-procedure (map cadr (remove low? (cddr program))))      ; before segments and all else that gets what is left
+  (for-each (lambda (p)                  ; before segments and all else that gets the names that are left
+              (named-procedure (cadr p))
+              (table-set! arities (cadr p) (and (not (cadddr p)) (length (caddr p)))))
+            (remove low? (cddr program)))
   (procedure-name '%trap)                ; vm.h expects them
   (procedure-name '%main)
   (for-each low-procedure-c '(%hash-bytes %find-symbol))

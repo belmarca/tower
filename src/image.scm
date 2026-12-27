@@ -57,6 +57,7 @@
 (define void-word (constant-word #x35))
 (define eof-word (constant-word #x45))
 (define unbound-word (constant-word #x55))
+(define clauses-word (constant-word #x75))
 
 ;; The word representing any constant, adding what it points to to the image: pairs and
 ;; vectors to the array a.
@@ -125,10 +126,10 @@
         (array-put! a (+ start 3) (fixnum-word (symbol-hash s)))
         result)))
 
-;; The closure of a procedure without free variables.
+;; The closure of a procedure without free variables. For one with clauses see CLOSURE_CODE in runtime/c/word.h.
 (define (image-closure! img label)
   (or (table-ref (image-closures img) label #f)
-      (let ((c (image-object! (image-info img) 1 (list (list 'code label)))))
+      (let ((c (image-object! (image-info img) (closure-kind (taken-by label)) (closure-words label))))
         (table-set! (image-closures img) label c)
         c)))
 

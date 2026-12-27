@@ -411,8 +411,7 @@ SEGMENT(rt_exit)
 #ifdef REPLAY
     int status = IS_FIXNUM(a1) ? (int)UNFIX(a1) : 70;
     if (!replay_exit_stops(status)) replay_exit(status);
-    ARGC(1);
-    JUMP1(CODE_OF(replay_handler()), replay_handler(), FIX(REPLAY_STOP));
+    JUMP1(ENTRY_OF(replay_handler(), 1), replay_handler(), FIX(REPLAY_STOP));
 #endif
     exit(IS_FIXNUM(a1) ? (int)UNFIX(a1) : 70);
 }
@@ -464,28 +463,6 @@ SEGMENT(rt_command_line)
     RETURN(l);
 }
 
-CHECKED(rt_make_vector, 2)
-CHECKED(rt_make_f64vector, 2)
-CHECKED(rt_make_string, 2)
-CHECKED(rt_substring, 3)
-CHECKED(rt_string_append, 2)
-CHECKED(rt_short_subtext, 3)
-CHECKED(rt_short_append, 3)
-CHECKED(rt_make_record, 2)
-CHECKED(rt_make_digits, 1)
-CHECKED(rt_new_digits, 1)
-CHECKED(rt_string_gtsymbol, 1)
-CHECKED(rt_substring_gtsymbol, 3)
-CHECKED(rt_make_symbol, 1)
-CHECKED(rt_read, 4)
-CHECKED(rt_write, 4)
-CHECKED(rt_open, 2)
-CHECKED(rt_error_text, 1)
-CHECKED(rt_close, 1)
-CHECKED(rt_exit, 1)
-CHECKED(rt_clock, 0)
-CHECKED(rt_terminalP, 1)
-CHECKED(rt_command_line, 0)
 
 
 /* ---- Start-up ------------------------------------------------------------------------------------ */

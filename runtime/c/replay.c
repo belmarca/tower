@@ -1082,4 +1082,3 @@ SEGMENT(rt_replay)
 }
 #endif
 
-CHECKED(rt_replay, 3)

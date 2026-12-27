@@ -226,7 +226,7 @@ static void push_grey(struct worker *w, word *start, word *end)
 #define RANGE_WORDS 8192
 static void push_large(struct worker *w, word *p, size_t words)
 {
-    if (IS_HEADER(*p) && HEADER_KIND(*p) >= KIND_RAW) return;
+    if (HEADER_IS_RAW(*p)) return;
     for (size_t i = 0; i < words; i += RANGE_WORDS)
         push_grey(w, p + i, p + (words - i < RANGE_WORDS ? words : i + RANGE_WORDS));
 }
@@ -432,7 +432,7 @@ static ALWAYS_INLINE word *scan_words(struct worker *w, word *p, word *end, int 
                 *oldest = p;
                 if (LIKELY(place != NULL)) *place = copy(w, &s, *place, alone);
             }
-        } else if (UNLIKELY(IS_HEADER(v) && HEADER_KIND(v) >= KIND_RAW)) {
+        } else if (UNLIKELY(HEADER_IS_RAW(v))) {
             p += OBJECT_WORDS(v);
             continue;
         }
@@ -491,7 +491,7 @@ static void share(struct worker *w, struct range *r)
     else if (r->end - r->start > PIECE) {
         word *middle = r->start;
         while (middle < r->start + (r->end - r->start) / 2)
-            middle += IS_HEADER(*middle) && HEADER_KIND(*middle) >= KIND_RAW ? OBJECT_WORDS(*middle) : 1;
+            middle += HEADER_IS_RAW(*middle) ? OBJECT_WORDS(*middle) : 1;
         if (middle == r->end) return;
         given = (struct range){ middle, r->end };
         r->end = middle;
@@ -613,7 +613,7 @@ static void check_heap(const char *when)
                 if (pass == 0) starts[i / 8] |= 1 << i % 8;
                 else
                     for (size_t j = 0; j < n; j++)          /* raw contents may be a part only: see RECORD_DOUBLE */
-                        if (IS_HEADER(p[j]) && HEADER_KIND(p[j]) >= KIND_RAW) j += OBJECT_WORDS(p[j]) - 1;
+                        if (HEADER_IS_RAW(p[j])) j += OBJECT_WORDS(p[j]) - 1;
                         else check_word(when, p + j, p[j]);
                 p += n;
             }
