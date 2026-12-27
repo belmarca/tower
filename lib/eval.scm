@@ -252,12 +252,12 @@
 ;; What debug.scm needs to know about procedures and frames of ours. First, given the
 ;; result of %closure-parts: #f, or (description . captured variables).
 (define (%evaluated-procedure parts)
-  (define (part name)                   ; its value
-    (let loop ((names (vector-ref (vector-ref parts 0) 2)) (i 1))
-      (cond ((null? names) #f) ((eq? (car names) name) (vector-ref parts i)) (else (loop (cdr names) (+ i 1))))))
   (and (%evaluator? (vector-ref parts 0))
-       (let ((d (part 'd)))
-         (and (evaluated? d) (cons (evaluated-info d) (%environment-variables (part 'e)))))))
+       (let ((d (%part-named 'd parts)))
+         (and (evaluated? d) (cons (evaluated-info d) (%environment-variables (%part-named 'e parts)))))))
+(define (%part-named name parts)         ; the value of a captured variable, or #f
+  (let loop ((names (vector-ref (vector-ref parts 0) 2)) (i 1))
+    (cond ((null? names) #f) ((eq? (car names) name) (vector-ref parts i)) (else (loop (cdr names) (+ i 1))))))
 
 (define (%evaluator? info)               ; #(info outer), see debug.scm, is never ours
   (and (vector? info) (> (vector-length info) 2) (vector-ref info 3) (string-prefix? "lib/eval.scm" (vector-ref info 3))))
@@ -265,13 +265,19 @@
 ;; Given a frame, as returned by %stack-frame: #f if it is none of ours; #t if it is, but
 ;; nothing to show; or (call . frame). We may have several frames for one call of a
 ;; procedure; the first one knows most variables. inner: the call that belongs to the frame
-;; before, or #f if that was none of ours.
+;; before, or #f if that was none of ours. A procedure that was interrupted at its start has no environment yet: we make the one
+;; that it was about to make.
 ;;
 ;; Of a tail call from one evaluated procedure to another we say nothing: there would be one in
 ;; each loop.
 (define (%evaluated-frame f inner)
   (define (saved-e)
-    (let ((e (assq 'e (%saved-variables f)))) (if e (cdr e) #f)))
+    (let ((e (assq 'e (%saved-variables f)))) (if e (cdr e) (and (vector-ref f 5) (first-e (%closure-parts (vector-ref f 5)))))))
+  (define (first-e parts)
+    (let ((d (%part-named 'd parts)) (arguments (map cdr (%saved-variables f))))
+      (and (evaluated? d)
+           (append-reverse (if (= (length arguments) (length (%parameter-names (vector-ref (evaluated-info d) 1)))) arguments '())
+                           (cons d (%part-named 'e parts))))))
   (let* ((info (vector-ref f 0)) (note? (not (vector-ref f 1)))
          (e (cond ((or (pair? info) (null? info)) info) ((%evaluator? info) (saved-e)) (else (void))))
          (call (%innermost-call e)))
