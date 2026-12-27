@@ -1,0 +1,20 @@
+;; Variables that a closure has captured stay in it while others are called, if all are still needed: the backtrace finds them there.
+;; Else each is saved by itself.
+(define hidden (list (lambda (x) (backtrace) (if (number? x) x 'none)) (lambda (x) x)))
+(define (make a b c)
+  (lambda (x)
+    (let* ((y ((cadr hidden) x)) (z ((car hidden) y)))
+      (list a b c z))))
+(define (make-with-less a b c)
+  (lambda (x)
+    (let* ((y ((cadr hidden) (list a x))) (z ((car hidden) (cadr y))))
+      (list b c z))))
+;; A procedure called in a loop, with more free variables than fit into registers, is a closure; and it knows itself.
+(define (walk l a b c d e)
+  (define (visit l n)
+    (if (null? l) (list a b c d e)
+        (begin ((car hidden) (car l)) (visit (cdr l) (+ n 1)) (cons n (visit (cdr l) (+ a b c d e n))))))
+  (visit l 0))
+(print ((make 1 "two" 'three) 4))
+(print ((make-with-less 1 "two" 'three) 6))
+(print (walk '(7) 1 2 3 4 5))
