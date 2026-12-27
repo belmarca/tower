@@ -277,6 +277,9 @@
   (for-each escape! roots)
   (for-each (lambda (p) (if (table-ref bound-globals (cadr p) #f) (escape! (cadr p)))) procs)        ; the library calls these, or C does
   (go-through-work!)
+  ;; Host code that nobody calls stays: if it is wrong, the C compiler has to say so.
+  (for-each (lambda (p) (if (and (not (notes-reached? (table-ref procedure-notes (cadr p) #f))) (calls-host? (list-ref p 5))) (escape! (cadr p)))) procs)
+  (go-through-work!)
   ;; Procedures of the program that never return are most often those that raise an error. What follows their calls is kept: the variables
   ;; that it needs are in the backtrace.
   (let again ()
@@ -290,6 +293,10 @@
   (set! searching? #f)
   (choose-raw-fields!)
   (filter (lambda (p) (notes-reached? (table-ref procedure-notes (cadr p) #f))) procs))
+(define (calls-host? x)                   ; is there any in this piece of IR?
+  (and (pair? x) (not (eq? (car x) 'quote))
+       (or (and (symbol? (car x)) (find-host-function (car x)) #t)
+           (let loop ((l x)) (and (pair? l) (or (calls-host? (car l)) (loop (cdr l))))))))
 (define (go-through-work!)
   (when (pair? work)
     (let ((l (reverse work)))

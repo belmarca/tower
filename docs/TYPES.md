@@ -13,7 +13,8 @@ so on, one step up from there `num` or `record`, and in the end `any`.
 3. If the type of a place has changed, go again through all procedures that read it. Types only go up, ranges in few steps, so this ends.
 
 At the end, what we supposed is what we found, for all code that can run. Then improve.scm goes through the program once more and uses it.
-Procedures that were never reached are dropped, as all their calls were inlined, or nobody calls them.
+Procedures that were never reached are dropped, as all their calls were inlined, or nobody calls them; but not if there is host code in them, since
+the C compiler has to say what is wrong with it.
 
 What is stored counts at all times: nothing depends on an order. So threads, assignments, errors, and continuations that are
 entered again change nothing.
