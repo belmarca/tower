@@ -76,9 +76,11 @@
 
 ;;; ---------------------------------------------------------------- Arithmetic
 
-;; (%define-arithmetic (f a b) who integer ratio): integer and ratio are the values for
+;; (%define-arithmetic (f a b) who integer ratio complex): integer and ratio are the values for
 ;; two integers, and for two exact numbers. A flonum and a fixnum meet often, and have rows of their own.
-(define-macro (%define-arithmetic header who op integer ratio)
+;; complex is that for x + yi and u + vi, all flonums; other complex numbers are in lib/r7rs/complex.scm. The compiler
+;; does the same in line where it knows both: src/complex.scm.
+(define-macro (%define-arithmetic header who op integer ratio complex)
   (let ((a (cadr header)) (b (caddr header)))
     `(define ,header
        (cond ((and (%integer? ,a) (%integer? ,b)) ,integer)
@@ -87,16 +89,21 @@
              ((and (fixnum? ,a) (flonum? ,b)) (,op (fixnum->flonum ,a) ,b))
              ((and (%exact? ,a) (%exact? ,b)) ,ratio)
              ((and (exact:number? ,a) (exact:number? ,b)) (,op (%flonum ,a ',who) (%flonum ,b ',who)))
+             ((and (%flcomplex? ,a) (%flcomplex? ,b))
+              (let ((x (%flreal ,a)) (y (%flimag ,a)) (u (%flreal ,b)) (v (%flimag ,b)))
+                ,complex))
              (else (%beyond-reals ',who ,a ,b))))))
 
-(%define-arithmetic (%exact+ a b) + + (%integer+ a b) (%add-ratios a b %integer+))
-(%define-arithmetic (%exact- a b) - - (%integer- a b) (%add-ratios a b %integer-))
-(%define-arithmetic (%exact* a b) * * (%integer* a b) (%multiply-ratios (%top a) (%bottom a) (%top b) (%bottom b)))
+(%define-arithmetic (%exact+ a b) + + (%integer+ a b) (%add-ratios a b %integer+) (%flcomplex (+ x u) (+ y v)))
+(%define-arithmetic (%exact- a b) - - (%integer- a b) (%add-ratios a b %integer-) (%flcomplex (- x u) (- y v)))
+(%define-arithmetic (%exact* a b) * * (%integer* a b) (%multiply-ratios (%top a) (%bottom a) (%top b) (%bottom b))
+  (%flcomplex (- (* x u) (* y v)) (+ (* x v) (* y u))))
 (%define-arithmetic (%exact/ a b) / /
   (if (eq? b 0) (%trap '/ a b) (%divide-exactly a b))
   (cond ((eq? b 0) (%trap '/ a b))
         ((%negative? (%top b)) (%multiply-ratios (%negate (%top a)) (%bottom a) (%bottom b) (%negate (%top b))))
-        (else (%multiply-ratios (%top a) (%bottom a) (%bottom b) (%top b)))))
+        (else (%multiply-ratios (%top a) (%bottom a) (%bottom b) (%top b))))
+  (%flcomplex (%flquotient-real x y u v) (%flquotient-imag x y u v)))
 
 ;; Both use that a and b are reduced, to compute the divisors of smaller numbers than
 ;; those of the result (Knuth, The Art of Computer Programming, 4.5.1).
@@ -137,6 +144,8 @@
         ((and (%exact? a) (flonum? b)) (- (%order who b a)))
         ((and (%exact? a) (%exact? b))
          (%compare-integers (%integer* (%top a) (%bottom b)) (%integer* (%top b) (%bottom a))))
+        ((and (%flcomplex? a) (%flcomplex? b) (eq? who '=))
+         (if (and (= (%flreal a) (%flreal b)) (= (%flimag a) (%flimag b))) 0 1))
         (else (%beyond-reals who a b)))) ; for =: 0 or 1
 
 ;; The nearest flonum to a fixnum in this range is the same number: so to compare two flonums is exact, too. That is
@@ -478,10 +487,13 @@
         (else (%trap 'hash x #f))))
 
 (define (exact:%other->string x)        ; or #f
-  (if (or (bignum? x) (ratio? x)) (exact:number->string x) #f))
+  (cond ((or (bignum? x) (ratio? x)) (exact:number->string x))
+        ((%flcomplex? x) (%complex-arithmetic 'number->string x 10))
+        (else #f)))
 (define (exact:%kind-of-other x)
   (cond ((bignum? x) (string-append "integer of " (number->string (%integer-length x)) " bits "))
         ((ratio? x) "ratio ")
+        ((%flcomplex? x) "complex number ")
         (else "constant ")))
 
 ;; How the reader reads numbers. In the compiler, that depends on the program.

@@ -218,6 +218,7 @@
 (define u#%record-word u#%record-ref)
 (define (u#%record-ref-flonum r i) (vector-ref (rec-fields r) i))        ; there are no raw doubles here
 (define u#f64vector? f64vector?)
+(define (u#%flcomplex? x) #f)           ; nor complex numbers
 (define u#f64vector-length f64vector-length)
 (define u#f64vector-ref f64vector-ref)
 (define (u#f64vector-set! v i x) (f64vector-set! v i x) (void))

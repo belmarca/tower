@@ -48,6 +48,7 @@ of **bytes**. Kinds are < 32, so `header >> 13` is exactly the *tagged fixnum*
 | 17 | flonum | one raw double (only for doubles that do not fit in a word) |
 | 18, 19 | integer that is no fixnum, positive or negative | digits of the absolute value in base 2^60, as fixnums, least significant first |
 | 20 | f64vector | raw doubles (FLONUMS.md) |
+| 21 | complex number | `[real part][imaginary part]`, raw doubles, if both are flonums (COMPLEX.md); any others are records |
 
 ### Flonums in the word ("float self-tagging")
 

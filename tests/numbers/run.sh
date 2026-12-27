@@ -85,6 +85,20 @@ done
 for seed in $(seq $rounds); do
     timeout 600 python3 "$here/complex.py" "$seed" "$((count / 4))" "$tmp/complex" || fail "complex numbers, seed $seed" $?
 done
+# Corners: three ways to compute the same; kernels: a transform and a polynomial, with complex and with real numbers. Also with
+# tiny blocks, with what src/places.scm claims tested, and with the library compiled before; and with sanitizers.
+for p in corners kernels; do
+    TOWER_CHECK_TYPES=1 "$root/bin/tower" -c "$here/complex-$p.scm" -o "$tmp/$p.c" && "$root/bin/tower" "$here/complex-$p.scm" -o "$tmp/$p-separate" || exit 1
+    case $p in
+    corners) sanitizer="-fsanitize=thread" ;;       # it has threads
+    kernels) sanitizer="-fsanitize=address,undefined -fno-sanitize=float-divide-by-zero" ;;
+    esac
+    variant $p-tiny "-O1 -DBLOCK_BYTES=32768 -DCHECK_HEAP" $p && variant $p-sanitizer "-O1 -g $sanitizer" $p || exit 1
+    for v in $p-tiny $p-separate $p-sanitizer; do
+        timeout 300 "$tmp/$v" >"$tmp/out" 2>&1 || { fail "complex numbers: $v" $?; tail -n 20 "$tmp/out"; }
+    done
+done
+echo "numbers: complex numbers done"
 timeout 600 python3 "$here/compare.py" "$tmp/calculator-tiny" 100 $((count / 4)) 300 || fail "calculator with tiny blocks" $?
 [ $failed = 0 ] && echo "numbers: all tests passed"
 exit $failed
