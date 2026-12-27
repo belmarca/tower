@@ -25,11 +25,12 @@ before=$(ls -i .tower/a.o .tower/b.o .tower/base.o); echo '(define (more) 1)' >>
 # What a and b know of base changes; with JOBS=1, too
 sed -i 's/x 2/x 3/' base.scm
 JOBS=1 "$tower" run main.scm >out 2>&1;  tail -n 1 out >last; mv last out; says "base is changed" 12
-# An error is reported once, after all warnings: also of warns.scm, which is compiled by then and would never say it again
+# An error is reported once, after the warnings. That of warns.scm comes first: it uses nothing, like b, of which we cannot read what it uses; these are
+# compiled together, and then no others, so that one need not wait for the message. a is compiled when it is its turn, before b.
 echo '(export b) (define (b)' >b.scm; rm -rf .tower
 "$tower" run main.scm >out 2>&1 && fail "an error: status"
-says "an error" 'a.scm:1: warning: unbound variable: nosuch-a
-warns.scm:1: warning: unbound variable: nosuch-w
+says "an error" 'warns.scm:1: warning: unbound variable: nosuch-w
+a.scm:1: warning: unbound variable: nosuch-a
 error: b.scm:1:12: end of file in the list that starts here
 error: main.scm:1: cannot compile this module (use "b.scm")'
 # Modules that use each other

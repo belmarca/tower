@@ -155,7 +155,7 @@
 ;; others, and those of one level side by side. We only look at the (use "file") at top level of what we can read. That is
 ;; enough, as `unit-from-interface' asks again for each module, in order, and compiles what is missing: also one that fails here, for
 ;; its message. Warnings come in that order, too; if a module has an error, before it also those of all that were compiled beside it, as
-;; these are done and will not be compiled again.
+;; these are done and will not be compiled again. The levels after it are left alone: the message should not have to wait for them.
 (define (compile-modules-ahead! path)
   (define levels (make-table))           ; path of a module -> 0 if it uses none, or one more than the highest of those that it uses
   (define needed (make-table))           ; -> does it have to be compiled, as far as one can say now?
@@ -195,7 +195,7 @@
                               "exe=/proc/$PPID/exe all=${JOBS:-$(nproc)}; each=$((all / " (number->string (length now)) ")); [ $each -gt 0 ] || each=1; "
                               "printf '%s\\0' " (string-append* (map (lambda (p) (string-append (quoted p) " " (quoted (log directory p)) " ")) now))
                               "| JOBS=$each xargs -0 -P \"$all\" -n 2 sh -c '\"$0\" " (if always-safe? "--safe " "")
-                              "--library \"$1\" --module \"$2\" >\"$3\" 2>&1 || { rm \"$3\"; exit 255; }' \"$exe\" " (quoted library-directory) " 2>/dev/null"))))
+                              "--library \"$1\" --module \"$2\" >\"$3\" 2>&1 || { rm \"$3\"; exit 1; }' \"$exe\" " (quoted library-directory) " 2>/dev/null"))))
                    (loop (+ level 1))))))
          (for-each (lambda (p) (if (file-exists? (log directory p)) (write-string (read-file (log directory p)) stderr))) all))))))
 

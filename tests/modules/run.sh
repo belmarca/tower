@@ -100,6 +100,7 @@ check mentions-repl
 #@ same-bytes
 # ---- The same bytes in another directory, in another order, with other things there
 
+(cd "$tmp/all" && "$tower" run main.scm >/dev/null 2>&1)
 mkdir -p "$tmp/other/place" && cp -r "$here/all" "$tmp/other/place/all" && cd "$tmp/other/place/all" && rm -rf .tower
 for f in shapes facade counter macros; do
     echo "(use \"$f.scm\")" >one.scm; "$tower" run one.scm >/dev/null 2>&1 || fail "$f alone"

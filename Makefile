@@ -113,6 +113,9 @@ $(call parts,$(1)): check-$(1).%: all
 endef
 $(foreach s,$(WITH_PARTS),$(eval $(call suite-with-parts,$(s))))
 
+# These use tower record, replay and explore. If it was not made before, each would make it, while others do.
+check-cli.arguments check-cli.languages check-schedules: build/tower-replay build/tower-r7rs-replay build/explore.a
+
 # Together they keep the processors busy; each starts few processes at once itself.
 check-%: export JOBS := $(or $(JOBS),2)
 # Without -j, as many at once as there are processors; what each prints comes when it is done.

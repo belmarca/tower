@@ -91,16 +91,16 @@ python "$here/fuzz/test_limits.py"
 #@ planted
 python "$here/fuzz/planted.py" --check      # is the code still there that it replaces?
 #@ fuzz-gc-eval
-python "$here/fuzz/fuzz.py" --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc,eval
+python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc,eval
 #@ fuzz-r7rs-eval
-python "$here/fuzz/fuzz.py" --first 0 --count 2000 --batch 200 --jobs "$JOBS" --modes r7rs-eval
+python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --first 0 --count 2000 --batch 200 --jobs "$JOBS" --modes r7rs-eval
 #@ fuzz-control-r7rs-eval
-python "$here/fuzz/fuzz.py" --control --first 0 --count 1000 --batch 200 --jobs "$JOBS" --modes r7rs-eval
+python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --control --first 0 --count 1000 --batch 200 --jobs "$JOBS" --modes r7rs-eval
 #@ fuzz-control-r7rs-separate
-python "$here/fuzz/fuzz.py" --control --first 0 --count 100 --batch 50 --jobs "$JOBS" --modes r7rs-separate
+python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --control --first 0 --count 100 --batch 50 --jobs "$JOBS" --modes r7rs-separate
 #@ fuzz-records-gc
-TOWER_CHECK_TYPES=1 python "$here/fuzz/fuzz.py" --records --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc
+TOWER_CHECK_TYPES=1 python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --records --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc
 #@ fuzz-direct-gc
-python "$here/fuzz/fuzz.py" --direct --first 0 --count 60 --batch 30 --jobs "$JOBS" --modes gc
+python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --direct --first 0 --count 60 --batch 30 --jobs "$JOBS" --modes gc
 #@ unsafe
 python "$here/fuzz/unsafe.py" --first 1000 --count 200
