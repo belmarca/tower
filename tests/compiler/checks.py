@@ -29,7 +29,12 @@ R7RS = [
 
 def loops(c, name):                             # the segment that starts with the loop: what is done in each turn
     found = re.findall(r'^SEGMENT\(f_(?:main_+)?' + name + r'(?:_\d+)?_(?:loop|do)_\d+\) \{\n(.*?)^\}', c, flags=re.M | re.S)
-    return re.findall(TESTS, found[-1]) if found else 'no such loop'
+    if not found: return 'no such loop'
+    tests = re.findall(TESTS, found[-1])
+    if re.search(r'^ +\w+_4:;', found[-1], flags=re.M):       # a tiny loop: its body four times, see emit-rounds
+        one = tests[:len(tests) // 4]
+        return one if tests == one * 4 else tests
+    return tests
 
 
 wrong = 0
