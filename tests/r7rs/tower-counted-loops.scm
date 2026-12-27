@@ -48,6 +48,12 @@
 (try 100 (- (expt 2 60) 5) (+ (expt 2 60) 3) 1 0)
 (try 100 0 100 1 (- (expt 2 60) 50))
 
+;; A sum that leaves the fixnums in the middle of the loop, and is no index.
+(define (convert! v offset) (let loop ((i 0)) (if (< i 100) (begin (f64vector-set! v i (inexact (+ i offset))) (loop (+ i 1))))))
+(define (convert-slowly! v offset) (let loop ((i 0)) (if (< i 100) (begin (f64vector-set! v i (inexact (plus i offset))) (loop (+ i 1))))))
+(for-each (lambda (offset) (check-same 'convert (outcome (lambda (v) (convert! v offset) 0) (numbers 100)) (outcome (lambda (v) (convert-slowly! v offset) 0) (numbers 100))))
+          (list 0 -5 (- (expt 2 60) 50) (- (expt 2 60) 100) (- (expt 2 60)) (expt 2 70)))
+
 (define (dot a b n) (let loop ((i 0) (s 0.0)) (if (< i n) (loop (+ i 1) (+ s (* (f64vector-ref a i) (f64vector-ref b i)))) s)))
 (define (product! r a b n)
   (do ((i 0 (+ i 1))) ((= i n))
