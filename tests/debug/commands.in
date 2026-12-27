@@ -1,0 +1,14 @@
+(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
+(define (twice n) (* 2 (fib n)))
+(define (other n) (* 3 n))
+(time (fib 10))
+,compile fib
+,compile twice nosuch
+(twice 10)
+(define (fib n) 7)
+,compile fib
+(twice 10)
+(time (string-length "a b"))
+,asm other
+,asm nosuch
+,compile

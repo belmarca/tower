@@ -1,24 +1,28 @@
 stopped at a call of report
   0 in report (tests/debug/r7rs-step.scm:11): l = (1 2 3)
-1> stopped at tests/debug/r7rs-step.scm:12: (length l)
+1> stopped at tests/debug/r7rs-step.scm:12, before (length l)
   0 in report (tests/debug/r7rs-step.scm:11): l = (1 2 3)
-1> stopped at tests/debug/r7rs-step.scm:13: (display (/ (sum-squares l) n))
+1> stopped at tests/debug/r7rs-step.scm:13, before (display (/ (sum-squares l) n))
+  0 in report (tests/debug/r7rs-step.scm:11): l = (1 2 3), n = 3
+1> stopped at tests/debug/r7rs-step.scm:13, before (/ (sum-squares l) n)
+  0 in report (tests/debug/r7rs-step.scm:11): l = (1 2 3), n = 3
+1> stopped at tests/debug/r7rs-step.scm:13, before (sum-squares l)
   0 in report (tests/debug/r7rs-step.scm:11): l = (1 2 3), n = 3
 1> stopped at a call of sum-squares
   0 in sum-squares (tests/debug/r7rs-step.scm:5): l = (1 2 3)
-1> stopped at tests/debug/r7rs-step.scm:6: (let ((total 0) (tmp l)) (while (pair? tmp) (set! total ...) (set! ...
+1> stopped at tests/debug/r7rs-step.scm:6, before (let ((total 0) (tmp l)) (while (pair? tmp) (set! total ...) (set! ...
   0 in sum-squares (tests/debug/r7rs-step.scm:5): l = (1 2 3)
-1> stopped at tests/debug/r7rs-step.scm:7: (let loop () (when (pair? tmp) (set! total ...) (set! tmp ...) (loo...
+1> stopped at tests/debug/r7rs-step.scm:7, before (let loop () (when (pair? tmp) (set! total ...) (set! tmp ...) (loo...
   0 in sum-squares (tests/debug/r7rs-step.scm:5): l = (1 2 3), total = 0, tmp = (1 2 3)
-1> stopped at tests/debug/r7rs-step.scm:8: (set! total (+ total (square ...)))
+1> stopped at tests/debug/r7rs-step.scm:8, before (set! total (+ total (square ...)))
   0 in loop (tests/debug/r7rs-step.scm:7): l = (1 2 3), total = 0, tmp = (1 2 3)
-1> stopped at tests/debug/r7rs-step.scm:9: (set! tmp (cdr tmp))
+1> stopped at tests/debug/r7rs-step.scm:9, before (set! tmp (cdr tmp))
   0 in loop (tests/debug/r7rs-step.scm:7): l = (1 2 3), total = 1, tmp = (1 2 3)
 1> 1
-1> stopped at tests/debug/r7rs-step.scm:8: (set! total (+ total (square ...)))
+1> stopped at tests/debug/r7rs-step.scm:8, before (set! total (+ total (square ...)))
   0 in loop (tests/debug/r7rs-step.scm:7): l = (1 2 3), total = 1, tmp = (2 3)
 1> breakpoints: (report tests/debug/r7rs-step.scm:9)
-1> stopped at tests/debug/r7rs-step.scm:9: (set! tmp (cdr tmp))
+1> stopped at tests/debug/r7rs-step.scm:9, before (set! tmp (cdr tmp))
   0 in loop (tests/debug/r7rs-step.scm:7): l = (1 2 3), total = 5, tmp = (2 3)
 1>   0 in loop (tests/debug/r7rs-step.scm:7): l = (1 2 3), total = 5, tmp = (2 3)
   1 in sum-squares (tests/debug/r7rs-step.scm:5): l = (1 2 3), total = 5, tmp = (2 3)
@@ -30,11 +34,11 @@ stopped at a call of report
 1> 1> (1 2)
 1> breakpoints: (report (stack)push! twice)
 1> stopped at a call of twice
-  0 in twice (typed:16): x = 5
-2> stopped at typed:17: (list x (+ x 1))
-  0 in twice (typed:16): x = 5
-2> stopped at typed:18: (+ x 1)
-  0 in twice (typed:16): x = 5
+  0 in twice (typed:18): x = 5
+2> stopped at typed:19, before (list x (+ x 1))
+  0 in twice (typed:18): x = 5
+2> stopped at typed:20, before (+ x 1)
+  0 in twice (typed:18): x = 5
 2> stopped after the call of twice, which returns (5 6)
 2> (5 6)
 1> error: not a global procedure that can be found by name: main:nothing:here
@@ -42,7 +46,7 @@ breakpoints: (report (stack)push! twice)
 1> 14/3
 stopped at a call of (stack)push!
   0 in (stack)push! (tests/debug/stack.sld:8): x = x
-1> stopped at tests/debug/stack.sld:8: (set! items-so-far (cons x items-so-far))
+1> stopped at tests/debug/stack.sld:8, before (set! items-so-far (cons x items-so-far))
   0 in (stack)push! (tests/debug/stack.sld:8): x = x
 1> stopped after the call of (stack)push!, which returns #<void>
   0 in %main

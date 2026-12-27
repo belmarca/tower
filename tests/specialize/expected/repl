@@ -1,4 +1,3 @@
-Type ,help for help.
 > > > > 32
 > specialized in p: 19 steps, 7 versions, 0 restarts; 6 operations left
 (define (p x) (* x (* x (* x (* x (* x 1))))))

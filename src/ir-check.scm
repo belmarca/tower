@@ -227,7 +227,9 @@
 ;; Has `place-tests' (backend-c.scm) put the tests for space and interrupts where they must be? On each way through
 ;; the body of a procedure: before the test, nothing is allocated or changed, as it may start again there; and before
 ;; it calls anything, except for the runtime, it has made one. Loops make one in each turn. So whatever runs forever
-;; makes tests.
+;; makes tests. That holds for the IR. In C there are fewer: backend-c.scm leaves out the first one of a loop and makes up to four rounds
+;; of a tiny one for each (rounds-per-test), and counted.scm up to FAST_ROUNDS. That there is still no way around without a test, and that rounds
+;; that take space are not repeated, is what tests/compiler/polls.py looks for in the C.
 (define (check-tests label body)
   (define (wrong what t) (error "test for space:" what label (car t)))
   (define (pass s x tested? changed? t)  ; -> changed?

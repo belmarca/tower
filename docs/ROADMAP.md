@@ -236,7 +236,7 @@ Fast builds still count, as far as the development loop needs them. The expander
 - [~] A development build: after a change of one line in the compiler, 88 of its 90 C files differ only in numbers, places in the data, but all are compiled
       again (225 s CPU). With names for places, as modules have them, two or three are (branch `places`). Then `make quick`: the previous compiler
       writes the C instead of the seed; `make` still starts from the seed
-- [ ] The REPL has no line editing of its own (`rlwrap` does it): history, completion of names, brackets
+- [x] Line editing in the REPL: history, completion of names, brackets, expressions of several lines (docs/REPL.md)
 - [x] SRFIs 1, 8, 69, 133, 132, 152, 26, 151, 28 and 2, in this order, at no cost for programs that do not import them; what a program does not use of
       any library is dropped (branch `srfi`)
 - [x] string-hash gave many short names the same hash: 32000 symbols of one character took 3.6 s, now 0.02
@@ -366,9 +366,12 @@ Not taken: Gerbil publishes no measurements of these on the pages we read, so ea
   execute 12.1% fewer instructions (12.9% without argument counts as well), but take only 6% less time (26 December, least of 9 runs by turns, on a
   busy machine; from 0.81 for infer to 1.08 for diff). So much, and no more, can proofs, types and ranges bring by removing checks. What they allow besides,
   raw numbers in records and variables, is not in this number.
-- [ ] Tiny loops: several steps for one test of interruptions. `assq` executes 40% of the instructions of Gambit's compiler (`make check-gsc`), 14 for each element, 3 of
+- [x] Tiny loops: several steps for one test of interruptions. `assq` executes 40% of the instructions of Gambit's compiler (`make check-gsc`), 14 for each element, 3 of
   them for this test. In C, a list of 70: 1.83 ns for each element, 1.48 without the test, 1.53 with one test for 4 steps; without type checks 1.49,
   so those cost nothing. After the merge of `calls-3`, for all small loops that call nothing and allocate nothing.
+- [ ] From Astra's review (27 December): leaves on and off with direct recursion as it is, and the reverse, on bench/real: median and range, size of the code, peak memory, how many
+  leaves stop, for several orders of linking (placement alone can move a program by some percent)
+- [ ] Also from it: live memory during a long lazy traversal, with the first collection at different depths (what captured stacks keep alive: docs/RUNTIME.md)
 - [ ] Loops without intermediate lists: `map`, `filter`, `fold` and `vector-map` over each other's results become one loop (Rust's iterators)
 - [ ] Specialized copies of procedures by the types of their arguments, not only by closures (Rust's generics); after the branch `types`
 - [ ] Update in place of what nobody else holds (Ullrich, de Moura: *Counting Immutable Beans*, 2019; Lean 4), by analysis and not by counting. A

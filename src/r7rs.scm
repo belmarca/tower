@@ -917,6 +917,7 @@
 
 (define loading '())                     ; files of libraries met so far
 
+(define (note-library-file name path) (void))   ; for the REPL: src/r7rs-repl.scm
 (define (note-library name) (void))      ; for the compiler: src/r7rs-specialize.scm
 
 ;; What a library exports, after loading it from its file if necessary.
@@ -928,6 +929,7 @@
         (let ((saved source-file))
           (if (member path loading) (r7rs-error "libraries that import each other:" name))
           (set! loading (cons path loading))
+          (note-library-file name path)
           (set! source-file path)
           (at-phase 0
             (lambda ()

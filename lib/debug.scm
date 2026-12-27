@@ -235,3 +235,48 @@
     ((begin) '(0 . 2))
     ((if) '(1 . 4))
     (else #f)))
+
+;;; ---------------------------------------------------------------- Time
+
+;; What (time e) in macros.scm and src/r7rs-syntax.scm stands for. Like Gambit, we say more than how long it took. The clock is read last before
+;; the call and first after it, and what we do here allocates nothing that would be counted.
+(define (%timed thunk show-form)
+  (let* ((n (%gc-count)) (collecting (%usage 4)) (user (%usage 2)) (system (%usage 3)) (minor (%usage 5)) (major (%usage 6))
+         (bytes (%usage 0)) (before (%usage 1)) (cpu (%usage 1)) (start (%clock)) (value (thunk))
+         (real (- (%clock) start)) (cpu (max 0 (- (%usage 1) cpu (- cpu before))))         ; without what it takes to ask
+         (bytes (- (%usage 0) bytes))
+         (n (- (%gc-count) n)) (collecting (- (%usage 4) collecting)) (user (- (%usage 2) user)) (system (- (%usage 3) system))
+         (minor (- (%usage 5) minor)) (major (- (%usage 6) major)))
+    (define (line . l) (for-each (lambda (s) (write-string s stderr)) l) (newline stderr))
+    (show-form)
+    (newline stderr)
+    (line "    " (%show-ns real) " real time")
+    (line "    " (%show-ns cpu) " cpu time (" (%show-ns user) " user, " (%show-ns system) " system)")
+    (line "    " (if (= n 0) "no collections" (string-append (number->string n) (if (= n 1) " collection, " " collections, ") (%show-ns collecting))))
+    (line "    " (number->string bytes) " bytes allocated")
+    (line "    " (number->string minor) " minor and " (number->string major) " major page faults")
+    value))
+
+;; 3 digits or more: 12 ns, 1.23 us, 12.3 us, 123 us, 1.23 ms ...
+(define (%show-ns ns)
+  (let loop ((unit 1) (names '(" ns" " us" " ms" " s")))
+    (if (and (>= (quotient ns unit) 1000) (pair? (cdr names))) (loop (* unit 1000) (cdr names))
+        (let* ((whole (quotient ns unit)) (digits (if (= unit 1) 0 (max 0 (- 3 (string-length (number->string whole))))))
+               (fraction (number->string (+ 1000 (quotient (- ns (* whole unit)) (max 1 (quotient unit 1000)))))))
+          (string-append (number->string whole) (if (= digits 0) "" (string-append "." (substring fraction 1 (+ 1 digits)))) (car names))))))
+
+;; For ,bench: again and again for about a second, in rounds of at least 20 ms. Shows the mean, and the fastest round, that which was disturbed
+;; least. Returns the value of the first run, which does not count: the caches are cold then.
+(define (%bench thunk)
+  (define (round n) (let ((start (%clock))) (let loop ((i n)) (if (> i 0) (begin (thunk) (loop (- i 1))))) (- (%clock) start)))
+  (define (per n ns) (if (< ns (* 1000 n)) (string-append (number->string (quotient ns n)) "." (number->string (quotient (* 10 (remainder ns n)) n)) " ns")
+                         (%show-ns (quotient ns n))))
+  (let* ((value (thunk)) (size (let loop ((n 1)) (if (or (>= (round n) 20000000) (> n 1000000000)) n (loop (* 2 n)))))
+         (collections (%gc-count)) (bytes (%usage 0)) (start (%clock)))
+    (let loop ((rounds 0) (all 0) (fastest #f))
+      (if (or (= rounds 0) (< (- (%clock) start) 1000000000))
+          (let ((ns (round size))) (loop (+ rounds 1) (+ all ns) (if fastest (min fastest ns) ns)))
+          (let ((runs (* rounds size)) (bytes (- (%usage 0) bytes)) (n (- (%gc-count) collections)))
+            (write-string (string-append "    " (per runs all) " per run, " (per size fastest) " in the fastest of " (number->string rounds) " rounds; " (number->string runs) " runs\n    "
+                                         (number->string (quotient bytes runs)) " bytes per run; " (number->string n) (if (= n 1) " collection\n" " collections\n")) stderr))))
+    value))

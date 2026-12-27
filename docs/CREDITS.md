@@ -26,6 +26,9 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | Libraries lib/srfi | the interfaces are those of the SRFI documents and their authors, srfi.schemers.org; the code is ours. `vector-unfold!` of SRFI 133 does as Chibi Scheme where the text is silent | lib/srfi |
 | Tests of ranges once before a loop | Rajiv Gupta, *Optimizing array bound checks using flow analysis*, ACM LOPLAS 1993; loops without tests between two with them: Java's HotSpot compiler | src/counted.scm |
 | Vectors of raw doubles, and raw doubles in records | the interface: SRFI 160, John Cowan and Shiro Kawai; the idea: Gambit's `f64vector` and flonum fields of structures (Marc Feeley and others), read and not copied | lib/srfi/160/f64.sld, src/places.scm, docs/FLONUMS.md |
+| `(time e)`, a form that measures | Gambit (Marc Feeley) and Chez Scheme (R. Kent Dybvig) have it; what ours reports is what Gambit does |
+| Line editing in the REPL | its keys and what they do: GNU Readline (Brian Fox, Chet Ramey) and Emacs; how little a terminal needs for it: linenoise (Salvatore Sanfilippo), known from its description; nothing copied | src/editor.scm |
+| `,bench`: many rounds, the fastest and the mean | `timeit` of Python (Tim Peters) and `@btime` of BenchmarkTools.jl (Jarrett Revels) | lib/debug.scm | lib/macros.scm, lib/debug.scm |
 | Declarations and promises | `(declare ...)`, its declarations and their scopes: Gambit (Marc Feeley), from its manual; `assume`: SRFI 145, Marc Nieper-Wißkirchen; `the`: Common Lisp, and that such a promise is tested in safe code and believed in other code: SBCL (from memory). Nothing copied | src/declare.scm, docs/HINTS.md |
 | Arrays, so far only a judgement | SRFI 231, *Intervals and Generalized Arrays*, Bradley J. Lucier, 2022, and its implementation in Gambit by the same author; read, nothing copied | docs/ARRAYS.md |
 | Hash tables that keep the order of insertion, and the table of identities in `lib/r7rs/data.scm` | the layout of Python's dictionaries, Raymond Hettinger's idea; Fibonacci hashing: Knuth, *The Art of Computer Programming*, volume 3, 6.4. Gambit's tables (`lib/mem.c`), too, get their order back at the first use after a collection; we measured against them | lib/hash.scm, lib/srfi/69.sld |
@@ -63,6 +66,7 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | Bigloo's `pragma` (Manuel Serrano); CHICKEN's `#> ... <#` (Felix Winkelmann; from memory) | C text in the middle of Scheme (docs/INFIX.md) |
 | Keep, Hearn, Dybvig: *Optimizing closures in O(0) time*, Scheme Workshop 2012 | which free variables deserve a closure; ours only decides between lifting and a closure (`worth-a-closure`, src/lower.scm) |
 | Chez Scheme (Dybvig and others) and Gambit (Feeley and others) | frames keep the closure instead of what it has captured; ours only if all of that is still needed (src/live.scm) |
+| A review of Tower by Astra, 27 December 2026 | what the profiler does not show (docs/DEBUGGING.md), the door as the example for leaves (docs/DIRECT.md), the test for interruptions in the C (tests/compiler/polls.py) |
 | ecraven's r7rs-benchmarks; Chibi Scheme's tests of R7RS (Alex Shinn) | measured and tested with; not part of this repository |
 
 docs/FASTER.md lists more papers, with what each of them says.
