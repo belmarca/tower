@@ -97,7 +97,7 @@ SEGMENT(rt_stack_frame)
     VECTOR_REF(frame, 2) = FIX(next);
     VECTOR_REF(frame, 3) = k;
     VECTOR_REF(frame, 4) = FIX(cuts);
-    VECTOR_REF(frame, 5) = skipped > 1 && IS_CLOSURE(values[-1]) ? values[-1] : FALSE;
+    VECTOR_REF(frame, 5) = skipped > 1 && IS_CLOSURE(image[i + 3]) ? image[i + 3] : FALSE;
     for (size_t j = 6; j < n; j++) VECTOR_REF(frame, j) = value_of(values[j - 6]);
     RETURN(frame);
 }
