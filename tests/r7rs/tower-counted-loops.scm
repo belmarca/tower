@@ -1,0 +1,69 @@
+;; src/counted.scm: loops over raw doubles whose tests are made once for up to 1024 rounds. Each result is compared with that of the
+;; same loop in `slowly', which goes through unknown procedures, so that it stays as it is.
+(import (scheme base) (scheme write) (srfi 160 f64) (tower threads) (check))
+
+(define (check-same name got expected) (check (list name got) => (list name expected)))
+
+(define hidden (list f64vector-ref f64vector-set! + * < =))    ; the compiler does not know what is taken from here
+(define (hide k) (let loop ((l hidden) (k k)) (if (= k 0) (car l) (loop (cdr l) (- k 1)))))
+(define-values (ref put! plus times less same) (values (hide 0) (hide 1) (hide 2) (hide 3) (hide 4) (hide 5)))
+(set! ref ref) (set! put! put!) (set! plus plus) (set! times times) (set! less less) (set! same same)
+
+(define (numbers n) (f64vector-unfold (lambda (i seed) (values (/ (inexact (- (modulo (* i 37) 101) 50)) 8.0) seed)) n 0))
+;; What a loop does: its value or that it fails, and the vector afterwards.
+(define (outcome f v)
+  (let ((r (call/cc (lambda (k) (with-exception-handler (lambda (e) (k 'error)) (lambda () (f v)))))))
+    (list r (f64vector->list v))))
+(define-syntax both                     ; the same body with the known operations and with the hidden ones
+  (syntax-rules ()
+    ((_ name size (ref1 put1 plus1 times1 less1 same1) f)
+     (check-same name (outcome (let-ops (ref1 put1 plus1 times1 less1 same1) (f64vector-ref f64vector-set! + * < =) f) (numbers size))
+            (outcome (let-ops (ref1 put1 plus1 times1 less1 same1) (ref put! plus times less same) f) (numbers size))))))
+(define-syntax let-ops
+  (syntax-rules ()
+    ((_ (a b c d e f) (a1 b1 c1 d1 e1 f1) body)
+     (let-syntax ((a (syntax-rules () ((_ . x) (a1 . x)))) (b (syntax-rules () ((_ . x) (b1 . x)))) (c (syntax-rules () ((_ . x) (c1 . x))))
+                  (d (syntax-rules () ((_ . x) (d1 . x)))) (e (syntax-rules () ((_ . x) (e1 . x)))) (f (syntax-rules () ((_ . x) (f1 . x)))))
+       body))))
+
+(define sizes '(0 1 2 3 7 8 9 1023 1024 1025 1026 2048 2049 3000))
+(define (try size from to by offset)
+  (define what (list size from to by offset))
+  (both (cons 'scale what) size (r p a m l s)
+        (lambda (v) (let loop ((i from)) (if (l i to) (begin (p v i (m 1.5 (r v i))) (loop (a i 1))) i))))
+  (both (cons 'shift what) size (r p a m l s)          ; reads what it has written, or will write
+        (lambda (v) (let loop ((i from)) (if (l i to) (begin (p v i (a (r v (a i offset)) 1.0)) (loop (a i 1))) i))))
+  (both (cons 'until-same what) size (r p a m l s)
+        (lambda (v) (do ((i from (a i 1))) ((or (s i to) (l 5000 i)) i) (p v (a offset i) (r v i)))))
+  (both (cons 'steps what) size (r p a m l s)
+        (lambda (v) (let loop ((i from) (sum 0.0)) (if (l i to) (loop (a i 3) (a sum (r v (m i 2)))) sum))))
+  (both (cons 'fixed-element what) size (r p a m l s)  ; an element that is the same in all rounds, but changes
+        (lambda (v) (let loop ((i from)) (if (l i to) (begin (p v i (a (r v i) (r v 2))) (p v 1 (r v i)) (loop (a i 1))) i)))))
+
+(for-each (lambda (n)
+            (try n 0 n 1 0) (try n 0 (+ n 1) 1 0) (try n 0 (- n 1) 1 1) (try n 3 n 1 -1) (try n 3 n 1 -3) (try n 0 n 1 2) (try n -1 n 1 0)
+            (try n 5 2 1 0) (try n 0 (quotient n 2) 1 0) (try n 0 (inexact n) 1 0) (try n 0 (+ n 1/2) 1 0) (try n 0. n 1 0) (try n 1 n 1 -1.))
+          sizes)
+(try 100 (- (expt 2 60) 5) (- (expt 2 60) 1) 1 0)      ; where fixnums end
+(try 100 (- (expt 2 60) 5) (+ (expt 2 60) 3) 1 0)
+(try 100 0 100 1 (- (expt 2 60) 50))
+
+(define (dot a b n) (let loop ((i 0) (s 0.0)) (if (< i n) (loop (+ i 1) (+ s (* (f64vector-ref a i) (f64vector-ref b i)))) s)))
+(define (product! r a b n)
+  (do ((i 0 (+ i 1))) ((= i n))
+    (do ((k 0 (+ k 1))) ((= k n))
+      (do ((j 0 (+ j 1))) ((= j n))
+        (let ((at (+ (* i n) j)))
+          (f64vector-set! r at (+ (f64vector-ref r at) (* (f64vector-ref a (+ (* i n) k)) (f64vector-ref b (+ (* k n) j))))))))))
+(let ((a (numbers 1600)) (r (make-f64vector 1600 0.0)))
+  (product! r a a 40)
+  (check-same 'product (f64vector-ref r 1599) (let loop ((k 0) (s 0.0)) (if (= k 40) s (loop (+ k 1) (+ s (* (f64vector-ref a (+ 1560 k)) (f64vector-ref a (+ (* 40 k) 39)))))))))
+(check-same 'no-vector (outcome (lambda (v) (dot v (vector 1. 2.) 2)) (numbers 2)) (list 'error (f64vector->list (numbers 2))))
+
+;; A loop that goes on for ever lets others run.
+(let* ((v (make-f64vector 4096 1.0)) (stop #f)
+       (t (spawn (lambda () (let again ((n 0)) (if stop n (begin (dot v v 4096) (again (+ n 1)))))))))
+  (sleep 0.02) (set! stop #t)
+  (check-same 'others-run (> (thread-join t) 0) #t))
+
+(finish)

@@ -250,6 +250,16 @@ _Noreturn void space_error(const char *segment);
 /* Enough for a loop that uses no space: has someone changed the reserve? */
 #define NO_INTERRUPT   LIKELY(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) == RESERVE_BYTES)
 
+/* Rounds of a counted loop without tests, before others may run: src/counted.scm. `a`, which is below `limit`, grows by `step`. */
+#define FAST_ROUNDS  1024
+#define LIMIT_ROUNDS(a, limit, step, otherwise)                           \
+    do {                                                                  \
+        if (!((sword)(a) < (sword)(limit))) goto otherwise;               \
+        word left = ((limit) - (a)) / FIX(step);                          \
+        if (left < rounds) rounds = left;                                 \
+    } while (0)
+#define ROOM_FOR_ROUNDS(a)  ((sword)(a) < (sword)1 << 62)   /* grows by less than 2^20 * 2^10 */
+
 /*
 ** With -DREPLAY, for programs whose run is recorded or replayed (replay.c): the
 ** tests passed by generated code are counted, down from vm.fuel, in a single
@@ -663,8 +673,14 @@ word rt_divide(word a, word b);                             /* or STOPPED */
 #define BYTE_OK(b)            ((b) <= FIX(255) && IS_FIXNUM(b))
 #define BYTE_AT(s, i)         (STRING_BYTES(s)[UNFIX(i)])
 #define ELEMENT_AT(v, i)      (*(word *)((char *)&OBJECT_FIELD(v, 1) + (i)))    /* a fixnum is a byte offset */
-#define DOUBLE_ELEMENT(v, i)         RECORD_DOUBLE(v, UNFIX(i))
-#define SET_DOUBLE_ELEMENT(v, i, d)  SET_RECORD_DOUBLE(v, UNFIX(i), d)
+#ifndef __SANITIZE_THREAD__
+typedef double __attribute__((may_alias)) double_in_word;   /* GCC vectorizes loops over these, not over converted words */
+# define DOUBLE_ELEMENT(v, i)        (*(double_in_word *)&ELEMENT_AT(v, i))
+# define SET_DOUBLE_ELEMENT(v, i, d) (DOUBLE_ELEMENT(v, i) = (d))
+#else
+# define DOUBLE_ELEMENT(v, i)        RECORD_DOUBLE(v, UNFIX(i))
+# define SET_DOUBLE_ELEMENT(v, i, d) SET_RECORD_DOUBLE(v, UNFIX(i), d)
+#endif
 
 
 /* ---- Words, in low-level procedures ------------------------------------------------------------ */

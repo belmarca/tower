@@ -1012,7 +1012,10 @@
 (define (emit-loop-body l params body)
   (let ((entry (cons l #f)) (entered (string-append (label-c l) "_entered")))
     (set! inline-labels (cons entry inline-labels))
-    (if (not (or low-level? count-tests?)) (emit "    goto " entered ";\n"))
+    (if (not (or low-level? count-tests?))
+        (let ((plan (counted-loop l params body)))
+          (if plan (emit-fast-rounds l params plan entered))
+          (emit "    goto " entered ";\n")))
     (emit "  " (label-c l) ":\n")
     ;; To let others run, leave this function and start again in the loop's own.
     (if (not low-level?)
