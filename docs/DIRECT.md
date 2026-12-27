@@ -171,6 +171,26 @@ and `check-tests` know this construction, which is written in IR: `(let r (%leaf
 see. Modules and `tower run` use only leaves of what is compiled together. There are none where steps or tests are counted (REPLAY.md), nor in the REPL and in what the
 profiler compiles, as they show the procedures that run. (Modules have them even then: there, the time in a leaf counts for its caller.)
 
+What they gave, alone, over the version just before: CPU time on one core, the least of 27 interleaved runs, on a machine with little else to do (load 2 to 5):
+
+| | diff | events | infer | json | kdtree | markdown | minilang | pratt | query | rsa | sheet | squeeze | mean |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| time after / before | 0.63 | 0.98 | 0.96 | 0.98 | 0.96 | 0.98 | 0.87 | 0.93 | 1.00 | 0.98 | 1.03 | 0.96 | 0.93 |
+
+Without diff, whose inner loop became one loop of C, the mean is 0.97. The hot segments of sheet are the same as before: its 3% are at least in part placement (1 to 2% with other alignments of
+functions). The executables are 5% larger. A call that is not inlined, in a loop: 17 instructions instead of 32.
+
+Tried and rejected, by the time of the same programs (the first two on a busy machine):
+
+- *Going on in the middle* where a leaf has stopped, instead of starting again: the machine code grew by 14% instead of 10.4% with the same limits, for no measurable time (0.956 and 0.961).
+- *The frame first, then the leaf*, which saves writing the call twice: 0.90 to 0.98 for 15 to 18% more code.
+- *Leaves tried in the loops of the library*: 3 to 10% more code, no faster.
+- *Leaves of unknown procedures*, found by a word in front of their code. By hand in the C of sheet, for the two procedures that get half of its 21 million unknown calls, and with the
+  address loaded from memory: 0.96. Only pratt and query also make many unknown calls, and most of what they call is no leaf: over all twelve programs, below 1%.
+
+Not solved: some leaves nearly always stop, as those of `append` and `map`, which are only good for empty lists (query: 2.8 of 6.3 million tries in vain). Refusing leaves for procedures whose own recursion is not in them would also
+refuse the best (`prune` in infer: 0.7 of 7.1 million in vain).
+
 ## Measurements
 
 Of the 17 programs in bench/, the generated C of 12 is the same as before. The others: CPU time, minimum of 7 interleaved

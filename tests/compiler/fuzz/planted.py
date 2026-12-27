@@ -127,18 +127,19 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '"    if (!HEAP_LEFT(" words "))', '"    if (!HEAP_LEFT(" 1 "))', 'direct'),
     ('returned-value', 'the value of the last call is lost when a direct function stops', 'runtime/c/control.c',
      'LATE_FRAME(1, rt_return_again);\n    SAVED(1) = value;', 'LATE_FRAME(1, rt_return_again);\n    SAVED(1) = NIL;', 'direct'),
+    # Leaves: hunted with tests/compiler/leaves.scm. Random programs rarely show these: 2 of 480 the first, none of 480 the second.
     ('leaf-effects-twice', 'a leaf may stop after an effect, which then happens twice', 'src/leaves.scm',
-     '(and (not dirty) (or rare?', '(and #t (or rare?'),
+     '(and (not dirty) (or rare?', '(and #t (or rare?', 'leaves'),
     ('leaf-calls-twice', 'a leaf may stop after a call of another one with an effect', 'src/leaves.scm',
-     '(walk (list-ref t 4) (or dirty (leaf-facts-effect? l))', '(walk (list-ref t 4) dirty'),
+     '(walk (list-ref t 4) (or dirty (leaf-facts-effect? l))', '(walk (list-ref t 4) dirty', 'leaves'),
     ('leaf-loops', 'a leaf may have a loop with an effect, and stop there for an interrupt', 'src/leaves.scm',
-     '(not dirty) (not (changes? body))', '(not dirty)'),
+     '(not dirty) (not (changes? body))', '(not dirty)', 'leaves'),
     ('leaf-boxes', 'a leaf may stop after an effect when a double needs a box', 'src/leaves.scm',
-     '(not (and dirty (> (boxes atoms) 0)))', '#t'),
+     '(not (and dirty (> (boxes atoms) 0)))', '#t', 'leaves'),
     ('leaf-space', 'a space test may follow a leaf with an effect, which then happens twice', 'src/leaves.scm',
-     "(if (or (leaf-facts-effect? leaf) (leaf-facts-loops? leaf)) '%leaf! '%leaf)", "'%leaf"),
+     "(if (or (leaf-facts-effect? leaf) (leaf-facts-loops? leaf)) '%leaf! '%leaf)", "'%leaf", 'leaves'),
     ('leaf-results', 'where a leaf has stopped, the value of the usual call is lost', 'src/backend-c.scm',
-     "(cons (and (pair? (cadr code)) (car (cadr code))) live)", "(cons #f live)"),
+     "(cons (and (pair? (cadr code)) (car (cadr code))) live)", "(cons #f live)", 'leaves'),
     ('macro-scope', 'what a local macro inserts means the global variable, not the one around the macro', 'src/patterns.scm',
      "(vector 'insert (make-stx t (kept set)))",
      "(vector 'insert (make-stx t (let oldest ((s (kept set))) (if (or (null? s) (null? (scopes-others s))) s (oldest (scopes-others s))))))", 'r7rs-eval'),
@@ -211,6 +212,7 @@ def plant(bug):
     shutil.rmtree(copy, ignore_errors=True)
     for part in ('bin', 'lib', 'runtime', 'src', 'tests/compiler/fuzz'):
         shutil.copytree(f'{ROOT}/{part}', f'{copy}/{part}', ignore=shutil.ignore_patterns('__pycache__'))
+    shutil.copy(ROOT + '/tests/compiler/leaves.scm', copy + '/tests/compiler')
     os.makedirs(copy + '/build')
     shutil.copy(ROOT + '/build/seed', copy + '/build')
     with open(copy + '/build/version', 'w') as f:
@@ -298,6 +300,13 @@ def hunt(copy, mode='gc', kinds=''):
     if mode == 'parts':
         status, out, err = run([ROOT + '/tests/cli/parts.sh', copy], 1800, COMPILER_MEMORY)
         return 'NOT CAUGHT' if status == 0 else 'caught by tests/cli/parts.sh: ' + '; '.join(re.findall('FAILED: (.*)', out.decode()))
+    if mode == 'leaves':
+        for command, seconds in (['bin/tower', '--whole', 'tests/compiler/leaves.scm', '-o', 'build/leaves'], 1800), (['build/leaves', '5000'], 60):
+            os.chdir(copy)
+            status, out, err = run(command, seconds, COMPILER_MEMORY)
+            if status != 0 and command[0] == 'bin/tower':
+                return 'caught: leaves.scm is not compiled: ' + (out + err).decode('utf-8', 'replace').strip().split('\n')[0][:150]
+        return 'NOT CAUGHT' if status == 0 else f'caught by leaves.scm: status {status}: ' + (out + err).decode('utf-8', 'replace').strip().split('\n')[0][:150]
     if mode == 'mistakes':
         return hunt_mistakes(copy)
     if mode == 'projects':
