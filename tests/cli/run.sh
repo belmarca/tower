@@ -27,6 +27,32 @@ program one.scm <<'END'
 (print "one")
 END
 
+# ---- Projects
+try 64 "there is no project.scm"      tower build
+try 64 "there is no project.scm"      tower test
+try 64 'has small letters'            tower new Bad
+try 0  'a new project'                tower new colors
+try 0  'a new project'                tower new hello
+try 64 'hello exists already'         tower new hello
+sed -i 's|(uses)|(uses (colors (path "../colors")))|' hello/project.scm
+sed -i 's|(hello greeting)|(hello greeting) (prefix (colors greeting) c:)|; s|"world"|(c:greeting "world")|' hello/src/main.scm
+cd hello/src/hello
+try 0  'Hello, Hello, world!!'        tower run
+try 0  '1 passed'                     tower test
+cd ../..
+try 0  ''                             tower build
+try 0  'Hello, Hello, world!!'        build/hello
+echo '(import (scheme base)) (error "wrong" 5)' >tests/bad.scm
+try 1  'error: wrong 5'               tower test
+try 1  '1 of 2 failed'                tower test
+sed -i 's|(colors |(colours |' project.scm
+try 65 'has another name than here, colors: colours' tower run
+sed -i 's|(path .*|(path))))|' project.scm
+try 65 'expected (name (path "directory")): (colours (path))' tower run
+echo '(display "no project")' >project.scm
+try 64 'there is no project.scm'      tower build
+cd ..
+
 # ---- Arguments
 try 0  'tower run prog.scm arg'       tower --help
 try 64 'cannot read nosuch.scm'       tower nosuch.scm -o x

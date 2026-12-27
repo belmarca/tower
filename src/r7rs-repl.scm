@@ -4,7 +4,7 @@
 
 ;; The front end serves two masters. For the program's `eval' it knows only the standard
 ;; libraries (see `provide-eval'); for us, also those that the program has loaded. This is our
-;; side: ((exports loading library-root instance warn-unbound) . module), where module is the program's top level.
+;; side: ((exports loading library-root instance warn-unbound project-directories) . module), where module is the program's top level.
 (define our-world #f)
 
 ;; Of what is typed, other names may be defined later.
@@ -12,9 +12,9 @@
   (let ((message (forgotten-import symbol))) (if message (warn #f message symbol))))
 
 (define (in-our-world thunk)
-  (define (world) (list library-exports loading library-root instance warn-unbound))
+  (define (world) (list library-exports loading library-root instance warn-unbound project-directories))
   (define (enter! w)
-    (set! library-exports (car w)) (set! loading (cadr w)) (set! library-root (caddr w)) (set! instance (cadddr w))
+    (set! library-exports (car w)) (set! loading (cadr w)) (set! library-root (caddr w)) (set! instance (cadddr w)) (set! project-directories (list-ref w 5))
     (set! warn-unbound (car (cddddr w))))
   (%expanding
    (lambda ()
@@ -171,7 +171,7 @@
   (set! note-program!
     (lambda (module items)
       (set! program-names (defined-names items))
-      (set! our-world (cons (list library-exports loading library-root instance warn-of-forgotten-import) module)))))
+      (set! our-world (cons (list library-exports loading library-root instance warn-of-forgotten-import project-directories) module)))))
 (define (debug-recorded-r7rs run)
   (let ((debug (replayer run #t)))
     (lambda (log ignored) (watch-program!) (debug log ignored))))
@@ -180,7 +180,7 @@
   (let ((module (new-module "main:")))
     (import! (map car r7rs-libraries) module)
     (set! keep-source? #t)
-    (set! our-world (cons (list library-exports '() "" "" warn-of-forgotten-import) module))
+    (set! our-world (cons (list library-exports '() "" "" warn-of-forgotten-import (find-project "")) module))
     (provide-eval)
     (set! %interaction-environment module)
     (repl files)))

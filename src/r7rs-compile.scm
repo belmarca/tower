@@ -101,6 +101,7 @@
   (set! library-items '())
   (set! loading '())
   (set! library-root "")
+  (set! project-directories '())
   (set! source-file "")
   (set! instance "eval:")
   (set! literal (lambda (x) (list 'quote x)))
@@ -123,6 +124,7 @@
          (main (new-module "main:")))
     (if steps? (set! mark-form mark-position))
     (set! library-root (directory-of path))
+    (set! project-directories (find-project library-root))
     (set! source-file path)
     (let ((forms (read-source-file path #f)))
       ;; Without any import, everything is there.

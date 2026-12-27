@@ -117,6 +117,7 @@ In the core language: `bin/tower run --core primes.scm`.
 - [REGEXP](docs/REGEXP.md): regular expressions, in linear time, compiled if they are constants
 - [SPECIALIZE](docs/SPECIALIZE.md): compilers from interpreters: partial evaluation, `define-language`, `#lang`
 - [PERFORMANCE](docs/PERFORMANCE.md): what was tried to make programs faster, and what it brought
+- [PROJECTS](docs/PROJECTS.md): `tower new`, `build`, `test`; libraries of a project, and projects that use others
 - [DEBUGGING](docs/DEBUGGING.md): backtraces, traces, breakpoints, profiles
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened
 

@@ -887,15 +887,19 @@
 (define (library-exists? name)
   (or (table-has? library-exports (library-key name)) (if (library-path name) #t #f)))
 
-;; (a b 1) is in a/b/1.sld, next to the main program, or else among those that come with us: lib/srfi/.
+;; (a b 1) is in a/b/1.sld, next to the main program; or in its project, or one that that uses (src/r7rs-project.scm);
+;; or else among those that come with us: lib/srfi/.
 (define library-root "")
+(define project-directories '())         ; ((name or #f . directory) ...)
 (define (installed-libraries) #f)        ; their directory, if there is one: src/r7rs-compile.scm
 (define (library-path name)
   (let ((file (string-append (string-join (map (lambda (x) (if (symbol? x) (symbol-name x) (number->string x))) name) "/") ".sld")))
     (any (lambda (directory)
            (let ((path (if directory (string-append directory file) #f)))
              (if (and path (r7:file-exists? (utf8->text path))) path #f)))
-         (list library-root (installed-libraries)))))
+         (append (list library-root)
+                 (map cdr (filter (lambda (p) (or (not (car p)) (eq? (car p) (car name)))) project-directories))
+                 (list (installed-libraries))))))
 ;; Positions do not tell where we are installed: C code and backtraces are the same everywhere.
 (define (shown-path path)
   (let ((directory (installed-libraries)))

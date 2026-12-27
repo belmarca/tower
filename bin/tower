@@ -29,6 +29,10 @@
 #                                   that the program does not determine
 #     tower replay log              do exactly the same again
 #     tower debug --replay log      the same, and go back in time from an error
+#     tower new name                make a directory with a new project: docs/PROJECTS.md. In it, or below:
+#     tower build [option ...]      compile its src/main.scm to build/name
+#     tower run [-- arg ...]        run src/main.scm
+#     tower test [file ...]         run the programs in tests/, or these; which of them fail?
 #     tower                         read, evaluate, print; tower --core: the same for the core language
 #     tower --core run prog.scm     and so on: before the name of a command, or right after it
 #
@@ -73,6 +77,61 @@ check_input() {
 check_built() { [ -x "$compiler" ] || fail "$compiler does not exist yet: run make in $root"; }
 
 # Programs that are recorded run in a compiler of their own, made the first time; for R7RS it is another one.
+# The directory of the project that we are in, as src/r7rs-project.scm finds it: empty, or ../ some times
+find_project() {
+    project= left=30
+    until [ -f "${project}project.scm" ] && grep -q '^(project ' "${project}project.scm"; do
+        left=$((left - 1)); [ $left -gt 0 ] || return 1
+        project=../$project
+    done
+}
+in_project() { find_project || fail "there is no project.scm here or above ('tower new name' makes a project)"; }
+new_project() {
+    name=$(basename "$1")
+    case $name in ''|[!a-z]*|*[!a-z0-9-]*) fail "the name of a project has small letters, digits and -, and starts with a letter: $name" ;; esac
+    case $name in scheme|srfi|tower) fail "libraries (${name} ...) exist already: choose another name" ;; esac
+    [ ! -e "$1" ] || fail "$1 exists already"
+    mkdir -p "$1/src/$name" "$1/tests"
+    printf '(project %s\n  (version "0.1.0")\n  (uses))\n' "$name" >"$1/project.scm"
+    printf '/build/\n.tower/\n' >"$1/.gitignore"
+    cat >"$1/src/main.scm" <<END
+(import (scheme base) (scheme write) ($name greeting))
+
+(display (greeting "world"))
+(newline)
+END
+    cat >"$1/src/$name/greeting.sld" <<END
+(define-library ($name greeting)
+  (export greeting)
+  (import (scheme base))
+  (begin
+    (define (greeting name)
+      (string-append "Hello, " name "!"))))
+END
+    cat >"$1/tests/greeting.scm" <<END
+;; A test is a program. It fails if it ends with an error, or with (exit #f).
+(import (scheme base) ($name greeting))
+
+(define (check-equal got expected)
+  (if (not (equal? got expected)) (error "not as expected:" got expected)))
+
+(check-equal (greeting "you") "Hello, you!")
+END
+    echo "$1: a new project. There, try: tower run, tower test, tower build"
+}
+test_project() {
+    [ $# -gt 0 ] || { [ -d "${project}tests" ] || fail "the project has no directory tests"; set -- "${project}"tests/*.scm; }
+    [ -e "$1" ] || fail "there is no test $1"
+    temporary=$(mktemp -d); trap 'rm -rf "$temporary"' EXIT
+    printf '%s\0' "$@" | xargs -0 -P "${JOBS:-$(nproc)}" -n 1 sh -c '
+        out=$(mktemp "$1/XXXXXX")
+        if "$0" run "$2" >"$out" 2>&1 </dev/null; then echo "ok      $2"
+        else status=$?; echo "$2" >>"$1/failed"; { echo "FAILED  $2 (status $status)"; sed "s/^/        /" "$out"; } >"$out.all"; cat "$out.all"; fi' "$0" "$temporary"
+    [ -f "$temporary/failed" ] || { echo "$# passed"; return 0; }
+    echo "$(wc -l <"$temporary/failed") of $# failed"
+    return 1
+}
+
 with_replay() {                         # core or r7rs, then its arguments
     case $1 in r7rs) replayer=$root/build/tower-r7rs-replay ;; *) replayer=${TOWER_REPLAY:-$root/build/tower-replay} ;; esac
     shift
@@ -117,6 +176,23 @@ case $1$2 in                            # for a command, the option can come fir
 esac
 case $1 in run|debug|profile|record|explore)
     case $2 in --core|--r7rs) language=${2#--} command=$1; shift 2; set -- "$command" "$@" ;; esac ;;
+esac
+case $1 in
+    new) [ $# = 2 ] || fail "usage: tower new name"; new_project "$2"; exit ;;
+    build)
+        shift; in_project
+        [ -f "${project}src/main.scm" ] || fail "the project has no src/main.scm: its libraries are compiled with the programs that use them"
+        name=$(sed -n 's/^(project  *\([^ ()]*\).*/\1/p' "${project}project.scm" | head -n 1)
+        mkdir -p "${project}build"
+        "$0" "${project}src/main.scm" -o "${project}build/$name" "$@"
+        exit ;;
+    test) shift; in_project; test_project "$@"; exit ;;
+    run)
+        if [ $# = 1 ] || [ "$2" = -- ]; then
+            find_project || fail "usage: tower run prog.scm argument ...; or, in a project, tower run -- argument ..."
+            shift; [ $# = 0 ] || shift
+            set -- run "${project}src/main.scm" "$@"
+        fi ;;
 esac
 case $1 in
     -h|--help) sed -n '/^set -e/q; 2,$s/^# \{0,1\}//p' "$0"; exit ;;

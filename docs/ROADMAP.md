@@ -25,7 +25,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [ ] The same for the queues of the processors, their sleep, and the order of stores in memory
 - [ ] Mutexes that spin a little when their owner is running
 - [x] A second `thread-raise!` cannot make a thread skip its clean-up: it is kept until that is done; `with-cleanup`
-- [ ] Replay: R7RS programs, executables, results of `define-host` procedures; on several processors (REPLAY.md, section 3)
+- [x] Replay is complete for now (26 December, the user: wind it down): what exists stays, and stays tested. Later, if ever: executables, results of
+  `define-host` procedures, several processors (REPLAY.md, section 3)
 - [x] What are the named threads doing? Also shown when there is a deadlock
 - [x] Interrupt a thread, raise an error in it, end it (`thread-interrupt!`, `thread-raise!`); control-C
       and deadlocks reach the main thread while it waits
@@ -337,6 +338,21 @@ Read on 26 December 2026: the guide of Gerbil Scheme (https://cons.io), a langua
 3. **A dotted name with a type**, `(using (m : Meter) m.value)`: short, and after one check at the top the accesses need none. A macro over records would do.
 4. **Iteration that collects**: `(for/collect ((e (in-list l)) when (hit? e)) ...)`, a macro without closures.
 Not taken: Gerbil publishes no measurements of these on the pages we read, so each needs its own proof of gain.
+
+## Modules and projects (docs/PROJECTS.md)
+
+- [x] `project.scm`, `tower new`, `build`, `run`, `test`; projects that use others by path
+- [ ] Used projects by git tag: `tower add`, `fetch`, `vendor`, a file of hashes. Waits for the user's opinion on PROJECTS.md
+- [ ] R7RS libraries compiled separately, for development builds; the release stays one program, so that calls between libraries cost nothing
+- [ ] `tower build --static`; binaries of Tower itself: what to do about GCC 15, which it needs on the user's machine?
+
+## Ideas from Rust and Lean 4, for performance
+
+- [ ] What do our checks cost? An upper bound for all that proofs, types and ranges can bring: `TRAP` as unreachable, bench/real
+- [ ] Loops without intermediate lists: `map`, `filter`, `fold` and `vector-map` over each other's results become one loop (Rust's iterators)
+- [ ] Specialized copies of procedures by the types of their arguments, not only by closures (Rust's generics); after the branch `types`
+- [ ] Update in place of what nobody else holds (Ullrich, de Moura: *Counting Immutable Beans*, 2019; Lean 4), by analysis and not by counting. A
+  continuation that is entered twice breaks it, so none may be captured in between
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.
