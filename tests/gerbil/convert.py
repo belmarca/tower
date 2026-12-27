@@ -27,6 +27,8 @@ CHARS = {"nul": "null", "page": "x0C", "linefeed": "newline", "vtab": "x0B", "es
 
 declarations = {}                       # what was declared, and how often
 keep = False                            # -declare: Tower has its own
+unsafe = False                          # does (declare (not safe)) hold here, and do we keep it?
+UNCHECKED = {"##structure-ref", "##structure-set!", "##direct-structure-ref", "##direct-structure-set!"}   # not even these check the type then
 hoisted, constants = {}, []             # constants that a program must build: text -> variable
 defined, used, assigned = set(), set(), set()
 exports = set()                         # of (gambit)
@@ -116,7 +118,18 @@ def declared(forms):                    # what of it is for Tower: only with -de
 
 
 def sequence(forms):
-    return declared(forms) + (" ".join(map(expression, body(forms))) or "(|##void|)")
+    global unsafe
+    outside = unsafe
+    d = declared(forms)
+    note(d)
+    text = d + (" ".join(map(expression, body(forms))) or "(|##void|)")
+    unsafe = outside
+    return text
+
+
+def note(d):
+    global unsafe
+    unsafe = True if "(not safe)" in d else False if "(safe)" in d else unsafe
 
 
 def parameters(p):
@@ -206,6 +219,9 @@ def expression(x):
         if isinstance(x[1], list):
             x = ["define", x[1][0], ["lambda", x[1][1:]] + x[2:]]
         return "(define " + name(x[1]) + " " + expression(x[2]) + ")"
+    if unsafe and isinstance(h, str) and h in UNCHECKED:
+        h = "##unchecked-" + h[h.index("structure"):]
+        x = [h] + x[1:]
     if h == "##fast-call":
         return "(" + " ".join(map(expression, x[1:])) + ")"
     if h in NARY and len(x) != 3:
@@ -228,6 +244,7 @@ def top(x, out):
     elif x[0] == "declare":
         body([x])
         out.append(declared([x]))
+        note(out[-1])
     elif x[0] in ("define-type-of-thread", "##meta-info"):
         pass                            # the first is in the library, the second for the C compiler
     elif x[0] == "define":
@@ -258,6 +275,7 @@ def main():
         out.append(";;; " + f.split("/bootstrap/")[-1])
         if keep:                        # a declaration holds to the end of its file
             out.append("(declare (safe))")
+            note(out[-1])
         for x in parse(text):
             top(x, out)
     missing = sorted(n for n in used - defined - FORMS - exports - STANDARD)
