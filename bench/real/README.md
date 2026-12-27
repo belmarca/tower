@@ -42,26 +42,26 @@ written, whether `(/ 0 1.5)` is exact. `expected/` was made from a run in which 
 
 ## Results
 
-Tower a588501, Gambit 4.9.7-86, Chez 10.4.1; 25 December 2026, 15:12, nothing else at work. CPU seconds without the start, the least of 5 runs, by turns, `TOWER_CORES=1`;
+Tower d5c5467, Gambit 4.9.7-86, Chez 10.4.1; 27 December 2026, 01:35, nothing else at work. CPU seconds without the start, the least of 5 runs, by turns, `TOWER_CORES=1`;
 memory at its peak, start included. Ratio: Tower to the faster of the other two.
 
 | program | Tower s | Gambit s | Chez s | ratio | Tower MB | Gambit MB | Chez MB |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| (start) | 0.00 | 0.01 | 0.05 | | 4 | 10 | 47 |
-| diff | 0.24 | 0.29 | 0.21 | 1.15 | 29 | 28 | 47 |
-| rsa | 0.27 | 0.45 | 0.25 | 1.06 | 11 | 22 | 47 |
-| markdown | 0.28 | 0.70 | 0.32 | 0.88 | 28 | 69 | 83 |
-| pratt | 0.34 | 0.86 | 0.38 | 0.88 | 11 | 22 | 47 |
-| events | 0.20 | 0.36 | 0.24 | 0.86 | 33 | 50 | 47 |
-| minilang | 0.32 | 0.59 | 0.38 | 0.84 | 11 | 24 | 47 |
-| squeeze | 0.18 | 0.68 | 0.22 | 0.79 | 49 | 52 | 55 |
-| json | 0.21 | 0.65 | 0.28 | 0.76 | 49 | 83 | 62 |
-| query | 0.25 | 0.53 | 0.33 | 0.76 | 23 | 28 | 47 |
-| infer | 0.25 | 0.63 | 0.34 | 0.75 | 20 | 23 | 47 |
-| kdtree | 0.20 | 0.29 | 0.27 | 0.73 | 23 | 24 | 47 |
-| sheet | 0.14 | 0.61 | 0.34 | 0.41 | 83 | 105 | 59 |
+| (start) | 0.00 | 0.01 | 0.05 | | 4 | 10 | 48 |
+| events | 0.19 | 0.36 | 0.24 | 0.80 | 37 | 50 | 48 |
+| markdown | 0.26 | 0.69 | 0.32 | 0.80 | 31 | 69 | 84 |
+| pratt | 0.31 | 0.86 | 0.39 | 0.80 | 14 | 22 | 47 |
+| json | 0.21 | 0.66 | 0.28 | 0.75 | 50 | 83 | 67 |
+| query | 0.24 | 0.52 | 0.32 | 0.74 | 26 | 27 | 47 |
+| squeeze | 0.16 | 0.67 | 0.22 | 0.71 | 51 | 51 | 54 |
+| minilang | 0.26 | 0.58 | 0.37 | 0.70 | 15 | 24 | 47 |
+| diff | 0.14 | 0.29 | 0.20 | 0.69 | 31 | 28 | 47 |
+| infer | 0.23 | 0.64 | 0.33 | 0.69 | 23 | 23 | 48 |
+| kdtree | 0.16 | 0.29 | 0.27 | 0.59 | 26 | 24 | 47 |
+| rsa | 0.13 | 0.46 | 0.25 | 0.53 | 13 | 22 | 47 |
+| sheet | 0.14 | 0.61 | 0.33 | 0.41 | 87 | 105 | 60 |
 
-Geometric means: Tower needs 0.80 times the time of Chez, 0.44 times that of Gambit, and 0.80 times that of the faster of the two (0.85 without sheet). Chez is ahead in diff and rsa.
+Geometric means: Tower needs 0.68 times the time of Chez, 0.37 times that of Gambit, and 0.67 times that of the faster of the two (0.71 without sheet). It is ahead in all twelve.
 
 - We have looked at where these programs spend their time, and improved the library and the compiler by it (short strings, ports, string tables, inlining). No program was changed for it, and nothing recognizes them;
   but they are no longer programs that nobody has looked at.

@@ -1,811 +1,811 @@
 {
  "environment": {
-  "date": "2026-12-25 07:03",
-  "commit": "dd0d705",
+  "date": "2026-12-27 01:42",
+  "commit": "d5c5467",
   "cpu": "AMD Ryzen 7 PRO 6850U with Radeon Graphics",
   "gcc": "gcc (Debian 16.2.0-8) 16.2.0",
   "runs": 5,
-  "load_average": 4.42,
-  "summary": "2026-12-25 07:03, commit dd0d705, AMD Ryzen 7 PRO 6850U with Radeon Graphics, gcc (Debian 16.2.0-8) 16.2.0, best of 5 runs, load average at the start 4.42."
+  "load_average": 0.66,
+  "summary": "2026-12-27 01:42, commit d5c5467, AMD Ryzen 7 PRO 6850U with Radeon Graphics, gcc (Debian 16.2.0-8) 16.2.0, best of 5 runs, load average at the start 0.66."
  },
  "results": {
   "fib": {
    "c-O2": {
     "status": "ok",
-    "build_s": 0.06523290002951398,
+    "build_s": 0.06676577206235379,
     "size_bytes": 16032,
-    "wall_s": 0.343007873,
-    "user_s": 0.339806,
+    "wall_s": 0.310269823,
+    "user_s": 0.306543,
     "system_s": 0.0,
     "rss_kib": 1524
    },
    "c-O0": {
     "status": "ok",
-    "build_s": 0.04574106400832534,
+    "build_s": 0.048088312963955104,
     "size_bytes": 16032,
-    "wall_s": 1.31574391,
-    "user_s": 1.300035,
-    "system_s": 0.0,
-    "rss_kib": 1524
-   },
-   "tower-c": {
-    "status": "ok",
-    "build_s": 0.3321939349989407,
-    "size_bytes": 442920,
-    "wall_s": 0.617463059,
-    "user_s": 0.607809,
-    "system_s": 0.0,
-    "rss_kib": 4220
-   },
-   "tower-whole": {
-    "status": "ok",
-    "build_s": 3.1964487860095687,
-    "size_bytes": 444376,
-    "wall_s": 0.626147661,
-    "user_s": 0.61538,
-    "system_s": 0.0,
-    "rss_kib": 4144
-   },
-   "gambit": {
-    "status": "ok",
-    "build_s": 0.5424358390155248,
-    "size_bytes": 10025400,
-    "wall_s": 1.148245741,
-    "user_s": 1.132722,
-    "system_s": 0.0,
-    "rss_kib": 10420
-   }
-  },
-  "ack": {
-   "c-O2": {
-    "status": "ok",
-    "build_s": 0.06592321494827047,
-    "size_bytes": 16032,
-    "wall_s": 0.247665243,
-    "user_s": 0.240689,
-    "system_s": 0.0,
-    "rss_kib": 1924
-   },
-   "c-O0": {
-    "status": "ok",
-    "build_s": 0.04102158296154812,
-    "size_bytes": 16032,
-    "wall_s": 2.186240445,
-    "user_s": 2.159174,
-    "system_s": 0.004,
-    "rss_kib": 2548
-   },
-   "tower-c": {
-    "status": "ok",
-    "build_s": 0.36640937300398946,
-    "size_bytes": 443296,
-    "wall_s": 0.625865847,
-    "user_s": 0.612092,
-    "system_s": 0.0,
-    "rss_kib": 4988
-   },
-   "tower-whole": {
-    "status": "ok",
-    "build_s": 3.2146849870332517,
-    "size_bytes": 444280,
-    "wall_s": 0.61514829,
-    "user_s": 0.605106,
-    "system_s": 0.0,
-    "rss_kib": 4936
-   },
-   "gambit": {
-    "status": "ok",
-    "build_s": 0.5376126389601268,
-    "size_bytes": 10021016,
-    "wall_s": 1.659162574,
-    "user_s": 1.63451,
-    "system_s": 0.003983,
-    "rss_kib": 12252
-   }
-  },
-  "nqueens": {
-   "c-O2": {
-    "status": "ok",
-    "build_s": 0.04968097299570218,
-    "size_bytes": 16048,
-    "wall_s": 0.473952153,
-    "user_s": 0.465678,
-    "system_s": 0.0,
-    "rss_kib": 1472
-   },
-   "c-O0": {
-    "status": "ok",
-    "build_s": 0.044378591992426664,
-    "size_bytes": 16072,
-    "wall_s": 1.054327943,
-    "user_s": 1.040019,
+    "wall_s": 1.187739307,
+    "user_s": 1.187438,
     "system_s": 0.0,
     "rss_kib": 1492
    },
    "tower-c": {
     "status": "ok",
-    "build_s": 0.42170617397641763,
-    "size_bytes": 450368,
-    "wall_s": 0.676461532,
-    "user_s": 0.665227,
+    "build_s": 0.3919807180063799,
+    "size_bytes": 416304,
+    "wall_s": 0.558879014,
+    "user_s": 0.55866,
     "system_s": 0.0,
-    "rss_kib": 10452
+    "rss_kib": 2232
    },
    "tower-whole": {
     "status": "ok",
-    "build_s": 3.286481517017819,
-    "size_bytes": 449376,
-    "wall_s": 0.680690095,
-    "user_s": 0.672959,
+    "build_s": 1.4322700999910012,
+    "size_bytes": 449528,
+    "wall_s": 0.559564719,
+    "user_s": 0.555349,
     "system_s": 0.0,
-    "rss_kib": 10484
+    "rss_kib": 2220
    },
    "gambit": {
     "status": "ok",
-    "build_s": 0.6310930020408705,
-    "size_bytes": 10030840,
-    "wall_s": 0.891118194,
-    "user_s": 0.865583,
-    "system_s": 0.011902,
-    "rss_kib": 22040
+    "build_s": 0.5112439029617235,
+    "size_bytes": 10025400,
+    "wall_s": 1.066057508,
+    "user_s": 1.063387,
+    "system_s": 0.0,
+    "rss_kib": 10352
    }
   },
-  "sieve": {
+  "ack": {
    "c-O2": {
     "status": "ok",
-    "build_s": 0.05190221796510741,
-    "size_bytes": 16160,
-    "wall_s": 0.26073192,
-    "user_s": 0.253504,
+    "build_s": 0.05827498889993876,
+    "size_bytes": 16032,
+    "wall_s": 0.22778173,
+    "user_s": 0.223585,
     "system_s": 0.0,
-    "rss_kib": 50028
+    "rss_kib": 1876
    },
    "c-O0": {
     "status": "ok",
-    "build_s": 0.04656735999742523,
-    "size_bytes": 16192,
-    "wall_s": 0.464138346,
-    "user_s": 0.451098,
-    "system_s": 0.004002,
-    "rss_kib": 49964
+    "build_s": 0.04762959398794919,
+    "size_bytes": 16032,
+    "wall_s": 1.959759646,
+    "user_s": 1.959337,
+    "system_s": 0.0,
+    "rss_kib": 2516
    },
    "tower-c": {
     "status": "ok",
-    "build_s": 0.3190801750170067,
-    "size_bytes": 445624,
-    "wall_s": 0.350327484,
-    "user_s": 0.340615,
+    "build_s": 0.3175560459494591,
+    "size_bytes": 416456,
+    "wall_s": 0.458965583,
+    "user_s": 0.457045,
     "system_s": 0.0,
-    "rss_kib": 53392
+    "rss_kib": 3312
    },
    "tower-whole": {
     "status": "ok",
-    "build_s": 3.1980830269749276,
-    "size_bytes": 440816,
-    "wall_s": 0.344999611,
-    "user_s": 0.324829,
+    "build_s": 1.4314021770842373,
+    "size_bytes": 445016,
+    "wall_s": 0.461114538,
+    "user_s": 0.458711,
     "system_s": 0.0,
-    "rss_kib": 53308
+    "rss_kib": 3140
    },
    "gambit": {
     "status": "ok",
-    "build_s": 0.6503429740550928,
-    "size_bytes": 10031000,
-    "wall_s": 0.526918963,
-    "user_s": 0.513002,
-    "system_s": 0.00402,
-    "rss_kib": 59332
+    "build_s": 0.49744508892763406,
+    "size_bytes": 10021016,
+    "wall_s": 1.48743574,
+    "user_s": 1.472638,
+    "system_s": 0.003993,
+    "rss_kib": 12508
    }
   },
-  "matmul": {
+  "nqueens": {
    "c-O2": {
     "status": "ok",
-    "build_s": 0.06361753097735345,
-    "size_bytes": 16104,
-    "wall_s": 0.249270829,
-    "user_s": 0.238701,
-    "system_s": 0.0,
-    "rss_kib": 16520
-   },
-   "c-O0": {
-    "status": "ok",
-    "build_s": 0.051518717024009675,
-    "size_bytes": 16240,
-    "wall_s": 1.025591854,
-    "user_s": 1.009951,
-    "system_s": 0.0,
-    "rss_kib": 16492
-   },
-   "tower-c": {
-    "status": "ok",
-    "build_s": 0.4933016470167786,
-    "size_bytes": 465800,
-    "wall_s": 0.62479272,
-    "user_s": 0.615713,
-    "system_s": 0.0,
-    "rss_kib": 20616
-   },
-   "tower-whole": {
-    "status": "ok",
-    "build_s": 3.5867039900040254,
-    "size_bytes": 460040,
-    "wall_s": 0.623032289,
-    "user_s": 0.612835,
-    "system_s": 0.0,
-    "rss_kib": 20684
-   },
-   "gambit": {
-    "status": "ok",
-    "build_s": 1.201457743998617,
-    "size_bytes": 10077456,
-    "wall_s": 1.695288716,
-    "user_s": 1.667816,
-    "system_s": 0.003996,
-    "rss_kib": 25956
-   }
-  },
-  "nbody": {
-   "c-O2": {
-    "status": "ok",
-    "build_s": 0.08698683703551069,
-    "size_bytes": 16384,
-    "wall_s": 0.286225878,
-    "user_s": 0.279611,
-    "system_s": 0.0,
-    "rss_kib": 1472
-   },
-   "c-O0": {
-    "status": "ok",
-    "build_s": 0.055799941008444875,
-    "size_bytes": 16552,
-    "wall_s": 1.263053564,
-    "user_s": 1.245148,
-    "system_s": 0.0,
-    "rss_kib": 1908
-   },
-   "tower-c": {
-    "status": "ok",
-    "build_s": 1.1736252009868622,
-    "size_bytes": 504264,
-    "wall_s": 1.981995867,
-    "user_s": 1.95626,
-    "system_s": 0.0,
-    "rss_kib": 4232
-   },
-   "tower-whole": {
-    "status": "ok",
-    "build_s": 4.167179125943221,
-    "size_bytes": 488936,
-    "wall_s": 1.94714444,
-    "user_s": 1.925999,
-    "system_s": 0.003999,
-    "rss_kib": 4228
-   },
-   "gambit": {
-    "status": "ok",
-    "build_s": 1.7662018250557594,
-    "size_bytes": 10144312,
-    "wall_s": 3.873862064,
-    "user_s": 3.828144,
-    "system_s": 0.0,
-    "rss_kib": 10552
-   }
-  },
-  "mandelbrot": {
-   "c-O2": {
-    "status": "ok",
-    "build_s": 0.050003220967482775,
-    "size_bytes": 16008,
-    "wall_s": 0.276115662,
-    "user_s": 0.273214,
-    "system_s": 0.0,
-    "rss_kib": 1540
-   },
-   "c-O0": {
-    "status": "ok",
-    "build_s": 0.04740818397840485,
+    "build_s": 0.04842921101953834,
     "size_bytes": 16048,
-    "wall_s": 0.776259969,
-    "user_s": 0.768869,
-    "system_s": 0.0,
-    "rss_kib": 1472
-   },
-   "tower-c": {
-    "status": "ok",
-    "build_s": 0.3483232299913652,
-    "size_bytes": 447888,
-    "wall_s": 0.291374672,
-    "user_s": 0.284718,
-    "system_s": 0.0,
-    "rss_kib": 4264
-   },
-   "tower-whole": {
-    "status": "ok",
-    "build_s": 3.2345547020086087,
-    "size_bytes": 441096,
-    "wall_s": 0.289453677,
-    "user_s": 0.275827,
-    "system_s": 0.0,
-    "rss_kib": 4188
-   },
-   "gambit": {
-    "status": "ok",
-    "build_s": 0.8228126590256579,
-    "size_bytes": 10048528,
-    "wall_s": 1.44156406,
-    "user_s": 1.424802,
-    "system_s": 0.0,
-    "rss_kib": 10476
-   }
-  },
-  "spectral-norm": {
-   "c-O2": {
-    "status": "ok",
-    "build_s": 0.07575140398694202,
-    "size_bytes": 16232,
-    "wall_s": 0.21482358,
-    "user_s": 0.204969,
-    "system_s": 0.0,
-    "rss_kib": 2020
-   },
-   "c-O0": {
-    "status": "ok",
-    "build_s": 0.056772417039610445,
-    "size_bytes": 16376,
-    "wall_s": 0.64436493,
-    "user_s": 0.637858,
-    "system_s": 0.0,
-    "rss_kib": 2020
-   },
-   "tower-c": {
-    "status": "ok",
-    "build_s": 0.7312918410170823,
-    "size_bytes": 468256,
-    "wall_s": 0.441724253,
-    "user_s": 0.433645,
-    "system_s": 0.0,
-    "rss_kib": 4196
-   },
-   "tower-whole": {
-    "status": "ok",
-    "build_s": 3.6519356909557246,
-    "size_bytes": 463480,
-    "wall_s": 0.451079266,
-    "user_s": 0.443597,
-    "system_s": 0.0,
-    "rss_kib": 4200
-   },
-   "gambit": {
-    "status": "ok",
-    "build_s": 0.8554360540001653,
-    "size_bytes": 10053272,
-    "wall_s": 2.074682723,
-    "user_s": 2.047744,
-    "system_s": 0.0,
-    "rss_kib": 10252
-   }
-  },
-  "fannkuch": {
-   "c-O2": {
-    "status": "ok",
-    "build_s": 0.06940579798538238,
-    "size_bytes": 16008,
-    "wall_s": 0.165940828,
-    "user_s": 0.163399,
+    "wall_s": 0.439560374,
+    "user_s": 0.439422,
     "system_s": 0.0,
     "rss_kib": 1528
    },
    "c-O0": {
     "status": "ok",
-    "build_s": 0.04650715598836541,
+    "build_s": 0.034588281996548176,
+    "size_bytes": 16072,
+    "wall_s": 0.965588416,
+    "user_s": 0.96337,
+    "system_s": 0.0,
+    "rss_kib": 1524
+   },
+   "tower-c": {
+    "status": "ok",
+    "build_s": 0.3653767959913239,
+    "size_bytes": 419808,
+    "wall_s": 0.565998246,
+    "user_s": 0.565102,
+    "system_s": 0.0,
+    "rss_kib": 12440
+   },
+   "tower-whole": {
+    "status": "ok",
+    "build_s": 1.4365000540856272,
+    "size_bytes": 450504,
+    "wall_s": 0.557424842,
+    "user_s": 0.553246,
+    "system_s": 0.0,
+    "rss_kib": 12348
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.6213476411066949,
+    "size_bytes": 10030840,
+    "wall_s": 0.813776952,
+    "user_s": 0.809063,
+    "system_s": 0.00401,
+    "rss_kib": 22252
+   }
+  },
+  "sieve": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.048226041020825505,
     "size_bytes": 16160,
-    "wall_s": 0.410132135,
-    "user_s": 0.403333,
+    "wall_s": 0.240172187,
+    "user_s": 0.231912,
+    "system_s": 0.0,
+    "rss_kib": 50012
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.051116435090079904,
+    "size_bytes": 16192,
+    "wall_s": 0.428176963,
+    "user_s": 0.423877,
+    "system_s": 0.0,
+    "rss_kib": 50124
+   },
+   "tower-c": {
+    "status": "ok",
+    "build_s": 0.39758934709243476,
+    "size_bytes": 422856,
+    "wall_s": 0.300794692,
+    "user_s": 0.289882,
+    "system_s": 0.0,
+    "rss_kib": 55376
+   },
+   "tower-whole": {
+    "status": "ok",
+    "build_s": 1.4498937859898433,
+    "size_bytes": 449736,
+    "wall_s": 0.29946847,
+    "user_s": 0.292296,
+    "system_s": 0.0,
+    "rss_kib": 55496
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.6488963100127876,
+    "size_bytes": 10031000,
+    "wall_s": 0.475398751,
+    "user_s": 0.463208,
+    "system_s": 0.003999,
+    "rss_kib": 59200
+   }
+  },
+  "matmul": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.06367018294986337,
+    "size_bytes": 16104,
+    "wall_s": 0.227856111,
+    "user_s": 0.219697,
+    "system_s": 0.004016,
+    "rss_kib": 16492
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.04422802897170186,
+    "size_bytes": 16240,
+    "wall_s": 0.944104092,
+    "user_s": 0.936724,
+    "system_s": 0.0,
+    "rss_kib": 16516
+   },
+   "tower-c": {
+    "status": "ok",
+    "build_s": 0.6050135080004111,
+    "size_bytes": 446056,
+    "wall_s": 0.425974228,
+    "user_s": 0.42181,
+    "system_s": 0.0,
+    "rss_kib": 22652
+   },
+   "tower-whole": {
+    "status": "ok",
+    "build_s": 1.484213595977053,
+    "size_bytes": 465792,
+    "wall_s": 0.427065503,
+    "user_s": 0.422893,
+    "system_s": 0.0,
+    "rss_kib": 22628
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.3990440770285204,
+    "size_bytes": 10077456,
+    "wall_s": 1.550415257,
+    "user_s": 1.54553,
+    "system_s": 0.003995,
+    "rss_kib": 25760
+   }
+  },
+  "nbody": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.08086574194021523,
+    "size_bytes": 16384,
+    "wall_s": 0.263352403,
+    "user_s": 0.263181,
+    "system_s": 0.0,
+    "rss_kib": 1528
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.05033756198827177,
+    "size_bytes": 16552,
+    "wall_s": 1.167189254,
+    "user_s": 1.166876,
+    "system_s": 0.0,
+    "rss_kib": 1944
+   },
+   "tower-c": {
+    "status": "ok",
+    "build_s": 0.507145946030505,
+    "size_bytes": 441248,
+    "wall_s": 0.467629921,
+    "user_s": 0.463424,
+    "system_s": 0.0,
+    "rss_kib": 2128
+   },
+   "tower-whole": {
+    "status": "ok",
+    "build_s": 1.4449927200330421,
+    "size_bytes": 454024,
+    "wall_s": 0.475969426,
+    "user_s": 0.472924,
+    "system_s": 0.0,
+    "rss_kib": 2156
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.44875997805502266,
+    "size_bytes": 10144312,
+    "wall_s": 3.540498232,
+    "user_s": 3.540076,
+    "system_s": 0.0,
+    "rss_kib": 10328
+   }
+  },
+  "mandelbrot": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.05378557101357728,
+    "size_bytes": 16008,
+    "wall_s": 0.25900644,
+    "user_s": 0.258862,
+    "system_s": 0.0,
+    "rss_kib": 1544
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.04748397401999682,
+    "size_bytes": 16048,
+    "wall_s": 0.724137498,
+    "user_s": 0.723941,
     "system_s": 0.0,
     "rss_kib": 1472
    },
    "tower-c": {
     "status": "ok",
-    "build_s": 0.3776866240077652,
-    "size_bytes": 457744,
-    "wall_s": 0.254260102,
-    "user_s": 0.246985,
+    "build_s": 0.3977311940398067,
+    "size_bytes": 421080,
+    "wall_s": 0.263796176,
+    "user_s": 0.260119,
     "system_s": 0.0,
-    "rss_kib": 4188
+    "rss_kib": 2096
    },
    "tower-whole": {
     "status": "ok",
-    "build_s": 3.3298204679740593,
-    "size_bytes": 451208,
-    "wall_s": 0.25806403,
-    "user_s": 0.251637,
+    "build_s": 1.463453738950193,
+    "size_bytes": 450072,
+    "wall_s": 0.263788773,
+    "user_s": 0.263643,
     "system_s": 0.0,
-    "rss_kib": 4192
+    "rss_kib": 2100
    },
    "gambit": {
     "status": "ok",
-    "build_s": 0.709829907049425,
-    "size_bytes": 10037360,
-    "wall_s": 0.465161931,
-    "user_s": 0.452122,
+    "build_s": 0.3537066850112751,
+    "size_bytes": 10048528,
+    "wall_s": 1.332593567,
+    "user_s": 1.329533,
     "system_s": 0.0,
-    "rss_kib": 10408
+    "rss_kib": 10324
+   }
+  },
+  "spectral-norm": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.07509158796165138,
+    "size_bytes": 16232,
+    "wall_s": 0.200954804,
+    "user_s": 0.200809,
+    "system_s": 0.0,
+    "rss_kib": 2020
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.050691938027739525,
+    "size_bytes": 16376,
+    "wall_s": 0.586575186,
+    "user_s": 0.586358,
+    "system_s": 0.0,
+    "rss_kib": 2020
+   },
+   "tower-c": {
+    "status": "ok",
+    "build_s": 0.6514113739831373,
+    "size_bytes": 438952,
+    "wall_s": 0.300118206,
+    "user_s": 0.299946,
+    "system_s": 0.0,
+    "rss_kib": 2112
+   },
+   "tower-whole": {
+    "status": "ok",
+    "build_s": 1.4687448679469526,
+    "size_bytes": 460400,
+    "wall_s": 0.289738069,
+    "user_s": 0.285963,
+    "system_s": 0.0,
+    "rss_kib": 2260
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.3585577420890331,
+    "size_bytes": 10053272,
+    "wall_s": 1.904811554,
+    "user_s": 1.896832,
+    "system_s": 0.0,
+    "rss_kib": 10220
+   }
+  },
+  "fannkuch": {
+   "c-O2": {
+    "status": "ok",
+    "build_s": 0.067218484939076,
+    "size_bytes": 16008,
+    "wall_s": 0.151948353,
+    "user_s": 0.148778,
+    "system_s": 0.0,
+    "rss_kib": 1492
+   },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.04426106298342347,
+    "size_bytes": 16160,
+    "wall_s": 0.37883122,
+    "user_s": 0.375285,
+    "system_s": 0.0,
+    "rss_kib": 1492
+   },
+   "tower-c": {
+    "status": "ok",
+    "build_s": 0.3175661029526964,
+    "size_bytes": 434928,
+    "wall_s": 0.208448388,
+    "user_s": 0.208264,
+    "system_s": 0.0,
+    "rss_kib": 2116
+   },
+   "tower-whole": {
+    "status": "ok",
+    "build_s": 1.4573315640445799,
+    "size_bytes": 452480,
+    "wall_s": 0.211127931,
+    "user_s": 0.210916,
+    "system_s": 0.0,
+    "rss_kib": 2200
+   },
+   "gambit": {
+    "status": "ok",
+    "build_s": 0.6986243629362434,
+    "size_bytes": 10037360,
+    "wall_s": 0.427130175,
+    "user_s": 0.423831,
+    "system_s": 0.0,
+    "rss_kib": 10560
    }
   },
   "quicksort": {
    "c-O2": {
     "status": "ok",
-    "build_s": 0.06245592201594263,
+    "build_s": 0.058327020960859954,
     "size_bytes": 16192,
-    "wall_s": 0.38316277,
-    "user_s": 0.371295,
+    "wall_s": 0.357861072,
+    "user_s": 0.346274,
     "system_s": 0.0,
-    "rss_kib": 40568
+    "rss_kib": 40456
    },
    "c-O0": {
     "status": "ok",
-    "build_s": 0.03999805002240464,
+    "build_s": 0.048766893916763365,
     "size_bytes": 16288,
-    "wall_s": 0.566928032,
-    "user_s": 0.551341,
+    "wall_s": 0.521252342,
+    "user_s": 0.515273,
     "system_s": 0.0,
-    "rss_kib": 40528
+    "rss_kib": 40568
    },
    "tower-c": {
     "status": "ok",
-    "build_s": 0.41254034399753436,
-    "size_bytes": 462536,
-    "wall_s": 0.62914314,
-    "user_s": 0.615009,
+    "build_s": 0.5022609439911321,
+    "size_bytes": 439264,
+    "wall_s": 0.407232375,
+    "user_s": 0.399617,
     "system_s": 0.0,
-    "rss_kib": 45184
+    "rss_kib": 45416
    },
    "tower-whole": {
     "status": "ok",
-    "build_s": 3.41397849295754,
-    "size_bytes": 451472,
-    "wall_s": 0.626252601,
-    "user_s": 0.610547,
-    "system_s": 0.0,
-    "rss_kib": 45156
+    "build_s": 1.4698058310896158,
+    "size_bytes": 461152,
+    "wall_s": 0.405014765,
+    "user_s": 0.392905,
+    "system_s": 0.004007,
+    "rss_kib": 45416
    },
    "gambit": {
     "status": "ok",
-    "build_s": 0.7978001779993065,
+    "build_s": 0.7643600389128551,
     "size_bytes": 10047552,
-    "wall_s": 0.677201197,
-    "user_s": 0.658777,
-    "system_s": 0.00402,
-    "rss_kib": 49536
+    "wall_s": 0.623034733,
+    "user_s": 0.614803,
+    "system_s": 0.003807,
+    "rss_kib": 49740
    }
   },
   "binary-trees": {
    "c-O2": {
     "status": "ok",
-    "build_s": 0.13735113601433113,
+    "build_s": 0.1380704790353775,
     "size_bytes": 20312,
-    "wall_s": 0.312302377,
-    "user_s": 0.299342,
+    "wall_s": 0.285414315,
+    "user_s": 0.273312,
     "system_s": 0.0,
     "rss_kib": 9668
    },
    "c-O0": {
     "status": "ok",
-    "build_s": 0.04702824400737882,
+    "build_s": 0.04858418903313577,
     "size_bytes": 16280,
-    "wall_s": 0.380808195,
-    "user_s": 0.369071,
+    "wall_s": 0.35315724,
+    "user_s": 0.347585,
     "system_s": 0.0,
-    "rss_kib": 9684
+    "rss_kib": 9740
    },
    "tower-c": {
     "status": "ok",
-    "build_s": 0.4637176020187326,
-    "size_bytes": 457448,
-    "wall_s": 0.073391383,
-    "user_s": 0.065,
+    "build_s": 0.47961152507923543,
+    "size_bytes": 435696,
+    "wall_s": 0.060440707,
+    "user_s": 0.052229,
     "system_s": 0.0,
-    "rss_kib": 26752
+    "rss_kib": 29808
    },
    "tower-whole": {
     "status": "ok",
-    "build_s": 3.323660199996084,
-    "size_bytes": 455080,
-    "wall_s": 0.09515866,
-    "user_s": 0.087859,
-    "system_s": 0.003835,
-    "rss_kib": 34976
+    "build_s": 1.4466726179234684,
+    "size_bytes": 457888,
+    "wall_s": 0.060958722,
+    "user_s": 0.055029,
+    "system_s": 0.0,
+    "rss_kib": 29780
    },
    "gambit": {
     "status": "ok",
-    "build_s": 0.6536417820025235,
+    "build_s": 0.6277567930519581,
     "size_bytes": 10043376,
-    "wall_s": 0.172687184,
-    "user_s": 0.145886,
-    "system_s": 0.004418,
-    "rss_kib": 29528
+    "wall_s": 0.150743795,
+    "user_s": 0.133895,
+    "system_s": 0.006643,
+    "rss_kib": 29708
    }
   },
   "binary-trees-arena": {
    "c-O2": {
     "status": "ok",
-    "build_s": 0.08127343497471884,
+    "build_s": 0.07233878108672798,
     "size_bytes": 16192,
-    "wall_s": 0.0341222,
-    "user_s": 0.028846,
+    "wall_s": 0.031422781,
+    "user_s": 0.027522,
     "system_s": 0.0,
-    "rss_kib": 7736
+    "rss_kib": 7796
    },
    "c-O0": {
     "status": "ok",
-    "build_s": 0.04741446801926941,
+    "build_s": 0.044635066064074636,
     "size_bytes": 16416,
-    "wall_s": 0.085495295,
-    "user_s": 0.078382,
-    "system_s": 0.0,
-    "rss_kib": 7736
+    "wall_s": 0.080756021,
+    "user_s": 0.073553,
+    "system_s": 0.003969,
+    "rss_kib": 7716
    },
    "tower-c": {
     "status": "ok",
-    "build_s": 0.4637176020187326,
-    "size_bytes": 457448,
-    "wall_s": 0.073391383,
-    "user_s": 0.065,
+    "build_s": 0.47961152507923543,
+    "size_bytes": 435696,
+    "wall_s": 0.060440707,
+    "user_s": 0.052229,
     "system_s": 0.0,
-    "rss_kib": 26752
+    "rss_kib": 29808
    },
    "tower-whole": {
     "status": "ok",
-    "build_s": 3.323660199996084,
-    "size_bytes": 455080,
-    "wall_s": 0.09515866,
-    "user_s": 0.087859,
-    "system_s": 0.003835,
-    "rss_kib": 34976
+    "build_s": 1.4466726179234684,
+    "size_bytes": 457888,
+    "wall_s": 0.060958722,
+    "user_s": 0.055029,
+    "system_s": 0.0,
+    "rss_kib": 29780
    },
    "gambit": {
     "status": "ok",
-    "build_s": 0.6536417820025235,
+    "build_s": 0.6277567930519581,
     "size_bytes": 10043376,
-    "wall_s": 0.172687184,
-    "user_s": 0.145886,
-    "system_s": 0.004418,
-    "rss_kib": 29528
+    "wall_s": 0.150743795,
+    "user_s": 0.133895,
+    "system_s": 0.006643,
+    "rss_kib": 29708
    }
   },
   "list-ops": {
    "c-O2": {
     "status": "ok",
-    "build_s": 0.06456513999728486,
+    "build_s": 0.06552671198733151,
     "size_bytes": 16112,
-    "wall_s": 0.558067284,
-    "user_s": 0.500174,
-    "system_s": 0.039675,
-    "rss_kib": 79736
+    "wall_s": 0.515782976,
+    "user_s": 0.471975,
+    "system_s": 0.031983,
+    "rss_kib": 79700
    },
    "c-O0": {
     "status": "ok",
-    "build_s": 0.04642229701858014,
+    "build_s": 0.05154149199370295,
     "size_bytes": 16464,
-    "wall_s": 0.619860408,
-    "user_s": 0.566872,
-    "system_s": 0.032002,
-    "rss_kib": 79700
+    "wall_s": 0.571996661,
+    "user_s": 0.523915,
+    "system_s": 0.020014,
+    "rss_kib": 79732
    },
    "tower-c": {
     "status": "ok",
-    "build_s": 0.3638398789917119,
-    "size_bytes": 456480,
-    "wall_s": 0.28534719,
-    "user_s": 0.215596,
-    "system_s": 0.054448,
-    "rss_kib": 139520
+    "build_s": 0.3637649909360334,
+    "size_bytes": 423912,
+    "wall_s": 0.16581191,
+    "user_s": 0.130147,
+    "system_s": 0.016159,
+    "rss_kib": 148428
    },
    "tower-whole": {
     "status": "ok",
-    "build_s": 3.2611543309758417,
-    "size_bytes": 451000,
-    "wall_s": 0.270062967,
-    "user_s": 0.212712,
-    "system_s": 0.02727,
-    "rss_kib": 146888
+    "build_s": 1.4381283359834924,
+    "size_bytes": 447280,
+    "wall_s": 0.179336734,
+    "user_s": 0.131332,
+    "system_s": 0.019741,
+    "rss_kib": 168088
    },
    "gambit": {
     "status": "ok",
-    "build_s": 0.7187261920189485,
+    "build_s": 0.6462493110448122,
     "size_bytes": 10043416,
-    "wall_s": 0.479738024,
-    "user_s": 0.335148,
-    "system_s": 0.112316,
-    "rss_kib": 248112
+    "wall_s": 0.445582674,
+    "user_s": 0.320812,
+    "system_s": 0.115309,
+    "rss_kib": 248052
    }
   },
   "sha256": {
    "c-O2": {
     "status": "ok",
-    "build_s": 0.07220847404096276,
+    "build_s": 0.07232236908748746,
     "size_bytes": 16112,
-    "wall_s": 0.287672848,
-    "user_s": 0.281027,
+    "wall_s": 0.267229798,
+    "user_s": 0.267053,
     "system_s": 0.0,
     "rss_kib": 1600
    },
    "c-O0": {
     "status": "ok",
-    "build_s": 0.052717268001288176,
+    "build_s": 0.050898459972813725,
     "size_bytes": 16432,
-    "wall_s": 2.010414101,
-    "user_s": 1.983,
+    "wall_s": 1.851959903,
+    "user_s": 1.850363,
     "system_s": 0.0,
-    "rss_kib": 1600
+    "rss_kib": 1676
    },
    "tower-c": {
     "status": "ok",
-    "build_s": 0.8506113750045188,
-    "size_bytes": 486512,
-    "wall_s": 0.847857238,
-    "user_s": 0.832075,
+    "build_s": 0.6726593510247767,
+    "size_bytes": 453288,
+    "wall_s": 0.759144828,
+    "user_s": 0.755201,
     "system_s": 0.0,
-    "rss_kib": 4220
+    "rss_kib": 2352
    },
    "tower-whole": {
     "status": "ok",
-    "build_s": 3.8492632230045274,
-    "size_bytes": 475184,
-    "wall_s": 0.846756182,
-    "user_s": 0.833604,
+    "build_s": 1.47368399403058,
+    "size_bytes": 471472,
+    "wall_s": 0.762151229,
+    "user_s": 0.761883,
     "system_s": 0.0,
-    "rss_kib": 4176
+    "rss_kib": 2100
    },
    "gambit": {
     "status": "ok",
-    "build_s": 1.122060066962149,
+    "build_s": 0.9967895159497857,
     "size_bytes": 10091560,
-    "wall_s": 3.348218521,
-    "user_s": 3.304316,
+    "wall_s": 3.0304065,
+    "user_s": 3.029893,
     "system_s": 0.0,
-    "rss_kib": 10368
+    "rss_kib": 10320
    }
   },
   "word-count": {
    "c-O2": {
     "status": "ok",
-    "build_s": 0.09029132197611034,
+    "build_s": 0.08198970195371658,
     "size_bytes": 16352,
-    "wall_s": 0.201062668,
-    "user_s": 0.18683,
-    "system_s": 0.0,
-    "rss_kib": 49304
+    "wall_s": 0.181567126,
+    "user_s": 0.170973,
+    "system_s": 0.007916,
+    "rss_kib": 49308
    },
    "c-O0": {
     "status": "ok",
-    "build_s": 0.058350417006295174,
+    "build_s": 0.052145970053970814,
     "size_bytes": 16728,
-    "wall_s": 0.469977156,
-    "user_s": 0.453115,
-    "system_s": 0.007884,
-    "rss_kib": 49308
+    "wall_s": 0.409859676,
+    "user_s": 0.397764,
+    "system_s": 0.004009,
+    "rss_kib": 49304
    },
    "tower-c": {
     "status": "ok",
-    "build_s": 0.4349359089974314,
-    "size_bytes": 494840,
-    "wall_s": 0.629702141,
-    "user_s": 0.61394,
-    "system_s": 0.007942,
-    "rss_kib": 102696
+    "build_s": 0.46192553697619587,
+    "size_bytes": 468200,
+    "wall_s": 0.495756038,
+    "user_s": 0.483723,
+    "system_s": 0.003996,
+    "rss_kib": 137440
    },
    "tower-whole": {
     "status": "ok",
-    "build_s": 3.6652675989898853,
-    "size_bytes": 477352,
-    "wall_s": 0.628154307,
-    "user_s": 0.617665,
-    "system_s": 0.0,
-    "rss_kib": 102620
+    "build_s": 1.5853553250199184,
+    "size_bytes": 483776,
+    "wall_s": 0.498752941,
+    "user_s": 0.477303,
+    "system_s": 0.003994,
+    "rss_kib": 137388
    },
    "gambit": {
     "status": "ok",
-    "build_s": 1.0551673059817404,
+    "build_s": 0.9829369239741936,
     "size_bytes": 10074728,
-    "wall_s": 2.411989614,
-    "user_s": 2.354869,
-    "system_s": 0.024029,
-    "rss_kib": 100864
+    "wall_s": 2.200453329,
+    "user_s": 2.156113,
+    "system_s": 0.032093,
+    "rss_kib": 100960
    }
   },
   "closures": {
    "c-O2": {
     "status": "ok",
-    "build_s": 0.07408358197426423,
+    "build_s": 0.06810638098977506,
     "size_bytes": 16592,
-    "wall_s": 0.232489886,
-    "user_s": 0.230288,
+    "wall_s": 0.213948971,
+    "user_s": 0.210133,
     "system_s": 0.0,
-    "rss_kib": 1600
+    "rss_kib": 1652
    },
    "c-O0": {
     "status": "ok",
-    "build_s": 0.04700938600581139,
+    "build_s": 0.0496425679884851,
     "size_bytes": 16872,
-    "wall_s": 0.640190262,
-    "user_s": 0.630195,
+    "wall_s": 0.593601598,
+    "user_s": 0.593413,
     "system_s": 0.0,
-    "rss_kib": 1668
+    "rss_kib": 1600
    },
    "tower-c": {
     "status": "ok",
-    "build_s": 0.3385271530132741,
-    "size_bytes": 457840,
-    "wall_s": 0.417239282,
-    "user_s": 0.408864,
+    "build_s": 0.35559499100781977,
+    "size_bytes": 429368,
+    "wall_s": 0.376618218,
+    "user_s": 0.36845,
     "system_s": 0.0,
-    "rss_kib": 10376
+    "rss_kib": 12476
    },
    "tower-whole": {
     "status": "ok",
-    "build_s": 3.259317854011897,
-    "size_bytes": 453024,
-    "wall_s": 0.40120489,
-    "user_s": 0.388063,
-    "system_s": 0.003982,
-    "rss_kib": 10340
+    "build_s": 1.4473500779131427,
+    "size_bytes": 449840,
+    "wall_s": 0.39136597,
+    "user_s": 0.383054,
+    "system_s": 0.001035,
+    "rss_kib": 12320
    },
    "gambit": {
     "status": "ok",
-    "build_s": 0.69549830397591,
+    "build_s": 0.6807338070357218,
     "size_bytes": 10043808,
-    "wall_s": 0.460684507,
-    "user_s": 0.439256,
-    "system_s": 0.005142,
-    "rss_kib": 22400
+    "wall_s": 0.425669648,
+    "user_s": 0.409995,
+    "system_s": 0.011285,
+    "rss_kib": 22352
    }
   },
   "bytecode": {
    "c-O2": {
     "status": "ok",
-    "build_s": 0.05396498797927052,
+    "build_s": 0.05455180292483419,
     "size_bytes": 16168,
-    "wall_s": 0.344302989,
-    "user_s": 0.340196,
-    "system_s": 0.0,
-    "rss_kib": 1568
-   },
-   "c-O0": {
-    "status": "ok",
-    "build_s": 0.04552043101284653,
-    "size_bytes": 16192,
-    "wall_s": 0.545581465,
-    "user_s": 0.539413,
+    "wall_s": 0.321183897,
+    "user_s": 0.317013,
     "system_s": 0.0,
     "rss_kib": 1472
    },
+   "c-O0": {
+    "status": "ok",
+    "build_s": 0.041150318924337626,
+    "size_bytes": 16192,
+    "wall_s": 0.499783663,
+    "user_s": 0.497351,
+    "system_s": 0.0,
+    "rss_kib": 1528
+   },
    "tower-c": {
     "status": "ok",
-    "build_s": 0.5365886500221677,
-    "size_bytes": 460568,
-    "wall_s": 0.513208032,
-    "user_s": 0.50851,
+    "build_s": 0.4453506600111723,
+    "size_bytes": 431408,
+    "wall_s": 0.494579416,
+    "user_s": 0.490888,
     "system_s": 0.0,
-    "rss_kib": 4204
+    "rss_kib": 2148
    },
    "tower-whole": {
     "status": "ok",
-    "build_s": 3.4120687849936076,
-    "size_bytes": 450112,
-    "wall_s": 0.463154386,
-    "user_s": 0.45497,
+    "build_s": 1.4529225999722257,
+    "size_bytes": 450152,
+    "wall_s": 0.424331132,
+    "user_s": 0.421305,
     "system_s": 0.0,
-    "rss_kib": 4184
+    "rss_kib": 2108
    },
    "gambit": {
     "status": "ok",
-    "build_s": 0.8376053719548509,
+    "build_s": 0.8065549780149013,
     "size_bytes": 10052968,
-    "wall_s": 0.89180419,
-    "user_s": 0.881525,
+    "wall_s": 0.822910203,
+    "user_s": 0.817845,
     "system_s": 0.0,
-    "rss_kib": 10516
+    "rss_kib": 10344
    }
   }
  }
