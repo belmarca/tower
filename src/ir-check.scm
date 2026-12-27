@@ -95,7 +95,7 @@
              ((global %global) (if (not (symbol? (cadr s))) (complain "not a name:" s)))
              ((set-global!) (count= s 3 s) (atom (caddr s) scope)
               (if (table-ref global-slots (cadr s) #f) (stored! (table-ref global-slots (cadr s) #f) (caddr s) scope s)))
-             ((closure) (target (cadr s) (length (cddr s)) s) (atoms (cddr s) scope) (called-by-anybody (cadr s))
+             ((closure) (target (cadr s) (length (cddr s)) s) (atoms (cddr s) scope) (if (not (table-has? only-called (cadr s))) (called-by-anybody (cadr s)))
               (if (notes-of (cadr s)) (all-stored! (notes-free (notes-of (cadr s))) (cddr s) scope s)))
              ((closure-set!) (count= s 4 s) (atom (cadr s) scope) (atom (cadddr s) scope)
               (if (not (fixnum? (caddr s))) (complain "not an index:" s)))
