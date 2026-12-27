@@ -67,6 +67,7 @@
             (cons "--profile" (profiler run))
             (cons "--separate" (program-linker compile-r7rs-separate (lambda () #f) r7:report))
             (cons "--compile-library" (library-compiler compile-r7rs-library))
+            (cons "--project" report-project)
             (cons "--debug" (debug-r7rs run))
             (cons "--record" (recorder run)) (cons "--replay" (replayer run #f)) (cons "--debug-replay" (debug-recorded-r7rs run)))
       (command-line))

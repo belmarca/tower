@@ -627,6 +627,7 @@
             (cons (base 'cond) (map clause (cddr x)))))))
 
 ;; Constant parts of the template stay as they are: only what surrounds an unquote is taken apart.
+;; Expanded by walking through the template with its depth of nesting: Bawden, "Quasiquotation in Lisp", 1999.
 (define-r7rs-macro 'quasiquote
   (lambda (x)
     (define (constant x set) (list (base 'quote) (wrap x set)))
@@ -905,7 +906,9 @@
   (let ((directory (installed-libraries)))
     (if (and directory (string-prefix? directory path))
         (string-append "lib/" (substring path (string-length directory) (string-length path)))
-        path)))
+        (let ((fetched (fetched-libraries)))
+          (if (and fetched (string-prefix? fetched path)) (substring path (string-length fetched) (string-length path)) path)))))
+(define (fetched-libraries) #f)          ; where projects of others are: src/r7rs-project.scm
 
 ;; The global variables of library (a b) are named (a b)x. No symbol of the core
 ;; contains a parenthesis.

@@ -98,7 +98,7 @@ build:
 
 # ---- Tests: each can run alone; `make -j check` runs them together.
 
-CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-tutorial check-examples check-specialize check-schedules check-replay check-regexp
+CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-tutorial check-examples check-specialize check-schedules check-replay check-regexp
 
 check: $(CHECKS)
 
@@ -118,7 +118,7 @@ check-compiler: all            # old bugs; then random programs, compiled and ru
 check-debug: all                # backtraces, descriptions of values, the REPL
 	tests/debug/run.sh
 
-check-replay: all               # record, replay, go back
+check-replay: all build/tower-replay build/tower-r7rs-replay               # record, replay, go back
 	tests/replay/run.sh
 
 check-specialize: all           # partial evaluation: residual programs, limits, messages
@@ -133,6 +133,8 @@ check-host: all                # calling C and being called by it
 check-low: all                 # procedures on words and memory
 	tests/low/run.sh
 
+check-projects: all            # projects of others: versions, hashes, vendor
+	tests/projects/run.sh
 check-cli: all                 # bin/tower: mistakes of all kinds must give helpful messages
 	tests/cli/run.sh
 

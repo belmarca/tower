@@ -342,7 +342,7 @@ Not taken: Gerbil publishes no measurements of these on the pages we read, so ea
 ## Modules and projects (docs/PROJECTS.md)
 
 - [x] `project.scm`, `tower new`, `build`, `run`, `test`; projects that use others by path
-- [ ] Used projects by git tag: `tower add`, `fetch`, `vendor`, a file of hashes. Waits for the user's opinion on PROJECTS.md
+- [x] Projects of others by git tag: `tower add`, `fetch`, `vendor`, `publish`, `project.sums` (the user agreed on 26 December)
 - [ ] R7RS libraries compiled separately, for development builds; the release stays one program, so that calls between libraries cost nothing
 - [ ] `tower build --static`; binaries of Tower itself: what to do about GCC 15, which it needs on the user's machine?
 

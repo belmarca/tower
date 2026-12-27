@@ -33,6 +33,10 @@
 #     tower build [option ...]      compile its src/main.scm to build/name
 #     tower run [-- arg ...]        run src/main.scm
 #     tower test [file ...]         run the programs in tests/, or these; which of them fail?
+#     tower add repository[@version]   use a project of somebody else, the newest version or this one
+#     tower fetch                   get what the project uses, and check that it is what it was
+#     tower vendor                  copy all of it into vendor/, for builds without a network
+#     tower publish                 test, and make the tag that is a version; pushing it is up to you
 #     tower                         read, evaluate, print; tower --core: the same for the core language
 #     tower --core run prog.scm     and so on: before the name of a command, or right after it
 #
@@ -119,6 +123,111 @@ END
 END
     echo "$1: a new project. There, try: tower run, tower test, tower build"
 }
+# ---- Projects of others: docs/PROJECTS.md. src/r7rs-project.scm decides which versions, and checks names and addresses
+resolve() { "$root/build/tower-r7rs" --library "$root/lib/" --project "${project:-./}" >"$temporary/uses" || exit $?; }
+remote_of() { case $1 in *://*) echo "$1" ;; *) echo "https://$1" ;; esac; }
+hash_of() {                             # of names and contents
+    (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c 1-64)
+}
+# Nothing of what comes is run: no hooks, submodules or links, and files are as they are in the repository.
+fetch_version() {                       # repository version directory
+    new=$temporary/new; rm -rf "$new"; mkdir "$new"
+    git -C "$new" -c init.defaultBranch=main init -q --template=
+    git -C "$new" config core.symlinks false; git -C "$new" config core.autocrlf false; git -C "$new" config core.hooksPath /dev/null
+    git -C "$new" fetch -q --depth 1 --no-recurse-submodules -- "$(remote_of "$1")" "refs/tags/v$2" ||
+        fail "cannot get the tag v$2 of $(remote_of "$1")"
+    git -C "$new" checkout -q FETCH_HEAD
+    rm -rf "$new/.git"
+    [ -f "$new/project.scm" ] || fail "$1 $2 is not a project: it has no project.scm"
+    mkdir -p "$(dirname "$3")"
+    hash=$(hash_of "$new")
+    chmod -R a-w "$new"; chmod u+w "$new"       # nobody shall change it by mistake; a directory that moves must be writable
+    if mv -T "$new" "$3" 2>/dev/null; then echo "$hash" >"$3.hash"; chmod a-w "$3"; else chmod -R u+w "$new"; fi    # else another process was first
+    echo "$1 $2"
+}
+fetch_project() {
+    command -v git >/dev/null || fail "projects of others are fetched with git"
+    while resolve; grep -q '^missing' "$temporary/uses"; do
+        grep '^missing' "$temporary/uses" | sort -u >"$temporary/missing"
+        while read -r _ name repository version place; do fetch_version "$repository" "$version" "$place" || exit $?; done <"$temporary/missing"
+    done
+    sums=${project}project.sums
+    grep '^asked' "$temporary/uses" | while read -r _ name repository version place; do
+        hash=$(hash_of "$place")
+        [ "$hash" = "$(cat "$place.hash")" ] || fail "somebody has changed $place: delete it, and what 'tower fetch' gets then is right"
+        before=$(awk -v r="$repository" -v v="$version" '$1 == r && $2 == v { print $3 }' "$sums" 2>/dev/null)
+        [ -z "$before" ] || [ "$before" = "$hash" ] ||
+            fail "$repository $version is not what it was when $sums was made: the tag has been moved. Ask its author why"
+        echo "$repository $version $hash"
+    done >"$temporary/sums" || exit $?
+    grep -q '^asked' "$temporary/uses" || { rm -f "$sums"; return; }
+    LC_ALL=C sort -u "$temporary/sums" >"$temporary/sorted"
+    cmp -s "$temporary/sorted" "$sums" || cat "$temporary/sorted" >"$sums"
+}
+add_project() {                         # repository[@version]
+    repository=${1%@[0-9]*} version=; [ "$repository" = "$1" ] || version=${1##*@}
+    repository=${repository#https://}; repository=${repository%/}; repository=${repository%.git}
+    # As in repository? of src/r7rs-project.scm, which looks at it again
+    case $repository in -*|*[!a-zA-Z0-9._~/:@-]*|*..*) fail "not the address of a repository, like github.com/ann/json: $repository" ;; esac
+    case $repository in ssh://*/*|file:///*) ;; *:*|/*) fail "not the address of a repository, like github.com/ann/json: $repository" ;; */*) ;;
+        *) fail "not the address of a repository, like github.com/ann/json: $repository" ;; esac
+    if [ -z "$version" ]; then
+        git ls-remote --tags --refs -- "$(remote_of "$repository")" >"$temporary/tags" || fail "cannot read $(remote_of "$repository")"
+        version=$(sed -n 's|^.*refs/tags/v\([0-9]*\.[0-9]*\.[0-9]*\)$|\1|p' "$temporary/tags" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+        [ -n "$version" ] || fail "$repository has no version: that is a tag like v1.0.0"
+    fi
+    case $version in *[!0-9.]*) fail "not a version, like 1.2.0: $version" ;; esac
+    # What is it called? Then change project.scm, and take that back if the result is no good.
+    mkdir "$temporary/one"; new=$temporary/one
+    git -C "$new" init -q --template=
+    git -C "$new" fetch -q --depth 1 -- "$(remote_of "$repository")" "refs/tags/v$version" || fail "cannot get the tag v$version of $(remote_of "$repository")"
+    name=$(git -C "$new" show FETCH_HEAD:project.scm 2>/dev/null | sed -n 's/^(project  *\([^ ()]*\).*/\1/p' | head -n 1)
+    case $name in ''|*[!a-zA-Z0-9-]*) fail "$repository $version is not a project: it has no project.scm that starts with (project name" ;; esac
+    file=${project}project.scm entry="($name \"$repository\" \"$version\")"
+    cp "$file" "$temporary/before"
+    # An older version of it, or a new entry at the end of a line that starts the list
+    ENTRY=$entry NAME=$name REPOSITORY=$repository awk '
+        BEGIN { old = "(" ENVIRON["NAME"] " \"" ENVIRON["REPOSITORY"] "\" \"" }
+        !done && (i = index($0, old)) { rest = substr($0, i + length(old)); sub(/^[^"]*"\)/, "", rest); $0 = substr($0, 1, i - 1) ENVIRON["ENTRY"] rest; done = 1 }
+        { line[NR] = $0 }
+        END { for (n = 1; n <= NR; n++) {
+                  if (!done && match(line[n], /^ *\(uses/)) {
+                      rest = substr(line[n], RLENGTH + 1); sub(/^ */, "", rest)
+                      line[n] = substr(line[n], 1, RLENGTH) " " ENVIRON["ENTRY"] (rest ~ /^[)]/ || rest == "" ? "" : "\n        ") rest; done = 1 }
+                  print line[n] }
+              exit !done }' "$temporary/before" >"$temporary/after" || fail "$file has no line that starts with (uses: write $entry there yourself"
+    cat "$temporary/after" >"$file"
+    (fetch_project) || { status=$?; cat "$temporary/before" >"$file"; echo "tower: $file is as it was" >&2; exit $status; }
+    echo "$name $version: (import ($name ...))"
+}
+vendor_project() {
+    fetch_project
+    vendor=${project}vendor
+    [ ! -e "$vendor" ] || [ -f "$vendor/versions" ] || fail "$vendor exists, and is not made by 'tower vendor'"
+    grep '^use' "$temporary/uses" >"$temporary/used" || { rm -rf "$vendor"; echo "nothing to copy"; return; }
+    mkdir "$temporary/vendor"
+    while read -r _ name repository version place; do
+        cp -r "$place" "$temporary/vendor/$name"; echo "$name $repository $version"
+    done <"$temporary/used" >"$temporary/versions"
+    chmod -R u+w "$temporary/vendor"; mv "$temporary/versions" "$temporary/vendor/versions"
+    rm -rf "$vendor"; cp -r "$temporary/vendor" "$vendor"
+    echo "$vendor: $(wc -l <"$vendor/versions") projects"
+}
+publish_project() {
+    fetch_project
+    version=$(sed -n 's/^project [^ ]* //p' "$temporary/uses")
+    [ "$version" != none ] || fail "project.scm says no (version \"1.0.0\")"
+    ! grep '^path' "$temporary/uses" >"$temporary/paths" ||
+        fail "others do not have what is used by a path: $(cut -d' ' -f2 "$temporary/paths" | tr '\n' ' ')"
+    [ "$(git -C "${project:-.}" rev-parse --show-prefix 2>/dev/null || echo none)" = "" ] || fail "the project must be the top directory of a git repository"
+    [ -z "$(git -C "${project:-.}" status --porcelain)" ] || fail "commit first: git status shows changes, or files that git does not know"
+    ! git -C "${project:-.}" rev-parse -q --verify "refs/tags/v$version" >/dev/null || fail "there is a version $version already: a version never changes, take the next one"
+    set -- "${project}"tests/*.scm
+    [ ! -e "$1" ] || "$0" test || fail "not published: a test fails"
+    git -C "${project:-.}" tag -a "v$version" -m "Version $version"
+    echo "Version $version is the tag v$version. Others can use it after: git push origin v$version"
+}
+
 test_project() {
     [ $# -gt 0 ] || { [ -d "${project}tests" ] || fail "the project has no directory tests"; set -- "${project}"tests/*.scm; }
     [ -e "$1" ] || fail "there is no test $1"
@@ -187,6 +296,11 @@ case $1 in
         "$0" "${project}src/main.scm" -o "${project}build/$name" "$@"
         exit ;;
     test) shift; in_project; test_project "$@"; exit ;;
+    add|fetch|vendor|publish)
+        case $1 in add) [ $# = 2 ] || fail "usage: tower add repository[@version]" ;; *) [ $# = 1 ] || fail "usage: tower $1" ;; esac
+        in_project; [ -x "$root/build/tower-r7rs" ] || fail "$root/build/tower-r7rs does not exist yet: run make in $root"
+        temporary=$(mktemp -d); trap 'chmod -R u+w "$temporary"; rm -rf "$temporary"' EXIT
+        "$1_project" "$2"; exit ;;
     run)
         if [ $# = 1 ] || [ "$2" = -- ]; then
             find_project || fail "usage: tower run prog.scm argument ...; or, in a project, tower run -- argument ..."

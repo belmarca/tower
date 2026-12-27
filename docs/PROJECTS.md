@@ -26,16 +26,38 @@ use is left out. Therefore projects are to be shared as source, never compiled.
 **An executable** needs only glibc where it runs (README, Requirements). `LDFLAGS=-static tower build` makes one that needs nothing
 at all, twice as large (830 KB became 1.7 MB). The linker's warning about `dlopen` is only of interest to programs that compile code while they run.
 
-## To be decided: projects of others
+## Projects of others
 
-This is a proposal; nothing of it is built.
+    $ tower add github.com/ann/json          # its newest version; or github.com/ann/json@1.2.0
+    $ tower fetch                            # in a fresh copy of a project: get what it uses, and check that it is what it was
+    $ tower vendor                           # copy all of it into vendor/: then builds need neither network nor cache
+    $ tower publish                          # test, and make the tag that is a version; you push it
 
-    (uses (json "github.com/ann/scheme-json" "1.2.0"))
+`tower add` writes into `project.scm`, and says how to import it:
 
-- **Go's model**: a version is a git tag; there is no registry to run, and none that can go away. Each project names the *least* version it needs, and the
-  build takes the highest of these ("minimal version selection", Russ Cox, <https://research.swtch.com/vgo-mvs>). So the same files always give the same
-  build, without a solver or a file of locked versions. `project.sums` has a hash of each used project: a tag that was moved is an error.
-- **Cargo's commands**: `tower add`, `fetch`, `vendor` (copies all into the project, for builds without a network), `publish` (checks, tests, tags).
-- **Nothing runs while something is fetched or built**: no build scripts. A C library is named in the source (`host-link`, HOST.md).
-- **No environments** as in Python: they exist as installed packages are shared by all programs there. Here each project says what it uses.
-- Packages of Snow (<https://small.r7rs.org/wiki/Snow/>), R7RS's common archive, could be used, too.
+    (uses (json "github.com/ann/json" "1.2.0"))
+
+**A version is a git tag**, `v1.2.0`. There is no registry: whoever can push to a repository can publish. An address is `host/path` (by https),
+`ssh://...` or `file:///...`; the project must be the top directory of the repository.
+
+**Which version?** `project.scm` names the least one that will do. If several projects use `json`, the build takes the highest version that one of them
+names, and never a newer one that nobody asked for. This is "minimal version selection", from Go (Russ Cox,
+<https://research.swtch.com/vgo-mvs>). So the same files always give the same build, there is no solver, and no file of locked versions. Versions whose first number differs
+need not be compatible: if two are asked for, that is an error.
+
+**`project.sums`** has a hash for each version that somebody asks for. Keep it in git with `project.scm`. If a tag was moved, `tower fetch` and all builds stop.
+
+**Where they are**: in `~/.cache/tower/projects/github.com/ann/json@1.2.0/`, for all projects of a user, read-only (`XDG_CACHE_HOME`, or
+`TOWER_PROJECTS`, say another place). Positions in backtraces and in C do not contain that directory. If there is a `vendor/`, only that counts.
+
+**Working on two projects at once**: `(uses (json (path "../json")))` in your own project wins over what others say about `json`. `tower publish`
+refuses a project with such a path, as others do not have it.
+
+**What may run?** `tower add`, `fetch` and `vendor` run nothing of what they get: no hooks, no build scripts, no submodules; symbolic links become files.
+*Building* is another matter: procedural macros (`(tower syntax)`) run in the compiler, and host code (HOST.md) goes to gcc. So
+building somebody's project needs as much trust as running it.
+
+**Not Python's way**: virtual environments keep apart what is installed once for all programs. Here nothing is installed: each project says what it uses.
+
+The commands are those of Rust's Cargo. Later perhaps: packages of Snow (<https://small.r7rs.org/wiki/Snow/>), R7RS's common archive; several projects in one repository.
+Tests: `make check-projects`, with repositories in a directory instead of a server.

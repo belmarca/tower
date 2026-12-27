@@ -21,6 +21,7 @@
 ** There is a processor (an OS thread) for each core, started when the first
 ** green thread is. Each has a queue of threads ready to run; when it is empty,
 ** the processor steals from the others, and when nothing is found, sleeps.
+** (Work stealing: Blumofe, Leiserson, FOCS 1994.)
 */
 #define _GNU_SOURCE
 #include <time.h>

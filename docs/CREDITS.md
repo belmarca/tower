@@ -7,6 +7,13 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 
 | idea | from | where |
 |---|---|---|
+| Evaluation by closures: `eval`, the REPL and procedural macros | Feeley, Lapalme: *Using Closures for Code Generation*, Computer Languages 12(1), 1987, pages 47 to 66 | lib/eval.scm |
+| The collector | Cheney: *A Nonrecursive List Compacting Algorithm*, CACM 1970 | runtime/c/heap.c |
+| The shortest decimal digits of a flonum | Steele, White: *How to Print Floating-Point Numbers Accurately*, PLDI 1990; Burger, Dybvig: *Printing Floating-Point Numbers Quickly and Accurately*, PLDI 1996, which ours follows | lib/numbers.scm |
+| Quasiquotation | Bawden: *Quasiquotation in Lisp*, 1999 | src/r7rs.scm |
+| Patterns of macros | Kohlbecker, Wand: *Macro-by-Example*, POPL 1987 | src/patterns.scm |
+| Specialization | partial evaluation: Futamura, 1971; Jones, Gomard, Sestoft: *Partial Evaluation and Automatic Program Generation*, 1993 | src/specialize.scm, docs/SPECIALIZE.md |
+| Processors that steal threads from each other | work stealing: Blumofe, Leiserson: *Scheduling Multithreaded Computations by Work Stealing*, FOCS 1994 | runtime/c/scheduler.c |
 | Flonums inside of tagged words | Melançon, Serrano, Feeley: *Float Self-Tagging*, 2025 | runtime/c/word.h, docs/VALUES.md |
 | Hygiene | Flatt: *Binding as Sets of Scopes*, POPL 2016. Some names of syntactic forms are Racket's | src/scopes.scm, docs/EXPANDER.md |
 | Continuations that become jumps | `block` and `return-from` of Common Lisp; CMUCL (its internals manual, *ICR representation of non-local exits*) keeps local exits apart from the others, which alone need code at run time | src/lower.scm, docs/IR.md |
@@ -47,4 +54,5 @@ docs/FASTER.md lists more papers, with what each of them says.
 ## To be completed
 
 This page was begun on 25 December 2026 from the names that the sources mention. An idea that came from somewhere and is not named in the code is missing
-here, too. Whoever wrote a part adds what it owes.
+here, too. Whoever wrote a part adds what it owes. On 26 December the user missed Feeley and Lapalme; a search for other
+classic techniques found the collector, printing of flonums, quasiquotation, patterns, specialization and work stealing.

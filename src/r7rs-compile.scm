@@ -30,6 +30,7 @@
            (list 'call '(global %read-literal) (list 'quote (get-output-string port)))))))
 
 (set! installed-libraries (lambda () library-directory))
+(set! fetched-libraries (lambda () (fetched-projects)))
 
 (define unbound-names '())
 (set! warn-unbound

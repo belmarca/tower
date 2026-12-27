@@ -1,7 +1,8 @@
 ;;; eval.scm -- an evaluator for the core language produced by src/expand.scm.
 ;;;
-;;; "Closure generation": an expression is first converted to a procedure from
-;;; environments to values, once; running it then involves no analysis at all.
+;;; This is the technique of Marc Feeley and Guy Lapalme, "Using Closures for Code
+;;; Generation", Computer Languages 12(1), 1987: an expression is first converted to a procedure
+;;; from environments to values, once; running it then involves no analysis at all.
 ;;; Tail calls, call/cc, errors and garbage collection are inherited from the
 ;;; system we run on: procedures made here are ordinary procedures.
 ;;;
