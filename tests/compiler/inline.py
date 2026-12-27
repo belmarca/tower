@@ -40,6 +40,11 @@ PROGRAM = [
     # A wrapper that is assigned is the one of now.
     ('changed', '(define (wrap f l) (map f l)) (define (changed l k) (wrap (lambda (x) (* x k)) l))', 1, None,
      "(begin (set! wrap (lambda (f l) (list (f 7)))) (changed '(1 2) 3))", '(21)'),
+    # Another name for a procedure, or for a primitive, is as good as the first; but not if it is assigned.
+    ('renamed', '(define (triple x) (* x 3)) (define other triple) (define another other) (define size string-length)'
+     '(define (renamed s) (+ (another (size s)) (other 1)))', 0, 0, '(renamed "abcd")', '15'),
+    ('later-renamed', '(define again triple) (define (later-renamed n) (again n))', 0, 1,
+     "(let ((a (later-renamed 2))) (set! again (lambda (x) (- x))) (list a (later-renamed 2) (eq? other triple)))", '(6 -2 #t)'),
 ]
 GONE = ['small_innerOVERboth']                 # nothing in C has these names
 name_in_c = lambda name: name.replace('-', '_')
