@@ -1,4 +1,3 @@
-Type ,help for help.
 > > > > > ((mine 1) (my-when 2) (when 3) (my-when 3))
 > > compiled 4 procedures
 > ((my-when 4) (mine 4))

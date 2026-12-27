@@ -58,6 +58,7 @@ void  let_collect(struct processor *P);                 /* wait here if somebody
 
 size_t bytes_allocated(word *hp);                       /* so far, by all; hp: where our processor is now */
 word  collecting_ns(void);
+size_t heap_in_use(void);                              /* bytes, in whole blocks */
 size_t collection_count(void);                          /* so far */
 
 void  add_root(word *place);                            /* a C variable holding a value */

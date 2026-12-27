@@ -33,6 +33,18 @@ parenthesis at the cursor and its partner are shown. The keys are those of GNU R
 | alt-Return | a new line, though the expression is complete |
 | control-L; control-C; control-D | clear the screen; forget what was typed; leave, if nothing is typed |
 
+Below what you type stands the modeline:
+
+    > (define (f x)
+        x)
+     Scheme R7RS  ,help | ♜ Tower 0.1.0 6393cfe | heap 17 MB | 3 collections, 1.52 ms
+
+First the language, blue for Scheme and yellow for the core language, or the name of the one that `,in` has started. After an error, the level that we are in. Then the version, and the
+commit that Tower was built from, with a `+` if there were other changes; the memory in use, in blocks of 1 MB, and garbage collections so far, with the time they took. In a narrow terminal the last parts are left out.
+
+Long texts are shown apart, in `less`, so that they do not fill the session: `,ir`, `,c`, `,cpp`, `,asm`, `,explain`, `,expand` and `,help`. `TOWER_PAGER` names another program, which gets a file, like
+`fib.c`: with `TOWER_PAGER="vim -R"`, the C has colours; with `TOWER_PAGER=cat`, it stays in the session. Without a terminal, as in the examples here, everything is simply printed.
+
 The history is kept in `~/.tower_history`, which only you can read; `TOWER_HISTORY` names another file. `TOWER_EDITOR=no` turns the editor off; without a terminal, or with
 `TERM=dumb` as in Emacs, it is off.
 
@@ -41,7 +53,6 @@ The history is kept in `~/.tower_history`, which only you can read; `TOWER_HISTO
 What you type is evaluated by an interpreter. `,compile fib` makes machine code of `fib`; `,compile` of all that you have defined, and so these can call each other directly.
 
 ```repl tower
-Type ,help for help.
 > (define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
 > (define (twice n) (* 2 (fib n)))
 > (time (fib 20))
@@ -333,7 +344,6 @@ Pages are placed in a new directory in `/tmp` (or `TMPDIR`), and we do not remov
 `,m` expands the macro call at the head once. `,expand` goes on until there is none, inside as well, and says where each macro was defined:
 
 ```repl tower
-Type ,help for help.
 > (define-syntax swap! (syntax-rules () ((_ a b) (let ((t a)) (set! a b) (set! b t)))))
 > ,m (swap! x y)
 (let ((t x)) (set! x y) (set! y t))
@@ -368,7 +378,6 @@ returns, there is a stop after it, with its value. At each stop you are in the R
 ```
 
 ```repl tower
-Type ,help for help.
 > ,load "shapes.scm"
 > ,step (total '(3 4))
 stopped at a call of total
@@ -408,7 +417,6 @@ stopped after the call of area, which returns 6
 ## Breakpoints and errors
 
 ```repl tower
-Type ,help for help.
 > ,load "shapes.scm"
 > ,break area
 breakpoints: (area)
@@ -453,7 +461,6 @@ x
 ## Any value
 
 ```repl tower
-Type ,help for help.
 > (define-record-type point (make-point x y) point? (x point-x) (y point-y))
 > ,d (make-point 1 "two")
 record point
@@ -481,7 +488,6 @@ A library, in a file next to us:
 ```
 
 ```repl tower
-Type ,help for help.
 > (import (greeting))
 > (define (welcome name) (string-append (greet name) "!"))
 > ,compile welcome
@@ -516,7 +522,6 @@ Libraries that import a changed one are loaded again with it, and threads that r
 There is no back end of our own for machine code; but host code is C, and there `asm` is allowed. The procedure is compiled at once. [HOST.md](HOST.md) says what the types mean.
 
 ```repl tower
-Type ,help for help.
 > (import (tower host))
 > (define-host (popcount (n int64)) int64
     (c "long r;"

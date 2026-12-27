@@ -52,9 +52,9 @@ from the seed, and is needed too when `make quick` fails though the sources are 
 - **Going back in time.** `bin/tower record prog.scm` writes a small log of the run, with threads; `bin/tower replay
   prog.replay` repeats it exactly, and in `bin/tower debug --replay prog.replay`, `,back` goes back, and `,when x` goes to
   where x got its value. [docs/REPLAY.md](docs/REPLAY.md)
-- **A profiler that costs nothing.** `bin/tower profile prog.scm` shows where the time goes,
-  by procedure and by line, in the same code that you would run without it; `-o file`
-  is for flame graphs. `,profile expression` in the REPL.
+- **A profiler that costs next to nothing.** `bin/tower profile prog.scm` samples the stack and shows where the time goes,
+  by procedure and by line; `-o file` is for flame graphs. To keep calls visible, one optimization is off in the program:
+  short calls that need no frame ([leaves](docs/DIRECT.md#leaves)). `,profile expression` in the REPL.
 - **Native code in the REPL.** `,compile` turns what you have defined into machine
   code in a fraction of a second, and loads it into the running system; `,compile fib` does so for one procedure, and `,asm fib` shows it.
 - **Code that changes while it runs.** Change a file and say `(use "file.scm")` again, or `(import (library))` in R7RS: the running

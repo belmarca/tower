@@ -135,6 +135,8 @@
                 (if (top-level-form? x) (expand-program (list x) module)
                     (in-module module (lambda () (expand-r7rs x (module-scopes module)))))))))))))
 
+(set! language-name (lambda () (if (eq? compiler-language 'r7rs) "Scheme R7RS" "Scheme R7RS, strict")))
+(set! language-colour (lambda () "1;37;44"))
 (set! names-to-complete
   (lambda ()
     (let loop ((set (module-scopes (cdr our-world))) (names '()))
@@ -142,7 +144,7 @@
           (loop (scopes-others set)
                 (let ((l (scope-bindings (scopes-newest set)))) (append (if (list? l) (map car l) (table-keys l)) names)))))))
 
-(set! show-source (lambda (x) (pretty-print (core-source x) stdout)))
+(set! show-source (lambda (x) (pretty-print (core-source x))))
 
 ;; Typed as f, it is main:f in the core, or something imported.
 (set! meaning

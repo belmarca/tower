@@ -152,7 +152,10 @@ defined, not the lines inside; after `,compile`, those are there too.
 from `(tower time)`, which the REPL and files without imports have.
 
 **How it works.** With each tick of processor time (4 ms on many systems, so give it a second or more), the stack is looked at,
-at the next space test. A loop whose turns take about as long as a tick can be in step with it, which distorts the result. The code is exactly that of `tower run`; only the tables that describe it have one more field, the
+at the next space test. A loop whose turns take about as long as a tick can be in step with it, which distorts the result. 
+**It is not quite the code of `tower run`:** leaves ([DIRECT.md](DIRECT.md#leaves)) are off in what the profiler compiles, so that a procedure that is called shows up as itself. A small one that is called
+often may therefore look dearer than it is without the profiler: before you make it faster, time the whole program. In the library and in modules compiled before, leaves are on, and
+their time counts for the caller. Otherwise the code is the same; the tables that describe it have one more field, the
 line. So a line that contains no call and no loop is not listed: its time belongs to the latest call before it, or to
 the loop around it, or to where the procedure starts. The time of a small procedure that never tests for space belongs to its
 caller, and that of the garbage collector to whoever ran next. In R7RS programs, only procedures and loops have lines.

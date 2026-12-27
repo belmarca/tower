@@ -14,6 +14,7 @@
 (define edit-row 0)                      ; of the cursor, below the start of the prompt, as drawn last
 (define edit-rows 0)                     ; of the end of the text
 (define edit-width 80)
+(define edit-modeline "")                ; shown below the text while it is edited
 (define edit-input (%make-input "terminal" 0 (make-string 256 0) 0))     ; keys typed ahead stay here
 
 (define (can-edit?)
@@ -110,7 +111,7 @@
            (set! edit-row (car cursor))
            (set! edit-rows row)
            (write-string (string-append* (reverse (cons* (if (> (cdr cursor) 0) (code (number->string (cdr cursor)) "C") "") "\r"
-                                                         (if (> row (car cursor)) (code (number->string (- row (car cursor))) "A") "") out)))
+                                                         (code (number->string (- (+ row 1) (car cursor))) "A") edit-modeline "\r\n" out)))
                          stdout)
            (flush-output stdout))
           ((= (byte-ref s i) 10) (loop (+ i 1) (+ row 1) margin (cons* (make-string margin 32) "\r\n" out)))
@@ -124,7 +125,7 @@
 ;; To below the text; after that the program can write.
 (define (leave-text)
   (if (> edit-rows edit-row) (write-string (code (number->string (- edit-rows edit-row)) "B") stdout))
-  (write-string "\r\n" stdout)
+  (write-string (string-append "\r\n" (code "J")) stdout)              ; the modeline goes
   (flush-output stdout)
   (set! edit-row 0) (set! edit-rows 0))
 
@@ -275,7 +276,7 @@
                           (let loop ((i i)) (if (and (> i 0) (in-word? (- i 1))) (loop (- i 1)) i))))
 
 ;; whole-lines?: Return always ends it, as in languages whose texts we do not know.
-(define (edit-expression prompt whole-lines?)
+(define (edit-expression prompt whole-lines? modeline)                    ; modeline: from the width to a string, see src/repl.scm
   (define older #f)                      ; entries of the history not yet shown,
   (define newer '())                     ; and those after the one that is shown; the last is what was typed
   (define column #f)                     ; that up and down try to keep
@@ -354,6 +355,7 @@
   (if (not history) (read-history!))
   (fresh!)
   (set-width!)
+  (set! edit-modeline (modeline edit-width))
   (write-string (code "?2004h") stdout)
   (draw prompt)
   (let ((text (next)))
@@ -363,16 +365,14 @@
     text))
 (define (key-typed-ahead?) (< (input-port-pos edit-input) (input-port-end edit-input)))
 
-;; What was typed after the Return belongs to the program, if that reads; what it leaves are keys again. A line ends with 13 for us, 10 for it.
+;; What was typed after the Return belongs to the program, if that reads; what it leaves are keys again.
 (define (take-keys!)
   (let ((s (substring (input-port-buffer edit-input) (input-port-pos edit-input) (input-port-end edit-input))))
     (set-input-port-pos! edit-input (input-port-end edit-input))
-    (exchange s 13 10)))
+    s))
 (define (give-keys! s)
-  (let ((all (string-append (exchange s 10 13) (exchange (take-keys!) 10 13))))
+  (let ((all (string-append s (take-keys!))))
     (set-input-port-buffer! edit-input all) (set-input-port-pos! edit-input 0) (set-input-port-end! edit-input (string-length all))))
-(define (exchange s from to)
-  (let loop ((i 0)) (if (= i (string-length s)) s (begin (if (= (byte-ref s i) from) (byte-set! s i to)) (loop (+ i 1))))))
 
 (define (set-width!) (let ((w (%edit-terminal 0 #t))) (set! edit-width (if (and w (> w 10)) w 80))))
 

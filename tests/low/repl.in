@@ -14,7 +14,8 @@
 (sum-bytes "abc")
 (define (f s) (list (sum-bytes s) (string=? s "abc")))
 (f "abc")
-,compile f
+,compile
+f
 (f "abc")
 ,ir four-times
 ,c four-times

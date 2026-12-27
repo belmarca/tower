@@ -449,7 +449,7 @@ SEGMENT(rt_edit_terminal)
         if (!registered++) atexit(restore_terminal);
         struct termios t = usual_terminal;
         t.c_lflag &= ~(tcflag_t)(ICANON | ECHO | IEXTEN);
-        t.c_iflag &= ~(tcflag_t)(IXON | ICRNL | INLCR | ISTRIP);
+        t.c_iflag &= ~(tcflag_t)(IXON | INLCR | ISTRIP);    /* Return stays 10: what is typed ahead may be for the program */
         t.c_cc[VMIN] = 1;
         t.c_cc[VTIME] = 0;
         if (tcsetattr(fd, TCSADRAIN, &t)) RETURN(FALSE);
