@@ -59,10 +59,33 @@ server is a benchmark that does its protocol properly. It is not a finished prod
 
 **The clock of this machine is slow, which puts Go and Node at a disadvantage.** The kernel uses the HPET here, as it does not trust the
 processor's own counter. Reading the time is then a system call of 1.45 µs, instead of some 0.03 µs in the program itself. Go reads it
-some 30 times for each request, Node 6 to 17 times, Tower once. For Go that is about 45 µs of each request. The second table of CPU
-times takes this into account. Expect Go to be closer to us on a machine with a good clock.
+some 30 times for each request, Node 6 to 17 times, Tower once. For Go that is about 45 µs of each request. The tables do
+not correct this. Expect Go and Node to be closer to us on a machine with a good clock.
 
-@@RESULTS@@
+## Results, provisional
+
+**These numbers are disturbed**: the load average was 31 to 45 on 16 hardware threads, each measurement took only an eighth of a second, and
+there were three rounds. They show an order, no more. Small and medium files are missing. To be replaced by a run of all of it on a quiet machine
+(2026-12-27, Ryzen 7 PRO 6850U, gcc 16.2, Go 1.27.5, Node 24.22).
+
+Requests/s:
+
+| | Tower | gxhttpd | gxhttpd, 512 MB | gxhttpd, 256 MB, l25 | Go | Node |
+|---|--:|--:|--:|--:|--:|--:|
+| **1 worker**, new connections: large | 3048 | 304 | 360 | 408 | 1240 | 0 |
+| calc | 12360 | 3136 | 4640 | 4296 | 4040 | 1032 |
+| **1 worker**, kept connections: large | 2072 | 288 | 368 | 360 | 1440 | 0 |
+| calc | 23368 | 8048 | 8408 | 7192 | 7552 | 2336 |
+| **4 workers**, new connections: large | 3424 | 2240 | 1720 | 2016 | 3240 | 96 |
+| calc | 17264 | 7720 | 12848 | 12280 | 6920 | 2528 |
+| **4 workers**, kept connections: large | 1992 | 2104 | 1800 | 2216 | 3240 | 112 |
+| calc | 30560 | 19888 | 28104 | 25280 | 15776 | 7784 |
+
+A 0 means that no answer was complete within so short a time. Most memory, in MB, with 1 and 4 workers: Tower 14 and 30, Go 16 and 18, Node 102 and
+468, gxhttpd 518 and 1572 (691 and 2375, 638 and 1955 with the larger heaps); for several processes, pages that they share count for each.
+
+Where Tower lost here: large files with 4 workers and kept connections, to Go, and by a little to gxhttpd. Whether that is so on a quiet
+machine, and why, is open.
 
 ## What it showed about Tower
 
@@ -73,7 +96,7 @@ Two causes were in the runtime. The changes help every program with sockets and 
 
 - **Closing a file held the lock of the scheduler.** The kernel needs tens of microseconds to close a socket, as it sends a packet;
   meanwhile no processor could look for work or register a file to wait for. Now `poll_close` (`runtime/c/poll.c`) closes without the
-  lock. The same server with the old and the new runtime, by turns, medians of 7 runs, load average 13 to 25:
+  lock. The same server with the old and the new runtime, by turns, medians of 7 runs, load average 13 to 25 (disturbed, too, but both in the same way):
 
   | 4 workers | before | after |
   |---|--:|--:|
