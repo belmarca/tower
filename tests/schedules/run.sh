@@ -84,6 +84,9 @@ bug leaving "time slices" scheduler.c \
 # One who waits enters the queue, but does not look whether it is to be interrupted.
 bug no-look-back "raise: ends a wait for a value" threads.scm \
     's|(if (procedure? (thread-pending me)) (%wake-early! me))||'
+# The timer of an operation with a time limit came before its thread was in the queue: that has to look at the clock once more.
+bug time-passed "never free" threads.scm \
+    's|(if (and (eq? value #t) (%late? until)) (%wake-early! me))||'
 # select: the timer started before the stack of its thread was saved.
 bug timer-too-early "select: timeout" threads.scm \
     's|(%wait choice (lambda (me) (if until (%sleep-until (choice-timer choice) until)) (make-offers choice)))|(if until (%sleep-until (choice-timer choice) until)) (%wait choice (lambda (me) (make-offers choice)))|'

@@ -25,11 +25,22 @@
                                               (%frames->string (%without-threads (%without-control (call/cc error-frames))))))
                    (r7:current-error-port)))
 
-(define (r7:thread-join t)
-  (%wait-for-end t)
-  (if (thread-ok? t) (thread-result t)
-      (%with-binding 'failed-thread t (lambda () (r7:raise (thread-result t))))))
-(define (r7:touch t) (r7:thread-join t))
+;; Time limits: seconds can be any real number here.
+(define (%limit l) (if (and (pair? l) (car l)) (%from-now (r7:inexact (car l))) #f))
+(define (%otherwise l) (if (and (pair? l) (pair? (cdr l))) (cadr l) #f))
+
+(define (r7:thread-join t . limit)
+  (cond ((not (%wait-for-end t (%limit limit))) (%otherwise limit))
+        ((thread-ok? t) (thread-result t))
+        (else (%with-binding 'failed-thread t (lambda () (r7:raise (thread-result t)))))))
+(define (r7:touch t . limit) (apply r7:thread-join t limit))
+
+(define (r7:mutex-lock! m . limit)
+  (if (null? limit) (mutex-lock! m) (or (mutex-lock! m 0) (%lock-later! m (%limit limit)))))
+(define (r7:channel-send! c x . limit)
+  (if (null? limit) (channel-send! c x) (or (%try-send c x) (%send-later! c x (%limit limit)))))
+(define (r7:channel-receive! c . limit)
+  (if (null? limit) (channel-receive! c) (%receive! c (%limit limit) (%otherwise limit))))
 
 ;; f is applied like by `map', each time in a thread of its own. An error is reported, or handled,
 ;; only here: see `%spawn-helper'.
@@ -55,5 +66,6 @@
 
 ;; The mutex is not ours while we wait. Whoever makes us leave from here, by an exception
 ;; or a continuation, will find it locked, as those inside of `with-mutex' expect.
-(define (r7:wait-in! room m)
-  (r7:dynamic-wind (lambda () #f) (lambda () (%wait-in! room m)) (lambda () (%keep! m))))
+(define (r7:wait-in! room m . limit)
+  (let ((until (%limit limit)))
+    (r7:dynamic-wind (lambda () #f) (lambda () (%wait-in! room m until)) (lambda () (%keep! m)))))

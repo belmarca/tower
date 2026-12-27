@@ -96,8 +96,7 @@
     vector-length vector-ref vector-set! vector?
     fixnum? flonum?                     ; of (tower declare)
     ;; of (tower threads)
-    channel-close! channel-for-each channel-receive! channel-send! channel? current-thread mutex-lock! mutex-owner
-    mutex-unlock!
+    channel-close! channel-for-each channel? current-thread mutex-owner mutex-unlock!
     mutex? new-channel new-mutex new-waiting-room notify-all! notify-one! thread-interrupt! thread-name
     thread-raise! thread-yield thread?
     specialize))
