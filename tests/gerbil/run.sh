@@ -16,7 +16,7 @@ times= n=3; [ "$1" != --times ] || { times=1; n=${2:-3}; }
 fail() { echo "Gerbil: FAILED: $1"; [ ! -f "$2" ] || head -20 "$2"; exit 1; }
 programs="records tables match macros strings"
 cp "$here"/programs/*.ss "$here"/gambit*.s* "$tmp"; cd "$tmp" || exit 1
-mkdir home; GERBIL_PATH=$tmp/home "$gxc" -S -s -d "$tmp" runtime.ss records.ss tables.ss match.ss macros.ss strings.ss > log 2>&1 || fail "gxc" log
+mkdir home; GERBIL_HOME=${GERBIL_HOME:-$gambit} GERBIL_PATH=$tmp/home "$gxc" -S -s -d "$tmp" runtime.ss records.ss tables.ss match.ss macros.ss strings.ss > log 2>&1 || fail "gxc" log
 cat > all.scm <<'END'
 (define all#main (lambda (name . arguments)
   (apply (case (string->symbol name)
