@@ -424,7 +424,7 @@ mkdir "$parts" 2>/dev/null || { parts=$temporary/parts; mkdir "$parts"; }
 trap 'rm -rf "$temporary" "$parts"' EXIT
 FILE=$c TO=$parts/ awk -f "$root/runtime/c/parts.awk" < "$c"
 
-# Parts with counted loops over doubles (src/counted.scm) are compiled for vector instructions; for others, that only takes time.
+# Parts with counted loops (src/counted.scm) are compiled for vector instructions; for others, that only takes time.
 # In the directory TOWER_PARTS, with nothing else in it, the objects are kept for the next time: make says so for the compiler.
 # Their names are hashes of all that gcc makes them from. That lines have moved does not matter without -g; with host code,
 # other headers may have changed.
