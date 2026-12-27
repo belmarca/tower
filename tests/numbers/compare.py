@@ -19,12 +19,16 @@ SIZES = [1] * 6 + [2] * 6 + [3, 4, 5, 8, 13, 24, 29, 30, 31, 47, 48, 49, 50, 51,
 SPECIAL = [0, 1, 2, 3, 10, 2**30, 2**53 - 1, 2**53, 2**53 + 1, 2**59, 2**60 - 1, 2**60, 2**60 + 1, 2**61, 2**119,
            2**120 - 1, 2**120, 2**120 + 1, 2**180, 10**18, 10**36]
 
+DIGITS = [0, 1, 2, 2**59 - 1, 2**59, 2**59 + 1, 2**60 - 2, 2**60 - 1, 2**60 - 1]
+
 def natural(most):
     k = R.random()
     if k < .1: return R.choice(SPECIAL)
     size = R.choice([s for s in SIZES if s <= most])
     bits = R.randrange(60 * size - 59, 60 * size + 1)
     x = R.getrandbits(bits) | 1 << bits - 1
+    if k < .2:                          # digits where carries, or the guess for a digit of a quotient, go to the limit
+        return sum(R.choice(DIGITS + [R.getrandbits(60)]) << 60 * i for i in range(size))
     if k < .4:                          # long runs of ones and zeros
         for _ in range(R.randrange(1, 5)):
             i, j = sorted((R.randrange(bits), R.randrange(bits)))
@@ -62,6 +66,8 @@ def ask_integers(a, b):
     if b: l += [*truncated(a, b), a // b, a % b, math.gcd(a, b), Fraction(a, b)]
     ask('integers', [a, b], *l)
     ask('bits', [a, b], a & b, a | b, a ^ b, ~a, (a if a >= 0 else ~a).bit_length(), (a if a >= 0 else ~a).bit_count())
+def ask_division(b, q):                 # next to a multiple of b
+    if b: ask_integers(q * b + R.choice([0, 0, 1, -1, b - 1, b + 1, -b, R.randrange(b)]) * R.choice([1, -1]), b * R.choice([1, 1, -1]))
 def ask_nested(a, b):
     ask('nested', [a, b], a * a - b * b, a + b + a + 1, -a, a - b - 1 - b, a * b * a, int(a <= b), int(a >= b), int(a < b))
 
@@ -81,7 +87,7 @@ def ask_mixed():
 for i in range(count):
     ask_mixed(); ask_mixed(); ask_mixed()
     most = largest if i % 10 == 0 else 51 if i % 3 == 0 else 5
-    ask_integers(*pair(integer, most)); ask_nested(*pair(integer, most)); ask_nested(*pair(ratio, 5))
+    ask_integers(*pair(integer, most)); ask_division(natural(most), natural(most)); ask_division(natural(3), natural(3)); ask_nested(*pair(integer, most)); ask_nested(*pair(ratio, 5))
     a, s = integer(most), R.randrange(-300, 300)
     ask('shift', [a, s], a << s if s >= 0 else a >> -s)
     a = natural(most)

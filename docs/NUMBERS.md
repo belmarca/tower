@@ -112,49 +112,49 @@ Now a segment reached only by returning from exact arithmetic does its own opera
 
 Every number has one representation: no digit is 0 at the top, and what fits in a fixnum is a fixnum. Digits are stored
 as fixnums. That costs 3 bits of 64, and in exchange all of the arithmetic is written in Tower; reading a digit is
-reading a word. Kinds from 16 on are not scanned by the collector.
+reading a word. Kinds from 16 on are not scanned by the collector. What the loops do with them in between, on words, is their business.
 
 Sign and magnitude, rather than two's complement, since multiplication and division, where the time goes, want
 magnitudes. The bitwise operations convert, with carries, in the same pass that computes the result.
 
-*Rejected*: 64-bit digits (untagged words in registers would break the first invariant of VALUES.md, and each
-operation would be a primitive); 30-bit digits (no new primitive needed, but four times as many products); lists
-of digits, as before in R7RS programs.
+*Rejected*: 64-bit digits (every look at a digit would need a low-level procedure, also where it does not matter how long that takes: it
+would save 6% of the digits, 12% of the products); 30-bit digits (four times as many products); lists of digits, as before in R7RS programs.
 
-### The primitive for products
+### Loops on words
 
-The one thing that cannot be said with fixnums is the high half of a product. We propose
+The inner loops are [low-level procedures](LOWLEVEL.md), in `lib/digit-loops.scm`: one step for everybody else, without frames. For numbers of 2
+to 10 digits this matters more than the algorithm: a sum used to be nine calls of ordinary procedures, some with seven arguments, around a loop of some
+ns; now `%integer+` tests what it has, takes space, and calls one or two C functions, and so do products and divisions. Steps are kept below some
+10 µs: longer loops are divided by an ordinary procedure around them.
 
-    (%low-digit a b c d e f)    (%high-digit a b c d e f)
+A digit d is the word 8 d in memory, and nothing is shifted to compute with it. 8 a times 2 b is 16 a b: so the *high word* of the product is the carry, and
+the low one, shifted by one bit and without its last three, is the digit to store. One product costs 1.2 ns with a row
+at a time. Rows of four digits need one carry, one load and one store for four products (0.85 ns each); two rows are used for what is left.
 
-the two digits, in base 2^60, of a b + c d + e + f. All are digits, except that f, like the high part of the result, may be
-twice as large: it is the carry from one digit to the next. The definition says nothing of C or of registers. With
-128-bit arithmetic it is two multiplications and four additions; a target without it computes the same with products of
-30-bit halves; in JavaScript, with BigInt.
+Division by hand looks at the first two digits of the divisor as they would be if it had been shifted to have its highest bit set, and
+so at three of the dividend, but shifts neither. The quotient is written where the dividend becomes 0. `quotient` and `remainder` then copy the
+part they need, and no pair is made for both.
 
-Two products, since then one pass over a number does the work of two, with one carry instead of two and half of the
-loads and stores. Measured, with 60 digits, per product: 4.4 ns with one, 2.6 ns with two (GMP, in assembly: 1.0 ns).
-The compiler sees two operations with the same operands; GCC computes the product once.
-
-`%make-digits`, `%finish-digits!`, `%digit-ref`... access the objects. `%sum-fits?`, `%difference-fits?`, `%product-fits?`
-tell if both operands are fixnums and the result is one, too.
+`%new-digits` takes space for digits without clearing it (`%make-digits` clears it); with CHECK_HEAP there is rubbish in it.
+`%sum-fits?`, `%difference-fits?`, `%product-fits?` tell if both operands are fixnums and the result is one, too.
 
 ## Algorithms
 
 `lib/digits.scm`: natural numbers as ranges of digits, without any check. `lib/integers.scm`: signed integers.
 `lib/exact.scm`: ratios, flonums, and the names. Thresholds are in digits, measured by `tests/numbers/tune.scm`.
 
-- **Multiplication**: by hand, two digits at a time; from 48 (squares: 80) Karatsuba; from 700 transforms. These are
+- **Multiplication**: by hand, four digits at a time; from 48 (squares: 64) Karatsuba; from 700 transforms (`lib/digit-transforms.scm`). These are
   number-theoretic: modulo three primes of 58 bits, with Shoup's multiplication and Harvey's lazy reduction, sizes
-  2^k and 3 2^(k-1), and the Chinese remainder theorem at the end. They are exact: no rounding error to be
+  2^k and 3 2^(k-1), and the Chinese remainder theorem at the end. As a word has room for 64 times the prime, the way there reduces
+  nothing at all up to 2048 digits, and the way back one of four numbers. They are exact: no rounding error to be
   analysed, as there would be with flonums. The primes have roots of unity of order 2^40, so no number that fits in
   memory is too large. Toom-3 was not written: it would only serve between some 200 and 700 digits, and win little there.
-- **Division**: by a digit, with its inverse (Möller and Granlund); by hand; from 50 recursive (Burnikel and Ziegler);
+- **Division**: by a digit, with its inverse (Möller and Granlund); by hand; above some 2500 products recursive, down to 50 digits (Burnikel and Ziegler);
   from 4000 with an inverse found by Newton's method, or from 1000 if the divisor is used many times.
-- **Text**: divide by 10^(18 2^k), whose inverses are computed once; below 30 digits, 18 decimal digits at a time.
-  Reading is the same the other way round. In radix 2, 4, 8, 16 and 32 a digit is a whole number of characters.
-- **gcd**: Lehmer's, with cofactors of 30 bits. It is quadratic.
-- **Square root**: Zimmermann's, one division of half the size. **Powers**: squaring, with factors 2 taken out before.
+- **Text**: divide by 10^(18 2^k), whose inverses are computed once; up to 10 digits, 18 decimal digits at a time.
+  Reading is the same the other way round, from 40 digits on. In radix 2, 4, 8, 16 and 32 a digit is a whole number of characters.
+- **gcd**: Lehmer's, with cofactors of 30 bits. It is quadratic. Of two fixnums: Stein's, with shifts and differences.
+- **Square root**: Zimmermann's, one division of half the size; up to 120 bits by the root of a flonum and one step of Newton's method. **Powers**: squaring, with factors 2 taken out before.
 - **Modular powers** (`expt-mod`): windows of up to 5 bits, with Montgomery's reduction if the modulus is odd and
   below 150 digits; otherwise division by a prepared divisor. *They are not for secrets*: time depends on the data.
 - **Ratios**: sums and products with the small divisors of Knuth, 4.5.1.
@@ -180,8 +180,8 @@ square is exact, `inexact->exact` gives a ratio, `max` with a flonum is a flonum
 ## Tests
 
 `tests/numbers/run.sh`, part of `make check`. `compare.py` asks for some 41000 results on random numbers and compares them
-with Python's integers and fractions: sizes around each threshold, values around powers of 2 and 2^60, long runs
-of zeros and ones, conversions half way between two flonums. An R7RS program answers the same questions, but for those about
+with Python's integers and fractions: sizes around each threshold, values around powers of 2 and 2^60, digits like 2^60 - 1 and
+2^59, dividends next to a multiple of the divisor, long runs of zeros and ones, conversions half way between two flonums. An R7RS program answers the same questions, but for those about
 bits. `numbers.scm` tests what is described above, and laws of arithmetic, on many threads at once. The first and the last also with
 collections all the time, and the last with sanitizers. `run.sh -f` takes more numbers, and divides some of 30000 digits.
 
@@ -208,7 +208,43 @@ two procedures of the runtime.
 The executable is about twice as large (fib: 457 KB, then 859), compiling takes 1.7 to 2.2 times the processor time, and some
 100 000 instructions more run at the start. With `tower -s`, a program is compiled in 0.6 s, as the library is compiled once.
 
-**Large numbers**, milliseconds (`tests/numbers/bench/`):
+**Small sizes**, ns for one operation in an R7RS program, with the loop around it; the least of 5 to 9 runs by turns, at a load of 12 (2 digits: 30, so all
+systems take about twice as long as alone). *Before* is the version with loops in ordinary code:
+
+| | digits | before | now | Gambit | Chez |
+|---|--:|--:|--:|--:|--:|
+| a + b | 2 | 77 | 57 | 143 | 77 |
+|  | 10 | 57 | 34 | 89 | 55 |
+|  | 100 | 232 | 112 | 242 | 313 |
+| a b | 2 | 106 | 71 | 176 | 122 |
+|  | 10 | 262 | 184 | 588 | 540 |
+|  | 100 | 13.6 µs | 8955 | 41.7 µs | 49.8 µs |
+| quotient, 2n by n | 2 | 434 | 145 | 699 | 194 |
+|  | 10 | 799 | 434 | 1853 | 750 |
+|  | 100 | 28.4 µs | 17.5 µs | 101.5 µs | 62.1 µs |
+| modulo, 2n by n | 2 | 441 | 130 | 592 | 220 |
+|  | 10 | 789 | 427 | 1812 | 787 |
+|  | 100 | 27.5 µs | 17.7 µs | 99.3 µs | 62.4 µs |
+| quotient by a fixnum | 2 | 246 | 54 | 184 | 66 |
+|  | 10 | 200 | 89 | 276 | 124 |
+|  | 100 | 1020 | 870 | 1735 | 1314 |
+| gcd | 2 | 801 | 306 | 1603 | 1346 |
+|  | 10 | 4040 | 4086 | 48.0 µs | 27.4 µs |
+|  | 100 | 117.7 µs | 108.9 µs | 1344.7 µs | 2969.5 µs |
+| exact-integer-sqrt | 2 | 946 | 129 | 853 | 591 |
+|  | 10 | 2410 | 1143 | 3394 | 1696 |
+|  | 100 | 11.8 µs | 6305 | 21.6 µs | 18.9 µs |
+| number->string | 2 | 1184 | 305 | 1699 | 2062 |
+|  | 10 | 2516 | 1012 | 5335 | 4489 |
+|  | 100 | 42.0 µs | 21.1 µs | 107.6 µs | 101.7 µs |
+| string->number | 2 | 1875 | 871 | 986 | 2900 |
+|  | 10 | 4765 | 2062 | 2638 | 15.2 µs |
+|  | 100 | 56.6 µs | 26.5 µs | 50.2 µs | 961.4 µs |
+| a a modulo b | 2 | 624 | 179 | 855 | 370 |
+|  | 10 | 1113 | 552 | 2331 | 1385 |
+|  | 100 | 37.8 µs | 24.4 µs | 133.3 µs | 114.2 µs |
+
+**Large numbers**, milliseconds (`tests/numbers/bench/`), measured before the loops on words:
 
 | | Tower | Python 3.14 | Gambit | GMP, from C |
 |---|--:|--:|--:|--:|

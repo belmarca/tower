@@ -139,8 +139,9 @@ a string, `write-alike` of the prelude does it without them, after reading the s
 
 `planted.py` puts one bug at a time into a copy of the system, and runs up to 480 programs, in mode `gc` unless the table says
 something else. `planted.py --list` says what each one is. Without a bug, the same
-480 programs showed no difference. (macro-scope and lost-carry were tried before `r7rs.py` was last extended: the numbers may be
-others now.)
+480 programs showed no difference. (macro-scope was tried before `r7rs.py` was last extended: the number may be
+another now.) lost-carry has only sums of fixnums: that random programs carry out of the sum of two large integers is too rare, and
+`tests/numbers/compare.py` finds that.
 
 stack-frames, macro-scope, macro-literals, wind-order, wind-state and places have moved with the code since their numbers were
 found, and have not been tried again.
@@ -170,7 +171,7 @@ found, and have not been tried again.
 | interface-variables (`separate`) | 2 of 30, the first is number 1 |
 | interface-assigned (`separate`) | 21 of 30 |
 | macro-scope (`r7rs-eval`) | all of 30 |
-| lost-carry (`r7rs-eval`) | 2 of 30, the first is number 18 |
+| lost-carry (`r7rs-eval`) | 3 of 30, the first is number 18 |
 | macro-literals (`r7rs-eval`) | 1 of 30, number 12 |
 | wind-order (`r7rs-eval`) | 5 of 120, the first is number 38 |
 | wind-state (`r7rs-eval`) | 5 of 120, the first is number 32 |

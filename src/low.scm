@@ -49,6 +49,15 @@
     (flsqrt (double) double %flsqrt)                  (flfloor (double) double %flfloor)
     (word->double (word) double word->double pure)    (double->word (double) word double->word pure)
     (value->word (value) word value->word pure)       (word->value (word) value word->value pure)
+    (count-leading-zeros (word) word count-leading-zeros pure)     ; not of 0
+    (count-trailing-zeros (word) word count-trailing-zeros pure)
+    (wide* (word word) wide wide* pure)               (word->wide (word) wide word->wide pure)      ; all unsigned
+    (+ (wide wide) wide %wide+ pure)                  (+ (wide word) wide %wide+word pure)
+    (- (wide wide) wide %wide- pure)                  (- (wide word) wide %wide-word pure)
+    (< (wide wide) test %wide< pure)
+    (low-word (wide) word low-word pure)              (high-word (wide) word high-word pure)
+    (shift-left (wide word) wide %wide-shift-left pure) (unsigned-shift-right (wide word) wide %wide-shift-right pure)
+    (quotient (wide word) word %wide-quotient pure)   ; it must fit
     (load (word) word load pure reads)                (store! (word word) void store!)
     (load-byte (word) word load-byte pure reads)      (store-byte! (word word) void store-byte!)
     (load-double (word) double load-double pure reads) (store-double! (word double) void store-double!)
@@ -80,7 +89,7 @@
 
 ;; ---- Types ---------------------------------------------------------------------------------
 
-;; Every variable has one of the types word, double and value; one that is assigned,
+;; Every variable has one of the types word, wide, double and value; one that is assigned,
 ;; (cell T); and the result of an `if' that is a word on one path and a value on
 ;; another is `mixed', which is right as long as nobody uses it. A literal number is
 ;; a word or a double, any other literal a value.
@@ -171,7 +180,7 @@
 ;; ---- The form ----------------------------------------------------------------------------------
 
 (define (expand-define-primitive form)   ; ((name (parameter type) ...) result e ...)
-  (define (type? x) (memq x '(word double value)))
+  (define (type? x) (memq x '(word wide double value)))
   (define (bad message) (syntax-error (string-append "define-primitive: " message) (if (pair? form) (car form) form)))
   (if (not (and (list? form) (>= (length form) 3) (list? (car form)) (pair? (car form)) (symbol? (caar form))
                 (every (lambda (p) (and (list? p) (= (length p) 2) (symbol? (car p)))) (cdar form))))
@@ -180,7 +189,7 @@
          (types (map cdr params)) (ours? (not (in-library? source-file)))
          (name (if ours? (global-of short) short)) (previous (find-low-procedure name)))
     (if (not (and (every type? types) (or (type? result) (eq? result 'void))))
-        (bad "types are word, double and value, for a result also void:"))
+        (bad "types are word, wide, double and value, for a result also void:"))
     ;; The library is expanded again each time; other names can be reused only in the REPL.
     (if (and ours? (or (and (primitive short) (not (find-low-procedure short)))
                        (and previous (or (not interactive?) (in-library? (low-procedure-file previous))))))
@@ -194,7 +203,7 @@
       bad)
     (if ours? (set! new-low-procedures (cons name new-low-procedures)))
     ;; As a value it is an ordinary procedure, like other primitives.
-    (if (memq 'word (cons result types)) '(begin)
+    (if (any (lambda (t) (memq t '(word wide))) (cons result types)) '(begin)
         (let ((call (cons short (map car params)))) (list 'define-wrapper call call)))))
 (register-macro! 'define-primitive (lambda form (expand-define-primitive form)))
 
@@ -208,7 +217,7 @@
     (table-set! low-procedures name (make-low-procedure name params result source-file vars body))
     (apply add-primitive!
            (append (list name (length params) (kind-of-result result)) (if (eq? result 'double) '(alloc) '())
-                   (if (memq 'word (cons result (map cdr params))) '(low) '()) flags)))
+                   (if (any (lambda (t) (memq t '(word wide))) (cons result (map cdr params))) '(low) '()) flags)))
   (define (text x) (with-output-to-string (lambda () (display " ") (write (ir->datum x)))))
   (define (complain what . where) (bad (string-append* (append (list what) (map text where) '(", in")))))
   (declare! #f #f)                       ; it may call itself

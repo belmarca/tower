@@ -82,6 +82,9 @@ X
 refused 'no such operation: (+ double word)' <<'X'
 (define-primitive (f (x double)) double (+ x 1))
 X
+refused 'no such operation: (* wide word)' <<'X'
+(define-primitive (f (x value)) value (word->fixnum (low-word (* (wide* 3 4) 5))))
+X
 refused 'no such operation: (load value)' <<'X'
 (define-primitive (f (x value)) value (word->fixnum (load x)))
 X
