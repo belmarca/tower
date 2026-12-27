@@ -91,30 +91,33 @@ Programs of ecraven's r7rs-benchmarks, 27 December 2026, with one line at the to
 
 | | puzzle | fft | simplex | quicksort | matrix | nqueens |
 |---|--:|--:|--:|--:|--:|--:|
-| `(not safe)` | 0.43 | 0.85 | 0.70 | 0.86 | 0.86 | 0.93 |
-| `(not safe) (fixnum)` | 0.38 | - | - | - | 0.78 | 0.53 |
+| `(not safe)` | 0.41 | 0.85 | 0.70 | 0.86 | 0.86 | 0.93 |
+| `(not safe) (fixnum)` | 0.39 | - | - | - | 0.75 | 0.53 |
 
-Seconds, a tenth of the usual iterations, the least of 9 runs by turns, on a busy machine (load 17 to 20 on 16 processors), so differences below 10% say nothing. Gambit has the same line, Chez Scheme `(optimize-level 3)`:
+Seconds, a tenth of the usual iterations, the least of 9 runs by turns, on a busy machine (load 12 on 16 processors): differences below some 15% say nothing. Gambit has the same line, Chez Scheme `(optimize-level 3)`:
 
 | | puzzle | fft | simplex | quicksort | matrix | nqueens |
 |---|--:|--:|--:|--:|--:|--:|
-| Tower | 0.40 | 0.058 | 0.23 | 0.87 | 0.29 | 1.11 |
-| Tower `(not safe)` | 0.29 | 0.054 | 0.19 | 0.88 | 0.27 | 0.87 |
-| Tower `(not safe) (fixnum)` | 0.21 | - | - | - | 0.27 | 0.76 |
-| Gambit | 0.82 | 0.23 | 0.51 | 0.91 | 0.43 | 1.44 |
-| Gambit `(not safe)` | 0.55 | 0.18 | 0.31 | 0.79 | crashes | 1.09 |
-| Gambit `(not safe) (fixnum)` | 0.41 | - | - | - | crashes | 1.01 |
-| Chez, level 2 | 0.55 | 0.80 | 0.62 | 0.85 | 0.32 | 0.95 |
-| Chez, level 3 | 0.24 | 0.76 | 0.52 | 0.72 | 0.23 | 0.93 |
+| Tower | 0.16 | 0.029 | 0.11 | 0.34 | 0.14 | 0.61 |
+| Tower `(not safe)` | 0.08 | 0.032 | 0.09 | 0.44 | 0.13 | 0.56 |
+| Tower `(not safe) (fixnum)` | 0.12 | - | - | - | 0.11 | 0.52 |
+| Gambit | 0.35 | 0.11 | 0.22 | 0.50 | 0.24 | 0.85 |
+| Gambit `(not safe)` | 0.23 | 0.09 | 0.15 | 0.46 | crashes | 0.73 |
+| Gambit `(not safe) (fixnum)` | 0.18 | - | - | - | crashes | 0.61 |
+| Chez, level 2 | 0.23 | 0.41 | 0.30 | 0.49 | 0.16 | 0.62 |
+| Chez, level 3 | 0.16 | 0.42 | 0.24 | 0.49 | 0.12 | 0.57 |
 
-`-`: `(fixnum)` would be wrong there, as `+` also adds flonums. Programs of bench/, in the core language, seconds of CPU, least of 7:
+Fewer instructions are not always less time. quicksort `(not safe)` is no faster than with tests, in one series of 25 runs 12% slower; and puzzle with `(fixnum)` is 20 to 27% slower than without, though
+its loops are then nearly those of C. Other alignment of the code changes neither. The reason is not known; the prediction of branches is a guess.
+
+`-`: `(fixnum)` would be wrong there, as `+` also adds flonums. Programs of bench/, in the core language, seconds of CPU, least of 9:
 
 | | matmul 400 | sha256 150 | sieve 20000000 | fannkuch 10 |
 |---|--:|--:|--:|--:|
-| C, gcc -O2 | 0.075 | 0.069 | 0.141 | 0.28 |
-| as it is | 0.23 | 0.19 | 0.17 | 0.46 |
-| `(not safe)` | 0.13 | 0.19 | 0.15 | 0.50 |
-| `(not safe) (fixnum)`; matmul: `(the flonum? ...)` at two reads | 0.13 | 0.13 | 0.13 | 0.46 |
+| C, gcc -O2 | 0.065 | 0.056 | 0.135 | 0.26 |
+| as it is | 0.15 | 0.13 | 0.19 | 0.35 |
+| `(not safe)` | 0.12 | 0.11 | 0.14 | 0.37 |
+| `(not safe) (fixnum)`; matmul: `(the flonum? ...)` at two reads | 0.13 | 0.12 | 0.11 | 0.33 |
 | instructions of the last, relative to the program as it is | 0.62 | 0.63 | 0.33 | 0.69 |
 
 What is still in the loops that C would not have:
@@ -123,7 +126,7 @@ What is still in the loops that C would not have:
 2. **Which kind of number?** `(not safe)` alone leaves the choice between fixnum, flonum and large number in each `+` and `<` of an R7RS program: half of nqueens. `(fixnum)` or `assume` takes it out.
 3. **The poll**: a compare with memory and a branch in each round.
 4. **Variables read again in each round**: globals, and boxes of variables that are assigned and captured. GCC cannot keep them in registers across a store into a vector.
-5. **Frames for calls of unknown procedures**, with all live variables saved and loaded again: quicksort, whose loops call a procedure that they get as an argument.
+5. **Frames around calls of unknown procedures**: in quicksort, whose loops call a procedure that they get as an argument, each turn loads all live variables from the frame and stores them again.
 6. One bit of each fixnum operation: indices are multiplied by 8 in advance, but bytes need a shift.
 
 ## How
