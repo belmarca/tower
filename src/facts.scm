@@ -19,11 +19,22 @@
       (let ((v (new-var name)))
         (table-set! global-variables name v)
         v)))
+(define (name-of-global v) (let ((e (find (lambda (e) (eq? (cdr e) v)) (table->list global-variables)))) (and e (car e))))
 ;; If atom a is the value of a global that never changes, the variable standing for that global.
 (define (descriptor a)
   (let ((s (and (record? a) (var-value a))))
-    (and (pair? s) (memq (car s) '(global %global)) (global-fixed? (global-info (cadr s)))
-         (global-variable (cadr s)))))
+    (and (pair? s) (memq (car s) '(global %global)) (descriptor-named (cadr s)))))
+(define (descriptor-named name)
+  (and (or (global-fixed? (global-info name)) (table-ref library-types name #f)) (global-variable name)))
+;; Compiled separately, a program knows nothing about the variables of the library, but for these, the types of records.
+(define library-types (make-table))
+(define (note-library-types! items)
+  (set! library-types (make-table))
+  (for-each (lambda (i)
+              (match i
+                (('define name ('prim '%record ''#f . _)) (if (global-fixed? (global-info name)) (table-set! library-types name #t)))
+                (_ #f)))
+            items))
 
 ;; ---- Types ---------------------------------------------------------------------------------
 

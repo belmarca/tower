@@ -1,0 +1,45 @@
+# Types over the whole program
+
+src/improve.scm follows each path through a procedure and drops the tests that cannot fail. What it knows ends with the procedure: a parameter, the
+result of a call, a captured or global variable and a field of a record could be anything. src/places.scm finds the types of these **places**.
+
+## How
+
+The type of a place is the join of the types of all that is ever stored there: `fix` with a range, `flo`, `pair`, a certain type of records and
+so on, one step up from there `num` or `record`, and in the end `any`.
+
+1. Suppose that nothing is stored anywhere, and that only `%main` runs.
+2. Go through this code with improve.scm itself, which tells what it sees being stored and called. What tests have shown on the way there counts, too.
+3. If the type of a place has changed, go again through all procedures that read it. Types only go up, ranges in few steps, so this ends.
+
+At the end, what we supposed is what we found, for all code that can run. Then improve.scm goes through the program once more and uses it.
+Procedures that were never reached are dropped, as all their calls were inlined, or nobody calls them.
+
+What is stored counts at all times: nothing depends on an order. So threads, assignments, errors, and continuations that are
+entered again change nothing.
+
+**After something that does not return** (`raise`, `error`, `exit`, a failed test) nothing is known to follow, so `(if (not (pair? x)) (error ...))` proves
+that `x` is a pair, everywhere after it. The code there is replaced by a trap that mentions the variables it
+needed, so that they stay in the backtrace. Procedures of the program that never return are treated as if they did, for the same reason.
+
+## Which code we must see
+
+All that can store something in the place. The unit is the program with its libraries (`define-library`), which are compiled together, also when Tower's own library is
+compiled separately, as `tower prog.scm -o prog` does. That library knows no name of the program; it gets values:
+
+| | what happens |
+|---|---|
+| a procedure that is used as a value | its parameters are `any`; its result still counts |
+| the descriptor of a record type that is used as a value, or a store into a record of unknown type | all fields of the type, or of all types, are `any` |
+| names that others know: what a module defines, all definitions of a program with modules | `any` |
+| a program that looks up variables by names that it computes: `eval`, `symbol-value` | the same |
+| the REPL, `tower debug`, `tower explore` | nothing is looked for: code comes later, or someone changes variables |
+
+## Why to believe it
+
+- Whatever is said to be a flonum is proved again by src/ir-check.scm, in each compilation, since C code that takes something else for a
+  double would compute nonsense: all arguments, results, captured variables and globals that are stored in such a place.
+- With `TOWER_CHECK_TYPES` in the environment, the compiled program tests all types that places.scm claims where it reads them, and stops with `%claim` if
+  one is wrong. The suites run with it; so do random programs with records in which one kind of store, once in a while, stores something else
+  (`fuzz.py --records`); planted errors show that they notice (`planted.py`).
+

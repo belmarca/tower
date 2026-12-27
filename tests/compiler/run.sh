@@ -26,6 +26,8 @@ $limited "$root/tools/compile-and-run" "$here/exits.scm" 1000000
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/exits.scm" 100000
 $limited "$root/tools/compile-and-run" "$here/unwinding.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/unwinding.scm" 20000
+$limited "$root/tools/compile-and-run" "$here/places.scm"
+TOWER_CHECK_TYPES=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/places.scm"
 $limited "$root/tools/compile-and-run" "$here/direct.scm"
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/direct.scm" 20000
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/slow-arithmetic.scm"
@@ -50,4 +52,5 @@ python3 "$here/fuzz/fuzz.py" --first 0 --count 120 --batch 30 --jobs "$JOBS" --m
 python3 "$here/fuzz/fuzz.py" --first 0 --count 2000 --batch 200 --jobs "$JOBS" --modes r7rs-eval
 python3 "$here/fuzz/fuzz.py" --control --first 0 --count 1000 --batch 200 --jobs "$JOBS" --modes r7rs-eval
 python3 "$here/fuzz/fuzz.py" --control --first 0 --count 100 --batch 50 --jobs "$JOBS" --modes r7rs-separate
+TOWER_CHECK_TYPES=1 python3 "$here/fuzz/fuzz.py" --records --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc
 python3 "$here/fuzz/fuzz.py" --direct --first 0 --count 60 --batch 30 --jobs "$JOBS" --modes gc

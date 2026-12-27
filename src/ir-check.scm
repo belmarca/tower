@@ -5,7 +5,8 @@
 ;; Checked: the shape of everything; that variables are bound once, before their
 ;; use, on every path; that direct calls, closures and gotos give their targets
 ;; what these expect; that variables said to hold flonums always do, or else hold
-;; numbers that are never needed except as doubles.
+;; numbers that are never needed except as doubles. If places.scm says that a parameter, a result, a captured or a global variable
+;; always holds a flonum, that is proved again: by looking at all that is stored there.
 
 (define (check-program program)
   (define (low? p) (eq? (car p) 'low))
@@ -37,6 +38,30 @@
 
        (define (complain what . where) (apply wrong (cons (string-append (symbol->string name) ": " what) where)))
 
+       ;; What places.scm says of flonums.
+       (define (claimed? slot) (eq? (slot-fact slot) 'flo))
+       (define (stored! slot a scope where) (if (and (claimed? slot) (not (flonum-value? a scope))) (complain "a place for flonums gets" a where)))
+       (define (all-stored! slots atoms scope where) (for-each (lambda (s a) (stored! s a scope where)) slots atoms))
+       (define (notes-of label) (table-ref procedure-notes label #f))
+       (define (claimed-value? s)        ; is the value of s a flonum, by such a claim?
+         (and (pair? s)
+              (let ((slot (case (car s)
+                            ((global %global) (table-ref global-slots (cadr s) #f))
+                            ((free) (let ((k (notes-of name))) (and k (list-ref (notes-free k) (cadr s)))))
+                            ((known) (let ((k (notes-of (cadr s)))) (and k (notes-result k))))
+                            (else #f))))
+                (and slot (claimed? slot)))))
+       (define (filter-by p? l of) (map car (filter (lambda (e) (p? (cdr e))) (map cons l of))))
+       (define (with-claim x s scope) (if (and x (claimed-value? s)) (cons (list 'flonum x) scope) scope))
+       (define (returned! s scope)       ; s: an atom, or the procedure whose result this is
+         (let ((k (notes-of name)))
+           (if (and k (claimed? (notes-result k)) (not (if (and (pair? s) (eq? (car s) 'known)) (or (memq (cadr s) never-return) (claimed-value? s) (never-returns? s))
+                                                           (flonum-value? s scope))))
+               (complain "said to return flonums, but returns" s))))
+       (define (never-returns? f) (let ((k (notes-of (cadr f)))) (and k (eq? (slot-fact (notes-result k)) 'none))))
+       (define (called-by-anybody label)
+         (let ((k (notes-of label))) (if (and k (any claimed? (notes-params k))) (complain "a value, but its parameters are said to be flonums:" label))))
+
        ;; scope: the variables and labels that can be used here
        (define (bind x scope)
          (cond ((not x) scope)
@@ -51,7 +76,7 @@
                 (if (not (memq a scope)) (complain "used where it is not bound:" a))
                 (if (table-ref doubles (var-id a) #f) (complain "maybe a fixnum, converted, but needed as it is:" a)))
                ((and (pair? a) (eq? (car a) 'quote)))
-               ((and (pair? a) (eq? (car a) 'proc)) (target (cadr a) 0 a))
+               ((and (pair? a) (eq? (car a) 'proc)) (called-by-anybody (cadr a)) (target (cadr a) 0 a))
                (else (complain "not an atom:" a))))
        (define (atoms l scope) (for-each (lambda (a) (atom a scope)) l))
 
@@ -75,8 +100,10 @@
              ((free) (index (cadr s) s))
              ((self) (count= s 1 s))
              ((global %global) (if (not (symbol? (cadr s))) (complain "not a name:" s)))
-             ((set-global!) (count= s 3 s) (atom (caddr s) scope))
-             ((closure) (target (cadr s) (length (cddr s)) s) (atoms (cddr s) scope))
+             ((set-global!) (count= s 3 s) (atom (caddr s) scope)
+              (if (table-ref global-slots (cadr s) #f) (stored! (table-ref global-slots (cadr s) #f) (caddr s) scope s)))
+             ((closure) (target (cadr s) (length (cddr s)) s) (atoms (cddr s) scope) (called-by-anybody (cadr s))
+              (if (notes-of (cadr s)) (all-stored! (notes-free (notes-of (cadr s))) (cddr s) scope s)))
              ((closure-set!) (count= s 4 s) (atom (cadr s) scope) (atom (cadddr s) scope)
               (if (not (fixnum? (caddr s))) (complain "not an index:" s)))
              ((cell cell-ref) (count= s 2 s) (atoms (cdr s) scope))
@@ -113,6 +140,7 @@
                                ((not (global-linked? (global-info (cadr f)))) (complain "no such procedure:" f))))
                         (else
                          (count= args (length (caddr p)) (cons f args))
+                         (if (notes-of (cadr f)) (all-stored! (notes-params (notes-of (cadr f))) args scope f))
                          (if (not (eq? (> (list-ref p 4) 0) (pair? (cddr f))))
                              (complain "closure missing, or not needed:" f))))))
                (else (atom f scope))))
@@ -155,15 +183,15 @@
 
        (define (walk t scope)
          (match t
-           (('let x s rest . _) (operation s scope) (holds x s scope) (walk rest (bind x (succeeded s scope))))
+           (('let x s rest . _) (operation s scope) (holds x s scope) (walk rest (with-claim x s (bind x (succeeded s scope)))))
            (('do s rest . _) (operation s scope) (walk rest (succeeded s scope)))
            (('call x f args rest . _)
             (callee f args scope)
             (if (not (flonum-call? f args (lambda (a) (flonum-value? a scope))))   ; see improve.scm
                 (holds x '(call) scope))
-            (walk rest (bind x scope)))
-           (('tail f args . _) (callee f args scope))
-           (('return a) (atom a scope))
+            (walk rest (with-claim x f (bind x scope))))
+           (('tail f args . _) (callee f args scope) (returned! f scope))
+           (('return a) (atom a scope) (returned! a scope))
            (('if c a b . _) (condition c scope) (walk a (shown c scope)) (walk b scope))
            (('join j params after body)
             (walk body (cons (list j params) scope))
@@ -177,7 +205,8 @@
            (_ (complain "not a tail expression:" t))))
 
        (for-each (lambda (p) (holds p '(call) '())) params)
-       (walk body (bind-all params '()))))
+       (let ((k (notes-of name)))
+         (walk body (append (if k (map (lambda (p) (list 'flonum p)) (filter-by claimed? params (notes-params k))) '()) (bind-all params '()))))))
     (_ (wrong "not a procedure:" proc))))
 
 ;; All that is said about effects, so also check-tests below, relies on the flags in prims.scm: does an operation whose

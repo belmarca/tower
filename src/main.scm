@@ -6,6 +6,7 @@
 ;;     tower --debug program.scm argument ...
 ;;     tower --profile program.scm argument ...
 ;;     tower --separate program.scm program         an executable from modules, see run.scm
+;;     tower --separate-ir program.scm              its IR, for people changing the compiler
 ;;     tower --module file.scm                      only compile this module
 ;;     tower --compile-library library.c
 ;;     tower --compile-exact-library library.c      with exact numbers of any size, docs/NUMBERS.md
@@ -29,6 +30,7 @@
 (include "lower.scm")
 (include "facts.scm")
 (include "improve.scm")
+(include "places.scm")
 (include "low.scm")
 (include "ir-check.scm")
 (include "live.scm")
@@ -54,6 +56,7 @@
 (main compile-file report repl
       (list (cons "--run" run) (cons "--debug" (debugger run)) (cons "--profile" (profiler run))
             (cons "--separate" (program-linker compile-program exact-program? report))
+            (cons "--separate-ir" (separate-ir compile-program report))
             (cons "--module" (module-compiler report))
             (cons "--compile-library" (library-compiler (lambda () (compile-library #f))))
             (cons "--compile-exact-library" (library-compiler (lambda () (compile-library #t))))

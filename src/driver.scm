@@ -42,17 +42,27 @@
       (generate-c (compile-library) port)
       (close-output-port port))))
 
+;; The IR of a main program as its executable gets it, when the library is compiled separately: to see, and to test, what
+;; the passes have found out.
+(define (separate-ir compile-program report)
+  (lambda (path rest)
+    (set! for-executable? #t)
+    (write-ir (compile path compile-program report) stdout)))
+(define (write-ir program port)
+  (for-each (lambda (p) (write (ir->datum p) port) (newline port)) (cddr program)))
+
 ;; compile-file: path -> IR; report: writes the message of a condition to stderr;
 ;; start-repl: gets the files to load first; commands: ((option . f) ...), where f
 ;; gets the path of a program and its arguments
 (define (main compile-file report start-repl commands arguments)
+  (if (environment-variable "TOWER_CHECK_TYPES") (set! check-types? #t))       ; improve.scm
   (let loop ((l arguments) (input #f) (output #f) (ir? #f))
     (cond ((null? l)
            (if (not input) (usage))
            (let* ((program (compile input compile-file report))
                   (port (if output (or-exit report (lambda () (open-output-file output))) stdout)))
              (if ir?
-                 (for-each (lambda (p) (write (ir->datum p) port) (newline port)) (cddr program))
+                 (write-ir program port)
                  (generate-c program port))
              (close-output-port port)))
           ((and (string=? (car l) "-o") (pair? (cdr l))) (loop (cddr l) input (cadr l) ir?))

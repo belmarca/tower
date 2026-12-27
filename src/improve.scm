@@ -2,7 +2,8 @@
 ;;
 ;;   clean       inline join points used once, unroll loops that never loop,
 ;;               do the first iteration of some loops separately
-;;   specialize-types  infer types along every path, drop checks that cannot fail
+;;   specialize-types  infer types along every path, drop checks that cannot fail. What comes from elsewhere, as parameters
+;;               and fields of records do, has a type if the whole program has been looked at: places.scm
 ;;   sweep       drop operations whose result is not used
 
 ;; ---- 1. Clean ----------------------------------------------------------------------------
@@ -181,6 +182,7 @@
   (define (result! type s) (set! result-type type) s)
   (if (atom? s) (result! (fact-of s) s)
       (let ((op (car s)))
+        (if searching? (note-stores! s))
         (cond ((assq op arithmetic-variants) => (lambda (v) (specialize-arithmetic s v)))
               ((and (assq op type-tests) (decided? (type-of (cadr s)) (cdr (assq op type-tests))))
                => (lambda (d) (result! 'bool (list 'quote (eq? d 'yes)))))
@@ -193,11 +195,14 @@
                  (result! 'bool (if (and wanted (eq? type wanted)) ''#t s))))
               ((and (eq? op '%root?) (not-negative? (caddr s) 8)) (result! 'bool ''#t))
               ((eq? op '%record) (result! (or (descriptor (cadr s)) 'record) s))
-              ((and (eq? op 'global) (global-fixed? (global-info (cadr s))))
-               (let* ((v (global-variable (cadr s))) (known (fact-of v)))
-                 ;; That it holds a flonum must be seen for each variable (src/ir-check.scm), so this is not passed on.
-                 (if (eq? known 'any) (begin (learn! v 'bound) (result! 'any s))
-                     (result! (if (memq known '(bound flo num)) 'any known) (list '%global (cadr s))))))
+              ((and (memq op '(global %global)) (global-fixed? (global-info (cadr s))))
+               (let* ((v (global-variable (cadr s))) (known (fact-of v)) (stored (global-fact (cadr s))))
+                 ;; That it holds a flonum must be seen for each variable (src/ir-check.scm), so what tests tell is not passed on.
+                 (if (eq? known 'any) (begin (set-fact! v (if (memq stored '(any none)) 'bound stored)) (result! stored s))
+                     (result! (if (memq known '(bound flo num)) stored known) (list '%global (cadr s))))))
+              ((memq op '(global %global)) (result! (global-fact (cadr s)) s))
+              ((eq? op 'free) (result! (free-fact (cadr s)) s))
+              ((eq? op '%record-ref) (result! (field-fact (type-of (cadr s)) (caddr s)) s))
               ((memq op '(closure self)) (result! 'closure s))
               (else (result! (result-fact s) s))))))
 
@@ -280,6 +285,54 @@
 (define (define-type! v type)
   (set! time (+ time 1))
   (if v (begin (set-var-type! v type) (set-var-sets! v time) (set-var-info! v (eq? type 'flo)) (set-var-value! v #f))))
+
+;; For what comes from elsewhere and is a word there, also if we know that it is a flonum.
+(define (define-word! v type) (define-type! v type) (if v (set-var-info! v #f)))
+
+;; In place of the code `rest' after something that does not return. The variables that `rest' needed are still mentioned, as the
+;; backtrace of an error shows those that are alive.
+(define (never-reached v rest)
+  (define-word! v 'any)
+  (let ((used (variables-needed rest)) (u (new-var 'unused)))
+    (if (null? used) (broken-claim ''#f)
+        (begin (define-word! u 'vector) (list 'let u (cons 'vector used) (broken-claim u))))))
+(define (variables-needed t)             ; which t does not define itself
+  (define defined '())
+  (define needed '())
+  (define (use! a) (if (and (record? a) (not (memq a defined)) (not (memq a needed))) (set! needed (cons a needed))) a)
+  (define (define! v) (set! defined (cons v defined)))
+  (let walk ((t t))
+    (case (car t)
+      ((let) (map-atoms use! (caddr t)) (define! (cadr t)) (walk (cadddr t)))
+      ((do) (map-atoms use! (cadr t)) (walk (caddr t)))
+      ((call) (map-atoms use! (caddr t)) (for-each use! (cadddr t)) (define! (cadr t)) (walk (list-ref t 4)))
+      ((tail) (map-atoms use! (cadr t)) (for-each use! (caddr t)))
+      ((if) (map-atoms use! (cadr t)) (walk (caddr t)) (walk (cadddr t)))
+      ((join) (for-each define! (caddr t)) (walk (cadddr t)) (walk (list-ref t 4)))
+      ((loop) (for-each use! (cadddr t)) (for-each define! (caddr t)) (walk (list-ref t 4)))
+      ((goto) (for-each use! (cddr t)))
+      (else (for-each use! (cdr t)))))
+  (reverse needed))
+
+;; To test places.scm: with TOWER_CHECK_TYPES in the environment, programs check all that it says when they run.
+(define check-types? #f)
+(define (broken-claim v) (list 'tail '(known %trap) (list ''%claim v ''#f)))
+(define (after-claim v type rest)        ; v has just got a value which has this type, or #f: this is no claim of places.scm
+  (define (check test) (list 'if test rest (broken-claim v)))
+  (define (check-bound op n rest) (if n (list 'if (list op v (list 'quote n)) rest (broken-claim v)) rest))
+  (cond ((not (and check-types? places? (not searching?) type v)) rest)
+        ((var? type)
+         (let ((d (new-var 'type)))
+           (list 'let d (list '%global (name-of-global type)) (check (list '%record? v d)))))
+        ((pair? type) (list 'if (list 'fixnum? v) (check-bound '%fx>= (cadr type) (check-bound '%fx<= (caddr type) rest)) (broken-claim v)))
+        ((eq? type 'num)
+         (let ((j (new-label 'number #f)))
+           (list 'join j '() rest (list 'if (list 'fixnum? v) (list 'goto j) (list 'if (list 'flonum? v) (list 'goto j) (broken-claim v))))))
+        ((find (lambda (e) (eq? (cdr e) type)) type-tests) => (lambda (e) (check (list (car e) v))))
+        (else rest)))
+(define (claims-at-start params types body)
+  (if (null? params) body
+      (after-claim (car params) (car types) (claims-at-start (cdr params) (cdr types) body))))
 
 (define (learn-from-test! s true?)
   (cond ((memq (car s) '(%fx= %fx< %fx> %fx<= %fx>=)) (learn-compared! (car s) (cadr s) (caddr s) true?))
@@ -407,9 +460,12 @@
 (define (specialize-types t)
   (case (car t)
     ((let) (let ((s (specialize-op (caddr t))))
-             (define-type! (cadr t) result-type)
-             (if (cadr t) (set-var-value! (cadr t) s))
-             (node4 'let (cadr t) s (specialize-types (cadddr t)) (cddddr t))))
+             (cond ((eq? result-type 'none) (node4 'let (cadr t) s (never-reached (cadr t) (cadddr t)) (cddddr t)))
+                   (else
+                    (let ((claim (and (pair? s) (memq (car s) '(free global %global %record-ref)) result-type)))
+                      ((if claim define-word! define-type!) (cadr t) result-type)
+                      (if (cadr t) (set-var-value! (cadr t) s))
+                      (node4 'let (cadr t) s (after-claim (cadr t) claim (specialize-types (cadddr t))) (cddddr t)))))))
     ((do) (let ((s (specialize-op (cadr t)))) (node3 'do s (specialize-types (caddr t)) (cdddr t))))
     ((call)
      (match t
@@ -421,14 +477,20 @@
                    (define-type! result 'any)
                    (node5 'call result f args
                           (specialize-types (node4 'let v (list '%need-flonum result (list 'quote (or op 'inexact))) rest at)) at)))
-                (else (define-type! v (if flonum? 'flo 'any))
-                      (if (and (equal? f '(known make-vector)) (runtime-procedure? 'make-vector)) (vector-made! v (car args)))
-                      (node5 'call v f args (specialize-types rest) at)))))))
+                (else
+                 (let ((type (if flonum? 'flo (call-fact f args))))
+                   (cond ((eq? type 'none) (node5 'call v f args (never-reached v rest) at))
+                         (else
+                          ((if flonum? define-type! define-word!) v type)
+                          (if (and (equal? f '(known make-vector)) (runtime-procedure? 'make-vector)) (vector-made! v (car args)))
+                          (node5 'call v f args (after-claim v (and (not flonum?) type) (specialize-types rest)) at))))))))))
     ;; Never a tail call: if it is an error, the backtrace tells where, and the operands (see also live.scm).
     ((tail)
      (if (arithmetic-call (cadr t))
          (let ((v (new-var 'result))) (specialize-types (node5 'call v (cadr t) (caddr t) (list 'return v) (cdddr t))))
-         t))
+         (begin (note-result! (call-fact (cadr t) (caddr t))) t)))
+    ((return) (note-result! (fact-of (cadr t))) t)
+    ((tail-apply return-to) (note-result! 'any) t)
     ((if)
      (let ((s (specialize-op (tested (cadr t)))))
        (cond ((and (pair? s) (eq? (car s) 'quote)) (specialize-types (if (cadr s) (caddr t) (cadddr t))))
@@ -468,6 +530,7 @@
         ;; loop starts with what it found the last time: else n nested loops take 2^n attempts.
         (define start (+ time 1))
         (define (with-first types) (map (lambda (type a) (type-join type (fact-beside type a))) types inits))
+        (if (and (label-info l) (< (cdr (label-info l)) procedure-start)) (set-label-info! l #f))      ; from another time through the procedure
         (let try ((types (if (label-info l) (with-first (car (label-info l))) (map fact-of inits))) (first? (not (label-info l)))
                   (budget split-budget))
           (set! split-budget budget)
@@ -568,23 +631,44 @@
 
 ;; ---- All together --------------------------------------------------------------------------------
 
-(define (improve proc)
+;; items: what these procedures were made from, if this is all of the program and roots are the only names of it that
+;; others know; or #f, then each procedure is for itself.
+(define (improve procs items roots)
+  (forget-places!)
+  (if (not items) (map (lambda (p) (improve-procedure (clean-procedure p))) procs)
+      (map improve-procedure (find-places! (map clean-procedure procs) items roots))))
+
+(define (clean-procedure proc)
   (match proc
     ((_ label params rest? nfree body info)
      (for-each forget! params)
-     (let ((body (clean body)))
-       (set! trail '())
-       (set! length-variables (make-table))
-       (set! ends '())
-       (set! split-budget (if (and exact-names (mentions-flonums? body)) split-limit 0))
-       (set! mentions (and (> split-budget 0) (make-table)))
-       (if mentions (count-mentions! body))
-       (for-each (lambda (p) (define-type! p 'any)) params)
-       (let ((body (specialize-types body)))
-         (undo-to! '())                   ; that a global is bound holds on these paths only
-         (let ((body (sweep body)))
-           (list 'proc label params rest? nfree body
-                 (append (list-head info 4) (list (flonum-variables body))))))))))
+     (list 'proc label params rest? nfree (clean body) info))))
+
+(define (improve-procedure proc)
+  (match proc
+    ((_ label params rest? nfree body info)
+     (set! split-budget (if (and exact-names (mentions-flonums? body)) split-limit 0))
+     (set! mentions (and (> split-budget 0) (make-table)))
+     (if mentions (count-mentions! body))
+     (let ((body (sweep (find-types proc))))
+       (list 'proc label params rest? nfree body
+             (append (list-head info 4) (list (flonum-variables body))))))))
+
+;; The body with types. For places.scm, which only wants to know what is stored where, we go through a procedure several times.
+(define (find-types proc)
+  (set! this-label (cadr proc))
+  (set! trail '())
+  (set! length-variables (make-table))
+  (set! ends '())
+  (if searching? (begin (set! split-budget 0) (set! mentions #f)))
+  (set! procedure-start (+ time 1))
+  (let* ((known (this-known)) (params (caddr proc))
+         (types (if known (map read-slot (notes-params known)) (map (lambda (p) 'any) params))))
+    (for-each define-word! params types)
+    (let ((body (specialize-types (list-ref proc 5))))
+      (undo-to! '())                     ; that a global is bound holds on these paths only
+      (claims-at-start params types body))))
+(define procedure-start 0)               ; `time' then
 
 (define (flonum-variables t)
   (let walk ((t t) (acc '()))

@@ -51,8 +51,8 @@
           (set! optional-names (append (map global-of (defined-names items)) optional-names))
           items))))
 (table-set! top-forms 'include-library include-library!)
-;; What it defines is not compiled if nobody mentions it. All that the programmer has defined is: a procedure that only
-;; people call, when they look for an error, must be there. So is all of it in the debugger and the REPL.
+;; What it defines is not compiled if nobody mentions it. In the debugger and the REPL all is: a procedure that only people call,
+;; when they look for an error, must be there. In an executable nobody can call it, and places.scm drops what cannot run.
 (define optional-names '())
 (define (optional-in program) (if (or open-calls? interactive? (exports-library? program)) '() optional-names))
 
@@ -327,7 +327,8 @@
   (let* ((items (optimize library (append (host-setup) program) (cons '%trap exported) (optional-in program)))
          (exported (append exported (table-keys found-names)))
          (_ (set! executable? #t))
-         (procs (map improve (lower-program (remove constant-item? items)))))
+         (roots (cons '%trap exported))
+         (procs (improve (lower-program (remove constant-item? items)) (if steps? #f items) roots)))
     (cons 'program
           (cons (if (null? exported)
                     '()
@@ -365,10 +366,39 @@
 ;; the debugger and the REPL, whose users may want to trace them. (Not so those of other modules, which can
 ;; be loaded again: there we look at the variable.)
 (define (lower-module library items)
+  (define roots (names-of-others library items))
+  (note-library-types! library)
   (for-each (lambda (i) (check-calls i #f)) items)
   (if (not (or open-calls? interactive?))
       (for-each (lambda (n) (let ((g (global-info n))) (if (global-procedure? g) (set-global-linked?! g #t)))) library-procedures))
   ;; Except for %trap, which every target provides: `lower-call' knows that it does not return.
   (for-each (lambda (n) (if (not (eq? n '%trap)) (set-global-defs! (global-info n) 0))) (defined-names library))
-  (let ((procs (map improve (lower-program items))))
-    (cons 'program (cons (static-procedures (defined-names items)) (append procs (low-procedures-used procs '()))))))
+  (let ((procs (improve (lower-program items) (and roots items) (or roots '()))))
+    (define (there? s) (any (lambda (p) (eq? (cadr p) (cdr s))) procs))
+    (cons 'program (cons (filter there? (static-procedures (defined-names items))) (append procs (low-procedures-used procs '()))))))
+
+;; Which procedures and variables may others use, code that we do not see? For src/places.scm. #f: in the REPL and the debugger, anything
+;; may happen. All, if this is a module, or if modules are linked to this program; or if the program, or what it uses of
+;; the library, looks up variables by names that it computes, as `eval' does. Else none, and all calls are here.
+(define (names-of-others library items)
+  (define values (make-table))
+  (define seen (make-table))
+  (define (by-name? x)                   ; does x, or what it mentions?
+    (core-any? (lambda (x)
+                 (and (pair? x)
+                      (case (car x)
+                        ((global) (named? (cadr x)))
+                        ((prim) (and (memq (cadr x) '(symbol-value set-symbol-value!)) (not (constant? (caddr x)))))
+                        (else #f))))
+               x))
+  (define (named? name)
+    (and (not (table-has? seen name))
+         (begin (table-set! seen name #t) (any by-name? (table-ref values name '())))))
+  (define (value i) (if (eq? (car i) 'define) (caddr i) i))
+  (cond ((or open-calls? interactive? steps?) #f)
+        ((or this-unit (pair? (used-units))
+             (begin
+               (for-each (lambda (i) (if (eq? (car i) 'define) (table-set! values (cadr i) (cons (caddr i) (table-ref values (cadr i) '()))))) library)
+               (any (lambda (i) (by-name? (value i))) items)))
+         (defined-names items))
+        (else '())))

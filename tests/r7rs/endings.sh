@@ -168,7 +168,7 @@ library='(define-library (test drop)
     (define log (list 0))
     (define (effect! x) (set! log (cons x log)) x)
     (define counted (effect! 1))
-    (define (used x) (* 2 x))
+    (define (used x) (if (= x 0) 0 (+ 2 (used (- x 1)))))
     (define (unused x) (used-by-unused x))
     (define (used-by-unused x) (vector x))
     (define (seen) log)
@@ -192,7 +192,7 @@ e.scm:5: warning: in the procedure that starts here, wrong number of arguments i
 (display 1)
 (newline)'
 printf '%s\n' "$library" >e.scm
-if "$root/bin/tower" --r7rs e.scm -c -o e.c && grep -q '(test drop)effect!\|(test drop)used' e.c && ! grep -q 'unused' e.c
+if "$root/bin/tower" --r7rs e.scm -c -o e.c && grep -q "(test drop)used" e.c && ! grep -q 'unused' e.c
 then passed=$((passed + 1)); else failed=$((failed + 1)); echo '  FAILED: what is compiled of a library'; fi
 
 # In the REPL the evaluator runs the code of our SRFIs, with all primitives that it uses.

@@ -10,7 +10,7 @@ export TOWER_LANGUAGE=core              # of files without imports
 root=$(cd "$(dirname "$0")/.." && pwd)
 program=$1; shift
 source=$(cd "$(dirname "$program")" && pwd)/$(basename "$program") || exit 99
-options=$(echo "$CC $CFLAGS $OPT" | cksum | cut -d' ' -f1)      # another program for each set of options
+options=$(echo "$CC $CFLAGS $OPT$TOWER_CHECK_TYPES" | cksum | cut -d' ' -f1)      # another program for each set of options
 compiled=$root/build/programs/$(echo "${source#"$root"/}" | tr / -)-$options
 mkdir -p "$root/build/programs"
 

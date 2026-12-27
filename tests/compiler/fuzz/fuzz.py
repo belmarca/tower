@@ -2,13 +2,14 @@
 """Differential fuzzer for the compiler: random programs, compiled and run by the seed.
 
     fuzz.py [--first N] [--count N] [--batch N] [--jobs N] [--modes plain,gc,asan]
-            [--build DIR] [--no-reduce] [--direct] [--arithmetic] [--control] [--against ...]
+            [--build DIR] [--no-reduce] [--records] [--direct] [--arithmetic] [--control] [--against ...]
     fuzz.py --show N            print case N as a program
     fuzz.py --specialized ...   the same with the body of the test inside of (specialized ...);
                                 --no-callcc: leave out programs that use call/cc, for then
                                 the partial evaluator dares more
 
 --direct: other programs, for direct functions, see direct.py.
+--records: others about fields, parameters and globals that have one type, or almost, see records.py.
 --arithmetic: others for the modes of R7RS and of exact numbers, see arithmetic.py.
 --control: others for the modes of R7RS, see control.py.
 --against evaluator, or a directory with another version of the system, built: compare R7RS programs with that instead
@@ -38,6 +39,7 @@ from concurrent.futures import ThreadPoolExecutor
 from arithmetic import ArithmeticGenerator, as_ours
 from control import ControlGenerator
 from direct import DirectGenerator
+from records import RecordGenerator
 from generate import Generator, size, text
 from limited import run, stop_all_on_signals
 from modules import defined, names, translate, write_modules
@@ -72,6 +74,11 @@ def without_threads(source):
     return source.replace(THREADS, '(import ', 1).replace('\n\n', '\n(define (spawn f) (f))\n(define (thread-join x) x)\n', 1)
 
 
+# The seed has no threads, hence not this either.
+SEED_ONLY = '''(define (%record-cas! r i old new)
+  (if (eq? (%record-ref r i) old) (begin (%record-set! r i new) #t) #f))
+'''
+
 def program(cases, run=True, mode='', control=False):
     """cases: pairs (number, forms)."""
     header, r7rs = HEADER, mode in R7RS_MODES
@@ -90,7 +97,7 @@ def program(cases, run=True, mode='', control=False):
 
 def case(number, mode, options):
     """The program with this number; None if it is not wanted."""
-    generator = R7RSGenerator if mode in R7RS_MODES else ExactGenerator if mode in EXACT_MODES else DirectGenerator if options.direct else Generator
+    generator = R7RSGenerator if mode in R7RS_MODES else ExactGenerator if mode in EXACT_MODES else DirectGenerator if options.direct else RecordGenerator if options.records else Generator
     if options.control:
         generator = ControlGenerator
     forms = (ArithmeticGenerator(number, mode in EXACT_MODES) if options.arithmetic else generator(number)).case()
@@ -238,7 +245,9 @@ class Fuzzer:
             else:
                 expected = outcomes([ROOT + '/bin/tower', 'run', path + '.scm'], 15 * timeout, COMPILER_MEMORY, flags='-O0', r7rs=True)
         else:
-            expected = outcomes([ROOT + '/build/seed', path + '.scm'], timeout)
+            with open(path + '.seed.scm', 'w') as f:
+                f.write((SEED_ONLY if self.options.records else '') + self.program(cases, mode=mode))
+            expected = outcomes([ROOT + '/build/seed', path + '.seed.scm'], timeout)
         if mode == 'r7rs-eval':
             got = self.r7rs_eval(path, timeout)
         elif mode == 'residual':
@@ -262,7 +271,7 @@ class Fuzzer:
                 a, b = without_bars(a), without_bars(b)
             if a != b or '\nMACRO ' in '\n' + b:   # by hand and by the macro, see macros.py
                 different.append((number, a, b))
-        for suffix in ['', '.c', '.scm', '-definitions.scm', '-run.scm', '-r7rs.scm']:
+        for suffix in ['', '.c', '.scm', '.seed.scm', '-definitions.scm', '-run.scm', '-r7rs.scm']:
             if os.path.exists(path + suffix) and not different:
                 os.remove(path + suffix)
         if not different:
@@ -457,6 +466,7 @@ def main():
     p.add_argument('--specialized', action='store_true')
     p.add_argument('--no-callcc', action='store_true')
     p.add_argument('--direct', action='store_true')
+    p.add_argument('--records', action='store_true')
     p.add_argument('--arithmetic', action='store_true')
     p.add_argument('--control', action='store_true')
     p.add_argument('--against')

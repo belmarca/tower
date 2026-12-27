@@ -541,12 +541,14 @@ struct doubles { double p, q; } rt_to_doubles(word a, word b);
 #define SUB(x, a, b, ...)  ARITHMETIC(x, a, b, FIX_SUB_OVERFLOWS, -, __VA_ARGS__)
 #define MUL(x, a, b, ...)  ARITHMETIC(x, a, b, FIX_MUL_OVERFLOWS, *, __VA_ARGS__)
 
-/* The same when x is a C double: for results that are only used as doubles. */
+/* The same when x is a C double: for results that are only used as doubles. This makes no box, as `operation-cost`
+** in src/backend-c.scm supposes: GENERIC does not for fixnums. */
 #define ARITHMETIC_DOUBLE(x, a, b, GENERIC, operator, ...)                \
     do {                                                                  \
         word v_ = (a), w_ = (b);                                          \
         if (BOTH_FLONUMS(v_, w_)) x = flonum_decode(v_) operator flonum_decode(w_); \
-        else { word n_; GENERIC(n_, v_, w_, __VA_ARGS__); x = number_value(n_); } \
+        else if (BOTH_FIXNUMS(v_, w_)) { word n_; GENERIC(n_, v_, w_, __VA_ARGS__); x = number_value(n_); } \
+        else { double p_, q_; TWO_DOUBLES(p_, q_, v_, w_, __VA_ARGS__); x = p_ operator q_; } \
     } while (0)
 
 #define ADD_DOUBLE(x, a, b, ...)  ARITHMETIC_DOUBLE(x, a, b, ADD, +, __VA_ARGS__)

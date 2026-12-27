@@ -5,6 +5,7 @@
 ;;     tower-r7rs --debug program.scm argument ...
 ;;     tower-r7rs --repl [file ...]
 ;;     tower-r7rs --separate program.scm program
+;;     tower-r7rs --separate-ir program.scm
 ;;     tower-r7rs --compile-library library.c
 
 (include "../lib/all.scm")
@@ -23,6 +24,7 @@
 (include "lower.scm")
 (include "facts.scm")
 (include "improve.scm")
+(include "places.scm")
 (include "low.scm")
 (include "live.scm")
 (include "image.scm")
@@ -61,6 +63,7 @@
       (list (cons "--run" run)
             (cons "--profile" (profiler run))
             (cons "--separate" (program-linker compile-r7rs-separate (lambda () #f) r7:report))
+            (cons "--separate-ir" (separate-ir compile-r7rs-separate r7:report))
             (cons "--compile-library" (library-compiler compile-r7rs-library))
             (cons "--debug" (debug-r7rs run)))
       (command-line))
