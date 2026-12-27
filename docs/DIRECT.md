@@ -238,6 +238,9 @@ A procedure that calls itself and goes on by itself, `(begin (walk (car t)) (wal
 interrupts; else it tests for space. If the test fails, it goes to the loop's own segment, as before, and that waits.
 Copies are limited to 1000 operations for a procedure, 150 in the library. The C of small programs with the library grows by some 14%.
 
+**What it gave**, over the version just before, by tools/compare-times (4 placements, twice, least of 5 runs, CPU time on one core; load 15 to 30 on the machine): bench/real 0.946 +- 2.7% of the time and 0.925 of the
+instructions, none with more; of ecraven's, quicksort 0.58, lattice 0.86, conform 0.94; graphs 0.98 and cpstak 0.91 are within the noise. bench/control: unknown-exit 578 instead of 640, unknown-no-exit 583 instead of 652 (Chez 10.4.1: 581, 605).
+
 **A price**: procedures with a variable number of arguments that are called as values take some 7 instructions more, as `CALL_n` calls them. Parameters are such
 procedures, as a `case-lambda` that captures variables is still one procedure with a rest parameter (bench/control, `parameterize`: 232 instead of 218). Open: clauses of their own for these, too.
 
