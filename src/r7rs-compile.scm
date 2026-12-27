@@ -83,7 +83,6 @@
 (define (compile-r7rs-program path)
   (expand-r7rs-file path #f
     (lambda (library literals program exported)
-      (provide-eval)
       (compile-module library (then-exit (append literals program))))))
 
 ;; The same for `tower -s', where the library does not contain our front end.
@@ -95,6 +94,24 @@
 (define (compile-r7rs-library)
   (set! complex-numbers 'possible)
   (compile-library-items (r7rs-library (expand-library #t))))
+
+;; What a program is made from, for `cached-program' in src/run.scm, with absolute paths. main-directory: only then somebody wants to know.
+(define (note-what-we-read!)
+  (define (absolute path) (if (string-prefix? "/" path) path (string-append (setting "PWD" "") "/" path)))
+  (set! note-file
+    (lambda (path there?)
+      (if main-directory (set! sources (cons (list (absolute path) (if there? (content-hash (read-file path)) 'absent) #f) sources)))))
+  (set! note-evaluated
+    (lambda (e) (if (refers-to? names-of-the-world (list e)) (set! depends-on-more? #t)))))
+;; With these, a macro can find out what we do not note.
+(define names-of-the-world
+  (append '(eval load environment read-file file-exists? open-input-file read-line %open %open-file %run-command %clock setting command-line %load-module)
+          (map (lambda (name) (string->symbol (string-append "r7:" (symbol->string name))))
+               '(eval load environment file-exists? open-input-file open-binary-input-file call-with-input-file with-input-from-file delete-file
+                 current-input-port read read-char read-line read-string read-u8 read-bytevector get-environment-variable get-environment-variables command-line
+                 current-second current-jiffy))))
+(note-what-we-read!)
+(set! before-run (lambda () (provide-eval)))
 
 ;; The front end has done its work for the compiler. From now on it is that of the
 ;; program's `eval', which must find it as in an executable: knowing nothing of the
@@ -111,6 +128,8 @@
   (set! literal (lambda (x) (list 'quote x)))
   (set! warn-unbound (lambda (symbol where) (void)))
   (set! note-library (lambda (name) (void)))
+  (set! note-file (lambda (path there?) (void)))
+  (set! note-evaluated (lambda (e) (void)))
   ;; We are hidden from the program (see src/r7rs-main.scm), except for these.
   (for-each (lambda (p) (set-symbol-value! (car p) (cdr p))) evaluator))
 (define evaluator                        ; the procedures of lib/r7rs/environments.scm

@@ -51,7 +51,7 @@
 ;; The project in this directory, or #f. Another file of this name is none.
 (define (read-project directory)
   (let* ((file (string-append directory "project.scm"))
-         (forms (if (r7:file-exists? (utf8->text file)) (read-source-file file #f) '()))
+         (forms (if (there? file) (read-source-file file #f) '()))
          (x (if (pair? forms) (strip (car forms)) #f)))
     (define (check ok? message form) (if (not ok?) (project-error file message form)))
     (define (read-use u)
@@ -103,8 +103,8 @@
                    "@" version "/")))
 ;; The lines of a file, as lists of words
 (define (file-words file)
-  (if (r7:file-exists? (utf8->text file))
-      (filter pair? (map (lambda (line) (filter (lambda (w) (not (equal? w ""))) (string-split line #\space))) (string-split (read-file file) #\newline)))
+  (if (there? file)
+      (filter pair? (map (lambda (line) (filter (lambda (w) (not (equal? w ""))) (string-split line #\space))) (string-split (begin (note-file file #t) (read-file file)) #\newline)))
       '()))
 
 ;; ---- All that a project uses
@@ -154,7 +154,7 @@
                     (else
                      (table-set! seen key #t)
                      (each! u version place)
-                     (cond ((r7:file-exists? (utf8->text (string-append place "project.scm")))
+                     (cond ((there? (string-append place "project.scm"))
                             (visit next (append todo (queue (project-uses (read-used u place user)) (string-append place "project.scm")))))
                            (else (missing! u version place user) (visit next todo))))))))))))
 
@@ -163,7 +163,7 @@
   (let climb ((d (simple-path directory)) (left 30))
     (let ((project (if (and d (> left 0)) (read-project d) #f)))
       (cond (project
-             (let ((sums (file-words (string-append d "project.sums"))) (vendored? (r7:file-exists? (utf8->text (string-append d "vendor/versions")))))
+             (let ((sums (file-words (string-append d "project.sums"))) (vendored? (let ((file (string-append d "vendor/versions"))) (and (there? file) (begin (note-file file #t) #t)))))
                (define (not-there u version user)
                  (project-error user (string-append "version " version " is not here yet, `tower fetch' gets it:") (use-name u)))
                (define (check-hash u version place)
