@@ -13,9 +13,10 @@
     (bitwise-and %exact-and #f bitwise-and #f) (bitwise-or %exact-or #f bitwise-or #f)
     (bitwise-xor %exact-xor #f bitwise-xor #f)))
 
-;; Only called when something is no fixnum.
+;; Only called when something is no fixnum, or no complex number with flonums as parts.
+(define rare-names '(r7:inexact r7:sqrt %exact-zero? %exact-positive? %exact-negative? %real-part-of %imag-part-of %rectangular-of %magnitude-of))
 (define (rare-operation? name)
-  (or (memq name '(r7:inexact r7:sqrt %exact-zero? %exact-positive? %exact-negative?))
+  (or (memq name rare-names)
       (any (lambda (entry) (eq? (cadr entry) name)) exact-operations)))
 
 (define (operation op args inline? new-name)

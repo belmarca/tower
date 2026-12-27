@@ -158,7 +158,7 @@
 (define type-tests
   '((pair? . pair) (null? . null) (fixnum? . fix) (flonum? . flo) (char? . char) (symbol? . symbol)
     (string? . string) (vector? . vector) (procedure? . closure) (record? . record)
-    (bignum? . bignum) (ratio? . ratio) (f64vector? . doubles)))
+    (bignum? . bignum) (ratio? . ratio) (f64vector? . doubles) (%flcomplex? . complex)))
 
 ;; These tell that both operands are fixnums, and that the result of an operation is one, too. If we know
 ;; the first, there is a variant that asks only for the second.
@@ -210,6 +210,8 @@
                  (if (eq? known 'any) (begin (set-fact! v (if (memq stored '(any none)) 'bound stored)) (result! stored s))
                      (result! (if (memq known '(bound flo num)) stored known) (list '%global (cadr s))))))
               ((memq op '(global %global)) (result! (global-fact (cadr s)) s))
+              ((memq op '(%flreal %flimag)) (set! complex-here? #t) (result! 'flo (part-of-known s)))
+              ((eq? op '%flcomplex) (set! complex-here? #t) (result! 'complex s))
               ((eq? op 'free) (result! (free-fact (cadr s)) s))
               ((eq? op '%record-ref)
                (let ((new (place-in-record s)))
@@ -375,9 +377,8 @@
 ;; result; and `inexact' always gives one. (Without this, one such call in a loop would spoil all its types.) If both
 ;; are known to be flonums, or one is a small constant, there is no need for the call.
 ;;
-;; In R7RS programs, the other operand may be a complex number. In one that asks for these (src/r7rs-compile.scm), such a
-;; result can be anything. In others it is tested after the call, which is rare: an error, but never a wrong number.
-(define complex-numbers 'none)           ; or possible, or wanted
+;; In R7RS programs, the other operand may be a complex number. In one that asks for these (complex-numbers, in complex.scm), such a
+;; result can be anything, unless we know that this operand is real. In others it is tested after the call, which is rare: an error, but never a wrong number.
 (define (arithmetic-call f)              ; the operation, or #f
   (let* ((name (called-name f)) (entry (any (lambda (e) (and (eq? (cadr e) name) e)) exact-operations)))
     (and entry (list-ref entry 4))))
@@ -386,7 +387,7 @@
         ((and (record? f) (pair? (var-value f)) (memq (car (var-value f)) '(global %global))) (cadr (var-value f)))
         (else #f)))
 (define (flonum-call? f args is-flonum?)
-  (and (not (eq? complex-numbers 'wanted))
+  (and (not (any-complex?))
        (or (memq (called-name f) '(exact:inexact r7:inexact)) (and (memq (arithmetic-call f) '(+ - * /)) (any is-flonum? args)))))
 (define (on-flonums-only? args)
   (and (any (lambda (a) (eq? (type-of a) 'flo)) args)
@@ -405,7 +406,7 @@
        (unusual-path? body)
        (not (some-part? index? after))))
 (define (unusual-path? body)
-  (some-part? (lambda (t) (and (eq? (car t) 'call) (or (arithmetic-call (caddr t)) (eq? (called-name (caddr t)) 'r7:sqrt)))) body))
+  (some-part? (lambda (t) (and (eq? (car t) 'call) (or (arithmetic-call (caddr t)) (memq (called-name (caddr t)) '(r7:sqrt r7:inexact %real-part-of %imag-part-of %rectangular-of %magnitude-of))))) body))
 
 ;; If that is too much to copy: most often only the next operation uses the parameters, as in (* x (sqrt y)), and then all
 ;; paths join again. So (join j params (join k more rest next) body) is (join k more rest (join j params next body)) if
@@ -481,15 +482,23 @@
     ((call)
      (match t
        ((_ v f args rest . at)
-        (let ((op (arithmetic-call f)) (flonum? (flonum-call? f args (lambda (a) (eq? (type-of a) 'flo)))))
+        (let ((op (arithmetic-call f))
+              (flonum? (or (flonum-call? f args (lambda (a) (eq? (type-of a) 'flo))) (and (any-complex?) (real-result? f args)))))
           (cond ((and op (on-flonums-only? args)) (specialize-types (node4 'let v (cons op args) rest at)))
+                ((complex-call t) => specialize-types)
                 ((and flonum? (not (eq? complex-numbers 'none)))
                  (let ((result (new-var 'result)))
                    (define-type! result 'any)
                    (node5 'call result f args
                           (specialize-types (node4 'let v (list '%need-flonum result (list 'quote (or op 'inexact))) rest at)) at)))
                 (else
-                 (let ((type (if flonum? 'flo (call-fact f args))))
+                 (let* ((type (if flonum? 'flo (call-fact f args)))
+                        (type (cond ((not (and (any-complex?) (eq? type 'any))) type)
+                                    ((complex-result? f args) 'complex)
+                                    ((or (and (memq op '(+ - * /)) (every real? args)) (memq (called-name f) '(%real-part-of %imag-part-of %magnitude-of))) 'real)
+                                    (else type))))
+                   ;; What has an order is real.
+                   (if (and (any-complex?) (memq op '(< > <= >=))) (for-each (lambda (a) (learn! a 'real)) args))
                    (cond ((eq? type 'none) (node5 'call v f args (never-reached v rest) at))
                          (else
                           ((if flonum? define-type! define-word!) v type)
@@ -515,14 +524,14 @@
                   (let ((b (specialize-types (cadddr t))))
                     (undo-to! mark)
                     (node4 'if s a b (cddddr t)))))))))
-    ;; (label-info l) is (types facts mark f signs) for a join; for a loop, (types . time), and until we have been through it
+    ;; (label-info l) is (types facts mark versions signs) for a join, versions: ((type . label) ...); for a loop, (types . time), and until we have been through it
     ;; once, (types time . types only from the jumps back).
     ((goto)
      (let* ((info (label-info (cadr t))) (loop-start (if (pair? (cdr info)) (and (fixnum? (cadr info)) (cadr info)) (cdr info))))
        (define (joined types)
          (map (lambda (type a) (let ((fact (fact-beside type a))) (type-join type (if loop-start (without-later loop-start fact) fact)))) types (cddr t)))
-       (cond ((and (not loop-start) (cadddr info) (any (lambda (a) (eq? (type-of a) 'flo)) (cddr t)))
-              (specialize-types (cons 'goto (cons (cadddr info) (cddr t)))))       ; to the version for flonums
+       (cond ((and (not loop-start) (find (lambda (e) (any (lambda (a) (eq? (type-of a) (car e))) (cddr t))) (cadddr info)))
+              => (lambda (e) (specialize-types (cons 'goto (cons (cdr e) (cddr t))))))       ; to the version for flonums
              (else
               (set-label-info! (cadr t)
                 (if loop-start (cons (joined (car info)) (if (pair? (cdr info)) (cons loop-start (joined (cddr info))) loop-start))
@@ -556,10 +565,10 @@
                 (try (map widened types (if first? (with-first (cdr back)) found)) #f budget)))))))
     (else t)))
 
-(define (specialize-join t split?)       ; split?: with a version of its own for flonums
+(define (specialize-join t split?)       ; split?: with a version of its own for flonums, and one for complex numbers
   (match t
     ((_ j params after body)
-     (let ((f (and split? (copy-label j))) (mark trail))
+     (let ((versions (if split? (map (lambda (type) (cons type (copy-label j))) (if (eq? complex-numbers 'used) '(flo complex) '(flo))) '())) (mark trail))
        (define (reached? j) (cadr (label-info j)))
        (define (after-join j params after)
          (undo-to! mark)
@@ -569,25 +578,23 @@
                    params (car (label-info j)) (list-ref (label-info j) 4))
          (for-each (lambda (f) (set-fact! (car f) (cdr f))) (or (cadr (label-info j)) '()))
          (specialize-types after))
-       (define (nothing-known f) (list (map (lambda (p) #f) params) #f trail f (map (lambda (p) #t) params)))
-       (if f (set-label-info! f (nothing-known #f)))
-       (set-label-info! j (nothing-known f))
-       (let ((body (specialize-types body)))
-         (cond ((not (or (reached? j) (and f (reached? f)))) body)   ; what follows cannot happen, and teaches nothing
-               ((not (and f (reached? f))) (list 'join j params (after-join j params after) body))
-               ((not (reached? j)) (list 'join f params (after-join f params after) body))
-               (else
-                (set! split-budget (- split-budget (tail-size after)))
-                (let* ((copy (copy-tail (list 'loop f params '() after)))
-                       (on-flonums (after-join f (caddr copy) (list-ref copy 4))))
-                  (list 'join f (caddr copy) on-flonums
-                        (list 'join j params (after-join j params after) body))))))))))
+       (define (nothing-known versions) (list (map (lambda (p) #f) params) #f trail versions (map (lambda (p) #t) params)))
+       (for-each (lambda (e) (set-label-info! (cdr e) (nothing-known '()))) versions)
+       (set-label-info! j (nothing-known versions))
+       (let* ((body (specialize-types body)) (labels (filter reached? (append (map cdr versions) (list j)))))
+         (if (null? labels) body         ; what follows cannot happen, and teaches nothing
+             (let next ((l (car labels)) (more (cdr labels)))     ; all but the last get a copy
+               (if (null? more) (list 'join l params (after-join l params after) body)
+                   (begin
+                     (set! split-budget (- split-budget (tail-size after)))
+                     (let* ((copy (copy-tail (list 'loop l params '() after))) (own (after-join l (caddr copy) (list-ref copy 4))))
+                       (list 'join l (caddr copy) own (next (car more) (cdr more)))))))))))))
 
 ;; Is this atom held as a double? Arithmetic with one of them is done on doubles.
 (define (double-atom? a)
   (if (record? a) (var-info a) (flonum? (cadr a))))
 (define (arithmetic? op) (and (assq op arithmetic-variants) #t))
-(define flonum-ops (append '(%flonum %flsqrt %flfloor %root?) (map caddr arithmetic-variants)))   ; they take doubles
+(define flonum-ops (append '(%flonum %flsqrt %flfloor %root? %flcomplex %flmagnitude %flquotient-real %flquotient-imag) (map caddr arithmetic-variants)))   ; they take doubles
 (define (flonum-op? op) (memq op flonum-ops))
 
 ;; ---- 3. Sweep ---------------------------------------------------------------------------------
@@ -659,10 +666,11 @@
 (define (improve-procedure proc)
   (match proc
     ((_ label params rest? nfree body info)
-     (set! split-budget (if (and exact-names (mentions-flonums? body)) split-limit 0))
+     (set! split-budget (if (and exact-names (or (eq? complex-numbers 'used) (mentions-flonums? body))) split-limit 0))
+     (set! complex-here? #f)
      (set! mentions (and (> split-budget 0) (make-table)))
      (if mentions (count-mentions! body))
-     (let* ((body (sweep (find-types proc))) (known (this-known))
+     (let* ((body (find-types proc)) (body (sweep (if complex-here? (complex-as-doubles body) body))) (known (this-known))
             (body (if known (doubles-before-loops body (filter (lambda (p) (eq? (var-type p) 'flo)) params)) body)))
        (list 'proc label params rest? nfree body
              (append (list-head info 4) (list (flonum-variables body))))))))
@@ -673,6 +681,7 @@
   (set! trail '())
   (set! length-variables (make-table))
   (set! ends '())
+  (set! tested-operands '())
   (if searching? (begin (set! split-budget 0) (set! mentions #f)))
   (set! procedure-start (+ time 1))
   (let* ((known (this-known)) (params (caddr proc))

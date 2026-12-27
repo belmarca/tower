@@ -28,6 +28,7 @@
 (include "facts.scm")
 (include "improve.scm")
 (include "places.scm")
+(include "complex.scm")
 (include "low.scm")
 (include "live.scm")
 (include "image.scm")

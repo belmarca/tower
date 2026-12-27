@@ -204,6 +204,7 @@ static inline word *seen(word *place) { (void)__atomic_load_n(place, __ATOMIC_AC
 #define KIND_BIGNUM       18    /* a large integer: digits...  */
 #define KIND_NEGATIVE     19    /* ... of its absolute value   */
 #define KIND_DOUBLES      20    /* f64vector: raw doubles      */
+#define KIND_COMPLEX      21    /* [real part][imaginary part], raw doubles */
 
 /* Field 0 is the header, so the fields proper are numbered from 1. */
 #define OBJECT_FIELD(w, i)  FIELD(w, TAG_OBJECT, i)
@@ -362,6 +363,19 @@ static inline double flonum_value(word w)
 {
     CHECK_FLONUM(w);
     return __builtin_expect(IS_FLONUM_WORD(w), 1) ? flonum_decode(w) : bits_to_double(FLONUM_BOX_BITS(w));
+}
+
+
+/* ---- Complex numbers ---------------------------------------------------- */
+
+/* Those whose parts are both flonums (docs/COMPLEX.md); the others are records of lib/r7rs/complex.scm. */
+#define IS_COMPLEX(w)  HAS_KIND(w, KIND_COMPLEX)                      /* (*) */
+static inline double complex_part(word w, int i)          /* 1: the real part, 2: the imaginary part */
+{
+#ifdef CHECK_HEAP
+    if (!IS_COMPLEX(w)) not_a_flonum(w);
+#endif
+    return bits_to_double(OBJECT_FIELD(w, i));
 }
 
 #endif

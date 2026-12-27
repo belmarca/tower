@@ -1,18 +1,23 @@
 ;;; complex.scm -- complex numbers: those with an imaginary part that is not an exact 0.
 ;;;
-;;; They are records of two real parts, each exact or not by itself. lib/exact.scm asks for real numbers first,
+;;; If both parts are flonums, it is an object with two raw doubles, which the compiler knows: docs/COMPLEX.md. Any others are records
+;;; of two real parts, each exact or not by itself. lib/exact.scm asks for real numbers first, then for two of the former,
 ;;; and gives the rest to %complex-arithmetic, which is #f until the first complex number is made. So real arithmetic
 ;;; costs what it did; and an executable contains this file only if the program uses something that can make a
 ;;; complex number: what refers to %rectangular. The others here must reach the rest through %complex-arithmetic only.
+;;; Where the compiler makes complex numbers itself, the program starts by setting it: `makes-complex?' in src/r7rs-compile.scm.
 ;;;
 ;;; The compiler takes the result of %exact+ ... for a flonum if one operand is known to be one (flonum-call? in
 ;;; src/improve.scm). So where a flonum may meet a complex number, we have to call %on-complex.
 
-(define-record %complex real imaginary)
+(define-record %mixed real imaginary)
+(define (%complex? x) (if (%flcomplex? x) #t (%mixed? x)))
+(define (%complex-real x) (if (%flcomplex? x) (%flreal x) (%mixed-real x)))
+(define (%complex-imaginary x) (if (%flcomplex? x) (%flimag x) (%mixed-imaginary x)))
 (define (%rectangular a b)
   (cond ((eq? b 0) a)
         (else (if (not %complex-arithmetic) (set! %complex-arithmetic %on-complex))
-              (make-%complex a b))))
+              (if (and (flonum? a) (flonum? b)) (%flcomplex a b) (make-%mixed a b)))))
 
 ;; (%complex-names (f . how) ...): r7:f is exact:f, and (%complex-arithmetic 'how x #f) for a complex number.
 (define-macro (%complex-names . names)
@@ -30,8 +35,11 @@
 (define (r7:number? x) (if (exact:number? x) #t (%complex? x)))
 (define (r7:complex? x) (r7:number? x))
 
-(define (r7:real-part x) (if (%complex? x) (%complex-real x) (%check-number x 'real-part)))
-(define (r7:imag-part x) (if (%complex? x) (%complex-imaginary x) (begin (%check-number x 'imag-part) 0)))
+;; Procedures whose first case is that of flonums are small, so that the compiler puts this case where they are called.
+(define (r7:real-part x) (if (%flcomplex? x) (%flreal x) (%real-part-of x)))
+(define (r7:imag-part x) (if (%flcomplex? x) (%flimag x) (%imag-part-of x)))
+(define (%real-part-of x) (if (%mixed? x) (%mixed-real x) (%check-number x 'real-part)))
+(define (%imag-part-of x) (if (%mixed? x) (%mixed-imaginary x) (begin (%check-number x 'imag-part) 0)))
 
 ;;; ---------------------------------------------------------------- What %exact+ and the others ask for
 
@@ -136,12 +144,14 @@
 
 ;;; ---------------------------------------------------------------- (scheme complex)
 
-(define (r7:make-rectangular a b)
+(define (r7:make-rectangular a b) (if (if (flonum? a) (flonum? b) #f) (%flcomplex a b) (%rectangular-of a b)))
+(define (%rectangular-of a b)
   (%rectangular (%check-number a 'make-rectangular) (%check-number b 'make-rectangular)))
 (define (r7:make-polar r angle) (%polar (%check-number r 'make-polar) (%check-number angle 'make-polar)))
-(define (r7:magnitude x)
-  (if (%complex? x)
-      (%hypotenuse (exact:abs (%complex-real x)) (exact:abs (%complex-imaginary x)))
+(define (r7:magnitude x) (if (%flcomplex? x) (%flmagnitude (%flreal x) (%flimag x)) (%magnitude-of x)))
+(define (%magnitude-of x)
+  (if (%mixed? x)
+      (%hypotenuse (exact:abs (%mixed-real x)) (exact:abs (%mixed-imaginary x)))
       (exact:abs (%check-number x 'magnitude))))
 (define (r7:angle x)
   (if (%complex? x)
