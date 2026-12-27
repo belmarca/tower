@@ -75,7 +75,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('unused-self', 'the register of the closure is saved when a procedure waits for a collection, though nobody has set it', 'runtime/c/control.c',
      'vm.retry_count & WITH_SELF ? self : NOTHING', 'self'),
     ('lost-self', 'the closure is not saved when a procedure that reads it waits for a collection', 'src/backend-c.scm',
-     '(if (and closure? (not label?)) " | WITH_SELF" "")', '""'),
+     '(if (or pack (and closure? (not label?))) " | WITH_SELF" "")', '""'),
     ('slow-untested', 'slow arithmetic makes no space test, though its caller has made none either', 'src/backend-c.scm',
      "(if (or (eq? kind 'tested-entry)",
      "(if (or (and (eq? kind 'tested-entry) (not (string-prefix? \"f__exact\" name)))", 'exact'),

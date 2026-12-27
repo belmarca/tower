@@ -105,6 +105,7 @@
              (lambda (v) (let loop ((i from)) (if (l i to) (begin (p v i 7) (p v 0 (a 1 (r v i))) (p v i (a (r v i) (r v 1))) (loop (a i 1))) i))))
   (both-ways (cons 'indirect what) (integers) (r p a m l s)
              (lambda (v) (let loop ((i from) (t 0)) (if (l i to) (loop (a i 1) (a t (r v (r v i)))) t))))
+  (both-ways (cons 'unused what) (new) (r p a m l s) (lambda (v) (let loop ((i from)) (if (l i to) (begin (r v i) (loop (a i 1))) i))))
   (both-ways (cons 'search what) (new) (r p a m l s) (lambda (v) (let loop ((i from)) (if (l i to) (if (eqv? (r v i) strange) i (loop (a i 1))) #f)))))
 (for-each (lambda (n)
             (for-each (lambda (strange)
@@ -125,6 +126,21 @@
      (do ((i 0 (+ i 31))) ((>= i 900)) (vector-set! one i 1))
      (check-same 'matrix (matrix-product a one 30) a) (check-same 'matrix-2 (matrix-product one a 30) a)))
  (list (elements 900 0.5 #f) (elements 900 3 #f)))
+
+;; What is no flonum is not stored as one
+(define (fill-outcome fill) (let ((v (make-f64vector 40 1.5))) (list (call/cc (lambda (k) (with-exception-handler (lambda (e) (k 'error)) (lambda () (fill v) 'done)))) v)))
+(define ref64 (car hidden)) (define set64 (cadr hidden)) (set! set64 set64) (set! ref64 ref64)
+(for-each
+ (lambda (x)
+   (check-same (list 'fill x) (fill-outcome (lambda (v) (do ((i 0 (+ i 1))) ((= i 40)) (f64vector-set! v i x))))
+               (fill-outcome (lambda (v) (do ((i 0 (+ i 1))) ((= i 40)) (set64 v i x)))))
+   (check-same (list 'fill-later x) (fill-outcome (lambda (v) (do ((i 0 (+ i 1)) (y 2.5 x)) ((= i 40)) (f64vector-set! v i y))))
+               (fill-outcome (lambda (v) (do ((i 0 (+ i 1)) (y 2.5 x)) ((= i 40)) (set64 v i y))))))
+ (list 1 1.0 'a 1/2 #f))
+(check-same 'constant (fill-outcome (lambda (v) (do ((i 0 (+ i 1))) ((= i 40)) (f64vector-set! v i 1))))
+            (fill-outcome (lambda (v) (do ((i 0 (+ i 1))) ((= i 40)) (set64 v i 1)))))
+(check-same 'symbol (fill-outcome (lambda (v) (do ((i 0 (+ i 1))) ((= i 40)) (f64vector-set! v i 'a))))
+            (fill-outcome (lambda (v) (do ((i 0 (+ i 1))) ((= i 40)) (set64 v i 'a)))))
 
 ;; Bytes
 (define (bytes-outcome f n) (let ((b (make-bytevector n 7))) (list (call/cc (lambda (k) (with-exception-handler (lambda (e) (k 'error)) (lambda () (f b))))) b)))

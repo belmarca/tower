@@ -131,8 +131,10 @@
     (or (assq op arithmetic-variants) (assq op generic-names) (assq op fixnum-ops) (flonum-op? op)
         (memq op '(%wrap+ %wrap- %wrap* wrap+ wrap- wrap* char->integer fixnum->flonum %fixnum->flonum %fxquotient %fxremainder
                    integer->char))))
+  (define (unused s)                       ; nobody needs the value of s, but it may fail
+    (let ((x (new-var 'unused)) (p (primitive (car s)))) (if (and p (eq? (primitive-result p) 'flo)) (set-var-info! x #t)) x))
   (define (let! x s)
-    (let ((op (car s)) (args (cdr s)))
+    (let ((op (car s)) (args (cdr s)) (x (or x (unused s))))
       (define (index-step n s)
         (know! x n) (before! (list 'let x s)) (or (= n 0) (body! (list 'let x s) (cdr s) #f #f)))
       (define (fixnum-operation fits plain) (and (condition! (list fits (car args) (cadr args)) #t) (let! x (cons plain args))))
@@ -203,8 +205,9 @@
                 (and (element! v i (car e) (cadr e))
                      (case (caddr e)
                        ((%f64-element)
-                        (and (or (double-atom? x) (not (eq? op 'f64vector-set!)) (body! (list 'check "IS_FLONUM($1)" x) (list x) #t #f))
-                             (store! (list 'put "SET_DOUBLE_ELEMENT($1, $2, #3)" v i (as-double x)))))
+                        (let ((test? (and (not (double-atom? x)) (eq? op 'f64vector-set!))))
+                          (and (or (not test?) (and (record? x) (same? x)) (and (record? x) (body! (list 'check "IS_FLONUM($1)" x) (list x) #t #f)))
+                               (store! (list 'put "SET_DOUBLE_ELEMENT($1, $2, #3)" v i (if test? (tested-double x) (as-double x)))))))
                        ((%byte)
                         (and (body! (list 'check "BYTE_OK($1)" x) (list x) #t #f)
                              (store! (list 'put "BYTE_AT($1, $2) = (unsigned char)UNFIX($3)" v i x))))
