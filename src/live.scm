@@ -75,8 +75,8 @@
 ;; word is saved in their place, the closure, and they are fetched from it again when they are used. A `pack' in a set stands for that.
 ;; It is always in `self' where a segment goes on: jumps to joins and loops pass it there.
 ;; If a set at a label has one, so do all sets on the way there: they contain these variables, too. That is why it does not matter whether
-;; one variable alone is worth it. (What a closure holds may live longer than each variable would. So it is with Chez Scheme and Gambit, too,
-;; whose frames keep the closure.)
+;; one variable alone is worth it. But if one of the variables is not needed any more, what it holds must not live on because of that: then
+;; each is saved. (Chez Scheme and Gambit keep the closure in frames in any case.)
 (define-record pack vars)                ; ((variable . the operation that fetches it) ...)
 
 (define (pack-captured! t)
@@ -89,7 +89,7 @@
       ((do) (note! (caddr t)))))
   (define (packed set)
     (let ((inside (filter (lambda (e) (memq (car e) set)) places)))
-      (if (or (null? inside) (null? (cdr inside))) set
+      (if (or (null? inside) (null? (cdr inside)) (any (lambda (e) (and (eq? (cadr e) 'free) (not (memq (car e) set)))) places)) set
           (append (remove (lambda (x) (assq x places)) set) (list (make-pack (reverse inside)))))))
   (define (walk! t)
     (case (car t)
