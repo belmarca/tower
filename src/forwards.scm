@@ -120,8 +120,8 @@
       ((begin) (append (list-head x (- (length x) 1)) (list (f (last x)))))
       (else (list (car x) (cadr x) (f (caddr x))))))
   (define (procedure name vars body) (list 'lambda name vars #f body (list-ref e 5)))
-  ;; A tree, copied by calls that are all known: a direct function does that better (docs/DIRECT.md). Then what makes the element calls us again,
-  ;; perhaps by way of others.
+  ;; A tree: what makes the element calls us again, perhaps by way of others. If all calls are known, a direct function does that better
+  ;; (docs/DIRECT.md); and the lists in trees are most often so short that beginning and ending them costs more than we gain (nboyer: +9%).
   (define seen '())
   (define (calls-me? x)
     (core-any? (lambda (y)
@@ -134,7 +134,7 @@
   (define (calls-between? x)
     (or (and (list-maker? x) (calls-me? (car (parts x))))
         (and (pair? x) (case (car x) ((if) (or (calls-between? (caddr x)) (calls-between? (cadddr x)))) ((begin) (calls-between? (last x))) ((let letrec) (calls-between? (caddr x))) (else #f)))))
-  (if (or (list-ref e 3) (not (makes-list? (list-ref e 4))) (and quiet? (calls-between? (list-ref e 4))) (not (within? e forwards-limit (lambda (x) #f)))) e
+  (if (or (list-ref e 3) (not (makes-list? (list-ref e 4))) (calls-between? (list-ref e 4)) (not (within? e forwards-limit (lambda (x) #f)))) e
       (let* ((copy (fresh-copy e)) (v (new-var temporary-v)) (head (new-var temporary-t)) (end (new-var temporary-t)) (h (copy-var head)) (l (copy-var end)))
         (procedure (cadr e) params
           (list 'letrec

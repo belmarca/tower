@@ -271,7 +271,7 @@ Rejected: the number of arguments in a register, as in Chez: `preserve_none` has
 fills its cdr later, which is a loop like those above, without a frame for each element. In Scheme `f` can return twice, and then the list that was returned first must not
 change. So an open cdr holds a number, `vm.open_end`, that changes whenever a continuation is captured. If the last pair still has the current one, we fill it. If not, what we have stays as it is, and a new
 piece begins; at the end the pieces are joined, and all but the last are copied. A capture costs a constant amount, also if there is one for each element. If nothing that is called can capture, there is no
-test. This is done for all procedures of this shape, also with several arguments, `cond`, `let`, elements that are left out, or several `cons`; not in the REPL and the debugger, as the frames would be missing in backtraces, and not for trees whose calls are all known: direct functions do that better.
+test. This is done for all procedures of this shape, also with several arguments, `cond`, `let`, elements that are left out, or several `cons`; not in the REPL and the debugger, as the frames would be missing in backtraces, and not for trees, where making an element calls the procedure again: direct functions do that better, and their lists are mostly short.
 `vector-map` fills its vector for as long as nobody captures.
 
 ## Closures: designed, measured by hand, not built
