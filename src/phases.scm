@@ -32,7 +32,9 @@
 ;; Definitions and expressions for the next phase: expand and run them now.
 (define (run-for-syntax forms set)
   (for-each run-item (at-phase (+ current-phase 1) (lambda () (expand-definitions forms set)))))
+(define (note-evaluated e) (void))       ; for the compiler: src/r7rs-compile.scm
 (define (run-item item)
+  (note-evaluated item)
   (if (eq? (car item) 'define) (set-symbol-value! (cadr item) (eval-core (caddr item))) (eval-core item)))
 
 ;; What the global g, of phase 0, is called at the current one. The system's procedures are there at all phases. Those of

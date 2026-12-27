@@ -228,6 +228,8 @@
   (let ((debug (replayer run #t)))
     (lambda (log ignored) (watch-program!) (debug log ignored))))
 
+;; Only what (define-primitive ...) may mention. What compiles expands the whole library: `compile-definitions'.
+(set! know-library! (lambda () (as-library (lambda () (expand-file (string-append library-directory "low.scm") #t)))))
 (define (r7rs-repl files)
   (let ((module (new-module "main:")))
     (import! (append usual-libraries (map car r7rs-libraries)) module)

@@ -57,9 +57,12 @@
 (define replay-command #f)               ; more commands, see replay.scm
 (define repl-frames '())                 ; those that ,f selects from
 
+;; The macros and the names of the library, and its low-level procedures (low.scm). This takes longer than all else before the first
+;; prompt, so the REPL of R7RS does with less: it has macros of its own.
+(define (know-library!) (expand-core-library))
 (define (repl files)                     ; loads the files first
   (set! source-file "typed")
-  (expand-core-library)                  ; makes its low-level procedures known: see low.scm
+  (know-library!)
   (remember-library-names!)
   (prepare-debugger!)
   (set! mark-line mark-call)             ; for ,profile
