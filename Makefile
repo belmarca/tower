@@ -103,8 +103,9 @@ build/tower-compiler-generational: build/tower-compiler build/runtime-generation
 build/tower-r7rs-generational: build/tower-r7rs build/tower-compiler build/runtime-generational.a
 	OPT=-O1; export OPT; $(call make-generational,src/r7rs-main.scm)
 define make-generational
-	new=$@.$$$$ && trap "rm -f $$new $$new.c" EXIT && TOWER_GC=generational && export TOWER_GC && \
-	build/tower-compiler $(1) --library lib/ -o $$new.c && LDFLAGS=-rdynamic bin/tower $$new.c -o $$new && mv $$new $@
+	new=$@.$$$$ && trap "rm -rf $$new" EXIT && mkdir $$new && TOWER_GC=generational && export TOWER_GC && \
+	build/tower-compiler $(1) --library lib/ -o $$new/compiler.c && \
+	TOWER_PARTS=$@-parts LDFLAGS=-rdynamic bin/tower $$new/compiler.c -o $$new/compiler && mv $$new/compiler $@
 endef
 
 build/%.explore.o: runtime/c/%.c $(HEADERS) | build

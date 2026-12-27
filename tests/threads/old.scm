@@ -1,7 +1,6 @@
 ;; For the generational collector (docs/GENERATIONS.md): old objects of every kind that are changed to point to new ones, in every way that
 ;; there is, by several threads, with garbage in between. What each place should hold is known. The argument scales the amount of work (1).
-;; With the other collector it is a test, too.
-(define-host (bits-as-double (x any)) double (c "bits_to_double(x)"))
+;; With the other collector it is a test, too. (Raw doubles in old records: records.scm.)
 
 (define scale (if (pair? (command-line)) (string->number (car (command-line))) 1))
 (define-record box value other)
@@ -10,23 +9,6 @@
 (define shared (make-vector (* (+ threads 1) 20000) #f))       ; a large object: not copied
 (define-macro (constant-vector n) `(quote ,(make-vector n #f)))
 (define constant (constant-vector 600))  ; size for each thread: static data, outside of the heap
-
-;; A record with so many raw doubles that a card starts among them; and all of them look like pointers, headers, or the mark of an
-;; object that has moved.
-(define-macro (define-wide n)
-  (let ((fields (map (lambda (i) (string->symbol (string-append "d" (number->string i)))) (iota n))))
-    `(begin
-       (define-record wide value ,@fields last)
-       (define (new-wide i) (make-wide #f ,@(map (lambda (k) `(strange (+ i ,k))) (iota n)) i))
-       (define (wide-doubles w) (list ,@(map (lambda (f) `(,(string->symbol (string-append "wide-" (symbol->string f))) w)) fields))))))
-(define pointed-to (list (cons 1 2) (vector 1 2 3) (lambda () pointed-to) "string"))
-(define strange-doubles
-  (list->vector (append (map (lambda (x) (bits-as-double x)) pointed-to)
-                        (list (make-flonum 0 (+ (* 3 65536) 256 13)) (make-flonum 65535 (+ (* 256 17) 13)) (make-flonum #x7F #xFFFFFF65)))))
-(define (strange i) (let ((x (vector-ref strange-doubles (remainder i 7)))) (if (flonum? x) x (error "not a flonum"))))
-(define-wide 70)
-(define (halves d) (cons (flonum-high d) (flonum-low d)))
-(define (wide-good? w) (and (equal? (map halves (wide-doubles w)) (map (lambda (k) (halves (strange (+ (wide-last w) k)))) (iota 70)))))
 
 ;; What we store: a value made of new objects of all sorts, and how to recognize it. The closures refer to each other, so they are completed after
 ;; all of them have been made.
@@ -58,7 +40,7 @@
            (reads-and-writes (let ((k (box-value b))) (if k (call/cc (lambda (return) (k return))) #f))
                              (let ((return (call/cc (lambda (out) (call/cc (lambda (k) (set-box-value! b k) (out #f)))))))
                                (if return (return v))))))
-    ((10) (let ((w (new-wide i))) (reads-and-writes (begin (if (not (wide-good? w)) (error "raw doubles have changed")) (wide-value w)) (set-wide-value! w v))))
+    ((10) (let ((o (make-vector 6000 #f)) (k (* i 90))) (reads-and-writes (vector-ref o k) (vector-set! o k v))))      ; large
     ;; loops, which the compiler makes into others (src/counted.scm); one that begins somewhere in the vector
     ((11) (let ((o (make-vector 300 #f))) (reads-and-writes (vector-ref o (remainder (* i 7) 300)) (do ((k 0 (+ k 1))) ((>= k 300)) (vector-set! o k v)))))
     ((12) (let ((o (make-vector 150 #f))) (reads-and-writes (vector-ref o (remainder i 150)) (vector-fill! o v))))

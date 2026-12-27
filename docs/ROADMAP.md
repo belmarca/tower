@@ -199,7 +199,7 @@ Fast builds still count, as far as the development loop needs them. The expander
       only come from data without tags: vectors of doubles and words, records with raw fields. Standard Scheme programs stay fully safe
 - [ ] **Arenas** (the same day): `(with-arena e)` allocates in blocks of its own, copies the value of e out, and gives the blocks back without looking at what is dead. What a store into an older object may do has to be
       decided. A copying collector does not look at what is dead either, so the gain is at most the collector's share: 8% of the instructions of our real programs, 28% in json. To be estimated before anything is built
-- [ ] **Generations as a build option** (the same day): possible, the barrier is a macro. For short pauses and less memory, not for speed (question 9). Price: the library compiled twice, all suites twice
+- [x] **Generations as a build option**: `tower --gc=generational`, the owner's decision of 27 December (question 9). Both collectors are tested and compared: docs/GENERATIONS.md
 - [~] **C and low-level code in infix, without strings** (`infix`; after Bélanger and Feeley's syntax for JavaScript and Python in Gambit). Designed (docs/INFIX.md there), being built: `\c:double{ sqrt(`x:double) }` for C,
       which we do not parse, only find its end; `\(h ^ x) * 5` for our own low-level language. First of all R7RS programs must be able to use host code at all: `(tower host)`
 - [~] **What a call costs** (counted in the 12 real programs, branch `inlining`): calls and returns take **24 to 51% of all instructions** (pratt 51, query 49, infer 48, minilang 45). A known call with its
@@ -288,7 +288,7 @@ Nothing waits for these; each says what is the case until you decide.
 7. **Host interface:** should `longjmp` over our frames be supported by default or on request; should `host-link` know
    pkg-config; may foreign OS threads call us back; are host values released when the program ends? See HOST.md.
 8. **Chibi's test suite for R7RS.** Decided (23:15): yes, and ecraven's benchmarks. See above.
-9. **Decided by the owner on 26 December 2026: no generations; the branch is kept.** Generational collector (branch `generations`, some 200 lines in the runtime). Measured on 12 programs that allocate a lot, against the collector of 24 December (1.00): CPU time 0.84, time in the
+9. **Decided by the owner on 27 December 2026: both collectors, chosen when a program is built** (docs/GENERATIONS.md). Open: which one is the default? What follows is from before. Decided on 26 December 2026: no generations; the branch is kept. Generational collector (branch `generations`, some 200 lines in the runtime). Measured on 12 programs that allocate a lot, against the collector of 24 December (1.00): CPU time 0.84, time in the
    collector 0.52, longest pause 0.71, peak memory 0.83. But each store into an object that may be old gets a test: fannkuch 13% more instructions, fft 11%, bytecode 8%. On 25 December I took one line
    instead, collecting when twice as much has been allocated as was alive: CPU time 0.83, collector 0.65, longest pause 0.98, peak memory 1.07. So generations no longer win time; what
    they bring is memory and short pauses (with 300 MB alive, typical ones took 2 to 4 ms instead of 200; the longest stays long). Now: not merged. I would wait for a program that needs the short pauses

@@ -16,6 +16,7 @@ of the process. Pauses are in processor time of the collecting thread, so with -
 """
 import argparse, os, re, statistics, subprocess, sys, tempfile
 
+os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SYSTEMS = ('tower', 'generational')
 

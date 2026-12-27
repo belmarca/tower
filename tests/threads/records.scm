@@ -52,6 +52,33 @@
           (check 'objects (and (equal? (car objects) (cons i i)) (= ((list-ref objects 4)) i)))
           (loop (+ i 1) (if (= (remainder i 4) 0) new old))))))    ; some survive several collections
 
+;; ---- Old records with so many raw doubles that a card of the generational collector (docs/GENERATIONS.md) begins among them, while the
+;; collector looks at that card because of what has been stored in front of them, or behind them in another record.
+(define-macro (define-wide n)
+  (let* ((fields (map (lambda (i) (string->symbol (string-append "w" (number->string i)))) (iota n)))
+         (accessor (lambda (f) (string->symbol (string-append "wide-" (symbol->string f))))))
+    `(begin
+       (define-record wide before ,@fields after)
+       (define (new-wide i v)
+         (define size (vector-length v))
+         (make-wide #f ,@(map (lambda (k) `(sure-flonum (vector-ref v (remainder (+ i ,k) size)))) (iota n)) #f))
+       (define (wide-is? w l) (and ,@(map (lambda (f k) `(is? (,(accessor f) w) (vector-ref l ,k))) fields (iota n)))))))
+(define-wide 20)
+(define (wide-records rounds)
+  (let* ((objects (some-objects 0)) (v (strange objects)) (n 100) (size (vector-length v))
+         (all (list->vector (map (lambda (i) (new-wide i v)) (iota n))))
+         (wanted (list->vector (map (lambda (i) (list->vector (map (lambda (k) (halves (vector-ref v (remainder (+ i k) size)))) (iota 20)))) (iota n)))))
+    (do ((round 0 (+ round 1))) ((= round rounds))
+      (do ((i 0 (+ i 1))) ((= i n))
+        (let ((w (vector-ref all i)))
+          (if (= (remainder i 2) 0) (set-wide-before! w (list i round)) (set-wide-after! w (vector i round)))))
+      (make-some 40 v)
+      (do ((i 0 (+ i 1))) ((= i n))
+        (let ((w (vector-ref all i)))
+          (check 'wide (and (wide-is? w (vector-ref wanted i))
+                            (if (= (remainder i 2) 0) (equal? (wide-before w) (list i round)) (equal? (wide-after w) (vector i round))))))))
+    (check 'objects (equal? (car objects) (cons 0 0)))))
+
 ;; ---- One thread writes what others read: they see one of the two values, never a mixture.
 (define (written-while-read rounds)
   (let* ((a (make-flonum #x7F #xFFFFFF65)) (b (make-flonum 3 (+ 65536 768 13))) (r (make-mixed 'before a 'middle b a 'after)) (going (vector #t)))
@@ -76,7 +103,7 @@
 
 (define scale (if (null? (command-line)) 1 (string->number (car (command-line)))))
 (for-each thread-join
-  (append (map (lambda (i) (spawn (lambda () (small-records (* 25 scale))))) (iota 6))
+  (append (map (lambda (i) (spawn (lambda () (small-records (* 25 scale)) (wide-records (* 100 scale))))) (iota 6))
           (list (spawn (lambda () (written-while-read (* 20000 scale)))))))
 (print (if (= failures 0) "ok: records with raw doubles" "FAILURES"))
 (exit (if (= failures 0) 0 1))

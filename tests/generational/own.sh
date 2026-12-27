@@ -4,7 +4,7 @@
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 tower=$root/bin/tower
-export TOWER_LANGUAGE=core OPT=-O1
+export TOWER_LANGUAGE=core
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -46,16 +46,26 @@ try 0 "" "$tower" --gc=generational -c main.scm -o main.c
 try 0 "" "$tower" main.c -o from-c              # the C code says it
 try 0 "425" ./from-c
 
+# ---- A list that grows at its end while we go along it, and nobody holds its start; but a frame did, when the stack was captured. The rest of that
+# piece of the stack is needed to the end: without_old_frames in heap.c drops the frame. A million elements with 100 bytes each do not fit into 40 MB.
+cat >stream.scm <<'END'
+(define (make-next n) (let ((v (make-vector 10 n))) (list n v)))
+(define (next! s) (let ((new (make-next (+ (car s) 1)))) (set-cdr! (cdr s) new) new))
+(define (follow s n) (if (= n 0) (car s) (follow (next! s) (- n 1))))
+(define (deep n) (if (= n 0) (follow (make-next 0) 1000000) (+ 1 (deep (- n 1)))))
+(print (deep 10))
+END
+try 0 "" "$tower" --gc=generational stream.scm -o stream
+try 0 1000010 env TOWER_MEMORY=40 TOWER_CORES=1 ./stream
+
 # ---- What is refused
 try 64 "copying or generational, not fast" "$tower" --gc=fast main.scm
 try 64 "TOWER_GC is fast" env TOWER_GC=fast "$tower" main.scm
 try 64 "only with the copying collector" "$tower" --gc=generational record main.scm
 try 64 "only with the copying collector" "$tower" --gc=generational explore main.scm
-echo '(define x (list 1))' >m2.scm
 # A running program that loads code for the other one; and what the linker says of a module for the other one
 try 65 "another garbage collector" env TOWER_GC=generational "$root/build/tower-compiler" --library "$root/lib/" --run main.scm
 try 65 "another garbage collector" env TOWER_GC= "$root/build/tower-compiler-generational" --library "$root/lib/" --run main.scm
-"$tower" --gc=generational main.scm -o a; "$tower" main.scm -o b
 gcc -std=gnu23 -w -I"$root/runtime/c" main.c "$root"/runtime/c/*.c -o mixed -lm -lpthread >out 2>&1 && { failed=$((failed + 1)); echo "FAILED: linked with the runtime for the other collector"; }
 grep -q linked_modules out || { failed=$((failed + 1)); cat out; }
 

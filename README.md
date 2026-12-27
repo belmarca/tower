@@ -112,6 +112,7 @@ In the core language: `bin/tower run --core primes.scm`.
 - [HOST](docs/HOST.md): calling C, and being called by it
 - [LOWLEVEL](docs/LOWLEVEL.md): words, addresses and memory, in the same language
 - [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads; [DIRECT](docs/DIRECT.md): fast calls
+- [GENERATIONS](docs/GENERATIONS.md): the two garbage collectors, and which one is good for what
 - [REPLAY](docs/REPLAY.md): checking concurrent programs under all schedules
 - [R7RS](docs/R7RS.md): standard Scheme programs, built on top: how, and what deviates
 - [REGEXP](docs/REGEXP.md): regular expressions, in linear time, compiled if they are constants
