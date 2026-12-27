@@ -1,8 +1,49 @@
+# What the build makes
 /build/
-/.worktrees/
-*.o
-*.tmp
-/.claude/
 .tower/
+*.o
 *.o1
+*.a
+*.so
+a.out
+*.exe
+*.exe.c
+*.gcda
+*.gcno
+
+# Python, for tests and tools
 __pycache__/
+*.pyc
+
+# Reports to print: made from docs/ by tools/report-pdf
+/tower-*.pdf
+
+# Working copies and settings of tools
+/.worktrees/
+/.claude/
+.direnv/
+.idea/
+.vscode/
+
+# Temporary files, of editors and systems
+*.tmp
+*.log
+*.swp
+*.swo
+*~
+\#*\#
+.#*
+.DS_Store
+core.[0-9]*
+
+# Never publish: keys, passwords, local settings
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+credentials*.json
+secrets.*

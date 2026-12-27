@@ -56,13 +56,13 @@ SEGMENT(rt_closure_parts)
 
 /*
 ** (%stack-frame k i): the frame at word i of the continuation object k, as
-** #(info names next k cuts value ...), where next is the place of the next frame, in the
+** #(info names next k cuts self value ...), where next is the place of the next frame, in the
 ** object k; or #f at the end. Where the runtime has cut the stack is no business of
 ** programs: this goes on behind an underflow frame, in another object, and only counts
 ** them (cuts, for tests). If callers had to do that, a replay would take
 ** another time, as its stack may be cut elsewhere. A segment that was
 ** interrupted at its start, or in a loop, and is to start again, appears with its
-** variables like the others (see rt_retry). Other frames of the runtime have #f
+** variables like the others (see rt_retry); self is then its procedure, if that has captured variables, and else #f. Other frames of the runtime have #f
 ** as info, except where a primitive failed: that is the procedure, or what %blame!
 ** said; and where NOTE_CALLER left a note: that is what it says, and `names` is #f; and the mark of an exit
 ** says who made that in a tail call.
@@ -86,7 +86,7 @@ SEGMENT(rt_stack_frame)
     }
     else if (c) for (word l = c->saved; IS_PAIR(l); l = CDR(l)) next++;
     else while (next < end && TAG_OF(image[next]) != TAG_CODE) next++;
-    size_t skipped = values - (image + i), n = next - i - skipped + 5;
+    size_t skipped = values - (image + i), n = next - i - skipped + 6;
     POLL_MORE(rt_stack_frame, 2, n + 1);                    /* only then we keep what we have computed */
     word frame = TAG_PTR(hp, TAG_OBJECT);
     hp += n + 1;
@@ -97,7 +97,8 @@ SEGMENT(rt_stack_frame)
     VECTOR_REF(frame, 2) = FIX(next);
     VECTOR_REF(frame, 3) = k;
     VECTOR_REF(frame, 4) = FIX(cuts);
-    for (size_t j = 5; j < n; j++) VECTOR_REF(frame, j) = value_of(values[j - 5]);
+    VECTOR_REF(frame, 5) = skipped > 1 && IS_CLOSURE(values[-1]) ? values[-1] : FALSE;
+    for (size_t j = 6; j < n; j++) VECTOR_REF(frame, j) = value_of(values[j - 6]);
     RETURN(frame);
 }
 

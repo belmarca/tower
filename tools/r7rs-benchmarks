@@ -8,7 +8,10 @@
                         count (tower with tools/count-blocks: instructions in millions, of the program with the
                         library and of the runtime in C),
                         chez ($CHEZ, with (scheme base) and so on in $CHEZ_LIBDIRS; --optimize-level 2 as in
-                        their table, but compiled before it runs), bigloo ($BIGLOO, their options)
+                        their table, but compiled before it runs), bigloo ($BIGLOO, their options),
+                        gerbil (gxc -O -exe of $GERBIL, the sources of a Gerbil that has been built there; prelude as in
+                        https://git.cons.io/mighty-gerbils/gerbil-benchmarks), gerbil-typed (the 19 programs that are rewritten
+                        there with types and other data, in $GERBIL_BENCHMARKS; the unboxed variant if there is one)
         --runs N        the least time of so many runs, by turns with the other systems
         --compare       at the end, the systems side by side: for each program the fastest, and the first system's
                         ratio to it, by the time shown; then the geometric means of these ratios
@@ -68,11 +71,25 @@ def run(command, cwd, input=None, seconds=300, env=None, output=1 << 20):
 THEIR_PRELUDE = {'chez': 'Chez', 'bigloo': 'Bigloo'}
 
 
+def typed_source(name):                         # or None
+    their = os.environ.get('GERBIL_BENCHMARKS', '') + '/r7rs-idiomatic/src/' + name
+    file = next((f for f in (their + '-unboxed.ss', their + '.ss') if os.path.exists(f)), None)
+    if file:
+        return re.sub(r'\(include "([^"]*)"\)', lambda m: f'(include "{os.path.normpath(os.path.dirname(file) + "/" + m[1])}")', open(file, encoding='utf-8').read())
+
+
 def source_for(system, directory, name):
+    if system == 'gerbil-typed':
+        return typed_source(name)
     read = lambda file: open(f'{directory}/src/{file}.scm', encoding='utf-8').read() if os.path.exists(f'{directory}/src/{file}.scm') else ''
     if system == 'gambit':                      # as their script does it
         program = re.sub(r'^\(import \(scheme.*\)$', '', read(name), flags=re.M)
         return read('GambitC-prelude') + program + read('GambitC-postlude') + read('common') + read('common-postlude')
+    if system == 'gerbil':
+        program = re.sub(r'^\(import \(scheme.*\)$', '', read(name), flags=re.M)
+        record = f'(include "{os.environ["GERBIL_BENCHMARKS"]}/r7rs/define-record-type.ss")\n' if name == 'gcbench' else ''
+        return ('prelude: :gerbil/base\n(export main)\n' + record + program + '\n(define (this-scheme-implementation-name) "gerbil")\n'
+                + read('common') + '\n(define (main)\n' + read('common-postlude') + ')\n')
     if system in THEIR_PRELUDE:
         their = THEIR_PRELUDE[system]
         return '\n'.join([read(their + '-prelude'), read(name), read('common'), read(their + '-postlude'), read('common-postlude')])
@@ -85,7 +102,8 @@ def build(system, name, o):
     shutil.rmtree(dir, ignore_errors=True)
     os.makedirs(dir + '/outputs')               # they write there
     os.symlink(o.directory + '/inputs', dir + '/inputs')
-    with open(f'{dir}/{name}.scm', 'w', encoding='utf-8') as f:
+    source = name + ('.ss' if system.startswith('gerbil') else '.scm')
+    with open(f'{dir}/{source}', 'w', encoding='utf-8') as f:
         f.write(source_for(system, o.directory, name))
     with open(f'{o.directory}/inputs/{name}.input', encoding='utf-8') as f:
         input = f.read()
@@ -101,6 +119,8 @@ def build(system, name, o):
         with open(dir + '/build.ss', 'w') as f:
             f.write(f'(optimize-level 2) (compile-imported-libraries #t) (compile-program "{name}.scm" "{name}.so")')
         command = [CHEZ, *CHEZ_LIBRARIES, '--script', 'build.ss']
+    elif system.startswith('gerbil'):
+        command = [os.environ['GERBIL'] + '/run.sh', 'gxc', '-O', '-exe', '-d', dir + '/lib', '-o', dir + '/' + name, dir + '/' + source]
     elif system == 'bigloo':
         command = [os.environ.get('BIGLOO', 'bigloo'), name + '.scm', '-O6', '-call/cc', '-copt', '-O3', '-o', name]
     else:
@@ -134,7 +154,7 @@ def run_once(row, o):
         row['result'] = f'more than {o.seconds} s'
     elif 'ERROR: returned incorrect result' in text:
         row['result'] = 'WRONG'
-    elif status != 0 or 'Elapsed time' not in text:
+    elif status != 0 or 'Elapsed time' not in text and 'R7RS-TIME' not in text:
         row['result'] = f'FAILED ({status})'
     if row['result'] != 'right':
         row['message'] = first_message(text)
@@ -144,7 +164,10 @@ def run_once(row, o):
     else:
         row['run'] = min(seconds, row.get('run', seconds))
         shown = re.search(r'^Elapsed time: ([\d.e+-]+) seconds', text, re.M)
-        if shown:
+        typed = re.search(r'^R7RS-TIME (\d+) (\d+)$', text, re.M)
+        if typed:
+            row['shown'] = min(int(typed[1]) / int(typed[2]), row.get('shown', 1e9))
+        elif shown:
             row['shown'] = min(float(shown[1]), row.get('shown', 1e9))
 
 
@@ -191,7 +214,7 @@ def main():
     print(f'{"":12}{"":12}{"times":>8}{"build s":>9}{"run s":>8}{"shown":>8}{"MB":>7}{"exe MB":>8}{"M instr.":>10}{"in C":>8}  result')
     counts, table = {}, {}
     for name in names:
-        rows = [build(system, name, o) for system in o.system.split(',')]
+        rows = [build(system, name, o) for system in o.system.split(',') if system != 'gerbil-typed' or typed_source(name)]
         table[name] = {r['system']: r for r in rows}
         for i in range(o.runs):                 # by turns, so that all see the same machine
             for row in rows:

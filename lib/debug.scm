@@ -97,7 +97,7 @@
   (frames k 0 #f))
 
 (define (%saved-variables f)            ; of what %stack-frame returns
-  (let loop ((names (vector-ref f 1)) (i 5))
+  (let loop ((names (vector-ref f 1)) (i 6))
     (cond ((null? names) '())
           ((symbol? (car names)) (cons (cons (car names) (vector-ref f i)) (loop (cdr names) (+ i 1))))
           (else                          ; the closure, and which of its variables were still needed: src/live.scm
