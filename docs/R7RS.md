@@ -319,6 +319,11 @@ gives names of the core, as they are: **strings are bytes there**, what R7RS cal
 It works only with `only`, which may be inside `prefix` or `rename`; without it nothing is imported. This is for libraries that need
 something R7RS does not have, like ours. Its names may change.
 
+## (tower declare)
+
+`declare`, as in Gambit: `(declare (not safe))`, `(declare (fixnum + -))` and so on, for the rest of the body or file; and `assume`, `the`, `unchecked`, `fixnum?`, `flonum?`: [HINTS.md](HINTS.md).
+The REPL and files without imports have these names. With `tower --safe`, all tests are made.
+
 ## (tower schedules)
 
 `check-schedules` runs a procedure under all schedules of its threads, and reports the first one that goes wrong. Only with `tower explore prog.scm`; see

@@ -1,0 +1,108 @@
+# Declarations and promises
+
+A program can say what the compiler could not find out. The *declarations* are those of Gambit; the *promises* are SRFI 145 and Common Lisp's `the`.
+All of it is resolved by the front ends (src/declare.scm): later passes see other operations, and promises as ordinary tests, which
+are dropped at the very end. The study from which this came is in the history of the branch `hints`.
+
+    (import (scheme base) (tower declare))
+
+    (define (dot a b n)
+      (declare (not safe) (fixnum + = <))
+      (assume (fixnum? n))
+      (let loop ((i 0) (sum 0.0))
+        (if (= i n) sum
+            (loop (+ i 1)
+                  (let () (declare (flonum)) (+ sum (* (vector-ref a i) (vector-ref b i))))))))
+
+**A false promise in code without tests can do anything, as in C**: read outside of a vector, change another object, crash. `tower --safe prog.scm -o prog`
+(also `run`, `profile`, `record`) makes all tests in spite of all declarations: run the test suite like that first.
+A procedure that a library exports and that was compiled with `(not safe)` is as dangerous as one in C, for all who call it.
+
+## Where
+
+- In the core language always. In R7RS from `(tower declare)`, which exports `declare`, `assume`, `the`, `unchecked`, `fixnum?` and `flonum?`; in the REPL and in files that
+  import nothing, these names are there. A program that defines one of them itself means its own.
+- `(declare D ...)` holds from there to the end of the body in which it stands, and in all that is written inside. At top level, or among the forms of a library, it holds for
+  what follows there. The inner and the later declaration win. In the core language it stands at the start of a body, before the definitions; in R7RS anywhere among them.
+- It is about *text*, not about what is called: the library, other procedures, and code from macros of a library keep their tests. (What a macro inserts from its use or its template is text
+  of the place where it is inserted, and so a macro can also insert a `declare`.)
+- `eval`, the REPL and the debugger accept everything and always test. So does what runs while macros expand.
+
+## Declarations
+
+| | |
+|---|---|
+| `(safe)`, `(not safe)` | see below; safe at the start |
+| `(fixnum)`, `(flonum)`, `(generic)`, `(fixnum + -)` ... | which arithmetic: for all operations or only these |
+| `(inline)`, `(not inline)` | may the procedures *defined* in this scope be inlined? A local procedure that is only called in one place becomes a part of it all the same |
+| `(inlining-limit n)` | in percent, as in Gambit; 370 is our usual measure, 0 inlines nothing but what is free |
+| `standard-bindings`, `extended-bindings`, `block`, `separate`, `run-time-bindings`, `constant-fold`, `lambda-lift`, `debug`, `proper-tail-calls`, `interrupts-enabled`, `poll-on-return`, `mostly-fixnum` and the other declarations of Gambit, and `(not ...)` of them | accepted and without effect: we see by ourselves what is redefined, calls in tail position are always proper, and threads can always be interrupted |
+| anything else | a warning |
+
+### What `(not safe)` leaves out
+
+- **types and indices** in `car` ... `cddddr`, `set-car!`, `vector-ref`, `vector-set!`, `vector-length`, the same of bytevectors, of `(srfi 160 f64)` and of the strings of the core;
+  `char->integer`, `char=?` and the like with two operands; in records, for accessors and modifiers of types *defined* in this scope;
+- **what is called**: is it a procedure?
+- **unbound variables**;
+- **promises**: `assume` and `the`, below;
+- in the core language, **overflow** of `+ - *`, and the types in `quotient`, `remainder` and the bitwise operations. In R7RS programs `+` gets no fixnum but a larger number if the sum is large: that is no error and stays;
+- with `(fixnum)` or `(flonum)`, all tests of these operations.
+
+What stays, because without it the *system* breaks, or because it costs nothing:
+
+- space on the heap and depth of the stack, and interrupts: threads, collector and tail calls stay right;
+- the number of arguments. The procedure that is called tests it, for all its callers; where the compiler knows the procedure, there is no test anyway;
+- in `string-ref` of R7RS, which of its two forms the string has: bytes, or a vector of characters;
+- all that the library does: `length`, `map`, `string-append` ...
+
+### Numbers
+
+| in the scope of | `(not safe)` | `(safe)` |
+|---|---|---|
+| `(fixnum)` | the arithmetic of the machine on 62 bits: `+ - *` wrap around; to divide by 0 stops the program | operands and result are tested: fixnums, or an error |
+| `(flonum)` | raw doubles; the operands are believed to be flonums | operands are tested |
+| `(generic)` | numbers of any kind | numbers of any kind |
+
+They change `+ - * = < > <= >= abs min max square zero? positive? negative?`; `(fixnum)` also `quotient remainder modulo`, `floor-` and `truncate-quotient` and `-remainder`, `even? odd?`, bitwise operations;
+`(flonum)` also `/ sqrt floor ceiling truncate round exp log sin cos tan asin acos atan expt`, and the result of `inexact`. An exact constant in the scope of `(flonum)` is converted. The square root of a negative flonum is a nan there, not a complex number.
+`(fixnum)` at the top of a file is wrong as soon as one `+` in it adds flonums; name the operations, or use inner scopes.
+
+## Promises
+
+    (assume e ... ["message" irritant ...])    ; each e is true
+    (the p e)                                  ; the value of e, for which (p value) is true
+    (unchecked body ...)                       ; (let () (declare (not safe)) body ...)
+
+In safe code, `assume` and `the` test, and it is an error if they fail. In unsafe code they are believed. In both, the compiler learns from them: types, records, and that an index is good.
+In unsafe code it also learns from the operations: after `(vector-ref v i)`, `v` is a vector and `i` one of its indices.
+
+    (assume (vector? v) (fixnum? i) (< -1 i (vector-length v)))
+    (the flonum? (vector-ref v i))
+
+- Say `(fixnum? i)` before `(< i n)`: a comparison of any numbers teaches little.
+- If the test calls a procedure that is not inlined, nothing is learned; in unsafe code, the test is not made then, nor in any other case.
+  So whether an `e` with effects is evaluated depends on the scope: do not write such ones.
+
+## What it gives
+
+RESULTS
+
+## How
+
+`(vector-ref v i)` in an unsafe scope is the operation `%element`; `(+ a b)` with `(fixnum)` is `%wrap+`. `(assume e)` is `(if e void (%trap ...))` with a mark that says it is a promise; all passes treat it as the test that it looks like, src/ir-check.scm
+finds in it the reason why a value may be a raw double, and only then `believed` (end of src/improve.scm) takes the promises out, with what was computed only for them. `(the flonum? e)` leaves `(%promised-flonum e)`. So `tower --ir` shows the promises, and the C does not.
+A call of an unknown procedure has the form `(unchecked f)` in place of `f`.
+
+Thousands of small scopes, as Gerbil's compiler writes them, cost nothing: a scope is a variable of the front end, and `(let () ...)` around one expression disappears.
+
+## Rejected
+
+- *Checking less in the library*: 6% in one of five programs of the study.
+- *`(not interrupts-enabled)`*: a loop without polls stops all threads and the collector. What a poll costs is in CHECKS.md.
+- *Types of parameters and results in the language*: `assume` at the start of a body says the same.
+- *Learning in the core language that both operands of `+` have one type*: `(+ 1 0.5)` is no error there. It was built, was wrong, and was removed.
+
+## Credits
+
+`declare`, its declarations and their scopes: Gambit (Marc Feeley), from its manual, "Declarations"; nothing copied. `assume`: SRFI 145 (Marc Nieper-Wißkirchen). `the`: Common Lisp. That a promise is tested in safe code and believed in other code: Common Lisp too, as SBCL does it.
