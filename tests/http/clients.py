@@ -6,7 +6,7 @@ Nothing here depends on how fast the machine is: the server for most of it waits
 where we wait for something that it will do, we ask until it is so. Only what is about time limits talks to
 another server, which waits for no more than half a second.
 """
-import os, re, socket, struct, subprocess, sys, threading, time
+import atexit, os, re, socket, struct, subprocess, sys, threading, time
 
 checks = 0
 def check(what, got, expected):
@@ -23,6 +23,7 @@ def until(what, condition):             # it must become true, but nobody knows 
 class Server:
     def __init__(self, program, *arguments):
         self.process = subprocess.Popen([program, *arguments], stdout=subprocess.PIPE, stderr=open(arguments[2] + '.errors', 'w'), text=True)
+        atexit.register(self.process.kill)              # if a check fails; else it has ended
         self.port = int(re.fullmatch(r'http://127\.0\.0\.1:(\d+)/\n', self.process.stdout.readline())[1])
         c = self.connect()              # when it has answered, and opened its log, it has all the files that it keeps
         c.send(get('/calc/1', 'Connection: close'))

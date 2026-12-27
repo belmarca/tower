@@ -18,7 +18,7 @@
 
 It starts servers on free ports of 127.0.0.1, compares every byte of every answer, stops only what it has started, and says how
 busy the machine was."""
-import argparse, collections, http.client, json, os, re, shutil, signal, socket, statistics, subprocess, sys, tempfile, time
+import argparse, collections, http.client, json, os, random, re, shutil, signal, socket, statistics, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -69,9 +69,14 @@ def build(systems, gerbil, tmp):
     return have
 
 def free_port():
-    with socket.socket() as s:
-        s.bind(('127.0.0.1', 0))
-        return s.getsockname()[1]
+    """Below those that the system gives to clients: one of them, of any program, could take it between two of our servers."""
+    with open('/proc/sys/net/ipv4/ip_local_port_range') as f: first = int(f.read().split()[0])
+    while True:
+        port = random.randrange(max(1024, first - 10000), first)
+        with socket.socket() as s:
+            try: s.bind(('127.0.0.1', port))
+            except OSError: continue
+            return port
 
 class Server:
     def __init__(self, system, workers, cpus, port, www, tmp, gerbil):
