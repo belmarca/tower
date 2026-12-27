@@ -71,7 +71,9 @@ try 0 '' $scheme --core which.scm -o which; try 0 '(2 0.5)' ./which
 try 0 'SEGMENT(f__main'               $scheme which.scm -c
 try 0 '(1 1/2)'                       $scheme record -o scheme.replay which.scm
 try 0 '(1 1/2)'                       tower replay scheme.replay
-try 64 'tower explore --core'         $scheme explore which.scm
+try 0 '(1 1/2)'                       $scheme explore which.scm
+echo '(import (scheme base) (tower schedules)) (check-schedules (lambda () #f))' >schedules.scm
+try 65 'only for programs that are run with'  tower run schedules.scm
 try 0 '(2 0.5)'                       $scheme --core record -o which.replay which.scm
 try 0 '(2 0.5)'                       tower replay which.replay
 try 64 'not core or r7rs'             env TOWER_LANGUAGE=C tower run which.scm

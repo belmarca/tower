@@ -64,14 +64,16 @@ build/version: build/tower-compiler $(R7RS) lib/regexp.scm
 	cat $(STAGE1) $(wildcard runtime/c/*) $(R7RS) lib/regexp.scm | sha256sum | cut -c 1-64 > $@
 
 # To record and replay runs of programs (docs/REPLAY.md). bin/tower makes it when it is needed.
-build/tower-r7rs-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADERS) build/tower-r7rs
-	build/tower-compiler src/r7rs-main.scm --library lib/ --replay-build -o build/r7rs-replay.c
-	CFLAGS="$$CFLAGS -DREPLAY" OPT=-O1 LDFLAGS=-rdynamic bin/tower build/r7rs-replay.c -o $@.new
-	mv $@.new $@
+# Two of them may do so at the same time: so each works on files of its own.
+define make-replay
+	new=$@.$$$$ && trap "rm -f $$new $$new.c" EXIT && \
+	build/tower-compiler $(1) --library lib/ --replay-build -o $$new.c && \
+	CFLAGS="$$CFLAGS -DREPLAY" LDFLAGS=-rdynamic bin/tower $$new.c -o $$new && mv $$new $@
+endef
 build/tower-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADERS)
-	build/tower-compiler src/main.scm --library lib/ --replay-build -o build/replay.c
-	CFLAGS="$$CFLAGS -DREPLAY" LDFLAGS=-rdynamic bin/tower build/replay.c -o $@.new
-	mv $@.new $@
+	$(call make-replay,src/main.scm)
+build/tower-r7rs-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADERS) build/tower-r7rs
+	OPT=-O1; export OPT; $(call make-replay,src/r7rs-main.scm)
 
 build/seed: seed/seed.c | build
 	$(CC) -std=gnu11 -O2 -Wall -Wextra $< -o $@ -lm

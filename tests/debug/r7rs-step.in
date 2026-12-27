@@ -1,0 +1,32 @@
+,next
+,next
+,step
+,next
+,next
+,next
+,next
+total
+,next
+,break 9
+,go
+,b
+,break
+,unbreak 9
+,break stack:push!
+(define (twice x)
+  (list
+    x (+ x
+         1)))
+(twice 1)
+,break twice
+(twice 5)
+,next
+,next
+,next
+,go
+,break nothing:here
+,go
+,next
+,next
+,b
+,go

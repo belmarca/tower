@@ -25,7 +25,7 @@
       (let* ((entry (+ start (shift-left (bitwise-and i mask) 3))) (place (word->value (load entry))))
         (if (or (eq? place #f) (= (load (+ first (value->word place))) (value->word x))) entry (loop (+ i 1)))))))
 
-(define-primitive (%find-place (index value) (keys value) (x value)) value
+(define-primitive (%key-place (index value) (keys value) (x value)) value
   (word->value (load (%index-entry index keys x))))
 
 ;; Put the keys from place `from' to place `to' in the index.
@@ -44,7 +44,7 @@
 
 (define (%identity-place t x)           ; or #f
   (if (not (eq? (identity-table-collections t) (%gc-count))) (%refill-index! t))
-  (%find-place (identity-table-index t) (identity-table-keys t) x))
+  (%key-place (identity-table-index t) (identity-table-keys t) x))
 
 (define (identity-ref t x default)
   (let ((place (%identity-place t x)))

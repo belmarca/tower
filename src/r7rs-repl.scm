@@ -111,8 +111,48 @@
     (lambda (l ours)
       (filter (lambda (f) (not (%frame-from? f '("lib/control.scm" "src/scopes.scm" "src/patterns.scm" "src/r7rs.scm")))) (core-frames l ours)))))
 
-;; The front end does not mark lines, so ,step only stops at calls: of all that the program
-;; and its libraries define, or that was typed.
+;; ---- Going on line by line --------------------------------------------------------------------------
+
+;; As in src/debugger.scm: the definition is expanded again, with marks where a new line starts. Here it is an `item' of
+;; the expander, which knows its scopes, and what its names mean is known by its module.
+(set! note-item!
+  (lambda (item module)
+    (let ((place (place-of (list (item-source item)))))
+      (if (and place (= current-phase 0))
+          (let ((lines '()))
+            (define (walk x)
+              (cond ((stx? x) (walk (stx-datum x)))
+                    ((pair? x)
+                     (let ((p (identity-ref source-places x #f)))
+                       (if (and p (string=? (car p) (car place))) (set! lines (cons (cons #f (cdr p)) lines))))
+                     (walk (car x))
+                     (walk (cdr x)))))
+            (if (not (circular? (strip (item-source item)))) (walk (item-source item)))
+            (table-set! sources-known (item-variable item) (make-written (item-variable item) item lines (car place) module)))))))
+(define (item-source item) (let ((form (item-form item))) (if (procedure-form? form) (procedure-form-source form) form)))
+
+(set! expand-by-lines
+  (lambda (source)
+    (define line #f)                     ; that of the expression around
+    (define (mark x expand)
+      (let* ((place (identity-ref source-places x #f)) (outer line)
+             (new? (and place (string=? (car place) (written-file source)) (not (eqv? (cdr place) outer)))))
+        (if new? (set! line (cdr place)))
+        (let ((e (expand)) (here line))
+          (set! line outer)
+          (if (or (not new?) (not (pair? e)) (memq (car e) '(quote global lambda))) e
+              (list 'begin (list 'call '(global %at-line) (list 'quote (position-in source here)) (list 'quote (core-source (strip x)))) e)))))
+    (expanding
+      (lambda ()
+        (in-our-world
+          (lambda ()
+            (set! mark-form mark)
+            (let ((e (try (lambda () (in-module (written-scope source) (lambda () (expand-item (written-x source)))))
+                          (lambda (c) (set! mark-form #f) (r7:raise c)))))
+              (set! mark-form #f)
+              e)))))))
+
+;; ,step stops at calls of all that the program and its libraries define, or that was typed.
 (define program-names '())
 (set! steppable-names
   (lambda ()

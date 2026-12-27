@@ -37,7 +37,7 @@ Stress tests find a race if it happens. Two other ways are described here:
 
 A schedule is bad if the result is not as expected, if a thread ends with an error, if at the end somebody still waits (a
 deadlock or a lost wake-up), if a thread waits in a loop for something that never comes, or if the runtime notices that a
-thread was made ready twice. The options are listed in `lib/explore.scm`. `check-schedules` returns `#t`, or a string that
+thread was made ready twice. R7RS programs get it from `(import (tower schedules))`, a library that exists only under `tower explore`. The options are listed in `lib/explore.scm`. `check-schedules` returns `#t`, or a string that
 says what went wrong.
 
 The procedure must create everything that it changes, and must do the same thing each time except for the schedule. If it
@@ -288,7 +288,6 @@ without end can be recorded, stopped with control-C, and looked at backwards.
   answers of the system, the output that `program-output` returns and the status come from the log. What a program
   started by `run-program` wrote to our terminal by itself is not shown again.
 - Programs compiled to an executable. Only `tower record`, of programs in Scheme and in the core language.
-- `tower explore` of R7RS programs.
 - The program and compiler must be the same: the log has a checksum of the C code, and refuses another.
 - Reads of a file that block without being announced (`poll` says a file on disk is always ready) stop all threads.
 - `,when` for a variable captured by a closure finds where the frame got it, not where the closure was made. If the

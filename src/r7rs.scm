@@ -162,13 +162,15 @@
 (define (expand-r7rs x set)
   (cond ((stx? x) (expand-r7rs (stx-datum x) (join set (stx-scopes x))))
         ((symbol? x) (expand-identifier x set))
-        ((pair? x)
-         (let ((meaning (if (identifier? (car x)) (lookup (car x) set) #f)))
-           (cond ((special? meaning) ((special-expander meaning) (plain-form x) set))
-                 ((macro? meaning) (use-macro meaning x set))
-                 (else (expand-application (plain-form x) set)))))
+        ((pair? x) (if mark-form (mark-form x (lambda () (expand-form-r7rs x set))) (expand-form-r7rs x set)))
         ((null? x) (r7rs-error "() is not an expression, quote it" x))
         (else (constant (strip x)))))
+(define (expand-form-r7rs x set)
+  (let ((meaning (if (identifier? (car x)) (lookup (car x) set) #f)))
+    (cond ((special? meaning) ((special-expander meaning) (plain-form x) set))
+          ((macro? meaning) (use-macro meaning x set))
+          (else (expand-application (plain-form x) set)))))
+(define mark-form #f)                    ; for the debugger: (x expand) gives the core form of x, perhaps with a mark
 (define (use-macro macro x set) (within x (lambda () (expand-r7rs (apply-macro macro x set) '()))))
 
 (define (plain-form x) (let ((new (plain x))) (if (eq? new x) x (at-place-of x new))))
@@ -929,6 +931,8 @@
          (let ((l (import-set (cadr x))))
            (for-each (lambda (r) (check-form (and (list? r) (= (length r) 2)) x) (entry (car r) l)) (cddr x))
            (map (lambda (e) (let ((r (assq (car e) (cddr x)))) (if r (cons (cadr r) (cdr e)) e))) l)))
+        ((and (equal? x '(tower schedules)) (not steps?))
+         (r7rs-error "only for programs that are run with `tower explore':" x))
         (else (find-library x))))
 
 ;; (for-syntax set ...) imports for the next phase, and can contain others.
@@ -987,9 +991,11 @@
 ;; and definitions (define g e), as src/optimize.scm wants them.
 (define (expand-top-level forms module)
   (in-module module (lambda () (expand-definitions forms (module-scopes module)))))
+(define (note-item! item module) (void)) ; for the debugger, which may expand it again
 (define (expand-definitions forms set)
   (map (lambda (item)
          (let ((e (expand-item item)))
+           (if (and keep-source? (item-variable item)) (note-item! item current-module))
            (if (item-variable item) (list 'define (item-variable item) e) e)))
        (scan-forms forms set (lambda () #f) define-global!)))
 

@@ -1,0 +1,18 @@
+;; What `tower explore' finds in an R7RS program: races on a record, a variable and a vector, and an error in a thread; and
+;; that a program with a mutex is right under all schedules. See lib/explore.scm.
+(import (scheme base) (scheme write) (tower threads) (tower schedules))
+(define-record-type counter (new-counter value lock) counter? (value value-of set-value!) (lock lock-of))
+(define (bump! c) (set-value! c (+ (value-of c) 1)))
+(define (safe-bump! c) (with-mutex (lock-of c) (bump! c)))
+(define (two bump!)
+  (lambda ()
+    (let* ((c (new-counter 0 (new-mutex))) (t (spawn (lambda () (bump! c)))))
+      (bump! c)
+      (thread-join t)
+      (value-of c))))
+(define (is-2 n) (= n 2))
+(check-schedules (two safe-bump!) 'expect is-2)
+(check-schedules (two bump!) 'expect is-2)
+(check-schedules (lambda () (let* ((n 0) (t (spawn (lambda () (set! n (+ n 1)))))) (set! n (+ n 1)) (thread-join t) n)) 'expect is-2)
+(check-schedules (lambda () (let* ((v (vector 0)) (f (lambda () (vector-set! v 0 (+ 1 (vector-ref v 0))))) (t (spawn f))) (f) (thread-join t) (vector-ref v 0))) 'expect is-2)
+(display (string? (check-schedules (lambda () (thread-join (spawn (lambda () (raise 'oops)))) 2) 'expect is-2)))

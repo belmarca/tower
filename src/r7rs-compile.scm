@@ -58,7 +58,9 @@
   (expand-r7rs-file path #t
     (lambda (library literals program exported)
       ;; Literals come with the library: they are there before the program starts.
-      (compile-items (append library literals) (then-exit (set-uncaught program)) exported))))
+      (compile-items (append library literals)
+                     (then-exit (set-uncaught (if steps? (announce-variables (map announce-accesses program)) program)))
+                     exported))))
 (define (set-uncaught program) (cons '(set-global! %uncaught (global r7:uncaught)) program))
 
 (define (r7rs-library-file name library?) (split-clauses (expand-file (string-append library-directory "r7rs/" name) library?)))
@@ -66,7 +68,8 @@
   (let* ((r7rs (r7rs-library-file "all.scm" #t))
          (items (append (without-definitions '(%brief %operand-texts %more-operand-rules %hidden-prefixes)   ; it has its own
                                             (separate-names core r7rs))
-                       r7rs)))
+                       r7rs
+                       (if steps? (r7rs-library-file "schedules.scm" #t) '()))))
     (set! library-procedures (defined-names items))                                             ; a program calls them directly
     items))
 
@@ -118,6 +121,7 @@
 (define (expand-r7rs-file path with-eval? f)
   (let* ((library (r7rs-library (expand-library #t)))
          (main (new-module "main:")))
+    (if steps? (set! mark-form mark-position))
     (set! library-root (directory-of path))
     (set! source-file path)
     (let ((forms (read-source-file path #f)))
@@ -161,3 +165,29 @@
                          (append-map (lambda (e) (if (pair? (cdr e)) (list (cddr e)) '()))
                                      (table-ref library-exports (car l) '())))
                        (built-in-libraries)))))
+
+;; ---- tower explore --------------------------------------------------------------------------
+
+;; What src/steps.scm does for the core. Here, macros and record types have become core forms before we see them. So positions come first, by `mark-form' of
+;; src/r7rs.scm, and then all accesses in these forms are announced: those to records are in the accessors.
+(define (mark-position x expand)
+  (let ((place (position-of-forms (list x))) (e (expand)))
+    (if (or (not place) (not (pair? e)) (memq (car e) '(quote global lambda))) e
+        (list 'begin (list 'set-global! '%at (list 'quote place)) e))))
+
+(define (announce-accesses x)
+  (define (walk x at)
+    ;; The operands may have been on other lines: say again where we are.
+    (define (announce operation f)
+      (let ((vars (map (lambda (a) (new-var 'operand)) (cddr x))))
+        (list 'let (map (lambda (v a) (list v (walk a at))) vars (cddr x))
+              (cons 'begin (append (if at (list (list 'set-global! '%at at)) '())
+                                   (list (f operation vars) (append (list 'prim (cadr x)) vars)))))))
+    (define (element operation vars) (step operation (car vars) (cadr vars) ''#f))
+    (match x
+      (('begin ('set-global! '%at place) e) (list 'begin (cadr x) (walk e place)))
+      (('prim '%record-ref _ ''0) (map-core (lambda (y) (walk y at)) x))       ; the type
+      (('prim (? (lambda (op) (memq op '(%record-ref vector-ref %vector-ref))) op) _ _) (announce step:read element))
+      (('prim (? (lambda (op) (memq op '(%record-set! vector-set! %vector-set!))) op) _ _ _) (announce step:write element))
+      (_ (map-core (lambda (y) (walk y at)) x))))
+  (walk x #f))

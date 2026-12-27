@@ -134,9 +134,9 @@ case $1 in
         [ $# -gt 1 ] || fail "usage: tower explore prog.scm argument ..."
         program=$2; shift 2
         check_input "$program"
-        ! is_r7rs "$program" || fail "the schedules of R7RS programs cannot be explored yet (one in the core language: tower explore --core)"
+        is_r7rs "$program" && this=--r7rs || this=--core
         temporary=$(mktemp -d); trap 'rm -rf "$temporary"' EXIT
-        OPT=${OPT:--O1} "$0" --core --steps "$program" -o "$temporary/program"
+        OPT=${OPT:--O1} "$0" $this --steps "$program" -o "$temporary/program"
         status=0; "$temporary/program" "$@" || status=$?
         exit $status ;;
     run|debug|profile)

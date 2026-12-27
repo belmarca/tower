@@ -318,6 +318,11 @@ gives names of the core, as they are: **strings are bytes there**, what R7RS cal
 It works only with `only`, which may be inside `prefix` or `rename`; without it nothing is imported. This is for libraries that need
 something R7RS does not have, like ours. Its names may change.
 
+## (tower schedules)
+
+`check-schedules` runs a procedure under all schedules of its threads, and reports the first one that goes wrong. Only with `tower explore prog.scm`; see
+[REPLAY](REPLAY.md), and `tests/schedules/scheme.scm` for an example.
+
 ## (tower host)
 
 Calls of C, and from C, as [HOST.md](HOST.md) describes them:
@@ -363,8 +368,8 @@ file with `tower debug`, and more can be imported at any time.
   value of an inner expression that waits for the others is called `operand`.
 - `,trace` and `,break` take names as the program knows them, also of imported procedures. With `tower debug`
   they see all calls in the program and its libraries, as do new definitions typed there.
-- The front end does not mark lines: `,break prog.scm:12` is an error, `,next` just goes on, and `,step` goes on to
-  the next call of a procedure of the program or its libraries.
+- `,break prog.scm:12`, `,next` and `,step` go line by line, as in the core, also through what a macro has made. `,expand form` steps through the
+  expander itself. In a recorded run (`tower debug --replay`) one can step backwards as well.
 - Definitions, `import` and `define-library` typed at an error level are global, as at level 0.
 - `,return` lets `raise` and `error` return, which in R7RS they never do by themselves.
 - `,q` leaves the failed computation as an escape does: the third argument of its `dynamic-wind`s is called.

@@ -21,6 +21,7 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 - [x] Input and output that suspends the green thread and not the processor (epoll)
 - [x] Remove the timers of finished `select`s from the sleepers, rather than let them expire
 - [x] All schedules of small programs, checked one by one: `tower explore`, `make check-schedules` (docs/REPLAY.md)
+- [x] `tower record`, `replay`, `debug --replay` and `explore` for R7RS programs too, and `,step` `,next` `,break file:line` line by line (26 December)
 - [ ] The same for the queues of the processors, their sleep, and the order of stores in memory
 - [ ] Mutexes that spin a little when their owner is running
 - [x] A second `thread-raise!` cannot make a thread skip its clean-up: it is kept until that is done; `with-cleanup`
@@ -325,6 +326,17 @@ Nothing waits for these; each says what is the case until you decide.
     versions at most), and types of parameters and results inside a module. The first is designed, the second only sketched; neither is built.
 20. (Not urgent.) **The processor's counters** (cache misses, wrong predictions) would make work on the collector and on memory less of a guess. They are closed here; opening them,
     `sudo sysctl kernel.perf_event_paranoid=1`, lowers a protection of the whole system until the next start. We manage without; tak, for which we first wanted them, is explained.
+
+## Ideas from Gerbil
+
+Read on 26 December 2026: the guide of Gerbil Scheme (https://cons.io), a language on top of Gambit. What fits here, in this order:
+1. **Types at the door, a worker behind it.** `(def (f (s :- :string)) ...)`: the public entry checks, the body that known callers reach does not. We
+   have the two entries for direct functions already; branch `types` can use them for parameters that a person has declared.
+2. **Interfaces.** `(interface Readable (reading) => :fixnum)`; an operation is looked up once for a type and then called directly, or known while compiling. It
+   is the fast half of a meta-object protocol.
+3. **A dotted name with a type**, `(using (m :- Meter) m.value)`: short, and the access needs no test. A macro over records would do.
+4. **Iteration that collects**: `(for/collect ((e (in-list l)) when (hit? e)) ...)`, a macro without closures.
+Not taken: Gerbil publishes no measurements of these on the pages we read, so each needs its own proof of gain.
 
 ## Later (the design allows for it, the user asked not to build it yet)
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.
