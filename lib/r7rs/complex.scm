@@ -1,41 +1,70 @@
 ;;; complex.scm -- complex numbers: those with an imaginary part that is not an exact 0.
 ;;;
-;;; They are records of two real parts, each exact or not by itself. lib/exact.scm asks for real numbers first,
+;;; If both parts are flonums, it is an object with two raw doubles, which the compiler knows: docs/COMPLEX.md. Any others are records
+;;; of two real parts, each exact or not by itself. lib/exact.scm asks for real numbers first, then for two of the former,
 ;;; and gives the rest to %complex-arithmetic, which is #f until the first complex number is made. So real arithmetic
 ;;; costs what it did; and an executable contains this file only if the program uses something that can make a
 ;;; complex number: what refers to %rectangular. The others here must reach the rest through %complex-arithmetic only.
+;;; Where the compiler makes complex numbers itself, the program starts by setting it: `makes-complex?' in src/r7rs-compile.scm.
 ;;;
 ;;; The compiler takes the result of %exact+ ... for a flonum if one operand is known to be one (flonum-call? in
 ;;; src/improve.scm). So where a flonum may meet a complex number, we have to call %on-complex.
 
-(define-record %complex real imaginary)
+(define-record %mixed real imaginary)
+(define (%complex? x) (cond ((fixnum? x) #f) ((%flcomplex? x) #t) (else (%mixed? x)))) ; fixnums are frequent: one test for them
+(define (%complex-real x) (if (%flcomplex? x) (%flreal x) (%mixed-real x)))
+(define (%complex-imaginary x) (if (%flcomplex? x) (%flimag x) (%mixed-imaginary x)))
 (define (%rectangular a b)
   (cond ((eq? b 0) a)
         (else (if (not %complex-arithmetic) (set! %complex-arithmetic %on-complex))
-              (make-%complex a b))))
+              (if (and (flonum? a) (flonum? b)) (%flcomplex a b) (make-%mixed a b)))))
 
-;; (%complex-names (f . how) ...): r7:f is exact:f, and (%complex-arithmetic 'how x #f) for a complex number.
+;; (%complex-names (f . how) ...): r7:f is exact:f, and (%complex-arithmetic 'how x #f) for a complex number. The cases of flonums and
+;; fixnums are the most frequent, and small enough to be done where it is called; there the compiler knows the type of x.
 (define-macro (%complex-names . names)
   (define (named prefix f) (string->symbol (string-append prefix (symbol->string f))))
   (cons 'begin
-        (map (lambda (n)
-               `(define (,(named "r7:" (car n)) x)
-                  (cond ((flonum? x) (,(named "exact:" (car n)) x)) ; first, as this is the most frequent
-                        ((%complex? x) (%complex-arithmetic ',(cdr n) x #f))
-                        (else (,(named "exact:" (car n)) x)))))
-             names)))
+        (append-map (lambda (n)
+                      (let ((exact (named "exact:" (car n))) (others (named "%any-" (car n))))
+                        `((define (,(named "r7:" (car n)) x) (cond ((flonum? x) (,exact x)) ((fixnum? x) (,exact x)) (else (,others x))))
+                          (define (,others x) (if (%complex? x) (%complex-arithmetic ',(cdr n) x #f) (,exact x))))))
+                    names)))
 (%complex-names (exact . exact) (inexact . inexact) (inexact->exact . exact) (exact->inexact . inexact)
   (exact? . exact?) (inexact? . inexact?) (finite? . finite?) (infinite? . infinite?) (nan? . nan?))
 
 (define (r7:number? x) (if (exact:number? x) #t (%complex? x)))
 (define (r7:complex? x) (r7:number? x))
 
-(define (r7:real-part x) (if (%complex? x) (%complex-real x) (%check-number x 'real-part)))
-(define (r7:imag-part x) (if (%complex? x) (%complex-imaginary x) (begin (%check-number x 'imag-part) 0)))
+;; Procedures whose first case is that of flonums are small, so that the compiler puts this case where they are called.
+(define (r7:real-part x) (if (%flcomplex? x) (%flreal x) (%real-part-of x)))
+(define (r7:imag-part x) (if (%flcomplex? x) (%flimag x) (%imag-part-of x)))
+(define (%real-part-of x) (if (%mixed? x) (%mixed-real x) (%check-number x 'real-part)))
+(define (%imag-part-of x) (if (%mixed? x) (%mixed-imaginary x) (begin (%check-number x 'imag-part) 0)))
 
 ;;; ---------------------------------------------------------------- What %exact+ and the others ask for
 
+;; First what is frequent and simple: two flonums as parts, and a flonum or a fixnum. It gives what %on-parts would: a fixnum meets
+;; a flonum in each operation, and so does the exact 0 that is the imaginary part of the real number.
 (define (%on-complex who a b)
+  (define (near-real? r) (or (flonum? r) (fixnum? r)))
+  (define (double r) (if (flonum? r) r (fixnum->flonum r)))
+  (cond ((and (%flcomplex? a) (near-real? b))
+         (let ((x (%flreal a)) (y (%flimag a)))
+           (cond ((eq? who '*) (let ((u (double b))) (%flcomplex (* x u) (* y u))))
+                 ((eq? who '+) (let ((u (double b))) (%flcomplex (+ x u) (+ y 0.))))
+                 ((eq? who '-) (let ((u (double b))) (%flcomplex (- x u) (- y 0.))))
+                 ((eq? who '/) (let ((u (double b))) (%flcomplex (/ x u) (/ y u))))
+                 (else (%on-others who a b)))))
+        ((and (%flcomplex? b) (near-real? a))
+         (let ((u (%flreal b)) (v (%flimag b)))
+           (cond ((eq? who '*) (let ((x (double a))) (%flcomplex (* x u) (* x v))))
+                 ((eq? who '+) (let ((x (double a))) (%flcomplex (+ x u) (+ 0. v))))
+                 ((eq? who '-) (if (eq? a 0) (%flcomplex (- u) (- v)) (let ((x (double a))) (%flcomplex (- x u) (- 0. v)))))
+                 ((eq? who '/) (let ((x (double a))) (%flcomplex (%flquotient-real x 0. u v) (%flquotient-imag x 0. u v))))
+                 (else (%on-others who a b)))))
+        (else (%on-others who a b))))
+
+(define (%on-others who a b)
   (define (a-in f) (f (%complex-real a) (%complex-imaginary a)))
   (define (both? f) (a-in (lambda (x y) (and (f x) (f y)))))
   (define (either? f) (a-in (lambda (x y) (or (f x) (f y)))))
@@ -136,12 +165,14 @@
 
 ;;; ---------------------------------------------------------------- (scheme complex)
 
-(define (r7:make-rectangular a b)
+(define (r7:make-rectangular a b) (if (if (flonum? a) (flonum? b) #f) (%flcomplex a b) (%rectangular-of a b)))
+(define (%rectangular-of a b)
   (%rectangular (%check-number a 'make-rectangular) (%check-number b 'make-rectangular)))
 (define (r7:make-polar r angle) (%polar (%check-number r 'make-polar) (%check-number angle 'make-polar)))
-(define (r7:magnitude x)
-  (if (%complex? x)
-      (%hypotenuse (exact:abs (%complex-real x)) (exact:abs (%complex-imaginary x)))
+(define (r7:magnitude x) (if (%flcomplex? x) (%flmagnitude (%flreal x) (%flimag x)) (%magnitude-of x)))
+(define (%magnitude-of x)
+  (if (%mixed? x)
+      (%hypotenuse (exact:abs (%mixed-real x)) (exact:abs (%mixed-imaginary x)))
       (exact:abs (%check-number x 'magnitude))))
 (define (r7:angle x)
   (if (%complex? x)
@@ -209,10 +240,10 @@
 
 (define (r7:log x . base)
   (cond ((pair? base) (%on-complex '/ (r7:log x) (r7:log (car base))))
-        ((or (%complex? x) (%negative-real? x)) (%rectangular (exact:log (r7:magnitude x)) (r7:angle x)))
+        ((if (flonum? x) (< x 0.) (or (%complex? x) (%negative-real? x))) (%rectangular (exact:log (r7:magnitude x)) (r7:angle x)))
         (else (exact:log x))))
 
-(define (%beyond-1? x) (or (%complex? x) (and (exact:number? x) (%exact> (exact:abs x) 1))))
+(define (%beyond-1? x) (if (flonum? x) (> (abs x) 1.) (or (%complex? x) (and (exact:number? x) (%exact> (exact:abs x) 1)))))
 (define (r7:asin x) (if (%beyond-1? x) (%complex-asin x) (exact:asin x)))
 (define (r7:acos x) (if (%beyond-1? x) (%on-complex '- 1.5707963267948966 (%complex-asin x)) (exact:acos x)))
 ;; -i log(iz + sqrt(1 - z^2)). It is an odd function: take z or -z, such that the sum does not cancel digits.
@@ -226,6 +257,7 @@
 
 (define (r7:atan y . x)
   (cond ((pair? x) (exact:atan y (car x)))
+        ((flonum? y) (exact:atan y))
         ((%complex? y)                  ; (log(1 + iy) - log(1 - iy)) / 2i
          (let ((iy (%i* y)))
            (%on-complex '/ (%on-complex '- (r7:log (%exact+ 1 iy)) (r7:log (%exact- 1 iy))) (%rectangular 0 2))))
@@ -240,7 +272,8 @@
   (define (power a n result)
     (let ((result (if (odd? n) (%on-complex '* result a) result)) (n (shift-right n 1)))
       (if (= n 0) result (power (%exact* a a) n result))))
-  (cond ((%complex? a)
+  (cond ((and (fixnum? b) (or (fixnum? a) (flonum? a))) (exact:expt a b)) ; the usual cases
+        ((%complex? a)
          (cond ((not (fixnum? b)) (complex-power))
                ((< b 0) (%exact/ 1 (power a (- b) 1)))
                (else (power a b 1))))

@@ -1,6 +1,7 @@
 ;; What is known about variables at one point of a procedure: for improve.scm.
 ;;
-;; Types: any, num (fix or flo), fix flo pair null string vector symbol char bool closure record.
+;; Types: any, real (no complex number), num (fix or flo), fix flo pair null string vector symbol char bool closure record, and
+;; complex: with two flonums as parts, see complex.scm.
 ;; (var-type v) is what is known about v at the current point; `trail` lets us undo it when leaving a branch.
 ;;
 ;; A fixnum can have a range, too. Then instead of `fix`, var-type is (fix low high below at-most): the least and
@@ -45,7 +46,7 @@
          (let ((d (cadr a)))
            (cond ((fixnum? d) (make-range (bounded d) (bounded d) '() '())) ((flonum? d) 'flo) ((pair? d) 'pair) ((null? d) 'null)
                  ((string? d) 'string) ((symbol? d) 'symbol) ((char? d) 'char) ((vector? d) 'vector)
-                 ((or (eq? d #t) (eq? d #f)) 'bool) (else 'any))))))
+                 ((or (eq? d #t) (eq? d #f)) 'bool) ((%flcomplex? d) 'complex) (else 'any))))))
 (define (basic fact) (if (pair? fact) 'fix fact))
 (define (type-of a) (basic (fact-of a)))
 
@@ -56,11 +57,13 @@
         ((or (pair? a) (pair? b)) (type-join (basic a) (basic b)))
         ((or (eq? a 'bound) (eq? b 'bound)) 'bound)
         ((and (memq a '(fix flo num)) (memq b '(fix flo num))) 'num)
+        ((and (type-fits? a 'real) (type-fits? b 'real)) 'real)
         ((and (record-type? a) (record-type? b)) 'record)
         (else 'any)))
 
 (define (type-fits? type wanted)
   (or (eq? wanted 'any) (eq? type wanted) (and (eq? wanted 'num) (memq type '(fix flo)))
+      (and (eq? wanted 'real) (memq type '(fix flo num bignum ratio)))
       (and (eq? wanted 'record) (var? type))))
 
 ;; Does something of this type satisfy the test? yes, no, or #f: unknown.
@@ -68,6 +71,7 @@
   (cond ((eq? type 'any) #f)
         ((or (eq? type tested) (and (eq? tested 'record) (var? type))) 'yes)
         ((and (eq? type 'num) (memq tested '(fix flo))) #f)
+        ((and (eq? type 'real) (memq tested '(fix flo bignum ratio))) #f)
         (else 'no)))
 
 ;; ---- Learning and forgetting ------------------------------------------------------------------
