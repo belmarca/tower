@@ -1,10 +1,11 @@
 ;;; server.scm -- the web server of this benchmark: files from a directory, and a calculator.
 ;;;
-;;;     bin/tower --core bench/http/server.scm -o server && ./server directory port [log]
+;;;     bin/tower --core bench/http/server.scm -o server && ./server directory port [log [patience]]
 ;;;
 ;;;     GET /name          the file of that name below the directory, read anew for each request
 ;;;     GET /calc/1+2*3    7; numbers of 32 bits, + - * and parentheses; 400 if it is not that, or too large
 ;;;
+;;; The patience is in seconds, for all that the server waits for; tests want little of it. No log: "".
 ;;; Port 0 takes one that is free. The first line of output says where it is. See README.md.
 
 (include "sockets.scm")
@@ -110,13 +111,17 @@
 
 (define (checked r what) (if (< r 0) (error (string-append what ": " (socket-error r))) r))
 
-(define (main root port . log-path)
+(define (main root port . more)
+  (define log-path (and (pair? more) (not (string=? (car more) "")) (car more)))
+  (if (and (pair? more) (pair? (cdr more)))
+      (let ((patience (or (string->number (cadr more)) (error "not a number of seconds:" (cadr more)))))
+        (set! head-time patience) (set! idle-time patience) (set! send-time patience)))
   (let ((directory (checked (open-directory root) root))
         (listener (checked (tcp-listen (string->number port) 1024) port))
-        (log (and (pair? log-path) (make-log '()))))
+        (log (and log-path (make-log '()))))
     (print "http://127.0.0.1:" (socket-port listener) "/")
     (flush-output)
-    (if log (spawn (lambda () (keep-log log (car log-path))) 'log))
+    (if log (spawn (lambda () (keep-log log log-path)) 'log))
     (http-serve listener (handler directory log))))
 
 (apply main (command-line))

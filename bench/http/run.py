@@ -93,7 +93,7 @@ class Server:
             start(['node', HERE + '/controls/server.mjs', www, str(self.port), log, str(workers)], cpus)
         else:                                               # a process for each worker, on a processor of its own
             for i in range(workers):
-                gxhttpd = [gerbil + '/run.sh', 'gxi', *([f'-:{HEAPS[system]}'] if HEAPS[system] else []), '-e', '(import :gerbil/tools/gxhttpd)', '-e']
+                gxhttpd = [gerbil + '/run.sh', 'env', f'GERBIL_LOADPATH={gerbil}/build/lib:{tmp}/gerbil/lib', 'gxi', *([f'-:{HEAPS[system]}'] if HEAPS[system] else []), '-e', '(import :gerbil/tools/gxhttpd)', '-e']
                 config = f'{self.logs}/config-{i}'
                 arguments = ['config', '-c', config, '--root', www, '--listen', f'("inet4:127.0.0.1:{self.port}")', '--log-dir', f'{self.logs}/{i}',
                              '--handlers', '(("/calc" . :calc))', *(['--reuse-port'] if workers > 1 else [])]
@@ -160,6 +160,15 @@ class Server:
             except OSError: pass
         return user / os.sysconf('SC_CLK_TCK'), system / os.sysconf('SC_CLK_TCK')
 
+    def settle(self):
+        """Wait until it has nothing left to do. The clients leave in the middle of their last answers, and to clear up after 32 large ones
+        takes gxhttpd most of a second: that is not work of the next measurement."""
+        quiet, before, end = 0, sum(self.cpu()), time.time() + 5
+        while quiet < 3 and time.time() < end:
+            time.sleep(.02)
+            now = sum(self.cpu())
+            quiet, before = quiet + 1 if now == before else 0, now
+
     def peak(self):
         """The most memory that the processes have had, MB; pages that several share count for each."""
         total = 0
@@ -186,6 +195,7 @@ def load(server, workload, mode, seconds, warm, cpus, connections, www):
     r = subprocess.run([ROOT + '/build/http/load', '-p', str(server.port), '-c', str(connections), '-t', str(len(cpus)), '-a', ','.join(map(str, cpus)),
                         '-s', str(seconds), '-w', str(warm), *(['-k'] if mode == 'keep' else []), *targets], capture_output=True, text=True, timeout=60)
     after = server.cpu()
+    server.settle()
     if not r.stdout: sys.exit(f'{server.system}, {workload}: {r.stderr}')
     result = json.loads(r.stdout)
     if r.stderr: print(f'{server.system}, {workload}, {mode}: {r.stderr.strip()}')

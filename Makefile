@@ -98,7 +98,7 @@ build:
 
 # ---- Tests: each can run alone; `make -j check` runs them together.
 
-CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-tutorial check-examples check-specialize check-schedules check-replay check-regexp
+CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-tutorial check-examples check-specialize check-schedules check-replay check-regexp check-http
 
 check: $(CHECKS)
 
@@ -129,6 +129,9 @@ check-regexp: all               # regular expressions, compared with Python's
 
 check-host: all                # calling C and being called by it
 	tests/host/run.sh
+
+check-http: all                # the web server of bench/http, with good and bad clients
+	tests/http/run.sh
 
 check-low: all                 # procedures on words and memory
 	tests/low/run.sh
