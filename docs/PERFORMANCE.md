@@ -395,6 +395,9 @@ All of it together, over the version that has the loops around unknown calls alr
 ecraven's 0.848 +- 3.7% (parsing 0.56, conform 0.60, ack 0.63, ntakl 0.66, takl 0.68; the others within the noise, none shown to be slower), bench/ 0.938 +- 1.5% (matmul 0.58,
 spectral-norm 0.88, binary-trees and sieve 0.90), bench/real 0.984 +- 3.8%, no difference shown.
 
+The eleven programs then take 1.03 times as long as the fastest of Tower, Chez 10.4.1 and Bigloo (`-O6`, its C with `-O3`), in the geometric mean; tools/r7rs-benchmarks, a tenth of
+the iterations, least of 5 runs, load 7 to 19: wc 1.21 (Chez), lattice 1.08 (Bigloo), parsing, fibfp and takl 1.03 (Bigloo), quicksort and graphs 1.01; conform, ntakl, matrix and ack 1.00.
+
 Tried, and not kept:
 
 - **Direct functions for procedures on flonums.** `fibfp` becomes one, and takes the same time: probably what counts is the way
