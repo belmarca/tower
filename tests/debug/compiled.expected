@@ -21,7 +21,6 @@ Type ,help for help.
             (let t (%fx+ n '1) (goto loop t t)))
             (let t (%cdr l) (goto loop t n))))))))
 > /* (fact n) */
-CHECKED(f_fact, 1)
 
 SEGMENT(f_fact) {
     word n_1 = a1;

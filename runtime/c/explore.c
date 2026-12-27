@@ -36,8 +36,7 @@ SEGMENT(rt_step)
     SAVED(3) = a1, SAVED(4) = a2, SAVED(5) = a3, SAVED(6) = a4;
     MORE(4) = a4, MORE(5) = FIX(vm.leaving), MORE(6) = poked ? TRUE : FALSE;
     poked = 0;
-    ARGC(6);
-    JUMP3(CODE_OF(explorer), explorer, a1, a2, a3);
+    JUMP3(ENTRY_OF(explorer, 6), explorer, a1, a2, a3);
 }
 
 SEGMENT(rt_stepped)
@@ -47,8 +46,7 @@ SEGMENT(rt_stepped)
     missed = 0;
     if (IS_CLOSURE(a1)) {                                   /* the handler of a signal */
         sp[0] = CODE(rt_step_again);
-        ARGC(0);
-        JUMP0(CODE_OF(a1), a1);
+        JUMP0(ENTRY_OF(a1, 0), a1);
     }
     if (a1 == FIX(-1) || a1 == FIX(-2)) {
         sp[0] = CODE(rt_step_again);
@@ -113,9 +111,5 @@ SEGMENT(rt_missX)
     RETURN(VOID);
 }
 
-CHECKED(rt_missX, 0)
-CHECKED(rt_step, 4)
-CHECKED(rt_explore, 1)
-CHECKED(rt_set_clockX, 1)
 
 #endif

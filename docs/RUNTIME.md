@@ -223,7 +223,7 @@ select, and four things make it possible:
 3. **First values.** That a symbol is mentioned does not mean that somebody needs the procedure of that name: `'sort` is just a
    symbol. So the values of variables are not in the symbols, but in the section `tower_bindings`, next to the code of the
    procedures, and are stored when the program starts. The compiler knows which code uses a variable, and says it with
-   `KEEP(f_sort_checked)`: a relocation that changes nothing, but is a reference for the linker. A variable defined once, as a quoted pair
+   `KEEP(f_sort)`: a relocation that changes nothing, but is a reference for the linker. A variable defined once, as a quoted pair
    or vector, is treated in the same way: it has a piece of its own, with nothing but a label and the binding. The objects of modules contain the same,
    weak, as `tower run` has no use for them.
 4. **Names that are computed.** Code that applies `symbol-value`, `set-symbol-value!` or `symbol-bound?` to anything but a quoted symbol may
