@@ -266,14 +266,16 @@ if [ "$1" = --archive ]; then
         new=$(mktemp -d "$library.XXXXXX")
         trap 'rm -rf "$new"' EXIT
         "$compiler" --library "$root/lib/" --compile$with-library "$new/library.c"
-        mv "$new/library.c.leaves" "$library.leaves"           # what programs may call as C functions: src/leaves.scm
         hash=$(cat "$new/library.c" "$root"/runtime/c/* | sha256sum | cut -c 1-64)
         if [ -f "$library" ] && [ "$hash" = "$(cat "$library.hash" 2>/dev/null)" ]; then
+            mv "$new/library.c.leaves" "$library.leaves"
             touch "$library"            # another compiler, but it makes the same of the library
         else
             echo "tower: compiling the library${with:+ with exact numbers}, once" >&2
             "$0" "$new/library.c" -o "$new/library.a" >&2
-            rm -f "$library.hash"; mv "$new/library.a" "$library"; echo "$hash" >"$library.hash"
+            rm -f "$library.hash"
+            mv "$new/library.c.leaves" "$library.leaves"       # what programs may call as C functions: src/leaves.scm
+            mv "$new/library.a" "$library"; echo "$hash" >"$library.hash"
         fi
     fi
     echo "$library"
