@@ -32,11 +32,21 @@
 (define forwards-limit 400)              ; operations in the body, which will exist twice
 (define forwards-twice 20)               ; in the call of itself, if that shall exist twice in there
 
+(define local-procedures '())            ; in this item: ((variable . lambda) ...)
+(define (procedure-of f)                 ; the lambda that is called by (call f ...), or #f
+  (if (record? f) (let ((b (assq f local-procedures))) (and b (cdr b)))
+      (and (eq? (car f) 'global)
+           (let ((g (global-info (cadr f)))) (and (or (known-global? g) (global-linked? g)) (global-procedure? g) (global-value g))))))
+
 (define (build-forwards x)               ; x: an item of a program
+  (set! local-procedures '())
   (if (and (eq? (car x) 'define) (global-procedure? (global-info (cadr x))))
       (list 'define (cadr x) (forwards-version (lambda (f) (self? f (cadr x))) (forwards-inside (caddr x))))
       (forwards-inside x)))
 (define (forwards-inside x)
+  (if (and (pair? x) (memq (car x) '(let letrec)))
+      (for-each (lambda (b) (if (and (lambda-form? (cadr b)) (not (assigned? (car b)))) (set! local-procedures (cons (cons (car b) (cadr b)) local-procedures))))
+                (cadr x)))
   (let ((x (map-core forwards-inside x)))
     (if (and (pair? x) (memq (car x) '(let letrec)))
         (list (car x)
@@ -91,7 +101,7 @@
                       (let ((q (new-var temporary-t)) (h (new-var temporary-t)))
                         (list 'if (list 'prim '%open? end)
                               (with p (list 'prim 'cons a (list 'prim '%cdr end)) (list 'begin (list 'prim '%set-cdr! end p) (ending (cdr l) head p)))
-                              (with q open-pair (with h (detached q) (ending (cdr l) h q))))))
+                              (with q open-pair (with h (detached q) (ending (fresh-copy (cdr l)) h q))))))
                      (else
                       (let ((h (new-var temporary-t)))
                         (with p open-pair
@@ -110,9 +120,19 @@
       ((begin) (append (list-head x (- (length x) 1)) (list (f (last x)))))
       (else (list (car x) (cadr x) (f (caddr x))))))
   (define (procedure name vars body) (list 'lambda name vars #f body (list-ref e 5)))
-  ;; A tree, copied by calls that are all known: a direct function does that better (docs/DIRECT.md).
+  ;; A tree, copied by calls that are all known: a direct function does that better (docs/DIRECT.md). Then what makes the element calls us again,
+  ;; perhaps by way of others.
+  (define seen '())
+  (define (calls-me? x)
+    (core-any? (lambda (y)
+                 (and (pair? y) (eq? (car y) 'call)
+                      (or (me? (cadr y))
+                          (let ((f (procedure-of (cadr y))))
+                            (and f (not (memq f seen)) (< (length seen) 100)
+                                 (begin (set! seen (cons f seen)) (calls-me? (list-ref f 4))))))))
+               x))
   (define (calls-between? x)
-    (or (and (list-maker? x) (core-any? (lambda (y) (and (pair? y) (my-call? y))) (car (parts x))))
+    (or (and (list-maker? x) (calls-me? (car (parts x))))
         (and (pair? x) (case (car x) ((if) (or (calls-between? (caddr x)) (calls-between? (cadddr x)))) ((begin) (calls-between? (last x))) ((let letrec) (calls-between? (caddr x))) (else #f)))))
   (if (or (list-ref e 3) (not (makes-list? (list-ref e 4))) (and quiet? (calls-between? (list-ref e 4))) (not (within? e forwards-limit (lambda (x) #f)))) e
       (let* ((copy (fresh-copy e)) (v (new-var temporary-v)) (head (new-var temporary-t)) (end (new-var temporary-t)) (h (copy-var head)) (l (copy-var end)))

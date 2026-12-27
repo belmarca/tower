@@ -41,6 +41,10 @@
 (shape argument (f l)                    ; calls in the arguments of the recursion
   (define (loop l k) (if (null? l) k (kons (car l) (loop (cdr l) (f k)))))
   (loop l 4))
+(define (small x) (if (fixnum? x) (remainder x 1000) 0))
+(shape bindings (f l)                    ; variables in the arguments of the recursion, once `small' is inlined
+  (define (loop l k) (if (null? l) k (kons (f k) (loop (cdr l) (small (+ k (car l)))))))
+  (loop l 4))
 (define globally
   (let ()
     (list (lambda (f l) (append-map (lambda (x) (list x (f x))) (filter (lambda (x) (f x)) (map f l))))
@@ -49,7 +53,7 @@
                           (define (kept l) (if (null? l) '() (if (f (car l)) (unknown (car l) (kept (cdr l))) (kept (cdr l)))))
                           (define (both l) (if (null? l) '() (let ((x (list (car l) (f (car l))))) (unknown (car x) (unknown (cadr x) (both (cdr l)))))))
                           (both (kept (mapped l))))))))
-(define all (list mapped filtered two branches rest-first tree variables argument globally))
+(define all (list mapped filtered two branches rest-first tree variables argument bindings globally))
 
 ;; ---- Continuations that are entered again ----------------------------------------------------------------
 
@@ -82,7 +86,7 @@
 (do ((i 0 (+ i 1))) ((= i (quotient turns 100)))
   (for-each (lambda (s name)
               (let ((a (history (car s) i)) (b (history (cadr s) i))) (if (not (equal? a b)) (check (list name i) a b))))
-            all '(mapped filtered two branches rest-first tree variables argument globally)))
+            all '(mapped filtered two branches rest-first tree variables argument bindings globally)))
 
 ;; The example of R7RS: as many lists as returns, none of them changed.
 (let ((k #f) (n 0) (all '()))
