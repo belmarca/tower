@@ -33,7 +33,7 @@
       (set! recorded? #t)
       (set! on-start
         (lambda ()
-          (let ((text (with-output-to-string (lambda () (write (list compiler-language path arguments native-code-hash %at-terminal?))))))
+          (let ((text (with-output-to-string (lambda () (write (list compiler-language path arguments native-code-hash %at-terminal? always-safe?))))))
             (if (not (replay open-record (cons log text) seed)) (replay-error "cannot write the log " log)))
           (start-run #f)))
       (run path arguments))))
@@ -45,7 +45,8 @@
     (let ((text (replay open-log log)))
       (if (not text) (replay-error log " is not a log made by tower record"))
       (match (car (read-from-string text))
-        ((language path arguments hash terminal?)
+        ((language path arguments hash terminal? safe?)
+         (set! always-safe? safe?)
          (set! compiler-language language)       ;; so that it is compiled as it was then
          (set! on-start
            (lambda ()

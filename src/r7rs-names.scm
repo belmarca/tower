@@ -83,6 +83,7 @@
      begin-for-syntax bound-identifier=? datum->syntax define-for-syntax define-macro free-identifier=? generate-temporaries
      gensym identifier? local-expand make-variable-transformer quasisyntax syntax syntax->datum syntax->list
      syntax-case syntax-local-value syntax-source syntax-violation unsyntax unsyntax-splicing with-syntax)
+    ((tower declare) assume declare fixnum? flonum? the unchecked)    ; src/declare.scm
     ((tower schedules) check-schedules) ; lib/r7rs/schedules.scm
     ((tower core))                      ; all names of the core, but only by name: `import-set' in r7rs.scm
     ((tower specialize) as-known as-named as-unknown specialize specialized))) ; see r7rs-specialize.scm
@@ -93,6 +94,7 @@
     char->integer char? cons eof-object eof-object? eq? for-each integer->char length list list->vector list-copy
     list? map memq not null? pair? procedure? reverse set-car! set-cdr! symbol? vector
     vector-length vector-ref vector-set! vector?
+    fixnum? flonum?                     ; of (tower declare)
     ;; of (tower threads)
     channel-close! channel-for-each channel-receive! channel-send! channel? current-thread mutex-lock! mutex-owner
     mutex-unlock!

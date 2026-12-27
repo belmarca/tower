@@ -116,7 +116,11 @@ void let_in(void);
 
 /* The processor we run on. An OS thread is a processor, so this is a variable
 ** of the thread: on x86-64, reached through %fs in a single instruction. */
+#if defined(FOR_MODULE) && !defined(FOR_EXECUTABLE)
 extern _Thread_local struct processor vm;
+#else                           /* in the same executable: its offset is a constant, and no register is needed for it */
+extern _Thread_local struct processor vm __attribute__((tls_model("local-exec")));
+#endif
 
 #define REGISTERS   word *sp, word *hp, word self, word a1, word a2, word a3
 

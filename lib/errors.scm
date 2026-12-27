@@ -38,7 +38,7 @@
     (%with-binding 'handlers outer (lambda () (raise c)))
     (%uncaught c)))
 
-;; op is the name of what failed. Or it is a number, or the type of a record: then a procedure of R7RS or an accessor
+;; op is the name of what failed, or a text that says all. Or it is a number, or the type of a record: then a procedure of R7RS or an accessor
 ;; has looked at its operand a itself, and b is its name. (No constant that has both the name and a text: programs would
 ;; contain all of these.)
 (define (%signal-trap op a b)
@@ -46,6 +46,7 @@
   (if (and (eq? op 'deadlock) (not a)) (show-threads stderr))
   (raise (cond ((fixnum? op) (named (vector-ref %operand-texts op)))
                ((record? op) (named (string-append "not of type " (symbol-name (%record-word op 1)))))
+               ((string? op) (make-condition 'declaration op (if b (list a b) (list a))))      ; src/declare.scm
                ((memq op '(host-argument host-null host-overflow)) (%host-condition op a b))
                (else (make-condition (%without-prefix op) (%trap-message op a b) (%trap-irritants op a b))))))
 (define %operand-texts '#())             ; R7RS programs have another, and more rules: lib/r7rs/operands.scm

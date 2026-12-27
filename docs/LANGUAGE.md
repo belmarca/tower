@@ -78,6 +78,8 @@ each clause is compiled as a procedure of its own. A call that shows how many ar
 its clause, which can be inlined; no list is made. All others, as with `apply`, or after an assignment to `area`, call the value of
 the variable, which looks at the number and goes to the clause: that makes a list only for a clause with a rest parameter.
 
+`(declare (not safe) (fixnum + -) ...)`, `(assume e ...)`, `(the p e)` and `(unchecked body ...)` say what the compiler may rely on: [HINTS.md](HINTS.md). `declare` stands at the start of a body or at top level.
+
 ## Primitives
 
 **Inline primitives** (level A: a compiler emits code for them; the seed

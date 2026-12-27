@@ -5,6 +5,7 @@
 ;;; run' they use the one in the compiler instead: see src/r7rs-compile.scm.
 
 (include "../../src/prims.scm")
+(include "../../src/declare.scm")
 (include "../../src/expand.scm")
 (include "../../src/arithmetic.scm")
 (include "../../src/r7rs-names.scm")

@@ -1,0 +1,29 @@
+Tower
+Copyright (c) 2026 Marc-André Bélanger (belmarca)
+
+Tower is dual licensed. You may use, copy, change and distribute it under the terms of either of these licenses, at your option:
+
+  - the Apache License, Version 2.0: LICENSE-APACHE-2.0.txt, or http://www.apache.org/licenses/LICENSE-2.0
+  - the GNU Lesser General Public License, Version 2.1 or any later version: LICENSE-LGPL-2.1.txt, or https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+
+Unless required by applicable law or agreed to in writing, it is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+KIND, either express or implied. See the licenses for the specific language governing permissions and limitations.
+
+SPDX-License-Identifier: Apache-2.0 OR LGPL-2.1-or-later
+
+Unless you say otherwise, any contribution that you submit for inclusion in Tower is licensed as above, without additional terms or conditions.
+
+
+The elementary functions in lib/numbers.scm (exp, log, sin, cos, atan and others) use the argument reduction and the coefficients of
+fdlibm, whose notice is:
+
+  ====================================================
+  Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+  Developed at SunPro, a Sun Microsystems, Inc. business.
+  Permission to use, copy, modify, and distribute this
+  software is freely granted, provided that this notice
+  is preserved.
+  ====================================================
+
+Whose ideas are in Tower, without their code, is in docs/CREDITS.md.

@@ -342,7 +342,7 @@
         (%fl<= t #f "#1 <= #2") (%fl>= t #f "#1 >= #2") (%root? t #f "#1 == #1") ; is (flsqrt #2) a number?
         (fixnum->flonum d "IS_FIXNUM($1)" "(double)UNFIX($1)")
         (flonum->fixnum w "IS_FLONUM($1) && FITS_FIXNUM(#1)" "FIX((sword)#1)")
-        (%flonum d #f "#1") (%fixnum->flonum d #f "(double)UNFIX($1)") (%flsqrt d #f "__builtin_sqrt(#1)") (%flfloor d #f "__builtin_floor(#1)")
+        (%flonum d #f "#1") (%promised-flonum d #f "#1") (%fixnum->flonum d #f "(double)UNFIX($1)") (%flsqrt d #f "__builtin_sqrt(#1)") (%flfloor d #f "__builtin_floor(#1)")
         (flsqrt d "IS_FLONUM($1)" "__builtin_sqrt(#1)") (flfloor d "IS_FLONUM($1)" "__builtin_floor(#1)")
         (%need-flonum d "IS_FLONUM($1)" "#1")
         (%flcomplex? t #f "IS_COMPLEX($1)") (%flreal d #f "complex_part($1, 1)") (%flimag d #f "complex_part($1, 2)")
@@ -351,6 +351,7 @@
         (flonum-high w "IS_FLONUM($1)" "FLONUM_HIGH(#1)") (flonum-low w "IS_FLONUM($1)" "FLONUM_LOW(#1)")
         (make-flonum d "BOTH_FIXNUMS($1, $2) && HALF_OK($1) && HALF_OK($2)" "MAKE_DOUBLE($1, $2)")
         (char->integer w "IS_CHAR($1)" "FIX(CHAR_CODE($1))")
+        (%char->integer w #f "FIX(CHAR_CODE($1))") (%integer->char w #f "MAKE_CHAR(UNFIX($1))")
         (integer->char w "IS_FIXNUM($1) && $1 <= FIX(CHAR_MAX_CODE)" "MAKE_CHAR(UNFIX($1))")
         (string-length w "IS_STRING($1)" "FIX(STRING_LENGTH($1))") (%string-length w #f "FIX(STRING_LENGTH($1))")
         (byte-ref w "IS_STRING($1) && IS_FIXNUM($2) && UNFIX($2) >= 0 && (word)UNFIX($2) < STRING_LENGTH($1)" "FIX(BYTE_AT($1, $2))")
@@ -362,7 +363,7 @@
         (%vector-ref w "(word)$2 < HEADER_COUNT_FIX(HEADER_OF($1))" "ELEMENT_AT($1, $2)")
         (vector-set! n "IS_VECTOR($1) && INDEX_OK($1, $2)" "STORE(ELEMENT_AT($1, $2), $3)")
         (%vector-set! n "(word)$2 < HEADER_COUNT_FIX(HEADER_OF($1))" "STORE(ELEMENT_AT($1, $2), $3)")
-        (%byte w #f "FIX(BYTE_AT($1, $2))") (%element w #f "ELEMENT_AT($1, $2)") (%set-element! n #f "STORE(ELEMENT_AT($1, $2), $3)")
+        (%byte w #f "FIX(BYTE_AT($1, $2))") (%set-byte! n #f "BYTE_AT($1, $2) = (unsigned char)UNFIX($3)") (%element w #f "ELEMENT_AT($1, $2)") (%set-element! n #f "STORE(ELEMENT_AT($1, $2), $3)")
         (f64vector? t #f "IS_DOUBLES($1)")
         (f64vector-length w "IS_DOUBLES($1)" "FIX(COUNT_OF($1))") (%f64vector-length w #f "FIX(COUNT_OF($1))")
         (f64vector-ref d "IS_DOUBLES($1) && INDEX_OK($1, $2)" "DOUBLE_ELEMENT($1, $2)")
@@ -1335,12 +1336,12 @@
           ((and (pair? f) (eq? (car f) 'known))
            (emit-jump (procedure-name (cadr f)) (if (pair? (cddr f)) (atom-c (caddr f)) "UNUSED") values))
           (else
-           (let ((fc (atom-c f)))
+           (let* ((unchecked? (and (pair? f) (eq? (car f) 'unchecked))) (fc (atom-c (if unchecked? (cadr f) f))))
              (if (> (length args) max-arguments) (error "call with more than 255 arguments in" this-procedure))
              (let* ((n (length args)) (count (number->string n)) (few? (<= n max-taken)))
                (emit-more values)
                (when few?
-                 (emit "    if (LIKELY(" (if (memq f known-procedures) "PROCEDURE_" "") "TAKES(" fc ", " count "))) ")
+                 (emit "    if (LIKELY(" (if (or unchecked? (memq f known-procedures)) "PROCEDURE_" "") "TAKES(" fc ", " count "))) ")
                  (emit-jump-only (string-append "CODE_OF(" fc ")") fc values))
                (if (not few?) (emit "    vm.argc = " count ";\n"))
                (emit "    ")             ; a frame says already who calls
@@ -1663,7 +1664,8 @@
 ;; linkage: nothing for a whole program. For code that is linked to a system with the
 ;; library (runtime/c/module.c): the name of this module; or if it is a program,
 ;; the list of the names of modules it needs, in the order in which they run.
-(define (generate-c program out . linkage)
+(define (generate-c checked out . linkage)
+  (define program (believed checked))    ; src/improve.scm: promises have served
   (reset-backend!)
   (set! for-module? (pair? linkage))
   (set! c-image (new-image (cadr program) for-module?))

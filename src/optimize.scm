@@ -185,8 +185,14 @@
                     ((other-name g) => (lambda (h) (simplify (list 'global h))))
                     (else x))))
            ((if) (simplify-if (simplify (cadr x)) (caddr x) (cadddr x)))
-           ((begin) (if (marked-call? x) (mark-calls (cadr x) (simplify (caddr x)))
-                        (if (inlined? x) (with-mark (cadr x) (simplify (caddr x))) (simplify-begin (cdr x)))))
+           ((begin) (cond ((marked-call? x) (mark-calls (cadr x) (simplify (caddr x))))
+                          ((inlined? x) (with-mark (cadr x) (simplify (caddr x))))
+                          ((unchecked? x) (simplify-unchecked x))
+                          ((inlining? x) (simplify (caddr x)))           ; it has been inlined: the mark was for that
+                          (else (simplify-begin (cdr x)))))
+           ((lambda)
+            (match x (('lambda name params rest? body source)
+                      (list 'lambda name params rest? (if (inlining? body) (list 'begin (cadr body) (simplify (caddr body))) (simplify body)) source))))
            ((let)
             (let loop ((b (cadr x)) (kept '()))
               (if (null? b)
@@ -212,6 +218,22 @@
            ((prim) (simplify-prim (cadr x) (map simplify (cddr x))))
            ((call) (simplify-call (cadr x) (map simplify (cddr x))))
            (else (map-core simplify x))))))
+
+;; (begin (prim %unchecked) e), from src/declare.scm: the mark stays if e is a call of what is not known, or a variable. If e
+;; becomes the body of an inlined procedure, it must go: that has not said that its calls are good.
+(define (simplify-unchecked x)
+  (define e (caddr x))
+  (define (unknown? f)
+    (cond ((not (record? f)) (not (or (lambda-form? f) (and (eq? (car f) 'global) (known-global? (global-info (cadr f)))))))
+          ((not (var-value f)) #t)
+          ((and (pair? (var-value f)) (memq (car (var-value f)) '(inline copy))) #f)
+          (else (unknown? (var-value f)))))
+  (let ((keep? (case (car e)
+                 ((call) (unknown? (cadr e)))
+                 ((global) (unknown? e))
+                 (else (and (marked-call? e) (unknown? (cadr (caddr e)))))))
+        (new (simplify e)))
+    (if (and keep? (not (constant? new))) (list 'begin (cadr x) new) new)))
 
 ;; Of these local procedures the ones to keep, simplified. The others are small, like the global ones that become part of their
 ;; callers, and are only called: by those that come after them, and by the body.
@@ -275,7 +297,23 @@
 
 (define (simplify-if test a b)
   (cond ((constant? test) (simplify (if (cadr test) a b)))
+        ((and (promised? b) (not (only-looks? test))) (simplify a))
         (else (list 'if test (simplify a) (simplify b)))))
+
+;; (if test e b), where b is the %trap for a promise, src/declare.scm. If the test calls something that has not been inlined, or
+;; changes something, then no pass can learn from it. As nobody shall wait for a test that is not made, it goes here.
+(define (promised? b)
+  (match b (('call ('global '%trap) op . _) (equal? op broken-promise)) (_ #f)))
+(define (only-looks? x)
+  (or (record? x)
+      (case (car x)
+        ((quote global) #t)
+        ((prim) (and (or (op-flag? (cadr x) 'pure) (op-flag? (cadr x) 'fails)) (every only-looks? (cddr x))))
+        ((if) (every only-looks? (cdr x)))
+        ((let) (and (every (lambda (b) (only-looks? (cadr b))) (cadr x)) (only-looks? (caddr x))))
+        ((begin) (only-looks? (last x)))
+        ((call) (and (pair? (cadr x)) (eq? (car (cadr x)) 'global) (or (self? (cadr x) '%trap) (rare-operation? (cadr (cadr x)))) (every only-looks? (cddr x))))
+        (else #f))))
 
 (define (simplify-begin l)
   (let loop ((l l) (kept '()))
@@ -425,14 +463,25 @@
       (('begin ('prim '%inside . _) x) (unusual? x))
       (_ #f)))
   (match e
+    (('if _ x (? promised? _)) x)         ; it costs nothing
     (('if ('prim '%record? . _) x ('call '(global %trap) . _)) x)
     (('if _ x (? unusual? _)) (if exact-names (usual-part x) e))
     (('if test x ('call '(global %trap) . (? (lambda (args) (every atomic? args)) _))) (list 'begin test x))
     (_ e)))
 (define (any-usual? p e) (core-any-within? p e usual-part))
 
+;; In a procedure after (declare (not inline)) or (inlining-limit n): how much of the usual size may it have, in percent?
+(define (inlining-of e)
+  (let ((body (if (lambda-form? e) (list-ref e 4) e)))
+    (cond ((inlining? body) (cadr (caddr (cadr body))))
+          ((and (pair? body) (eq? (car body) 'letrec) (null? (cdr (cadr body)))) (inlining-of (cadr (car (cadr body)))))    ; from `loopify'
+          (else 100))))
+
 ;; Is e at most this big, with no part that satisfies `bad?`?
 (define (within? e budget bad?)
+  (let ((percent (inlining-of e)))
+    (and (> percent 0) (within-budget? e (if (= percent 100) budget (quotient (* percent budget) 100)) bad?))))
+(define (within-budget? e budget bad?)
   (not (any-usual? (lambda (x) (set! budget (- budget 1)) (or (< budget 0) (bad? x))) e)))
 (define (self? x name) (and (pair? x) (eq? (car x) 'global) (eq? (cadr x) name)))
 
@@ -546,7 +595,7 @@
           (else
            (case (car x)
              ((set-local!) (list 'set-local! (renamed (cadr x)) (copy (caddr x))))
-             ((begin) (if (inlined? x) (list 'begin (cadr x) (copy (caddr x))) (map-core copy x)))
+             ((begin) (if (marked? x) (list 'begin (cadr x) (copy (caddr x))) (map-core copy x)))
              ((let letrec)
               (for-each (lambda (b) (fresh! (car b))) (cadr x))
               (list (car x) (map (lambda (b) (list (renamed (car b)) (copy (cadr b)))) (cadr x))

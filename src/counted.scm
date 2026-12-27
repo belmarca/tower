@@ -74,9 +74,11 @@
   (define before '()) (define body '()) (define elements 0) (define limits 0)
   (define after '())                       ; what the body does from the first store on
   (define late '())                        ; variables that get their values there
+  (define stops? #f)                       ; may a round end in the body, before all is done?
   (define (before! step) (set! before (cons step before)) #t)
   ;; What a step of the body needs, may it fail, and does it read what may have been stored?
   (define (body! step operands fails? reads?)
+    (if fails? (set! stops? #t))
     (cond ((not (or (and reads? (pair? after)) (any (lambda (a) (memq a late)) operands))) (set! body (cons step body)) #t)
           (fails? #f)
           (else (if (eq? (car step) 'let) (set! late (cons (cadr step) late))) (set! after (cons step after)) #t)))
@@ -112,17 +114,28 @@
       ((%element %set-element!) '(#f #f %element))
       ((byte-ref byte-set!) '("IS_STRING($1) && IS_FIXNUM($2) && (word)$2 < FIX(STRING_LENGTH($1))" %string-length %byte))
       ((%byte-ref %byte-set!) '("(word)$2 < FIX(STRING_LENGTH($1))" %string-length %byte))
-      ((%byte) '(#f #f %byte))
+      ((%byte %set-byte!) '(#f #f %byte))
       (else #f)))
 
+  ;; What is the same in all rounds is computed before them. But if a round may end before it gets there, then perhaps none ever does; and
+  ;; in code after (declare (not safe)) no test says that it must not. So here is one; or it stays where it is.
+  ;;
   ;; An operand that is the same in all rounds, but is in memory: take it out of there before.
   (define (as-double a)
     (if (and (record? a) (not (flonum-var? a)) (same? a))
-        (let ((d (new-var 'd))) (set-var-info! d #t) (before! (list 'let d a)) d)
+        (let ((d (new-var 'd))) (set-var-info! d #t) (before! (list 'check "IS_FLONUM($1)" a)) (before! (list 'let d a)) d)
         a))
-  (define (tested-double a)
-    (if (and (record? a) (not (flonum-var? a)) (same? a)) (before! (list 'check "IS_FLONUM($1)" a)))
-    (as-double a))
+  (define (compute-before! x s)            ; or not
+    (define (it) (know! x 0) (before! (list 'let x s)))
+    (let ((op (car s)))
+      (cond ((assq op sure-kinds) => (lambda (e) (before! (list 'check (cdr e) (cadr s))) (it)))
+            ((flonum-op? op) (know! x 0) (before! (list 'let x (cons op (map as-double (cdr s))))))
+            ((not stops?) (it))
+            ((memq op '(%fxquotient %fxremainder)) (if (small-count (caddr s)) (it) (compute! x s #f #f)))
+            ((or (computes? op) (eq? op '%global) (op-flag? op 'test) (null? (cdr s)) (known-record? (cadr s))) (it))
+            (else (compute! x s (not (op-flag? op 'pure)) #t)))))
+  (define (known-record? a)                ; has the round tested that? Then before, as `a' is the same
+    (any (lambda (step) (and (eq? (car step) 'yes) (pair? (cadr step)) (eq? (car (cadr step)) '%record?) (eq? (cadr (cadr step)) a))) before))
 
   (define (sum a b) (let ((m (growth-of a)) (n (growth-of b))) (small (and m n (+ m n)))))
   (define (difference a b) (let ((m (growth-of a)) (n (growth-of b))) (small (and m n (- m n)))))
@@ -130,7 +143,7 @@
   (define (computes? op)                   ; does it only depend on its operands, and need no memory but for a flonum?
     (or (assq op arithmetic-variants) (assq op generic-names) (assq op fixnum-ops) (flonum-op? op)
         (memq op '(%wrap+ %wrap- %wrap* wrap+ wrap- wrap* char->integer fixnum->flonum %fixnum->flonum %fxquotient %fxremainder
-                   integer->char))))
+                   integer->char %char->integer %integer->char))))
   (define (unused s)                       ; nobody needs the value of s, but it may fail
     (let ((x (new-var 'unused)) (p (primitive (car s)))) (if (and p (eq? (primitive-result p) 'flo)) (set-var-info! x #t)) x))
   (define (let! x s)
@@ -144,10 +157,10 @@
        ((access op) => (lambda (e)
                          (and (element! (car args) (cadr args) (car e) (cadr e))
                               (compute! x (cons (caddr e) args) (and (eq? (caddr e) '%f64-element) (not (flonum-var? x))) #t))))
-       ((eq? op '%global) (know! x 0) (before! (list 'let x s)))
+       ((eq? op '%global) (compute-before! x s))
        ((not (computes? op))
-        (and (every same? args) (or (op-flag? op 'pure) (op-flag? op 'fails)) (table-ref op-templates op #f) (not (op-flag? op 'reads)) (index-step 0 s)))
-       ((every same? args) (know! x 0) (before! (list 'let x s)))
+        (and (every same? args) (or (op-flag? op 'pure) (op-flag? op 'fails)) (table-ref op-templates op #f) (not (op-flag? op 'reads)) (compute-before! x s)))
+       ((every same? args) (compute-before! x s))
        ((and (eq? op '%fx+) (sum (car args) (cadr args))) (fixnum-operation '%fx-sum-fits? '%wrap+))
        ((and (eq? op '%fx-) (difference (car args) (cadr args))) (fixnum-operation '%fx-difference-fits? '%wrap-))
        ((and (eq? op '%fx*) (product (car args) (cadr args))) (fixnum-operation '%fx-product-fits? '%wrap*))
@@ -158,7 +171,7 @@
        ((and (eq? op '%wrap-) (difference (car args) (cadr args))) => (lambda (n) (index-step n s)))
        ((and (eq? op '%wrap*) (product (car args) (cadr args))) => (lambda (n) (index-step n s)))
        ((flonum-op? op) (compute! x (cons op (map as-double args)) (not (flonum-var? x)) #f))
-       ((and (memq op '(+ - * /)) (or (flonum-var? x) (any double-atom? args))) (compute! x (cons op (map tested-double args)) #t #f))
+       ((and (memq op '(+ - * /)) (or (flonum-var? x) (any double-atom? args))) (compute! x (cons op (map as-double args)) #t #f))
        (else (compute! x s (fails?) #f)))))
 
   ;; Operations on any numbers: here only on two fixnums.
@@ -175,7 +188,7 @@
      ((and (not (any double-atom? (cdr c))) (assq (car c) fixnum-comparisons))
       => (lambda (e) (two-fixnums! (cdr c)) (condition! (cons (cdr e) (cdr c)) yes?)))
      ((not (without-check? (car c))) #f)
-     ((every same? (cdr c)) (it))
+     ((every same? (cdr c)) (before! (list (if yes? 'yes 'no) (if (flonum-op? (car c)) (cons (car c) (map as-double (cdr c))) c))))
      (else
       (let* ((a (cadr c)) (b (and (pair? (cddr c)) (caddr c))))
         (define (below a b) (and (it) (limit! a b)))
@@ -207,9 +220,9 @@
                        ((%f64-element)
                         (let ((test? (and (not (double-atom? x)) (eq? op 'f64vector-set!))))
                           (and (or (not test?) (and (record? x) (same? x)) (and (record? x) (body! (list 'check "IS_FLONUM($1)" x) (list x) #t #f)))
-                               (store! (list 'put "SET_DOUBLE_ELEMENT($1, $2, #3)" v i (if test? (tested-double x) (as-double x)))))))
+                               (store! (list 'put "SET_DOUBLE_ELEMENT($1, $2, #3)" v i (as-double x))))))
                        ((%byte)
-                        (and (body! (list 'check "BYTE_OK($1)" x) (list x) #t #f)
+                        (and (or (eq? op '%set-byte!) (body! (list 'check "BYTE_OK($1)" x) (list x) #t #f))
                              (store! (list 'put "BYTE_AT($1, $2) = (unsigned char)UNFIX($3)" v i x))))
                        (else
                         (if (and (record? x) (flonum-var? x))
@@ -222,8 +235,9 @@
        (not (any (lambda (m) (and (not (flonum-var? (car m))) (double-atom? (cadr m)))) (map list params arguments)))
        (list (reverse before) (append (reverse body) (reverse after)) arguments)))
 (define stores
-  '(f64vector-set! %f64vector-store! %f64vector-set! %set-f64-element! vector-set! %vector-set! %set-element! byte-set! %byte-set!))
-(define fixnum-comparisons '((= . %fx=) (< . %fx<) (> . %fx>) (<= . %fx<=) (>= . %fx>=)))
+  '(f64vector-set! %f64vector-store! %f64vector-set! %set-f64-element! vector-set! %vector-set! %set-element! byte-set! %byte-set! %set-byte!))
+(define sure-kinds                       ; what these read, they read of an object of this kind
+  '((%car . "IS_PAIR($1)") (%cdr . "IS_PAIR($1)") (%vector-length . "IS_VECTOR($1)") (%string-length . "IS_STRING($1)") (%f64vector-length . "IS_DOUBLES($1)")))
 (define (without-check? op) (let ((e (table-ref op-templates op #f))) (and e (not (cadr e)))))
 
 ;; ---- In C ----------------------------------------------------------------------------------------------

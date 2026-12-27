@@ -316,7 +316,7 @@
 ;;; ---------------------------------------------------------------- Elementary functions
 
 ;; Argument reduction and polynomials are those of fdlibm (Sun Microsystems,
-;; 1993). Results differ from the correctly rounded ones by at most 1 ulp, in
+;; 1993; its notice is in the file COPYRIGHT). Results differ from the correctly rounded ones by at most 1 ulp, in
 ;; tests against the C library. sin and cos lose precision, gradually, when |x|
 ;; exceeds 10^6 or so.
 
