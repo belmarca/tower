@@ -21,11 +21,10 @@
 (define (%cddr l) (cdr (cdr l)))
 (define (%list . l) l)
 
+;; Always a copy of a, also if b is (): R7RS says so, and Gambit's compiler sorts such a copy in place.
 (define (%append2 a b)
-  (if (null? b)
-      a
-      (let loop ((a a))
-        (if (pair? a) (cons (car a) (loop (cdr a))) (if (null? a) b (%trap 'append a #f))))))
+  (let loop ((a a))
+    (if (pair? a) (cons (car a) (loop (cdr a))) (if (null? a) b (%trap 'append a #f)))))
 
 (define (%map1 f l)
   (if (pair? l)

@@ -169,6 +169,11 @@ check-gambit: all
 	tests/gambit/run.scm src/main.scm src/main.scm --library lib/ -o build/stage1-gambit.c
 	cmp build/stage1.c build/stage1-gambit.c
 
+# The other way round: does Gambit's compiler, compiled by Tower, still write the same C? GAMBIT=directory of its sources;
+# GSC=a gsc built from these sources, if they are not those that we have checksums of.
+check-gsc: all
+	tests/gambit-compiler/run.sh
+
 # More random programs. The same numbers are always the same programs, so go on
 # where the last run stopped: make fuzz FIRST=100000 COUNT=5000
 FIRST = 10000
@@ -186,4 +191,4 @@ reproduce:
 clean:
 	rm -rf build
 
-.PHONY: all quick check $(CHECKS) explore check-gambit fuzz bench reproduce clean
+.PHONY: all quick check $(CHECKS) explore check-gambit check-gsc fuzz bench reproduce clean

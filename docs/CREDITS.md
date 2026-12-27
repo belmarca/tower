@@ -27,7 +27,7 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 
 | source | what we took from it |
 |---|---|
-| Gambit (Marc Feeley and others) | we compare with it, and check that it can run our compiler with the same result (`make check-gambit`) |
+| Gambit (Marc Feeley and others) | we compare with it, and check that it can run our compiler with the same result (`make check-gambit`). Its compiler, read from the user's own copy, is also our largest test program (`tests/gambit-compiler`): nothing of it is in this repository |
 | Chez Scheme (R. Kent Dybvig and others) | the measure for calls and returns: docs/FASTER.md counts our instructions beside its. A procedure tests for space only on the ways that need it, as seen in the code that version 10.4.1 generates: `place-tests` in src/backend-c.scm. One test covers all frames of usual size of a procedure (M. Flatt and R. K. Dybvig, Compiler and Runtime Support for Continuation Marks, PLDI 2020): `credit` in the same file |
 | Melançon, Feeley, Serrano: *Static Basic Block Versioning*, ECOOP 2024; Chevalier-Boisvert, Feeley, ECOOP 2015 | docs/FASTER.md: what versions by types can give |
 | Farvardin, Reppy: *From Folklore to Fact*, PLDI 2020 | the return jump is not what makes calls slow |

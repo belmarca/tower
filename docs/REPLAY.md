@@ -211,8 +211,10 @@ number does, are not counted, and a test repeated after a collection counts once
 the start of a segment made only for a loop or a join do not count: the program gets there by a `goto`, without
 that test, or by a restart. The compiler calls them `LABEL_POLL` in this build (`--replay-build`).
 
-**So no loop may depend on an address.** The table of `write`, `equal?` and the expander has addresses as keys (`lib/r7rs/data.scm`), and how long one
+**So no loop may depend on an address.** The table of `write`, `equal?` and the expander, and those of SRFI 69, have addresses as keys (`lib/r7rs/data.scm`), and how long one
 searches in it differs from run to run. Search and new index are low-level procedures, which have no tests; keys stay in the order of insertion.
+One case is left: a key of an `equal?` table that is a list or vector with a record or procedure *inside*, and a collection at another time than in the recording
+(another `TOWER_MEMORY`): then the new index takes counted steps, and the replay says that it is not the same run.
 
 **No direct functions** ([DIRECT.md](DIRECT.md)): how deep they go before they stop depends on the heap and the C
 stack, and the segment that starts again would make its tests twice. So this build, and that for exploration, is

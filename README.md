@@ -133,4 +133,4 @@ makes them a quarter to a third smaller; `LDFLAGS=-Wl,-z,nopack-relative-relocs`
 
 The tests and benchmarks need Python 3.11 and the sanitizers of GCC (packages `libasan` and
 `libtsan`, where they are not part of gcc). Some tests are only done if zlib is there. For
-`make check-gambit`, Gambit.
+`make check-gambit`, Gambit. `make check-gsc GAMBIT=directory` compiles Gambit's own compiler, 33,000 lines, and compares the C that it writes.

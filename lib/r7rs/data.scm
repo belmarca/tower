@@ -46,6 +46,50 @@
   (if (not (eq? (identity-table-collections t) (%gc-count))) (%refill-index! t))
   (%key-place (identity-table-index t) (identity-table-keys t) x))
 
+;; The same for the tables of SRFI 69 (lib/srfi/69.sld tells how they are made): keys that are found by their address
+;; have the code 1 in `entries'. `index' has a power of two elements, and one more; an element is
+;; the code, 31 bits | the place in entries, 29 bits.
+(define-primitive (%address-code (k value)) word
+  (let ((n (* (unsigned-shift-right (value->word k) 3) 880753656798294137)))
+    (bitwise-or (bitwise-and (unsigned-shift-right n 30) #x7FFFFFFE) 1)))
+
+(define-primitive (%address-find (index value) (entries value) (k value)) value         ; the place, or -1
+  (let ((mask (- (%slots-length index) 2)) (code (%address-code k)))
+    (let loop ((i (unsigned-shift-right code 1)) (left (+ mask 1)))
+      (let ((w (fixnum->word (word->value (load (+ (slots-start index) (shift-left (bitwise-and i mask) 3)))))))
+        (cond ((or (< w 0) (= left 0)) (word->fixnum -1))
+              ((and (= (unsigned-shift-right w 29) code)
+                    (= (load (+ (slots-start entries) (shift-left (bitwise-and w #x1FFFFFFF) 3))) (value->word k)))
+               (word->fixnum (bitwise-and w #x1FFFFFFF)))
+              (else (loop (+ i 1) (- left 1))))))))
+
+;; Without the index: right whatever has moved.
+(define-primitive (%address-scan (entries value) (used value) (k value)) value
+  (let ((end (fixnum->word used)))
+    (let loop ((at 0))
+      (cond ((>= at end) (word->fixnum -1))
+            ((= (load (+ (slots-start entries) (shift-left at 3))) (value->word k)) (word->fixnum at))
+            (else (loop (+ at 3)))))))
+
+;; Put the keys from place `from' to place `to' in the index, except those with another odd code. The result is 1 if
+;; there were keys with code 1, plus 2 if there were others with an odd code.
+(define-primitive (%address-fill! (index value) (entries value) (from value) (to value)) value
+  (let ((mask (- (%slots-length index) 2)) (end (fixnum->word to)))
+    (let loop ((at (fixnum->word from)) (kinds 0))
+      (if (>= at end)
+          (word->fixnum kinds)
+          (let ((code (fixnum->word (word->value (load (+ (slots-start entries) (shift-left (+ at 2) 3)))))))
+            (cond ((< code 0) (loop (+ at 3) kinds))
+                  ((and (= (bitwise-and code 1) 1) (not (= code 1))) (loop (+ at 3) (bitwise-or kinds 2)))
+                  (else
+                   (let ((code (if (= code 1) (%address-code (word->value (load (+ (slots-start entries) (shift-left at 3))))) code)))
+                     (let search ((i (unsigned-shift-right code 1)))
+                       (let ((entry (+ (slots-start index) (shift-left (bitwise-and i mask) 3))))
+                         (if (< (fixnum->word (word->value (load entry))) 0)
+                             (store! entry (value->word (word->fixnum (bitwise-or (shift-left code 29) at))))
+                             (search (+ i 1)))))
+                     (loop (+ at 3) (bitwise-or kinds (if (= (fixnum->word (word->value (load (+ (slots-start entries) (shift-left (+ at 2) 3))))) 1) 1 0)))))))))))
+
 (define (identity-ref t x default)
   (let ((place (%identity-place t x)))
     (if place (vector-ref (identity-table-values t) place) default)))
