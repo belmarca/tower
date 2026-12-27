@@ -30,12 +30,16 @@ write('user.scm', '(import "module.scm")\n(print (h))\n')
 compiles = 'case " $* " in *" -c "*) ;; *) exec gcc "$@" ;; esac\n'
 killed = write('killed', '#!/bin/sh\n' + compiles + 'kill -9 $$\n')
 second = write('second', '#!/bin/sh\n' + compiles + 'case "$*" in *-DPART=1" "*) exit 1 ;; esac\nexec gcc "$@"\n')
-slow = write('slow', '#!/bin/sh\n' + compiles + f'touch {top}/started; sleep 2; exec gcc "$@"\n')
+sleeps = '#!/bin/sh\n' + compiles + f'[ -f {top}/prepare ] || {{ touch {top}/started; sleep 2; }}; exec gcc "$@"\n'
+slow, slow_library = write('slow', sleeps), write('slow-library', sleeps)
 
 # "--archive" makes a directory for the library in build/, or in TOWER_CACHE if that is not ours to write. Its name depends on CC.
+# With `slow', programs find a library that is there already; `slow_library' is for ending the compilation of the library.
+def options(CC): return subprocess.run(f'echo "{CC} -O2 " | cksum | cut -d" " -f1', shell=True, capture_output=True, text=True).stdout.strip()
+names = [options(CC) for CC in (slow, slow_library)]
 def in_build():
-    options = subprocess.run(f'echo "{slow} -O2 " | cksum | cut -d" " -f1', shell=True, capture_output=True, text=True).stdout.strip()
-    return glob.glob(f'{root}/build/*-{options}.a.*')
+    def complete(f): return f.endswith(('.hash', '.leaves')) and os.path.exists(f[:f.rindex('.')])
+    return [f for name in names for f in glob.glob(f'{root}/build/*-{name}.a.*') if not complete(f)]
 
 def leftovers():
     return os.listdir(scratch) + glob.glob(here + '/.tower/new-*') + glob.glob(here + '/*.tower') + in_build()
@@ -73,6 +77,11 @@ def to_compiler(number): return lambda p: os.kill(p.pid, number)       # bin/tow
 def while_gcc_runs(send): return lambda p: (wait_for(p, lambda: os.path.exists(top + '/started')), send(p))
 def while_writing(send): return lambda p: (wait_for(p, leftovers), send(p))
 
+write('prepare', ''); os.rename(here + '/prepare', top + '/prepare')
+for program in 'core', 'parts':
+    subprocess.run([tower, program + '.scm', '-o', 'x'], cwd=here, env={**os.environ, 'CC': slow}, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+os.remove(top + '/prepare')
+
 for program in 'core', 'r7rs', 'parts', 'user':
     build = [program + '.scm', '-o', 'x']
     check(f'{program}, gcc fails', build, CC='false')
@@ -94,9 +103,11 @@ for name in 'SIGINT', 'SIGTERM', 'SIGHUP':
         if s != signal.SIGINT:                      # our compiler leaves that to gcc, as system() does
             check(f'{program}, {name} to our compiler while gcc runs', build, CC=slow, when=while_gcc_runs(to_compiler(s)), status=(-s,))
         check(f'{program}, {name} while we write C', build, when=while_writing(to_all(s)), status=None)
-    check(f'the library, {name} to all while gcc runs', ['--archive', 'plain'], CC=slow, when=while_gcc_runs(to_all(s)), status=None)
+    check(f'the library, {name} to all while gcc runs', ['--archive', 'plain'], CC=slow_library, when=while_gcc_runs(to_all(s)), status=None)
     check(f'--whole, {name} to all while gcc runs', ['--whole', 'core.scm', '-o', 'x'], CC=slow, when=while_gcc_runs(to_all(s)), status=None)
 
 shutil.rmtree(top)
+for name in names:                                      # libraries for compilers that are gone
+    for f in glob.glob(f'{root}/build/*-{name}.a*'): os.remove(f)
 print(f'{number} builds that fail or are ended, {wrong} that leave something')
 sys.exit(wrong > 0)
