@@ -9,6 +9,7 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 |---|---|---|
 | Evaluation by closures: `eval`, the REPL and procedural macros | Feeley, Lapalme: *Using Closures for Code Generation*, Computer Languages 12(1), 1987, pages 47 to 66 | lib/eval.scm |
 | The collector | Cheney: *A Nonrecursive List Compacting Algorithm*, CACM 1970 | runtime/c/heap.c |
+| Division of complex numbers | Smith: *Algorithm 116: Complex Division*, CACM 5(8), 1962 | lib/r7rs/complex.scm, runtime/c/vm.h |
 | The shortest decimal digits of a flonum | Steele, White: *How to Print Floating-Point Numbers Accurately*, PLDI 1990; Burger, Dybvig: *Printing Floating-Point Numbers Quickly and Accurately*, PLDI 1996, which ours follows | lib/numbers.scm |
 | Quasiquotation | Bawden: *Quasiquotation in Lisp*, 1999 | src/r7rs.scm |
 | Patterns of macros | Kohlbecker, Wand: *Macro-by-Example*, POPL 1987 | src/patterns.scm |

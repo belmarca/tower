@@ -1,7 +1,7 @@
 ;; Arithmetic on complex numbers at zeros, infinities, nans, and where something overflows. There are three ways to compute the same:
 ;; %on-parts of lib/r7rs/complex.scm, with any kinds of parts; the operation called as a value; and in line, where the compiler
 ;; keeps the parts as doubles (src/complex.scm). All must agree, also in the signs of zeros. With an argument, prints all results.
-(import (scheme base) (scheme complex) (scheme inexact) (scheme write) (scheme process-context) (only (tower core) %on-parts))
+(import (scheme base) (scheme complex) (scheme inexact) (scheme write) (scheme process-context) (srfi 69) (only (tower core) %on-parts spawn thread-join))
 
 (define print? (pair? (cdr (command-line))))
 (define wrong 0)
@@ -84,6 +84,20 @@
 (expect (call/cc (lambda (k) (with-exception-handler (lambda (e) (k 'error)) (lambda () (< (* 1.+1.i 2.) 1))))) 'error)
 (expect (let ((v (make-vector 3 1.+1.i))) (vector-set! v 1 (* (vector-ref v 0) (vector-ref v 2))) v) #(1.+1.i 0.+2.i 1.+1.i))
 (expect (list (eqv? 1.+0.i 1.) (equal? 1.+0.i (make-rectangular 1. 0.)) (eqv? 1.+0.i 1.-0.i) (eqv? 1.+0.i 1+0.i)) '(#f #t #f #f))
+
+;; What asks for the kind of an object: hash tables, exactness, text, `eq?' of parts that are the same.
+(expect (let ((t (make-hash-table equal?)))
+          (hash-table-set! t 1.5+2.i 'a) (hash-table-set! t 1+2i 'b) (hash-table-set! t (list 1.+0.i) 'c)
+          (map (lambda (k) (hash-table-ref/default t k #f)) (list (make-rectangular 1.5 2.) (make-rectangular 1 2) (list (+ .5+0.i .5)) 1.5-2.i 1.+2.i)))
+        '(a b c #f #f))
+(expect (list (exact 1.5+2.i) (inexact 1+2i) (exact? 1.+2.i) (inexact? 1.+2.i) (exact? 1+2i) (inexact? 1+2.i)) '(3/2+2i 1.+2.i #f #t #t #t))
+(expect (map number->string (list 1.5-2.i -0.+0.i (make-rectangular 0 1.) 1e300+1e-300i)) '("1.5-2.0i" "-0.0+0.0i" "+1.0i" "1e300+1e-300i"))
+(expect (map (lambda (z) (list (complex? z) (real? z) (number? z) (finite? z) (nan? z))) (list 1.+2.i +inf.0+2.i 1.+nan.0i)) '((#t #f #t #t #f) (#t #f #t #f #f) (#t #f #t #f #t)))
+
+;; Several threads make such numbers, and the collector moves them.
+(define (work k) (let loop ((i 0) (z (make-rectangular 1. (inexact k))) (l '())) (if (= i 30000) (list z (length l)) (loop (+ i 1) (* z 0.+1.i) (if (= 0 (modulo i 10)) (cons z (if (= 0 (modulo i 1000)) '() l)) l)))))
+(expect (let ((threads (map (lambda (k) (spawn (lambda () (work k)))) '(1 2 3 4 5 6)))) (map thread-join threads))
+        (map (lambda (k) (list (make-rectangular 1. (inexact k)) 100)) '(1 2 3 4 5 6)))
 
 (display count) (display " results, ") (display wrong) (display " wrong") (newline)
 (exit (if (= wrong 0) 0 1))
