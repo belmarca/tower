@@ -143,7 +143,7 @@
 (define (eval-at-compile-time form . name)
   (let ((outside low-level?))
     (set! low-level? #f)                 ; macros are not, even if we met this one there
-    (let ((code (link-helpers (expand-named (if (pair? name) (car name) #f) form '()))))
+    (let ((code (link-helpers (with-declarations #f (lambda () (expand-named (if (pair? name) (car name) #f) form '()))))))
       (set! low-level? outside)
       (eval-core code))))
 
@@ -197,16 +197,17 @@
 ;; of the library. That makes no code. It adds the line to the description of the place that
 ;; the call returns to. See simplify-marked and lower.
 (define (mark-call x line outer e)
-  (if (and (pair? e) (eq? (car e) 'call) (not (string-prefix? "lib/" source-file)))
-      (list 'begin (list 'prim '%line (list 'quote (string-append source-file ":" (number->string line)))) e)
-      e))
+  (cond ((or (not (pair? e)) (string-prefix? "lib/" source-file)) e)
+        ((unchecked? e) (list 'begin (cadr e) (mark-call x line outer (caddr e))))
+        ((eq? (car e) 'call) (list 'begin (list 'prim '%line (list 'quote (string-append source-file ":" (number->string line)))) e))
+        (else e)))
 (define (marked-call? x)
   (and (pair? x) (eq? (car x) 'begin) (pair? (cadr x)) (eq? (car (cadr x)) 'prim) (eq? (cadr (cadr x)) '%line)))
 ;; And (begin (prim %inside 'inlinee ['"file:line"]) e): e is the body of a procedure of the program that
 ;; has been inlined here; and the line of the call, if calls are marked. See `mark-of' in optimize.scm, and lower-inside.
 (define (inlined? x)
   (and (pair? x) (eq? (car x) 'begin) (pair? (cadr x)) (eq? (car (cadr x)) 'prim) (eq? (cadr (cadr x)) '%inside)))
-(define (marked? x) (or (marked-call? x) (inlined? x)))
+(define (marked? x) (or (marked-call? x) (inlined? x) (unchecked? x) (inlining? x)))      ; the last two: declare.scm
 (define (without-marks x) (if (marked? x) (without-marks (caddr x)) (map-core without-marks x)))
 
 ;; ---- Expressions ------------------------------------------------------------------------
@@ -368,7 +369,8 @@
           (low-level? (syntax-error "a low-level procedure has only its own variables, not" x))
           (else
            (primitive-of x x)            ; an error, if it is on words
-           (variable-named x #f)))))
+           (let ((e (variable-named x #f))) (if (own-variable? x) (unchecked e) e))))))
+(define (own-variable? x) (not (or (in-library? source-file) (stands-for x) (string-prefix? "%" (symbol->string x)))))    ; else it has a value
 (define (variable-named name use)       ; use: see note-use!
   (let ((full (or (stands-for name) name))) (note-use! full use) (if (eq? use 'set!) (note-assignment! full)) (list 'global full)))
 
@@ -385,7 +387,9 @@
                     (list 'if (expand (cadr x) env) ''#f ''#t))
                    ((and (symbol? op) (not (assq op env)) (primitive-of op x)) =>
                     (lambda (op) (expand-primitive op x (expand-all (cdr x) env))))
-                   (else (cons 'call (cons (expand-operator op x env) (expand-all (cdr x) env)))))))
+                   (else
+                    (let* ((f (expand-operator op x env)) (e (cons 'call (cons (without-unchecked f) (expand-all (cdr x) env)))))
+                      (if (or (not (symbol? op)) (assq op env) (own-variable? op)) (unchecked e) e))))))
       (if (and announcing? (not low-level?)) (add-step e x) e))))      ; see steps.scm
 
 ;; The operation that op stands for in the call x, or #f. Operations made with define-primitive
@@ -407,6 +411,7 @@
   (cond ((or (not (symbol? op)) (assq op env)) (expand op env))
         ((memq op '(define-syntax let-syntax letrec-syntax define-record-type define-values))
          (syntax-error (string-append "`" (symbol->string op) "' is for R7RS programs, which start with an (import ...)") x))
+        ((declaration? x env) (syntax-error "only allowed at the start of a body or at top level" x))
         (else
          (if (eq? op 'specialize) (set! to-specialize? #t))
          (variable-named op (- (length x) 1)))))
@@ -418,7 +423,8 @@
 
 (define (expand-primitive op x args)
   (let ((n (length args)) (expected (primitive-args (primitive op))))
-    (cond ((or (not expected) (= n expected)) (cons 'prim (cons op args)))
+    (cond ((declared-operation op args (lambda (name . args) #f)))
+          ((or (not expected) (= n expected)) (cons 'prim (cons (core-operation op) args)))
           ((memq op '(+ * bitwise-or bitwise-xor bitwise-and))
            (cond ((= n 0) (list 'quote (case op ((*) 1) ((bitwise-and) -1) (else 0))))
                  ((= n 1) (list 'prim op (car args) (list 'quote (case op ((*) 1) ((bitwise-and) -1) (else 0)))))
@@ -434,15 +440,14 @@
                                              (symbol->string op)) x)))))
 
 (define (fold-operands op args)
-  (fold-left (lambda (acc arg) (list 'prim op acc arg))
-             (list 'prim op (car args) (cadr args))
-             (cddr args)))
+  (let ((op (core-operation op)))
+    (fold-left (lambda (acc arg) (list 'prim op acc arg)) (list 'prim op (car args) (cadr args)) (cddr args))))
 
 ;; (< a b c) evaluates all its operands once, then compares pairwise.
 (define (chain-comparison op args)
   (let* ((vars (map (lambda (a) (new-var 'operand)) args))
          (body (let loop ((v vars))
-                 (let ((test (list 'prim op (car v) (cadr v))))
+                 (let ((test (list 'prim (core-operation op) (car v) (cadr v))))
                    (if (null? (cddr v)) test
                        (list 'if test (loop (cdr v)) ''#f))))))
     (list 'let (map list vars args) body)))
@@ -485,7 +490,7 @@
   (lambda (x env)
     (match x
       ((_ a b)   (list 'if (expand a env) (expand b env) void-constant))
-      ((_ a b c) (list 'if (expand a env) (expand b env) (expand c env)))
+      ((_ a b c) (let* ((a (expand a env)) (b (expand b env))) (declared-if a b (expand c env))))
       (_ (syntax-error "bad if" x)))))
 
 (define-core-form 'set!
@@ -519,7 +524,7 @@
                   (vars (map new-var names)) (line current-line))
              (check-distinct names source)
              (set! current-line #f)      ; the body starts anew
-             (let ((body (expand-body body (append (map cons names vars) env) source)))
+             (let ((body (with-inlining (expand-body body (append (map cons names vars) env) source))))
                (set! current-line line)
                (list 'lambda (without-number name) vars (not (null? p)) body (cons (source-position source) source))))))))
 
@@ -689,7 +694,8 @@
 ;; A body: definitions (possibly made by macros), then expressions. A name
 ;; defined so far hides the macro of that name: `scope` is env with such names,
 ;; whose variables do not exist yet.
-(define (expand-body body env x)
+(define (expand-body body env x) (with-declarations declared (lambda () (expand-in-body body env x))))
+(define (expand-in-body body env x)
   (let loop ((forms body) (bindings '()) (scope env))
     (check-syntax (and (pair? forms) (list? forms)) x)
     (let ((form (expand-head (car forms) scope)))
@@ -699,8 +705,30 @@
             ((and (pair? form) (eq? (car form) 'begin) (not (assq 'begin scope))
                   (pair? (cdr form)) (pair? (cdr forms)))
              (loop (append (cdr form) (cdr forms)) bindings scope))
+            ((declaration? form scope) (declare-in-core! form) (loop (cdr forms) bindings scope))
             ((null? bindings) (make-begin (expand-all (cons form (cdr forms)) env)))
             (else (expand-letrec (reverse bindings) (cons form (cdr forms)) env x))))))
+
+;; (declare ...), if the program has nothing else of that name. It holds for all of the body, also for definitions before it.
+(define (declaration? x env)
+  (and (pair? x) (eq? (car x) 'declare) (not (assq 'declare env)) (not (table-has? macro-helpers 'declare)) (not (table-has? imports 'declare))))
+(define (declare-in-core! x)
+  (check-syntax (list? x) x)
+  (declare! (cdr x) (lambda (d) (warn-of-declaration d))))
+
+;; (assume e ... ["message" irritant ...]) and (the p e), docs/HINTS.md: what the macros of lib/macros.scm become.
+(define-core-form '%assume
+  (lambda (x env)
+    (check-syntax (and (list? x) (= (length x) 4)) x)
+    (match x
+      ((_ e message irritants) (assumption (with-all-names e) (test-of-promise (lambda () (expand e env))) message (expand-all irritants env))))))
+(define-core-form '%the
+  (lambda (x env)
+    (match x
+      ((_ p e) (let ((name (make-symbol "value")) (v (new-var 'value)))
+                 (list 'let (list (list v (expand e env)))
+                       (value-that (with-all-names p) (expand (list p name) (cons (cons name v) env)) v))))
+      (_ (syntax-error "bad the" x)))))
 
 ;; Expand macros until the head of the form is not a macro.
 (define (expand-head x env)
@@ -778,6 +806,7 @@
     (match (defining-names form)
       (('begin . forms)
        (append-map (lambda (f) (expand-top f library? read-forms)) forms))
+      ((? (lambda (form) (declaration? form '())) _) (declare-in-core! form) '())
       (('define-macro (name . params) . body)
        (if (not library?) (take-name! name #t))
        (table-set! macro-table name (cons params body))

@@ -184,7 +184,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('part-headers', 'a part that reads a header of the program is kept', 'src/run.scm',
      '(clean (filter (lambda (p) (null? (used-by p))) new))', '(clean new)', 'projects', 'header,header,header'),
     ('part-options', 'parts are kept when the options of the C compiler change', 'src/run.scm',
-     '(list (compiler-version) (compiler-command) hash all)', '(list (compiler-version) hash all)', 'projects', 'options,options,options'),
+     '(list (compiler-version) compiler hash all)', '(list (compiler-version) hash all)', 'projects', 'options,options,options'),
     ('places', 'the names of constants stay where they were when others are added', 'src/backend-c.scm',
      '(place-is (cdr e) (array-c array) (car e))', '(place-is (cdr e) (array-c array) (min 1500 (car e)))', 'projects', 'add,remove,number,body'),
     ('link-objects', 'an executable is kept when a module has changed', 'src/run.scm',
@@ -203,7 +203,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '(let* ((g (%integer-gcd a b)) (g (if', '(let* ((g 1) (g (if', 'arithmetic'),
     # Messages: hunted with mistakes.py, one program at a time
     ('not-in-the-program', 'a call with a wrong number of arguments is all that mentions a procedure of the library: it is not there', 'src/lower.scm',
-     '(fn-source current-fn)))\n                   (lower-atom op (lambda (fa) (lower-atoms args (lambda (atoms) (call fa atoms k)))))',
+     '(fn-source current-fn)))\n                   (call-value op args k)',
      "(fn-source current-fn)))\n                   (lower-atoms args (lambda (atoms) (call (list 'proc (global-name g)) atoms k)))", 'mistakes'),
     ('silent-assignment', 'an assignment defines the variable', 'src/compile.scm',
      "(eq? (car x) 'set-global!) (known? (resolve (cadr x))))", "(eq? (car x) 'set-global!))", 'mistakes'),

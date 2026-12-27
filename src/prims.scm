@@ -34,6 +34,9 @@
     (= 2 bool test fails) (< 2 bool test fails) (> 2 bool test fails)
     (<= 2 bool test fails) (>= 2 bool test fails)
 
+    ;; The same after (declare (not safe)) in the core language; src/improve.scm makes one of the others of them.
+    (%any+ 2 num fails alloc) (%any- 2 num fails alloc) (%any* 2 num fails alloc)
+
     ;; Fixnums
     (quotient 2 fix fails) (remainder 2 fix fails)
     (bitwise-and 2 fix fails) (bitwise-or 2 fix fails) (bitwise-xor 2 fix fails)
@@ -61,6 +64,7 @@
     (flonum-high 1 fix fails) (flonum-low 1 fix fails) (make-flonum 2 flo fails alloc)
     (%fl+ 2 flo pure alloc) (%fl- 2 flo pure alloc) (%fl* 2 flo pure alloc) (%fl/ 2 flo pure alloc)
     (%flonum 1 flo pure alloc)           ; UNCHECKED: a flonum, as a double
+    (%promised-flonum 1 flo pure alloc)  ; the same, when the program says so: src/declare.scm
     (%fixnum->flonum 1 flo pure alloc) (%flsqrt 1 flo pure alloc) (%flfloor 1 flo pure alloc)
     (%fl= 2 bool test pure) (%fl< 2 bool test pure) (%fl> 2 bool test pure)
     (%fl<= 2 bool test pure) (%fl>= 2 bool test pure) (%root? 2 bool test pure)
@@ -71,13 +75,13 @@
     (%flquotient-real 4 flo pure alloc) (%flquotient-imag 4 flo pure alloc) (%flmagnitude 2 flo pure alloc)
 
     ;; Characters, strings, vectors
-    (char->integer 1 fix fails) (integer->char 1 char fails)
+    (char->integer 1 fix fails) (integer->char 1 char fails) (%char->integer 1 fix pure) (%integer->char 1 char pure)
     (string-length 1 fix fails) (byte-ref 2 fix fails) (byte-set! 3 none)
     (vector-length 1 fix fails) (vector-ref 2 any fails) (vector-set! 3 none)
     (vector #f vector pure alloc)
     (%string-length 1 fix pure) (%byte-ref 2 fix fails) (%byte-set! 3 none)
     (%vector-length 1 fix pure) (%vector-ref 2 any fails) (%vector-set! 3 none)
-    (%byte 2 fix pure) (%element 2 any pure) (%set-element! 3 none)      ; UNCHECKED: the index is known to be good
+    (%byte 2 fix pure) (%set-byte! 3 none) (%element 2 any pure) (%set-element! 3 none)      ; UNCHECKED: the index is known to be good
 
     ;; (label argument ...): what the leaf of this procedure returns, see src/leaves.scm. Only the back end makes these.
     (%leaf #f any pure) (%leaf! #f any) (%stopped? 1 bool test pure)
@@ -98,6 +102,7 @@
     (%dynamic 0 any fails) (%set-dynamic! 1 none)
     (%blame! 1 none) (%note-caller! 1 none)                  ; for debuggers: see lib/eval.scm
     (%line 1 none)                       ; the call that follows is here: see src/expand.scm
+    (%unchecked 0 none) (%inlining 1 none)       ; marks: see src/declare.scm
     (%thread 0 any fails) (%set-thread! 1 none) (%record-cas! 4 bool test)
     (%record-word-cas! 4 bool test)      ; the same for the library, which knows that it is a record of a type of its own
     (%hold! 0 none) (%let-go! 0 none)))      ; no interruptions between these: HOLD in runtime/c/vm.h

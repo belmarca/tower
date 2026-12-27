@@ -163,7 +163,6 @@
        (not (any (lambda (step) (and (eq? (car step) 'let) (> (operation-cost (cadr step) (caddr step)) 0))) (append before body)))
        (not (any (lambda (m) (and (not (flonum-var? (car m))) (double-atom? (cadr m)))) (map list params arguments)))
        (list (reverse before) (reverse body) arguments)))
-(define fixnum-comparisons '((= . %fx=) (< . %fx<) (> . %fx>) (<= . %fx<=) (>= . %fx>=)))
 (define (without-check? op) (let ((e (table-ref op-templates op #f))) (and e (not (cadr e)))))
 
 ;; ---- In C ----------------------------------------------------------------------------------------------

@@ -16,7 +16,7 @@
 (export-library)
 
 (define (usage)
-  (write-string "usage: tower program.scm [-o program.c] [--library dir/] [--ir] [--source] [--explain] [--strict]\n" stderr)
+  (write-string "usage: tower program.scm [-o program.c] [--library dir/] [--ir] [--source] [--explain] [--strict] [--safe]\n" stderr)
   (exit 64))
 
 ;; Mistakes in the program get a message, and if one of its macros has failed, the frames of
@@ -58,6 +58,7 @@
 ;; gets the path of a program and its arguments
 (define (main compile-file report start-repl commands arguments)
   (if (environment-variable "TOWER_CHECK_TYPES") (set! check-types? #t))       ; improve.scm
+  (set! always-safe? #f)
   (let loop ((l arguments) (input #f) (output #f) (ir? #f))
     (cond ((null? l)
            (if (not input) (usage))
@@ -70,15 +71,18 @@
           ((and (string=? (car l) "-o") (pair? (cdr l))) (loop (cddr l) input (cadr l) ir?))
           ((and (string=? (car l) "--library") (pair? (cdr l)))
            (set! library-directory (cadr l)) (loop (cddr l) input output ir?))
-          ((string=? (car l) "--repl") (start-repl (cdr l)))
-          ((and (assoc (car l) commands) (pair? (cdr l))) ((cdr (assoc (car l) commands)) (cadr l) (cddr l)))
+          ((string=? (car l) "--repl") (set! always-safe? #t) (start-repl (cdr l)))
+          ((and (assoc (car l) commands) (pair? (cdr l)))
+           (if (string=? (car l) "--debug") (set! always-safe? #t))
+           ((cdr (assoc (car l) commands)) (cadr l) (cddr l)))
           ((string=? (car l) "--ir") (loop (cdr l) input output #t))
-          ((string=? (car l) "--steps") (set! steps? #t) (for-each (lambda (p) (apply add-runtime-procedure! p)) step-procedures)
+          ((string=? (car l) "--steps") (set! steps? #t) (set! always-safe? #t) (for-each (lambda (p) (apply add-runtime-procedure! p)) step-procedures)
            (loop (cdr l) input output ir?))
           ((string=? (car l) "--replay-build") (set! count-tests? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--explain") (set! spec-explain? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--r7rs") (set! compiler-language 'r7rs-strict) (loop (cdr l) input output ir?))    ; only for the compiler for R7RS
           ((string=? (car l) "--strict") (set! strict? #t) (loop (cdr l) input output ir?))
+          ((string=? (car l) "--safe") (set! always-safe? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--source") (set! include-source? #t) (loop (cdr l) input output ir?))
           (else (loop (cdr l) (car l) output ir?)))))
 

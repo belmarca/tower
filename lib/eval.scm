@@ -239,8 +239,18 @@
         ((eq? op '%negate) (let ((x (cadr args))) (lambda (e) (let ((x (x e))) (%blame! e) (- x)))))
         ((assq op '((%fx+ . +) (%fx- . -) (%fx* . *) (%fx= . =) (%fx< . <) (%fx> . >) (%fx<= . <=) (%fx>= . >=)    ; the checks
                     (%fxand . bitwise-and) (%fxor . bitwise-or) (%fxxor . bitwise-xor)                             ; do no harm
-                    (%shift-left . shift-left) (%shift-right . shift-right)))
+                    (%shift-left . shift-left) (%shift-right . shift-right)
+                    ;; in code after (declare (not safe)): src/declare.scm
+                    (%fl+ . +) (%fl- . -) (%fl* . *) (%fl/ . /) (%fl= . =) (%fl< . <) (%fl> . >) (%fl<= . <=) (%fl>= . >=)
+                    (%flsqrt . flsqrt) (%flfloor . flfloor) (%fixnum->flonum . fixnum->flonum) (%fxquotient . quotient) (%fxremainder . remainder)
+                    (%car . car) (%cdr . cdr) (%set-car! . set-car!) (%set-cdr! . set-cdr!)
+                    (%element . vector-ref) (%set-element! . vector-set!) (%vector-length . vector-length)
+                    (%byte . byte-ref) (%set-byte! . byte-set!) (%string-length . string-length)
+                    (%f64-element . f64vector-ref) (%set-f64-element! . f64vector-set!) (%f64vector-length . f64vector-length)
+                    (%char->integer . char->integer) (%integer->char . integer->char)))
          => (lambda (checked) (%gen-primitive (cdr checked) args)))
+        ((eq? op '%promised-flonum) (car args))              ; whoever uses it checks
+        ((memq op '(%unchecked %inlining)) (lambda (e) #f))
         ((eq? op 'vector) (lambda (e) (%list->vector (%values args e))))
         ((eq? op '%record) (lambda (e) (apply %record (%values args e))))
         ((table-ref %added-primitives op #f) => (lambda (generator) (apply generator args)))

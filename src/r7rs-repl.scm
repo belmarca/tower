@@ -178,7 +178,7 @@
 
 (define (r7rs-repl files)
   (let ((module (new-module "main:")))
-    (import! (map car r7rs-libraries) module)
+    (import! (cons '(tower declare) (map car r7rs-libraries)) module)
     (set! keep-source? #t)
     (set! our-world (cons (list library-exports '() "" "" warn-of-forgotten-import (find-project "")) module))
     (provide-eval)
