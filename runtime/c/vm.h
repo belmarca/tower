@@ -487,6 +487,19 @@ __attribute__((cold)) void rt_stopped(int *pause);
     __extension__({ word w_ = flonum_encode(d); if (UNLIKELY(!IS_FLONUM_WORD(w_))) __VA_ARGS__; w_; })
 
 
+/* ---- Leaves ---------------------------------------------------------------------------------- */
+
+/*
+** The ways through a procedure that call nothing and allocate nothing are also a C function l_..., which a segment
+** calls before it makes the usual call. See "Leaves" in docs/DIRECT.md.
+**
+**     inline word l_f(word x)
+**
+** It returns STOPPED when it cannot go on; nothing has changed then. The segment pushes a frame and jumps to the procedure,
+** which starts from the beginning.
+*/
+
+
 /* ---- Stores ------------------------------------------------------------------------------ */
 
 /*
@@ -634,6 +647,16 @@ static inline word high_digit(union digit_sum s)  { return s.half[1] << 4 | (s.h
 #define DIRECT_MUL(x, a, b, stop)  DIRECT_ARITHMETIC(x, a, b, FIX_MUL_OVERFLOWS, stop)
 #define DIRECT_DIV(x, a, b, stop)                                         \
     do { word r_ = rt_divide(a, b); if (UNLIKELY(r_ == STOPPED)) stop; x = r_; } while (0)
+#define DIRECT_ARITHMETIC_DOUBLE(x, a, b, operator, stop)                 \
+    do {                                                                  \
+        word v_ = (a), w_ = (b);                                          \
+        if (!BOTH_FLONUMS(v_, w_)) stop;                                  \
+        x = flonum_decode(v_) operator flonum_decode(w_);                 \
+    } while (0)
+#define DIRECT_ADD_DOUBLE(x, a, b, stop)  DIRECT_ARITHMETIC_DOUBLE(x, a, b, +, stop)
+#define DIRECT_SUB_DOUBLE(x, a, b, stop)  DIRECT_ARITHMETIC_DOUBLE(x, a, b, -, stop)
+#define DIRECT_MUL_DOUBLE(x, a, b, stop)  DIRECT_ARITHMETIC_DOUBLE(x, a, b, *, stop)
+#define DIRECT_DIV_DOUBLE(x, a, b, stop)  DIRECT_ARITHMETIC_DOUBLE(x, a, b, /, stop)
 #define DIRECT_COMPARE(c, a, operator, b, stop)                           \
     do {                                                                  \
         word a_ = (a), b_ = (b);                                          \

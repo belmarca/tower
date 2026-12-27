@@ -142,8 +142,10 @@
 
 ;; A segment of the function ends with the code that stops it, if anybody goes there. Then its
 ;; variables are in scope.
-(define current-stop #f)                 ; (label . used?), or #f when we are not in such a function
-(define (stop-c) (set-cdr! current-stop #t) (string-append "goto " (car current-stop)))
+(define current-stop #f)                 ; (label . used?), or #f when we are not in such a function; in a leaf: what to do
+(define (stop-c)
+  (if (string? current-stop) current-stop
+      (begin (set-cdr! current-stop #t) (string-append "goto " (car current-stop)))))
 (define (in-segment how-to-stop t tested?)              ; emit t, which starts one
   (let ((outer current-stop) (stop (cons (string-append "stop" (number->string (next-temporary))) #f)))
     (set! current-stop stop)

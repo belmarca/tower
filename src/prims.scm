@@ -74,6 +74,9 @@
     (%vector-length 1 fix pure) (%vector-ref 2 any fails) (%vector-set! 3 none)
     (%byte 2 fix pure) (%element 2 any pure) (%set-element! 3 none)      ; UNCHECKED: the index is known to be good
 
+    ;; (label argument ...): what the leaf of this procedure returns, see src/leaves.scm. Only the back end makes these.
+    (%leaf #f any pure) (%leaf! #f any) (%stopped? 1 bool test pure)
+
     ;; Symbols and records
     (symbol-value 1 any fails) (set-symbol-value! 2 none) (symbol-bound? 1 bool test fails)
     (symbol-name 1 string fails) (symbol-hash 1 fix fails)

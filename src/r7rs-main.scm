@@ -28,6 +28,7 @@
 (include "image.scm")
 (include "backend-c.scm")
 (include "direct.scm")
+(include "leaves.scm")
 (include "host-c.scm")
 (include "ir-check.scm")
 (include "modules.scm")

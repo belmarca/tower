@@ -38,9 +38,11 @@
 
 (define (library-compiler compile-library)     ; f: -> IR
   (lambda (path rest)
-    (let ((port (open-output-file path)))
-      (generate-c (compile-library) port)
-      (close-output-port port))))
+    (let ((program (compile-library)) (port (open-output-file path)))
+      (generate-c program port)
+      (close-output-port port)
+      (write-file (string-append path ".leaves")     ; for `program-linker'
+                  (with-output-to-string (lambda () (write (leaves-for-programs (remove low? (cddr program))))))))))
 
 ;; compile-file: path -> IR; report: writes the message of a condition to stderr;
 ;; start-repl: gets the files to load first; commands: ((option . f) ...), where f

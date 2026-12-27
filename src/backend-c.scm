@@ -123,7 +123,7 @@
 ;; one of `global-prefixes', and no variable does.
 (define local-names (make-table))        ; id -> C identifier; and x -> how many there are
 (define (forget-local-names!) (set! local-names (make-table)) (set! temporary-counter 0))
-(define global-prefixes '("f_" "d_" "p_" "c_" "h_" "k_" "s_" "v_" "rt_"))
+(define global-prefixes '("f_" "d_" "l_" "p_" "c_" "h_" "k_" "s_" "v_" "rt_"))
 (define (local-name name id)
   (or (table-ref local-names id #f)
       (let* ((s (c-name name)) (x (if (any (lambda (p) (string-prefix? p s)) global-prefixes) (string-append "v_" s) s))
@@ -223,7 +223,9 @@
 ;; An atom as a C expression of type word...
 (define (atom-c a)
   (cond ((and (record? a) (expression-of a)) => low-operand-c)
-        ((record? a) (if (flonum-var? a) (string-append "FLO(" (var-c a) ")") (var-c a)))
+        ((record? a) (cond ((not (flonum-var? a)) (var-c a))
+                           (current-stop (string-append "UNBOXED(" (var-c a) ", " (stop-c) ")"))
+                           (else (string-append "FLO(" (var-c a) ")"))))
         ((eq? (car a) 'proc) (place-c (image-closure! c-image (cadr a))))
         (else (constant-c (cadr a)))))
 
@@ -344,6 +346,7 @@
         (%note-caller! n #f "NOTE_CALLER($1)")
         (cell-ref w #f "CELL_VALUE($1)") (cell-set! n #f "STORE(CELL_VALUE($1), $2)")
         (self w #f "self")
+        (%stopped? t #f "$1 == STOPPED")
 
         ;; Words, in low-level procedures
         (%word+ w #f "$1 + $2") (%word- w #f "$1 - $2") (%word* w #f "$1 * $2")
@@ -446,7 +449,7 @@
   (define (result kind text)             ; store an expression of the given kind in x
     (if x
         (emit "    " (declare-c x) " = "
-              (cond ((and (eq? kind 'd) current-stop) (string-append "UNBOXED(" text ", " (stop-c) ")"))
+              (cond ((and (eq? kind 'd) current-stop (not (flonum-var? x))) (string-append "UNBOXED(" text ", " (stop-c) ")"))
                     ((eq? kind 'd) (if (flonum-var? x) text (string-append "FLO(" text ")")))
                     ((eq? kind 't) (string-append "BOOL(" text ")"))
                     ((flonum-var? x) (string-append "flonum_value(" text ")"))
@@ -496,6 +499,7 @@
             (emit "    word " r "; FIX_OP(" r ", " (atom-c (car args)) ", " (atom-c (cadr args)) ", " (cddr e) ", "
                   (failed-arithmetic-c (constant-c 'overflow) (cadr e) (car args) (cadr args)) ");\n"))))
        ((assq op comparison-ops) (result 't (emit-comparison s)))
+       ((leaf-op? s) (result 'w (leaf-call-c (car args) (cdr args))))
        (else
         (case op
           ((cons) (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))))
@@ -707,8 +711,10 @@
        (place (cadddr t)
               (lambda (kind1 after)
                 (place (list-ref t 4)
-                       (lambda (kind2 _)
-                         (cond ((not (eq? kind2 'never)) (k 'needed t))
+                       (lambda (kind2 body)
+                         (cond ((and (eq? kind2 'inside) (leaf-attempt? (list-ref t 4)))
+                                (k 'inside (list 'join (cadr t) (caddr t) (finish kind1 after) body)))
+                               ((not (eq? kind2 'never)) (k 'needed t))
                                ((eq? kind1 'never) (k 'never t))
                                ((only-decides? (list-ref t 4))
                                 (k 'inside (list 'join (cadr t) (caddr t) (finish kind1 after) (list-ref t 4))))
@@ -814,20 +820,22 @@
 (define little 10)
 (define repeated #f)                     ; operations in this segment so far, or #f: they do not matter
 (define repeated-before 0)               ; in the other segments of this procedure
-(define (repeat? code)                   ; what follows a join point
-  (not (or rare? (and repeated (> repeated most-repeated) (> (+ repeated-before repeated) freely-repeated)
-                      (more-than? little code)))))
-(define (more-than? n t)                 ; does this tail expression have more than n operations, or a call?
-  (define (left n t)                     ; what t leaves of n; less than 0: nothing
+(define (repeat? j code)                 ; what follows join point j
+  (or (memq j leaf-joins)                ; there is little of it: see leaves.scm
+      (not (or rare? (and repeated (> repeated most-repeated) (> (+ repeated-before repeated) freely-repeated)
+                          (more-than? little code (+ little 1)))))))
+(define (more-than? n t call) (< (left-of n t call) 0))      ; does this tail expression have more than n operations?
+(define (left-of n t call)               ; n less its operations, or something below 0. A call or loop counts as so many.
+  (define (left n t)
     (if (< n 0) n
         (case (car t)
           ((let) (left (- n 1) (cadddr t)))
           ((do) (left (- n 1) (caddr t)))
           ((if) (left (left (- n 1) (caddr t)) (cadddr t)))
           ((join) (left (left n (cadddr t)) (list-ref t 4)))
-          ((loop call) -1)
+          ((loop call) (left (- n call) (list-ref t 4)))
           (else (- n 1)))))
-  (< (left n t) 0))
+  (left n t))
 (define (rarely-called? f)
   (and (pair? f) (eq? (car f) 'known)
        (let ((name (symbol->string (cadr f))))
@@ -846,6 +854,7 @@
            (set! repeated (if (memq kind '(return join)) 0 #f))
            (emit "\nSEGMENT(" name ") {\n")
            (set! credit #f)
+           (set! emit-test! void)        ; tests inside the body are for the first segment: the others make theirs at the start
            (set! blamed (place-c this-info)) (set! blamed-first blamed)
            (case kind
              ((entry tested-entry join)
@@ -853,7 +862,8 @@
               (let ((cost (segment-cost body)))
                 (set-extra-space! cost)
                 (set! emit-test! (lambda () (emit-entry-poll name vars #f (eq? kind 'join)) (set! known-entry name)))
-                (if (or (eq? kind 'tested-entry) (and (eq? kind 'join) (> cost 0))) (emit-test!)))
+                (if (or (eq? kind 'tested-entry) (and (eq? kind 'join) (> cost 0))) (emit-test!))
+                (if (eq? kind 'join) (set! emit-test! void)))
               (emit-tail body))
              ((loop)                     ; body: (label params . code)
               (enter-with vars)
@@ -959,7 +969,7 @@
           (set! inline-labels (delete-entry entry inline-labels))
           (if (cdr entry)
               (begin (emit "  " (label-c j) ":;\n")
-                     (if (repeat? after) (emit-tail after) (jump-to-label-segment j params))))))))
+                     (if (repeat? j after) (emit-tail after) (jump-to-label-segment j params))))))))
     ((loop)
      (match t
        ((_ l params inits body)
@@ -1017,7 +1027,7 @@
       ((loop) (walk (list-ref t 4) (or called (contains-call? (list-ref t 4)))))
       ((goto) (and called (eq? (cadr t) l)))
       (else #f))))
-(define (usual-call? t) (and (eq? (car t) 'call) (not (rarely-called? (caddr t)))))
+(define (usual-call? t) (and (eq? (car t) 'call) (not (rarely-called? (caddr t))) (not (leaf-fallback? (caddr t)))))
 (define (contains-call? t) (some-part? usual-call? t))
 
 ;; Is (test? p) true for t or a tail expression p inside of it?
@@ -1069,7 +1079,10 @@
       (let ((back (new-segment-name (string-append "r" (number->string (next-segment))))) (live (list-ref t 5)))
         (set! return-points (cons (cons t (cons left back)) return-points))
         (add-debug-entry! back live next-call-line (cdr (cdr (cddddr t))))
-        (request-segment! back 'return (cons (cadr t) live) (cons left (list-ref t 4)) (rarely-called? (caddr t)))
+        (let* ((rest (list-ref t 4)) (code (and (eq? (car rest) 'goto) (memq (cadr rest) leaf-joins) (cdr (assq (cadr rest) label-code)))))
+          (if code                       ; the segment has what follows the join itself
+              (request-segment! back 'return (cons (and (pair? (cadr code)) (car (cadr code))) live) (cons left (cddr code)) #f)
+              (request-segment! back 'return (cons (cadr t) live) (cons left rest) (rarely-called? (caddr t)))))
         back)))
 (define (next-segment) (set! segment-count (+ segment-count 1)) segment-count)
 
@@ -1200,19 +1213,21 @@
          (if clauses (emit-choice name clauses)     ; nobody calls it directly: see `lower-call'
              (begin
                (emit (if rest? "CHECKED_REST(" "CHECKED(") name ", " (- (length params) (if rest? 1 0)) ")\n")
+               (start-leaves! label body (car (cadddr info)))
                (emit-procedure-body name label params rest? closure? body))))))))
 
 (define (emit-procedure-body name label params rest? closure? body)
-  (let* ((body (annotate-live body)) (direct (direct-version label))
+  (let* ((plain body) (body (annotate-live (try-leaves body #f))) (direct (direct-version label))
          (entry (if (eq? direct 'entry) (new-segment "slow") (named-procedure label))))
     (if (tests-first? label rest?)
         (request-segment! (need! entry) 'tested-entry params body #f)
         (let ((tested (place-tests body)))
           (check-tests label tested)
           (request-segment! (need! entry) 'entry params tested #f)))
-    (if direct
-        (emit-direct-procedure name label entry params closure? body))
-    (generate-segments!)))
+    (if direct                           ; it calls other direct functions, not leaves
+        (emit-direct-procedure name label entry params closure? (annotate-live plain)))
+    (generate-segments!)
+    (if (table-ref leaf-table label #f) (emit-leaf-procedure label params closure? plain))))
 
 ;; The entry of a `case-lambda' for calls that do not know what they call: it goes to the first clause that fits.
 (define (emit-choice name clauses)
@@ -1353,7 +1368,7 @@
   (set! debug-entries '()) (set! segment-count 0) (set! needs '())
   (set! user 0) (set! users 0) (set! check-names (make-table)) (set! keep-names (make-table))
   (set! bindings '()) (set! start-up (make-table))
-  (set! constant-words '()) (set! direct-names (make-table)))
+  (set! constant-words '()) (set! direct-names (make-table)) (set! leaf-names (make-table)))
 
 ;; Indent the code of the procedures by the depth of its braces, so that nobody who
 ;; emits a line has to know how deep it is. Only the ends of a line count: one that
@@ -1405,6 +1420,7 @@
   (for-each low-procedure-c '(%hash-bytes %find-symbol))
   ;; None if steps are explored, or the tests of segments are a clock: see docs/REPLAY.md.
   (find-direct-procedures! (if (or steps? count-tests?) '() (remove low? (cddr program))))
+  (find-leaves! (if (or steps? count-tests? (not leaves?)) '() (remove low? (cddr program))))
   (let* ((procs (remove low? (cddr program))) (labels (map cdr procs))
          (parts (code-parts (lambda () (emit-host-segments (if for-module? (used-host-functions program) host-functions)))
                             (append (if (divided?) (start-up-first procs) procs)
