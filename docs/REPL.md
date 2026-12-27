@@ -40,22 +40,44 @@ The history is kept in `~/.tower_history`, which only you can read; `TOWER_HISTO
 What you type is evaluated by an interpreter. `,compile fib` makes machine code of `fib`; `,compile` of all that you have defined, and so these can call each other directly.
 
 ```repl tower
+Type ,help for help.
 > (define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
 > (define (twice n) (* 2 (fib n)))
 > (time (fib 20))
+(fib 20)
+    5.76 ms real time
+    5.79 ms cpu time (3.54 ms user, 2.26 ms system)
+    1 collection, 4.25 ms
+    2802000 bytes allocated
+    9 minor and 0 major page faults
+6765
 > ,compile fib
+compiled 1 procedure in 356 ms
 > (time (fib 20))
+(fib 20)
+    23.8 us real time
+    32.3 us cpu time (28.0 us user, 13.0 us system)
+    no collections
+    16 bytes allocated
+    0 minor and 0 major page faults
+6765
 > ,compile twice
+compiled 1 procedure in 152 ms
 > (twice 10)
+110
 ```
 
 If you define a compiled procedure again, those compiled before may still call the old one, or contain it. The REPL says so. `,compile fib` compiles these again, too:
 
 ```repl
 > (define (fib n) 100)
+note: other compiled procedures may still use the old fib; ,compile again to update them
 > (twice 10)
+200
 > ,compile fib
+compiled 2 procedures in 137 ms
 > (twice 10)
+200
 ```
 
 ## Measure
@@ -65,7 +87,21 @@ If you define a compiled procedure again, those compiled before may still call t
 ```repl
 > (define (squares n) (if (= n 0) '() (cons (* n n) (squares (- n 1)))))
 > ,time (length (squares 1000))
+(length (squares 1000))
+    95.9 us real time
+    97.3 us cpu time (92.0 us user, 14.0 us system)
+    no collections
+    176080 bytes allocated
+    0 minor and 0 major page faults
+1000
 > (+ 1 (time (apply + (squares 1000))))
+(apply + (squares 1000))
+    108 us real time
+    111 us cpu time (103 us user, 15.0 us system)
+    no collections
+    216240 bytes allocated
+    1 minor and 0 major page faults
+333833501
 ```
 
 The first run of anything is slow: neither the code nor the data are in the caches of the processor. So a single run of a few microseconds says little. `,bench e`
@@ -73,9 +109,17 @@ evaluates `e` for about a second. Here is what `,compile` brings:
 
 ```repl
 > (define (fib n) (let loop ((n n) (a 0) (b 1)) (if (= n 0) a (loop (- n 1) b (+ a b)))))
+note: other compiled procedures may still use the old fib; ,compile again to update them
 > ,bench (fib 80)
+    10.0 us per run, 8.95 us in the fastest of 25 rounds; 102400 runs
+    15576 bytes per run; 24 collections
+23416728348467685
 > ,compile fib
+compiled 2 procedures in 695 ms
 > ,bench (fib 80)
+    137.6 ns per run, 70.0 ns in the fastest of 15 rounds; 7864320 runs
+    16 bytes per run; 2 collections
+23416728348467685
 ```
 
 `,profile e` says where the time goes, by procedure and by line: [DEBUGGING.md](DEBUGGING.md#profiles).
@@ -85,24 +129,141 @@ evaluates `e` for about a second. Here is what `,compile` brings:
 ```repl
 > (define (count l) (if (pair? l) (+ 1 (count (cdr l))) 0))
 > ,ir count
+(proc main:count (l.56396) #f 0
+  (if (pair? l.56396)
+      (let t.69539 (%cdr l.56396)
+      (call v.69540 (known main:count) (t.69539)
+      (if (%sum-fits? '1 v.69540)
+          (let t.69541 (%wrap+ '1 v.69540) (return t.69541))
+          (let t.69542 (%global %exact+)
+          (join others.69698 ()
+            (call result.69699 t.69542 ('1 v.69540) (return result.69699))
+            (if (%flcomplex? v.69540)
+                (let part.69701 (%flreal v.69540)
+                (let part.69702 (%flimag v.69540)
+                (let part.69703 (%fl+ '1.0 part.69701)
+                (let part.69704 (%fl+ '0.0 part.69702)
+                (let result.69700 (%flcomplex part.69703 part.69704)
+                (return result.69700))))))
+                (goto others.69698)))))))
+      (return '0)))
 ```
 
 This is the intermediate language, [IR.md](IR.md). `.1` are numbers of variables. The C is made for readers, too; the names in capitals are macros, explained in `runtime/c/vm.h`:
 
 ```repl
 > ,c count
+/* (main:count l) */
+
+SEGMENT(f_main__count) {
+    word l_1 = a1;
+    if (IS_PAIR(l_1)) {
+        POLL(f_main__count, 1);
+        word t_1 = CDR(l_1);
+        FRAME(0, f_main__count_r1);
+        JUMP1(f_main__count, UNUSED, t_1);
+    } else {
+        RETURN(FIX(0));
+    }
+}
+
+SEGMENT(f_main__count_r1) {
+    word v_1 = a1;
+    POLL_RETURN(0);
+    POP_FRAME(0);
+    if (BOTH_FIXNUMS(FIX(1), v_1) && !FIX_ADD_OVERFLOWS(FIX(1), v_1, &(word){0})) {
+        word t_2 = FIX(1) + v_1;
+        RETURN(t_2);
+    } else {
+        word t_3 = SHARED_GLOBAL(exactplus);
+        {
+            if (IS_COMPLEX(v_1)) {
+                double part_1 = complex_part(v_1, 1);
+                double part_2 = complex_part(v_1, 2);
+                double part_3 = 1.0 + part_1;
+                double part_4 = 0.0 + part_2;
+                word result_1; OBJECT(result_1, KIND_COMPLEX, 2); INIT(result_1, 0, double_to_bits(part_3)); INIT(result_1, 1, double_to_bits(part_4));
+                RETURN(result_1);
+            } else {
+                goto others_1;
+            }
+        }
+        others_1:;
+        FRAME(1, f_main__count_r2); SAVED(1) = v_1;
+        if (LIKELY(TAKES(t_3, 2))) JUMP2(CODE_OF(t_3), t_3, FIX(1), v_1);
+        CALL_2(t_3, FIX(1), v_1);
+    }
+}
+
+SEGMENT(f_main__count_r2) {
+    word result_2 = a1;
+    word v_1 = (SAVED(1));
+    POP_FRAME(1);
+    RETURN(result_2);
+}
+KEEP(f__exactPLUS);
 ```
 
 `,cpp` shows what the C compiler gets, with these macros expanded. The long lines of the expansion are broken, nothing else is changed:
 
 ```repl
 > ,cpp count
+/* (main:count l) */
+__attribute__((preserve_none, aligned(16))) word f_main__count(word *sp, word *hp, word self, word a1, word a2, word a3) {
+    word l_1 = a1;
+    if ((((word)((uint32_t)(l_1) - (uint32_t)(((word)1))) & ((word)7)) == 0)) {
+        do {
+            if (!__builtin_expect(!!((sword)((word)((char *)sp - (char *)hp)) >= (sword)((*(volatile word *)&vm.reserve) + (0) * sizeof(word))), 1)) {
+                vm.retry_segment = (word)(uintptr_t)(f_main__count);
+                vm.retry_count = (1) | (word)(0) << 16;
+                __attribute__((musttail)) return rt_retry(sp, hp, self, a1, a2, a3);
+            }
+        } while (0);
+        word t_1 = (((word *)(uintptr_t)((l_1) - (((word)1))))[1]);
+...
 ```
 
 And what GCC makes of it, with its options for programs (`objdump` of the GNU binutils shows it):
 
 ```repl
 > ,asm count
+...
+00000000000039d0 <f_main__count>:
+    39d0:	lea    -0x1(%r15),%eax
+    39d4:	test   $0x7,%al
+    39d6:	jne    3a3c <f_main__count+0x6c>
+    39d8:	mov    %r12,%rax
+    39db:	mov    0x0(%rip),%rcx        # 39e2 <f_main__count+0x12>
+			39de: R_X86_64_GOTTPOFF	vm-0x4
+    39e2:	lea    0x0(%rip),%r8        # 39e9 <f_main__count+0x19>
+			39e5: R_X86_64_PC32	f_main__count_r1
+    39e9:	sub    %r13,%rax
+    39ec:	jmp    3a09 <f_main__count+0x39>
+    39ee:	xchg   %ax,%ax
+    39f0:	mov    0x7(%r15),%r15
+    39f4:	sub    $0x8,%r12
+    39f8:	sub    $0x8,%rax
+    39fc:	mov    %r8,(%r12)
+    3a00:	lea    -0x1(%r15),%edx
+    3a04:	and    $0x7,%edx
+    3a07:	jne    3a30 <f_main__count+0x60>
+    3a09:	cmp    %rax,%fs:(%rcx)
+    3a0d:	jle    39f0 <f_main__count+0x20>
+    3a0f:	lea    0x0(%rip),%rax        # 3a16 <f_main__count+0x46>
+			3a12: R_X86_64_PC32	f_main__count-0x4
+    3a16:	movq   $0x1,%fs:0x7d38(%rcx)
+    3a22:	mov    %rax,%fs:0x7d30(%rcx)
+    3a2a:	jmp    *0x0(%rip)        # 3a30 <f_main__count+0x60>
+			3a2c: R_X86_64_GOTPCRELX	rt_retry-0x4
+    3a30:	lea    0x0(%rip),%rax        # 3a37 <f_main__count+0x67>
+			3a33: R_X86_64_PC32	f_main__count_r1-0x4
+    3a37:	xor    %r15d,%r15d
+    3a3a:	jmp    *%rax
+    3a3c:	mov    (%r12),%rax
+    3a40:	sub    $0x4,%rax
+    3a44:	jmp    3a37 <f_main__count+0x67>
+    3a46:	cs nopw 0x0(%rax,%rax,1)
+...
 > ,q
 ```
 
@@ -111,9 +272,19 @@ And what GCC makes of it, with its options for programs (`objdump` of the GNU bi
 `,m` expands the macro call at the head once. `,expand` goes on until there is none, inside as well, and says where each macro was defined:
 
 ```repl tower
+Type ,help for help.
 > (define-syntax swap! (syntax-rules () ((_ a b) (let ((t a)) (set! a b) (set! b t)))))
 > ,m (swap! x y)
+(let ((t x)) (set! x y) (set! y t))
 > ,expand (let loop ((i 0)) (unless (= i 3) (swap! t u) (loop (+ i 1))))
+1. unless
+(unless (= i 3) (swap! t u) (loop (+ i 1)))
+=>
+(if (= i 3) (if #f #f) (begin (swap! t u) (loop (+ i 1))))
+2. swap!, defined at typed:1
+(swap! t u)
+=>
+(let ((t.2 t)) (set! t u) (set! u t.2))
 > ,q
 ```
 
@@ -136,38 +307,82 @@ returns, there is a stop after it, with its value. At each stop you are in the R
 ```
 
 ```repl tower
+Type ,help for help.
 > ,load "shapes.scm"
 > ,step (total '(3 4))
+stopped at a call of total
+  0 in total (shapes.scm:3): l = (3 4)
 1> ,step
+stopped at shapes.scm:4, before (if (null? l) 0 (let (...) (+ a ...)))
+  0 in total (shapes.scm:3): l = (3 4)
 1> ,next
+stopped at shapes.scm:6, before (let ((a ...)) (+ a (total ...)))
+  0 in total (shapes.scm:3): l = (3 4)
 1> l
+(3 4)
 1> ,step
+stopped at shapes.scm:6, before (area (car l) 2)
+  0 in total (shapes.scm:3): l = (3 4)
 1> ,step
+stopped at shapes.scm:6, before (car l)
+  0 in total (shapes.scm:3): l = (3 4)
 1> ,step
+stopped at a call of area
+  0 in area (shapes.scm:1): w = 3, h = 2
 1> (* 10 w)
+30
 1> ,next
+stopped at shapes.scm:2, before (* w h)
+  0 in area (shapes.scm:1): w = 3, h = 2
 1> ,next
+stopped after the call of area, which returns 6
+  0 in total (shapes.scm:3): l = (3 4)
 1> ,b
+  0 in total (shapes.scm:3): l = (3 4)
 1> ,go
+14
 > ,q
 ```
 
 ## Breakpoints and errors
 
 ```repl tower
+Type ,help for help.
 > ,load "shapes.scm"
 > ,break area
+breakpoints: (area)
 > (total '(3 4))
+stopped at a call of area
+  0 in area (shapes.scm:1): w = 3, h = 2
 1> w
+3
 1> ,return 100
+stopped at a call of area
+  0 in area (shapes.scm:1): w = 4, h = 2
 1> ,unbreak
+breakpoints: ()
 1> ,go
+108
 > ,trace area
+traced: (area)
 > (total '(3 4))
+(area 3 2)
+= 6
+(area 4 2)
+= 8
+14
 > ,untrace
+traced: ()
 > (total '(3 x))
-1> ,f 1
+error: *: not both numbers: x 2
+  0 in %exact* (lib/exact.scm:99)
+  1 in area (shapes.scm:1): w = x, h = 2, operand = 2
+  2 in total (shapes.scm:3): l = (x)
+  3 in total (shapes.scm:3): l = (3 x), a = 6, operand = 6
+1> ,f 2
+  2 in total (shapes.scm:3): l = (x)
 1> (car l)
+x
 1> ,q
 > ,q
 ```
@@ -177,11 +392,19 @@ returns, there is a stop after it, with its value. At each stop you are in the R
 ## Any value
 
 ```repl tower
+Type ,help for help.
 > (define-record-type point (make-point x y) point? (x point-x) (y point-y))
 > ,d (make-point 1 "two")
+record point
+  x = 1
+  y = "two"
 > (define (adder n) (lambda (x) (+ x n)))
 > ,d (adder 5)
+procedure without a name (x), from typed:3
+  n = 5
+(lambda (x) (+ x n))
 > ,s adder
+(lambda (n) (lambda (x) (+ x n)))
 > ,q
 ```
 
@@ -197,10 +420,13 @@ A library, in a file next to us:
 ```
 
 ```repl tower
+Type ,help for help.
 > (import (greeting))
 > (define (welcome name) (string-append (greet name) "!"))
 > ,compile welcome
+compiled 1 procedure in 132 ms
 > (welcome "Ada")
+"Hello, Ada!"
 ```
 
 Now the file changes, as if by your editor:
@@ -216,7 +442,9 @@ Import it again:
 
 ```repl
 > (import (greeting))
+loaded again: ((greeting))
 > (welcome "Ada")
+"Good evening, Ada!"
 > ,q
 ```
 
@@ -227,11 +455,13 @@ Libraries that import a changed one are loaded again with it, and threads that r
 There is no back end of our own for machine code; but host code is C, and there `asm` is allowed. The procedure is compiled at once. [HOST.md](HOST.md) says what the types mean.
 
 ```repl tower
+Type ,help for help.
 > (import (tower host))
 > (define-host (popcount (n int64)) int64
     (c "long r;"
-       "asm(`popcnt %1, %0` : `=r`(r) : `r`(n) : `cc`);"
+       "asm(\"popcnt %1, %0\" : \"=r\"(r) : \"r\"(n) : \"cc\");"
        "return r;"))
 > (map popcount '(1 255 1023))
+(1 8 10)
 > ,q
 ```

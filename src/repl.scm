@@ -174,9 +174,10 @@
 (define (prompt! text whole-lines?)
   (define port repl-input)
   (define rest (substring (input-port-buffer port) (input-port-pos port) (input-port-end port)))
-  (if (not (and (eq? port stdin) (can-edit?) (not (structure-something? (structure-of rest)))))
-      (begin (write-string text) (flush-output))
-      (begin
+  (cond
+    ((not (and (eq? port stdin) (can-edit?))) (write-string text) (flush-output))
+    ((structure-something? (structure-of rest)) (flush-output))
+    (else
         (flush-output stdout)
         (set! editing? #t)
         (let ((typed (edit-expression text whole-lines?)))

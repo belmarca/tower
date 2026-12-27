@@ -119,7 +119,10 @@ def run_commands(lines, directory, environment):
 VARYING = re.compile(r"(?<=[A-Za-z][._])\d+|(?<=OBJECT_AT\()\d+|\d+(?= ms$| microseconds)| *\d+\.\d%|\d+\.\d{3} ms.*")
 
 
-REPORT = re.compile(r"    .*(real time|cpu time|no collections|collections?, |bytes allocated|page faults| per run)")     # of ,time and ,bench
+REPORT = re.compile(r"    .*(real time|cpu time|collection|bytes allocated|page faults| per run)")     # of ,time and ,bench
+
+
+CODE = re.compile(r"[0-9a-f]{16} <|\s+[0-9a-f]+:\s")            # of ,asm: it is GCC's
 
 
 def without_numbers(line):
@@ -129,7 +132,7 @@ def without_numbers(line):
 
 def same(expected, seen):
     """Is this what the text says?"""
-    expected, seen = ([without_numbers(line) for line in lines] for lines in (expected, seen))
+    expected, seen = ([without_numbers(line) for line in lines if not CODE.match(line)] for lines in (expected, seen))
     pattern = ""
     for line in expected:
         if line.strip() == "...":

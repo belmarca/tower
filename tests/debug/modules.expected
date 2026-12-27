@@ -23,9 +23,15 @@ note: shapes#area is compiled; calls from procedures compiled with it are not se
 breakpoints: (shapes.scm:14 shapes.scm:7)
 > stopped at shapes.scm:14, before (add sum (area (car l)))
   0 in loop (shapes.scm:10): l = (#<square side: 1> #<square side: 2>), sum = 0
+1> stopped at shapes.scm:14, before (area (car l))
+  0 in loop (shapes.scm:10): l = (#<square side: 1> #<square side: 2>), sum = 0
+1> stopped at shapes.scm:14, before (car l)
+  0 in loop (shapes.scm:10): l = (#<square side: 1> #<square side: 2>), sum = 0
 1> stopped at a call of area
   0 in area (shapes.scm:6): s = #<square side: 1>
 1> stopped at shapes.scm:6, before (let ((n ...)) (* n n))
+  0 in area (shapes.scm:6): s = #<square side: 1>
+1> stopped at shapes.scm:6, before (side s)
   0 in area (shapes.scm:6): s = #<square side: 1>
 1> stopped at a call of side
   0 in side (shapes.scm:4): s = #<square side: 1>
