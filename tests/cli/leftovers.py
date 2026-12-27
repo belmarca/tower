@@ -33,9 +33,12 @@ second = write('second', '#!/bin/sh\n' + compiles + 'case "$*" in *-DPART=1" "*)
 slow = write('slow', '#!/bin/sh\n' + compiles + f'touch {top}/started; sleep 2; exec gcc "$@"\n')
 
 # "--archive" makes a directory for the library in build/, or in TOWER_CACHE if that is not ours to write. Its name depends on CC.
-def in_build():
+def of_slow():
     options = subprocess.run(f'echo "{slow} -O2 " | cksum | cut -d" " -f1', shell=True, capture_output=True, text=True).stdout.strip()
-    return glob.glob(f'{root}/build/*-{options}.a.*')
+    return glob.glob(f'{root}/build/*-{options}.a*')
+def in_build():
+    # What describes a library that is there is no remains: it was finished, and is kept.
+    return [f for f in of_slow() if not f.endswith('.a') and not (f.endswith(('.hash', '.leaves')) and os.path.exists(os.path.splitext(f)[0]))]
 
 def leftovers():
     return os.listdir(scratch) + glob.glob(here + '/.tower/new-*') + glob.glob(here + '/*.tower') + in_build()
@@ -86,17 +89,23 @@ for limit in 0, 20000:
         for program in 'core', 'parts':
             check(f'{program}, no file of more than {limit} bytes', [program + '.scm', '-o', 'x'], restore_signals=not ignored, status=None,
                   preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit)))
-for name in 'SIGINT', 'SIGTERM', 'SIGHUP':
-    s = getattr(signal, name)
+# The library is compiled before the program: have it ready, so that it is the program that these interrupt.
+for program in 'core.scm', 'parts.scm':
+    subprocess.run([tower, program, '-o', 'x'], cwd=here, env={**os.environ, 'CC': slow, 'JOBS': '2'}, check=True, capture_output=True, timeout=1800)
+SIGNALS = [(name, getattr(signal, name)) for name in ('SIGINT', 'SIGTERM', 'SIGHUP')]
+for name, s in SIGNALS:
     for program in 'core', 'parts':
         build = [program + '.scm', '-o', 'x']
         check(f'{program}, {name} to all while gcc runs', build, CC=slow, when=while_gcc_runs(to_all(s)), status=None)
         if s != signal.SIGINT:                      # our compiler leaves that to gcc, as system() does
             check(f'{program}, {name} to our compiler while gcc runs', build, CC=slow, when=while_gcc_runs(to_compiler(s)), status=(-s,))
         check(f'{program}, {name} while we write C', build, when=while_writing(to_all(s)), status=None)
-    check(f'the library, {name} to all while gcc runs', ['--archive', 'plain'], CC=slow, when=while_gcc_runs(to_all(s)), status=None)
     check(f'--whole, {name} to all while gcc runs', ['--whole', 'core.scm', '-o', 'x'], CC=slow, when=while_gcc_runs(to_all(s)), status=None)
+for name, s in SIGNALS:
+    for x in of_slow(): os.remove(x)
+    check(f'the library, {name} to all while gcc runs', ['--archive', 'plain'], CC=slow, when=while_gcc_runs(to_all(s)), status=None)
 
+for x in of_slow(): os.remove(x)
 shutil.rmtree(top)
 print(f'{number} builds that fail or are ended, {wrong} that leave something')
 sys.exit(wrong > 0)
