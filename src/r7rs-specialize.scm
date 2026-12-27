@@ -8,7 +8,7 @@
 (define noted? #f)
 (set! note-library
   (lambda (name)
-    (if (equal? name '(scheme complex)) (set! complex-numbers 'wanted)) ; see src/improve.scm
+    (if (equal? name '(scheme complex)) (set! complex-numbers 'used)) ; see src/improve.scm
     (when (and (not noted?) (equal? name '(tower specialize)))
       (set! noted? #t)
       (write-string "note: nothing is specialized in R7RS programs: (tower specialize) only gives the forms their plain meaning\n" stderr))))

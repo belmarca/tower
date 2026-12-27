@@ -18,8 +18,10 @@
 (define (static? x)
   (cond ((pair? x) (and (static? (car x)) (static? (cdr x))))
         ((vector? x) (every static? (vector->list x)))
-        ((%complex? x) (set! complex-numbers 'wanted) #f)
+        ((%complex? x) (set! complex-numbers 'used) (if (%flcomplex? x) (set! makes-complex? #t)) (%flcomplex? x))
         (else (not (record? x)))))
+
+(define makes-complex? #f)               ; is there a complex number without a call of our library?
 
 (define (literal-code x)
   (cond ((text? x) (list 'call '(global utf8->text) (list 'quote (text->utf8 x))))
@@ -134,15 +136,16 @@
           (import! (cons '(tower declare) (map car r7rs-libraries)) main))
       ;; Until the program or one of its libraries asks for them; or the option --r7rs does, for all programs.
       (set! complex-numbers (if (eq? compiler-language 'r7rs-strict) 'wanted 'possible))
+      (set! makes-complex? #f)
       (let* ((items (expand-program forms main))
              (eval-items (if (and with-eval? (uses-eval? items)) (r7rs-library-file "eval.scm" 'in-program) '())))
         (define theirs (split-clauses (at-run-time (reverse library-items))))
-        (if (refers-to? '(r7:make-rectangular r7:make-polar) (append library-items items)) (set! complex-numbers 'wanted))
+        (when (refers-to? '(r7:make-rectangular r7:make-polar) (append library-items items)) (set! complex-numbers 'used) (set! makes-complex? #t))
         (note-program! main (append library-items items))
         (set! optional-names (defined-names theirs))
         (f library
            (reverse literal-items)
-           (append eval-items theirs (split-clauses (at-run-time items)))
+           (append (if makes-complex? '((set-global! %complex-arithmetic (global %on-complex))) '()) eval-items theirs (split-clauses (at-run-time items)))
            (if (null? eval-items) '() (standard-globals)))))))
 
 ;; There are no syntax objects at run time: the procedures for them are for transformers, and fail if the program calls them.

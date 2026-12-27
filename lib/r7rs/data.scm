@@ -141,7 +141,7 @@
   (cond ((eq? a b) #t)
         ((%only-eq? a) #f)
         ((%same-contents? a b) (not (or (string? a) (f64vector? a))))
-        ((%complex? a) (%complex-arithmetic 'eqv? a b))
+        ((%mixed? a) (%complex-arithmetic 'eqv? a b))     ; with two flonums as parts: the same contents, or none
         (else (%same-number? a b))))
 
 ;; equal? must terminate on circular data, and soon if the same parts appear again and again. But to remember what

@@ -4,7 +4,7 @@
 ;;
 ;; nargs   number of arguments, or #f for any number
 ;; result  type of the result, see types.scm: any fix flo pair string vector
-;;         symbol char bool closure null record none
+;;         symbol char bool closure null record complex none
 ;; flags   test    is a condition; as a value gives #t/#f
 ;;         pure    no effect, cannot fail: can be dropped if unused, and folded
 ;;         fails   no effect, but may trap
@@ -68,6 +68,11 @@
     (%fixnum->flonum 1 flo pure alloc) (%flsqrt 1 flo pure alloc) (%flfloor 1 flo pure alloc)
     (%fl= 2 bool test pure) (%fl< 2 bool test pure) (%fl> 2 bool test pure)
     (%fl<= 2 bool test pure) (%fl>= 2 bool test pure) (%root? 2 bool test pure)
+
+    ;; Complex numbers whose parts are both flonums (docs/COMPLEX.md). UNCHECKED, but for the test. The doubles of a quotient are x y u v,
+    ;; for (x + yi) / (u + vi).
+    (%flcomplex? 1 bool test pure) (%flcomplex 2 complex pure alloc) (%flreal 1 flo pure alloc) (%flimag 1 flo pure alloc)
+    (%flquotient-real 4 flo pure alloc) (%flquotient-imag 4 flo pure alloc) (%flmagnitude 2 flo pure alloc)
 
     ;; Characters, strings, vectors
     (char->integer 1 fix fails) (integer->char 1 char fails) (%char->integer 1 fix pure) (%integer->char 1 char pure)

@@ -143,6 +143,14 @@ its place.
     %record-word                  (r i) as %record-ref, for the library: any record, and a field that is no raw double
     %record-word-cas!             (r i old new) as %record-cas!, for the library: a record of one of its own types
 
+**Complex numbers** with two flonums as parts (COMPLEX.md, made by src/complex.scm; unchecked; D is needed as a double only, and must be proven to be a flonum):
+
+    %flcomplex?                   (x) test
+    %flcomplex                    (D D) a new one, from its real and imaginary part
+    %flreal %flimag               (z) its parts
+    %flquotient-real %flquotient-imag      (D D D D) the parts of (x + yi) / (u + vi)
+    %flmagnitude                  (D D)
+
 **Large integers** (NUMBERS.md; unchecked):
 
     %index?                       (i n), where n is a length, a fixnum that is not negative: test, is i a fixnum from 0 to n-1?

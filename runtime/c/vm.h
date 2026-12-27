@@ -111,7 +111,11 @@ void let_in(void);
 
 /* The processor we run on. An OS thread is a processor, so this is a variable
 ** of the thread: on x86-64, reached through %fs in a single instruction. */
+#ifdef FOR_MODULE
 extern _Thread_local struct processor vm;
+#else                           /* in the same executable: its offset is a constant, and no register is needed for it */
+extern _Thread_local struct processor vm __attribute__((tls_model("local-exec")));
+#endif
 
 #define REGISTERS   word *sp, word *hp, word self, word a1, word a2, word a3
 
@@ -407,6 +411,31 @@ word *rt_drop_note(word *sp);
             CHECK_SPACE();                                                \
         }                                                                 \
         w_; })
+
+
+/* ---- Complex numbers ------------------------------------------------------------------------- */
+
+/* The parts of (x + yi) / (u + vi) and the magnitude of x + yi, step by step as lib/r7rs/complex.scm computes them. gcc finds
+** what both parts have in common. */
+static inline double quotient_real(double x, double y, double u, double v)
+{
+    if (__builtin_fabs(u) >= __builtin_fabs(v)) { double r = v / u, d = u + v * r; return (x + y * r) / d; }
+    else                                        { double r = u / v, d = v + u * r; return (x * r + y) / d; }
+}
+static inline double quotient_imag(double x, double y, double u, double v)
+{
+    if (__builtin_fabs(u) >= __builtin_fabs(v)) { double r = v / u, d = u + v * r; return (y - x * r) / d; }
+    else                                        { double r = u / v, d = v + u * r; return (y * r - x) / d; }
+}
+static inline double complex_magnitude(double x, double y)
+{
+    double a = __builtin_fabs(x), b = __builtin_fabs(y);
+    if (__builtin_isinf(a) || __builtin_isinf(b)) return __builtin_inf();
+    double large = a < b ? b : a, small = a < b ? a : b;
+    if (large == 0.0) return 0.0;
+    double q = small / large;
+    return large * __builtin_sqrt(1.0 + q * q);
+}
 
 
 /* ---- Direct functions ------------------------------------------------------------------------ */

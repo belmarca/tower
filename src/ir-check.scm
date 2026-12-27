@@ -115,6 +115,8 @@
                        (let ((words (- (length (cddr s)) (cadr (cadr s)))))
                          (atoms (list-head (cddr s) words) scope)
                          (for-each (lambda (a) (flonum a scope s)) (list-tail (cddr s) words))))
+                      ((memq (car s) '(%flcomplex %flmagnitude %flquotient-real %flquotient-imag))
+                       (for-each (lambda (a) (flonum a scope s)) (cdr s)))
                       ((computes-doubles? s scope) (for-each (lambda (a) (number a scope)) (cdr s)))
                       ;; It believes places.scm, and so it can only stand where that has said it.
                       ((eq? (car s) '%flonum) (flonum (cadr s) scope s))
