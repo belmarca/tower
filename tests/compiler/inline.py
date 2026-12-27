@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory() as directory:
         c = f.read()
     for name, _, closures, unknown, _, _ in PROGRAM:
         code = parts(c, name)
-        found = (len(re.findall(r'KIND_CLOSURE', code)), len(re.findall(r'IS_CLOSURE', code)))
+        found = (len(re.findall(r'KIND_CLOSURE|CLOSURE_TAKING', code)), len(re.findall(r'\bCALL_|\bTAIL_CALL_', code)))
         good = code and closures in (None, found[0]) and unknown in (None, found[1])
         if '--show' in sys.argv or not good:
             print(f'{name}: {found[0]} closures, {found[1]} unknown calls' + ('' if good else f', wanted {closures}, {unknown}'))

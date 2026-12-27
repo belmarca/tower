@@ -118,7 +118,9 @@
         (else (error "closure of an unknown procedure:" label))))
 ;; The clause for the usual calls: for two arguments, if any number is possible, as for +; else the first, without optional ones.
 (define (usual-clause label)             ; (required rest? label), or #f
-  (let* ((clauses (or (table-ref clause-entries label #f) '())) (l (filter (lambda (c) (and (not (cadr c)) (<= (car c) max-taken))) clauses)))
+  (let* ((clauses (or (table-ref clause-entries label #f) '()))
+         (first? (lambda (c) (eq? c (find (lambda (d) (or (= (car d) (car c)) (and (cadr d) (< (car d) (car c))))) clauses))))      ; the first that takes this number
+         (l (filter (lambda (c) (and (not (cadr c)) (<= (car c) max-taken) (first? c))) clauses)))
     (and (pair? l)
          (or (and (any cadr clauses) (find (lambda (c) (= (car c) 2)) l)) (car l)))))
 (define (closure-kind n) (if n (+ 1 (shift-left (+ n 1) 5)) 1))
@@ -1136,7 +1138,7 @@
      (match t
        ((_ l params inits body)
         (know-label! l #t params body)
-        (if (or rare? (loops-after-call? l body))
+        (if (or rare? (and (loops-after-call? l body) (not (copy? l body))))
             (jump-to-label-segment l inits)
             (begin
               (for-each (lambda (p a) (emit "    " (declare-c p) " = " (as-variable p a) ";\n")) params inits)

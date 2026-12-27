@@ -230,7 +230,6 @@ In between, there is an intermediate language, small enough to be described in
             (tail (known %trap) ('fold-left l.8518 '#f))))))
 > ,c sum-of-squares
 /* (sum-of-squares l) */
-CHECKED(f_sum_of_squares, 1)
 
 SEGMENT(f_sum_of_squares) {
     word l_1 = a1;
