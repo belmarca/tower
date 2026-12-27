@@ -268,14 +268,15 @@
        (for-each (lambda (p a) (emit "    " (declare-c p) " = " (as-variable p a) ";\n")) (caddr t) (cadddr t))
        (set! inline-labels (cons entry inline-labels))
        (let ((plan (counted-loop l (caddr t) (list-ref t 4)))) (if plan (emit-fast-rounds l (caddr t) plan (label-c l) "return STOPPED;")))
-       (emit "  " (label-c l) ":;\n    {\n") (emit-leaf (list-ref t 4) dirty #f) (emit "    }\n")
+       (emit "  " (label-c l) ":;\n")
+       (emit-rounds l (list-ref t 4) (lambda () (emit-leaf (list-ref t 4) dirty #f)))
        (set! inline-labels (delete-entry entry inline-labels))))
     ((goto)
      (let* ((l (cadr t)) (code (cdr (assq l label-code))))
        (set-cdr! (assq l inline-labels) #t)
        (assign-parallel (cadr code) (cddr t))
-       (if (car code) (emit "    if (!NO_INTERRUPT) return STOPPED;\n"))
-       (emit "    goto " (label-c l) ";\n")))))
+       (if (and (car code) (not (next-round? l))) (emit "    if (!NO_INTERRUPT) return STOPPED;\n"))
+       (emit "    goto " (round-label l) ";\n")))))
 
 (define (emit-leaf-procedure label params closure? body)
   (define declaration

@@ -348,7 +348,8 @@ Not taken: Gerbil publishes no measurements of these on the pages we read, so ea
 
 ## Numerical code (docs/ARRAYS.md): very important to the user, 26 December
 
-- [ ] Counted loops over vectors of doubles: tests of the range before the loop, interruptions once for some 1000 rounds, so that gcc vectorizes. 2 to 6 times
+- [x] Counted loops over vectors of doubles: tests of the range before the loop, interruptions once in 1024 rounds; gcc vectorizes: src/counted.scm, 27 December
+- [ ] The same for vectors of any values, and for loops that count down or have an `if`
 - [ ] `(tower blas)`, `(tower lapack)`; an array type after SRFI 231; whole expressions and index notation as one loop nest
 
 ## Ideas from Rust and Lean 4, for performance
