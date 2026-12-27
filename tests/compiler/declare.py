@@ -3,8 +3,8 @@
 import os, re, subprocess, sys, tempfile
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..')
-TESTS = r'\b(?:ADD|SUB|MUL|DIV|INDEX_OK|IS_[A-Z]+|BOTH_[A-Z]+|HEADER_COUNT_FIX|TO_DOUBLE|BYTE_OK|FIX_[A-Z]+_OVERFLOWS|QUOTIENT_OVERFLOWS|SHIFT_OK|UNBOUND)\b'
-C, V, I = ['IS_PAIR'], ['IS_VECTOR', 'INDEX_OK'], ['IS_CLOSURE']
+TESTS = r'\b(?:ADD|SUB|MUL|DIV|INDEX_OK|IS_[A-Z]+|BOTH_[A-Z]+|HEADER_COUNT_FIX|TO_DOUBLE|BYTE_OK|FIX_[A-Z]+_OVERFLOWS|QUOTIENT_OVERFLOWS|SHIFT_OK|UNBOUND|TAKES)\b'
+C, V, I = ['IS_PAIR'], ['IS_VECTOR', 'INDEX_OK'], ['TAKES']
 SUM = ['BOTH_FIXNUMS', 'FIX_ADD_OVERFLOWS']                 # of fixnums, with tests
 # (what it shows, program, {procedure: tests}); in both languages. The procedures are not called: so they stay as they are.
 BOTH = [

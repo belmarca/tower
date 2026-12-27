@@ -565,7 +565,8 @@
         (emit "    return result;\n}\n"))
 
     ;; The segment.
-    (emit "CHECKED(" segment ", " n ")\nSEGMENT(" segment ") {\n    POLL(" segment ", " n ");\n")
+    (if (> n max-taken) (emit "CHECKED(" segment ", " n ")\n"))
+    (emit "SEGMENT(" segment ") {\n    POLL(" segment ", " n ");\n")
     (for-each (lambda (i type name)
                 (let* ((x ((numbered "x") i)) (check (check-c type x)))
                   (emit "    word " x " = " (if (< i register-args) ((numbered "a") (+ i 1)) (string-append "MORE(" (number->string (+ i 1)) ")")) ";\n")

@@ -62,6 +62,7 @@ struct processor {
     word *floor;                /* see TRY_DIRECT */
     word direct_bytes;          /* the same */
     word argc;                  /* arguments passed to a procedure called through its closure */
+    word blamed;                /* who makes a tail call: see TAIL_CALL_1 */
     word dynamic;               /* dynamic state of the current thread */
     word more[MAX_PASSED];      /* arguments 4, 5... */
     /* What to retry, for the runtime: see POLL */
@@ -182,9 +183,45 @@ typedef CONVENTION word (*segment)(REGISTERS);
 /* The i-th argument, i > 3, for the callee; and in the callee. */
 #define MORE(i)     (vm.more[(i) - REGISTER_ARGS - 1])
 
-/* Call through a closure: the callee will check the number of arguments. */
-#define CODE_OF(f)  SEGMENT_OF(CLOSURE_CODE(f))
-#define ARGC(n)     (vm.argc = (n))
+/*
+** Call a procedure f that is not known. If TAKES(f, n) says that it is one, and takes n arguments, we jump to CODE_OF(f). Else
+** CALL_n(f, arguments), or for a tail call TAIL_CALL_n(f, arguments, where), jumps to rt_call_n, which finds out what to do: it may be a procedure whose code
+** looks at the number of arguments itself (CLOSURE_CODE in word.h), or an error. `where`: in which procedure, see TRAP. The runtime
+** itself calls closures by ENTRY_OF.
+*/
+#define ENTRY(name)     ((word)(uintptr_t)(name))           /* as closures have it */
+#define CODE_OF(f)      ((segment)(uintptr_t)CLOSURE_CODE(f))
+#define ENTRY_OF(f, n)  entry_of(f, n)
+DECLARE(rt_wrong_arguments);
+static inline segment entry_of(word f, word n)
+{
+    word kind = KIND_BYTE(f);
+    vm.argc = n;
+    if (kind == KIND_CLOSURE || kind == CLOSURE_TAKING(n)) return CODE_OF(f);
+    if (COUNT_OF(f) == 3 && CLOSURE_VAR(f, 0) == CLAUSES) return (segment)(uintptr_t)CLOSURE_VAR(f, 1);
+    return rt_wrong_arguments;
+}
+#define OTHER_CALLS(m)    m(0) m(1) m(2) m(3) m(4) m(5) m(6)
+#define OTHER_CALL(n)     DECLARE(rt_call_##n); DECLARE(rt_tail_call_##n);
+OTHER_CALLS(OTHER_CALL)
+DECLARE(rt_call_many);                                      /* the number of arguments is in vm.argc */
+DECLARE(rt_tail_call_many);
+#define CALL_0(f)                      JUMP0(rt_call_0, f)
+#define CALL_1(f, a)                   JUMP1(rt_call_1, f, a)
+#define CALL_2(f, a, b)                JUMP2(rt_call_2, f, a, b)
+#define CALL_3(f, a, b, c)             JUMP3(rt_call_3, f, a, b, c)
+#define CALL_4(f, a, b, c)             JUMP3(rt_call_4, f, a, b, c)         /* the others: MORE */
+#define CALL_5(f, a, b, c)             JUMP3(rt_call_5, f, a, b, c)
+#define CALL_6(f, a, b, c)             JUMP3(rt_call_6, f, a, b, c)
+#define CALL_MANY(f, a, b, c)          JUMP3(rt_call_many, f, a, b, c)
+#define TAIL_CALL_0(f, where)          vm.blamed = (where); JUMP0(rt_tail_call_0, f)
+#define TAIL_CALL_1(f, a, where)       vm.blamed = (where); JUMP1(rt_tail_call_1, f, a)
+#define TAIL_CALL_2(f, a, b, where)    vm.blamed = (where); JUMP2(rt_tail_call_2, f, a, b)
+#define TAIL_CALL_3(f, a, b, c, where) vm.blamed = (where); JUMP3(rt_tail_call_3, f, a, b, c)
+#define TAIL_CALL_4(f, a, b, c, where) vm.blamed = (where); JUMP3(rt_tail_call_4, f, a, b, c)
+#define TAIL_CALL_5(f, a, b, c, where) vm.blamed = (where); JUMP3(rt_tail_call_5, f, a, b, c)
+#define TAIL_CALL_6(f, a, b, c, where) vm.blamed = (where); JUMP3(rt_tail_call_6, f, a, b, c)
+#define TAIL_CALL_MANY(f, a, b, c, where) vm.blamed = (where); JUMP3(rt_tail_call_many, f, a, b, c)
 
 /* Return: jump to the segment whose address is on top of the stack. */
 #define RETURN(x)   JUMP1(SEGMENT_OF(sp[0]), UNUSED, x)
@@ -205,6 +242,8 @@ typedef CONVENTION word (*segment)(REGISTERS);
 # define RARE_FRAME(n, back)  FRAME(n, back)
 #endif
 #define POP_FRAME(n)     (sp += (n) + 1)
+/* The same frame again, in the segment `back' itself, which has popped it: the address was `returned_to'. gcc sees that it is there already. */
+#define FRAME_AGAIN(n, back)  (sp -= (n) + 1, CHECK_SPACE(), sp[0] = returned_to)
 
 
 /* ---- Space and interrupts ---------------------------------------------------- */
@@ -233,8 +272,7 @@ typedef CONVENTION word (*segment)(REGISTERS);
 #define RESERVE_BYTES  ((word)RESERVE * sizeof(word))
 
 #define SPACE_LEFT     ((word)((char *)sp - (char *)hp))
-#define ENOUGH(words)  LIKELY((sword)SPACE_LEFT >= (sword)(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) \
-                                                          + (words) * sizeof(word)))
+#define ENOUGH(words)  LIKELY((sword)SPACE_LEFT >= (sword)(RESERVE_NOW + (words) * sizeof(word)))
 
 #ifdef CHECK_HEAP
 /* What the last test found beyond what it guarantees must stay untouched, and
@@ -252,7 +290,14 @@ _Noreturn void space_error(const char *segment);
 #define SPACE_FOR(words)   SPACE_LEFT_FOR(words)
 
 /* Enough for a loop that uses no space: has someone changed the reserve? */
-#define NO_INTERRUPT   LIKELY(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) == RESERVE_BYTES)
+#define NO_INTERRUPT   LIKELY(RESERVE_NOW == RESERVE_BYTES)
+
+/* Another thread may change it. For gcc, any operation __atomic may change all of memory, and it would not see that a frame is already in place: FRAME_AGAIN. */
+#ifndef __SANITIZE_THREAD__
+# define RESERVE_NOW   (*(volatile word *)&vm.reserve)
+#else
+# define RESERVE_NOW   __atomic_load_n(&vm.reserve, __ATOMIC_RELAXED)
+#endif
 
 /* Rounds of a counted loop without tests, before others may run: src/counted.scm. `a`, which is below `limit`, grows by `step`. */
 #define FAST_ROUNDS  1024
@@ -319,10 +364,9 @@ DECLARE(rt_retry_return);       /* ... or return a1 again */
 /* ---- Procedures ----------------------------------------------------------------- */
 
 /*
-** Each procedure has two entry points: `name`, for calls checked by the
-** compiler, and `name_checked`, which closures point to.
+** A procedure with a rest parameter, or more than MAX_TAKEN arguments, has two entry points: `name`, for calls checked by the
+** compiler, and `name_checked`, which closures point to. Others have one: closures say how many arguments they take.
 */
-DECLARE(rt_wrong_arguments);
 DECLARE(rt_collect_rest);
 
 #define CHECKED(name, n)                                                  \

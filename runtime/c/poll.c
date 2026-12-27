@@ -253,5 +253,3 @@ SEGMENT(rt_cancel_wait_for_fd)
     RETURN(BOOL(found));
 }
 
-CHECKED(rt_wait_for_fd, 4)
-CHECKED(rt_cancel_wait_for_fd, 2)

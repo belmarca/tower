@@ -52,7 +52,7 @@ A procedure that a library exports and that was compiled with `(not safe)` is as
 What stays, because without it the *system* breaks, or because it costs nothing:
 
 - space on the heap and depth of the stack, and interrupts: threads, collector and tail calls stay right;
-- the number of arguments. The procedure that is called tests it, for all its callers; where the compiler knows the procedure, there is no test anyway;
+- the number of arguments. One look at the header of the closure says both whether it takes that many and where to go for one with optional arguments, clauses or for a continuation, which are correct calls; only the test that it is an object at all is left out. Where the compiler knows the procedure, there is no test anyway;
 - in `string-ref` of R7RS, which of its two forms the string has: bytes, or a vector of characters;
 - all that the library does: `length`, `map`, `string-append` ...
 

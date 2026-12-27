@@ -98,6 +98,24 @@
 (check (own - - - -) => '(-1 -2 -3 -4))
 (let ((declare list)) (check (declare 'safe) => '(safe)))
 
+;; Correct calls of procedures that look at the number of arguments themselves: rest parameters, clauses, continuations, parameters.
+(define parameter (make-parameter 5))
+(define takers (vector (lambda l l) (lambda (a . l) (cons l a)) (case-lambda ((a) (list a)) ((a b) (cons b a)) ((a b . l) (list 'more a b l))) list +))
+(define (taker i) (vector-ref takers i))
+(let ()
+  (declare (not safe))
+  (define (tail i . l) (if (null? l) ((taker i) 1) ((taker i) 1 2 3 4 5 6 7 8)))
+  (define (each f) (list (f 1) (f 1 2) (f 1 2 3) (f 1 2 3 4 5 6 7)))
+  (check (each (taker 0)) => '((1) (1 2) (1 2 3) (1 2 3 4 5 6 7)))
+  (check (each (taker 1)) => '((() . 1) ((2) . 1) ((2 3) . 1) ((2 3 4 5 6 7) . 1)))
+  (check (each (taker 2)) => '((1) (2 . 1) (more 1 2 (3)) (more 1 2 (3 4 5 6 7))))
+  (check (each (taker 4)) => '(1 3 6 28))
+  (check (map (lambda (i) (tail i)) '(0 1 2 3 4)) => '((1) (() . 1) (1) (1) 1))
+  (check (tail 2 'x) => '(more 1 2 (3 4 5 6 7 8)))
+  (check (list (parameter) ((taker 0))) => '(5 ()))
+  (check (+ 1 (call/cc (lambda (k) (vector-set! takers 3 k) (+ 1 ((taker 3) 10))))) => 11)
+  (check (call-with-values (lambda () (call/cc (lambda (k) (vector-set! takers 3 k) ((taker 3) 1 2)))) list) => '(1 2)))
+
 ;; `eval' knows the forms, and tests everything.
 (define world (environment '(scheme base) '(scheme inexact) '(tower declare)))
 (check (eval '(let () (declare (not safe) (fixnum)) (+ (vector-ref (vector 1 2) 1) (car '(3)) (unchecked (cadr '(1 2))))) world) => 7)

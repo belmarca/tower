@@ -78,12 +78,11 @@ int signals_pending(void)
                 int n = __atomic_exchange_n(&e->count, 0, __ATOMIC_RELAXED);                \
                 word handler = __atomic_load_n(&e->handler, __ATOMIC_RELAXED);              \
                 if (!n || handler == FALSE) continue;   /* another processor was faster; or it came while rt_on_signal removed the handler */ \
-                ARGC(1);                                                                    \
-                JUMP1(CODE_OF(handler), handler, FIX(n));                                   \
+                JUMP1(ENTRY_OF(handler, 1), handler, FIX(n));                                   \
             }                                                                               \
         if (vm.thread != FALSE && MAY_NOTICE() && UNLIKELY(IS_CLOSURE(THREAD_PENDING(vm.thread)))) { \
             word f = THREAD_PENDING(vm.thread);                                             \
-            if (compare_and_swap(&THREAD_PENDING(vm.thread), f, FALSE)) { ARGC(0); JUMP0(CODE_OF(f), f); } \
+            if (compare_and_swap(&THREAD_PENDING(vm.thread), f, FALSE)) { JUMP0(ENTRY_OF(f, 0), f); } \
         }                                                                                   \
     } while (0)
 
@@ -109,8 +108,7 @@ int signals_pending(void)
         int what = replay_event(returning);                                                 \
         if (what & REPLAY_STOP) {                                                           \
             word handler = replay_handler();                                                \
-            ARGC(1);                                                                        \
-            JUMP1(CODE_OF(handler), handler, FIX(0));                                       \
+            JUMP1(ENTRY_OF(handler, 1), handler, FIX(0));                                       \
         }                                                                                   \
         if (what & REPLAY_SERVE) SERVE_SIGNALS();                                           \
         if (what & REPLAY_YIELD && vm.thread != FALSE && !vm.leaving && !CURRENT_LEVEL) JUMP0(rt_yield, UNUSED); \
@@ -266,10 +264,34 @@ SEGMENT(rt_collect_rest)
 }
 
 
+/* ---- Calls of unknown procedures ------------------------------------------------------ */
+
+/* `self' is a procedure that does not say that it takes n arguments, or something else: see CALL_1 in vm.h. */
+#define CALL_WITH(n)                                                        \
+    if (UNLIKELY(!IS_CLOSURE(self))) TRAP(vm.blamed, intern("call", 4, &vm), self, FIX(n)); \
+    GOTO ENTRY_OF(self, n)(sp, hp, self, a1, a2, a3);
+#define OTHER_CALL_CODE(n)                                                  \
+    SEGMENT(rt_tail_call_##n) { CALL_WITH(n) }                              \
+    SEGMENT(rt_call_##n) { vm.blamed = FALSE; CALL_WITH(n) }
+OTHER_CALLS(OTHER_CALL_CODE)
+SEGMENT(rt_tail_call_many) { CALL_WITH(vm.argc) }
+SEGMENT(rt_call_many) { vm.blamed = FALSE; CALL_WITH(vm.argc) }
+
+
 /* ---- Failures --------------------------------------------------------------------- */
 
+DECLARE(rt_continue_otherwise);
+#define OTHERWISE()                                                         \
+    do {                                                                    \
+        vm.retry_segment = (word)(uintptr_t)rt_continue_otherwise;          \
+        vm.retry_count = 0;                                                 \
+        FORWARD(rt_collect_rest);                                           \
+    } while (0)
+
+/* The procedure `self' does not take vm.argc arguments. A continuation may take no value or several: see rt_call_cc_or. */
 SEGMENT(rt_wrong_arguments)
 {
+    if ((CLOSURE_CODE(self) == ENTRY(rt_continue) || CLOSURE_CODE(self) == ENTRY(rt_leave)) && CLOSURE_VAR(self, 2) != FALSE) OTHERWISE();
     TRAP(self, intern("arity", 5, &vm), self, FIX(vm.argc));
 }
 
@@ -392,8 +414,8 @@ word capture(struct processor *P)
 /* The procedure that stands for the continuation k: k, the level, and see rt_call_cc_or. */
 #define CONTINUATION(procedure, k, otherwise)                               \
     do {                                                                    \
-        OBJECT(procedure, KIND_CLOSURE, 4);                                 \
-        INIT(procedure, 0, CODE(rt_continue));                              \
+        OBJECT(procedure, CLOSURE_TAKING(1), 4);                               \
+        INIT(procedure, 0, ENTRY(rt_continue));                             \
         INIT(procedure, 1, k);                                              \
         INIT(procedure, 2, CURRENT_LEVEL);                                  \
         INIT(procedure, 3, otherwise);                                      \
@@ -406,8 +428,7 @@ word capture(struct processor *P)
         sp = vm.sp;                                                         \
         CONTINUATION(procedure_, k_, otherwise);                            \
         if (UNLIKELY(!IS_CLOSURE(a1))) TRAP(FALSE, intern("call", 4, &vm), a1, FIX(1)); \
-        ARGC(1);                                                            \
-        JUMP1(CODE_OF(a1), a1, procedure_);                                 \
+        JUMP1(ENTRY_OF(a1, 1), a1, procedure_);                                 \
     } while (0)
 
 /* (call/cc f) */
@@ -439,22 +460,14 @@ static int only_bindings(word from, word to)
 }
 
 /* The dynamic state of a continuation or an exit (below), as the program has it. */
-#define STATE_OF(f)  (CLOSURE_CODE(f) == CODE(rt_continue) ? OBJECT_FIELD(CLOSURE_VAR(f, 0), 1) : CLOSURE_VAR(f, 0))
-DECLARE(rt_continue);
+#define STATE_OF(f)  (CLOSURE_CODE(f) == ENTRY(rt_continue) ? OBJECT_FIELD(CLOSURE_VAR(f, 0), 1) : CLOSURE_VAR(f, 0))
 
 SEGMENT(rt_continue_otherwise)                              /* a1: the list of the values */
 {
     POLL(rt_continue_otherwise, 1 | WITH_SELF);
     word otherwise = CLOSURE_VAR(self, 2);
-    ARGC(3);
-    JUMP3(CODE_OF(otherwise), otherwise, self, a1, STATE_OF(self));
+    JUMP3(ENTRY_OF(otherwise, 3), otherwise, self, a1, STATE_OF(self));
 }
-#define OTHERWISE()                                                         \
-    do {                                                                    \
-        vm.retry_segment = (word)(uintptr_t)rt_continue_otherwise;          \
-        vm.retry_count = 0;                                                 \
-        FORWARD(rt_collect_rest);                                           \
-    } while (0)
 
 /* To call `procedure` with `value` at an outer level of callbacks from C, we first leave the C functions in between: this
 ** returns to the last one, which returns UNBOUND to its caller, and so on. In the end rt_host_failed calls it. */
@@ -510,8 +523,8 @@ SEGMENT(rt_exit_to)
     }
     if (SAME_EXIT(below, a2)) k = below[1];
     else {
-        OBJECT(k, KIND_CLOSURE, 6);
-        INIT(k, 0, CODE(rt_leave));
+        OBJECT(k, CLOSURE_TAKING(1), 6);
+        INIT(k, 0, ENTRY(rt_leave));
         INIT(k, 1, vm.dynamic);
         INIT(k, 2, CURRENT_LEVEL);
         INIT(k, 3, a2);
@@ -520,8 +533,7 @@ SEGMENT(rt_exit_to)
         SAVED(1) = k;
         INIT(k, 4, FIX(vm.high - sp));
     }
-    ARGC(1);
-    JUMP1(CODE_OF(a1), a1, k);
+    JUMP1(ENTRY_OF(a1, 1), a1, k);
 }
 
 /* Cut the stack above the mark of k, which stays: then what %call-at calls can still use k, or an exit that shares the mark, and a loop
@@ -557,8 +569,7 @@ static word *cut(struct processor *P, word *sp, word k)
 SEGMENT(rt_leave)                                            /* (k value) */
 {
     word state = CLOSURE_VAR(self, 0), level = CLOSURE_VAR(self, 1), otherwise = CLOSURE_VAR(self, 2);
-    if (otherwise != FALSE && (vm.argc != 1 || (vm.dynamic != state && !only_bindings(vm.dynamic, state)))) OTHERWISE();
-    if (vm.argc != 1) FORWARD(rt_wrong_arguments);
+    if (UNLIKELY(vm.dynamic != state) && otherwise != FALSE && !only_bindings(vm.dynamic, state)) { vm.argc = 1; OTHERWISE(); }
     if (UNLIKELY(level != CURRENT_LEVEL)) LEAVE_C(level, self, a1);
     CUT(self);
     if (LIKELY(sp[0] == CODE(rt_mark))) POP_FRAME(1);       /* not needed, but quicker */
@@ -586,10 +597,10 @@ DECLARE(rt_call_there);
 SEGMENT(rt_continue)
 {
     word k = CLOSURE_VAR(self, 0), level = CLOSURE_VAR(self, 1), otherwise = CLOSURE_VAR(self, 2);
-    if (otherwise != FALSE && (vm.argc != 1 || (vm.dynamic != OBJECT_FIELD(k, 1) && !only_bindings(vm.dynamic, OBJECT_FIELD(k, 1))))) {
+    if (otherwise != FALSE && vm.dynamic != OBJECT_FIELD(k, 1) && !only_bindings(vm.dynamic, OBJECT_FIELD(k, 1))) {
+        vm.argc = 1;
         OTHERWISE();
     }
-    if (vm.argc != 1) FORWARD(rt_wrong_arguments);
     if (UNLIKELY(level != CURRENT_LEVEL)) LEAVE_C(level, self, a1);
     INSTALL(k);
     RETURN(a1);
@@ -603,14 +614,13 @@ SEGMENT(rt_call_at)
     if (UNLIKELY(level != CURRENT_LEVEL)) {
         word there;
         OBJECT(there, KIND_CLOSURE, 2);
-        INIT(there, 0, CODE(rt_call_there));
+        INIT(there, 0, ENTRY(rt_call_there));
         INIT(there, 1, a1);
         LEAVE_C(level, there, a2);
     }
-    if (CLOSURE_CODE(a1) == CODE(rt_continue)) INSTALL(CLOSURE_VAR(a1, 0));
+    if (CLOSURE_CODE(a1) == ENTRY(rt_continue)) INSTALL(CLOSURE_VAR(a1, 0));
     else CUT(a1);
-    ARGC(0);
-    JUMP0(CODE_OF(a2), a2);
+    JUMP0(ENTRY_OF(a2, 0), a2);
 }
 SEGMENT(rt_call_there) { JUMP2(rt_call_at, UNUSED, CLOSURE_VAR(self, 0), a1); }
 
@@ -649,8 +659,7 @@ SEGMENT(rt_apply_long)
     if (l != NIL) TRAP(FALSE, intern("apply", 5, &vm), a1, a2);
     for (int i = 0; i < MAX_ARGS; i++, a2 = CDR(a2)) ARGUMENT(r, i) = CAR(a2);
     vm.more_list = a2;
-    ARGC(n);
-    JUMP3(CODE_OF(a1), a1, r[0], r[1], r[2]);
+    JUMP3(ENTRY_OF(a1, n), a1, r[0], r[1], r[2]);
 }
 
 /* (apply f x ... list), called as a value: the number of arguments is in vm.argc. */
@@ -676,19 +685,13 @@ SEGMENT(rt_apply_checked)
         n++;
     }
     if (l != NIL) TRAP(FALSE, intern("apply", 5, &vm), f, list);
-    ARGC(n);
-    JUMP3(CODE_OF(f), f, r[0], r[1], r[2]);
+    JUMP3(ENTRY_OF(f, n), f, r[0], r[1], r[2]);
 }
 
 /* (apply f list), which is what the compiler makes of the other forms. */
 SEGMENT(rt_apply)
 {
-    ARGC(2);
+    vm.argc = 2;
     FORWARD(rt_apply_checked);
 }
 
-CHECKED(rt_call_cc, 1)
-CHECKED(rt_call_cc_or, 2)
-CHECKED(rt_exit_to, 2)
-CHECKED(rt_call_at, 2)
-CHECKED(rt_on_signal, 2)
