@@ -1,15 +1,15 @@
 error in thread: "enough"
   0 in none: k = 7
-  1 in lambda (tests/debug/entered.scm:5)
+  1 in lambda (tests/debug/entered.scm:6)
 error in thread: "enough"
   0 in two: x = one, y = two, k = 7
-  1 in lambda (tests/debug/entered.scm:5)
+  1 in lambda (tests/debug/entered.scm:6)
 error in thread: "enough"
   0 in rest: k = 7
-  1 in lambda (tests/debug/entered.scm:5)
+  1 in lambda (tests/debug/entered.scm:6)
 error in thread: "enough"
   0 in all: x = (one two), k = 7
-  1 in lambda (tests/debug/entered.scm:5)
+  1 in lambda (tests/debug/entered.scm:6)
 error in thread: "enough"
-  0 in lambda (tests/debug/entered.scm:23): compiled = 1000
-  1 in lambda (tests/debug/entered.scm:5)
+  0 in lambda (tests/debug/entered.scm:25): compiled = 1000
+  1 in lambda (tests/debug/entered.scm:6)
