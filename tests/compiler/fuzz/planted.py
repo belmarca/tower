@@ -144,7 +144,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('copied-loops', 'the copy of a loop never looks for interrupts', 'src/backend-c.scm',
      '(when (if free? (car code) (> cost 0))', '(when (if free? #f (> cost 0))', 'calls'),
     ('copied-space', 'the copy of a loop never tests for space', 'src/backend-c.scm',
-     '(define free? (and (= (segment-heap body) 0)', '(define free? (or #t (= (segment-heap body) 0)', 'calls'),
+     '(and (= (segment-heap body) 0) (<= cost usual-frame) (or (not credit)', '(or #t (= (segment-heap body) 0) (<= cost usual-frame) (or (not credit)', 'calls'),
     ('called-before', 'a variable that is bound in the loop is thought to hold a procedure in the next turn, as in the last', 'src/backend-c.scm',
      '(filter (lambda (f) (memq f (label-info l))) known)', 'known', 'calls'),
     ('macro-scope', 'what a local macro inserts means the global variable, not the one around the macro', 'src/patterns.scm',

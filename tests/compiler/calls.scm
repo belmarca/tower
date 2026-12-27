@@ -98,6 +98,10 @@
     (if (= i n) (map length (list a b c d e g h k m))
         (loop (+ i 1) (f i) (cons i a) (append b a) c (cons d e) (cons i '()) g (f h) (cons k '())))))
 (check 'wide (wide (get 23) 1000) '(1 2 3 3 1000 1 1 1 1))
+;; It allocates before the call only, and nobody else makes a test: more than fits into a block.
+(put! 28 (lambda (p) (if (pair? p) (cdr p) p)))                         ; it can only return, so it has no test
+(define (pairs f n) (let loop ((i 0) (x 0)) (if (= i n) x (loop (+ i 1) (f (cons 1 x))))))
+(check 'pairs (pairs (get 28) (* 200 turns)) 0)
 (define (doubles f n) (let loop ((i 0) (x 0.5)) (if (= i n) x (loop (+ i 1) (* 1.5 (f (+ x 1e300)))))))
 (check 'doubles (doubles (lambda (x) (- x 1e300)) 10) 0.0)
 ;; More variables than any frame of usual size has
@@ -136,9 +140,16 @@
       (set! entered (+ entered 1))
       (if (< entered 4) (saved (* 100 entered)) (list entered r)))))
 (check 'again (again (lambda (g) (call/cc g)) 6) '(4 (0 1 2 300 4 5)))
+;; On one core, only an interrupt ends this loop; on several, a collection must be able to stop it. If it cannot, all of this hangs.
 (define stop? #f)
-(define (forever f) (let loop ((i 0) (x 0)) (if stop? (> i 0) (loop (+ i 1) (f 1)))))
-(let ((t (spawn (lambda () (forever (get 21)))))) (thread-yield) (set! stop? #t) (check 'others-run (thread-join t) #t))
+(define started? #f)
+(put! 26 (lambda (x) (set! started? #t) x))
+(define (forever f) (let loop ((i 0) (x 0)) (if stop? (= x 1) (loop (+ i 1) (f 1)))))
+(let ((t (spawn (lambda () (forever (get 26))))))
+  (let wait () (if (not started?) (begin (thread-yield) (wait))))
+  (do ((i 0 (+ i 1))) ((= i 400)) (put! 27 (make-vector 100000 i)))
+  (set! stop? #t)
+  (check 'others-run (thread-join t) #t))
 
 (display (if (= failures 0) "calls: all good\n" "calls: FAILED\n"))
 (if (> failures 0) (exit 1))
