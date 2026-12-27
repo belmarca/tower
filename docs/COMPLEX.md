@@ -1,5 +1,7 @@
 # Fast complex numbers
 
+**Language: R7RS.** The core language has no complex numbers. [Which language?](LANGUAGES.md)
+
     (define (escapes? z0 n)
       (let loop ((z z0) (i 0))
         (cond ((> (magnitude z) 2.) i) ((= i n) #f) (else (loop (+ (* z z) z0) (+ i 1))))))

@@ -1,5 +1,7 @@
 # Declarations and promises
 
+**Language: both.** In R7RS programs this is a Tower extension, `(import (tower declare))`, which the REPL and programs without imports have already; in the core language it is always there. [Which language?](LANGUAGES.md)
+
 A program can say what the compiler could not find out. The *declarations* are those of Gambit; the *promises* are SRFI 145 and Common Lisp's `the`.
 All of it is resolved by the front ends (src/declare.scm): later passes see other operations, and promises as ordinary tests, which
 are dropped at the very end. The study from which this came is in the history of the branch `hints`.

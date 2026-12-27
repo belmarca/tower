@@ -1,7 +1,9 @@
 # What the REPL shows
 
+**Language: both**, with the same commands; the examples are in R7RS, as `tower` starts it, not `tower --core`. [Which language?](LANGUAGES.md)
+
 The commands of the REPL, each with an example: from a macro to the machine code, and into a running program. Every example here is run by `make check`
-(`tests/tutorial/run.py`), so what you see is what it prints. `...` stands for lines left out. This is R7RS, as `tower` starts it; `tower --core` has the same commands.
+(`tests/tutorial/run.py`), so what you see is what it prints. `...` stands for lines left out.
 
 | | |
 |---|---|

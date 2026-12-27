@@ -1,5 +1,7 @@
 # Regular expressions
 
+**Language: core** only, so far; there is no `(tower regexp)` for R7RS programs yet. [Which language?](LANGUAGES.md)
+
     (include-library "regexp")
 
     (define date (regexp "(\\d+)-(\\d+)-(\\d+)"))

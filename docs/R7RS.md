@@ -1,5 +1,7 @@
 # R7RS-small on top of the core
 
+**Language: R7RS**, and the Tower extensions to it: the sections whose names begin with *(tower*. For an overview see [which language?](LANGUAGES.md)
+
 The core language differs from Scheme on purpose: strings are bytes, overflow is an
 error, macros are not hygienic, there are no libraries. R7RS is another language,
 built on the core. The core knows nothing of it and pays nothing for it.

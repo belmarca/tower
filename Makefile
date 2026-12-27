@@ -168,7 +168,7 @@ check-projects: all            # projects of others: versions, hashes, vendor
 check-examples: all            # the larger programs in examples/
 	@tests/part examples all
 
-check-tutorial: all            # the examples of docs/TUTORIAL.md and docs/REPL.md
+check-tutorial: all            # the examples of docs/TUTORIAL.md, REPL.md and LANGUAGES.md
 	tests/tutorial/run.py
 
 check-threads: all

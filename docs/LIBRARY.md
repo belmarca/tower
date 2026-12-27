@@ -1,5 +1,7 @@
 # The library
 
+**Language: core.** R7RS programs have the procedures of the report instead, and `(tower threads)` for what is said here about threads: [which language?](LANGUAGES.md)
+
 Ordinary code of the language, in `lib/`. `(include "lib/all.scm")` brings in everything; the compiler drops what a
 program does not use. Names starting with `%` are internal.
 

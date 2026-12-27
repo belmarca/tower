@@ -1,5 +1,7 @@
 # Checking and replaying concurrent programs
 
+**Language: both.** The examples are in the core language. `tower record` and `replay` work for any program; for checks under all schedules, R7RS programs import a Tower extension, `(tower schedules)`. [Which language?](LANGUAGES.md)
+
 Stress tests find a race if it happens. Two other ways are described here:
 
 - **Exploration** (`tower explore`): run a small program under *all* schedules of its threads, one after the other,
