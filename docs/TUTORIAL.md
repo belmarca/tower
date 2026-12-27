@@ -108,7 +108,7 @@ stopped at typed:5: (/ s (length l))
 breakpoints: ()
 ```
 
-Procedures typed at the prompt are interpreted. `,compile` makes machine code of them, with gcc
+Procedures typed at the prompt are interpreted. `,compile` makes machine code of them all, `,compile fib` only of `fib`, with gcc
 ([section 3](#3-what-the-compiler-makes-of-it)). Control-C is an error like the others, but one from
 which one can go on, with `,go`. Here is a loop that never ends:
 

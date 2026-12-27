@@ -235,3 +235,15 @@
     ((begin) '(0 . 2))
     ((if) '(1 . 4))
     (else #f)))
+
+;;; ---------------------------------------------------------------- Time
+
+;; What (time e) in macros.scm and src/r7rs-syntax.scm stands for: how long, by the clock on the wall, and how many collections meanwhile?
+(define (%timed thunk show-form)
+  (let* ((collections (%gc-count)) (start (%clock)) (value (thunk)) (us (quotient (- (%clock) start) 1000)) (n (- (%gc-count) collections)))
+    (define (digits n) (substring (number->string (+ 1000 n)) 1 4))
+    (show-form)
+    (write-string (string-append ": " (number->string (quotient us 1000)) "." (digits (remainder us 1000)) " ms"
+                                 (cond ((= n 0) "") ((= n 1) ", 1 collection") (else (string-append ", " (number->string n) " collections"))) "\n")
+                  stderr)
+    value))

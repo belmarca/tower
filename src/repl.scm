@@ -33,9 +33,11 @@
   ,load \"file\"        evaluate a file
   (use \"file\")        load a module, or what has changed of the modules in use
   (exact-numbers)     from now on, integers of any size and ratios in what you type
-  ,compile            turn all procedures defined so far into machine code
+  ,compile name ...   turn these procedures into machine code, with those compiled before that call
+                      them; without a name: all defined so far
   ,ir name            what the compiler makes of a procedure defined here:
-  ,c name             its intermediate representation, and its C code
+  ,c name             its intermediate representation, its C code,
+  ,asm name           and its machine code
   ,explain name       what is left of a definition with (specialize ...)
   ,return expression  make the call to `error', or one at a breakpoint, return this value
   ,go                 after an interruption (control-C) or at a breakpoint: go on
@@ -117,9 +119,10 @@
               (read-line repl-input)
               (set! run (evaluate (list name) '()))
               (set! language name)))
-      ((compile) (compile-definitions-here!))
+      ((compile) (compile-definitions-here! (map procedure-meant (arguments))))
       ((ir) (show-ir (argument)))
       ((c) (show-c (argument)))
+      ((asm) (show-machine-code (argument)))
       ((explain) (explain-definition (argument)))
       ((return) (let ((v (value (argument))))
                   (if resume (resume v) (print "there is nothing to return to"))))
@@ -411,15 +414,26 @@
   (match e (('call g . l) (cons 'call (cons g (map known l))))))
 (define value-count 0)
 
-;; Compile them all, as one unit: then they can call each other directly.
-(define (compile-definitions-here!)
-  (if (null? definitions) (print "there is nothing to compile")
-      (let ((l (reverse definitions)) (start (%clock)))
-        (load-native (compile-definitions (definitions-to-compile copy-core)) '())
+;; Compile them all, or those with these names, as one unit: then they can call each other directly.
+(define (compile-definitions-here! names)
+  (define chosen (if (null? names) definitions (with-callers (filter known-here? names))))
+  (define (known-here? name) (or (assq name definitions) (begin (print (%without-prefix name) " is not a procedure defined here") #f)))
+  (if (null? chosen) (if (null? names) (print "there is nothing to compile"))
+      (let ((l (reverse chosen)) (start (%clock)))
+        (load-native (compile-definitions (definitions-to-compile chosen copy-core)) '())
         (%renew-all-advice!)
-        (set! definitions (map (lambda (d) (list (car d) (cadr d) #t)) definitions))
+        (set! definitions (map (lambda (d) (if (memq d chosen) (list (car d) (cadr d) #t) d)) definitions))
         (print "compiled " (length l) (if (= (length l) 1) " procedure" " procedures")
                " in " (quotient (- (%clock) start) 1000000) " ms"))))
+
+;; The definitions of these, and those compiled before that mention one of them, or one of those: they may contain its old code.
+(define (with-callers names)
+  (define (mentions? e names)
+    (and (pair? e) (or (and (eq? (car e) 'global) (pair? (cdr e)) (memq (cadr e) names) #t)
+                       (and (not (eq? (car e) 'quote)) (let loop ((e e)) (and (pair? e) (or (mentions? (car e) names) (loop (cdr e)))))))))
+  (let ((more (filter (lambda (d) (and (caddr d) (not (memq (car d) names)) (mentions? (cadr d) names))) definitions)))
+    (if (pair? more) (with-callers (append (map car more) names))
+        (filter (lambda (d) (memq (car d) names)) definitions))))
 
 ;; Advice (lib/advice.scm) does not reach the calls that compiled procedures make to each other.
 (define (note-direct-calls names)
@@ -473,7 +487,7 @@
   (compile-module (append (expand-library (exact-program?)) (append-map (lambda (u) (map (copy-item copy-core) (unit-items u))) (used-units))) program))
 
 ;; copy: copy-core or more; the compiler changes its input.
-(define (definitions-to-compile copy)
+(define (definitions-to-compile definitions copy)
   (split-clauses
    (map (lambda (d) ((copy-item (lambda (e) (with-live-constants (copy e)))) (list 'define (car d) (cadr d)))) (reverse definitions))))
 ;; Constants that cannot be static data are objects here already: the strings of R7RS, for example, or lists that
@@ -499,7 +513,7 @@
 ;; Compile what is defined here, and give the result to f; if name is part of that.
 (define (with-compiled name f)
   (if (assq (meaning name) definitions)
-      (f (compile-definitions (definitions-to-compile (lambda (e) (copy-core (without-marks e)))))
+      (f (compile-definitions (definitions-to-compile definitions (lambda (e) (copy-core (without-marks e)))))
          (symbol->string (meaning name)))
       (print name " is not a procedure defined here")))
 
@@ -527,18 +541,50 @@
                 (cddr program)))))
 
 ;; In the C code, the segments of a procedure follow a comment: /* (name parameter ...) */
-(define (show-c name)
+(define (show-c name) (with-compiled name (lambda (program name) 
+    (let ((port (open-output-string)))
+      (generate-c program port '())
+      (for-each-line-of-c (get-output-string port) name print)))))
+(define (for-each-line-of-c text name f)
   (define (comment-name line)            ; or #f
     (and (string-prefix? "/* (" line)
          (let ((space (string-index line #\space 4)) (end (or (string-index line #\) 4) 4)))
            (substring line 4 (if space (min space end) end)))))
+  (let loop ((lines (string-split text #\newline)) (ours? #f))
+    (if (pair? lines)
+        (let* ((made (comment-name (car lines)))
+               (ours? (if made (made-from? made name) (and ours? (not (string-prefix? "#" (car lines)))))))
+          (if ours? (f (car lines)))
+          (loop (cdr lines) ours?)))))
+
+;; Its segments, with the names that they have in C, as objdump of the GNU binutils shows them.
+(define (show-machine-code name)
+  (define (shown-name line)              ; of "0000 <f_fib>:", or #f
+    (let ((start (string-index line #\<)))
+      (and start (string-suffix? ">:" line) (substring line (+ start 1) (- (string-length line) 2)))))
+  (define (from-segment? shown c) (or (string=? shown c) (string-prefix? (string-append c ".") shown)))       ; .cold, .constprop ...
   (with-compiled name
     (lambda (program name)
-      (let ((port (open-output-string)))
-        (generate-c program port '())
-        (let loop ((lines (string-split (get-output-string port) #\newline)) (ours? #f))
+      (let* ((names '())
+             (text (with-temporary-directory
+                     (lambda (directory)
+                       (define file (string-append directory "module"))
+                       (define (shell . l) (if (not (= 0 (%run-command (string-append* l)))) (error "cannot show machine code: gcc or objdump failed")))
+                       (write-c program (string-append file ".c") (map unit-name (used-units)))
+                       (set! names (segment-names (read-file (string-append file ".c")) name))
+                       (compile-object directory "module" shell #f)
+                       (shell "objdump -dr --no-show-raw-insn " (quoted (string-append file ".o")) " > " (quoted (string-append file ".s")))
+                       (read-file (string-append file ".s"))))))
+        (let loop ((lines (string-split text #\newline)) (ours? #f))
           (if (pair? lines)
-              (let* ((made (comment-name (car lines)))
-                     (ours? (if made (made-from? made name) (and ours? (not (string-prefix? "#" (car lines)))))))
+              (let* ((shown (shown-name (car lines)))
+                     (ours? (if shown (any (lambda (c) (from-segment? shown c)) names) ours?)))
                 (if ours? (print (car lines)))
                 (loop (cdr lines) ours?))))))))
+(define (segment-names text name)     ; SEGMENT(f_fib) { ...
+  (let ((names '()))
+    (for-each-line-of-c text name
+      (lambda (line)
+        (if (string-prefix? "SEGMENT(" line)
+            (let ((end (string-index line #\) 8))) (if end (set! names (cons (substring line 8 end) names)))))))
+    names))

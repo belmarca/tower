@@ -148,6 +148,9 @@ That is what flamegraph.pl, inferno and speedscope read:
 In the REPL, `,profile expression` shows the same report. Evaluated procedures have the line where they are
 defined, not the lines inside; after `,compile`, those are there too.
 
+`,time expression` says how long something takes. `(time expression)` does so anywhere in a program, on standard error, and gives the value: in R7RS
+from `(tower time)`, which the REPL and files without imports have.
+
 **How it works.** With each tick of processor time (4 ms on many systems, so give it a second or more), the stack is looked at,
 at the next space test. A loop whose turns take about as long as a tick can be in step with it, which distorts the result. The code is exactly that of `tower run`; only the tables that describe it have one more field, the
 line. So a line that contains no call and no loop is not listed: its time belongs to the latest call before it, or to

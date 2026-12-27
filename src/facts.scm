@@ -164,9 +164,9 @@
                     (cadddr new) (list-ref new 4)))))
 ;; What is known in a turn of a loop can be about variables of this turn. Only what is known about those that were there
 ;; before the loop, when `time` was what it is here, is true in the next one.
-(define time 0)
-(define (without-later time fact)
-  (define (before? x) (< (var-sets (if (length-variable? x) (var-value x) x)) time))
+(define moment 0)
+(define (without-later moment fact)
+  (define (before? x) (< (var-sets (if (length-variable? x) (var-value x) x)) moment))
   (if (pair? fact) (make-range (cadr fact) (caddr fact) (filter before? (cadddr fact)) (filter before? (list-ref fact 4))) fact))
 
 ;; a, known to be a fixnum, is not less than l, not greater than h, less than those in `less`, and so on.

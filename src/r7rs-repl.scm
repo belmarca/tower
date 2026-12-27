@@ -36,11 +36,48 @@
 (set! evaluate
   (lambda (x variables)
     (if (or (null? variables) (top-level-form? x))
-        (evaluate-items (expanding (lambda () (in-our-world (lambda () (expand-with-libraries (list x) (cdr our-world)))))))
+        (evaluate-items (expanding (lambda () (in-our-world (lambda () (expand-with-changed-libraries x))))))
         (let* ((distinct (remove-shadowed variables)) (module (cdr our-world)) (set (add-scope (new-scope) (module-scopes module)))
                (vars (bind-variables! (map car distinct) set x))
                (body (expanding (lambda () (in-our-world (lambda () (in-module module (lambda () (expand-r7rs x set)))))))))
           (eval-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) body))))))
+
+;; (import set ...) typed again loads a library again if its file, or one that it includes, has changed; with it, all those that import it,
+;; as they may use its macros. The variables get their new values: so procedures defined here, and threads that run, call the new
+;; procedures from now on. Variables of these libraries start anew, and what holds a procedure itself keeps the old one.
+(define library-files '())               ; ((name . path) ...) of those loaded by us
+(define files-read '())                  ; ((path of the library file . (file . hash)) ...)
+(define to-reload '())                   ; names; some are left if there was an error
+(define (ours?) (and our-world (eq? library-exports (caar our-world))))
+(set! note-library-file (lambda (name path) (if (ours?) (set! library-files (cons (cons name path) library-files)))))
+(set! read-source-file
+  (let ((read read-source-file))
+    (lambda (path fold?)
+      (if (ours?) (set! files-read (cons (cons source-file (cons path (hash-of path))) files-read)))
+      (read path fold?))))
+
+(define (expand-with-changed-libraries x)
+  (define (changed? l) (any (lambda (f) (and (string=? (car f) (cdr l)) (not (eqv? (hash-of (cadr f)) (cddr f))))) files-read))
+  (define (library l) (table-ref libraries (library-prefix (car l)) #f))
+  (define (with-importers old)
+    (let ((more (filter (lambda (l) (and (not (memq l old)) (library l) (any (lambda (o) (memq (library o) (library-imports (library l)))) old))) library-files)))
+      (if (null? more) old (with-importers (append more old)))))
+  (define (forget! l)
+    (table-delete! library-exports (car l))
+    (table-delete! libraries (library-prefix (car l)))
+    (set! files-read (filter (lambda (f) (not (string=? (car f) (cdr l)))) files-read))
+    (set! library-files (filter (lambda (k) (not (eq? k l))) library-files))
+    (if (not (member (car l) to-reload)) (set! to-reload (cons (car l) to-reload))))
+  (define module (cdr our-world))
+  (if (not (and (pair? x) (eq? (car x) 'import))) (expand-with-libraries (list x) module)
+      (let ((old (with-importers (filter (lambda (l) (and (library l) (changed? l))) library-files))))
+        (set! loading '())               ; an error may have left some
+        (for-each forget! old)
+        ;; (import (only (m))) loads it, and binds nothing.
+        (let ((items (expand-with-libraries (cons x (map (lambda (name) (list 'import (list 'only name))) to-reload)) module)))
+          (if (pair? to-reload) (print "loaded again: " (reverse to-reload)))
+          (set! to-reload '())
+          items))))
 
 (define (top-level-form? x)
   (and (pair? x) (memq (car x) (append '(begin define begin-for-syntax define-for-syntax define-macro define-values define-record-type define-syntax import define-library include)
@@ -178,7 +215,7 @@
 
 (define (r7rs-repl files)
   (let ((module (new-module "main:")))
-    (import! (cons '(tower declare) (map car r7rs-libraries)) module)
+    (import! (append usual-libraries (map car r7rs-libraries)) module)
     (set! keep-source? #t)
     (set! our-world (cons (list library-exports '() "" "" warn-of-forgotten-import (find-project "")) module))
     (provide-eval)

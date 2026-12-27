@@ -53,7 +53,9 @@ from the seed, and is needed too when `make quick` fails though the sources are 
   by procedure and by line, in the same code that you would run without it; `-o file`
   is for flame graphs. `,profile expression` in the REPL.
 - **Native code in the REPL.** `,compile` turns what you have defined into machine
-  code in a fraction of a second, and loads it into the running system.
+  code in a fraction of a second, and loads it into the running system; `,compile fib` does so for one procedure, and `,asm fib` shows it.
+- **Code that changes while it runs.** Change a file and say `(use "file.scm")` again, or `(import (library))` in R7RS: the running
+  program, all its threads included, calls the new procedures.
 - **Modules without build files.** Files that `(use "other.scm")` are compiled together, for the fastest code, or
   separately, when they have changed; small procedures are inlined in either case ([docs/MODULES.md](docs/MODULES.md)).
 - **Write an interpreter, get a compiler.** `(specialize run '(if0 x 1 (* x (self (- x 1)))))`: the interpreter `run` is

@@ -98,6 +98,10 @@
     (define-syntax with-mutex
       (syntax-rules () ((_ m body1 body2 ...) (%call-with-mutex m (lambda () body1 body2 ...)))))
 
+    ;; Of (tower time)
+    (define-syntax time
+      (syntax-rules () ((_ e) (%timed (lambda () e) (lambda () (write 'e (current-error-port)))))))
+
     ;; Of (tower specialize)
     (define-syntax specialized (syntax-rules () ((_ e) e)))
     (define-syntax as-known (syntax-rules () ((_ e) e)))
