@@ -227,6 +227,7 @@ def top(x, out):
             top(f, out)
     elif x[0] == "declare":
         body([x])
+        out.append(declared([x]))
     elif x[0] in ("define-type-of-thread", "##meta-info"):
         pass                            # the first is in the library, the second for the C compiler
     elif x[0] == "define":
@@ -255,6 +256,8 @@ def main():
     for f in args[1:]:
         text = re.sub(r"'#f64\(", "(vector ", open(f).read())
         out.append(";;; " + f.split("/bootstrap/")[-1])
+        if keep:                        # a declaration holds to the end of its file
+            out.append("(declare (safe))")
         for x in parse(text):
             top(x, out)
     missing = sorted(n for n in used - defined - FORMS - exports - STANDARD)
