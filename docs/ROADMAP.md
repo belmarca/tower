@@ -353,6 +353,10 @@ Not taken: Gerbil publishes no measurements of these on the pages we read, so ea
 - [ ] After the benchmarks (owner, 27 December): our own small array type, whole expressions and index notation as one loop nest; SRFI 231 as a library on top, later. Why: docs/ARRAYS.md
 - [ ] `(tower blas)`, `(tower lapack)`: from examples/blas
 - [ ] `c128vector` (SRFI 160): complex numbers in vectors without a type test each, together with our array type
+- [ ] Benchmarks with Gerbil 0.19 beside us (`tools/r7rs-benchmarks --system tower,gerbil,gerbil-typed`): the 57 programs, and our own versions with declarations against the 19 that its authors wrote with types
+- [ ] Large generated programs (found with Gerbil, 285,000 lines): all code at top level is one procedure, `%main` (145,000 lines of C, 81 s of gcc); part 0 holds all names (2 GB of gcc)
+- [ ] `(define g h)` where h comes from another module: calls of g are still unknown there (with `--whole` they are not)
+- [ ] Gerbil's expander and compiler on Tower: needs a reader with places and an evaluator of Gambit code; paused, as Gerbil's programs run without (tests/gerbil)
 - [ ] Before any port to ARM: `-ffp-contract=off`, else gcc may fuse a multiplication and an addition, and results differ between machines
 
 ## Ideas from Rust and Lean 4, for performance

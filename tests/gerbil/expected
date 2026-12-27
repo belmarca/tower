@@ -1,0 +1,35 @@
+#t #t #f 1 3 5 14 
+#t #f #t 
+"Cat says miaow" "Rex says woof!" (sit roll) #t #t 
+(#<type #2 point3> 1 2 3) (#<type #3 dog> name: "Rex" sound: "woof" tricks: (sit roll)) 
+10 2 
+7 3 2 2 #f #t 1 
+#f default 
+(a b c) 6 6 b 
+#f 
+1000 998001 332833500 
+("not good:" 1 "two" three) 
+"unknown hash key" 
+plain 
+#f 
+#t 
+#t 
+finally caught 
+10 
+"*** ERROR IN ? [Error]: message" "--- irritants: a \"b\" 3 " 
+abc: foo: foo: "bar" ("a" "b" "c") "a, b" 
+1 2 (3 4) 
+1 2 1 
+1/3 .5 -.25 100. 1e100 #t #f () #\a #\space "a\nb\"c" |a b| #!void #(1 "x" #\y) #u8(1 2 3) 
+501852198
+500000
+83
+350
+2962
+596000
+177110
+460
+12760677500
+1000000
+1293030
+5652080
