@@ -274,6 +274,14 @@ piece begins; at the end the pieces are joined, and all but the last are copied.
 test. This is done for all procedures of this shape, also with several arguments, `cond`, `let`, elements that are left out, or several `cons`; not in the REPL and the debugger, as the frames would be missing in backtraces, and not for trees, where making an element calls the procedure again: direct functions do that better, and their lists are mostly short.
 `vector-map` fills its vector for as long as nobody captures.
 
+Instructions for a list of 100 elements (with the call of `f`, and a loop that counts the result, 10 for each element): `map` 6126 to 4835, the same written by the user 6323 to 5032, `map` with a known `f` 3514 to 2807,
+`filter` 5372 to 4729, `append` 3825 to 3217, `append-map` 14322 to 12322, `vector-map` 7441 to 6423; a tree stays as it was. Where the procedure returns in a segment that has made its test just before, a loop there needs none of its own, and
+if it pushes the same frame again, it stores only what has changed (`once-in-segment?`, `unchanged-in` in src/backend-c.scm).
+
+**What both gave**, against the version just before, by tools/compare-times: bench/real 0.969 +- 1.6% of the time, up to 4% fewer instructions, none more. Of ecraven's 16 programs that
+use lists or parameters most: 0.930 +- 3.6%; primes 0.57, earley 0.85, mazefun 0.88, browse 0.90, none slower beyond the noise. All of ecraven's, instructions: primes 0.54, divrec 0.72, earley 0.83, the others 0.93 to 1.00.
+**Its price**: the C of small programs with the library grows by 15%, their executables by 7%, as loops are copied into the segments that go on with them. In backtraces there is one frame for such a loop, not one for each element.
+
 ## Closures: designed, measured by hand, not built
 
 Direct functions cannot call unknown procedures. Those that take procedures, and the evaluator (lib/eval.scm), which consists of
