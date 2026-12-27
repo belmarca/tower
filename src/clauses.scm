@@ -16,10 +16,10 @@
   (define rest-parameter (last params))
   (define required (- (length params) 1))
   (define description (case-description body))
+  (define (small-list? p) (and (list? p) (<= (length p) max-taken)))
   (define all? (and description (every small-list? (vector-ref description 1))))       ; will the clauses cover all that does not fail?
   (define left clauses-limit)
   (define (fits-in? e) (or all? (within? e left (lambda (x) (set! left (- left 1)) #f))))
-  (define (small-list? p) (and (list? p) (<= (length p) max-taken)))
   (if (or (assigned? rest-parameter) (split-body? body)) '()
       (let loop ((n 0) (found '()))
         (define (finish found) (cond ((null? found) '()) (all? (reverse found)) (else (reverse (cons (list params #t body) found)))))
