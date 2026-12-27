@@ -350,7 +350,8 @@ Not taken: Gerbil publishes no measurements of these on the pages we read, so ea
 
 - [x] Counted loops over vectors of doubles: tests of the range before the loop, interruptions once in 1024 rounds; gcc vectorizes: src/counted.scm, 27 December
 - [ ] The same for vectors of any values, and for loops that count down or have an `if`
-- [ ] `(tower blas)`, `(tower lapack)`; an array type after SRFI 231; whole expressions and index notation as one loop nest
+- [ ] After the benchmarks (owner, 27 December): our own small array type, whole expressions and index notation as one loop nest; SRFI 231 as a library on top, later. Why: docs/ARRAYS.md
+- [ ] `(tower blas)`, `(tower lapack)`: from examples/blas
 
 ## Ideas from Rust and Lean 4, for performance
 
