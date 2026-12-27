@@ -387,9 +387,13 @@ of time, unless "instructions" is said, are of what a program took before the ch
 | the test for interruptions, in each round | 20% takl | tiny loops in direct functions | once in four rounds, as elsewhere |
 | `read-char`: a call with a frame for each character | 25% wc | loops that read characters | it is a leaf now: leaves may use a low-level procedure that says with its result whether it has changed anything (src/leaves.scm) |
 | tests of an index, of the end and for interruptions in each round | 31% matmul, 12% sieve, 10% spectral-norm, 10 to 23% sha256 | loops over vectors and strings | counted loops (src/counted.scm) are no longer only for vectors of doubles |
-| calls of unknown procedures, and the frames around them | the procedures that consist of them take 65% in quicksort and, roughly, 80% in lattice, 50% in matrix, 10% in conform | | not touched here |
+| calls of unknown procedures, and the frames around them | the procedures that consist of them take 65% in quicksort and, roughly, 80% in lattice, 50% in matrix, 10% in conform | | not here, but by the loops around unknown calls: DIRECT.md |
 | the collector | 36% of the instructions of graphs | | not touched: no generations |
 | three loads of memory that is not in the cache for each word (index, entry, string), against two in C | 70% word-count | tables with more than some 10000 strings | nothing: to put a part of the hash into the index would save the third only for other keys |
+
+All of it together, over the version that has the loops around unknown calls already (`tools/compare-times`, 8 executables each, least of 3 runs, load 9 to 15): the eleven programs and six others of
+ecraven's 0.848 +- 3.7% (parsing 0.56, conform 0.60, ack 0.63, ntakl 0.66, takl 0.68; the others within the noise, none shown to be slower), bench/ 0.938 +- 1.5% (matmul 0.58,
+spectral-norm 0.88, binary-trees and sieve 0.90), bench/real 0.984 +- 3.8%, no difference shown.
 
 Tried, and not kept:
 
