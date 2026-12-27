@@ -29,16 +29,13 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | Vectors of raw doubles, and raw doubles in records | the interface: SRFI 160, John Cowan and Shiro Kawai; the idea: Gambit's `f64vector` and flonum fields of structures (Marc Feeley and others), read and not copied | lib/srfi/160/f64.sld, src/places.scm, docs/FLONUMS.md |
 | Arrays, so far only a judgement | SRFI 231, *Intervals and Generalized Arrays*, Bradley J. Lucier, 2022, and its implementation in Gambit by the same author; read, nothing copied | docs/ARRAYS.md |
 | Hash tables that keep the order of insertion, and the table of identities in `lib/r7rs/data.scm` | the layout of Python's dictionaries, Raymond Hettinger's idea; Fibonacci hashing: Knuth, *The Art of Computer Programming*, volume 3, 6.4. Gambit's tables (`lib/mem.c`), too, get their order back at the first use after a collection; we measured against them | lib/hash.scm, lib/srfi/69.sld |
-| Division of large integers | Burnikel, Ziegler, 1998; by a constant: Möller, Granlund, 2011 | lib/digits.scm |
-| Multiplication modulo a prime | Montgomery, 1985; Harvey, 2014 | lib/digits.scm |
-| Hash tables that keep the order of insertion | the layout of Python's dictionaries, Raymond Hettinger's idea; Fibonacci hashing: Knuth, *The Art of Computer Programming*, volume 3, 6.4. Gambit's tables (`lib/mem.c`), too, get their order back at the first use after a collection; we measured against them | lib/hash.scm, lib/srfi/69.sld |
 | Division of large integers | Burnikel, Ziegler, 1998, lib/digits.scm; by a constant: Möller, Granlund, 2011; by hand: Knuth, *The Art of Computer Programming*, volume 2, 4.3.1, algorithm D | lib/digit-loops.scm |
 | Multiplication modulo a prime | Montgomery, 1985; Shoup's quotient and Harvey, 2014 | lib/digit-transforms.scm |
 | Greatest common divisor of two words | J. Stein, 1967; Knuth, volume 2, 4.5.2, algorithm B | lib/digit-loops.scm |
 | Square root of large integers | Zimmermann: *Karatsuba square root*, 1999 | lib/integers.scm |
 | The name of a symbol as a constant string, not copied | Chez Scheme's `symbol->string` returns it, too (tried with 10.4.1) | lib/r7rs/strings.scm |
 | Hash codes of texts, 8 bytes at a time | a multiplication, then the high half brought down, as in MurmurHash, Austin Appleby | lib/r7rs/strings.scm |
-| Elementary functions | argument reduction and polynomials of fdlibm, Sun Microsystems, 1993 | lib/numbers.scm |
+| Elementary functions | argument reduction and coefficients of fdlibm, Sun Microsystems, 1993; its notice is in COPYRIGHT | lib/numbers.scm |
 
 ## Studied, with an influence on what we build or do not build
 

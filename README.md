@@ -137,3 +137,10 @@ makes them a quarter to a third smaller; `LDFLAGS=-Wl,-z,nopack-relative-relocs`
 The tests and benchmarks need Python 3.11 and the sanitizers of GCC (packages `libasan` and
 `libtsan`, where they are not part of gcc). Some tests are only done if zlib is there. For
 `make check-gambit`, Gambit. `make check-gsc GAMBIT=directory` compiles Gambit's own compiler, 33,000 lines, and compares the C that it writes.
+
+## License
+
+Copyright (c) 2026 Marc-André Bélanger (belmarca).
+
+Dual licensed, like Gambit and Gerbil: under the [Apache License 2.0](LICENSE-APACHE-2.0.txt) or the [GNU LGPL 2.1](LICENSE-LGPL-2.1.txt) or
+any later version, at your option. See [COPYRIGHT](COPYRIGHT), also for the notice of fdlibm; and [CREDITS](docs/CREDITS.md) for the ideas of others.
