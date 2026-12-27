@@ -540,6 +540,7 @@ static void new_region(struct processor *P)
 ** (#f if the stack is empty). */
 static word close_region(struct processor *P)
 {
+    P->allocated += P->hp - P->low;
     word stack = P->sp < P->high ? capture(P) : FALSE;
     if (P->hp < P->high) *P->hp = HEADER(KIND_STRING, (P->high - P->hp - 1) * sizeof(word));
     block[BLOCK_OF(P->low)].end = P->low + BLOCK_WORDS;
@@ -823,6 +824,21 @@ void let_collect(struct processor *P)
 static struct { size_t collections, blocks_copied, most_blocks; word stopping, collecting, longest; } statistics;
 
 size_t collection_count(void) { return statistics.collections; }
+word collecting_ns(void) { return statistics.collecting; }
+size_t heap_in_use(void) { return __atomic_load_n(&blocks_used, __ATOMIC_RELAXED) * BLOCK_BYTES; }
+
+/* What others have in their regions is only as new as their last visit to the runtime. */
+size_t bytes_allocated(word *hp)
+{
+    size_t words = 0;
+    pthread_mutex_lock(&heap_lock);
+    for (int i = 0; i < processor_count; i++) {
+        struct processor *P = processors[i];
+        words += P->allocated + ((P == &vm ? hp : P->hp) - P->low);
+    }
+    pthread_mutex_unlock(&heap_lock);
+    return words * sizeof(word);
+}
 
 void print_statistics(void)
 {
@@ -905,6 +921,7 @@ word *allocate_large(struct processor *P, size_t words)
     pthread_mutex_lock(&heap_lock);
     size_t b = take_blocks(n, LARGE);
     block[b].end = (word *)words;
+    P->allocated += words;
     if (blocks_used > blocks_limit) set_reserve(P, HUGE_RESERVE);   /* collect soon */
     pthread_mutex_unlock(&heap_lock);
     return BLOCK_START(b);

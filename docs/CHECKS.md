@@ -67,7 +67,7 @@ What must stay true: between two polls there is a bounded amount of work, and wh
 
 | poll | needed? |
 |---|---|
-| a loop without a known bound, each turn | yes, one |
+| a loop without a known bound, each turn; a tiny one that takes no space, each fourth turn (tests/compiler/polls.py) | yes, one |
 | ... its first turn, when the procedure has just polled | no; 2 or 4 instructions for each entry of a loop |
 | a loop with a small known bound, or every turn of a loop that only counts | no; one before it, or one in n turns, is enough |
 | start of a procedure that calls itself or others | one on each cycle of calls; those outside of all cycles only add bounded work, but the callers must count their space |

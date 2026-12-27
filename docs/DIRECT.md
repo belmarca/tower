@@ -167,6 +167,19 @@ over a procedure, starting with the calls that have least behind them: 1000 oper
 (A loop stops for an interrupt. If the test failed for the same interrupt, and the leaf were tried again, a loop longer than a time slice would never end.) `place-tests`
 and `check-tests` know this construction, which is written in IR: `(let r (%leaf f arg ...) (if (%stopped? r) ...))`.
 
+**The door.** Two questions decide whether a way may be tried, and they must not be mixed up. How much work is lost if the leaf stops? A wrong guess costs time.
+Has anything happened that others can see? A wrong answer there changes the result:
+
+    (define-record door open?)
+    (define (claim x door)
+      (if (%record-cas! door 1 #f #t)               ; open it, if nobody has
+          (if (eq? x 'quick) 'mine (list x 'mine))   ; the list needs space: a leaf would have to stop here
+          'taken))
+
+If the leaf opened the door and then stopped for the list, the usual call would find the door open and answer `taken`, though nobody else was there. So a
+way that has changed something must not stop after it. A test that changes something, as here, is not in leaves at all: this one stops before the door, even for
+`quick`, which it could serve. Other effects are, if nothing after them can stop. (tests/compiler/leaves.scm, `claims`)
+
 **The library** is compiled separately (`tower prog.scm`). With it comes a list of its leaves (`leaves-for-programs`), and programs call them as functions that GCC does not
 see. Modules and `tower run` use only leaves of what is compiled together. There are none where steps or tests are counted (REPLAY.md), nor in the REPL and in what the
 profiler compiles, as they show the procedures that run. (Modules have them even then: there, the time in a leaf counts for its caller.)

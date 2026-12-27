@@ -18,8 +18,7 @@ Times, and the numbers in names like `x.123`, will be different for you.
 11. [An interpreter that disappears](#11-an-interpreter-that-disappears)
 12. [The bootstrap](#12-the-bootstrap)
 
-Build it first, with `make -j8`. For line editing and history in the REPL, install `rlwrap`:
-`bin/tower` uses it if it is there. The first eight parts are about the core language, in which the system is written, so the REPL there is `tower --core`; Scheme is [part 9](#9-standard-scheme). Below, `tower` is `bin/tower`; put it in your path, or
+Build it first, with `make -j8`. The first eight parts are about the core language, in which the system is written, so the REPL there is `tower --core`; Scheme is [part 9](#9-standard-scheme). Below, `tower` is `bin/tower`; put it in your path, or
 make a link to it.
 
 ## 1. The REPL, and errors
@@ -27,7 +26,6 @@ make a link to it.
 Start `tower`, without arguments.
 
 ```repl
-Type ,help for help.
 > (define (sum l) (if (null? l) 0 (+ (car l) (sum (cdr l)))))
 > (sum '(1 2 3))
 6
@@ -85,8 +83,8 @@ traced: (sum)
 traced: ()
 ```
 
-`,break` stops at them, and so before anything went wrong. From there, `,step` goes to the next call or
-line, `,next` to the next line, and `,go` lets the program run on.
+`,break` stops at them, and so before anything went wrong. From there, `,step` goes to the next
+expression, `,next` to the next line, and `,go` lets the program run on.
 
 ```repl
 > ,break average
@@ -95,10 +93,10 @@ breakpoints: (average)
 stopped at a call of average
   0 in average (typed:...): l = (4 5 6)
 1> ,next
-stopped at typed:4: (let ((s ...)) (/ s (length l)))
+stopped at typed:4, before (let ((s ...)) (/ s (length l)))
   0 in average (typed:...): l = (4 5 6)
 1> ,next
-stopped at typed:5: (/ s (length l))
+stopped at typed:5, before (/ s (length l))
   0 in average (typed:...): l = (4 5 6), s = 15
 1> s
 15
@@ -108,7 +106,7 @@ stopped at typed:5: (/ s (length l))
 breakpoints: ()
 ```
 
-Procedures typed at the prompt are interpreted. `,compile` makes machine code of them, with gcc
+Procedures typed at the prompt are interpreted. `,compile` makes machine code of them all, `,compile fib` only of `fib`, with gcc
 ([section 3](#3-what-the-compiler-makes-of-it)). Control-C is an error like the others, but one from
 which one can go on, with `,go`. Here is a loop that never ends:
 
@@ -203,13 +201,23 @@ into machine code, and replaces them in the running system.
 ```repl
 > (define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
 > ,time (fib 27)
+(fib 27)
+    55.9 ms real time
+    55.5 ms cpu time (55.5 ms user, 0 ns system)
+    no collections
+    20339888 bytes allocated
+    0 minor and 0 major page faults
 196418
-(70932 microseconds)
 > ,compile
 compiled 11 procedures in 810 ms
 > ,time (fib 27)
+(fib 27)
+    4.17 ms real time
+    4.05 ms cpu time (4.08 ms user, 0 ns system)
+    no collections
+    16 bytes allocated
+    0 minor and 0 major page faults
 196418
-(4289 microseconds)
 ```
 
 In between, there is an intermediate language, small enough to be described in
@@ -481,7 +489,7 @@ of the program remains compiled.
 
 ```repl tower debug --core -b words.scm:9 -t longest words.scm input
 (longest ("the" "cat" "and" "dog" "bird"))
-stopped at words.scm:9: (car words)
+stopped at words.scm:9, before (car words)
   0 in longest (words.scm:8): words = ("the" "cat" "and" "dog" "bird")
 1> ,b
   0 in longest (words.scm:8): words = ("the" "cat" "and" "dog" "bird")
@@ -590,7 +598,6 @@ There is no hidden state: the variable `stack-items` of the module is the global
 `stack#stack-items`, also in the REPL, whether it is exported or not.
 
 ```repl
-Type ,help for help.
 > (use "stack.scm")
 > (define s (new-stack))
 > (push! s 'something)
@@ -631,7 +638,6 @@ $ tower run fact.scm
 `tower` alone is the REPL for it, with the same commands, and `tower debug` works too:
 
 ```repl tower
-Type ,help for help.
 > (define-syntax swap! (syntax-rules () ((_ a b) (let ((tmp a)) (set! a b) (set! b tmp)))))
 > (define tmp 1)
 > (define other 2)
@@ -660,7 +666,6 @@ What differs from the report is listed in [R7RS.md](R7RS.md#deviations).
 The macros of the report are rules, and rules cannot say what is wrong. Here is a loop, first with one:
 
 ```repl tower
-Type ,help for help.
 > (define-syntax for
     (syntax-rules (in) ((_ x in l body ...) (for-each (lambda (x) body ...) l))))
 > (for x in '(1 2 3) (write (* x x)) (newline))
@@ -756,7 +761,6 @@ No `match`, no list, no `eval`: you have written an interpreter, and got a compi
 where `,compile` does it:
 
 ```repl
-Type ,help for help.
 > (define (power n x) (if (= n 0) 1 (* x (power (- n 1) x))))
 > (define cube (specialize power 3))
 > (cube 5)

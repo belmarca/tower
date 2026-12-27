@@ -1,4 +1,3 @@
-Type ,help for help.
 > error: string-ref/byte-ref: index out of range: "abc" 10
   0 in string-ref (lib/base.scm:N)
 1> 1> error: wrong number of arguments: #<procedure f typed:2> takes 2 arguments (a b), got 1

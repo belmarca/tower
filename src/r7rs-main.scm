@@ -47,6 +47,7 @@
 (define compiler-language 'r7rs)         ; or r7rs-strict, see src/r7rs-compile.scm; for run.scm
 (include "run.scm")
 (include "profile.scm")
+(include "editor.scm")
 (include "repl.scm")
 (include "debugger.scm")
 (include "replay.scm")

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Run the examples of docs/TUTORIAL.md, and compare what they print with the text.
+"""Run the examples of docs/TUTORIAL.md and docs/REPL.md, and compare what they print with the text.
 
-    run.py            check
-    run.py --show     print the text with what the examples really print
+    run.py [NAME.md]           check both, or this one
+    run.py --show NAME.md      print the text with what the examples really print
 
 The blocks of the text, by the word after the three quotes:
 
@@ -19,7 +19,7 @@ import os, pty, re, select, shutil, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-TEXT = ROOT / "docs" / "TUTORIAL.md"
+TEXTS = ["TUTORIAL.md", "REPL.md"]
 PROMPT = re.compile(r"(?:^|\n)(\d*> )$")
 INPUT = re.compile(r"(\d*> )(.*)")
 LIMIT = 300                                       # seconds; much, for busy machines
@@ -116,12 +116,23 @@ def run_commands(lines, directory, environment):
 
 
 # Numbers of variables (x.123 in the IR, x_123 in C) and of constants; times and percentages
-VARYING = re.compile(r"(?<=[A-Za-z][._])\d+|(?<=OBJECT_AT\()\d+|\d+(?= ms$| microseconds)| *\d+\.\d%")
+VARYING = re.compile(r"(?<=[A-Za-z][._])\d+|(?<=OBJECT_AT\()\d+|\d+(?= ms$| microseconds)| *\d+\.\d%|\d+\.\d{3} ms.*")
+
+
+REPORT = re.compile(r"    .*(real time|cpu time|collection|bytes allocated|page faults| per run)")     # of ,time and ,bench
+
+
+CODE = re.compile(r"[0-9a-f]{16} <|\s+[0-9a-f]+:\s")            # of ,asm: it is GCC's
+
+
+def without_numbers(line):
+    m = REPORT.match(line)
+    return m[1] if m else VARYING.sub("N", line)
 
 
 def same(expected, seen):
     """Is this what the text says?"""
-    expected, seen = ([VARYING.sub("N", line) for line in lines] for lines in (expected, seen))
+    expected, seen = ([without_numbers(line) for line in lines if not CODE.match(line)] for lines in (expected, seen))
     pattern = ""
     for line in expected:
         if line.strip() == "...":
@@ -131,8 +142,8 @@ def same(expected, seen):
     return re.fullmatch(pattern, "\n".join(seen) + "\n") is not None
 
 
-def main():
-    show = sys.argv[1:] == ["--show"]
+def check(name, show):
+    """The number of failures"""
     os.environ["TOWER_MEMORY"] = "1000"             # section 4 uses it all
     environment = dict(os.environ, PATH=f"{ROOT}/bin:{os.environ['PATH']}")
     environment["TOWER"] = str(ROOT)
@@ -141,7 +152,7 @@ def main():
              "tower": f"{ROOT}/build/tower-r7rs --library {ROOT}/lib/ --repl"}
     directory = tempfile.mkdtemp()
     session, blocks, failures, skip = None, 0, 0, False
-    text = TEXT.read_text().split("\n")
+    text = (ROOT / "docs" / name).read_text().split("\n")
     try:
         i = 0
         while i < len(text):
@@ -181,7 +192,7 @@ def main():
             blocks += 1
             if not same(lines, seen):
                 failures += 1
-                print(f"FAILED: docs/TUTORIAL.md, line {start + 1}: the text says", *lines, "but we saw", *seen, sep="\n    ")
+                print(f"FAILED: docs/{name}, line {start + 1}: the text says", *lines, "but we saw", *seen, sep="\n    ")
                 if session:
                     session.close()
                     session, skip = None, True
@@ -190,8 +201,9 @@ def main():
             session.close()
         shutil.rmtree(directory)
     if not show:
-        print(f"tutorial: {blocks} blocks, {failures} failures")
-        sys.exit(failures > 0)
+        print(f"{name}: {blocks} blocks, {failures} failures")
+    return failures
 
 
-main()
+names = [a for a in sys.argv[1:] if a != "--show"] or TEXTS
+sys.exit(sum([check(name, "--show" in sys.argv) for name in names]) > 0)

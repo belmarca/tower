@@ -6,8 +6,8 @@
 ;;
 ;; Neither the evaluator nor compiled code know about lines. So to stop at a line of a
 ;; procedure, or to go through it line by line, we take its source, expand it again with a
-;; call of %at-line in front of whatever starts on a new line, and have the evaluator run
-;; that instead. All the rest goes on at full speed, and nothing has to be prepared.
+;; call of %at-line in front of whatever starts on a new line, and of %at-expression in front of the other expressions,
+;; and have the evaluator run that instead. All the rest goes on at full speed, and nothing has to be prepared.
 
 ;; ---- Running by lines ---------------------------------------------------------------------
 
@@ -45,8 +45,8 @@
 
 (define (expand-by-lines source)
   (define (mark x line outer e)
-    (if (or (eqv? line outer) (and (pair? e) (memq (car e) '(quote global lambda)))) e
-        (list 'begin (list 'call '(global %at-line) (list 'quote (position-in source line)) (list 'quote x)) e)))
+    (if (and (pair? e) (memq (car e) '(quote global lambda))) e
+        (with-stop-before (eqv? line outer) (position-in source line) x e)))
   (let ((lines source-lines) (file source-file) (before mark-line) (scope (this-state)))
     (define (set-all! l f m s) (set! source-lines l) (set! source-file f) (set! mark-line m) (set! current-line #f) (set-state! s))
     (define (restore!) (set-all! lines file before scope))
@@ -55,6 +55,8 @@
                      (lambda (c) (restore!) (raise c)))))
       (restore!)
       core)))
+(define (with-stop-before same-line? position x e)
+  (list 'begin (list 'call (list 'global (if same-line? '%at-expression '%at-line)) (list 'quote position) (list 'quote x)) e))
 (define (position-in source line) (string-append (written-file source) ":" (number->string line)))
 
 (define (steppable-names)                ; all procedures whose source we have
@@ -65,29 +67,34 @@
 
 (set-symbol-value! '%at-line
   (lambda (position x)
-    (when (or (assoc position line-breakpoints) (stepping?))
-      (stop (string-append "at " position ": " (%brief x 70)) '() #f))))
+    (if (or (assoc position line-breakpoints) (stepping?)) (stop-before position x))))
+(set-symbol-value! '%at-expression (lambda (position x) (if (and stop-within-lines? (stepping?)) (stop-before position x))))
+(define (stop-before position x) (stop (string-append "at " position ", before " (%brief x 70)) '() #f))
 
 ;; ---- Stopping -------------------------------------------------------------------------------
 
-;; The thread that shall stop at the next line of a procedure run by lines; or #f.
+;; The thread that shall stop at the next line of a procedure run by lines, or also at the next expression and the next call; or #f.
+;; While the user looks around it is #f, but the advice for calls stays: the evaluator may have the procedure of a call already,
+;; and still evaluate the operands.
 (define stepping #f)
+(define stop-within-lines? #f)
 (define (stepping?) (and stepping (eq? stepping (current-thread))))
 
-;; Go on, but stop at the next line; and, if into-calls?, at the next call.
+;; Go on, but stop at the next line; or if into-calls?, at the next expression, and in calls.
 (define (step! into-calls?)
   (set! stepping (current-thread))
+  (set! stop-within-lines? into-calls?)
   (if into-calls?
       (for-each (lambda (name) (if (not (memq name (%advised-with 'break))) (advise name (call-advice name) 'step)))
                 (steppable-names))))
-(define (stop-stepping!)
+(define (stop-stepping!)                 ; for good
   (set! stepping #f)
   (for-each (lambda (name) (unadvise name 'step)) (%advised-with 'step)))
 
 ;; Start a level of the REPL here. first: frames to show in front of those on the stack.
 ;; Returns #f to go on; or if a value may be given instead, a list with that.
 (define (stop text first value?)
-  (stop-stepping!)
+  (set! stepping #f)
   (let ((frames (append first (program-frames (call/cc error-frames) 0))))
     (enter-level (string-append "stopped " text) frames (if (pair? frames) (list-head frames 1) '()) value? #t)))
 
@@ -95,7 +102,7 @@
 ;; asked to go on by lines.
 (define (call-advice name)
   (lambda (next . args)
-    (if (or (memq name (%advised-with 'break)) (stepping?))
+    (if (or (memq name (%advised-with 'break)) (and stop-within-lines? (stepping?)))
         (let* ((original (%original name)) (info (or (%description original) (vector name '() '() #f #f)))
                (shown-name (symbol->string (or (vector-ref info 0) name)))
                (value (stop (string-append "at a call of " shown-name)

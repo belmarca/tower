@@ -52,6 +52,7 @@ cmp "$tmp/seed.c" "$tmp/compiled.c"
 if ! command -v python3 >/dev/null; then echo "python3 not found: no random programs"; exit 0; fi
 python3 "$here/records.py"
 python3 "$here/checks.py"
+python3 "$here/polls.py"
 python3 "$here/declare.py"
 python3 "$here/inline.py"
 "$here/counts.sh"

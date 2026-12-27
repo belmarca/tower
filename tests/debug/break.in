@@ -45,6 +45,10 @@ sum
 ,step
 ,step
 ,step
+,step
+,step
+,step
+,step
 ,go
 (define (total l)
   (let ((sum 0))
@@ -53,7 +57,7 @@ sum
               l)
     sum))
 ,unbreak total
-,break typed:52
+,break typed:56
 (total '(3 4))
 x
 ,unbreak
@@ -85,11 +89,12 @@ x
               (+ sum (fact i))))))
 ,unbreak
 ,trace sum-to
-,break 85 sum-to
+,break 89 sum-to
 (sum-to 2)
 ,go
 ,go
 (+ sum i)
+,step
 ,step
 ,unbreak
 ,go

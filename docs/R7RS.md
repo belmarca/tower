@@ -325,6 +325,10 @@ something R7RS does not have, like ours. Its names may change.
 `declare`, as in Gambit: `(declare (not safe))`, `(declare (fixnum + -))` and so on, for the rest of the body or file; and `assume`, `the`, `unchecked`, `fixnum?`, `flonum?`: [HINTS.md](HINTS.md).
 The REPL and files without imports have these names. With `tower --safe`, all tests are made.
 
+## (tower time)
+
+`(time e)`: the value of `e`; on standard error, how long it took, by the clock on the wall and of all processors, garbage collections, bytes allocated, and page faults. The REPL and files without imports have it.
+
 ## (tower schedules)
 
 `check-schedules` runs a procedure under all schedules of its threads, and reports the first one that goes wrong. Only with `tower explore prog.scm`; see
@@ -356,6 +360,10 @@ It exports `define-host`, `define-host-constant`, `define-host-type`, `define-ho
 core language. Here they only have their plain meaning: nothing is evaluated in advance, and the compiler says so once.
 
 ## The REPL and the debugger
+
+**Libraries that change.** `(import (m))` once more loads `(m)` again if its file, or one that it includes, has changed, together with all libraries that import it, as they may use its
+macros; the REPL says which. Procedures defined at the prompt, compiled or not, and threads that run call the new procedures from then on. Variables of these libraries start anew. What holds a
+procedure itself, such as a list or a handler that was installed, keeps the old one. After a mistake in the file the old library goes on; mend it and import again.
 
 They are those of the core (`,help` lists the commands), with what depends on the
 language replaced: reading, expanding, writing. What is typed is at the top level of the

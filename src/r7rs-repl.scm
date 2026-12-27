@@ -36,11 +36,54 @@
 (set! evaluate
   (lambda (x variables)
     (if (or (null? variables) (top-level-form? x))
-        (evaluate-items (expanding (lambda () (in-our-world (lambda () (expand-with-libraries (list x) (cdr our-world)))))))
+        (evaluate-items (expanding (lambda () (in-our-world (lambda () (expand-with-changed-libraries x))))))
         (let* ((distinct (remove-shadowed variables)) (module (cdr our-world)) (set (add-scope (new-scope) (module-scopes module)))
                (vars (bind-variables! (map car distinct) set x))
                (body (expanding (lambda () (in-our-world (lambda () (in-module module (lambda () (expand-r7rs x set)))))))))
-          (eval-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) body))))))
+          (run-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) body))))))
+
+;; (import set ...) typed again loads a library again if its file, or one that it includes, has changed; with it, all those that import it,
+;; as they may use its macros. The variables get their new values: so procedures defined here, and threads that run, call the new
+;; procedures from now on. Variables of these libraries start anew, and what holds a procedure itself keeps the old one.
+(define library-files '())               ; ((name . path) ...) of those loaded by us
+(define files-read '())                  ; ((path of the library file . (file . hash)) ...)
+(define to-reload '())                   ; names; some are left if there was an error
+(define (ours?) (and our-world (eq? library-exports (caar our-world))))
+(set! note-library-file (lambda (name path) (if (ours?) (set! library-files (cons (cons name path) library-files)))))
+(set! read-source-file
+  (let ((read read-source-file))
+    (lambda (path fold?)
+      (if (ours?) (set! files-read (cons (cons source-file (cons path (hash-of path))) files-read)))
+      (read path fold?))))
+
+(set! help-of-language
+  (lambda (text)
+    (string-append (substring text 0 (string-search text "  (use \"file\")"))
+                   "  (import (library))  import it, and load again what has changed of the libraries in use\n"
+                   (substring text (string-search text "  ,compile name") (string-length text)))))
+
+(define (expand-with-changed-libraries x)
+  (define (changed? l) (any (lambda (f) (and (string=? (car f) (cdr l)) (not (eqv? (hash-of (cadr f)) (cddr f))))) files-read))
+  (define (library l) (table-ref libraries (library-prefix (car l)) #f))
+  (define (with-importers old)
+    (let ((more (filter (lambda (l) (and (not (memq l old)) (library l) (any (lambda (o) (memq (library o) (library-imports (library l)))) old))) library-files)))
+      (if (null? more) old (with-importers (append more old)))))
+  (define (forget! l)
+    (table-delete! library-exports (car l))
+    (table-delete! libraries (library-prefix (car l)))
+    (set! files-read (filter (lambda (f) (not (string=? (car f) (cdr l)))) files-read))
+    (set! library-files (filter (lambda (k) (not (eq? k l))) library-files))
+    (if (not (member (car l) to-reload)) (set! to-reload (cons (car l) to-reload))))
+  (define module (cdr our-world))
+  (if (not (and (pair? x) (eq? (car x) 'import))) (expand-with-libraries (list x) module)
+      (let ((old (with-importers (filter (lambda (l) (and (library l) (changed? l))) library-files))))
+        (set! loading '())               ; an error may have left some
+        (for-each forget! old)
+        ;; (import (only (m))) loads it, and binds nothing.
+        (let ((items (expand-with-libraries (cons x (map (lambda (name) (list 'import (list 'only name))) to-reload)) module)))
+          (if (pair? to-reload) (print "loaded again: " (reverse to-reload)))
+          (set! to-reload '())
+          items))))
 
 (define (top-level-form? x)
   (and (pair? x) (memq (car x) (append '(begin define begin-for-syntax define-for-syntax define-macro define-values define-record-type define-syntax import define-library include)
@@ -84,7 +127,16 @@
                 (if (top-level-form? x) (expand-program (list x) module)
                     (in-module module (lambda () (expand-r7rs x (module-scopes module)))))))))))))
 
-(set! show-source (lambda (x) (pretty-print (core-source x) stdout)))
+(set! language-name (lambda () (if (eq? compiler-language 'r7rs) "Scheme R7RS" "Scheme R7RS, strict")))
+(set! language-colour (lambda () "1;37;44"))
+(set! names-to-complete
+  (lambda ()
+    (let loop ((set (module-scopes (cdr our-world))) (names '()))
+      (if (null? set) names
+          (loop (scopes-others set)
+                (let ((l (scope-bindings (scopes-newest set)))) (append (if (list? l) (map car l) (table-keys l)) names)))))))
+
+(set! show-source (lambda (x) (pretty-print (core-source x))))
 
 ;; Typed as f, it is main:f in the core, or something imported.
 (set! meaning
@@ -136,12 +188,12 @@
     (define line #f)                     ; that of the expression around
     (define (mark x expand)
       (let* ((place (identity-ref source-places x #f)) (outer line)
-             (new? (and place (string=? (car place) (written-file source)) (not (eqv? (cdr place) outer)))))
+             (ours? (and place (string=? (car place) (written-file source)))) (new? (and ours? (not (eqv? (cdr place) outer)))))
         (if new? (set! line (cdr place)))
         (let ((e (expand)) (here line))
           (set! line outer)
-          (if (or (not new?) (not (pair? e)) (memq (car e) '(quote global lambda))) e
-              (list 'begin (list 'call '(global %at-line) (list 'quote (position-in source here)) (list 'quote (core-source (strip x)))) e)))))
+          (if (or (not ours?) (not (pair? e)) (memq (car e) '(quote global lambda))) e
+              (with-stop-before (not new?) (position-in source here) (core-source (strip x)) e)))))
     (expanding
       (lambda ()
         (in-our-world
@@ -178,7 +230,7 @@
 
 (define (r7rs-repl files)
   (let ((module (new-module "main:")))
-    (import! (cons '(tower declare) (map car r7rs-libraries)) module)
+    (import! (append usual-libraries (map car r7rs-libraries)) module)
     (set! keep-source? #t)
     (set! our-world (cons (list library-exports '() "" "" warn-of-forgotten-import (find-project "")) module))
     (provide-eval)

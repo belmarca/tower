@@ -1,4 +1,3 @@
-Type ,help for help.
 > > error: car: not a pair: 1
   0 in f (typed:1): name = x
 1>   0 in f (typed:1): name = x

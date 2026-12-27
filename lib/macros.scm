@@ -257,6 +257,9 @@
 (define-macro (the p e) (list '%the p e))
 (define-macro (unchecked . body) `(let () (declare (not safe)) ,@body))
 
+;; The value of e; on standard error, how long that took. The form is that of Gambit and Chez Scheme.
+(define-macro (time e) `((%library %timed) (lambda () ,e) (lambda () (write ',e stderr))))
+
 ;; Partial evaluation (docs/SPECIALIZE.md) changes how fast something is, not what it
 ;; does. So whoever does not know about it can do without. The compiler does not use the
 ;; first four macros: it has core forms of these names.

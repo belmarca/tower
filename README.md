@@ -43,17 +43,20 @@ from the seed, and is needed too when `make quick` fails though the sources are 
   error, the REPL runs inside the failed computation: look at any frame, evaluate
   expressions there, or return a value and let it go on. The same for native programs:
   `bin/tower debug prog.scm`. There, control-C stops any loop, and shows its variables.
-  Traces, breakpoints, going on line by line: [DEBUGGING](docs/DEBUGGING.md).
+  Traces, breakpoints, going on line by line: [DEBUGGING](docs/DEBUGGING.md). From a macro to the C and the
+  machine code of a procedure, with an example for each command: [REPL](docs/REPL.md).
 - **Races are found, not awaited.** `bin/tower explore prog.scm` runs a small concurrent program
   under all schedules of its threads, and shows the first that goes wrong, step by step.
 - **Going back in time.** `bin/tower record prog.scm` writes a small log of the run, with threads; `bin/tower replay
   prog.replay` repeats it exactly, and in `bin/tower debug --replay prog.replay`, `,back` goes back, and `,when x` goes to
   where x got its value. [docs/REPLAY.md](docs/REPLAY.md)
-- **A profiler that costs nothing.** `bin/tower profile prog.scm` shows where the time goes,
-  by procedure and by line, in the same code that you would run without it; `-o file`
-  is for flame graphs. `,profile expression` in the REPL.
+- **A profiler that costs next to nothing.** `bin/tower profile prog.scm` samples the stack and shows where the time goes,
+  by procedure and by line; `-o file` is for flame graphs. To keep calls visible, one optimization is off in the program:
+  short calls that need no frame ([leaves](docs/DIRECT.md#leaves)). `,profile expression` in the REPL.
 - **Native code in the REPL.** `,compile` turns what you have defined into machine
-  code in a fraction of a second, and loads it into the running system.
+  code in a fraction of a second, and loads it into the running system; `,compile fib` does so for one procedure, and `,asm fib` shows it.
+- **Code that changes while it runs.** Change a file and say `(use "file.scm")` again, or `(import (library))` in R7RS: the running
+  program, all its threads included, calls the new procedures.
 - **Modules without build files.** Files that `(use "other.scm")` are compiled together, for the fastest code, or
   separately, when they have changed; small procedures are inlined in either case ([docs/MODULES.md](docs/MODULES.md)).
 - **Write an interpreter, get a compiler.** `(specialize run '(if0 x 1 (* x (self (- x 1)))))`: the interpreter `run` is
@@ -120,14 +123,14 @@ In the core language: `bin/tower run --core primes.scm`.
 - [PROJECTS](docs/PROJECTS.md): `tower new`, `build`, `test`; libraries of a project, and projects that use others
 - [REPORT-2026-12-27](docs/REPORT-2026-12-27.md): the latest measurements against Chez, Gambit, Bigloo and C, and what changed
 - [ARRAYS](docs/ARRAYS.md): a proposal for numerical code, with first measurements against numpy
+- [REPL](docs/REPL.md): line editing, and what the REPL shows: expansion, C, machine code, time; each with an example
 - [DEBUGGING](docs/DEBUGGING.md): backtraces, traces, breakpoints, profiles
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened
 
 ## Requirements
 
 Linux on x86-64, GCC 15 or later (for `musttail` and `preserve_none`), make, and awk (any). gcc is also needed to
-*use* the system: `tower run`, `,compile` and host code call it. If `rlwrap` is installed, the REPL has
-line editing and history.
+*use* the system: `tower run`, `,compile` and host code call it. `,asm` also needs `objdump`.
 
 Executables need nothing of Tower where they run, and no gcc unless they compile code themselves: only glibc. How new it must be depends on
 the one they were made with: made with glibc 2.43, they need 2.38. So compile on the oldest system that is to run them. 2.36 is the

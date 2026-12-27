@@ -333,8 +333,8 @@
 ;; (var-value v) is the operation that computed v, or #f if not known.
 ;; During this pass, var-sets is the time when we came to this definition.
 (define (define-type! v type)
-  (set! time (+ time 1))
-  (if v (begin (set-var-type! v type) (set-var-sets! v time) (set-var-info! v (eq? type 'flo)) (set-var-value! v #f))))
+  (set! moment (+ moment 1))
+  (if v (begin (set-var-type! v type) (set-var-sets! v moment) (set-var-info! v (eq? type 'flo)) (set-var-value! v #f))))
 
 ;; For what comes from elsewhere and is a word there, also if we know that it is a flonum.
 (define (define-word! v type) (define-type! v type) (if v (set-var-info! v #f)))
@@ -592,7 +592,7 @@
        ((_ l params inits body)
         ;; Assume the types of the initial values; widen until the jumps back agree. An inner
         ;; loop starts with what it found the last time: else n nested loops take 2^n attempts.
-        (define start (+ time 1))
+        (define start (+ moment 1))
         (define (with-first types) (map (lambda (type a) (type-join type (fact-beside type a))) types inits))
         (if (and (label-info l) (< (cdr (label-info l)) procedure-start)) (set-label-info! l #f))      ; from another time through the procedure
         (let try ((types (if (label-info l) (with-first (car (label-info l))) (map fact-of inits))) (first? (not (label-info l)))
@@ -757,7 +757,7 @@
   (set! ends '())
   (set! tested-operands '())
   (if searching? (begin (set! split-budget 0) (set! mentions #f)))
-  (set! procedure-start (+ time 1))
+  (set! procedure-start (+ moment 1))
   (let* ((known (this-known)) (params (caddr proc))
          (types (if known (map read-slot (notes-params known)) (map (lambda (p) 'any) params))))
     (for-each define-word! params types)
