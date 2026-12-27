@@ -34,20 +34,20 @@
 (define (this-state)
   (list this-unit this-directory exported-names units-used sources imports
         macro-table program-macros macro-helpers helper-prefix user-globals global-uses %exact-syntax? unit-begun?
-        program-primitives taken imported-macros library-parts))
+        program-primitives taken imported-macros library-parts declared))
 (define (set-state! l)
   (match l
-    ((name directory exported used files names macros new-macros helpers prefix globals uses exact? begun? primitives others from-modules parts)
+    ((name directory exported used files names macros new-macros helpers prefix globals uses exact? begun? primitives others from-modules parts here)
      (set! this-unit name) (set! this-directory directory) (set! exported-names exported) (set! units-used used)
      (set! sources files) (set! imports names)
      (set! macro-table macros) (set! program-macros new-macros)
      (set! macro-helpers helpers) (set! helper-prefix prefix) (set! user-globals globals)
      (set! global-uses uses) (set! %exact-syntax? exact?) (set! unit-begun? begun?)
-     (set! program-primitives primitives) (set! taken others) (set! imported-macros from-modules) (set! library-parts parts))))
+     (set! program-primitives primitives) (set! taken others) (set! imported-macros from-modules) (set! library-parts parts) (set! declared here))))
 
 ;; That of a file which knows only the library.
 (define (new-state directory macros globals)
-  (list #f directory #f '() '() (make-table) macros '() (make-table) #f globals '() #f #f '() '() (make-table) '()))
+  (list #f directory #f '() '() (make-table) macros '() (make-table) #f globals '() #f #f '() '() (make-table) '() nothing-declared))
 
 ;; For what is expanded while the program is, but belongs to the library: its macros, when they are
 ;; first used, and lib/exact.scm.

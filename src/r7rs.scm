@@ -92,14 +92,14 @@
   (let ((outside current-phase) (start phase-start))
     (set! current-phase phase)
     (set! phase-start scope-count)
-    (let ((result (thunk)))
+    (let ((result (with-declarations #f thunk)))
       (set! current-phase outside)
       (set! phase-start start)
       result)))
 (define (in-module module thunk)
   (let ((outside current-module))
     (set! current-module module)
-    (let ((result (in-context (module-context module) thunk)))
+    (let ((result (with-declarations #f (lambda () (in-context (module-context module) thunk)))))
       (set! current-module outside)
       result)))
 
@@ -164,6 +164,7 @@
         ((symbol? x) (expand-identifier x set))
         ((pair? x) (if mark-form (mark-form x (lambda () (expand-form-r7rs x set))) (expand-form-r7rs x set)))
         ((null? x) (r7rs-error "() is not an expression, quote it" x))
+        ((var? x) x)                     ; see `the'
         (else (constant (strip x)))))
 (define (expand-form-r7rs x set)
   (let ((meaning (if (identifier? (car x)) (lookup (car x) set) #f)))
@@ -182,7 +183,9 @@
            (if (not (eq? (var-info meaning) current-phase))
                (r7rs-error (if (var-info meaning) "this variable exists at another phase:" "this variable is used outside of its scope:") x))
            meaning)
-          ((pair? meaning) (list 'global (if (= current-phase 0) (cdr meaning) (global-at-phase (cdr meaning) x))))
+          ((pair? meaning)
+           (let ((g (if (= current-phase 0) (cdr meaning) (global-at-phase (cdr meaning) x))))
+             (if (of-the-system? g) (list 'global g) (unchecked (list 'global g)))))
           ((and (macro? meaning) (macro-value meaning)) (use-macro meaning x set))
           ((and (symbol? x) (null? set)) (r7rs-error "a macro returned a symbol without scopes, see datum->syntax:" x))
           ((not meaning) (list 'global (unbound-global (bare x))))
@@ -203,9 +206,10 @@
 
 (define (expand-application x set)
   (check-form (list? x) x)
-  (let* ((f (expand-r7rs (car x) set)) (args (expand-each (cdr x) set)) (n (length args))
+  (let* ((f (without-unchecked (expand-r7rs (car x) set))) (args (expand-each (cdr x) set)) (n (length args))
          (g (and (pair? f) (eq? (car f) 'global) (cadr f))) (binary (and (= n 2) (assq g r7rs-binary-versions))))
     (cond ((not g) (general-call f args))
+          ((declared-operation-r7rs g args))
           ((inline-arithmetic g args))
           (binary (list 'call (list 'global (cdr binary)) (car args) (cadr args)))
           ((and (primitive g) (or (not (primitive-args (primitive g))) (= n (primitive-args (primitive g)))))
@@ -214,8 +218,29 @@
 ;; The convention for calls has room for the number of arguments in a byte (backend-c.scm). With more, there is `apply'.
 (define (general-call f args)
   (if (<= (length args) 255)
-      (cons 'call (cons f args))
+      (let ((e (cons 'call (cons f args))))
+        (if (or (var? f) (not (eq? (car f) 'global)) (not (of-the-system? (cadr f)))) (unchecked e) e))
       (list 'call '(global apply) f (fold-right (lambda (a l) (list 'prim 'cons a l)) ''() args))))
+
+;; What declarations make of a call of this global variable, or #f: src/declare.scm.
+(define (declared-operation-r7rs g args)
+  (if (or (eq? declared nothing-declared) (not (global-of-core? g))) #f
+      (let ((name (if (string-prefix? "r7:" (symbol-name g)) (string->symbol (substring (symbol-name g) 3 (string-length (symbol-name g)))) g)))
+        (or (declared-operation name args
+              (lambda (name . args)
+                (let ((g (symbol-append "r7:" name))) (or (inline-arithmetic g args) (cons 'call (cons (list 'global g) args))))))
+            (and (unsafe?) (unchecked-text-operation name args))))))
+;; The characters of a string are in a core string or, if that has no room for one of them, a vector: lib/r7rs/strings.scm.
+(define (unchecked-text-operation name args)
+  (define (characters f) (with-atoms args (lambda (t . more) (let ((chars (new-var 'chars))) (list 'let (list (list chars (list 'prim '%record-ref t ''1))) (apply f (cons chars more)))))))
+  (case name
+    ((string-ref)
+     (and (= (length args) 2)
+          (characters (lambda (chars i) (list 'if (list 'prim 'string? chars) (list 'prim '%integer->char (list 'prim '%byte chars i)) (list 'prim '%element chars i))))))
+    ((string-length)
+     (and (= (length args) 1)
+          (characters (lambda (chars) (list 'if (list 'prim 'string? chars) (list 'prim '%string-length chars) (list 'prim '%vector-length chars))))))
+    (else #f)))
 
 ;; ---- Arithmetic ----------------------------------------------------------------------------
 
@@ -260,7 +285,7 @@
 ;; if it is neither a fixnum nor a flonum, the procedure for any number of arguments finds that out.
 (define (chain binary name atoms)
   (define (no rest)
-    (if (null? rest) ''#f
+    (if (or promising? (null? rest)) ''#f
         (list 'if (list 'prim 'fixnum? (car rest)) (no (cdr rest))
               (list 'if (list 'prim 'flonum? (car rest)) (no (cdr rest)) (cons 'call (cons (list 'global name) atoms))))))
   (let loop ((l atoms))
@@ -311,7 +336,7 @@
 ;; name, or #f.
 (define (definition-kind x set)
   (let ((meaning (if (and (pair? x) (identifier? (car x))) (lookup (car x) set) #f)))
-    (if (and (special? meaning) (memq (special-name meaning) '(begin define define-syntax begin-for-syntax)))
+    (if (and (special? meaning) (memq (special-name meaning) '(begin define declare define-syntax begin-for-syntax)))
         (special-name meaning)
         #f)))
 
@@ -319,7 +344,8 @@
 (define-record item
   variable                               ; #f if it is an expression
   form                                   ; or a `procedure-form'
-  scopes)
+  scopes
+  declared)                              ; what holds here: src/declare.scm
 (define-record procedure-form formals body source)       ; (define (f . formals) body ...)
 
 ;; Go through the forms of a body or top level, expanding macros and binding the names that are
@@ -347,10 +373,10 @@
              (let ((target (plain (cadr x))))
                (cond ((pair? target)
                       (check-form (identifier? (car target)) x)
-                      (go-on (make-item (define! (car target) set) (make-procedure-form (cdr target) (cddr x) x) set)))
+                      (go-on (make-item (define! (car target) set) (make-procedure-form (cdr target) (cddr x) x) set declared)))
                      (else
                       (check-form (and (identifier? target) (null? (cdddr x))) x)
-                      (go-on (make-item (define! target set) (caddr x) set))))))
+                      (go-on (make-item (define! target set) (caddr x) set declared))))))
             ((define-syntax)
              (check-form (and (list? x) (= (length x) 3) (identifier? (cadr x))) x)
              (let ((meaning (within x (lambda () (syntax-meaning (caddr x) set current-context)))))
@@ -360,7 +386,11 @@
              (check-length x 1)
              (run-for-syntax (cdr x) set)
              (loop (cdr entries) items new?))
-            (else (loop (cdr entries) (cons (make-item #f x set) items) new?)))))))
+            ((declare)
+             (check-length x 1)
+             (declare! (strip (cdr x)) (lambda (d) (warn-of-declaration d)))
+             (loop (cdr entries) items new?))
+            (else (loop (cdr entries) (cons (make-item #f x set declared) items) new?)))))))
 
 ;; The forms of a body stand in a place with this set, whose newest scope is that of the form around it. Does that
 ;; bind anything? Then definitions here, which may have the same names, need a scope of their own.
@@ -375,6 +405,7 @@
     (check-form (and (list? forms) (pair? forms)) x)
     (in-context (if (pair? context) (car context) (make-context #f))
       (lambda ()
+       (with-declarations declared (lambda ()
         (let ((items (scan-forms forms set (lambda () (and bound? (new-scope))) define!)))
           ;; What follows the last definition is the body proper.
           (let loop ((l (reverse items)) (body '()))
@@ -384,9 +415,10 @@
                   (else
                    (let ((bindings (map (lambda (i) (list (or (item-variable i) (new-var 'ignored)) (expand-item i))) (reverse l))))
                      (forget-variables variables)
-                     (list 'letrec bindings (make-begin body)))))))))))
+                     (list 'letrec bindings (make-begin body)))))))))))))
 
-(define (expand-item i)
+(define (expand-item i) (with-declarations (item-declared i) (lambda () (expand-item-here i))))
+(define (expand-item-here i)
   (let ((form (item-form i)) (v (item-variable i)))
     (if (procedure-form? form)
         (within (procedure-form-source form)
@@ -443,7 +475,7 @@
   (lambda (x set)
     (check-form (and (list? x) (<= 3 (length x) 4)) x)
     (let ((parts (expand-each (cdr x) set)))
-      (cons 'if (if (null? (cddr parts)) (append parts (list void-constant)) parts)))))
+      (if (null? (cddr parts)) (cons 'if (append parts (list void-constant))) (apply declared-if parts)))))
 
 (define-special 'set!
   (lambda (x set)
@@ -451,7 +483,7 @@
     (let ((meaning (lookup (cadr x) set)))
       (if (and (macro? meaning) (variable-transformer? (macro-value meaning)))
           (use-macro meaning x set)
-          (let ((target (expand-identifier (cadr x) set)) (value (expand-r7rs (caddr x) set)))
+          (let ((target (without-unchecked (expand-identifier (cadr x) set))) (value (expand-r7rs (caddr x) set)))
             (cond ((var? target) (list 'set-local! target value))
                   ((not (eq? (car target) 'global)) (check-form #f x))
                   ((global-of-core? (cadr target)) (r7rs-error "cannot assign to a standard procedure:" x))
@@ -462,10 +494,31 @@
 (define (global-of-core? g)
   (or (string-prefix? "r7:" (symbol-name g)) (if (memq g r7rs-core-names) #t #f)))
 
+(define (of-the-system? g) (or (global-of-core? g) (string-prefix? "%" (symbol-name g))))      ; also what macros insert
+
 (define-special 'begin
   (lambda (x set)
     (check-length x 1)
     (if (null? (cdr x)) void-constant (make-begin (expand-each (cdr x) set)))))
+
+;; (declare d ...), (assume e ... ["message" irritant ...]), (the p e) and (unchecked body ...): docs/HINTS.md.
+(define-special 'declare (lambda (x set) (r7rs-error "only allowed in a body or at top level:" x)))
+(define-special 'assume
+  (lambda (x set)
+    (check-length x 2)
+    (let* ((message (let find ((l (cddr x))) (if (null? l) #f (if (text? (strip (car l))) l (find (cdr l))))))
+           (tests (if message (list-head (cdr x) (- (length (cdr x)) (length message))) (cdr x))))
+      (make-begin
+        (map (lambda (e)
+               (assumption (core-source (strip e)) (test-of-promise (lambda () (expand-r7rs e set))) (and message (text->utf8 (strip (car message)))) (if message (expand-each (cdr message) set) '())))
+             tests)))))
+(define-special 'the
+  (lambda (x set)
+    (check-form (and (list? x) (= (length x) 3)) x)
+    (let ((v (new-var 'value)))          ; it stands for itself in the call of p
+      (list 'let (list (list v (expand-r7rs (caddr x) set))) (value-that (core-source (strip (cadr x))) (expand-r7rs (list (cadr x) v) set) v)))))
+(define-r7rs-macro 'unchecked
+  (lambda (x) (check-length x 2) `(,(base 'let) () (,(base 'declare) (not safe)) ,@(cdr x))))
 
 (define-special 'lambda
   (lambda (x set) (check-length x 3) (expand-procedure (cadr x) (cddr x) set x)))
@@ -478,7 +531,7 @@
           (else
            (check-form (or (null? l) (identifier? l)) x)
            (let* ((ids (reverse (if (null? l) ids (cons l ids)))) (inside (add-scope (new-scope) set)) (vars (bind-variables! ids inside x))
-                  (e (expand-r7rs-body body inside (pair? ids) x)))
+                  (e (with-inlining (expand-r7rs-body body inside (pair? ids) x))))
              (forget-variables vars)
              (list 'lambda #f vars (not (null? l)) e
                    ;; What debuggers see: the position, and the source without the body.

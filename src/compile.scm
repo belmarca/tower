@@ -31,7 +31,9 @@
 
 ;; The core forms of all top-level forms in the file. It is read only once: what the interface of
 ;; a module says about the file must be true of what we compile, even if somebody saves it now.
-(define (expand-file path library?)
+(define (expand-file path library?)      ; the library declares nothing, whoever includes it
+  (if (or library? (library-part? path)) (with-declarations #f (lambda () (expand-in-file path library?))) (expand-in-file path library?)))
+(define (expand-in-file path library?)
   (let* ((text (read-file path)) (language (if library? #f (language-of text)))
          (items (if language (expand-language path text language) (expand-text path text library?))))
     (if (not (or library? (library-part? path))) (note-source! path text (not language)))
@@ -106,7 +108,7 @@
   (append-map
    (lambda (p)
      (let ((name (car p)) (n (cadr p)))
-       (if (or (not n) (memq name '(+ - * %negate / = < > <= >= bitwise-and bitwise-or bitwise-xor %record-set-flonum! %f64vector-store! %f64vector-set! %set-f64-element!))
+       (if (or (not n) (memq name '(+ - * %negate / = < > <= >= bitwise-and bitwise-or bitwise-xor %promised-flonum %unchecked %inlining %record-set-flonum! %f64vector-store! %f64vector-set! %set-f64-element!))
                (string-prefix? "%fx" (symbol-name name)) (string-prefix? "%fl" (symbol-name name)))
            '()
            (let ((params (list-head '(a b c d e f) n)))
@@ -209,6 +211,8 @@
 ;; Warn about variables that nobody defines, and calls with a wrong number of arguments,
 ;; in the file just expanded: these are its items, before the names have been resolved.
 ;; Not if the library has not been expanded: the debugger reads the source of a module again.
+(set! warn-of-declaration
+  (lambda (d) (warn source-file "unknown declaration" d)))
 (define strict? #f)                      ; --strict: such mistakes are errors
 (define warned '())                      ; full names; one warning for each is enough
 (define (check-uses items)

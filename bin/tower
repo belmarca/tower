@@ -12,6 +12,8 @@
 #     tower prog.scm -o prog --explain   what became of each (specialized ...)
 #     tower prog.scm -o prog --strict    stop if a variable is unbound or defined twice, or a
 #                                   call has a wrong number of arguments; else a warning
+#     tower prog.scm -o prog --safe  with all tests, in spite of (declare (not safe)) in the program: docs/HINTS.md.
+#                                   Also: tower --safe run prog.scm
 #     tower --core prog.scm -o prog a program in the core language, docs/LANGUAGE.md. Without it, programs
 #                                   are in Scheme, R7RS; without imports they have all the standard libraries
 #     tower --r7rs prog.scm -o prog strictly R7RS: also where usual programs are faster because we are not. That is
@@ -60,7 +62,7 @@ relocations=-Wl,-z,pack-relative-relocs
 # It leaves the entries of dropped code in .debug_frame, which is small if it is compressed.
 collect=-Wl,-z,start-stop-gc,--gc-sections,--compress-debug-sections=zlib       # one word, -z first: src/run.scm knows it
 case $LDFLAGS in *-fuse-ld=*) relocations= collect= ;; esac   # gold does not know them, and stops
-optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= whole=
+optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= safely= whole=
 
 fail() { echo "tower: $*" >&2; exit 64; }
 # Is this program, or without a name the REPL, in R7RS? An option says it, or else imports, a language defined by a file
@@ -246,7 +248,7 @@ with_replay() {                         # core or r7rs, then its arguments
     shift
     [ "$language" != r7rs ] || strictly=--r7rs
     [ -n "$TOWER_REPLAY" ] && [ "$replayer" = "$TOWER_REPLAY" ] || JOBS=${JOBS:-2} make -s -C "$root" "build/$(basename "$replayer")" >&2
-    CFLAGS="$CFLAGS -DREPLAY" exec "$replayer" --library "$root/lib/" $strictly "$@"
+    CFLAGS="$CFLAGS -DREPLAY" exec "$replayer" --library "$root/lib/" $strictly $safely "$@"
 }
 language_of_log() {                     # it starts with what src/replay.scm has written
     head -c 65536 "$1" | tr -d '\0' | grep -aqE '\(r7rs(-strict)? "' && echo r7rs || echo core
@@ -282,7 +284,11 @@ if [ "$1" = --archive ]; then
     exit
 fi
 
-case $1$2 in                            # for a command, the option can come first
+case "$1 $2" in                          # for a command, the option can come first or second
+    "--safe run"|"--safe profile"|"--safe record") safely=--safe; shift ;;
+    "run --safe"|"profile --safe"|"record --safe") safely=--safe command=$1; shift 2; set -- "$command" "$@" ;;
+esac
+case $1$2 in
     --corerun|--coredebug|--coreprofile|--corerecord|--coreexplore|--r7rsrun|--r7rsdebug|--r7rsprofile|--r7rsrecord|--r7rsexplore)
         option=$1 command=$2; shift 2; set -- "$command" "$option" "$@" ;;
 esac
@@ -355,7 +361,7 @@ case $1 in
         ! is_r7rs "$program" || compiler=$root/build/tower-r7rs
         [ "$language" != r7rs ] || strictly=--r7rs
         check_built
-        exec "$compiler" --library "$root/lib/" $strictly "$command" "$@" ;;
+        exec "$compiler" --library "$root/lib/" $strictly $safely "$command" "$@" ;;
 esac
 steps=                                  # is this for the exploration of schedules?
 while [ $# -gt 0 ]; do
@@ -364,7 +370,7 @@ while [ $# -gt 0 ]; do
             output=$2; shift ;;
         -g) debug=1 optimize="-O1 -g -fsanitize=address,undefined" ;;
         -c) only_c=1 ;;
-        --explain|--strict) options="$options $1" ;;
+        --explain|--strict|--safe) options="$options $1" ;;
         --whole) whole=1 ;;
         -s) ;;                          # separately: that is what we do anyway
         -[ID]*) define="$define $1" ;;

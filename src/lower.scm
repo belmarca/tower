@@ -435,12 +435,18 @@
         ((set-local!) (lower-atom (caddr x) (lambda (a) (effect (list 'cell-set! (variable-value (cadr x)) a) k))))
         ((set-global!) (lower-atom (caddr x) (lambda (a) (effect (list 'set-global! (cadr x) a) k))))
         ((begin)
-         (if (inlined? x) (lower-inside (cadr (caddr (cadr x))) (if (pair? (cdddr (cadr x))) (cadr (cadddr (cadr x))) #f) (caddr x) k)
+         (cond ((unchecked? x)
+                (let ((e (caddr x)))
+                  (if (eq? (car e) 'global) (deliver (let ((s (global-value-op (cadr e)))) (if (eq? (car s) 'global) (cons '%global (cdr s)) s)) k)
+                      (begin (set! unchecked-call? #t) (lower e k)))))
+               ((inlining? x) (lower (caddr x) k))
+               ((inlined? x) (lower-inside (cadr (caddr (cadr x))) (if (pair? (cdddr (cadr x))) (cadr (cadddr (cadr x))) #f) (caddr x) k))
+               (else
          (let loop ((l (if (marked-call? x) (begin (set! call-mark (cadr x)) (cddr x)) (cdr x))))
            (if (null? (cdr l)) (lower (car l) k)
                (lower (car l) (list 'bind (lambda (s)
                                             (let* ((at (origin-of-operation s)) (rest (loop (cdr l))))
-                                              (if (atom? s) rest (node3 'do s rest at))))))))))
+                                              (if (atom? s) rest (node3 'do s rest at)))))))))))
         ((if)
          (share k (lambda (k)
                     (define (then)       ; (if t t e) comes from `or': where t is tested again, it is true
@@ -453,13 +459,13 @@
            (lower (cadar (cadr x))
                   (list 'bind (lambda (s) (bind-value v s (lambda () (lower (caddr x) k))))))))
         ((fix) (lower-fix (cadr x) (caddr x) k))
-        ((exit) (set! call-mark #f)
+        ((exit) (set! call-mark #f) (set! unchecked-call? #f)
                 (share k (lambda (k) (set-exit-continuation! (var-value (cadr x)) k) (lower (caddr x) k))))
         ((prim) (lower-prim (cadr x) (cddr x) k))
         ((call) (cond
                   ((self? (cadr x) '%downward) (lower (caddr x) k))      ; only for downward.scm
                   ((exit-call? x)
-                    (begin (set! call-mark #f) (lower (caddr x) (exit-continuation (var-value (cadr x))))))
+                    (begin (set! call-mark #f) (set! unchecked-call? #f) (lower (caddr x) (exit-continuation (var-value (cadr x))))))
                   (else (lower-call (cadr x) (cddr x) k)))))))
 
 ;; Bind v to the simple operation or atom s, then continue with (rest).
@@ -565,14 +571,20 @@
 
 ;; The operation %line that belongs to the call we lower next, or #f.
 (define call-mark #f)
+(define unchecked-call? #f)              ; and is what it calls a procedure, as the program says? See src/declare.scm
 
 (define (lower-call op args k)
   (define mark call-mark)
+  (define unchecked? unchecked-call?)
+  (define (call-value op args k)         ; what we do not know is (unchecked f) in the IR if it needs no test
+    (lower-atom (if (and unchecked? (pair? op) (eq? (car op) 'global)) (list 'begin '(prim %unchecked) op) op)
+                (lambda (fa) (lower-atoms args (lambda (atoms) (call (if unchecked? (list 'unchecked fa) fa) atoms k))))))
   (define (call f atoms k)
     (if (eq? (car k) 'return) (node3 'tail f atoms origin)
         (let* ((at origin) (v (new-var temporary-v)) (code (node5 'call v f atoms (deliver v k) at)))
           (if mark (list 'do (cdr mark) code) code))))
   (set! call-mark #f)
+  (set! unchecked-call? #f)
   (let ((f (and (record? op) (var-fn op)))
         (g (and (pair? op) (eq? (car op) 'global) (global-info (cadr op)))))
     (cond ((and f (eq? (fn-mode f) 'goto))
@@ -599,11 +611,10 @@
                        (lambda (atoms) (call (list 'known (global-name g)) atoms (if (eq? (global-name g) '%trap) return-k k))))))
                  (begin                   ; by the procedure's value, which may be in the library
                    (if (not (takes? (global-value g) args)) (warn-arguments (global-name g) (fn-source current-fn)))
-                   (lower-atom op (lambda (fa) (lower-atoms args (lambda (atoms) (call fa atoms k)))))))))
+                   (call-value op args k)))))
           ((and g (runtime-procedure? (global-name g)) (= (length args) (cadr (assq (global-name g) runtime-procedures))))
            (lower-atoms args (lambda (atoms) (call (list 'known (global-name g)) atoms k))))
-          (else
-           (lower-atom op (lambda (fa) (lower-atoms args (lambda (atoms) (call fa atoms k)))))))))
+          (else (call-value op args k)))))
 
 ;; A known callee with a rest parameter receives it as a ready-made list.
 (define (with-rest-list atoms params rest? f)

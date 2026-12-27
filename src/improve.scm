@@ -150,6 +150,29 @@
         (symbol-name (symbol) #f) (symbol-hash (symbol) #f)))
     t))
 
+;; Those that never check: whoever wrote them, the library or a program after (declare (not safe)), knows that the operands have
+;; these types and that the index is good. From here on, so do we.
+(define trusting-operations
+  (let ((t (make-table)))
+    (for-each (lambda (e) (table-set! t (car e) (cdr e)))
+      '((%car pair) (%cdr pair) (%set-car! pair any) (%set-cdr! pair any)
+        (%element vector index) (%set-element! vector index any) (%vector-length vector)
+        (%byte string index) (%set-byte! string index fix) (%string-length string)
+        (%f64-element doubles index) (%set-f64-element! doubles index any) (%f64vector-length doubles)
+        (%char->integer char) (%integer->char fix) (%fixnum->flonum fix)
+        (%wrap+ fix fix) (%wrap- fix fix) (%wrap* fix fix)
+        (%fx= fix fix) (%fx< fix fix) (%fx> fix fix) (%fx<= fix fix) (%fx>= fix fix)))
+    t))
+(define (learn-from-trust! s types)
+  (for-each (lambda (a type)
+              (learn! a (if (eq? type 'index) 'fix type))
+              (if (eq? type 'index) (learn-index! a (cadr s))))
+            (cdr s) types))
+(define (learn-index! i v)
+  (let ((n (and (record? v) (length-variable v))))
+    (narrow! i 0 (- greatest-length 1) '() '())
+    (if n (learn-less! i n))))
+
 ;; (generic operation, for fixnums, for flonums, and for fixnums if the result is one)
 (define arithmetic-variants
   '((+ %fx+ %fl+ %wrap+) (- %fx- %fl- %wrap-) (* %fx* %fl* %wrap*) (%negate %fxnegate %fl* %wrap*) (/ #f %fl/)
@@ -215,17 +238,22 @@
                (let ((new (place-in-record s)))
                  (result! (if (eq? (car new) '%record-ref) (field-fact (type-of (cadr s)) (caddr s)) 'flo) new)))
               ((memq op '(closure self)) (result! 'closure s))
+              ((eq? op '%promised-flonum) (if (eq? (type-of (cadr s)) 'flo) (result! 'flo (cadr s)) (begin (learn! (cadr s) 'flo) (result! 'flo s))))
+              ((table-ref trusting-operations op #f) => (lambda (types) (learn-from-trust! s types) (specialize-trusting s)))
               (else (result! (result-fact s) s))))))
+
+;; The answer of a comparison may be known; and the result of the others can have a range.
+(define (specialize-trusting s)
+  (let ((answer (if (op-flag? (car s) 'test) (compared (car s) (cadr s) (caddr s)) #f)))
+    (set! result-type (if (op-flag? (car s) 'test) 'bool (result-fact s)))
+    (if answer (list 'quote (eq? answer 'yes)) s)))
 
 (define (specialize-checked s e)         ; e: from checked-operations
   (let* ((args (cdr s)) (wanted (car e)) (proven? (every-pair? proves? args wanted))
          (index? (memq (car s) indexing-operations))
          (index-proven? (and index? proven? (index-of? (cadr args) (car args)))))
     (for-each (lambda (a w) (learn! a (if (memq w '(count divisor)) 'fix w))) args wanted)
-    (if index?
-        (let ((i (cadr args)) (n (and (record? (car args)) (length-variable (car args)))))
-          (narrow! i 0 (- greatest-length 1) '() '())
-          (if n (learn-less! i n))))
+    (if index? (learn-index! (cadr args) (car args)))
     (let ((op (or (and index-proven? (caddr e)) (and proven? (cadr e)))))
       (if op (cons op args) s))))
 
@@ -256,7 +284,7 @@
              ((vector-length %vector-length string-length %string-length f64vector-length %f64vector-length)
               (if (record? (cadr s)) (fact-of (length-variable (cadr s))) (make-range 0 greatest-length '() '())))
              ((byte-ref %byte-ref %byte) (make-range 0 255 '() '()))
-             ((char->integer) (make-range 0 1114111 '() '()))
+             ((char->integer %char->integer) (make-range 0 1114111 '() '()))
              (else (if p (primitive-result p) 'any)))))))
 
 (define (every-pair? p a b) (or (null? a) (and (p (car a) (car b)) (every-pair? p (cdr a) (cdr b)))))
@@ -587,7 +615,7 @@
 (define (double-atom? a)
   (if (record? a) (var-info a) (flonum? (cadr a))))
 (define (arithmetic? op) (and (assq op arithmetic-variants) #t))
-(define flonum-ops (append '(%flonum %flsqrt %flfloor %root?) (map caddr arithmetic-variants)))   ; they take doubles
+(define flonum-ops (append '(%flonum %promised-flonum %flsqrt %flfloor %root?) (map caddr arithmetic-variants)))   ; they take doubles
 (define (flonum-op? op) (memq op flonum-ops))
 
 ;; ---- 3. Sweep ---------------------------------------------------------------------------------
@@ -745,6 +773,64 @@
       ((join) (walk (list-ref t 4) (walk (cadddr t) (fold-left (lambda (acc v) (add v acc)) acc (caddr t)))))
       ((loop) (walk (list-ref t 4) (fold-left (lambda (acc v) (add v acc)) acc (caddr t))))
       (else acc))))
+
+;; ---- 5. Promises ---------------------------------------------------------------------------------
+;;
+;; In code after (declare (not safe)), (assume e) is a test that ends in a %trap of its own (src/declare.scm), and so the passes have
+;; learned from it like from any other test. Now that src/ir-check.scm has seen them, these tests go, with all that was only
+;; computed for them: what leads to this %trap never happens.
+(define (believed program)
+  (cons (car program) (cons (cadr program) (map believe-procedure (cddr program)))))
+(define (believe-procedure proc)
+  (match proc
+    (('proc label params rest? nfree body info)
+     (if (not (some-part? broken-promise? body)) proc
+         (let ((body (sweep (or (believe body) body))))
+           (list 'proc label params rest? nfree body (append (list-head info 4) (list (flonum-variables* params body)))))))
+    (_ proc)))
+(define (flonum-variables* params body) (append (filter var-info params) (flonum-variables body)))
+(define (broken-promise? t)
+  (match t
+    (('tail ('known '%trap) (op . _) . _) (equal? op broken-promise))
+    (_ #f)))
+
+;; t without the ways that end in a broken promise; #f if all do.
+(define (believe t)
+  (define never '())                     ; labels that lead there
+  (define (only-asked? t r)              ; is r, what a slow comparison has said, only looked at here?
+    (and (eq? (car t) 'if) (eq? (cadr t) r)))
+  (define (walk t)
+    (case (car t)
+      ((let) (let ((rest (walk (cadddr t)))) (and rest (node4 'let (cadr t) (caddr t) rest (cddddr t)))))
+      ((do) (let ((rest (walk (caddr t)))) (and rest (node3 'do (cadr t) rest (cdddr t)))))
+      ((call)
+       (let ((rest (walk (list-ref t 4))))
+         (cond ((not rest) #f)
+               ((and (cadr t) (only-asked? (list-ref t 4) (cadr t)) (not (only-asked? rest (cadr t))) (rare-operation? (called-name (caddr t)))) rest)
+               (else (node5 'call (cadr t) (caddr t) (cadddr t) rest (cdr (cddddr t)))))))
+      ((if)
+       (let* ((a (walk (caddr t))) (b (walk (cadddr t))))
+         (cond ((not a) b)
+               ((not b) a)
+               ((and (same-jump? a b) (or (atom? (cadr t)) (op-flag? (car (cadr t)) 'pure))) a)
+               (else (node4 'if (cadr t) a b (cddddr t))))))
+      ((join)
+       (match t
+         ((_ j params after body)
+          (let ((after (walk after)))
+            (if (not after) (set! never (cons j never)))
+            (let ((body (walk body)))
+              (cond ((not (and after body)) body)
+                    ((and (eq? (car body) 'goto) (eq? (cadr body) j))
+                     (fold-left (lambda (rest b) (list 'let (car b) (cdr b) rest)) after (map cons params (cddr body))))
+                    ((some-part? (lambda (t) (and (eq? (car t) 'goto) (eq? (cadr t) j))) body) (list 'join j params after body))
+                    (else body)))))))
+      ((loop) (match t ((_ l params inits body) (let ((body (walk body))) (and body (list 'loop l params inits body))))))
+      ((goto) (if (memq (cadr t) never) #f t))
+      (else (if (broken-promise? t) #f t))))
+  (walk t))
+(define (same-jump? a b)
+  (and (eq? (car a) 'goto) (eq? (car b) 'goto) (eq? (cadr a) (cadr b)) (every-pair? same-atom? (cddr a) (cddr b))))
 
 ;; ---- Printing -------------------------------------------------------------------------------------
 

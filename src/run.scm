@@ -114,7 +114,7 @@
   (define (installed word)
     (if (string-index word #\/) (time-of word)
         (any (lambda (directory) (time-of (string-append directory "/" word))) (string-split (setting "PATH" "") #\:))))
-  (list (read-file (string-append library-directory "../build/version")) compiler-language (map installed (string-split (setting "CC" "gcc") #\space))))
+  (list (read-file (string-append library-directory "../build/version")) (if always-safe? (list compiler-language 'safe) compiler-language) (map installed (string-split (setting "CC" "gcc") #\space))))
 (define (made-from sources object)
   (list 'made-from (compiler-version)
         (if (relative-options? (compiler-command)) (cons (compiler-command) (setting "PWD" "")) (compiler-command))
@@ -133,7 +133,7 @@
 ;; By a new process, as output must not depend on what this one has done. The parent of the shell is us.
 ;; waiting: the modules that wait for this one.
 (define (compiled? path waiting . options)
-  (let ((arguments (append options (list "--library" library-directory "--module" path) waiting)))
+  (let ((arguments (append options (if always-safe? '("--safe") '()) (list "--library" library-directory "--module" path) waiting)))
     (= 0 (%run-command (string-append* (cons "/proc/$PPID/exe" (map (lambda (a) (string-append " " (quoted a))) arguments)))))))
 
 (define (current-unit path)              ; or #f
