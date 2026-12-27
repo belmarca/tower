@@ -26,5 +26,12 @@ check site "$here/site/expected" "$tmp/site"
     grep -q '<a href="LANGUAGE.html">The language</a>' "$tmp/docs/TUTORIAL.html" && echo "examples: site of docs ok" ||
     { echo "FAILED: site of docs"; cat "$tmp/log"; failed=1; }
 
+# BLAS and LAPACK, if they are installed
+if /sbin/ldconfig -p 2>/dev/null | grep -q 'liblapack\.so\.3 '; then
+    "$root/bin/tower" run "$root/examples/blas/main.scm" >"$tmp/log" 2>&1
+    [ "$(head -3 "$tmp/log" | tr '\n' ' ')" = "32.0 #f64(4.0 5.0 10.0 11.0) #f64(0.8 1.4) " ] && grep -q 'largest error: [0-9.]*e-1[0-9]$' "$tmp/log" && echo "examples: blas ok" ||
+        { echo "FAILED: blas"; cat "$tmp/log"; failed=1; }
+fi
+
 [ $failed = 0 ] && echo "examples: all tests passed"
 exit $failed

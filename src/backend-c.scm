@@ -1040,23 +1040,25 @@
           (jump-to-label-segment l params)
           (emit "    }\n")))
     (if (not (or low-level? count-tests?)) (emit "  " entered ":\n"))
-    (emit-rounds l body (lambda () (emit-tail body)))
+    (emit-rounds l params body (lambda () (emit-tail body)))
     (set! inline-labels (delete-entry entry inline-labels))))
 
 ;; In a tiny loop, as in `assq', the test for interruptions is a sixth of the work. So its body is there several times, one after the
 ;; other, and only the last one goes back to the test. The other bodies end with a jump to the next: `next-round'.
+;; Not if it allocates: the test is for the space of one round.
 (define rounds-per-test 4)
 (define tiny-loop 12)                    ; operations
 (define next-round #f)                   ; (label . C label), or #f
 (define (round-label l) (if (next-round? l) (cdr next-round) (label-c l)))
 (define (next-round? l) (and next-round (eq? (car next-round) l)))
-(define (emit-rounds l body emit-body)   ; the body of loop l
+(define (emit-rounds l params body emit-body)   ; the body of loop l
   (define (tiny? t)
     (and (not (more-than? tiny-loop t (+ tiny-loop 1)))
          (not (some-part? (lambda (t) (memq (car t) '(join loop call))) t))
          (some-part? (lambda (t) (eq? (car t) 'goto)) t)))
   (let ((before repeated))
-    (if (and (not low-level?) (not count-tests?) (not rare?) (tiny? body))
+    (if (and (not low-level?) (not count-tests?) (not rare?) (tiny? body)
+             (not (iteration-allocates? body (list (cons l params)))))
         (do ((k 2 (+ k 1))) ((> k rounds-per-test))
           (let ((next (string-append (label-c l) "_" (number->string k))))
             (set! next-round (cons l next))
