@@ -1,12 +1,16 @@
-;;; Counted loops over raw doubles: the rounds that are certain to pass all tests, without them.
+;;; Counted loops over vectors: the rounds that are certain to pass the tests of the loop and of its indices, without them.
 ;;;
 ;;; A loop such as (let loop ((i i)) (if (< i n) (begin (f64vector-set! r i (* x (f64vector-ref a i))) (loop (+ i 1))))) tests
 ;;; in each round whether to go on, whether another thread wants to run, and two indices. GCC cannot use vector instructions for
-;;; that, nor see how simple it is. So we put before the loop:
+;;; that, nor see how simple it is. With ordinary vectors and strings there are no vector instructions to gain, but the tests cost
+;;; as much. So we put before the loop:
 ;;;
 ;;;   1. The tests of the first round. If one fails, on to the loop as it is.
 ;;;   2. How many more rounds pass them? What is tested is the same in all rounds, or grows by a constant and has a limit.
-;;;   3. That many rounds, but at most FAST_ROUNDS, with no test at all. Then the loop as it is, or, after FAST_ROUNDS, again from 1.
+;;;   3. That many rounds, but at most FAST_ROUNDS, with none of these tests. Then the loop as it is, or, after FAST_ROUNDS, again from 1.
+;;;
+;;; Other tests stay, as that an element is a number: if one fails, we do this round again in the loop as it is, and stay there. So
+;;; in a round no such test may come after something has been stored.
 ;;;
 ;;; Whatever is special happens in the loop as it is: the last round, errors, interruptions. So nothing here must be complete, only
 ;;; safe. To test the range of an index once before a loop is an old idea: Gupta, "Optimizing array bound checks using flow
@@ -16,9 +20,9 @@
 ;;; (before body arguments), where `before' has
 ;;;     (let x S)       compute       (check TEMPLATE A ...)   if this C expression is false: to the loop as it is
 ;;;     (yes C) (no C)  the same for a condition
-;;;     (limit A B step)              A < B, and A grows by `step' in each round
-;;;     (room A)                      A can grow for FAST_ROUNDS and stays a fixnum
-;;; and `body' (let x S) and (do S).
+;;;     (limit A B step)              A < B, and in each round A grows by `step', or B falls by it
+;;;     (room A)                      A can grow or fall for FAST_ROUNDS and stays a fixnum
+;;; and `body' (let x S), (check ...), (yes C), and (put TEMPLATE A ...), a C statement.
 
 (define (counted-loop l params body)
   (let ((way (usual-round l body)))
@@ -51,86 +55,125 @@
   (go body '() '() '()))
 
 (define (split-round params arguments steps)
-  ;; What a variable does from round to round: 0 if it stays the same, n if it grows by the fixnum n > 0, or #f.
+  ;; What a variable does from round to round: 0 if it stays the same, n if it grows by the fixnum n (or falls, if n < 0), or #f.
   (define growth '())
   (define (know! x n) (set! growth (cons (cons x n) growth)))
   (define (growth-of a) (let ((e (and (record? a) (assq a growth)))) (if e (cdr e) 0)))
   (define (same? a) (eqv? (growth-of a) 0))
-  (define (grows? a) (let ((n (growth-of a))) (and n (> n 0))))
+  (define (moves? a) (let ((n (growth-of a))) (and n (not (= n 0)))))
   (define (step-of p a)                    ; p is a in the next round
     (cond ((eq? a p) 0)
           ((not (record? a)) #f)
           (else (let ((s (any (lambda (step) (and (eq? (car step) 'let) (eq? (cadr step) a) (caddr step))) steps)))
-                  (and s (memq (car s) '(%wrap+ %fx+ +)) (eq? (cadr s) p) (small-count (caddr s)))))))
+                  (cond ((not (and s (pair? s) (pair? (cdr s)) (eq? (cadr s) p))) #f)
+                        ((memq (car s) '(%wrap+ %fx+ +)) (small-count (caddr s)))
+                        ((memq (car s) '(%wrap- %fx- -)) (let ((n (small-count (caddr s)))) (and n (- 0 n))))
+                        (else #f))))))
   (define (small-count a) (and (not (record? a)) (eq? (car a) 'quote) (fixnum? (cadr a)) (< 0 (cadr a) 1000000) (cadr a)))
-  (define (small n) (and n (< n 1000000) n))
-  (define before '()) (define body '()) (define doubles 0) (define limits 0)
+  (define (small n) (and n (< -1000000 n 1000000) n))
+  (define before '()) (define body '()) (define elements 0) (define limits 0)
+  (define after '())                       ; what the body does from the first store on
+  (define late '())                        ; variables that get their values there
   (define (before! step) (set! before (cons step before)) #t)
-  (define (body! step) (set! body (cons step body)) #t)
+  ;; What a step of the body needs, may it fail, and does it read what may have been stored?
+  (define (body! step operands fails? reads?)
+    (cond ((not (or (and reads? (pair? after)) (any (lambda (a) (memq a late)) operands))) (set! body (cons step body)) #t)
+          (fails? #f)
+          (else (if (eq? (car step) 'let) (set! late (cons (cadr step) late))) (set! after (cons step after)) #t)))
+  (define (store! step) (set! after (cons step after)) #t)
+  (define (compute! x s fails? reads?) (know! x #f) (body! (list 'let x s) (if (atom? s) (list s) (cdr s)) fails? reads?))
 
-  ;; An element of a vector of doubles: test the first one, and limit the index.
-  (define (element! op v i others)
-    (and (same? v) (growth-of i)
-         (begin
-           (set! doubles (+ doubles 1))
-           (case op
-             ((%f64-element %set-f64-element!) #t)       ; the program has tested it
-             (else
-              (before! (list 'check (if (memq op '(%f64vector-ref %f64vector-set!)) "(word)$2 < HEADER_COUNT_FIX(HEADER_OF($1))"
-                                        "IS_DOUBLES($1) && INDEX_OK($1, $2)") v i))
-              (if (grows? i)
-                  (let ((n (new-var 'length)))
-                    (before! (list 'let n (list '%f64vector-length v))) (limit! i n)))))
-           #t)))
-  (define (limit! a b) (set! limits (+ limits 1)) (before! (list 'limit a b (growth-of a))))
+  (define (limit! a b)                     ; a < b
+    (let ((m (growth-of a)) (n (growth-of b)))
+      (cond ((not (and m n)) #f)
+            ((and (<= m 0) (>= n 0)) #t)
+            ((and (> m 0) (= n 0)) (set! limits (+ limits 1)) (before! (list 'limit a b m)))
+            ((and (= m 0) (< n 0)) (set! limits (+ limits 1)) (before! (list 'limit a b (- 0 n))))
+            (else #f))))
+
+  ;; An element: test the first one, and limit the index. Or, if the index is not of that kind, test each.
+  (define (element! v i check length)      ; check: a template, or #f if the program has tested it
+    (set! elements (+ elements 1))
+    (cond ((and (same? v) (growth-of i))
+           (or (not check)
+               (begin
+                 (before! (list 'check check v i))
+                 (or (same? i)
+                     (let ((n (new-var 'length))) (before! (list 'let n (list length v))) (and (limit! ''-1 i) (limit! i n)))))))
+          (check (body! (list 'check check v i) (list v i) #t #f))
+          (else #t)))
+  (define (access op)                      ; (check length operation without a test)
+    (case op
+      ((f64vector-ref f64vector-set! %f64vector-store!) '("IS_DOUBLES($1) && INDEX_OK($1, $2)" %f64vector-length %f64-element))
+      ((%f64vector-ref %f64vector-set!) '("(word)$2 < HEADER_COUNT_FIX(HEADER_OF($1))" %f64vector-length %f64-element))
+      ((%f64-element %set-f64-element!) '(#f #f %f64-element))
+      ((vector-ref vector-set!) '("IS_VECTOR($1) && INDEX_OK($1, $2)" %vector-length %element))
+      ((%vector-ref %vector-set!) '("(word)$2 < HEADER_COUNT_FIX(HEADER_OF($1))" %vector-length %element))
+      ((%element %set-element!) '(#f #f %element))
+      ((byte-ref byte-set!) '("IS_STRING($1) && IS_FIXNUM($2) && (word)$2 < FIX(STRING_LENGTH($1))" %string-length %byte))
+      ((%byte-ref %byte-set!) '("(word)$2 < FIX(STRING_LENGTH($1))" %string-length %byte))
+      ((%byte) '(#f #f %byte))
+      (else #f)))
 
   ;; An operand that is the same in all rounds, but is in memory: take it out of there before.
   (define (as-double a)
     (if (and (record? a) (not (flonum-var? a)) (same? a))
         (let ((d (new-var 'd))) (set-var-info! d #t) (before! (list 'let d a)) d)
         a))
+  (define (tested-double a)
+    (if (and (record? a) (not (flonum-var? a)) (same? a)) (before! (list 'check "IS_FLONUM($1)" a)))
+    (as-double a))
 
-  (define (sum x a b) (let ((m (growth-of a)) (n (growth-of b))) (small (and m n (+ m n)))))
+  (define (sum a b) (let ((m (growth-of a)) (n (growth-of b))) (small (and m n (+ m n)))))
+  (define (difference a b) (let ((m (growth-of a)) (n (growth-of b))) (small (and m n (- m n)))))
+  (define (product a b) (let ((n (growth-of a)) (k (small-count b))) (small (and n k (* k n)))))
+  (define (computes? op)                   ; does it only depend on its operands, and need no memory but for a flonum?
+    (or (assq op arithmetic-variants) (assq op generic-names) (assq op fixnum-ops) (flonum-op? op)
+        (memq op '(%wrap+ %wrap- %wrap* wrap+ wrap- wrap* char->integer fixnum->flonum %fixnum->flonum %fxquotient %fxremainder
+                   integer->char))))
   (define (let! x s)
     (let ((op (car s)) (args (cdr s)))
-      (define (index-step n s) (know! x n) (before! (list 'let x s)) (or (eqv? n 0) (body! (list 'let x s))))
-      (define (varies) (know! x #f) (body! (list 'let x (if (flonum-op? op) (cons op (map as-double args)) s))))
+      (define (index-step n s)
+        (know! x n) (before! (list 'let x s)) (or (= n 0) (body! (list 'let x s) (cdr s) #f #f)))
       (define (fixnum-operation fits plain) (and (condition! (list fits (car args) (cadr args)) #t) (let! x (cons plain args))))
+      (define (fails?) (not (and (op-flag? op 'pure) (without-check? op))))
       (cond
-       ((memq op '(f64vector-ref %f64vector-ref %f64-element))
-        (and (element! op (car args) (cadr args) '()) (begin (know! x #f) (body! (list 'let x (cons '%f64-element args))))))
-       ((eq? op '%fx+) (fixnum-operation '%fx-sum-fits? '%wrap+))
-       ((eq? op '%fx-) (fixnum-operation '%fx-difference-fits? '%wrap-))
-       ((eq? op '%fx*) (fixnum-operation '%fx-product-fits? '%wrap*))
-       ((memq op '(+ - * /))               ; of any numbers: only if both are doubles already
-        (cond ((every double-atom? args) (if (every same? args) (begin (know! x 0) (before! (list 'let x s))) (varies)))
-              ((and (not (eq? op '/)) (two-fixnums! args)) (let! x (cons (cdr (assq op '((+ . %fx+) (- . %fx-) (* . %fx*)))) args)))
-              (else #f)))
-       ((not (and (op-flag? op 'pure) (without-check? op))) #f)
-       ((every same? args) (index-step 0 s))
-       ((and (eq? op '%wrap+) (sum x (car args) (cadr args))) => (lambda (n) (index-step n s)))
-       ((and (eq? op '%wrap-) (growth-of (car args)) (same? (cadr args))) (index-step (growth-of (car args)) s))
-       ((and (eq? op '%wrap*) (grows? (car args)) (small-count (cadr args)))
-        => (lambda (k) (let ((n (small (* k (growth-of (car args)))))) (if n (index-step n s) (varies)))))
-       ((op-flag? op 'reads) #f)
-       (else (varies)))))
+       ((access op) => (lambda (e)
+                         (and (element! (car args) (cadr args) (car e) (cadr e))
+                              (compute! x (cons (caddr e) args) (and (eq? (caddr e) '%f64-element) (not (flonum-var? x))) #t))))
+       ((eq? op '%global) (know! x 0) (before! (list 'let x s)))
+       ((not (computes? op)) (and (every same? args) (op-flag? op 'pure) (without-check? op) (not (op-flag? op 'reads)) (index-step 0 s)))
+       ((every same? args) (know! x 0) (before! (list 'let x s)))
+       ((and (eq? op '%fx+) (sum (car args) (cadr args))) (fixnum-operation '%fx-sum-fits? '%wrap+))
+       ((and (eq? op '%fx-) (difference (car args) (cadr args))) (fixnum-operation '%fx-difference-fits? '%wrap-))
+       ((and (eq? op '%fx*) (product (car args) (cadr args))) (fixnum-operation '%fx-product-fits? '%wrap*))
+       ((and (memq op '(+ - *)) (not (flonum-var? x)) (not (any double-atom? args))
+             ((case op ((+) sum) ((-) difference) (else product)) (car args) (cadr args)))
+        (two-fixnums! args) (let! x (cons (cdr (assq op '((+ . %fx+) (- . %fx-) (* . %fx*)))) args)))
+       ((and (eq? op '%wrap+) (sum (car args) (cadr args))) => (lambda (n) (index-step n s)))
+       ((and (eq? op '%wrap-) (difference (car args) (cadr args))) => (lambda (n) (index-step n s)))
+       ((and (eq? op '%wrap*) (product (car args) (cadr args))) => (lambda (n) (index-step n s)))
+       ((flonum-op? op) (compute! x (cons op (map as-double args)) (not (flonum-var? x)) #f))
+       ((and (memq op '(+ - * /)) (or (flonum-var? x) (any double-atom? args))) (compute! x (cons op (map tested-double args)) #t #f))
+       (else (compute! x s (fails?) #f)))))
 
   ;; Operations on any numbers: here only on two fixnums.
-  (define (two-fixnums! args)
-    (and (every growth-of args) (not (any double-atom? args)) (before! (list 'check "BOTH_FIXNUMS($1, $2)" (car args) (cadr args)))))
+  (define (two-fixnums! args) (before! (list 'check "BOTH_FIXNUMS($1, $2)" (car args) (cadr args))))
 
   (define (condition! c yes?)
     (define (it) (before! (list (if yes? 'yes 'no) c)))
     (cond
      ((atom? c) (and (same? c) (it)))
-     ((and (assq (car c) fixnum-comparisons) (not (every double-atom? (cdr c))))
-      => (lambda (yes) (and (two-fixnums! (cdr c)) (condition! (cons (cdr (assq (car c) fixnum-comparisons)) (cdr c)) yes?))))
+     ;; What an element is decides: then the other way is often taken, and we come here in vain. (With such loops, ecraven's graphs
+     ;; was 17% slower.) Only a test of its type is nearly always passed.
+     ((not (every growth-of (cdr c))) (and yes? (assq (car c) type-tests) (body! (list 'yes c) (cdr c) #t #f)))
+     ((and (not (any double-atom? (cdr c))) (assq (car c) fixnum-comparisons))
+      => (lambda (e) (two-fixnums! (cdr c)) (condition! (cons (cdr e) (cdr c)) yes?)))
      ((not (without-check? (car c))) #f)
      ((every same? (cdr c)) (it))
-     ((not (every growth-of (cdr c))) #f)
      (else
       (let* ((a (cadr c)) (b (and (pair? (cddr c)) (caddr c))))
-        (define (below a b) (and (grows? a) (same? b) (it) (limit! a b)))
+        (define (below a b) (and (it) (limit! a b)))
         (define (room op) (and yes? (it) (let ((r (new-var 'most))) (before! (list 'let r (list op a b))) (before! (list 'room r)))))
         (case (car c)
           ((fixnum? flonum?) (it))         ; it stays what it is, thanks to `room'
@@ -138,11 +181,11 @@
           ((%fx<=) (if yes? (below a b) (below b a)))
           ((%fx>) (if yes? (below b a) (below a b)))
           ((%fx>=) (if yes? (below b a) (below a b)))
-          ((%index?) (and yes? (below a b)))
-          ((%fx= eq?) (and (not yes?) (if (grows? a) (below a b) (below b a))))
-          ((%sum-fits? %fx-sum-fits?) (room '%wrap+))
-          ((%difference-fits? %fx-difference-fits?) (and (same? b) (room '%wrap-)))
-          ((%product-fits? %fx-product-fits?) (and (grows? a) (small-count b) (room '%wrap*)))
+          ((%index?) (and yes? (below a b) (limit! ''-1 a)))
+          ((%fx= eq?) (and (not yes?) (let ((n (difference a b))) (and n (if (> n 0) (below a b) (below b a))))))
+          ((%sum-fits? %fx-sum-fits?) (and (sum a b) (room '%wrap+)))
+          ((%difference-fits? %fx-difference-fits?) (and (difference a b) (room '%wrap-)))
+          ((%product-fits? %fx-product-fits?) (and (product a b) (room '%wrap*)))
           (else #f))))))
 
   (define (step! step)
@@ -151,18 +194,29 @@
       ((yes) (condition! (cadr step) #t))
       ((no) (condition! (cadr step) #f))
       (else
-       (let* ((s (cadr step)) (op (car s)))
-         (and (memq op '(f64vector-set! %f64vector-store! %f64vector-set! %set-f64-element!))
+       (let* ((s (cadr step)) (op (car s)) (e (and (memq op stores) (access op))))
+         (and e
               (let ((v (cadr s)) (i (caddr s)) (x (cadddr s)))
-                (and (or (double-atom? x) (and (same? x) (not (eq? op 'f64vector-set!))))
-                     (element! op v i '())
-                     (body! (list 'do (list '%set-f64-element! v i (as-double x)))))))))))
+                (and (element! v i (car e) (cadr e))
+                     (case (caddr e)
+                       ((%f64-element)
+                        (and (or (double-atom? x) (not (eq? op 'f64vector-set!)) (body! (list 'check "IS_FLONUM($1)" x) (list x) #t #f))
+                             (store! (list 'put "SET_DOUBLE_ELEMENT($1, $2, #3)" v i (as-double x)))))
+                       ((%byte)
+                        (and (body! (list 'check "BYTE_OK($1)" x) (list x) #t #f)
+                             (store! (list 'put "BYTE_AT($1, $2) = (unsigned char)UNFIX($3)" v i x))))
+                       (else
+                        (if (and (record? x) (flonum-var? x))
+                            (let ((w (new-var 'word)))      ; the flonum as a word, if it needs no object
+                              (and (compute! w x #t #f) (store! (list 'put "STORE(ELEMENT_AT($1, $2), $3)" v i w))))
+                            (store! (list 'put "STORE(ELEMENT_AT($1, $2), $3)" v i x))))))))))))
 
   (for-each (lambda (p a) (know! p (step-of p a))) params arguments)
-  (and (every step! steps) (> doubles 0) (> limits 0)
-       (not (any (lambda (step) (and (eq? (car step) 'let) (> (operation-cost (cadr step) (caddr step)) 0))) (append before body)))
+  (and (every step! steps) (> elements 0) (> limits 0)
        (not (any (lambda (m) (and (not (flonum-var? (car m))) (double-atom? (cadr m)))) (map list params arguments)))
-       (list (reverse before) (reverse body) arguments)))
+       (list (reverse before) (append (reverse body) (reverse after)) arguments)))
+(define stores
+  '(f64vector-set! %f64vector-store! %f64vector-set! %set-f64-element! vector-set! %vector-set! %set-element! byte-set! %byte-set!))
 (define fixnum-comparisons '((= . %fx=) (< . %fx<) (> . %fx>) (<= . %fx<=) (>= . %fx>=)))
 (define (without-check? op) (let ((e (table-ref op-templates op #f))) (and e (not (cadr e)))))
 
@@ -170,20 +224,22 @@
 
 ;; After FAST_ROUNDS, if others want to run: `interrupted', a statement. `entered': the label of the loop as it is.
 (define (emit-fast-rounds l params plan entered interrupted)
-  (let ((fast (string-append (label-c l) "_fast")))
+  (let ((fast (string-append (label-c l) "_fast")) (outer current-stop))
     (define (unless-true c) (emit "        if (!(" c ")) goto " entered ";\n"))
+    (define (emit-step step)
+      (case (car step)
+        ((let) (emit-op (cadr step) (caddr step)))
+        ((check) (unless-true (fill (cadr step) (cddr step))))
+        ((yes) (unless-true (condition-c (cadr step))))
+        ((no) (emit "        if (" (condition-c (cadr step)) ") goto " entered ";\n"))
+        ((put) (emit "    " (fill (cadr step) (cddr step)) ";\n"))
+        ((room) (unless-true (string-append "ROOM_FOR_ROUNDS(" (atom-c (cadr step)) ")")))
+        (else (emit "        LIMIT_ROUNDS(" (atom-c (cadr step)) ", " (atom-c (caddr step)) ", " (number->string (cadddr step)) ", " entered ");\n"))))
+    (set! current-stop (string-append "goto " entered))      ; for operations that fail
     (emit "  " fast ": {\n        word rounds = FAST_ROUNDS;\n")
-    (for-each
-     (lambda (step)
-       (case (car step)
-         ((let) (emit-op (cadr step) (caddr step)))
-         ((check) (unless-true (fill (cadr step) (cddr step))))
-         ((yes) (unless-true (condition-c (cadr step))))
-         ((no) (emit "        if (" (condition-c (cadr step)) ") goto " entered ";\n"))
-         ((room) (unless-true (string-append "ROOM_FOR_ROUNDS(" (atom-c (cadr step)) ")")))
-         (else (emit "        LIMIT_ROUNDS(" (atom-c (cadr step)) ", " (atom-c (caddr step)) ", " (number->string (cadddr step)) ", " entered ");\n"))))
-     (car plan))
+    (for-each emit-step (car plan))
     (emit "        for (word round = 0; round < rounds; round++) {\n")
-    (for-each (lambda (step) (if (eq? (car step) 'let) (emit-op (cadr step) (caddr step)) (emit-op #f (cadr step)))) (cadr plan))
+    (for-each emit-step (cadr plan))
+    (set! current-stop outer)
     (assign-parallel params (caddr plan))
     (emit "        }\n        if (rounds == FAST_ROUNDS) { if (NO_INTERRUPT) goto " fast "; " interrupted " }\n    }\n")))

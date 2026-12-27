@@ -262,7 +262,7 @@ _Noreturn void space_error(const char *segment);
         word left = ((limit) - (a)) / FIX(step);                          \
         if (left < rounds) rounds = left;                                 \
     } while (0)
-#define ROOM_FOR_ROUNDS(a)  ((sword)(a) < (sword)1 << 62)   /* grows by less than 2^20 * 2^10 */
+#define ROOM_FOR_ROUNDS(a)  ((a) + ((word)1 << 62) < (word)1 << 63)   /* |a| < 2^62; it grows or falls by less than 2^20 * 2^10 */
 
 /*
 ** With -DREPLAY, for programs whose run is recorded or replayed (replay.c): the
