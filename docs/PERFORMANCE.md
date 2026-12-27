@@ -397,6 +397,18 @@ Tried, and not kept:
   of each number from a double to a word and back. ecraven's nucleic took 1.2 times as long, in two measurements.
 - **Counted loops in which an element decides the way**, leaving them when it is the other one. ecraven's graphs took 1.17 times as long, `bench/quicksort` 1.35.
   Such loops are left soon, and all that was computed before them is lost.
+- **Other options for GCC**, over the twelve programs of `bench/real`, six of ecraven's and two of `bench/` (one executable each, least of 11 runs by turns, busy
+  machine):
+
+  | | bench/real | the other eight | size |
+  |---|--:|--:|--:|
+  | `-O3` | 0.963 | 0.918 | +33% |
+  | `-O2 -march=x86-64-v3 -ffp-contract=off` | 0.996 | 0.980 | +0.6% |
+  | `-O2 -fno-pie -no-pie` | 0.994 | 0.978 | +18% |
+
+  Single programs are uncertain by 5 to 10% here. The passes of `-O3` that cost no size (`-ftree-partial-pre -fsplit-paths -fgcse-after-reload
+  -fpeel-loops -funswitch-loops`: at most 1%) showed no difference in any program, measured with `tools/compare-times`. So what helps is what makes the code larger, inlining and copies.
+  Nothing was changed. An option for a newer processor was not made, as it would not pay.
 
 ## Dead ends
 
