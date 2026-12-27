@@ -56,6 +56,8 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | DeVito, Hegarty, Aiken, Hanrahan, Vitek: *Terra: A Multi-Stage Language for High-Performance Computing*, PLDI 2013 | a typed low-level language inside of a dynamic one (docs/INFIX.md) |
 | `inline-c` for Haskell (Francesco Mazzoli and others, about 2015; from memory) | types written at the result and at each spliced value (docs/INFIX.md) |
 | Bigloo's `pragma` (Manuel Serrano); CHICKEN's `#> ... <#` (Felix Winkelmann; from memory) | C text in the middle of Scheme (docs/INFIX.md) |
+| Keep, Hearn, Dybvig: *Optimizing closures in O(0) time*, Scheme Workshop 2012 | which free variables deserve a closure; ours only decides between lifting and a closure (`worth-a-closure`, src/lower.scm) |
+| Chez Scheme (Dybvig and others) and Gambit (Feeley and others) | frames keep the closure instead of what it has captured; ours only if all of that is still needed (src/live.scm) |
 | ecraven's r7rs-benchmarks; Chibi Scheme's tests of R7RS (Alex Shinn) | measured and tested with; not part of this repository |
 
 docs/FASTER.md lists more papers, with what each of them says.

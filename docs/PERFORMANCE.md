@@ -373,6 +373,31 @@ first two, 88; without all three, 297 (in `fib`, whose `+` needs some of it: 67,
   in their variables. Now a variable whose value is a constant has it from the start, like a procedure: [RUNTIME](RUNTIME.md).
 - **Pieces for the pairs and vectors alone** save 2.5 KB: that code still refers to them.
 
+## Why some programs were slower than elsewhere (27 December)
+
+Eleven programs of ecraven's suite and four of `bench/` where another system, or C, was ahead. The profiles are samples of the program counter; the shares
+of time, unless "instructions" is said, are of what a program took before the change.
+
+| cause | share of the time | where | what was done |
+|---|---|---|---|
+| GCC loads two arguments or saved variables at once (SLP vectorization), which have just been stored one by one: the processor waits until both are in the cache | 30% quicksort, 16% parsing, 14% matrix, 8% kdtree | wherever arguments pass through memory | `no-tree-slp-vectorize` in vm.h; counted loops are vectorized as before |
+| lifted procedures with many free variables: loops of calls pass on all of them through memory | 35% parsing (with the next) | recursive descent, automata, nested loops with calls | they are closures (`worth-a-closure`, src/lower.scm) |
+| each captured variable is saved in the frame and loaded again | above | closures that call | the frame keeps the closure (`pack-captured!`, src/live.scm), if all it holds is still needed |
+| global procedures taken for not yet defined | 40% conform | procedures mentioned in what a definition only makes, as in `(define get (make-getter 1))` | `find-early-reads!` (src/optimize.scm) knows what a definition runs |
+| the test for interruptions, in each round | 20% takl | tiny loops in direct functions | once in four rounds, as elsewhere |
+| `read-char`: a call with a frame for each character | 25% wc | loops that read characters | it is a leaf now: leaves may use a low-level procedure that says with its result whether it has changed anything (src/leaves.scm) |
+| tests of an index, of the end and for interruptions in each round | 31% matmul, 12% sieve, 10% spectral-norm, 10 to 23% sha256 | loops over vectors and strings | counted loops (src/counted.scm) are no longer only for vectors of doubles |
+| calls of unknown procedures, and the frames around them | the procedures that consist of them take 65% in quicksort and, roughly, 80% in lattice, 50% in matrix, 10% in conform | | not touched here |
+| the collector | 36% of the instructions of graphs | | not touched: no generations |
+| three loads of memory that is not in the cache for each word (index, entry, string), against two in C | 70% word-count | tables with more than some 10000 strings | nothing: to put a part of the hash into the index would save the third only for other keys |
+
+Tried, and not kept:
+
+- **Direct functions for procedures on flonums.** `fibfp` becomes one, and takes the same time: probably what counts is the way
+  of each number from a double to a word and back. ecraven's nucleic took 1.2 times as long, in two measurements.
+- **Counted loops in which an element decides the way**, leaving them when it is the other one. ecraven's graphs took 1.17 times as long, `bench/quicksort` 1.35.
+  Such loops are left soon, and all that was computed before them is lost.
+
 ## Dead ends
 
 - **A case for flonums in line where `x` is compared with an exact constant**, `(> x 7)` in R7RS programs. Only fixnums are; a
