@@ -106,6 +106,12 @@ for name in 'SIGINT', 'SIGTERM', 'SIGHUP':
     check(f'the library, {name} to all while gcc runs', ['--archive', 'plain'], CC=slow_library, when=while_gcc_runs(to_all(s)), status=None)
     check(f'--whole, {name} to all while gcc runs', ['--whole', 'core.scm', '-o', 'x'], CC=slow, when=while_gcc_runs(to_all(s)), status=None)
 
+# A signal in the moment when the directory is there, and our compiler has not noted it yet: from mkdtemp itself.
+early = write('early.c', '#define _GNU_SOURCE\n#include <dlfcn.h>\n#include <signal.h>\nchar *mkdtemp(char *t)\n'
+              '{ char *(*real)(char *) = (char *(*)(char *))dlsym(RTLD_NEXT, "mkdtemp"), *d = real(t); raise(SIGHUP); return d; }\n')
+subprocess.run(['gcc', '-shared', '-fPIC', early, '-o', here + '/early.so'], check=True)
+check('r7rs, SIGHUP when the directory is new', ['r7rs.scm', '-o', 'x'], environment={'LD_PRELOAD': here + '/early.so'}, status=(-signal.SIGHUP,))
+
 shutil.rmtree(top)
 for name in names:                                      # libraries for compilers that are gone
     for f in glob.glob(f'{root}/build/*-{name}.a*'): os.remove(f)
