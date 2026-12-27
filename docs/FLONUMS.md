@@ -63,6 +63,9 @@ the vectors are R7RS programs of our own, once with `vector` and once with `f64v
 
 A step of nbody takes about 1609 instructions, and 556 in C.
 
+Time relative to C (gcc -O2), least of 7 runs by turns, on a machine that others used, too: nbody 7.0 before and 1.8 now, mandelbrot 1.07 and 1.03,
+matmul 2.7 and 2.4, spectral-norm 2.1 and 1.4.
+
 ## Measured by hand before
 
 A step of nbody took 6234 instructions, and 556 in C:
