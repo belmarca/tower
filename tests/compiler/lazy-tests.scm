@@ -43,8 +43,9 @@
 
 ;; Both must be interrupted from outside, though they take no space, or take only frames and never end.
 (define (ends-when-interrupted what thunk)
-  (let ((t (spawn (lambda () (try thunk (lambda (e) (list 'stopped e)))))) (started #f))
+  (let* ((running #f) (started #f) (t (spawn (lambda () (try (lambda () (set! running #t) (thunk)) (lambda (e) (list 'stopped e)))))))
     (thread-join (spawn (lambda () (set! started #t))))        ; others get their turn
+    (while (not running) (thread-yield))                       ; before, nobody would catch it
     (check (string-append what ": another thread") started #t)
     (thread-interrupt! t (lambda () (raise 'enough)))
     (check what (thread-join t) '(stopped enough))))
