@@ -13,51 +13,94 @@ set -e
 if command -v python3 >/dev/null; then limited="$here/fuzz/limited.py 600 2000"
 else limited="timeout 600"; fi
 
-$limited "$root/build/seed" "$here/regressions.scm"
-$limited "$root/build/seed" "$here/scopes.scm"               # the parts of the expander for R7RS
-$limited "$root/tools/compile-and-run" "$here/scopes.scm"
-$limited "$root/build/seed" "$here/../lib/test-case-lambda.scm"
-$limited "$root/tools/compile-and-run" "$here/regressions.scm"
-CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
-$limited "$root/build/seed" "$here/facts.scm"
-$limited "$root/tools/compile-and-run" "$here/facts.scm"
-$limited "$root/build/seed" "$here/exits.scm"                 # 1000 turns: its memory grows with their square
-$limited "$root/tools/compile-and-run" "$here/exits.scm" 1000000
-CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/exits.scm" 100000
-$limited "$root/tools/compile-and-run" "$here/unwinding.scm"
-CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/unwinding.scm" 20000
-$limited "$root/tools/compile-and-run" "$here/places.scm"
-TOWER_CHECK_TYPES=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/places.scm"
-$limited "$root/tools/compile-and-run" "$here/direct.scm"
-CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/direct.scm" 20000
-$limited "$root/tools/compile-and-run" "$here/leaves.scm"
-CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/leaves.scm" 5000
-$limited "$root/tools/compile-and-run" "$here/calls.scm"
-CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/calls.scm" 2000
-CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/slow-arithmetic.scm"
-CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/lazy-tests.scm"
-$limited "$root/tools/compile-and-run" "$here/lazy-tests.scm"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
+python() { if command -v python3 >/dev/null; then python3 "$@"; else echo "python3 not found: $1 left out"; fi; }
+
+#@ regressions-seed
+$limited "$root/build/seed" "$here/regressions.scm"
+#@ scopes-seed
+$limited "$root/build/seed" "$here/scopes.scm"               # the parts of the expander for R7RS
+#@ scopes
+$limited "$root/tools/compile-and-run" "$here/scopes.scm"
+#@ test-case-lambda-seed
+$limited "$root/build/seed" "$here/../lib/test-case-lambda.scm"
+#@ regressions
+$limited "$root/tools/compile-and-run" "$here/regressions.scm"
+#@ regressions-checked
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
+#@ facts-seed
+$limited "$root/build/seed" "$here/facts.scm"
+#@ facts
+$limited "$root/tools/compile-and-run" "$here/facts.scm"
+#@ exits-seed
+$limited "$root/build/seed" "$here/exits.scm"                 # 1000 turns: its memory grows with their square
+#@ exits
+$limited "$root/tools/compile-and-run" "$here/exits.scm" 1000000
+#@ exits-checked
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/exits.scm" 100000
+#@ unwinding
+$limited "$root/tools/compile-and-run" "$here/unwinding.scm"
+#@ unwinding-checked
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/unwinding.scm" 20000
+#@ places
+$limited "$root/tools/compile-and-run" "$here/places.scm"
+#@ places-checked
+TOWER_CHECK_TYPES=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/places.scm"
+#@ direct
+$limited "$root/tools/compile-and-run" "$here/direct.scm"
+#@ direct-checked
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/direct.scm" 20000
+#@ leaves
+$limited "$root/tools/compile-and-run" "$here/leaves.scm"
+#@ leaves-checked
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/leaves.scm" 5000
+#@ calls
+$limited "$root/tools/compile-and-run" "$here/calls.scm"
+#@ calls-checked
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/calls.scm" 2000
+#@ slow-arithmetic-checked
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/slow-arithmetic.scm"
+#@ lazy-tests-checked
+CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/lazy-tests.scm"
+#@ lazy-tests
+$limited "$root/tools/compile-and-run" "$here/lazy-tests.scm"
+#@ macro-names
 "$root/build/seed" "$root/src/main.scm" "$here/macro-names.scm" --library "$root/lib/" -o "$tmp/seed.c"
 "$root/build/tower-compiler" "$here/macro-names.scm" --library "$root/lib/" -o "$tmp/compiled.c"
 cmp "$tmp/seed.c" "$tmp/compiled.c"
 [ "$($limited "$root/tools/compile-and-run" "$here/macro-names.scm")" = "(6 ((1 . 2)) (3 4) #t)" ]
-if ! command -v python3 >/dev/null; then echo "python3 not found: no random programs"; exit 0; fi
-python3 "$here/records.py"
-python3 "$here/checks.py"
-python3 "$here/polls.py"
-python3 "$here/declare.py"
-python3 "$here/inline.py"
+#@ records
+python "$here/records.py"
+#@ checks
+python "$here/checks.py"
+#@ polls
+python "$here/polls.py"
+#@ declare
+python "$here/declare.py"
+#@ inline
+python "$here/inline.py"
+#@ counts
 "$here/counts.sh"
-python3 "$here/fuzz/ranges.py" --count 2
-python3 "$here/sizes.py"
-python3 "$here/fuzz/test_limits.py"
-python3 "$here/fuzz/planted.py" --check      # is the code still there that it replaces?
-python3 "$here/fuzz/fuzz.py" --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc,eval
-python3 "$here/fuzz/fuzz.py" --first 0 --count 2000 --batch 200 --jobs "$JOBS" --modes r7rs-eval
-python3 "$here/fuzz/fuzz.py" --control --first 0 --count 1000 --batch 200 --jobs "$JOBS" --modes r7rs-eval
-python3 "$here/fuzz/fuzz.py" --control --first 0 --count 100 --batch 50 --jobs "$JOBS" --modes r7rs-separate
-TOWER_CHECK_TYPES=1 python3 "$here/fuzz/fuzz.py" --records --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc
-python3 "$here/fuzz/fuzz.py" --direct --first 0 --count 60 --batch 30 --jobs "$JOBS" --modes gc
-python3 "$here/fuzz/unsafe.py" --first 1000 --count 200
+#@ ranges
+python "$here/fuzz/ranges.py" --count 2
+#@ sizes
+python "$here/sizes.py"
+#@ test_limits
+python "$here/fuzz/test_limits.py"
+#@ planted
+python "$here/fuzz/planted.py" --check      # is the code still there that it replaces?
+#@ fuzz-gc-eval
+python "$here/fuzz/fuzz.py" --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc,eval
+#@ fuzz-r7rs-eval
+python "$here/fuzz/fuzz.py" --first 0 --count 2000 --batch 200 --jobs "$JOBS" --modes r7rs-eval
+#@ fuzz-control-r7rs-eval
+python "$here/fuzz/fuzz.py" --control --first 0 --count 1000 --batch 200 --jobs "$JOBS" --modes r7rs-eval
+#@ fuzz-control-r7rs-separate
+python "$here/fuzz/fuzz.py" --control --first 0 --count 100 --batch 50 --jobs "$JOBS" --modes r7rs-separate
+#@ fuzz-records-gc
+TOWER_CHECK_TYPES=1 python "$here/fuzz/fuzz.py" --records --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc
+#@ fuzz-direct-gc
+python "$here/fuzz/fuzz.py" --direct --first 0 --count 60 --batch 30 --jobs "$JOBS" --modes gc
+#@ unsafe
+python "$here/fuzz/unsafe.py" --first 1000 --count 200

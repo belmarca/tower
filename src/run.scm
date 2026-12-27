@@ -150,6 +150,53 @@
            (and (every (lambda (u) (and (file-exists? (place u)) (not (member (place u) (units-in-progress))) (equal? (unit-hash (unit-at u)) (cdr u)))) uses)
                 (interface->unit path (content-hash text) data (map unit-at uses)))))))
 
+;; Compile the modules that this file uses, directly or not, before it is compiled itself: in levels, first those that use no
+;; others, and those of one level side by side. We only look at the (use "file") at top level of what we can read. That is
+;; enough, as `unit-from-interface' asks again for each module, in order, and compiles what is missing: also one that fails here, for
+;; its message. Warnings come in that order, too.
+(define (compile-modules-ahead! path)
+  (define levels (make-table))           ; path of a module -> 0 if it uses none, or one more than the highest of those that it uses
+  (define needed (make-table))           ; -> does it have to be compiled, as far as one can say now?
+  (define order '())                     ; the last one first
+  (define (uses path)
+    (try (lambda ()
+           (delete-duplicates
+            (append-map (lambda (x) (if (and (pair? x) (eq? (car x) 'use) (pair? (cdr x)) (string? (cadr x))) (list (path-from (directory-of path) (cadr x))) '()))
+                        (read-from-string (read-file path)))))
+         (lambda (c) '())))
+  (define (visit! path waiting)          ; -> its level; those that use each other are none of our business
+    (cond ((table-ref levels path #f))
+          ((or (member path waiting) (not (file-exists? path))) 0)
+          (else
+           (let* ((used (uses path)) (below (map (lambda (u) (visit! u (cons path waiting))) used)) (level (fold-left max 0 (map (lambda (n) (+ n 1)) below))))
+             (table-set! levels path level)
+             (table-set! needed path (or (any (lambda (u) (table-ref needed u #f)) used) (not (unchanged-since path ".interface" ".o"))))
+             (set! order (cons path order))
+             level))))
+  (define (current? path)                ; now that those below are compiled, is it still what it was made from?
+    (let ((text (unchanged-since path ".interface" ".o")))
+      (and text
+           (every (lambda (u) (let ((t (unchanged-since (path-from (directory-of path) (car u)) ".interface" ".o"))) (and t (equal? (content-hash t) (cdr u)))))
+                  (cdr (assq 'uses (read-exactly text)))))))
+  (let* ((top (fold-left max 0 (map (lambda (u) (+ 1 (visit! u (list path)))) (uses path))))
+         (all (reverse order)) (count (length (filter (lambda (p) (table-ref needed p #f)) all))))
+    (define (log directory path) (string-append directory (number->string (- (length all) (length (member path all))))))
+    (when (> count 1)
+      (with-temporary-directory
+       (lambda (directory)
+         (let loop ((level 0))
+           (when (< level top)
+             (let ((now (filter (lambda (p) (and (= level (table-ref levels p #f)) (table-ref needed p #f) (not (current? p)))) all)))
+               (if (or (null? now)
+                       (= 0 (%run-command
+                             (string-append
+                              "exe=/proc/$PPID/exe all=${JOBS:-$(nproc)}; each=$((all / " (number->string (length now)) ")); [ $each -gt 0 ] || each=1; "
+                              "printf '%s\\0' " (string-append* (map (lambda (p) (string-append (quoted p) " " (quoted (log directory p)) " ")) now))
+                              "| JOBS=$each xargs -0 -P \"$all\" -n 2 sh -c '\"$0\" " (if always-safe? "--safe " "")
+                              "--library \"$1\" --module \"$2\" >\"$3\" 2>&1 || { rm \"$3\"; exit 255; }' \"$exe\" " (quoted library-directory) " 2>/dev/null"))))
+                   (loop (+ level 1))))))
+         (for-each (lambda (p) (if (file-exists? (log directory p)) (write-string (read-file (log directory p)) stderr))) all))))))
+
 ;; What does the file with this extension, made when we compiled path, say after its first line? #f if anything
 ;; has changed since. object: the extension of what was made with it; #f if that is not needed.
 (define (unchanged-since path extension object)
@@ -321,7 +368,7 @@
     (set! for-executable? #t)
     (let ((l (and (not spec-explain?) (or-exit report (lambda () (cached-program path ".main" ".main.o" ".o"))))))
       (if l (link-cached l)
-          (let ((program (compile path compile-program report)) (units (used-units)))
+          (let ((program (begin (if (not spec-explain?) (compile-modules-ahead! path)) (compile path compile-program report))) (units (used-units)))
             (define (make directory file shell)
               (define leaves (string-append directory file ".leaves"))
               (shell "library=$(CFLAGS=$LIBRARY_CFLAGS OPT=$LIBRARY_OPT \"$TOWER\" --archive " (if (exact?) "exact" "plain") ") && cp \"$library.leaves\" " (quoted leaves))
@@ -372,7 +419,7 @@
   (define (keep?) (not (or from-source? mark-line (%replay 0 #f #f))))   ; not for the debugger, the profiler and replay
   (define (parts path)
     (if (and (keep?) (cached-program path ".run" ".run.so" #f)) (load-shared (module-file path ".run.so"))
-        (let ((program (compile path compile-program report)) (units (used-units)))
+        (let ((program (begin (if (not from-source?) (compile-modules-ahead! path)) (compile path compile-program report))) (units (used-units)))
           (if (and (keep?)
                    (keep-program path ".run" ".run.so" #f units
                      (lambda (new base shell)

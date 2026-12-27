@@ -27,6 +27,35 @@ program one.scm <<'END'
 (print "one")
 END
 
+smaller() { [ "$(wc -c <"$1")" -lt $(($(wc -c <all) / 2)) ] || { failed=$((failed + 1)); echo "FAILED: $1 has too much of the library"; }; }
+finds() {                               # name expected program: compiled in both ways, and by \`tower run'
+    echo "$3" >"$1.scm"
+    for way in '' --whole; do try 0 '' tower $way "$1.scm" -o "$1"; try 0 "$2" "./$1"; done
+    try 0 "$2" tower run "$1.scm"
+}
+wrong_number() {                        # program, warning, error
+    echo "$1" >wrong.scm
+    for how in "tower run wrong.scm" "tower wrong.scm -o wrong" "tower --whole wrong.scm -o wrong"; do
+        rm -f wrong
+        case $how in
+            *run*) if [ "$3" ]; then try 70 "$3" $how; else try 0 fine $how; fi ;;
+            *) try 0 "$2" $how; if [ "$3" ]; then try 70 "$3" ./wrong; else try 0 fine ./wrong; fi ;;
+        esac
+    done
+    try "$([ "$3" ] && echo 70 || echo 0)" "$2" tower run wrong.scm
+}
+backtrace() {                           # program, then its frames, one for each argument
+    program=$1; shift; printf '  %s\n' "$@" >expected
+    for how in "tower run" "tower run" separate --whole; do    # run: compiled now, and before
+        case $how in
+            tower*) $how $program >out 2>&1 ;;
+            *) tower ${how#separate} $program -o wrong >out 2>&1 && ./wrong >out 2>&1 ;;
+        esac
+        number=$((number + 1))
+        grep '^  [0-9]' out | sed 's/\(inlined-part.scm\):[0-9]*/\1/' | cmp -s - expected || { failed=$((failed + 1)); echo "FAILED: frames of $program, $how:"; cat out; }
+    done
+}
+#@ projects
 # ---- Projects
 try 64 "there is no project.scm"      tower build
 try 64 "there is no project.scm"      tower test
@@ -53,6 +82,7 @@ echo '(display "no project")' >project.scm
 try 64 'there is no project.scm'      tower build
 cd ..
 
+#@ libraries
 # What a library has but nobody uses stays out, and so does what only that needs: with `eval', this would have 3.6 MB.
 mkdir geo; cat >geo/tools.sld <<'END'
 (define-library (geo tools) (export small huge) (import (scheme base) (scheme eval))
@@ -65,6 +95,7 @@ try 0 '2' ./small
 try 0 '2' tower run huge.scm
 try 0 ''  test "$(wc -c <small)" -lt 1500000
 
+#@ arguments
 # ---- Arguments
 try 0  'tower run prog.scm arg'       tower --help
 try 64 'cannot read nosuch.scm'       tower nosuch.scm -o x
@@ -86,6 +117,7 @@ try 65 'cannot write file'            tower one.scm -c -o /nonexistent/x.c
 try 65 'make a directory in /nonexistent' env TMPDIR=/nonexistent tower debug one.scm
 try 0  'SEGMENT'                      tower one.scm -c
 
+#@ languages
 # Which language? Scheme, unless something says that it is the core, where a string is bytes, and 1/2 is 0.5.
 program which.scm <<'END'
 (display (list (string-length "é") (/ 1 2)))
@@ -119,6 +151,7 @@ echo '(/ 1 2)' >which.in
 try 0 '1/2'                           sh -c "$scheme <which.in"
 try 0 '0.5'                           sh -c "$scheme --core <which.in"
 
+#@ files
 # A file next to the program that has the name of our C code is not ours.
 echo 'precious' >one.c
 try 0 '' tower one.scm -o one
@@ -143,30 +176,28 @@ END
 try 0 '' tower hides.scm -o hides
 try 0 '#t #f 3' ./hides
 
+#@ executables
 # Executables contain only what they need of the library: docs/RUNTIME.md. Variables found by name are needed.
 program all.scm <<'END'
 (export-library)
 (print "all")
 END
 tower all.scm -o all
-smaller() { [ "$(wc -c <"$1")" -lt $(($(wc -c <all) / 2)) ] || { failed=$((failed + 1)); echo "FAILED: $1 has too much of the library"; }; }
+tower one.scm -o one
 smaller one
-finds() {                               # name expected program: compiled in both ways, and by \`tower run'
-    echo "$3" >"$1.scm"
-    for way in '' --whole; do try 0 '' tower $way "$1.scm" -o "$1"; try 0 "$2" "./$1"; done
-    try 0 "$2" tower run "$1.scm"
-}
 finds local "one" '(define (f names info symbols data rows) (string-append names (car info) "e")) (print (f "o" (list "n") 1 2 3))'
 finds quoted 'sort (1 2) #t #f' "(print 'sort \" \" ((symbol-value 'list-tail) '(0 1 2) 1) \" \" (symbol-bound? 'list-index) \" \" (symbol-bound? 'zork))"
 smaller quoted
 finds assigned '7 8' "(define x 1) (set! x 2) (set-symbol-value! 'x 7) (set-symbol-value! 'zork 8) (print x \" \" (symbol-value 'zork))"
 smaller assigned
+#@ names
 finds computed '(1 2) 5 #t #f (#t #t)' '(define mine 5) (define (s . l) (string->symbol (string-append* l)))
     (print ((symbol-value (s "list" "-tail")) (list 0 1 2) 1) " " (symbol-value (s "mi" "ne")) " " (symbol-bound? (s "list-" "index")) " " (symbol-bound? (s "zo" "rk")) " " (map procedure? (map symbol-value (list (s "app" "ly") (s "%start-" "program")))))'
 finds value '(1 2)' "(print ((car (map symbol-value '(list-tail))) '(0 1 2) 1))"
 finds evaluated '(2 3)' "(print (eval-core '(call (global list-tail) (quote (1 2 3)) (quote 1))))"
 finds described 'procedure list-index (ok? l), from lib/' "(describe 'list-index)"
 finds traced '(list-tail (0 1 2) 1)' "(trace 'list-tail) ((symbol-value 'list-tail) (list 0 1 2) 1)"
+#@ constants
 # Constants are the same object wherever they are used, and may be changed: then they refer to the heap.
 finds constant '#t ((new 1) 2 #((new 2) 0)) #t' '(define (l) (quote (1 2 #(0 0)))) (define (same) (l)) (define (vector-of l) (caddr l))
     (set-car! (l) (list (string->symbol "new") 1)) (vector-set! (vector-of (l)) 0 (list (string->symbol "new") 2))
@@ -174,6 +205,7 @@ finds constant '#t ((new 1) 2 #((new 2) 0)) #t' '(define (l) (quote (1 2 #(0 0))
     (print (eq? (l) (same)) " " (l) " " (> (%gc-count) 0))'
 echo '(export find) (define (find s) (symbol-value (string->symbol s)))' >finder.scm
 finds module '(1 2)' '(use "finder.scm") (print ((find "list-tail") (list 0 1 2) 1))'
+#@ unicode
 program names7.scm <<'END'
 (import (scheme base) (scheme write) (scheme eval))
 (display ((eval 'list-tail (environment '(scheme base))) '(0 1 2) 1))
@@ -191,6 +223,7 @@ END
 tower hello7.scm -o hello7; try 0 hello ./hello7
 tower letters7.scm -o letters7; try 0 '(#t #f)' ./letters7
 [ $(($(wc -c <letters7) - $(wc -c <hello7))) -gt 20000 ] || { failed=$((failed + 1)); echo "FAILED: hello7 has the tables of Unicode"; }
+#@ first-values
 # Variables of the library whose first value is a constant, in a library that has some more of them, compiled with -O0.
 constants=$here/constants tree=$tmp/tree
 mkdir -p "$tree/build"; cp -r "$root/bin" "$root/runtime" "$root/lib" "$tree"
@@ -204,12 +237,15 @@ for program in main names module own assigns; do
 done >constants.out
 cmp constants.out "$constants/expected" || { failed=$((failed + 1)); diff "$constants/expected" constants.out; }
 number=$((number + 1))
+#@ linkers
 # Another linker, or an older one, drops nothing; the rest is the same.
+echo "(print 'sort \" \" ((symbol-value 'list-tail) '(0 1 2) 1) \" \" (symbol-bound? 'list-index) \" \" (symbol-bound? 'zork))" >quoted.scm
 for flags in -Wl,-z,nostart-stop-gc -Wl,--no-gc-sections -fuse-ld=gold; do
     case $flags in -fuse*) command -v ld.gold >/dev/null || continue ;; esac
     LDFLAGS=$flags tower quoted.scm -o quoted; try 0 'sort (1 2) #t #f' ./quoted
 done
 
+#@ ends
 # Files that are open when the program ends, in whichever way, are complete.
 program ends.scm <<'END'
 (define how (string->symbol (car (command-line))))
@@ -248,6 +284,7 @@ try 0 'all of it' cat end1
 tower ends7.scm -o ends7; rm -f end1; ./ends7 2>/dev/null
 try 0 'all of it' cat end1
 
+#@ lines
 # `tower run' calls procedures of the library, which is in the compiler, by their names in C. %make-port and make-port
 # had the same but for a number, and that was another one there: the fields of new ports were wrong.
 program port8.scm <<'END'
@@ -285,6 +322,7 @@ END
 mkfifo in answers
 try 0 'as expected' sh -c 'timeout 60 sh return.sh >got 2>&1; diff got expected && echo as expected'
 
+#@ texts
 # The text of a file, when compiled
 mkdir -p texts; printf 'a "b"\\\n\377' >texts/some.txt
 echo '(define s (include-string "texts/some.txt")) (print (string-length s) (byte-ref s 7)) (write s)' >text.scm
@@ -308,6 +346,7 @@ try 0 one tower run 'a directory/a program.scm'
 try 0 '' tower 'a directory/a program.scm' -o 'a directory/a program'
 try 0 one './a directory/a program'
 
+#@ warnings
 # ---- Warnings and errors say where
 program warnings.scm <<'END'
 (define (f x) (+ x 1))
@@ -336,26 +375,18 @@ try 65 'twice.scm:3: warning: f is defined twice, before at twice.scm:1' tower -
 cp -r "$root/lib" lib-with-effect; echo '(set! %operand-rules 1)' >>lib-with-effect/errors.scm
 echo 1 >nothing.scm
 try 65 "lib/errors.scm:$(wc -l <lib-with-effect/errors.scm): only definitions can be in the library" "$root/build/tower-compiler" nothing.scm --library lib-with-effect/ -o nothing.c
+#@ numbers-of-arguments
 # the library's procedures, which are not in the program: too few, too many, in a procedure not called
-wrong_number() {                        # program, warning, error
-    echo "$1" >wrong.scm
-    for how in "tower run wrong.scm" "tower wrong.scm -o wrong" "tower --whole wrong.scm -o wrong"; do
-        rm -f wrong
-        case $how in
-            *run*) if [ "$3" ]; then try 70 "$3" $how; else try 0 fine $how; fi ;;
-            *) try 0 "$2" $how; if [ "$3" ]; then try 70 "$3" ./wrong; else try 0 fine ./wrong; fi ;;
-        esac
-    done
-    try "$([ "$3" ] && echo 70 || echo 0)" "$2" tower run wrong.scm
-}
 wrong_number '(define (f k) (table-ref (make-table) k)) (print "fine")' 'wrong.scm:1: warning: table-ref takes 3 arguments, here it gets 2' ''
 wrong_number '(print "fine") (string-split "a b")' 'wrong.scm:1: warning: string-split takes 2 arguments, here it gets 1' 'takes 2 arguments (s separator), got 1'
 wrong_number '(define (f . l) (string-upcase "a" l)) (print (f))' 'wrong.scm:1: warning: string-upcase takes 1 argument, here it gets 2' 'takes 1 argument (s), got 2'
 wrong_number '(print (string-join))' 'wrong.scm:1: warning: string-join takes 2 arguments, here it gets 0' 'takes 2 arguments (strings separator), got 0'
+#@ numbers-in-r7rs
 wrong_number '(import (scheme base) (scheme write)) (define (f k) (list-tail k)) (display "fine")' 'wrong number of arguments in call to list-tail' ''
 wrong_number '(import (scheme base) (scheme write)) (display "fine") (list-tail (list 1))' 'wrong number of arguments in call to list-tail' 'takes 2 arguments (l k), got 1'
 wrong_number "(print \"fine\") (define (g k) (if (= k 1) 'right (odd?))) (print (g 1))" 'wrong.scm:1: warning: odd? takes 1 argument, here it gets 0' ''
 wrong_number '(print "fine") (let ((f parallel-map)) (f))' 'wrong number of arguments in call to parallel-map' 'takes 2 arguments (f l), got 0'
+#@ inlined
 # A procedure that got inlined may also call what it was given in ways that are wrong, but not reached.
 program fits.scm <<'END'
 (define (both) (values 1 2))
@@ -384,6 +415,7 @@ END
 try 0 '' env TOWER_MEMORY=500 tower recursive.scm -o recursive
 try 0 '14' ./recursive
 
+#@ names-in-c
 # The names of procedures in C: never the same for two symbols, as others jump to them. See procedure-c-name.
 program clashes.scm <<'END'
 ;; Names that differ only in characters that C does not have, or that look like what the compiler makes itself.
@@ -404,6 +436,7 @@ for how in "tower run clashes.scm" "tower clashes.scm -o clashes" "tower --whole
     if [ -x clashes ]; then try 0 '' ./clashes; fi
     [ "$(cat out)" = "$clashes" ] || { failed=$((failed + 1)); echo "FAILED: $how"; cat out; }
 done
+#@ wrong-module
 # in a module, and there from the REPL
 program wrong-module.scm <<'END'
 (export never not-taken through)
@@ -414,18 +447,8 @@ END
 wrong_number '(use "wrong-module.scm") (print "fine") (print (not-taken 1)) (through)' '' 'takes 2 arguments (f l), got 0'
 echo '(use "wrong-module.scm") (print (not-taken 1)) (never 1)' >typed
 try 0 'takes 2 arguments (t k), got 1' sh -c 'tower <typed 2>&1'
+#@ backtraces
 # Backtraces show procedures that were inlined, in all modes, and from other modules
-backtrace() {                           # program, then its frames, one for each argument
-    program=$1; shift; printf '  %s\n' "$@" >expected
-    for how in "tower run" "tower run" separate --whole; do    # run: compiled now, and before
-        case $how in
-            tower*) $how $program >out 2>&1 ;;
-            *) tower ${how#separate} $program -o wrong >out 2>&1 && ./wrong >out 2>&1 ;;
-        esac
-        number=$((number + 1))
-        grep '^  [0-9]' out | sed 's/\(inlined-part.scm\):[0-9]*/\1/' | cmp -s - expected || { failed=$((failed + 1)); echo "FAILED: frames of $program, $how:"; cat out; }
-    done
-}
 program inlined.scm <<'END'
 (define (total l)
   (+ (car l)
@@ -437,9 +460,11 @@ END
 backtrace inlined.scm '0 in total (inlined.scm:2)' '1 in show (inlined.scm:4)' '2 in %main'
 sed 's/print/display/; 1i (import (scheme base) (scheme write))' inlined.scm >inlined-r7.scm
 backtrace inlined-r7.scm '0 in total (inlined-r7.scm:2)' '1 in show (inlined-r7.scm:5)' '2 in %main'
+#@ backtraces-modules
 echo '(export second) (define (second l) (car (cdr l)))' >inlined-part.scm
 echo '(use "inlined-part.scm") (define (twice l) (+ 1 (second l))) (print (twice (list 1)))' >inlined-main.scm
 backtrace inlined-main.scm '0 in second (inlined-part.scm)' '1 in twice (inlined-main.scm:1)' '2 in %main'
+#@ backtraces-more
 # in a loop, at a call, and in a tail call
 program inlined-loop.scm <<'END'
 (define (item v i) (vector-ref v (+ i i)))
@@ -451,6 +476,7 @@ echo '(define (use f) (+ 1 (f 1))) (define (try-it x) (list (use x))) (print (tr
 backtrace inlined-call.scm '0 in use (inlined-call.scm:1)' '1 in try-it (inlined-call.scm:1)' '2 in %main'
 echo '(define-record point x y) (define (norm p) (+ (point-x p) (point-y p))) (print (norm 5))' >inlined-record.scm
 backtrace inlined-record.scm '0 in norm (inlined-record.scm:1)' '1 in %main'
+#@ assigned
 program assigns.scm <<'END'
 (define (sort l) l)
 (set! sort reverse)
@@ -482,6 +508,7 @@ program quiet.scm <<'END'
 (print (my-or #f (later 1 2)) (command-line) (apply + '(1 2)) (vector-length (make-vector 3 0)))
 END
 tower run quiet.scm >out 2>&1; echo '(mine 1 2)()33' | cmp -s - out || { failed=$((failed + 1)); echo "FAILED: quiet.scm"; cat out; }
+#@ syntax
 program made.scm <<'END'
 (print 1)
 (print
@@ -502,6 +529,7 @@ program made.scm <<'END'
      (my y)))
 END
 try 65 'made.scm:4: bad syntax (let ((y)) 1) in (my y)' tower run made.scm
+#@ syntax-of-macros
 # what a macro of the library does not check fails inside of it
 inside() {                              # form, message
     printf '(define g 1)\n(define (f x)\n  (print x)\n  %s)\n' "$1" >inside.scm
@@ -524,6 +552,7 @@ printf '(print 1)\n(include "nosuch.scm")\n' >inside.scm
 try 65 'error: inside.scm:2: cannot open file: "' tower run inside.scm
 printf '(print 1)\n(include "inside.scm")\n' >outside.scm
 try 65 'error: inside.scm:2: cannot open file: "' tower run outside.scm
+#@ syntax-of-r7rs
 printf '(import (scheme base)\n  (only (scheme write) wriet))\n' >inside.scm
 try 65 'error: inside.scm:2: not exported by the library: wriet' tower run inside.scm
 printf '(define-library (a)\n  (export f)\n  (import (scheme base)))\n(import (a))\n' >inside.scm
@@ -546,6 +575,7 @@ mistake '(print (let loop ((x 1) (x 2)) x))'
 echo '(define-record-type point (make-point x) point? (x point-x))' >r7rs.scm
 try 65 "r7rs.scm:1: \`define-record-type' is for R7RS programs" tower run r7rs.scm
 
+#@ variables
 # ---- Variables that are assigned and captured are shown with their values
 program cells.scm <<'END'
 (define (counter n) (lambda () (set! n (+ n 1)) n))
@@ -577,6 +607,7 @@ END
 try 70 'not an output port: 5'         tower run no-port.scm
 try 70 ' in f (no-port.scm:1)'          tower run no-port.scm
 
+#@ output
 # ---- Output that fails
 program much.scm <<'END'
 (let loop ((i 0)) (print i) (loop (+ i 1)))
@@ -615,17 +646,21 @@ if script -qec true /dev/null >/dev/null 2>&1; then
     try 124 'name? ' script -qec "timeout 30 tower run slowly.scm" /dev/null
 fi
 
+#@ mistakes
 # Small programs with one mistake each, see there: what tower run and the REPL say.
 if command -v python3 >/dev/null; then
     "$root/tests/compiler/fuzz/mistakes.py" --count 20 --modes run,repl --jobs 2 || failed=$((failed + 1))
 fi
 
+#@ kept
 "$here/parts.sh" || failed=$((failed + 1))
 
+#@ leftovers
 # Builds that fail or are ended leave nothing behind.
 if command -v python3 >/dev/null; then
     "$here/leftovers.py" || failed=$((failed + 1))
 fi
 
+#@end
 [ $failed = 0 ] && echo "command line: $number tests passed"
 exit $failed
