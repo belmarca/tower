@@ -54,11 +54,11 @@ mkdir -p "$tree/build"
 for d in bin src lib runtime tests tools bench examples docs seed; do
     rm -rf "${tree:?}/$d"; cp -rp "$d" "$tree/$d" || exit 1
 done
-cp -p Makefile README.md "$tree"
+cp -p Makefile README.md VERSION "$tree"
 find "$tree" -name .tower -prune -exec rm -rf {} +
 { echo '#define GENERATIONAL 1'; cat runtime/c/word.h; } >"$tree/runtime/c/word.h"
 touch -r runtime/c/word.h "$tree/runtime/c/word.h"
-for f in seed version stage1.c stage2.c; do cp -p "build/$f" "$tree/build/$f"; done
+for f in seed version about stage1.c stage2.c; do cp -p "build/$f" "$tree/build/$f"; done
 for f in compiler r7rs; do cp -p "build/tower-$f-generational" "$tree/build/tower-$f"; done
 cp -p build/runtime-generational.a "$tree/build/runtime.a"; cp -p build/runtime-generational.a "$tree/build/runtime-generational.a"
 

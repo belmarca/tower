@@ -148,7 +148,8 @@ void heap_init(void)
 /* ---- Cards, with GENERATIONS ---------------------------------------------------- */
 
 #ifdef GENERATIONAL
-unsigned char card[CARDS];                                  /* see STORE in vm.h */
+unsigned char card_of_generational_collector[CARDS];        /* see STORE in vm.h */
+#define card  card_of_generational_collector
 
 #define CARD_WORDS   (((size_t)1 << CARD_SHIFT) / sizeof(word))
 #define BLOCK_CARDS  (BLOCK_WORDS / CARD_WORDS)
@@ -1013,9 +1014,10 @@ static void collect(struct processor *P, int nobody_helps)
 #ifdef GENERATIONAL
     if (!everything) { plan_generations(space); return; }   /* some of what is old may be garbage: only when all is collected can we tell */
     size_t new = space;
-    /* What gets old and dies then may take twice what is alive, less the new objects, or as much if that is more. The
-    ** old objects are copied half as often as if it were half of that, and the most in use is hardly more. */
-    space += live > 2 * new ? 2 * (live - new) : live > 2 ? live : 2;
+    /* What gets old and dies then may take twice what is alive, less the new objects; and at least as much as is alive, and
+    ** as a round of new objects: with less than that, a program with little data collects everything every second time. */
+    size_t old = live > new ? live : new;
+    space += live > 2 * new ? 2 * (live - new) : old;
 #else
     if (space < 2 * live) space = 2 * live;
 #endif

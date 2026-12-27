@@ -600,7 +600,7 @@ __attribute__((cold)) void rt_stopped(int *pause);
 #else
 /*
 ** Code for the generational collector defines GENERATIONAL (docs/GENERATIONS.md). Most of its collections look only at new objects, and must be
-** told which old ones may point to them. For this, memory is divided into cards of 512 bytes, each with a byte in the table `card`,
+** told which old ones may point to them. For this, memory is divided into cards of 512 bytes, each with a byte in a table,
 ** and whoever stores a pointer marks the card of the place it is stored in:
 **
 **     address of the place:   | ignored |  number of the card (27 bits)  | 9 bits |
@@ -617,9 +617,9 @@ __attribute__((cold)) void rt_stopped(int *pause);
 */
 # define CARD_SHIFT      9
 # define CARDS           ((size_t)1 << 27)
-extern unsigned char card[CARDS];                           /* the system gives memory only to the parts in use */
+extern unsigned char card_of_generational_collector[CARDS]; /* the name says why the linker or loader misses it, if somebody mixes both */
 # define CARD_NUMBER(p)  (((word)(uintptr_t)(p) >> CARD_SHIFT) % CARDS)
-# define WRITTEN(place)  __atomic_store_n(&card[CARD_NUMBER(&(place))], 1, __ATOMIC_RELAXED)
+# define WRITTEN(place)  __atomic_store_n(&card_of_generational_collector[CARD_NUMBER(&(place))], 1, __ATOMIC_RELAXED)
 
 # define NEEDS_NO_MARK(v)  (__builtin_constant_p(IS_POINTER(v)) && !IS_POINTER(v))
 

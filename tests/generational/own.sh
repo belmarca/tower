@@ -64,7 +64,7 @@ try 64 "TOWER_GC is fast" env TOWER_GC=fast "$tower" main.scm
 try 64 "only with the copying collector" "$tower" --gc=generational record main.scm
 try 64 "only with the copying collector" "$tower" --gc=generational explore main.scm
 # A running program that loads code for the other one; and what the linker says of a module for the other one
-try 65 "another garbage collector" env TOWER_GC=generational "$root/build/tower-compiler" --library "$root/lib/" --run main.scm
+try 65 "undefined symbol: card_of_generational_collector" env TOWER_GC=generational "$root/build/tower-compiler" --library "$root/lib/" --run main.scm
 try 65 "another garbage collector" env TOWER_GC= "$root/build/tower-compiler-generational" --library "$root/lib/" --run main.scm
 gcc -std=gnu23 -w -I"$root/runtime/c" main.c "$root"/runtime/c/*.c -o mixed -lm -lpthread >out 2>&1 && { failed=$((failed + 1)); echo "FAILED: linked with the runtime for the other collector"; }
 grep -q linked_modules out || { failed=$((failed + 1)); cat out; }

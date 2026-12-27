@@ -75,8 +75,7 @@ scans all of them, then and from now on, as there are strings among them.
 
 ## When everything is collected
 
-New objects are collected when four times as much has been allocated as was found alive the last time, within the same bounds as for the other collector. New and old together may take
-twice what survived the last collection of everything, or as much more than that as one round of new objects takes. When there is
+New objects are collected when four times as much has been allocated as was found alive the last time, within the same bounds as for the other collector. What gets old after a collection of everything may take twice what survived it, less one round of new objects, and at least as much as such a round. When there is
 no room for such a round any more, the next collection is of everything. So it is
 
 - when an allocation finds no room, before that is an error, and always near the limit of memory: only a collection of everything can tell what is alive;
