@@ -153,6 +153,10 @@ def check(compiler, directory):
     step("search", [control("R"), "f -"], "search f -: (^f -5)")
     step("and evaluate", [RETURN], "> (f -5)", "5", "> ")
     step("a comment and a parenthesis in it", ["(+ 1 ; one (", RETURN, "2)", RETURN], "> (+ 1 ; one (", "     2)", "3", "> ")
+    r.type("(let loop () (loop))", RETURN)
+    time.sleep(1)                                 # so that it runs
+    step("control-C stops a program", [control("C")], *(["^Cerror: interrupted; ,go to go on", "  0 in loop (typed:19)", "1> "] if compiler == "tower-compiler" else ["1> "]))
+    step("the prompt of an error", [",q", RETURN], "1> ,q", "> ")
     step("the program can read a line", ["(begin (define l (read-line)) (string-length l))", RETURN, "seven77", RETURN], "seven77", "7", "> ")
     r.type(control("D"))
     r.ended()

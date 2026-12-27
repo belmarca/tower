@@ -5,8 +5,9 @@ The commands of the REPL, each with an example: from a macro to the machine code
 
 | | |
 |---|---|
+| [type](#typing) and edit | arrows, tab, control-R ... |
 | [compile](#compile-all-or-one-procedure) all, or one procedure | `,compile` `,compile name ...` |
-| [measure](#measure) | `,time e` `(time e)` `,profile e` |
+| [measure](#measure) | `,time e` `(time e)` `,bench e` `,profile e` |
 | [see what becomes of it](#from-scheme-to-machine-code) | `,ir name` `,c name` `,cpp name` `,asm name` |
 | [expand macros](#macros-step-by-step), once or step by step | `,m e` `,expand e` |
 | [go step by step](#step-by-step-through-an-expression) | `,step e` `,step` `,next` `,go` |
@@ -14,6 +15,25 @@ The commands of the REPL, each with an example: from a macro to the machine code
 | [look at values](#any-value) | `,d e` `,s name` |
 | [change code that runs](#change-code-that-runs) | `(import (m))`, in the core language `(use "m.scm")` |
 | [assembly](#assembly) of your own | `define-host` |
+
+## Typing
+
+At a terminal, an expression is edited as a whole, however many lines it has. Return ends it when it is complete, and else starts the next line, indented. The
+parenthesis at the cursor and its partner are shown. The keys are those of GNU Readline and Emacs:
+
+| | |
+|---|---|
+| left, right; home, end or control-A, control-E | move; with control or alt, or alt-B and alt-F, by words |
+| up, down or control-P, control-N | to another line, and from the first or last one to older and newer expressions |
+| tab | complete a name, a command, or a file in a string; if there are several, show them |
+| control-R | search the history while you type; again: an older one; control-G: leave it |
+| control-K, control-U, control-W, alt-D | delete to the end of the line, to its start, the word before, the word after |
+| control-Y; control-_ | insert what was deleted; undo |
+| alt-Return | a new line, though the expression is complete |
+| control-L; control-C; control-D | clear the screen; forget what was typed; leave, if nothing is typed |
+
+The history is kept in `~/.tower_history`, which only you can read; `TOWER_HISTORY` names another file. `TOWER_EDITOR=no` turns the editor off; without a terminal, or with
+`TERM=dumb` as in Emacs, it is off.
 
 ## Compile all, or one procedure
 
@@ -40,12 +60,22 @@ If you define a compiled procedure again, those compiled before may still call t
 
 ## Measure
 
-`,time e` is a command; `(time e)` is an expression with the value of `e`, for any place in a program (from `(tower time)`, if a program has imports). It writes to standard error.
+`(time e)` is an expression with the value of `e`, for any place in a program (from `(tower time)`, if a program has imports). It writes to standard error. `,time e` is the same as a command.
 
 ```repl
-> (define (squares n) (map (lambda (i) (* i i)) (iota n)))
+> (define (squares n) (if (= n 0) '() (cons (* n n) (squares (- n 1)))))
 > ,time (length (squares 1000))
 > (+ 1 (time (apply + (squares 1000))))
+```
+
+The first run of anything is slow: neither the code nor the data are in the caches of the processor. So a single run of a few microseconds says little. `,bench e`
+evaluates `e` for about a second. Here is what `,compile` brings:
+
+```repl
+> (define (fib n) (let loop ((n n) (a 0) (b 1)) (if (= n 0) a (loop (- n 1) b (+ a b)))))
+> ,bench (fib 80)
+> ,compile fib
+> ,bench (fib 80)
 ```
 
 `,profile e` says where the time goes, by procedure and by line: [DEBUGGING.md](DEBUGGING.md#profiles).
@@ -91,8 +121,9 @@ In the second one, `t.2` is not the `t` of the program: the macro is hygienic.
 
 ## Step by step through an expression
 
-`,step e` evaluates `e` and stops at the first call of a procedure of yours. Then `,step` goes to the next call or line, into calls; `,next` to the next line, past calls; `,go` goes on to the
-end. An empty prompt line does nothing. At each stop you are in the REPL, inside of the program: variables have their values, and any expression works.
+`,step e` evaluates `e` and stops at the first call of a procedure of yours. Then `,step` goes to the next
+expression, however small, into calls, too; `,next` to the next line, past calls; `,go` goes on to the end. We always stop *before* the expression that is shown; only when a call
+returns, there is a stop after it, with its value. At each stop you are in the REPL, inside of the program: variables have their values, and any expression works.
 
 ```scheme shapes.scm
 (define (area w h)
@@ -112,7 +143,10 @@ end. An empty prompt line does nothing. At each stop you are in the REPL, inside
 1> l
 1> ,step
 1> ,step
+1> ,step
 1> (* 10 w)
+1> ,next
+1> ,next
 1> ,b
 1> ,go
 > ,q

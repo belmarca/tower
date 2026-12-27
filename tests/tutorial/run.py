@@ -119,9 +119,17 @@ def run_commands(lines, directory, environment):
 VARYING = re.compile(r"(?<=[A-Za-z][._])\d+|(?<=OBJECT_AT\()\d+|\d+(?= ms$| microseconds)| *\d+\.\d%|\d+\.\d{3} ms.*")
 
 
+REPORT = re.compile(r"    .*(real time|cpu time|no collections|collections?, |bytes allocated|page faults| per run)")     # of ,time and ,bench
+
+
+def without_numbers(line):
+    m = REPORT.match(line)
+    return m[1] if m else VARYING.sub("N", line)
+
+
 def same(expected, seen):
     """Is this what the text says?"""
-    expected, seen = ([VARYING.sub("N", line) for line in lines] for lines in (expected, seen))
+    expected, seen = ([without_numbers(line) for line in lines] for lines in (expected, seen))
     pattern = ""
     for line in expected:
         if line.strip() == "...":

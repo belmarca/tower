@@ -327,7 +327,7 @@ The REPL and files without imports have these names. With `tower --safe`, all te
 
 ## (tower time)
 
-`(time e)`: the value of `e`; on standard error, how long it took by the clock on the wall, and how many garbage collections there were meanwhile. The REPL and files without imports have it.
+`(time e)`: the value of `e`; on standard error, how long it took, by the clock on the wall and of all processors, garbage collections, bytes allocated, and page faults. The REPL and files without imports have it.
 
 ## (tower schedules)
 

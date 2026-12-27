@@ -43,7 +43,8 @@ from the seed, and is needed too when `make quick` fails though the sources are 
   error, the REPL runs inside the failed computation: look at any frame, evaluate
   expressions there, or return a value and let it go on. The same for native programs:
   `bin/tower debug prog.scm`. There, control-C stops any loop, and shows its variables.
-  Traces, breakpoints, going on line by line: [DEBUGGING](docs/DEBUGGING.md).
+  Traces, breakpoints, going on line by line: [DEBUGGING](docs/DEBUGGING.md). From a macro to the C and the
+  machine code of a procedure, with an example for each command: [REPL](docs/REPL.md).
 - **Races are found, not awaited.** `bin/tower explore prog.scm` runs a small concurrent program
   under all schedules of its threads, and shows the first that goes wrong, step by step.
 - **Going back in time.** `bin/tower record prog.scm` writes a small log of the run, with threads; `bin/tower replay
@@ -122,14 +123,14 @@ In the core language: `bin/tower run --core primes.scm`.
 - [PROJECTS](docs/PROJECTS.md): `tower new`, `build`, `test`; libraries of a project, and projects that use others
 - [REPORT-2026-12-27](docs/REPORT-2026-12-27.md): the latest measurements against Chez, Gambit, Bigloo and C, and what changed
 - [ARRAYS](docs/ARRAYS.md): a proposal for numerical code, with first measurements against numpy
+- [REPL](docs/REPL.md): line editing, and what the REPL shows: expansion, C, machine code, time; each with an example
 - [DEBUGGING](docs/DEBUGGING.md): backtraces, traces, breakpoints, profiles
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened
 
 ## Requirements
 
 Linux on x86-64, GCC 15 or later (for `musttail` and `preserve_none`), make, and awk (any). gcc is also needed to
-*use* the system: `tower run`, `,compile` and host code call it. If `rlwrap` is installed, the REPL has
-line editing and history.
+*use* the system: `tower run`, `,compile` and host code call it. `,asm` also needs `objdump`.
 
 Executables need nothing of Tower where they run, and no gcc unless they compile code themselves: only glibc. How new it must be depends on
 the one they were made with: made with glibc 2.43, they need 2.38. So compile on the oldest system that is to run them. 2.36 is the

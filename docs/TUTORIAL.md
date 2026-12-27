@@ -18,8 +18,7 @@ Times, and the numbers in names like `x.123`, will be different for you.
 11. [An interpreter that disappears](#11-an-interpreter-that-disappears)
 12. [The bootstrap](#12-the-bootstrap)
 
-Build it first, with `make -j8`. For line editing and history in the REPL, install `rlwrap`:
-`bin/tower` uses it if it is there. The first eight parts are about the core language, in which the system is written, so the REPL there is `tower --core`; Scheme is [part 9](#9-standard-scheme). Below, `tower` is `bin/tower`; put it in your path, or
+Build it first, with `make -j8`. The first eight parts are about the core language, in which the system is written, so the REPL there is `tower --core`; Scheme is [part 9](#9-standard-scheme). Below, `tower` is `bin/tower`; put it in your path, or
 make a link to it.
 
 ## 1. The REPL, and errors
@@ -85,8 +84,8 @@ traced: (sum)
 traced: ()
 ```
 
-`,break` stops at them, and so before anything went wrong. From there, `,step` goes to the next call or
-line, `,next` to the next line, and `,go` lets the program run on.
+`,break` stops at them, and so before anything went wrong. From there, `,step` goes to the next
+expression, `,next` to the next line, and `,go` lets the program run on.
 
 ```repl
 > ,break average
@@ -95,10 +94,10 @@ breakpoints: (average)
 stopped at a call of average
   0 in average (typed:...): l = (4 5 6)
 1> ,next
-stopped at typed:4: (let ((s ...)) (/ s (length l)))
+stopped at typed:4, before (let ((s ...)) (/ s (length l)))
   0 in average (typed:...): l = (4 5 6)
 1> ,next
-stopped at typed:5: (/ s (length l))
+stopped at typed:5, before (/ s (length l))
   0 in average (typed:...): l = (4 5 6), s = 15
 1> s
 15
@@ -203,13 +202,23 @@ into machine code, and replaces them in the running system.
 ```repl
 > (define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
 > ,time (fib 27)
+(fib 27)
+    55.9 ms real time
+    55.5 ms cpu time (55.5 ms user, 0 ns system)
+    no collections
+    20339888 bytes allocated
+    0 minor and 0 major page faults
 196418
-(70932 microseconds)
 > ,compile
 compiled 11 procedures in 810 ms
 > ,time (fib 27)
+(fib 27)
+    4.17 ms real time
+    4.05 ms cpu time (4.08 ms user, 0 ns system)
+    no collections
+    16 bytes allocated
+    0 minor and 0 major page faults
 196418
-(4289 microseconds)
 ```
 
 In between, there is an intermediate language, small enough to be described in
@@ -481,7 +490,7 @@ of the program remains compiled.
 
 ```repl tower debug --core -b words.scm:9 -t longest words.scm input
 (longest ("the" "cat" "and" "dog" "bird"))
-stopped at words.scm:9: (car words)
+stopped at words.scm:9, before (car words)
   0 in longest (words.scm:8): words = ("the" "cat" "and" "dog" "bird")
 1> ,b
   0 in longest (words.scm:8): words = ("the" "cat" "and" "dog" "bird")

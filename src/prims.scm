@@ -117,7 +117,7 @@
     (%load-module 1) (%run-command 1) (%temporary-directory 1) (%remove-directory 1) (command-line 0) (%on-signal 2) (%replay 3)
     (%change-files 3) (%file-status 2) (%open-directory 1) (%next-entry 1) (%real-path 1) ; for lib/files.scm
     (%start-program 2) (%wait-for-program 1)
-    (%ready? 1) (%wall-clock 0) (%gc-count 0))) ; for lib/r7rs/
+    (%ready? 1) (%wall-clock 0) (%gc-count 0) (%usage 1))) ; for lib/r7rs/
 
 (define primitive-table
   (let ((t (make-table)))

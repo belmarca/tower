@@ -62,7 +62,7 @@ done > "$tmp/loaded"
 check loaded
 check mistakes
 if command -v python3 > /dev/null; then
-    timeout 120 python3 tests/debug/control-c.py build/tower-compiler --repl > "$tmp/control-c" 2>&1
+    TOWER_EDITOR=no timeout 120 python3 tests/debug/control-c.py build/tower-compiler --repl > "$tmp/control-c" 2>&1
     check control-c
 fi
 # The variables of interpreted procedures, wherever the error is; tail calls stay proper
@@ -104,10 +104,10 @@ check native
 # Compiling some procedures only, (time e), machine code: of that only whether it is there
 for language in --core --r7rs; do
     timeout 120 bin/tower $language < tests/debug/commands.in 2>&1 |
-        sed -E 's/ in [0-9]+ ms$//; s/: [0-9]+\.[0-9]{3} ms.*/: N ms/; /^ +[0-9a-f]+:\t/d; /^\t\t\t[0-9a-f]+: R_/d; /^$/d; s/^[> ]*[0-9a-f]{16} /machine code: /' | uniq
+        sed -E 's/ in [0-9]+ ms$//; s/^    .*(real time|cpu time|no collections|bytes allocated|page faults| per run).*/    N \1/; /^ +[0-9a-f]+:\t/d; /^\t\t\t[0-9a-f]+: R_/d; /^$/d; s/^[> ]*[0-9a-f]{16} /machine code: /' | uniq
 done > "$tmp/commands"
 check commands
-if command -v python3 > /dev/null; then timeout 120 python3 tests/debug/reload.py && echo "reload: ok" || { echo "reload: FAILED"; failures=1; }; fi
+if command -v python3 > /dev/null; then timeout 120 python3 tests/debug/editor.py || failures=1; timeout 120 python3 tests/debug/reload.py && echo "reload: ok" || { echo "reload: FAILED"; failures=1; }; fi
 # without the numbers of variables in the IR, which change with the library
 timeout 120 bin/tower < tests/debug/compiled.in 2>&1 | sed -E 's/([a-z?])\.[0-9]+/\1/g' > "$tmp/compiled"
 check compiled

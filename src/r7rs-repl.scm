@@ -40,7 +40,7 @@
         (let* ((distinct (remove-shadowed variables)) (module (cdr our-world)) (set (add-scope (new-scope) (module-scopes module)))
                (vars (bind-variables! (map car distinct) set x))
                (body (expanding (lambda () (in-our-world (lambda () (in-module module (lambda () (expand-r7rs x set)))))))))
-          (eval-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) body))))))
+          (run-core (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) body))))))
 
 ;; (import set ...) typed again loads a library again if its file, or one that it includes, has changed; with it, all those that import it,
 ;; as they may use its macros. The variables get their new values: so procedures defined here, and threads that run, call the new
@@ -186,12 +186,12 @@
     (define line #f)                     ; that of the expression around
     (define (mark x expand)
       (let* ((place (identity-ref source-places x #f)) (outer line)
-             (new? (and place (string=? (car place) (written-file source)) (not (eqv? (cdr place) outer)))))
+             (ours? (and place (string=? (car place) (written-file source)))) (new? (and ours? (not (eqv? (cdr place) outer)))))
         (if new? (set! line (cdr place)))
         (let ((e (expand)) (here line))
           (set! line outer)
-          (if (or (not new?) (not (pair? e)) (memq (car e) '(quote global lambda))) e
-              (list 'begin (list 'call '(global %at-line) (list 'quote (position-in source here)) (list 'quote (core-source (strip x)))) e)))))
+          (if (or (not ours?) (not (pair? e)) (memq (car e) '(quote global lambda))) e
+              (with-stop-before (not new?) (position-in source here) (core-source (strip x)) e)))))
     (expanding
       (lambda ()
         (in-our-world

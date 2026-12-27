@@ -209,11 +209,11 @@
 ;; ---- Completion ----------------------------------------------------------------------------------
 
 (define command-names
-  '("asm" "b" "break" "c" "compile" "cpp" "d" "expand" "explain" "f" "go" "help" "in" "ir" "load" "m" "next" "profile" "q" "return" "s" "step" "time" "trace" "unbreak"
+  '("asm" "b" "bench" "break" "c" "compile" "cpp" "d" "expand" "explain" "f" "go" "help" "in" "ir" "load" "m" "next" "profile" "q" "return" "s" "step" "time" "trace" "unbreak"
     "untrace"))
 (define (names-to-complete)                    ; symbols; for R7RS see src/r7rs-repl.scm
   (append '(begin case cond define define-macro define-record do if lambda let let* letrec match quasiquote quote set! unquote)
-          (table-keys macro-table) (map car primitive-list) library-procedures (map car definitions)))
+          (table-keys macro-table) (map car primitive-list) library-procedures (table-keys own-globals)))
 
 ;; (start . texts): what may stand in place of the text from start to the cursor.
 (define (completions)
@@ -247,7 +247,7 @@
     (cond ((null? l) (write-string "\x7;" stdout) (flush-output stdout))
           ((> (string-length (common-start l)) (string-length word))
            (insert! (substring (common-start l) (string-length word) (string-length (common-start l)))))
-          ((pair? (cdr l)) (leave-text) (show-columns l)))))
+          ((pair? (cdr l)) (draw prompt) (leave-text) (show-columns l)))))
 (define (show-columns l)
   (define shown (if (> (length l) 120) (list-head l 120) l))
   (define width (+ 2 (fold-left (lambda (n s) (max n (string-length s))) 0 shown)))

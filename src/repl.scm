@@ -23,7 +23,8 @@
   ,m expression       expand the macro call at its head, once
   ,expand expression  go on until there is none; in R7RS: also inside, and show where
                       each macro is defined
-  ,time expression    how long does it take?
+  ,time expression    how long does it take, and how much memory?
+  ,bench expression   evaluate it many times, for about a second: how long does it take each time?
   ,in name            go on in another language, defined with define-language;
                       ,out ends that
   ,profile expression  where does it spend its time? (,compile first: then by line)
@@ -45,7 +46,7 @@
   ,break place ...    stop when this procedure is called, or at a line: file.scm:12;
                       without a place: show the breakpoints
   ,unbreak place ...  remove them; without a place: all
-  ,step               go on to the next call, or line of a procedure entered this way
+  ,step               go on, and stop before the next expression, also in what is called
   ,step expression    evaluate it, and stop at the first call of a procedure of yours
   ,next               go on to the next line, not stopping in calls
   ,q                  leave this level (or end of file: control-D)
@@ -90,6 +91,9 @@
         (begin (set! selected (list-ref frames n)) (%show-frame n selected stdout))
         (print "there are " (length frames) " frames")))
   (define (value x) (skip-end-of-line!) (evaluate x (if selected (frame-variables selected) '())))
+  (define (measured x how)
+    (set! run-with how)
+    (let ((v (value (if (and (pair? x) (eq? (car x) 'begin)) (cons* 'let '() (cdr x)) x)))) (set! run-with #f) v))
   (define (argument) (read-with-lines repl-input))
   (define (arguments) (read-from-string (read-line repl-input)))    ; the rest of the line
   (define (go-on prepare) (skip-end-of-line!) (if go (begin (prepare) (go)) (print "nothing was interrupted")))
@@ -104,9 +108,8 @@
       ((s) (let ((x (argument))) (show-source-of x (value x))))
       ((m) (let ((x (argument))) (show-source (expanding (lambda () (expand-once x))))))
       ((expand) (show-steps (argument)))
-      ((time) (let* ((x (argument)) (start (%clock)) (v (value x)) (ns (- (%clock) start)))
-                (show v)
-                (print "(" (quotient ns 1000) " microseconds)")))
+      ((time) (let ((x (argument))) (show (measured x (lambda (thunk) (%timed thunk (lambda () (write x stderr))))))))
+      ((bench) (show (measured (argument) %bench)))
       ((profile) (let ((x (argument)))
                    (start-profile!)
                    (let ((v (value x)))
@@ -131,7 +134,7 @@
       ((explain) (explain-definition (argument)))
       ((return) (let ((v (value (argument))))
                   (if resume (resume v) (print "there is nothing to return to"))))
-      ((go) (go-on void))
+      ((go) (go-on stop-stepping!))
       ((step) (if (more-on-line?) (let ((x (argument))) (step! #t) (show (value x)))
                   (go-on (lambda () (step! #t)))))
       ((next) (go-on (lambda () (step! #f))))
@@ -146,7 +149,7 @@
   (if (pair? frames) (set! selected (car frames)))
   (let loop ()
     (if (not guest?) (claim-terminal!))
-    (if (stepping?) (stop-stepping!))    ; the program has ended before
+    (if (or (stepping?) (= level 0)) (stop-stepping!))         ; the program has ended before
     (let ((go-on?
            (call/cc
             (lambda (leave)
@@ -361,7 +364,7 @@
         (let* ((distinct (remove-shadowed variables)) (vars (map (lambda (v) (new-var (car v))) distinct))
                (body (expanding (lambda () (expand-ours x (map (lambda (v var) (cons (car v) var)) distinct vars))))))
           (load-host-code!)
-          (eval-core (exact-form-here (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) (without-marks body)) #f))))))
+          (run-core (exact-form-here (list 'let (map (lambda (var v) (list var (list 'quote (cdr v)))) vars distinct) (without-marks body)) #f))))))
 (define (expand-ours x env) (car (resolve-names (list (expand x env)) source-file)))
 (define (remove-shadowed l)
   (cond ((null? l) '()) (else (cons (car l) (remove-shadowed (filter (lambda (v) (not (eq? (car v) (caar l)))) (cdr l)))))))
@@ -373,6 +376,12 @@
     (define-here! names)
     (fold-left (lambda (value item) (evaluate-item item)) (void)
                (expanding (lambda () (resolve-names l source-file))))))
+
+(define run-with #f)                     ; for ,time and ,bench: they do not measure expansion
+(define (run-core x)
+  (let ((how run-with))
+    (set! run-with #f)                   ; only once: what an error level then evaluates is not measured
+    (if how (how (eval-core (list 'lambda 'measured '() #f x #f))) (eval-core x))))
 
 ;; Those that (use "file") has found since the last time.
 (define (load-modules!)
@@ -392,10 +401,10 @@
      (let* ((e (without-marks marked)) (x (if (specialize-form? e) (with-known-values e) marked)))
        (remember-definition! name (exact-form-here (copy-core x) #t))
        (forget-lines-of! name)
-       (set-symbol-value! name (eval-core (exact-form-here (without-marks x) #f))))
+       (set-symbol-value! name (run-core (exact-form-here (without-marks x) #f))))
      (%renew-all-advice!)
      (void))
-    (_ (eval-core (exact-form-here (without-marks item) #f)))))
+    (_ (run-core (exact-form-here (without-marks item) #f)))))
 
 (define (load-file path)
   (evaluate-items (expanding (lambda () (expand-file path #f)))))
