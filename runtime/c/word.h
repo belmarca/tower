@@ -128,7 +128,7 @@ static inline word *seen(word *place) { (void)__atomic_load_n(place, __ATOMIC_AC
 **     0001 0101  0x15  #t              0110 0101  0x65  moved
 **     0010 0101  0x25  ()              1000 0101  0x85  character
 **     0011 0101  0x35  void            0000 1101  0x0D  object header
-**     0100 0101  0x45  eof
+**     0100 0101  0x45  eof                0111 0101  0x75  clauses
 */
 #define FALSE    ((word)0x05)
 #define TRUE     ((word)0x15)
@@ -137,6 +137,8 @@ static inline word *seen(word *place) { (void)__atomic_load_n(place, __ATOMIC_AC
 #define EOFVAL   ((word)0x45)    /* not EOF: stdio.h has that name */
 #define UNBOUND  ((word)0x55)    /* in a global with no value yet  */
 #define MOVED    ((word)0x65)    /* GC only: "a forwarding address follows" */
+
+#define CLAUSES  ((word)0x75)    /* only in static closures: see CLOSURE_CODE */
 
 /* GC only: a first word saying where a pair has moved, in the bits above the 0x65. */
 #define MOVED_TO(p)       ((word)(uintptr_t)(p) << 8 | MOVED)
@@ -181,12 +183,13 @@ static inline word *seen(word *place) { (void)__atomic_load_n(place, __ATOMIC_AC
 #define HEADER(kind, n)   (((word)(n) << 16) | ((word)(kind) << 8) | HEADER_BYTE)
 
 #define IS_HEADER(w)      (LOW_BYTE(w) == HEADER_BYTE)
-#define HEADER_KIND(h)    (((word)(h) >> 8) & 0xFF)
+#define HEADER_KIND(h)    (((word)(h) >> 8) & 0x1F)
+#define HEADER_IS_RAW(h)  (((h) & 0xFF) == HEADER_BYTE && ((h) & KIND_RAW << 8))       /* a header, and its fields are raw bits? */
 #define HEADER_COUNT(h)   ((word)(h) >> 16)
 
 /*
 ** The same count as a tagged fixnum, in one shift: since kinds are < 32, the
-** three bits that land in the tag are the zeros on top of the kind.
+** three bits that land in the tag are the zeros on top of the kind. (Not for closures: below.)
 */
 #define HEADER_COUNT_FIX(h)  ((word)(h) >> 13)
 
@@ -224,7 +227,21 @@ static inline word *seen(word *place) { (void)__atomic_load_n(place, __ATOMIC_AC
 #define OBJECT_WORDS(h) \
     (1 + (HEADER_KIND(h) == KIND_STRING ? BYTES_TO_WORDS(HEADER_COUNT(h)) : HEADER_COUNT(h)))
 
-#define IS_CLOSURE(w)       HAS_KIND(w, KIND_CLOSURE)          /* (*) */
+/*
+** Closures use the three bits on top of the kind: they say how many arguments the code takes, n + 1 for n from 0 to 6. So
+** whoever calls an unknown procedure sees in one comparison that it is one, and that it takes these arguments; its code tests nothing. If the
+** bits are 0, the code looks at the number of arguments itself: vm.argc.
+** (Chez Scheme has a pointer tag for closures, and passes the number of arguments in a register.)
+**
+** The code is an address that is a multiple of 16, so it looks like a fixnum: to call it is a jump through memory.
+**
+** A procedure with several clauses has [code of the clause for n][CLAUSES][code for other numbers of arguments], if it has no free variables.
+*/
+#define CLOSURE_TAKING(n)   ((word)KIND_CLOSURE | ((word)(n) + 1) << 5)
+#define MAX_TAKEN           6
+#define IS_CLOSURE(w)       (HAS_TAG(w, TAG_OBJECT) && (KIND_BYTE(w) & 0x1F) == KIND_CLOSURE)   /* (*) */
+#define TAKES(w, n)         (HAS_TAG(w, TAG_OBJECT) && KIND_BYTE(w) == CLOSURE_TAKING(n))       /* (*) */
+#define PROCEDURE_TAKES(w, n)  (KIND_BYTE(w) == CLOSURE_TAKING(n))       /* if it is known to be a closure */
 #define CLOSURE_CODE(w)     OBJECT_FIELD(w, 1)
 #define CLOSURE_VAR(w, i)   OBJECT_FIELD(w, 2 + (i))           /* i from 0 */
 

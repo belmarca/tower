@@ -31,6 +31,3 @@ SEGMENT(rt_gc_count)
     RETURN(FIX((word)collection_count()));
 }
 
-CHECKED(rt_readyP, 1)
-CHECKED(rt_wall_clock, 0)
-CHECKED(rt_gc_count, 0)

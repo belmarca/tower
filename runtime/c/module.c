@@ -70,7 +70,7 @@ static void link_module(struct module *m)
         m->symbols[i] = s;
     }
     for (word *p = m->data, *end = p + m->data_size; p < end; )
-        if (IS_HEADER(*p) && HEADER_KIND(*p) >= KIND_RAW) p += OBJECT_WORDS(*p);
+        if (HEADER_IS_RAW(*p)) p += OBJECT_WORDS(*p);
         else {
             if (own_symbol(m, *p) && own_symbol_replaced(*p)) *p = SYMBOL_VALUE(*p);
             p++;
@@ -147,8 +147,8 @@ SEGMENT(rt_load_module)
     word all = NIL;
     while (count-- > 0) {
         word run;
-        OBJECT(run, KIND_CLOSURE, 1);
-        INIT(run, 0, CODE(first[count]->main));
+        OBJECT(run, CLOSURE_TAKING(0), 1);
+        INIT(run, 0, ENTRY(first[count]->main));
         CONS(all, run, all);
     }
     RETURN(all);
@@ -235,7 +235,3 @@ SEGMENT(rt_remove_directory)
     RETURN(VOID);
 }
 
-CHECKED(rt_load_module, 1)
-CHECKED(rt_run_command, 1)
-CHECKED(rt_temporary_directory, 1)
-CHECKED(rt_remove_directory, 1)

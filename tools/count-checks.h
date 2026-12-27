@@ -55,7 +55,7 @@ static unsigned check_type(word w)
     if (HAS_TAG(w, TAG_PAIR)) return 1 << 4;
     if (HAS_TAG(w, TAG_CONSTANT)) return LOW_BYTE(w) == CHAR_BYTE ? 1 << 8 : w == NIL ? 1 << 5 : w == FALSE ? 1 << 10 : w == TRUE ? 1 << 11 : 1 << 12;
     if (!HAS_TAG(w, TAG_OBJECT)) return 1 << 15;
-    switch (KIND_BYTE(w)) {
+    switch (KIND_BYTE(w) & 0x1F) {
     case KIND_BIGNUM: case KIND_NEGATIVE: return 1 << 1;
     case KIND_RATIO: return 1 << 2;
     case KIND_FLONUM: return 1 << 3;
@@ -113,7 +113,7 @@ static void check(struct check_site *s, word *sp, word a, const char *an, bool a
 #define IS_RECORD(w)        CHECK1(RECORD_, #w, w, HAS_KIND(w, KIND_RECORD))
 #define IS_SYMBOL(w)        CHECK1(SYMBOL_, #w, w, HAS_KIND(w, KIND_SYMBOL))
 #define IS_CHAR(w)          CHECK1(CHAR_, #w, w, LOW_BYTE(w) == CHAR_BYTE)
-#define IS_CLOSURE(w)       CHECK1(PROCEDURE, #w, w, HAS_KIND(w, KIND_CLOSURE))
+#define IS_CLOSURE(w)       CHECK1(PROCEDURE, #w, w, HAS_TAG(w, TAG_OBJECT) && (KIND_BYTE(w) & 0x1F) == KIND_CLOSURE)
 
 /* Generic operations: the usual ones pass their arguments on by other names. */
 #undef ARITHMETIC

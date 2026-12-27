@@ -334,8 +334,7 @@ word host_fail(word op, word value, word where)
 SEGMENT(rt_host_failed)
 {
     if (vm.more[0] == FALSE) TRAP(FALSE, vm.more[1], vm.more[2], vm.more[3]);
-    ARGC(1);
-    JUMP1(CODE_OF(vm.more[0]), vm.more[0], vm.more[1]);
+    JUMP1(ENTRY_OF(vm.more[0], 1), vm.more[0], vm.more[1]);
 }
 
 
@@ -428,8 +427,7 @@ void host_run(struct host_callback *c)
     FRAME(0, rt_callback_end);
     for (int i = REGISTER_ARGS + 1; i <= n; i++) MORE(i) = a[i];
     for (int i = c->count; i <= REGISTER_ARGS; i++) a[i] = NOTHING;
-    ARGC(n);
-    after_run(c, CODE_OF(f)(sp, hp, f, a[1], a[2], a[3]));
+    after_run(c, ENTRY_OF(f, n)(sp, hp, f, a[1], a[2], a[3]));
 }
 
 /*

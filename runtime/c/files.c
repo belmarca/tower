@@ -227,10 +227,3 @@ SEGMENT(rt_wait_for_program)
     RETURN(FIX(status));
 }
 
-CHECKED(rt_change_files, 3)
-CHECKED(rt_file_status, 2)
-CHECKED(rt_open_directory, 1)
-CHECKED(rt_next_entry, 1)
-CHECKED(rt_real_path, 1)
-CHECKED(rt_start_program, 2)
-CHECKED(rt_wait_for_program, 1)

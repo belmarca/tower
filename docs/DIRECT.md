@@ -188,6 +188,10 @@ Tried and rejected, by the time of the same programs (the first two on a busy ma
 - *Leaves of unknown procedures*, found by a word in front of their code. By hand in the C of sheet, for the two procedures that get half of its 21 million unknown calls, and with the
   address loaded from memory: 0.96. Only pratt and query also make many unknown calls, and most of what they call is no leaf: over all twelve programs, below 1%.
 
+A leaf that gcc does not inline is a real call in the middle of a segment, and gcc then keeps the variables elsewhere on all ways through it, also on those that never call. That made a loop of an older mbrotZ 50% longer
+in instructions, where `%check-number` was called behind a test that never holds. Since fixnums need no call for `exact?` this has no effect any more: refusing the leaf of `%check-number` changed the instructions of eleven programs of bench/real
+by less than 0.1%, and those of json by +0.2%. So it has a leaf. In general the compiler does not know which side of a test is the usual one: open.
+
 Not solved: some leaves nearly always stop, as those of `append` and `map`, which are only good for empty lists (query: 2.8 of 6.3 million tries in vain). Refusing leaves for procedures whose own recursion is not in them would also
 refuse the best (`prune` in infer: 0.7 of 7.1 million in vain).
 
@@ -214,12 +218,41 @@ itself.
 An interruption waits until the direct functions have left their frames: 5 microseconds as before when the
 stack is shallow, 30 to 110 in recursion 20000 deep (medians, busy machine).
 
+## Unknown calls, and loops around calls
+
+    (let loop ((i 0) (x 0)) (if (< i n) (loop (+ i 1) (f x)) x))          ; f is a parameter
+
+A turn took 47 instructions with an `f` that adds 1: 9 in the segment that `f` returns to, 32 in that of the loop, which it jumped to, and the rest in `f`. Now it takes 21,
+in one segment, and `f` (instructions counted in the running program, tools/count-blocks). Three things did it:
+
+- **The closure says how many arguments it takes** (VALUES.md), and the caller compares: `if (TAKES(f, 1)) jump to its code; CALL_1(f, x)`. Behind the test nothing is
+  stored, and the procedure does not test again. `CALL_1` (runtime/c/control.c) is for all the rest: rest parameters, other clauses, continuations, errors.
+- **The body of the loop is copied into the segment that its call returns to** (`emit-copies` in src/backend-c.scm). The next call pushes the frame that was just popped, at the
+  same place: gcc sees which variables are there already, and does not store them again. For that the test for interrupts must be a volatile load; gcc takes
+  an atomic one for something that may change all memory. The loop is copied where it is entered, too.
+- **What has been called is a closure**: in the next turn only the byte is compared, not the tag of the word.
+
+A procedure that calls itself and goes on by itself, `(begin (walk (car t)) (walk (cdr t)))`, is a loop in the segment behind the first call: that gets a copy of the whole body (`know-self!`).
+
+**Tests.** Each cycle within a segment goes through a label with a test. If a turn takes nothing on the heap, and its frames are of usual size, it looks only for
+interrupts; else it tests for space. If the test fails, it goes to the loop's own segment, as before, and that waits.
+Copies are limited to 1000 operations for a procedure, 150 in the library. The C of small programs with the library grows by some 14%.
+
+**What it gave**, over the version just before, by tools/compare-times (4 placements, twice, least of 5 runs, CPU time on one core; load 15 to 30 on the machine): bench/real 0.946 +- 2.7% of the time and 0.925 of the
+instructions, none with more; of ecraven's, quicksort 0.58, lattice 0.86, conform 0.94; graphs 0.98 and cpstak 0.91 are within the noise. bench/control: unknown-exit 578 instead of 640, unknown-no-exit 583 instead of 652 (Chez 10.4.1: 581, 605).
+
+**A price**: procedures with a variable number of arguments that are called as values take some 7 instructions more, as `CALL_n` calls them. Parameters are such
+procedures, as a `case-lambda` that captures variables is still one procedure with a rest parameter (bench/control, `parameterize`: 232 instead of 218). Open: clauses of their own for these, too.
+
+Rejected: the number of arguments in a register, as in Chez: `preserve_none` has only 6, all in use, and the test at the caller needs none.
+`map` gains little: it is a recursion that conses after the call, three segments for each element, and none is a loop.
+
 ## Closures: designed, measured by hand, not built
 
 Direct functions cannot call unknown procedures. Those that take procedures, and the evaluator (lib/eval.scm), which consists of
 closures, gain nothing. A design that would change this:
 
-- **Finding the function.** One word before each `_checked` segment, where closures point to: the address of the direct
+- **Finding the function.** One word before each segment that closures point to: the address of the direct
   function plus n + 1, for n arguments; 0 if there is none. Functions are aligned to 16 bytes, so one load gives the
   address and checks the number of arguments. Closures do not grow; each procedure takes 16 bytes more. C cannot
   say this: it takes a line of `asm` before the segment, `-fno-toplevel-reorder`, and an address relative to its place,
