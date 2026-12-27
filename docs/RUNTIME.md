@@ -153,12 +153,12 @@ number of collections and the memory are the same. The programs are ecraven's (`
 | dynamic | 738 | 484 | binary-trees | 75 | 68 |
 | nboyer | 3040 | 1787 | sboyer | 465 | 263 |
 
-The last three of the list, and a queue of 16 instead of 8, came later. Time of the collector in ms, the least of 7 runs by turns, one processor (load 10);
+The last three of the list, and a queue of 16 instead of 8, came later. Time of the collector in ms, the least of 7 runs by turns, one processor but in the last row (load 10);
 each program keeps many objects of one kind, and replaces them at random:
 
 | | before | now | | before | now |
 |---|--:|--:|---|--:|--:|
-| trees of pairs | 28.2 | 24.6 | vectors of 2 to 40 | 76.3 | 74.6 |
+| trees of pairs | 28.2 | 24.6 | vectors of 200 | 76.3 | 74.6 |
 | lists | 13.7 | 12.0 | strings | 40.4 | 27.9 |
 | records | 115 | 94.6 | large and small ones | 148 | 121 |
 | association lists | 76.4 | 56.0 | hardly anything | 6.6 | 2.4 |
