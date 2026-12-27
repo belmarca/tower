@@ -48,7 +48,7 @@ try 1  '1 of 2 failed'                tower test
 sed -i 's|(colors |(colours |' project.scm
 try 65 'has another name than here, colors: colours' tower run
 sed -i 's|(path .*|(path))))|' project.scm
-try 65 'expected (name (path "directory")): (colours (path))' tower run
+try 65 'expected (name (path "directory")) or (name "repository" "version"): (colours (path))' tower run
 echo '(display "no project")' >project.scm
 try 64 'there is no project.scm'      tower build
 cd ..
