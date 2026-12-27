@@ -1,7 +1,8 @@
 # Tower
 
-(A working name.) A Scheme system, R7RS-small, that compiles itself to readable C, built from nothing but
-a C compiler. Below Scheme is a smaller language, the core, in which the system itself is written.
+(A working name.) A Scheme system, R7RS-small, that compiles to readable C, built from nothing but a C compiler.
+Below Scheme is a smaller language, the core, in which the system itself is written: the compiler for the core compiles
+itself, and it also compiles the front end for R7RS. [What is written in what](docs/R7RS.md#what-is-written-in-what).
 
     $ make -j8                    # 2300 lines of C interpret the compiler, which compiles itself
     $ make quick                  # after a change in src/, lib/ or runtime/: seconds, but not from the seed

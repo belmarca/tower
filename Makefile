@@ -64,6 +64,10 @@ build/version: build/tower-compiler $(R7RS) lib/regexp.scm
 	cat $(STAGE1) $(wildcard runtime/c/*) $(R7RS) lib/regexp.scm | sha256sum | cut -c 1-64 > $@
 
 # To record and replay runs of programs (docs/REPLAY.md). bin/tower makes it when it is needed.
+build/tower-r7rs-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADERS) build/tower-r7rs
+	build/tower-compiler src/r7rs-main.scm --library lib/ --replay-build -o build/r7rs-replay.c
+	CFLAGS="$$CFLAGS -DREPLAY" OPT=-O1 LDFLAGS=-rdynamic bin/tower build/r7rs-replay.c -o $@.new
+	mv $@.new $@
 build/tower-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADERS)
 	build/tower-compiler src/main.scm --library lib/ --replay-build -o build/replay.c
 	CFLAGS="$$CFLAGS -DREPLAY" LDFLAGS=-rdynamic bin/tower build/replay.c -o $@.new

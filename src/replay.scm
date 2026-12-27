@@ -25,14 +25,14 @@
 ;; Start the time of the run, just before the program. After this, all of them do the same.
 (define (start-run debug?) (current-thread) (replay start debug? stopped-at-test))
 
-;; The log starts with: the program, its arguments, and a number made from the C code.
+;; The log starts with: the language (bin/tower looks for it there), the program, its arguments, and a number made from the C code.
 (define (recorder run)
   (lambda (log seed+program)
     (let ((path (cadr seed+program)) (arguments (cddr seed+program)) (seed (string->number (car seed+program))))
       (check-can-replay)
       (set! on-start
         (lambda ()
-          (let ((text (with-output-to-string (lambda () (write (list path arguments native-code-hash %at-terminal?))))))
+          (let ((text (with-output-to-string (lambda () (write (list compiler-language path arguments native-code-hash %at-terminal?))))))
             (if (not (replay open-record (cons log text) seed)) (replay-error "cannot write the log " log)))
           (start-run #f)))
       (run path arguments))))
@@ -43,7 +43,8 @@
     (let ((text (replay open-log log)))
       (if (not text) (replay-error log " is not a log made by tower record"))
       (match (car (read-from-string text))
-        ((path arguments hash terminal?)
+        ((language path arguments hash terminal?)
+         (set! compiler-language language)       ;; so that it is compiled as it was then
          (set! on-start
            (lambda ()
              (if (not (= hash native-code-hash))
@@ -91,6 +92,7 @@
       (set! replay-command time-command)
       (let ((typed (replay text #f 0)))
         (set! repl-input (%make-input "stdin" 0 (string-append typed (make-string 4096 0)) (string-length typed))))
+      (input-changed)
       (call/cc (lambda (k) (set! stopped-stack k))))
     why))
 
@@ -174,7 +176,7 @@
     (('car e) (place! (check-arg pair? (value e) 'car) 0))
     (('cdr e) (place! (check-arg pair? (value e) 'cdr) 1))
     ((accessor e)
-     (let* ((r (value e)) (i (and (record? r) (field-number accessor r))))
+     (let* ((r (value e)) (i (and (record? r) (field-number (value accessor) r))))
        (if i (place! r i) (print "I can follow fields of records, elements of vectors, car and cdr"))))
     ((? symbol?)
      (let ((local (and selected (assq x (frame-variables selected)))))
@@ -185,13 +187,15 @@
              (else (print x " is not a variable here")))))
     (_ (print "I can follow variables and fields"))))
 
-(define (field-number accessor r)        ; point-x -> 1, for a record of type point
-  (let ((type (%record-ref r 0)))
-    (and (record? type)
-         (let loop ((names (%record-ref type 2)) (i 1))
-           (cond ((null? names) #f)
-                 ((eq? accessor (symbol-append (%record-ref type 1) '- (car names))) i)
-                 (else (loop (cdr names) (+ i 1))))))))
+;; Which field does this procedure read? In R7RS its name says nothing. So ask it, with a record of the same type that has another
+;; value in each field: what it returns is one of them. (We are in a process that is thrown away, whatever it does.)
+(define (field-number accessor r)
+  (let* ((type (%record-ref r 0)) (n (length (%record-ref type 2))))
+    (define probe (%make-record type n))
+    (define marks (map (lambda (i) (list i)) (iota n)))
+    (for-each (lambda (mark) (%record-set! probe (+ 1 (car mark)) mark)) marks)
+    (let ((mark (try (lambda () (accessor probe)) (lambda (c) #f))))
+      (and (memq mark marks) (+ 1 (car mark))))))
 
 ;; Where the selected frame is on the stack: (continuation . word). Frames do not know,
 ;; so look for one of the same procedure; there may be several, in the same order.

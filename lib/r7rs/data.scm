@@ -2,59 +2,71 @@
 
 ;;; ---------------------------------------------------------------- Tables of objects
 
-;; A table whose keys are any objects, compared with eq?. The hash value of an
-;; object is its address: %fxand does not check its operands, and clears the
-;; tag of a pointer, which leaves a fixnum (docs/VALUES.md, rule 2). Since the
-;; garbage collector moves objects, a table is rebuilt when there has been a
-;; collection since it was filled.
+;; A table whose keys are any objects, compared with eq?. The hash value of an object is its address. Since the
+;; collector moves objects, the index is made again when there has been a collection since the last time.
+;;
+;; Keys and values are in the order in which they came, and only the index depends on addresses (the layout of Python's
+;; dictionaries, see docs/CREDITS.md). It is searched and filled by low-level procedures, which take no time as
+;; `tower replay' counts it: so a program takes the same steps wherever its objects are, and whenever they move.
 (define-record identity-table
-  keys values                           ; open addressing; free slots have the key #f
-  count
-  collections)                          ; (%gc-count) when the keys were placed
+  index                                 ; open addressing: places in the vectors, or #f; twice as long as these
+  keys values count
+  collections)                          ; (%gc-count) when the index was made
 
-(define (make-identities) (make-identity-table (make-vector 16 #f) (make-vector 16 #f) 0 (%gc-count)))
+(define (make-identities) (make-identity-table (make-vector 16 #f) (make-vector 8 #f) (make-vector 8 #f) 0 (%gc-count)))
 
-(define (%address x) (%fxand x -1))
+(define-layout (slots value 2) (header word) (start address))
+(define-primitive (%slots-length (v value)) word (unsigned-shift-right (slots-header v) 16))
 
-;; The slot of x, or the free one where it would go.
-(define (%find-slot keys x)
-  (let ((mask (- (vector-length keys) 1)))
-    (let loop ((i (bitwise-and (%mix (%address x)) mask)))
-      (let ((k (vector-ref keys i)))
-        (if (or (eq? k x) (eq? k #f)) i (loop (bitwise-and (+ i 1) mask)))))))
+;; The address in the index where the place of x is, or #f where it would go.
+(define-primitive (%index-entry (index value) (keys value) (x value)) word
+  (let ((mask (- (%slots-length index) 1)) (start (slots-start index)) (first (slots-start keys)))
+    (let loop ((i (unsigned-shift-right (* (value->word x) #x9E3779B97F4A7C5) 30)))
+      (let* ((entry (+ start (shift-left (bitwise-and i mask) 3))) (place (word->value (load entry))))
+        (if (or (eq? place #f) (= (load (+ first (value->word place))) (value->word x))) entry (loop (+ i 1)))))))
 
-(define (%identity-slot t x)
-  (if (not (eq? (identity-table-collections t) (%gc-count)))
-      (%place-again! t (vector-length (identity-table-keys t))))
-  (let ((slot (%find-slot (identity-table-keys t) x)))
-    ;; In case x or the keys moved while we were searching.
-    (if (eq? (identity-table-collections t) (%gc-count)) slot (%identity-slot t x))))
+(define-primitive (%find-place (index value) (keys value) (x value)) value
+  (word->value (load (%index-entry index keys x))))
 
-(define (%place-again! t size)
-  (let ((old-keys (identity-table-keys t)) (old-values (identity-table-values t))
-        (keys (make-vector size #f)) (values (make-vector size #f)))
-    (set-identity-table-collections! t (%gc-count))
-    (do ((i 0 (+ i 1))) ((= i (vector-length old-keys)))
-      (let ((k (vector-ref old-keys i)))
-        (when k
-          (let ((slot (%find-slot keys k)))
-            (vector-set! keys slot k)
-            (vector-set! values slot (vector-ref old-values i))))))
-    (set-identity-table-keys! t keys)
-    (set-identity-table-values! t values)))
+;; Put the keys from place `from' to place `to' in the index.
+(define-primitive (%fill-index! (index value) (keys value) (from value) (to value)) void
+  (for (i (fixnum->word from) (fixnum->word to))
+    (store! (%index-entry index keys (word->value (load (+ (slots-start keys) (shift-left i 3)))))
+            (value->word (word->fixnum i)))))
+
+(define-primitive (%clear-slots! (v value)) void
+  (for (i 0 (%slots-length v)) (store! (+ (slots-start v) (shift-left i 3)) (value->word #f))))
+
+(define (%refill-index! t)
+  (set-identity-table-collections! t (%gc-count))
+  (%clear-slots! (identity-table-index t))
+  (%fill-index! (identity-table-index t) (identity-table-keys t) 0 (identity-table-count t)))
+
+(define (%identity-place t x)           ; or #f
+  (if (not (eq? (identity-table-collections t) (%gc-count))) (%refill-index! t))
+  (%find-place (identity-table-index t) (identity-table-keys t) x))
 
 (define (identity-ref t x default)
-  (let ((slot (%identity-slot t x)))
-    (if (vector-ref (identity-table-keys t) slot) (vector-ref (identity-table-values t) slot) default)))
+  (let ((place (%identity-place t x)))
+    (if place (vector-ref (identity-table-values t) place) default)))
 
 (define (identity-set! t x value)
-  (if (>= (* 2 (identity-table-count t)) (vector-length (identity-table-keys t)))
-      (%place-again! t (* 2 (vector-length (identity-table-keys t)))))
-  (let ((slot (%identity-slot t x)))
-    (if (not (vector-ref (identity-table-keys t) slot))
-        (set-identity-table-count! t (+ (identity-table-count t) 1)))
-    (vector-set! (identity-table-keys t) slot x)
-    (vector-set! (identity-table-values t) slot value)))
+  (let ((place (%identity-place t x)) (n (identity-table-count t)))
+    (cond (place (vector-set! (identity-table-values t) place value))
+          ((= n (vector-length (identity-table-keys t)))
+           (let ((keys (make-vector (* 2 n) #f)) (values (make-vector (* 2 n) #f)) (index (make-vector (* 4 n) #f)))
+             (vector-copy! keys 0 (identity-table-keys t) 0 n)
+             (vector-copy! values 0 (identity-table-values t) 0 n)
+             (set-identity-table-keys! t keys)
+             (set-identity-table-values! t values)
+             (set-identity-table-index! t index)
+             (%refill-index! t)
+             (identity-set! t x value)))
+          (else
+           (vector-set! (identity-table-keys t) n x)
+           (vector-set! (identity-table-values t) n value)
+           (set-identity-table-count! t (+ n 1))
+           (%fill-index! (identity-table-index t) (identity-table-keys t) n (+ n 1))))))
 
 ;;; ---------------------------------------------------------------- Equivalence
 

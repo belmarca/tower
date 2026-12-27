@@ -211,6 +211,9 @@ number does, are not counted, and a test repeated after a collection counts once
 the start of a segment made only for a loop or a join do not count: the program gets there by a `goto`, without
 that test, or by a restart. The compiler calls them `LABEL_POLL` in this build (`--replay-build`).
 
+**So no loop may depend on an address.** The table of `write`, `equal?` and the expander has addresses as keys (`lib/r7rs/data.scm`), and how long one
+searches in it differs from run to run. Search and new index are low-level procedures, which have no tests; keys stay in the order of insertion.
+
 **No direct functions** ([DIRECT.md](DIRECT.md)): how deep they go before they stop depends on the heap and the C
 stack, and the segment that starts again would make its tests twice. So this build, and that for exploration, is
 compiled without them, and a program that gains from them (`fib`) loses that when it is recorded.
@@ -284,7 +287,8 @@ without end can be recorded, stopped with control-C, and looked at backwards.
 - When replaying, files and directories are not touched, and other programs (`run-program`, `program-output`) are not run: all
   answers of the system, the output that `program-output` returns and the status come from the log. What a program
   started by `run-program` wrote to our terminal by itself is not shown again.
-- R7RS programs; programs compiled to an executable. Only `tower record`.
+- Programs compiled to an executable. Only `tower record`, of programs in Scheme and in the core language.
+- `tower explore` of R7RS programs.
 - The program and compiler must be the same: the log has a checksum of the C code, and refuses another.
 - Reads of a file that block without being announced (`poll` says a file on disk is always ready) stop all threads.
 - `,when` for a variable captured by a closure finds where the frame got it, not where the closure was made. If the

@@ -3,6 +3,9 @@
 ;;     tower-r7rs program.scm -o program.c [--library dir/] [--ir]
 ;;     tower-r7rs --run program.scm argument ...
 ;;     tower-r7rs --debug program.scm argument ...
+;;     tower-r7rs --record log seed program.scm argument ...
+;;     tower-r7rs --replay log
+;;     tower-r7rs --debug-replay log
 ;;     tower-r7rs --repl [file ...]
 ;;     tower-r7rs --separate program.scm program
 ;;     tower-r7rs --compile-library library.c
@@ -33,11 +36,12 @@
 (include "modules.scm")
 (include "exact.scm")
 (include "compile.scm")
-(define compiler-language 'r7rs)         ; for run.scm
+(define compiler-language 'r7rs)         ; or r7rs-strict, see src/r7rs-compile.scm; for run.scm
 (include "run.scm")
 (include "profile.scm")
 (include "repl.scm")
 (include "debugger.scm")
+(include "replay.scm")
 (include "r7rs-names.scm")
 (include "r7rs-syntax.scm")
 (include "scopes.scm")
@@ -62,5 +66,6 @@
             (cons "--profile" (profiler run))
             (cons "--separate" (program-linker compile-r7rs-separate (lambda () #f) r7:report))
             (cons "--compile-library" (library-compiler compile-r7rs-library))
-            (cons "--debug" (debug-r7rs run)))
+            (cons "--debug" (debug-r7rs run))
+            (cons "--record" (recorder run)) (cons "--replay" (replayer run #f)) (cons "--debug-replay" (debug-recorded-r7rs run)))
       (command-line))

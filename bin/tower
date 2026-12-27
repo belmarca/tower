@@ -14,6 +14,8 @@
 #                                   call has a wrong number of arguments; else a warning
 #     tower --core prog.scm -o prog a program in the core language, docs/LANGUAGE.md. Without it, programs
 #                                   are in Scheme, R7RS; without imports they have all the standard libraries
+#     tower --r7rs prog.scm -o prog strictly R7RS: also where usual programs are faster because we are not. That is
+#                                   one thing, docs/R7RS.md: (+ 1.0 (sqrt -2)) in programs that do not import (scheme complex)
 #     tower run prog.scm arg ...    compile and run at once, without an executable;
 #                                   for scripts: #!/usr/bin/env -S tower run
 #     tower debug prog.scm arg ...  the same, but an error starts the REPL, inside of
@@ -38,7 +40,7 @@
 # JOBS (C compilers to run at once), TOWER_COMPILER (build/tower-compiler; not for R7RS),
 # TOWER_LANGUAGE (core: the language of files without imports, and of the REPL, if no option says it),
 # TOWER_CACHE (a directory for compiled modules, instead of .tower next to each),
-# TOWER_REPLAY (build/tower-replay, the same with -DREPLAY).
+# TOWER_REPLAY (build/tower-replay, the same with -DREPLAY; not for R7RS).
 set -e
 trap 'exit 130' HUP INT TERM           # and so do what is to be done at EXIT
 root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
@@ -50,7 +52,7 @@ relocations=-Wl,-z,pack-relative-relocs
 # It leaves the entries of dropped code in .debug_frame, which is small if it is compressed.
 collect=-Wl,-z,start-stop-gc,--gc-sections,--compress-debug-sections=zlib       # one word, -z first: src/run.scm knows it
 case $LDFLAGS in *-fuse-ld=*) relocations= collect= ;; esac   # gold does not know them, and stops
-optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= whole=
+optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= whole=
 
 fail() { echo "tower: $*" >&2; exit 64; }
 # Is this program, or without a name the REPL, in R7RS? An option says it, or else imports, a language defined by a file
@@ -70,10 +72,16 @@ check_input() {
 }
 check_built() { [ -x "$compiler" ] || fail "$compiler does not exist yet: run make in $root"; }
 
-# Programs that are recorded run in a compiler of their own, made the first time.
-with_replay() {
-    [ -n "$TOWER_REPLAY" ] || JOBS=${JOBS:-2} make -s -C "$root" build/tower-replay >&2
-    CFLAGS="$CFLAGS -DREPLAY" exec "${TOWER_REPLAY:-$root/build/tower-replay}" --library "$root/lib/" "$@"
+# Programs that are recorded run in a compiler of their own, made the first time; for R7RS it is another one.
+with_replay() {                         # core or r7rs, then its arguments
+    case $1 in r7rs) replayer=$root/build/tower-r7rs-replay ;; *) replayer=${TOWER_REPLAY:-$root/build/tower-replay} ;; esac
+    shift
+    [ "$language" != r7rs ] || strictly=--r7rs
+    [ -n "$TOWER_REPLAY" ] && [ "$replayer" = "$TOWER_REPLAY" ] || JOBS=${JOBS:-2} make -s -C "$root" "build/$(basename "$replayer")" >&2
+    CFLAGS="$CFLAGS -DREPLAY" exec "$replayer" --library "$root/lib/" $strictly "$@"
+}
+language_of_log() {                     # it starts with what src/replay.scm has written
+    head -c 65536 "$1" | tr -d '\0' | grep -aqE '\(r7rs(-strict)? "' && echo r7rs || echo core
 }
 
 # For -s, from the compiler: where are the library, with exact numbers or plain, and the
@@ -117,12 +125,11 @@ case $1 in
         while :; do case $1 in -o) log=$2; shift 2 ;; -s) seed=$2; shift 2 ;; *) break ;; esac; done
         [ $# -gt 0 ] || fail "usage: tower record [-o log] [-s seed] prog.scm argument ..."
         check_input "$1"
-        ! is_r7rs "$1" || fail "R7RS programs cannot be recorded yet (one in the core language: tower record --core)"
-        with_replay --record "${log:-$(basename "$1" .scm).replay}" "$seed" "$@" ;;
+        with_replay "$(is_r7rs "$1" && echo r7rs || echo core)" --record "${log:-$(basename "$1" .scm).replay}" "$seed" "$@" ;;
     replay)
         [ $# = 2 ] || fail "usage: tower replay log"
         check_input "$2"
-        with_replay --replay "$2" ;;
+        with_replay "$(language_of_log "$2")" --replay "$2" ;;
     explore)
         [ $# -gt 1 ] || fail "usage: tower explore prog.scm argument ..."
         program=$2; shift 2
@@ -136,7 +143,7 @@ case $1 in
         if [ "$1 $2" = "debug --replay" ]; then
             [ $# = 3 ] || fail "usage: tower debug --replay log"
             check_input "$3"
-            with_replay --debug-replay "$3"
+            with_replay "$(language_of_log "$3")" --debug-replay "$3"
         fi
         command=--$1; shift
         program= previous=              # after options that all have an argument
@@ -153,8 +160,9 @@ case $1 in
         esac
         check_input "$program"
         ! is_r7rs "$program" || compiler=$root/build/tower-r7rs
+        [ "$language" != r7rs ] || strictly=--r7rs
         check_built
-        exec "$compiler" --library "$root/lib/" "$command" "$@" ;;
+        exec "$compiler" --library "$root/lib/" $strictly "$command" "$@" ;;
 esac
 steps=                                  # is this for the exploration of schedules?
 while [ $# -gt 0 ]; do
@@ -168,7 +176,8 @@ while [ $# -gt 0 ]; do
         -s) ;;                          # separately: that is what we do anyway
         -[ID]*) define="$define $1" ;;
         -[lL]*|*.o|*.a|*.so) link="$link $1" ;;
-        --core|--r7rs) language=${1#--} ;;
+        --core) language=core strictly= ;;
+        --r7rs) language=r7rs strictly=--r7rs; options="$options --r7rs" ;;
         --steps) steps=--steps ;;
         -*) fail "unknown option $1 (tower --help shows them all)" ;;
         *)  [ -z "$input" ] || fail "one program at a time: $input or $1? (To run a program with arguments: tower run)"

@@ -5,11 +5,27 @@ error, macros are not hygienic, there are no libraries. R7RS is another language
 built on the core. The core knows nothing of it and pays nothing for it.
 
     bin/tower prog.scm -o prog          # without imports, all the standard libraries are there
+    bin/tower --r7rs prog.scm -o prog   # to the letter: without the one deviation that makes programs faster, see *Deviations*
     bin/tower --core prog.scm -o prog   # not R7RS: a program in the core language
     bin/tower run prog.scm arg ...      # compile and run at once (0.3 s)
     bin/tower                           # the REPL, with all the standard libraries
     bin/tower debug prog.scm arg ...    # an error starts the REPL, inside the failed computation
     tests/r7rs/run.sh [-v] [section...] # the tests, by section of the report; also `make check-r7rs`
+
+## What is written in what
+
+| | written in | compiled by |
+|---|---|---|
+| the compiler for the core, `build/tower-compiler` | the core | **itself**; the first time, it is run by `seed/seed.c` |
+| the library, `lib/` | the core | the same |
+| the front end for R7RS, some 2600 lines; with the passes of the compiler above, `build/tower-r7rs` | the core | the same |
+| your programs | R7RS, or the core with `--core` | the one or the other |
+
+So **the core is self-hosting, and R7RS is not**: the compiler for R7RS cannot compile itself, as its source is not R7RS. In Gambit or Chez, who
+extends the compiler writes the language that it compiles (with extensions of its own). Here one has to learn the core first
+([LANGUAGE](LANGUAGE.md)): strings are bytes, macros are not hygienic, integers that get too large are an error. That is the price. What it
+buys: the bootstrap needs only a small interpreter, without libraries, hygiene or bignums, and nothing of the front end can break it. Programs do not
+notice, and extensions of *Scheme* need none of this: libraries, macros and `(tower syntax)` are written in R7RS. The owner knows and accepts it (26 December 2026).
 
 ## How it works
 
@@ -401,11 +417,12 @@ of up to 300 bits, ratios and flonums: no differences. Complex numbers are compa
 
 Things the report requires, or that a program may expect, and that are different here.
 
-- **A complex number and a flonum**: `+ - * /` of them may be an error, "+: a complex number where the compiler expected a flonum;
-  import (scheme complex) to allow this". This happens where the compiler knows that one operand is a flonum, as in `(+ 1.0 (sqrt -2))`,
+- **A complex number and a flonum**, unless the program is compiled with `tower --r7rs`: `+ - * /` of them may be an error, "+: a complex number where the
+  compiler expected a flonum; import (scheme complex), or use tower --r7rs, to allow this". This happens where the compiler knows that one operand is a flonum, as in `(+ 1.0 (sqrt -2))`,
   or in a loop that starts with `0.0`; that variable is kept as a C double. The result is never wrong. It cannot happen in a program that mentions complex numbers in any way: imports
   `(scheme complex)`, itself or in a library, has a complex constant, or uses `make-rectangular` or `make-polar`. Nor in `eval`
-  and the REPL.
+  and the REPL. **`--r7rs` means: conform to the letter**, and is as if every program had asked for them (mandelbrot then takes 1.8 times the instructions). The owner chose
+  the faster one as the default; Gambit has such a choice as well, `gsi -:r7rs`.
 
 Allowed by the report, but maybe surprising:
 

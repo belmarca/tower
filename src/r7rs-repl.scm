@@ -27,8 +27,10 @@
 
 ;; ---- Read, evaluate, print --------------------------------------------------------------------
 
+(define (typed-into port) (make-reader port (lambda (pair line) (identity-set! source-places pair (cons "typed" line))) #f '()))
 (define typed-forms                      ; its port is also that of (current-input-port)
-  (make-reader stdin (lambda (pair line) (identity-set! source-places pair (cons "typed" line))) #f '()))
+  (typed-into stdin))
+(set! input-changed (lambda () (set! typed-forms (typed-into repl-input))))
 (set! read-with-lines (lambda (port) (%read-next typed-forms)))
 
 (set! evaluate
@@ -123,11 +125,16 @@
   (let ((debug (debugger run)))
     (lambda (path arguments)
       (set! keep-source? #t)
-      (set! note-program!
-        (lambda (module items)
-          (set! program-names (defined-names items))
-          (set! our-world (cons (list library-exports loading library-root instance warn-of-forgotten-import) module))))
+      (watch-program!)
       (debug path arguments))))
+(define (watch-program!)                 ; what is typed later means what it means in the program
+  (set! note-program!
+    (lambda (module items)
+      (set! program-names (defined-names items))
+      (set! our-world (cons (list library-exports loading library-root instance warn-of-forgotten-import) module)))))
+(define (debug-recorded-r7rs run)
+  (let ((debug (replayer run #t)))
+    (lambda (log ignored) (watch-program!) (debug log ignored))))
 
 (define (r7rs-repl files)
   (let ((module (new-module "main:")))

@@ -124,7 +124,8 @@
       ;; Without any import, everything is there.
       (if (not (any (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms))
           (import! (map car r7rs-libraries) main))
-      (set! complex-numbers 'possible)   ; until the program or one of its libraries asks for them
+      ;; Until the program or one of its libraries asks for them; or the option --r7rs does, for all programs.
+      (set! complex-numbers (if (eq? compiler-language 'r7rs-strict) 'wanted 'possible))
       (let* ((items (expand-program forms main))
              (eval-items (if (and with-eval? (uses-eval? items)) (r7rs-library-file "eval.scm" 'in-program) '())))
         (define theirs (split-clauses (at-run-time (reverse library-items))))
