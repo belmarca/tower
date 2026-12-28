@@ -55,7 +55,7 @@ backtrace() {                           # program, then its frames, one for each
         grep '^  [0-9]' out | sed 's/\(inlined-part.scm\):[0-9]*/\1/' | cmp -s - expected || { failed=$((failed + 1)); echo "FAILED: frames of $program, $how:"; cat out; }
     done
 }
-#@ projects
+#@ projects long
 # ---- Projects
 try 64 "there is no project.scm"      tower build
 try 64 "there is no project.scm"      tower test
@@ -117,7 +117,7 @@ try 65 'cannot write file'            tower one.scm -c -o /nonexistent/x.c
 try 65 'make a directory in /nonexistent' env TMPDIR=/nonexistent tower debug one.scm
 try 0  'SEGMENT'                      tower one.scm -c
 
-#@ languages
+#@ languages long
 # Which language? Scheme, unless something says that it is the core, where a string is bytes, and 1/2 is 0.5.
 program which.scm <<'END'
 (display (list (string-length "é") (/ 1 2)))
@@ -208,7 +208,7 @@ finds quoted 'sort (1 2) #t #f' "(print 'sort \" \" ((symbol-value 'list-tail) '
 smaller quoted
 finds assigned '7 8' "(define x 1) (set! x 2) (set-symbol-value! 'x 7) (set-symbol-value! 'zork 8) (print x \" \" (symbol-value 'zork))"
 smaller assigned
-#@ names
+#@ names long
 finds computed '(1 2) 5 #t #f (#t #t)' '(define mine 5) (define (s . l) (string->symbol (string-append* l)))
     (print ((symbol-value (s "list" "-tail")) (list 0 1 2) 1) " " (symbol-value (s "mi" "ne")) " " (symbol-bound? (s "list-" "index")) " " (symbol-bound? (s "zo" "rk")) " " (map procedure? (map symbol-value (list (s "app" "ly") (s "%start-" "program")))))'
 finds value '(1 2)' "(print ((car (map symbol-value '(list-tail))) '(0 1 2) 1))"
@@ -673,7 +673,7 @@ fi
 #@ kept
 "$here/parts.sh" || failed=$((failed + 1))
 
-#@ leftovers
+#@ leftovers long
 # Builds that fail or are ended leave nothing behind.
 if command -v python3 >/dev/null; then
     "$here/leftovers.py" || failed=$((failed + 1))

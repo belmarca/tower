@@ -39,11 +39,11 @@ three_ways() {                          # program sanitizer
 variant plain -O2 numbers; all_cores plain
 #@ tiny
 variant tiny "$tiny" numbers; all_cores tiny
-#@ addresses
+#@ addresses long
 variant addresses "-O1 -g -fsanitize=address,undefined" numbers; all_cores addresses
-#@ races
+#@ races long
 variant races "-O1 -g -fsanitize=thread" numbers; all_cores races
-#@ flonums
+#@ flonums long
 variant flonums -O2 flonums; run flonums
 "$root/bin/tower" -s "$here/flonums.scm" -o "$tmp/flonums-separate" || exit 1
 run flonums-separate
@@ -98,9 +98,9 @@ for seed in $(seq $rounds); do
 done
 # Corners: three ways to compute the same; kernels: a transform and a polynomial, with complex and with real numbers. Also with
 # tiny blocks, with what src/places.scm claims tested, and with the library compiled before; and with sanitizers.
-#@ complex-corners
+#@ complex-corners long
 three_ways complex-corners "-fsanitize=thread"       # it has threads
-#@ complex-kernels
+#@ complex-kernels long
 three_ways complex-kernels "-fsanitize=address,undefined -fno-sanitize=float-divide-by-zero"
 #@end
 [ $failed = 0 ] && echo "numbers: all tests passed"

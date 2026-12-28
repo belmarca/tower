@@ -99,25 +99,34 @@ build/%.o: runtime/c/%.c $(HEADERS) | build
 build:
 	mkdir -p build
 
-# ---- Tests: each can run alone; `make -j check` runs them together.
+# ---- Tests: each can run alone; `make check` runs them together, but for what takes minutes: that is in `make check-long`, for now and then.
 
-CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-tutorial check-examples check-specialize check-schedules check-replay check-regexp check-cfg check-http
+CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
 WITH_PARTS = cli compiler modules numbers
 parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1)))
+long-parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1) --long))
 define suite-with-parts
 check-$(1): $(call parts,$(1))
-$(call parts,$(1)): check-$(1).%: all
+$(call parts,$(1)) $(call long-parts,$(1)): check-$(1).%: all
 	@tests/part $(1) $$*
 endef
 $(foreach s,$(WITH_PARTS),$(eval $(call suite-with-parts,$(s))))
+
+# These have no parts, but know QUICK: `make check-host` is quick, `make check-host.all` is not.
+WITH_QUICK = host http low r7rs threads
+$(WITH_QUICK:%=check-%): export QUICK := yes
+$(WITH_QUICK:%=check-%.all): check-%.all: all
+	@tests/part $* all
+
+LONG = $(foreach s,$(WITH_PARTS),$(call long-parts,$(s))) $(WITH_QUICK:%=check-%.all) check-replay
 
 # These use tower record, replay and explore. If it was not made before, each would make it, while others do.
 check-cli.arguments check-cli.languages check-schedules: build/tower-replay build/tower-r7rs-replay build/explore.a
 
 # Together they keep the processors busy; each starts few processes at once itself.
-check-r7rs: export JOBS := $(or $(JOBS),6)
+check-r7rs check-r7rs.all: export JOBS := $(or $(JOBS),6)
 check-%: export JOBS := $(or $(JOBS),2)
 # Without -j, as many at once as there are processors; what each prints comes when it is done.
 ifeq ($(filter -j% --jobserver%,$(MAKEFLAGS)),)
@@ -127,6 +136,10 @@ MAKEFLAGS += -Otarget --no-print-directory
 
 check: $(CHECKS)
 	@echo "All tests passed. What took longest, in seconds:"; sort -rn build/times | head -n 12; rm -f build/times
+
+# What takes minutes. Not before each commit: if something is found, bisect.
+check-long: $(LONG)
+	@echo "All long tests passed. What took longest, in seconds:"; sort -rn build/times | head -n 12; rm -f build/times
 
 check-library: all             # the library's own tests, compiled
 	@tests/part lib all
@@ -227,4 +240,4 @@ reproduce:
 clean:
 	rm -rf build
 
-.PHONY: all quick check $(CHECKS) explore check-gambit check-gsc check-gerbil fuzz bench reproduce clean
+.PHONY: all quick check check-long $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil fuzz bench reproduce clean

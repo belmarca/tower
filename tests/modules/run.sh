@@ -31,7 +31,7 @@ both() { "$tower" -s "$@" -o p && ./p; }
 for d in all trace host exact borrowed names mentions repl; do cp -r "$here/$d" "$tmp/$d"; done
 rm -rf "$tmp"/*/.tower
 
-#@ three-modes
+#@ three-modes long
 # ---- The same in the three modes
 
 # Only the frame of check-node has its line or not: it is inlined, and separately compiled, what other modules
@@ -309,7 +309,7 @@ echo '(define (part) (save "part"))' >part.scm; echo '(define (part) 3)' >part.n
 for i in 1 2; do "$tower" run main.scm; done >>"$tmp/out" 2>&1
 check saved
 
-#@ clauses
+#@ clauses long
 # ---- case-lambda: its clauses are called directly, also from other modules, until the variable gets another value
 
 mkdir "$tmp/clauses" && cd "$tmp/clauses"
@@ -451,7 +451,7 @@ echo '(export give again) (define kept #f) (define (again x) (kept x)) (define (
 "$tower" run main.scm >>"$tmp/out" 2>&1; "$tower" -s main.scm -o e >>"$tmp/out" 2>&1 && ./e >>"$tmp/out" 2>&1
 printf '(1 1)\n(1 1)\n(2 2)\n(1 1)\n(2 2)\n' | cmp - "$tmp/out" && echo "modules: exits ok" || { fail "exits"; cat "$tmp/out"; }
 
-#@ projects
+#@ projects long
 # ---- Random programs of several modules, changed step by step (see projects.py, which can do much more).
 # With --without header,relative,two,interrupt, these two found the four bugs that ../compiler/fuzz/planted.py plants here.
 "$here/projects.py" --tree "$root" --build "$tmp/projects" --quick --no-reduce --jobs 2 --only 0,10 || fail "random programs of several modules"
