@@ -81,7 +81,7 @@ refuses "undefined reference to \`f__main'" main.c "$root/build/runtime.a"
 refuses "undefined reference to \`f__main_generational'" plain.c "$root/build/runtime-generational.a"
 refuses "multiple definition of \`linked_modules'" main.c modules.c "$root/build/runtime-generational.a"
 try 0 "" gcc -std=gnu23 -w -I"$root/runtime/c" main.c "$root/build/runtime-generational.a" -o fits -lm -lpthread
-try 0 "generations: " ./fits
+try 0 "generations: " env TOWER_STATS=1 ./fits
 
 [ $failed = 0 ] && echo "the choice of the collector: ok"
 exit $failed

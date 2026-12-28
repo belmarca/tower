@@ -142,6 +142,8 @@ with tempfile.TemporaryDirectory() as directory:
     with open(directory + '/early.scm', 'w') as f:
         f.write('(import (scheme base) (scheme write) (tower declare))\n' + open(os.path.dirname(os.path.abspath(__file__)) + '/early.scm').read())
     shown = []
+    # If this is the first R7RS program since the runtime was changed, bin/tower makes the library and says so: not in what we compare.
+    subprocess.run([ROOT + '/bin/tower', directory + '/early.scm', '-o', directory + '/early'], capture_output=True)
     for option in ([], ['--safe']):
         p = subprocess.run([ROOT + '/bin/tower', *option, directory + '/early.scm', '-o', directory + '/early'], capture_output=True, text=True)
         q = subprocess.run([directory + '/early'], capture_output=True, text=True)
