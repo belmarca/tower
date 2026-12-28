@@ -96,7 +96,7 @@
     (symbol-name 1 string fails) (symbol-hash 1 fix fails)
     (%record #f record pure alloc) (%record? 2 bool test pure)
     (%record-ref 2 any pure) (%record-set! 3 none)
-    (%record-word 2 any pure)            ; the same for a record of any type, if this is no raw double: `%record-fields'
+    (%record-word 2 any pure) (%set-record-word! 3 none)    ; the same for a record of any type, if this is no raw double: `%record-fields'
     ;; Raw doubles in records; only src/places.scm makes the first and the last. (%record-with-flonums 'n type word ... flonum ...)
     (%record-with-flonums #f record pure alloc) (%record-ref-flonum 2 flo pure alloc) (%record-set-flonum! 3 none)
     (void 0 any pure) (eof-object 0 any pure)

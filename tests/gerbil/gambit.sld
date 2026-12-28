@@ -12,9 +12,9 @@
   (export |##string<?| iota last list-sort list-sort! cons* missing-argument macro-number-dispatch |#!unbound2| fixnum? macro-max-fixnum32 |##greatest-fixnum| path-normalize |##delete-file| |##rename-file|
     |##car| |##cdr| |##set-car!| |##set-cdr!| |##cadr| |##eq?| |##pair?| |##null?| |##vector?| |##procedure?| |##memq| |##length| |##apply| |##list| |##cons| |##not|
     |##append| |##void| |##eof| |##vector-ref| |##vector-set!| |##vector-length| |##vector->list| |##make-vector| |##vector| |##list-tail| |##equal?| |##eqv?|
-    |##number?| |##string?| |##symbol?| |##fx+| |##fx-| |##fx*| |##fx=| |##fx<| |##fx>| |##fx<=| |##fx>=| |##fxand| |##fxior| |##fxzero?| |##fxmodulo|
-    |##fxarithmetic-shift| |##fxbit-set?| |##fl>| |##max-fixnum| |##min-fixnum| |##fixnum?| fx+ fx- fx* fx= fx< fx> fx<= fx>= fxzero? fxpositive? fxnegative?
-    fxquotient fxmodulo fxremainder fxarithmetic-shift fxand fxior |#!key| |#!rest| |#!optional| |#!unbound| |##absent-object| |##type| box box? unbox set-box!
+    |##number?| |##string?| |##symbol?| (rename |n:##fx+| |##fx+|) (rename |n:##fx-| |##fx-|) (rename |n:##fx*| |##fx*|) (rename |n:##fx=| |##fx=|) (rename |n:##fx<| |##fx<|) (rename |n:##fx>| |##fx>|) (rename |n:##fx<=| |##fx<=|) (rename |n:##fx>=| |##fx>=|) (rename |n:##fxand| |##fxand|) (rename |n:##fxior| |##fxior|) |##fxzero?| |##fxmodulo|
+    |##fxarithmetic-shift| |##fxbit-set?| (rename |n:##fl>| |##fl>|) |##max-fixnum| |##min-fixnum| |##fixnum?| (rename n:fx+ fx+) (rename n:fx- fx-) (rename n:fx* fx*) (rename n:fx= fx=) (rename n:fx< fx<) (rename n:fx> fx>) (rename n:fx<= fx<=) (rename n:fx>= fx>=) fxzero? fxpositive? fxnegative?
+    fxquotient fxmodulo fxremainder fxarithmetic-shift (rename n:fxand fxand) (rename n:fxior fxior) |#!key| |#!rest| |#!optional| |#!unbound| |##absent-object| |##type| box box? unbox set-box!
     keyword? string->keyword keyword->string keyword-hash string->uninterned-keyword uninterned-keyword? string->uninterned-symbol uninterned-symbol? gensym
     symbol-hash |##symbol-hash| eq?-hash equal?-hash |##structure| |##structure?| |##structure-type| |##structure-length| |##structure-copy| |##make-structure|
     |##type-type| |##type?| |##type-id| |##type-name| |##type-flags| |##type-super| |##type-fields| |##structure-instance-of?| |##structure-direct-instance-of?|
@@ -27,7 +27,7 @@
     |##primordial-exception-handler-hook-set!| |##repl-exception-handler-hook| |##primordial-exception-handler| |##thread-end-with-uncaught-exception!| |##repl|
     |##repl-within| |##run-main| err-code->string current-thread |##primordial-thread| make-thread thread-start! thread-init! thread-join! make-thread-group
     thread-thread-group make-mutex mutex-lock! mutex-unlock! |##string-append| |##string-ref| |##string-length| |##substring| |##substring-move!| string-shrink!
-    number->string u8vector? u8vector-length u8vector-ref u8vector make-u8vector u8vector-set! no-vector? path-expand path-directory path-strip-directory
+    number->string u8vector? u8vector-length u8vector-ref u8vector make-u8vector u8vector-set! no-vector? path-expand path-volume path-strip-volume path-directory path-strip-directory
     path-strip-extension path-extension path-strip-trailing-directory-separator current-directory |##file-exists?| getenv current-time |##time->seconds| time->seconds
     system-type system-version-string configure-command-string with-output-to-file call-with-output-string call-with-input-string read-line |##read-line| write
     display pretty-print pp |##write-string| write-substring open-output-u8vector open-input-u8vector get-output-u8vector force-output output-port-column
@@ -36,7 +36,7 @@
     macro-readtable-write-extended-read-macros?-set! macro-readtable-bracket-handler-set! macro-readtable-brace-handler-set! macro-character-port?
     macro-character-port-output-width macro-character-port-output-width-set! |##wr-set!| random-source-randomize! default-random-source actor-thread-locals
     actor-thread-locals-set! actor-thread? append-reverse binary-port? condition-variable-broadcast! construct-actor-thread current-user-interrupt-handler drop
-    eqv?-hash filter flonum? fxarithmetic-shift-left fxmax fxnot fxxor identity integer-length macro-absent-obj macro-cpxnum-imag macro-cpxnum-real
+    eqv?-hash filter flonum? fxarithmetic-shift-left fxmax fxmin fxnot (rename n:fxxor fxxor) identity integer-length macro-absent-obj macro-cpxnum-imag macro-cpxnum-real
     macro-current-thread macro-deleted-obj macro-gc-hash-table-count macro-gc-hash-table-flag-mem-alloc-keys macro-gc-hash-table-flag-need-rehash
     macro-gc-hash-table-flag-weak-keys macro-gc-hash-table-flag-weak-vals macro-gc-hash-table-flags macro-ratnum-denominator macro-ratnum-numerator
     macro-subtype-bignum macro-subtype-boxvalues macro-subtype-continuation macro-subtype-cpxnum macro-subtype-f32vector macro-subtype-f64vector macro-subtype-flonum
@@ -68,7 +68,7 @@
     |##cpxnum?| |##ratnum?| |##mutable?| inexact->exact bitwise-and bitwise-ior arithmetic-shift condition-variable-signal! |##make-source| |##source?|
     |##source-code| |##source-locat| file-info? file-info-type file-info-mode file-info-size file-info-last-modification-time |##file-info| |##file-info-type|
     |##file-info-mode| |##file-info-size| |##file-info-last-modification-time| |##os-getpid| object->string make-list
-    |##fxxor| f64vector f64vector? f64vector-length
+    (rename |n:##fxxor| |##fxxor|) f64vector f64vector? f64vector-length
     s8vector? s8vector-length s16vector? s16vector-length u16vector? u16vector-length s32vector? s32vector-length u32vector? u32vector-length s64vector? s64vector-length u64vector? u64vector-length f32vector? f32vector-length
     any concatenate count delete! every filter! first fold fold-right partition partition! remove remove! second
     vector-any vector-every vector-fold vector-fold-right promise?
@@ -84,12 +84,12 @@
           (prefix (only (tower threads) spawn thread-join thread-yield new-mutex mutex-lock! mutex-unlock!) t:)
           (only (tower host) define-host host-declare) (prefix (only (scheme eval) eval) r7:) (only (scheme repl) interaction-environment)
           (rename (only (srfi 151) bitwise-and bitwise-ior arithmetic-shift) (bitwise-and integer:and) (bitwise-ior integer:ior) (arithmetic-shift integer:shift))
-          (rename (only (tower core) %car %cdr %set-car! %set-cdr! void eof-object %element %set-element! fixnum? record? %record %make-record %convert %dynamic %with-binding
+          (rename (only (tower core) %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? record? %record %make-record %convert %dynamic %with-binding
                         %wrap+ %wrap- %wrap* %fx+ %fx- %fx* %fx= %fx< %fx> %fx<= %fx>= %fxand %fxor %fxxor %fxquotient %fxremainder shift-left shift-right symbol-hash make-symbol symbol-name
-                        condition? condition-kind condition-message condition-irritants
+                        procedure-name condition? condition-kind condition-message condition-irritants
                         run-program)
                   (%car |##car|) (%cdr |##cdr|) (%set-car! |##set-car!|) (%set-cdr! |##set-cdr!|) (void |##void|) (eof-object |##eof|)
-                  (%element |##vector-ref|) (%set-element! |##vector-set!|)
+                  (%record-word |##vector-ref|) (%set-record-word! |##vector-set!|)
                   (%wrap+ |##fx+|) (%wrap- |##fx-|) (%wrap* |##fx*|) (%fx= |##fx=|) (%fx< |##fx<|) (%fx> |##fx>|) (%fx<= |##fx<=|) (%fx>= |##fx>=|) (%fxand |##fxand|) (%fxor |##fxior|) (%fxxor |##fxxor|) (%fxquotient |##fxquotient|)
                   (%fx+ fx+) (%fx- fx-) (%fx* fx*) (record? tower:record?) (symbol-hash tower:symbol-hash) (make-symbol tower:make-symbol)
 ))

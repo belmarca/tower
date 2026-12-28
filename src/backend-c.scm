@@ -601,7 +601,7 @@
            (emit "    CLOSURE_VAR(" (atom-c (car args)) ", " (+ (cadr args) (if (memq (car args) with-clauses) 2 0)) ") = " (atom-c (caddr args)) ";\n"))
           ((free) (result 'w (string-append "CLOSURE_VAR(self, " (number->string (+ (car args) (if clause? 2 0))) ")")))
           ((%record-ref %record-word) (result 'w (record-field args)))
-          ((%record-set!) (emit "    " (fill (store-template "STORE(RECORD_REF($1, UNFIX($2)), $3)" args) args) ";\n"))
+          ((%record-set! %set-record-word!) (emit "    " (fill (store-template "STORE(RECORD_REF($1, UNFIX($2)), $3)" args) args) ";\n"))
           ((%global) (result 'w (global-c (car args))))
           ((global)
            (let ((g (global-c (car args))))

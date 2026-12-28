@@ -124,3 +124,15 @@
 (define (actor-thread-locals t) (vector-ref (thread-actor t) 1))
 (define (actor-thread-locals-set! t x) (vector-set! (thread-actor t) 1 x))
 (define (construct-actor-thread state locals) (new-thread #f #f 'primordial #f (vector state locals)))
+
+;; ---- Gambit's take any number of arguments; two are the usual case. What is above and in the other files calls those that take two.
+(define-syntax define-tests-of-many
+  (syntax-rules () ((_ (name test) ...) (begin (define name (case-lambda ((a b) (test a b)) ((a) #t) (() #t) ((a b . l) (and (test a b) (apply name b l))))) ...))))
+(define-tests-of-many (n:fx= fx=) (n:fx< fx<) (n:fx> fx>) (n:fx<= fx<=) (n:fx>= fx>=) (|n:##fx=| |##fx=|) (|n:##fx<| |##fx<|) (|n:##fx>| |##fx>|) (|n:##fx<=| |##fx<=|) (|n:##fx>=| |##fx>=|) (|n:##fl>| |##fl>|))
+(define-syntax define-sums-of-many
+  (syntax-rules () ((_ (name op zero) ...) (begin (define name (case-lambda ((a b) (op a b)) ((a) a) (() zero) ((a b . l) (apply name (op a b) l)))) ...))))
+(define-sums-of-many (n:fx+ fx+ 0) (|n:##fx+| |##fx+| 0) (n:fx* fx* 1) (|n:##fx*| |##fx*| 1) (n:fxand fxand -1) (|n:##fxand| |##fxand| -1) (n:fxior fxior 0) (|n:##fxior| |##fxior| 0) (n:fxxor fxxor 0) (|n:##fxxor| |##fxxor| 0))
+(define-syntax define-differences-of-many
+  (syntax-rules () ((_ (name op) ...) (begin (define name (case-lambda ((a b) (op a b)) ((a) (op 0 a)) ((a b . l) (apply name (op a b) l)))) ...))))
+(define-differences-of-many (n:fx- fx-) (|n:##fx-| |##fx-|))
+(define (fxmin a . l) (apply min a l))

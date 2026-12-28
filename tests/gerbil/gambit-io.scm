@@ -19,7 +19,7 @@
 (define (|##char->integer| c) (char->integer c))
 (define (|##string=?| a b) (string=? a b))
 (define (|##string<?| a b) (string<? a b))
-(define (|##string=?-hash| s) (string-hash s))
+(define (|##string=?-hash| s) (hash-of-text s))
 (define (|##char<=?| a b) (char<=? a b))
 (define (|##char>=?| a b) (char>=? a b))
 (define (|##substring-move!| from start end to at) (string-copy! to at from start end))
@@ -99,6 +99,8 @@
         ((pair? x)
          (cond ((and (pair? (cdr x)) (null? (cddr x)) (assq (car x) '((quote . "'") (quasiquote . "`") (unquote . ",") (unquote-splicing . ",@"))))
                 => (lambda (p) (write-string (cdr p) port) (put (cadr x) port write?)))
+               ((and (symbol? (car x)) (list-like? (cdr x)) (assq (car x) (brackets)))         ; [a b] for (@list a b), if the reader makes that of it
+                => (lambda (p) (write-char (cadr p) port) (if (pair? (cdr x)) (put-list (cdr x))) (write-char (caddr p) port)))
                (else (write-char #\( port) (put-list x) (write-char #\) port))))
         ((number? x) (write-string (number->string x) port))
         ((or (null? x) (boolean? x)) (r7:write x port))
@@ -114,7 +116,7 @@
         ((box? x) (write-string "#&" port) (put (unbox x) port write?))
         ((|##structure?| x) (if wr-hook (wr-hook x port write?) (put-structure x port write?)))
         ((thread? x) (serial "thread" (or (thread-name x) "")))
-        ((procedure? x) (serial "procedure"))
+        ((procedure? x) (let ((name (procedure-name x))) (if name (serial "procedure" name) (serial "procedure"))))
         ((port? x) (serial (if (input-port? x) "input-port" "output-port")))
         ((hash-table? x) (serial "table"))
         ((macro-exception? x) (serial (symbol->string (exception-kind (translated x)))))
@@ -171,6 +173,8 @@
 (define (|##readtable-setup-for-language-set!| f) #f)
 (define current-readtable (make-parameter (|##make-standard-readtable|)))
 (define (|##main-readtable-set!| rt) (current-readtable rt))
+(define (brackets) (let ((rt (current-readtable))) (list (list (readtable-bracket rt) #\[ #\]) (list (readtable-brace rt) #\{ #\}))))
+(define (list-like? x) (or (null? x) (pair? x)))
 (define (input-port-readtable-set! port rt) #f)
 (define (output-port-readtable-set! port rt) #f)
 (define (output-port-readtable port) (current-readtable))
@@ -188,7 +192,7 @@
   (cond ((prefix? "~~" path) (string-append (getenv "GERBIL_HOME" "/usr/local") (if (= (string-length path) 2) "/" (after 2))))
         ((prefix? "~" path) (string-append (getenv "HOME" "/") (if (= (string-length path) 1) "/" (after 1))))
         ((prefix? "/" path) path)
-        ((pair? origin) (path-append (car origin) path))
+        ((and (pair? origin) (car origin)) (path-append (car origin) path))
         (else (path-append (current-directory) path))))
 (define (path-append directory path)
   (if (or (string=? directory "") (slash? (string-ref directory (- (string-length directory) 1)))) (string-append directory path) (string-append directory "/" path)))
@@ -197,8 +201,10 @@
 (define (dot-index path) (let ((i (last-index path (lambda (c) (memv c '(#\. #\/)))))) (and i (> i 0) (not (slash? (string-ref path i))) (not (slash? (string-ref path (- i 1)))) i)))
 (define (path-extension path) (let ((i (dot-index path))) (if i (substring path i (string-length path)) "")))
 (define (path-strip-extension path) (let ((i (dot-index path))) (if i (substring path 0 i) path)))
-(define (path-strip-trailing-directory-separator path)
-  (let ((n (string-length path))) (if (and (> n 1) (slash? (string-ref path (- n 1)))) (path-strip-trailing-directory-separator (substring path 0 (- n 1))) path)))
+(define (path-strip-trailing-directory-separator path) ; one of them
+  (let ((n (string-length path))) (if (and (> n 0) (slash? (string-ref path (- n 1)))) (substring path 0 (- n 1)) path)))
+(define (path-volume path) "")
+(define (path-strip-volume path) path)
 (define (current-directory . l) (path-append (getenv "PWD" "/") ""))
 
 ;; ---- Files, time, the machine
@@ -218,5 +224,4 @@
   (modulo (quotient random-state 8) n))
 (define (current-user-interrupt-handler . l) #f)
 (define (|##default-user-interrupt-handler|) (exit 1))
-(define (path-normalize path . l)         ; with a slash at the end if it is a directory
-  (let ((real path)) (if (and (slash? (string-ref path (- (string-length path) 1))) (not (string=? real "/"))) (string-append real "/") real)))
+

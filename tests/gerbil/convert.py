@@ -268,7 +268,7 @@ def main():
     global keep
     keep = args[0] == "-declare" and bool(args.pop(0))
     start = args[0] == "-main" and (args.pop(0), args.pop(0))[1]
-    exports.update(name(t) for t in parse(open(args[0]).read())[0][2][1:])
+    exports.update(name(t[2] if isinstance(t, list) else t) for t in parse(open(args[0]).read())[0][2][1:])       # name or (rename inside name)
     out = []
     for f in args[1:]:
         text = re.sub(r"'#f64\(", "(f64vector ", open(f).read())

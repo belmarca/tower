@@ -67,12 +67,24 @@
 
 
 ;; ---- Symbols and keywords
+;; Their hash has to be Gambit's: the compiler of Gerbil makes tables from it for `case'. It is that of Fowler, Noll and Vo, FNV-1a with 32 bits (public domain), of
+;; the characters, of which Gambit keeps 29 bits. Bytes are characters if they are ASCII.
+(define (hash-step h c) (|##fxand| (|##fx*| (|##fxxor| h c) 16777619) 4294967295))
+(define (hash-of-bytes b)
+  (let ((n (bytevector-length b)))
+    (let loop ((i 0) (h 2166136261))
+      (if (|##fx=| i n) (|##fxand| h 536870911)
+          (let ((c (bytevector-u8-ref b i)))
+            (if (|##fx<| c 128) (loop (|##fx+| i 1) (hash-step h c)) (hash-of-text (utf8->string b))))))))
+(define (hash-of-text s)
+  (let ((n (string-length s)))
+    (let loop ((i 0) (h 2166136261)) (if (|##fx=| i n) (|##fxand| h 536870911) (loop (|##fx+| i 1) (hash-step h (char->integer (string-ref s i))))))))
 (define-record-type keyword (make-keyword name hash) keyword? (name keyword->string) (hash keyword-hash))
 (define keywords (make-hash-table string=?))
 (define (string->keyword s)
   (or (hash-table-ref/default keywords s #f)
-      (let* ((s (string-copy s)) (k (make-keyword s (string-hash s)))) (hash-table-set! keywords s k) k)))
-(define (string->uninterned-keyword s) (make-keyword s (string-hash s)))
+      (let* ((s (string-copy s)) (k (make-keyword s (hash-of-text s)))) (hash-table-set! keywords s k) k)))
+(define (string->uninterned-keyword s) (make-keyword s (hash-of-text s)))
 (define (uninterned-keyword? x) (and (keyword? x) (not (eq? x (hash-table-ref/default keywords (keyword->string x) #f)))))
 (define (string->uninterned-symbol s . hash) (tower:make-symbol (string->utf8 s)))
 (define (uninterned-symbol? x) (and (symbol? x) (not (eq? x (string->symbol (symbol->string x))))))
@@ -80,8 +92,8 @@
 (define (gensym . prefix)
   (set! gensym-count (+ gensym-count 1))
   (string->uninterned-symbol (string-append (if (pair? prefix) (symbol->string (car prefix)) "g") (r7:number->string gensym-count))))
-(define (symbol-hash s) (tower:symbol-hash s))
-(define (|##symbol-hash| s) (|##fxand| (if (symbol? s) (tower:symbol-hash s) (keyword-hash s)) 536870911))
+(define (symbol-hash s) (hash-of-bytes (symbol-name s)))
+(define (|##symbol-hash| s) (if (symbol? s) (symbol-hash s) (keyword-hash s)))
 (define (eq?-hash x) (hash-by-identity x))
 (define (equal?-hash x) (hash x))
 
@@ -138,19 +150,40 @@
   (let ((x (producer))) (if (|##values?| x) (apply consumer (|##vector->list| x)) (consumer x))))
 
 ;; ---- Equality: structures, too, by their fields, unless their type says that they are only equal to themselves. Bit 0 of the flags: opaque;
-;; bit 2 of those of a field: it does not count.
+;; bit 2 of those of a field: it does not count. Structures refer to each other in circles, and share parts. So, as Tower's own `equal?' does, we count
+;; steps, and when they are used up, remember what has been compared: a table of sets of objects taken as equal (Adams and Dybvig, "Efficient
+;; Nondestructive Equality Checking for Trees and Graphs", 2008).
 (define (equal? a b)
   (cond ((eq? a b) #t)
-        ((pair? a) (and (pair? b) (equal? (car a) (car b)) (equal? (cdr a) (cdr b))))
-        ((vector? a) (and (vector? b) (= (vector-length a) (vector-length b))
-                          (let loop ((i 0)) (or (= i (vector-length a)) (and (equal? (vector-ref a i) (vector-ref b i)) (loop (+ i 1)))))))
-        ((box? a) (and (box? b) (equal? (unbox a) (unbox b))))
-        ((|##structure?| a)
-         (let ((t (|##structure-type| a)))
-           (and (|##structure?| b) (eq? (|##type-id| t) (|##type-id| (|##structure-type| b))) (= (|##fxand| (|##type-flags| t) 1) 0)
-                (let loop ((i 1) (fields (all-fields t)))
-                  (or (null? fields) (and (or (odd? (quotient (cadar fields) 4)) (equal? (|##vector-ref| a i) (|##vector-ref| b i))) (loop (+ i 1) (cdr fields))))))))
+        ((or (pair? a) (vector? a) (box? a) (|##structure?| a)) (same-graph? a b))
         (else (r7:equal? a b))))
+(define (same-graph? a b)
+  (let ((steps 1000) (sets #f))
+    (define (root x) (let ((up (hash-table-ref/default sets x #f))) (if up (let ((r (root up))) (if (not (eq? r up)) (hash-table-set! sets x r)) r) x)))
+    (define (seen? a b)                    ; are they being compared already? From now on, they are
+      (cond ((> steps 0) (set! steps (- steps 1)) #f)
+            (else (if (not sets) (set! sets (make-hash-table eq?)))
+                  (let ((a (root a)) (b (root b))) (or (eq? a b) (begin (hash-table-set! sets a b) #f))))))
+    (define (same? a b)
+      (cond ((eq? a b) #t)
+            ((pair? a) (and (pair? b) (or (seen? a b) (and (same? (car a) (car b)) (same? (cdr a) (cdr b))))))
+            ((vector? a) (and (vector? b) (= (vector-length a) (vector-length b))
+                              (or (seen? a b)
+                                  (let loop ((i 0)) (or (= i (vector-length a)) (and (same? (vector-ref a i) (vector-ref b i)) (loop (+ i 1))))))))
+            ((box? a) (and (box? b) (or (seen? a b) (same? (unbox a) (unbox b)))))
+            ((|##structure?| a)
+             (let ((t (|##structure-type| a)))
+               (and (|##structure?| b) (eq? (|##type-id| t) (|##type-id| (|##structure-type| b))) (= (|##fxand| (|##type-flags| t) 1) 0)
+                    (or (seen? a b) (and (same-fields? a b t) #t)))))
+            (else (r7:equal? a b))))
+    (define (same-fields? a b t)           ; #f, or the index after the last field of type t
+      (let* ((super (|##type-super| t)) (start (if super (same-fields? a b super) 1)) (fields (|##type-fields| t)) (n (vector-length fields)))
+        (and start
+             (let loop ((i start) (k 0))
+               (cond ((= k n) i)
+                     ((or (= (|##fxand| (vector-ref fields (+ k 1)) 4) 4) (same? (|##vector-ref| a i) (|##vector-ref| b i))) (loop (+ i 1) (+ k 3)))
+                     (else #f))))))
+    (same? a b)))
 (define (|##equal?| a b) (equal? a b))
 (define (all-fields t)                    ; ((name flags) ...), those of the supertypes first
   (append (if (|##type-super| t) (all-fields (|##type-super| t)) '())

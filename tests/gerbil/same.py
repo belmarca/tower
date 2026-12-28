@@ -13,7 +13,7 @@ def files(top):
     return {os.path.relpath(os.path.join(d, f), top) for d, _, fs in os.walk(top) for f in fs}
 
 
-GENERATED = re.compile(r"_g\d+_|_%.*?\d+%_|__[a-zA-Z$!-]+\d+|%\d+")
+GENERATED = re.compile(r"_g\d+_|_%.*?\d+%_|__[a-zA-Z$!?*:<>=/.+-]+\d+|%\d+")
 
 
 def first_difference(x, y):

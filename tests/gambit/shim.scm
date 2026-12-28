@@ -224,6 +224,7 @@
 (define (u#f64vector-set! v i x) (f64vector-set! v i x) (void))
 (define (u#make-f64vector n x) (make-f64vector n x))
 (define (u#%record-set! r i v) (vector-set! (rec-fields r) i v) (void))
+(define u#%set-record-word! u#%record-set!)
 
 ;; ---- Files -------------------------------------------------------------------
 (define ports (vector ##stdin-port ##stdout-port ##stderr-port))
