@@ -9,7 +9,7 @@
 ;;; Tower does not use): a vector for which `vector?' is false.
 
 (define-library (gambit)
-  (export |##string<?| iota last list-sort list-sort! cons* missing-argument macro-number-dispatch |#!unbound2| fixnum? macro-max-fixnum32 |##greatest-fixnum| path-normalize |##delete-file| |##rename-file|
+  (export (rename n:make-vector make-vector) (rename n:make-list make-list) (rename n:make-string make-string) |##string<?| iota last list-sort list-sort! cons* missing-argument macro-number-dispatch |#!unbound2| fixnum? macro-max-fixnum32 |##greatest-fixnum| path-normalize |##delete-file| |##rename-file|
     |##car| |##cdr| |##set-car!| |##set-cdr!| |##cadr| |##eq?| |##pair?| |##null?| |##vector?| |##procedure?| |##memq| |##length| |##apply| |##list| |##cons| |##not|
     |##append| |##void| |##eof| |##vector-ref| |##vector-set!| |##vector-length| |##vector->list| |##make-vector| |##vector| |##list-tail| |##equal?| |##eqv?|
     |##number?| |##string?| |##symbol?| (rename |n:##fx+| |##fx+|) (rename |n:##fx-| |##fx-|) (rename |n:##fx*| |##fx*|) (rename |n:##fx=| |##fx=|) (rename |n:##fx<| |##fx<|) (rename |n:##fx>| |##fx>|) (rename |n:##fx<=| |##fx<=|) (rename |n:##fx>=| |##fx>=|) (rename |n:##fxand| |##fxand|) (rename |n:##fxior| |##fxior|) |##fxzero?| |##fxmodulo|
@@ -139,6 +139,7 @@
     u8vector-shrink! u8vector-swap! user-name vector-concatenate vector-cumulate vector-shrink! vector-swap! vector-unfold vector-unfold-right
     will-execute! will-testator will? with-output-to-string write-file-string write-file-string-list write-file-u8vector write-subu8vector |##write-subu8vector| open-u8vector-pipe input-port-timeout-set! output-port-timeout-set! utf8->string open-directory char-set? char-set-contains? char-set:punctuation
     make-random-source random-source? random-source-state-ref random-source-state-set! random-source-pseudo-randomize! random-source-make-integers random-u8vector
+    string-prefix-ci? string-suffix-ci? string=?-hash string-ci=?-hash substring-fill! subvector-fill! vector-cas! readtable? thread-base-priority |##unbound?| |##flonum?| continuation-graft continuation-return
     write-char write-string newline write-u8 write-bytevector char-ready? read-string peek-u8 read-u8 u8-ready? read-bytevector! read-bytevector xcons)
   (import (rename (except (scheme base) call/cc call-with-current-continuation make-parameter open-input-string)
                   (values r7:values) (call-with-values r7:call-with-values) (equal? r7:equal?) (member r7:member) (utf8->string r7:utf8->string) (write-char r7:write-char) (write-string r7:write-string) (newline r7:newline) (write-u8 r7:write-u8) (write-bytevector r7:write-bytevector) (char-ready? r7:char-ready?) (read-string r7:read-string) (peek-u8 r7:peek-u8) (read-u8 r7:read-u8) (u8-ready? r7:u8-ready?) (read-bytevector! r7:read-bytevector!) (read-bytevector r7:read-bytevector) (assoc r7:assoc) (number->string r7:number->string) (get-output-string r7:get-output-string) (floor/ r7:floor/) (truncate/ r7:truncate/) (exact-integer-sqrt r7:exact-integer-sqrt) (get-output-bytevector r7:get-output-bytevector)

@@ -1,0 +1,190 @@
+;; Where the stand-in answers otherwise than Gambit, what it answers, and why that is accepted. same.py fails when another difference comes, or one of these goes.
+
+; The same kind of error in other words: Tower names no arguments, and reports the call that failed inside, or only some of its arguments
+(fx-) => exception: Wrong number of arguments passed to procedure | (fx- 0)
+(fxmin) => exception: Wrong number of arguments passed to procedure | (fxmin 0)
+(bitwise-and 1.5 2) => exception: (Argument 1) INTEGER expected | (bitwise-and 1.5)
+(bitwise-and 'a) => exception: (Argument 1) INTEGER expected | (bitwise-and 'a)
+(length '(1 . 2)) => exception: (Argument 1) LIST expected | (length '(1 . 2))
+(length 5) => exception: (Argument 1) LIST expected | (length 5)
+(car 5) => exception: (Argument 1) PAIR expected | (car 5)
+(cdr '()) => exception: (Argument 1) PAIR expected | (cdr '())
+(cadr '(1)) => exception: (Argument 1) PAIR expected | (cadr '(1))
+(list-tail '(1 2) 3) => exception: (Argument 2) Out of range | (list-tail '(1 2) 3)
+(list-ref '(1 2) 5) => exception: (Argument 2) Out of range | (list-ref '(1 2) 5)
+(reverse 5) => exception: (Argument 1) LIST expected | (reverse 5)
+(reverse '(1 . 2)) => exception: (Argument 1) LIST expected | (reverse 2)
+(append '(1 . 2) '(3)) => exception: (Argument 1) LIST expected | (append 2)
+(map car 5) => exception: (Argument 1) LIST expected | (map 5)
+(map car '(1)) => exception: (Argument 1) PAIR expected | (car 1)
+(for-each car 5) => exception: (Argument 1) LIST expected | (for-each 5)
+(apply + 1) => exception: (Argument 2) LIST expected | (apply '#<procedure #N r7:+> 1)
+(iota -1) => exception: (Argument 1) Out of range | (iota -1)
+(iota 'a) => exception: (Argument 1) NUMBER expected | (- 'a 1)
+(last '()) => exception: (Argument 1) PAIR expected | (cdr '())
+(take '(1 2 3) 5) => exception: (Argument 1) PAIR expected | (car '())
+(drop '(1) 3) => exception: (Argument 2) Out of range | (list-tail '(1) 3)
+(filter odd? 5) => exception: (Argument 2) LIST expected | (filter '#<procedure #N r7:odd?> 5)
+(third '(1 2)) => exception: (Argument 1) PAIR expected | (caddr '(1 2))
+(list-sort 5 '(1)) => exception: (Argument 1) PROCEDURE expected | (list-sort 5 '(1))
+(list-sort < 5) => exception: (Argument 1) LIST expected | (length 5)
+(assq 'a '(1)) => exception: (Argument 1) PAIR expected | (assq 1)
+(vector-ref (vector 1 2) 2) => exception: (Argument 2) Out of range | (vector-ref #(1 2) 2)
+(vector-ref (vector 1 2) -1) => exception: (Argument 2) Out of range | (vector-ref #(1 2) -1)
+(vector-ref '(1) 0) => exception: (Argument 1) VECTOR expected | (vector-ref '(1) 0)
+(vector-ref (vector 1) 1.) => exception: (Argument 1) INDEX expected | (vector-ref #(1) 1.)
+(vector-set! (vector 1) 1 0) => exception: (Argument 2) Out of range | (vector-set! #(1) 1)
+(make-vector -1) => exception: (Argument 1) Out of range | (make-vector -1)
+(subvector '#(1 2 3) 2 1) => exception: (Argument 2) Out of range | (vector-copy 2 1)
+(subvector '#(1 2 3) 1 5) => exception: (Argument 2) Out of range | (vector-copy 1 5)
+(list->vector '(1 . 2)) => exception: (Argument 1) LIST expected | (list->vector '(1 . 2))
+(u8vector 256) => exception: (Argument 1) Exact INTEGER expected | (bytevector 256)
+(u8vector 'a) => exception: (Argument 1) Exact INTEGER expected | (bytevector 'a)
+(make-u8vector 2 -1) => exception: (Argument 1) Exact INTEGER expected | (make-bytevector -1)
+(u8vector-ref (u8vector 1) 1) => exception: (Argument 2) Out of range | (bytevector-u8-ref #u8(1) 1)
+(u8vector-ref "a" 0) => exception: (Argument 1) U8VECTOR expected | (bytevector-u8-ref "a")
+(u8vector-set! (u8vector 1) 0 300) => exception: (Argument 1) Exact INTEGER expected | (bytevector-u8-set! 300)
+(subu8vector (u8vector 1 2 3) 2 5) => exception: (Argument 2) Out of range | (bytevector-copy 2 5)
+(list->u8vector '(1 a)) => exception: (Argument 1) Exact INTEGER expected | (bytevector 'a)
+(s8vector 200) => exception: (Argument 1) Exact INTEGER expected | (number-vector 200)
+(u16vector 1 70000) => exception: (Argument 1) Exact INTEGER expected | (number-vector 70000)
+(u64vector -5) => exception: (Argument 1) Exact INTEGER expected | (number-vector -5)
+(f32vector 1) => exception: (Argument 1) FLONUM expected | (number-vector 1)
+(f64vector 1) => exception: (Argument 3) FLONUM expected | (f64vector-set! #f64(0.) 0)
+(s16vector-ref (s16vector 1) 1) => exception: (Argument 2) Out of range | (vector-ref #(1) 1)
+(s16vector-set! (s16vector 1) 0 'a) => exception: (Argument 1) Exact INTEGER expected | (number-vector 'a)
+(f64vector-ref (f64vector 1.5) 1) => exception: (Argument 2) Out of range | (f64vector-ref #f64(1.5) 1)
+(s8vector-length 5) => exception: (Argument 1) S8VECTOR expected | (number-vector 5)
+(u16vector-length 5) => exception: (Argument 1) U16VECTOR expected | (number-vector 5)
+(f64vector-length 5) => exception: (Argument 1) F64VECTOR expected | (f64vector-length 5)
+(string-ref "abc" 3) => exception: (Argument 2) Out of range | (string-ref "abc" 3)
+(string-ref 'a 0) => exception: (Argument 1) STRING expected | (string-ref 'a)
+(substring "abc" 2 1) => exception: (Argument 2) Out of range | (substring 2 1)
+(substring "abc" 1 9) => exception: (Argument 2) Out of range | (substring 1 9)
+(string-append "a" 'b) => exception: (Argument 1) STRING expected | (string-append 'b)
+(string-set! (string #\a) 1 #\b) => exception: (Argument 2) Out of range | (string-set! "a" 1)
+(string #\a 5) => exception: (Argument 1) CHARACTER expected | (string 5)
+(string-shrink! (string #\a) 5) => exception: (Argument 2) Out of range | (substring 0 5)
+(list->string '(#\a 5)) => exception: (Argument 1) CHARACTER expected | (list->string 5)
+(list->string 5) => exception: (Argument 1) LIST expected | (list->string 5)
+(string=? "a" 'b) => exception: (Argument 1) STRING expected | (string=? 'b)
+(char=? #\a "a") => exception: (Argument 1) CHARACTER expected | (char=? "a")
+(integer->char -1) => exception: (Argument 1) Out of range | (integer->char -1)
+(integer->char 1114112) => exception: (Argument 1) Out of range | (integer->char 1114112)
+(integer->char 'a) => exception: (Argument 1) Out of range | (integer->char 'a)
+(char->integer 5) => exception: (Argument 1) CHARACTER expected | (char->integer 5)
+(gensym 5) => exception: (Argument 1) SYMBOL expected | (symbol->string 5)
+(utf8->string (u8vector 97 98 99) 1 5) => exception: (Argument 2) Out of range | (utf8->string 1 5)
+(##structure-ref s1 1 t2 #f) => exception: (Argument 1) Instance of #<type #N t2> expected | (#f '#<t1 #N a: 1 b: 2>)
+(list->table 5) => exception: (Argument 1) LIST expected | (for-each 5)
+(car (lambda (x) x)) => exception: (Argument 1) PAIR expected | (car '#<procedure #N>)
+((lambda (x) x)) => exception: Wrong number of arguments passed to procedure | (#<procedure #N> 0)
+((lambda (x) x) 1 2) => exception: Wrong number of arguments passed to procedure | (#<procedure #N> 2)
+(5 5) => exception: Operator is not a PROCEDURE | (5)
+(vector-ref) => exception: Wrong number of arguments passed to procedure | (vector-ref 0)
+(car) => exception: Wrong number of arguments passed to procedure | (car 0)
+(car 1 2) => exception: Wrong number of arguments passed to procedure | (car 2)
+(- 'a) => exception: (Argument 2) NUMBER expected | (- 0 'a)
+(< 1 'a) => exception: (Argument 2) NUMBER expected | (< 1 'a)
+(exact->inexact 'a) => exception: (Argument 1) NUMBER expected | (inexact 'a)
+(string-length 5) => exception: (Argument 1) STRING expected | (string-length 5)
+(vector-length 5) => exception: (Argument 1) VECTOR expected | (vector-length 5)
+(dynamic-wind 1 2 3) => exception: Operator is not a PROCEDURE | (1)
+(parameterize ((5 5)) 1) => exception: Operator is not a PROCEDURE | (5)
+(getenv 5) => exception: (Argument 1) STRING expected | (get-environment-variable 5)
+(open-input-file "/no/such/file") => exception: No such file or directory | (open "/no/such/file" '(No such file or directory))
+(file-type "/no") => exception: No such file or directory | (file-info "/no")
+(directory-files "/no") => exception: No such file or directory | (file-info "/no")
+(rename-file "/no/a" "/no/b") => exception: No such file or directory | (rename-file "/no/a")
+(copy-file "/no/a" "/no/b") => exception: No such file or directory | (open "/no/a" '(No such file or directory))
+(random-real 5) => exception: Wrong number of arguments passed to procedure | (random-real 1)
+(thread-terminate! 5) => exception: (Argument 1) Instance of #<type #N thread> expected | (thread-end 5)
+(thread-join! 5) => exception: (Argument 1) Instance of #<type #N thread> expected | (thread-running 5)
+
+; Hashes are other numbers. Nobody may count on them; equal things have equal ones
+(equal?-hash 5) => 96797810
+(equal?-hash "abc") => 403578418
+(equal?-hash 'a) => 297426192
+(equal?-hash #\a) => 54430662
+(equal?-hash '(1 2)) => 479601367
+(equal?-hash 1.5) => 422990361
+(equal?-hash '#(1 2)) => 192663162
+(equal?-hash #t) => 253447527
+(equal?-hash '()) => 410232499
+(eq?-hash 5) => 96797810
+(eqv?-hash 5) => 96797810
+(eqv?-hash 1.5) => 422990361
+
+; Tower has other tags, and flonums that are the same bits are eq?. A port is no structure, and a procedure of Tower always a closure
+(##type 1.5) => 1
+(##type (make-table)) => 1
+(##subtyped? 1.5) => #t
+(##subtyped? (make-table)) => #t
+(##type #\a) => 2
+(##type #t) => 2
+(##type '()) => 2
+(##type (if #f #f)) => 2
+(##type #!eof) => 2
+(##type '(1)) => 3
+(##type #!unbound) => 2
+(##closure? car) => #t
+(##structure? (current-output-port)) => #f
+(eq? 2.5 2.5) => #t
+(##eq? 2.5 2.5) => #t
+
+; The accessors without checks: Gambit reads what is there, with its layout of a structure
+(##unchecked-structure-set! s1 7 2 t1 #f) => #!void
+(##vector-ref s1 1) => 5
+(##vector-length s1) => 3
+(##make-structure t1 3) => #<t1 #N a: #f b: #f>
+(##structure-ref (##make-structure t1 3) 1 t1 #f) => #f
+
+; Inlined by Tower's compiler, where a check would cost every program: the end of a list in memq and assq, and a flonum divided by an exact 0
+(memq 'a 5) => #f
+(assq 'a 5) => #f
+(/ 1. 0) => +inf.0
+
+; Surrogates are characters here: Gerbil's reader needs them
+(integer->char 55296) => #\í 
+
+; Not there, since Gerbil does not use them: define-structure, object->u8vector, receive with a rest
+(object->u8vector 5) => exception: Gambit's procedure is not there: object->u8vector
+(u8vector->object (object->u8vector '(1 "a" 2.5))) => exception: Unbound variable: u8vector->object
+(receive (a . b) (values 1 2 3) (list a b)) => exception: syntax: ntax (a . b)
+(define-structure point x y) => exception: Unbound variable: define-structure
+(make-point 1 2) => exception: Unbound variable: make-point
+(point? (make-point 1 2)) => exception: Unbound variable: point?
+(point-x (make-point 1 2)) => exception: Unbound variable: point-x
+(point-x 5) => exception: Unbound variable: point-x
+(equal? (make-point 1 2) (make-point 1 2)) => exception: Unbound variable: make-point
+(table-ref (let ((t (make-table))) (table-set! t (make-point 1 2) 'yes) t) (make-point 1 2) 'no) => exception: Unbound variable: make-point
+
+; Defined by Gerbil's runtime, which is not in this program
+(raise-continuable 5) => exception: This object was raised: 5
+(##dynamic-wind void void void) => exception: Gambit's procedure is not there: void
+(void) => exception: Gambit's procedure is not there: void
+(void 1) => exception: Gambit's procedure is not there: void
+
+; Tower cannot look for a symbol without making it
+(##find-interned-symbol "no-such-symbol-was-ever-made") => no-such-symbol-was-ever-made
+
+; make-table does not check its keywords
+(make-table size: 'a) => #<table #N>
+(make-table foo: 1) => #<table #N>
+
+; Codes of errors are the negative numbers of errno, not Gambit's
+(err-code->string -536870911) => "error of the system"
+(##os-err-code->string 0) => "error of the system"
+
+; Read by the readtable that Gerbil sets, which is not in this program; and #0= is only read there
+(call-with-input-string "[a b] {a b}" (lambda (p) (read-all p))) => ((a b) (a b))
+(call-with-input-string "#0=(a . #0#)" (lambda (p) (car (read p)))) => exception: Invalid token "#0="
+
+; How something is written: a promise, a port, and pp, which goes to the port at once
+(make-promise 5) => #<promise box: ...>
+(with-output-to-string (lambda () (write 1.5) (pp '(a b)))) => "1.5(a b)\n"
+(with-output-to-string (lambda () (write (list car (current-output-port))))) => "(#<procedure #N car> #<output-port #N>)"
+
+; What a mutation returns, which is not specified, and names that Gambit's interpreter does not know
+(##set-box! (box 1) 2) => #!void
+(##procedure-name (let ((f (lambda (x) x))) f)) => f

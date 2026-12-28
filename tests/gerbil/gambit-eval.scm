@@ -197,7 +197,7 @@
 (define (|##fxmax| a . l) (apply max a l))
 (define (|##least-fixnum|) |##min-fixnum|)
 (define (|##cpxnum?| x) (and (number? x) (not (real? x))))
-(define (|##ratnum?| x) (and (number? x) (exact? x) (not (integer? x))))
+(define (|##ratnum?| x) (and (rational? x) (exact? x) (not (integer? x))))
 (define (|##mutable?| x) (not (or (symbol? x) (keyword? x) (number? x) (|##special?| x))))
 (define (inexact->exact x) (exact x))
 (define (bitwise-and . l) (apply integer:and l))

@@ -285,9 +285,9 @@
 (define (|##read-datum-or-label| re)
   (let ((x (|##read-datum-or-label-or-none| re)))
     (cond ((eq? x end-marker) (|##raise-datum-parsing-exception| 'incomplete-form-eof-reached re)) ((eq? x none-marker) (|##raise-datum-parsing-exception| 'datum-expected re)) (else x))))
-(define (|##read-datum-or-eof| re)        ; a closing parenthesis too many is ignored, as in Gambit; and a script's first line
+(define (|##read-datum-or-eof| re)        ; a closing parenthesis too many is an error, but whoever reads on gets what comes after it; a script's first line is ignored
   (let ((x (|##read-datum-or-label-or-none| re)))
-    (cond ((eq? x none-marker) (next-of! (macro-readenv-port re)) (|##read-datum-or-eof| re)) ((eq? x script-marker) (|##read-datum-or-eof| re)) ((eq? x end-marker) (macro-readenv-wrap re (|##eof|))) (else x))))
+    (cond ((eq? x none-marker) (macro-readenv-filepos-set! re (|##readenv-current-filepos| re)) (next-of! (macro-readenv-port re)) (|##raise-datum-parsing-exception| 'datum-or-eof-expected re)) ((eq? x script-marker) (|##read-datum-or-eof| re)) ((eq? x end-marker) (macro-readenv-wrap re (|##eof|))) (else x))))
 (define (|##read-all-as-a-begin-expr-from-path| path rt wrap unwrap)
   (if (not (file-exists? path)) -2        ; as errno, but negative: `err-code->string'
       (let ((re (|##make-readenv| (file->source path) rt wrap unwrap #t #f #f)))

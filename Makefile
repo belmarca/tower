@@ -259,6 +259,10 @@ check-gsc: all
 check-gerbil: all
 	@tests/part gerbil all
 
+# Our stand-in for Gambit answers 2847 questions as Gambit does, whose answers are kept, except for the differences in tests/gerbil/same/known.txt. Ten seconds.
+check-gambit-same: all
+	tests/gerbil/same/same.py
+
 # Gerbil's compiler, compiled by Tower, compiles itself: docs/GERBIL.md. GERBIL=directory of a checkout of its version 0.19. Five minutes.
 # STD=1: its library, too; TESTS=1: and the tests of the library; ENGINE=node: all this in WebAssembly as well. An hour then.
 check-gerbil-bootstrap: all
@@ -281,4 +285,4 @@ reproduce:
 clean:
 	rm -rf build
 
-.PHONY: all generational quick check check-long check-generational $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil check-gerbil-bootstrap fuzz bench reproduce clean
+.PHONY: all generational quick check check-long check-generational $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil check-gambit-same check-gerbil-bootstrap fuzz bench reproduce clean

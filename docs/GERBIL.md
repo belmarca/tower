@@ -96,6 +96,10 @@ twelve are the five that fail natively, too, and seven more, for instance as the
 `tests/gerbil/convert.py` puts the Scheme files into one program for Tower, and `gambit.sld` is a library with what they want from Gambit: some
 1200 names, whose interface is Gambit's and whose definitions are ours. A procedure of Gambit that we do not have says so when it is called.
 
+Do they do what Gambit's do? `make check-gambit-same` asks 2847 questions, also what a wrong argument gives, and compares with the answers of Gambit, which are kept
+in `tests/gerbil/same/gambit.txt`: 2686 are the same. The others are in `known.txt`, each with a reason; most are the same kind of error in other words.
+Another difference is a failure. After a change of the questions, `GAMBIT=directory tests/gerbil/same/same.py --ask` asks Gambit again.
+
 At run time Gerbil's expander reads Scheme and evaluates it: transformers, and the 270 files of its core. This is Tower's own `eval`.
 A compiled program that uses `eval` keeps its top level for that, see *eval* in docs/R7RS.md. Expanding and compiling 65 modules takes 80 s with
 a Gerbil that gcc has not optimized (`OPT=-O0`, the default of the test, as this compiles in 35 s rather than two minutes).

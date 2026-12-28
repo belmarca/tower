@@ -2,10 +2,10 @@
 
 ;; u8vectors are bytevectors, and f64vectors are Tower's. Of the others the library of Gerbil has literals, and little else: each is
 ;; a record of its subtype and an ordinary vector, or a bytevector if they have 64 bits, as C code takes them from there (gambit.h). An element of an
-;; f32vector is a flonum that is not rounded.
+;; f32vector is a flonum rounded to 32 bits.
 (define-record-type number-vector (new-number-vector kind elements) number-vector? (kind number-vector-kind) (elements number-vector-elements))
 (define (number-vector-of? x kind) (and (number-vector? x) (= (number-vector-kind x) kind)))
-(define (elements-of x kind) (if (number-vector-of? x kind) (number-vector-elements x) (error "not a vector of this type of numbers:" x)))
+(define (elements-of x kind) (if (number-vector-of? x kind) (number-vector-elements x) (raise-type-error (cadr (assv kind number-vector-types)) 'number-vector (list x) 1)))
 (define (wide-ref b i signed?) (let ((at (* 8 i))) (let loop ((j 6) (n (let ((top (bytevector-u8-ref b (+ at 7)))) (if (and signed? (> top 127)) (- top 256) top)))) (if (< j 0) n (loop (- j 1) (+ (* 256 n) (bytevector-u8-ref b (+ at j))))))))
 (define (wide-set! b i x) (let ((at (* 8 i))) (let loop ((j 0) (x x)) (if (< j 8) (begin (bytevector-u8-set! b (+ at j) (floor-remainder x 256)) (loop (+ j 1) (floor-quotient x 256)))))))
 (define (elements-length e) (if (vector? e) (vector-length e) (quotient (bytevector-length e) 8)))
@@ -17,9 +17,15 @@
   (if (< kind 27) (make-vector n x) (let ((b (make-bytevector (* 8 n) 0))) (if (not (eqv? x 0)) (do ((i 0 (+ i 1))) ((= i n)) (wide-set! b i x))) b)))
 (define (elements->list e signed?) (let loop ((i (- (elements-length e) 1)) (l '())) (if (< i 0) l (loop (- i 1) (cons (elements-ref e i signed?) l)))))
 (define (number-vector->list x) (elements->list (number-vector-elements x) (= (number-vector-kind x) 27)))
+(define (single x)                        ; the nearest number with 24 bits, or fewer near 0; to even if there are two
+  (if (or (nan? x) (infinite? x) (= x 0.)) x
+      (let* ((n (abs (exact x))) (e (let loop ((e -149)) (if (< (/ n (expt 2 e)) 16777216) e (loop (+ e 1))))) (m (* (round (/ n (expt 2 e))) (expt 2 e))) (y (if (>= m (expt 2 128)) +inf.0 (inexact m))))
+        (if (< x 0.) (- y) y))))
 (define (element x low high)
-  (cond ((if low (and (number? x) (exact? x) (integer? x) (<= low x high)) (flonum? x)) x)
-        (else (error "not a number for this type of vector:" x))))
+  (cond ((if low (and (number? x) (exact? x) (integer? x) (<= low x high)) (flonum? x)) (if low x (single x)))
+        ((not low) (raise-type-error 'FLONUM 'number-vector (list x) 1))
+        (else (raise-type-error 'EXACT-INTEGER 'number-vector (list x) 1))))
+(define number-vector-types '((20 S8VECTOR) (22 S16VECTOR) (23 U16VECTOR) (24 S32VECTOR) (25 U32VECTOR) (26 F32VECTOR) (27 S64VECTOR) (28 U64VECTOR)))
 (define-syntax define-number-vectors
   (syntax-rules ()
     ((_ begins-of readers (kind begins low high is? is2? new new2 make make2 length length2 ref ref2 set set2 from-list from-list2 to-list to-list2) ...)
@@ -61,12 +67,11 @@
   (|##integer->char| integer->char) (|##char<?| char<?) (|##char>?| char>?) (|##char-ci=?| char-ci=?) (|##char-upcase| char-upcase)
   (|##char-downcase| char-downcase) (|##char-foldcase| char-foldcase) (|##assoc| assoc) (|##assq| assq) (|##assv| assv) (|##member| member) (|##memv| memv)
   (|##reverse| reverse) (|##map| map) (|##list->vector| list->vector) (|##vector-copy| vector-copy) (|##set-box!| set-box!)
-  (|##fxnegative?| fxnegative?) (|##fxmin| fxmin) (|##u8vector?| u8vector?) (|##u8vector-ref| u8vector-ref) (|##u8vector-set!| u8vector-set!)
+  (|##fxnegative?| fxnegative?) (|##u8vector?| u8vector?) (|##u8vector-ref| u8vector-ref) (|##u8vector-set!| u8vector-set!)
   (|##subvector-move!| subvector-move!) (|##f64vector?| f64vector?) (|##f64vector-length| f64vector-length) (|##call-with-values| call-with-values))
-(define (fxarithmetic-shift-right n k) (fxarithmetic-shift n (- k)))
 (define (|##fxeven?| n) (even? n))
 (define (|##fxodd?| n) (odd? n))
-(define (bit-set? k n) (odd? (arithmetic-shift n (- k))))
+(define (bit-set? k n) (exact-integer 'bit-set? k (list k n) 1) (exact-integer 'bit-set? n (list k n) 2) (if (< k 0) (out-of-range 1 'bit-set? k n)) (odd? (arithmetic-shift n (- k))))
 (define (subu8vector b start end) (bytevector-copy b start end))
 (define (|##u8vector-copy| b . range) (apply bytevector-copy b range))
 (define (u8vector-append . l) (apply bytevector-append l))
@@ -75,7 +80,7 @@
 (define (subu8vector-move! from start end to at) (bytevector-copy! to at from start end))
 (define (substring-move! from start end to at) (string-copy! to at from start end))
 (define (subvector v start end) (vector-copy v start end))
-(define-same (|##fxarithmetic-shift-right| fxarithmetic-shift-right) (|##fxarithmetic-shift-left| fxarithmetic-shift-left) (|##subu8vector| subu8vector)
+(define-same (|##subu8vector| subu8vector)
   (|##u8vector-append| u8vector-append) (|##subu8vector-move!| subu8vector-move!))
 (define (|##port-name| port) (if (source? port) (source-name port) #f))
 (define (|##port-name->container| name) name)

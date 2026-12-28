@@ -119,7 +119,7 @@
         ((bytevector? x) (put-vector "#u8(" (bytevector-length x) (lambda (i) (bytevector-u8-ref x i))))
         ((f64vector? x) (put-vector "#f64(" (f64vector-length x) (lambda (i) (f64vector-ref x i))))
         ((number-vector? x) (let ((v (list->vector (number-vector->list x)))) (put-vector (number-vector-begins x) (vector-length v) (lambda (i) (vector-ref v i)))))
-        ((keyword? x) (if write? (begin (write-name (keyword->string x) port #t) (write-char #\: port)) (write-string (keyword->string x) port)))
+        ((keyword? x) (if write? (begin (if (uninterned-keyword? x) (write-string "#:" port)) (write-name (keyword->string x) port #t) (write-char #\: port)) (write-string (keyword->string x) port)))
         ((eof-object? x) (write-string "#!eof" port))
         ((eq? x (|##void|)) (write-string "#!void" port))
         ((special? x) (write-string (special-name x) port))
@@ -130,6 +130,7 @@
         ((procedure? x) (let ((name (procedure-name x))) (if name (serial "procedure" name) (serial "procedure"))))
         ((port? x) (serial (if (input-port? x) "input-port" "output-port")))
         ((hash-table? x) (serial "table"))
+        ((thread-state? x) (serial (thread-state-name x)))
         ((macro-exception? x) (serial (symbol->string (exception-kind (translated x)))))
         (else (r7:write x port))))
 (define (put-structure x port write?)
@@ -151,7 +152,9 @@
 (define (|##write-string| s port) (write-string s port))
 (define (|##write-char| c . port) (apply write-char c port))
 (define (write-substring s start end . port) (write-string s (if (pair? port) (car port) (current-output-port)) start end))
-(define (object->string x) (call-with-output-string (lambda (port) (write x port))))
+(define (object->string x . limit)        ; not longer than this: then it ends in ...
+  (let ((s (call-with-output-string (lambda (port) (write x port)))))
+    (if (and (pair? limit) (> (string-length s) (car limit))) (let ((n (car limit))) (if (< n 3) (substring "..." 0 n) (string-append (substring s 0 (- n 3)) "..."))) s)))
 
 ;; ---- Ports
 (define call-with-output-string           ; (f), or a string to begin with or settings, and f
@@ -272,7 +275,7 @@
 (define (random-bits)                     ; 23 bits of a linear congruential generator: not for secrets
   (set! random-state (modulo (+ (* random-state 1103515245) 12345) 2147483648))
   (quotient random-state 256))
-(define (random-integer n) ((random-source-make-integers default-random-source) n))
+(define (random-integer n) (exact-integer 'random-integer n (list n) 1) (if (<= n 0) (out-of-range 1 'random-integer n)) ((random-source-make-integers default-random-source) n))
 (define (random-real) (/ (+ (* 8388608. (random-bits)) (random-bits) .5) 70368744177664.))
 (define (current-user-interrupt-handler . l) #f)
 (define (|##default-user-interrupt-handler|) (exit 1))
