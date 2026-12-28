@@ -23,7 +23,7 @@ if [ "$1" = --accept ]; then rm -rf "$here/site/expected"; cp -r "$tmp/site" "$h
 check site "$here/site/expected" "$tmp/site"
 # With many threads, and the page that is built in: our own documentation has no bad links.
 "$root/bin/tower" run "$root/examples/site/site.scm" "$root/docs" "$tmp/docs" >"$tmp/log" 2>&1 && grep -q ' 0 bad links$' "$tmp/log" &&
-    grep -q '<a href="LANGUAGE.html">The language</a>' "$tmp/docs/TUTORIAL.html" && echo "examples: site of docs ok" ||
+    grep -q '<a href="LANGUAGE.html">The core language</a>' "$tmp/docs/TUTORIAL.html" && echo "examples: site of docs ok" ||
     { echo "FAILED: site of docs"; cat "$tmp/log"; failed=1; }
 
 # BLAS and LAPACK, if they are installed

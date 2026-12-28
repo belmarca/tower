@@ -1,5 +1,7 @@
 # Exact numbers of any size
 
+**Language: core**, where these numbers are an option. Scheme programs always have them, without `(exact-numbers)`, by the same code: [which language?](LANGUAGES.md)
+
 Fixnums have 61 bits, and overflow is an error, never a wrong answer. A file, program or module, that starts with
 
     (exact-numbers)

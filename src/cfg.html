@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control flow</title>
+<!-- Made by tower: src/cfg.scm puts a text in DOT at the end of this page, src/cfg.html. All that is needed is here: no network, no library. -->
+<style>
+:root { color-scheme: light dark;
+  --back: light-dark(#f7f7f4, #17191c); --panel: light-dark(#ffffff, #1f2226); --box: light-dark(#ffffff, #24282d); --cluster: light-dark(#efefe9, #1c1f23);
+  --ink: light-dark(#1d2125, #dfe3e6); --faint: light-dark(#6a7076, #949ba2); --line: light-dark(#a9aeb2, #596068); --rule: light-dark(#d9dad5, #33383e);
+  --loop: light-dark(#a35a00, #e6a23c); --return: light-dark(#00756b, #3fbfae); --trap: light-dark(#b3261e, #f0796f); --pick: light-dark(#1f5fbf, #7db2ff); }
+:root[data-theme=light] { color-scheme: light } :root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box }
+html, body { height: 100%; margin: 0 }
+body { display: grid; grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr) auto; background: var(--back); color: var(--ink); font: 13px/1.45 system-ui, sans-serif }
+header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 7px 12px; background: var(--panel); border-bottom: 1px solid var(--rule) }
+h1 { font: 600 13px ui-monospace, monospace; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 12em }
+button, input { font: inherit; color: inherit; background: var(--back); border: 1px solid var(--rule); border-radius: 4px; padding: 3px 9px }
+button { cursor: pointer } button:hover { border-color: var(--line) }
+:focus-visible { outline: 2px solid var(--pick); outline-offset: 1px }
+#found { color: var(--faint); min-width: 5em; font-variant-numeric: tabular-nums }
+nav { width: 250px; overflow: auto; background: var(--panel); border-right: 1px solid var(--rule); padding: 6px 0; font: 12px/1.5 ui-monospace, monospace }
+nav button { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; background: none; padding: 2px 12px; font: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+nav button:hover { background: var(--back) } nav button[aria-current=true] { background: var(--back); box-shadow: inset 3px 0 var(--pick); font-weight: 600 }
+main { position: relative; grid-column: 2; overflow: hidden }
+svg { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none } svg.moving { cursor: grabbing }
+aside { width: 330px; overflow: auto; background: var(--panel); border-left: 1px solid var(--rule); padding: 10px 12px }
+aside pre { font: 12px/1.45 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 10px; user-select: text }
+aside h2 { font-size: 12px; font-weight: 600; margin: 10px 0 4px } aside button { margin: 0 4px 4px 0; max-width: 100%; overflow-wrap: anywhere; text-align: left; font: 12px ui-monospace, monospace }
+[hidden] { display: none !important }
+#legend { position: absolute; left: 0; bottom: 0; padding: 4px 12px; background: var(--back); color: var(--faint); font-size: 11.5px; pointer-events: none; display: flex; flex-wrap: wrap; gap: 2px 14px }
+#legend b { font-weight: 600 }
+text { font: 11px ui-monospace, "DejaVu Sans Mono", monospace; fill: var(--ink); white-space: pre }
+.cluster rect { fill: var(--cluster); stroke: var(--rule) } .cluster text { fill: var(--faint) } .cluster text:first-of-type { fill: var(--ink); font-weight: 600 }
+.node { cursor: pointer } .node .shape { fill: var(--box); stroke: var(--line) }
+.node text:first-of-type { font-weight: 600 }
+.entry .shape { stroke: var(--ink); stroke-width: 2 }
+.loop .shape { stroke: var(--loop); stroke-width: 2 } .loop text:first-of-type { fill: var(--loop) }
+.return .bar { fill: var(--return) } .return text:first-of-type { fill: var(--return) }
+.trap .shape { stroke: var(--trap) } .trap text { fill: var(--trap) }
+.other .shape { fill: none; stroke-dasharray: none } .unknown .shape { stroke-dasharray: 5 3 }
+.edge path { fill: none; stroke: var(--line); stroke-width: 1.2 } .edge .head { fill: var(--line); stroke: none } .edge text { font-size: 10px; fill: var(--faint); paint-order: stroke; stroke: var(--back); stroke-width: 3px }
+.edge.next path { stroke: var(--loop); stroke-width: 2 } .edge.next .head, .edge.next text { fill: var(--loop) }
+.edge.return path { stroke: var(--return); stroke-dasharray: 5 3 } .edge.return .head, .edge.return text { fill: var(--return) }
+.edge.trap path { stroke: var(--trap) } .edge.trap .head, .edge.trap text { fill: var(--trap) }
+.edge.make path { stroke-dasharray: 1.5 3 }
+.picked .node:not(.on), .picked .edge:not(.on) { opacity: .22 }
+.picked .node.hit { opacity: 1 }
+.picked .edge.on path { stroke-width: 2.4 } .node.chosen .shape { stroke: var(--pick); stroke-width: 3 }
+.node.hit .shape { fill: light-dark(#fff3b8, #51481c) }
+@media (max-width: 800px) { nav { width: 150px } aside { position: absolute; right: 0; bottom: 0; max-height: 45%; width: min(330px, 100%); border-top: 1px solid var(--rule) } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <input id="search" type="search" placeholder="Search names and code" aria-label="Search names and code"> <span id="found" role="status"></span>
+  <button id="fit" title="Key: f">Fit to window</button> <button id="theme">Light or dark</button> <button id="copy">Copy DOT</button>
+</header>
+<nav id="list" aria-label="Procedures"></nav>
+<main>
+  <svg id="view" role="group" aria-label="Control-flow graph"><g id="world"></g></svg>
+  <div id="legend"></div>
+</main>
+<aside id="details" hidden></aside>
+<pre id="dot" hidden>@DOT@</pre>
+<script>
+"use strict";
+// ---- Reading DOT: what src/cfg.scm writes, which is a small part of the language ------------------------------------------
+
+function readDot(source) {
+  const token = /\s+|\/\/[^\n]*|"((?:[^"\\]|\\[^])*)"|(->|[{}\[\]=;,])|([^\s"{}\[\]=;,]+)/y, tokens = [];
+  while (token.lastIndex < source.length) {
+    const at = token.lastIndex, m = token.exec(source);
+    if (!m) throw new Error("cannot read the DOT text at " + source.slice(at, at + 40));
+    if (m[1] !== undefined) tokens.push({ text: m[1] }); else if (m[2]) tokens.push({ mark: m[2] }); else if (m[3]) tokens.push({ text: m[3] });
+  }
+  let i = 0;
+  const is = mark => i < tokens.length && tokens[i].mark === mark, skip = mark => is(mark) && ++i;
+  const need = mark => { if (!skip(mark)) throw new Error("the DOT text has no " + mark + " at token " + i); };
+  const name = () => { const t = tokens[i++]; if (!t || t.text === undefined) throw new Error("a name is missing at token " + (i - 1)); return t.text; };
+  function attributes() {
+    const result = {};
+    if (skip("[")) while (!skip("]")) { const key = name(); need("="); result[key] = name(); skip(",") || skip(";"); }
+    return result;
+  }
+  function statements(graph, cluster) {
+    need("{");
+    while (!skip("}")) {
+      const first = name();
+      if (first === "subgraph") { const inner = { name: name(), nodes: [], label: "" }; graph.clusters.push(inner); statements(graph, inner); }
+      else if (skip("=")) { const value = name(); if (cluster && first === "label") cluster.label = value; }
+      else if (skip("->")) { const to = name(); graph.edges.push({ from: first, to, ...attributes() }); }
+      else {
+        const found = attributes();
+        if (first === "graph") graph.label = found.label || "";
+        else if (first !== "node" && first !== "edge") { const node = { name: first, ...found }; graph.nodes.set(first, node); if (cluster) { cluster.nodes.push(node); node.cluster = cluster; } }
+      }
+      skip(";");
+    }
+  }
+  const graphs = [];
+  while (i < tokens.length) {
+    if (name() !== "digraph") throw new Error("expected digraph");
+    const graph = { name: name(), nodes: new Map(), edges: [], clusters: [], label: "" };
+    statements(graph, null);
+    for (const e of graph.edges) { e.source = graph.nodes.get(e.from); e.target = graph.nodes.get(e.to); if (!e.source || !e.target) throw new Error("an edge without its node: " + e.from + " -> " + e.to); }
+    graphs.push(graph);
+  }
+  return graphs;
+}
+const plain = s => s.replace(/\\(.)|&amp;/g, (all, c) => c === undefined ? "&" : c === "l" || c === "n" ? "\n" : c);
+const linesOf = label => plain(label || "").replace(/\n$/, "").split("\n");
+
+// ---- Placing the blocks -------------------------------------------------------------------------------------------------------
+// K. Sugiyama, S. Tagawa, M. Toda: Methods for Visual Understanding of Hierarchical System Structures, IEEE Transactions on Systems, Man, and
+// Cybernetics 11(2), 1981. In four steps: turn edges that close a cycle around; give each node a layer below its predecessors, and an edge over
+// several layers a dummy in each; order the layers by the mean place of neighbours, so that few edges cross; and then place the nodes, keeping
+// that order, near their neighbours. For the last step, each layer is a least-squares problem with minimal distances, which "pool adjacent
+// violators" solves exactly (M. Ayer and others, An Empirical Distribution Function for Sampling with Incomplete Information, 1955).
+
+function place(nodes, edges) {
+  const gap = 26, all = nodes.map(n => ({ n, w: n.w, h: n.h, up: [], down: [], out: [], into: [] })), of = new Map(all.map(v => [v.n, v]));
+  const links = edges.filter(e => e.source !== e.target).map(e => ({ e, a: of.get(e.source), b: of.get(e.target), back: false }));
+  for (const l of links) l.a.out.push(l);
+  // 1. Cycles: an edge to a node that a depth-first walk is still below goes back.
+  const order = [], state = new Map();
+  for (const root of all) {
+    if (state.has(root)) continue;
+    const stack = [[root, 0]]; state.set(root, 1);
+    while (stack.length) {
+      const top = stack[stack.length - 1], l = top[0].out[top[1]++];
+      if (!l) { state.set(top[0], 2); order.push(top[0]); stack.pop(); }
+      else if (state.get(l.b) === 1) l.back = true;
+      else if (!state.has(l.b)) { state.set(l.b, 1); stack.push([l.b, 0]); }
+    }
+  }
+  order.reverse();
+  for (const l of links) if (l.back) { [l.a, l.b] = [l.b, l.a]; }
+  for (const v of all) v.out = [];
+  for (const l of links) { l.a.out.push(l); l.b.into.push(l); }
+  // 2. Layers: as high as possible; then what has only successors comes down to them.
+  for (const v of order) v.layer = v.into.reduce((m, l) => Math.max(m, l.a.layer + 1), 0);
+  for (const v of order.slice().reverse()) if (!v.into.length && v.out.length) v.layer = Math.min(...v.out.map(l => l.b.layer)) - 1;
+  const layers = [];
+  const put = v => { (layers[v.layer] ||= []).push(v); };
+  order.forEach(put);
+  for (const l of links) {
+    l.chain = [l.a];
+    for (let k = l.a.layer + 1; k < l.b.layer; k++) { const d = { dummy: true, w: 8, h: 0, up: [], down: [], layer: k }; put(d); l.chain.push(d); }
+    l.chain.push(l.b);
+    for (let k = 1; k < l.chain.length; k++) { l.chain[k - 1].down.push(l.chain[k]); l.chain[k].up.push(l.chain[k - 1]); }
+  }
+  for (let k = 0; k < layers.length; k++) layers[k] ||= [];
+  // 3. Order: sweeps down and up, as long as that helps; the best one counts.
+  const number = () => layers.forEach(layer => layer.forEach((v, i) => { v.i = i; }));
+  function crossings() {                    // inversions, with a tree of sums
+    let sum = 0;
+    for (let k = 0; k + 1 < layers.length; k++) {
+      const size = layers[k + 1].length, tree = new Int32Array(size + 1); let seen = 0;
+      for (const v of layers[k]) {
+        const ends = v.down.map(u => u.i);
+        for (const end of ends) { let below = 0; for (let i = end + 1; i > 0; i -= i & -i) below += tree[i]; sum += seen - below; }
+        for (const end of ends) { seen++; for (let i = end + 1; i <= size; i += i & -i) tree[i]++; }
+      }
+    }
+    return sum;
+  }
+  number();
+  let best = layers.map(l => l.slice()), least = crossings(), idle = 0;
+  const until = performance.now() + 1500;    // a graph of thousands of nodes shall not keep anybody waiting
+  for (let round = 0; round < 40 && least > 0 && idle < 6 && performance.now() < until; round++) {
+    const downwards = round % 2 === 0;
+    for (let j = 1; j < layers.length; j++) {
+      const layer = layers[downwards ? j : layers.length - 1 - j];
+      for (const v of layer) { const near = downwards ? v.up : v.down; v.key = near.length ? near.reduce((s, u) => s + u.i, 0) / near.length : v.i; }
+      layer.sort((a, b) => a.key - b.key || a.i - b.i);
+      layer.forEach((v, i) => { v.i = i; });
+    }
+    const now = crossings();
+    if (now < least) { least = now; best = layers.map(l => l.slice()); idle = 0; } else idle++;
+  }
+  best.forEach((layer, k) => { layers[k] = layer; });
+  number();
+  // 4. Places. Edges between dummies weigh more: long edges shall be straight.
+  const apart = (a, b) => (a.w + b.w) / 2 + (a.dummy && b.dummy ? 10 : gap);
+  for (const layer of layers) { let x = 0; layer.forEach((v, i) => { if (i) x += apart(layer[i - 1], v); v.x = x; }); const shift = x / 2; for (const v of layer) v.x -= shift; }
+  function settle(layer, near) {
+    const groups = []; let offset = 0;
+    layer.forEach((v, i) => {
+      if (i) offset += apart(layer[i - 1], v);
+      v.offset = offset;
+      let sum = 0, weight = 0;
+      for (const u of near(v)) { const w = v.dummy && u.dummy ? 8 : v.dummy || u.dummy ? 2 : 1; sum += w * u.x; weight += w; }
+      if (!weight) { weight = 0.01; sum = weight * v.x; }
+      let g = { sum: sum - weight * offset, weight, from: i };
+      while (groups.length && groups[groups.length - 1].sum / groups[groups.length - 1].weight > g.sum / g.weight) { const p = groups.pop(); g = { sum: p.sum + g.sum, weight: p.weight + g.weight, from: p.from }; }
+      groups.push(g);
+    });
+    groups.forEach((g, k) => { const end = k + 1 < groups.length ? groups[k + 1].from : layer.length; for (let i = g.from; i < end; i++) layer[i].x = g.sum / g.weight + layer[i].offset; });
+  }
+  for (let round = 0; round < 12; round++) {
+    for (let k = 1; k < layers.length; k++) settle(layers[k], v => v.up);
+    for (let k = layers.length - 2; k >= 0; k--) settle(layers[k], v => v.down);
+  }
+  for (let k = 0; k < 16; k++) for (const layer of layers) settle(layer, v => v.up.concat(v.down));
+  let y = 0;
+  layers.forEach((layer, k) => {
+    const h = layer.reduce((m, v) => Math.max(m, v.h), 0), crowd = layer.reduce((s, v) => s + v.down.length, 0);
+    for (const v of layer) { v.top = y; v.bottom = y + h; v.y = y; }
+    y += h + 44 + Math.min(40, crowd);
+  });
+  for (const v of all) { v.n.x = v.x - v.w / 2; v.n.y = v.y; }
+  // The edges: each leaves and enters at a place of its own, and passes a layer straight down.
+  const side = (v, list, other) => {
+    list.sort((p, q) => other(p).x - other(q).x);
+    const room = Math.min(v.w - 16, (list.some(l => l.e.class === "trap") ? 76 : 46) * (list.length - 1));
+    list.forEach((l, i) => { l[v === l.a ? "x1" : "x2"] = v.x + (list.length > 1 ? room * (i / (list.length - 1) - 0.5) : 0); });
+  };
+  for (const v of all) { side(v, v.out, l => l.chain[1]); side(v, v.into, l => l.chain[l.chain.length - 2]); }
+  for (const l of links) {
+    const points = [[l.x1, l.a.y + l.a.h]];
+    if (l.a.y + l.a.h < l.a.bottom) points.push([l.x1, l.a.bottom]);
+    for (const d of l.chain.slice(1, -1)) points.push([d.x, d.top], [d.x, d.bottom]);
+    points.push([l.x2, l.b.y]);
+    l.e.points = l.back ? points.reverse() : points;
+  }
+  for (const e of edges) if (e.source === e.target) loopOn(e);
+}
+
+// What has no edge to others, as procedures that nobody calls, stands in rows below the rest.
+function rows(alone, placed, edges) {
+  const left = Math.min(...placed.map(n => n.x)), width = Math.max(1100, Math.max(...placed.map(n => n.x + n.w)) - left);
+  let x = left, y = Math.max(...placed.map(n => n.y + n.h)) + 60, high = 0;
+  for (const n of alone) {
+    if (x > left && x + n.w > left + width) { x = left; y += high + 26; high = 0; }
+    n.x = x; n.y = y; x += n.w + 40; high = Math.max(high, n.h);
+  }
+  for (const e of edges) if (alone.includes(e.source)) loopOn(e);
+}
+function loopOn(e) {
+  const n = e.source, x = n.x + n.w, y1 = n.y + n.h * 0.7, y2 = n.y + n.h * 0.3;
+  e.points = [[x, y1], [x + 24, (y1 + y2) / 2], [x, y2]]; e.self = true;
+}
+
+function layout(graph) {
+  if (graph.placed) return;
+  const letter = letterWidth();
+  for (const n of graph.nodes.values()) {
+    n.lines = linesOf(n.label);
+    n.w = Math.max(34, Math.max(...n.lines.map(l => widthOf(l, letter))) + (n.class === "other" ? 30 : 20)); n.h = n.lines.length * 14 + 12;
+  }
+  const parts = graph.clusters.length ? graph.clusters : [{ nodes: [...graph.nodes.values()], label: "", whole: true }];
+  for (const p of parts) {
+    const inside = new Set(p.nodes), edges = graph.edges.filter(e => inside.has(e.source) && inside.has(e.target));
+    p.lines = p.whole ? [] : linesOf(p.label);
+    const tied = new Set(edges.flatMap(e => e.source === e.target ? [] : [e.source, e.target])), alone = tied.size ? p.nodes.filter(n => !tied.has(n)) : p.nodes.slice(1);
+    place(p.nodes.filter(n => !alone.includes(n)), edges.filter(e => !alone.includes(e.source)));
+    rows(alone, p.nodes.filter(n => !alone.includes(n)), edges);
+    const xs = [], ys = [];
+    for (const n of p.nodes) { xs.push(n.x, n.x + n.w); ys.push(n.y, n.y + n.h); }
+    for (const e of edges) for (const [x, y] of e.points) { xs.push(x); ys.push(y); }
+    const left = xs.reduce((a, b) => Math.min(a, b)) - 16, top = ys.reduce((a, b) => Math.min(a, b)) - 14 - 15 * p.lines.length;
+    p.w = Math.max(xs.reduce((a, b) => Math.max(a, b)) + 16 - left, ...p.lines.map(l => widthOf(l, letter) + 24)); p.h = ys.reduce((a, b) => Math.max(a, b)) + 16 - top;
+    p.move = (dx, dy) => {
+      for (const n of p.nodes) { n.x += dx; n.y += dy; }
+      for (const e of edges) for (const q of e.points) { q[0] += dx; q[1] += dy; }
+    };
+    p.left = left; p.top = top;
+  }
+  // The procedure itself, then those inside of it, in rows beside it.
+  const [first, ...rest] = parts, area = rest.reduce((s, p) => s + (p.w + 30) * (p.h + 30), 0);
+  const limit = Math.max(Math.sqrt(area * 1.6), ...rest.map(p => p.w), 0);
+  let x = 0, y = 0, high = 0;
+  const at = (p, x, y) => { p.move(x - p.left, y - p.top); p.x = x; p.y = y; };
+  at(first, 0, 0);
+  for (const p of rest) { if (x > 0 && x + p.w > limit) { x = 0; y += high + 40; high = 0; } at(p, first.w + 60 + x, y); x += p.w + 40; high = Math.max(high, p.h); }
+  for (const e of graph.edges) if (!e.points) {       // to another procedure
+    const a = e.source, b = e.target, right = b.x > a.x;
+    e.points = [[right ? a.x + a.w : a.x, a.y + a.h / 2], [b.x + b.w / 2, b.y]]; e.across = true;
+  }
+  graph.parts = parts; graph.placed = true;
+}
+function letterWidth() {
+  const t = svg("text", {}, "M".repeat(50)); view.append(t);
+  const w = t.getComputedTextLength ? t.getComputedTextLength() / 50 : 0; t.remove();
+  return w || 6.7;
+}
+const widthOf = (s, letter) => { let n = 0; for (const c of s) n += c.codePointAt(0) >= 0x1100 ? 2 : 1; return n * letter; };
+
+// ---- Drawing -------------------------------------------------------------------------------------------------------------------
+
+const $ = id => document.getElementById(id), view = $("view"), world = $("world"), source = $("dot").textContent;
+function svg(tag, attributes, text) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attributes) e.setAttribute(k, attributes[k]);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function button(text, f) { const b = document.createElement("button"); b.textContent = text; b.onclick = f; return b; }
+
+function pathOf(e) {
+  const p = e.points;
+  if (e.self) return `M${p[0]} C${[p[1][0], p[0][1]]} ${[p[1][0], p[2][1]]} ${p[2]}`;
+  if (e.across) { const [a, b] = p, d = Math.max(40, Math.abs(b[0] - a[0]) / 3) * (b[0] > a[0] ? 1 : -1); return `M${a} C${[a[0] + d, a[1]]} ${[b[0], b[1] - 50]} ${b}`; }
+  let s = `M${p[0]}`;
+  for (let i = 1; i < p.length; i++) { const [a, b] = [p[i - 1], p[i]], m = (a[1] + b[1]) / 2; s += a[0] === b[0] ? ` L${b}` : ` C${[a[0], m]} ${[b[0], m]} ${b}`; }
+  return s;
+}
+function headOf(e) {
+  const p = e.points, [x, y] = p[p.length - 1];
+  if (e.self) return `M${x},${y} l8,-4 v8 z`;
+  return e.across || p[p.length - 2][1] <= y ? `M${x},${y} l-4,-8 h8 z` : `M${x},${y} l-4,8 h8 z`;
+}
+
+let graphs, current, chosen, scale = 1, dx = 0, dy = 0;
+function draw(graph) {
+  current = graph; chosen = null;
+  world.replaceChildren(); view.classList.remove("picked"); $("details").hidden = true;
+  layout(graph);
+  for (const p of graph.parts) if (!p.whole) {
+    const g = svg("g", { class: "cluster" });
+    g.append(svg("rect", { x: p.x, y: p.y, width: p.w, height: p.h, rx: 6 }));
+    p.lines.forEach((l, i) => g.append(svg("text", { x: p.x + 12, y: p.y + 17 + 15 * i }, l)));
+    world.append(g);
+  }
+  for (const e of graph.edges) {
+    const g = svg("g", { class: "edge " + (e.class || "") }), text = plain(e.label || "");
+    g.append(svg("path", { d: pathOf(e) }), svg("path", { d: headOf(e), class: "head" }));
+    if (text && !e.across && graph !== overview) {       // else the block says it, or the dots do
+      const [a, b] = e.points, left = b[0] < a[0], up = b[1] < a[1];
+      g.append(e.self ? svg("text", { x: b[0] + 2, y: b[1] + 3 }, text)
+        : svg("text", { x: a[0] + (left ? -5 : 5), y: a[1] + (up ? -8 : 14), "text-anchor": left ? "end" : "start" }, text));
+    }
+    e.g = g; world.append(g);
+  }
+  for (const n of graph.nodes.values()) {
+    const g = svg("g", { class: "node " + (n.class || ""), tabindex: 0, role: "button", "aria-label": n.lines.join(", ") });
+    g.append(n.class === "other" ? svg("ellipse", { class: "shape", cx: n.x + n.w / 2, cy: n.y + n.h / 2, rx: n.w / 2, ry: n.h / 2 })
+                                 : svg("rect", { class: "shape", x: n.x, y: n.y, width: n.w, height: n.h, rx: 3 }));
+    if (n.class === "return") g.append(svg("rect", { class: "bar", x: n.x, y: n.y, width: 4, height: n.h }));
+    n.lines.forEach((l, i) => g.append(svg("text", { x: n.x + (n.class === "other" ? 15 : 10), y: n.y + 17 + 14 * i }, l)));
+    g.onclick = () => { if (!moved) choose(n); };
+    g.ondblclick = () => { const to = targetsIn(n)[0]; if (to) show(to); };
+    g.onkeydown = k => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); choose(n); } };
+    n.g = g; world.append(g);
+  }
+  $("title").textContent = linesOf(graph.label).join(" "); document.title = graph.name === "calls" ? $("title").textContent : graph.name;
+  $("legend").innerHTML = graph === overview ? "<span>dashed box: it also calls procedures that are known only when it runs</span><span>dotted edge: makes a closure</span><span>double-click a procedure to see its blocks</span>"
+    : "<span>bar at the left, dashed edge: <b>return point</b>, a new segment after a call</span><span>heavy edge: <b>next round</b> of a loop</span><span>dotted edge: makes a closure</span>";
+  for (const b of $("list").children) b.setAttribute("aria-current", b.graph === graph);
+  $("list").querySelector("[aria-current=true]")?.scrollIntoView({ block: "nearest" });
+  search(); fit();
+}
+
+function transform() { world.setAttribute("transform", `translate(${dx} ${dy}) scale(${scale})`); }
+// All of it, if one can still read it then; else its start, at a size that one can read. A second time: all of it in any case.
+function fit(all) {
+  const w = Math.max(...current.parts.map(p => p.x + p.w)), h = Math.max(...current.parts.map(p => p.y + p.h)), W = view.clientWidth, H = view.clientHeight - 24;
+  const whole = Math.min((W - 24) / w, (H - 24) / h, 1.5), first = current.parts[0];
+  scale = all || whole >= 0.55 ? whole : Math.min(1, Math.max(0.55, (W - 24) / first.w));
+  if (scale === whole) { dx = (W - w * scale) / 2; dy = Math.max(12, (H - h * scale) / 2); }
+  else { const n = first.nodes[0]; dx = Math.min(12, W / 2 - (n.x + n.w / 2) * scale); dy = 12; }
+  transform();
+}
+function center(n) { dx = view.clientWidth / 2 - (n.x + n.w / 2) * scale; dy = view.clientHeight / 2 - (n.y + n.h / 2) * scale; transform(); }
+function zoom(factor, x, y) { const s = Math.min(4, Math.max(0.02, scale * factor)); dx = x - (x - dx) * s / scale; dy = y - (y - dy) * s / scale; scale = s; transform(); }
+
+// ---- Exploring -------------------------------------------------------------------------------------------------------------------
+
+let places = new Map(), overview = null;    // name of a procedure -> { graph, node }
+function show(place) { if (place.graph !== current) draw(place.graph); choose(place.node); center(place.node); }
+function targetsIn(n) {                     // the procedures that it names, without its own
+  const words = new Set(n.lines.join("\n").split(/[\s()",;]+/)); if (current === overview) words.add(n.name);
+  return [...words].filter(w => places.has(w) && places.get(w).node !== n && (current === overview || places.get(w).node.cluster !== n.cluster)).map(w => places.get(w));
+}
+function choose(n) {
+  if (chosen) for (const x of world.querySelectorAll(".on, .chosen")) x.classList.remove("on", "chosen");
+  chosen = n; view.classList.toggle("picked", !!n); $("details").hidden = !n;
+  if (!n) return;
+  n.g.classList.add("on", "chosen");
+  const into = current.edges.filter(e => e.target === n), out = current.edges.filter(e => e.source === n);
+  for (const e of into.concat(out)) { e.g.classList.add("on"); e.source.g.classList.add("on"); e.target.g.classList.add("on"); }
+  const pre = document.createElement("pre"), panel = $("details"); pre.textContent = n.lines.join("\n");
+  const section = (title, list) => { if (list.length) { const h = document.createElement("h2"); h.textContent = title; panel.append(h, ...list); } };
+  const go = (m, e) => button((e.label ? plain(e.label) + ": " : "") + m.lines[0], () => { choose(m); center(m); });
+  panel.replaceChildren(pre);
+  section(current === overview ? "Called or made by" : "From", into.map(e => go(e.source, e)));
+  section(current === overview ? "Calls or makes" : "To", out.map(e => go(e.target, e)));
+  section("Procedures", targetsIn(n).map(p => button("show " + p.name, () => show(p))));
+  if (current !== overview && overview) section("Callers", [button("in the graph of calls", () => show({ graph: overview, node: overview.nodes.get(n.name.replace(/ \d+$| -> .*$/s, "")) || [...overview.nodes.values()][0] }))]);
+}
+
+let hits = [], hit = 0;
+function search() {
+  const wanted = $("search").value.trim().toLowerCase(), has = s => s.toLowerCase().includes(wanted);
+  hits = []; hit = -1;
+  for (const n of current.nodes.values()) { const yes = wanted !== "" && has(n.lines.join("\n")); n.g.classList.toggle("hit", yes); if (yes) hits.push(n); }
+  let others = 0;
+  for (const b of $("list").children) { const yes = wanted === "" || b.graph === current || has(b.textContent) || [...b.graph.nodes.values()].some(n => has(plain(n.label))); b.hidden = !yes; if (yes && b.graph !== current) others++; }
+  $("found").textContent = wanted === "" ? "" : hits.length + " here" + (graphs.length > 1 ? ", " + others + " others" : "");
+}
+$("search").oninput = search;
+$("search").onkeydown = k => {
+  if (k.key === "Enter" && hits.length) { hit = (hit + (k.shiftKey ? hits.length - 1 : 1)) % hits.length; choose(hits[hit]); center(hits[hit]); $("found").textContent = hit + 1 + " of " + hits.length; }
+  if (k.key === "Escape") { $("search").value = ""; search(); $("search").blur(); }
+};
+let fitted = false;
+$("fit").onclick = () => fit(true);
+$("theme").onclick = () => { const r = document.documentElement, dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; r.dataset.theme = dark ? "light" : "dark"; };
+$("copy").onclick = async () => {
+  let done = true;
+  try { await navigator.clipboard.writeText(source); }
+  catch { const t = document.createElement("textarea"); t.value = source; document.body.append(t); t.select(); done = document.execCommand("copy"); t.remove(); }
+  $("copy").textContent = done ? "Copied" : "Cannot copy"; setTimeout(() => { $("copy").textContent = "Copy DOT"; }, 1500);
+};
+
+let moved = false, held = null;
+view.onpointerdown = e => { if (e.button === 0) { held = { x: e.clientX - dx, y: e.clientY - dy, x0: e.clientX, y0: e.clientY }; moved = false; } };
+window.onpointermove = e => { if (held) { if (Math.hypot(e.clientX - held.x0, e.clientY - held.y0) > 4) { moved = true; view.classList.add("moving"); } if (moved) { dx = e.clientX - held.x; dy = e.clientY - held.y; transform(); } } };
+window.onpointerup = window.onpointercancel = () => { held = null; view.classList.remove("moving"); };
+view.onclick = e => { if (!moved && !e.target.closest(".node")) choose(null); };
+view.addEventListener("wheel", e => { e.preventDefault(); const r = view.getBoundingClientRect(); zoom(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+document.addEventListener("keydown", k => {
+  if (k.target.tagName === "INPUT" || k.ctrlKey || k.metaKey || k.altKey) return;
+  const W = view.clientWidth / 2, H = view.clientHeight / 2, step = 80;
+  switch (k.key) {
+    case "f": fit(true); break; case "/": k.preventDefault(); $("search").focus(); break; case "Escape": choose(null); break;
+    case "+": case "=": zoom(1.25, W, H); break; case "-": zoom(0.8, W, H); break;
+    case "ArrowLeft": dx += step; transform(); break; case "ArrowRight": dx -= step; transform(); break;
+    case "ArrowUp": dy += step; transform(); break; case "ArrowDown": dy -= step; transform(); break;
+  }
+});
+
+try {
+  graphs = readDot(source);
+  if (graphs.length > 1 && graphs[0].clusters.length === 0) overview = graphs[0];
+  for (const graph of graphs) for (const c of graph.clusters) places.set(c.name.replace(/^cluster /, ""), { graph, node: c.nodes[0], name: c.name.replace(/^cluster /, "") });
+  for (const graph of graphs) { const b = button(graph === overview ? "Graph of calls" : plain(graph.name), () => draw(graph)); b.graph = graph; $("list").append(b); }
+  $("list").hidden = graphs.length < 2;
+  const asked = decodeURIComponent(location.hash.slice(1));        // page.html#name
+  draw(graphs.find(g => g.name === asked) || graphs[0]);
+} catch (e) { $("title").textContent = "This page cannot show its graph: " + e.message; throw e; }
+</script>
+</body>
+</html>

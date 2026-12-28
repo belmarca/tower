@@ -101,72 +101,95 @@ build:
 
 # ---- Tests: each can run alone; `make -j check` runs them together.
 
-CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-tutorial check-examples check-specialize check-schedules check-replay check-regexp check-http
+CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-tutorial check-examples check-specialize check-schedules check-replay check-regexp check-cfg check-http
+
+# A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
+WITH_PARTS = cli compiler modules numbers
+parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1)))
+define suite-with-parts
+check-$(1): $(call parts,$(1))
+$(call parts,$(1)): check-$(1).%: all
+	@tests/part $(1) $$*
+endef
+$(foreach s,$(WITH_PARTS),$(eval $(call suite-with-parts,$(s))))
+
+# These use tower record, replay and explore. If it was not made before, each would make it, while others do.
+check-cli.arguments check-cli.languages check-schedules: build/tower-replay build/tower-r7rs-replay build/explore.a
+
+# Together they keep the processors busy; each starts few processes at once itself.
+check-r7rs: export JOBS := $(or $(JOBS),6)
+check-%: export JOBS := $(or $(JOBS),2)
+# Without -j, as many at once as there are processors; what each prints comes when it is done.
+ifeq ($(filter -j% --jobserver%,$(MAKEFLAGS)),)
+MAKEFLAGS += -j$(shell nproc)
+endif
+MAKEFLAGS += -Otarget --no-print-directory
 
 check: $(CHECKS)
+	@echo "All tests passed. What took longest, in seconds:"; sort -rn build/times | head -n 12; rm -f build/times
 
 check-library: all             # the library's own tests, compiled
-	tests/lib/run.sh
+	@tests/part lib all
 
 check-programs: all            # the benchmark programs give the same results as in C
 	bench/run.py --check --timeout 600 -i c-O2,tower-c
 	bench/control/run.py --check
+	bench/start/run.py --check
 
 check-seed: build/seed
-	tests/seed/run.sh
+	@tests/part seed all
 
-check-compiler: all            # old bugs; then random programs, compiled and run by the seed
-	tests/compiler/run.sh
+# check-compiler: old bugs; then random programs, compiled and run by the seed
 
 check-debug: all                # backtraces, descriptions of values, the REPL
-	tests/debug/run.sh
+	@tests/part debug all
+
+check-cfg: all                  # control-flow graphs, as DOT and as a page
+	@tests/part cfg all
 
 check-replay: all build/tower-replay build/tower-r7rs-replay               # record, replay, go back
-	tests/replay/run.sh
+	@tests/part replay all
 
 check-specialize: all           # partial evaluation: residual programs, limits, messages
-	tests/specialize/run.sh
+	@tests/part specialize all
 
 check-regexp: all               # regular expressions, compared with Python's
-	tests/regexp/run.sh
+	@tests/part regexp all
 
 check-host: all                # calling C and being called by it
-	tests/host/run.sh
+	@tests/part host all
 
 check-http: all                # the web server of bench/http, with good and bad clients
-	tests/http/run.sh
+	@tests/part http all
 
 check-low: all                 # procedures on words and memory
-	tests/low/run.sh
+	@tests/part low all
 
 check-projects: all            # projects of others: versions, hashes, vendor
-	tests/projects/run.sh
-check-cli: all                 # bin/tower: mistakes of all kinds must give helpful messages
-	tests/cli/run.sh
+	@tests/part projects all
+# check-cli: bin/tower: mistakes of all kinds must give helpful messages
 
 check-examples: all            # the larger programs in examples/
-	tests/examples/run.sh
+	@tests/part examples all
 
-check-tutorial: all            # the examples of docs/TUTORIAL.md and docs/REPL.md
+check-tutorial: all            # the examples of docs/TUTORIAL.md, REPL.md and LANGUAGES.md
 	tests/tutorial/run.py
 
 check-threads: all
-	tests/threads/run.sh
+	@tests/part threads all
 
 check-schedules: all build/explore.a   # the operations on threads, in every order; see docs/REPLAY.md
-	tests/schedules/run.sh
+	@tests/part schedules all
 
 explore: all build/explore.a           # the same with many more schedules; takes long
 	tests/schedules/run.sh -f
 
-check-modules: all             # programs in several files, compiled at once and separately
-	tests/modules/run.sh
+# check-modules: programs in several files, compiled at once and separately
 
-check-numbers: all             # exact numbers of any size, compared with Python's
-	tests/numbers/run.sh
+# check-numbers: exact numbers of any size, compared with Python's
 
 check-r7rs: all               # section by section of the report
-	tests/r7rs/run.sh
+	@tests/part r7rs all
 
 # Chibi-Scheme's tests for R7RS, from its sources, which you must have: make check-chibi CHIBI=directory
 check-chibi: all
@@ -185,7 +208,7 @@ check-gsc: all
 # Programs in Gerbil, a language on top of Gambit, compiled by its own compiler and then by Tower instead of Gambit. GERBIL=directory of its
 # sources, version 0.19, after its build.sh. With times: tests/gerbil/run.sh --times
 check-gerbil: all
-	tests/gerbil/run.sh
+	@tests/part gerbil all
 
 # More random programs. The same numbers are always the same programs, so go on
 # where the last run stopped: make fuzz FIRST=100000 COUNT=5000

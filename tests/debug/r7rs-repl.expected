@@ -90,7 +90,7 @@ x
 > new
 > #\ß
 > (typed data)
-> warning: unbound variable, as (import (tower threads)) is missing: mutex?
+> warning: unbound variable, as (import (srfi 1)) is missing: last
 > > > > compiled 15 procedures
 > (#t p "hello!")
 > status 3

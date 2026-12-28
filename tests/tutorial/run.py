@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Run the examples of docs/TUTORIAL.md and docs/REPL.md, and compare what they print with the text.
+"""Run the examples of docs/TUTORIAL.md, docs/REPL.md and docs/LANGUAGES.md, and compare what they print with the text.
 
-    run.py [NAME.md]           check both, or this one
+    run.py [NAME.md]           check all, or this one
     run.py --show NAME.md      print the text with what the examples really print
 
 The blocks of the text, by the word after the three quotes:
@@ -19,7 +19,8 @@ import os, pty, re, select, shutil, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-TEXTS = ["TUTORIAL.md", "REPL.md"]
+TEXTS = ["TUTORIAL.md", "REPL.md", "LANGUAGES.md"]
+FOR_USERS = "COMPLEX DEBUGGING HINTS HOST LANGUAGE LIBRARY LOWLEVEL MODULES NUMBERS PROJECTS R7RS REGEXP REPL REPLAY SPECIALIZE TUTORIAL"      # each says in its third line which language it is about
 PROMPT = re.compile(r"(?:^|\n)(\d*> )$")
 INPUT = re.compile(r"(\d*> )(.*)")
 LIMIT = 300                                       # seconds; much, for busy machines
@@ -206,4 +207,7 @@ def check(name, show):
 
 
 names = [a for a in sys.argv[1:] if a != "--show"] or TEXTS
+for name in FOR_USERS.split():
+    if not (ROOT / "docs" / f"{name}.md").read_text().split("\n")[2].startswith("**Language: "):
+        sys.exit(f"FAILED: docs/{name}.md does not say in its third line which language it is about: see docs/LANGUAGES.md")
 sys.exit(sum([check(name, "--show" in sys.argv) for name in names]) > 0)

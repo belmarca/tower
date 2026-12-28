@@ -623,7 +623,7 @@
   (check-form (and (pair? names) (every text? names)) x)
   (append-map (lambda (name)
                 (let ((path (source-path (text->utf8 name) (place-of (list x)))))
-                  (if (not (r7:file-exists? (utf8->text path))) (r7rs-error (string-append "there is no file " path ":") x))
+                  (if (not (there? path)) (r7rs-error (string-append "there is no file " path ":") x))
                   (read-source-file path fold?)))
               names))
 (define (include-forms fold?)            ; they stand where the word `include' does
@@ -640,11 +640,15 @@
     (cond ((= i 0) "") ((eq? (string-ref path (- i 1)) #\/) (substring path 0 i)) (else (loop (- i 1))))))
 
 ;; All the forms of a file. Their positions are added to `source-places`.
+(define (note-file path there?) (void))  ; for the compiler: what the program depends on, see src/r7rs-compile.scm
+(define (there? path)                    ; that there is no such file is something to depend on, too
+  (or (r7:file-exists? (utf8->text path)) (begin (note-file path #f) #f)))
 (define (read-source-file path fold?)
   (let* ((port (%make-input path (%open-file path 0) (make-string 4096 0) 0))
          (shown (shown-path path))
          (note (lambda (pair line) (identity-set! source-places pair (cons shown line))))
          (reader (make-reader port note fold? '())))
+    (note-file path #t)                  ; before we read it: if somebody saves it now, it does not count as the same next time
     (let loop ((forms '()))
       (let ((x (%read-next reader)))
         (if (eof-object? x)
@@ -842,7 +846,7 @@
         ((and) (every true? (cdr r)))
         ((or) (any true? (cdr r)))
         ((not) (not (true? (cadr r))))
-        ((library) (library-exists? (strip (cadr r))))
+        ((library) (let ((name (strip (cadr r)))) (and (not (refused-extension? name)) (library-exists? name))))
         (else (r7rs-error "bad requirement:" x)))))
   (let ((clause (find (lambda (c) (check-length c 1) (true? (car c))) (map plain (cdr x)))))
     (if clause (cdr clause) '())))
@@ -858,7 +862,7 @@
          (cond ((and (pair? x) (standard? (car x) 'syntax-rules set))
                 (let ((macro (make-macro (syntax-rules x set) context #f))) (lambda () macro)))
                ((or (special? meaning) (macro? meaning)) (lambda () meaning))
-               (else (let ((code (expand-r7rs x set))) (lambda () (computed-macro (eval-core code) context))))))))))
+               (else (let ((code (expand-r7rs x set))) (note-evaluated code) (lambda () (computed-macro (eval-core code) context))))))))))
 
 ;; (syntax-rules [ellipsis] (literal ...) (pattern template) ...), standing in a place with this set -> transformer
 (define (syntax-rules x set)
@@ -941,7 +945,7 @@
         (or (table-ref library-exports name #f) (r7rs-error "the file does not define this library:" name)))))
 
 (define (library-exists? name)
-  (or (table-has? library-exports (library-key name)) (if (library-path name) #t #f)))
+  (or (table-has? library-exports (library-key name)) (let ((path (library-path name))) (if path (note-file path #t)) (if path #t #f))))
 
 ;; (a b 1) is in a/b/1.sld, next to the main program; or in its project, or one that that uses (src/r7rs-project.scm);
 ;; or else among those that come with us: lib/srfi/.
@@ -952,7 +956,7 @@
   (let ((file (string-append (string-join (map (lambda (x) (if (symbol? x) (symbol-name x) (number->string x))) name) "/") ".sld")))
     (any (lambda (directory)
            (let ((path (if directory (string-append directory file) #f)))
-             (if (and path (r7:file-exists? (utf8->text path))) path #f)))
+             (if (and path (there? path)) path #f)))
          (append (list library-root)
                  (map cdr (filter (lambda (p) (or (not (car p)) (eq? (car p) (car name)))) project-directories))
                  (list (installed-libraries))))))
@@ -973,12 +977,18 @@
 (define (library-prefix name)
   (string-append instance "(" (string-join (map (lambda (x) (if (symbol? x) (symbol-name x) (number->string x))) name) " ") ")"))
 
+;; tower --r7rs: programs in pure R7RS do not have the extensions. Libraries that come with us, as (srfi 1), are made with them.
+(define pure-r7rs? #f)
+(define (refused-extension? name)
+  (and pure-r7rs? (pair? name) (eq? (car name) 'tower) (not (and source-file (string-prefix? (installed-libraries) source-file)))))
+
 ;; An import set -> ((name . meaning) ...)
 (define (import-set x)
   (define (modifier? name) (and (eq? (car x) name) (pair? (cdr x)) (pair? (cadr x))))
   (define (entry name l) (or (assq name l) (within x (lambda () (r7rs-error "not exported by the library:" name)))))
   (check-form (and (list? x) (pair? x)) x)
-  (cond ((and (modifier? 'only) (equal? (cadr x) '(tower core)))        ; it has too many names to list them
+  (cond ((refused-extension? (if (modifier? 'only) (cadr x) x)) (r7rs-error "an extension of Tower, which programs in pure R7RS (--r7rs) do not have:" x))
+        ((and (modifier? 'only) (equal? (cadr x) '(tower core)))        ; it has too many names to list them
          (map (lambda (name) (cons name (cons 'global name))) (cddr x)))
         ((modifier? 'only)
          (let ((l (import-set (cadr x)))) (map (lambda (name) (entry name l)) (cddr x))))

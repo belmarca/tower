@@ -46,7 +46,7 @@ if diff "$here/count.expected" "$tmp/out"; then echo "report: ok"
 else failed=$((failed + 1)); echo "FAILED: the report has changed"; fi
 
 # The same for R7RS programs.
-(cd "$here" && OPT=$optimize "$root/bin/tower" explore --r7rs scheme.scm) 2>&1 |
+(cd "$here" && OPT=$optimize "$root/bin/tower" explore --tower scheme.scm) 2>&1 |
     sed 's/([0-9]* ms)/(N ms)/; s#\(lib/[a-z]*\.scm\):[0-9]*#\1#' >"$tmp/out"
 if diff "$here/scheme.expected" "$tmp/out"; then echo "R7RS: ok"
 else failed=$((failed + 1)); echo "FAILED: the report of scheme.scm has changed"; fi
