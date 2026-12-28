@@ -15,7 +15,7 @@ check() {                               # check program argument engine ...
     program=$1 size=$2 out=$tmp/$(basename "$1" .scm) compiler=tower-compiler options=--core; shift 2
     case $program in
         tests/r7rs/*) compiler=tower-r7rs options=-O0 ;;
-        tests/wasm/numbers.scm|tests/wasm/host.scm) compiler=tower-r7rs options="-O0 --whole" ;;       # backtraces show how much
+        tests/wasm/numbers.scm|tests/wasm/host.scm|tests/wasm/eval.scm) compiler=tower-r7rs options="-O0 --whole" ;;       # backtraces show how much
         tests/wasm/backtraces.scm) options="--core --whole" ;;                                      # has been inlined
     esac
     case $compiler in *r7rs) unset TOWER_LANGUAGE ;; esac                       # we are in a process of our own
@@ -75,6 +75,7 @@ tests/wasm/files.scm $tmp
 tests/wasm/backtraces.scm
 tests/wasm/numbers.scm
 tests/wasm/host.scm
+tests/wasm/eval.scm
 tests/r7rs/4.3-macros.scm
 tests/r7rs/5-structure.scm
 tests/r7rs/6.10-control.scm
@@ -87,12 +88,15 @@ tests/r7rs/tower-tables.scm
 END
 wait
 
-# Without memory: 4 GB is all that a program can have here, so there is no native output to compare with.
-build/tower-compiler tests/wasm/memory.scm --library lib/ --wasm -o "$tmp/memory.wasm" || : >"$tmp/failed"
-for engine; do
-    case $engine in *jsc) end=-- ;; *) end= ;; esac
-    if timeout 60 $engine runtime/wasm/tower.js $end "$tmp/memory.wasm" 2>&1 | cmp -s - tests/wasm/memory.out; then echo "tests/wasm/memory.scm, $engine: ok"
-    else echo "tests/wasm/memory.scm, $engine: FAILED"; : >"$tmp/failed"; fi
+# These have their output in a file. Without memory: 4 GB is all that a program can have here. With JavaScript: C has none.
+for name in memory javascript; do
+    build/tower-compiler tests/wasm/$name.scm --library lib/ --wasm -o "$tmp/$name.wasm" || : >"$tmp/failed"
+    for engine; do
+        case $engine in *jsc) end=-- ;; *) end= ;; esac
+        case $name,$engine in javascript,*jsc) continue ;; esac                  # that shell has no timers
+        if timeout 60 $engine runtime/wasm/tower.js $end "$tmp/$name.wasm" 2>&1 | cmp -s - tests/wasm/$name.out; then echo "tests/wasm/$name.scm, $engine: ok"
+        else echo "tests/wasm/$name.scm, $engine: FAILED"; : >"$tmp/failed"; fi
+    done
 done
 # The compiler, compiled to WebAssembly, compiles itself: the same bytes?
 build/tower-compiler src/main.scm --library lib/ --wasm -o "$tmp/tower.wasm" || : >"$tmp/failed"

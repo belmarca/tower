@@ -257,6 +257,7 @@ check-gerbil: all
 	@tests/part gerbil all
 
 # Gerbil's compiler, compiled by Tower, compiles itself: docs/GERBIL.md. GERBIL=directory of a checkout of its version 0.19. Five minutes.
+# STD=1: its library, too; TESTS=1: and the tests of the library; ENGINE=node: all this in WebAssembly as well. An hour then.
 check-gerbil-bootstrap: all
 	tests/gerbil/bootstrap.sh
 

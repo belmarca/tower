@@ -131,7 +131,7 @@
   (let* ((name (unique-name (string-append "c_" (c-name (host-function-name f))))) (direct? (direct-call? f))
          (types (cons (host-function-result f) (map cdr (host-function-params f)))))
     (set-host-function-target! f
-      (make-c-function name (string-append name "_id")
+      (make-c-function name (unique-name (string-append name "_id"))
                        (if direct? #f (unique-name (string-append "h_" (c-name (host-function-name f)))))
                        (not (every neutral? types))))))
 (define (c-of f) (host-function-target f))

@@ -1,0 +1,13 @@
+i 42
+s TOWER
+! no 7
+i 3
+aba
+i 5
+i 1
+i 2
+i 3
+5
+#f
+(#t #t #t)
+(110 #t)

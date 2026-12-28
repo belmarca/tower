@@ -25,7 +25,7 @@ A compiler written in its own language needs an earlier version of itself. Gerbi
 3. Tower compiles the first output: **the second Gerbil**. It does the same again, and finds only the first output, nothing that came with Gerbil.
    **The second output is the first one, byte for byte.**
 
-If Gambit has built Gerbil in the same directory (`./configure && make`), then step 2 also compares: Gambit's build leaves the same 500 files. They contain
+If Gambit has built Gerbil in the same directory (`./configure && make`), from the sources that are there now, then step 2 also compares: Gambit's build leaves the same 500 files. They contain
 the same data. (Not the same bytes: line breaks differ, and so do some numbers in generated names, presumably since Gambit evaluates arguments in another order.
 `tests/gerbil/same.py` demands that these names correspond one to one.) Without this comparison one would only know that Tower's Gerbil agrees with itself.
 
@@ -47,13 +47,54 @@ Gambit's build of the same sources has the same data in these files, if each mod
 This is not part of the test. In one process, what Gerbil has loaded for one module changes how it optimizes the next: with more known about a procedure, a
 check disappears. `-tables` ignores the order in which the contents of tables are written, which depends on the numbers in generated names.
 
-This is compiling, to Scheme. Many of these modules contain C (`c-declare`, `c-lambda`), which Tower does not compile yet, so programs cannot use them.
-Gerbil's tools are not part of this either, nor is loading machine code into a running Gerbil.
+Gerbil's tools are not part of this, nor is loading machine code into a running Gerbil: a program that Tower makes is complete, and loads Scheme.
+
+## C in Gerbil programs
+
+`c-lambda`, `c-declare`, `c-define-type`, `c-initialize` and `##c-code` are Gambit's interface to C. `tests/gerbil/ffi.py` translates them to that of Tower ([HOST.md](HOST.md)):
+
+```scheme
+(def-C-lambda SSL_new (SSL_CTX*) SSL*)                              ; std/net/ssl/libssl.ss, and what comes out:
+(define-host-type |SSL*| (c "SSL*") (release (c "ffi_release_SSL")))
+(define-host (|std/net/ssl/libssl#SSL_new| (___arg1 (maybe |SSL_CTX*|))) (maybe |SSL*|) (c "return SSL_new(___arg1);"))
+```
+
+`tests/gerbil/gambit.h` has the macros of Gambit that C code uses (`___BODY_AS`, `___FIX`...), for the values of Tower. Some differences remain visible in the translation:
+
+- An integer of 64 bits crosses as two halves, since a fixnum has 61; a list of strings as their bytes, in one string.
+- All modules come into one file of C. So static functions and macros with the same name in two modules get different ones.
+- What C may keep after a call is the same as with Gambit: nothing, unless it is a pointer to memory of C.
+
+A module with C has to be in the program when Tower makes it: `tests/gerbil/link.py library module...` prints the files that a module needs, in order, for `convert.py`.
+Everything else in the library can be loaded as Scheme at run time.
+
+Sockets, pipes and files of `std/os` are Gambit's *raw devices*: descriptors that the library reads and writes by itself, and for which Gambit only waits. Here that is
+`wait-for-input`. Processes are waited for in the same way, by a `pidfd` of Linux.
+
+**One processor.** Gerbil's library takes for granted that two threads never run at the same time, and that they share what OpenSSL keeps for each thread of the
+system. So a Gerbil on Tower uses one processor, unless `TOWER_CORES` says otherwise.
+
+## The tests of the library
+
+    make check-gerbil-bootstrap GERBIL=../gerbil TESTS=1 ENGINE=node
+
+runs the tests that Gerbil has for `std/`, each in a process of its own: natively, in a Gerbil that has the modules with C inside (it needs libsqlite3, libssl, libcrypto
+and libz); and in WebAssembly, on the library compiled for Gerbil's target `js`, whose code calls JavaScript where the other calls C. That is how Gerbil runs them in
+JavaScript with Gambit, too. `tests/gerbil/std-test.txt` names the tests that fail, with the reason.
+
+| | files of tests | pass | cases that pass | fail |
+|:--|--:|--:|--:|--:|
+| native, with C | 250 | 240 | 3046 | 10 |
+| WebAssembly, node 22 | 228 | 190 | 2745 | 38 |
+
+Natively, what fails wants Gambit itself: its REPL, its heap, its infix syntax, or `gxc` for machine code; and two tests want half a character (a surrogate) in a string.
+In WebAssembly, 26 of the 38 are tests that Gerbil's own list for JavaScript expects to fail: most want processes, or write-ahead logs in SQLite. The other
+twelve are the five that fail natively, too, and seven more, for instance as they call OpenSSL in C. Four files natively, and 29 in WebAssembly, are left out: they are about Gerbil's build, want a database server, or need C.
 
 ## How it works
 
 `tests/gerbil/convert.py` puts the Scheme files into one program for Tower, and `gambit.sld` is a library with what they want from Gambit: some
-740 names, whose interface is Gambit's and whose definitions are ours. A procedure of Gambit that we do not have says so when it is called.
+1200 names, whose interface is Gambit's and whose definitions are ours. A procedure of Gambit that we do not have says so when it is called.
 
 At run time Gerbil's expander reads Scheme and evaluates it: transformers, and the 270 files of its core. This is Tower's own `eval`.
 A compiled program that uses `eval` keeps its top level for that, see *eval* in docs/R7RS.md. Expanding and compiling 65 modules takes 80 s with
@@ -67,6 +108,7 @@ In Tower:
 - A program with C code (`define-host`) was one file for gcc, whatever its size: 145 MB here. Large ones are now divided (docs/HOST.md).
 - gcc keeps the expansion of each macro, for its messages: 40% of its memory with our tables. `-ftrack-macro-expansion=0`.
 - `%element` says that its operand is a vector. There was no way to write a word of any record without saying anything about it: `%set-record-word!`.
+- Two host procedures `X_new` and `X_new_id` got the same name in C.
 - The C is too long: 24 times as long as the Scheme. Next (docs/ROADMAP.md).
 
 In our stand-in for Gambit, the instructive ones:
@@ -78,4 +120,7 @@ In our stand-in for Gambit, the instructive ones:
 - `(read-line port #f)` reads all that is left. Ours took no notice of the `#f`: C files that Gerbil includes were cut off after their first line, and nothing said so.
   Only the comparison with Gambit found it.
 - `#lang` is not a symbol. Gerbil finds out that a file begins with it because Gambit's reader fails there, at position 0.
+- `(open-output-file (list path: x create: #t))` must fail if there is a file, and `permissions:` must be obeyed: the library's key store refuses a file that others can read.
+- An `s64vector` is filled by C. It has to be 64-bit integers in memory, and not a vector of our numbers.
+- A host value looked like a structure to `write`: the type of its type is `#t`, and not a type.
 - The fields of Gambit's own structures, threads and ports for instance, are copied into what Gerbil's compiler writes.

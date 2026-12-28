@@ -69,7 +69,7 @@
     |##source-code| |##source-locat| file-info? file-info-type file-info-mode file-info-size file-info-last-modification-time |##file-info| |##file-info-type|
     |##file-info-mode| |##file-info-size| |##file-info-last-modification-time| |##os-getpid| object->string make-list
     (rename |n:##fxxor| |##fxxor|) f64vector f64vector? f64vector-length
-    any concatenate count delete! every filter! first fold fold-right partition partition! remove remove! second
+    any concatenate count every filter! first fold fold-right partition partition! remove remove! second
     vector-any vector-every vector-fold vector-fold-right promise?
     |##box?| |##unbox| |##bignum?| time? condition-variable? with-input-from-port with-output-to-port with-input-from-string with-input-from-file read-file-string read-file-string-list |##make-u8vector| macro-character-input-port? macro-character-port-rlines
     macro-character-port-rchars macro-character-port-rlo macro-character-port-rcurline
@@ -91,23 +91,70 @@
     u8vector-append |##u8vector-append| list->u8vector u8vector->list subu8vector-move! |##subu8vector-move!| substring-move! subvector bit-set? |##port-name|
     |##port-name->container| |##make-filepos| |##make-locat| |##string-copy| |##string->number| |##string-downcase| |##string-upcase| |##string->list|
     |##string-ci=?| |##string>?| |##string<=?| |##string>=?| |##integer->char| |##char<?| |##char>?| |##char-ci=?| |##char-upcase| |##char-downcase|
-    |##char-foldcase| |##assoc| |##assq| |##assv| |##member| |##memv| |##reverse| |##map| |##for-each| |##list->vector| |##vector-copy| |##set-box!|
-    |##fxnegative?| |##fxmin| |##u8vector?| |##u8vector-ref| |##u8vector-set!| |##subvector-move!| |##f64vector?| |##f64vector-length| |##call-with-values|)
+    member assoc |##char-foldcase| |##assoc| |##assq| |##assv| |##member| |##memv| |##reverse| |##map| |##for-each| |##list->vector| |##vector-copy| |##set-box!|
+    |##fxnegative?| |##fxmin| |##u8vector?| |##u8vector-ref| |##u8vector-set!| |##subvector-move!| |##f64vector?| |##f64vector-length| |##call-with-values|
+    foreign? foreign-address register-host-type! ffi-high ffi-low ffi-whole ffi-strings |##inline-host-expression| |##inline-host-statement| |##inline-host-declaration| |##host-function-memoized|
+    floor/ truncate/ exact-integer-sqrt |##string->utf8-length| |##stderr-port| |##cpu-count| |##get-heartbeat-interval!| |##set-heartbeat-interval!| |##os-err-code->string| |##port-name-set!| |##tty-mode-set!| |##global-var?| |##global-var-ref|
+    |##make-psettings| |##psettings->device-flags| |##os-device-open-raw-from-fd| |##make-raw-device-port| |##wait-for-io!| macro-raw-device-port-rdevice-condvar
+    macro-raw-device-port-wdevice-condvar macro-raw-device-port-type macro-raw-device-port-id macro-raw-device-port-specific
+    |##gc| host-info host-info? host-info-name host-info-aliases host-info-addresses |##load-module-or-file|
+    file-exists? open-binary-input-file open-binary-output-file |##open-predefined| user-info user-info? user-info-name user-info-uid user-info-gid user-info-home user-info-shell
+    open-input-process open-output-process call-with-input-process call-with-output-process process-pid get-environment-variables output-port? close-output-port |##close-input-port| |##close-output-port|
+    process-device |##os-device-process-fork-function| |##os-device-process-pid| |##os-device-process-signal| |##os-device-process-status| |##make-io-condvar-for-event|
+    foreign-released? foreign-release! foreign-tags |##foreign-release!| |##foreign-released?| |##foreign-tags| |##locat-end-position| |##path->container| input-port-characters-buffered continuation? get-output-string
+    |##os-path-normalize-directory| actor-thread-state actor-thread-state-set! |##bitwise-not| |##bitwise-xor| |##caar| |##caddr| |##cdar| |##cdddr| |##cddr| |##char-ci<?| |##check-heap-limit| |##cpxnum-imag| |##cpxnum-real|
+    |##current-exception-handler| |##current-thread| |##current-time| |##delete-file-or-directory| |##exact-int->string| |##f64vector|
+    |##f64vector-set!| |##fifo->string| |##fifo->u8vector| |##file-info-creation-time| |##file-info-device| |##file-info-group| |##file-info-inode|
+    |##file-info-last-change-time| |##file-info-number-of-links| |##file-info-owner| |##find-interned-keyword| |##find-interned-symbol|
+    |##first-set-bit| |##fixnum->flonum| |##fl*| |##fl+| |##fl-| |##fl/| |##fl<| |##fl<=| |##fl=| |##fl>=| |##flabs| |##flceiling| |##flfinite?|
+    |##flfloor| |##flinfinite?| |##flmax| |##flmin| |##flnan?| |##flnegative?| |##flonum->fixnum| |##flpositive?| |##flround| |##flsqrt|
+    |##fltruncate| |##flzero?| |##fxwraparithmetic-shift-left| |##host-name| |##locat-start-position| |##make-f64vector| |##make-mutex|
+    |##make-thread| |##make-values| |##make-will| |##mutex-state| |##object->serial-number| |##procedure-name| |##ratnum-denominator|
+    |##ratnum-numerator| |##seconds->time| |##serial-number->object| |##setenv| |##string-shrink!| |##table-ref| |##table-set!|
+    |##thread-abandoned-mutex-action!| |##thread-interrupt!| |##thread-join!| |##thread-mailbox-get!| |##thread-send| |##thread-sleep!|
+    |##thread-start!| |##thread-state| |##thread-terminate!| |##time?| |##timeout->time| |##u8vector| |##u8vector->list| |##u8vector-copy!|
+    |##u8vector-fill!| |##u8vector-shrink!| |##user-name| |##values-set!| |##vector-fill!| |##vector-shrink!| |##will-execute!| |##will-testator|
+    |##will?| abort acos angle any-bit-set? append! append-reverse! asin atan bit-count bit-field bitwise-andc1 bitwise-andc2 bitwise-eqv bitwise-if
+    bitwise-nand bitwise-nor bitwise-not bitwise-orc1 bitwise-orc2 bitwise-xor call-with-input-u8vector call-with-output-u8vector car+cdr
+    ceiling-quotient ceiling-remainder char>? circular-list circular-list? clear-bit-field concatenate! condition-variable-name
+    condition-variable-specific condition-variable-specific-set! console-port copy-bit cos create-symbolic-link current-jiffy current-second delete
+    delete-directory directory-files dotted-list? drop-right! eighth every-bit-set? exact->inexact exact? exp extract-bit-field f64vector->list
+    f64vector-ref f64vector-set! fifth file-info-attributes file-info-creation-time file-info-device file-info-group file-info-inode
+    file-info-last-access-time file-info-last-change-time file-info-number-of-links file-info-owner finite? first-set-bit fixnum->flonum fl* fl+ fl-
+    fl/ fl< fl<= fl= fl> fl>= flabs flceiling flexp flfinite? flfloor flinfinite? fllog flmax flmin flnan? flnegative? flpositive? flround flsqrt
+    fltruncate flzero? fourth fxabs fxlength host-name imag-part inexact? infinite? input-port-char-position input-port-column input-port-line
+    integer-sqrt jiffies-per-second last-pair length+ list->f64vector list-tabulate list= log macro-check-initialized-thread     macro-fifo->list macro-fifo-elem macro-fifo-elem-set! macro-fifo-insert-at-tail! macro-fifo-next macro-fifo-next-set! macro-fifo-tail
+    macro-fifo-tail-set! macro-mailbox-condvar macro-mailbox-cursor macro-mailbox-cursor-set! macro-mailbox-fifo macro-mailbox-mutex macro-mailbox?
+    macro-make-fifo macro-thread-mailbox magnitude make-f64vector make-polar make-rectangular make-root-thread make-will mutex-name mutex-specific
+    mutex-specific-set! mutex-state nan? negative? ninth not-pair? null-list? object->serial-number print println proper-list? random-real
+    read-file-u8vector read-substring read-subu8vector real-part replace-bit-field round-quotient round/ seconds->time
+    serial-number->object setenv seventh shell-command sin sixth split-at split-at! sqrt string-concatenate string-contains string-prefix-length
+    string-prefix-length-ci string-suffix-length string-suffix-length-ci subu8vector-fill! system-type-string take! take-right tan tenth
+    test-bit-field? third thread-group->thread-group-list thread-group->thread-group-vector thread-group->thread-list thread-group->thread-vector
+    thread-group-name thread-group-parent thread-group-specific thread-group-specific-set! thread-interrupt! thread-mailbox-extract-and-rewind
+    thread-mailbox-next thread-mailbox-rewind thread-name thread-receive thread-send thread-sleep! thread-specific thread-specific-set! thread-state
+    thread-state-abnormally-terminated-reason thread-state-abnormally-terminated? thread-state-initialized? thread-state-normally-terminated-result
+    thread-state-normally-terminated? thread-state-running? thread-state-uninitialized? thread-state-waiting-for thread-state-waiting-timeout
+    thread-state-waiting? thread-terminate! thread-yield! timeout->time u8vector-concatenate u8vector-copy u8vector-copy! u8vector-fill!
+    u8vector-shrink! u8vector-swap! user-name vector-concatenate vector-cumulate vector-shrink! vector-swap! vector-unfold vector-unfold-right
+    will-execute! will-testator will? with-output-to-string write-file-string write-file-string-list write-file-u8vector write-subu8vector |##write-subu8vector| open-u8vector-pipe input-port-timeout-set! output-port-timeout-set! utf8->string open-directory char-set? char-set-contains? char-set:punctuation
+    make-random-source random-source? random-source-state-ref random-source-state-set! random-source-pseudo-randomize! random-source-make-integers random-u8vector
+    write-char write-string newline write-u8 write-bytevector char-ready? read-string peek-u8 read-u8 u8-ready? read-bytevector! read-bytevector xcons)
   (import (rename (except (scheme base) call/cc call-with-current-continuation make-parameter open-input-string)
-                  (values r7:values) (call-with-values r7:call-with-values) (equal? r7:equal?) (number->string r7:number->string)
-                  (read-line r7:read-line) (port? r7:port?) (read-char r7:read-char) (peek-char r7:peek-char) (close-port r7:close-port) (close-input-port r7:close-input-port) (input-port? r7:input-port?) (binary-port? r7:binary-port?))
+                  (values r7:values) (call-with-values r7:call-with-values) (equal? r7:equal?) (member r7:member) (utf8->string r7:utf8->string) (write-char r7:write-char) (write-string r7:write-string) (newline r7:newline) (write-u8 r7:write-u8) (write-bytevector r7:write-bytevector) (char-ready? r7:char-ready?) (read-string r7:read-string) (peek-u8 r7:peek-u8) (read-u8 r7:read-u8) (u8-ready? r7:u8-ready?) (read-bytevector! r7:read-bytevector!) (read-bytevector r7:read-bytevector) (assoc r7:assoc) (number->string r7:number->string) (get-output-string r7:get-output-string) (floor/ r7:floor/) (truncate/ r7:truncate/) (exact-integer-sqrt r7:exact-integer-sqrt) (get-output-bytevector r7:get-output-bytevector)
+                  (read-line r7:read-line) (port? r7:port?) (read-char r7:read-char) (peek-char r7:peek-char) (close-port r7:close-port) (close-input-port r7:close-input-port) (close-output-port r7:close-output-port) (output-port? r7:output-port?) (input-port? r7:input-port?) (binary-port? r7:binary-port?))
           (prefix (only (scheme base) call/cc make-parameter) r7:)
-          (prefix (only (scheme lazy) force make-promise) r7:) (only (scheme lazy) delay promise?) (scheme complex) (scheme char) (scheme cxr) (rename (except (scheme file) open-input-file call-with-input-file call-with-output-file delete-file) (open-output-file r7:open-output-file)) (scheme inexact) (scheme time)
-          (scheme case-lambda) (prefix (only (scheme write) write display) r7:) (scheme process-context)
-          (only (srfi 1) any concatenate count delete! every filter! first fold fold-right partition partition! remove remove! second) (only (srfi 133) vector-any vector-every vector-fold vector-fold-right)
-          (srfi 69) (only (srfi 160 f64) f64vector f64vector? f64vector-length f64vector-ref list->f64vector)
-          (prefix (only (tower threads) spawn thread-join thread-yield new-mutex mutex-lock! mutex-unlock!) t:)
-          (only (tower host) define-host host-declare) (prefix (only (scheme eval) eval) r7:) (only (scheme repl) interaction-environment)
-          (rename (only (srfi 151) bitwise-and bitwise-ior arithmetic-shift) (bitwise-and integer:and) (bitwise-ior integer:ior) (arithmetic-shift integer:shift))
-          (rename (only (tower core) %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? record? %record %make-record %convert %dynamic %with-binding
+          (prefix (only (scheme lazy) force make-promise) r7:) (only (scheme lazy) delay promise?) (scheme complex) (scheme char) (scheme cxr) (rename (except (scheme file) open-input-file call-with-input-file call-with-output-file delete-file) (open-output-file r7:open-output-file) (file-exists? r7:file-exists?) (open-binary-input-file r7:open-binary-input-file) (open-binary-output-file r7:open-binary-output-file)) (scheme inexact) (scheme time)
+          (scheme case-lambda) (prefix (only (scheme write) write display) r7:) (rename (scheme process-context) (get-environment-variables r7:get-environment-variables))
+          (rename (only (srfi 1) car+cdr partition partition! split-at split-at!) (car+cdr r1:car+cdr) (partition r1:partition) (partition! r1:partition!) (split-at r1:split-at) (split-at! r1:split-at!)) (only (srfi 1) last-pair take! take-right drop-right! third fourth fifth sixth seventh eighth ninth tenth append! append-reverse! list-tabulate length+ xcons not-pair? null-list? proper-list? dotted-list? circular-list? circular-list concatenate! list= any concatenate count delete! every filter! first fold fold-right remove remove! second) (only (srfi 133) vector-unfold vector-unfold-right vector-swap! vector-concatenate vector-cumulate vector-any vector-every vector-fold vector-fold-right)
+          (srfi 69) (only (srfi 160 f64) f64vector f64vector? f64vector-length f64vector-ref f64vector-set! make-f64vector f64vector->list list->f64vector)
+          (prefix (only (tower threads) thread-yield thread-interrupt! new-mutex mutex-lock! mutex-unlock!) t:) (prefix (srfi 18) s:)
+          (only (tower host) define-host host-declare host-value? host-address host-release! host-released?) (prefix (only (scheme eval) eval) r7:) (only (scheme repl) interaction-environment)
+          (rename (only (srfi 151) bitwise-not bitwise-xor first-set-bit bit-count bitwise-nand bitwise-nor bitwise-andc1 bitwise-andc2 bitwise-orc1 bitwise-orc2 bitwise-eqv bitwise-if any-bit-set? every-bit-set? bit-field copy-bit bitwise-and bitwise-ior arithmetic-shift) (bitwise-and integer:and) (bitwise-ior integer:ior) (arithmetic-shift integer:shift))
+          (rename (only (tower core) %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? record? %record %make-record %convert %dynamic %with-binding %handlers
                         %wrap+ %wrap- %wrap* %fx+ %fx- %fx* %fx= %fx< %fx> %fx<= %fx>= %fxand %fxor %fxxor %fxquotient %fxremainder shift-left shift-right symbol-hash make-symbol symbol-name
                         procedure-name condition? condition-kind condition-message condition-irritants
-                        run-program)
+                        run-program list-directory wait-for-input wait-for-output %gc-count)
                   (%car |##car|) (%cdr |##cdr|) (%set-car! |##set-car!|) (%set-cdr! |##set-cdr!|) (void |##void|) (eof-object |##eof|)
                   (%record-word |##vector-ref|) (%set-record-word! |##vector-set!|)
                   (%wrap+ |##fx+|) (%wrap- |##fx-|) (%wrap* |##fx*|) (%fx= |##fx=|) (%fx< |##fx<|) (%fx> |##fx>|) (%fx<= |##fx<=|) (%fx>= |##fx>=|) (%fxand |##fxand|) (%fxor |##fxior|) (%fxxor |##fxxor|)                   (%fx+ fx+) (%fx- fx-) (%fx* fx*) (record? tower:record?) (symbol-hash tower:symbol-hash) (make-symbol tower:make-symbol)
@@ -115,7 +162,10 @@
   (include "gambit-data.scm")
   (include "gambit-kernel.scm")
   (include "gambit-control.scm")
+  (include "gambit-threads.scm")
   (include "gambit-io.scm")
   (include "gambit-read.scm")
   (include "gambit-eval.scm")
-  (include "gambit-vectors.scm"))
+  (include "gambit-vectors.scm")
+  (include "gambit-more.scm")
+  (include "gambit-js.scm"))

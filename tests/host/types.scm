@@ -76,6 +76,11 @@
   (c "a + b + c_d[0] + d + e[0] + e_length + f + g"))
 (define-host (nothing) void (c ""))
 (check (triple 14) 42)
+;; Names that would be the same in C, if the compiler took no care
+(define-host (twice (s string)) int (c "2 * (int)strlen(s)"))
+(define-host (twice_id (s string)) int (c "3 * (int)strlen(s)"))
+(define-host (twice-id (s string)) int (c "4 * (int)strlen(s)"))
+(check (list (twice "ab") (twice_id "ab") (twice-id "ab")) '(4 6 8))
 (check (list (semicolon? "a;b") (semicolon? "ab") (semicolon? "'")) '(#t #f #t))
 (check (many 1 .5 "A" #\B "C" 1000 #t) (+ 1 .5 65 66 67 1 1000 1))
 (check-error (many 1 .5 "A" #\B "C" "D" #t) "many: f is not of type int: \"D\"")

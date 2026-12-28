@@ -404,6 +404,7 @@
      ;; Symbols and records
      (%kind-of w #f (choose L ,(tag? '$1 2) ,(fix `(i64.extend_i32_u ,(kind-byte '$1))) (l 0)))
      (%set-kind! n #f (i32.store8 0 (i32.sub (i32.wrap_i64 $1) (i 1)) (i32.wrap_i64 ,(unfix '$2))))
+     (%set-length! n #f (i32.store 0 (i32.wrap_i64 $1) (i32.wrap_i64 ,(unfix '$2))))      ; an object's address is that of its header + 2, and there the length begins
      (symbol-value w ,(both (kind? '$1 4) '(i64.ne (i64.load 6 (i32.wrap_i64 $1)) (l #x55))) (i64.load 6 (i32.wrap_i64 $1)))
      (set-symbol-value! n ,(kind? '$1 4) (i64.store 6 (i32.wrap_i64 $1) $2))
      (symbol-bound? t ,(kind? '$1 4) (i64.ne (i64.load 6 (i32.wrap_i64 $1)) (l #x55)))
@@ -840,7 +841,7 @@
   (set! function-named (lambda (name) (if (pair? name) (entry-function (cadr name)) (runtime-function name))))
   (for-each write-procedure! procs)
   (for-each (lambda (s) (image-symbol! c-image (car s))) (cadr program))      ; a program may ask for these by a name that it computes
-  (let ((start (runtime-function '_start)))
+  (let ((start (runtime-function '_start)) (resume (runtime-function '_resume)))
     (let loop ()
       (when (pair? wasm-todo)
         (let ((write! (car wasm-todo))) (set! wasm-todo (cdr wasm-todo)) (write!) (loop))))
@@ -867,4 +868,4 @@
         (let loop ((i 0)) (when (< i (array-size wasm-info)) (put-tree! (word-tree (vector-ref (array-words wasm-info) i))) (loop (+ i 1))))
         (let* ((table (+ info-place (* 8 (array-size wasm-info)))) (functions (code-table data)))
           (set! wasm-globals (runtime-globals (+ table (* 8 functions)) end n info-place table functions))))
-      (write-wasm port wasm-base data (+ 1 (quotient (+ wasm-base (bytes-fill data)) 65536)) (list (list "_start" 0 (function-index start)) (list "memory" 2 0))))))
+      (write-wasm port wasm-base data (+ 1 (quotient (+ wasm-base (bytes-fill data)) 65536)) (list (list "_start" 0 (function-index start)) (list "_resume" 0 (function-index resume)) (list "memory" 2 0))))))

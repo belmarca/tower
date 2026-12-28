@@ -113,5 +113,17 @@ such an engine, to the same files:
 
 *Host procedures* can have a body for this target, an expression in the core language: see [HOST.md](HOST.md#another-target).
 
+*JavaScript.* A program can call the engine that it runs in: `(%javascript request buffers)`, for libraries, not for people. A request is a string of bytes: code to be
+compiled, whose answer is a number; or this number and arguments; or a function that JavaScript has given us, and arguments. The operation returns the number of
+the answer, and `(%javascript string #f)` copies it: other threads may have asked meanwhile. `runtime/wasm/tower.js` says what the bytes mean. `buffers` is a vector
+of strings or bytevectors that the code can read and change in place. This is a second meaning of a function of WASI (`path_readlink`, of a directory that cannot be), so that a program still
+imports nothing else and runs, without JavaScript, on other systems. With C the result is -38, "Function not implemented". `tests/gerbil/gambit-js.scm` is built on this, and
+`tests/wasm/javascript.scm` is an example.
+
+*Promises.* JavaScript does nothing else while a program runs, so no promise is settled then. If a call returns one, the answer is its number *n*, and
+`(wait-for-input (+ 16777216 n))` waits for it like for a file; other threads run meanwhile. When all threads wait, the program leaves WebAssembly: its
+threads are in memory, on no stack of the engine, so it only has to return, and the loader enters again by `_resume` when a promise is settled or time is up.
+Programs without promises sleep in place, as before.
+
 Missing, and said so by the program when it needs it: other programs (WASI has none: "Function not implemented"), signals, C, and modules that are
 loaded when a program runs. `tests/wasm/run.sh` compares programs with the C target.

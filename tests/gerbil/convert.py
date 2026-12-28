@@ -13,6 +13,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from scheme import OTHERS, STANDARD                                                                                  # noqa: E402
+import ffi                                                                                                              # noqa: E402
 from sexp import Bytes, Improper, Vector, parse                                                                    # noqa: E402
 
 FORMS = {"quote", "lambda", "define", "let", "let*", "letrec", "letrec*", "if", "begin", "set!", "cond", "case", "and", "or", "else", "=>", "quasiquote", "do",
@@ -21,7 +22,7 @@ SPECIAL = {"#!void": "(|##void|)", "#!eof": "(|##eof|)", "#!key": "|#!key|", "#!
            "#!unbound2": "|#!unbound2|", "#!missing-argument": "missing-argument"}
 NARY = {"fx+": "0", "fx*": "1", "##fx+": "0", "##fx*": "1", "fxand": "-1", "##fxand": "-1", "fxior": "0", "##fxior": "0", "fxxor": "0", "##fxxor": "0", "fxmax": None}
 PLAIN = re.compile(r"[a-zA-Z_%!$&*/:<=>?^~][a-zA-Z0-9_%!$&*/:<=>?^~.@+-]*\Z")
-NUMBER = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\Z|[-+]?\d+/\d+\Z")
+NUMBER = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\Z|[-+]?\d+/\d+\Z|[-+](inf|nan)\.0\Z")
 LOCAL = re.compile(r"_%.*%_\Z|_g\d+_\Z|__[a-z!-]+\d{3,}\Z")
 CHARS = {"nul": "null", "page": "x0C", "linefeed": "newline", "vtab": "x0B", "esc": "escape"}
 
@@ -31,6 +32,8 @@ unsafe = False                          # does (declare (not safe)) hold here, a
 UNCHECKED = {"##structure-ref", "##structure-set!", "##direct-structure-ref", "##direct-structure-set!"}   # not even these check the type then
 hoisted, constants = {}, []             # constants that a program must build: text -> variable
 defined, used, assigned = set(), set(), set()
+library = False                         # is this file not Gerbil itself? Then its C is for ffi.py; Gerbil only asks what tags Gambit has: (gambit) answers
+features = set()                        # of cond-expand: a type that several modules want is defined once
 exports = set()                         # of (gambit)
 
 
@@ -222,6 +225,11 @@ def expression(x):
     if unsafe and isinstance(h, str) and h in UNCHECKED:
         h = "##unchecked-" + h[h.index("structure"):]
         x = [h] + x[1:]
+    if h == "##c-code" and library:
+        return "(" + " ".join([ffi.code(x[1][1], len(x) - 2)] + list(map(expression, x[2:]))) + ")"
+    if h == "c-lambda":
+        own = ffi.fresh("c-lambda")
+        return ffi.wrapped(x[1], x[2], x[3], own) or own
     if h == "##fast-call":
         return "(" + " ".join(map(expression, x[1:])) + ")"
     if h in NARY and len(x) != 3:
@@ -245,13 +253,29 @@ def top(x, out):
         body([x])
         out.append(declared([x]))
         note(out[-1])
+    elif x[0] == "c-declare":
+        ffi.declare(x[1])
+    elif x[0] == "c-define-type":
+        ffi.define_type(x)
+    elif x[0] == "c-initialize":
+        out.append(ffi.initialize(x[1]))
+    elif x[0] == "define-cond-expand-feature":
+        features.add(x[1])
+    elif x[0] == "cond-expand":
+        clause = next(c for c in x[1:] if c[0] == "else" or c[0] in features)
+        for f in clause[1:]:
+            top(f, out)
     elif x[0] in ("define-type-of-thread", "##meta-info"):
         pass                            # the first is in the library, the second for the C compiler
     elif x[0] == "define":
         n = name(x[1])
         again = n in defined or n in exports or n in STANDARD
         defined.add(n)
-        if isinstance(x[2], list) and x[2] and x[2][0] == "lambda" and not again and parameters(x[2][1])[1]:
+        if isinstance(x[2], list) and x[2] and x[2][0] == "c-lambda":
+            f = ffi.wrapped(x[2][1], x[2][2], x[2][3], n)
+            if f:
+                out.append("(define %s %s)" % (n, f))
+        elif isinstance(x[2], list) and x[2] and x[2][0] == "lambda" and not again and parameters(x[2][1])[1]:
             own = "|" + n.strip("|") + " all|"
             whole, outer = function(x[2], own)
             out.append("(define %s %s)" % (own, whole))
@@ -262,10 +286,26 @@ def top(x, out):
         out.append(expression(x))
 
 
+PROCEDURE = re.compile(r"\(define (\|[^|]*\||[^\s()|]+) \((?:case-)?lambda ")
+
+
+def procedures_first(forms):
+    """A module may use a procedure before its definition: Gambit compiles it as a whole, (declare (block)), and there they are from the beginning."""
+    later = {m[1] for m in map(PROCEDURE.match, forms) if m}
+    seen = set()
+    for f in forms:
+        m = PROCEDURE.match(f)
+        if m:
+            seen.add(m[1])
+        elif any(n in later and n not in seen for n in re.findall(r"\|[^|]*\||[^\s()|']+", f)):
+            return sorted(forms, key=lambda f: 0 if PROCEDURE.match(f) else 1)
+    return forms
+
+
 def main():
     args = sys.argv[1:]
     verbose = args[0] == "-v" and bool(args.pop(0))
-    global keep
+    global keep, library
     keep = args[0] == "-declare" and bool(args.pop(0))
     start = args[0] == "-main" and (args.pop(0), args.pop(0))[1]
     if args[0] == "-names":
@@ -273,26 +313,32 @@ def main():
     exports.update(name(t[2] if isinstance(t, list) else t) for t in parse(open(args[0]).read())[0][2][1:])       # name or (rename inside name)
     out = []
     for f in args[1:]:
-        text = re.sub(r"'#f64\(", "(f64vector ", open(f).read())
+        text = re.sub(r"'#([su](?:8|16|32|64)|f32|f64)\((?<!u8\()", r"(\1vector ", open(f).read())
+        if "(not safe)" in text:        # there Gambit takes the procedure that checks nothing
+            text = re.sub(r"(?<=[( ])for-each(?=[ )])", "##for-each", text)
+        library = not re.search(r"/gerbil/(?:runtime|expander|compiler)/[^/]*\Z", f)
+        ffi.module(f)
         out.append(";;; " + f.split("/bootstrap/")[-1].split("/lib/")[-1])
         if keep:                        # a declaration holds to the end of its file
             out.append("(declare (safe))")
             note(out[-1])
+        start_of_file = len(out)
         for x in parse(text):
             top(x, out)
-    missing = sorted(n for n in used - defined - FORMS - exports - STANDARD)
+        out[start_of_file:] = procedures_first(out[start_of_file:])
+    missing = sorted(n for n in used - defined - FORMS - exports - STANDARD - OTHERS)
     if verbose:
         print("undefined:", " ".join(n for n in missing if not re.search("-exception(\\?|-)", n)), file=sys.stderr)
         print("declared:", declarations, file=sys.stderr)
     # What the program defines although Gambit has it: until then, Gambit's is there.
     if start:                           # as gxc -exe does it
-        inside = [m[1] for m in (re.search(r"/(gerbil/(?:runtime|expander|compiler)/[^/]*?)(~0)?\.scm\Z", f) for f in args[1:]) if m]
+        inside = [m[1] for m in (re.search(r"/(gerbil/(?:runtime|expander|compiler)/[^/]*?|std/.*?)(~0)?\.scm\Z", f) for f in args[1:]) if m]
         inside += ["gerbil/runtime"] + [d for d in ("gerbil/expander", "gerbil/compiler") if any(m.startswith(d + "/") for m in inside)]
         out.append("(|##run-main| (lambda () (gerbil-runtime-init! '(" + " ".join('"%s"' % m for m in dict.fromkeys(inside)) + ")) (apply %s (cdr (command-line)))))" % name(start))
     replaced = sorted(n for n in defined & (exports | STANDARD))
     if verbose:
         print("replaced:", " ".join(replaced), file=sys.stderr)
-    print("(import (scheme base) (scheme char) (scheme cxr) (scheme file) (scheme process-context) (scheme case-lambda) %s(gambit) (prefix (gambit-syntax) syntax:)" % ("(only (tower declare) declare) " if keep else ""))
+    print("(import (scheme base) (scheme char) (scheme cxr) (scheme file) (scheme process-context) (scheme case-lambda) %s(gambit) (prefix (gambit-syntax) syntax:)" % (("(only (tower declare) declare) " if keep else "") + ("(tower host) " if ffi.out else "")))
     print("        (prefix (only (scheme base) %s) gambit:) (prefix (only (gambit) %s) gambit:))" % (" ".join(n for n in replaced if n not in exports), " ".join(n for n in replaced if n in exports)))
     for n in replaced:
         print("(define %s gambit:%s)" % (n, n))
@@ -303,6 +349,8 @@ def main():
             print("(define (%s x) (exception-%s? x '%s))" % (n, "kind", m[1]) if m[2] == "?" else "(define (%s x) (exception-field x '%s))" % (n, m[3]))
             continue
         print("(define %s (not-there '%s))" % (n, n))
+    if ffi.out:
+        print("\n".join(ffi.out))
     print("\n".join(constants))
     print("\n".join(out))
 

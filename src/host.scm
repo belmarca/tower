@@ -359,6 +359,7 @@
 (add-primitive! '%host-watch 1 'none)
 (add-primitive! '%kind-of 1 'any)        ; for WebAssembly: the kind of an object (docs/VALUES.md), or 0
 (add-primitive! '%set-kind! 2 'none)
+(add-primitive! '%set-length! 2 'none)      ; the same, for bytevectors that become shorter
 
 (register-macro! 'define-host (lambda form (expand-define-host form)))
 (register-macro! 'define-host-constant (lambda form (expand-define-constant form)))

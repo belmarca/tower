@@ -108,23 +108,6 @@
 (define (macro-table-loads t) '#(.45 .63 .9))
 (define (macro-table-init t) absent)
 
-;; ---- Threads
-(define (|##thread-yield!|) (t:thread-yield))
-(define (|##thread-deadlock-action!|) (error "deadlock"))
-(define (macro-current-thread) (current-thread))
-(define (macro-thread-end-condvar t) #t)
-;; A condition variable: who waits gives up its turn and looks again, as programs must be ready to do anyway.
-(define-own-structure macro-type-condvar (new-condition-variable name) condition-variable? (1 condition-variable-name set-condition-variable-name!))
-(define (make-condition-variable . name) (new-condition-variable (if (pair? name) (car name) #f)))
-(define (condition-variable-broadcast! c) #f)
-(define (thread-group? x) #f)
-(define (actor-thread? x) (and (thread? x) (thread-actor x) #t))
-(define (actor-thread-state t) (vector-ref (thread-actor t) 0))
-(define (actor-thread-state-set! t x) (vector-set! (thread-actor t) 0 x))
-(define (actor-thread-locals t) (vector-ref (thread-actor t) 1))
-(define (actor-thread-locals-set! t x) (vector-set! (thread-actor t) 1 x))
-(define (construct-actor-thread state locals) (new-thread #f #f 'primordial #f (vector state locals)))
-
 ;; ---- Gambit's take any number of arguments; two are the usual case. What is above and in the other files calls those that take two.
 (define-syntax define-tests-of-many
   (syntax-rules () ((_ (name test) ...) (begin (define name (case-lambda ((a b) (test a b)) ((a) #t) (() #t) ((a b . l) (and (test a b) (apply name b l))))) ...))))

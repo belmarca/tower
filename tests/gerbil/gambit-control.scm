@@ -27,10 +27,10 @@
 (define-record-type gambit-exception (new-exception kind fields) gambit-exception? (kind exception-kind) (fields exception-fields))
 (define (make-gambit-exception kind . fields)
   (new-exception kind (let loop ((l fields)) (if (null? l) '() (cons (cons (car l) (cadr l)) (loop (cddr l)))))))
-(define (macro-exception? x) (or (gambit-exception? x) (condition? x)))
-(define (text x) (if (bytevector? x) (utf8->string x) x))
+(define (macro-exception? x) (or (gambit-exception? x) (condition? x) (s:abandoned-mutex-exception? x)))
+(define (text x) (if (bytevector? x) (r7:utf8->string x) x))
 (define (translated x)
-  (if (gambit-exception? x) x
+  (if (or (gambit-exception? x) (s:abandoned-mutex-exception? x)) (if (gambit-exception? x) x (make-gambit-exception 'abandoned-mutex-exception 'procedure 'mutex-lock! 'arguments '()))
       (let ((kind (condition-kind x)) (irritants (condition-irritants x)))
         (case kind
           ((unbound) (make-gambit-exception 'unbound-global-exception 'code #f 'rte #f 'variable (car irritants)))
@@ -41,12 +41,16 @@
           ((error read) (make-gambit-exception 'error-exception 'message (text (condition-message x)) 'parameters irritants))
           (else                           ; the kind is the primitive that failed
            (let* ((m (text (condition-message x))) (n (string-length m)) (k (+ (string-length (symbol->string kind)) 2)) (m (if (< k n) (substring m k (- n 1)) m)))     ; "car: not a pair:"
-             (cond ((string=? m "division by zero") (make-gambit-exception 'divide-by-zero-exception 'procedure kind 'arguments irritants))
+             (cond ((host-problem? m) (make-gambit-exception 'cfun-conversion-exception 'procedure kind 'arguments irritants 'code #f 'message m))
+                   ((string=? m "division by zero") (make-gambit-exception 'divide-by-zero-exception 'procedure kind 'arguments irritants))
                    ((string=? m "index out of range") (make-gambit-exception 'range-exception 'arg-id 2 'procedure kind 'arguments irritants))
                    ((assoc m '(("not a number" . NUMBER) ("not both numbers" . NUMBER) ("not a pair" . PAIR) ("not a list" . LIST) ("not a string" . STRING) ("not a symbol" . SYMBOL)
-                               ("not a vector" . VECTOR) ("not an index" . INDEX) ("not a character" . CHARACTER) ("not an integer" . INTEGER) ("not both fixnums" . FIXNUM)))
+                               ("not a vector" . VECTOR) ("not an index" . INDEX) ("not a character" . CHARACTER) ("not an integer" . INTEGER) ("not a byte" . EXACT-INTEGER) ("not both fixnums" . FIXNUM)))
                     => (lambda (p) (make-gambit-exception 'type-exception 'arg-id (wrong-one (cdr p) irritants) 'type-id (cdr p) 'procedure kind 'arguments irritants)))
-                   (else (make-gambit-exception 'error-exception 'message m 'parameters irritants)))))))))
+                   (else (make-gambit-exception 'error-exception 'message (string-append (symbol->string kind) ": " m) 'parameters irritants)))))))))
+(define (host-problem? m)                 ; what lib/host.scm says when C does not get what it wants, or gives us what it may not
+  (define (says? text) (|##string-contains| m text 0))
+  (or (says? " is not of type ") (says? " does not fit in a fixnum") (says? " has been released") (says? " is null, and its type")))
 (define (wrong-one type arguments)
   (let ((ok? (case type ((NUMBER INTEGER FIXNUM) number?) (else (lambda (x) #f)))))
     (let loop ((l arguments) (i 1)) (cond ((or (null? l) (null? (cdr l))) i) ((ok? (car l)) (loop (cdr l) (+ i 1))) (else i)))))
@@ -55,7 +59,9 @@
 
 (define (|##raise| x) (raise x))
 (define (|##with-exception-handler| handler thunk) (with-exception-handler handler thunk))
-(define (current-exception-handler) (lambda (x) (raise-continuable x)))
+;; What `raise' would call now, as it would call it: with the handlers outside of it. Gerbil keeps it and calls it later, somewhere else.
+(define (current-exception-handler)
+  (let ((l (%handlers))) (if (pair? l) (lambda (x) (%with-binding 'handlers (cdr l) (lambda () ((car l) x)))) |##primordial-exception-handler|)))
 (define (|##raise-wrong-number-of-arguments-exception| f arguments)
   (raise (make-gambit-exception 'wrong-number-of-arguments-exception 'procedure f 'arguments arguments)))
 (define (|##raise-expression-parsing-exception| kind source . parameters)
@@ -90,30 +96,20 @@
 (define (|##display-exception-in-context| x k port) (display-exception-hook x port))
 (define primordial-hook #f)
 (define (|##primordial-exception-handler-hook-set!| f) (set! primordial-hook f))
-(define (|##repl-exception-handler-hook| x continue)
-  (force-output)
-  (display-exception-hook x (current-error-port))
-  (force-output (current-error-port))
-  (exit 70))
-(define (|##primordial-exception-handler| x) (if primordial-hook (primordial-hook x (lambda (x) x)) (|##repl-exception-handler-hook| x #f)))
-(define (|##thread-end-with-uncaught-exception!| x) (|##primordial-exception-handler| x))
+(define (|##repl-exception-handler-hook| x continue)  ; the first thread takes the program along; another one only ends, and who joins it gets to know
+  (if (and continue (thread-leave (current-thread)))
+      (continue x)
+      (begin
+        (force-output)
+        (display-exception-hook x (current-error-port))
+        (force-output (current-error-port))
+        (exit 70))))
+;; As for Gambit, writing to a broken pipe fails, and there is one processor: Gerbil's library takes for granted that threads do not run at the same time, and that they
+;; share what OpenSSL keeps for each thread of the system. TOWER_CORES=n still says otherwise.
+(host-declare (c "#include <signal.h>" "#include <stdlib.h>") (wasm ""))
+(define-host (be-like-gambit) int (c "signal(SIGPIPE, SIG_IGN); return setenv(\"TOWER_CORES\", \"1\", 0);") (wasm "0"))
+(define like-gambit (be-like-gambit))
 (define (|##run-main| thunk) (with-exception-handler |##primordial-exception-handler| thunk))
 (define (no-repl . l) (error "there is no REPL in this program"))
 (define-same (|##repl| no-repl) (|##repl-within| no-repl))
 (define (err-code->string n) (if (eqv? n -1) "No such file or directory" "error of the system"))
-
-;; ---- Threads
-(define-own-structure macro-type-thread (new-thread thunk name group running actor) thread? (1 thread-thunk set-thread-thunk!) (2 thread-name set-thread-name!)
-  (3 thread-thread-group set-thread-group!) (4 thread-running set-thread-running!) (5 thread-actor set-thread-actor!))
-(define-own-structure macro-type-mutex (new-mutex mutex name) mutex? (1 mutex-of set-mutex-of!) (2 mutex-name set-mutex-name!))
-(define |##primordial-thread| (new-thread #f 'primordial 'primordial #f #f))
-(define this-thread (make-parameter |##primordial-thread|))
-(define (current-thread) (this-thread))
-(define (make-thread thunk . l) (new-thread thunk (if (pair? l) (car l) #f) (if (and (pair? l) (pair? (cdr l))) (cadr l) 'primordial) #f #f))
-(define (thread-init! t thunk . l) (set-thread-thunk! t thunk) (if (pair? l) (set-thread-name! t (car l))) t)
-(define (thread-start! t) (set-thread-running! t (t:spawn (lambda () (|##parameterize1| this-thread t (thread-thunk t))))) t)
-(define (thread-join! t . l) (t:thread-join (thread-running t)))
-(define (make-thread-group . l) (if (pair? l) (car l) #f))
-(define (make-mutex . name) (new-mutex (t:new-mutex) (if (pair? name) (car name) #f)))
-(define (mutex-lock! m . l) (t:mutex-lock! (mutex-of m)) #t)
-(define (mutex-unlock! m . l) (t:mutex-unlock! (mutex-of m)) (if (pair? l) (t:thread-yield)) #t)

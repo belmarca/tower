@@ -41,6 +41,7 @@
 (define sleepers 2080)                   ; when (a fixnum), thread; the first to wake is the last one
 (define waiters 2096)                    ; file descriptor * 2 + (1 if for output), a fixnum; thread
 (define subscriptions 2112)              ; for poll_oneoff
+(define left 2128)                       ; 1 if the program has only returned to let JavaScript go on: see $schedule
 (define tables-with-values (list woken others sleepers waiters))
 (define (table-place t) `(i32.load 0 (i ,t))) (define (table-bytes t) `(i32.load 4 (i ,t))) (define (table-first t) `(i32.load 8 (i ,t))) (define (table-count-of t) `(i32.load 12 (i ,t)))
 (define alarm-after 262144)              ; bytes: how much a thread allocates before we look at the clock
@@ -51,7 +52,7 @@
 (define self-base-field 5) (define self-rank-field 6) (define self-lent-field 9) (define mutex-state-field 2)
 (define (runtime-globals data-end symbols symbol-count descriptions code-table code-count)
   `((argc i 0) (who L 5) (high i 0) (dynamic L #x25) (thread L 5) (open-end L #x95)
-    (limit i ,wasm-reserve) (alarms i 0) (leaving i 0) (since L 0) (turns i 0) (polls i 0) (ranked i 0) (here i 0) (root i 0)            ; threads
+    (limit i ,wasm-reserve) (alarms i 0) (leaving i 0) (since L 0) (turns i 0) (polls i 0) (ranked i 0) (here i 0) (root i 0) (wish i 0) (kept i 0)            ; threads
     (space i 0) (spare i 0) (size i ,first-space) (wanted i 0) (collections i 0)
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
@@ -79,6 +80,7 @@
 (define (unless-ok c . l) `(if (i32.eqz ,c) ,l))
 (define (both . l) (if (null? (cdr l)) (car l) `(choose i ,(car l) ,(apply both (cdr l)) (i 0))))
 (define (count-ok? w) (both (tag? w 0) `(i64.lt_u ,w (l ,(* 8 #x8000000)))))       ; 2^27: a gigabyte
+(define (size-ok? w) (both (tag? w 0) `(i64.lt_u ,w (l ,(* 8 #x40000000)))))       ; the same in bytes
 ;; WASI has error numbers of its own. Programs know those of Linux, and these are what the operations return, negative.
 (define linux-errors                     ; of 0, 1 ...
   (list->string (map integer->char '(1
@@ -158,6 +160,7 @@
        ,(push-frame '$end)
        (call (procedure %main) sp hp (l 5))
        (return))
+     (_resume () "" () (i32.store 0 (i ,left) (i 0)) (return_call $schedule (global.get kept)))
      (segment $end () (return))
      ($fatal ((from i) (bytes i)) "" ()
        (i32.store 0 (i 16) from) (i32.store 0 (i 20) bytes)
@@ -469,7 +472,7 @@
          (if (i32.lt_u n (i 64)) ((br again))))
        (return low))
      (procedure (make-string n byte) ((s L) (bytes i))
-       ,(unless-ok (both (count-ok? 'n) (tag? 'byte 0) `(i64.le_u byte (l ,(* 8 255)))) (trap 'make-string 'n 'byte))
+       ,(unless-ok (both (size-ok? 'n) (tag? 'byte 0) `(i64.le_u byte (l ,(* 8 255)))) (trap 'make-string 'n 'byte))
        (set bytes ,(address (unfix 'n)))
        ,(allocate-string 's 'bytes)
        (memory.fill ,(string-start 's) ,(address (unfix 'byte)) bytes)
@@ -740,7 +743,8 @@
             (set p (i32.add p (i 48))) (set n (i32.add n (i 1)))))
        (set events p)
        (i32.store 0 (i 32) (i 0))
-       (if (call poll_oneoff ,(table-place subscriptions) events n (i 32)) ((return)))
+       (set i (call poll_oneoff ,(table-place subscriptions) events n (i 32)))
+       (if i ((global.set wish (i32.eq i (i 6))) (return)))              ; EAGAIN: from our own loader
        (set n (i32.load 0 (i 32))) (set i (i 0))
        (block done (loop again
          (if (i32.ge_u i n) ((br done)))
@@ -870,7 +874,10 @@
        (set sp (global.get high))
        (if (i32.and (global.get leaving) (i 1)) (,alarm))
        (global.set leaving (i 0)) (global.set thread (l 5)) (global.set dynamic (l #x25)) (global.set since (l 0))
+       ;; While we run, nothing else can happen in JavaScript: no promise is settled. So its loader can ask us to leave. Now is the time for it: nothing
+       ;; is on the stack of the engine but _start, and all that we shall need is in globals. Then it calls _resume.
        (block found (loop again
+         (if (global.get wish) ((global.set wish (i 0)) (global.set kept hp) (i32.store 0 (i ,left) (i 1)) (return)))
          (call $wake-sleepers)
          (global.set polls (i32.add (global.get polls) (i 1)))
          (if (i32.eqz (i32.and (global.get polls) (i 63))) ((if ,(table-count-of waiters) ((call $poll (l 0))))))
@@ -1090,6 +1097,14 @@
        (set s ,(object-at 'hp))
        (set hp (i32.add (i32.add hp (i 8)) ,(padded 'bytes)))
        ,(return-word 's))
+     ;; JavaScript for programs that want it, by a system call that WASI has for something else: no directory has the number -1, so another host says
+     ;; that this is an error, and no module needs an import that only we have. With buffers, a vector of strings, `bytes' is a request, and the
+     ;; result is the length of the answer; with #f the answer goes to `bytes'. tower.js knows what they mean, and where the bytes of a string are.
+     (procedure (%javascript bytes buffers) ((error i))
+       ,(unless-ok (kind? 'bytes 16) (trap '%javascript 'bytes 'buffers))
+       (set error (call path_readlink (i -1) ,(string-start 'bytes) ,(address (count-of 'bytes)) ,(address 'buffers) ,(kind? 'buffers 2) (i 24)))
+       (if error (,(return-word '(call $error error))))
+       ,(return-word (fix '(i64.extend_i32_u (i32.load 0 (i 24))))))
      (procedure (%start-program words output?) () ,(return-word (fix '(l -38))))        ; WASI has none
      (procedure (%terminal? fd) ()                         ; a character device
        (if (call fd_fdstat_get ,(address (unfix 'fd)) (i 64)) (,(return-word '(l 5))))

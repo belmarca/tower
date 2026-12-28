@@ -113,8 +113,8 @@
   (c "((unsigned long *)(x - 2))[0] = (((unsigned long *)(x - 2))[0] & ~0xFF00UL) | (unsigned long)kind << 8;" "return x;")
   (wasm "(begin (%set-kind! x kind) x)"))
 (define-host (kind-of (x any)) int (c "(x & 7) == 2 ? ((unsigned char *)(x - 2))[1] : 0") (wasm "(%kind-of x)"))
-(define-syntax gambit-structure?         ; is the record x one of Gambit's? Then its type has a type, too; our descriptors have #f there
-  (syntax-rules () ((_ x) (let ((t (|##vector-ref| x 0))) (and (tower:record? t) (|##vector-ref| t 0) #t)))))
+(define-syntax gambit-structure?         ; is the record x one of Gambit's? Then its type is a structure, too; our descriptors have #f there, and types of host values #t
+  (syntax-rules () ((_ x) (let ((t (|##vector-ref| x 0))) (and (tower:record? t) (tower:record? (|##vector-ref| t 0)))))))
 (define (|##structure?| x) (and (tower:record? x) (gambit-structure? x)))
 (define (|##structure-type| x) (|##vector-ref| x 0))
 (define (|##structure-length| x) (count-words x))
@@ -122,7 +122,9 @@
 (define (|##structure-copy| x)
   (let* ((n (count-words x)) (s (%make-record (|##vector-ref| x 0) (- n 1))))
     (let loop ((i 1)) (if (< i n) (begin (|##vector-set!| s i (|##vector-ref| x i)) (loop (+ i 1))) s))))
-(define (|##structure-instance-of?| x id) (and (|##structure?| x) (below? (|##vector-ref| x 0) id)))
+(define (|##structure-instance-of?| x id) (if (|##structure?| x) (below? (|##vector-ref| x 0) id) (and (symbol? id) (port? x) (port-instance-of? x id))))
+(define (port-instance-of? x id)         ; ports are not structures here
+  (or (eq? id (|##type-id| (macro-type-port))) (eq? id (|##type-id| (macro-type-object-port))) (eq? id (|##type-id| (macro-type-character-port))) (and (eq? id (|##type-id| (macro-type-byte-port))) (byte-port? x))))
 (define (below? t id) (cond ((eq? (|##type-id| t) id) #t) ((|##type-super| t) => (lambda (t) (below? t id))) (else #f)))
 (define (|##structure-direct-instance-of?| x id) (and (|##structure?| x) (eq? (|##type-id| (|##vector-ref| x 0)) id)))
 (define (|##type?| x) (|##structure-instance-of?| x (|##type-id| |##type-type|)))
@@ -191,6 +193,11 @@
                      (else #f))))))
     (same? a b)))
 (define (|##equal?| a b) (equal? a b))
+;; Those that compare with it
+(define (member x l . same) (r7:member x l (if (pair? same) (car same) equal?)))
+(define (assoc x l . same) (r7:assoc x l (if (pair? same) (car same) equal?)))
+(define (delete x l . same) (let ((same? (if (pair? same) (car same) equal?))) (remove (lambda (y) (same? x y)) l)))
+(define delete! delete)
 (define (all-fields t)                    ; ((name flags) ...), those of the supertypes first
   (append (if (|##type-super| t) (all-fields (|##type-super| t)) '())
           (let loop ((l (vector->list (|##type-fields| t)))) (if (null? l) '() (cons (list (car l) (cadr l)) (loop (cdddr l)))))))

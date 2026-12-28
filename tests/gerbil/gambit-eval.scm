@@ -29,14 +29,25 @@
   (evaluate (if expand-source (expand-source (|##sourcify| x #f)) x)))
 (define (|##eval-top| x environment) (|##eval| x))
 (define (eval x . environment) (|##eval| x))
+;; A module may use a procedure before its definition: `implement' refers to methods that come later. Gambit compiles a module as a whole, (declare (block)),
+;; where its procedures and constants are there from the beginning. So if a form that is evaluated at once mentions a later one, that is defined first.
 (define (load path . settings)
-  (let ((port (open-input-file path)))
-    (let loop ()
-      (let ((x (read port)))
-        (if (eof-object? x)
-            (begin (close-port port) (path-expand path))
-            (begin (let each ((x x)) (if (and (pair? x) (eq? (car x) 'begin) (list? x)) (for-each each (cdr x)) (|##eval| x)))
-                   (loop)))))))
+  (let* ((port (open-input-file path))
+         (forms (let loop ((l '())) (let ((x (read port))) (if (eof-object? x) (begin (close-port port) (reverse l)) (loop (add-parts x l))))))
+         (later (make-hash-table eq?)))   ; from the names of procedures to their definitions
+    (define (procedure-of x) (and (pair? x) (eq? (car x) 'define) (= (length x) 3) (symbol? (cadr x)) (pair? (caddr x)) (memq (car (caddr x)) '(lambda case-lambda quote)) (cadr x)))
+    (define (mention x)
+      (cond ((pair? x) (if (not (memq (car x) '(lambda case-lambda quote))) (let loop ((x x)) (if (pair? x) (begin (mention (car x)) (loop (cdr x)))))))
+            ((and (symbol? x) (hash-table-ref/default later x #f)) => (lambda (definition) (hash-table-delete! later x) (|##eval| definition)))))
+    (for-each (lambda (x) (let ((name (procedure-of x))) (if name (hash-table-set! later name x)))) forms)
+    (for-each (lambda (x)
+                (let ((name (procedure-of x)))
+                  (cond ((not name) (mention x) (|##eval| x))
+                        ((hash-table-ref/default later name #f) (hash-table-delete! later name) (|##eval| x)))))
+              forms)
+    (path-expand path)))
+(define (add-parts x l)                   ; the parts of `begin' one by one, before those in l
+  (if (and (pair? x) (eq? (car x) 'begin) (list? x)) (fold add-parts l (cdr x)) (cons x l)))
 (define (|##load| path . settings) (error "machine code made by Gambit cannot be loaded:" path))
 
 ;; ---- Files. A path may be a list of settings, as (path: "x" permissions: 420).
@@ -46,20 +57,38 @@
 (host-declare (c "#include <sys/stat.h>" "#include <unistd.h>" "#include <stdio.h>" "#include <stdlib.h>" "#include <errno.h>"
   "static long file_stat(const char *path, int follow, int what) {"
   "    struct stat s;"
-  "    if ((follow ? stat(path, &s) : lstat(path, &s)) != 0) return -1;"
+  "    if ((follow ? stat(path, &s) : lstat(path, &s)) != 0) return -errno;"
   "    switch (what) { case 0: return s.st_mode & S_IFMT; case 1: return s.st_mode & 07777; case 2: return s.st_size;"
-  "                    case 3: return s.st_mtim.tv_sec; default: return s.st_mtim.tv_nsec; }"
+  "                    case 3: return s.st_mtim.tv_sec; case 4: return s.st_mtim.tv_nsec;"
+  "                    case 5: return s.st_dev; case 6: return s.st_ino; case 7: return s.st_nlink; case 8: return s.st_uid; case 9: return s.st_gid;"
+  "                    case 10: return s.st_atim.tv_sec; default: return s.st_ctim.tv_sec; }"
   "}") (wasm ""))
-(define-host (file-stat (path string) (follow int) (what int)) long (c "file_stat")
-  (wasm "(let ((n (%file-status path (+ (vector-ref '#(0 0 1 2 2) what) (if (= follow 1) 0 8)))))"      ; WASI does not tell the permissions
+(define-host (os:file-stat (path string) (follow int) (what int)) long (c "file_stat")
+  (wasm "(let ((n (if (< what 5) (%file-status path (+ (vector-ref '#(0 0 1 2 2) what) (if (= follow 1) 0 8))) (if (= what 7) 1 0))))"      ; WASI does not tell the permissions, and we do not ask for the rest
         "  (if (< n 0) -1"
-        "      (vector-ref (vector (vector-ref '#(#x8000 #x4000 #x2000 #xa000) (if (= what 0) n 0)) 420 n (quotient n 1000000) (* 1000 (remainder n 1000000))) what)))"))
-(define-host (make-directory (path string)) int (c "mkdir(path, 0777)") (wasm "(%change-files 2 path \"\")"))
-(define-host (rename-path (from string) (to string)) int (c "rename(from, to)") (wasm "(%change-files 3 from to)"))
-(define-host (link-path (from string) (to string)) int (c "symlink(from, to)") (wasm "(%change-files 4 from to)"))
-(define-host (remove-path (path string)) int (c "remove(path)") (wasm "(let ((n (%change-files 0 path \"\"))) (if (= n 0) 0 (%change-files 1 path \"\")))"))
-(define-host (real-path (path string)) (maybe (owned string)) (c "realpath(path, NULL)") (wasm "(let ((r (%real-path path))) (if (fixnum? r) #f r))"))
+        "      (vector-ref (vector (vector-ref '#(#x8000 #x4000 #x2000 #xa000) (if (= what 0) n 0)) 420 n (quotient n 1000000) (* 1000 (remainder n 1000000)) n n n n n n n) what)))"))
+(host-declare (c "#include <fcntl.h>") (wasm ""))
+(define-host (os:make-directory (path string) (mode int)) int (c "mkdir(path, mode) ? -errno : 0") (wasm "(%change-files 2 path \"\")"))
+(define-host (os:make-file (path string) (mode int) (new int)) int       ; 0, or a negative number for the error
+  (c "int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC | (new ? O_EXCL : 0), mode); if (fd < 0) return -errno; close(fd); return 0;")
+  (wasm "(if (and (= new 1) (>= (%file-status path 0) 0)) -17 0)"))
+(define-host (os:rename-path (from string) (to string)) int (c "rename(from, to)") (wasm "(%change-files 3 from to)"))
+(define-host (os:link-path (from string) (to string)) int (c "symlink(from, to)") (wasm "(%change-files 4 from to)"))
+(define-host (os:remove-path (path string)) int (c "remove(path)") (wasm "(let ((n (%change-files 0 path \"\"))) (if (= n 0) 0 (%change-files 1 path \"\")))"))
+(define-host (os:real-path (path string)) (maybe (owned string)) (c "realpath(path, NULL)") (wasm "(let ((r (%real-path path))) (if (fixnum? r) #f r))"))
 (define-host (|##os-getpid|) int (c "getpid()") (wasm "1"))
+;; Gambit takes a relative path from `current-directory', a parameter; the system from the directory where the program began.
+(define (at path) (if (or (= 0 (string-length path)) (slash? (string-ref path 0)) (eq? (current-directory) first-directory)) path (path-append (current-directory) path)))
+(define (file-stat path follow what) (os:file-stat (at path) follow what))
+(define (make-directory path mode) (os:make-directory (at path) mode))
+(define (make-file path mode new) (os:make-file (at path) mode new))
+(define (rename-path from to) (os:rename-path (at from) (at to)))
+(define (link-path from to) (os:link-path from (at to)))
+(define (remove-path path) (os:remove-path (at path)))
+(define (real-path path) (os:real-path (at path)))
+(define (file-exists? path . chase?) (r7:file-exists? (at path)))
+(define (open-binary-input-file path) (r7:open-binary-input-file (at path)))
+(define (open-binary-output-file path) (r7:open-binary-output-file (at path)))
 (define (no-such-file procedure path)
   (raise (make-gambit-exception 'no-such-file-or-directory-exception 'procedure procedure 'arguments (list path))))
 ;; One path for each file: links are followed in its directory, which must be there, but not if the file itself is one; a directory has a slash at the end. Gerbil tells modules apart by it.
@@ -74,28 +103,49 @@
   (let* ((relative? (and (pair? options) (car options))) (origin (if (and (pair? options) (pair? (cdr options)) (cadr options)) (path-expand (cadr options)) (current-directory)))
          (path (absolute (path-expand path origin))))
     (if relative? (let ((o (absolute (path-append origin "")))) (if (prefix? o path) (substring path (string-length o) (string-length path)) path)) path)))
-(define current-directory (let ((start (path-append (getenv "PWD" "/") ""))) (make-parameter start (lambda (path) (if (eq? path start) path (path-normalize path))))))
+(define-host (system-directory) (maybe (owned string)) (c "getcwd(NULL, 0)") (wasm "#f"))
+(define first-directory (path-append (or (system-directory) (getenv "PWD" "/")) ""))
+(define current-directory (let ((start first-directory)) (make-parameter start (lambda (path) (if (eq? path start) path (path-normalize path))))))
 (define (check-file ok? procedure path) (if (not ok?) (no-such-file procedure path)))
-(define-record-type file-info (new-file-info type mode size time) file-info? (type file-info-type) (mode file-info-mode) (size file-info-size) (time file-info-last-modification-time))
+(define-record-type file-info (new-file-info type mode size time more) file-info? (type file-info-type) (mode file-info-mode) (size file-info-size) (time file-info-last-modification-time) (more file-info-more))
 (define (file-info path . chase?)
   (let* ((follow (if (or (null? chase?) (car chase?)) 1 0)) (get (lambda (what) (file-stat path follow what))) (kind (get 0)))
-    (check-file (not (= kind -1)) 'file-info path)
-    (new-file-info (case kind ((#x8000) 'regular) ((#x4000) 'directory) ((#xa000) 'symbolic-link) ((#x2000) 'character-special) ((#x6000) 'block-special) ((#x1000) 'fifo) (else 'socket))
-                   (get 1) (get 2) (+ (get 3) (/ (get 4) 1e9)))))
+    (check-system kind 'file-info path)
+    (let* ((more (or (js-file-details (at path) follow) (map get '(1 0 5 6 7 8 9 10 11)))) (kind (cadr more)))
+      (new-file-info (case kind ((#x8000) 'regular) ((#x4000) 'directory) ((#xa000) 'symbolic-link) ((#x2000) 'character-special) ((#x6000) 'block-special) ((#x1000) 'fifo) (else 'socket))
+                     (car more) (get 2) (new-time (+ (get 3) (/ (get 4) 1e9))) (cddr more)))))
+(define (file-info-device i) (list-ref (file-info-more i) 0))
+(define (file-info-inode i) (list-ref (file-info-more i) 1))
+(define (file-info-number-of-links i) (list-ref (file-info-more i) 2))
+(define (file-info-owner i) (list-ref (file-info-more i) 3))
+(define (file-info-group i) (list-ref (file-info-more i) 4))
+(define (file-info-last-access-time i) (new-time (inexact (list-ref (file-info-more i) 5))))
+(define (file-info-last-change-time i) (new-time (inexact (list-ref (file-info-more i) 6))))
+(define (file-info-creation-time i) (file-info-last-change-time i))
+(define (file-info-attributes i) 0)
 (define-same (|##file-info| file-info) (|##file-info-type| file-info-type) (|##file-info-mode| file-info-mode) (|##file-info-size| file-info-size)
   (|##file-info-last-modification-time| file-info-last-modification-time))
 (define (file-type path) (file-info-type (file-info path)))
 (define (file-size path) (file-info-size (file-info path)))
-(define (create-directory path) (check-file (= 0 (make-directory (path-of path))) 'create-directory path))
+(define (check-system code procedure . arguments)      ; a negative code is an error of the system
+  (if (< code 0)
+      (raise (case code
+               ((-1 -2) (make-gambit-exception 'no-such-file-or-directory-exception 'procedure procedure 'arguments arguments))
+               ((-17) (make-gambit-exception 'file-exists-exception 'procedure procedure 'arguments arguments))
+               ((-13) (make-gambit-exception 'permission-denied-exception 'procedure procedure 'arguments arguments))
+               (else (make-gambit-exception 'os-exception 'procedure procedure 'arguments arguments 'message #f 'code code))))))
+(define permissions: (string->keyword "permissions"))
+(define create: (string->keyword "create"))
+(define (create-directory x) (check-system (make-directory (path-of x) (if (pair? x) (option permissions: x #o777) #o777)) create-directory x))
 (define (rename-file from to . replace?) (check-file (= 0 (rename-path from to)) 'rename-file from))
 (define (|##rename-file| from to . replace?) (rename-file from to))
 (define (|##create-symbolic-link| from to) (check-file (= 0 (link-path from to)) 'create-symbolic-link to))
 (define (delete-file path) (check-file (= 0 (remove-path path)) 'delete-file path))
 (define (|##delete-file| path) (delete-file path))
 (define (delete-file-or-directory path . recursively?)
-  (if (and (pair? recursively?) (car recursively?))
-      (run-program (string->utf8 "rm") (string->utf8 "-r") (string->utf8 "--") (string->utf8 path))
-      (delete-file path)))
+  (if (and (pair? recursively?) (car recursively?) (= (file-stat path 0 0) #x4000))
+      (for-each (lambda (name) (delete-file-or-directory (path-append path name) #t)) (map utf8->string (list-directory (string->utf8 (at path))))))
+  (delete-file path))
 (define (copy-file from to)
   (let ((in (open-binary-input-file from)) (out (open-binary-output-file to)))
     (let loop () (let ((b (read-bytevector 65536 in))) (if (not (eof-object? b)) (begin (write-bytevector b out) (loop)))))
@@ -103,19 +153,17 @@
     (close-output-port out)))
 (define (|##copy-file| from to) (copy-file from to))
 (define (open-output-file x)             ; append: write again what is there
-  (let* ((path (path-of x)) (old (if (and (pair? x) (option append: x #f) (file-exists? path)) (call-with-input-file path (lambda (p) (read-line p #f))) #f))
-         (port (r7:open-output-file path)))
-    (if (string? old) (write-string old port))
+  (let* ((path (path-of x)) (old (if (and (pair? x) (option append: x #f) (file-exists? path)) (read-file-u8vector path) #f))
+         (create (if (pair? x) (option create: x 'maybe) 'maybe))
+         (port (begin (if (not create) (check-file (file-exists? path) open-output-file x) (check-system (make-file path (if (pair? x) (option permissions: x #o666) #o666) (if (eq? create #t) 1 0)) open-output-file x))
+                      (r7:open-output-file (at path)))))
+    (if old (write-bytevector old port))
     port))
 (define (call-with-output-file x f)
   (let* ((port (open-output-file x)) (result (f port))) (close-output-port port) result))
 (define (|##call-with-output-file| x f) (call-with-output-file x f))
-;; A process: it has ended when `open-process' returns, and what it wrote went where our own output goes.
 (define arguments: (string->keyword "arguments"))
-(define-record-type process (new-process status) process? (status process-status))
-(define (open-process settings)
-  (let ((path (option path: settings "")))  ; `true' does nothing, also where there are no programs: in WebAssembly
-    (new-process (if (equal? path "true") 0 (* 256 (apply run-program (map string->utf8 (cons path (option arguments: settings '())))))))))
+(define-record-type process (new-process status) process? (status process-status-of))    ; of WebAssembly, see gambit-more.scm: it has ended when `open-process' returns
 (define (|##shell-command| command) (run-program (string->utf8 "sh") (string->utf8 "-c") (string->utf8 command)))
 
 ;; ---- Lists, strings, numbers
@@ -128,9 +176,9 @@
 (define (string-suffix? p s) (let ((n (string-length s)) (m (string-length p))) (and (<= m n) (string=? p (substring s (- n m) n)))))
 (define (|##string-prefix?| p s) (string-prefix? p s))
 (define (|##string-suffix?| p s) (string-suffix? p s))
-(define (|##string-contains| s part)     ; where, or #f
+(define (|##string-contains| s part . start)     ; where, or #f
   (let ((n (string-length s)) (m (string-length part)))
-    (let loop ((i 0)) (cond ((> (+ i m) n) #f) ((string=? part (substring s i (+ i m))) i) (else (loop (+ i 1)))))))
+    (let loop ((i (if (pair? start) (car start) 0))) (cond ((> (+ i m) n) #f) ((string=? part (substring s i (+ i m))) i) (else (loop (+ i 1)))))))
 (define (|##string-set!| s i c) (string-set! s i c))
 (define (|##char=?| a b) (char=? a b))
 (define (|##gensym| . prefix) (apply gensym prefix))
@@ -143,14 +191,11 @@
 (define (bitwise-and . l) (apply integer:and l))
 (define (bitwise-ior . l) (apply integer:ior l))
 (define (arithmetic-shift n k) (integer:shift n k))
-(define (condition-variable-signal! v) (condition-variable-broadcast! v))
 
 ;; Only loaded files ask for these.
 (define (|##box?| x) (box? x))
 (define (|##unbox| x) (unbox x))
 (define (|##bignum?| x) (and (number? x) (exact? x) (integer? x) (not (fixnum? x))))
-(define (time? x) #f)
-(define (condition-variable? x) (tower:record? x))
 (define (with-input-from-port port thunk) (|##parameterize1| current-input-port port thunk))
 (define (with-output-to-port port thunk) (|##parameterize1| current-output-port port thunk))
 (define (with-input-from-string s thunk) (with-input-from-port (open-input-string s) thunk))
@@ -159,3 +204,37 @@
 (define (read-file-string path) (let ((s (call-with-input-file path (lambda (port) (read-line port #f))))) (if (eof-object? s) "" s)))
 (define (read-file-string-list path)      ; its lines
   (call-with-input-file path (lambda (port) (let loop ((l '())) (let ((line (read-line port))) (if (eof-object? line) (reverse l) (loop (cons line l))))))))
+
+;; The addresses of a computer, as u8vectors.
+(host-declare (c "#include <netdb.h>" "#include <netinet/in.h>" "#include <sys/socket.h>"
+  "static char *look_up(const char *host) {"              ; a letter for each half byte, those of version 6 only if there are no others, as Gambit has them
+  "    struct addrinfo ask = { .ai_socktype = SOCK_STREAM }, *all; size_t n = 0;"
+  "    if (getaddrinfo(host, NULL, &ask, &all)) return NULL;"
+  "    for (struct addrinfo *a = all; a; a = a->ai_next) n++;"
+  "    char *text = malloc(n * 33 + 1), *p = text;"
+  "    for (int family = 0; text && family < 2 && p == text; family++)"
+  "        for (struct addrinfo *a = all; a; a = a->ai_next) {"
+  "            if (a->ai_family != (family ? AF_INET6 : AF_INET)) continue;"
+  "            const unsigned char *b = family ? (void *)&((struct sockaddr_in6 *)a->ai_addr)->sin6_addr : (void *)&((struct sockaddr_in *)a->ai_addr)->sin_addr;"
+  "            for (int i = 0; i < (family ? 16 : 4); i++) *p++ = 'a' + (b[i] >> 4), *p++ = 'a' + (b[i] & 15);"
+  "            *p++ = '.';"
+  "        }"
+  "    if (text) *p = 0;"
+  "    freeaddrinfo(all); return text;"
+  "}") (wasm ""))
+(define-host (look-up (host string)) (maybe (owned string)) (c "look_up(host)") (wasm "#f"))
+(define-record-type host-info (new-host-info name aliases addresses) host-info? (name host-info-name) (aliases host-info-aliases) (addresses host-info-addresses))
+(define (host-info host)
+  (if (not (string? host)) (raise-type-error 'string host-info (list host) 1))
+  (let ((text (look-up host)))
+    (if (not text) (raise (make-gambit-exception 'os-exception 'procedure host-info 'arguments (list host) 'message #f 'code -2)))
+    (new-host-info host '()
+      (let loop ((l (string->list text)) (bytes '()) (all '()))
+        (define (half c) (- (char->integer c) 97))
+        (cond ((null? l) (reverse all))
+              ((eqv? (car l) #\.) (loop (cdr l) '() (cons (apply bytevector (reverse bytes)) all)))
+              (else (loop (cddr l) (cons (+ (* 16 (half (car l))) (half (cadr l))) bytes) all)))))))
+;; What the user names on the command line: with places, so that errors and (this-source-file) have them.
+(define (|##load-module-or-file| path . l)
+  (let ((r (|##read-all-as-a-begin-expr-from-path| (path-expand path) (current-readtable) (lambda (re x) (if (eof-object? x) x (|##make-source| x (|##readenv->locat| re)))) (lambda (re x) (|##source-code| x)))))
+    (if (vector? r) (for-each |##eval| (cdr (|##source-code| (vector-ref r 1)))) (no-such-file 'load path))))

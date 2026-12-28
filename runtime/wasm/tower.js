@@ -38,6 +38,7 @@
             read: (fd, bytes) => { if (input === null) input = openInput(); return fs.readSync(input, bytes, 0, bytes.length, null); },
             write: (fd, bytes) => fs.writeSync(fd, bytes, 0, bytes.length),
             terminal: fd => process.getBuiltinModule("node:tty").isatty(fd),
+            idle: f => process.on("beforeExit", f),             // when nothing is left that could happen
         };
     }
 
@@ -81,6 +82,7 @@
             environment: () => Object.fromEntries(GLib.listenv().map(k => [k, GLib.getenv(k)])),
             sleep: ms => GLib.usleep(Math.ceil(ms * 1000)),
             exit: status => { lines.flush(); imports.system.exit(status); },
+            loop: () => new GLib.MainLoop(null, false).run(),   // promises and timers wait for this
             load: path => GLib.file_get_contents(path)[1],
             read(fd, bytes) {
                 if (!input) input = new Unix.InputStream({ fd: 0, close_fd: false });
@@ -190,6 +192,8 @@
     const files = new Map([[0, { standard: true }], [1, { standard: true }], [2, { standard: true }], [3, { path: host.directory, name: "." }], [4, { path: "/", name: "/" }]]);
     const file = fd => { const f = files.get(fd); if (!f) throw failure("EBADF"); return f; };
     const add = f => { let fd = 5; while (files.has(fd)) fd++; files.set(fd, f); return fd; };
+    // No host can tell us whether there is input yet. A file on the disk always has it, or its end; for others we wait a little, and try.
+    const onDisk = f => f && !f.standard && (f.disk ??= !f.real || !fs.fstatSync || fs.fstatSync(f.real).isFile());
     const pathAt = (fd, p, n) => {
         const path = text(bytesAt(p, n)), above = file(fd).path;
         return above === "" || path.startsWith("/") ? path : (above.endsWith("/") ? above : above + "/") + path;
@@ -201,11 +205,177 @@
         "/proc/self/cmdline": () => strings(host.args),
     };
 
+    // ---- JavaScript for programs: `%javascript'. The code is written for Gambit's JavaScript: @1@ is the first argument, @name@ something of the runtime.
+    // Arguments and results have a letter each, and then: a number of 4 bytes; or so many bytes of text; or so many values.
+    class Flonum { constructor(val) { this.val = val; } }
+    class Text { constructor(kind, text) { this.kind = kind; this.text = text; } }       // s: string, y: symbol, k: keyword, c: character
+    class Foreign { constructor(val) { this.val = val; this.id = 0; } }
+    class Bytes { constructor(elems) { this.elems = elems; } }                            // where they are in our memory, until the call is over
+    class List { constructor(items) { this.items = items; } }
+    class Other { constructor(id) { this.id = id; } }
+    const NULL = new List([]), ABSENT = new Other(-1);
+    const compiled = [], objects = new Map(), raw = new WeakMap();
+    const answers = new Map();                    // by number, until they are fetched: other threads may ask before that
+    let lastAnswer = 0, lastObject = 0;
+    const gambitErrors = { EPERM: 1, ENOENT: 2, EINTR: 4, EIO: 5, EBADF: 9, EACCES: 13, EEXIST: 17, ENOTDIR: 20, EISDIR: 21, EINVAL: 22, ENOSPC: 28, EAGAIN: 35, ENOTEMPTY: 66 };
+    const toHost = x =>
+        typeof x === "number" || typeof x === "boolean" || x === undefined ? x : x === ABSENT ? null : typeof x === "bigint" ? Number(x)
+        : x instanceof Flonum || x instanceof Foreign ? x.val : x instanceof Text ? x.text : x instanceof Bytes ? x.elems
+        : x instanceof List ? x.items.map(toHost) : Array.isArray(x) ? x.map(toHost) : x;
+    const small = x => x >= -536870912 && x <= 536870911;
+    const fromHost = x => {
+        switch (typeof x) {
+            case "undefined": case "boolean": case "function": return x;
+            case "number": return (x | 0) === x && small(x) && !Object.is(x, -0) ? x : new Flonum(x);
+            case "bigint": return small(x) ? Number(x) : x;
+            case "string": return new Text("s", x);
+        }
+        if (x === null) return ABSENT;
+        if (Array.isArray(x)) return x.map(fromHost);
+        if (x instanceof Uint8Array) return new Bytes(x);
+        return [Flonum, Text, Foreign, Bytes, List, Other].some(c => x instanceof c) ? x : new Foreign(x);
+    };
+    const interned = kind => new Proxy({}, {
+        get: (t, name) => new Text(kind, name), getOwnPropertyDescriptor: (t, name) => ({ value: new Text(kind, name), configurable: true, enumerable: true }),
+    });
+    const names = {
+        scm2host: toHost, host2scm: fromHost, foreign2host: x => x.val, host2foreign: x => new Foreign(x), Flonum, Foreign, os_fs: fs,
+        os_encode_error: e => { const n = gambitErrors[e.code]; if (n === undefined && e.code === undefined) throw e; return -(n || 8888); },
+        symbol_table: interned("y"), keyword_table: interned("k"),
+    };
+    const compile = (code, statement) => {
+        const used = [], unknown = [], text = code.replace(/@([^@]*)@/g, (all, name) => {
+            if (name === "") return "@";
+            if (/^[0-9]+$/.test(name)) return "$a[" + (name - 1) + "]";
+            if (name === "elems" || name === "slots") return name;
+            if (!(name in names)) unknown.push(name);
+            else if (!used.includes(name)) used.push(name);
+            return "$" + name;
+        });
+        // Code for Gambit's own machine: a module of Gerbil may have some that nobody uses. So its value is a function that fails.
+        if (unknown.length) return () => new Foreign(() => { throw new Error("not in this runtime: @" + unknown[0] + "@"); });
+        const f = new Function("$a", ...used.map(n => "$" + n), statement ? text : "return (" + text + "\n);");
+        return a => f(a, ...used.map(n => names[n]));
+    };
+    function decode(bytes, buffers) {
+        const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+        let at = 0;
+        const size = () => { at += 4; return v.getInt32(at - 4, true); };
+        const word = () => { const n = size(); at += n; return fromUtf8(bytes.subarray(at - n, at)); };
+        const many = () => Array.from({ length: size() }, value);
+        function value() {
+            const kind = String.fromCharCode(bytes[at++]);
+            switch (kind) {
+                case "i": return size();
+                case "n": return BigInt(word());
+                case "d": { const s = word(); return new Flonum(s === "+inf.0" ? Infinity : s === "-inf.0" ? -Infinity : s === "+nan.0" ? NaN : Number(s)); }
+                case "s": case "y": case "k": case "c": return new Text(kind, word());
+                case "b": return buffers(size());
+                case "t": return true;
+                case "f": return false;
+                case "v": return undefined;
+                case "a": return ABSENT;
+                case "0": return NULL;
+                case "(": return new List(many());
+                case "#": return many();
+                case "o": { const x = objects.get(size()); return x; }
+                default: return new Other(size());
+            }
+        }
+        return value();
+    }
+    function encode(x) {
+        const out = [], number = n => out.push(n & 255, n >> 8 & 255, n >> 16 & 255, n >> 24 & 255);
+        const put = (kind, bytes) => { out.push(kind.charCodeAt(0)); number(bytes.length); for (const b of bytes) out.push(b); };
+        const object = (kind, x) => { const id = ++lastObject; objects.set(id, x); out.push(kind.charCodeAt(0)); number(id); return id; };
+        const value = x => {
+            if (x === undefined) out.push(118);
+            else if (x === true || x === false) out.push(x ? 116 : 102);
+            else if (typeof x === "number") { out.push(105); number(x); }
+            else if (typeof x === "bigint") put("n", utf8(String(x)));
+            else if (x instanceof Flonum) put("d", utf8(x.val === Infinity ? "+inf.0" : x.val === -Infinity ? "-inf.0" : x.val !== x.val ? "+nan.0" : Object.is(x.val, -0) ? "-0.0" : String(x.val)));
+            else if (x instanceof Text) put(x.kind, utf8(x.text));
+            else if (x instanceof Bytes) put("b", x.elems);
+            else if (typeof x === "function") object("p", x);
+            else if (x instanceof Foreign) { if (x.id) { out.push(111); number(x.id); } else x.id = object("o", x); }
+            else if (x === NULL) out.push(48);
+            else if (x === ABSENT) out.push(97);
+            else if (x instanceof List || Array.isArray(x)) { const l = x.items || x; out.push(x.items ? 40 : 35); number(l.length); l.forEach(value); }
+            else if (x instanceof Other) { out.push(63); number(x.id); }
+            else if (raw.has(x)) { out.push(111); number(raw.get(x)); }                    // an object that Gambit's machine would pass on as it is
+            else raw.set(x, object("o", x));
+        };
+        value(x);
+        return Uint8Array.from(out);
+    }
+    // Promises. While the program runs, nothing else does, and none is ever settled. So when all its threads wait, we ask it to leave (`poll_oneoff' below, and
+    // $schedule in src/wasm-runtime.scm); it goes on by _resume. A thread waits for a promise as for input: the file descriptor is `promised' + its number.
+    class Promised { constructor(id) { this.id = id; this.done = false; this.failed = false; this.value = undefined; } }
+    const promised = 1 << 24, promises = new Map(), LEFT = 2128, LEAVE = 6;
+    const turns = { needed: false, last: 0, just: false, wait: 0, settled: null };        // needed: from the first promise on
+    let lastPromise = 0;
+    const expect = promise => {
+        const p = new Promised(lastPromise = lastPromise % (promised - 1) + 1), settle = failed => value => { p.done = true; p.failed = failed; p.value = value; if (turns.settled) turns.settled(); };
+        promises.set(p.id, p);
+        turns.needed = true;
+        promise.then(settle(false), settle(true));
+        return p;
+    };
+    const soon = G.setImmediate || (f => setTimeout(f, 0));
+    // Run the program until it ends, or leaves
+    const run = enter => {
+        enter();
+        if (!view().getUint32(LEFT, true)) return exit(0);
+        let timer = null, over = false;
+        const again = () => { if (over) return; over = true; turns.settled = null; if (timer !== null) clearTimeout(timer); soon(() => { turns.last = Date.now(); turns.just = true; run(resume); }); };
+        turns.settled = again;
+        if (turns.wait <= 0) again(); else if (turns.wait < Infinity) timer = setTimeout(again, Math.min(turns.wait, 2147483647));
+    };
+
+    // A request: #(code statement? argument ...), for new code, whose number is then the answer; or #(number argument ...); or #(function argument ...);
+    // or #(#f number), for what a promise has become. The result is the number of the answer, and its size is in the first 4 bytes of the request then. To fetch it,
+    // ask without buffers, with this number at the beginning of a string of that size, or of 4 bytes.
+    function javascript(p, n, buffers, asked) {
+        p >>>= 0;
+        if (!asked) {
+            const to = bytesAt(p, n), id = view().getUint32(p, true);
+            to.set(answers.get(id));
+            answers.delete(id);
+            return id;
+        }
+        const buffer = i => { const w = view().getUint32((buffers + 6 + 8 * i) >>> 0, true); return new Bytes(bytesAt(w + 6, view().getUint32(w, true))); };
+        let result, answer;
+        try {
+            const [what, ...l] = decode(bytesAt(p, n).slice(), buffer);
+            if (what instanceof Text) result = compiled.push(compile(what.text, l[0])) - 1;
+            else if (typeof what === "number") result = compiled[what](l);
+            else if (what === false) {
+                result = promises.get(l[0]);
+                if (result.done) {
+                    promises.delete(l[0]);
+                    if (result.failed) throw result.value;
+                    result = fromHost(result.value);
+                }
+            }
+            else {
+                result = what(...l.map(toHost));
+                result = result && typeof result.then === "function" ? expect(result) : fromHost(result);
+            }
+            answer = result instanceof Promised ? Uint8Array.from([119, result.id & 255, result.id >> 8 & 255, result.id >> 16 & 255, 0]) : encode(result);
+        } catch (e) {
+            const message = utf8(String(e && e.message || e));
+            answer = Uint8Array.from([33, message.length & 255, message.length >> 8 & 255, message.length >> 16 & 255, 0, ...message]);
+        }
+        view().setUint32(p, answer.length, true);
+        answers.set(lastAnswer = lastAnswer % 1073741823 + 1, answer);
+        return lastAnswer;
+    }
+
     const transfer = f => guarded((fd, vectors, count, result) => {
         let total = 0;
         for (let i = 0; i < count; i++) {
-            const v = view(), n = v.getUint32(vectors + 8 * i + 4, true);
-            const done = f(fd, bytesAt(v.getUint32(vectors + 8 * i, true), n));
+            const v = view(), at = (vectors >>> 0) + 8 * i, n = v.getUint32(at + 4, true);
+            const done = f(fd, bytesAt(v.getUint32(at, true), n));
             total += done;
             if (done < n) break;
         }
@@ -225,7 +395,7 @@
         fd_fdstat_get: guarded((fd, result) => {
             const f = file(fd);
             bytesAt(result, 24).fill(0);
-            view().setUint8(result, f.standard ? (host.terminal(fd) ? 2 : 0) : f.path !== undefined ? 3 : 4);
+            view().setUint8(result >>> 0, f.standard ? (host.terminal(fd) ? 2 : 0) : f.path !== undefined ? 3 : 4);
         }),
         fd_prestat_get: guarded((fd, result) => { const f = file(fd); if (!f.name) throw failure("EBADF"); put32(result, 0); put32(result + 4, f.name.length); }),
         fd_prestat_dir_name: guarded((fd, p, n) => { bytesAt(p, n).set(utf8(file(fd).name).subarray(0, n)); }),
@@ -252,13 +422,15 @@
         path_filestat_get: guarded((directory, look, p, n, result) => {
             const path = pathAt(directory, p, n), s = special[path] ? null : (look & 1 || !fs.lstatSync ? fs.statSync : fs.lstatSync)(path);
             bytesAt(result, 64).fill(0);
-            view().setUint8(result + 16, !s || s.isFile() ? 4 : s.isDirectory() ? 3 : s.isSymbolicLink && s.isSymbolicLink() ? 7 : s.isCharacterDevice() ? 2 : 0);
+            view().setUint8((result >>> 0) + 16, !s || s.isFile() ? 4 : s.isDirectory() ? 3 : s.isSymbolicLink && s.isSymbolicLink() ? 7 : s.isCharacterDevice() ? 2
+                : s.isSocket && s.isSocket() ? 6 : 0);
             if (!s) return;
             put64(result + 32, s.size);
             put64(result + 48, BigInt(Math.max(0, Math.round(s.mtimeMs * 1000))) * 1000n);
         }),
         // More than WASI says: where any file is, without symbolic links. And we are /proc/self/exe.
         path_readlink: guarded((directory, p, n, buffer, size, result) => {
+            if (directory === -1) { put32(result, javascript(p, n, buffer, size)); return; }
             const path = pathAt(directory, p, n), real = utf8(fs.realpathSync(path === "/proc/self/exe" ? host.args[0] : path));
             if (real.length > size) throw failure("ENAMETOOLONG");
             bytesAt(buffer, size).set(real);
@@ -290,15 +462,27 @@
         },
         // Wait for a time, or for files. We cannot ask whether a file is ready, so all are, after a moment: whoever finds nothing there waits again.
         poll_oneoff(asked, events, count, result) {
-            const v = view(), ready = [], clocks = [];
-            let time = Infinity;
+            asked >>>= 0; events >>>= 0;
+            const v = view(), slow = [], clocks = [];
+            let time = Infinity, ready = [], ms;
             for (let i = 0; i < count; i++) {
-                const s = asked + 48 * i;
-                if (v.getUint8(s + 8)) ready.push(s);
-                else { const ms = Number(v.getBigUint64(s + 24, true)) / 1e6; clocks.push([s, ms]); time = Math.min(time, ms); }
+                const s = asked + 48 * i, fd = v.getUint32(s + 16, true);
+                if (!v.getUint8(s + 8)) { const ms = Number(v.getBigUint64(s + 24, true)) / 1e6; clocks.push([s, ms]); time = Math.min(time, ms); }
+                else if (fd < promised) (onDisk(files.get(fd)) ? ready : slow).push(s);
+                else if (!promises.has(fd - promised) || promises.get(fd - promised).done) ready.push(s);
             }
-            const ms = ready.length ? Math.min(time, 2) : time;
-            if (ms > 0) host.sleep(ms);
+            if (turns.needed) {
+                const just = turns.just;
+                turns.just = false;
+                if (just) ready = ready.concat(slow);
+                turns.wait = ready.length ? 0 : slow.length ? Math.min(time, 2) : time;
+                if (turns.wait > 0 || !just && Date.now() - turns.last > 10) return LEAVE;       // if it is busy, we have a turn now and then
+                ms = 0;
+            } else {
+                ms = ready.length ? 0 : slow.length ? Math.min(time, 2) : time;
+                if (ms > 0) host.sleep(ms);
+                ready = ready.concat(slow);
+            }
             for (const c of clocks) if (c[1] <= ms) ready.push(c[0]);
             ready.forEach((s, i) => {
                 const e = events + 32 * i, key = v.getBigUint64(s, true), type = v.getUint8(s + 8);
@@ -311,7 +495,9 @@
         },
     };
     const instance = new WebAssembly.Instance(new WebAssembly.Module(host.load(host.args[0])), { wasi_snapshot_preview1: system });
+    const resume = instance.exports._resume;
     memory = instance.exports.memory;
-    instance.exports._start();
-    exit(0);
+    if (host.idle) host.idle(() => { if (turns.settled) { host.write(2, utf8("error: the program waits for JavaScript, which has nothing left to do\n")); exit(70); } });
+    run(instance.exports._start);
+    if (host.loop) host.loop();
 })();
