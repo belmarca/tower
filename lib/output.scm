@@ -257,12 +257,20 @@
          (%put-string (if (< depth 1000000) (procedure->string x) "#<procedure>") port))
         ((void? x) (%put-string "#<void>" port))
         ((eof-object? x) (%put-string "#<eof>" port))
+        ((%special? x) (%put-string "#!" port) (%put-string (%special-name x) port))
         ((f64vector? x)
          (%put-string "#f64" port)
          (%print (%f64vector->list x) port slashify? depth length))
         (else (%put-string (or (%other->string x) "#<unknown>") port))))
 (define (%f64vector->list v)
   (let loop ((i (- (f64vector-length v) 1)) (l '())) (if (< i 0) l (loop (- i 1) (cons (f64vector-ref v i) l)))))
+;; The special objects by number. They are constants of Gambit, which Gerbil uses: a program that is read in Gambit's way has them, see
+;; docs/LANGUAGE.md. #!eof and #!void are no such ones, but the end of a file and what (void) returns.
+(define %special-names '#("optional" "rest" "key" "unbound" "unbound2" "absent" "script" "none" "unused" "deleted" "missing-argument"))
+(define (%special-name x) (vector-ref %special-names (%special-number x)))
+(define (%named-special name)            ; or #f
+  (let loop ((i 0))
+    (cond ((= i (vector-length %special-names)) #f) ((string=? (vector-ref %special-names i) name) (%special i)) (else (loop (+ i 1))))))
 (define (%other->string x) #f)          ; for exact numbers: see lib/exact.scm
 
 ;; The digits, by recursion. We work on negative numbers, as the absolute value

@@ -838,6 +838,8 @@ enum { INLINE, FOLDS, CHAINS, SPREAD, CONTROL };
     P(IS_PAIR, "pair?", 1, INLINE)        P(IS_NULL, "null?", 1, INLINE)      \
     P(IS_FIXNUM, "fixnum?", 1, INLINE)    P(IS_FLONUM, "flonum?", 1, INLINE)  \
     P(IS_CHAR, "char?", 1, INLINE)        P(IS_SYMBOL, "symbol?", 1, INLINE)  \
+    P(IS_SPECIAL, "%special?", 1, INLINE) P(SPECIAL, "%special", 1, INLINE)   \
+    P(SPECIAL_NUMBER, "%special-number", 1, INLINE)                           \
     P(IS_STRING, "string?", 1, INLINE)    P(IS_VECTOR, "vector?", 1, INLINE)  \
     P(IS_PROCEDURE, "procedure?", 1, INLINE)                                  \
     P(IS_RECORD, "record?", 1, INLINE)                                        \
@@ -2019,6 +2021,9 @@ static word run(word f, word args)
     case OP_IS_FIXNUM:    acc = BOOL(IS_FIXNUM(acc)); NEXT;
     case OP_IS_FLONUM:    acc = BOOL(IS_FLONUM(acc)); NEXT;
     case OP_IS_CHAR:      acc = BOOL(IS_CHAR(acc)); NEXT;
+    case OP_IS_SPECIAL:   acc = BOOL(IS_SPECIAL(acc)); NEXT;
+    case OP_SPECIAL:      acc = MAKE_SPECIAL(UNFIX(acc)); NEXT;
+    case OP_SPECIAL_NUMBER: acc = FIX(SPECIAL_NUMBER(acc)); NEXT;
     case OP_IS_SYMBOL:    acc = BOOL(IS_SYMBOL(acc)); NEXT;
     case OP_IS_STRING:    acc = BOOL(IS_STRING(acc)); NEXT;
     case OP_IS_VECTOR:    acc = BOOL(IS_VECTOR(acc)); NEXT;

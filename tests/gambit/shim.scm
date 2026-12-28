@@ -269,6 +269,12 @@
       char->integer integer->char string-length vector-length vector-ref vector-set! vector make-vector
       void)
 (define (u#eof-object) #!eof)
+(define-type special number)
+(define specials '())
+(define (u#%special? x) (special? x))
+(define (u#%special-number x) (special-number x))
+(define (u#%special n)
+  (let ((known (assv n specials))) (if known (cdr known) (let ((x (make-special n))) (set! specials (cons (cons n x) specials)) x))))
 (define (u#apply f x . l) (let ((l (apply cons* x l))) (if (list? l) (apply f l) (trap 'apply f l))))
 
 ;; ---- Dynamic state: one word, saved and restored by continuations ------------------

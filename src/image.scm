@@ -72,6 +72,7 @@
         ((eq? d (eof-object)) eof-word)
         ((char? d) (raw (shift-right (char->integer d) 24)
                         (bitwise-or (shift-left (bitwise-and (char->integer d) #xFFFFFF) 8) #x85)))
+        ((%special? d) (raw 0 (bitwise-or (shift-left (%special-number d) 8) #xA5)))
         ((flonum? d) (flonum-word img d))
         ((symbol? d) (image-symbol! img d))
         ((string? d) (image-string! img d))

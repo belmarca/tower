@@ -33,6 +33,7 @@
         ((null? k) 1)
         ((eq? k #t) 2)
         ((eq? k #f) 3)
+        ((%special? k) (%mix (%special-number k)))
         (else (%hash-other k))))
 (define (%hash-other k) (%trap 'hash k #f)) ; for exact numbers: see lib/exact.scm
 

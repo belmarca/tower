@@ -356,6 +356,7 @@
      (eq? t #f (i64.eq $1 $2)) (pair? t #f ,(tag? '$1 1)) (null? t #f (i64.eq $1 (l #x25)))
      (%open? t #f (i64.eq (i64.load 7 (i32.wrap_i64 $1)) (global.get open-end)))
      (fixnum? t #f ,(tag? '$1 0)) (flonum? t #f ,(flonum-tree? '$1)) (char? t #f (i64.eq (i64.and $1 (l 255)) (l #x85)))
+     (%special? t #f (i64.eq (i64.and $1 (l 255)) (l #xA5))) (%special w #f (i64.or (i64.shl $1 (l 5)) (l #xA5))) (%special-number w #f ,(fix '(i64.shr_u $1 (l 8))))
      (symbol? t #f ,(kind? '$1 4)) (string? t #f ,(kind? '$1 16)) (vector? t #f ,(kind? '$1 2)) (record? t #f ,(kind? '$1 3))
      (procedure? t #f ,(closure-word? '$1)) (f64vector? t #f ,(kind? '$1 20)) (ratio? t #f ,(kind? '$1 7)) (%flcomplex? t #f ,(kind? '$1 21))
      (bignum? t #f (choose i ,(tag? '$1 2) (i32.eq (i32.and ,(kind-byte '$1) (i -2)) (i 18)) (i 0)))

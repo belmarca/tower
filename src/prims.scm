@@ -27,6 +27,8 @@
     (fixnum? 1 bool test pure) (flonum? 1 bool test pure)
     (char? 1 bool test pure) (symbol? 1 bool test pure)
     (string? 1 bool test pure) (vector? 1 bool test pure)
+    (%special? 1 bool test pure)         ; an object that is only itself, for each number: see lib/output.scm
+    (%special 1 any pure) (%special-number 1 fix pure)
     (procedure? 1 bool test pure) (record? 1 bool test pure)
 
     ;; Generic arithmetic

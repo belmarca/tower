@@ -220,6 +220,7 @@
    (() void eof-object %dynamic)
    ((a) car cdr pair? null? fixnum? bignum? ratio? flonum? char? symbol? string? vector? procedure? record?
         fixnum->flonum flonum->fixnum flsqrt flfloor flonum-high flonum-low
+        %special? %special %special-number
         char->integer integer->char string-length vector-length f64vector? f64vector-length
         symbol-value symbol-bound? symbol-name symbol-hash %set-dynamic!)
    ((a b) cons set-car! set-cdr! eq? + - * / = < > <= >= quotient remainder
