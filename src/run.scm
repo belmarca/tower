@@ -30,11 +30,11 @@
 (define (quoted s)
   (string-append "'" (string-append* (map (lambda (c) (if (char=? c #\') "'\\''" (string c))) (string->list s))) "'"))
 
-(define (write-c program path linkage)
+(define (write-c program path linkage)   ; linkage: see generate-c; #f: this is the library
   (let ((port (open-output-file path)))
     (set! include-source? #t)
     (set! count-tests? (%replay 0 #f #f))
-    (generate-c program port linkage)
+    (if linkage (generate-c program port linkage) (generate-c program port))
     (close-output-port port)))
 
 (define (object-files paths) (string-append* (map (lambda (p) (string-append " " (quoted (module-file p ".o")))) paths)))

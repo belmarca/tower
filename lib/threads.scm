@@ -111,7 +111,7 @@
   (let ((origin ((%origin c)))) (if (null? origin) frames (append origin (%without-threads frames)))))
 ;; A lambda of this file may be the one in `parallel-map', with the procedure of the program inlined.
 (define (%without-threads frames)
-  (filter (lambda (f) (or (eq? (or (frame-name f) 'lambda) 'lambda) (not (%frame-from? f '("lib/threads.scm"))))) frames))
+  (filter (lambda (f) (or (eq? (or (frame-name f) 'lambda) 'lambda) (not (%frame-from? f '("lib/threads.scm" "lib/r7rs/threads.scm"))))) frames))
 
 ;; The three that follow are for our own thread, t, and do not return.
 ;; An interruption that has arrived comes first; none can come later.
@@ -412,7 +412,15 @@
 ;; The value of the body, evaluated while holding m. An error releases it, wherever it
 ;; happens: an interruption may raise one before we have the mutex, or while the body
 ;; waits for a notification without it.
-(define-macro (with-mutex m . body) `((%library call-with-mutex) ,m (lambda () ,@body)))
+;; The body stays where it is in the program, so that a report of a deadlock names its lines.
+(define-macro (with-mutex m . body)
+  (let ((mutex (gensym "mutex")) (value (gensym "value")))
+    `(let ((,mutex ,m))
+       ((%library %on-error)
+        (lambda ()
+          ((%library %lock!) ,mutex)
+          (let ((,value (let () ,@body))) ((%library mutex-unlock!) ,mutex) ,value))
+        (lambda () ((%library %release!) ,mutex))))))
 (define (call-with-mutex m thunk)
   (%on-error (lambda ()
                (%lock! m)

@@ -89,4 +89,9 @@ l
 (define before (greeting))
 ,compile
 (list (eq? before (greeting)) (third) (string-append (greeting) "!"))
+;; Compiled more than once
+(define pick (case-lambda ((a) a) ((a . l) l)))
+,compile
+,compile
+(pick 1 2)
 (exit 3)

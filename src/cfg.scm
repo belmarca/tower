@@ -369,17 +369,21 @@
           (else (%run-command (string-append (or browser "xdg-open") " " (quoted file) " >/dev/null 2>&1 &")) (void)))))
 
 ;; ,cfg name ["file"]
-(define (show-cfg . arguments)
+(define (show-cfg value arguments)       ; value: evaluates an expression
   (define name (and (pair? arguments) (symbol? (car arguments)) (car arguments)))
   (define file (find string? arguments))
+  (define label (and name (library-label name value)))
+  (define (show-dot dot)
+    (cond (file (write-graph dot file) (print "wrote " file))
+          (else (show-in-browser dot (if name (symbol->string name) "all")))))
   (cond ((and file (not (graph-file? file))) (print bad-graph-file file))
+        (label (let ((dot (code-in-library 'cfg label))) (if (string=? dot "") (print name " has no code of its own in the library") (show-dot dot))))
         ((and name (not (assq (meaning name) definitions))) (print name " is not a procedure defined here"))
         ((null? definitions) (print "there is nothing to show"))
         (else
          (let ((dot (program->dot (compile-definitions (definitions-to-compile definitions copy-core)) (and name (lambda (label) (eq? label (meaning name)))) "typed")))
            (cond ((not dot) (print "nothing is left of " name))
-                 (file (write-graph dot file) (print "wrote " file))
-                 (else (show-in-browser dot (if name (symbol->string name) "all"))))))))
+                 (else (show-dot dot)))))))
 
 ;; tower cfg file.scm [procedure] [-o out.dot|out.html] [--all]. We show the program as its executable gets it. What has been inlined everywhere, or
 ;; is never called, is not there, unless --all keeps it, as if this file were a module that others use.

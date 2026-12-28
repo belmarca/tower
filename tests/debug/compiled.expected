@@ -44,6 +44,48 @@ SEGMENT(f_fact_r1) {
 }
 
 
-> filter is not a procedure defined here
+> (proc filter (keep? l) #f 0
+  (loop filter (l) (l)
+    (join done (v t t)
+      (join no ()
+        (tail (known %joined) (t t v))
+        (if (%open? t)
+            (if (pair? t)
+                (do (%set-cdr! t v) (return t))
+                (goto no))
+            (goto no)))
+      (if (pair? l)
+          (let t (%car l)
+          (call v keep? (t)
+          (if v
+              (let v (%car l)
+              (let t (%open-pair v)
+              (let t (%cdr l)
+              (loop filter (l t t) (t t t)
+                (if (pair? l)
+                    (let t (%car l)
+                    (call v keep? (t)
+                    (if v
+                        (let v (%car l)
+                        (if (%open? t)
+                            (let t (%cdr t)
+                            (let t (cons v t)
+                            (do (%set-cdr! t t)
+                            (let t (%cdr l)
+                            (goto filter t t t)))))
+                            (let t (%open-pair v)
+                            (call v (known %detached) (t t
+                                                                    t)
+                            (let t (%cdr l)
+                            (goto filter t v t))))))
+                        (let t (%cdr l)
+                        (goto filter t t t)))))
+                    (if (null? l)
+                        (goto done '() t t)
+                        (tail (known %trap) ('filter l '#f))))))))
+              (let t (%cdr l) (goto filter t)))))
+          (if (null? l)
+              (return '())
+              (tail (known %trap) ('filter l '#f)))))))
 > 3628800
 > 

@@ -20,6 +20,8 @@
   ,f n                select frame n, show its variables
   ,d expression       describe the value: procedures, records, anything
   ,s name             source of a procedure
+  ,apropos text       which names contain this text? Also in libraries not imported
+  ,lib (srfi 1)       what is in a library, imported or not; ,lib alone: which are there?
   ,m expression       expand the macro call at its head, once
   ,expand expression  go on until there is none; in R7RS: also inside, and show where
                       each macro is defined
@@ -36,7 +38,7 @@
   (exact-numbers)     from now on, integers of any size and ratios in what you type
   ,compile name ...   turn these procedures into machine code, with those compiled before that call
                       them; without a name: all defined so far
-  ,ir name            what the compiler makes of a procedure defined here:
+  ,ir name            what the compiler makes of a procedure, yours or of a library:
   ,c name             its intermediate representation, its C code,
   ,cpp name           the same with all macros of C expanded,
   ,asm name           and its machine code
@@ -102,6 +104,9 @@
     (let ((v (value (if (and (pair? x) (eq? (car x) 'begin)) (cons* 'let '() (cdr x)) x)))) (set! run-with #f) v))
   (define (argument) (read-with-lines repl-input))
   (define (apart ending show) (let ((name (argument))) (show-apart name ending (lambda () (show name)))))
+  (define (code kind ending show)        ; of something defined here, or in the library
+    (let* ((name (argument)) (label (library-label name value)))
+      (show-apart name ending (lambda () (if label (show-library-code kind label) (show name))))))
   (define (arguments) (read-from-string (read-line repl-input)))    ; the rest of the line
   (define (go-on prepare) (skip-end-of-line!) (if go (begin (prepare) (go)) (print "nothing was interrupted")))
   (define (command name)
@@ -112,6 +117,8 @@
       ((b) (show-frames frames stdout))
       ((f) (select! (argument)))
       ((d) (describe (value (argument))))
+      ((apropos) (let ((l (arguments))) (show-apart 'names "" (lambda () (show-apropos l)))))
+      ((lib) (let ((l (arguments))) (show-apart 'library "" (lambda () (show-library l)))))
       ((s) (let ((x (argument))) (show-source-of x (value x))))
       ((m) (let ((x (argument))) (show-source (expanding (lambda () (expand-once x))))))
       ((expand) (let ((x (argument))) (show-apart 'expansion ".scm" (lambda () (show-steps x)))))
@@ -134,11 +141,11 @@
               (set! run (evaluate (list name) '()))
               (set! language name)))
       ((compile) (compile-definitions-here! (map procedure-meant (arguments))))
-      ((cfg) (apply show-cfg (arguments)))
-      ((ir) (apart ".scm" show-ir))
-      ((c) (apart ".c" show-c))
-      ((cpp) (apart ".c" show-expanded-c))
-      ((asm) (apart ".s" show-machine-code))
+      ((cfg) (show-cfg value (arguments)))
+      ((ir) (code 'ir ".scm" show-ir))
+      ((c) (code 'c ".c" show-c))
+      ((cpp) (code 'cpp ".c" show-expanded-c))
+      ((asm) (code 'asm ".s" show-machine-code))
       ((explain) (apart ".scm" explain-definition))
       ((return) (let ((v (value (argument))))
                   (if resume (resume v) (print "there is nothing to return to"))))
@@ -394,8 +401,35 @@
 (define (show-source-of x f)
   (cond ((not (procedure? f)) (print (%brief x 60) " is not a procedure, but " (%brief f 60)))
         ((procedure-source f) => show-source)
-        ((and (symbol? x) (primitive x) (not (table-ref user-globals x #f))) (print x " is a primitive, which the compiler knows"))
+        ((source-in-file f) => write-string)
+        ((and (symbol? x) (primitive x) (not (table-ref user-globals x #f)))
+         (print x " is a primitive, which the compiler knows" (in-c x)))
         (else (print "the source of " (%brief f 60) " has not been kept"))))
+
+;; What the compiler writes for a call of a primitive, if this is simple.
+(define (in-c name)
+  (match (table-ref op-templates name #f)
+    ((kind test template) (if (and (string? template) (or (not test) (string? test)))
+                              (string-append ": in C, " template (if test (string-append ", after the test " test) "") ", where $1 is the first argument") ""))
+    (_ "")))
+
+;; Procedures of the library, and compiled ones, know their file and line: "lib/base.scm:126". The text there, with the comment before it; or #f.
+(define (source-in-file f)
+  (let* ((position (procedure-position f)) (parts (if position (string-split position #\:) '())))
+    (and (pair? parts) (pair? (cdr parts)) (string->number (cadr parts))
+         (let ((file (find file-exists? (list (string-append library-directory "../" (car parts)) (car parts)))))
+           (and file (definition-at (string-split (read-file file) #\newline) (string->number (cadr parts))))))))
+(define (definition-at lines n)          ; the datum that begins in line n; #f if none does
+  (define (comment? line) (string-prefix? ";" line))
+  (let loop ((l lines) (i 1) (before '()))
+    (cond ((null? l) #f)
+          ((< i n) (loop (cdr l) (+ i 1) (if (comment? (car l)) (cons (car l) before) '())))
+          (else
+           (let* ((text (string-join l "\n")) (port (open-input-string text)))
+             (try (lambda ()
+                    (and (pair? (read port))
+                         (string-append (string-join (reverse (cons "" before)) "\n") (substring text 0 (input-port-pos port)) "\n")))
+                  (lambda (c) #f)))))))
 
 (define (expand-once x)
   (let ((macro (and (pair? x) (symbol? (car x)) (find-macro (car x)))))
@@ -642,20 +676,53 @@
                       (pretty-print (ir->datum (if (low? proc) proc (list-head proc 6))) (current-output) style)))   ; without the info
                 (cddr program)))))
 
-;; In the C code, the segments of a procedure follow a comment: /* (name parameter ...) */
+;; The library is part of this program, but its IR is not. So another process of this program, which compiles all of the library in less than a second,
+;; shows the code of a procedure of it; with its options, `--library-code kind name', see library-viewer. That is the code that executables are linked with. The machine
+;; code is what runs here.
+(define (library-label name value)       ; #f if name is defined here, or is no name of a procedure
+  (and (symbol? name) (not (assq (meaning name) definitions))
+       (let ((f (try (lambda () (value name)) (lambda (c) #f)))) (and (procedure? f) (label-of f)))))
+(define (label-of f)                     ; `procedure-name' in lib/debug.scm; ours in backend-c.scm is another one
+  (let ((name (vector-ref (%closure-parts f) 0))) (if (symbol? name) name (%part f 0))))
+(define this-program "\"/proc/$PPID/exe\"")   ; for the shell that we start
+(define (code-in-library kind label)
+  (with-temporary-directory
+    (lambda (directory)
+      (define file (string-append directory "code"))
+      (if (not (= 0 (%run-command (string-append this-program " --library " (quoted library-directory) " --library-code " (symbol->string kind) " "
+                                                 (quoted (symbol->string label)) " > " (quoted file)))))
+          (error "cannot compile the library again"))
+      (read-file file))))
+(define (show-library-code kind label)
+  (let ((text (if (eq? kind 'asm) (running-machine-code label) (code-in-library kind label))))
+    (if (string=? text "") (print (%without-prefix label) " has no code of its own in the library") (write-string text))))
+(define library-shown? #f)               ; is what we show the library's, in the other process?
+(define (library-viewer compile-library) ; f: -> IR
+  (lambda (kind rest)
+    (set! library-shown? #t)
+    (set! with-compiled (lambda (name f) (f (compile-library) name)))
+    (case (string->symbol kind)
+      ((ir) (show-ir (car rest)))
+      ((c) (show-c (car rest)))
+      ((cpp) (show-expanded-c (car rest)))
+      ((cfg) (let ((label (string->symbol (car rest)))) (write-string (or (program->dot (compile-library) (lambda (l) (eq? l label)) "typed") "")))))
+    (flush-output)))
+
+;; In the C code, the segments of a procedure follow a comment: /* (name parameter ...) */. The names of those from a library contain more
+;; parentheses and spaces: /* ((srfi 1)fold f acc l . more) */
 (define (show-c name) (with-compiled name (lambda (program name) 
     (let ((port (open-output-string)))
-      (generate-c program port '())
+      (if library-shown? (generate-c program port) (generate-c program port '()))
       (for-each-line-of-c (get-output-string port) name print)))))
 (define (for-each-line-of-c text name f) (walk-c text name (lambda (line ours?) (if ours? (f line)))))
 (define (walk-c text name f)             ; (f line ours?) for all lines
-  (define (comment-name line)            ; or #f
-    (and (string-prefix? "/* (" line)
-         (let ((space (string-index line #\space 4)) (end (or (string-index line #\) 4) 4)))
-           (substring line 4 (if space (min space end) end)))))
+  (define (comment? line) (string-prefix? "/* (" line))
+  (define (comment-name line)            ; what stands before a space or ) that is not in the parentheses at its start
+    (let* ((from (if (string-prefix? "/* ((" line) (or (string-index line #\) 5) 4) 3)) (space (string-index line #\space (+ from 1))) (end (or (string-index line #\) (+ from 1)) 4)))
+      (substring line 4 (if space (min space end) end))))
   (let loop ((lines (string-split text #\newline)) (ours? #f))
     (if (pair? lines)
-        (let* ((made (comment-name (car lines)))
+        (let* ((made (and (comment? (car lines)) (comment-name (car lines))))
                (ours? (if made (made-from? made name) (and ours? (not (string-prefix? "#" (car lines)))))))
           (f (car lines) ours?)
           (loop (cdr lines) ours?)))))
@@ -671,7 +738,7 @@
                       (define inside? #f)
                       (define marked '())
                       (define (add! line) (set! marked (cons "\n" (cons line marked))))
-                      (write-c program (string-append file ".c") (map unit-name (used-units)))
+                      (write-c program (string-append file ".c") (if library-shown? #f (map unit-name (used-units))))
                       (walk-c (read-file (string-append file ".c")) name
                         (lambda (line ours?)
                           (if (not (eq? ours? inside?)) (add! (if ours? start end)))
@@ -744,6 +811,29 @@
                      (ours? (if shown (any (lambda (c) (from-segment? shown c)) names) ours?)))
                 (if ours? (print (car lines)))
                 (loop (cdr lines) ours?))))))))
+;; The same from the file of this program. Its segments are f_name, and what the compiler has made of it: f_name_r1, f_name__clause2, f_nameOVERloop...
+(define (running-machine-code label)
+  (define name (procedure-c-name label))
+  (define (of-ours? shown)
+    (any (lambda (kind)
+           (let ((start (string-append kind name)))
+             (and (string-prefix? start shown)
+                  (let ((rest (substring shown (string-length start) (string-length shown))))
+                    (or (string=? rest "")
+                        (any (lambda (p) (and (string-prefix? p rest) (or (not (string=? p "_r")) (and (> (string-length rest) 2) (char-numeric? (string-ref rest 2))))))
+                             '("." "_r" "_loop_" "__clause" "OVER")))))))
+         '("f_" "d_" "l_")))
+  (with-temporary-directory
+    (lambda (directory)
+      (define file (string-append directory "code.s"))
+      (if (not (= 0 (%run-command (string-append "objdump -d --no-show-raw-insn " this-program " > " (quoted file))))) (error "cannot show machine code: objdump failed"))
+      (let ((port (open-input-file file)))
+        (let loop ((ours? #f) (result '()))
+          (let ((line (read-line port)))
+            (cond ((eof-object? line) (close-input-port port) (string-append* (reverse result)))
+                  ((and (string-suffix? ">:" line) (string-index line #\<))
+                   => (lambda (start) (let ((mine? (of-ours? (substring line (+ start 1) (- (string-length line) 2))))) (loop mine? (if mine? (cons* "\n" line result) result)))))
+                  (else (loop ours? (if ours? (cons* "\n" line result) result))))))))))
 (define (segment-names text name)     ; SEGMENT(f_fib) { ...
   (let ((names '()))
     (for-each-line-of-c text name

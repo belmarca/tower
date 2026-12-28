@@ -596,6 +596,8 @@
 ;; there another definition of the variable, its clauses stay where they are, since both values may be in use.
 (define (split-clauses items)            ; of a whole program, module or library, not of each file it includes
   (if open-calls? items (split-all items)))
+;; Another vector: copies of the code share the first one, and the REPL compiles its definitions more than once.
+(define (split-description d) (let ((new (list->vector (vector->list d)))) (vector-set! new 4 'split) new))
 (define (split-all items)
   (let ((taken (make-table)))
     (define (split-before? i) (match i (('define _ (? lambda-form? e)) (split? e)) (_ #f)))
@@ -612,8 +614,7 @@
         (let ((body (let loop ((x (list-ref e 4)) (i 1))
                       (match x
                         (('if test x otherwise) (let ((x (clause x i))) (list 'if test x (loop otherwise (+ i 1)))))
-                        (_ x)))))
-          (vector-set! (case-description body) 4 'split)
+                        (('call trap kind ('quote d) . l) (cons* 'call trap kind (list 'quote (split-description d)) l))))))
           (append (reverse new) (list (list 'define name (list 'lambda (cadr e) (caddr e) #t body (list-ref e 5))))))))
     (for-each (lambda (i) (if (split-before? i) (table-set! taken (cadr i) #t))) items)      ; by `include-library!'
     (append-map (lambda (i)

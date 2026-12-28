@@ -135,7 +135,7 @@
   (let ((frames (%whole-stack x (%without-control (call/cc error-frames)))))
     (%end-with-error (lambda () (r7:report x) (show-frames frames stderr)))))
 
-(define (%without-control frames) (filter (lambda (f) (not (%frame-from? f '("lib/control.scm")))) frames))
+(define (%without-control frames) (filter (lambda (f) (not (%frame-from? f '("lib/r7rs/control.scm")))) frames))
 (define (r7:report x) (write-string (string-append "error: " (%exception->string x) "\n") stderr))
 
 (define (%exception->string x)          ; of the core
