@@ -449,14 +449,15 @@
 
 (define (define-special name expander) (bind! name base-scopes 0 (make-special name expander) '()))
 ;; transformer: form -> form. All parts of the form have their scopes.
-(define (define-r7rs-macro name transformer)
+(define (define-r7rs-macro name transformer) (bind! name base-scopes 0 (r7rs-macro transformer) '()))
+(define (r7rs-macro transformer)         ; its meaning, for one that not every program sees
   (define (transform x set)
     (let ((outside inserted-scopes))
       (set! inserted-scopes (add-scope (new-expansion-scope) base-scopes))
       (let ((new (transformer (plain (wrap x set)))))
         (set! inserted-scopes outside)
         new)))
-  (bind! name base-scopes 0 (make-macro transform #f #f) '()))
+  (make-macro transform #f #f))
 (define (temporary id)                   ; a new identifier that looks like id
   (make-stx (bare id) (add-scope (new-expansion-scope) (scopes-of id '()))))
 

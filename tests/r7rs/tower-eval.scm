@@ -1,7 +1,7 @@
 ;; What is particular to our eval. It must be the same in an executable, which contains
 ;; its own front end, as with `tower run', where it is that of the compiler.
 (define-library (inside) (export one) (import (scheme base)) (begin (define one 1)))
-(import (scheme base) (scheme eval) (scheme repl) (tower threads) (inside) (check))
+(import (scheme base) (scheme eval) (scheme repl) (tower threads) (inside) (libraries asks) (only (libraries native) doubled) (check))
 
 (define of-the-program 2)
 (define base (environment '(scheme base)))
@@ -25,6 +25,10 @@
       (+ 1 2 3.) (- 10 1 2) (* 2 3 4) (< 1 2 3))
 (check-error (eval '(- 'a 1) base))
 (check-error (eval '(quotient 1 0) base))
+
+;; A transformer of a library that calls a procedure of one with C: `eval' expands that one again, where there is no C compiler.
+(check (list (asked) (doubled 4)) => '(2 8))
+(check (eval '(list (asked) (doubled 4)) (interaction-environment)) => '(2 8))
 
 ;; With threads: in several at once, and of programs that use them
 
