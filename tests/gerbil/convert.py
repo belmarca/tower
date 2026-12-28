@@ -22,7 +22,7 @@ SPECIAL = {"#!void": "(|##void|)", "#!eof": "(|##eof|)", "#!key": "|#!key|", "#!
 NARY = {"fx+": "0", "fx*": "1", "##fx+": "0", "##fx*": "1", "fxand": "-1", "##fxand": "-1", "fxior": "0", "##fxior": "0", "fxxor": "0", "##fxxor": "0", "fxmax": None}
 PLAIN = re.compile(r"[a-zA-Z_%!$&*/:<=>?^~][a-zA-Z0-9_%!$&*/:<=>?^~.@+-]*\Z")
 NUMBER = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\Z|[-+]?\d+/\d+\Z")
-LOCAL = re.compile(r"_%.*%_\Z|_g\d+_\Z|__[a-z]+\d{3,}\Z")
+LOCAL = re.compile(r"_%.*%_\Z|_g\d+_\Z|__[a-z!-]+\d{3,}\Z")
 CHARS = {"nul": "null", "page": "x0C", "linefeed": "newline", "vtab": "x0B", "esc": "escape"}
 
 declarations = {}                       # what was declared, and how often
@@ -271,7 +271,7 @@ def main():
     exports.update(name(t) for t in parse(open(args[0]).read())[0][2][1:])
     out = []
     for f in args[1:]:
-        text = re.sub(r"'#f64\(", "(vector ", open(f).read())
+        text = re.sub(r"'#f64\(", "(f64vector ", open(f).read())
         out.append(";;; " + f.split("/bootstrap/")[-1])
         if keep:                        # a declaration holds to the end of its file
             out.append("(declare (safe))")
@@ -284,11 +284,13 @@ def main():
         print("declared:", declarations, file=sys.stderr)
     # What the program defines although Gambit has it: until then, Gambit's is there.
     if start:                           # as gxc -exe does it
-        out.append("(|##run-main| (lambda () (gerbil-runtime-init! '(\"gerbil/runtime\")) (apply %s (cdr (command-line)))))" % name(start))
+        inside = [m[1] for m in (re.search(r"/bootstrap/(gerbil/.*?)(~0)?\.scm\Z", f) for f in args[1:]) if m]
+        inside += ["gerbil/runtime"] + [d for d in ("gerbil/expander", "gerbil/compiler") if any(m.startswith(d + "/") for m in inside)]
+        out.append("(|##run-main| (lambda () (gerbil-runtime-init! '(" + " ".join('"%s"' % m for m in dict.fromkeys(inside)) + ")) (apply %s (cdr (command-line)))))" % name(start))
     replaced = sorted(n for n in defined & (exports | STANDARD))
     if verbose:
         print("replaced:", " ".join(replaced), file=sys.stderr)
-    print("(import (scheme base) (scheme char) (scheme cxr) (scheme file) (scheme process-context) (scheme case-lambda) %s(gambit)" % ("(only (tower declare) declare) " if keep else ""))
+    print("(import (scheme base) (scheme char) (scheme cxr) (scheme file) (scheme process-context) (scheme case-lambda) %s(gambit) (prefix (gambit-syntax) syntax:)" % ("(only (tower declare) declare) " if keep else ""))
     print("        (prefix (only (scheme base) %s) gambit:) (prefix (only (gambit) %s) gambit:))" % (" ".join(n for n in replaced if n not in exports), " ".join(n for n in replaced if n in exports)))
     for n in replaced:
         print("(define %s gambit:%s)" % (n, n))

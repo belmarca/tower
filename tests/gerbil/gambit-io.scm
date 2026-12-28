@@ -106,6 +106,7 @@
         ((|##values?| x) (put-vector "#<values " (|##values-length| x) (lambda (i) (|##vector-ref| x i))))
         ((vector? x) (put-vector "#(" (vector-length x) (lambda (i) (vector-ref x i))))
         ((bytevector? x) (put-vector "#u8(" (bytevector-length x) (lambda (i) (bytevector-u8-ref x i))))
+        ((f64vector? x) (put-vector "#f64(" (f64vector-length x) (lambda (i) (f64vector-ref x i))))
         ((keyword? x) (if write? (write-name (keyword->string x) port #t) (write-string (keyword->string x) port)) (write-char #\: port))
         ((eof-object? x) (write-string "#!eof" port))
         ((eq? x (|##void|)) (write-string "#!void" port))
@@ -219,5 +220,3 @@
 (define (|##default-user-interrupt-handler|) (exit 1))
 (define (path-normalize path . l)         ; with a slash at the end if it is a directory
   (let ((real path)) (if (and (slash? (string-ref path (- (string-length path) 1))) (not (string=? real "/"))) (string-append real "/") real)))
-(define (|##delete-file| path) (delete-file path))
-(define (|##rename-file| from to . l) (run-program "mv" from to))

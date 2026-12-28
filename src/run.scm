@@ -15,11 +15,11 @@
 ;; The same object serves for shared objects and executables. What a module
 ;; defines is hidden from others, except for its description, `struct module'.
 ;; -O3 is for the program and its modules only. With a library compiled so, executables are a third larger instead of 4%, for little more
-;; speed (docs/PERFORMANCE.md, "Other options for GCC").
+;; speed (docs/PERFORMANCE.md, "Other options for GCC"). -ftrack-macro-expansion=0: for the tables of a large program, 1.9 GB instead of 3.2.
 (define (compiler-command)
   (string-append (setting "CC" "gcc") " -std=gnu23 " (setting "OPT" "-O3") " "
                  (setting "CFLAGS" "") (if (string-search (setting "CFLAGS" "") "-fsanitize") "" " -DFRAMES_FOR_GDB")
-                 " -w -fno-math-errno -fPIC -fno-plt -fvisibility=hidden -ftls-model=initial-exec -DFOR_MODULE"))
+                 " -w -ftrack-macro-expansion=0 -fno-math-errno -fPIC -fno-plt -fvisibility=hidden -ftls-model=initial-exec -DFOR_MODULE"))
 (define (runtime-directory) (string-append library-directory "../runtime/c"))
 (define (include-option) (string-append " -I " (quoted (runtime-directory)) " "))
 

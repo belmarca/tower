@@ -129,7 +129,7 @@
           (next-of! s)
           (convert (map (lambda (x) ((readenv-unwrapper re) re x)) (read-items re #\)))))
         (cond ((and (eqv? (peek-source s) #\() (assoc name '(("#u8" . 0) ("#f64" . 1))))
-               => (lambda (p) (wrap-at re start (numbers (if (= (cdr p) 0) (lambda (l) (apply bytevector l)) list->vector)))))
+               => (lambda (p) (wrap-at re start (numbers (if (= (cdr p) 0) (lambda (l) (apply bytevector l)) list->f64vector)))))
               ((member name '("#t" "#true")) (wrap-at re start #t))
               ((member name '("#f" "#false")) (wrap-at re start #f))
               ((and (memv (string-ref name 1) '(#\x #\b #\o #\d #\e #\i #\X #\B #\O #\D #\E #\I)) (string->number name)) => (lambda (n) (wrap-at re start n)))

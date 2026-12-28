@@ -83,7 +83,7 @@
 (define (|##values-ref| x i) (|##vector-ref| x i))
 (define (|##values->list| x) (|##vector->list| x))
 (define (|##structure-type-set!| x type) (|##vector-set!| x 0 type))
-(define (|##f64vector-ref| v i) (vector-ref v i))      ; converted to vectors
+(define (|##f64vector-ref| v i) (f64vector-ref v i))
 (define (|##vector-cas!| v i new old)     ; the threads of Tower take turns, but not here
   (let ((x (|##vector-ref| v i))) (if (eq? x old) (|##vector-set!| v i new)) x))
 (define (|##force-out-of-line| p) (force p))

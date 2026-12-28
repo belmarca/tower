@@ -1587,7 +1587,7 @@
 (define (part-ends? size label)          ; size: in characters
   (define (one-of n) (= 0 (remainder (string-hash (symbol->string label)) n)))
   (cond ((not for-module?) (or (> size 150000) (and (> size 60000) (one-of 7))))
-        ((host-code-used?) #f)           ; GCC should inline the C functions, and only one part can have them
+        ((host-code-used?) (> size 300000))   ; only one part can have the C functions, and GCC should inline them: so a program of usual size is one part
         (else (or (> size 30000) (and (> size 8000) (one-of 7))))))
 (define part-count 1)
 (define part-hashes '())                 ; of a module: of what GCC sees of each part, the last one first

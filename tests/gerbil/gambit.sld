@@ -2,7 +2,7 @@
 ;;;
 ;;; The interface is Gambit's (Marc Feeley and others; its manual, and lib/_kernel.scm, _nonstd.scm, _io.scm for the names with ##);
 ;;; the definitions are ours. What a program gets is what the runtime of Gerbil 0.19 asks for.
-;;; Not there: the reader, `eval' and `load', files other than those of R7RS, weak tables; convert.py makes procedures of the missing names that say so.
+;;; Not there: machine code to be loaded, weak tables; convert.py makes procedures of the missing names that say so.
 ;;;
 ;;; **Structures** are records of Tower whose first word is not a descriptor of ours but Gambit's: another structure. The layout is that of
 ;;; vectors, so (##vector-ref s 0) is the type of s, as in Gambit. **Several values** are an object as well, of a kind of its own (8, that
@@ -60,16 +60,30 @@
     |##make-readenv| macro-readenv-port macro-readenv-readtable macro-readenv-wrap macro-readenv-filepos macro-readenv-filepos-set! macro-readenv-script-line-set!
     |##readenv-current-filepos| |##readenv->locat| |##locat?| |##locat-container| |##container->path| |##filepos-line| |##filepos-col| |##display-locat|
     |##raise-datum-parsing-exception| macro-readtable-escaped-char-table macro-readtable-r7rs-compatible-read? |##read-sharp-bang| |##read-datum-or-label|
-    |##read-datum-or-label-or-none| |##read-datum-or-label-or-none-or-dot| |##read-datum-or-eof| |##read-all-as-a-begin-expr-from-path|)
+    |##read-datum-or-label-or-none| |##read-datum-or-label-or-none-or-dot| |##read-datum-or-eof| |##read-all-as-a-begin-expr-from-path|
+    |##sourcify| |##desourcify| |##expand-source-set!| |##macro-descr-set!| |##make-macro-descr| |##interaction-cte| |##shape| |##form-size| |##eval|
+    |##eval-top| eval load |##load| file-info file-type file-size create-directory rename-file |##create-symbolic-link| delete-file delete-file-or-directory
+    copy-file |##copy-file| open-output-file call-with-output-file |##call-with-output-file| |##shell-command| remq take drop-right |##last| |##list->values|
+    string-prefix? string-suffix? |##string-prefix?| |##string-suffix?| |##string-contains| |##string-set!| |##char=?| |##gensym| |##fxmax| |##least-fixnum|
+    |##cpxnum?| |##ratnum?| |##mutable?| inexact->exact bitwise-and bitwise-ior arithmetic-shift condition-variable-signal! |##make-source| |##source?|
+    |##source-code| |##source-locat| file-info? file-info-type file-info-mode file-info-size file-info-last-modification-time |##file-info| |##file-info-type|
+    |##file-info-mode| |##file-info-size| |##file-info-last-modification-time| |##os-getpid| object->string make-list
+    |##fxxor| f64vector f64vector? f64vector-length
+    s8vector? s8vector-length s16vector? s16vector-length u16vector? u16vector-length s32vector? s32vector-length u32vector? u32vector-length s64vector? s64vector-length u64vector? u64vector-length f32vector? f32vector-length
+    any concatenate count delete! every filter! first fold fold-right partition partition! remove remove! second
+    vector-any vector-every vector-fold vector-fold-right promise?
+    |##box?| |##unbox| |##bignum?| time? condition-variable? with-input-from-port with-output-to-port with-input-from-string with-input-from-file read-file-string)
   (import (rename (except (scheme base) call/cc call-with-current-continuation make-parameter open-input-string)
                   (values r7:values) (call-with-values r7:call-with-values) (equal? r7:equal?) (number->string r7:number->string)
                   (read-line r7:read-line) (port? r7:port?) (read-char r7:read-char) (peek-char r7:peek-char) (close-port r7:close-port) (close-input-port r7:close-input-port) (input-port? r7:input-port?) (binary-port? r7:binary-port?))
           (prefix (only (scheme base) call/cc make-parameter) r7:)
-          (prefix (only (scheme lazy) force make-promise) r7:) (only (scheme lazy) delay promise?) (scheme complex) (scheme char) (scheme cxr) (except (scheme file) open-input-file call-with-input-file) (scheme inexact) (scheme time)
+          (prefix (only (scheme lazy) force make-promise) r7:) (only (scheme lazy) delay promise?) (scheme complex) (scheme char) (scheme cxr) (rename (except (scheme file) open-input-file call-with-input-file call-with-output-file delete-file) (open-output-file r7:open-output-file)) (scheme inexact) (scheme time)
           (scheme case-lambda) (prefix (only (scheme write) write display) r7:) (scheme process-context)
-          (srfi 69)
+          (only (srfi 1) any concatenate count delete! every filter! first fold fold-right partition partition! remove remove! second) (only (srfi 133) vector-any vector-every vector-fold vector-fold-right)
+          (srfi 69) (only (srfi 160 f64) f64vector f64vector? f64vector-length f64vector-ref list->f64vector)
           (prefix (only (tower threads) spawn thread-join thread-yield new-mutex mutex-lock! mutex-unlock!) t:)
-          (only (tower host) define-host)
+          (only (tower host) define-host host-declare) (prefix (only (scheme eval) eval) r7:) (only (scheme repl) interaction-environment)
+          (rename (only (srfi 151) bitwise-and bitwise-ior arithmetic-shift) (bitwise-and integer:and) (bitwise-ior integer:ior) (arithmetic-shift integer:shift))
           (rename (only (tower core) %car %cdr %set-car! %set-cdr! void eof-object %element %set-element! fixnum? record? %record %make-record %convert %dynamic %with-binding
                         %wrap+ %wrap- %wrap* %fx+ %fx- %fx* %fx= %fx< %fx> %fx<= %fx>= %fxand %fxor %fxxor %fxquotient %fxremainder shift-left shift-right symbol-hash make-symbol symbol-name
                         condition? condition-kind condition-message condition-irritants
@@ -83,4 +97,5 @@
   (include "gambit-kernel.scm")
   (include "gambit-control.scm")
   (include "gambit-io.scm")
-  (include "gambit-read.scm"))
+  (include "gambit-read.scm")
+  (include "gambit-eval.scm"))

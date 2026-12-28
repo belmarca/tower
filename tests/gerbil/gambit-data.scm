@@ -160,27 +160,12 @@
 (define (force x) (r7:force x))
 (define (|##make-delay-promise| thunk) (delay (thunk)))
 
-;; ---- The types of Gambit's own structures: only their names and order count here.
+;; ---- The types of Gambit's own structures: gambit-types.scm has them.
 (define-syntax define-types
   (syntax-rules ()
-    ((_ (name type super) ...)
-     (begin (define (name) (or (assq-ref 'type) (add-type! 'type super))) ...))))
-(define own-types '())
-(define (assq-ref name) (let ((p (assq name own-types))) (and p (cdr p))))
-(define (add-type! name super)
-  (let ((t (|##structure| |##type-type| (string->symbol (string-append "##type-" (symbol->string name))) name 27 super '#())))
-    (set! own-types (cons (cons name t) own-types))
-    t))
-(define-types
-  (macro-type-time time #f) (macro-type-thread thread #f) (macro-type-tgroup thread-group #f) (macro-type-mutex mutex #f) (macro-type-condvar condition-variable #f)
-  (macro-type-port port #f) (macro-type-object-port object-port (macro-type-port)) (macro-type-character-port character-port (macro-type-object-port))
-  (macro-type-byte-port byte-port (macro-type-character-port)) (macro-type-device-port device-port (macro-type-byte-port)) (macro-type-vector-port vector-port (macro-type-object-port))
-  (macro-type-string-port string-port (macro-type-character-port)) (macro-type-u8vector-port u8vector-port (macro-type-byte-port))
-  (macro-type-raw-device-port raw-device-port (macro-type-port)) (macro-type-tcp-server-port tcp-server-port (macro-type-object-port))
-  (macro-type-udp-port udp-port (macro-type-object-port)) (macro-type-directory-port directory-port (macro-type-object-port))
-  (macro-type-event-queue-port event-queue-port (macro-type-object-port)) (macro-type-table table #f) (macro-type-readenv readenv #f) (macro-type-writeenv writeenv #f)
-  (macro-type-readtable readtable #f) (macro-type-processor processor #f) (macro-type-vm vm #f) (macro-type-file-info file-info #f)
-  (macro-type-socket-info socket-info #f) (macro-type-address-info address-info #f))
+    ((_ (name id type flags super fields) ...)
+     (begin (define name (let ((t #f)) (lambda () (if (not t) (set! t (|##structure| |##type-type| 'id 'type flags super 'fields))) t))) ...))))
+(include "gambit-types.scm")
 
 ;; Tables, threads and mutexes are structures of these types, as programs ask for their class. (define-own-structure type (make field ...) test? (field index get set) ...)
 (define-syntax define-own-structure

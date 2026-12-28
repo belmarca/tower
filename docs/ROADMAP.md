@@ -345,6 +345,16 @@ Read on 26 December 2026: the guide of Gerbil Scheme (https://cons.io), a langua
 4. **Iteration that collects**: `(for/collect ((e (in-list l)) when (hit? e)) ...)`, a macro without closures.
 Not taken: Gerbil publishes no measurements of these on the pages we read, so each needs its own proof of gain.
 
+## The compiler as a library (agreed in principle 27 December; after the bootstrap of Gerbil, in this order)
+
+Not Gambit's source objects, which wrap each subexpression: data stay plain, with their places beside them. gambit-eval.scm imitates those only for Gerbil.
+
+- [ ] `read-syntax`: the default reader gives syntax objects of `(tower syntax)`, which know their places (`syntax-source`). No second kind of object for source
+- [ ] `(tower ast)`: the expanded core language, after macros and before optimization, as an interface that stays: constructors, accessors, from and to
+  plain lists. For linters, analyses, other front ends. What comes later (`,ir`) can be looked at, without a promise
+- [ ] `(tower compiler)`: `expand`, `compile`, `compile-file` as procedures, which `,compile` uses too. First the state of the compiler has to move from global
+  variables to a context, so that several compilations do not disturb each other; and an error that says so if there is no C compiler
+
 ## Modules and projects (docs/PROJECTS.md)
 
 - [x] `project.scm`, `tower new`, `build`, `run`, `test`; projects that use others by path
