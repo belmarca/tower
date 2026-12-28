@@ -433,5 +433,58 @@
       (list (end-of t) (empty? c))))
   'errors #t 'expect (one-of '(enough #t) '(late #t)))
 
+;; ---- What (srfi 18) needs: a mutex locked for a thread that ends is free afterwards, whoever comes first.
+
+(check "abandon: a mutex locked for a thread that ends"
+  (lambda ()
+    (let* ((m (new-mutex)) (t (spawn (lambda () 5))))
+      (%own! t m)
+      (if (and (%record-word-cas! m 1 #f t) (not (%own! t m))) (%abandon! t m))
+      (thread-join t)
+      (%abandon-all! t)
+      (list (mutex-state m) (self-owned (thread-more t)))))
+  'expect (one-of '(abandoned #t) '(abandoned ())))       ; (): t had ended before it had such a list
+(check "abandon: one waits for the mutex"
+  (lambda ()
+    (let* ((m (new-mutex))
+           (t (spawn (lambda () (let ((me (current-thread))) (%own! me m) (if (%record-word-cas! m 1 #f me) 'mine 'not)))))
+           (u (spawn (lambda () (let ((got? (%wait m (lambda (me) (%enter-mutex! m me))))) (if got? (thread-slot (current-thread)) 'free))))))
+      (list (thread-join t) (thread-join u))))
+  'expect (one-of '(mine abandoned) '(mine free)))
+
+;; ---- Priorities: what an owner of a mutex has got from those who wait does not stay when they do not wait any more. From here on,
+;; all threads have a rank.
+
+(define (ranks . l) (map %rank-of l))
+(define (lent f)                        ; (f mutex): somebody of priority 5 wants it, for as long as it likes, and we have it
+  (lambda ()
+    (let* ((m (new-mutex)) (me (current-thread)))
+      (%set-priority! me 1.)
+      (mutex-lock! m)
+      (let ((t (spawn (lambda () (%set-priority! (current-thread) 5.) (f m)))))
+        (mutex-unlock! m)
+        (let ((x (thread-join t))) (list x (mutex-state m) (ranks me t)))))))
+(check "priority: lent by one who gets the mutex" (lent (lambda (m) (with-mutex m 1))) 'expect (is '(1 #f (1. 5.))))
+(check "priority: lent by one who gives up" (lent (lambda (m) (if (mutex-lock! m 1) (mutex-unlock! m)) 1)) 'expect (is '(1 #f (1. 5.))))
+(check "priority: it changes while they wait"
+  (lambda ()
+    (let* ((m (new-mutex)) (me (current-thread)))
+      (%set-priority! me 1.)
+      (mutex-lock! m)
+      (let* ((t (spawn (lambda () (with-mutex m 1)))) (u (spawn (lambda () (%set-priority! t 7.)))))
+        (mutex-unlock! m)
+        (thread-join u)
+        (list (thread-join t) (ranks me t)))))
+  'expect (is '(1 (1. 7.))))
+(check "priority: through two mutexes"
+  (lambda ()
+    (let* ((a (new-mutex)) (b (new-mutex)) (me (current-thread)))
+      (%set-priority! me 1.)
+      (mutex-lock! a)
+      (let* ((t (spawn (lambda () (with-mutex b (with-mutex a 1))))) (u (spawn (lambda () (%set-priority! (current-thread) 5.) (with-mutex b 2)))))
+        (mutex-unlock! a)
+        (list (thread-join t) (thread-join u) (ranks me t u) (mutex-state a) (mutex-state b)))))
+  'expect (is '(1 2 (1. 1. 5.) #f #f)))
+
 (print (if (= failures 0) "schedules: all good" "schedules: FAILURES"))
 (exit (if (= failures 0) 0 1))

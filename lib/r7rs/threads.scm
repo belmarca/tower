@@ -8,11 +8,14 @@
 ;; the calls to dynamic-wind that its parent is in: to leave those is up to the
 ;; parent. An exception that nobody handles leaves its own, and ends it.
 (define (r7:spawn thunk . name) (%r7-spawn thunk name %report-failure))
-(define (%r7-spawn thunk name report)
+(define (%r7-spawn thunk name report) (let ((t (%r7-thread thunk name report))) (%ready! t) t))
+(define (%r7-new-thread thunk name)     ; it begins with `%begin-thread!'
+  (let ((t (%r7-thread thunk name %report-failure))) (set-thread-pending! t 'new) t))
+(define (%r7-thread thunk name report)
   (%with-binding #t '()                 ; the key of the winds, see control.scm
     (lambda ()
       (let ((outside (%dynamic)))
-        (%spawn thunk name
+        (%new-thread thunk name
           (lambda ()
             (%rewind! (%winds) '())     ; an `after' that fails has been taken off already
             ;; The handlers of this thread, not those of its parent.
@@ -32,6 +35,7 @@
 (define (r7:thread-join t . limit)
   (cond ((not (%wait-for-end t (%limit limit))) (%otherwise limit))
         ((thread-ok? t) (thread-result t))
+        ((eq? (thread-result t) %terminated) (r7:error "thread-join: it has been ended by thread-terminate!:" t))
         (else (%with-binding 'failed-thread t (lambda () (r7:raise (thread-result t)))))))
 (define (r7:touch t . limit) (apply r7:thread-join t limit))
 
@@ -69,3 +73,5 @@
 (define (r7:wait-in! room m . limit)
   (let ((until (%limit limit)))
     (r7:dynamic-wind (lambda () #f) (lambda () (%wait-in! room m until)) (lambda () (%keep! m)))))
+
+(define (r7:thread-receive . limit) (apply r7:channel-receive! (%mail (current-thread)) limit))

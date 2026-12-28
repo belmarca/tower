@@ -283,6 +283,7 @@ with one more primitive: compare-and-swap on a record field.
   wake up or a file is ready, for which the ticker watches while no idle processor does.
 - Before giving up, a processor searches for some 10 microseconds, and only then
   asks the operating system to put it to sleep.
+- What this means for a program, time limits and priorities are in [THREADS.md](THREADS.md).
 - A thread that waits for input or output does not occupy a processor. A processor that has
   nothing else to do asks the system which files are ready (`runtime/c/poll.c`). If all are
   idle, one of them, the watchman, waits for files and for the first thread that sleeps; if all

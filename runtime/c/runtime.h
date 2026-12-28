@@ -144,7 +144,8 @@ word  p_find_symbol(word table, word mask, word name, word n, word hash);     /*
 /* Where the library has the fields of records that we use. tests/compiler/records.py compares
 ** this with its definitions: record_field = position. */
 enum {
-    thread_resume = 1, thread_slot = 2, thread_pending = 7, thread_waits_for = 8,
+    thread_resume = 1, thread_slot = 2, thread_pending = 7, thread_waits_for = 8, thread_more = 9,
+    self_base = 4, self_rank = 5, self_boost = 6, self_quantum = 7, self_lent = 8,
     mutex_state = 1,
     output_port_fd = 2, output_port_buffer = 3, output_port_fill = 4, output_port_mutex = 5,
 };

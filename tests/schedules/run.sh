@@ -93,6 +93,11 @@ bug timer-too-early "select: timeout" threads.scm \
 # select: an offer made just after the choice stayed in the queue.
 bug offer-left "select: timeout" threads.scm \
     's|(if (choice-made? choice) (%withdraw! .*$||'
+# The owner of a mutex kept the priority of those who had waited for it: when it had handed the mutex over, or they had given up.
+bug kept-priority "who gets the mutex" threads.scm \
+    's|(if (thread? (car state)) (%rerank! (car state)))|#f|'
+bug kept-after-limit "who gives up" interrupt.scm \
+    's|(if (and %ranked? (thread? (car state))) (%rerank! (car state)))|#f|'
 # An interruption could come before a new thread had its handlers.
 bug too-early "raise: ends a thread that waits" threads.scm \
     "s|(if (pair? name) (car name) #f) 'closed #f)|(if (pair? name) (car name) #f) #f #f)|"

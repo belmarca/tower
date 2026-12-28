@@ -34,15 +34,30 @@
   name
   pending       ; what `thread-interrupt!' wants it to call; 'closed or 'reported if it is too early
                 ; or too late; a pair if it has to wait. Known to the runtime
-  waits-for)    ; a mutex, channel, thread...: see `%wait'. Known to the runtime
+  waits-for     ; a mutex, channel, thread...: see `%wait'. Known to the runtime
+  more)         ; #f, or a record `self'
 
 (define %thread:waiting 3)              ; numbers of fields
 (define %thread:pending 7)
+(define %thread:more 9)
+
+;; What only some threads have
+(define-record self
+  owned         ; mutexes of (srfi 18) that it may own; then #t, when it has ended
+  specific      ; what the program puts there: thread-specific of (srfi 18)
+  mail          ; #f, or a channel: see `thread-send'
+  base rank boost quantum lent)         ; its priority: see priorities.scm. Known to the runtime
+(define %self:owned 1)
+(define %self:mail 3)
+(define %self:lent 8)
+(define (%self t)
+  (or (thread-more t)
+      (let ((new (make-self '() #f #f #f #f #f #f '()))) (if (%record-word-cas! t %thread:more #f new) new (thread-more t)))))
 
 (define %main-thread #f)
 (define (current-thread)
   (or (%thread)
-      (let ((t (make-thread #f #f '() #f #f 'main #f #f)))
+      (let ((t (make-thread #f #f '() #f #f 'main #f #f #f)))
         (set! %main-thread t)
         (%set-thread! t)
         t)))
@@ -54,8 +69,10 @@
 ;; For an error that nobody handles, on top of the stack that failed: first (leave), again if that raises
 ;; an error itself, so it must have less to do each time; then, once, (report thread error).
 (define (%spawn thunk name leave report)
+  (let ((t (%new-thread thunk name leave report))) (%ready! t) t))
+(define (%new-thread thunk name leave report)
   (let* ((parent (current-thread))      ; from now on there are threads
-         (t (make-thread #f #f '() #f #f (if (pair? name) (car name) #f) 'closed #f))
+         (t (make-thread #f #f '() #f #f (if (pair? name) (car name) #f) 'closed #f #f))
          (handlers (letrec ((failed (lambda (c) (%fail-thread t c leave report)))) (list failed)))   ; a name for %without-threads
          (dynamic (cons (cons 'handlers handlers) (%dynamic))))
     (set-cdr! handlers handlers)        ; see %fail-thread
@@ -65,8 +82,10 @@
                       (set-thread-pending! t #f) ; now it can handle interruptions
                       (%end-thread t #t (thunk)))))
       (set-thread-resume! t start))
-    (%ready! t)
+    (if %ranked? (%inherit! t parent))
     t))
+;; For a thread that shall start later: until then, 'new is pending. Can it start now, for the first time?
+(define (%begin-thread! t) (and (%record-word-cas! t %thread:pending 'new 'closed) (begin (%ready! t) #t)))
 
 (define (%report-thread-error t c)
   (%report-error (%failure-title t) c (%without-threads (call/cc error-frames))))
@@ -110,14 +129,15 @@
   (let close ()
     (let ((f (thread-pending t)))
       (cond ((not (%record-word-cas! t %thread:pending f 'reported)) (close))
-            (else (report t c)
+            (else (if (not (eq? c %terminated)) (report t c))
                   (if (procedure? f) (f))         ; it had arrived before
                   (%finish-thread t #f c))))))
 
 ;; Only once: nothing can fail here, and we hold interruptions back until we are gone, or a
 ;; signal handler that raises an error would bring us back here.
-(define (%finish-thread t ok? result)
-  (%hold!)
+(define (%finish-thread t ok? result) (%hold!) (%has-ended! t ok? result) (%schedule))
+(define (%has-ended! t ok? result)
+  (%abandon-all! t)
   (set-thread-ok?! t ok?)
   (set-thread-result! t result)
   (if (thread-name t) (%unregister! t))
@@ -126,7 +146,7 @@
       (if (%record-word-cas! t %thread:waiting waiting #t)
           (for-each %ready! (reverse waiting))  ; who came first goes first
           (loop))))
-  (%schedule))
+  (%abandon-all! t))                    ; there may be a list now: see %own!
 
 (define (%name->string x) (with-output-to-string (lambda () (display x))))
 
@@ -175,7 +195,7 @@
 
 (define (%wait-until x enter until)     ; until: in nanoseconds, or #f
   (if (not until) (%wait x enter)
-      (let* ((me (current-thread)) (timer (make-thread (lambda () (%hold!) (%wake-early! me) (%schedule)) #f '() #f #f #f #f #f)))
+      (let* ((me (current-thread)) (timer (make-thread (lambda () (%hold!) (%wake-early! me) (%schedule)) #f '() #f #f #f #f #f #f)))
         (let ((woken (%wait (make-timed x timer)
                        (lambda (me)
                          (%sleep-until timer until)
@@ -287,6 +307,7 @@
 ;; The same queue, if it is not empty, with a front that is not empty.
 (define (%queue-ready q) (if (null? (car q)) (cons (reverse (cdr q)) '()) q))
 (define (%queue-first q) (caar q))      ; of a ready queue
+(define (%threads-ready q) (if %ranked? (%highest-first q) (%queue-ready q)))
 (define (%queue-rest q) (cons (cdar q) (cdr q)))
 
 ;;; ---------------------------------------------------------------- Mutexes
@@ -304,31 +325,77 @@
 (define (%keep! m) (if (not (%mine? m)) (mutex-lock! m)))
 (define (%release! m) (%hold!) (if (%mine? m) (mutex-unlock! m)) (%let-go!))
 
+;; Let `me' wait for m; what `enter' of %wait does. #f if m is free by now.
+(define (%enter-mutex! m me)
+  (let ((state (mutex-state m)))
+    (cond ((or (not state) (eq? state 'abandoned)) #f)
+          ((%record-word-cas! m 1 state (if (pair? state) (cons (car state) (%queue-add (cdr state) me)) (cons state (%queue-add %no-queue me))))
+           (if %ranked? (%lend! m))
+           #t)
+          (else (%enter-mutex! m me)))))
+
 ;; #t once we have it, or #f if the time is over.
 (define (mutex-lock! m . limit)
   (or (%record-word-cas! m 1 #f (or (%thread) #t)) (%lock-later! m (%until limit))))
 (define (%lock-later! m until)
   (define (enter me)                    ; #f if we got it after all
-    (let ((state (mutex-state m)))
-      (cond ((not state) (if (%record-word-cas! m 1 #f me) #f (enter me)))
-            ((pair? state) (or (%record-word-cas! m 1 state (cons (car state) (%queue-add (cdr state) me))) (enter me)))
-            (else (or (%record-word-cas! m 1 state (cons state (%queue-add %no-queue me))) (enter me))))))
+    (cond ((%enter-mutex! m me) #t)
+          ((%record-word-cas! m 1 #f me) #f)
+          (else (enter me))))
   (cond ((%late? until) #f)
         ((not (eq? (%wait-until m enter until) 'again)) #t)
         ((%record-word-cas! m 1 #f (%thread)) #t)
         (else (%lock-later! m until))))
 
 ;; If somebody waits, the mutex becomes theirs without being free in between.
-(define (mutex-unlock! m)
+(define (mutex-unlock! m) (if (not (%unlock! m)) (error "mutex-unlock!: not locked")))
+(define (%unlock! m)                    ; #f if it is not locked
   (let ((state (mutex-state m)))
-    (cond ((not state) (error "mutex-unlock!: not locked"))
-          ((pair? state)
-           (let* ((q (%queue-ready (cdr state))) (next (%queue-first q)) (rest (%queue-rest q)))
-             (%hold!)
-             (if (%record-word-cas! m 1 state (if (%queue-empty? rest) next (cons next rest)))
-                 (begin (%ready! next) (%let-go!))
-                 (begin (%let-go!) (mutex-unlock! m)))))
-          ((not (%record-word-cas! m 1 state #f)) (mutex-unlock! m)))))
+    (cond ((not state) #f)
+          ((pair? state) (or (%hand-over! m state #f) (%unlock! m)))
+          ((%record-word-cas! m 1 state #f))
+          (else (%unlock! m)))))
+;; To the first of those who wait; or #f, if the state is another one by now. If abandoned?, tell them so.
+(define (%hand-over! m state abandoned?)
+  (let* ((q (%threads-ready (cdr state))) (next (%queue-first q)) (rest (%queue-rest q)))
+    (%hold!)
+    (let ((ours? (%record-word-cas! m 1 state (if (%queue-empty? rest) next (cons next rest)))))
+      (if ours?
+          (begin
+            (if abandoned? (set-thread-slot! next 'abandoned))
+            (if %ranked? (begin (if (not (%queue-empty? rest)) (%lend! m)) (if (thread? (car state)) (%rerank! (car state)))))
+            (%ready! next)))
+      (%let-go!)
+      ours?)))
+
+;; The mutexes of (srfi 18) are abandoned when the thread that owns them ends. So each thread has a list of those that it may own: there
+;; can be others in it, as it is not told if somebody else unlocks them, and does not look at the list when it unlocks one itself.
+;; It takes them out when it puts another one in. For t: may own m from now on? #f if it has ended.
+(define (%own! t m)
+  (let* ((self (%self t)) (l (self-owned self)))
+    (cond ((or (%ending? l) (eq? (thread-waiting t) #t)) #f)
+          ((and (pair? l) (eq? (car l) m)) #t)
+          ((%record-word-cas! self %self:owned l
+             (cons m (if (eq? t (%thread)) (filter (lambda (x) (and (not (eq? x m)) (eq? t (mutex-owner x)))) l) l)))
+           (not (eq? (thread-waiting t) #t)))    ; it ends just now: either it looks at the list after this, or we see it
+          (else (%own! t m)))))
+;; t ends, or has ended. First its list is closed: (ending mutex ...). Whoever gives it a mutex sees that, or is seen in the list. When all are
+;; abandoned, the list is #t. Others know that t is over a moment before it looks at the list for the last time: so whoever has waited
+;; for its end calls this as well.
+(define (%abandon-all! t)
+  (let* ((self (thread-more t)) (l (if self (self-owned self) #t)))
+    (cond ((eq? l #t))
+          ((%ending? l)
+           (for-each (lambda (m) (%abandon! t m)) (cdr l))
+           (if (not (%record-word-cas! self %self:owned l #t)) #t))      ; else somebody else has done it
+          ((%record-word-cas! self %self:owned l (cons 'ending l)) (%abandon-all! t))
+          (else (%abandon-all! t)))))
+(define (%ending? l) (or (eq? l #t) (and (pair? l) (eq? (car l) 'ending))))
+(define (%abandon! t m)                 ; if t owns it
+  (let ((state (mutex-state m)))
+    (if (eq? t (if (pair? state) (car state) state))
+        (or (if (pair? state) (%hand-over! m state #t) (%record-word-cas! m 1 state 'abandoned))
+            (%abandon! t m)))))
 
 ;; The value of the body, evaluated while holding m. An error releases it, wherever it
 ;; happens: an interruption may raise one before we have the mutex, or while the body
@@ -371,7 +438,7 @@
 (define (notify-one! room)
   (let ((state (waiting-room-queue room)))
     (if (not (%queue-empty? state))
-        (let ((q (%queue-ready state)))
+        (let ((q (%threads-ready state)))
           (%hold!)
           (if (%record-word-cas! room 1 state (%queue-rest q))
               (begin (%ready! (%queue-first q)) (%let-go!))
@@ -441,7 +508,7 @@
          (senders (vector-ref s 2)) (receivers (vector-ref s 3)))
     (cond ((not (vector-ref s 4)) (error "channel-send!: channel is closed"))
           ((not (%queue-empty? receivers))
-           (let ((q (%queue-ready receivers)))
+           (let ((q (%threads-ready receivers)))
              (%hold!)
              (let ((done? (and (%channel-cas! c s items count senders (%queue-rest q) #t)
                                (%complete! (%queue-first q) x))))
@@ -481,7 +548,7 @@
 (define (%try-receive c me)
   (let* ((s (channel-state c)) (items (vector-ref s 0)) (count (vector-ref s 1))
          (senders (vector-ref s 2)) (receivers (vector-ref s 3)) (open? (vector-ref s 4))
-         (q (if (%queue-empty? senders) #f (%queue-ready senders))) (sender (if q (%queue-first q) #f)))
+         (q (if (%queue-empty? senders) #f (%threads-ready senders))) (sender (if q (%queue-first q) #f)))
     (define (got value) (set-thread-slot! me value) #t)
     (cond ((and sender (thread? sender))
            ;; Take the first value; this sender's becomes the last.
@@ -511,7 +578,7 @@
 (define (%admit-sender c)
   (let* ((s (channel-state c)) (senders (vector-ref s 2)) (count (vector-ref s 1)))
     (if (and (< count (channel-capacity c)) (not (%queue-empty? senders)))
-        (let* ((q (%queue-ready senders)) (w (%queue-first q)) (thread? (thread? w)))
+        (let* ((q (%threads-ready senders)) (w (%queue-first q)) (thread? (thread? w)))
           (cond ((not (%channel-cas! c s (if thread? (%queue-add (vector-ref s 0) (thread-slot w)) (vector-ref s 0))
                                      (if thread? (+ count 1) count) (%queue-rest q) (vector-ref s 3) (vector-ref s 4)))
                  (%admit-sender c))
@@ -625,7 +692,7 @@
                    (if (%claim! choice)
                        (begin (%decide! choice 'timeout #f #f) (%ready! me)))
                    (%schedule))
-                 #f '() #f #f #f #f #f))
+                 #f '() #f #f #f #f #f #f))
   (define (wait)
     (let ((choice (make-choice me #f #f #f #f #f)))
       (if until (set-choice-timer! choice (new-timer choice)))
@@ -651,3 +718,14 @@
     (if (not (%channel-cas! c s (vector-ref s 0) (vector-ref s 1) (clean (vector-ref s 2)) (clean (vector-ref s 3))
                             (vector-ref s 4)))
         (%withdraw! c choice))))
+
+;;; ---------------------------------------------------------------- Mailboxes
+
+;; Each thread has a channel of its own, without a limit, from the first time that somebody uses it. After Gambit's thread-send and
+;; thread-receive (Marc Feeley, lib/_thread.scm), which has them from Termite and Erlang.
+(define (%mail t)
+  (let ((self (%self t)))
+    (or (self-mail self)
+        (let ((new (new-channel 1000000000000))) (if (%record-word-cas! self %self:mail #f new) new (self-mail self))))))
+(define (thread-send t x) (channel-send! (%mail t) x))
+(define (thread-receive . limit) (apply channel-receive! (%mail (current-thread)) limit))

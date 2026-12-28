@@ -48,7 +48,7 @@
     (set! s (make-shared 0 0 (new-mutex)))
     (set! seen (map (lambda (steps) (list '())) program))
     (for-each (lambda (steps seen)
-                (let ((t (make-thread #f #f '() #f #f #f #f #f)))
+                (let ((t (make-thread #f #f '() #f #f #f #f #f #f)))
                   (%new-context! %running %op:start
                                  (lambda ()
                                    (%set-thread! t)

@@ -27,7 +27,7 @@
 
 ;; Make thread t call (f) soon, on top of whatever it is doing, even if it is
 ;; waiting. If f returns, t goes on, or waits, as before; if f leaves by an error or a
-;; continuation, that is what t does. Returns #f if t has ended.
+;; continuation, that is what t does. Returns #f if t has ended, or not begun.
 ;; While t cleans up, an error that leaves f has to wait: see below.
 (define (thread-interrupt! t f) (%interrupt! t (lambda () (if (%late) (try f %raise-or-keep) (f)))))
 
@@ -44,8 +44,21 @@
         ((eq? t (%thread)) (f) #t)
         ((ask) #t)
         ((eq? (thread-waiting t) #t) #f)
+        ((eq? (thread-pending t) 'new) #f)
         ((%thread) (%spin) (%interrupt! t f))     ; it has not started, or another one comes first
         (else #f)))
+
+;; End thread t, as an error does that nobody handles, but no handler of the program is asked. The clean-up is done, as far as `leave' of
+;; the thread knows it: for `with-cleanup' of the core that is a handler, so this is only for R7RS programs.
+(define %terminated (vector 'terminated-thread))
+(define (%end-now)                      ; go on with the outermost handler, that of %spawn. The main thread has none.
+  (let last ((l (%handlers)))
+    (cond ((null? l) (%exit 70))
+          ((eq? (cdr l) l) (%set-dynamic! (cons (cons 'handlers l) (%dynamic))) ((car l) %terminated))
+          (else (last (cdr l))))))
+(define (thread-terminate! t)           ; #f if it had ended
+  (or (and (%record-word-cas! t %thread:pending 'new 'closed) (begin (%hold!) (%has-ended! t #f %terminated) (%let-go!) #t))
+      (thread-raise! t %terminated)))
 
 ;; Raise c in thread t.
 (define (thread-raise! t c) (%interrupt! t (lambda () (%raise-or-keep c))))
@@ -72,7 +85,7 @@
 (define (%raise-late! late)
   (let ((c (cadr late)) (outer (%late)))
     (set-cdr! late '())                 ; dynamic-wind of R7RS uses the binding twice
-    (if outer (set-cdr! outer (list c)) (raise c))))
+    (if outer (if (not (equal? (cdr outer) (list %terminated))) (set-cdr! outer (list c))) (if (eq? c %terminated) (%end-now) (raise c)))))
 
 ;; Our binding, or #f if we are not cleaning up. A thread inherits the dynamic state of its parent, but
 ;; does not clean up for it. That of the main thread may be from before there were threads.
@@ -117,7 +130,9 @@
   (let ((state (mutex-state m)))
     (cond ((not (and (pair? state) (%queue-member? t (cdr state)))) #f)
           ((let ((q (%queue-without t (cdr state))))
-             (%record-word-cas! m 1 state (if (%queue-empty? q) (car state) (cons (car state) q)))))
+             (%record-word-cas! m 1 state (if (%queue-empty? q) (car state) (cons (car state) q))))
+           (if (and %ranked? (thread? (car state))) (%rerank! (car state)))
+           #t)
           (else (%leave-mutex! m t)))))
 (define (%leave-room! room t)
   (let ((q (waiting-room-queue room)))

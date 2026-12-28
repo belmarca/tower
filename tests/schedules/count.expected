@@ -1,6 +1,6 @@
 BAD SCHEDULE, found in run 8 (N ms): wrong result: 1
   main:
-    sets thread 1.resume: #f -> <procedure start>   (%spawn, lib/threads.scm)
+    sets thread 1.resume: #f -> <procedure start>   (%new-thread, lib/threads.scm)
     reads count: 0   (work, count.scm:4)
   a processor for thread 1:
     sets thread 1.resume: <procedure start> -> #f   (count.scm:4)
@@ -11,10 +11,10 @@ BAD SCHEDULE, found in run 8 (N ms): wrong result: 1
     reads count: 0   (work, count.scm:4)
     sets count: 0 -> 1   (work, count.scm:4)
     holds interruptions back   (%finish-thread, lib/threads.scm)
-    sets thread 1.ok?: #f -> #t   (%finish-thread, lib/threads.scm)
-    sets thread 1.result: #f -> nothing   (%finish-thread, lib/threads.scm)
-    reads thread 1.waiting: ()   (%finish-thread, lib/threads.scm)
-    swaps thread 1.waiting: () -> #t   (%finish-thread, lib/threads.scm)
+    sets thread 1.ok?: #f -> #t   (%has-ended!, lib/threads.scm)
+    sets thread 1.result: #f -> nothing   (%has-ended!, lib/threads.scm)
+    reads thread 1.waiting: ()   (%has-ended!, lib/threads.scm)
+    swaps thread 1.waiting: () -> #t   (%has-ended!, lib/threads.scm)
   main:
     sets count: 1   (count.scm:4)
     reads thread 1.waiting: #t   (%wait-for-end, lib/threads.scm)
@@ -22,5 +22,5 @@ BAD SCHEDULE, found in run 8 (N ms): wrong result: 1
     reads thread 1.result: nothing   (thread-join, lib/threads.scm)
     reads count: 1   (lambda, lib/threads.scm)
     holds interruptions back   (%finish-thread, lib/threads.scm)
-(14 steps on things that only one thread uses are not shown)
-to repeat it: 'schedule '((0 3) (1 17) (0 15))
+(18 steps on things that only one thread uses are not shown)
+to repeat it: 'schedule '((0 3) (1 19) (0 17))

@@ -92,6 +92,9 @@ struct processor {
     int  class;                 /* of the thread that runs */
     unsigned since, now;        /* when its turn began; the last tick we have seen: these times are numbers of ticks */
     int  debt, shared_debt, owes, owes_shared;
+    word chosen;                /* with priorities: the thread that runs, or 0; */
+    double rank;                /* its rank; and its time slice, in ticks */
+    int  slice;
     struct c_stack *idle_stacks;
 #ifdef CHECK_HEAP
     word untouched;             /* see CHECK_SPACE */

@@ -32,6 +32,7 @@
 
 /* The fields of threads: see lib/threads.scm. */
 #define THREAD_RESUME(t)     RECORD_REF(t, thread_resume)
+#define THREAD_MORE(t)       RECORD_REF(t, thread_more)
 #define THREAD_SLOT(t)       RECORD_REF(t, thread_slot)
 #define THREAD_PENDING(t)    RECORD_REF(t, thread_pending)
 #define THREAD_WAITS_FOR(t)  RECORD_REF(t, thread_waits_for)
@@ -66,6 +67,10 @@
 ** all get the same time, however their number and that of the processors divide.
 */
 enum { WOKEN, FRESH, SPENT, NOBODY };
+
+/* The unit of time for all this, and what a thread may use at once: see `ticks'. */
+#define TICK        1000000                             /* nanoseconds */
+#define SLICE       5                                   /* ticks */
 
 /*
 ** The queue of a processor: slots head..tail-1 of a ring, whose size is a power of two. Only the owner adds, at the
@@ -141,6 +146,8 @@ static size_t shared_first, shared_count, shared_size, spent;
 #define SHARED(i)  shared[(shared_first + (i)) & (shared_size - 1)]
 static pthread_mutex_t shared_lock = PTHREAD_MUTEX_INITIALIZER;
 
+static int idle;                                        /* number of processors: see "Finding something to do" */
+
 static void add_shared(word thread, int class)
 {
     pthread_mutex_lock(&shared_lock);
@@ -196,6 +203,117 @@ static void push_ready(struct host_call *h)
     while (!__atomic_compare_exchange_n(ready, &h->next_ready, h, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) ;
 }
 
+
+/* ---- Priorities ---------------------------------------------------------------------- */
+
+/*
+** Those of SRFI 21 (Marc Feeley, 2001): of the threads that are ready, those with the highest priority run, on all processors. No
+** queue of one processor can promise that. So as soon as a program gives a thread a priority, all ready threads are in one heap, the
+** highest first, and among equals the one that has waited longest. This is what Gambit has for all programs. Those that do not use
+** priorities only look at `ranked', which tells that they do not.
+**
+** The Scheme side (lib/priorities.scm) says what the priority of a thread is: `rank', the highest of its own and of those that wait for its
+** mutexes. A thread that was woken is ahead of others with the same rank by its `boost', until it has used up its time slice.
+*/
+static struct ranked { double rank; unsigned long turn; word thread; int class; } *heap;
+static size_t heap_count, heap_size;
+static unsigned long ranked_turns;
+static int ranked;                                      /* has any thread been given a priority? Never becomes 0 again */
+static double highest = -INFINITY;                      /* rank of the first, for the ticker */
+static pthread_mutex_t ranked_lock = PTHREAD_MUTEX_INITIALIZER;        /* protects the heap, and P->rank and P->chosen */
+#define RANKED()  UNLIKELY(__atomic_load_n(&ranked, __ATOMIC_RELAXED))
+
+/* The numbers of a thread: flonums, or #f for 0. (So they are never raw doubles: see word.h.) */
+static double number(word w) { return w == FALSE ? 0 : flonum_value(w); }
+static word self_word(word thread, int field)
+{
+    word self = __atomic_load_n(&THREAD_MORE(thread), __ATOMIC_ACQUIRE);
+    return self == FALSE ? FALSE : __atomic_load_n(&RECORD_REF(self, field), __ATOMIC_ACQUIRE);
+}
+static double rank_of(word thread) { return number(self_word(thread, self_rank)); }
+
+static int before(struct ranked a, struct ranked b) { return a.rank > b.rank || (a.rank == b.rank && a.turn < b.turn); }
+static void note_highest(void)
+{
+    double r = heap_count ? heap[0].rank : -INFINITY;
+    __atomic_store(&highest, &r, __ATOMIC_RELAXED);
+}
+static void lift(size_t i, struct ranked e)
+{
+    for (; i > 0 && before(e, heap[(i - 1) / 2]); i = (i - 1) / 2) heap[i] = heap[(i - 1) / 2];
+    heap[i] = e;
+}
+/* Others read heap_count without the lock: to see that there is something. */
+static void insert(struct ranked e) { lift(__atomic_fetch_add(&heap_count, 1, __ATOMIC_RELEASE), e); }
+static struct ranked take_ranked(size_t i)              /* number i of the heap */
+{
+    struct ranked e = heap[i], last = heap[heap_count - 1];
+    __atomic_store_n(&heap_count, heap_count - 1, __ATOMIC_RELAXED);
+    if (i < heap_count) {
+        for (size_t child; (child = 2 * i + 1) < heap_count; i = child) {
+            if (child + 1 < heap_count && before(heap[child + 1], heap[child])) child++;
+            if (!before(heap[child], last)) break;
+            heap[i] = heap[child];
+        }
+        lift(i, last);
+    }
+    return e;
+}
+static void add_ranked(word thread, int class)
+{
+    if (heap_count == heap_size) {
+        heap = realloc(heap, (heap_size = 2 * heap_size + 64) * sizeof *heap);
+        if (!heap) fatal("out of memory");
+    }
+    double rank = rank_of(thread) + (class == WOKEN ? number(self_word(thread, self_boost)) : 0);
+    insert((struct ranked){ rank, ranked_turns++, thread, class });
+}
+
+/* If the first of the heap shall run before some thread that runs now, the lowest of these has to stop. If a processor is idle, or
+** about to choose, that one will take it. */
+static void take_away(struct processor *P);
+static void make_room(void)
+{
+#ifndef REPLAY                                          /* there, only the fuel decides when a thread stops */
+    struct processor *lowest = NULL;
+    if (!heap_count || __atomic_load_n(&idle, __ATOMIC_RELAXED)) return;
+    for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++) {
+        struct processor *P = processors[i];
+        if (!P->chosen) return;
+        if (!__atomic_load_n(&P->preempt, __ATOMIC_RELAXED) && (!lowest || P->rank < lowest->rank)) lowest = P;
+    }
+    if (lowest && lowest->rank < heap[0].rank) take_away(lowest);
+#endif
+}
+
+/* What is in the other queues, from before there were priorities. */
+static void gather(void)
+{
+    word t;
+    for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++)
+        for (int class = WOKEN; class <= FRESH; class++)
+            while ((t = take(&queues[i][class]))) add_ranked(t, class);
+    while (__atomic_load_n(&shared_count, __ATOMIC_ACQUIRE)) {
+        pthread_mutex_lock(&shared_lock);
+        if (shared_count) {
+            struct entry e = SHARED(0);
+            shared_first++;
+            __atomic_store_n(&shared_count, shared_count - 1, __ATOMIC_RELEASE);
+            if (e.class == SPENT) __atomic_store_n(&spent, spent - 1, __ATOMIC_RELAXED);
+            add_ranked(e.thread, e.class);
+        }
+        pthread_mutex_unlock(&shared_lock);
+    }
+}
+
+static void choose(struct processor *P, word thread, double rank)       /* 0: nobody. We hold ranked_lock */
+{
+    word quantum = thread ? self_word(thread, self_quantum) : FALSE;
+    P->chosen = thread;
+    __atomic_store(&P->rank, &rank, __ATOMIC_RELAXED);
+    __atomic_store_n(&P->slice, quantum == FALSE ? SLICE : (int)UNFIX(quantum), __ATOMIC_RELAXED);
+}
+
 /* Returns true if another processor must be told, with wake_all. */
 static int push(struct processor *P, word thread, int class)
 {
@@ -205,6 +323,14 @@ static int push(struct processor *P, word thread, int class)
         struct processor *owner = h->processor;
         push_ready(h);
         return owner != P;
+    }
+    if (RANKED()) {
+        pthread_mutex_lock(&ranked_lock);
+        add_ranked(thread, class);
+        note_highest();
+        make_room();
+        pthread_mutex_unlock(&ranked_lock);
+        return 0;
     }
     if (class == SPENT) add_shared(thread, SPENT);
     else add(&queues[P->id][class], thread);
@@ -301,8 +427,6 @@ int cancel_sleep(word thread)
 ** Time goes by in ticks, which the ticker counts while there is something to do. A thread that computes is
 ** interrupted after a time slice if others wait, and at the next tick if one of them is WOKEN.
 */
-#define TICK        1000000                             /* nanoseconds */
-#define SLICE       5                                   /* ticks */
 static unsigned ticks;
 #ifdef REPLAY                                           /* there is no ticker, and time may not decide */
 # define NOW(P)  ((P)->turn / 16)
@@ -323,7 +447,7 @@ static unsigned ticks;
 */
 static pthread_mutex_t idle_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  work = PTHREAD_COND_INITIALIZER; /* signaled when there is some */
-static int idle, searching;                             /* numbers of processors */
+static int searching;                                   /* number of processors */
 static pthread_cond_t busy;                             /* the ticker rests until some processor is */
 static int resting;
 static int watching, alarmed;                           /* is there a watchman? told to wake up? */
@@ -485,6 +609,28 @@ static inline void begin_turn(struct processor *P, int class)
     if (__atomic_load_n(&P->preempt, __ATOMIC_RELAXED)) __atomic_store_n(&P->preempt, 0, __ATOMIC_RELAXED);     /* that was for the one before */
 }
 
+/* The same for a program with priorities. */
+static word own_ranked(struct processor *P, unsigned now)
+{
+    word thread = P->turn % 2 ? take_ready(P) : 0;      /* only we can run this one */
+    int class = WOKEN;
+    pthread_mutex_lock(&ranked_lock);
+    gather();
+    if (!thread && heap_count) {
+        struct ranked e = take_ranked(0);
+        thread = e.thread, class = e.class;
+        choose(P, thread, e.rank);
+    } else {
+        if (!thread) thread = take_ready(P);
+        choose(P, thread, thread ? rank_of(thread) : -INFINITY);
+    }
+    note_highest();
+    P->now = now;
+    begin_turn(P, thread ? class : NOBODY);             /* before anybody can tell us to stop this one */
+    pthread_mutex_unlock(&ranked_lock);
+    return thread;
+}
+
 /*
 ** What P can run without searching. WOKEN threads go first, then FRESH ones, then those of the shared queue, unless there are debts. So as long
 ** as something waits in the other classes, they get at least half of the time of the processor; and among them, the shared queue
@@ -499,6 +645,12 @@ static __attribute__((noinline)) word own_thread(struct processor *P)
 
     wake_sleepers();
     P->interrupted = 0;
+    if (RANKED()) {
+#ifdef REPLAY
+        if (turn % 64 == 0) ask_files(0, 0);
+#endif
+        return own_ranked(P, now);
+    }
     if (UNLIKELY(first)) new_tick(P, now, occupied(fresh), some_shared);
 #ifdef REPLAY
     if (turn % 64 == 0) ask_files(0, 0);
@@ -523,7 +675,7 @@ static inline word next_own_thread(struct processor *P)
 {
 #ifndef REPLAY
     word thread;
-    if (LIKELY(NOW(P) == P->now && !P->interrupted && !P->owes && __atomic_load_n(&next_wake, __ATOMIC_RELAXED) == NEVER
+    if (LIKELY(NOW(P) == P->now && !P->interrupted && !P->owes && !RANKED() && __atomic_load_n(&next_wake, __ATOMIC_RELAXED) == NEVER
                && !P->ready_first && !__atomic_load_n(&P->ready, __ATOMIC_RELAXED))) {
         if ((thread = take(&queues[P->id][WOKEN]))) { begin_turn(P, WOKEN); return thread; }
         if (!P->owes_shared && (thread = take(&queues[P->id][FRESH]))) { begin_turn(P, FRESH); return thread; }
@@ -626,7 +778,7 @@ static word next_thread(struct processor *P)
         pthread_mutex_lock(&idle_lock);
         __atomic_store_n(&idle, idle + 1, __ATOMIC_RELAXED);
         __atomic_thread_fence(__ATOMIC_SEQ_CST);
-        int deadlock = 0, ready = 0, found = __atomic_load_n(&shared_count, __ATOMIC_ACQUIRE) > 0
+        int deadlock = 0, ready = 0, found = __atomic_load_n(&shared_count, __ATOMIC_ACQUIRE) > 0 || __atomic_load_n(&heap_count, __ATOMIC_ACQUIRE) > 0
                                              || __atomic_load_n(&vm.ready, __ATOMIC_ACQUIRE);
         for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE) && !found; i++)
             found = occupied(&queues[i][WOKEN]) || occupied(&queues[i][FRESH]);
@@ -703,7 +855,12 @@ static void look_at(struct processor *P, unsigned now, int waits)
     size_t head = __atomic_load_n(&woken->head, __ATOMIC_RELAXED);
     int some_woken = occupied(woken), stuck = some_woken && head == seen[P->id], some_ready = __atomic_load_n(&P->ready, __ATOMIC_RELAXED) != NULL;
     seen[P->id] = head;
-    if ((some_woken || some_ready) && gives_way(P)) take_away(P);
+    if (RANKED()) {
+        double ours, theirs;
+        __atomic_load(&P->rank, &ours, __ATOMIC_RELAXED), __atomic_load(&highest, &theirs, __ATOMIC_RELAXED);
+        int over = now - __atomic_load_n(&P->since, __ATOMIC_RELAXED) >= (unsigned)__atomic_load_n(&P->slice, __ATOMIC_RELAXED);
+        if (waits || some_ready || some_woken || occupied(fresh) || theirs > ours || (over && theirs == ours)) take_away(P);
+    } else if ((some_woken || some_ready) && gives_way(P)) take_away(P);
     else if (now - __atomic_load_n(&P->since, __ATOMIC_RELAXED) >= SLICE) {
         if (waits || some_woken || some_ready || occupied(fresh) || __atomic_load_n(&shared_count, __ATOMIC_RELAXED)) take_away(P);
     } else if (stuck) tell_somebody(now);               /* who will find it: see others_woken */
@@ -749,7 +906,7 @@ static void look_at(struct processor *P, unsigned now, int waits)
             pthread_cond_signal(&work);
             pthread_mutex_unlock(&idle_lock);
         }
-        int some = __atomic_load_n(&shared_count, __ATOMIC_RELAXED) > 0;
+        int some = __atomic_load_n(&shared_count, __ATOMIC_RELAXED) > 0 || __atomic_load_n(&heap_count, __ATOMIC_RELAXED) > 0;
         for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++) {
             look_at(processors[i], now, watch);
             some |= occupied(&queues[i][WOKEN]) || occupied(&queues[i][FRESH]);
@@ -782,11 +939,13 @@ static void visit_threads(void (*visit)(word *))
             q->ring->older = NULL;
         }
     for (size_t i = 0; i < shared_count; i++) visit(&SHARED(i).thread);
+    for (size_t i = 0; i < heap_count; i++) visit(&heap[i].thread);
+    for (int i = 0; i < processor_count; i++) if (processors[i]->chosen) visit(&processors[i]->chosen);
     for (size_t i = 0; i < sleeper_count; i++) visit(&sleepers[i].thread);
 }
 
 #ifdef REPLAY
-int others_ready(void) { return queues && (occupied(&queues[0][WOKEN]) || occupied(&queues[0][FRESH]) || shared_count || sleeper_count || vm.ready || vm.ready_first); }
+int others_ready(void) { return queues && (occupied(&queues[0][WOKEN]) || occupied(&queues[0][FRESH]) || shared_count || heap_count || sleeper_count || vm.ready || vm.ready_first); }
 
 /* The program has stopped, and somebody looks at it in the debugger: none of its threads may go on, or it could even end meanwhile. This
 ** copy of the process will not continue it, so we need not know them any more. */
@@ -794,7 +953,7 @@ void stop_others(void)
 {
     if (!queues) return;
     for (int class = WOKEN; class <= FRESH; class++) queues[0][class].head = queues[0][class].tail;
-    shared_count = spent = sleeper_count = 0;
+    shared_count = heap_count = spent = sleeper_count = 0;
     next_wake = NEVER;
 }
 #endif
@@ -992,7 +1151,14 @@ SEGMENT(rt_yield)
     POLL(rt_yield, 0);
     STEP(rt_yield, 0, STEP_SUSPEND, vm.thread, 1, FALSE);
     SAVE_THREAD();
-    if (!vm.interrupted) {                              /* all others first */
+    if (RANKED() && !EXPLORING) {
+        int over = vm.class == SPENT || NOW(&vm) - vm.since >= (unsigned)vm.slice;
+        pthread_mutex_lock(&ranked_lock);
+        choose(&vm, 0, -INFINITY);
+        pthread_mutex_unlock(&ranked_lock);
+        push(&vm, vm.thread, !vm.interrupted ? FRESH : over ? SPENT : vm.class);
+        wake_somebody();
+    } else if (!vm.interrupted) {                              /* all others first */
         if (UNLIKELY(__atomic_load_n(&spent, __ATOMIC_RELAXED)) && !CURRENT_LEVEL && !EXPLORING) add_shared(vm.thread, FRESH);
         else push(&vm, vm.thread, FRESH);
     } else {
@@ -1021,6 +1187,51 @@ SEGMENT(rt_cancel_sleep)
     int asleep = cancel_sleep(a1);
     pthread_mutex_unlock(&idle_lock);
     RETURN(BOOL(asleep));
+}
+
+/*
+** (%rank! thread): its priority may have changed, or who waits for its mutexes. Its rank is its `base', or that of a thread that waits for
+** a mutex it holds, if this is higher. `lent' is a list of the mutexes to look at. Has the rank changed? Then whoever the
+** thread itself waits for is next: see lib/priorities.scm. The lock makes one such change after the other, and each looks at the
+** states as they are by then: so the last one is right.
+*/
+static word rank_of_waiters(word thread, word rank)     /* the highest: a number of Scheme, so nothing is to be allocated */
+{
+    for (word l = RECORD_REF(THREAD_MORE(thread), self_lent); IS_PAIR(l); l = CDR(l)) {
+        word state = __atomic_load_n(&RECORD_REF(CAR(l), mutex_state), __ATOMIC_ACQUIRE);
+        if (!IS_PAIR(state) || CAR(state) != thread) continue;
+        for (int back = 0; back < 2; back++)
+            for (word w = back ? CDR(CDR(state)) : CAR(CDR(state)); IS_PAIR(w); w = CDR(w))
+                if (rank_of(CAR(w)) > number(rank)) rank = self_word(CAR(w), self_rank);
+    }
+    return rank;
+}
+SEGMENT(rt_rankX)
+{
+    start_scheduler();
+    pthread_mutex_lock(&ranked_lock);
+    __atomic_store_n(&ranked, 1, __ATOMIC_RELAXED);
+    word more = THREAD_MORE(a1), old = RECORD_REF(more, self_rank), new = rank_of_waiters(a1, RECORD_REF(more, self_base));
+    int changed = number(old) != number(new);
+    if (changed) {
+        __atomic_store_n(&RECORD_REF(more, self_rank), new, __ATOMIC_RELEASE);
+        for (size_t i = 0; i < heap_count; i++)
+            if (heap[i].thread == a1) {
+                struct ranked e = take_ranked(i);
+                e.rank += number(new) - number(old);
+                insert(e);
+                break;
+            }
+        for (int i = 0; i < processor_count; i++)
+            if (processors[i]->chosen == a1) {
+                double rank = number(new);
+                __atomic_store(&processors[i]->rank, &rank, __ATOMIC_RELAXED);
+            }
+        note_highest();
+        make_room();
+    }
+    pthread_mutex_unlock(&ranked_lock);
+    RETURN(BOOL(changed));
 }
 
 /* (%core-count) */
