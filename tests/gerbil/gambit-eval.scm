@@ -17,6 +17,7 @@
          (let ((locat (or (|##source-locat| x) (let ((f (car (|##source-code| x)))) (and (|##source?| f) (|##source-locat| f)))))) (and locat (|##container->path| (|##locat-container| locat))))))
   (cond ((file-of-call x))
         ((|##source?| x) (code-of (|##source-code| x)))
+        ((and (pair? x) (eq? (|##desourcify| (car x)) 'six.infix)) (six-expand-all (|##desourcify| x)))
         ((and (pair? x) (not (eq? (|##desourcify| (car x)) 'quote))) (cons (code-of (car x)) (code-of (cdr x))))
         (else (|##desourcify| x))))
 (define expand-source #f)

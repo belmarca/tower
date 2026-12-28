@@ -196,6 +196,7 @@
           ((#\,) (after-comma 'unquote 'unquote-splicing))
           ((#\") (next-of! s) (let ((x (read-text s re #\"))) (wrap-at re start x)))
           ((#\#) (next-of! s) (sharp))
+          ((#\\) (next-of! s) (wrap-at re start (list (wrap-at re start 'six.infix) (|##read-six| re))))
           (else
            (let* ((t (read-token s re "")) (name (car t)))
              (cond ((and (not (cdr t)) (string=? name ".")) dot-marker)
