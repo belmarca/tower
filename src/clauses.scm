@@ -48,6 +48,7 @@
   (define vars (map (lambda (i) (new-var 'argument)) (iota n)))
   (define all-params (append (list-head params 0) (list-head (caddr copy) (- (length params) 1)) vars))
   (define looked? #f)
+  (define inside 0)                      ; so many procedures in this one: if they get a wrong number of arguments, that is not our affair
   (define (look! x) (set! looked? #t) x)
   (call/cc
     (lambda (return)
@@ -80,7 +81,10 @@
                             (else (let ((value (walk l known)))
                                     (if (and (record? value) (memq value vars)) (set-var-name! value (var-name v)))
                                     (list 'let (list (list v value)) (walk b known)))))))
-                   (('call ('global '%trap) ''arity . _) (if (case-description x) (give-up 'wrong) (map-core (lambda (x) (walk x known)) x)))
+                   (('call ('global '%trap) ''arity . _) (if (and (= inside 0) (case-description x)) (give-up 'wrong) (map-core (lambda (x) (walk x known)) x)))
+                   ((? lambda-form?)
+                    (set! inside (+ inside 1))
+                    (let ((f (map-core (lambda (x) (walk x known)) x))) (set! inside (- inside 1)) f))
                    (_ (map-core (lambda (x) (walk x known)) x)))))))
       (let ((body (walk (list-ref copy 4) (list (cons rest-parameter vars)))))
         (list 'ok looked? all-params body)))))
