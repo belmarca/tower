@@ -22,7 +22,7 @@
 
     ;; Added when a thread is woken, until it has used up its quantum. The document wants it to be small: so it only decides
     ;; between threads whose priority is the same.
-    (define thread-priority-boost (get t:self-boost 0.))
+    (define thread-priority-boost (get t:self-boost 1e-6))       ; as in Gambit; BOOST in runtime/c/scheduler.c
     (define (thread-priority-boost-set! t x)
       (t:set-self-boost! (t:%self t) (priority x))
       (t:%set-priority! t (thread-base-priority t))

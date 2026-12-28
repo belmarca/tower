@@ -213,13 +213,17 @@ static void push_ready(struct host_call *h)
 ** priorities only look at `ranked', which tells that they do not.
 **
 ** The Scheme side (lib/priorities.scm) says what the priority of a thread is: `rank', the highest of its own and of those that wait for its
-** mutexes. A thread that was woken is ahead of others with the same rank by its `boost', until it has used up its time slice.
+** mutexes. A thread that was woken is ahead of others with the same rank by its `boost', until it has used up its time slice. Those that wake each
+** other up all the time would keep their equals waiting for ever. So here, too, there are debts: when woken threads have had a time slice more than
+** the others, nobody gets a boost until the others have had as much.
 */
-static struct ranked { double rank; unsigned long turn; word thread; int class; } *heap;
+#define BOOST  1e-6                                     /* if a thread has none of its own; the same as in Gambit */
+static int boost_debt, no_boost;                        /* in ticks */
+static struct ranked { double boosted, rank; unsigned long turn; word thread; int class; } *heap;
 static size_t heap_count, heap_size;
 static unsigned long ranked_turns;
 static int ranked;                                      /* has any thread been given a priority? Never becomes 0 again */
-static double highest = -INFINITY;                      /* rank of the first, for the ticker */
+static double highest = -INFINITY;                      /* rank of the first, with its boost, for the ticker */
 static pthread_mutex_t ranked_lock = PTHREAD_MUTEX_INITIALIZER;        /* protects the heap, and P->rank and P->chosen */
 #define RANKED()  UNLIKELY(__atomic_load_n(&ranked, __ATOMIC_RELAXED))
 
@@ -232,10 +236,10 @@ static word self_word(word thread, int field)
 }
 static double rank_of(word thread) { return number(self_word(thread, self_rank)); }
 
-static int before(struct ranked a, struct ranked b) { return a.rank > b.rank || (a.rank == b.rank && a.turn < b.turn); }
+static int before(struct ranked a, struct ranked b) { return a.boosted > b.boosted || (a.boosted == b.boosted && a.turn < b.turn); }
 static void note_highest(void)
 {
-    double r = heap_count ? heap[0].rank : -INFINITY;
+    double r = heap_count ? heap[0].boosted : -INFINITY;
     __atomic_store(&highest, &r, __ATOMIC_RELAXED);
 }
 static void lift(size_t i, struct ranked e)
@@ -265,8 +269,12 @@ static void add_ranked(word thread, int class)
         heap = realloc(heap, (heap_size = 2 * heap_size + 64) * sizeof *heap);
         if (!heap) fatal("out of memory");
     }
-    double rank = rank_of(thread) + (class == WOKEN ? number(self_word(thread, self_boost)) : 0);
-    insert((struct ranked){ rank, ranked_turns++, thread, class });
+    double rank = rank_of(thread), boost = 0;
+    if (class == WOKEN && !no_boost) {
+        word own = self_word(thread, self_boost);
+        boost = own == FALSE ? BOOST : flonum_value(own);
+    }
+    insert((struct ranked){ rank + boost, rank, ranked_turns++, thread, class });
 }
 
 /* If the first of the heap shall run before some thread that runs now, the lowest of these has to stop. If a processor is idle, or
@@ -280,9 +288,9 @@ static void make_room(void)
     for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++) {
         struct processor *P = processors[i];
         if (!P->chosen) return;
-        if (!__atomic_load_n(&P->preempt, __ATOMIC_RELAXED) && (!lowest || P->rank < lowest->rank)) lowest = P;
+        if (!__atomic_load_n(&P->preempt, __ATOMIC_RELAXED) && (!lowest || P->boosted < lowest->boosted)) lowest = P;
     }
-    if (lowest && lowest->rank < heap[0].rank) take_away(lowest);
+    if (lowest && lowest->boosted < heap[0].boosted) take_away(lowest);
 #endif
 }
 
@@ -306,11 +314,16 @@ static void gather(void)
     }
 }
 
-static void choose(struct processor *P, word thread, double rank)       /* 0: nobody. We hold ranked_lock */
+static void set_rank(struct processor *P, double rank, double boosted)
+{
+    __atomic_store(&P->rank, &rank, __ATOMIC_RELAXED);
+    __atomic_store(&P->boosted, &boosted, __ATOMIC_RELAXED);
+}
+static void choose(struct processor *P, word thread, double rank, double boosted)       /* 0: nobody. We hold ranked_lock */
 {
     word quantum = thread ? self_word(thread, self_quantum) : FALSE;
     P->chosen = thread;
-    __atomic_store(&P->rank, &rank, __ATOMIC_RELAXED);
+    set_rank(P, rank, boosted);
     __atomic_store_n(&P->slice, quantum == FALSE ? SLICE : (int)UNFIX(quantum), __ATOMIC_RELAXED);
 }
 
@@ -615,14 +628,22 @@ static __attribute__((noinline)) word own_ranked(struct processor *P, unsigned n
     word thread = P->turn % 2 ? take_ready(P) : 0;      /* only we can run this one */
     int class = WOKEN;
     pthread_mutex_lock(&ranked_lock);
+    if (P->class != NOBODY) {                           /* whose turn was it at the ticks since we last looked? */
+        int ticks = now - P->now < SLICE ? now - P->now : SLICE;
+        if (P->class == WOKEN) boost_debt += ticks;
+        else boost_debt = boost_debt > ticks ? boost_debt - ticks : 0;
+        if (boost_debt > SLICE) boost_debt = SLICE;
+        no_boost = boost_debt == SLICE || (no_boost && boost_debt);
+    }
     gather();
     if (!thread && heap_count) {
         struct ranked e = take_ranked(0);
         thread = e.thread, class = e.class;
-        choose(P, thread, e.rank);
+        choose(P, thread, e.rank, e.boosted);
     } else {
         if (!thread) thread = take_ready(P);
-        choose(P, thread, thread ? rank_of(thread) : -INFINITY);
+        double rank = thread ? rank_of(thread) : -INFINITY;
+        choose(P, thread, rank, rank);
     }
     note_highest();
     P->now = now;
@@ -856,10 +877,11 @@ static void look_at(struct processor *P, unsigned now, int waits)
     int some_woken = occupied(woken), stuck = some_woken && head == seen[P->id], some_ready = __atomic_load_n(&P->ready, __ATOMIC_RELAXED) != NULL;
     seen[P->id] = head;
     if (RANKED()) {
-        double ours, theirs;
-        __atomic_load(&P->rank, &ours, __ATOMIC_RELAXED), __atomic_load(&highest, &theirs, __ATOMIC_RELAXED);
+        double rank, boosted, theirs;
+        __atomic_load(&P->rank, &rank, __ATOMIC_RELAXED), __atomic_load(&P->boosted, &boosted, __ATOMIC_RELAXED);
+        __atomic_load(&highest, &theirs, __ATOMIC_RELAXED);
         int over = now - __atomic_load_n(&P->since, __ATOMIC_RELAXED) >= (unsigned)__atomic_load_n(&P->slice, __ATOMIC_RELAXED);
-        if (waits || some_ready || some_woken || occupied(fresh) || theirs > ours || (over && theirs == ours)) take_away(P);
+        if (waits || some_ready || some_woken || occupied(fresh) || theirs > boosted || (over && theirs >= rank)) take_away(P);
     } else if ((some_woken || some_ready) && gives_way(P)) take_away(P);
     else if (now - __atomic_load_n(&P->since, __ATOMIC_RELAXED) >= SLICE) {
         if (waits || some_woken || some_ready || occupied(fresh) || __atomic_load_n(&shared_count, __ATOMIC_RELAXED)) take_away(P);
@@ -1154,7 +1176,7 @@ SEGMENT(rt_yield)
     if (RANKED() && !EXPLORING) {
         int over = vm.class == SPENT || NOW(&vm) - vm.since >= (unsigned)vm.slice;
         pthread_mutex_lock(&ranked_lock);
-        choose(&vm, 0, -INFINITY);
+        choose(&vm, 0, -INFINITY, -INFINITY);
         pthread_mutex_unlock(&ranked_lock);
         push(&vm, vm.thread, !vm.interrupted ? FRESH : over ? SPENT : vm.class);
         wake_somebody();
@@ -1218,15 +1240,12 @@ SEGMENT(rt_rankX)
         for (size_t i = 0; i < heap_count; i++)
             if (heap[i].thread == a1) {
                 struct ranked e = take_ranked(i);
-                e.rank += number(new) - number(old);
+                e.boosted += number(new) - e.rank, e.rank = number(new);
                 insert(e);
                 break;
             }
         for (int i = 0; i < processor_count; i++)
-            if (processors[i]->chosen == a1) {
-                double rank = number(new);
-                __atomic_store(&processors[i]->rank, &rank, __ATOMIC_RELAXED);
-            }
+            if (processors[i]->chosen == a1) set_rank(processors[i], number(new), number(new) + processors[i]->boosted - processors[i]->rank);
         note_highest();
         make_room();
     }

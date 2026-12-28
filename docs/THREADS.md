@@ -62,7 +62,8 @@ hold instead of 2 to 4:
 - When a thread is ready and a processor runs one with a lower priority, the lowest of those that run is stopped at its next test for space.
 - A thread that holds a mutex has at least the priority of each thread that waits for it, and so on along the chain, for as long as they wait.
 - Of several threads that wait for the same thing, the highest is woken first.
-- Among equals: turns of one quantum, and `thread-priority-boost` for those that were woken.
+- Among equals: turns of one quantum. Those that were woken go first, by their `thread-priority-boost`, until they have had a time slice more than the others: so a boost
+  makes nobody starve, unlike in Gambit.
 - A thread of low priority may starve. That is what a priority means.
 
 Work stealing and strict priorities do not go together: a processor knows its own queue, not that a more important thread waits in another. One could promise less (each processor

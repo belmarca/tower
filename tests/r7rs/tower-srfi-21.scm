@@ -11,7 +11,7 @@
 ;; For another thread to do something. With thread-yield! only those with at least our priority would run.
 (define-syntax wait-until (syntax-rules () ((_ e) (let loop () (if (not e) (begin (thread-sleep! .001) (loop)))))))
 
-(check (list (thread-base-priority me) (thread-priority-boost me) (thread-quantum me)) => '(0. 0. .005))
+(check (list (thread-base-priority me) (thread-priority-boost me) (thread-quantum me)) => '(0. 1e-6 .005))
 (check (let ((t (thread 2 list)))
          (thread-priority-boost-set! t 1/4) (thread-quantum-set! t 1/50)
          (list (thread-base-priority t) (thread-priority-boost t) (thread-quantum t)))
