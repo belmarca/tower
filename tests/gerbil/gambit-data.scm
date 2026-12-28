@@ -252,7 +252,7 @@
   (syntax-rules ()
     ((_ type (make field ...) test? (index get set) ...)
      (begin (define (make field ...) (%record (type) field ...))
-            (define (test? x) (and (|##structure?| x) (eq? (|##vector-ref| x 0) (type))))
+            (define (test? x) (and (tower:record? x) (eq? (|##vector-ref| x 0) (type))))     ; with this type it is a structure: no need to ask
             (define (get x) (if (or (test? x) (|##structure-instance-of?| x (|##type-id| (type)))) (|##vector-ref| x index) (raise-type-error (type) 'get (list x) 1))) ...
             (define (set x v) (if (or (test? x) (|##structure-instance-of?| x (|##type-id| (type)))) (|##vector-set!| x index v) (raise-type-error (type) 'set (list x v) 1))) ...))))
 
