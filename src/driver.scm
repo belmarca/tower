@@ -80,7 +80,7 @@
            (loop (cdr l) input output ir?))
           ((string=? (car l) "--replay-build") (set! count-tests? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--explain") (set! spec-explain? #t) (loop (cdr l) input output ir?))
-          ((string=? (car l) "--r7rs") (set! compiler-language 'r7rs-strict) (loop (cdr l) input output ir?))    ; only for the compiler for R7RS
+          ((string=? (car l) "--r7rs") (set! compiler-language 'r7rs-strict) (loop (cdr l) input output ir?))    ; pure R7RS; only for the compiler for R7RS
           ((string=? (car l) "--strict") (set! strict? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--safe") (set! always-safe? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--source") (set! include-source? #t) (loop (cdr l) input output ir?))

@@ -1,5 +1,7 @@
 # Fast complex numbers
 
+**Language: Tower Scheme and R7RS.** The core language has no complex numbers. [Which language?](LANGUAGES.md)
+
     (define (escapes? z0 n)
       (let loop ((z z0) (i 0))
         (cond ((> (magnitude z) 2.) i) ((= i n) #f) (else (loop (+ (* z z) z0) (+ i 1))))))
@@ -80,7 +82,7 @@ programs of bench/ that we compared (nbody, matmul, spectral-norm, quicksort, sh
   must agree, and all were compared once with the compiler before this work: the same, but for the sign of nans, which is not compared.
 - tests/numbers/complex-kernels.scm: the two programs above give the same numbers both ways, to the last bit.
 - Both also with blocks of 32 KB and `CHECK_HEAP`, with the types tested, and with sanitizers: the corners, which have threads, for races; the kernels for addresses
-  and undefined behaviour. All this is part of `make check-numbers`.
+  and undefined behaviour. All this is part of `make check-long`.
 - tests/numbers/complex.py, against Python; tests/r7rs/6.2-complex.scm, by default and with `--r7rs`; Chibi's tests.
 
 ## Rejected

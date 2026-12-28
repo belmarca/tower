@@ -9,7 +9,7 @@ with tempfile.TemporaryDirectory() as directory:
     m = '(define-library (m) (export answer twice) (import (scheme base)) (include "m-body.scm")\n (begin (define-syntax twice (syntax-rules () ((_ e) (list %s))))))'
     write('m-body.scm', body % 'old'); write('m.sld', m % 'e e')
     write('n.sld', '(define-library (n) (export both) (import (scheme base) (m)) (begin (define (both) (twice (answer)))))')
-    repl = subprocess.Popen([TOWER, '--r7rs'], cwd=directory, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    repl = subprocess.Popen([TOWER, '--tower'], cwd=directory, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     count = 0
     def ask(line, *wanted):                # all that comes until it has answered; so the files change only after that
         global count

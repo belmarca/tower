@@ -14,10 +14,13 @@
 #                                   call has a wrong number of arguments; else a warning
 #     tower prog.scm -o prog --safe  with all tests, in spite of (declare (not safe)) in the program: docs/HINTS.md.
 #                                   Also: tower --safe run prog.scm
-#     tower --core prog.scm -o prog a program in the core language, docs/LANGUAGE.md. Without it, programs
-#                                   are in Scheme, R7RS; without imports they have all the standard libraries
-#     tower --r7rs prog.scm -o prog strictly R7RS: also where usual programs are faster because we are not. That is
-#                                   one thing, docs/R7RS.md: (+ 1.0 (sqrt -2)) in programs that do not import (scheme complex)
+#
+#                                   Three languages, docs/LANGUAGES.md. Ours is R7RS with extensions: programs without imports,
+#                                   and the REPL, have the standard libraries, threads, declarations and more
+#     tower --r7rs prog.scm -o prog pure R7RS, to the letter, and nothing else. Also: tower --r7rs, tower run --r7rs ...
+#     tower --core prog.scm -o prog the core language, in which Tower is written: docs/LANGUAGE.md. Also: tower --core ...
+#     tower --tower ...             ours, if TOWER_LANGUAGE says something else
+#
 #     tower run prog.scm arg ...    compile and run at once, without an executable;
 #                                   for scripts: #!/usr/bin/env -S tower run
 #     tower debug prog.scm arg ...  the same, but an error starts the REPL, inside of
@@ -25,6 +28,10 @@
 #                                   -b prog.scm:12 to stop there, -t name to show all calls
 #     tower profile prog.scm arg... the same, and show where the time goes, by procedure and
 #                                   line; with -o file: write stacks, for flame graphs
+#     tower cfg prog.scm [procedure] [-o out.dot|out.html] [--all]
+#                                   control-flow graphs of the compiled procedures, or of this one, and who calls whom:
+#                                   as a page in the browser (BROWSER, or xdg-open), or in a file. --all: also
+#                                   procedures that the program never calls: docs/REPL.md
 #     tower explore prog.scm arg... run a program that calls check-schedules: docs/REPLAY.md
 #     tower record [-o log] [-s seed] prog.scm arg ...
 #                                   run on one processor, and write to prog.replay all
@@ -48,12 +55,14 @@
 #
 # Environment: CC, CFLAGS (added), LDFLAGS, OPT (-O3 for the program; -O2 for the library, and with --whole or -g),
 # JOBS (C compilers to run at once), TOWER_COMPILER (build/tower-compiler; not for R7RS),
-# TOWER_LANGUAGE (core: the language of files without imports, and of the REPL, if no option says it),
+# TOWER_LANGUAGE (tower, r7rs or core: the language of files without imports, and of the REPL, if no option says it),
 # TOWER_CACHE (a directory for compiled modules, instead of .tower next to each),
 # TOWER_REPLAY (build/tower-replay, the same with -DREPLAY; not for R7RS).
 set -e
 trap 'exit 130' HUP INT TERM           # and so do what is to be done at EXIT
-root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+case $0 in */*) self=$0 ;; *) self=$(command -v -- "$0") ;; esac
+[ ! -L "$self" ] || self=$(readlink -f "$self")
+root=$(cd "${self%/*}/.." && pwd -P)     # no other programs from here to those that run one: each would cost a millisecond or more
 compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
 # Our static data are full of addresses. The loader has to be told where: in 24 bytes for each of them, or like this
 # in a small fraction of it. LDFLAGS comes later, so it can say -Wl,-z,nopack-relative-relocs.
@@ -65,16 +74,19 @@ case $LDFLAGS in *-fuse-ld=*) relocations= collect= ;; esac   # gold does not kn
 optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= safely= whole=
 
 fail() { echo "tower: $*" >&2; exit 64; }
-# Is this program, or without a name the REPL, in R7RS? An option says it, or else imports, a language defined by a file
+# Is this program, or without a name the REPL, in Scheme: ours, which is R7RS with extensions, or pure R7RS? An option says it, or else imports, a language defined by a file
 # (those are made from the core), TOWER_LANGUAGE; else it is.
 is_r7rs() {
-    case $language in core) return 1 ;; r7rs) return 0 ;; esac
+    case $language in core) return 1 ;; r7rs|tower) return 0 ;; esac
     if [ -n "$1" ]; then
-        ! grep -q '^(import[ (]\|^(define-library ' "$1" || return 0
-        case $(head -n 1 "$1" | tr -d '\0') in '#lang '*) return 1 ;; esac
+        first=; IFS= read -r first <"$1" || :
+        case $TOWER_LANGUAGE$first in core*|*'#lang '*) ! grep -q '^(import[ (]\|^(define-library ' "$1" || return 0 ;; esac
+        case $first in '#lang '*) return 1 ;; esac
     fi
-    case $TOWER_LANGUAGE in ''|r7rs) return 0 ;; core) return 1 ;; *) fail "TOWER_LANGUAGE is $TOWER_LANGUAGE, not core or r7rs" ;; esac
+    case $TOWER_LANGUAGE in ''|tower|r7rs) return 0 ;; core) return 1 ;; *) fail "TOWER_LANGUAGE is $TOWER_LANGUAGE, not tower, r7rs or core" ;; esac
 }
+pure() { [ "${language:-$TOWER_LANGUAGE}" != r7rs ] || strictly=--r7rs; }    # R7RS without our extensions
+choose_compiler() { ! is_r7rs "$1" || { compiler=$root/build/tower-r7rs; pure; }; }
 hides() { grep -q '^(hide-program)' "$1"; }         # from code that it evaluates: only a whole program can
 check_input() {
     [ ! -d "$1" ] || fail "$1 is a directory"
@@ -244,9 +256,8 @@ test_project() {
 }
 
 with_replay() {                         # core or r7rs, then its arguments
-    case $1 in r7rs) replayer=$root/build/tower-r7rs-replay ;; *) replayer=${TOWER_REPLAY:-$root/build/tower-replay} ;; esac
+    case $1 in r7rs) replayer=$root/build/tower-r7rs-replay; pure ;; *) replayer=${TOWER_REPLAY:-$root/build/tower-replay} ;; esac
     shift
-    [ "$language" != r7rs ] || strictly=--r7rs
     [ -n "$TOWER_REPLAY" ] && [ "$replayer" = "$TOWER_REPLAY" ] || JOBS=${JOBS:-2} make -s -C "$root" "build/$(basename "$replayer")" >&2
     CFLAGS="$CFLAGS -DREPLAY" exec "$replayer" --library "$root/lib/" $strictly $safely "$@"
 }
@@ -289,11 +300,11 @@ case "$1 $2" in                          # for a command, the option can come fi
     "run --safe"|"profile --safe"|"record --safe") safely=--safe command=$1; shift 2; set -- "$command" "$@" ;;
 esac
 case $1$2 in
-    --corerun|--coredebug|--coreprofile|--corerecord|--coreexplore|--r7rsrun|--r7rsdebug|--r7rsprofile|--r7rsrecord|--r7rsexplore)
+    --corerun|--coredebug|--coreprofile|--corerecord|--coreexplore|--r7rsrun|--r7rsdebug|--r7rsprofile|--r7rsrecord|--r7rsexplore|--corecfg|--r7rscfg|--towerrun|--towerdebug|--towerprofile|--towerrecord|--towerexplore|--towercfg)
         option=$1 command=$2; shift 2; set -- "$command" "$option" "$@" ;;
 esac
-case $1 in run|debug|profile|record|explore)
-    case $2 in --core|--r7rs) language=${2#--} command=$1; shift 2; set -- "$command" "$@" ;; esac ;;
+case $1 in run|debug|profile|record|explore|cfg)
+    case $2 in --core|--r7rs|--tower) language=${2#--} command=$1; shift 2; set -- "$command" "$@" ;; esac ;;
 esac
 case $1 in
     new) [ $# = 2 ] || fail "usage: tower new name"; new_project "$2"; exit ;;
@@ -333,11 +344,17 @@ case $1 in
         [ $# -gt 1 ] || fail "usage: tower explore prog.scm argument ..."
         program=$2; shift 2
         check_input "$program"
-        is_r7rs "$program" && this=--r7rs || this=--core
+        this=--core; ! is_r7rs "$program" || { this=--tower; pure; [ -z "$strictly" ] || this=$strictly; }
         temporary=$(mktemp -d); trap 'rm -rf "$temporary"' EXIT
         OPT=${OPT:--O1} "$0" $this --steps "$program" -o "$temporary/program"
         status=0; "$temporary/program" "$@" || status=$?
         exit $status ;;
+    cfg)
+        [ $# -gt 1 ] || fail "usage: tower cfg prog.scm [procedure] [-o out.dot|out.html] [--all]"
+        check_input "$2"
+        choose_compiler "$2"
+        check_built; shift
+        exec "$compiler" --library "$root/lib/" $strictly --cfg "$@" ;;
     run|debug|profile)
         if [ "$1 $2" = "debug --replay" ]; then
             [ $# = 3 ] || fail "usage: tower debug --replay log"
@@ -358,8 +375,7 @@ case $1 in
             -*) fail "unknown option $program (tower --help shows them all)" ;;
         esac
         check_input "$program"
-        ! is_r7rs "$program" || compiler=$root/build/tower-r7rs
-        [ "$language" != r7rs ] || strictly=--r7rs
+        choose_compiler "$program"
         check_built
         exec "$compiler" --library "$root/lib/" $strictly $safely "$command" "$@" ;;
 esac
@@ -375,8 +391,7 @@ while [ $# -gt 0 ]; do
         -s) ;;                          # separately: that is what we do anyway
         -[ID]*) define="$define $1" ;;
         -[lL]*|*.o|*.a|*.so) link="$link $1" ;;
-        --core) language=core strictly= ;;
-        --r7rs) language=r7rs strictly=--r7rs; options="$options --r7rs" ;;
+        --core|--r7rs|--tower) language=${1#--} ;;
         --steps) steps=--steps ;;
         -*) fail "unknown option $1 (tower --help shows them all)" ;;
         *)  [ -z "$input" ] || fail "one program at a time: $input or $1? (To run a program with arguments: tower run)"
@@ -386,13 +401,13 @@ while [ $# -gt 0 ]; do
 done
 if [ -z "$input" ]; then
     [ -z "$output$only_c$debug$link$define$whole" ] || fail "which program? (tower --help shows how to use this command)"
-    ! is_r7rs || compiler=$root/build/tower-r7rs
+    choose_compiler
     check_built
-    exec "$compiler" --library "$root/lib/" --repl
+    exec "$compiler" --library "$root/lib/" $strictly --repl
 fi
 check_input "$input"
 case $input in *.c) ;; *)
-    ! is_r7rs "$input" || compiler=$root/build/tower-r7rs ;;
+    choose_compiler "$input"; options="$options $strictly" ;;
 esac
 if [ -n "$only_c" ]; then
     check_built

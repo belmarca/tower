@@ -9,6 +9,7 @@
 ;;     tower-r7rs --repl [file ...]
 ;;     tower-r7rs --separate program.scm program
 ;;     tower-r7rs --separate-ir program.scm
+;;     tower-r7rs --cfg program.scm [procedure] [-o file.dot|file.html] [--all]
 ;;     tower-r7rs --compile-library library.c
 
 (include "../lib/all.scm")
@@ -49,6 +50,7 @@
 (include "profile.scm")
 (include "editor.scm")
 (include "repl.scm")
+(include "cfg.scm")
 (include "debugger.scm")
 (include "replay.scm")
 (include "r7rs-names.scm")
@@ -76,6 +78,7 @@
             (cons "--profile" (profiler run))
             (cons "--separate" (program-linker compile-r7rs-separate (lambda () #f) r7:report))
             (cons "--separate-ir" (separate-ir compile-r7rs-separate r7:report))
+            (cons "--cfg" (cfg-command (lambda (path) (set! mark-form mark-call-line) (compile-r7rs-separate path)) r7:report))
             (cons "--compile-library" (library-compiler compile-r7rs-library))
             (cons "--project" report-project)
             (cons "--debug" (debug-r7rs run))

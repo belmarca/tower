@@ -1,5 +1,7 @@
 # Exact numbers of any size
 
+**Language: core**, where these numbers are an option. Scheme programs always have them, without `(exact-numbers)`, by the same code: [which language?](LANGUAGES.md)
+
 Fixnums have 61 bits, and overflow is an error, never a wrong answer. A file, program or module, that starts with
 
     (exact-numbers)
@@ -179,7 +181,7 @@ square is exact, `inexact->exact` gives a ratio, `max` with a flonum is a flonum
 
 ## Tests
 
-`tests/numbers/run.sh`, part of `make check`. `compare.py` asks for some 41000 results on random numbers and compares them
+`tests/numbers/run.sh`, part of `make check` (what takes minutes: of `make check-long`). `compare.py` asks for some 41000 results on random numbers and compares them
 with Python's integers and fractions: sizes around each threshold, values around powers of 2 and 2^60, digits like 2^60 - 1 and
 2^59, dividends next to a multiple of the divisor, long runs of zeros and ones, conversions half way between two flonums. An R7RS program answers the same questions, but for those about
 bits. `numbers.scm` tests what is described above, and laws of arithmetic, on many threads at once. The first and the last also with

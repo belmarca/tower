@@ -21,11 +21,17 @@ check() {   # name; compares $tmp/out with the expected output
     elif diff "$here/$1.expected" "$tmp/out"; then echo "modules: $1 ok"
     else fail "$1"; fi
 }
+kept() { touch before; sleep 0.02; "$@" >/dev/null 2>&1; [ -z "$(find . -name '*.so' -newer before -o -name '*.o' -newer before)" ]; }
+expect() {  # what expected-output command...
+    what=$1 expected=$2; shift 2; got=$("$@" 2>&1) && [ "$got" = "$expected" ] || fail "$what: $got instead of $expected"
+}
+both() { "$tower" -s "$@" -o p && ./p; }
 [ "$1" = --accept ] && accept=1
 
 for d in all trace host exact borrowed names mentions repl; do cp -r "$here/$d" "$tmp/$d"; done
 rm -rf "$tmp"/*/.tower
 
+#@ three-modes long
 # ---- The same in the three modes
 
 # Only the frame of check-node has its line or not: it is inlined, and separately compiled, what other modules
@@ -49,7 +55,7 @@ done
 # four, also if nobody else assigns or mentions the variable.
 cp -r "$here/effects" "$tmp/effects"; cd "$tmp/effects"
 for p in main r7rs; do
-    r7rs=; [ $p = r7rs ] && r7rs=--r7rs
+    r7rs=; [ $p = r7rs ] && r7rs=--tower
     "$tower" run $p.scm >run.out 2>&1
     "$tower" -s $p.scm -o separate >separate.out 2>&1 && ./separate >separate.out 2>&1
     "$tower" --whole $p.scm -o whole >whole.out 2>&1 && ./whole >whole.out 2>&1
@@ -79,6 +85,7 @@ for t in direct:list_tail direct-exact:_gcd direct-r7rs:r7__assoc; do
         fail "a direct call, ${t%:*}"
 done
 
+#@ repl
 # ---- The REPL: redefinitions, changed files
 
 cd "$tmp/repl" && "$tower" <repl.in 2>&1 | sed -E 's/ in [0-9]* ms$//; /^  [0-9]* in .*\(src\//d; s/((src|lib)\/[a-z0-9\/]*\.scm):[0-9]+/\1:N/g' >"$tmp/out"
@@ -90,8 +97,10 @@ check names-repl
 cd "$tmp/mentions" && "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/out"
 check mentions-repl
 
+#@ same-bytes
 # ---- The same bytes in another directory, in another order, with other things there
 
+(cd "$tmp/all" && "$tower" run main.scm >/dev/null 2>&1)
 mkdir -p "$tmp/other/place" && cp -r "$here/all" "$tmp/other/place/all" && cd "$tmp/other/place/all" && rm -rf .tower
 for f in shapes facade counter macros; do
     echo "(use \"$f.scm\")" >one.scm; "$tower" run one.scm >/dev/null 2>&1 || fail "$f alone"
@@ -100,6 +109,7 @@ done
 for f in $(find . -path "*/.tower/*" -type f); do cmp "$f" "$tmp/all/$f" || fail "not reproducible: $f"; done
 echo "modules: reproducible"
 
+#@ again
 # ---- What is compiled again
 
 mkdir "$tmp/again" && cd "$tmp/again"
@@ -138,6 +148,31 @@ compiled() {   # what; runs main.scm and shows what has been compiled
 } >"$tmp/out"
 check again
 
+# ---- Where the files go
+
+mkdir "$tmp/fixed" "$tmp/cache" && cp -r "$tmp/again"/*.scm "$tmp/again/texts" "$tmp/fixed" && chmod a-w "$tmp/fixed" && cd "$tmp/fixed"
+if [ "$(id -u)" != 0 ]; then
+    "$tower" run main.scm >"$tmp/out" 2>&1 && fail "writes to a directory that cannot be written"
+    grep -q 'cannot write.*TOWER_CACHE' "$tmp/out" || { fail "no advice about TOWER_CACHE"; cat "$tmp/out"; }
+fi
+export TOWER_CACHE="$tmp/cache/new directory"
+"$tower" run main.scm >"$tmp/out" 2>&1; "$tower" -s main.scm -o "$tmp/cached" && "$tmp/cached" | cmp - "$tmp/out" || fail "TOWER_CACHE"
+[ "$(ls "$TOWER_CACHE"/*.interface | wc -l)" = 4 ] || { fail "files in TOWER_CACHE"; ls "$TOWER_CACHE"; }
+unset TOWER_CACHE
+echo "modules: TOWER_CACHE ok"
+
+# ---- Several compilers at the same time, from nothing and after changes
+
+cd "$tmp/again" && "$tower" run main.scm >"$tmp/expected" 2>&1
+for i in 1 2 3 4 5; do
+    case $i in 1|2) rm -r .tower ;; *) echo ";; change $i" >>a.scm; echo ";; change $i" >>c.scm ;; esac
+    for j in 1 2 3; do { "$tower" run main.scm >"$tmp/out.$j" 2>&1; } & done; wait
+    for j in 1 2 3; do cmp "$tmp/out.$j" "$tmp/expected" || { fail "at the same time"; cat "$tmp/out.$j"; }; done
+done
+ls .tower | grep new && fail "directories left behind"
+echo "modules: several compilers at the same time ok"
+
+#@ main-kept
 # ---- The main program is kept, too
 
 mkdir -p "$tmp/main/sub" "$tmp/main/lib" && cd "$tmp/main"
@@ -147,7 +182,6 @@ twice() {   # what program argument...: the same output from what is compiled no
     cmp first second || { fail "main program: $what"; cat first second; }
     cat first
 }
-kept() { touch before; sleep 0.02; "$@" >/dev/null 2>&1; [ -z "$(find . -name '*.so' -newer before -o -name '*.o' -newer before)" ]; }
 echo '(export h) (define (h x) (list (quote h) x))' >lib/h.scm
 echo '(use "../lib/h.scm") (export g) (define (g x) (h x))' >sub/g.scm
 echo '(define (part) 1)' >part.scm
@@ -208,6 +242,7 @@ for i in 20 60 100 140 180; do sed -i "${i}i (define (new$i x) (list \"new\" x x
 
 [ "$(id -u)" = 0 ] || { chmod a-w lib; echo '(print "read only")' >lib2.scm; mkdir ro; mv lib2.scm ro/; chmod a-w ro; [ "$("$tower" run ro/lib2.scm)" = "read only" ] || fail "a program in a directory that cannot be written"; chmod u+w lib ro; }
 
+#@ headers
 # ---- Headers, relative directories and objects; an interface and an object that do not belong together
 
 mkdir -p "$tmp/headers/include dir" "$tmp/headers/libs" && cd "$tmp/headers"
@@ -215,10 +250,6 @@ echo '(export answer) (host-declare (c "#include \"mine.h\"")) (define-host (ans
 echo '(use "m.scm") (print (answer))' >main.scm
 echo '(host-declare (c "#include \"mine.h\"\nint seven(void);")) (define-host (f) int (c "seven() + ANSWER")) (print (f))' >whole.scm
 echo 'int seven(void) { return 7; }' >seven.c; ${CC:-gcc} -c seven.c -o seven.o; ar rcs libs/libseven.a seven.o
-expect() {  # what expected-output command...
-    what=$1 expected=$2; shift 2; got=$("$@" 2>&1) && [ "$got" = "$expected" ] || fail "$what: $got instead of $expected"
-}
-both() { "$tower" -s "$@" -o p && ./p; }
 echo '#include "other.h"' >mine.h; echo '#define ANSWER 1' >other.h
 expect "a header" 1 both main.scm -I.
 echo '#define ANSWER 2' >other.h;                expect "a changed header" 2 both main.scm -I.
@@ -243,6 +274,7 @@ cp one.o .tower/pair.o;                          expect "the object of another c
 cp one.scm pair.scm; cp one.interface .tower/pair.interface; expect "the interface of another compiler" "one
 1()" both pairs.scm
 
+#@ symbols
 # ---- A symbol is one object, whoever has it: the main program and modules, the library, or made at run time
 
 mkdir -p "$tmp/symbols" && cd "$tmp/symbols"
@@ -262,6 +294,7 @@ expect "symbols" "$symbols" both main.scm
 expect "symbols, tower run" "$symbols" "$tower" run main.scm
 grep -q "[^_]GLOBAL(my_variable)" .tower/main.main.c || fail "a variable of the main program is not addressed directly"
 
+#@ saved
 # ---- A file saved while it is being compiled, here by a macro in it: that is an error, and the next time
 # the new text counts. So the interface must not say that what was compiled is the new text.
 
@@ -276,6 +309,7 @@ echo '(define (part) (save "part"))' >part.scm; echo '(define (part) 3)' >part.n
 for i in 1 2; do "$tower" run main.scm; done >>"$tmp/out" 2>&1
 check saved
 
+#@ clauses long
 # ---- case-lambda: its clauses are called directly, also from other modules, until the variable gets another value
 
 mkdir "$tmp/clauses" && cd "$tmp/clauses"
@@ -326,6 +360,7 @@ cp "$here/clauses.in" repl.in
 "$tower" <repl.in 2>&1 | sed 's/ in [0-9]* ms$//' >"$tmp/out"
 check clauses-repl
 
+#@ mistakes
 # ---- Mistakes: main.scm is the argument, m.scm the input
 
 mkdir "$tmp/mistakes" && cd "$tmp/mistakes"
@@ -395,19 +430,7 @@ echo '(export f)
   (nosuch x))' >m.scm; echo '(use "m.scm") (define (g) (f 1))' >main.scm
 "$tower" run main.scm 2>&1 | grep -q '^m.scm:3: warning: unbound variable: nosuch$' || fail "no warning about an unbound variable"
 
-# ---- Where the files go
-
-mkdir "$tmp/fixed" "$tmp/cache" && cp -r "$tmp/again"/*.scm "$tmp/again/texts" "$tmp/fixed" && chmod a-w "$tmp/fixed" && cd "$tmp/fixed"
-if [ "$(id -u)" != 0 ]; then
-    "$tower" run main.scm >"$tmp/out" 2>&1 && fail "writes to a directory that cannot be written"
-    grep -q 'cannot write.*TOWER_CACHE' "$tmp/out" || { fail "no advice about TOWER_CACHE"; cat "$tmp/out"; }
-fi
-export TOWER_CACHE="$tmp/cache/new directory"
-"$tower" run main.scm >"$tmp/out" 2>&1; "$tower" -s main.scm -o "$tmp/cached" && "$tmp/cached" | cmp - "$tmp/out" || fail "TOWER_CACHE"
-[ "$(ls "$TOWER_CACHE"/*.interface | wc -l)" = 4 ] || { fail "files in TOWER_CACHE"; ls "$TOWER_CACHE"; }
-unset TOWER_CACHE
-echo "modules: TOWER_CACHE ok"
-
+#@ long
 # ---- A module has the source of its procedures once, not again for each call: C grows with the program
 
 mkdir "$tmp/long" && cd "$tmp/long"
@@ -417,6 +440,7 @@ for n in 50 100; do long $n >m.scm; "$tower" run main.scm >/dev/null 2>"$tmp/out
 [ "$(cat 100)" -lt $((3 * $(cat 50))) ] || fail "the C code grows too much: $(cat 50) and $(cat 100) bytes"
 echo "modules: size ok"
 
+#@ exits
 # ---- An exit (src/downward.scm) is given to a procedure of a module, which then changes and keeps it
 
 mkdir "$tmp/exits" && cd "$tmp/exits"
@@ -427,25 +451,24 @@ echo '(export give again) (define kept #f) (define (again x) (kept x)) (define (
 "$tower" run main.scm >>"$tmp/out" 2>&1; "$tower" -s main.scm -o e >>"$tmp/out" 2>&1 && ./e >>"$tmp/out" 2>&1
 printf '(1 1)\n(1 1)\n(2 2)\n(1 1)\n(2 2)\n' | cmp - "$tmp/out" && echo "modules: exits ok" || { fail "exits"; cat "$tmp/out"; }
 
-# ---- Several compilers at the same time, from nothing and after changes
-
-cd "$tmp/again" && "$tower" run main.scm >"$tmp/expected" 2>&1
-for i in 1 2 3 4 5; do
-    case $i in 1|2) rm -r .tower ;; *) echo ";; change $i" >>a.scm; echo ";; change $i" >>c.scm ;; esac
-    for j in 1 2 3; do { "$tower" run main.scm >"$tmp/out.$j" 2>&1; } & done; wait
-    for j in 1 2 3; do cmp "$tmp/out.$j" "$tmp/expected" || { fail "at the same time"; cat "$tmp/out.$j"; }; done
-done
-ls .tower | grep new && fail "directories left behind"
-echo "modules: several compilers at the same time ok"
-
+#@ projects long
 # ---- Random programs of several modules, changed step by step (see projects.py, which can do much more).
 # With --without header,relative,two,interrupt, these two found the four bugs that ../compiler/fuzz/planted.py plants here.
 "$here/projects.py" --tree "$root" --build "$tmp/projects" --quick --no-reduce --jobs 2 --only 0,10 || fail "random programs of several modules"
 
+#@ names
 # ---- Random programs in which names clash, in the three modes. The first is one where a definition follows the
 # use of a module's macro that mentions the name.
 
 "$here/names.py" --tree "$root" --build "$tmp/names.py" --no-reduce --jobs 2 --only 24,28,42 || fail "random programs in which names clash"
 
+# ---- Compiled side by side; what tower run keeps
+#@ ahead
+"$here/ahead.sh" || fail "modules side by side"
+
+#@ kept
+"$here/kept.sh" || fail "programs that are kept"
+
+#@end
 [ $failed = 0 ] && echo "modules: all tests passed"
 exit $failed

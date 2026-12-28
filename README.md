@@ -1,16 +1,22 @@
 # Tower
 
-(A working name.) A Scheme system, R7RS-small, that compiles to readable C, built from nothing but a C compiler.
-Below Scheme is a smaller language, the core, in which the system itself is written: the compiler for the core compiles
-itself, and it also compiles the front end for R7RS. [What is written in what](docs/R7RS.md#what-is-written-in-what).
+(A working name.) A Scheme system, R7RS-small, that compiles to readable C, built from nothing but a C compiler. Three names occur in what follows:
+
+- **Tower Scheme**: standard Scheme, R7RS-small, with our extensions: threads, declarations, C and more. That is what `tower` compiles, and what its REPL reads.
+- **Pure R7RS**: the standard and nothing else, with `--r7rs`.
+- **The core**: a smaller language with other rules, in which the system itself is written, with `--core`. Its compiler compiles itself, and
+  also the front end for R7RS ([what is written in what](docs/R7RS.md#what-is-written-in-what)).
+
+How they differ, and what works in which: [LANGUAGES](docs/LANGUAGES.md).
 
     $ make -j8                    # 2300 lines of C interpret the compiler, which compiles itself
     $ make quick                  # after a change in src/, lib/ or runtime/: seconds, but not from the seed
-    $ bin/tower                   # read, evaluate, print: Scheme; with --core, here and below, the core language
+    $ bin/tower                   # read, evaluate, print: Tower Scheme; or --r7rs, --core, here and below
     $ bin/tower run prog.scm      # compile and run, at once
     $ bin/tower prog.scm -o prog  # a native program, compiling only what has changed
     $ bin/tower --whole prog.scm -o prog     # all at once, a slow build: for calls between modules in inner loops
-    $ make -j6 check              # all tests
+    $ make check                  # the tests, but for those that take minutes
+    $ make check-long             # those, for now and then
 
 A program compiled without `--whole` is as fast: those in `bench/` execute the same number of instructions, within 0.1%, also with exact
 numbers and as R7RS programs. Calls between modules cost more ([when to use `--whole`](docs/MODULES.md#what-it-costs)).
@@ -25,6 +31,11 @@ While you work on the compiler, use `make quick`: some 30 seconds of processor t
 one and gcc compiles only what differs. It replaces the compiler only by one that reproduces itself. Before you commit, use `make`: it starts
 from the seed, and is needed too when `make quick` fails though the sources are right.
 
+`make check` runs the tests, with as many processes as there are processors, and says at the end what took longest. The large suites consist of
+parts, and each is a target, so one can repeat what matters: `make check-cli`, or `make check-compiler.ranges`; `tests/part compiler` lists them.
+What takes minutes is in `make check-long`: sanitizers, the heap checked at each collection of long programs, most of the random programs, record and
+replay. Run it now and then, not before each commit; if it finds something, `git bisect` finds the commit.
+
 - **Bootstraps from source.** `seed/seed.c`, a simple interpreter, runs the compiler
   on its own source. The result compiles itself again, and must produce the same
   bytes. No binary or generated code is in the repository.
@@ -38,7 +49,7 @@ from the seed, and is needed too when `make quick` fails though the sources are 
   explained in [runtime/c/word.h](runtime/c/word.h) and `vm.h`. See for yourself:
   `bin/tower -c prog.scm -o prog.c`.
 - **Green threads on all cores.** Starting one and waiting for its end takes about 100 ns; a hundred
-  thousand at once are no problem. Channels, mutexes, futures.
+  thousand at once are no problem. Channels, mutexes, futures. From the library `(tower threads)`.
 - **Nothing is hidden.** Backtraces show the variables of optimized code. After an
   error, the REPL runs inside the failed computation: look at any frame, evaluate
   expressions there, or return a value and let it go on. The same for native programs:
@@ -47,6 +58,8 @@ from the seed, and is needed too when `make quick` fails though the sources are 
   machine code of a procedure, with an example for each command: [REPL](docs/REPL.md).
 - **Races are found, not awaited.** `bin/tower explore prog.scm` runs a small concurrent program
   under all schedules of its threads, and shows the first that goes wrong, step by step.
+- **Control-flow graphs.** `,cfg name` in the REPL and `bin/tower cfg prog.scm` show the blocks of compiled procedures, the frames of their calls, their
+  loops, and who calls whom, as a page to explore in the browser, or as DOT. [docs/REPL.md](docs/REPL.md#the-control-flow-graph)
 - **Going back in time.** `bin/tower record prog.scm` writes a small log of the run, with threads; `bin/tower replay
   prog.replay` repeats it exactly, and in `bin/tower debug --replay prog.replay`, `,back` goes back, and `,when x` goes to
   where x got its value. [docs/REPLAY.md](docs/REPLAY.md)
@@ -55,28 +68,23 @@ from the seed, and is needed too when `make quick` fails though the sources are 
   short calls that need no frame ([leaves](docs/DIRECT.md#leaves)). `,profile expression` in the REPL.
 - **Native code in the REPL.** `,compile` turns what you have defined into machine
   code in a fraction of a second, and loads it into the running system; `,compile fib` does so for one procedure, and `,asm fib` shows it.
-- **Code that changes while it runs.** Change a file and say `(use "file.scm")` again, or `(import (library))` in R7RS: the running
+- **Code that changes while it runs.** Change a file and say `(import (library))` again, or in the core `(use "file.scm")`: the running
   program, all its threads included, calls the new procedures.
-- **Modules without build files.** Files that `(use "other.scm")` are compiled together, for the fastest code, or
+- **Modules without build files** (core language). Files that `(use "other.scm")` are compiled together, for the fastest code, or
   separately, when they have changed; small procedures are inlined in either case ([docs/MODULES.md](docs/MODULES.md)).
-- **Write an interpreter, get a compiler.** `(specialize run '(if0 x 1 (* x (self (- x 1)))))`: the interpreter `run` is
+- **Write an interpreter, get a compiler** (core language only, so far). `(specialize run '(if0 x 1 (* x (self (- x 1)))))`: the interpreter `run` is
   evaluated away when your program is compiled, and what remains is a factorial. In our examples this is about as fast
   as the same program written by hand ([the tour](docs/TUTORIAL.md#11-an-interpreter-that-disappears), [docs/SPECIALIZE.md](docs/SPECIALIZE.md)).
 - **First-class continuations in constant time**, recursion limited by memory only,
   and a parallel garbage collector.
-- **Standard Scheme.** R7RS-small, with hygienic macros and libraries, is a layer
-  on top of the core ([docs/R7RS.md](docs/R7RS.md)). It is the default; `--core` is for programs in the core language.
+- **Standard Scheme.** All of R7RS-small, with hygienic macros and libraries ([docs/R7RS.md](docs/R7RS.md)).
 
 ## An example
 
-In the core language: `bin/tower run --core primes.scm`.
+In Tower Scheme: `bin/tower run primes.scm`. All of it is standard but the threads.
 
 ```scheme
-(define (count-primes from to)
-  (let loop ((n from) (count 0))
-    (cond ((>= n to) count)
-          ((prime? n) (loop (+ n 1) (+ count 1)))
-          (else (loop (+ n 1) count)))))
+(import (scheme base) (scheme write) (srfi 1) (tower threads))
 
 (define (prime? n)
   (let loop ((d 2))
@@ -84,9 +92,16 @@ In the core language: `bin/tower run --core primes.scm`.
           ((= (remainder n d) 0) #f)
           (else (loop (+ d 1))))))
 
+(define (count-primes from to)
+  (let loop ((n from) (count 0))
+    (cond ((>= n to) count)
+          ((prime? n) (loop (+ n 1) (+ count 1)))
+          (else (loop (+ n 1) count)))))
+
 ;; One green thread for each range, on as many cores as there are.
-(print (apply + (parallel-map (lambda (i) (count-primes (* i 50000) (* (+ i 1) 50000)))
-                              (iota 40))))
+(display (apply + (parallel-map (lambda (i) (count-primes (* i 50000) (* (+ i 1) 50000)))
+                                (iota 40))))
+(newline)
 ```
 
 ## Where things are
@@ -94,37 +109,50 @@ In the core language: `bin/tower run --core primes.scm`.
 | | |
 |---|---|
 | `seed/`      | the interpreter in C that starts everything |
-| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `low`, `live`, `backend-c`, `direct`, `leaves`; partial evaluation (`specialize`); modules; the REPL |
-| `lib/`       | the library, in the language itself |
+| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `low`, `live`, `backend-c`, `direct`, `leaves`; partial evaluation (`specialize`); modules; the REPL; graphs (`cfg`) |
+| `lib/`       | the library, in the core language; `lib/srfi/`: libraries in R7RS |
 | `runtime/c/` | memory, continuations, threads, system calls |
 | `tests/`     | tests and fuzzers for each part |
 | `examples/`  | programs that use C libraries: sorting, compression, a web server; `site`: Markdown to web pages, three modules; a virtual machine from one table; `languages`: interpreters that disappear |
-| `bench/`     | programs in this language and in C |
+| `bench/`     | programs in both languages and in C |
 | `docs/`      | see below |
 
 ## Documentation
 
-- [TUTORIAL](docs/TUTORIAL.md): a tour, from the REPL to the bootstrap
-- [LANGUAGE](docs/LANGUAGE.md): syntax, core forms, primitives, errors
-- [LIBRARY](docs/LIBRARY.md): what programs can use
-- [MODULES](docs/MODULES.md): programs in several files, compiled together or separately
-- [VALUES](docs/VALUES.md): how data is represented
-- [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target
-- [NUMBERS](docs/NUMBERS.md): integers of any size and ratios, for programs that want them
-- [FLONUM-LOOPS](docs/FLONUM-LOOPS.md): how such programs compute with flonums, and what it costs
+**First**: [LANGUAGES](docs/LANGUAGES.md): Tower Scheme, pure R7RS and the core: what is what, and what works in which.
+Then [TUTORIAL](docs/TUTORIAL.md), a tour from the REPL to the bootstrap, whose parts say which language they are in.
+
+For programs in Scheme:
+
+- [R7RS](docs/R7RS.md): how standard Scheme is built on the core, what deviates; the extensions, `(tower threads)` and others
+- [HINTS](docs/HINTS.md): declarations and promises, `(tower declare)`
+- [COMPLEX](docs/COMPLEX.md): fast complex numbers
+- [PROJECTS](docs/PROJECTS.md): `tower new`, `build`, `test`; libraries of a project, and projects that use others
+
+For all languages:
+
+- [REPL](docs/REPL.md): its commands, from a macro to the machine code; [DEBUGGING](docs/DEBUGGING.md): looking at running programs
 - [HOST](docs/HOST.md): calling C, and being called by it
-- [LOWLEVEL](docs/LOWLEVEL.md): words, addresses and memory, in the same language
-- [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads; [DIRECT](docs/DIRECT.md): fast calls
-- [REPLAY](docs/REPLAY.md): checking concurrent programs under all schedules
-- [R7RS](docs/R7RS.md): standard Scheme programs, built on top: how, and what deviates
+- [REPLAY](docs/REPLAY.md): repeating a run; checking concurrent programs under all schedules
+
+For programs in the core language:
+
+- [LANGUAGE](docs/LANGUAGE.md): syntax, core forms, primitives, errors; [LIBRARY](docs/LIBRARY.md): its procedures
+- [MODULES](docs/MODULES.md): programs in several files, compiled together or separately
+- [NUMBERS](docs/NUMBERS.md): integers of any size and ratios, which are an option there
 - [REGEXP](docs/REGEXP.md): regular expressions, in linear time, compiled if they are constants
 - [SPECIALIZE](docs/SPECIALIZE.md): compilers from interpreters: partial evaluation, `define-language`, `#lang`
+- [LOWLEVEL](docs/LOWLEVEL.md): words, addresses and memory
+
+How Tower works:
+
+- [VALUES](docs/VALUES.md): how data is represented; [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads
+- [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target; [DIRECT](docs/DIRECT.md): fast calls
+- [FLONUM-LOOPS](docs/FLONUM-LOOPS.md): how programs compute with flonums, and what it costs; [EXPANDER](docs/EXPANDER.md): hygiene
 - [PERFORMANCE](docs/PERFORMANCE.md): what was tried to make programs faster, and what it brought
-- [PROJECTS](docs/PROJECTS.md): `tower new`, `build`, `test`; libraries of a project, and projects that use others
 - [REPORT-2026-12-27](docs/REPORT-2026-12-27.md): the latest measurements against Chez, Gambit, Bigloo and C, and what changed
 - [ARRAYS](docs/ARRAYS.md): a proposal for numerical code, with first measurements against numpy
-- [REPL](docs/REPL.md): line editing, and what the REPL shows: expansion, C, machine code, time; each with an example
-- [DEBUGGING](docs/DEBUGGING.md): backtraces, traces, breakpoints, profiles
+- [CREDITS](docs/CREDITS.md): whose ideas and code are in it
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened
 
 ## Requirements

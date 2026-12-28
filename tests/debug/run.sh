@@ -41,11 +41,11 @@ done
 timeout 120 bin/tower profile tests/debug/profile.scm 2>&1 |
     awk '/%/ { if ($1 + 0 > 7) print "own", $3, $4; else if ($2 + 0 > 9) print "all", $3, $4 }' | LC_ALL=C sort > "$tmp/profile"
 check profile
-# The same as stacks. Are all well-formed? Two of the lines, compared:
+# The same as stacks. Are all well-formed? Two of the lines, compared: one has three times as much work, and some 250 samples show between 2.5 and 4 times:
 timeout 120 bin/tower profile -o "$tmp/stacks" tests/debug/profile.scm > /dev/null 2>&1
 awk '!/^[^ ;]+( \([^ ;]*\))?(;[^ ;]+( \([^ ;]*\))?)* [0-9]+$/ { print "bad: " $0 }
      /profile.scm:16\);work / { first += $NF } /profile.scm:17\);work / { second += $NF }
-     END { print (second > 0 && first > 2 * second && first < 5 * second) ? "good" : first " " second }' "$tmp/stacks" > "$tmp/profile-stacks"
+     END { print (second > 0 && first > 1.5 * second && first < 6 * second) ? "good" : first " " second }' "$tmp/stacks" > "$tmp/profile-stacks"
 check profile-stacks
 # ... and in the REPL, where we look at the inner procedure and its first call
 timeout 120 build/tower-compiler --repl < tests/debug/profile-repl.in 2>&1 |
@@ -102,7 +102,7 @@ check waiting
 timeout 120 bin/tower < tests/debug/native.in 2>&1 | sed 's/ in [0-9]* ms$//' > "$tmp/native"
 check native
 # Compiling some procedures only, (time e), machine code: of that only whether it is there
-for language in --core --r7rs; do
+for language in --core --tower; do
     timeout 120 bin/tower $language < tests/debug/commands.in 2>&1 |
         sed -E 's/ in [0-9]+ ms$//; s/^    .*(real time|cpu time|no collections|bytes allocated|page faults| per run).*/    N \1/; /^ +[0-9a-f]+:\t/d; /^\t\t\t[0-9a-f]+: R_/d; /^$/d; s/^[> ]*[0-9a-f]{16} /machine code: /' | uniq
 done > "$tmp/commands"
@@ -116,7 +116,7 @@ OPT=-O1 timeout 120 bin/tower debug -t report tests/debug/r7rs-debug.scm < tests
 check r7rs-debug
 OPT=-O1 timeout 120 bin/tower debug -b report tests/debug/r7rs-step.scm < tests/debug/r7rs-step.in > "$tmp/r7rs-step" 2>&1; echo "status $?" >> "$tmp/r7rs-step"
 check r7rs-step
-(cd tests/debug && timeout 120 ../../bin/tower --r7rs < r7rs-repl.in; echo "status $?") 2>&1 | sed 's/ in [0-9]* ms$//' > "$tmp/r7rs-repl"
+(cd tests/debug && timeout 120 ../../bin/tower --tower < r7rs-repl.in; echo "status $?") 2>&1 | sed 's/ in [0-9]* ms$//' > "$tmp/r7rs-repl"
 check r7rs-repl
 [ $failures = 0 ] && echo "debugging: all tests passed"
 exit $failures

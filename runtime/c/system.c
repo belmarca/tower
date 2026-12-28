@@ -426,7 +426,8 @@ SEGMENT(rt_terminalP)
 }
 
 /* (%edit-terminal fd on?): for a line editor, each byte is there at once, and none is shown; control-C is still a signal.
-** Returns the width, or #f if fd is no terminal. Off, or when the program ends: as it was before. */
+** Returns 65536 * its rows + its columns, or #f if fd is no terminal. Off, or when the program ends: as it was before.
+** With a number instead of on?: keep this row, the last one, or give it back if it is 0. */
 static struct termios usual_terminal;
 static int edited_terminal = -1;
 
@@ -436,11 +437,30 @@ static void restore_terminal(void)
     edited_terminal = -1;
 }
 
+/* The last row of the terminal, if the REPL keeps it for its modeline: then only the rows above it scroll. When we leave, all do again. */
+static int reserved_row;
+static void free_row(void)
+{
+    char s[64];
+    int n = snprintf(s, sizeof s, "\0337\033[r\033[%d;1H\033[K\0338", reserved_row);
+    if (reserved_row && write(1, s, (size_t)n) < 0) return;
+    reserved_row = 0;
+}
+
 SEGMENT(rt_edit_terminal)
 {
     int fd = IS_FIXNUM(a1) ? (int)UNFIX(a1) : -1;
     if (a2 == FALSE) {
         restore_terminal();
+        RETURN(FALSE);
+    }
+    if (IS_FIXNUM(a2)) {
+        static int registered;
+        if (a2 == FIX(0)) free_row();
+        else {
+            if (!registered++) atexit(free_row);
+            reserved_row = (int)UNFIX(a2);
+        }
         RETURN(FALSE);
     }
     if (edited_terminal < 0) {
@@ -456,7 +476,7 @@ SEGMENT(rt_edit_terminal)
         edited_terminal = fd;
     }
     struct winsize size;
-    RETURN(ioctl(fd, TIOCGWINSZ, &size) ? FALSE : FIX(size.ws_col));
+    RETURN(ioctl(fd, TIOCGWINSZ, &size) ? FALSE : FIX(size.ws_row * 65536 + size.ws_col));
 }
 
 word clock_ns(void)

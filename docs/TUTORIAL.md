@@ -1,5 +1,7 @@
 # A tour
 
+**Language: each part says which.** 1 to 8 and 11 are in the core language, 9 and 10 in Tower Scheme. [Which language?](LANGUAGES.md)
+
 Twenty minutes, for somebody who knows Scheme and wants to see what is different here, and
 what is inside. Everything below was run: `make check-tutorial` runs it again and compares.
 In the transcripts, `...` stands for output that was left out or differs from run to run.
@@ -18,10 +20,13 @@ Times, and the numbers in names like `x.123`, will be different for you.
 11. [An interpreter that disappears](#11-an-interpreter-that-disappears)
 12. [The bootstrap](#12-the-bootstrap)
 
-Build it first, with `make -j8`. The first eight parts are about the core language, in which the system is written, so the REPL there is `tower --core`; Scheme is [part 9](#9-standard-scheme). Below, `tower` is `bin/tower`; put it in your path, or
+Build it first, with `make -j8`. It begins with the core language, in which the system is written, so the REPL there is `tower --core`. If you want
+to see standard Scheme first, start with [part 9](#9-standard-scheme). Below, `tower` is `bin/tower`; put it in your path, or
 make a link to it.
 
 ## 1. The REPL, and errors
+
+*Language: core.*
 
 Start `tower`, without arguments.
 
@@ -125,6 +130,8 @@ error: interrupted; ,go to go on
 
 ## 2. The language
 
+*Language: core.*
+
 It is a small Scheme: lexical scope, proper tail calls, `call/cc`, only `#f` is false. What is
 different, on purpose:
 
@@ -194,6 +201,8 @@ record point
 ```
 
 ## 3. What the compiler makes of it
+
+*Language: core.*
 
 What we type is evaluated by an interpreter. `,compile` turns all procedures defined so far
 into machine code, and replaces them in the running system.
@@ -289,6 +298,8 @@ mind](../bench/README.md#fairness-and-what-to-keep-in-mind).
 
 ## 4. Continuations, and deep recursion
 
+*Language: core.*
+
 `call/cc` takes constant time, whatever the depth of the stack. So a generator can be made
 of it:
 
@@ -327,6 +338,8 @@ memory
 ```
 
 ## 5. Threads
+
+*Language: core.*
 
 `spawn` starts a green thread, which runs on any core. They are cheap: to
 start one and wait for its end takes about 100 ns, to send a message and get an answer about 200
@@ -380,6 +393,8 @@ error: deadlock: all threads are waiting for each other
 
 ## 6. C
 
+*Language: core.*
+
 `define-host` makes a procedure of a C function, an expression, or some statements. Arguments
 and results are checked and converted. It works in the REPL too, where it takes as long as gcc
 takes.
@@ -418,6 +433,8 @@ wait for another thread.
 Types with a release function, structures, callbacks, blocking calls: [HOST.md](HOST.md).
 
 ## 7. Programs: run, debug, profile
+
+*Language: core.*
 
 Put this in a file `words.scm`. It counts the words of a line, and has a mistake.
 
@@ -541,6 +558,8 @@ in a second on many systems, so a program should run for a second or more. `-o s
 
 ## 8. Modules
 
+*Language: core.*
+
 A file that says what it exports is a module. Others `use` it, all of it or some names:
 
 ```scheme stack.scm
@@ -613,8 +632,10 @@ Macros can be exported too. All of this is in [MODULES.md](MODULES.md).
 
 ## 9. Standard Scheme
 
+*Language: Tower Scheme; this part uses only what is in R7RS.*
+
 Without `--core`, programs are in Scheme as R7RS defines it: hygienic macros, libraries, strings of
-characters, exact integers of any size and ratios. It is another front end for the same compiler. A program without any `import` has all the standard libraries.
+characters, exact integers of any size and ratios. It is another front end for the same compiler. A program without any `import` has all the standard libraries and most of our [extensions](LANGUAGES.md#the-extensions).
 
 ```scheme fact.scm
 (import (scheme base) (scheme write))
@@ -662,6 +683,8 @@ error: /: division by zero: 0 0
 What differs from the report is listed in [R7RS.md](R7RS.md#deviations).
 
 ## 10. Macros that are procedures
+
+*Language: Tower Scheme, with the extension `(tower syntax)`.*
 
 The macros of the report are rules, and rules cannot say what is wrong. Here is a loop, first with one:
 
@@ -725,6 +748,8 @@ not get into each other's way: that is hygiene. How it works is in [EXPANDER.md]
 `(tower syntax)` has in [R7RS.md](R7RS.md#tower-syntax).
 
 ## 11. An interpreter that disappears
+
+*Language: core.*
 
 An interpreter for a small language is quickly written. This one is for arithmetic with one
 variable, `x`, and calls of the program itself:
