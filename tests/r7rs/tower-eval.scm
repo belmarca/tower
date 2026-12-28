@@ -30,6 +30,14 @@
 (check (list (asked) (doubled 4)) => '(2 8))
 (check (eval '(list (asked) (doubled 4)) (interaction-environment)) => '(2 8))
 
+;; Variables that a macro introduces are numbered, those of eval apart from those of the program.
+(define-syntax define-constant (syntax-rules () ((_ name value) (begin (define hidden value) (define (name) hidden)))))
+(define-constant constant-one 1)
+(check (list (constant-one) (eval '(begin (define-syntax define-constant (syntax-rules () ((_ name value) (begin (define hidden value) (define (name) hidden)))))
+                                          (define-constant constant-two 2) (constant-two))
+                                   (interaction-environment)))
+       => '(1 2))
+
 ;; With threads: in several at once, and of programs that use them
 
 (define (iota n) (do ((i (- n 1) (- i 1)) (l '() (cons i l))) ((< i 0) l)))

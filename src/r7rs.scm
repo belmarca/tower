@@ -1146,7 +1146,8 @@
 (define (numbered symbol module)
   (let ((name (module-global symbol module)))
     (table-update! (module-counts module) name (lambda (n) (+ n 1)) 0)
-    (symbol-append symbol "~" (number->string (table-ref (module-counts module) name 0)))))
+    ;; `eval' counts on its own, from 1: it must not come to the names that the compiled program has.
+    (symbol-append symbol "~" instance (number->string (table-ref (module-counts module) name 0)))))
 
 ;; A program written for Gambit (tower --gambit), where what is loaded later replaces what was there: docs/R7RS.md.
 (define gambit-program? #f)
