@@ -25,13 +25,30 @@
 (define (|##substring-move!| from start end to at) (string-copy! to at from start end))
 (define (subvector-move! from start end to at) (vector-copy! to at from start end))
 (define (string-shrink! s n) (substring s 0 n))     ; callers use the result
-(define (number->string x . radix)                  ; .5 and 100. as Gambit has them
-  (let* ((s (apply r7:number->string x radix)) (n (string-length s)))
-    (cond ((or (exact? x) (not (real? x))) s)
-          ((and (> n 2) (string=? (substring s (- n 2) n) ".0")) (substring s 0 (- n 1)))
-          ((and (> n 2) (string=? (substring s 0 2) "0.")) (substring s 1 n))
-          ((and (> n 3) (string=? (substring s 0 3) "-0.")) (string-append "-" (substring s 2 n)))
-          (else s))))
+(define (number->string x . radix)       ; inexact ones as Gambit has them: .5 and 100. and 1e10
+  (cond ((exact? x) (apply r7:number->string x radix))
+        ((not (real? x))
+         (let ((r (real-part x)) (i (imag-part x)))
+           (define (signed s) (if (memv (string-ref s 0) '(#\+ #\-)) s (string-append "+" s)))
+           (string-append (if (eqv? r 0) "" (number->string r)) (cond ((eqv? i 1) "+") ((eqv? i -1) "-") (else (signed (number->string i)))) "i")))
+        ((or (nan? x) (infinite? x) (and (pair? radix) (not (= (car radix) 10)))) (apply r7:number->string x radix))
+        (else (decimal (r7:number->string x)))))
+(define (decimal s)                       ; the digits are the shortest that are read as x: only where the point is differs
+  (define (zeros n) (make-string n #\0))
+  (define negative? (char=? (string-ref s 0) #\-))
+  (let loop ((l (string->list (if negative? (substring s 1 (string-length s)) s))) (digits '()) (point #f) (exponent 0))
+    (cond ((and (pair? l) (char=? (car l) #\.)) (loop (cdr l) digits (length digits) exponent))
+          ((and (pair? l) (char=? (car l) #\e)) (loop '() digits point (string->number (list->string (cdr l)))))
+          ((pair? l) (loop (cdr l) (cons (car l) digits) point exponent))
+          (else
+           (let trim ((d (reverse digits)) (e (+ exponent (or point (length digits)))))        ; x = 0.d * 10^e
+             (if (and (pair? d) (char=? (car d) #\0)) (trim (cdr d) (- e 1))
+                 (let* ((d (let last ((l (reverse d))) (if (and (pair? l) (char=? (car l) #\0)) (last (cdr l)) (list->string (reverse l))))) (n (string-length d)))
+                   (string-append (if negative? "-" "")
+                     (cond ((= n 0) "0.")
+                           ((and (< 0 e) (<= e 10)) (if (<= n e) (string-append d (zeros (- e n)) ".") (string-append (substring d 0 e) "." (substring d e n))))
+                           ((and (<= e 0) (< -3 e)) (string-append "." (zeros (- e)) d))
+                           (else (string-append (substring d 0 1) (if (= n 1) "" ".") (substring d 1 n) "e" (r7:number->string (- e 1)))))))))))))
 (define (|##number->string| x . radix) (apply number->string x radix))
 
 ;; ---- The writer. `write' of R7RS for what is the same, ours for the rest.
@@ -50,8 +67,17 @@
         (and (< i n) (let ((c (string-ref s i))) (or (char<=? c #\space) (memv c '(#\( #\) #\" #\; #\' #\` #\, #\| #\[ #\] #\{ #\} #\x7f)) (loop (+ i 1))))))))
 (define (write-name s port colon?)
   (if (if colon? (needs-bars? (string-append s "x")) (needs-bars? s))
-      (begin (write-char #\| port) (string-for-each (lambda (c) (if (memv c '(#\| #\\)) (write-char #\\ port)) (write-char c port)) s) (write-char #\| port))
+      (begin (write-char #\| port) (string-for-each (lambda (c) (cond ((eqv? c #\newline) (write-string "\\n" port)) (else (if (memv c '(#\| #\\)) (write-char #\\ port)) (write-char c port)))) s) (write-char #\| port))
       (write-string s port)))
+(define (write-text s port)               ; R7RS has no \\f
+  (if (let loop ((i 0)) (and (< i (string-length s)) (or (eqv? (string-ref s i) #\xc) (loop (+ i 1)))))
+      (let loop ((i 0) (from 0) (first? #t))
+        (define (part) (let ((p (open-output-string))) (r7:write (substring s from i) p) (let ((q (get-output-string p))) (write-string (substring q 1 (- (string-length q) 1)) port))))
+        (if first? (write-char #\" port))
+        (cond ((= i (string-length s)) (part) (write-char #\" port))
+              ((eqv? (string-ref s i) #\xc) (part) (write-string "\\f" port) (loop (+ i 1) (+ i 1) #f))
+              (else (loop (+ i 1) from #f))))
+      (r7:write s port)))
 (define (put x port write?)
   (define (put-list l)
     (put (car l) port write?)
@@ -65,7 +91,7 @@
   (define (serial kind . name)
     (write-string "#<" port) (write-string kind port) (write-string " #" port) (r7:write (object->serial-number x) port)
     (for-each (lambda (n) (write-char #\space port) (put n port #f)) name) (write-char #\> port))
-  (cond ((string? x) (if write? (r7:write x port) (write-string x port)))
+  (cond ((string? x) (if write? (write-text x port) (write-string x port)))
         ((symbol? x)
          (if write?
              (begin (if (uninterned-symbol? x) (write-string "#:" port)) (write-name (symbol->string x) port #f))
@@ -76,7 +102,7 @@
                (else (write-char #\( port) (put-list x) (write-char #\) port))))
         ((number? x) (write-string (number->string x) port))
         ((or (null? x) (boolean? x)) (r7:write x port))
-        ((char? x) (cond ((not write?) (write-char x port)) ((eqv? x #\x0) (write-string "#\\nul" port)) ((eqv? x #\escape) (write-string "#\\esc" port)) (else (r7:write x port))))
+        ((char? x) (cond ((not write?) (write-char x port)) ((assv x '((#\x0 . "null") (#\escape . "escape") (#\xb . "vtab") (#\xc . "page"))) => (lambda (p) (write-string "#\\" port) (write-string (cdr p) port))) (else (r7:write x port))))
         ((|##values?| x) (put-vector "#<values " (|##values-length| x) (lambda (i) (|##vector-ref| x i))))
         ((vector? x) (put-vector "#(" (vector-length x) (lambda (i) (vector-ref x i))))
         ((bytevector? x) (put-vector "#u8(" (bytevector-length x) (lambda (i) (bytevector-u8-ref x i))))
@@ -124,8 +150,6 @@
   (let* ((port (open-output-file (if (pair? path) (setting "path" path) path))) (result (|##parameterize1| current-output-port port thunk)))
     (close-output-port port)
     result))
-(define (read-line . port) (apply r7:read-line port))
-(define (|##read-line| port . l) (r7:read-line port))
 (define (force-output . port) (flush-output-port (if (and (pair? port) (output-port? (car port))) (car port) (current-output-port))))
 (define-same (open-output-u8vector open-output-bytevector) (open-input-u8vector open-input-bytevector) (get-output-u8vector get-output-bytevector))
 (define (output-port-column port) 1)
@@ -135,9 +159,9 @@
 (define (macro-character-port? x) #t)
 (define (macro-character-port-output-width port) (lambda (port) 80))
 (define (macro-character-port-output-width-set! port f) #f)
-(define-same (port? r7:port?) (binary-port? r7:binary-port?))
+(define-same (binary-port? r7:binary-port?))
 
-;; ---- Readtables: a record that knows what was set. The reader itself is not here.
+;; ---- Readtables: a record that knows what was set. The reader is in gambit-read.scm.
 (define-record-type readtable (new-readtable bracket brace sharps) readtable? (bracket readtable-bracket macro-readtable-bracket-handler-set!)
   (brace readtable-brace macro-readtable-brace-handler-set!) (sharps readtable-sharps set-readtable-sharps!))
 (define (|##make-standard-readtable|) (new-readtable #f #f '()))

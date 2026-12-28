@@ -39,7 +39,7 @@ def is_symbol(t):
 
 
 def is_keyword(t):
-    return is_symbol(t) and len(t) > 1 and t.endswith(":") and t != "::"
+    return is_symbol(t) and len(t) > 1 and t.endswith(":")
 
 
 def bare(t):                            # the name of a symbol, without bars

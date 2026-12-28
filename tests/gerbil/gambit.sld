@@ -55,12 +55,17 @@
     |##mem-allocated?| |##none-marker| |##number->string| |##readtable-setup-for-language-set!| |##special?| |##string->keyword| |##string->symbol|
     |##string->uninterned-keyword| |##string->uninterned-symbol| |##string->utf8| |##string=?-hash| |##string=?| |##string| |##structure-type-set!| |##subtyped?|
     |##subtype| |##symbol->string| |##thread-deadlock-action!| |##thread-yield!| |##type-cast| |##u8vector-length| |##utf8->string| |##values->list| |##values-length|
-    |##values-ref| |##vector-cas!| |##write-char| |##write|)
-  (import (rename (except (scheme base) call/cc call-with-current-continuation make-parameter)
+    |##values-ref| |##vector-cas!| |##write-char| |##write|
+    read-char peek-char open-input-string open-input-file call-with-input-file close-port close-input-port input-port? |##call-with-input-file| |##close-port| read read-all
+    |##make-readenv| macro-readenv-port macro-readenv-readtable macro-readenv-wrap macro-readenv-filepos macro-readenv-filepos-set! macro-readenv-script-line-set!
+    |##readenv-current-filepos| |##readenv->locat| |##locat?| |##locat-container| |##container->path| |##filepos-line| |##filepos-col| |##display-locat|
+    |##raise-datum-parsing-exception| macro-readtable-escaped-char-table macro-readtable-r7rs-compatible-read? |##read-sharp-bang| |##read-datum-or-label|
+    |##read-datum-or-label-or-none| |##read-datum-or-label-or-none-or-dot| |##read-datum-or-eof| |##read-all-as-a-begin-expr-from-path|)
+  (import (rename (except (scheme base) call/cc call-with-current-continuation make-parameter open-input-string)
                   (values r7:values) (call-with-values r7:call-with-values) (equal? r7:equal?) (number->string r7:number->string)
-                  (read-line r7:read-line) (port? r7:port?) (binary-port? r7:binary-port?))
+                  (read-line r7:read-line) (port? r7:port?) (read-char r7:read-char) (peek-char r7:peek-char) (close-port r7:close-port) (close-input-port r7:close-input-port) (input-port? r7:input-port?) (binary-port? r7:binary-port?))
           (prefix (only (scheme base) call/cc make-parameter) r7:)
-          (prefix (only (scheme lazy) force make-promise) r7:) (only (scheme lazy) delay promise?) (scheme complex) (scheme char) (scheme cxr) (scheme file) (scheme inexact) (scheme time)
+          (prefix (only (scheme lazy) force make-promise) r7:) (only (scheme lazy) delay promise?) (scheme complex) (scheme char) (scheme cxr) (except (scheme file) open-input-file call-with-input-file) (scheme inexact) (scheme time)
           (scheme case-lambda) (prefix (only (scheme write) write display) r7:) (scheme process-context)
           (srfi 69)
           (prefix (only (tower threads) spawn thread-join thread-yield new-mutex mutex-lock! mutex-unlock!) t:)
@@ -77,4 +82,5 @@
   (include "gambit-data.scm")
   (include "gambit-kernel.scm")
   (include "gambit-control.scm")
-  (include "gambit-io.scm"))
+  (include "gambit-io.scm")
+  (include "gambit-read.scm"))
