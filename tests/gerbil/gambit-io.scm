@@ -205,7 +205,6 @@
   (let ((n (string-length path))) (if (and (> n 0) (slash? (string-ref path (- n 1)))) (substring path 0 (- n 1)) path)))
 (define (path-volume path) "")
 (define (path-strip-volume path) path)
-(define (current-directory . l) (path-append (getenv "PWD" "/") ""))
 
 ;; ---- Files, time, the machine
 (define (|##file-exists?| path) (file-exists? path))

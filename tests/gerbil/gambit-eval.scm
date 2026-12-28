@@ -71,6 +71,7 @@
   (let* ((relative? (and (pair? options) (car options))) (origin (if (and (pair? options) (pair? (cdr options)) (cadr options)) (path-expand (cadr options)) (current-directory)))
          (path (absolute (path-expand path origin))))
     (if relative? (let ((o (absolute (path-append origin "")))) (if (prefix? o path) (substring path (string-length o) (string-length path)) path)) path)))
+(define current-directory (let ((start (path-append (getenv "PWD" "/") ""))) (make-parameter start (lambda (path) (if (eq? path start) path (path-normalize path))))))
 (define (check-file ok? procedure path) (if (not ok?) (no-such-file procedure path)))
 (define-record-type file-info (new-file-info type mode size time) file-info? (type file-info-type) (mode file-info-mode) (size file-info-size) (time file-info-last-modification-time))
 (define (file-info path . chase?)
@@ -106,6 +107,11 @@
 (define (call-with-output-file x f)
   (let* ((port (open-output-file x)) (result (f port))) (close-output-port port) result))
 (define (|##call-with-output-file| x f) (call-with-output-file x f))
+;; A process: it has ended when `open-process' returns, and what it wrote went where our own output goes.
+(define arguments: (string->keyword "arguments"))
+(define-record-type process (new-process status) process? (status process-status))
+(define (open-process settings)
+  (new-process (* 256 (apply run-program (map string->utf8 (cons (option path: settings "") (option arguments: settings '())))))))
 (define (|##shell-command| command) (run-program (string->utf8 "sh") (string->utf8 "-c") (string->utf8 command)))
 
 ;; ---- Lists, strings, numbers

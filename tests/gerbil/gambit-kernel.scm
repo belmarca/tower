@@ -31,7 +31,7 @@
   (macro-subtype-s64vector 27) (macro-subtype-u64vector 28) (macro-subtype-f64vector 29) (macro-subtype-flonum 30) (macro-subtype-bignum 31)
   (macro-type-fixnum 0) (macro-max-fixnum32 536870911) (|##greatest-fixnum| |##max-fixnum|))
 (define (|##subtype| x)
-  (cond ((|##structure?| x) 4) ((vector? x) 0) ((string? x) 19) ((symbol? x) 8) ((keyword? x) 9) ((procedure? x) 14) ((or (box? x) (|##values?| x)) 5) ((bytevector? x) 21)
+  (cond ((|##structure?| x) 4) ((vector? x) 0) ((string? x) 19) ((symbol? x) 8) ((keyword? x) 9) ((procedure? x) 14) ((or (box? x) (|##values?| x)) 5) ((bytevector? x) 21) ((f64vector? x) 29)
         ((number? x) (cond ((not (real? x)) 3) ((inexact? x) 30) ((integer? x) 31) (else 2))) ((promise? x) 12) ((continuation? x) 11) ((pair? x) 1) (else 18)))
 (define (|##closure?| x) #t)
 (define (flonum? x) (and (real? x) (inexact? x)))
