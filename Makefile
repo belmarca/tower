@@ -20,10 +20,12 @@ HEADERS  = $(wildcard runtime/c/*.h)
 default: all library
 all: build/tower-compiler build/version build/tower-r7rs
 
-# Last, and not needed by the tests: the library that executables are linked with, so that the first of them
-# does not have to wait. If its C is still the same, nothing is compiled.
+# The libraries that executables are linked with, for the core language and for Scheme, so that the first of them does not have to
+# wait. If their C is still the same, nothing is compiled.
+library: export JOBS := $(or $(JOBS),$(shell nproc))
 library: all
 	bin/tower --archive plain
+	TOWER_COMPILER=$(CURDIR)/build/tower-r7rs bin/tower --archive plain
 
 .DELETE_ON_ERROR:
 
@@ -156,6 +158,9 @@ ifeq ($(filter -j% --jobserver%,$(MAKEFLAGS)),)
 MAKEFLAGS += -j$(shell nproc)
 endif
 MAKEFLAGS += -Otarget --no-print-directory
+
+# First the libraries, with all processors: else the first tests all wait for them.
+$(CHECKS) $(LONG) $(foreach s,$(WITH_PARTS),$(call parts,$(s))): library
 
 check: $(CHECKS)
 	@echo "All tests passed. What took longest, in seconds:"; sort -rn build/times | head -n 12; rm -f build/times

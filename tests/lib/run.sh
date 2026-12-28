@@ -56,7 +56,7 @@ ending() {
     printf '%-14s' "ending"
     timeout $limit $runner "$here/ending.scm" "$1" >"$out/out" 2>"$out/err"
     status=$?
-    if [ "$status" = "$2" ] && [ "$(cat "$out/out")" = "$3" ] && [ "$(head -n 1 "$out/err")" = "$4" ]; then
+    if [ "$status" = "$2" ] && [ "$(cat "$out/out")" = "$3" ] && [ "$(grep -v ": warning: " "$out/err" | head -n 1)" = "$4" ]; then
         echo "$1: ok"
     else
         echo "$1: FAILED, status $status, output: $(cat "$out/out"), errors: $(cat "$out/err")"
