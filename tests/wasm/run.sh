@@ -1,12 +1,13 @@
 #!/bin/sh
 # The back end for WebAssembly: do programs print the same as those made by way of C?
 #
-#     tests/wasm/run.sh [engine ...]        by default: node. Others: "deno run -A", gjs, "/path/to/jsc"
+#     tests/wasm/run.sh [engine ...]        by default: node. Others: "deno run -A", gjs, "/path/to/jsc", "tests/wasm/browser.py chromium", the same with firefox
 #
 # Needs a build (make), and says nothing about what is missing there: docs/BACKENDS.md.
 export TOWER_LANGUAGE=core
 cd "$(dirname "$0")/../.." || exit 1
 [ $# = 0 ] && set -- node
+loader=${LOADER:-runtime/wasm/tower.js}
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -27,8 +28,12 @@ check() {                               # check program argument engine ...
         case $engine in *jsc) end=-- ;; *) end= ;; esac
         case $program,$engine in                      # that shell knows no directories, and says itself that there is no such file
             tests/wasm/files.scm,*jsc|tests/wasm/host.scm,*jsc|tests/r7rs/6.11-exceptions.scm,*jsc) continue ;;
+            tests/wasm/host.scm,*browser.py*) continue ;;                                    # no /usr there
+            tests/wasm/files.scm,*browser.py*)                                               # there, all files are in memory
+                mkdir "$tmp/here" 2>/dev/null; : >"$tmp/here/file"
+                engine=$(echo "$engine" | sed "s|browser.py|& -f Makefile -f src -f lib -f docs -f bench -f tests/wasm -f $tmp/here|") ;;
         esac
-        timeout 60 $engine runtime/wasm/tower.js $end "$out.wasm" $size >"$out.got" 2>&1; echo "status $?" >>"$out.got"
+        timeout 60 $engine "$loader" $end "$out.wasm" $size >"$out.got" 2>&1; echo "status $?" >>"$out.got"
         case $engine in *jsc) sed -i '/^Exception: Error: the program ends with status /{s/.*status /status /;q}' "$out.got" ;; esac       # its own is always 3
         if cmp -s "$out.want" "$out.got"; then echo "$program, $engine: ok"
         else echo "$program, $engine: FAILED"; diff "$out.want" "$out.got" | head -n 10 | cut -c 1-300; : >"$tmp/failed"; fi
@@ -94,7 +99,7 @@ for name in memory javascript; do
     for engine; do
         case $engine in *jsc) end=-- ;; *) end= ;; esac
         case $name,$engine in javascript,*jsc) continue ;; esac                  # that shell has no timers
-        if timeout 60 $engine runtime/wasm/tower.js $end "$tmp/$name.wasm" 2>&1 | cmp -s - tests/wasm/$name.out; then echo "tests/wasm/$name.scm, $engine: ok"
+        if timeout 60 $engine "$loader" $end "$tmp/$name.wasm" 2>&1 | cmp -s - tests/wasm/$name.out; then echo "tests/wasm/$name.scm, $engine: ok"
         else echo "tests/wasm/$name.scm, $engine: FAILED"; : >"$tmp/failed"; fi
     done
 done
@@ -102,7 +107,9 @@ done
 build/tower-compiler src/main.scm --library lib/ --wasm -o "$tmp/tower.wasm" || : >"$tmp/failed"
 for engine; do
     case $engine in *jsc) end=-- ;; *) end= ;; esac
-    if timeout 120 $engine runtime/wasm/tower.js $end "$tmp/tower.wasm" src/main.scm --library lib/ --wasm -o "$tmp/again.wasm" && cmp "$tmp/tower.wasm" "$tmp/again.wasm"
+    again=$tmp/again.wasm command=$engine
+    case $engine in *browser.py*) again=again.wasm command=$(echo "$engine" | sed "s|browser.py|& -f src -f lib -o $again=$tmp/$again|") ;; esac
+    if timeout 120 $command "$loader" $end "$tmp/tower.wasm" src/main.scm --library lib/ --wasm -o "$again" && cmp "$tmp/tower.wasm" "$tmp/again.wasm"
     then echo "the compiler by itself, $engine: ok"; else echo "the compiler by itself, $engine: FAILED"; : >"$tmp/failed"; fi
     rm -f "$tmp/again.wasm"
 done

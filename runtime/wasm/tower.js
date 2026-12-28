@@ -2,13 +2,22 @@
 //
 //     node runtime/wasm/tower.js program.wasm argument ...        also: deno run -A, gjs, jsc (jsc tower.js -- program.wasm argument ...)
 //
+// In a page or a worker, <script src="tower.js"> only defines a function, and a program does not stop the page while it waits (but while it computes):
+//
+//     const { status, files } = await tower("program.wasm", { args: ["argument"], write: (fd, bytes) => ... })
+//
+// The program: an address, its bytes, or a WebAssembly.Module. All else can be left out: args; environment: an object; input: a string or bytes;
+// write: gets what the program writes to its standard output, 1, and error output, 2, by default lines for the console; files: a Map or an object, from
+// absolute paths to strings or bytes, all that the program finds. What it has written is in the Map `files' of the result. If it fails in WebAssembly, so does the promise.
+//
 // The program asks for some functions of WASI, preview 1. They are here, so nothing but the engine is needed. For each engine there is a host:
 //
 //     args  environment()  sleep(milliseconds)  exit(status)  load(path)  directory: the current one, or "" if we cannot know
 //     read(fd, bytes)  write(fd, bytes)       of the standard files: how many
 //     terminal(fd)
+//     module, failed(error)                   in a browser: the program, compiled; and what to do if it cannot go on. There, nobody can sleep
 //     files: what node:fs has, as far as we use it; or simpleFiles, made of a few operations with whole files
-(function () {
+(function start(given) {
     "use strict";
     const G = globalThis;
     const fromUtf8 = bytes => decodeURIComponent(escape(Array.from(bytes, b => String.fromCharCode(b)).join("")));
@@ -131,6 +140,68 @@
         };
     }
 
+    function browserHost(module, options, ended, failed) {          // files are in memory
+        const encode = x => typeof x === "string" ? new TextEncoder().encode(x) : new Uint8Array(x);
+        const lines = linePrinter(s => console.log(s), s => console.error(s)), write = options.write;
+        const whole = path => "/" + path.split("/").reduce((l, x) => { if (x === "..") l.pop(); else if (x && x !== ".") l.push(x); return l; }, []).join("/");
+        const files = new Map(), directories = new Set(["/"]), times = new Map(), input = encode(options.input || "");
+        const above = path => path.slice(0, path.lastIndexOf("/")) || "/";
+        const inside = path => Array.from(files.keys()).concat(Array.from(directories)).filter(x => x !== "/" && above(x) === path);
+        const put = (path, bytes) => { files.set(path, bytes); times.set(path, Date.now()); };
+        const find = path => { path = whole(path); if (!files.has(path)) throw failure(directories.has(path) ? "EISDIR" : "ENOENT"); return path; };
+        const place = path => { path = whole(path); if (!directories.has(above(path))) throw failure("ENOENT"); return path; };       // for something new
+        for (const [path, x] of options.files instanceof Map ? options.files : Object.entries(options.files || {})) {
+            const p = whole(path);
+            put(p, encode(x));
+            for (let d = above(p); !directories.has(d); d = above(d)) directories.add(d);
+        }
+        const directory = whole(options.directory || "/");
+        for (let d = directory; !directories.has(d); d = above(d)) directories.add(d);
+        let at = 0;
+        return {
+            args: ["program.wasm"].concat(options.args || []), directory, module, failed,
+            environment: () => options.environment || {},
+            exit: status => { if (!write) lines.flush(); ended({ status, files }); },
+            read: (fd, bytes) => { const part = input.subarray(at, at + bytes.length); bytes.set(part); at += part.length; return part.length; },
+            write: write ? (fd, bytes) => { write(fd, bytes.slice()); return bytes.length; } : lines.write,
+            terminal: () => false,
+            simpleFiles: {
+                read: path => files.get(find(path)),
+                status(path) {
+                    const p = whole(path);
+                    return directories.has(p) ? { type: 3, size: 0, time: 0 } : { type: 4, size: files.get(find(p)).length, time: times.get(p) * 1000 };
+                },
+                write(path, bytes) { const p = place(path); if (directories.has(p)) throw failure("EISDIR"); put(p, bytes); },
+                list(path) { const p = whole(path); if (!directories.has(p)) throw failure(files.has(p) ? "ENOTDIR" : "ENOENT"); return inside(p).map(x => x.slice(x.lastIndexOf("/") + 1)); },
+                unlink(path) { files.delete(find(path)); },
+                rmdir(path) {
+                    const p = whole(path);
+                    if (!directories.has(p)) throw failure(files.has(p) ? "ENOTDIR" : "ENOENT");
+                    if (p === "/" || inside(p).length) throw failure("ENOTEMPTY");
+                    directories.delete(p);
+                },
+                mkdir(path) { const p = place(path); if (directories.has(p) || files.has(p)) throw failure("EEXIST"); directories.add(p); },
+                rename(path, to) {
+                    const p = whole(path), q = place(to);
+                    if (p === q) return;
+                    if (directories.has(p)) {
+                        if (q.startsWith(p + "/")) throw failure("EINVAL");
+                        if (files.has(q)) throw failure("ENOTDIR");
+                        if (inside(q).length) throw failure("ENOTEMPTY");
+                        for (const d of Array.from(directories)) if (d === p || d.startsWith(p + "/")) { directories.delete(d); directories.add(q + d.slice(p.length)); }
+                        for (const f of Array.from(files.keys())) if (f.startsWith(p + "/")) { put(q + f.slice(p.length), files.get(f)); files.delete(f); }
+                    } else {
+                        const bytes = files.get(find(p));
+                        if (directories.has(q)) throw failure("EISDIR");
+                        files.delete(p);
+                        put(q, bytes);
+                    }
+                },
+                real: path => { const p = whole(path); return directories.has(p) ? p : find(p); },
+            },
+        };
+    }
+
     // The part of node:fs that we use, for a host that only knows whole files. They are written when they are closed.
     function wholeFiles(simple) {
         const open = new Map();
@@ -172,7 +243,15 @@
     }
 
     const isGjs = typeof imports === "object" && !!imports.gi, isNode = typeof process === "object" && !!process.getBuiltinModule;
-    const host = isGjs ? gjsHost() : isNode ? nodeHost(process) : shellHost();
+    if (!given && !isGjs && !isNode && (typeof document === "object" || typeof importScripts === "function")) {
+        G.tower = async (program, options = {}) => {
+            const module = program instanceof WebAssembly.Module ? program
+                : await WebAssembly.compile(typeof program === "string" || program instanceof URL ? await (await fetch(program)).arrayBuffer() : program);
+            return new Promise((ended, failed) => start(browserHost(module, options, ended, failed)));
+        };
+        return;
+    }
+    const host = given ? given : isGjs ? gjsHost() : isNode ? nodeHost(process) : shellHost();
     const fs = host.files || wholeFiles(host.simpleFiles), C = fs.constants;
     const exit = status => { if (fs.flushAll) fs.flushAll(); host.exit(status); throw new Error("exit " + status); };
 
@@ -312,7 +391,7 @@
     // $schedule in src/wasm-runtime.scm); it goes on by _resume. A thread waits for a promise as for input: the file descriptor is `promised' + its number.
     class Promised { constructor(id) { this.id = id; this.done = false; this.failed = false; this.value = undefined; } }
     const promised = 1 << 24, promises = new Map(), LEFT = 2128, LEAVE = 6;
-    const turns = { needed: false, last: 0, just: false, wait: 0, settled: null };        // needed: from the first promise on
+    const turns = { needed: !!host.failed, last: 0, just: false, wait: 0, settled: null };        // needed: from the first promise on, or always
     let lastPromise = 0;
     const expect = promise => {
         const p = new Promised(lastPromise = lastPromise % (promised - 1) + 1), settle = failed => value => { p.done = true; p.failed = failed; p.value = value; if (turns.settled) turns.settled(); };
@@ -324,6 +403,10 @@
     const soon = G.setImmediate || (f => setTimeout(f, 0));
     // Run the program until it ends, or leaves
     const run = enter => {
+        if (!host.failed) return turn(enter);
+        try { turn(enter); } catch (e) { host.failed(e); }              // also when it has ended, which nobody hears any more
+    };
+    const turn = enter => {
         enter();
         if (!view().getUint32(LEFT, true)) return exit(0);
         let timer = null, over = false;
@@ -494,10 +577,13 @@
             return 0;
         },
     };
-    const instance = new WebAssembly.Instance(new WebAssembly.Module(host.load(host.args[0])), { wasi_snapshot_preview1: system });
-    const resume = instance.exports._resume;
-    memory = instance.exports.memory;
+    let resume;
+    const begin = instance => { memory = instance.exports.memory; resume = instance.exports._resume; run(instance.exports._start); };
+    if (host.module) {
+        WebAssembly.instantiate(host.module, { wasi_snapshot_preview1: system }).then(begin).catch(host.failed);
+        return;
+    }
     if (host.idle) host.idle(() => { if (turns.settled) { host.write(2, utf8("error: the program waits for JavaScript, which has nothing left to do\n")); exit(70); } });
-    run(instance.exports._start);
+    begin(new WebAssembly.Instance(new WebAssembly.Module(host.load(host.args[0])), { wasi_snapshot_preview1: system }));
     if (host.loop) host.loop();
 })();

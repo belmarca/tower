@@ -79,6 +79,8 @@ This is the order in which the C target was made; each step can be tested alone.
 
 ## WebAssembly
 
+How it works inside, why, and what went wrong on the way: [runtime/wasm/AGENTS.md](../runtime/wasm/AGENTS.md).
+
     build/tower-compiler prog.scm --library lib/ --wasm -o prog.wasm     # the core language
     node runtime/wasm/tower.js prog.wasm argument ...                    # or deno run -A, gjs, jsc
 
@@ -97,6 +99,20 @@ a megabyte, or 16384 tests, it looks whether the turn is over. Only programs tha
 
 *Files* are those of WASI, with the error numbers of Linux. `tower.js` also provides `/proc/self/environ`, `/proc/self/cmdline` and `/proc/self/exe`.
 With gjs, files are read and written as a whole. The shell jsc has no directories, no input, no environment, and its status for any failure is 3.
+
+*In a browser* the same loader defines a function, for a page or a worker; nothing else is needed:
+
+    <script src="tower.js"></script>
+    <script>
+        tower("prog.wasm", { args: ["argument"], files: { "/data/x.txt": "hello" }, write: (fd, bytes) => show(new TextDecoder().decode(bytes)) })
+            .then(({ status, files }) => ...)
+    </script>
+
+The files that the program finds and writes are in memory; the comment at the top of `tower.js` has the details. While all threads of the program wait, it has
+left (*Promises*, below), and the page goes on. While it computes, the page stands still: for more than a moment, use a worker. Chromium and Firefox run all of
+`tests/wasm/run.sh`, but for one test that wants `/usr`, and the compiler compiles itself there, too:
+
+    tests/wasm/run.sh "tests/wasm/browser.py chromium" "tests/wasm/browser.py -w firefox"          # -w: in a worker
 
 *Itself.* The compiler can be such a program, and then needs nothing but an engine:
 
