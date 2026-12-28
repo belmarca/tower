@@ -331,7 +331,7 @@ cut; all other files give the same code. What the programs themselves are compil
 
 ### Tests
 
-`make check-replay`. A program with threads, a race, `select` with timeouts, `sleep`, slow input and the clock
+`make check-replay`, part of `make check-long`. A program with threads, a race, `select` with timeouts, `sleep`, slow input and the clock
 is recorded, then replayed 20 times: same output, same time of each event. A deadlock is searched from its first step on:
 looking at each test must not change the run. A program with a race gives good and
 bad results with different seeds, and the same one for the same log. A loop without end is interrupted and looked at.

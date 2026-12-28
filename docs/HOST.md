@@ -380,8 +380,8 @@ compiled separately starts from 0, and learns when it is linked where its number
 **Building.** The options of `host-link` are in a comment on the second line of the C file, where `bin/tower` finds
 them.
 
-The tests (`make check-host`) run with a heap check at every collection and 30 times smaller blocks, and with the
-address and thread sanitizers.
+The tests (`make check-host`) run with a heap check at every collection and 30 times smaller blocks; in `make check-long`, also with
+the address and thread sanitizers.
 
 ## Another target
 

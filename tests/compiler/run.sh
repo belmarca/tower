@@ -27,7 +27,7 @@ $limited "$root/tools/compile-and-run" "$here/scopes.scm"
 $limited "$root/build/seed" "$here/../lib/test-case-lambda.scm"
 #@ regressions
 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
-#@ regressions-checked
+#@ regressions-checked long
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
 #@ facts-seed
 $limited "$root/build/seed" "$here/facts.scm"
@@ -82,7 +82,7 @@ python "$here/declare.py"
 python "$here/inline.py"
 #@ counts
 "$here/counts.sh"
-#@ ranges
+#@ ranges long
 python "$here/fuzz/ranges.py" --count 2
 #@ sizes
 python "$here/sizes.py"
@@ -90,17 +90,17 @@ python "$here/sizes.py"
 python "$here/fuzz/test_limits.py"
 #@ planted
 python "$here/fuzz/planted.py" --check      # is the code still there that it replaces?
-#@ fuzz-gc-eval
+#@ fuzz-gc-eval long
 python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc,eval
 #@ fuzz-r7rs-eval
 python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --first 0 --count 2000 --batch 200 --jobs "$JOBS" --modes r7rs-eval
-#@ fuzz-control-r7rs-eval
+#@ fuzz-control-r7rs-eval long
 python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --control --first 0 --count 1000 --batch 200 --jobs "$JOBS" --modes r7rs-eval
-#@ fuzz-control-r7rs-separate
+#@ fuzz-control-r7rs-separate long
 python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --control --first 0 --count 100 --batch 50 --jobs "$JOBS" --modes r7rs-separate
-#@ fuzz-records-gc
+#@ fuzz-records-gc long
 TOWER_CHECK_TYPES=1 python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --records --first 0 --count 120 --batch 30 --jobs "$JOBS" --modes gc
-#@ fuzz-direct-gc
+#@ fuzz-direct-gc long
 python "$here/fuzz/fuzz.py" --build "$tmp/fuzz" --direct --first 0 --count 60 --batch 30 --jobs "$JOBS" --modes gc
-#@ unsafe
+#@ unsafe long
 python "$here/fuzz/unsafe.py" --first 1000 --count 200
