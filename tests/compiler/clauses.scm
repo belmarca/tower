@@ -177,5 +177,14 @@
                              (if (null? l) #t (if (equal? (car l) (list '((0) 0) (list i '(0) i '(0)) (list '(0) i i))) (all (cdr l) (- i 100)) (car l))))
                #t))))
 
+;; A clause that returns such a procedure: what this does with a wrong number of arguments says nothing about the clause.
+(define (nested k)
+  (define f (case-lambda ((a) k) ((a b) (case-lambda ((x) (list a b x k)) ((x y) (list a b x y))))))
+  (list (hide f) (f 1) ((f 1 2) 3) ((f 1 2) 3 4)))
+(let* ((l (nested 'k)) (f (car l)))
+  (check 'nested-known (cdr l) '(k (1 2 3 k) (1 2 3 4)))
+  (check 'nested-unknown (list (f 1) ((f 1 2) 3) ((f 1 2) 3 4)) '(k (1 2 3 k) (1 2 3 4)))
+  (check 'nested-wrong (list (result (lambda () (f 1 2 3))) (result (lambda () ((f 1 2) 1 2 3)))) '(wrong wrong)))
+
 (display (if (= failures 0) "clauses: all good\n" "clauses: FAILED\n"))
 (if (> failures 0) (exit 1))
