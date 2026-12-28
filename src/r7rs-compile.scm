@@ -133,7 +133,7 @@
     (let ((forms (read-source-file path #f)))
       ;; Without any import, everything is there.
       (if (not (any (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms))
-          (import! (cons '(tower declare) (map car r7rs-libraries)) main))
+          (import! (append usual-libraries (map car r7rs-libraries)) main))
       ;; Until the program or one of its libraries asks for them; or the option --r7rs does, for all programs.
       (set! complex-numbers (if (eq? compiler-language 'r7rs-strict) 'wanted 'possible))
       (set! makes-complex? #f)

@@ -174,7 +174,7 @@ new version, together with the modules that must follow; variables of a module t
 To replace the procedure of the module, `(define (shapes#area s) ...)`. The rule is the same as for definitions compiled
 with `,compile`: *what was compiled together may keep using the old one*, because it calls it directly. So the other procedures of
 `shapes.scm` do. Other modules use the new one, unless it was so small that it was inlined there. The REPL says so. For
-your own definitions, `,compile` again brings all up to date; for modules, change the file and use it again.
+your own definitions, `,compile` again brings all up to date, and `,compile area` that one and those compiled before that call it; for modules, change the file and use it again.
 
 ## What it costs
 

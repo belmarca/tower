@@ -1,4 +1,3 @@
-Type ,help for help.
 > > > #(#(util-area #(util-area 1)) #(util-assist 1) "assertion failed: #f")
 > > #(#(util-area #(util-area #(my-assist 2))) #(util-assist #(my-assist 2)) "assertion failed: #f")
 > > > 3

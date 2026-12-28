@@ -73,13 +73,13 @@ If the procedure is defined again, it keeps its traces and advice.
     stopped at a call of total
       0 in total (typed:2): l = (1 2)
     1> ,next
-    stopped at typed:2: (let ((sum 0)) (for-each (lambda ... ...) l) sum)
+    stopped at typed:2, before (let ((sum 0)) (for-each (lambda ... ...) l) sum)
       0 in total (typed:2): l = (1 2)
     1> ,next
-    stopped at typed:3: (for-each (lambda (x) (set! sum ...)) l)
+    stopped at typed:3, before (for-each (lambda (x) (set! sum ...)) l)
       0 in total (typed:2): l = (1 2), sum = 0
     1> ,step
-    stopped at typed:3: (set! sum (+ sum (fact x)))
+    stopped at typed:3, before (set! sum (+ sum (fact x)))
       0 in lambda (typed:3): x = 1, l = (1 2), sum = 0
     1> ,step
     stopped at a call of fact
@@ -93,8 +93,8 @@ If the procedure is defined again, it keeps its traces and advice.
 | `,break prog.scm:12`, `,break 12` | stop at a line, of a global procedure whose source we have, or at the next line where an expression starts |
 | `,break`, `,unbreak f`, `,unbreak` | show them; remove one, or all |
 | `,go`               | go on |
-| `,step`             | go on to the next call of a procedure of the program. If you use it when stopped at a call, that procedure is run line by line |
-| `,next`             | the same without stopping at calls: line by line, until the procedure returns |
+| `,step`             | go on, and stop before the next expression, however small, also in the procedures of the program that are called; and after each such call, to show its value |
+| `,next`             | go on, and stop before the next line of this procedure, or when it returns |
 
 A program in a file is compiled and starts at once, so tell it before where to stop; or use control-C:
 
@@ -107,7 +107,7 @@ A thread can stop too. It waits until the main thread waits for something, then 
 
 **How it works.** A breakpoint at a procedure is advice. Lines are more interesting: neither compiled code nor the
 evaluator know about them. But we have the source. To run a procedure line by line, it is expanded again with a
-call in front of everything that starts on a new line, and given to the evaluator. So only that procedure
+call in front of each expression, and given to the evaluator. So only that procedure
 gets slower, also in a compiled program. A call that is already in progress when a breakpoint is set does not notice,
 nor does somebody who was given the procedure as a value before.
 
@@ -148,8 +148,14 @@ That is what flamegraph.pl, inferno and speedscope read:
 In the REPL, `,profile expression` shows the same report. Evaluated procedures have the line where they are
 defined, not the lines inside; after `,compile`, those are there too.
 
+`,time expression` says how long something takes, once; `,bench expression`, on average ([REPL.md](REPL.md#measure)). `(time expression)` does so anywhere in a program, on standard error, and gives the value: in R7RS
+from `(tower time)`, which the REPL and files without imports have.
+
 **How it works.** With each tick of processor time (4 ms on many systems, so give it a second or more), the stack is looked at,
-at the next space test. A loop whose turns take about as long as a tick can be in step with it, which distorts the result. The code is exactly that of `tower run`; only the tables that describe it have one more field, the
+at the next space test. A loop whose turns take about as long as a tick can be in step with it, which distorts the result. 
+**It is not quite the code of `tower run`:** leaves ([DIRECT.md](DIRECT.md#leaves)) are off in what the profiler compiles, so that a procedure that is called shows up as itself. A small one that is called
+often may therefore look dearer than it is without the profiler: before you make it faster, time the whole program. In the library and in modules compiled before, leaves are on, and
+their time counts for the caller. Otherwise the code is the same; the tables that describe it have one more field, the
 line. So a line that contains no call and no loop is not listed: its time belongs to the latest call before it, or to
 the loop around it, or to where the procedure starts. The time of a small procedure that never tests for space belongs to its
 caller, and that of the garbage collector to whoever ran next. In R7RS programs, only procedures and loops have lines.

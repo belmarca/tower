@@ -1,4 +1,3 @@
-Type ,help for help.
 > 3
 > > 6
 > > (let ((t x)) (set! x y) (set! y t))
