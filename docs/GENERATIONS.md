@@ -96,7 +96,7 @@ Recording and replaying have only the copying collector: `tower record --gc=gene
 
 ## How it is tested
 
-`tests/generational/run.sh` runs the suites of the other collector, as they are, in a copy of our tree where everything is for this one; `make check` some of them, `run.sh -f` all. With `-DCHECK_HEAP`
+`tests/generational/run.sh` runs the suites of the other collector, as they are, in a copy of our tree where everything is for this one; `make check` those with threads, `make check-long` all. With `-DCHECK_HEAP`
 each collection first verifies for every word of every old object, and of every constant, that its card is marked if it points to something new. A store that the compiler gives no mark is verified at once.
 `tests/threads/old.scm` changes old objects of all kinds, in every way there is, in several threads, and knows what each must hold.
 

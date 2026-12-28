@@ -25,7 +25,8 @@ export ASAN_OPTIONS=detect_leaks=0      # what is alive at the end is not releas
 export UBSAN_OPTIONS=halt_on_error=1
 export TSAN_OPTIONS="suppressions=$here/../threads/tsan.supp"
 timeout 120 "$root/bin/tower" -c "$here/operations.scm" -o "$tmp/operations.c" || exit 1
-for flags in "-O2" "-O0" "-O1 -DCHECK_HEAP -DBLOCK_BYTES=32768" "-O1 -g -fsanitize=address,undefined" "-O1 -g -fsanitize=thread"; do
+for flags in "-O2" "-O1 -DCHECK_HEAP -DBLOCK_BYTES=32768" "-O0" "-O1 -g -fsanitize=address,undefined" "-O1 -g -fsanitize=thread"; do
+    case $QUICK$flags in yes-O0|yes*sanitize*) continue ;; esac
     ${CC:-gcc} -std=gnu23 -w -I"$root/runtime/c" $flags "$tmp/operations.c" "$root"/runtime/c/*.c -o "$tmp/operations" -lpthread -lm &&
         timeout 120 "$tmp/operations" >"$tmp/out" 2>&1 || fail "operations, $flags"
 done

@@ -309,8 +309,7 @@ Nothing waits for these; each says what is the case until you decide.
 14. **Tracing library procedures in modules.** Compiled modules jump straight to the library, which makes them faster; `,trace string-join`
     in the REPL does not see these calls then, and will say so; `tower debug -t string-join` sees them. The REPL could
     compile modules once more for itself instead (some 15 lines, a second object for each module). Is the note enough?
-15. **Time of `make check`.** The checks of thread schedules and of replay take 105 s of CPU together. Keep them there, or fewer cases, with the rest
-    in `make explore` (74 minutes, on demand)? Now: they stay.
+15. **Time of `make check`.** Decided: what takes minutes is in `make check-long`, for now and then; if it finds something, bisect.
 16. **Characters above ASCII in core strings.** Strings are bytes, so `(string-ref s i)` in "é" is a half of it, and `(write-char (string-ref s i))` writes
     wrong text without an error (R7RS programs are right). Proposal: bytes from 128 become characters of their own kind, as in Emacs, which
     are written as that one byte: copying is right then, and searching for ASCII stays fast; `(char->integer (string-ref s i))` on

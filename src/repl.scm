@@ -40,6 +40,8 @@
   ,c name             its intermediate representation, its C code,
   ,cpp name           the same with all macros of C expanded,
   ,asm name           and its machine code
+  ,cfg name           its control-flow graph, in the browser; ,cfg name \"file\": as file.dot or
+                      file.html; without a name: all, with the graph of calls
   ,explain name       what is left of a definition with (specialize ...)
   ,return expression  make the call to `error', or one at a breakpoint, return this value
   ,go                 after an interruption (control-C) or at a breakpoint: go on
@@ -57,9 +59,13 @@
 (define replay-command #f)               ; more commands, see replay.scm
 (define repl-frames '())                 ; those that ,f selects from
 
+;; The macros and the names of the library, and its low-level procedures (low.scm). This takes longer than all else before the first
+;; prompt, so the REPL of R7RS does with less: it has macros of its own.
+(define (know-library!) (expand-core-library))
 (define (repl files)                     ; loads the files first
+  (if (can-edit?) (take-window!))
   (set! source-file "typed")
-  (expand-core-library)                  ; makes its low-level procedures known: see low.scm
+  (know-library!)
   (remember-library-names!)
   (prepare-debugger!)
   (set! mark-line mark-call)             ; for ,profile
@@ -128,6 +134,7 @@
               (set! run (evaluate (list name) '()))
               (set! language name)))
       ((compile) (compile-definitions-here! (map procedure-meant (arguments))))
+      ((cfg) (apply show-cfg (arguments)))
       ((ir) (apart ".scm" show-ir))
       ((c) (apart ".c" show-c))
       ((cpp) (apart ".c" show-expanded-c))
@@ -169,26 +176,26 @@
                           (else (step x))))))))))
       (if go-on? (loop) #f))))
 
-;; The line below what is typed: where are we, and how is the system? The language comes first, in a colour of its own.
+;; The last line of the terminal: who are we, where, and how is the system? The language has a colour of its own.
 (define about "")                        ; version and commit, written by the build
 (define (language-name) "core language") ; for R7RS: src/r7rs-repl.scm
 (define (language-colour) "30;43")
 (define (modeline width guest-language)
   (define level (- (place-level (here)) 1))
   (define collections (%gc-count))
-  (define parts                          ; the most important ones first: the others go if there is no room
-    (append (list (string-append " " (if guest-language (symbol->string guest-language) (language-name)) " "))
-            (if (> level 0) (list (string-append " level " (number->string level) ", ,q leaves it ")) '())
-            (list " ,help "
-                  (string-append " ♜ Tower " about " ")
-                  (string-append " heap " (number->string (quotient (%usage 7) 1000000)) " MB ")
+  (define (size s) (fold-left (lambda (n c) (+ n (columns (char->integer c)))) 0 (string->list s)))
+  (define tower (string-append " ♜ Tower " about " "))
+  (define language (string-append " " (if guest-language (symbol->string guest-language) (language-name)) " "))
+  (define tower? (< (+ (size tower) (size language)) width))          ; if there is little room, the language is what matters,
+  (define parts                                                       ; then what comes first here
+    (append (if (> level 0) (list (string-append " level " (number->string level) " (,q) ")) '())
+            (list (string-append " heap " (number->string (quotient (%usage 7) 1000000)) " MB ")
                   (string-append " " (number->string collections) (if (= collections 1) " collection, " " collections, ") (%show-ns (%usage 4)) " "))))
-  (let loop ((l parts) (used 0) (shown '()))
-    (let ((w (if (pair? l) (+ 1 (fold-left (lambda (n c) (+ n (columns (char->integer c)))) 0 (string->list (car l)))) 0)))
+  (let loop ((l parts) (used (+ (if tower? (size tower) 0) (size language))) (shown '()))
+    (let ((w (if (pair? l) (+ 1 (size (car l))) 0)))
       (if (and (pair? l) (< (+ used w) width)) (loop (cdr l) (+ used w) (cons (car l) shown))
-          (let ((shown (reverse shown)))
-            (string-append "\x1b;[" (language-colour) "m" (car shown) "\x1b;[0;7m"
-                           (string-join (if (pair? (cdr shown)) (cdr shown) '("")) "|") (make-string (max 0 (- width used 1)) 32) "\x1b;[0m"))))))
+          (string-append (if tower? (string-append "\x1b;[7m" tower "\x1b;[0m") "") "\x1b;[" (language-colour) "m" language "\x1b;[0;7m"
+                         (string-join (reverse shown) "|") (make-string (max 0 (- width used)) 32) "\x1b;[0m")))))
 
 ;; Long texts, as the C of a procedure, do not go where we work: at a terminal, `less' shows them, or what TOWER_PAGER says (it gets a file,
 ;; whose name says what is in it, for editors that know colours; `cat' if you want them here, after all).
@@ -204,6 +211,7 @@
               (lambda (directory)
                 (let ((file (string-append directory (file-name))))
                   (write-file file text)
+                  (free-row!)
                   (if (not (= 0 (%run-command (string-append pager " " (quoted file))))) (write-string text)))))))))
 
 ;; At a terminal, src/editor.scm reads all of the next expression first, and we append it to what repl-input has. If that still

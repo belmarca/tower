@@ -1,0 +1,22 @@
+#!/bin/sh
+# A test suite is a script, tests/SUITE/run.sh, that can be run as it is. A line `#@ name' begins a part of it that needs nothing from the
+# other parts: only what stands before the first of these lines. What follows `#@end' ends each part. So `make check' runs them side by side.
+#
+# `#@ name long' is one that takes minutes: `make check' leaves it to `make check-long'. A suite without parts finds QUICK=yes in its
+# environment in `make check', and leaves out by itself what takes long.
+#
+#     part SUITE            the names of the parts that are not long
+#     part SUITE --long     the names of the others
+#     part SUITE NAME       run this one, or all; how long it took is added to build/times
+script=$(dirname "$0")/$1/run.sh
+[ -n "$2" ] || exec sed -n '/ long$/d; s/^#@ //p' "$script"
+[ "$2" != --long ] || exec sed -n 's/^#@ \(.*\) long$/\1/p' "$script"
+start=$(date +%s%N)
+if [ "$2" = all ]; then "$script"
+else sh -c "$(awk -v name="$2" '/^#@ /{here = ($2 == name); found += here; before = 1; next} /^#@end/{here = 1; next} !before || here
+    END {if (found != 1) print "echo \"there is no part " name "\"; exit 1"}' "$script")" "$script"
+fi
+status=$?
+times=$(dirname "$0")/../build/times
+printf '%6d s  %s %s\n' $((($(date +%s%N) - start) / 1000000000)) "$1" "$2" >>"$times"
+exit $status

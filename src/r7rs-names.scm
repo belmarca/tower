@@ -88,7 +88,10 @@
     ((tower schedules) check-schedules) ; lib/r7rs/schedules.scm
     ((tower core))                      ; all names of the core, but only by name: `import-set' in r7rs.scm
     ((tower specialize) as-known as-named as-unknown specialize specialized))) ; see r7rs-specialize.scm
-(define usual-libraries '((tower declare) (tower time)))      ; besides the standard ones, in the REPL and in programs without imports
+;; The REPL and programs without imports have the standard libraries and these; with --r7rs, only the standard ones. Not there: (tower core), whose strings are bytes;
+;; (tower specialize), which does nothing yet; (tower schedules), only for `tower explore'.
+(define extensions '((tower declare) (tower host) (tower syntax) (tower threads) (tower time)))
+(define (usual-libraries) (append (if pure-r7rs? '() extensions) (map car r7rs-libraries)))
 (define (built-in-libraries) (append r7rs-libraries tower-libraries))
 
 (define r7rs-core-names

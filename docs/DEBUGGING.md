@@ -1,5 +1,7 @@
 # Looking at running programs
 
+**Language: all**, with the same commands. [Which language?](LANGUAGES.md)
+
 There is one place from which to look: the REPL, inside of the program. You get there by `bin/tower`, by
 an error, control-C or a breakpoint; for a program in a file, by `tower debug prog.scm`. Nothing needs to be
 prepared, and programs do not pay for what they do not use.

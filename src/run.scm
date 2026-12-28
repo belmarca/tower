@@ -109,7 +109,8 @@
     (if cache (string-append cache "/parts/") (module-file path (string-append extension ".parts/")))))
 
 ;; The first datum of an interface says what the module was made from, and what the object is that goes
-;; with it: files are replaced one at a time, perhaps by several compilers. sources: ((file hash data-hash) ...)
+;; with it: files are replaced one at a time, perhaps by several compilers. sources: ((file hash data-hash) ...),
+;; and (file absent #f) for a file that would have been read if it had been there.
 ;; Our version, the language (a file without imports can be compiled as either, and what it was made into has the same name), and
 ;; of the C compiler, which may be two words, when its programs were installed.
 (define (compiler-version)
@@ -151,12 +152,62 @@
            (and (every (lambda (u) (and (file-exists? (place u)) (not (member (place u) (units-in-progress))) (equal? (unit-hash (unit-at u)) (cdr u)))) uses)
                 (interface->unit path (content-hash text) data (map unit-at uses)))))))
 
+;; Compile the modules that this file uses, directly or not, before it is compiled itself: in levels, first those that use no
+;; others, and those of one level side by side. We only look at the (use "file") at top level of what we can read. That is
+;; enough, as `unit-from-interface' asks again for each module, in order, and compiles what is missing: also one that fails here, for
+;; its message. Warnings come in that order, too; if a module has an error, before it also those of all that were compiled beside it, as
+;; these are done and will not be compiled again. The levels after it are left alone: the message should not have to wait for them.
+(define (compile-modules-ahead! path)
+  (define levels (make-table))           ; path of a module -> 0 if it uses none, or one more than the highest of those that it uses
+  (define needed (make-table))           ; -> does it have to be compiled, as far as one can say now?
+  (define order '())                     ; the last one first
+  (define (uses path)
+    (try (lambda ()
+           (delete-duplicates
+            (append-map (lambda (x) (if (and (pair? x) (eq? (car x) 'use) (pair? (cdr x)) (string? (cadr x))) (list (path-from (directory-of path) (cadr x))) '()))
+                        (read-from-string (read-file path)))))
+         (lambda (c) '())))
+  (define (visit! path waiting)          ; -> its level; those that use each other are none of our business
+    (cond ((table-ref levels path #f))
+          ((or (member path waiting) (not (file-exists? path))) 0)
+          (else
+           (let* ((used (uses path)) (below (map (lambda (u) (visit! u (cons path waiting))) used)) (level (fold-left max 0 (map (lambda (n) (+ n 1)) below))))
+             (table-set! levels path level)
+             (table-set! needed path (or (any (lambda (u) (table-ref needed u #f)) used) (not (unchanged-since path ".interface" ".o"))))
+             (set! order (cons path order))
+             level))))
+  (define (current? path)                ; now that those below are compiled, is it still what it was made from?
+    (let ((text (unchanged-since path ".interface" ".o")))
+      (and text
+           (every (lambda (u) (let ((t (unchanged-since (path-from (directory-of path) (car u)) ".interface" ".o"))) (and t (equal? (content-hash t) (cdr u)))))
+                  (cdr (assq 'uses (read-exactly text)))))))
+  (let* ((top (fold-left max 0 (map (lambda (u) (+ 1 (visit! u (list path)))) (uses path))))
+         (all (reverse order)) (count (length (filter (lambda (p) (table-ref needed p #f)) all))))
+    (define (log directory path) (string-append directory (number->string (- (length all) (length (member path all))))))
+    (when (> count 1)
+      (with-temporary-directory
+       (lambda (directory)
+         (let loop ((level 0))
+           (when (< level top)
+             (let ((now (filter (lambda (p) (and (= level (table-ref levels p #f)) (table-ref needed p #f) (not (current? p)))) all)))
+               (if (or (null? now)
+                       (= 0 (%run-command
+                             (string-append
+                              "exe=/proc/$PPID/exe all=${JOBS:-$(nproc)}; each=$((all / " (number->string (length now)) ")); [ $each -gt 0 ] || each=1; "
+                              "printf '%s\\0' " (string-append* (map (lambda (p) (string-append (quoted p) " " (quoted (log directory p)) " ")) now))
+                              "| JOBS=$each xargs -0 -P \"$all\" -n 2 sh -c '\"$0\" " (if always-safe? "--safe " "")
+                              "--library \"$1\" --module \"$2\" >\"$3\" 2>&1 || { rm \"$3\"; exit 1; }' \"$exe\" " (quoted library-directory) " 2>/dev/null"))))
+                   (loop (+ level 1))))))
+         (for-each (lambda (p) (if (file-exists? (log directory p)) (write-string (read-file (log directory p)) stderr))) all))))))
+
 ;; What does the file with this extension, made when we compiled path, say after its first line? #f if anything
 ;; has changed since. object: the extension of what was made with it; #f if that is not needed.
 (define (unchanged-since path extension object)
   (define (same? source)
-    (let* ((file (if (string-prefix? "/" (car source)) (car source) (path-from (directory-of path) (car source)))) (text (if (file-exists? file) (read-file file) "")))
-      (or (equal? (content-hash text) (cadr source)) (and (caddr source) (equal? (data-hash text) (caddr source))))))
+    (let ((file (if (string-prefix? "/" (car source)) (car source) (path-from (directory-of path) (car source)))))
+      (if (eq? (cadr source) 'absent) (not (file-exists? file))
+          (let ((text (if (file-exists? file) (read-file file) "")))
+            (or (equal? (content-hash text) (cadr source)) (and (caddr source) (equal? (data-hash text) (caddr source))))))))
   (let ((file (module-file path extension)))
     (and (file-exists? file)
          (let* ((text (read-file file)) (end (or (string-index text #\newline) 0)) (made (read-from-string (substring text 0 end))))
@@ -274,7 +325,9 @@
 ;; backtraces show it. If nothing has changed we need not even expand the library.
 ;;
 ;; Not kept: a program that got warnings, as they should appear each time; one that uses host code, as we do not
-;; know what files that depends on; R7RS programs, whose files are not noted; and if we cannot write there.
+;; know what files that depends on; one with macros that may read files or ask for the time when they are expanded; and if we cannot write there.
+(define depends-on-more? #f)             ; than its sources
+(define (before-run) (void))             ; the compiler has done its work, or was not needed: for R7RS, src/r7rs-compile.scm
 (define (cached-program path extension object modules-object)      ; that list without the path, or #f
   (define (unchanged? module)
     (let ((unit (path-from (directory-of path) (car module))))
@@ -285,7 +338,7 @@
 
 (define (keep-program path extension object exact? units f)     ; f: see make-files. #f if it is not kept
   (define (entry u) (cons (relative-path (directory-of path) (unit-path u)) (cdr (unit-version u))))
-  (and (pair? sources) (not warnings?) (not (host-code-used?)) (string=? (link-options units) "")
+  (and (pair? sources) (not warnings?) (not depends-on-more?) (not (host-code-used?)) (string=? (link-options units) "")
        (make-files path extension object (with-output-to-string (lambda () (write (cons path (cons exact? (map entry units)))))) f)))
 
 ;; ---- tower -s program.scm -o program ---------------------------------------------------------------------
@@ -322,7 +375,7 @@
     (set! for-executable? #t)
     (let ((l (and (not spec-explain?) (or-exit report (lambda () (cached-program path ".main" ".main.o" ".o"))))))
       (if l (link-cached l)
-          (let ((program (compile path compile-program report)) (units (used-units)))
+          (let ((program (begin (if (not spec-explain?) (compile-modules-ahead! path)) (compile path compile-program report))) (units (used-units)))
             (define (make directory file shell)
               (define leaves (string-append directory file ".leaves"))
               (shell "library=$(CFLAGS=$LIBRARY_CFLAGS OPT=$LIBRARY_OPT \"$TOWER\" --archive " (if (exact?) "exact" "plain") ") && cp \"$library.leaves\" " (quoted leaves))
@@ -372,8 +425,9 @@
 (define (program-runner compile-program report name command-line)
   (define (keep?) (not (or from-source? mark-line (%replay 0 #f #f))))   ; not for the debugger, the profiler and replay
   (define (parts path)
-    (if (and (keep?) (cached-program path ".run" ".run.so" #f)) (load-shared (module-file path ".run.so"))
-        (let ((program (compile path compile-program report)) (units (used-units)))
+    (if (and (keep?) (cached-program path ".run" ".run.so" #f))
+        (load-shared (module-file path ".run.so"))
+        (let ((program (begin (if (not from-source?) (compile-modules-ahead! path)) (compile path compile-program report))) (units (used-units)))
           (if (and (keep?)
                    (keep-program path ".run" ".run.so" #f units
                      (lambda (new base shell)
@@ -384,6 +438,7 @@
   (lambda (path arguments)
     (set! main-directory (directory-of path))
     (let ((parts (or-exit report (lambda () (parts path)))))
+      (before-run)
       (set-symbol-value! name (lambda () (command-line path arguments)))
       (set! %gensym-count 0)             ; as in an executable, whether we have compiled or not
       (%set-program! path)
