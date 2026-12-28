@@ -142,7 +142,7 @@
 (define ignore-hidden: (string->keyword "ignore-hidden"))
 (define (directory-files . path)          ; its names; or the settings (path: "x" ignore-hidden: #f)
   (let* ((settings (if (pair? path) (car path) (current-directory))) (hidden? (if (pair? settings) (memq (option ignore-hidden: settings #t) '(#f dot-and-dot-dot)) #f)) (path (path-of settings)))
-    (check-file (eq? (file-type path) 'directory) 'directory-files path)
+    (check-file (= (file-stat path 1 0) #x4000) 'directory-files path)
     (let ((l (map utf8->string (list-directory (string->utf8 (at path)))))) (if hidden? l (remove (lambda (s) (char=? (string-ref s 0) #\.)) l)))))
 (define (delete-directory path) (check-file (= 0 (remove-path path)) 'delete-directory path))
 (define (create-symbolic-link from to) (|##create-symbolic-link| from to))
