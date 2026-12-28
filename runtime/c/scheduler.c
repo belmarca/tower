@@ -1245,7 +1245,7 @@ SEGMENT(rt_rankX)
     word more = THREAD_MORE(a1), old = RECORD_REF(more, self_rank), new = rank_of_waiters(a1, RECORD_REF(more, self_base));
     int changed = number(old) != number(new);
     if (changed) {
-        __atomic_store_n(&RECORD_REF(more, self_rank), new, __ATOMIC_RELEASE);
+        STORE(RECORD_REF(more, self_rank), new);
         for (size_t i = 0; i < heap_count; i++)
             if (heap[i].thread == a1) {
                 struct ranked e = take_ranked(i);
