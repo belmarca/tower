@@ -1,5 +1,8 @@
 # Threads: who runs, when, and what is promised
 
+**Language: Tower Scheme and core.** In Scheme it is the extension `(tower threads)`: programs without imports have it, others import it. `(srfi 18)` and
+`(srfi 21)` always have to be imported, and pure R7RS (`--r7rs`) has them, too. [Which language?](LANGUAGES.md)
+
 The threads of Tower are *green*: records of the language, started in a tenth of a microsecond, of which a program may have a hundred thousand. They run on
 all processors at once. This page says what a program may rely on, how the scheduler achieves it, and what we took from Gambit, whose
 threads (Marc Feeley, `lib/_thread.scm`; SRFI 18 and 21, 2001) are the model for behaviour. How waiting, interruptions and clean-up work
@@ -85,7 +88,19 @@ Not covered: a thread waiting inside a callback from C can only go on on its pro
 
 ## Measurements
 
-[bench/threads](../bench/threads/README.md) measures latency, fairness and costs, for Tower, Gambit and Go.
+[bench/threads](../bench/threads/README.md) measures latency, fairness and costs, for Tower, Gambit and Go. 27 December 2026, 16 processors; others were at work (load
+14 to 16), so these are rough. Before: Tower with the scheduler that this one replaced. Gambit has one processor.
+
+| | processors | before | now | Gambit |
+|---|--:|--:|--:|--:|
+| wake every ms while two threads for each processor compute: median, worst | 1 | 24, 70 ms | 0.045, 2.5 ms | 39 ms, - |
+| the same | 4 | 19, 62 ms | 0.037, 2.4 ms | |
+| an answer, while others compute: median, worst | 4 | 25, 92 ms | 0.004, 0.029 ms | (one processor) 0.021, 0.058 ms |
+| equal threads that compute: least and most, % of the mean | 4 | 44 ... 153 | 99 ... 101 | (one processor) 99 ... 101 |
+| 3000 threads that yield: least and most turns, % of the mean | 4 | 2 ... 320 | 94 ... 119 | (one processor) 100 ... 100 |
+
+For this, some operations cost a little more on one processor (the least of 50 runs, before and now): a message there and back 166 and 176 ns, a condition variable 325 and
+360, to create and join 97 and 110; a mutex the same.
 
 ## What we took from Gambit, and what is different
 
