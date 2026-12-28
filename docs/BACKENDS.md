@@ -1,7 +1,7 @@
 # Adding a target
 
-C is the only target today. This describes what another one would need, to keep the
-design honest: when a change makes a line here false, that is a cost to weigh.
+C is the target that has everything. A second one, WebAssembly, is being made: see the end. This describes what another
+one would need, to keep the design honest: when a change makes a line here false, that is a cost to weigh.
 
 ## What is shared
 
@@ -76,3 +76,33 @@ This is the order in which the C target was made; each step can be tested alone.
 4. Files and strings: the compiler can compile itself for the new target.
    `make check-gambit` shows how to compare: it must produce the same bytes.
 5. `call/cc`, then threads: `tests/threads/stress.scm`.
+
+## WebAssembly
+
+    build/tower-compiler prog.scm --library lib/ --wasm -o prog.wasm     # the core language
+    node runtime/wasm/tower.js prog.wasm argument ...                    # or deno run -A, gjs, jsc
+
+The compiler writes the bytes of the module itself: no C compiler, assembler or linker takes part. `src/backend-wasm.scm` makes trees of
+WebAssembly from the IR, `src/wasm.scm` turns them into bytes, and `src/wasm-runtime.scm` is the runtime, written as such trees. Values, objects,
+frames and continuations are those of the C target, on a stack of our own in memory; segments are functions that call each other with
+`return_call`. So the engine must have tail calls and bulk memory operations. What a program wants from the system are functions of WASI, preview 1;
+`runtime/wasm/tower.js` provides the few that we use, in any JavaScript engine.
+
+*Memory.* The collector copies (`lib/collector.scm`, a low-level procedure; the rest is in `wasm-runtime.scm`). There are two spaces of the same
+size, and new ones when what is alive takes more than a third; at most 4 GB in all. It runs only where a test for space has failed at the start of a
+function, whose arguments are then in a frame: so no value is in a variable of WebAssembly, where nobody could find it.
+
+*Threads* run on one processor, by the same `lib/threads.scm`. There are no signals, so a test for space also serves as a clock: after each quarter of
+a megabyte, or 16384 tests, it looks whether the turn is over. Only programs that can start threads pay for this in loops that allocate nothing.
+
+*Files* are those of WASI, with the error numbers of Linux. `tower.js` also provides `/proc/self/environ`, `/proc/self/cmdline` and `/proc/self/exe`.
+With gjs, files are read and written as a whole. The shell jsc has no directories, no input, no environment, and its status for any failure is 3.
+
+*Itself.* The compiler can be such a program, and then needs nothing but an engine:
+
+    build/tower-compiler src/main.scm --library lib/ --wasm -o tower.wasm
+    node runtime/wasm/tower.js tower.wasm src/main.scm --library lib/ --wasm -o again.wasm       # the same bytes
+
+Missing, and said so by the program when it needs it: other programs (WASI has none: "Function not implemented"), integers that are no fixnums
+(`wide` in low-level procedures), host code, R7RS programs, modules, and what debuggers ask for, so backtraces are empty.
+`tests/wasm/run.sh` compares programs with the C target.

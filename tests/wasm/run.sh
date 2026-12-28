@@ -1,0 +1,84 @@
+#!/bin/sh
+# The back end for WebAssembly: do programs print the same as those made by way of C?
+#
+#     tests/wasm/run.sh [engine ...]        by default: node. Others: "deno run -A", gjs, "/path/to/jsc"
+#
+# Needs a build (make), and says nothing about what is missing there: docs/BACKENDS.md.
+export TOWER_LANGUAGE=core
+cd "$(dirname "$0")/../.." || exit 1
+[ $# = 0 ] && set -- node
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+
+check() {                               # check program argument engine ...
+    program=$1 size=$2 out=$tmp/$(basename "$1" .scm); shift 2
+    build/tower-compiler "$program" --library lib/ --wasm -o "$out.wasm" 2>"$out.log" &&
+        bin/tower --core "$program" -o "$out" 2>>"$out.log" || { echo "$program: does not compile"; tail -n 5 "$out.log"; : >"$tmp/failed"; return; }
+    timeout 60 "$out" $size >"$out.want" 2>&1; echo "status $?" >>"$out.want"
+    for engine; do
+        case $engine in *jsc) end=-- ;; *) end= ;; esac
+        case $program,$engine in tests/wasm/files.scm,*jsc) continue ;; esac       # that shell knows no directories
+        timeout 60 $engine runtime/wasm/tower.js $end "$out.wasm" $size >"$out.got" 2>&1; echo "status $?" >>"$out.got"
+        if cmp -s "$out.want" "$out.got"; then echo "$program, $engine: ok"
+        else echo "$program, $engine: FAILED"; diff "$out.want" "$out.got" | head -n 10 | cut -c 1-300; : >"$tmp/failed"; fi
+    done
+}
+
+jobs=0
+while read -r program size; do
+    check "$program" "$size" "$@" </dev/null &
+    jobs=$((jobs + 1)); [ $((jobs % ${JOBS:-4})) = 0 ] && wait
+done <<END
+bench/ack.scm 5
+bench/binary-trees.scm 8
+bench/bytecode.scm 1000
+bench/closures.scm 1000
+bench/fannkuch.scm 7
+bench/fib.scm 20
+bench/list-ops.scm 100
+bench/mandelbrot.scm 50
+bench/matmul.scm 30
+bench/nbody.scm 1000
+bench/nqueens.scm 6
+bench/quicksort.scm 1000
+bench/sha256.scm 1000
+bench/sieve.scm 10000
+bench/spectral-norm.scm 30
+bench/word-count.scm 1000
+tests/compiler/exits.scm
+tests/compiler/facts.scm
+tests/compiler/macro-names.scm
+tests/compiler/places.scm
+tests/compiler/scopes.scm
+tests/compiler/unwinding.scm
+tests/lib/test-base.scm
+tests/lib/test-clauses.scm
+tests/lib/test-errors.scm
+tests/lib/test-eval.scm
+tests/lib/test-hash.scm
+tests/lib/test-macros.scm
+tests/lib/test-numbers.scm
+tests/wasm/collector.scm
+tests/wasm/threads.scm
+tests/wasm/files.scm $tmp
+END
+wait
+
+# Without memory: 4 GB is all that a program can have here, so there is no native output to compare with.
+build/tower-compiler tests/wasm/memory.scm --library lib/ --wasm -o "$tmp/memory.wasm" || : >"$tmp/failed"
+for engine; do
+    case $engine in *jsc) end=-- ;; *) end= ;; esac
+    if timeout 60 $engine runtime/wasm/tower.js $end "$tmp/memory.wasm" 2>&1 | cmp -s - tests/wasm/memory.out; then echo "tests/wasm/memory.scm, $engine: ok"
+    else echo "tests/wasm/memory.scm, $engine: FAILED"; : >"$tmp/failed"; fi
+done
+# The compiler, compiled to WebAssembly, compiles itself: the same bytes?
+build/tower-compiler src/main.scm --library lib/ --wasm -o "$tmp/tower.wasm" || : >"$tmp/failed"
+for engine; do
+    case $engine in *jsc) end=-- ;; *) end= ;; esac
+    if timeout 120 $engine runtime/wasm/tower.js $end "$tmp/tower.wasm" src/main.scm --library lib/ --wasm -o "$tmp/again.wasm" && cmp "$tmp/tower.wasm" "$tmp/again.wasm"
+    then echo "the compiler by itself, $engine: ok"; else echo "the compiler by itself, $engine: FAILED"; : >"$tmp/failed"; fi
+    rm -f "$tmp/again.wasm"
+done
+
+[ ! -e "$tmp/failed" ]
