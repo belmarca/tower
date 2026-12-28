@@ -115,14 +115,15 @@
 (define (macro-table-loads t) '#(.45 .63 .9))
 (define (macro-table-init t) (option init: (table-options t) absent))
 
-;; ---- Gambit's take any number of arguments; two are the usual case. What is above and in the other files calls those that take two.
+;; ---- Gambit's take any number of arguments; two are the usual case, and sums of three must not make a list, either. What is above and in the other
+;; files calls those that take two.
 (define-syntax define-tests-of-many
   (syntax-rules () ((_ check (name who test) ...) (begin (define name (case-lambda ((a b) (test a b)) ((a) (check 'who a)) (() #t) ((a b . l) (apply check 'who a b l) (and (test a b) (apply name b l))))) ...))))
 (define (unchecked who . l) #t)
 (define-tests-of-many all-fixnums (n:fx= fx= fx=) (n:fx< fx< fx<) (n:fx> fx> fx>) (n:fx<= fx<= fx<=) (n:fx>= fx>= fx>=))
 (define-tests-of-many unchecked (|n:##fx=| |##fx=| |##fx=|) (|n:##fx<| |##fx<| |##fx<|) (|n:##fx>| |##fx>| |##fx>|) (|n:##fx<=| |##fx<=| |##fx<=|) (|n:##fx>=| |##fx>=| |##fx>=|) (|n:##fl>| |##fl>| |##fl>|))
 (define-syntax define-sums-of-many
-  (syntax-rules () ((_ check (name who op zero) ...) (begin (define name (case-lambda ((a b) (op a b)) ((a) (check 'who a) a) (() zero) ((a b . l) (apply check 'who a b l) (apply name (op a b) l)))) ...))))
+  (syntax-rules () ((_ check (name who op zero) ...) (begin (define name (case-lambda ((a b) (op a b)) ((a b c) (op (op a b) c)) ((a) (check 'who a) a) (() zero) ((a b . l) (apply check 'who a b l) (apply name (op a b) l)))) ...))))
 (define-sums-of-many all-fixnums (n:fx+ fx+ checked+ 0) (n:fx* fx* checked* 1) (n:fxand fxand fxand -1) (n:fxior fxior fxior 0) (n:fxxor fxxor fxxor 0))
 (define-sums-of-many unchecked (|n:##fx+| |##fx+| |##fx+| 0) (|n:##fx*| |##fx*| |##fx*| 1) (|n:##fxand| |##fxand| |##fxand| -1) (|n:##fxior| |##fxior| |##fxior| 0) (|n:##fxxor| |##fxxor| |##fxxor| 0))
 (define-syntax define-differences-of-many
