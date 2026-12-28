@@ -29,9 +29,10 @@ library: all
 
 .DELETE_ON_ERROR:
 
+# -O1: with -O2, gcc needs 1.7 times as long for the compiler, and it is not any faster (docs/COMPILE-TIME.md).
 STAGE1 = build/stage1.c
 build/tower-compiler: $(STAGE1) build/runtime.a bin/tower
-	TOWER_PARTS=build/compiler-parts LDFLAGS=-rdynamic bin/tower $(STAGE1) -o $@.new        # its symbols, for the code that the REPL loads
+	TOWER_PARTS=build/compiler-parts OPT=-O1 LDFLAGS=-rdynamic bin/tower $(STAGE1) -o $@.new        # its symbols, for the code that the REPL loads
 	./$@.new src/main.scm --library lib/ -o build/stage2.c
 	cmp $(STAGE1) build/stage2.c
 	rm -f build/version
@@ -52,12 +53,11 @@ quick:
 build/quick/stage1.c: $(COMPILER) | build/runtime.a
 	mkdir -p build/quick/by-last
 	build/tower-compiler src/main.scm --library lib/ -o build/quick/by-last/stage1.c
-	TOWER_PARTS=build/compiler-parts LDFLAGS=-rdynamic bin/tower build/quick/by-last/stage1.c -o build/quick/tower-compiler
+	TOWER_PARTS=build/compiler-parts OPT=-O1 LDFLAGS=-rdynamic bin/tower build/quick/by-last/stage1.c -o build/quick/tower-compiler
 	build/quick/tower-compiler src/main.scm --strict --library lib/ -o $@.new
 	mv $@.new $@
 
 # The compiler for R7RS programs: the same with another front end (docs/R7RS.md).
-# With -O2, it takes twice as long to build and is not any faster.
 build/tower-r7rs: build/tower-compiler build/version $(R7RS)
 	TOWER_PARTS=build/r7rs-parts OPT=-O1 LDFLAGS=-rdynamic bin/tower --core --strict src/r7rs-main.scm -o $@
 
@@ -74,12 +74,12 @@ build/version: build/tower-compiler $(R7RS) lib/regexp.scm
 define make-replay
 	new=$@.$$$$ && trap "rm -f $$new $$new.c" EXIT && \
 	build/tower-compiler $(1) --library lib/ --replay-build -o $$new.c && \
-	CFLAGS="$$CFLAGS -DREPLAY" LDFLAGS=-rdynamic bin/tower $$new.c -o $$new && mv $$new $@
+	OPT=-O1 CFLAGS="$$CFLAGS -DREPLAY" LDFLAGS=-rdynamic bin/tower $$new.c -o $$new && mv $$new $@
 endef
 build/tower-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADERS)
 	$(call make-replay,src/main.scm)
 build/tower-r7rs-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADERS) build/tower-r7rs
-	OPT=-O1; export OPT; $(call make-replay,src/r7rs-main.scm)
+	$(call make-replay,src/r7rs-main.scm)
 
 build/seed: seed/seed.c | build
 	$(CC) -std=gnu11 -O2 -Wall -Wextra $< -o $@ -lm

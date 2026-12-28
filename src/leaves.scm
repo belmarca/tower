@@ -263,6 +263,8 @@
 (define leaf-fallbacks '())              ; what the calls made when a leaf has stopped call, in this procedure: found by identity
 (define leaf-joins '())                  ; and the labels where both ways meet
 (define (leaf-fallback? f) (and (memq f leaf-fallbacks) #t))
+;; Such a call that is made only for an error, an interrupt or slow arithmetic: the leaf has no other way to stop.
+(define (rare-fallback? f) (and (leaf-fallback? f) (not (leaf-facts-stops? (leaf-callee f)))))
 ;; Is t what comes before the join in such a construction?
 (define (leaf-attempt? t)
   (and (eq? (car t) 'let) (leaf-op? (caddr t)) (eq? (car (cadddr t)) 'if) (eq? (car (cadr (cadddr t))) '%stopped?)))
