@@ -314,14 +314,17 @@ static word about_now(void)
     return (word)t.tv_sec * 1000000000 + t.tv_nsec + 20000000;
 }
 
-/* The first sleeper goes to our queue. If it waits for a file as well, `%wait` shall not return the number of that file. */
+/* The first sleeper goes to our queue. If it waits for a file as well, `%wait` shall not return the number of that file: that would
+** say that the file is ready. Perhaps it is, and nobody had time to look: if all processors are busy, or the program was stopped for a
+** while, the time is over for many whose input came long ago. So we ask, or a server under load would drop its clients. */
 static void wake_first(void)
 {
     int fd = sleepers[0].fd;
     word thread = remove_sleeper(0);
     if (fd >= 0) {
+        int ready = file_ready(fd, thread);
         stop_waiting(fd, thread);
-        STORE(THREAD_WAITS_FOR(thread), FALSE);
+        if (!ready) STORE(THREAD_WAITS_FOR(thread), FALSE);
     }
     make_ready(thread);
 }

@@ -122,6 +122,9 @@ Now others can collect garbage meanwhile. The processor is still occupied. To wa
 non-blocking calls and `(wait-for-input fd)`, as `examples/http.scm` does. If another thread may be waiting for
 `fd`, close it with `(%close fd)`, which wakes that thread up; `close` in C does not.
 
+`(wait-for-input fd seconds)` gives up after that time, with the result `#f`; but not if the input is there by then and only nobody
+had time to look. `bench/http/sockets.scm` shows how to use all this for sockets: accept, receive, send and send a file, with time limits.
+
 ### Libraries
 
 ```scheme

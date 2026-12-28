@@ -101,7 +101,7 @@ build:
 
 # ---- Tests: each can run alone; `make check` runs them together, but for what takes minutes: that is in `make check-long`, for now and then.
 
-CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg
+CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
 WITH_PARTS = cli compiler modules numbers
@@ -115,7 +115,7 @@ endef
 $(foreach s,$(WITH_PARTS),$(eval $(call suite-with-parts,$(s))))
 
 # These have no parts, but know QUICK: `make check-host` is quick, `make check-host.all` is not.
-WITH_QUICK = host low r7rs threads
+WITH_QUICK = host http low r7rs threads
 $(WITH_QUICK:%=check-%): export QUICK := yes
 $(WITH_QUICK:%=check-%.all): check-%.all: all
 	@tests/part $* all
@@ -171,6 +171,9 @@ check-regexp: all               # regular expressions, compared with Python's
 
 check-host: all                # calling C and being called by it
 	@tests/part host all
+
+check-http: all                # the web server of bench/http, with good and bad clients
+	@tests/part http all
 
 check-low: all                 # procedures on words and memory
 	@tests/part low all
