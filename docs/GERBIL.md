@@ -93,7 +93,8 @@ twelve are the five that fail natively, too, and seven more, for instance as the
 
 ## How it works
 
-`tests/gerbil/convert.py` puts the Scheme files into one program for Tower, and `gambit.sld` is a library with what they want from Gambit: some
+`tests/gerbil/convert.py` puts the Scheme files into one program for Tower (with `CONVERT=no`, `tower --gambit` takes them as they are, except for
+modules with C: *Programs written for Gambit* in docs/R7RS.md), and `gambit.sld` is a library with what they want from Gambit: some
 1200 names, whose interface is Gambit's and whose definitions are ours. A procedure of Gambit that we do not have says so when it is called.
 
 Do they do what Gambit's do? `make check-gambit-same` asks 2847 questions, also what a wrong argument gives, and compares with the answers of Gambit, which are kept

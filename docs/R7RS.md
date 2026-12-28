@@ -378,6 +378,14 @@ Gambit's: `##car` is a symbol like any other, and its macros and lambda lists ar
 - Gambit's names of characters and escapes in strings, `#<<END` strings, `#f64(...)`, and `[a b]` as `(|[...]| a b)`.
 - Not there: vectors of other numbers (`#s8(...)` and so on), boxes, `{...}`, and `read` at run time reads R7RS.
 
+A program without imports that has a library `(gambit)` next to it, as `tests/gerbil/gambit.sld`, imports that and `(gambit-syntax)` with R7RS;
+so the Scheme that Gerbil writes for Gambit is compiled as it is, one `include` per file. In every program read this way:
+
+- A definition of an imported name makes a new variable for the whole program, which has the imported value until then. A name defined twice is assigned
+  the second time.
+- A procedure that is defined once is there from the beginning, so that it can be used before its definition.
+- In a file that says `(declare (not safe))`, `for-each` is `##for-each`, which ends at anything that is not a pair. Other declarations of safety change nothing.
+
 ## (tower specialize)
 
 `specialize`, `specialized`, `as-known`, `as-unknown` and `as-named` of [SPECIALIZE.md](SPECIALIZE.md), so that code can be shared with programs in the

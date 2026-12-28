@@ -124,6 +124,7 @@
   (set! project-directories '())
   (set! source-file "")
   (set! gambit-paths '())
+  (set! gambit-program? #f)
   (set! kept-names '())
   (set! instance "eval:")
   (set! always-safe? #t)
@@ -140,6 +141,14 @@
         (cons 'r7:null-environment r7:null-environment)
         (cons 'r7:scheme-report-environment r7:scheme-report-environment)))
 
+;; A program for Gambit without imports gets those of R7RS and, if it comes with a library (gambit), what that has: later ones count.
+(define (gambit-imports forms)
+  (if (and gambit-program? (not (any (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms)) (library-exists? '(gambit)))
+      (cons '(import (scheme base) (scheme char) (scheme cxr) (scheme file) (scheme process-context) (scheme case-lambda) (gambit)
+                     (except (gambit-syntax) include))
+            forms)
+      forms))
+
 ;; Give the parts of the program to f, as core language: the library, definitions of
 ;; literals, the program with its own libraries; and names needed at run time.
 ;; What nobody uses of those libraries is not compiled: see `optional-names' in src/compile.scm.
@@ -152,7 +161,8 @@
     (set! library-root (directory-of path))
     (set! project-directories (find-project library-root))
     (set! source-file path)
-    (let ((forms (read-source-file path #f (eq? compiler-language 'r7rs-gambit))))
+    (set! gambit-program? (eq? compiler-language 'r7rs-gambit))
+    (let ((forms (gambit-imports (read-source-file path #f gambit-program?))))
       ;; Without any import, everything is there.
       (if (not (any (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms))
           (import! (usual-libraries) main))
