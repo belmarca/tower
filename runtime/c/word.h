@@ -129,6 +129,7 @@ static inline word *seen(word *place) { (void)__atomic_load_n(place, __ATOMIC_AC
 **     0010 0101  0x25  ()              1000 0101  0x85  character
 **     0011 0101  0x35  void            0000 1101  0x0D  object header
 **     0100 0101  0x45  eof                0111 0101  0x75  clauses
+**                                         1001 0101  0x95  open end
 */
 #define FALSE    ((word)0x05)
 #define TRUE     ((word)0x15)
@@ -138,12 +139,20 @@ static inline word *seen(word *place) { (void)__atomic_load_n(place, __ATOMIC_AC
 #define UNBOUND  ((word)0x55)    /* in a global with no value yet  */
 #define MOVED    ((word)0x65)    /* GC only: "a forwarding address follows" */
 
-#define CLAUSES  ((word)0x75)    /* only in static closures: see CLOSURE_CODE */
+#define CLAUSES  ((word)0x75)    /* only in closures: see CLOSURE_CODE */
 
 /* GC only: a first word saying where a pair has moved, in the bits above the 0x65. */
 #define MOVED_TO(p)       ((word)(uintptr_t)(p) << 8 | MOVED)
 #define IS_MOVED(w)       (((w) & 0xFF) == MOVED)
 #define MOVED_ADDRESS(w)  ((word *)(uintptr_t)((w) >> 8))
+
+/*
+** The cdr of a pair whose list is still being made (src/forwards.scm), with a number above it: vm.open_end is the current one of this
+** processor. A capture of the stack that may lead to a second return, or to another processor, takes the next: so whoever
+** finds the current one in his last pair knows that nobody else has a stack with this pair.
+*/
+#define OPEN_END(processor)  ((word)(processor) << 8 | 0x95)
+#define NEXT_OPEN_END()      (vm.open_end += 1 << 16)
 
 #define LOW_BYTE(w)  ((word)(w) & 0xFF)
 #define BOOL(c)      ((c) ? TRUE : FALSE)      /* C condition -> value */
@@ -235,7 +244,7 @@ static inline word *seen(word *place) { (void)__atomic_load_n(place, __ATOMIC_AC
 **
 ** The code is an address that is a multiple of 16, so it looks like a fixnum: to call it is a jump through memory.
 **
-** A procedure with several clauses has [code of the clause for n][CLAUSES][code for other numbers of arguments], if it has no free variables.
+** A procedure with several clauses has [code of the clause for n][CLAUSES][code for other numbers of arguments], and then its free variables.
 */
 #define CLOSURE_TAKING(n)   ((word)KIND_CLOSURE | ((word)(n) + 1) << 5)
 #define MAX_TAKEN           6

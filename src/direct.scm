@@ -31,8 +31,8 @@
 ;; not call it, but stop. So for direct functions this is no call. Nor is eqv? of what is neither the same object
 ;; nor a flonum: %same-number? is where the library asks lib/exact.scm, %complex-arithmetic is for complex numbers.
 ;; %equal-further is where equal? of large data starts to remember what it has compared.
-(define (exact-procedure? f)
-  (let ((name (called-name f))) (or (memq name '(%same-number? %complex-arithmetic %equal-further)) (rare-operation? name))))
+(define (exact-procedure? f) (rare-procedure? (called-name f)))
+(define (rare-procedure? name) (or (memq name '(%same-number? %complex-arithmetic %equal-further)) (rare-operation? name)))
 (define (exact-arithmetic? t)
   (some-part? (lambda (t) (case (car t) ((call) (exact-procedure? (caddr t))) ((tail) (exact-procedure? (cadr t))) (else #f))) t))
 (define (as-double? v) (and v (flonum-var? v)))        ; there is no variable if nobody uses the result
@@ -160,7 +160,7 @@
 ;; The words that operation s allocates; and those of t before its next call or loop.
 (define (words-of s)
   (if (pair? s)
-      (case (car s) ((cons cell) 2) ((%flcomplex) 3) ((closure vector %record %record-with-flonums %ratio) (length s)) (else 0))
+      (case (car s) ((cons cell %open-pair) 2) ((%flcomplex) 3) ((closure) (closure-size s)) ((vector %record %record-with-flonums %ratio) (length s)) (else 0))
       0))
 (define (allocates t)
   (case (car t)

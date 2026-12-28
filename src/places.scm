@@ -191,6 +191,7 @@
   (let ((k (table-ref procedure-notes label #f)))
     (when (and k (not (notes-reached? k)))
       (set-notes-reached?! k #t)
+      (for-each (lambda (c) (reach! (caddr c))) (or (table-ref clause-entries label #f) '()))       ; its code mentions them, even if nobody calls it
       (look-at-values! (notes-proc k))
       (wake! label))))
 (define (escape! label)                  ; it is a value, so anybody may call it
@@ -257,6 +258,10 @@
                  (table-set! procedure-notes label
                    (make-notes p (map (lambda (x) (new-slot 'none)) params) (new-slot 'none)
                                          (map (lambda (i) (new-slot 'none)) (iota nfree)) #f #f #f)))))
+            procs)
+  (for-each (lambda (p)                  ; the clauses of a procedure read what is stored in its closure
+              (let ((whole (table-ref clause-of (cadr p) #f)))
+                (if whole (set-notes-free! (table-ref procedure-notes (cadr p) #f) (notes-free (table-ref procedure-notes whole #f))))))
             procs)
   (for-each (lambda (name) (table-set! known-to-others name #t)) roots)
   (for-each (lambda (i)

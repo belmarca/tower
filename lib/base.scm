@@ -165,10 +165,27 @@
 (define (%cars ls) (if (null? ls) '() (cons (car (car ls)) (%cars (cdr ls)))))
 (define (%cdrs ls) (if (null? ls) '() (cons (cdr (car ls)) (%cdrs (cdr ls)))))
 
+;; For src/forwards.scm: a list from head to end, whose last cdr is still open, if nobody has captured the stack since the pair `end' was
+;; made. Else nobody may change it, and p begins another one. What remembers both takes the place of the head.
+(define-record %pieces head end first)
+(define (%detached head end p) (make-%pieces head end p))
+;; All pieces, and then `rest', as one list. What others can see is copied, the last piece usually not.
+(define (%joined head end rest)
+  (if (and (%open? end) (not (pair? head)))
+      (begin (%set-cdr! end rest) (%joined (%pieces-head head) (%pieces-end head) (%pieces-first head)))
+      (let loop ((head head) (end end) (rest rest))
+        (if (pair? head) (%copied-until head end rest)
+            (loop (%pieces-head head) (%pieces-end head) (%copied-until (%pieces-first head) end rest))))))
+(define (%copied-until l end rest)
+  (if (eq? l end) (cons (car l) rest) (cons (car l) (%copied-until (cdr l) end rest))))
+
 (define (append-map f l)
-  (if (pair? l)
-      (let ((x (f (car l)))) (%append2 x (append-map f (cdr l))))
-      (if (null? l) '() (%trap 'append-map l #f))))
+  (let loop ((x '()) (l l))              ; x: what is left of the last result
+    (cond ((pair? x) (cons (car x) (loop (cdr x) l)))
+          ((not (null? x)) (%trap 'append x #f))
+          ((pair? l) (loop (f (car l)) (cdr l)))
+          ((null? l) '())
+          (else (%trap 'append-map l #f)))))
 
 (define (filter keep? l)
   (cond ((not (pair? l)) (if (null? l) '() (%trap 'filter l #f)))

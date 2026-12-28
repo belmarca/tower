@@ -945,6 +945,7 @@ void start_processor(struct processor *P)
     if (!pthread_attr_init(&usual)) pthread_attr_getstacksize(&usual, &c_stack);
     P->direct_bytes = (c_stack < MAX_C_STACK ? c_stack : MAX_C_STACK) / 16 & ~(size_t)7;
     P->id = processor_count;
+    P->open_end = OPEN_END(P->id);
     processors[P->id] = P;
     __atomic_store_n(&processor_count, processor_count + 1, __ATOMIC_RELEASE);
     if (enough > may_survive()) enough = may_survive();     /* less, now that there is one more */

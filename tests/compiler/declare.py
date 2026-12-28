@@ -98,6 +98,10 @@ def compile_(compiler, text, directory, *options):
     with open(directory + '/p.c') as f: return f.read(), p.stderr
 
 
+def said_by(p):                                  # whoever comes first compiles the library, and is told
+    return re.sub(r'^tower: compiling the library.*once\n', '', p.stderr, flags=re.M)
+
+
 wrong = 0
 def expect(ok, *what):
     global wrong
@@ -132,7 +136,7 @@ with tempfile.TemporaryDirectory() as directory:
             for start in ('', '(declare (not safe))'):
                 with open(directory + '/r.scm', 'w') as f: f.write(start + text)
                 p = subprocess.run([ROOT + '/bin/tower', '--core', directory + '/r.scm', '-o', directory + '/r'], capture_output=True, text=True)
-                shown.append(p.stderr + subprocess.run([directory + '/r'], capture_output=True, text=True).stdout)
+                shown.append(said_by(p) + subprocess.run([directory + '/r'], capture_output=True, text=True).stdout)
             expect(shown[0] == shown[1] and '(-3 -1 ' in shown[0], 'numbers without tests differ:', *shown)
         c, said = compile_(compiler, '(declare (not sofe))\n(write 1)\n', directory)
         expect('unknown declaration' in said and '(not sofe)' in said, compiler, 'does not know (not sofe), and says', said)
@@ -145,7 +149,7 @@ with tempfile.TemporaryDirectory() as directory:
     for option in ([], ['--safe']):
         p = subprocess.run([ROOT + '/bin/tower', *option, directory + '/early.scm', '-o', directory + '/early'], capture_output=True, text=True)
         q = subprocess.run([directory + '/early'], capture_output=True, text=True)
-        shown.append((q.returncode, p.stderr + q.stdout + q.stderr))
+        shown.append((q.returncode, said_by(p) + q.stdout + q.stderr))
     line = '(1 2 3 2 14 2 9 3 2 3.0 4999)\n'
     expect(shown[0] == (0, shown[1][1]) and shown[0][1].endswith(line), 'early.scm:', *shown)
     subprocess.run([ROOT + '/bin/tower', '-c', directory + '/early.scm', '-o', directory + '/early.c'], capture_output=True)

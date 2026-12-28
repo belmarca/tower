@@ -40,7 +40,7 @@ def build(system):
                   + re.sub(IMPORT, '', source, flags=re.M))
         command, program = [GSC, '-exe', '-o', 'control', 'control.scm'], ['./control']
     elif system == 'chez':
-        source = re.sub(IMPORT, '(import (scheme base) (scheme write) (only (chezscheme) command-line flush-output-port))', source, flags=re.M)
+        source = re.sub(IMPORT, '(import (scheme base) (scheme write) (only (chezscheme) command-line flush-output-port case-lambda))', source, flags=re.M)
         with open(dir + '/build.ss', 'w') as f:
             f.write('(optimize-level 2) (generate-wpo-files #t) (compile-imported-libraries #t)'
                     f'(library-directories (list (cons "{SUPPORT}/chez" "lib")))'

@@ -254,11 +254,46 @@ Copies are limited to 1000 operations for a procedure, 150 in the library. The C
 **What it gave**, over the version just before, by tools/compare-times (4 placements, twice, least of 5 runs, CPU time on one core; load 15 to 30 on the machine): bench/real 0.946 +- 2.7% of the time and 0.925 of the
 instructions, none with more; of ecraven's, quicksort 0.58, lattice 0.86, conform 0.94; graphs 0.98 and cpstak 0.91 are within the noise. bench/control: unknown-exit 578 instead of 640, unknown-no-exit 583 instead of 652 (Chez 10.4.1: 581, 605).
 
-**A price**: procedures with a variable number of arguments that are called as values take some 7 instructions more, as `CALL_n` calls them. Parameters are such
-procedures, as a `case-lambda` that captures variables is still one procedure with a rest parameter (bench/control, `parameterize`: 232 instead of 218). Open: clauses of their own for these, too.
+**A price**: procedures with a variable number of arguments that are called as values take some 7 instructions more, as `CALL_n` calls them, unless they have clauses:
+
+### Clauses with variables of their own
+
+A local procedure with a rest parameter often only looks what is in the list: each `case-lambda` that captures variables, so each parameter, and what is written by hand,
+`(lambda (x . more) (if (pair? more) (car more) ...))`. src/clauses.scm computes its body for 0, 1, 2... elements, as long as the tests of the list have known results and
+the list itself is not needed. Each of these is a procedure without a list. They share the closure, whose header says the number of arguments of one of them (VALUES.md), so that one
+is called like any plain procedure; the others after some comparisons. Known calls go to their clause directly, and if there are only known calls, no closure is made.
+Numbers that have no clause of their own go to the procedure as it was written; that is a second copy of it, of up to 200 operations.
+
+| bench/control, instructions | before | now | Chez 10.4.1 | Gambit |
+|---|--:|--:|--:|--:|
+| parameter: read one that is not bound | 70 | 24 | 1 | 363 |
+| parameterize, one read | 232 | 129 | 300 | 975 |
+| parameterize-10, ten reads | 1146 | 600 | 535 | 3943 |
+| clauses: unknown, with 1, 2 and 0 arguments | 319 | 154 | 118 | 148 |
+| optional: unknown, with 1 and 2 | 200 | 99 | 125 | 281 |
+
+(We have not looked at how Chez gets the first line down to 1: it may well have moved the read out of the loop.)
+What remains of a bound parameter is the search through the list of bindings. Global procedures get clauses only if they are a `case-lambda` (`split-clauses` in src/expand.scm); one with a rest parameter written by hand still makes
+the list when it is called as a value.
 
 Rejected: the number of arguments in a register, as in Chez: `preserve_none` has only 6, all in use, and the test at the caller needs none.
-`map` gains little: it is a recursion that conses after the call, three segments for each element, and none is a loop.
+
+### Recursion that conses: lists built from the front
+
+`(cons (f (car l)) (loop (cdr l)))` has a call before and one after `f`: three segments for each element, and none is a loop. src/forwards.scm makes the pair first and
+fills its cdr later, which is a loop like those above, without a frame for each element. In Scheme `f` can return twice, and then the list that was returned first must not
+change. So an open cdr holds a number, `vm.open_end`, that changes whenever a continuation is captured. If the last pair still has the current one, we fill it. If not, what we have stays as it is, and a new
+piece begins; at the end the pieces are joined, and all but the last are copied. A capture costs a constant amount, also if there is one for each element. If nothing that is called can capture, there is no
+test. This is done for all procedures of this shape, also with several arguments, `cond`, `let`, elements that are left out, or several `cons`; not in the REPL and the debugger, as the frames would be missing in backtraces, and not for trees, where making an element calls the procedure again: direct functions do that better, and their lists are mostly short.
+`vector-map` fills its vector for as long as nobody captures.
+
+Instructions for a list of 100 elements (with the call of `f`, and a loop that counts the result, 10 for each element): `map` 6126 to 4835, the same written by the user 6323 to 5032, `map` with a known `f` 3514 to 2807,
+`filter` 5372 to 4729, `append` 3825 to 3217, `append-map` 14322 to 12322, `vector-map` 7441 to 6423; a tree stays as it was. Where the procedure returns in a segment that has made its test just before, a loop there needs none of its own, and
+if it pushes the same frame again, it stores only what has changed (`once-in-segment?`, `unchanged-in` in src/backend-c.scm).
+
+**What both gave**, against the version just before, by tools/compare-times: bench/real 0.969 +- 1.6% of the time, up to 4% fewer instructions, none more. Of ecraven's 16 programs that
+use lists or parameters most: 0.930 +- 3.6%; primes 0.57, earley 0.85, mazefun 0.88, browse 0.90, none slower beyond the noise. All of ecraven's, instructions: primes 0.54, divrec 0.72, earley 0.83, the others 0.93 to 1.00.
+**Its price**: the C of small programs with the library grows by 15%, their executables by 7%, as loops are copied into the segments that go on with them. In backtraces there is one frame for such a loop, not one for each element.
 
 ## Closures: designed, measured by hand, not built
 

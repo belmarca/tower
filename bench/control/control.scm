@@ -1,6 +1,6 @@
 ;;; control.scm -- what programs do with continuations, handlers and dynamic state, one small procedure for each.
 ;;; Run by run.py, which counts instructions: control NAME N does N of them. See README.md.
-(import (scheme base) (scheme write) (scheme process-context))
+(import (scheme base) (scheme case-lambda) (scheme write) (scheme process-context))
 
 (define numbers '(7 1 8 2 9 3 -5 4 6))
 (define tree '(((7 . 1) . (8 . 2)) . ((9 . 3) . (-5 . 4))))
@@ -101,6 +101,14 @@
              (dynamic-wind (lambda () (set! count (+ count 1))) (lambda () (k 1)) (lambda () (set! count (- count 1)))))))
 (define parameter (make-parameter 1))
 (define (parameters) (parameterize ((parameter 2)) (parameter)))
+(define (parameters-10) (parameterize ((parameter 2)) (let loop ((i 0) (n 0)) (if (< i 10) (loop (+ i 1) (+ n (parameter))) n))))
+(define (make-counter n)                 ; one procedure for reading and changing, with a variable of its own
+  (case-lambda (() n) ((k) (set! n (+ n k)) n) ((k l) (set! n (- n k l)) n)))
+(define counters (list (make-counter 1) (make-counter 2)))
+(define (clauses) (let ((c (car counters))) (c 5) (c 2 3) (c)))
+(define (greeting x . more) (if (pair? more) (cons x (car more)) x))
+(define options (list (let ((y 1)) (lambda (x . more) (set! y (+ y 1)) (if (pair? more) (+ x (car more)) x))) greeting))
+(define (optional) (let ((f (car options))) (+ (f 1) (f 1 2))))
 
 (define-syntax times
   (syntax-rules () ((_ n e) (let loop ((i n) (x #f)) (if (= i 0) x (loop (- i 1) e))))))
@@ -130,7 +138,11 @@
    (cons "raise-continuable" (lambda (n) (times n (continuable))))
    (cons "dynamic-wind" (lambda (n) (times n (wound))))
    (cons "dynamic-wind-exit" (lambda (n) (times n (wound-exit))))
-   (cons "parameterize" (lambda (n) (times n (parameters))))))
+   (cons "parameterize" (lambda (n) (times n (parameters))))
+   (cons "parameter" (lambda (n) (times n (parameter))))
+   (cons "parameterize-10" (lambda (n) (times n (parameters-10))))
+   (cons "clauses" (lambda (n) (times n (clauses))))
+   (cons "optional" (lambda (n) (times n (optional))))))
 
 (let ((arguments (cdr (command-line))))
   (if (null? arguments)

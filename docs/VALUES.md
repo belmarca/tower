@@ -21,6 +21,7 @@ Heap objects are 8-byte aligned, so the low 3 bits are free for a tag.
 | low byte | meaning |
 |----------|---------|
 | `0x05` `#f` ; `0x15` `#t` ; `0x25` `()` ; `0x35` void ; `0x45` eof ; `0x55` unbound ; `0x65` moved (GC only; the C runtime puts an address in the bits above) | whole word |
+| `0x95` | the cdr of a pair that is still to be filled: `count << 16 \| processor << 8 \| 0x95` (src/forwards.scm). No program ever sees one: what is returned has no such pair |
 | `0x85` | character: `code point << 8 \| 0x85` |
 | `0x0D` | object header (never a first-class value) |
 
@@ -57,7 +58,7 @@ The kind byte of a closure has three free bits at the top: n + 1 if its code tak
 number of arguments (`TAKES` in `runtime/c/word.h`), and only calls that fail it store the number: DIRECT.md. All that reads a kind masks these bits.
 
 The code is an address without a tag; it is aligned to 16 bytes, so for the collector it is a fixnum. A `case-lambda` is a constant
-`[code for n arguments][clauses][code for any other number]`, where `clauses` is a constant that can be no free variable, and n is that of the clause for the usual calls.
+`[code for n arguments][clauses][code for any other number]`, where `clauses` is a constant that can be no free variable, and n is that of the clause for the usual calls. If it captures variables, they come after these words.
 
 ### Flonums in the word ("float self-tagging")
 

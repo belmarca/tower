@@ -45,6 +45,15 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '(define (before? x) (<', '(define (before? x) (<= 0', 'ranges'),
     ('range-overflow', 'a sum with something that is not negative fits', 'src/facts.scm',
      '(or (and ha hb) (at-most? a 0)', '(or (and ha hb) (at-least? a 0)', 'ranges'),
+    # Lists that are built from the front, and clauses: tests/compiler/lists.scm and clauses.scm must find these.
+    ('list-shared', 'a list that is being built is changed though a continuation has captured it', 'src/backend-c.scm',
+     '"CDR($1) == vm.open_end"', '"((void)$1, 1)"', 'lists'),
+    ('list-not-closed', 'nobody notices that call/cc has captured a list that is being built', 'runtime/c/control.c',
+     'NEXT_OPEN_END();', '', 'lists'),
+    ('clause-variables', 'a clause of a closure reads the words before its variables', 'src/backend-c.scm',
+     '(if clause? 2 0)', '0', 'clauses'),
+    ('clause-for-the-rest', 'numbers of arguments that have no clause of their own are thought to be wrong', 'src/clauses.scm',
+     '(else (reverse (cons (list params #t body) found)))', '(else (reverse found))', 'clauses'),
     ('closure-cycles', 'closures that contain each other are left incomplete', 'src/lower.scm',
      '((memq (car frees) later)\n', '((and #f (memq (car frees) later))\n'),
     ('parameter-cells', 'assigned parameters of procedures that are not loops, but call themselves in tail position, get no cell', 'src/lower.scm',
@@ -142,7 +151,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      "(cons (and (pair? (cadr code)) (car (cadr code))) live)", "(cons #f live)", 'leaves'),
     # Loops that are copied behind a call: hunted with tests/compiler/calls.scm
     ('copied-loops', 'the copy of a loop never looks for interrupts', 'src/backend-c.scm',
-     '(when (if free? (car code) (> cost 0))', '(when (if free? #f (> cost 0))', 'calls'),
+     '(when (if free? (and (car code) (not (and polled? (once-in-segment? l)))) (> cost 0))', '(when (if free? #f (> cost 0))', 'calls'),
     ('copied-space', 'the copy of a loop never tests for space', 'src/backend-c.scm',
      '(and (= (segment-heap body) 0) (<= cost usual-frame) (or (not credit)', '(or #t (= (segment-heap body) 0) (<= cost usual-frame) (or (not credit)', 'calls'),
     ('called-before', 'a variable that is bound in the loop is thought to hold a procedure in the next turn, as in the last', 'src/backend-c.scm',
@@ -219,7 +228,7 @@ def plant(bug):
     shutil.rmtree(copy, ignore_errors=True)
     for part in ('bin', 'lib', 'runtime', 'src', 'tests/compiler/fuzz'):
         shutil.copytree(f'{ROOT}/{part}', f'{copy}/{part}', ignore=shutil.ignore_patterns('__pycache__'))
-    for test in ('leaves', 'calls'):
+    for test in ('leaves', 'calls', 'lists', 'clauses'):
         shutil.copy(f'{ROOT}/tests/compiler/{test}.scm', copy + '/tests/compiler')
     os.makedirs(copy + '/build')
     shutil.copy(ROOT + '/build/seed', copy + '/build')
@@ -308,7 +317,7 @@ def hunt(copy, mode='gc', kinds=''):
     if mode == 'parts':
         status, out, err = run([ROOT + '/tests/cli/parts.sh', copy], 1800, COMPILER_MEMORY)
         return 'NOT CAUGHT' if status == 0 else 'caught by tests/cli/parts.sh: ' + '; '.join(re.findall('FAILED: (.*)', out.decode()))
-    if mode in ('leaves', 'calls'):
+    if mode in ('leaves', 'calls', 'lists', 'clauses'):
         for command, seconds in (['bin/tower', '--whole', f'tests/compiler/{mode}.scm', '-o', f'build/{mode}'], 1800), ([f'build/{mode}', '5000'], 60):
             os.chdir(copy)
             status, out, err = run(command, seconds, COMPILER_MEMORY)

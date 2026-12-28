@@ -19,6 +19,7 @@
     (set-car! 2 none) (set-cdr! 2 none)
     (%car 1 any pure) (%cdr 1 any pure)
     (%set-car! 2 none) (%set-cdr! 2 none)
+    (%open-pair 1 pair pure alloc) (%open? 1 bool test pure)     ; a pair whose cdr is still to come: see src/forwards.scm
 
     ;; Types
     (eq? 2 bool test pure)

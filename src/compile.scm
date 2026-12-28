@@ -325,14 +325,16 @@
   (and library-symbols (eq? (car i) 'define) (global-fixed? (global-info (cadr i)))
        (match (caddr i) (('quote d) (or (pair? d) (vector? d))) (_ #f))))
 
+(define called-by-compiler '(%trap %detached %joined))      ; there may be calls of these that the optimizer has not seen
+
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
   (reset-globals! library)
   (set! found-names (make-table))
-  (let* ((items (optimize library (append (host-setup) program) (cons '%trap exported) (optional-in program)))
+  (let* ((items (optimize library (append (host-setup) program) (append called-by-compiler exported) (optional-in program)))
          (exported (append exported (table-keys found-names)))
          (_ (set! executable? #t))
-         (roots (cons '%trap exported))
+         (roots (append called-by-compiler exported))
          (procs (improve (lower-program (remove constant-item? items)) (if steps? #f items) roots)))
     (cons 'program
           (cons (if (null? exported)
