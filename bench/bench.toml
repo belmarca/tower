@@ -53,6 +53,16 @@ build = ["{root}/bin/tower --core --whole {src} -o {out}"]
 run = "{out}"
 artifact = "{out}"
 
+[implementations.tower-generational]
+label = "Tower, --gc=generational"
+language = "scm"
+requires = ["{root}/build/tower-compiler", "gcc"]
+check = false
+measure = false
+build = ["{root}/bin/tower --gc=generational --core {src} -o {out}"]
+run = "{out}"
+artifact = "{out}"
+
 [implementations.gambit]
 label = "Gambit gsc"
 language = "scm"

@@ -185,5 +185,6 @@ void  host_continue(struct host_call *h);   /* go to its C stack; returns when s
 void  host_visit_roots(void (*visit)(word *));
 void  host_values_survive(word (*survivor)(word));    /* at the end of a collection */
 void  host_release_values(void);                      /* after it */
+size_t host_values_managed(void);                     /* how many will be released some day; for GENERATIONAL */
 
 #endif

@@ -227,7 +227,7 @@
                        (else
                         (if (and (record? x) (flonum-var? x))
                             (let ((w (new-var 'word)))      ; the flonum as a word, if it needs no object
-                              (and (compute! w x #t #f) (store! (list 'put "STORE(ELEMENT_AT($1, $2), $3)" v i w))))
+                              (and (compute! w x #t #f) (store! (list 'put (if generational? "STORE_UNMARKED(ELEMENT_AT($1, $2), $3)" "STORE(ELEMENT_AT($1, $2), $3)") v i w))))
                             (store! (list 'put "STORE(ELEMENT_AT($1, $2), $3)" v i x))))))))))))
 
   (for-each (lambda (p a) (know! p (step-of p a))) params arguments)
@@ -252,7 +252,7 @@
         ((check) (unless-true (fill (cadr step) (cddr step))))
         ((yes) (unless-true (condition-c (cadr step))))
         ((no) (emit "        if (" (condition-c (cadr step)) ") goto " entered ";\n"))
-        ((put) (emit "    " (fill (cadr step) (cddr step)) ";\n"))
+        ((put) (emit "    " (fill (store-template (cadr step) (cddr step)) (cddr step)) ";\n"))
         ((room) (unless-true (string-append "ROOM_FOR_ROUNDS(" (atom-c (cadr step)) ")")))
         (else (emit "        LIMIT_ROUNDS(" (atom-c (cadr step)) ", " (atom-c (caddr step)) ", " (number->string (cadddr step)) ", " entered ");\n"))))
     (set! current-stop (string-append "goto " entered))      ; for operations that fail

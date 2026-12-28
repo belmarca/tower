@@ -598,12 +598,61 @@ __attribute__((cold)) void rt_stopped(int *pause);
 ** through here. A release store: whoever sees the pointer sees the object it
 ** points to fully initialized. (Free on x86.)
 */
-#define STORE(place, v)  __atomic_store_n(&(place), (v), __ATOMIC_RELEASE)
+#ifndef GENERATIONAL
+# define STORE(place, v)  __atomic_store_n(&(place), (v), __ATOMIC_RELEASE)
+# define WRITTEN(place)   ((void)0)
+#else
+/*
+** Code for the generational collector defines GENERATIONAL (docs/GENERATIONS.md). Most of its collections look only at new objects, and must be
+** told which old ones may point to them. For this, memory is divided into cards of 512 bytes, each with a byte in a table,
+** and whoever stores a pointer marks the card of the place it is stored in:
+**
+**     address of the place:   | ignored |  number of the card (27 bits)  | 9 bits |
+**
+** The addresses of the heap are a range of 2^36 bytes, so its cards all have different numbers. Static data share
+** some of them, which does no harm: a card that is marked for nothing is looked at for nothing. So there is no need to know what kind
+** of object it is, or how old. If GCC can tell that v is no pointer (a constant, the result of fixnum arithmetic), there is no code at all.
+**
+** What the compiler knows better (`store-c' in src/backend-c.scm) it says with another name:
+**
+**     STORE_ROOT      the place is a global variable: every collection looks at all of them
+**     STORE_UNMARKED  v is no pointer into the heap; or the object has been made in this segment, with no space test since: so it is new
+**     STORE_DOUBLE    a flonum: it is a pointer only if it needs a box
+*/
+# define CARD_SHIFT      9
+# define CARDS           ((size_t)1 << 27)
+extern unsigned char card_of_generational_collector[CARDS]; /* the name says why the linker or loader misses it, if somebody mixes both */
+# define CARD_NUMBER(p)  (((word)(uintptr_t)(p) >> CARD_SHIFT) % CARDS)
+# define WRITTEN(place)  __atomic_store_n(&card_of_generational_collector[CARD_NUMBER(&(place))], 1, __ATOMIC_RELAXED)
+
+# define NEEDS_NO_MARK(v)  (__builtin_constant_p(IS_POINTER(v)) && !IS_POINTER(v))
+
+# define STORE_ROOT(place, v)  __atomic_store_n(&(place), (v), __ATOMIC_RELEASE)
+# define STORE(place, v)                                                  \
+    do {                                                                  \
+        word *at_ = &(place), new_ = (v);                                 \
+        STORE_ROOT(*at_, new_);                                           \
+        if (!NEEDS_NO_MARK(new_)) WRITTEN(*at_);                          \
+    } while (0)
+# define STORE_DOUBLE(place, d)                                           \
+    do {                                                                  \
+        word *to_ = &(place), f_ = flonum_encode(d);                      \
+        if (LIKELY(IS_FLONUM_WORD(f_))) STORE_ROOT(*to_, f_);             \
+        else STORE(*to_, FLO(d));                                         \
+    } while (0)
+# ifndef CHECK_HEAP
+#  define STORE_UNMARKED(place, v)  STORE_ROOT(place, v)
+# else
+#  define STORE_UNMARKED(place, v)  do { word *at_ = &(place), new_ = (v); check_unmarked(at_, new_, __func__); STORE_ROOT(*at_, new_); } while (0)
+void check_unmarked(word *place, word v, const char *segment);
+# endif
+#endif
 
 /* Compare and swap: if the field is still `old`, make it `new`. True if done. */
 #define RECORD_CAS(r, i, old, new)  compare_and_swap(&RECORD_REF(r, i), old, new)
 static inline int compare_and_swap(word *place, word old, word new)
 {
+    WRITTEN(*place);
     return __atomic_compare_exchange_n(place, &old, new, 0, __ATOMIC_SEQ_CST, __ATOMIC_ACQUIRE);
 }
 
@@ -787,6 +836,9 @@ typedef double __attribute__((may_alias)) any_double;
 # define SEEN(p)  ((word)(uintptr_t)seen((word *)(uintptr_t)((p) & ~TAG_MASK)) | ((p) & TAG_MASK))      /* see FIELD */
 #endif
 #define WORD_AT(p)          (*(any_word *)(uintptr_t)SEEN(p))
+#ifdef GENERATIONAL
+# define STORE_VALUE_AT(p, v)  STORE(*(any_word *)(uintptr_t)(p), v)     /* (store-value! p v): v may be a pointer */
+#endif
 #define DOUBLE_AT(p)        (*(any_double *)(uintptr_t)SEEN(p))
 #define BYTE_AT_ADDRESS(p)  (*(unsigned char *)(uintptr_t)SEEN(p))
 
@@ -879,6 +931,9 @@ struct binding { word symbol, value; };
 #define GLOBAL(x)         SYMBOL_VALUE(OBJECT_IN(s_##x))
 #define SHARED_GLOBAL(x)  SYMBOL_VALUE(*s_##x)
 
+#ifdef GENERATIONAL                 /* so that no linker puts a program and the runtime for another collector together */
+# define f__main  f__main_generational
+#endif
 DECLARE(f__main);
 
 /* The same for a module: see module.c. */
@@ -896,7 +951,14 @@ struct module {
         data0, sizeof data0 / sizeof data0[0], symbols, sizeof symbols / sizeof symbols[0] - 1, \
         rows0, sizeof rows0 / sizeof rows0[0], f__main __VA_OPT__(,) __VA_ARGS__ }
 
-/* A program and the modules it uses, in the order in which they run. */
+/* A program and the modules it uses, in the order in which they run. The name says for which collector they are: module.c looks for it, and
+** other names of modules end in _generational (src/backend-c.scm), so that the linker refuses to mix them. */
+#ifdef GENERATIONAL
+# define linked_modules  linked_modules_generational
+# define OTHER_MODULES   "linked_modules"
+#else
+# define OTHER_MODULES   "linked_modules_generational"
+#endif
 #define LINKED_MODULES(...)                                               \
     __attribute__((visibility("default"))) struct module *const linked_modules[] = { __VA_ARGS__, 0 }
 

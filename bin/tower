@@ -14,6 +14,9 @@
 #                                   call has a wrong number of arguments; else a warning
 #     tower prog.scm -o prog --safe  with all tests, in spite of (declare (not safe)) in the program: docs/HINTS.md.
 #                                   Also: tower --safe run prog.scm
+#     tower --gc=generational prog.scm -o prog   with the other garbage collector: docs/GENERATIONS.md. Most of its pauses are
+#                                   short, also with much data; a store into an object takes a little longer. The usual one is --gc=copying.
+#                                   Also: tower run --gc=generational prog.scm, and debug and profile; and without a program, the REPL
 #
 #                                   Three languages, docs/LANGUAGES.md. Ours is R7RS with extensions: programs without imports,
 #                                   and the REPL, have the standard libraries, threads, declarations and more
@@ -57,7 +60,7 @@
 # JOBS (C compilers to run at once), TOWER_COMPILER (build/tower-compiler; not for R7RS),
 # TOWER_LANGUAGE (tower, r7rs or core: the language of files without imports, and of the REPL, if no option says it),
 # TOWER_CACHE (a directory for compiled modules, instead of .tower next to each),
-# TOWER_REPLAY (build/tower-replay, the same with -DREPLAY; not for R7RS).
+# TOWER_REPLAY (build/tower-replay, the same with -DREPLAY; not for R7RS), TOWER_GC (generational: the same as that option).
 set -e
 trap 'exit 130' HUP INT TERM           # and so do what is to be done at EXIT
 case $0 in */*) self=$0 ;; *) self=$(command -v -- "$0") ;; esac
@@ -91,6 +94,16 @@ hides() { grep -q '^(hide-program)' "$1"; }         # from code that it evaluate
 check_input() {
     [ ! -d "$1" ] || fail "$1 is a directory"
     [ -r "$1" ] || fail "cannot read $1 (tower --help shows how to use this command)"
+}
+# The garbage collector is chosen when a program is compiled. All that we start learns it from TOWER_GC, and nothing gets mixed: the names in
+# the objects differ. Code that a running program loads must be for the same one: so there are other compilers for that, made the first time.
+set_collector() { case $1 in copying|generational) export TOWER_GC="$1" ;; *) fail "--gc is copying or generational, not $1" ;; esac; }
+is_generational() { [ "$TOWER_GC" = generational ]; }
+only_copying() { ! is_generational || fail "$1 works only with the copying collector: without --gc=generational"; }
+choose_running_compiler() {
+    is_generational && [ -z "$TOWER_COMPILER" ] || return 0
+    compiler=$compiler-generational
+    CFLAGS= OPT= LDFLAGS= JOBS=${JOBS:-2} make -s -C "$root" "build/$(basename "$compiler")" >&2
 }
 check_built() { [ -x "$compiler" ] || fail "$compiler does not exist yet: run make in $root"; }
 
@@ -256,6 +269,7 @@ test_project() {
 }
 
 with_replay() {                         # core or r7rs, then its arguments
+    only_copying "recording and replaying"
     case $1 in r7rs) replayer=$root/build/tower-r7rs-replay; pure ;; *) replayer=${TOWER_REPLAY:-$root/build/tower-replay} ;; esac
     shift
     [ -n "$TOWER_REPLAY" ] && [ "$replayer" = "$TOWER_REPLAY" ] || JOBS=${JOBS:-2} make -s -C "$root" "build/$(basename "$replayer")" >&2
@@ -267,11 +281,13 @@ language_of_log() {                     # it starts with what src/replay.scm has
 
 # For -s, from the compiler: where are the library, with exact numbers or plain, and the
 # runtime? For each set of options they are compiled when first needed.
+case $TOWER_GC in ''|copying|generational) ;; *) fail "TOWER_GC is $TOWER_GC, not copying or generational" ;; esac
 if [ "$1" = --archive ]; then
     place=$root/build version=
     [ -w "$place" ] || [ -z "$TOWER_CACHE" ] || {       # where other installations may have put theirs
         mkdir -p "$TOWER_CACHE"; place=$(cd "$TOWER_CACHE" && pwd); version=$(cat "$root/build/version"); }
-    options=$(echo "$CC $optimize $CFLAGS$version$TOWER_CHECK_TYPES" | cksum | cut -d' ' -f1)
+    is_generational && collector=-generational || collector=
+    options=$(echo "$CC $optimize $CFLAGS$version$TOWER_CHECK_TYPES$collector" | cksum | cut -d' ' -f1)
     case $2 in exact) with=-exact ;; *) with= ;; esac
     library=$place/$(basename "$compiler")$with-library-$options.a
     if [ ! -f "$library.leaves" ] || [ ! "$library" -nt "$compiler" ] || [ ! "$library" -nt "$root/build/runtime.a" ]; then
@@ -284,7 +300,7 @@ if [ "$1" = --archive ]; then
             mv "$new/library.c.leaves" "$library.leaves"
             touch "$library"            # another compiler, but it makes the same of the library
         else
-            echo "tower: compiling the library${with:+ with exact numbers}, once" >&2
+            echo "tower: compiling the library${with:+ with exact numbers}${collector:+ for the generational collector}, once" >&2
             "$0" "$new/library.c" -o "$new/library.a" >&2
             rm -f "$library.hash"
             mv "$new/library.c.leaves" "$library.leaves"       # what programs may call as C functions: src/leaves.scm
@@ -295,6 +311,10 @@ if [ "$1" = --archive ]; then
     exit
 fi
 
+case $1 in --gc=*) set_collector "${1#--gc=}"; shift ;; esac
+case $1$2 in run--gc=*|debug--gc=*|profile--gc=*|record--gc=*|explore--gc=*)
+    command=$1; set_collector "${2#--gc=}"; shift 2; set -- "$command" "$@" ;;
+esac
 case "$1 $2" in                          # for a command, the option can come first or second
     "--safe run"|"--safe profile"|"--safe record") safely=--safe; shift ;;
     "run --safe"|"profile --safe"|"record --safe") safely=--safe command=$1; shift 2; set -- "$command" "$@" ;;
@@ -343,6 +363,7 @@ case $1 in
     explore)
         [ $# -gt 1 ] || fail "usage: tower explore prog.scm argument ..."
         program=$2; shift 2
+        only_copying "tower explore"
         check_input "$program"
         this=--core; ! is_r7rs "$program" || { this=--tower; pure; [ -z "$strictly" ] || this=$strictly; }
         temporary=$(mktemp -d); trap 'rm -rf "$temporary"' EXIT
@@ -376,6 +397,7 @@ case $1 in
         esac
         check_input "$program"
         choose_compiler "$program"
+        choose_running_compiler
         check_built
         exec "$compiler" --library "$root/lib/" $strictly $safely "$command" "$@" ;;
 esac
@@ -392,7 +414,8 @@ while [ $# -gt 0 ]; do
         -[ID]*) define="$define $1" ;;
         -[lL]*|*.o|*.a|*.so) link="$link $1" ;;
         --core|--r7rs|--tower) language=${1#--} ;;
-        --steps) steps=--steps ;;
+        --gc=*) set_collector "${1#--gc=}" ;;
+        --steps) steps=--steps; only_copying "tower explore" ;;
         -*) fail "unknown option $1 (tower --help shows them all)" ;;
         *)  [ -z "$input" ] || fail "one program at a time: $input or $1? (To run a program with arguments: tower run)"
             input=$1 ;;
@@ -402,6 +425,7 @@ done
 if [ -z "$input" ]; then
     [ -z "$output$only_c$debug$link$define$whole" ] || fail "which program? (tower --help shows how to use this command)"
     choose_compiler
+    choose_running_compiler
     check_built
     exec "$compiler" --library "$root/lib/" $strictly --repl
 fi
@@ -430,6 +454,9 @@ case $input in
          [ -z "$debug" ] || c=$output.tower.c       # for the debugger
          "$compiler" "$input" $steps $options --library "$root/lib/" -o "$c" ;;
 esac
+
+# The C code says which collector it is for
+sed '/^#include "vm.h"$/q' "$c" | grep -q '^#define GENERATIONAL 1$' && generational=-generational CFLAGS="$CFLAGS -DGENERATIONAL=1" || generational=
 
 link="$relocations $define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
 flags="-std=gnu23 -fno-math-errno $optimize $CFLAGS -w ${steps:+-DEXPLORE}"
@@ -462,7 +489,8 @@ else ls "$parts"; fi | xargs -r -P "${JOBS:-$(nproc)}" -I{} \
     -DPART={} -c "$parts/{}/$(basename "$c")" -o "$temporary/{}.o"
 
 # The runtime with default options is compiled once, by make. An archive, for -s, contains it.
-runtime=$root/build/runtime.a
+runtime=$root/build/runtime$generational.a
+[ -z "$generational" ] || [ "$CFLAGS" != " -DGENERATIONAL=1" ] || { CFLAGS=; [ ! -w "$root/build" ] || make -s -C "$root" "build/runtime$generational.a" >&2; }
 [ -z "$steps" ] || { runtime=$root/build/explore.a; [ ! -w "$root/build" ] || make -s -C "$root" build/explore.a >&2; }
 case $output in *.a) runtime= ;; esac
 if [ -z "$runtime" ] || [ -n "$debug$CFLAGS" ] || [ ! -f "$runtime" ]; then

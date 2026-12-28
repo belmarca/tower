@@ -186,6 +186,10 @@ nothing if nobody lets go: then there is another one when half of the rest is us
 1/32 of the limit can be allocated, at least 4 MB; that is also why a program just below the end gets slower, but not without bound. Only when the last error has not helped either, the program ends. Only one thread
 gets the error at a time: if many run away at once, that may come early. `(make-vector 1000000000 0)` (8 GB) gets the error at once, if there is no room.
 
+**There is a second collector**, chosen when a program is compiled: `tower --gc=generational`. It is made of the same parts, but most of its collections look only at new objects,
+and at old ones that have been changed since. For that, each store of a pointer into an object marks a place in a table (`STORE` in vm.h); in code for the usual collector there is
+nothing of this. [GENERATIONS.md](GENERATIONS.md) says how it works, and what each of them is good for.
+
 `TOWER_STATS=1` prints what the collector did. Compiling with `-DCHECK_HEAP`
 verifies the entire heap before and after each collection; with
 `-DBLOCK_BYTES=32768`, there are hundreds of times more of them. The tests do both.

@@ -10,6 +10,7 @@
 
 CC      = gcc
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
+unexport TOWER_GC                       # the compiler itself uses the copying collector, unless we say otherwise
 RUNTIME = heap control scheduler poll module system files inspect host r7rs replay
 
 COMPILER = $(filter-out src/r7rs% src/scopes.scm src/patterns.scm src/phases.scm, $(wildcard src/*.scm)) $(wildcard lib/*.scm)
@@ -90,6 +91,26 @@ build/explore.a: $(RUNTIME:%=build/%.explore.o) build/explore.explore.o
 	rm -f $@
 	ar rcs $@ $^
 
+# The runtime with the generational collector, and compilers that run with it, for the programs that they load: docs/GENERATIONS.md.
+# bin/tower makes them when they are needed.
+build/runtime-generational.a: $(RUNTIME:%=build/%.generational.o)
+	rm -f $@
+	ar rcs $@ $^
+
+build/%.generational.o: runtime/c/%.c $(HEADERS) | build
+	$(CC) $(CFLAGS) -DGENERATIONAL=1 -c $< -o $@
+
+generational: build/tower-compiler-generational build/tower-r7rs-generational
+build/tower-compiler-generational: build/tower-compiler build/runtime-generational.a
+	$(call make-generational,src/main.scm)
+build/tower-r7rs-generational: build/tower-r7rs build/tower-compiler build/runtime-generational.a
+	OPT=-O1; export OPT; $(call make-generational,src/r7rs-main.scm)
+define make-generational
+	new=$@.$$$$ && trap "rm -rf $$new" EXIT && mkdir $$new && TOWER_GC=generational && export TOWER_GC && \
+	build/tower-compiler $(1) --library lib/ -o $$new/compiler.c && \
+	TOWER_PARTS=$@-parts LDFLAGS=-rdynamic bin/tower $$new/compiler.c -o $$new/compiler && mv $$new/compiler $@
+endef
+
 build/%.explore.o: runtime/c/%.c $(HEADERS) | build
 	$(CC) $(CFLAGS) -DEXPLORE -c $< -o $@
 
@@ -101,10 +122,10 @@ build:
 
 # ---- Tests: each can run alone; `make check` runs them together, but for what takes minutes: that is in `make check-long`, for now and then.
 
-CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http
+CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-generational
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
-WITH_PARTS = cli compiler modules numbers
+WITH_PARTS = cli compiler modules numbers generational
 parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1)))
 long-parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1) --long))
 define suite-with-parts
@@ -191,6 +212,9 @@ check-tutorial: all            # the examples of docs/TUTORIAL.md, REPL.md and L
 check-threads: all
 	@tests/part threads all
 
+# check-generational: the other garbage collector: the other suites once more, most of them in `make check-long'
+$(call parts,generational) $(call long-parts,generational): generational
+
 check-schedules: all build/explore.a   # the operations on threads, in every order; see docs/REPLAY.md
 	@tests/part schedules all
 
@@ -240,4 +264,4 @@ reproduce:
 clean:
 	rm -rf build
 
-.PHONY: all quick check check-long $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil fuzz bench reproduce clean
+.PHONY: all generational quick check check-long $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil fuzz bench reproduce clean

@@ -358,6 +358,10 @@ static inline word *seen(word *place) { (void)__atomic_load_n(place, __ATOMIC_AC
 #define ROTATE_LEFT(x, n)   (((x) << (n)) | ((x) >> (64 - (n))))
 #define ROTATE_RIGHT(x, n)  (((x) >> (n)) | ((x) << (64 - (n))))
 
+/* Is v a pair or an object? The same trick. */
+#define POINTER_TAGS   ((uint32_t)0x06060606)
+#define IS_POINTER(v)  ((POINTER_TAGS >> ((v) & 31)) & 1)
+
 /* Reinterpreting a double as bits is the one thing a macro cannot do well.
 ** memcpy is the portable way to say it; it compiles to a single `movq`. */
 static inline word   double_to_bits(double d) { word b;   memcpy(&b, &d, 8); return b; }

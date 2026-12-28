@@ -39,7 +39,7 @@
                     ((word) `((define-primitive (,get (p ,type)) word (load ,place))
                               (define-primitive (,set (p ,type) (x word)) void (store! ,place x))))
                     ((value) `((define-primitive (,get (p ,type)) value (word->value (load ,place)))
-                               (define-primitive (,set (p ,type) (x value)) void (store! ,place (value->word x)))))
+                               (define-primitive (,set (p ,type) (x value)) void (store-value! ,place (value->word x)))))
                     ((double) `((define-primitive (,get (p ,type)) double (load-double ,place))
                                 (define-primitive (,set (p ,type) (x double)) void (store-double! ,place x))))
                     (else (error "define-layout: fields are of type word, value, double or address, not" of)))
