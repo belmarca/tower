@@ -884,7 +884,7 @@
 
 ;; Arithmetic on numbers of any size is, most of the time, on small ones, and done in line;
 ;; calls of these procedures are for the others. A segment is rare if it is only reached by
-;; returning from one of them. Then what follows a join point is not repeated there, but
+;; returning from one of them, or from a call that is made because a leaf has met such a case (`rare-fallback?'). Then what follows a join point is not repeated there, but
 ;; jumped to. If it were, a sequence of n operations would take n^2 / 2 times the code of one.
 (define rare? #f)                        ; is the current segment rare?
 ;; So would n `cond's in one body that call something: after each call, a segment goes on at a join
@@ -1320,10 +1320,10 @@
       (let ((back (new-segment-name (string-append "r" (number->string (next-segment))))) (live (list-ref t 5)))
         (set! return-points (cons (cons t (cons left back)) return-points))
         (add-debug-entry! back live next-call-line (cdr (cdr (cddddr t))))
-        (let* ((rest (list-ref t 4)) (code (and (eq? (car rest) 'goto) (memq (cadr rest) leaf-joins) (cdr (assq (cadr rest) label-code)))))
+        (let* ((rest (list-ref t 4)) (rare? (or (rarely-called? (caddr t)) (rare-fallback? (caddr t)))) (code (and (eq? (car rest) 'goto) (memq (cadr rest) leaf-joins) (cdr (assq (cadr rest) label-code)))))
           (if code                       ; the segment has what follows the join itself
-              (request-segment! back 'return (cons (and (pair? (cadr code)) (car (cadr code))) live) (cons left (cons (known-after t) (cddr code))) #f)
-              (request-segment! back 'return (cons (cadr t) live) (cons left (cons (known-after t) rest)) (rarely-called? (caddr t)))))
+              (request-segment! back 'return (cons (and (pair? (cadr code)) (car (cadr code))) live) (cons left (cons (known-after t) (cddr code))) rare?)
+              (request-segment! back 'return (cons (cadr t) live) (cons left (cons (known-after t) rest)) rare?)))
         back)))
 (define (next-segment) (set! segment-count (+ segment-count 1)) segment-count)
 

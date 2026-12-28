@@ -162,6 +162,8 @@ operations, which would be done in vain (`leaf-waste`). An arm of an `if` from w
 **Which calls try it?** What follows such a call exists twice, behind the leaf and in the segment that the procedure returns to. The limits are for the sum
 over a procedure, starting with the calls that have least behind them: 1000 operations for calls in loops, 100 for others, and in the library, which is in every executable,
 18 for others and none in loops (they gained nothing there, and made executables 3 to 10% larger).
+If a leaf stops only for errors, interrupts and slow arithmetic, the segment behind the usual call is rare: loops and joins in it are not copied, it jumps to
+those of the hot code. That is 7% less C for the compiler, and the instructions of bench/ and bench/real are the same to 0.1% (docs/COMPILE-TIME.md).
 
 **Tests for space** are on the way of the usual call only, if the leaf has no effect and no loop; else before the leaf, since the segment starts again if the test fails.
 (A loop stops for an interrupt. If the test failed for the same interrupt, and the leaf were tried again, a loop longer than a time slice would never end.) `place-tests`
