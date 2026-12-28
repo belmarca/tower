@@ -104,7 +104,7 @@ build:
 CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-tutorial check-examples check-specialize check-schedules check-replay check-regexp check-cfg
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
-WITH_PARTS = cli compiler modules
+WITH_PARTS = cli compiler modules numbers
 parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1)))
 define suite-with-parts
 check-$(1): $(call parts,$(1))
@@ -117,6 +117,7 @@ $(foreach s,$(WITH_PARTS),$(eval $(call suite-with-parts,$(s))))
 check-cli.arguments check-cli.languages check-schedules: build/tower-replay build/tower-r7rs-replay build/explore.a
 
 # Together they keep the processors busy; each starts few processes at once itself.
+check-r7rs: export JOBS := $(or $(JOBS),6)
 check-%: export JOBS := $(or $(JOBS),2)
 # Without -j, as many at once as there are processors; what each prints comes when it is done.
 ifeq ($(filter -j% --jobserver%,$(MAKEFLAGS)),)
@@ -182,8 +183,7 @@ explore: all build/explore.a           # the same with many more schedules; take
 
 # check-modules: programs in several files, compiled at once and separately
 
-check-numbers: all             # exact numbers of any size, compared with Python's
-	@tests/part numbers all
+# check-numbers: exact numbers of any size, compared with Python's
 
 check-r7rs: all               # section by section of the report
 	@tests/part r7rs all
