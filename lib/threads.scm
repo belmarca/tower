@@ -111,7 +111,7 @@
   (let ((origin ((%origin c)))) (if (null? origin) frames (append origin (%without-threads frames)))))
 ;; A lambda of this file may be the one in `parallel-map', with the procedure of the program inlined.
 (define (%without-threads frames)
-  (filter (lambda (f) (or (eq? (or (frame-name f) 'lambda) 'lambda) (not (%frame-from? f '("lib/threads.scm"))))) frames))
+  (filter (lambda (f) (or (eq? (or (frame-name f) 'lambda) 'lambda) (not (%frame-from? f '("lib/threads.scm" "lib/r7rs/threads.scm"))))) frames))
 
 ;; The three that follow are for our own thread, t, and do not return.
 ;; An interruption that has arrived comes first; none can come later.

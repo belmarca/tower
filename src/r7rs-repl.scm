@@ -169,7 +169,7 @@
 (set! program-frames
   (let ((core-frames program-frames))
     (lambda (l ours)
-      (filter (lambda (f) (not (%frame-from? f '("lib/control.scm" "src/scopes.scm" "src/patterns.scm" "src/r7rs.scm")))) (core-frames l ours)))))
+      (filter (lambda (f) (not (%frame-from? f '("lib/r7rs/control.scm" "src/scopes.scm" "src/patterns.scm" "src/r7rs.scm")))) (core-frames l ours)))))
 
 ;; ---- Going on line by line --------------------------------------------------------------------------
 

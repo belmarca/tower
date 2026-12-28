@@ -80,6 +80,7 @@
             (cons "--separate-ir" (separate-ir compile-r7rs-separate r7:report))
             (cons "--cfg" (cfg-command (lambda (path) (set! mark-form mark-call-line) (compile-r7rs-separate path)) r7:report))
             (cons "--compile-library" (library-compiler compile-r7rs-library))
+            (cons "--library-code" (library-viewer compile-r7rs-library))
             (cons "--project" report-project)
             (cons "--debug" (debug-r7rs run))
             (cons "--record" (recorder run)) (cons "--replay" (replayer run #f)) (cons "--debug-replay" (debug-recorded-r7rs run)))

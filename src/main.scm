@@ -69,6 +69,7 @@
             (cons "--cfg" (cfg-command compile-program report))
             (cons "--module" (module-compiler report))
             (cons "--compile-library" (library-compiler (lambda () (compile-library #f))))
+            (cons "--library-code" (library-viewer (lambda () (compile-library #f))))
             (cons "--compile-exact-library" (library-compiler (lambda () (compile-library #t))))
             (cons "--record" (recorder run)) (cons "--replay" (replayer run #f)) (cons "--debug-replay" (replayer run #t)))
       (command-line))

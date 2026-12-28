@@ -22,12 +22,14 @@
 (define (included-path file)
   (if (char=? (string-ref file 0) #\/) file (string-append (directory-of path-being-read) file)))
 
-;; What positions call a file: those of the library, wherever it is, lib/name.scm; the parts of it that
+;; What positions call a file: those of the library, wherever it is, lib/name.scm or lib/r7rs/name.scm; the parts of it that
 ;; a program includes, library/name.scm: `specialize' does not look into what starts with lib/. The R7RS
 ;; library is a part of the program when we compile the compiler for R7RS.
 (define (source-name path library?)
-  (if (or library? (string-suffix? "lib/r7rs/" (directory-of path))) (string-append "lib/" (file-name-of path))
-      (if (library-part? path) (string-append "library/" (file-name-of path)) (path-in-module path))))
+  (cond ((string-suffix? "lib/r7rs/" (directory-of path)) (string-append "lib/r7rs/" (file-name-of path)))
+        (library? (string-append "lib/" (file-name-of path)))
+        ((library-part? path) (string-append "library/" (file-name-of path)))
+        (else (path-in-module path))))
 
 ;; The core forms of all top-level forms in the file. It is read only once: what the interface of
 ;; a module says about the file must be true of what we compile, even if somebody saves it now.

@@ -35,7 +35,7 @@
   0 in lambda (typed:34)
 1> > > error: typed:37: bad syntax: (if 1)
 > error: typed:38: bad syntax: (if)
-  0 in r7:eval (lib/environments.scm:N)
+  0 in r7:eval (lib/r7rs/environments.scm:N)
 1> > > 42
 > > > ("2" 1)
 > > > 42
@@ -47,7 +47,7 @@
 > note: other compiled procedures may still use the old sum; ,compile again to update them
 > new
 > > > error: string-length: not a string: 7
-  0 in r7:string-length (lib/strings.scm:N)
+  0 in r7:string-length (lib/r7rs/strings.scm:N)
   1 in weigh (typed:56): x = 7, l = (5), operand = 10
   2 in shadow (typed:57): x = 7, l = (5)
 1>   1 in weigh (typed:56): x = 7, l = (5), operand = 10
