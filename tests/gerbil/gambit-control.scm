@@ -15,13 +15,21 @@
 (define (call/cc f)
   (r7:call/cc (lambda (k) (f (case-lambda ((x) (k x)) (l (k (apply values l))))))))
 (define (call-with-current-continuation f) (call/cc f))
-(define-record-type continuation (make-continuation go) continuation? (go continuation-go))
-(define (|##continuation-capture| f) ((r7:call/cc (lambda (k) (lambda () (f (make-continuation k)))))))
+(define-record-type continuation (make-continuation go stack) continuation? (go continuation-go) (stack continuation-stack))      ; stack: what says where it is
+(define (|##continuation-capture| f) (core:call/cc (lambda (stack) ((r7:call/cc (lambda (k) (lambda () (f (make-continuation k stack)))))))))
 (define (continuation-capture f) (|##continuation-capture| f))
 (define (|##continuation-graft| k f . arguments) ((continuation-go k) (lambda () (apply f arguments))))
 (define (|##continuation-next| k) k)
 (define (|##continuation-last| k) k)
-(define (display-continuation-backtrace k . port) #f)
+(define (display-continuation-backtrace k . options)     ; [port ...]; one line for each frame that Tower knows of, its number first as in Gambit
+  (let ((port (if (pair? options) (car options) (current-output-port))))
+    (let loop ((l (continuation-frames (continuation-stack k))) (i 0))
+      (if (and (pair? l) (< i 20))
+          (let ((name (frame-name (car l))) (position (frame-position (car l))))
+            (write i port) (write-string "  " port) (write-string (symbol->string (or name 'lambda)) port)
+            (if position (begin (write-string "  " port) (write-string (text position) port)))
+            (newline port) (loop (cdr l) (+ i 1)))
+          (if (= i 0) (write-string "0  (no frames are known)\n" port))))))
 
 ;; ---- Exceptions of Gambit: a kind and fields. Conditions of Tower are translated when somebody asks.
 (define-record-type gambit-exception (new-exception kind fields) gambit-exception? (kind exception-kind) (fields exception-fields))
