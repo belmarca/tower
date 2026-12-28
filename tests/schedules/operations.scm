@@ -351,5 +351,140 @@
   ;; Too early, before its handler is there: that is an error of the thread, like any other.
   'errors #t 'expect (is '(#t enough)))
 
+;; ---- Time limits: whatever comes first, both sides agree about it, and nobody stays in a queue.
+
+(define (idle? . l) (every (lambda (x) (if (mutex? x) (not (mutex-state x)) (empty? x))) l))
+(check "limit: a mutex that is never free"
+  (lambda ()
+    (let ((m (new-mutex)))
+      (mutex-lock! m)
+      (let ((got? (thread-join (spawn (lambda () (mutex-lock! m 1)))))) (list got? (eq? (mutex-state m) (current-thread))))))
+  'expect (is '(#f #t)))
+(check "limit: a mutex that becomes free"
+  (lambda ()
+    (let ((m (new-mutex)))
+      (mutex-lock! m)
+      (let ((t (spawn (lambda () (if (mutex-lock! m 1) (begin (mutex-unlock! m) 'got) 'late)))))
+        (mutex-unlock! m)
+        (list (thread-join t) (mutex-state m)))))
+  'expect (one-of '(got #f) '(late #f)))
+(check "limit: the first of two in line for a mutex"
+  (lambda ()
+    (let ((m (new-mutex)))
+      (mutex-lock! m)
+      (let* ((t (spawn (lambda () (if (mutex-lock! m 1) (begin (mutex-unlock! m) 'got) 'late)))) (u (spawn (lambda () (with-mutex m 2)))))
+        (mutex-unlock! m)
+        (list (thread-join t) (thread-join u) (mutex-state m)))))
+  'expect (one-of '(got 2 #f) '(late 2 #f)))
+(check "limit: receive, or a value that comes late"
+  (lambda ()
+    (let* ((c (new-channel 1)) (t (spawn (lambda () (channel-send! c 1)))) (x (channel-receive! c 1 'late)))
+      (thread-join t)
+      (list (if (eq? x 'late) (channel-receive! c) x) c)))
+  'expect (lambda (l) (and (eqv? (car l) 1) (empty? (cadr l)))))
+(check "limit: both sides of a channel"
+  (lambda ()
+    (let* ((c (new-channel)) (t (spawn (lambda () (channel-send! c 1 1)))) (x (channel-receive! c 1 'late)))
+      (list x (thread-join t) c)))
+  'expect (lambda (l) (and (member (list-head l 2) '((1 #t) (late #f))) (empty? (caddr l)))))
+(check "limit: a thread that ends"
+  (lambda ()
+    (let* ((c (new-channel 1)) (t (spawn (lambda () (channel-receive! c)))) (x (thread-join t 1 'late)))
+      (channel-send! c 5)
+      (list x (thread-join t))))
+  'expect (is '(late 5)))
+(check "limit: a thread that ends, perhaps in time"
+  (lambda () (let ((t (spawn (lambda () (sleep 1) 5)))) (list (thread-join t 1 'late) (thread-join t))))
+  'expect (one-of '(late 5) '(5 5)))
+(check "limit: a notification that never comes"
+  (lambda ()
+    (let* ((m (new-mutex)) (room (new-waiting-room)) (x (with-mutex m (wait-in! room m 1))))
+      (list x (mutex-state m) (%queue-empty? (waiting-room-queue room)))))
+  'expect (is '(#f #f #t)))
+(check "limit: a notification, or not in time"  ; if we were told, it is so
+  (lambda ()
+    (let* ((m (new-mutex)) (room (new-waiting-room)) (ready #f) (t (spawn (lambda () (with-mutex m (set! ready #t) (notify-one! room)))))
+           (x (with-mutex m (let loop () (cond (ready 'ready) ((wait-in! room m 1) (loop)) (else (if ready 'ready 'late)))))))
+      (thread-join t)
+      (list x (mutex-state m) (%queue-empty? (waiting-room-queue room)))))
+  'expect (one-of '(ready #f #t) '(late #f #t)))
+(check "limit: an old timer does not end another wait"
+  (lambda ()
+    (let* ((a (new-channel 1)) (b (new-channel)) (s (spawn (lambda () (channel-send! a 1) (sleep 2) (channel-send! b 2))))
+           (x (channel-receive! a 1 'late)) (y (channel-receive! b)))
+      (list y (memv x '(1 late)))))
+  'expect (lambda (l) (and (eqv? (car l) 2) (pair? (cadr l)))))
+(check "limit: 0, and nothing is there"
+  (lambda ()
+    (let ((m (new-mutex)) (c (new-channel)))
+      (mutex-lock! m)
+      (list (mutex-lock! m 0) (channel-receive! c 0 'none) (channel-send! c 1 0) (thread-join (current-thread) 0 'runs) (empty? c))))
+  'expect (is '(#f none #f runs #t)))
+(check "limit: an interruption meanwhile" ; it takes no time away, and does not make it wait for ever
+  (lambda ()
+    (let* ((c (new-channel 1)) (n 0) (t (spawn (lambda () (channel-receive! c 1 'late)))) (done? (thread-interrupt! t (lambda () (set! n (+ n 1))))))
+      (channel-send! c 5)
+      (list (thread-join t) (= n (if done? 1 0)))))
+  'expect (one-of '(5 #t) '(late #t)))
+(check "limit: an error ends it"
+  (lambda ()
+    (let* ((c (new-channel)) (t (spawn (lambda () (channel-receive! c 1 'late)))))
+      (thread-raise! t 'enough)
+      (list (end-of t) (empty? c))))
+  'errors #t 'expect (one-of '(enough #t) '(late #t)))
+
+;; ---- What (srfi 18) needs: a mutex locked for a thread that ends is free afterwards, whoever comes first.
+
+(check "abandon: a mutex locked for a thread that ends"
+  (lambda ()
+    (let* ((m (new-mutex)) (t (spawn (lambda () 5))))
+      (%own! t m)
+      (if (and (%record-word-cas! m 1 #f t) (not (%own! t m))) (%abandon! t m))
+      (thread-join t)
+      (%abandon-all! t)
+      (list (mutex-state m) (self-owned (thread-more t)))))
+  'expect (one-of '(abandoned #t) '(abandoned ())))       ; (): t had ended before it had such a list
+(check "abandon: one waits for the mutex"
+  (lambda ()
+    (let* ((m (new-mutex))
+           (t (spawn (lambda () (let ((me (current-thread))) (%own! me m) (if (%record-word-cas! m 1 #f me) 'mine 'not)))))
+           (u (spawn (lambda () (let ((got? (%wait m (lambda (me) (%enter-mutex! m me))))) (if got? (thread-slot (current-thread)) 'free))))))
+      (list (thread-join t) (thread-join u))))
+  'expect (one-of '(mine abandoned) '(mine free)))
+
+;; ---- Priorities: what an owner of a mutex has got from those who wait does not stay when they do not wait any more. From here on,
+;; all threads have a rank.
+
+(define (ranks . l) (map %rank-of l))
+(define (lent f)                        ; (f mutex): somebody of priority 5 wants it, for as long as it likes, and we have it
+  (lambda ()
+    (let* ((m (new-mutex)) (me (current-thread)))
+      (%set-priority! me 1.)
+      (mutex-lock! m)
+      (let ((t (spawn (lambda () (%set-priority! (current-thread) 5.) (f m)))))
+        (mutex-unlock! m)
+        (let ((x (thread-join t))) (list x (mutex-state m) (ranks me t)))))))
+(check "priority: lent by one who gets the mutex" (lent (lambda (m) (with-mutex m 1))) 'expect (is '(1 #f (1. 5.))))
+(check "priority: lent by one who gives up" (lent (lambda (m) (if (mutex-lock! m 1) (mutex-unlock! m)) 1)) 'expect (is '(1 #f (1. 5.))))
+(check "priority: it changes while they wait"
+  (lambda ()
+    (let* ((m (new-mutex)) (me (current-thread)))
+      (%set-priority! me 1.)
+      (mutex-lock! m)
+      (let* ((t (spawn (lambda () (with-mutex m 1)))) (u (spawn (lambda () (%set-priority! t 7.)))))
+        (mutex-unlock! m)
+        (thread-join u)
+        (list (thread-join t) (ranks me t)))))
+  'expect (is '(1 (1. 7.))))
+(check "priority: through two mutexes"
+  (lambda ()
+    (let* ((a (new-mutex)) (b (new-mutex)) (me (current-thread)))
+      (%set-priority! me 1.)
+      (mutex-lock! a)
+      (let* ((t (spawn (lambda () (with-mutex b (with-mutex a 1))))) (u (spawn (lambda () (%set-priority! (current-thread) 5.) (with-mutex b 2)))))
+        (mutex-unlock! a)
+        (list (thread-join t) (thread-join u) (ranks me t u) (mutex-state a) (mutex-state b)))))
+  'expect (is '(1 2 (1. 1. 5.) #f #f)))
+
 (print (if (= failures 0) "schedules: all good" "schedules: FAILURES"))
 (exit (if (= failures 0) 0 1))

@@ -45,7 +45,7 @@ $ tower run --core which.scm
 
 | | gives | without an import? | |
 |---|---|---|---|
-| `(tower threads)` | green threads on all cores, channels, mutexes, futures | yes | [R7RS](R7RS.md#tower-threads) |
+| `(tower threads)` | green threads on all cores, channels, mailboxes, mutexes, futures; time limits | yes | [R7RS](R7RS.md#tower-threads), [THREADS](THREADS.md) |
 | `(tower declare)` | `(declare (not safe))`, `assume`, `the` | yes | [HINTS](HINTS.md) |
 | `(tower syntax)` | macros that are procedures: `syntax-case`, `define-macro` and more | yes | [R7RS](R7RS.md#tower-syntax) |
 | `(tower host)` | C in the program, and calls from C | yes | [HOST](HOST.md) |

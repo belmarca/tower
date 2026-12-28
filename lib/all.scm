@@ -7,6 +7,7 @@
 (include "host.scm")
 (include "threads.scm")
 (include "interrupt.scm")
+(include "priorities.scm")
 (include "hash.scm")
 (include "numbers.scm")
 (include "output.scm")

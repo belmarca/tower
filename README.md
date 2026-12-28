@@ -133,6 +133,7 @@ For all languages:
 
 - [REPL](docs/REPL.md): its commands, from a macro to the machine code; [DEBUGGING](docs/DEBUGGING.md): looking at running programs
 - [HOST](docs/HOST.md): calling C, and being called by it
+- [THREADS](docs/THREADS.md): who runs when, what is promised; time limits, priorities, SRFI 18 and 21, and Gambit
 - [REPLAY](docs/REPLAY.md): repeating a run; checking concurrent programs under all schedules
 
 For programs in the core language:

@@ -19,7 +19,7 @@
 (define announcing? #f)                  ; ... in the file being expanded
 
 (define (announce-steps-in! path library?)
-  (set! announcing? (and steps? (or (not library?) (member path '("lib/threads.scm" "lib/interrupt.scm" "lib/dynamic.scm"))))))
+  (set! announcing? (and steps? (or (not library?) (member path '("lib/threads.scm" "lib/interrupt.scm" "lib/priorities.scm" "lib/dynamic.scm"))))))
 
 ;; Numbers of the operations, as in runtime/c/explore.h
 (define step:read ''0)

@@ -16,6 +16,8 @@ trap 'exit 1' HUP INT TERM                  # with the line above: clean up then
 "$root/bin/tower" -c "$here/cleanup.scm" -o "$tmp/cleanup.c" || exit 1
 "$root/bin/tower" -c "$here/seeing.scm" -o "$tmp/seeing.c" || exit 1
 "$root/bin/tower" -c "$here/old.scm" -o "$tmp/old.c" || exit 1
+"$root/bin/tower" -c "$here/fair.scm" -o "$tmp/fair.c" || exit 1
+"$root/bin/tower" -c "$here/priorities.scm" -o "$tmp/priorities.c" || exit 1
 "$root/bin/tower" -c "$here/records.scm" -o "$tmp/records.c" && [ "$(grep -c '[^_]RECORD_DOUBLE' "$tmp/records.c")" -ge 7 ] ||
     { echo "FAILED: records.scm does not compile, or not all of its 7 fields are raw"; exit 1; }
 
@@ -38,6 +40,8 @@ variant cleanup-tiny "-O2 -DBLOCK_BYTES=32768" cleanup &
 [ "$QUICK" ] || variant cleanup-races "-O1 -g -fsanitize=thread" cleanup &
 variant seeing -O2 seeing &
 wait
+variant fair-tiny "-O2 -DBLOCK_BYTES=32768" fair &
+[ "$QUICK" ] || variant fair-races "-O1 -g -fsanitize=thread" fair &
 variant records-plain -O2 records &
 variant records-tiny "-O2 -DBLOCK_BYTES=32768" records &
 wait
@@ -51,6 +55,11 @@ wait
 [ "$QUICK" ] || variant old-checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" old &
 [ "$QUICK" ] || variant old-addresses "-O1 -g -fsanitize=address,undefined -DBLOCK_BYTES=65536" old &
 [ "$QUICK" ] || variant old-races "-O1 -g -fsanitize=thread" old &
+wait
+variant priorities-tiny "-O2 -DBLOCK_BYTES=32768" priorities &
+[ "$QUICK" ] || variant priorities-checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" priorities &
+[ "$QUICK" ] || variant priorities-addresses "-O1 -g -fsanitize=address,undefined -DBLOCK_BYTES=65536" priorities &
+[ "$QUICK" ] || variant priorities-races "-O1 -g -fsanitize=thread" priorities &
 wait
 
 export TSAN_OPTIONS="suppressions=$here/tsan.supp"
@@ -90,6 +99,26 @@ for cores in 1 2 3 ""; do
         { failed=$((failed + 1)); echo "FAILED: seeing, cores: ${cores:-all}"; show "$tmp/out"; }
 done
 echo "threads: seeing done"
+# Nobody starves: if somebody does, this does not end.
+for v in fair-tiny fair-races; do
+    left_out $v && continue
+    for cores in 1 3 ""; do
+        TOWER_CORES=$cores "$limited" 300 "$tmp/$v" >"$tmp/out" 2>&1 && grep -q '^fair: done' "$tmp/out" ||
+            { failed=$((failed + 1)); echo "FAILED: $v, cores: ${cores:-all}"; show "$tmp/out"; }
+    done
+    echo "threads: $v done"
+done
+# With priorities, all is different: one heap for all processors. If a thread that is to run first does not, this may not end.
+for v in priorities-tiny priorities-checked priorities-addresses priorities-races; do
+    left_out $v && continue
+    for cores in 1 3 ""; do
+        for i in $(seq $rounds); do
+            TOWER_CORES=$cores "$limited" 300 "$tmp/$v" >"$tmp/out" 2>&1 && grep -q '^priorities: done' "$tmp/out" ||
+                { failed=$((failed + 1)); echo "FAILED: $v, cores: ${cores:-all}"; show "$tmp/out"; }
+        done
+    done
+    echo "threads: $v done"
+done
 # While the processors start: many processes at once, more than there are cores,
 # so that some start late. (A collection could go wrong then, in one run of 500.)
 starts() {                              # number

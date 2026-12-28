@@ -427,7 +427,7 @@
 ;; Run (thunk) with the schedule given by %nodes, and beyond that a new one. Returns #f
 ;; if all is well, `redundant', or what went wrong. main: the first thread.
 (define (%run thunk ticks)
-  (let ((saved-thread (%thread)) (saved-dynamic (%dynamic)) (main (make-thread #f #f '() #f #f 'main #f #f)))
+  (let ((saved-thread (%thread)) (saved-dynamic (%dynamic)) (main (make-thread #f #f '() #f #f 'main #f #f #f)))
     (define (failed t) (lambda (c) (%leave! (list 'error t c (call/cc error-frames)))))
     (let ((outcome
            (call/cc

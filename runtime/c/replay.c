@@ -1025,7 +1025,7 @@ SEGMENT(rt_replay)
         if (mode == PLAY && now() > request.after) stop_here();
         result = mode == FLUSHING ? ended ? FIX(2) : FIX(reason) : FALSE;
         break;
-    case GO_LIVE: mode = LIVE; signals = 0; slice_end = 0; arm(); break;
+    case GO_LIVE: mode = LIVE; signals = 0; slice_end = 0; stop_others(); arm(); break;
     case TIME: result = FIX(a2 == FALSE ? now() : exit_status); break;
     case MESSAGE: result = shared ? FIX(shared->message) : FIX(0); if (shared) shared->message = 0; break;
 

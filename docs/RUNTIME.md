@@ -272,21 +272,28 @@ with one more primitive: compare-and-swap on a record field.
 
 - There is an OS thread, or *processor*, for each core, started when the program
   first spawns a thread. Sequential programs pay nothing. `TOWER_CORES=n` limits it.
-- Each processor has a queue of ready threads, without locks. Those with nothing to
+- **Who runs next.** First the threads that have just been woken: most of them soon wait again, and others wait for them. Then those
+  that are new or have yielded. Then those that compute: which have used up a whole time slice since they last waited. In each class the
+  oldest goes first. No class starves: whoever is passed over has a right to as much time as the others had meanwhile.
+- Each processor has a queue of its own for each of the first two classes, without locks. Those with nothing to
   do steal from others, but only threads that have been ready for a few
   microseconds: threads that talk to each other stay together (this made a round
-  trip through a channel 25 times faster).
-- A ticker interrupts processors every 5 ms if others are waiting.
+  trip through a channel 25 times faster). Once in a time slice, a processor also compares its queues with those of another one, and
+  takes half of the difference.
+- The threads that compute are in one queue for all processors, with a lock. Each of them runs for milliseconds, so the lock
+  costs nothing, and all get the same time, also if there are 5 for 4 processors.
+- Time goes by in ticks of 1 ms, counted by the ticker, an OS thread of its own. A time slice is 5 of them; it ends a thread's turn if others
+  wait. A thread that computes is interrupted at the next tick already if one that was woken waits; and at once, if a sleeping thread shall
+  wake up or a file is ready, for which the ticker watches while no idle processor does.
 - Before giving up, a processor searches for some 10 microseconds, and only then
   asks the operating system to put it to sleep.
+- What this means for a program, time limits and priorities are in [THREADS.md](THREADS.md).
 - A thread that waits for input or output does not occupy a processor. A processor that has
   nothing else to do asks the system which files are ready (`runtime/c/poll.c`). If all are
   idle, one of them, the watchman, waits for files and for the first thread that sleeps; if all
-  are busy, the ticker asks.
+  are busy, the ticker does.
 - `%close` closes a file without holding the scheduler's lock, as the system may need tens of microseconds for a socket:
   see `poll_close`.
-- What does not fit in a queue goes to a list that all share. It is looked at now and
-  then even by a processor whose own queue is never empty, or some threads could wait forever.
 - A thread that waits inside a callback from C keeps the C stack it is on, and goes on only on that
   processor. Meanwhile the processor uses another C stack. See HOST.md.
 - If all threads wait for each other, that is an error in the main thread, raised where

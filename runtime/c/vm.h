@@ -89,8 +89,14 @@ struct processor {
     struct host_call *parked;   /* those whose callback waits, each on a C stack of its own */
     struct host_call *ready;    /* among them, those that can go on; others add to this list */
     struct host_call *ready_first;      /* the same, oldest first; our own */
-    unsigned turn;              /* counts threads run, to look everywhere from time to time: see own_thread */
-    int  interrupted;           /* the last thread did not stop by itself: it used all of its time */
+    int  interrupted;           /* the last thread did not stop by itself: its time was over */
+    unsigned turn;              /* counts threads run. For what follows see own_thread in scheduler.c */
+    int  class;                 /* of the thread that runs */
+    unsigned since, now;        /* when its turn began; the last tick we have seen: these times are numbers of ticks */
+    int  debt, shared_debt, owes, owes_shared;
+    word chosen;                /* with priorities: the thread that runs, or 0; */
+    double rank, boosted;       /* its rank, and the same with its boost; its time slice, in ticks */
+    int  slice;
     struct c_stack *idle_stacks;
 #ifdef CHECK_HEAP
     word untouched;             /* see CHECK_SPACE */

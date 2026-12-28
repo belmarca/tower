@@ -107,6 +107,10 @@ for seed in 1 2 3 4; do
     [ "$(grep -c '^error: deadlock' "$tmp/replayed")" = 2 ] && ! grep -q 'not the run' "$tmp/replayed" ||
         { fail "deadlock, seed $seed"; cat "$tmp/replayed"; }
 done
+# While somebody looks at it, the program stands still: at that time its main thread sleeps, and it must not go on, and end the
+# program, while the debugger itself sleeps for longer.
+printf ',back 1\n(sleep 0.1)\n(+ 20 22)\n,q\n' | timeout 60 bin/tower debug --replay "$tmp/log" > "$tmp/replayed" 2>&1
+grep -q '> 42$' "$tmp/replayed" || { fail "the program goes on in the debugger"; cat "$tmp/replayed"; }
 echo "replay: deadlock done"
 
 # The debugger. The times of the steps change with the library, and the numbers of its lines.
