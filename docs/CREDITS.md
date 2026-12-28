@@ -69,6 +69,7 @@ then its authors, file and licence stand beside it. What only inspired us is nam
 | Keep, Hearn, Dybvig: *Optimizing closures in O(0) time*, Scheme Workshop 2012 | which free variables deserve a closure; ours only decides between lifting and a closure (`worth-a-closure`, src/lower.scm) |
 | Chez Scheme (Dybvig and others) and Gambit (Feeley and others) | frames keep the closure instead of what it has captured; ours only if all of that is still needed (src/live.scm) |
 | A review of Tower by Astra, 27 December 2026 | what the profiler does not show (docs/DEBUGGING.md), the door as the example for leaves (docs/DIRECT.md), the test for interruptions in the C (tests/compiler/polls.py) |
+| GCC's manual, "Options That Control Optimization"; Gambit's INSTALL.txt (Feeley) | -O1 for large generated C: ours only for the compiler itself (docs/COMPILE-TIME.md) |
 | ecraven's r7rs-benchmarks; Chibi Scheme's tests of R7RS (Alex Shinn) | measured and tested with; not part of this repository |
 
 docs/FASTER.md lists more papers, with what each of them says.
