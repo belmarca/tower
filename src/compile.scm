@@ -58,6 +58,7 @@
 ;; What it defines is not compiled if nobody mentions it. In the debugger and the REPL all is: a procedure that only people call,
 ;; when they look for an error, must be there. In an executable nobody can call it, and places.scm drops what cannot run.
 (define optional-names '())
+(define kept-names '())                  ; those that the program may ask for by name when it runs: see src/r7rs-compile.scm
 (define (optional-in program) (if (or open-calls? interactive? (exports-library? program)) '() optional-names))
 
 ;; A first line "#lang name" says that the rest is a program in another language, which
@@ -367,7 +368,7 @@
   (set! executable? #f)
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))
-  (cdr (optimize-parts (linkable library) (append (host-setup) program) '() optional)))
+  (cdr (optimize-parts (linkable library) (append (host-setup) program) kept-names optional)))
 
 (define (check-calls x source)           ; of procedures that are not ours; `lower-call' looks at the others
   (match x
@@ -413,7 +414,7 @@
          (begin (table-set! seen name #t) (any by-name? (table-ref values name '())))))
   (define (value i) (if (eq? (car i) 'define) (caddr i) i))
   (cond ((or open-calls? interactive? steps? recorded?) #f)
-        ((or this-unit keep-all? (pair? (used-units))
+        ((or this-unit keep-all? (pair? kept-names) (pair? (used-units))
              (begin
                (for-each (lambda (i) (if (eq? (car i) 'define) (table-set! values (cadr i) (cons (caddr i) (table-ref values (cadr i) '()))))) library)
                (any (lambda (i) (by-name? (value i))) items)))

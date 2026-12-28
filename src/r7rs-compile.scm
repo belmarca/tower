@@ -123,6 +123,7 @@
   (set! library-root "")
   (set! project-directories '())
   (set! source-file "")
+  (set! kept-names '())
   (set! instance "eval:")
   (set! always-safe? #t)
   (set! literal (lambda (x) (list 'quote x)))
@@ -134,7 +135,7 @@
   (for-each (lambda (p) (set-symbol-value! (car p) (cdr p))) evaluator))
 (define evaluator                        ; the procedures of lib/r7rs/environments.scm
   (list (cons 'r7:eval r7:eval) (cons 'r7:load r7:load) (cons 'r7:environment r7:environment)
-        (cons 'r7:interaction-environment r7:interaction-environment)
+        (cons 'r7:interaction-environment r7:interaction-environment) (cons '%note-program! %note-program!)
         (cons 'r7:null-environment r7:null-environment)
         (cons 'r7:scheme-report-environment r7:scheme-report-environment)))
 
@@ -157,16 +158,45 @@
       ;; Until the program or one of its libraries asks for them; or the option --r7rs does, for all programs.
       (set! complex-numbers (if (eq? compiler-language 'r7rs-strict) 'wanted 'possible))
       (set! makes-complex? #f)
-      (let* ((items (expand-program forms main))
-             (eval-items (if (and with-eval? (uses-eval? items)) (r7rs-library-file "eval.scm" 'in-program) '())))
+      (let* ((items (expand-program forms main)) (evaluates? (uses-eval? items))
+             (eval-items (if (and with-eval? evaluates?) (r7rs-library-file "eval.scm" 'in-program) '())))
         (define theirs (split-clauses (at-run-time (reverse library-items))))
         (when (refers-to? '(r7:make-rectangular r7:make-polar) (append library-items items)) (set! complex-numbers 'used) (set! makes-complex? #t))
         (note-program! main (append library-items items))
-        (set! optional-names (defined-names theirs))
+        (set! optional-names (if evaluates? '() (defined-names theirs)))
+        (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))
         (f library
            (reverse literal-items)
-           (append (if makes-complex? '((set-global! %complex-arithmetic (global %on-complex))) '()) eval-items theirs (split-clauses (at-run-time items)))
-           (if (null? eval-items) '() (standard-globals)))))))
+           (append (if makes-complex? '((set-global! %complex-arithmetic (global %on-complex))) '()) eval-items (if evaluates? (list (what-we-contain forms items theirs main)) '()) theirs (split-clauses (at-run-time items)))
+           (if (null? eval-items) '() (append kept-names (standard-globals))))))))
+
+;; For `eval', an expression that tells it what the program consists of: its libraries that did not come with the compiler's own, what it
+;; imports, its variables and its macros; and which variables it never assigns.
+(define (what-we-contain forms items theirs main)
+  (define assigned (make-table))
+  (define (note-assignments! x)
+    (if (pair? x) (begin (if (eq? (car x) 'set-global!) (table-set! assigned (cadr x) #t)) (for-each-core note-assignments! x))))
+  (define (text x)
+    (let ((port (open-output-string)) (x (strip x)))
+      (%print-datum x port #t (%find-labels x #t -1))
+      (list 'quote (get-output-string port))))
+  (define (first? name) (lambda (x) (and (pair? x) (eq? (car x) name))))
+  (define (visible name)                 ; main:x -> x, if that is what x means at the end
+    (let* ((s (symbol-name name)) (x (if (string-prefix? "main:" s) (string->symbol (substring s 5 (string-length s))) #f)) (m (and x (lookup x (module-scopes main)))))
+      (if (and (pair? m) (eq? (cdr m) name)) (list x) '())))
+  (let ((defined (make-table)))
+    (for-each (lambda (x)
+                (when (eq? (car x) 'define)
+                  (table-set! (if (table-ref defined (cadr x) #f) assigned defined) (cadr x) #t))
+                (note-assignments! (if (eq? (car x) 'define) (caddr x) x)))
+              (append theirs items)))
+  (let ((imports (append-map cdr (filter (first? 'import) forms))))
+    `(call (global %note-program!)
+           (quote ,(map (lambda (name) (cons name (cadr (text (table-ref library-forms name #f))))) (table-keys library-forms)))
+           (quote ,(append-map visible (delete-duplicates (defined-names items))))
+           (quote ,(filter (lambda (name) (not (table-ref assigned name #f))) kept-names))
+           ,@(map text (list (if (null? imports) (usual-libraries) imports)
+                             (filter (first? 'define-syntax) forms))))))
 
 ;; There are no syntax objects at run time: the procedures for them are for transformers, and fail if the program calls them.
 (define (at-run-time items)

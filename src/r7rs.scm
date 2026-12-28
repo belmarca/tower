@@ -487,7 +487,10 @@
             (cond ((var? target) (list 'set-local! target value))
                   ((not (eq? (car target) 'global)) (check-form #f x))
                   ((global-of-core? (cadr target)) (r7rs-error "cannot assign to a standard procedure:" x))
+                  ((constant-of-program? (cadr target)) (r7rs-error "cannot assign to a variable that the compiled program never assigns:" x))
                   (else (list 'set-global! (cadr target) value))))))))
+;; For `eval' in a program: is g one of its variables that it does not assign itself? The compiler relies on their values.
+(define (constant-of-program? g) #f)     ; see lib/r7rs/environments.scm
 
 ;; Those of modules have a prefix with a parenthesis or colon at the end (see
 ;; `library-prefix`).
@@ -921,6 +924,18 @@
 
 (define loading '())                     ; files of libraries met so far
 
+;; For `eval' in a program: the definitions of the libraries that the program contains, as texts. Expanding one again, when it is
+;; asked for, gives the names and macros that it exports; its variables are those of the program, and its body does not run again.
+(define included-libraries (make-table)) ; name -> text
+(define (find-included! name)
+  (let ((text (table-ref included-libraries name #f)))
+    (if text
+        (let ((saved source-file))
+          (set! source-file "")
+          (at-phase 0 (lambda () (set-library-linked?! (define-library (%read-literal text)) #t)))
+          (set! source-file saved)))))
+(define library-forms (make-table))      ; name -> its definition, with what it includes in place, and without conditions
+
 (define (note-library-file name path) (void))   ; for the REPL: src/r7rs-repl.scm
 (define (note-library name) (void))      ; for the compiler: src/r7rs-specialize.scm
 
@@ -928,6 +943,7 @@
 (define (find-library name)
   (note-library name)
   (or (table-ref library-exports (library-key name) #f)
+      (begin (find-included! (library-key name)) (table-ref library-exports (library-key name) #f))
       (let ((path (library-path name)))
         (if (not path) (r7rs-error "library not found:" name))
         (let ((saved source-file))
@@ -945,7 +961,7 @@
         (or (table-ref library-exports name #f) (r7rs-error "the file does not define this library:" name)))))
 
 (define (library-exists? name)
-  (or (table-has? library-exports (library-key name)) (let ((path (library-path name))) (if path (note-file path #t)) (if path #t #f))))
+  (or (table-has? library-exports (library-key name)) (table-has? included-libraries (library-key name)) (let ((path (library-path name))) (if path (note-file path #t)) (if path #t #f))))
 
 ;; (a b 1) is in a/b/1.sld, next to the main program; or in its project, or one that that uses (src/r7rs-project.scm);
 ;; or else among those that come with us: lib/srfi/.
@@ -972,10 +988,10 @@
 ;; The global variables of library (a b) are named (a b)x. No symbol of the core
 ;; contains a parenthesis.
 ;; The start of the names of a library's globals. A program with `eval` sets
-;; `instance`, so that libraries loaded then do not touch those compiled into it.
+;; `instance`, so that libraries loaded then from files do not touch others with the same names.
 (define instance "")
 (define (library-prefix name)
-  (string-append instance "(" (string-join (map (lambda (x) (if (symbol? x) (symbol-name x) (number->string x))) name) " ") ")"))
+  (string-append (if (table-has? included-libraries name) "" instance) "(" (string-join (map (lambda (x) (if (symbol? x) (symbol-name x) (number->string x))) name) " ") ")"))
 
 ;; tower --r7rs: programs in pure R7RS do not have the extensions. Libraries that come with us, as (srfi 1), are made with them.
 (define pure-r7rs? #f)
@@ -1030,6 +1046,7 @@
   (let* ((name (library-key (cadr x))) (library (make-library '() '() #f '())) (module (new-module (library-prefix name))))
     (define exports '())                 ; ((internal external declaration) ...)
     (define body '())                    ; forms, latest first
+    (define imports '())                 ; import declarations, latest first
     (define (declaration d)
       (check-form (and (list? d) (pair? d)) d)
       (case (car d)
@@ -1038,7 +1055,7 @@
                      (check-form (or (symbol? e) (and (list? e) (= (length e) 3) (eq? (car e) 'rename))) d)
                      (set! exports (cons (if (symbol? e) (list e e d) (list (cadr e) (caddr e) d)) exports)))
                    (cdr d)))
-        ((import) (within d (lambda () (import! (cdr d) module))))
+        ((import) (set! imports (cons d imports)) (within d (lambda () (import! (cdr d) module))))
         ((begin) (set! body (append-reverse (cdr d) body)))
         ((include include-ci)
          (set! body (append-reverse (included-forms (cdr d) (eq? (car d) 'include-ci) d) body)))
@@ -1053,6 +1070,9 @@
                          (cons (cadr e)
                                (or (lookup (car e) (module-scopes module)) (within (caddr e) (lambda () (r7rs-error "exported but not defined:" (car e)))))))
                        exports))
+      (table-set! library-forms name
+                  `(define-library ,name (export ,@(map (lambda (e) (if (eq? (car e) (cadr e)) (car e) `(rename ,(car e) ,(cadr e)))) (reverse exports)))
+                     ,@(reverse imports) (begin ,@(reverse body))))
       (set-library-code! library items)
       (table-set! libraries (library-prefix name) library)
       library)))

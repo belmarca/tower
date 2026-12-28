@@ -25,10 +25,35 @@
     (%expanding (lambda () (at-phase 0 (lambda () (import! sets module)))))
     module))
 
+;; What the program consists of: src/r7rs-compile.scm calls this before anything of it runs. Texts are only read when they are needed.
+;; libraries: ((name . text) ...); variables: those visible at its top level, without "main:"; constants: globals that it never assigns.
+(define %program #f)
+(define %constants #f)                   ; a list, until it is needed as a table
+(define (%note-program! libraries variables constants imports macros)
+  (set! %program (list imports variables macros))
+  (set! %constants constants)
+  (set! constant-of-program?
+    (lambda (g)
+      (if (not (table? %constants)) (let ((all (make-table))) (for-each (lambda (g) (table-set! all g #t)) %constants) (set! %constants all)))
+      (table-ref %constants g #f)))
+  (for-each (lambda (l) (table-set! included-libraries (car l) (cdr l))) libraries))
+
+;; The top level of the program: the standard libraries, what it imports, and what it defines.
 (define %interaction-environment #f)
 (define (r7:interaction-environment)
   (if (not %interaction-environment)
-      (set! %interaction-environment (apply r7:environment (map car r7rs-libraries))))
+      (let ((module (new-module "main:")))
+        (define (import-all! sets) (%expanding (lambda () (at-phase 0 (lambda () (import! sets module))))))
+        (import-all! (map car r7rs-libraries))
+        (when %program
+          (import-all! (%read-literal (car %program)))
+          (%expanding
+           (lambda ()
+             (at-phase 0 (lambda ()
+                           (for-each (lambda (x) (bind-identifier! x (module-scopes module) (cons 'global (symbol-append "main:" x))))
+                                     (cadr %program))))
+             (expand-program (%read-literal (caddr %program)) module))))
+        (set! %interaction-environment module)))
   %interaction-environment)
 
 (define (r7:scheme-report-environment version) (r7:environment '(scheme r5rs)))
@@ -39,7 +64,13 @@
 ;; Importing a library may have loaded it: run its body first.
 (define (r7:eval x environment)
   (if (not (module? environment)) (%wrong 'eval "not an environment" environment))
-  (let ((items (%expanding (lambda () (expand-with-libraries (list x) environment)))))
+  (let ((items (%expanding (lambda ()
+                             (let ((items (expand-with-libraries (list x) environment)))
+                               (for-each (lambda (item)
+                                           (if (and (eq? (car item) 'define) (constant-of-program? (cadr item)))
+                                               (r7rs-error "cannot define again a variable that the compiled program never assigns:" x)))
+                                         items)
+                               items)))))
     (fold-left (lambda (result item) (run-item item)) (void) items)))
 
 (define (r7:load path . environment)

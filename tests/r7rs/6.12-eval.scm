@@ -46,10 +46,32 @@
          (eval '(let-syntax ((m (syntax-rules () ((_ x) (syntax-error "bad argument" x))))) (m 1)) env))
        => #t)
 
-;; A library in a file, loaded at run time, is not the instance we have imported
+;; A library that the program contains is there once, for eval too
 (import (prefix (libraries counter) counter:))
 (counter:next!)
-(check (let ((e (environment '(scheme base) '(libraries counter)))) (list (eval '(begin (next!) (next!)) e) (counter:value))) => '(2 1))
+(check (let ((e (environment '(scheme base) '(libraries counter)))) (list (eval '(begin (next!) (next!)) e) (counter:value))) => '(3 3))
+
+;; The program's own top level: what it imports and defines
+(define (mine x) (* x 100))
+(define never-used 7)
+(define constant 0)
+(define assigned 1)
+(define-record-type spot (make-spot x) spot? (x spot-x))
+(define-syntax assign! (syntax-rules () ((_ n) (set! assigned n))))
+(define-syntax assign-constant! (syntax-rules () ((_ n) (set! constant n))))
+(define (assign-it) (assign! 5))
+(check (eval '(list (mine 2) never-used) top) => '(200 7))
+(check (eval '(counter:value) top) => 3)
+(check (spot? (eval '(make-spot 1) top)) => #t)
+(check (eval '(spot-x s) (begin (eval '(define s (make-spot 8)) top) top)) => 8)
+(check (begin (eval '(define (new x) (mine (+ x 1))) top) (eval '(new 1) top)) => 200)
+(check (begin (eval '(assign! 7) top) assigned) => 7)
+(check (begin (eval '(define assigned 9) top) assigned) => 9)
+(check (guard (e (#t 'unknown)) (eval '(mine 1) env)) => 'unknown)
+;; The compiler relies on what the program never assigns.
+(check-error (eval '(assign-constant! 5) top))
+(check-error (eval '(define (mine x) 5) top))
+(check (list constant (mine 1)) => '(0 100))
 
 ;; load
 (define path (string-append (list-ref (command-line) 1) "/loaded.scm"))

@@ -158,6 +158,8 @@ which is the same front end followed by the core's evaluator. Errors in syntax a
 then ordinary error objects. With `tower run` they use the front end that is in the compiler
 already, after it has forgotten the program: `(provide-eval)` in `src/r7rs-compile.scm`.
 So `eval` costs nothing there, while an executable with it takes some 10 s more to compile.
+The program tells `eval` what it consists of (`what-we-contain`): the definitions of its libraries as texts, which are expanded again
+if `eval` asks for one, only for its names and macros; and the names of its globals, all of which it keeps (`kept-names`).
 
 **Threads.** The library `(tower threads)` gives programs the threads of the core: see
 below. All else in the run-time library is made for several threads: output of one
@@ -457,11 +459,10 @@ Things the report requires, or that a program may expect, and that are different
 
 Allowed by the report, but maybe surprising:
 
-- **`eval` and `load` do not see the compiled program** (6.12: its bindings are "implementation-defined"). `(interaction-environment)`
-  has the standard libraries and what was evaluated in it, not the program's
-  definitions. Libraries that `environment` loads from files are separate instances of
-  those compiled into the program; a library defined in the program itself is unknown
-  there. Pass procedures as arguments to evaluated ones instead.
+- **`(interaction-environment)` in a compiled program is its top level** (6.12 leaves it to the implementation): the standard
+  libraries, what the program imports and defines, macros and records included, and what was evaluated there. `load` uses it too. **What the program never
+  assigns is constant**: the compiler relies on it, so `eval` may not assign or define it again, and says so. Libraries that the program
+  contains exist once, also for `environment`; others are loaded from their files.
 - `write` puts bars around symbols with characters beyond ASCII, as in `|λ|`: 6.13.3 requires it.
 - A name that a macro inserts in a top-level definition is renamed there too: the
   definition is only visible to code from the same expansion. Many implementations are

@@ -1809,6 +1809,8 @@
   (define (place-is place array i) (emit "PLACE_IS(" (named-c place) ", " array ", " i ");\n"))
   (define (places-of-constants array)
     (for-each (lambda (e) (if (not (symbol? (cdr e))) (place-is (cdr e) (array-c array) (car e)))) (table->list (array-places array))))
+  ;; In a module, a symbol that no code mentions is not there: `eval' in the host would not find these.
+  (if for-module? (for-each (lambda (name) (image-symbol! c-image name)) kept-names))
   (if (and library-symbols (not for-module?))
       (let ((others (remove of-the-library? (table-keys (image-symbols c-image)))))
         (if (pair? others) (error "not from the source of the library, but from the compiler:" others))))
