@@ -145,12 +145,6 @@
 (define (arithmetic-shift n k) (integer:shift n k))
 (define (condition-variable-signal! v) (condition-variable-broadcast! v))
 
-;; Of the vectors of numbers there are only u8vectors, which are bytevectors, and f64vectors.
-(define-syntax define-absent-vectors
-  (syntax-rules () ((_ (is? length) ...) (begin (define (is? x) #f) ... (define (length x) (error "there are no such vectors:" 'length)) ...))))
-(define-absent-vectors (s8vector? s8vector-length) (s16vector? s16vector-length) (u16vector? u16vector-length) (s32vector? s32vector-length) (u32vector? u32vector-length)
-  (s64vector? s64vector-length) (u64vector? u64vector-length) (f32vector? f32vector-length))
-
 ;; Only loaded files ask for these.
 (define (|##box?| x) (box? x))
 (define (|##unbox| x) (unbox x))
@@ -163,3 +157,5 @@
 (define (with-input-from-file path thunk)
   (let* ((port (open-input-file (path-of path))) (result (with-input-from-port port thunk))) (close-port port) result))
 (define (read-file-string path) (let ((s (call-with-input-file path (lambda (port) (read-line port #f))))) (if (eof-object? s) "" s)))
+(define (read-file-string-list path)      ; its lines
+  (call-with-input-file path (lambda (port) (let loop ((l '())) (let ((line (read-line port))) (if (eof-object? line) (reverse l) (loop (cons line l))))))))

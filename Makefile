@@ -11,6 +11,9 @@
 CC      = gcc
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
 unexport TOWER_GC                       # the compiler itself uses the copying collector, unless we say otherwise
+# Tests and compilers write a lot, and /tmp is often memory.
+export TMPDIR ?= $(CURDIR)/build/tmp
+$(shell mkdir -p "$(TMPDIR)")
 RUNTIME = heap control scheduler poll module system files inspect host r7rs replay
 
 COMPILER = $(filter-out src/r7rs% src/scopes.scm src/patterns.scm src/phases.scm, $(wildcard src/*.scm)) $(wildcard lib/*.scm)

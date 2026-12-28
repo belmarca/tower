@@ -2,8 +2,8 @@
 ;;; Parameters after #!optional and #!rest, declarations, calls marked ##fast-call. What they mean is in Gambit's manual; the macros are ours.
 ;;; The reader of (gambit) gives objects for #!optional and the like; like keywords, they are constants for `eval'.
 (define-library (gambit-syntax)
-  (export lambda define declare |##fast-call| |##meta-info| |##namespace|)
-  (import (except (scheme base) define lambda) (rename (only (scheme base) define lambda) (define r7:define) (lambda r7:lambda))
+  (export lambda define declare include |##fast-call| |##meta-info| |##namespace|)
+  (import (except (scheme base) define lambda include) (rename (only (scheme base) define lambda include) (define r7:define) (lambda r7:lambda) (include r7:include))
           (tower syntax) (only (tower core) record? %record-word))
   (begin
     ;; Is x the object called `name'? Macros run in a copy of (gambit) of their own, or none: so not by `eq?'. The first field is the name.
@@ -45,6 +45,12 @@
         ((_ name) (r7:define name #f))
         ((_ name value) (r7:define name value))))
     (define-syntax declare (syntax-rules () ((_ . any) (begin))))
+    ;; Gambit's own macros are procedures here.
+    (define-syntax include
+      (r7:lambda (x)
+        (syntax-case x ()
+          ((_ "~~lib/_gambit#.scm") #'(begin))
+          ((_ file ...) #'(r7:include file ...)))))
     (define-syntax |##namespace| (syntax-rules () ((_ . any) (begin))))
     (define-syntax |##meta-info| (syntax-rules () ((_ . any) (begin))))
     (define-syntax |##fast-call| (syntax-rules () ((_ f x ...) (f x ...))))))

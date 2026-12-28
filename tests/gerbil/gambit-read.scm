@@ -2,9 +2,10 @@
 ;;; which wraps it: that is how Gerbil gets syntax objects with places. The interface and the syntax are Gambit's (lib/_io.scm); the code is ours.
 
 ;; ---- Ports to read text from: bytes in UTF-8, all there from the beginning. A position is line + 65536 * column, both from 0.
-(define-record-type source (new-source bytes at line column name) source? (bytes source-bytes) (at source-at set-source-at!)
-  (line source-line set-source-line!) (column source-column set-source-column!) (name source-name))
-(define (bytes->source bytes name) (new-source bytes 0 0 0 name))
+(define-record-type source (new-source bytes at line column name start) source? (bytes source-bytes) (at source-at set-source-at!)
+  (line source-line set-source-line!) (column source-column set-source-column!) (name source-name)
+  (start source-start set-source-start!))  ; how many characters there are before this line
+(define (bytes->source bytes name) (new-source bytes 0 0 0 name 0))
 (define (all-bytes port)
   (let loop ((l '())) (let ((b (read-bytevector 65536 port))) (if (eof-object? b) (apply bytevector-append (reverse l)) (loop (cons b l))))))
 (define (file->source path)
@@ -28,19 +29,29 @@
 (define (next-of! s)
   (decode s (lambda (c next)
               (set-source-at! s next)
-              (if (eqv? c #\newline) (begin (set-source-line! s (+ (source-line s) 1)) (set-source-column! s 0)) (set-source-column! s (+ (source-column s) 1)))
+              (if (eqv? c #\newline) (begin (set-source-line! s (+ (source-line s) 1)) (set-source-start! s (+ (source-start s) (source-column s) 1)) (set-source-column! s 0)) (set-source-column! s (+ (source-column s) 1)))
               c)))
 (define (position s) (+ (source-line s) (* 65536 (source-column s))))
+;; The same by the names of Gambit's fields, for lexers.
+(define (macro-character-input-port? x) (input-port? x))
+(define (macro-character-port-rlines port) (source-line (source-of port)))
+(define (macro-character-port-rchars port) (let ((s (source-of port))) (+ (source-start s) (source-column s))))
+(define (macro-character-port-rlo port) 0)
+(define (macro-character-port-rcurline port) (source-start (source-of port)))
 
 (define (port-of l) (if (pair? l) (let ((p (car l))) (if (source? p) p (hash-table-ref/default adopted p p))) (current-input-port)))
 (define (read-char . l) (let ((p (port-of l))) (if (source? p) (next-of! p) (r7:read-char p))))
 (define (peek-char . l) (let ((p (port-of l))) (if (source? p) (peek-source p) (r7:peek-char p))))
+;; (read-line port separator include-separator?): #f as the separator means all that is left.
 (define (read-line . l)
-  (let ((p (port-of l)))
-    (if (not (source? p)) (apply r7:read-line l)
+  (let ((p (port-of l)) (end (if (and (pair? l) (pair? (cdr l))) (cadr l) #\newline)) (with-end? (and (pair? l) (pair? (cdr l)) (pair? (cddr l)) (caddr l))))
+    (if (and (not (source? p)) (eqv? end #\newline) (not with-end?)) (r7:read-line p)
         (let loop ((l '()))
-          (let ((c (next-of! p))) (cond ((eof-object? c) (if (null? l) c (list->string (reverse l)))) ((eqv? c #\newline) (list->string (reverse l))) (else (loop (cons c l)))))))))
-(define (|##read-line| port . l) (read-line port))
+          (let ((c (if (source? p) (next-of! p) (r7:read-char p))))
+            (cond ((eof-object? c) (if (null? l) c (list->string (reverse l))))
+                  ((eqv? c end) (list->string (reverse (if with-end? (cons c l) l))))
+                  (else (loop (cons c l)))))))))
+(define |##read-line| read-line)
 (define (open-input-string s) (bytes->source (string->utf8 s) '(string)))
 (define (path-of x) (if (pair? x) (setting "path" x) x))
 (define (open-input-file x) (file->source (path-of x)))
@@ -130,13 +141,15 @@
         (define (numbers convert)
           (next-of! s)
           (convert (map (lambda (x) ((readenv-unwrapper re) re x)) (read-items re #\)))))
-        (cond ((and (eqv? (peek-source s) #\() (assoc name '(("#u8" . 0) ("#f64" . 1))))
-               => (lambda (p) (wrap-at re start (numbers (if (= (cdr p) 0) (lambda (l) (apply bytevector l)) list->f64vector)))))
-              ((member name '("#t" "#true")) (wrap-at re start #t))
-              ((member name '("#f" "#false")) (wrap-at re start #f))
-              ((and (memv (string-ref name 1) '(#\x #\b #\o #\d #\e #\i #\X #\B #\O #\D #\E #\I)) (string->number name)) => (lambda (n) (wrap-at re start n)))
-              ((and (char<=? #\0 (string-ref name 1) #\9) (not (cdr t))) (|##raise-datum-parsing-exception| 'invalid-token re name))        ; no labels
-              (else (wrap-at re start (name->datum t))))))
+        (cond ((and (eqv? (peek-source s) #\() (string=? name "#u8")) (wrap-at re start (numbers (lambda (l) (apply bytevector l)))))
+              ((and (eqv? (peek-source s) #\() (string=? name "#f64")) (wrap-at re start (numbers list->f64vector)))
+              ((and (eqv? (peek-source s) #\() (assoc (string-append name "(") number-vector-readers)) => (lambda (p) (wrap-at re start (numbers (cdr p)))))
+              ((member name '("#t" "#true" "#T")) (wrap-at re start #t))
+              ((member name '("#f" "#false" "#F")) (wrap-at re start #f))
+              ((and (> (string-length name) 1) (memv (string-ref name 1) '(#\# #\%))) (wrap-at re start (name->datum t)))
+              ((and (> (string-length name) 1) (memv (string-ref name 1) '(#\x #\b #\o #\d #\e #\i #\X #\B #\O #\D #\E #\I)) (string->number name)) => (lambda (n) (wrap-at re start n)))
+              ;; No labels, no symbols: Gerbil finds out by this exception, with the place where the word starts, that a file begins with #lang.
+              (else (macro-readenv-filepos-set! re start) (|##raise-datum-parsing-exception| 'invalid-token re name)))))
     (if (eof-object? c) end-marker
         (case c
           ((#\() (grouped #\) #f))

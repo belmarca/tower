@@ -21,7 +21,7 @@
 (define (|##memq| x l) (memq x l))
 (define (|##eqv?| a b) (eqv? a b))
 (define-same (|##list| list) (|##append| append) (|##vector| vector))
-(define (|##make-vector| n x) (make-vector n x))
+(define (|##make-vector| n . fill) (make-vector n (if (pair? fill) (car fill) 0)))
 (define (no-vector? x) #f)                ; s8vector? and other types that Tower does not have
 (define (u8vector? x) (bytevector? x))
 (define (u8vector-length x) (bytevector-length x))
@@ -97,7 +97,7 @@
 (define (symbol-hash s) (hash-of-bytes (symbol-name s)))
 (define (|##symbol-hash| s) (if (symbol? s) (symbol-hash s) (keyword-hash s)))
 (define (eq?-hash x) (hash-by-identity x))
-(define (equal?-hash x) (hash x))
+(define (equal?-hash x) (hash (if (number-vector? x) (number-vector-elements x) x)))
 
 ;; ---- Structures. The type of types is its own type.
 (define (|##structure| type . fields) (apply %record type fields))
@@ -159,7 +159,9 @@
 (define (equal? a b)
   (cond ((eq? a b) #t)
         ((or (pair? a) (vector? a) (box? a) (|##structure?| a)) (same-graph? a b))
+        ((number-vector? a) (same-numbers? a b))
         (else (r7:equal? a b))))
+(define (same-numbers? a b) (and (number-vector? b) (= (number-vector-kind a) (number-vector-kind b)) (r7:equal? (number-vector-elements a) (number-vector-elements b))))
 (define (same-graph? a b)
   (let ((steps 1000) (sets #f))
     (define (root x) (let ((up (hash-table-ref/default sets x #f))) (if up (let ((r (root up))) (if (not (eq? r up)) (hash-table-set! sets x r)) r) x)))
@@ -178,6 +180,7 @@
              (let ((t (|##structure-type| a)))
                (and (|##structure?| b) (eq? (|##type-id| t) (|##type-id| (|##structure-type| b))) (= (|##fxand| (|##type-flags| t) 1) 0)
                     (or (seen? a b) (and (same-fields? a b t) #t)))))
+            ((number-vector? a) (same-numbers? a b))
             (else (r7:equal? a b))))
     (define (same-fields? a b t)           ; #f, or the index after the last field of type t
       (let* ((super (|##type-super| t)) (start (if super (same-fields? a b super) 1)) (fields (|##type-fields| t)) (n (vector-length fields)))

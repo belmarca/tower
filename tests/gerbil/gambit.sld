@@ -69,10 +69,30 @@
     |##source-code| |##source-locat| file-info? file-info-type file-info-mode file-info-size file-info-last-modification-time |##file-info| |##file-info-type|
     |##file-info-mode| |##file-info-size| |##file-info-last-modification-time| |##os-getpid| object->string make-list
     (rename |n:##fxxor| |##fxxor|) f64vector f64vector? f64vector-length
-    s8vector? s8vector-length s16vector? s16vector-length u16vector? u16vector-length s32vector? s32vector-length u32vector? u32vector-length s64vector? s64vector-length u64vector? u64vector-length f32vector? f32vector-length
     any concatenate count delete! every filter! first fold fold-right partition partition! remove remove! second
     vector-any vector-every vector-fold vector-fold-right promise?
-    |##box?| |##unbox| |##bignum?| time? condition-variable? with-input-from-port with-output-to-port with-input-from-string with-input-from-file read-file-string)
+    |##box?| |##unbox| |##bignum?| time? condition-variable? with-input-from-port with-output-to-port with-input-from-string with-input-from-file read-file-string read-file-string-list |##make-u8vector| macro-character-input-port? macro-character-port-rlines
+    macro-character-port-rchars macro-character-port-rlo macro-character-port-rcurline
+    s8vector? s8vector make-s8vector s8vector-length s8vector-ref s8vector-set! list->s8vector s8vector->list |##s8vector?| |##s8vector| |##make-s8vector|
+    |##s8vector-length| |##s8vector-ref| |##s8vector-set!| |##list->s8vector| |##s8vector->list| s16vector? s16vector make-s16vector s16vector-length
+    s16vector-ref s16vector-set! list->s16vector s16vector->list |##s16vector?| |##s16vector| |##make-s16vector| |##s16vector-length| |##s16vector-ref|
+    |##s16vector-set!| |##list->s16vector| |##s16vector->list| u16vector? u16vector make-u16vector u16vector-length u16vector-ref u16vector-set!
+    list->u16vector u16vector->list |##u16vector?| |##u16vector| |##make-u16vector| |##u16vector-length| |##u16vector-ref| |##u16vector-set!|
+    |##list->u16vector| |##u16vector->list| s32vector? s32vector make-s32vector s32vector-length s32vector-ref s32vector-set! list->s32vector s32vector->list
+    |##s32vector?| |##s32vector| |##make-s32vector| |##s32vector-length| |##s32vector-ref| |##s32vector-set!| |##list->s32vector| |##s32vector->list|
+    u32vector? u32vector make-u32vector u32vector-length u32vector-ref u32vector-set! list->u32vector u32vector->list |##u32vector?| |##u32vector|
+    |##make-u32vector| |##u32vector-length| |##u32vector-ref| |##u32vector-set!| |##list->u32vector| |##u32vector->list| f32vector? f32vector make-f32vector
+    f32vector-length f32vector-ref f32vector-set! list->f32vector f32vector->list |##f32vector?| |##f32vector| |##make-f32vector| |##f32vector-length|
+    |##f32vector-ref| |##f32vector-set!| |##list->f32vector| |##f32vector->list| s64vector? s64vector make-s64vector s64vector-length s64vector-ref
+    s64vector-set! list->s64vector s64vector->list |##s64vector?| |##s64vector| |##make-s64vector| |##s64vector-length| |##s64vector-ref| |##s64vector-set!|
+    |##list->s64vector| |##s64vector->list| u64vector? u64vector make-u64vector u64vector-length u64vector-ref u64vector-set! list->u64vector u64vector->list
+    |##u64vector?| |##u64vector| |##make-u64vector| |##u64vector-length| |##u64vector-ref| |##u64vector-set!| |##list->u64vector| |##u64vector->list|
+    fxarithmetic-shift-right |##fxarithmetic-shift-right| |##fxarithmetic-shift-left| |##fxeven?| |##fxodd?| subu8vector |##subu8vector| |##u8vector-copy|
+    u8vector-append |##u8vector-append| list->u8vector u8vector->list subu8vector-move! |##subu8vector-move!| substring-move! subvector bit-set? |##port-name|
+    |##port-name->container| |##make-filepos| |##make-locat| |##string-copy| |##string->number| |##string-downcase| |##string-upcase| |##string->list|
+    |##string-ci=?| |##string>?| |##string<=?| |##string>=?| |##integer->char| |##char<?| |##char>?| |##char-ci=?| |##char-upcase| |##char-downcase|
+    |##char-foldcase| |##assoc| |##assq| |##assv| |##member| |##memv| |##reverse| |##map| |##for-each| |##list->vector| |##vector-copy| |##set-box!|
+    |##fxnegative?| |##fxmin| |##u8vector?| |##u8vector-ref| |##u8vector-set!| |##subvector-move!| |##f64vector?| |##f64vector-length| |##call-with-values|)
   (import (rename (except (scheme base) call/cc call-with-current-continuation make-parameter open-input-string)
                   (values r7:values) (call-with-values r7:call-with-values) (equal? r7:equal?) (number->string r7:number->string)
                   (read-line r7:read-line) (port? r7:port?) (read-char r7:read-char) (peek-char r7:peek-char) (close-port r7:close-port) (close-input-port r7:close-input-port) (input-port? r7:input-port?) (binary-port? r7:binary-port?))
@@ -97,4 +117,5 @@
   (include "gambit-control.scm")
   (include "gambit-io.scm")
   (include "gambit-read.scm")
-  (include "gambit-eval.scm"))
+  (include "gambit-eval.scm")
+  (include "gambit-vectors.scm"))

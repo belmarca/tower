@@ -11,7 +11,8 @@
 #
 # Where the build calls gsc for machine code, nothing happens: what Tower compiles is the Scheme. OPT: the options of the C compiler, -O0 if not set.
 # ENGINE=node, or another one: the first Gerbil is compiled to WebAssembly, too, and makes the first output again in that engine.
-# Five minutes and 3 GB; with ENGINE two more.
+# STD=1: the second Gerbil also compiles Gerbil's library, std/, and with ENGINE the one in WebAssembly does, with the same result.
+# Seven minutes and 3 GB; with ENGINE three more. The library takes another ten, and ten again in an engine.
 [ -f "$GERBIL/src/bootstrap/gerbil/runtime/mop~0.scm" ] || { echo "Bootstrap of Gerbil: not tested, set GERBIL to a checkout of version 0.19: see docs/GERBIL.md"; exit 0; }
 GERBIL=$(cd "$GERBIL" && pwd); here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd)
 if [ -n "$1" ]; then mkdir -p "$1"; tmp=$(cd "$1" && pwd)
@@ -58,3 +59,20 @@ make_gerbil gerbil2 "$tmp/output1/lib"
 build "$tmp/gerbil2" "$tmp/output1/lib" "$tmp/output2"
 diff -r "$tmp/output1/lib" "$tmp/output2/lib" > "$tmp/log" || fail "the second output is not the first one" "$tmp/log"
 echo "Bootstrap of Gerbil: ok, a fixed point: $files files"
+[ -n "$STD" ] || exit 0
+
+cp -r "$GERBIL/src/std" "$tmp/src" && cp "$here/std.ss" "$tmp/src/std/tower-std.ss" || fail "no library in $GERBIL/src"
+std() {                                 # gerbil, output. A process for 50 modules: for all of them, the 4 GB of WebAssembly are not enough
+    rm -rf "$2"; mkdir -p "$2/lib"
+    (cd "$tmp/src/std" && export GERBIL_BUILD_PREFIX="$2" GERBIL_LOADPATH="$2/lib:$tmp/output1/lib:$tmp/src" &&
+        "$1" tower-std.ss > "$tmp/modules" && python3 -I "$here/order.py" . < "$tmp/modules" > "$tmp/order" && [ -s "$tmp/order" ] &&
+        xargs -n 50 sh -c 'MODULES="$*" exec "$0" tower-std.ss' "$1" < "$tmp/order") > "$tmp/log" 2>&1 || fail "$1, the library" "$tmp/log"
+}
+std "$tmp/gerbil2" "$tmp/std"
+modules=$(grep -c "^module " "$tmp/modules") files=$(find "$tmp/std/lib" -type f | wc -l)
+echo "Library of Gerbil: ok, $modules modules, $files files"
+if [ -n "$ENGINE" ]; then
+    std "$tmp/gerbil-wasm" "$tmp/std-wasm"
+    diff -r "$tmp/std/lib" "$tmp/std-wasm/lib" > "$tmp/log" || fail "another library in WebAssembly" "$tmp/log"
+    echo "Library of Gerbil: the same $files files in WebAssembly, $ENGINE"
+fi
