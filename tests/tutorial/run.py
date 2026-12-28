@@ -150,6 +150,7 @@ def check(name, show):
     environment["TOWER"] = str(ROOT)
     os.environ["PATH"] = environment["PATH"]
     repls = {"": f"{ROOT}/build/tower-compiler --library {ROOT}/lib/ --repl",      # without rlwrap
+             "core": f"{ROOT}/build/tower-compiler --library {ROOT}/lib/ --repl",
              "tower": f"{ROOT}/build/tower-r7rs --library {ROOT}/lib/ --repl"}
     directory = tempfile.mkdtemp()
     session, blocks, failures, skip = None, 0, 0, False

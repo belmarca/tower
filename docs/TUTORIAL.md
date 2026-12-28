@@ -1,6 +1,6 @@
 # A tour
 
-**Language: each part says which.** 1 to 8 and 11 are in the core language, 9 and 10 in Tower Scheme. [Which language?](LANGUAGES.md)
+**Language: each part says which.** Most are in Tower Scheme, what `tower` gives you; 9 and 11 are in the core language, in which the system is written. [Which language?](LANGUAGES.md)
 
 Twenty minutes, for somebody who knows Scheme and wants to see what is different here, and
 what is inside. Everything below was run: `make check-tutorial` runs it again and compares.
@@ -15,22 +15,20 @@ Times, and the numbers in names like `x.123`, will be different for you.
 6. [C](#6-c)
 7. [Programs: run, debug, profile](#7-programs-run-debug-profile)
 8. [Modules](#8-modules)
-9. [Standard Scheme](#9-standard-scheme)
+9. [The core language](#9-the-core-language)
 10. [Macros that are procedures](#10-macros-that-are-procedures)
 11. [An interpreter that disappears](#11-an-interpreter-that-disappears)
 12. [The bootstrap](#12-the-bootstrap)
 
-Build it first, with `make -j8`. It begins with the core language, in which the system is written, so the REPL there is `tower --core`. If you want
-to see standard Scheme first, start with [part 9](#9-standard-scheme). Below, `tower` is `bin/tower`; put it in your path, or
-make a link to it.
+Build it first, with `make -j8`. Below, `tower` is `bin/tower`; put it in your path, or make a link to it.
 
 ## 1. The REPL, and errors
 
-*Language: core.*
+*Language: Tower Scheme.*
 
 Start `tower`, without arguments.
 
-```repl
+```repl tower
 > (define (sum l) (if (null? l) 0 (+ (car l) (sum (cdr l)))))
 > (sum '(1 2 3))
 6
@@ -39,10 +37,11 @@ Start `tower`, without arguments.
       (/ s (length l))))
 > (average '(1 2 x 4))
 error: +: not both numbers: x 4
-  0 in sum (typed:...): l = (x 4)
-  1 in sum (typed:...): l = (2 x 4)
-  2 in sum (typed:...): l = (1 2 x 4)
-  3 in average (typed:...): l = (1 2 x 4)
+  0 in %exact+ (lib/exact.scm:...)
+  1 in sum (typed:...): l = (x 4), operand = 4
+  2 in sum (typed:...): l = (2 x 4), operand = 2
+  3 in sum (typed:...): l = (1 2 x 4), operand = 1
+  4 in average (typed:...): l = (1 2 x 4)
 ```
 
 The number in the prompt says that we are *inside* the computation that failed. Its stack is
@@ -51,7 +50,7 @@ now can use the variables of a frame, the innermost one or another selected with
 
 ```repl
 1> ,f 3
-  3 in average (typed:...): l = (1 2 x 4)
+  3 in sum (typed:...): l = (1 2 x 4), operand = 1
 1> (length l)
 4
 1> (map number? l)
@@ -98,10 +97,10 @@ breakpoints: (average)
 stopped at a call of average
   0 in average (typed:...): l = (4 5 6)
 1> ,next
-stopped at typed:4, before (let ((s ...)) (/ s (length l)))
+stopped at typed:..., before (let ((s ...)) (/ s (length l)))
   0 in average (typed:...): l = (4 5 6)
 1> ,next
-stopped at typed:5, before (/ s (length l))
+stopped at typed:..., before (/ s (length l))
   0 in average (typed:...): l = (4 5 6), s = 15
 1> s
 15
@@ -118,7 +117,7 @@ which one can go on, with `,go`. Here is a loop that never ends:
 ```repl
 > (define (spin i) (spin (+ i 1)))
 > ,compile
-compiled 3 procedures in 340 ms
+compiled 3 procedures in 896 ms
 > (spin 0)
 ^C
 error: interrupted; ,go to go on
@@ -130,79 +129,59 @@ error: interrupted; ,go to go on
 
 ## 2. The language
 
-*Language: core.*
+*Language: Tower Scheme; this part uses only what is in R7RS.*
 
-It is a small Scheme: lexical scope, proper tail calls, `call/cc`, only `#f` is false. What is
-different, on purpose:
+It is Scheme as R7RS-small defines it, all of it: exact integers of any size and ratios, strings of characters, hygienic macros, libraries. The REPL, and a program
+without any `import`, have all the standard libraries and most of our [extensions](LANGUAGES.md#the-extensions). `tower --r7rs` has the standard and nothing else.
 
 ```repl
-> (* 1000000000 1000000000)
-1000000000000000000
 > (* 10000000000 1000000000)
-error: fixnum overflow: 10000000000 1000000000
-1> ,q
-> (list (/ 6 3) (/ 1 3) (exact->inexact 7))
-(2 0.3333333333333333 7.0)
+10000000000000000000
+> (list (/ 6 3) (/ 1 3) (inexact 1/3) (sqrt -4))
+(2 1/3 0.3333333333333333 +2i)
 > (string-length "été")
-5
-> (string->list "été")
-(#\xe9 #\t #\xe9)
-```
-
-Fixnums have 61 bits, and overflow is an error: never a wrong answer, and never a bignum.
-A file that starts with `(exact-numbers)` has integers of any size and ratios instead, for what is written
-in it; typed here, the form holds for what is typed after it. What that costs is in [NUMBERS.md](NUMBERS.md).
-Strings are sequences of bytes, UTF-8 by convention. Operands are evaluated from left to right.
-There are records, pattern matching, and hash tables that remember the order of insertion:
-
-```repl
-> (define-record point x y)
+3
+> (define-record-type point (make-point x y) point? (x point-x) (y point-y))
 > (define p (make-point 3 4))
 > p
 #<point x: 3 y: 4>
 > (point-x '(3 4))
-error: point-x: bad argument: (3 4)
-  0 in point-x (typed:...): r = (3 4)
+error: point-x: not of type point: (3 4)
+  0 in point-x: r = (3 4)
 1> ,q
-> (define (simplify e)
-    (match e
-      (('+ 0 x) (simplify x))
-      (('* 1 x) (simplify x))
-      ((op a b) (list op (simplify a) (simplify b)))
-      (_ e)))
-> (simplify '(+ (* 1 a) (+ 0 b)))
-(+ a b)
-> (define t (make-table))
-> (for-each (lambda (w) (table-update! t w (lambda (n) (+ n 1)) 0)) '(to be or not to be))
-> (table->list t)
-((to . 2) (be . 2) (or . 1) (not . 1))
+> (define-syntax swap! (syntax-rules () ((_ a b) (let ((tmp a)) (set! a b) (set! b tmp)))))
+> (define tmp 1)
+> (define other 2)
+> (swap! tmp other)
+> (list tmp other)
+(2 1)
+> ,expand (swap! tmp other)
+1. swap!, defined at typed:...
+(swap! tmp other)
+=>
+(let ((tmp tmp)) (set! tmp other) (set! other tmp))
 ```
 
-Macros are procedures from forms to forms. They are not hygienic (those of R7RS programs are,
-see below); `,m` shows one expansion.
+`,d` describes any object, and `,s` shows the source of a procedure.
 
 ```repl
-> (define-macro (swap! a b) (let ((t (gensym))) `(let ((,t ,a)) (set! ,a ,b) (set! ,b ,t))))
-> ,m (swap! x y)
-(let ((g... x)) (set! x y) (set! y g...))
-```
-
-`,d` describes any object, and `,s` shows the source of a procedure. All of the library is in
-[LIBRARY.md](LIBRARY.md), the language in [LANGUAGE.md](LANGUAGE.md).
-
-```repl
-> ,d simplify
-procedure simplify (e), from typed:...
-(lambda (e) (match e (('+ 0 x) (simplify x)) (('* 1 x) (simplify x)) ((op a b) (list op (simplify a) (simplify b))) (_ e)))
+> (define (mean . l) (/ (apply + l) (length l)))
+> (mean 1 2 1/2)
+7/6
+> ,d mean
+procedure mean l, from typed:...
+(lambda l (/ (apply + l) (length l)))
 > ,d p
 record point
   x = 3
   y = 4
 ```
 
+What differs from the report is listed in [R7RS.md](R7RS.md#deviations).
+
 ## 3. What the compiler makes of it
 
-*Language: core.*
+*Language: Tower Scheme.*
 
 What we type is evaluated by an interpreter. `,compile` turns all procedures defined so far
 into machine code, and replaces them in the running system.
@@ -218,7 +197,7 @@ into machine code, and replaces them in the running system.
     0 minor and 0 major page faults
 196418
 > ,compile
-compiled 11 procedures in 810 ms
+compiled ... procedures in 810 ms
 > ,time (fib 27)
 (fib 27)
     4.17 ms real time
@@ -233,72 +212,58 @@ In between, there is an intermediate language, small enough to be described in
 [a few pages](IR.md), and C. Both can be looked at:
 
 ```repl
-> (define (sum-of-squares l) (fold-left (lambda (s x) (+ s (* x x))) 0 l))
-> ,ir sum-of-squares
-(proc sum-of-squares (l.5747) #f 0
-  (loop fold-left.8592 (acc.8517 l.8518) ('0 l.5747)
-    (if (pair? l.8518)
-        (let x.8520 (%car l.8518)
-        (let t.8593 (* x.8520 x.8520)
-        (let t.8594 (+ acc.8517 t.8593)
-        (let t.8595 (%cdr l.8518) (goto fold-left.8592 t.8594 t.8595)))))
-        (if (null? l.8518)
-            (return acc.8517)
-            (tail (known %trap) ('fold-left l.8518 '#f))))))
-> ,c sum-of-squares
-/* (sum-of-squares l) */
+> (define (last-of l) (if (null? (cdr l)) (car l) (last-of (cdr l))))
+> ,ir last-of
+(proc main:last-of (l.11617) #f 0
+  (loop last-of.11621 (l.272) (l.11617)
+    (let t.11622 (cdr l.272)
+    (if (null? t.11622)
+        (let t.11623 (%car l.272) (return t.11623))
+        (let t.11624 (%cdr l.272) (goto last-of.11621 t.11624))))))
+> ,c last-of
+/* (main:last-of l) */
 
-SEGMENT(f_sum_of_squares) {
+SEGMENT(f_main__last_of) {
     word l_1 = a1;
-    POLL(f_sum_of_squares, 1);
-    word acc_1 = FIX(0);
     word l_2 = l_1;
-    goto fold_left_1_entered;
-  fold_left_1:
-    if (!SPACE_FOR(0)) {
-        JUMP2(f_sum_of_squares_fold_left_1, UNUSED, acc_1, l_2);
+    goto last_of_1_entered;
+  last_of_1:
+    if (!NO_INTERRUPT) {
+        JUMP1(f_main__last_of_last_of_1, UNUSED, l_2);
     }
-  fold_left_1_entered:
+  last_of_1_entered:
     {
-        if (IS_PAIR(l_2)) {
-            word x_1 = CAR(l_2);
-            word t_1; MUL(t_1, x_1, x_1, TRAP(OBJECT_IN(k_sum_of_squares_2), BLAME(SHARED_SYM(star), SHARED_SYM(overflow), x_1, x_1), x_1, x_1));
-            word t_2; ADD(t_2, acc_1, t_1, TRAP(OBJECT_IN(k_sum_of_squares_2), BLAME(SHARED_SYM(plus), SHARED_SYM(overflow), acc_1, t_1), acc_1, t_1));
-            word t_3 = CDR(l_2);
-            acc_1 = t_2;
-            l_2 = t_3;
-            goto fold_left_1;
+        if (UNLIKELY(!(IS_PAIR(l_2)))) TRAP(OBJECT_IN(k_main__last_of_1), SHARED_SYM(cdr), l_2, FALSE);
+        word t_1 = CDR(l_2);
+        if (t_1 == NIL) {
+            word t_2 = CAR(l_2);
+            RETURN(t_2);
         } else {
-            if (l_2 == NIL) {
-                RETURN(acc_1);
-            } else {
-                TRAP(OBJECT_IN(k_sum_of_squares_1), SHARED_SYM(fold_left), l_2, FALSE);
-            }
+            word t_3 = CDR(l_2);
+            l_2 = t_3;
+            goto last_of_1_2;
         }
     }
-}
-
-SEGMENT(f_sum_of_squares_fold_left_1) {
 ...
 ```
 
-Note what is not there: no call of `fold-left`, no closure, and no call of the `lambda`. The
-procedure is a loop. `SEGMENT`, `POLL`, `JUMP` and the others are explained at the
-start of `runtime/c/vm.h`: a procedure is one or several C functions, *segments*, that jump to
-each other with the stack pointer, the heap pointer and the arguments in registers. `POLL`, at the
-start of a segment, and `SPACE_FOR`, in each round of a loop, are a single comparison, for all of:
-is there space on the stack and in the heap, is the time slice of the thread over, does another
-processor want to collect, was control-C typed? The second segment is where the loop goes on
-after such an interruption. `TRAP` reports an error; `k_sum_of_squares_1` is the name of a constant, here the description of the
-procedure for the message.
+The call of `last-of` at the end has become a loop, which gcc sees four times in a row: what comes next is known better where it is written out. `main:` stands for the
+program, as other libraries may have a `last-of`, too. `SEGMENT`, `TRAP`, `JUMP1` and the others are explained at the start of `runtime/c/vm.h`: a procedure is
+one or several C functions, *segments*, that jump to each other with the stack pointer, the heap pointer and the arguments in registers. `NO_INTERRUPT`, in each
+round of a loop, is a single comparison, for all of: is the time slice of the thread over, does another processor want to collect, was control-C typed? Where memory is
+needed, the same comparison also says whether there is any. After such an interruption, the loop goes on in the other segment. `TRAP` reports an error;
+`k_main__last_of_1` is the name of a constant, here the description of the procedure for the message.
 
-How fast is this? Seventeen small programs take, on average, 1.6 times as long as the same in C with `gcc -O2`, which
+With arithmetic, there is much more to see: `(+ a b)` in Scheme may be a sum of small integers, of large ones, ratios, floating-point or complex numbers. The
+frequent cases are done in line, the others in the library. What the compiler can prove, or what one [declares](HINTS.md), is left out.
+
+How fast is this? Seventeen small programs in the core language take, on average, 1.3 times as long as the same in C with `gcc -O2`, which
 checks neither types nor bounds nor overflow. [The table](../bench/RESULTS.md), and [what to keep in
 mind](../bench/README.md#fairness-and-what-to-keep-in-mind).
 
 ## 4. Continuations, and deep recursion
 
-*Language: core.*
+*Language: Tower Scheme.*
 
 `call/cc` takes constant time, whatever the depth of the stack. So a generator can be made
 of it:
@@ -333,22 +298,23 @@ memory of the machine, or as many MB as the environment variable `TOWER_MEMORY` 
 
 ```repl
 > (define (count-badly n) (+ 1 (count-badly (- n 1))))
-> (try (lambda () (count-badly 1)) condition-kind)
-memory
+> (guard (e (#t (error-object-message e))) (count-badly 1))
+"out of memory"
 ```
 
 ## 5. Threads
 
-*Language: core.*
+*Language: Tower Scheme.*
 
 `spawn` starts a green thread, which runs on any core. They are cheap: to
 start one and wait for its end takes about 100 ns, to send a message and get an answer about 200
 ([figures](../bench/README.md#threads)). Threads talk through channels.
 
 ```repl
+> (import (srfi 1))
 > (define c (new-channel))
 > (define producer (spawn (lambda () (for-each (lambda (i) (channel-send! c (* i i))) (iota 5)) (channel-close! c)) 'producer))
-> (channel-for-each print c)
+> (channel-for-each (lambda (x) (write x) (newline)) c)
 0
 1
 4
@@ -393,7 +359,7 @@ error: deadlock: all threads are waiting for each other
 
 ## 6. C
 
-*Language: core.*
+*Language: Tower Scheme.*
 
 `define-host` makes a procedure of a C function, an expression, or some statements. Arguments
 and results are checked and converted. It works in the REPL too, where it takes as long as gcc
@@ -413,7 +379,7 @@ error: hypot: y is not of type double: "4"
     (c "size_t n = 0;"
        "for (size_t i = 0; i < s_length; i++) n += s[i] == b;"
        "return n;"))
-> (count-byte "banana" 97)
+> (count-byte (string->utf8 "banana") 97)
 3
 ```
 
@@ -423,9 +389,9 @@ wait for another thread.
 ```repl
 > (define-host (sort-bytes! (s buffer) (compare (function ((ref uint8) (ref uint8)) int))) void
     (c "qsort(s, s_length, 1, (int (*)(const void *, const void *))compare);"))
-> (define text (string-copy "the quick brown fox"))
+> (define text (string->utf8 "the quick brown fox"))
 > (sort-bytes! text -)
-> text
+> (utf8->string text)
 "   bcefhiknooqrtuwx"
 > ,q
 ```
@@ -434,55 +400,62 @@ Types with a release function, structures, callbacks, blocking calls: [HOST.md](
 
 ## 7. Programs: run, debug, profile
 
-*Language: core.*
+*Language: Tower Scheme.*
 
 Put this in a file `words.scm`. It counts the words of a line, and has a mistake.
 
 ```scheme words.scm
+(import (scheme base) (scheme write) (scheme file) (scheme process-context) (srfi 1) (srfi 69) (srfi 132) (srfi 152))
+
 (define (count-words text)
-  (let ((t (make-table)))
-    (for-each (lambda (w) (table-update! t w (lambda (n) (+ n 1)) 0))
-              (string-split text #\space))
+  (let ((t (make-hash-table)))
+    (for-each (lambda (w) (hash-table-update!/default t w (lambda (n) (+ n 1)) 0))
+              (string-split text " "))
     t))
 
 (define (longest words)
-  (fold-left (lambda (best w) (if (> (string-length w) (string-length best)) w best))
-             (car words) (cdr words)))
+  (fold (lambda (w best) (if (> (string-length w) (string-length best)) w best))
+        (car words) (cdr words)))
 
+(define (show . l) (for-each display l) (newline))
 (define (report path)
-  (let ((t (count-words (read-line (open-input-file path)))))
-    (print (table-count t) " words, the longest is " (longest (table-keys t)))
-    (print "most frequent: " (caar (sort (table->list t) (lambda (a b) (> a b)))))))
+  (let ((t (count-words (call-with-input-file path read-line))))
+    (show (hash-table-size t) " words, the longest is " (longest (hash-table-keys t)))
+    (show "most frequent: " (caar (list-sort (lambda (a b) (> a b)) (hash-table->alist t))))))
 
-(report (car (command-line)))
+(report (cadr (command-line)))
 ```
 
 `tower run` compiles it, loads it, and runs it; the library is compiled already, so that is quick.
 
 ```sh
 $ echo "the cat and the dog and the bird" >input
-$ tower run --core words.scm input
+$ tower run words.scm input
 5 words, the longest is bird
 error: >: not both numbers: ("cat" . 1) ("the" . 3)
-  0 in lambda (words.scm:14)
-  1 in take (lib/base.scm:...): a = (("the" . 3)), b = (("cat" . 1)), head = (0), tail = (0)
-  2 in take (lib/base.scm:...): rest = (("and" . 2) ("dog" . 1) ("bird" . 1)), n = 5, half = 2
-  3 in report (words.scm:12)
-  4 in %main
+  0 in %order (lib/exact.scm:...)
+  1 in %exact> (lib/exact.scm:...)
+  2 in lambda (words.scm:17): a = ("cat" . 1), b = ("the" . 3)
+  3 in sort (lib/srfi/132.sld:...): ...
+  4 in (srfi 132)list-stable-sort (lib/srfi/132.sld:...): ...
+  5 in report (words.scm:14): _ = "most frequent: "
+  6 in %main
 ```
 
 The backtrace is that of optimized machine code: some procedures are inlined, and have
 no frame, and only variables that are still needed are there. `tower debug` starts the REPL instead of ending. It is the one of section 1, so the
 variables of the program can be used:
 
-```repl tower debug --core words.scm input
+```repl tower debug words.scm input
 5 words, the longest is bird
 error: >: not both numbers: ("cat" . 1) ("the" . 3)
-  0 in lambda (words.scm:14)
-  1 in take (lib/base.scm:...): a = (("the" . 3)), b = (("cat" . 1)), head = (0), tail = (0)
-  2 in take (lib/base.scm:...): rest = (("and" . 2) ("dog" . 1) ("bird" . 1)), n = 5, half = 2
-  3 in report (words.scm:12)
-  4 in %main
+  0 in %order (lib/exact.scm:...)
+  1 in %exact> (lib/exact.scm:...)
+  2 in lambda (words.scm:17): a = ("cat" . 1), b = ("the" . 3)
+  3 in sort (lib/srfi/132.sld:...): ...
+  4 in (srfi 132)list-stable-sort (lib/srfi/132.sld:...): ...
+  5 in report (words.scm:14): _ = "most frequent: "
+  6 in %main
 1> ,q
 ```
 
@@ -491,12 +464,12 @@ program that needs nothing of all this, not even a library of ours:
 
 ```sh
 $ sed -i 's/(> a b)/(> (cdr a) (cdr b))/' words.scm
-$ tower --core words.scm -o words
+$ tower words.scm -o words
 ...
 $ ./words input
 5 words, the longest is bird
 most frequent: the
-$ tower --core words.scm -c | wc -l    # the C code
+$ tower words.scm -c | wc -l    # the C code
 ...
 ```
 
@@ -504,13 +477,13 @@ To stop somewhere before it goes wrong, say so at the start: `-b` with a procedu
 procedure to trace. Lines are run by the interpreter, and only in the procedure where you ask for them; the rest
 of the program remains compiled.
 
-```repl tower debug --core -b words.scm:9 -t longest words.scm input
+```repl tower debug -b words.scm:11 -t longest words.scm input
 (longest ("the" "cat" "and" "dog" "bird"))
-stopped at words.scm:9, before (car words)
-  0 in longest (words.scm:8): words = ("the" "cat" "and" "dog" "bird")
+stopped at words.scm:11, before (car words)
+  0 in longest (words.scm:9): words = ("the" "cat" "and" "dog" "bird")
 1> ,b
-  0 in longest (words.scm:8): words = ("the" "cat" "and" "dog" "bird")
-  1 in report (words.scm:12): _ = #<table 5 entries>, _ = 5
+  0 in longest (words.scm:9): words = ("the" "cat" "and" "dog" "bird")
+  1 in report (words.scm:14): ...
   2 in %main
 1> words
 ("the" "cat" "and" "dog" "bird")
@@ -528,28 +501,28 @@ The profiler looks at the stack at regular intervals, at the next `POLL`. The pr
 same as without it, and as fast.
 
 ```scheme slow.scm
+(import (scheme base) (scheme write) (srfi 1))
 (define (prime? n) (let loop ((d 2)) (cond ((> (* d d) n) #t) ((= (remainder n d) 0) #f) (else (loop (+ d 1))))))
 (define (primes-below n) (filter prime? (iota (- n 2) 2)))
 (define (digits n) (map (lambda (c) (- (char->integer c) 48)) (string->list (number->string n))))
-(print (apply + (append-map digits (primes-below 3000000))))
+(display (apply + (append-map digits (primes-below 3000000))))
+(newline)
 ```
 
 ```sh
-$ tower profile --core slow.scm
+$ tower profile slow.scm
 6142234
 
 ... samples
 
     own    all  procedure
-   85.0%   85.0%  prime? (slow.scm:1)
+   85.0%   85.0%  prime? (slow.scm:2)
 ...
-    3.0%   89.6%  primes-below (slow.scm:2)
+    3.0%   89.6%  (srfi 1)filter (lib/srfi/1.sld:...)
 ...
 
     own    all  line
-   85.0%   85.0%  slow.scm:1: (define (prime? n) (let loop ((d 2)) (cond ((> (* d d) n)...
-...
-    0.0%   86.6%  slow.scm:2: (define (primes-below n) (filter prime? (iota (- n 2) 2)))
+   85.0%   85.0%  slow.scm:2: (define (prime? n) (let loop ((d 2)) (cond ((> (* d d) n)...
 ...
 ```
 
@@ -558,25 +531,32 @@ in a second on many systems, so a program should run for a second or more. `-o s
 
 ## 8. Modules
 
-*Language: core.*
+*Language: Tower Scheme.*
 
-A file that says what it exports is a module. Others `use` it, all of it or some names:
+A library is a file of its own, found by its name: `(rpn stack)` is `rpn/stack.sld`, next to the program.
 
-```scheme stack.scm
-(export new-stack push! pop!)
-(define-record stack items)
-(define (new-stack) (make-stack '()))
-(define (push! s x) (set-stack-items! s (cons x (stack-items s))))
-(define (pop! s)
-  (let ((l (stack-items s)))
-    (set-stack-items! s (cdr l))
-    (car l)))
+```sh
+$ mkdir -p rpn
 ```
 
-```scheme rpn.scm
-(use "stack.scm")
+```scheme rpn/stack.sld
+(define-library (rpn stack)
+  (export new-stack push! pop!)
+  (import (scheme base))
+  (begin
+    (define-record-type stack (make-stack items) stack? (items stack-items set-stack-items!))
+    (define (new-stack) (make-stack '()))
+    (define (push! s x) (set-stack-items! s (cons x (stack-items s))))
+    (define (pop! s)
+      (let ((l (stack-items s)))
+        (set-stack-items! s (cdr l))
+        (car l)))))
+```
+
+```scheme calculate.scm
+(import (scheme base) (scheme write) (scheme process-context) (rpn stack))
 (define (apply-operator op a b)
-  (case op ((+) (+ a b)) ((-) (- a b)) ((*) (* a b)) (else (error "unknown operator" op))))
+  (case op ((+) (+ a b)) ((-) (- a b)) ((*) (* a b)) ((/) (/ a b)) (else (error "unknown operator" op))))
 (define (calculate tokens)
   (let ((s (new-stack)))
     (for-each (lambda (token)
@@ -584,103 +564,112 @@ A file that says what it exports is a module. Others `use` it, all of it or some
                              (let* ((b (pop! s)) (a (pop! s))) (apply-operator (string->symbol token) a b)))))
               tokens)
     (pop! s)))
-(print (calculate (command-line)))
+(display (calculate (cdr (command-line))))
+(newline)
 ```
 
 ```sh
-$ tower run --core rpn.scm 3 4 + 5 '*'
-35
-$ ls .tower/stack.[cio]*
-.tower/stack.c
-.tower/stack.interface
-.tower/stack.o
-```
-
-`stack.scm` was compiled by itself: next time, only what has changed is compiled again. In a large module that is only a part of
-it: `.tower/stack.parts/` has an object for each. (The main program is
-kept there, too. The directory can be deleted at any time.) The interface is
-text, and contains what other modules may inline. An executable is made from the same objects, and from the library,
-which is compiled only once. The linker takes from it what the program needs: this executable has 0.5 MB. `tower --whole` compiles
-the program and that part of the library at once: that takes many times as long, and gives an executable that is hardly
-smaller, and as fast as the other. It is for programs whose inner loops call other modules, or change the library.
-
-```sh
-$ tower --core rpn.scm -o rpn
-$ ./rpn 1 2 -
--1
-$ tower --core --whole rpn.scm -o rpn
-$ ./rpn 1 2 -
+$ tower run calculate.scm 3 4 + 5 /
+7/5
+$ tower calculate.scm -o calculate
+$ ./calculate 1 2 -
 -1
 ```
 
-There is no hidden state: the variable `stack-items` of the module is the global variable
-`stack#stack-items`, also in the REPL, whether it is exported or not.
+The library that comes with Tower is compiled only once. A program and its own libraries are compiled together, so a call of `push!` costs no more than if it
+were in the program, and may be inlined. The linker takes from ours what is needed: this executable has 1 MB. `tower --whole` compiles that part of our library with
+the program, too: that takes many times as long, and is for programs whose inner loops call it.
 
-```repl
-> (use "stack.scm")
+In the REPL one imports in the same way. What a library does not export is not visible:
+
+```repl tower
+> (import (rpn stack))
 > (define s (new-stack))
 > (push! s 'something)
-> (stack#stack-items s)
-(something)
-> stack-items
+> s
+#<stack items: ...>
+> (pop! s)
+something
+> (stack-items s)
 error: unbound variable: stack-items
 1> ,q
 > ,q
 ```
 
-Macros can be exported too. All of this is in [MODULES.md](MODULES.md).
+Projects with several programs and libraries, and those of others: [PROJECTS.md](PROJECTS.md). The core language has modules of another kind, which are compiled
+separately: [MODULES.md](MODULES.md).
 
-## 9. Standard Scheme
+## 9. The core language
 
-*Language: Tower Scheme; this part uses only what is in R7RS.*
+*Language: core.*
 
-Without `--core`, programs are in Scheme as R7RS defines it: hygienic macros, libraries, strings of
-characters, exact integers of any size and ratios. It is another front end for the same compiler. A program without any `import` has all the standard libraries and most of our [extensions](LANGUAGES.md#the-extensions).
+Tower is written in it: the compiler, the library, the REPL, and the front end for R7RS. Programs for it are run with `tower run --core`, and `tower --core` is its REPL, with
+the same commands. It is a small Scheme: lexical scope, proper tail calls, `call/cc`, only `#f` is false. What is different, on purpose:
 
-```scheme fact.scm
-(import (scheme base) (scheme write))
-
-(define-syntax swap!
-  (syntax-rules () ((_ a b) (let ((tmp a)) (set! a b) (set! b tmp)))))
-
-(define (fact n) (if (= n 0) 1 (* n (fact (- n 1)))))
-
-(let ((tmp 1) (other (/ (fact 30) (fact 28) 4)))
-  (swap! tmp other)
-  (write (list tmp other (string-length "été")))
-  (newline))
-```
-
-```sh
-$ tower run fact.scm
-(435/2 1 3)
-```
-
-`tower` alone is the REPL for it, with the same commands, and `tower debug` works too:
-
-```repl tower
-> (define-syntax swap! (syntax-rules () ((_ a b) (let ((tmp a)) (set! a b) (set! b tmp)))))
-> (define tmp 1)
-> (define other 2)
-> (swap! tmp other)
-> (list tmp other)
-(2 1)
-> (define (mean . l) (/ (apply + l) (length l)))
-> (mean 1 2 1/2)
-7/6
-> (mean)
-error: /: division by zero: 0 0
-  0 in %exact/ (lib/exact.scm:...)
-  1 in mean (typed:...): l = (), operand = 0
-1> ,f 1
-  1 in mean (typed:...): l = (), operand = 0
-1> l
-()
+```repl core
+> (* 1000000000 1000000000)
+1000000000000000000
+> (* 10000000000 1000000000)
+error: fixnum overflow: 10000000000 1000000000
 1> ,q
+> (list (/ 6 3) (/ 1 3) (exact->inexact 7))
+(2 0.3333333333333333 7.0)
+> (string-length "été")
+5
+> (string->list "été")
+(#\xe9 #\t #\xe9)
+```
+
+Fixnums have 61 bits, and overflow is an error: never a wrong answer, and never a bignum.
+A file that starts with `(exact-numbers)` has integers of any size and ratios instead, for what is written
+in it; typed here, the form holds for what is typed after it. What that costs is in [NUMBERS.md](NUMBERS.md).
+Strings are sequences of bytes, UTF-8 by convention. Operands are evaluated from left to right.
+There are records, pattern matching, and hash tables that remember the order of insertion:
+
+```repl
+> (define-record point x y)
+> (define p (make-point 3 4))
+> p
+#<point x: 3 y: 4>
+> (point-x '(3 4))
+error: point-x: bad argument: (3 4)
+  0 in point-x (typed:...): r = (3 4)
+1> ,q
+> (define (simplify e)
+    (match e
+      (('+ 0 x) (simplify x))
+      (('* 1 x) (simplify x))
+      ((op a b) (list op (simplify a) (simplify b)))
+      (_ e)))
+> (simplify '(+ (* 1 a) (+ 0 b)))
+(+ a b)
+> (define t (make-table))
+> (for-each (lambda (w) (table-update! t w (lambda (n) (+ n 1)) 0)) '(to be or not to be))
+> (table->list t)
+((to . 2) (be . 2) (or . 1) (not . 1))
+```
+
+Macros are procedures from forms to forms. They are not hygienic; `,m` shows one expansion.
+
+```repl
+> (define-macro (swap! a b) (let ((t (gensym))) `(let ((,t ,a)) (set! ,a ,b) (set! ,b ,t))))
+> ,m (swap! x y)
+(let ((g... x)) (set! x y) (set! y g...))
+```
+
+`,d` describes any object, and `,s` shows the source of a procedure. All of the library is in
+[LIBRARY.md](LIBRARY.md), the language in [LANGUAGE.md](LANGUAGE.md).
+
+```repl
+> ,d simplify
+procedure simplify (e), from typed:...
+(lambda (e) (match e (('+ 0 x) (simplify x)) (('* 1 x) (simplify x)) ((op a b) (list op (simplify a) (simplify b))) (_ e)))
+> ,d p
+record point
+  x = 3
+  y = 4
 > ,q
 ```
-
-What differs from the report is listed in [R7RS.md](R7RS.md#deviations).
 
 ## 10. Macros that are procedures
 
