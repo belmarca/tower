@@ -1,6 +1,6 @@
 # Fast complex numbers
 
-**Language: R7RS.** The core language has no complex numbers. [Which language?](LANGUAGES.md)
+**Language: Tower Scheme and R7RS.** The core language has no complex numbers. [Which language?](LANGUAGES.md)
 
     (define (escapes? z0 n)
       (let loop ((z z0) (i 0))

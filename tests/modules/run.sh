@@ -55,7 +55,7 @@ done
 # four, also if nobody else assigns or mentions the variable.
 cp -r "$here/effects" "$tmp/effects"; cd "$tmp/effects"
 for p in main r7rs; do
-    r7rs=; [ $p = r7rs ] && r7rs=--r7rs
+    r7rs=; [ $p = r7rs ] && r7rs=--tower
     "$tower" run $p.scm >run.out 2>&1
     "$tower" -s $p.scm -o separate >separate.out 2>&1 && ./separate >separate.out 2>&1
     "$tower" --whole $p.scm -o whole >whole.out 2>&1 && ./whole >whole.out 2>&1

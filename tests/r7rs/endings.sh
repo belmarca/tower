@@ -14,7 +14,7 @@ ending() {                              # status output program [x]
     printf '%s\n' "$3" >e.scm
     if [ -n "$4$executables" ]; then
         rm -f e
-        got=$({ timeout 300 "$root/bin/tower" --r7rs e.scm -o e && timeout 10 $limit ./e; } 2>&1; echo "status $?")
+        got=$({ timeout 300 "$root/bin/tower" --tower e.scm -o e && timeout 10 $limit ./e; } 2>&1; echo "status $?")
     else
         got=$(timeout 60 "$root/bin/tower" run e.scm 2>&1; echo "status $?")
     fi
@@ -192,12 +192,12 @@ e.scm:5: warning: in the procedure that starts here, wrong number of arguments i
 (display 1)
 (newline)'
 printf '%s\n' "$library" >e.scm
-if "$root/bin/tower" --r7rs e.scm -c -o e.c && grep -q "(test drop)used" e.c && ! grep -q 'unused' e.c
+if "$root/bin/tower" --tower e.scm -c -o e.c && grep -q "(test drop)used" e.c && ! grep -q 'unused' e.c
 then passed=$((passed + 1)); else failed=$((failed + 1)); echo '  FAILED: what is compiled of a library'; fi
 
 # In the REPL the evaluator runs the code of our SRFIs, with all primitives that it uses.
 if [ "$(printf '%s\n' '(import (scheme base) (srfi 69) (srfi 151))' '(define t (make-hash-table))' '(hash-table-set! t "a" 5)' \
-        '(list (hash-table-ref/default t "a" 0) (bitwise-xor 5 1) (arithmetic-shift 1 4))' | "$root/bin/tower" --r7rs 2>&1 | grep -o '(5 .*')" = '(5 4 16)' ]
+        '(list (hash-table-ref/default t "a" 0) (bitwise-xor 5 1) (arithmetic-shift 1 4))' | "$root/bin/tower" --tower 2>&1 | grep -o '(5 .*')" = '(5 4 16)' ]
 then passed=$((passed + 1)); else failed=$((failed + 1)); echo '  FAILED: SRFIs in the REPL'; fi
 
 # SRFIs: a library of the program itself goes before ours; mistakes have the same place wherever we are installed.

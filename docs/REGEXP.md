@@ -1,6 +1,6 @@
 # Regular expressions
 
-**Language: core** only, so far; there is no `(tower regexp)` for R7RS programs yet. [Which language?](LANGUAGES.md)
+**Language: core** only, so far; there is no `(tower regexp)` for Scheme programs yet. [Which language?](LANGUAGES.md)
 
     (include-library "regexp")
 

@@ -1,6 +1,6 @@
 # Compilers from interpreters
 
-**Language: core** only, so far. R7RS programs can import `(tower specialize)`, but nothing is specialized there. [Which language?](LANGUAGES.md)
+**Language: core** only, so far. Scheme programs can import `(tower specialize)`, but nothing is specialized there. [Which language?](LANGUAGES.md)
 
 You write an interpreter for a small language. If the program it interprets is known when your own program is
 compiled, the interpreter can disappear: what is left is the interpreted program, as ordinary code, which the

@@ -135,8 +135,8 @@
                 (if (top-level-form? x) (expand-program (list x) module)
                     (in-module module (lambda () (expand-r7rs x (module-scopes module)))))))))))))
 
-(set! language-name (lambda () (if (eq? compiler-language 'r7rs) "Scheme R7RS" "Scheme R7RS, strict")))
-(set! language-colour (lambda () "1;37;44"))
+(set! language-name (lambda () (if pure-r7rs? "R7RS" "Tower Scheme")))
+(set! language-colour (lambda () (if pure-r7rs? "1;37;42" "1;37;44")))
 (set! names-to-complete
   (lambda ()
     (let loop ((set (module-scopes (cdr our-world))) (names '()))
@@ -240,7 +240,8 @@
 (set! know-library! (lambda () (as-library (lambda () (expand-file (string-append library-directory "low.scm") #t)))))
 (define (r7rs-repl files)
   (let ((module (new-module "main:")))
-    (import! (append usual-libraries (map car r7rs-libraries)) module)
+    (set! pure-r7rs? (eq? compiler-language 'r7rs-strict))
+    (import! (usual-libraries) module)
     (set! keep-source? #t)
     (set! our-world (cons (list library-exports '() "" "" warn-of-forgotten-import (find-project "")) module))
     (provide-eval)

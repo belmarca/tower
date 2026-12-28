@@ -63,6 +63,7 @@
 ;; prompt, so the REPL of R7RS does with less: it has macros of its own.
 (define (know-library!) (expand-core-library))
 (define (repl files)                     ; loads the files first
+  (if (can-edit?) (take-window!))
   (set! source-file "typed")
   (know-library!)
   (remember-library-names!)
@@ -194,7 +195,7 @@
     (let ((w (if (pair? l) (+ 1 (size (car l))) 0)))
       (if (and (pair? l) (< (+ used w) width)) (loop (cdr l) (+ used w) (cons (car l) shown))
           (string-append (if tower? (string-append "\x1b;[7m" tower "\x1b;[0m") "") "\x1b;[" (language-colour) "m" language "\x1b;[0;7m"
-                         (string-join (reverse shown) "|") (make-string (max 0 (- width used 1)) 32) "\x1b;[0m")))))
+                         (string-join (reverse shown) "|") (make-string (max 0 (- width used)) 32) "\x1b;[0m")))))
 
 ;; Long texts, as the C of a procedure, do not go where we work: at a terminal, `less' shows them, or what TOWER_PAGER says (it gets a file,
 ;; whose name says what is in it, for editors that know colours; `cat' if you want them here, after all).

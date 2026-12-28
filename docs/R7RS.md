@@ -1,13 +1,13 @@
 # R7RS-small on top of the core
 
-**Language: R7RS**, and the Tower extensions to it: the sections whose names begin with *(tower*. For an overview see [which language?](LANGUAGES.md)
+**Language: R7RS**, and the extensions that make it Tower Scheme: the sections whose names begin with *(tower*. For an overview see [which language?](LANGUAGES.md)
 
 The core language differs from Scheme on purpose: strings are bytes, overflow is an
 error, macros are not hygienic, there are no libraries. R7RS is another language,
 built on the core. The core knows nothing of it and pays nothing for it.
 
-    bin/tower prog.scm -o prog          # without imports, all the standard libraries are there
-    bin/tower --r7rs prog.scm -o prog   # to the letter: without the one deviation that makes programs faster, see *Deviations*
+    bin/tower prog.scm -o prog          # without imports, all the standard libraries and most extensions are there
+    bin/tower --r7rs prog.scm -o prog   # pure R7RS: no extensions, and without the one deviation that makes programs faster, see *Deviations*
     bin/tower --core prog.scm -o prog   # not R7RS: a program in the core language
     bin/tower run prog.scm arg ...      # compile and run at once (0.3 s)
     bin/tower                           # the REPL, with all the standard libraries
@@ -187,8 +187,7 @@ of it, and backtraces show our names of library procedures, as `r7:thread-join`.
 ## (tower threads)
 
 Threads are cheap and run on all cores ([RUNTIME.md](RUNTIME.md)). The names are those of the
-core's library, described in [LIBRARY.md](LIBRARY.md). A program has to import them, also if
-it imports nothing else.
+core's library, described in [LIBRARY.md](LIBRARY.md). Programs without imports have them, others import them:
 
     (import (scheme base) (scheme write) (tower threads))
 

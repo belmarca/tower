@@ -1,6 +1,6 @@
 # Modules
 
-**Language: core.** `(use ...)` and `(export ...)` are not Scheme. R7RS programs have `define-library` and `import`; their libraries are compiled with the program: [which language?](LANGUAGES.md)
+**Language: core.** `(use ...)` and `(export ...)` are not Scheme. Scheme programs have `define-library` and `import`; their libraries are compiled with the program: [which language?](LANGUAGES.md)
 
 A module is a file that says what it exports. Another file uses it:
 

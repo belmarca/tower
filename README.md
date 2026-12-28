@@ -2,16 +2,16 @@
 
 (A working name.) A Scheme system, R7RS-small, that compiles to readable C, built from nothing but a C compiler. Three names occur in what follows:
 
-- **R7RS**: standard Scheme. That is what `tower` compiles, and what its REPL reads.
-- **Tower extensions**: libraries for R7RS programs that the standard does not have, such as `(tower threads)`.
-- **The core**: a smaller language with other rules, in which the system itself is written; you get it with `--core`. Its compiler compiles itself, and
+- **Tower Scheme**: standard Scheme, R7RS-small, with our extensions: threads, declarations, C and more. That is what `tower` compiles, and what its REPL reads.
+- **Pure R7RS**: the standard and nothing else, with `--r7rs`.
+- **The core**: a smaller language with other rules, in which the system itself is written, with `--core`. Its compiler compiles itself, and
   also the front end for R7RS ([what is written in what](docs/R7RS.md#what-is-written-in-what)).
 
 How they differ, and what works in which: [LANGUAGES](docs/LANGUAGES.md).
 
     $ make -j8                    # 2300 lines of C interpret the compiler, which compiles itself
     $ make quick                  # after a change in src/, lib/ or runtime/: seconds, but not from the seed
-    $ bin/tower                   # read, evaluate, print: Scheme; with --core, here and below, the core language
+    $ bin/tower                   # read, evaluate, print: Tower Scheme; or --r7rs, --core, here and below
     $ bin/tower run prog.scm      # compile and run, at once
     $ bin/tower prog.scm -o prog  # a native program, compiling only what has changed
     $ bin/tower --whole prog.scm -o prog     # all at once, a slow build: for calls between modules in inner loops
@@ -46,7 +46,7 @@ parts, and each is a target, so one can repeat what matters: `make check-cli`, o
   explained in [runtime/c/word.h](runtime/c/word.h) and `vm.h`. See for yourself:
   `bin/tower -c prog.scm -o prog.c`.
 - **Green threads on all cores.** Starting one and waiting for its end takes about 100 ns; a hundred
-  thousand at once are no problem. Channels, mutexes, futures. In R7RS programs: `(import (tower threads))`.
+  thousand at once are no problem. Channels, mutexes, futures. From the library `(tower threads)`.
 - **Nothing is hidden.** Backtraces show the variables of optimized code. After an
   error, the REPL runs inside the failed computation: look at any frame, evaluate
   expressions there, or return a value and let it go on. The same for native programs:
@@ -78,7 +78,7 @@ parts, and each is a target, so one can repeat what matters: `make check-cli`, o
 
 ## An example
 
-Standard Scheme, with one Tower extension, for the threads: `bin/tower run primes.scm`.
+In Tower Scheme: `bin/tower run primes.scm`. All of it is standard but the threads.
 
 ```scheme
 (import (scheme base) (scheme write) (srfi 1) (tower threads))
@@ -116,17 +116,17 @@ Standard Scheme, with one Tower extension, for the threads: `bin/tower run prime
 
 ## Documentation
 
-**First**: [LANGUAGES](docs/LANGUAGES.md): R7RS, the Tower extensions to it, and the core language: what is what, and what works in which.
+**First**: [LANGUAGES](docs/LANGUAGES.md): Tower Scheme, pure R7RS and the core: what is what, and what works in which.
 Then [TUTORIAL](docs/TUTORIAL.md), a tour from the REPL to the bootstrap, whose parts say which language they are in.
 
-For programs in R7RS:
+For programs in Scheme:
 
-- [R7RS](docs/R7RS.md): how standard Scheme is built on the core, what deviates; the Tower extensions, `(tower threads)` and others
+- [R7RS](docs/R7RS.md): how standard Scheme is built on the core, what deviates; the extensions, `(tower threads)` and others
 - [HINTS](docs/HINTS.md): declarations and promises, `(tower declare)`
 - [COMPLEX](docs/COMPLEX.md): fast complex numbers
 - [PROJECTS](docs/PROJECTS.md): `tower new`, `build`, `test`; libraries of a project, and projects that use others
 
-For both languages:
+For all languages:
 
 - [REPL](docs/REPL.md): its commands, from a macro to the machine code; [DEBUGGING](docs/DEBUGGING.md): looking at running programs
 - [HOST](docs/HOST.md): calling C, and being called by it
@@ -141,7 +141,7 @@ For programs in the core language:
 - [SPECIALIZE](docs/SPECIALIZE.md): compilers from interpreters: partial evaluation, `define-language`, `#lang`
 - [LOWLEVEL](docs/LOWLEVEL.md): words, addresses and memory
 
-How Tower works, for both:
+How Tower works:
 
 - [VALUES](docs/VALUES.md): how data is represented; [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads
 - [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target; [DIRECT](docs/DIRECT.md): fast calls

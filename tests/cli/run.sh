@@ -146,10 +146,28 @@ echo '(import (scheme base) (tower schedules)) (check-schedules (lambda () #f))'
 try 65 'only for programs that are run with'  tower run schedules.scm
 try 0 '(2 0.5)'                       $scheme --core record -o which.replay which.scm
 try 0 '(2 0.5)'                       tower replay which.replay
-try 64 'not core or r7rs'             env TOWER_LANGUAGE=C tower run which.scm
+try 64 'not tower, r7rs or core'             env TOWER_LANGUAGE=C tower run which.scm
+# Tower's own is R7RS with extensions, there without an import; --r7rs is pure R7RS, without them
+echo '(display (touch (future 42)))' >extended.scm
+try 0 '42'                            $scheme run extended.scm
+try 70 'unbound variable: '           $scheme run --r7rs extended.scm
+try 70 'unbound variable: '           env TOWER_LANGUAGE=r7rs tower run extended.scm
+try 0 '42'                            env TOWER_LANGUAGE=r7rs tower run --tower extended.scm
+echo '(import (scheme base) (tower threads))' >imports.scm
+try 65 'pure R7RS (--r7rs) do not have: (tower threads)'  $scheme run --r7rs imports.scm
+try 0 ''                              $scheme run imports.scm
+echo '(import (scheme base) (scheme write) (srfi 1)) (cond-expand ((library (tower threads)) (display "ours")) (else (display (last (list 1 2)))))' >either.scm
+try 0 'ours'                          $scheme run either.scm
+try 0 '2'                             $scheme run --r7rs either.scm
+# A program may use these names for its own, also before it defines them
+echo '(define (f) (list (time 1) (select 2) (future 3) (parallel 4) (gensym 5))) (define (time x) x) (define (select x) x) (define (future x) x) (define (parallel x) x) (define (gensym x) x) (display (f))' >own.scm
+try 0 '(1 2 3 4 5)'                   $scheme run own.scm
 echo '(/ 1 2)' >which.in
 try 0 '1/2'                           sh -c "$scheme <which.in"
 try 0 '0.5'                           sh -c "$scheme --core <which.in"
+echo '(touch (future 42))' >extended.in
+try 0 '42'                            sh -c "$scheme <extended.in"
+try 0 'unbound variable'              sh -c "$scheme --r7rs <extended.in 2>&1"
 
 #@ files
 # A file next to the program that has the name of our C code is not ours.

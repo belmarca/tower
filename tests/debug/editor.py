@@ -138,9 +138,9 @@ def check(compiler, directory):
         r.type(*keys)
         r.expect(what, *last)
 
-    language = "core language" if compiler == "tower-compiler" else "Scheme R7RS"
+    language = "core language" if compiler == "tower-compiler" else "Tower Scheme"
     r.expect("the first prompt", "> ", modeline=f"^ ♜ Tower [0-9.]+ .* {language}  heap \\d+ MB")
-    if r.screen.lines() != [">"]: raise SystemExit("FAILED: editor: there is more than a prompt and the modeline")
+    if "".join(r.screen.lines()) != ">" or r.screen.row != 0: raise SystemExit("FAILED: editor: it does not start at the top of an empty window")
     step("a value", ["(+ 1 2)", RETURN], "> (+ 1 2)", "3", "> ")
     step("the cursor in the middle", ["(* 2 3)", LEFT, LEFT, "1"], "> (* 2 1^3)")
     step("Return in the middle ends it, too", [RETURN], "> (* 2 13)", "26", "> ")

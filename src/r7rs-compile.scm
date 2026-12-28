@@ -146,13 +146,14 @@
   (let* ((library (r7rs-library (expand-library #t)))
          (main (new-module "main:")))
     (if steps? (set! mark-form mark-position))
+    (set! pure-r7rs? (eq? compiler-language 'r7rs-strict))
     (set! library-root (directory-of path))
     (set! project-directories (find-project library-root))
     (set! source-file path)
     (let ((forms (read-source-file path #f)))
       ;; Without any import, everything is there.
       (if (not (any (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms))
-          (import! (append usual-libraries (map car r7rs-libraries)) main))
+          (import! (usual-libraries) main))
       ;; Until the program or one of its libraries asks for them; or the option --r7rs does, for all programs.
       (set! complex-numbers (if (eq? compiler-language 'r7rs-strict) 'wanted 'possible))
       (set! makes-complex? #f)

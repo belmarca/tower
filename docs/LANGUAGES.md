@@ -1,15 +1,19 @@
 # Which language?
 
-Tower compiles two languages. One of them has extensions, so three names occur in these documents, always with the same meaning:
+Tower has three. The first is the usual one; the other two are there for those who want exactly them.
 
 | | what it is | how to get it |
 |---|---|---|
-| **R7RS** | standard Scheme, R7RS-small, and nothing else | the default. `--r7rs`: to the letter, see below |
-| **Tower extensions** | libraries for R7RS programs that the standard does not have: `(tower threads)`, `(tower declare)` ... | `(import (tower ...))`, in an R7RS program |
-| **core** | another, smaller language, in which Tower itself is written. Like Scheme, but *not* Scheme | `--core` |
+| **Tower Scheme** | standard Scheme, all of R7RS-small, and our extensions: threads, declarations, C, macros that are procedures ... | `tower` |
+| **pure R7RS** | the standard, to the letter, and nothing else | `tower --r7rs` |
+| **core** | another, smaller language, in which Tower itself is written. Like Scheme, but *not* Scheme | `tower --core` |
 
-If you write programs, you want R7RS, with extensions where you need them. The core is for people who work on Tower, or who want what only the core has
-so far (last table). The REPL says in its last line which one it reads: `Scheme R7RS`, blue, or `core language`, yellow.
+The options are the same everywhere: `tower --r7rs` is a REPL, `tower run --r7rs prog.scm` runs a program, `tower --r7rs prog.scm -o prog` compiles it. (`TOWER_LANGUAGE`
+can name another default: `tower`, `r7rs` or `core`; then `--tower` asks for ours.) The last line of the REPL says which one it reads: `Tower Scheme`, blue; `R7RS`,
+green; `core language`, yellow.
+
+If you write programs, you want Tower Scheme. A program in pure R7RS is also one in Tower Scheme, with one exception (below); `--r7rs` tells you whether it would run
+elsewhere. The core is for people who work on Tower, or who want what only the core has so far (last table).
 
 ## The same text, two languages
 
@@ -25,42 +29,55 @@ $ tower run --core which.scm
 (0.5 2)
 ```
 
-| | R7RS | core |
+| | Tower Scheme, R7RS | core |
 |---|---|---|
 | `(/ 1 2)` | `1/2` | `0.5` |
 | integers | of any size | 61 bits; more is an error, unless the file starts with `(exact-numbers)` |
 | complex numbers | yes | no: `(sqrt -4)` is `+nan.0` |
 | strings | characters | bytes, in UTF-8 |
-| macros | `define-syntax`, hygienic; procedures as macros: `(tower syntax)` | `define-macro`, not hygienic |
+| macros | `define-syntax`, hygienic | `define-macro`, not hygienic |
 | records | `define-record-type` | `define-record` |
 | several files | `define-library`, `import` | `(export ...)`, `(use "file.scm")` |
 | printing | `display`, `write`, `newline` | these, and `print` |
-| hash tables, threads | from libraries: `(srfi 69)`, `(tower threads)` | always there |
+| hash tables | from a library: `(srfi 69)` | always there |
 
-## Tower extensions to R7RS
+## The extensions
 
-A program that uses one of these is not portable. Nothing else about it changes: what it does not import, it does not have.
+| | gives | without an import? | |
+|---|---|---|---|
+| `(tower threads)` | green threads on all cores, channels, mutexes, futures | yes | [R7RS](R7RS.md#tower-threads) |
+| `(tower declare)` | `(declare (not safe))`, `assume`, `the` | yes | [HINTS](HINTS.md) |
+| `(tower syntax)` | macros that are procedures: `syntax-case`, `define-macro` and more | yes | [R7RS](R7RS.md#tower-syntax) |
+| `(tower host)` | C in the program, and calls from C | yes | [HOST](HOST.md) |
+| `(tower time)` | `(time e)` | yes | [REPL](REPL.md#measure) |
+| `(tower schedules)` | checks under all schedules, with `tower explore` | no | [REPLAY](REPLAY.md) |
+| `(tower specialize)` | the names only: nothing is specialized in Scheme programs yet | no | [SPECIALIZE](SPECIALIZE.md) |
+| `(only (tower core) name ...)` | single procedures of the core, with its strings of bytes; they may change | no | [R7RS](R7RS.md#tower-core) |
 
-| | gives | |
-|---|---|---|
-| `(tower threads)` | green threads on all cores, channels, mutexes, futures | [R7RS](R7RS.md#tower-threads) |
-| `(tower declare)` | `(declare (not safe))`, `assume`, `the` | [HINTS](HINTS.md) |
-| `(tower syntax)` | macros that are procedures: `syntax-case` and more | [R7RS](R7RS.md#tower-syntax) |
-| `(tower host)` | C in the program, and calls from C | [HOST](HOST.md) |
-| `(tower time)` | `(time e)` | [REPL](REPL.md#measure) |
-| `(tower schedules)` | checks under all schedules, with `tower explore` | [REPLAY](REPLAY.md) |
-| `(tower specialize)` | the names only: nothing is specialized in R7RS programs yet | [SPECIALIZE](SPECIALIZE.md) |
-| `(only (tower core) name ...)` | single procedures of the core, with its strings of bytes; they may change | [R7RS](R7RS.md#tower-core) |
+A program without any `import`, like the REPL, has the standard libraries and the extensions that say "yes":
 
-The SRFIs that we have, `(srfi 1)` and others, are not ours but [common property](R7RS.md#srfis) of many Schemes.
+```scheme sum.scm
+(define half (future (apply + (vector->list (make-vector 1000 1)))))
+(display (+ 1000 (touch half)))
+(newline)
+```
 
-**Without any import**, a program, like the REPL, has all standard libraries, and of the extensions `(tower declare)` and `(tower time)`. A program with an
-`import` has exactly what it imports.
+```sh
+$ tower run sum.scm
+2000
+```
 
-## `--r7rs`: to the letter
+A program may give these names a meaning of its own: `(define (future x) ...)` counts, in all of the program. A program with an `import` has exactly what it imports, as the
+report says; so there one writes `(import (scheme base) (tower threads))`. The SRFIs that we have, `(srfi 1)` and others, are [common property](R7RS.md#srfis) of many Schemes; they
+always have to be imported.
 
-There is one place where the default is not what the report says, for speed. The compiler may assume that `sqrt` and others do not give a complex number where the program computes
-with inexact numbers. If one does, that is an error with a message that says what to do, never a wrong result:
+## Pure R7RS
+
+With `--r7rs`, there are no extensions: without an import only the standard libraries, and `(import (tower ...))` is an error. `(cond-expand ((library (tower threads)) ...))` says that there
+is no such library, so a program can use threads where it finds them and still be portable.
+
+The option also takes back the one place where the default is not what the report says, for speed. There the compiler may assume that `sqrt` and others do not give a complex
+number where the program computes with inexact numbers. If one does, that is an error with a message that says what to do, never a wrong result:
 
 ```scheme root.scm
 (display (+ 1.0 (sqrt -4)))
@@ -72,12 +89,12 @@ $ tower run --r7rs root.scm
 1.0+2i
 ```
 
-Without `--r7rs`, the same program stops with "a complex number where the compiler expected a flonum". A program that imports `(scheme complex)` does not need the option. All
-that differs from the report is in [R7RS](R7RS.md#deviations). The option does not take the extensions away.
+Without `--r7rs`, the same program stops with "a complex number where the compiler expected a flonum"; it does not if it imports `(scheme complex)`. All that differs from
+the report is in [R7RS](R7RS.md#deviations).
 
 ## What works in which language
 
-| | R7RS | core |
+| | Tower Scheme, R7RS | core |
 |---|---|---|
 | `tower run`, executables, `debug`, `profile`, `record`, `cfg`; the REPL with all its commands | yes | yes |
 | projects, `tower new`, `add`, `publish` | yes | no |
@@ -88,4 +105,4 @@ that differs from the report is in [R7RS](R7RS.md#deviations). The option does n
 
 ## Which document is about which?
 
-Each one for users says so in its first lines. The others describe the system, whose compiler and run-time library are the same for both languages.
+Each one for users says so in its first lines. The others describe the system, whose compiler and run-time library are the same for all three.

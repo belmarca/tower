@@ -1,6 +1,6 @@
 # A tour
 
-**Language: both**, and each part says which: 1 to 8 and 11 are in the core language, 9 in R7RS, 10 in R7RS with a Tower extension. [Which language?](LANGUAGES.md)
+**Language: each part says which.** 1 to 8 and 11 are in the core language, 9 and 10 in Tower Scheme. [Which language?](LANGUAGES.md)
 
 Twenty minutes, for somebody who knows Scheme and wants to see what is different here, and
 what is inside. Everything below was run: `make check-tutorial` runs it again and compares.
@@ -632,10 +632,10 @@ Macros can be exported too. All of this is in [MODULES.md](MODULES.md).
 
 ## 9. Standard Scheme
 
-*Language: R7RS.*
+*Language: Tower Scheme; this part uses only what is in R7RS.*
 
 Without `--core`, programs are in Scheme as R7RS defines it: hygienic macros, libraries, strings of
-characters, exact integers of any size and ratios. It is another front end for the same compiler. A program without any `import` has all the standard libraries.
+characters, exact integers of any size and ratios. It is another front end for the same compiler. A program without any `import` has all the standard libraries and most of our [extensions](LANGUAGES.md#the-extensions).
 
 ```scheme fact.scm
 (import (scheme base) (scheme write))
@@ -684,7 +684,7 @@ What differs from the report is listed in [R7RS.md](R7RS.md#deviations).
 
 ## 10. Macros that are procedures
 
-*Language: R7RS, with a Tower extension: `(tower syntax)`.*
+*Language: Tower Scheme, with the extension `(tower syntax)`.*
 
 The macros of the report are rules, and rules cannot say what is wrong. Here is a loop, first with one:
 

@@ -1,6 +1,6 @@
 # What the REPL shows
 
-**Language: both**, with the same commands; the examples are in R7RS, as `tower` starts it, not `tower --core`. [Which language?](LANGUAGES.md)
+**Language: all**, with the same commands; the examples are in Tower Scheme, as `tower` starts it. [Which language?](LANGUAGES.md)
 
 The commands of the REPL, each with an example: from a macro to the machine code, and into a running program. Every example here is run by `make check`
 (`tests/tutorial/run.py`), so what you see is what it prints. `...` stands for lines left out.
@@ -35,11 +35,11 @@ parenthesis at the cursor and its partner are shown. The keys are those of GNU R
 | alt-Return | a new line, though the expression is complete |
 | control-L; control-C; control-D | clear the screen; forget what was typed; leave, if nothing is typed |
 
-The last row of the terminal is the modeline, also while a program runs; everything else scrolls above it:
+The REPL takes the whole window; what was there before can be scrolled back to. The last row is the modeline and stays there, also while a program runs; everything else scrolls above it:
 
-     ♜ Tower 0.1.0 6393cfe  Scheme R7RS  heap 17 MB | 3 collections, 1.52 ms
+     ♜ Tower 0.1.0 6393cfe  Tower Scheme  heap 17 MB | 3 collections, 1.52 ms
 
-First the version, and the commit that Tower was built from, with a `+` if there were other changes. Then the language, blue for Scheme and yellow for the core language, or the
+First the version, and the commit that Tower was built from, with a `+` if there were other changes. Then the [language](LANGUAGES.md), blue for Tower Scheme, green for pure R7RS (`--r7rs`) and yellow for the core (`--core`), or the
 name of the one that `,in` has started; after an error, the level that we are in, which `,q` leaves; the memory in use, in blocks of 1 MB, and garbage collections so far, with the time they took.
 These are brought up to date at each prompt. In a narrow terminal the last parts are left out. `,help` shows the commands.
 

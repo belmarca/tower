@@ -5,7 +5,7 @@
 This is the **core language**: the small, strict, dynamically typed Lisp in which the
 compiler, the run-time library and the R7RS layer are written. It is Scheme-like, with
 deliberate simplifications (strings are bytes, overflow is an error, macros are not
-hygienic). For Scheme proper, R7RS-small, see [R7RS.md](R7RS.md). This document is the contract between the C seed interpreter, the
+hygienic). For Scheme proper, R7RS-small, see [LANGUAGES.md](LANGUAGES.md). This document is the contract between the C seed interpreter, the
 compiler, the evaluator and the libraries.
 
 ## Syntax

@@ -129,7 +129,7 @@
 ;; The modeline has the last row of the terminal for itself, also when the program runs: a terminal can scroll only some of its rows. Said again before each
 ;; prompt, as programs may have changed that. With all rows, a new line and back up moves the text only if the cursor is in the last row.
 (define (in-last-row s)                  ; the cursor comes back
-  (if (room-for-modeline?) (string-append "\x1b;7" (code (number->string edit-height) ";1H") s (code "K") "\x1b;8") ""))
+  (if (room-for-modeline?) (string-append "\x1b;7" (code (number->string edit-height) ";1H") s "\x1b;8") ""))
 (define (room-for-modeline?) (> edit-height 3))
 (define make-modeline #f)                ; from the width to a string, see src/repl.scm
 (define (reserve-row!)
@@ -137,6 +137,13 @@
   (when (room-for-modeline?)
     (%edit-terminal 0 edit-height)
     (write-string (string-append "\x1b;7" (code "r") "\x1b;8\r\n" (code "A") "\x1b;7" (code "1;" (number->string (- edit-height 1)) "r") "\x1b;8") stdout)))
+;; The REPL has the whole window: it starts at the top, and what was there can still be scrolled back to.
+(define (take-window!)
+  (new-size?)
+  (when (room-for-modeline?)
+    (write-string (string-append (code (number->string edit-height) ";1H") (make-string edit-height 10) (code "H")) stdout)
+    (flush-output stdout))
+  (%edit-terminal 0 #f))
 (define (free-row!) (flush-output stdout) (%edit-terminal 0 0))       ; for a program that uses the whole screen
 
 ;; To below the text; after that the program can write.

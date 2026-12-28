@@ -122,7 +122,7 @@ check-%: export JOBS := $(or $(JOBS),2)
 ifeq ($(filter -j% --jobserver%,$(MAKEFLAGS)),)
 MAKEFLAGS += -j$(shell nproc)
 endif
-MAKEFLAGS += -Otarget
+MAKEFLAGS += -Otarget --no-print-directory
 
 check: $(CHECKS)
 	@echo "All tests passed. What took longest, in seconds:"; sort -rn build/times | head -n 12; rm -f build/times

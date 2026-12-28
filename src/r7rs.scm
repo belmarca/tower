@@ -846,7 +846,7 @@
         ((and) (every true? (cdr r)))
         ((or) (any true? (cdr r)))
         ((not) (not (true? (cadr r))))
-        ((library) (library-exists? (strip (cadr r))))
+        ((library) (let ((name (strip (cadr r)))) (and (not (refused-extension? name)) (library-exists? name))))
         (else (r7rs-error "bad requirement:" x)))))
   (let ((clause (find (lambda (c) (check-length c 1) (true? (car c))) (map plain (cdr x)))))
     (if clause (cdr clause) '())))
@@ -977,12 +977,18 @@
 (define (library-prefix name)
   (string-append instance "(" (string-join (map (lambda (x) (if (symbol? x) (symbol-name x) (number->string x))) name) " ") ")"))
 
+;; tower --r7rs: programs in pure R7RS do not have the extensions. Libraries that come with us, as (srfi 1), are made with them.
+(define pure-r7rs? #f)
+(define (refused-extension? name)
+  (and pure-r7rs? (pair? name) (eq? (car name) 'tower) (not (and source-file (string-prefix? (installed-libraries) source-file)))))
+
 ;; An import set -> ((name . meaning) ...)
 (define (import-set x)
   (define (modifier? name) (and (eq? (car x) name) (pair? (cdr x)) (pair? (cadr x))))
   (define (entry name l) (or (assq name l) (within x (lambda () (r7rs-error "not exported by the library:" name)))))
   (check-form (and (list? x) (pair? x)) x)
-  (cond ((and (modifier? 'only) (equal? (cadr x) '(tower core)))        ; it has too many names to list them
+  (cond ((refused-extension? (if (modifier? 'only) (cadr x) x)) (r7rs-error "an extension of Tower, which programs in pure R7RS (--r7rs) do not have:" x))
+        ((and (modifier? 'only) (equal? (cadr x) '(tower core)))        ; it has too many names to list them
          (map (lambda (name) (cons name (cons 'global name))) (cddr x)))
         ((modifier? 'only)
          (let ((l (import-set (cadr x)))) (map (lambda (name) (entry name l)) (cddr x))))

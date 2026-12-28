@@ -1,6 +1,6 @@
 # Host code
 
-**Language: both.** The examples are in the core language. In R7RS programs this is a Tower extension, `(import (tower host))`, with [small differences](R7RS.md#tower-host). [Which language?](LANGUAGES.md)
+**Language: Tower Scheme and core.** The examples are in the core language. In Scheme it is the extension `(tower host)`: programs without imports have it, others import it, with [small differences](R7RS.md#tower-host). [Which language?](LANGUAGES.md)
 
 A program can call code written in the language of its *host*, and be called by it. For the C target, the only one
 today, that is C: libraries, the operating system, or a few lines written in place. Nothing in the interface is

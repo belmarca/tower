@@ -1,6 +1,6 @@
 # Projects
 
-**Language: R7RS.** [Which language?](LANGUAGES.md)
+**Language: Tower Scheme**, or R7RS. [Which language?](LANGUAGES.md)
 
     $ tower new hello           # hello/project.scm, src/main.scm, src/hello/greeting.sld, tests/greeting.scm
     $ cd hello
