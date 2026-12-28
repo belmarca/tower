@@ -1,0 +1,2 @@
+;; Accepted differences from Gambit, as "read N answer" or "lambda N answer": the answer of ours that is accepted for question N.
+;; Empty: no difference is accepted. A line here whose answer now matches Gambit fails, as a difference gone.
