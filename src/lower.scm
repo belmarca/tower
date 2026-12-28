@@ -46,8 +46,15 @@
      (let ((f (make-fn (symbol-append prefix '/ (or name 'lambda) '- (string->symbol (number->string label-counter)))
                        name params rest? body source var #f home '() 'goto '() '() #f '() #f)))
        (set! all-fns (cons f all-fns))
-       (if rest? (add-clauses! f (clauses-for params body)))
+       (if rest? (add-clauses! f (clauses-once params body)))
        f))))
+;; If the procedure is analyzed again (see lower-with-exits), it must get the same clauses, not new copies: `kept' names variables that are in them.
+(define clauses-made '())                ; in this global procedure: ((rest parameter . clauses) ...)
+(define (clauses-once params body)
+  (cdr (or (assq (last params) clauses-made)
+           (let ((l (clauses-for params body)))
+             (set! clauses-made (cons (cons (last params) l) clauses-made))
+             (car clauses-made)))))
 (define (add-clauses! f l)               ; l: ((parameters rest? body) ...)
   (define count 0)
   (define (clause c)
@@ -728,7 +735,10 @@
 
 ;; Returns the list of procs for x, a simplified (lambda ...), and all the
 ;; procedures inside it.
-(define (lower-procedure label x) (set! kept '()) (lower-with-exits label x))
+(define (lower-procedure label x)
+  (set! kept '())
+  (set! clauses-made '())
+  (lower-with-exits label x))
 (define (lower-with-exits label x)
   (define before (length kept))
   (set! exits '())

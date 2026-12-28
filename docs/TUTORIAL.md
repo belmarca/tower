@@ -28,7 +28,7 @@ make a link to it.
 
 *Language: core.*
 
-Start `tower`, without arguments.
+Start `tower --core`. (`tower` alone is the REPL of Tower Scheme: see [part 9](#9-standard-scheme).)
 
 ```repl
 > (define (sum l) (if (null? l) 0 (+ (car l) (sum (cdr l)))))

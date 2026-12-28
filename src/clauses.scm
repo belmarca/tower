@@ -12,6 +12,11 @@
 
 (define clauses-limit 200)               ; operations in the copies that we make, if the body stays, too
 
+;; The clauses of a (case-lambda ...) share nothing, so each part of it is in one copy. What others write by hand can go on, after its test, with code that
+;; then is in all copies, and stays in the body, too. If there were such a procedure in that code, each copy of it would again be copied, and so on: so only
+;; the innermost of them get clauses.
+(define (has-rest-lambda? x) (core-any? (lambda (x) (and (lambda-form? x) (list-ref x 3))) x))
+
 (define (clauses-for params body)        ; ((parameters rest? body) ...), or '() if it does not pay
   (define rest-parameter (last params))
   (define required (- (length params) 1))
@@ -20,7 +25,7 @@
   (define all? (and description (every small-list? (vector-ref description 1))))       ; will the clauses cover all that does not fail?
   (define left clauses-limit)
   (define (fits-in? e) (or all? (within? e left (lambda (x) (set! left (- left 1)) #f))))
-  (if (or (assigned? rest-parameter) (split-body? body)) '()
+  (if (or (assigned? rest-parameter) (split-body? body) (and (not all?) (has-rest-lambda? body))) '()
       (let loop ((n 0) (found '()))
         (define (finish found) (cond ((null? found) '()) (all? (reverse found)) (else (reverse (cons (list params #t body) found)))))
         (cond ((> (+ required n) max-taken) (finish found))
