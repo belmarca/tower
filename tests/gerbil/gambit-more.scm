@@ -149,7 +149,7 @@
 (define (|##delete-file-or-directory| path . l) (apply delete-file-or-directory path l))
 (define (shell-command command . capture?)
   (let ((capture? (and (pair? capture?) (car capture?))))
-    (cond ((= (in-javascript?) 1) (if capture? (error "shell-command: its output cannot be had" command)) (* 256 (|##shell-command| command)))
+    (cond ((and (= (in-javascript?) 1) (not (js-processes))) (if capture? (error "shell-command: its output cannot be had" command)) (* 256 (|##shell-command| command)))
           (else (let* ((p (open-process (list path: "/bin/sh" arguments: (list "-c" command) (string->keyword "stdin-redirection") #f (string->keyword "stdout-redirection") capture?)))
                        (text (if capture? (read-line p #f) #f)) (status (process-status p)))
                   (close-port p)
@@ -281,7 +281,7 @@
         (let ((wait (if (vector-ref condvar 2) wait-for-output wait-for-input)) (fd (vector-ref condvar 1)) (limit (and (real? until) (s:seconds->time until))))
          (waiting condvar limit (if limit (wait fd (max 0 (- until (current-second)))) (wait fd)))))))
 (host-declare (c "int poll_close(int);") (wasm ""))
-(define-host (close-descriptor (fd int)) int (c "poll_close(fd)") (wasm "(%close fd)"))  ; and wake whoever waits for it
+(define-host (os:close-descriptor (fd int)) int (c "poll_close(fd)") (wasm "(%close fd)"))  ; and wake whoever waits for it
 (define (close-raw-device! p)
   (let ((condvar (or (|##vector-ref| p 16) (|##vector-ref| p 17))))
     (if condvar (begin (|##vector-set!| p 16 #f) (|##vector-set!| p 17 #f) (close-descriptor (vector-ref condvar 1)))) (|##void|)))
@@ -299,8 +299,8 @@
 (define-host (|##os-device-process-fork-function|) long (c "return (long)fork_child;") (wasm "#f"))
 (define-host (open-child (pid int)) int
   (c "#ifdef SYS_pidfd_open" "return syscall(SYS_pidfd_open, pid, 0);" "#else" "return -1;" "#endif") (wasm "-1"))
-(define-host (child-ended (pid int)) int (c "int status; pid_t r = waitpid(pid, &status, WNOHANG); return r == pid ? status : r < 0 && errno != EINTR ? -errno : -1000000;") (wasm "-1000000"))
-(define-host (signal-child (pid int) (signal int)) int (c "return kill(pid, signal) && errno != ESRCH ? -errno : 0;") (wasm "0"))
+(define-host (os:child-ended (pid int)) int (c "int status; pid_t r = waitpid(pid, &status, WNOHANG); return r == pid ? status : r < 0 && errno != EINTR ? -errno : -1000000;") (wasm "-1000000"))
+(define-host (os:signal-child (pid int) (signal int)) int (c "return kill(pid, signal) && errno != ESRCH ? -errno : 0;") (wasm "0"))
 (define-record-type child (new-child pid fd status) child? (pid child-pid) (fd child-fd set-child-fd!) (status child-status set-child-status!))
 (define (process-device pid) (if (< pid 0) pid (new-child pid (open-child pid) #f)))
 (define (|##os-device-process-pid| x) (child-pid x))
@@ -335,7 +335,7 @@
   "static int high(int fd) { int r = fcntl(fd, F_DUPFD_CLOEXEC, 3); int e = errno; close(fd); errno = e; return r; }"
   "static int make_pipe(int p[2]) { return pipe(p) || (p[0] = high(p[0])) < 0 || (p[1] = high(p[1])) < 0 ? -1 : 0; }") (wasm ""))
 ;; redirect: 1 its input, 2 its output, 4 what it says about errors. pid is negative for an error
-(define-host (launch-process (arguments bytes) (environment bytes) (own int) (directory string) (redirect int)) (list (pid int) (to int) (from int))
+(define-host (os:launch-process (arguments bytes) (environment bytes) (own int) (directory string) (redirect int)) (list (pid int) (to int) (from int))
   (c "int in[2] = { -1, -1 }, out[2] = { -1, -1 }, report[2] = { -1, -1 }, error = 0; word r = FIX(-1);"
      "struct launch l = { strings_of((const char *)arguments, arguments_length), own ? strings_of((const char *)environment, environment_length) : NULL, directory, { -1, -1, -1 }, -1 };"
      "if (make_pipe(report) || ((redirect & 1) && make_pipe(in)) || ((redirect & 6) && make_pipe(out))) error = errno;"
@@ -352,8 +352,8 @@
      "if (in[1] >= 0) fcntl(in[1], F_SETFL, O_NONBLOCK);"
      "free(l.argv); free(l.env);"
      "*pid = error ? -error : (int)UNFIX(r); *to = in[1]; *from = out[0];") (wasm "(list -1 -1 -1)"))
-(define-host (read-descriptor (fd int) (b bytes) (size int)) int (c "ssize_t n = read(fd, (void *)b, size); return n < 0 ? -errno : n;") (wasm "-1"))
-(define-host (write-descriptor (fd int) (b bytes) (start int) (size int)) int
+(define-host (os:read-descriptor (fd int) (b bytes) (size int)) int (c "ssize_t n = read(fd, (void *)b, size); return n < 0 ? -errno : n;") (wasm "-1"))
+(define-host (os:write-descriptor (fd int) (b bytes) (start int) (size int)) int
   (c "ssize_t n = write(fd, (const char *)b + start, size); return n >= 0 ? n : errno == EAGAIN || errno == EINTR ? 0 : -errno;") (wasm "-1"))
 (define (open-process x) (start-process x 3 'open-process))
 (define (open-input-process x) (let ((p (start-process x 1 'open-input-process))) (close-output-port p) p))
@@ -365,7 +365,7 @@
 (define (start-process x direction who)
   (let* ((l (if (string? x) (list path: x) x)) (path (option path: l "")) (arguments (option arguments: l '())))
     (define (redirected? name default bit) (if (option (string->keyword name) l default) bit 0))
-    (if (= (in-javascript?) 1)
+    (if (and (= (in-javascript?) 1) (not (js-processes)))
         (new-process (if (equal? path "true") 0 (* 256 (apply run-program (map string->utf8 (cons path arguments))))))
         (let ((environment (setting "environment" l)) (directory (setting "directory" l)))
           (if (setting "pseudo-terminal" l) (error "a process with a terminal of its own is not supported; there is std/os/process" path))

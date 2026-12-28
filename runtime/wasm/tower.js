@@ -210,9 +210,10 @@
         const open = new Map();
         let next = 100;
         return {
-            constants: { O_RDONLY: 0, O_WRONLY: 1, O_CREAT: 64, O_TRUNC: 512, O_APPEND: 1024, O_DIRECTORY: 65536 },
+            constants: { O_RDONLY: 0, O_WRONLY: 1, O_CREAT: 64, O_EXCL: 128, O_TRUNC: 512, O_APPEND: 1024, O_DIRECTORY: 65536 },
             openSync(path, flags) {
                 let bytes = new Uint8Array(0), directory = false;
+                if (flags & 128) { let there = true; try { simple.status(path); } catch (e) { there = false; } if (there) throw failure("EEXIST"); }
                 if (!(flags & 512))
                     try { directory = simple.status(path).type === 3; if (!directory) bytes = simple.read(path); } catch (e) { if (!(flags & 64)) throw e; }
                 if (flags & 1) { if (directory) throw failure("EISDIR"); simple.write(path, bytes); }           // so that errors come now
