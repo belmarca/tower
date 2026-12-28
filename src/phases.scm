@@ -50,7 +50,8 @@
   (let* ((name (symbol-name g)) (n (string-length name)))
     (let loop ((i 0))
       (cond ((= i n) #f)
-            ((eq? (string-ref name i) #\)) (table-ref libraries (substring name 0 (+ i 1)) #f))
+            ((eq? (string-ref name i) #\))
+             (let ((prefix (substring name 0 (+ i 1)))) (or (table-ref libraries prefix #f) (included-library prefix))))
             (else (loop (+ i 1)))))))
 
 (define (run-library! library phase)

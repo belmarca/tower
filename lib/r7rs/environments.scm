@@ -25,34 +25,28 @@
     (%expanding (lambda () (at-phase 0 (lambda () (import! sets module)))))
     module))
 
-;; What the program consists of: src/r7rs-compile.scm calls this before anything of it runs. Texts are only read when they are needed.
-;; libraries: ((name . text) ...); variables: those visible at its top level, without "main:"; constants: globals that it never assigns.
+;; What the program consists of: src/r7rs-compile.scm calls this before anything of it runs. libraries: see `included-libraries' in
+;; src/r7rs.scm; variables and contents: the same for the program itself; constants: the globals that it never assigns.
 (define %program #f)
 (define %constants #f)                   ; a list, until it is needed as a table
-(define (%note-program! libraries variables constants imports macros)
-  (set! %program (list imports variables macros))
+(define (%note-program! libraries variables constants contents)
+  (set! %program (cons variables contents))
+  (for-each (lambda (l) (table-set! included-libraries (car l) (cdr l))) libraries)
   (set! %constants constants)
   (set! constant-of-program?
     (lambda (g)
       (if (not (table? %constants)) (let ((all (make-table))) (for-each (lambda (g) (table-set! all g #t)) %constants) (set! %constants all)))
-      (table-ref %constants g #f)))
-  (for-each (lambda (l) (table-set! included-libraries (car l) (cdr l))) libraries))
+      (table-ref %constants g #f))))
 
 ;; The top level of the program: the standard libraries, what it imports, and what it defines.
 (define %interaction-environment #f)
 (define (r7:interaction-environment)
   (if (not %interaction-environment)
       (let ((module (new-module "main:")))
-        (define (import-all! sets) (%expanding (lambda () (at-phase 0 (lambda () (import! sets module))))))
-        (import-all! (map car r7rs-libraries))
-        (when %program
-          (import-all! (%read-literal (car %program)))
-          (%expanding
-           (lambda ()
-             (at-phase 0 (lambda ()
-                           (for-each (lambda (x) (bind-identifier! x (module-scopes module) (cons 'global (symbol-append "main:" x))))
-                                     (cadr %program))))
-             (expand-program (%read-literal (caddr %program)) module))))
+        (%expanding
+         (lambda ()
+           (at-phase 0 (lambda () (import! (map car r7rs-libraries) module)))
+           (if %program (set-contents! module (car %program) (%read-literal (cdr %program))))))
         (set! %interaction-environment module)))
   %interaction-environment)
 

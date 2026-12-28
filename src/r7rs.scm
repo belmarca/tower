@@ -364,6 +364,7 @@
               (for-each (lambda (i) (set-item-scopes! i (with-scope (item-scopes i)))) items)
               (for-each (lambda (e) (set-cdr! e (with-scope (cdr e)))) (cdr entries)))
             (loop (cdr entries) (if item (cons item items) items) #f))
+          (if (and (memq kind '(define-syntax begin-for-syntax)) (eq? define! define-global!) (= current-phase 0)) (note-syntax-form! (caar entries)))
           (case kind
             ((begin)
              (check-length x 1)
@@ -924,17 +925,44 @@
 
 (define loading '())                     ; files of libraries met so far
 
-;; For `eval' in a program: the definitions of the libraries that the program contains, as texts. Expanding one again, when it is
-;; asked for, gives the names and macros that it exports; its variables are those of the program, and its body does not run again.
-(define included-libraries (make-table)) ; name -> text
+;; For `eval' in a program: the libraries that the program contains, by the prefix of their globals. Their bodies are not expanded again.
+;;   exports: ((name . meaning) ...), but for a macro its name in the library stands for the meaning
+;;   variables: ((name . global) ...), all that it defines
+;;   contents: a text, its import sets and the forms that define macros; or #f, if it exports none
+;;   definition: a text, all of it: for transformers that call its procedures, see `library-of' in src/phases.scm
+(define included-libraries (make-table)) ; prefix -> (name exports variables contents definition)
 (define (find-included! name)
-  (let ((text (table-ref included-libraries name #f)))
-    (if text
-        (let ((saved source-file))
-          (set! source-file "")
-          (at-phase 0 (lambda () (set-library-linked?! (define-library (%read-literal text)) #t)))
-          (set! source-file saved)))))
-(define library-forms (make-table))      ; name -> its definition, with what it includes in place, and without conditions
+  (let ((l (table-ref included-libraries (standard-prefix name) #f)))
+    (if l
+        (let ((exports (cadr l)) (contents (cadddr l)))
+          (table-set! library-exports name
+                      (if contents
+                          (let ((module (new-module (standard-prefix name))))
+                            (set-contents! module (caddr l) (%read-literal contents))
+                            (map (lambda (e) (if (pair? (cdr e)) e (cons (car e) (lookup (cdr e) (module-scopes module))))) exports))
+                          exports))))))
+(define (set-contents! module variables contents)        ; contents: (import-sets form ...)
+  (let ((saved source-file))
+    (set! source-file "")
+    (at-phase 0
+      (lambda ()
+        (import! (car contents) module)
+        (for-each (lambda (v) (bind-identifier! (car v) (module-scopes module) (cons 'global (cdr v)))) variables)
+        (expand-top-level (cdr contents) module)))
+    (set! source-file saved)))
+(define (included-library prefix)        ; as a `library' record, or #f
+  (let ((l (table-ref included-libraries prefix #f)) (saved source-file))
+    (and l
+         (begin
+           (set! source-file "")
+           (let ((library (at-phase 0 (lambda () (define-library (%read-literal (list-ref l 4)))))))
+             (set-library-linked?! library #t)
+             (set! source-file saved)
+             library)))))
+;; What the compiler keeps for that. The forms that define macros at the top level that was expanded last; or #f, if a macro made one of them.
+(define syntax-forms '())
+(define (note-syntax-form! x) (set! syntax-forms (and syntax-forms (eq? (strip x) x) (cons x syntax-forms))))
+(define library-forms (make-table))      ; name -> (syntax-forms module . its definition, with what it includes in place, and without conditions)
 
 (define (note-library-file name path) (void))   ; for the REPL: src/r7rs-repl.scm
 (define (note-library name) (void))      ; for the compiler: src/r7rs-specialize.scm
@@ -943,7 +971,7 @@
 (define (find-library name)
   (note-library name)
   (or (table-ref library-exports (library-key name) #f)
-      (begin (find-included! (library-key name)) (table-ref library-exports (library-key name) #f))
+      (begin (find-included! name) (table-ref library-exports (library-key name) #f))
       (let ((path (library-path name)))
         (if (not path) (r7rs-error "library not found:" name))
         (let ((saved source-file))
@@ -961,7 +989,7 @@
         (or (table-ref library-exports name #f) (r7rs-error "the file does not define this library:" name)))))
 
 (define (library-exists? name)
-  (or (table-has? library-exports (library-key name)) (table-has? included-libraries (library-key name)) (let ((path (library-path name))) (if path (note-file path #t)) (if path #t #f))))
+  (or (table-has? library-exports (library-key name)) (table-has? included-libraries (standard-prefix name)) (let ((path (library-path name))) (if path (note-file path #t)) (if path #t #f))))
 
 ;; (a b 1) is in a/b/1.sld, next to the main program; or in its project, or one that that uses (src/r7rs-project.scm);
 ;; or else among those that come with us: lib/srfi/.
@@ -991,7 +1019,8 @@
 ;; `instance`, so that libraries loaded then from files do not touch others with the same names.
 (define instance "")
 (define (library-prefix name)
-  (string-append (if (table-has? included-libraries name) "" instance) "(" (string-join (map (lambda (x) (if (symbol? x) (symbol-name x) (number->string x))) name) " ") ")"))
+  (let ((prefix (standard-prefix name))) (if (table-has? included-libraries prefix) prefix (string-append instance prefix))))
+(define (standard-prefix name) (string-append "(" (string-join (map (lambda (x) (if (symbol? x) (symbol-name x) (number->string x))) name) " ") ")"))
 
 ;; tower --r7rs: programs in pure R7RS do not have the extensions. Libraries that come with us, as (srfi 1), are made with them.
 (define pure-r7rs? #f)
@@ -1071,7 +1100,7 @@
                                (or (lookup (car e) (module-scopes module)) (within (caddr e) (lambda () (r7rs-error "exported but not defined:" (car e)))))))
                        exports))
       (table-set! library-forms name
-                  `(define-library ,name (export ,@(map (lambda (e) (if (eq? (car e) (cadr e)) (car e) `(rename ,(car e) ,(cadr e)))) (reverse exports)))
+                  `(,syntax-forms ,module define-library ,name (export ,@(map (lambda (e) (if (eq? (car e) (cadr e)) (car e) `(rename ,(car e) ,(cadr e)))) (reverse exports)))
                      ,@(reverse imports) (begin ,@(reverse body))))
       (set-library-code! library items)
       (table-set! libraries (library-prefix name) library)
@@ -1082,6 +1111,7 @@
 ;; Expand the forms of a library or program. Returns a list of core expressions
 ;; and definitions (define g e), as src/optimize.scm wants them.
 (define (expand-top-level forms module)
+  (set! syntax-forms '())
   (in-module module (lambda () (expand-definitions forms (module-scopes module)))))
 (define (note-item! item module) (void)) ; for the debugger, which may expand it again
 (define (expand-definitions forms set)

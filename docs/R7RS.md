@@ -158,8 +158,8 @@ which is the same front end followed by the core's evaluator. Errors in syntax a
 then ordinary error objects. With `tower run` they use the front end that is in the compiler
 already, after it has forgotten the program: `(provide-eval)` in `src/r7rs-compile.scm`.
 So `eval` costs nothing there, while an executable with it takes some 10 s more to compile.
-The program tells `eval` what it consists of (`what-we-contain`): the definitions of its libraries as texts, which are expanded again
-if `eval` asks for one, only for its names and macros; and the names of its globals, all of which it keeps (`kept-names`).
+The program tells `eval` what it consists of (`what-we-contain`): what its libraries export, the forms that define their macros and its own, and
+the names of its globals, all of which it keeps (`kept-names`). No body is expanded again, unless a transformer calls procedures of a library.
 
 **Threads.** The library `(tower threads)` gives programs the threads of the core: see
 below. All else in the run-time library is made for several threads: output of one
