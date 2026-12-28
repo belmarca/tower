@@ -19,7 +19,7 @@ share nearly all of it.
 | memory at the peak | up to three times what is alive, and the copy | mostly less |
 | `tower record`, `replay`, `explore` | yes | refused |
 
-The measurements are below.
+Which one for what, with measurements: at the end.
 
 ## How it works
 
@@ -100,3 +100,38 @@ Recording and replaying have only the copying collector: `tower record --gc=gene
 each collection first verifies for every word of every old object, and of every constant, that its card is marked if it points to something new. A store that the compiler gives no mark is verified at once.
 `tests/threads/old.scm` changes old objects of all kinds, in every way there is, in several threads, and knows what each must hold.
 
+## Measurements
+
+27 December 2026, on a machine with 16 cores that others were using: so this is processor time, the least of 3 to 5 runs by turns, with TOWER_CORES=1. Single programs differ by up to
+15% only because their code lies elsewhere (`fib` and `sum1` never collect, or hardly). `bench/collectors.py` makes such tables; "copying → generational" in each column.
+
+| | time, s | collector, s | copied, MB | median pause, ms | longest pause, ms | memory, MB |
+|---|--:|--:|--:|--:|--:|--:|
+| 100 MB of data that stay, a record replaced in every 16th step | 4.80 → 4.60 | 0.34 → 0.31 | 515 → 314 | 65 → 3 | 81 → 63 | 436 → 236 |
+| 300 MB, the same | 5.07 → 5.27 | 0.54 → 0.72 | 784 → 844 | 76 → 5 | 226 → 204 | 1232 → 668 |
+| 300 MB, one replaced in every 1000th step | 5.61 → 5.56 | 0.65 → 0.41 | 784 → 438 | 79 → 0.4 | 300 → 77 | 1230 → 350 |
+| ecraven's set, 56 programs | 143.7 → 142.4 | 11.2 → 11.8 | 35161 → 11940 | | | |
+| bench/real, 12 programs | 4.8 → 5.0 | 0.4 → 0.2 | 999 → 166 | | | |
+
+(The first three: `bench/live-data.scm`.) Geometric means of the ratios of time: 0.99 in ecraven's set, 1.04 in bench/real; there the program itself executes 0.75% more instructions, and with the collector 1.8% fewer
+in all. In bench/control 21 of 23 rows have the same number of instructions; two with threads and generators have 2% more.
+
+*What the marks cost*: nothing in most programs. The worst are loops that do little else than store into vectors, if the compiler cannot know that what they store is no pointer: fannkuch 25% more instructions, bytecode 9%, quicksort 9%.
+
+*Where it wins*: graphs 3.73 → 2.02 s, compiler 2.09 → 1.72 s: much data that stays, much that dies at once.
+
+*Where it loses*: paraffins 5.72 → 7.96 s, list-ops 0.44 → 0.64 s, earley 1.81 → 2.09 s. Their data live just long enough to become old, and then die: they are copied once and then found dead only by a collection of everything.
+
+*What it does not do*: make the longest pause short. A collection of everything stops the program as long as the other collector does; it is only rare (3 of 58, 4 of 71, 3 of 65 above). Against that only marking a bit at a time would help.
+
+*Programs with little data* need 2 to 20 MB more memory.
+
+*The compiler, compiled for each*, writes itself: 2.76 → 2.65 s, 508 → 244 MB copied, 301 → 215 MB of heap.
+
+Not measured: 1000 MB of data that stay, and mperm of ecraven's set, which needs more than 1000 MB of heap with either collector: we had 1450 MB for a program.
+
+## Which one for what
+
+- **Copying**: programs that compute and end; whatever is measured by its total time; programs with little data. In total it is as fast, its bad cases need no
+  explanation (much data that stay), it can record and replay, and no store costs more. It is the default.
+- **Generational**: programs that go on and answer somebody, with 50 MB or more of data that stay: servers, editors, a REPL with much loaded, games. Pauses that are felt become ones that are not, but for a rare one, and the memory at the peak is about half.
