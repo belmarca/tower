@@ -141,7 +141,7 @@
           (else (say (exception-kind x) ": ") (write (exception-fields x) port) (newline port))))))
 (define display-exception-hook |##default-display-exception|)
 (define (|##display-exception-hook-set!| f) (set! display-exception-hook f))
-(define (|##display-exception-in-context| x k port) (display-exception-hook x port))
+(define (|##display-exception-in-context| x k port) (write-string "*** ERROR IN (console) -- " port) (display-exception-hook x port))
 (define primordial-hook #f)
 (define (|##primordial-exception-handler-hook-set!| f) (set! primordial-hook f))
 (define (|##repl-exception-handler-hook| x continue)  ; the first thread takes the program along; another one only ends, and who joins it gets to know
@@ -158,6 +158,4 @@
 (define-host (be-like-gambit) int (c "signal(SIGPIPE, SIG_IGN); return setenv(\"TOWER_CORES\", \"1\", 0);") (wasm "0"))
 (define like-gambit (be-like-gambit))
 (define (|##run-main| thunk) (with-exception-handler |##primordial-exception-handler| thunk))
-(define (no-repl . l) (error "there is no REPL in this program"))
-(define-same (|##repl| no-repl) (|##repl-within| no-repl))
 (define (err-code->string n) (if (eqv? n -1) "No such file or directory" "error of the system"))

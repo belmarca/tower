@@ -140,7 +140,14 @@
     will-execute! will-testator will? with-output-to-string write-file-string write-file-string-list write-file-u8vector write-subu8vector |##write-subu8vector| open-u8vector-pipe input-port-timeout-set! output-port-timeout-set! utf8->string open-directory char-set? char-set-contains? char-set:punctuation
     make-random-source random-source? random-source-state-ref random-source-state-set! random-source-pseudo-randomize! random-source-make-integers random-u8vector
     string-prefix-ci? string-suffix-ci? string=?-hash string-ci=?-hash substring-fill! subvector-fill! vector-cas! readtable? thread-base-priority |##unbound?| |##flonum?| continuation-graft continuation-return
-    write-char write-string newline write-u8 write-bytevector char-ready? read-string peek-u8 read-u8 u8-ready? read-bytevector! read-bytevector xcons)
+    write-char write-string newline write-u8 write-bytevector char-ready? read-string peek-u8 read-u8 u8-ready? read-bytevector! read-bytevector xcons
+    open-tcp-client open-tcp-server tcp-server-socket-info tcp-client-self-socket-info tcp-client-peer-socket-info tcp-client-local-socket-info socket-info? socket-info-family socket-info-port-number socket-info-address
+    open-string-pipe current-thread-group |##make-repl-channel-ports| macro-repl-channel-last-owner-set! macro-repl-channel-input-port macro-repl-channel-output-port macro-repl-channel-error-port
+    |##default-thread-make-repl-channel| |##thread-make-repl-channel-set!| |##thread-repl-channel-get!| |##repl-input-port| |##repl-output-port| |##repl-error-port|
+    |##repl-channel-acquire-ownership!| |##repl-channel-release-ownership!| |##repl-channel-newline| |##repl-channel-really-exit?| |##repl-channel-display-monoline-message| |##repl-channel-display-multiline-message|
+    |##repl-channel-read-command| |##repl-channel-write-results| macro-repl-context-level macro-repl-context-depth macro-repl-context-cont macro-repl-context-initial-cont macro-repl-context-reason
+    macro-repl-context-prev-level macro-repl-context-prev-depth |##repl-debug| |##default-repl-context-prompt| |##repl-context-prompt| |##repl-context-prompt-set!| |##repl-context-command-set!|
+    |##repl-context-return| |##default-repl-context-command| |##repl-cmd-d| |##user-interrupt!| |##user-interrupt-current-thread!|)
   (import (rename (except (scheme base) call/cc call-with-current-continuation make-parameter open-input-string)
                   (values r7:values) (call-with-values r7:call-with-values) (equal? r7:equal?) (member r7:member) (utf8->string r7:utf8->string) (write-char r7:write-char) (write-string r7:write-string) (newline r7:newline) (write-u8 r7:write-u8) (write-bytevector r7:write-bytevector) (char-ready? r7:char-ready?) (read-string r7:read-string) (peek-u8 r7:peek-u8) (read-u8 r7:read-u8) (u8-ready? r7:u8-ready?) (read-bytevector! r7:read-bytevector!) (read-bytevector r7:read-bytevector) (assoc r7:assoc) (number->string r7:number->string) (get-output-string r7:get-output-string) (floor/ r7:floor/) (truncate/ r7:truncate/) (exact-integer-sqrt r7:exact-integer-sqrt) (get-output-bytevector r7:get-output-bytevector)
                   (read-line r7:read-line) (port? r7:port?) (read-char r7:read-char) (peek-char r7:peek-char) (close-port r7:close-port) (close-input-port r7:close-input-port) (close-output-port r7:close-output-port) (output-port? r7:output-port?) (input-port? r7:input-port?) (binary-port? r7:binary-port?))
@@ -155,7 +162,7 @@
           (rename (only (tower core) %keyword? %string->keyword %keyword->string make-%keyword %keywords table-ref %special %special? %named-special %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? record? %record %make-record %convert %dynamic %with-binding %handlers
                         %wrap+ %wrap- %wrap* %fx+ %fx- %fx* %fx= %fx< %fx> %fx<= %fx>= %fxand %fxor %fxxor %fxquotient %fxremainder shift-left shift-right symbol-hash make-symbol symbol-name
                         procedure-name condition? condition-kind condition-message condition-irritants
-                        run-program list-directory wait-for-input wait-for-output %gc-count call/cc continuation-frames frame-name frame-position)
+                        run-program list-directory wait-for-input wait-for-output %gc-count call/cc continuation-frames frame-name frame-position frame-variables)
                   (call/cc core:call/cc)
                   (%car |##car|) (%cdr |##cdr|) (%set-car! |##set-car!|) (%set-cdr! |##set-cdr!|) (void |##void|) (eof-object |##eof|)
                   (%record-word |##vector-ref|) (%set-record-word! |##vector-set!|)
@@ -170,4 +177,5 @@
   (include "gambit-eval.scm")
   (include "gambit-vectors.scm")
   (include "gambit-more.scm")
+  (include "gambit-repl.scm")
   (include "gambit-js.scm"))

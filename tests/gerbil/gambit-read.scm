@@ -293,7 +293,7 @@
       (let ((re (|##make-readenv| (file->source path) rt wrap unwrap #t #f #f)))
         (let loop ((l (list (wrap re 'begin))))
           (let ((x (|##read-datum-or-eof| re))) (if (eof-object? x) (vector (macro-readenv-script-line re) (wrap-at re 0 (reverse l))) (loop (cons x l))))))))
-(define (read . l) (|##read-datum-or-eof| (|##make-readenv| (port-of l) (current-readtable) (lambda (re x) x) (lambda (re x) x) #f #f #f)))
+(define (read . l) (if (and (pair? l) (tcp-server-port? (car l))) (tcp-server-accept (car l)) (|##read-datum-or-eof| (|##make-readenv| (port-of l) (current-readtable) (lambda (re x) x) (lambda (re x) x) #f #f #f))))
 (define (read-all . l)
   (let ((port (port-of l)) (read (if (and (pair? l) (pair? (cdr l))) (cadr l) read)))
     (let loop ((l '())) (let ((x (read port))) (if (eof-object? x) (reverse l) (loop (cons x l)))))))

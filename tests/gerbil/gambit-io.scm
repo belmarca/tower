@@ -277,6 +277,6 @@
   (quotient random-state 256))
 (define (random-integer n) (exact-integer 'random-integer n (list n) 1) (if (<= n 0) (out-of-range 1 'random-integer n)) ((random-source-make-integers default-random-source) n))
 (define (random-real) (/ (+ (* 8388608. (random-bits)) (random-bits) .5) 70368744177664.))
-(define (current-user-interrupt-handler . l) #f)
+(define current-user-interrupt-handler (make-parameter (lambda () (|##default-user-interrupt-handler|))))
 (define (|##default-user-interrupt-handler|) (exit 1))
 
