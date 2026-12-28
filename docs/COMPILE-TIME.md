@@ -57,3 +57,8 @@ gcc's manual recommends -O1 "for large machine-generated code", as a balance of 
 3. **The compiler twice.** build/tower-r7rs contains the whole of build/tower-compiler. 65% of the text of the segments is the same, but only 30 of 190 parts, because names of variables and constants
    have numbers that depend on the rest of the program. If they did not, up to half of one compiler need not be compiled: some 60 s (a guess). Not small.
 4. Not recommended: fewer copies in hot code, or fewer passes for programs. Both cost run time.
+
+## Open
+
+No times of programs were measured, only instructions; the compiler is the exception. Not tried: clang, the options one by one at run time, and where exactly the suites of `make check` spend
+gcc's time. The numbers for rare segments with `optimize("O1")` and for those left out were taken while the machine was busy, from two to four parts, and are good to some 5%.
