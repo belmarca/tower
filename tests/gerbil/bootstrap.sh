@@ -1,0 +1,52 @@
+#!/bin/sh
+# The bootstrap of Gerbil 0.19 with Tower in place of Gambit. Gerbil is written in Gerbil, and unchanged here; its bootstrap/ has the Scheme that its
+# compiler made of an earlier version of itself.
+#
+#   1. Tower compiles this Scheme, with gambit.sld for what it wants from Gambit: the first Gerbil.
+#   2. The first Gerbil runs the first stage of Gerbil's own build, its scripts build-builtin-ssxi.ss and build1.ss, which compile Gerbil's runtime, expander
+#      and compiler from their sources: the first output. If Gambit has built Gerbil there, too, then we compare with what this has given.
+#   3. Tower compiles the first output: the second Gerbil. It does the same, from the first output alone. The second output must be the first one, byte for byte.
+#
+#     GERBIL=directory bootstrap.sh [output]     a checkout of Gerbil 0.19, which is only read; it does nothing without one. See docs/GERBIL.md.
+#
+# Where the build calls gsc for machine code, nothing happens: what Tower compiles is the Scheme. OPT: the options of the C compiler, -O0 if not set.
+# Five minutes and 3 GB.
+[ -f "$GERBIL/src/bootstrap/gerbil/runtime/mop~0.scm" ] || { echo "Bootstrap of Gerbil: not tested, set GERBIL to a checkout of version 0.19: see docs/GERBIL.md"; exit 0; }
+GERBIL=$(cd "$GERBIL" && pwd); here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd)
+if [ -n "$1" ]; then mkdir -p "$1"; tmp=$(cd "$1" && pwd)
+else mkdir -p "$root/build"; tmp=$(mktemp -d "$root/build/gerbil.XXXXXX"); trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM; fi
+fail() { echo "Bootstrap of Gerbil: FAILED: $1"; [ ! -f "$2" ] || tail -20 "$2"; exit 1; }
+mkdir -p "$tmp/home" "$tmp/bin" "$tmp/src"; cp -r "$GERBIL/src/gerbil" "$GERBIL/src/build" "$tmp/src" || fail "no sources of Gerbil in $GERBIL/src"
+# This file is made by Gerbil's build.sh, with Gambit: src/build/build-version.scm.
+[ -f "$tmp/src/gerbil/runtime/version.ss" ] || echo '(def (gerbil-version-string) "v0.19")' > "$tmp/src/gerbil/runtime/version.ss"
+ printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/gsc"; chmod +x "$tmp/bin/gsc"
+export OPT="${OPT:--O0}" GERBIL_PATH="$tmp/home" GERBIL_HOME="$tmp/none" GERBIL_STAGE0="$tmp/none" GERBIL_GSC="$tmp/bin/gsc"
+
+make_gerbil() {                         # name, directory with gerbil/: its Scheme becomes the program $tmp/name
+    l=$2/gerbil; mkdir -p "$tmp/$1.d"; cp "$here"/gambit*.s* "$tmp/$1.d"
+    set -- "$1"
+    for m in gambit util table control system c3 mop mop-system-classes error interface hash thread readtable repl loader init; do set -- "$@" "$l/runtime/$m~0.scm"; done
+    for m in ast common stx index core top module compile root stxcase bootstrap init; do set -- "$@" "$l/expander/$m~0.scm"; done
+    for m in base method contract compile inference optimize-base optimize-xform optimize-flow optimize-lift optimize-top optimize-spec optimize-ann optimize-loop \
+        optimize-predicates optimize-proof optimize-inference optimize-arithmetic optimize-call optimize driver ssxi; do set -- "$@" "$l/compiler/$m~0.scm"; done
+    n=$1; shift
+    python3 -I "$here/convert.py" -main start#main -names "$here/names.txt" "$here/gambit.sld" "$@" "$here/start.scm" > "$tmp/$n.d/gerbil.scm" 2> "$tmp/log" || fail "convert.py" "$tmp/log"
+    (cd "$tmp/$n.d" && "${TOWER:-$root/bin/tower}" gerbil.scm -o "$tmp/$n") > "$tmp/log" 2>&1 || fail "tower" "$tmp/log"
+}
+build() {                               # gerbil, where the modules are that it loads, output: what src/build.sh calls "compiling gerbil core"
+    rm -rf "$3"; mkdir -p "$3/lib/gerbil" "$3/lib/static"
+    (cd "$tmp/src" && export GERBIL_LOADPATH="$2" GERBIL_BUILD_PREFIX="$3" GERBIL_BUILTIN_SSXI="$3/lib/gerbil/builtin.ssxi" &&
+        "$1" ./build/build-builtin-ssxi.ss && "$1" ./build/build1.ss) > "$tmp/log" 2>&1 || fail "$1" "$tmp/log"
+}
+
+make_gerbil gerbil1 "$GERBIL/src/bootstrap"
+build "$tmp/gerbil1" "$GERBIL/src/bootstrap" "$tmp/output1"
+files=$(find "$tmp/output1/lib" -type f | wc -l)
+if [ -f "$GERBIL/build/lib/gerbil/compiler/driver~0.scm" ]; then
+    python3 -I "$here/same.py" -common "$GERBIL/build/lib" "$tmp/output1/lib" > "$tmp/log" || fail "other output than with Gambit" "$tmp/log"
+    echo "Bootstrap of Gerbil: the same $files files as with Gambit"
+fi
+make_gerbil gerbil2 "$tmp/output1/lib"
+build "$tmp/gerbil2" "$tmp/output1/lib" "$tmp/output2"
+diff -r "$tmp/output1/lib" "$tmp/output2/lib" > "$tmp/log" || fail "the second output is not the first one" "$tmp/log"
+echo "Bootstrap of Gerbil: ok, a fixed point: $files files"

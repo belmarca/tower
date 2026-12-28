@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""python3 -I same.py A B: do the files under A and B, which two compilers of Gerbil have written, contain the same data? Only the layout may differ,
-and the numbers in generated names (_g12_, _%x12%_, __tmp12): they count what was expanded before. Those must correspond, one to one, within a file."""
+"""python3 -I same.py [-common] A B: do the files under A and B, which two compilers of Gerbil have written, contain the same data? Only the layout may differ,
+and the numbers in generated names (_g12_, _%x12%_, __tmp12): they count what was expanded before. Those must correspond, one to one, within a file.
+-common: only the files of B; A may have more."""
 import os
 import re
 import sys
@@ -29,8 +30,11 @@ def first_difference(x, y):
     return None if len(x) == len(y) else min(len(x), len(y))
 
 
-a, b = sys.argv[1:3]
+common = sys.argv[1] == "-common"
+a, b = sys.argv[-2:]
 theirs, ours = files(a), files(b)
+if common:
+    theirs &= ours
 same = 0
 for f in sorted(theirs | ours):
     if f not in ours or f not in theirs:

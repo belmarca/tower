@@ -134,6 +134,7 @@ For all languages:
 
 - [REPL](docs/REPL.md): its commands, from a macro to the machine code; [DEBUGGING](docs/DEBUGGING.md): looking at running programs
 - [HOST](docs/HOST.md): calling C, and being called by it
+- [GERBIL](docs/GERBIL.md): Gerbil, a language on top of Gambit, builds itself on Tower
 - [THREADS](docs/THREADS.md): who runs when, what is promised; time limits, priorities, SRFI 18 and 21, and Gambit
 - [REPLAY](docs/REPLAY.md): repeating a run; checking concurrent programs under all schedules
 
@@ -171,6 +172,7 @@ makes them a quarter to a third smaller; `LDFLAGS=-Wl,-z,nopack-relative-relocs`
 The tests and benchmarks need Python 3.11 and the sanitizers of GCC (packages `libasan` and
 `libtsan`, where they are not part of gcc). Some tests are only done if zlib is there. For
 `make check-gambit`, Gambit. `make check-gsc GAMBIT=directory` compiles Gambit's own compiler, 33,000 lines, and compares the C that it writes.
+`make check-gerbil-bootstrap GERBIL=directory` compiles Gerbil with itself, to a fixed point, with Tower in place of Gambit: docs/GERBIL.md.
 
 ## License
 

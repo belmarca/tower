@@ -280,6 +280,10 @@ comparison only. The last column is the same with Gambit's `c-lambda` and `c-def
 | call, and escape from its callback | | 68 | |
 | call whose callback waits, so that other threads run | | 680 | |
 
+**Large programs.** The compiler divides a program into parts that gcc compiles side by side. Host code is in one of them, and gcc inlines calls of
+it only there. So a program with host code stays one part up to 300,000 characters of C, which is some 10,000 lines of Scheme; a larger one is divided, and calls
+of host functions from other parts are then calls, not inlined. The text of `(c "expression")` is a function, too.
+
 ## Callbacks: the rules
 
 During a callback the C stack holds the host function that called us, which knows nothing about continuations,

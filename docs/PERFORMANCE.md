@@ -119,6 +119,9 @@ start; fib 0.1% and binary-trees 2% less, as GCC inlines more levels of the recu
 (`threads` varies by several percent from run to run.) `#ifndef HAVE_d_f` around a repeated function lets one command compile the
 whole file: `gcc prog.c`, without `-DPART`.
 
+A program with host code is one part up to 300,000 characters, so that calls of C are inlined, and is divided if it is larger (docs/HOST.md).
+`-ftrack-macro-expansion=0` saves gcc 40% of its memory with large tables; it only wants that information for messages about errors in macros.
+
 GCC gets only the text of its own part: `runtime/c/parts.awk` cuts the file, in 0.1 s for the 14 MB of the compiler. With `-DPART=k`
 and the whole file, GCC took 0.3 s for each of 81 parts just to skip the others. The parts exist only while GCC runs, in `prog.tower/`
 next to the executable. By `#line`, messages and debuggers speak of the one file that people read.

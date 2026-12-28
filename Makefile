@@ -253,6 +253,10 @@ check-gsc: all
 check-gerbil: all
 	@tests/part gerbil all
 
+# Gerbil's compiler, compiled by Tower, compiles itself: docs/GERBIL.md. GERBIL=directory of a checkout of its version 0.19. Five minutes.
+check-gerbil-bootstrap: all
+	tests/gerbil/bootstrap.sh
+
 # More random programs. The same numbers are always the same programs, so go on
 # where the last run stopped: make fuzz FIRST=100000 COUNT=5000
 FIRST = 10000
@@ -270,4 +274,4 @@ reproduce:
 clean:
 	rm -rf build
 
-.PHONY: all generational quick check check-long check-generational $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil fuzz bench reproduce clean
+.PHONY: all generational quick check check-long check-generational $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil check-gerbil-bootstrap fuzz bench reproduce clean

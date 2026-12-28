@@ -274,7 +274,7 @@ def main():
     out = []
     for f in args[1:]:
         text = re.sub(r"'#f64\(", "(f64vector ", open(f).read())
-        out.append(";;; " + f.split("/bootstrap/")[-1])
+        out.append(";;; " + f.split("/bootstrap/")[-1].split("/lib/")[-1])
         if keep:                        # a declaration holds to the end of its file
             out.append("(declare (safe))")
             note(out[-1])
@@ -286,7 +286,7 @@ def main():
         print("declared:", declarations, file=sys.stderr)
     # What the program defines although Gambit has it: until then, Gambit's is there.
     if start:                           # as gxc -exe does it
-        inside = [m[1] for m in (re.search(r"/bootstrap/(gerbil/.*?)(~0)?\.scm\Z", f) for f in args[1:]) if m]
+        inside = [m[1] for m in (re.search(r"/(gerbil/(?:runtime|expander|compiler)/[^/]*?)(~0)?\.scm\Z", f) for f in args[1:]) if m]
         inside += ["gerbil/runtime"] + [d for d in ("gerbil/expander", "gerbil/compiler") if any(m.startswith(d + "/") for m in inside)]
         out.append("(|##run-main| (lambda () (gerbil-runtime-init! '(" + " ".join('"%s"' % m for m in dict.fromkeys(inside)) + ")) (apply %s (cdr (command-line)))))" % name(start))
     replaced = sorted(n for n in defined & (exports | STANDARD))
