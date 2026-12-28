@@ -155,7 +155,10 @@
                   (close-port p)
                   (if capture? (cons status (if (string? text) text "")) status))))))
 (define (host-name) (let ((s (if (file-exists? "/proc/sys/kernel/hostname") (read-file-string "/proc/sys/kernel/hostname") "localhost\n"))) (substring s 0 (- (string-length s) 1))))
-(define (user-name) (getenv "USER" "user"))
+(host-declare (c "#include <pwd.h>" "#include <string.h>" "#include <unistd.h>" "static char *login_name(void) { struct passwd *p = getpwuid(geteuid()); return p ? strdup(p->pw_name) : NULL; }") (wasm ""))
+(define-host (login-name) (maybe (owned string)) (c "login_name()") (wasm "#f"))
+(define (user-name)                       ; of the password file, as Gambit has it, and not of the environment, which in a container says nothing
+  (or (login-name) (if (= (in-javascript?) 1) (getenv "USER" "user") (raise (make-gambit-exception 'os-exception 'procedure user-name 'arguments '() 'message #f 'code -2)))))
 (define-same (|##host-name| host-name) (|##user-name| user-name)
   (|##file-info-device| file-info-device) (|##file-info-inode| file-info-inode) (|##file-info-number-of-links| file-info-number-of-links) (|##file-info-owner| file-info-owner)
   (|##file-info-group| file-info-group) (|##file-info-creation-time| file-info-creation-time) (|##file-info-last-change-time| file-info-last-change-time)
