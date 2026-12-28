@@ -93,4 +93,7 @@ x
 > warning: unbound variable, as (import (srfi 1)) is missing: last
 > > > > compiled 15 procedures
 > (#t p "hello!")
+> > compiled 16 procedures
+> compiled 16 procedures
+> (2)
 > status 3

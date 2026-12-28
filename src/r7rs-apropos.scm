@@ -6,11 +6,7 @@
 
 ;; ---- Which libraries are there? --------------------------------------------------------------------------
 
-(define (srfi-libraries)
-  (filter library-path
-          (map (lambda (feature) (list 'srfi (string->number (substring feature 5 (string-length feature)))))
-               (filter (lambda (feature) (string-prefix? "srfi-" feature)) %features))))
-;; Those in files, next to the program or in its project, whose names say where they are
+;; Those in files, whose names say where they are
 (define (libraries-below directory)
   (define start (if (string=? directory "") "./" directory))
   (define (name-of path)
@@ -27,10 +23,19 @@
 (define (library-form? form name) (and (pair? form) (eq? (car form) 'define-library) (pair? (cdr form)) (equal? (cadr form) name)))
 (define (forms-of path) (try (lambda () (read-source-file path #f)) (lambda (c) '())))
 
+;; Those that come with us: SRFIs. What they share has no number, and is not for others.
+(define (srfi-libraries)
+  (sort (filter (lambda (n) (and (eq? (car n) 'srfi) (fixnum? (cadr n)))) (libraries-below (installed-libraries)))
+        (lambda (a b) (< (cadr a) (cadr b)))))
+;; Next to the program or in its project
 (define (own-libraries)
-  (delete-duplicates (append (map car library-files) (append-map libraries-below (cons library-root (map cdr (filter (lambda (p) (not (car p))) project-directories)))))))
+  (define srfis (srfi-libraries))
+  (filter (lambda (n) (not (member n srfis)))
+   (delete-duplicates (append (map car library-files) (append-map libraries-below (cons library-root (map cdr (filter (lambda (p) (not (car p))) project-directories))))))))
 (define (standard-libraries)
-  (map car (filter (lambda (l) (not (or (null? (cdr l)) (refused-extension? (car l)) (and (equal? (car l) '(tower schedules)) (not steps?))))) (built-in-libraries))))
+  (define (there? name) (not (or (null? (table-ref library-exports name '())) (refused-extension? name) (and (equal? name '(tower schedules)) (not steps?)))))
+  (define others (filter (lambda (name) (and (eq? (car name) 'tower) (not (assoc name (built-in-libraries))))) (table-keys library-exports)))
+  (filter there? (append (map car (built-in-libraries)) others)))
 (define (known-libraries) (delete-duplicates (append (standard-libraries) (srfi-libraries) (own-libraries))))
 
 ;; ---- What do they export? ---------------------------------------------------------------------------------

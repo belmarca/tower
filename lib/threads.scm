@@ -412,7 +412,15 @@
 ;; The value of the body, evaluated while holding m. An error releases it, wherever it
 ;; happens: an interruption may raise one before we have the mutex, or while the body
 ;; waits for a notification without it.
-(define-macro (with-mutex m . body) `((%library call-with-mutex) ,m (lambda () ,@body)))
+;; The body stays where it is in the program, so that a report of a deadlock names its lines.
+(define-macro (with-mutex m . body)
+  (let ((mutex (gensym "mutex")) (value (gensym "value")))
+    `(let ((,mutex ,m))
+       ((%library %on-error)
+        (lambda ()
+          ((%library %lock!) ,mutex)
+          (let ((,value (let () ,@body))) ((%library mutex-unlock!) ,mutex) ,value))
+        (lambda () ((%library %release!) ,mutex))))))
 (define (call-with-mutex m thunk)
   (%on-error (lambda ()
                (%lock! m)

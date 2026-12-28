@@ -16,6 +16,7 @@ The commands of the REPL, each with an example: from a macro to the machine code
 | [go step by step](#step-by-step-through-an-expression) | `,step e` `,step` `,next` `,go` |
 | [stop, look, go on](#breakpoints-and-errors) | `,break` `,b` `,f n` `,return e` `,trace` |
 | [look at values](#any-value) | `,d e` `,s name` |
+| [find names](#which-names-are-there), and see what is in a library | `,apropos text` `,lib (srfi 1)` `,lib` |
 | [change code that runs](#change-code-that-runs) | `(import (m))`, in the core language `(use "m.scm")` |
 | [assembly](#assembly) of your own | `define-host` |
 
@@ -280,6 +281,68 @@ And what GCC makes of it, with its options for programs (`objdump` of the GNU bi
 > ,q
 ```
 
+### Procedures of the library
+
+All of these, and `,s` and `,cfg`, also show what comes with Tower, and what you have imported. For the library's own procedures, another process compiles the library again, which takes
+less than a second; your session does not change. This is the code that programs are linked with. `,asm` shows the machine code that is running here.
+
+```repl tower
+> ,ir cadr
+(proc r7:cadr (x.9835) #f 0
+  (if (pair? x.9835)
+      (let t.44563 (%cdr x.9835)
+      (if (pair? t.44563)
+          (let t.44562 (%car t.44563) (return t.44562))
+          (tail (known %trap) ('14 x.9835 'cadr))))
+      (tail (known %trap) ('14 x.9835 'cadr))))
+> ,c cadr
+/* (r7:cadr x) */
+inline word l_r7__cadr(word x_1) {
+    if (IS_PAIR(x_1)) {
+        word t_1 = CDR(x_1);
+        if (IS_PAIR(t_1)) {
+            word t_2 = CAR(t_1);
+            return t_2;
+        } else {
+            return STOPPED;
+        }
+    } else {
+        return STOPPED;
+    }
+}
+
+/* (r7:cadr x) */
+
+SEGMENT(f_r7__cadr) {
+    word x_1 = a1;
+    if (IS_PAIR(x_1)) {
+        word t_1 = CDR(x_1);
+        if (IS_PAIR(t_1)) {
+            word t_2 = CAR(t_1);
+            RETURN(t_2);
+        } else {
+            TRAP(OBJECT_IN(k_r7__cadr_1), FIX(14), x_1, SYM(cadr_2));
+        }
+    } else {
+        TRAP(OBJECT_IN(k_r7__cadr_1), FIX(14), x_1, SYM(cadr_2));
+    }
+}
+
+extern word l_r7__cadr(word x_1);
+
+
+> ,s car
+car is a primitive, which the compiler knows: in C, CAR($1), after the test IS_PAIR($1), where $1 is the first argument
+> (import (srfi 1))
+> ,s last
+(lambda (l) (car (last-pair l)))
+> ,ir last
+(proc (srfi 1)last (l.1179) #f 0
+  (call v.15850 (known (srfi 1)last-pair) (l.1179)
+  (let t.15851 (car v.15850) (return t.15851))))
+> ,q
+```
+
 ## The control-flow graph
 
 `,cfg count` compiles `count`, writes a page to a file, says where it is, and opens it in the browser: the one that `BROWSER` names, or else `xdg-open`. `,cfg count "count.dot"` or
@@ -476,6 +539,109 @@ procedure without a name (x), from typed:3
 (lambda (n) (lambda (x) (+ x n)))
 > ,q
 ```
+
+## Which names are there?
+
+`,lib` with the name of a library says what it exports, with the parameters of procedures. The library need not be imported: it is read and its macros are expanded, but nothing of it runs,
+and your session does not change. `,lib` alone lists the libraries: the standard ones and ours, SRFIs, and those in files next to you or in your project.
+
+```repl tower
+> ,lib (srfi 8)
+(srfi 8), lib/srfi/8.sld: 1 name, not imported
+
+syntax:
+  receive
+> ,lib (scheme inexact)
+(scheme inexact): 12 names, imported
+
+procedures:
+  (acos x)
+  (asin x)
+  (atan y . x)
+  (cos z)
+  (exp z)
+  (finite? x)
+  (infinite? x)
+  (log x . base)
+  (nan? x)
+  (sin z)
+  (sqrt x)
+  (tan z)
+> ,lib (only (srfi 1) fold iota cons*)
+(only (srfi 1) fold iota cons*), lib/srfi/1.sld: 3 names, not imported
+
+procedures:
+  (cons* x y)
+  (cons* x y z)
+  (cons* x . l)
+  (fold f acc l . more)
+  (iota n . options)
+```
+
+`,apropos` finds the names that contain a text: those that can be used now, and those of libraries that would have to be imported. The idea is Gambit's `apropos`.
+
+```repl
+> ,apropos fold
+(scheme char):
+  char-foldcase, string-foldcase
+
+Not imported:
+(srfi 1):
+  fold, fold-right, pair-fold, pair-fold-right, unfold, unfold-right
+(srfi 69):
+  hash-table-fold
+(srfi 133):
+  vector-fold, vector-fold-right, vector-unfold, vector-unfold!, 
+  vector-unfold-right, vector-unfold-right!
+(srfi 151):
+  bitwise-fold, bitwise-unfold
+(srfi 152):
+  string-fold, string-fold-right, string-unfold, string-unfold-right
+(srfi 160 f64):
+  f64vector-fold, f64vector-fold-right, f64vector-unfold, f64vector-unfold!, 
+  f64vector-unfold-right, f64vector-unfold-right!
+> (import (srfi 1))
+> (define (fold-twice f l) (fold f (fold f 0 l) l))
+> ,apropos fold
+defined here:
+  fold-twice
+(scheme char):
+  char-foldcase, string-foldcase
+(srfi 1):
+  fold, fold-right, pair-fold, pair-fold-right, unfold, unfold-right
+
+Not imported:
+(srfi 69):
+  hash-table-fold
+(srfi 133):
+  vector-fold, vector-fold-right, vector-unfold, vector-unfold!, 
+  vector-unfold-right, vector-unfold-right!
+(srfi 151):
+  bitwise-fold, bitwise-unfold
+(srfi 152):
+  string-fold, string-fold-right, string-unfold, string-unfold-right
+(srfi 160 f64):
+  f64vector-fold, f64vector-fold-right, f64vector-unfold, f64vector-unfold!, 
+  f64vector-unfold-right, f64vector-unfold-right!
+```
+
+If you have a name already that a library also has, `,lib` says so: `(import ...)` would give it another meaning.
+
+```repl
+> (define (vector-count v) (vector-length v))
+> ,lib (only (srfi 133) vector-count vector-index)
+(only (srfi 133) vector-count vector-index), lib/srfi/133.sld: 2 names, not imported
+
+procedures:
+  (vector-count ok? v . more)
+  (vector-index ok? v . more)
+
+of these, the names that mean something else here now, until you import them:
+  vector-count
+> ,q
+```
+
+In the core language `,apropos` looks at the library and what you have defined, and `,lib "file.scm"` shows what a module exports.
 
 ## Change code that runs
 

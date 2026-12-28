@@ -166,7 +166,13 @@
 ;; same one in a module as in the library: a module can jump to it.
 (define library-procedures '())
 (define (expand-core-library)            ; in the REPL again and again, whatever has been typed
-  (define (expand-part name) (expand-file (string-append library-directory name) #t))
+  ;; The sources may have been updated, and the compiler not built again: it need not understand them.
+  (define (expand-part name)
+    (try (lambda () (expand-file (string-append library-directory name) #t))
+         (lambda (c)
+           (write-string (string-append "note: this compiler does not understand Tower's own library, " library-directory
+                                   "; if the sources are newer than build/, run make\n") stderr)
+           (raise c))))
   (let ((items (as-library (lambda ()
                  (split-clauses
                   (append (expand-part "all.scm")

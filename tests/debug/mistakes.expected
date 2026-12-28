@@ -13,8 +13,11 @@
   0 in second-of (typed:11): x = 5
 1> > error: cannot open file: "nosuch.scm" (No such file or directory)
 > 5 is not a procedure, but 5
-> car is a primitive, which the compiler knows
-> the source of #<procedure print lib/output.scm:N> has not been kept
+> car is a primitive, which the compiler knows: in C, CAR($1), after the test IS_PAIR($1), where $1 is the first argument
+>   (let ((port (%claim '())))
+    (for-each (lambda (x) (%print x port #f %no-limit %no-limit)) l)
+    (%put-byte 10 port)
+    (%done port))
 > (lambda (a b) (list a b))
 > "a line for it"
 > ("another" 5)
