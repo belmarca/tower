@@ -132,7 +132,7 @@ step_install() {                        # gerbil3, with the library that has C i
 
 step_tests() {                          # the tests of the library, natively
     status=0
-    echo "Tests of Gerbil's library:"; "$here/std-test.py" $TEST_OPTIONS C "$tmp" "$tmp/gerbil3" || status=1
+    echo "Tests of Gerbil's library:"; "$here/std-test.py" $TEST_OPTIONS C "$tmp" "$tmp/gerbil3" $TEST_NAMES || status=1
     return $status
 }
 
