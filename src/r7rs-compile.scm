@@ -19,7 +19,7 @@
   (cond ((pair? x) (and (static? (car x)) (static? (cdr x))))
         ((vector? x) (every static? (vector->list x)))
         ((%complex? x) (set! complex-numbers 'used) (if (%flcomplex? x) (set! makes-complex? #t)) (%flcomplex? x))
-        (else (not (record? x)))))
+        (else (not (or (record? x) (f64vector? x))))))
 
 (define makes-complex? #f)               ; is there a complex number without a call of our library?
 
@@ -28,7 +28,7 @@
         ((not (eq? x (strip x))) ''#f)   ; syntax: only used while we expand
         (else
          (let ((port (open-output-string)))
-           (%print-datum x port #t (%find-labels x #t -1))
+           (%print-datum x port 'literal (%find-labels x #t -1))
            (list 'call '(global %read-literal) (list 'quote (get-output-string port)))))))
 
 (set! installed-libraries (lambda () library-directory))
@@ -123,6 +123,7 @@
   (set! library-root "")
   (set! project-directories '())
   (set! source-file "")
+  (set! gambit-paths '())
   (set! kept-names '())
   (set! instance "eval:")
   (set! always-safe? #t)
@@ -151,7 +152,7 @@
     (set! library-root (directory-of path))
     (set! project-directories (find-project library-root))
     (set! source-file path)
-    (let ((forms (read-source-file path #f)))
+    (let ((forms (read-source-file path #f (eq? compiler-language 'r7rs-gambit))))
       ;; Without any import, everything is there.
       (if (not (any (lambda (x) (and (pair? x) (eq? (car x) 'import))) forms))
           (import! (usual-libraries) main))
@@ -180,7 +181,7 @@
     (if (pair? x) (begin (if (eq? (car x) 'set-global!) (table-set! assigned (cadr x) #t)) (for-each-core note-assignments! x))))
   (define (text x)
     (let ((port (open-output-string)) (x (strip x)))
-      (%print-datum x port #t (%find-labels x #t -1))
+      (%print-datum x port 'literal (%find-labels x #t -1))
       (get-output-string port)))
   (define (variables module items)       ; ((x . global) ...), if that is what x means at the end
     (define prefix (module-name module))

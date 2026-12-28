@@ -20,6 +20,8 @@
 #
 #                                   Three languages, docs/LANGUAGES.md. Ours is R7RS with extensions: programs without imports,
 #                                   and the REPL, have the standard libraries, threads, declarations and more
+#     tower --gambit prog.scm -o prog the program and what it includes are read as Gambit reads: ##car, foo:, #!void.
+#                                   Also: tower --gambit run prog.scm
 #     tower --r7rs prog.scm -o prog pure R7RS, to the letter, and nothing else. Also: tower --r7rs, tower run --r7rs ...
 #     tower --core prog.scm -o prog the core language, in which Tower is written: docs/LANGUAGE.md. Also: tower --core ...
 #     tower --tower ...             ours, if TOWER_LANGUAGE says something else
@@ -74,12 +76,13 @@ relocations=-Wl,-z,pack-relative-relocs
 # It leaves the entries of dropped code in .debug_frame, which is small if it is compressed.
 collect=-Wl,-z,start-stop-gc,--gc-sections,--compress-debug-sections=zlib       # one word, -z first: src/run.scm knows it
 case $LDFLAGS in *-fuse-ld=*) relocations= collect= ;; esac   # gold does not know them, and stops
-optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= safely= whole=
+optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= safely= whole= gambit=
 
 fail() { echo "tower: $*" >&2; exit 64; }
 # Is this program, or without a name the REPL, in Scheme: ours, which is R7RS with extensions, or pure R7RS? An option says it, or else imports, a language defined by a file
 # (those are made from the core), TOWER_LANGUAGE; else it is.
 is_r7rs() {
+    [ -z "$gambit" ] || { [ "$language" != core ] || fail "--gambit is for Scheme, not for the core language"; return 0; }
     case $language in core) return 1 ;; r7rs|tower) return 0 ;; esac
     if [ -n "$1" ]; then
         first=; IFS= read -r first <"$1" || :
@@ -88,7 +91,7 @@ is_r7rs() {
     fi
     case $TOWER_LANGUAGE in ''|tower|r7rs) return 0 ;; core) return 1 ;; *) fail "TOWER_LANGUAGE is $TOWER_LANGUAGE, not tower, r7rs or core" ;; esac
 }
-pure() { [ "${language:-$TOWER_LANGUAGE}" != r7rs ] || strictly=--r7rs; }    # R7RS without our extensions
+pure() { if [ -n "$gambit" ]; then strictly=--gambit; elif [ "${language:-$TOWER_LANGUAGE}" = r7rs ]; then strictly=--r7rs; fi; }    # R7RS without our extensions
 choose_compiler() { ! is_r7rs "$1" || { compiler=$root/build/tower-r7rs; pure; }; }
 hides() { grep -q '^(hide-program)' "$1"; }         # from code that it evaluates: only a whole program can
 check_input() {
@@ -276,7 +279,7 @@ with_replay() {                         # core or r7rs, then its arguments
     CFLAGS="$CFLAGS -DREPLAY" exec "$replayer" --library "$root/lib/" $strictly $safely "$@"
 }
 language_of_log() {                     # it starts with what src/replay.scm has written
-    head -c 65536 "$1" | tr -d '\0' | grep -aqE '\(r7rs(-strict)? "' && echo r7rs || echo core
+    head -c 65536 "$1" | tr -d '\0' | grep -aqE '\(r7rs(-strict|-gambit)? "' && echo r7rs || echo core
 }
 
 # For -s, from the compiler: where are the library, with exact numbers or plain, and the
@@ -317,6 +320,8 @@ if [ "$1" = --archive ]; then
 fi
 
 case $1 in --gc=*) set_collector "${1#--gc=}"; shift ;; esac
+case $1 in --gambit) gambit=1; shift ;; esac   # first or second, like --safe
+case $2 in --gambit) case $1 in run|debug|profile|record|explore|cfg|--safe) gambit=1; first=$1; shift 2; set -- "$first" "$@" ;; esac ;; esac
 case $1$2 in run--gc=*|debug--gc=*|profile--gc=*|record--gc=*|explore--gc=*)
     command=$1; set_collector "${2#--gc=}"; shift 2; set -- "$command" "$@" ;;
 esac
@@ -419,6 +424,7 @@ while [ $# -gt 0 ]; do
         -[ID]*) define="$define $1" ;;
         -[lL]*|*.o|*.a|*.so) link="$link $1" ;;
         --core|--r7rs|--tower) language=${1#--} ;;
+        --gambit) gambit=1 ;;
         --gc=*) set_collector "${1#--gc=}" ;;
         --steps) steps=--steps; only_copying "tower explore" ;;
         -*) fail "unknown option $1 (tower --help shows them all)" ;;

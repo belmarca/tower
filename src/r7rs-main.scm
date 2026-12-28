@@ -48,7 +48,7 @@
 (include "modules.scm")
 (include "exact.scm")
 (include "compile.scm")
-(define compiler-language 'r7rs)         ; or r7rs-strict, see src/r7rs-compile.scm; for run.scm
+(define compiler-language 'r7rs)         ; or r7rs-strict, r7rs-gambit, see src/r7rs-compile.scm; for run.scm
 (include "run.scm")
 (include "profile.scm")
 (include "editor.scm")

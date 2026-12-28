@@ -266,11 +266,12 @@
   (let loop ((i (- (f64vector-length v) 1)) (l '())) (if (< i 0) l (loop (- i 1) (cons (f64vector-ref v i) l)))))
 ;; The special objects by number. They are constants of Gambit, which Gerbil uses: a program that is read in Gambit's way has them, see
 ;; docs/LANGUAGE.md. #!eof and #!void are no such ones, but the end of a file and what (void) returns.
-(define %special-names '#("optional" "rest" "key" "unbound" "unbound2" "absent" "script" "none" "unused" "deleted" "missing-argument"))
-(define (%special-name x) (vector-ref %special-names (%special-number x)))
-(define (%named-special name)            ; or #f
+(define %special-names '#(optional rest key unbound unbound2 absent script none unused deleted missing-argument))
+(define (%special-name x)
+  (let ((n (%special-number x))) (if (< n (vector-length %special-names)) (symbol-name (vector-ref %special-names n)) "special")))
+(define (%named-special name)            ; a symbol; or #f
   (let loop ((i 0))
-    (cond ((= i (vector-length %special-names)) #f) ((string=? (vector-ref %special-names i) name) (%special i)) (else (loop (+ i 1))))))
+    (cond ((= i (vector-length %special-names)) #f) ((eq? (vector-ref %special-names i) name) (%special i)) (else (loop (+ i 1))))))
 (define (%other->string x) #f)          ; for exact numbers: see lib/exact.scm
 
 ;; The digits, by recursion. We work on negative numbers, as the absolute value

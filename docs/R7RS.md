@@ -367,6 +367,17 @@ It exports `define-host`, `define-host-constant`, `define-host-type`, `define-ho
 - The C compiler runs when the program is compiled. So the forms are at the top level of programs and libraries or in bodies, at the REPL and
   in `tower run`, but not in what `eval` and `load` get, nor in `begin-for-syntax`.
 
+## Programs written for Gambit
+
+`tower --gambit prog.scm` reads the program, and what it includes, as Gambit reads them; library files are read as usual. Only reading is
+Gambit's: `##car` is a symbol like any other, and its macros and lambda lists are not there.
+
+- A token that ends in `:` is a keyword, also `|a b|:`; `|a:|` is a symbol. Keywords are not symbols: `%keyword?`, `%string->keyword` and
+  `%keyword->string` of `(tower core)`. `write` shows them as `a:`.
+- `#!eof`, `#!void`, `#!optional`, `#!rest`, `#!key`, `#!unbound` and the other special objects are data.
+- Gambit's names of characters and escapes in strings, `#<<END` strings, `#f64(...)`, and `[a b]` as `(|[...]| a b)`.
+- Not there: vectors of other numbers (`#s8(...)` and so on), boxes, `{...}`, and `read` at run time reads R7RS.
+
 ## (tower specialize)
 
 `specialize`, `specialized`, `as-known`, `as-unknown` and `as-named` of [SPECIALIZE.md](SPECIALIZE.md), so that code can be shared with programs in the

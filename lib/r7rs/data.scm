@@ -112,6 +112,22 @@
            (set-identity-table-count! t (+ n 1))
            (%fill-index! (identity-table-index t) (identity-table-keys t) n (+ n 1))))))
 
+;;; ---------------------------------------------------------------- Keywords
+
+;; Gambit's keywords, such as foo: in programs that are read in its way: not symbols. Equal names give the same object.
+(define-record %keyword text)           ; a constant text
+(define %keywords (make-table))         ; the bytes of a name -> keyword
+(define %keywords-lock (new-mutex))
+(define (%string->keyword t)
+  (let ((name (text->utf8 t)))
+    (with-mutex %keywords-lock
+      (or (table-ref %keywords name #f)
+          (let ((k (make-%keyword (%constant-text (text-chars (%subtext t 0 (%text-length t)))))))
+            (table-set! %keywords name k)
+            k)))))
+(define (%keyword->string k)
+  (if (%keyword? k) (%keyword-text k) (%wrong 'keyword->string "not a keyword" k)))
+
 ;;; ---------------------------------------------------------------- Equivalence
 
 ;; Is x equal, in the sense of eqv? and equal?, only to what is eq? to it? That is so for symbols and for all that

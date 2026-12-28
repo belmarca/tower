@@ -68,6 +68,7 @@
 
 ;;; ---------------------------------------------------------------- Printer
 
+;; slashify?: `literal for constants that %read-literal reads again.
 ;; labels: #f, or the table made by %find-labels. When we print an object to
 ;; label for the first time, its value becomes its number.
 (define (%print-datum x port slashify? labels)
@@ -111,9 +112,17 @@
           ((f64vector? x) (put "#f64(") (for-each (separated print) (%f64vector->list x)) (put ")"))
           ((multiple? x) (for-each (separated print) (multiple-values x)))
           ((%complex? x) (put (%complex-arithmetic 'number->string x 10)))
+          ((%keyword? x) (print-keyword (%keyword-text x)))
+          ((and (eq? slashify? 'literal) (or (eof-object? x) (void? x))) (put (if (eof-object? x) "#!eof" "#!void")))
           ((condition? x) (put "#<error ") (print (r7:error-object-message x)) (put ">"))
           ((record? x) (print-record x))
           (else (%print x port slashify? 1 1)))) ; constants and procedures: as in the core
+
+  (define (print-keyword name)          ; foo: or |a b|:
+    (cond ((eq? slashify? 'literal) (put "#:") (%put-text name port #t))
+          (else (let ((bytes (text->utf8 name)))
+                  (if (or (not slashify?) (%plain-symbol? bytes)) (put bytes) (%write-quoted bytes #\| %barred port))
+                  (put ":")))))
 
   ;; f, with a space before each call but the first
   (define (separated f)

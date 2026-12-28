@@ -628,7 +628,7 @@
   (append-map (lambda (name)
                 (let ((path (source-path (text->utf8 name) (place-of (list x)))))
                   (if (not (there? path)) (r7rs-error (string-append "there is no file " path ":") x))
-                  (read-source-file path fold?)))
+                  (read-source-file path fold? (member (let ((place (place-of (list x)))) (if place (car place) source-file)) gambit-paths))))
               names))
 (define (include-forms fold?)            ; they stand where the word `include' does
   (lambda (x)
@@ -647,17 +647,19 @@
 (define (note-file path there?) (void))  ; for the compiler: what the program depends on, see src/r7rs-compile.scm
 (define (there? path)                    ; that there is no such file is something to depend on, too
   (or (r7:file-exists? (utf8->text path)) (begin (note-file path #f) #f)))
-(define (read-source-file path fold?)
-  (let* ((port (%make-input path (%open-file path 0) (make-string 4096 0) 0))
+(define gambit-paths '())                ; the files that were read as Gambit reads: the program, and what it includes
+(define (read-source-file path fold? . gambit)
+  (let* ((gambit? (and (pair? gambit) (car gambit) #t))
+         (port (%make-input path (%open-file path 0) (make-string 4096 0) 0))
          (shown (shown-path path))
          (note (lambda (pair line) (identity-set! source-places pair (cons shown line))))
-         (reader (make-reader port note fold? '())))
+         (reader (make-reader port note fold? '() gambit?)))
     (note-file path #t)                  ; before we read it: if somebody saves it now, it does not count as the same next time
+    (if gambit? (set! gambit-paths (cons path (cons shown gambit-paths))))
     (let loop ((forms '()))
-      (let ((x (%read-next reader)))
-        (if (eof-object? x)
-            (begin (close-input-port port) (reverse forms))
-            (loop (cons x forms)))))))
+      (if (%r7-more? reader)
+          (loop (cons (%read-next reader) forms))
+          (begin (close-input-port port) (reverse forms))))))
 
 (define-r7rs-macro 'syntax-error
   (lambda (x)

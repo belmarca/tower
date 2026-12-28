@@ -16,7 +16,7 @@
      "not a port" "not an input port" "not an output port"
      "not an open textual input port" "not an open binary input port"
      "not an open textual output port" "not an open binary output port"
-     "not a port from open-output-string" "not a port from open-output-bytevector" "this string is constant"))
+     "not a port from open-output-string" "not a port from open-output-bytevector" "this string is constant" "not a keyword"))
 ;; Instead of those in lib/errors.scm: see `r7rs-library' in src/r7rs-compile.scm. (A set! here would be lost: a program
 ;; gets only the definitions of the library.)
 (define %operand-texts (%texts))
