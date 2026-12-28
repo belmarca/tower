@@ -1,0 +1,117 @@
+digraph "count" {
+  graph [label="(count l)   tests/cfg/example.scm:3\l", labelloc=t, labeljust=l, fontname=monospace, fontsize=11];
+  node [shape=box, fontname=monospace, fontsize=10];
+  edge [fontname=monospace, fontsize=9];
+  subgraph "cluster count" {
+    label="(count l)   tests/cfg/example.scm:3\l";
+    "count 0" [class=entry, penwidth=2, label="0 entry (l)\lif (pair? l)\l"];
+    "count 1" [class=block, label="1\lt.1 = (%cdr l)\lcall count (t.1)   ; line 4\lframe: return point\l"];
+    "count 2" [class=return, style=rounded, label="2 return point\lv = value returned\lt.2 = (%fx+ 1 v)\lreturn t.2\l"];
+    "count 3" [class=block, label="3\lreturn 0\l"];
+  }
+  "count 0" -> "count 1" [class=true, label="true"];
+  "count 0" -> "count 3" [class=false, label="false"];
+  "count 1" -> "count 2" [class=return, style=dashed, label="returns"];
+}
+digraph "largest" {
+  graph [label="(largest v)   tests/cfg/example.scm:8\l", labelloc=t, labeljust=l, fontname=monospace, fontsize=11];
+  node [shape=box, fontname=monospace, fontsize=10];
+  edge [fontname=monospace, fontsize=9];
+  subgraph "cluster largest" {
+    label="(largest v)   tests/cfg/example.scm:8\l";
+    "largest 0" [class=entry, penwidth=2, label="0 entry (v)\lt.1 = (vector-length v)\lif (%fx= 0 t.1)\l"];
+    "largest 1" [class=block, label="1\lreturn 0\l"];
+    "largest 2" [class=block, label="2\lt.2 = (%wrap+ 0 1)\lt.3 = (%element v 0)\lif (> t.3 0)\l"];
+    "largest 3" [class=block, label="3\lt.4 = (%element v 0)\l(i.1 m.1) := (t.2 t.4)\l"];
+    "largest 4" [class=block, label="4\l(i.1 m.1) := (t.2 0)\l"];
+    "largest 5" [class=join, label="5 join: loop.1 (i.1 m.1)\l(i.2 m.2) := (i.1 m.1)\l"];
+    "largest 6" [class=loop, peripheries=2, label="6 loop header: loop.2 (i.2 m.2)   ; line 8\lt.5 = (%vector-length v)\lif (%fx= i.2 t.5)\l"];
+    "largest 7" [class=block, label="7\lreturn m.2\l"];
+    "largest 8" [class=block, label="8\lt.6 = (%wrap+ i.2 1)\lt.7 = (%element v i.2)\lif (> t.7 m.2)\l"];
+    "largest 9" [class=block, label="9\lt.8 = (%element v i.2)\l(i.2 m.2) := (t.6 t.8)\l"];
+    "largest 10" [class=block, label="10\l(i.2 m.2) := (t.6 m.2)\l"];
+  }
+  "largest 0" -> "largest 1" [class=true, label="true"];
+  "largest 0" -> "largest 2" [class=false, label="false"];
+  "largest 2" -> "largest 3" [class=true, label="true"];
+  "largest 2" -> "largest 4" [class=false, label="false"];
+  "largest 3" -> "largest 5" [class=goto, label="goto"];
+  "largest 4" -> "largest 5" [class=goto, label="goto"];
+  "largest 5" -> "largest 6" [class=goto, label="enter"];
+  "largest 6" -> "largest 7" [class=true, label="true"];
+  "largest 6" -> "largest 8" [class=false, label="false"];
+  "largest 8" -> "largest 9" [class=true, label="true"];
+  "largest 8" -> "largest 10" [class=false, label="false"];
+  "largest 9" -> "largest 6" [class=next, style=bold, label="next round"];
+  "largest 10" -> "largest 6" [class=next, style=bold, label="next round"];
+}
+digraph "counter" {
+  graph [label="(counter n)   tests/cfg/example.scm:15\l", labelloc=t, labeljust=l, fontname=monospace, fontsize=11];
+  node [shape=box, fontname=monospace, fontsize=10];
+  edge [fontname=monospace, fontsize=9];
+  subgraph "cluster counter" {
+    label="(counter n)   tests/cfg/example.scm:15\l";
+    "counter 0" [class=entry, penwidth=2, label="0 entry (n.1)\ln.2 = (cell n.1)\lt = (closure counter/lambda-1 n.2)\lreturn t\l"];
+  }
+  subgraph "cluster counter/lambda-1" {
+    label="(counter/lambda-1 step)   tests/cfg/example.scm:15\lcaptured: n\l";
+    "counter/lambda-1 0" [class=entry, penwidth=2, label="0 entry (step)\ln = (free 0)\lt.1 = (cell-ref n)\lt.2 = (+ t.1 step)\l(cell-set! n t.2)\lt.3 = (cell-ref n)\lreturn t.3\l"];
+  }
+  "counter 0" -> "counter/lambda-1 0" [class=make, style=dotted, constraint=false, label="makes"];
+}
+digraph "area" {
+  graph [label="(area (side) (width height))   tests/cfg/example.scm:20\l", labelloc=t, labeljust=l, fontname=monospace, fontsize=11];
+  node [shape=box, fontname=monospace, fontsize=10];
+  edge [fontname=monospace, fontsize=9];
+  subgraph "cluster area" {
+    label="(area (side) (width height))   tests/cfg/example.scm:20\l";
+    "area 0" [class=entry, penwidth=2, label="0 entry (arguments)\lif (pair? arguments)\l"];
+    "area 1" [class=block, label="1\lt.1 = (%cdr arguments)\lif (null? t.1)\l"];
+    "area 2" [class=block, label="2\lt.2 = (%car arguments)\ltail call area:clause1 (t.2)\l"];
+    "area 3" [class=join, label="3 join: no.1\lif (pair? arguments)\l"];
+    "area 4" [class=block, label="4\lt.3 = (%cdr arguments)\lif (pair? t.3)\l"];
+    "area 5" [class=block, label="5\lt.4 = (%cdr arguments)\lt.5 = (cdr t.4)\lif (null? t.5)\l"];
+    "area 6" [class=block, label="6\lt.6 = (%car arguments)\lt.7 = (%cdr arguments)\lt.8 = (car t.7)\ltail call area:clause2 (t.6 t.8)\l"];
+    "area 7" [class=join, label="7 join: no.2\lcall %length (arguments)\lframe: return point\l"];
+    "area 8" [class=return, style=rounded, label="8 return point\lv = value returned\ltrap 'arity #(area ((side) (width height)) ()\l    \"tests/cfg/example.scm:20\" split) v\l"];
+  }
+  subgraph "cluster area:clause1" {
+    label="(area:clause1 side)   tests/cfg/example.scm:20\l";
+    "area:clause1 0" [class=entry, penwidth=2, label="0 entry (side)\lt = (* side side)   ; from area\lreturn t\l"];
+  }
+  subgraph "cluster area:clause2" {
+    label="(area:clause2 width height)   tests/cfg/example.scm:20\l";
+    "area:clause2 0" [class=entry, penwidth=2, label="0 entry (width height)\lt = (* width height)\lreturn t\l"];
+  }
+  "area 0" -> "area 1" [class=true, label="true"];
+  "area 0" -> "area 3" [class=false, label="false"];
+  "area 1" -> "area 2" [class=true, label="true"];
+  "area 1" -> "area 3" [class=false, label="false"];
+  "area 2" -> "area:clause1 0" [class=tail, arrowhead=empty, label="tail call"];
+  "area 3" -> "area 4" [class=true, label="true"];
+  "area 3" -> "area 7" [class=false, label="false"];
+  "area 4" -> "area 5" [class=true, label="true"];
+  "area 4" -> "area 7" [class=false, label="false"];
+  "area 5" -> "area 6" [class=true, label="true"];
+  "area 5" -> "area 7" [class=false, label="false"];
+  "area 6" -> "area:clause2 0" [class=tail, arrowhead=empty, label="tail call"];
+  "area 7" -> "area 8" [class=return, style=dashed, label="returns"];
+}
+digraph "each" {
+  graph [label="(each f l)   tests/cfg/example.scm:25\l", labelloc=t, labeljust=l, fontname=monospace, fontsize=11];
+  node [shape=box, fontname=monospace, fontsize=10];
+  edge [fontname=monospace, fontsize=9];
+  subgraph "cluster each" {
+    label="(each f l)   tests/cfg/example.scm:25\l";
+    "each 0" [class=entry, penwidth=2, label="0 entry (f l.1)\ll.2 := l.1\l"];
+    "each 1" [class=loop, peripheries=2, label="1 loop header: each (l.2)   ; line 25\lif (pair? l.2)\l"];
+    "each 2" [class=block, label="2\lt.1 = (%car l.2)\lcall unknown f (t.1)   ; line 26\lframe: return point, f, l.2\l"];
+    "each 3" [class=return, style=rounded, label="3 return point\lt.2 = (%cdr l.2)\ll.2 := t.2\l"];
+    "each 4" [class=block, label="4\lreturn #<void>\l"];
+  }
+  "each 0" -> "each 1" [class=goto, label="enter"];
+  "each 1" -> "each 2" [class=true, label="true"];
+  "each 1" -> "each 4" [class=false, label="false"];
+  "each 2" -> "each 3" [class=return, style=dashed, label="returns"];
+  "each 3" -> "each 1" [class=next, style=bold, label="next round"];
+}

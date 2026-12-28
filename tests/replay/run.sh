@@ -123,7 +123,7 @@ else fail back; fi
 
 # A program in R7RS: another compiler, accessors with any name, and what is typed is read by another reader.
 make -s build/tower-r7rs-replay || exit 1
-timeout 60 bin/tower record --r7rs -s 1 -o "$tmp/log" tests/replay/scheme.scm > "$tmp/recorded" 2>&1
+timeout 60 bin/tower record --tower -s 1 -o "$tmp/log" tests/replay/scheme.scm > "$tmp/recorded" 2>&1
 [ $? = 70 ] && grep -q '^error: overdrawn "ann" -5' "$tmp/recorded" || { fail "scheme.scm"; cat "$tmp/recorded"; }
 for i in 1 2 3; do
     timeout 60 bin/tower replay "$tmp/log" > "$tmp/replayed" 2>&1 < /dev/null; [ $? = 70 ] || fail "scheme.scm: status of replay"
