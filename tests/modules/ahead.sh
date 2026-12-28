@@ -3,6 +3,7 @@
 # may be different. Here a and b use base, main uses a, b and warns; the messages must come in the order of the program.
 here=$(cd "$(dirname "$0")" && pwd); tower=$(cd "$here/../.." && pwd)/bin/tower
 export TOWER_LANGUAGE=core OPT="${OPT--O0}"; unset TOWER_CACHE
+[ "$TOWER_GC" = generational ] && modules=.tower/generational || modules=.tower      # where compiled modules are
 tmp=$(mktemp -d) || exit 1; trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
 cd "$tmp" || exit 1
 failed=0; fail() { echo "ahead.sh, $*: FAILED"; failed=1; }
@@ -18,10 +19,10 @@ warns.scm:1: warning: unbound variable: nosuch-w'
 "$tower" run main.scm >out 2>&1;      says "the first time" "$warnings
 9"
 "$tower" run main.scm >out 2>&1;      says "again" 9
-before=$(ls -i .tower/a.o .tower/b.o .tower/base.o); echo '(define (more) 1)' >>warns.scm
+before=$(ls -i $modules/a.o $modules/b.o $modules/base.o); echo '(define (more) 1)' >>warns.scm
 "$tower" run main.scm >out 2>&1;      says "one is changed" 'warns.scm:1: warning: unbound variable: nosuch-w
 9'
-[ "$before" = "$(ls -i .tower/a.o .tower/b.o .tower/base.o)" ] || fail "one is changed: others were compiled again"
+[ "$before" = "$(ls -i $modules/a.o $modules/b.o $modules/base.o)" ] || fail "one is changed: others were compiled again"
 # What a and b know of base changes; with JOBS=1, too
 sed -i 's/x 2/x 3/' base.scm
 JOBS=1 "$tower" run main.scm >out 2>&1;  tail -n 1 out >last; mv last out; says "base is changed" 12

@@ -316,20 +316,30 @@
   (case-lambda
     ((a b) (vector-append (%vector a 'vector-append) (%vector b 'vector-append)))
     (l (list->vector (append-map (lambda (v) (vector->list (%vector v 'vector-append))) l)))))
-;; What f has returned is put into a new vector at the end: f may return again.
+;; f may return again, and must not change what we have returned. So we fill the vector only as long as nobody has captured the stack, see
+;; src/forwards.scm. Then what f returns is put into a new vector at the end.
 (define r7:vector-map
   (case-lambda
     ((f v)
-     (let ((n (vector-length (%vector v 'vector-map))))
-       (let loop ((i 0) (l '())) (if (< i n) (loop (+ i 1) (cons (f (vector-ref v i)) l)) (%reversed->vector l n)))))
+     (let* ((n (vector-length (%vector v 'vector-map))) (r (make-vector n 0)) (captured (%open-pair #f)))
+       (let loop ((i 0))
+         (if (< i n)
+             (let ((x (f (vector-ref v i))))
+               (if (%open? captured) (begin (vector-set! r i x) (loop (+ i 1))) (%vector-map-from f v i x r)))
+             r))))
     ((f v w)
      (let ((n (min (vector-length (%vector v 'vector-map)) (vector-length (%vector w 'vector-map)))))
        (let loop ((i 0) (l '()))
          (if (< i n) (loop (+ i 1) (cons (f (vector-ref v i) (vector-ref w i)) l)) (%reversed->vector l n)))))
     ((f v . more) (list->vector (apply map f (map (lambda (v) (vector->list (%vector v 'vector-map))) (cons v more)))))))
-(define (%reversed->vector l n)
+(define (%vector-map-from f v i x r)     ; the same, if r has the results before i, but must not change, and x is the next one
+  (define n (vector-length v))
+  (let loop ((j (+ i 1)) (l (list x)))
+    (if (< j n) (loop (+ j 1) (cons (f (vector-ref v j)) l))
+        (let ((new (%reversed->vector l n))) (vector-copy! new 0 r 0 i) new))))
+(define (%reversed->vector l n)           ; if there are fewer than n, they are the last ones
   (let ((v (make-vector n 0)))
-    (do ((i (- n 1) (- i 1)) (l l (cdr l))) ((< i 0) v) (vector-set! v i (car l)))))
+    (do ((i (- n 1) (- i 1)) (l l (cdr l))) ((null? l) v) (vector-set! v i (car l)))))
 (define r7:vector-for-each
   (case-lambda
     ((f v) (vector-for-each f (%vector v 'vector-for-each)))

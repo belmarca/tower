@@ -86,6 +86,16 @@ int signals_pending(void)
         }                                                                                   \
     } while (0)
 
+/* The same for the ticker, which has found that our time is over. */
+#define END_TURN()                                                                          \
+    do {                                                                                    \
+        if (__atomic_load_n(&vm.preempt, __ATOMIC_RELAXED) && vm.thread != FALSE && !vm.leaving && !CURRENT_LEVEL) { \
+            __atomic_store_n(&vm.preempt, 0, __ATOMIC_RELAXED);                             \
+            vm.interrupted = 1;                                                             \
+            JUMP0(rt_yield, UNUSED);                                                        \
+        }                                                                                   \
+    } while (0)
+
 /*
 ** A program that is recorded or replayed is only interrupted when it has no more
 ** fuel (replay.c); other tests that fail are about space, and may fail at other places
@@ -144,11 +154,7 @@ SEGMENT(rt_retry)
     LOAD_REGISTERS();
     HANDLE_EVENT(0);
     SERVE_SIGNALS();
-    if (__atomic_load_n(&vm.preempt, __ATOMIC_RELAXED) && vm.thread != FALSE && !vm.leaving && !CURRENT_LEVEL) {
-        __atomic_store_n(&vm.preempt, 0, __ATOMIC_RELAXED);
-        vm.interrupted = 1;
-        JUMP0(rt_yield, UNUSED);                            /* our time is over */
-    }
+    END_TURN();
     RETURN(VOID);
 }
 
@@ -190,6 +196,7 @@ SEGMENT(rt_retry_return)
     LOAD_REGISTERS();
     HANDLE_EVENT(1);
     SERVE_SIGNALS();
+    END_TURN();
     RETURN(VOID);
 }
 
@@ -425,6 +432,7 @@ word capture(struct processor *P)
     do {                                                                    \
         vm.sp = sp;                                                         \
         word k_ = capture(&vm), procedure_;                                 \
+        NEXT_OPEN_END();                                                    \
         sp = vm.sp;                                                         \
         CONTINUATION(procedure_, k_, otherwise);                            \
         if (UNLIKELY(!IS_CLOSURE(a1))) TRAP(FALSE, intern("call", 4, &vm), a1, FIX(1)); \

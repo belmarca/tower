@@ -26,7 +26,10 @@ step, in several Schemes. Nothing here is a goal: the kinds were taken from what
 | handler-exit, handler-no-exit | `(call/cc (lambda (k) (with-exception-handler (lambda (e) (k ...)) thunk)))` |
 | raise-continuable | a handler that returns |
 | dynamic-wind, dynamic-wind-exit | without and with an exit through it |
-| parameterize | one parameter, read once |
+| parameterize, parameterize-10 | one parameter, read once; or ten times, in a loop |
+| parameter | a parameter is read that nobody has bound |
+| clauses | a `case-lambda` with a variable of its own, that the compiler does not know, called with 1, 2 and 0 arguments |
+| optional | `(lambda (x . more) (if (pair? more) (car more) ...))`, the same, with 1 and 2 |
 
 Where they come from: all uses in `bench/real`, `lib`, `src`, `examples` and ecraven's programs.
 

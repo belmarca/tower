@@ -68,6 +68,7 @@ void  replay_collected(word (*survivor)(word));
 
 /* In scheduler.c, poll.c, heap.c, control.c, inspect.c */
 int   others_ready(void);
+void stop_others(void);
 int   ask_files(int wait, word until);                 /* until: a time, or 0. -1: a signal came */
 int   object_exists(word *p);
 size_t heap_bytes(void);

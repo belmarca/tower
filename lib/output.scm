@@ -153,7 +153,7 @@
     (cond ((procedure? f)               ; somebody has just asked
            (if (%record-word-cas! me %thread:pending f #f) (f))
            (%lock-port mutex me))
-          ((or f (%record-word-cas! me %thread:pending #f %busy)) (mutex-lock! mutex))      ; f: 'closed, and stays so
+          ((or f (%record-word-cas! me %thread:pending #f %busy)) (%lock! mutex))           ; f: 'closed, and stays so
           (else (%lock-port mutex me)))))
 
 ;; If we have claimed it, that is: an interruption may have started the first thread.

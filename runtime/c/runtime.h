@@ -111,12 +111,15 @@ int   poll_files(word until);                           /* wait for some; how ma
 void  poll_alarm(int on);                               /* poll_files shall return */
 void  poll_wake(int n);                                 /* make ready the threads that wait for these n files */
 void  poll_now(void);                                   /* the same, if there are any now */
+int   tick_wait(word until, int files);
+void  wake_ticker(void);
 int   poll_close(int fd);                               /* and wake those who wait for it */
 void  visit_waiters(void (*visit)(word *));
 
 /* ---- Modules ---- */
 
 void  visit_modules(void (*visit)(word *start, word *end));
+void  visit_module_values(void (*visit)(word *));        /* only the global variables; for GENERATIONAL */
 /* The tables that the linker makes from IN_TABLE in vm.h. There may be no bindings. */
 #define TABLE_OF(type, name)  extern type __start_##name[] __attribute__((weak, visibility("hidden"))), \
                                           __stop_##name[] __attribute__((weak, visibility("hidden")))
@@ -146,7 +149,8 @@ word  p_find_symbol(word table, word mask, word name, word n, word hash);     /*
 /* Where the library has the fields of records that we use. tests/compiler/records.py compares
 ** this with its definitions: record_field = position. */
 enum {
-    thread_resume = 1, thread_slot = 2, thread_pending = 7, thread_waits_for = 8,
+    thread_resume = 1, thread_slot = 2, thread_pending = 7, thread_waits_for = 8, thread_more = 9,
+    self_base = 4, self_rank = 5, self_boost = 6, self_quantum = 7, self_lent = 8,
     mutex_state = 1,
     output_port_fd = 2, output_port_buffer = 3, output_port_fill = 4, output_port_mutex = 5,
 };

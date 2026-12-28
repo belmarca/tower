@@ -22,3 +22,7 @@ raise-continuable 2
 dynamic-wind 1
 dynamic-wind-exit 1
 parameterize 2
+parameter 1
+parameterize-10 20
+clauses 1
+optional 4

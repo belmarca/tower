@@ -10,6 +10,7 @@
 
 CC      = gcc
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
+unexport TOWER_GC                       # the compiler itself uses the copying collector, unless we say otherwise
 RUNTIME = heap control scheduler poll module system files inspect host r7rs replay
 
 COMPILER = $(filter-out src/r7rs% src/scopes.scm src/patterns.scm src/phases.scm, $(wildcard src/*.scm)) $(wildcard lib/*.scm)
@@ -19,10 +20,12 @@ HEADERS  = $(wildcard runtime/c/*.h)
 default: all library
 all: build/tower-compiler build/version build/tower-r7rs
 
-# Last, and not needed by the tests: the library that executables are linked with, so that the first of them
-# does not have to wait. If its C is still the same, nothing is compiled.
+# The libraries that executables are linked with, for the core language and for Scheme, so that the first of them does not have to
+# wait. If their C is still the same, nothing is compiled.
+library: export JOBS := $(or $(JOBS),$(shell nproc))
 library: all
 	bin/tower --archive plain
+	TOWER_COMPILER=$(CURDIR)/build/tower-r7rs bin/tower --archive plain
 
 .DELETE_ON_ERROR:
 
@@ -90,6 +93,26 @@ build/explore.a: $(RUNTIME:%=build/%.explore.o) build/explore.explore.o
 	rm -f $@
 	ar rcs $@ $^
 
+# The runtime with the generational collector, and compilers that run with it, for the programs that they load: docs/GENERATIONS.md.
+# bin/tower makes them when they are needed.
+build/runtime-generational.a: $(RUNTIME:%=build/%.generational.o)
+	rm -f $@
+	ar rcs $@ $^
+
+build/%.generational.o: runtime/c/%.c $(HEADERS) | build
+	$(CC) $(CFLAGS) -DGENERATIONAL=1 -c $< -o $@
+
+generational: build/tower-compiler-generational build/tower-r7rs-generational
+build/tower-compiler-generational: build/tower-compiler build/runtime-generational.a
+	$(call make-generational,src/main.scm)
+build/tower-r7rs-generational: build/tower-r7rs build/tower-compiler build/runtime-generational.a
+	OPT=-O1; export OPT; $(call make-generational,src/r7rs-main.scm)
+define make-generational
+	new=$@.$$$$ && trap "rm -rf $$new" EXIT && mkdir $$new && TOWER_GC=generational && export TOWER_GC && \
+	build/tower-compiler $(1) --library lib/ -o $$new/compiler.c && \
+	TOWER_PARTS=$@-parts LDFLAGS=-rdynamic bin/tower $$new/compiler.c -o $$new/compiler && mv $$new/compiler $@
+endef
+
 build/%.explore.o: runtime/c/%.c $(HEADERS) | build
 	$(CC) $(CFLAGS) -DEXPLORE -c $< -o $@
 
@@ -99,12 +122,14 @@ build/%.o: runtime/c/%.c $(HEADERS) | build
 build:
 	mkdir -p build
 
-# ---- Tests: each can run alone; `make check` runs them together, but for what takes minutes: that is in `make check-long`, for now and then.
+# ---- Tests. `make check` is for every day: about a minute. `make check-long` has all the rest: for each night, before benchmarks,
+# and for really big changes; if it finds something, bisect. Each suite can also run alone.
 
-CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http
+CHECKS = check-library check-seed check-threads check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects
+MORE = check-programs check-debug check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
-WITH_PARTS = cli compiler modules numbers
+WITH_PARTS = cli compiler modules numbers generational
 parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1)))
 long-parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1) --long))
 define suite-with-parts
@@ -115,12 +140,12 @@ endef
 $(foreach s,$(WITH_PARTS),$(eval $(call suite-with-parts,$(s))))
 
 # These have no parts, but know QUICK: `make check-host` is quick, `make check-host.all` is not.
-WITH_QUICK = host http low r7rs threads
-$(WITH_QUICK:%=check-%): export QUICK := yes
+WITH_QUICK = host lib low r7rs threads
+check-library $(WITH_QUICK:%=check-%): export QUICK := yes
 $(WITH_QUICK:%=check-%.all): check-%.all: all
 	@tests/part $* all
 
-LONG = $(foreach s,$(WITH_PARTS),$(call long-parts,$(s))) $(WITH_QUICK:%=check-%.all) check-replay
+LONG = $(foreach s,$(WITH_PARTS),$(call long-parts,$(s))) $(WITH_QUICK:%=check-%.all) $(MORE)
 
 # These use tower record, replay and explore. If it was not made before, each would make it, while others do.
 check-cli.arguments check-cli.languages check-schedules: build/tower-replay build/tower-r7rs-replay build/explore.a
@@ -134,10 +159,12 @@ MAKEFLAGS += -j$(shell nproc)
 endif
 MAKEFLAGS += -Otarget --no-print-directory
 
+# First the libraries, with all processors: else the first tests all wait for them.
+$(CHECKS) $(LONG) $(foreach s,$(WITH_PARTS),$(call parts,$(s))): library
+
 check: $(CHECKS)
 	@echo "All tests passed. What took longest, in seconds:"; sort -rn build/times | head -n 12; rm -f build/times
 
-# What takes minutes. Not before each commit: if something is found, bisect.
 check-long: $(LONG)
 	@echo "All long tests passed. What took longest, in seconds:"; sort -rn build/times | head -n 12; rm -f build/times
 
@@ -191,6 +218,9 @@ check-tutorial: all            # the examples of docs/TUTORIAL.md, REPL.md and L
 check-threads: all
 	@tests/part threads all
 
+# check-generational: the other garbage collector: the other suites once more, most of them in `make check-long'
+$(call parts,generational) $(call long-parts,generational): generational
+
 check-schedules: all build/explore.a   # the operations on threads, in every order; see docs/REPLAY.md
 	@tests/part schedules all
 
@@ -240,4 +270,4 @@ reproduce:
 clean:
 	rm -rf build
 
-.PHONY: all quick check check-long $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil fuzz bench reproduce clean
+.PHONY: all generational quick check check-long check-generational $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil fuzz bench reproduce clean

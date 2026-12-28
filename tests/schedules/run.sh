@@ -84,15 +84,23 @@ bug leaving "time slices" scheduler.c \
 # One who waits enters the queue, but does not look whether it is to be interrupted.
 bug no-look-back "raise: ends a wait for a value" threads.scm \
     's|(if (procedure? (thread-pending me)) (%wake-early! me))||'
+# The timer of an operation with a time limit came before its thread was in the queue: that has to look at the clock once more.
+bug time-passed "never free" threads.scm \
+    's|(if (and (eq? value #t) (%late? until)) (%wake-early! me))||'
 # select: the timer started before the stack of its thread was saved.
 bug timer-too-early "select: timeout" threads.scm \
     's|(%wait choice (lambda (me) (if until (%sleep-until (choice-timer choice) until)) (make-offers choice)))|(if until (%sleep-until (choice-timer choice) until)) (%wait choice (lambda (me) (make-offers choice)))|'
 # select: an offer made just after the choice stayed in the queue.
 bug offer-left "select: timeout" threads.scm \
     's|(if (choice-made? choice) (%withdraw! .*$||'
+# The owner of a mutex kept the priority of those who had waited for it: when it had handed the mutex over, or they had given up.
+bug kept-priority "who gets the mutex" threads.scm \
+    's|(if (thread? (car state)) ((%ranking-ref 2) (car state)))|#f|'
+bug kept-after-limit "who gives up" interrupt.scm \
+    's|(if (and %ranking (thread? (car state))) ((%ranking-ref 2) (car state)))|#f|'
 # An interruption could come before a new thread had its handlers.
 bug too-early "raise: ends a thread that waits" threads.scm \
-    "s|(if (pair? name) (car name) #f) 'closed #f)|(if (pair? name) (car name) #f) #f #f)|"
+    "s|(if (pair? name) (car name) #f) 'closed #f #f)|(if (pair? name) (car name) #f) #f #f #f)|"
 # wait-in! was in the room, but still owned the mutex: it was released twice.
 bug released-twice "for a notification" threads.scm \
     's|(leave-to! room) (enter me)|(enter me)|; s|(lambda () (%keep! m))|(lambda () #f)|'
@@ -111,7 +119,7 @@ bug clean-up-skipped "with-mutex" errors.scm \
     's|(set-cdr! handlers handlers)|(set-cdr! handlers (%handlers))|' cleanup
 # The second error left a clean-up that had begun.
 bug clean-up-cut-short "with-cleanup" interrupt.scm \
-    's|(if outer (set-cdr! outer (list c)) (raise c))|(raise c)|' cleanup
+    's|(if outer (if (not (equal? (cdr outer) (list %terminated))) (set-cdr! outer (list c))) \(.*\))$|\1|' cleanup
 
 [ $failed = 0 ] && echo "schedules: all tests passed"
 exit $((failed > 0))

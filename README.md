@@ -15,8 +15,8 @@ How they differ, and what works in which: [LANGUAGES](docs/LANGUAGES.md).
     $ bin/tower run prog.scm      # compile and run, at once
     $ bin/tower prog.scm -o prog  # a native program, compiling only what has changed
     $ bin/tower --whole prog.scm -o prog     # all at once, a slow build: for calls between modules in inner loops
-    $ make check                  # the tests, but for those that take minutes
-    $ make check-long             # those, for now and then
+    $ make check                  # the tests for every day, about a minute
+    $ make check-long             # all others: for each night, and really big changes
 
 A program compiled without `--whole` is as fast: those in `bench/` execute the same number of instructions, within 0.1%, also with exact
 numbers and as R7RS programs. Calls between modules cost more ([when to use `--whole`](docs/MODULES.md#what-it-costs)).
@@ -31,10 +31,11 @@ While you work on the compiler, use `make quick`: some 30 seconds of processor t
 one and gcc compiles only what differs. It replaces the compiler only by one that reproduces itself. Before you commit, use `make`: it starts
 from the seed, and is needed too when `make quick` fails though the sources are right.
 
-`make check` runs the tests, with as many processes as there are processors, and says at the end what took longest. The large suites consist of
-parts, and each is a target, so one can repeat what matters: `make check-cli`, or `make check-compiler.ranges`; `tests/part compiler` lists them.
-What takes minutes is in `make check-long`: sanitizers, the heap checked at each collection of long programs, most of the random programs, record and
-replay. Run it now and then, not before each commit; if it finds something, `git bisect` finds the commit.
+`make check` is for every day: some of each of the suites, about a minute. `make check-long` runs all the rest: random programs, sanitizers, the heap checked at
+each collection, the larger programs. It is for each night, before benchmarks, and for really big changes; if it finds something, `git bisect`
+finds the commit. Both use as many processes as there are processors, and say at the end what took longest. The large suites consist of
+parts, and each is a target, so one can repeat what matters: `make check-cli`, or `make check-compiler.ranges`; `tests/part compiler` lists them, and those
+that are long with `--long`.
 
 - **Bootstraps from source.** `seed/seed.c`, a simple interpreter, runs the compiler
   on its own source. The result compiles itself again, and must produce the same
@@ -133,6 +134,7 @@ For all languages:
 
 - [REPL](docs/REPL.md): its commands, from a macro to the machine code; [DEBUGGING](docs/DEBUGGING.md): looking at running programs
 - [HOST](docs/HOST.md): calling C, and being called by it
+- [THREADS](docs/THREADS.md): who runs when, what is promised; time limits, priorities, SRFI 18 and 21, and Gambit
 - [REPLAY](docs/REPLAY.md): repeating a run; checking concurrent programs under all schedules
 
 For programs in the core language:
@@ -147,6 +149,7 @@ For programs in the core language:
 How Tower works:
 
 - [VALUES](docs/VALUES.md): how data is represented; [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads
+- [GENERATIONS](docs/GENERATIONS.md): the two garbage collectors, and which one is good for what
 - [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target; [DIRECT](docs/DIRECT.md): fast calls
 - [FLONUM-LOOPS](docs/FLONUM-LOOPS.md): how programs compute with flonums, and what it costs; [EXPANDER](docs/EXPANDER.md): hygiene
 - [PERFORMANCE](docs/PERFORMANCE.md): what was tried to make programs faster, and what it brought

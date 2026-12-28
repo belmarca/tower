@@ -79,8 +79,11 @@
 ;; each is saved. (Chez Scheme and Gambit keep the closure in frames in any case.)
 (define-record pack vars)                ; ((variable . the operation that fetches it) ...)
 
+(define captured-by-all 0)               ; if this is a clause (clauses.scm): the variables in the closure that it shares with others. It fetches only its own.
+
 (define (pack-captured! t)
   (define places '())
+  (define (all-fetched?) (>= (length (filter (lambda (e) (eq? (cadr e) 'free)) places)) captured-by-all))
   (define (note! t)
     (case (car t)
       ((let) (if (and (pair? (caddr t)) (memq (car (caddr t)) '(free self)))
@@ -101,5 +104,5 @@
       ((loop) (set-label-info! (cadr t) (packed (label-info (cadr t)))) (walk! (list-ref t 4)))))
   (when (not count-tests?)                ; else it is recorded: replay.c looks for variables in frames
     (note! t)
-    (if (pair? places) (walk! t))))
+    (if (and (pair? places) (all-fetched?)) (walk! t))))
 (define (pack-of set) (and (pair? set) (let ((x (last set))) (and (pack? x) x))))

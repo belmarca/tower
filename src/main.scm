@@ -29,6 +29,8 @@
 (include "optimize.scm")
 (include "specialize.scm")
 (include "downward.scm")
+(include "forwards.scm")
+(include "clauses.scm")
 (include "lower.scm")
 (include "facts.scm")
 (include "improve.scm")

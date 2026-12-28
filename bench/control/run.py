@@ -2,7 +2,7 @@
 """Instructions for each kind of control flow in control.scm: early exits, continuations, handlers, dynamic state.
 
     bench/control/run.py [kind ...]
-        --system S,S    of tower, gambit, chez, bigloo; default tower
+        --system S,S    of tower, generational (tower --gc=generational), gambit, chez, bigloo; default tower
         --check         only: do all systems give the same answers?
         --keep          leave what was built in build/control
 
@@ -40,7 +40,7 @@ def build(system):
                   + re.sub(IMPORT, '', source, flags=re.M))
         command, program = [GSC, '-exe', '-o', 'control', 'control.scm'], ['./control']
     elif system == 'chez':
-        source = re.sub(IMPORT, '(import (scheme base) (scheme write) (only (chezscheme) command-line flush-output-port))', source, flags=re.M)
+        source = re.sub(IMPORT, '(import (scheme base) (scheme write) (only (chezscheme) command-line flush-output-port case-lambda))', source, flags=re.M)
         with open(dir + '/build.ss', 'w') as f:
             f.write('(optimize-level 2) (generate-wpo-files #t) (compile-imported-libraries #t)'
                     f'(library-directories (list (cons "{SUPPORT}/chez" "lib")))'
@@ -50,7 +50,7 @@ def build(system):
         source = '(module control (main start))\n' + re.sub(IMPORT, '', source, flags=re.M)
         command, program = [BIGLOO, '-O3', '-call/cc', '-o', 'control', 'control.scm'], ['./control']
     else:
-        command, program = [ROOT + '/bin/tower', '-o', 'control', 'control.scm'], ['./control']
+        command, program = [ROOT + '/bin/tower', '--gc=' + ('generational' if system == 'generational' else 'copying'), '-o', 'control', 'control.scm'], ['./control']
     with open(dir + '/control.scm', 'w', encoding='utf-8') as f:
         f.write(source)
     p = subprocess.run(command, cwd=dir, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=900)

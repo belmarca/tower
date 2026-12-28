@@ -28,7 +28,7 @@ make a link to it.
 
 *Language: core.*
 
-Start `tower`, without arguments.
+Start `tower --core`. (`tower` alone is the REPL of Tower Scheme: see [part 9](#9-standard-scheme).)
 
 ```repl
 > (define (sum l) (if (null? l) 0 (+ (car l) (sum (cdr l)))))
@@ -541,15 +541,15 @@ $ tower profile --core slow.scm
 ... samples
 
     own    all  procedure
-   69.1%   69.1%  prime? (slow.scm:1)
+   85.0%   85.0%  prime? (slow.scm:1)
 ...
-    2.2%   71.3%  filter (lib/base.scm:...)
+    3.0%   89.6%  primes-below (slow.scm:2)
 ...
 
     own    all  line
-   69.1%   69.1%  slow.scm:1: (define (prime? n) (let loop ((d 2)) (cond ((> (* d d) n)...
+   85.0%   85.0%  slow.scm:1: (define (prime? n) (let loop ((d 2)) (cond ((> (* d d) n)...
 ...
-    0.2%   79.2%  slow.scm:2: (define (primes-below n) (filter prime? (iota (- n 2) 2)))
+    0.0%   86.6%  slow.scm:2: (define (primes-below n) (filter prime? (iota (- n 2) 2)))
 ...
 ```
 
@@ -841,7 +841,7 @@ before the last one:
 
 ```sh
 $ cd "$TOWER" && build/tower-compiler build/squares.scm --library lib/ --ir | head -c 300
-(proc %main () #f 0 (let t.4292 (%record '#f 'condition '(kind message irritants)) (do ...
+(proc %main () #f 0 (let t.8392 (%record '#f '%pieces '(head end first)) (do ...
 ```
 
 From here: [IR.md](IR.md), [RUNTIME.md](RUNTIME.md) on the stack, the collector and the threads,

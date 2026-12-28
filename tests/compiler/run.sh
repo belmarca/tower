@@ -25,7 +25,7 @@ $limited "$root/build/seed" "$here/scopes.scm"               # the parts of the 
 $limited "$root/tools/compile-and-run" "$here/scopes.scm"
 #@ test-case-lambda-seed
 $limited "$root/build/seed" "$here/../lib/test-case-lambda.scm"
-#@ regressions
+#@ regressions long
 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
 #@ regressions-checked long
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
@@ -37,29 +37,41 @@ $limited "$root/tools/compile-and-run" "$here/facts.scm"
 $limited "$root/build/seed" "$here/exits.scm"                 # 1000 turns: its memory grows with their square
 #@ exits
 $limited "$root/tools/compile-and-run" "$here/exits.scm" 1000000
-#@ exits-checked
+#@ exits-checked long
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/exits.scm" 100000
 #@ unwinding
 $limited "$root/tools/compile-and-run" "$here/unwinding.scm"
-#@ unwinding-checked
+#@ unwinding-checked long
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/unwinding.scm" 20000
 #@ places
 $limited "$root/tools/compile-and-run" "$here/places.scm"
-#@ places-checked
+#@ places-checked long
 TOWER_CHECK_TYPES=1 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/places.scm"
 #@ direct
 $limited "$root/tools/compile-and-run" "$here/direct.scm"
-#@ direct-checked
+#@ direct-checked long
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/direct.scm" 20000
 #@ leaves
 $limited "$root/tools/compile-and-run" "$here/leaves.scm"
-#@ leaves-checked
+#@ leaves-checked long
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/leaves.scm" 5000
 #@ calls
 $limited "$root/tools/compile-and-run" "$here/calls.scm"
 #@ calls-checked
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/calls.scm" 2000
-#@ slow-arithmetic-checked
+#@ clauses
+$limited "$root/tools/compile-and-run" "$here/clauses.scm" 20000
+#@ clauses-checked
+for cores in 1 3 16; do
+    CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 TOWER_CORES=$cores $limited "$root/tools/compile-and-run" "$here/clauses.scm" 2000
+done
+#@ lists
+$limited "$root/tools/compile-and-run" "$here/lists.scm" 20000
+#@ lists-checked
+for cores in 1 3 16; do
+    CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 TOWER_CORES=$cores $limited "$root/tools/compile-and-run" "$here/lists.scm" 2000
+done
+#@ slow-arithmetic-checked long
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/slow-arithmetic.scm"
 #@ lazy-tests-checked
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/lazy-tests.scm"
@@ -84,7 +96,7 @@ python "$here/inline.py"
 "$here/counts.sh"
 #@ ranges long
 python "$here/fuzz/ranges.py" --count 2
-#@ sizes
+#@ sizes long
 python "$here/sizes.py"
 #@ test_limits
 python "$here/fuzz/test_limits.py"

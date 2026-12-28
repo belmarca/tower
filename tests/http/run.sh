@@ -23,10 +23,8 @@ sanitized() {                           # name flag; everything, with the librar
 }
 timeout 600 "$root/bin/tower" -c "$root/bench/http/server.scm" -o "$tmp/server.c" || exit 1
 timeout 600 "$root/bin/tower" "$root/bench/http/server.scm" -o "$tmp/plain" || exit 1
-if [ ! "$QUICK" ]; then              # not in `make check', but in `make check-long'
-    sanitized addresses -fsanitize=address &
-    sanitized races -fsanitize=thread &
-fi
+sanitized addresses -fsanitize=address &
+sanitized races -fsanitize=thread &
 for cores in 1 3 ""; do try plain "$cores"; done
 wait
 [ ! -f "$tmp/failed" ] || failed=$(wc -l <"$tmp/failed")

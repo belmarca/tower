@@ -77,7 +77,8 @@
   '(((tower threads)
      channel-close! channel-for-each channel-receive! channel-send! channel? current-thread future mutex-lock!
      mutex-owner mutex-unlock! mutex? new-channel new-mutex new-waiting-room notify-all! notify-one! parallel parallel-map
-     select sleep spawn thread-interrupt! thread-join thread-name thread-raise! thread-yield thread? touch wait-in!
+     select sleep spawn thread-interrupt! thread-join thread-name thread-raise! thread-receive thread-send thread-terminate!
+     thread-yield thread? touch wait-in!
      with-mutex)
     ((tower syntax)                     ; src/phases.scm
      begin-for-syntax bound-identifier=? datum->syntax define-for-syntax define-macro free-identifier=? generate-temporaries
@@ -101,10 +102,9 @@
     vector-length vector-ref vector-set! vector?
     fixnum? flonum?                     ; of (tower declare)
     ;; of (tower threads)
-    channel-close! channel-for-each channel-receive! channel-send! channel? current-thread mutex-lock! mutex-owner
-    mutex-unlock!
+    channel-close! channel-for-each channel? current-thread mutex-owner mutex-unlock!
     mutex? new-channel new-mutex new-waiting-room notify-all! notify-one! thread-interrupt! thread-name
-    thread-raise! thread-yield thread?
+    thread-raise! thread-send thread-terminate! thread-yield thread?
     specialize))
 
 ;; Procedures with a faster version for exactly two arguments. (Arithmetic is in r7rs.scm.)

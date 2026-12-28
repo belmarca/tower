@@ -283,14 +283,14 @@ Green threads, spread over all cores. How they work: [RUNTIME.md](RUNTIME.md).
     (parallel e ...)           macro: evaluate all at the same time; list of the values
     (parallel-map f l)
 
-    (new-mutex)  (mutex-lock! m)  (mutex-unlock! m)
+    (new-mutex)  (mutex-lock! m [seconds])  (mutex-unlock! m)
     (mutex-owner m)            the thread that holds it, or #f
     (with-mutex m body ...)    macro; unlocks also if body raises
     (new-waiting-room)         a condition variable
-    (wait-in! room mutex)  (notify-one! room)  (notify-all! room)
+    (wait-in! room mutex [seconds])  (notify-one! room)  (notify-all! room)
 
     (new-channel [capacity])   without capacity, a sender waits for a receiver
-    (channel-send! c x)  (channel-receive! c)
+    (channel-send! c x [seconds])  (channel-receive! c [seconds [otherwise]])
     (channel-close! c)         receivers get the end-of-file object after the last value
     (channel-for-each f c)
 

@@ -191,16 +191,24 @@ core's library, described in [LIBRARY.md](LIBRARY.md). Programs without imports 
 
     (import (scheme base) (scheme write) (tower threads))
 
-    (spawn thunk [name])  (thread-join t)  (current-thread)  (thread-yield)  (sleep seconds)
-    (thread? x)  (thread-name t)  (thread-interrupt! t f)  (thread-raise! t x)
+    (spawn thunk [name])  (thread-join t [seconds [otherwise]])  (current-thread)  (thread-yield)  (sleep seconds)
+    (thread? x)  (thread-name t)  (thread-interrupt! t f)  (thread-raise! t x)  (thread-terminate! t)
     (future e ...)  (touch t)  (parallel e ...)  (parallel-map f list ...)
-    (new-mutex)  (mutex-lock! m)  (mutex-unlock! m)  (with-mutex m e ...)  (mutex? x)
-    (new-waiting-room)  (wait-in! room m)  (notify-one! room)  (notify-all! room)
-    (new-channel [capacity])  (channel-send! c x)  (channel-receive! c)  (channel-close! c)
+    (new-mutex)  (mutex-lock! m [seconds])  (mutex-unlock! m)  (with-mutex m e ...)  (mutex? x)
+    (new-waiting-room)  (wait-in! room m [seconds])  (notify-one! room)  (notify-all! room)
+    (new-channel [capacity])  (channel-send! c x [seconds])  (channel-receive! c [seconds [otherwise]])  (channel-close! c)
     (channel-for-each f c)  (channel? x)
+    (thread-send t x)  (thread-receive [seconds [otherwise]])        ; each thread has a mailbox
     (select ((receive x c) e ...) ((send c x) e ...) ((timeout seconds) e ...) (else e ...))
 
+Who runs when, what is promised about fairness, latency and time limits, and priorities: [THREADS.md](THREADS.md).
+
 What is particular to R7RS programs (`lib/r7rs/threads.scm`):
+
+- With `seconds`, an operation gives up after that time, and returns #f, or `otherwise`; `mutex-lock!`, `wait-in!` and `channel-send!` return #t if they
+  have not. 0 means: only if it need not wait.
+- `thread-terminate!` ends a thread as an exception does that nobody handles, but it is not reported, and no handler of the thread sees it. Its
+  `dynamic-wind`s are left. #f if it had ended.
 
 - A thread inherits the parameters of its parent, and with them the current ports, but
   neither its exception handlers nor its `dynamic-wind`s.
@@ -277,6 +285,8 @@ have only `syntax-rules`, and pay nothing.
 | 1 | lists. Some of the `!` procedures reuse the pairs, others do the same as those without `!`: use what they return. |
 | 8 | `receive` |
 | 2 | `and-let*` |
+| 18 | threads, mutexes that know their owner, condition variables, all with time limits: see [THREADS.md](THREADS.md) |
+| 21 | the same with priorities and priority inheritance |
 | 26 | `cut`, `cute` |
 | 28 | `format` with `~a ~s ~% ~~` |
 | 69 | hash tables, see below |

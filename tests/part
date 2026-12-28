@@ -2,8 +2,8 @@
 # A test suite is a script, tests/SUITE/run.sh, that can be run as it is. A line `#@ name' begins a part of it that needs nothing from the
 # other parts: only what stands before the first of these lines. What follows `#@end' ends each part. So `make check' runs them side by side.
 #
-# `#@ name long' is one that takes minutes: `make check' leaves it to `make check-long'. A suite without parts finds QUICK=yes in its
-# environment in `make check', and leaves out by itself what takes long.
+# `make check' is to take about a minute. So `#@ name long', for all that needs more than some 25 s of processor time, is only in `make
+# check-long'. A suite without parts finds QUICK=yes in its environment in `make check', and does only what matters most.
 #
 #     part SUITE            the names of the parts that are not long
 #     part SUITE --long     the names of the others

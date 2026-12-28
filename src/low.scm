@@ -59,6 +59,7 @@
     (shift-left (wide word) wide %wide-shift-left pure) (unsigned-shift-right (wide word) wide %wide-shift-right pure)
     (quotient (wide word) word %wide-quotient pure)   ; it must fit
     (load (word) word load pure reads)                (store! (word word) void store!)
+    (store-value! (word word) void store-value!)      ; of what may be a pointer into the heap: the generational collector must know of it
     (load-byte (word) word load-byte pure reads)      (store-byte! (word word) void store-byte!)
     (load-double (word) double load-double pure reads) (store-double! (word double) void store-double!)
     (copy-bytes! (word word word) void copy-bytes!)))

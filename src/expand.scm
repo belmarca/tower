@@ -546,12 +546,8 @@
 
 (define (case-procedure clauses source)  ; clauses: core lambdas
   (define l (new-var 'arguments))
-  (define (tail n) (if (= n 0) l (list 'prim 'cdr (tail (- n 1)))))
-  (define (fits n rest?)
-    (let loop ((i 0))
-      (cond ((< i n) (list 'if (list 'prim 'pair? (tail i)) (loop (+ i 1)) ''#f))
-            (rest? ''#t)
-            (else (list 'prim 'null? (tail n))))))
+  (define (tail n) (nth-tail l n))
+  (define (fits n rest?) (has-elements l n rest?))
   (define (clause c otherwise)
     (let* ((params (caddr c)) (rest? (cadddr c)) (n (- (length params) (if rest? 1 0))))
       (list 'if (fits n rest?)
@@ -569,6 +565,13 @@
                               (list 'call '(global %length) l))
                         clauses)
             source)))
+;; Core expressions: the list in variable l without its first n elements, and: does it have n, or if rest? is true, n or more?
+(define (nth-tail l n) (if (= n 0) l (list 'prim 'cdr (nth-tail l (- n 1)))))
+(define (has-elements l n rest?)
+  (let loop ((i 0))
+    (cond ((< i n) (list 'if (list 'prim 'pair? (nth-tail l i)) (loop (+ i 1)) ''#f))
+          (rest? ''#t)
+          (else (list 'prim 'null? (nth-tail l n))))))
 (define (parameter-names vars rest?)
   (cond ((null? vars) '())
         ((and rest? (null? (cdr vars))) (var-name (car vars)))

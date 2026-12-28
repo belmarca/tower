@@ -7,6 +7,7 @@
         --system S,S    tower, tower-whole (tower --whole), gambit (gsc -exe, with their prelude: block, safe),
                         count (tower with tools/count-blocks: instructions in millions, of the program with the
                         library and of the runtime in C),
+                        generational, count-generational: the same with the other garbage collector (docs/GENERATIONS.md),
                         chez ($CHEZ, with (scheme base) and so on in $CHEZ_LIBDIRS; --optimize-level 2 as in
                         their table, but compiled before it runs), bigloo ($BIGLOO, their options),
                         gerbil (gxc -O -exe of $GERBIL, the sources of a Gerbil that has been built there; prelude as in
@@ -120,7 +121,7 @@ def build(system, name, o):
         f.write(input[:iterations.start(1)] + str(count) + input[iterations.end(1):])
     if system == 'gambit':
         command = ['gsc', '-exe', '-o', name, name + '.scm']
-    elif system == 'count':
+    elif system.startswith('count'):
         command = [ROOT + '/tools/count-blocks', '-o', name, name + '.scm']
     elif system == 'chez':                      # what --program does, in two steps
         with open(dir + '/build.ss', 'w') as f:
@@ -132,7 +133,7 @@ def build(system, name, o):
         command = [os.environ.get('BIGLOO', 'bigloo'), name + '.scm', '-O6', '-call/cc', '-copt', '-O3', '-o', name]
     else:
         command = [ROOT + '/bin/tower'] + ['--whole'] * (system == 'tower-whole') + [name + '.scm', '-o', name]
-    status, text, seconds, _ = run(command, dir, seconds=900, env={'OPT': o.opt} if o.opt else {})
+    status, text, seconds, _ = run(command, dir, seconds=900, env={'TOWER_GC': 'generational' if system.endswith('generational') else 'copying', **({'OPT': o.opt} if o.opt else {})})
     row = {'system': system, 'name': name, 'iterations': count, 'build': seconds, 'result': 'right', 'message': '', 'dir': dir}
     made = f'{dir}/{name}.so' if system == 'chez' else f'{dir}/{name}'
     if status != 0 or not os.path.exists(made):
@@ -153,7 +154,7 @@ def run_once(row, o):
     if row['result'] != 'right':
         return
     env = {'GAMBOPT': f'max-heap={os.environ["TOWER_MEMORY"]}M'} if 'TOWER_MEMORY' in os.environ else {}
-    if row['system'] == 'count':                # threads that look for work execute instructions, too
+    if row['system'].startswith('count'):                # threads that look for work execute instructions, too
         env['TOWER_CORES'] = '1'
     command = [CHEZ, *CHEZ_LIBRARIES, '--program', row['name'] + '.so'] if row['system'] == 'chez' else ['./' + row['name']]
     status, text, seconds, row['memory'] = run(command, row['dir'], row['dir'] + '/input', seconds=o.seconds, env=env)
@@ -219,25 +220,25 @@ def main():
     o.directory = os.path.abspath(o.directory)
     o.kept, o.keep = bool(o.keep), os.path.abspath(o.keep or ROOT + '/build/r7rs-benchmarks')
     names = o.names or sorted(f[:-6] for f in os.listdir(o.directory + '/inputs') if f.endswith('.input'))
-    print(f'{"":12}{"":12}{"times":>8}{"build s":>9}{"run s":>8}{"shown":>8}{"MB":>7}{"exe MB":>8}{"M instr.":>10}{"in C":>8}  result')
+    print(f'{"":12}{"":19}{"times":>8}{"build s":>9}{"run s":>8}{"shown":>8}{"MB":>7}{"exe MB":>8}{"M instr.":>10}{"in C":>8}  result')
     counts, table = {}, {}
     for name in names:
         rows = [build(system, name, o) for system in o.system.split(',') if system != 'gerbil-typed' or typed_source(name)]
         table[name] = {r['system']: r for r in rows}
         for i in range(o.runs):                 # by turns, so that all see the same machine
             for row in rows:
-                if i == 0 or row['system'] != 'count':
+                if i == 0 or not row['system'].startswith('count'):
                     run_once(row, o)
         for r in rows:
             kind = r['result'].split(' (')[0]
             counts[kind] = counts.get(kind, 0) + 1
             show = lambda key, width, digits: f'{r[key]:{width}.{digits}f}' if key in r else ' ' * width
-            print(f'{name:12}{r["system"]:12}{r["iterations"]:8}{show("build", 9, 1)}{show("run", 8, 2)}{show("shown", 8, 2)}{show("memory", 7, 1)}{show("size", 8, 2)}'
+            print(f'{name:12}{r["system"]:19}{r["iterations"]:8}{show("build", 9, 1)}{show("run", 8, 2)}{show("shown", 8, 2)}{show("memory", 7, 1)}{show("size", 8, 2)}'
                   f'{show("program", 10, 0)}{show("runtime", 8, 0)}  {r["result"]}{": " if r["message"] else ""}{r["message"][:200]}', flush=True)
             if not o.kept:
                 shutil.rmtree(r['dir'], ignore_errors=True)
     if o.compare:
-        compare(table, [s for s in o.system.split(',') if s != 'count'])
+        compare(table, [s for s in o.system.split(',') if not s.startswith('count')])
     print(', '.join(f'{n} {k}' for k, n in counts.items()))
     sys.exit(0 if set(counts) <= {'right'} else 1)
 

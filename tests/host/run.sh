@@ -25,12 +25,13 @@ variant() {                             # name flags
 export TSAN_OPTIONS="suppressions=$here/../threads/tsan.supp"
 export ASAN_OPTIONS=detect_leaks=0      # what is alive at the end is not released
 export UBSAN_OPTIONS=halt_on_error=1
-variants="plain checked addresses races"; [ "$QUICK" ] && variants="plain checked"
-for program in types callbacks threads; do
+programs="types callbacks threads" variants="plain checked addresses races"
+[ "$QUICK" ] && programs="types callbacks" variants=plain
+for program in $programs; do
     timeout 600 "$root/bin/tower" -c "$here/$program.scm" -o "$tmp/$program.c" || exit 1
     rm -f "$tmp/plain" "$tmp/checked" "$tmp/addresses" "$tmp/races"
     variant plain "-O2" &
-    variant checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=32768" &
+    [ "$QUICK" ] || variant checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=32768" &
     [ "$QUICK" ] || variant addresses "-O1 -g -fsanitize=address,undefined" &
     [ "$QUICK" ] || variant races "-O1 -g -fsanitize=thread" &
     wait
@@ -41,6 +42,8 @@ for program in types callbacks threads; do
     done
     echo "host: $program done"
 done
+
+[ "$QUICK" ] && exit $((failed > 0))    # in `make check': only this
 
 # The C code in several parts.
 JOBS=2 timeout 600 "$root/bin/tower" --whole "$here/parts.scm" -o "$tmp/parts" >"$tmp/out" 2>&1 && "$tmp/parts" >"$tmp/out" 2>&1 || fail "parts"

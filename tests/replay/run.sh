@@ -6,6 +6,7 @@
 export TOWER_LANGUAGE=core              # of files without imports
 cd "$(dirname "$0")/../.." || exit 1
 [ "$TOWER_REPLAY" ] || make -s build/tower-replay || exit 1
+make -s build/tower-r7rs-replay || exit 1                    # here, as the limit below is for replays: gcc needs more
 
 # A replay that goes wrong can use much memory, and there are copies of it: where systemd can
 # do it, all of them together get no more than 1 GB.
@@ -107,6 +108,10 @@ for seed in 1 2 3 4; do
     [ "$(grep -c '^error: deadlock' "$tmp/replayed")" = 2 ] && ! grep -q 'not the run' "$tmp/replayed" ||
         { fail "deadlock, seed $seed"; cat "$tmp/replayed"; }
 done
+# While somebody looks at it, the program stands still: at that time its main thread sleeps, and it must not go on, and end the
+# program, while the debugger itself sleeps for longer.
+printf ',back 1\n(sleep 0.1)\n(+ 20 22)\n,q\n' | timeout 60 bin/tower debug --replay "$tmp/log" > "$tmp/replayed" 2>&1
+grep -q '> 42$' "$tmp/replayed" || { fail "the program goes on in the debugger"; cat "$tmp/replayed"; }
 echo "replay: deadlock done"
 
 # The debugger. The times of the steps change with the library, and the numbers of its lines.
@@ -118,7 +123,6 @@ elif diff tests/replay/back.expected "$tmp/back"; then echo "replay: back done"
 else fail back; fi
 
 # A program in R7RS: another compiler, accessors with any name, and what is typed is read by another reader.
-make -s build/tower-r7rs-replay || exit 1
 timeout 60 bin/tower record --tower -s 1 -o "$tmp/log" tests/replay/scheme.scm > "$tmp/recorded" 2>&1
 [ $? = 70 ] && grep -q '^error: overdrawn "ann" -5' "$tmp/recorded" || { fail "scheme.scm"; cat "$tmp/recorded"; }
 for i in 1 2 3; do
