@@ -31,6 +31,9 @@
 
 static struct module *modules;                          /* all, the last one first */
 extern struct module *const linked_modules[] __attribute__((weak));     /* those in the executable, if any */
+#ifdef GENERATIONAL                 /* modules for the other collector have this name, too: so the linker refuses them */
+struct module *const modules_of_other_collector[] __asm__(OTHER_MODULES) = { 0 };
+#endif
 
 /*
 ** The compiler numbers the host types of a module from 1, and its exports from 0,

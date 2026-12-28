@@ -928,6 +928,9 @@ struct binding { word symbol, value; };
 #define GLOBAL(x)         SYMBOL_VALUE(OBJECT_IN(s_##x))
 #define SHARED_GLOBAL(x)  SYMBOL_VALUE(*s_##x)
 
+#ifdef GENERATIONAL                 /* so that no linker puts a program and the runtime for another collector together */
+# define f__main  f__main_generational
+#endif
 DECLARE(f__main);
 
 /* The same for a module: see module.c. */

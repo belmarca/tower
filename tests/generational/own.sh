@@ -63,11 +63,25 @@ try 64 "copying or generational, not fast" "$tower" --gc=fast main.scm
 try 64 "TOWER_GC is fast" env TOWER_GC=fast "$tower" main.scm
 try 64 "only with the copying collector" "$tower" --gc=generational record main.scm
 try 64 "only with the copying collector" "$tower" --gc=generational explore main.scm
-# A running program that loads code for the other one; and what the linker says of a module for the other one
+# A running program that loads code for the other one
 try 65 "undefined symbol: card_of_generational_collector" env TOWER_GC=generational "$root/build/tower-compiler" --library "$root/lib/" --run main.scm
 try 65 "another garbage collector" env TOWER_GC= "$root/build/tower-compiler-generational" --library "$root/lib/" --run main.scm
-gcc -std=gnu23 -w -I"$root/runtime/c" main.c "$root"/runtime/c/*.c -o mixed -lm -lpthread >out 2>&1 && { failed=$((failed + 1)); echo "FAILED: linked with the runtime for the other collector"; }
-grep -q linked_modules out || { failed=$((failed + 1)); cat out; }
+# The linker, without bin/tower, in both directions: C without marks would run with the generational runtime, and lose objects now and then.
+# Modules, too: their program would do nothing. And what fits is accepted, so that we do not see just any mistake.
+refuses() {                             # text file.c... : it says that, and makes no program
+    text=$1; shift
+    rm -f mixed
+    if gcc -std=gnu23 -w -I"$root/runtime/c" "$@" -o mixed -lm -lpthread >out 2>&1 || ! grep -qF -- "$text" out; then
+        failed=$((failed + 1)); echo "FAILED: linked, or without the words $text: $*"; head -20 out
+    fi
+}
+try 0 "" env TOWER_GC= "$tower" -c main.scm -o plain.c
+printf '#include "vm.h"\nLINKED_MODULES(0);\n' >modules.c
+refuses "undefined reference to \`f__main'" main.c "$root/build/runtime.a"
+refuses "undefined reference to \`f__main_generational'" plain.c "$root/build/runtime-generational.a"
+refuses "multiple definition of \`linked_modules'" main.c modules.c "$root/build/runtime-generational.a"
+try 0 "" gcc -std=gnu23 -w -I"$root/runtime/c" main.c "$root/build/runtime-generational.a" -o fits -lm -lpthread
+try 0 "generations: " ./fits
 
 [ $failed = 0 ] && echo "the choice of the collector: ok"
 exit $failed

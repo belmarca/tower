@@ -86,7 +86,8 @@ The pieces of old stacks that have been returned to are left out only then (`wit
 ## Nothing gets mixed
 
 Code for one collector must not run with the other: without marks, objects would disappear. The generated C starts with `#define GENERATIONAL 1`; from that,
-`bin/tower` knows which runtime it needs. The linker refuses to put together what does not fit, as the modules have other names in C. A running program that loads a
+`bin/tower` knows which runtime it needs. The linker refuses to put together
+what does not fit, in both directions, also without `bin/tower`: the main procedure and the modules have other names in C (`f__main` in vm.h, module.c). A running program that loads a
 module compiled for the other one says so. Compiled modules of both kinds can be there at the same time (`.tower/` and `.tower/generational/`), and each has its own
 archive of the library. The REPL and `tower run` load code into the compiler itself. So there are compilers that run with the generational collector,
 `build/tower-compiler-generational` and `build/tower-r7rs-generational`; `bin/tower` has them made when they are first needed. They write the same C.
