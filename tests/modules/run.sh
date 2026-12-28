@@ -13,6 +13,7 @@ tmp=$(mktemp -d) || exit 1
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 unset TOWER_CACHE
+[ "$TOWER_GC" = generational ] && modules=.tower/generational || modules=.tower      # where compiled modules are
 failed=0
 fail() { failed=$((failed + 1)); echo "FAILED: $1"; }
 
@@ -96,7 +97,7 @@ mkdir -p "$tmp/other/place" && cp -r "$here/all" "$tmp/other/place/all" && cd "$
 for f in shapes facade counter macros; do
     echo "(use \"$f.scm\")" >one.scm; "$tower" run one.scm >/dev/null 2>&1 || fail "$f alone"
 done
-"$tower" run main.scm >/dev/null 2>&1; rm -r .tower/one.*
+"$tower" run main.scm >/dev/null 2>&1; rm -r $modules/one.*
 for f in $(find . -path "*/.tower/*" -type f); do cmp "$f" "$tmp/all/$f" || fail "not reproducible: $f"; done
 echo "modules: reproducible"
 
@@ -112,12 +113,12 @@ echo '(export text) (define (text) (string-trim (include-string "texts/t.txt")))
 echo '(use "a.scm") (export c big) (define (c x) (list (big x)))' >c.scm
 as_from_nothing() {     # is all C what it would be if nothing had been compiled before?
     cp -r . ../nothing; rm -r ../nothing/.tower
-    (cd ../nothing && "$tower" run main.scm >/dev/null 2>&1; for f in .tower/*.c; do cmp "$f" "../again/$f"; done); rm -r ../nothing
+    (cd ../nothing && "$tower" run main.scm >/dev/null 2>&1; for f in $modules/*.c; do cmp "$f" "../again/$f"; done); rm -r ../nothing
 }
 compiled() {   # what; runs main.scm and shows what has been compiled
     touch "$tmp/before"; sleep 0.02
     result=$("$tower" run main.scm 2>&1)
-    echo "$1: $result; compiled:" $(find .tower -maxdepth 1 \( -name '*.o' -o -name '*.run' \) -newer "$tmp/before" | sed 's/.*\///; s/\.[a-z]*$//' | sort)
+    echo "$1: $result; compiled:" $(find $modules -maxdepth 1 \( -name '*.o' -o -name '*.run' \) -newer "$tmp/before" | sed 's/.*\///; s/\.[a-z]*$//' | sort)
 }
 {
     compiled "at first"
@@ -132,8 +133,8 @@ compiled() {   # what; runs main.scm and shows what has been compiled
     echo two >texts/t.txt;                                                 compiled "an included text"
     CFLAGS=-DNOTHING compiled "other options"
     compiled "the first options"
-    rm .tower/c.o;                                                         compiled "a file has disappeared"
-    echo broken >.tower/b.interface;                                       compiled "a damaged interface"
+    rm $modules/c.o;                                                         compiled "a file has disappeared"
+    echo broken >$modules/b.interface;                                       compiled "a damaged interface"
     mv b.scm d.scm; echo '(export b) (define (b x) (quote b))' >b.scm;     compiled "another file"
 } >"$tmp/out"
 check again
@@ -194,9 +195,9 @@ cp large.scm lib/large.scm; echo "(export $(seq -f f%.0f 200 | tr '\n' ' '))" >>
 echo '(use "lib/large.scm") (print (f1 1) (f77 1) (f199 2))' >l.scm
 parts() {   # expected-number what: how many parts are new, that with the data among them?
     touch before; sleep 0.02; "$tower" -s l.scm -o l1 2>/dev/null
-    n=$(find lib/.tower/large.parts -newer before -name '*.o' | wc -l); [ "$n" -le "$1" ] || fail "$n parts compiled: $2"
+    n=$(find lib/$modules/large.parts -newer before -name '*.o' | wc -l); [ "$n" -le "$1" ] || fail "$n parts compiled: $2"
 }
-parts 100 "at first"; [ "$(ls lib/.tower/large.parts | wc -l)" -ge 6 ] || fail "a large module in few parts"
+parts 100 "at first"; [ "$(ls lib/$modules/large.parts | wc -l)" -ge 6 ] || fail "a large module in few parts"
 sed -i '3i ;; a comment' lib/large.scm;                 parts 1 "a comment"
 sed -i 's/(f77 (- x 1))/(f77 (- x 1 0))/' lib/large.scm; parts 2 "a procedure"
 echo '(define (unused x) (list x "unused"))' >>lib/large.scm; parts 2 "a new procedure"
@@ -228,19 +229,19 @@ kept "$tower" -s main.scm -o p -Iinc || fail "compiled again: a module with a he
 mkdir 'include dir/deep' other; ln -s "$PWD/include dir/deep" other/link       # other/link/.. is the include dir, not other
 expect "a directory behind a link" 2 both main.scm -Iother/link/..
 kept "$tower" -s main.scm -o p -Iother/link/.. || fail "compiled again: a header behind a link"
-cp .tower/m.interface m.interface; rm -r .tower/m.*; "$tower" "$PWD/main.scm" -o p -Iother/link/..
-cmp .tower/m.interface m.interface || fail "the interface depends on how the main program was named"
+cp $modules/m.interface m.interface; rm -r $modules/m.*; "$tower" "$PWD/main.scm" -o p -Iother/link/..
+cmp $modules/m.interface m.interface || fail "the interface depends on how the main program was named"
 expect "a relative object" 9 both whole.scm -Iinc seven.o
 expect "a relative library" 9 both whole.scm -Iinc -Llibs -lseven
 expect "the same in a whole program" 9 sh -c '"$0" --whole whole.scm -Iinc -Llibs -lseven -o p && ./p' "$tower"
 
 echo '(export f) (define (f) 1)' >pair.scm; echo '(use "pair.scm") (define (g) (f)) (print (g) (list-tail (list f g) 2))' >pairs.scm
-sed -i 's/(f) 1/(f) (print "one") 1/' pair.scm;  "$tower" -s pairs.scm -o p; cp .tower/pair.o one.o; cp .tower/pair.interface one.interface; cp pair.scm one.scm
+sed -i 's/(f) 1/(f) (print "one") 1/' pair.scm;  "$tower" -s pairs.scm -o p; cp $modules/pair.o one.o; cp $modules/pair.interface one.interface; cp pair.scm one.scm
 sed -i 's/"one"/"two"/' pair.scm;                "$tower" -s pairs.scm -o p
-cp .tower/pair.interface two.interface
-cp one.o .tower/pair.o;                          expect "the object of another compiler" "two
+cp $modules/pair.interface two.interface
+cp one.o $modules/pair.o;                          expect "the object of another compiler" "two
 1()" both pairs.scm
-cp one.scm pair.scm; cp one.interface .tower/pair.interface; expect "the interface of another compiler" "one
+cp one.scm pair.scm; cp one.interface $modules/pair.interface; expect "the interface of another compiler" "one
 1()" both pairs.scm
 
 # ---- A symbol is one object, whoever has it: the main program and modules, the library, or made at run time
@@ -260,7 +261,7 @@ symbols="(6 list my-variable 7 #t #t)(7 list my-variable 7 #t #t)(#t #t #t)
 ((99999 . 99999))"
 expect "symbols" "$symbols" both main.scm
 expect "symbols, tower run" "$symbols" "$tower" run main.scm
-grep -q "[^_]GLOBAL(my_variable)" .tower/main.main.c || fail "a variable of the main program is not addressed directly"
+grep -q "[^_]GLOBAL(my_variable)" $modules/main.main.c || fail "a variable of the main program is not addressed directly"
 
 # ---- A file saved while it is being compiled, here by a macro in it: that is an error, and the next time
 # the new text counts. So the interface must not say that what was compiled is the new text.
@@ -290,9 +291,9 @@ old='((square 1 1) (rectangle 1 2 2) (more 1 (2 3)) (rectangle 1 2 2))'
 three() { expect "$1, tower run" "$2" "$tower" run main.scm; expect "$1, separate" "$2" both main.scm; expect "$1, whole" "$2" sh -c '"$0" --whole main.scm -o p && ./p' "$tower"; }
 three "clauses" "$old
 no$old"
-direct() { grep -q 'area[A-Za-z0-9_]*clause2' .tower/main.main.c; }
+direct() { grep -q 'area[A-Za-z0-9_]*clause2' $modules/main.main.c; }
 direct || fail "a clause of another module is not called directly"
-cp .tower/m.interface clauses.interface
+cp $modules/m.interface clauses.interface
 # Now the module assigns it: then what counts is what the variable has
 sed -i "s/^(define (change).*/(define (change) (set! area (lambda l (cons 'new l))) 'yes)/" m.scm
 three "clauses, assigned" "$old
@@ -300,13 +301,13 @@ yes((new 1) (new 1 2) (new 1 2 3) (new 1 2))"
 direct && fail "a clause of a variable that is assigned is called directly"
 # The interface of before, which knows clauses, with a module that has none
 cp first.scm m.scm; echo "(define area (lambda l (cons 'one l)))" >part.scm
-"$tower" main.scm -o p >/dev/null 2>&1; cp clauses.interface .tower/m.interface
+"$tower" main.scm -o p >/dev/null 2>&1; cp clauses.interface $modules/m.interface
 three "clauses, an old interface" "((one 1) (one 1 2) (one 1 2 3) (one 1 2))
 no((one 1) (one 1 2) (one 1 2 3) (one 1 2))"
 # And the other way round
-cp .tower/m.interface one.interface; cp part1.scm part.scm; three "clauses again" "$old
+cp $modules/m.interface one.interface; cp part1.scm part.scm; three "clauses again" "$old
 no$old"
-cp one.interface .tower/m.interface; three "clauses, an interface without them" "$old
+cp one.interface $modules/m.interface; three "clauses, an interface without them" "$old
 no$old"
 # Procedures of the library that a program uses only as values: the linker keeps what the program names, and leaves out
 # the rest of the library.
@@ -404,7 +405,7 @@ if [ "$(id -u)" != 0 ]; then
 fi
 export TOWER_CACHE="$tmp/cache/new directory"
 "$tower" run main.scm >"$tmp/out" 2>&1; "$tower" -s main.scm -o "$tmp/cached" && "$tmp/cached" | cmp - "$tmp/out" || fail "TOWER_CACHE"
-[ "$(ls "$TOWER_CACHE"/*.interface | wc -l)" = 4 ] || { fail "files in TOWER_CACHE"; ls "$TOWER_CACHE"; }
+[ "$(ls "$TOWER_CACHE${modules#.tower}"/*.interface | wc -l)" = 4 ] || { fail "files in TOWER_CACHE"; ls "$TOWER_CACHE"; }
 unset TOWER_CACHE
 echo "modules: TOWER_CACHE ok"
 
@@ -413,7 +414,7 @@ echo "modules: TOWER_CACHE ok"
 mkdir "$tmp/long" && cd "$tmp/long"
 long() { echo "(export f) (define (f x)"; for i in $(seq "$1"); do echo "  (print x \"$i\" (list 'a 'b 'c x))"; done; echo "  x)"; }
 echo '(use "m.scm") (f 1)' >main.scm
-for n in 50 100; do long $n >m.scm; "$tower" run main.scm >/dev/null 2>"$tmp/out" || { fail "long"; cat "$tmp/out"; }; wc -c <.tower/m.c >$n; done
+for n in 50 100; do long $n >m.scm; "$tower" run main.scm >/dev/null 2>"$tmp/out" || { fail "long"; cat "$tmp/out"; }; wc -c <$modules/m.c >$n; done
 [ "$(cat 100)" -lt $((3 * $(cat 50))) ] || fail "the C code grows too much: $(cat 50) and $(cat 100) bytes"
 echo "modules: size ok"
 
@@ -435,7 +436,7 @@ for i in 1 2 3 4 5; do
     for j in 1 2 3; do { "$tower" run main.scm >"$tmp/out.$j" 2>&1; } & done; wait
     for j in 1 2 3; do cmp "$tmp/out.$j" "$tmp/expected" || { fail "at the same time"; cat "$tmp/out.$j"; }; done
 done
-ls .tower | grep new && fail "directories left behind"
+ls $modules | grep new && fail "directories left behind"
 echo "modules: several compilers at the same time ok"
 
 # ---- Random programs of several modules, changed step by step (see projects.py, which can do much more).
