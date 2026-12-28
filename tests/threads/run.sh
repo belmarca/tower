@@ -40,7 +40,7 @@ variant cleanup-tiny "-O2 -DBLOCK_BYTES=32768" cleanup &
 variant seeing -O2 seeing &
 wait
 variant fair-tiny "-O2 -DBLOCK_BYTES=32768" fair &
-variant fair-races "-O1 -g -fsanitize=thread" fair &
+[ "$QUICK" ] || variant fair-races "-O1 -g -fsanitize=thread" fair &
 variant records-plain -O2 records &
 variant records-tiny "-O2 -DBLOCK_BYTES=32768" records &
 wait
@@ -49,9 +49,9 @@ wait
 [ "$QUICK" ] || variant records-races "-O1 -g -fsanitize=thread" records &
 wait
 variant priorities-tiny "-O2 -DBLOCK_BYTES=32768" priorities &
-variant priorities-checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" priorities &
-variant priorities-addresses "-O1 -g -fsanitize=address,undefined -DBLOCK_BYTES=65536" priorities &
-variant priorities-races "-O1 -g -fsanitize=thread" priorities &
+[ "$QUICK" ] || variant priorities-checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" priorities &
+[ "$QUICK" ] || variant priorities-addresses "-O1 -g -fsanitize=address,undefined -DBLOCK_BYTES=65536" priorities &
+[ "$QUICK" ] || variant priorities-races "-O1 -g -fsanitize=thread" priorities &
 wait
 
 export TSAN_OPTIONS="suppressions=$here/tsan.supp"
@@ -93,6 +93,7 @@ done
 echo "threads: seeing done"
 # Nobody starves: if somebody does, this does not end.
 for v in fair-tiny fair-races; do
+    left_out $v && continue
     for cores in 1 3 ""; do
         TOWER_CORES=$cores "$limited" 300 "$tmp/$v" >"$tmp/out" 2>&1 && grep -q '^fair: done' "$tmp/out" ||
             { failed=$((failed + 1)); echo "FAILED: $v, cores: ${cores:-all}"; show "$tmp/out"; }
@@ -101,6 +102,7 @@ for v in fair-tiny fair-races; do
 done
 # With priorities, all is different: one heap for all processors. If a thread that is to run first does not, this may not end.
 for v in priorities-tiny priorities-checked priorities-addresses priorities-races; do
+    left_out $v && continue
     for cores in 1 3 ""; do
         for i in $(seq $rounds); do
             TOWER_CORES=$cores "$limited" 300 "$tmp/$v" >"$tmp/out" 2>&1 && grep -q '^priorities: done' "$tmp/out" ||

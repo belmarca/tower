@@ -37,14 +37,11 @@
         ((thread-ok? t) (thread-result t))
         ((eq? (thread-result t) %terminated) (r7:error "thread-join: it has been ended by thread-terminate!:" t))
         (else (%with-binding 'failed-thread t (lambda () (r7:raise (thread-result t)))))))
-(define (r7:touch t . limit) (apply r7:thread-join t limit))
+(define (r7:touch t . limit) (if (null? limit) (r7:thread-join t) (apply r7:thread-join t limit)))
 
-(define (r7:mutex-lock! m . limit)
-  (if (null? limit) (mutex-lock! m) (or (mutex-lock! m 0) (%lock-until! m (%limit limit)))))
-(define (r7:channel-send! c x . limit)
-  (if (null? limit) (channel-send! c x) (or (%try-send c x) (%send-later! c x (%limit limit)))))
-(define (r7:channel-receive! c . limit)
-  (if (null? limit) (channel-receive! c) (%receive! c (%limit limit) (%otherwise limit))))
+(define (r7:mutex-lock! m . limit) (if (null? limit) (%lock! m) (%lock-until! m (%limit limit))))
+(define (r7:channel-send! c x . limit) (if (null? limit) (%send! c x) (%send-until! c x (%limit limit))))
+(define (r7:channel-receive! c . limit) (if (null? limit) (%receive! c) (%receive-until! c (%limit limit) (%otherwise limit))))
 
 ;; f is applied like by `map', each time in a thread of its own. An error is reported, or handled,
 ;; only here: see `%spawn-helper'.
@@ -71,7 +68,9 @@
 ;; The mutex is not ours while we wait. Whoever makes us leave from here, by an exception
 ;; or a continuation, will find it locked, as those inside of `with-mutex' expect.
 (define (r7:wait-in! room m . limit)
-  (let ((until (%limit limit)))
-    (r7:dynamic-wind (lambda () #f) (lambda () (%wait-in! room m until)) (lambda () (%keep! m)))))
+  (if (null? limit)
+      (r7:dynamic-wind (lambda () #f) (lambda () (%wait-in! room m)) (lambda () (%keep! m)))
+      (let ((until (%limit limit)))
+        (r7:dynamic-wind (lambda () #f) (lambda () (if until (%wait-in-until! room m until) (%wait-in! room m))) (lambda () (%keep! m))))))
 
 (define (r7:thread-receive . limit) (apply r7:channel-receive! (%mail (current-thread)) limit))

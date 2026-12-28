@@ -113,15 +113,18 @@ static int occupied(struct queue *q)
     return __atomic_load_n(&q->head, __ATOMIC_ACQUIRE) != __atomic_load_n(&q->tail, __ATOMIC_ACQUIRE);
 }
 
-static void add(struct queue *q, word thread)           /* q is ours */
+static __attribute__((noinline)) struct ring *enlarge(struct queue *q, size_t head, size_t tail)
+{
+    struct ring *r = q->ring, *larger = new_ring(2 * r->size, r);
+    for (size_t i = head; i != tail; i++) larger->slot[i & (larger->size - 1)] = r->slot[i & (r->size - 1)];
+    __atomic_store_n(&q->ring, larger, __ATOMIC_RELEASE);
+    return larger;
+}
+static inline __attribute__((always_inline)) void add(struct queue *q, word thread)     /* q is ours */
 {
     struct ring *r = q->ring;
     size_t head = __atomic_load_n(&q->head, __ATOMIC_ACQUIRE), tail = q->tail;
-    if (UNLIKELY(tail - head == r->size)) {
-        struct ring *larger = new_ring(2 * r->size, r);
-        for (size_t i = head; i != tail; i++) larger->slot[i & (larger->size - 1)] = r->slot[i & (r->size - 1)];
-        __atomic_store_n(&q->ring, r = larger, __ATOMIC_RELEASE);
-    }
+    if (UNLIKELY(tail - head == r->size)) r = enlarge(q, head, tail);
     __atomic_store_n(&r->slot[tail & (r->size - 1)], thread, __ATOMIC_RELAXED);
     __atomic_store_n(&q->tail, tail + 1, __ATOMIC_RELEASE);
 }
@@ -327,6 +330,15 @@ static void choose(struct processor *P, word thread, double rank, double boosted
     __atomic_store_n(&P->slice, quantum == FALSE ? SLICE : (int)UNFIX(quantum), __ATOMIC_RELAXED);
 }
 
+static __attribute__((noinline)) void push_ranked(word thread, int class)
+{
+    pthread_mutex_lock(&ranked_lock);
+    add_ranked(thread, class);
+    note_highest();
+    make_room();
+    pthread_mutex_unlock(&ranked_lock);
+}
+
 /* Returns true if another processor must be told, with wake_all. */
 static int push(struct processor *P, word thread, int class)
 {
@@ -337,14 +349,7 @@ static int push(struct processor *P, word thread, int class)
         push_ready(h);
         return owner != P;
     }
-    if (RANKED()) {
-        pthread_mutex_lock(&ranked_lock);
-        add_ranked(thread, class);
-        note_highest();
-        make_room();
-        pthread_mutex_unlock(&ranked_lock);
-        return 0;
-    }
+    if (RANKED()) return push_ranked(thread, class), 0;
     if (class == SPENT) add_shared(thread, SPENT);
     else add(&queues[P->id][class], thread);
     return 0;

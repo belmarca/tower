@@ -141,7 +141,7 @@
 ;; signal handler that raises an error would bring us back here.
 (define (%finish-thread t ok? result) (%hold!) (%has-ended! t ok? result) (%schedule))
 (define (%has-ended! t ok? result)
-  (%abandon-all! t)
+  (if (thread-more t) (%abandon-all! t))
   (set-thread-ok?! t ok?)
   (set-thread-result! t result)
   (if (thread-name t) (%unregister! t))
@@ -150,7 +150,7 @@
       (if (%record-word-cas! t %thread:waiting waiting #t)
           (for-each %ready! (reverse waiting))  ; who came first goes first
           (loop))))
-  (%abandon-all! t))                    ; there may be a list now: see %own!
+  (if (thread-more t) (%abandon-all! t)))        ; there may be a list now: see %own!
 
 (define (%name->string x) (with-output-to-string (lambda () (display x))))
 
@@ -197,18 +197,18 @@
 ;; makes that wait start over, and does no harm. Whether time is up only the clock decides.
 (define-record timed what timer)        ; what a thread waits for, with a limit
 
-(define (%wait-until x enter until)     ; until: in nanoseconds, or #f
-  (if (not until) (%wait x enter)
-      (let* ((me (current-thread)) (timer (make-thread (lambda () (%hold!) (%wake-early! me) (%schedule)) #f '() #f #f #f #f #f #f)))
-        (let ((woken (%wait (make-timed x timer)
-                       (lambda (me)
-                         (%sleep-until timer until)
-                         (let ((value (enter me)))
-                           ;; The timer may have come before we were there.
-                           (if (and (eq? value #t) (%late? until)) (%wake-early! me))
-                           value)))))
-          (%cancel-sleep timer)
-          woken))))
+(define (%wait-until x enter until) (if until (%wait-no-longer x enter until) (%wait x enter)))  ; until: in nanoseconds, or #f. Small: to be inlined
+(define (%wait-no-longer x enter until)
+  (let* ((me (current-thread)) (timer (make-thread (lambda () (%hold!) (%wake-early! me) (%schedule)) #f '() #f #f #f #f #f #f)))
+    (let ((woken (%wait (make-timed x timer)
+                   (lambda (me)
+                     (%sleep-until timer until)
+                     (let ((value (enter me)))
+                       ;; The timer may have come before we were there.
+                       (if (and (eq? value #t) (%late? until)) (%wake-early! me))
+                       value)))))
+      (%cancel-sleep timer)
+      woken)))
 (define (%late? until) (and until (>= (%clock) until)))
 (define (%until limit) (if (and (pair? limit) (car limit)) (%from-now (car limit)) #f))    ; limit: the rest of the arguments
 
@@ -311,7 +311,8 @@
 ;; The same queue, if it is not empty, with a front that is not empty.
 (define (%queue-ready q) (if (null? (car q)) (cons (reverse (cdr q)) '()) q))
 (define (%queue-first q) (caar q))      ; of a ready queue
-(define (%threads-ready q) (if %ranking ((%ranking-ref 0) q) (%queue-ready q)))
+(define (%threads-ready q) (if %ranking (%by-rank q) (%queue-ready q)))
+(define (%by-rank q) ((%ranking-ref 0) q))
 (define (%queue-rest q) (cons (cdar q) (cdr q)))
 
 ;;; ---------------------------------------------------------------- Mutexes
@@ -339,27 +340,27 @@
           (else (%enter-mutex! m me)))))
 
 ;; #t once we have it, or #f if the time is over. Without a limit it is `%lock!', so that programs which only print do not contain time limits.
-(define (mutex-lock! m . limit)
-  (or (%record-word-cas! m 1 #f (or (%thread) #t))
-      (if (null? limit) (%lock-later! m) (%lock-until! m (%until limit)))))
-(define (%lock! m) (if (not (%record-word-cas! m 1 #f (or (%thread) #t))) (%lock-later! m)))
+(define (mutex-lock! m . limit) (if (null? limit) (%lock! m) (%lock-until! m (%until limit))))
+(define (%lock! m) (or (%record-word-cas! m 1 #f (or (%thread) #t)) (%lock-later! m)))
 (define (%lock-later! m)
   (or (not (eq? (%wait m (lambda (me) (%lock-or-enter! m me))) 'again))
       (%record-word-cas! m 1 #f (%thread))
       (%lock-later! m)))
 (define (%lock-until! m until)
-  (cond ((not until) (%lock-later! m))
+  (cond ((%record-word-cas! m 1 #f (or (%thread) #t)) #t)
         ((%late? until) #f)
-        ((not (eq? (%wait-until m (lambda (me) (%lock-or-enter! m me)) until) 'again)) #t)
-        ((%record-word-cas! m 1 #f (%thread)) #t)
-        (else (%lock-until! m until))))
+        ((eq? (%wait-until m (lambda (me) (%lock-or-enter! m me)) until) 'again) (%lock-until! m until))
+        (else #t)))
 (define (%lock-or-enter! m me)          ; #f if we got it after all
   (cond ((%enter-mutex! m me) #t)
         ((%record-word-cas! m 1 #f me) #f)
         (else (%lock-or-enter! m me))))
 
 ;; If somebody waits, the mutex becomes theirs without being free in between.
-(define (mutex-unlock! m) (if (not (%unlock! m)) (error "mutex-unlock!: not locked")))
+(define (mutex-unlock! m)
+  (let ((state (mutex-state m)))
+    (if (not (and state (not (pair? state)) (%record-word-cas! m 1 state #f)))     ; as a rule, nobody waits
+        (if (not (%unlock! m)) (error "mutex-unlock!: not locked")))))
 (define (%unlock! m)                    ; #f if it is not locked
   (let ((state (mutex-state m)))
     (cond ((not state) #f)
@@ -428,8 +429,8 @@
 ;; are waiting for in a loop. We have m again also if an error makes us leave. #f if the time was over, else #t.
 (define (wait-in! room m . limit)
   (let ((until (%until limit)))
-    (%on-error (lambda () (%wait-in! room m until)) (lambda () (%keep! m)))))
-(define (%wait-in! room m until)
+    (%on-error (lambda () (if until (%wait-in-until! room m until) (%wait-in! room m))) (lambda () (%keep! m)))))
+(define (%wait-in! room m)
   ;; As soon as we are in the room, somebody can wake us, and we may run elsewhere before
   ;; we have got to unlocking m here. So we stop being its owner before that.
   (define (leave-to! owner)
@@ -441,8 +442,19 @@
           (begin (mutex-unlock! m) #t)
           (enter me))))
   (if (not (%mine? m)) (error "wait-in!: this thread has not locked the mutex"))
-  ;; To be woken for another reason than a notification does no harm.
-  (let ((late? (and (eq? (%wait-until room (lambda (me) (leave-to! room) (enter me)) until) 'again) (%late? until))))
+  (%wait room (lambda (me) (leave-to! room) (enter me)))        ; to be woken for another reason does no harm
+  (%lock! m))                           ; #t
+(define (%wait-in-until! room m until)  ; the same, with a timer: see %wait-no-longer
+  (define (leave-to! owner)
+    (let ((state (mutex-state m)))
+      (if (not (%record-word-cas! m 1 state (if (pair? state) (cons owner (cdr state)) owner))) (leave-to! owner))))
+  (define (enter me)
+    (let ((q (waiting-room-queue room)))
+      (if (%record-word-cas! room 1 q (%queue-add q me))
+          (begin (mutex-unlock! m) #t)
+          (enter me))))
+  (if (not (%mine? m)) (error "wait-in!: this thread has not locked the mutex"))
+  (let ((late? (and (eq? (%wait-no-longer room (lambda (me) (leave-to! room) (enter me)) until) 'again) (%late? until))))
     (%lock! m)
     (not late?)))
 
@@ -546,13 +558,18 @@
           (else (%enter-senders! c w)))))
 
 ;; #t, or #f if the time is over: then x has not been sent.
-(define (channel-send! c x . limit) (or (%try-send c x) (%send-later! c x (%until limit))))
-(define (%send-later! c x until)
+(define (channel-send! c x . limit) (if (null? limit) (%send! c x) (%send-until! c x (%until limit))))
+(define (%send! c x)
   (define (enter me) (set-thread-slot! me x) (or (%enter-senders! c me) 'again))
-  (cond ((%late? until) #f)
-        ((not (eq? (%wait-until c enter until) 'again)) #t)
-        ((%try-send c x) #t)
-        (else (%send-later! c x until))))
+  (cond ((%try-send c x) #t)
+        ((eq? (%wait c enter) 'again) (%send! c x))
+        (else #t)))
+(define (%send-until! c x until)
+  (define (enter me) (set-thread-slot! me x) (or (%enter-senders! c me) 'again))
+  (cond ((%try-send c x) #t)
+        ((%late? until) #f)
+        ((eq? (%wait-until c enter until) 'again) (%send-until! c x until))
+        (else #t)))
 
 ;; Receive a value if that is possible without waiting: leaves it in the slot of
 ;; `me' and returns #t.
@@ -608,18 +625,21 @@
 ;; The next value; the end-of-file object if the channel is closed and empty. (channel-receive! c seconds x): x if none
 ;; comes in time; without x, #f.
 (define (channel-receive! c . limit)
-  (if (null? limit) (%receive! c #f #f) (%receive! c (%until limit) (if (pair? (cdr limit)) (cadr limit) #f))))
-(define (%receive! c until otherwise)
-  (let ((me (current-thread)))
-    (if (or (%try-receive c me) (%receive-later! c me until))
-        (let ((value (thread-slot me))) (set-thread-slot! me #f) value)
-        otherwise)))
-(define (%receive-later! c me until)    ; #t: there is a value in our slot
+  (if (null? limit) (%receive! c) (%receive-until! c (%until limit) (if (pair? (cdr limit)) (cadr limit) #f))))
+(define (%receive! c)
   (define (enter me) (or (%enter-receivers! c me) 'again))
-  (cond ((%late? until) #f)
-        ((not (eq? (%wait-until c enter until) 'again)) #t)
-        ((%try-receive c me) #t)
-        (else (%receive-later! c me until))))
+  (let ((me (current-thread)))
+    (if (and (not (%try-receive c me)) (eq? (%wait c enter) 'again))
+        (%receive! c)
+        (%received me))))
+(define (%received me) (let ((value (thread-slot me))) (set-thread-slot! me #f) value))
+(define (%receive-until! c until otherwise)
+  (define (enter me) (or (%enter-receivers! c me) 'again))
+  (let ((me (current-thread)))
+    (cond ((%try-receive c me) (%received me))
+          ((%late? until) otherwise)
+          ((eq? (%wait-until c enter until) 'again) (%receive-until! c until otherwise))
+          (else (%received me)))))
 
 ;; No more values will be sent. Those on their way can still be received.
 (define (channel-close! c)
