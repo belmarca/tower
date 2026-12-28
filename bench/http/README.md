@@ -5,13 +5,13 @@ comes with Gerbil 0.19, and against small servers in Go (`net/http`) and Node (`
 own benchmark of web servers (vyzo and contributors, GPL 3), which was read and not copied; all code here is ours.
 
 ```
-bench/http/run.py --gerbil DIR                all of it, some 30 minutes
-bench/http/run.py --gerbil DIR --share .1     3 minutes, for a first look: a pause of a collector can fill a whole measurement
+bench/http/run.py --gerbil DIR                all of it, half an hour or more
+bench/http/run.py --gerbil DIR --share .1     some minutes, for a first look: a pause of a collector can fill a whole measurement
 bench/http/run.py --count --workers 1         system calls for each request, with strace
 make check-http                               does the server work? Needs only Python
 ```
 
-What is not installed is left out. `DIR` is a directory in which Gerbil 0.19 has been built with its library and tools. Nothing
+What is not installed is left out. `DIR` is a directory in which Gerbil 0.19 has been built with its library and tools. gxhttpd takes seconds to start, and starts 25 times or more: without it all is much faster. Nothing
 is downloaded; everything runs on 127.0.0.1.
 
 | file | |

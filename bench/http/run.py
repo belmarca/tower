@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The web server of this directory against others: see README.md.
 
-    bench/http/run.py                                   all of it: some 30 minutes
-    bench/http/run.py --share .1                        with a tenth of the time for each measurement: 3 minutes
+    bench/http/run.py                                   all of it: half an hour or more
+    bench/http/run.py --share .1                        with a tenth of the time for each measurement; most of it is then the start of gxhttpd
     bench/http/run.py --system tower,go --workers 1 --only small,calc --mode close
 
     --system S,S     tower, gxhttpd (three times: as it is, and with two larger heaps), go, node; canned: the least that a server in C must do
