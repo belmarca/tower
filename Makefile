@@ -120,9 +120,11 @@ build/%.o: runtime/c/%.c $(HEADERS) | build
 build:
 	mkdir -p build
 
-# ---- Tests: each can run alone; `make check` runs them together, but for what takes minutes: that is in `make check-long`, for now and then.
+# ---- Tests. `make check` is for every day: about a minute. `make check-long` has all the rest: for each night, before benchmarks,
+# and for really big changes; if it finds something, bisect. Each suite can also run alone.
 
-CHECKS = check-library check-programs check-seed check-threads check-compiler check-debug check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-generational
+CHECKS = check-library check-seed check-threads check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects
+MORE = check-programs check-debug check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
 WITH_PARTS = cli compiler modules numbers generational
@@ -136,12 +138,12 @@ endef
 $(foreach s,$(WITH_PARTS),$(eval $(call suite-with-parts,$(s))))
 
 # These have no parts, but know QUICK: `make check-host` is quick, `make check-host.all` is not.
-WITH_QUICK = host http low r7rs threads
-$(WITH_QUICK:%=check-%): export QUICK := yes
+WITH_QUICK = host lib low r7rs threads
+check-library $(WITH_QUICK:%=check-%): export QUICK := yes
 $(WITH_QUICK:%=check-%.all): check-%.all: all
 	@tests/part $* all
 
-LONG = $(foreach s,$(WITH_PARTS),$(call long-parts,$(s))) $(WITH_QUICK:%=check-%.all) check-replay
+LONG = $(foreach s,$(WITH_PARTS),$(call long-parts,$(s))) $(WITH_QUICK:%=check-%.all) $(MORE)
 
 # These use tower record, replay and explore. If it was not made before, each would make it, while others do.
 check-cli.arguments check-cli.languages check-schedules: build/tower-replay build/tower-r7rs-replay build/explore.a
@@ -158,7 +160,6 @@ MAKEFLAGS += -Otarget --no-print-directory
 check: $(CHECKS)
 	@echo "All tests passed. What took longest, in seconds:"; sort -rn build/times | head -n 12; rm -f build/times
 
-# What takes minutes. Not before each commit: if something is found, bisect.
 check-long: $(LONG)
 	@echo "All long tests passed. What took longest, in seconds:"; sort -rn build/times | head -n 12; rm -f build/times
 
@@ -264,4 +265,4 @@ reproduce:
 clean:
 	rm -rf build
 
-.PHONY: all generational quick check check-long $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil fuzz bench reproduce clean
+.PHONY: all generational quick check check-long check-generational $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil fuzz bench reproduce clean

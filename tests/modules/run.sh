@@ -173,7 +173,7 @@ done
 ls $modules | grep new && fail "directories left behind"
 echo "modules: several compilers at the same time ok"
 
-#@ main-kept
+#@ main-kept long
 # ---- The main program is kept, too
 
 mkdir -p "$tmp/main/sub" "$tmp/main/lib" && cd "$tmp/main"
@@ -467,7 +467,7 @@ printf '(1 1)\n(1 1)\n(2 2)\n(1 1)\n(2 2)\n' | cmp - "$tmp/out" && echo "modules
 #@ ahead
 "$here/ahead.sh" || fail "modules side by side"
 
-#@ kept
+#@ kept long
 "$here/kept.sh" || fail "programs that are kept"
 
 #@end

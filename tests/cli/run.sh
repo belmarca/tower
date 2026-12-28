@@ -82,7 +82,7 @@ echo '(display "no project")' >project.scm
 try 64 'there is no project.scm'      tower build
 cd ..
 
-#@ libraries
+#@ libraries long
 # What a library has but nobody uses stays out, and so does what only that needs: with `eval', this would have 3.6 MB.
 mkdir geo; cat >geo/tools.sld <<'END'
 (define-library (geo tools) (export small huge) (import (scheme base) (scheme eval))
@@ -169,7 +169,7 @@ echo '(touch (future 42))' >extended.in
 try 0 '42'                            sh -c "$scheme <extended.in"
 try 0 'unbound variable'              sh -c "$scheme --r7rs <extended.in 2>&1"
 
-#@ files
+#@ files long
 # A file next to the program that has the name of our C code is not ours.
 echo 'precious' >one.c
 try 0 '' tower one.scm -o one
@@ -194,7 +194,7 @@ END
 try 0 '' tower hides.scm -o hides
 try 0 '#t #f 3' ./hides
 
-#@ executables
+#@ executables long
 # Executables contain only what they need of the library: docs/RUNTIME.md. Variables found by name are needed.
 program all.scm <<'END'
 (export-library)
@@ -215,7 +215,7 @@ finds value '(1 2)' "(print ((car (map symbol-value '(list-tail))) '(0 1 2) 1))"
 finds evaluated '(2 3)' "(print (eval-core '(call (global list-tail) (quote (1 2 3)) (quote 1))))"
 finds described 'procedure list-index (ok? l), from lib/' "(describe 'list-index)"
 finds traced '(list-tail (0 1 2) 1)' "(trace 'list-tail) ((symbol-value 'list-tail) (list 0 1 2) 1)"
-#@ constants
+#@ constants long
 # Constants are the same object wherever they are used, and may be changed: then they refer to the heap.
 finds constant '#t ((new 1) 2 #((new 2) 0)) #t' '(define (l) (quote (1 2 #(0 0)))) (define (same) (l)) (define (vector-of l) (caddr l))
     (set-car! (l) (list (string->symbol "new") 1)) (vector-set! (vector-of (l)) 0 (list (string->symbol "new") 2))
@@ -223,7 +223,7 @@ finds constant '#t ((new 1) 2 #((new 2) 0)) #t' '(define (l) (quote (1 2 #(0 0))
     (print (eq? (l) (same)) " " (l) " " (> (%gc-count) 0))'
 echo '(export find) (define (find s) (symbol-value (string->symbol s)))' >finder.scm
 finds module '(1 2)' '(use "finder.scm") (print ((find "list-tail") (list 0 1 2) 1))'
-#@ unicode
+#@ unicode long
 program names7.scm <<'END'
 (import (scheme base) (scheme write) (scheme eval))
 (display ((eval 'list-tail (environment '(scheme base))) '(0 1 2) 1))
@@ -241,7 +241,7 @@ END
 tower hello7.scm -o hello7; try 0 hello ./hello7
 tower letters7.scm -o letters7; try 0 '(#t #f)' ./letters7
 [ $(($(wc -c <letters7) - $(wc -c <hello7))) -gt 20000 ] || { failed=$((failed + 1)); echo "FAILED: hello7 has the tables of Unicode"; }
-#@ first-values
+#@ first-values long
 # Variables of the library whose first value is a constant, in a library that has some more of them, compiled with -O0.
 constants=$here/constants tree=$tmp/tree
 mkdir -p "$tree/build"; cp -r "$root/bin" "$root/runtime" "$root/lib" "$tree"
@@ -255,7 +255,7 @@ for program in main names module own assigns; do
 done >constants.out
 cmp constants.out "$constants/expected" || { failed=$((failed + 1)); diff "$constants/expected" constants.out; }
 number=$((number + 1))
-#@ linkers
+#@ linkers long
 # Another linker, or an older one, drops nothing; the rest is the same.
 echo "(print 'sort \" \" ((symbol-value 'list-tail) '(0 1 2) 1) \" \" (symbol-bound? 'list-index) \" \" (symbol-bound? 'zork))" >quoted.scm
 for flags in -Wl,-z,nostart-stop-gc -Wl,--no-gc-sections -fuse-ld=gold; do
@@ -263,7 +263,7 @@ for flags in -Wl,-z,nostart-stop-gc -Wl,--no-gc-sections -fuse-ld=gold; do
     LDFLAGS=$flags tower quoted.scm -o quoted; try 0 'sort (1 2) #t #f' ./quoted
 done
 
-#@ ends
+#@ ends long
 # Files that are open when the program ends, in whichever way, are complete.
 program ends.scm <<'END'
 (define how (string->symbol (car (command-line))))
@@ -393,18 +393,18 @@ try 65 'twice.scm:3: warning: f is defined twice, before at twice.scm:1' tower -
 cp -r "$root/lib" lib-with-effect; echo '(set! %operand-rules 1)' >>lib-with-effect/errors.scm
 echo 1 >nothing.scm
 try 65 "lib/errors.scm:$(wc -l <lib-with-effect/errors.scm): only definitions can be in the library" "$root/build/tower-compiler" nothing.scm --library lib-with-effect/ -o nothing.c
-#@ numbers-of-arguments
+#@ numbers-of-arguments long
 # the library's procedures, which are not in the program: too few, too many, in a procedure not called
 wrong_number '(define (f k) (table-ref (make-table) k)) (print "fine")' 'wrong.scm:1: warning: table-ref takes 3 arguments, here it gets 2' ''
 wrong_number '(print "fine") (string-split "a b")' 'wrong.scm:1: warning: string-split takes 2 arguments, here it gets 1' 'takes 2 arguments (s separator), got 1'
 wrong_number '(define (f . l) (string-upcase "a" l)) (print (f))' 'wrong.scm:1: warning: string-upcase takes 1 argument, here it gets 2' 'takes 1 argument (s), got 2'
 wrong_number '(print (string-join))' 'wrong.scm:1: warning: string-join takes 2 arguments, here it gets 0' 'takes 2 arguments (strings separator), got 0'
-#@ numbers-in-r7rs
+#@ numbers-in-r7rs long
 wrong_number '(import (scheme base) (scheme write)) (define (f k) (list-tail k)) (display "fine")' 'wrong number of arguments in call to list-tail' ''
 wrong_number '(import (scheme base) (scheme write)) (display "fine") (list-tail (list 1))' 'wrong number of arguments in call to list-tail' 'takes 2 arguments (l k), got 1'
 wrong_number "(print \"fine\") (define (g k) (if (= k 1) 'right (odd?))) (print (g 1))" 'wrong.scm:1: warning: odd? takes 1 argument, here it gets 0' ''
 wrong_number '(print "fine") (let ((f parallel-map)) (f))' 'wrong number of arguments in call to parallel-map' 'takes 2 arguments (f l), got 0'
-#@ inlined
+#@ inlined long
 # A procedure that got inlined may also call what it was given in ways that are wrong, but not reached.
 program fits.scm <<'END'
 (define (both) (values 1 2))
@@ -465,7 +465,7 @@ END
 wrong_number '(use "wrong-module.scm") (print "fine") (print (not-taken 1)) (through)' '' 'takes 2 arguments (f l), got 0'
 echo '(use "wrong-module.scm") (print (not-taken 1)) (never 1)' >typed
 try 0 'takes 2 arguments (t k), got 1' sh -c 'tower <typed 2>&1'
-#@ backtraces
+#@ backtraces long
 # Backtraces show procedures that were inlined, in all modes, and from other modules
 program inlined.scm <<'END'
 (define (total l)
@@ -482,7 +482,7 @@ backtrace inlined-r7.scm '0 in total (inlined-r7.scm:2)' '1 in show (inlined-r7.
 echo '(export second) (define (second l) (car (cdr l)))' >inlined-part.scm
 echo '(use "inlined-part.scm") (define (twice l) (+ 1 (second l))) (print (twice (list 1)))' >inlined-main.scm
 backtrace inlined-main.scm '0 in second (inlined-part.scm)' '1 in twice (inlined-main.scm:1)' '2 in %main'
-#@ backtraces-more
+#@ backtraces-more long
 # in a loop, at a call, and in a tail call
 program inlined-loop.scm <<'END'
 (define (item v i) (vector-ref v (+ i i)))
@@ -670,7 +670,7 @@ if command -v python3 >/dev/null; then
     "$root/tests/compiler/fuzz/mistakes.py" --count 20 --modes run,repl --jobs 2 || failed=$((failed + 1))
 fi
 
-#@ kept
+#@ kept long
 "$here/parts.sh" || failed=$((failed + 1))
 
 #@ leftovers long

@@ -11,6 +11,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 full= numbers=1000 fuzz=3000 limit=600
 if [ "$1" = -f ]; then full=full numbers=20000 fuzz=100000 limit=1800; shift; fi
 runner=${1:-$here/../../tools/compile-and-run}
+[ "$QUICK" ] && runner="$here/../../bin/tower run"      # in `make check': the library that is there already
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too

@@ -5,11 +5,18 @@
 export TOWER_LANGUAGE=core              # of files without imports
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/../..
-rounds=2; [ "$QUICK" ] && rounds=1; [ "$1" = -f ] && rounds=30
+rounds=2; [ "$1" = -f ] && rounds=30
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 "$root/bin/tower" -c "$here/stress.scm" -o "$tmp/stress.c" || exit 1
+if [ "$QUICK" ]; then                   # in `make check': only this
+    ${CC:-gcc} -std=gnu23 -w -O1 -I"$root/runtime/c" "$tmp/stress.c" "$root"/build/runtime.a -o "$tmp/stress" -lpthread -lm || exit 1
+    for cores in 1 3 ""; do
+        TOWER_CORES=$cores "$here/../limited-run" 100 "$tmp/stress" >"$tmp/out" 2>&1 || { echo "FAILED: stress, cores: ${cores:-all}"; tail -n 20 "$tmp/out"; exit 1; }
+    done
+    echo "threads: the quick test passed"; exit 0
+fi
 "$root/bin/tower" -c "$here/input.scm" -o "$tmp/input.c" || exit 1
 "$root/bin/tower" -c "$here/start.scm" -o "$tmp/start.c" || exit 1
 "$root/bin/tower" -c "$here/ports.scm" -o "$tmp/ports.c" || exit 1
@@ -24,42 +31,40 @@ trap 'exit 1' HUP INT TERM                  # with the line above: clean up then
 variant() {                             # name flags [program]
     ${CC:-gcc} -std=gnu23 -w -I"$root/runtime/c" $2 "$tmp/${3:-stress}.c" "$root"/runtime/c/*.c -o "$tmp/$1" -lpthread -lm
 }
-# With QUICK=yes (`make check'), neither sanitizers nor checks of the whole heap.
-left_out() { case $QUICK$1 in yes*checked|yes*addresses|yes*races) ;; *) false ;; esac; }
 variant plain -O2 &
 variant tiny "-O2 -DBLOCK_BYTES=32768" &
-[ "$QUICK" ] || variant checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" &
-[ "$QUICK" ] || variant addresses "-O1 -g -fsanitize=address,undefined" &
-[ "$QUICK" ] || variant races "-O1 -g -fsanitize=thread" &
+variant checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" &
+variant addresses "-O1 -g -fsanitize=address,undefined" &
+variant races "-O1 -g -fsanitize=thread" &
 variant start "-O2 -DBLOCK_BYTES=32768" start &
 variant input-plain -O2 input &
-[ "$QUICK" ] || variant input-races "-O1 -g -fsanitize=thread" input &
+variant input-races "-O1 -g -fsanitize=thread" input &
 variant ports-tiny "-O2 -DBLOCK_BYTES=32768" ports &
-[ "$QUICK" ] || variant ports-races "-O1 -g -fsanitize=thread" ports &
+variant ports-races "-O1 -g -fsanitize=thread" ports &
 variant cleanup-tiny "-O2 -DBLOCK_BYTES=32768" cleanup &
-[ "$QUICK" ] || variant cleanup-races "-O1 -g -fsanitize=thread" cleanup &
+variant cleanup-races "-O1 -g -fsanitize=thread" cleanup &
 variant seeing -O2 seeing &
 wait
 variant fair-tiny "-O2 -DBLOCK_BYTES=32768" fair &
-[ "$QUICK" ] || variant fair-races "-O1 -g -fsanitize=thread" fair &
+variant fair-races "-O1 -g -fsanitize=thread" fair &
 variant records-plain -O2 records &
 variant records-tiny "-O2 -DBLOCK_BYTES=32768" records &
 wait
-[ "$QUICK" ] || variant records-checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" records &
-[ "$QUICK" ] || variant records-addresses "-O1 -g -fsanitize=address,undefined -DBLOCK_BYTES=65536" records &
-[ "$QUICK" ] || variant records-races "-O1 -g -fsanitize=thread" records &
+variant records-checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" records &
+variant records-addresses "-O1 -g -fsanitize=address,undefined -DBLOCK_BYTES=65536" records &
+variant records-races "-O1 -g -fsanitize=thread" records &
 wait
 variant old-plain -O2 old &
 variant old-tiny "-O2 -DBLOCK_BYTES=32768" old &
 wait
-[ "$QUICK" ] || variant old-checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" old &
-[ "$QUICK" ] || variant old-addresses "-O1 -g -fsanitize=address,undefined -DBLOCK_BYTES=65536" old &
-[ "$QUICK" ] || variant old-races "-O1 -g -fsanitize=thread" old &
+variant old-checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" old &
+variant old-addresses "-O1 -g -fsanitize=address,undefined -DBLOCK_BYTES=65536" old &
+variant old-races "-O1 -g -fsanitize=thread" old &
 wait
 variant priorities-tiny "-O2 -DBLOCK_BYTES=32768" priorities &
-[ "$QUICK" ] || variant priorities-checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" priorities &
-[ "$QUICK" ] || variant priorities-addresses "-O1 -g -fsanitize=address,undefined -DBLOCK_BYTES=65536" priorities &
-[ "$QUICK" ] || variant priorities-races "-O1 -g -fsanitize=thread" priorities &
+variant priorities-checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" priorities &
+variant priorities-addresses "-O1 -g -fsanitize=address,undefined -DBLOCK_BYTES=65536" priorities &
+variant priorities-races "-O1 -g -fsanitize=thread" priorities &
 wait
 
 export TSAN_OPTIONS="suppressions=$here/tsan.supp"
@@ -68,7 +73,6 @@ limited=$here/../limited-run             # as timeout, but it says where a progr
 show() { sed '/^limited-run:/,$d' "$1" | grep -v '^ok' | head -20; sed -n '/^limited-run:/,$p' "$1"; }
 failed=0
 for v in plain tiny checked addresses races ports-tiny ports-races cleanup-tiny cleanup-races; do
-    left_out $v && continue
     for cores in 1 3 ""; do
         for i in $(seq $rounds); do
             if ! TOWER_CORES=$cores "$limited" 600 "$tmp/$v" >"$tmp/out" 2>&1; then
@@ -85,7 +89,6 @@ done
 # Raw doubles in records that look like pointers and headers; old objects that are changed. More rounds where that is quick, as with many
 # processors there are few collections.
 for v in records-plain records-tiny records-checked records-addresses records-races old-plain old-tiny old-checked old-addresses old-races; do
-    left_out $v && continue
     scale=2; case $v in *plain|*tiny) scale=10 ;; esac
     for cores in 1 3 ""; do
         if ! TOWER_CORES=$cores "$limited" 600 "$tmp/$v" $scale >"$tmp/out" 2>&1; then
@@ -101,7 +104,6 @@ done
 echo "threads: seeing done"
 # Nobody starves: if somebody does, this does not end.
 for v in fair-tiny fair-races; do
-    left_out $v && continue
     for cores in 1 3 ""; do
         TOWER_CORES=$cores "$limited" 300 "$tmp/$v" >"$tmp/out" 2>&1 && grep -q '^fair: done' "$tmp/out" ||
             { failed=$((failed + 1)); echo "FAILED: $v, cores: ${cores:-all}"; show "$tmp/out"; }
@@ -110,7 +112,6 @@ for v in fair-tiny fair-races; do
 done
 # With priorities, all is different: one heap for all processors. If a thread that is to run first does not, this may not end.
 for v in priorities-tiny priorities-checked priorities-addresses priorities-races; do
-    left_out $v && continue
     for cores in 1 3 ""; do
         for i in $(seq $rounds); do
             TOWER_CORES=$cores "$limited" 300 "$tmp/$v" >"$tmp/out" 2>&1 && grep -q '^priorities: done' "$tmp/out" ||
@@ -135,7 +136,6 @@ fi
 echo "threads: start done"
 # While one thread waits for slow input, the others go on.
 for v in input-plain input-races; do
-    left_out $v && continue
     for cores in 1 4; do
         for i in 1 2 3; do echo "line $i"; sleep 0.4; done | TOWER_CORES=$cores "$limited" 600 "$tmp/$v" >"$tmp/out" 2>&1
         if [ "$(tail -n 2 "$tmp/out" | tr '\n' ' ')" != "lines: 3 ticks: many " ]; then

@@ -26,11 +26,12 @@ export UBSAN_OPTIONS=halt_on_error=1
 export TSAN_OPTIONS="suppressions=$here/../threads/tsan.supp"
 timeout 120 "$root/bin/tower" -c "$here/operations.scm" -o "$tmp/operations.c" || exit 1
 for flags in "-O2" "-O1 -DCHECK_HEAP -DBLOCK_BYTES=32768" "-O0" "-O1 -g -fsanitize=address,undefined" "-O1 -g -fsanitize=thread"; do
-    case $QUICK$flags in yes-O0|yes*sanitize*) continue ;; esac
+    case $QUICK$flags in yes-O2|-*) ;; *) continue ;; esac
     ${CC:-gcc} -std=gnu23 -w -I"$root/runtime/c" $flags "$tmp/operations.c" "$root"/runtime/c/*.c -o "$tmp/operations" -lpthread -lm &&
         timeout 120 "$tmp/operations" >"$tmp/out" 2>&1 || fail "operations, $flags"
 done
 timeout 120 "$root/bin/tower" run "$here/operations.scm" >"$tmp/out" 2>&1 || fail "tower run operations.scm"
+[ "$QUICK" ] && exit $((failed > 0))    # in `make check': only this
 # In several parts. With -O0 nothing is inlined: each part needs the external definitions.
 { echo "(export-library)"; cat "$here/operations.scm"; } >"$tmp/large.scm"
 timeout 60 "$root/bin/tower" -c "$tmp/large.scm" -o "$tmp/large.c" >"$tmp/out" 2>&1 &&

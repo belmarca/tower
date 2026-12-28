@@ -35,9 +35,9 @@ three_ways() {                          # program sanitizer
 }
 
 # Each variant takes GCC up to 600 MB.
-#@ plain
+#@ plain long
 variant plain -O2 numbers; all_cores plain
-#@ tiny
+#@ tiny long
 variant tiny "$tiny" numbers; all_cores tiny
 #@ addresses long
 variant addresses "-O1 -g -fsanitize=address,undefined" numbers; all_cores addresses
@@ -47,9 +47,9 @@ variant races "-O1 -g -fsanitize=thread" numbers; all_cores races
 variant flonums -O2 flonums; run flonums
 "$root/bin/tower" -s "$here/flonums.scm" -o "$tmp/flonums-separate" || exit 1
 run flonums-separate
-#@ flonums-tiny
+#@ flonums-tiny long
 variant flonums-tiny "$tiny" flonums; run flonums-tiny
-#@ forms
+#@ forms long
 "$root/bin/tower" -s "$here/space.scm" -o "$tmp/space" || exit 1
 [ "$(TOWER_MEMORY=60 TOWER_CORES=1 timeout 60 "$tmp/space" 2>&1)" = "691841200716869941505 2361183241434822606848 0" ] || fail "a loop needs more and more memory"
 timeout 300 "$root/bin/tower" run "$here/numbers.scm" >"$tmp/out" 2>&1 || { fail "tower run" $?; tail -n 20 "$tmp/out"; }
@@ -81,13 +81,13 @@ echo "(exact-numbers) (define (square x) (list 'mine x)) (define (f x) (list (er
 printf '(* x x)\n(square 1/2)\n(exact-integer-sqrt x)\n' | "$root/bin/tower" debug "$tmp/stop.scm" 2>&1 | grep '^[0-9]*> ' | tr '\n' ' ' >"$tmp/out"
 grep -qF '1> 1393796574908163946345982392040522594123776 1> (mine 1/2) 1> (34359738368 . 0)' "$tmp/out" || { fail "debugger"; cat "$tmp/out"; }
 echo "numbers: run and REPL done"
-#@ calculator
+#@ calculator long
 variant calculator -O2 calculator
 for seed in $(seq $rounds); do compared calculator $seed $count $largest; done
-#@ calculator-r7rs
+#@ calculator-r7rs long
 variant calculator-r7rs -O1 calculator-r7rs
 for seed in $(seq $rounds); do compared calculator-r7rs $seed $count $largest; done
-#@ calculator-tiny
+#@ calculator-tiny long
 variant calculator-tiny "$tiny" calculator
 compared calculator-tiny 100 $((count / 4)) 300
 #@ complex

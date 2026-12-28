@@ -15,10 +15,10 @@ inside() {                              # command ...: run it in the copy, which
     ( cd "$tree" && TOWER_GC=generational TOWER_COMPILER="$tree/build/tower-compiler" "$@" ) || { failed=1; echo "FAILED, with the generational collector: $*"; }
 }
 
-#@ own
+#@ own long
 sh "$here/own.sh" || failed=1
 
-#@ marks
+#@ marks long
 # Old objects of all kinds, changed in all ways by several threads, in small blocks. Each collection first looks whether a mark is missing.
 for p in old records; do
     { TOWER_GC=generational build/tower-compiler "tests/threads/$p.scm" --library lib/ -o "$tmp/$p.c" &&
