@@ -131,7 +131,7 @@
     (cond ((not (and (pair? state) (%queue-member? t (cdr state)))) #f)
           ((let ((q (%queue-without t (cdr state))))
              (%record-word-cas! m 1 state (if (%queue-empty? q) (car state) (cons (car state) q))))
-           (if (and %ranked? (thread? (car state))) (%rerank! (car state)))
+           (if (and %ranking (thread? (car state))) ((%ranking-ref 2) (car state)))
            #t)
           (else (%leave-mutex! m t)))))
 (define (%leave-room! room t)

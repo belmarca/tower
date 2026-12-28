@@ -95,12 +95,12 @@ bug offer-left "select: timeout" threads.scm \
     's|(if (choice-made? choice) (%withdraw! .*$||'
 # The owner of a mutex kept the priority of those who had waited for it: when it had handed the mutex over, or they had given up.
 bug kept-priority "who gets the mutex" threads.scm \
-    's|(if (thread? (car state)) (%rerank! (car state)))|#f|'
+    's|(if (thread? (car state)) ((%ranking-ref 2) (car state)))|#f|'
 bug kept-after-limit "who gives up" interrupt.scm \
-    's|(if (and %ranked? (thread? (car state))) (%rerank! (car state)))|#f|'
+    's|(if (and %ranking (thread? (car state))) ((%ranking-ref 2) (car state)))|#f|'
 # An interruption could come before a new thread had its handlers.
 bug too-early "raise: ends a thread that waits" threads.scm \
-    "s|(if (pair? name) (car name) #f) 'closed #f)|(if (pair? name) (car name) #f) #f #f)|"
+    "s|(if (pair? name) (car name) #f) 'closed #f #f)|(if (pair? name) (car name) #f) #f #f #f)|"
 # wait-in! was in the room, but still owned the mutex: it was released twice.
 bug released-twice "for a notification" threads.scm \
     's|(leave-to! room) (enter me)|(enter me)|; s|(lambda () (%keep! m))|(lambda () #f)|'
@@ -119,7 +119,7 @@ bug clean-up-skipped "with-mutex" errors.scm \
     's|(set-cdr! handlers handlers)|(set-cdr! handlers (%handlers))|' cleanup
 # The second error left a clean-up that had begun.
 bug clean-up-cut-short "with-cleanup" interrupt.scm \
-    's|(if outer (set-cdr! outer (list c)) (raise c))|(raise c)|' cleanup
+    's|(if outer (if (not (equal? (cdr outer) (list %terminated))) (set-cdr! outer (list c))) \(.*\))$|\1|' cleanup
 
 [ $failed = 0 ] && echo "schedules: all tests passed"
 exit $((failed > 0))

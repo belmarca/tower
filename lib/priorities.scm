@@ -6,10 +6,8 @@
 ;;;
 ;;; Here is what depends on who waits for whom; the queue is in runtime/c/scheduler.c. The numbers are in the record `self' of a thread:
 ;;; its base, what the program has said; and its rank, what counts. A thread without that record has priority 0. All this
-;;; costs nothing until the first call of `%set-priority!': then %ranked? becomes #t, and those that wait for a mutex, or leave it to others,
+;;; costs nothing until the first call of `%set-priority!': then %ranking has the procedures below, and those that wait for a mutex, or leave it to others,
 ;;; call the procedures below.
-
-(define %ranked? #f)
 
 (define (%self-ref t field) (let ((self (thread-more t))) (or (and self (field self)) 0.)))
 (define (%rank-of t) (%self-ref (if (choice? t) (choice-thread t) t) self-rank))         ; a choice: in the queue of a channel, by `select'
@@ -40,7 +38,7 @@
 
 ;; What a program can set: numbers.
 (define (%set-priority! t x)
-  (set! %ranked? #t)
+  (set! %ranking (vector %highest-first %lend! %rerank! %inherit!))
   (set-self-base! (%self t) x)
   (%rerank! t))
 ;; A new thread begins with what its parent has.

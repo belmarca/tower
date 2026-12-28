@@ -54,6 +54,10 @@
   (or (thread-more t)
       (let ((new (make-self '() #f #f #f #f #f #f '()))) (if (%record-word-cas! t %thread:more #f new) new (thread-more t)))))
 
+;; #f, or a vector: %highest-first, %lend!, %rerank! and %inherit! of priorities.scm. So programs without priorities do not contain these.
+(define %ranking #f)
+(define (%ranking-ref i) (vector-ref %ranking i))
+
 (define %main-thread #f)
 (define (current-thread)
   (or (%thread)
@@ -82,7 +86,7 @@
                       (set-thread-pending! t #f) ; now it can handle interruptions
                       (%end-thread t #t (thunk)))))
       (set-thread-resume! t start))
-    (if %ranked? (%inherit! t parent))
+    (if %ranking ((%ranking-ref 3) t parent))
     t))
 ;; For a thread that shall start later: until then, 'new is pending. Can it start now, for the first time?
 (define (%begin-thread! t) (and (%record-word-cas! t %thread:pending 'new 'closed) (begin (%ready! t) #t)))
@@ -307,7 +311,7 @@
 ;; The same queue, if it is not empty, with a front that is not empty.
 (define (%queue-ready q) (if (null? (car q)) (cons (reverse (cdr q)) '()) q))
 (define (%queue-first q) (caar q))      ; of a ready queue
-(define (%threads-ready q) (if %ranked? (%highest-first q) (%queue-ready q)))
+(define (%threads-ready q) (if %ranking ((%ranking-ref 0) q) (%queue-ready q)))
 (define (%queue-rest q) (cons (cdar q) (cdr q)))
 
 ;;; ---------------------------------------------------------------- Mutexes
@@ -322,7 +326,7 @@
     (if (eq? owner #t) (or %main-thread #t) owner)))
 (define (%mine? m) (eq? (mutex-owner m) (or (%thread) #t)))
 ;; For those who clean up after an error, and cannot know how far we had got.
-(define (%keep! m) (if (not (%mine? m)) (mutex-lock! m)))
+(define (%keep! m) (if (not (%mine? m)) (%lock! m)))
 (define (%release! m) (%hold!) (if (%mine? m) (mutex-unlock! m)) (%let-go!))
 
 ;; Let `me' wait for m; what `enter' of %wait does. #f if m is free by now.
@@ -330,22 +334,29 @@
   (let ((state (mutex-state m)))
     (cond ((or (not state) (eq? state 'abandoned)) #f)
           ((%record-word-cas! m 1 state (if (pair? state) (cons (car state) (%queue-add (cdr state) me)) (cons state (%queue-add %no-queue me))))
-           (if %ranked? (%lend! m))
+           (if %ranking ((%ranking-ref 1) m))
            #t)
           (else (%enter-mutex! m me)))))
 
-;; #t once we have it, or #f if the time is over.
+;; #t once we have it, or #f if the time is over. Without a limit it is `%lock!', so that programs which only print do not contain time limits.
 (define (mutex-lock! m . limit)
-  (or (%record-word-cas! m 1 #f (or (%thread) #t)) (%lock-later! m (%until limit))))
-(define (%lock-later! m until)
-  (define (enter me)                    ; #f if we got it after all
-    (cond ((%enter-mutex! m me) #t)
-          ((%record-word-cas! m 1 #f me) #f)
-          (else (enter me))))
-  (cond ((%late? until) #f)
-        ((not (eq? (%wait-until m enter until) 'again)) #t)
+  (or (%record-word-cas! m 1 #f (or (%thread) #t))
+      (if (null? limit) (%lock-later! m) (%lock-until! m (%until limit)))))
+(define (%lock! m) (if (not (%record-word-cas! m 1 #f (or (%thread) #t))) (%lock-later! m)))
+(define (%lock-later! m)
+  (or (not (eq? (%wait m (lambda (me) (%lock-or-enter! m me))) 'again))
+      (%record-word-cas! m 1 #f (%thread))
+      (%lock-later! m)))
+(define (%lock-until! m until)
+  (cond ((not until) (%lock-later! m))
+        ((%late? until) #f)
+        ((not (eq? (%wait-until m (lambda (me) (%lock-or-enter! m me)) until) 'again)) #t)
         ((%record-word-cas! m 1 #f (%thread)) #t)
-        (else (%lock-later! m until))))
+        (else (%lock-until! m until))))
+(define (%lock-or-enter! m me)          ; #f if we got it after all
+  (cond ((%enter-mutex! m me) #t)
+        ((%record-word-cas! m 1 #f me) #f)
+        (else (%lock-or-enter! m me))))
 
 ;; If somebody waits, the mutex becomes theirs without being free in between.
 (define (mutex-unlock! m) (if (not (%unlock! m)) (error "mutex-unlock!: not locked")))
@@ -363,7 +374,7 @@
       (if ours?
           (begin
             (if abandoned? (set-thread-slot! next 'abandoned))
-            (if %ranked? (begin (if (not (%queue-empty? rest)) (%lend! m)) (if (thread? (car state)) (%rerank! (car state)))))
+            (if %ranking (begin (if (not (%queue-empty? rest)) ((%ranking-ref 1) m)) (if (thread? (car state)) ((%ranking-ref 2) (car state)))))
             (%ready! next)))
       (%let-go!)
       ours?)))
@@ -403,7 +414,7 @@
 (define-macro (with-mutex m . body) `((%library call-with-mutex) ,m (lambda () ,@body)))
 (define (call-with-mutex m thunk)
   (%on-error (lambda ()
-               (mutex-lock! m)
+               (%lock! m)
                (let ((value (thunk))) (mutex-unlock! m) value))
              (lambda () (%release! m))))
 
@@ -432,7 +443,7 @@
   (if (not (%mine? m)) (error "wait-in!: this thread has not locked the mutex"))
   ;; To be woken for another reason than a notification does no harm.
   (let ((late? (and (eq? (%wait-until room (lambda (me) (leave-to! room) (enter me)) until) 'again) (%late? until))))
-    (mutex-lock! m)
+    (%lock! m)
     (not late?)))
 
 (define (notify-one! room)

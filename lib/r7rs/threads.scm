@@ -40,7 +40,7 @@
 (define (r7:touch t . limit) (apply r7:thread-join t limit))
 
 (define (r7:mutex-lock! m . limit)
-  (if (null? limit) (mutex-lock! m) (or (mutex-lock! m 0) (%lock-later! m (%limit limit)))))
+  (if (null? limit) (mutex-lock! m) (or (mutex-lock! m 0) (%lock-until! m (%limit limit)))))
 (define (r7:channel-send! c x . limit)
   (if (null? limit) (channel-send! c x) (or (%try-send c x) (%send-later! c x (%limit limit)))))
 (define (r7:channel-receive! c . limit)
@@ -61,7 +61,7 @@
 (define (%call-with-mutex m thunk)
   (let ((%entered #f) (%outside (%dynamic)))
     (%set-dynamic! (%inside (cons (vector (lambda () (if %entered (%keep! m))) (lambda () (%release! m)) %outside) (%winds))))
-    (mutex-lock! m)
+    (%lock! m)
     (set! %entered #t)
     (let ((result (thunk)))
       (mutex-unlock! m)

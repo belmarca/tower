@@ -610,7 +610,7 @@ static inline void begin_turn(struct processor *P, int class)
 }
 
 /* The same for a program with priorities. */
-static word own_ranked(struct processor *P, unsigned now)
+static __attribute__((noinline)) word own_ranked(struct processor *P, unsigned now)
 {
     word thread = P->turn % 2 ? take_ready(P) : 0;      /* only we can run this one */
     int class = WOKEN;
