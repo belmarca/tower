@@ -3,13 +3,20 @@
 read.scm asks about how Gambit reads (##names, keywords, #! objects, characters, strings, comments, numbers,
 labels, vectors) and lambda.scm about #!optional, #!rest and #!key. Gambit's answers are in read.txt and lambda.txt,
 so Gambit is not needed; a question that Gambit refuses (a syntax error stops the whole file) is not in these files.
+vectors.scm asks the vectors that Tower does not read yet, and only with --all.
+Each question file is put in a temporary directory with the Gambit library (tests/gerbil/gambit*.s*) and program.scm,
+and the programs are compiled by Tower --gambit at the same time, with OPT=-O0.
 Accepted differences are in known.txt, as "read N answer" or "lambda N answer": the answer of ours for question N that differs from Gambit's and is accepted.
 A difference that is not there is a failure, and so is one that is there and gone. Several seconds.
   run.py                           TOWER: another bin/tower (default ../../bin/tower)
-  GAMBIT=directory run.py --ask    asks the Gambit there, with bin/gsc, and writes read.txt and lambda.txt: after a change"""
+  run.py --all                     also vectors.scm
+  GAMBIT=directory run.py --ask    asks the Gambit there, with bin/gsc, and writes read.txt and lambda.txt: after a change (--all: vectors.txt too)"""
+import contextlib
+import glob
 import os
 import re
 import resource
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,7 +24,7 @@ import tempfile
 here = os.path.dirname(os.path.abspath(__file__))
 root = os.path.abspath(here + "/../..")
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-programs = ("read", "lambda")
+programs = ("read", "lambda") + (("vectors",) if "--all" in sys.argv else ())
 scratch = os.environ.get("TMPDIR") or os.path.expanduser("~/.cache/tower-scratch/tmp")
 os.makedirs(scratch, exist_ok=True)
 
@@ -53,40 +60,68 @@ def source_line(name, n):
     return "?"
 
 
+def build(name, tmp):                           # the library, the questions as qNAME.scm, the program as pNAME.scm
+    for lib in glob.glob(here + "/../gerbil/gambit*.s*"):
+        shutil.copy(lib, tmp)
+    shutil.copy(here + "/" + name + ".scm", tmp + "/q" + name + ".scm")
+    text = open(here + "/program.scm").read().replace('"QUESTIONS"', '"q%s.scm"' % name)
+    open(tmp + "/p" + name + ".scm", "w").write(text)
+
+
 def check(tower):
     known = {}                                      # (program, number): accepted answer of ours
     if os.path.exists(here + "/known.txt"):
         for line in open(here + "/known.txt"):
-            m = re.match(r"^(read|lambda) (\d+) (.*)$", line.rstrip("\n"))
+            m = re.match(r"^(read|lambda|vectors) (\d+) (.*?)(?: ; .*)?$", line.rstrip("\n"))
             if m:
                 known[m[1], int(m[2])] = m[3]
-    total, bad, lines = 0, 0, []
+    total, bad, accepted, lines = 0, 0, 0, []
+    with contextlib.ExitStack() as stack, contextlib.ExitStack() as procs_stack:
+        dirs, procs = {}, {}
+        for name in programs:
+            tmp = stack.enter_context(tempfile.TemporaryDirectory(prefix="gambit-mode.", dir=scratch))
+            build(name, tmp)
+            dirs[name] = tmp
+        try:
+            for name in programs:                   # all compiled at the same time
+                env = dict(os.environ, OPT="-O0")
+                procs[name] = subprocess.Popen([tower, "--gambit", "p" + name + ".scm", "-o", "program"], cwd=dirs[name], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        except OSError as e:
+            for p in procs.values():
+                p.kill()
+            return ["Gambit mode: FAILED, tower could not run: %s" % e], 1
+        ours = {}
+        try:
+            for name in programs:
+                try:
+                    out, _ = procs[name].communicate(timeout=600)
+                except subprocess.TimeoutExpired:
+                    return ["p%s.scm: tower --gambit timed out" % name, "Gambit mode: FAILED, tower --gambit could not compile p%s.scm" % name], 1
+                if procs[name].returncode:
+                    tail = out[-2000:].decode(errors="replace")
+                    return ["%s.scm: tower --gambit: %s" % (name, tail), "Gambit mode: FAILED, tower --gambit could not compile %s.scm" % name], 1
+                try:
+                    r = subprocess.run(["./program"], cwd=dirs[name], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+                    ours[name] = answers_of(r.stdout.decode(errors="replace"))
+                except (OSError, subprocess.TimeoutExpired) as e:
+                    ours[name] = {}
+                    lines.append("%s.scm: the program did not run: %s" % (name, e))
+        finally:
+            for p in procs.values():
+                if p.poll() is None:
+                    p.kill()
     for name in programs:
-        with tempfile.TemporaryDirectory(prefix="gambit-mode.", dir=scratch) as tmp:
-            open(tmp + "/" + name + ".scm", "w").write(open(here + "/" + name + ".scm").read())
-            try:
-                p = subprocess.run([tower, "--gambit", name + ".scm", "-o", "program"], cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
-            except (OSError, subprocess.TimeoutExpired) as e:
-                return ["Gambit mode: FAILED, tower could not run on %s.scm: %s" % (name, e)], 1
-            if p.returncode:
-                tail = p.stdout[-2000:].decode(errors="replace")
-                return ["%s.scm: tower --gambit: %s" % (name, tail), "Gambit mode: FAILED, tower --gambit could not compile %s.scm" % name], 1
-            try:
-                r = subprocess.run(["./program"], cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
-                ours = answers_of(r.stdout.decode(errors="replace"))
-            except (OSError, subprocess.TimeoutExpired) as e:
-                ours = {}
-                lines.append("%s.scm: the program did not run: %s" % (name, e))
         gambit = answers_of(open(here + "/" + name + ".txt").read())
         total += len(gambit)
         for n in sorted(gambit):
-            ans = ours.get(n, "(no answer)")
+            ans = ours[name].get(n, "(no answer)")
             if ans == gambit[n]:
                 if (name, n) in known:                      # accepted before, and now the same as Gambit
                     bad += 1
                     lines.append("%s.scm %d: known difference is gone: %s" % (name, n, source_line(name, n)))
                 continue
             if known.get((name, n)) == ans:
+                accepted += 1
                 continue
             bad += 1
             lines.append("%s.scm %d: %s" % (name, n, source_line(name, n)))
@@ -95,7 +130,7 @@ def check(tower):
     if bad:
         lines.append("Gambit mode: FAILED, %d of %d differ" % (bad, total))
         return lines, 1
-    return ["Gambit mode: ok, %d answers" % total], 0
+    return ["Gambit mode: ok, %d answers, %d known differences" % (total, accepted)], 0
 
 
 if "--ask" in sys.argv:

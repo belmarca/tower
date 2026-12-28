@@ -99,6 +99,8 @@ twelve are the five that fail natively, too, and seven more, for instance as the
 Do they do what Gambit's do? `make check-gambit-same` asks 2847 questions, also what a wrong argument gives, and compares with the answers of Gambit, which are kept
 in `tests/gerbil/same/gambit.txt`: 2686 are the same. The others are in `known.txt`, each with a reason; most are the same kind of error in other words.
 Another difference is a failure. After a change of the questions, `GAMBIT=directory tests/gerbil/same/same.py --ask` asks Gambit again.
+`make check-gambit-mode` does the same for the reader and for lambda lists: `tests/gambit-mode/run.py` compiles the questions with Tower's `--gambit` and compares them with Gambit's answers, which are kept beside them.
+Differences are in `tests/gambit-mode/known.txt`, each with a reason, and those marked TODO are gaps of ours that a Gerbil program could notice.
 
 At run time Gerbil's expander reads Scheme and evaluates it: transformers, and the 270 files of its core. This is Tower's own `eval`.
 A compiled program that uses `eval` keeps its top level for that, see *eval* in docs/R7RS.md. Expanding and compiling 65 modules takes 80 s with

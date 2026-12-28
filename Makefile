@@ -263,6 +263,10 @@ check-gerbil: all
 check-gambit-same: all
 	tests/gerbil/same/same.py
 
+# Tower's --gambit reads and treats special objects and lambda lists as Gambit does: tests/gambit-mode/run.py, the questions in its .scm files. Several seconds.
+check-gambit-mode: all
+	tests/gambit-mode/run.py
+
 # Gerbil's compiler, compiled by Tower, compiles itself: docs/GERBIL.md. GERBIL=directory of a checkout of its version 0.19. Five minutes.
 # STD=1: its library, too; TESTS=1: and the tests of the library; ENGINE=node: all this in WebAssembly as well. An hour then.
 check-gerbil-bootstrap: all
@@ -285,4 +289,4 @@ reproduce:
 clean:
 	rm -rf build
 
-.PHONY: all generational quick check check-long check-generational $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil check-gambit-same check-gerbil-bootstrap fuzz bench reproduce clean
+.PHONY: all generational quick check check-long check-generational $(CHECKS) $(LONG) explore check-gambit check-gsc check-gerbil check-gambit-same check-gambit-mode check-gerbil-bootstrap fuzz bench reproduce clean
