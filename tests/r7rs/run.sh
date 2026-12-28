@@ -64,6 +64,7 @@ END
 
 files=
 for f in "$here"/[0-9]*.scm "$here"/srfi-*.scm "$here"/tower-*.scm "$here/endings.sh" "$here/reading/reading.sh" "$here/writing/writing.sh" "$here/steps/steps.sh" "$here/tail/tail.sh"; do
+    [ $# = 0 ] && [ "$QUICK" ] && case $f in */tower-eval.scm|*/tail.sh|*/reading.sh|*/writing.sh|*/steps.sh) continue ;; esac
     [ $# = 0 ] && [ -n "$with" ] && case $f in */tower-*|*.sh) continue ;; esac
     [ $# = 0 ] && files="$files $f"
     for s in "$@"; do case $(basename "$f") in "$s"*) files="$files $f" ;; esac; done

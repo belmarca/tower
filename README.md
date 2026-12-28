@@ -15,7 +15,8 @@ How they differ, and what works in which: [LANGUAGES](docs/LANGUAGES.md).
     $ bin/tower run prog.scm      # compile and run, at once
     $ bin/tower prog.scm -o prog  # a native program, compiling only what has changed
     $ bin/tower --whole prog.scm -o prog     # all at once, a slow build: for calls between modules in inner loops
-    $ make -j6 check              # all tests
+    $ make check                  # the tests, but for those that take minutes
+    $ make check-long             # those, for now and then
 
 A program compiled without `--whole` is as fast: those in `bench/` execute the same number of instructions, within 0.1%, also with exact
 numbers and as R7RS programs. Calls between modules cost more ([when to use `--whole`](docs/MODULES.md#what-it-costs)).
@@ -30,8 +31,10 @@ While you work on the compiler, use `make quick`: some 30 seconds of processor t
 one and gcc compiles only what differs. It replaces the compiler only by one that reproduces itself. Before you commit, use `make`: it starts
 from the seed, and is needed too when `make quick` fails though the sources are right.
 
-`make check` runs all tests, with as many processes as there are processors, and says at the end what took longest. The large suites consist of
+`make check` runs the tests, with as many processes as there are processors, and says at the end what took longest. The large suites consist of
 parts, and each is a target, so one can repeat what matters: `make check-cli`, or `make check-compiler.ranges`; `tests/part compiler` lists them.
+What takes minutes is in `make check-long`: sanitizers, the heap checked at each collection of long programs, most of the random programs, record and
+replay. Run it now and then, not before each commit; if it finds something, `git bisect` finds the commit.
 
 - **Bootstraps from source.** `seed/seed.c`, a simple interpreter, runs the compiler
   on its own source. The result compiles itself again, and must produce the same

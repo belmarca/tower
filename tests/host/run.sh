@@ -25,15 +25,16 @@ variant() {                             # name flags
 export TSAN_OPTIONS="suppressions=$here/../threads/tsan.supp"
 export ASAN_OPTIONS=detect_leaks=0      # what is alive at the end is not released
 export UBSAN_OPTIONS=halt_on_error=1
+variants="plain checked addresses races"; [ "$QUICK" ] && variants="plain checked"
 for program in types callbacks threads; do
     timeout 600 "$root/bin/tower" -c "$here/$program.scm" -o "$tmp/$program.c" || exit 1
     rm -f "$tmp/plain" "$tmp/checked" "$tmp/addresses" "$tmp/races"
     variant plain "-O2" &
     variant checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=32768" &
-    variant addresses "-O1 -g -fsanitize=address,undefined" &
-    variant races "-O1 -g -fsanitize=thread" &
+    [ "$QUICK" ] || variant addresses "-O1 -g -fsanitize=address,undefined" &
+    [ "$QUICK" ] || variant races "-O1 -g -fsanitize=thread" &
     wait
-    for v in plain checked addresses races; do
+    for v in $variants; do
         for cores in 1 3 ""; do
             TOWER_CORES=$cores "$here/../limited-run" 120 "$tmp/$v" >"$tmp/out" 2>&1 </dev/null || fail "$program, $v, cores: ${cores:-all}"
         done
