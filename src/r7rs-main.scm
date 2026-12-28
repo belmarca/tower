@@ -51,6 +51,7 @@
 (include "editor.scm")
 (include "repl.scm")
 (include "cfg.scm")
+(include "apropos.scm")
 (include "debugger.scm")
 (include "replay.scm")
 (include "r7rs-names.scm")
@@ -64,6 +65,7 @@
 (include "r7rs-project.scm")
 (include "r7rs-compile.scm")
 (include "r7rs-repl.scm")
+(include "r7rs-apropos.scm")
 (include "r7rs-specialize.scm")
 (include "driver.scm")
 

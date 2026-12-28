@@ -53,6 +53,7 @@
 (include "editor.scm")
 (include "repl.scm")
 (include "cfg.scm")
+(include "apropos.scm")
 (include "debugger.scm")
 (include "profile.scm")
 (include "replay.scm")

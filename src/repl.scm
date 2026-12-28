@@ -20,6 +20,8 @@
   ,f n                select frame n, show its variables
   ,d expression       describe the value: procedures, records, anything
   ,s name             source of a procedure
+  ,apropos text       which names contain this text? Also in libraries not imported
+  ,lib (srfi 1)       what is in a library, imported or not; ,lib alone: which are there?
   ,m expression       expand the macro call at its head, once
   ,expand expression  go on until there is none; in R7RS: also inside, and show where
                       each macro is defined
@@ -115,6 +117,8 @@
       ((b) (show-frames frames stdout))
       ((f) (select! (argument)))
       ((d) (describe (value (argument))))
+      ((apropos) (let ((l (arguments))) (show-apart 'names "" (lambda () (show-apropos l)))))
+      ((lib) (let ((l (arguments))) (show-apart 'library "" (lambda () (show-library l)))))
       ((s) (let ((x (argument))) (show-source-of x (value x))))
       ((m) (let ((x (argument))) (show-source (expanding (lambda () (expand-once x))))))
       ((expand) (let ((x (argument))) (show-apart 'expansion ".scm" (lambda () (show-steps x)))))
