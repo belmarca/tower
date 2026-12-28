@@ -144,6 +144,10 @@ decimal constants correctly, or nearly.
 
 Threads that only talk to each other gain nothing from more processors: what they share has to travel.
 
+## A web server
+
+`bench/http` has a web server in Tower and measures it against gxhttpd of Gerbil, Go and Node: `bench/http/README.md`.
+
 ## Hash tables
 
 `bench/tables/` has a program for R7RS and (srfi 69) whose keys are strings, symbols and lists, `tables.scm`, and the same with the

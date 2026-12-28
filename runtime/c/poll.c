@@ -28,8 +28,12 @@
 /* All threads waiting for one descriptor form a list, linked by index. */
 static struct waiter { word thread; int next; short events; } *waiters;
 static int waiter_count, waiter_size, free_waiters = -1;    /* free_waiters: list of unused ones */
-static int *first;                                      /* first[fd]: its list, or -1 */
-static int first_size;
+static struct file {                                    /* files[fd] */
+    int first;                                          /* its list, or -1 */
+    short closing;                                      /* how many are just closing it: see poll_close */
+    short watched;                                      /* does epoll know it? If C has closed it, that is not so any more */
+} *files;
+static int file_count;
 static int waiting;                                     /* number of threads */
 static int epoll = -1, alarm_fd, tick_fd;               /* alarm_fd: ready if poll_files shall return; tick_fd: if tick_wait shall */
 
@@ -49,14 +53,23 @@ static void *grow(void *p, int *size, int wanted, size_t each)
     return p;
 }
 
+static void know_file(int fd)
+{
+    if (fd < file_count) return;
+    int old = file_count;
+    files = grow(files, &file_count, fd + 1, sizeof *files);
+    for (int i = old; i < file_count; i++) files[i] = (struct file){ .first = -1 };
+}
+
 /* Tell the system what the threads in the list of fd wait for. False if it is a
 ** descriptor that never makes anybody wait. */
 static int watch(int fd)
 {
     struct epoll_event e = { .events = EPOLLONESHOT, .data.fd = fd };
-    for (int i = first[fd]; i >= 0; i = waiters[i].next) e.events |= waiters[i].events;
-    return epoll_ctl(epoll, EPOLL_CTL_MOD, fd, &e) == 0
-        || (errno == ENOENT && epoll_ctl(epoll, EPOLL_CTL_ADD, fd, &e) == 0);
+    for (int i = files[fd].first; i >= 0; i = waiters[i].next) e.events |= waiters[i].events;
+    int guess = files[fd].watched ? EPOLL_CTL_MOD : EPOLL_CTL_ADD, other = files[fd].watched ? EPOLL_CTL_ADD : EPOLL_CTL_MOD;
+    return files[fd].watched = epoll_ctl(epoll, guess, fd, &e) == 0
+                               || ((errno == ENOENT || errno == EEXIST) && epoll_ctl(epoll, other, fd, &e) == 0);
 }
 
 /* Take the waiter *link out of its list. */
@@ -73,7 +86,7 @@ static void remove_waiter(int *link)
 static void wake_waiters(int fd, unsigned events)
 {
     if (events & (EPOLLERR | EPOLLHUP)) events |= EPOLLIN | EPOLLOUT;
-    for (int *link = &first[fd]; *link >= 0; ) {
+    for (int *link = &files[fd].first; *link >= 0; ) {
         struct waiter *w = &waiters[*link];
         if (w->events & events) {
             word thread = w->thread;
@@ -103,11 +116,11 @@ int ask_files(int wait, word until)
         replay_end();
         return ready;
     }
-    for (int fd = 0; fd < first_size; fd++) {
-        if (first[fd] < 0) continue;
+    for (int fd = 0; fd < file_count; fd++) {
+        if (files[fd].first < 0) continue;
         if (n == size) p = grow(p, &size, n + 1, sizeof *p);
         p[n] = (struct pollfd){ .fd = fd };
-        for (int i = first[fd]; i >= 0; i = waiters[i].next) p[n].events |= waiters[i].events;
+        for (int i = files[fd].first; i >= 0; i = waiters[i].next) p[n].events |= waiters[i].events;
         n++;
     }
     struct timespec t = { 0 };
@@ -129,10 +142,18 @@ int ask_files(int wait, word until)
 }
 #endif
 
+/* Is what the thread waits for there? */
+int file_ready(int fd, word thread)
+{
+    for (int i = EPOLL ? files[fd].first : -1; i >= 0; i = waiters[i].next)      /* a replay must not ask: when it wakes whom is in the log */
+        if (waiters[i].thread == thread) return poll(&(struct pollfd){ .fd = fd, .events = waiters[i].events }, 1, 0) != 0;
+    return 0;
+}
+
 int stop_waiting(int fd, word thread)
 {
-    if (fd < 0 || fd >= first_size) return 0;
-    for (int *link = &first[fd]; *link >= 0; link = &waiters[*link].next)
+    if (fd < 0 || fd >= file_count) return 0;
+    for (int *link = &files[fd].first; *link >= 0; link = &waiters[*link].next)
         if (waiters[*link].thread == thread) return remove_waiter(link), 1;
     return 0;
 }
@@ -172,7 +193,7 @@ void poll_wake(int n)
         int fd = ready[i].data.fd;
         if (fd == alarm_fd) continue;
         wake_waiters(fd, ready[i].events);
-        if (first[fd] >= 0) watch(fd);
+        if (files[fd].first >= 0) watch(fd);
     }
     unlock_scheduler();
     if (n > 1) wake_somebody();                         /* the first is for us */
@@ -209,17 +230,29 @@ void wake_ticker(void)
     (void)!write(tick_fd, &n, sizeof n);
 }
 
-/* Close fd. Whoever waits for it will find out when trying: so we close it before
-** waking them, or they could try too soon, and wait again. And nobody may begin to wait in
-** between: hence the lock. */
+/*
+** Close fd. Whoever waits for it will find out when trying: so we close it before
+** waking them, or they could try too soon, and wait again.
+**
+** To close a socket can take the system longer than all the rest of a turn, as it sends a packet; so that nobody
+** else has to wait for it, we do not hold the lock then, unless somebody waits for fd, which is rare. Who begins to wait
+** meanwhile cannot tell the system: `closing` says so. When fd is closed, we do it for them. If that fails, fd
+** is not valid, and they are woken; else the number already belongs to another file, and it is that file they wait for.
+*/
 int poll_close(int fd)
 {
     if (EPOLL && epoll < 0) return close(fd);           /* there is only one thread */
     lock_scheduler();
+    if (fd >= 0 && fd < file_count + 4096) know_file(fd);   /* the system takes the lowest number: this one is wrong, or an exception */
+    int known = fd >= 0 && fd < file_count, unlock = known && files[fd].first < 0;
+    if (known) files[fd].watched = 0;
+    if (unlock) files[fd].closing++, unlock_scheduler();
     int r = REPLAYED('x', close(fd));
-    if (fd >= 0 && fd < first_size) wake_waiters(fd, EPOLLIN | EPOLLOUT);
+    if (unlock) lock_scheduler(), files[fd].closing--;
+    int wake = known && files[fd].first >= 0 && !(unlock && (files[fd].closing || (EPOLL && watch(fd))));
+    if (wake) wake_waiters(fd, EPOLLIN | EPOLLOUT);
     unlock_scheduler();
-    wake_somebody();
+    if (wake) wake_somebody();
     return r;
 }
 
@@ -240,22 +273,18 @@ SEGMENT(rt_wait_for_fd)
 
     start_scheduler();
     lock_scheduler();
-    if (fd >= first_size) {
-        int old = first_size;
-        first = grow(first, &first_size, fd + 1, sizeof *first);
-        for (int i = old; i < first_size; i++) first[i] = -1;
-    }
+    know_file(fd);
     int i = free_waiters;
     if (i >= 0) free_waiters = waiters[i].next;
     else {
         if (waiter_count == waiter_size) waiters = grow(waiters, &waiter_size, waiter_count + 1, sizeof *waiters);
         i = waiter_count++;
     }
-    waiters[i] = (struct waiter){ a3, first[fd], events };
-    first[fd] = i;
+    waiters[i] = (struct waiter){ a3, files[fd].first, events };
+    files[fd].first = i;
     __atomic_store_n(&waiting, waiting + 1, __ATOMIC_RELAXED);
-    int watched = EPOLL ? watch(fd) : 1;
-    if (!watched) remove_waiter(&first[fd]);
+    int watched = EPOLL && !files[fd].closing ? watch(fd) : 1;
+    if (!watched) remove_waiter(&files[fd].first);
     else if (until != FALSE) sleep_until(UNFIX(until), a3, fd);
     unlock_scheduler();
     RETURN(watched ? TRUE : FALSE);

@@ -2,7 +2,7 @@
 
 (include "../lib/check.scm")
 
-(host-declare (c "#include <errno.h>" "#include <fcntl.h>" "#include <stdatomic.h>" "#include <string.h>" "#include <sys/timerfd.h>" "#include <unistd.h>"))
+(host-declare (c "#include <errno.h>" "#include <fcntl.h>" "#include <stdatomic.h>" "#include <string.h>" "#include <sys/timerfd.h>" "#include <time.h>" "#include <unistd.h>"))
 
 (define (churn n) (if (> n 0) (begin (make-string 1000 n) (churn (- n 1)))))
 (define (times n f) (if (> n 0) (begin (f n) (times (- n 1) f))))
@@ -97,6 +97,9 @@
     (thread-join t)
     (%close (cadr p))))
 (times 1000 close-while-waiting)
+;; Many at once: then a number that has just been closed belongs at once to another pipe, and somebody may begin to wait for it before
+;; the one who closes is done. As all of them are closed in the end, everybody must wake up.
+(times 20 (lambda (i) (parallel-map close-while-waiting (iota 100))))
 
 ;; Threads that are nearly always in blocking calls let the others run too.
 (define-host (nap (us int)) int blocking (c "usleep"))
@@ -156,6 +159,25 @@
     (write-all (cadr p) "x")
     (check (thread-join t) #t))
   (close-it (car p)) (close-it (cadr p)))
+;; It comes in time for many, but nobody has time to look: the processors are held until it is too late. If all was written before
+;; the time of the first was over, nobody may be told that nothing came. (Many files, as the system names 64 at a time.)
+(host-declare (c "static int many[300][2];"))
+(define-host (open-many) void (c "for (int i = 0; i < 300; i++) if (pipe2(many[i], O_NONBLOCK)) abort();"))
+(define-host (one-of-many (i int)) int (c "many[i][0]"))
+(define-host (close-many) void (c "for (int i = 0; i < 300; i++) close(many[i][0]), close(many[i][1]);"))
+(define-host (hold (us int)) int (c "usleep"))
+(define-host (write-and-hold (us int)) int64
+  (c "struct timespec t;" "for (int i = 0; i < 300; i++) if (write(many[i][1], \"x\", 1) != 1) abort();"
+     "clock_gettime(CLOCK_MONOTONIC, &t);" "usleep(us);" "return t.tv_sec * 1000000000 + t.tv_nsec;"))
+(open-many)
+(let* ((start (%clock)) (waiting (map (lambda (i) (spawn (lambda () (wait-for-input (one-of-many i) .3)))) (iota 300))))
+  (sleep .05)
+  (let* ((holding (map (lambda (i) (spawn (lambda () (hold 500000)))) (iota (- (%core-count) 1))))
+         (written (write-and-hold 500000))
+         (answers (map thread-join waiting)))
+    (check (or (every (lambda (x) x) answers) (> written (+ start 300000000))) #t)
+    (for-each thread-join holding)))
+(close-many)
 ;; What we wait for comes at about the time when we give up. Every byte must arrive,
 ;; and nobody be woken twice.
 (define (close-call i)
