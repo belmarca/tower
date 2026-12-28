@@ -81,3 +81,11 @@
 (time->seconds (seconds->time 5)) (time->seconds (seconds->time 1.5)) (time->seconds 5) (time? (current-time)) (random-integer 1) (random-integer 0) (random-integer 'a) (exact? (random-integer 100)) (u8vector-length (random-u8vector 5)) (random-real 5)
 ;; ---- Threads
 (thread-join! (thread-start! (make-thread (lambda () 5)))) (thread-join! (thread-start! (make-thread (lambda () (raise 5))))) (thread-name (make-thread void 'x)) (thread? (current-thread)) (thread-join! (make-thread void) .001) (thread-join! (make-thread void) .001 'late) (thread-start! (thread-start! (make-thread void))) (mutex-name (make-mutex 'm)) (mutex-state (make-mutex)) (let ((m (make-mutex))) (list (mutex-lock! m) (eq? (mutex-state m) (current-thread)) (mutex-lock! m .001) (mutex-unlock! m) (mutex-state m))) (let ((m (make-mutex))) (mutex-lock! m #f #f) (mutex-state m)) (thread-specific (current-thread)) (let ((t (make-thread void))) (thread-specific-set! t 5) (thread-specific t)) (thread-base-priority (make-thread void)) (thread-receive 0 'none) (begin (thread-send (current-thread) 5) (thread-receive)) (thread-group-name (thread-thread-group (current-thread))) (thread-sleep! 0) (thread-yield!) (thread-state (make-thread void)) (condition-variable-name (make-condition-variable 'c)) (condition-variable-signal! (make-condition-variable)) (thread-terminate! 5) (thread-join! 5) (make-thread 5)
+
+;; Lines and characters: only a newline ends a line, and ASCII and other text are read by different ways
+(call-with-input-string "a\r\nb" (lambda (p) (list (read-line p) (read-line p) (read-line p))))
+(call-with-input-string "ab\né\n\nc" (lambda (p) (list (read-line p) (read-line p) (read-line p) (read-line p) (read-line p))))
+(call-with-input-string "x:y\nz" (lambda (p) (list (read-line p #\:) (read-line p) (read-line p #f) (read-line p))))
+(call-with-input-string "a\nb" (lambda (p) (list (read-char p) (read-char p) (read-char p) (read-char p))))
+(call-with-input-string "λ\nμx" (lambda (p) (list (peek-char p) (read-char p) (read-line p) (read-char p) (read-line p))))
+(call-with-output-string (lambda (p) (write-char #\λ p) (write-string "ab" p 1) (newline p)))

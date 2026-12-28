@@ -169,10 +169,6 @@
     result))
 (define (force-output . port)
   (let ((port (if (and (pair? port) (output-port? (car port))) (car port) (current-output-port)))) (if (source? port) (send-to-process port) (flush-output-port port))))
-(define-syntax define-same-arguments     ; (operation x [port ...])
-  (syntax-rules ()
-    ((_ ((name old) ...) text?)
-     (begin (define name (case-lambda ((x port) (old x (as port text?))) ((x) (old x (as (current-output-port) text?))) ((x port . range) (apply old x (as port text?) range)))) ...))))
 ;; A port of Gambit for bytes takes characters as well, in UTF-8; one of R7RS is for one of the two. So it becomes what it is used as: a port of Tower is
 ;; a record (lib/r7rs/ports.scm) of 1 its port in the core, 2 whether it is for text, 3 whether it is open, 4 its kind if nothing else has to be looked at.
 (define (as port text?)
@@ -182,9 +178,13 @@
       (begin (|##vector-set!| port 2 text?)
              (if (number? (|##vector-ref| port 4)) (|##vector-set!| port 4 (+ (if (r7:input-port? port) 1 3) (if text? 0 1))))))
   port)
-(define-same-arguments ((write-char r7:write-char) (write-string r7:write-string)) #t)
-(define-same-arguments ((write-u8 r7:write-u8) (write-bytevector r7:write-bytevector)) #f)
-(define newline (case-lambda (() (newline (current-output-port))) ((port) (r7:newline (as port #t)))))
+;; Written out one by one, without a clause that takes a list of arguments, which would be made at each call. That each calls itself
+;; keeps Tower from putting a copy of it into the program, which would take such a list as well.
+(define write-char (case-lambda ((x port) (r7:write-char x (if (source? port) (as port #t) (as-kind port #t)))) ((x) (write-char x (current-output-port)))))
+(define write-string (case-lambda ((x port) (r7:write-string x (if (source? port) (as port #t) (as-kind port #t)))) ((x) (write-string x (current-output-port))) ((x port start) (r7:write-string x (as port #t) start)) ((x port start end) (r7:write-string x (as port #t) start end))))
+(define write-u8 (case-lambda ((x port) (r7:write-u8 x (if (source? port) (as port #f) (as-kind port #f)))) ((x) (write-u8 x (current-output-port)))))
+(define write-bytevector (case-lambda ((x port) (r7:write-bytevector x (if (source? port) (as port #f) (as-kind port #f)))) ((x) (write-bytevector x (current-output-port))) ((x port start) (r7:write-bytevector x (as port #f) start)) ((x port start end) (r7:write-bytevector x (as port #f) start end))))
+(define newline (case-lambda ((port) (r7:newline (if (source? port) (as port #t) (as-kind port #t)))) (() (newline (current-output-port)))))
 (define (open-output-u8vector . settings) (let ((port (open-output-bytevector))) (|##vector-set!| (|##vector-ref| port 1) 1 'bytes) port))      ; a name, for `byte-port?'
 (define (open-input-u8vector . x)
   (let* ((settings (if (and (pair? x) (pair? (car x))) (car x) '())) (bytes (cond ((null? x) (bytevector)) ((pair? settings) (or (setting "init" settings) (bytevector))) (else (car x)))))
