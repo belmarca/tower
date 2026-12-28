@@ -26,7 +26,7 @@ Build it first, with `make -j8`. Below, `tower` is `bin/tower`; put it in your p
 
 *Language: Tower Scheme.*
 
-Start `tower`, without arguments.
+Start `tower --core`. (`tower` alone is the REPL of Tower Scheme: see [part 9](#9-standard-scheme).)
 
 ```repl tower
 > (define (sum l) (if (null? l) 0 (+ (car l) (sum (cdr l)))))

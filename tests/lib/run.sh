@@ -90,7 +90,7 @@ job run fuzz-reader $fuzz 2
 job ending exit 3 "some output" ""
 job ending error 70 "some output" 'error: it failed: (1 "two")'
 job ending trap 70 "some output" "error: car: not a pair: 5"
-job ending twice 70 "some output" "error: "
+[ "$QUICK" ] || job ending twice 70 "some output" "error: "      # it replaces a procedure of the library: only possible if that is compiled with it
 job ending hook 9 "some output" "my hook: it failed:"
 report
 

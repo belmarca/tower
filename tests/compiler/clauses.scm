@@ -137,6 +137,20 @@
 (define (mentioned) (let ((f (lambda l '(1)))) (if (eq? f (vector-ref hidden 3)) (if (pair? f) (f 1 2) (f)) 'other)))
 (check 'mentioned (list (never-called 1) (mentioned)) '(made other))
 
+;; ---- What once kept the compiler busy ----------------------------------------------------------------
+;; A continuation that must be kept, in a body that is copied: the procedure is analyzed twice, and must get the same clauses.
+(define (keeps x)
+  ((hide (lambda (a . more) (+ (if (pair? more) (car more) a) (call/cc (lambda (k) (vector-set! hidden 1 (lambda (v) (k v))) x))))) 5))
+(check 'keeps (keeps 3) 8)
+;; Two with the same variable as their body, but other parameters.
+(define (same-body x) (list ((hide (lambda l x)) 1 2) ((hide (lambda (a b . l) x)) 1 2) (message (lambda () (string? ((hide (lambda (a b . l) x)) 1))))))
+(check 'same-body (list-head (same-body 7) 2) '(7 7))
+(check 'same-body-wrong (string? (caddr (same-body 7))) #t)
+;; Each in the code that follows the test of the one around it: 12 of them, so that copies of copies would be noticed.
+(define-macro (nest x . l)
+  (if (null? l) x `((hide (lambda (a . l) (+ (if (pair? l) (car l) a) (nest ,x ,@(cdr l))))) ,(car l))))
+(check 'nest (nest 1 1 2 3 4 5 6 7 8 9 10 11 12) 79)
+
 ;; ---- Parameters: how the library uses them -----------------------------------------------------------
 (define p (make-parameter 1))
 (define q (make-parameter '(2) (lambda (x) (cons 'q x))))
