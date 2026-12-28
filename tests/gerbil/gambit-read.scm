@@ -123,8 +123,8 @@
 
 ;; ---- Data. `none-marker': there is none, but a parenthesis that closes, a dot, or the end of the file; it is not read.
 (define escapes '((#\a . #\x7) (#\b . #\x8) (#\t . #\x9) (#\n . #\xa) (#\v . #\xb) (#\f . #\xc) (#\r . #\xd) (#\\ . #\\) (#\" . #\") (#\' . #\') (#\? . #\?) (#\| . #\|)))
-(define dot-marker (make-special "dot"))
-(define end-marker (make-special "end"))     ; the end of the file is not the same as #!eof in a program
+(define dot-marker (%special 100))       ; nobody sees these two
+(define end-marker (%special 101))     ; the end of the file is not the same as #!eof in a program
 (define (delimiter? c) (or (eof-object? c) (char<=? c #\space) (memv c '(#\( #\) #\[ #\] #\{ #\} #\" #\; #\' #\` #\,))))
 
 (define (skip-blanks! s re)

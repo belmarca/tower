@@ -122,7 +122,7 @@
         ((keyword? x) (if write? (begin (if (uninterned-keyword? x) (write-string "#:" port)) (write-name (keyword->string x) port #t) (write-char #\: port)) (write-string (keyword->string x) port)))
         ((eof-object? x) (write-string "#!eof" port))
         ((eq? x (|##void|)) (write-string "#!void" port))
-        ((special? x) (write-string (special-name x) port))
+        ((special? x) (r7:write x port))
         ((box? x) (write-string "#&" port) (put (unbox x) port write?))
         ((host-value? x) (serial (let ((tags (foreign-tags x))) (if (pair? tags) (symbol->string (car tags)) "foreign"))))
         ((|##structure?| x) (if wr-hook (wr-hook x port write?) (put-structure x port write?)))

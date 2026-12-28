@@ -2,8 +2,8 @@
 ;;; The numbers are those of Gambit with two bits of tag (include/gambit.h.in, lib/_gambit#.scm).
 
 ;; ---- Objects that are only themselves
-(define-same (|#!unbound2| (make-special "#!unbound2")) (missing-argument (make-special "#!missing-argument"))
-  (unused (make-special "#!unused")) (deleted (make-special "#!deleted")) (none-marker (make-special "#!none")))
+(define-same (|#!unbound2| (%named-special 'unbound2)) (missing-argument (%named-special 'missing-argument))
+  (unused (%named-special 'unused)) (deleted (%named-special 'deleted)) (none-marker (%named-special 'none)))
 (define (macro-unused-obj) unused)
 (define (macro-deleted-obj) deleted)
 (define (macro-absent-obj) absent)
