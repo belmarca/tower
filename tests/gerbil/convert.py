@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """Turn the Scheme that gxc writes for Gambit into one R7RS program for Tower.
 
-  python3 -I convert.py [-v] [-declare] [-main name] gambit.sld file.scm ... > program.scm
+  python3 -I convert.py [-v] [-declare] [-main name] [-names file] gambit.sld file.scm ... > program.scm
 
 The files are taken in the order given, as if each were loaded after the one before it. What the program wants from Gambit comes from the library (gambit); names
 that neither it nor the program defines become procedures that say so when they are called (-v lists them on standard error). -declare: keep (declare (not safe)).
--main: call this procedure with the arguments of the command line.
+-main: call this procedure with the arguments of the command line. -names: the program wants these, too, for code that it loads.
 All that has to do with the syntax of Gambit is here: declarations, #!optional, keywords, constants, calls marked ##fast-call."""
 import os
 import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from scheme import STANDARD                                                                                  # noqa: E402
+from scheme import OTHERS, STANDARD                                                                                  # noqa: E402
 from sexp import Bytes, Improper, Vector, parse                                                                    # noqa: E402
 
 FORMS = {"quote", "lambda", "define", "let", "let*", "letrec", "letrec*", "if", "begin", "set!", "cond", "case", "and", "or", "else", "=>", "quasiquote", "do",
@@ -268,6 +268,8 @@ def main():
     global keep
     keep = args[0] == "-declare" and bool(args.pop(0))
     start = args[0] == "-main" and (args.pop(0), args.pop(0))[1]
+    if args[0] == "-names":
+        used.update(name(n) for line in open((args.pop(0), args.pop(0))[1]) if line[0] != ";" for n in line.split() if n not in OTHERS)
     exports.update(name(t[2] if isinstance(t, list) else t) for t in parse(open(args[0]).read())[0][2][1:])       # name or (rename inside name)
     out = []
     for f in args[1:]:

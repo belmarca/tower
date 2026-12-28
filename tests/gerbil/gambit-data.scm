@@ -41,6 +41,8 @@
 (define (fxpositive? a) (fx> a 0))
 (define (fxnegative? a) (fx< a 0))
 ;; The usual case first, and small enough to be inlined: fixnums, a positive divisor, few bits.
+(define (|##fxquotient| a b) (%fxquotient a b))
+(define (|##fxremainder| a b) (%fxremainder a b))
 (define (fxquotient a b) (if (and (fixnum? a) (fixnum? b) (|##fx>| b 0)) (|##fxquotient| a b) (quotient a b)))
 (define (fxremainder a b) (if (and (fixnum? a) (fixnum? b) (|##fx>| b 0)) (%fxremainder a b) (remainder a b)))
 (define (fxmodulo a b) (if (and (fixnum? a) (fixnum? b) (|##fx>=| a 0) (|##fx>| b 0)) (%fxremainder a b) (modulo a b)))

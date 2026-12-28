@@ -14,7 +14,7 @@
     |##append| |##void| |##eof| |##vector-ref| |##vector-set!| |##vector-length| |##vector->list| |##make-vector| |##vector| |##list-tail| |##equal?| |##eqv?|
     |##number?| |##string?| |##symbol?| (rename |n:##fx+| |##fx+|) (rename |n:##fx-| |##fx-|) (rename |n:##fx*| |##fx*|) (rename |n:##fx=| |##fx=|) (rename |n:##fx<| |##fx<|) (rename |n:##fx>| |##fx>|) (rename |n:##fx<=| |##fx<=|) (rename |n:##fx>=| |##fx>=|) (rename |n:##fxand| |##fxand|) (rename |n:##fxior| |##fxior|) |##fxzero?| |##fxmodulo|
     |##fxarithmetic-shift| |##fxbit-set?| (rename |n:##fl>| |##fl>|) |##max-fixnum| |##min-fixnum| |##fixnum?| (rename n:fx+ fx+) (rename n:fx- fx-) (rename n:fx* fx*) (rename n:fx= fx=) (rename n:fx< fx<) (rename n:fx> fx>) (rename n:fx<= fx<=) (rename n:fx>= fx>=) fxzero? fxpositive? fxnegative?
-    fxquotient fxmodulo fxremainder fxarithmetic-shift (rename n:fxand fxand) (rename n:fxior fxior) |#!key| |#!rest| |#!optional| |#!unbound| |##absent-object| |##type| box box? unbox set-box!
+    fxquotient fxmodulo fxremainder |##fxremainder| fxarithmetic-shift (rename n:fxand fxand) (rename n:fxior fxior) |#!key| |#!rest| |#!optional| |#!unbound| |##absent-object| |##type| box box? unbox set-box!
     keyword? string->keyword keyword->string keyword-hash string->uninterned-keyword uninterned-keyword? string->uninterned-symbol uninterned-symbol? gensym
     symbol-hash |##symbol-hash| eq?-hash equal?-hash |##structure| |##structure?| |##structure-type| |##structure-length| |##structure-copy| |##make-structure|
     |##type-type| |##type?| |##type-id| |##type-name| |##type-flags| |##type-super| |##type-fields| |##structure-instance-of?| |##structure-direct-instance-of?|
@@ -90,8 +90,7 @@
                         run-program)
                   (%car |##car|) (%cdr |##cdr|) (%set-car! |##set-car!|) (%set-cdr! |##set-cdr!|) (void |##void|) (eof-object |##eof|)
                   (%record-word |##vector-ref|) (%set-record-word! |##vector-set!|)
-                  (%wrap+ |##fx+|) (%wrap- |##fx-|) (%wrap* |##fx*|) (%fx= |##fx=|) (%fx< |##fx<|) (%fx> |##fx>|) (%fx<= |##fx<=|) (%fx>= |##fx>=|) (%fxand |##fxand|) (%fxor |##fxior|) (%fxxor |##fxxor|) (%fxquotient |##fxquotient|)
-                  (%fx+ fx+) (%fx- fx-) (%fx* fx*) (record? tower:record?) (symbol-hash tower:symbol-hash) (make-symbol tower:make-symbol)
+                  (%wrap+ |##fx+|) (%wrap- |##fx-|) (%wrap* |##fx*|) (%fx= |##fx=|) (%fx< |##fx<|) (%fx> |##fx>|) (%fx<= |##fx<=|) (%fx>= |##fx>=|) (%fxand |##fxand|) (%fxor |##fxior|) (%fxxor |##fxxor|)                   (%fx+ fx+) (%fx- fx-) (%fx* fx*) (record? tower:record?) (symbol-hash tower:symbol-hash) (make-symbol tower:make-symbol)
 ))
   (include "gambit-data.scm")
   (include "gambit-kernel.scm")
