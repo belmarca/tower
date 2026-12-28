@@ -51,7 +51,7 @@ BAD SCHEDULE, found in run 8 (N ms): wrong result: 1
     reads thread 1.waiting: #t   (%wait-for-end, lib/threads.scm)
     reads thread 1.ok?: #t   (r7:thread-join, lib/r7rs/threads.scm)
     reads thread 1.result: nothing   (r7:thread-join, lib/r7rs/threads.scm)
-    reads n: 1   (lambda, lib/threads.scm)
+    reads n: 1   (lambda, lib/r7rs/threads.scm)
     holds interruptions back   (%finish-thread, lib/threads.scm)
 (18 steps on things that only one thread uses are not shown)
 to repeat it: 'schedule '((0 5) (1 19) (0 17))
@@ -95,7 +95,7 @@ BAD SCHEDULE, found in run 1 (N ms): error in thread 2: uncaught exception: oops
     looks whether to interrupt thread 1: no   (lib/threads.scm)
     changes its dynamic state   (start, lib/threads.scm)
     changes its dynamic state   (raise, lib/dynamic.scm)
-    changes its dynamic state   (lambda, lib/threads.scm)
+    changes its dynamic state   (lambda, lib/r7rs/threads.scm)
 (11 steps on things that only one thread uses are not shown)
 the error:
   0 in %fail-thread (lib/threads.scm): t = #<thread>, c = oops, _ = #f

@@ -41,13 +41,13 @@ done
 # The report: the lines of the library may change, and the time.
 (cd "$here" && "$root/build/tower-compiler" --steps count.scm --library "$root/lib/" -o "$tmp/count.c") &&
     $cc -c "$tmp/count.c" -o "$tmp/count.o" && link "$tmp/count.o" -o "$tmp/count" || exit 1
-limited "$tmp/count" 2>&1 | sed 's/([0-9]* ms)/(N ms)/; s#\(lib/[a-z]*\.scm\):[0-9]*#\1#' >"$tmp/out"
+limited "$tmp/count" 2>&1 | sed 's/([0-9]* ms)/(N ms)/; s#\(lib/[a-z0-9/]*\.scm\):[0-9]*#\1#' >"$tmp/out"
 if diff "$here/count.expected" "$tmp/out"; then echo "report: ok"
 else failed=$((failed + 1)); echo "FAILED: the report has changed"; fi
 
 # The same for R7RS programs.
 (cd "$here" && OPT=$optimize "$root/bin/tower" explore --tower scheme.scm) 2>&1 |
-    sed 's/([0-9]* ms)/(N ms)/; s#\(lib/[a-z]*\.scm\):[0-9]*#\1#' >"$tmp/out"
+    sed 's/([0-9]* ms)/(N ms)/; s#\(lib/[a-z0-9/]*\.scm\):[0-9]*#\1#' >"$tmp/out"
 if diff "$here/scheme.expected" "$tmp/out"; then echo "R7RS: ok"
 else failed=$((failed + 1)); echo "FAILED: the report of scheme.scm has changed"; fi
 

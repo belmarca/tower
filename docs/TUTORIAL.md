@@ -26,7 +26,7 @@ Build it first, with `make -j8`. Below, `tower` is `bin/tower`; put it in your p
 
 *Language: Tower Scheme.*
 
-Start `tower --core`. (`tower` alone is the REPL of Tower Scheme: see [part 9](#9-standard-scheme).)
+Start `tower`. (`tower --core` is the REPL of the core language: see [part 9](#9-the-core-language).)
 
 ```repl tower
 > (define (sum l) (if (null? l) 0 (+ (car l) (sum (cdr l)))))
@@ -347,10 +347,14 @@ an error too, where the main thread waits; and one sees who waits for whom, with
         (bob (spawn (lambda () (take-both right left)) 'bob)))
     (thread-join ann))
 thread ann waits for a mutex held by thread bob:
-  0 in mutex-lock! (lib/threads.scm:...): m = #<mutex held by bob>
+  0 in %lock-later! (lib/threads.scm:...): m = #<mutex held by bob>
+...
+  4 in take-both (typed:...): a = #<mutex held by ann>, b = #<mutex held by bob>
 ...
 thread bob waits for a mutex held by thread ann:
-  0 in mutex-lock! (lib/threads.scm:...): m = #<mutex held by ann>
+  0 in %lock-later! (lib/threads.scm:...): m = #<mutex held by ann>
+...
+  4 in take-both (typed:...): a = #<mutex held by bob>, b = #<mutex held by ann>
 ...
 error: deadlock: all threads are waiting for each other
 ...
@@ -518,7 +522,7 @@ $ tower profile slow.scm
     own    all  procedure
    85.0%   85.0%  prime? (slow.scm:2)
 ...
-    3.0%   89.6%  (srfi 1)filter (lib/srfi/1.sld:...)
+    2.0%   92.0%  primes-below (slow.scm:3)
 ...
 
     own    all  line
