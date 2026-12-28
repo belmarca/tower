@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """std-test.py [-j jobs] [-t seconds] target directory gerbil [test ...]: runs the tests of Gerbil's library, target C or js, with this Gerbil; each in a process and
-with a /tmp of its own, as many have names there. `directory' has src/std, the compiled library (lib-C/lib or lib-js/lib) and none/bin, see bootstrap.sh; what a test
+with a /tmp of its own, as many have names there. `directory' has src/std, the compiled library (lib-C/lib or lib-js/lib) and installed/, the home of Gerbil, see bootstrap.sh; what a test
 said is in directory/tests-target/. Fails if a test fails twice, the second time alone, that std-test.txt does not name."""
 import collections
 import os
@@ -41,10 +41,10 @@ PRIVATE = 'mount --bind "$PRIVATE" /tmp && ulimit -f 2097152 && exec setpriv --a
 
 def run(test):
     with tempfile.TemporaryDirectory(prefix="std-test.") as private:
-        env = dict(os.environ, TARGET=target, STD=std, TEST=test, PRIVATE=private, TMPDIR="/tmp", GERBIL_HOME=directory + "/none", GERBIL_GSC="true", GERBIL_PATH=directory + "/home",
+        env = dict(os.environ, TARGET=target, STD=std, TEST=test, PRIVATE=private, TMPDIR="/tmp", GERBIL_HOME=directory + ("/installed" if target == "C" else "/none"), GERBIL_GSC="true", GERBIL_PATH=directory + "/home",
                    GERBIL_LOADPATH=":".join([directory + "/lib-" + target + "/lib", directory + "/output1/lib", directory + "/src"]))
         if target == "C":
-            env["PATH"] = directory + "/none/bin:" + env["PATH"]
+            env["PATH"] = directory + "/installed/bin:" + env["PATH"]
         start, seconds = time.time(), max(limit, slow.get(test, 0))
         command = ["unshare", "-c", "--keep-caps", "-m", "sh", "-c", PRIVATE, "sh", "timeout", "-k", "5", str(seconds), gerbil, here + "/std-test.ss"]
         with open(out + "/" + test.replace("/", "_"), "wb+") as log:

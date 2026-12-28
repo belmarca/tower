@@ -26,7 +26,7 @@ mkdir -p "$tmp/home" "$tmp/src"; cp -r "$GERBIL/src/gerbil" "$GERBIL/src/build" 
 [ -f "$tmp/src/gerbil/runtime/version.ss" ] || echo '(def (gerbil-version-string) "v0.19")' > "$tmp/src/gerbil/runtime/version.ss"
 export OPT="${OPT:--O0}" GERBIL_PATH="$tmp/home" GERBIL_HOME="$tmp/none" GERBIL_STAGE0="$tmp/none" GERBIL_GSC=true
 
-make_gerbil() {                         # name, directory with gerbil/: its Scheme becomes the program $tmp/name. $more: further modules, their files; $with: options
+make_gerbil() {                         # name, directory with gerbil/: its Scheme becomes the program $tmp/name. $more: further modules, their files; $with: options; $start: what it does
     l=$2/gerbil; mkdir -p "$tmp/$1.d"; cp "$here"/gambit*.s* "$tmp/$1.d"
     set -- "$1"
     for m in gambit util table control system c3 mop mop-system-classes error interface hash thread readtable repl loader init; do set -- "$@" "$l/runtime/$m~0.scm"; done
@@ -34,7 +34,7 @@ make_gerbil() {                         # name, directory with gerbil/: its Sche
     for m in base method contract compile inference optimize-base optimize-xform optimize-flow optimize-lift optimize-top optimize-spec optimize-ann optimize-loop \
         optimize-predicates optimize-proof optimize-inference optimize-arithmetic optimize-call optimize driver ssxi; do set -- "$@" "$l/compiler/$m~0.scm"; done
     n=$1; shift; set -- "$@" $more
-    python3 -I "$here/convert.py" -main start#main -names "$here/names.txt" "$here/gambit.sld" "$@" "$here/start.scm" > "$tmp/$n.d/gerbil.scm" 2> "$tmp/log" || fail "convert.py" "$tmp/log"
+    python3 -I "$here/convert.py" -main start#main -names "$here/names.txt" "$here/gambit.sld" "$@" "$here/$start.scm" > "$tmp/$n.d/gerbil.scm" 2> "$tmp/log" || fail "convert.py" "$tmp/log"
     (cd "$tmp/$n.d" && "${TOWER:-$root/bin/tower}" gerbil.scm $with -o "$tmp/$n") > "$tmp/log" 2>&1 || fail "tower" "$tmp/log"
 }
 build() {                               # gerbil, where the modules are that it loads, output: what src/build.sh calls "compiling gerbil core"
@@ -49,7 +49,7 @@ make_wasm() {                           # name: this Gerbil in WebAssembly, and 
     mkdir -p "$tmp/js"; cp "$root/runtime/wasm/tower.js" "$tmp/js"
     printf '#!/bin/sh\nexec %s "%s" %s "%s" "$@"\n' "$ENGINE $before" "$tmp/js/tower.js" "$end" "$tmp/$1.wasm" > "$tmp/$1-wasm"; chmod +x "$tmp/$1-wasm"
 }
-more= with= before=
+more= with= before= start=start
 make_gerbil gerbil1 "$GERBIL/src/bootstrap"
 build "$tmp/gerbil1" "$GERBIL/src/bootstrap" "$tmp/output1"
 files=$(find "$tmp/output1/lib" -type f | wc -l)
@@ -89,15 +89,24 @@ if [ -n "$ENGINE" ]; then
 fi
 [ -n "$TESTS" ] || exit 0
 
-mv "$tmp/std" "$tmp/lib-C"; std=$tmp/lib-C/lib/std; mkdir -p "$tmp/none/bin"
-more=$(cd "$std" && grep -rlE '\((c-declare|c-lambda|c-define-type|##c-code|c-initialize)' --include='*~0.scm' . | sed 's|^\./|std/|; s|~0\.scm$||' | grep -v '^std/debug/heap$' | sort |
-    xargs python3 -I "$here/link.py" "$tmp/lib-C/lib") || fail "link.py"
+mv "$tmp/std" "$tmp/lib-C"; std=$tmp/lib-C/lib/std; home=$tmp/installed; bin=$home/bin; mkdir -p "$bin" "$home/lib"; cp -r "$tmp/output1/lib/gerbil" "$home/lib"; ln -sfn "$std" "$home/lib/std"     # for ~~bin and ~~lib
+with_c=$(cd "$std" && grep -rlE '\((c-declare|c-lambda|c-define-type|##c-code|c-initialize)' --include='*~0.scm' . | sed 's|^\./|std/|; s|~0\.scm$||' | grep -v '^std/debug/heap$' | sort)
+more=$(python3 -I "$here/link.py" "$tmp/lib-C/lib" $with_c) || fail "link.py"
 with="-lsqlite3 -lssl -lcrypto -lz -lutil"
 make_gerbil gerbil3 "$tmp/output1/lib"
-more= with=
-{ cat "$here/gxi.ss" | sed "s|gxi-main.ss|$tmp/src/gerbil/gxi-main.ss|"; } > "$tmp/gxi.ss"
-printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$tmp/gerbil3" "$tmp/gxi.ss" > "$tmp/none/bin/gxi"; chmod +x "$tmp/none/bin/gxi"; cp "$tmp/none/bin/gxi" "$tmp/none/bin/gerbil"
-gcc -std=c11 -O2 "$GERBIL/src/tools/gxexec.c" -o "$tmp/none/bin/gxexec" || fail "gxexec.c"
+cp "$here/gsc.sh" "$bin/gsc"
+tool() {                                # name: this command of Gerbil, a script that gerbil3 runs
+    sed "s|g[a-z]*-main.ss|$tmp/src/gerbil/&|" "$here/$1.ss" > "$tmp/$1.ss"
+    printf '#!/bin/sh\n%sexec "%s" "%s" "$@"\n' "$2" "$tmp/gerbil3" "$tmp/$1.ss" > "$bin/$1"; chmod +x "$bin/$1"
+}
+tool gxi; tool gxc "GERBIL_GSC='$bin/gsc' "; cp "$bin/gxi" "$bin/gerbil"
+cp -r "$GERBIL/src/tools" "$tmp/src" && GERBIL_HOME=$home "$bin/gxc" -S -s -d "$home/lib" "$tmp/src/tools/gxrun.ss" > "$tmp/log" 2>&1 || fail "gxrun.ss" "$tmp/log"
+# A server of the tests starts others, and does not wait long: with Gambit they are machine code. So here gxrun has their modules inside.
+more="$(python3 -I "$here/link.py" "$tmp/lib-C/lib" $with_c std/error std/cli/getopt std/ensemble/server/subserver) $home/lib/gerbil/tools/gxrun~0.scm" start=run
+make_gerbil gxrun "$tmp/output1/lib"
+more= with= start=start; ln "$tmp/gxrun" "$bin/gxrun"
+find "$std" -name '*.scm' ! -name '*~types.scm' | while read -r f; do ln "$f" "${f%.scm}.o1"; done        # what is installed has objects, see gsc.sh
+gcc -std=c11 -O2 "$GERBIL/src/tools/gxexec.c" -o "$bin/gxexec" || fail "gxexec.c"
 status=0
 echo "Tests of Gerbil's library:"; "$here/std-test.py" $TEST_OPTIONS C "$tmp" "$tmp/gerbil3" || status=1
 if [ -n "$ENGINE" ]; then

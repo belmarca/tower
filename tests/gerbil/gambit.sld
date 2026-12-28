@@ -94,7 +94,7 @@
     member assoc |##char-foldcase| |##assoc| |##assq| |##assv| |##member| |##memv| |##reverse| |##map| |##for-each| |##list->vector| |##vector-copy| |##set-box!|
     |##fxnegative?| |##fxmin| |##u8vector?| |##u8vector-ref| |##u8vector-set!| |##subvector-move!| |##f64vector?| |##f64vector-length| |##call-with-values|
     foreign? foreign-address register-host-type! ffi-high ffi-low ffi-whole ffi-strings |##inline-host-expression| |##inline-host-statement| |##inline-host-declaration| |##host-function-memoized|
-    floor/ truncate/ exact-integer-sqrt |##string->utf8-length| |##stderr-port| |##cpu-count| |##get-heartbeat-interval!| |##set-heartbeat-interval!| |##os-err-code->string| |##port-name-set!| |##tty-mode-set!| |##global-var?| |##global-var-ref|
+    floor/ truncate/ exact-integer-sqrt |##string->utf8-length| |##stderr-port| |##cpu-count| |##get-heartbeat-interval!| |##set-heartbeat-interval!| |##os-err-code->string| |##port-name-set!| |##tty-mode-set!| |##global-var?| |##global-var-ref| |##make-global-var|
     |##make-psettings| |##psettings->device-flags| |##os-device-open-raw-from-fd| |##make-raw-device-port| |##wait-for-io!| macro-raw-device-port-rdevice-condvar
     macro-raw-device-port-wdevice-condvar macro-raw-device-port-type macro-raw-device-port-id macro-raw-device-port-specific
     |##gc| host-info host-info? host-info-name host-info-aliases host-info-addresses |##load-module-or-file|

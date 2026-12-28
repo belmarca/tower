@@ -154,7 +154,8 @@
 (define (|##port-name-set!| port f) #f)
 (define (|##tty-mode-set!| port . l) #f)
 (define (|##global-var?| name) (guard (x (#t #f)) (evaluate name) #t))
-(define (|##global-var-ref| name) (evaluate name))
+(define (|##global-var-ref| name) (guard (x (#t |#!unbound|)) (evaluate name)))
+(define (|##make-global-var| name) name)
 ;; A foreign object is one of JavaScript (gambit-js.scm) or one of C: ffi.py makes a type of Tower for each type that a program defines, and says here how it is called.
 (define host-types '())                   ; (predicate . tags) of each
 (define (register-host-type! test? tags) (set! host-types (cons (cons test? tags) host-types)))

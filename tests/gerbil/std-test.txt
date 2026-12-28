@@ -6,14 +6,9 @@ both skip db/postgresql.*  wants a server
 both skip text/markup/djot-test  Gerbil itself does not run it
 both fail debug/heap-test  the heap of Gambit's C runtime
 both fail debug/threads-test  fails with Gambit, too
-both fail encoding/protobuf/protobuf-test  calls Gambit's this-source-file
 both fail ensemble/svc/sys/repl-test  Gambit's REPL
 both fail six-test  Gambit's infix syntax
-both fail text/markup/html/reader-test  half a character: a surrogate, which is no character of R7RS
-both fail text/markup/xml/reader-test  the same
 C fail net/repl-test  Gambit's REPL
-C fail ensemble/svc/sys/exec-test  starts gxrun, which is not built
-C fail ensemble/svc/sys/loader-test  starts gxc for machine code
 
 # In JavaScript, as in Gerbil's own src/gerbil/js/test/std.mjs, which runs them on Gambit's back end: what is left out, and what fails there, too.
 js skip (ffi|shell)\b.*  want C or processes

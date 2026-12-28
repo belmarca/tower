@@ -219,7 +219,13 @@
 (define (output-port-readtable port) (current-readtable))
 (define (readtable-sharing-allowed?-set rt x) rt)
 
-;; ---- Paths. ~~ is where Gambit is; here GERBIL_HOME.
+;; ---- Paths. ~~ is where Gambit is; here what GAMBOPT says, ~~=directory among options with commas between them, as for Gambit itself, or GERBIL_HOME.
+(define (system-home)
+  (let loop ((l (string->list (getenv "GAMBOPT" ""))) (word '()))
+    (cond ((and (pair? l) (not (eqv? (car l) #\,))) (loop (cdr l) (cons (car l) word)))
+          ((prefix? "~~=" (list->string (reverse word))) (list->string (cdddr (reverse word))))
+          ((pair? l) (loop (cdr l) '()))
+          (else (getenv "GERBIL_HOME" "/usr/local")))))
 (define changed-environment '())          ; what setenv did, which Tower does not look for again
 (define (setenv name . value)
   (let ((value (if (pair? value) (car value) #f)))
@@ -240,7 +246,7 @@
 (define (prefix? p s) (let ((n (string-length p))) (and (<= n (string-length s)) (string=? p (substring s 0 n)))))
 (define (path-expand path . origin)
   (define (after n) (substring path n (string-length path)))
-  (cond ((prefix? "~~" path) (string-append (getenv "GERBIL_HOME" "/usr/local") (cond ((= (string-length path) 2) "/") ((slash? (string-ref path 2)) (after 2)) (else (string-append "/" (after 2))))))
+  (cond ((prefix? "~~" path) (string-append (system-home) (cond ((= (string-length path) 2) "/") ((slash? (string-ref path 2)) (after 2)) (else (string-append "/" (after 2))))))
         ((prefix? "~" path) (string-append (getenv "HOME" "/") (if (= (string-length path) 1) "/" (after 1))))
         ((prefix? "/" path) path)
         ((and (pair? origin) (car origin)) (path-append (car origin) path))
