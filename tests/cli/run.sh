@@ -246,6 +246,7 @@ tower letters7.scm -o letters7; try 0 '(#t #f)' ./letters7
 constants=$here/constants tree=$tmp/tree
 mkdir -p "$tree/build"; cp -r "$root/bin" "$root/runtime" "$root/lib" "$tree"
 for f in tower-compiler runtime.a version; do cp -p "$root/build/$f" "$tree/build"; done
+[ "$TOWER_GC" != generational ] || cp -p "$root/build/runtime-generational.a" "$tree/build"
 cp "$constants/library.scm" "$tree/lib/test-constants.scm"; echo '(include "test-constants.scm")' >>"$tree/lib/all.scm"
 for program in main names module own assigns; do
     for way in '' --whole; do

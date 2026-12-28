@@ -58,7 +58,9 @@ inside tests/modules/run.sh
 inside tests/r7rs/run.sh
 
 #@ others long
-for suite in host numbers low lib debug cli specialize regexp examples projects; do inside "tests/$suite/run.sh"; done
+for suite in host numbers low lib debug specialize regexp examples projects; do inside "tests/$suite/run.sh"; done
+# Not `arguments' and `languages': they also record, replay and explore, which only the copying collector can.
+for part in $(tests/part cli; tests/part cli --long); do case $part in arguments|languages) ;; *) inside tests/part cli "$part" ;; esac; done
 inside tests/tutorial/run.py
 
 #@end
