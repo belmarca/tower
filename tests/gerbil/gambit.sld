@@ -155,7 +155,8 @@
           (rename (only (tower core) %keyword? %string->keyword %keyword->string make-%keyword %keywords table-ref %special %special? %named-special %car %cdr %set-car! %set-cdr! void eof-object %record-word %set-record-word! fixnum? record? %record %make-record %convert %dynamic %with-binding %handlers
                         %wrap+ %wrap- %wrap* %fx+ %fx- %fx* %fx= %fx< %fx> %fx<= %fx>= %fxand %fxor %fxxor %fxquotient %fxremainder shift-left shift-right symbol-hash make-symbol symbol-name
                         procedure-name condition? condition-kind condition-message condition-irritants
-                        run-program list-directory wait-for-input wait-for-output %gc-count)
+                        run-program list-directory wait-for-input wait-for-output %gc-count call/cc continuation-frames frame-name frame-position)
+                  (call/cc core:call/cc)
                   (%car |##car|) (%cdr |##cdr|) (%set-car! |##set-car!|) (%set-cdr! |##set-cdr!|) (void |##void|) (eof-object |##eof|)
                   (%record-word |##vector-ref|) (%set-record-word! |##vector-set!|)
                   (%wrap+ |##fx+|) (%wrap- |##fx-|) (%wrap* |##fx*|) (%fx= |##fx=|) (%fx< |##fx<|) (%fx> |##fx>|) (%fx<= |##fx<=|) (%fx>= |##fx>=|) (%fxand |##fxand|) (%fxor |##fxior|) (%fxxor |##fxxor|)                   (%fx+ fx+) (%fx- fx-) (%fx* fx*) (record? tower:record?) (symbol-hash tower:symbol-hash) (%keyword? keyword?) (table-ref tower:table-ref) (make-symbol tower:make-symbol)
