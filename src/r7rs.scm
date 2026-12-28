@@ -449,14 +449,15 @@
 
 (define (define-special name expander) (bind! name base-scopes 0 (make-special name expander) '()))
 ;; transformer: form -> form. All parts of the form have their scopes.
-(define (define-r7rs-macro name transformer)
+(define (define-r7rs-macro name transformer) (bind! name base-scopes 0 (r7rs-macro transformer) '()))
+(define (r7rs-macro transformer)         ; its meaning, for one that not every program sees
   (define (transform x set)
     (let ((outside inserted-scopes))
       (set! inserted-scopes (add-scope (new-expansion-scope) base-scopes))
       (let ((new (transformer (plain (wrap x set)))))
         (set! inserted-scopes outside)
         new)))
-  (bind! name base-scopes 0 (make-macro transform #f #f) '()))
+  (make-macro transform #f #f))
 (define (temporary id)                   ; a new identifier that looks like id
   (make-stx (bare id) (add-scope (new-expansion-scope) (scopes-of id '()))))
 
@@ -648,6 +649,13 @@
 (define (there? path)                    ; that there is no such file is something to depend on, too
   (or (r7:file-exists? (utf8->text path)) (begin (note-file path #f) #f)))
 (define gambit-paths '())                ; the files that were read as Gambit reads: the program, and what it includes
+;; Where a file says (declare (not safe)), its for-each is Gambit's that checks nothing: it ends at whatever is not a pair. Renamed in place,
+;; which keeps the positions.
+(define (unchecked-for-each! forms)
+  (define (walk x f) (if (pair? x) (begin (f x) (walk (car x) f) (walk (cdr x) f))))
+  (define unsafe? #f)
+  (walk forms (lambda (x) (if (and (eq? (car x) 'declare) (pair? (cdr x)) (member '(not safe) (cdr x))) (set! unsafe? #t))))
+  (if unsafe? (walk forms (lambda (x) (if (eq? (car x) 'for-each) (set-car! x (string->symbol "##for-each")))))))
 (define (read-source-file path fold? . gambit)
   (let* ((gambit? (and (pair? gambit) (car gambit) #t))
          (port (%make-input path (%open-file path 0) (make-string 4096 0) 0))
@@ -659,7 +667,7 @@
     (let loop ((forms '()))
       (if (%r7-more? reader)
           (loop (cons (%read-next reader) forms))
-          (begin (close-input-port port) (reverse forms))))))
+          (begin (close-input-port port) (if gambit? (unchecked-for-each! forms)) (reverse forms))))))
 
 (define-r7rs-macro 'syntax-error
   (lambda (x)
@@ -1131,12 +1139,40 @@
     (if (and (pair? meaning) (string-prefix? (module-prefix module) (symbol-name (cdr meaning))))
         (cdr meaning)
         (let ((g (module-global (if (eq? all (module-scopes module)) symbol (numbered symbol module)) module)))
+          (if (and inherited (pair? meaning) (eq? (car meaning) 'global) (eq? all (module-scopes module)))
+              (set! inherited (cons (cons g (cdr meaning)) inherited)))
           (bind! symbol all current-phase (cons 'global g) enclosing-forms)
           g))))
 (define (numbered symbol module)
   (let ((name (module-global symbol module)))
     (table-update! (module-counts module) name (lambda (n) (+ n 1)) 0)
     (symbol-append symbol "~" (number->string (table-ref (module-counts module) name 0)))))
+
+;; A program written for Gambit (tower --gambit), where what is loaded later replaces what was there: docs/R7RS.md.
+(define gambit-program? #f)
+(define inherited #f)                    ; ((global . imported one) ...) for the imports that the program defines again
+;; Until the definition of such a name it is the imported one. A name defined twice is assigned the second time. And procedures are there
+;; from the beginning, as in a module that Gambit compiles with (declare (block)): one may be used before its definition.
+(define (expand-gambit-program forms module)
+  (set! inherited '())
+  (let ((items (expand-top-level forms module)) (defined (make-table)))
+    (for-each (lambda (p) (table-set! defined (car p) #t)) inherited)
+    (let loop ((l items) (procedures '()) (others '()))
+      (if (null? l)
+          (let ((first (map (lambda (p) (list 'define (car p) (list 'global (cdr p)))) (reverse inherited))))
+            (set! inherited #f)
+            (append first (reverse procedures) (reverse others)))
+          (let ((x (car l)))
+            (cond ((not (eq? (car x) 'define)) (loop (cdr l) procedures (cons x others)))
+                  ((table-ref defined (cadr x) #f) (loop (cdr l) procedures (cons (cons 'set-global! (cdr x)) others)))
+                  (else
+                   (table-set! defined (cadr x) #t)
+                   (if (makes-procedure? (caddr x)) (loop (cdr l) (cons x procedures) others) (loop (cdr l) procedures (cons x others))))))))))
+;; Can the core expression e be evaluated before anything else? Also the form that a lambda with #!optional has.
+(define (makes-procedure? e)
+  (and (pair? e)
+       (or (eq? (car e) 'lambda)
+           (and (eq? (car e) 'let) (every (lambda (b) (makes-procedure? (cadr b))) (cadr e)) (makes-procedure? (caddr e))))))
 
 ;; The forms of a program: imports, libraries, then the rest. An import may also
 ;; come later, as at a REPL.
@@ -1146,7 +1182,7 @@
 (define (expand-program-forms forms module)
   (let loop ((forms forms) (rest '()))
     (define (is? name) (and (pair? (car forms)) (eq? (caar forms) name) (not (lookup name (module-scopes module)))))
-    (cond ((null? forms) (expand-top-level (reverse rest) module))
+    (cond ((null? forms) (if gambit-program? (expand-gambit-program (reverse rest) module) (expand-top-level (reverse rest) module)))
           ((is? 'import) (check-length (car forms) 1) (within (car forms) (lambda () (import! (cdar forms) module))) (loop (cdr forms) rest))
           ((is? 'define-library) (within (car forms) (lambda () (link! (define-library (car forms))))) (loop (cdr forms) rest))
           (else (loop (cdr forms) (cons (car forms) rest))))))
