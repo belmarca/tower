@@ -125,7 +125,7 @@
         (memory.size 63 0) (memory.grow 64 0) (memory.copy 252 10 0 0) (memory.fill 252 11 0)))
     t))
 (define memory-operations                ; (name code alignment)
-  '((i32.load 40 2) (i64.load 41 3) (f64.load 43 3) (i32.load8_u 45 0) (i64.load8_u 49 0)
+  '((i32.load 40 2) (i64.load 41 3) (f64.load 43 3) (i32.load8_u 45 0) (i64.load8_u 49 0) (i64.load32_u 53 2)
     (i32.store 54 2) (i64.store 55 3) (f64.store 57 3) (i32.store8 58 0) (i64.store8 60 0)))
 
 (define asm-code #f)                     ; the function being assembled

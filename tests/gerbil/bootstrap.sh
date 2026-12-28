@@ -10,17 +10,17 @@
 #     GERBIL=directory bootstrap.sh [output]     a checkout of Gerbil 0.19, which is only read; it does nothing without one. See docs/GERBIL.md.
 #
 # Where the build calls gsc for machine code, nothing happens: what Tower compiles is the Scheme. OPT: the options of the C compiler, -O0 if not set.
-# Five minutes and 3 GB.
+# ENGINE=node, or another one: the first Gerbil is compiled to WebAssembly, too, and makes the first output again in that engine.
+# Five minutes and 3 GB; with ENGINE two more.
 [ -f "$GERBIL/src/bootstrap/gerbil/runtime/mop~0.scm" ] || { echo "Bootstrap of Gerbil: not tested, set GERBIL to a checkout of version 0.19: see docs/GERBIL.md"; exit 0; }
 GERBIL=$(cd "$GERBIL" && pwd); here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd)
 if [ -n "$1" ]; then mkdir -p "$1"; tmp=$(cd "$1" && pwd)
 else mkdir -p "$root/build"; tmp=$(mktemp -d "$root/build/gerbil.XXXXXX"); trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM; fi
 fail() { echo "Bootstrap of Gerbil: FAILED: $1"; [ ! -f "$2" ] || tail -20 "$2"; exit 1; }
-mkdir -p "$tmp/home" "$tmp/bin" "$tmp/src"; cp -r "$GERBIL/src/gerbil" "$GERBIL/src/build" "$tmp/src" || fail "no sources of Gerbil in $GERBIL/src"
+mkdir -p "$tmp/home" "$tmp/src"; cp -r "$GERBIL/src/gerbil" "$GERBIL/src/build" "$tmp/src" || fail "no sources of Gerbil in $GERBIL/src"
 # This file is made by Gerbil's build.sh, with Gambit: src/build/build-version.scm.
 [ -f "$tmp/src/gerbil/runtime/version.ss" ] || echo '(def (gerbil-version-string) "v0.19")' > "$tmp/src/gerbil/runtime/version.ss"
- printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/gsc"; chmod +x "$tmp/bin/gsc"
-export OPT="${OPT:--O0}" GERBIL_PATH="$tmp/home" GERBIL_HOME="$tmp/none" GERBIL_STAGE0="$tmp/none" GERBIL_GSC="$tmp/bin/gsc"
+export OPT="${OPT:--O0}" GERBIL_PATH="$tmp/home" GERBIL_HOME="$tmp/none" GERBIL_STAGE0="$tmp/none" GERBIL_GSC=true
 
 make_gerbil() {                         # name, directory with gerbil/: its Scheme becomes the program $tmp/name
     l=$2/gerbil; mkdir -p "$tmp/$1.d"; cp "$here"/gambit*.s* "$tmp/$1.d"
@@ -45,6 +45,14 @@ files=$(find "$tmp/output1/lib" -type f | wc -l)
 if [ -f "$GERBIL/build/lib/gerbil/compiler/driver~0.scm" ]; then
     python3 -I "$here/same.py" -common "$GERBIL/build/lib" "$tmp/output1/lib" > "$tmp/log" || fail "other output than with Gambit" "$tmp/log"
     echo "Bootstrap of Gerbil: the same $files files as with Gambit"
+fi
+if [ -n "$ENGINE" ]; then
+    (cd "$tmp/gerbil1.d" && "$root/build/tower-r7rs" gerbil.scm --library "$root/lib/" --wasm -o "$tmp/gerbil1.wasm") > "$tmp/log" 2>&1 || fail "tower --wasm" "$tmp/log"
+    case $ENGINE in *jsc) end=-- ;; *) end= ;; esac
+    printf '#!/bin/sh\nexec %s "%s" %s "%s" "$@"\n' "$ENGINE" "$root/runtime/wasm/tower.js" "$end" "$tmp/gerbil1.wasm" > "$tmp/gerbil-wasm"; chmod +x "$tmp/gerbil-wasm"
+    build "$tmp/gerbil-wasm" "$GERBIL/src/bootstrap" "$tmp/output-wasm"
+    diff -r "$tmp/output1/lib" "$tmp/output-wasm/lib" > "$tmp/log" || fail "other output in WebAssembly" "$tmp/log"
+    echo "Bootstrap of Gerbil: the same $files files in WebAssembly, $ENGINE"
 fi
 make_gerbil gerbil2 "$tmp/output1/lib"
 build "$tmp/gerbil2" "$tmp/output1/lib" "$tmp/output2"

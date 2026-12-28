@@ -9,7 +9,8 @@
 ;;    data-end  spaces, and between them what never moves: symbols that the program has made, and their table
 ;;
 ;; A space holds heap and stack:   space | heap ->  hp      sp  <- stack | high ... held back | space + size
-;; There are two of the same size, so whatever is in one has room in the other. If they are too small, there will be two new ones.
+;; There are two of the same size, so whatever is in one has room in the other. If they are too small, they grow, to twice the size or more: usually
+;; nothing is behind them, and the new upper space is behind the old ones. Else there will be two new ones, and the place of the old ones serves $place.
 ;;
 ;; Threads: one runs, and is interrupted only where a test for space fails. `limit' says when: usually when there is no more room than
 ;; the reserve; but if there are threads, after each quarter of a megabyte, as an alarm: $pause then looks at the clock, and whether somebody
@@ -29,7 +30,7 @@
 (define wasm-system-calls
   '((fd_write . "iiii>i") (fd_read . "iiii>i") (proc_exit . "i>") (args_sizes_get . "ii>i") (args_get . "ii>i") (clock_time_get . "iLi>i") (poll_oneoff . "iiii>i")
     (path_open . "iiiiiLLii>i") (fd_close . "i>i") (fd_fdstat_get . "ii>i") (fd_prestat_get . "ii>i") (fd_prestat_dir_name . "iii>i")
-    (path_unlink_file . "iii>i") (path_remove_directory . "iii>i") (path_create_directory . "iii>i") (path_rename . "iiiiii>i")
+    (path_unlink_file . "iii>i") (path_remove_directory . "iii>i") (path_create_directory . "iii>i") (path_symlink . "iiiii>i") (path_rename . "iiiiii>i")
     (path_filestat_get . "iiiii>i") (path_readlink . "iiiiii>i") (fd_readdir . "iiiLi>i")))
 
 ;; The last three get their values when all else is known.
@@ -48,12 +49,13 @@
 ;; Fields of a thread, lib/threads.scm; and of `self' and mutexes
 (define thread-resume-field 2) (define thread-pending-field 8) (define thread-waits-field 9) (define thread-more-field 10)
 (define self-base-field 5) (define self-rank-field 6) (define self-lent-field 9) (define mutex-state-field 2)
-(define (runtime-globals data-end symbols symbol-count)
-  `((argc i 0) (high i 0) (dynamic L #x25) (thread L 5) (open-end L #x95)
+(define (runtime-globals data-end symbols symbol-count descriptions code-table code-count)
+  `((argc i 0) (who L 5) (high i 0) (dynamic L #x25) (thread L 5) (open-end L #x95)
     (limit i ,wasm-reserve) (alarms i 0) (leaving i 0) (since L 0) (turns i 0) (polls i 0) (ranked i 0) (here i 0) (root i 0)            ; threads
     (space i 0) (spare i 0) (size i ,first-space) (wanted i 0) (collections i 0)
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
-    (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)))
+    (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
+    (descriptions i ,descriptions) (code-table i ,code-table) (code-count i ,code-count)))      ; `For debuggers' in backend-wasm.scm
 
 ;; Pieces of trees. w: a tree for a word, without effects, as it may be there several times.
 (define (address w) `(i32.wrap_i64 ,w))
@@ -72,6 +74,7 @@
 (define (object-at p) `(i64.extend_i32_u (i32.or ,p (i 2))))
 (define (slot-in w) `(i32.shr_u ,(address w) (i 3)))         ; of code, as closures and frames have it
 (define (return-word w) `(return_call_indirect "iiL>" sp hp ,w ,(slot-in '(i64.load 0 sp))))
+;; Those of the runtime itself do not say where. For compiled code see $trap.
 (define (trap op a b) `(return_call (procedure %trap) sp hp (l 5) (constant ,op) ,a ,b))
 (define (unless-ok c . l) `(if (i32.eqz ,c) ,l))
 (define (both . l) (if (null? (cdr l)) (car l) `(choose i ,(car l) ,(apply both (cdr l)) (i 0))))
@@ -208,17 +211,23 @@
                  (call $add (i ,others) (global.get thread))
                  (return_call $schedule hp)))))
        ,(return-word '(l #x35)))
-     ($collect ((sp i) (hp i) (bytes i)) "" ((n i) (alive i) (new i) (old-size i) (failed i) (end i) (free L) (from L) (from-end L))
+     ($collect ((sp i) (hp i) (bytes i)) "" ((n i) (alive i) (new i) (old i) (old-size i) (failed i) (end i) (free L) (from L) (from-end L))
        (set n (i32.sub (global.get high) sp))
        (set old-size (global.get size))
+       (set old (select (global.get space) (global.get spare) (i32.lt_u (global.get space) (global.get spare))))      ; the lower one
        (if (i32.gt_u (global.get wanted) old-size)
-           ((set new (call $more-memory (i32.shl (global.get wanted) (i 1))))
+           ((if (choose i (i32.lt_u old-size (i #x3FF00000)) (i32.eq (i32.add old (i32.shl old-size (i 1))) (i32.shl (memory.size) (i 16))) (i 0))
+                ((set end (i32.shl old-size (i 1)))
+                 (if (i32.lt_u end (global.get wanted)) ((set end (global.get wanted))))
+                 (if (call $more-memory (i32.shl (i32.sub end old-size) (i 1)))
+                     ((set new old) (global.set wanted end)))))
+            (if (i32.eqz new) ((set new (call $more-memory (i32.shl (global.get wanted) (i 1))))))
             (if (i32.eqz new)            ; then all that is left, if that is worth it
                 ((set failed (i 1))
                  (global.set wanted (i32.shl (i32.shr_u (i32.sub (i 65535) (memory.size)) (i 1)) (i 16)))
                  (if (i32.gt_u (global.get wanted) (i32.add old-size (i32.shr_u old-size (i 3))))
                      ((set new (call $more-memory (i32.shl (global.get wanted) (i 1))))))))
-            (if new ((global.set spare new) (global.set size (global.get wanted))))))
+            (if new ((global.set spare (choose i (i32.eq new old) (i32.add new (global.get wanted)) new)) (global.set size (global.get wanted))))))
        (set end (i32.add (global.get spare) (global.get size)))
        (memory.copy (i32.sub end n) sp n)
        (set sp (i32.sub end n))
@@ -236,12 +245,19 @@
        ,@(map (lambda (g i) `(global.set ,g (i64.load ,(+ roots (* 8 i)) (i 0)))) root-globals (iota (length root-globals)))
        (set hp (i32.wrap_i64 free))
        (set alive (i32.add n (i32.sub hp (global.get spare))))
-       (set from (i64.extend_i32_u (choose i new (i32.add new (global.get size)) (global.get space))))
+       (set from (i64.extend_i32_u (choose i new (choose i (i32.eq new old) old (i32.add new (global.get size))) (global.get space))))
        (global.set space (global.get spare)) (global.set spare (i32.wrap_i64 from)) (global.set high end)
+       (if (choose i new (choose i (i32.ne new old) (i32.gt_u (i32.shl old-size (i 1)) (i32.sub (global.get free-place-end) (global.get free-place))) (i 0)) (i 0))
+           ((global.set free-place old) (global.set free-place-end (i32.add old (i32.shl old-size (i 1))))
+            (memory.fill old (i 0) (i32.shl old-size (i 1)))))
        (global.set collections (i32.add (global.get collections) (i 1)))
-       ;; Spaces should be three times as large as what is alive: a collection then takes about as long as filling the rest.
-       (global.set wanted (choose i (i32.gt_u alive (i #x2A000000)) (i #x7FE00000)
-                                  (i32.and (i32.add (i32.mul alive (i 3)) (i 65535)) (i -65536))))
+       ;; If more than 3/8 of a space is alive, it should be three times as large as that: a collection then takes about as long as filling the rest.
+       (set new (global.get size))
+       (global.set wanted new)
+       (if (i32.gt_u alive (i32.mul (i32.shr_u new (i 3)) (i 3)))
+           ((global.set wanted (choose i (i32.or (i32.gt_u alive (i #x2A000000)) (i32.gt_u new (i #x3FF00000))) (i #x7FE00000)
+                                       (i32.and (i32.add (i32.mul alive (i 3)) (i 65535)) (i -65536))))
+            (if (choose i (i32.le_u new (i #x3FF00000)) (i32.lt_u (global.get wanted) (i32.shl new (i 1))) (i 0)) ((global.set wanted (i32.shl new (i 1)))))))
        (if (i32.eqz ,(no-room? `(i32.add bytes (i ,(+ held-back wasm-reserve)))))
            ((global.set high (i32.sub end (i ,held-back)))
             (memory.copy (i32.sub sp (i ,held-back)) sp n)
@@ -280,8 +296,27 @@
 
      ;; ---- Calls of procedures that are not known. The arguments are in `more', their number is argc.
      ($call-other ((sp i) (hp i) (self L)) "" ()
-       ,(unless-ok (closure-word? 'self) (trap 'call 'self (fix '(i64.extend_i32_u (global.get argc)))))
+       ,(unless-ok (closure-word? 'self) `(return_call $trap sp hp (global.get who) (constant call) self ,(fix '(i64.extend_i32_u (global.get argc)))))
        (return_call $enter sp hp self))
+     ;; What a trap in compiled code jumps to. who: is to blame. The library's %trap does not return: this frame is there for backtraces.
+     ($trap ((sp i) (hp i) (who L) (op L) (a L) (b L)) "" ()
+       ,(push-frame '$after-trap 'who)
+       (return_call (procedure %trap) sp hp (l 5) op a b))
+     (segment $after-trap () (return_call $fatal-string (constant "fatal: returned from %trap\n")))
+     ;; A tail call leaves no trace of the procedure that made it; the evaluator leaves a note, as NOTE_CALLER in runtime/c/vm.h does, in place
+     ;; of the one that is there: so any number of tail calls in a row take the space of one. Returns the new sp.
+     ($note-caller ((sp i) (who L)) "i" ((there i))
+       (if (i64.eq (i64.load 0 sp) (code $underflow))      ; if it leads to a note, skip that; or to another such frame, take its place
+           ((block done (loop again
+              (set there (i32.add (i32.add ,(address '(i64.load 8 sp)) (i 14)) ,(address '(i64.load 16 sp))))
+              (if (i64.eq (i64.load 0 there) (code $note)) ((i64.store 16 sp (i64.add (i64.load 16 sp) (l 16))) (br again)))
+              (if (i64.eq (i64.load 0 there) (code $underflow))
+                  ((i64.store 8 sp (i64.load 8 there)) (i64.store 16 sp (i64.load 16 there)) (br again)))
+              (br done)))))
+       (if (i64.ne (i64.load 0 sp) (code $note)) ((set sp (i32.sub sp (i 16))) (i64.store 0 sp (code $note))))
+       (i64.store 8 sp who)
+       (return sp))
+     (segment $note () ,(pop-frame 1) ,(return-word 'x))
      ($enter ((sp i) (hp i) (self L)) "" ()
        (if (i32.eq ,(kind-byte 'self) (i32.or (i32.shl (i32.add (global.get argc) (i 1)) (i 5)) (i 1)))
            ((return_call $enter-typed sp hp self)))
@@ -289,12 +324,36 @@
        (if (choose i (i64.ge_u ,(count-of 'self) (l 3)) (i64.eq ,(field-of 'self 2) (l #x75)) (i 0))
            ((return_call_indirect "iiL>" sp hp self ,(slot-in (field-of 'self 3)))))
        (return_call $wrong-arguments sp hp self))
+     ;; (otherwise k values state)
+     ($otherwise ((sp i) (hp i) (self L) (values L)) "" ()
+       (set hp (i32.add hp (i32.shl (global.get argc) (i 4))))
+       (i64.store ,more-base (i 0) self) (i64.store ,(+ more-base 8) (i 0) values)
+       (i64.store ,(+ more-base 16) (i 0)
+                  (choose L (i64.eq ,(field-of 'self 1) (entry $continue)) ,(field-of (field-of 'self 2) 1) ,(field-of 'self 2)))
+       (global.set argc (i 3))
+       (return_call $call-other sp hp ,(field-of 'self 4)))
+     ;; Is there no dynamic-wind between these dynamic states? It has the key #t. This only looks at the usual case, a few bindings; the library finds out.
+     ($only-bindings ((from L) (to L)) "i" ((n i) (binding L))
+       (block done (loop again
+         (if (i32.or (i32.eq n (i 16)) (i32.ne (i32.and (i32.wrap_i64 from) (i 7)) (i 1))) ((br done)))
+         (set binding (i64.load 0 (i32.sub (i32.wrap_i64 from) (i 1))))
+         (if ,(both (tag? 'binding 1) '(i64.eq (i64.load 0 (i32.sub (i32.wrap_i64 binding) (i 1))) (l #x15))) ((br done)))
+         (set from (i64.load 7 (i32.wrap_i64 from)))
+         (if (i64.eq from to) ((return (i 1))))
+         (set n (i32.add n (i 1)))
+         (br again)))
+       (return (i 0)))
      ($enter-typed ((sp i) (hp i) (self L)) "" ()
        ,@(map (lambda (n)
                 `(if (i32.eq (global.get argc) (i ,n))
                      ((return_call_indirect ,(procedure-signature n) sp hp self ,@(map more-argument (iota n)) ,(slot-in (field-of 'self 1))))))
               (iota (+ max-taken 1))))
-     ($wrong-arguments ((sp i) (hp i) (self L)) "" () ,(trap 'arity 'self (fix '(i64.extend_i32_u (global.get argc)))))
+     ;; A continuation may take no value or several, if it was made with `otherwise': see %call/cc-or.
+     ($wrong-arguments ((sp i) (hp i) (self L)) "" ()
+       (if ,(both '(i32.or (i64.eq (i64.load 6 (i32.wrap_i64 self)) (entry $continue)) (i64.eq (i64.load 6 (i32.wrap_i64 self)) (entry $leave)))
+                  `(i64.ne ,(field-of 'self 4) (l 5)))
+           ((return_call $otherwise sp hp self (call $rest-list sp hp (i 0)))))
+       (return_call $trap sp hp self (constant arity) self ,(fix '(i64.extend_i32_u (global.get argc)))))
      ;; The list of the arguments from number n on. Its pairs start at hp; whoever calls this moves hp. There is no test: the reserve
      ;; has room for the 255 arguments that a call can have in a program, and `apply' has made room for more.
      ($rest-list ((sp i) (hp i) (n i)) "L" ((l L) (k i))
@@ -373,6 +432,42 @@
        (set from (i32.add ,(address 'v) (i 6)))
        ,(fill-words 'from 'hp `(i64.reinterpret_f64 ,(flonum-value 'x)))
        ,(return-word 'v))
+     ,@(map (lambda (name)                                 ; a large integer: digits of 60 bits, all 0
+              `(procedure (,name n) ((x L) (from i))
+                 ,(unless-ok (count-ok? 'n) (trap name 'n '(l 5)))
+                 ,(allocate-object 'x (address 'n) (header 18 (unfix 'n)))
+                 (memory.fill (i32.add ,(address 'x) (i 6)) (i 0) ,(address 'n))
+                 ,(return-word 'x)))
+            '(%make-digits %new-digits))
+     ;; Texts of R7RS, records with a string, of no more than 1024 bytes: see runtime/c/system.c
+     (procedure (%short-subtext s range type) ((bytes i) (new L) (from i))
+       ,(space-for '(i 1064))
+       (set bytes (i32.and ,(address (unfix 'range)) (i 2047)))
+       (set from (i32.add ,(string-start 's) (i32.wrap_i64 (i64.shr_u range (l 14)))))
+       ,(put-string-object 'new 'bytes)
+       (memory.copy ,(string-start 'new) from bytes)
+       (return_call $text sp hp type new))
+     (procedure (%short-append s t type) ((first i) (second i) (new L))
+       ,(space-for '(i 1064))
+       (set first ,(address (count-of 's))) (set second ,(address (count-of 't)))
+       ,(put-string-object 'new '(i32.add first second))
+       (memory.copy ,(string-start 'new) ,(string-start 's) first)
+       (memory.copy (i32.add ,(string-start 'new) first) ,(string-start 't) second)
+       (return_call $text sp hp type new))
+     ($text ((sp i) (hp i) (type L) (string L)) "" ((x L))
+       (i64.store 0 hp ,(header 3 '(l 2))) (i64.store 8 hp type) (i64.store 16 hp string)
+       (set x ,(object-at 'hp)) (set hp (i32.add hp (i 24)))
+       ,(return-word 'x))
+     ;; The high word of a product, and a quotient of two words by one that fits in a word; without signs. Few programs need many of the latter.
+     ($wide-quotient ((low L) (high L) (d L)) "L" ((n i) (carry L))
+       (loop again
+         (set carry (i64.shr_u high (l 63)))
+         (set high (i64.or (i64.shl high (l 1)) (i64.shr_u low (l 63))))
+         (set low (i64.shl low (l 1)))
+         (if (i32.or (i32.wrap_i64 carry) (i64.ge_u high d)) ((set high (i64.sub high d)) (set low (i64.or low (l 1)))))
+         (set n (i32.add n (i 1)))
+         (if (i32.lt_u n (i 64)) ((br again))))
+       (return low))
      (procedure (make-string n byte) ((s L) (bytes i))
        ,(unless-ok (both (count-ok? 'n) (tag? 'byte 0) `(i64.le_u byte (l ,(* 8 255)))) (trap 'make-string 'n 'byte))
        (set bytes ,(address (unfix 'n)))
@@ -477,14 +572,15 @@
        (set sp (i32.sub sp bytes))
        (memory.copy sp from bytes)
        ,(return-word 'x))
-     (procedure (call/cc f) ((k L) (procedure L))
+     (procedure (call/cc f) () (return_call (procedure %call/cc-or) sp hp self f (l 5)))
+     (procedure (%call/cc-or f otherwise) ((k L) (procedure L))
        ,(space-for '(i 0))
        (set k (call $capture sp))
        (set sp (i32.sub (global.get high) (i 24)))
        (global.set open-end (i64.add (global.get open-end) (l 65536)))
        (i64.store 0 hp ,(header (closure-kind 1) '(l 4)))
        (set procedure ,(object-at 'hp))
-       (i64.store 8 hp (entry $continue)) (i64.store 16 hp k) (i64.store 24 hp (l 0)) (i64.store 32 hp (l 5))
+       (i64.store 8 hp (entry $continue)) (i64.store 16 hp k) (i64.store 24 hp (l 0)) (i64.store 32 hp otherwise)
        (set hp (i32.add hp (i 40)))
        (return_call $call-1 sp hp f procedure))
      ($call-1 ((sp i) (hp i) (f L) (x L)) "" ()
@@ -495,9 +591,26 @@
        ,(push-frame '$underflow 'k '(l 0))
        (global.set dynamic ,(field-of 'k 1))
        (return sp))
-     (procedure (continue x) () (set sp (call $install ,(field-of 'self 2))) ,(return-word 'x))
+     (procedure (continue x) ()
+       (if ,(both `(i64.ne ,(field-of 'self 4) (l 5)) `(i64.ne (global.get dynamic) ,(field-of (field-of 'self 2) 1)) `(i32.eqz (call $only-bindings (global.get dynamic) ,(field-of (field-of 'self 2) 1))))
+           ((i64.store ,more-base (i 0) x) (global.set argc (i 1))
+            (return_call $otherwise sp hp self (call $rest-list sp hp (i 0)))))
+       (set sp (call $install ,(field-of 'self 2))) ,(return-word 'x))
 
      ;; ---- Threads, as in runtime/c/scheduler.c, but there is only one processor, and nobody else to wait for
+     ($quotient-real ((x D) (y D) (u D) (v D)) "D" ((r D))  ; of (x + yi) / (u + vi)
+       (if (f64.ge (f64.abs u) (f64.abs v))
+           ((set r (f64.div v u)) (return (f64.div (f64.add x (f64.mul y r)) (f64.add u (f64.mul v r))))))
+       (set r (f64.div u v))
+       (return (f64.div (f64.add (f64.mul x r) y) (f64.add v (f64.mul u r)))))
+     ($magnitude ((x D) (y D)) "D" ((q D))
+       (set x (f64.abs x)) (set y (f64.abs y))
+       (if (f64.lt x y) ((set q x) (set x y) (set y q)))   ; x is the larger one
+       (set q (f64.div (d 1.) (d 0.)))
+       (if (i32.or (f64.eq x q) (f64.eq y q)) ((return q)))
+       (if (f64.eq x (d 0.)) ((return x)))
+       (set q (f64.div y x))
+       (return (f64.mul x (f64.sqrt (f64.add (d 1.) (f64.mul q q))))))
      ($now () "L" () (drop (call clock_time_get (i 1) (l 1) (i 24))) (return (i64.load 0 (i 24))))
      ($let-go ((n i)) "" ()                                ; a test may have failed in vain meanwhile
        (global.set leaving (i32.sub (global.get leaving) n))
@@ -801,7 +914,8 @@
        (set k ,(object-at 'hp))
        ,(push-frame '$mark 'k)
        (i64.store 8 hp (entry $leave)) (i64.store 16 hp (global.get dynamic)) (i64.store 24 hp (l 0)) (i64.store 32 hp otherwise)
-       (i64.store 40 hp (i64.extend_i32_u (i32.sub (global.get high) sp))) (i64.store 48 hp (l 5))
+       (i64.store 40 hp (i64.extend_i32_u (i32.sub (global.get high) sp)))
+       (i64.store 48 hp (choose L ,(closure-word? 'self) (l 5) self))      ; self: who makes it, if that is known
        (set hp (i32.add hp (i 56)))
        (return_call $call-1 sp hp f k))
      ;; Where the stack is after cutting it above the mark of k, or 0 if there is none.
@@ -827,6 +941,9 @@
          (set p (i32.add image ,(address '(i64.load 16 p))))
          (br search)))
      (procedure (leave x) ((to i))
+       (if ,(both `(i64.ne ,(field-of 'self 4) (l 5)) `(i64.ne (global.get dynamic) ,(field-of 'self 2)) `(i32.eqz (call $only-bindings (global.get dynamic) ,(field-of 'self 2))))
+           ((i64.store ,more-base (i 0) x) (global.set argc (i 1))
+            (return_call $otherwise sp hp self (call $rest-list sp hp (i 0)))))
        (set to (call $cut sp self))
        (if (i32.eqz to) (,(trap 'exit-over 'self '(l 5))))
        (set sp to)
@@ -916,17 +1033,23 @@
          (if (i64.eq what (l 0)) ((set error (call path_unlink_file directory p n)) (br done)))
          (if (i64.eq what (l 8)) ((set error (call path_remove_directory directory p n)) (br done)))
          (if (i64.eq what (l 16)) ((set error (call path_create_directory directory p n)) (br done)))
+         (if (i64.eq what (l 32))                           ; a symbolic link: `path' is its text, `to' where it is
+             ((set other (call $path to))
+              (if (i32.lt_s other (i 0)) (,(return-word (fix '(i64.extend_i32_s other)))))
+              (set error (call path_symlink ,(string-start 'path) (i32.wrap_i64 ,(count-of 'path)) other (i32.load 0 (i 40)) (i32.load 0 (i 44))))
+              (br done)))
          (set other (call $path to))
          (if (i32.lt_s other (i 0)) (,(return-word (fix '(i64.extend_i32_s other)))))
          (set error (call path_rename directory p n other (i32.load 0 (i 40)) (i32.load 0 (i 44)))))
        ,(return-word '(call $error error)))
-     (procedure (%file-status path what) ((directory i) (error i) (type i))
+     (procedure (%file-status path what) ((directory i) (error i) (type i))       ; what + 8: of a symbolic link itself, whose type is 3
        (set directory (call $path path))
        (if (i32.lt_s directory (i 0)) (,(return-word (fix '(i64.extend_i32_s directory)))))
-       (set error (call path_filestat_get directory (i 1) (i32.load 0 (i 40)) (i32.load 0 (i 44)) (i 64)))
+       (set error (call path_filestat_get directory (i64.lt_u what (l 64)) (i32.load 0 (i 40)) (i32.load 0 (i 44)) (i 64)))
        (if error (,(return-word '(call $error error))))
+       (set what (i64.and what (l 56)))
        (set type (i32.load8_u 0 (i 80)))                   ; 4: a file; 3: a directory
-       (if (i64.eq what (l 0)) (,(return-word '(choose L (i32.eq type (i 4)) (l 0) (choose L (i32.eq type (i 3)) (l 8) (l 16))))))
+       (if (i64.eq what (l 0)) (,(return-word '(choose L (i32.eq type (i 4)) (l 0) (choose L (i32.eq type (i 3)) (l 8) (choose L (i32.eq type (i 7)) (l 24) (l 16)))))))
        (if (i64.eq what (l 8)) (,(return-word (fix '(i64.load 0 (i 96))))))
        ,(return-word (fix '(i64.div_u (i64.load 0 (i 112)) (l 1000)))))
      (procedure (%open-directory path) ((directory i) (error i) (v L))        ; #(file-descriptor cookie)
@@ -976,9 +1099,19 @@
        ,@(map (lambda (e) `(if (i64.eq n (l ,(* 8 (car e)))) (,(return-word `(constant ,(string->symbol (cadr e))))))) error-texts)
        ,(return-word `(constant ,(string->symbol "Unknown error"))))
      (procedure (%clock) () ,(return-word (fix '(call $now))))
+     (procedure (%wall-clock) ()                           ; microseconds since 1970
+       (drop (call clock_time_get (i 0) (l 1) (i 24)))
+       ,(return-word (fix '(i64.div_u (i64.load 0 (i 24)) (l 1000)))))
+     (procedure (%ready? fd) () ,(return-word '(l #x15)))  ; WASI cannot tell
+     (procedure (%usage n) ()                              ; 1, 2: time; 7, and 0, the bytes we know of: see runtime/c/r7rs.c
+       (if (i32.or (i64.eq n (l 8)) (i64.eq n (l 16))) (,(return-word (fix '(call $now)))))
+       (if (i32.or (i64.eq n (l 0)) (i64.eq n (l 56))) (,(return-word (fix '(i64.extend_i32_u (i32.sub hp (global.get space)))))))
+       ,(return-word '(l 0)))
+     (procedure (%edit-terminal fd on?) () ,(return-word '(l 5)))
+     (procedure (%on-signal n f) () ,(return-word '(l #x35)))          ; none come
+     (procedure (%replay a b c) () ,(return-word '(l 5)))
      (procedure (%core-count) () ,(return-word '(l 8)))
      (procedure (%gc-count) () ,(return-word (fix '(i64.extend_i32_u (global.get collections)))))
-     (procedure (%error-text n) () ,(return-word '(constant error)))
      (procedure (command-line) ((n i) (pointers i) (s L) (list L) (from i) (bytes i))
        (drop (call args_sizes_get (i 16) (i 20)))
        (set n (i32.load 0 (i 16)))
@@ -1001,10 +1134,74 @@
          (br again)))
        ,(return-word 'list))
 
-     ;; For debuggers: nothing is known.
-     (procedure (%stack-frame k n) () ,(return-word '(l 5)))
-     (procedure (%closure-parts f) ((v L))
-       ,(allocate-object 'v '(i 8) (header 2 '(l 1)))
-       ,(set-field 'v 1 '(l 5))
+     ;; ---- For debuggers: what runtime/c/inspect.c says. The code table is made in backend-wasm.scm.
+     ($code-entry ((code L)) "i" ((slot i))                 ; of a function, given as a closure or a frame has it; or 0
+       (set slot ,(slot-in 'code))
+       (if (i32.ge_u slot (global.get code-count)) ((return (i 0))))
+       (set slot (i32.add (global.get code-table) (i32.shl slot (i 3))))
+       (return (select slot (i 0) (i32.load 0 slot))))
+     ($described ((w L)) "L" ()                             ; who is to blame: a description, if it is the index of one
+       (if (i64.ne (i64.and w (l 255)) (l #xB5)) ((return w)))
+       (return (i64.extend_i32_u (i32.add (i32.add (global.get descriptions) (i 2)) (i32.wrap_i64 (i64.shl (i64.shr_u w (l 8)) (l 3)))))))
+     ($without-cell ((w L)) "L" () (if ,(kind? 'w 6) ((return ,(field-of 'w 1)))) (return w))
+     (procedure (%closure-parts f) ((v L) (n i) (skipped i) (code L) (entry i) (k i))
+       ,(unless-ok (closure-word? 'f) (trap '%closure-parts 'f '(l 5)))
+       (set n ,(address (count-of 'f))) (set code ,(field-of 'f 1))
+       (if ,(both '(i32.ge_u n (i 3)) `(i64.eq ,(field-of 'f 2) (l #x75))) ((set code ,(field-of 'f 3)) (set skipped (i 2)) (set n (i32.sub n (i 2)))))
+       (set entry (call $code-entry code))
+       ,(allocate-object 'v '(i32.shl n (i 3)) (header 2 '(i64.extend_i32_u n)))
+       ,(set-field 'v 1 '(choose L entry (i64.load32_u 0 entry) (choose L (i64.eq code (entry $continue)) (constant continuation) (l 5))))
+       (set k (i 1))
+       (block done (loop again
+         (if (i32.ge_u k n) ((br done)))
+         (i64.store 6 (i32.add ,(address 'v) (i32.shl k (i 3)))
+                    (call $without-cell (i64.load 6 (i32.add ,(address 'f) (i32.shl (i32.add k skipped) (i 3))))))
+         (set k (i32.add k (i 1)))
+         (br again)))
+       ,(return-word 'v))
+     ;; #(info names next k cuts self value ...), or #f at the end. i counts words, and is a fixnum: so it counts bytes, as offsets here do.
+     (procedure (%stack-frame k i) ((object L) (code L) (at i) (end i) (cuts L) (next i) (values i) (entry i) (info L) (names L) (function L) (v L) (n i))
+       (set object k) (set at ,(address 'i))
+       (block done (loop again
+         (set next (i32.add ,(address 'object) (i 14)))
+         (set end (i32.add next (i32.shl (i32.sub ,(address (count-of 'object)) (i 1)) (i 3))))
+         (set at (i32.add next at))
+         (if (i32.ge_u at end) (,(return-word '(l 5))))
+         (if (i64.ne (i64.load 0 at) (code $underflow)) ((br done)))
+         (set object (i64.load 8 at)) (set at ,(address '(i64.load 16 at)))
+         (set cuts (i64.add cuts (l 8)))
+         (br again)))
+       (set code (i64.load 0 at)) (set values (i32.add at (i 8))) (set function (l 5)) (set names (l #x25)) (set info (l 5))
+       (set next values)
+       (block done (loop again                              ; the frame ends where the next return address is
+         (if (i32.ge_u next end) ((br done)))
+         (if ,(tag? '(i64.load 0 next) 4) ((br done)))
+         (set next (i32.add next (i 8)))
+         (br again)))
+       (set entry (call $code-entry code))
+       (if (choose i entry (i32.eq (i32.load 0 entry) (i 1)) (i 0))        ; a function that starts again: the slot, self, arguments
+           ((set entry (call $code-entry (i64.load 8 at)))
+            (set function (i64.load 16 at)) (set values (i32.add at (i 24)))
+            (if (i32.eqz ,(closure-word? 'function)) ((set function (l 5))))
+            (if entry
+                ((set names (i64.load32_u 4 entry))
+                 (if (choose i ,(tag? 'names 1) (i32.eqz ,(kind? '(i64.load 0 (i32.sub (i32.wrap_i64 names) (i 1))) 4)) (i 0))
+                     ((set values (i32.sub values (i 8)))))))))        ; the first is in the closure: see live.scm
+       (if entry ((set info (i64.load32_u 0 entry)) (set names (i64.load32_u 4 entry)))
+           ((if (i32.or (i64.eq code (code $after-trap)) (i64.eq code (code $note))) ((set info (call $described (i64.load 8 at)))))
+            (if (i64.eq code (code $note)) ((set names (l 5))))
+            (if (i64.eq code (code $mark)) ((set info (i64.load 8 at)) (set info (call $described ,(field-of 'info 6)))))))
+       (if (i32.lt_u next values) ((set values next)))
+       (set n (i32.sub next values))
+       ,(space-for '(i32.add n (i 56)))
+       (i64.store 0 hp ,(header 2 '(i64.extend_i32_u (i32.add (i32.shr_u n (i 3)) (i 6)))))
+       (i64.store 8 hp info) (i64.store 16 hp names) (i64.store 32 hp object) (i64.store 40 hp cuts) (i64.store 48 hp function)
+       (i64.store 24 hp (i64.extend_i32_u (i32.sub next (i32.add ,(address 'object) (i 14)))))
+       (set v ,(object-at 'hp)) (set hp (i32.add hp (i 56)))
+       (block done (loop again
+         (if (i32.ge_u values next) ((br done)))
+         (i64.store 0 hp (call $without-cell (i64.load 0 values)))
+         (set hp (i32.add hp (i 8))) (set values (i32.add values (i 8)))
+         (br again)))
        ,(return-word 'v)))))
 (define (more-argument i) `(i64.load ,(+ more-base (* 8 i)) (i 0)))

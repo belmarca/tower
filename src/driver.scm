@@ -76,7 +76,7 @@
           ((and (assoc (car l) commands) (pair? (cdr l)))
            (if (string=? (car l) "--debug") (set! always-safe? #t))
            ((cdr (assoc (car l) commands)) (cadr l) (cddr l)))
-          ((string=? (car l) "--wasm") (set! wasm? #t) (loop (cdr l) input output ir?))
+          ((string=? (car l) "--wasm") (set! wasm? #t) (set! host-target 'wasm) (loop (cdr l) input output ir?))
           ((string=? (car l) "--ir") (loop (cdr l) input output #t))
           ((string=? (car l) "--steps") (set! steps? #t) (set! always-safe? #t) (for-each (lambda (p) (apply add-runtime-procedure! p)) step-procedures)
            (loop (cdr l) input output ir?))

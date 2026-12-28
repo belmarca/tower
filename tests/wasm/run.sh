@@ -12,14 +12,24 @@ trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 
 check() {                               # check program argument engine ...
-    program=$1 size=$2 out=$tmp/$(basename "$1" .scm); shift 2
-    build/tower-compiler "$program" --library lib/ --wasm -o "$out.wasm" 2>"$out.log" &&
-        bin/tower --core "$program" -o "$out" 2>>"$out.log" || { echo "$program: does not compile"; tail -n 5 "$out.log"; : >"$tmp/failed"; return; }
+    program=$1 size=$2 out=$tmp/$(basename "$1" .scm) compiler=tower-compiler options=--core; shift 2
+    case $program in
+        tests/r7rs/*) compiler=tower-r7rs options=-O0 ;;
+        tests/wasm/numbers.scm|tests/wasm/host.scm) compiler=tower-r7rs options="-O0 --whole" ;;       # backtraces show how much
+        tests/wasm/backtraces.scm) options="--core --whole" ;;                                      # has been inlined
+    esac
+    case $compiler in *r7rs) unset TOWER_LANGUAGE ;; esac                       # we are in a process of our own
+    case $options in -O0*) options=${options#-O0}; export OPT=-O0 ;; esac
+    build/$compiler "$program" --library lib/ --wasm -o "$out.wasm" 2>"$out.log" &&
+        bin/tower $options "$program" -o "$out" 2>>"$out.log" || { echo "$program: does not compile"; tail -n 5 "$out.log"; : >"$tmp/failed"; return; }
     timeout 60 "$out" $size >"$out.want" 2>&1; echo "status $?" >>"$out.want"
     for engine; do
         case $engine in *jsc) end=-- ;; *) end= ;; esac
-        case $program,$engine in tests/wasm/files.scm,*jsc) continue ;; esac       # that shell knows no directories
+        case $program,$engine in                      # that shell knows no directories, and says itself that there is no such file
+            tests/wasm/files.scm,*jsc|tests/wasm/host.scm,*jsc|tests/r7rs/6.11-exceptions.scm,*jsc) continue ;;
+        esac
         timeout 60 $engine runtime/wasm/tower.js $end "$out.wasm" $size >"$out.got" 2>&1; echo "status $?" >>"$out.got"
+        case $engine in *jsc) sed -i '/^Exception: Error: the program ends with status /{s/.*status /status /;q}' "$out.got" ;; esac       # its own is always 3
         if cmp -s "$out.want" "$out.got"; then echo "$program, $engine: ok"
         else echo "$program, $engine: FAILED"; diff "$out.want" "$out.got" | head -n 10 | cut -c 1-300; : >"$tmp/failed"; fi
     done
@@ -62,6 +72,18 @@ tests/lib/test-numbers.scm
 tests/wasm/collector.scm
 tests/wasm/threads.scm
 tests/wasm/files.scm $tmp
+tests/wasm/backtraces.scm
+tests/wasm/numbers.scm
+tests/wasm/host.scm
+tests/r7rs/4.3-macros.scm
+tests/r7rs/5-structure.scm
+tests/r7rs/6.10-control.scm
+tests/r7rs/6.11-exceptions.scm
+tests/r7rs/6.2-complex.scm
+tests/r7rs/6.2-numbers.scm
+tests/r7rs/6.7-strings.scm
+tests/r7rs/tower-eval.scm
+tests/r7rs/tower-tables.scm
 END
 wait
 

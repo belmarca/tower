@@ -89,7 +89,7 @@ frames and continuations are those of the C target, on a stack of our own in mem
 `runtime/wasm/tower.js` provides the few that we use, in any JavaScript engine.
 
 *Memory.* The collector copies (`lib/collector.scm`, a low-level procedure; the rest is in `wasm-runtime.scm`). There are two spaces of the same
-size, and new ones when what is alive takes more than a third; at most 4 GB in all. It runs only where a test for space has failed at the start of a
+size, which grow to twice that or more when three eighths are alive; at most 4 GB in all. It runs only where a test for space has failed at the start of a
 function, whose arguments are then in a frame: so no value is in a variable of WebAssembly, where nobody could find it.
 
 *Threads* run on one processor, by the same `lib/threads.scm`. There are no signals, so a test for space also serves as a clock: after each quarter of
@@ -103,6 +103,15 @@ With gjs, files are read and written as a whole. The shell jsc has no directorie
     build/tower-compiler src/main.scm --library lib/ --wasm -o tower.wasm
     node runtime/wasm/tower.js tower.wasm src/main.scm --library lib/ --wasm -o again.wasm       # the same bytes
 
-Missing, and said so by the program when it needs it: other programs (WASI has none: "Function not implemented"), integers that are no fixnums
-(`wide` in low-level procedures), host code, R7RS programs, modules, and what debuggers ask for, so backtraces are empty.
-`tests/wasm/run.sh` compares programs with the C target.
+*For debuggers.* Backtraces and descriptions of procedures are those of the C target. The descriptions stand behind the other data, where the collector
+does not look, with a table that has two numbers for each function that calls return to. Programs are not slower for it, but a quarter larger.
+
+*Scheme and Gerbil.* `build/tower-r7rs` takes `--wasm`, too, and `eval` works. Gerbil's bootstrap program ([GERBIL.md](GERBIL.md)) compiles Gerbil in
+such an engine, to the same files:
+
+    ENGINE=node GERBIL=directory tests/gerbil/bootstrap.sh
+
+*Host procedures* can have a body for this target, an expression in the core language: see [HOST.md](HOST.md#another-target).
+
+Missing, and said so by the program when it needs it: other programs (WASI has none: "Function not implemented"), signals, C, and modules that are
+loaded when a program runs. `tests/wasm/run.sh` compares programs with the C target.

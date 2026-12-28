@@ -11,6 +11,7 @@
 (function () {
     "use strict";
     const G = globalThis;
+    const fromUtf8 = bytes => decodeURIComponent(escape(Array.from(bytes, b => String.fromCharCode(b)).join("")));
     const utf8 = s => Uint8Array.from(unescape(encodeURIComponent(s)), c => c.charCodeAt(0));
     const text = bytes => { let s = ""; for (const c of bytes) s += String.fromCharCode(c); try { return decodeURIComponent(escape(s)); } catch (e) { return s; } };
     const failure = code => Object.assign(new Error(code), { code });
@@ -182,8 +183,8 @@
     const guarded = f => (...l) => { try { return f(...l) || 0; } catch (e) { return errorNumber(e); } };
 
     let memory;
-    const view = () => new DataView(memory.buffer), bytesAt = (p, n) => new Uint8Array(memory.buffer, p, n);
-    const put32 = (p, n) => view().setUint32(p, n, true), put64 = (p, n) => view().setBigUint64(p, BigInt(n), true);
+    const view = () => new DataView(memory.buffer), bytesAt = (p, n) => new Uint8Array(memory.buffer, p >>> 0, n >>> 0);          // numbers come as signed
+    const put32 = (p, n) => view().setUint32(p >>> 0, n, true), put64 = (p, n) => view().setBigUint64(p >>> 0, BigInt(n), true);
 
     // Our file descriptors: 3 is the current directory, 4 the root, to which paths are relative. The others have `real', a number of the host; or `bytes'.
     const files = new Map([[0, { standard: true }], [1, { standard: true }], [2, { standard: true }], [3, { path: host.directory, name: "." }], [4, { path: "/", name: "/" }]]);
@@ -243,11 +244,15 @@
         path_unlink_file: guarded((directory, p, n) => { fs.unlinkSync(pathAt(directory, p, n)); }),
         path_remove_directory: guarded((directory, p, n) => { fs.rmdirSync(pathAt(directory, p, n)); }),
         path_create_directory: guarded((directory, p, n) => { fs.mkdirSync(pathAt(directory, p, n)); }),
+        path_symlink: guarded((text, size, directory, p, n) => {
+            if (!fs.symlinkSync) throw failure("ENOSYS");
+            fs.symlinkSync(fromUtf8(bytesAt(text, size)), pathAt(directory, p, n));
+        }),
         path_rename: guarded((directory, p, n, other, to, bytes) => { fs.renameSync(pathAt(directory, p, n), pathAt(other, to, bytes)); }),
         path_filestat_get: guarded((directory, look, p, n, result) => {
-            const path = pathAt(directory, p, n), s = special[path] ? null : fs.statSync(path);
+            const path = pathAt(directory, p, n), s = special[path] ? null : (look & 1 || !fs.lstatSync ? fs.statSync : fs.lstatSync)(path);
             bytesAt(result, 64).fill(0);
-            view().setUint8(result + 16, !s || s.isFile() ? 4 : s.isDirectory() ? 3 : s.isCharacterDevice() ? 2 : 0);
+            view().setUint8(result + 16, !s || s.isFile() ? 4 : s.isDirectory() ? 3 : s.isSymbolicLink && s.isSymbolicLink() ? 7 : s.isCharacterDevice() ? 2 : 0);
             if (!s) return;
             put64(result + 32, s.size);
             put64(result + 48, BigInt(Math.max(0, Math.round(s.mtimeMs * 1000))) * 1000n);

@@ -66,6 +66,7 @@
 ;;     [the other one] [number of the function] [self] [argument] ...
 ;; and collects; the other one takes them out again and calls that function.
 (define wasm-retries (make-table))       ; signature -> function
+(define wasm-restarts (make-table))      ; signature -> the other one
 (define (retry-tree f sp hp parameters bytes)      ; parameters: trees, the first two are sp and hp
   `(return_call ,(retry-function (function-signature f)) ,sp ,hp ,@(cddr parameters) (l (fix ,(slot-of f))) ,bytes))
 (define (retry-function signature)
@@ -73,7 +74,7 @@
       (let* ((n (string-length signature)) (types (list-tail (string->list (substring signature 0 (- n 1))) 2)) (k (length types)) (size (* 8 (+ k 2)))
              (save (new-function (string-append "retry " signature) (string-append (substring signature 0 (- n 1)) "Li>")))
              (restart (new-function (string-append "restart " signature) "iiL>")))
-        (table-set! wasm-retries signature save)
+        (table-set! wasm-retries signature save) (table-set! wasm-restarts signature restart)
         (later! (lambda ()
           (define parameters (append '(#f #f) (map (lambda (t) #f) types) '(#f #f)))
           (write-function! save parameters
@@ -127,7 +128,7 @@
 (define (word-tree w)                    ; a word of the image, as src/image.scm describes it
   (match w
     (('raw high low) `(l (raw ,high ,low)))
-    (('pointer index tag _) `(l ,(+ wasm-base (* 8 index) tag)))
+    (('pointer index tag array) `(l ,(+ (if (eq? array wasm-info) info-place wasm-base) (* 8 index) tag)))
     (('code label) `(l (fix ,(closure-code-slot label))))
     (('other-code label) `(l (fix ,(slot-of (general-function label)))))))
 (define (constant-tree d)
@@ -141,6 +142,49 @@
   (table-set! asm-special 'start-over (lambda (x) (car (caddr (asm-test (cadr x))))))        ; without a test: see $pause
   (table-set! asm-special 'code (lambda (x) `(l ,(+ 4 (* 8 (slot-of (function-named (cadr x))))))))
   (table-set! asm-special 'entry (lambda (x) `(l (fix ,(slot-of (function-named (cadr x))))))))
+
+;; ---- For debuggers ----------------------------------------------------------------------------------------------
+
+;; Descriptions of procedures and places, as src/backend-c.scm makes them, are in an array of their own. It stands behind the others, and the
+;; collector never looks at it. As its place is known only at the end, a frame has the index of a description, in a constant with the byte #xB5;
+;; what else can stand there is up to %blame!. The code table has two numbers for each function in the table for indirect calls: the addresses of a description
+;; and of the names of what is in its frame, or 0. The first is 1 for those that start a function again after a test (`retry-function').
+(define wasm-info #f)                    ; the array
+(define info-place 0)                    ; its address, at last
+(define wasm-debug-entries '())          ; ((function description names) ...): words of the image, or #f
+(define wasm-descriptions (make-table))  ; label -> description
+(define no-names #f)                     ; the word for '()
+(define (among-descriptions f)           ; what f makes in the image's `info' goes there
+  (let ((before (image-info c-image)))
+    (set-image-info! c-image wasm-info)
+    (let ((result (f))) (set-image-info! c-image before) result)))
+(define (note-function! f description names) (set! wasm-debug-entries (cons (list f description names) wasm-debug-entries)))
+(define (note-frame! f vars line origin)
+  (among-descriptions (lambda () (note-function! f (origin-data origin line) (info-constant! (map names-in-frame vars))))))
+
+;; Who is to blame if something fails here: #f, this procedure; (origin spot ...), see `placed' in lower.scm; or (tree . tree), a word
+(define wasm-blamed #f)
+(define (blamed-tree)
+  (define (description word) `(l ,(+ (* 256 (cadr word)) #xB5)))
+  (cond ((not wasm-blamed) (description this-info))
+        ((eq? (car wasm-blamed) 'tree) (cdr wasm-blamed))
+        (else (description (among-descriptions (lambda () (origin-data (cdr wasm-blamed) #f)))))))
+(define (with-blame who f) (let ((before wasm-blamed)) (set! wasm-blamed who) (let ((result (f))) (set! wasm-blamed before) result)))
+(define (with-origin origin f) (if (pair? origin) (with-blame (cons 'origin origin) f) (f)))
+
+(define (code-table data)                ; puts it there. Returns how many functions it is for
+  (define rows (make-vector wasm-slot-count #f))
+  (define (row! f description names) (if (function-slot f) (vector-set! rows (function-slot f) (cons description names))))
+  (define (place word) (match word (('pointer index tag _) (+ info-place (* 8 index) tag)) (('raw _ low) low) (_ 0)))
+  (for-each (lambda (e) (row! (cdr e) 1 0)) (table->list wasm-restarts))
+  (for-each (lambda (e) (let ((d (table-ref wasm-descriptions (car e) #f))) (if d (row! (cdr e) d no-names)))) (table->list wasm-general))
+  (for-each (lambda (e) (row! (car e) (cadr e) (caddr e))) wasm-debug-entries)
+  (for-each (lambda (r)
+              (cond ((not r) (put-word! data 0 0))
+                    ((eq? (car r) 1) (put-word! data 0 1))
+                    (else (put-word! data (place (cdr r)) (place (car r))))))
+            (vector->list rows))
+  (vector-length rows))
 
 ;; ---- The current function -------------------------------------------------------------------------------------------
 
@@ -160,12 +204,17 @@
   (set! local-types (cons type local-types))
   (set! local-count (+ local-count 1))
   `(local.get ,(- local-count 1)))
-(define (set-local! place tree) (out! `(set ,(cadr place) ,tree)))
-(define (in-local type tree) (let ((x (new-local type))) (set-local! x tree) x))
-(define (tree-type v) (if (flonum-var? v) 'D 'L))
+;; A variable of 128 bits is two locals, (wide low high), and so is its value.
+(define (new-variable type) (if (eq? type 'W) (let* ((low (new-local 'L)) (high (new-local 'L))) (list 'wide low high)) (new-local type)))
+(define (set-local! place tree)
+  (if (eq? (car place) 'wide)
+      (begin (out! `(set ,(cadr (cadr place)) ,(cadr tree))) (out! `(set ,(cadr (caddr place)) ,(caddr tree))))
+      (out! `(set ,(cadr place) ,tree))))
+(define (in-local type tree) (let ((x (new-variable type))) (set-local! x tree) x))
+(define (tree-type v) (cond ((flonum-var? v) 'D) ((and low-level? (member (var-type v) '(wide (cell wide)))) 'W) (else 'L)))
 (define (local-of v)
   (or (table-ref local-places (var-id v) #f)
-      (let ((x (new-local (tree-type v)))) (table-set! local-places (var-id v) x) x)))
+      (let ((x (new-variable (tree-type v)))) (table-set! local-places (var-id v) x) x)))
 
 (define sp '(local.get 0))
 (define hp '(local.get 1))
@@ -176,7 +225,7 @@
 
 ;; Write a function whose parameters are sp, hp, and then these: variables, or #f. body: puts out its statements.
 (define (write-function! f parameters body)
-  (set! statements '()) (set! local-types '()) (set! labels-around '())
+  (set! statements '()) (set! local-types '()) (set! labels-around '()) (set! wasm-blamed #f)
   (set! local-places (make-table)) (set! local-count 0)
   (set! this-function f) (set! returned-to? (and (= (length parameters) 3) (eq? (caddr parameters) 'value)))
   (for-each (lambda (p) (if p (table-set! local-places (if (var? p) (var-id p) p) `(local.get ,local-count))) (set! local-count (+ local-count 1))) parameters)
@@ -231,7 +280,7 @@
   `(choose i (i64.eqz (i64.shr_u (i64.or (i64.add ,x (l #x80000000)) (i64.add ,b (l #x80000000))) (l 32))) (i 0) (call $product-overflows ,x ,b)))
 
 (define (emit-trap op a b)               ; op: a tree
-  (out! `(return_call ,(entry-function '%trap) ,sp ,hp (l 5) ,op ,a ,b)))
+  (out! `(return_call ,(runtime-function '$trap) ,sp ,hp ,(blamed-tree) ,op ,a ,b)))
 (define (check! c failed) (out! `(if (i32.eqz ,c) ,(collected failed))))
 
 ;; The operands of generic arithmetic as doubles.
@@ -334,6 +383,8 @@
      (flonum-low w ,(flonum-tree? '$1) ,(fix '(i64.and (i64.reinterpret_f64 %1) (l #xFFFFFFFF))))
      (make-flonum d ,(both fixnums `(i64.le_u $1 ,half-ok) `(i64.le_u $2 ,half-ok)) (f64.reinterpret_i64 (i64.or (i64.shl ,(unfix '$1) (l 32)) ,(unfix '$2))))
      (%flreal d #f (f64.load 6 (i32.wrap_i64 $1))) (%flimag d #f (f64.load 14 (i32.wrap_i64 $1)))
+     (%flquotient-real d #f (call $quotient-real %1 %2 %3 %4)) (%flquotient-imag d #f (call $quotient-real %2 (f64.neg %1) %3 %4))
+     (%flmagnitude d #f (call $magnitude %1 %2))
      ;; Characters and strings
      (char->integer w (i64.eq (i64.and $1 (l 255)) (l #x85)) ,(fix '(i64.shr_u $1 (l 8)))) (%char->integer w #f ,(fix '(i64.shr_u $1 (l 8))))
      (integer->char w ,(both (tag? '$1 0) `(i64.le_u $1 (l ,(* 8 #x10FFFF)))) (i64.or (i64.shl $1 (l 5)) (l #x85)))
@@ -351,6 +402,8 @@
      (f64vector-set! n ,(both (index-in 20) (flonum-tree? '$3)) (f64.store 6 ,word-at %3)) (%f64vector-store! n ,(index-in 20) (f64.store 6 ,word-at %3))
      (%f64vector-set! n ,in-range (f64.store 6 ,word-at %3)) (%set-f64-element! n #f (f64.store 6 ,word-at %3))
      ;; Symbols and records
+     (%kind-of w #f (choose L ,(tag? '$1 2) ,(fix `(i64.extend_i32_u ,(kind-byte '$1))) (l 0)))
+     (%set-kind! n #f (i32.store8 0 (i32.sub (i32.wrap_i64 $1) (i 1)) (i32.wrap_i64 ,(unfix '$2))))
      (symbol-value w ,(both (kind? '$1 4) '(i64.ne (i64.load 6 (i32.wrap_i64 $1)) (l #x55))) (i64.load 6 (i32.wrap_i64 $1)))
      (set-symbol-value! n ,(kind? '$1 4) (i64.store 6 (i32.wrap_i64 $1) $2))
      (symbol-bound? t ,(kind? '$1 4) (i64.ne (i64.load 6 (i32.wrap_i64 $1)) (l #x55)))
@@ -362,7 +415,7 @@
      (void w #f (l #x35)) (eof-object w #f (l #x45))
      (%dynamic w #f (global.get dynamic)) (%set-dynamic! n #f (global.set dynamic $1))
      (%thread w #f (global.get thread)) (%set-thread! n #f (global.set thread $1))
-     (%hold! n #f (global.set leaving (i32.add (global.get leaving) (i 2)))) (%let-go! n #f (call $let-go (i 2))) (%note-caller! n #f (seq)) (%unchecked n #f (seq)) (%inlining n #f (seq))
+     (%hold! n #f (global.set leaving (i32.add (global.get leaving) (i 2)))) (%let-go! n #f (call $let-go (i 2))) (%unchecked n #f (seq)) (%inlining n #f (seq))
      (cell-ref w #f (i64.load 6 (i32.wrap_i64 $1))) (cell-set! n #f (i64.store 6 (i32.wrap_i64 $1) $2))
      ;; Integers of any size
      (%numerator w #f (i64.load 6 (i32.wrap_i64 $1))) (%denominator w #f (i64.load 14 (i32.wrap_i64 $1)))
@@ -390,7 +443,7 @@
           ((symbol? x)
            (case x
              (($1) (operand words 0 word-of)) (($2) (operand words 1 word-of)) (($3) (operand words 2 word-of))
-             ((%1) (operand doubles 0 double-of)) ((%2) (operand doubles 1 double-of)) ((%3) (operand doubles 2 double-of))
+             ((%1) (operand doubles 0 double-of)) ((%2) (operand doubles 1 double-of)) ((%3) (operand doubles 2 double-of)) ((%4) (operand doubles 3 double-of))
              (else x)))
           (else x)))
   fill-in)
@@ -427,6 +480,39 @@
                 (lambda () (emit-trap (blamed-operation op args) (word-of (car args)) (if (pair? (cdr args)) (word-of (cadr args)) '(l 5))))))
     (fill-in (caddr e))))
 
+;; Operations on 128 bits without signs, for lib/digit-loops.scm. Operands and results are locals, or (wide low high) of such.
+(define wide-operations '(wide* word->wide %wide+ %wide- %wide+word %wide-word low-word high-word %wide-shift-left %wide-shift-right %wide-quotient))
+(define (wide-less a b)
+  `(choose i (i64.eq ,(caddr a) ,(caddr b)) (i64.lt_u ,(cadr a) ,(cadr b)) (i64.lt_u ,(caddr a) ,(caddr b))))
+(define (wide-operation op args)
+  (define a (car args)) (define b (and (pair? (cdr args)) (cadr args)))
+  (define (word tree) (in-local 'L tree))
+  (define (half w) `(i64.and ,w (l #xFFFFFFFF))) (define (upper w) `(i64.shr_u ,w (l 32)))
+  (define (sum a low high) (let ((s (word `(i64.add ,(cadr a) ,low)))) (list 'wide s (word `(i64.add (i64.add ,(caddr a) ,high) (i64.extend_i32_u (i64.lt_u ,s ,low)))))))
+  (define (difference a low high)
+    (list 'wide (word `(i64.sub ,(cadr a) ,low)) (word `(i64.sub (i64.sub ,(caddr a) ,high) (i64.extend_i32_u (i64.lt_u ,(cadr a) ,low))))))
+  (define (constant w) (and (eq? (car w) 'l) (fixnum? (cadr w)) (cadr w)))
+  (define (shifted near far towards back) ; the half that bits come from, the one they go to
+    (let ((n (constant b)))
+      (cond ((not n) (let ((far* (word `(,towards ,far ,b))) (come (word `(,back (,back ,near (l 1)) (i64.xor (i64.and ,b (l 63)) (l 63))))) (moved (word `(,towards ,near ,b))))
+                       (define long? (in-local 'i `(i32.wrap_i64 (i64.and ,b (l 64)))))     ; shifts of WebAssembly are modulo 64
+                       (cons (word `(select (l 0) ,moved ,long?)) (word `(select ,moved (i64.or ,far* ,come) ,long?)))))
+            ((= n 0) (cons near far))
+            ((< n 64) (cons (word `(,towards ,near (l ,n))) (word `(i64.or (,towards ,far (l ,n)) (,back ,near (l ,(- 64 n)))))))
+            (else (cons '(l 0) (word `(,towards ,near (l ,(- n 64)))))))))
+  (case op
+    ((wide*)
+     (let* ((a0 (word (half a))) (a1 (word (upper a))) (b0 (word (half b))) (b1 (word (upper b)))
+            (t (word `(i64.add (i64.mul ,a1 ,b0) ,(upper `(i64.mul ,a0 ,b0))))) (u (word `(i64.add (i64.mul ,a0 ,b1) ,(half t)))))
+       (list 'wide (word `(i64.mul ,a ,b)) (word `(i64.add (i64.add (i64.mul ,a1 ,b1) ,(upper t)) ,(upper u))))))
+    ((word->wide) (list 'wide a '(l 0)))
+    ((%wide+) (sum a (cadr b) (caddr b))) ((%wide+word) (sum a b '(l 0)))
+    ((%wide-) (difference a (cadr b) (caddr b))) ((%wide-word) (difference a b '(l 0)))
+    ((low-word) (cadr a)) ((high-word) (caddr a))
+    ((%wide-shift-left) (let ((s (shifted (cadr a) (caddr a) 'i64.shl 'i64.shr_u))) (list 'wide (car s) (cdr s))))
+    ((%wide-shift-right) (let ((s (shifted (caddr a) (cadr a) 'i64.shr_u 'i64.shl))) (list 'wide (cdr s) (car s))))
+    (else `(call $wide-quotient ,(cadr a) ,(caddr a) ,b))))
+
 (define (emit-operation x s)             ; x = s
   (define (object kind args) (let ((words (map word-of args))) (emit-object! x (object-header kind (length words)) words)))
   (if (atom? s) (if x (set-local! (local-of x) (value-for x s)))
@@ -437,10 +523,13 @@
               (if x (set-local! (local-of x) (value-for x (car args))))))
          ((find-low-procedure op) =>
           (lambda (p)
-            (let ((call `(call ,op ,@(map (lambda (p a) (if (eq? (cdr p) 'double) (double-of a) (word-of a))) (low-procedure-params p) args))))
+            (let ((call `(call ,op ,@(append-map (lambda (e)        ; ((name . type) . argument)
+                                                   (case (cdr (car e)) ((double) (list (double-of (cdr e)))) ((wide) (cdr (word-of (cdr e)))) (else (list (word-of (cdr e))))))
+                                                 (map cons (low-procedure-params p) args)))))
               (case (low-procedure-result p)
                 ((void) (out! call) (if x (set-local! (local-of x) '(l #x35))))
                 (else (if x (store-result! x (if (eq? (low-procedure-result p) 'double) 'd 'w) call) (out! (list 'drop call))))))))
+         ((memq op wide-operations) (let ((value (wide-operation op (map word-of args)))) (if x (set-local! (local-of x) value))))
          ((table-ref wasm-templates op #f) =>
           (lambda (e) (let ((tree (template-tree op args))) (if (eq? (car e) 'n) (out! tree) (store-result! x (car e) tree)))))
          ((memq op '(+ - * / %negate)) (emit-arithmetic x op (car args) (cadr args)))
@@ -449,7 +538,7 @@
             (let ((a (word-of (car args))) (b (word-of (cadr args))))
               (emit-fixnum-operation (if x (local-of x) (new-local 'L)) (cadr e) a b
                 (lambda () (if (eq? (cddr e) '%negate) (emit-trap (constant-tree 'overflow) b '(l 5)) (emit-trap (constant-tree 'overflow) a b)))))))
-         ((memq op '(= < > <= >=)) (store-result! x 't (emit-comparison-tree s)))
+         ((memq op '(= < > <= >= %wide<)) (store-result! x 't (emit-comparison-tree s)))
          ((memq op '(%sum-fits? %difference-fits? %product-fits? %fx-sum-fits? %fx-difference-fits? %fx-product-fits? %record-cas! %record-word-cas!))
           (store-result! x 't (emit-condition s)))
          (else
@@ -478,12 +567,14 @@
              (let ((w (in-local 'L `(i64.load 0 ,(global-place (car args))))))
                (out! `(if (i64.eq ,w (l #x55)) ,(collected (lambda () (emit-trap (constant-tree 'unbound) (constant-tree (car args)) '(l 5))))))
                (store-result! x 'w w)))
+            ((%note-caller!) (set-local! sp `(call $note-caller ,sp ,(word-of (car args)))))
             ((set-global!) (let ((w (word-of (cadr args)))) (out! `(i64.store 0 ,(global-place (car args)) ,w))))
             (else (out! (missing (string-append "the operation " (symbol->string op)))))))))))
 
 (define (emit-condition s)               ; -> i32
   (cond ((atom? s) `(i64.ne ,(word-of s) (l 5)))
         ((memq (car s) '(= < > <= >=)) (emit-comparison-tree s))
+        ((eq? (car s) '%wide<) (wide-less (word-of (cadr s)) (word-of (caddr s))))
         ((memq (car s) '(%record-cas! %record-word-cas!))      ; only one processor
          (let* ((words (map word-of (cdr s))) (place (in-local 'i `(i32.wrap_i64 (i64.add ,(car words) ,(cadr words)))))
                 (c (in-local 'i `(i64.eq (i64.load 6 ,place) ,(caddr words)))))
@@ -532,6 +623,7 @@
          (let ((f (new-function (segment-name (string-append "return " (number->string (+ 1 (length wasm-return-points))))) "iiL>"))
                (x (cadr t)) (rest (list-ref t 4)) (live (list-ref t 5)))
            (set! wasm-return-points (cons (cons t f) wasm-return-points))
+           (note-frame! f live next-call-line (list-tail t 6))
            (request! (lambda ()
              (write-function! f '(#f #f value)
                (lambda ()
@@ -558,6 +650,7 @@
                    (f (new-function (segment-name (string-append (symbol->string (label-name l)) " " (number->string (label-id l))))
                                     (string-append "iiL" (string-append* (map (lambda (v) (symbol->string (tree-type v))) variables)) ">"))))
               (set! wasm-label-functions (cons (cons l f) wasm-label-functions))
+              (note-frame! f (if pack (cons pack variables) variables) (and loop? (label-line l)) '())
               (request! (lambda ()
                 (write-function! f (append '(#f #f #f) variables)
                   (lambda ()
@@ -578,27 +671,32 @@
 
 (define (emit-tail-tree t)
   (case (car t)
-    ((let) (emit-operation (cadr t) (caddr t)) (emit-tail-tree (cadddr t)))
+    ((let) (with-origin (cddddr t) (lambda () (emit-operation (cadr t) (caddr t)))) (emit-tail-tree (cadddr t)))
     ((do)
      (case (car (cadr t))
-       ((%blame! %line) #f)
-       ((%test) (emit-space-test extra-space))
-       (else (emit-operation #f (cadr t))))
-     (emit-tail-tree (caddr t)))
+       ((%blame!) (with-blame (cons 'tree (word-of (cadr (cadr t)))) (lambda () (emit-tail-tree (caddr t)))))
+       (else
+        (case (car (cadr t))
+          ((%line) (let ((where (cadr (cadr t)))) (set! next-call-line (and (constant? where) (cadr where)))))
+          ((%test) (emit-space-test extra-space))
+          (else (with-origin (cdddr t) (lambda () (emit-operation #f (cadr t))))))
+        (emit-tail-tree (caddr t)))))
     ((return)
      (if low-level? (out! (case this-result ((void) '(return)) ((double) `(return ,(double-of (cadr t)))) (else `(return ,(word-of (cadr t))))))
          (let ((w (word-of (cadr t))))
            (out! `(return_call_indirect "iiL>" ,sp ,hp ,w (i32.shr_u (i32.load 0 ,sp) (i 3)))))))
     ((if)
-     (let ((c (emit-condition (cadr t))))
+     (let ((c (with-origin (cddddr t) (lambda () (emit-condition (cadr t))))))
        (out! `(if ,c ,(collected (lambda () (emit-tail-tree (caddr t)))) ,(collected (lambda () (emit-tail-tree (cadddr t))))))))
-    ((tail) (emit-call-tree (cadr t) (caddr t)))
+    ((tail) (with-origin (cdddr t) (lambda () (emit-call-tree (cadr t) (caddr t) #t))))
     ((call)
      (let* ((live (map word-of (list-ref t 5))) (args (call-arguments (caddr t) (cadddr t))) (f (return-function t)))
        (set-local! sp `(i32.sub ,sp (i ,(* 8 (+ 1 (length live))))))
        (out! `(i64.store 0 ,sp (l ,(+ 4 (* 8 (slot-of f))))))
        (for-each (lambda (w i) (out! `(i64.store ,(* 8 (+ i 1)) ,sp ,w))) live (iota (length live)))
-       (emit-jump-tree (caddr t) args)))
+       (set! next-call-line #f)
+       ;; The frame says already who is to blame if this is no procedure, unless %blame! knows better.
+       (with-blame (or wasm-blamed '(tree l 5)) (lambda () (emit-jump-tree (caddr t) args #f)))))
     ((join)
      (match t
        ((_ j params after body)
@@ -644,15 +742,19 @@
     (cond ((and (pair? f) (eq? (car f) 'known)) (if (pair? (cddr f)) (word-of (caddr f)) '(l 5)))
           (else (word-of (if (and (pair? f) (eq? (car f) 'unchecked)) (cadr f) f)))))
   (let ((words (map word-of args))) (cons closure words)))
-(define (emit-call-tree f args) (emit-jump-tree f (call-arguments f args)))
-(define (emit-jump-tree f trees)
+(define (emit-call-tree f args tail?) (emit-jump-tree f (call-arguments f args) tail?))
+(define (emit-jump-tree f trees tail?)
   (if (and (pair? f) (eq? (car f) 'known))
-      (out! `(return_call ,(entry-function (cadr f)) ,sp ,hp ,@trees))
+      (case (cadr f)
+        ((%trap) (out! `(return_call ,(runtime-function '$trap) ,sp ,hp ,(blamed-tree) ,@(cdr trees))))
+        ((%exit-to) (out! `(return_call ,(entry-function '%exit-to) ,sp ,hp ,(blamed-tree) ,@(cdr trees))))        ; its mark says where; so guards leave a trace
+        (else (out! `(return_call ,(entry-function (cadr f)) ,sp ,hp ,@trees))))
       (let* ((closure (car trees)) (n (length (cdr trees))))
         (if (<= n max-taken)
             (out! `(if ,(takes-exactly? closure n) ((return_call_indirect ,(procedure-signature n) ,sp ,hp ,@trees ,(slot-in (field-of closure 1)))))))
         (for-each (lambda (w i) (out! `(i64.store ,(+ more-base (* 8 i)) (i 0) ,w))) (cdr trees) (iota n))
         (out! `(global.set argc (i ,n)))
+        (out! `(global.set who ,(blamed-tree)))
         (out! `(return_call $call-other ,sp ,hp ,closure)))))
 
 ;; ---- Procedures ------------------------------------------------------------------------------------------------------------------------------
@@ -665,11 +767,14 @@
      (set! with-clauses '()) (set! clause? (table-has? clause-of label)) (set! captured-by-all (if clause? nfree 0))
      (table-clear! join-costs) (table-clear! join-heaps)
      (set! credit #f)
+     (among-descriptions (lambda () (describe-procedure! info)))
+     (table-set! wasm-descriptions label this-info)
      (if (not (table-ref clause-entries label #f))         ; nobody calls that directly
          (let ((body (annotate-live body)) (f (entry-function label)))
            (define first? (tests-first? label rest?))
            (define tested (if first? body (place-tests body)))
            (if (not first?) (check-tests label tested))
+           (note-frame! f params #f '())
            (request! (lambda ()
              (write-function! f (append '(#f #f #f) params)
                (lambda ()
@@ -689,13 +794,16 @@
     ((_ name params result body)
      (set! low-level? #t) (set! this-result result) (set! label-code '())
      (set! statements '()) (set! local-types '()) (set! labels-around '()) (set! local-places (make-table)) (set! local-count 0)
-     (for-each (lambda (p) (table-set! local-places (var-id (car p)) `(local.get ,local-count)) (set! local-count (+ local-count 1))) params)
-     (let ((code (if (any (lambda (type) (eq? type 'wide)) (cons result (map cadr params))) (list (missing (symbol->string name)))
+     (for-each (lambda (p)
+                 (define (next!) (set! local-count (+ local-count 1)) `(local.get ,(- local-count 1)))
+                 (table-set! local-places (var-id (car p)) (if (eq? (cadr p) 'wide) (let* ((low (next!)) (high (next!))) (list 'wide low high)) (next!))))
+               params)
+     (let ((code (if (eq? result 'wide) (list (missing (symbol->string name)))
                      (collected (lambda () (emit-tail-tree body))))))
        (define-function! f (reverse local-types) '() code))
      (set! low-level? #f))))
 (define (low-signature params result)
-  (define (letter type) (if (eq? type 'double) "D" "L"))
+  (define (letter type) (case type ((double) "D") ((wide) "LL") (else "L")))
   (string-append (string-append* (map (lambda (p) (letter (cadr p))) params)) ">" (if (eq? result 'void) "" (letter result))))
 
 ;; ---- The whole program ----------------------------------------------------------------------------------------------------------------------------
@@ -705,7 +813,11 @@
   (define all (cddr program)) (define procs (remove low? all))
   (set! threaded? (any (lambda (p) (eq? (cadr p) '%new-thread)) procs))
   (reset-backend!)
-  (set! c-image (new-image (cadr program) #t))             ; one array for all
+  (set! c-image (new-image (cadr program) #t))             ; one array for all but descriptions
+  (set! array-of-closures (image-data c-image))
+  (forget-inlined!)
+  (set! wasm-info (new-array 'info 0)) (set! wasm-debug-entries '()) (set! wasm-descriptions (make-table)) (set! wasm-restarts (make-table))
+  (set! no-names (among-descriptions (lambda () (info-constant! '()))))
   (set! wasm-entries (make-table)) (set! wasm-general (make-table)) (set! wasm-named (make-table))
   (set! rest-labels (make-table)) (set! parameter-counts (make-table)) (set! wasm-retries (make-table))
   (set! wasm-todo '()) (set! missing-in-wasm '()) (set! low-level? #f)
@@ -714,7 +826,7 @@
               (table-set! rest-labels (cadr p) (cadddr p))
               (table-set! parameter-counts (cadr p) (length (caddr p))))
             procs)
-  (reset-assembler! wasm-system-calls (runtime-globals 0 0 0))
+  (reset-assembler! wasm-system-calls (runtime-globals 0 0 0 0 0 0))
   (add-wasm-operations!)
   (define-wasm-templates!)
   (set! wasm-runtime (make-runtime))
@@ -751,5 +863,8 @@
       (for-each put-tree! trees)
       (let ((end (+ wasm-base (* 8 (length trees)))) (n (length all-symbols)))
         (for-each (lambda (w) (put-tree! (word-tree w))) all-symbols)
-        (set! wasm-globals (runtime-globals (+ end (* 8 n)) end n)))
+        (set! info-place (+ end (* 8 n)))
+        (let loop ((i 0)) (when (< i (array-size wasm-info)) (put-tree! (word-tree (vector-ref (array-words wasm-info) i))) (loop (+ i 1))))
+        (let* ((table (+ info-place (* 8 (array-size wasm-info)))) (functions (code-table data)))
+          (set! wasm-globals (runtime-globals (+ table (* 8 functions)) end n info-place table functions))))
       (write-wasm port wasm-base data (+ 1 (quotient (+ wasm-base (bytes-fill data)) 65536)) (list (list "_start" 0 (function-index start)) (list "memory" 2 0))))))

@@ -49,14 +49,17 @@
   "    if ((follow ? stat(path, &s) : lstat(path, &s)) != 0) return -1;"
   "    switch (what) { case 0: return s.st_mode & S_IFMT; case 1: return s.st_mode & 07777; case 2: return s.st_size;"
   "                    case 3: return s.st_mtim.tv_sec; default: return s.st_mtim.tv_nsec; }"
-  "}"))
-(define-host (file-stat (path string) (follow int) (what int)) long (c "file_stat"))
-(define-host (make-directory (path string)) int (c "mkdir(path, 0777)"))
-(define-host (rename-path (from string) (to string)) int (c "rename(from, to)"))
-(define-host (link-path (from string) (to string)) int (c "symlink(from, to)"))
-(define-host (remove-path (path string)) int (c "remove(path)"))
-(define-host (real-path (path string)) (maybe (owned string)) (c "realpath(path, NULL)"))
-(define-host (|##os-getpid|) int (c "getpid()"))
+  "}") (wasm ""))
+(define-host (file-stat (path string) (follow int) (what int)) long (c "file_stat")
+  (wasm "(let ((n (%file-status path (+ (vector-ref '#(0 0 1 2 2) what) (if (= follow 1) 0 8)))))"      ; WASI does not tell the permissions
+        "  (if (< n 0) -1"
+        "      (vector-ref (vector (vector-ref '#(#x8000 #x4000 #x2000 #xa000) (if (= what 0) n 0)) 420 n (quotient n 1000000) (* 1000 (remainder n 1000000))) what)))"))
+(define-host (make-directory (path string)) int (c "mkdir(path, 0777)") (wasm "(%change-files 2 path \"\")"))
+(define-host (rename-path (from string) (to string)) int (c "rename(from, to)") (wasm "(%change-files 3 from to)"))
+(define-host (link-path (from string) (to string)) int (c "symlink(from, to)") (wasm "(%change-files 4 from to)"))
+(define-host (remove-path (path string)) int (c "remove(path)") (wasm "(let ((n (%change-files 0 path \"\"))) (if (= n 0) 0 (%change-files 1 path \"\")))"))
+(define-host (real-path (path string)) (maybe (owned string)) (c "realpath(path, NULL)") (wasm "(let ((r (%real-path path))) (if (fixnum? r) #f r))"))
+(define-host (|##os-getpid|) int (c "getpid()") (wasm "1"))
 (define (no-such-file procedure path)
   (raise (make-gambit-exception 'no-such-file-or-directory-exception 'procedure procedure 'arguments (list path))))
 ;; One path for each file: links are followed in its directory, which must be there, but not if the file itself is one; a directory has a slash at the end. Gerbil tells modules apart by it.
@@ -111,7 +114,8 @@
 (define arguments: (string->keyword "arguments"))
 (define-record-type process (new-process status) process? (status process-status))
 (define (open-process settings)
-  (new-process (* 256 (apply run-program (map string->utf8 (cons (option path: settings "") (option arguments: settings '())))))))
+  (let ((path (option path: settings "")))  ; `true' does nothing, also where there are no programs: in WebAssembly
+    (new-process (if (equal? path "true") 0 (* 256 (apply run-program (map string->utf8 (cons path (option arguments: settings '())))))))))
 (define (|##shell-command| command) (run-program (string->utf8 "sh") (string->utf8 "-c") (string->utf8 command)))
 
 ;; ---- Lists, strings, numbers

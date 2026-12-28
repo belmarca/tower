@@ -108,10 +108,11 @@
 (define (|##type-flags| t) (|##vector-ref| t 3))
 (define (|##type-super| t) (|##vector-ref| t 4))
 (define (|##type-fields| t) (|##vector-ref| t 5))
-(define-host (count-words (x any)) int (c "(int)(((unsigned long *)(x - 2))[0] >> 16)"))
+(define-host (count-words (x any)) int (c "(int)(((unsigned long *)(x - 2))[0] >> 16)") (wasm "(%vector-length x)"))
 (define-host (set-kind (x any) (kind int)) any
-  (c "((unsigned long *)(x - 2))[0] = (((unsigned long *)(x - 2))[0] & ~0xFF00UL) | (unsigned long)kind << 8;" "return x;"))
-(define-host (kind-of (x any)) int (c "(x & 7) == 2 ? ((unsigned char *)(x - 2))[1] : 0"))
+  (c "((unsigned long *)(x - 2))[0] = (((unsigned long *)(x - 2))[0] & ~0xFF00UL) | (unsigned long)kind << 8;" "return x;")
+  (wasm "(begin (%set-kind! x kind) x)"))
+(define-host (kind-of (x any)) int (c "(x & 7) == 2 ? ((unsigned char *)(x - 2))[1] : 0") (wasm "(%kind-of x)"))
 (define-syntax gambit-structure?         ; is the record x one of Gambit's? Then its type has a type, too; our descriptors have #f there
   (syntax-rules () ((_ x) (let ((t (|##vector-ref| x 0))) (and (tower:record? t) (|##vector-ref| t 0) #t)))))
 (define (|##structure?| x) (and (tower:record? x) (gambit-structure? x)))

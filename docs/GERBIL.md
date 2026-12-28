@@ -29,8 +29,9 @@ If Gambit has built Gerbil in the same directory (`./configure && make`), then s
 the same data. (Not the same bytes: line breaks differ, and so do some numbers in generated names, presumably since Gambit evaluates arguments in another order.
 `tests/gerbil/same.py` demands that these names correspond one to one.) Without this comparison one would only know that Tower's Gerbil agrees with itself.
 
-Where the build calls Gambit's `gsc` to make machine code, a program that does nothing stands in for it. Gerbil's library (`std/`) and its tools are not part of
-this yet, nor is loading machine code into a running Gerbil.
+Where the build calls Gambit's `gsc` to make machine code, `true` stands in for it.
+With `ENGINE=node` the first Gerbil also runs as WebAssembly ([BACKENDS.md](BACKENDS.md)), and must make the same files there.
+Gerbil's library (`std/`) and its tools are not part of this yet, nor is loading machine code into a running Gerbil.
 
 ## How it works
 
