@@ -309,7 +309,13 @@ Nothing waits for these; each says what is the case until you decide.
 14. **Tracing library procedures in modules.** Compiled modules jump straight to the library, which makes them faster; `,trace string-join`
     in the REPL does not see these calls then, and will say so; `tower debug -t string-join` sees them. The REPL could
     compile modules once more for itself instead (some 15 lines, a second object for each module). Is the note enough?
-15. **Time of `make check`.** Decided: what takes minutes is in `make check-long`, for now and then; if it finds something, bisect.
+15. **Time of `make check`.** Decided: what takes minutes is in `make check-long`, for now and then; if it finds something, bisect. Aims: about one
+    minute for `make check`, ten for `make check-long`. On 2026-12-27, `make check` took 7 minutes on a busy machine with 16 processors. Measured, without
+    ccache, for 93 of its 95 pieces (not `host` and `r7rs`): 4700 s of processor time, 88% of it in gcc. 1300 s of this were the library, compiled
+    several times, mostly because of the measurement (the library is found by the name of the compiler, and that was a new one); without them it is some 3350 s, 84% in
+    gcc. So the tests themselves need some 540 s, about half a minute on 16 processors: one minute is possible only if gcc has much less to do. Postponed.
+    Where to begin then: parts that start together and each compile the same library; `-O2` and `-O3` where a test does not need them;
+    the runtime compiled again for each test program with special flags.
 16. **Characters above ASCII in core strings.** Strings are bytes, so `(string-ref s i)` in "é" is a half of it, and `(write-char (string-ref s i))` writes
     wrong text without an error (R7RS programs are right). Proposal: bytes from 128 become characters of their own kind, as in Emacs, which
     are written as that one byte: copying is right then, and searching for ASCII stays fast; `(char->integer (string-ref s i))` on
