@@ -112,6 +112,10 @@ done
     for m in side second; do
         build/tower-r7rs tests/wasm/modules/$m.scm --library lib/ --wasm --base "$tmp/modules.wasm" -o "$tmp/$m.wasm" 2>>"$tmp/modules.log" || exit 1
     done
+    if build/tower-r7rs tests/wasm/modules/collides.scm --library lib/ --wasm --base "$tmp/modules.wasm" -o "$tmp/collides.wasm" 2>>"$tmp/modules.log"; then exit 1; fi
+    # another program, which assigns a variable: its modules do not fit
+    build/tower-r7rs tests/wasm/modules/other.scm --library lib/ --wasm --with-modules -o "$tmp/other.wasm" 2>>"$tmp/modules.log" &&
+        build/tower-r7rs tests/wasm/modules/second.scm --library lib/ --wasm --base "$tmp/other.wasm" -o "$tmp/foreign.wasm" 2>>"$tmp/modules.log" || exit 1
 ) || { echo "tests/wasm/modules.scm: does not compile"; tail -n 5 "$tmp/modules.log"; : >"$tmp/failed"; }
 for engine; do
     case $engine in *jsc|*browser.py*) continue ;; esac                  # those cannot read the files of the modules yet

@@ -69,6 +69,9 @@
                             (then-exit (set-uncaught (if steps? (announce-variables (map announce-accesses program)) program)))
                             exported))))))
 
+(define (library-hash name)             ; of a define-library of the program, as src/r7rs.scm keeps it
+  (content-hash (with-output-to-string (lambda () (write (strip (cddr (table-ref library-forms name #f))))))))
+
 ;; A program that side modules can be loaded into (docs/SIDE-MODULES.md): all of the library stays, and all variables can be
 ;; found by name. What it assigns after its definition, a module may not take for a constant.
 (define (compile-r7rs-base path)
@@ -82,7 +85,8 @@
         (set! optional-names '())
         (for-each (lambda (i) (note-assignments! (if (eq? (car i) 'define) (caddr i) i))) (append library items))
         (set! program-assigned (table-keys names))
-        (set! program-libraries (table-keys library-forms))
+        (set! program-own-names (filter global-name? (defined-names items)))
+        (set! program-libraries (map (lambda (name) (cons name (library-hash name))) (table-keys library-forms)))
         (compile-items (append library literals) (then-exit items)
                        (delete-duplicates (append (defined-names library) (defined-names items) exported)))))))
 
@@ -90,18 +94,31 @@
 (define (compile-r7rs-module path)
   (set! module-interface (read-interface side-module))
   (set! warn-unbound (lambda (symbol where) (void)))      ; what is not ours is the program's, or another module's
-  (set! literal-prefix (string-append "literal:" (number->string (content-hash (read-file path))) ":"))
+  (set! module-mark (string-append (number->string (content-hash (read-file path))) "."))
+  (set! literal-prefix (string-append "literal:" module-mark))
   (expand-r7rs-file path #f
     (lambda (library literals program exported)
+      ;; Procedures of a library may be inlined here: so the program must have the same one.
       (for-each (lambda (name)
-                  (if (not (member name (caddr module-interface)))
-                      (begin (write-string "error: the program that this is a module for does not contain the library " stderr)
-                             (write name stderr) (newline stderr) (exit 65))))
+                  (let ((theirs (assoc name (caddr module-interface))))
+                    (if (not (and theirs (= (cdr theirs) (library-hash name))))
+                        (begin (write-string "error: the program that this is a module for does not contain the same library " stderr)
+                               (write name stderr) (newline stderr) (exit 65)))))
                 (table-keys library-forms))
+      ;; A module's definitions are variables for all, as with `load'. A full name of Gerbil's, with a #, says whose it is; another one that the
+      ;; program has too would take its variable.
+      (for-each (lambda (name)
+                  (if (and (global-name? name) (memq name (cadddr module-interface)))
+                      (begin (write-string (string-append "error: " path ": the program defines " (symbol->string (%without-prefix name))
+                                                          " too: the module would take its variable\n") stderr)
+                             (exit 65))))
+                (defined-names module-items))
       (set! optional-names '()) (set! kept-names '()) (set! keep-all? #t)
       (set! assigned-elsewhere (cadr module-interface))
       (set! library-procedures '())     ; we do not link to them: they are variables of another module
       (compile-module (append library module-theirs) (append literals module-items)))))
+(define (global-name? name)             ; of the program or a module, and not one that is namespaced
+  (let ((s (symbol-name name))) (not (or (string-index s #\#) (string-prefix? "literal:" s)))))
 (define module-theirs '())               ; of the last expansion: what its libraries define, and its own items
 (define module-items '())
 (define (set-uncaught program) (cons '(set-global! %uncaught (global r7:uncaught)) program))

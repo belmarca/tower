@@ -12,28 +12,30 @@
 ;; ---- The program -----------------------------------------------------------------------------------------------------
 
 (define program-assigned '())           ; variables that the program assigns after their definition: a module may not take them
-(define program-libraries '())          ; for constants; the libraries that it contains: see r7rs-compile.scm
+(define program-libraries '())          ; ((name . hash) ...): the libraries that it contains, and what was in them
+(define program-own-names '())              ; what it defines itself, but names with a #: a module may not take these by accident
 
 (define (runtime-names)
   (delete-duplicates (append (map car wasm-runtime) (map (lambda (p) (symbol-append '$ (car p))) runtime-procedures))))
 (define (keep-all-runtime!) (for-each runtime-function (runtime-names)))
 
-;; What a module must agree with: the compiler, the globals and the functions of the runtime.
+;; What a module is compiled for, and only fits: the compiler and Tower's library, the globals and functions of the runtime, the
+;; program's libraries, and what it assigns. Not what else the program does: so modules need not be compiled again when that changes.
 (define (interface-hash)
-  (number->string
-   (content-hash (with-output-to-string
-                  (lambda ()
-                    (write (list (read-file (string-append library-directory "../build/version"))
-                                 (map (lambda (g) (list (car g) (cadr g))) wasm-globals)
-                                 (map (lambda (name) (function-signature (runtime-function name))) (runtime-names))
-                                 (list more-base wasm-base modules-table))))))))
+  (content-hash (with-output-to-string
+                 (lambda ()
+                   (write (list (read-file (string-append library-directory "../build/version"))
+                                (map (lambda (g) (list (car g) (cadr g))) wasm-globals)
+                                (map (lambda (name) (function-signature (runtime-function name))) (runtime-names))
+                                (list more-base wasm-base modules-table)
+                                program-assigned program-libraries program-own-names))))))
 (define (program-exports)
   (append (list (list "memory" 2 0) (list "funcref" 1 0))
           (map (lambda (g i) (list (symbol->string (car g)) 3 i)) wasm-globals (iota (length wasm-globals)))
           (map (lambda (name) (list (symbol->string name) 0 (function-index (runtime-function name)))) (runtime-names))))
 (define (program-sections)
   (list (cons "tower" (with-output-to-string
-                       (lambda () (write (list 'tower-base (interface-hash) program-assigned program-libraries)))))))
+                       (lambda () (write (list 'tower-base (interface-hash) program-assigned program-libraries program-own-names)))))))
 
 ;; The section "tower" of a program, as a datum.
 (define (read-interface path)
@@ -53,7 +55,7 @@
 (define module-imports '())             ; functions of the program that it calls, the last one first
 (define module-symbols (make-table))    ; index of a symbol in the data -> the number of its global
 (define module-symbol-list '())         ; those indices, the last one first
-(define module-interface #f)            ; the program's: (hash assigned libraries)
+(define module-interface #f)            ; the program's: (hash assigned libraries names)
 
 (define (new-import name signature)
   (let ((f (make-function name signature #f #f #f)))

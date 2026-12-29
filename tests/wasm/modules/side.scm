@@ -19,6 +19,8 @@
   (vector-set! state 1 (map (lambda (x) (* x x)) (vector-ref state 1)))
   (vector-set! literal 1 (list 'in 'the 'heap))
   (vector-set! changed 1 (make-string 3 #\y)))
+(define side-words '(alpha epsilon beta #(gamma zeta)))                ; zeta: only the modules have it
+(define (side-kind x) (case x ((alpha) 1) ((epsilon) 2) ((zeta) 3) (else 4)))
 (define (side-inner x) (let ((local (list x))) (+ 1 (car (car local)))))
 (define (side-outer x) (+ 2 (side-inner x)))
 (display (list 'loaded constant (twice 4) kept))

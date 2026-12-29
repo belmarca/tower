@@ -469,15 +469,17 @@
     // Side modules (docs/SIDE-MODULES.md): (%load-module path) in src/wasm-runtime.scm. The answer goes to `buffer': the closure that runs
     // the module, 8 bytes, or why it cannot be loaded; the result is the length of that text, or 0.
     let program;                                    // { module, exports }
+    const loaded = new Set();                       // paths: a module is loaded once
     const about = module => { const [s] = WebAssembly.Module.customSections(module, "tower"); return s ? text(new Uint8Array(s)) : ""; };
     function loadModule(p, n, buffer, size) {
         const path = text(bytesAt(p, n));
         let module, sizes;
+        if (loaded.has(path)) { view().setBigInt64(buffer >>> 0, 0n, true); return 0; }
         try {
-            const wanted = /^\(tower-base "(\d+)"/.exec(about(program.module));
+            const wanted = /^\(tower-base (-?\d+) /.exec(about(program.module));
             if (!wanted) throw new Error("this program was not made for modules: see --with-modules");
             module = new WebAssembly.Module(host.load(path));
-            sizes = /^\(tower-module "(\d+)" (\d+) (\d+)\)/.exec(about(module));
+            sizes = /^\(tower-module (-?\d+) (\d+) (\d+)\)/.exec(about(module));
             if (!sizes || sizes[1] !== wanted[1]) throw new Error("not a module for this program");
         } catch (e) {
             const message = utf8(path + ": " + String(e && (e.code || e.message) || e)).subarray(0, size);
@@ -487,6 +489,7 @@
         const data = program.exports.$place(Number(sizes[2])) >>> 0, table = program.exports.funcref.grow(Number(sizes[3]));
         const instance = new WebAssembly.Instance(module, { base: program.exports,
             module: { "data-base": data, data64: BigInt(data), "table-base": table, code64: BigInt(8 * table) } });
+        loaded.add(path);                           // before it runs: modules may load each other
         const run = instance.exports._load();
         view().setBigInt64(buffer >>> 0, run, true);
         return 0;

@@ -11,9 +11,14 @@
 (define (churn n)                                                       ; many collections
   (let loop ((i 0) (l '())) (if (< i n) (loop (+ i 1) (if (= (remainder i 1000) 0) '() (cons (make-vector 4 i) l))) (length l))))
 (define (call-with f) (+ 1 (f 4)))
+;; Symbols in the program's constants; the modules have the same ones in theirs, and take these.
+(define words '(alpha beta #(gamma (delta . alpha))))
+(define (kind-of x) (case x ((alpha) 1) ((beta gamma) 2) (else 3)))
 
 (load "no-such-module")
+(load "foreign")                                                        ; a module for another program: refused
 (load "side")
+(load "side")                                                           ; once only
 (churn 2000000)
 (display (side-procedure 20)) (newline)
 (side-check)
@@ -23,4 +28,6 @@
 (display (map side-square (list 1 2 3))) (newline)
 (load "second")                                                         ; it uses the first one
 (second-check)
+(symbols-check)
+(display (list (eq? (car words) (car side-words)) (eq? (string->symbol "epsilon") (cadr side-words)) (map kind-of side-words))) (newline)
 (side-outer 1)                                                          ; an error in the module: its backtrace

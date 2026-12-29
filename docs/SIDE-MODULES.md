@@ -43,6 +43,16 @@ The library is the program's, and the program keeps all of it: a module's compil
 does not inline through their variables, as all else of the program and of other modules. Variables that the program assigns are in the interface, and the
 module takes them as variables. Direct calls are inside of a module only.
 
+## Which pairs fit, and names
+
+A module's compiler reads the interface in the program (`--base program.wasm`, a custom section) and writes its hash into the module; the loader refuses a module
+with another one. The hash is of the compiler and Tower's library, the globals and functions of the runtime, the program's libraries, the variables that it assigns
+and the names that it defines. A library that a module imports must be in the program, the same.
+
+A module's definitions are variables for all, as with `load`. A symbol in a constant of the module is the program's symbol of that name. A module may not define a
+name that the program defines, unless it has a `#` (Gerbil's full names say whose they are): the compiler refuses. Two modules that define the same name share the
+variable; nothing checks that yet. Loading a file a second time does nothing.
+
 ## What the collector must know
 
 The static data of a side module are roots, as those of the base are. The runtime keeps a table of them, `[address][bytes]`, and goes through it where it now goes through its own. Descriptions for backtraces stay outside of it. Each module
@@ -72,3 +82,39 @@ In a synchronous call from JavaScript nothing can wait: importing there is an er
 3. Threads wait for a file that is fetched; lists of imports; node and the browser.
 4. Gerbil: base with its runtime, each `:std` module by itself, `load-module`. The benchmark of the ECM as the test: the same output, sizes, times.
 5. The union of names, `--keep`.
+6. **On demand**: the reader, the evaluator and Gerbil's expander as a second set of files, loaded only when used.
+
+## Minimal transfer: nothing unused, and nothing maybe used but unknown; both on demand
+
+The rule for the program and for each module (Drew, 29 December):
+
+| | where it is |
+|:--|:--|
+| known to be used | in the file that loads |
+| maybe used: reachable, but never seen to run, or reachable only by name, as from `eval` | not in it: a small body in its place, which loads the rest and calls again |
+| never reachable | not in the first file either, but findable on demand by name, as evaluated code may ask for it |
+
+This makes one mechanism of steps 5 and 6. Calls into other files go through variables anyway, so a variable can hold a stub until its piece is loaded; reader,
+evaluator, expander and the rest of a module are all such pieces. `--keep` then names what must be in the first file, and a missing name is no error if a piece on
+demand has it. What tells used from maybe is a coverage profile, a list of names; without one, all that is reachable counts as used. Never stubs: threads,
+the scheduler, the paths of errors. A module's initialisation stays whole.
+
+**Step 6, the second set of files.** (a) The reader (`read`, `##read`, `string->object`); (b) Tower's evaluator, what `--no-eval` leaves out, with the names and
+tables that it needs; (c) Gerbil's expander, and the macro files (`~1`, `~types`, `.ssi`) of the modules that evaluated code imports, each when asked for, cached
+by path and kind.
+
+- Seamless: the program calls `eval`, `read`, `load` or Gerbil's `import` as ever. The program's file has these names with a small body that loads the file, which
+  gives the variables their values, and calls again. The thread waits as for a promise; others run. Two at once load it once. `--no-eval` stays for who wants none.
+- What `eval` needs of the program itself (names of variables, libraries, source texts; 2.7 MB in the application measured) comes with the files on demand, made by
+  the same build. A name that the build has dropped from the program's file is in them, too.
+- In a synchronous call from JavaScript nothing can wait: an error that says what to do, and a way to load ahead (`(load-expander!)`, or a list in the loader's options).
+- A file that cannot be fetched is an error where the call was; the next call tries again.
+- Test: a program that never evaluates fetches none of it (the test counts the files); one that does answers as the program in one file does.
+
+Which files of Gerbil a module is made of, when it runs: `foo~0` or `foo` is code; `foo~1`, `~2`, `foo~bar~1` and `foo~0~types` are for the expander only, as `.ssi`
+and `.ssxi` are. What a module needs are the `(load-module "X")` forms of its code at phase 0 only; a module with only macros needs no file.
+
+## What the JavaScript bridge needs (with step 3)
+
+A module may have `js` bodies of its own (its own `.js` file): the loader has one table of objects and promises for all, and imports functions for each module. The
+runtime parts of the bridge (its globals and `_back`) are in the program whenever it is built for modules, whether it has `js` bodies or not.

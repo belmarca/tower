@@ -48,7 +48,7 @@
 (define left 2128)                       ; 1 if the program has only returned to let JavaScript go on: see $schedule
 ;; The modules that have been loaded, a table like those of the scheduler, with 32 bytes for each: [start][end of its roots]
 ;; [its first slot][how many][its code table]
-(define modules-table 2144)
+(define modules-table 2176)          ; 2132 to 2175 are the JavaScript bridge's
 (define tables-with-values (list woken others sleepers waiters))
 (define (table-place t) `(i32.load 0 (i ,t))) (define (table-bytes t) `(i32.load 4 (i ,t))) (define (table-first t) `(i32.load 8 (i ,t))) (define (table-count-of t) `(i32.load 12 (i ,t)))
 (define alarm-after 262144)              ; bytes: how much a thread allocates before we look at the clock
@@ -1277,8 +1277,8 @@
         (br again)))
       (return (i 0)))
     ;; (%load-module path): the loader (tower.js) reads the file, instantiates it and lets it link itself. A list of the procedure
-    ;; that runs it, as in runtime/c/module.c, or a symbol that says what went wrong. It asks by the same system call as %javascript,
-    ;; with the number -2.
+    ;; that runs it, as in runtime/c/module.c, or a symbol that says what went wrong; () if it has been loaded before. It asks by
+    ;; the same system call as %javascript, with the number -2.
     (procedure (%load-module path) ((error i) (bytes i) (x L))
       ,(unless-ok (kind? 'path 16) (trap '%load-module 'path '(l 5)))
       ,(space-for '(i 1040))
@@ -1287,6 +1287,7 @@
       (set bytes (i32.load 0 (i 24)))
       (if bytes (,(return-word '(call $intern (i32.add hp (i 8)) bytes))))
       (set x (i64.load 8 hp))
+      (if (i64.eqz x) (,(return-word '(l #x25))))             ; it was loaded before
       (i64.store 0 hp x) (i64.store 8 hp (l #x25))
       (set x (i64.extend_i32_u (i32.or hp (i 1))))
       (set hp (i32.add hp (i 16)))

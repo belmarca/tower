@@ -144,6 +144,8 @@ Only functions whose address is taken get a slot; direct calls name the function
       1024   `roots': where $collect puts the values of globals
       2048   tables of the scheduler: woken, others, sleepers, waiters, subscriptions, each [address][bytes][first][count]
       2128   `left': 1 if the program has only returned to let JavaScript go on
+      2132   to 2175: the JavaScript bridge's
+      2176   table of side modules (docs/SIDE-MODULES.md), [address][bytes][first][count]; only with --with-modules
       4096   `more': arguments of calls that do not pass them as parameters; 8 MB of addresses, touched only as far as used
     wasm-base static data: words of the image, then all symbols, then descriptions for debuggers, then the code table
     data-end  the symbol table, spaces, and between them what never moves

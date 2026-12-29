@@ -1039,6 +1039,7 @@
 ;; The start of the names of a library's globals. A program with `eval` sets
 ;; `instance`, so that libraries loaded then from files do not touch others with the same names.
 (define instance "")
+(define module-mark "")                  ; in a side module, for the numbered names of its main module: see compile-r7rs-module
 (define (library-prefix name)
   (let ((prefix (standard-prefix name))) (if (table-has? included-libraries prefix) prefix (string-append instance prefix))))
 (define (standard-prefix name) (string-append "(" (string-join (map (lambda (x) (if (symbol? x) (symbol-name x) (number->string x))) name) " ") ")"))
@@ -1162,7 +1163,7 @@
   (let ((name (module-global symbol module)))
     (table-update! (module-counts module) name (lambda (n) (+ n 1)) 0)
     ;; `eval' counts on its own, from 1: it must not come to the names that the compiled program has.
-    (symbol-append symbol "~" instance (number->string (table-ref (module-counts module) name 0)))))
+    (symbol-append symbol "~" instance (if (string=? (module-name module) "main:") module-mark "") (number->string (table-ref (module-counts module) name 0)))))
 
 ;; A program written for Gambit (tower --gambit), where what is loaded later replaces what was there: docs/R7RS.md.
 (define gambit-program? #f)
