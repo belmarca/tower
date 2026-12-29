@@ -1209,7 +1209,9 @@
         (if direct                       ; it calls other direct functions, not leaves
             (emit-direct-procedure name label entry params closure? (annotate-live plain)))
         (if (and (not direct) (not rest?) (or (not closure?) (own-closure body))) (know-self! label s closure? body))))
-    (for-each emit-segment (cut-all!))
+    (let ((segments (cut-all!)))
+      (check-segments label segments)
+      (for-each emit-segment (cut-done label segments)))
     (set! self-label #f) (set! self-variable #f)
     (if (table-ref leaf-table label #f) (emit-leaf-procedure label params closure? plain))))
 

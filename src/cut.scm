@@ -50,7 +50,7 @@
 (define resumed-segments '())            ; ((label . segment) ...)
 (define (start-cut! freely)              ; for each procedure; freely: how many operations may be copied
   (set! to-cut '()) (set! return-points '()) (set! return-count 0) (set! label-segments '()) (set! resumed-segments '())
-  (set! self-label #f) (set! self-variable #f) (set! self-segment #f)
+  (set! variants '()) (set! self-label #f) (set! self-variable #f) (set! self-segment #f)
   (set! left-to-copy freely))
 (define (request-segment! kind label number params frame rare? given known code)
   (let ((s (make-segment kind label number params frame rare? given known code #f #f #f #f '() #f)))
@@ -64,7 +64,7 @@
   (let loop ((l '()) (done '()))
     (cond ((pair? l) (cut-segment! (car l)) (loop (cdr l) (cons (car l) done)))
           ((pair? to-cut) (let ((next (reverse to-cut))) (set! to-cut '()) (loop next done)))
-          (else (reverse done)))))
+          (else (share-variants (reverse done))))))
 
 ;; What we give to a segment that is returned to: its credit, see segments.scm. Slow arithmetic always tests.
 (define (credit-behind t)                ; for the call t
@@ -94,6 +94,7 @@
         (if (and count-tests? (assq t return-points)) (error "compiler: the number of tests depends on the way to this call:" t))
         (set! return-count (+ return-count 1))
         (let ((s (request-segment! 'return #f return-count params (list-ref t 5) rare? left (known-after t) (if code (cddr code) rest))))
+          (note-variants! s t return-points)
           (set! return-points (cons (cons t (cons left s)) return-points))
           s))))
 ;; The segment for a join or loop, for jumps from other segments. Its parameters arrive in registers, the other variables that it needs on the
@@ -105,9 +106,53 @@
   (or (let find ((e label-segments))
         (and (pair? e) (if (and (eq? (car (car e)) l) (<= (cadr (car e)) given)) (cddr (car e)) (find (cdr e)))))
       (let ((s (request-segment! (if (car code) 'loop 'join) l #f (cadr code) (label-info l) (and rare? (not (car code))) given '() (cddr code))))
+        (note-variants! s l label-segments)
         (set! label-segments (cons (cons l (cons given s)) label-segments))
         s)))
 (define (jump-to-label l args) (cons 'jump (cons (label-segment l) args)))
+
+;; Segments for the same call or label that differ in their credit are often the same code nevertheless: 3 to 10% of the segments in bench/real, by size.
+;; Then one is enough. As they come from one place in the source, nobody who looks at a frame sees a difference either.
+(define variants '())                    ; ((segment . an earlier one) ...)
+(define (note-variants! s key others)
+  (for-each (lambda (e) (if (eq? (car e) key) (set! variants (cons (cons s (cddr e)) variants)))) others))
+(define (share-variants segments)
+  (define gone '())                      ; ((segment . the same one, which stays) ...)
+  (define (stays s) (let ((e (assq s gone))) (if e (stays (cdr e)) s)))
+  ;; Are a and b the same? Where they refer to themselves, we may assume that they are: if there is no difference then, there is none.
+  (define (same? a b)
+    (define (all-same? . parts) (every (lambda (part) (code? (part a) (part b))) parts))
+    (define (code? x y)
+      (cond ((eq? x y) #t)
+            ((segment? x) (and (segment? y) (or (eq? (stays x) (stays y)) (and (eq? (stays x) a) (eq? (stays y) b)))))
+            ((tail-copy? x)
+             (and (tail-copy? y) (every (lambda (part) (code? (part x) (part y))) (list tail-copy-label tail-copy-poll tail-copy-entered tail-copy-known tail-copy-body))))
+            ((pair? x) (and (pair? y) (not (eq? (car x) 'quote)) (code? (car x) (car y)) (code? (cdr x) (cdr y))))
+            (else (eqv? x y))))
+    (all-same? segment-kind segment-params segment-frame segment-rare? segment-known segment-test segment-interrupts? segment-kept segment-body segment-copies))
+  (define (compare!)                     ; if two are the same, those that go there may be, too
+    (let ((before gone))
+      (for-each (lambda (v) (let ((a (stays (car v))) (b (stays (cdr v)))) (if (and (not (eq? a b)) (same? a b)) (set! gone (cons (cons a b) gone))))) variants)
+      (if (not (eq? gone before)) (compare!))))
+  (define (redirect! t)                  ; t is ours alone, but for its operations
+    (define (poll! p) (if p (set-cdr! p (stays (cdr p)))))
+    (case (car t)
+      ((let) (redirect! (cadddr t)))
+      ((do) (redirect! (caddr t)))
+      ((if) (redirect! (caddr t)) (redirect! (cadddr t)))
+      ((call) (set-car! (list-tail t 4) (stays (list-ref t 4))))
+      ((jump) (set-car! (cdr t) (stays (cadr t))))
+      ((join) (redirect! (cadddr t)) (redirect! (list-ref t 4)))
+      ((loop) (redirect! (list-ref t 4)) (poll! (list-ref t 5)))))
+  (if (pair? variants) (compare!))
+  (if (null? gone) segments
+      (let ((left (remove (lambda (s) (assq s gone)) segments)))
+        (for-each (lambda (s)
+                    (when (segment-body s)
+                      (redirect! (segment-body s))
+                      (for-each (lambda (c) (redirect! (tail-copy-body c)) (let ((p (tail-copy-poll c))) (if p (set-cdr! p (stays (cdr p)))))) (segment-copies s))))
+                  left)
+        left)))
 
 ;; Which variables hold procedures, as they have been called, after each call: ((call variable ...) ...)
 (define called-before '())
