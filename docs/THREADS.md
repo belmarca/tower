@@ -140,7 +140,8 @@ pays, and before time limits were lazy. Gambit has one processor; its numbers ar
 | receive, nothing there, limit 0 | 2657 | 78 | 31 | 2858 | 72 |
 | sleep 0 | 2767 | 82 | 165 | 1343 | 66 |
 
-So Tower is faster than Gambit on one processor in all but one: to look into an empty mailbox. On 16, threads that only talk to each other cost up to twice as much as on one; before, up to nine times.
+So on one processor Tower is faster than Gambit in all of these but one: to look into an empty mailbox. On 16, messages and conditions cost up to twice as much as on one (before: seven times), but a
+mutex that 4 threads fight for costs nine times as much, 2.5 times as much as in Gambit on its only processor; and mailboxes are about as fast as there.
 
 ## What we took from Gambit, and what is different
 
