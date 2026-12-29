@@ -132,7 +132,7 @@
           (r7:define (at i c) (let loop ((i i)) (cond ((= i n) #f) ((char=? (string-ref text i) c) i) (else (loop (+ i 1))))))
           (r7:define (digits? s) (let loop ((i 0)) (or (= i (string-length s)) (and (char-numeric? (string-ref s i)) (loop (+ i 1))))))
           (r7:define (has? word) (let loop ((i 0)) (and (<= (+ i (string-length word)) n) (or (string=? (substring text i (+ i (string-length word))) word) (loop (+ i 1))))))
-          (and (not (has? "await"))
+          (and (not (has? "await")) (not (has? "import("))     ; a module is found from where the file is that asks for it: tower.js, as before
                (let loop ((i 0) (parts '()) (used '()))
                  (let* ((open (at i #\@)) (close (and open (at (+ open 1) #\@))))
                    (if (not close)
