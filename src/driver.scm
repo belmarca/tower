@@ -64,6 +64,7 @@
 ;; compile-file: path -> IR; report: writes the message of a condition to stderr;
 ;; start-repl: gets the files to load first; commands: ((option . f) ...), where f
 ;; gets the path of a program and its arguments
+(define (before-command) (void))         ; the options are known, and nothing is compiled yet: src/compiler.scm
 (define (main compile-file report start-repl commands arguments)
   (if (environment-variable "TOWER_CHECK_TYPES") (set! check-types? #t))       ; improve.scm
   (choose-collector!)
@@ -80,8 +81,9 @@
           ((and (string=? (car l) "-o") (pair? (cdr l))) (loop (cddr l) input (cadr l) ir?))
           ((and (string=? (car l) "--library") (pair? (cdr l)))
            (set! library-directory (cadr l)) (loop (cddr l) input output ir?))
-          ((string=? (car l) "--repl") (set! always-safe? #t) (start-repl (cdr l)))
+          ((string=? (car l) "--repl") (before-command) (set! always-safe? #t) (start-repl (cdr l)))
           ((and (assoc (car l) commands) (pair? (cdr l)))
+           (before-command)
            (if (string=? (car l) "--debug") (set! always-safe? #t))
            ((cdr (assoc (car l) commands)) (cadr l) (cddr l)))
           ((string=? (car l) "--ir") (loop (cdr l) input output #t))

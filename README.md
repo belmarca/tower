@@ -151,6 +151,7 @@ How Tower works:
 
 - [VALUES](docs/VALUES.md): how data is represented; [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads
 - [GENERATIONS](docs/GENERATIONS.md): the two garbage collectors, and which one is good for what
+- [COMPILER-LIBRARY](docs/COMPILER-LIBRARY.md): the compiler for programs: linters, passes of your own, compilers for other languages
 - [PIPELINE](docs/PIPELINE.md): from source to machine code, with an example, and why in this order; [LOWER-IR](docs/LOWER-IR.md): frames, sharing, and the design of a second IR
 - [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target; [DIRECT](docs/DIRECT.md): fast calls
 - [HOST-JS](docs/HOST-JS.md): the design of an interface to JavaScript

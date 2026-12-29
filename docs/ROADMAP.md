@@ -366,7 +366,10 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
 - [ ] A small loop is there four times (`rounds-per-test`), and all of that again in the segment that goes on after an interrupt. That one could enter the first, if it can pass the variables
 - [ ] Some 5,000 places in the C of the compiler ask whether a global variable is bound, though it always is by then: that needs a proof in the upper IR
 - [ ] A procedure that calls itself behind a call and has captured variables (`uploop` in ecraven's quicksort) is only a loop if gcc inlines it there; `know-self!` could make that certain
-- [ ] Both IRs for programs, attributes with one definition each, passes of one's own (docs/PIPELINE.md)
+- [x] Core and the IR for programs, passes of one's own, compilers for other languages (docs/COMPILER-LIBRARY.md), 29 December
+- [ ] The same in executables: they would contain the compiler, as some already contain `eval`. **Waits for the owner's decision**, as it is much code for few programs
+- [ ] The same for programs in the core language, and with modules compiled separately and host code in what `compile-file` compiles
+- [ ] Attributes with one definition each (docs/PIPELINE.md)
 - [x] Inlining again where the facts have named the procedure: src/inline.scm
 - [ ] Now that the back end shares what follows a join: inline procedures with several results and calls inside, not in tail position, too (`procedure-to-inline`)
 - [ ] `(tower ast)`: the expanded core language, after macros and before optimization, as an interface that stays: constructors, accessors, from and to

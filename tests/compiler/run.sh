@@ -123,6 +123,22 @@ for options in "" --small; do
     "$root/build/tower-compiler" $options "$root/src/main.scm" --library "$root/lib/" --replay-build -o "$tmp/counted.c"
 done
 echo "tests that are counted: the same on all ways"
+#@ library
+# (tower compiler): several compilations in one process, passes; and the same as from the command line
+set -- "$root/tests/r7rs/6.2-inline.scm" "$root/tests/r7rs/4.3-macros.scm" "$root/tests/r7rs/5-structure.scm"
+TOWER_LANGUAGE=tower "$root/bin/tower" run "$here/library.scm" "$tmp" "$@"
+n=1; for file; do
+    for stage in core optimized lowered ir; do
+        TOWER_LANGUAGE=tower "$root/bin/tower" --to $stage "$file" -o "$tmp/printed"
+        cmp "$tmp/printed" "$tmp/$n.$stage"
+    done
+    n=$((n + 1))
+done
+[ "$("$tmp/by-hand")" = 42 ]
+"$tmp/from-text"
+echo '(display "never")' >"$tmp/simple.scm"
+! CC=no-such-cc TOWER_LANGUAGE=tower "$root/bin/tower" run "$tmp/simple.scm" >"$tmp/message" 2>&1
+grep "^error: there is no C compiler: no-such-cc cannot be found" "$tmp/message"
 #@ ir-again-compiler long
 # The compiler itself, 7 s. What it has and the others have not: more of the same kinds
 again() { "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/direct.c"; TOWER_IR_AGAIN=1 "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/again.c"; cmp "$tmp/direct.c" "$tmp/again.c"; }

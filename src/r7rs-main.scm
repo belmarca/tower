@@ -73,6 +73,8 @@
 (include "r7rs-apropos.scm")
 (include "r7rs-specialize.scm")
 (include "driver.scm")
+(include "state.scm")
+(include "compiler.scm")
 
 (set! %uncaught r7:uncaught)
 (define run

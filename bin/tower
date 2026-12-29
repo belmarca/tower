@@ -10,7 +10,7 @@
 #     tower prog.scm -c -o prog.c   stop at the C code; without -o, print it
 #     tower prog.c   -o prog        start from the C code
 #     tower --to core prog.scm      stop after a stage of the compiler, core, optimized, lowered or ir, and print what there is, or
-#                                   write it with -o
+#                                   write it with -o: docs/COMPILER-LIBRARY.md
 #     tower prog.scm -o prog --explain   what became of each (specialized ...)
 #     tower prog.scm -o prog --strict    stop if a variable is unbound or defined twice, or a
 #                                   call has a wrong number of arguments; else a warning
@@ -78,6 +78,8 @@ relocations=-Wl,-z,pack-relative-relocs
 collect=-Wl,-z,start-stop-gc,--gc-sections,--compress-debug-sections=zlib       # one word, -z first: src/run.scm knows it
 case $LDFLAGS in *-fuse-ld=*) relocations= collect= ;; esac   # gold does not know them, and stops
 optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= safely= whole= stage=
+
+[ "$1" != --link-options ] || { echo "$relocations $collect $LDFLAGS"; exit; }       # for src/run.scm
 
 fail() { echo "tower: $*" >&2; exit 64; }
 # Is this program, or without a name the REPL, in Scheme: ours, which is R7RS with extensions, or pure R7RS? An option says it, or else imports, a language defined by a file
