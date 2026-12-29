@@ -4,7 +4,7 @@
 # installed. Builds the compiler once more: some minutes. Its directory stays in TMPDIR, which for make is build/tmp.
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd -P)
 tmp=$(mktemp -d) || exit 1; tmp=$(cd "$tmp" && pwd -P)
-trap 'chmod -R u+w "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
+trap 'chmod -R u+rwX "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
 fail() { echo "install: FAILED: $1 (in $tmp)"; [ ! -f "$2" ] || tail -20 "$2"; exit 1; }
 
 src=$tmp/project/src/tower; mkdir -p "$src" "$tmp/tmp"
