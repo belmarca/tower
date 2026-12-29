@@ -55,6 +55,18 @@ echo 1 >broken; for f in kept/*; do cp broken "$f"; done; ( again a/p out ) >/de
 printf '#include "vm.h"\n#include "hostcall.h"\n' | gcc -std=gnu23 -MM -I"$root/runtime/c" -x c - | tr -s ' \\' '\n' | sed -n 's|.*/runtime/c/||p' | sort -u >headers
 [ "$(tr '\n' ' ' <headers)" = "$(printf 'host.h\nhostcall.h\nvm.h\nword.h\n' | sort | tr '\n' ' ')" ] || { fail "other headers:"; cat headers; }
 
+# Host code: kept too, but not if it includes a file of somebody else, or can tell when it is compiled
+answer() { : >count; TOWER_STORE=$tmp/host "$root/bin/tower" --whole "$1.scm" -o answer -I"$tmp" && [ "$(./answer)" = "$2" ] || fail "host code: $1"; }
+echo '(define-host (f) int (c "40 + 2")) (print (f))' >plain.scm; answer plain 42; answer plain 42
+[ ! -s count ] || fail "host code again, and gcc runs $(wc -l <count) times"
+echo '(host-declare (c "#include \"answer.h\"")) (define-host (f) int (c "ANSWER + 0")) (print (f))' >header.scm
+echo '#define ANSWER 41' >answer.h; answer header 41; echo '#define ANSWER 42' >answer.h; answer header 42
+echo '(host-declare (c "#if __has_include(\"new.h\")\n#define ANSWER 2\n#else\n#define ANSWER 1\n#endif")) (define-host (f) int (c "ANSWER + 0")) (print (f))' >maybe.scm
+answer maybe 1; : >new.h; answer maybe 2
+export TOWER_STORE=$tmp/unkept          # a program with warnings is compiled each time; but its parts are there
+echo '(define (f) (nosuch)) (print 1)' >warned.scm; "$root/bin/tower" run warned.scm >/dev/null 2>&1; : >count; "$root/bin/tower" run warned.scm 2>&1 | grep -q nosuch || fail "no warning"
+[ ! -s count ] || fail "a program with warnings again, and gcc runs $(wc -l <count) times"
+
 # Separately compiled: two programs with the same module, in two directories, with other names
 export TOWER_STORE=$tmp/modules
 mkdir d e; echo '(export f) (define (f x) (list x "one"))' >d/m.scm; cp d/m.scm e/n.scm

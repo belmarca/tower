@@ -239,7 +239,8 @@ Fast builds still count, as far as the development loop needs them. The expander
       20%); gcc's profile feedback and options for each part; time to start; memory bandwidth with several processors
 - [x] A development build: `make quick` after a change of one line takes some 15 s on a busy machine. One generation by the last good compiler, a store of
       objects by content, data in assembler ([COMPILE-TIME.md](COMPILE-TIME.md#the-development-loop)). `make` still proves that the seed gives the same C
-- [ ] `make check` within a minute after a small change: choose tests by what they depend on, or first what fails most often. Not begun; 512 s of processor time are left
+- [ ] `make check` within a minute after a small change: choose tests by what they depend on, or first what fails most often. Not begun. Without that, the whole
+      of it takes 217 s of processor time if little has changed, half a minute with 8 jobs
 - [x] Line editing in the REPL: history, completion of names, brackets, expressions of several lines (docs/REPL.md)
 - [x] SRFIs 1, 8, 69, 133, 132, 152, 26, 151, 28 and 2, in this order, at no cost for programs that do not import them; what a program does not use of
       any library is dropped (branch `srfi`)
@@ -318,7 +319,7 @@ Nothing waits for these; each says what is the case until you decide.
     ccache, for 93 of its 95 pieces (not `host` and `r7rs`): 4700 s of processor time, 88% of it in gcc. 1300 s of this were the library, compiled
     several times, mostly because of the measurement (the library is found by the name of the compiler, and that was a new one); without them it is some 3350 s, 84% in
     gcc. So the tests themselves need some 540 s, about half a minute on 16 processors: one minute is possible only if gcc has much less to do. Postponed.
-    (Since 29 December, `TOWER_STORE`: 512 s when little has changed.) Where to begin then: parts that start together and each compile the same library; `-O2` and `-O3` where a test does not need them;
+    (Since 29 December, `TOWER_STORE`: 217 s when little has changed.) Where to begin then: parts that start together and each compile the same library; `-O2` and `-O3` where a test does not need them;
     the runtime compiled again for each test program with special flags.
 16. **Characters above ASCII in core strings.** Strings are bytes, so `(string-ref s i)` in "é" is a half of it, and `(write-char (string-ref s i))` writes
     wrong text without an error (R7RS programs are right). Proposal: bytes from 128 become characters of their own kind, as in Emacs, which

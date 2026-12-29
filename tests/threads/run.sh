@@ -11,7 +11,7 @@ trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 "$root/bin/tower" -c "$here/stress.scm" -o "$tmp/stress.c" || exit 1
 if [ "$QUICK" ]; then                   # in `make check': only this
-    ${CC:-gcc} -std=gnu23 -w -O1 -I"$root/runtime/c" "$tmp/stress.c" "$root"/build/runtime.a -o "$tmp/stress" -lpthread -lm || exit 1
+    OPT=-O1 "$root/bin/tower" "$tmp/stress.c" -o "$tmp/stress" || exit 1
     for cores in 1 3 ""; do
         TOWER_CORES=$cores "$here/../limited-run" 100 "$tmp/stress" >"$tmp/out" 2>&1 || { echo "FAILED: stress, cores: ${cores:-all}"; tail -n 20 "$tmp/out"; exit 1; }
     done

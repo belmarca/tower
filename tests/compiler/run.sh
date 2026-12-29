@@ -91,11 +91,15 @@ $limited "$root/tools/compile-and-run" "$here/lazy-tests.scm"
 cmp "$tmp/seed.c" "$tmp/compiled.c"
 [ "$($limited "$root/tools/compile-and-run" "$here/macro-names.scm")" = "(6 ((1 . 2)) (3 4) #t)" ]
 #@ ir-again
-# The IR is written, read, and compiled: that must give the same C. The compiler, a program with many kinds of operations, and one in R7RS
+# The IR is written, read, and compiled: that must give the same C. A program with many kinds of operations, and two in R7RS
 again() { "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/direct.c"; TOWER_IR_AGAIN=1 "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/again.c"; cmp "$tmp/direct.c" "$tmp/again.c"; }
-again tower-compiler "$root/src/main.scm"; again tower-compiler "$here/places.scm"; again tower-r7rs "$root/tests/r7rs/tower-counted-loops.scm"
+again tower-compiler "$here/places.scm"; again tower-r7rs "$root/tests/r7rs/tower-counted-loops.scm"
 again tower-r7rs "$root/tests/r7rs/6.2-complex.scm"
 echo "the IR, written and read: the same C"
+#@ ir-again-compiler long
+# The compiler itself, 7 s. What it has and the others have not: more of the same kinds
+again() { "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/direct.c"; TOWER_IR_AGAIN=1 "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/again.c"; cmp "$tmp/direct.c" "$tmp/again.c"; }
+again tower-compiler "$root/src/main.scm"
 #@ records
 python "$here/records.py"
 #@ checks
