@@ -80,7 +80,7 @@ This is the order in which the C target was made; each step can be tested alone.
 
 ## WebAssembly
 
-How it works inside, why, and what went wrong on the way: [runtime/wasm/AGENTS.md](../runtime/wasm/AGENTS.md).
+How it works inside, why, and what went wrong on the way: [WASM.md](WASM.md).
 
     bin/tower --wasm prog.scm -o prog.wasm                               # without -o: prog.wasm here
     node runtime/wasm/tower.js prog.wasm argument ...                    # or deno run -A, gjs, jsc

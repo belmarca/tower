@@ -4,7 +4,7 @@ For whoever works on Tower's WebAssembly target next, person or agent; and for a
 tail calls, `call/cc`, a garbage collector and threads) run in WebAssembly without help from other tools. It says how things are, why, what went
 wrong on the way, and how to find out what is wrong now.
 
-What a user wants to know is in [docs/BACKENDS.md](../../docs/BACKENDS.md#webassembly). If this file and the code disagree, the code is right: correct this file.
+What a user wants to know is in [BACKENDS.md](BACKENDS.md#webassembly). If this file and the code disagree, the code is right: correct this file.
 
 Contents
 
@@ -60,9 +60,9 @@ Break one of these and something fails far away from what you have changed.
 | | |
 |:--|:--|
 | `src/wasm.scm` | the assembler: from trees (S-expressions) to the bytes of a module. 250 lines, knows nothing about Scheme |
-| `src/backend-wasm.scm` | the code generator: from the IR ([docs/IR.md](../../docs/IR.md)) to such trees |
+| `src/backend-wasm.scm` | the code generator: from the IR ([IR.md](IR.md)) to such trees |
 | `src/wasm-runtime.scm` | the runtime, written as trees: start, memory, collector's frame, objects, symbols, continuations, threads, system calls, inspection |
-| `lib/collector.scm` | the inner loop of the collector, in low-level Tower ([docs/LOWLEVEL.md](../../docs/LOWLEVEL.md)) |
+| `lib/collector.scm` | the inner loop of the collector, in low-level Tower ([LOWLEVEL.md](LOWLEVEL.md)) |
 | `lib/threads.scm`, `lib/low.scm`, `lib/digit-loops.scm` | shared with C: channels and mutexes; hashing and symbol lookup; loops over digits of large integers |
 | `runtime/wasm/tower.js` | the loader: WASI, and a host for each engine |
 | `tests/wasm/` | programs, `run.sh`, `page.js`, which runs a program in node as a page would, and `browser.py`, which makes a browser look like any other engine |
@@ -109,7 +109,7 @@ macros of the host language (quasiquote) serve as macros of the assembler: `(spa
 
 ## 4. Values
 
-One 64-bit word each, as in [docs/VALUES.md](../../docs/VALUES.md):
+One 64-bit word each, as in [VALUES.md](VALUES.md):
 
 | low 3 bits | |
 |:--|:--|
@@ -261,7 +261,7 @@ step by step had wasted as much as it used, and came above 2 GB long before it n
 
 **The order in `$collect`** is delicate: `high`, `spare`, `space` and `size` change while old addresses are still in use. Read it with a sheet of paper.
 
-What we do not have: generations. For the C target there is one ([docs/GENERATIONS.md](../../docs/GENERATIONS.md)); it needs a write barrier. Large objects are copied like small ones.
+What we do not have: generations. For the C target there is one ([GENERATIONS.md](GENERATIONS.md)); it needs a write barrier. Large objects are copied like small ones.
 
 ## 10. Continuations and exits
 
@@ -280,7 +280,7 @@ What we do not have: generations. For the C target there is one ([docs/GENERATIO
 
 ## 11. Threads
 
-Green threads on one processor; [lib/threads.scm](../../lib/threads.scm) is the same as in C. The scheduler is in `wasm-runtime.scm`.
+Green threads on one processor; [lib/threads.scm](../lib/threads.scm) is the same as in C. The scheduler is in `wasm-runtime.scm`.
 
 - Threads are switched **only in `$pause`** (a failed test) and where a thread waits. Between two tests a thread is alone, so the runtime needs no locks, and compare-and-swap is a compare and a store.
 - Two rings of ready threads: `woken` (what they waited for has happened) and `others`. The first go first, but each 64th turn it is the others' turn, so that nobody starves.
@@ -530,7 +530,8 @@ Sort by self time, and *count `sleep` and `(idle)`, too*. Divide the time into p
 
 ## 25. Recipes
 
-**A new operation** of the IR (a primitive that is inlined): a line in `wasm-define-templates!`: `(name result check tree)`. `$1` is an operand as a word, `%1` as a double; result `w` word, `d` double, `t` test, `n` nothing. The check must be the same as in `op-templates` of `backend-c.scm`. No loop, no allocation: that is what the runtime is for.
+**A new operation** of the IR (a primitive that is inlined): a line in `wasm-define-templates!`: `(name result tree)`. `$1` is an operand as a word, `%1` as a double; result `w` word, `d` double, `t` test, `n` nothing. What it tests before is said once for all back ends, in [src/checks.scm](../src/checks.scm); a test that is new needs a line in `wasm-define-templates!`, too.
+`tests/wasm/operations.scm` looks for operations that this back end does not know. No loop, no allocation: that is what the runtime is for.
 
 **A new procedure of the runtime**: an entry in `wasm-make-runtime`,
 
@@ -553,7 +554,7 @@ and, if it is new for C too, a line in `runtime-procedures` (`src/prims.scm`). I
 
 ## 26. What is missing, and ideas
 
-Missing, and said so at run time: other programs, signals, sockets, JavaScript (a design: [docs/HOST-JS.md](../../docs/HOST-JS.md)), C, modules loaded when a program runs, processors.
+Missing, and said so at run time: other programs, signals, sockets, JavaScript (a design: [HOST-JS.md](HOST-JS.md)), C, modules loaded when a program runs, processors.
 
 Ideas, roughly by what they would bring. None has been tried.
 

@@ -163,8 +163,8 @@ build:
 # ---- Tests. `make check` is for every day: about a minute. `make check-long` has all the rest: for each night, before benchmarks,
 # and for really big changes; if it finds something, bisect. Each suite can also run alone.
 
-CHECKS = check-library check-seed check-threads check-smp check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug
-MORE = check-r7rs-whole check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay check-wasm
+CHECKS = check-library check-seed check-threads check-smp check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug check-wasm
+MORE = check-r7rs-whole check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
 WITH_PARTS = cli compiler debug modules numbers generational smp
@@ -179,7 +179,7 @@ endef
 $(foreach s,$(WITH_PARTS),$(eval $(call suite-with-parts,$(s))))
 
 # These have no parts, but know QUICK: `make check-host` is quick, `make check-host.all` is not.
-WITH_QUICK = host lib low r7rs threads
+WITH_QUICK = host lib low r7rs threads wasm
 check-library $(WITH_QUICK:%=check-%): export QUICK := yes
 $(WITH_QUICK:%=check-%.all): check-%.all: all
 	@tests/part $* all
@@ -239,7 +239,7 @@ check-host: all                # calling C and being called by it
 	@tests/part host all
 
 check-wasm: all                # WebAssembly in node; tests/wasm/run.sh knows other engines, and browsers, too
-	@if command -v node >/dev/null; then tests/part wasm all; else echo "WebAssembly: not tested, there is no node"; fi
+	@tests/part wasm all
 
 check-http: all                # the web server of bench/http, with good and bad clients
 	@tests/part http all

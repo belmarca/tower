@@ -234,7 +234,7 @@ The upper one. Whoever compiles JavaScript or ML to Tower wants closures, tail c
 
 ## What two back ends do twice
 
-The WebAssembly back end of Drew Crampsie (a pull request, not merged) shows what belongs into the lower IR, as it had to write it again: walking the tail expressions; cutting into segments with the live variables as parameters;
+The WebAssembly back end of Drew Crampsie ([WASM.md](WASM.md)) shows what belongs into the lower IR, as it had to write it again: walking the tail expressions; cutting into segments with the live variables as parameters;
 frames; parallel assignment; loops that leave to a segment of their own; the kinds of calls; the tests and the meaning of some 150 operations; arithmetic with overflow; boxing of doubles; the layout of objects. What only the C back end has, it would get too: returns that need
 no test for space, counted loops, rare segments.
 
@@ -248,7 +248,7 @@ Now it stands once, as data, in [src/checks.scm](../src/checks.scm):
 ```
 
 The first operand is a vector, and the second an index of it. `%vector-ref` is for a vector that is known to be one, `%element` for an index that is known to be good, too. The tests are operations that we have anyway, and some 12 more. From this line
-come the types that the optimizer knows afterwards, the variant that it takes, and the C. A new back end says how to do each test, not each operation.
+come the types that the optimizer knows afterwards, the variant that it takes, the C, and the WebAssembly. A back end says how to do each test, not each operation.
 
 ## Against a Rube Goldberg machine
 
@@ -257,7 +257,7 @@ come the types that the optimizer knows afterwards, the variant that it takes, a
 3. A pass that does not pay goes out again, with a note of what was measured. (Two or three possible procedures at a call: compared, called directly, measured, removed on 28 December.)
 4. The new step replaces code. If `backend-c.scm` is not shorter afterwards, it has failed.
 
-## Is step 1 worth it? Not now
+## Is step 1 worth it? Not before there was a second back end
 
 We looked at this again on 29 December, after frames and sharing had been built without it. This is a judgment from reading the code; nobody has built the other way to compare.
 
@@ -272,7 +272,7 @@ What a printed form would show can be had for less: a line for each segment with
 
 0. **Read back** *(done)*: `data->ir`, the inverse of what `--ir` prints, tested with the compiler itself.
 1. **Operations as data**: their tests *(done, src/checks.scm)*; and what they do, for those that are the same in each back end but for the names of load and store.
-1. **Cut** *(put off until the second back end is merged: see above)*: `backend-c.scm` first makes blocks and then writes them. The C stays the same, byte for byte, so this can be trusted. A checker, `--blocks` to print them.
+1. **Cut** *(next: the second back end is here since 29 December)*: `backend-c.scm` first makes blocks and then writes them. The C stays the same, byte for byte, so this can be trusted. A checker, `--blocks` to print them.
 2. **Frames** *(done)*: save once, load late.
 3. **Share and copy** *(done, before step 1)*: with the rule of choice 3. It was built without step 1, as both decisions could be made on the tree, and gave what counts at once: less C and faster programs.
    Step 1 is still needed for all that comes after it: a printed form, a checker, a second back end, one test for space for several blocks.

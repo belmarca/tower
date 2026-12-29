@@ -120,8 +120,8 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 Decided by the owner: R7RS-small conformance comes first, and the core language is the layer beneath it.
 - [x] Chibi's R7RS suite, unchanged, with `make check-chibi`: 1308 pass, 13 fail that ask for more than the report (docs/R7RS.md)
 - [x] The report sentence by sentence, chapters 2 to 7, as programs that run compiled, with `load`, in the REPL and with `--r7rs`: `tests/r7rs/*-rules.scm`, `ways.sh`
-- [ ] Powers that are not integers: `exp(b log a)` in doubles is off by some units in the last place, `(expt 2 .5)` gives 1.414213562373095. The logarithm
-      needs some more bits than a double has, as in fdlibm's `pow`
+- [x] Powers that are not integers, and `exp`, `log`, `sin` ... correctly rounded, without libm (Drew Crampsie, lib/elementary.scm), 29 December
+- [ ] Integer powers of flonums from 4 up take 1.7 to 4 times as long as plain products (15 ns instead of 9 for x^4, 82 instead of 20 for x^50), for an exact result. Faster ways for some of them?
 - [ ] `(integer->char #xD800)` should be an error, as no string can hold it: the test is in the primitive (src/backend-c.scm)
 - [x] Complex numbers and `(scheme complex)`; programs without them pay nothing in time (nbody 0.6%), 11 to 53 KB in size
 - [~] ecraven's r7rs-benchmarks: right results first, times when the machine is quiet
@@ -359,7 +359,9 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
 - [x] Variables keep their place in the frames of a procedure; what follows a join is shared, with copies for a reason: a third less C, faster programs (docs/LOWER-IR.md)
 - [x] The compilers are compiled with `--small`: nearly everything once, half the C, 40% less time in gcc (docs/LOWER-IR.md), 29 December
 - [x] What each operation tests, once and as data, for the optimizer, the checker and all back ends: src/checks.scm, 29 December
-- [ ] The lower IR as data: blocks that can be printed and checked. Put off until there is a second back end; the reasons are in docs/LOWER-IR.md
+- [x] WebAssembly, for node and browsers, without any other tool (Drew Crampsie; docs/BACKENDS.md, docs/WASM.md), 29 December
+- [ ] WebAssembly: JavaScript as host, with an interface of our own (docs/HOST-JS.md)
+- [ ] The lower IR as data: blocks that can be printed and checked, for both back ends; docs/LOWER-IR.md
 - [ ] Before that, and for less: `--segments`, a line for each segment with its kind, frame, test for space, and what it has copies of
 - [x] A procedure that calls something unknown and then itself, with captured variables: the segment behind the call has the loop, on purpose. gcc did it or not, by chance (docs/DIRECT.md)
 - [ ] Loops in loops that call something: the segment behind the call has a copy of both, but the outer one enters the inner one by a jump to another segment. It could go to the copy, if a variable that is bound
