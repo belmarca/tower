@@ -44,6 +44,8 @@
    (define-host (js-dropped) int (js "return globalThis.tower$text.dropped();"))
    ;; A procedure of ours as a function: it gets the arguments in a box, and leaves the result or the error there.
    (define-host (js-wrapper (f (function (js) bool)) (sync bool) (n int)) js (js "return globalThis.tower$text.wrap(f, sync, n);"))
+   ;; (js-sync procedure): `sync', so that it answers at once also from an event, when the program is not in a call
+   (define-host (js-wrapper-now (f (function (js) bool sync))) js (js "return globalThis.tower$text.wrap(f, true, 0);"))
    (define-host (js-box-arguments (box js)) int (js "const t = globalThis.tower$text; return t.keep(t.names.host2scm(box.args));"))
    (define-host (js-box-result (box js) (h int)) void (js "const t = globalThis.tower$text; box.result = t.names.scm2host(t.stored(h));"))
    (define-host (js-box-failed (box js) (h int)) void (js "const t = globalThis.tower$text; box.failed = true; box.error = t.names.scm2host(t.stored(h));"))
@@ -78,7 +80,7 @@
        f))
    (define (js-make-sync procedure)
      (set! js-sync-used #t)
-     (js-procedure (js-wrapper (js-adapter procedure) #t 0))))
+     (js-procedure (js-wrapper-now (js-adapter procedure)))))
   (else
    (define (js-foreign? x) #f)
    (define (js-take n) #f)
@@ -131,7 +133,7 @@
             ((eq? x absent) (letter #\a))
             ((vector? x) (letter #\#) (number (vector-length x)) (vector-for-each put x))
             ;; one walk along the pairs; what ends them says which letter it was
-            ((and (pair? x) (chain-length x))
+            ((and (pair? x) (js-chain-length x))
              => (lambda (n)
                   (let ((mark (room 1)))
                     (number n)
@@ -146,7 +148,7 @@
     (put values)
     (vector (bytevector-copy out 0 at) (list->vector (reverse buffers)) held)))
 
-(define (chain-length x)                              ; the pairs of an improper list; #f if it goes round
+(define (js-chain-length x)                              ; the pairs of an improper list; #f if it goes round
   (let loop ((l x) (slow x) (n 0))
     (cond ((not (pair? l)) n)
           ((and (> n 0) (even? n) (eq? l (cdr slow))) #f)

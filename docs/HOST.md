@@ -209,7 +209,7 @@ latter may be null, and are borrowed: the structure does not keep them alive.
 | `buffer` | `unsigned char *x`, `size_t x_length` | string, which C may change; only for parameters |
 | `pointer` | `void *` | any host value |
 | *name* | the type given to `define-host-type` | a value of this type |
-| `(function (type ...) type [(if-escape v)])` | pointer to a function | procedure; only for parameters |
+| `(function (type ...) type [(if-escape v)] [sync])` | pointer to a function | procedure; only for parameters. `sync`: for [JavaScript](HOST-JS.md) |
 | `(ref type)` | `const` pointer to a number, `bool` or `char` | what it points to; only for parameters of callbacks |
 | `any` | `word` | anything, as it is: see VALUES.md and `runtime/c/word.h` |
 | `void` | `void` | only for results |

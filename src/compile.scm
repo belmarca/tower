@@ -156,6 +156,19 @@
 ;; work with, and whoever calls them gets an error. Only the compiler for R7RS programs: src/r7rs-compile.scm.
 (define no-eval? #f)
 
+;; --small: smaller code, and where it does not run often, a little slower (docs/BACKENDS.md). All that it changes is here:
+;;   clauses.scm: a procedure with optional arguments gets no copy of its body for each number of them;
+;;   optimize.scm: a procedure gets a version for what it is given only where the call is in a loop;
+;;   improve.scm: no loop has its first round apart, and only in loops is code made twice for numbers that turn out to be flonums.
+(define small-code? #f)
+(define (use-small-code!)
+  (set! small-code? #t)
+  (set! clauses-limit 0)
+  (set! peel-limit 0)
+  (set! split-only-in-loops? #t)
+  (set! specialize-only-in-loops? #t)
+  ;; Measured: without this one an HTML parser was 7% slower (all? of tests/gerbil/gambit-data.scm checks the arguments of arithmetic).
+  (set! specialize-always (list (string->symbol "(gambit)all?"))))
 (define names-to-keep '())               ; --keep file: full names of variables that must be there, and be found by name, whether or not the program uses them
 
 ;; A program with this top-level form keeps everything (see lib/base.scm), also of what it includes.
@@ -187,6 +200,8 @@
                           (expand-part "eval.scm")
                           (expand-part "low.scm")
                           (if wasm? (append (expand-part "collector.scm") (expand-part "js.scm")) '())
+                          (if (and wasm? (or wasm-with-modules? wasm-side-module)) (expand-part "modules.scm") '())
+                          (if (and wasm? wasm-cold-names) (expand-part "cold.scm") '())
                           (expand-part "wrappers.scm")
                           (fixed-wrappers)))))))
     (set! library-procedures (defined-names items))
@@ -342,15 +357,16 @@
        (match (caddr i) (('quote d) (or (pair? d) (vector? d))) (_ #f))))
 
 (define called-by-compiler '(%trap %detached %joined))      ; there may be calls of these that the optimizer has not seen
+(define (also-called) (if (and wasm? wasm-cold-names) (cons '%cold-wait called-by-compiler) called-by-compiler))  ; by the stubs
 
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
   (reset-globals! library)
   (set! found-names (make-table))
-  (let* ((items (optimize library (append (host-setup) program) (append called-by-compiler exported) (optional-in program)))
+  (let* ((items (optimize library (append (host-setup) program) (append (also-called) exported) (optional-in program)))
          (exported (append exported (table-keys found-names)))
          (_ (set! executable? #t))
-         (roots (append called-by-compiler exported))
+         (roots (append (also-called) exported))
          (procs (improve (lower-program (remove constant-item? items)) (if steps? #f items) roots)))
     (cons 'program
           (cons (if (null? exported)
@@ -365,17 +381,55 @@
 ;; The IR of code to be linked to a system that has the library already, and maybe
 ;; modules, described by the items in `library' too. These procedures can still be
 ;; inlined in ours; after that they are global variables like any other.
+(define assigned-elsewhere '())          ; variables that the program assigns, for which this is a module
 (define (compile-module library program)
   (let ((items (optimize-module library program (optional-in program))))
     (set! executable? for-executable?)   ; the main program of one
-    (lower-module library items)))
+    (let ((lowered (lower-module library items)))
+      (if wasm-side-module (note-needs library lowered))
+      lowered)))
 
 (define (optimize-module library program optional)
   (reset-globals! library)
   (set! executable? #f)
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))
-  (cdr (optimize-parts (linkable library) (append (host-setup) program) kept-names optional)))
+  (for-each (lambda (n) (set-global-sets! (global-info n) 1)) assigned-elsewhere)
+  (if wasm-side-module                       ; what the program has set up, it has: and of the literals only those that are still mentioned
+      (without-unused-literals (cdr (optimize-parts (linkable library) program kept-names optional)))
+      (cdr (optimize-parts (linkable library) (append (host-setup) program) kept-names optional))))
+
+;; What a module needs of the library, after all passes: they add calls of their own. Any mention of a name counts, which may be a few
+;; more than are used.
+(define (note-needs library lowered)
+  (define of-the-library (make-table))
+  (define seen (make-table))
+  (for-each (lambda (name) (table-set! of-the-library name #t)) (defined-names library))
+  (let visit ((x lowered))
+    (cond ((symbol? x)
+           (if (and (table-ref of-the-library x #f) (not (table-has? seen x)))
+               (begin (table-set! seen x #t)
+                      (if (and wasm-module-kept (not (table-ref wasm-module-kept x #f)))
+                          (begin (write-string (string-append "error: the program that this is a module for was made with --keep, and its list lacks "
+                                                              (symbol->string x) "\n") stderr)
+                                 (exit 65)))
+                      (set! wasm-module-needs (cons x wasm-module-needs)))))
+          ((and (pair? x) (not (eq? (car x) 'quote))) (visit (car x)) (visit (cdr x))))))
+
+;; A module's compiler reads the library and may inline from it, and so has the literals of the whole library too. Those that no
+;; code mentions any more, after inlining, are dropped.
+(define (without-unused-literals items)
+  (define (literal? i) (and (eq? (car i) 'define) (string-prefix? "literal:" (symbol->string (cadr i)))))
+  (define values (make-table))
+  (define used (make-table))
+  (define (visit x)
+    (when (pair? x)
+      (if (and (eq? (car x) 'global) (table-ref values (cadr x) #f) (not (table-has? used (cadr x))))
+          (begin (table-set! used (cadr x) #t) (visit (table-ref values (cadr x) #f))))
+      (for-each-core visit x)))
+  (for-each (lambda (i) (if (literal? i) (table-set! values (cadr i) (caddr i)))) items)
+  (for-each (lambda (i) (if (not (literal? i)) (visit (if (eq? (car i) 'define) (caddr i) i)))) items)
+  (filter (lambda (i) (or (not (literal? i)) (table-has? used (cadr i)))) items))
 
 (define (check-calls x source)           ; of procedures that are not ours; `lower-call' looks at the others
   (match x
@@ -392,6 +446,11 @@
   (define roots (names-of-others library items))
   (note-library-types! library)
   (for-each (lambda (i) (check-calls i #f)) items)
+  (if wasm-side-module                       ; what the program has and nobody here assigns is called as in one file
+      (for-each (lambda (name) (let ((g (global-info name))) (if (and (global-procedure? g) (= (global-sets g) 0)
+                                                                     (eqv? (length (caddr (global-value g))) (table-ref wasm-base-entries name #f)))
+                                                                (set-global-linked?! g #t))))
+                (defined-names library)))
   (if (not (or open-calls? interactive?))
       (for-each (lambda (n) (let ((g (global-info n))) (if (global-procedure? g) (set-global-linked?! g #t)))) library-procedures))
   ;; Except for %trap, which every target provides: `lower-call' knows that it does not return.

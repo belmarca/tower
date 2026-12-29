@@ -172,6 +172,15 @@
 (define inline-limit 20)
 (define leaf-limit 40)                   ; for procedures that only compute
 (define specialize-limit 80)
+;; --small: a version of its own only for a call in what is run over and over, a procedure that calls itself.
+(define specialize-only-in-loops? #f)
+(define specialize-always '())           ; these are worth it outside of loops, too
+(define loop-nesting 0)                  ; how many procedures that call themselves we are inside of
+(define (simplifying-loop recursive? thunk)
+  (if recursive? (set! loop-nesting (+ loop-nesting 1)))
+  (let ((result (thunk)))
+    (if recursive? (set! loop-nesting (- loop-nesting 1)))
+    result))
 (define specialize-depth 0)              ; how many specialized calls we are inside of
 
 ;; During this pass (var-value v) is #f, or an atom to replace v by, or
@@ -246,7 +255,7 @@
 (define (simplify-procedures l)
   (let loop ((l l) (kept '()))
     (if (null? l) (reverse kept)
-        (let ((v (caar l)) (e (simplify (cadar l))))
+        (let* ((v (caar l)) (e (simplifying-loop (mentions? (cadar l) (list v)) (lambda () (simplify (cadar l))))))
           (if (and (only-called? v e) (small? e #f) (not (any (lambda (x) (mentions? x (list v))) (cons e (map cadr kept)))))
               (begin (set-var-value! v (cons 'copy e)) (loop (cdr l) kept))
               (begin (note-procedure! v e) (loop (cdr l) (cons (list v e) kept))))))))
@@ -516,6 +525,7 @@
 ;; inside of the caller is known, too: then the version calls that directly.
 (define (worth-specializing? e name args)
   (and (< specialize-depth 4)
+       (or (not specialize-only-in-loops?) (> loop-nesting 0) (memq name specialize-always))
        (or (not (list-ref e 3)) (equal? (last args) ''()))      ; (map f l), not (map f l m)
        (any (lambda (b) (and (known-procedure? (cdr b)) (applies? e (car b)))) (map cons (caddr e) args))
        (within? e specialize-limit (lambda (x) (self? x name)))))
@@ -670,10 +680,17 @@
       (begin
         (set-global-state! g 'busy)
         (if (split? (global-value g)) (count! (global-value g))
-            (let ((e (simplify-top (global-value g))))
+            (let ((e (simplify-global-value g)))
               (set-global-value! g (if (and (lambda-form? e) (not (global-open? g))) (loopify (global-name g) e) e))))
         (set-global-state! g 'done))))
 
+;; What it is inside of does not count: it is simplified when it is first seen, wherever that is.
+(define (simplify-global-value g)
+  (let ((outer loop-nesting) (x (global-value g)))
+    (set! loop-nesting (if (core-any? (lambda (y) (self? y (global-name g))) x) 1 0))
+    (let ((result (simplify-top x)))
+      (set! loop-nesting outer)
+      result)))
 (define (simplify-top x)
   (count! x)
   (simplify x))

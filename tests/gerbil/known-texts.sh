@@ -50,3 +50,9 @@ else echo "what JavaScript holds is released: FAILED"; tail -n 5 "$tmp/memory.ou
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit js-race.scm --library "$root/lib/" --wasm -o js-race.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
 race=$(timeout 300 node --expose-gc "$root/runtime/wasm/tower.js" "$tmp/js-race.wasm" 2>&1)
 case $race in "wrong: 0") echo "a value sent again while JavaScript drops it: ok" ;; *) echo "a value sent again while JavaScript drops it: FAILED"; echo "$race" | tail -n 5; exit 1 ;; esac
+# What gambit.sld has for ##process-statistics, natively and in WebAssembly
+cp statistics.scm "$tmp"
+(cd "$tmp" && "$root/bin/tower" --gambit statistics.scm -o statistics 2>warnings && "$root/build/tower-r7rs" --gambit statistics.scm --library "$root/lib/" --wasm -o statistics.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+for said in "$("$tmp/statistics")" "$(timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/statistics.wasm")"; do
+    if [ "$said" = "(#t #t #t #t)" ]; then echo "##process-statistics: ok"; else echo "##process-statistics: FAILED: $said"; exit 1; fi
+done

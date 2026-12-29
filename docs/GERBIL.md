@@ -149,6 +149,9 @@ At run time Gerbil's expander reads Scheme and evaluates it: transformers, and t
 A compiled program that uses `eval` keeps its top level for that, see *eval* in docs/R7RS.md. Expanding and compiling 65 modules takes 80 s with
 a Gerbil that gcc has not optimized (`OPT=-O0`, the default of the test, as this compiles in 35 s rather than two minutes).
 
+**Size.** A program that neither evaluates nor expands when it runs can be made much smaller: `--no-eval`, `--no-function-names` and `--short-backtraces`
+(docs/BACKENDS.md, docs/R7RS.md), and `--small`, which makes fewer copies of code.
+
 ## What it found
 
 In Tower:

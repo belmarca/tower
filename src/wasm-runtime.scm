@@ -27,6 +27,20 @@
 (define wasm-held-back (quotient wasm-first-space 32))       ; of a space: for the handler of the error that memory is full
 (define wasm-roots 1024)                      ; where $collect puts the values of globals
 
+;; Side modules (wasm-module.scm, docs/SIDE-MODULES.md). Both #f: the program is one file.
+(define wasm-with-modules? #f)                ; --with-modules: modules can be loaded into the program
+(define wasm-side-module #f)                  ; --base file: this is a module for that program
+;; The cold file (wasm-cold.scm). Both #f: all is in one.
+(define wasm-cold-names #f)              ; --cold file: the names of the procedures that are not cold
+(define wasm-cold-record? #f)            ; --cold-record: the program notes which run
+(define wasm-output-name #f)             ; of the program: the cold file is beside it
+(define wasm-cold-digest-name? #f)       ; --cold-digest-name: the digest of the two files is in the name of the second
+(define (wasm-cold-globals record) `((wasm-cold-there i 0 #t) (wasm-profile i ,record #f)))
+(define wasm-library-entries '())             ; a program for modules: names of the library that it never assigns, so that modules can call them directly
+(define wasm-module-needs '())                ; a module: the names of the library that its code mentions, for --keep of its program
+(define wasm-module-kept #f)                 ; a module for a program made with --keep: the names of that list, a table
+(define wasm-base-entries (make-table))       ; a module: those of its program that have code there, name -> number of parameters
+
 (define wasm-system-calls
   '((fd_write . "iiii>i") (fd_read . "iiii>i") (proc_exit . "i>") (args_sizes_get . "ii>i") (args_get . "ii>i") (clock_time_get . "iLi>i") (poll_oneoff . "iiii>i")
     (path_open . "iiiiiLLii>i") (fd_close . "i>i") (fd_fdstat_get . "ii>i") (fd_prestat_get . "ii>i") (fd_prestat_dir_name . "iii>i")
@@ -45,6 +59,9 @@
 (define wasm-handles 2144)                    ; objects of JavaScript: see `js-runtime-functions' there
 (define wasm-procedures 2160)                 ; those of ours that JavaScript holds: a table like those of the scheduler
 (define wasm-left 2128)                       ; 1 if the program has only returned to let JavaScript go on: see $schedule
+;; The modules that have been loaded, a table like those of the scheduler, with 32 bytes for each: [start][end of its roots]
+;; [its first slot][how many][its code table]
+(define wasm-modules-table 2176)          ; 2132 to 2175 are the JavaScript bridge's
 (define wasm-tables-with-values (list wasm-woken wasm-others wasm-sleepers wasm-waiters))
 (define (wasm-table-place t) `(i32.load 0 (i ,t))) (define (wasm-table-bytes t) `(i32.load 4 (i ,t))) (define (wasm-table-first t) `(i32.load 8 (i ,t))) (define (wasm-table-count-of t) `(i32.load 12 (i ,t)))
 (define wasm-alarm-after 262144)              ; bytes: how much a thread allocates before we look at the clock
@@ -60,7 +77,7 @@
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
     ,@(if (null? js-functions) '()
-          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0)))
+          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0) (idle i 0)))
     (descriptions i ,descriptions) (code-table i ,code-table) (code-count i ,code-count)))      ; `For debuggers' in backend-wasm.scm
 
 ;; Pieces of trees. w: a tree for a word, without effects, as it may be there several times.
@@ -147,6 +164,8 @@
       ((segment) (cons (cadr f) (cons '((sp i) (hp i) (x L)) (cons "" (cddr f)))))
       (else f)))
   (map hand-written
+   (append (if (or wasm-with-modules? wasm-side-module) (wasm-module-runtime) '())
+           (if wasm-cold-names (wasm-cold-runtime) '())
    `(;; ---- Start and end
      (_start () "" ((sp i) (hp i) (k i) (end i))
        (global.set free-place (global.get data-end)) (global.set free-place-end (i32.shl (memory.size) (i 16)))
@@ -164,7 +183,7 @@
        (set end (i32.add k (i32.shl (global.get symbol-count) (i 3))))
        (block done (loop again
          (if (i32.ge_u k end) ((br done)))
-         (call $insert-symbol (i64.load 0 k))
+         (call $adopt-symbol (i64.load 0 k))
          (set k (i32.add k (i 8)))
          (br again)))
        ,(wasm-push-frame '$end)
@@ -195,7 +214,11 @@
        (return p))
      ;; For `start-over' in %read and %write, which passes -1 - this number: file descriptor * 2 + (1 if for output).
      ($wait-for-file ((sp i) (hp i) (file i)) "" ()
-       (if (i32.or (i64.eq (global.get thread) (l 5)) (global.get leaving)) ((call $poll (l 2000000)) ,(wasm-return-word '(l #x35))))
+       ;; Output in a procedure that JavaScript calls waits for the system, as without threads: an error would leave the port claimed
+       (if ,(if (null? js-functions) '(i32.or (i64.eq (global.get thread) (l 5)) (global.get leaving))
+                '(i32.or (i32.or (i64.eq (global.get thread) (l 5)) (global.get leaving)) (i32.and (i32.ne (global.get depth) (i 0)) (i32.and file (i 1)))))
+           ((call $poll (l 2000000)) ,(wasm-return-word '(l #x35))))
+       ,@(if (null? js-functions) '() (js-no-waiting '(l 5)))
        (call $save-thread sp)
        ,(wasm-set-field '(global.get thread) wasm-thread-waits-field (wasm-fix '(i64.extend_i32_u (i32.shr_u file (i 1)))))
        (call $put (i ,wasm-waiters) ,(wasm-table-count-of wasm-waiters) ,(wasm-fix '(i64.extend_i32_u file)) (global.get thread))
@@ -261,6 +284,7 @@
                                ((set free (call %copy-reachable! (i64.extend_i32_u ,(wasm-table-place t)) (i64.extend_i32_u (i32.add ,(wasm-table-place t) ,(wasm-table-bytes t))) free from from-end)))))
               (if (null? js-functions) wasm-tables-with-values (cons wasm-procedures wasm-tables-with-values)))
        (set free (call %copy-symbol-values! (i64.extend_i32_u (global.get table)) (i64.extend_i32_u (global.get slots)) free from from-end))
+       ,@(if wasm-with-modules? '((set free (call $copy-module-data free from from-end))) '())
        (set free (call %copy-reachable! (i64.extend_i32_u (global.get spare)) (l 0) free from from-end))      ; and what these point to
        ,@(map (lambda (g i) `(global.set ,g (i64.load ,(+ wasm-roots (* 8 i)) (i 0)))) wasm-root-globals (iota (length wasm-root-globals)))
        ,@(if (null? js-functions) '() `((call $js-sweep from from-end)
@@ -543,6 +567,11 @@
               (br again)))))
        (global.set known-symbols (i32.add (global.get known-symbols) (i 1)))
        (i64.store 0 (call $symbol-place ,(wasm-string-start (wasm-field-of 's 2)) ,(wasm-address (wasm-count-of (wasm-field-of 's 2))) ,(wasm-unfix (wasm-field-of 's 3))) s)
+       (return))
+;; The hashes of the symbols in the module are 0: they do not compress, and computing them takes no time to speak of.
+     ($adopt-symbol ((s L)) "" ()
+       ,(wasm-set-field 's 3 (wasm-fix `(call %hash-bytes (i64.extend_i32_u ,(wasm-string-start (wasm-field-of 's 2))) ,(wasm-count-of (wasm-field-of 's 2)))))
+       (call $insert-symbol s)
        (return))
      ($new-symbol ((p i) (name L) (hash L)) "L" ()
        (i64.store 0 p (l ,(+ (* 65536 3) (* 256 4) 13)))
@@ -896,6 +925,7 @@
      (procedure (%yield) ()
        ,(wasm-space-for '(i 0))
        (if (i64.eq (global.get thread) (l 5)) (,(wasm-return-word '(l #x35))))
+       ,@(if (null? js-functions) '() `((if (i32.or (global.get depth) (global.get inside)) (,(wasm-return-word '(l #x35))))))
        (call $look-around)
        (if (i32.eqz (i32.or ,(wasm-table-count-of wasm-woken) ,(wasm-table-count-of wasm-others))) (,(wasm-return-word '(l #x35))))
        (call $save-thread sp)
@@ -1188,7 +1218,7 @@
      ;; ---- For debuggers: what runtime/c/inspect.c says. The code table is made in backend-wasm.scm.
      ($code-entry ((code L)) "i" ((slot i))                 ; of a function, given as a closure or a frame has it; or 0
        (set slot ,(wasm-slot-in 'code))
-       (if (i32.ge_u slot (global.get code-count)) ((return (i 0))))
+       (if (i32.ge_u slot (global.get code-count)) ((return ,(if wasm-with-modules? '(call $module-code-entry slot) '(i 0)))))
        (set slot (i32.add (global.get code-table) (i32.shl slot (i 3))))
        (return (select slot (i 0) (i32.load 0 slot))))
      ($described ((w L)) "L" ()                             ; who is to blame: a description, if it is the index of one
@@ -1254,5 +1284,75 @@
          (i64.store 0 hp (call $without-cell (i64.load 0 values)))
          (set hp (i32.add hp (i 8))) (set values (i32.add values (i 8)))
          (br again)))
-       ,(wasm-return-word 'v)))))
+       ,(wasm-return-word 'v))))))
+
+;; What the runtime does for side modules. A module calls `$link-symbol' and `$register-module' while it is loaded.
+(define (wasm-module-runtime)
+  `(;; The symbol of a module's static data at `own': the program's symbol of this name takes its place, and its value, if there
+    ;; is one; else it becomes the symbol of this name for all. Returns its address.
+    ($link-symbol ((own i)) "i" ((name L) (s L) (value L))
+      (set name (i64.load 16 own))
+      (set s (i64.load 0 (call $symbol-place ,(wasm-string-start 'name) ,(wasm-address (wasm-count-of 'name)) ,(wasm-unfix '(i64.load 24 own)))))
+      (if (i64.eqz s)
+          ((call $insert-symbol ,(wasm-object-at 'own))
+           (return own)))
+      (set value (i64.load 8 own))
+      (if (i64.ne value (l #x55)) (,(wasm-set-field 's 1 'value)))
+      (return (i32.sub ,(wasm-address 's) (i 2))))
+    ($register-module ((start i) (end i) (slot i) (count i) (codes i)) "" ((n i) (p i))
+      (set n (i32.load 12 (i ,wasm-modules-table)))
+      (if (i32.eq (i32.shl n (i 5)) (i32.load 4 (i ,wasm-modules-table))) ((call $enlarge (i ,wasm-modules-table) (i 512))))
+      (set p (i32.add (i32.load 0 (i ,wasm-modules-table)) (i32.shl n (i 5))))
+      (i32.store 0 p start) (i32.store 4 p end) (i32.store 8 p slot) (i32.store 12 p count) (i32.store 16 p codes)
+      (i32.store 12 (i ,wasm-modules-table) (i32.add n (i 1)))
+      (return))
+    ;; For $collect: the static data of the modules are roots, as those of the program.
+    ($copy-module-data ((free L) (from L) (from-end L)) "L" ((p i) (end i))
+      (set p (i32.load 0 (i ,wasm-modules-table)))
+      (set end (i32.add p (i32.shl (i32.load 12 (i ,wasm-modules-table)) (i 5))))
+      (block done (loop again
+        (if (i32.ge_u p end) ((br done)))
+        (set free (call %copy-reachable! (i64.extend_i32_u (i32.load 0 p)) (i64.extend_i32_u (i32.load 4 p)) free from from-end))
+        (set p (i32.add p (i 32)))
+        (br again)))
+      (return free))
+    ;; $code-entry for a slot of a module
+    ($module-code-entry ((slot i)) "i" ((p i) (end i) (n i))
+      (set p (i32.load 0 (i ,wasm-modules-table)))
+      (set end (i32.add p (i32.shl (i32.load 12 (i ,wasm-modules-table)) (i 5))))
+      (block done (loop again
+        (if (i32.ge_u p end) ((br done)))
+        (set n (i32.sub slot (i32.load 8 p)))
+        (if (i32.lt_u n (i32.load 12 p))
+            ((set n (i32.add (i32.load 16 p) (i32.shl n (i 3))))
+             (return (select n (i 0) (i32.load 0 n)))))
+        (set p (i32.add p (i 32)))
+        (br again)))
+      (return (i 0)))
+    ;; (%load-module path): the loader (tower.js) reads the file, instantiates it and lets it link itself. A list of the procedure
+    ;; that runs it, as in runtime/c/module.c, or a symbol that says what went wrong; () if it has been loaded before. It asks by
+    ;; the same system call as %javascript, with the number -2.
+    ;; In a program for modules, with the path in a list, it only starts to fetch the file: the number of a promise to wait for, or 0 if it is
+    ;; there (lib/modules.scm). The same system call, with the number -3.
+    (procedure (%load-module path) ((error i) (bytes i) (x L))
+      ,@(if wasm-with-modules?
+            `((if ,(wasm-tag? 'path 1)
+                  ((set x (i64.load 0 (i32.sub ,(wasm-address 'path) (i 1))))    ; its car
+                   ,(wasm-unless-ok (wasm-kind? 'x 16) (wasm-trap '%load-module 'x '(l 5)))
+                   (set error (call path_readlink (i -3) ,(wasm-string-start 'x) ,(wasm-address (wasm-count-of 'x)) (i32.add hp (i 8)) (i 0) (i 24)))
+                   (if error (,(wasm-return-word '(call $error error))))
+                   ,(wasm-return-word (wasm-fix '(i64.extend_i32_u (i32.load 0 (i 24))))))))
+            '())
+      ,(wasm-unless-ok (wasm-kind? 'path 16) (wasm-trap '%load-module 'path '(l 5)))
+      ,(wasm-space-for '(i 1040))
+      (set error (call path_readlink (i -2) ,(wasm-string-start 'path) ,(wasm-address (wasm-count-of 'path)) (i32.add hp (i 8)) (i 1023) (i 24)))
+      (if error (,(wasm-return-word '(call $error error))))
+      (set bytes (i32.load 0 (i 24)))
+      (if bytes (,(wasm-return-word '(call $intern (i32.add hp (i 8)) bytes))))
+      (set x (i64.load 8 hp))
+      (if (i64.eqz x) (,(wasm-return-word '(l #x25))))             ; it was loaded before
+      (i64.store 0 hp x) (i64.store 8 hp (l #x25))
+      (set x (i64.extend_i32_u (i32.or hp (i 1))))
+      (set hp (i32.add hp (i 16)))
+      ,(wasm-return-word 'x))))
 (define (wasm-more-argument i) `(i64.load ,(+ wasm-more-base (* 8 i)) (i 0)))
