@@ -19,6 +19,9 @@
 (define-host (throw-object (n int)) void (js "throw Object.assign(new Error('thrown'), { n });"))
 (define-host (error-n (e js)) int (js "e.n"))
 
+(define-host (zero (negative bool)) js (js "negative ? -0 : 0"))
+(define-host (negative-zero? (x js)) bool (js "Object.is(x, -0)"))
+
 (define (show . l) (for-each (lambda (x) (write x) (display " ")) l) (newline))
 (define (message thunk) (try thunk condition->string))
 (define b (make-box 5))
@@ -31,6 +34,7 @@
 (show (message (lambda () (box-n (range 1)))))
 (show (message (lambda () (box-n #f))))
 (show (map describe (map anything '(0 1 2 3 4))) (eq? (anything 2) (anything 2)) (eq? (anything 4) (anything 4)) (same? b b))
+(show (map negative-zero? (list (zero #f) (zero #t))) (map negative-zero? (list (zero #t) (zero #f))))
 (host-release! b)
 (host-release! b)
 (show (host-released? b) (released))

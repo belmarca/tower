@@ -7,6 +7,7 @@
 "box-n: b is not of type box: #<list-of address: 7>" 
 "box-n: b is not of type box: #f" 
 ("null" "undefined" "text" "3" "NaN") #t #t #t 
+(#f #t) (#t #f) 
 #t 1 
 "box-n: b has been released: #<box address: 0>" 
 ("throw-object: thrown" 42) 
