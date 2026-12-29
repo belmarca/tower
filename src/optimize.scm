@@ -8,7 +8,7 @@
 
 (define-record global
   name
-  any-value   ; core expression, simplified once state is done; or it waits: see global-value
+  value       ; core expression, simplified once state is done
   defs sets   ; how many (define g ...) and (set! g ...) in the program
   early?      ; may be read before its definition has run
   certain?    ; no: nothing before its definition mentions it, or finds variables by name
@@ -24,10 +24,6 @@
       (let ((g (make-global name #f 0 0 #f #f 'new #f #f #f #f)))
         (table-set! globals name g)
         g)))
-
-;; In the library, a value may wait until somebody asks: on-demand.scm.
-(define (global-value g) (let ((v (global-any-value g))) (if (later? v) (now v) v)))
-(define (set-global-value! g e) (set-global-any-value! g e))
 
 ;; Defined exactly once, before it is used, and never assigned: its value is known.
 (define (global-fixed? g) (and (= (global-defs g) 1) (= (global-sets g) 0) (not (global-early? g))))
@@ -688,10 +684,10 @@
 ;; Note what the item defines and assigns, before anything is done with it.
 (define (register-item! item)
   (if (and (pair? item) (eq? (car item) 'define))
-      (let* ((g (global-info (cadr item))) (noted (lambda (e) (let ((e (untangle e))) (count-assignments! e) e)))
-             (e (if (later? (caddr item)) (then-later (caddr item) noted) (noted (caddr item)))))
+      (let ((g (global-info (cadr item))) (e (untangle (caddr item))))
         (set-global-defs! g (+ (global-defs g) 1))
         (set-global-value! g e)
+        (count-assignments! e)
         (list 'define (cadr item) e))
       (let ((e (untangle item)))
         (count-assignments! e)
@@ -719,10 +715,9 @@
         (let ((g (global-info (cadr item))))
           (if (global-fixed? g)
               (begin (simplify-global! g) (list 'define (cadr item) (global-value g)))
-              (list 'define (cadr item) (simplify-top (item-value item)))))
+              (list 'define (cadr item) (simplify-top (caddr item)))))
         (simplify-top item)))
-  (let* ((_ (if (pair? those-that-wait) (for-each (lambda (i) (if (perhaps-assigned? i) (let ((g (global-info (cadr i)))) (set-global-sets! g (+ (global-sets g) 1))))) library)))
-         (library (map register-item! library))
+  (let* ((library (map register-item! library))
          (program (map register-item! program))
          (program (if to-specialize?
                       (begin (find-early-reads! program) (specialize-items program))
@@ -826,10 +821,8 @@
                   (read! name)
                   (if (not (table-ref visited name #f))
                       (begin (table-set! visited name #t)
-                             (visit (value-to-visit (global-info name)))))))
+                             (visit (global-value (global-info name)))))))
             (for-each-core visit x))))
-    (define (value-to-visit g)           ; the library mentions no variable of the program, so we look only at what may find one by its name
-      (let ((v (global-any-value g))) (if (and (later? v) (not library-redefined?) (not (finds-by-name? v))) #f (now v))))
     (define (read! name)
       (if (and (table-ref ours name #f) (not (table-ref defined name #f))) (set-global-early?! (global-info name) #t)))
     (define (visit-value x)              ; what runs until x has its value, which is that of a definition
@@ -840,7 +833,7 @@
         (('begin . l) (for-each visit (list-head l (- (length l) 1))) (visit-value (last l)))
         (('call ('lambda _ _ _ body _) . args) (for-each visit args) (visit-value body))
         (('call ('global name) . args)
-         (let* ((g (global-info name)) (e (value-to-visit g)))
+         (let* ((g (global-info name)) (e (global-value g)))
            (for-each visit args)
            (cond ((not (and (= (global-defs g) 1) (= (global-sets g) 0) (lambda-form? e))) (visit (cadr x)))
                  (else (read! name)

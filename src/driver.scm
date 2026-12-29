@@ -62,7 +62,7 @@
   (let loop ((l arguments) (input #f) (output #f) (ir? #f))
     (cond ((null? l)
            (if (not input) (usage))
-           (let* ((program (with-library-on-demand (lambda () (compile input compile-file report))))
+           (let* ((program (compile input compile-file report))
                   (port (if output (or-exit report (lambda () (open-output-file output))) stdout)))
              (if ir?
                  (write-ir program port)

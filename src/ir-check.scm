@@ -142,7 +142,7 @@
                   (cond ((and (not p) (eq? (cadr f) '%trap)) (count= args 3 (cons f args)))      ; in a module
                         ((not p)
                          (cond ((runtime-procedure? (cadr f)) (count= args (cadr (assq (cadr f) runtime-procedures)) (cons f args)))
-                               ((not (linked-procedure? (global-info (cadr f)))) (complain "no such procedure:" f))))
+                               ((not (global-linked? (global-info (cadr f)))) (complain "no such procedure:" f))))
                         (else
                          (count= args (length (caddr p)) (cons f args))
                          (if (notes-of (cadr f)) (all-stored! (notes-params (notes-of (cadr f))) args scope f))

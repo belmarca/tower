@@ -36,7 +36,7 @@
 (define (exact-program?) (or %exact-syntax? (any unit-exact? (used-units))))
 ;; What follows this form may use the procedures of lib/exact.scm: they are known to `check-uses'.
 (table-set! top-forms 'exact-library
-  (lambda (form) (if (not exact-part) (expand-exact-part!)) (nothing-waits!) (list '(call (global exact-library)))))
+  (lambda (form) (if (not exact-part) (expand-exact-part!)) (list '(call (global exact-library)))))
 (define (exact-library-wanted? items) (member '(call (global exact-library)) items))
 
 ;; ---- The library ---------------------------------------------------------------------------
@@ -76,7 +76,7 @@
 ;; hooks must be called: a body that mentions itself is never inlined.
 (define (linkable library)
   (map (lambda (i)
-         (match (if (and (eq? (car i) 'define) (memq (cadr i) hooks)) (list 'define (cadr i) (item-value i)) i)
+         (match i
            (('define name ('lambda who params rest? _ source))
             (if (memq name hooks) (list 'define name (list 'lambda who params rest? (list 'global name) source)) i))
            (_ i)))
