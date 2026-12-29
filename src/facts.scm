@@ -10,6 +10,9 @@
 ;; neither does the length of an object, so all of this stays true whatever is called or assigned. Every range
 ;; comes from a test that is made, or from what an operation gives.
 ;;
+;; A procedure can be one of a few that we know, by their labels. Then instead of `closure', var-type is a record `targets'. For calls: see
+;; `known-callee' in places.scm.
+;;
 ;; A global that never changes is represented by a variable of its own: what is known about its value, or just
 ;; that it is `bound`, once that has been read. The same variable also serves as the type of the records
 ;; whose descriptor is the value of this global.
@@ -39,20 +42,29 @@
 
 ;; ---- Types ---------------------------------------------------------------------------------
 
+(define-record targets labels)
+(define most-targets 4)
+(define (one-target label) (make-targets (list label)))
+(define (targets-join a b)               ; one of them may be another type
+  (if (not (and (targets? a) (targets? b))) (type-join (basic a) (basic b))
+      (let ((all (either-of (targets-labels a) (targets-labels b))))
+        (cond ((= (length all) (length (targets-labels b))) b) ((> (length all) most-targets) 'closure) (else (make-targets all))))))
+
 (define (fact-of a)                      ; the type, with its range
   (cond ((record? a) (or (var-type a) 'any))
-        ((eq? (car a) 'proc) 'closure)
+        ((eq? (car a) 'proc) (one-target (cadr a)))
         (else
          (let ((d (cadr a)))
            (cond ((fixnum? d) (make-range (bounded d) (bounded d) '() '())) ((flonum? d) 'flo) ((pair? d) 'pair) ((null? d) 'null)
                  ((string? d) 'string) ((symbol? d) 'symbol) ((char? d) 'char) ((vector? d) 'vector)
                  ((or (eq? d #t) (eq? d #f)) 'bool) ((%flcomplex? d) 'complex) (else 'any))))))
-(define (basic fact) (if (pair? fact) 'fix fact))
+(define (basic fact) (cond ((pair? fact) 'fix) ((targets? fact) 'closure) (else fact)))
 (define (type-of a) (basic (fact-of a)))
 
 (define (record-type? type) (or (eq? type 'record) (var? type)))
 (define (type-join a b)
   (cond ((eq? a b) a) ((not a) b) ((not b) a)
+        ((or (targets? a) (targets? b)) (targets-join a b))
         ((and (pair? a) (pair? b)) (range-join a b))
         ((or (pair? a) (pair? b)) (type-join (basic a) (basic b)))
         ((or (eq? a 'bound) (eq? b 'bound)) 'bound)
@@ -146,6 +158,7 @@
 (define (same-fact? a b)
   (define (same? a b) (and (= (length a) (length b)) (every (lambda (x) (memq x b)) a)))
   (or (eq? a b)
+      (and (targets? a) (targets? b) (same? (targets-labels a) (targets-labels b)))
       (and (pair? a) (pair? b) (eq? (cadr a) (cadr b)) (eq? (caddr a) (caddr b))
            (same? (cadddr a) (cadddr b)) (same? (list-ref a 4) (list-ref b 4)))))
 
