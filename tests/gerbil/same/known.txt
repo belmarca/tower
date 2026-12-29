@@ -112,7 +112,6 @@
 (write-subu8vector (make-u8vector 1) 0 1 5) => exception: (Argument 2) Byte OUTPUT PORT expected | (write-bytevector 5)
 (pretty-print 1 5) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string 5)
 (read-char (open-output-string)) => exception: (Argument 1) Character INPUT PORT expected | (read-char #<output-port #N (string)>)
-(write-char #\a (open-input-string "")) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string #<input-port #N (string)>)
 (with-exception-catcher (lambda (e) (list (type-exception? e) (type-exception-arg-id e) (type-exception-arguments e) (type-exception-type-id e) (range-exception? e))) (lambda () (vector-ref 5 0))) => (#t 1 (5 0) VECTOR #f)
 (with-exception-catcher (lambda (e) (list (range-exception? e) (range-exception-arg-id e))) (lambda () (vector-ref (vector) 0))) => (#t 2)
 (error-exception-message 5) => exception: (Argument 1) error-exception expected | (error-exception-message 5)
@@ -242,6 +241,17 @@
 (write-char 5 (open-output-string)) => exception: (Argument 1) CHARACTER expected | (write-char 5)
 (write-string 5 (open-output-string)) => exception: (Argument 1) STRING expected | (write-string 5)
 (write-u8 "a" (open-output-u8vector)) => exception: (Argument 1) Exact INTEGER expected | (write-u8 "a")
-(write-char #\a (open-input-string "")) => exception: not an output port: #<input-port #N (string)>
 (newline (open-input-string "")) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string #<input-port #N (string)>)
 (write-char #\a 'port) => exception: (Argument 2) Character OUTPUT PORT expected | (write-char 'port)
+
+; What is no port where one belongs: as Gambit, but the error names the procedure inside that found it
+(read-line 5) => exception: (Argument 1) Character INPUT PORT expected | (read-char 5)
+(read-line (cons 1 2)) => exception: (Argument 1) Character INPUT PORT expected | (read-char '(1 . 2))
+(read-string 3 5) => exception: (Argument 2) Character INPUT PORT expected | (read-string 5)
+(write-char #\a 5) => exception: (Argument 2) Character OUTPUT PORT expected | (write-char 5)
+(write-char #\a (vector)) => exception: (Argument 2) Character OUTPUT PORT expected | (write-char #())
+(write-string "a" 5) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string 5)
+(write-u8 1 5) => exception: (Argument 2) Byte OUTPUT PORT expected | (write-u8 5)
+(write 1 5) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string 5)
+(display "a" 5) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string 5)
+(write-char #\a (open-input-string "")) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string #<input-port #N (string)>)
