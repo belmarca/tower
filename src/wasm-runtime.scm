@@ -79,8 +79,12 @@
 (define (trap op a b) `(return_call (procedure %trap) sp hp (l 5) (constant ,op) ,a ,b))
 (define (unless-ok c . l) `(if (i32.eqz ,c) ,l))
 (define (both . l) (if (null? (cdr l)) (car l) `(choose i ,(car l) ,(apply both (cdr l)) (i 0))))
-(define (count-ok? w) (both (tag? w 0) `(i64.lt_u ,w (l ,(* 8 #x8000000)))))       ; 2^27: a gigabyte
-(define (size-ok? w) (both (tag? w 0) `(i64.lt_u ,w (l ,(* 8 #x40000000)))))       ; the same in bytes
+(define (count-ok? w) (both (tag? w 0) `(i64.lt_u ,w (l ,(* 8 #x100000000)))))     ; below 2^32, as COUNT_OK in runtime/c/system.c
+;; No object of more bytes than this fits into a space, and sizes near 2^31 would be negative as an i32: $pause would take one for a file to wait for. So
+;; whoever makes an object of a size that the program chooses asks first. bytes: an i64 without the header. The error is that of C, which says the MB.
+(define largest #x7F000000)
+(define (check-fits bytes)
+  `(if (i64.gt_u ,bytes (l ,largest)) (,(trap 'memory (fix `(i64.shr_u (i64.add ,bytes (l 7)) (l 20))) '(l 5)))))
 ;; WASI has error numbers of its own. Programs know those of Linux, and these are what the operations return, negative.
 (define linux-errors                     ; of 0, 1 ...
   (list->string (map integer->char '(1
@@ -418,12 +422,14 @@
      ;; ---- Objects
      (procedure (make-vector n fill) ((v L) (from i))
        ,(unless-ok (count-ok? 'n) (trap 'make-vector 'n 'fill))
+       ,(check-fits 'n)
        ,(allocate-object 'v (address 'n) (header 2 (unfix 'n)))
        (set from (i32.add ,(address 'v) (i 6)))
        ,(fill-words 'from 'hp 'fill)
        ,(return-word 'v))
      (procedure (%make-record type n) ((r L) (from i))
        ,(unless-ok (count-ok? 'n) (trap '%make-record 'type 'n))
+       ,(check-fits '(i64.add n (l 8)))
        ,(allocate-object 'r `(i32.add ,(address 'n) (i 8)) (header 3 `(i64.add ,(unfix 'n) (l 1))))
        ,(set-field 'r 1 'type)
        (set from (i32.add ,(address 'r) (i 14)))
@@ -431,6 +437,7 @@
        ,(return-word 'r))
      (procedure (make-f64vector n x) ((v L) (from i))
        ,(unless-ok (both (count-ok? 'n) (flonum-word? 'x)) (trap 'make-f64vector 'n 'x))
+       ,(check-fits 'n)
        ,(allocate-object 'v (address 'n) (header 20 (unfix 'n)))
        (set from (i32.add ,(address 'v) (i 6)))
        ,(fill-words 'from 'hp `(i64.reinterpret_f64 ,(flonum-value 'x)))
@@ -438,6 +445,7 @@
      ,@(map (lambda (name)                                 ; a large integer: digits of 60 bits, all 0
               `(procedure (,name n) ((x L) (from i))
                  ,(unless-ok (count-ok? 'n) (trap name 'n '(l 5)))
+                 ,(check-fits 'n)
                  ,(allocate-object 'x (address 'n) (header 18 (unfix 'n)))
                  (memory.fill (i32.add ,(address 'x) (i 6)) (i 0) ,(address 'n))
                  ,(return-word 'x)))
@@ -472,7 +480,8 @@
          (if (i32.lt_u n (i 64)) ((br again))))
        (return low))
      (procedure (make-string n byte) ((s L) (bytes i))
-       ,(unless-ok (both (size-ok? 'n) (tag? 'byte 0) `(i64.le_u byte (l ,(* 8 255)))) (trap 'make-string 'n 'byte))
+       ,(unless-ok (both (count-ok? 'n) (tag? 'byte 0) `(i64.le_u byte (l ,(* 8 255)))) (trap 'make-string 'n 'byte))
+       ,(check-fits (unfix 'n))
        (set bytes ,(address (unfix 'n)))
        ,(allocate-string 's 'bytes)
        (memory.fill ,(string-start 's) ,(address (unfix 'byte)) bytes)
@@ -492,6 +501,7 @@
        ,(unless-ok (kind? 's 16) (trap 'string-append 's '(l 5)))
        ,(unless-ok (kind? 't 16) (trap 'string-append 't '(l 5)))
        (set first ,(address (count-of 's)))
+       ,(check-fits `(i64.add ,(count-of 's) ,(count-of 't)))
        (set bytes (i32.add first ,(address (count-of 't))))
        ,(allocate-string 'new 'bytes)
        (memory.copy ,(string-start 'new) ,(string-start 's) first)
