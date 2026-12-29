@@ -858,7 +858,6 @@
   (set! wasm-import-place js-import-place)
   (reset-assembler! (if side-module '() (append wasm-system-calls (js-imports))) (runtime-globals 0 0 0 0 0 0))
   (set! wasm-late-calls #f)
-  (if (and side-module (pair? js-functions)) (error "js bodies in a side module: not yet"))
   (if side-module (start-side-module!))
   (add-wasm-operations!)
   (define-wasm-templates!)

@@ -52,6 +52,7 @@
             exit: status => process.exit(status),
             load: path => fs.readFileSync(path),
             fetch: path => fs.promises.readFile(path),
+            modulePath: path => path.startsWith("/") ? path : process.getBuiltinModule("node:path").resolve(process.argv[2], "..", path),
             bodies: path => import(process.getBuiltinModule("node:url").pathToFileURL(path).href),
             read: (fd, bytes) => { if (input === null) input = openInput(); return fs.readSync(input, bytes, 0, bytes.length, null); },
             write: (fd, bytes) => fs.writeSync(fd, bytes, 0, bytes.length),
@@ -543,6 +544,7 @@
     const loaded = new Set();                       // paths: a module is loaded once
     const about = module => { const [s] = WebAssembly.Module.customSections(module, "tower"); return s ? text(new Uint8Array(s)) : ""; };
     // (%fetch-module path): the number of a promise while the file comes, 0 once it is here. A failure is kept until %load-module tells it.
+    const modulePath = path => host.modulePath ? host.modulePath(path) : path;     // relative names are beside the program, as in a page
     const fetched = new Map();                      // path -> { id } while it comes, then { module } or { error }
     function fetchModule(p, n) {
         const path = text(bytesAt(p, n));
@@ -551,7 +553,7 @@
         if (f) return f.id;
         fetched.set(path, f = { id: 0 });
         const coming = expect(Promise.resolve()
-            .then(() => host.fetch ? host.fetch(path) : host.load(path))
+            .then(() => (host.fetch || host.load)(modulePath(path)))
             .then(bytes => WebAssembly.compile(bytes))
             .then(module => { f.module = module; }, error => { f.error = error; })
             .then(() => { f.id = 0; promises.delete(coming.id); }));           // whoever waits finds no such promise, and goes on
@@ -567,7 +569,7 @@
             const f = fetched.get(path);
             if (f && !f.id) fetched.delete(path);
             if (f && f.error) throw f.error;
-            module = f && f.module || new WebAssembly.Module(host.load(path));
+            module = f && f.module || new WebAssembly.Module(host.load(modulePath(path)));
             sizes = /^\(tower-module (-?\d+) (\d+) (\d+)\)/.exec(about(module));
             if (!sizes || sizes[1] !== wanted[1]) throw new Error("not a module for this program");
         } catch (e) {

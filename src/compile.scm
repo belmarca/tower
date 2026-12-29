@@ -378,7 +378,24 @@
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) assigned-elsewhere)
-  (cdr (optimize-parts (linkable library) (append (host-setup) program) kept-names optional)))
+  (if side-module                       ; what the program has set up, it has: and of the literals only those that are still mentioned
+      (without-unused-literals (cdr (optimize-parts (linkable library) program kept-names optional)))
+      (cdr (optimize-parts (linkable library) (append (host-setup) program) kept-names optional))))
+
+;; A module's compiler reads the library and may inline from it, and so has the literals of the whole library too. Those that no
+;; code mentions any more, after inlining, are dropped.
+(define (without-unused-literals items)
+  (define (literal? i) (and (eq? (car i) 'define) (string-prefix? "literal:" (symbol->string (cadr i)))))
+  (define values (make-table))
+  (define used (make-table))
+  (define (visit x)
+    (when (pair? x)
+      (if (and (eq? (car x) 'global) (table-ref values (cadr x) #f) (not (table-has? used (cadr x))))
+          (begin (table-set! used (cadr x) #t) (visit (table-ref values (cadr x) #f))))
+      (for-each-core visit x)))
+  (for-each (lambda (i) (if (literal? i) (table-set! values (cadr i) (caddr i)))) items)
+  (for-each (lambda (i) (if (not (literal? i)) (visit (if (eq? (car i) 'define) (caddr i) i)))) items)
+  (filter (lambda (i) (or (not (literal? i)) (table-has? used (cadr i)))) items))
 
 (define (check-calls x source)           ; of procedures that are not ours; `lower-call' looks at the others
   (match x

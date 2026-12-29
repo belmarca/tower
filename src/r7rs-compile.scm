@@ -116,7 +116,11 @@
       (set! optional-names '()) (set! kept-names '()) (set! keep-all? #t)
       (set! assigned-elsewhere (cadr module-interface))
       (set! library-procedures '())     ; we do not link to them: they are variables of another module
-      (compile-module (append library module-theirs) (append literals module-items)))))
+      (compile-module (append library (without-definitions (defined-again module-theirs) module-theirs)) (append literals module-items)))))
+;; A record type and its constructor may have one name, and what is defined twice is nothing to inline: it is left to the variable.
+(define (defined-again items)
+  (let ((once (make-table)))
+    (filter (lambda (name) (or (table-ref once name #f) (begin (table-set! once name #t) #f))) (defined-names items))))
 (define (global-name? name)             ; of the program or a module, and not one that is namespaced
   (let ((s (symbol-name name))) (not (or (string-index s #\#) (string-prefix? "literal:" s)))))
 (define module-theirs '())               ; of the last expansion: what its libraries define, and its own items
