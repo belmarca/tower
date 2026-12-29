@@ -190,6 +190,17 @@ and caches can keep them for ever (the option `cold` of tower.js is the name wit
 and a later call fetches again; wanted while that very error is being reported or handled, and failing again, it ends the program with 70. An idle
 fetch (`coldAtIdle`) that fails is nobody's error.
 
+Code that runs for long belongs in the first file, so in the profile: from the second file it is some 9% slower (127.6 against 117.5 ms a pass in
+node, rendering rich text; it calls the first file across two instances, and copies of small functions do not help). So record twice, the start and
+then what the user does first, and split by both (the two lists, sorted and made unique). A small app that starts with a list and renders a note when
+it is opened, chromium with 40 ms and 20 Mbit/s, brotli, medians of 7, `coldAtIdle` in the split rows:
+
+| | to first render | first render | first open |
+|:--|--:|--:|--:|
+| one file | 1,052 KB | 724 ms | 779 ms |
+| split, recorded: the start | 696 KB | 567 ms | 831 ms |
+| split, recorded: the start and an open | 855 KB | 637 ms | 766 ms |
+
 To deploy: build with `--cold-digest-name`; leave the second files of earlier builds on the server for a while, as open and cached pages still ask
 for them; serve `.wasm` files as `application/wasm`, which `compileStreaming` needs, compressed with brotli; keep the second file cached for ever, and
 have the first one checked on each visit (its name stays).
