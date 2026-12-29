@@ -1,0 +1,18 @@
+;;; js-race.scm: the same value goes to JavaScript again and again, from threads that preempt each other, while JavaScript collects and reports what
+;;; it has dropped: it has to come back as itself. known-texts.sh runs it with --expose-gc.
+(define-syntax function (syntax-rules () ((_ code) (##host-function-memoized (##inline-host-expression "/*host-function*/@1@" code)))))
+(define same (function '#&"((_1) => (_1))"))
+(define turn (function '#&"(async () => { await new Promise((r) => setTimeout(() => { globalThis.gc(); setTimeout(r, 0); }, 0)); })"))
+(define x (vector 'x))
+(define wrong 0)
+(define (worker n yields?)
+  (lambda ()
+    (do ((i 0 (+ i 1))) ((= i n))
+      (same (list (make-vector 3 i) (scheme x)))
+      (if (not (eq? (same (scheme x)) x)) (set! wrong (+ wrong 1)))
+      (if yields? (turn)))))
+(define threads (list (make-thread (worker 1000 #t)) (make-thread (worker 100000 #f)) (make-thread (worker 100000 #f))))
+(for-each thread-start! threads)
+(thread-join! (car threads))
+(display "wrong: ") (display wrong) (newline)
+(exit 0)

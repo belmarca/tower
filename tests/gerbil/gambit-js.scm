@@ -4,23 +4,37 @@
 (define-host (javascript (request any) (buffers any)) int (c "(void)request, (void)buffers, -1") (wasm "(%javascript request buffers)"))
 
 ;; An object of JavaScript is a `js' value of (tower host): the same object is the same value, and the collector releases it.
-(define js-procedures (make-hash-table eq?))         ; from procedures to the functions of JavaScript they call
-(define js-functions-called (make-hash-table eq?))   ; and back: from a function to its procedure
+;; A procedure that calls a function of JavaScript has it in a record that it captures: no table, so both go when the procedure does.
+(define-record-type js-called (make-js-called function) js-called? (function js-called-function))
 ;; What JavaScript holds of ours, by a number: values that it only passes on, and procedures, which it has as functions. It says when it has dropped one.
 (define held-numbers (make-hash-table eq?))
 (define held-values (make-hash-table eqv?))
 (define held-adapters (make-hash-table eqv?))
 (define held-last 0)
+;; A number is pinned while it is on its way to JavaScript: a report that JavaScript has dropped it may be from before. The mutex is for threads.
+(define held-pinned (make-hash-table eqv?))         ; number -> how many times
+(define held-mutex (s:make-mutex))
 (define js-sync-used #f)                             ; is there a function that may call us during a call?
 (define-record-type scheme-box (scheme value) scheme-box? (value scheme-value))     ; (scheme x): x as it is, not converted
 
-(define (hold x)
+(define (hold x)                                     ; the number of x, pinned: (unpin n) when JavaScript has it
+  (s:mutex-lock! held-mutex)
   (let drop () (let ((n (js-dropped)))
                  (if (> n 0)
-                     (begin (let ((y (hash-table-ref/default held-values n #f))) (hash-table-delete! held-numbers y))
-                            (hash-table-delete! held-values n) (hash-table-delete! held-adapters n) (drop)))))
-  (or (hash-table-ref/default held-numbers x #f)
-      (begin (set! held-last (+ held-last 1)) (hash-table-set! held-numbers x held-last) (hash-table-set! held-values held-last x) held-last)))
+                     (begin (if (not (hash-table-ref/default held-pinned n #f))
+                                (begin (hash-table-delete! held-numbers (hash-table-ref/default held-values n #f))
+                                       (hash-table-delete! held-values n) (hash-table-delete! held-adapters n)))
+                            (drop)))))
+  (let ((n (or (hash-table-ref/default held-numbers x #f)
+               (begin (set! held-last (+ held-last 1)) (hash-table-set! held-numbers x held-last) (hash-table-set! held-values held-last x) held-last))))
+    (hash-table-set! held-pinned n (+ 1 (hash-table-ref/default held-pinned n 0)))
+    (s:mutex-unlock! held-mutex)
+    n))
+(define (unpin n)
+  (s:mutex-lock! held-mutex)
+  (let ((count (- (hash-table-ref/default held-pinned n 1) 1)))
+    (if (= count 0) (hash-table-delete! held-pinned n) (hash-table-set! held-pinned n count)))
+  (s:mutex-unlock! held-mutex))
 
 (cond-expand
   (,(compilation-target? js)
@@ -42,7 +56,7 @@
         (lambda (e)
           (if (js-foreign? e)
               (js-box-failed box (js-send (vector #t 0 e)))
-              (js-box-error box (js-message e) (hold e)))
+              (let ((n (hold e))) (js-box-error box (js-message e) n) (unpin n)))
           #t)
         (lambda ()
           (let ((arguments (vector->list (js-send (vector #t 1 (js-box-arguments box))))))
@@ -58,15 +72,13 @@
    (define (js-function-of procedure)
      (let* ((n (hold procedure))
             (adapter (or (hash-table-ref/default held-adapters n #f)
-                         (let ((a (js-adapter procedure))) (hash-table-set! held-adapters n a) a))))
-       (js-wrapper adapter #f n)))
-   (define js-synchronous (make-hash-table eq?))     ; (js-sync procedure): the same procedure for the same
+                         (let ((a (js-adapter procedure))) (hash-table-set! held-adapters n a) a)))
+            (f (js-wrapper adapter #f n)))
+       (unpin n)
+       f))
    (define (js-make-sync procedure)
      (set! js-sync-used #t)
-     (or (hash-table-ref/default js-synchronous procedure #f)
-         (let ((p (js-procedure (js-wrapper (js-adapter procedure) #t 0))))
-           (hash-table-set! js-synchronous procedure p)
-           p))))
+     (js-procedure (js-wrapper (js-adapter procedure) #t 0))))
   (else
    (define (js-foreign? x) #f)
    (define (js-take n) #f)
@@ -78,12 +90,13 @@
 (define js-codes (make-hash-table equal?))           ; code: its number, and #t for a statement
 
 (define (js-request values)                          ; the bytes, and a vector of the bytevectors, which are not copied
-  (let ((out (open-output-bytevector)) (buffers '()) (count 0))
+  (let ((out (open-output-bytevector)) (buffers '()) (count 0) (held '()))
     (define (letter c) (write-u8 (char->integer c) out))
     (define (number n)
       (let ((n (if (< n 0) (+ n 4294967296) n)))
         (write-u8 (remainder n 256) out) (write-u8 (remainder (quotient n 256) 256) out) (write-u8 (remainder (quotient n 65536) 256) out) (write-u8 (quotient n 16777216) out)))
     (define (text kind s) (let ((b (string->utf8 s))) (letter kind) (number (bytevector-length b)) (write-bytevector b out)))
+    (define (by-number kind x) (let ((n (hold x))) (set! held (cons n held)) (letter kind) (number n)))
     (define (put x)
       (cond ((fixnum? x) (if (<= -2147483648 x 2147483647) (begin (letter #\i) (number x)) (text #\n (number->string x))))
             ((string? x) (text #\s x))
@@ -99,12 +112,12 @@
             ((eq? x absent) (letter #\a))
             ((vector? x) (letter #\#) (number (vector-length x)) (vector-for-each put x))
             ((and (pair? x) (list? x)) (letter #\() (number (length x)) (for-each put x))
-            ((and (procedure? x) (hash-table-ref/default js-procedures x #f)) => put)
+            ((and (procedure? x) (js-function-under x)) => put)
             ((procedure? x) (put (js-function-of x)))
-            ((scheme-box? x) (letter #\S) (number (hold (scheme-value x))))
-            (else (letter #\S) (number (hold x)))))
+            ((scheme-box? x) (by-number #\S (scheme-value x)))
+            (else (by-number #\S x))))
     (put values)
-    (cons (r7:get-output-bytevector out) (list->vector (reverse buffers)))))
+    (vector (r7:get-output-bytevector out) (list->vector (reverse buffers)) held)))
 
 (define (js-value b)                                 ; what the bytes b say
   (let ((at 0))
@@ -128,22 +141,26 @@
     (value)))
 
 (define (js-send values)
-  (let* ((request (js-request values)) (n (javascript (car request) (cdr request))))
+  (let* ((request (js-request values)) (n (javascript (vector-ref request 0) (vector-ref request 1))))
+    (for-each unpin (vector-ref request 2))
     (define (byte k) (remainder (quotient n k) 256))
     (if (< n 0) (error "there is no JavaScript here"))
-    (let ((answer (make-bytevector (max 4 (js-number (car request) 0)) 0)))      ; n is the number of the answer: other threads may ask, too
+    (let ((answer (make-bytevector (max 4 (js-number (vector-ref request 0) 0)) 0)))      ; n is the number of the answer: other threads may ask, too
       (do ((i 0 (+ i 1)) (k 1 (* 256 k))) ((= i 4)) (bytevector-u8-set! answer i (byte k)))
       (javascript answer #f) (js-value answer))))
 (define (js-number b at) (let loop ((i 3) (n 0)) (if (< i 0) n (loop (- i 1) (+ (* 256 n) (bytevector-u8-ref b (+ at i)))))))
 (define (js-wait promise)                  ; for the loader, waiting for it is waiting for this input. Other threads run meanwhile
   (waiting promise #f (wait-for-input (+ 16777216 promise)))
   (js-send (vector #f promise)))
-(define (js-procedure f)
-  (or (hash-table-ref/default js-functions-called f #f)
-      (let ((p (lambda arguments (js-call-function f arguments))))
-        (hash-table-set! js-procedures p f)
-        (hash-table-set! js-functions-called f p)
-        p)))
+(define (js-procedure f)                            ; a new one each time, as in Gambit
+  (let ((called (make-js-called f)))
+    (lambda arguments (js-call-function (js-called-function called) arguments))))
+(define (js-function-under p)                       ; the function p calls, if it is such a procedure; else #f
+  (let ((parts (%closure-parts p)))
+    (let loop ((i (- (vector-length parts) 1)))
+      (cond ((< i 1) #f)
+            ((js-called? (vector-ref parts i)) (js-called-function (vector-ref parts i)))
+            (else (loop (- i 1)))))))
 ;; While a function of (js-sync ...) exists, any call may come back to us during the call: then it is a body of define-host with calls-back.
 (define (js-call-function f arguments)
   (if (and js-sync-used (not (memp-bytevector? arguments)))

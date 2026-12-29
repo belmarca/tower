@@ -440,7 +440,8 @@
                 if (sync) return (...args) => end(call(args)[0]);
                 return holding(n, () => Object.assign((...args) => Promise.resolve().then(() => { const [box, done] = call(args); return Promise.resolve(done).then(() => end(box)); }), { towerSerial: n }));
             },
-            dropped: () => dropped.pop() || 0,
+            // A number may have gone to JavaScript again since: then it is not dropped
+            dropped: () => { while (dropped.length) { const n = dropped.pop(); if (!refs.has(n)) return n; } return 0; },
             apply: h => {
                 const [f, ...l] = stored.get(h); stored.delete(h);
                 const r = (f instanceof Foreign ? f.val : f)(...l.map(toHost));

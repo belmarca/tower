@@ -193,7 +193,6 @@
           (and (pair? datum) (eq? (car datum) 'quote) (pair? (cdr datum))
                (let ((x (cadr datum)))
                  (cond ((and (pair? x) (eq? (car x) '|#&|) (pair? (cdr x))) (cadr x))
-                       ((box? x) (unbox x))
                        (else #f)))))))
     (define-for-syntax expand-host-function
       (r7:lambda (k argument slow)
