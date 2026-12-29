@@ -1,0 +1,11 @@
+;; --no-eval (docs/R7RS.md): environments can be had, and whoever uses one gets an error.
+(import (scheme base) (scheme write) (scheme eval) (scheme load) (scheme repl))
+(define environments (list (environment '(scheme base)) (interaction-environment)))
+(define (try thunk)
+  (guard (c ((error-object? c) (display (error-object-message c)) (for-each (lambda (x) (display " ") (write x)) (error-object-irritants c)) (newline)))
+    (thunk)))
+(try (lambda () (eval '(+ 1 2) (car environments))))
+(try (lambda () (load "nowhere.scm")))
+(cond-expand (no-eval (display "no-eval\n")) (else (display "with eval\n")))
+(display "end\n")
+(eval 'x (cadr environments))

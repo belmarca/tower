@@ -154,6 +154,7 @@
 ;; What nobody uses of those libraries is not compiled: see `optional-names' in src/compile.scm.
 ;; with-eval?: a program that uses `eval' contains lib/r7rs/eval.scm.
 (define (expand-r7rs-file path with-eval? f)
+  (if (and with-eval? no-eval? (not (member "no-eval" %features))) (set! %features (cons "no-eval" %features)))   ; for cond-expand
   (let* ((library (r7rs-library (expand-library #t)))
          (main (new-module "main:")))
     (if steps? (set! mark-form mark-position))
@@ -170,16 +171,21 @@
       (set! complex-numbers (if (eq? compiler-language 'r7rs-strict) 'wanted 'possible))
       (set! makes-complex? #f)
       (let* ((items (expand-program forms main)) (evaluates? (uses-eval? items))
-             (eval-items (if (and with-eval? evaluates?) (r7rs-library-file "eval.scm" 'in-program) '())))
+             (stubs? (and with-eval? no-eval? evaluates?))
+             (eval-items (cond (stubs? (r7rs-library-file "no-eval.scm" 'in-program))
+                               ((and with-eval? evaluates?) (r7rs-library-file "eval.scm" 'in-program))
+                               (else '()))))
         (define theirs (split-clauses (at-run-time (reverse library-items))))
         (when (refers-to? '(r7:make-rectangular r7:make-polar) (append library-items items)) (set! complex-numbers 'used) (set! makes-complex? #t))
         (note-program! main (append library-items items))
+        ;; From here on, "evaluates" means that code made at run time may ask for anything.
+        (if (and with-eval? no-eval?) (set! evaluates? #f))
         (set! optional-names (if evaluates? '() (defined-names theirs)))
         (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))
         (f library
            (reverse literal-items)
            (append (if makes-complex? '((set-global! %complex-arithmetic (global %on-complex))) '()) eval-items (if evaluates? (list (what-we-contain forms items theirs main)) '()) theirs (split-clauses (at-run-time items)))
-           (if (null? eval-items) '() (append kept-names (standard-globals))))))))
+           (if (or stubs? (null? eval-items)) '() (append kept-names (standard-globals))))))))
 
 ;; For `eval', an expression that tells it what the program consists of: its libraries that did not come with the compiler's own, what it
 ;; imports, its variables and its macros; and which variables it never assigns.
