@@ -18,6 +18,8 @@ check() {                               # check program argument engine ...
         tests/r7rs/*) compiler=tower-r7rs options=-O0 ;;
         tests/wasm/numbers.scm|tests/wasm/host.scm|tests/wasm/eval.scm) compiler=tower-r7rs options="-O0 --whole" ;;       # backtraces show how much
         tests/wasm/no-eval.scm) compiler=tower-r7rs options="-O0 --whole --no-eval --short-backtraces --keep tests/wasm/no-eval.keep" switches="--no-eval --no-function-names --short-backtraces --keep tests/wasm/no-eval.keep" ;;
+        tests/wasm/small.scm) compiler=tower-r7rs options="-O0 --whole" switches=--small ;;      # --small on one side only: the same?
+        tests/wasm/small-c.scm) compiler=tower-r7rs options="-O0 --whole --small" ;;
         tests/wasm/backtraces.scm) options="--core --whole" ;;                                      # has been inlined
     esac
     case $compiler in *r7rs) unset TOWER_LANGUAGE ;; esac                       # we are in a process of our own
@@ -90,6 +92,8 @@ tests/wasm/numbers.scm
 tests/wasm/host.scm
 tests/wasm/eval.scm
 tests/wasm/no-eval.scm
+tests/wasm/small.scm
+tests/wasm/small-c.scm
 tests/r7rs/4.3-macros.scm
 tests/r7rs/5-structure.scm
 tests/r7rs/6.10-control.scm

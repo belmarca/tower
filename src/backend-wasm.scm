@@ -917,7 +917,10 @@
                       #f))
            (array (image-data c-image)) (symbols (map cdr (table->list (image-symbols c-image)))) (data (wasm-new-bytes)))
       ;; Closures in the data can be the only ones to mention a function; so words are made until there is nothing new.
-      (define (words) (let loop ((i 0) (l '())) (if (< i (array-size array)) (loop (+ i 1) (cons (wasm-word-tree (vector-ref (array-words array) i)) l)) (reverse l))))
+      (define (words)
+        (for-each (lambda (s) (array-put! (cadddr s) (+ (cadr s) 3) (fixnum-word 0)))      ; the hashes: see $adopt-symbol
+                  (map cdr (table->list (image-symbols c-image))))
+        (let loop ((i 0) (l '())) (if (< i (array-size array)) (loop (+ i 1) (cons (wasm-word-tree (vector-ref (array-words array) i)) l)) (reverse l))))
       (define trees
         (let again ()
           (let ((size (array-size array)) (l (words)))
