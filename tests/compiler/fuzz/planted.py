@@ -175,10 +175,13 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '(cond (this-unit (note! (path-in-module path)))', '(cond ((and this-unit (string=? path-being-read "")) (note! (path-in-module path)))', 'projects'),
     ('stale-headers', 'an interface does not record the headers', 'src/run.scm',
      "(cdr h) #f)) headers))", "(cdr h) #f)) '()))", 'projects'),
-    ('stale-options', 'an interface does not record the options of the C compiler', 'src/run.scm',
-     '(cons (compiler-command) (setting "PWD" "")) (compiler-command))', '(cons (compiler-command) (setting "PWD" "")) "")', 'projects'),
+    ('same-names', 'what is compiled with other options has the same name', 'src/run.scm',       # the interface has them, too: only builds at the same time show this
+     '(if (string=? command (command-with "gcc" "-O3" ""))', '(if #t', 'variants'),
+    ('linked-later', 'linked is what is there by now, not what was compiled or checked', 'src/run.scm',
+     '(define (our-copy file) (table-ref object-copies file file))', '(define (our-copy file) file)', 'variants'),
     ('stale-objects', 'the object may be another than the one the interface was written for', 'src/run.scm',
-     '(if object (hash-of (module-file path object)) (last (car made)))', '(last (car made))', 'projects'),
+     '(if object (hash-and-copy! (module-file path object) (module-file path object)) (last (car made)))',
+     '(begin (if object (hash-and-copy! (module-file path object) (module-file path object))) (last (car made)))', 'projects'),
     ('stale-lines', 'that lines have moved does not count as a change', 'src/modules.scm',
      '(lambda (pair line) (write line out) (write-char #\\space out))', '(lambda (pair line) #f)', 'projects'),
     ('stale-constants', 'an interface gives the first value of a variable that its module assigns', 'src/modules.scm',
@@ -193,16 +196,16 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('part-headers', 'a part that reads a header of the program is kept', 'src/run.scm',
      '(clean (filter (lambda (p) (null? (used-by p))) new))', '(clean new)', 'projects', 'header,header,header'),
     ('part-options', 'parts are kept when the options of the C compiler change', 'src/run.scm',
-     '(list (compiler-version) compiler hash all)', '(list (compiler-version) hash all)', 'projects', 'options,options,options'),
+     '(c-compiler-version) compiler hash all)', '(c-compiler-version) hash all)', 'parts'),
     ('places', 'the names of constants stay where they were when others are added', 'src/backend-c.scm',
      '(place-is (cdr e) (array-c array) (car e))', '(place-is (cdr e) (array-c array) (min 1500 (car e)))', 'projects', 'add,remove,number,body'),
     ('link-objects', 'an executable is kept when a module has changed', 'src/run.scm',
      '(map hash-of objects)', "'()", 'projects', 'number,number,body,number'),
     ('link-output', 'an executable is kept when somebody has replaced it', 'src/run.scm',
      '(cons (try (lambda () (hash-of output)) (lambda (c) #f)) key)', '(cons #t key)', 'projects', 'nothing,nothing,nothing,nothing'),
-    # Parts of a whole program that TOWER_PARTS keeps
+    # Parts of a whole program that TOWER_STORE keeps
     ('kept-options', 'the objects kept for make do not depend on the options of the C compiler', 'bin/tower',
-     'echo "${CC:-gcc} $frames $flags $link $(basename "$c")"; ', '', 'parts'),
+     'echo "${CC:-gcc} $options"; ', '', 'parts'),
     # Exact numbers and flonums: hunted with --arithmetic
     ('sum-overflow', 'the sum of two fixnums is thought to be one', 'src/arithmetic.scm',
      '(+ %exact+ %sum-fits? %wrap+ +)', '(+ %exact+ #f %wrap+ +)', 'arithmetic'),
@@ -317,6 +320,9 @@ def hunt(copy, mode='gc', kinds=''):
     if mode == 'parts':
         status, out, err = run([ROOT + '/tests/cli/parts.sh', copy], 1800, COMPILER_MEMORY)
         return 'NOT CAUGHT' if status == 0 else 'caught by tests/cli/parts.sh: ' + '; '.join(re.findall('FAILED: (.*)', out.decode()))
+    if mode == 'variants':
+        status, out, err = run([ROOT + '/tests/modules/variants.sh', copy], 1800, COMPILER_MEMORY)
+        return 'NOT CAUGHT' if status == 0 else 'caught by tests/modules/variants.sh: ' + '; '.join(re.findall('variants.sh, (.*): FAILED', out.decode())[:2])
     if mode in ('leaves', 'calls', 'lists', 'clauses'):
         for command, seconds in (['bin/tower', '--whole', f'tests/compiler/{mode}.scm', '-o', f'build/{mode}'], 1800), ([f'build/{mode}', '5000'], 60):
             os.chdir(copy)

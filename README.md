@@ -10,7 +10,7 @@
 How they differ, and what works in which: [LANGUAGES](docs/LANGUAGES.md).
 
     $ make -j8                    # 2300 lines of C interpret the compiler, which compiles itself
-    $ make quick                  # after a change in src/, lib/ or runtime/: seconds, but not from the seed
+    $ make quick                  # after a change in src/, lib/ or runtime/: some ten seconds, but nothing is proved
     $ bin/tower                   # read, evaluate, print: Tower Scheme; or --r7rs, --core, here and below
     $ bin/tower run prog.scm      # compile and run, at once
     $ bin/tower prog.scm -o prog  # a native program, compiling only what has changed
@@ -27,9 +27,9 @@ The build takes some 400 seconds of processor time, nearly all of them in gcc. I
 compilers at once as there are cores, whatever `-j` says; `JOBS=4 make` limits it. The tests take
 much longer, about an hour of processor time.
 
-While you work on the compiler, use `make quick`: some 30 seconds of processor time after a small change, as the last compiler makes the new
-one and gcc compiles only what differs. It replaces the compiler only by one that reproduces itself. Before you commit, use `make`: it starts
-from the seed, and is needed too when `make quick` fails though the sources are right.
+While you work on the compiler, use `make quick`: some 30 seconds of processor time after a small change, as the last good compiler makes the new
+one and gcc compiles only what differs ([how](docs/COMPILE-TIME.md#the-development-loop)). Before you commit, use `make`: the seed must write the same C, and the compiler must reproduce itself.
+If `make quick` fails though the sources are right, say `make fresh`: then all starts from the seed.
 
 `make check` is for every day: some of each of the suites, about a minute. `make check-long` runs all the rest: random programs, sanitizers, the heap checked at
 each collection, the larger programs. It is for each night, before benchmarks, and for really big changes; if it finds something, `git bisect`

@@ -151,7 +151,7 @@ def main():
         expect('the macros that allocate are known', SPACE.search('CONS(') and SPACE.search('OBJECT(') and not SPACE.search('MAKE_CHAR('))
         expect('space taken in repeated rounds is found', greedy != tiny and check(greedy)[0])
     total = [0, 0]
-    for f in ('build/stage1.c', 'build/tower-r7rs.c'):
+    for f in ('build/stage2.c', 'build/r7rs.c'):
         if os.path.exists(f'{ROOT}/{f}'):
             wrong, count, labels = check(open(f'{ROOT}/{f}').read())
             failures += [f'{f}: {w}' for w in wrong[:10]]

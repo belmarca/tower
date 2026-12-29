@@ -42,7 +42,7 @@ def in_build():
     return [f for name in names for f in glob.glob(f'{root}/build/*-{name}.a.*') if not complete(f)]
 
 def leftovers():
-    return os.listdir(scratch) + glob.glob(here + '/.tower/new-*') + glob.glob(here + '/*.tower') + in_build()
+    return os.listdir(scratch) + glob.glob(here + '/.tower/**/new-*', recursive=True) + glob.glob(here + '/*.tower') + in_build()
 
 def alive(group):
     try: os.killpg(group, 0); return True
