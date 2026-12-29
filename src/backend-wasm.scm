@@ -414,6 +414,7 @@
      (%dynamic w #f (global.get dynamic)) (%set-dynamic! n #f (global.set dynamic $1))
      (%thread w #f (global.get thread)) (%set-thread! n #f (global.set thread $1))
      (%hold! n #f (global.set leaving (i32.add (global.get leaving) (i 2)))) (%let-go! n #f (call $let-go (i 2))) (%unchecked n #f (seq)) (%inlining n #f (seq))
+     (%in-order! n #f (seq))              ; one thread of the engine: it is
      (cell-ref w #f (i64.load 6 (i32.wrap_i64 $1))) (cell-set! n #f (i64.store 6 (i32.wrap_i64 $1) $2))
      ;; Integers of any size
      (%numerator w #f (i64.load 6 (i32.wrap_i64 $1))) (%denominator w #f (i64.load 14 (i32.wrap_i64 $1)))
@@ -632,7 +633,8 @@
                  (if x (wasm-store-result! x 'w value))
                  (for-each (lambda (v i)
                              (define word `(i64.load ,(* 8 (+ i 1)) ,wasm-sp))
-                             (cond ((pack? v) (wasm-bind-self! (wasm-in-local 'L word)) (wasm-fetch-pack! v))
+                             (cond ((hole? v))
+                                   ((pack? v) (wasm-bind-self! (wasm-in-local 'L word)) (wasm-fetch-pack! v))
                                    (else (wasm-store-result! v 'w word))))
                            live (iota (length live)))
                  (wasm-set-local! wasm-sp `(i32.add ,wasm-sp (i ,(* 8 (+ 1 (length live))))))
@@ -644,7 +646,7 @@
         (else
          (match (cdr (assq l label-code))
            ((loop? params . body)
-            (let* ((variables (append params (remove pack? (label-info l)))) (pack (pack-of (label-info l)))
+            (let* ((variables (append params (remove pack? (remove hole? (label-info l))))) (pack (find pack? (label-info l)))
                    (f (wasm-new-function (wasm-segment-name (string-append (symbol->string (label-name l)) " " (number->string (label-id l))))
                                     (string-append "iiL" (string-append* (map (lambda (v) (symbol->string (wasm-tree-type v))) variables)) ">"))))
               (set! wasm-label-functions (cons (cons l f) wasm-label-functions))
@@ -660,9 +662,9 @@
               f))))))
 (define (wasm-jump-to-label l args)
   (define (arguments params args) (map wasm-value-for params args))
-  (let* ((params (cadr (cdr (assq l label-code)))) (live (remove pack? (label-info l))) (f (wasm-label-function l))
+  (let* ((params (cadr (cdr (assq l label-code)))) (live (remove pack? (remove hole? (label-info l)))) (f (wasm-label-function l))
          (trees (append (arguments params args) (arguments live live))))
-    (wasm-out! `(return_call ,f ,wasm-sp ,wasm-hp ,(if (pack-of (label-info l)) wasm-self-tree '(l 0)) ,@trees))))
+    (wasm-out! `(return_call ,f ,wasm-sp ,wasm-hp ,(if (any pack? (label-info l)) wasm-self-tree '(l 0)) ,@trees))))
 
 (define wasm-requests '())               ; segments of this procedure to be written, the last one first
 (define (wasm-request! f) (set! wasm-requests (cons f wasm-requests)))
