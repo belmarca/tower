@@ -149,13 +149,12 @@ inline word d_count_leaves(word *sp, word t_1) {
         word v_2 = d_count_leaves(sp - 2, t_3);
         if (UNLIKELY(v_2 == STOPPED)) {
             LATE_FRAME(1, f_count_leaves_r2); SAVED(1) = v_1; return STOPPED; }
-        word t_4; DIRECT_ADD(t_4, v_1, v_2, goto stop3);
+        word t_4; FIX_OP(t_4, v_1, v_2, FIX_ADD_OVERFLOWS, goto stop3);
         return t_4;
       stop3:
         STOP_RETURNING(v_2, f_count_leaves_r2, 1, v_1);
-    } else {
-        return FIX(1);
     }
+    return FIX(1);
   stop1:
     STOP_AT(f_count_leaves_slow, NOTHING, 1, t_1);
 }
@@ -169,17 +168,14 @@ The general version consists of *segments*: C functions without a C frame, which
 
 ```c
 sum_list_1_entered:
-    if (l_2 == NIL) {
-        RETURN(acc_2);
-    } else {
-        if (UNLIKELY(!(IS_PAIR(l_2)))) TRAP(...);
-        word t_1 = CDR(l_2);
-        word t_2 = CAR(l_2);
-        word t_3; ADD(t_3, acc_2, t_2, TRAP(...));
-        l_2 = t_1;
-        acc_2 = t_3;
-        goto sum_list_1;
-    }
+    if (l_2 == NIL) { RETURN(acc_2); }
+    if (UNLIKELY(!(IS_PAIR(l_2)))) TRAP(...);
+    word t_1 = CDR(l_2);
+    word t_2 = CAR(l_2);
+    word t_3; ADD(t_3, acc_2, t_2, TRAP(...));
+    l_2 = t_1;
+    acc_2 = t_3;
+    goto sum_list_1;
 ```
 
 (Shortened: the operands of `TRAP` say what failed, and with which values.) *(IR.md, DIRECT.md)*

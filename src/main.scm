@@ -41,6 +41,7 @@
 (include "ir-check.scm")
 (include "ir-data.scm")
 (include "live.scm")
+(include "blocks.scm")
 (include "image.scm")
 (include "backend-c.scm")
 (include "direct.scm")

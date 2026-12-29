@@ -137,6 +137,8 @@ int signals_pending(void)
 ** segment address is a multiple of 16, hence a valid fixnum.
 **
 **     [CODE(rt_restart)] [segment] [n] [self or NOTHING] [argument 1] ... [argument n]
+**
+** What a jump has pushed for the segment (PUSH in vm.h) comes behind them, and so belongs to this frame.
 */
 SEGMENT(rt_retry)
 {

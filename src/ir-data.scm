@@ -116,7 +116,7 @@
           ((not (and (symbol? name) (numbered name))) (wrong "a name without a number:" name))
           ((table-ref records name #f) (wrong "bound twice:" name))
           (else (let ((x (make name))) (table-set! records name x) x))))
-  (define (variable name) (bind name (lambda (name) (make-var (car (numbered name)) (id-of name) 0 0 #f #f #f))))
+  (define (variable name) (bind name (lambda (name) (make-var (car (numbered name)) (id-of name) 0 0 #f #f #f #f))))
   (define (label l)
     (let ((name (if (pair? l) (car l) l)) (line (if (pair? l) (cadr l) #f)))
       (bind name (lambda (name) (make-label (car (numbered name)) (id-of name) 0 #f line)))))

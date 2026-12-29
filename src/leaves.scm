@@ -226,6 +226,7 @@
 ;; the leaf has an effect. Nor if it has a loop: the leaf stops for an interrupt, the test fails for the same interrupt,
 ;; and if the loop needs longer than a time slice, it would never end. So %leaf! has the test before it.
 (define leaf-repeated 100)               ; operations
+(define leaf-repeated-in-loops 1000)
 ;; The library is in every executable, though most programs use little of it. In its loops, no leaves are tried: that was no
 ;; faster, and executables 3 to 10% larger.
 (define leaf-repeated-in-library 18)
@@ -237,7 +238,7 @@
   (set! leaf-refused (if (branches? body (lambda (l) (eq? l label))) #f label))
   (let ((library? (and place (in-library? place))))
     (set! left-to-repeat (if library? leaf-repeated-in-library leaf-repeated))
-    (set! left-in-loops (if library? 0 freely-repeated)))
+    (set! left-in-loops (if library? 0 leaf-repeated-in-loops)))
   (set! leaf-fallbacks '()) (set! leaf-joins '()))
 
 (define (try-leaves t loop?)             ; loop?: is it in a loop?
@@ -291,8 +292,8 @@
     ((if)
      (let ((arm (lambda (t dirty) (let ((n (plus n 1))) (if (hopeless-arm? t dirty n) (stop) (emit-leaf t dirty n))))))
        (if (ends-leaf-if? (cadr t)) (stop)
-           (begin (emit "    if (" (condition-c (cadr t)) ") {\n") (arm (caddr t) (dirty-if-true dirty))
-                  (emit "    } else {\n") (arm (cadddr t) (dirty-if-false (cadr t) dirty)) (emit "    }\n")))))
+           (begin (emit-arm (condition-c (cadr t)) (lambda () (arm (caddr t) (dirty-if-true dirty))))
+                  (arm (cadddr t) (dirty-if-false (cadr t) dirty))))))
     ((tail call)
      (let* ((tail? (eq? (car t) 'tail)) (f (if tail? (cadr t) (caddr t))) (args (if tail? (caddr t) (cadddr t))) (l (leaf-callee f)))
        (if (or (exact-procedure? f) (fails? t) (not l)) (stop)
@@ -304,15 +305,10 @@
                    (if x (emit "    " (declare-c x) " = " (if (flonum-var? x) (string-append "flonum_value(" r ")") r) ";\n"))
                    (emit-leaf (list-ref t 4) (or dirty (leaf-facts-effect? l)) (plus n (leaf-facts-cost l)))))))))
     ((join)
-     (let* ((j (cadr t)) (body (list-ref t 4)) (entry (cons j #f)))
+     (let* ((j (cadr t)) (body (list-ref t 4)))
        (know-label! j #f (caddr t) (cadddr t))
-       (set! inline-labels (cons entry inline-labels))
-       (for-each (lambda (p) (emit "    " (declare-c p) ";\n")) (caddr t))
-       (emit "    {\n") (emit-leaf body dirty n) (emit "    }\n")
-       (set! inline-labels (delete-entry entry inline-labels))
-       (if (cdr entry)
-           (begin (emit "  " (label-c j) ":;\n")
-                  (emit-leaf (cadddr t) (dirty-at-join j (caddr t) body dirty) (plus n (longest body)))))))
+       (emit-join j (caddr t) (lambda () (emit-leaf body dirty n))
+                  (lambda () (emit-leaf (cadddr t) (dirty-at-join j (caddr t) body dirty) (plus n (longest body)))))))
     ((loop)
      (let* ((l (cadr t)) (entry (cons l #f)))
        (know-label! l #t (caddr t) (list-ref t 4))
@@ -324,10 +320,11 @@
        (set! inline-labels (delete-entry entry inline-labels))))
     ((goto)
      (let* ((l (cadr t)) (code (cdr (assq l label-code))))
-       (set-cdr! (assq l inline-labels) #t)
-       (assign-parallel (cadr code) (cddr t))
-       (if (and (car code) (not (next-round? l))) (emit "    if (!NO_INTERRUPT) return STOPPED;\n"))
-       (emit "    goto " (round-label l) ";\n")))))
+       (when (not (comes-next? l (cddr t)))
+         (set-cdr! (assq l inline-labels) #t)
+         (assign-parallel (cadr code) (cddr t))
+         (if (and (car code) (not (next-round? l))) (emit "    if (!NO_INTERRUPT) return STOPPED;\n"))
+         (emit "    goto " (round-label l) ";\n"))))))
 
 (define (emit-leaf-procedure label params closure? body)
   (define declaration

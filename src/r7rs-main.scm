@@ -36,6 +36,7 @@
 (include "complex.scm")
 (include "low.scm")
 (include "live.scm")
+(include "blocks.scm")
 (include "image.scm")
 (include "backend-c.scm")
 (include "direct.scm")

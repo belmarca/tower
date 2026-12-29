@@ -100,6 +100,7 @@
   (let loop ((names (vector-ref f 1)) (i 6))
     (cond ((null? names) '())
           ((symbol? (car names)) (cons (cons (car names) (vector-ref f i)) (loop (cdr names) (+ i 1))))
+          ((null? (car names)) (loop (cdr names) (+ i 1)))     ; what was there is not needed any more: src/blocks.scm
           (else                          ; the closure, and which of its variables were still needed: src/live.scm
            (let ((parts (%closure-parts (vector-ref f i))))
              (append (map (lambda (e) (cons (car e) (vector-ref parts (+ (cdr e) 1)))) (car names)) (loop (cdr names) (+ i 1))))))))

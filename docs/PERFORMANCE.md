@@ -212,27 +212,16 @@ our compiler would take 0.02 to 0.05 s less:
 ## Long procedures
 
 After a call that is not the last thing, a procedure goes on in another C function, a segment. If the call is in one branch of a
-conditional, the segment goes on behind it, and repeats all that follows: for n `cond`s, `when`s or asserts in a row, that is n^2/2 in C.
-500 `cond`s that print something took 127 MB. Each point where branches meet has a segment that can be jumped to instead. But
-repeating is worth its place in ordinary procedures. With at most 25, 50 or 100 operations repeated by each segment,
-bytecode.scm executed 4.4% more instructions, and sha256.scm 0.6% more with 25 and 50. (In bytecode.scm only the jump into its loop, which
-starts behind a call, was different. Probably GCC then no longer knows the types of what the loop uses; that was not tested.)
+conditional, the segment goes on behind it with all that follows. If each segment had its own copy of that, n `cond`s, `when`s or asserts in a row would be n^2/2 in C:
+500 `cond`s that print something once took 127 MB. For a time, a procedure could repeat 1000 operations, and jumped after that.
 
-So a procedure repeats 1000 operations without any limit (`freely-repeated` in src/backend-c.scm). After that, each segment repeats some
-(`most-repeated`), and jumps then. Of 64 programs (bench/, examples/, the compiler, the library's tests and others) 63 have the same C as
-without a limit; what differs is the top level of tests/regexp/cases.scm.
+Now what follows a join exists once, for all segments behind calls, and is copied only for a reason: [LOWER-IR.md](LOWER-IR.md), *Share, and copy with a reason*. So there is no
+limit, and the C for a long procedure is proportional to its length from the start. For a procedure of so many `when`s, one of which is `(when (= x 7) (note 7))`, the C with the library, in KB:
 
-| `most-repeated` | 25 | 50 | 100 | no limit |
-|---|--:|--:|--:|--:|
-| 500 `cond`s, KB of C with the library | 3161 | 4141 | 6580 | 127026 |
-| 125 `cond`s | 1386 | 1619 | 2185 | 8562 |
-| GCC for these 125, s | 34 | 38 | 64 | > 370 |
-| 125 `when`s of which 60 call something, instructions for each run | 3869 | 3784 | 3750 | 3839 |
-
-It is 25, for the size of the C: that costs a long procedure like the last one 0.8% against no limit. (The table was
-measured with a version shortly before the final one, which writes 2 or 3% more C for the `cond`s with 25. GCC's processor time was measured once, on
-a busy machine, one part after the other; without a limit it was stopped, when it had 3.9 GB.) For 667
-asserts in one procedure, with two assignments before each, the compiler took 20.8 s, 1.1 GB of memory and wrote 259 MB; now 0.6 s, 63 MB and 3.5 MB.
+| | 25 | 50 | 100 |
+|---|--:|--:|--:|
+| with copies up to 1000 operations | 1295 | 1428 | 1553 |
+| shared | 994 | 1011 | 1045 |
 
 Lines are indented by 60 columns at most: of the 12.3 MB for one `cond` of 1000 clauses, 11.7 were the spaces in front.
 
@@ -439,7 +428,7 @@ What was tried on the way, each counted on the same 25 programs:
 - **Into a procedure that is a leaf**: json +6%, as `write-char` was none any more. Now this is taken back.
 - **Leaving the compiler's own rare calls alone** (`%detached`, two operations): 1.3% more C, as a call ends a segment. So a very small body is less C than its call, however rarely it runs.
 - **Procedures that call themselves**: only the first of many calls is saved, and up to the limit the body is copied again and again. The compiler's C grew from 49 to 140 MB, without this rule and the next one.
-- **Several results, with calls inside, not in tail position**: the back end copies what follows for each segment that comes there, 93 instead of 75 MB. When blocks can be shared ([LOWER-IR.md](LOWER-IR.md)), this is to be tried again.
+- **Several results, with calls inside, not in tail position**: the back end copies what follows for each segment that comes there, 93 instead of 75 MB. Measured before the back end shared what follows a join ([LOWER-IR.md](LOWER-IR.md)): to be tried again.
 
 ## What the IR still repeats
 

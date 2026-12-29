@@ -176,42 +176,34 @@ SEGMENT(f_main__count) {
         word t_1 = CDR(l_1);
         FRAME(0, f_main__count_r1);
         JUMP1(f_main__count, UNUSED, t_1);
-    } else {
-        RETURN(FIX(0));
     }
+    RETURN(FIX(0));
 }
 
 SEGMENT(f_main__count_r1) {
     word v_1 = a1;
-    POLL_RETURN(0);
     POP_FRAME(0);
+    POLL_RETURN_POPPED(0, 1);
     if (BOTH_FIXNUMS(FIX(1), v_1) && !FIX_ADD_OVERFLOWS(FIX(1), v_1, &(word){0})) {
         word t_2 = FIX(1) + v_1;
         RETURN(t_2);
-    } else {
-        word t_3 = SHARED_GLOBAL(exactplus);
-        {
-            if (IS_COMPLEX(v_1)) {
-                double part_1 = complex_part(v_1, 1);
-                double part_2 = complex_part(v_1, 2);
-                double part_3 = 1.0 + part_1;
-                double part_4 = 0.0 + part_2;
-                word result_1; OBJECT(result_1, KIND_COMPLEX, 2); INIT(result_1, 0, double_to_bits(part_3)); INIT(result_1, 1, double_to_bits(part_4));
-                RETURN(result_1);
-            } else {
-                goto others_1;
-            }
-        }
-        others_1:;
-        FRAME(1, f_main__count_r2); SAVED(1) = v_1;
-        if (LIKELY(TAKES(t_3, 2))) JUMP2(CODE_OF(t_3), t_3, FIX(1), v_1);
-        CALL_2(t_3, FIX(1), v_1);
     }
+    word t_3 = SHARED_GLOBAL(exactplus);
+    if (IS_COMPLEX(v_1)) {
+        double part_1 = complex_part(v_1, 1);
+        double part_2 = complex_part(v_1, 2);
+        double part_3 = 1.0 + part_1;
+        double part_4 = 0.0 + part_2;
+        word result_1; OBJECT(result_1, KIND_COMPLEX, 2); INIT(result_1, 0, double_to_bits(part_3)); INIT(result_1, 1, double_to_bits(part_4));
+        RETURN(result_1);
+    }
+    FRAME(1, f_main__count_r2); SAVED(1) = v_1;
+    if (LIKELY(TAKES(t_3, 2))) JUMP2(CODE_OF(t_3), t_3, FIX(1), v_1);
+    CALL_2(t_3, FIX(1), v_1);
 }
 
 SEGMENT(f_main__count_r2) {
     word result_2 = a1;
-    word v_1 = (SAVED(1));
     POP_FRAME(1);
     RETURN(result_2);
 }
@@ -303,12 +295,10 @@ inline word l_r7__cadr(word x_1) {
         if (IS_PAIR(t_1)) {
             word t_2 = CAR(t_1);
             return t_2;
-        } else {
-            return STOPPED;
         }
-    } else {
         return STOPPED;
     }
+    return STOPPED;
 }
 
 /* (r7:cadr x) */
@@ -320,16 +310,13 @@ SEGMENT(f_r7__cadr) {
         if (IS_PAIR(t_1)) {
             word t_2 = CAR(t_1);
             RETURN(t_2);
-        } else {
-            TRAP(OBJECT_IN(k_r7__cadr_1), FIX(14), x_1, SYM(cadr_2));
         }
-    } else {
-        TRAP(OBJECT_IN(k_r7__cadr_1), FIX(14), x_1, SYM(cadr_2));
+        TRAP(OBJECT_IN(k_r7__cadr_1), FIX(15), x_1, SYM(cadr_2));
     }
+    TRAP(OBJECT_IN(k_r7__cadr_1), FIX(15), x_1, SYM(cadr_2));
 }
 
 extern word l_r7__cadr(word x_1);
-
 
 > ,s car
 car is a primitive, which the compiler knows: in C, CAR($1), after the test IS_PAIR($1), where $1 is the first argument

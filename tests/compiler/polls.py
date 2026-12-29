@@ -6,6 +6,7 @@ two of them, and that counted.scm makes many rounds without. (After a review by 
 1. In each function of C: no way from a label back to it that has no test.
 2. Between two tests, the space of one round is not taken twice: a round that allocates is not repeated.
 3. Counted rounds stop at FAST_ROUNDS.
+4. The test at the start of a segment restarts this segment, not another one of the same procedure, whose arguments are no longer in the registers.
 
 Not seen: calls (each segment tests, or its callee does: check-tests), and low-level procedures, which are one step for the rest of the system.
 
@@ -13,6 +14,7 @@ Not seen: calls (each segment tests, or its callee does: check-tests), and low-l
 import os, re, subprocess, sys, tempfile
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..')
+RESTART = re.compile(r'\b(?:LABEL_)?POLL(?:_MORE|_POPPED)?\((\w+),')
 POLL = re.compile(r'\b(NO_INTERRUPT|SPACE_FOR|POLL\w*|STACK_LEFT|HEAP_LEFT)\b')
 LABEL = re.compile(r'\s*(\w+):(?!:)')
 MATTERS = re.compile(r'[{}:]|goto|return|RETURN|JUMP|TAIL|CALL_|NO_INTERRUPT|SPACE_FOR|POLL|_LEFT')     # four lines of five do not: that saves half of the time
@@ -60,6 +62,8 @@ def check(text):
         for line in lines:
             if not MATTERS.search(line): continue
             s = line.strip()
+            for other in RESTART.findall(s):
+                if other != name: wrong.append(f'{name}: its test restarts {other}')
             m = LABEL.match(line)
             if m and m[1] != 'default' and not s.startswith('case '):
                 for l in here: free[l].add(m[1])
@@ -151,6 +155,9 @@ def main():
         behind = 'SEGMENT(f) {\n  a_1:;\n    CALL_2(f_1, a, b);\n  b_1:;\n    goto a_1;\n}\n'
         expect('a call leaves the function', not check(behind)[0])
         expect('but without the call, this is a loop', check(behind.replace('CALL_2(f_1, a, b);', 'x = 1;'))[0])
+        name = next(n for n, _ in functions(tiny) if re.search(r'copy_it_\d+$', n))
+        other = tiny.replace(copy, copy.replace(f'({name},', '(f_other,', 1))
+        expect('a test that restarts another segment is found', other != tiny and check(other)[0])
         expect('the macros that allocate are known', SPACE.search('CONS(') and SPACE.search('OBJECT(') and not SPACE.search('MAKE_CHAR('))
         expect('space taken in repeated rounds is found', greedy != tiny and check(greedy)[0])
     total = [0, 0]
