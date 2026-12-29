@@ -5,7 +5,7 @@
 #
 #     parts.sh [tree]       ../compiler/fuzz/planted.py gives the tree, with a bug
 export TOWER_LANGUAGE=core              # of files without imports
-root=$(cd "${1:-$(dirname "$0")/../..}" && pwd)
+own=$(cd "$(dirname "$0")/../.." && pwd); root=$(cd "${1:-$own}" && pwd)
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
@@ -16,11 +16,12 @@ fail() { failed=$((failed + 1)); echo "FAILED: $1"; }
 mkdir bin; real=$(command -v "${CC:-gcc}")
 cat >bin/gcc <<END
 #!/bin/sh
-case "\$*" in *-DPART*) echo part >>"\$COUNT" ;; esac
+case "\$*" in *" -c "*) echo part >>"\$COUNT" ;; esac
 PATH="$PATH" exec "$real" "\$@"          # its own PATH: ccache looks for gcc there, and must not find us
 END
 chmod +x bin/gcc; unset CC                # found by name: a new CC would be a reason to compile the library
 export PATH="$tmp/bin:$PATH" COUNT="$tmp/count" OPT=-O0 JOBS=2
+for o in -O0 -O1; do OPT=$o "$root/bin/tower" --archive plain >/dev/null || exit 1; done       # the library, with make's store: that is not what we test
 unset TOWER_STORE TOWER_CACHE
 build() { "$root/bin/tower" "$1.c" -o "$2"; }                              # a C file, an executable
 again() { : >count; TOWER_STORE=$tmp/kept build "$1" "$2"; }
@@ -35,7 +36,8 @@ mkdir a b c
 build a/p old; build b/p new; OPT=-O1 build a/p optimized
 [ "$(./new | head -n 1)" = '(64 125)a new stringnew-symbol' ] || fail "the program is wrong"
 
-again a/p out; parts=$(wc -l <count); cmp old out || fail "from nothing"
+again a/p out; parts=$(wc -l <count)                     # with the runtime, if make has not made that yet
+cmp old out || fail "from nothing"
 [ "$parts" = "$(ls kept | wc -l)" ] && [ "$parts" -gt 4 ] || fail "$parts parts, but $(ls kept | wc -l) are kept"
 again a/p out; cmp old out || fail "the same again"
 [ ! -s count ] || fail "the same again, and gcc runs $(wc -l <count) times"
@@ -61,7 +63,7 @@ echo '(use "m.scm") (print (f 1))' >d/main.scm; echo '(use "n.scm") (print (f 1)
 [ ! -s count ] || fail "separately compiled again, and gcc runs $(wc -l <count) times"
 OPT=-O1 "$root/bin/tower" d/main.scm -o other && [ -s count ] || fail "separately compiled with another option, and gcc does not run"
 "$root/bin/tower" e/other.scm -o third && [ "$(./third)" = "$(./first)" ] || fail "another program"
-"$root/tools/prune" "$TOWER_STORE" 0; [ -z "$(ls "$TOWER_STORE")" ] || fail "tools/prune leaves something"
+"$own/tools/prune" "$TOWER_STORE" 0; [ -z "$(ls "$TOWER_STORE")" ] || fail "tools/prune leaves something"
 
 [ $failed = 0 ] && echo "command line: parts that are kept ok"
 exit $failed

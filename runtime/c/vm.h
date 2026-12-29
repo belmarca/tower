@@ -853,7 +853,7 @@ typedef double __attribute__((may_alias)) any_double;
 
 /* Describes the segments: which procedure they belong to, what they save. */
 struct code_info {
-    segment code;
+    __attribute__((packed, aligned(8))) segment code;      /* or gcc aligns it as it aligns functions, to 16 */
     word info;          /* #(name parameters captured position source) */
     word saved;         /* list of names of the saved variables, or #f for an entry point */
 };
@@ -899,6 +899,7 @@ struct code_info {
     static __attribute__((used)) IN_TABLE("tower_code", n) const struct code_info rows##n[] __asm__(".Lrows" #n)
 #endif
 struct binding { word symbol, value; };
+_Static_assert(sizeof(struct code_info) == 3 * sizeof(word) && sizeof(struct binding) == 2 * sizeof(word), "as ROWS_ASM and BINDINGS_ASM have them");
 #define BINDINGS(n)      REFER_TO(".Lbindings" #n);                        \
     static __attribute__((used)) IN_TABLE("tower_bindings", n) struct binding bindings##n[] __asm__(".Lbindings" #n)
 

@@ -260,11 +260,13 @@ echo '#define ANSWER 2' >other.h;                expect "a changed header" 2 bot
 mv mine.h other.h 'include dir'; ln -s 'include dir' inc
 expect "another relative directory" 2 both main.scm -Iinc
 kept "$tower" -s main.scm -o p -Iinc || fail "compiled again: a module with a header"
+rm -r .tower
 mkdir 'include dir/deep' other; ln -s "$PWD/include dir/deep" other/link       # other/link/.. is the include dir, not other
 expect "a directory behind a link" 2 both main.scm -Iother/link/..
 kept "$tower" -s main.scm -o p -Iother/link/.. || fail "compiled again: a header behind a link"
-cp $modules/m.interface m.interface; rm -r $modules/m.*; "$tower" "$PWD/main.scm" -o p -Iother/link/..
-cmp $modules/m.interface m.interface || fail "the interface depends on how the main program was named"
+options=$(echo $modules/options-*)              # the only one: see variant in src/run.scm
+cp $options/m.interface m.interface; rm -r $options/m.*; "$tower" "$PWD/main.scm" -o p -Iother/link/..
+cmp $options/m.interface m.interface || fail "the interface depends on how the main program was named"
 expect "a relative object" 9 both whole.scm -Iinc seven.o
 expect "a relative library" 9 both whole.scm -Iinc -Llibs -lseven
 expect "the same in a whole program" 9 sh -c '"$0" --whole whole.scm -Iinc -Llibs -lseven -o p && ./p' "$tower"

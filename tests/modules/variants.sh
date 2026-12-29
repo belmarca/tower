@@ -4,7 +4,8 @@
 #
 # No luck is needed: a gcc of our own stops the first build where it links, until the second one is done. Which options an object was compiled
 # with is seen in its symbols: they give another name to a procedure in the C.
-here=$(cd "$(dirname "$0")" && pwd); tower=$(cd "$here/../.." && pwd)/bin/tower
+#    variants.sh [root]                  of another copy of the system
+root=$(cd "${1:-$(dirname "$0")/../..}" && pwd); tower=$root/bin/tower
 export TOWER_LANGUAGE=core OPT=-O0; unset TOWER_CACHE CFLAGS
 tmp=$(mktemp -d) || exit 1; trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
 cd "$tmp" || exit 1

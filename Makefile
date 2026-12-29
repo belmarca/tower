@@ -1,6 +1,6 @@
 # make            build the compilers, and prove that they come from nothing but a C compiler
 # make quick      the same after an edit, but the last good compiler compiles the sources, and nothing is proved: seconds
-# make check      prove it, and run all the tests
+# make check      prove it, and run the tests for every day; make check-long: all others
 # make bench      measure against C, write bench/RESULTS.md
 # make fresh      forget the last good compiler: the seed makes the first one, which takes longer
 # make clean
@@ -71,7 +71,9 @@ build/version: build/stage2.c $(R7RS) lib/regexp.scm $(wildcard runtime/c/*)
 
 # The libraries that executables are linked with, for the core language and for Scheme, so that the first of them does not have to
 # wait. If their C is still the same, nothing is compiled.
+# After build/twice, which may replace the compilers; only `make quick' does without it.
 library: library-core library-r7rs
+library-core library-r7rs: $(if $(filter quick,$(MAKECMDGOALS)),,build/twice)
 library-core: all
 	@bin/tower --archive plain
 library-r7rs: all
@@ -80,12 +82,13 @@ library-r7rs: all
 # ---- Two generations: the compiler compiles itself. If that gives the C that it was made from, it is as if it had always been there, and it is
 # the good one from now on. If not, as the code generator has changed, what it makes is a compiler for which this holds.
 twice: build/twice
+make = $(MAKE)                          # `make -n' would execute a whole line that says $(MAKE)
 build/twice: build/tower-compiler build/tower-r7rs build/version
 	build/tower-compiler src/main.scm --library lib/ -o $@.c
 	cmp -s $@.c build/stage2.c || { \
 	    $(link-compiler) $@.c -o $@.compiler && ./$@.compiler src/main.scm --library lib/ -o $@.again.c && cmp $@.c $@.again.c && \
 	    ./$@.compiler src/r7rs-main.scm --library lib/ -o $@.r7rs.c && $(link-compiler) $@.r7rs.c -o $@.r7rs && \
-	    mv $@.c build/stage2.c && mv $@.r7rs.c build/r7rs.c && mv $@.compiler build/tower-compiler && mv $@.r7rs build/tower-r7rs && $(MAKE) build/version; }
+	    mv $@.c build/stage2.c && mv $@.r7rs.c build/r7rs.c && mv $@.compiler build/tower-compiler && mv $@.r7rs build/tower-r7rs && $(make) build/version; }
 	rm -f $@.*
 	mkdir -p build/good
 	cp build/tower-compiler $(GOOD).new && mv $(GOOD).new $(GOOD)
@@ -197,10 +200,10 @@ MAKEFLAGS += -Otarget --no-print-directory
 # First the libraries, with all processors: else the first tests all wait for them.
 $(CHECKS) $(LONG) $(foreach s,$(WITH_PARTS),$(call parts,$(s))): library
 
-check: $(CHECKS)
+check: $(CHECKS) build/proved           # the seed works while the tests run
 	@echo "All tests passed. What took longest, in seconds:"; sort -rn build/times | head -n 12; rm -f build/times
 
-check-long: $(LONG)
+check-long: $(LONG) build/proved
 	@echo "All long tests passed. What took longest, in seconds:"; sort -rn build/times | head -n 12; rm -f build/times
 
 check-library: all             # the library's own tests, compiled
@@ -274,7 +277,7 @@ check-chibi: all
 	tests/chibi/run.sh "$(CHIBI)"
 
 # The compiler run by Gambit, if you have it, must also give the same bytes.
-check-gambit: all
+check-gambit: prove
 	tests/gambit/run.scm src/main.scm src/main.scm --library lib/ -o build/stage1-gambit.c
 	cmp build/stage1.c build/stage1-gambit.c
 
