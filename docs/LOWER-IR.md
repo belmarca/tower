@@ -42,6 +42,37 @@ What follows a join, and the body of a loop, exist once as a segment that all ot
 
 Nothing else is copied, so the C for a procedure is proportional to its length, and there is no limit any more after which the same code would be compiled in another way.
 
+### `--small`: nearly everything once
+
+A copy that is worth its place in a program that runs for an hour is not worth it in one that is compiled again every minute. Tower's compilers are such programs: gcc needed a hundred times as long for them as they need for themselves.
+So `make` compiles them with `--small`, as it does with -O1, and `tower prog.scm -o prog --small` does it for any program (not for its modules and the library). What is different is one procedure, `compact!` in src/backend-c.scm:
+
+- a join is copied only if it has at most 3 operations, a loop with calls never; leaves are tried where at most 10 operations are behind them, 18 in loops; a tiny loop is there once, not four times;
+- a segment does not count on credit from the one before it: it tests for space itself, so there is one for all that jump to it;
+- **a loop that is interrupted goes on where it was.** Here is how. A loop has a test in each turn, for space or for other threads. When it fails, all variables go to the stack, the runtime does what is to be done, and then the loop
+  must go on; but a function of C can only be entered at its start. So there was a second function with the same loop *and all that follows it*, only for this. Now that function is
+
+      SEGMENT(f_loop_1) {
+          POLL_POPPED(f_loop_1, 2, 0, 0);          // the same test: now it is true
+          RESUME(f, 1);
+      }
+
+  `RESUME` enters `f`, where the loop is, with a value of `hp` that makes the first test of `f` fail:
+
+      SEGMENT(f) {
+          word n_1 = a1;                           // finds something harmless
+          POLL(f, 1, RESUMED_AT(1, loop_1_resumed));
+          ...
+          goto loop_1_entered;
+        loop_1_resumed:
+          i_1 = a1; l_1 = a2; n_1 = PUSHED(1); POP(1);
+        loop_1:
+          if (!SPACE_FOR(0)) { ... JUMP2(f_loop_1, UNUSED, i_1, l_1); }
+
+  Only when a test has failed `f` asks whether it is resumed, so the usual way has not one instruction more. If there is no test at the start of `f`, or a double in a register, the loop has its own segment, as before.
+
+Why not for all programs? Because gcc knows less about a loop with a second entrance: what it has found out before the loop (that `n` is a fixnum) does not hold if one can come from elsewhere. fft needed 27% more instructions, primes 19%, spectral-norm and simplex 9%.
+
 ### C without `else`
 
 Each tail expression ends by going somewhere. So the C has no `else`, an arm of one line is on one line, and whoever comes last before a join falls into it:
