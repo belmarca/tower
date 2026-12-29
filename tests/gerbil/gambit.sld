@@ -67,7 +67,7 @@
     string-prefix? string-suffix? |##string-prefix?| |##string-suffix?| |##string-contains| |##string-set!| |##char=?| |##gensym| |##fxmax| |##least-fixnum|
     |##cpxnum?| |##ratnum?| |##mutable?| inexact->exact bitwise-and bitwise-ior arithmetic-shift condition-variable-signal! |##make-source| |##source?|
     |##source-code| |##source-locat| file-info? file-info-type file-info-mode file-info-size file-info-last-modification-time |##file-info| |##file-info-type|
-    |##file-info-mode| |##file-info-size| |##file-info-last-modification-time| |##os-getpid| object->string make-list
+    |##file-info-mode| |##file-info-size| |##file-info-last-modification-time| |##os-getpid| create-temporary-directory file-last-modification-time tty? object->string make-list
     (rename |n:##fxxor| |##fxxor|) f64vector f64vector? f64vector-length
     any concatenate count every filter! first fold fold-right partition partition! remove remove! second
     vector-any vector-every vector-fold vector-fold-right promise?
