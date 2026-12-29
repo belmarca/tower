@@ -110,13 +110,13 @@
 (define (fixed-wrappers)
   (append-map
    (lambda (p)
-     (let ((name (car p)) (n (cadr p)))
-       (if (or (not n) (memq name '(+ - * %negate / = < > <= >= bitwise-and bitwise-or bitwise-xor %promised-flonum %unchecked %inlining %record-set-flonum! %f64vector-store! %f64vector-set! %set-f64-element!))
-               (string-prefix? "%fx" (symbol-name name)) (string-prefix? "%fl" (symbol-name name)))
-           '()
-           (let ((params (list-head '(a b c d e f) n)))
-             (expand-top (list 'define-wrapper (cons name params) (cons name params)) #t #f)))))
-   primitive-list))
+     (let ((name (car p)) (params (list-head '(a b c d e f) (cadr p))))
+       (expand-top (list 'define-wrapper (cons name params) (cons name params)) #t #f)))
+   (filter fixed-wrapper? primitive-list)))
+(define (fixed-wrapper? p)               ; of primitive-list
+  (let ((name (car p)))
+    (not (or (not (cadr p)) (memq name '(+ - * %negate / = < > <= >= bitwise-and bitwise-or bitwise-xor %promised-flonum %unchecked %inlining %record-set-flonum! %f64vector-store! %f64vector-set! %set-f64-element!))
+             (string-prefix? "%fx" (symbol-name name)) (string-prefix? "%fl" (symbol-name name))))))
 
 ;; ---- Two variables with one name ----------------------------------------------------------
 

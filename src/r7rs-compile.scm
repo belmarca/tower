@@ -253,13 +253,15 @@
 
 ;; All the globals that code made at run time by `eval` may refer to.
 (define (standard-globals)
-  (append r7rs-internal-names
+  (append r7rs-internal-names (delete-duplicates names-of-core)
           (map cdr r7rs-binary-versions) (map cadr exact-operations) '(r7:sqrt r7:inexact)
+          (map car (filter fixed-wrapper? primitive-list))      ; libraries of the program may export these: lib/eval.scm calls what it has no code for
           (delete-duplicates
-           (append-map (lambda (l)
+           (append-map (lambda (name)
                          (append-map (lambda (e) (if (pair? (cdr e)) (list (cddr e)) '()))
-                                     (table-ref library-exports (car l) '())))
-                       (built-in-libraries)))))
+                                     (table-ref library-exports name '())))
+                       (append (map car (built-in-libraries))
+                               (table-keys library-forms))))))      ; these may export what is not theirs, as (srfi 151) does with exact:bit-count
 
 ;; ---- tower explore --------------------------------------------------------------------------
 
