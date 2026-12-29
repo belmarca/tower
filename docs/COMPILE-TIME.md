@@ -49,7 +49,17 @@ one, so nobody waits for the seed. Without a good compiler, as in a new clone or
 good one does not know.
 
 **`make check`** uses the same store. With `-j6` and `JOBS=3` on the busy machine (load 16 to 35), the first one after a change of vm.h took 1771 s of processor time, as 1596 objects were new; the
-next one 512 s, 2:12 elapsed. How long it takes on a machine that has nothing else to do was not measured.
+next one 512 s, 2:12 elapsed. Then we looked where those 512 s went: half of them in gcc, for the same C as before. Now they are 217 s, and 27 s elapsed (`-j8`, `JOBS=4`, load 8), if
+nothing is new; with 823 new objects 719 s, 1:22 elapsed. What had to change:
+
+| what gcc compiled again each time | processor time | now |
+|---|--:|---|
+| whole programs of the host interface, the low-level procedures, threads: one command for gcc with all of the library | 130 s | `bin/tower`, with the store; the plain command is in `make check-long` |
+| programs with warnings, which are not kept, as a warning should be seen each time | 60 s | the program is made again, from parts in the store |
+| host code | 58 s, contained in the first | a part is kept if it has included no file of others |
+| what counts tests (`tools/count-checks`, as `CC`) | 15 s | says with `-v` which version it is, so its objects have a name |
+
+What is left are some 330 starts of the compilers for the core and 130 of that for R7RS (some 60 s), 18000 processes of the shell (40 s), Python (30 s), the linker (25 s), and the programs of the tests themselves (20 s).
 
     make quick      while you work              make twice     after a change of conventions
     make            before you commit           make fresh     when the last good compiler is of no use

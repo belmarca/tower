@@ -201,11 +201,12 @@ MAKEFLAGS += -Otarget --no-print-directory
 # First the libraries, with all processors: else the first tests all wait for them.
 $(CHECKS) $(LONG) $(foreach s,$(WITH_PARTS),$(call parts,$(s))): library
 
+longest = tac build/times | awk '!seen[$$3 $$4]++' | sort -rn | head -n 12        # of each part the last run
 check: $(CHECKS) build/proved           # the seed works while the tests run
-	@echo "All tests passed. What took longest, in seconds:"; sort -rn build/times | head -n 12; rm -f build/times
+	@echo "All tests passed. What took longest, in seconds:"; $(longest); rm -f build/times
 
 check-long: $(LONG) build/proved
-	@echo "All long tests passed. What took longest, in seconds:"; sort -rn build/times | head -n 12; rm -f build/times
+	@echo "All long tests passed. What took longest, in seconds:"; $(longest); rm -f build/times
 
 check-library: all             # the library's own tests, compiled
 	@tests/part lib all
