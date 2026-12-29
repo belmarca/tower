@@ -861,7 +861,8 @@
   (set! function-named (lambda (name) (if (pair? name) (entry-function (cadr name)) (runtime-function name))))
   (for-each write-procedure! procs)
   (for-each (lambda (s) (image-symbol! c-image (car s))) (cadr program))      ; a program may ask for these by a name that it computes
-  (let ((start (runtime-function '_start)) (resume (runtime-function '_resume)))
+  (let ((start (runtime-function '_start)) (resume (runtime-function '_resume))
+        (back (and (pair? js-signatures) (runtime-function '_back))))
     (let loop ()
       (when (pair? wasm-todo)
         (let ((write! (car wasm-todo))) (set! wasm-todo (cdr wasm-todo)) (write!) (loop))))
@@ -888,4 +889,5 @@
         (let loop ((i 0)) (when (< i (array-size wasm-info)) (put-tree! (word-tree (vector-ref (array-words wasm-info) i))) (loop (+ i 1))))
         (let* ((table (+ info-place (* 8 (array-size wasm-info)))) (functions (code-table data)))
           (set! wasm-globals (runtime-globals (+ table (* 8 functions)) end n info-place table functions))))
-      (write-wasm port wasm-base data (+ 1 (quotient (+ wasm-base (bytes-fill data)) 65536)) (list (list "_start" 0 (function-index start)) (list "_resume" 0 (function-index resume)) (list "memory" 2 0))))))
+      (write-wasm port wasm-base data (+ 1 (quotient (+ wasm-base (bytes-fill data)) 65536)) (append (list (list "_start" 0 (function-index start)) (list "_resume" 0 (function-index resume)) (list "memory" 2 0))
+                                                                        (if back (list (list "_back" 0 (function-index back))) '()))))))

@@ -104,8 +104,9 @@ for name in memory javascript; do
         if timeout 60 $engine "$loader" $end "$tmp/$name.wasm" 2>&1 | cmp -s - tests/wasm/$name.out; then echo "tests/wasm/$name.scm, $engine: ok"
         else echo "tests/wasm/$name.scm, $engine: FAILED"; : >"$tmp/failed"; fi
     done
+done
 # Programs with js bodies, which C cannot run: their output is in a file. Node, and node as a page, and the others that import modules.
-for test in js js-r7rs js-objects js-promise; do
+for test in js js-r7rs js-objects js-promise js-callbacks; do
     compiler=tower-compiler; [ $test = js-r7rs ] && compiler=tower-r7rs
     build/$compiler tests/wasm/$test.scm --library lib/ --wasm -o "$tmp/$test.wasm" && [ -s "$tmp/$test.js" ] || { echo "tests/wasm/$test.scm: does not compile"; : >"$tmp/failed"; continue; }
     for engine; do
@@ -116,6 +117,12 @@ for test in js js-r7rs js-objects js-promise; do
         if { timeout 60 node tests/wasm/page.js "$loader" "$tmp/$test.wasm" 2>&1; echo "status $?"; } | cmp -s - tests/wasm/$test.out; then echo "tests/wasm/$test.scm, as in a page: ok"
         else echo "tests/wasm/$test.scm, as in a page: FAILED"; : >"$tmp/failed"; fi
     done
+done
+# Calls that wait while their functions are collected
+for engine; do
+    [ "$engine" = node ] || continue
+    if build/tower-compiler tests/wasm/js-events.scm --library lib/ --wasm -o "$tmp/events.wasm" && { timeout 60 node --expose-gc "$loader" "$tmp/events.wasm" 2>&1; echo "status $?"; } | cmp -s - tests/wasm/js-events.out
+    then echo "tests/wasm/js-events.scm, node: ok"; else echo "tests/wasm/js-events.scm, node: FAILED"; : >"$tmp/failed"; fi
 done
 # cond-expand (compilation-target ...): one program, both targets
 for engine; do
@@ -142,6 +149,19 @@ for engine; do
     if [ -e "$tmp/threads.wasm" ] && [ "$(timeout 60 node tests/wasm/page.js "$loader" "$tmp/threads.wasm" 2>&1; echo "status $?")" = "$(cat "$tmp/threads.want")" ]
     then echo "tests/wasm/threads.scm, as in a page: ok"; else echo "tests/wasm/threads.scm, as in a page: FAILED"; : >"$tmp/failed"; fi
 done
+# bin/tower --wasm, with and without imports and -o, and tower run --wasm: these run in node
+for engine; do
+    [ "$engine" = node ] || continue
+    printf '(import (scheme base) (scheme write) (scheme process-context))\n(write (cdr (command-line))) (newline) (exit 3)\n' >"$tmp/arguments.scm"
+    printf '(define (f x) (* x x))\n(display (f 7)) (newline)\n' >"$tmp/square.scm"
+    echo '(print (+ 1 2))' >"$tmp/core.scm"
+    got=$(here=$PWD && cd "$tmp" && "$here/bin/tower" --wasm arguments.scm && node "$here/$loader" arguments.wasm a 'b c'; echo "status $?"
+          "$here/bin/tower" square.scm --wasm -o other.wasm && node "$here/$loader" other.wasm
+          "$here/bin/tower" --core --wasm core.scm && node "$here/$loader" core.wasm
+          "$here/bin/tower" run --wasm arguments.scm d; echo "status $?"
+          "$here/bin/tower" --core run --wasm core.scm)
+    want=$(printf '("a" "b c")\nstatus 3\n49\n3\n("d")\nstatus 3\n3')
+    if [ "$got" = "$want" ]; then echo "bin/tower --wasm: ok"; else echo "bin/tower --wasm: FAILED"; echo "$got"; : >"$tmp/failed"; fi
 done
 # The compiler, compiled to WebAssembly, compiles itself: the same bytes?
 build/tower-compiler src/main.scm --library lib/ --wasm -o "$tmp/tower.wasm" || : >"$tmp/failed"

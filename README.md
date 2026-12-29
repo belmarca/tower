@@ -15,6 +15,7 @@ How they differ, and what works in which: [LANGUAGES](docs/LANGUAGES.md).
     $ bin/tower run prog.scm      # compile and run, at once
     $ bin/tower prog.scm -o prog  # a native program, compiling only what has changed
     $ bin/tower --whole prog.scm -o prog     # all at once, a slow build: for calls between modules in inner loops
+    $ bin/tower --wasm prog.scm              # prog.wasm, for node and browsers: docs/BACKENDS.md
     $ make check                  # the tests for every day, about a minute
     $ make check-long             # all others: for each night, and really big changes
 

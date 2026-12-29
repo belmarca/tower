@@ -1,6 +1,6 @@
 # JavaScript as a host
 
-**Language: Tower Scheme and core.** For programs compiled to WebAssembly, which run inside a JavaScript engine. Numbers, strings, bytes, objects, promises and errors work; callbacks and `(tower js)` are still [a design](#the-design-of-the-rest).
+**Language: Tower Scheme and core.** For programs compiled to WebAssembly, which run inside a JavaScript engine. Numbers, strings, bytes, objects, promises, procedures and errors work; `(tower js)` is still [a design](#the-design-of-the-rest).
 
 Tower already has an interface to the language of its host: [HOST.md](HOST.md). A body is tagged with its target, `(c "hypot")`, and nothing else in the forms is about C. So JavaScript gets no interface of its own. It gets a tag, `js`,
 and what we know about types and errors stays true.
@@ -75,6 +75,25 @@ finds that nobody has it any more, the slot is emptied, and the `release` of the
 So there is no `async` in Scheme, and no function has a colour. A rejected promise is an error like any other. A `buffer` is copied back when the promise is settled; a thread that has been terminated by then gets nothing back. While threads
 wait and others are ready, the program lets JavaScript have a turn about every 10 ms. A promise that is never settled keeps its thread waiting, and the program running.
 
+**Procedures of ours.** A parameter `(function (T ...) R)` takes a procedure, and gives JavaScript a function; `(maybe (function ...))` takes `#f` for `null`.
+
+```scheme
+(define-host (sort3 (a int) (b int) (c int) (less (function (int int) int))) string calls-back
+  (js "[a, b, c].sort(less).join(' ')"))
+(define-host (on-click! (e element) (f (function () void))) void (js "e.addEventListener('click', f);"))
+```
+
+The same procedure gives the same function, so `removeEventListener` works. It is kept until JavaScript drops the function (`FinalizationRegistry`), or `(host-release! f)`. The types `T` and `R` are those of the table without `buffer`,
+`promise` and `function`.
+
+- **During a call**, as by `array.sort(f)`: the procedure runs at once, on top of the call. The `define-host` needs the flag `calls-back`, as for C; without it the function throws in JavaScript.
+  That is so also for a handler that the body sets off without meaning to call it, as `el.click()` or `focus()` do: a page reports the exception and goes on, and the handler has not run. Inside, no thread switch happens, so waiting (`sleep`,
+  a channel, a promise) is an error; leaving by a continuation made outside is one, too, and so is calling a continuation again. An error that is not handled inside is thrown in JavaScript; if it comes out of the call, it is raised
+  again in Scheme as it was.
+- **Later**, as by an event or a timer: a new thread runs the procedure, which may wait; JavaScript gets a promise of the result if it is not `void`, and the promise is rejected by an error.
+
+A program that has given JavaScript a procedure does not end when its last form is done, but goes on while JavaScript holds one, until `(exit)`. (In node, when nothing can call anymore, it ends then.)
+
 **Errors.** An exception is an error in Scheme at the place of the call, with the procedure's name and the message: `boom: bang`. `(js-error-object e)`, of `(tower host)`, is what was thrown, a `js` object. A result of the wrong type is an error, too.
 
 **Two files.** The compiler writes the bodies as ordinary functions into `prog.js`, next to `prog.wasm`; no `new Function`, which many pages forbid (Content-Security-Policy). `prog.wasm` imports them with the types of their parameters, from a module
@@ -90,10 +109,6 @@ const { status } = await tower("prog.wasm", { js });
 
 A design of 29 December 2026.
 
-```scheme
-(define-host (on-click! (e element) (f (function () void))) void (js "e.addEventListener('click', f);"))
-```
-
 **A second layer**, `(tower js)`, is a library for code that is known only at run time, a REPL, or exploring. It is written with the first.
 
 ```scheme
@@ -108,26 +123,9 @@ A design of 29 December 2026.
 
 An interface in the style of another system (Gambit's `##inline-host-expression`, say) can be written with `js-function` as a library, too, and is no part of this.
 
-| Type | In JavaScript | |
-|:--|:--|:--|
-| `(function (T ...) T)` | a function | see *Being called* |
-
-## Procedures of ours that they hold
-
-A procedure that JavaScript holds is kept until it drops the function (`FinalizationRegistry`), or `host-release!`.
-
-## Being called
-
-- **During a call**, as by `array.sort(f)`: it runs at once, and may do anything but wait.
-- **Later**, as by an event: a new thread of Tower runs the procedure, and JavaScript gets a promise if the result is not `void`.
-
-## More about errors
-
-An error in a procedure of ours that JavaScript has called is thrown there.
-
 ## Order
 
-1. Numbers, strings, `bytes`, `buffer`, errors (built). 2. Objects, with release (built). 3. `(promise T)` (built). 4. `function`. 5. `(tower js)`.
+1. Numbers, strings, `bytes`, `buffer`, errors (built). 2. Objects, with release (built). 3. `(promise T)` (built). 4. `function` (built). 5. `(tower js)`.
 
 ## Open
 

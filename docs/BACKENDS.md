@@ -81,8 +81,12 @@ This is the order in which the C target was made; each step can be tested alone.
 
 How it works inside, why, and what went wrong on the way: [runtime/wasm/AGENTS.md](../runtime/wasm/AGENTS.md).
 
-    build/tower-compiler prog.scm --library lib/ --wasm -o prog.wasm     # the core language
+    bin/tower --wasm prog.scm -o prog.wasm                               # without -o: prog.wasm here
     node runtime/wasm/tower.js prog.wasm argument ...                    # or deno run -A, gjs, jsc
+    bin/tower run --wasm prog.scm argument ...                           # both at once, with node
+
+`--wasm` goes with the options for the language (`--core`, `--r7rs`), `--strict`, `--safe` and `--explain`, and needs neither a C compiler nor node; only running
+needs an engine. The library is compiled with each program, as with `--whole`.
 
 The compiler writes the bytes of the module itself: no C compiler, assembler or linker takes part. `src/backend-wasm.scm` makes trees of
 WebAssembly from the IR, `src/wasm.scm` turns them into bytes, and `src/wasm-runtime.scm` is the runtime, written as such trees. Values, objects,
