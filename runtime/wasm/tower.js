@@ -361,12 +361,41 @@
     class Foreign { constructor(val) { this.val = val; this.id = 0; } get a() { return this.val; } }
     // The bytes of a bytevector: an array of JavaScript's own, never a view of our memory, which the collector moves. It may be kept.
     class Bytes { constructor(elems) { this.elems = elems; } }
-    // While a promise is waited for, the arrays of the call that gave it, and what was in them when the call returned: what JavaScript writes
-    // until it settles goes into the bytevectors
-    const held = new WeakMap();
-    const snapshot = arrays => arrays.map(a => [a, a.slice()]);
+    // What JavaScript writes to an array of a call goes back into the vector of the program that it stands for. A bytevector is put back by memory when
+    // the call returns. Any other is watched: { at: its place among the vectors of the call, now: the bytes of the array, was: what the program has,
+    // width: of an element }. Only what has been written is told, so a call that writes nothing costs a comparison.
+    const watched = (at, array, was, width) => ({ at, now: new Uint8Array(array.buffer, array.byteOffset, array.byteLength), was, width });
+    const held = new WeakMap();                   // of a promise: those of the call that gave it, until it settles
+    // The first byte from i on that differs, four at a time
+    const differs = (a, b, i) => {
+        if (i === 0 && G.Buffer && Buffer.compare(a, b) === 0) return a.length;       // node compares all of it at once
+        while (i & 3 && i < a.length && a[i] === b[i]) i++;
+        if (!(i & 3) && !(b.byteOffset & 3)) {
+            const x = new Int32Array(a.buffer, a.byteOffset, a.length >>> 2), y = new Int32Array(b.buffer, b.byteOffset, x.length);
+            let k = i >>> 2;
+            while (k < x.length && x[k] === y[k]) k++;
+            i = k * 4;
+        }
+        while (i < a.length && a[i] === b[i]) i++;
+        return i;
+    };
+    // The elements that differ, as `u' place start length bytes, for what reads the answer; after this the program has them
+    const changes = (list, out = []) => {
+        const number = n => out.push(n & 255, n >> 8 & 255, n >> 16 & 255, n >>> 24);
+        for (const { at, now, was, width } of list)
+            for (let i = differs(now, was, 0); i < now.length; i = differs(now, was, i)) {
+                i -= i % width;
+                let j = i + width;
+                const changed = () => { for (let k = j; k < j + width; k++) if (now[k] !== was[k]) return true; return false; };
+                while (j < now.length && changed()) j += width;
+                out.push(117); number(at); number(i); number(j - i);
+                for (; i < j; i++) out.push(was[i] = now[i]);
+            }
+        return out;
+    };
     class SchemeRef { constructor(n) { this.n = n; } }                                    // a value of Scheme that JavaScript only passes on
     class Failure { constructor(text) { this.text = text; } }
+    class Thrown { constructor(error) { this.error = error; } }
     // An object that a text returns as it is, without host2scm, is that object to @1@ again. The program has it as this, one per object: a
     // foreign object (host2scm) of the same one is another value, the object itself.
     class Raw { constructor(val) { this.val = val; } }
@@ -425,8 +454,8 @@
         const f = new Function("$a", ...used.map(n => "$" + n), statement ? text : "return (" + text + "\n);");
         return a => f(a, ...used.map(n => names[n]));
     };
-    function decode(bytes, buffers) {
-        let at = 0;
+    function decode(bytes, buffers, list) {
+        let at = 0, place = 0;
         const size = () => { at += 4; return bytes[at - 4] | bytes[at - 3] << 8 | bytes[at - 2] << 16 | bytes[at - 1] << 24; };
         const word = () => { const n = size(); at += n; return fromUtf8(bytes.subarray(at - n, at)); };
         const many = () => { const n = size(), a = new Array(n); for (let i = 0; i < n; i++) a[i] = value(); return a; };
@@ -439,7 +468,7 @@
                 case "s": case "y": case "k": case "c": return textOf(kind, word());
                 case "h": return new ScmChar(size());
                 case ".": { const items = many(); let l = value(); for (let i = items.length - 1; i >= 0; i--) l = new Pair(items[i], l); return l; }
-                case "b": return buffers(size());
+                case "b": return buffers(size(), place++);
                 case "t": return true;
                 case "f": return false;
                 case "v": return undefined;
@@ -453,7 +482,11 @@
                     return first;
                 }
                 case "#": return many();
-                case "T": { const k = size(), n = size(); at += n; return new typed[k](bytes.slice(at - n, at).buffer); }
+                case "T": {
+                    const k = size(), n = size(), x = new typed[k](bytes.slice((at += n) - n, at).buffer);
+                    list.push(watched(place++, x, bytes.slice(at - n, at), x.BYTES_PER_ELEMENT));
+                    return x;
+                }
                 case "o": return unraw(objects.get(size()));
                 case "g": { const n = size(), x = objects.get(n); objects.delete(n); return unraw(x); }     // given for this request only
                 case "F": { const n = size(), x = objects.get(n); objects.delete(n); return x.val; }     // a procedure: the function
@@ -492,7 +525,7 @@
         value(x);
         return Uint8Array.from(out);
     }
-    // Texts that the compiler has put into prog.js, instead of being compiled here: tests/gerbil/gambit-inline.scm. Their arguments come one by one, by bodies of
+    // Texts that the compiler has put into prog.js, instead of being compiled here: lib/gambit/gambit-inline.scm. Their arguments come one by one, by bodies of
     // define-host, so these find us by a name of the whole engine, which each program sets when it enters. A call has a frame of its own for its arguments
     // and its result, under a number: threads may switch while the arguments are given, and a text may run another one. An argument that is not simple is
     // sent as a request before, #(#t 0 value), and waits under a number; a result that is not simple is fetched by #(#t 1 number).
@@ -503,12 +536,29 @@
         const next = (map, n) => { do n = (n + 1) % 0x40000000 || 1; while (map.has(n)); return n; };
         const keep = x => { stored.set(lastStored = next(stored, lastStored), x); return lastStored; };
         const done = id => { const f = frames[id], x = f.result; f.args = f.result = null; free.push(id); return x; };
+        const pending = new Map();                            // of a stored argument, or the result of `apply': what is watched in it
         const put = (f, x) => {
-            if (f.copies) {
-                for (const [w, copy] of f.copies) bytesAt(w, copy.length).set(copy);
-                if (x && typeof x.then === "function") { x = new Promise((done, failed) => x.then(done, failed)); held.set(x, snapshot(f.kept)); }
+            if (f.copies) for (const [w, copy] of f.copies) bytesAt(w, copy.length).set(copy);
+            if (f.list) {
+                const out = changes(f.list);
+                if (out.length) f.changes = out;
+            }
+            if ((f.copies || f.list) && x && typeof x.then === "function") {
+                x = new Promise((done, failed) => x.then(done, failed));
+                const list = f.list || [];
+                if (f.copies) f.kept.forEach((copy, k) => list.push(watched(f.places + k, copy, copy.slice(), 1)));
+                held.set(x, list);
             }
             f.result = x;
+        };
+        // The vectors of a stored argument, after those that the frame has
+        const move = (f, h) => {
+            const list = pending.get(h);
+            if (!list) return;
+            pending.delete(h);
+            if (!f.list) f.list = [];
+            for (const w of list) f.list.push(Object.assign(w, { at: f.places + w.at }));
+            f.places += list.places;
         };
         const arg = (id, x) => { frames[id].args.push(x); };
         const refs = new Map(), dropped = [];                 // n -> a WeakRef of what JavaScript holds for it
@@ -519,7 +569,9 @@
             return x;
         };
         return {
-            names, keep, put, arg,
+            names, keep, put, arg, pending,
+            argStored: (id, h) => { const x = stored.get(h); stored.delete(h); move(frames[id], h); arg(id, x); },
+            changes: id => { const out = frames[id].changes; frames[id].changes = null; return out; },
             foreign: x => new Foreign(x),
             // Objects to and from `js' values of the program. A Foreign wraps what a slot of the bridge cannot hold by itself
             taken: n => { const x = objects.get(n); objects.delete(n); return x instanceof Foreign && x.val !== null && (typeof x.val === "object" || typeof x.val === "function") ? x.val : x; },
@@ -537,23 +589,30 @@
             dropped: () => { while (dropped.length) { const n = dropped.pop(); if (!refs.has(n)) return n; } return 0; },
             apply: h => {
                 const [f, ...l] = stored.get(h); stored.delete(h);
-                const r = (f instanceof Foreign ? f.val : f)(...l.map(toHost));
-                return r && typeof r.then === "function" ? -keep(r) : keep(fromHost(r));
+                const list = pending.get(h);
+                pending.delete(h);
+                let r, n;
+                try { r = (f instanceof Foreign ? f.val : f)(...l.map(toHost)); r = r && typeof r.then === "function" ? r : fromHost(r); }
+                catch (e) { r = new Thrown(e); }
+                n = keep(r);
+                if (list) pending.set(n, list);
+                return r && typeof r.then === "function" ? -n : n;
             },
             called: (f, x) => { if (x && typeof x.then === "function") { f.then = true; put(f, x); } else put(f, fromHost(x)); },
             // For a text with import(: the module is found from here, not from prog.js. "gerbil:id" is a module of the program, which the
-            // program runs when it is first imported; it sets `modules' for that (%gambit-modules, tests/gerbil/gambit-syntax.sld).
+            // program runs when it is first imported; it sets `modules' for that (%gambit-modules, lib/gambit/gambit-syntax.sld).
             import: name => {
                 if (!name.startsWith("gerbil:")) return import(name);
                 const id = name.slice(7);
                 return texts.modules ? texts.modules(id) : Promise.reject(new Error("no module " + id + " in this program"));
             },
             modules: null,
-            stored: h => { const x = stored.get(h); stored.delete(h); return x; },
+            stored: h => { const x = stored.get(h); stored.delete(h); pending.delete(h); return x; },
             open: () => {
                 const id = free.length ? free.pop() : frames.push({ args: null, copies: null, result: null }) - 1, f = frames[id];
                 f.args = [];
-                f.copies = f.kept = null;
+                f.copies = f.kept = f.list = f.changes = null;
+                f.places = 0;
                 return id;
             },
             string: (id, s) => arg(id, textOf("s", s)),
@@ -569,6 +628,7 @@
             frame: id => frames[id],
             fail: (f, e) => put(f, new Failure(String(e))),
             kind: id => {
+                if (frames[id].changes) return 9;                  // first what has been written: #(#t 3 id)
                 const r = frames[id].result;
                 if (frames[id].then) { frames[id].then = false; return 8; }
                 const k = typeof r === "number" ? 1 : r instanceof Flonum ? 2 : r === true ? 3 : r === false ? 4 : r === undefined ? 5
@@ -674,47 +734,65 @@
         }
         // A bytevector of the request is a copy, the same one for the same bytevector, which is put back when the request is done
         let copies = null;
-        const given = [];
-        const buffer = i => {
+        const list = [], places = [];                 // the vectors of the request: the number vectors, and the places of the bytevectors
+        const buffer = (i, place) => {
             const w = view().getUint32((buffers + 6 + 8 * i) >>> 0, true), size = view().getUint32(w, true);
             if (!copies) copies = new Map();
             if (!copies.has(w)) copies.set(w, bytesAt(w + 6, size).slice());
-            given[i] = copies.get(w);
-            return new Bytes(given[i]);
+            places.push(place, copies.get(w));
+            return new Bytes(copies.get(w));
         };
-        const awaited = promise => {                  // a promise that the program waits for, with what was held for it
+        const all = () => {                           // and the bytevectors among them, watched too
+            for (let k = 0; k < places.length; k += 2) list.push(watched(places[k], places[k + 1], places[k + 1].slice(), 1));
+            places.length = 0;
+            return list;
+        };
+        const awaited = (promise, kept) => {          // a promise that the program waits for, with what is watched for it
             const p = expect(promise);
-            p.kept = held.get(promise);
+            p.kept = held.get(promise) || kept;
             return p;
         };
-        let result, answer;
+        let result, answer, out = [];
         referred = [];
         try {
-            const l = decode(bytesAt(p, n).slice(), buffer), what = l.shift();
+            const l = decode(bytesAt(p, n).slice(), buffer, list), what = l.shift();
             if (what === true) {
-                result = l[0] === 0 ? texts.keep(l[1]) : texts.stored(l[1]);
-                if (l[0] === 2) result = awaited(result);                 // a promise that is waited for
+                if (l[0] === 0) {
+                    result = texts.keep(l[1]);
+                    if (list.length || places.length) {       // for when it has been an argument
+                        const count = list.length + places.length / 2;
+                        texts.pending.set(result, Object.assign(all(), { places: count }));
+                    }
+                }
+                else if (l[0] === 3) out = texts.changes(l[1]);
+                else {
+                    const kept = texts.pending.get(l[1]);
+                    result = texts.stored(l[1]);
+                    if (kept) out = changes(kept);
+                    if (result instanceof Thrown) throw result.error;
+                    if (l[0] === 2) result = awaited(result, kept);       // a promise that is waited for
+                }
             }
             else if (what instanceof Text) result = compiled.push(compile(what.text, l[0])) - 1;
-            else if (typeof what === "number") result = compiled[what](l);
+            else if (typeof what === "number") {
+                try { result = compiled[what](l); }
+                finally { if (list.length) out = changes(list); }
+            }
             else if (what === false) {
                 result = promises.get(l[0]);
                 if (result.done) {
-                    // The bytevectors of the call, again, where they are now: only what JavaScript has changed since it returned goes into them
-                    if (result.kept) result.kept.forEach(([array, before], i) => {
-                        const now = l[i + 1].elems;
-                        for (let j = 0; j < now.length; j++) if (array[j] !== before[j]) now[j] = array[j];
-                    });
+                    if (result.kept) out = changes(result.kept);       // written since the call returned
                     promises.delete(l[0]);
                     if (result.failed) throw result.value;
                     result = fromHost(result.value);
                 }
             }
             else {
-                result = (what instanceof Foreign ? what.val : what)(...l.map(toHost));
+                try { result = (what instanceof Foreign ? what.val : what)(...l.map(toHost)); }
+                finally { if (list.length) out = changes(list); }
                 if (result && typeof result.then === "function") {
-                    if (copies) { const x = result; result = new Promise((done, failed) => x.then(done, failed)); held.set(result, snapshot(given)); }
-                    result = awaited(result);
+                    const vectors = list.length || places.length ? all() : null;
+                    result = awaited(vectors ? new Promise((done, failed) => result.then(done, failed)) : result, vectors);
                 }
                 else result = fromHost(result);
             }
@@ -724,6 +802,7 @@
             answer = Uint8Array.from([33, message.length & 255, message.length >> 8 & 255, message.length >> 16 & 255, 0, ...message]);
         }
         if (copies) for (const [w, copy] of copies) bytesAt(w + 6, copy.length).set(copy);
+        if (out.length) { const rest = answer; answer = new Uint8Array(out.length + rest.length); answer.set(out); answer.set(rest, out.length); }
         view().setUint32(p, answer.length, true);
         answers.set(lastAnswer = lastAnswer % 1073741823 + 1, { bytes: answer, referred });
         return lastAnswer;
