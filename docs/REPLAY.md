@@ -194,7 +194,7 @@ before `%hold!`; `make check` runs 25 programs with the library as it is.)
 
     $ tower debug --replay back.replay
     error: cannot share 1 0
-      0 in share (back.scm:21): divisor = 0, x = 1
+      0 in share (back.scm:21): x = 1, divisor = 0
     1> ,when divisor                      where did it get this value?
     1> ,back 2                            two steps earlier
     1> ,when (cart-total cart)            the last write to this field, long ago
