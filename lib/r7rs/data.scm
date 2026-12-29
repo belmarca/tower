@@ -83,11 +83,11 @@
                   ((and (= (bitwise-and code 1) 1) (not (= code 1))) (loop (+ at 3) (bitwise-or kinds 2)))
                   (else
                    (let ((code (if (= code 1) (%address-code (word->value (load (+ (slots-start entries) (shift-left at 3))))) code)))
-                     (let search ((i (unsigned-shift-right code 1)))
+                     (let search ((i (unsigned-shift-right code 1)) (left mask))   ; one round: see `place!' in lib/srfi/69.sld
                        (let ((entry (+ (slots-start index) (shift-left (bitwise-and i mask) 3))))
                          (if (< (fixnum->word (word->value (load entry))) 0)
                              (store! entry (value->word (word->fixnum (bitwise-or (shift-left code 29) at))))
-                             (search (+ i 1)))))
+                             (if (> left 0) (search (+ i 1) (- left 1))))))
                      (loop (+ at 3) (bitwise-or kinds (if (= (fixnum->word (word->value (load (+ (slots-start entries) (shift-left (+ at 2) 3))))) 1) 1 0)))))))))))
 
 (define (identity-ref t x default)

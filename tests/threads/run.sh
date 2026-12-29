@@ -25,6 +25,7 @@ fi
 "$root/bin/tower" -c "$here/old.scm" -o "$tmp/old.c" || exit 1
 "$root/bin/tower" -c "$here/fair.scm" -o "$tmp/fair.c" || exit 1
 "$root/bin/tower" -c "$here/priorities.scm" -o "$tmp/priorities.c" || exit 1
+"$root/bin/tower" -c "$here/tables.scm" -o "$tmp/tables.c" || exit 1
 "$root/bin/tower" -c "$here/records.scm" -o "$tmp/records.c" && [ "$(grep -c '[^_]RECORD_DOUBLE' "$tmp/records.c")" -ge 7 ] ||
     { echo "FAILED: records.scm does not compile, or not all of its 7 fields are raw"; exit 1; }
 
@@ -44,6 +45,7 @@ variant ports-races "-O1 -g -fsanitize=thread" ports &
 variant cleanup-tiny "-O2 -DBLOCK_BYTES=32768" cleanup &
 variant cleanup-races "-O1 -g -fsanitize=thread" cleanup &
 variant seeing -O2 seeing &
+variant tables-tiny "-O2 -DBLOCK_BYTES=32768" tables &
 wait
 variant fair-tiny "-O2 -DBLOCK_BYTES=32768" fair &
 variant fair-races "-O1 -g -fsanitize=thread" fair &
@@ -102,6 +104,12 @@ for cores in 1 2 3 ""; do
         { failed=$((failed + 1)); echo "FAILED: seeing, cores: ${cores:-all}"; show "$tmp/out"; }
 done
 echo "threads: seeing done"
+# Threads that change a table without a mutex: every call ends.
+for cores in 1 3 ""; do
+    TOWER_CORES=$cores "$limited" 100 "$tmp/tables-tiny" >"$tmp/out" 2>&1 && [ "$(grep -c '^ok ' "$tmp/out")" = 2 ] ||
+        { failed=$((failed + 1)); echo "FAILED: tables, cores: ${cores:-all}"; show "$tmp/out"; }
+done
+echo "threads: tables done"
 # Nobody starves: if somebody does, this does not end.
 for v in fair-tiny fair-races; do
     for cores in 1 3 ""; do
