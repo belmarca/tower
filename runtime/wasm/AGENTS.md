@@ -76,7 +76,7 @@ words), and the parts of `src/backend-c.scm` that both use: `place-tests`, `segm
 `runtime-procedures` in `src/prims.scm` lists what a runtime must provide. `docs/BACKENDS.md` says what any target needs.
 
 The way through the compiler for `--wasm`: `src/driver.scm` sets `wasm?` and `host-target`; `src/compile.scm` adds `lib/collector.scm` and keeps four low-level procedures that
-the runtime calls by name (`%hash-bytes %find-symbol %copy-reachable! %copy-symbol-values!`); `generate-wasm` does the rest.
+the runtime calls by name (`%hash-bytes %find-symbol %copy-reachable! %copy-symbol-values!`); `wasm-generate` does the rest.
 
     build/tower-compiler prog.scm --library lib/ --wasm -o prog.wasm        # the core language
     build/tower-r7rs     prog.scm --library lib/ --wasm -o prog.wasm        # R7RS
@@ -135,7 +135,7 @@ A header is `count << 16 | kind << 8 | 0x0D`. So:
 `0xC8C8C8C8`; as `i32.shr_u` takes its amount modulo 32, it is `(i32.and (i32.shr_u (i -926365496) (i32.wrap_i64 w)) (i 1))`. Others, infinities and NaN too, get a box (kind 17).
 WebAssembly has `i64.rotl` and `i64.reinterpret_f64`, so encoding is three instructions.
 
-**Code addresses do not exist in WebAssembly.** A function that is to be called indirectly gets a *slot* in a table (`slot-of`). In a closure stands `8 * slot`, which looks like a fixnum to the
+**Code addresses do not exist in WebAssembly.** A function that is to be called indirectly gets a *slot* in a table (`wasm-slot-of`). In a closure stands `8 * slot`, which looks like a fixnum to the
 collector. In a frame stands `8 * slot + 4`, with tag `100`. `(slot-in w)` = `w >> 3` serves both. Slot 0 is none, so that a mistake traps.
 
 Only functions whose address is taken get a slot; direct calls name the function. This keeps the table small and lets the engine inline.
@@ -185,16 +185,16 @@ the program runs, except helpers. `_start` returns only when the program ends or
 C (see [Speed](#21-speed-and-size)). In return, the program's stack is a plain array.
 
 **Loops** within a segment are real `loop`s with locals, and as fast as WebAssembly is. A loop whose body makes a non-tail call that then jumps back must be a function of its own (`loops-after-call?`), since nobody can jump into
-the middle of another function. `labels-around` says which labels a `br` can reach; all others go by `jump-to-label`.
+the middle of another function. `wasm-labels-around` says which labels a `br` can reach; all others go by `wasm-jump-to-label`.
 
 **Joins.** `(join j (params) after body)` becomes `(block j body...) after...`: a jump is `br`, and falls out of the block into `after`. In segments other than the entry, a large `after` (over 40 operations) is not copied; they
 jump to one function for it. Without this the code grows exponentially with nested joins; with too low a limit there are too many small functions.
 
-**Parameters in parallel.** A `goto` assigns all variables of a loop as if at once: `assign-all!` uses temporary locals only if a variable is read after it was written. The classical bug is `(loop b a)`.
+**Parameters in parallel.** A `goto` assigns all variables of a loop as if at once: `wasm-assign-all!` uses temporary locals only if a variable is read after it was written. The classical bug is `(loop b a)`.
 
 **Doubles.** A variable that is always a double is an `f64` local, `flonum-var?`. In frames it is a word, so it may need a box: this allocation must be in the cost for the space test.
 
-**After the last instruction there is an `unreachable`** (`define-function!` puts it there). All our code ends by a jump, but the validator wants a function's end to have the right stack: an unreachable end fits any type.
+**After the last instruction there is an `unreachable`** (`wasm-define-function!` puts it there). All our code ends by a jump, but the validator wants a function's end to have the right stack: an unreachable end fits any type.
 
 ## 7. The test for space
 
@@ -204,7 +204,7 @@ At its start a function knows how many words its straight code may allocate (`se
 test. If not:
 
 - **nothing has happened yet**, all it has are its parameters;
-- they are pushed as a frame that *calls this same function again with them* (`retry-function`, one pair of functions for each signature: one saves, `restart` calls again);
+- they are pushed as a frame that *calls this same function again with them* (`wasm-retry-function`, one pair of functions for each signature: one saves, `restart` calls again);
 - `$pause` collects, or switches threads, and then returns into the top frame like to any other.
 
 So there is one place where a collection can happen, all live values are in memory, no stack maps are needed, no safepoints, no shadow stack, no registration of roots.
@@ -215,9 +215,9 @@ Details that matter:
   of any call that a program can contain (255).
 - **Compare signed** (`i32.lt_s`). `sp - hp - bytes` can be negative, and then unsigned it is huge: "plenty of room".
 - **Loops that allocate test in each turn**, by jumping to the function for this loop, which makes the same test and collects.
-- **The test is also the clock.** With threads, `limit` is set higher than needed, as an alarm: after each quarter of a megabyte a test fails "in vain", and `$pause` looks at the time. In a program that can start threads, each test also moves the limit by 16 bytes (`emit-tick!`), so
+- **The test is also the clock.** With threads, `limit` is set higher than needed, as an alarm: after each quarter of a megabyte a test fails "in vain", and `$pause` looks at the time. In a program that can start threads, each test also moves the limit by 16 bytes (`wasm-emit-tick!`), so
   that a loop that allocates nothing gives way after 16384 turns. Programs without threads (`threaded?` is false) do not pay.
-- **A runtime function that allocates has the same duty**: `(space-for bytes)` first, before any effect, with its parameters as they were. `allocate-object` begins with it. If you need two allocations, ask for the sum.
+- **A runtime function that allocates has the same duty**: `(space-for bytes)` first, before any effect, with its parameters as they were. `wasm-allocate-object` begins with it. If you need two allocations, ask for the sum.
 - **Something that has an effect and must wait** (a `%read` whose file is not ready) uses `start-over`: it goes the same way as a failed test, but `$pause` gets a negative number, which means "wait for this file".
 
 Errors here do not show at once. They need a collection at the wrong moment. The tests with a tiny first space or many allocations are there for that.
@@ -231,9 +231,9 @@ Three ways, the first that fits:
 3. **All else**: arguments go to memory at `more`, their number to the global `argc`, and `$call-other` sorts it out: a rest parameter, a `case-lambda`, a wrong number, no procedure at all.
 
 `return_call_indirect` checks the signature when it runs. A mismatch is a trap of the engine, `indirect call signature mismatch` or `null function or function signature mismatch`: this always is a bug of the compiler, never of the program. The kind byte and the signature of the
-function in the slot must say the same: `closure-code-slot` chooses the typed entry if the kind says how many arguments, and the *general function*, which reads `more`, if not.
+function in the slot must say the same: `wasm-closure-code-slot` chooses the typed entry if the kind says how many arguments, and the *general function*, which reads `more`, if not.
 
-The *general function* of a procedure (`general-function`) is made only if somebody needs its address. It compares `argc` for each clause and jumps to the entry. So a procedure with a typed entry never looks at `argc`.
+The *general function* of a procedure (`wasm-general-function`) is made only if somebody needs its address. It compares `argc` for each clause and jumps to the entry. So a procedure with a typed entry never looks at `argc`.
 
 **`case-lambda`** has an entry for each clause, and shares one closure: `[code for the usual number][clauses][code for any other]`. See `src/clauses.scm`.
 
@@ -352,16 +352,16 @@ Programs are a quarter larger with descriptions, and not slower.
 - **`i32.const` for addresses above 2 GB** must be written as the negative number.
 - **Types are a list without duplicates**, by signature. A signature is a string here, `"iiL>L"`, and thus a key.
 - **Blocks have the type "nothing"** (`0x40`) with us, and values go through locals. Only `choose` (an `if` with a value) has a type. This makes everything simpler, and engines turn locals into registers in any case.
-- **`br` counts the enclosing blocks**, and each `if` is one, too. `label-depth` does it; labels are any objects, compared with `eq?`. An `if` pushes `#f`.
+- **`br` counts the enclosing blocks**, and each `if` is one, too. `wasm-label-depth` does it; labels are any objects, compared with `eq?`. An `if` pushes `#f`.
 - **Locals** are declared in groups `(count type)`; we write each alone, one byte more. All start as zero.
 - **`select` evaluates both operands**: only for trees without effects and without traps. `choose` evaluates one.
-- **A tree may be written several times** if it has no effects: `word-of` returns such trees, and `(kind? w k)` uses `w` twice. For anything that is not a local or a constant use `in-local`. Doing this wrong does not break the program, it makes it slow.
+- **A tree may be written several times** if it has no effects: `wasm-word-of` returns such trees, and `(kind? w k)` uses `w` twice. For anything that is not a local or a constant use `wasm-in-local`. Doing this wrong does not break the program, it makes it slow.
 - `memory.copy` handles overlap. Its operands are target, source, number.
 - `return_call` is `0x12`, `return_call_indirect` `0x13` (18 and 19 in the table). `memory.copy` is `0xFC 10 0 0`, `memory.fill` `0xFC 11 0`.
 - Alignment in a load is a hint, as a power of two. It never traps. Say the truth.
 - Loads at an offset are computed with 33 bits: base and offset do not wrap around. A "negative" base with an offset is out of bounds, not at the top. This is why `car` subtracts.
 
-**Functions refer to each other**, so an index is given when a function is first mentioned (`new-function`), and its code is written later (`later!`). The list of what remains is worked off until it is empty. As closures in the static data can be the only ones that mention a function, data and code are repeated until there is nothing new.
+**Functions refer to each other**, so an index is given when a function is first mentioned (`wasm-new-function`), and its code is written later (`wasm-later!`). The list of what remains is worked off until it is empty. As closures in the static data can be the only ones that mention a function, data and code are repeated until there is nothing new.
 
 **Write the module in the same order each time**: tables that are traversed in an order that depends on addresses give another module each time. The test that the compiler, compiled by itself, writes the *same bytes* finds this at once, and nearly everything else, too.
 
@@ -370,7 +370,7 @@ Programs are a quarter larger with descriptions, and not slower.
 We import 20 functions: `fd_write fd_read proc_exit args_sizes_get args_get clock_time_get poll_oneoff path_open fd_close fd_fdstat_get fd_prestat_get fd_prestat_dir_name path_unlink_file path_remove_directory path_create_directory
 path_symlink path_rename path_filestat_get path_readlink fd_readdir`.
 
-- **Errors have WASI's own numbers**, not those of Linux. Programs and messages know Linux. `linux-errors` is the table. The text of each message is in the runtime.
+- **Errors have WASI's own numbers**, not those of Linux. Programs and messages know Linux. `wasm-linux-errors` is the table. The text of each message is in the runtime.
 - **There is no current directory and no root.** Paths are relative to a directory that is already open (a *preopen*), and one finds these by asking `fd_prestat_get` for 3, 4, 5... until it fails. We look for "/" and ".". A path that begins with `/` goes to the first, without the slash; and "/" itself is ".".
 - `path_open` wants rights, flags and look-up flags; most hosts ignore most of the rights. The loader uses one of them to tell reading from writing.
 - `fd_read` and `fd_write` take a list of buffers; one is enough. **They may do less than one asked for.** `fd_write` too.
@@ -511,9 +511,9 @@ What the design makes likely, so think of it first:
 
 | What one would see | What it would be |
 |:--|:--|
-| works with 1000 elements, fails with 100000 | an allocation without `space-for`, which the reserve hides as long as it is small |
+| works with 1000 elements, fails with 100000 | an allocation without `wasm-space-for`, which the reserve hides as long as it is small |
 | `indirect call signature mismatch` | the closure's kind byte and the function in its slot do not agree |
-| a value is replaced by another after some time | a root that is missing in `root-globals`, or an effect before the test for space |
+| a value is replaced by another after some time | a root that is missing in `wasm-root-globals`, or an effect before the test for space |
 
 And in the way of working:
 
@@ -551,7 +551,7 @@ not fit, a wrong count of arguments. `wasm-objdump -d` or `wasm2wat`, if you hav
 
 **A trap.** The engine's stack trace shows only the current segment and `_start`: there are no other frames, all is tail calls. Our own stack has the rest. From the loader: `sp` is not visible, but one can add a `call` to an imported function, or `(call $fatal-string (constant "here\n"))`, in the tree.
 
-**Wrong results after a while.** Suspect the collector. Make the first space tiny (`first-space` in `wasm-runtime.scm`: `#x20000` works, 128 KB), so that it collects much more often. No build is needed for that: copy `src/` and `lib/`, change the copy, let `build/tower-compiler` compile its `src/main.scm` with `--wasm`, and run this compiler in node. If the failure comes earlier or moves, it is a value that was not in memory when a collection happened, or an effect before a test. Then halve the program.
+**Wrong results after a while.** Suspect the collector. Make the first space tiny (`wasm-first-space` in `wasm-runtime.scm`: `#x20000` works, 128 KB), so that it collects much more often. No build is needed for that: copy `src/` and `lib/`, change the copy, let `build/tower-compiler` compile its `src/main.scm` with `--wasm`, and run this compiler in node. If the failure comes earlier or moves, it is a value that was not in memory when a collection happened, or an effect before a test. Then halve the program.
 
 **Different from C.** Compile with both and compare the output of `--ir`: it is the same but for the collector. So the difference is in the back end or the runtime. Try `tests/lib` first, they are small.
 
@@ -567,16 +567,16 @@ Sort by self time, and *count `sleep` and `(idle)`, too*. Divide the time into p
 
 ## 25. Recipes
 
-**A new operation** of the IR (a primitive that is inlined): a line in `define-wasm-templates!`: `(name result check tree)`. `$1` is an operand as a word, `%1` as a double; result `w` word, `d` double, `t` test, `n` nothing. The check must be the same as in `op-templates` of `backend-c.scm`. No loop, no allocation: that is what the runtime is for.
+**A new operation** of the IR (a primitive that is inlined): a line in `wasm-define-templates!`: `(name result check tree)`. `$1` is an operand as a word, `%1` as a double; result `w` word, `d` double, `t` test, `n` nothing. The check must be the same as in `op-templates` of `backend-c.scm`. No loop, no allocation: that is what the runtime is for.
 
-**A new procedure of the runtime**: an entry in `make-runtime`,
+**A new procedure of the runtime**: an entry in `wasm-make-runtime`,
 
     (procedure (name a b) ((x L) (k i))               ; parameters are words; variables with their types
       ,(unless-ok (kind? 'a 16) (trap 'name 'a 'b))    ; checks
       ,(space-for '(i 64))                             ; then the test, before any effect
       ... ,(return-word 'x))
 
-and, if it is new for C too, a line in `runtime-procedures` (`src/prims.scm`). It ends with `return-word` or `return_call`, never with a plain `return`. `(segment $name ...)` is something that is returned to: push it with `push-frame`.
+and, if it is new for C too, a line in `runtime-procedures` (`src/prims.scm`). It ends with `wasm-return-word` or `return_call`, never with a plain `return`. `(segment $name ...)` is something that is returned to: push it with `wasm-push-frame`.
 
 **A new helper** `($name ((p i)) "i" ((k i)) ...)`: called with `call`, ends with `(return ...)`. It must not collect or call Scheme.
 
@@ -586,7 +586,7 @@ and, if it is new for C too, a line in `runtime-procedures` (`src/prims.scm`). I
 
 **A new engine**: a function that returns a host in `tower.js`, a line where the host is chosen, and exceptions in `run.sh` with the reason. For all without node's `fs`, `simpleFiles` suffices.
 
-**A new global of the runtime**: `runtime-globals`. If it holds a Scheme value that can point to the heap, also `root-globals`. If it is forgotten there, it works until the first collection.
+**A new global of the runtime**: `wasm-runtime-globals`. If it holds a Scheme value that can point to the heap, also `wasm-root-globals`. If it is forgotten there, it works until the first collection.
 
 ## 26. What is missing, and ideas
 

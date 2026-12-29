@@ -11,42 +11,42 @@
 
 ;; ---- The program -----------------------------------------------------------------------------------------------------
 
-(define program-assigned '())           ; variables that the program assigns after their definition: a module may not take them
-(define program-libraries '())          ; ((name . hash) ...): the libraries that it contains, and what was in them
-(define program-own-names '())              ; what it defines itself, but names with a #: a module may not take these by accident
+(define wasm-program-assigned '())           ; variables that the program assigns after their definition: a module may not take them
+(define wasm-program-libraries '())          ; ((name . hash) ...): the libraries that it contains, and what was in them
+(define wasm-program-own-names '())              ; what it defines itself, but names with a #: a module may not take these by accident
 
-(define (runtime-names)                     ; what is for js bodies only if the program has some
+(define (wasm-runtime-names)                     ; what is for js bodies only if the program has some
   (remove (let ((of-js (if (null? js-functions) (map car (js-runtime-functions)) '()))) (lambda (name) (memq name of-js)))
           (delete-duplicates (append (map car wasm-runtime) (map (lambda (p) (symbol-append '$ (car p))) runtime-procedures)))))
-(define (keep-all-runtime!) (for-each runtime-function (runtime-names)))
+(define (wasm-keep-all-runtime!) (for-each wasm-runtime-function (wasm-runtime-names)))
 
 ;; What a module is compiled for, and only fits: the compiler and Tower's library, the globals and functions of the runtime, the
 ;; program's libraries, and what it assigns. Not what else the program does: so modules need not be compiled again when that changes.
-(define (interface-hash)
+(define (wasm-interface-hash)
   (content-hash (with-output-to-string
                  (lambda ()
                    (write (list (read-file (string-append library-directory "../build/version"))
                                 (map (lambda (g) (list (car g) (cadr g))) wasm-globals)
-                                (map (lambda (name) (function-signature (runtime-function name))) (runtime-names))
-                                (list more-base wasm-base modules-table)
-                                program-assigned program-libraries program-own-names))))))
+                                (map (lambda (name) (wasm-function-signature (wasm-runtime-function name))) (wasm-runtime-names))
+                                (list wasm-more-base wasm-base wasm-modules-table)
+                                wasm-program-assigned wasm-program-libraries wasm-program-own-names))))))
 ;; (name . number of parameters) of the procedures of the library that have code here: modules call them as what they import.
-(define (exported-entries)
-  (map (lambda (name) (cons name (table-ref parameter-counts name #f)))
-       (filter (lambda (name) (and (table-ref wasm-entries name #f) (table-ref parameter-counts name #f))) library-entries)))
-(define (program-exports)
-  (append (map (lambda (e) (list (string-append "entry:" (symbol->string (car e))) 0 (function-index (entry-function (car e))))) (exported-entries))
+(define (wasm-exported-entries)
+  (map (lambda (name) (cons name (table-ref wasm-parameter-counts name #f)))
+       (filter (lambda (name) (and (table-ref wasm-entries name #f) (table-ref wasm-parameter-counts name #f))) wasm-library-entries)))
+(define (wasm-program-exports)
+  (append (map (lambda (e) (list (string-append "entry:" (symbol->string (car e))) 0 (wasm-function-index (wasm-entry-function (car e))))) (wasm-exported-entries))
           (list (list "memory" 2 0) (list "funcref" 1 0))
           (map (lambda (g i) (list (symbol->string (car g)) 3 i)) wasm-globals (iota (length wasm-globals)))
-          (map (lambda (name) (list (symbol->string name) 0 (function-index (runtime-function name)))) (runtime-names))))
-(define (program-sections)
+          (map (lambda (name) (list (symbol->string name) 0 (wasm-function-index (wasm-runtime-function name)))) (wasm-runtime-names))))
+(define (wasm-program-sections)
   (list (cons "tower" (with-output-to-string
-                       (lambda () (write (list 'tower-base (interface-hash) program-assigned program-libraries program-own-names
-                                      (map (lambda (e) (cons (symbol->string (car e)) (cdr e))) (exported-entries))
+                       (lambda () (write (list 'tower-base (wasm-interface-hash) wasm-program-assigned wasm-program-libraries wasm-program-own-names
+                                      (map (lambda (e) (cons (symbol->string (car e)) (cdr e))) (wasm-exported-entries))
                                       (and (pair? names-to-keep) (map symbol->string names-to-keep)))))))))
 
 ;; The section "tower" of a program, as a datum. Names of entries are strings: one may start with ##.
-(define (read-interface path)
+(define (wasm-read-interface path)
   (define bytes (read-file path))
   (define position 8)
   (define (byte!) (let ((b (byte-ref bytes position))) (set! position (+ position 1)) b))
@@ -60,50 +60,50 @@
 
 ;; ---- A module ------------------------------------------------------------------------------------------------------------
 
-(define module-imports '())             ; functions of the program that it calls, the last one first
-(define module-symbols (make-table))    ; index of a symbol in the data -> the number of its global
-(define module-symbol-list '())         ; those indices, the last one first
-(define module-interface #f)            ; the program's: (hash assigned libraries names)
+(define wasm-module-imports '())             ; functions of the program that it calls, the last one first
+(define wasm-module-symbols (make-table))    ; index of a symbol in the data -> the number of its global
+(define wasm-module-symbol-list '())         ; those indices, the last one first
+(define wasm-module-interface #f)            ; the program's: (hash assigned libraries names)
 
-(define (new-import name signature)
-  (let ((f (make-function name signature #f #f #f)))
-    (set! module-imports (cons f module-imports))
+(define (wasm-new-import name signature)
+  (let ((f (make-wasm-function name signature #f #f #f)))
+    (set! wasm-module-imports (cons f wasm-module-imports))
     f))
-(define (start-side-module!)
+(define (wasm-start-side-module!)
   (set! wasm-late-calls '()) (set! wasm-slot-count 0)        ; slots are counted from where the loader puts them
-  (set! module-imports '()) (set! module-symbols (make-table)) (set! module-symbol-list '())
+  (set! wasm-module-imports '()) (set! wasm-module-symbols (make-table)) (set! wasm-module-symbol-list '())
   (set! wasm-globals (append wasm-globals '((data-base i 0 #f) (data64 L 0 #f) (table-base i 0 #f) (code64 L 0 #f) (blame L 0 #t)))))
 
 ;; Trees for what a module does not know when it is compiled.
-(define (code-word tree n) (if side-module `(i64.add (global.get code64) (l ,n)) tree))        ; n: 8 * slot, plus the tag in frames
-(define (module-description n) `(i64.add (global.get blame) (l ,(* 256 n))))
-(define (symbol-at? array index tag) (and (= tag 2) (equal? (vector-ref (array-words array) index) (header-word 4 3))))
-(define (module-symbol index)           ; the address of the symbol that is there in our data, or in its place
-  `(global.get ,(or (table-ref module-symbols index #f)
-                    (let ((g (+ (length wasm-globals) (table-count module-symbols))))
-                      (table-set! module-symbols index g)
-                      (set! module-symbol-list (cons index module-symbol-list))
+(define (wasm-code-word tree n) (if wasm-side-module `(i64.add (global.get code64) (l ,n)) tree))        ; n: 8 * slot, plus the tag in frames
+(define (wasm-module-description n) `(i64.add (global.get blame) (l ,(* 256 n))))
+(define (wasm-symbol-at? array index tag) (and (= tag 2) (equal? (vector-ref (array-words array) index) (header-word 4 3))))
+(define (wasm-module-symbol index)           ; the address of the symbol that is there in our data, or in its place
+  `(global.get ,(or (table-ref wasm-module-symbols index #f)
+                    (let ((g (+ (length wasm-globals) (table-count wasm-module-symbols))))
+                      (table-set! wasm-module-symbols index g)
+                      (set! wasm-module-symbol-list (cons index wasm-module-symbol-list))
                       g))))
-(define (module-pointer index tag array)
+(define (wasm-module-pointer index tag array)
   (cond ((eq? array wasm-info) (error "WebAssembly: code cannot point to a description"))
-        ((symbol-at? array index tag) `(i64.extend_i32_u (i32.add ,(module-symbol index) (i ,tag))))
+        ((wasm-symbol-at? array index tag) `(i64.extend_i32_u (i32.add ,(wasm-module-symbol index) (i ,tag))))
         (else `(i64.add (global.get data64) (l ,(+ (* 8 index) tag))))))
 
 ;; The data: what the program's has, then descriptions and the code table, and what `_load' works with: where addresses of the
 ;; data are (u32 each), where words of slots are, where pointers to symbols are and which (two u32), and where the symbols'
 ;; addresses are put.
-(define (finish-side-module! port)
+(define (wasm-finish-side-module! port)
   (define data-array (image-data c-image))
   (define main (image-closure! c-image '%main))
-  (define data (new-bytes))
+  (define data (wasm-new-bytes))
   (define pointers '())                 ; byte positions
   (define codes '())
   (define symbol-uses '())              ; (position . index of the symbol)
   (define (array->list a) (let loop ((i (- (array-size a) 1)) (l '())) (if (< i 0) l (loop (- i 1) (cons (vector-ref (array-words a) i) l)))))
   (define (entry-of w)                  ; of a word of the image: a slot is found, which may give more to do
     (match w
-      (('code label) (list 'slot (closure-code-slot label)))
-      (('other-code label) (list 'slot (slot-of (general-function label))))
+      (('code label) (list 'slot (wasm-closure-code-slot label)))
+      (('other-code label) (list 'slot (wasm-slot-of (wasm-general-function label))))
       (_ w)))
   (define (drain!) (when (pair? wasm-todo) (let ((write! (car wasm-todo))) (set! wasm-todo (cdr wasm-todo)) (write!) (drain!))))
   (define entries
@@ -115,32 +115,32 @@
   (define info-offset (* 8 (length entries)))
   (define (offset-of array index tag) (+ (if (eq? array wasm-info) info-offset 0) (* 8 index) tag))
   (define (put-entry! w)
-    (define position (bytes-fill data))
+    (define position (wasm-bytes-fill data))
     (match w
-      (('raw high low) (put-word! data high low))
-      (('slot n) (set! codes (cons position codes)) (put-word! data 0 (* 8 n)))
+      (('raw high low) (wasm-put-word! data high low))
+      (('slot n) (set! codes (cons position codes)) (wasm-put-word! data 0 (* 8 n)))
       (('pointer index tag array)
-       (if (and (not (eq? array wasm-info)) (symbol-at? array index tag))
-           (begin (module-symbol index) (set! symbol-uses (cons (cons position index) symbol-uses)) (put-word! data 0 0))
-           (begin (set! pointers (cons position pointers)) (put-word! data 0 (offset-of array index tag)))))))
+       (if (and (not (eq? array wasm-info)) (wasm-symbol-at? array index tag))
+           (begin (wasm-module-symbol index) (set! symbol-uses (cons (cons position index) symbol-uses)) (wasm-put-word! data 0 0))
+           (begin (set! pointers (cons position pointers)) (wasm-put-word! data 0 (offset-of array index tag)))))))
   (for-each put-entry! entries)
   (for-each put-entry! infos)
-  (for-each (lambda (s) (module-symbol (cadr s))) (map cdr (table->list (image-symbols c-image))))       ; those that nobody mentions, too
-  (let ((code-table-offset (bytes-fill data)) (rows (code-table-rows)))
+  (for-each (lambda (s) (wasm-module-symbol (cadr s))) (map cdr (table->list (image-symbols c-image))))       ; those that nobody mentions, too
+  (let ((code-table-offset (wasm-bytes-fill data)) (rows (wasm-code-table-rows)))
     (define (half word)                 ; of a row, at the current position plus `at'
       (lambda (at)
         (match word
-          (('pointer index tag array) (set! pointers (cons (+ (bytes-fill data) at) pointers)) (offset-of array index tag))
+          (('pointer index tag array) (set! pointers (cons (+ (wasm-bytes-fill data) at) pointers)) (offset-of array index tag))
           (('raw _ low) low)
           (_ 0))))
     (for-each (lambda (r)
-                (cond ((not r) (put-word! data 0 0))
-                      ((eq? (car r) 1) (put-word! data 0 1))
-                      (else (let* ((description ((half (car r)) 0)) (names ((half (cdr r)) 4))) (put-word! data names description)))))
+                (cond ((not r) (wasm-put-word! data 0 0))
+                      ((eq? (car r) 1) (wasm-put-word! data 0 1))
+                      (else (let* ((description ((half (car r)) 0)) (names ((half (cdr r)) 4))) (wasm-put-word! data names description)))))
               (vector->list rows))
-    (let* ((symbols (reverse module-symbol-list))
+    (let* ((symbols (reverse wasm-module-symbol-list))
            (numbers (let ((t (make-table))) (for-each (lambda (index k) (table-set! t index k)) symbols (iota (length symbols))) t))
-           (pointers-offset (bytes-fill data))
+           (pointers-offset (wasm-bytes-fill data))
            (codes-offset (+ pointers-offset (* 4 (length pointers))))
            (uses-offset (+ codes-offset (* 4 (length codes))))
            (linked-offset (+ uses-offset (* 8 (length symbol-uses))))
@@ -149,15 +149,15 @@
                           (map (lambda (index) (* 8 index)) symbols))))       ; where the symbols are; then their addresses
       (let loop ((l words))
         (when (pair? l)
-          (put-word! data (if (pair? (cdr l)) (cadr l) 0) (car l))
+          (wasm-put-word! data (if (pair? (cdr l)) (cadr l) 0) (car l))
           (loop (if (pair? (cdr l)) (cddr l) '()))))
-      (write-module! port data
+      (wasm-write-module! port data
                      (list (length entries) (vector-length rows) code-table-offset (+ (* 8 (cadr main)) 2) info-offset
                            pointers-offset (length pointers) codes-offset (length codes) uses-offset (length symbol-uses) linked-offset
                            (length symbols))))))
 
 ;; The function `_load', and all the rest of the module. layout: the list above.
-(define (write-module! port data layout)
+(define (wasm-write-module! port data layout)
   (define data-words (list-ref layout 0))
   (define slot-count (list-ref layout 1))
   (define code-table-offset (list-ref layout 2))
@@ -171,7 +171,7 @@
   (define use-count (list-ref layout 10))
   (define linked-offset (list-ref layout 11))
   (define symbol-count (list-ref layout 12))
-  (define load (new-function "_load" ">L"))
+  (define load (wasm-new-function "_load" ">L"))
   (define (data-at offset) `(i32.add (global.get data-base) (i ,offset)))
   (define (over offset count size statements)      ; i goes through a list of the data
     (let ((done (list 'done)) (again (list 'again)))
@@ -200,20 +200,20 @@
                 (i32.store 0 p (i32.add (i32.load 0 (i32.add (global.get data-base) (i32.load 4 i))) (i 2)))))
       (call $register-module (global.get data-base) ,(data-at (* 8 data-words)) (global.get table-base) (i ,slot-count) ,(data-at code-table-offset))
       (return (i64.extend_i32_u ,(data-at main-offset)))))
-  (define-function! load '(i i i) '(i end p) statements)
-  (let ((imported (reverse module-imports)) (defined (reverse wasm-functions))
+  (wasm-define-function! load '(i i i) '(i end p) statements)
+  (let ((imported (reverse wasm-module-imports)) (defined (reverse wasm-functions))
         (given (list-tail wasm-globals (- (length wasm-globals) 5))) (runtime (list-head wasm-globals (- (length wasm-globals) 5))))
-    (number-functions! imported defined)
-    (write-sections port
+    (wasm-number-functions! imported defined)
+    (wasm-write-sections port
       (append (list (list "base" "memory" 2 #f) (list "base" "funcref" 1 #f))
               (map (lambda (g) (list "base" (symbol->string (car g)) 3 (list (cadr g) #t))) runtime)
               (map (lambda (g) (list "module" (symbol->string (car g)) 3 (list (cadr g) #f))) (list-head given 4))
-              (map (lambda (f) (list "base" (function-name f) 0 (function-signature f))) imported))
+              (map (lambda (f) (list "base" (wasm-function-name f) 0 (wasm-function-signature f))) imported))
       defined #f #f
       (cons (list 'blame 'L 0 #t) (map (lambda (k) (list #f 'i 0 #t)) (iota symbol-count)))
-      (list (list "_load" 0 (function-index load)))
-      (list 'global (global-index 'table-base)) (reverse wasm-slots)
-      (list 'global (global-index 'data-base)) data
+      (list (list "_load" 0 (wasm-function-index load)))
+      (list 'global (wasm-global-index 'table-base)) (reverse wasm-slots)
+      (list 'global (wasm-global-index 'data-base)) data
       (list (cons "tower" (with-output-to-string
-                           (lambda () (write (list 'tower-module (car module-interface) (bytes-fill data) slot-count)))))
-            (cons "needs" (string-append* (map (lambda (name) (string-append (symbol->string name) "\n")) module-needs)))))))
+                           (lambda () (write (list 'tower-module (car wasm-module-interface) (wasm-bytes-fill data) slot-count)))))
+            (cons "needs" (string-append* (map (lambda (name) (string-append (symbol->string name) "\n")) wasm-module-needs)))))))

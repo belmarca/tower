@@ -100,8 +100,8 @@
        %features))
 
 (define (compile-r7rs-file path)          ; returns the IR
-  (cond (side-module (compile-r7rs-module path))
-        (with-modules? (compile-r7rs-base path))
+  (cond (wasm-side-module (compile-r7rs-module path))
+        (wasm-with-modules? (compile-r7rs-base path))
         (else
          (expand-r7rs-file path #t
            (lambda (library literals program exported)
@@ -126,10 +126,10 @@
         ;; With --keep, what is kept of the libraries is what the program uses and the list, which is what its modules need.
         (set! optional-names (if (null? names-to-keep) '() (defined-names module-theirs)))
         (for-each (lambda (i) (note-assignments! (if (eq? (car i) 'define) (caddr i) i))) (append library items))
-        (set! program-assigned (table-keys names))
-        (set! program-own-names (filter global-name? (defined-names items)))
-        (set! library-entries (remove (lambda (name) (table-ref names name #f)) (delete-duplicates (append (defined-names library) (defined-names module-theirs)))))
-        (set! program-libraries (map (lambda (name) (cons name (library-hash name))) (table-keys library-forms)))
+        (set! wasm-program-assigned (table-keys names))
+        (set! wasm-program-own-names (filter global-name? (defined-names items)))
+        (set! wasm-library-entries (remove (lambda (name) (table-ref names name #f)) (delete-duplicates (append (defined-names library) (defined-names module-theirs)))))
+        (set! wasm-program-libraries (map (lambda (name) (cons name (library-hash name))) (table-keys library-forms)))
         (compile-items (append library literals) (then-exit items)
                        (delete-duplicates
                         (if (null? names-to-keep)
@@ -139,11 +139,11 @@
 
 ;; A module for such a program. The library, and the libraries that the program contains, are its: we only need to know them.
 (define (compile-r7rs-module path)
-  (set! module-interface (read-interface side-module))
-  (for-each (lambda (e) (table-set! base-entries (string->symbol (car e)) (cdr e))) (list-ref module-interface 4))
-  (if (list-ref module-interface 5)
-      (begin (set! module-kept (make-table))
-             (for-each (lambda (name) (table-set! module-kept (string->symbol name) #t)) (list-ref module-interface 5))))
+  (set! wasm-module-interface (wasm-read-interface wasm-side-module))
+  (for-each (lambda (e) (table-set! wasm-base-entries (string->symbol (car e)) (cdr e))) (list-ref wasm-module-interface 4))
+  (if (list-ref wasm-module-interface 5)
+      (begin (set! wasm-module-kept (make-table))
+             (for-each (lambda (name) (table-set! wasm-module-kept (string->symbol name) #t)) (list-ref wasm-module-interface 5))))
   (set! warn-unbound (lambda (symbol where) (void)))      ; what is not ours is the program's, or another module's
   (set! module-mark (string-append (number->string (content-hash (read-file path))) "."))
   (set! literal-prefix (string-append "literal:" module-mark))
@@ -151,7 +151,7 @@
     (lambda (library literals program exported)
       ;; Procedures of a library may be inlined here: so the program must have the same one.
       (for-each (lambda (name)
-                  (let ((theirs (assoc name (caddr module-interface))))
+                  (let ((theirs (assoc name (caddr wasm-module-interface))))
                     (if (not (and theirs (= (cdr theirs) (library-hash name))))
                         (begin (write-string "error: the program that this is a module for does not contain the same library " stderr)
                                (write name stderr) (newline stderr) (exit 65)))))
@@ -159,13 +159,13 @@
       ;; A module's definitions are variables for all, as with `load'. A full name of Gerbil's, with a #, says whose it is; another one that the
       ;; program has too would take its variable.
       (for-each (lambda (name)
-                  (if (and (global-name? name) (memq name (cadddr module-interface)))
+                  (if (and (global-name? name) (memq name (cadddr wasm-module-interface)))
                       (begin (write-string (string-append "error: " path ": the program defines " (symbol->string (%without-prefix name))
                                                           " too: the module would take its variable\n") stderr)
                              (exit 65))))
                 (defined-names module-items))
       (set! optional-names '()) (set! kept-names '()) (set! keep-all? #t)
-      (set! assigned-elsewhere (cadr module-interface))
+      (set! assigned-elsewhere (cadr wasm-module-interface))
       (set! library-procedures '())     ; we do not link to them: they are variables of another module
       (compile-module (append library (without-definitions (defined-again module-theirs) module-theirs)) (append literals module-items)))))
 ;; A record type and its constructor may have one name, and what is defined twice is nothing to inline: it is left to the variable.
@@ -285,7 +285,7 @@
       ;; Until the program or one of its libraries asks for them; or the option --r7rs does, for all programs.
       (set! complex-numbers (if (eq? compiler-language 'r7rs-strict) 'wanted 'possible))
       (set! makes-complex? #f)
-      (let* ((items (expand-program forms main)) (evaluates? (and (not side-module) (uses-eval? items)))
+      (let* ((items (expand-program forms main)) (evaluates? (and (not wasm-side-module) (uses-eval? items)))
              (stubs? (and with-eval? no-eval? evaluates?))
              (eval-items (cond (stubs? (r7rs-library-file "no-eval.scm" 'in-program))
                                ((and with-eval? evaluates?) (r7rs-library-file "eval.scm" 'in-program))
@@ -298,7 +298,7 @@
         (set! optional-names (if evaluates? '() (defined-names (if (and with-eval? no-eval?) (append theirs items) theirs))))
         (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))
         (set! module-theirs theirs)
-        (when side-module
+        (when wasm-side-module
           (set! module-items (split-clauses (at-run-time items))))
         (f library
            (reverse literal-items)

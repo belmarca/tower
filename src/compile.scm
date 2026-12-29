@@ -187,7 +187,7 @@
                           (expand-part "eval.scm")
                           (expand-part "low.scm")
                           (if wasm? (append (expand-part "collector.scm") (expand-part "js.scm")) '())
-                          (if (and wasm? (or with-modules? side-module)) (expand-part "modules.scm") '())
+                          (if (and wasm? (or wasm-with-modules? wasm-side-module)) (expand-part "modules.scm") '())
                           (expand-part "wrappers.scm")
                           (fixed-wrappers)))))))
     (set! library-procedures (defined-names items))
@@ -371,7 +371,7 @@
   (let ((items (optimize-module library program (optional-in program))))
     (set! executable? for-executable?)   ; the main program of one
     (let ((lowered (lower-module library items)))
-      (if side-module (note-needs library lowered))
+      (if wasm-side-module (note-needs library lowered))
       lowered)))
 
 (define (optimize-module library program optional)
@@ -380,7 +380,7 @@
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) assigned-elsewhere)
-  (if side-module                       ; what the program has set up, it has: and of the literals only those that are still mentioned
+  (if wasm-side-module                       ; what the program has set up, it has: and of the literals only those that are still mentioned
       (without-unused-literals (cdr (optimize-parts (linkable library) program kept-names optional)))
       (cdr (optimize-parts (linkable library) (append (host-setup) program) kept-names optional))))
 
@@ -394,11 +394,11 @@
     (cond ((symbol? x)
            (if (and (table-ref of-the-library x #f) (not (table-has? seen x)))
                (begin (table-set! seen x #t)
-                      (if (and module-kept (not (table-ref module-kept x #f)))
+                      (if (and wasm-module-kept (not (table-ref wasm-module-kept x #f)))
                           (begin (write-string (string-append "error: the program that this is a module for was made with --keep, and its list lacks "
                                                               (symbol->string x) "\n") stderr)
                                  (exit 65)))
-                      (set! module-needs (cons x module-needs)))))
+                      (set! wasm-module-needs (cons x wasm-module-needs)))))
           ((and (pair? x) (not (eq? (car x) 'quote))) (visit (car x)) (visit (cdr x))))))
 
 ;; A module's compiler reads the library and may inline from it, and so has the literals of the whole library too. Those that no
@@ -431,9 +431,9 @@
   (define roots (names-of-others library items))
   (note-library-types! library)
   (for-each (lambda (i) (check-calls i #f)) items)
-  (if side-module                       ; what the program has and nobody here assigns is called as in one file
+  (if wasm-side-module                       ; what the program has and nobody here assigns is called as in one file
       (for-each (lambda (name) (let ((g (global-info name))) (if (and (global-procedure? g) (= (global-sets g) 0)
-                                                                     (eqv? (length (caddr (global-value g))) (table-ref base-entries name #f)))
+                                                                     (eqv? (length (caddr (global-value g))) (table-ref wasm-base-entries name #f)))
                                                                 (set-global-linked?! g #t))))
                 (defined-names library)))
   (if (not (or open-calls? interactive?))
