@@ -144,7 +144,9 @@ extern _Thread_local struct processor vm __attribute__((tls_model("local-exec"))
 #endif
 
 typedef CONVENTION word (*segment)(REGISTERS);
-#define DECLARE(name)   CONVENTION word name(REGISTERS)
+/* By a type, so that GCC need not make the parameters of each: a large program declares 90,000, in its part with the data 0.4 GB. */
+typedef CONVENTION word segment_type(REGISTERS);
+#define DECLARE(name)   extern segment_type name
 #define SEGMENT(name)   PIECE_CODE CONVENTION word name(REGISTERS)
 
 /* The library is divided into pieces: below. Its C defines DIVIDED, and PIECE to be the number of the present one. */
