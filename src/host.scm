@@ -157,7 +157,7 @@
        (if (> (length (cadr type)) 16) (bad "at most 16 parameters"))
        (for-each (lambda (t) (check-type t 'callback-parameter form)) (cadr type))
        (check-type (caddr type) 'callback-result form)
-       (check-if-escape (cdddr type) (caddr type) form))
+       (check-if-escape (delete 'sync (cdddr type)) (caddr type) form))
       ((promise)
        (if (not (and wasm? (within? 'result) (well-formed? 2) (null? (cddr type)))) (bad "promise is only for results of js bodies"))
        (check-type (cadr type) position form))
@@ -183,7 +183,7 @@
                       (else (eq? value #f))))
                    (_ #f))))
         (if (not ok?) (host-error "bad (if-escape value):" form)))))
-(define (if-escape-value rest) (and (pair? rest) (cdr (car rest))))      ; (value) or #f
+(define (if-escape-value rest) (let ((e (find pair? rest))) (and e (cdr e))))      ; (value) or #f. Among what follows the result may be `sync': src/host-js.scm
 
 ;; ---- Parsing ---------------------------------------------------------------------------------------
 

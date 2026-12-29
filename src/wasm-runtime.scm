@@ -60,7 +60,7 @@
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
     ,@(if (null? js-functions) '()
-          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0)))
+          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0) (idle i 0)))
     (descriptions i ,descriptions) (code-table i ,code-table) (code-count i ,code-count)))      ; `For debuggers' in backend-wasm.scm
 
 ;; Pieces of trees. w: a tree for a word, without effects, as it may be there several times.

@@ -88,11 +88,24 @@ The same procedure gives the same function, so `removeEventListener` works. It i
 
 - **During a call**, as by `array.sort(f)`: the procedure runs at once, on top of the call. The `define-host` needs the flag `calls-back`, as for C; without it the function throws in JavaScript.
   That is so also for a handler that the body sets off without meaning to call it, as `el.click()` or `focus()` do: a page reports the exception and goes on, and the handler has not run. Inside, no thread switch happens (`thread-yield` returns at once; output, and input that is there, are no waiting), so waiting (`sleep`,
-  a channel, a promise) is an error; leaving by a continuation made outside is one, too, and so is calling a continuation again. An error that is not handled inside is thrown in JavaScript; if it comes out of the call, it is raised
+  a channel, a promise) is the error "would block in a synchronous call"; leaving by a continuation made outside is one, too, and so is calling a continuation again. An error that is not handled inside is thrown in JavaScript; if it comes out of the call, it is raised
   again in Scheme as it was.
 - **Later**, as by an event or a timer: a new thread runs the procedure, which may wait; JavaScript gets a promise of the result if it is not `void`, and the promise is rejected by an error.
 
 A program that has given JavaScript a procedure does not end when its last form is done, but goes on while JavaScript holds one, until `(exit)`. (In node, when nothing can call anymore, it ends then.)
+
+**At once: `(function (T ...) R sync)`.** An event handler that calls `preventDefault`, a getter, a comparator that is kept, the render function of a framework: they are called when the program is not in a call, and the caller cannot
+take a promise. With `sync` after the result type, the function answers at once then, too:
+
+```scheme
+(define-host (on-submit! (e element) (f (function (element) void sync))) void (js "e.addEventListener('submit', f);"))
+(on-submit! form (lambda (event) (prevent-default! event)))
+```
+
+When JavaScript has its turn, the program has saved its threads and returned, so nothing of ours is on the stack: the loader enters it, and the procedure runs in a thread of its own, with the parameters of the program. The rules are those of a call:
+no other thread runs, threads that it makes or wakes run at the next turn, an error that it does not handle is thrown in JavaScript, and waiting is an error, "would block in a synchronous call", also for a mutex that a waiting thread holds.
+Output and files that are ready are no waiting. It may call bodies with `calls-back`, which may call back. During a call, a `sync` function is as any other: a body without `calls-back` cannot call it. After the end of the program it throws.
+Without `sync` nothing changes. The two are different functions, also for one procedure. For C, where a callback is always at once, `sync` says nothing.
 
 **Errors.** An exception is an error in Scheme at the place of the call, with the procedure's name and the message: `boom: bang`. `(js-error-object e)`, of `(tower host)`, is what was thrown, a `js` object. A result of the wrong type is an error, too.
 

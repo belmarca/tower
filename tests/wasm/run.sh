@@ -107,7 +107,7 @@ for engine; do
     else echo "tests/wasm/memory.scm, $engine: FAILED"; : >"$tmp/failed"; fi
 done
 # Programs with js bodies, which C cannot run: their output is in a file. Node, and node as a page, and the others that import modules.
-for test in js js-r7rs js-objects js-promise js-callbacks js-output js-yield js-library; do
+for test in js js-r7rs js-objects js-promise js-callbacks js-output js-yield js-sync js-library; do
     compiler=tower-compiler; case $test in js-r7rs|js-library) compiler=tower-r7rs ;; esac
     build/$compiler tests/wasm/$test.scm --library lib/ --wasm -o "$tmp/$test.wasm" && [ -s "$tmp/$test.js" ] || { echo "tests/wasm/$test.scm: does not compile"; : >"$tmp/failed"; continue; }
     for engine; do
@@ -118,6 +118,12 @@ for test in js js-r7rs js-objects js-promise js-callbacks js-output js-yield js-
         if { timeout 60 node tests/wasm/page.js "$loader" "$tmp/$test.wasm" 2>&1; echo "status $?"; } | same tests/wasm/$test.out; then echo "tests/wasm/$test.scm, as in a page: ok"
         else echo "tests/wasm/$test.scm, as in a page: FAILED"; : >"$tmp/failed"; fi
     done
+done
+# After the end of the program, a sync function throws. Only as in a page: in node, the process ends with the program.
+for engine; do
+    [ "$engine" = node ] || continue
+    if build/tower-compiler tests/wasm/js-ended.scm --library lib/ --wasm -o "$tmp/ended.wasm" && { timeout 60 node tests/wasm/page.js "$loader" "$tmp/ended.wasm" 2>&1; echo "status $?"; } | same tests/wasm/js-ended.out
+    then echo "tests/wasm/js-ended.scm, as in a page: ok"; else echo "tests/wasm/js-ended.scm, as in a page: FAILED"; : >"$tmp/failed"; fi
 done
 # Calls that wait while their functions are collected
 for engine; do

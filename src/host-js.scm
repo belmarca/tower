@@ -86,6 +86,8 @@
       (js-check-value-type type result? form)))
 (define (js-base type) (if (type-is? type 'maybe) (cadr type) type))
 (define (js-function-type? type) (type-is? (js-base type) 'function))
+;; (function (T ...) R sync): what JavaScript gets also answers at once when the program is not in a call
+(define (js-sync-type? type) (and (memq 'sync (cdddr (js-base type))) #t))
 ;; A program that may give JavaScript a procedure: what comes before it, and before the exit at its end
 (define (js-gives-procedures?)
   (any (lambda (f) (any (lambda (p) (js-function-type? (cdr p))) (js-function-params f))) js-functions))
@@ -218,7 +220,8 @@
                           (if (js-function-type? (cdr p))
                               (let* ((type (js-base (cdr p)))
                                      (number `(if (procedure? ,v)
-                                                  (%js-function ,v ,(js-invoker name type) ,(js-signature-number (append (cadr type) (list (caddr type)))))
+                                                  (%js-function ,v ,(js-invoker name type)     ; its kind: the signature, and whether it is sync
+                                                                ,(+ (* 2 (js-signature-number (append (cadr type) (list (caddr type))))) (if (js-sync-type? type) 1 0)))
                                                   ,trap)))
                                 (if (type-is? (cdr p) 'maybe) `(if ,v ,number #f) number))
                               (js-check (cdr p) (to-host name (car p) (cdr p) v) trap))))
@@ -392,13 +395,19 @@
 ;; A procedure of ours that runs for JavaScript, during a call: it must come back the way it was called. So it must not wait; and a continuation
 ;; from outside of it must not be called inside, where `base' says how deep its frame is from the top of the stack.
 (define (js-error-operation text . self) (wasm-trap text (if (pair? self) (car self) 'self) '(l 5)))
-(define (js-no-waiting . self) `((if (global.get depth) (,(apply js-error-operation "a procedure that JavaScript calls during a call cannot wait" self)))))
+(define (js-no-waiting . self) `((if (global.get depth) (,(apply js-error-operation "would block in a synchronous call" self)))))
 (define (js-staying to) `((if (i32.and (i32.ne (global.get depth) (i 0)) (i32.lt_u (i32.sub (global.get high) ,to) (global.get base)))
                            (,(js-error-operation "a callback cannot be left by a continuation")))))
 (define (js-no-continuing) `((if (global.get depth) (,(js-error-operation "a continuation cannot be called inside a callback")))))
 ;; The export _back: JavaScript calls the procedure of this number, during a call. $back-end returns to it.
+;; The export _sync: it calls a sync function while the program has returned from _start or _resume. All threads are saved then, and the stack is
+;; empty. We run on it, in a thread of our own (see %js-back), and no other runs. What the procedure allocates is above `kept', which moves up.
 (define (js-entry-functions)
-  `((_back ((id i)) "" ((sp i) (hp i))
+  `((_sync ((id i)) "" ()
+      (global.set idle (i 1))
+      (global.set back-sp (global.get high)) (global.set back-hp (global.get kept))
+      (return_call _back id))
+    (_back ((id i)) "" ((sp i) (hp i))
       (set sp (global.get back-sp)) (set hp (global.get back-hp))
       (global.set depth (i32.add (global.get depth) (i 1)))
       ,(wasm-push-frame '$back-end '(i64.extend_i32_u (global.get base)))
@@ -410,6 +419,8 @@
       ,(wasm-pop-frame 1)
       (global.set depth (i32.sub (global.get depth) (i 1)))
       (global.set back-sp sp) (global.set back-hp hp)
+      (if (i32.and (global.get idle) (i32.eqz (global.get depth)))       ; back to what $schedule has left
+          ((global.set idle (i 0)) (global.set kept hp) (global.set thread (l 5)) (global.set dynamic (l #x25))))
       (return))))
 
 ;; What the runtime has for objects, src/wasm-runtime.scm: the table at `handles', [address][bytes][new since the last collection][how many may be new].
@@ -565,7 +576,7 @@
           ((js-find-type b) (string-append "rt.object(" a ")"))
           ((type-is? b 'function)
            (let ((types (append (cadr b) (list (caddr b)))))
-             (string-append "rt.function(" a ", " (if (eq? (caddr b) 'void) "false" "true") ")")))
+             (string-append "rt.function(" a ", " (if (eq? (caddr b) 'void) "false" "true") (if (js-sync-type? b) ", true" "") ")")))
           ((eq? b 'bool) (string-append a " !== 0"))
           ((memq b '(char char32)) (string-append "String.fromCodePoint(" a ")"))
           (else a))))
