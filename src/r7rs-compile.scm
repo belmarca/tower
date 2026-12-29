@@ -185,7 +185,17 @@
         (f library
            (reverse literal-items)
            (append (if makes-complex? '((set-global! %complex-arithmetic (global %on-complex))) '()) eval-items (if evaluates? (list (what-we-contain forms items theirs main)) '()) theirs (split-clauses (at-run-time items)))
-           (if (or stubs? (null? eval-items)) '() (append kept-names (standard-globals))))))))
+           (delete-duplicates (append (kept-for-others (append library theirs items))
+                                      (if (or stubs? (null? eval-items)) '() (append kept-names (standard-globals))))))))))
+
+;; The names of --keep, all of which there must be: what is asked for and missing stops the build, not the program that runs.
+(define (kept-for-others items)
+  (if (null? names-to-keep) '()
+      (let ((defined (make-table)))
+        (for-each (lambda (name) (table-set! defined name #t)) (defined-names items))
+        (let ((missing (remove (lambda (name) (table-ref defined name #f)) names-to-keep)))
+          (if (pair? missing) (error "--keep: there is no variable of this name:" (car missing))))
+        names-to-keep)))
 
 ;; For `eval', an expression that tells it what the program consists of: its libraries that did not come with the compiler's own, what it
 ;; imports, its variables and its macros; and which variables it never assigns.

@@ -17,7 +17,7 @@ check() {                               # check program argument engine ...
     case $program in
         tests/r7rs/*) compiler=tower-r7rs options=-O0 ;;
         tests/wasm/numbers.scm|tests/wasm/host.scm|tests/wasm/eval.scm) compiler=tower-r7rs options="-O0 --whole" ;;       # backtraces show how much
-        tests/wasm/no-eval.scm) compiler=tower-r7rs options="-O0 --whole --no-eval --short-backtraces" switches="--no-eval --no-function-names --short-backtraces" ;;
+        tests/wasm/no-eval.scm) compiler=tower-r7rs options="-O0 --whole --no-eval --short-backtraces --keep tests/wasm/no-eval.keep" switches="--no-eval --no-function-names --short-backtraces --keep tests/wasm/no-eval.keep" ;;
         tests/wasm/backtraces.scm) options="--core --whole" ;;                                      # has been inlined
     esac
     case $compiler in *r7rs) unset TOWER_LANGUAGE ;; esac                       # we are in a process of our own
