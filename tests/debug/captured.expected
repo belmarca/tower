@@ -8,5 +8,6 @@
 (two three 6)
   0 in lambda (tests/debug/captured.scm:3): x = 7
   1 in visit (tests/debug/captured.scm:15): n = 0, l = (7), a = 1, b = 2, c = 3, d = 4, e = 5
-  2 in %main
+  2 in walk (tests/debug/captured.scm:14)
+  3 in %main
 (0 1 2 3 4 5)

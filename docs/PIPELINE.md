@@ -215,6 +215,7 @@ knowing about `x` what it knows about `t.9059`:
 - **What holds after it:** a procedure that was called at one place, and has at most 200 operations, is a part of its caller; one of at most 5 is, too, wherever it is known. If nobody mentions a procedure any more, it is gone:
   `improve-what-is-used` goes from the main program to what is mentioned, and improves only that.
 - **What stays the same:** the order of evaluation, as arguments are atoms already; tail calls, as a body in place of a tail call keeps its own; and what errors say, as each operation takes its origin with it ([IR.md](IR.md)).
+  Backtraces can only gain frames: the body of a procedure that was called in tail position is now in the frame of its caller, and both are named.
 - **What is not inlined:** a procedure that calls itself, directly or through others, unless there is one call from outside; one with a loop, but in tail position; one that never returns; one with several
   results and calls inside, where the call is no tail call: then the back end copies what follows. And nothing for which the program says `(declare (not inline))`; `(inlining-limit n)` counts here, too ([HINTS.md](HINTS.md)).
 - **It is taken back** if the procedure could be a leaf before ([DIRECT.md](DIRECT.md)), and cannot be with the body in it.
