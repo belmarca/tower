@@ -696,7 +696,7 @@
   (cdr (assv line info-by-line)))
 (define (add-debug-entry! name vars line origin)
   (define info (data-word-c (origin-data origin line)))
-  (set! debug-entries (cons (list (new-named name #f) info (data-word-c (info-constant! (map names-in-frame vars)))) debug-entries)))
+  (set! debug-entries (cons (list (new-named name #f) info (data-word-c (info-constant! (names-of-frame vars)))) debug-entries)))
 ;; Of a pack: ((name . place in the closure) ...), which `%saved-variables' in lib/debug.scm knows
 (define (names-in-frame v)
   (if (pack? v) (append-map (lambda (e) (if (eq? (cadr e) 'free) (list (cons (name-for-people (car e)) (caddr e))) '())) (pack-vars v))
@@ -1565,6 +1565,10 @@
 ;; ---- Procedures ----------------------------------------------------------------------------------------------
 
 (define include-source? #f)
+;; --short-backtraces: frames name their procedure, file and line, but no variables; so a backtrace shows none. Those names are lists of their own for
+;; each place a call returns to, the larger part of the descriptions.
+(define short-backtraces? #f)
+(define (names-of-frame vars) (if short-backtraces? '() (map names-in-frame vars)))
 
 (define (describe-procedure! info)
   (set! this-description (map (lambda (d) (info-constant! d))

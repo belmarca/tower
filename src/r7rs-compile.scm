@@ -157,6 +157,7 @@
 (define (expand-r7rs-file path with-eval? f)
   ;; WebAssembly runs beside JavaScript, so js code serves it, too.
   (set! compiled-targets (if wasm? '(js wasm) '(C)))
+  (if (and with-eval? no-eval? (not (member "no-eval" %features))) (set! %features (cons "no-eval" %features)))   ; for cond-expand
   (let* ((library (r7rs-library (expand-library #t)))
          (main (new-module "main:")))
     (if steps? (set! mark-form mark-position))
@@ -173,17 +174,32 @@
       (set! complex-numbers (if (eq? compiler-language 'r7rs-strict) 'wanted 'possible))
       (set! makes-complex? #f)
       (let* ((items (expand-program forms main)) (evaluates? (uses-eval? items))
-             (eval-items (if (and with-eval? evaluates?) (r7rs-library-file "eval.scm" 'in-program) '())))
+             (stubs? (and with-eval? no-eval? evaluates?))
+             (eval-items (cond (stubs? (r7rs-library-file "no-eval.scm" 'in-program))
+                               ((and with-eval? evaluates?) (r7rs-library-file "eval.scm" 'in-program))
+                               (else '()))))
         (define theirs (split-clauses (at-run-time (reverse library-items))))
         (when (refers-to? '(r7:make-rectangular r7:make-polar) (append library-items items)) (set! complex-numbers 'used) (set! makes-complex? #t))
         (note-program! main (append library-items items))
-        (set! optional-names (if evaluates? '() (defined-names theirs)))
+        ;; From here on, "evaluates" means that code made at run time may ask for anything.
+        (if (and with-eval? no-eval?) (set! evaluates? #f))
+        (set! optional-names (if evaluates? '() (defined-names (if (and with-eval? no-eval?) (append theirs items) theirs))))
         (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))
         (f library
            (reverse literal-items)
            (append (if makes-complex? '((set-global! %complex-arithmetic (global %on-complex))) '()) eval-items
                    (if (and wasm? (pair? eval-items)) '((set-global! interpreter-targets (quote (js wasm)))) '()) (if evaluates? (list (what-we-contain forms items theirs main)) '()) theirs (split-clauses (at-run-time items)))
-           (if (null? eval-items) '() (append kept-names (standard-globals))))))))
+           (delete-duplicates (append (kept-for-others (append library theirs items))
+                                      (if (or stubs? (null? eval-items)) '() (append kept-names (standard-globals))))))))))
+
+;; The names of --keep, all of which there must be: what is asked for and missing stops the build, not the program that runs.
+(define (kept-for-others items)
+  (if (null? names-to-keep) '()
+      (let ((defined (make-table)))
+        (for-each (lambda (name) (table-set! defined name #t)) (defined-names items))
+        (let ((missing (remove (lambda (name) (table-ref defined name #f)) names-to-keep)))
+          (if (pair? missing) (error "--keep: there is no variable of this name:" (car missing))))
+        names-to-keep)))
 
 ;; For `eval', an expression that tells it what the program consists of: its libraries that did not come with the compiler's own, what it
 ;; imports, its variables and its macros; and which variables it never assigns.

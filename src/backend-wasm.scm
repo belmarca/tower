@@ -162,7 +162,7 @@
     (let ((result (f))) (set-image-info! c-image before) result)))
 (define (note-function! f description names) (set! wasm-debug-entries (cons (list f description names) wasm-debug-entries)))
 (define (note-frame! f vars line origin)
-  (among-descriptions (lambda () (note-function! f (origin-data origin line) (info-constant! (map names-in-frame vars))))))
+  (among-descriptions (lambda () (note-function! f (origin-data origin line) (info-constant! (names-of-frame vars))))))
 
 ;; Who is to blame if something fails here: #f, this procedure; (origin spot ...), see `placed' in lower.scm; or (tree . tree), a word
 (define wasm-blamed #f)

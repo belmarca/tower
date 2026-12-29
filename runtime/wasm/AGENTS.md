@@ -335,7 +335,8 @@ Tail calls leave no trace. The evaluator leaves a note (`$note-caller`), one for
 
 Status 70 is ours for "ended by an error".
 
-**The `name` section** (section 0, "name") costs 6 to 8 percent of size, and gives real names in the engine's profiler and in its stack traces. Always write it.
+**The `name` section** (section 0, "name") costs 6 to 8 percent of size, and gives real names in the engine's profiler and in its stack traces. We write it, unless
+`--no-function-names` asks for a module to be sent to people: 2 of 16 MB for a Gerbil application. Our own backtraces do not use it.
 
 Programs are a quarter larger with descriptions, and not slower.
 

@@ -12,6 +12,9 @@
 #     tower prog.scm -o prog --explain   what became of each (specialized ...)
 #     tower prog.scm -o prog --strict    stop if a variable is unbound or defined twice, or a
 #                                   call has a wrong number of arguments; else a warning
+#     tower prog.scm -o prog --no-eval  without eval, load and environments when it runs, for Scheme: much smaller
+#                                   if the program mentions them, and whoever calls them gets an error
+#     tower prog.scm -o prog --short-backtraces  backtraces show no variables: smaller
 #     tower prog.scm -o prog --safe  with all tests, in spite of (declare (not safe)) in the program: docs/HINTS.md.
 #                                   Also: tower --safe run prog.scm
 #     tower --gc=generational prog.scm -o prog   with the other garbage collector: docs/GENERATIONS.md. Most of its pauses are
@@ -418,7 +421,7 @@ while [ $# -gt 0 ]; do
             output=$2; shift ;;
         -g) debug=1 optimize="-O1 -g -fsanitize=address,undefined" ;;
         -c) only_c=1 ;;
-        --explain|--strict|--safe) options="$options $1" ;;
+        --explain|--strict|--safe|--no-eval|--short-backtraces) options="$options $1" ;;
         --whole) whole=1 ;;
         -s) ;;                          # separately: that is what we do anyway
         -[ID]*) define="$define $1" ;;
@@ -426,6 +429,7 @@ while [ $# -gt 0 ]; do
         --core|--r7rs|--tower) language=${1#--} ;;
         --gambit) gambit=1 ;;
         --gc=*) set_collector "${1#--gc=}" ;;
+        --keep) [ $# -gt 1 ] || fail "--keep needs the name of a file"; options="$options --keep $2"; shift ;;
         --steps) steps=--steps; only_copying "tower explore" ;;
         -*) fail "unknown option $1 (tower --help shows them all)" ;;
         *)  [ -z "$input" ] || fail "one program at a time: $input or $1? (To run a program with arguments: tower run)"

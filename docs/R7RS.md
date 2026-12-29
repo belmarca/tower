@@ -161,6 +161,12 @@ So `eval` costs nothing there, while an executable with it takes some 10 s more 
 The program tells `eval` what it consists of (`what-we-contain`): what its libraries export, the forms that define their macros and its own, and
 the names of its globals, all of which it keeps (`kept-names`). No body is expanded again, unless a transformer calls procedures of a library.
 
+**`--no-eval`.** For a program that mentions `eval` but never needs it, as Gerbil's runtime does: it gets `lib/r7rs/no-eval.scm` in place of the
+evaluator, so no front end, no source texts, and no names of what nothing calls. `environment` and `interaction-environment` still return something;
+`eval` and `load` raise an error that says why. Macros are expanded by the compiler as ever. In code, `(cond-expand (no-eval ...))`.
+What the program does not mention is left out, its own definitions too. `--keep file`, with one name on each line, names what must stay all the same, and can be found by name
+when the program runs: full names, as `main:x` for the program's `x`. A name that is not there stops the build.
+
 **Threads.** The library `(tower threads)` gives programs the threads of the core: see
 below. All else in the run-time library is made for several threads: output of one
 call to `write` stays together, and `eval` expands for one thread at a time.

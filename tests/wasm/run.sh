@@ -13,15 +13,16 @@ trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 
 check() {                               # check program argument engine ...
-    program=$1 size=$2 out=$tmp/$(basename "$1" .scm) compiler=tower-compiler options=--core; shift 2
+    program=$1 size=$2 out=$tmp/$(basename "$1" .scm) compiler=tower-compiler options=--core switches=; shift 2
     case $program in
         tests/r7rs/*) compiler=tower-r7rs options=-O0 ;;
         tests/wasm/numbers.scm|tests/wasm/host.scm|tests/wasm/eval.scm) compiler=tower-r7rs options="-O0 --whole" ;;       # backtraces show how much
+        tests/wasm/no-eval.scm) compiler=tower-r7rs options="-O0 --whole --no-eval --short-backtraces --keep tests/wasm/no-eval.keep" switches="--no-eval --no-function-names --short-backtraces --keep tests/wasm/no-eval.keep" ;;
         tests/wasm/backtraces.scm) options="--core --whole" ;;                                      # has been inlined
     esac
     case $compiler in *r7rs) unset TOWER_LANGUAGE ;; esac                       # we are in a process of our own
     case $options in -O0*) options=${options#-O0}; export OPT=-O0 ;; esac
-    build/$compiler "$program" --library lib/ --wasm -o "$out.wasm" 2>"$out.log" &&
+    build/$compiler "$program" --library lib/ --wasm $switches -o "$out.wasm" 2>"$out.log" &&
         bin/tower $options "$program" -o "$out" 2>>"$out.log" || { echo "$program: does not compile"; tail -n 5 "$out.log"; : >"$tmp/failed"; return; }
     timeout 60 "$out" $size >"$out.want" 2>&1; echo "status $?" >>"$out.want"
     for engine; do
@@ -81,6 +82,7 @@ tests/wasm/backtraces.scm
 tests/wasm/numbers.scm
 tests/wasm/host.scm
 tests/wasm/eval.scm
+tests/wasm/no-eval.scm
 tests/r7rs/4.3-macros.scm
 tests/r7rs/5-structure.scm
 tests/r7rs/6.10-control.scm
