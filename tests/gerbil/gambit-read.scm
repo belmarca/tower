@@ -140,7 +140,14 @@
 ;; read-here, read-character, name->datum, literal-elements, and |##read-six| with the tables of gambit-infix.scm before it. The ways in: datum-reader,
 ;; and, for procedures of the readtable, |##read-datum-or-label|, its two relatives and |##read-sharp-bang| (which takes read-token along).
 (define datum-reader #f)
-(define (|##make-readenv| port readtable wrap unwrap script? case-conversion? k) (set! datum-reader read-item) (new-readenv (source-of port) readtable wrap unwrap #f #f #f #f 0 k))
+(define reader-messages
+  '((datum-or-eof-expected . "Datum or EOF expected") (datum-expected . "Datum expected") (incomplete-form-eof-reached . "Incomplete form, EOF reached")
+    (invalid-token . "Invalid token") (invalid-character-name . "Invalid '#\\' name:") (invalid-sharp-bang-name . "Invalid '#!' name:") (missing-label-definition . "Missing definition for label:") (illegal-label-definition . "Illegal definition of label:")
+    (duplicate-label-definition . "Duplicate definition for label:") (inexact-real-expected . "Inexact real expected")
+    (u8-expected . "Unsigned 8 bit exact integer expected") (s8-expected . "Signed 8 bit exact integer expected") (u16-expected . "Unsigned 16 bit exact integer expected")
+    (s16-expected . "Signed 16 bit exact integer expected") (u32-expected . "Unsigned 32 bit exact integer expected") (s32-expected . "Signed 32 bit exact integer expected")
+    (u64-expected . "Unsigned 64 bit exact integer expected") (s64-expected . "Signed 64 bit exact integer expected")))
+(define (|##make-readenv| port readtable wrap unwrap script? case-conversion? k) (set! datum-reader read-item) (set! datum-parsing-messages reader-messages) (new-readenv (source-of port) readtable wrap unwrap #f #f #f #f 0 k))
 (define (macro-readenv-wrap re x) ((readenv-wrapper re) re x))
 (define (wrap-at re start x) (macro-readenv-filepos-set! re start) (macro-readenv-wrap re x))
 (define (|##readenv-current-filepos| re) (position (macro-readenv-port re)))

@@ -111,6 +111,8 @@
   (case type
     ((EXACT-INTEGER) "Exact INTEGER") ((character-input-port) "Character INPUT PORT") ((character-output-port) "Character OUTPUT PORT") ((object-input-port) "Object INPUT PORT")
     ((object-output-port) "Object OUTPUT PORT") ((byte-input-port) "Byte INPUT PORT") ((byte-output-port) "Byte OUTPUT PORT") (else type)))
+;; The texts of the reader's errors. They come with the reader (gambit-read.scm): without one there is no such error.
+(define datum-parsing-messages '())
 (define (|##default-display-exception| x port)
   (define (show-call f arguments)         ; as an expression: a procedure by its name, constants quoted
     (define (show x) (if (or (symbol? x) (pair? x) (null? x) (procedure? x) (|##structure?| x)) (display "'" port)) (write x port))
@@ -138,12 +140,7 @@
           ((unknown-keyword-argument-exception) (call "Unknown keyword argument passed to procedure")) ((uninitialized-thread-exception) (call "Thread is not initialized")) ((join-timeout-exception) (call "'thread-join!' timed out")) ((mailbox-receive-timeout-exception) (call "mailbox receive timed out"))
           ((terminated-thread-exception) (call "Thread is terminated")) ((abandoned-mutex-exception) (say "MUTEX was abandoned\n"))
           ((datum-parsing-exception)
-           (say (cond ((assq (ref 'kind) '((datum-or-eof-expected . "Datum or EOF expected") (datum-expected . "Datum expected") (incomplete-form-eof-reached . "Incomplete form, EOF reached")
-                                           (invalid-token . "Invalid token") (invalid-character-name . "Invalid '#\\' name:") (invalid-sharp-bang-name . "Invalid '#!' name:") (missing-label-definition . "Missing definition for label:") (illegal-label-definition . "Illegal definition of label:")
-                                           (duplicate-label-definition . "Duplicate definition for label:") (inexact-real-expected . "Inexact real expected")
-                                           (u8-expected . "Unsigned 8 bit exact integer expected") (s8-expected . "Signed 8 bit exact integer expected") (u16-expected . "Unsigned 16 bit exact integer expected")
-                                           (s16-expected . "Signed 16 bit exact integer expected") (u32-expected . "Unsigned 32 bit exact integer expected") (s32-expected . "Signed 32 bit exact integer expected")
-                                           (u64-expected . "Unsigned 64 bit exact integer expected") (s64-expected . "Signed 64 bit exact integer expected"))) => cdr) (else (ref 'kind))))
+           (say (cond ((assq (ref 'kind) datum-parsing-messages) => cdr) (else (ref 'kind))))
            (for-each (lambda (x) (say " ") (write x port)) (ref 'parameters)) (say "\n"))
           ((uncaught-exception) (say "Uncaught exception: ") (write (ref 'reason) port) (say "\n") (show-call (ref 'procedure) (ref 'arguments)))
           ((no-such-file-or-directory-exception) (say "No such file or directory\n") (show-call (ref 'procedure) (ref 'arguments)))
