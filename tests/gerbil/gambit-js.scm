@@ -154,7 +154,7 @@
           ((and (> n 0) (even? n) (eq? l (cdr slow))) #f)
           (else (loop (cdr l) (if (and (> n 0) (even? n)) (cdr slow) slow) (+ n 1))))))
 
-(define (js-value b)                                 ; what the bytes b say
+(define (js-value b late)                            ; what the bytes b say; late: the bytevectors of the call, for a promise
   (let ((at 0))
     (define (byte) (let ((x (bytevector-u8-ref b at))) (set! at (+ at 1)) x))
     (define (number)
@@ -173,12 +173,13 @@
         ((#\o) (js-take (number)))
         ((#\p) (js-procedure (js-take (number))))
         ((#\q) (hash-table-ref/default held-values (number) #f))
-        ((#\w) (js-wait (number)))
+        ((#\w) (js-wait (number) late))
         (else (error (text)))))      ; an error of JavaScript: its name and message, as in Gambit
     (value)))
 
-(define (js-send values)
-  (let* ((request (js-request values)) (n (javascript (vector-ref request 0) (vector-ref request 1))))
+(define (js-send values . late)                      ; late: the bytevectors of a text whose promise is asked for
+  (let* ((request (js-request values)) (n (javascript (vector-ref request 0) (vector-ref request 1)))
+         (late (if (null? late) (vector->list (vector-ref request 1)) (car late))))
     (for-each unpin (vector-ref request 2))
     (define (byte k) (remainder (quotient n k) 256))
     (if (< n 0) (error "there is no JavaScript here"))
@@ -189,15 +190,15 @@
       (%hold!)
       (javascript answer #f)
       (if (memv (bytevector-u8-ref answer 0) '(119 33))
-          (begin (%let-go!) (js-value answer))
+          (begin (%let-go!) (js-value answer late))
           (let ((value (with-exception-catcher (lambda (e) (%let-go!) (raise e))     ; an answer that means nothing
-                                               (lambda () (js-value answer)))))
+                                               (lambda () (js-value answer late)))))
             (%let-go!)
             value)))))
 (define (js-number b at) (let loop ((i 3) (n 0)) (if (< i 0) n (loop (- i 1) (+ (* 256 n) (bytevector-u8-ref b (+ at i)))))))
-(define (js-wait promise)                  ; for the loader, waiting for it is waiting for this input. Other threads run meanwhile
+(define (js-wait promise late)             ; for the loader, waiting for it is waiting for this input. Other threads run meanwhile
   (waiting promise #f (wait-for-input (+ 16777216 promise)))
-  (js-send (vector #f promise)))
+  (js-send (list->vector (cons #f (cons promise late)))))
 (define (js-procedure f)                            ; a new one each time, as in Gambit
   (let ((called (make-js-called f)))
     (lambda arguments (js-call-function (js-called-function called) arguments))))
