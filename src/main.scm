@@ -38,6 +38,7 @@
 (include "complex.scm")
 (include "low.scm")
 (include "ir-check.scm")
+(include "ir-data.scm")
 (include "live.scm")
 (include "image.scm")
 (include "backend-c.scm")

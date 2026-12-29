@@ -439,11 +439,11 @@ return from an error.
   ran only here. Of 4.3, 6.11 and 6.12, only Guile ran most.
 
 **Chibi-Scheme's suite** for R7RS, unchanged, runs with `make check-chibi CHIBI=directory`; the directory contains Chibi's sources,
-of which nothing is in this repository. 1302 tests pass and 16 fail. These ask for more than the report:
+of which nothing is in this repository. 1308 tests pass and 13 fail. These ask for more than the report:
 
 - 10 want `1s2`, `1f2`, `1d2`, `1l2` to be 100.0. By 6.2.5, implementations *may* accept these exponent markers; the
   syntax in 7.1.1 has only `e`.
-- 5 want `number->string` to give one of a few spellings, like `1.7976931348623157e+308` or `5.0e-324`. We write
+- 2 want `number->string` to give one of a few spellings, like `1.7976931348623157e+308`. We write
   `1.7976931348623157e308`. 6.2.7 requires that reading gives the same number again, with as few digits as possible.
 - 1 wants the symbol `+NaN.0abc` to be written as `|+NaN.0abc|`. By 7.1.1 it is an identifier (an explicit sign, a sign subsequent,
   subsequents); only what is a number, like `+i` or `+nan.0`, needs the bars.
