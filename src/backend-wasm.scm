@@ -68,7 +68,7 @@
           ,(cond ((equal? parameters '(sp hp x)) `(return_call $retry-return sp hp x ,bytes))
                  ((equal? parameters '(sp hp self)) (if (assq (string->symbol (substring (wasm-function-name f) 1 (string-length (wasm-function-name f)))) runtime-procedures)
                                                         (wasm-retry-tree f 'sp 'hp parameters bytes)
-                                                        `(return_call $retry-general sp hp self (l (fix ,(wasm-slot-of f))) ,bytes)))
+                                                        `(return_call $retry-general sp hp self ,(wasm-slot-literal (wasm-slot-of f)) ,bytes)))
                  (else (wasm-retry-tree f 'sp 'hp parameters bytes)))))))
 
 ;; For each signature two functions. One saves the arguments, and the number of the function that got them, in a frame
@@ -77,7 +77,7 @@
 (define wasm-retries (make-table))       ; signature -> function
 (define wasm-restarts (make-table))      ; signature -> the other one
 (define (wasm-retry-tree f sp hp parameters bytes)      ; parameters: trees, the first two are sp and hp
-  `(return_call ,(wasm-retry-function (wasm-function-signature f)) ,sp ,hp ,@(cddr parameters) ,(wasm-code-word `(l (fix ,(wasm-slot-of f))) (* 8 (wasm-slot-of f))) ,bytes))
+  `(return_call ,(wasm-retry-function (wasm-function-signature f)) ,sp ,hp ,@(cddr parameters) ,(wasm-code-word (wasm-slot-literal (wasm-slot-of f)) (* 8 (wasm-slot-of f))) ,bytes))
 (define (wasm-retry-function signature)
   (or (table-ref wasm-retries signature #f)
       (let* ((n (string-length signature)) (types (list-tail (string->list (substring signature 0 (- n 1))) 2)) (k (length types)) (size (* 8 (+ k 2)))
@@ -138,10 +138,13 @@
   (match w
     (('raw high low) `(l (raw ,high ,low)))
     (('pointer index tag array) (if wasm-side-module (wasm-module-pointer index tag array) `(l ,(+ (if (eq? array wasm-info) wasm-info-place wasm-base) (* 8 index) tag))))
-    (('code label) (let ((n (wasm-closure-code-slot label))) (wasm-code-word `(l (fix ,n)) (* 8 n))))
-    (('other-code label) (let ((n (wasm-slot-of (wasm-general-function label)))) (wasm-code-word `(l (fix ,n)) (* 8 n))))))
+    (('code label) (let ((n (wasm-closure-code-slot label))) (wasm-code-word (wasm-slot-literal n) (* 8 n))))
+    (('other-code label) (let ((n (wasm-slot-of (wasm-general-function label)))) (wasm-code-word (wasm-slot-literal n) (* 8 n))))))
+;; The number of a slot, as code has it. With --cold it says that it is one (see wasm-note-literal!).
+(define (wasm-slot-literal n) (if wasm-note-calls `(l (fix ,n ,n)) `(l (fix ,n))))
 ;; The word of a slot, as frames have it.
-(define (wasm-frame-word f) (wasm-code-word `(l ,(+ 4 (* 8 (wasm-slot-of f)))) (+ 4 (* 8 (wasm-slot-of f)))))
+(define (wasm-frame-word f) (let ((n (wasm-slot-of f))) (wasm-code-word (wasm-frame-literal n) (+ 4 (* 8 n)))))
+(define (wasm-frame-literal n) (let ((word (+ 4 (* 8 n)))) (if wasm-note-calls `(l (raw 0 ,word ,n)) `(l ,word))))
 ;; Under --no-eval, a global variable that the program assigns and that it names in no other way needs no name (see image-names-later? in
 ;; image.scm). One that it never assigns keeps it, for the message that says it is unbound.
 (define wasm-assigned (make-table))
@@ -182,8 +185,8 @@
   (table-set! wasm-asm-special 'test-space (lambda (x) (wasm-asm-test (cadr x) #f)))
   (table-set! wasm-asm-special 'test-space-quiet (lambda (x) (wasm-asm-test (cadr x) #t)))
   (table-set! wasm-asm-special 'start-over (lambda (x) (car (caddr (wasm-asm-test (cadr x) #f)))))        ; without a test: see $pause
-  (table-set! wasm-asm-special 'code (lambda (x) `(l ,(+ 4 (* 8 (wasm-slot-of (named (cadr x))))))))
-  (table-set! wasm-asm-special 'entry (lambda (x) `(l (fix ,(wasm-slot-of (named (cadr x))))))))
+  (table-set! wasm-asm-special 'code (lambda (x) (wasm-frame-literal (wasm-slot-of (named (cadr x))))))
+  (table-set! wasm-asm-special 'entry (lambda (x) (wasm-slot-literal (wasm-slot-of (named (cadr x)))))))
 
 ;; ---- For debuggers ----------------------------------------------------------------------------------------------
 
@@ -887,6 +890,7 @@
   (reset-backend!)
   (set! c-image (new-image (cadr program) #t))             ; one array for all but descriptions
   (set! array-of-closures (image-data c-image))
+  (set! image-noted-array (and (wasm-splitting?) wasm-cold-names (image-data c-image))) (set! image-starts '())
   (forget-inlined!)
   (set! image-names-later? (and no-eval? (not wasm-with-modules?) (not wasm-side-module) (not (wasm-splitting?))))
   (set! image-mentioned (make-table)) (set! image-unnamed '()) (set! wasm-assigned (make-table))
@@ -950,7 +954,9 @@
                               (again now))))
                         (wasm-make-stubs! (wasm-cold-procedures candidates procs (reverse wasm-functions)
                                             (lambda (f) (or (table-ref wasm-named (string->symbol (wasm-function-name f)) #f)
-                                                            (string-prefix? "retry " (wasm-function-name f)) (string-prefix? "restart " (wasm-function-name f)))))))
+                                                            (string-prefix? "retry " (wasm-function-name f)) (string-prefix? "restart " (wasm-function-name f)))))
+                                          ;; what modules import by name
+                                          (if wasm-with-modules? (map (lambda (e) (wasm-entry-function (car e))) (wasm-exported-entries)) '())))
                       #f))
            (array (image-data c-image)) (data (wasm-new-bytes)))
       ;; Closures in the data can be the only ones to mention a function; so words are made until there is nothing new.
@@ -975,6 +981,8 @@
         (match (cadr t)
           (('raw high low) (wasm-put-word! data high low))
           (('fix n) (wasm-put-word! data 0 (* 8 n)))
+          (('fix n slot) (wasm-put-word! data 0 (* 8 n)))
+          (('raw high low slot) (wasm-put-word! data high low))
           (n (wasm-put-word! data 0 n))))
       (for-each put-tree! trees)
       (let ((end (+ wasm-base (* 8 (length trees)))) (n (length all-symbols)))

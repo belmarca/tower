@@ -217,6 +217,11 @@ One program in two files. `--cold-record` makes a program that notes which proce
 that cannot load it at once waits, and the others run. A line `-name` makes a procedure cold though it ran; a name that the program does not
 have means a stale list, and is an error.
 
+The first file has what its own procedures lead to. A procedure of the second file has a stub only if something in the first one calls it or
+holds its slot; the second file fills the other slots when it comes, and its "any arguments" function goes with the procedure. Static data that
+only the second file's code leads to is in its data segment, at the address it has anyway: nobody can see it before the file is there. The symbols
+all stay in the first file (`string->symbol` must find them), and so do the descriptions of all procedures and what they refer to: a later step.
+
 Both files carry a digest of the two, so that a second file of another build is refused ("the cold part is of another build"): an open or cached
 page would else link a new second file to an old first. With `--cold-digest-name` the second is `p.cold.DIGEST.wasm`, so a deploy can keep both
 and caches can keep them for ever (the option `cold` of tower.js is the name without the digest). A fetch that fails is an error that can be caught,

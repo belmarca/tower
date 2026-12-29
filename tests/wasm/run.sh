@@ -316,6 +316,23 @@ command -v node >/dev/null && (
         [ $? = $want ] && cmp -s "$d/want" "$d/got" || exit 1
     done
 ) && echo "tests/wasm/cold.scm, builds of the two files: ok" || { echo "tests/wasm/cold.scm, builds of the two files: FAILED"; : >"$tmp/failed"; }
+# The static data of cold procedures is in the second file. Whatever the list says -- what a short run saw, nothing, or that with one of its
+# procedures forced out -- the output is that of one file, when the second file can be had at once and when it has to be waited for.
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/cold-data; mkdir -p "$d" &&
+        build/tower-r7rs tests/wasm/cold-data.scm --library lib/ --wasm -o "$d/one.wasm" 2>"$d/log" &&
+        build/tower-r7rs tests/wasm/cold-data.scm --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>>"$d/log" &&
+        TOWER_PROFILE="$d/short" node "$loader" "$d/record.wasm" >/dev/null && : >"$d/empty" &&
+        { cat "$d/short"; echo "-main:churn"; } >"$d/forced" &&
+        node "$loader" "$d/one.wasm" all >"$d/want" || exit 1
+    for list in short empty forced; do
+        build/tower-r7rs tests/wasm/cold-data.scm --library lib/ --wasm --cold "$d/$list" -o "$d/$list.wasm" 2>>"$d/log" || exit 1
+        for how in "node $loader" "env TOWER_COLD_ASYNC=1 node $loader"; do
+            timeout 60 $how "$d/$list.wasm" all 2>&1 | cmp -s "$d/want" - || exit 1
+        done
+    done
+) && echo "tests/wasm/cold-data.scm: ok" || { echo "tests/wasm/cold-data.scm: FAILED"; tail -n 5 "$tmp/cold-data/log"; : >"$tmp/failed"; }
 # A fetch of the second file that fails once: an error, and the next call fetches again. With coldAtIdle, the idle fetch that fails is no error.
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE
