@@ -160,7 +160,7 @@
 ;;     ir          the last one: (program statics procedure ...)
 ;;
 ;; Each of them ends with (stage name x rest): x is what there is now, and (rest x) does all that is left to do. So whoever sets this variable
-;; can stop here, look at x, and go on, later, or with another x: --to does, and src/compiler.scm. What is typed in the REPL, modules and the
+;; can stop here, look at x, and go on, later, or with another x: --to does, and src/compiler.scm. (--to segments looks at what comes after the last one: `cut-done' in src/segment-data.scm.) What is typed in the REPL, modules and the
 ;; library begin with the second.
 (define (stage name x rest) (rest x))
 (define stages '(core optimized lowered ir))

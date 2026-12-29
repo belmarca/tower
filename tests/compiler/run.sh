@@ -145,6 +145,19 @@ done
 echo '(display "never")' >"$tmp/simple.scm"
 ! CC=no-such-cc TOWER_LANGUAGE=tower "$root/bin/tower" run "$tmp/simple.scm" >"$tmp/message" 2>&1
 grep "^error: there is no C compiler: no-such-cc cannot be found" "$tmp/message"
+#@ segments
+# --to segments: a loop that calls something goes round in the segment behind the call, which finds f where it was
+cat >"$tmp/sum-of.scm" <<'END'
+(define (sum-of f l) (let loop ((l l) (sum 0)) (if (null? l) sum (loop (cdr l) (%fx+ sum (f (car l)))))))
+(define fs (list vector-length car))
+(for-each (lambda (f) (print (sum-of f (list (vector 1) (vector 2))))) fs)
+END
+"$root/bin/tower" --core --to segments "$tmp/sum-of.scm" | sed -n '/^(segments sum-of/,$p' | sed 's/\.[0-9][0-9]*//g' >"$tmp/segments"
+cmp "$tmp/segments" - <<'END'
+(segments sum-of
+  ((start entry) (f l) (frame) (space 0) (loop loop (l sum) (l '0) (if (null? l) (return sum) (let .t (cdr l) (let .t (%car l) (call .v f (.t) r1 (frame sum .t f))))) (no-test) ()))
+  ((r1 return) (.v) (frame sum .t f) (credit 1) (let .t (%fx+ sum .v) (goto loop .t .t)) (copy loop (l sum) (no-test) (if (null? l) (return sum) (let .t (cdr l) (let .t (%car l) (call .v f (.t) r1 (frame sum .t f))))))))
+END
 #@ ir-again-compiler long
 # The compiler itself, 7 s. What it has and the others have not: more of the same kinds
 again() { "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/direct.c"; TOWER_IR_AGAIN=1 "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/again.c"; cmp "$tmp/direct.c" "$tmp/again.c"; }

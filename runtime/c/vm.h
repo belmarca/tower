@@ -289,7 +289,7 @@ DECLARE(rt_tail_call_many);
 ** time around. In this way only a bounded amount of work and space lies between
 ** two tests. A procedure does it only on the ways that need it, and not when it
 ** just returns: `place-tests` in src/segments.scm. A segment that is returned to needs none if it takes no more on the
-** heap than the frame it pops, and a frame of up to 32 words: see `credit` in src/backend-c.scm. Nor does a frame for a call of
+** heap than the frame it pops, and a frame of up to 32 words: see `credit` in src/cut.scm. Nor does a frame for a call of
 ** slow arithmetic need one, up to 240 words: it is rare, and that procedure
 ** always tests (RARE_FRAME). What fits in the reserve: 240 words for the segment
 ** (more must be asked for: `words` below), 32 for a segment that it returns to, then either such a frame, or 510 for
@@ -404,7 +404,7 @@ DECLARE(rt_retry_return);       /* ... or return a1 again */
     } while (0)
 
 /*
-** Go on in the middle of segment f, at label number k from 1 to 7, with what is in the registers: for a loop that was interrupted (`home-of!` in src/backend-c.scm).
+** Go on in the middle of segment f, at label number k from 1 to 7, with what is in the registers: for a loop that was interrupted (`home-of!` in src/cut.scm).
 ** f starts with loads and a test, like
 **
 **     POLL(f, 2, RESUMED_AT(1, loop_1_resumed));

@@ -214,7 +214,7 @@ the start of a segment made only for a loop or a join do not count: the program 
 that test, or by a restart. The compiler calls them `LABEL_POLL` in this build (`--replay-build`).
 
 For the same reason, a call always returns to a segment that tests, or always to one that does not. Otherwise a segment that is returned to may leave its test out if the one before it has left enough space
-(`credit` in src/backend-c.scm), which depends on the way that led to the call. But a run that is observed goes other ways: where it stops in a loop, it goes on in the loop's own segment. With one test more or less, all
+(`credit` in src/cut.scm), which depends on the way that led to the call. But a run that is observed goes other ways: where it stops in a loop, it goes on in the loop's own segment. With one test more or less, all
 times after it would be wrong, and `,when` would show another moment. In this build no segment counts on what another has left, and the compiler stops if a call has two segments to return to.
 
 **So no loop may depend on an address.** The table of `write`, `equal?` and the expander, and those of SRFI 69, have addresses as keys (`lib/r7rs/data.scm`), and how long one

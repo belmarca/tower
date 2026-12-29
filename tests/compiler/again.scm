@@ -1,5 +1,5 @@
 ;; Procedures with captured variables that call something unknown and then themselves: for the segment behind the call they are loops
-;; (`know-self!' in src/backend-c.scm), if they call themselves with their own closure. To be run with -DCHECK_HEAP and small blocks.
+;; (`know-self!' in src/cut.scm), if they call themselves with their own closure. To be run with -DCHECK_HEAP and small blocks.
 
 (define rounds (let ((args (command-line))) (if (null? args) 100000 (string->number (car args)))))
 (define (check what a b) (if (not (equal? a b)) (begin (print "FAILED: " what ": " a ", wanted " b) (exit 1))))

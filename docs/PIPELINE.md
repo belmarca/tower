@@ -1,7 +1,7 @@
 # From source to machine code: the pipeline
 
 What happens to a program, in which order, and why in this order. The first part describes the compiler as it is on 29 December 2026; *Where we want to go*, at the end, is in part a plan, and says what is built.
-Details are in [IR.md](IR.md), [TYPES.md](TYPES.md), [DIRECT.md](DIRECT.md); the plan for the lower half is in [LOWER-IR.md](LOWER-IR.md).
+Details are in [IR.md](IR.md), [TYPES.md](TYPES.md), [DIRECT.md](DIRECT.md); the lower half is in [LOWER-IR.md](LOWER-IR.md).
 
     source text
       | read                                   lib/read.scm
@@ -24,7 +24,12 @@ Details are in [IR.md](IR.md), [TYPES.md](TYPES.md), [DIRECT.md](DIRECT.md); the
       |   and inline, in the same walk         src/inline.scm
       | check                                  src/ir-check.scm        always; a mistake stops the compiler
       v
-      | leaves, direct, counted, segments      src/backend-c.scm and its neighbours
+      | leaves, direct                         src/leaves.scm, src/direct.scm   procedures that become ordinary C functions
+      | live, frames                           src/live.scm, src/blocks.scm     what each call saves, and where
+      | cut, share, check                      src/cut.scm, src/segment-data.scm
+      v
+    SEGMENTS, trees that refer to each other   docs/LOWER-IR.md
+      | write; counted loops                   src/backend-c.scm, src/counted.scm
       v
     C text
       | gcc -O2                                nearly all of the time is spent here
@@ -109,6 +114,7 @@ after an interruption. The compilers themselves are built with `--small`, which 
 |:--|:--|:--|
 | after macros | `tower --to core f.scm` | `,expand (when a b)` |
 | core after inlining; the IR before and after improvement | `tower --to optimized`, `lowered`, `ir` | |
+| segments: what the C is written from | `tower --to segments` | |
 | IR | `build/tower-r7rs f.scm --library lib/ --ir` | `,ir name` |
 | graph of control flow | `tower cfg f.scm` | `,cfg name` |
 | C, C without macros, assembly | `-o f.c` | `,c name`, `,cpp name`, `,asm name` |
@@ -122,7 +128,7 @@ The user of this section is somebody who writes a pass, a linter, or a compiler 
 
 ### Two IRs, no more
 
-**Core** is the language in which programs come in, a tree, and what an `ast` module will give you. The **IR** is what is optimized. The [lower one](LOWER-IR.md) replaces what the C back end does by itself today.
+**Core** is the language in which programs come in, a tree, and what an `ast` module will give you. The **IR** is what is optimized. For the back ends it is cut into [segments](LOWER-IR.md): the same nodes, but several trees that refer to each other.
 So there are core, which is a language and not an IR, and two IRs. A pass goes from one of these to the same one or to the next one, and each has a grammar, a printer, a reader and a checker.
 
 ### A program can get them

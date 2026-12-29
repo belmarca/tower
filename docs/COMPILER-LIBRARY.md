@@ -17,7 +17,7 @@ There are two representations, and four *stages* where one can stop:
 | `lowered` | the IR ([IR](IR.md)), as it is first made | `(tower ir)` |
 | `ir` | the IR after all improvements: what the C is written from | `(tower ir)` |
 
-`tower --to STAGE prog.scm` prints it, `-o file` writes it. All examples on this page are run by `make check-tutorial`.
+`tower --to STAGE prog.scm` prints it, `-o file` writes it. `tower --to segments` shows what the back end makes of the last one, for reading only: [LOWER-IR](LOWER-IR.md). All examples on this page are run by `make check-tutorial`.
 
 ## Looking at the IR of a procedure
 

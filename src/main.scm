@@ -6,7 +6,7 @@
 ;;     tower --debug program.scm argument ...
 ;;     tower --profile program.scm argument ...
 ;;     tower --separate program.scm program         an executable from modules, see run.scm
-;;     tower --to stage program.scm [-o file]       stop after core, optimized, lowered or ir, and write what there is
+;;     tower --to stage program.scm [-o file]       stop after core, optimized, lowered, ir or segments, and write what there is
 ;;     tower --cfg program.scm [procedure] [-o file.dot|file.html] [--all]     its control-flow graphs, see cfg.scm
 ;;     tower --module file.scm                      only compile this module
 ;;     tower --compile-library library.c

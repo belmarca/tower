@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Does everything that runs forever ask for interruptions? In the C that is really generated: the check of the IR (check-tests in
-src/ir-check.scm) sees where tests are, but not that backend-c.scm leaves out the first one of a loop, repeats the body of a tiny loop between
+src/ir-check.scm) sees where tests are, but not that cut.scm leaves out the first one of a loop, and backend-c.scm repeats the body of a tiny loop between
 two of them, and that counted.scm makes many rounds without. (After a review by Astra, December 2026, who asked for this test.)
 
 1. In each function of C: no way from a label back to it that has no test.
