@@ -21,12 +21,13 @@
   sets          ; number of assignments      (count pass)
   value         ; what it is bound to, or a replacement; varies by pass
   info          ; for the pass or back end currently running
+  mentioned?    ; for the back end: does the code that it has just written use it?
   type)         ; types.scm
 
 (define var-counter 0)
 (define (new-var name)
   (set! var-counter (+ var-counter 1))
-  (make-var (without-number name) var-counter 0 0 #f #f #f))
+  (make-var (without-number name) var-counter 0 0 #f #f #f #f))
 (define (copy-var x) (new-var (var-name x)))
 (define (constant? x) (and (pair? x) (eq? (car x) 'quote)))
 

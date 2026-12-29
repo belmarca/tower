@@ -254,6 +254,16 @@ DECLARE(rt_tail_call_many);
 # define RARE_FRAME(n, back)  FRAME(n, back)
 #endif
 #define POP_FRAME(n)     (sp += (n) + 1)
+/* What a segment that is jumped to finds on the stack, besides its arguments: n words, without an address. Nobody sees them there but
+** this segment: if its test fails, rt_retry pushes the arguments, and all of this is one frame. */
+#define PUSH(n)          (sp -= (n), CHECK_SPACE())
+#define PUSHED(i)        (sp[(i) - 1])                   /* i from 1 */
+#define POP(n)           (sp += (n))
+#ifdef CHECK_HEAP
+# define RARE_PUSH(n)    (PUSH(n), vm.must_test = __func__)
+#else
+# define RARE_PUSH(n)    PUSH(n)
+#endif
 /* The same frame again, in the segment `back' itself, which has popped it: the address was `returned_to'. gcc sees that it is there already. */
 #define FRAME_AGAIN(n, back)  (sp -= (n) + 1, CHECK_SPACE(), sp[0] = returned_to)
 /* If we know that nothing has been written there, only what has changed is stored. */
@@ -340,8 +350,7 @@ _Noreturn void space_error(const char *segment);
 # undef  NO_INTERRUPT
 # define NO_INTERRUPT \
     (LIKELY(__atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) == RESERVE_BYTES) && COUNTED())
-# define LABEL_POLL_MORE(name, n, words)  POLL_IF(!(SPACE_LEFT_FOR(words) && LIKELY(vm.fuel >= 0)), name, n, words)
-# define LABEL_POLL(name, n)              LABEL_POLL_MORE(name, n, 0)
+# define LABEL_POLL(name, n, words, k)  POLL_IF(!(SPACE_LEFT_FOR(words) && LIKELY(vm.fuel >= 0)), name, n, words, k)
 #endif
 
 DECLARE(rt_retry);              /* in control.c: do what is needed, then start `segment` again... */
@@ -351,10 +360,14 @@ DECLARE(rt_retry_return);       /* ... or return a1 again */
 ** again. It has n arguments, or n | WITH_SELF if it reads `self` as well. (If it does not, there may be anything in
 ** that register.) `words` is what it needs beyond the reserve: usually 0. */
 #define WITH_SELF  (1 << 15)                                /* more than MAX_PASSED */
-#define POLL_MORE(name, n, words)  POLL_IF(!SPACE_FOR(words), name, n, words)
-#define POLL_IF(failed, name, n, words)                                   \
+#define POLL_MORE(name, n, words)  POLL_IF(!SPACE_FOR(words), name, n, words, 0)
+/* The same if it has already popped k words, which are put back if the test fails: so sp is the same for this test and
+** for that of a loop in the segment. Then gcc needs to keep only one value in a register. */
+#define POLL_POPPED(name, n, words, k)  POLL_IF(!SPACE_FOR(words), name, n, words, k)
+#define POLL_IF(failed, name, n, words, k)                                \
     do {                                                                  \
         if (failed) {                                                     \
+            sp -= (k);                                                    \
             vm.retry_segment = (word)(uintptr_t)(name);                   \
             vm.retry_count = (n) | (word)(words) << 16;                   \
             FORWARD(rt_retry);                                            \
@@ -363,10 +376,22 @@ DECLARE(rt_retry_return);       /* ... or return a1 again */
 #define POLL(name, n)  POLL_MORE(name, n, 0)
 
 /* The same for a segment that is returned to. */
-#define POLL_RETURN(words)                                                \
+#define POLL_RETURN(words)  POLL_RETURN_POPPED(words, 0)
+#define POLL_RETURN_POPPED(words, k)                                      \
     do {                                                                  \
         if (!SPACE_FOR(words)) {                                          \
+            sp -= (k);                                                    \
             vm.retry_count = (word)(words) << 16;                         \
+            FORWARD(rt_retry_return);                                     \
+        }                                                                 \
+    } while (0)
+
+/* The same if a loop goes around by returning to it, and that takes no space. */
+#define POLL_INTERRUPT_RETURN(k)                                          \
+    do {                                                                  \
+        if (!NO_INTERRUPT) {                                              \
+            sp -= (k);                                                    \
+            vm.retry_count = 0;                                           \
             FORWARD(rt_retry_return);                                     \
         }                                                                 \
     } while (0)
