@@ -478,6 +478,8 @@
         let promised = 0;
         // Objects that the program holds: it knows the number of their slot, 0 being null. The same object of the same type has the same slot.
         const objects = [null], types = [], free = [], slots = [], releases = [];
+        // A Map takes -0 and 0 for one key
+        const minusZero = Symbol("-0"), keyOf = x => Object.is(x, -0) ? minusZero : x;
         const fill = (x, type) => {
             const n = free.length ? free.pop() : objects.length;
             objects[n] = x;
@@ -504,8 +506,8 @@
                     if (none(x)) { if (maybe) return 0; if (type) throw wrong(name, x); }
                     else if (isOne && !isOne(x)) throw wrong(name, x);
                     const known = slots[type] || (slots[type] = new Map());
-                    let n = known.get(x);
-                    if (n === undefined) known.set(x, n = fill(x, type));
+                    let n = known.get(keyOf(x));
+                    if (n === undefined) known.set(keyOf(x), n = fill(x, type));
                     return n;
                 },
                 bytes: (p, n) => n < 0 ? null : bytesAt(p, n).slice(),
@@ -559,7 +561,7 @@
                 message: n => keepText(n ? messageOf(objects[n]) : pending),
                 drop: n => {
                     const x = objects[n], type = types[n];
-                    if (type >= 0) slots[type].delete(x);
+                    if (type >= 0) slots[type].delete(keyOf(x));
                     objects[n] = undefined;
                     free.push(n);
                     // Not to be thrown through the collector, which is what calls us
