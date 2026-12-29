@@ -15,8 +15,8 @@ Gerbil bootstraps from Gambit, always. Tower is a back end that one can choose, 
 
 | Change | Where | Upstream |
 |---|---|---|
-| Correctly rounded `exp`, `log`, `expt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan` and `sqrt`, without libm | `lib/elementary.scm` | [#2](https://github.com/belmarca/tower/pull/2) |
-| A back end for WebAssembly that needs nothing but a JavaScript engine: `--wasm` | `src/backend-wasm.scm`, `src/wasm.scm`, `src/wasm-runtime.scm`, `runtime/wasm/tower.js` | [#3](https://github.com/belmarca/tower/pull/3) |
+| Correctly rounded `exp`, `log`, `expt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan` and `sqrt`, without libm | `lib/elementary.scm` | [#2](https://github.com/belmarca/tower/pull/2), merged on 2026-12-29 |
+| A back end for WebAssembly that needs nothing but a JavaScript engine: `--wasm` | `src/backend-wasm.scm`, `src/wasm.scm`, `src/wasm-runtime.scm`, `runtime/wasm/tower.js` | [#3](https://github.com/belmarca/tower/pull/3), merged on 2026-12-29 |
 | `eval` finds what a library passes on under another name, and what comes from `(tower core)` | `src/r7rs-compile.scm` | [#4](https://github.com/belmarca/tower/pull/4), not in this branch yet |
 | JavaScript as a host: `(js "...")` bodies of `define-host`, promises, callbacks, `(tower js)` | `src/host-js.scm`, `docs/HOST-JS.md` | [#5](https://github.com/belmarca/tower/pull/5) |
 | [Gambit mode](#gambit-mode): `--gambit` compiles Scheme written for Gambit, such as what `gxc` writes | `lib/gambit/gambit.sld`, `lib/gambit/gambit-*.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
