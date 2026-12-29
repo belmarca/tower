@@ -652,7 +652,7 @@
     };
     // The cold file of a program that is split (--cold): beside it, with the same imports and what the program exports. A stub asks for it (-4):
     // if it can be had at once it is loaded, else the thread waits (-5), while it comes.
-    let cold, coldThere = false;                  // cold: { id, idle, module, error }, while it comes, and until its error is told
+    let cold, coldThere = false;                  // cold: { id, idle, error }, while it comes, and until its error is told
     // A split program's two files say what build they are: the digest, and in the first "name" if the second has it in its name (--cold-digest-name)
     const build = module => { const [s] = WebAssembly.Module.customSections(module, "cold"); return s ? text(new Uint8Array(s)).split(" ") : [""]; };
     const otherBuild = new Error("it is of another build than the program");
@@ -661,17 +661,22 @@
         return named ? path.replace(/\.wasm$/, "." + digest + ".wasm") : path;
     };
     const coldLater = G.process && G.process.env && G.process.env.TOWER_COLD_ASYNC;    // for tests: as if it could not be had at once
-    const coldFill = module => {
+    const coldImports = module => {
         if (build(module)[0] !== build(program.module)[0]) throw otherBuild;
-        new WebAssembly.Instance(module, Object.assign({}, imported, { main: exports }));
-        coldThere = true;
+        return Object.assign({}, imported, { main: exports });
     };
+    // At once: only where the file is here, and small enough for the engine (a page may refuse more than 8 MB); else it is waited for.
     function coldNow() {
         if (coldThere) return 1;
-        if (!(cold && cold.module) && coldLater) return 0;
-        let module;
-        try { module = cold && cold.module || new WebAssembly.Module(host.load(coldPath())); } catch (e) { return 0; }
-        try { coldFill(module); } catch (e) { cold = { id: 0, error: e }; return 0; }
+        if (coldLater) return 0;
+        try {
+            const module = new WebAssembly.Module(host.load(coldPath()));
+            new WebAssembly.Instance(module, coldImports(module));
+        } catch (e) {
+            if (e === otherBuild) cold = { id: 0, error: e };
+            return 0;
+        }
+        coldThere = true;
         return 1;
     }
     // Fetch it, in a promise that nobody waits for if `idle'. A failure then is nobody's error: the next stub tries again.
@@ -679,7 +684,8 @@
         const c = cold = { id: 0, idle };
         const coming = expect(Promise.resolve()
             .then(() => host.compile ? host.compile(coldPath()) : Promise.resolve((host.fetch || host.load)(coldPath())).then(bytes => WebAssembly.compile(bytes)))
-            .then(module => { c.module = module; }, error => { c.error = error; if (c.idle && cold === c) cold = undefined; })
+            .then(module => coldThere || WebAssembly.instantiate(module, coldImports(module)))
+            .then(() => { coldThere = true; }, error => { c.error = error; if (c.idle && cold === c) cold = undefined; })
             .then(() => { promises.delete(coming.id); }));
         return c.id = coming.id;
     }
@@ -688,7 +694,6 @@
     // from JavaScript, only -2 or not.
     function coldWait(reporting, cannotWait) {
         if (coldThere) return 0;
-        if (cold && cold.module) try { coldFill(cold.module); return 0; } catch (e) { cold = { id: 0, error: e }; }
         const error = cold && cold.error;
         if (reporting && (error || cannotWait)) {
             host.write(2, utf8("tower: " + (error === otherBuild ? "the cold part is of another build than the program"

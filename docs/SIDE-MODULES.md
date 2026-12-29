@@ -190,6 +190,27 @@ and caches can keep them for ever (the option `cold` of tower.js is the name wit
 and a later call fetches again; wanted while that very error is being reported or handled, and failing again, it ends the program with 70. An idle
 fetch (`coldAtIdle`) that fails is nobody's error.
 
+Code that runs for long belongs in the first file, so in the profile: from the second file it is some 9% slower (127.6 against 117.5 ms a pass in
+node, rendering rich text; it calls the first file across two instances, and copies of small functions do not help). So record twice, the start and
+then what the user does first, and split by both (the two lists, sorted and made unique). A small app that starts with a list and renders a note when
+it is opened, chromium with 40 ms and 20 Mbit/s, brotli, medians of 7, `coldAtIdle` in the split rows:
+
+| | to first render | first render | first open |
+|:--|--:|--:|--:|
+| one file | 1,052 KB | 724 ms | 779 ms |
+| split, recorded: the start | 696 KB | 567 ms | 831 ms |
+| split, recorded: the start and an open | 855 KB | 637 ms | 766 ms |
+
+**eval on demand.** A program built without `--no-eval`, split by a profile of a run that never evaluates, has the evaluator in the second file, and
+`eval` works as ever. What it costs today is in the first file: names, texts and data of the library. The small app above, brotli: 1,649 KB first
+against 681 with `--no-eval` (second 961 against 442), start 107 against 77 ms in node, 101 against 82 MB; in chromium as above, first render 1,039
+against 573 ms, the first `eval` 534 ms (45 ms with `coldAtIdle`), the next under 1 ms. A page refuses to make an instance of more than 8 MB at once,
+so there a call from JavaScript that cannot wait needs the second file to be there already.
+
+To deploy: build with `--cold-digest-name`; leave the second files of earlier builds on the server for a while, as open and cached pages still ask
+for them; serve `.wasm` files as `application/wasm`, which `compileStreaming` needs, compressed with brotli; keep the second file cached for ever, and
+have the first one checked on each visit (its name stays).
+
 Never cold: the runtime, low-level procedures, what dispatches on the number of arguments, raising errors, and everything that the wait for the
 file refers to. A procedure that JavaScript calls during a call cannot wait. Where the file can be had at once (node; a page that has it already)
 it is loaded then; else the call raises an error that names the procedure. So the glue of each define-host that calls back, and what takes an
