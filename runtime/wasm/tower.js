@@ -473,7 +473,9 @@
     const jsRuntime = () => {
         const answers = new Map();                  // strings and bytes on their way to the program: a string of ASCII, or bytes
         let last = 0, thrown, pending = "";
-        const keep = x => { last = (last + 1) % 0x40000000 || 1; answers.set(last, x); return last; };
+        // The next number from 1 below `end' that is not in use: after a wrap, an old one may still be waiting
+        const next = (map, n, end) => { do n = (n + 1) % end || 1; while (map.has(n)); return n; };
+        const keep = x => { answers.set(last = next(answers, last, 0x40000000), x); return last; };
         const keepText = s => keep(ascii(s) ? s : encode(s));
         let promised = 0;
         // Objects that the program holds: it knows the number of their slot, 0 being null. The same object of the same type has the same slot.
@@ -495,7 +497,7 @@
                 string: readString,
                 object: n => objects[n],
                 promise: (x, buffers) => {
-                    const n = promised = (promised + 1) % 0x1000000 || 1, p = { done: false, failed: false, value: undefined, error: undefined, buffers };
+                    const n = promised = next(promises, promised, 0x1000000), p = { done: false, failed: false, value: undefined, error: undefined, buffers };
                     promises.set(n, p);
                     Promise.resolve(x).then(value => { p.value = value; p.done = true; wake(); }, error => { p.error = error; p.failed = p.done = true; wake(); });
                     return n;
