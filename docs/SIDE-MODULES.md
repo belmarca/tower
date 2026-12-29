@@ -190,6 +190,12 @@ it is loaded then; else the call raises an error that names the procedure. So th
 error out of it, are not cold either: for tests/wasm/js-callbacks.scm that is 57 KB of the first file (7 KB with brotli). What the procedures
 call that JavaScript is given, only the profile can tell.
 
+In a page: tower.js compiles an address with `compileStreaming` (so the server says `application/wasm`), a page preloads the first file with
+`<link rel="preload" href="app.wasm" as="fetch" crossorigin>`, and `{ coldAtIdle: true }` fetches the second file once the program has done what it
+does first and nothing else is to be done. The ECM benchmark as a page, chromium with 40 ms and 20 Mbit/s, brotli, medians of 7: one file 1,053,240
+bytes to the first render, 1,182 ms, second visit 448 ms; split 854,554 bytes, 1,100 ms, 440 ms; the first action that needs the second file 168 ms
+without the idle fetch and 4 ms with it (3 ms in one file). The corpus is synthetic.
+
 ## What the JavaScript bridge needs (with step 3)
 
 A module may have `js` bodies of its own (its own `.js` file): the loader has one table of objects and promises for all, and imports functions for each module. The

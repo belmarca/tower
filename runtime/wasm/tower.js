@@ -12,6 +12,9 @@
 //
 // A program with js bodies (docs/HOST-JS.md) is two files, program.wasm and program.js. Here the second is found next to the first; a page imports it
 // and passes it: import * as js from "./program.js", then tower("program.wasm", { js }).
+// A split program (--cold) is two, program.wasm and program.cold.wasm, the second fetched when it is first needed; with { coldAtIdle: true }
+// when the program has done what it does first and the page has nothing to do. So that the first file comes while this script does, a page
+// puts <link rel="preload" href="program.wasm" as="fetch" crossorigin> in its head.
 //
 // The program asks for some functions of WASI, preview 1. They are here, so nothing but the engine is needed. For each engine there is a host:
 //
@@ -170,7 +173,8 @@
         for (let d = directory; !directories.has(d); d = above(d)) directories.add(d);
         let at = 0;
         return {
-            args: ["program.wasm"].concat(options.args || []), directory, module, failed, cold: options.cold,
+            args: ["program.wasm"].concat(options.args || []), directory, module, failed, cold: options.cold, coldAtIdle: options.coldAtIdle,
+            compile: options.compile && (path => files.has(whole(path)) ? WebAssembly.compile(files.get(whole(path))) : options.compile(options.base ? new URL(path, options.base) : path)),
             // Side modules: from `files', else from the network, beside the program
             load: path => files.get(find(path)),
             fetch: async path => {
@@ -267,13 +271,20 @@
     if (!given && !isGjs && !isNode && (typeof document === "object" || typeof importScripts === "function")) {
         // A page may be without URL, and need none: only an address as one is asked about it
         const address = x => typeof x === "string" || typeof URL === "function" && x instanceof URL;
+        // Compiled while it comes, and the browser may keep the code for the next visit; for that the server says application/wasm
+        const compile = async url => {
+            const coming = G.fetch(url), answer = await coming;
+            if (answer.ok === false) throw new Error(answer.status + " " + answer.statusText);
+            if (WebAssembly.compileStreaming && answer.headers && answer.headers.get("Content-Type") === "application/wasm") return WebAssembly.compileStreaming(coming);
+            return WebAssembly.compile(await answer.arrayBuffer());
+        };
         G.tower = async (program, options = {}) => {
             const module = program instanceof WebAssembly.Module ? program
-                : await WebAssembly.compile(address(program) ? await (await fetch(program)).arrayBuffer() : program);
+                : address(program) ? await compile(program) : await WebAssembly.compile(program);
             // Where its modules are: beside it, if we have its address
             const base = options.base || address(program) && G.location && new URL(program, G.location.href);
             const cold = options.cold || typeof program === "string" && program.replace(/\.wasm$/, "") + ".cold.wasm";      // a split program
-            return new Promise((ended, failed) => start(browserHost(module, { ...options, ...(base && { base }), ...(cold && { cold }) }, ended, failed)));
+            return new Promise((ended, failed) => start(browserHost(module, { ...options, compile, ...(base && { base }), ...(cold && { cold }) }, ended, failed)));
         };
         return;
     }
@@ -472,6 +483,7 @@
     // $schedule in src/wasm-runtime.scm); it goes on by _resume. A thread waits for a promise as for input: the file descriptor is `promised' + its number.
     class Promised { constructor(id) { this.id = id; this.done = false; this.failed = false; this.value = undefined; } }
     const promised = 1 << 24, promises = new Map(), LEFT = 2128, LEAVE = 6;
+    let coldAsked = false;
     const turns = { needed: !!host.failed, last: 0, just: false, wait: 0, settled: null };        // needed: from the first promise on, or always
     let lastPromise = 0;
     const another = () => {
@@ -505,6 +517,11 @@
         turns.wait = Infinity;
         running = true;
         try { enterWith(enter); } finally { running = false; }
+        // A split program, asked to (coldAtIdle): once it has done what it does first, the second file is fetched while nothing else is to be done
+        if (host.coldAtIdle && !coldAsked) {
+            coldAsked = true;
+            (G.requestIdleCallback || (f => setTimeout(f, 0)))(() => { if (!coldThere && !cold) coldWait(); });
+        }
         if (!view().getUint32(LEFT, true)) return exit(0);
         let timer = null, over = false;
         const again = () => { if (over) return; over = true; turns.settled = null; if (timer !== null) clearTimeout(timer); soon(() => { turns.last = Date.now(); turns.just = true; run(resume); }); };
@@ -622,8 +639,7 @@
         }
         const c = cold = { id: 0 };
         const coming = expect(Promise.resolve()
-            .then(() => (host.fetch || host.load)(coldPath()))
-            .then(bytes => WebAssembly.compile(bytes))
+            .then(() => host.compile ? host.compile(coldPath()) : Promise.resolve((host.fetch || host.load)(coldPath())).then(bytes => WebAssembly.compile(bytes)))
             .then(module => { c.module = module; }, error => { c.error = error; })
             .then(() => { promises.delete(coming.id); }));
         return c.id = coming.id;
