@@ -691,8 +691,8 @@
                                info-by-line)))
   (cdr (assv line info-by-line)))
 (define (add-debug-entry! name vars line origin)
-  (define info (word-c (origin-data origin line)))
-  (set! debug-entries (cons (list (new-named name #f) info (word-c (info-constant! (map names-in-frame vars)))) debug-entries)))
+  (define info (data-word-c (origin-data origin line)))
+  (set! debug-entries (cons (list (new-named name #f) info (data-word-c (info-constant! (map names-in-frame vars)))) debug-entries)))
 ;; Of a pack: ((name . place in the closure) ...), which `%saved-variables' in lib/debug.scm knows
 (define (names-in-frame v)
   (if (pack? v) (append-map (lambda (e) (if (eq? (cadr e) 'free) (list (cons (name-for-people (car e)) (caddr e))) '())) (pack-vars v))
@@ -1542,7 +1542,7 @@
        (forget-local-names!)
        (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
        (let ((clauses (table-ref clause-entries label #f)) (before debug-entries))
-         (define (describe! e) (set! debug-entries (cons (list e (word-c this-info) "FALSE") debug-entries)))
+         (define (describe! e) (set! debug-entries (cons (list e (data-word-c this-info) "D_FALSE") debug-entries)))
          (cond (clauses (describe! (named-procedure label))
                         (emit-choice name clauses))      ; nobody calls it directly: see `lower-call'
                (else
@@ -1737,11 +1737,20 @@
                        (substring code from stop) "\n")
                  (loop (+ stop 1) (if (byte-is? (- stop 1) #\{) (+ depth 1) depth)))))))))
 
+;; The same as an initializer of a word of the static data, a `cell' of vm.h: without casts, for which GCC takes much memory.
+(define (data-word-c w)
+  (if (eq? (car w) 'pointer)
+      (string-append (cadr (assq (array-name (cadddr w))
+                                 (if (= (caddr w) 1) '((data "D_PAIR(") (info "D_IPAIR("))
+                                     '((data "D_OBJECT(") (symbols "D_SYMBOL(") (names "D_NAME(") (info "D_INFO(")))))
+                     (number->string (array-piece (cadddr w))) ", " (number->string (cadr w)) ")")
+      (let ((c (word-c w)))
+        (if (member c '("FALSE" "TRUE" "NIL" "VOID" "EOFVAL" "UNBOUND" "CLAUSES")) (string-append "D_" c) (string-append "{" c "}")))))
 (define (emit-words a)                   ; four in a line
   (let loop ((i 0))
     (when (< i (array-size a))
       (if (= (remainder i 4) 0) (emit "\n    "))
-      (emit (word-c (vector-ref (array-words a) i)) ", ")
+      (emit (data-word-c (vector-ref (array-words a) i)) ", ")
       (loop (+ i 1)))))
 
 ;; linkage: nothing for a whole program. For code that is linked to a system with the
@@ -1819,6 +1828,7 @@
       (let ((others (remove of-the-library? (table-keys (image-symbols c-image)))))
         (if (pair? others) (error "not from the source of the library, but from the compiler:" others))))
   (emit "\n")
+  (if for-module? (emit "BYTES(data, 0);\n"))     ; elsewhere PIECE_DATA says so
   (for-each (lambda (p)
               (let* ((e (named-low-procedure (cadr p))) (prototype (named-declaration e)))
                 (need! e)
