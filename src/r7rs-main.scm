@@ -43,6 +43,7 @@
 (include "leaves.scm")
 (include "host-c.scm")
 (include "ir-check.scm")
+(include "ir-data.scm")
 (include "modules.scm")
 (include "exact.scm")
 (include "compile.scm")

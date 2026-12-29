@@ -729,7 +729,7 @@
   (set! warnings? #t)
   (if where (write-string (string-append where ": ") stderr))
   (write-string "warning: " stderr) (write-string message stderr)
-  (write-string " " stderr) (write what stderr) (newline stderr))
+  (write-string " " stderr) ((if (symbol? what) display write) what stderr) (newline stderr)) ; a name as it is, without bars
 
 ;; ---- A whole procedure --------------------------------------------------------------------------
 

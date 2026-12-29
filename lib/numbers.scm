@@ -153,7 +153,7 @@
                   ((and (< -6 point) (<= point 0))
                    (string-append "0." (make-string (- point) 48) s))
                   (else
-                   (string-append (substring s 0 1) (if (= len 1) "" ".") (substring s 1 len)
+                   (string-append (substring s 0 1) (if (= len 1) ".0" ".") (substring s 1 len)
                                   "e" (%fixnum->string (- point 1) 10)))))))))
 
 ;; Free-format printing, after Burger and Dybvig, "Printing floating-point
@@ -437,6 +437,7 @@
         (%atan y)
         (let ((x (exact->inexact (car x))))
           (cond ((and (= x 0) (= y 0)) (if (%negative-sign? x) (if (%negative-sign? y) (- %pi) %pi) y))
+                ((and (= (abs x) +inf.0) (= (abs y) +inf.0)) (atan (if (> y 0) 1. -1.) (if (> x 0) 1. -1.))) ; as IEEE 754 says
                 ((= x 0) (if (> y 0) (/ %pi 2) (/ %pi -2)))
                 ((> x 0) (%atan (/ y x)))
                 ((%negative-sign? y) (- (%atan (/ y x)) %pi))

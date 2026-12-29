@@ -118,7 +118,11 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 ## The direction since 24 December, 23:15: a real Scheme
 
 Decided by the owner: R7RS-small conformance comes first, and the core language is the layer beneath it.
-- [x] Chibi's R7RS suite, unchanged, with `make check-chibi`: 1302 pass, 16 fail that ask for more than the report (docs/R7RS.md)
+- [x] Chibi's R7RS suite, unchanged, with `make check-chibi`: 1308 pass, 13 fail that ask for more than the report (docs/R7RS.md)
+- [x] The report sentence by sentence, chapters 2 to 7, as programs that run compiled, with `load`, in the REPL and with `--r7rs`: `tests/r7rs/*-rules.scm`, `ways.sh`
+- [ ] Powers that are not integers: `exp(b log a)` in doubles is off by some units in the last place, `(expt 2 .5)` gives 1.414213562373095. The logarithm
+      needs some more bits than a double has, as in fdlibm's `pow`
+- [ ] `(integer->char #xD800)` should be an error, as no string can hold it: the test is in the primitive (src/backend-c.scm)
 - [x] Complex numbers and `(scheme complex)`; programs without them pay nothing in time (nbody 0.6%), 11 to 53 KB in size
 - [~] ecraven's r7rs-benchmarks: right results first, times when the machine is quiet
 - [x] An expander with sets of scopes (Flatt 2016): syntax objects with source lines, `syntax-case`, phases, a macro stepper. If
@@ -350,7 +354,8 @@ Not taken: Gerbil publishes no measurements of these on the pages we read, so ea
 Not Gambit's source objects, which wrap each subexpression: data stay plain, with their places beside them. gambit-eval.scm imitates those only for Gerbil.
 
 - [ ] `read-syntax`: the default reader gives syntax objects of `(tower syntax)`, which know their places (`syntax-source`). No second kind of object for source
-- [ ] `datum->ir`, the inverse of `--ir`; then the lower IR in the steps of docs/LOWER-IR.md: blocks with the same C, then sharing, for much less C
+- [x] `data->ir`, the inverse of `--ir`
+- [ ] The lower IR in the steps of docs/LOWER-IR.md: blocks with the same C, then sharing, for much less C
 - [ ] Both IRs for programs, attributes with one definition each, passes of one's own (docs/PIPELINE.md); inlining again where the facts have named the procedure
 - [ ] `(tower ast)`: the expanded core language, after macros and before optimization, as an interface that stays: constructors, accessors, from and to
   plain lists. For linters, analyses, other front ends. What comes later (`,ir`) can be looked at, without a promise
