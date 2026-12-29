@@ -164,7 +164,7 @@ build:
 # and for really big changes; if it finds something, bisect. Each suite can also run alone.
 
 CHECKS = check-library check-seed check-threads check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug
-MORE = check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay
+MORE = check-r7rs-whole check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
 WITH_PARTS = cli compiler debug modules numbers generational
@@ -190,7 +190,7 @@ LONG = $(foreach s,$(WITH_PARTS),$(call long-parts,$(s))) $(WITH_QUICK:%=check-%
 check-cli.arguments check-cli.languages check-schedules: build/tower-replay build/tower-r7rs-replay build/explore.a
 
 # Together they keep the processors busy; each starts few processes at once itself.
-check-r7rs check-r7rs.all: export JOBS := $(or $(JOBS),6)
+check-r7rs check-r7rs.all check-r7rs-whole: export JOBS := $(or $(JOBS),6)
 check-%: export JOBS := $(or $(JOBS),2)
 # Without -j, as many at once as there are processors; what each prints comes when it is done.
 ifeq ($(filter -j% --jobserver%,$(MAKEFLAGS)),)
@@ -270,6 +270,8 @@ explore: all build/explore.a           # the same with many more schedules; take
 
 # check-numbers: exact numbers of any size, compared with Python's
 
+check-r7rs-whole: all         # each program compiled with its library
+	@tests/r7rs/run.sh --whole
 check-r7rs: all               # section by section of the report
 	@tests/part r7rs all
 
