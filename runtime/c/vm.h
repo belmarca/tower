@@ -455,7 +455,7 @@ word *rt_drop_note(word *sp);
 
 #define OBJECT(x, kind, n)   /* the caller fills it with INIT */         \
     (hp[0] = HEADER(kind, n), x = TAG_PTR(hp, TAG_OBJECT), hp += (n) + 1, CHECK_SPACE())
-#define INIT(x, i, v)        (OBJECT_FIELD(x, (i) + 1) = (v))           /* field i, from 0 */
+#define INIT(x, i, v)        (UNTAG_PTR(x, TAG_OBJECT)[(i) + 1] = (v))  /* field i, from 0 */
 
 /* A double as a value. It is boxed only if its exponent is extreme. */
 #define FLO(d)                                                            \
@@ -636,26 +636,26 @@ extern unsigned char card_of_generational_collector[CARDS]; /* the name says why
 # define STORE_ROOT(place, v)  __atomic_store_n(&(place), (v), __ATOMIC_RELEASE)
 # define STORE(place, v)                                                  \
     do {                                                                  \
-        word *at_ = &(place), new_ = (v);                                 \
+        word *at_ = (word *)&(place), new_ = (v);                                 \
         STORE_ROOT(*at_, new_);                                           \
         if (!NEEDS_NO_MARK(new_)) WRITTEN(*at_);                          \
     } while (0)
 # define STORE_DOUBLE(place, d)                                           \
     do {                                                                  \
-        word *to_ = &(place), f_ = flonum_encode(d);                      \
+        word *to_ = (word *)&(place), f_ = flonum_encode(d);                      \
         if (LIKELY(IS_FLONUM_WORD(f_))) STORE_ROOT(*to_, f_);             \
         else STORE(*to_, FLO(d));                                         \
     } while (0)
 # ifndef CHECK_HEAP
 #  define STORE_UNMARKED(place, v)  STORE_ROOT(place, v)
 # else
-#  define STORE_UNMARKED(place, v)  do { word *at_ = &(place), new_ = (v); check_unmarked(at_, new_, __func__); STORE_ROOT(*at_, new_); } while (0)
+#  define STORE_UNMARKED(place, v)  do { word *at_ = (word *)&(place), new_ = (v); check_unmarked(at_, new_, __func__); STORE_ROOT(*at_, new_); } while (0)
 void check_unmarked(word *place, word v, const char *segment);
 # endif
 #endif
 
 /* Compare and swap: if the field is still `old`, make it `new`. True if done. */
-#define RECORD_CAS(r, i, old, new)  compare_and_swap(&RECORD_REF(r, i), old, new)
+#define RECORD_CAS(r, i, old, new)  compare_and_swap((word *)&RECORD_REF(r, i), old, new)
 static inline int compare_and_swap(word *place, word old, word new)
 {
     WRITTEN(*place);
@@ -812,7 +812,7 @@ word rt_divide(word a, word b);                             /* or STOPPED */
 #define FITS_FIXNUM(d)        ((d) >= -1152921504606846976.0 && (d) < 1152921504606846976.0)
 #define BYTE_OK(b)            ((b) <= FIX(255) && IS_FIXNUM(b))
 #define BYTE_AT(s, i)         (STRING_BYTES(s)[UNFIX(i)])
-#define ELEMENT_AT(v, i)      (*(word *)((char *)&OBJECT_FIELD(v, 1) + (i)))    /* a fixnum is a byte offset */
+#define ELEMENT_AT(v, i)      (*(__typeof__(OBJECT_FIELD(v, 1)) *)((char *)&OBJECT_FIELD(v, 1) + (i)))    /* a fixnum is a byte offset */
 #ifndef __SANITIZE_THREAD__
 typedef double __attribute__((may_alias)) double_in_word;   /* GCC vectorizes loops over these, not over converted words */
 # define DOUBLE_ELEMENT(v, i)        (*(double_in_word *)&ELEMENT_AT(v, i))

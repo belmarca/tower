@@ -275,7 +275,7 @@ word intern(const char *bytes, size_t n, struct processor *P)
         ** read from. Then there may be such a symbol after all, and that is the one. */
         SYMBOL_HASH(s) = hash = hash_bytes(STRING_BYTES(SYMBOL_NAME(s)), n);
         insert_symbol(s);
-        add_root(&SYMBOL_VALUE(s));
+        add_root((word *)&SYMBOL_VALUE(s));
         s = *find_symbol(STRING_BYTES(SYMBOL_NAME(s)), n, hash);
     }
     pthread_mutex_unlock(&symbol_lock);

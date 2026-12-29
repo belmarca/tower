@@ -936,12 +936,14 @@ static void look_at(struct processor *P, unsigned now, int waits)
             pthread_cond_signal(&work);
             pthread_mutex_unlock(&idle_lock);
         }
-        int some = __atomic_load_n(&shared_count, __ATOMIC_RELAXED) > 0 || __atomic_load_n(&heap_count, __ATOMIC_RELAXED) > 0;
+        [[maybe_unused]] int some = __atomic_load_n(&shared_count, __ATOMIC_RELAXED) > 0 || __atomic_load_n(&heap_count, __ATOMIC_RELAXED) > 0;
         for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++) {
             look_at(processors[i], now, watch);
             some |= occupied(&queues[i][WOKEN]) || occupied(&queues[i][FRESH]);
         }
+#ifndef NO_SECOND_LOOK                                  /* for tests/smp: then a wake-up that is lost is not found here, but stops the program */
         if (some) wake_somebody();                      /* a thread that had others go first may have been overlooked */
+#endif
     }
     return unused;
 }

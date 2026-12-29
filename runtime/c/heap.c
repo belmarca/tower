@@ -1065,7 +1065,10 @@ static void collect(struct processor *P, int nobody_helps)
 
 static int running, stop;
 
-static void set_reserve(struct processor *P, word n) { __atomic_store_n(&P->reserve, n, __ATOMIC_RELAXED); }
+/* Who wants something of P writes down what, then sets its reserve to HUGE; and P resets it, then looks what there is to do. An exchange, and not
+** just a store: so whoever takes back the sign of another one also sees what that one wrote before, on processors that do not keep
+** the order of stores by themselves (ARM), and nothing is forgotten. */
+static void set_reserve(struct processor *P, word n) { (void)__atomic_exchange_n(&P->reserve, n, __ATOMIC_ACQ_REL); }
 
 /* Call with heap_lock. Until the end of the collection, if there is one, help. */
 static void wait_while_stopped(void)

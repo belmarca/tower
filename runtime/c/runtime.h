@@ -163,7 +163,7 @@ enum {
 #endif
 
 /* A continuation: a header, the dynamic state, then stack words. */
-#define STACK_IMAGE(k)    (&OBJECT_FIELD(k, 2))
+#define STACK_IMAGE(k)    ((word *)&OBJECT_FIELD(k, 2))
 #define IMAGE_WORDS(k)    (COUNT_OF(k) - 1)
 
 DECLARE(rt_continue);
