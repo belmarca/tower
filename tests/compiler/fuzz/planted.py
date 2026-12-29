@@ -197,7 +197,7 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      "(set! found (cons (cons (cadr x) core) found))\n                  (visit core)", "(visit core)", 'projects'),
     # Parts of a module and executables that are kept
     ('part-text', 'a part is taken for the one from last time if its text has the same length', 'src/backend-c.scm',
-     '(content-hash (string-append (host-prologue-c) text))', '(string-length text)', 'projects', 'number,number,number,number'),
+     '(content-hash (string-append (prologue-c) text))', '(string-length text)', 'projects', 'number,number,number,number'),
     ('part-order', 'the objects of parts are kept under the names of others', 'src/run.scm',
      '(reverse part-hashes)', 'part-hashes', 'projects', 'add,remove,number,body'),
     ('part-headers', 'a part that reads a header of the program is kept', 'src/run.scm',

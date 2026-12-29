@@ -96,12 +96,12 @@ for cores in 1 3 16; do
 done
 #@ small-checked
 # With --small, less is copied: other segments, other tests
-export OPTIONS=--small CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1
+( export OPTIONS=--small CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1
 $limited "$root/tools/compile-and-run" "$here/lists.scm" 2000
 $limited "$root/tools/compile-and-run" "$here/calls.scm" 2000
 $limited "$root/tools/compile-and-run" "$here/leaves.scm" 5000
 $limited "$root/tools/compile-and-run" "$here/direct.scm" 20000
-$limited "$root/tools/compile-and-run" "$here/lazy-tests.scm"
+$limited "$root/tools/compile-and-run" "$here/lazy-tests.scm" )
 #@ macro-names
 "$root/build/seed" "$root/src/main.scm" "$here/macro-names.scm" --library "$root/lib/" -o "$tmp/seed.c"
 "$root/build/tower-compiler" "$here/macro-names.scm" --library "$root/lib/" -o "$tmp/compiled.c"
@@ -112,7 +112,17 @@ cmp "$tmp/seed.c" "$tmp/compiled.c"
 again() { "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/direct.c"; TOWER_IR_AGAIN=1 "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/again.c"; cmp "$tmp/direct.c" "$tmp/again.c"; }
 again tower-compiler "$here/places.scm"; again tower-r7rs "$root/tests/r7rs/tower-counted-loops.scm"
 again tower-r7rs "$root/tests/r7rs/6.2-complex.scm"
+# For the other collector the back end asks for more: the types of what is stored
+( export TOWER_GC=generational; again tower-compiler "$here/places.scm"; again tower-r7rs "$root/tests/r7rs/tower-counted-loops.scm" )
 echo "the IR, written and read: the same C"
+#@ counted-tests
+# A replay counts the tests of generated code. A call that returned to one segment with a test and to one without, depending on where it was made, would
+# make the count of a run that is observed another one: then the compiler stops.
+for options in "" --small; do
+    "$root/build/tower-compiler" $options "$here/calls.scm" --library "$root/lib/" --replay-build -o "$tmp/counted.c"
+    "$root/build/tower-compiler" $options "$root/src/main.scm" --library "$root/lib/" --replay-build -o "$tmp/counted.c"
+done
+echo "tests that are counted: the same on all ways"
 #@ ir-again-compiler long
 # The compiler itself, 7 s. What it has and the others have not: more of the same kinds
 again() { "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/direct.c"; TOWER_IR_AGAIN=1 "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/again.c"; cmp "$tmp/direct.c" "$tmp/again.c"; }

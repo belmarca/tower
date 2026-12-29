@@ -365,8 +365,9 @@
   (shell "i=0; for p in " (string-join parts " ") "; do "
          (if kept (string-append "cp " (quoted kept) "$p.o " (quoted cut) " 2>/dev/null || ") "") "echo $i $p; i=$((i+1)); done | "
          "xargs -r -P \"${JOBS:-$(nproc)}\" -n 2 sh -c " (quoted command))
-  (shell "ld -r -o " (name ".o") (string-append* (map (lambda (p) (string-append " " (quoted (string-append cut p ".o")))) parts))
-         " && objcopy --localize-hidden " (name ".o"))
+  ;; A command is one argument of sh, for which Linux allows 128 KB: so the names of directories are not repeated for each part.
+  (shell "cd " (quoted cut) " && ld -r -o " (quoted (string-append "../" file ".o")) (string-append* (map (lambda (p) (string-append " " p ".o")) parts))
+         " && objcopy --localize-hidden " (quoted (string-append "../" file ".o")))
   (let* ((new (filter (lambda (p) (file-exists? (string-append cut p ".d"))) parts))
          (ours (cons cut headers))
          (used-by (lambda (p) (filter (lambda (h) (not (any (lambda (o) (string-prefix? o h)) ours)))
@@ -377,9 +378,7 @@
          (clean (filter (lambda (p) (null? (used-by p))) new)))
     (when kept                           ; first under another name, as others may be looking
       (shell "mkdir -p " (quoted kept)
-             (string-append* (map (lambda (p) (let ((there (string-append (quoted (string-append kept p ".o")))))
-                                                (string-append " && mv " (quoted (string-append cut p ".o")) " " there ".$$ && mv " there ".$$ " there)))
-                                  clean))
+             " && for p in " (string-join clean " ") "; do mv " (quoted cut) "$p.o " (quoted kept) "$p.o.$$ && mv " (quoted kept) "$p.o.$$ " (quoted kept) "$p.o || exit 1; done"
              (if (shared-parts-directory)          ; those used now are the last that tools/prune takes
                  (string-append " && cd " (quoted kept) " && touch -c" (string-append* (map (lambda (p) (string-append " " p ".o")) parts)))
                  (string-append " && cd " (quoted kept) " && for f in *.o; do case ' " (string-join parts " ") " ' in *\" ${f%.o} \"*) ;; *) rm -f \"$f\" ;; esac; done"))))

@@ -13,6 +13,6 @@ thread two waits for a mutex held by thread one:
   4 in lambda (tests/debug/deadlock.scm:9)
   5 in start (lib/threads.scm:N)
 error: deadlock: all threads are waiting for each other
-  0 in %wait-for-end (lib/threads.scm:N): until = #f, t = #<thread one>
-  1 in thread-join (lib/threads.scm:N): limit = (), t = #<thread one>
+  0 in %wait-for-end (lib/threads.scm:N): t = #<thread one>, until = #f
+  1 in thread-join (lib/threads.scm:N): t = #<thread one>, limit = ()
   2 in %main

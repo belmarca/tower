@@ -136,9 +136,10 @@ elif diff tests/replay/scheme.expected "$tmp/scheme"; then echo "replay: scheme 
 else fail scheme; fi
 
 # To follow a field, objects must be at the same addresses in a run that is observed, also where a region is just full. With another environment, that is
-# elsewhere: once, one of 10 sizes showed the field of a neighbour.
+# elsewhere: once, one of 10 sizes showed the field of a neighbour. Three at a time, as each takes 250 MB with its copies: see MemoryMax above.
 for size in 40 80 120 160 200 240 280 320 360 400 440 480; do
     PADDING=$(head -c $size /dev/zero | tr '\0' x) timeout 120 bin/tower debug --replay "$tmp/log" < tests/replay/scheme.in 2>&1 | grep 'is still' > "$tmp/padded.$size" &
+    [ $((size % 120)) != 0 ] || wait
 done
 wait
 grep 'is still' tests/replay/scheme.expected > "$tmp/unpadded"
