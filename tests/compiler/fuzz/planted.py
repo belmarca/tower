@@ -150,8 +150,8 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('leaf-results', 'where a leaf has stopped, the value of the usual call is lost', 'src/backend-c.scm',
      "(cons (and (pair? (cadr code)) (car (cadr code))) live)", "(cons #f live)", 'leaves'),
     # Loops that are copied behind a call: hunted with tests/compiler/calls.scm
-    ('copied-loops', 'the copy of a loop never looks for interrupts', 'src/backend-c.scm',
-     '(when (if free? (and (car code) (not (once-in-segment? l))) (> cost 0))', '(when (if free? #f (> cost 0))', 'calls'),
+    ('copied-loops', 'the copy of a loop, with a call in each turn, never looks for interrupts', 'src/backend-c.scm',
+     '(if poll-at-start? (poll))', '(if #f (poll))', 'calls'),
     ('copied-space', 'the copy of a loop never tests for space', 'src/backend-c.scm',
      '(and (= (segment-heap body) 0) (<= cost usual-frame) (or (not credit)', '(or #t (= (segment-heap body) 0) (<= cost usual-frame) (or (not credit)', 'calls'),
     ('called-before', 'a variable that is bound in the loop is thought to hold a procedure in the next turn, as in the last', 'src/backend-c.scm',

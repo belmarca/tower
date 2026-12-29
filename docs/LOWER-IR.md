@@ -66,6 +66,9 @@ fannkuch -5.9%, simplex and matrix -3.7%. The worst: wc +3.1%, ecraven's quickso
 In wc the loop ran in a copy behind a call. It has more than 30 operations, so it now runs in its own segment, and there gcc needs two instructions more for each character, for the same C. In ecraven's quicksort the C of the hot
 loop is the same but for the order of two words in a frame; by the counts, gcc inlined the loop into the segment behind the call before, and does not now. nbody, deriv and json were not looked into.
 
+**CPU time is as before**, as far as a busy machine can tell: the mean of 17 programs (bench/real and five of bench/, the least of 20 runs by turns) is 1.00 of the old one, single programs from 0.97 to 1.08.
+Where there seemed to be a difference, tools/compare-times (8 placements) shows none: sheet 0.997 +- 3.9%, diff 1.030 +- 4.0%, json and infer with 20% and 10% of noise.
+
 That is less than the aim of this design, half the C. With fewer copies there would be: 771,000 lines if loops are always entered by a jump and only 3 operations are copied. But then the 59 programs need 0.8% more instructions instead of 1.1% fewer.
 
 ### What did not pay
