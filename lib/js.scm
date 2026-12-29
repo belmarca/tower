@@ -91,7 +91,10 @@
   (%set-dynamic! %js-dynamic)
   (%set-thread! (make-thread #f #f '() #f #f 'js-sync #f #f #f))
   (%js-back-on-top id)
-  (try %js-flush (lambda (c) #f)))
+  ;; Without waiting: an error would leave the port claimed by this thread, which ends here
+  (set! %js-callbacks 1)
+  (try %js-flush (lambda (c) #f))
+  (set! %js-callbacks 0))
 (define (%js-back-on-top id)
   (let ((call (%js-frame))
         (outer %js-callbacks))

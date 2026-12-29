@@ -22,6 +22,8 @@
 (show (turn "log(kept.double(21)); log(kept.double(1) + kept.double(2));"))
 (show count)
 (keep-text (lambda (s) (string-append s "? " (symbol->string (depth)) " " (symbol->string (thread-name (current-thread))))))
+;; Written, but not yet flushed, when it is entered, with the thread that flushes waiting already: the port is not left claimed
+(display "buffered: ")
 (show (turn "log(text('héllo'));"))
 (keep-compare (lambda (a b) (- a b)))
 (show (turn "log([3, 1, 2, 9, 4].sort(compare).join(' '));"))

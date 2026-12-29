@@ -131,6 +131,12 @@ for engine; do
     if build/tower-compiler tests/wasm/js-ended.scm --library lib/ --wasm -o "$tmp/ended.wasm" && { timeout 60 node tests/wasm/page.js "$loader" "$tmp/ended.wasm" 2>&1; echo "status $?"; } | same tests/wasm/js-ended.out
     then echo "tests/wasm/js-ended.scm, as in a page: ok"; else echo "tests/wasm/js-ended.scm, as in a page: FAILED"; : >"$tmp/failed"; fi
 done
+# A file that is not ready in a procedure that JavaScript calls: a pipe with nothing in it for a while
+for engine; do
+    [ "$engine" = node ] || continue
+    if build/tower-compiler tests/wasm/js-unready.scm --library lib/ --wasm -o "$tmp/unready.wasm" && { { sleep 2; echo late; } | { timeout 60 node "$loader" "$tmp/unready.wasm" 2>&1; echo "status $?"; }; } | same tests/wasm/js-unready.out
+    then echo "tests/wasm/js-unready.scm, node: ok"; else echo "tests/wasm/js-unready.scm, node: FAILED"; : >"$tmp/failed"; fi
+done
 # Calls that wait while their functions are collected
 for engine; do
     [ "$engine" = node ] || continue

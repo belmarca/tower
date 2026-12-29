@@ -1,6 +1,6 @@
 "42 | 6" 
 3 
-"héllo? outer js-sync" 
+buffered: "héllo? outer js-sync" 
 "1 2 3 4 9" 
 "no 1 | boom | 8" 
 "5" 

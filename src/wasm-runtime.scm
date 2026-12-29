@@ -195,7 +195,10 @@
        (return p))
      ;; For `start-over' in %read and %write, which passes -1 - this number: file descriptor * 2 + (1 if for output).
      ($wait-for-file ((sp i) (hp i) (file i)) "" ()
-       (if (i32.or (i64.eq (global.get thread) (l 5)) (global.get leaving)) ((call $poll (l 2000000)) ,(wasm-return-word '(l #x35))))
+       ;; Output in a procedure that JavaScript calls waits for the system, as without threads: an error would leave the port claimed
+       (if ,(if (null? js-functions) '(i32.or (i64.eq (global.get thread) (l 5)) (global.get leaving))
+                '(i32.or (i32.or (i64.eq (global.get thread) (l 5)) (global.get leaving)) (i32.and (i32.ne (global.get depth) (i 0)) (i32.and file (i 1)))))
+           ((call $poll (l 2000000)) ,(wasm-return-word '(l #x35))))
        ,@(if (null? js-functions) '() (js-no-waiting '(l 5)))
        (call $save-thread sp)
        ,(wasm-set-field '(global.get thread) wasm-thread-waits-field (wasm-fix '(i64.extend_i32_u (i32.shr_u file (i 1)))))
