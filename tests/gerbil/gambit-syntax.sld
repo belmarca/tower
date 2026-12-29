@@ -127,7 +127,7 @@
     ;; what we do not have: then JavaScript compiles it when it runs, and says so.
     (define-for-syntax text-names '("scm2host" "host2scm" "foreign2host" "host2foreign" "Flonum" "Foreign" "os_fs" "os_encode_error" "symbol_table" "keyword_table"))
     (define-for-syntax text-body
-      (r7:lambda (text statement?)
+      (r7:lambda (text statement? . called)       ; called: of a function of (js ...), whose promise is waited for
         (let ((n (string-length text)))
           (r7:define (at i c) (let loop ((i i)) (cond ((= i n) #f) ((char=? (string-ref text i) c) i) (else (loop (+ i 1))))))
           (r7:define (digits? s) (let loop ((i 0)) (or (= i (string-length s)) (and (char-numeric? (string-ref s i)) (loop (+ i 1))))))
@@ -152,9 +152,10 @@
                               (importing (imports plain))
                               (code (or importing plain)))
                          (apply string-append
-                                (append (list "const t = globalThis.tower$text, frame = t.frame(f), $a = frame.args;\n" (if importing "const $import = t.import;\n" ""))
+                                (append (list "const t = globalThis.tower$text, frame = t.frame(f), $a = frame.args;\n" (if importing "const $import = t.import;\n" "")
+                                              (if (has? "foreign(") "const foreign = t.foreign;\n" ""))
                                         (map (r7:lambda (name) (string-append "const $" name " = t.names." name ";\n")) used)
-                                        (list "try { t.put(frame, (() => {" (if statement? "\n" " return (\n") code (if statement? "\n" "\n);") "})()); } catch (e) { t.fail(frame, e); }"))))
+                                        (list (if (null? called) "try { t.put(frame, (() => {" "try { t.called(frame, (() => {") (if statement? "\n" " return (\n") code (if statement? "\n" "\n);") "})()); } catch (e) { t.fail(frame, e); }"))))
                        (let* ((name (substring text (+ open 1) close))
                               (parts (cons (substring text i open) parts))
                               (next (+ close 1)))
@@ -163,20 +164,88 @@
                                ((member name '("elems" "slots")) (loop next (cons name parts) used))
                                ((member name text-names) (loop next (cons (string-append "$" name) parts) (if (member name used) used (cons name used))))
                                (else #f))))))))))
+    ;; The body of std/js's (js "...") and its like: (descr) is a box with the text of a function. If its parameters are plain names, the
+    ;; text that calls it; else #f.
+    (define-for-syntax plain-call
+      (r7:lambda (code)
+        (let ((n (string-length code)))
+          (r7:define (at? i word) (and (<= (+ i (string-length word)) n) (string=? (substring code i (+ i (string-length word))) word)))
+          (r7:define (has? word) (let loop ((i 0)) (and (< i n) (or (at? i word) (loop (+ i 1))))))
+          (r7:define (escaped) (let loop ((i (- n 1)) (l '())) (if (< i 0) (apply string-append l)
+                                 (loop (- i 1) (cons (if (char=? (string-ref code i) #\@) "@@" (string (string-ref code i))) l)))))
+          (and (not (has? "await")) (> n 1) (char=? (string-ref code 0) #\()
+               (let loop ((i (if (at? 0 "((") 2 1)) (count 0) (in-name? #f))
+                 (and (< i n)
+                      (let ((c (string-ref code i)))
+                        (cond ((or (char-alphabetic? c) (char-numeric? c) (memv c '(#\_ #\$))) (loop (+ i 1) (if in-name? count (+ count 1)) #t))
+                              ((memv c '(#\, #\space)) (loop (+ i 1) count #f))
+                              ((at? i ") => ")
+                               (let args ((k count) (l '()))
+                                 (if (= k 0)
+                                     (string-append "@host2scm@((" (escaped) "\n)("
+                                                    (apply string-append (if (null? l) '() (cons (car l) (map (r7:lambda (a) (string-append ", " a)) (cdr l))))) "))")
+                                     (args (- k 1) (cons (string-append "@scm2host@(@" (number->string k) "@)") l)))))
+                              (else #f)))))))))
+    ;; What is in the box, if the argument is a constant box: the compiler reads #&x as (|#&| x), and `eval' gets a box
+    (define-for-syntax quoted-box
+      (r7:lambda (argument)
+        (let ((datum (syntax->datum argument)))
+          (and (pair? datum) (eq? (car datum) 'quote) (pair? (cdr datum))
+               (let ((x (cadr datum)))
+                 (cond ((and (pair? x) (eq? (car x) '|#&|) (pair? (cdr x))) (cadr x))
+                       ((box? x) (unbox x))
+                       (else #f)))))))
+    (define-for-syntax expand-host-function
+      (r7:lambda (k argument slow)
+        (let* ((quoted (quoted-box argument))
+               (code (and quoted (string? quoted) quoted)))
+          (and code
+               (let* ((call (plain-call code))
+                      (body (and call (text-body call #f 'called))))
+                 (if body (cons 'call body) (cons 'value (string-append "return (" code "\n);"))))))))
+    ;; The procedure of the text in such a box: the macro's templates, so that their names mean what they mean here
+    (define-for-syntax host-function-procedure
+      (r7:lambda (k made)
+        (with-syntax ((body (datum->syntax k (cdr made))))
+          (if (eq? (car made) 'call)
+              (with-syntax ((runner (datum->syntax k 'js-run-text)) (arguments (datum->syntax k 'arguments)))
+                #'(let ()
+                    (define-host (javascript-text (f int)) void (js body))
+                    (define-host (javascript-text* (f int)) void calls-back (js body))
+                    (lambda arguments (apply runner javascript-text javascript-text* arguments))))
+              (with-syntax ((procedure (datum->syntax k 'js-procedure)))
+                #'(let () (define-host (javascript-function) js (js body)) (procedure (javascript-function))))))))
     (define-for-syntax expand-text
       (r7:lambda (x run statement?)
         (syntax-case x ()
           ((k code argument ...)
            (let* ((datum (syntax->datum #'code))
                   (text (if (and (pair? datum) (eq? (car datum) 'quote) (pair? (cdr datum))) (cadr datum) datum))
+                  (bridge? (and (string? text) (> (string-length text) 40) (string=? (substring text 0 40) "(function (idle, boundary, refuse, fail,")))
                   (known (and (string? text) (assoc text known-texts)))
-                  (body (and (not known) (string? text) (text-body text statement?))))
-             (cond (known (with-syntax ((procedure (datum->syntax #'k (cdr known)))) #'(procedure code argument ...)))
+                  (arguments (syntax->list #'(argument ...)))
+                  (constant-box (and (= (length arguments) 1) (quoted-box (car arguments))))
+                  (function (and (equal? text "/*host-function*/@1@") constant-box (expand-host-function #'k (car arguments) run)))
+                  (body (and (not known) (not bridge?) (not function) (string? text) (text-body text statement?))))
+             (cond (function
+                    (with-syntax ((function (host-function-procedure #'k function)) (in (datum->syntax #'k constant-box)) (slow (datum->syntax #'k run))
+                                  (box (datum->syntax #'k 'box)) (unbox (datum->syntax #'k 'unbox)) (set-box! (datum->syntax #'k 'set-box!)))
+                      ;; one box for the place, as a constant is
+                      #'(cond-expand
+                          ((compilation-target (_)) (slow code (box 'in)))
+                          (,(compilation-target? js) (let ((cell '#(#f)))
+                                                       (or (vector-ref cell 0)
+                                                           (let ((b (box 'in))) (set-box! b function) (vector-set! cell 0 b) b))))
+                          (else (slow code (box 'in))))))
+                   (bridge? (with-syntax ((procedure (datum->syntax #'k '|%js:sync-bridge|))) #'(procedure code argument ...)))
+                   (known (with-syntax ((procedure (datum->syntax #'k (cdr known)))) #'(procedure code argument ...)))
                    (body (with-syntax ((body (datum->syntax #'k body)) (runner (datum->syntax #'k 'js-run-text)) (slow (datum->syntax #'k run)))
                            ;; (compilation-target (_)) asks whether this is expanded for `eval', where a define-host only fails.
                            #'(cond-expand
                                ((compilation-target (_)) (slow code argument ...))
-                               (,(compilation-target? js) (let () (define-host (javascript-text (f int)) void (js body)) (runner javascript-text argument ...)))
+                               (,(compilation-target? js) (let () (define-host (javascript-text (f int)) void (js body))
+                                                                   (define-host (javascript-text* (f int)) void calls-back (js body))
+                                                                   (runner javascript-text javascript-text* argument ...)))
                                (else (slow code argument ...)))))
                    (else (with-syntax ((slow (datum->syntax #'k run))) #'(slow code argument ...))))))
           (k (identifier? #'k) (datum->syntax #'k run)))))

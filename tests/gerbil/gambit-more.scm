@@ -198,9 +198,9 @@
 (define host-types '())                   ; (predicate . tags) of each
 (define (register-host-type! test? tags) (set! host-types (cons (cons test? tags) host-types)))
 (define (foreign? x) (or (js-foreign? x) (host-value? x) (child? x)))
-(define (foreign-released? x) (cond ((js-foreign? x) (foreign-gone? x)) ((child? x) (and (child-status x) #t)) (else (host-released? x))))
+(define (foreign-released? x) (cond ((child? x) (and (child-status x) #t)) (else (host-released? x))))
 (define (foreign-release! x)
-  (if (js-foreign? x) (begin (set-foreign-gone! x #t) (hash-table-delete! js-objects (foreign-id x))) (if (not (or (child? x) (host-released? x))) (host-release! x)))
+  (if (not (or (child? x) (host-released? x))) (host-release! x))
   (|##void|))
 (define (foreign-address x) (if (child? x) (child-pid x) (host-address x)))
 (define (foreign-tags x) (and (host-value? x) (let loop ((l host-types)) (cond ((null? l) #f) (((caar l) x) (cdar l)) (else (loop (cdr l)))))))

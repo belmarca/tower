@@ -306,10 +306,10 @@
     class Foreign { constructor(val) { this.val = val; this.id = 0; } }
     class Bytes { constructor(elems) { this.elems = elems; } }                            // where they are in our memory, until the call is over
     class List { constructor(items) { this.items = items; } }
-    class Other { constructor(id) { this.id = id; } }
+    class SchemeRef { constructor(n) { this.n = n; } }                                    // a value of Scheme that JavaScript only passes on
     class Failure { constructor(text) { this.text = text; } }
-    const NULL = new List([]), ABSENT = new Other(-1);
-    const compiled = [], objects = new Map(), raw = new WeakMap();
+    const NULL = new List([]), ABSENT = Object.freeze({ absent: true });
+    const compiled = [], objects = new Map();                 // objects: on their way, from here to the program or back
     const answers = new Map();                    // by number, until they are fetched: other threads may ask before that
     let lastAnswer = 0, lastObject = 0;
     const gambitErrors = { EPERM: 1, ENOENT: 2, EINTR: 4, EIO: 5, EBADF: 9, EACCES: 13, EEXIST: 17, ENOTDIR: 20, EISDIR: 21, EINVAL: 22, ENOSPC: 28, EAGAIN: 35, ENOTEMPTY: 66 };
@@ -328,7 +328,7 @@
         if (x === null) return ABSENT;
         if (Array.isArray(x)) return x.map(fromHost);
         if (x instanceof Uint8Array) return new Bytes(x);
-        return [Flonum, Text, Foreign, Bytes, List, Other].some(c => x instanceof c) ? x : new Foreign(x);
+        return [Flonum, Text, Foreign, Bytes, List].some(c => x instanceof c) || x === ABSENT ? x : new Foreign(x);
     };
     const interned = kind => new Proxy({}, {
         get: (t, name) => new Text(kind, name), getOwnPropertyDescriptor: (t, name) => ({ value: new Text(kind, name), configurable: true, enumerable: true }),
@@ -373,8 +373,10 @@
                 case "0": return NULL;
                 case "(": return new List(many());
                 case "#": return many();
-                case "o": { const x = objects.get(size()); return x; }
-                default: return new Other(size());
+                case "o": return objects.get(size());
+                case "g": { const n = size(), x = objects.get(n); objects.delete(n); return x; }     // given for this request only
+                case "S": return new Foreign(texts.ref(size()));
+                default: throw new Error("a request that means nothing");
             }
         }
         return value();
@@ -382,7 +384,8 @@
     function encode(x) {
         const out = [], number = n => out.push(n & 255, n >> 8 & 255, n >> 16 & 255, n >> 24 & 255);
         const put = (kind, bytes) => { out.push(kind.charCodeAt(0)); number(bytes.length); for (const b of bytes) out.push(b); };
-        const object = (kind, x) => { const id = ++lastObject; objects.set(id, x); out.push(kind.charCodeAt(0)); number(id); return id; };
+        const object = (kind, x) => { const id = ++lastObject; objects.set(id, x); out.push(kind.charCodeAt(0)); number(id); };
+        const ours = x => x instanceof SchemeRef ? x.n : typeof x === "function" && x.towerSerial;
         const value = x => {
             if (x === undefined) out.push(118);
             else if (x === true || x === false) out.push(x ? 116 : 102);
@@ -391,14 +394,13 @@
             else if (x instanceof Flonum) put("d", utf8(x.val === Infinity ? "+inf.0" : x.val === -Infinity ? "-inf.0" : x.val !== x.val ? "+nan.0" : Object.is(x.val, -0) ? "-0.0" : String(x.val)));
             else if (x instanceof Text) put(x.kind, utf8(x.text));
             else if (x instanceof Bytes) put("b", x.elems);
+            else if (ours(x)) { out.push(113); number(ours(x)); }
             else if (typeof x === "function") object("p", x);
-            else if (x instanceof Foreign) { if (x.id) { out.push(111); number(x.id); } else x.id = object("o", x); }
+            else if (x instanceof Foreign) { if (ours(x.val)) value(x.val); else object("o", x); }
             else if (x === NULL) out.push(48);
             else if (x === ABSENT) out.push(97);
             else if (x instanceof List || Array.isArray(x)) { const l = x.items || x; out.push(x.items ? 40 : 35); number(l.length); l.forEach(value); }
-            else if (x instanceof Other) { out.push(63); number(x.id); }
-            else if (raw.has(x)) { out.push(111); number(raw.get(x)); }                    // an object that Gambit's machine would pass on as it is
-            else raw.set(x, object("o", x));
+            else object("o", new Foreign(x));
         };
         value(x);
         return Uint8Array.from(out);
@@ -416,8 +418,35 @@
         const done = id => { const f = frames[id], x = f.result; f.args = f.result = null; free.push(id); return x; };
         const put = (f, x) => { f.result = x; if (f.copies) for (const [w, copy] of f.copies) bytesAt(w, copy.length).set(copy); };
         const arg = (id, x) => { frames[id].args.push(x); };
+        const refs = new Map(), dropped = [];                 // n -> a WeakRef of what JavaScript holds for it
+        const registry = G.FinalizationRegistry && new FinalizationRegistry(n => { const r = refs.get(n); if (r && !r.deref()) { refs.delete(n); dropped.push(n); } });
+        const holding = (n, make) => {
+            let x = refs.get(n) && refs.get(n).deref();
+            if (!x) { x = make(); refs.set(n, G.WeakRef ? new WeakRef(x) : { deref: () => x }); if (registry) registry.register(x, n); }
+            return x;
+        };
         return {
             names, keep, put, arg,
+            foreign: x => new Foreign(x),
+            // Objects to and from `js' values of the program. A Foreign wraps what a slot of the bridge cannot hold by itself
+            taken: n => { const x = objects.get(n); objects.delete(n); return x instanceof Foreign && x.val !== null && (typeof x.val === "object" || typeof x.val === "function") ? x.val : x; },
+            give: x => { objects.set(++lastObject, x instanceof Foreign ? x : new Foreign(x)); return lastObject; },
+            // What JavaScript holds of the program, by number: each made once, and told when it is dropped
+            ref: n => holding(n, () => new SchemeRef(n)),
+            wrap: (f, sync, n) => {
+                const call = args => { const box = { args, failed: false, result: undefined, error: undefined }; return [box, f(box)]; };
+                const end = box => { if (box.failed) throw box.error; return box.result; };
+                // An ordinary procedure runs later, also if the call is made at once, and the function gives a promise; (js-sync procedure) runs now
+                if (sync) return (...args) => end(call(args)[0]);
+                return holding(n, () => Object.assign((...args) => Promise.resolve().then(() => { const [box, done] = call(args); return Promise.resolve(done).then(() => end(box)); }), { towerSerial: n }));
+            },
+            dropped: () => dropped.pop() || 0,
+            apply: h => {
+                const [f, ...l] = stored.get(h); stored.delete(h);
+                const r = (f instanceof Foreign ? f.val : f)(...l.map(toHost));
+                return r && typeof r.then === "function" ? -keep(r) : keep(fromHost(r));
+            },
+            called: (f, x) => { if (x && typeof x.then === "function") { f.then = true; put(f, x); } else put(f, fromHost(x)); },
             import: name => import(name),             // for a text with import(: the module is found from here, not from prog.js
             stored: h => { const x = stored.get(h); stored.delete(h); return x; },
             open: () => {
@@ -427,7 +456,7 @@
                 return id;
             },
             string: (id, s) => arg(id, new Text("s", s)),
-            object: (id, n) => arg(id, objects.get(n)),
+            object: (id, x) => arg(id, new Foreign(x)),
             // At the address p, n bytes, for argument i. A short bytevector may be kept, such as an address: it gets a copy, and it is put back at the end
             bytes: (id, i, p, n) => {
                 const f = frames[id];
@@ -442,6 +471,7 @@
             fail: (f, e) => put(f, new Failure(String(e && e.message || e))),
             kind: id => {
                 const r = frames[id].result;
+                if (frames[id].then) { frames[id].then = false; return 8; }
                 const k = typeof r === "number" ? 1 : r instanceof Flonum ? 2 : r === true ? 3 : r === false ? 4 : r === undefined ? 5
                     : r instanceof Text && r.kind === "s" ? 6 : r instanceof Failure ? 7 : 0;
                 if (k >= 3 && k <= 5) done(id);
@@ -484,6 +514,7 @@
     const enterWith = enter => {
         const was = G.tower$text;
         G.tower$text = texts;
+        if (!("foreign" in G)) G.foreign = texts.foreign;           // Gambit's global function
         try { enter(); } finally { G.tower$text = was; }
     };
     const turn = enter => {
@@ -519,7 +550,10 @@
         let result, answer;
         try {
             const [what, ...l] = decode(bytesAt(p, n).slice(), buffer);
-            if (what === true) result = l[0] === 0 ? texts.keep(l[1]) : texts.stored(l[1]);
+            if (what === true) {
+                result = l[0] === 0 ? texts.keep(l[1]) : texts.stored(l[1]);
+                if (l[0] === 2) result = expect(result);                  // a promise that is waited for
+            }
             else if (what instanceof Text) result = compiled.push(compile(what.text, l[0])) - 1;
             else if (typeof what === "number") result = compiled[what](l);
             else if (what === false) {
@@ -531,7 +565,7 @@
                 }
             }
             else {
-                result = what(...l.map(toHost));
+                result = (what instanceof Foreign ? what.val : what)(...l.map(toHost));
                 result = result && typeof result.then === "function" ? expect(result) : fromHost(result);
             }
             answer = result instanceof Promised ? Uint8Array.from([119, result.id & 255, result.id >> 8 & 255, result.id >> 16 & 255, 0]) : encode(result);
@@ -910,7 +944,13 @@
             .then(all => WebAssembly.instantiate(host.module, all)).then(begin).catch(host.failed);
         return;
     }
-    if (host.idle) host.idle(() => { if (turns.settled) { host.write(2, utf8("error: the program waits for JavaScript, which has nothing left to do\n")); exit(70); } });
+    // Nothing is left that could happen. A program that only waits for calls of procedures that JavaScript holds ends then; one that waits for a promise is stuck
+    if (host.idle) host.idle(() => {
+        if (!turns.settled) return;
+        if (functions.size && !Array.from(promises.values()).some(p => !p.done)) exit(0);
+        host.write(2, utf8("error: the program waits for JavaScript, which has nothing left to do\n"));
+        exit(70);
+    });
     const module = new WebAssembly.Module(host.load(host.args[0])), later = importsFor(module);
     const instantiate = all => begin(new WebAssembly.Instance(module, all));
     if (!later) instantiate({ wasi_snapshot_preview1: system });

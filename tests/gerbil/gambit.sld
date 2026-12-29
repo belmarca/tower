@@ -96,7 +96,7 @@
     member assoc |##char-foldcase| |##assoc| |##assq| |##assv| |##member| |##memv| |##reverse| |##map| |##for-each| |##list->vector| |##vector-copy| |##set-box!|
     |##fxnegative?| |##fxmin| |##u8vector?| |##u8vector-ref| |##u8vector-set!| |##subvector-move!| |##f64vector?| |##f64vector-length| |##call-with-values|
     foreign? foreign-address register-host-type! ffi-high ffi-low ffi-whole ffi-strings (rename js-inline-expression |##inline-host-expression|) (rename js-inline-statement |##inline-host-statement|) |##inline-host-declaration|
-    js-inline-expression js-inline-statement js-run-text |%js:float-ref| |%js:float-set!| |%js:double-ref| |%js:double-set!| |%js:fnv| |%js:symbol| |%js:keyword| |%js:memcmp| |%js:of-object| |%js:int-ref| |##host-function-memoized|
+    js-inline-expression js-inline-statement js-run-text |%js:float-ref| |%js:float-set!| |%js:double-ref| |%js:double-set!| |%js:fnv| |%js:symbol| |%js:keyword| |%js:memcmp| |%js:of-object| |%js:int-ref| |%js:sync-bridge| |%js:apply-foreign| js-procedure scheme |##host-function-memoized|
     floor/ truncate/ exact-integer-sqrt |##string->utf8-length| |##stderr-port| |##cpu-count| |##get-heartbeat-interval!| |##set-heartbeat-interval!| |##os-err-code->string| |##port-name-set!| |##tty-mode-set!| |##global-var?| |##global-var-ref| |##make-global-var|
     |##make-psettings| |##psettings->device-flags| |##os-device-open-raw-from-fd| |##make-raw-device-port| |##wait-for-io!| macro-raw-device-port-rdevice-condvar
     macro-raw-device-port-wdevice-condvar macro-raw-device-port-type macro-raw-device-port-id macro-raw-device-port-specific

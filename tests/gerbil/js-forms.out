@@ -1,0 +1,14 @@
+3 "a@bc" 
+#("number" "string" "function") "function" 
+#t 4 
+(1 2) #(a) 
+#t 
+#t #t #t 
+42 
+8 
+#(6 2 4) 
+#(9 16) 
+"2,4" 
+"boom 7" 
+#t 
+#t 
