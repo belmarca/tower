@@ -24,6 +24,7 @@
 (include "arithmetic.scm")
 (include "steps.scm")
 (include "host.scm")
+(include "host-js.scm")
 (include "optimize.scm")
 (include "downward.scm")
 (include "forwards.scm")

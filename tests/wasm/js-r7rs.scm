@@ -1,0 +1,17 @@
+;;; The same in an R7RS program, where strings are converted and bytes are bytevectors. What this prints is in js-r7rs.out.
+(import (scheme base) (scheme write) (tower host))
+(define-host (upper (s string)) string (js "s.toUpperCase()"))
+(define-host (join (a (maybe string)) (b (maybe bytes))) (maybe string) (js "a === null && b === null ? null : a + ':' + (b === null ? b : b.join('.'))"))
+(define-host (code (c char32)) int (js "c.codePointAt(0)"))
+(define-host (above (c char32)) char32 (js "String.fromCodePoint(c.codePointAt(0) + 1)"))
+(define-host (reversed (b bytes)) bytes (js "b.slice().reverse()"))
+(define-host (nothing) string (js "return undefined;"))
+(define-host (positive (n uint32)) bool (js "n > 0"))
+
+(define (show . l) (for-each (lambda (x) (write x) (display " ")) l) (newline))
+(define (message thunk) (guard (e (#t (error-object-message e))) (thunk)))
+(show (upper "héllo λ") (join "x" (bytevector 1 2 3)) (join #f #f) (join "" #f) (code #\x1F600) (above #\a) (reversed (bytevector 1 2 3)))
+(show (message (lambda () (upper 'a))))
+(show (message (lambda () (reversed "abc"))))
+(show (message nothing))
+(show (message (lambda () (positive -1))))

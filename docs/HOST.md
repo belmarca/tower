@@ -215,6 +215,8 @@ latter may be null, and are borrowed: the structure does not keep them alive.
 | `void` | `void` | only for results |
 | `(list (name type) ...)` | each `name` is a pointer to where the result goes | list; only for results |
 
+What these are in JavaScript, and which of them `js` bodies take, is in [HOST-JS.md](HOST-JS.md#what-works).
+
 A body with a result `bytes` returns `(struct host_bytes){ address, length }`.
 
 Qualifiers:
@@ -395,6 +397,8 @@ the address and thread sanitizers.
 
 ## Another target
 
+*JavaScript.* A program for WebAssembly may have `(js "...")` bodies, which run in the JavaScript engine around it: see [HOST-JS.md](HOST-JS.md).
+
 *WebAssembly* has no other language to write bodies in. There the body of a procedure or constant is one expression in the core language, with the
 operations of the compiler, and the parameters as variables:
 
@@ -404,31 +408,6 @@ operations of the compiler, and the parameters as variables:
 
 Strings are converted, as bytes; that an argument has its type shows only when the expression uses it. A declaration has the body `(wasm "")`, as there is nothing to
 declare. Types, structures and procedures for the host are not possible: an error says so.
-
-*For JavaScript there is a design of its own: [HOST-JS.md](HOST-JS.md).*
-
-A back end for JavaScript would provide, in `src/host-js.scm`:
-
-- `host-target`, the tag: `js`. Then `(js "Math.hypot")` is chosen instead of `(c "hypot")`;
-- `(host-struct-forms name text fields)`: what `define-host-struct` stands for. For JavaScript, `make-point` could
-  give `{ x, y }`;
-- code for the operations `%host:...`, that `find-host-function` tells from others: name, parameters, types, text.
-  The conversions are its own: a `double` is a number, a `string` would be decoded, `bytes` a `Uint8Array`,
-  `function` a JavaScript function;
-- `%host-set-type` and `%host-set-export`, which tell the runtime about type descriptors and about procedures the
-  host can call;
-- something for `host-links`: imports.
-
-What the types *accept* is the same everywhere: `int8` is -128 to 127 also where there is no such type. A program
-has one signature and several bodies:
-
-```scheme
-(define-host (now) double (c "...") (js "Date.now() / 1000"))
-```
-
-Declarations and constants with only a `c` body do not compile for another target: better than code that is
-silently missing. `blocking` can be ignored where there is a single processor. Rules 3 and 6 are the difficult ones
-for a target with its own stack; it can refuse what it cannot do, with an error.
 
 ## Why it is like this
 
