@@ -383,6 +383,23 @@ command -v node >/dev/null && (
     { TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/split.wasm" alluvial 2>&1; echo "status $?"; } | same tests/wasm/cold-sync.later.out
 ) && echo "tests/wasm/cold-sync.scm, split: ok" || { echo "tests/wasm/cold-sync.scm, split: FAILED"; : >"$tmp/failed"; }
 
+# Sync functions that a timer calls while the second file may not be there: errors go to JavaScript. The record's "!" beats the list's "-".
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/cold-fire; mkdir -p "$d" &&
+        build/tower-r7rs tests/wasm/cold-fire.scm --library lib/ --wasm --cold-record -o "$d/record.wasm" 2>"$d/log" &&
+        TOWER_PROFILE="$d/profile" node "$loader" "$d/record.wasm" r >/dev/null && grep -q '^!main:cold-three$' "$d/profile" && echo -main:cold-three >>"$d/profile" &&
+        build/tower-r7rs tests/wasm/cold-fire.scm --library lib/ --wasm --cold "$d/profile" -o "$d/split.wasm" 2>>"$d/log" || exit 1
+    { timeout 60 node "$loader" "$d/split.wasm" alluvial 2>&1; echo "status $?"; } | same tests/wasm/cold-fire.out || exit 1
+    { TOWER_COLD_ASYNC=1 timeout 60 node "$loader" "$d/split.wasm" alluvial 2>"$d/err"; echo "status $?"; } | same tests/wasm/cold-fire.later.out && grep -q 'needs main:cold-one' "$d/err"
+) && echo "tests/wasm/cold-fire.scm, split: ok" || { echo "tests/wasm/cold-fire.scm, split: FAILED"; : >"$tmp/failed"; }
+# (exit) inside a sync function, in a page: the program is not entered again
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    build/tower-compiler tests/wasm/js-exit-inside.scm --library lib/ --wasm -o "$tmp/js-exit-inside.wasm" &&
+        { timeout 60 node tests/wasm/page.js "$loader" "$tmp/js-exit-inside.wasm" 2>&1; echo "status $?"; } | same tests/wasm/js-exit-inside.out
+) && echo "tests/wasm/js-exit-inside.scm: ok" || { echo "tests/wasm/js-exit-inside.scm: FAILED"; : >"$tmp/failed"; }
+
 # The compiler, compiled to WebAssembly, compiles itself: the same bytes?
 build/tower-compiler src/main.scm --library lib/ --wasm -o "$tmp/tower.wasm" || : >"$tmp/failed"
 for engine; do

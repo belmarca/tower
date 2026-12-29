@@ -255,6 +255,11 @@ it is loaded then; else the call raises an error that names the procedure. So th
 error out of it, are not cold either: for tests/wasm/js-callbacks.scm that is 57 KB of the first file (7 KB with brotli). What the procedures
 call that JavaScript is given, only the profile can tell.
 
+So `--cold-record` notes which procedures run during a call from JavaScript (`!name` in the profile): those are never cold, even against a `-name`.
+Record the clicks and other events whose handlers are `sync`. One that was not recorded and finds the second file not there raises an error in its
+caller, so the event's own action still happens, and the console says which procedure was needed; the program goes on. What raises and reports
+errors is never cold.
+
 In a page: tower.js compiles an address with `compileStreaming` (so the server says `application/wasm`), a page preloads the first file with
 `<link rel="preload" href="app.wasm" as="fetch" crossorigin>`.
 

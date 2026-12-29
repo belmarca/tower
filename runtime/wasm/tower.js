@@ -598,7 +598,7 @@
     };
     const settledAlready = value => Object.assign(another(), { done: true, value });
     // Something has happened: if the program has left to wait, it goes on
-    const wake = () => { if (turns.settled) turns.settled(); };
+    const wake = () => { if (turns.settled && !ended) turns.settled(); };
     const expect = promise => {
         const p = another(), settle = failed => value => { p.done = true; p.failed = failed; p.value = value; if (failed) p.error = value; wake(); };
         turns.needed = true;
@@ -621,6 +621,7 @@
     const probe = () => { probing = false; idle = true; };
     // Run the program until it ends, or leaves
     const run = enter => {
+        if (ended) return;                                  // a program that has ended is not entered again
         if (!host.failed) return turn(enter);
         try { turn(enter); } catch (e) { if (!e.towerExit) ended = true; host.failed(e); }              // also when it has ended, which nobody hears any more
     };
@@ -801,17 +802,24 @@
     // A stub waits (-5): 0, it is there; else the number of its promise; or -1, it cannot be had, -2, of another build. A failure is told once,
     // and the next call fetches again. reporting: wanted while the error that says so is reported: then we end here. cannotWait: during a call
     // from JavaScript, only -2 or not.
+    let coldNested = 0;
     function coldWait(reporting, cannotWait, slot) {
         if (coldThere) return 0;
         if (host.coldTrace && !reporting) host.coldTrace("wait", slotName(slot));
         const error = cold && cold.error;
-        if (reporting && (error || cannotWait)) {
+        if (!reporting) coldNested = 0;
+        // During a call from JavaScript the program never ends here: the error goes to the caller. (coldNested: unless reporting it comes back
+        // here again and again, which means that what reports is not there.)
+        if (reporting && (cannotWait ? ++coldNested > 100 : error)) {
             host.write(2, utf8("tower: " + (error === otherBuild ? "the cold part is of another build than the program"
                 : "the cold part of the program cannot be loaded" + (error ? ": " + messageOf(error) : "")) + "\n"));
             exit(70);
         }
         if (error && (!cannotWait || error === otherBuild)) { cold = undefined; return error === otherBuild ? -2 : -1; }
-        if (cannotWait) return 1;
+        if (cannotWait) {
+            host.write(2, utf8("tower: a call from JavaScript, which cannot wait, needs " + slotName(slot) + " of the second file, which is not there yet\n"));
+            return 1;
+        }
         if (cold) cold.idle = false;                                // somebody waits for it now
         return cold ? cold.id : coldFetch(false);
     }
@@ -1257,7 +1265,8 @@
         if (!names || !file) return;
         process.on("exit", () => {
             const seen = new Uint8Array(exports.memory.buffer, exports["wasm-profile"].value >>> 0);
-            const list = new TextDecoder().decode(names).split("\n").filter((name, i) => name && seen[i]);
+            // "!name": it ran during a call from JavaScript, which cannot wait for a second file
+            const list = new TextDecoder().decode(names).split("\n").map((name, i) => name && seen[i] ? (seen[i] & 2 ? "!" : "") + name : "").filter(name => name);
             process.getBuiltinModule("node:fs").writeFileSync(file, list.join("\n") + "\n");
         });
     };
