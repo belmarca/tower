@@ -14,10 +14,12 @@
 (define wasm-never-cold '(%detached %joined %on-error))
 
 ;; A procedure that JavaScript calls during a call cannot wait. Where the file can be had at once it is loaded then; else there is an error,
-;; which the call raises as any other. What such a call goes through must be there: the glue of each define-host that calls back, and what takes
+;; which the call raises as any other. That is also so for a call of a sync function when the program is not in a call (src/host-js.scm).
+;; What such a call goes through must be there: the glue of each define-host that calls back or gives out a sync function, and what takes
 ;; an error out of it (%js-back). What the procedures that JavaScript is given call, nobody knows: the profile has to see them.
 (define (wasm-callback-procedures procs)
-  (define ops (map (lambda (f) (js-op (js-function-number f))) (filter js-function-calls-back js-functions)))
+  (define (gives-sync? f) (any (lambda (p) (and (js-function-type? (cdr p)) (js-sync-type? (cdr p)))) (js-function-params f)))
+  (define ops (map (lambda (f) (js-op (js-function-number f))) (filter (lambda (f) (or (js-function-calls-back f) (gives-sync? f))) js-functions)))
   (define (mentions? x)
     (cond ((symbol? x) (memq x ops))
           ((pair? x) (and (not (eq? (car x) 'quote)) (or (mentions? (car x)) (mentions? (cdr x)))))

@@ -1,0 +1,21 @@
+js: 3 
+js!: 2 
+js-object: "{\"name\":\"x\",\"n\":2,\"list\":[1,2]}" 
+js-object*: "{\"a\":1}" 
+js-get: 2 
+js-put!: 7 
+js-call: 9 
+js-apply: 42 
+js-new: 1970 
+js-global: +nan.0 
+js-key: "name" 
+js-sync: #(10 20 30) 
+a procedure waits: 25 
+six: #(6 42) 
+scheme: #t 
+foreign: 4 
+error: raised 
+js-sync from an event: "false true" 
+js-sync's value from a timer: 50 
+js-sync's error from a timer: #t 
+js-sync cannot wait: "would block in a synchronous call" 

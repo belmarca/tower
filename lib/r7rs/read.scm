@@ -185,6 +185,8 @@
                    ((%named-special (string->symbol name)))
                    (else (bad token)))))
           ((and gambit (eq? b 60) (eq? (%peek port 2) 60)) (%read-here r))
+          ;; A box, which Gerbil's compiled code has as a constant: the form (|#&| datum), which (gambit-syntax) makes a box of.
+          ((and gambit (eq? b 38)) (%r7-read-prefixed r 2 (string->symbol "#&")))
           ((and (eq? gambit 'literal) (eq? b 58)) (%advance! port 2) (%string->keyword (%bytes->text (%read-quoted r 34 %in-string))))
           ((and gambit (memv b '(35 37 58))) (%r7-name r (%take port (%token-size port)))) ; ##car #%app #:key, symbols for Gambit
           (else

@@ -47,7 +47,7 @@
 ;; Read more bytes after those in the buffer, keeping what is unread. Return #f
 ;; at the end of the file.
 (define (%refill! port)
-  (if (and (%thread) (input-port-fd port)) (wait-for-input (input-port-fd port)))  ; first: an interruption may read, too
+  (if (and (%js-may-suspend?) (input-port-fd port)) (wait-for-input (input-port-fd port)))  ; first: an interruption may read, too
   (if (not (input-port-fd port))
       #f
       (let ((buffer (input-port-buffer port)) (pos (input-port-pos port)))

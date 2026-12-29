@@ -929,7 +929,8 @@
   (for-each (lambda (s) (image-constant! c-image (image-data c-image) (car s))) (cadr program))      ; a program may ask for these by a name that it computes
   (if wasm-side-module (wasm-finish-side-module! port)
   (let ((start (wasm-runtime-function '_start)) (resume (wasm-runtime-function '_resume))
-        (back (and (pair? js-signatures) (wasm-runtime-function '_back))))
+        (back (and (pair? js-signatures) (wasm-runtime-function '_back)))
+        (sync (and (pair? js-signatures) (wasm-runtime-function '_sync))))
     (if wasm-with-modules? (wasm-keep-all-runtime!))
     (if (and (wasm-splitting?) wasm-cold-names) (begin (wasm-runtime-function '$wasm-cold-now) (wasm-entry-function '%cold-wait)))
     (wasm-run-todo!)
@@ -983,7 +984,7 @@
           (if (wasm-splitting?) (set! wasm-globals (append wasm-globals (wasm-cold-globals record))))))
       (let ((pages (+ 1 (quotient (+ wasm-base (wasm-bytes-fill data)) 65536)))
             (entry-points (lambda () (append (list (list "_start" 0 (wasm-function-index start)) (list "_resume" 0 (wasm-function-index resume)) (list "memory" 2 0))
-                                             (if back (list (list "_back" 0 (wasm-function-index back))) '())))))
+                                             (if back (list (list "_back" 0 (wasm-function-index back)) (list "_sync" 0 (wasm-function-index sync))) '())))))
       (if split
           (wasm-write-split split port data pages entry-points)
       (wasm-write port wasm-base data pages
