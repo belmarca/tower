@@ -167,7 +167,7 @@
   (set! peel-limit 0)
   (set! split-only-in-loops? #t)
   (set! specialize-only-in-loops? #t)
-  ;; Measured: without this one an HTML parser was 7% slower (all? of tests/gerbil/gambit-data.scm checks the arguments of arithmetic).
+  ;; Measured: without this one an HTML parser was 7% slower (all? of lib/gambit/gambit-data.scm checks the arguments of arithmetic).
   (set! specialize-always (list (string->symbol "(gambit)all?"))))
 (define names-to-keep '())               ; --keep file: full names of variables that must be there, and be found by name, whether or not the program uses them
 

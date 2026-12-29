@@ -51,7 +51,7 @@ Gerbil's tools are not part of this, nor is loading machine code into a running 
 
 ## C in Gerbil programs
 
-`c-lambda`, `c-declare`, `c-define-type`, `c-initialize` and `##c-code` are Gambit's interface to C. With `tower --gambit` they are macros, of `tests/gerbil/gambit-c.scm`, that
+`c-lambda`, `c-declare`, `c-define-type`, `c-initialize` and `##c-code` are Gambit's interface to C. With `tower --gambit` they are macros, of `lib/gambit/gambit-c.scm`, that
 expand to the interface of Tower ([HOST.md](HOST.md)):
 
 ```scheme
@@ -60,7 +60,7 @@ expand to the interface of Tower ([HOST.md](HOST.md)):
 (define-host (|std/net/ssl/libssl#SSL_new| (___arg1 (maybe |SSL_CTX*|))) (maybe |SSL*|) (c "return SSL_new(___arg1);"))
 ```
 
-`tests/gerbil/gambit-c.scm` has the macros of Gambit that C code uses (`___BODY_AS`, `___FIX`...), for the values of Tower. Some differences remain visible in the translation:
+`lib/gambit/gambit-c.scm` has the macros of Gambit that C code uses (`___BODY_AS`, `___FIX`...), for the values of Tower. Some differences remain visible in the translation:
 
 - An integer of 64 bits crosses as two halves, since a fixnum has 61; a list of strings as their bytes, in one string.
 - All modules come into one file of C. So static functions and macros with the same name in two modules get different ones: every file that has C is a module.
@@ -101,7 +101,7 @@ expects to fail: most want write-ahead logs in SQLite, some processes or signals
 In WebAssembly the library is the one for Gerbil's target `js`, and its sources have JavaScript in them as text: `(##inline-host-expression "... @1@ ..." x)`. A program that
 is compiled has three kinds of these:
 
-- **Texts that we know** and do ourselves (`tests/gerbil/gambit-known.scm`): floats and doubles in bytes, a step of a hash and a few more. A call of a procedure, some 10 ns.
+- **Texts that we know** and do ourselves (`lib/gambit/gambit-known.scm`): floats and doubles in bytes, a step of a hash and a few more. A call of a procedure, some 10 ns.
   Arguments that Gerbil does not give them go to JavaScript as before, so errors are its errors. A text that Gerbil changes is simply not known any more.
   One thing is not as JavaScript has it there: a symbol or keyword that nothing has made is `#f` to `##find-interned-symbol`, as in Gambit, and is not made.
 - **Any other text** is a function in `prog.js`, one for each text, compiled with the program: no `new Function` when it runs, which many pages forbid. Some 130 ns a call.
@@ -136,7 +136,7 @@ a page whose policy forbids code from strings refuses those two.
 
 ## How it works
 
-`tower --gambit` compiles the Scheme files as they are, one `include` per file (*Programs written for Gambit* in docs/R7RS.md), and `gambit.sld` is a library with what they want from Gambit: some
+`tower --gambit` compiles the Scheme files as they are, one `include` per file (*Programs written for Gambit* in docs/R7RS.md), and `lib/gambit/gambit.sld`, installed with the other libraries and found by `--gambit` itself, is a library with what they want from Gambit: some
 1200 names, whose interface is Gambit's and whose definitions are ours. A procedure of Gambit that we do not have says so when it is called.
 
 Do they do what Gambit's do? `make check-gambit-same` asks 4453 questions, also what a wrong argument gives, and compares with the answers of Gambit, which are kept

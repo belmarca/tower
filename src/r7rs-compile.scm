@@ -103,6 +103,32 @@
                           (map (lambda (name) (list 'global name)) (reverse constructors))))))
 
 (set! installed-libraries (lambda () library-directory))
+;; The library (gambit), with which --gambit programs are compiled, is in a directory of its own, lib/gambit/, where only they look, last of all.
+;; Positions call its files by their names alone, as those of a copy next to the program: it is not left out of what `specialize' and the
+;; debugger look into, as lib/ is. To include a file from another, we need to know where the first one really is. Here and not in r7rs.scm,
+;; which is a part of each program that evaluates.
+(define (%gambit-directory) (string-append library-directory "gambit/"))
+(define %gambit-real-paths (make-identities))     ; the name that positions have -> the path of the file
+(set! library-path
+      (let ((elsewhere library-path))
+        (lambda (name)
+          (or (elsewhere name)
+              (and gambit-program? (= (length name) 1) (symbol? (car name))
+                   (let ((path (string-append (%gambit-directory) (symbol-name (car name)) ".sld")))
+                     (and (there? path) path)))))))
+(set! shown-path
+      (let ((elsewhere shown-path))
+        (lambda (path)
+          (let ((directory (%gambit-directory)))
+            (if (string-prefix? directory path)
+                (let ((shown (substring path (string-length directory) (string-length path))))
+                  (identity-set! %gambit-real-paths shown path)
+                  shown)
+                (elsewhere path))))))
+(set! source-path
+      (let ((from source-path))
+        (lambda (path place)
+          (from path (and place (cons (identity-ref %gambit-real-paths (car place) (car place)) (cdr place)))))))
 (set! fetched-libraries (lambda () (fetched-projects)))
 
 (define unbound-names '())

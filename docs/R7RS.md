@@ -411,7 +411,8 @@ Gambit's: `##car` is a symbol like any other, and its macros and lambda lists ar
 - Gambit's names of characters and escapes in strings, `#<<END` strings, `#f64(...)` and the other vectors of numbers, and `[a b]` as `(|[...]| a b)`.
 - Not there: boxes, `{...}`, and `read` at run time reads R7RS.
 
-A program without imports that has a library `(gambit)` next to it, as `tests/gerbil/gambit.sld`, imports that and `(gambit-syntax)` with R7RS;
+A program without imports imports `(gambit)` and `(gambit-syntax)` with R7RS: ours, in `lib/gambit/`, which `--gambit` finds by itself, unless the
+program comes with libraries of these names;
 so the Scheme that Gerbil writes for Gambit is compiled as it is, one `include` per file. In every program read this way:
 
 - A definition of an imported name makes a new variable for the whole program, which has the imported value until then. A name defined twice is assigned

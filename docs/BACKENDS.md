@@ -140,7 +140,7 @@ such an engine, to the same files:
 compiled, whose answer is a number; or this number and arguments; or a function that JavaScript has given us, and arguments. The operation returns the number of
 the answer, and `(%javascript string #f)` copies it: other threads may have asked meanwhile. `runtime/wasm/tower.js` says what the bytes mean. `buffers` is a vector
 of strings or bytevectors that the code can read and change in place. This is a second meaning of a function of WASI (`path_readlink`, of a directory that cannot be), so that a program still
-imports nothing else and runs, without JavaScript, on other systems. With C the result is -38, "Function not implemented". `tests/gerbil/gambit-js.scm` is built on this, and
+imports nothing else and runs, without JavaScript, on other systems. With C the result is -38, "Function not implemented". `lib/gambit/gambit-js.scm` is built on this, and
 `tests/wasm/javascript.scm` is an example.
 
 *`js` bodies* of `define-host` are the other way, and the faster one: the compiler writes them into `prog.js`, next to `prog.wasm`. See [HOST-JS.md](HOST-JS.md), also for what is still a design.
