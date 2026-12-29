@@ -132,7 +132,6 @@
 ;; Syntax: a real number; or one or none, then one with a sign, or only a sign, then i; or a@b, for polar coordinates.
 ;; Prefixes are for both parts. rectangular and polar make the number of the parts.
 (define (%parse-any-number s radix) (%parse-parts s radix %rectangular %polar))
-(define (%number-syntax? s) (if (%parse-parts s 10 (lambda (a b) 0) (lambda (r angle) 0)) #t #f)) ; this makes none
 (define (%parse-parts s radix rectangular polar)
   (or (%parse-number s radix)
       (let ((end (string-length s)))
@@ -240,7 +239,7 @@
 
 (define (r7:log x . base)
   (cond ((pair? base) (%on-complex '/ (r7:log x) (r7:log (car base))))
-        ((if (flonum? x) (< x 0.) (or (%complex? x) (%negative-real? x))) (%rectangular (exact:log (r7:magnitude x)) (r7:angle x)))
+        ((if (flonum? x) (or (< x 0.) (and (= x 0.) (%negative-sign? x))) (or (%complex? x) (%negative-real? x))) (%rectangular (exact:log (r7:magnitude x)) (r7:angle x)))
         (else (exact:log x))))
 
 (define (%beyond-1? x) (if (flonum? x) (> (abs x) 1.) (or (%complex? x) (and (exact:number? x) (%exact> (exact:abs x) 1)))))

@@ -1,12 +1,12 @@
-# make            build the compiler, starting from nothing but a C compiler
-# make quick      the same after an edit, but by the last compiler and not by the seed: some seconds
-# make check      run all the tests
+# make            build the compilers, and prove that they come from nothing but a C compiler
+# make quick      the same after an edit, but the last good compiler compiles the sources, and nothing is proved: seconds
+# make check      prove it, and run the tests for every day; make check-long: all others
 # make bench      measure against C, write bench/RESULTS.md
+# make fresh      forget the last good compiler: the seed makes the first one, which takes longer
 # make clean
 #
-# The bootstrap: our interpreter written in C (seed/) runs the compiler, from
-# source, on itself. That gives stage1.c, and from it a native compiler. This
-# one compiles the compiler again, giving stage2.c, which must be the same.
+# The bootstrap: our interpreter written in C (seed/) runs the compiler, from source, on itself. That gives stage1.c. A native compiler, made from
+# such C, compiles the compiler again, giving stage2.c, which must be the same. docs/COMPILE-TIME.md, "The development loop", has a picture.
 
 CC      = gcc
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
@@ -17,57 +17,95 @@ COMPILER = $(filter-out src/r7rs% src/scopes.scm src/patterns.scm src/phases.scm
 R7RS     = $(wildcard src/r7rs*.scm lib/r7rs/*.scm) src/scopes.scm src/patterns.scm src/phases.scm
 HEADERS  = $(wildcard runtime/c/*.h)
 
-default: all library
-all: build/tower-compiler build/version build/tower-r7rs
+GOOD = build/good/tower-compiler
+# All objects by content, for the compilers, the libraries and the tests: see bin/tower. TOWER_STORE= for none; or one directory for several trees.
+export TOWER_STORE ?= $(CURDIR)/build/store
+STORE_MB ?= 1500
+# As many C compilers at once as there are processors; tests start fewer, see below.
+build/tower-compiler build/tower-r7rs build/twice library-core library-r7rs $(GOOD): export JOBS := $(or $(JOBS),$(shell nproc))
 
-# The libraries that executables are linked with, for the core language and for Scheme, so that the first of them does not have to
-# wait. If their C is still the same, nothing is compiled.
-library: export JOBS := $(or $(JOBS),$(shell nproc))
-library: all
-	bin/tower --archive plain
-	TOWER_COMPILER=$(CURDIR)/build/tower-r7rs bin/tower --archive plain
-
+default: prove
+	@$(prune)
+prune = [ -z "$$TOWER_STORE" ] || tools/prune "$$TOWER_STORE" $(STORE_MB)
 .DELETE_ON_ERROR:
 
-# -O1: with -O2, gcc needs 1.7 times as long for the compiler, and it is not any faster (docs/COMPILE-TIME.md).
-STAGE1 = build/stage1.c
-build/tower-compiler: $(STAGE1) build/runtime.a bin/tower
-	TOWER_PARTS=build/compiler-parts OPT=-O1 LDFLAGS=-rdynamic bin/tower $(STAGE1) -o $@.new        # its symbols, for the code that the REPL loads
-	./$@.new src/main.scm --library lib/ -o build/stage2.c
-	cmp $(STAGE1) build/stage2.c
-	rm -f build/version
-	mv $@.new $@
+# ---- One generation: the last good compiler, build/good/tower-compiler, compiles the sources. What it makes does all that the sources say, though its
+# own code is as the last one generates it. So a change of the code generator does not compile the compilers again, only what differs in them.
+# From nothing, the seed makes that good compiler.
+quick: all library
+	@$(prune)
+	@cmp -s $$(bin/tower --archive plain).hash build/good/library.hash || echo "The C of the library has changed. If the code generator now calls procedures \
+	in another way, or if frames are different: say make twice before tower run and the REPL, as the compiler itself is still made by the last good one."
+	@echo "make quick: done, and nothing is proved; make does that"
 
-build/stage1.c: build/seed $(COMPILER)
-	build/seed src/main.scm src/main.scm --strict --library lib/ -o $@.new
+all: build/tower-compiler build/tower-r7rs build/version
+
+failed = { echo "The last good compiler, $(GOOD), cannot compile this. If the sources are right, use something that it does not know yet: make fresh." >&2; exit 1; }
+$(GOOD): $(if $(wildcard $(GOOD)),,build/stage1.c build/runtime.a)
+	@mkdir -p build/good
+	$(link-compiler) build/stage1.c -o $@
+
+# -O1: with -O2, gcc needs 1.7 times as long for the compilers, and they are not any faster (docs/COMPILE-TIME.md).
+# -rdynamic: its symbols, for the code that the REPL loads
+link-compiler = OPT=-O1 LDFLAGS=-rdynamic bin/tower
+build/stage2.c: $(COMPILER) | $(GOOD)
+	$(GOOD) --small src/main.scm --strict --library lib/ -o $@.new || $(failed)
 	mv $@.new $@                    # if it is there, it is complete, even if a make was killed
-
-# `make quick' has another stage 1, with the same text. The last good compiler makes a new one, and that writes it; so it does
-# not matter if the last one generates other code. Parts that are the same as last time are not compiled again. The seed is
-# not asked whether it agrees: `make' does that, as build/stage1.c is then still the old one.
-quick:
-	@$(MAKE) --no-print-directory STAGE1=build/quick/stage1.c || \
-	    { echo "make quick: failed; build/tower-compiler is still one that works. If the sources are right, use make, which starts from the seed." >&2; exit 1; }
-	@echo "make quick: done, but not from the seed; make does that"
-
-build/quick/stage1.c: $(COMPILER) | build/runtime.a
-	mkdir -p build/quick/by-last
-	build/tower-compiler src/main.scm --library lib/ -o build/quick/by-last/stage1.c
-	TOWER_PARTS=build/compiler-parts OPT=-O1 LDFLAGS=-rdynamic bin/tower build/quick/by-last/stage1.c -o build/quick/tower-compiler
-	build/quick/tower-compiler src/main.scm --strict --library lib/ -o $@.new
+# The compiler for R7RS programs: the same with another front end (docs/R7RS.md).
+build/r7rs.c: $(COMPILER) $(R7RS) | $(GOOD)
+	$(GOOD) --small src/r7rs-main.scm --strict --library lib/ -o $@.new || $(failed)
+	mv $@.new $@
+build/tower-compiler: build/stage2.c build/runtime.a bin/tower
+	$(link-compiler) build/stage2.c -o $@.new
+	mv $@.new $@
+build/tower-r7rs: build/r7rs.c build/runtime.a bin/tower
+	$(link-compiler) build/r7rs.c -o $@.new
 	mv $@.new $@
 
-# The compiler for R7RS programs: the same with another front end (docs/R7RS.md).
-build/tower-r7rs: build/tower-compiler build/version $(R7RS)
-	TOWER_PARTS=build/r7rs-parts OPT=-O1 LDFLAGS=-rdynamic bin/tower --core --strict src/r7rs-main.scm -o $@
-
-# Compiled modules (docs/MODULES.md) are good for this compiler, library and runtime only. It never has
-# the version of another: there is none while the compiler is being replaced, and the new one comes at once.
-build/version: build/tower-compiler $(R7RS) lib/regexp.scm
-	cat $(STAGE1) $(wildcard runtime/c/*) $(R7RS) lib/regexp.scm | sha256sum | cut -c 1-64 > $@
+# Compiled modules (docs/MODULES.md) are good for this compiler, library and runtime only.
+build/version: build/stage2.c $(R7RS) lib/regexp.scm $(wildcard runtime/c/*)
+	cat build/stage2.c $(wildcard runtime/c/*) $(R7RS) lib/regexp.scm | sha256sum | cut -c 1-64 > $@
 	@# for people: the version, and the commit, with + if there are changes that are not in it
 	@{ cat VERSION; git rev-parse --short HEAD 2>/dev/null && { git diff-index --quiet HEAD -- || echo +; }; } | \
 	    awk 'NR == 1 { s = $$0 } NR == 2 { s = s " " $$0 } NR == 3 { s = s $$0 } END { print s }' > build/about
+
+# The libraries that executables are linked with, for the core language and for Scheme, so that the first of them does not have to
+# wait. If their C is still the same, nothing is compiled.
+# After build/twice, which may replace the compilers; only `make quick' does without it.
+library: library-core library-r7rs
+library-core library-r7rs: $(if $(filter quick,$(MAKECMDGOALS)),,build/twice)
+library-core: all
+	@bin/tower --archive plain
+library-r7rs: all
+	@TOWER_COMPILER=$(CURDIR)/build/tower-r7rs bin/tower --archive plain
+
+# ---- Two generations: the compiler compiles itself. If that gives the C that it was made from, it is as if it had always been there, and it is
+# the good one from now on. If not, as the code generator has changed, what it makes is a compiler for which this holds.
+twice: build/twice
+make = $(MAKE)                          # `make -n' would execute a whole line that says $(MAKE)
+build/twice: build/tower-compiler build/tower-r7rs build/version
+	build/tower-compiler --small src/main.scm --library lib/ -o $@.c
+	cmp -s $@.c build/stage2.c || { \
+	    $(link-compiler) $@.c -o $@.compiler && ./$@.compiler --small src/main.scm --library lib/ -o $@.again.c && cmp $@.c $@.again.c && \
+	    ./$@.compiler --small src/r7rs-main.scm --library lib/ -o $@.r7rs.c && $(link-compiler) $@.r7rs.c -o $@.r7rs && \
+	    mv $@.c build/stage2.c && mv $@.r7rs.c build/r7rs.c && mv $@.compiler build/tower-compiler && mv $@.r7rs build/tower-r7rs && $(make) build/version; }
+	rm -f $@.*
+	mkdir -p build/good
+	cp build/tower-compiler $(GOOD).new && mv $(GOOD).new $(GOOD)
+	cp $$(bin/tower --archive plain).hash build/good/library.hash
+	touch $@
+
+# ---- The proof: the seed writes the same C. It takes half a minute on one processor, while the others do all the rest.
+prove: build/proved library
+build/proved: build/stage1.c build/twice
+	cmp build/stage1.c build/stage2.c
+	touch $@
+build/stage1.c: build/seed $(COMPILER)
+	build/seed src/main.scm --small src/main.scm --strict --library lib/ -o $@.new
+	mv $@.new $@
+fresh:
+	rm -rf build/good build/stage2.c build/r7rs.c
+	$(MAKE) prove
 
 # To record and replay runs of programs (docs/REPLAY.md). bin/tower makes it when it is needed.
 # Two of them may do so at the same time: so each works on files of its own.
@@ -77,9 +115,9 @@ define make-replay
 	OPT=-O1 CFLAGS="$$CFLAGS -DREPLAY" LDFLAGS=-rdynamic bin/tower $$new.c -o $$new && mv $$new $@
 endef
 build/tower-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADERS)
-	$(call make-replay,src/main.scm)
+	$(call make-replay,--small src/main.scm)
 build/tower-r7rs-replay: build/tower-compiler $(wildcard runtime/c/*.c) $(HEADERS) build/tower-r7rs
-	$(call make-replay,src/r7rs-main.scm)
+	$(call make-replay,--small src/r7rs-main.scm)
 
 build/seed: seed/seed.c | build
 	$(CC) -std=gnu11 -O2 -Wall -Wextra $< -o $@ -lm
@@ -104,9 +142,9 @@ build/%.generational.o: runtime/c/%.c $(HEADERS) | build
 
 generational: build/tower-compiler-generational build/tower-r7rs-generational
 build/tower-compiler-generational: build/tower-compiler build/runtime-generational.a
-	$(call make-generational,src/main.scm)
+	$(call make-generational,--small src/main.scm)
 build/tower-r7rs-generational: build/tower-r7rs build/tower-compiler build/runtime-generational.a
-	OPT=-O1; export OPT; $(call make-generational,src/r7rs-main.scm)
+	OPT=-O1; export OPT; $(call make-generational,--small src/r7rs-main.scm)
 define make-generational
 	new=$@.$$$$ && trap "rm -rf $$new" EXIT && mkdir $$new && TOWER_GC=generational && export TOWER_GC && \
 	build/tower-compiler $(1) --library lib/ -o $$new/compiler.c && \
@@ -125,13 +163,14 @@ build:
 # ---- Tests. `make check` is for every day: about a minute. `make check-long` has all the rest: for each night, before benchmarks,
 # and for really big changes; if it finds something, bisect. Each suite can also run alone.
 
-CHECKS = check-library check-seed check-threads check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug
-MORE = check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay check-wasm
+CHECKS = check-library check-seed check-threads check-smp check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug
+MORE = check-r7rs-whole check-programs check-tutorial check-examples check-specialize check-schedules check-regexp check-cfg check-http check-replay check-wasm
 
 # A suite with parts (see tests/part) is as many targets, so that all of them share the processors.
-WITH_PARTS = cli compiler modules numbers generational
+WITH_PARTS = cli compiler debug modules numbers generational smp
 parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1)))
 long-parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1) --long))
+unexport parts long-parts                # bin/tower has a variable `parts' in its environment when it calls us: make would run these for its value
 define suite-with-parts
 check-$(1): $(call parts,$(1))
 $(call parts,$(1)) $(call long-parts,$(1)): check-$(1).%: all
@@ -151,7 +190,7 @@ LONG = $(foreach s,$(WITH_PARTS),$(call long-parts,$(s))) $(WITH_QUICK:%=check-%
 check-cli.arguments check-cli.languages check-schedules: build/tower-replay build/tower-r7rs-replay build/explore.a
 
 # Together they keep the processors busy; each starts few processes at once itself.
-check-r7rs check-r7rs.all: export JOBS := $(or $(JOBS),6)
+check-r7rs check-r7rs.all check-r7rs-whole: export JOBS := $(or $(JOBS),6)
 check-%: export JOBS := $(or $(JOBS),2)
 # Without -j, as many at once as there are processors; what each prints comes when it is done.
 ifeq ($(filter -j% --jobserver%,$(MAKEFLAGS)),)
@@ -162,11 +201,12 @@ MAKEFLAGS += -Otarget --no-print-directory
 # First the libraries, with all processors: else the first tests all wait for them.
 $(CHECKS) $(LONG) $(foreach s,$(WITH_PARTS),$(call parts,$(s))): library
 
-check: $(CHECKS)
-	@echo "All tests passed. What took longest, in seconds:"; sort -rn build/times | head -n 12; rm -f build/times
+longest = tac build/times | awk '!seen[$$3 $$4]++' | sort -rn | head -n 12        # of each part the last run
+check: $(CHECKS) build/proved           # the seed works while the tests run
+	@echo "All tests passed. What took longest, in seconds:"; $(longest); rm -f build/times
 
-check-long: $(LONG)
-	@echo "All long tests passed. What took longest, in seconds:"; sort -rn build/times | head -n 12; rm -f build/times
+check-long: $(LONG) build/proved
+	@echo "All long tests passed. What took longest, in seconds:"; $(longest); rm -f build/times
 
 check-library: all             # the library's own tests, compiled
 	@tests/part lib all
@@ -181,8 +221,7 @@ check-seed: build/seed
 
 # check-compiler: old bugs; then random programs, compiled and run by the seed
 
-check-debug: all                # backtraces, descriptions of values, the REPL
-	@tests/part debug all
+# check-debug: backtraces, descriptions of values, the REPL
 
 check-cfg: all                  # control-flow graphs, as DOT and as a page
 	@tests/part cfg all
@@ -234,6 +273,8 @@ explore: all build/explore.a           # the same with many more schedules; take
 
 # check-numbers: exact numbers of any size, compared with Python's
 
+check-r7rs-whole: all         # each program compiled with its library
+	@tests/r7rs/run.sh --whole
 check-r7rs: all               # section by section of the report
 	@tests/part r7rs all
 
@@ -242,8 +283,8 @@ check-chibi: all
 	tests/chibi/run.sh "$(CHIBI)"
 
 # The compiler run by Gambit, if you have it, must also give the same bytes.
-check-gambit: all
-	tests/gambit/run.scm src/main.scm src/main.scm --library lib/ -o build/stage1-gambit.c
+check-gambit: prove
+	tests/gambit/run.scm src/main.scm --small src/main.scm --library lib/ -o build/stage1-gambit.c
 	cmp build/stage1.c build/stage1-gambit.c
 
 # The other way round: does Gambit's compiler, compiled by Tower, still write the same C? GAMBIT=directory of its sources;

@@ -29,7 +29,8 @@ words that is for all targets, and in our own language, see [LOWLEVEL.md](LOWLEV
 `hypot` is now an ordinary procedure: it can be passed to `map`, and its arguments are checked. When its arguments
 are known to be flonums, a call costs what it costs in C.
 
-The body can also be an expression that uses the parameters by name, or statements:
+The body can also be an expression that uses the parameters by name, or statements (a `-` in a name is `_` in C, and a parameter called like a keyword of C gets one
+more: `if` is `if_`):
 
 ```scheme
 (define-host (cube (x double)) double (c "x * x * x"))

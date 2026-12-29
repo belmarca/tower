@@ -196,7 +196,7 @@ What fails is built again without the bug: if it fails then too, nothing was fou
 | stale-users | 2 of 12: 0, 6 |
 | stale-includes | 2 of 12: 2, 10 |
 | stale-headers | 7 of 48, the first is number 18 |
-| stale-options | 2 of 12: 3, 5 |
+| stale-options | 2 of 12: 3, 5 (now other options are in another directory: same-names, below) |
 | stale-objects | 1 of 12: 11 |
 | stale-lines | 1 of 12: 3 |
 | stale-constants | 2 of 12: 2, 9 |
@@ -238,6 +238,8 @@ finds them as well was tried only for direct-space.)
 Six in src/leaves.scm and what it adds to src/backend-c.scm (docs/DIRECT.md). `planted.py` hunts them with `../leaves.scm`, not with random programs: of 480, 2 found
 leaf-effects-twice, and none leaf-calls-twice. `../leaves.scm` finds all: five by a wrong answer or by not ending (leaf-space), and the C for leaf-results is refused by gcc.
 At first it missed leaf-calls-twice, leaf-loops and leaf-boxes; their cases were added then.
+
+Two in the inlining of the IR (src/inline.scm, docs/PIPELINE.md), hunted with `../in-place.scm` in the same way: in-place-captured and in-place-branches.
 
 ## Planted bugs: types of places, and raw doubles in records
 

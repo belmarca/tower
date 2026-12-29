@@ -249,7 +249,7 @@
                 (walk (cadddr t) (cadr ways) (cddr ways) joins)))
       ((goto) (let ((ways (assq (cadr t) joins)))
                 (if ways (set-cdr! ways (cons (and (cadr ways) tested?) (or (cddr ways) changed?))))))
-      ((loop) (if (and (not tested?) (> (segment-cost t) 0)) (wrong "space taken before it in" t))
+      ((loop) (if (and (not tested?) (> (segment-heap t) 0)) (wrong "space taken before it in" t))
               (walk (list-ref t 4) tested? #t joins))       ; the next turn comes after this one
       ((return) (if (and (not tested?) (> (segment-cost t) 0)) (wrong "space taken before it in" t)))
       ((tail) (if (not (or tested? (and (tests-or-returns? (cadr t)) (not (eq? label '%trap)) (= (segment-cost t) 0)))) (wrong "missing in" t)))

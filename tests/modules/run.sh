@@ -13,7 +13,7 @@ tmp=$(mktemp -d) || exit 1
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 unset TOWER_CACHE
-[ "$TOWER_GC" = generational ] && modules=.tower/generational || modules=.tower      # where compiled modules are
+[ "$TOWER_GC" = generational ] && modules=.tower/generational/core || modules=.tower/core      # where compiled modules are: `variant' in src/run.scm
 failed=0
 fail() { failed=$((failed + 1)); echo "FAILED: $1"; }
 
@@ -38,11 +38,16 @@ rm -rf "$tmp"/*/.tower
 # Only the frame of check-node has its line or not: it is inlined, and separately compiled, what other modules
 # know of it does not contain the line (`file-only' in src/modules.scm).
 without_line() { sed -i 's/^\(  [0-9]* in check-node (check.scm\):4)$/\1)/' "$1"; }
+# With --whole, the compiler also inlines across modules what is called in tail position: then its frame is a part of its caller's, and the backtrace of
+# `trace' names both (docs/PIPELINE.md). So the frames of depth, which calls fold-tree in tail position, are there only then.
+without_tail_calls() {
+    sed -i -e '/^  [0-9]* in depth (tree.scm:8)$/d' -e '/^  4 in fold-tree (tree.scm:6)$/d' -e 's/^  [0-9]* in depth-of/  4 in depth-of/' -e 's/^  [0-9]* in %main$/  5 in %main/' "$1"
+}
 
 for d in all trace host exact borrowed names mentions moved; do
     cd "$tmp/$d"
     "$tower" --whole main.scm -o whole >"$tmp/out" 2>&1 && ./whole one "two words" >"$tmp/out" 2>&1; echo "status $?" >>"$tmp/out"
-    without_line "$tmp/out"
+    without_line "$tmp/out"; [ $d = trace ] && without_tail_calls "$tmp/out"
     check $d
     "$tower" run main.scm one "two words" >run.out 2>&1; echo "status $?" >>run.out
     without_line run.out
@@ -128,7 +133,7 @@ as_from_nothing() {     # is all C what it would be if nothing had been compiled
 compiled() {   # what; runs main.scm and shows what has been compiled
     touch "$tmp/before"; sleep 0.02
     result=$("$tower" run main.scm 2>&1)
-    echo "$1: $result; compiled:" $(find $modules -maxdepth 1 \( -name '*.o' -o -name '*.run' \) -newer "$tmp/before" | sed 's/.*\///; s/\.[a-z]*$//' | sort)
+    echo "$1: $result; compiled:" $(find $modules -name '*.parts' -prune -o \( -name '*.o' -o -name '*.run' \) -newer "$tmp/before" -print | sed 's/.*\///; s/\.[a-z]*$//' | sort)
 }
 {
     compiled "at first"
@@ -172,6 +177,28 @@ for i in 1 2 3 4 5; do
 done
 ls $modules | grep new && fail "directories left behind"
 echo "modules: several compilers at the same time ok"
+
+#@ variants
+"$here/variants.sh" || failed=$((failed + 1))
+
+#@ store-collectors
+# Objects for the two garbage collectors from one store: none may be taken for the other, though the C of most parts differs in nothing but a line at the
+# start of the file, which chooses other macros.
+cd "$tmp"; mkdir collectors
+{ echo '(export put)'; for i in $(seq 200); do echo "(define (put-$i x y) (set-car! x (cons y y)) (set-cdr! x (list y $i)) (put (car x) y))"; done; echo '(define (put x y) (if (pair? x) (put-1 x y) y))'; } >collectors/m.scm
+for gc in copying generational; do
+    TOWER_STORE=$tmp/store TOWER_GC=$gc "$root/build/tower-compiler" --library "$root/lib/" --module "$tmp/collectors/m.scm" || fail "store: $gc"
+    ls store | wc -l >>counts
+done
+[ "$(echo $(cat counts))" = "$(head -n 1 counts) $((2 * $(head -n 1 counts)))" ] && [ "$(head -n 1 counts)" -gt 1 ] && echo "modules: one store for two collectors ok" ||
+    fail "store: $(echo $(cat counts)) objects for one collector, and for both"
+
+#@ long-path
+# Many parts, in a directory with a long name: a command for sh is one argument, for which Linux allows 128 KB.
+cd "$tmp"; long=$tmp/$(printf 'd%.0s' $(seq 200)); long=$long/$long/$long; long=$long/$long; mkdir -p "$long"
+{ echo '(export put)'; for i in $(seq 700); do echo "(define (put-$i x y) (set-car! x (cons y y)) (set-cdr! x (list y $i)) (put (car x) y))"; done; echo '(define (put x y) (if (pair? x) (put-1 x y) y))'; } >"$long/m.scm"
+OPT=-O0 TOWER_STORE=$long/store "$root/build/tower-compiler" --library "$root/lib/" --module "$long/m.scm" && echo "modules: $(ls "$long/store" | wc -l) parts in a path of ${#long} characters ok" ||
+    fail "many parts in a long path"
 
 #@ main-kept long
 # ---- The main program is kept, too
@@ -228,7 +255,7 @@ for i in $(seq 200); do echo "(define (f$i x) (if (= x 0) (list (quote s$i) \"te
 cp large.scm lib/large.scm; echo "(export $(seq -f f%.0f 200 | tr '\n' ' '))" >>lib/large.scm
 echo '(use "lib/large.scm") (print (f1 1) (f77 1) (f199 2))' >l.scm
 parts() {   # expected-number what: how many parts are new, that with the data among them?
-    touch before; sleep 0.02; "$tower" -s l.scm -o l1 2>/dev/null
+    touch before; sleep 0.02; TOWER_STORE= "$tower" -s l.scm -o l1 2>/dev/null       # without a store they are next to the module
     n=$(find lib/$modules/large.parts -newer before -name '*.o' | wc -l); [ "$n" -le "$1" ] || fail "$n parts compiled: $2"
 }
 parts 100 "at first"; [ "$(ls lib/$modules/large.parts | wc -l)" -ge 6 ] || fail "a large module in few parts"
@@ -257,11 +284,13 @@ echo '#define ANSWER 2' >other.h;                expect "a changed header" 2 bot
 mv mine.h other.h 'include dir'; ln -s 'include dir' inc
 expect "another relative directory" 2 both main.scm -Iinc
 kept "$tower" -s main.scm -o p -Iinc || fail "compiled again: a module with a header"
+rm -r .tower
 mkdir 'include dir/deep' other; ln -s "$PWD/include dir/deep" other/link       # other/link/.. is the include dir, not other
 expect "a directory behind a link" 2 both main.scm -Iother/link/..
 kept "$tower" -s main.scm -o p -Iother/link/.. || fail "compiled again: a header behind a link"
-cp $modules/m.interface m.interface; rm -r $modules/m.*; "$tower" "$PWD/main.scm" -o p -Iother/link/..
-cmp $modules/m.interface m.interface || fail "the interface depends on how the main program was named"
+options=$(echo $modules/options-*)              # the only one: see variant in src/run.scm
+cp $options/m.interface m.interface; rm -r $options/m.*; "$tower" "$PWD/main.scm" -o p -Iother/link/..
+cmp $options/m.interface m.interface || fail "the interface depends on how the main program was named"
 expect "a relative object" 9 both whole.scm -Iinc seven.o
 expect "a relative library" 9 both whole.scm -Iinc -Llibs -lseven
 expect "the same in a whole program" 9 sh -c '"$0" --whole whole.scm -Iinc -Llibs -lseven -o p && ./p' "$tower"

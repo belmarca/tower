@@ -16,7 +16,7 @@
 (export-library)
 
 (define (usage)
-  (write-string "usage: tower program.scm [-o program.c] [--library dir/] [--ir] [--source] [--explain] [--strict] [--safe]\n" stderr)
+  (write-string "usage: tower program.scm [-o program.c] [--library dir/] [--ir] [--source] [--explain] [--strict] [--safe] [--small]\n" stderr)
   (exit 64))
 
 ;; Mistakes in the program get a message, and if one of its macros has failed, the frames of
@@ -34,7 +34,8 @@
 (define (compile path compile-file report)
   (let ((program (or-exit report (lambda () (compile-file path)))))
     (check-program program)
-    program))
+    (if (not (environment-variable "TOWER_IR_AGAIN")) program
+        (let ((again (read-ir (open-input-string (let ((port (open-output-string))) (write-ir program port) (get-output-string port)))))) (check-program again) again))))
 
 (define (library-compiler compile-library)     ; f: -> IR
   (lambda (path rest)
@@ -50,8 +51,6 @@
   (lambda (path rest)
     (set! for-executable? #t)
     (write-ir (compile path compile-program report) stdout)))
-(define (write-ir program port)
-  (for-each (lambda (p) (write (ir->datum p) port) (newline port)) (cddr program)))
 
 ;; compile-file: path -> IR; report: writes the message of a condition to stderr;
 ;; start-repl: gets the files to load first; commands: ((option . f) ...), where f
@@ -84,6 +83,7 @@
           ((string=? (car l) "--explain") (set! spec-explain? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--r7rs") (set! compiler-language 'r7rs-strict) (loop (cdr l) input output ir?))    ; pure R7RS; only for the compiler for R7RS
           ((string=? (car l) "--strict") (set! strict? #t) (loop (cdr l) input output ir?))
+          ((string=? (car l) "--small") (compact!) (loop (cdr l) input output ir?))
           ((string=? (car l) "--safe") (set! always-safe? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--source") (set! include-source? #t) (loop (cdr l) input output ir?))
           (else (loop (cdr l) (car l) output ir?)))))

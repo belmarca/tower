@@ -17,6 +17,7 @@
 #                                   call has a wrong number of arguments; else a warning
 #     tower prog.scm -o prog --safe  with all tests, in spite of (declare (not safe)) in the program: docs/HINTS.md.
 #                                   Also: tower --safe run prog.scm
+#     tower prog.scm -o prog --small  less C, so gcc is done sooner; not for modules and the library, but with --whole
 #     tower --gc=generational prog.scm -o prog   with the other garbage collector: docs/GENERATIONS.md. Most of its pauses are
 #                                   short, also with much data; a store into an object takes a little longer. The usual one is --gc=copying.
 #                                   Also: tower run --gc=generational prog.scm, and debug and profile; and without a program, the REPL
@@ -60,7 +61,7 @@
 # ask for libraries itself, with (host-link (c "-lz")).
 #
 # Environment: CC, CFLAGS (added), LDFLAGS, OPT (-O3 for the program; -O2 for the library, and with --whole or -g),
-# JOBS (C compilers to run at once), TOWER_COMPILER (build/tower-compiler; not for R7RS),
+# JOBS (C compilers to run at once), TOWER_STORE (a directory for objects by content, to be shared: docs/COMPILE-TIME.md), TOWER_COMPILER (build/tower-compiler; not for R7RS),
 # TOWER_LANGUAGE (tower, r7rs or core: the language of files without imports, and of the REPL, if no option says it),
 # TOWER_CACHE (a directory for compiled modules, instead of .tower next to each),
 # TOWER_REPLAY (build/tower-replay, the same with -DREPLAY; not for R7RS), TOWER_GC (generational: the same as that option).
@@ -426,7 +427,7 @@ while [ $# -gt 0 ]; do
             output=$2; shift ;;
         -g) debug=1 optimize="-O1 -g -fsanitize=address,undefined" ;;
         -c) only_c=1 ;;
-        --explain|--strict|--safe) options="$options $1" ;;
+        --explain|--strict|--safe|--small) options="$options $1" ;;
         --whole) whole=1 ;;
         --wasm) wasm=1 ;;
         -s) ;;                          # separately: that is what we do anyway
@@ -499,23 +500,44 @@ mkdir "$parts" 2>/dev/null || { parts=$temporary/parts; mkdir "$parts"; }
 trap 'rm -rf "$temporary" "$parts"' EXIT
 FILE=$c TO=$parts/ awk -f "$root/runtime/c/parts.awk" < "$c"
 
+# In the directory TOWER_STORE, objects are kept: make says so for all that it compiles, the tests, too. The name of an object is a hash of all that
+# gcc makes it from, so it does not matter which program it was for, or where that is. Not with -g, as then lines of the whole file are in
+# it. Host code may include other headers, of which the hash says nothing: a part that did is not kept, nor any if the code can tell where or
+# when it is compiled. src/run.scm does the same for modules. docs/COMPILE-TIME.md
+store=$TOWER_STORE plain=yes key=
+case " $flags" in *' -g'*) plain= ;; esac
+[ "$(grep '^#include' "$c")" = '#include "vm.h"' ] || plain=${plain:+host}
+[ "$plain" != host ] || ! grep -qE '\<(__LINE__|__FILE__|__FILE_NAME__|__BASE_FILE__|__DATE__|__TIME__|__TIMESTAMP__|__COUNTER__|__has_include|__has_embed|assert)\>|# *embed' "$c" || plain=
+[ -z "$store" ] || mkdir -p "$store"
+set_key() {                             # what gcc reads but the source: its options, and headers in runtime/c
+    options=$1; shift
+    [ -z "$store" ] || key=$({ echo "${CC:-gcc} $options"; ${CC:-gcc} -v; (cd "$root/runtime/c" && cat "$@"); } 2>&1 | sha256sum | cut -c 1-16)
+}
+# Standard input: `hash name' in each line. Those that are there are copied to $temporary/name.o. The others are compiled, several at once: by $1,
+# a text for the shell, which finds the name in $0; and then they are kept.
+compile_missing() {
+    while read -r hash name; do
+        if [ "$store" ] && [ "$plain" ]; then
+            echo "$hash-$key.o" >>"$temporary/used"
+            cp "$store/$hash-$key.o" "$temporary/$name.o" 2>/dev/null || printf '%s\n%s\n' "$name" "$store/$hash-$key.o"
+        else printf '%s\n\n' "$name"; fi
+    done | xargs -r -d '\n' -P "${JOBS:-$(nproc)}" -n 2 sh -c 'kept=$1; '"$1"' && { [ -z "$kept" ] || [ -s "$temporary/$0.others" ] || { cp "$temporary/$0.o" "$kept.$$" && mv "$kept.$$" "$kept"; }; }'
+}
+export root temporary parts plain frames flags link; directory=$(dirname "$c") base=$(basename "$c"); export directory base
+
 # Parts with counted loops (src/counted.scm) are compiled for vector instructions; for others, that only takes time.
-# In the directory TOWER_PARTS, with nothing else in it, the objects are kept for the next time: make says so for the compiler.
-# Their names are hashes of all that gcc makes them from. That lines have moved does not matter without -g; with host code,
-# other headers may have changed.
-keep=$TOWER_PARTS
-case " $flags" in *' -g'*) keep= ;; esac
-[ "$(grep '^#include' "$c")" = '#include "vm.h"' ] || keep=
-if [ "$keep" ]; then
-    key=$({ echo "${CC:-gcc} $frames $flags $link $(basename "$c")"; ${CC:-gcc} -v; cat "$root"/runtime/c/*.h; } 2>&1 | sha256sum | cut -c 1-16)
-    (cd "$parts" && sha256sum */text) | while read -r hash part; do
-        part=${part%/text}; echo "$part $hash-$key.o" >>"$temporary/names"
-        cp "$keep/$hash-$key.o" "$temporary/$part.o" 2>/dev/null || echo "$part"
-    done
-else ls "$parts"; fi | xargs -r -P "${JOBS:-$(nproc)}" -I{} \
-    sh -c '! grep -q "_fast: {$" "$0" || set -- "$@" -ftree-vectorize -fvect-cost-model=dynamic; exec "$@"' "$parts/{}/text" \
-    ${CC:-gcc} $frames $flags -I"$root/runtime/c" -iquote "$(dirname "$c")" -ffile-prefix-map="$parts/{}/=" $link \
-    -DPART={} -c "$parts/{}/$(basename "$c")" -o "$temporary/{}.o"
+# What gcc gets is `text', without #line: so an object does not depend on the name of the file. If that fails, the message shall say the line.
+compile_part='
+    part=$parts/$0
+    set -- ${CC:-gcc} $frames $flags -I"$root/runtime/c" -iquote "$directory" -ffile-prefix-map="$part/=" $link -DPART=$0 -o "$temporary/$0.o" -c
+    ! grep -q "_fast: {$" "$part/text" || set -- "$@" -ftree-vectorize -fvect-cost-model=dynamic
+    [ "$plain" != host ] || set -- "$@" -MMD -MT "" -MF "$temporary/$0.d"
+    { [ "$plain" ] && "$@" -x c "$part/text" 2>/dev/null; } || "$@" "$part/$base" || exit
+    [ "$plain" != host ] || tr -s " \\\\" "\n" <"$temporary/$0.d" | grep -vxF -e : -e "" -e "$part/text" -e "$root/runtime/c/vm.h" -e "$root/runtime/c/word.h" \
+        -e "$root/runtime/c/hostcall.h" -e "$root/runtime/c/host.h" >"$temporary/$0.others"
+    true'
+set_key "$frames $flags $link" vm.h word.h hostcall.h host.h
+(cd "$parts" && sha256sum */text) | sed 's|/text$||' | compile_missing "$compile_part"
 
 # The runtime with default options is compiled once, by make. An archive, for -s, contains it.
 runtime=$root/build/runtime$generational.a
@@ -524,18 +546,13 @@ runtime=$root/build/runtime$generational.a
 case $output in *.a) runtime= ;; esac
 if [ -z "$runtime" ] || [ -n "$debug$CFLAGS" ] || [ ! -f "$runtime" ]; then
     runtime=
-    for f in "$root"/runtime/c/*.c; do cc -c "$f" -o "$temporary/$(basename "$f" .c).o"; done
+    set_key "$flags" $(cd "$root/runtime/c" && echo *.h)
+    (cd "$root/runtime/c" && sha256sum *.c) | sed 's/\.c$//' | compile_missing '${CC:-gcc} $flags -I"$root/runtime/c" -c "$root/runtime/c/$0.c" -o "$temporary/$0.o"'
 fi
 case $output in
     *.a) ar rcs "$output" "$temporary"/*.o ;;
     *)   cc "$temporary"/*.o ${runtime:+"$runtime"} -o "$output" $link
          objcopy --wildcard -N 'k_*' -N 's_*' "$output" ;;      # only the parts needed the names of places (vm.h) in the data
 esac
-if [ "$keep" ]; then                    # those of now, and no others
-    mkdir -p "$keep"; now=
-    while read -r part name; do
-        now="$now $name"
-        [ -f "$keep/$name" ] || { cp "$temporary/$part.o" "$keep/new" && mv "$keep/new" "$keep/$name"; }
-    done <"$temporary/names"
-    for f in "$keep"/*.o; do case "$now " in *" ${f##*/} "*) ;; *) rm "$f" ;; esac; done
-fi
+# tools/prune takes those first that were not used for the longest time
+[ ! -f "$temporary/used" ] || (cd "$store" && xargs touch -c <"$temporary/used")
