@@ -20,7 +20,7 @@ HEADERS  = $(wildcard runtime/c/*.h)
 GOOD = build/good/tower-compiler
 # All objects by content, for the compilers, the libraries and the tests: see bin/tower. TOWER_STORE= for none; or one directory for several trees.
 export TOWER_STORE ?= $(CURDIR)/build/store
-STORE_MB = 1500
+STORE_MB ?= 1500
 # As many C compilers at once as there are processors; tests start fewer, see below.
 build/tower-compiler build/tower-r7rs build/twice library-core library-r7rs $(GOOD): export JOBS := $(or $(JOBS),$(shell nproc))
 
