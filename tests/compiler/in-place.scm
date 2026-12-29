@@ -69,6 +69,13 @@
   (let* ((count 0) (f (lambda (x) (note! x) (note! x) (note! x) (note! x) (note! x) (note! x) (note! x) (note! x) (set! count (+ count x)) count)))
     (let loop ((i 0) (last #f)) (if (= i n) (list last count f) (loop (+ i 1) (f i))))))
 (check 'assigned (list-head (counts 5) 2) '(10 10))
+;; Two variables, in an order; few operations, but too much text for the optimizer of core. Used as a value, too, so that there is a closure.
+(define (chosen a b l)
+  (let ((f (lambda (x) (cond ((eq? x 1) a) ((eq? x 2) b) ((eq? x 3) (quote (three things here))) ((eq? x 4) b) (else a)))))
+    (list (f (car l)) (f (cadr l)) (f (car (cddr l))) (begin (set! kept-one f) 'kept))))
+(define kept-one #f)
+(check 'chosen (list (chosen 'a 'b '(1 2 4)) (chosen "a" "b" '(4 5 3))) '((a b b kept) ("b" "a" (three things here) kept)))
+(check 'kept (map kept-one '(1 2 3 4 5)) '("a" "b" (three things here) "b" "a"))
 (define (tangle n)
   (define (up x) (note! x) (note! x) (note! x) (note! x) (note! x) (note! x) (if (> x n) (list x n) (down (+ x 2))))
   (define (down x) (note! x) (note! x) (note! x) (note! x) (note! x) (note! x) (if (> x n) (list n x) (up (- x 1))))

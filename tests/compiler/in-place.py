@@ -6,7 +6,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 GONE = 'sign small-one? test-only no-result calls-last fails-inside second-of minus tangle/down-2 comes-back area'.split()
 # Used as values, too: then these are there, but nobody calls them.
-NOT_CALLED = 'first-or-nothing item-at'.split()
+NOT_CALLED = 'first-or-nothing item-at chosen/f-1'.split()
 # With a loop, in a cycle, or declared so: they are called.
 CALLED = 'sum-to deeper'.split()
 
