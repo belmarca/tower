@@ -78,7 +78,7 @@
 ;; Fields of a thread, lib/threads.scm; and of `self' and mutexes
 (define wasm-thread-resume-field 2) (define wasm-thread-pending-field 8) (define wasm-thread-waits-field 9) (define wasm-thread-more-field 10)
 (define wasm-self-base-field 5) (define wasm-self-rank-field 6) (define wasm-self-lent-field 9) (define wasm-mutex-state-field 2)
-(define (wasm-runtime-globals data-end symbols symbol-count descriptions code-table code-count)
+(define (wasm-runtime-globals data-end symbols symbol-count descriptions code-table code-count names-from names-to)
   `((argc i 0) (who L 5) (high i 0) (dynamic L #x25) (thread L 5) (gambit-beat L 5) (gambit-beat-at L 0) (open-end L #x95)
     (limit i ,wasm-reserve) (quiet i 0) (alarms i 0) (leaving i 0) (since L 0) (turns i 0) (polls i 0) (ranked i 0) (here i 0) (root i 0) (wish i 0) (kept i 0)            ; threads
     (space i 0) (spare i 0) (size i ,wasm-first-space) (wanted i 0) (collections i 0)
@@ -86,7 +86,8 @@
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
     ,@(if (null? js-functions) '()
           '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0) (idle i 0)))
-    (descriptions i ,descriptions) (code-table i ,code-table) (code-count i ,code-count)))      ; `For debuggers' in backend-wasm.scm
+    (descriptions i ,descriptions) (code-table i ,code-table) (code-count i ,code-count)
+    (names-from i ,names-from) (names-to i ,names-to)))      ; `For debuggers' in backend-wasm.scm
 
 ;; Pieces of trees. w: a tree for a word, without effects, as it may be there several times.
 (define (wasm-address w) `(i32.wrap_i64 ,w))
@@ -175,7 +176,7 @@
    (append (if (or wasm-with-modules? wasm-side-module) (wasm-module-runtime) '())
            (if wasm-cold-names (wasm-cold-runtime) '())
    `(;; ---- Start and end
-     (_start () "" ((sp i) (hp i) (k i) (end i))
+     (_start () "" ((sp i) (hp i) (k i) (end i) (w L))
        (global.set free-place (global.get data-end)) (global.set free-place-end (i32.shl (memory.size) (i 16)))
        (global.set slots (i 1024))
        (block done (loop again
@@ -194,6 +195,18 @@
          (call $adopt-symbol (i64.load 0 k))
          (set k (i32.add k (i 8)))
          (br again)))
+       ;; In descriptions, strings that stand for symbols: see image-described-word! in image.scm. No other word there is a pointer into them.
+       (if (i32.lt_u (global.get names-from) (global.get names-to))
+           ((set k (global.get descriptions)) (set end (global.get code-table))
+            (block done (loop again
+              (if (i32.ge_u k end) ((br done)))
+              (set w (i64.load 0 k))
+              (if (i32.and (i64.lt_u (i64.sub w (i64.extend_i32_u (global.get names-from)))
+                                     (i64.extend_i32_u (i32.sub (global.get names-to) (global.get names-from))))
+                           ,(wasm-tag? 'w 2))
+                  ((i64.store 0 k (call $intern ,(wasm-string-start 'w) ,(wasm-address (wasm-count-of 'w))))))
+              (set k (i32.add k (i 8)))
+              (br again)))))
        ,(wasm-push-frame '$end)
        (call (procedure %main) sp hp (l 5))
        (return))
