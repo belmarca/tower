@@ -13,7 +13,7 @@ of .text of the executable; instructions of a run with TOWER_CORES=1, the least 
 RSS of a normal build with an empty TOWER_CACHE. Bytes are those of the counted lines, without trailing blanks, with a
 newline each; comments and blank lines are not counted. bench/*.scm are built with --core and run with the size of bench/bench.toml (`time`), as
 bench/run.py does; bench/real/*.scm are built as they are and run without arguments, as bench/real/run.py does.
-At most four processes at once, all under nice 10. What it makes is in ~/.cache/tower-scratch/cost and is deleted.
+At most four processes at once, all under nice 10. What it makes is in $TMPDIR/tower-cost and is deleted.
 Environment (OPT, CFLAGS, TOWER_GC) is passed on to bin/tower and recorded in the JSON.
 """
 
@@ -32,7 +32,7 @@ import tomllib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-SCRATCH = os.path.expanduser("~/.cache/tower-scratch/cost")
+SCRATCH = os.path.join(tempfile.gettempdir(), "tower-cost")
 EXCLUDED = {   # bench/*.scm not measured, and why
     "live-data": "a garbage collector benchmark with 300 MB of data at its default size (bench/collectors.py)",
     "threads": "prints times from the clock; its output and its work depend on the machine",
@@ -41,7 +41,7 @@ RATIO_MARK = 1.005
 METRICS = [("c_lines", "C lines"), ("c_bytes", "C bytes"), ("text", ".text bytes"), ("instructions", "instructions"),
            ("compile_cpu", "compile CPU s"), ("compile_rss", "compile max KB")]
 
-# bench-now/count.c, with its line on stderr: the instructions of the program and its threads, in user mode,
+# Prints one line on stderr: the instructions of the program and its threads, in user mode,
 # on a performance core (the counter counts only there on this hybrid CPU).
 COUNT_C = r"""
 #define _GNU_SOURCE
