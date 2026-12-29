@@ -126,6 +126,8 @@ With today's change (in its last tests), many continuations are not made at all.
 
 ## From Scheme to C
 
+*The whole way, with the reasons for its order: [PIPELINE.md](PIPELINE.md).*
+
 The passes: read, expand, optimize, specialize if asked, lower to an intermediate language, improve, check, write C. The intermediate language is deliberately small. Every operand is a variable or a constant, and evaluation order is the order of the text. A checker verifies it after the passes, including that each procedure tests for space where it must. A back end is then a walk over a tree.
 
 Here is a real example, as the compiler writes it today:

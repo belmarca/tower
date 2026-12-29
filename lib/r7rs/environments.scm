@@ -20,6 +20,8 @@
 
 ;; The import sets are those of an import declaration.
 (define (r7:environment . sets)
+  (let ((module (%environment sets))) (set-module-fixed?! module #t) module))
+(define (%environment sets)
   (set! %environments (+ %environments 1))
   (let ((module (new-module (string-append "environment" (number->string %environments) ":"))))
     (%expanding (lambda () (at-phase 0 (lambda () (import! sets module)))))
@@ -50,10 +52,11 @@
         (set! %interaction-environment module)))
   %interaction-environment)
 
-(define (r7:scheme-report-environment version) (r7:environment '(scheme r5rs)))
+;; R7RS leaves open what a definition does in these two. Old programs make some, so they can.
+(define (r7:scheme-report-environment version) (%environment '((scheme r5rs))))
 (define (r7:null-environment version)
-  (r7:environment '(only (scheme r5rs) ... => _ and begin case cond define define-syntax delay do else if lambda let let*
-                    let-syntax letrec letrec-syntax or quasiquote quote set! syntax-rules unquote unquote-splicing)))
+  (%environment '((only (scheme r5rs) ... => _ and begin case cond define define-syntax delay do else if lambda let let*
+                    let-syntax letrec letrec-syntax or quasiquote quote set! syntax-rules unquote unquote-splicing))))
 
 ;; Importing a library may have loaded it: run its body first.
 (define (r7:eval x environment)

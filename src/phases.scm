@@ -234,7 +234,7 @@
 
 ;; ---- The start -------------------------------------------------------------------------------------------------------
 
-(expand-top-level r7rs-syntax (make-module "" base-scopes (make-context #f) (make-table) #f))
+(expand-top-level r7rs-syntax (make-module "" base-scopes (make-context #f) (make-table) #f #f))
 
 ;; What the libraries known so far export: name -> ((identifier . meaning) ...)
 (define (built-in-exports)

@@ -13,6 +13,15 @@
 (check (procedure? (eval 'car env)) => #t)
 (check (map (eval 'vector-ref env) '(#(1 2) #(3 4)) '(0 1)) => '(1 4))
 (check (eval ''(a "b" #(c)) env) => '(a "b" #(c)))
+;; What `environment' returns is immutable, and so are its bindings
+(check-error (eval '(define foo 32) (environment '(scheme base))))
+(check-error (eval '(begin (define foo 32) foo) env))
+(check-error (eval '(define-syntax foo (syntax-rules () ((_) 1))) env))
+(check-error (eval '(define-record-type p (make-p) p?) env))
+(check-error (eval '(set! car cdr) env))
+(check-error (eval '(import (scheme write)) env))
+(check-error (eval 'foo env))
+(check (eval '(let () (define foo 32) (set! foo (+ foo 1)) foo) env) => 33)
 (define top (interaction-environment))
 (eval '(define x 5) top)
 (eval '(define (f y) (g (+ x y))) top)
@@ -47,7 +56,7 @@
        => #t)
 
 ;; A library that the program contains is there once, for eval too
-(import (prefix (libraries counter) counter:))
+(import (prefix (libraries counter) counter:) (only (scheme r5rs) scheme-report-environment))
 (counter:next!)
 (check (let ((e (environment '(scheme base) '(libraries counter)))) (list (eval '(begin (next!) (next!)) e) (counter:value))) => '(3 3))
 
@@ -68,6 +77,7 @@
 (check (begin (eval '(assign! 7) top) assigned) => 7)
 (check (begin (eval '(define assigned 9) top) assigned) => 9)
 (check (guard (e (#t 'unknown)) (eval '(mine 1) env)) => 'unknown)
+(check (let ((e (scheme-report-environment 5))) (eval '(define own 3) e) (eval '(+ own 1) e)) => 4)
 ;; The compiler relies on what the program never assigns.
 (check-error (eval '(assign-constant! 5) top))
 (check-error (eval '(define (mine x) 5) top))
