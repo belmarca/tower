@@ -265,11 +265,13 @@
 
     const isGjs = typeof imports === "object" && !!imports.gi, isNode = typeof process === "object" && !!process.getBuiltinModule;
     if (!given && !isGjs && !isNode && (typeof document === "object" || typeof importScripts === "function")) {
+        // A page may be without URL, and need none: only an address as one is asked about it
+        const address = x => typeof x === "string" || typeof URL === "function" && x instanceof URL;
         G.tower = async (program, options = {}) => {
             const module = program instanceof WebAssembly.Module ? program
-                : await WebAssembly.compile(typeof program === "string" || program instanceof URL ? await (await fetch(program)).arrayBuffer() : program);
+                : await WebAssembly.compile(address(program) ? await (await fetch(program)).arrayBuffer() : program);
             // Where its modules are: beside it, if we have its address
-            const base = options.base || (typeof program === "string" || program instanceof URL) && G.location && new URL(program, G.location.href);
+            const base = options.base || address(program) && G.location && new URL(program, G.location.href);
             const cold = options.cold || typeof program === "string" && program.replace(/\.wasm$/, "") + ".cold.wasm";      // a split program
             return new Promise((ended, failed) => start(browserHost(module, { ...options, ...(base && { base }), ...(cold && { cold }) }, ended, failed)));
         };
@@ -609,7 +611,12 @@
     function coldWait() {
         if (coldThere) return 0;
         if (cold) {
-            if (cold.error) return -1;
+            if (cold.error) {
+                // Once an error of the program, which it can catch. To report it may itself need the file: then we end here.
+                if (cold.told) { host.write(2, utf8("tower: the cold part of the program cannot be loaded: " + messageOf(cold.error) + "\n")); exit(70); }
+                cold.told = true;
+                return -1;
+            }
             if (cold.module) { coldFill(cold.module); return 0; }
             return cold.id;
         }
@@ -617,7 +624,7 @@
         const coming = expect(Promise.resolve()
             .then(() => (host.fetch || host.load)(coldPath()))
             .then(bytes => WebAssembly.compile(bytes))
-            .then(module => { c.module = module; }, error => { c.error = error; host.write(2, utf8("tower: " + messageOf(error) + "\n")); })
+            .then(module => { c.module = module; }, error => { c.error = error; })
             .then(() => { promises.delete(coming.id); }));
         return c.id = coming.id;
     }
