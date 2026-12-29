@@ -338,11 +338,11 @@
           (else (or (t:thread-result o) |##primordial-thread|)))))     ; who has not been told is the first
 ;; Who is woken does not wait any more, also before it runs: `thread-state' tells that. All have the same priority here, so it is the first.
 (define (woken! s)
-  (let ((t (t:thread-result s))) (if t (begin (set-thread-waiting! t #f) (set-thread-limit! t #f)))))
+  (let ((t (|##vector-ref| s 5))) (if t (begin (field! t 11 #f) (field! t 12 #f)))))
 (define (first-of q) (if (pair? (car q)) (caar q) (let last ((l (cdr q))) (if (pair? (cdr l)) (last (cdr l)) (car l)))))
 (define (condition-variable-signal! c)
   (check condition-variable? macro-type-condvar condition-variable-signal! c 1)
-  (let ((q (queue-of c)))
+  (let ((q (|##vector-ref| c 1)))
     (if (not (t:%queue-empty? q)) (begin (woken! (first-of q)) (t:%notify-one! c))))
   (|##void|))
 (define (condition-variable-broadcast! c)
@@ -361,6 +361,7 @@
 (define-record-type mailbox (new-mailbox mutex condvar fifo cursor) macro-mailbox?
   (mutex macro-mailbox-mutex) (condvar macro-mailbox-condvar) (fifo macro-mailbox-fifo) (cursor macro-mailbox-cursor macro-mailbox-cursor-set!))
 (define mailboxes-lock (t:new-mutex))
+(define-syntax mailbox-of (syntax-rules () ((_ t) (or (field t 6) (|##thread-mailbox-get!| t)))))     ; t: a thread
 (define (|##thread-mailbox-get!| t)
   (or (macro-thread-mailbox t)
       (begin
@@ -370,7 +371,7 @@
         (macro-thread-mailbox t))))
 (define (thread-send t message)
   (if (not (thread? t)) (raise-type-error 'THREAD thread-send (list t message) 1))
-  (let ((m (|##thread-mailbox-get!| t)))
+  (let ((m (mailbox-of t)))
     (lock-fast! (macro-mailbox-mutex m))
     (macro-fifo-insert-at-tail! (macro-mailbox-fifo m) message)
     (unlock-fast! (macro-mailbox-mutex m))
@@ -381,7 +382,7 @@
     (if (null? rest) (set-car! (macro-mailbox-fifo m) before))
     (macro-mailbox-cursor-set! m #f)))
 (define (next-message who take? l)        ; [timeout [value]]
-  (let ((m (|##thread-mailbox-get!| (current-thread))) (limit (limit-of (given l #f))))
+  (let ((m (mailbox-of (current-thread))) (limit (and (pair? l) (limit-of (car l)))))
     (let loop ()
       (lock-fast! (macro-mailbox-mutex m))
       (let* ((cursor (macro-mailbox-cursor m)) (before (if cursor (cdr cursor) (macro-mailbox-fifo m))))
