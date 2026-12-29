@@ -576,7 +576,10 @@
           (emit-check op (cadr e) args)
           (if (eq? (car e) 'n)
               (emit "    " (fill (store-template (caddr e) args) args) ";\n")
-              (result (car e) (fill (caddr e) args)))))
+              (let ((c (fill (caddr e) args)))
+                (if (and (not x) (memq op '(%record-cas! %record-word-cas!)))      ; a test that also stores: nobody asks if it did
+                    (emit "    (void)" c ";\n")
+                    (result (car e) c))))))
        ((assq op arithmetic-ops) =>
         (lambda (e)
           (if (any double-atom? args)
