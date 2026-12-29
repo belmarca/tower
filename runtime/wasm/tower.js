@@ -290,7 +290,10 @@
     // Procedures of the program that JavaScript holds, and calls of them. allowed: during how many bodies may they be called right now
     const functions = new Map(), incoming = [], calls = new Map();
     let allowed = 0, called = 0, frame = 0, running = false, exports = null;
-    const view = () => new DataView(memory.buffer), bytesAt = (p, n) => new Uint8Array(memory.buffer, p >>> 0, n >>> 0);          // numbers come as signed
+    // One view of the memory until it grows, not one for each word that is read or written
+    let seen = null;
+    const view = () => { const buffer = memory.buffer; return seen !== null && seen.buffer === buffer ? seen : seen = new DataView(buffer); };
+    const bytesAt = (p, n) => new Uint8Array(memory.buffer, p >>> 0, n >>> 0);          // numbers come as signed
     const put32 = (p, n) => view().setUint32(p >>> 0, n, true), put64 = (p, n) => view().setBigUint64(p >>> 0, BigInt(n), true);
 
     // Our file descriptors: 3 is the current directory, 4 the root, to which paths are relative. The others have `real', a number of the host; or `bytes'.
@@ -559,6 +562,7 @@
         return p;
     };
     const soon = G.setImmediate || (f => setTimeout(f, 0));
+    let turned = 0;                                           // when the event loop last had a turn of its own
     // Run the program until it ends, or leaves
     const run = enter => {
         if (!host.failed) return turn(enter);
@@ -577,9 +581,18 @@
         try { enterWith(enter); } finally { running = false; }
         if (!view().getUint32(LEFT, true)) return exit(0);
         let timer = null, over = false;
-        const again = () => { if (over) return; over = true; turns.settled = null; if (timer !== null) clearTimeout(timer); soon(() => { turns.last = Date.now(); turns.just = true; run(resume); }); };
-        turns.settled = again;
-        if (turns.wait <= 0) again(); else if (turns.wait < Infinity) timer = setTimeout(again, Math.min(turns.wait, 2147483647));
+        const enterAgain = () => { turns.last = Date.now(); turns.just = true; run(resume); };
+        const again = woken => {
+            if (over) return;
+            over = true; turns.settled = null;
+            if (timer !== null) clearTimeout(timer);
+            // What it waited for has happened: it goes on as soon as JavaScript returns, which costs less than a turn of the event loop. Timers
+            // and input need such turns, so every few milliseconds it is one.
+            if (woken && G.queueMicrotask && Date.now() - turned < 4) G.queueMicrotask(enterAgain);
+            else soon(() => { turned = Date.now(); enterAgain(); });
+        };
+        turns.settled = () => again(true);
+        if (turns.wait <= 0) again(); else if (turns.wait < Infinity) timer = setTimeout(() => again(), Math.min(turns.wait, 2147483647));
     };
 
     // A request: #(code statement? argument ...), for new code, whose number is then the answer; or #(number argument ...); or #(function argument ...);
@@ -594,17 +607,18 @@
             return id;
         }
         // A program may keep a short bytevector, such as an address: it gets a copy, and what it has written into it meanwhile is put back.
-        const copies = new Map();
+        let copies = null;
         const buffer = i => {
             const w = view().getUint32((buffers + 6 + 8 * i) >>> 0, true), size = view().getUint32(w, true);
             if (size > 1024) return new Bytes(bytesAt(w + 6, size));
+            if (!copies) copies = new Map();
             if (!copies.has(w)) copies.set(w, bytesAt(w + 6, size).slice());
             return new Bytes(copies.get(w));
         };
         let result, answer;
         referred = [];
         try {
-            const [what, ...l] = decode(bytesAt(p, n).slice(), buffer);
+            const l = decode(bytesAt(p, n).slice(), buffer), what = l.shift();
             if (what === true) {
                 result = l[0] === 0 ? texts.keep(l[1]) : texts.stored(l[1]);
                 if (l[0] === 2) result = expect(result);                  // a promise that is waited for
@@ -628,7 +642,7 @@
             const message = utf8(String(e));                  // with the name of the error, as in Gambit
             answer = Uint8Array.from([33, message.length & 255, message.length >> 8 & 255, message.length >> 16 & 255, 0, ...message]);
         }
-        for (const [w, copy] of copies) bytesAt(w + 6, copy.length).set(copy);
+        if (copies) for (const [w, copy] of copies) bytesAt(w + 6, copy.length).set(copy);
         view().setUint32(p, answer.length, true);
         answers.set(lastAnswer = lastAnswer % 1073741823 + 1, { bytes: answer, referred });
         return lastAnswer;
