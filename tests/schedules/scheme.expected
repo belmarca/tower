@@ -100,6 +100,6 @@ BAD SCHEDULE, found in run 1 (N ms): error in thread 2: uncaught exception: oops
 the error:
   0 in %fail-thread (lib/threads.scm): t = #<thread>, c = oops, _ = #f
   1 in r7:raise (lib/r7rs/control.scm): x = oops
-  2 in start (lib/threads.scm): t = #<thread>
+  2 in start (lib/threads.scm)
 to repeat it: 'schedule '((0 10) (1 12))
 #t
