@@ -49,23 +49,25 @@
 (define (dirty-if-false c dirty) (if (and (record? dirty) (eq? c dirty)) #f dirty))
 ;; And at the join j? t is what comes before it: does each jump from where something may have changed pass on the variable that says so?
 (define (dirty-at-join j params t dirty)
-  (define jumps '())                     ; (dirty argument ...)
+  (define all-jumps (make-table))        ; label -> ((dirty argument ...) ...), of all joins in t at once: to go through each again would take 2^n steps
   (define (walk t dirty)
     (case (car t)
       ((let) (walk (cadddr t) (dirty-after dirty (cadr t) (caddr t))))
       ((do) (walk (caddr t) (dirty-after dirty #f (cadr t))))
       ((if) (walk (caddr t) (dirty-if-true dirty)) (walk (cadddr t) (dirty-if-false (cadr t) dirty)))
-      ((goto) (if (eq? (cadr t) j) (set! jumps (cons (cons dirty (cddr t)) jumps))))
-      ((join) (walk (list-ref t 4) dirty) (walk (cadddr t) (dirty-at-join (cadr t) (caddr t) (list-ref t 4) dirty)))
+      ((goto) (let ((l (label-id (cadr t)))) (table-set! all-jumps l (cons (cons dirty (cddr t)) (table-ref all-jumps l '())))))
+      ((join) (walk (list-ref t 4) dirty) (walk (cadddr t) (of-jumps (cadr t) (caddr t))))
       ((call) (let ((l (leaf-callee (caddr t)))) (walk (list-ref t 4) (or dirty (and l (leaf-facts-effect? l))))))
       ((loop) (walk (list-ref t 4) (or dirty (changes? (list-ref t 4)))))))
+  (define (of-jumps j params)
+    (let ((after-change (filter car (table-ref all-jumps (label-id j) '()))))
+      (if (null? after-change) #f
+          (let loop ((l params) (i 1))
+            (cond ((null? l) #t)
+                  ((every (lambda (jump) (eq? (car jump) (list-ref jump i))) after-change) (car l))
+                  (else (loop (cdr l) (+ i 1))))))))
   (walk t dirty)
-  (let ((after-change (filter car jumps)))
-    (if (null? after-change) #f
-        (let loop ((l params) (i 1))
-          (cond ((null? l) #t)
-                ((every (lambda (jump) (eq? (car jump) (list-ref jump i))) after-change) (car l))
-                (else (loop (cdr l) (+ i 1))))))))
+  (of-jumps j params))
 ;; Has it changed nothing if it returns #f? Then after each effect it returns what is no #f.
 (define changes-by-result (make-table))  ; name -> the answer
 (define (all-or-nothing? op)
