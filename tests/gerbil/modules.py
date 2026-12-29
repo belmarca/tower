@@ -258,9 +258,12 @@ def later_import(module, path, names, file):
         write_javascript(f, rewrite)
     text = lambda s: json.dumps(s).replace("*/", "*\\/")
     bindings = '"*": ns' if names == "*" else ", ".join("[%s]: ns[%s]" % (text(n), text(n)) for n in names)
-    load = "/*tower-import\nexport const %s = () => import(%s).then(ns => { (globalThis.tower$dynamic ||= {}).%s = { %s }; });\n*/ tower$imported.%s()" % (
+    # The declaration is in the descriptor's place: a text written in a program is one body of it, but that of a form may be two
+    load = "/*tower-import\nexport const %s = () => import(%s).then(ns => { (globalThis.tower$dynamic ||= {}).%s = { %s }; });\n*/ () => globalThis.tower$dynamic.%s" % (
         name, text(relative(place_of(file), directory)), name, bindings, name)
-    return "() => globalThis.tower$dynamic.%s" % name, "(##inline-host-expression %s)" % quoted(load)
+    # a call of a function written so waits for the promise that it gives
+    call = '((##host-function-memoized (##inline-host-expression "/*host-function*/@1@" \'#&%s)))' % quoted("(() => tower$imported.%s())" % name)
+    return load, call
 
 
 def static_import(path, names):

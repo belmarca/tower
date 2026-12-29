@@ -361,27 +361,38 @@
     class Foreign { constructor(val) { this.val = val; this.id = 0; } get a() { return this.val; } }
     // The bytes of a bytevector: an array of JavaScript's own, never a view of our memory, which the collector moves. It may be kept.
     class Bytes { constructor(elems) { this.elems = elems; } }
-    // What JavaScript writes to an array of a call goes back into the vector of the program that it stands for. Each is watched as { at: its place
-    // among the vectors of the call, now: the bytes of the array, was: what the program has, width: of an element, memory: put back without us }
-    const watched = (at, array, was, width, memory) => ({ at, now: new Uint8Array(array.buffer, array.byteOffset, array.byteLength), was, width, memory });
+    // What JavaScript writes to an array of a call goes back into the vector of the program that it stands for. A bytevector is put back by memory when
+    // the call returns. Any other is watched: { at: its place among the vectors of the call, now: the bytes of the array, was: what the program has,
+    // width: of an element }. Only what has been written is told, so a call that writes nothing costs a comparison.
+    const watched = (at, array, was, width) => ({ at, now: new Uint8Array(array.buffer, array.byteOffset, array.byteLength), was, width });
     const held = new WeakMap();                   // of a promise: those of the call that gave it, until it settles
+    // The first byte from i on that differs, four at a time
+    const differs = (a, b, i) => {
+        if (i === 0 && G.Buffer && Buffer.compare(a, b) === 0) return a.length;       // node compares all of it at once
+        while (i & 3 && i < a.length && a[i] === b[i]) i++;
+        if (!(i & 3) && !(b.byteOffset & 3)) {
+            const x = new Int32Array(a.buffer, a.byteOffset, a.length >>> 2), y = new Int32Array(b.buffer, b.byteOffset, x.length);
+            let k = i >>> 2;
+            while (k < x.length && x[k] === y[k]) k++;
+            i = k * 4;
+        }
+        while (i < a.length && a[i] === b[i]) i++;
+        return i;
+    };
     // The elements that differ, as `u' place start length bytes, for what reads the answer; after this the program has them
     const changes = (list, out = []) => {
-        for (const { at, now, was, width } of list) {
-            const differs = i => { for (let k = i; k < i + width; k++) if (now[k] !== was[k]) return true; return false; };
-            for (let i = 0; i < now.length; i += width) {
-                if (!differs(i)) continue;
+        const number = n => out.push(n & 255, n >> 8 & 255, n >> 16 & 255, n >>> 24);
+        for (const { at, now, was, width } of list)
+            for (let i = differs(now, was, 0); i < now.length; i = differs(now, was, i)) {
+                i -= i % width;
                 let j = i + width;
-                while (j < now.length && differs(j)) j += width;
-                for (const n of [117, at, i, j - i]) if (n === 117) out.push(n); else out.push(n & 255, n >> 8 & 255, n >> 16 & 255, n >>> 24);
-                for (let k = i; k < j; k++) out.push(was[k] = now[k]);
-                i = j - width;
+                const changed = () => { for (let k = j; k < j + width; k++) if (now[k] !== was[k]) return true; return false; };
+                while (j < now.length && changed()) j += width;
+                out.push(117); number(at); number(i); number(j - i);
+                for (; i < j; i++) out.push(was[i] = now[i]);
             }
-        }
         return out;
     };
-    // At the return of the call: what was put back by memory is as the program has it
-    const returned = list => changes(list.filter(w => !w.memory || (w.was = w.now.slice(), false)));
     class SchemeRef { constructor(n) { this.n = n; } }                                    // a value of Scheme that JavaScript only passes on
     class Failure { constructor(text) { this.text = text; } }
     class Thrown { constructor(error) { this.error = error; } }
@@ -473,7 +484,7 @@
                 case "#": return many();
                 case "T": {
                     const k = size(), n = size(), x = new typed[k](bytes.slice((at += n) - n, at).buffer);
-                    list.push(watched(place++, x, bytes.subarray(at - n, at), x.BYTES_PER_ELEMENT));
+                    list.push(watched(place++, x, bytes.slice(at - n, at), x.BYTES_PER_ELEMENT));
                     return x;
                 }
                 case "o": return unraw(objects.get(size()));
@@ -528,10 +539,15 @@
         const pending = new Map();                            // of a stored argument, or the result of `apply': what is watched in it
         const put = (f, x) => {
             if (f.copies) for (const [w, copy] of f.copies) bytesAt(w, copy.length).set(copy);
-            if (f.list.length) {
-                const out = returned(f.list);
+            if (f.list) {
+                const out = changes(f.list);
                 if (out.length) f.changes = out;
-                if (x && typeof x.then === "function") { x = new Promise((done, failed) => x.then(done, failed)); held.set(x, f.list); }
+            }
+            if ((f.copies || f.list) && x && typeof x.then === "function") {
+                x = new Promise((done, failed) => x.then(done, failed));
+                const list = f.list || [];
+                if (f.copies) f.kept.forEach((copy, k) => list.push(watched(f.places + k, copy, copy.slice(), 1)));
+                held.set(x, list);
             }
             f.result = x;
         };
@@ -540,6 +556,7 @@
             const list = pending.get(h);
             if (!list) return;
             pending.delete(h);
+            if (!f.list) f.list = [];
             for (const w of list) f.list.push(Object.assign(w, { at: f.places + w.at }));
             f.places += list.places;
         };
@@ -594,8 +611,7 @@
             open: () => {
                 const id = free.length ? free.pop() : frames.push({ args: null, copies: null, result: null }) - 1, f = frames[id];
                 f.args = [];
-                f.copies = f.changes = null;
-                f.list = [];
+                f.copies = f.kept = f.list = f.changes = null;
                 f.places = 0;
                 return id;
             },
@@ -604,10 +620,10 @@
             // At the address p, n bytes, for argument i: a copy, the same one for the same bytevector, which is put back when the text returns
             bytes: (id, i, p, n) => {
                 const f = frames[id];
-                if (!f.copies) f.copies = new Map();
+                if (!f.copies) { f.copies = new Map(); f.kept = []; }
                 if (!f.copies.has(p)) f.copies.set(p, bytesAt(p, n).slice());
                 f.args[i] = new Bytes(f.copies.get(p));
-                f.list.push(watched(f.places++, f.copies.get(p), null, 1, true));
+                f.kept.push(f.copies.get(p));
             },
             frame: id => frames[id],
             fail: (f, e) => put(f, new Failure(String(e))),
@@ -718,13 +734,18 @@
         }
         // A bytevector of the request is a copy, the same one for the same bytevector, which is put back when the request is done
         let copies = null;
-        const list = [];                              // the vectors of the request
+        const list = [], places = [];                 // the vectors of the request: the number vectors, and the places of the bytevectors
         const buffer = (i, place) => {
             const w = view().getUint32((buffers + 6 + 8 * i) >>> 0, true), size = view().getUint32(w, true);
             if (!copies) copies = new Map();
             if (!copies.has(w)) copies.set(w, bytesAt(w + 6, size).slice());
-            list.push(watched(place, copies.get(w), null, 1, true));
+            places.push(place, copies.get(w));
             return new Bytes(copies.get(w));
+        };
+        const all = () => {                           // and the bytevectors among them, watched too
+            for (let k = 0; k < places.length; k += 2) list.push(watched(places[k], places[k + 1], places[k + 1].slice(), 1));
+            places.length = 0;
+            return list;
         };
         const awaited = (promise, kept) => {          // a promise that the program waits for, with what is watched for it
             const p = expect(promise);
@@ -738,18 +759,16 @@
             if (what === true) {
                 if (l[0] === 0) {
                     result = texts.keep(l[1]);
-                    if (list.length) {                        // for when it has been an argument
-                        list.sort((a, b) => a.at - b.at);
-                        for (const w of list) if (w.memory) { w.was = w.now.slice(); w.memory = false; }
-                        list.places = list.length;
-                        texts.pending.set(result, list);
+                    if (list.length || places.length) {       // for when it has been an argument
+                        const count = list.length + places.length / 2;
+                        texts.pending.set(result, Object.assign(all(), { places: count }));
                     }
                 }
                 else if (l[0] === 3) out = texts.changes(l[1]);
                 else {
                     const kept = texts.pending.get(l[1]);
                     result = texts.stored(l[1]);
-                    if (kept) out = returned(kept);
+                    if (kept) out = changes(kept);
                     if (result instanceof Thrown) throw result.error;
                     if (l[0] === 2) result = awaited(result, kept);       // a promise that is waited for
                 }
@@ -757,7 +776,7 @@
             else if (what instanceof Text) result = compiled.push(compile(what.text, l[0])) - 1;
             else if (typeof what === "number") {
                 try { result = compiled[what](l); }
-                finally { if (list.length) out = returned(list.slice()); }
+                finally { if (list.length) out = changes(list); }
             }
             else if (what === false) {
                 result = promises.get(l[0]);
@@ -770,8 +789,11 @@
             }
             else {
                 try { result = (what instanceof Foreign ? what.val : what)(...l.map(toHost)); }
-                finally { if (list.length) out = returned(list.slice()); }
-                if (result && typeof result.then === "function") result = awaited(list.length ? new Promise((done, failed) => result.then(done, failed)) : result, list);
+                finally { if (list.length) out = changes(list); }
+                if (result && typeof result.then === "function") {
+                    const vectors = list.length || places.length ? all() : null;
+                    result = awaited(vectors ? new Promise((done, failed) => result.then(done, failed)) : result, vectors);
+                }
                 else result = fromHost(result);
             }
             answer = result instanceof Promised ? Uint8Array.from([119, result.id & 255, result.id >> 8 & 255, result.id >> 16 & 255, 0]) : encode(result);
