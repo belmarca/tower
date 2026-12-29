@@ -530,7 +530,14 @@
                 return r && typeof r.then === "function" ? -keep(r) : keep(fromHost(r));
             },
             called: (f, x) => { if (x && typeof x.then === "function") { f.then = true; put(f, x); } else put(f, fromHost(x)); },
-            import: name => import(name),             // for a text with import(: the module is found from here, not from prog.js
+            // For a text with import(: the module is found from here, not from prog.js. "gerbil:id" is a module of the program, which the
+            // program runs when it is first imported; it sets `modules' for that (%gambit-modules, tests/gerbil/gambit-syntax.sld).
+            import: name => {
+                if (!name.startsWith("gerbil:")) return import(name);
+                const id = name.slice(7);
+                return texts.modules ? texts.modules(id) : Promise.reject(new Error("no module " + id + " in this program"));
+            },
+            modules: null,
             stored: h => { const x = stored.get(h); stored.delete(h); return x; },
             open: () => {
                 const id = free.length ? free.pop() : frames.push({ args: null, copies: null, result: null }) - 1, f = frames[id];
