@@ -239,6 +239,8 @@ Six in src/leaves.scm and what it adds to src/backend-c.scm (docs/DIRECT.md). `p
 leaf-effects-twice, and none leaf-calls-twice. `../leaves.scm` finds all: five by a wrong answer or by not ending (leaf-space), and the C for leaf-results is refused by gcc.
 At first it missed leaf-calls-twice, leaf-loops and leaf-boxes; their cases were added then.
 
+Two in the inlining of the IR (src/inline.scm, docs/PIPELINE.md), hunted with `../in-place.scm` in the same way: in-place-captured and in-place-branches.
+
 ## Planted bugs: types of places, and raw doubles in records
 
 Ten in src/places.scm (docs/TYPES.md, docs/FLONUMS.md) and the collector, each hunted with up to 480 programs of `--records`, which

@@ -437,6 +437,7 @@ What was tried on the way, each counted on the same 25 programs:
 - **A loop into the middle of another procedure**: sheet +19%, squeeze +8%, puzzle +5%. A loop in a procedure of its own can be a leaf, a function of C with all in registers; and variables that live across it do not take
   registers from it. So loops only move into tail positions.
 - **Into a procedure that is a leaf**: json +6%, as `write-char` was none any more. Now this is taken back.
+- **Leaving the compiler's own rare calls alone** (`%detached`, two operations): 1.3% more C, as a call ends a segment. So a very small body is less C than its call, however rarely it runs.
 - **Procedures that call themselves**: only the first of many calls is saved, and up to the limit the body is copied again and again. The compiler's C grew from 49 to 140 MB, without this rule and the next one.
 - **Several results, with calls inside, not in tail position**: the back end copies what follows for each segment that comes there, 93 instead of 75 MB. When blocks can be shared ([LOWER-IR.md](LOWER-IR.md)), this is to be tried again.
 

@@ -104,3 +104,4 @@
 
 (write (if (= failures 0) 'in-place-ok (list failures 'failures)))
 (newline)
+(if (> failures 0) (exit 1))
