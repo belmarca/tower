@@ -40,6 +40,11 @@ What follows a join, and the body of a loop, exist once as a segment that all ot
 - **of loops that call nothing**: they are always entered directly. To enter them by a jump made spectral-norm 10.6% and diff 9.0% slower;
 - **behind leaves** (docs/DIRECT.md), where the segment behind the usual call is rare and only jumps.
 
+A loop that contains another one enters it by a `goto`, also where the inner one is a copy behind a call: nbody lost 0.9% by a jump there.
+
+A copy needs a test for space of its own only if the first test of the segment has not allowed for it. That test is for all ways through the segment, plus 32 words, and 240 words are free anyway; so most copies need none. (deriv: +1.7% became +0.2%.) And
+a loop that allocates only on the way out, like one that ends with `(list a b)`, looks in each turn for interrupts only.
+
 Nothing else is copied, so the C for a procedure is proportional to its length, and there is no limit any more after which the same code would be compiled in another way.
 
 ### `--small`: nearly everything once
@@ -102,6 +107,23 @@ Where there seemed to be a difference, tools/compare-times (8 placements) shows 
 
 That is less than the aim of this design, half the C. With fewer copies there would be: 771,000 lines if loops are always entered by a jump and only 3 operations are copied. But then the 59 programs need 0.8% more instructions instead of 1.1% fewer.
 
+**Second step, the same day.** Instructions are those of 52 programs, against the state before all this:
+
+| | before all this | first step | now | now, `--small` |
+|---|--:|--:|--:|--:|
+| C of the compiler, lines | 1,231,000 | 860,000 | 864,965 | **621,996** |
+| the same, MB | 48.8 | 31.6 | 32.1 | 23.7 |
+| gcc -O1 for it, s of processor time | 164, 167 | 134, 135 | about as the first step | **99, 100** |
+| its machine code, MB | 7.4 | 5.3 | 5.5 | 4.0 |
+| instructions, mean | | -1.08% | -1.16% | not counted |
+
+The compiler's sources have grown meanwhile, by this step and by the work of others, so the last two columns are for a little more Scheme. gcc's time is extrapolated from each 9th part, all versions within one minute, there and back, at a load of 5 to 9. (The 251 and 182 s above
+were taken in another way on a busier machine: compare only within a table.) So: 40% less of gcc's time than before all this, 26% less than after the first step. The compiler made with `--small` needs 0 to 6% more time for its own sources (least of 6 and of 12 runs by turns).
+
+Better by instructions: deriv (+0.2% instead of +1.7%), nbody (+0.9%, was +1.8%), earley (-14.3%, was -12.5%). Worse: matrix (-3.1%, was -3.6%). As before: wc +3.1%, ecraven's quicksort +3.0%, json and bench/quicksort +1.0%.
+quicksort is gcc's choice: it puts the function `downloop` into the segment behind its call, or not, though the C differs in the order of two words of a frame. In wc the machine code of the loop has more moves to and from memory, for the same C; how to
+avoid that we do not know. json was not looked into.
+
 ### What did not pay
 
 Instructions, against the version before all this. These were tried on the way, so not all of them on top of the same version: compare within a line.
@@ -113,6 +135,9 @@ Instructions, against the version before all this. These were tried on the way, 
 | No limit for copies | mean of 13 programs +1.7%: wc +9.3%, and earley loses what it had won |
 | What follows a join in a loop is shared | earley from -3.7% to +2.5% |
 | A limit for repeated operations (1000 for a procedure) on top of these rules | 62 lines of C less in the whole compiler |
+| Interrupted loops go on where they were (see `--small`), in all programs | fft +27%, primes +19%, spectral-norm +9.5%, simplex +9%, mandelbrot +6% |
+| With `--small`, leaves not `inline` | gcc's time as before, within the noise; without `--small` it was 8% less |
+| The direct function and the usual one share the segments behind calls that look the same | 2.6% of the lines are in segments that exist twice; this removed 175 lines of 618,000, so it went out again |
 | The variable on top of a frame moves into a hole | against the version without it: quicksort -0.2%, deriv +0.7%, matrix +0.8% |
 
 One detail did pay, 1.2% in the mean of 13 programs: a segment first pops its frame and then tests. Then `sp` is the same in this test and in that of a loop in the segment, and gcc needs one register less.
@@ -212,10 +237,21 @@ no test for space, counted loops, rare segments.
 3. A pass that does not pay goes out again, with a note of what was measured. (Two or three possible procedures at a call: compared, called directly, measured, removed on 28 December.)
 4. The new step replaces code. If `backend-c.scm` is not shorter afterwards, it has failed.
 
+## Is step 1 worth it? Not now
+
+We looked at this again on 29 December, after frames and sharing had been built without it. This is a judgment from reading the code; nobody has built the other way to compare.
+
+- **The tree is already a graph of blocks.** `join` and `loop` are blocks with parameters, `goto` jumps to them, and `label-info` knows the frame of each. Segments are data as well: `request-segment!` puts name, kind, variables, body and frame into a queue, and `generate-segments!` takes them out.
+- **What is decided late is decided late for a reason.** Whether a loop is copied, needs a test, or can be entered by a `goto` depends on what this segment has written so far (`space-used`, `credit`, `entered`). To have it in the blocks, a pass would first do all that and note it, and
+  the writer would read the notes: the same procedures, plus constructors, a printer and a checker. Rule 4 above says what that means: `backend-c.scm` would not get shorter.
+- **What it is for is not here yet.** The one who needs it is a second back end. When there is one, the cut should go into a file of its own, between the queue and the C, with what both need as the measure, not our guess today.
+
+What a printed form would show can be had for less: a line for each segment with its kind, its frame, its test and what it contains. That is in the [ROADMAP](ROADMAP.md).
+
 ## Steps
 
 0. **Read back** *(done)*: `data->ir`, the inverse of what `--ir` prints, tested with the compiler itself.
-1. **Cut**: `backend-c.scm` first makes blocks and then writes them. The C stays the same, byte for byte, so this can be trusted. A checker, `--blocks` to print them.
+1. **Cut** *(put off until there is a second back end: see above)*: `backend-c.scm` first makes blocks and then writes them. The C stays the same, byte for byte, so this can be trusted. A checker, `--blocks` to print them.
 2. **Frames** *(done)*: save once, load late.
 3. **Share and copy** *(done, before step 1)*: with the rule of choice 3. It was built without step 1, as both decisions could be made on the tree, and gave what counts at once: less C and faster programs.
    Step 1 is still needed for all that comes after it: a printed form, a checker, a second back end, one test for space for several blocks.

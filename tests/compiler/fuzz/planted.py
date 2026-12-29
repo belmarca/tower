@@ -91,8 +91,8 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
     ('lost-self', 'the closure is not saved when a procedure that reads it waits for a collection', 'src/backend-c.scm',
      '(if closure? " | WITH_SELF" "")', '""'),
     ('slow-untested', 'slow arithmetic makes no space test, though its caller has made none either', 'src/backend-c.scm',
-     "(if (eq? kind 'tested-entry) (emit-test!))",
-     "(if (and (eq? kind 'tested-entry) (not (string-prefix? \"f__exact\" name))) (emit-test!))", 'exact'),
+     "(if (or (eq? kind 'tested-entry) (and (eq? (car body) 'do)",
+     "(if (or (and (eq? kind 'tested-entry) (not (string-prefix? \"f__exact\" name))) (and (eq? (car body) 'do)", 'exact'),
     ('lost-test', 'the test before a frame, behind the way that just returns, is lost', 'src/backend-c.scm',
      "((eq? (car (cadr t)) '%test) (let ((before credit)) (emit-test!) ", "((eq? (car (cadr t)) '%test) (let ((before credit)) "),
     ('lost-credit', 'what a segment that is returned to has taken does not count for the next one', 'src/backend-c.scm',
@@ -159,6 +159,8 @@ BUGS = [    # name, what goes wrong, file, text, its replacement, mode if not gc
      '(if poll-at-start? (poll))', '(if #f (poll))', 'calls'),
     ('copied-space', 'the copy of a loop never tests for space', 'src/backend-c.scm',
      '(and (= (segment-heap body) 0) (<= cost usual-frame) (or (not credit)', '(or #t (= (segment-heap body) 0) (<= cost usual-frame) (or (not credit)', 'calls'),
+    ('copied-untested', 'the copy of a loop or join makes no test of its own, whatever the first test of the segment has allowed for', 'src/backend-c.scm',
+     '(<= (+ space-used cost usual-frame) free-space)', '#t', 'calls-checked'),
     ('called-before', 'a variable that is bound in the loop is thought to hold a procedure in the next turn, as in the last', 'src/backend-c.scm',
      '(filter (lambda (f) (memq f (label-info l))) known)', 'known', 'calls'),
     ('macro-scope', 'what a local macro inserts means the global variable, not the one around the macro', 'src/patterns.scm',
@@ -328,10 +330,12 @@ def hunt(copy, mode='gc', kinds=''):
     if mode == 'variants':
         status, out, err = run([ROOT + '/tests/modules/variants.sh', copy], 1800, COMPILER_MEMORY)
         return 'NOT CAUGHT' if status == 0 else 'caught by tests/modules/variants.sh: ' + '; '.join(re.findall('variants.sh, (.*): FAILED', out.decode())[:2])
-    if mode in ('leaves', 'calls', 'lists', 'clauses', 'in-place'):
+    if mode in ('leaves', 'calls', 'lists', 'clauses', 'in-place', 'calls-checked'):
+        env = {**os.environ, 'CFLAGS': '-DCHECK_HEAP -DBLOCK_BYTES=32768', 'OPT': '-O1'} if mode == 'calls-checked' else None
+        mode = mode.replace('-checked', '')
         for command, seconds in (['bin/tower', '--whole', f'tests/compiler/{mode}.scm', '-o', f'build/{mode}'], 1800), ([f'build/{mode}', '5000'], 60):
             os.chdir(copy)
-            status, out, err = run(command, seconds, COMPILER_MEMORY)
+            status, out, err = run(command, seconds, COMPILER_MEMORY, env=env)
             if status != 0 and command[0] == 'bin/tower':
                 return f'caught: {mode}.scm is not compiled: ' + (out + err).decode('utf-8', 'replace').strip().split('\n')[0][:150]
         return 'NOT CAUGHT' if status == 0 else f'caught by {mode}.scm: status {status}: ' + (out + err).decode('utf-8', 'replace').strip().split('\n')[0][:150]

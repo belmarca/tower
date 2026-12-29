@@ -92,6 +92,7 @@ has happened before (docs/PERFORMANCE.md, "Long procedures"; docs/DIRECT.md, "Le
 |---|--:|---|
 | **The segments behind leaves that stop only in rare cases are rare**: no copies of loops and joins | C of the compiler -7% | the same: at most 0.1% more or fewer instructions in the 12 programs of bench/real and 10 of bench/ |
 | **The compiler itself with -O1** | 241 to 137 s, with the line above | the compiler is as fast: 1.35 s for itself, before 1.38 |
+| **The compiler itself with `--small`** (29 December) | -26%, on top of that | 0 to 6% slower for itself. [LOWER-IR.md](LOWER-IR.md) says what it does |
 | The library with -O1 | -42% | **1.8% more instructions**, json and rsa 6%: no |
 | Without `gcse`, `tree-pre`, `thread-jumps` and passes between procedures (`ipa-*`) | about -14%, a guess from the single ones | **12% more instructions**, diff 35%: no |
 | Without one pass: `tree-vrp`, `tree-dominator-opts`, `thread-jumps`, `schedule-insns2`, `ipa-*` | -9, -5, -4, -4, -3% | not measured one by one; after the line above, not worth it |

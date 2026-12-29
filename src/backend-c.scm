@@ -1102,7 +1102,7 @@
     (and copies? (>= left 0)
          (begin (set! left-to-copy left) #t))))
 ;; Can a copy of this body do without a test for space? Also if the test at the start allowed for it, and we get here only once after that.
-(define space-used 0)                    ; at most, on all ways that we have written since the start of the segment, but for what follows tests
+(define space-used 0)                    ; at most, on all ways that we have written since the start of the segment, but for tests that ask for more
 (define (needs-no-space? body loop?)
   (let ((cost (segment-cost body)))
     (and (= (segment-heap body) 0) (<= cost usual-frame) (or (not credit) (and (<= cost credit) (or (not loop?) (= credit given-credit)))))))
@@ -1169,7 +1169,9 @@
   (define free?
     (or (needs-no-space? body (car code))
         (and (not credit) (<= (+ space-used cost usual-frame) free-space) (once-in-segment? l) (begin (set! space-used (+ space-used cost)) #t))))
-  (set-extra-space! cost)
+  ;; The others that have no test may come after this one's. If it has only what needs no asking, what it takes counts for those after it, too.
+  (set-extra-space! (if (or free? credit) cost (+ cost space-used)))
+  (if (and (not free?) (not credit) (= extra-space 0)) (set! space-used (+ space-used cost)))
   (if (not free?) (set! credit #f))
   (emit "  " (label-c l) ":\n")
   (if (and free? (car code) (not polled?) (once-in-segment? l)) (set! poll-at-start? #t))
@@ -1362,7 +1364,8 @@
         (set! already-declared before))
       (if (pair? frame) (emit "    POP(" (length frame) ");\n"))
       (if fast? (emit "    goto " (label-c l) "_fast;\n")))))
-;; What this segment has found in its frame is not stored again (`in-place?'). After RESUME it is there if the label has it at the same place.
+;; What this segment has found in its frame is not stored again (`in-place?'). After RESUME it is there if the label has it at the same place. (We know no program
+;; that goes wrong without this test: what comes after the loop is laid out like the loop. But nothing else makes sure of it.)
 (define (same-places? frame before)
   (define (place l) (length l))          ; from the bottom, of the first one in l
   (or (null? before)
