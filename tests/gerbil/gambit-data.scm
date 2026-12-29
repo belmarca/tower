@@ -325,13 +325,15 @@
 
 ;; Tables, threads and mutexes are structures of these types, as programs ask for their class. (define-own-structure type (make field ...) test? (field index get set) ...)
 (define (shown type) (if (eq? type (macro-type-thread)) 'THREAD type))     ; Gambit's words for a thread that is none
+;; `cache' is a variable with the type in it: (type) makes it when it is first asked for, so a call of it is not inlined.
 (define-syntax define-own-structure
   (syntax-rules ()
-    ((_ type (make field ...) test? (index get set) ...)
-     (begin (define (make field ...) (%record (type) field ...))
-            (define (test? x) (and (tower:record? x) (eq? (|##vector-ref| x 0) (type))))     ; with this type it is a structure: no need to ask
-            (define (get x) (if (or (test? x) (|##structure-instance-of?| x (|##type-id| (type)))) (|##vector-ref| x index) (raise-type-error (shown (type)) 'get (list x) 1))) ...
-            (define (set x v) (if (or (test? x) (|##structure-instance-of?| x (|##type-id| (type)))) (%set-record-word! x index v) (raise-type-error (shown (type)) 'set (list x v) 1))) ...))))
+    ((_ type cache (make field ...) test? (index get set) ...)
+     (begin (define cache (type))
+            (define (make field ...) (%record cache field ...))
+            (define (test? x) (and (tower:record? x) (eq? (|##vector-ref| x 0) cache)))     ; with this type it is a structure: no need to ask
+            (define (get x) (if (or (test? x) (|##structure-instance-of?| x (|##type-id| cache))) (|##vector-ref| x index) (raise-type-error (shown cache) 'get (list x) 1))) ...
+            (define (set x v) (if (or (test? x) (|##structure-instance-of?| x (|##type-id| cache))) (%set-record-word! x index v) (raise-type-error (shown cache) 'set (list x v) 1))) ...))))
 
 ;; ---- Tables: those of SRFI 69, with an `equal?' and a hash of our own, as boxes and structures are equal if what they contain is.
 (define (content-hash x . bound)
@@ -345,7 +347,7 @@
           ((number-vector? x) (number-vector-kind x))
           (else (hash x))))
   (of x 4))
-(define-own-structure macro-type-table (new-table hash-table options) table? (1 hash-table-of set-hash-table-of!) (2 table-options set-table-options!))
+(define-own-structure macro-type-table type:table (new-table hash-table options) table? (1 hash-table-of set-hash-table-of!) (2 table-options set-table-options!))
 (define missing (list 'missing))
 (define (option name options default)
   (cond ((null? options) default) ((and (eq? (car options) name) (not (eq? (cadr options) absent))) (cadr options)) (else (option name (cddr options) default))))

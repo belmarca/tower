@@ -130,7 +130,7 @@
 (define (port? x) (or (source? x) (r7:port? x) (raw-device-port? x)))
 
 ;; ---- What the reader knows while it reads
-(define-own-structure macro-type-readenv (new-readenv port readtable wrapper unwrapper script-line case labels container filepos cont) readenv?
+(define-own-structure macro-type-readenv type:readenv (new-readenv port readtable wrapper unwrapper script-line case labels container filepos cont) readenv?
   (1 macro-readenv-port set-readenv-port!) (2 macro-readenv-readtable set-readenv-readtable!) (3 readenv-wrapper set-readenv-wrapper!)
   (4 readenv-unwrapper set-readenv-unwrapper!) (5 macro-readenv-script-line macro-readenv-script-line-set!) (6 readenv-fold? set-readenv-fold!) (7 readenv-labels set-readenv-labels!) (9 macro-readenv-filepos macro-readenv-filepos-set!))
 (define (|##make-readenv| port readtable wrap unwrap script? case-conversion? k) (new-readenv (source-of port) readtable wrap unwrap #f #f #f #f 0 k))

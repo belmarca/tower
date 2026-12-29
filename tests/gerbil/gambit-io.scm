@@ -189,13 +189,15 @@
       (begin (|##vector-set!| port 2 text?)
              (if (number? (|##vector-ref| port 4)) (|##vector-set!| port 4 (+ (if (r7:input-port? port) 1 3) (if text? 0 1))))))
   port)
-;; Written out one by one, without a clause that takes a list of arguments, which would be made at each call. That each calls itself
-;; keeps Tower from putting a copy of it into the program, which would take such a list as well.
-(define write-char (case-lambda ((x port) (r7:write-char x (if (source? port) (as port #t) (as-kind port #t)))) ((x) (write-char x (current-output-port)))))
-(define write-string (case-lambda ((x port) (r7:write-string x (if (source? port) (as port #t) (as-kind port #t)))) ((x) (write-string x (current-output-port))) ((x port start) (r7:write-string x (as port #t) start)) ((x port start end) (r7:write-string x (as port #t) start end))))
-(define write-u8 (case-lambda ((x port) (r7:write-u8 x (if (source? port) (as port #f) (as-kind port #f)))) ((x) (write-u8 x (current-output-port)))))
+;; Written out one by one, without a clause that takes a list of arguments, which would be made at each call. Tower's own port of the
+;; right kind, the common case, is tested first: the calls of `source?' and `as' are not inlined here.
+(define-syntax ready
+  (syntax-rules () ((_ port text?) (if (and (r7:port? port) (eq? (|##vector-ref| port 2) text?)) port (as port text?)))))
+(define write-char (case-lambda ((x port) (r7:write-char x (ready port #t))) ((x) (write-char x (current-output-port)))))
+(define write-string (case-lambda ((x port) (r7:write-string x (ready port #t))) ((x) (write-string x (current-output-port))) ((x port start) (r7:write-string x (as port #t) start)) ((x port start end) (r7:write-string x (as port #t) start end))))
+(define write-u8 (case-lambda ((x port) (r7:write-u8 x (ready port #f))) ((x) (write-u8 x (current-output-port)))))
 (define write-bytevector (case-lambda ((x port) (r7:write-bytevector x (if (source? port) (as port #f) (as-kind port #f)))) ((x) (write-bytevector x (current-output-port))) ((x port start) (r7:write-bytevector x (as port #f) start)) ((x port start end) (r7:write-bytevector x (as port #f) start end))))
-(define newline (case-lambda ((port) (r7:newline (if (source? port) (as port #t) (as-kind port #t)))) (() (newline (current-output-port)))))
+(define newline (case-lambda ((port) (r7:newline (ready port #t))) (() (newline (current-output-port)))))
 (define (open-output-u8vector . settings) (let ((port (open-output-bytevector))) (|##vector-set!| (|##vector-ref| port 1) 1 'bytes) port))      ; a name, for `byte-port?'
 (define (open-input-u8vector . x)
   (let* ((settings (if (and (pair? x) (pair? (car x))) (car x) '())) (bytes (cond ((null? x) (bytevector)) ((pair? settings) (or (setting "init" settings) (bytevector))) (else (car x)))))

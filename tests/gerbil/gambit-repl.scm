@@ -30,7 +30,7 @@
 (define-host (tcp-open (host string) (port int) (server int) (reuse int)) int (c "tcp_open(host, port, server, reuse)") (wasm "-1"))
 (define-host (tcp-accept-descriptor (fd int)) int (c "tcp_accept(fd)") (wasm "-1"))
 (define-host (tcp-port-of (fd int) (peer int)) int (c "tcp_port_of(fd, peer)") (wasm "-1"))
-(define-own-structure macro-type-socket-info (new-socket-info family port address) socket-info? (1 socket-info-family set-socket-info-family!) (2 socket-info-port-number set-socket-info-port-number!) (3 socket-info-address set-socket-info-address!))
+(define-own-structure macro-type-socket-info type:socket-info (new-socket-info family port address) socket-info? (1 socket-info-family set-socket-info-family!) (2 socket-info-port-number set-socket-info-port-number!) (3 socket-info-address set-socket-info-address!))
 (define (tcp-fail code who arguments) (raise (make-gambit-exception 'os-exception 'procedure who 'arguments arguments 'message #f 'code code)))
 (define (address-and-port text default)   ; "host:port", "[host]:port" or "*"
   (let ((i (last-index text (lambda (c) (char=? c #\:)))))
