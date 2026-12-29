@@ -19,10 +19,11 @@ Gerbil bootstraps from Gambit, always. Tower is a back end that one can choose, 
 | A back end for WebAssembly that needs nothing but a JavaScript engine: `--wasm` | `src/backend-wasm.scm`, `src/wasm.scm`, `src/wasm-runtime.scm`, `runtime/wasm/tower.js` | [#3](https://github.com/belmarca/tower/pull/3) |
 | `eval` finds what a library passes on under another name, and what comes from `(tower core)` | `src/r7rs-compile.scm` | [#4](https://github.com/belmarca/tower/pull/4), not in this branch yet |
 | JavaScript as a host: `(js "...")` bodies of `define-host`, promises, callbacks, `(tower js)` | `src/host-js.scm`, `docs/HOST-JS.md` | [#5](https://github.com/belmarca/tower/pull/5) |
-| [Gambit mode](#gambit-mode): `--gambit` compiles Scheme written for Gambit, such as what `gxc` writes | `tests/gerbil/gambit.sld`, `tests/gerbil/gambit-*.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
-| Gambit's threads are Tower's own green threads, on one processor or several | `lib/threads.scm`, `tests/gerbil/gambit-threads.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
+| [Gambit mode](#gambit-mode): `--gambit` compiles Scheme written for Gambit, such as what `gxc` writes | `lib/gambit/gambit.sld`, `lib/gambit/gambit-*.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
+| Gambit's threads are Tower's own green threads, on one processor or several | `lib/threads.scm`, `lib/gambit/gambit-threads.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 | `(declare (not interrupts-enabled))`: no other thread runs meanwhile, in both back ends | `src/` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 | In a page, the event loop has a turn after 8 ms of computing, so the page is painted meanwhile | `src/wasm-runtime.scm`, `runtime/wasm/tower.js`, `docs/THREADS.md` | [#1](https://github.com/belmarca/tower/pull/1), draft |
+| `make install PREFIX=...`, into a prefix that can be moved: what Gerbil's `--enable-tower` runs | `Makefile`, `tools/install-commands`, `tests/install` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 | [Smaller programs](#smaller-programs): `--small`, `--no-eval`, `--no-function-names`, `--short-backtraces`, `--keep` | `src/` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 
 #1 shows all of it in one diff until the others are merged. What is left of it then will be split, too.
