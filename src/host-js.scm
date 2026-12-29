@@ -22,7 +22,7 @@
 ;; A type of define-host-type, or `js', number 0, which is anything: class, release: text, or ""
 (define-record js-type name number class release)
 (define js-types (list (make-js-type 'js 0 "" "")))
-(define (find-js-type base) (find (lambda (t) (eq? (js-type-name t) base)) js-types))
+(define (js-find-type base) (find (lambda (t) (eq? (js-type-name t) base)) js-types))
 (define (js-descriptor t) (symbol-append '%type: (js-type-name t)))
 
 ;; ---- How a body is read ----------------------------------------------------------------------------------------
@@ -75,15 +75,15 @@
 ;; Is the call made in two steps? The first returns a number, under which the loader keeps the answer: for a promise, and for a body that calls back,
 ;; during which much may happen.
 (define (js-two-step? f) (or (js-function-calls-back f) (js-promise? (js-function-result f))))
-(define (check-js-type type result? form)
+(define (js-check-type type result? form)
   (if (js-function-type? type)
       (begin
         (if result? (host-error "a js body cannot return a function yet, in" form))
-        (for-each (lambda (t) (if (js-function-type? t) (host-error "a procedure cannot take one, in" form)) (check-js-type t #t form)) (cadr (js-base type)))
+        (for-each (lambda (t) (if (js-function-type? t) (host-error "a procedure cannot take one, in" form)) (js-check-type t #t form)) (cadr (js-base type)))
         (let ((r (caddr (js-base type))))
           (if (or (js-function-type? r) (js-promise? r) (js-buffer-type? r)) (host-error "a procedure for JavaScript cannot return that, in" form))
-          (if (not (eq? r 'void)) (check-js-type r #f form))))
-      (check-js-value-type type result? form)))
+          (if (not (eq? r 'void)) (js-check-type r #f form))))
+      (js-check-value-type type result? form)))
 (define (js-base type) (if (type-is? type 'maybe) (cadr type) type))
 (define (js-function-type? type) (type-is? (js-base type) 'function))
 ;; A program that may give JavaScript a procedure: what comes before it, and before the exit at its end
@@ -93,10 +93,10 @@
   (if (js-gives-procedures?) '((set-global! host-release! (call (global %js-releasing) (global host-release!)))) '()))
 (define (js-lingering) (if (js-gives-procedures?) '((call (global %js-linger))) '()))
 (define (js-buffer-type? type) (eq? (js-base type) 'buffer))
-(define (check-js-value-type type result? form)
+(define (js-check-value-type type result? form)
   (let* ((type (if result? (js-settled-type type) type)) (base (if (type-is? type 'maybe) (cadr type) type)))
     (if (not (or (assq base js-numbers) (assq base js-big-numbers) (memq base '(double float bool char char32 string bytes buffer))
-                 (find-js-type base) (and result? (eq? type 'void))))
+                 (js-find-type base) (and result? (eq? type 'void))))
         (host-error (string-append "host type " (with-output-to-string (lambda () (write type))) " is not possible with a js body yet, in") form))))
 
 ;; Is v acceptable? The same as for C; strings may hold a 0.
@@ -110,7 +110,7 @@
     (define check
       (cond ((assq base js-numbers) => (lambda (e) (integer (cadr e) (caddr e))))
             ((assq base js-big-numbers) => (lambda (e) (integer (cadr e) (caddr e))))
-            ((find-js-type base) => (lambda (t) (unless-ok (if (eq? base 'js) `(%js-any? ,v) `(%js-object? ,v ,(js-descriptor t))))))
+            ((js-find-type base) => (lambda (t) (unless-ok (if (eq? base 'js) `(%js-any? ,v) `(%js-object? ,v ,(js-descriptor t))))))
             (else (case base
                     ((double float) `(if (flonum? ,v) ,v (if (fixnum? ,v) (fixnum->flonum ,v) ,trap)))
                     ((bool) v)
@@ -126,13 +126,13 @@
   (let* ((base (if (type-is? type 'maybe) (cadr type) type))
          (word `($n ,i)) (address `(i32.wrap_i64 ,word)))
     (cond ((type-is? base 'function)      ; the number of the procedure, a fixnum from %js-function; 0 for #f
-           (let ((number `(i32.wrap_i64 ,(unfix word))))
+           (let ((number `(i32.wrap_i64 ,(wasm-unfix word))))
              (list (cons "i" (if (type-is? type 'maybe) `(choose i (i64.eq ,word (l #x05)) (i 0) ,number) number)))))
-          ((find-js-type base)            ; the slot of the object, which its record holds: 0 for #f
-           (let ((slot `(i32.wrap_i64 ,(unfix `(i64.load 14 (i32.wrap_i64 ,word))))))
+          ((js-find-type base)            ; the slot of the object, which its record holds: 0 for #f
+           (let ((slot `(i32.wrap_i64 ,(wasm-unfix `(i64.load 14 (i32.wrap_i64 ,word))))))
              (list (cons "i" (if (type-is? type 'maybe) `(choose i (i64.eq ,word (l #x05)) (i 0) ,slot) slot)))))
-          ((assq base js-numbers) (list (cons "D" `(f64.convert_i64_s ,(unfix word)))))
-          ((assq base js-big-numbers) (list (cons "L" (unfix word))))
+          ((assq base js-numbers) (list (cons "D" `(f64.convert_i64_s ,(wasm-unfix word)))))
+          ((assq base js-big-numbers) (list (cons "L" (wasm-unfix word))))
           ((js-text-type? base)           ; where the bytes are, and how many: -1 for #f
            (let ((length `(i32.wrap_i64 (i64.shr_u (i64.load 0 (i32.sub ,address (i 2))) (l 16)))))
              (list (cons "i" `(i32.add ,address (i 6)))
@@ -146,10 +146,10 @@
 (define (js-result type)
   (let ((base (if (type-is? type 'maybe) (cadr type) type)))
     (cond ((eq? base 'void) (list "" 'n 'none (lambda (call) call)))
-          ((assq base js-numbers) (list "D" 'w 'fix (lambda (call) (fix `(i64.trunc_f64_s ,call)))))
-          ((assq base js-big-numbers) (list "L" 'w 'fix (lambda (call) (fix call))))
-          ((find-js-type base) (list "i" 'w 'fix (lambda (call) (fix `(i64.extend_i32_u ,call)))))           ; the slot of the object
-          ((js-text-type? base) (list "i" 'w 'fix (lambda (call) (fix `(i64.extend_i32_u ,call)))))       ; the number of the answer
+          ((assq base js-numbers) (list "D" 'w 'fix (lambda (call) (wasm-fix `(i64.trunc_f64_s ,call)))))
+          ((assq base js-big-numbers) (list "L" 'w 'fix (lambda (call) (wasm-fix call))))
+          ((js-find-type base) (list "i" 'w 'fix (lambda (call) (wasm-fix `(i64.extend_i32_u ,call)))))           ; the slot of the object
+          ((js-text-type? base) (list "i" 'w 'fix (lambda (call) (wasm-fix `(i64.extend_i32_u ,call)))))       ; the number of the answer
           (else (case base
                   ((double float) (list "D" 'd 'flo (lambda (call) call)))
                   ((bool) (list "i" 't 'bool (lambda (call) call)))
@@ -159,7 +159,7 @@
 
 (define (js-op n) (string->symbol (string-append "%js:" (if (number? n) (number->string n) n))))
 
-(define (add-js-function! name params result kind body calls-back)
+(define (js-add-function! name params result kind body calls-back)
   (let* ((f (make-js-function (length js-functions) name params result kind (host-code-text body) (host-code-file body) (host-code-line body) calls-back))
          (n (js-function-number f)))
     (if (eq? kind 'name) #f (for-each (lambda (p) (js-parameter (car p))) params))
@@ -201,16 +201,16 @@
                    (,(js-result-op k) ,call ,x))))))))
 
 ;; The definition's parameters and body. constant?: the text is an expression, whatever it looks like.
-(define (expand-js-function form name params result bodies constant? calls-back)
-  (check-js-type result #t form)
-  (for-each (lambda (p) (check-js-type (cdr p) #f form)) params)
-  (let* ((body (select-js-body bodies form))
+(define (js-expand-function form name params result bodies constant? calls-back)
+  (js-check-type result #t form)
+  (for-each (lambda (p) (js-check-type (cdr p) #f form)) params)
+  (let* ((body (js-select-body bodies form))
          (kind (let ((kind (js-text-kind (host-code-text body))))
                  ;; As in C, the name of a parameter is that parameter; here also what begins with it, as s.length
                  (if (and (eq? kind 'name) (or constant? (assq (string->symbol (car (string-split (host-code-text body) "."))) params)))
                      'expression
                      kind)))
-         (number (add-js-function! name params result kind body calls-back))
+         (number (js-add-function! name params result kind body calls-back))
          (indices (iota (length params)))
          (given (map (lambda (i) (js-op (string-append "p" (number->string i)))) indices))
          (values (map (lambda (p v)
@@ -230,7 +230,7 @@
           `(let ,(map list checked values)
              ,(if (or calls-back (js-promise? result))
                   (let* ((ticket (js-op "t"))
-                         (buffers (append-map* (lambda (p v) (if (js-buffer? p) (list v) '())) params checked))
+                         (buffers (js-append-map* (lambda (p v) (if (js-buffer? p) (list v) '())) params checked))
                          (take (cons (js-wait-op number) (cons ticket buffers))))
                     ;; After a body that calls back, no thread may switch until we have looked: %js-done
                     `(let ((,ticket ,call))
@@ -254,19 +254,19 @@
              (answer (js-op "r"))
              (rest (lambda (value) `(let ((,answer ,call)) (if (%js-failed?) ,failed ,value)))))
         (cond ((js-text-type? base) (rest (if (null? after) `(%js-answer ,answer) `(begin ,(car after) (%js-answer ,answer)))))
-              ((find-js-type base)    ; its record is made before the call, so that nothing can come between: see $js-adopt
+              ((js-find-type base)    ; its record is made before the call, so that nothing can come between: see $js-adopt
                => (lambda (t)
                     `(let ((,(js-op "f") (%record ,(js-descriptor t) 0)))
                        ,(rest (then `(%js-adopt ,answer ,(js-op "f")))))))
               (else (rest (then answer)))))))
 
 ;; (define-host-type name (js "Class") [(release (js "text"))]). The class may be "", or a name that is no class: then there is nothing to check.
-(define (expand-js-type form)
+(define (js-expand-type form)
   (let* ((name (car form))
          (release? (lambda (x) (and (pair? x) (eq? (car x) 'release))))
          (release (find release? (cdr form)))
-         (class (host-code-text (select-js-body (filter (lambda (x) (not (release? x))) (cdr form)) form)))
-         (release (if release (host-code-text (select-js-body (cdr release) form)) ""))
+         (class (host-code-text (js-select-body (filter (lambda (x) (not (release? x))) (cdr form)) form)))
+         (release (if release (host-code-text (js-select-body (cdr release) form)) ""))
          (number (+ host-type-count 1)))
     (host-syntax (not (type-value name)) "this host type exists already:" form)
     (host-syntax (< number 256) "too many host types:" form)
@@ -278,7 +278,7 @@
          (define ,(js-descriptor t) (%record #t ',name '(address) (lambda (it) (%js-release it))))
          (define (,(theirs (symbol-append name '?)) x) (%record? x ,(js-descriptor t)))))))
 
-(define (select-js-body bodies form)
+(define (js-select-body bodies form)
   (let ((target host-target))
     (set! host-target 'js)
     (let ((body (select-body bodies form)))
@@ -287,7 +287,7 @@
 
 ;; ---- For the back end ------------------------------------------------------------------------------------------------
 
-(define (append-map* f a b) (apply append (map f a b)))
+(define (js-append-map* f a b) (apply append (map f a b)))
 
 ;; What the program asks of the loader besides the bodies: see lib/js.scm
 (define js-runtime-imports '(("take" . "ii>") ("length" . "i>i") ("error" . ">i") ("message" . "i>i") ("drop" . "i>") ("settled" . "i>i")
@@ -295,7 +295,7 @@
                              ("forget" . "i>i") ("dropped" . ">i")))
 
 (define (js-parameter-letters f)
-  (string-append* (append-map* (lambda (p i) (map car (js-operands (cdr p) i))) (js-function-params f) (iota (length (js-function-params f))))))
+  (string-append* (js-append-map* (lambda (p i) (map car (js-operands (cdr p) i))) (js-function-params f) (iota (length (js-function-params f))))))
 (define (js-signature f)
   (string-append (js-parameter-letters f) ">" (if (js-two-step? f) "i" (car (js-result (js-function-result f))))))
 (define (js-wait-signature f)
@@ -327,11 +327,11 @@
     (list op (cadr result) #f ((cadddr result) `(call ,op ,@operands))))
   (define (start f)
     (call-template (js-op (js-function-number f))
-                   (if (js-two-step? f) (list "i" 'w 'fix (lambda (call) (fix `(i64.extend_i32_u ,call)))) (js-result (js-function-result f)))
-                   (append-map* (lambda (p i) (map cdr (js-operands (cdr p) i))) (js-function-params f) (iota (length (js-function-params f))))))
+                   (if (js-two-step? f) (list "i" 'w 'fix (lambda (call) (wasm-fix `(i64.extend_i32_u ,call)))) (js-result (js-function-result f)))
+                   (js-append-map* (lambda (p i) (map cdr (js-operands (cdr p) i))) (js-function-params f) (iota (length (js-function-params f))))))
   (define (wait f)                      ; operands: the number of the answer, and the buffers, to be copied back where they are now
     (call-template (js-wait-op (js-function-number f)) (js-result (js-settled-type (js-function-result f)))
-                   (cons `(i32.wrap_i64 ,(unfix '($n 0)))
+                   (cons `(i32.wrap_i64 ,(wasm-unfix '($n 0)))
                          (map (lambda (i) `(i32.add (i32.wrap_i64 ($n ,(+ i 1))) (i 6))) (iota (length (filter js-buffer? (js-function-params f))))))))
   (append
    (map start (remove js-function-calls-back js-functions))
@@ -339,31 +339,31 @@
    (append-map (lambda (s)
                   (let* ((k (car s)) (types (cdr s)) (n (- (length types) 1)) (result (list-ref types n)))
                     (cons (call-template (js-result-op k) (js-result 'void)
-                                         (cons `(i32.wrap_i64 ,(unfix '($n 0))) (map cdr (js-result-operands result))))
+                                         (cons `(i32.wrap_i64 ,(wasm-unfix '($n 0))) (map cdr (js-result-operands result))))
                           (map (lambda (i) (call-template (js-argument-op k i) (js-result (list-ref types i)) '())) (iota n)))))
                 js-signatures)
-   (list (runtime '%js-failed? 't `(i32.load 0 (i ,raised)) '(i 0))
-         (runtime '%js-error 'w (fix `(i64.extend_i32_u (call ,(js-op "error")))) '(l 5))
-         (runtime '%js-length 'w (fix `(i64.extend_i32_u (call ,(js-op "length") (i32.wrap_i64 ,(unfix '$1))))) '(l 5))
-         (runtime '%js-message 'w (fix `(i64.extend_i32_u (call ,(js-op "message") (i32.wrap_i64 ,(unfix '$1))))) '(l 5))
-         (runtime '%js-settled? 't `(call ,(js-op "settled") (i32.wrap_i64 ,(unfix '$1))) '(i 1))
-         (runtime '%js-take! 'n `(call ,(js-op "take") (i32.wrap_i64 ,(unfix '$1)) (i32.add (i32.wrap_i64 $2) (i 6))) '(seq))
-         (runtime '%js-adopt 'w `(call $js-adopt (i32.wrap_i64 ,(unfix '$1)) $2) '(l 5))
+   (list (runtime '%js-failed? 't `(i32.load 0 (i ,wasm-raised)) '(i 0))
+         (runtime '%js-error 'w (wasm-fix `(i64.extend_i32_u (call ,(js-op "error")))) '(l 5))
+         (runtime '%js-length 'w (wasm-fix `(i64.extend_i32_u (call ,(js-op "length") (i32.wrap_i64 ,(wasm-unfix '$1))))) '(l 5))
+         (runtime '%js-message 'w (wasm-fix `(i64.extend_i32_u (call ,(js-op "message") (i32.wrap_i64 ,(wasm-unfix '$1))))) '(l 5))
+         (runtime '%js-settled? 't `(call ,(js-op "settled") (i32.wrap_i64 ,(wasm-unfix '$1))) '(i 1))
+         (runtime '%js-take! 'n `(call ,(js-op "take") (i32.wrap_i64 ,(wasm-unfix '$1)) (i32.add (i32.wrap_i64 $2) (i 6))) '(seq))
+         (runtime '%js-adopt 'w `(call $js-adopt (i32.wrap_i64 ,(wasm-unfix '$1)) $2) '(l 5))
          (runtime '%js-release 'n '(call $js-release $1) '(seq))
          (runtime '%js-done 'n '(global.set inside (i32.sub (global.get inside) (i 1))) '(seq))
-         (runtime '%js-procedure 'w `(call $js-procedure $1 $2 (i32.wrap_i64 ,(unfix '$3))) '(l 5))
-         (runtime '%js-held 'w `(call $js-entry (i32.wrap_i64 ,(unfix '$1)) (i 0)) '(l 5))
-         (runtime '%js-invoker 'w `(call $js-entry (i32.wrap_i64 ,(unfix '$1)) (i 8)) '(l 5))
+         (runtime '%js-procedure 'w `(call $js-procedure $1 $2 (i32.wrap_i64 ,(wasm-unfix '$3))) '(l 5))
+         (runtime '%js-held 'w `(call $js-entry (i32.wrap_i64 ,(wasm-unfix '$1)) (i 0)) '(l 5))
+         (runtime '%js-invoker 'w `(call $js-entry (i32.wrap_i64 ,(wasm-unfix '$1)) (i 8)) '(l 5))
          (runtime '%js-set-dispatcher! 'n '(call $js-store (i 0) $1 (l 0)) '(seq))
-         (runtime '%js-frame 'w (fix `(i64.extend_i32_u (call ,(js-op "frame")))) '(l 5))
-         (runtime '%js-event 'w (fix `(i64.extend_i32_s (call ,(js-op "event")))) '(l 5))
-         (runtime '%js-own 'w (fix `(i64.extend_i32_u (call ,(js-op "own") (i32.wrap_i64 ,(unfix '$1))))) '(l 5))
-         (runtime '%js-threw 'n `(call ,(js-op "threw") (i32.wrap_i64 ,(unfix '$1)) (i32.add (i32.wrap_i64 $2) (i 6))
+         (runtime '%js-frame 'w (wasm-fix `(i64.extend_i32_u (call ,(js-op "frame")))) '(l 5))
+         (runtime '%js-event 'w (wasm-fix `(i64.extend_i32_s (call ,(js-op "event")))) '(l 5))
+         (runtime '%js-own 'w (wasm-fix `(i64.extend_i32_u (call ,(js-op "own") (i32.wrap_i64 ,(wasm-unfix '$1))))) '(l 5))
+         (runtime '%js-threw 'n `(call ,(js-op "threw") (i32.wrap_i64 ,(wasm-unfix '$1)) (i32.add (i32.wrap_i64 $2) (i 6))
                                         (i32.wrap_i64 (i64.shr_u (i64.load 0 (i32.sub (i32.wrap_i64 $2) (i 2))) (l 16)))) '(seq))
-         (runtime '%js-rejected 't `(call ,(js-op "rejected") (i32.wrap_i64 ,(unfix '$1)) (i32.add (i32.wrap_i64 $2) (i 6))
+         (runtime '%js-rejected 't `(call ,(js-op "rejected") (i32.wrap_i64 ,(wasm-unfix '$1)) (i32.add (i32.wrap_i64 $2) (i 6))
                                           (i32.wrap_i64 (i64.shr_u (i64.load 0 (i32.sub (i32.wrap_i64 $2) (i 2))) (l 16)))) '(i 0))
          (runtime '%js-forget 'n '(call $js-forget $1) '(seq))
-         (runtime '%js-dropped 'w (fix `(i64.extend_i32_u (call $js-dropped))) '(l 5))
+         (runtime '%js-dropped 'w (wasm-fix `(i64.extend_i32_u (call $js-dropped))) '(l 5))
          ;; Has this record a field 4?
          (list '%js-carries? 't #f '(i64.gt_u (i64.shr_u (i64.load 0 (i32.sub (i32.wrap_i64 $1) (i 2))) (l 16)) (l 4))))))
 
@@ -391,23 +391,23 @@
 
 ;; A procedure of ours that runs for JavaScript, during a call: it must come back the way it was called. So it must not wait; and a continuation
 ;; from outside of it must not be called inside, where `base' says how deep its frame is from the top of the stack.
-(define (js-error-operation text) (trap text 'self '(l 5)))
-(define (no-waiting) `((if (global.get depth) (,(js-error-operation "a procedure that JavaScript calls during a call cannot wait")))))
-(define (staying to) `((if (i32.and (i32.ne (global.get depth) (i 0)) (i32.lt_u (i32.sub (global.get high) ,to) (global.get base)))
+(define (js-error-operation text) (wasm-trap text 'self '(l 5)))
+(define (js-no-waiting) `((if (global.get depth) (,(js-error-operation "a procedure that JavaScript calls during a call cannot wait")))))
+(define (js-staying to) `((if (i32.and (i32.ne (global.get depth) (i 0)) (i32.lt_u (i32.sub (global.get high) ,to) (global.get base)))
                            (,(js-error-operation "a callback cannot be left by a continuation")))))
-(define (no-continuing) `((if (global.get depth) (,(js-error-operation "a continuation cannot be called inside a callback")))))
+(define (js-no-continuing) `((if (global.get depth) (,(js-error-operation "a continuation cannot be called inside a callback")))))
 ;; The export _back: JavaScript calls the procedure of this number, during a call. $back-end returns to it.
 (define (js-entry-functions)
   `((_back ((id i)) "" ((sp i) (hp i))
       (set sp (global.get back-sp)) (set hp (global.get back-hp))
       (global.set depth (i32.add (global.get depth) (i 1)))
-      ,(push-frame '$back-end '(i64.extend_i32_u (global.get base)))
+      ,(wasm-push-frame '$back-end '(i64.extend_i32_u (global.get base)))
       (global.set base (i32.sub (global.get high) sp))
-      (return_call $call-1 sp hp (call $js-entry (i 0) (i 0)) ,(fix '(i64.extend_i32_u id))))
+      (return_call $call-1 sp hp (call $js-entry (i 0) (i 0)) ,(wasm-fix '(i64.extend_i32_u id))))
     (segment $back-end ()
-      (if (i32.eqz (global.get depth)) (,(trap 'callback-over '(l 5) '(l 5))))
-      (global.set base (i32.wrap_i64 ,(saved 1)))
-      ,(pop-frame 1)
+      (if (i32.eqz (global.get depth)) (,(wasm-trap 'callback-over '(l 5) '(l 5))))
+      (global.set base (i32.wrap_i64 ,(wasm-saved 1)))
+      ,(wasm-pop-frame 1)
       (global.set depth (i32.sub (global.get depth) (i 1)))
       (global.set back-sp sp) (global.set back-hp hp)
       (return))))
@@ -416,8 +416,8 @@
 ;; Entry n is the record that stands for the object in slot n, or 0. The collector does not look there: an object that nobody else refers to is gone, and
 ;; its slot is emptied. So the same object has the same record, and `eq?' works.
 (define (js-runtime-functions)
-  (define at `(i32.add (i32.load 0 (i ,handles)) (i32.shl slot (i 3))))
-  (define (procedure-entry id at) `(i32.add (i32.load 0 (i ,procedures)) (i32.add (i32.shl ,id (i 4)) ,at)))
+  (define at `(i32.add (i32.load 0 (i ,wasm-handles)) (i32.shl slot (i 3))))
+  (define (procedure-entry id at) `(i32.add (i32.load 0 (i ,wasm-procedures)) (i32.add (i32.shl ,id (i 4)) ,at)))
   ;; A call of a body that calls back: the body's procedures run on our stack and allocate in our heap, above what is there now. So we publish where
   ;; both are, and take them back afterwards: a collection moves them.
   (define (starting f)
@@ -426,24 +426,24 @@
       (define (fill x)
         (cond ((not (pair? x)) x)
               ((eq? (car x) '$n) (list-ref names (cadr x)))
-              ((eq? (car x) '%n) (flonum-value (list-ref names (cadr x))))
+              ((eq? (car x) '%n) (wasm-flonum-value (list-ref names (cadr x))))
               ((memq (car x) '(l i d)) x)
               (else (map fill x))))
       `(procedure (,(js-op n) ,@names) ((r i))
          (global.set back-sp sp) (global.set back-hp hp)
          (global.set inside (i32.add (global.get inside) (i 1)))
-         (set r (call ,(js-op n) ,@(append-map* (lambda (p i) (map (lambda (o) (fill (cdr o))) (js-operands (cdr p) i))) params (iota (length params)))))
+         (set r (call ,(js-op n) ,@(js-append-map* (lambda (p i) (map (lambda (o) (fill (cdr o))) (js-operands (cdr p) i))) params (iota (length params)))))
          (set sp (global.get back-sp)) (set hp (global.get back-hp))
-         ,(return-word (fix '(i64.extend_i32_u r))))))
+         ,(wasm-return-word (wasm-fix '(i64.extend_i32_u r))))))
   `(,@(map starting (filter js-function-calls-back js-functions))
     ;; The procedures that JavaScript holds, and what calls them, by number; number 0: the dispatcher. They are roots: see $collect
     ($js-store ((n i) (procedure L) (invoker L)) "" ((bytes i) (new i) (p i))
-      (set bytes (i32.load 4 (i ,procedures)))
+      (set bytes (i32.load 4 (i ,wasm-procedures)))
       (if (i32.ge_u (i32.shl n (i 4)) bytes)
           ((set new (i32.add (i32.shl n (i 5)) (i 1024)))
            (set p (call $place new))
-           (memory.copy p (i32.load 0 (i ,procedures)) bytes)
-           (i32.store 0 (i ,procedures) p) (i32.store 4 (i ,procedures) new)))
+           (memory.copy p (i32.load 0 (i ,wasm-procedures)) bytes)
+           (i32.store 0 (i ,wasm-procedures) p) (i32.store 4 (i ,wasm-procedures) new)))
       (i64.store 0 ,(procedure-entry 'n '(i 0)) procedure)
       (i64.store 0 ,(procedure-entry 'n '(i 8)) invoker)
       (return))
@@ -451,7 +451,7 @@
     ($js-procedure ((procedure L) (invoker L) (kind i)) "L" ((n i))       ; the number of a procedure: the same one for the same procedure and signature
       (set n (call ,(js-op "procedure") (i32.wrap_i64 procedure) kind))
       (call $js-store n procedure invoker)
-      (return ,(fix '(i64.extend_i32_u n))))
+      (return ,(wasm-fix '(i64.extend_i32_u n))))
     ($js-forget ((procedure L)) "" ((n i))                                  ; host-release!, under every signature it was given with
       (block done (loop again
         (set n (call ,(js-op "forget") (i32.wrap_i64 procedure)))
@@ -465,32 +465,32 @@
       (return n))
     ($js-adopt ((slot i) (fresh L)) "L" ((p i) (w L) (bytes i) (new i))         ; the record of the slot; if it has none, fresh
       (if (i32.eqz slot) ((return (l #x05))))
-      (set bytes (i32.load 4 (i ,handles)))
+      (set bytes (i32.load 4 (i ,wasm-handles)))
       (if (i32.ge_u (i32.shl slot (i 3)) bytes)
           ((set new (i32.add (i32.shl slot (i 4)) (i 4096)))
            (set p (call $place new))
-           (memory.copy p (i32.load 0 (i ,handles)) bytes)
-           (i32.store 0 (i ,handles) p) (i32.store 4 (i ,handles) new)))
+           (memory.copy p (i32.load 0 (i ,wasm-handles)) bytes)
+           (i32.store 0 (i ,wasm-handles) p) (i32.store 4 (i ,wasm-handles) new)))
       (set p ,at)
       (set w (i64.load 0 p))
       (if (i64.ne w (l 0)) ((return w)))
-      (i64.store 14 (i32.wrap_i64 fresh) ,(fix '(i64.extend_i32_u slot)))
+      (i64.store 14 (i32.wrap_i64 fresh) ,(wasm-fix '(i64.extend_i32_u slot)))
       (i64.store 0 p fresh)
-      (set new (i32.add (i32.load 8 (i ,handles)) (i 1)))
-      (i32.store 8 (i ,handles) new)
+      (set new (i32.add (i32.load 8 (i ,wasm-handles)) (i 1)))
+      (i32.store 8 (i ,wasm-handles) new)
       ;; Many new objects: collect at the next test for space, so that the dead ones do not stay.
-      (if (i32.gt_u new (choose i (i32.gt_u (i32.load 12 (i ,handles)) (i ,js-crowd)) (i32.load 12 (i ,handles)) (i ,js-crowd)))
-          ((global.set crowded (i 1)) ,alarm))
+      (if (i32.gt_u new (choose i (i32.gt_u (i32.load 12 (i ,wasm-handles)) (i ,js-crowd)) (i32.load 12 (i ,wasm-handles)) (i ,js-crowd)))
+          ((global.set crowded (i 1)) ,wasm-alarm))
       (return fresh))
     ($js-release ((record L)) "" ((slot i))
-      (set slot (i32.wrap_i64 ,(unfix '(i64.load 14 (i32.wrap_i64 record)))))
+      (set slot (i32.wrap_i64 ,(wasm-unfix '(i64.load 14 (i32.wrap_i64 record)))))
       (if (i32.eqz slot) ((return)))
       (i64.store 14 (i32.wrap_i64 record) (l 0))
       (i64.store 0 ,at (l 0))
       (call ,(js-op "drop") slot)
       (return))
     ($js-sweep ((from L) (from-end L)) "" ((slot i) (end i) (w L) (a L) (first L) (alive i))   ; after all that can be reached has been copied
-      (set end (i32.shr_u (i32.load 4 (i ,handles)) (i 3)))
+      (set end (i32.shr_u (i32.load 4 (i ,wasm-handles)) (i 3)))
       (block done (loop again
         (if (i32.ge_u slot end) ((br done)))
         (set w (i64.load 0 ,at))
@@ -504,8 +504,8 @@
                  ((set alive (i32.add alive (i 1)))))))
         (set slot (i32.add slot (i 1)))
         (br again)))
-      (i32.store 8 (i ,handles) (i 0))
-      (i32.store 12 (i ,handles) alive)
+      (i32.store 8 (i ,wasm-handles) (i 0))
+      (i32.store 12 (i ,wasm-handles) alive)
       (return))))
 (define js-crowd 10000)
 
@@ -534,7 +534,7 @@
         (maybe (if (type-is? type 'maybe) "true" "false"))
         (range (lambda (e) (string-append (if (cadr e) (number->string (cadr e)) "null") ", " (if (caddr e) (number->string (caddr e)) "null")))))
     (cond ((eq? base 'void) (string-append v ";"))
-          ((find-js-type base)
+          ((js-find-type base)
            => (lambda (t)
                 (let ((n (number->string (js-type-number t))))
                   (string-append "return rt.keep(" v ", " n ", " (if (equal? (js-type-class t) "") "null" (string-append "tower$class" n)) ", " maybe
@@ -562,7 +562,7 @@
   (let ((b (js-base type)))
     (cond ((eq? b 'string) (string-append "rt.string(" a ", " n ")"))
           ((eq? b 'bytes) (string-append "rt.bytes(" a ", " n ")"))
-          ((find-js-type b) (string-append "rt.object(" a ")"))
+          ((js-find-type b) (string-append "rt.object(" a ")"))
           ((type-is? b 'function)
            (let ((types (append (cadr b) (list (caddr b)))))
              (string-append "rt.function(" a ", " (if (eq? (caddr b) 'void) "false" "true") ")")))
@@ -644,7 +644,7 @@
 (define (js-file-name output)
   (let ((n (string-length output)))
     (string-append (if (and (> n 5) (string=? (substring output (- n 5) n) ".wasm")) (substring output 0 (- n 5)) output) ".js")))
-(define (write-js-file output)
+(define (js-write-file output)
   (if (pair? js-functions)
       (if output
           (write-file (js-file-name output) (js-file))
