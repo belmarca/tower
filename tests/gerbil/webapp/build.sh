@@ -30,11 +30,11 @@ cat > "$work/src/compile.ss" <<END
 END
 (cd "$work/src" && unset GERBIL_BUILD_PREFIX && GERBIL_HOME="$work/js-home" GERBIL_LOADPATH="$work/out" "$GERBIL/build/bin/gxi" compile.ss)
 # A second app, of the package app: what js-import and import-js ask of it (imports/)
-rm -rf "$work/imports"; cp -r "$here/imports" "$work/imports"
+rm -rf "$work/imports" "$work/imports-other" "$work/tower-js"; cp -r "$here/imports" "$here/imports-other" "$work"
 cat > "$work/imports/compile.ss" <<END
 (import :gerbil/compiler)
 (for-each (lambda (m) (compile-module m [output-dir: "$work/out" optimize: #t target: 'js keep-scm: #t generate-ssxi: #t invoke-gsc: #f gsc-options: []]))
-          '("say.ss" "pages/shared.ss" "pages/one.ss" "pages/two.ss" "pages/bad.ss" "main.ss"))
+          '("say.ss" "pages/shared.ss" "pages/one.ss" "pages/two.ss" "pages/bad.ss" "pages/three.ss" "pages/four.ss" "main.ss" "$work/imports-other/words.ss"))
 END
 (cd "$work/imports" && unset GERBIL_BUILD_PREFIX && GERBIL_HOME="$work/js-home" GERBIL_LOADPATH="$work/out" "$GERBIL/build/bin/gxi" compile.ss)
 cd "$work"; cp "$here"/../gambit*.s* .
@@ -54,4 +54,4 @@ program() {             # name source module ...: the runtime and std/js, which 
 }
 program app "$work/src" element counter todo sync
 program forms "$work/src" forms
-program imports "$work/imports" app/main
+program imports "$work/imports:$work/imports-other" app/main
