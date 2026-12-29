@@ -170,6 +170,7 @@ MORE = check-programs check-tutorial check-examples check-specialize check-sched
 WITH_PARTS = cli compiler modules numbers generational
 parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1)))
 long-parts = $(patsubst %,check-$(1).%,$(shell tests/part $(1) --long))
+unexport parts long-parts                # bin/tower has a variable `parts' in its environment when it calls us: make would run these for its value
 define suite-with-parts
 check-$(1): $(call parts,$(1))
 $(call parts,$(1)) $(call long-parts,$(1)): check-$(1).%: all

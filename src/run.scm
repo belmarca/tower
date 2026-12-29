@@ -149,13 +149,15 @@
 (define links? #t)                       ; a process that compiles one module needs no copies
 (define object-copies (make-table))      ; file -> our copy of it
 (define copies-directory #f)
+(define copies-made 0)                   ; for their names: a file may be copied twice, and others may have the same name in another directory
 (define (our-copy file) (table-ref object-copies file file))
 (define (hash-and-copy! from file)       ; from: where it is now; file: its name later
   (and (file-exists? from)
        (let ((bytes (read-file from)))
          (when links?
            (if (not copies-directory) (set! copies-directory (new-temporary-directory)))
-           (let ((copy (string-append (symbol->string copies-directory) "/" (number->string (length (table-keys object-copies))) "-" (file-name-of file))))
+           (set! copies-made (+ copies-made 1))
+           (let ((copy (string-append (symbol->string copies-directory) "/" (number->string copies-made) "-" (file-name-of file))))
              (write-file copy bytes)
              (table-set! object-copies file copy)))
          (content-hash bytes))))

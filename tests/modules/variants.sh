@@ -50,6 +50,13 @@ is third 1 two; is fourth 1 three
 stopped fifth 1; sources four; build sixth 1; go fifth
 is fifth 1 three; is sixth 1 four
 
+# Modules in files of the same name, in several directories, all compiled again: the copies that are linked have names of their own
+mkdir x y z; echo '(use "x/util.scm") (use "y/util.scm") (use "z/util.scm") (print (fx) (fy) (fz))' >names.scm
+for what in old new; do out=nothing
+    for d in x y z; do echo "(module-name util-$d) (export f$d) (define (f$d) '($what $d))" >$d/util.scm; done
+    "$tower" names.scm -o names && out=$(./names) && [ "$out" = "($what x)($what y)($what z)" ] || fail "files of the same name: it prints $out"
+done
+
 # As they come
 sources five
 for i in 1 2 3 4; do rm -rf .tower; build a$i 1 & build b$i 2 & build c$i 1 & wait; is a$i 1 five; is b$i 2 five; is c$i 1 five; done
