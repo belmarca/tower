@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""page.py tower.js work [browser]: the web app that build.sh has made, in a page of a browser without a window, where drive.js uses it as a user does.
+Prints what drive.js reports; status 0 if it says `done'."""
+import http.server, os, signal, subprocess, sys, tempfile, threading
+
+loader, work = sys.argv[1], sys.argv[2]
+browser = sys.argv[3] if len(sys.argv) > 3 else "chromium"
+here = os.path.dirname(os.path.abspath(__file__))
+FILES = {"/tower.js": (loader, "text/javascript"), "/drive.js": (here + "/drive.js", "text/javascript"), "/app.wasm": (work + "/app.wasm", "application/wasm"),
+         "/app.js": (work + "/app.js", "text/javascript"), "/tips.json": (work + "/tips.json", "application/json"), "/": (here + "/index.html", "text/html")}
+finished, ok = threading.Event(), [False]
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *l):
+        pass
+
+    def do_GET(self):
+        if self.path not in FILES:
+            self.send_response(404)
+            self.end_headers()
+            return
+        path, kind = FILES[self.path]
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.end_headers()
+        with open(path, "rb") as f:
+            self.wfile.write(f.read())
+
+    def do_POST(self):
+        line = self.rfile.read(int(self.headers["Content-Length"] or 0)).decode()
+        print(line, flush=True)
+        self.send_response(200)
+        self.end_headers()
+        if line == "done" or line.startswith("FAILED"):
+            ok[0] = line == "done"
+            finished.set()
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+with tempfile.TemporaryDirectory(prefix="page.", ignore_cleanup_errors=True) as profile:
+    process = subprocess.Popen([browser, "--headless=new", "--disable-gpu", "--no-first-run", "--password-store=basic", "--disable-background-networking",
+                                "--user-data-dir=" + profile, "http://127.0.0.1:%d/" % server.server_port],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        if not finished.wait(60):
+            print("FAILED: the page said no more for 60 s")
+    finally:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait()
+sys.exit(0 if ok[0] else 1)
