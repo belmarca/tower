@@ -790,6 +790,7 @@
                 (and l (cons (list (required (car params)) (rest? (car params)) g) l))))
              (_ (if (null? params) '() #f)))))))
 
+(define inlining-percents (make-table))  ; label -> what `inlining-of' says, if it is not 100: for inline.scm
 (define (generate f)
   (let ((clauses (and (fn-rest f)
                       (if (pair? (fn-clauses f)) (map (lambda (g) (list (- (length (fn-params g)) (if (fn-rest g) 1 0)) (fn-rest g) (fn-label g))) (fn-clauses f))
@@ -800,6 +801,7 @@
       (set-fn-body! f (dispatch f)))
     (table-set! clause-entries (fn-label f) clauses)
     (if clauses (for-each (lambda (c) (if (cadr c) (table-set! clauses-with-rest (caddr c) #t))) clauses)))
+  (let ((percent (inlining-of (fn-body f)))) (if (not (= percent 100)) (table-set! inlining-percents (fn-label f) percent)))
   (set! current-fn f)
   (set! origin '()) (set! origins '())
   (set! current-self (new-var 'self))
