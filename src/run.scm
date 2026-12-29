@@ -118,7 +118,7 @@
   (define (installed word)
     (if (string-index word #\/) (time-of word)
         (any (lambda (directory) (time-of (string-append directory "/" word))) (string-split (setting "PATH" "") #\:))))
-  (list (read-file (string-append library-directory "../build/version")) (cons compiler-language (append (if always-safe? (list (quote safe)) (list)) (if no-eval? (list (quote no-eval)) (list)))) (if generational? 'generational 'copying) (map installed (string-split (setting "CC" "gcc") #\space))))
+  (list (read-file (string-append library-directory "../build/version")) (cons compiler-language (append (if always-safe? (list (quote safe)) (list)) (if no-eval? (list (quote no-eval)) (list)) (if short-backtraces? (list (quote short-backtraces)) (list)))) (if generational? 'generational 'copying) (map installed (string-split (setting "CC" "gcc") #\space))))
 (define (made-from sources object)
   (list 'made-from (compiler-version)
         (if (relative-options? (compiler-command)) (cons (compiler-command) (setting "PWD" "")) (compiler-command))

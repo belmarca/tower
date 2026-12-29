@@ -1,4 +1,4 @@
-;; --no-eval (docs/R7RS.md): environments can be had, and whoever uses one gets an error.
+;; --no-eval (docs/R7RS.md): environments can be had, and whoever uses one gets an error. With --short-backtraces, the backtrace has no variables.
 (import (scheme base) (scheme write) (scheme eval) (scheme load) (scheme repl))
 (define environments (list (environment '(scheme base)) (interaction-environment)))
 (define (try thunk)
@@ -8,4 +8,6 @@
 (try (lambda () (load "nowhere.scm")))
 (cond-expand (no-eval (display "no-eval\n")) (else (display "with eval\n")))
 (display "end\n")
-(eval 'x (cadr environments))
+(define (ask name) (let ((result (eval name (cadr environments)))) (list result)))
+(define (twice name) (list (ask name) name))
+(display (twice 'x))
