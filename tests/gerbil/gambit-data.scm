@@ -34,7 +34,6 @@
 (define (all? ok? type who l)             ; raises the error for the first that is not
   (let loop ((r l) (i 1)) (cond ((null? r) #t) ((ok? (car r)) (loop (cdr r) (+ i 1))) (else (raise-type-error type who l i)))))
 (define (all-fixnums who . l) (all? fixnum? 'FIXNUM who l))
-(define (flonum? x) (and (real? x) (inexact? x)))
 (define (all-flonums who . l) (all? flonum? 'FLONUM who l))
 (define (overflow who . l) (raise (make-gambit-exception 'fixnum-overflow-exception 'procedure who 'arguments l)))
 (define (divided-by-zero who . l) (raise (make-gambit-exception 'divide-by-zero-exception 'procedure who 'arguments l)))
@@ -131,7 +130,14 @@
 (define (equal?-hash x) (hash (if (number-vector? x) (number-vector-elements x) x)))
 
 ;; ---- Structures. The type of types is its own type.
-(define (|##structure| type . fields) (apply %record type fields))
+;; Compiled code calls it everywhere: no list of the fields, if they are few
+(define-syntax define-structure-maker
+  (syntax-rules ()
+    ((_ name fields ...) (define name (case-lambda fields ... ((type . rest) (apply %record type rest)))))))
+(define-structure-maker |##structure|
+  ((t) (%record t)) ((t a) (%record t a)) ((t a b) (%record t a b)) ((t a b c) (%record t a b c)) ((t a b c d) (%record t a b c d))
+  ((t a b c d e) (%record t a b c d e)) ((t a b c d e f) (%record t a b c d e f)) ((t a b c d e f g) (%record t a b c d e f g))
+  ((t a b c d e f g h) (%record t a b c d e f g h)))
 (define |##type-type| (%record #f '|##type-5| 'type 8 #f '#(id 1 #f name 5 #f flags 5 #f super 5 #f fields 5 #f)))
 (|##vector-set!| |##type-type| 0 |##type-type|)
 (define (|##type-id| t) (|##vector-ref| t 1))
@@ -183,7 +189,13 @@
 (define (|##vector->list| x)
   (let loop ((i (- (count-words x) 1)) (l '())) (if (< i 0) l (loop (- i 1) (cons (|##vector-ref| x i) l)))))
 (define (call-with-values producer consumer)
-  (let ((x (producer))) (if (|##values?| x) (apply consumer (|##vector->list| x)) (consumer x))))
+  (let ((x (producer)))
+    (if (|##values?| x)
+        (case (count-words x)                ; two and three without a list
+          ((2) (consumer (|##vector-ref| x 0) (|##vector-ref| x 1)))
+          ((3) (consumer (|##vector-ref| x 0) (|##vector-ref| x 1) (|##vector-ref| x 2)))
+          (else (apply consumer (|##vector->list| x))))
+        (consumer x))))
 
 ;; ---- Equality: structures, too, by their fields, unless their type says that they are only equal to themselves. Bit 0 of the flags: opaque;
 ;; bit 2 of those of a field: it does not count. Structures refer to each other in circles, and share parts. So, as Tower's own `equal?' does, we count
@@ -191,6 +203,7 @@
 ;; Nondestructive Equality Checking for Trees and Graphs", 2008).
 (define (equal? a b)
   (cond ((eq? a b) #t)
+        ((or (fixnum? a) (symbol? a)) #f)     ; the usual keys: only eq? ones are equal
         ((table? a)
          (and (table? b) (= (table-length a) (table-length b)) (eq? (option test: (table-options a) equal?) (option test: (table-options b) equal?))
               (not (table-search (lambda (k v) (let ((w (hash-table-ref/default (hash-table-of b) k missing))) (or (eq? w missing) (not (equal? v w))))) a))))
@@ -228,8 +241,8 @@
     (same? a b)))
 (define (|##equal?| a b) (equal? a b))
 ;; Those that compare with it
-(define (member x l . same) (r7:member x l (if (pair? same) (car same) equal?)))
-(define (assoc x l . same) (r7:assoc x l (if (pair? same) (car same) equal?)))
+(define member (case-lambda ((x l) (r7:member x l equal?)) ((x l same) (r7:member x l same))))
+(define assoc (case-lambda ((x l) (r7:assoc x l equal?)) ((x l same) (r7:assoc x l same))))
 (define (delete x l . same) (let ((same? (if (pair? same) (car same) equal?))) (remove (lambda (y) (same? x y)) l)))
 (define delete! delete)
 (define (all-fields t)                    ; ((name flags) ...), those of the supertypes first
