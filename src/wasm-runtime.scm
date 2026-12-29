@@ -164,7 +164,7 @@
        (set end (i32.add k (i32.shl (global.get symbol-count) (i 3))))
        (block done (loop again
          (if (i32.ge_u k end) ((br done)))
-         (call $insert-symbol (i64.load 0 k))
+         (call $adopt-symbol (i64.load 0 k))
          (set k (i32.add k (i 8)))
          (br again)))
        ,(wasm-push-frame '$end)
@@ -543,6 +543,11 @@
               (br again)))))
        (global.set known-symbols (i32.add (global.get known-symbols) (i 1)))
        (i64.store 0 (call $symbol-place ,(wasm-string-start (wasm-field-of 's 2)) ,(wasm-address (wasm-count-of (wasm-field-of 's 2))) ,(wasm-unfix (wasm-field-of 's 3))) s)
+       (return))
+;; The hashes of the symbols in the module are 0: they do not compress, and computing them takes no time to speak of.
+     ($adopt-symbol ((s L)) "" ()
+       ,(wasm-set-field 's 3 (wasm-fix `(call %hash-bytes (i64.extend_i32_u ,(wasm-string-start (wasm-field-of 's 2))) ,(wasm-count-of (wasm-field-of 's 2)))))
+       (call $insert-symbol s)
        (return))
      ($new-symbol ((p i) (name L) (hash L)) "L" ()
        (i64.store 0 p (l ,(+ (* 65536 3) (* 256 4) 13)))
