@@ -174,6 +174,7 @@
 (define specialize-limit 80)
 ;; --small: a version of its own only for a call in what is run over and over, a procedure that calls itself.
 (define specialize-only-in-loops? #f)
+(define specialize-always '())           ; these are worth it outside of loops, too
 (define loop-nesting 0)                  ; how many procedures that call themselves we are inside of
 (define (simplifying-loop recursive? thunk)
   (if recursive? (set! loop-nesting (+ loop-nesting 1)))
@@ -524,7 +525,7 @@
 ;; inside of the caller is known, too: then the version calls that directly.
 (define (worth-specializing? e name args)
   (and (< specialize-depth 4)
-       (or (not specialize-only-in-loops?) (> loop-nesting 0))
+       (or (not specialize-only-in-loops?) (> loop-nesting 0) (memq name specialize-always))
        (or (not (list-ref e 3)) (equal? (last args) ''()))      ; (map f l), not (map f l m)
        (any (lambda (b) (and (known-procedure? (cdr b)) (applies? e (car b)))) (map cons (caddr e) args))
        (within? e specialize-limit (lambda (x) (self? x name)))))
