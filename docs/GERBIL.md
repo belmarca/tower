@@ -98,10 +98,20 @@ expects to fail: most want write-ahead logs in SQLite, some processes or signals
 
 ## JavaScript in the library
 
-In WebAssembly the library is the one for Gerbil's target `js`, and its sources have JavaScript in them as text: `(##inline-host-expression "... @1@ ..." x)`. The small and busy ones,
-such as floats and doubles in bytes and a step of a hash, we know by their text and do ourselves (`tests/gerbil/gambit-known.scm`): a call of a procedure instead of one of
-JavaScript, some 10 ns instead of some microseconds. Arguments that Gerbil does not give them go to JavaScript as before, so errors are its errors. A text that Gerbil changes is
-simply not known any more. `tests/gerbil/known-texts.sh` asks both ways the same questions.
+In WebAssembly the library is the one for Gerbil's target `js`, and its sources have JavaScript in them as text: `(##inline-host-expression "... @1@ ..." x)`. A program that
+is compiled has three kinds of these:
+
+- **Texts that we know** and do ourselves (`tests/gerbil/gambit-known.scm`): floats and doubles in bytes, a step of a hash and a few more. A call of a procedure, some 10 ns.
+  Arguments that Gerbil does not give them go to JavaScript as before, so errors are its errors. A text that Gerbil changes is simply not known any more.
+  One thing is not as JavaScript has it there: a symbol or keyword that nothing has made is `#f` to `##find-interned-symbol`, as in Gambit, and is not made.
+- **Any other text** is a function in `prog.js`, one for each text, compiled with the program: no `new Function` when it runs, which many pages forbid. Some 130 ns a call.
+  So such a program is two files, as with `js` bodies ([HOST-JS.md](HOST-JS.md)).
+- Texts that are **made when the program runs**, those of modules that `eval` loads, and those that want insides of Gambit's JavaScript (`@stack@`) or have `await` are
+  compiled by JavaScript when they run, some microseconds a call.
+
+An object of JavaScript that a text gives is an object of this bridge, whichever of the last two ways it came, and the same one is `eq?` to itself when it is passed in and
+given back. An object that `define-host` of `(tower host)` gives, a `js` value, is of another table: it is not `eq?` to these, and a text does not get the object for it.
+`tests/gerbil/known-texts.sh` asks the old way and the new the same questions.
 
 ## How it works
 

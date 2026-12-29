@@ -132,7 +132,16 @@
 
 (define (js-op n) (string->symbol (string-append "%js:" (if (number? n) (number->string n) n))))
 
+(define (same-js-function params result kind text)
+  (find (lambda (f) (and (eq? kind (js-function-kind f)) (equal? text (js-function-text f)) (equal? params (js-function-params f)) (equal? result (js-function-result f))))
+        js-functions))
 (define (add-js-function! name params result kind body)
+  ;; The same body with the same types is one function, however often it is written
+  (let ((same (same-js-function params result kind (host-code-text body))))
+    (if same
+        (js-function-number same)
+        (new-js-function! name params result kind body))))
+(define (new-js-function! name params result kind body)
   (let ((f (make-js-function (length js-functions) name params result kind (host-code-text body) (host-code-file body) (host-code-line body))))
     (if (eq? kind 'name) #f (for-each (lambda (p) (js-parameter (car p))) params))
     (set! js-functions (cons f js-functions))

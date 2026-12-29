@@ -303,6 +303,7 @@
     class Bytes { constructor(elems) { this.elems = elems; } }                            // where they are in our memory, until the call is over
     class List { constructor(items) { this.items = items; } }
     class Other { constructor(id) { this.id = id; } }
+    class Failure { constructor(text) { this.text = text; } }
     const NULL = new List([]), ABSENT = new Other(-1);
     const compiled = [], objects = new Map(), raw = new WeakMap();
     const answers = new Map();                    // by number, until they are fetched: other threads may ask before that
@@ -398,6 +399,55 @@
         value(x);
         return Uint8Array.from(out);
     }
+    // Texts that the compiler has put into prog.js, instead of being compiled here: tests/gerbil/gambit-inline.scm. Their arguments come one by one, by bodies of
+    // define-host, so these find us by a name of the whole engine, which each program sets when it enters. A call has a frame of its own for its arguments
+    // and its result, under a number: threads may switch while the arguments are given, and a text may run another one. An argument that is not simple is
+    // sent as a request before, #(#t 0 value), and waits under a number; a result that is not simple is fetched by #(#t 1 number).
+    const texts = (() => {
+        // Frames are used again: their arguments are not, as a text may keep them
+        const stored = new Map(), frames = [null], free = [];
+        let lastStored = 0;
+        const next = (map, n) => { do n = (n + 1) % 0x40000000 || 1; while (map.has(n)); return n; };
+        const keep = x => { stored.set(lastStored = next(stored, lastStored), x); return lastStored; };
+        const done = id => { const f = frames[id], x = f.result; f.args = f.result = null; free.push(id); return x; };
+        const put = (f, x) => { f.result = x; if (f.copies) for (const [w, copy] of f.copies) bytesAt(w, copy.length).set(copy); };
+        const arg = (id, x) => { frames[id].args.push(x); };
+        return {
+            names, keep, put, arg,
+            stored: h => { const x = stored.get(h); stored.delete(h); return x; },
+            open: () => {
+                const id = free.length ? free.pop() : frames.push({ args: null, copies: null, result: null }) - 1, f = frames[id];
+                f.args = [];
+                f.copies = null;
+                return id;
+            },
+            string: (id, s) => arg(id, new Text("s", s)),
+            object: (id, n) => arg(id, objects.get(n)),
+            // At the address p, n bytes, for argument i. A short bytevector may be kept, such as an address: it gets a copy, and it is put back at the end
+            bytes: (id, i, p, n) => {
+                const f = frames[id];
+                if (n > 1024) f.args[i] = new Bytes(bytesAt(p, n));
+                else {
+                    if (!f.copies) f.copies = new Map();
+                    if (!f.copies.has(p)) f.copies.set(p, bytesAt(p, n).slice());
+                    f.args[i] = new Bytes(f.copies.get(p));
+                }
+            },
+            frame: id => frames[id],
+            fail: (f, e) => put(f, new Failure(String(e && e.message || e))),
+            kind: id => {
+                const r = frames[id].result;
+                const k = typeof r === "number" ? 1 : r instanceof Flonum ? 2 : r === true ? 3 : r === false ? 4 : r === undefined ? 5
+                    : r instanceof Text && r.kind === "s" ? 6 : r instanceof Failure ? 7 : 0;
+                if (k >= 3 && k <= 5) done(id);
+                return k;
+            },
+            int: id => done(id) | 0,
+            double: id => done(id).val,
+            text: id => done(id).text,
+            result: id => keep(done(id)),
+        };
+    })();
     // Promises. While the program runs, nothing else does, and none is ever settled. So when all its threads wait, we ask it to leave (`poll_oneoff' below, and
     // $schedule in src/wasm-runtime.scm); it goes on by _resume. A thread waits for a promise as for input: the file descriptor is `promised' + its number.
     class Promised { constructor(id) { this.id = id; this.done = false; this.failed = false; this.value = undefined; } }
@@ -419,6 +469,7 @@
         try { turn(enter); } catch (e) { host.failed(e); }              // also when it has ended, which nobody hears any more
     };
     const turn = enter => {
+        G.tower$text = texts;
         enter();
         if (!view().getUint32(LEFT, true)) return exit(0);
         let timer = null, over = false;
@@ -449,7 +500,8 @@
         let result, answer;
         try {
             const [what, ...l] = decode(bytesAt(p, n).slice(), buffer);
-            if (what instanceof Text) result = compiled.push(compile(what.text, l[0])) - 1;
+            if (what === true) result = l[0] === 0 ? texts.keep(l[1]) : texts.stored(l[1]);
+            else if (what instanceof Text) result = compiled.push(compile(what.text, l[0])) - 1;
             else if (typeof what === "number") result = compiled[what](l);
             else if (what === false) {
                 result = promises.get(l[0]);
