@@ -76,7 +76,7 @@
 (define (system-type-string) "x86_64-pc-linux-gnu")
 (define (|##string->utf8-length| s start end)
   (let loop ((i start) (n 0)) (if (>= i end) n (loop (+ i 1) (let ((c (char->integer (string-ref s i)))) (+ n (cond ((< c 128) 1) ((< c 2048) 2) ((< c 65536) 3) (else 4))))))))
-(define (|##find-interned-symbol| s) (string->symbol s))
+(define (|##find-interned-symbol| s) (%interned-symbol (string->utf8 s)))       ; #f if there is none, and none is made
 (define (|##procedure-name| f) (procedure-name f))
 (define-same (|##char-ci<?| char-ci<?) (|##caar| caar) (|##cdar| cdar) (|##cddr| cddr) (|##caddr| caddr) (|##cdddr| cdddr))
 

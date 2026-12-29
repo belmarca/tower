@@ -290,6 +290,17 @@ SEGMENT(rt_string_gtsymbol)
     RETURN(intern((char *)STRING_BYTES(a1), STRING_LENGTH(a1), &vm));
 }
 
+/* (%interned-symbol s): the symbol with this name if there is one, else #f; none is made. */
+SEGMENT(rt_interned_symbol)
+{
+    if (!IS_STRING(a1)) FAIL("%interned-symbol", a1, FALSE);
+    word hash = hash_bytes(STRING_BYTES(a1), STRING_LENGTH(a1));
+    lock_symbols();
+    word s = symbol_slots ? *find_symbol(STRING_BYTES(a1), STRING_LENGTH(a1), hash) : 0;
+    pthread_mutex_unlock(&symbol_lock);
+    RETURN(s ? s : FALSE);
+}
+
 /* (%substring->symbol s start end): for the reader. */
 SEGMENT(rt_substring_gtsymbol)
 {

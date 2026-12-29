@@ -55,6 +55,16 @@
 (define-primitive (word->fixnum (n word)) value (word->value (shift-left n 3)))
 (define-primitive (string-object-length (s value)) word (unsigned-shift-right (string-object-header s) 16))
 
+;;; ---------------------------------------------------------------- Numbers in bytes
+
+;; The double or float whose bytes begin at byte k of a string or bytevector, in the order of the machine. No checks: k is a fixnum, and all bytes
+;; are inside. For libraries: tests/gerbil/gambit-inline.scm.
+(define-primitive (%bytes-address (b value)) value (word->fixnum (string-object-bytes b)))
+(define-primitive (%bytes-double (b value) (k value)) double (load-double (+ (string-object-bytes b) (fixnum->word k))))
+(define-primitive (%set-bytes-double! (b value) (k value) (x double)) void (store-double! (+ (string-object-bytes b) (fixnum->word k)) x))
+(define-primitive (%bytes-float (b value) (k value)) double (load-float (+ (string-object-bytes b) (fixnum->word k))))
+(define-primitive (%set-bytes-float! (b value) (k value) (x double)) void (store-float! (+ (string-object-bytes b) (fixnum->word k)) x))
+
 ;;; ---------------------------------------------------------------- Strings
 
 ;; Multiplication carries each byte into all higher bits; at the end these are brought down, as tables use the

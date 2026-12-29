@@ -32,7 +32,7 @@ jobs:
       matrix:
         include:
           - part: gambit
-            run: make -k -j2 check-gambit-same check-gambit-mode
+            run: make -k -j2 check-gambit-same check-gambit-mode && tests/gerbil/known-texts.sh
           - part: wrong
             run: tests/gerbil/wrong/wrong.py --jobs 4
           - part: smp

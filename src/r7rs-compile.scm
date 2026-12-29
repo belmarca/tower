@@ -187,6 +187,7 @@
   (set! always-safe? #t)
   (set! literal (lambda (x) (list 'quote x)))
   (set! warn-unbound (lambda (symbol where) (void)))
+  (set! compiled-targets #f)             ; from now on we interpret
   (set! note-library (lambda (name) (void)))
   (set! note-file (lambda (path there?) (void)))
   (set! note-evaluated (lambda (e) (void)))
@@ -212,6 +213,8 @@
 ;; with-eval?: a program that uses `eval' contains lib/r7rs/eval.scm.
 (define (expand-r7rs-file path with-eval? f)
   (if (and with-eval? no-eval? (not (member "no-eval" %features))) (set! %features (cons "no-eval" %features)))   ; for cond-expand
+  ;; WebAssembly runs beside JavaScript, so js code serves it, too.
+  (set! compiled-targets (if wasm? '(js wasm) '(C)))
   (let* ((library (r7rs-library (expand-library #t)))
          (main (new-module "main:")))
     (if steps? (set! mark-form mark-position))
@@ -244,7 +247,9 @@
           (set! module-items (split-clauses (at-run-time items))))
         (f library
            (reverse literal-items)
-           (append (if makes-complex? '((set-global! %complex-arithmetic (global %on-complex))) '()) eval-items (if evaluates? (list (what-we-contain forms items theirs main)) '()) theirs (split-clauses (at-run-time items)))
+           (append (if makes-complex? '((set-global! %complex-arithmetic (global %on-complex))) '()) eval-items
+                   (if (and wasm? (pair? eval-items)) '((set-global! interpreter-targets (quote (js wasm)))) '())
+                   (if evaluates? (list (what-we-contain forms items theirs main)) '()) theirs (split-clauses (at-run-time items)))
            (delete-duplicates (append (kept-for-others (append library theirs items))
                                       (if (or stubs? (null? eval-items)) '() (append kept-names (standard-globals))))))))))
 

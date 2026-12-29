@@ -104,6 +104,44 @@ for name in memory javascript; do
         if timeout 60 $engine "$loader" $end "$tmp/$name.wasm" 2>&1 | cmp -s - tests/wasm/$name.out; then echo "tests/wasm/$name.scm, $engine: ok"
         else echo "tests/wasm/$name.scm, $engine: FAILED"; : >"$tmp/failed"; fi
     done
+# Programs with js bodies, which C cannot run: their output is in a file. Node, and node as a page, and the others that import modules.
+for test in js js-r7rs js-objects js-promise; do
+    compiler=tower-compiler; [ $test = js-r7rs ] && compiler=tower-r7rs
+    build/$compiler tests/wasm/$test.scm --library lib/ --wasm -o "$tmp/$test.wasm" && [ -s "$tmp/$test.js" ] || { echo "tests/wasm/$test.scm: does not compile"; : >"$tmp/failed"; continue; }
+    for engine; do
+        case $engine in *jsc|*browser.py*) continue ;; esac
+        if { timeout 60 $engine "$loader" "$tmp/$test.wasm" 2>&1; echo "status $?"; } | cmp -s - tests/wasm/$test.out; then echo "tests/wasm/$test.scm, $engine: ok"
+        else echo "tests/wasm/$test.scm, $engine: FAILED"; : >"$tmp/failed"; fi
+        [ "$engine" = node ] || continue
+        if { timeout 60 node tests/wasm/page.js "$loader" "$tmp/$test.wasm" 2>&1; echo "status $?"; } | cmp -s - tests/wasm/$test.out; then echo "tests/wasm/$test.scm, as in a page: ok"
+        else echo "tests/wasm/$test.scm, as in a page: FAILED"; : >"$tmp/failed"; fi
+    done
+done
+# cond-expand (compilation-target ...): one program, both targets
+for engine; do
+    [ "$engine" = node ] || continue
+    if build/tower-r7rs tests/wasm/cond-expand.scm --library lib/ --wasm -o "$tmp/ce.wasm" && { timeout 60 node "$loader" "$tmp/ce.wasm" 2>&1; echo "status $?"; } | cmp -s - tests/wasm/cond-expand.out
+    then echo "tests/wasm/cond-expand.scm, WebAssembly: ok"; else echo "tests/wasm/cond-expand.scm, WebAssembly: FAILED"; : >"$tmp/failed"; fi
+    if bin/tower tests/wasm/cond-expand.scm -o "$tmp/ce" && { "$tmp/ce" 2>&1; echo "status $?"; } | cmp -s - tests/wasm/cond-expand.c.out
+    then echo "tests/wasm/cond-expand.scm, C: ok"; else echo "tests/wasm/cond-expand.scm, C: FAILED"; : >"$tmp/failed"; fi
+    printf '(import (scheme base))\n(cond-expand (,#t 1))\n' >"$tmp/pure.scm"
+    case $(bin/tower --r7rs "$tmp/pure.scm" -o "$tmp/pure" 2>&1) in *"an extension of Tower"*) echo "cond-expand with a comma, --r7rs: refused: ok" ;; *) echo "cond-expand with a comma, --r7rs: FAILED"; : >"$tmp/failed" ;; esac
+done
+# Bodies of another program are refused; and a program without them has no .js
+for engine; do
+    [ "$engine" = node ] && [ -s "$tmp/js.js" ] && [ -s "$tmp/js-r7rs.js" ] || continue
+    cp "$tmp/js.js" "$tmp/right.js"; cp "$tmp/js-r7rs.js" "$tmp/js.js"
+    got=$(node "$loader" "$tmp/js.wasm" 2>&1; echo "status $?")
+    case $got in *"does not belong to this program"*"status 70") echo "js bodies of another program: ok" ;; *) echo "js bodies of another program: FAILED"; echo "$got"; : >"$tmp/failed" ;; esac
+    cp "$tmp/right.js" "$tmp/js.js"
+    if [ -e "$tmp/threads.wasm" ] && [ ! -e "$tmp/threads.js" ]; then echo "no .js without js bodies: ok"; else echo "no .js without js bodies: FAILED"; : >"$tmp/failed"; fi
+done
+# In a page nobody can sleep: the program leaves while its threads wait, and comes back.
+for engine; do
+    [ "$engine" = node ] || continue
+    if [ -e "$tmp/threads.wasm" ] && [ "$(timeout 60 node tests/wasm/page.js "$loader" "$tmp/threads.wasm" 2>&1; echo "status $?")" = "$(cat "$tmp/threads.want")" ]
+    then echo "tests/wasm/threads.scm, as in a page: ok"; else echo "tests/wasm/threads.scm, as in a page: FAILED"; : >"$tmp/failed"; fi
+done
 done
 # Side modules (docs/SIDE-MODULES.md): a program that loads more of itself. C has other modules, so the output is in a file.
 (

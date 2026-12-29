@@ -186,7 +186,7 @@
                           (if steps? (expand-part "explore.scm") '())
                           (expand-part "eval.scm")
                           (expand-part "low.scm")
-                          (if wasm? (expand-part "collector.scm") '())
+                          (if wasm? (append (expand-part "collector.scm") (expand-part "js.scm")) '())
                           (expand-part "wrappers.scm")
                           (fixed-wrappers)))))))
     (set! library-procedures (defined-names items))

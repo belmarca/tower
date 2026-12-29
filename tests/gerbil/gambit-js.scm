@@ -76,24 +76,24 @@
   (or (hash-table-ref/default js-codes code #f)
       (let ((n (js-send (vector code statement?)))) (hash-table-set! js-codes code n) n)))
 
-(define (|##inline-host-expression| code . arguments) (js-send (list->vector (cons (js-code code #f) arguments))))
-(define (|##inline-host-statement| code . arguments) (js-send (list->vector (cons (js-code code #t) arguments))))
+(define (js-inline-expression code . arguments) (js-send (list->vector (cons (js-code code #f) arguments))))
+(define (js-inline-statement code . arguments) (js-send (list->vector (cons (js-code code #t) arguments))))
 (define (|##inline-host-declaration| code) (js-send (vector (js-code code #t))))
 (define (|##host-function-memoized| descriptor)      ; a box with the code of a function
-  (let ((code (unbox descriptor))) (|##inline-host-expression| (string-append "@host2scm@(" (if (string? code) code (utf8->string code)) ")"))))
+  (let ((code (unbox descriptor))) (js-inline-expression (string-append "@host2scm@(" (if (string? code) code (utf8->string code)) ")"))))
 (define-host (in-javascript?) int (c "0") (wasm "1"))
 (define (js-file-details path follow)     ; what WASI does not tell of a file: (permissions type device number links user group read changed), or #f
   (and (= (in-javascript?) 1)
        (guard (x (#t #f))
-         (vector->list (|##inline-host-expression| (string-append "@host2scm@(((path, follow) => { const s = (follow ? @os_fs@.statSync : @os_fs@.lstatSync)(path);"
+         (vector->list (js-inline-expression (string-append "@host2scm@(((path, follow) => { const s = (follow ? @os_fs@.statSync : @os_fs@.lstatSync)(path);"
              " return [s.mode & 0o7777, s.mode & 0o170000, s.dev, s.ino, s.nlink, s.uid, s.gid, s.atimeMs / 1000, s.ctimeMs / 1000].map(Math.floor).map(BigInt); })(@scm2host@(@1@), @scm2host@(@2@)))") path (= follow 1))))))
 
 ;; ---- Files and processes, where JavaScript can do more than WASI. gambit-more.scm and gambit-eval.scm call these.
 ;; What has os: in front is what the system does natively.
 (define (js-make-directory path mode)     ; 0, or a negative number for the error. WASI has no permissions
-  (|##inline-host-expression| "((path, mode) => { try { @os_fs@.mkdirSync(path, mode); return 0; } catch (e) { return @os_encode_error@(e); } })(@scm2host@(@1@), @2@)" path mode))
+  (js-inline-expression "((path, mode) => { try { @os_fs@.mkdirSync(path, mode); return 0; } catch (e) { return @os_encode_error@(e); } })(@scm2host@(@1@), @2@)" path mode))
 (define (js-make-file path mode new)
-  (|##inline-host-expression| (string-append "((path, mode, excl) => { try { const c = @os_fs@.constants; @os_fs@.closeSync(@os_fs@.openSync(path, c.O_WRONLY | c.O_CREAT | (excl ? c.O_EXCL : 0), mode)); return 0; }"
+  (js-inline-expression (string-append "((path, mode, excl) => { try { const c = @os_fs@.constants; @os_fs@.closeSync(@os_fs@.openSync(path, c.O_WRONLY | c.O_CREAT | (excl ? c.O_EXCL : 0), mode)); return 0; }"
                                              " catch (e) { return @os_encode_error@(e); } })(@scm2host@(@1@), @2@, @3@)") path mode (= new 1)))
 
 ;; Processes as Unix has them, with node's child_process, which is only loaded when the first one is wanted. They run while we do, and whoever reads waits as for any
@@ -172,7 +172,7 @@
 })()")
 (define js-process-table 'unknown)
 (define (js-processes)
-  (if (eq? js-process-table 'unknown) (set! js-process-table (|##inline-host-expression| (string-append "@host2scm@(" js-process-functions ")"))))
+  (if (eq? js-process-table 'unknown) (set! js-process-table (js-inline-expression (string-append "@host2scm@(" js-process-functions ")"))))
   js-process-table)
 (define (js-process k . arguments) (apply (vector-ref (js-processes) k) arguments))
 (define (launch-process arguments environment own directory redirect)

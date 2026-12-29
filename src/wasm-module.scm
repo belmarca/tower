@@ -15,8 +15,9 @@
 (define program-libraries '())          ; ((name . hash) ...): the libraries that it contains, and what was in them
 (define program-own-names '())              ; what it defines itself, but names with a #: a module may not take these by accident
 
-(define (runtime-names)
-  (delete-duplicates (append (map car wasm-runtime) (map (lambda (p) (symbol-append '$ (car p))) runtime-procedures))))
+(define (runtime-names)                     ; what is for js bodies only if the program has some
+  (remove (lambda (name) (and (null? js-functions) (memq name '($js-adopt $js-release $js-sweep))))
+          (delete-duplicates (append (map car wasm-runtime) (map (lambda (p) (symbol-append '$ (car p))) runtime-procedures)))))
 (define (keep-all-runtime!) (for-each runtime-function (runtime-names)))
 
 ;; What a module is compiled for, and only fits: the compiler and Tower's library, the globals and functions of the runtime, the

@@ -139,6 +139,8 @@ of strings or bytevectors that the code can read and change in place. This is a 
 imports nothing else and runs, without JavaScript, on other systems. With C the result is -38, "Function not implemented". `tests/gerbil/gambit-js.scm` is built on this, and
 `tests/wasm/javascript.scm` is an example.
 
+*`js` bodies* of `define-host` are the other way, and the faster one: the compiler writes them into `prog.js`, next to `prog.wasm`. See [HOST-JS.md](HOST-JS.md), also for what is still a design.
+
 *Promises.* JavaScript does nothing else while a program runs, so no promise is settled then. If a call returns one, the answer is its number *n*, and
 `(wait-for-input (+ 16777216 n))` waits for it like for a file; other threads run meanwhile. When all threads wait, the program leaves WebAssembly: its
 threads are in memory, on no stack of the engine, so it only has to return, and the loader enters again by `_resume` when a promise is settled or time is up.

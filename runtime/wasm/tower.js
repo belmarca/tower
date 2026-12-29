@@ -10,10 +10,14 @@
 // write: gets what the program writes to its standard output, 1, and error output, 2, by default lines for the console; files: a Map or an object, from
 // absolute paths to strings or bytes, all that the program finds. What it has written is in the Map `files' of the result. If it fails in WebAssembly, so does the promise.
 //
+// A program with js bodies (docs/HOST-JS.md) is two files, program.wasm and program.js. Here the second is found next to the first; a page imports it
+// and passes it: import * as js from "./program.js", then tower("program.wasm", { js }).
+//
 // The program asks for some functions of WASI, preview 1. They are here, so nothing but the engine is needed. For each engine there is a host:
 //
 //     args  environment()  sleep(milliseconds)  exit(status)  load(path)  directory: the current one, or "" if we cannot know
 //     read(fd, bytes)  write(fd, bytes)       of the standard files: how many
+//     bodies(path)                            a promise for what prog.js exports: see below
 //     terminal(fd)
 //     module, failed(error)                   in a browser: the program, compiled; and what to do if it cannot go on. There, nobody can sleep
 //     files: what node:fs has, as far as we use it; or simpleFiles, made of a few operations with whole files
@@ -47,6 +51,7 @@
             sleep: ms => { Atomics.wait(pause, 0, 0, ms); },
             exit: status => process.exit(status),
             load: path => fs.readFileSync(path),
+            bodies: path => import(process.getBuiltinModule("node:url").pathToFileURL(path).href),
             read: (fd, bytes) => { if (input === null) input = openInput(); return fs.readSync(input, bytes, 0, bytes.length, null); },
             write: (fd, bytes) => fs.writeSync(fd, bytes, 0, bytes.length),
             terminal: fd => process.getBuiltinModule("node:tty").isatty(fd),
@@ -96,6 +101,7 @@
             exit: status => { lines.flush(); imports.system.exit(status); },
             loop: () => new GLib.MainLoop(null, false).run(),   // promises and timers wait for this
             load: path => GLib.file_get_contents(path)[1],
+            bodies: path => import(Gio.File.new_for_path(path).get_uri()),
             read(fd, bytes) {
                 if (!input) input = new Unix.InputStream({ fd: 0, close_fd: false });
                 const b = input.read_bytes(bytes.length, null).toArray();
@@ -134,7 +140,7 @@
             sleep: ms => sleepSeconds(ms / 1000),
             // Its quit takes no status, but an error at the end makes one: 3.
             exit: status => { lines.flush(); if (status) throw new Error("the program ends with status " + status); quit(); },
-            load: contents, read: () => 0, write: lines.write, terminal: () => false,
+            load: contents, bodies: path => import(path.startsWith("/") ? path : "./" + path), read: () => 0, write: lines.write, terminal: () => false,
             simpleFiles: {
                 read: contents, status: path => ({ type: 4, size: contents(path).length, time: 0 }),
                 write: (path, bytes) => { if (!G.writeFile) no(); try { writeFile(path, bytes); } catch (e) { throw failure("EACCES"); } },
@@ -163,6 +169,7 @@
         let at = 0;
         return {
             args: ["program.wasm"].concat(options.args || []), directory, module, failed,
+            bodies: () => options.js ? Promise.resolve(options.js) : Promise.reject(new Error("the program has js bodies: pass what program.js exports as the option js")),
             environment: () => options.environment || {},
             exit: status => { if (!write) lines.flush(); ended({ status, files }); },
             read: (fd, bytes) => { const part = input.subarray(at, at + bytes.length); bytes.set(part); at += part.length; return part.length; },
@@ -296,6 +303,7 @@
     class Bytes { constructor(elems) { this.elems = elems; } }                            // where they are in our memory, until the call is over
     class List { constructor(items) { this.items = items; } }
     class Other { constructor(id) { this.id = id; } }
+    class Failure { constructor(text) { this.text = text; } }
     const NULL = new List([]), ABSENT = new Other(-1);
     const compiled = [], objects = new Map(), raw = new WeakMap();
     const answers = new Map();                    // by number, until they are fetched: other threads may ask before that
@@ -391,6 +399,55 @@
         value(x);
         return Uint8Array.from(out);
     }
+    // Texts that the compiler has put into prog.js, instead of being compiled here: tests/gerbil/gambit-inline.scm. Their arguments come one by one, by bodies of
+    // define-host, so these find us by a name of the whole engine, which each program sets when it enters. A call has a frame of its own for its arguments
+    // and its result, under a number: threads may switch while the arguments are given, and a text may run another one. An argument that is not simple is
+    // sent as a request before, #(#t 0 value), and waits under a number; a result that is not simple is fetched by #(#t 1 number).
+    const texts = (() => {
+        // Frames are used again: their arguments are not, as a text may keep them
+        const stored = new Map(), frames = [null], free = [];
+        let lastStored = 0;
+        const next = (map, n) => { do n = (n + 1) % 0x40000000 || 1; while (map.has(n)); return n; };
+        const keep = x => { stored.set(lastStored = next(stored, lastStored), x); return lastStored; };
+        const done = id => { const f = frames[id], x = f.result; f.args = f.result = null; free.push(id); return x; };
+        const put = (f, x) => { f.result = x; if (f.copies) for (const [w, copy] of f.copies) bytesAt(w, copy.length).set(copy); };
+        const arg = (id, x) => { frames[id].args.push(x); };
+        return {
+            names, keep, put, arg,
+            stored: h => { const x = stored.get(h); stored.delete(h); return x; },
+            open: () => {
+                const id = free.length ? free.pop() : frames.push({ args: null, copies: null, result: null }) - 1, f = frames[id];
+                f.args = [];
+                f.copies = null;
+                return id;
+            },
+            string: (id, s) => arg(id, new Text("s", s)),
+            object: (id, n) => arg(id, objects.get(n)),
+            // At the address p, n bytes, for argument i. A short bytevector may be kept, such as an address: it gets a copy, and it is put back at the end
+            bytes: (id, i, p, n) => {
+                const f = frames[id];
+                if (n > 1024) f.args[i] = new Bytes(bytesAt(p, n));
+                else {
+                    if (!f.copies) f.copies = new Map();
+                    if (!f.copies.has(p)) f.copies.set(p, bytesAt(p, n).slice());
+                    f.args[i] = new Bytes(f.copies.get(p));
+                }
+            },
+            frame: id => frames[id],
+            fail: (f, e) => put(f, new Failure(String(e && e.message || e))),
+            kind: id => {
+                const r = frames[id].result;
+                const k = typeof r === "number" ? 1 : r instanceof Flonum ? 2 : r === true ? 3 : r === false ? 4 : r === undefined ? 5
+                    : r instanceof Text && r.kind === "s" ? 6 : r instanceof Failure ? 7 : 0;
+                if (k >= 3 && k <= 5) done(id);
+                return k;
+            },
+            int: id => done(id) | 0,
+            double: id => done(id).val,
+            text: id => done(id).text,
+            result: id => keep(done(id)),
+        };
+    })();
     // Promises. While the program runs, nothing else does, and none is ever settled. So when all its threads wait, we ask it to leave (`poll_oneoff' below, and
     // $schedule in src/wasm-runtime.scm); it goes on by _resume. A thread waits for a promise as for input: the file descriptor is `promised' + its number.
     class Promised { constructor(id) { this.id = id; this.done = false; this.failed = false; this.value = undefined; } }
@@ -398,7 +455,8 @@
     const turns = { needed: !!host.failed, last: 0, just: false, wait: 0, settled: null };        // needed: from the first promise on, or always
     let lastPromise = 0;
     const expect = promise => {
-        const p = new Promised(lastPromise = lastPromise % (promised - 1) + 1), settle = failed => value => { p.done = true; p.failed = failed; p.value = value; if (turns.settled) turns.settled(); };
+        do lastPromise = lastPromise % (promised - 1) + 1; while (promises.has(lastPromise));          // after a wrap, an old one may still be waiting
+        const p = new Promised(lastPromise), settle = failed => value => { p.done = true; p.failed = failed; p.value = value; if (failed) p.error = value; if (turns.settled) turns.settled(); };
         promises.set(p.id, p);
         turns.needed = true;
         promise.then(settle(false), settle(true));
@@ -411,6 +469,7 @@
         try { turn(enter); } catch (e) { host.failed(e); }              // also when it has ended, which nobody hears any more
     };
     const turn = enter => {
+        G.tower$text = texts;
         enter();
         if (!view().getUint32(LEFT, true)) return exit(0);
         let timer = null, over = false;
@@ -441,7 +500,8 @@
         let result, answer;
         try {
             const [what, ...l] = decode(bytesAt(p, n).slice(), buffer);
-            if (what instanceof Text) result = compiled.push(compile(what.text, l[0])) - 1;
+            if (what === true) result = l[0] === 0 ? texts.keep(l[1]) : texts.stored(l[1]);
+            else if (what instanceof Text) result = compiled.push(compile(what.text, l[0])) - 1;
             else if (typeof what === "number") result = compiled[what](l);
             else if (what === false) {
                 result = promises.get(l[0]);
@@ -619,17 +679,154 @@
             return 0;
         },
     };
+    // ---- js bodies
+    // What program.js needs of us, to read and to answer in the memory of the program. No body ever sees that memory: it moves. See src/host-js.scm.
+    const RAISED = 2132;                            // the program looks here after a call
+    const decoder = G.TextDecoder ? new TextDecoder("utf-8", { ignoreBOM: true }) : null, encoder = G.TextEncoder ? new TextEncoder() : null;
+    const encodeText = s => encoder ? encoder.encode(s) : utf8(s);
+    const shown = x => { try { return typeof x === "string" ? JSON.stringify(x) : String(x); } catch (e) { return typeof x; } };
+    const messageOf = e => { try { return e && typeof e.message === "string" ? e.message : String(e); } catch (x) { return "something without a message was thrown"; } };
+    // Short strings of ASCII, the usual case, are copied byte by byte: that is several times faster than TextDecoder and TextEncoder, and a new view costs as much.
+    let heap = new Uint8Array(0);
+    const all = () => heap.buffer === memory.buffer ? heap : heap = new Uint8Array(memory.buffer);
+    const readString = (p, n) => {
+        if (n < 0) return null;
+        if (n <= 32) {
+            const m = all();
+            let s = "", i = p >>>= 0;
+            for (const end = p + n; i < end && m[i] < 128; i++) s += String.fromCharCode(m[i]);
+            if (i === p + n) return s;
+        }
+        return decoder ? decoder.decode(bytesAt(p, n)) : text(bytesAt(p, n));
+    };
+    const ascii = s => { if (s.length > 32) return false; for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) > 127) return false; return true; };
+    const jsRuntime = () => {
+        const answers = new Map();                  // strings and bytes on their way to the program: a string of ASCII, or bytes
+        let last = 0, thrown, pending = "";
+        // The next number from 1 below `end' that is not in use: after a wrap, an old one may still be waiting
+        const next = (map, n, end) => { do n = (n + 1) % end || 1; while (map.has(n)); return n; };
+        const keep = x => { answers.set(last = next(answers, last, 0x40000000), x); return last; };
+        const keepText = s => keep(ascii(s) ? s : encodeText(s));
+        // Objects that the program holds: it knows the number of their slot, 0 being null. The same object of the same type has the same slot.
+        const objects = [null], types = [], free = [], slots = [], releases = [];
+        // A Map takes -0 and 0 for one key
+        const minusZero = Symbol("-0"), keyOf = x => Object.is(x, -0) ? minusZero : x;
+        const fill = (x, type) => {
+            const n = free.length ? free.pop() : objects.length;
+            objects[n] = x;
+            types[n] = type;
+            return n;
+        };
+        G.towerObjects = () => objects.length - 1 - free.length;        // how many slots are in use: for tests and debugging
+        const wrong = (type, x) => Object.assign(new TypeError("the result is not of type " + type + ": " + shown(x)), { ours: true });
+        const none = x => x === null || x === undefined;
+        const largest = 1n << 60n;                  // fixnums are of 61 bits
+        return {
+            rt: {
+                string: readString,
+                object: n => objects[n],
+                // The same promises as those of %javascript, below: one table and one row of numbers
+                promise: (x, buffers) => { const p = expect(Promise.resolve(x)); p.buffers = buffers; return p.id; },
+                settled: n => { const p = promises.get(n); promises.delete(n); return p; },
+                release: (type, f) => { releases[type] = f; },
+                keep: (x, type, isOne, maybe, name) => {
+                    if (none(x)) { if (maybe) return 0; if (type) throw wrong(name, x); }
+                    else if (isOne && !isOne(x)) throw wrong(name, x);
+                    const known = slots[type] || (slots[type] = new Map());
+                    let n = known.get(keyOf(x));
+                    if (n === undefined) known.set(keyOf(x), n = fill(x, type));
+                    return n;
+                },
+                bytes: (p, n) => n < 0 ? null : bytesAt(p, n).slice(),
+                back: (bytes, p) => { if (bytes) bytesAt(p, bytes.length).set(bytes); },
+                fail: e => { thrown = e; view().setUint32(RAISED, 1, true); },
+                double: x => { if (typeof x !== "number") throw wrong("double", x); return x; },
+                int: (x, low, high, type) => {
+                    if (!Number.isSafeInteger(x) || low !== null && x < low || high !== null && x > high) throw wrong(type, x);
+                    return x;
+                },
+                big: (x, low, high, type) => {
+                    if (typeof x !== "bigint" || low !== null && x < 0n) throw wrong(type, x);
+                    if (x >= largest || x < -largest) throw Object.assign(new RangeError("the result does not fit in a fixnum: " + x), { ours: true });
+                    return x;
+                },
+                bool: x => { if (typeof x !== "boolean") throw wrong("bool", x); return x ? 1 : 0; },
+                char: (x, high) => {
+                    const c = typeof x === "string" && x.length ? x.codePointAt(0) : -1;
+                    if (c < 0 || c > high || x.length !== (c > 0xFFFF ? 2 : 1)) throw wrong(high > 255 ? "char32" : "char", x);
+                    return c;
+                },
+                keepString: (x, maybe) => {
+                    if (maybe && none(x)) return 0;
+                    if (typeof x !== "string") throw wrong("string", x);
+                    return keepText(x);
+                },
+                keepBytes: (x, maybe) => {
+                    if (maybe && none(x)) return 0;
+                    if (!ArrayBuffer.isView(x) || x.BYTES_PER_ELEMENT !== 1) throw wrong("bytes", x);
+                    return keep(new Uint8Array(x.buffer, x.byteOffset, x.byteLength).slice());
+                },
+            },
+            imports: {
+                settled: n => { const p = promises.get(n); return !p || p.done ? 1 : 0; },
+                length: number => answers.get(number).length,
+                take: (number, p) => {
+                    const x = answers.get(number), m = all();
+                    answers.delete(number);
+                    p >>>= 0;
+                    if (typeof x === "string") for (let i = 0; i < x.length; i++) m[p + i] = x.charCodeAt(i);
+                    else m.set(x, p);
+                },
+                // A slot of its own, which is not among `slots': nobody else can know it before the program does
+                error: () => {
+                    const e = thrown;
+                    thrown = undefined;
+                    view().setUint32(RAISED, 0, true);
+                    if (e && e.ours) { pending = messageOf(e); return 0; }          // we have found it: there is nothing of theirs to hold
+                    return fill(e, -1);
+                },
+                message: n => keepText(n ? messageOf(objects[n]) : pending),
+                drop: n => {
+                    const x = objects[n], type = types[n];
+                    if (type >= 0) slots[type].delete(keyOf(x));
+                    objects[n] = undefined;
+                    free.push(n);
+                    // Not to be thrown through the collector, which is what calls us
+                    if (releases[type]) try { releases[type](x); } catch (e) { console.error(e); }
+                },
+            },
+        };
+    };
+    // The name of the module from which the program imports its bodies, or nothing
+    const wanted = module => { const i = WebAssembly.Module.imports(module).find(i => i.module.startsWith("js:")); return i && i.module; };
+    const beside = () => host.args[0].replace(/\.wasm$/, "") + ".js";
+    // A promise for the imports of the program
+    const importsFor = module => {
+        const name = wanted(module);
+        if (!name) return null;
+        return host.bodies(host.module ? "" : beside()).catch(e => {
+            throw new Error("the program has js bodies, which cannot be loaded: " + messageOf(e));
+        }).then(bodies => {
+            if (bodies.module !== name)
+                throw new Error((host.module ? "the option js" : beside()) + " does not belong to this program: compile it again, and use both files");
+            const js = jsRuntime();
+            return { wasi_snapshot_preview1: system, [name]: Object.assign(js.imports, bodies.default(js.rt)) };
+        });
+    };
     let resume;
     const begin = (module, instance) => {
         program = { module, exports: instance.exports };
         memory = instance.exports.memory; resume = instance.exports._resume; run(instance.exports._start);
     };
     if (host.module) {
-        WebAssembly.instantiate(host.module, { wasi_snapshot_preview1: system }).then(instance => begin(host.module, instance)).catch(host.failed);
+        (importsFor(host.module) || Promise.resolve({ wasi_snapshot_preview1: system }))
+            .then(all => WebAssembly.instantiate(host.module, all)).then(instance => begin(host.module, instance)).catch(host.failed);
         return;
     }
     if (host.idle) host.idle(() => { if (turns.settled) { host.write(2, utf8("error: the program waits for JavaScript, which has nothing left to do\n")); exit(70); } });
-    const main = new WebAssembly.Module(host.load(host.args[0]));
-    begin(main, new WebAssembly.Instance(main, { wasi_snapshot_preview1: system }));
+    const main = new WebAssembly.Module(host.load(host.args[0])), later = importsFor(main);
+    const instantiate = all => begin(main, new WebAssembly.Instance(main, all));
+    if (!later) instantiate({ wasi_snapshot_preview1: system });
+    else later.then(instantiate, e => { host.write(2, utf8("tower: " + messageOf(e) + "\n")); host.exit(70); });
     if (host.loop) host.loop();
 })();
