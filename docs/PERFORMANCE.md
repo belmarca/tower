@@ -103,6 +103,9 @@ And over the twelve programs of `bench/real/`, which nobody has tuned for, in th
 1.02; `cold` 0.997 +-1.2%, worst 1.03. Alignment to 32 may be worth 1%, but for 3.5% more code, and we ask for 2% that are shown. So
 nothing was changed. How much a program's time depends on the place was not made visibly smaller by any option: with this noise, it could not be told.
 
+An example, 29 December: the benchmark showed cpstak 6% slower than the evening before, with the same number of instructions in the program. Segments at multiples of 16 or 32: 2.09 and 2.13 s before, 2.30 and
+2.30 now; at multiples of 64 and 128: 2.13 and 2.13 before, 2.13 and 2.18 now. So nothing of what we generate had become worse.
+
 `-falign-functions` does not reach segments, which have their own `aligned(16)` in vm.h: that was changed, too. `-mbranches-within-32B-boundaries`
 is for an erratum of Intel's Skylake and its successors, and was not tried.
 
