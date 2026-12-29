@@ -336,51 +336,7 @@
           (if (= (wrap* n n) x) n r))   ; the square of a fixnum
         r)))
 
-;; x = k ln2 + r, |r| <= ln2 / 2; exp(r) = 1 + r + r c / (2 - c).
-(define (exp x)
-  (let ((x (exact->inexact x)))
-    (cond ((not (= x x)) x)
-          ((> x 709.782712893384) +inf.0)
-          ((< x -745.1332191019412) 0.)
-          (else
-           (let ((k (flonum->fixnum (flfloor (+ (* x 1.44269504088896338700) 0.5)))))
-             (let ((high (- x (* k %ln2-high))) (low (* k %ln2-low)))
-               (let ((r (- high low)))
-                 (let ((z (* r r)))
-                   (let ((c (- r (* z (%polynomial z '(1.66666666666666019037e-01
-                                                       -2.77777777770155933842e-03
-                                                       6.61375632143793436117e-05
-                                                       -1.65339022054652515390e-06
-                                                       4.13813679705723846039e-08))))))
-                     (let ((y (- 1. (- (- low (/ (* r c) (- 2. c))) high)))
-                           (half (quotient k 2)))
-                       ;; In two steps, as 2^k can be out of range.
-                       (* y (%exp2 half) (%exp2 (- k half)))))))))))))
-
-;; x = 2^k (1 + f), with 1 + f between sqrt(1/2) and sqrt(2); s = f / (2 + f).
-(define (log x)
-  (let ((x (exact->inexact x)))
-    (cond ((= x 0) -inf.0)
-          ((not (> x 0)) +nan.0)
-          ((= x +inf.0) x)
-          ((< x 2.2250738585072014e-308) (- (log (* x 18014398509481984.)) (* 54 0.6931471805599453)))
-          (else
-           (let ((k (- (shift-right (flonum-high x) 20) 1023))
-                 (m (make-flonum (bitwise-or (bitwise-and (flonum-high x) #xFFFFF) #x3FF00000)
-                                 (flonum-low x))))
-             (if (> m 1.4142135623730951)
-                 (%log-reduced (+ k 1) (- (* 0.5 m) 1.))
-                 (%log-reduced k (- m 1.))))))))
-
-(define (%log-reduced k f)
-  (let ((s (/ f (+ 2. f))) (half (* 0.5 f f)))
-    (let ((z (* s s)))
-      (let ((r (* z (%polynomial z '(6.666666666666735130e-01 3.999999999940941908e-01
-                                     2.857142874366239149e-01 2.222219843214978396e-01
-                                     1.818357216161805012e-01 1.531383769920937332e-01
-                                     1.479819860511658591e-01)))))
-        (- (* k %ln2-high)
-           (- (- half (+ (* s (+ half r)) (* k %ln2-low))) f))))))
+(include "elementary.scm")
 
 ;; Call (f n r e) where x = n pi/2 + r + e, |r| <= pi/4 or so, e tiny. pi/2 is
 ;; cut in pieces of 33 bits, so that the products by n are exact.
@@ -473,17 +429,15 @@
                           4.97687799461593236017e-02 -3.65315727442169155270e-02
                           1.62858201153657823623e-02)))))
 
-;; A fixnum when both arguments are and b >= 0. Integer powers are computed by
-;; repeated squaring, others as exp(b log a), which for a large result has a
-;; relative error of up to 1e-13.
+;; A fixnum when both arguments are and b >= 0. Integer powers of exact numbers are computed by repeated squaring,
+;; those of flonums by %flonum-power.
 (define (expt a b)
   (define (power a n)                   ; n > 0
     (cond ((eq? n 1) a)
           ((even? n) (power (* a a) (quotient n 2)))
           (else (* a (power a (- n 1))))))
-  (cond ((and (flonum? b) (= b (flfloor b)) (< (abs b) 1e9))
-         (expt (exact->inexact a) (flonum->fixnum b)))
-        ((flonum? b) (if (= a 0) (if (> b 0) 0. +inf.0) (exp (* b (log a)))))
+  (cond ((flonum? b) (%flonum-power (exact->inexact a) b))
         ((eq? b 0) (if (flonum? a) 1. 1))
+        ((flonum? a) (%flonum-integer-power a b))
         ((> b 0) (power a b))
         (else (/ 1 (power a (- b))))))
