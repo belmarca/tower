@@ -749,11 +749,15 @@
     ((call) (if (untested-call? t) 0 (- (call-cost t) (if heap-only? (+ 1 (length (list-ref t 5))) 0))))
     ((tail) (+ (passing (length (caddr t))) (boxes (caddr t))))
     ((return) (boxes (cdr t)))
-    ((goto) (+ (passing (length (cddr t))) (boxes (cddr t)) (boxes (label-info (cadr t))) (if heap-only? 0 (length (label-info (cadr t))))))
+    ((goto) (if (memq (cadr t) joins-in-place) (boxes (cddr t))
+              (+ (passing (length (cddr t))) (boxes (cddr t)) (boxes (label-info (cadr t))) (if heap-only? 0 (length (label-info (cadr t)))))))
     ((if) (+ (operation-cost #f (cadr t)) (max (segment-cost (caddr t)) (segment-cost (cadddr t)))))
     ((join)                              ; a way that pushes a frame in the body does not get to what follows
-     (let ((after (cost-after (cadr t) (cadddr t))) (body (list-ref t 4)))
-       (if heap-only? (+ after (segment-cost body)) (max (segment-cost body) (+ after (segment-heap body))))))
+     (let* ((after (cost-after (cadr t) (cadddr t))) (body (list-ref t 4)) (outer joins-in-place))
+       (if (always-in-place? (cadr t) (cadddr t)) (set! joins-in-place (cons (cadr t) outer)))
+       (let ((cost (if heap-only? (+ after (segment-cost body)) (max (segment-cost body) (+ after (segment-heap body))))))
+         (set! joins-in-place outer)
+         cost)))
     ((loop) (+ (passing (length (cadddr t)))
                (boxes (cadddr t)) (boxes (caddr t)) (boxes (label-info (cadr t))) (segment-cost (list-ref t 4))))
     (else 0)))
@@ -764,9 +768,16 @@
 (define (cost-after j code)
   (let ((known (if heap-only? join-heaps join-costs)))
     (or (table-ref known (label-id j) #f)
-        (let ((cost (segment-cost code))) (table-set! known (label-id j) cost) cost))))
+        (let ((outer joins-in-place))    ; what we remember must hold for all segments, also for those that begin behind a call
+          (set! joins-in-place '())
+          (let ((cost (segment-cost code))) (set! joins-in-place outer) (table-set! known (label-id j) cost) cost)))))
 (define heap-only? #f)                   ; do not count the frames of calls?
 (define (segment-heap t) (set! heap-only? #t) (let ((n (segment-cost t))) (set! heap-only? #f) n))
+
+;; A jump to another segment pushes the variables that live on there. One to a join in this segment is a goto of C, and pushes nothing; but
+;; what follows the join may be in another segment (`in-place-of-jump?'), and then the way there pushes them. Joins for which that is certain not to be so:
+(define joins-in-place '())              ; those around the part that `segment-cost' looks at
+(define (always-in-place? j after) (or (memq j leaf-joins) (short? little after)))
 
 ;; If the segment we jump to has no space, it saves its arguments in a frame. The
 ;; reserve allows for 255 of them.
@@ -976,9 +987,7 @@
 (define in-entry? #f)                    ; is this the first segment of a procedure?
 (define in-loop? #f)                     ; are we in the body of a loop?
 (define (in-place-of-jump? j after body)          ; for (join j params after body)
-  (or in-entry? in-loop?
-      (memq j leaf-joins)                ; there is little of it: see leaves.scm
-      (short? little after)
+  (or in-entry? in-loop? (always-in-place? j after)        ; there is little of it, also of leaf-joins: see leaves.scm
       (not (or rare? (contains-call? body)))))
 (define (more-than? n t call) (< (left-of n t call) 0))      ; does this tail expression have more than n operations?
 (define (left-of n t call)               ; n less its operations, or something below 0. A call or loop counts as so many.
@@ -1123,12 +1132,24 @@
 ;; A procedure that calls itself and then goes on by itself, as (begin (walk (car t)) (walk (cdr t))), is a loop for the segments behind
 ;; the first call: this label stands for all of the body. The loop's own segment is the first of the procedure, which is as before. If the body
 ;; takes space, that is better: it tests only on the ways that need it (`place-tests').
+;;
+;; With captured variables, it is one if the procedure calls itself with its own closure, the variable x of (let x (self) ...) at its start.
+;; Then `self' is x again when the body begins, and the body fetches the variables from there.
 (define self-label #f)
-(define self-procedure #f)               ; (known label)
+(define self-procedure #f)               ; its label
+(define self-variable #f)                ; x, or #f if it has captured nothing
 (define self-segment #f)
+(define (calls-itself? f)                ; f: what is called
+  (and self-label (pair? f) (eq? (car f) 'known) (equal? (cadr f) self-procedure)
+       (if (pair? (cddr f)) (eq? (caddr f) self-variable) (not self-variable))))
+(define (own-closure t)                  ; x, or #f
+  (cond ((not (eq? (car t) 'let)) #f)
+        ((equal? (caddr t) '(self)) (cadr t))
+        (else (own-closure (cadddr t)))))
 (define (know-self! label segment params body)
   (set! self-label (new-label 'again #f))
-  (set! self-procedure (list 'known label))
+  (set! self-procedure label)
+  (set! self-variable (and closure? (own-closure body)))
   (set! self-segment segment)
   (set-label-info! self-label '())
   (set! label-segments (cons (cons self-label (cons 0 segment)) label-segments))
@@ -1210,7 +1231,7 @@
          (f t)
          (let ((code (and (not (memq (cadr t) seen)) (assq (cadr t) label-code))))      ; the others are in t
            (when (and code (worth-copying? (cdr code))) (set! seen (cons (cadr t) seen)) (look (cddr (cdr code))))))
-        ((tail) (if (and self-label (equal? (cadr t) self-procedure)) (look (cons 'goto (cons self-label (caddr t)))) (f t)))
+        ((tail) (if (calls-itself? (cadr t)) (look (cons 'goto (cons self-label (caddr t)))) (f t)))
         (else (f t))))
     (look t)))
 ;; Those of vars, which a segment with the code t has found in its frame, that nothing in it changes. If it pushes the same frame again, they are
@@ -1329,7 +1350,7 @@
     (emit (if (car (cdr (assq l label-code))) "    RARE_PUSH(" "    PUSH(") n ");")
     (emit-saved "PUSHED" values)
     (emit "\n"))
-  (emit-jump name "UNUSED" (map atom-c args)))
+  (emit-jump name (if (and self-variable (eq? l self-label)) "self" "UNUSED") (map atom-c args)))
 
 ;; A loop that is interrupted goes on where it was: in the segment that it had to leave, its `home'. For this it has a segment of its own, but that only
 ;; asks for space as all do, and then goes back:
@@ -1404,10 +1425,12 @@
        (emit-arm c (lambda () (emit-tail (caddr t))))
        (emit-tail (cadddr t))))
     ((tail)
-     (if (and self-label (not (eq? this-segment self-segment)) (equal? (cadr t) self-procedure)
+     (if (and (calls-itself? (cadr t)) (not (eq? this-segment self-segment))
               (or (assq self-label inline-labels)
                   (and (needs-no-space? (cddr (cdr (assq self-label label-code))) #t) (copy-label? self-label))))
-         (emit-tail (cons 'goto (cons self-label (caddr t))))
+         (begin
+           (if self-variable (emit "    self = " (var-c self-variable) ";\n"))
+           (emit-tail (cons 'goto (cons self-label (caddr t)))))
          (let ((before (blame-origin! (cdddr t)))) (emit-call (cadr t) (caddr t)) (set! blamed before))))
     ((call)                              ; the frame says already who is to blame if this is no procedure, unless %blame! knows better
      (emit-frame t)
@@ -1763,9 +1786,9 @@
           (request-segment! (need! entry) 'entry params tested #f)))
     (if direct                           ; it calls other direct functions, not leaves
         (emit-direct-procedure name label entry params closure? (annotate-live plain)))
-    (if (and (not direct) (not rest?) (not closure?)) (know-self! label (need! entry) params body))
+    (if (and (not direct) (not rest?) (or (not closure?) (own-closure body))) (know-self! label (need! entry) params body))
     (generate-segments!)
-    (set! self-label #f)
+    (set! self-label #f) (set! self-variable #f)
     (if (table-ref leaf-table label #f) (emit-leaf-procedure label params closure? plain))))
 
 ;; The entry of a `case-lambda' for calls that do not know what they call: it goes to the first clause that fits.
