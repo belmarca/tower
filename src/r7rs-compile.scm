@@ -24,13 +24,54 @@
 
 (define makes-complex? #f)               ; is there a complex number without a call of our library?
 
+;; Code that makes the constant x when the program starts: what is in it that only a running program can make -- strings, keywords,
+;; circles -- so that no reader is needed. A string or keyword alone is a call; anything else is made by %build-literal, lib/r7rs/data.scm,
+;; which gets the constant as a list of steps. What the core can write as it is stays static data.
 (define (literal-code x)
-  (cond ((text? x) (list 'call '(global utf8->text) (list 'quote (text->utf8 x))))
+  (cond ((text? x) (text-code x))
         ((not (eq? x (strip x))) ''#f)   ; syntax: only used while we expand
-        (else
-         (let ((port (open-output-string)))
-           (%print-datum x port 'literal (%find-labels x #t -1))
-           (list 'call '(global %read-literal) (list 'quote (get-output-string port)))))))
+        ((%keyword? x) (list 'call '(global %literal-keyword) (list 'quote (text->utf8 (%keyword-text x)))))
+        (else (built-literal x))))
+(define (text-code x) (list 'call '(global %literal-text) (list 'quote (text->utf8 x))))
+
+(define (built-literal x)
+  (define labels (%find-labels x #t -1))  ; the pairs and vectors that are there twice, or in a circle
+  (define (labelled? x) (and labels (not (memq (identity-ref labels x 'done) '(open done)))))
+  (define steps '())                      ; the last one first
+  (define (step! . l) (set! steps (append (reverse l) steps)))
+  (define constructors '())               ; names, in the order of their numbers
+  (define (constructor name)
+    (let ((known (memq name constructors)))
+      (if known (- (length known) 1)
+          (begin (set! constructors (cons name constructors)) (- (length constructors) 1)))))
+  (define made 0)
+  (define (plain? x)                      ; can it be static data, as it is?
+    (and (not (labelled? x))
+         (cond ((pair? x) (and (plain? (car x)) (plain? (cdr x))))
+               ((vector? x) (every plain? (vector->list x)))
+               (else (static? x)))))
+  (define (text! t) (step! 0 (text->utf8 t) 1 (constructor 'utf8->text)))
+  (define (walk x)
+    (cond ((and (labelled? x) (fixnum? (identity-ref labels x #f))) (step! 7 (identity-ref labels x #f)))
+          ((labelled? x)
+           (let ((k made))
+             (set! made (+ made 1))
+             (identity-set! labels x k)
+             (cond ((pair? x) (step! 5 k 0 2) (walk (car x)) (walk (cdr x)) (step! 6 2))
+                   (else (step! 5 k 1 (vector-length x)) (vector-for-each walk x) (step! 6 (vector-length x))))))
+          ((plain? x) (step! 0 x))
+          ((text? x) (text! x))
+          ((%keyword? x) (text! (%keyword-text x)) (step! 1 (constructor '%string->keyword)))
+          ((pair? x) (walk (car x)) (walk (cdr x)) (step! 2))
+          ((vector? x) (vector-for-each walk x) (step! 3 (vector-length x)))
+          ((%complex? x) (walk (r7:real-part x)) (walk (r7:imag-part x)) (step! 4 (constructor 'r7:make-rectangular)))
+          ((f64vector? x) (step! 0 (%f64vector->list x) 1 (constructor '%list->f64vector)))
+          ((%number-vector? x) (walk (%number-vector-kind x)) (walk (%number-vector-elements x)) (step! 4 (constructor 'make-%number-vector)))
+          (else (error "cannot put this in a program:" x))))
+  (walk x)
+  (cons 'call (cons '(global %build-literal)
+                    (cons (list 'quote (list->vector (reverse steps)))
+                          (map (lambda (name) (list 'global name)) (reverse constructors))))))
 
 (set! installed-libraries (lambda () library-directory))
 (set! fetched-libraries (lambda () (fetched-projects)))
