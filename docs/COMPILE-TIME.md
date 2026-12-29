@@ -7,6 +7,22 @@ processor time, least of several runs by turns, on a machine with other work; wi
 of Scheme and becomes 945,000 lines of C, 37 MB. The headers and macros cost nearly nothing. So only two things help: less code, or fewer passes. gcc's passes earn their time in programs
 and in the library, but not in the compiler itself.
 
+## `tower run` after an edit
+
+A program of one line, changed each time; elapsed, median of 10, load 5 to 10 (29 December 2026): 0.22 s before, 0.12 s now. Where the time was, of a run of 0.31 s under `strace`:
+
+| | ms | now |
+|---|--:|---|
+| our compiler | 70 | |
+| gcc: cc1 | 104 | 60 |
+| the shell, `mkdir`, `awk`, `xargs`, `cp`, `mv`, `rm`: 25 processes | 70 | one shell; directories and names are changed by calls of the system |
+| `ld -r`, `objcopy`, and gcc once more to link | 40 | 20: the same gcc links |
+
+What cc1 did with 120 lines was not our macros (vm.h: 7 ms), nor its optimizer. **gcc 16 takes about 10 ms each time that it goes from a function with `preserve_none` to an ordinary one, or back**: it sets up its tables of
+registers anew. 20 segments and 20 ordinary functions take 75 ms one kind after the other, and 610 by turns. In the program there were three low-level procedures, all in line, that gcc compiled once more as functions of their own, for calls from
+other parts. There are no other parts, so src/run.scm writes them as `static`, and they are gone. In larger programs it matters less: without `preserve_none`, which we want, parts of the library would take 13 to 15% less, parts of
+the compiler nothing.
+
 ## The development loop
 
 You change a line of the compiler, the library or the runtime, and want a system that works, soon. `make quick` does this. It was made faster on 29 December 2026.
@@ -115,7 +131,11 @@ gcc's manual recommends -O1 "for large machine-generated code", as a balance of 
 3. **The compiler twice.** build/tower-r7rs contains the whole of build/tower-compiler. 65% of the text of the segments is the same, but only 30 of 190 parts, because names of variables and constants
    have numbers that depend on the rest of the program. If they did not, up to half of one compiler need not be compiled: some 60 s (a guess). Not small. (Now they do not, but
    for constants that are no strings; see "The development loop".)
-4. Not recommended: fewer copies in hot code, or fewer passes for programs. Both cost run time.
+4. **Segments and ordinary functions apart** (planned, not built): each change between them costs gcc 16 some 10 ms, see "`tower run` after an edit". One kind after the other in a part, or fewer ordinary functions.
+5. **Kinds before the optimizer** (an idea): a program without large integers has the library's arithmetic for them expanded, optimized and lowered before src/kinds.scm finds that it is not needed. To know it
+   earlier would save our compiler more than all that is done once more for each program.
+6. Tried, did not pay: a compiled header for vm.h (3 ms), a first collection at 64 MB instead of 4 (107 becomes 100 ms for `(write 'hello)`, but 64 MB become 92).
+7. Not recommended: fewer copies in hot code, or fewer passes for programs. Both cost run time.
 
 ## Open
 

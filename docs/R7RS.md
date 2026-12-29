@@ -13,6 +13,7 @@ built on the core. The core knows nothing of it and pays nothing for it.
     bin/tower                           # the REPL, with all the standard libraries
     bin/tower debug prog.scm arg ...    # an error starts the REPL, inside the failed computation
     tests/r7rs/run.sh [-v] [section...] # the tests, by section of the report; also `make check-r7rs`
+    tests/r7rs/run.sh --whole           # each compiled with its library, as by `tower --whole`; also `make check-r7rs-whole`, part of `make check-long`
 
 ## What is written in what
 

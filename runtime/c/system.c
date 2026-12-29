@@ -532,7 +532,7 @@ SEGMENT(rt_passedP)
 #ifdef EXPLORE
     if (EXPLORING) RETURN(BOOL((sword)explored_clock >= (sword)a1));
 #endif
-    if (ROUGHLY && (word)UNFIX(a1) > about_now()) RETURN(FALSE);
+    if (ROUGHLY && UNFIX(a1) > (sword)about_now()) RETURN(FALSE);        /* signed: a time before the clock began has passed */
     RETURN(BOOL((sword)REPLAYED('c', clock_ns()) >= UNFIX(a1)));
 }
 

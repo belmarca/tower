@@ -34,8 +34,21 @@
   (let ((port (open-output-file path)))
     (set! include-source? #t)
     (set! count-tests? (%replay 0 #f #f))
-    (if linkage (generate-c program port linkage) (generate-c program port))
+    (if (not linkage) (generate-c program port)
+        (let ((text (open-output-string)))
+          (generate-c program text linkage)
+          (write-with-static-functions (get-output-string text) port)))
     (close-output-port port)))
+
+;; The low-level procedures and direct functions of a program are `inline' and external: there is one copy for all of its parts, for the calls that gcc
+;; does not put in line. If there is only one part, they are written as `static', and gcc need not make it. That saves a third of the time for a program
+;; of one line, as gcc 16 takes 10 ms each time that it goes from a function with preserve_none to an ordinary one, or back: it sets up its registers anew.
+;; Host code can have lines that look the same.
+(define (write-with-static-functions text port)
+  (let loop ((from 0))
+    (let ((at (and (one-part?) (not (host-code-used?)) (string-search text "\ninline " from))))
+      (cond (at (write-string (substring text from (+ at 1)) port) (write-string "static " port) (loop (+ at 1)))
+            (else (write-string (substring text from (string-length text)) port))))))
 
 (define (object-files paths) (string-append* (map (lambda (p) (string-append " " (quoted (our-copy (module-file p ".o"))))) paths)))
 (define (link-options units)
@@ -45,9 +58,13 @@
 ;; however f ends, even with the process: see module.c. (cannot error) if there can be none.
 (define (with-directory prefix f cannot)
   (let ((directory (%temporary-directory prefix)))
-    (define (remove!) (%remove-directory directory))
+    (define path (string-append (if (symbol? directory) (symbol->string directory) "") "/"))
+    ;; Files we delete ourselves: a process for that takes 5 ms.
+    (define (remove!)
+      (try (lambda () (for-each (lambda (name) (delete-file (string-append path name))) (list-directory path))) (lambda (c) #f))
+      (%remove-directory directory))
     (if (fixnum? directory) (cannot directory)
-        (let ((value (with-handler (lambda (c) (remove!) (raise c)) (lambda () (f (string-append (symbol->string directory) "/"))))))
+        (let ((value (with-handler (lambda (c) (remove!) (raise c)) (lambda () (f path)))))
           (remove!)
           value))))
 (define (temporary-parent) (setting "TMPDIR" "/tmp"))
@@ -85,13 +102,23 @@
     result))
 (define (shared-object program units directory name shell kept)       ; name.c, name.o and name.so; for the rest see compile-object
   (define file (string-append directory name))
+  (define (so-from source)
+    (string-append (compiler-command) " -shared -Wl,-z,pack-relative-relocs " (quoted (string-append file source)) (object-files (map unit-path units))
+                   " -o " (quoted (string-append file ".so")) (link-options units)))
   (write-c program (string-append file ".c") (map unit-name units))
   (if count-tests?
       (set! native-code-hash
         (string-hash (string-append* (map read-file (cons (string-append file ".c") (map (lambda (u) (module-file (unit-path u) ".c")) units)))))))
-  (compile-object directory name shell kept)
-  (shell (compiler-command) " -shared -Wl,-z,pack-relative-relocs " (quoted (string-append file ".o")) (object-files (map unit-path units))
-         " -o " (quoted (string-append file ".so")) (link-options units) " && rm " (quoted (string-append file ".o"))))
+  ;; Most programs under development are small: one part. Then one command does it all, and nothing is kept, as the next edit changes this part. But
+  ;; what others share is kept, and what a debugger, or the user's C, needs is done as always.
+  (if (and (one-part?) (not (shared-parts-directory)) (plain-object?))
+      (shell (so-from ".c") (include-option))
+      (begin
+        (compile-object directory name shell kept)
+        (shell (so-from ".o") " && rm " (quoted (string-append file ".o"))))))
+(define (one-part?) (and (pair? part-hashes) (null? (cdr part-hashes))))
+(define (debug? command) (any (lambda (w) (string-prefix? "-g" w)) (string-split command #\space)))
+(define (plain-object?) (not (or (debug? (compiler-command)) (host-code-used?))))     ; then it does not depend on the name of the file, nor on where a part is in it
 (define (load-shared file)
   (let ((result (%load-module file)))
     (if (symbol? result) (error "cannot load native code:" result) result)))
@@ -294,17 +321,18 @@
     (define last (string-append base last-extension))
     (define (shell . parts) (if (not (= 0 (%run-command (string-append* parts)))) (error "cannot compile" path)))
     ;; When there are new options for gcc, those go with which nothing was made for a week: see `variant'.
-    (if (and (string-search (variant) "options-") (not (= 0 (%run-command (string-append "[ -d " (quoted directory) " ]")))))
+    (if (and (string-search (variant) "options-") (not (file-exists? directory)))
         (%run-command (string-append "find \"$(dirname " (quoted directory) ")\" -maxdepth 1 -type d -name 'options-[0-9]*' -mtime +7 -exec rm -rf {} + 2>/dev/null")))
-    (%run-command (string-append "mkdir -p " (quoted directory) " 2>/dev/null"))
+    (try (lambda () (make-directories (path-directory (string-append directory "x")))) (lambda (c) #f))
     (with-directory (string-append directory "new-")
       (lambda (new)
+        (define (move! name) (rename-file (string-append new name) (string-append directory name)))
         (let* ((headers (f new base shell)) (object (hash-and-copy! (string-append new base object) (module-file path object)))
                (entries (map (lambda (h) (list (if (string-prefix? "/" (car h)) (car h) (string-append (setting "PWD" "") "/" (car h))) (cdr h) #f)) headers))
                (made (made-from (append entries sources) object)))
-          (shell "cd " (quoted new) " && mv -- " (quoted base) ".* ..")
+          (for-each move! (filter (lambda (name) (string-prefix? (string-append base ".") name)) (list-directory new)))
           (write-file (string-append new last) (string-append (with-output-to-string (lambda () (write made))) "\n" text))
-          (shell "cd " (quoted new) " && mv -- " (quoted last) " ..")
+          (move! last)
           #t))
       (lambda (error) #f))))
 
@@ -323,11 +351,10 @@
   (define (name extension) (quoted (string-append directory file extension)))
   (define cut (string-append directory "parts/"))          ; there, parts.awk writes 0/file.c, 1/file.c ...
   (define options (string-append compiler (include-option) "-ffile-prefix-map=" (quoted cut) "$0/= -MMD -DPART=$0 -o " (quoted cut) "$1.o -MF " (quoted cut) "$1.d -c "))
-  (define debug? (any (lambda (w) (string-prefix? "-g" w)) (string-split compiler #\space)))
-  (define plain? (not (or debug? (host-code-used?))))     ; then an object does not depend on the name of the file, nor on where a part is in it
+  (define plain? (plain-object?))
   (define command                        ; if gcc fails, its message shall say the line
     (string-append (if plain? (string-append options "-x c " (quoted cut) "$0/text 2>/dev/null || ") "") options (quoted cut) "$0/" (quoted (string-append file ".c"))))
-  (define all (cond (debug? (hash-of (string-append directory file ".c"))) (plain? 0) (else file)))
+  (define all (cond ((debug? compiler) (hash-of (string-append directory file ".c"))) (plain? 0) (else file)))
   (define headers                        ; all of ours that the C we write can include. If it reads another one, see `ours', it is not kept
     (map (lambda (h) (string-append (runtime-directory) "/" h)) '("vm.h" "word.h" "hostcall.h" "host.h")))
   (define parts                          ; their names. With -g, lines of the whole file are in each object

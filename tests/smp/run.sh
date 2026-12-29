@@ -59,8 +59,19 @@ echo "smp: crowded done"
 #@ mistakes long
 # mistake NAME PROGRAM FLAGS CORES SCALE FILE SED: with this mistake, the program must fail, or hang, in one of 20 runs.
 # no_mistake NAME PROGRAM FLAGS CORES SCALE: the same program, flags, cores, scale and time without any: 20 runs must be right, or what is found says nothing.
+# It hangs if it has said nothing new for so many seconds, not if it takes long: on a machine with much else to do, waking.scm needs 100 times as long.
 seconds=90
-right() { TOWER_CORES=$2 timeout $seconds "$1/program" $3 >"$1/out" 2>&1; status=$?; [ $status = 0 ] && grep -q "^$4: done" "$1/out" && ! grep -q Sanitizer "$1/out"; }
+watched() {
+    TOWER_CORES=$2 "$1/program" $3 >"$1/out" 2>&1 & pid=$!
+    size=-1 quiet=0
+    while kill -0 $pid 2>/dev/null; do
+        sleep .1; now=$(wc -c <"$1/out")
+        if [ $now != $size ]; then size=$now quiet=0; else quiet=$((quiet + 1)); fi
+        [ $quiet -lt $((seconds * 10)) ] || { kill -9 $pid; wait $pid 2>/dev/null; return 124; }
+    done
+    wait $pid
+}
+right() { watched "$1" $2 $3; status=$?; [ $status = 0 ] && grep -q "^$4: done" "$1/out" && ! grep -q Sanitizer "$1/out"; }
 why() { [ $status = 124 ] && echo "it hangs" || grep -v '^ok\|^===' "$1/out" | head -n 1 | cut -c1-160; }
 try() {
     d=$tmp/$1; mkdir -p "$d"; cp -r "$root/runtime/c" "$d/c"; from=$tmp/$2.c

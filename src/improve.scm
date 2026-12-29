@@ -727,7 +727,7 @@
          (fresh! v)
          (if (and v (atom? s)) (table-set! same (var-id v) (meant s)))
          (let ((rest (walk (cadddr t))))
-           (cond ((> (var-refs v) 0)
+           (cond ((and v (> (var-refs v) 0))
                   (if (and (= (var-sets v) 0) (pair? s) (memq (car s) '(+ - * %negate /))) (set-var-info! v #t))
                   (node4 'let v (used s) rest (cddddr t)))
                  ((droppable-op? s) rest)
