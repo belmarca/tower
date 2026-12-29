@@ -199,7 +199,6 @@
 (define wasm-local-count 0)                   ; with the parameters
 (define wasm-local-places (make-table))       ; id of a variable -> tree
 (define wasm-self-tree #f)
-(define wasm-labels-around '())               ; joins and loops that a `br' reaches
 (define (wasm-new-local type)
   (set! wasm-local-types (cons type wasm-local-types))
   (set! wasm-local-count (+ wasm-local-count 1))
@@ -225,7 +224,7 @@
 
 ;; Write a function whose parameters are sp, hp, and then these: variables, or #f. body: puts out its statements.
 (define (wasm-write-function! f parameters body)
-  (set! wasm-statements '()) (set! wasm-local-types '()) (set! wasm-labels-around '()) (set! wasm-blamed #f)
+  (set! wasm-statements '()) (set! wasm-local-types '()) (set! wasm-blamed #f)
   (set! wasm-local-places (make-table)) (set! wasm-local-count 0)
   (set! wasm-this-function f) (set! wasm-returned-to? (and (= (length parameters) 3) (eq? (caddr parameters) 'value)))
   (for-each (lambda (p) (if p (table-set! wasm-local-places (if (var? p) (var-id p) p) `(local.get ,wasm-local-count))) (set! wasm-local-count (+ wasm-local-count 1))) parameters)
@@ -603,11 +602,61 @@
 
 ;; ---- Segments --------------------------------------------------------------------------------------------------------------------
 
-(define wasm-return-points '())          ; ((call . function) ...) of this procedure
-(define wasm-label-functions '())        ; ((label . function) ...)
+;; What a segment is, what it saves and where it tests, src/cut.scm has decided (docs/LOWER-IR.md). Here it becomes a function: that of an entry gets self and
+;; the arguments, one that is returned to the result, and the others their parameters. What else they need is on the stack.
 (define wasm-procedure-name "")
-(define wasm-main-segment? #f)                ; is this the entry? Only it has all that follows its joins; the others jump there, if that is much
-(define wasm-much 40)                         ; operations
+(define (wasm-segment-function s)             ; a segment gets it when it is mentioned first
+  (or (segment-name s)
+      (let* ((l (segment-label s)) (params (segment-params s))
+             (f (if l (wasm-new-function (string-append wasm-procedure-name " " (symbol->string (ir-name l)))
+                                         (string-append "ii" (string-append* (map (lambda (v) (symbol->string (wasm-tree-type v))) params)) ">"))
+                    (wasm-new-function (string-append wasm-procedure-name " return " (number->string (segment-number s))) "iiL>"))))
+        (set-segment-name! s f)
+        (if l (wasm-note-frame! f (append params (segment-frame s)) (and (eq? (segment-kind s) 'loop) (label-line l)) '()))
+        f)))
+(define (wasm-return-function s live origin)
+  (or (segment-name s) (let ((f (wasm-segment-function s))) (wasm-note-frame! f live next-call-line origin) f)))
+
+(define (wasm-write-segment! s)
+  (define kind (segment-kind s))
+  (define params (segment-params s))
+  (define frame (segment-frame s))
+  (define first (if (eq? kind 'return) 1 0))      ; above is where to return to
+  (define (place i) `(i64.load ,(* 8 (+ i first)) ,wasm-sp))
+  (define (used? v) (table-ref wasm-local-places (var-id v) #f))
+  (wasm-write-function! (wasm-segment-function s) (case kind ((entry) (append '(#f #f #f) params)) ((return) '(#f #f value)) (else (append '(#f #f) params)))
+    (lambda ()
+      (set! this-segment s)
+      (wasm-bind-self! (cond ((eq? kind 'entry) '(local.get 2)) ((any pack? frame) (wasm-new-local 'L)) (else #f)))
+      (if (eq? kind 'entry)
+          (for-each (lambda (p i) (if (flonum-var? p) (wasm-set-local! (begin (table-delete! wasm-local-places (var-id p)) (wasm-local-of p)) (wasm-flonum-value `(local.get ,(+ i 3))))))
+                    params (iota (length params))))
+      (match (segment-test s)
+        (('space n) (wasm-emit-space-test n))      ; the frame is still there if this function is called again
+        (_ (if (and (segment-interrupts? s) wasm-threaded?) (wasm-emit-space-test 0))))
+      (if (and (eq? kind 'return) (car params)) (wasm-store-result! (car params) 'w '(local.get 2)))
+      (let ((code (wasm-collected (lambda () (wasm-emit-tail-tree (segment-body s))))))      ; now we know what it uses
+        (for-each (lambda (v i)
+                    (cond ((hole? v))
+                          ((pack? v) (wasm-set-local! wasm-self-tree (place i))
+                                     (for-each (lambda (e) (if (used? (car e)) (wasm-emit-operation (car e) (cdr e)))) (pack-vars v)))
+                          ((used? v) (wasm-store-result! v 'w (place i)))))
+                  frame (iota (length frame)))
+        (if (not (eq? kind 'entry)) (if (> (+ first (length frame)) 0) (wasm-set-local! wasm-sp `(i32.add ,wasm-sp (i ,(* 8 (+ first (length frame))))))))
+        (for-each wasm-out! code)))))
+
+;; Push what is not there yet: values are trees, or #f. where: the slot of the function that is returned to, 'same if it is there, or #f
+(define (wasm-values-for frame)
+  (map (lambda (x i) (if (in-place? x i this-segment) #f (wasm-word-of x))) frame (reverse (iota (length frame)))))
+(define (wasm-push! values where)
+  (define first (if where 1 0))
+  (if (> (+ first (length values)) 0) (wasm-set-local! wasm-sp `(i32.sub ,wasm-sp (i ,(* 8 (+ first (length values)))))))
+  (if (fixnum? where) (wasm-out! `(i64.store 0 ,wasm-sp (l ,(+ 4 (* 8 where))))))
+  (for-each (lambda (w i) (if w (wasm-out! `(i64.store ,(* 8 (+ i first)) ,wasm-sp ,w)))) values (iota (length values))))
+(define (wasm-jump-to-segment s args)
+  (let ((f (wasm-segment-function s)) (values (wasm-values-for (segment-frame s))) (trees (map wasm-value-for (segment-params s) args)))
+    (wasm-push! values #f)
+    (wasm-out! `(return_call ,f ,wasm-sp ,wasm-hp ,@trees))))
 
 (define wasm-threaded? #f)                    ; can the program start threads? Then each test brings the next alarm nearer, and loops that need no space test, too
 (define (wasm-emit-tick!) (if wasm-threaded? (wasm-out! '(global.set limit (i32.add (global.get limit) (i 16))))))
@@ -619,66 +668,7 @@
                    (wasm-retry-tree wasm-this-function wasm-sp wasm-hp
                                (map (lambda (i) `(local.get ,i)) (iota (- (string-length (wasm-function-signature wasm-this-function)) 1)))
                                `(i ,(* 8 words))))))))
-(define (wasm-words-to-ask-for t) (let ((cost (segment-cost t))) (cond ((= cost 0) #f) ((<= cost free-space) 0) (else cost))))      ; or #f: no test is needed
-(define (wasm-emit-cost-test t) (let ((words (wasm-words-to-ask-for t))) (if words (wasm-emit-space-test words))))
-
 (define (wasm-bind-self! place) (set! wasm-self-tree place))
-(define (wasm-fetch-pack! p) (for-each (lambda (e) (wasm-emit-operation (car e) (cdr e))) (pack-vars p)))
-
-(define (wasm-segment-name what) (string-append wasm-procedure-name " " what))
-
-(define (wasm-return-function t)              ; where the call t returns to
-  (cond ((assq t wasm-return-points) => cdr)
-        (else
-         (let ((f (wasm-new-function (wasm-segment-name (string-append "return " (number->string (+ 1 (length wasm-return-points))))) "iiL>"))
-               (x (cadr t)) (rest (list-ref t 4)) (live (list-ref t 5)))
-           (set! wasm-return-points (cons (cons t f) wasm-return-points))
-           (wasm-note-frame! f live next-call-line (list-tail t 6))
-           (wasm-request! (lambda ()
-             (wasm-write-function! f '(#f #f value)
-               (lambda ()
-                 (define value '(local.get 2))
-                 (set! wasm-main-segment? #f)
-                 (wasm-bind-self! #f)
-                 (wasm-emit-cost-test rest)
-                 (if x (wasm-store-result! x 'w value))
-                 (for-each (lambda (v i)
-                             (define word `(i64.load ,(* 8 (+ i 1)) ,wasm-sp))
-                             (cond ((hole? v))
-                                   ((pack? v) (wasm-bind-self! (wasm-in-local 'L word)) (wasm-fetch-pack! v))
-                                   (else (wasm-store-result! v 'w word))))
-                           live (iota (length live)))
-                 (wasm-set-local! wasm-sp `(i32.add ,wasm-sp (i ,(* 8 (+ 1 (length live))))))
-                 (wasm-emit-tail-tree rest)))))
-           f))))
-
-(define (wasm-label-function l)               ; for jumps from other segments
-  (cond ((assq l wasm-label-functions) => cdr)
-        (else
-         (match (cdr (assq l label-code))
-           ((loop? params . body)
-            (let* ((variables (append params (remove pack? (remove hole? (label-info l))))) (pack (find pack? (label-info l)))
-                   (f (wasm-new-function (wasm-segment-name (string-append (symbol->string (label-name l)) " " (number->string (label-id l))))
-                                    (string-append "iiL" (string-append* (map (lambda (v) (symbol->string (wasm-tree-type v))) variables)) ">"))))
-              (set! wasm-label-functions (cons (cons l f) wasm-label-functions))
-              (wasm-note-frame! f (if pack (cons pack variables) variables) (and loop? (label-line l)) '())
-              (wasm-request! (lambda ()
-                (wasm-write-function! f (append '(#f #f #f) variables)
-                  (lambda ()
-                    (set! wasm-main-segment? #f)
-                    (wasm-bind-self! '(local.get 2))
-                    (if (and loop? wasm-threaded? (not (wasm-words-to-ask-for body))) (wasm-emit-space-test 0) (wasm-emit-cost-test body))
-                    (if pack (wasm-fetch-pack! pack))
-                    (if loop? (wasm-emit-loop l params body) (wasm-emit-tail-tree body))))))
-              f))))))
-(define (wasm-jump-to-label l args)
-  (define (arguments params args) (map wasm-value-for params args))
-  (let* ((params (cadr (cdr (assq l label-code)))) (live (remove pack? (remove hole? (label-info l)))) (f (wasm-label-function l))
-         (trees (append (arguments params args) (arguments live live))))
-    (wasm-out! `(return_call ,f ,wasm-sp ,wasm-hp ,(if (any pack? (label-info l)) wasm-self-tree '(l 0)) ,@trees))))
-
-(define wasm-requests '())               ; segments of this procedure to be written, the last one first
-(define (wasm-request! f) (set! wasm-requests (cons f wasm-requests)))
 
 (define (wasm-emit-tail-tree t)
   (case (car t)
@@ -689,7 +679,7 @@
        (else
         (case (car (cadr t))
           ((%line) (let ((where (cadr (cadr t)))) (set! next-call-line (and (constant? where) (cadr where)))))
-          ((%test) (wasm-emit-space-test extra-space))
+          ((%space) (wasm-emit-space-test (cadr (cadr t))))
           (else (wasm-with-origin (cdddr t) (lambda () (wasm-emit-operation #f (cadr t))))))
         (wasm-emit-tail-tree (caddr t)))))
     ((return)
@@ -701,10 +691,8 @@
        (wasm-out! `(if ,c ,(wasm-collected (lambda () (wasm-emit-tail-tree (caddr t)))) ,(wasm-collected (lambda () (wasm-emit-tail-tree (cadddr t))))))))
     ((tail) (wasm-with-origin (cdddr t) (lambda () (wasm-emit-call-tree (cadr t) (caddr t) #t))))
     ((call)
-     (let* ((live (map wasm-word-of (list-ref t 5))) (args (wasm-call-arguments (caddr t) (cadddr t))) (f (wasm-return-function t)))
-       (wasm-set-local! wasm-sp `(i32.sub ,wasm-sp (i ,(* 8 (+ 1 (length live))))))
-       (wasm-out! `(i64.store 0 ,wasm-sp (l ,(+ 4 (* 8 (wasm-slot-of f))))))
-       (for-each (lambda (w i) (wasm-out! `(i64.store ,(* 8 (+ i 1)) ,wasm-sp ,w))) live (iota (length live)))
+     (let* ((s (list-ref t 4)) (frame (list-ref t 5)) (values (wasm-values-for frame)) (args (wasm-call-arguments (caddr t) (cadddr t))) (f (wasm-return-function s frame (list-tail t 6))))
+       (wasm-push! values (if (and (eq? s this-segment) (segment-kept s)) 'same (wasm-slot-of f)))
        (set! next-call-line #f)
        ;; The frame says already who is to blame if this is no procedure, unless %blame! knows better.
        (wasm-with-blame (or wasm-blamed '(tree l 5)) (lambda () (wasm-emit-jump-tree (caddr t) args #f)))))
@@ -712,32 +700,26 @@
      (match t
        ((_ j params after body)
         (know-label! j #f params after)
-        (wasm-out! `(block ,j ,@(wasm-collected (lambda () (wasm-with-label-around j (lambda () (wasm-emit-tail-tree body)))))))
-        (if (or low-level? wasm-main-segment? (not (more-than? wasm-much after 10))) (wasm-emit-tail-tree after)
-            (wasm-jump-to-label j params)))))
+        (if (eq? (car after) 'nowhere) (wasm-emit-tail-tree body)
+            (begin
+              (wasm-out! `(block ,j ,@(wasm-collected (lambda () (wasm-emit-tail-tree body)))))
+              (wasm-emit-tail-tree after))))))
     ((loop)
      (match t
-       ((_ l params inits body)
+       ((_ l params inits body . again)
         (know-label! l #t params body)
-        (if (and (not low-level?) (loops-after-call? l body)) (wasm-jump-to-label l inits)
-            (begin (wasm-assign-all! params inits)
-                   (wasm-emit-loop l params body))))))
-    ((goto)
-     (let ((l (cadr t)))
-       (if (memq l wasm-labels-around)
-           (begin (wasm-assign-all! (cadr (cdr (assq l label-code))) (cddr t)) (wasm-out! `(br ,l)))
-           (wasm-jump-to-label l (cddr t)))))
+        (if inits (wasm-assign-all! params inits))
+        (wasm-emit-loop l params body (and (pair? again) (car again))))))
+    ((goto) (wasm-assign-all! (cadr (cdr (assq (cadr t) label-code))) (cddr t)) (wasm-out! `(br ,(cadr t))))
+    ((jump) (wasm-jump-to-segment (cadr t) (cddr t)))
     (else (error "WebAssembly back end: unknown expression" (car t)))))
 
-(define (wasm-with-label-around l f)
-  (let ((before wasm-labels-around)) (set! wasm-labels-around (cons l before)) (f) (set! wasm-labels-around before)))
-(define (wasm-emit-loop l params body)
+(define (wasm-emit-loop l params body poll)        ; poll: see cut.scm. Without threads nobody interrupts, and a loop that takes no space needs no test
   (wasm-out! `(loop ,l ,@(wasm-collected (lambda ()
-     (if (and (not low-level?) (or wasm-threaded? (iteration-allocates? body (list (cons l params)))))
-         (let ((words (or (wasm-words-to-ask-for body) (and wasm-threaded? 0))))        ; the function for this loop makes the same test, and collects
-           (if words (wasm-emit-tick!))
-           (if words (wasm-out! `(if ,(wasm-space-lacks? words) ,(wasm-collected (lambda () (wasm-jump-to-label l params))))))))
-     (wasm-with-label-around l (lambda () (wasm-emit-tail-tree body))))))))
+     (when (and poll (or (car poll) wasm-threaded?))
+       (wasm-emit-tick!)
+       (wasm-out! `(if ,(wasm-space-lacks? (or (car poll) 0)) ,(wasm-collected (lambda () (wasm-jump-to-segment (cdr poll) params))))))
+     (wasm-emit-tail-tree body))))))
 
 (define (wasm-assign-all! params args)        ; as if all at once
   (define moves (filter (lambda (m) (not (or (eq? (car m) (cadr m)) (and low-level? (= (var-refs (car m)) 0))))) (map list params args)))
@@ -774,7 +756,7 @@
   (match proc
     ((_ label params rest? nfree body info)
      (set! wasm-procedure-name (symbol->string label))
-     (set! wasm-return-points '()) (set! wasm-label-functions '()) (set! label-code '())
+     (start-cut! 0) (set! label-code '())
      (set! with-clauses '()) (set! clause? (table-has? clause-of label)) (set! captured-by-all (if clause? nfree 0))
      (table-clear! join-costs) (table-clear! join-heaps)
      (set! credit #f)
@@ -786,25 +768,16 @@
            (define tested (if first? body (place-tests body)))
            (if (not first?) (check-tests label tested))
            (wasm-note-frame! f params #f '())
-           (wasm-request! (lambda ()
-             (wasm-write-function! f (append '(#f #f #f) params)
-               (lambda ()
-                 (set! wasm-main-segment? #t)
-                 (wasm-bind-self! '(local.get 2))
-                 (for-each (lambda (p i) (if (flonum-var? p) (wasm-set-local! (begin (table-delete! wasm-local-places (var-id p)) (wasm-local-of p)) (wasm-flonum-value `(local.get ,(+ i 3))))))
-                           params (iota (length params)))
-                 (set-extra-space! (segment-cost body))
-                 (if first? (wasm-emit-space-test extra-space))
-                 (wasm-emit-tail-tree tested)))))
-           (let loop ()
-             (when (pair? wasm-requests)
-               (let ((write! (car wasm-requests))) (set! wasm-requests (cdr wasm-requests)) (write!) (loop)))))))))
+           (set-segment-name! (request-entry! params tested first?) f)
+           (let ((segments (cut-all!)))
+             (check-segments label segments)
+             (for-each wasm-write-segment! (cut-done label segments))))))))
 
 (define (wasm-write-low-procedure! p f)
   (match p
     ((_ name params result body)
      (set! low-level? #t) (set! this-result result) (set! label-code '())
-     (set! wasm-statements '()) (set! wasm-local-types '()) (set! wasm-labels-around '()) (set! wasm-local-places (make-table)) (set! wasm-local-count 0)
+     (set! wasm-statements '()) (set! wasm-local-types '()) (set! wasm-local-places (make-table)) (set! wasm-local-count 0)
      (for-each (lambda (p)
                  (define (next!) (set! wasm-local-count (+ wasm-local-count 1)) `(local.get ,(- wasm-local-count 1)))
                  (table-set! wasm-local-places (var-id (car p)) (if (eq? (cadr p) 'wide) (let* ((low (next!)) (high (next!))) (list 'wide low high)) (next!))))
@@ -825,6 +798,7 @@
   ;; %new-thread itself may be put in place where it is called, but not the procedure that a new thread starts with
   (set! wasm-threaded? (any (lambda (p) (memq (cadr p) '(%new-thread %new-thread/start-1))) procs))
   (reset-backend!)
+  (set! gotos? #f)
   (set! c-image (new-image (cadr program) #t))             ; one array for all but descriptions
   (set! array-of-closures (image-data c-image))
   (forget-inlined!)

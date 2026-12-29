@@ -364,7 +364,8 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
 - [ ] WebAssembly: JavaScript as host, with an interface of our own (docs/HOST-JS.md)
 - [x] What both back ends decide in the same way is in a file of its own, src/segments.scm: 300 lines that were in the C back end, 29 December
 - [x] The lower IR as data: `tower --to segments`, a line for each segment with its kind, frame, test, code and copies; checked in each compilation; equal ones are there once (docs/LOWER-IR.md), 29 December
-- [ ] The WebAssembly back end writes from the same segments
+- [x] The WebAssembly back end writes from the same segments: smaller and faster, 29 December
+- [ ] WebAssembly: a copy of a loop behind a call that only goes back to itself needs no `goto`, only a `loop`
 - [x] A procedure that calls something unknown and then itself, with captured variables: the segment behind the call has the loop, on purpose. gcc did it or not, by chance (docs/DIRECT.md)
 - [ ] Loops in loops that call something: the segment behind the call has a copy of both, but the outer one enters the inner one by a jump to another segment. It could go to the copy, if a variable that is bound
       again is assigned and not declared once more (nbody: +2% now, and probably less than before then)

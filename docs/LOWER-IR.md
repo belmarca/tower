@@ -3,7 +3,7 @@
 A design of 28 December 2026: what we have, what a second IR would be for, which choices there are, what others chose, and what we suggest. The IR of today is in [IR.md](IR.md).
 
 **Built** (29 December): the cut, which makes segments out of a procedure, as data, with a printed form and a checker; frames in which variables keep their place; code that is shared unless a copy has a reason.
-**Planned**: the WebAssembly back end writes from the same segments; what operations do, as data; types of the machine.
+**Planned**: what operations do, as data; types of the machine.
 
 ## The cut: segments as data
 
@@ -50,7 +50,7 @@ and a procedure tests, so the loop need not.
 
 **The checker** runs in each compilation (its time is lost in the noise): a variable is known where it is used, whoever goes to a segment brings its frame and the right number of arguments, a `goto` stays in its segment, and there is no way around without a test for interrupts.
 
-**What it gave at once.** The C is byte for byte what it was (300 programs, tests and the compiler itself; one loop is now seen to be tiny, as another loop in it is only a jump). `backend-c.scm` went from 2,128 lines to 1,530: 300 are in `segments.scm`, the decisions in `cut.scm`.
+**What it gave at once.** The C is byte for byte what it was (300 programs, tests and the compiler itself; one loop is now seen to be tiny, as another loop in it is only a jump). `backend-c.scm` went from 2,128 lines to 1,530: 300 are in `segments.scm`, the decisions in `cut.scm`. Both back ends write from the same segments.
 And the first look at the printed form showed segments that were there twice: two ways to the same call, with different credit, give two segments, but mostly the difference does not matter in the end. `share-variants` compares them, and keeps one: 3 to 10% of the segments' size in bench/real, 1.9% of all C,
 at no cost at run time. gcc had to find that out by itself.
 
@@ -202,7 +202,7 @@ One detail did pay, 1.2% in the mean of 13 programs: a segment first pops its fr
 ## What we have
 
     source -> core, a tree -> [optimize] -> IR, a tree -> [types, places] -> [cut] -> segments -> C
-                                                                                             `-> WebAssembly (planned)
+                                                                                             `-> WebAssembly
                                                                                              `-> machine code without gcc, for quick builds, if we ever want it
 
 The upper half is what one draws on a blackboard: a tree, facts about its nodes from a dataflow analysis, and rewriting by these facts. It stays.
@@ -290,7 +290,8 @@ come the types that the optimizer knows afterwards, the variant that it takes, t
 1. **Cut** *(done, src/cut.scm)*: first segments, then C. We had put this off, as we thought it needed all that the writer knows. It did not: what is decided late depends only on what comes earlier in the text (how much space has been used, what has been copied), and so on nothing that is C. One walk in the same order decides the same.
 2. **Frames** *(done)*: save once, load late.
 3. **Share and copy** *(done)*: with the rule of choice 3, before the cut; and after it, equal segments become one.
-4. **WebAssembly** from the same segments *(next)*. It would get what only C has now: returns that need no test, frames that stay in place, loops that go round in one segment.
+4. **WebAssembly** from the same segments *(done)*. It got what only C had: returns that need no test, frames that stay in place, loads only of what is used. Its files are 3 to 5% smaller, `fib`, `sha256`, `quicksort` and `word-count` take 10 to 15% less time in node with the start, others the same.
+   What it cannot have, for want of a `goto`: copies of loops behind a call.
 
 ## Which procedure is it?
 

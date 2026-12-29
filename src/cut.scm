@@ -43,6 +43,7 @@
 
 ;; ---- What there is to cut ------------------------------------------------------------------------------
 
+(define gotos? #t)                       ; can one go to a label of a segment from everywhere in it? If not, there are no copies, and no way back into its middle
 (define to-cut '())                      ; segments, the last one first
 (define return-points '())               ; ((call credit . segment) ...): identity of a call -> where it returns to
 (define return-count 0)
@@ -213,7 +214,7 @@
     (set! space-used (+ (segment-cost code) (length frame))))
   (define (body! f) (set-segment-body! s (f)) (set-segment-copies! s (cut-copies s code)))
   (set! this-segment s) (set! rare? (segment-rare? s)) (set! in-entry? (eq? (segment-kind s) 'entry)) (set! in-loop? #f) (set! blaming? #f)
-  (set! copies? (and (not rare?) (not count-tests?))) (set! copies '()) (set! entered '())
+  (set! copies? (and gotos? (not rare?) (not count-tests?))) (set! copies '()) (set! entered '())
   (set! labels-around '()) (set! polled? #f) (set! interrupts? #f) (set! tests-inside? in-entry?) (set! homes #f)
   (case (segment-kind s)
     ((entry)
@@ -322,7 +323,7 @@
 (define homes #f)                        ; how many loops have this segment as their home; #f: it cannot be one
 (define most-homes 7)
 (define (homes-possible! vars)           ; those that arrive in registers
-  (set! homes (and compact? (not count-tests?) (not (any (lambda (v) (and (var? v) (flonum-var? v))) vars)) 0)))
+  (set! homes (and compact? gotos? (not count-tests?) (not (any (lambda (v) (and (var? v) (flonum-var? v))) vars)) 0)))
 ;; This segment is at the label of loop l, whose test may fail, or which another segment enters: is it to be the home?
 (define (home-of! l params)
   (and homes (not blaming?) (< homes most-homes) (not (assq l label-segments)) (not (assq l resumed-segments))

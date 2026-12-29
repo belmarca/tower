@@ -1402,6 +1402,7 @@
 (define (generate-c checked out . linkage)
   (define program (believed checked))    ; src/improve.scm: promises have served
   (reset-backend!)
+  (set! gotos? #t)
   (set! for-module? (pair? linkage))
   (set! c-image (new-image (cadr program) for-module?))
   (forget-inlined!)

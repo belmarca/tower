@@ -162,16 +162,19 @@ One test serves both. A program with much recursion and little data has as much 
 
 ## 6. Code: segments, frames and tail calls
 
-A Scheme procedure becomes several functions, **segments**:
+A Scheme procedure becomes several functions, **segments**. `src/cut.scm` makes them, for all back ends: what each finds in its frame, where it tests, and who goes where. See them with `tower --to segments`; [LOWER-IR](LOWER-IR.md) describes them.
+The back end writes each as a function (`wasm-write-segment!`):
 
 - its **entry**, with signature `(sp hp self argument ...)`, that is `iiL` and one `L` (i64) for each argument;
 - one for **each place that a call returns to**, `(sp hp value)`;
-- one for each **loop or join point that is reached from another segment**; its variables are parameters, doubles as `f64`.
+- one for each **loop or join point that is reached from another segment**, `(sp hp parameter ...)`, doubles as `f64`. The other variables that it needs are pushed before the jump, at the places where they are in the frames of calls: mostly they are there already.
 
 A call that is not in tail position:
 
 1. subtracts from `sp`, and stores a frame `[slot of the return function, tag 100][live variable]...`;
 2. does `return_call` to the callee, with the new `sp`.
+
+What the frame that was just popped had at the same place is not stored again (`in-place?`), and what a segment does not use is not loaded.
 
 A return is `(return_call_indirect "iiL>" sp hp value slot)` where the slot is read from the top of the stack. The return function loads its variables from the frame, pops it and goes on. No function of WebAssembly ever returns while
 the program runs, except helpers. `_start` returns only when the program ends or leaves.
@@ -180,10 +183,9 @@ the program runs, except helpers. `_start` returns only when the program ends or
 C (see [Speed](#21-speed-and-size)). In return, the program's stack is a plain array.
 
 **Loops** within a segment are real `loop`s with locals, and as fast as WebAssembly is. A loop whose body makes a non-tail call that then jumps back must be a function of its own (`loops-after-call?`), since nobody can jump into
-the middle of another function. `wasm-labels-around` says which labels a `br` can reach; all others go by `wasm-jump-to-label`.
+the middle of another function. In C the segment behind the call has a copy of the loop instead, which a `goto` reaches from everywhere; WebAssembly has no `goto`, so there are no copies here (`gotos?` in src/cut.scm). A copy that only goes back to itself would be possible.
 
-**Joins.** `(join j (params) after body)` becomes `(block j body...) after...`: a jump is `br`, and falls out of the block into `after`. In segments other than the entry, a large `after` (over 40 operations) is not copied; they
-jump to one function for it. Without this the code grows exponentially with nested joins; with too low a limit there are too many small functions.
+**Joins.** `(join j (params) after body)` becomes `(block j body...) after...`: a jump is `br`, and falls out of the block into `after`. If what follows is in another segment, `after` is a jump there. If nothing in this segment gets to `after`, there is no block.
 
 **Parameters in parallel.** A `goto` assigns all variables of a loop as if at once: `wasm-assign-all!` uses temporary locals only if a variable is read after it was written. The classical bug is `(loop b a)`.
 
@@ -209,7 +211,8 @@ Details that matter:
 - **A reserve.** `limit` is above zero by 8448 bytes (`wasm-reserve`). Functions that need no more than 240 words (`free-space`) compare with `limit` alone; those that need nothing do not test at all. The reserve also has room for a list of the rest arguments
   of any call that a program can contain (255).
 - **Compare signed** (`i32.lt_s`). `sp - hp - bytes` can be negative, and then unsigned it is huge: "plenty of room".
-- **Loops that allocate test in each turn**, by jumping to the function for this loop, which makes the same test and collects.
+- **Loops that allocate test in each turn**. If there is not enough, they jump to the function for this loop, which makes the same test and collects.
+- **A function that is returned to often needs no test**, as the frame that it pops gives back what it takes: `credit` in [LOWER-IR](LOWER-IR.md).
 - **The test is also the clock.** With threads, `limit` is set higher than needed, as an alarm: after each quarter of a megabyte a test fails "in vain", and `$pause` looks at the time. In a program that can start threads, each test also moves the limit by 16 bytes (`wasm-emit-tick!`), so
   that a loop that allocates nothing gives way after 16384 turns. Programs without threads (`threaded?` is false) do not pay.
 - **A runtime function that allocates has the same duty**: `(space-for bytes)` first, before any effect, with its parameters as they were. `wasm-allocate-object` begins with it. If you need two allocations, ask for the sum.
