@@ -229,7 +229,10 @@
       (append (list (list "base" "memory" 2 #f) (list "base" "funcref" 1 #f))
               (map (lambda (g) (list "base" (symbol->string (car g)) 3 (list (cadr g) #t))) runtime)
               (map (lambda (g) (list "module" (symbol->string (car g)) 3 (list (cadr g) #f))) (list-head given 4))
-              (map (lambda (f) (list "base" (wasm-function-name f) 0 (wasm-function-signature f))) imported))
+              (map (lambda (f)
+                     (let ((place (wasm-import-place (string->symbol (wasm-function-name f)))))    ; a js body: from where the program has it
+                       (list (if place (car place) "base") (if place (cdr place) (wasm-function-name f)) 0 (wasm-function-signature f))))
+                   imported))
       defined #f #f
       (cons (list 'blame 'L 0 #t) (map (lambda (k) (list #f 'i 0 #t)) (iota symbol-count)))
       (list (list "_load" 0 (wasm-function-index load)))

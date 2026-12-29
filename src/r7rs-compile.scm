@@ -164,11 +164,8 @@
     (lambda (library literals program exported)
       (let ((has (make-table)))
         (define (there? i) (or (not (eq? (car i) 'define)) (table-ref has (cadr i) #f)))
-        ;; A module has no js bodies yet (docs/SIDE-MODULES.md): what needs one stays unbound.
-        (define (needs-js? x)
-          (core-any? (lambda (e) (and (pair? e) (memq (car e) '(prim global)) (primitive (cadr e)) (string-prefix? "%js-" (symbol->string (cadr e))))) x))
+        (define (lacking l) (remove there? l))
         (define (procedure-item? i) (and (eq? (car (caddr i)) 'lambda) #t))
-        (define (lacking l) (remove (lambda (i) (or (there? i) (needs-js? (caddr i)))) l))
         (for-each (lambda (name) (table-set! has (string->symbol name) #t))
                   (append (list-ref wasm-module-interface 6) (list-ref wasm-module-interface 7)))
         (set! module-items '())

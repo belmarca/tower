@@ -823,7 +823,7 @@
             return message.length;
         }
         const data = program.exports.$place(Number(sizes[2])) >>> 0, table = takeSlots(Number(sizes[3]));
-        const instance = new WebAssembly.Instance(module, { base: program.exports,
+        const instance = new WebAssembly.Instance(module, { ...imported, base: program.exports,     // imported: the js bodies are the program's
             module: { "data-base": data, data64: BigInt(data), "table-base": table, code64: BigInt(8 * table) } });
         loaded.add(path);                           // before it runs: modules may load each other
         const run = instance.exports._load();

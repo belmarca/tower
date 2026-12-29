@@ -42,6 +42,10 @@
 ;; What the runtime does not have yet ends the program when it is called, and not when it is compiled: the library mentions more than a program uses.
 (define (wasm-runtime-function name)
   (or (table-ref wasm-named name #f)
+      (and wasm-side-module (assq name (js-imports))          ; a body in the program's .js, which a module's code asks for as the program does
+           (let ((f (wasm-new-import (symbol->string name) (cdr (assq name (js-imports))))))
+             (table-set! wasm-named name f)
+             f))
       (let* ((e (assq name wasm-runtime)) (label (string->symbol (substring (symbol->string name) 1 (string-length (symbol->string name))))) (known (assq label runtime-procedures))
              (f ((if wasm-side-module wasm-new-import wasm-new-function) (symbol->string name)
                               (cond (e (string-append (list->string (map (lambda (p) (string-ref (symbol->string (cadr p)) 0)) (cadr e))) ">" (caddr e)))
