@@ -190,7 +190,7 @@
 (define (|##inline-host-declaration| code) (js-send (vector (js-code code #t))))
 (define (|##host-function-memoized| descriptor)      ; a box with the code of a function; then the procedure is in it
   (let ((code (unbox descriptor)))
-    (if (procedure? code)
+    (if (not (or (string? code) (bytevector? code)))        ; what it was evaluated to, a procedure or not
         code
         (let ((procedure (js-inline-expression (string-append "@host2scm@(" (if (string? code) code (utf8->string code)) ")"))))
           (set-box! descriptor procedure)
