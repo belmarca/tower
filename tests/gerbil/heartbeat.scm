@@ -1,4 +1,4 @@
-;;; Gambit's ##thread-heartbeat!, when a program sets it (the ECM's app sets void, so that threads take turns only where one waits).
+;;; Gambit's ##thread-heartbeat!, when a program sets it (an app may set void, so that threads take turns only where one waits).
 ;;; What this prints is in heartbeat.out: what Gambit prints, target js, where compiled code finds the procedure by its name.
 (define (now) (time->seconds (current-time)))
 (define (spin seconds) (let ((end (+ (now) seconds))) (let loop () (if (< (now) end) (loop)))))
