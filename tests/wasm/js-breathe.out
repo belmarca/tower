@@ -4,4 +4,6 @@ computing #t
 computing-without-memory #t 
 waiting #t 
 (a b c a b c a b c) 
+terminated #t #t 
+#t 
 status 0

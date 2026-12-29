@@ -49,6 +49,7 @@
 
 ;; The last three get their values when all else is known.
 (define wasm-root-globals '(dynamic thread gambit-beat))
+(define (wasm-roots-held) (if (null? js-functions) wasm-root-globals (append wasm-root-globals '(aside))))     ; aside: see $go-on
 ;; Tables of the scheduler, which grow: [address][bytes][number of the first entry][how many]. The threads in the first two are ready.
 (define wasm-woken 2048)                      ; a ring of threads: something they waited for has happened
 (define wasm-others 2064)                     ; a ring of threads: new ones, and those that others have interrupted
@@ -78,7 +79,7 @@
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
     ,@(if (null? js-functions) '()
-          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0) (idle i 0) (breathed L 0) (breathe i 0)))
+          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0) (idle i 0) (breathed L 0) (aside L 5)))
     (descriptions i ,descriptions) (code-table i ,code-table) (code-count i ,code-count)
     (names-from i ,names-from) (names-to i ,names-to)))      ; `For debuggers' in backend-wasm.scm
 
@@ -204,7 +205,9 @@
        (call (procedure %main) sp hp (l 5))
        (return))
      (_resume () "" () (i32.store 0 (i ,wasm-left) (i 0))
-       ,@(if (null? js-functions) '() '((global.set breathed (l 0))))
+       ,@(if (null? js-functions) '()
+             '((global.set breathed (l 0))
+               (if (i64.ne (global.get aside) (l 5)) ((return_call $go-on (global.get kept))))))
        (return_call $schedule (global.get kept)))
      (segment $end () (return))
      ,@(if (null? js-functions) '() (js-entry-functions))
@@ -258,13 +261,15 @@
            (,(wasm-set-field '(global.get thread) wasm-thread-pending-field '(l 5))
             (global.set argc (i 0))
             (return_call $enter sp hp f)))
-       ;; The thread goes on first when the event loop has had its turn: see $schedule
+       ;; A breath: we leave for one turn of the event loop, and then the same thread goes on (see $go-on). The scheduler is not asked, and
+       ;; none of what it decides by changes: rings, sleepers, the slice, the beat.
        ,@(if (null? js-functions) '()
              `((if (call $breath-due)
                    ((call $save-thread sp)
-                    (call $add-first (i ,wasm-woken) (global.get thread))
-                    (global.set breathe (i 1))
-                    (return_call $schedule hp)))))
+                    (global.set aside (global.get thread))
+                    (global.set thread (l 5)) (global.set dynamic (l #x25))
+                    (global.set kept hp) (i32.store 0 (i ,wasm-left) (i 2))         ; 2: after one turn
+                    (return)))))
        (set now (call $now))
        (if (i64.eqz (global.get since)) ((global.set since now)))
        (set now (i64.sub now (global.get since)))
@@ -307,17 +312,17 @@
        (set sp (i32.sub end n))
        (set from (i64.extend_i32_u (global.get space))) (set from-end (i64.extend_i32_u (i32.add (global.get space) old-size)))
        (set free (i64.extend_i32_u (global.get spare)))
-       ,@(map (lambda (g i) `(i64.store ,(+ wasm-roots (* 8 i)) (i 0) (global.get ,g))) wasm-root-globals (iota (length wasm-root-globals)))
+       ,@(map (lambda (g i) `(i64.store ,(+ wasm-roots (* 8 i)) (i 0) (global.get ,g))) (wasm-roots-held) (iota (length (wasm-roots-held))))
        ,@(map (lambda (at end) `(set free (call %copy-reachable! ,at ,end free from from-end)))
               `((l ,wasm-roots) (i64.extend_i32_u sp) (l ,wasm-base))
-              `((l ,(+ wasm-roots (* 8 (length wasm-root-globals)))) (i64.extend_i32_u end) (i64.extend_i32_u (global.get symbols))))
+              `((l ,(+ wasm-roots (* 8 (length (wasm-roots-held))))) (i64.extend_i32_u end) (i64.extend_i32_u (global.get symbols))))
        ,@(map (lambda (t) `(if ,(wasm-table-bytes t)            ; an end of 0 has a meaning of its own
                                ((set free (call %copy-reachable! (i64.extend_i32_u ,(wasm-table-place t)) (i64.extend_i32_u (i32.add ,(wasm-table-place t) ,(wasm-table-bytes t))) free from from-end)))))
               (if (null? js-functions) wasm-tables-with-values (cons wasm-procedures wasm-tables-with-values)))
        (set free (call %copy-symbol-values! (i64.extend_i32_u (global.get table)) (i64.extend_i32_u (global.get slots)) free from from-end))
        ,@(if wasm-with-modules? '((set free (call $copy-module-data free from from-end))) '())
        (set free (call %copy-reachable! (i64.extend_i32_u (global.get spare)) (l 0) free from from-end))      ; and what these point to
-       ,@(map (lambda (g i) `(global.set ,g (i64.load ,(+ wasm-roots (* 8 i)) (i 0)))) wasm-root-globals (iota (length wasm-root-globals)))
+       ,@(map (lambda (g i) `(global.set ,g (i64.load ,(+ wasm-roots (* 8 i)) (i 0)))) (wasm-roots-held) (iota (length (wasm-roots-held))))
        ,@(if (null? js-functions) '() `((call $js-sweep from from-end)
                                         (if ,(wasm-table-bytes wasm-procedures) ((call ,(js-op "moved") ,(wasm-table-place wasm-procedures) ,(wasm-table-bytes wasm-procedures))))))
        (set hp (i32.wrap_i64 free))
@@ -977,21 +982,19 @@
      (segment $schedule-again () (return_call $schedule hp))          ; what a new thread returns to
      ,@(if (null? js-functions) '()
            `(;; Has the program with JavaScript run so long that the event loop needs a turn, for a page to be painted, for input and timers?
-             ;; $pause asks, which every thread reaches by what it allocates and by its loops. Then the thread is set aside, and $schedule leaves.
+             ;; $pause asks, which every thread reaches by what it allocates and by its loops.
              ($breath-due () "i" ((now L))
                (set now (call $now))
                (if (i64.eqz (global.get breathed)) ((global.set breathed now)))
                (return (i64.ge_s (i64.sub now (global.get breathed)) (l ,wasm-breath))))
-             ($add-first ((t i) (x L)) "" ((bytes i) (start i) (last i))       ; to a ring, before all others
-               (call $add t x)
-               (set bytes (i32.load 4 t))
-               (set start (i32.load 8 t))
-               (set last (i32.and (i32.add start (i32.sub (i32.load 12 t) (i 1))) (i32.sub (i32.shr_u bytes (i 3)) (i 1))))
-               (set start (i32.and (i32.sub start (i 1)) (i32.sub (i32.shr_u bytes (i 3)) (i 1))))
-               (if (i32.ne start last) ((i64.store 0 (i32.add (i32.load 0 t) (i32.shl last (i 3))) (l 0))))
-               (i64.store 0 (i32.add (i32.load 0 t) (i32.shl start (i 3))) x)
-               (i32.store 8 t start)
-               (return))))
+             ;; After the turn. What thread-terminate! or thread-interrupt! asked of it meanwhile is done by $pause, which the return runs again.
+             ($go-on ((hp i)) "" ((sp i) (t L) (resume L))
+               (set t (global.get aside)) (global.set aside (l 5))
+               (set resume ,(wasm-field-of 't wasm-thread-resume-field)) ,(wasm-set-field 't wasm-thread-resume-field '(l 5))
+               (global.set thread t)
+               (set sp (call $install resume))
+               ,wasm-alarm
+               ,(wasm-return-word '(l #x35)))))
      ($schedule ((hp i)) "" ((sp i) (t L) (resume L) (what L))         ; forget the stack, run another thread
        (set sp (global.get high))
        (if (i32.and (global.get leaving) (i 1)) (,wasm-alarm))
@@ -1000,8 +1003,6 @@
        ;; is on the stack of the engine but _start, and all that we shall need is in globals. Then it calls _resume.
        (block found (loop again
          (if (global.get wish) ((global.set wish (i 0)) (global.set kept hp) (i32.store 0 (i ,wasm-left) (i 1)) (return)))
-         ,@(if (null? js-functions) '()      ; 2: it goes on after one turn
-               `((if (global.get breathe) ((global.set breathe (i 0)) (global.set kept hp) (i32.store 0 (i ,wasm-left) (i 2)) (return)))))
          ;; With a heartbeat of the program's own, sleepers and files are looked at only when no thread is ready, as in Gambit
          (if (i32.or (i64.eq (global.get gambit-beat) (l 5)) (i32.eqz (i32.or ,(wasm-table-count-of wasm-woken) ,(wasm-table-count-of wasm-others))))
              ((call $wake-sleepers)
