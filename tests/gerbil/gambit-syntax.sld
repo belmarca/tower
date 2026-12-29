@@ -2,7 +2,8 @@
 ;;; Parameters after #!optional and #!rest, declarations, calls marked ##fast-call. What they mean is in Gambit's manual; the macros are ours.
 ;;; The reader of (gambit) gives objects for #!optional and the like; like keywords, they are constants for `eval'.
 (define-library (gambit-syntax)
-  (export lambda define declare include define-macro |##fast-call| |##meta-info| |##namespace| namespace define-structure c-declare c-initialize c-define-type c-lambda define-cond-expand-feature define-type-of-thread |##c-code| |##c-module| c-define)
+  (export lambda define declare include define-macro |##fast-call| |##meta-info| |##namespace| namespace define-structure c-declare c-initialize c-define-type c-lambda define-cond-expand-feature define-type-of-thread |##c-code| |##c-module| c-define
+          |##inline-host-expression| |##inline-host-statement|)
   (import (except (scheme base) define lambda include) (rename (only (scheme base) define lambda include) (define r7:define) (lambda r7:lambda) (include r7:include))
           (scheme case-lambda) (scheme char) (scheme cxr) (tower host) (tower syntax) (rename (only (tower declare) declare) (declare tower:declare)) (only (tower core) %named-special %keyword? %string->keyword %keyword->string))
   (begin
@@ -113,6 +114,74 @@
     (define-syntax |##namespace| (syntax-rules () ((_ . any) (begin))))
     (define-syntax namespace (syntax-rules () ((_ . any) (begin))))
     )
+  ;; JavaScript written as text. A text that we know becomes a call of our own procedure; any other goes to JavaScript.
+  (include "gambit-known.scm")
+  (begin
+    (define-for-syntax known-or          ; the name of the procedure for this text, or `run'
+      (r7:lambda (code run)
+        (let* ((datum (syntax->datum code))
+               (text (if (and (pair? datum) (eq? (car datum) 'quote) (pair? (cdr datum))) (cadr datum) datum))
+               (known (and (string? text) (assoc text known-texts))))
+          (if known (cdr known) run))))
+    ;; The text as a body of define-host, as tower.js would compile it (@1@ is the first argument, @name@ something of the loader), or #f if it wants
+    ;; what we do not have: then JavaScript compiles it when it runs, and says so.
+    (define-for-syntax text-names '("scm2host" "host2scm" "foreign2host" "host2foreign" "Flonum" "Foreign" "os_fs" "os_encode_error" "symbol_table" "keyword_table"))
+    (define-for-syntax text-body
+      (r7:lambda (text statement?)
+        (let ((n (string-length text)))
+          (r7:define (at i c) (let loop ((i i)) (cond ((= i n) #f) ((char=? (string-ref text i) c) i) (else (loop (+ i 1))))))
+          (r7:define (digits? s) (let loop ((i 0)) (or (= i (string-length s)) (and (char-numeric? (string-ref s i)) (loop (+ i 1))))))
+          (r7:define (has? word) (let loop ((i 0)) (and (<= (+ i (string-length word)) n) (or (string=? (substring text i (+ i (string-length word))) word) (loop (+ i 1))))))
+          ;; JavaScript has `await' only in an async function, and a body with one elsewhere would keep all of prog.js from loading. So we take it only where
+          ;; the text is a whole file (include-js), which has such functions. `import(' finds a module from the file that asks: for us that is tower.js,
+          ;; as when JavaScript compiles the text, so it asks tower.js.
+          (r7:define file? (let ((head "@host2foreign@(\n")) (and (> n (string-length head)) (string=? (substring text 0 (string-length head)) head))))
+          (r7:define (name-char? c) (or (char-alphabetic? c) (char-numeric? c) (memv c '(#\_ #\$ #\.))))
+          (r7:define (imports code)             ; code with $import( for each import(, or #f if it has none
+            (let ((end (string-length code)))
+              (let loop ((i 0) (from 0) (parts '()))
+                (cond ((> (+ i 7) end) (and (pair? parts) (apply string-append (reverse (cons (substring code from end) parts)))))
+                      ((and (string=? (substring code i (+ i 7)) "import(") (or (= i 0) (not (name-char? (string-ref code (- i 1))))))
+                       (loop (+ i 7) i (cons "$" (cons (substring code from i) parts))))
+                      (else (loop (+ i 1) from parts))))))
+          (and (or (not (has? "await")) (and file? (has? "async")))
+               (let loop ((i 0) (parts '()) (used '()))
+                 (let* ((open (at i #\@)) (close (and open (at (+ open 1) #\@))))
+                   (if (not close)
+                       (let* ((plain (apply string-append (reverse (cons (substring text i n) parts))))
+                              (importing (imports plain))
+                              (code (or importing plain)))
+                         (apply string-append
+                                (append (list "const t = globalThis.tower$text, frame = t.frame(f), $a = frame.args;\n" (if importing "const $import = t.import;\n" ""))
+                                        (map (r7:lambda (name) (string-append "const $" name " = t.names." name ";\n")) used)
+                                        (list "try { t.put(frame, (() => {" (if statement? "\n" " return (\n") code (if statement? "\n" "\n);") "})()); } catch (e) { t.fail(frame, e); }"))))
+                       (let* ((name (substring text (+ open 1) close))
+                              (parts (cons (substring text i open) parts))
+                              (next (+ close 1)))
+                         (cond ((string=? name "") (loop next (cons "@" parts) used))
+                               ((digits? name) (loop next (cons (string-append "$a[" (number->string (- (string->number name) 1)) "]") parts) used))
+                               ((member name '("elems" "slots")) (loop next (cons name parts) used))
+                               ((member name text-names) (loop next (cons (string-append "$" name) parts) (if (member name used) used (cons name used))))
+                               (else #f))))))))))
+    (define-for-syntax expand-text
+      (r7:lambda (x run statement?)
+        (syntax-case x ()
+          ((k code argument ...)
+           (let* ((datum (syntax->datum #'code))
+                  (text (if (and (pair? datum) (eq? (car datum) 'quote) (pair? (cdr datum))) (cadr datum) datum))
+                  (known (and (string? text) (assoc text known-texts)))
+                  (body (and (not known) (string? text) (text-body text statement?))))
+             (cond (known (with-syntax ((procedure (datum->syntax #'k (cdr known)))) #'(procedure code argument ...)))
+                   (body (with-syntax ((body (datum->syntax #'k body)) (runner (datum->syntax #'k 'js-run-text)) (slow (datum->syntax #'k run)))
+                           ;; (compilation-target (_)) asks whether this is expanded for `eval', where a define-host only fails.
+                           #'(cond-expand
+                               ((compilation-target (_)) (slow code argument ...))
+                               (,(compilation-target? js) (let () (define-host (javascript-text (f int)) void (js body)) (runner javascript-text argument ...)))
+                               (else (slow code argument ...)))))
+                   (else (with-syntax ((slow (datum->syntax #'k run))) #'(slow code argument ...))))))
+          (k (identifier? #'k) (datum->syntax #'k run)))))
+    (define-syntax |##inline-host-expression| (r7:lambda (x) (expand-text x 'js-inline-expression #f)))
+    (define-syntax |##inline-host-statement| (r7:lambda (x) (expand-text x (quote js-inline-statement) #t))))
   ;; The C interface. In what `eval' gets, (tower host) makes procedures that fail when called, as Gambit for JavaScript does. A declaration
   ;; of the library, so that the file is read now: the program that evaluates has its forms, and needs no file.
   (include "gambit-c.scm")

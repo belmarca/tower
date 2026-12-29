@@ -243,8 +243,8 @@
 
 (define (flonum-word? w) `(i32.and (i32.shr_u (i -926365496) ,(address w)) (i 1)))        ; bit w & 31 of #xC8C8C8C8
 (define (flonum-tree? w) `(choose i ,(flonum-word? w) (i 1) ,(kind? w 17)))
-(define (decoded w) `(f64.reinterpret_i64 (i64.rotr (i64.sub ,w (l 3)) (l 4))))
-(define (flonum-value w) `(choose D ,(flonum-word? w) ,(decoded w) (f64.load 6 ,(address w))))
+(define (unboxed w) `(f64.reinterpret_i64 (i64.rotr (i64.sub ,w (l 3)) (l 4))))
+(define (flonum-value w) `(choose D ,(flonum-word? w) ,(unboxed w) (f64.load 6 ,(address w))))
 (define (number-value w) `(choose D ,(tag? w 0) (f64.convert_i64_s ,(unfix w)) ,(flonum-value w)))
 (define (number-word? w) `(choose i ,(tag? w 0) (i 1) ,(flonum-tree? w)))
 (define (boxed x)                        ; the word of a double; it may need a box, if its exponent is extreme
@@ -295,7 +295,7 @@
 (define (operand-double a failed)
   (if (double-atom? a) (double-of a)
       (let ((w (word-of a)) (x (new-local 'D)))
-        (out! `(if ,(flonum-word? w) ,(collected (lambda () (set-local! x (decoded w))))
+        (out! `(if ,(flonum-word? w) ,(collected (lambda () (set-local! x (unboxed w))))
                    ,(collected (lambda () (check! (number-word? w) failed) (set-local! x (number-value w))))))
         x)))
 
@@ -441,6 +441,7 @@
      (load w #f (i64.load 0 (i32.wrap_i64 $1))) (store! n #f (i64.store 0 (i32.wrap_i64 $1) $2)) (store-value! n #f (i64.store 0 (i32.wrap_i64 $1) $2))
      (load-byte w #f (i64.load8_u 0 (i32.wrap_i64 $1))) (store-byte! n #f (i64.store8 0 (i32.wrap_i64 $1) $2))
      (load-double d #f (f64.load 0 (i32.wrap_i64 $1))) (store-double! n #f (f64.store 0 (i32.wrap_i64 $1) %2))
+     (load-float d #f (f64.promote_f32 (f32.load 0 (i32.wrap_i64 $1)))) (store-float! n #f (f32.store 0 (i32.wrap_i64 $1) (f32.demote_f64 %2)))
      (copy-bytes! n #f (memory.copy (i32.wrap_i64 $1) (i32.wrap_i64 $2) (i32.wrap_i64 $3))))))
 
 ;; The operands of a tree filled in. words, doubles: vectors with their trees, made when they are first needed, as a double may need a box.
@@ -449,7 +450,11 @@
   (define words (make-vector n #f)) (define doubles (make-vector n #f))
   (define (operand v i make) (or (vector-ref v i) (begin (vector-set! v i (make (list-ref args i))) (vector-ref v i))))
   (define (fill-in x)
-    (cond ((pair? x) (if (memq (car x) '(l i d)) x (map fill-in x)))
+    (cond ((pair? x) (case (car x)
+                       ((l i d) x)
+                       (($n) (operand words (cadr x) word-of))          ; any operand, by its number: see host-js.scm
+                       ((%n) (operand doubles (cadr x) double-of))
+                       (else (map fill-in x))))
           ((symbol? x)
            (case x
              (($1) (operand words 0 word-of)) (($2) (operand words 1 word-of)) (($3) (operand words 2 word-of))
@@ -541,7 +546,9 @@
                 (else (if x (store-result! x (if (eq? (low-procedure-result p) 'double) 'd 'w) call) (out! (list 'drop call))))))))
          ((memq op wide-operations) (let ((value (wide-operation op (map word-of args)))) (if x (set-local! (local-of x) value))))
          ((table-ref wasm-templates op #f) =>
-          (lambda (e) (let ((tree (template-tree op args))) (if (eq? (car e) 'n) (out! tree) (store-result! x (car e) tree)))))
+          (lambda (e) (let ((tree (template-tree op args))) (cond ((eq? (car e) 'n) (out! tree))
+                                                                 ((and (not x) (js-import-place op)) (out! (list 'drop tree)))     ; the call must be made
+                                                                 (else (store-result! x (car e) tree))))))
          ((memq op '(+ - * / %negate)) (emit-arithmetic x op (car args) (cadr args)))
          ((assq op '((%fx+ + . +) (%fx- - . -) (%fx* * . *) (%fxnegate * . %negate))) =>
           (lambda (e)
@@ -845,9 +852,11 @@
               (table-set! rest-labels (cadr p) (cadddr p))
               (table-set! parameter-counts (cadr p) (length (caddr p))))
             procs)
-  (reset-assembler! wasm-system-calls (runtime-globals 0 0 0 0 0 0))
+  (set! wasm-import-place js-import-place)
+  (reset-assembler! (append wasm-system-calls (js-imports)) (runtime-globals 0 0 0 0 0 0))
   (add-wasm-operations!)
   (define-wasm-templates!)
+  (add-templates! (js-templates))
   (set! wasm-runtime (make-runtime))
   (set! function-named runtime-function)
   (table-set! asm-special 'procedure (lambda (x) (error "not a value:" x)))
@@ -859,7 +868,8 @@
   (set! function-named (lambda (name) (if (pair? name) (entry-function (cadr name)) (runtime-function name))))
   (for-each write-procedure! procs)
   (for-each (lambda (s) (image-symbol! c-image (car s))) (cadr program))      ; a program may ask for these by a name that it computes
-  (let ((start (runtime-function '_start)) (resume (runtime-function '_resume)))
+  (let ((start (runtime-function '_start)) (resume (runtime-function '_resume))
+        (back (and (pair? js-signatures) (runtime-function '_back))))
     (let loop ()
       (when (pair? wasm-todo)
         (let ((write! (car wasm-todo))) (set! wasm-todo (cdr wasm-todo)) (write!) (loop))))
@@ -886,4 +896,5 @@
         (let loop ((i 0)) (when (< i (array-size wasm-info)) (put-tree! (word-tree (vector-ref (array-words wasm-info) i))) (loop (+ i 1))))
         (let* ((table (+ info-place (* 8 (array-size wasm-info)))) (functions (code-table data)))
           (set! wasm-globals (runtime-globals (+ table (* 8 functions)) end n info-place table functions))))
-      (write-wasm port wasm-base data (+ 1 (quotient (+ wasm-base (bytes-fill data)) 65536)) (list (list "_start" 0 (function-index start)) (list "_resume" 0 (function-index resume)) (list "memory" 2 0))))))
+      (write-wasm port wasm-base data (+ 1 (quotient (+ wasm-base (bytes-fill data)) 65536)) (append (list (list "_start" 0 (function-index start)) (list "_resume" 0 (function-index resume)) (list "memory" 2 0))
+                                                                        (if back (list (list "_back" 0 (function-index back))) '()))))))

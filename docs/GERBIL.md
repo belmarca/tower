@@ -96,6 +96,24 @@ JavaScript with Gambit, too. `tests/gerbil/std-test.txt` names the tests that fa
 Natively, what fails wants Gambit itself: its REPL, and the heap of its C runtime. In WebAssembly these two fail, too, and 16 that Gerbil's own list for JavaScript
 expects to fail: most want write-ahead logs in SQLite, some processes or signals. The other five want something in C: OpenSSL, or shared memory. Four files natively, and 29 in WebAssembly, are left out: they are about Gerbil's build, want a database server, or need C.
 
+## JavaScript in the library
+
+In WebAssembly the library is the one for Gerbil's target `js`, and its sources have JavaScript in them as text: `(##inline-host-expression "... @1@ ..." x)`. A program that
+is compiled has three kinds of these:
+
+- **Texts that we know** and do ourselves (`tests/gerbil/gambit-known.scm`): floats and doubles in bytes, a step of a hash and a few more. A call of a procedure, some 10 ns.
+  Arguments that Gerbil does not give them go to JavaScript as before, so errors are its errors. A text that Gerbil changes is simply not known any more.
+  One thing is not as JavaScript has it there: a symbol or keyword that nothing has made is `#f` to `##find-interned-symbol`, as in Gambit, and is not made.
+- **Any other text** is a function in `prog.js`, one for each text, compiled with the program: no `new Function` when it runs, which many pages forbid. Some 130 ns a call.
+  So such a program is two files, as with `js` bodies ([HOST-JS.md](HOST-JS.md)).
+  An `import(` in such a text finds the module from `tower.js`, as when JavaScript compiles the text.
+- Texts that are **made when the program runs**, those of modules that `eval` loads, and those that want insides of Gambit's JavaScript (`@stack@`) or have `await` (except a file of `include-js`, where it is in `async` functions) are
+  compiled by JavaScript when they run, some microseconds a call.
+
+An object of JavaScript that a text gives is an object of this bridge, whichever of the last two ways it came, and the same one is `eq?` to itself when it is passed in and
+given back. An object that `define-host` of `(tower host)` gives, a `js` value, is of another table: it is not `eq?` to these, and a text does not get the object for it.
+`tests/gerbil/known-texts.sh` asks the old way and the new the same questions.
+
 ## How it works
 
 `tower --gambit` compiles the Scheme files as they are, one `include` per file (*Programs written for Gambit* in docs/R7RS.md), and `gambit.sld` is a library with what they want from Gambit: some

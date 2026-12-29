@@ -41,6 +41,9 @@
 (define sleepers 2080)                   ; when (a fixnum), thread; the first to wake is the last one
 (define waiters 2096)                    ; file descriptor * 2 + (1 if for output), a fixnum; thread
 (define subscriptions 2112)              ; for poll_oneoff
+(define raised 2132)                     ; 1 if the js body just called has thrown: src/host-js.scm
+(define handles 2144)                    ; objects of JavaScript: see `js-runtime-functions' there
+(define procedures 2160)                 ; those of ours that JavaScript holds: a table like those of the scheduler
 (define left 2128)                       ; 1 if the program has only returned to let JavaScript go on: see $schedule
 (define tables-with-values (list woken others sleepers waiters))
 (define (table-place t) `(i32.load 0 (i ,t))) (define (table-bytes t) `(i32.load 4 (i ,t))) (define (table-first t) `(i32.load 8 (i ,t))) (define (table-count-of t) `(i32.load 12 (i ,t)))
@@ -56,6 +59,8 @@
     (space i 0) (spare i 0) (size i ,first-space) (wanted i 0) (collections i 0)
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
     (data-end i ,data-end) (symbols i ,symbols) (symbol-count i ,symbol-count)
+    ,@(if (null? js-functions) '()
+          '((crowded i 0) (back-sp i 0) (back-hp i 0) (inside i 0) (depth i 0) (base i 0)))
     (descriptions i ,descriptions) (code-table i ,code-table) (code-count i ,code-count)))      ; `For debuggers' in backend-wasm.scm
 
 ;; Pieces of trees. w: a tree for a word, without effects, as it may be there several times.
@@ -79,8 +84,12 @@
 (define (trap op a b) `(return_call (procedure %trap) sp hp (l 5) (constant ,op) ,a ,b))
 (define (unless-ok c . l) `(if (i32.eqz ,c) ,l))
 (define (both . l) (if (null? (cdr l)) (car l) `(choose i ,(car l) ,(apply both (cdr l)) (i 0))))
-(define (count-ok? w) (both (tag? w 0) `(i64.lt_u ,w (l ,(* 8 #x8000000)))))       ; 2^27: a gigabyte
-(define (size-ok? w) (both (tag? w 0) `(i64.lt_u ,w (l ,(* 8 #x40000000)))))       ; the same in bytes
+(define (count-ok? w) (both (tag? w 0) `(i64.lt_u ,w (l ,(* 8 #x100000000)))))     ; below 2^32, as COUNT_OK in runtime/c/system.c
+;; No object of more bytes than this fits into a space, and sizes near 2^31 would be negative as an i32: $pause would take one for a file to wait for. So
+;; whoever makes an object of a size that the program chooses asks first. bytes: an i64 without the header. The error is that of C, which says the MB.
+(define largest #x7F000000)
+(define (check-fits bytes)
+  `(if (i64.gt_u ,bytes (l ,largest)) (,(trap 'memory (fix `(i64.shr_u (i64.add ,bytes (l 7)) (l 20))) '(l 5)))))
 ;; WASI has error numbers of its own. Programs know those of Linux, and these are what the operations return, negative.
 (define linux-errors                     ; of 0, 1 ...
   (list->string (map integer->char '(1
@@ -163,6 +172,7 @@
        (return))
      (_resume () "" () (i32.store 0 (i ,left) (i 0)) (return_call $schedule (global.get kept)))
      (segment $end () (return))
+     ,@(if (null? js-functions) '() (js-entry-functions))
      ($fatal ((from i) (bytes i)) "" ()
        (i32.store 0 (i 16) from) (i32.store 0 (i 20) bytes)
        (drop (call fd_write (i 2) (i 16) (i 1) (i 24)))
@@ -193,10 +203,12 @@
      ;; A test has failed. On top of the stack is a frame that starts again what needs so many bytes. Returns into it, with that much space.
      ($pause ((sp i) (hp i) (bytes i)) "" ((f L) (now L))
        (if (i32.lt_s bytes (i 0)) ((return_call $wait-for-file sp hp (i32.sub (i -1) bytes))))
-       (if ,(no-room? 'bytes) ((return_call $collect sp hp bytes)))
+       (if ,(if (null? js-functions) (no-room? 'bytes) `(i32.or ,(no-room? 'bytes) (global.get crowded))) ((return_call $collect sp hp bytes)))
        ;; The test was one of quiet code, so it was room that was lacking. What else waits goes on waiting, for a test of other code.
        (if (global.get quiet) ((global.set quiet (i 0)) ,alarm ,(return-word '(l #x35))))
        (global.set limit (i ,wasm-reserve)) (global.set alarms (i 0))
+       ;; While a procedure of ours runs for JavaScript, no thread switches
+       ,@(if (null? js-functions) '() `((if (i32.or (global.get depth) (global.get inside)) (,(return-word '(l #x35))))))
        (if (global.get leaving) ((global.set leaving (i32.or (global.get leaving) (i 1))) ,(return-word '(l #x35))))
        (if (i64.eq (global.get thread) (l 5)) (,(return-word '(l #x35))))
        (global.set alarms (i 1))
@@ -212,12 +224,14 @@
        (set now (i64.sub now (global.get since)))
        (if (i64.ge_s now (l ,short-slice))
            ((call $look-around)
-            (if (call $gives-way? now)
+            ;; A thread that is alone in being ready, too: only $schedule lets JavaScript have its turn
+            (if (i32.or (global.get wish) (call $gives-way? now))
                 ((call $save-thread sp)
                  (call $add (i ,others) (global.get thread))
                  (return_call $schedule hp)))))
        ,(return-word '(l #x35)))
      ($collect ((sp i) (hp i) (bytes i)) "" ((n i) (alive i) (new i) (old i) (old-size i) (failed i) (end i) (free L) (from L) (from-end L))
+       ,@(if (null? js-functions) '() '((global.set crowded (i 0))))
        (set n (i32.sub (global.get high) sp))
        (set old-size (global.get size))
        (set old (select (global.get space) (global.get spare) (i32.lt_u (global.get space) (global.get spare))))      ; the lower one
@@ -245,10 +259,12 @@
               `((l ,(+ roots (* 8 (length root-globals)))) (i64.extend_i32_u end) (i64.extend_i32_u (global.get symbols))))
        ,@(map (lambda (t) `(if ,(table-bytes t)            ; an end of 0 has a meaning of its own
                                ((set free (call %copy-reachable! (i64.extend_i32_u ,(table-place t)) (i64.extend_i32_u (i32.add ,(table-place t) ,(table-bytes t))) free from from-end)))))
-              tables-with-values)
+              (if (null? js-functions) tables-with-values (cons procedures tables-with-values)))
        (set free (call %copy-symbol-values! (i64.extend_i32_u (global.get table)) (i64.extend_i32_u (global.get slots)) free from from-end))
        (set free (call %copy-reachable! (i64.extend_i32_u (global.get spare)) (l 0) free from from-end))      ; and what these point to
        ,@(map (lambda (g i) `(global.set ,g (i64.load ,(+ roots (* 8 i)) (i 0)))) root-globals (iota (length root-globals)))
+       ,@(if (null? js-functions) '() `((call $js-sweep from from-end)
+                                        (if ,(table-bytes procedures) ((call ,(js-op "moved") ,(table-place procedures) ,(table-bytes procedures))))))
        (set hp (i32.wrap_i64 free))
        (set alive (i32.add n (i32.sub hp (global.get spare))))
        (set from (i64.extend_i32_u (choose i new (choose i (i32.eq new old) old (i32.add new (global.get size))) (global.get space))))
@@ -422,12 +438,14 @@
      ;; ---- Objects
      (procedure (make-vector n fill) ((v L) (from i))
        ,(unless-ok (count-ok? 'n) (trap 'make-vector 'n 'fill))
+       ,(check-fits 'n)
        ,(allocate-object 'v (address 'n) (header 2 (unfix 'n)))
        (set from (i32.add ,(address 'v) (i 6)))
        ,(fill-words 'from 'hp 'fill)
        ,(return-word 'v))
      (procedure (%make-record type n) ((r L) (from i))
        ,(unless-ok (count-ok? 'n) (trap '%make-record 'type 'n))
+       ,(check-fits '(i64.add n (l 8)))
        ,(allocate-object 'r `(i32.add ,(address 'n) (i 8)) (header 3 `(i64.add ,(unfix 'n) (l 1))))
        ,(set-field 'r 1 'type)
        (set from (i32.add ,(address 'r) (i 14)))
@@ -435,6 +453,7 @@
        ,(return-word 'r))
      (procedure (make-f64vector n x) ((v L) (from i))
        ,(unless-ok (both (count-ok? 'n) (flonum-word? 'x)) (trap 'make-f64vector 'n 'x))
+       ,(check-fits 'n)
        ,(allocate-object 'v (address 'n) (header 20 (unfix 'n)))
        (set from (i32.add ,(address 'v) (i 6)))
        ,(fill-words 'from 'hp `(i64.reinterpret_f64 ,(flonum-value 'x)))
@@ -442,6 +461,7 @@
      ,@(map (lambda (name)                                 ; a large integer: digits of 60 bits, all 0
               `(procedure (,name n) ((x L) (from i))
                  ,(unless-ok (count-ok? 'n) (trap name 'n '(l 5)))
+                 ,(check-fits 'n)
                  ,(allocate-object 'x (address 'n) (header 18 (unfix 'n)))
                  (memory.fill (i32.add ,(address 'x) (i 6)) (i 0) ,(address 'n))
                  ,(return-word 'x)))
@@ -476,7 +496,8 @@
          (if (i32.lt_u n (i 64)) ((br again))))
        (return low))
      (procedure (make-string n byte) ((s L) (bytes i))
-       ,(unless-ok (both (size-ok? 'n) (tag? 'byte 0) `(i64.le_u byte (l ,(* 8 255)))) (trap 'make-string 'n 'byte))
+       ,(unless-ok (both (count-ok? 'n) (tag? 'byte 0) `(i64.le_u byte (l ,(* 8 255)))) (trap 'make-string 'n 'byte))
+       ,(check-fits (unfix 'n))
        (set bytes ,(address (unfix 'n)))
        ,(allocate-string 's 'bytes)
        (memory.fill ,(string-start 's) ,(address (unfix 'byte)) bytes)
@@ -496,6 +517,7 @@
        ,(unless-ok (kind? 's 16) (trap 'string-append 's '(l 5)))
        ,(unless-ok (kind? 't 16) (trap 'string-append 't '(l 5)))
        (set first ,(address (count-of 's)))
+       ,(check-fits `(i64.add ,(count-of 's) ,(count-of 't)))
        (set bytes (i32.add first ,(address (count-of 't))))
        ,(allocate-string 'new 'bytes)
        (memory.copy ,(string-start 'new) ,(string-start 's) first)
@@ -540,6 +562,12 @@
      (procedure (string->symbol s) ()
        ,(unless-ok (kind? 's 16) (trap 'string->symbol 's '(l 5)))
        ,(return-word `(call $intern ,(string-start 's) ,(address (count-of 's)))))
+     (procedure (%interned-symbol s) ((hash L) (found L))
+       ,(unless-ok (kind? 's 16) (trap '%interned-symbol 's '(l 5)))
+       (set hash (call %hash-bytes (i64.extend_i32_u ,(string-start 's)) ,(count-of 's)))
+       (set found (i64.load 0 (call $symbol-place ,(string-start 's) ,(address (count-of 's)) hash)))
+       (if (i64.eqz found) (,(return-word '(l #x05))))
+       ,(return-word 'found))
      (procedure (%substring->symbol s start end) ()
        ,(unless-ok (range-ok? 's 'start 'end) (trap '%substring->symbol 's 'start))
        ,(return-word `(call $intern (i32.add ,(string-start 's) ,(address (unfix 'start))) ,(address (unfix '(i64.sub end start))))))
@@ -624,6 +652,7 @@
        (if (i32.eq (global.get leaving) (i 1)) ((global.set leaving (i 0)) ,alarm))
        (return))
      ;; Tables. First: at least so many bytes more, all zero, and the entries in order from 0 on.
+     ,@(js-runtime-functions)
      ($enlarge ((t i) (more i)) "" ((old i) (bytes i) (new i) (first i))
        (set old (i32.load 0 t)) (set bytes (i32.load 4 t)) (set first (i32.shl (i32.load 8 t) (i 3)))
        (set new (call $place (i32.add (i32.shl bytes (i 1)) more)))
@@ -853,6 +882,7 @@
      (procedure (%suspend f) ()                            ; f must not be interrupted before it has shown the thread to others
        ,(space-for '(i 0))
        ,(unless-ok (closure-word? 'f) (trap 'call 'f '(l 5)))
+       ,@(if (null? js-functions) '() (no-waiting))
        (call $save-thread sp)
        (set sp (i32.sub (global.get high) (i 24)))
        (global.set leaving (i 256))
@@ -872,7 +902,7 @@
        (call $add (i ,others) (global.get thread))
        (return_call $schedule hp))
      (procedure (%poke t) () (if (i64.eq t (global.get thread)) (,alarm)) ,(return-word '(l #x35)))
-     (procedure (%schedule) () (return_call $schedule hp))
+     (procedure (%schedule) () ,@(if (null? js-functions) '() (no-waiting)) (return_call $schedule hp))
      (segment $schedule-again () (return_call $schedule hp))          ; what a new thread returns to
      ($schedule ((hp i)) "" ((sp i) (t L) (resume L) (what L))         ; forget the stack, run another thread
        (set sp (global.get high))
@@ -957,13 +987,15 @@
             (return_call $otherwise sp hp self (call $rest-list sp hp (i 0)))))
        (set to (call $cut sp self))
        (if (i32.eqz to) (,(trap 'exit-over 'self '(l 5))))
+       ,@(if (null? js-functions) '() (staying 'to))
        (set sp to)
        (global.set dynamic ,(field-of 'self 2))
        ,(return-word 'x))
      (procedure (%call-at k f) ((to i))
-       (if (i64.eq ,(field-of 'k 1) (entry $continue)) ((set to (call $install ,(field-of 'k 2))))
+       (if (i64.eq ,(field-of 'k 1) (entry $continue)) (,@(if (null? js-functions) '() (no-continuing)) (set to (call $install ,(field-of 'k 2))))
            ((set to (call $cut sp k))
             (if (i32.eqz to) (,(trap 'exit-over 'k '(l 5))))
+            ,@(if (null? js-functions) '() (staying 'to))
             (global.set dynamic ,(field-of 'k 2))))
        (global.set argc (i 0))
        (return_call $call-other to hp f))

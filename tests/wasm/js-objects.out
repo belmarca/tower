@@ -1,0 +1,18 @@
+5 #t #f #f #t #f 
+6 
+#t #f 1 
+#f #t #t #f 4950 
+"no-box: the result is not of type box: null" 
+"not-a-box: the result is not of type box: \"text\"" 
+"box-n: b is not of type box: #<list-of address: 7>" 
+"box-n: b is not of type box: #f" 
+("null" "undefined" "text" "3" "NaN") #t #t #t 
+(#f #t) (#t #f) 
+#t 1 
+"box-n: b has been released: #<box address: 0>" 
+("throw-object: thrown" 42) 
+#f 
+#t #t 123 #t 
+(20000 20000 20000 20000) 
+#t 
+status 0

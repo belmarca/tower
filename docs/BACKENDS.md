@@ -81,8 +81,12 @@ This is the order in which the C target was made; each step can be tested alone.
 
 How it works inside, why, and what went wrong on the way: [runtime/wasm/AGENTS.md](../runtime/wasm/AGENTS.md).
 
-    build/tower-compiler prog.scm --library lib/ --wasm -o prog.wasm     # the core language
+    bin/tower --wasm prog.scm -o prog.wasm                               # without -o: prog.wasm here
     node runtime/wasm/tower.js prog.wasm argument ...                    # or deno run -A, gjs, jsc
+    bin/tower run --wasm prog.scm argument ...                           # both at once, with node
+
+`--wasm` goes with the options for the language (`--core`, `--r7rs`), `--strict`, `--safe` and `--explain`, and needs neither a C compiler nor node; only running
+needs an engine. The library is compiled with each program, as with `--whole`.
 
 The compiler writes the bytes of the module itself: no C compiler, assembler or linker takes part. `src/backend-wasm.scm` makes trees of
 WebAssembly from the IR, `src/wasm.scm` turns them into bytes, and `src/wasm-runtime.scm` is the runtime, written as such trees. Values, objects,
@@ -138,6 +142,8 @@ the answer, and `(%javascript string #f)` copies it: other threads may have aske
 of strings or bytevectors that the code can read and change in place. This is a second meaning of a function of WASI (`path_readlink`, of a directory that cannot be), so that a program still
 imports nothing else and runs, without JavaScript, on other systems. With C the result is -38, "Function not implemented". `tests/gerbil/gambit-js.scm` is built on this, and
 `tests/wasm/javascript.scm` is an example.
+
+*`js` bodies* of `define-host` are the other way, and the faster one: the compiler writes them into `prog.js`, next to `prog.wasm`. See [HOST-JS.md](HOST-JS.md), also for what is still a design.
 
 *Promises.* JavaScript does nothing else while a program runs, so no promise is settled then. If a call returns one, the answer is its number *n*, and
 `(wait-for-input (+ 16777216 n))` waits for it like for a file; other threads run meanwhile. When all threads wait, the program leaves WebAssembly: its

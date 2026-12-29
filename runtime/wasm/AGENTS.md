@@ -49,8 +49,8 @@ Break one of these and something fails far away from what you have changed.
 4. **Every call between Scheme procedures is a tail call** (`return_call`, `return_call_indirect`). The engine's stack does not grow with the program's.
    Only leaf helpers of the runtime and low-level procedures are called with plain `call`, and they never collect, never suspend, and never call Scheme.
 5. **A frame starts with a return address, with tag `100`; nothing else on the stack has this tag.** That is how frames are told apart.
-6. **The program imports only `wasi_snapshot_preview1`.** JavaScript is reached through a second meaning of `path_readlink`, not a new import: a module still runs where there is
-   no JavaScript.
+6. **The program imports only `wasi_snapshot_preview1`**, unless it has `js` bodies. The older way to JavaScript, `%javascript`, is a second meaning of `path_readlink`, not a new import: such a module
+   still runs where there is no JavaScript.
 7. **The same words as in C.** If a representation changes, it changes in `runtime/c/word.h`, in `docs/VALUES.md` and here. A program must print the same with both targets; the tests compare them.
 8. **In `tower.js`, every address that comes from WebAssembly needs `>>> 0`.** An `i32` arrives as a signed number. Above 2 GB it is negative.
 9. **`memory.buffer` changes when memory grows.** Never keep a `DataView` or `Uint8Array` on it across anything that may run the program.
@@ -65,8 +65,9 @@ Break one of these and something fails far away from what you have changed.
 | `src/wasm-runtime.scm` | the runtime, written as trees: start, memory, collector's frame, objects, symbols, continuations, threads, system calls, inspection |
 | `lib/collector.scm` | the inner loop of the collector, in low-level Tower ([docs/LOWLEVEL.md](../../docs/LOWLEVEL.md)) |
 | `lib/threads.scm`, `lib/low.scm`, `lib/digit-loops.scm` | shared with C: channels and mutexes; hashing and symbol lookup; loops over digits of large integers |
-| `runtime/wasm/tower.js` | the loader: WASI, the bridge to JavaScript, and a host for each engine |
-| `tests/wasm/` | programs, `run.sh`, and `browser.py`, which makes a browser look like any other engine |
+| `runtime/wasm/tower.js` | the loader: WASI, the bridge to JavaScript, a host for each engine, and what `prog.js` needs |
+| `src/host-js.scm`, `lib/js.scm` | `js` bodies of `define-host` (section 17) |
+| `tests/wasm/` | programs, `run.sh`, `page.js`, which runs a program in node as a page would, and `browser.py`, which makes a browser look like any other engine |
 | `tests/gerbil/gambit-js.scm` | what a real user of `%javascript` looks like |
 
 Shared with the C target, and worth reading before you change anything: `src/live.scm` (what a call must save), `src/lower.scm`, `src/image.scm` (static data as an array of
@@ -79,6 +80,7 @@ the runtime calls by name (`%hash-bytes %find-symbol %copy-reachable! %copy-symb
 
     build/tower-compiler prog.scm --library lib/ --wasm -o prog.wasm        # the core language
     build/tower-r7rs     prog.scm --library lib/ --wasm -o prog.wasm        # R7RS
+    bin/tower --wasm prog.scm                                               # which of the two, it finds out itself
     node runtime/wasm/tower.js prog.wasm argument ...
 
 ## 3. Decisions, and what we did not do
@@ -399,6 +401,23 @@ What we learned here:
 - After `exit` the code of the program must not go on: the host throws. So nothing in the loader may catch everything.
 - The engine's stack is hardly used: a recursion 3 million deep and a loop of 100 million tail calls need no `--stack-size`. (The tests of Gerbil's library are run with this option of node; Scheme does not need it.)
 
+### `js` bodies
+
+`src/host-js.scm` turns `define-host` with a `js` body into checks and conversions in Scheme around a primitive `%js:N`, whose template is one `call` of an import. The imports come after those of WASI, from the module `js:HASH`, and the compiler
+writes `prog.js`, which exports `module` (that name) and as default a function: given `rt` (from the loader: read a string, check a result, keep an answer), it returns the imports, one wrapper per body. What we learned:
+
+- **What goes across**: numbers as f64, the 64-bit ones as i64 (BigInt), `bool` and characters as i32, a string or bytes as address and length. A string or bytes comes back in three steps: the call returns a number, then `length`, then
+  `take` into a string of that size. Making the string may switch threads; the number keeps answers apart.
+- **An exception must not pass through WebAssembly.** The wrapper catches it, keeps it and sets the word at 2132 (`raised`). The program looks there right after the call, and takes the message **in the same segment** (`%js-error` as an argument of
+  `%js-raise`). It first did so in `%js-raise`, after a test for space: another thread then found the flag set, and raised the wrong error.
+- **A result nobody uses** would leave the call out: templates of imports are dropped, not skipped.
+- **Objects** are records whose address is a slot in the loader's table. Our table from slot to record, at `handles`, is one the collector does not look at; `$js-sweep` follows the forwarding words after copying, and tells the loader
+  what has died. The record for a result is allocated *before* the call, and `$js-adopt` stores it in the same segment: so no thread and no collection can come between, and no count of hand-outs is needed.
+- **A collection can be asked for** by failing the next test for space (`alarm`), with the global `crowded`. Setting `limit` to the largest number does not work: threaded code adds to it.
+- **A promise** is waited for as a file is: `wait-for-input` of `0x1000000 + number`, and `poll_oneoff` of the loader knows those. While one is pending the program must *leave* also in node, not sleep: nothing is settled while WebAssembly
+  runs. A settled promise cancels the timer of a program that has left for a sleeper. gjs needs a main loop for that (`host.hold`). The answer is fetched by a second import, `Nw`, which converts it as for any call.
+- None of this is in a program without `js` bodies: `$pause`, `$collect` and the globals are as before.
+
 ## 18. Calling JavaScript, and promises
 
 `(%javascript request buffers)` for libraries ([docs/BACKENDS.md](../../docs/BACKENDS.md#webassembly)). A request is a string: code to compile, a function to call, arguments. The encoding has one letter for each kind of value; the loader decodes, calls, encodes the answer.
@@ -604,3 +623,14 @@ And three pieces of advice, if there is room for only three:
 - **Put the stack in memory.** Continuations, threads, exact roots, deep recursion, backtraces and promises are then a few lines each.
 - **Test for space before anything happens, and start again.** Then the collector has no enemies.
 - **Compare with something**: another target, another engine, yourself.
+
+**Procedures that JavaScript holds.** The program keeps a table of them at `procedures`, which the collector moves like any root and then tells the loader (`moved`), since the loader knows a procedure by its address.
+
+- *During a call*: a body with `calls-back` is started by a runtime procedure, not an import, as it must publish `sp` and `hp`; JavaScript then enters by the export `_back`, and `$back-end` returns. While `depth` is not 0 the runtime
+  refuses what would lose the frames under us: a thread switch, a wait, a jump below `base`, calling a full continuation.
+- *Later*: the loader queues the call and wakes the program, whose thread `%js-pump` waits for it as for a file.
+- *The end*: `then-exit` calls `%js-linger` before `exit` in programs with such parameters. An earlier attempt let `main` return and the loader decide; the implicit `(exit 0)` ended the program first.
+- A variable in `tower.js` must not be called `events`: `poll_oneoff` has a parameter of that name, and shadowed the queue of calls. It looked like a program that just ends.
+- *What we got wrong*, found by review and by `tests/wasm/js-events.scm`: a queued call must hold the function, or it is collected while it waits. `set!` of a library procedure inside the library does not reach the program's calls, which
+  are compiled to the procedure itself: the program assigns `host-release!`. A runtime operation that returns a word is dropped when nobody uses it: one with an effect must return nothing. And a thread that is alone in being ready must
+  still go through `$schedule` when the loader asks for a turn, or nothing that waits for JavaScript ever happens.

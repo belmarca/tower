@@ -63,6 +63,7 @@
     (store-value! (word word) void store-value!)      ; of what may be a pointer into the heap: the generational collector must know of it
     (load-byte (word) word load-byte pure reads)      (store-byte! (word word) void store-byte!)
     (load-double (word) double load-double pure reads) (store-double! (word double) void store-double!)
+    (load-float (word) double load-float pure reads)   (store-float! (word double) void store-float!)    ; 4 bytes; a double outside
     (copy-bytes! (word word word) void copy-bytes!)))
 
 (define (kind-of-result type) (case type ((double) 'flo) ((void) 'none) ((test) 'bool) (else 'any)))
@@ -273,12 +274,14 @@
                (if p
                    (begin
                      (visit (low-procedure-body p))
-                     (set! used (cons (list 'low x (map list (low-procedure-vars p) (map cdr (low-procedure-params p)))
-                                            (low-procedure-result p) (low-procedure-body p))
-                                      used))))))))
+                     (set! used (cons (low-procedure-item x) used))))))))
     (for-each visit roots)
     (for-each (lambda (p) (visit (list-ref p 5))) procs)
     (reverse used)))
+
+(define (low-procedure-item name)        ; for the IR; or #f
+  (let ((p (find-low-procedure name)))
+    (and p (list 'low name (map list (low-procedure-vars p) (map cdr (low-procedure-params p))) (low-procedure-result p) (low-procedure-body p)))))
 
 ;; For ir-check.scm: the types of the finished body are assigned once more. Now there
 ;; must be nothing to complain about, and nothing to change.
