@@ -97,9 +97,9 @@
     (write-string open port)
     (let loop ((i 0)) (if (< i n) (begin (if (> i 0) (write-char #\space port)) (put (ref i) port write?) (loop (+ i 1)))))
     (write-char #\) port))
-  (define (serial kind . name)
+  (define (serial kind . name)            ; a name as `write' has it, but for one that is not there
     (write-string "#<" port) (write-string kind port) (write-string " #" port) (r7:write (object->serial-number x) port)
-    (for-each (lambda (n) (write-char #\space port) (put n port #f)) name) (write-char #\> port))
+    (for-each (lambda (n) (if (not (or (not n) (eq? n (|##void|)))) (begin (write-char #\space port) (put n port #t)))) name) (write-char #\> port))
   (cond ((string? x) (if write? (write-text x port) (write-string x port)))
         ((symbol? x)
          (if write?
@@ -125,14 +125,23 @@
         ((special? x) (r7:write x port))
         ((box? x) (write-string "#&" port) (put (unbox x) port write?))
         ((host-value? x) (serial (let ((tags (foreign-tags x))) (if (pair? tags) (symbol->string (car tags)) "foreign"))))
+        ((thread? x) (serial "thread" (thread-name x)))
+        ((mutex? x) (serial "mutex" (mutex-name x)))
+        ((condition-variable? x) (serial "condition-variable" (condition-variable-name x)))
+        ((thread-group? x) (serial "thread-group" (thread-group-name x)))
+        ((promise? x) (serial "promise"))
         ((|##structure?| x) (if wr-hook (wr-hook x port write?) (put-structure x port write?)))
-        ((thread? x) (serial "thread" (or (thread-name x) "")))
-        ((procedure? x) (let ((name (procedure-name x))) (if name (serial "procedure" name) (serial "procedure"))))
-        ((port? x) (serial (if (input-port? x) "input-port" "output-port")))
+        ((procedure? x) (serial "procedure" (plain-name (procedure-name x))))
+        ((port? x) (serial (cond ((not (input-port? x)) "output-port") ((output-port? x) "input-output-port") (else "input-port")) (port-kind x)))
         ((hash-table? x) (serial "table"))
         ((thread-state? x) (serial (thread-state-name x)))
         ((macro-exception? x) (serial (symbol->string (exception-kind (translated x)))))
         (else (r7:write x port))))
+(define (port-kind x)                     ; what Gambit shows of a port: (string), (stdout), the name of a file
+  (cond ((source? x) (if (equal? (source-name x) '(bytes)) '(u8vector) (source-name x)))
+        ((r7:port? x) (let* ((name (|##vector-ref| (|##vector-ref| x 1) 1)) (name (if (bytevector? name) (r7:utf8->string name) name)))     ; the core's names are bytes
+                        (cond ((eq? name 'bytes) '(u8vector)) ((member name '("string" "stdin" "stdout" "stderr")) (list (string->symbol name))) (else name))))
+        (else #f)))
 (define (put-structure x port write?)
   (if (|##type?| x)
       (begin (write-string "#<type #" port) (r7:write (object->serial-number x) port) (write-char #\space port) (put (|##type-name| x) port #f) (write-char #\> port))
@@ -148,7 +157,7 @@
 (define (display x . port) (let ((port (if (pair? port) (car port) (current-output-port)))) (if (string? x) (write-string x port) (put x (as port #t) #f))))
 (define (|##write| x . port) (apply write x port))
 (define (pretty-print x . port) (apply write x port) (apply newline port))
-(define (pp x . port) (apply pretty-print x port))
+(define (pp x . port) (pretty-print x (if (pair? port) (car port) |##console-port|)))     ; not to the current output port
 (define (|##write-string| s port) (write-string s port))
 (define (|##write-char| c . port) (apply write-char c port))
 (define (write-substring s start end . port) (write-string s (if (pair? port) (car port) (current-output-port)) start end))
@@ -169,10 +178,6 @@
     result))
 (define (force-output . port)
   (let ((port (if (and (pair? port) (output-port? (car port))) (car port) (current-output-port)))) (if (source? port) (send-to-process port) (flush-output-port port))))
-(define-syntax define-same-arguments     ; (operation x [port ...])
-  (syntax-rules ()
-    ((_ ((name old) ...) text?)
-     (begin (define name (case-lambda ((x port) (old x (as port text?))) ((x) (old x (as (current-output-port) text?))) ((x port . range) (apply old x (as port text?) range)))) ...))))
 ;; A port of Gambit for bytes takes characters as well, in UTF-8; one of R7RS is for one of the two. So it becomes what it is used as: a port of Tower is
 ;; a record (lib/r7rs/ports.scm) of 1 its port in the core, 2 whether it is for text, 3 whether it is open, 4 its kind if nothing else has to be looked at.
 (define (as port text?)
@@ -182,9 +187,13 @@
       (begin (|##vector-set!| port 2 text?)
              (if (number? (|##vector-ref| port 4)) (|##vector-set!| port 4 (+ (if (r7:input-port? port) 1 3) (if text? 0 1))))))
   port)
-(define-same-arguments ((write-char r7:write-char) (write-string r7:write-string)) #t)
-(define-same-arguments ((write-u8 r7:write-u8) (write-bytevector r7:write-bytevector)) #f)
-(define newline (case-lambda (() (newline (current-output-port))) ((port) (r7:newline (as port #t)))))
+;; Written out one by one, without a clause that takes a list of arguments, which would be made at each call. That each calls itself
+;; keeps Tower from putting a copy of it into the program, which would take such a list as well.
+(define write-char (case-lambda ((x port) (r7:write-char x (if (source? port) (as port #t) (as-kind port #t)))) ((x) (write-char x (current-output-port)))))
+(define write-string (case-lambda ((x port) (r7:write-string x (if (source? port) (as port #t) (as-kind port #t)))) ((x) (write-string x (current-output-port))) ((x port start) (r7:write-string x (as port #t) start)) ((x port start end) (r7:write-string x (as port #t) start end))))
+(define write-u8 (case-lambda ((x port) (r7:write-u8 x (if (source? port) (as port #f) (as-kind port #f)))) ((x) (write-u8 x (current-output-port)))))
+(define write-bytevector (case-lambda ((x port) (r7:write-bytevector x (if (source? port) (as port #f) (as-kind port #f)))) ((x) (write-bytevector x (current-output-port))) ((x port start) (r7:write-bytevector x (as port #f) start)) ((x port start end) (r7:write-bytevector x (as port #f) start end))))
+(define newline (case-lambda ((port) (r7:newline (if (source? port) (as port #t) (as-kind port #t)))) (() (newline (current-output-port)))))
 (define (open-output-u8vector . settings) (let ((port (open-output-bytevector))) (|##vector-set!| (|##vector-ref| port 1) 1 'bytes) port))      ; a name, for `byte-port?'
 (define (open-input-u8vector . x)
   (let* ((settings (if (and (pair? x) (pair? (car x))) (car x) '())) (bytes (cond ((null? x) (bytevector)) ((pair? settings) (or (setting "init" settings) (bytevector))) (else (car x)))))
@@ -280,3 +289,15 @@
 (define (current-user-interrupt-handler . l) #f)
 (define (|##default-user-interrupt-handler|) (exit 1))
 
+(define (file-last-modification-time path) (check-system (file-stat path 1 0) 'file-last-modification-time path) (file-info-last-modification-time (file-info path)))
+(define (create-temporary-directory . l)  ; a new directory: the path given or one in TMPDIR, with -1, -2 and so on after it if that is taken
+  (let* ((x (if (pair? l) (car l) '())) (given (if (string? x) x (option path: x #f))) (mode (if (pair? x) (option (string->keyword "permissions") x #o777) #o777))
+         (prefix (path-expand (or given (path-append (getenv "TMPDIR" "/tmp") "gambit-temp")))))
+    (let loop ((i 0))
+      (let* ((path (if (= i 0) prefix (string-append prefix (number->string (- i))))) (code (make-directory path mode)))
+        (cond ((= code -17) (loop (+ i 1))) (else (check-system code 'create-temporary-directory x) path))))))
+(define (tty? port)                       ; only the standard ports can be terminals
+  (let* ((kind (port-kind port)) (fd (cond ((equal? kind '(stdin)) 0) ((equal? kind '(stdout)) 1) ((equal? kind '(stderr)) 2) (else #f))))
+    (and fd (= (os:isatty fd) 1))))
+(host-declare (c "#include <unistd.h>") (wasm ""))
+(define-host (os:isatty (fd int)) int (c "return isatty(fd);") (wasm "0"))

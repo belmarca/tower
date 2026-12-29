@@ -42,7 +42,7 @@ make_gerbil() {                         # name, directory with gerbil/: its Sche
     for m in base method contract compile inference optimize-base optimize-xform optimize-flow optimize-lift optimize-top optimize-spec optimize-ann optimize-loop \
         optimize-predicates optimize-proof optimize-inference optimize-arithmetic optimize-call optimize driver ssxi; do set -- "$@" "$l/compiler/$m~0.scm"; done
     n=$1; shift; set -- "$@" $more
-    if [ "$CONVERT" = no ] && [ -z "$more" ]; then
+    if [ "$CONVERT" = no ]; then
         program "$@" "$here/$start.scm" > "$tmp/$n.d/gerbil.scm"
         compile "$n" --gambit; return
     fi
