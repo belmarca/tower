@@ -1,0 +1,68 @@
+# Our changes to Tower
+
+[Tower](https://github.com/belmarca/tower) is a Scheme system by Marc-André Bélanger. This fork is to Gerbil what
+[our fork of Gambit](https://git.cons.io/mighty-gerbils/gambit) is: it carries what Gerbil needs before upstream has it, and Gerbil
+pins a commit of it. The table tracks what is submitted to Tower and what we maintain here.
+
+Gerbil bootstraps from Gambit, always. Tower is a back end that one can choose, for WebAssembly first.
+
+| Branch | What it is |
+|---|---|
+| `main` | upstream's `main`, unchanged |
+| `gerbil-patches` | upstream and all that Gerbil needs; this is what Gerbil pins |
+
+## Changes
+
+| Change | Where | Upstream |
+|---|---|---|
+| Correctly rounded `exp`, `log`, `expt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan` and `sqrt`, without libm | `lib/elementary.scm` | [#2](https://github.com/belmarca/tower/pull/2) |
+| A back end for WebAssembly that needs nothing but a JavaScript engine: `--wasm` | `src/backend-wasm.scm`, `src/wasm.scm`, `src/wasm-runtime.scm`, `runtime/wasm/tower.js` | [#3](https://github.com/belmarca/tower/pull/3) |
+| `eval` finds what a library passes on under another name, and what comes from `(tower core)` | `src/r7rs-compile.scm` | [#4](https://github.com/belmarca/tower/pull/4), not in this branch yet |
+| JavaScript as a host: `(js "...")` bodies of `define-host`, promises, callbacks, `(tower js)` | `src/host-js.scm`, `docs/HOST-JS.md` | [#5](https://github.com/belmarca/tower/pull/5) |
+| [Gambit mode](#gambit-mode): `--gambit` compiles Scheme written for Gambit, such as what `gxc` writes | `tests/gerbil/gambit.sld`, `tests/gerbil/gambit-*.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
+| Gambit's threads are Tower's own green threads, on one processor or several | `lib/threads.scm`, `tests/gerbil/gambit-threads.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
+| `(declare (not interrupts-enabled))`: no other thread runs meanwhile, in both back ends | `src/` | [#1](https://github.com/belmarca/tower/pull/1), draft |
+| [Smaller programs](#smaller-programs): `--small`, `--no-eval`, `--no-function-names`, `--short-backtraces`, `--keep` | `src/` | [#1](https://github.com/belmarca/tower/pull/1), draft |
+
+#1 shows all of it in one diff until the others are merged. What is left of it then will be split, too.
+
+When you add a change, commit it with its tests, and add it to this table. When upstream merges one, write that here: the next
+merge of upstream may conflict with our version, and then upstream's is the one to keep.
+
+## How the branch moves
+
+- Changes come in as pull requests here, or as merges from the branches of the upstream pull requests.
+- `main` follows upstream and is merged into `gerbil-patches`. The branch is never rebased or force-pushed: Gerbil's history pins
+  commits of it.
+- Gerbil moves its pin in a commit of its own, after its tests have passed with the new one.
+- What upstream could use goes there in pull requests that stand alone, without anything that only Gerbil needs. Upstream reviews
+  them on their own terms, so the version that lands can differ from ours.
+
+## Gambit mode
+
+`tower --gambit program.scm` compiles Scheme for Gambit as it is: its syntax, `##` primitives, `c-lambda`, ports, threads, tables,
+structures, exceptions and `eval`. Gerbil 0.19, unchanged, builds itself and its library with it. The names are defined by Tower's
+library `(gambit)`, which has no code of Gambit's.
+
+`make check-gambit-same` and `make check-gambit-mode` ask Tower what a real Gambit has been asked, and compare the answers.
+`docs/GERBIL.md` lists what differs, and how to run Gerbil's own tests.
+
+The less Gerbil asks of Gambit's names, the smaller this can be. Primitives that Gerbil's core provides by itself need nothing here.
+
+## Smaller programs
+
+A web page loads the whole program before it starts. With `--small --no-eval --no-function-names --short-backtraces`, WebAssembly
+files leave out what the program can't reach, and prefer little code to fast code where it doesn't run often. `docs/GERBIL.md` has
+the sizes.
+
+## Testing
+
+From the root of a checkout, with a C compiler and make; `check-wasm` needs node, too:
+
+    make -j2
+    make check              # Tower itself
+    make check-wasm         # the same programs in WebAssembly
+    make check-gambit-mode  # Gambit mode
+    make check-gambit-same  # the answers of a real Gambit
+
+`tests/gerbil/webapp/test.sh` builds the web app of Gerbil's tutorial and uses it in a browser. It needs a built checkout of Gerbil.
