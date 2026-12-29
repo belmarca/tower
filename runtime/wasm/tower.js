@@ -308,6 +308,11 @@
     class List { constructor(items) { this.items = items; } }
     class SchemeRef { constructor(n) { this.n = n; } }                                    // a value of Scheme that JavaScript only passes on
     class Failure { constructor(text) { this.text = text; } }
+    // An object that a text returns as it is, without host2scm, is that object to @1@ again. The program has it as this, one per object: a
+    // foreign object (host2scm) of the same one is another value, the object itself.
+    class Raw { constructor(val) { this.val = val; } }
+    const raws = new WeakMap(), raw = x => { let r = raws.get(x); if (!r) raws.set(x, r = new Raw(x)); return r; };
+    const unraw = x => x instanceof Raw ? x.val : x;
     const NULL = new List([]), ABSENT = Object.freeze({ absent: true });
     const compiled = [], objects = new Map();                 // objects: on their way, from here to the program or back
     const answers = new Map();                    // by number, until they are fetched: other threads may ask before that
@@ -316,7 +321,7 @@
     const gambitErrors = { EPERM: 1, ENOENT: 2, EINTR: 4, EIO: 5, EBADF: 9, EACCES: 13, EEXIST: 17, ENOTDIR: 20, EISDIR: 21, EINVAL: 22, ENOSPC: 28, EAGAIN: 35, ENOTEMPTY: 66 };
     const toHost = x =>
         typeof x === "number" || typeof x === "boolean" || x === undefined ? x : x === ABSENT ? null : typeof x === "bigint" ? Number(x)
-        : x instanceof Flonum || x instanceof Foreign ? x.val : x instanceof Text ? x.text : x instanceof Bytes ? x.elems
+        : x instanceof Flonum || x instanceof Foreign || x instanceof Raw ? x.val : x instanceof Text ? x.text : x instanceof Bytes ? x.elems
         : x instanceof List ? x.items.map(toHost) : Array.isArray(x) ? x.map(toHost) : x;
     const small = x => x >= -536870912 && x <= 536870911;
     const fromHost = x => {
@@ -374,8 +379,8 @@
                 case "0": return NULL;
                 case "(": return new List(many());
                 case "#": return many();
-                case "o": return objects.get(size());
-                case "g": { const n = size(), x = objects.get(n); objects.delete(n); return x; }     // given for this request only
+                case "o": return unraw(objects.get(size()));
+                case "g": { const n = size(), x = objects.get(n); objects.delete(n); return unraw(x); }     // given for this request only
                 case "S": return new Foreign(texts.ref(size()));
                 default: throw new Error("a request that means nothing");
             }
@@ -396,12 +401,12 @@
             else if (x instanceof Text) put(x.kind, utf8(x.text));
             else if (x instanceof Bytes) put("b", x.elems);
             else if (ours(x)) { referred.push(x); out.push(113); number(ours(x)); }
-            else if (typeof x === "function") object("p", x);
+            else if (typeof x === "function") object("p", raw(x));
             else if (x instanceof Foreign) { if (ours(x.val)) value(x.val); else object("o", x); }
             else if (x === NULL) out.push(48);
             else if (x === ABSENT) out.push(97);
             else if (x instanceof List || Array.isArray(x)) { const l = x.items || x; out.push(x.items ? 40 : 35); number(l.length); l.forEach(value); }
-            else object("o", new Foreign(x));
+            else object("o", raw(x));
         };
         value(x);
         return Uint8Array.from(out);
@@ -431,7 +436,7 @@
             foreign: x => new Foreign(x),
             // Objects to and from `js' values of the program. A Foreign wraps what a slot of the bridge cannot hold by itself
             taken: n => { const x = objects.get(n); objects.delete(n); return x instanceof Foreign && x.val !== null && (typeof x.val === "object" || typeof x.val === "function") ? x.val : x; },
-            give: x => { objects.set(++lastObject, x instanceof Foreign ? x : new Foreign(x)); return lastObject; },
+            give: x => { objects.set(++lastObject, x instanceof Foreign || x instanceof Raw ? x : new Foreign(x)); return lastObject; },
             // What JavaScript holds of the program, by number: each made once, and told when it is dropped
             ref: n => holding(n, () => new SchemeRef(n)),
             wrap: (f, sync, n) => {
@@ -458,7 +463,7 @@
                 return id;
             },
             string: (id, s) => arg(id, new Text("s", s)),
-            object: (id, x) => arg(id, new Foreign(x)),
+            object: (id, x) => arg(id, x instanceof Raw ? x.val : x instanceof Foreign ? x : new Foreign(x)),
             // At the address p, n bytes, for argument i. A short bytevector may be kept, such as an address: it gets a copy, and it is put back at the end
             bytes: (id, i, p, n) => {
                 const f = frames[id];

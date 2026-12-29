@@ -12,3 +12,6 @@
 "boom 7" 
 #t 
 #t 
+("five" 1 #t #t #f "five" #t #t 7) 
+("five" #t #f #t) 
+"map,function" "function,map" 2 
