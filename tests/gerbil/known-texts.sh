@@ -3,7 +3,7 @@
 cd "$(dirname "$0")" || exit 1
 root=$(cd ../.. && pwd); tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
-cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-heap.scm "$tmp"
+cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-heap.scm js-turns.scm js-input.scm "$tmp"
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit known-texts.scm --library "$root/lib/" --wasm -o known-texts.wasm) || exit 1
 out=$(node "$root/runtime/wasm/tower.js" "$tmp/known-texts.wasm"); status=$?
 echo "$out" | tail -n 20
@@ -32,6 +32,17 @@ else echo "functions, procedures and values of js forms: FAILED"; forms; exit 1;
 heap() { timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/js-heap.wasm" 2>&1; }
 if heap | cmp -s - js-heap.out; then echo "pairs, strings and symbols as texts see them: ok"
 else echo "pairs, strings and symbols as texts see them: FAILED"; heap; exit 1; fi
+# When callbacks run, and that timers and, in a page, input still get their turns
+(cd "$tmp" && "$root/build/tower-r7rs" --gambit js-turns.scm --library "$root/lib/" --wasm -o js-turns.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+turns() { timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/js-turns.wasm" 2>&1; }
+if turns | cmp -s - js-turns.out; then echo "callbacks in order, timers between them: ok"
+else echo "callbacks in order, timers between them: FAILED"; turns; exit 1; fi
+if command -v chromium > /dev/null; then
+    (cd "$tmp" && "$root/build/tower-r7rs" --gambit js-input.scm --library "$root/lib/" --wasm -o js-input.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+    input=$(timeout 90 node "$root/tests/gerbil/js-input.js" "$root/runtime/wasm/tower.js" "$tmp/js-input")
+    case $input in "one click: first second
+input served") echo "clicks in chromium, in order and between callbacks: ok" ;; *) echo "clicks in chromium: FAILED"; echo "$input"; exit 1 ;; esac
+fi
 # What JavaScript and the program hold of each other is released, and only then
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit js-memory.scm --library "$root/lib/" --wasm -o js-memory.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
 if timeout 300 node --max-old-space-size=200 "$root/runtime/wasm/tower.js" "$tmp/js-memory.wasm" >"$tmp/memory.out" 2>&1; then echo "what JavaScript holds is released: ok"

@@ -561,8 +561,20 @@
         promise.then(settle(false), settle(true));
         return p;
     };
-    const soon = G.setImmediate || (f => setTimeout(f, 0));
-    let turned = 0;                                           // when the event loop last had a turn of its own
+    // A turn of the event loop. A timer of 0 would be clamped to milliseconds in a page; a message is not.
+    const soon = G.setImmediate || (!G.MessageChannel ? f => setTimeout(f, 0) : (() => {
+        let channel = null;
+        const queue = [];
+        return f => {
+            if (!channel) { channel = new MessageChannel(); channel.port1.onmessage = () => queue.shift()(); }
+            queue.push(f);
+            channel.port2.postMessage(0);
+        };
+    })());
+    // Since when the program has run on without a turn of the event loop between: `idle' once the probe that we send when it leaves to wait
+    // has come back, so whatever wakes it after that starts a new run.
+    let began = 0, idle = false, probing = false;
+    const probe = () => { probing = false; idle = true; };
     // Run the program until it ends, or leaves
     const run = enter => {
         if (!host.failed) return turn(enter);
@@ -580,6 +592,8 @@
         running = true;
         try { enterWith(enter); } finally { running = false; }
         if (!view().getUint32(LEFT, true)) return exit(0);
+        idle = false;
+        if (turns.wait > 0 && !probing) { probing = true; soon(probe); }
         let timer = null, over = false;
         const enterAgain = () => { turns.last = Date.now(); turns.just = true; run(resume); };
         const again = woken => {
@@ -587,9 +601,10 @@
             over = true; turns.settled = null;
             if (timer !== null) clearTimeout(timer);
             // What it waited for has happened: it goes on as soon as JavaScript returns, which costs less than a turn of the event loop. Timers
-            // and input need such turns, so every few milliseconds it is one.
-            if (woken && G.queueMicrotask && Date.now() - turned < 4) G.queueMicrotask(enterAgain);
-            else soon(() => { turned = Date.now(); enterAgain(); });
+            // and input need such turns, so a run that has gone on for a few milliseconds takes one.
+            if (idle) { idle = false; began = Date.now(); }
+            if (woken && G.queueMicrotask && Date.now() - began < 4) G.queueMicrotask(enterAgain);
+            else soon(() => { began = Date.now(); enterAgain(); });
         };
         turns.settled = () => again(true);
         if (turns.wait <= 0) again(); else if (turns.wait < Infinity) timer = setTimeout(() => again(), Math.min(turns.wait, 2147483647));
