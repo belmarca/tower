@@ -77,6 +77,8 @@
            (if (string=? (car l) "--debug") (set! always-safe? #t))
            ((cdr (assoc (car l) commands)) (cadr l) (cddr l)))
           ((string=? (car l) "--wasm") (set! wasm? #t) (set! host-target 'wasm) (loop (cdr l) input output ir?))
+          ((string=? (car l) "--with-modules") (set! with-modules? #t) (loop (cdr l) input output ir?))           ; docs/SIDE-MODULES.md
+          ((and (string=? (car l) "--base") (pair? (cdr l))) (set! side-module (cadr l)) (loop (cddr l) input output ir?))    ; a module for it; R7RS only
           ((string=? (car l) "--no-function-names") (set! wasm-function-names? #f) (loop (cdr l) input output ir?))
           ((string=? (car l) "--short-backtraces") (set! short-backtraces? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--ir") (loop (cdr l) input output #t))

@@ -39,16 +39,16 @@
 (define (runtime-function name)
   (or (table-ref wasm-named name #f)
       (let* ((e (assq name wasm-runtime)) (label (string->symbol (substring (symbol->string name) 1 (string-length (symbol->string name))))) (known (assq label runtime-procedures))
-             (f (new-function (symbol->string name)
+             (f ((if side-module new-import new-function) (symbol->string name)
                               (cond (e (string-append (list->string (map (lambda (p) (string-ref (symbol->string (cadr p)) 0)) (cadr e))) ">" (caddr e)))
                                     (known (procedure-signature (cadr known)))
                                     (else (error "not in the runtime for WebAssembly:" name))))))
         (table-set! wasm-named name f)
-        (later! (lambda ()
+        (if (not side-module) (later! (lambda ()                       ; a module has it from the program
                   (set! asm-test (and e (runtime-test f e)))
                   (if e (let ((variables (append (cadr e) (cadddr e))))
                           (define-function! f (map cadr (cadddr e)) (map car variables) (cddddr e)))
-                      (define-function! f '() '() (list (missing (symbol->string label)))))))
+                      (define-function! f '() '() (list (missing (symbol->string label))))))))
         f)))
 ;; How a function written by hand tests for space, a procedure: bytes -> tree. It must have the parameters of one of the three kinds.
 (define asm-test #f)
@@ -69,7 +69,7 @@
 (define wasm-retries (make-table))       ; signature -> function
 (define wasm-restarts (make-table))      ; signature -> the other one
 (define (retry-tree f sp hp parameters bytes)      ; parameters: trees, the first two are sp and hp
-  `(return_call ,(retry-function (function-signature f)) ,sp ,hp ,@(cddr parameters) (l (fix ,(slot-of f))) ,bytes))
+  `(return_call ,(retry-function (function-signature f)) ,sp ,hp ,@(cddr parameters) ,(code-word `(l (fix ,(slot-of f))) (* 8 (slot-of f))) ,bytes))
 (define (retry-function signature)
   (or (table-ref wasm-retries signature #f)
       (let* ((n (string-length signature)) (types (list-tail (string->list (substring signature 0 (- n 1))) 2)) (k (length types)) (size (* 8 (+ k 2)))
@@ -82,7 +82,7 @@
             (lambda ()
               (define words (map (lambda (t i) (if (char=? t #\D) (boxed `(local.get ,(+ i 2))) `(local.get ,(+ i 2)))) types (iota k)))
               (set-local! sp `(i32.sub ,sp (i ,size)))
-              (out! `(i64.store 0 ,sp (l ,(+ 4 (* 8 (slot-of restart))))))
+              (out! `(i64.store 0 ,sp ,(frame-word restart)))
               (out! `(i64.store 8 ,sp (local.get ,(+ k 2))))
               (for-each (lambda (w i) (out! `(i64.store ,(* 8 (+ i 2)) ,sp ,w))) words (iota k))
               (out! `(return_call $pause ,sp ,hp (local.get ,(+ k 3))))))
@@ -129,13 +129,17 @@
 (define (word-tree w)                    ; a word of the image, as src/image.scm describes it
   (match w
     (('raw high low) `(l (raw ,high ,low)))
-    (('pointer index tag array) `(l ,(+ (if (eq? array wasm-info) info-place wasm-base) (* 8 index) tag)))
-    (('code label) `(l (fix ,(closure-code-slot label))))
-    (('other-code label) `(l (fix ,(slot-of (general-function label)))))))
+    (('pointer index tag array) (if side-module (module-pointer index tag array) `(l ,(+ (if (eq? array wasm-info) info-place wasm-base) (* 8 index) tag))))
+    (('code label) (let ((n (closure-code-slot label))) (code-word `(l (fix ,n)) (* 8 n))))
+    (('other-code label) (let ((n (slot-of (general-function label)))) (code-word `(l (fix ,n)) (* 8 n))))))
+;; The word of a slot, as frames have it.
+(define (frame-word f) (code-word `(l ,(+ 4 (* 8 (slot-of f)))) (+ 4 (* 8 (slot-of f)))))
 (define (constant-tree d)
   (cond ((fixnum? d) (if low-level? `(l ,d) `(l (fix ,d))))
         (else (word-tree (shared-constant d)))))
-(define (global-place s) `(i ,(+ wasm-base 8 (* 8 (cadr (image-symbol! c-image s))))))
+(define (global-place s)
+  (if side-module `(i32.add ,(module-symbol (cadr (image-symbol! c-image s))) (i 8))
+      `(i ,(+ wasm-base 8 (* 8 (cadr (image-symbol! c-image s)))))))
 
 (define (add-wasm-operations!)           ; those of the runtime's trees that need this file
   (table-set! asm-special 'constant (lambda (x) (constant-tree (cadr x))))
@@ -167,20 +171,23 @@
 ;; Who is to blame if something fails here: #f, this procedure; (origin spot ...), see `placed' in lower.scm; or (tree . tree), a word
 (define wasm-blamed #f)
 (define (blamed-tree)
-  (define (description word) `(l ,(+ (* 256 (cadr word)) #xB5)))
+  (define (description word) (if side-module (module-description (cadr word)) `(l ,(+ (* 256 (cadr word)) #xB5))))
   (cond ((not wasm-blamed) (description this-info))
         ((eq? (car wasm-blamed) 'tree) (cdr wasm-blamed))
         (else (description (among-descriptions (lambda () (origin-data (cdr wasm-blamed) #f)))))))
 (define (with-blame who f) (let ((before wasm-blamed)) (set! wasm-blamed who) (let ((result (f))) (set! wasm-blamed before) result)))
 (define (with-origin origin f) (if (pair? origin) (with-blame (cons 'origin origin) f) (f)))
 
-(define (code-table data)                ; puts it there. Returns how many functions it is for
+(define (code-table-rows)                ; one for each slot: (description . names), words of the image; (1 . 0); or #f
   (define rows (make-vector wasm-slot-count #f))
   (define (row! f description names) (if (function-slot f) (vector-set! rows (function-slot f) (cons description names))))
-  (define (place word) (match word (('pointer index tag _) (+ info-place (* 8 index) tag)) (('raw _ low) low) (_ 0)))
   (for-each (lambda (e) (row! (cdr e) 1 0)) (table->list wasm-restarts))
   (for-each (lambda (e) (let ((d (table-ref wasm-descriptions (car e) #f))) (if d (row! (cdr e) d no-names)))) (table->list wasm-general))
   (for-each (lambda (e) (row! (car e) (cadr e) (caddr e))) wasm-debug-entries)
+  rows)
+(define (code-table data)                ; puts it there. Returns how many functions it is for
+  (define rows (code-table-rows))
+  (define (place word) (match word (('pointer index tag _) (+ info-place (* 8 index) tag)) (('raw _ low) low) (_ 0)))
   (for-each (lambda (r)
               (cond ((not r) (put-word! data 0 0))
                     ((eq? (car r) 1) (put-word! data 0 1))
@@ -256,7 +263,10 @@
 (define (word-of a)
   (cond ((pack? a) self-tree)
         ((record? a) (if (flonum-var? a) (boxed (local-of a)) (local-of a)))
-        ((eq? (car a) 'proc) (word-tree (image-closure! c-image (cadr a))))
+        ((eq? (car a) 'proc)
+         (if (and side-module (not (table-has? parameter-counts (cadr a))))      ; the program's: the value of the variable
+             `(i64.load 0 ,(global-place (cadr a)))
+             (word-tree (image-closure! c-image (cadr a)))))
         (else (constant-tree (cadr a)))))
 (define (double-of a)
   (cond ((record? a) (if (flonum-var? a) (local-of a) (flonum-value (local-of a))))
@@ -700,7 +710,7 @@
     ((call)
      (let* ((live (map word-of (list-ref t 5))) (args (call-arguments (caddr t) (cadddr t))) (f (return-function t)))
        (set-local! sp `(i32.sub ,sp (i ,(* 8 (+ 1 (length live))))))
-       (out! `(i64.store 0 ,sp (l ,(+ 4 (* 8 (slot-of f))))))
+       (out! `(i64.store 0 ,sp ,(frame-word f)))
        (for-each (lambda (w i) (out! `(i64.store ,(* 8 (+ i 1)) ,sp ,w))) live (iota (length live)))
        (set! next-call-line #f)
        ;; The frame says already who is to blame if this is no procedure, unless %blame! knows better.
@@ -823,7 +833,7 @@
 (define (generate-wasm checked port)
   (define program (believed checked))    ; src/improve.scm: promises have served
   (define all (cddr program)) (define procs (remove low? all))
-  (set! threaded? (any (lambda (p) (eq? (cadr p) '%new-thread)) procs))
+  (set! threaded? (or with-modules? (if side-module #t #f) (any (lambda (p) (eq? (cadr p) '%new-thread)) procs)))
   (reset-backend!)
   (set! c-image (new-image (cadr program) #t))             ; one array for all but descriptions
   (set! array-of-closures (image-data c-image))
@@ -838,7 +848,9 @@
               (table-set! rest-labels (cadr p) (cadddr p))
               (table-set! parameter-counts (cadr p) (length (caddr p))))
             procs)
-  (reset-assembler! wasm-system-calls (runtime-globals 0 0 0 0 0 0))
+  (reset-assembler! (if side-module '() wasm-system-calls) (runtime-globals 0 0 0 0 0 0))
+  (set! wasm-late-calls #f)
+  (if side-module (start-side-module!))
   (add-wasm-operations!)
   (define-wasm-templates!)
   (set! wasm-runtime (make-runtime))
@@ -852,7 +864,9 @@
   (set! function-named (lambda (name) (if (pair? name) (entry-function (cadr name)) (runtime-function name))))
   (for-each write-procedure! procs)
   (for-each (lambda (s) (image-symbol! c-image (car s))) (cadr program))      ; a program may ask for these by a name that it computes
+  (if side-module (finish-side-module! port)
   (let ((start (runtime-function '_start)) (resume (runtime-function '_resume)))
+    (if with-modules? (keep-all-runtime!))
     (let loop ()
       (when (pair? wasm-todo)
         (let ((write! (car wasm-todo))) (set! wasm-todo (cdr wasm-todo)) (write!) (loop))))
@@ -879,4 +893,6 @@
         (let loop ((i 0)) (when (< i (array-size wasm-info)) (put-tree! (word-tree (vector-ref (array-words wasm-info) i))) (loop (+ i 1))))
         (let* ((table (+ info-place (* 8 (array-size wasm-info)))) (functions (code-table data)))
           (set! wasm-globals (runtime-globals (+ table (* 8 functions)) end n info-place table functions))))
-      (write-wasm port wasm-base data (+ 1 (quotient (+ wasm-base (bytes-fill data)) 65536)) (list (list "_start" 0 (function-index start)) (list "_resume" 0 (function-index resume)) (list "memory" 2 0))))))
+      (write-wasm port wasm-base data (+ 1 (quotient (+ wasm-base (bytes-fill data)) 65536))
+                  (if with-modules? (program-exports) (list (list "_start" 0 (function-index start)) (list "_resume" 0 (function-index resume)) (list "memory" 2 0)))
+                  (if with-modules? (program-sections) '()))))))

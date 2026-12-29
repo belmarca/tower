@@ -105,6 +105,20 @@ for name in memory javascript; do
         else echo "tests/wasm/$name.scm, $engine: FAILED"; : >"$tmp/failed"; fi
     done
 done
+# Side modules (docs/SIDE-MODULES.md): a program that loads more of itself. C has other modules, so the output is in a file.
+(
+    unset TOWER_LANGUAGE
+    build/tower-r7rs tests/wasm/modules.scm --library lib/ --wasm --with-modules -o "$tmp/modules.wasm" 2>"$tmp/modules.log" || exit 1
+    for m in side second; do
+        build/tower-r7rs tests/wasm/modules/$m.scm --library lib/ --wasm --base "$tmp/modules.wasm" -o "$tmp/$m.wasm" 2>>"$tmp/modules.log" || exit 1
+    done
+) || { echo "tests/wasm/modules.scm: does not compile"; tail -n 5 "$tmp/modules.log"; : >"$tmp/failed"; }
+for engine; do
+    case $engine in *jsc|*browser.py*) continue ;; esac                  # those cannot read the files of the modules yet
+    if timeout 60 $engine "$loader" "$tmp/modules.wasm" "$tmp" 2>&1 | cmp -s - tests/wasm/modules.out; then echo "tests/wasm/modules.scm, $engine: ok"
+    else echo "tests/wasm/modules.scm, $engine: FAILED"; : >"$tmp/failed"; fi
+done
+
 # The compiler, compiled to WebAssembly, compiles itself: the same bytes?
 build/tower-compiler src/main.scm --library lib/ --wasm -o "$tmp/tower.wasm" || : >"$tmp/failed"
 for engine; do

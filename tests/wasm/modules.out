@@ -1,0 +1,14 @@
+not loaded
+(loaded (a b text 2.5 #(1 2) 123456789012345678901234567890 1e300 x) 8 (program string 1.5))
+42
+((a b text 2.5 #(1 2) 123456789012345678901234567890 1e300 x) 8 (program string 1.5) #(fresh (1 2 3)) #(constant no) #(here nothing) #t a)
+(50005000 750000.5 (1) ((2 3 4) . 1) out vector-ref: not a vector:)
+((a b text 2.5 #(1 2) 123456789012345678901234567890 1e300 x) 8 (program string 1.5) #((changed xy) (1 4 9)) #(constant yyy) #(here (in the heap)) #t a)
+(50005000 750000.5 (1) ((2 3 4) . 1) out vector-ref: not a vector:)
+17
+(1 4 9)
+(4 144 (second text a) #t #((changed xy) (1 16 81)))
+error: car: not a pair: 1
+  0 in side-inner (tests/wasm/modules/side.scm:22)
+  1 in side-outer (tests/wasm/modules/side.scm:23)
+  2 in %main

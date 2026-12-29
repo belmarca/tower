@@ -48,6 +48,7 @@
 (include "wasm.scm")
 (include "wasm-runtime.scm")
 (include "backend-wasm.scm")
+(include "wasm-module.scm")
 (include "modules.scm")
 (include "exact.scm")
 (include "compile.scm")

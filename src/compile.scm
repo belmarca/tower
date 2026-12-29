@@ -363,6 +363,7 @@
 ;; The IR of code to be linked to a system that has the library already, and maybe
 ;; modules, described by the items in `library' too. These procedures can still be
 ;; inlined in ours; after that they are global variables like any other.
+(define assigned-elsewhere '())          ; variables that the program assigns, for which this is a module
 (define (compile-module library program)
   (let ((items (optimize-module library program (optional-in program))))
     (set! executable? for-executable?)   ; the main program of one
@@ -373,6 +374,7 @@
   (set! executable? #f)
   ;; `tower run' sets these variables.
   (for-each (lambda (n) (set-global-sets! (global-info n) 1)) '(command-line r7:command-line))
+  (for-each (lambda (n) (set-global-sets! (global-info n) 1)) assigned-elsewhere)
   (cdr (optimize-parts (linkable library) (append (host-setup) program) kept-names optional)))
 
 (define (check-calls x source)           ; of procedures that are not ours; `lower-call' looks at the others

@@ -4,12 +4,13 @@
 ;; static data. They become global variables, set when the program starts.
 (define literal-items '())
 (define literal-count 0)
+(define literal-prefix "literal:")       ; a module's are its own: see compile-r7rs-module
 
 (set! literal
   (lambda (x)
     (if (and (not (circular? x)) (static? x))
         (list 'quote x)
-        (let ((name (string->symbol (string-append "literal:" (number->string literal-count)))))
+        (let ((name (string->symbol (string-append literal-prefix (number->string literal-count)))))
           (set! literal-count (+ literal-count 1))
           (set-symbol-value! name x)     ; for libraries that run while we expand
           (set! literal-items (cons (list 'define name (literal-code x)) literal-items))
@@ -58,12 +59,51 @@
        %features))
 
 (define (compile-r7rs-file path)          ; returns the IR
+  (cond (side-module (compile-r7rs-module path))
+        (with-modules? (compile-r7rs-base path))
+        (else
+         (expand-r7rs-file path #t
+           (lambda (library literals program exported)
+             ;; Literals come with the library: they are there before the program starts.
+             (compile-items (append library literals)
+                            (then-exit (set-uncaught (if steps? (announce-variables (map announce-accesses program)) program)))
+                            exported))))))
+
+;; A program that side modules can be loaded into (docs/SIDE-MODULES.md): all of the library stays, and all variables can be
+;; found by name. What it assigns after its definition, a module may not take for a constant.
+(define (compile-r7rs-base path)
+  (set! keep-all? #t)
   (expand-r7rs-file path #t
     (lambda (library literals program exported)
-      ;; Literals come with the library: they are there before the program starts.
-      (compile-items (append library literals)
-                     (then-exit (set-uncaught (if steps? (announce-variables (map announce-accesses program)) program)))
-                     exported))))
+      (let ((items (set-uncaught program)) (names (make-table)))
+        (define (note-assignments! x)
+          (if (and (pair? x) (eq? (car x) 'set-global!)) (table-set! names (cadr x) #t))
+          (for-each-core note-assignments! x))
+        (set! optional-names '())
+        (for-each (lambda (i) (note-assignments! (if (eq? (car i) 'define) (caddr i) i))) (append library items))
+        (set! program-assigned (table-keys names))
+        (set! program-libraries (table-keys library-forms))
+        (compile-items (append library literals) (then-exit items)
+                       (delete-duplicates (append (defined-names library) (defined-names items) exported)))))))
+
+;; A module for such a program. The library, and the libraries that the program contains, are its: we only need to know them.
+(define (compile-r7rs-module path)
+  (set! module-interface (read-interface side-module))
+  (set! warn-unbound (lambda (symbol where) (void)))      ; what is not ours is the program's, or another module's
+  (set! literal-prefix (string-append "literal:" (number->string (content-hash (read-file path))) ":"))
+  (expand-r7rs-file path #f
+    (lambda (library literals program exported)
+      (for-each (lambda (name)
+                  (if (not (member name (caddr module-interface)))
+                      (begin (write-string "error: the program that this is a module for does not contain the library " stderr)
+                             (write name stderr) (newline stderr) (exit 65))))
+                (table-keys library-forms))
+      (set! optional-names '()) (set! kept-names '()) (set! keep-all? #t)
+      (set! assigned-elsewhere (cadr module-interface))
+      (set! library-procedures '())     ; we do not link to them: they are variables of another module
+      (compile-module (append library module-theirs) (append literals module-items)))))
+(define module-theirs '())               ; of the last expansion: what its libraries define, and its own items
+(define module-items '())
 (define (set-uncaught program) (cons '(set-global! %uncaught (global r7:uncaught)) program))
 
 (define (r7rs-library-file name library?) (split-clauses (expand-file (string-append library-directory "r7rs/" name) library?)))
@@ -170,7 +210,7 @@
       ;; Until the program or one of its libraries asks for them; or the option --r7rs does, for all programs.
       (set! complex-numbers (if (eq? compiler-language 'r7rs-strict) 'wanted 'possible))
       (set! makes-complex? #f)
-      (let* ((items (expand-program forms main)) (evaluates? (uses-eval? items))
+      (let* ((items (expand-program forms main)) (evaluates? (and (not side-module) (uses-eval? items)))
              (stubs? (and with-eval? no-eval? evaluates?))
              (eval-items (cond (stubs? (r7rs-library-file "no-eval.scm" 'in-program))
                                ((and with-eval? evaluates?) (r7rs-library-file "eval.scm" 'in-program))
@@ -182,6 +222,9 @@
         (if (and with-eval? no-eval?) (set! evaluates? #f))
         (set! optional-names (if evaluates? '() (defined-names theirs)))
         (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))
+        (when side-module
+          (set! module-theirs theirs)
+          (set! module-items (split-clauses (at-run-time items))))
         (f library
            (reverse literal-items)
            (append (if makes-complex? '((set-global! %complex-arithmetic (global %on-complex))) '()) eval-items (if evaluates? (list (what-we-contain forms items theirs main)) '()) theirs (split-clauses (at-run-time items)))

@@ -466,6 +466,32 @@
         return lastAnswer;
     }
 
+    // Side modules (docs/SIDE-MODULES.md): (%load-module path) in src/wasm-runtime.scm. The answer goes to `buffer': the closure that runs
+    // the module, 8 bytes, or why it cannot be loaded; the result is the length of that text, or 0.
+    let program;                                    // { module, exports }
+    const about = module => { const [s] = WebAssembly.Module.customSections(module, "tower"); return s ? text(new Uint8Array(s)) : ""; };
+    function loadModule(p, n, buffer, size) {
+        const path = text(bytesAt(p, n));
+        let module, sizes;
+        try {
+            const wanted = /^\(tower-base "(\d+)"/.exec(about(program.module));
+            if (!wanted) throw new Error("this program was not made for modules: see --with-modules");
+            module = new WebAssembly.Module(host.load(path));
+            sizes = /^\(tower-module "(\d+)" (\d+) (\d+)\)/.exec(about(module));
+            if (!sizes || sizes[1] !== wanted[1]) throw new Error("not a module for this program");
+        } catch (e) {
+            const message = utf8(path + ": " + String(e && (e.code || e.message) || e)).subarray(0, size);
+            bytesAt(buffer, message.length).set(message);
+            return message.length;
+        }
+        const data = program.exports.$place(Number(sizes[2])) >>> 0, table = program.exports.funcref.grow(Number(sizes[3]));
+        const instance = new WebAssembly.Instance(module, { base: program.exports,
+            module: { "data-base": data, data64: BigInt(data), "table-base": table, code64: BigInt(8 * table) } });
+        const run = instance.exports._load();
+        view().setBigInt64(buffer >>> 0, run, true);
+        return 0;
+    }
+
     const transfer = f => guarded((fd, vectors, count, result) => {
         let total = 0;
         for (let i = 0; i < count; i++) {
@@ -526,6 +552,7 @@
         // More than WASI says: where any file is, without symbolic links. And we are /proc/self/exe.
         path_readlink: guarded((directory, p, n, buffer, size, result) => {
             if (directory === -1) { put32(result, javascript(p, n, buffer, size)); return; }
+            if (directory === -2) { put32(result, loadModule(p, n, buffer, size)); return; }
             const path = pathAt(directory, p, n), real = utf8(fs.realpathSync(path === "/proc/self/exe" ? host.args[0] : path));
             if (real.length > size) throw failure("ENAMETOOLONG");
             bytesAt(buffer, size).set(real);
@@ -590,12 +617,16 @@
         },
     };
     let resume;
-    const begin = instance => { memory = instance.exports.memory; resume = instance.exports._resume; run(instance.exports._start); };
+    const begin = (module, instance) => {
+        program = { module, exports: instance.exports };
+        memory = instance.exports.memory; resume = instance.exports._resume; run(instance.exports._start);
+    };
     if (host.module) {
-        WebAssembly.instantiate(host.module, { wasi_snapshot_preview1: system }).then(begin).catch(host.failed);
+        WebAssembly.instantiate(host.module, { wasi_snapshot_preview1: system }).then(instance => begin(host.module, instance)).catch(host.failed);
         return;
     }
     if (host.idle) host.idle(() => { if (turns.settled) { host.write(2, utf8("error: the program waits for JavaScript, which has nothing left to do\n")); exit(70); } });
-    begin(new WebAssembly.Instance(new WebAssembly.Module(host.load(host.args[0])), { wasi_snapshot_preview1: system }));
+    const main = new WebAssembly.Module(host.load(host.args[0]));
+    begin(main, new WebAssembly.Instance(main, { wasi_snapshot_preview1: system }));
     if (host.loop) host.loop();
 })();

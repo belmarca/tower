@@ -133,6 +133,9 @@
 (define asm-locals '())                  ; ((name . index) ...), if it is written by hand
 (define asm-special (make-table))        ; what others add: name -> f, which gets the tree and returns another one
 (define function-named #f)               ; name -> function, set by backend-wasm.scm
+;; A side module (wasm-module.scm) learns only at the end which functions it imports, and so what number each function has: calls
+;; then keep a place of five bytes, filled in by `number-functions!'. #f: the numbers are known when a function is made.
+(define wasm-late-calls #f)              ; ((bytes position . function) ...)
 
 (define (byte! x) (put-byte! asm-code x))
 (define (unsigned! n) (put-unsigned! asm-code n))
@@ -178,7 +181,12 @@
        (let ((f (cadr x)))
          (asm-all (cddr x))
          (byte! (if (eq? (car x) 'call) 16 18))
-         (unsigned! (let ((i (and (symbol? f) (list-index (lambda (e) (eq? (car e) f)) wasm-imports)))) (or i (function-index (the-function f)))))))
+         (let ((i (and (symbol? f) (list-index (lambda (e) (eq? (car e) f)) wasm-imports))))
+           (cond (i (unsigned! i))
+                 (wasm-late-calls
+                  (set! wasm-late-calls (cons (cons asm-code (cons (bytes-fill asm-code) (the-function f))) wasm-late-calls))
+                  (for-each byte! '(128 128 128 128 0)))
+                 (else (unsigned! (function-index (the-function f))))))))
       ((return_call_indirect) (asm-all (cddr x)) (byte! 19) (unsigned! (type-index (cadr x))) (byte! 0))
       ((seq) (asm-all (cdr x)))
       (else (let ((f (table-ref asm-special (car x) #f)))
@@ -188,7 +196,20 @@
   (cond ((fixnum? n) (put-signed! b n))
         ((eq? (car n) 'fix) (put-signed-fix! b (cadr n)))
         (else (put-signed-raw! b (cadr n) (caddr n)))))
-(define (global-index name) (or (list-index (lambda (g) (eq? (car g) name)) wasm-globals) (error "WebAssembly: no such global:" name)))
+(define (global-index name)              ; a number stands for itself: a module's globals have no names
+  (if (fixnum? name) name (or (list-index (lambda (g) (eq? (car g) name)) wasm-globals) (error "WebAssembly: no such global:" name))))
+
+;; imported: functions in the order of their numbers, which come first; defined: the others. Then the calls know whom they call.
+(define (number-functions! imported defined)
+  (for-each set-function-index! imported (iota (length imported)))
+  (for-each set-function-index! defined (map (lambda (i) (+ i (length imported))) (iota (length defined))))
+  (for-each (lambda (l)
+              (let ((string (bytes-string (car l))) (position (cadr l)) (n (function-index (cddr l))))
+                (let loop ((i 0))
+                  (when (< i 5)
+                    (byte-set! string (+ position i) (bitwise-or (if (< i 4) 128 0) (bitwise-and (shift-right n (* 7 i)) 127)))
+                    (loop (+ i 1))))))
+            wasm-late-calls))
 
 ;; locals: their types, after the parameters. names: of all, or '().
 (define (define-function! f locals names statements)
@@ -205,48 +226,71 @@
 ;; ---- The module -------------------------------------------------------------------------------------
 
 (define wasm-function-names? #t)         ; --no-function-names: without the section "name"
-;; data: bytes for the memory, from address `base'. exports: ((name kind index) ...), kind 0: function, 2: memory.
-(define (write-wasm port base data pages exports)
+;; data: bytes for the memory, from address `base'. exports: ((name kind index) ...), kind 0: function, 1: table, 2: memory, 3: global.
+;; custom: ((name . string) ...), sections for the loader and the compiler.
+(define (write-wasm port base data pages exports custom)
+  (write-sections port
+    (map (lambda (e) (list "wasi_snapshot_preview1" (symbol->string (car e)) 0 (cdr e))) wasm-imports)
+    (reverse wasm-functions) wasm-slot-count pages
+    (map (lambda (g) (list (car g) (cadr g) (caddr g) #t)) wasm-globals)
+    exports '(i 1) (reverse wasm-slots) (list 'i base) data custom))
+
+;; imports: ((module name kind what) ...); what: a signature for a function (0), (type mutable?) for a global (3), #f for the table (1)
+;; and the memory (2). slots, pages: of a table and a memory of our own, or #f if they are imported.
+;; globals: ((name type value mutable?) ...). An address is (i n), or (global k) if it is known only when the module is loaded.
+(define (write-sections port imports functions slots pages globals exports element-at elements data-at data custom)
   (define out (new-bytes))
   (define (section id f)
     (let ((b (new-bytes))) (f b) (put-byte! out id) (put-unsigned! out (bytes-fill b)) (put-bytes! out b)))
   (define (many b l f) (put-unsigned! b (length l)) (for-each f l))
-  (define functions (reverse wasm-functions))
   (define types (map (lambda (f) (type-index (function-signature f))) functions))      ; before the types are written
-  (define import-types (map (lambda (e) (type-index (cdr e))) wasm-imports))
+  (define import-types (map (lambda (e) (if (= (caddr e) 0) (type-index (cadddr e)) #f)) imports))
   (define (put-type! b signature)
     (let* ((n (string-index signature #\>)) (l (string->list signature)))
       (define (put-types! l) (many b l (lambda (c) (put-byte! b (value-type c)))))
       (put-byte! b 96) (put-types! (list-head l n)) (put-types! (list-tail l (+ n 1)))))
+  (define (put-at! b at)
+    (if (eq? (car at) 'i) (begin (put-byte! b 65) (put-signed! b (cadr at))) (begin (put-byte! b 35) (put-unsigned! b (cadr at))))
+    (put-byte! b 11))
   (put-word! out 1 #x6D736100)           ; "\0asm", version 1
   (section 1 (lambda (b) (many b (reverse wasm-type-list) (lambda (s) (put-type! b s)))))
   (section 2 (lambda (b)
-               (put-unsigned! b (length wasm-imports))
-               (for-each (lambda (e t) (put-name! b "wasi_snapshot_preview1") (put-name! b (symbol->string (car e))) (put-byte! b 0) (put-unsigned! b t))
-                         wasm-imports import-types)))
+               (put-unsigned! b (length imports))
+               (for-each (lambda (e t)
+                           (put-name! b (car e)) (put-name! b (cadr e)) (put-byte! b (caddr e))
+                           (case (caddr e)
+                             ((0) (put-unsigned! b t))
+                             ((1) (put-byte! b #x70) (put-byte! b 0) (put-unsigned! b 0))        ; funcref, at least 0
+                             ((2) (put-byte! b 0) (put-unsigned! b 0))
+                             (else (put-byte! b (value-type (car (cadddr e)))) (put-byte! b (if (cadr (cadddr e)) 1 0)))))
+                         imports import-types)))
   (section 3 (lambda (b) (many b types (lambda (t) (put-unsigned! b t)))))
-  (section 4 (lambda (b) (put-byte! b 1) (put-byte! b #x70) (put-byte! b 0) (put-unsigned! b wasm-slot-count)))
-  (section 5 (lambda (b) (put-byte! b 1) (put-byte! b 0) (put-unsigned! b pages)))
+  (if slots (section 4 (lambda (b) (put-byte! b 1) (put-byte! b #x70) (put-byte! b 0) (put-unsigned! b slots))))
+  (if pages (section 5 (lambda (b) (put-byte! b 1) (put-byte! b 0) (put-unsigned! b pages))))
   (section 6 (lambda (b)
-               (many b wasm-globals
+               (many b globals
                      (lambda (g)
                        (let ((type (cadr g)) (value (caddr g)))
-                         (put-byte! b (value-type type)) (put-byte! b 1)
+                         (put-byte! b (value-type type)) (put-byte! b (if (cadddr g) 1 0))
                          (put-byte! b (if (eq? type 'i) 65 66)) (put-literal! b value) (put-byte! b 11))))))
   (section 7 (lambda (b) (many b exports (lambda (e) (put-name! b (car e)) (put-byte! b (cadr e)) (put-unsigned! b (caddr e))))))
   (section 9 (lambda (b)
-               (put-byte! b 1) (put-byte! b 0) (put-byte! b 65) (put-signed! b 1) (put-byte! b 11)
-               (many b (reverse wasm-slots) (lambda (f) (put-unsigned! b (function-index f))))))
+               (put-byte! b 1) (put-byte! b 0) (put-at! b element-at)
+               (many b elements (lambda (f) (put-unsigned! b (function-index f))))))
   (section 10 (lambda (b)
                 (many b functions
                       (lambda (f) (put-unsigned! b (bytes-fill (function-code f))) (put-bytes! b (function-code f))))))
   (section 11 (lambda (b)
-                (put-byte! b 1) (put-byte! b 0) (put-byte! b 65) (put-signed! b base) (put-byte! b 11)
+                (put-byte! b 1) (put-byte! b 0) (put-at! b data-at)
                 (put-unsigned! b (bytes-fill data)) (put-bytes! b data)))
+  (for-each (lambda (c) (section 0 (lambda (b) (put-name! b (car c)) (put-string! b (cdr c))))) custom)
   (if wasm-function-names?
       (section 0 (lambda (b)
                    (put-name! b "name")
-                   (let ((names (new-bytes)))
-                     (many names functions (lambda (f) (put-unsigned! names (function-index f)) (put-name! names (function-name f))))
+                   (let ((names (new-bytes))
+                         (imported (if wasm-late-calls (map cadr (filter (lambda (e) (= (caddr e) 0)) imports)) '())))  ; those of WASI never had names here
+                     (put-unsigned! names (+ (length imported) (length functions)))
+                     (for-each (lambda (name i) (put-unsigned! names i) (put-name! names name)) imported (iota (length imported)))
+                     (for-each (lambda (f) (put-unsigned! names (function-index f)) (put-name! names (function-name f))) functions)
                      (put-byte! b 1) (put-unsigned! b (bytes-fill names)) (put-bytes! b names)))))
   (write-string (substring (bytes-string out) 0 (bytes-fill out)) port))
