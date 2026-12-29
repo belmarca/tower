@@ -31,6 +31,10 @@
 ;;; the old one in one step when it is complete, and the entries stay where they are. Who changes a
 ;;; table must be alone with it, as with other data: use a mutex. Without one an answer may be
 ;;; wrong, but every search ends, after one round at the latest.
+;;;
+;;; On one processor, look-ups, changes and growing are under (declare (not interrupts-enabled)): no other thread of it gets in, as far
+;;; as no procedure of the program is called (its own hash function or equivalence, `equal?' of keys that are not eq?). Gerbil's
+;;; library counts on this, as with Gambit's tables. What `hash-table-update!' and the walks do with procedures of the program is not.
 
 (define-library (srfi 69)
   (export make-hash-table hash-table? alist->hash-table hash-table-equivalence-function hash-table-hash-function
@@ -38,7 +42,7 @@
           hash-table-update!/default hash-table-size hash-table-keys hash-table-values hash-table-walk hash-table-fold
           hash-table->alist hash-table-copy hash-table-merge!
           hash string-hash string-ci-hash hash-by-identity)
-  (import (scheme base) (scheme char) (scheme cxr)
+  (import (scheme base) (scheme char) (scheme cxr) (only (tower declare) declare)
           (rename (only (tower core) %hash %mix %text=? %same-texts %hash-text %hash-words %type:text text-chars string-hash symbol-hash %gc-count
                         %address-find %address-scan %address-fill!
                         fixnum? flonum? bignum? ratio? %complex? %complex-real %complex-imaginary
@@ -62,6 +66,7 @@
     (define (word-code x) (code (if (fixnum? x) x (%fxxor (symbol-hash x) 1))))
 
     (define (eq-code x)
+      (declare (not interrupts-enabled))
       (cond ((pair? x) 1)
             ((or (fixnum? x) (symbol? x)) (word-code x))
             ((char? x) (code (- -1 (char->integer x))))
@@ -69,6 +74,7 @@
             (else 1)))
     ;; Another kind of number that eqv? compares by value must be added here.
     (define (eqv-code x)
+      (declare (not interrupts-enabled))
       (cond ((or (bignum? x) (ratio? x)) (code (%hash x)))
             ((%complex? x) (code-of-parts (eqv-code (%complex-real x)) (eqv-code (%complex-imaginary x))))
             (else (eq-code x))))
@@ -78,6 +84,7 @@
     ;; keys that differ at once, but those that do not all have the same code. A position in a game is a
     ;; list of 100 nodes, and to find it, equal? has to look at all of them anyway.
     (define (equal-code x)
+      (declare (not interrupts-enabled))
       (cond ((or (pair? x) (vector? x))
              (let ((s (hash-nodes 255 x)))
                (if (eq? (%fxand s 256) 0) (code (%shift-right s 10)) (odd-code (code (%shift-right s 10))))))
@@ -88,6 +95,7 @@
     ;; s is a fixnum: bits 0-7, how many nodes we may still look at; bit 8, whether an address has been used;
     ;; bit 9, that none may be; the others, a hash code of what we have seen.
     (define (hash-nodes s x)
+      (declare (not interrupts-enabled))
       (cond ((eq? (%fxand s 255) 0) s)
             ((pair? x)
              (let ((s (blend (%wrap- s 1) 17)) (a (car x)))
@@ -118,6 +126,7 @@
     ;; The same for the same characters, however they are stored: lib/r7rs/strings.scm.
     (define (text-hash s) (or (%hash-text s %type:text) (wide-hash s)))
     (define (wide-hash s)
+      (declare (not interrupts-enabled))
       (let ((chars (text-chars s)))
         (if (bytevector? chars)
             (%hash-words chars)
@@ -128,10 +137,15 @@
                     (let ((c (char->integer (vector-ref chars i))))
                       (if (< c 256) (bytevector-u8-set! bytes i c))
                       (loop (+ i 1) (%mix (%wrap+ (%wrap* h 31) c)) (or wide? (>= c 256))))))))))
-    (define (string-code s) (code (text-hash s)))
-    (define (string-ci-code s) (string-code (string-foldcase s)))
+    (define (string-code s)
+      (declare (not interrupts-enabled))
+      (code (text-hash s)))
+    (define (string-ci-code s)
+      (declare (not interrupts-enabled))
+      (string-code (string-foldcase s)))
     ;; Numbers that are = have the same value as inexact numbers, but for the two zeros.
     (define (number-code x)
+      (declare (not interrupts-enabled))
       (cond ((not (%complex? x)) (code (%hash (+ (inexact x) 0.0))))
             ((zero? (%complex-imaginary x)) (number-code (%complex-real x)))         ; an inexact 0
             (else (code-of-parts (number-code (%complex-real x)) (number-code (%complex-imaginary x))))))
@@ -141,12 +155,16 @@
     ;; For everybody: not negative, and it stays the same when objects move. Of an object that has nothing to hash
     ;; but its address, it only says that there is one.
     (define (stable-hash x)
+      (declare (not interrupts-enabled))
       (if (or (pair? x) (vector? x))
           (%shift-right (code (%shift-right (hash-nodes 767 x) 10)) 1)
           (let ((h (equal-code x))) (if (eq? (%fxand h 1) 0) (%shift-right h 1) 7))))
     (define (within h bound) (if (null? bound) h (modulo h (car bound))))
-    (define (hash x . bound) (within (stable-hash x) bound))
+    (define (hash x . bound)
+      (declare (not interrupts-enabled))
+      (within (stable-hash x) bound))
     (define (hash-by-identity x . bound)
+      (declare (not interrupts-enabled))
       (within (if (or (pair? x) (vector? x) (string? x) (bytevector? x)) 7 (stable-hash x)) bound))
     (define (string-hash s . bound) (within (quotient (string-code s) 2) bound))
     (define (string-ci-hash s . bound) (within (quotient (string-ci-code s) 2) bound))
@@ -163,6 +181,7 @@
 
     (define (code-function f)
       (lambda (key)
+        (declare (not interrupts-enabled))
         (let ((h (f key)))
           (if (not (exact-integer? h)) (error "the hash function of a table did not return an exact integer:" h key))
           (code (%hash h)))))
@@ -181,8 +200,12 @@
     (define hole (list 'deleted))
 
     ;; Half of the index is free: there is room for size / 2 keys.
-    (define (new-index size) (let ((index (make-vector (+ size 1) -1))) (vector-set! index size #f) index))
-    (define (new-entries size) (make-vector (* 3 (quotient size 2)) #f))
+    (define (new-index size)
+      (declare (not interrupts-enabled))
+      (let ((index (make-vector (+ size 1) -1))) (vector-set! index size #f) index))
+    (define (new-entries size)
+      (declare (not interrupts-enabled))
+      (make-vector (* 3 (quotient size 2)) #f))
 
     (define (make-hash-table . options)
       (let* ((same? (if (pair? options) (car options) equal?))
@@ -243,10 +266,13 @@
          (cond ((eq? (%fxand h 1) 0) (let ((index (index-of t))) (search index t k h)))
                ((eq? h 1) (find-address t k))
                (else (find-moving t k h))))))
-    (define (place t key) (let ((h (code-of t key))) (find t key h)))
+    (define (place t key)
+      (declare (not interrupts-enabled))
+      (let ((h (code-of t key))) (find t key h)))
 
     ;; As many steps wherever things are, and whenever they move.
     (define (find-address t k)
+      (declare (not interrupts-enabled))
       (let ((mark (collections (index-of t))))
         (if (and mark (not (eq? mark (%gc-count)))) (renew-index! t)))
       (let* ((index (index-of t)) (at (%address-find index (entries-of t) k)))
@@ -254,10 +280,12 @@
             at
             (%address-scan (entries-of t) (used-of t) k))))     ; another processor has just made a collection
     (define (renew-index! t)
+      (declare (not interrupts-enabled))
       (set-index! t (make-index (hash-of t) (entries-of t) (used-of t) (- (vector-length (index-of t)) 1))))
 
     ;; A key with an address somewhere inside
     (define (find-moving t k h)
+      (declare (not interrupts-enabled))
       (let ((index (index-of t)))
         (cond ((not (collections index)) -1)
               ((eq? (collections index) (%gc-count))
@@ -269,6 +297,7 @@
               (else (find-moved t k)))))
     ;; Make a new index for the next search. This one looks through the entries, which is right whatever moves.
     (define (find-moved t k)
+      (declare (not interrupts-enabled))
       (let ((entries (entries-of t)) (used (used-of t)) (index (index-of t)))
         (if (not (eq? (collections index) (%gc-count))) (renew-index! t))
         (let loop ((at 0))
@@ -289,6 +318,7 @@
                  (loop (index-next i index))))))))
 
     (define (make-index hash entries used size)
+      (declare (not interrupts-enabled))
       (let* ((index (new-index size)) (collections (%gc-count)) (kinds (%address-fill! index entries 0 used)))
         (if (not (eq? kinds 0)) (vector-set! index size collections))   ; counted before we looked at any address
         (if (%fx< 1 kinds)
@@ -301,6 +331,7 @@
 
     ;; The entries are full: leave out the holes, and take a size of which at most half is used then.
     (define (make-room! t)
+      (declare (not interrupts-enabled))
       (let* ((old (entries-of t)) (used (used-of t)) (needed (* 4 (hash-table-size t)))
              (size (let fit ((size 8)) (if (> needed size) (fit (* 2 size)) size)))
              (entries (new-entries size)))
@@ -320,6 +351,7 @@
 
     ;; Add a key known to be absent.
     (define (add! t k h v)
+      (declare (not interrupts-enabled))
       (if (>= (used-of t) (vector-length (entries-of t))) (make-room! t))
       (let ((at (used-of t)) (entries (entries-of t)) (index (index-of t)))
         (vector-set! entries at k)
@@ -339,21 +371,27 @@
 
     (define (value-at t at) (vector-ref (entries-of t) (%wrap+ at 1)))
     (define (hash-table-ref t key . thunk)
+      (declare (not interrupts-enabled))
       (let ((at (place t key)))
         (cond ((>= at 0) (value-at t at))
               ((pair? thunk) ((car thunk)))
               (else (error "hash-table-ref: there is no such key:" key)))))
     (define (hash-table-ref/default t key default)
+      (declare (not interrupts-enabled))
       (let* ((h (code-of t key)) (at (find t key h)))
         (if (%fx< at 0) default (value-at t at))))
-    (define (hash-table-exists? t key) (>= (place t key) 0))
+    (define (hash-table-exists? t key)
+      (declare (not interrupts-enabled))
+      (>= (place t key) 0))
     (define (hash-table-set! t key value)
+      (declare (not interrupts-enabled))
       (let* ((h (code-of t key)) (at (find t key h)))
         (if (%fx< at 0)
             (add! t key h value)
             (vector-set! (entries-of t) (%wrap+ at 1) value))))
     ;; The index still leads to the hole, so that a search goes on behind it.
     (define (hash-table-delete! t key)
+      (declare (not interrupts-enabled))
       (let ((at (place t key)) (entries (entries-of t)))
         (when (%fx>= at 0)
           (vector-set! entries at hole)

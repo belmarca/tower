@@ -177,12 +177,14 @@
 ;; the characters, of which Gambit keeps 29 bits. Bytes are characters if they are ASCII.
 (define (hash-step h c) (|##fxand| (|##fx*| (|##fxxor| h c) 16777619) 4294967295))
 (define (hash-of-bytes b)
+  (declare (not interrupts-enabled))
   (let ((n (bytevector-length b)))
     (let loop ((i 0) (h 2166136261))
       (if (|##fx=| i n) (|##fxand| h 536870911)
           (let ((c (bytevector-u8-ref b i)))
             (if (|##fx<| c 128) (loop (|##fx+| i 1) (hash-step h c)) (hash-of-text (utf8->string b))))))))
 (define (hash-of-text s)
+  (declare (not interrupts-enabled))
   (let ((n (string-length s)))
     (let loop ((i 0) (h 2166136261)) (if (|##fx=| i n) (|##fxand| h 536870911) (loop (|##fx+| i 1) (hash-step h (char->integer (string-ref s i))))))))
 ;; Keywords are Tower's.
@@ -354,6 +356,7 @@
 
 ;; ---- Tables: those of SRFI 69, with an `equal?' and a hash of our own, as boxes and structures are equal if what they contain is.
 (define (content-hash x . bound)
+  (declare (not interrupts-enabled))
   (define (mix h n) (|##fxand| (|##fx+| (|##fx*| h 31) n) 536870911))
   (define (of x depth)                    ; equal ones have the same: so nothing here may tell apart what `equal?' does not
     (cond ((string? x) (hash-of-text x)) ((symbol? x) (hash x)) ((fixnum? x) (|##fxand| x 536870911))

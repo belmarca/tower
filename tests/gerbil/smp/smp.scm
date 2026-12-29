@@ -119,10 +119,10 @@
                 (loop (+ lines 1)))))))))
 
 ;; ---- What the stand-in itself changes for all threads, without a lock of the program: tables (each thread its own keys, so only their
-;; insides are shared), serial numbers and gensym. On one processor a thread may be stopped inside of a table operation: not asked there.
+;; insides are shared), serial numbers and gensym. On one processor the operations of tables are under (declare (not interrupts-enabled)),
+;; in lib/srfi/69.sld; on several, under the stand-in's lock.
 (define (stand-in)
-  (if several
-      (let ((t (make-table)) (threads 8) (rounds 20))
+      (let ((t (make-table)) (threads 8) (rounds 200))
         (run-threads threads
                      (lambda (i)
                        (times rounds (lambda (r)
@@ -137,7 +137,7 @@
         (let ((numbers (run-threads threads (lambda (i) (let loop ((k 0) (l '())) (if (< k 2000) (loop (+ k 1) (cons (object->serial-number (list i k)) l)) l)))))
               (seen (make-table)))
           (for-each (lambda (l) (for-each (lambda (n) (if (table-ref seen n #f) (fail 'number-twice n)) (table-set! seen n #t)
-                                                     (if (not (pair? (serial-number->object n #f))) (fail 'no-object n))) l)) numbers)))))
+                                                     (if (not (pair? (serial-number->object n #f))) (fail 'no-object n))) l)) numbers))))
 
 ;; ---- A thread under (declare (not interrupts-enabled)) is left to no other on its processor, but the processors still collect garbage
 ;; together: while one waits there, another allocates more than the heap holds, many times. On one processor nothing else could run: not asked.
