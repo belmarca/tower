@@ -195,9 +195,12 @@
   (2 condition-variable-name set-condition-variable-name!) (3 condition-variable-specific condition-variable-specific-set!)
   (4 waiters set-waiters!))
 (define (make-mutex . name) (new-mutex (s:make-mutex) (given name (|##void|)) #f))
+;; The mutex of Tower inside one of ours: one test of the type serves as the check and the access
+(define-syntax inner-mutex
+  (syntax-rules () ((_ m who arguments ...) (if (mutex? m) (|##vector-ref| m 1) (raise-type-error (macro-type-mutex) who (list m arguments ...) 1)))))
 (define mutex-lock!                       ; m [timeout [owner]]
   (case-lambda
-    ((m) (check mutex? macro-type-mutex mutex-lock! m 1) (let ((s (mutex-of m))) (if (eq? (s:mutex-state s) 'not-abandoned) (s:mutex-lock! s) (waiting m #f (s:mutex-lock! s)))))
+    ((m) (let ((s (inner-mutex m mutex-lock!))) (if (eq? (s:mutex-state s) 'not-abandoned) (s:mutex-lock! s) (waiting m #f (s:mutex-lock! s)))))
     ((m . l) (check mutex? macro-type-mutex mutex-lock! m 1 (car l))
              (check-limit '|#f or REAL or TIME object| mutex-lock! (cons m l) 2 (car l))
              (primordial!)
@@ -205,7 +208,7 @@
                (waiting m limit (s:mutex-lock! (mutex-of m) limit (and owner (thread-running owner))))))))
 (define mutex-unlock!                     ; m [condition variable [timeout]]
   (case-lambda
-    ((m) (check mutex? macro-type-mutex mutex-unlock! m 1) (s:mutex-unlock! (mutex-of m)) (|##void|))
+    ((m) (s:mutex-unlock! (inner-mutex m mutex-unlock!)) (|##void|))
     ((m . l) (check mutex? macro-type-mutex mutex-unlock! m 1 (car l))
              (let ((c (car l)))
                (if c (let ((limit (limit-of (given (cdr l) #f))) (t (current-thread)))
