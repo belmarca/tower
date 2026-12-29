@@ -42,7 +42,8 @@
 (define (leave-group! t)
   (if (next-of t)
       (with-groups (let ((p (prev-of t)) (n (next-of t))) (%set-record-word! p 15 n) (%set-record-word! n 14 p) (%set-record-word! t 14 #f) (%set-record-word! t 15 #f)))))
-(define (ring->list r) (let loop ((t (prev-of r)) (l '())) (if (eq? t r) l (loop (prev-of t) (cons t l)))))
+(define (ring->list r)                    ; with the lock: a thread that ends takes itself out
+  (let ((all '())) (with-groups (let loop ((t (prev-of r))) (if (not (eq? t r)) (begin (set! all (cons t all)) (loop (prev-of t)))))) all))
 (define primordial-group (new-group 'primordial #f #f '() (new-ring)))
 (define (make-thread-group . l)
   (let* ((parent (given (but-first l) (thread-thread-group (current-thread)))) (g (new-group (given l #f) parent #f '() (new-ring))))
