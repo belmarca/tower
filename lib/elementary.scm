@@ -14,8 +14,22 @@
 ;;;    M. H. Payne and R. N. Hanek, "Radian reduction for trigonometric functions" (1983), for the others.
 ;;;
 ;;; The kernels are low-level procedures (docs/LOWLEVEL.md) on doubles, so that the whole computation of one flonum
-;;; is one C function without boxes. Nothing here may be contracted to fused multiply-add (-ffp-contract=off): the sums
-;;; without loss depend on each operation being rounded by itself.
+;;; is one C function without boxes. The sums without loss depend on each operation being rounded by itself, and the same bits
+;;; everywhere do, too: so the compiler hides the products of these procedures from the C compiler, which could fuse them with a
+;;; sum (`product' in src/low.scm). Outside of them, no product that is not exact goes into a sum.
+;;;
+;;; Where 2^-68 comes from. u = 2^-53 is the error of one rounded operation. What is left out of each series is much smaller than
+;;; what the rounding of the small terms costs: these are at most 2^-14 or so of the result, and lose some u each time.
+;;;
+;;;              |r| at most   first term left out, relative   largest term that is rounded     together
+;;;    exp       2^-7.5        r^8/8!    2^-75.5               r^2/2    2^-16, a few u          2^-68
+;;;    log       2^-8.5        r^10/11   2^-88                 r^2/3    2^-18, a few u          2^-69, relative to r: near 1 the result is r;
+;;;                                                                                           elsewhere it is above 2^-9, and r^3/3 2^-27
+;;;    sin       2^-7          r^10/11!  2^-95                 r^2/6    2^-16.6, a few u        2^-68
+;;;    cos       2^-7          r^10/10!  2^-92                 r^2/2    2^-15, times sin a too  2^-67
+;;;    atan      2^-7          r^12/13   2^-87                 r^2/3    2^-15.6, a few u        2^-67
+;;;
+;;; tests/numbers/elementary.py computes the first two columns. The tables have 2^-106, the reduced angle 2^-70 or better.
 
 ;;; ---------------------------------------------------------------- Sums and products of two flonums
 
@@ -245,6 +259,9 @@
 
 ;;; ---------------------------------------------------------------- exp
 
+;; The integer nearest to x k, but for a rounding: no matter which one next to the middle, as long as it is the same everywhere
+(define-primitive (%nearest-multiple (x double) (k double)) double (flfloor (+ (* x k) 0.5)))
+
 ;; e^(x + xl) 2^-k, where n = 64 k + j is x 64/ln2 rounded, and th + tl = 2^(j/64). r = x - n ln2/64 is at most
 ;; ln2/128. ln2/64 is cut so that the products with n are exact. t: 0, or 2^(-1022 - k) when the result is subnormal;
 ;; then the sum is rounded at the place where that of the result is, as it is added to t.
@@ -264,7 +281,7 @@
                   (+ s low)))))))))
 
 (define (%exp-sum x xl)                 ; e^(x + xl), for x in -746 .. 710 and xl tiny
-  (let* ((n (flonum->fixnum (flfloor (+ (* x 92.33248261689366) 0.5))))
+  (let* ((n (flonum->fixnum (%nearest-multiple x 92.33248261689366)))
          (j (bitwise-and n 63))
          (k (shift-right (- n j) 6))
          (y (%exp-kernel x xl (fixnum->flonum n) (vector-ref %exp-table (* 2 j)) (vector-ref %exp-table (+ (* 2 j) 1))
@@ -292,7 +309,7 @@
            (let ((tail (* (* q rh)       ; rh^3/3 - rh^4/4 + ... - rh^10/10
                           (+ 0.3333333333333333 (* rh (+ -0.25 (* rh (+ 0.2 (* rh (+ -0.16666666666666666 (* rh
                              (+ 0.14285714285714285 (* rh (+ -0.125 (* rh (+ 0.1111111111111111 (* rh -0.1)))))))))))))))))
-             ;; k times the first 42 bits of ln2 is exact
+             ;; k times the first 42 bits of ln2 is exact, for |k| up to 2^11: see %log-of-parts
              (%with-sum s1 e1 (* ,k 0.6931471805598903) ,lh
                (%with-sum s2 e2 s1 rh
                  (%with-sum s3 e3 s2 (* -0.5 q)
@@ -308,11 +325,13 @@
 
 (define (%log-index m) (* 3 (- (flonum->fixnum (flfloor (+ (* m 256.) 0.5))) 181)))
 
-;; The logarithm of 2^k (m + ml), for m between sqrt(1/2) and sqrt(2)
+;; The logarithm of 2^k (m + ml), for m between sqrt(1/2) and sqrt(2). k is beyond 2048 for large exact numbers only.
 (define (%log-of-parts m ml k)
-  (let ((i (%log-index m)))
-    (%log-kernel m ml (fixnum->flonum k)
-                 (vector-ref %log-table i) (vector-ref %log-table (+ i 1)) (vector-ref %log-table (+ i 2)))))
+  (let ((i (%log-index m)) (kd (fixnum->flonum k)))
+    (%log-kernel m ml kd (vector-ref %log-table i) (vector-ref %log-table (+ i 1))
+                 (if (<= -2048 k 2048)
+                     (vector-ref %log-table (+ i 2))
+                     (+ (vector-ref %log-table (+ i 2)) (%product-error kd 0.6931471805598903))))))
 
 ;; (name m k ...): k is the exponent of the positive finite flonum x, m in sqrt(1/2) .. sqrt(2)
 (define-macro (%with-exponent x m k . body)
@@ -334,8 +353,9 @@
 
 ;;; ---------------------------------------------------------------- expt
 
-;; x^y = e^(y log x) for positive finite x and finite y, with the logarithm and the product in two flonums each.
-(define (%power-of-positive x y)
+;; x^(y + yl) = e^((y + yl) log x) for positive finite x and finite y, with the logarithm and the product in two flonums each. yl: the
+;; last bits of an exponent that is no flonum, or 0.
+(define (%power-of-positive x y yl)
   (%with-exponent x m k
     (let* ((i (%log-index m)) (k (fixnum->flonum k))
            (c (vector-ref %log-table i)) (lh (vector-ref %log-table (+ i 1))) (ll (vector-ref %log-table (+ i 2)))
@@ -343,30 +363,59 @@
            (p (* y h)))
       (cond ((> p 710.) +inf.0)
             ((< p -746.) 0.)
-            (else (%exp-sum p (+ (%product-error y h) (* y (%log-low m 0. k c lh ll)))))))))
+            (else (%exp-sum p (%power-low y yl h (%log-low m 0. k c lh ll))))))))
+(define-primitive (%power-low (y double) (yl double) (h double) (l double)) double
+  (%with-product p e y h (+ e (+ (* y l) (* yl h)))))
 
 (define (%integral? y) (= y (flfloor y)))
 (define (%odd-integral? y)             ; above 2^53 all are even
   (and (%integral? y) (< (abs y) 9007199254740992.) (not (= (* 2. (flfloor (* 0.5 y))) y))))
 
+;; (a + b)^2 as ah + al, for b tiny; a is cut once
+(define-macro (%with-square ah al a b . body)
+  `(let* ((%x ,a) (%p (* %x %x)) (%xs (* 134217729. %x)) (%xh (- %xs (- %xs %x))) (%xl (- %x %xh))
+          (%e (+ (+ (- (* %xh %xh) %p) (* 2. (* %xh %xl))) (* %xl %xl))))
+     (%with-ordered-sum ,ah ,al %p (+ %e (* 2. (* %x ,b))) ,@body)))
+
 ;; x^n for |x| in 2^-20 .. 2^20 and 0 < n <= 40, by squaring, in two flonums: the error is far below that of the
-;; logarithm, and no step can overflow. inverse: 1/x^n instead, when `down' is 1.
+;; logarithm, and no step can overflow. 1/x^n instead, when down is 1.
 (define-primitive (%small-power (x double) (n value) (down double)) double
-  (let loop ((h 1.) (l 0.) (a x) (b 0.) (n (value->word n)))
-    (if (= n 0)
-        (if (= down 0.)
-            (+ h l)
-            (let ((q (/ 1. h)))
-              (%with-product p e q h
-                (+ q (* q (- (- (- 1. p) e) (* q l)))))))
-        (%with-product p e a a
-          (let ((se (+ e (* 2. (* a b)))))
-            (%with-ordered-sum ah al p se
-              (if (= (bitwise-and n 8) 0)  ; n is a fixnum, 8 times its value in a word
-                  (loop h l ah al (shift-right (bitwise-and n -16) 1))
-                  (%with-product r re h a
-                    (%with-ordered-sum hh hl r (+ re (+ (* h b) (* l a)))
-                      (loop hh hl ah al (shift-right (bitwise-and n -16) 1)))))))))))
+  (let odd ((a x) (b 0.) (n (shift-right (value->word n) 3)))       ; a fixnum is 8 times its value in a word
+    (if (= (bitwise-and n 1) 0)
+        (%with-square ah al a b (odd ah al (shift-right n 1)))
+        (let loop ((h a) (l b) (a a) (b b) (n (shift-right n 1)))
+          (if (= n 0)
+              (if (= down 0.)
+                  (+ h l)
+                  (let ((q (/ 1. h)))
+                    (%with-product p e q h
+                      (+ q (* q (- (- (- 1. p) e) (* q l)))))))
+              (%with-square ah al a b
+                (if (= (bitwise-and n 1) 0)
+                    (loop h l ah al (shift-right n 1))
+                    (%with-product r re h ah
+                      (%with-ordered-sum hh hl r (+ re (+ (* h al) (* l ah)))
+                        (loop hh hl ah al (shift-right n 1)))))))))))
+;; x^3 for |x| in 1e-90 .. 1e90, else a NaN; x is cut once for both products.
+(define-primitive (%cube (x double)) double
+  (let ((a (if (< x 0.) (- x) x)))
+    (if (if (< 1e-90 a) (< a 1e90) #f)
+        (let* ((p (* x x)) (xs (* 134217729. x)) (xh (- xs (- xs x))) (xl (- x xh))
+               (e (+ (+ (- (* xh xh) p) (* 2. (* xh xl))) (* xl xl)))
+               (r (* p x)) (ps (* 134217729. p)) (ph (- ps (- ps p))) (pl (- p ph)))
+          (+ r (+ (+ (+ (+ (- (* ph xh) r) (* ph xl)) (* pl xh)) (* pl xl)) (* e x))))
+        (- +inf.0 +inf.0))))
+
+;; Is |x| between them? What is no number, is not.
+(define-primitive (%size-between? (x double) (low double) (high double)) value
+  (let ((a (if (< x 0.) (- x) x))) (if (< low a) (if (< a high) #t #f) #f)))
+;; y as a fixnum, if it is an integer from -40 to 40, else 0
+(define-primitive (%small-exponent (y double)) value
+  (if (< y 41.)
+      (if (> y -41.)
+          (let ((n (double->word y))) (if (= (word->double n) y) (word->value (* n 8)) (word->value 0)))
+          (word->value 0))
+      (word->value 0)))
 
 ;; With the special cases of IEEE 754 and C's pow
 (define (%flonum-power x y)
@@ -380,18 +429,23 @@
         ((infinite? x)
          (let ((r (if (> y 0) +inf.0 0.)))
            (if (and (< x 0) (%odd-integral? y)) (- r) r)))
-        ((> x 0) (%power-of-positive x y))
+        ((> x 0) (%power-of-positive x y 0.))
         ((not (%integral? y)) +nan.0)
-        ((%odd-integral? y) (- (%power-of-positive (- x) y)))
-        (else (%power-of-positive (- x) y))))
+        ((%odd-integral? y) (- (%power-of-positive (- x) y 0.)))
+        (else (%power-of-positive (- x) y 0.))))
 
 ;; x^n for a flonum x and a fixnum n, which may have more bits than a flonum
 (define (%flonum-integer-power x n)
-  (if (and (< -41 n) (< n 41) (> (abs x) 9.5367431640625e-07) (< (abs x) 1048576.) (not (eq? n 0)))
-      (%small-power x (abs n) (if (< n 0) 1. 0.))
-      (%flonum-integer-power-by-log x n)))
+  (cond ((eq? n 2) (* x x))
+        ((eq? n 3) (let ((r (%cube x))) (if (= r r) r (%flonum-integer-power-by-log x n))))
+        ((eq? n -1) (/ 1. x))
+        ((and (< -41 n) (< n 41) (not (eq? n 0)) (%size-between? x 9.5367431640625e-07 1048576.)) (%small-power x (abs n) (if (< n 0) 1. 0.)))
+        (else (%flonum-integer-power-by-log x n))))
 (define (%flonum-integer-power-by-log x n)
-  (let ((r (%flonum-power (if (%negative-sign? x) (- x) x) (fixnum->flonum n))))
+  (let* ((a (if (%negative-sign? x) (- x) x))
+         (r (if (or (<= -9007199254740992 n 9007199254740992) (not (< 0. a +inf.0)))
+                (%flonum-power a (fixnum->flonum n))
+                (let ((low (bitwise-and n 255))) (%power-of-positive a (fixnum->flonum (- n low)) (fixnum->flonum low))))))
     (if (and (%negative-sign? x) (odd? n)) (- r) r)))
 
 ;;; ---------------------------------------------------------------- sin, cos, tan
@@ -402,7 +456,7 @@
   `(let ((%y (- ,x (* ,n 1.5707963267341256))))
      (%with-sum %u %v %y (* -6.077100506303966e-11 ,n)
        (%with-sum %c %d %u (* -2.0222662487111665e-21 ,n)
-         (%with-sum ,rh ,rl %c (- (+ %v %d) (* ,n 8.478427660368931e-32)) ,@body)))))
+         (%with-sum ,rh ,rl %c (- (+ %v %d) (* ,n 8.4784276603689e-32)) ,@body)))))
 (define-primitive (%reduced-high (x double) (n double)) double (%with-reduced x n rh rl rh))
 (define-primitive (%reduced-low (x double) (n double)) double (%with-reduced x n rh rl rl))
 
@@ -518,7 +572,7 @@
 (define (%trigonometric which x)
   (cond ((< (abs x) 0.7853981633974483) (%circular which 0 x 0.))
         ((< (abs x) 1048576.)
-         (let ((n (flfloor (+ (* x 0.6366197723675814) 0.5))))
+         (let ((n (%nearest-multiple x 0.6366197723675814)))
            (%circular which (bitwise-and (flonum->fixnum n) 3) (%reduced-high x n) (%reduced-low x n))))
         ((< (abs x) +inf.0) (%reduce-large x which))
         (else +nan.0)))

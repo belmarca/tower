@@ -376,7 +376,7 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
 - [ ] `(define g h)` where h comes from another module: calls of g are still unknown there (with `--whole` they are not)
 - [x] Gerbil's expander and compiler on Tower: Gerbil builds itself, to a fixed point (docs/GERBIL.md), 28 December
 - [ ] The C is some 24 times as long as the Scheme (found with Gerbil: 6 MB, 145 MB): share paths that are now copied, shorter names, strings from a table
-- [ ] Before any port to ARM: `-ffp-contract=off`, else gcc may fuse a multiplication and an addition, and results differ between machines
+- [ ] Before any port to ARM: gcc fuses a multiplication and an addition there by default. The library's low-level procedures are safe (`ROUNDED`), but the flonum results of programs may differ between machines
 
 ## Ideas from Rust and Lean 4, for performance
 
