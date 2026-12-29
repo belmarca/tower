@@ -143,6 +143,11 @@ Instructions, against the version before all this. These were tried on the way, 
 | The direct function and the usual one share the segments behind calls that look the same | 2.6% of the lines are in segments that exist twice; this removed 175 lines of 618,000, so it went out again |
 | The variable on top of a frame moves into a hole | against the version without it: quicksort -0.2%, deriv +0.7%, matrix +0.8% |
 
+Counted, and not built, as there is too little to win (29 December):
+
+- **Allocate only on the ways that need it** (sinking; as in *partial dead code elimination*, J. Knoop, O. Rüthing, B. Steffen, 1994). An object that is made before an `if` and used in one arm only: 4 places in 92 programs.
+- **Dividing segments behind calls once more.** They are 35% of the compiler's C, some 16 lines each; entries of procedures 22%, descriptions and constants 20%, joins 8%, loops 4%, leaves 4%. There is no one large part left to halve.
+
 One detail did pay, 1.2% in the mean of 13 programs: a segment first pops its frame and then tests. Then `sp` is the same in this test and in that of a loop in the segment, and gcc needs one register less.
 
 ## What we have
@@ -233,6 +238,18 @@ The WebAssembly back end of Drew Crampsie (a pull request, not merged) shows wha
 frames; parallel assignment; loops that leave to a segment of their own; the kinds of calls; the tests and the meaning of some 150 operations; arithmetic with overflow; boxing of doubles; the layout of objects. What only the C back end has, it would get too: returns that need
 no test for space, counted loops, rare segments.
 
+### Done: what an operation tests
+
+What `vector-ref` tests before it reads stood in our sources four times, and a fifth time in the WebAssembly back end: as C, as types for the optimizer, as C for counted loops, and for the checker. If two of them disagree, the compiler relies on something that nobody has tested.
+Now it stands once, as data, in [src/checks.scm](../src/checks.scm):
+
+```scheme
+(vector-ref ((vector? 1) (%index-of? 2 1)) %vector-ref %element)
+```
+
+The first operand is a vector, and the second an index of it. `%vector-ref` is for a vector that is known to be one, `%element` for an index that is known to be good, too. The tests are operations that we have anyway, and some 12 more. From this line
+come the types that the optimizer knows afterwards, the variant that it takes, and the C. A new back end says how to do each test, not each operation.
+
 ## Against a Rube Goldberg machine
 
 1. Each IR can be printed, read back, and changed by a program ([PIPELINE.md](PIPELINE.md)), and has a checker that runs in every compilation.
@@ -254,7 +271,8 @@ What a printed form would show can be had for less: a line for each segment with
 ## Steps
 
 0. **Read back** *(done)*: `data->ir`, the inverse of what `--ir` prints, tested with the compiler itself.
-1. **Cut** *(put off until there is a second back end: see above)*: `backend-c.scm` first makes blocks and then writes them. The C stays the same, byte for byte, so this can be trusted. A checker, `--blocks` to print them.
+1. **Operations as data**: their tests *(done, src/checks.scm)*; and what they do, for those that are the same in each back end but for the names of load and store.
+1. **Cut** *(put off until the second back end is merged: see above)*: `backend-c.scm` first makes blocks and then writes them. The C stays the same, byte for byte, so this can be trusted. A checker, `--blocks` to print them.
 2. **Frames** *(done)*: save once, load late.
 3. **Share and copy** *(done, before step 1)*: with the rule of choice 3. It was built without step 1, as both decisions could be made on the tree, and gave what counts at once: less C and faster programs.
    Step 1 is still needed for all that comes after it: a printed form, a checker, a second back end, one test for space for several blocks.

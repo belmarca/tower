@@ -103,7 +103,8 @@ origin are the same. A back end can ignore it; ours for C gives `TRAP`, and the 
 
 Those of LANGUAGE.md level A, with exactly the listed number of arguments
 (arithmetic is always binary; `vector` and `%record` take any number), plus the
-variants below. `src/prims.scm` is the authoritative table.
+variants below. `src/prims.scm` is the authoritative table. What each one tests before it does its
+work, and which variant leaves out which test, is in `src/checks.scm`, as data.
 
 `(- x)` is `(%negate '-1 x)`: a multiplication, as `(- 0 x)` is wrong if x is `0.`, but
 its errors are those of `(- x)`.

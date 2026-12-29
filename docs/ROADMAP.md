@@ -358,14 +358,14 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
 - [x] `data->ir`, the inverse of `--ir`
 - [x] Variables keep their place in the frames of a procedure; what follows a join is shared, with copies for a reason: a third less C, faster programs (docs/LOWER-IR.md)
 - [x] The compilers are compiled with `--small`: nearly everything once, half the C, 40% less time in gcc (docs/LOWER-IR.md), 29 December
+- [x] What each operation tests, once and as data, for the optimizer, the checker and all back ends: src/checks.scm, 29 December
 - [ ] The lower IR as data: blocks that can be printed and checked. Put off until there is a second back end; the reasons are in docs/LOWER-IR.md
 - [ ] Before that, and for less: `--segments`, a line for each segment with its kind, frame, test for space, and what it has copies of
-- [ ] A procedure that calls something unknown and then itself: put its first segment into the one behind the call on purpose. gcc does it or not, by chance: 3% of ecraven's quicksort
+- [x] A procedure that calls something unknown and then itself, with captured variables: the segment behind the call has the loop, on purpose. gcc did it or not, by chance (docs/DIRECT.md)
 - [ ] Loops in loops that call something: the segment behind the call has a copy of both, but the outer one enters the inner one by a jump to another segment. It could go to the copy, if a variable that is bound
       again is assigned and not declared once more (nbody: +2% now, and probably less than before then)
 - [ ] A small loop is there four times (`rounds-per-test`), and all of that again in the segment that goes on after an interrupt. That one could enter the first, if it can pass the variables
 - [ ] Some 5,000 places in the C of the compiler ask whether a global variable is bound, though it always is by then: that needs a proof in the upper IR
-- [ ] A procedure that calls itself behind a call and has captured variables (`uploop` in ecraven's quicksort) is only a loop if gcc inlines it there; `know-self!` could make that certain
 - [x] Core and the IR for programs, passes of one's own, compilers for other languages (docs/COMPILER-LIBRARY.md), 29 December
 - [ ] The same in executables: they would contain the compiler, as some already contain `eval`. **Waits for the owner's decision**, as it is much code for few programs
 - [ ] The same for programs in the core language, with their modules

@@ -21,6 +21,7 @@
 (exact-library)                         ; programs that we run may use exact numbers
 (hide-program)                          ; what follows
 (include "prims.scm")
+(include "checks.scm")
 (include "declare.scm")
 (include "expand.scm")
 (include "arithmetic.scm")

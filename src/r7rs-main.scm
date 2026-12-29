@@ -19,6 +19,7 @@
 (include "../lib/r7rs/all.scm")
 (hide-program)                          ; what follows; programs that we run use the above
 (include "prims.scm")
+(include "checks.scm")
 (include "declare.scm")
 (include "expand.scm")
 (include "arithmetic.scm")

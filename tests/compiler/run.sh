@@ -69,6 +69,12 @@ CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-
 $limited "$root/tools/compile-and-run" "$here/calls.scm"
 #@ calls-checked
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/calls.scm" 2000
+#@ again
+$limited "$root/tools/compile-and-run" "$here/again.scm"
+#@ again-checked
+for options in "" --small; do
+    OPTIONS=$options CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=32768" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/again.scm" 3000
+done
 #@ clauses
 $limited "$root/tools/compile-and-run" "$here/clauses.scm" 20000
 #@ clauses-checked
