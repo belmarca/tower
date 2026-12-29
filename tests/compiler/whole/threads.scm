@@ -12,3 +12,4 @@
 (mutex-unlock! m) (thread-yield!)
 (mutex-lock! m) (set! n 'ready) (condition-variable-broadcast! c) (mutex-unlock! m)
 (write (thread-join! waits)) (newline)
+(write (thread-join! (make-thread list) (seconds->time 0) (quote past))) (newline)        ; a time before the clock began
