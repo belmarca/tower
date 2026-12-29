@@ -238,11 +238,10 @@ SEGMENT(f_main__last_of) {
         if (t_1 == NIL) {
             word t_2 = CAR(l_2);
             RETURN(t_2);
-        } else {
-            word t_3 = CDR(l_2);
-            l_2 = t_3;
-            goto last_of_1_2;
         }
+        word t_3 = CDR(l_2);
+        l_2 = t_3;
+        goto last_of_1_2;
     }
 ...
 ```
