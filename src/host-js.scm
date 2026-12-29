@@ -656,17 +656,40 @@
                    "    return {\n" (string-append* (map js-glue l)) (string-append* (map js-signature-glue (reverse js-signatures))) "    };\n};\n")))
 (define (js-module-name) (string-append "js:" (number->string (bitwise-and (content-hash (js-code)) #xFFFFFFFFFFFFFFF) 16)))
 
-(define (js-file)
+;; A body may want a static import, which must stand at the top of a module. It writes that between the lines `/*tower-import' and `*/' of a
+;; comment, with what it exports; those go into a file of their own, program.imports.js, which program.js imports as tower$imported.
+(define (js-static-imports code)
+  (let ((open "/*tower-import\n") (close "\n*/") (n (string-length code)))
+    (define (find word from)
+      (let ((k (string-length word)))
+        (let loop ((i from)) (cond ((> (+ i k) n) #f) ((string=? (substring code i (+ i k)) word) i) (else (loop (+ i 1)))))))
+    (let loop ((from 0) (found '()))
+      (let* ((a (find open from)) (b (and a (find close a))))
+        (if b
+            (loop b (cons (substring code (+ a (string-length open)) b) found))
+            (reverse found))))))
+(define (js-imports-file-name output)
+  (let ((js (js-file-name output))) (string-append (substring js 0 (- (string-length js) 3)) ".imports.js")))
+(define (js-file imports)               ; the name of the file of static imports, or #f
   (string-append "// Written by Tower next to the .wasm file: the js bodies of the program, and what converts for them. runtime/wasm/tower.js loads both.\n"
+                 (if imports (string-append "import * as tower$imported from \"./" (js-base-name imports) "\";\n") "")
                  (js-code)
                  "const tower$module = \"" (js-module-name) "\";\nexport { tower$module as module };\n"))
 
 ;; prog.wasm -> prog.js
+(define (js-base-name path)
+  (let loop ((i (- (string-length path) 1)))
+    (cond ((< i 0) path) ((char=? (string-ref path i) #\/) (substring path (+ i 1) (string-length path))) (else (loop (- i 1))))))
 (define (js-file-name output)
   (let ((n (string-length output)))
     (string-append (if (and (> n 5) (string=? (substring output (- n 5) n) ".wasm")) (substring output 0 (- n 5)) output) ".js")))
 (define (js-write-file output)
   (if (pair? js-functions)
       (if output
-          (write-file (js-file-name output) (js-file))
+          (let ((imports (js-static-imports (js-code))))
+            (if (pair? imports)
+                (write-file (js-imports-file-name output)
+                            (string-append "// Written by Tower: the static imports of the program's JavaScript, which program.js imports. A bundler builds it like any other file.\n"
+                                           (string-append* (map (lambda (s) (string-append s "\n")) imports)))))
+            (write-file (js-file-name output) (js-file (and (pair? imports) (js-imports-file-name output)))))
           (error "a program with js bodies is two files: give the name of the first with -o"))))
