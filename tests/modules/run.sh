@@ -231,7 +231,7 @@ for i in $(seq 200); do echo "(define (f$i x) (if (= x 0) (list (quote s$i) \"te
 cp large.scm lib/large.scm; echo "(export $(seq -f f%.0f 200 | tr '\n' ' '))" >>lib/large.scm
 echo '(use "lib/large.scm") (print (f1 1) (f77 1) (f199 2))' >l.scm
 parts() {   # expected-number what: how many parts are new, that with the data among them?
-    touch before; sleep 0.02; "$tower" -s l.scm -o l1 2>/dev/null
+    touch before; sleep 0.02; TOWER_STORE= "$tower" -s l.scm -o l1 2>/dev/null       # without a store they are next to the module
     n=$(find lib/$modules/large.parts -newer before -name '*.o' | wc -l); [ "$n" -le "$1" ] || fail "$n parts compiled: $2"
 }
 parts 100 "at first"; [ "$(ls lib/$modules/large.parts | wc -l)" -ge 6 ] || fail "a large module in few parts"
