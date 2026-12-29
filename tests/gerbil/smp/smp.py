@@ -5,7 +5,7 @@ import glob, os, shutil, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(HERE + "/../../..")
-TESTS = ["cas", "locks", "mailbox", "dispatch", "shared", "stand-in"]
+TESTS = ["cas", "locks", "mailbox", "dispatch", "shared", "stand-in", "quiet"]
 
 with tempfile.TemporaryDirectory(prefix="smp.") as work:
     for f in glob.glob(HERE + "/../gambit*.s*") + [HERE + "/smp.scm"]:

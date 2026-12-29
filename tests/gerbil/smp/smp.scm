@@ -139,7 +139,29 @@
           (for-each (lambda (l) (for-each (lambda (n) (if (table-ref seen n #f) (fail 'number-twice n)) (table-set! seen n #t)
                                                      (if (not (pair? (serial-number->object n #f))) (fail 'no-object n))) l)) numbers)))))
 
+;; ---- A thread under (declare (not interrupts-enabled)) is left to no other on its processor, but the processors still collect garbage
+;; together: while one waits there, another allocates more than the heap holds, many times. On one processor nothing else could run: not asked.
+(define (spin-quietly started flag)        ; without allocating
+  (declare (not interrupts-enabled))
+  (vector-set! started 0 #t)
+  (let loop () (if (not (##vector-cas! flag 0 #f #f)) (loop))))
+(define (allocate-quietly started flag)
+  (declare (not interrupts-enabled))
+  (vector-set! started 0 #t)
+  (let loop ((l '()) (n 0)) (if (not (##vector-cas! flag 0 #f #f)) (if (< n 100) (loop (cons n l) (+ n 1)) (loop '() 0)))))
+(define (quiet)
+  (if several
+      (for-each (lambda (wait)
+                  (let* ((started (vector #f)) (flag (vector #f))
+                         (waiting (make-thread (lambda () (wait started flag)))))
+                    (thread-start! waiting)
+                    (let loop () (if (not (##vector-cas! started 0 #f #f)) (begin (thread-yield!) (loop))))
+                    (run-threads 1 (lambda (i) (times 3000 (lambda (k) (make-vector 10000 k)))))
+                    (##vector-cas! flag 0 #t #f)
+                    (thread-join! waiting)))
+                (list spin-quietly allocate-quietly))))
+
 (let ((test (cadr (command-line))))
-  (cond ((assoc test (list (cons "cas" cas) (cons "locks" locks) (cons "mailbox" mailbox) (cons "dispatch" dispatch) (cons "shared" shared) (cons "stand-in" stand-in)))
+  (cond ((assoc test (list (cons "cas" cas) (cons "locks" locks) (cons "mailbox" mailbox) (cons "dispatch" dispatch) (cons "shared" shared) (cons "stand-in" stand-in) (cons "quiet" quiet)))
          => (lambda (p) ((cdr p)) (display "ok") (newline)))
         (else (fail 'no-such-test test))))
