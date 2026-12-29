@@ -210,6 +210,24 @@ for engine; do
     else echo "tests/wasm/fetch.scm, as in a page: FAILED"; : >"$tmp/failed"; fi
 done
 
+# The cold file (--cold): recorded from a run that does little, then what was not run is called. The same output as in one file, when the second
+# file can be had at once, and when it has to be waited for.
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    mkdir -p "$tmp/cold" &&
+        build/tower-r7rs tests/wasm/cold.scm --library lib/ --wasm -o "$tmp/cold/one.wasm" 2>"$tmp/cold.log" &&
+        build/tower-r7rs tests/wasm/cold.scm --library lib/ --wasm --cold-record -o "$tmp/cold/record.wasm" 2>>"$tmp/cold.log" &&
+        TOWER_PROFILE="$tmp/cold/profile" node "$loader" "$tmp/cold/record.wasm" >/dev/null &&
+        build/tower-r7rs tests/wasm/cold.scm --library lib/ --wasm --cold "$tmp/cold/profile" -o "$tmp/cold/split.wasm" 2>>"$tmp/cold.log" || exit 1
+    printf 'no-such-procedure\n' >"$tmp/cold/stale"
+    if build/tower-r7rs tests/wasm/cold.scm --library lib/ --wasm --cold "$tmp/cold/stale" -o "$tmp/cold/stale.wasm" 2>>"$tmp/cold.log"; then exit 1; fi
+    node "$loader" "$tmp/cold/one.wasm" all >"$tmp/cold/want" 2>&1; want=$?
+    for how in "node $loader" "env TOWER_COLD_ASYNC=1 node $loader" "node tests/wasm/page.js $loader"; do
+        timeout 60 $how "$tmp/cold/split.wasm" all >"$tmp/cold/got" 2>&1
+        [ $? = $want ] && cmp -s "$tmp/cold/want" "$tmp/cold/got" || exit 1
+    done
+) && echo "tests/wasm/cold.scm, split: ok" || { echo "tests/wasm/cold.scm, split: FAILED"; tail -n 5 "$tmp/cold.log"; : >"$tmp/failed"; }
+
 # The compiler, compiled to WebAssembly, compiles itself: the same bytes?
 build/tower-compiler src/main.scm --library lib/ --wasm -o "$tmp/tower.wasm" || : >"$tmp/failed"
 for engine; do

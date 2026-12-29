@@ -188,6 +188,7 @@
                           (expand-part "low.scm")
                           (if wasm? (append (expand-part "collector.scm") (expand-part "js.scm")) '())
                           (if (and wasm? (or wasm-with-modules? wasm-side-module)) (expand-part "modules.scm") '())
+                          (if (and wasm? wasm-cold-names) (expand-part "cold.scm") '())
                           (expand-part "wrappers.scm")
                           (fixed-wrappers)))))))
     (set! library-procedures (defined-names items))
@@ -343,15 +344,16 @@
        (match (caddr i) (('quote d) (or (pair? d) (vector? d))) (_ #f))))
 
 (define called-by-compiler '(%trap %detached %joined))      ; there may be calls of these that the optimizer has not seen
+(define (also-called) (if (and wasm? wasm-cold-names) (cons '%cold-wait called-by-compiler) called-by-compiler))  ; by the stubs
 
 ;; exported: names of globals to be kept, and found by name at run time.
 (define (compile-items library program exported)
   (reset-globals! library)
   (set! found-names (make-table))
-  (let* ((items (optimize library (append (host-setup) program) (append called-by-compiler exported) (optional-in program)))
+  (let* ((items (optimize library (append (host-setup) program) (append (also-called) exported) (optional-in program)))
          (exported (append exported (table-keys found-names)))
          (_ (set! executable? #t))
-         (roots (append called-by-compiler exported))
+         (roots (append (also-called) exported))
          (procs (improve (lower-program (remove constant-item? items)) (if steps? #f items) roots)))
     (cons 'program
           (cons (if (null? exported)

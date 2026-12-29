@@ -170,7 +170,7 @@
         for (let d = directory; !directories.has(d); d = above(d)) directories.add(d);
         let at = 0;
         return {
-            args: ["program.wasm"].concat(options.args || []), directory, module, failed,
+            args: ["program.wasm"].concat(options.args || []), directory, module, failed, cold: options.cold,
             // Side modules: from `files', else from the network, beside the program
             load: path => files.get(find(path)),
             fetch: async path => {
@@ -270,7 +270,8 @@
                 : await WebAssembly.compile(typeof program === "string" || program instanceof URL ? await (await fetch(program)).arrayBuffer() : program);
             // Where its modules are: beside it, if we have its address
             const base = options.base || (typeof program === "string" || program instanceof URL) && G.location && new URL(program, G.location.href);
-            return new Promise((ended, failed) => start(browserHost(module, base ? { ...options, base } : options, ended, failed)));
+            const cold = options.cold || typeof program === "string" && program.replace(/\.wasm$/, "") + ".cold.wasm";      // a split program
+            return new Promise((ended, failed) => start(browserHost(module, { ...options, ...(base && { base }), ...(cold && { cold }) }, ended, failed)));
         };
         return;
     }
@@ -588,6 +589,38 @@
         slots -= n;
         return first;
     };
+    // The cold file of a program that is split (--cold): beside it, with the same imports and what the program exports. A stub asks for it (-4):
+    // if it can be had at once it is loaded, else the thread waits (-5), while it comes.
+    let cold, coldThere = false;                  // cold: { id, module, error }
+    const coldPath = () => host.cold || modulePath(host.args[0].replace(/\.wasm$/, "") + ".cold.wasm");
+    const coldLater = G.process && G.process.env && G.process.env.TOWER_COLD_ASYNC;    // for tests: as if it could not be had at once
+    const coldFill = module => {
+        new WebAssembly.Instance(module, Object.assign({}, imported, { main: exports }));
+        coldThere = true;
+    };
+    function coldNow() {
+        if (coldThere) return 1;
+        if (!(cold && cold.module) && coldLater) return 0;
+        let module;
+        try { module = cold && cold.module || new WebAssembly.Module(host.load(coldPath())); } catch (e) { return 0; }
+        coldFill(module);
+        return 1;
+    }
+    function coldWait() {
+        if (coldThere) return 0;
+        if (cold) {
+            if (cold.error) return -1;
+            if (cold.module) { coldFill(cold.module); return 0; }
+            return cold.id;
+        }
+        const c = cold = { id: 0 };
+        const coming = expect(Promise.resolve()
+            .then(() => (host.fetch || host.load)(coldPath()))
+            .then(bytes => WebAssembly.compile(bytes))
+            .then(module => { c.module = module; }, error => { c.error = error; host.write(2, utf8("tower: " + messageOf(error) + "\n")); })
+            .then(() => { promises.delete(coming.id); }));
+        return c.id = coming.id;
+    }
     function loadModule(p, n, buffer, size) {
         const path = text(bytesAt(p, n));
         let module, sizes;
@@ -677,6 +710,8 @@
             if (directory === -1) { put32(result, javascript(p, n, buffer, size)); return; }
             if (directory === -2) { put32(result, loadModule(p, n, buffer, size)); return; }
             if (directory === -3) { put32(result, fetchModule(p, n)); return; }
+            if (directory === -4) { put32(result, coldNow()); return; }
+            if (directory === -5) { put32(result, coldWait()); return; }
             const path = pathAt(directory, p, n), real = utf8(fs.realpathSync(path === "/proc/self/exe" ? host.args[0] : path));
             if (real.length > size) throw failure("ENAMETOOLONG");
             bytesAt(buffer, size).set(real);
@@ -976,18 +1011,29 @@
         });
     };
     let resume;
+    // --cold-record: which procedures have run, written at the end to $TOWER_PROFILE, for --cold
+    const record = module => {
+        const names = WebAssembly.Module.customSections(module, "profile")[0], file = G.process && G.process.env && G.process.env.TOWER_PROFILE;
+        if (!names || !file) return;
+        process.on("exit", () => {
+            const seen = new Uint8Array(exports.memory.buffer, exports["wasm-profile"].value >>> 0);
+            const list = new TextDecoder().decode(names).split("\n").filter((name, i) => name && seen[i]);
+            process.getBuiltinModule("node:fs").writeFileSync(file, list.join("\n") + "\n");
+        });
+    };
+    let imported;                                  // what the program imports, for the cold file
     const begin = (module, instance) => {
         program = { module, exports: instance.exports }; exports = instance.exports;
-        memory = exports.memory; resume = exports._resume; run(exports._start);
+        memory = exports.memory; resume = exports._resume; record(module); run(exports._start);
     };
     if (host.module) {
         (importsFor(host.module) || Promise.resolve({ wasi_snapshot_preview1: system }))
-            .then(all => WebAssembly.instantiate(host.module, all)).then(instance => begin(host.module, instance)).catch(host.failed);
+            .then(all => WebAssembly.instantiate(host.module, imported = all)).then(instance => begin(host.module, instance)).catch(host.failed);
         return;
     }
     if (host.idle) host.idle(() => { if (turns.settled) { host.write(2, utf8("error: the program waits for JavaScript, which has nothing left to do\n")); exit(70); } });
     const main = new WebAssembly.Module(host.load(host.args[0])), later = importsFor(main);
-    const instantiate = all => begin(main, new WebAssembly.Instance(main, all));
+    const instantiate = all => begin(main, new WebAssembly.Instance(main, imported = all));
     if (!later) instantiate({ wasi_snapshot_preview1: system });
     else later.then(instantiate, e => { host.write(2, utf8("tower: " + messageOf(e) + "\n")); host.exit(70); });
     if (host.loop) host.loop();

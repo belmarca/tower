@@ -146,12 +146,13 @@
       `(i ,(+ wasm-base 8 (* 8 (cadr (image-symbol! c-image s)))))))
 
 (define (wasm-add-operations!)           ; those of the runtime's trees that need this file
+  (define (named x) (if (pair? x) (set! wasm-rooted (cons (cadr x) wasm-rooted))) (wasm-function-named x))  ; a procedure that the runtime calls
   (table-set! wasm-asm-special 'constant (lambda (x) (wasm-constant-tree (cadr x))))
   (table-set! wasm-asm-special 'test-space (lambda (x) (wasm-asm-test (cadr x) #f)))
   (table-set! wasm-asm-special 'test-space-quiet (lambda (x) (wasm-asm-test (cadr x) #t)))
   (table-set! wasm-asm-special 'start-over (lambda (x) (car (caddr (wasm-asm-test (cadr x) #f)))))        ; without a test: see $pause
-  (table-set! wasm-asm-special 'code (lambda (x) `(l ,(+ 4 (* 8 (wasm-slot-of (wasm-function-named (cadr x))))))))
-  (table-set! wasm-asm-special 'entry (lambda (x) `(l (fix ,(wasm-slot-of (wasm-function-named (cadr x))))))))
+  (table-set! wasm-asm-special 'code (lambda (x) `(l ,(+ 4 (* 8 (wasm-slot-of (named (cadr x))))))))
+  (table-set! wasm-asm-special 'entry (lambda (x) `(l (fix ,(wasm-slot-of (named (cadr x))))))))
 
 ;; ---- For debuggers ----------------------------------------------------------------------------------------------
 
@@ -844,6 +845,7 @@
 (define (wasm-generate checked port)
   (define program (believed checked))    ; src/improve.scm: promises have served
   (define all (cddr program)) (define procs (remove low? all))
+  (define candidates (make-table))        ; --cold: the names of the program's procedures
   (set! wasm-threaded? (or wasm-with-modules? (if wasm-side-module #t #f) (any (lambda (p) (eq? (cadr p) '%new-thread)) procs)))
   (reset-backend!)
   (set! c-image (new-image (cadr program) #t))             ; one array for all but descriptions
@@ -861,7 +863,16 @@
             procs)
   (set! wasm-import-place js-import-place)
   (wasm-reset-assembler! (if wasm-side-module '() (append wasm-system-calls (js-imports))) (wasm-runtime-globals 0 0 0 0 0 0))
-  (set! wasm-late-calls #f)
+  (set! wasm-late-calls (if (and (wasm-splitting?) wasm-cold-names) '() #f))
+  (set! wasm-prologue #f) (set! wasm-note-calls #f)
+  (if (wasm-splitting?)
+      (begin
+        (wasm-cold-reset!)
+        (set! wasm-globals (append wasm-globals (wasm-cold-globals 0)))
+        (for-each (lambda (p) (table-set! candidates (symbol->string (cadr p)) #t)) procs)
+        (if wasm-cold-record?
+            (set! wasm-prologue (lambda (f) (wasm-record-statements candidates (wasm-function-name f))))
+            (set! wasm-note-calls wasm-note-calls!))))
   (if wasm-side-module (wasm-start-side-module!))
   (wasm-add-operations!)
   (wasm-define-templates!)
@@ -881,10 +892,22 @@
   (let ((start (wasm-runtime-function '_start)) (resume (wasm-runtime-function '_resume))
         (back (and (pair? js-signatures) (wasm-runtime-function '_back))))
     (if wasm-with-modules? (wasm-keep-all-runtime!))
-    (let loop ()
-      (when (pair? wasm-todo)
-        (let ((write! (car wasm-todo))) (set! wasm-todo (cdr wasm-todo)) (write!) (loop))))
-    (let* ((array (image-data c-image)) (symbols (map cdr (table->list (image-symbols c-image)))) (data (wasm-new-bytes)))
+    (if (and (wasm-splitting?) wasm-cold-names) (begin (wasm-runtime-function '$wasm-cold-now) (wasm-entry-function '%cold-wait)))
+    (wasm-run-todo!)
+    (let* ((split (if (and (wasm-splitting?) wasm-cold-names)
+                      (begin
+                        ;; all closures of the data, so that all slots that others hold are known
+                        (let again ((size -1))
+                          (let ((now (array-size (image-data c-image))))
+                            (when (or (pair? wasm-todo) (not (= size now)))
+                              (let loop ((i 0)) (when (< i now) (wasm-word-tree (vector-ref (array-words (image-data c-image)) i)) (loop (+ i 1))))
+                              (wasm-run-todo!)
+                              (again now))))
+                        (wasm-make-stubs! (wasm-cold-procedures candidates procs (reverse wasm-functions)
+                                            (lambda (f) (or (table-ref wasm-named (string->symbol (wasm-function-name f)) #f)
+                                                            (string-prefix? "retry " (wasm-function-name f)) (string-prefix? "restart " (wasm-function-name f)))))))
+                      #f))
+           (array (image-data c-image)) (symbols (map cdr (table->list (image-symbols c-image)))) (data (wasm-new-bytes)))
       ;; Closures in the data can be the only ones to mention a function; so words are made until there is nothing new.
       (define (words) (let loop ((i 0) (l '())) (if (< i (array-size array)) (loop (+ i 1) (cons (wasm-word-tree (vector-ref (array-words array) i)) l)) (reverse l))))
       (define trees
@@ -905,10 +928,21 @@
         (for-each (lambda (w) (put-tree! (wasm-word-tree w))) all-symbols)
         (set! wasm-info-place (+ end (* 8 n)))
         (let loop ((i 0)) (when (< i (array-size wasm-info)) (put-tree! (wasm-word-tree (vector-ref (array-words wasm-info) i))) (loop (+ i 1))))
-        (let* ((table (+ wasm-info-place (* 8 (array-size wasm-info)))) (functions (wasm-code-table data)))
-          (set! wasm-globals (wasm-runtime-globals (+ table (* 8 functions)) end n wasm-info-place table functions))))
-      (wasm-write port wasm-base data (+ 1 (quotient (+ wasm-base (wasm-bytes-fill data)) 65536))
-                  (if wasm-with-modules? (wasm-program-exports)
-                      (append (list (list "_start" 0 (wasm-function-index start)) (list "_resume" 0 (wasm-function-index resume)) (list "memory" 2 0))
-                              (if back (list (list "_back" 0 (wasm-function-index back))) '())))
-                  (if wasm-with-modules? (wasm-program-sections) '()))))))
+        (let* ((table (+ wasm-info-place (* 8 (array-size wasm-info)))) (functions (wasm-code-table data))
+               (record (+ table (* 8 functions)))
+               (record-bytes (if wasm-cold-record? (* 8 (quotient (+ (length wasm-recorded) 7) 8)) 0)))
+          (let loop ((i 0)) (when (< i (quotient record-bytes 8)) (wasm-put-word! data 0 0) (loop (+ i 1))))
+          (set! wasm-globals (wasm-runtime-globals (+ record record-bytes) end n wasm-info-place table functions))
+          (if (wasm-splitting?) (set! wasm-globals (append wasm-globals (wasm-cold-globals record))))))
+      (let ((pages (+ 1 (quotient (+ wasm-base (wasm-bytes-fill data)) 65536)))
+            (entry-points (lambda () (append (list (list "_start" 0 (wasm-function-index start)) (list "_resume" 0 (wasm-function-index resume)) (list "memory" 2 0))
+                                             (if back (list (list "_back" 0 (wasm-function-index back))) '())))))
+      (if split
+          (wasm-write-split split port (wasm-cold-file-name wasm-output-name) data pages entry-points)
+      (wasm-write port wasm-base data pages
+                  (cond (wasm-with-modules? (wasm-program-exports))
+                        (wasm-cold-record? (cons (list "wasm-profile" 3 (wasm-global-index 'wasm-profile)) (entry-points)))
+                        (else (entry-points)))
+                  (cond (wasm-with-modules? (wasm-program-sections))
+                        (wasm-cold-record? (list (cons "profile" (string-append* (map (lambda (name) (string-append name "\n")) (reverse wasm-recorded))))))
+                        (else '())))))))))

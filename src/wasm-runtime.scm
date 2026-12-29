@@ -30,6 +30,11 @@
 ;; Side modules (wasm-module.scm, docs/SIDE-MODULES.md). Both #f: the program is one file.
 (define wasm-with-modules? #f)                ; --with-modules: modules can be loaded into the program
 (define wasm-side-module #f)                  ; --base file: this is a module for that program
+;; The cold file (wasm-cold.scm). Both #f: all is in one.
+(define wasm-cold-names #f)              ; --cold file: the names of the procedures that are not cold
+(define wasm-cold-record? #f)            ; --cold-record: the program notes which run
+(define wasm-output-name #f)             ; of the program: the cold file is beside it
+(define (wasm-cold-globals record) `((wasm-cold-there i 0 #t) (wasm-profile i ,record #f)))
 (define wasm-library-entries '())             ; a program for modules: names of the library that it never assigns, so that modules can call them directly
 (define wasm-module-needs '())                ; a module: the names of the library that its code mentions, for --keep of its program
 (define wasm-module-kept #f)                 ; a module for a program made with --keep: the names of that list, a table
@@ -159,6 +164,7 @@
       (else f)))
   (map hand-written
    (append (if (or wasm-with-modules? wasm-side-module) (wasm-module-runtime) '())
+           (if wasm-cold-names (wasm-cold-runtime) '())
    `(;; ---- Start and end
      (_start () "" ((sp i) (hp i) (k i) (end i))
        (global.set free-place (global.get data-end)) (global.set free-place-end (i32.shl (memory.size) (i 16)))

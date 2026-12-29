@@ -213,16 +213,21 @@
             wasm-late-calls))
 
 ;; locals: their types, after the parameters. names: of all, or '().
+(define wasm-prologue #f)                 ; --cold-record: f -> statements that come first in it
+(define wasm-note-calls #f)               ; with --cold: f and the late calls before it was assembled
 (define (wasm-define-function! f locals names statements)
   (define code (wasm-new-bytes))
+  (define calls-before wasm-late-calls)
   (wasm-put-unsigned! code (length locals))
   (for-each (lambda (t) (wasm-put-byte! code 1) (wasm-put-byte! code (wasm-value-type t))) locals)
   (set! wasm-asm-code code) (set! wasm-asm-labels '())
   (set! wasm-asm-locals (map cons names (iota (length names))))
+  (if wasm-prologue (wasm-asm-all (wasm-prologue f)))
   (wasm-asm-all statements)
   (wasm-byte! 0)                              ; unreachable: all ways end before
   (wasm-byte! 11)
-  (set-wasm-function-code! f code))
+  (set-wasm-function-code! f code)
+  (if wasm-note-calls (wasm-note-calls f calls-before)))
 
 ;; ---- The module -------------------------------------------------------------------------------------
 
@@ -277,15 +282,19 @@
                          (wasm-put-byte! b (wasm-value-type type)) (wasm-put-byte! b (if (cadddr g) 1 0))
                          (wasm-put-byte! b (if (eq? type 'i) 65 66)) (wasm-put-literal! b value) (wasm-put-byte! b 11))))))
   (section 7 (lambda (b) (many b exports (lambda (e) (wasm-put-name! b (car e)) (wasm-put-byte! b (cadr e)) (wasm-put-unsigned! b (caddr e))))))
-  (section 9 (lambda (b)
-               (wasm-put-byte! b 1) (wasm-put-byte! b 0) (put-at! b element-at)
-               (many b elements (lambda (f) (wasm-put-unsigned! b (wasm-function-index f))))))
+  (section 9 (lambda (b)                          ; element-at #f: elements is a list of segments (slot . functions)
+               (define (segment at functions)
+                 (wasm-put-byte! b 0) (put-at! b at)
+                 (many b functions (lambda (f) (wasm-put-unsigned! b (wasm-function-index f)))))
+               (if element-at
+                   (begin (wasm-put-byte! b 1) (segment element-at elements))
+                   (many b elements (lambda (s) (segment (list 'i (car s)) (cdr s)))))))
   (section 10 (lambda (b)
                 (many b functions
                       (lambda (f) (wasm-put-unsigned! b (wasm-bytes-fill (wasm-function-code f))) (wasm-put-bytes! b (wasm-function-code f))))))
-  (section 11 (lambda (b)
-                (wasm-put-byte! b 1) (wasm-put-byte! b 0) (put-at! b data-at)
-                (wasm-put-unsigned! b (wasm-bytes-fill data)) (wasm-put-bytes! b data)))
+  (if data (section 11 (lambda (b)
+                         (wasm-put-byte! b 1) (wasm-put-byte! b 0) (put-at! b data-at)
+                         (wasm-put-unsigned! b (wasm-bytes-fill data)) (wasm-put-bytes! b data))))
   (for-each (lambda (c) (section 0 (lambda (b) (wasm-put-name! b (car c)) (wasm-put-string! b (cdr c))))) custom)
   (if wasm-function-names?
       (section 0 (lambda (b)

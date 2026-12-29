@@ -46,6 +46,7 @@
 (include "wasm-runtime.scm")
 (include "backend-wasm.scm")
 (include "wasm-module.scm")
+(include "wasm-cold.scm")
 (include "ir-check.scm")
 (include "ir-data.scm")
 (include "modules.scm")
