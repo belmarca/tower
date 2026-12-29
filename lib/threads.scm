@@ -328,9 +328,10 @@
 (define (%other-room? x) #f)
 (define (%adopt! mutex? room?) (set! %other-mutex? mutex?) (set! %other-room? room?))
 ;; Who holds it? What was locked before there were threads (#t) belongs to the main thread.
-(define (mutex-owner m) (mutex-state m) (%owner m))     ; the first checks that it is one
-(define (%owner m)
-  (let* ((state (%state m)) (owner (if (pair? state) (car state) state)))
+(define (mutex-owner m) (%holder (mutex-state m)))
+(define (%owner m) (%holder (%state m)))
+(define (%holder state)
+  (let ((owner (if (pair? state) (car state) state)))
     (if (eq? owner #t) (or %main-thread #t) owner)))
 (define (%mine? m) (eq? (mutex-owner m) (or (%thread) #t)))
 ;; For those who clean up after an error, and cannot know how far we had got.
@@ -473,7 +474,7 @@
     (%lock! m)
     (not late?)))
 
-(define (notify-one! room) (waiting-room-queue room) (%notify-one! room))
+(define (notify-one! room) (if (not (waiting-room? room)) (waiting-room-queue room)) (%notify-one! room))     ; that fails
 (define (%notify-one! room)
   (let ((state (%state room)))
     (if (not (%queue-empty? state))
@@ -483,7 +484,7 @@
               (begin (%ready! (%queue-first q)) (%let-go!))
               (begin (%let-go!) (%notify-one! room)))))))
 
-(define (notify-all! room) (waiting-room-queue room) (%notify-all! room))
+(define (notify-all! room) (if (not (waiting-room? room)) (waiting-room-queue room)) (%notify-all! room))
 (define (%notify-all! room)
   (let ((state (%state room)))
     (%hold!)
