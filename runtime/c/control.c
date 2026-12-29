@@ -181,8 +181,8 @@ static void fetch_stack(struct processor *P)
     while (wanted && P->sp[0] == CODE(rt_underflow)) {
         word *sp = P->sp, k = SAVED(1), *image = STACK_IMAGE(k), *end = image + IMAGE_WORDS(k), *from = image + UNFIX(SAVED(2));
         word *to = (size_t)(end - from) > wanted ? from + wanted : end;
-        while (to < end && TAG_OF(*to) != TAG_CODE) to++;
-        if (to < end && *to == CODE(rt_underflow)) to = end;            /* as in rt_underflow */
+        for (; to < end && TAG_OF(*to) != TAG_CODE; to++) {}            /* whole frames, and with the last one */
+        if (to < end && *to == CODE(rt_underflow)) to = end;            /* what it leads to: as in rt_underflow */
         size_t n = to - from;
         if ((size_t)(sp - P->hp) < n + RESERVE) return;
         if (to < end) SAVED(2) = FIX(to - image);                       /* the frame stays, for what is left */
