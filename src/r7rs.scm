@@ -649,13 +649,18 @@
 (define (there? path)                    ; that there is no such file is something to depend on, too
   (or (r7:file-exists? (utf8->text path)) (begin (note-file path #f) #f)))
 (define gambit-paths '())                ; the files that were read as Gambit reads: the program, and what it includes
-;; Where a file says (declare (not safe)), its for-each is Gambit's that checks nothing: it ends at whatever is not a pair. Renamed in place,
-;; which keeps the positions.
-(define (unchecked-for-each! forms)
+;; What a file written for Gambit says as a whole. Where it has (declare (not safe)), its for-each is Gambit's that checks nothing: it ends at
+;; whatever is not a pair. Renamed in place, which keeps the positions.
+(define (gambit-file forms)
   (define (walk x f) (if (pair? x) (begin (f x) (walk (car x) f) (walk (cdr x) f))))
   (define unsafe? #f)
-  (walk forms (lambda (x) (if (and (eq? (car x) 'declare) (pair? (cdr x)) (member '(not safe) (cdr x))) (set! unsafe? #t))))
-  (if unsafe? (walk forms (lambda (x) (if (eq? (car x) 'for-each) (set-car! x (string->symbol "##for-each")))))))
+  (define c? #f)
+  (walk forms (lambda (x)
+                (cond ((and (eq? (car x) 'declare) (pair? (cdr x)) (member '(not safe) (cdr x))) (set! unsafe? #t))
+                      ((memq (car x) '(c-declare c-lambda c-define-type c-initialize)) (set! c? #t)))))
+  (if unsafe? (walk forms (lambda (x) (if (eq? (car x) 'for-each) (set-car! x (string->symbol "##for-each"))))))
+  ;; A file with C: what its static functions and macros are called holds only in it, see tests/gerbil/gambit-c.scm.
+  (if c? (cons (list (string->symbol "##c-module")) forms) forms))
 (define (read-source-file path fold? . gambit)
   (let* ((gambit? (and (pair? gambit) (car gambit) #t))
          (port (%make-input path (%open-file path 0) (make-string 4096 0) 0))
@@ -667,7 +672,7 @@
     (let loop ((forms '()))
       (if (%r7-more? reader)
           (loop (cons (%read-next reader) forms))
-          (begin (close-input-port port) (if gambit? (unchecked-for-each! forms)) (reverse forms))))))
+          (begin (close-input-port port) (let ((forms (reverse forms))) (if gambit? (gambit-file forms) forms)))))))
 
 (define-r7rs-macro 'syntax-error
   (lambda (x)

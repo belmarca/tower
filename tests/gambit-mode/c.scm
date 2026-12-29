@@ -1,0 +1,32 @@
+;; c.scm: c-lambda, c-declare, c-define-type, c-initialize and ##c-code, the C of Gambit. Gambit compiles this to C to answer.
+;; Each question is (show n datum). cpart.scm is a module that stands before it: Gambit compiles it on its own, run.py includes it.
+(declare (extended-bindings))
+(define (show n x)
+  (write n) (display " ") (write x) (newline))
+
+(c-declare "#include <stdlib.h>\n#include <stdio.h>\n#include <string.h>\nstatic int helper(int x) { return x + 1; }\n#define times2 helper")
+(c-declare "static int same_one(void)\n{ return 7; }")
+(define one (c-lambda (int) int "___return(times2(___arg1));"))
+(define same1 (c-lambda () int "same_one"))
+(c-declare "static int initialized;")
+(c-initialize "initialized = 5;")
+(define init-value (c-lambda () int "___return(initialized);"))
+(define (boxed x) (##c-code "___RESULT = ___F64BOX(___F64UNBOX(___ARG1) * 2);" x))
+(define (next x) (##c-code "___RESULT = ___FIX(___INT(___ARG1) + 1);" x))
+
+(c-define-type FILE "FILE")
+(c-define-type FILE* (pointer FILE (FILE*)))
+(define tmp (c-lambda () FILE* "___return(tmpfile());"))
+(define big (c-lambda (unsigned-int64) unsigned-int64 "___return(___arg1 + 1);"))
+(define small (c-lambda (int64) int64 "___return(___arg1 - 1);"))
+(define count (c-lambda (nonnull-UTF-8-string-list) int "int i = 0; while (___arg1[i]) i++; ___return(i);"))
+(define length-of (c-lambda (char-string) size_t "___return(___arg1 ? strlen(___arg1) : 0);"))
+(define half (c-lambda (double) double "___return(___arg1 / 2);"))
+(define env (c-lambda (char-string) char-string "getenv"))
+
+(show 1 (list (one 1) (two 1) (same1) (same2) (init-value) (times2 4)))
+(show 2 (list (boxed 2.5) (next 1)))
+(show 3 (foreign? (tmp)))
+(show 4 (list (big 100000000000000000) (big 18446744073709551614) (small -100000000000000000)))
+(show 5 (list (count '("a" "bb")) (count '()) (length-of "abc") (length-of #f) (half 3.) (env "NO_SUCH_VARIABLE_HERE")))
+(show 6 (map (c-lambda (int int) int "___return(___arg1 * ___arg2);") '(2 3) '(4 5)))

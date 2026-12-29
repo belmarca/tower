@@ -3,7 +3,14 @@
 ;; u8vectors are bytevectors, and f64vectors are Tower's. Of the others the library of Gerbil has literals, and little else: each is
 ;; a record of its subtype and an ordinary vector, or a bytevector if they have 64 bits, as C code takes them from there (gambit.h). An element of an
 ;; f32vector is a flonum rounded to 32 bits.
-(define-record-type number-vector (new-number-vector kind elements) number-vector? (kind number-vector-kind) (elements number-vector-elements))
+(define new-number-vector make-%number-vector)        ; the record of the core: literals are of it
+(define number-vector? %number-vector?)
+(define number-vector-kind %number-vector-kind)
+(define (number-vector-elements x)                    ; of 64 bits they are bytes, made when first asked for
+  (let ((e (%number-vector-elements x)))
+    (if (and (> (%number-vector-kind x) 26) (vector? e))
+        (let ((b (list->elements (vector->list e) (%number-vector-kind x)))) (set-%number-vector-elements! x b) b)
+        e)))
 (define (number-vector-of? x kind) (and (number-vector? x) (= (number-vector-kind x) kind)))
 (define (elements-of x kind who args) (if (number-vector-of? x kind) (number-vector-elements x) (raise-type-error (cadr (assv kind number-vector-types)) who args 1)))
 (define (check-index i n who args) (exact-integer who i args 2) (if (not (< -1 i n)) (apply out-of-range 2 who args)))

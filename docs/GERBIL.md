@@ -51,7 +51,8 @@ Gerbil's tools are not part of this, nor is loading machine code into a running 
 
 ## C in Gerbil programs
 
-`c-lambda`, `c-declare`, `c-define-type`, `c-initialize` and `##c-code` are Gambit's interface to C. `tests/gerbil/ffi.py` translates them to that of Tower ([HOST.md](HOST.md)):
+`c-lambda`, `c-declare`, `c-define-type`, `c-initialize` and `##c-code` are Gambit's interface to C. With `tower --gambit` they are macros, of `tests/gerbil/gambit-c.scm`, that
+expand to the interface of Tower ([HOST.md](HOST.md)); `tests/gerbil/ffi.py` does the same for `convert.py`:
 
 ```scheme
 (def-C-lambda SSL_new (SSL_CTX*) SSL*)                              ; std/net/ssl/libssl.ss, and what comes out:
@@ -62,10 +63,11 @@ Gerbil's tools are not part of this, nor is loading machine code into a running 
 `tests/gerbil/gambit.h` has the macros of Gambit that C code uses (`___BODY_AS`, `___FIX`...), for the values of Tower. Some differences remain visible in the translation:
 
 - An integer of 64 bits crosses as two halves, since a fixnum has 61; a list of strings as their bytes, in one string.
-- All modules come into one file of C. So static functions and macros with the same name in two modules get different ones.
+- All modules come into one file of C. So static functions and macros with the same name in two modules get different ones: every file that has C is a module.
+- `eval` and `load` have no C compiler: procedures in C that they meet can only be called in the compiled program.
 - What C may keep after a call is the same as with Gambit: nothing, unless it is a pointer to memory of C.
 
-A module with C has to be in the program when Tower makes it: `tests/gerbil/link.py library module...` prints the files that a module needs, in order, for `convert.py`.
+A module with C has to be in the program when Tower makes it: `tests/gerbil/link.py library module...` prints the files that a module needs, in order.
 Everything else in the library can be loaded as Scheme at run time.
 
 Sockets, pipes and files of `std/os` are Gambit's *raw devices*: descriptors that the library reads and writes by itself, and for which Gambit only waits. Here that is
@@ -93,8 +95,8 @@ twelve are the five that fail natively, too, and seven more, for instance as the
 
 ## How it works
 
-`tests/gerbil/convert.py` puts the Scheme files into one program for Tower (with `CONVERT=no`, `tower --gambit` takes them as they are, except for
-modules with C: *Programs written for Gambit* in docs/R7RS.md), and `gambit.sld` is a library with what they want from Gambit: some
+`tests/gerbil/convert.py` puts the Scheme files into one program for Tower (with `CONVERT=no`, `tower --gambit` takes them as they are:
+*Programs written for Gambit* in docs/R7RS.md), and `gambit.sld` is a library with what they want from Gambit: some
 1200 names, whose interface is Gambit's and whose definitions are ours. A procedure of Gambit that we do not have says so when it is called.
 
 Do they do what Gambit's do? `make check-gambit-same` asks 2847 questions, also what a wrong argument gives, and compares with the answers of Gambit, which are kept
