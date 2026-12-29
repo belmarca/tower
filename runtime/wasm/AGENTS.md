@@ -49,7 +49,7 @@ Break one of these and something fails far away from what you have changed.
 4. **Every call between Scheme procedures is a tail call** (`return_call`, `return_call_indirect`). The engine's stack does not grow with the program's.
    Only leaf helpers of the runtime and low-level procedures are called with plain `call`, and they never collect, never suspend, and never call Scheme.
 5. **A frame starts with a return address, with tag `100`; nothing else on the stack has this tag.** That is how frames are told apart.
-6. **The program imports only `wasi_snapshot_preview1`.** So a module also runs where there is no JavaScript.
+6. **The program imports only `wasi_snapshot_preview1`**, unless it has `js` bodies. So a module also runs where there is no JavaScript.
 7. **The same words as in C.** If a representation changes, it changes in `runtime/c/word.h`, in `docs/VALUES.md` and here. A program must print the same with both targets; the tests compare them.
 8. **In `tower.js`, every address that comes from WebAssembly needs `>>> 0`.** An `i32` arrives as a signed number. Above 2 GB it is negative.
 9. **`memory.buffer` changes when memory grows.** Never keep a `DataView` or `Uint8Array` on it across anything that may run the program.
@@ -64,7 +64,8 @@ Break one of these and something fails far away from what you have changed.
 | `src/wasm-runtime.scm` | the runtime, written as trees: start, memory, collector's frame, objects, symbols, continuations, threads, system calls, inspection |
 | `lib/collector.scm` | the inner loop of the collector, in low-level Tower ([docs/LOWLEVEL.md](../../docs/LOWLEVEL.md)) |
 | `lib/threads.scm`, `lib/low.scm`, `lib/digit-loops.scm` | shared with C: channels and mutexes; hashing and symbol lookup; loops over digits of large integers |
-| `runtime/wasm/tower.js` | the loader: WASI, and a host for each engine |
+| `runtime/wasm/tower.js` | the loader: WASI, a host for each engine, and what `prog.js` needs |
+| `src/host-js.scm`, `lib/js.scm` | `js` bodies of `define-host` (section 17) |
 | `tests/wasm/` | programs, `run.sh`, `page.js`, which runs a program in node as a page would, and `browser.py`, which makes a browser look like any other engine |
 
 Shared with the C target, and worth reading before you change anything: `src/live.scm` (what a call must save), `src/lower.scm`, `src/image.scm` (static data as an array of
@@ -396,6 +397,17 @@ What we learned here:
 - `process.exit` ends node at once, also in the middle of a pipe's output, unless output is written with `writeSync`. We do that.
 - After `exit` the code of the program must not go on: the host throws. So nothing in the loader may catch everything.
 - The engine's stack is hardly used: a recursion 3 million deep and a loop of 100 million tail calls need no `--stack-size`.
+
+### `js` bodies
+
+`src/host-js.scm` turns `define-host` with a `js` body into checks and conversions in Scheme around a primitive `%js:N`, whose template is one `call` of an import. The imports come after those of WASI, from the module `js:HASH`, and the compiler
+writes `prog.js`, which exports `module` (that name) and as default a function: given `rt` (from the loader: read a string, check a result, keep an answer), it returns the imports, one wrapper per body. What we learned:
+
+- **What goes across**: numbers as f64, the 64-bit ones as i64 (BigInt), `bool` and characters as i32, a string or bytes as address and length. A string or bytes comes back in three steps: the call returns a number, then `length`, then
+  `take` into a string of that size. Making the string may switch threads; the number keeps answers apart.
+- **An exception must not pass through WebAssembly.** The wrapper catches it, keeps it and sets the word at 2132 (`raised`). The program looks there right after the call, and takes the message **in the same segment** (`%js-error` as an argument of
+  `%js-raise`). It first did so in `%js-raise`, after a test for space: another thread then found the flag set, and raised the wrong error.
+- **A result nobody uses** would leave the call out: templates of imports are dropped, not skipped.
 
 ## 18. Leaving the program, and coming back
 

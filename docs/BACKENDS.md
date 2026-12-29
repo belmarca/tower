@@ -130,7 +130,7 @@ does not look, with a table that has two numbers for each function that calls re
 
 *Host procedures* can have a body for this target, an expression in the core language: see [HOST.md](HOST.md#another-target).
 
-*JavaScript* cannot be called from a program. The design of that is [HOST-JS.md](HOST-JS.md).
+*JavaScript* is called by `(js "...")` bodies of `define-host`: the compiler writes them into `prog.js`, next to `prog.wasm`. See [HOST-JS.md](HOST-JS.md), also for what is still a design.
 
 *Waiting in a page.* JavaScript does nothing else while a program runs, and a page cannot sleep. So when all threads wait, the program leaves WebAssembly: its
 threads are in memory, on no stack of the engine, so it only has to return, and the loader enters again by `_resume` when the time is up. Elsewhere it sleeps in place.

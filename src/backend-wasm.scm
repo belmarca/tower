@@ -437,7 +437,11 @@
   (define words (make-vector n #f)) (define doubles (make-vector n #f))
   (define (operand v i make) (or (vector-ref v i) (begin (vector-set! v i (make (list-ref args i))) (vector-ref v i))))
   (define (fill-in x)
-    (cond ((pair? x) (if (memq (car x) '(l i d)) x (map fill-in x)))
+    (cond ((pair? x) (case (car x)
+                       ((l i d) x)
+                       (($n) (operand words (cadr x) word-of))          ; any operand, by its number: see host-js.scm
+                       ((%n) (operand doubles (cadr x) double-of))
+                       (else (map fill-in x))))
           ((symbol? x)
            (case x
              (($1) (operand words 0 word-of)) (($2) (operand words 1 word-of)) (($3) (operand words 2 word-of))
@@ -529,7 +533,9 @@
                 (else (if x (store-result! x (if (eq? (low-procedure-result p) 'double) 'd 'w) call) (out! (list 'drop call))))))))
          ((memq op wide-operations) (let ((value (wide-operation op (map word-of args)))) (if x (set-local! (local-of x) value))))
          ((table-ref wasm-templates op #f) =>
-          (lambda (e) (let ((tree (template-tree op args))) (if (eq? (car e) 'n) (out! tree) (store-result! x (car e) tree)))))
+          (lambda (e) (let ((tree (template-tree op args))) (cond ((eq? (car e) 'n) (out! tree))
+                                                                 ((and (not x) (js-import-place op)) (out! (list 'drop tree)))     ; the call must be made
+                                                                 (else (store-result! x (car e) tree))))))
          ((memq op '(+ - * / %negate)) (emit-arithmetic x op (car args) (cadr args)))
          ((assq op '((%fx+ + . +) (%fx- - . -) (%fx* * . *) (%fxnegate * . %negate))) =>
           (lambda (e)
@@ -824,9 +830,11 @@
               (table-set! rest-labels (cadr p) (cadddr p))
               (table-set! parameter-counts (cadr p) (length (caddr p))))
             procs)
-  (reset-assembler! wasm-system-calls (runtime-globals 0 0 0 0 0 0))
+  (set! wasm-import-place js-import-place)
+  (reset-assembler! (append wasm-system-calls (js-imports)) (runtime-globals 0 0 0 0 0 0))
   (add-wasm-operations!)
   (define-wasm-templates!)
+  (add-templates! (js-templates))
   (set! wasm-runtime (make-runtime))
   (set! function-named runtime-function)
   (table-set! asm-special 'procedure (lambda (x) (error "not a value:" x)))

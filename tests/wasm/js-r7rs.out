@@ -1,0 +1,6 @@
+"HÉLLO Λ" "x:1.2.3" #f ":null" 128512 #\b #u8(3 2 1) 
+"upper: s is not of type string:" 
+"reversed: b is not of type bytes:" 
+"nothing: the result is not of type string: undefined" 
+"positive: n is not of type uint32:" 
+status 0

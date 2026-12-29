@@ -41,6 +41,7 @@
 (define sleepers 2080)                   ; when (a fixnum), thread; the first to wake is the last one
 (define waiters 2096)                    ; file descriptor * 2 + (1 if for output), a fixnum; thread
 (define subscriptions 2112)              ; for poll_oneoff
+(define raised 2132)                     ; 1 if the js body just called has thrown: src/host-js.scm
 (define left 2128)                       ; 1 if the program has only returned to let JavaScript go on: see $schedule
 (define tables-with-values (list woken others sleepers waiters))
 (define (table-place t) `(i32.load 0 (i ,t))) (define (table-bytes t) `(i32.load 4 (i ,t))) (define (table-first t) `(i32.load 8 (i ,t))) (define (table-count-of t) `(i32.load 12 (i ,t)))
