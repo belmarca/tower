@@ -836,6 +836,15 @@ static int be_watchman(void)
 /* Why did next_thread return 0? Another processor may serve the signals before we do, so we cannot find out later. */
 static _Thread_local int is_deadlock;
 
+/* Is a thread waiting for its turn, anywhere? */
+static int some_wait(void)
+{
+    if (__atomic_load_n(&shared_count, __ATOMIC_ACQUIRE) > 0 || __atomic_load_n(&heap_count, __ATOMIC_ACQUIRE) > 0) return 1;
+    for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++)
+        if (occupied(&queues[i][WOKEN]) || occupied(&queues[i][FRESH])) return 1;
+    return 0;
+}
+
 /* The next thread to run on P, or 0 if there are signals, or if all are waiting for each other. Our stack must be
 ** empty: we may have to wait, and there may be collections meanwhile. */
 static word next_thread(struct processor *P)
@@ -850,7 +859,7 @@ static word next_thread(struct processor *P)
         if (!replay_wait(sleeper_count ? sleepers[0].when : 0)) return 0;
     }
 #endif
-    for (;;) {
+    for (int again = 0;; again = 1) {
         /* If all are busy, somebody has to ask for files, too. */
         if (P->interrupted && !__atomic_load_n(&watching, __ATOMIC_RELAXED)) poll_now();
         word thread = next_own_thread(P);
@@ -858,6 +867,9 @@ static word next_thread(struct processor *P)
             poll_now();
             thread = own_thread(P);
         }
+        /* While we were searching, nobody was woken for threads that came: we have to do that when we find the first. Mostly that is in search(); but
+        ** when we have seen them only in our last look, a tick may have come, and balance() has brought one. */
+        if (thread && again && some_wait()) wake_for_ours(P);
         if (!thread) note_help(P);
         if (!thread && __atomic_load_n(&processor_count, __ATOMIC_RELAXED) > 1 && __atomic_load_n(&searching, __ATOMIC_RELAXED) < 2)
             thread = search(P);
@@ -868,10 +880,7 @@ static word next_thread(struct processor *P)
         pthread_mutex_lock(&idle_lock);
         __atomic_store_n(&idle, idle + 1, __ATOMIC_RELAXED);
         __atomic_thread_fence(__ATOMIC_SEQ_CST);
-        int deadlock = 0, ready = 0, found = __atomic_load_n(&shared_count, __ATOMIC_ACQUIRE) > 0 || __atomic_load_n(&heap_count, __ATOMIC_ACQUIRE) > 0
-                                             || __atomic_load_n(&vm.ready, __ATOMIC_ACQUIRE);
-        for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE) && !found; i++)
-            found = occupied(&queues[i][WOKEN]) || occupied(&queues[i][FRESH]);
+        int deadlock = 0, ready = 0, found = __atomic_load_n(&vm.ready, __ATOMIC_ACQUIRE) || some_wait();
         if (!found) {
             if (!watching && something_to_watch())
                 ready = be_watchman();

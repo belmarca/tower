@@ -53,12 +53,17 @@
                                   (sleep (/ ns 1e9))
                                   (loop (+ j 1) (if (< (- (%clock) start) ns) (+ early 1) early)))))))))
 (check "sleepers: none early" (sum (sleepers (* 200 scale))) 0)
-(check "a later sleeper, then an earlier one"
-  (let ((late (spawn (lambda () (sleep .3) 'late))) (start (%clock)))
-    (sleep .005)                        ; by now somebody watches the clock for the first one
-    (let* ((early (thread-join (spawn (lambda () (sleep .01) (%clock))))) (soon? (< (- early start) 200000000)))
-      (list soon? (thread-join late))))
-  '(#t late))
+;; Another processor sleeps in the system until the later one is to wake up. It has to be told of the earlier one. This one is kept until the other sleeps.
+(if (>= (%core-count) 2)
+  (check "a later sleeper, then an earlier one"
+    (let* ((sleeps (make-cell 0)) (late (begin (%hold!) (spawn (lambda () (add! sleeps 1) (sleep .3) 'late)))))
+      (spin-until sleeps 1)
+      (let ((start (%clock))) (let loop () (if (< (- (%clock) start) 2000000) (loop))))
+      (%let-go!)
+      (let ((start (%clock)))
+        (sleep .01)
+        (let ((soon? (< (- (%clock) start) 200000000))) (list soon? (thread-join late)))))
+    '(#t late)))
 ;; Whoever takes something out of a full channel lets a sender in that waits, also one that waits in a `select'. Nobody receives again before the sender
 ;; has gone on: if it is forgotten, this is a deadlock.
 (check "a sender that waits in select is let in"
