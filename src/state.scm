@@ -3,13 +3,15 @@
 ;; that, and is not any slower. Two cannot run at the same time: see `%expanding' in lib/r7rs/environments.scm, which is a lock.
 ;;
 ;; Which variables? Nobody has to remember to register them: when the compiler is compiled, this macro reads its files, and finds all global variables that some
-;; procedure assigns, and those that start with a table. `defined' are the files whose variables count, `others' may only assign some of them;
-;; `more' are variables of the library.
-;; (compiler-state directory defined others more) defines (compiler-variables), a vector of values; (set-compiler-variables! v); and compiler-tables, a list of those tables
+;; procedure assigns, and those that start with a table. The files are those that `main' includes, but `others' are not for compiling: they may only assign
+;; variables of the first. `more' are variables of the library.
+;; (compiler-state directory main others more) defines (compiler-variables), a vector of values; (set-compiler-variables! v); and compiler-tables, a list of those tables
 ;; whose variables nobody assigns.
-(define-macro (compiler-state directory defined others more)
+(define-macro (compiler-state directory main others more)
   (define (forms file) (read-from-string (read-file (string-append directory file))))
   (define (names-in x) (cond ((pair? x) (append (names-in (car x)) (names-in (cdr x)))) ((symbol? x) (list x)) (else '())))
+  (define defined
+    (append-map (lambda (x) (match x (('include file) (if (or (string-prefix? "../" file) (member file others)) '() (list file))) (_ '()))) (forms main)))
   (define (mentions? name x) (memq name (names-in x)))
   (define assigned (make-table))
   (define (definitions body)

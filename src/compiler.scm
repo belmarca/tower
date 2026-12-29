@@ -12,12 +12,9 @@
   steps         ; how many steps this state has done
   origin)       ; the compilation at the stage before, or the source
 
-(compiler-state "src/"
-  ("prims.scm" "declare.scm" "expand.scm" "arithmetic.scm" "steps.scm" "host.scm" "optimize.scm" "downward.scm" "forwards.scm" "clauses.scm" "lower.scm" "facts.scm"
-   "improve.scm" "inline.scm" "kinds.scm" "places.scm" "complex.scm" "low.scm" "live.scm" "blocks.scm" "image.scm" "backend-c.scm" "direct.scm" "counted.scm" "leaves.scm"
-   "host-c.scm" "ir-check.scm" "ir-data.scm" "modules.scm" "exact.scm" "compile.scm" "run.scm" "r7rs-syntax.scm" "scopes.scm" "patterns.scm"
-   "r7rs.scm" "phases.scm" "r7rs-host.scm" "r7rs-project.scm" "r7rs-compile.scm" "r7rs-specialize.scm")
-  ("profile.scm" "editor.scm" "repl.scm" "cfg.scm" "apropos.scm" "debugger.scm" "replay.scm" "r7rs-repl.scm" "r7rs-apropos.scm" "driver.scm" "../lib/r7rs/environments.scm")
+(compiler-state "src/" "r7rs-main.scm"
+  ("profile.scm" "editor.scm" "repl.scm" "cfg.scm" "apropos.scm" "debugger.scm" "replay.scm" "r7rs-repl.scm" "r7rs-apropos.scm" "driver.scm" "state.scm" "compiler.scm"
+   "../lib/r7rs/environments.scm")
   (%gensym-count %labels-read? %exact-syntax?))
 
 ;; What a new compiler has, with the options of this one; from before it has done anything.

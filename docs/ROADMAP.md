@@ -372,10 +372,7 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
 - [ ] Attributes with one definition each (docs/PIPELINE.md)
 - [x] Inlining again where the facts have named the procedure: src/inline.scm
 - [ ] Now that the back end shares what follows a join: inline procedures with several results and calls inside, not in tail position, too (`procedure-to-inline`)
-- [ ] `(tower ast)`: the expanded core language, after macros and before optimization, as an interface that stays: constructors, accessors, from and to
-  plain lists. For linters, analyses, other front ends. What comes later (`,ir`) can be looked at, without a promise
-- [ ] `(tower compiler)`: `expand`, `compile`, `compile-file` as procedures, which `,compile` uses too. First the state of the compiler has to move from global
-  variables to a context, so that several compilations do not disturb each other; and an error that says so if there is no C compiler
+- [ ] The REPL's `,compile` through the procedures of `(tower compiler)`
 
 ## Modules and projects (docs/PROJECTS.md)
 

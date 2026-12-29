@@ -148,7 +148,7 @@ The source goes through one procedure, `stage` in src/compile.scm, at each of th
 
 **The state of the compiler** is still in global variables. We have left it there, and exchange their values when another compilation goes on. What we did not do:
 
-- *A context as an argument of each procedure*: 300 variables and 36 tables, longer code, and slower.
+- *A context as an argument of each procedure*: some 300 variables and tables, longer code, and slower.
 - *Procedures that reset the variables, registered in each file*: the first one forgotten is an error that shows itself only in the second compilation. And a program stopped at a stage could not go on after another one was compiled.
 - *A process for each compilation*: nothing to exchange, but a pass could not have a side effect, or keep a node.
 
