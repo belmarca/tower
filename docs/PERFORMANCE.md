@@ -356,6 +356,17 @@ first two, 88; without all three, 297 (in `fib`, whose `+` needs some of it: 67,
   instead of 786 (main at d9bcba9, before and after). Only the code that starts the library referred to them, to store them
   in their variables. Now a variable whose value is a constant has it from the start, like a procedure: [RUNTIME](RUNTIME.md).
 - **Pieces for the pairs and vectors alone** save 2.5 KB: that code still refers to them.
+- **With `--whole`, all of these are gone, unless the program needs them** (29 December): what makes no flonum need not print one, see
+  [TYPES](TYPES.md#kinds-that-nobody-makes). And `write` of a symbol does not read its name as a number any more to see whether it looks like one: a recognizer without
+  arithmetic does (lib/r7rs/write.scm). A program of one line with `--whole`, before and after; processor time of `bin/tower` with all of gcc, without ccache, and the stripped executable:
+
+| | lines of C | | seconds | | KB | |
+|---|--:|--:|--:|--:|--:|--:|
+| `(write 'hello)`, R7RS | 59,081 | 31,954 | 22.4 | 10.3 | 746 | 387 |
+| `(print 'hello)`, core | 27,233 | 20,900 | 9.3 | 6.4 | 376 | 294 |
+
+  Of what is left in the R7RS program, by the procedure through which it comes in: the message of an error that nobody handles, with the values of the variables and the lines of the backtrace, 14,000 lines (`%trap` 4,100, `show-frames` 2,900, the printer of
+  core 2,300, `r7:uncaught` 1,000 ...); the printer of R7RS, 2,900.
 
 ## Why some programs were slower than elsewhere (27 December)
 

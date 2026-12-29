@@ -37,6 +37,8 @@ caller existed (wrong in general, but a bound), `conform` executes as many instr
 All that can store something in the place. The unit is the program with its libraries (`define-library`), which are compiled together, also when Tower's own library is
 compiled separately, as `tower prog.scm -o prog` does. That library knows no name of the program; it gets values:
 
+With `--whole`, Tower's library is part of the program: its places have types, too, and a procedure of it that nobody can reach is dropped. (Until 29 December 2026 its places were `any` there as well.)
+
 | | what happens |
 |---|---|
 | a procedure that is used as a value | its parameters are `any`; its result still counts |
@@ -44,6 +46,37 @@ compiled separately, as `tower prog.scm -o prog` does. That library knows no nam
 | names that others know: what a module defines, all definitions of a program with modules | `any` |
 | a program that looks up variables by names that it computes: `eval`, `symbol-value` | the same |
 | the REPL, `tower debug`, `tower record`, `tower explore` | nothing is looked for: code comes later, or someone changes variables |
+
+## Kinds that nobody makes
+
+`(write 'hello)` needs the printer, and the printer can print flonums, ratios, large integers, hash tables and whatever else there is. Why should a program contain that which makes none of these?
+With `--whole` the search asks one more question: which **kinds of objects** can there be? The kinds are flonums, integers beyond fixnums, ratios, complex numbers, vectors of
+doubles, and each type of records (src/kinds.scm).
+
+1. Suppose that there are none.
+2. An operation that makes one, a constant that is or contains one, and a call of the runtime that returns one add their kind, if the code can run. A constant that is the value of a global variable
+   counts once some code reads the variable.
+3. As long as nobody makes a flonum, `(flonum? x)` is false for all `x`, and what is behind it cannot run. When the kind appears, the procedures that have asked are looked at again.
+
+So in this program, `(flonum? x)` is false, and the digits of flonums, with their tables of powers, are gone:
+
+    (import (scheme base) (scheme write))
+    (write 'hello)
+
+Arithmetic that is not known to stay among fixnums can make a large integer, and `/` a ratio or a flonum; so `(write (* n n))` brings the printing of large integers with it, but not that of flonums.
+Where no flonum exists, the sum of two numbers that may be anything is tested for fixnums and large integers only.
+
+It matters that we begin with *nothing*: `exact->inexact` makes flonums, but is called by code that has met one, `r7:sqrt` or the printer of flonums themselves. If we began with *everything* and took away what has no maker,
+they would keep each other.
+
+The library must not hide what it stores. It changes fields of its own records by their numbers (`%record-word-cas!`), and the scheduler, in C, stores some fields of a thread (`stored-by-c` in src/places.scm): the first
+version did not count these, and `mutex-lock!` waited for ever, as `(pair? (mutex-state m))` was "known" to be false.
+
+It is not asked where code can come later or is not seen: `tower run`, the REPL, `eval`, the separately compiled library, modules, programs with host code, and all that exports names, such as the compiler itself.
+Procedures in C that the program declares, and `load`, make everything exist.
+
+The idea is that of D. F. Bacon and P. F. Sweeney, *Fast static analysis of C++ virtual function calls*, 1996 (rapid type analysis: a virtual call can only go to classes of which the program makes objects); here it is part of a search
+that also follows types, so an object that would only be made behind a test that fails is not made.
 
 ## What else it is used for
 

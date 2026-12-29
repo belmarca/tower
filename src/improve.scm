@@ -225,6 +225,7 @@
               ((assq op any-operations) => (lambda (e) (specialize-any s e result!)))
               ((and (assq op type-tests) (decided? (type-of (cadr s)) (cdr (assq op type-tests))))
                => (lambda (d) (result! 'bool (list 'quote (eq? d 'yes)))))
+              ((and (assq op type-tests) (none-exists? (cdr (assq op type-tests)))) (result! 'bool ''#f))
               ((and (eq? op 'f64vector-set!) (eq? (type-of (cadddr s)) 'flo)) (specialize-op (cons '%f64vector-store! (cdr s))))
               ((table-ref checked-operations op #f) => (lambda (e) (let ((s (specialize-checked s e))) (result! (result-fact s) s))))
               ((fixnum-test op) => (lambda (e) (result! 'bool (specialize-fixnum-test e (cadr s) (caddr s)))))
@@ -232,7 +233,7 @@
                (result! 'bool (if (and (at-least? (cadr s) 0) (less? (cadr s) (caddr s))) ''#t s)))
               ((eq? op '%record?)
                (let ((wanted (descriptor (caddr s))) (type (type-of (cadr s))))
-                 (result! 'bool (if (and wanted (eq? type wanted)) ''#t s))))
+                 (result! 'bool (cond ((not wanted) s) ((eq? type wanted) ''#t) ((none-exists? wanted) ''#f) (else s)))))
               ((and (eq? op '%root?) (not-negative? (caddr s) 8)) (result! 'bool ''#t))
               ((eq? op '%record) (result! (or (descriptor (cadr s)) 'record) (raw-record s)))
               ((memq op '(%record-set! %record-cas!)) (let ((s (place-in-record s))) (result! (result-fact s) s)))
@@ -304,7 +305,7 @@
 (define (specialize-arithmetic s v)      ; v: from arithmetic-variants
   (let* ((test? (op-flag? (car s) 'test)) (fix-op (cadr v)) (flo-op (caddr v)) (op (if (eq? (car s) '%negate) '* (car s)))
          (a (cadr s)) (b (caddr s)) (ta (type-of a)) (tb (type-of b)))
-    (define (done type s) (set! result-type (if test? 'bool type)) s)
+    (define (done type s) (set! result-type (cond (test? 'bool) ((and (eq? type 'num) (none-exists? 'flo)) 'fix) (else type))) s)
     (cond ((and (eq? ta 'fix) (eq? tb 'fix))
            (cond ((not fix-op) (done 'num s))
                  (test? (let ((answer (compared fix-op a b))) (done 'bool (if answer (list 'quote (eq? answer 'yes)) (list fix-op a b)))))
@@ -313,7 +314,7 @@
           ((and (eq? ta 'flo) (pair? b) (eq? tb 'fix)) (done 'flo (list flo-op a (flonum-constant b))))
           ((and (eq? tb 'flo) (pair? a) (eq? ta 'fix)) (done 'flo (list flo-op (flonum-constant a) b)))
           (else
-           (learn! a 'num) (learn! b 'num)
+           (let ((number (if (none-exists? 'flo) 'fix 'num))) (learn! a number) (learn! b number))
            (done (if (or (eq? ta 'flo) (eq? tb 'flo)) 'flo 'num) s)))))
 
 ;; Is this flonum a sum of squares, or a root? It may be nan or -0.0. For (%root? root a), see src/r7rs.scm.
@@ -558,12 +559,12 @@
                 ((complex-call t) => specialize-types)
                 ((and flonum? (not (eq? complex-numbers 'none)))
                  (let ((result (new-var 'result)))
-                   (define-type! result 'any)
+                   (define-type! result (begin (call-fact f args) 'any))       ; so that the search knows of the call
                    (node5 'call result f args
                           (specialize-types (node4 'let v (list '%need-flonum result (list 'quote (or op 'inexact))) rest at)) at)))
                 ((and (not flonum?) (inlined-call t #f)) => specialize-types)
                 (else
-                 (let* ((type (if flonum? 'flo (call-fact f args)))
+                 (let* ((returned (call-fact f args)) (type (if flonum? 'flo returned))
                         (type (cond ((not (and (any-complex?) (eq? type 'any))) type)
                                     ((complex-result? f args) 'complex)
                                     ((or (and (memq op '(+ - * /)) (every real? args)) (memq (called-name f) '(%real-part-of %imag-part-of %magnitude-of))) 'real)
