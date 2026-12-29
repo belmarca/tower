@@ -180,7 +180,7 @@
         (note-program! main (append library-items items))
         ;; From here on, "evaluates" means that code made at run time may ask for anything.
         (if (and with-eval? no-eval?) (set! evaluates? #f))
-        (set! optional-names (if evaluates? '() (defined-names theirs)))
+        (set! optional-names (if evaluates? '() (defined-names (if (and with-eval? no-eval?) (append theirs items) theirs))))
         (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))
         (f library
            (reverse literal-items)
