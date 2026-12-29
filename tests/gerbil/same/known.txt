@@ -77,6 +77,7 @@
 (utf8->string (u8vector 97 98 99) 1 5) => exception: (Argument 2) Out of range | (utf8->string 1 5)
 (##structure-ref s1 1 t2 #f) => exception: (Argument 1) Instance of #<type #N t2> expected | (#f '#<t1 #N a: 1 b: 2>)
 (list->table 5) => exception: (Argument 1) LIST expected | (for-each 5)
+(char-set-contains? char-set:punctuation 5) => exception: (Argument 1) CHARACTER expected | (char->integer 5)
 (car (lambda (x) x)) => exception: (Argument 1) PAIR expected | (car '#<procedure #N>)
 ((lambda (x) x)) => exception: Wrong number of arguments passed to procedure | (#<procedure #N> 0)
 ((lambda (x) x) 1 2) => exception: Wrong number of arguments passed to procedure | (#<procedure #N> 2)
