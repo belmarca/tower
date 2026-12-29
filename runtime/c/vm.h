@@ -360,26 +360,28 @@ DECLARE(rt_retry_return);       /* ... or return a1 again */
 ** again. It has n arguments, or n | WITH_SELF if it reads `self` as well. (If it does not, there may be anything in
 ** that register.) `words` is what it needs beyond the reserve: usually 0. */
 #define WITH_SELF  (1 << 15)                                /* more than MAX_PASSED */
-#define POLL_MORE(name, n, words)  POLL_IF(!SPACE_FOR(words), name, n, words, 0)
+#define POLL_MORE(name, n, words, ...)  POLL_IF(!SPACE_FOR(words), name, n, words, 0, __VA_ARGS__)
 /* The same if it has already popped k words, which are put back if the test fails: so sp is the same for this test and
 ** for that of a loop in the segment. Then gcc needs to keep only one value in a register. */
-#define POLL_POPPED(name, n, words, k)  POLL_IF(!SPACE_FOR(words), name, n, words, k)
-#define POLL_IF(failed, name, n, words, k)                                \
+#define POLL_POPPED(name, n, words, k, ...)  POLL_IF(!SPACE_FOR(words), name, n, words, k, __VA_ARGS__)
+#define POLL_IF(failed, name, n, words, k, ...)   /* after k: RESUMED_AT */ \
     do {                                                                  \
         if (failed) {                                                     \
+            FIRST(__VA_ARGS__)                                            \
             sp -= (k);                                                    \
             vm.retry_segment = (word)(uintptr_t)(name);                   \
             vm.retry_count = (n) | (word)(words) << 16;                   \
             FORWARD(rt_retry);                                            \
         }                                                                 \
     } while (0)
-#define POLL(name, n)  POLL_MORE(name, n, 0)
+#define POLL(name, n, ...)  POLL_MORE(name, n, 0, __VA_ARGS__)
 
 /* The same for a segment that is returned to. */
 #define POLL_RETURN(words)  POLL_RETURN_POPPED(words, 0)
-#define POLL_RETURN_POPPED(words, k)                                      \
+#define POLL_RETURN_POPPED(words, k, ...)                                 \
     do {                                                                  \
         if (!SPACE_FOR(words)) {                                          \
+            FIRST(__VA_ARGS__)                                            \
             sp -= (k);                                                    \
             vm.retry_count = (word)(words) << 16;                         \
             FORWARD(rt_retry_return);                                     \
@@ -395,6 +397,27 @@ DECLARE(rt_retry_return);       /* ... or return a1 again */
             FORWARD(rt_retry_return);                                     \
         }                                                                 \
     } while (0)
+
+/*
+** Go on in the middle of segment f, at label number k from 1 to 7, with what is in the registers: for a loop that was interrupted (`home-of!` in src/backend-c.scm).
+** f starts with loads and a test, like
+**
+**     POLL(f, 2, RESUMED_AT(1, loop_1_resumed));
+**
+** We see to it that the loads find something, and that the test fails: there seem to be -k bytes left. True numbers are multiples of 8. Only when
+** the test has failed f looks at this, so it costs nothing on the usual way.
+*/
+#define RESUME(f, k)                                                      \
+    do {                                                                  \
+        vm.sp = sp, vm.hp = hp;                                           \
+        sp = rt_no_frame + NO_FRAME, hp = (word *)((char *)sp + (k)), self = TAG_PTR(rt_no_frame, TAG_OBJECT); \
+        FORWARD(f);                                                       \
+    } while (0)
+#define RESUMED_AT(k, label)  if (UNLIKELY((SPACE_LEFT & 7) == 8 - (k))) { sp = vm.sp; hp = vm.hp; goto label; }
+#define NO_FRAME  8
+extern word rt_no_frame[NO_FRAME + RESERVE];
+#define FIRST(...)  FIRST_(__VA_ARGS__ __VA_OPT__(,) , , , , , , )
+#define FIRST_(a, b, c, d, e, f, g, ...)  a b c d e f g
 
 /* Or when it needs no test, as it takes at most `words`, and pops as many. */
 #define UNTESTED_RETURN(words)  CHECK_SPACE_FOR(words)

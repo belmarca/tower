@@ -160,6 +160,10 @@ SEGMENT(rt_retry)
     RETURN(VOID);
 }
 
+/* What a segment finds where its frame would be, or in its closure, until it asks whether it is resumed. It may load a word, a variable of a closure
+** in the frame, or a double. So each word points to the beginning, and that looks like a flonum. */
+word rt_no_frame[NO_FRAME + RESERVE] = { HEADER(KIND_FLONUM, 1), [1 ... NO_FRAME + RESERVE - 1] = TAG_PTR(rt_no_frame, TAG_OBJECT) };
+
 /* For a processor without a thread. */
 SEGMENT(rt_serve_signals)
 {
