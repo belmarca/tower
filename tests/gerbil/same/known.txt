@@ -168,9 +168,8 @@
 (err-code->string -536870911) => "error of the system"
 (##os-err-code->string 0) => "error of the system"
 
-; Read by the readtable that Gerbil sets, which is not in this program; and #0= is only read there
+; Read by the readtable that Gerbil sets, which is not in this program
 (call-with-input-string "[a b] {a b}" (lambda (p) (read-all p))) => ((a b) (a b))
-(call-with-input-string "#0=(a . #0#)" (lambda (p) (car (read p)))) => exception: Invalid token "#0="
 
 ; How something is written
 
@@ -208,3 +207,11 @@
 
 ; TODO list->f64vector is that of Tower (srfi 160), which checks an element at a time and says so
 (list->f64vector '(1 2)) => exception: (Argument 3) FLONUM expected | (f64vector-set! #f64(0. 0.) 0)
+
+; TODO the same kind of datum-parsing exception, shown by its kind: the texts are in gambit-control.scm
+(call-with-input-string "#3#" read) => exception: missing-label-definition 3
+(call-with-input-string "#0=#0#" read) => exception: illegal-label-definition 0
+(call-with-input-string "(#0=1 #0=2)" read) => exception: duplicate-label-definition 0
+
+; The token is shown as well
+(call-with-input-string "#:|a b|" read) => exception: Invalid token "#:a b"

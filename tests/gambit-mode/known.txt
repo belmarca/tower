@@ -3,21 +3,8 @@
 ;; could notice. Without TODO, the difference does not matter for Gerbil programs.
 ;; A line here whose answer now matches Gambit fails, as a difference gone.
 read 5 error ; Gambit's car of the symbol ## is not checked and gives a name of its runtime; not a reading, and no program relies on it
-read 43 error ; TODO #:foo is a keyword for Gambit; the run-time reader has no #: case and refuses it
-read 44 error ; TODO #:foo is a keyword for Gambit; the run-time reader has no #: case and refuses it
-read 102 27 ; TODO #\altmode: Gambit refuses this name and ours reads it, so read accepts what Gerbil refuses
-read 111 127 ; TODO #\rubout: Gambit refuses this name and ours reads it, so read accepts what Gerbil refuses
-read 115 65 ; TODO #\U+41: Gambit refuses the U+ form and ours reads it as the character A
-read 143 error ; TODO #!fold-case is not in the run-time reader (lib/r7rs/read.scm has it), so case is not folded by read
-read 144 error ; TODO #!fold-case is not in the run-time reader (lib/r7rs/read.scm has it), so case is not folded by read
-read 145 error ; TODO #!fold-case is not in the run-time reader (lib/r7rs/read.scm has it), so case is not folded by read
-read 146 error ; TODO #!fold-case is not in the run-time reader (lib/r7rs/read.scm has it), so case is not folded by read
 read 174 (a b) ; Gambit's default readtable reads [a b] as ([...] a b); Gerbil sets its own readtable, where it is a list (gambit-io.scm)
 read 175 (a b) ; Gambit's default readtable reads {a b} as a list headed by a name; Gerbil sets its own readtable, where it is a list
 read 176 (a . b) ; as 174: the brackets of Gambit's default readtable are not Gerbil's
-read 177 error ; TODO labels #0= and #0# are not in the run-time reader (lib/r7rs/read.scm has them)
-read 178 error ; TODO labels #0= and #0# are not in the run-time reader (lib/r7rs/read.scm has them)
-read 179 error ; TODO labels #0= and #0# are not in the run-time reader (lib/r7rs/read.scm has them)
-read 180 error ; TODO labels #1= and #1# are not in the run-time reader (lib/r7rs/read.scm has them)
 read 211 a ; as 174: the car of [a b] is the name [...] in Gambit's default readtable, and a list in Gerbil's
 read 212 (b) ; as 174: the cdr of [a b] is (b) for us, and (a b) for Gambit's default readtable

@@ -3084,3 +3084,15 @@ no-such-variable => exception: Unbound variable: no-such-variable
 (make-promise 1) => #<promise #N>
 (delay 1) => #<promise #N>
 (call-with-output-string (lambda (p) (pp '(a b) p))) => "(a b)\n"
+(call-with-input-string "#3#" read) => exception: Missing definition for label: 3
+(call-with-input-string "#0=#0#" read) => exception: Illegal definition of label: 0
+(call-with-input-string "(#0=1 #0=2)" read) => exception: Duplicate definition for label: 0
+(call-with-input-string "#:|a b|" read) => exception: Invalid token
+(call-with-input-string "#\\U41" read) => exception: Invalid '#\' name: "U41"
+(call-with-input-string "#\\altmode" read) => exception: Invalid '#\' name: "altmode"
+(call-with-input-string "#!fold-case #\\X41" read) => exception: Invalid '#\' name: "X41"
+(call-with-input-string "#(#0=\"s\" #0#)" read) => #("s" "s")
+(call-with-input-string "(#1=x #1# #1#)" read) => (x x x)
+(keyword? (call-with-input-string "#:foo:" read)) => #t
+(call-with-input-string "#!fold-case (ABC |DeF| \"Gh\" Foo: #\\SPACE #\\NEWLINE)" read) => (abc DeF "Gh" foo: #\space #\newline)
+(call-with-input-string "#;#0=1 #0#" read) => 1

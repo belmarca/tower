@@ -311,3 +311,7 @@
 (make-thread void) (make-thread void 'w) (make-thread void "s") (current-thread) (make-mutex 'm) (make-mutex) (make-condition-variable 'c) (make-condition-variable) (make-thread-group 'tg)
 (make-promise 1) (delay 1)
 (call-with-output-string (lambda (p) (pp '(a b) p)))
+
+;; What the reader refuses, and labels and #!fold-case
+(call-with-input-string "#3#" read) (call-with-input-string "#0=#0#" read) (call-with-input-string "(#0=1 #0=2)" read) (call-with-input-string "#:|a b|" read) (call-with-input-string "#\\U41" read) (call-with-input-string "#\\altmode" read) (call-with-input-string "#!fold-case #\\X41" read)
+(call-with-input-string "#(#0=\"s\" #0#)" read) (call-with-input-string "(#1=x #1# #1#)" read) (keyword? (call-with-input-string "#:foo:" read)) (call-with-input-string "#!fold-case (ABC |DeF| \"Gh\" Foo: #\\SPACE #\\NEWLINE)" read) (call-with-input-string "#;#0=1 #0#" read)

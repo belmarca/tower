@@ -130,7 +130,7 @@
 ;; ---- What the reader knows while it reads
 (define-own-structure macro-type-readenv (new-readenv port readtable wrapper unwrapper script-line case labels container filepos cont) readenv?
   (1 macro-readenv-port set-readenv-port!) (2 macro-readenv-readtable set-readenv-readtable!) (3 readenv-wrapper set-readenv-wrapper!)
-  (4 readenv-unwrapper set-readenv-unwrapper!) (5 macro-readenv-script-line macro-readenv-script-line-set!) (9 macro-readenv-filepos macro-readenv-filepos-set!))
+  (4 readenv-unwrapper set-readenv-unwrapper!) (5 macro-readenv-script-line macro-readenv-script-line-set!) (6 readenv-fold? set-readenv-fold!) (7 readenv-labels set-readenv-labels!) (9 macro-readenv-filepos macro-readenv-filepos-set!))
 (define (|##make-readenv| port readtable wrap unwrap script? case-conversion? k) (new-readenv (source-of port) readtable wrap unwrap #f #f #f #f 0 k))
 (define (macro-readenv-wrap re x) ((readenv-wrapper re) re x))
 (define (wrap-at re start x) (macro-readenv-filepos-set! re start) (macro-readenv-wrap re x))
@@ -199,7 +199,21 @@
                  ((#\&) (next-of! s) (let ((x (|##read-datum-or-label| re))) (wrap-at re start (box x))))
                  ((#\!) (|##read-sharp-bang| re next start))
                  ((#\<) (if (eqv? (byte-at s (+ (source-at s) 1)) 60) (wrap-at re start (read-here s re)) (sharp-token (read-token s re "#"))))
-                 (else (sharp-token (read-token s re "#"))))))))
+                 (else (if (char<=? #\0 next #\9) (read-label) (sharp-token (read-token s re "#")))))))))
+    (define (read-label)                  ; #n= and #n#; anything else that begins with digits is a token
+      (let digits ((l '(#\#)))
+        (let ((c (peek-source s)))
+          (cond ((and (char? c) (char<=? #\0 c #\9)) (next-of! s) (digits (cons c l)))
+                ((eqv? c #\=) (next-of! s)
+                 (let* ((n (string->number (list->string (cdr (reverse l))))) (label (label-of re n)))
+                   (if (label-defined? label) (|##raise-datum-parsing-exception| 'duplicate-label-definition re n))
+                   (let ((x (|##read-datum-or-label| re)))
+                     (if (eq? x label) (|##raise-datum-parsing-exception| 'illegal-label-definition re n))
+                     (set-label-value! label x) (set-label-defined! label #t) x)))
+                ((eqv? c #\#) (next-of! s)
+                 (let* ((n (string->number (list->string (cdr (reverse l))))) (label (label-of re n)))
+                   (if (label-defined? label) (label-value label) (begin (set-label-used! label #t) label))))
+                (else (sharp-token (read-token s re (list->string (reverse l)))))))))
     (define (sharp-token t)
       (let ((name (car t)))
         (define (numbers convert)
@@ -210,7 +224,10 @@
               ((and (eqv? (peek-source s) #\() (assoc (string-append name "(") number-vector-readers)) => (lambda (p) (wrap-at re start (numbers (cdr p)))))
               ((member name '("#t" "#true" "#T")) (wrap-at re start #t))
               ((member name '("#f" "#false" "#F")) (wrap-at re start #f))
-              ((and (> (string-length name) 1) (memv (string-ref name 1) '(#\# #\%))) (wrap-at re start (name->datum t)))
+              ((and (> (string-length name) 2) (char=? (string-ref name 1) #\:) (not (cdr t)))        ; #:a is a symbol that is not interned, #:a: a keyword
+               (let ((n (string-length name)))
+                 (wrap-at re start (if (and (> n 3) (char=? (string-ref name (- n 1)) #\:)) (string->uninterned-keyword (substring name 2 (- n 1))) (string->uninterned-symbol (substring name 2 n))))))
+              ((and (> (string-length name) 1) (memv (string-ref name 1) '(#\# #\%))) (wrap-at re start (name->datum t (readenv-fold? re))))
               ((and (> (string-length name) 1) (memv (string-ref name 1) '(#\x #\b #\o #\d #\e #\i #\X #\B #\O #\D #\E #\I)) (string->number name)) => (lambda (n) (wrap-at re start n)))
               ;; No labels, no symbols: Gerbil finds out by this exception, with the place where the word starts, that a file begins with #lang.
               (else (macro-readenv-filepos-set! re start) (|##raise-datum-parsing-exception| 'invalid-token re name)))))
@@ -229,7 +246,7 @@
            (let* ((t (read-token s re "")) (name (car t)))
              (cond ((and (not (cdr t)) (string=? name ".")) dot-marker)
                    ((and (not (cdr t)) (memv (string-ref name 0) '(#\0 #\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8 #\9 #\+ #\- #\.)) (string->number name)) => (lambda (n) (wrap-at re start n)))
-                   (else (wrap-at re start (name->datum t))))))))))
+                   (else (wrap-at re start (name->datum t (readenv-fold? re)))))))))))
 
 ;; A token: its text, and #f, or if a part was between bars the length of the text at the end of the last such part
 (define (read-token s re begin)
@@ -240,8 +257,8 @@
              (next-of! s)
              (let ((x (read-text s re #\|))) (loop (append (reverse (string->list x)) l) (+ n (string-length x)) (+ n (string-length x)))))
             (else (loop (cons (next-of! s) l) (+ n 1) bars))))))
-(define (name->datum t)                   ; a colon at the end makes it a keyword, but not one between bars
-  (let* ((name (car t)) (n (string-length name)))
+(define (name->datum t fold?)             ; a colon at the end makes it a keyword, but not one between bars
+  (let* ((name (if (and fold? (not (cdr t))) (string-foldcase (car t)) (car t))) (n (string-length name)))
     (if (and (> n 1) (char=? (string-ref name (- n 1)) #\:) (not (eqv? (cdr t) n)))
         (string->keyword (substring name 0 (- n 1)))
         (string->symbol name))))
@@ -296,10 +313,10 @@
 (define (read-character s re)             ; after #\
   (let* ((first (next-of! s)) (name (if (delimiter? (peek-source s)) (string first) (car (read-token s re (string first))))))
     (cond ((= (string-length name) 1) first)
-          ((assoc name '(("space" . 32) ("newline" . 10) ("linefeed" . 10) ("nul" . 0) ("null" . 0) ("tab" . 9) ("return" . 13) ("page" . 12) ("alarm" . 7) ("backspace" . 8)
-                         ("vtab" . 11) ("esc" . 27) ("escape" . 27) ("altmode" . 27) ("delete" . 127) ("rubout" . 127)))
+          ((assoc (if (readenv-fold? re) (string-foldcase name) name) '(("space" . 32) ("newline" . 10) ("linefeed" . 10) ("nul" . 0) ("null" . 0) ("tab" . 9) ("return" . 13) ("page" . 12) ("alarm" . 7) ("backspace" . 8)
+                         ("vtab" . 11) ("esc" . 27) ("escape" . 27) ("delete" . 127)))
            => (lambda (p) (integer->char (cdr p))))
-          ((and (memv first '(#\x #\u #\U)) (string->number (substring name 1 (string-length name)) 16)) => integer->char)
+          ((and (memv first '(#\x #\u)) (string->number (substring name 1 (string-length name)) 16)) => integer->char)
           (else (|##raise-datum-parsing-exception| 'invalid-character-name re name)))))
 
 (define (|##read-sharp-bang| re next start)
@@ -307,6 +324,7 @@
     (define constants (list (cons "eof" (|##eof|)) (cons "void" (|##void|)) (cons "key" |#!key|) (cons "rest" |#!rest|) (cons "optional" |#!optional|) (cons "unbound" |#!unbound|)
                             (cons "unbound2" |#!unbound2|) (cons "missing-argument" missing-argument)))
     (cond ((assoc name constants) => (lambda (p) (wrap-at re start (cdr p))))
+          ((member name '("fold-case" "no-fold-case")) (set-readenv-fold! re (string=? name "fold-case")) (read-item re))     ; for what this `read' still reads
           (else (|##raise-datum-parsing-exception| 'invalid-sharp-bang-name re name)))))
 
 (define (|##read-datum-or-label-or-none-or-dot| re) (read-item re))
@@ -314,9 +332,30 @@
 (define (|##read-datum-or-label| re)
   (let ((x (|##read-datum-or-label-or-none| re)))
     (cond ((eq? x end-marker) (|##raise-datum-parsing-exception| 'incomplete-form-eof-reached re)) ((eq? x none-marker) (|##raise-datum-parsing-exception| 'datum-expected re)) (else x))))
-(define (|##read-datum-or-eof| re)        ; a closing parenthesis too many is an error, but whoever reads on gets what comes after it; a script's first line is ignored
+;; A label that is used before its datum is complete stands for it, and is replaced by it when all is read
+(define-record-type label (new-label number value defined used) label? (number label-number) (value label-value set-label-value!) (defined label-defined? set-label-defined!) (used label-used? set-label-used!))
+(define (label-of re n)
+  (let* ((l (or (readenv-labels re) '())) (found (assv n l)))
+    (if found (cdr found) (let ((label (new-label n #f #f #f))) (set-readenv-labels! re (cons (cons n label) l)) label))))
+(define (resolve-labels re x)
+  (let ((labels (readenv-labels re)) (seen (make-hash-table eq?)))
+    (define (value x) (if (label? x) (value (label-value x)) x))
+    (define (walk! x)
+      (if (not (hash-table-ref/default seen x #f))
+          (begin
+            (hash-table-set! seen x #t)
+            (cond ((pair? x) (set-car! x (value (car x))) (set-cdr! x (value (cdr x))) (walk! (car x)) (walk! (cdr x)))
+                  ((vector? x) (do ((i 0 (+ i 1))) ((= i (vector-length x))) (vector-set! x i (value (vector-ref x i))) (walk! (vector-ref x i))))
+                  ((box? x) (set-box! x (value (unbox x))) (walk! (unbox x)))
+                  ((|##structure?| x) (do ((i 1 (+ i 1))) ((= i (|##structure-length| x))) (|##vector-set!| x i (value (|##vector-ref| x i))) (walk! (|##vector-ref| x i))))))))
+    (set-readenv-labels! re #f)
+    (for-each (lambda (p) (if (not (label-defined? (cdr p))) (|##raise-datum-parsing-exception| 'missing-label-definition re (car p)))) (reverse labels))
+    (if (let used? ((l labels)) (and (pair? l) (or (label-used? (cdr (car l))) (used? (cdr l))))) (begin (walk! x) (value x)) x)))
+(define (|##read-datum-or-eof| re)
+  (let ((x (read-top re))) (if (readenv-labels re) (resolve-labels re x) x)))
+(define (read-top re)        ; a closing parenthesis too many is an error, but whoever reads on gets what comes after it; a script's first line is ignored
   (let ((x (|##read-datum-or-label-or-none| re)))
-    (cond ((eq? x none-marker) (macro-readenv-filepos-set! re (|##readenv-current-filepos| re)) (next-of! (macro-readenv-port re)) (|##raise-datum-parsing-exception| 'datum-or-eof-expected re)) ((eq? x script-marker) (|##read-datum-or-eof| re)) ((eq? x end-marker) (macro-readenv-wrap re (|##eof|))) (else x))))
+    (cond ((eq? x none-marker) (macro-readenv-filepos-set! re (|##readenv-current-filepos| re)) (next-of! (macro-readenv-port re)) (|##raise-datum-parsing-exception| 'datum-or-eof-expected re)) ((eq? x script-marker) (read-top re)) ((eq? x end-marker) (macro-readenv-wrap re (|##eof|))) (else x))))
 (define (|##read-all-as-a-begin-expr-from-path| path rt wrap unwrap)
   (if (not (file-exists? path)) -2        ; as errno, but negative: `err-code->string'
       (let ((re (|##make-readenv| (file->source path) rt wrap unwrap #t #f #f)))
