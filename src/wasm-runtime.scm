@@ -223,7 +223,8 @@
        (set now (i64.sub now (global.get since)))
        (if (i64.ge_s now (l ,short-slice))
            ((call $look-around)
-            (if (call $gives-way? now)
+            ;; A thread that is alone in being ready, too: only $schedule lets JavaScript have its turn
+            (if (i32.or (global.get wish) (call $gives-way? now))
                 ((call $save-thread sp)
                  (call $add (i ,others) (global.get thread))
                  (return_call $schedule hp)))))
