@@ -34,8 +34,21 @@
   (let ((port (open-output-file path)))
     (set! include-source? #t)
     (set! count-tests? (%replay 0 #f #f))
-    (if linkage (generate-c program port linkage) (generate-c program port))
+    (if (not linkage) (generate-c program port)
+        (let ((text (open-output-string)))
+          (generate-c program text linkage)
+          (write-with-static-functions (get-output-string text) port)))
     (close-output-port port)))
+
+;; The low-level procedures and direct functions of a program are `inline' and external: there is one copy for all of its parts, for the calls that gcc
+;; does not put in line. If there is only one part, they are written as `static', and gcc need not make it. That saves a third of the time for a program
+;; of one line, as gcc 16 takes 10 ms each time that it goes from a function with preserve_none to an ordinary one, or back: it sets up its registers anew.
+;; Host code can have lines that look the same.
+(define (write-with-static-functions text port)
+  (let loop ((from 0))
+    (let ((at (and (one-part?) (not (host-code-used?)) (string-search text "\ninline " from))))
+      (cond (at (write-string (substring text from (+ at 1)) port) (write-string "static " port) (loop (+ at 1)))
+            (else (write-string (substring text from (string-length text)) port))))))
 
 (define (object-files paths) (string-append* (map (lambda (p) (string-append " " (quoted (our-copy (module-file p ".o"))))) paths)))
 (define (link-options units)
@@ -99,12 +112,11 @@
   ;; Most programs under development are small: one part. Then one command does it all, and nothing is kept, as the next edit changes this part. But
   ;; what others share is kept, and what a debugger, or the user's C, needs is done as always.
   (if (and (one-part?) (not (shared-parts-directory)) (plain-object?))
-      (shell (so-from ".c") one-part-option (include-option))
+      (shell (so-from ".c") (include-option))
       (begin
         (compile-object directory name shell kept)
         (shell (so-from ".o") " && rm " (quoted (string-append file ".o"))))))
 (define (one-part?) (and (pair? part-hashes) (null? (cdr part-hashes))))
-(define one-part-option " -DONE_PART ")   ; see runtime/c/vm.h
 (define (debug? command) (any (lambda (w) (string-prefix? "-g" w)) (string-split command #\space)))
 (define (plain-object?) (not (or (debug? (compiler-command)) (host-code-used?))))     ; then it does not depend on the name of the file, nor on where a part is in it
 (define (load-shared file)
@@ -338,7 +350,7 @@
     (if (null? for-executable) (compiler-command) (string-append (compiler-command) " -fPIE -DFOR_EXECUTABLE")))
   (define (name extension) (quoted (string-append directory file extension)))
   (define cut (string-append directory "parts/"))          ; there, parts.awk writes 0/file.c, 1/file.c ...
-  (define options (string-append compiler (include-option) (if (one-part?) one-part-option "") "-ffile-prefix-map=" (quoted cut) "$0/= -MMD -DPART=$0 -o " (quoted cut) "$1.o -MF " (quoted cut) "$1.d -c "))
+  (define options (string-append compiler (include-option) "-ffile-prefix-map=" (quoted cut) "$0/= -MMD -DPART=$0 -o " (quoted cut) "$1.o -MF " (quoted cut) "$1.d -c "))
   (define plain? (plain-object?))
   (define command                        ; if gcc fails, its message shall say the line
     (string-append (if plain? (string-append options "-x c " (quoted cut) "$0/text 2>/dev/null || ") "") options (quoted cut) "$0/" (quoted (string-append file ".c"))))

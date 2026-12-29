@@ -1009,11 +1009,4 @@ struct module {
 #define LINKED_MODULES(...)                                               \
     __attribute__((visibility("default"))) struct module *const linked_modules[] = { __VA_ARGS__, 0 }
 
-/* The low-level procedures of a program are `inline' and external: there is one copy for all of its parts, for the calls that gcc does not
-** put in line. If there is only one part, gcc need not make it. That saves a third of the time for a program of one line, as gcc 16 takes 10 ms
-** each time that it goes from a function with preserve_none to an ordinary one, or back: it sets up its registers anew. */
-#ifdef ONE_PART
-# define inline static inline
-#endif
-
 #endif
