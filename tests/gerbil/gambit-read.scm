@@ -133,7 +133,14 @@
 (define-own-structure macro-type-readenv type:readenv (new-readenv port readtable wrapper unwrapper script-line case labels container filepos cont) readenv?
   (1 macro-readenv-port set-readenv-port!) (2 macro-readenv-readtable set-readenv-readtable!) (3 readenv-wrapper set-readenv-wrapper!)
   (4 readenv-unwrapper set-readenv-unwrapper!) (5 macro-readenv-script-line macro-readenv-script-line-set!) (6 readenv-fold? set-readenv-fold!) (7 readenv-labels set-readenv-labels!) (9 macro-readenv-filepos macro-readenv-filepos-set!))
-(define (|##make-readenv| port readtable wrap unwrap script? case-conversion? k) (new-readenv (source-of port) readtable wrap unwrap #f #f #f #f 0 k))
+;; The reader of data, `read-item' below, and all that only it calls -- the tables of characters, numbers of vectors, labels, gambit-infix.scm -- are one part
+;; that the rest reaches by this variable alone, and whoever reads needs a readenv first. So a program that never makes one has no reader, though Gerbil's
+;; runtime puts into the readtable, at its start, procedures that read on.
+;; What is in that part, so that it can be a module of its own: read-item, sharp-token and the rest inside of it, read-token, read-items, read-text,
+;; read-here, read-character, name->datum, literal-elements, and |##read-six| with the tables of gambit-infix.scm before it. The ways in: datum-reader,
+;; and, for procedures of the readtable, |##read-datum-or-label|, its two relatives and |##read-sharp-bang| (which takes read-token along).
+(define datum-reader #f)
+(define (|##make-readenv| port readtable wrap unwrap script? case-conversion? k) (set! datum-reader read-item) (new-readenv (source-of port) readtable wrap unwrap #f #f #f #f 0 k))
 (define (macro-readenv-wrap re x) ((readenv-wrapper re) re x))
 (define (wrap-at re start x) (macro-readenv-filepos-set! re start) (macro-readenv-wrap re x))
 (define (|##readenv-current-filepos| re) (position (macro-readenv-port re)))
@@ -333,11 +340,11 @@
     (define constants (list (cons "eof" (|##eof|)) (cons "void" (|##void|)) (cons "key" |#!key|) (cons "rest" |#!rest|) (cons "optional" |#!optional|) (cons "unbound" |#!unbound|)
                             (cons "unbound2" |#!unbound2|) (cons "missing-argument" missing-argument)))
     (cond ((assoc name constants) => (lambda (p) (wrap-at re start (cdr p))))
-          ((member name '("fold-case" "no-fold-case")) (set-readenv-fold! re (string=? name "fold-case")) (read-item re))     ; for what this `read' still reads
+          ((member name '("fold-case" "no-fold-case")) (set-readenv-fold! re (string=? name "fold-case")) (datum-reader re))     ; for what this `read' still reads
           (else (|##raise-datum-parsing-exception| 'invalid-sharp-bang-name re name)))))
 
-(define (|##read-datum-or-label-or-none-or-dot| re) (read-item re))
-(define (|##read-datum-or-label-or-none| re) (let ((x (read-item re))) (if (eq? x dot-marker) (|##raise-datum-parsing-exception| 'invalid-token re) x)))
+(define (|##read-datum-or-label-or-none-or-dot| re) (datum-reader re))
+(define (|##read-datum-or-label-or-none| re) (let ((x (datum-reader re))) (if (eq? x dot-marker) (|##raise-datum-parsing-exception| 'invalid-token re) x)))
 (define (|##read-datum-or-label| re)
   (let ((x (|##read-datum-or-label-or-none| re)))
     (cond ((eq? x end-marker) (|##raise-datum-parsing-exception| 'incomplete-form-eof-reached re)) ((eq? x none-marker) (|##raise-datum-parsing-exception| 'datum-expected re)) (else x))))
