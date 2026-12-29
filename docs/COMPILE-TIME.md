@@ -25,8 +25,7 @@ the compiler nothing.
 
 ## The library on demand
 
-A program of one line needs a fifth of the library or less, but the compiler read and expanded all of its 640 KB each time: 19 ms to read, 25 to expand, of some 100 for `--whole`, and of the 70 that `tower run`
-needed before gcc starts. Now (29 December 2026, src/on-demand.scm) it only looks where each form starts. For
+A program of one line needs a part of the library, but the compiler read and expanded all of its 640 KB each time: 19 ms to read, 25 to expand (with timers), of some 100 for `--whole`. Now (29 December 2026, src/on-demand.scm) it only looks where each form starts. For
 
     (define (list-index pred l) ...)
 
@@ -34,6 +33,9 @@ the item is `(define list-index LATER)`: LATER knows the place in the file, and 
 none that we can name so simply (records, macros, `define-primitive`, `case-lambda`) are expanded at once. The C is the same, byte for byte: `tests/compiler/on-demand.sh` compares it with that of `TOWER_WHOLE_LIBRARY=1`, for ten
 programs and for the compiler itself. What we have to know about a procedure without looking into it (is it assigned? can it find variables by name?) is a scan of the text and a short list; each time that the library is compiled, `check-later`
 expands it both ways, the last definition first, and compares. If it complains, it says what to do: mostly, that a local variable that is assigned needs another name than a global one.
+
+For `(write 'hello)` with `--whole`, 447 of the 1223 procedures that can wait are expanded: more than remain in the end, as the optimizer reaches the arithmetic of large integers before the analysis
+of kinds (docs/TYPES.md) finds that there are none. So it saves about a tenth of the time of our compiler, and 4 of 58 MB, no more.
 
 The REPL, the debugger, `tower record` and the library itself still expand everything.
 
