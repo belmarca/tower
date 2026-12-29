@@ -8,15 +8,16 @@
 ;; numbers that are never needed except as doubles. If places.scm says that a parameter, a result, a captured or a global variable
 ;; always holds a flonum, that is proved again: by looking at all that is stored there.
 
-(define (check-program program)
+(define (check-program program . port)   ; where to write what is wrong, else stderr
+  (define report (if (pair? port) (car port) stderr))
   (define (low? p) (eq? (car p) 'low))
   (check-operations)
   (let ((procs (make-table)) (count 0))
     (define (wrong what . where)
       (set! count (+ count 1))
-      (write-string "IR error: " stderr) (write-string what stderr)
-      (for-each (lambda (x) (write-string " " stderr) (write-limited (ir->datum x) stderr 4 12)) where)
-      (newline stderr))
+      (write-string "IR error: " report) (write-string what report)
+      (for-each (lambda (x) (write-string " " report) (write-limited (ir->datum x) report 4 12)) where)
+      (newline report))
     (for-each (lambda (p)
                 (if (table-ref procs (cadr p) #f) (wrong "two procedures named" (cadr p)))
                 (table-set! procs (cadr p) p))
@@ -142,7 +143,12 @@
                   (cond ((and (not p) (eq? (cadr f) '%trap)) (count= args 3 (cons f args)))      ; in a module
                         ((not p)
                          (cond ((runtime-procedure? (cadr f)) (count= args (cadr (assq (cadr f) runtime-procedures)) (cons f args)))
-                               ((not (global-linked? (global-info (cadr f)))) (complain "no such procedure:" f))))
+                               ((not (global-linked? (global-info (cadr f)))) (complain "no such procedure:" f))
+                               (else     ; one of the library
+                                (let ((e (global-value (global-info (cadr f)))))
+                                  (when (lambda-form? e)
+                                    (if (split? e) (complain "it has clauses, so only its value can be called:" f))
+                                    (count= args (length (caddr e)) (cons f args)))))))
                         (else
                          (count= args (length (caddr p)) (cons f args))
                          (if (notes-of (cadr f)) (all-stored! (notes-params (notes-of (cadr f))) args scope f))

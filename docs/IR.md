@@ -223,7 +223,7 @@ Any program that handles lists can work with this. Which operations does a progr
 
     $ build/tower-compiler prog.scm --library lib/ --ir | bin/tower --core run count.scm
 
-What is missing: the compiler does not yet accept a changed text from a file, since some facts about the program are still in its global variables ([PIPELINE.md](PIPELINE.md)).
+A program can change it and have the result compiled, also what it has read from a file: `(tower ir)`, [COMPILER-LIBRARY.md](COMPILER-LIBRARY.md).
 
 ## Duties of a back end
 

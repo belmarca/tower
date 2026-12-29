@@ -26,19 +26,26 @@
 ;; Says which program it was: for replay.scm.
 (define native-code-hash 0)
 
+;; What fails without one may want to say so.
+(define (need-c-compiler!)
+  (if (not (= 0 (%run-command "set -- ${CC:-gcc}; command -v \"$1\" >/dev/null")))
+      (error (string-append "there is no C compiler: " (setting "CC" "gcc") " cannot be found. CC=command names another one"))))
+
 ;; For the shell: in quotes, and quotes themselves as '\''
 (define (quoted s)
   (string-append "'" (string-append* (map (lambda (c) (if (char=? c #\') "'\\''" (string c))) (string->list s))) "'"))
 
-(define (write-c program path linkage)   ; linkage: see generate-c; #f: this is the library
+(define (write-c program path linkage)
   (let ((port (open-output-file path)))
-    (set! include-source? #t)
-    (set! count-tests? (%replay 0 #f #f))
-    (if (not linkage) (generate-c program port)
-        (let ((text (open-output-string)))
-          (generate-c program text linkage)
-          (write-with-static-functions (get-output-string text) port)))
+    (write-c-to port program linkage)
     (close-output-port port)))
+(define (write-c-to port program linkage)      ; linkage: see generate-c; #f: this is the library
+  (set! include-source? #t)
+  (set! count-tests? (%replay 0 #f #f))
+  (if (not linkage) (generate-c program port)
+      (let ((text (open-output-string)))
+        (generate-c program text linkage)
+        (write-with-static-functions (get-output-string text) port))))
 
 ;; The low-level procedures and direct functions of a program are `inline' and external: there is one copy for all of its parts, for the calls that gcc
 ;; does not put in line. If there is only one part, they are written as `static', and gcc need not make it. That saves a third of the time for a program
@@ -96,7 +103,7 @@
          (result (with-temporary-directory
                   (lambda (directory)
                     (shared-object program units directory "module"
-                      (lambda parts (if (not (= 0 (%run-command (string-append* parts)))) (error "cannot load native code: gcc failed"))) (shared-parts-directory))
+                      (lambda parts (when (not (= 0 (%run-command (string-append* parts)))) (need-c-compiler!) (error "cannot load native code: gcc failed"))) (shared-parts-directory))
                     (load-shared (string-append directory "module.so"))))))
     (set! loaded-units (append (map unit-version units) loaded-units))
     result))
@@ -319,7 +326,7 @@
 (define (make-files path last-extension object text f)
   (let ((base (file-name-of (module-file path ""))) (directory (directory-of (module-file path ""))))
     (define last (string-append base last-extension))
-    (define (shell . parts) (if (not (= 0 (%run-command (string-append* parts)))) (error "cannot compile" path)))
+    (define (shell . parts) (if (not (= 0 (%run-command (string-append* parts)))) (begin (need-c-compiler!) (error (string-append "cannot compile " path)))))
     ;; When there are new options for gcc, those go with which nothing was made for a week: see `variant'.
     (if (and (string-search (variant) "options-") (not (file-exists? directory)))
         (%run-command (string-append "find \"$(dirname " (quoted directory) ")\" -maxdepth 1 -type d -name 'options-[0-9]*' -mtime +7 -exec rm -rf {} + 2>/dev/null")))
@@ -427,10 +434,7 @@
 (define (program-linker compile-program exact? report)
   (lambda (path arguments)
     (define (shell . parts) (if (not (= 0 (%run-command (string-append* parts)))) (exit 65)))
-    (define (link object exact? modules options)
-      (shell "library=$(CFLAGS=$LIBRARY_CFLAGS OPT=$LIBRARY_OPT \"$TOWER\" --archive " (if exact? "exact" "plain") ") && "
-             (compiler-command) " " (quoted object) (object-files modules) " \"$library\" $LINK" options
-             " -lpthread -lm -o " (quoted (car arguments)) " && objcopy --wildcard -N 'k_*' -N 's_*' " (quoted (car arguments))))
+    (define (link object exact? modules options) (link-executable shell object exact? modules options (car arguments)))
     ;; The same for a main program that is kept: nothing, if that is what is there already.
     (define (link-kept exact? modules)
       (let* ((objects (map our-copy (cons (module-file path ".main.o") (map (lambda (m) (module-file m ".o")) modules))))
@@ -454,23 +458,35 @@
     (let ((l (and (not spec-explain?) (or-exit report (lambda () (cached-program path ".main" ".main.o" ".o"))))))
       (if l (link-cached l)
           (let ((program (begin (if (not spec-explain?) (compile-modules-ahead! path)) (compile path compile-program report))) (units (used-units)))
-            (define (make directory file shell)
-              (define leaves (string-append directory file ".leaves"))
-              (shell "library=$(CFLAGS=$LIBRARY_CFLAGS OPT=$LIBRARY_OPT \"$TOWER\" --archive " (if (exact?) "exact" "plain") ") && cp \"$library.leaves\" " (quoted leaves))
-              (set! library-leaves (car (read-from-string (read-file leaves))))
-              (shell "rm " (quoted leaves))
-              (write-c program (string-append directory file ".c") (map unit-name units))
-              (compile-object directory file shell (parts-directory path ".main") #t))
+            (define (make directory file shell) (main-object shell program units (exact?) directory file (parts-directory path ".main")))
             (if spec-explain?            ; what is there says nothing about modules; the C compiler has nothing to do for this
                 (for-each (lambda (u) (if (not (compiled? (unit-path u) '() "--explain")) (exit 65))) units))
             (if (or-exit report (lambda () (keep-program path ".main" ".main.o" (exact?) units (lambda (new base shell) (make new (string-append base ".main") shell)))))
                 (link-kept (exact?) (map unit-path units))
-                (or-exit report
-                  (lambda ()
-                    (with-temporary-directory
-                     (lambda (directory)
-                       (make directory "program" shell)
-                       (link (string-append directory "program.o") (exact?) (map unit-path units) (link-options units))))))))))))
+                (or-exit report (lambda () (make-executable shell program units (exact?) (car arguments) (parts-directory path ".main"))))))))))
+
+;; The steps of that. shell: runs a command, and does not return if it fails.
+(define (library-archive exact?)
+  (string-append "library=$(CFLAGS=$LIBRARY_CFLAGS OPT=$LIBRARY_OPT \"$TOWER\" --archive " (if exact? "exact" "plain") ") && "))
+(define (main-object shell program units exact? directory file kept)
+  (define leaves (string-append directory file ".leaves"))
+  (shell (library-archive exact?) "cp \"$library.leaves\" " (quoted leaves))
+  (set! library-leaves (car (read-from-string (read-file leaves))))
+  (shell "rm " (quoted leaves))
+  (write-c program (string-append directory file ".c") (map unit-name units))
+  (compile-object directory file shell kept #t))
+(define (link-executable shell object exact? modules options output)
+  (shell (library-archive exact?) (compiler-command) " " (quoted object) (object-files modules) " \"$library\" $LINK" options
+         " -lpthread -lm -o " (quoted output) " && objcopy --wildcard -N 'k_*' -N 's_*' " (quoted output)))
+(define (make-executable shell program units exact? output kept)
+  (with-temporary-directory
+    (lambda (directory)
+      (main-object shell program units exact? directory "program" kept)
+      (link-executable shell (string-append directory "program.o") exact? (map unit-path units) (link-options units) output))))
+;; What bin/tower would have put into the environment of such commands
+(define (as-bin-tower)
+  (string-append "TOWER=" (quoted (string-append library-directory "../bin/tower")) " TOWER_COMPILER=" (quoted (string-append library-directory "../build/tower-r7rs"))
+                 "; export TOWER TOWER_COMPILER; LINK=$(\"$TOWER\" --link-options) LIBRARY_CFLAGS=$CFLAGS LIBRARY_OPT=$OPT; "))
 
 ;; ---- tower run program.scm argument ... -----------------------------------------------------
 
@@ -493,7 +509,7 @@
              (set! program-units (map unit-name units))
              (set! unit-of-file unit-from-interface)     ; for those that are used later
              (compile-module library (then-exit (append modules program))))
-            (else (compile-module (append library modules) (then-exit program)))))))
+            (else (stage 'core program (lambda (program) (compile-module (append library modules) (then-exit program)))))))))
 
 (define (on-start) #f)                  ; called when the program is compiled and loaded
 

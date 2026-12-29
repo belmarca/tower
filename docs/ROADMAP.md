@@ -366,13 +366,13 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
       again is assigned and not declared once more (nbody: +2% now, and probably less than before then)
 - [ ] A small loop is there four times (`rounds-per-test`), and all of that again in the segment that goes on after an interrupt. That one could enter the first, if it can pass the variables
 - [ ] Some 5,000 places in the C of the compiler ask whether a global variable is bound, though it always is by then: that needs a proof in the upper IR
-- [ ] Both IRs for programs, attributes with one definition each, passes of one's own (docs/PIPELINE.md)
+- [x] Core and the IR for programs, passes of one's own, compilers for other languages (docs/COMPILER-LIBRARY.md), 29 December
+- [ ] The same in executables: they would contain the compiler, as some already contain `eval`. **Waits for the owner's decision**, as it is much code for few programs
+- [ ] The same for programs in the core language, with their modules
+- [ ] Attributes with one definition each (docs/PIPELINE.md)
 - [x] Inlining again where the facts have named the procedure: src/inline.scm
 - [ ] Now that the back end shares what follows a join: inline procedures with several results and calls inside, not in tail position, too (`procedure-to-inline`)
-- [ ] `(tower ast)`: the expanded core language, after macros and before optimization, as an interface that stays: constructors, accessors, from and to
-  plain lists. For linters, analyses, other front ends. What comes later (`,ir`) can be looked at, without a promise
-- [ ] `(tower compiler)`: `expand`, `compile`, `compile-file` as procedures, which `,compile` uses too. First the state of the compiler has to move from global
-  variables to a context, so that several compilations do not disturb each other; and an error that says so if there is no C compiler
+- [ ] The REPL's `,compile` through the procedures of `(tower compiler)`
 
 ## Modules and projects (docs/PROJECTS.md)
 

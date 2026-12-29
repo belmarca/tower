@@ -8,7 +8,7 @@
 ;;     tower-r7rs --debug-replay log
 ;;     tower-r7rs --repl [file ...]
 ;;     tower-r7rs --separate program.scm program
-;;     tower-r7rs --separate-ir program.scm
+;;     tower-r7rs --to stage program.scm [-o file]
 ;;     tower-r7rs --cfg program.scm [procedure] [-o file.dot|file.html] [--all]
 ;;     tower-r7rs --compile-library library.c
 
@@ -47,6 +47,7 @@
 (include "host-c.scm")
 (include "ir-check.scm")
 (include "ir-data.scm")
+(include "nodes.scm")
 (include "modules.scm")
 (include "exact.scm")
 (include "compile.scm")
@@ -73,6 +74,8 @@
 (include "r7rs-apropos.scm")
 (include "r7rs-specialize.scm")
 (include "driver.scm")
+(include "state.scm")
+(include "compiler.scm")
 
 (set! %uncaught r7:uncaught)
 (define run
@@ -84,7 +87,7 @@
       (list (cons "--run" run)
             (cons "--profile" (profiler run))
             (cons "--separate" (program-linker compile-r7rs-separate (lambda () #f) r7:report))
-            (cons "--separate-ir" (separate-ir compile-r7rs-separate r7:report))
+            (cons "--to" (stage-writer compile-r7rs-separate r7:report))
             (cons "--cfg" (cfg-command (lambda (path) (set! mark-form mark-call-line) (compile-r7rs-separate path)) r7:report))
             (cons "--compile-library" (library-compiler compile-r7rs-library))
             (cons "--library-code" (library-viewer compile-r7rs-library))
