@@ -105,8 +105,10 @@
         (string-append (directory-of path) ".tower/" name extension))))
 (define (hash-name text) (number->string (bitwise-and (content-hash text) #xFFFFFFFFFFFFFFF)))
 (define (parts-directory path extension)  ; see compile-object
-  (let ((cache (setting "TOWER_CACHE" #f)))
-    (if cache (string-append cache "/parts/") (module-file path (string-append extension ".parts/")))))
+  (cond ((shared-parts-directory)) (else (module-file path (string-append extension ".parts/")))))
+(define (shared-parts-directory)         ; for the parts of all programs, or #f
+  (let ((store (setting "TOWER_STORE" #f)) (cache (setting "TOWER_CACHE" #f)))
+    (cond (store (string-append store "/")) (cache (string-append cache "/parts/")) (else #f))))
 
 ;; The first datum of an interface says what the module was made from, and what the object is that goes
 ;; with it: files are replaced one at a time, perhaps by several compilers. sources: ((file hash data-hash) ...),
@@ -114,11 +116,13 @@
 ;; Our version, the language (a file without imports can be compiled as either, and what it was made into has the same name), and
 ;; of the C compiler, which may be two words, when its programs were installed.
 (define (compiler-version)
+  (list (read-file (string-append library-directory "../build/version")) (if always-safe? (list compiler-language 'safe) compiler-language) (if generational? 'generational 'copying) (c-compiler-version)))
+(define (c-compiler-version)
   (define (time-of file) (try (lambda () (file-time file)) (lambda (c) #f)))
   (define (installed word)
     (if (string-index word #\/) (time-of word)
         (any (lambda (directory) (time-of (string-append directory "/" word))) (string-split (setting "PATH" "") #\:))))
-  (list (read-file (string-append library-directory "../build/version")) (if always-safe? (list compiler-language 'safe) compiler-language) (if generational? 'generational 'copying) (map installed (string-split (setting "CC" "gcc") #\space))))
+  (map installed (string-split (setting "CC" "gcc") #\space)))
 (define (made-from sources object)
   (list 'made-from (compiler-version)
         (if (relative-options? (compiler-command)) (cons (compiler-command) (setting "PWD" "")) (compiler-command))
@@ -270,19 +274,24 @@
 ;; since gcc has read it.
 ;;
 ;; In the directory `kept', or #f, are the objects of the parts from last time. Their names are hashes of all
-;; that gcc makes them from. So those that are there need not be compiled, and only those of now are left. But a part
-;; that reads a header of the program, as host code may, is not kept.
+;; that gcc makes them from: its text, options, headers and gcc itself, but not our own version, as another compiler often writes the same C.
+;; So those that are there need not be compiled, and only those of now are left, if the directory is not for all programs. But a part
+;; that reads a header of the program, as host code may, is not kept. bin/tower does the same with whole programs: docs/COMPILE-TIME.md.
 (define (compile-object directory file shell kept . for-executable)
   (define compiler                       ; the main program of an executable need not find its variables, and those of the runtime, through tables
     (if (null? for-executable) (compiler-command) (string-append (compiler-command) " -fPIE -DFOR_EXECUTABLE")))
   (define (name extension) (quoted (string-append directory file extension)))
   (define cut (string-append directory "parts/"))          ; there, parts.awk writes 0/file.c, 1/file.c ...
-  (define command
-    (string-append compiler (include-option) "-ffile-prefix-map=" (quoted cut) "$0/= -MMD -DPART=$0 -c "
-                   (quoted cut) "$0/" (quoted (string-append file ".c")) " -o " (quoted cut) "$1.o -MF " (quoted cut) "$1.d"))
-  (define all (if (any (lambda (w) (string-prefix? "-g" w)) (string-split command #\space)) (hash-of (string-append directory file ".c")) 0))
+  (define options (string-append compiler (include-option) "-ffile-prefix-map=" (quoted cut) "$0/= -MMD -DPART=$0 -o " (quoted cut) "$1.o -MF " (quoted cut) "$1.d -c "))
+  (define debug? (any (lambda (w) (string-prefix? "-g" w)) (string-split compiler #\space)))
+  (define plain? (not (or debug? (host-code-used?))))     ; then an object does not depend on the name of the file, nor on where a part is in it
+  (define command                        ; if gcc fails, its message shall say the line
+    (string-append (if plain? (string-append options "-x c " (quoted cut) "$0/text 2>/dev/null || ") "") options (quoted cut) "$0/" (quoted (string-append file ".c"))))
+  (define all (cond (debug? (hash-of (string-append directory file ".c"))) (plain? 0) (else file)))
+  (define headers                        ; all of ours that the C we write can include. If it reads another one, see `ours', it is not kept
+    (map (lambda (h) (string-append (runtime-directory) "/" h)) '("vm.h" "word.h" "hostcall.h" "host.h")))
   (define parts                          ; their names. With -g, lines of the whole file are in each object
-    (map (lambda (hash) (hash-name (with-output-to-string (lambda () (write (list (compiler-version) compiler hash all))))))
+    (map (lambda (hash) (hash-name (with-output-to-string (lambda () (write (list (map hash-of headers) (c-compiler-version) compiler hash all))))))
          (reverse part-hashes)))
   (shell "mkdir " (quoted cut) " && FILE=" (quoted (string-append file ".c")) " TO=" (quoted cut) " awk -f "
          (quoted (string-append (runtime-directory) "/parts.awk")) " < " (name ".c"))
@@ -292,17 +301,20 @@
   (shell "ld -r -o " (name ".o") (string-append* (map (lambda (p) (string-append " " (quoted (string-append cut p ".o")))) parts))
          " && objcopy --localize-hidden " (name ".o"))
   (let* ((new (filter (lambda (p) (file-exists? (string-append cut p ".d"))) parts))
-         (ours (list cut (string-append (runtime-directory) "/")))
+         (ours (cons cut headers))
          (used-by (lambda (p) (filter (lambda (h) (not (any (lambda (o) (string-prefix? o h)) ours)))
                                       (dependencies (read-file (string-append cut p ".d"))))))
          (used (delete-duplicates (append-map used-by new)))
          (list-of-them (string-append* (map (lambda (h) (string-append " " (quoted h))) used)))
          (old? (or (null? used) (= 0 (%run-command (string-append "[ -z \"$(find" list-of-them " -newer " (name ".c") ")\" ]")))))
          (clean (filter (lambda (p) (null? (used-by p))) new)))
-    (when kept
+    (when kept                           ; first under another name, as others may be looking
       (shell "mkdir -p " (quoted kept)
-             (string-append* (map (lambda (p) (string-append " && mv " (quoted (string-append cut p ".o")) " " (quoted kept))) clean))
-             (if (setting "TOWER_CACHE" #f) ""     ; there, they are those of many programs
+             (string-append* (map (lambda (p) (let ((there (string-append (quoted (string-append kept p ".o")))))
+                                                (string-append " && mv " (quoted (string-append cut p ".o")) " " there ".$$ && mv " there ".$$ " there)))
+                                  clean))
+             (if (shared-parts-directory)          ; those used now are the last that tools/prune takes
+                 (string-append " && cd " (quoted kept) " && touch -c" (string-append* (map (lambda (p) (string-append " " p ".o")) parts)))
                  (string-append " && cd " (quoted kept) " && for f in *.o; do case ' " (string-join parts " ") " ' in *\" ${f%.o} \"*) ;; *) rm -f \"$f\" ;; esac; done"))))
     (shell "rm -r " (quoted cut))
     (map (lambda (h) (cons h (and old? (hash-of h)))) used)))

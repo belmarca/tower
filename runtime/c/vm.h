@@ -902,6 +902,21 @@ struct binding { word symbol, value; };
 #define BINDINGS(n)      REFER_TO(".Lbindings" #n);                        \
     static __attribute__((used)) IN_TABLE("tower_bindings", n) struct binding bindings##n[] __asm__(".Lbindings" #n)
 
+/* All that in assembler, for whole programs: GCC takes the text as it is, instead of 250,000 C expressions of our compiler. The words come
+** as "... .quad 0x25,data1+17\n". A pointer has its tag in it, and s_x is the place of the symbol x: see PLACE_IS. */
+#define WORDS_ASM(section, label, ...)                                    \
+    __asm__(".pushsection " section ",\"aw\",%progbits\n.balign 8\n" label ":\n" __VA_ARGS__ ".popsection")
+#define ARRAY_ASM(section, name, ...)  WORDS_ASM(section, ".globl " #name "\n.hidden " #name "\n" #name, __VA_ARGS__)
+#define DATA_ASM(n, ...)      ARRAY_ASM("tower_data", data##n, __VA_ARGS__)
+#define SYMBOLS_ASM(n, ...)   ARRAY_ASM("tower_symbols", symbols##n, __VA_ARGS__)
+#define NAMES_ASM(n, ...)     ARRAY_ASM(".data", names##n, __VA_ARGS__)
+#define INFO_ASM(n, ...)      ARRAY_ASM(".data.rel.ro", info##n, __VA_ARGS__)
+#define ROWS_ASM(n, ...)      REFER_TO(".Lrows" #n); WORDS_ASM("tower_code", ".Lrows" #n, __VA_ARGS__)
+/* "PLACE_IS s_x,symbols1+96\n", as PLACE_IS below */
+#define PLACES_ASM(...)                                                   \
+    __asm__(".macro PLACE_IS name, place\n.globl \\name\n.hidden \\name\n.set \\name, \\place\n.endm\n" __VA_ARGS__)
+#define BINDINGS_ASM(n, ...)  REFER_TO(".Lbindings" #n); WORDS_ASM("tower_bindings", ".Lbindings" #n, __VA_ARGS__)
+
 /* Without this code, the linker may drop what has that name; with it, not. This makes a relocation, which has
 ** no other effect. If there is no such thing, nothing happens: `tower run' has the whole library, which a module
 ** cannot see. */

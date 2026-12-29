@@ -1,6 +1,7 @@
 #!/bin/sh
-# TOWER_PARTS=directory (see bin/tower), as make uses it: the objects of parts that are kept give the same executable
-# as a build from nothing, after an edit, after undoing it, and with other options; and gcc runs only for the parts that differ.
+# TOWER_STORE=directory (see bin/tower), as make uses it: the objects of parts that are kept give the same executable
+# as a build from nothing, after an edit, after undoing it, and with other options; and gcc runs only for the parts that differ, also
+# in a program with another name, and for modules and what is compiled separately (src/run.scm).
 #
 #     parts.sh [tree]       ../compiler/fuzz/planted.py gives the tree, with a bug
 export TOWER_LANGUAGE=core              # of files without imports
@@ -12,22 +13,23 @@ cd "$tmp" || exit 1
 failed=0
 fail() { failed=$((failed + 1)); echo "FAILED: $1"; }
 
-cat >gcc <<'END'
+mkdir bin; real=$(command -v "${CC:-gcc}")
+cat >bin/gcc <<END
 #!/bin/sh
-case "$*" in *-DPART*) echo part >>"$COUNT" ;; esac
-exec gcc "$@"
+case "\$*" in *-DPART*) echo part >>"\$COUNT" ;; esac
+PATH="$PATH" exec "$real" "\$@"          # its own PATH: ccache looks for gcc there, and must not find us
 END
-chmod +x gcc
-export CC="$tmp/gcc" COUNT="$tmp/count" OPT=-O0 JOBS=2
+chmod +x bin/gcc; unset CC                # found by name: a new CC would be a reason to compile the library
+export PATH="$tmp/bin:$PATH" COUNT="$tmp/count" OPT=-O0 JOBS=2
+unset TOWER_STORE TOWER_CACHE
 build() { "$root/bin/tower" "$1.c" -o "$2"; }                              # a C file, an executable
-again() { : >count; TOWER_PARTS=$tmp/kept build "$1" "$2"; }
+again() { : >count; TOWER_STORE=$tmp/kept build "$1" "$2"; }
 
 cat >old.scm <<'END'
 (define (squares l) (map (lambda (x) (* x x)) l))
 (print "squares:" (squares (list 1 2 3)))
 END
 sed 's/^(print/;; Lines move, and so do places in the data.\n(define (cubes l) (map (lambda (x) (* x x x)) l))\n(print (cubes (list 4 5)) "a new string" (quote new-symbol))\n&/' old.scm >new.scm
-# Their C files have the same name, as that of one program has: it is in the objects.
 mkdir a b c
 "$root/bin/tower" --whole -c old.scm -o a/p.c && "$root/bin/tower" --whole -c new.scm -o b/p.c || fail "does not compile"
 build a/p old; build b/p new; OPT=-O1 build a/p optimized
@@ -37,14 +39,29 @@ again a/p out; parts=$(wc -l <count); cmp old out || fail "from nothing"
 [ "$parts" = "$(ls kept | wc -l)" ] && [ "$parts" -gt 4 ] || fail "$parts parts, but $(ls kept | wc -l) are kept"
 again a/p out; cmp old out || fail "the same again"
 [ ! -s count ] || fail "the same again, and gcc runs $(wc -l <count) times"
-sed '1s/PARTS=/&1/' a/p.c >c/p.c; again c/p out     # the number of parts is no reason to compile the others again
-cmp a/p.c c/p.c >/dev/null && fail "the first line does not say how many parts there are"
-[ ! -s count ] || fail "another number of parts, and gcc runs $(wc -l <count) times"
+sed '1s/PARTS=/&1/' a/p.c >c/other.c; again c/other out     # the number of parts is no reason to compile the others again
+cmp a/p.c c/other.c >/dev/null && fail "the first line does not say how many parts there are"
+[ ! -s count ] || fail "another number of parts and another name, and gcc runs $(wc -l <count) times"; cmp old out || fail "another name"
 again b/p out; cmp new out || fail "after an edit"
 [ "$(wc -l <count)" -le 3 ] || fail "after an edit, $(wc -l <count) of $parts parts are compiled"
-[ "$(ls kept | wc -l)" -le $((parts + 1)) ] || fail "old parts are left"
 again a/p out; cmp old out || fail "after undoing it"
+[ ! -s count ] || fail "after undoing it, and gcc runs $(wc -l <count) times"
 OPT=-O1 again a/p out; cmp optimized out || fail "with another option"
+echo 1 >broken; for f in kept/*; do cp broken "$f"; done; ( again a/p out ) >/dev/null 2>&1 && fail "objects are not taken from there"     # or else this test says nothing
+
+# All of the headers that generated C can include are in the names of the objects: these four, see set_key in bin/tower, and compile-object
+printf '#include "vm.h"\n#include "hostcall.h"\n' | gcc -std=gnu23 -MM -I"$root/runtime/c" -x c - | tr -s ' \\' '\n' | sed -n 's|.*/runtime/c/||p' | sort -u >headers
+[ "$(tr '\n' ' ' <headers)" = "$(printf 'host.h\nhostcall.h\nvm.h\nword.h\n' | sort | tr '\n' ' ')" ] || { fail "other headers:"; cat headers; }
+
+# Separately compiled: two programs with the same module, in two directories, with other names
+export TOWER_STORE=$tmp/modules
+mkdir d e; echo '(export f) (define (f x) (list x "one"))' >d/m.scm; cp d/m.scm e/n.scm
+echo '(use "m.scm") (print (f 1))' >d/main.scm; echo '(use "n.scm") (print (f 1))' >e/other.scm
+"$root/bin/tower" d/main.scm -o first && : >count && rm -r d/.tower && "$root/bin/tower" d/main.scm -o second && cmp first second || fail "separately compiled"
+[ ! -s count ] || fail "separately compiled again, and gcc runs $(wc -l <count) times"
+OPT=-O1 "$root/bin/tower" d/main.scm -o other && [ -s count ] || fail "separately compiled with another option, and gcc does not run"
+"$root/bin/tower" e/other.scm -o third && [ "$(./third)" = "$(./first)" ] || fail "another program"
+"$root/tools/prune" "$TOWER_STORE" 0; [ -z "$(ls "$TOWER_STORE")" ] || fail "tools/prune leaves something"
 
 [ $failed = 0 ] && echo "command line: parts that are kept ok"
 exit $failed

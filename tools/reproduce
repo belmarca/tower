@@ -49,9 +49,9 @@ fi
 # ---- 2. Different circumstances
 copy "$work/another/directory with a long name"
 find "$work/another" -exec touch -d '2001-02-03 04:05' {} +
-( cd "$work/a" && make -j"$jobs" build/tower-compiler ) >"$work/a.log" 2>&1
+( cd "$work/a" && make -j"$jobs" build/proved ) >"$work/a.log" 2>&1
 ( cd "$work/another/directory with a long name" &&
-  LC_ALL=tr_TR.UTF-8 TZ=Asia/Kathmandu TOWER_CORES=1 HOME=/nonexistent make build/tower-compiler ) >"$work/another.log" 2>&1
+  LC_ALL=tr_TR.UTF-8 TZ=Asia/Kathmandu TOWER_CORES=1 HOME=/nonexistent make build/proved ) >"$work/another.log" 2>&1
 
 # ---- Compare
 failed=0
