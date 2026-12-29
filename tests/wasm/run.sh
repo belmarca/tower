@@ -226,6 +226,10 @@ command -v node >/dev/null && (
         timeout 60 $how "$tmp/cold/split.wasm" all >"$tmp/cold/got" 2>&1
         [ $? = $want ] && cmp -s "$tmp/cold/want" "$tmp/cold/got" || exit 1
     done
+    # the second file is not there: the program ends and says why
+    mv "$tmp/cold/split.cold.wasm" "$tmp/cold/hidden" || exit 1
+    timeout 60 node "$loader" "$tmp/cold/split.wasm" all >"$tmp/cold/got" 2>&1
+    [ $? = 70 ] && grep -q "cold part of the program cannot be loaded" "$tmp/cold/got" || exit 1
 ) && echo "tests/wasm/cold.scm, split: ok" || { echo "tests/wasm/cold.scm, split: FAILED"; tail -n 5 "$tmp/cold.log"; : >"$tmp/failed"; }
 
 # The compiler, compiled to WebAssembly, compiles itself: the same bytes?
