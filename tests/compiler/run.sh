@@ -29,6 +29,10 @@ $limited "$root/build/seed" "$here/../lib/test-case-lambda.scm"
 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
 #@ regressions-checked long
 CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=131072" OPT=-O1 $limited "$root/tools/compile-and-run" "$here/regressions.scm"
+#@ whole
+"$here/whole.sh"                                            # programs with --whole, where kinds of objects are missing
+#@ on-demand
+"$here/on-demand.sh"                                        # the library, expanded only as far as a program needs it
 #@ facts-seed
 $limited "$root/build/seed" "$here/facts.scm"
 #@ facts

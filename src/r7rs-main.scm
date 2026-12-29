@@ -48,6 +48,7 @@
 (include "ir-data.scm")
 (include "modules.scm")
 (include "exact.scm")
+(include "on-demand.scm")
 (include "compile.scm")
 (define compiler-language 'r7rs)         ; or r7rs-strict, see src/r7rs-compile.scm; for run.scm
 (include "run.scm")

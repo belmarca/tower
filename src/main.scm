@@ -51,6 +51,7 @@
 (include "host-c.scm")
 (include "modules.scm")
 (include "exact.scm")
+(include "on-demand.scm")
 (include "compile.scm")
 (define compiler-language 'core)         ; for run.scm
 (include "run.scm")

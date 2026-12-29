@@ -3,6 +3,7 @@
 #
 #     tests/r7rs/run.sh [-v] [section...]          for example: run.sh 4.3 6.2
 #     tests/r7rs/run.sh -x [section...]            compile them all to executables
+#     tests/r7rs/run.sh --whole [section...]       each compiled with its library, as by tower --whole: src/kinds.scm works only there
 #     tests/r7rs/run.sh -w "command" [section...]  run them with another Scheme
 #
 # -v shows the known deviations. JOBS programs run at a time (4).
@@ -23,18 +24,27 @@
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-verbose= with= executables=
+verbose= with= executables= whole= limit=180
 while :; do
     case $1 in
         -v) verbose=1; shift ;;
         -w) with=$2; shift 2 ;;
         -x) executables=-x; shift ;;
+        --whole) whole=1; shift ;;
         *)  break ;;
     esac
 done
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
+
+if [ "$whole" ]; then                       # the command compiles a program, and runs it
+    cat >"$tmp/whole-run" <<END
+program=\$1; shift; out=\$(mktemp "$tmp/whole.XXXXXX")
+OPT=\${OPT:--O0} "$root/bin/tower" --whole "\$program" -o "\$out" && timeout 180 "\$out" "\$@"
+END
+    with="sh $tmp/whole-run" limit=1200        # that is for gcc, too
+fi
 
 # Run one test program, leave its output in $tmp/section.out. The tests of
 # files work in $tmp, given as argument.
@@ -44,7 +54,7 @@ case $executables\$section in 6.11-messages) ;; [0-9]*|srfi-*) [ -n "\$with" ] |
 exec >"$tmp/\$section.out" 2>&1
 case \$section in endings|ways|reading|writing|steps|tail) sh "\$1" $executables || echo "status \$?"; exit ;; esac
 if [ -n "\$with" ]; then
-    cd "$here"; TOWER_TEST=yes timeout 180 \$with "\$1" "$tmp" </dev/null || echo "status \$?"
+    cd "$here"; TOWER_TEST=yes timeout $limit \$with "\$1" "$tmp" </dev/null || echo "status \$?"
 else
     OPT=\${OPT:--O1} timeout 1200 "$root/bin/tower" "\$1" -o "$tmp/\$section" &&
     cd "$here" &&                       # where eval finds libraries
@@ -65,7 +75,7 @@ END
 files=
 for f in "$here"/[0-9]*.scm "$here"/srfi-*.scm "$here"/tower-*.scm "$here/endings.sh" "$here/ways.sh" "$here/reading/reading.sh" "$here/writing/writing.sh" "$here/steps/steps.sh" "$here/tail/tail.sh"; do
     [ $# = 0 ] && [ "$QUICK" ] && case $f in */6.11-messages.scm|*/6.1-random.scm|*/[0-9]*.scm|*/srfi-1.scm|*/srfi-69.scm) ;; *) continue ;; esac
-    [ $# = 0 ] && [ -n "$with" ] && case $f in */tower-*|*.sh) continue ;; esac
+    [ $# = 0 ] && [ -n "$with" ] && case $f in *.sh) continue ;; */tower-*) [ "$whole" ] || continue ;; esac
     [ $# = 0 ] && files="$files $f"
     for s in "$@"; do case $(basename "$f") in "$s"*) files="$files $f" ;; esac; done
 done

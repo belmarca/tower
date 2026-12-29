@@ -198,6 +198,7 @@ static void remove_directory(struct directory *d)
 {
     if (d->removed || d->owner != getpid()) return;         /* replay.c makes copies of the process */
     d->removed = 1;
+    if (rmdir(d->path) == 0) return;                        /* as a rule it is empty by now, see with-directory in src/run.scm */
     pid_t child = vfork();
     if (child == 0) {
         execl("/bin/sh", "sh", "-c", "rm -rf -- \"$0\" 2>/dev/null || { sleep 1; rm -rf -- \"$0\"; }", d->path, (char *)0);

@@ -162,7 +162,7 @@ interface changes, those that use the module follow, and so on.
 several at once if there are processors for it (`JOBS`). Each part is compiled to an object of its own, whose name in `shapes.parts/` is a hash of all that
 `gcc` makes it from: the part itself, the version, the options. If an object of that name is there already, it is used. Then the
 linker joins them to `shapes.o`. So lines inserted above cost one part, that with the data, and a new body two, sometimes three. Main programs and the shared
-objects of `tower run` are made in the same way. A part that reads a C header of yours is always compiled, as its text does not say what is in the header.
+objects of `tower run` are made in the same way. But if the main program of `tower run` is a single part and there is no `TOWER_STORE`, one command makes the shared object from the C, and no part is kept ([COMPILE-TIME.md](COMPILE-TIME.md#tower-run-after-an-edit)). A part that reads a C header of yours is always compiled, as its text does not say what is in the header.
 A module with host code is a single part: `gcc` should inline the C functions, and only one part can have them.
 
 **Side by side.** Before a program is compiled, `compile-modules-ahead!` (src/run.scm) reads which modules it uses, and which these use, and

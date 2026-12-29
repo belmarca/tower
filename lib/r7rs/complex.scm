@@ -116,18 +116,18 @@
 
 ;; In a radix other than 10, #i makes both parts inexact.
 (define (%complex->string z radix)
-  (let* ((a (%complex-real z)) (b (%complex-imaginary z)) (inexact? #f))
+  (let* ((a (%complex-real z)) (b (%complex-imaginary z)) (prefix? #f))
     (define (text x)                    ; without a prefix
       (let ((s (exact:number->string x radix)))
-        (if (string-prefix? "#i" s) (begin (set! inexact? #t) (substring s 2 (string-length s))) s)))
+        (if (string-prefix? "#i" s) (begin (set! prefix? #t) (substring s 2 (string-length s))) s)))
     (define (signed s)
       (cond ((string=? s "1") "+")
             ((string=? s "-1") "-")
             ((memv (byte-ref s 0) '(43 45)) s)
             (else (string-append "+" s))))
     (let* ((real (if (eq? a 0) "" (text a))) (imaginary (signed (text b))))
-      (if (and inexact? (not (eq? a 0)) (not (and (flonum? a) (flonum? b)))) (%trap 'number->string z #f))
-      (string-append (if inexact? "#i" "") real imaginary "i"))))
+      (if (and prefix? (not (eq? a 0)) (not (and (flonum? a) (flonum? b)))) (%trap 'number->string z #f))
+      (string-append (if prefix? "#i" "") real imaginary "i"))))
 
 ;; Syntax: a real number; or one or none, then one with a sign, or only a sign, then i; or a@b, for polar coordinates.
 ;; Prefixes are for both parts. rectangular and polar make the number of the parts.

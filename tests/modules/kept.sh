@@ -60,5 +60,15 @@ END
 echo 1 >value; a=$("$tower" run reads.scm 2>&1); echo 2 >value; b=$("$tower" run reads.scm 2>&1)
 [ "$a $b" = "1 2" ] || fail "a macro that reads a file: $a $b"
 [ -z "$(find .tower -name reads.run)" ] || fail "a macro that reads a file: kept"
+# A small program, of one part, and no store: gcc makes name.run.so from the C in one step.
+(
+    unset TOWER_STORE OPT CFLAGS; mkdir small && cd small || exit 1
+    echo '(import (scheme base) (scheme write) (twice)) (write (twice (lambda (x) (+ x 1)) 40))' >s.scm
+    echo '(define-library (twice) (export twice) (import (scheme base)) (begin (define (twice f x) (f (f x)))))' >twice.sld
+    [ "$("$tower" run s.scm)" = 42 ] && a=$(ls -i .tower/s.run.so) && [ "$("$tower" run s.scm)" = 42 ] && [ "$a" = "$(ls -i .tower/s.run.so)" ] || fail "one part"
+    sed -i 's/40/41/' s.scm; [ "$("$tower" run s.scm)" = 43 ] || fail "one part, changed"
+    [ "$(ls -A .tower | tr '\n' ' ')" = 's.run s.run.c s.run.so ' ] || fail "one part, but there is $(ls -A .tower)"
+    [ $failed = 0 ]
+) || failed=1
 [ $failed = 0 ] && echo "programs that are kept: ok"
 exit $failed
