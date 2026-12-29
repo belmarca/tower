@@ -54,7 +54,7 @@
 (define wasm-thread-resume-field 2) (define wasm-thread-pending-field 8) (define wasm-thread-waits-field 9) (define wasm-thread-more-field 10)
 (define wasm-self-base-field 5) (define wasm-self-rank-field 6) (define wasm-self-lent-field 9) (define wasm-mutex-state-field 2)
 (define (wasm-runtime-globals data-end symbols symbol-count descriptions code-table code-count)
-  `((argc i 0) (who L 5) (high i 0) (dynamic L #x25) (thread L 5) (open-end L #x95)
+  `((argc i 0) (who L 5) (high i 0) (dynamic L #x25) (thread L 5) (open-end L #x95) (chosen L 88172645463325252)
     (limit i ,wasm-reserve) (alarms i 0) (leaving i 0) (since L 0) (turns i 0) (polls i 0) (ranked i 0) (here i 0) (root i 0) (wish i 0) (kept i 0)            ; threads
     (space i 0) (spare i 0) (size i ,wasm-first-space) (wanted i 0) (collections i 0)
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
@@ -1134,6 +1134,13 @@
        ,@(map (lambda (e) `(if (i64.eq n (l ,(* 8 (car e)))) (,(wasm-return-word `(constant ,(string->symbol (cadr e))))))) wasm-error-texts)
        ,(wasm-return-word `(constant ,(string->symbol "Unknown error"))))
      (procedure (%clock) () ,(wasm-return-word (wasm-fix '(call $now))))
+     (procedure (%deadline n) () ,(wasm-return-word `(i64.add ,(wasm-fix '(call $now)) n)))
+     (procedure (%passed? time) () ,(wasm-return-word `(select (l #x15) (l #x05) (i64.ge_s ,(wasm-fix '(call $now)) time))))
+     (procedure (%any-of n) ()                             ; 0 ... n - 1, for `select'. (Marsaglia, Xorshift RNGs, 2003.)
+       (global.set chosen (i64.xor (global.get chosen) (i64.shl (global.get chosen) (l 13))))
+       (global.set chosen (i64.xor (global.get chosen) (i64.shr_u (global.get chosen) (l 7))))
+       (global.set chosen (i64.xor (global.get chosen) (i64.shl (global.get chosen) (l 17))))
+       ,(wasm-return-word (wasm-fix `(i64.rem_u (i64.shr_u (global.get chosen) (l 32)) ,(wasm-unfix 'n)))))
      (procedure (%wall-clock) ()                           ; microseconds since 1970
        (drop (call clock_time_get (i 0) (l 1) (i 24)))
        ,(wasm-return-word (wasm-fix '(i64.div_u (i64.load 0 (i 24)) (l 1000)))))
