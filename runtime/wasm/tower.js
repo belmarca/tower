@@ -414,6 +414,7 @@
         const arg = (id, x) => { frames[id].args.push(x); };
         return {
             names, keep, put, arg,
+            import: name => import(name),             // for a text with import(: the module is found from here, not from prog.js
             stored: h => { const x = stored.get(h); stored.delete(h); return x; },
             open: () => {
                 const id = free.length ? free.pop() : frames.push({ args: null, copies: null, result: null }) - 1, f = frames[id];
