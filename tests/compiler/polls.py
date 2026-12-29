@@ -15,7 +15,7 @@ import os, re, subprocess, sys, tempfile
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..')
 POLL = re.compile(r'\b(NO_INTERRUPT|SPACE_FOR|POLL\w*|STACK_LEFT|HEAP_LEFT)\b')
 LABEL = re.compile(r'\s*(\w+):(?!:)')
-MATTERS = re.compile(r'[{}:]|goto|return|RETURN|JUMP|TAIL|NO_INTERRUPT|SPACE_FOR|POLL|_LEFT')     # four lines of five do not: that saves half of the time
+MATTERS = re.compile(r'[{}:]|goto|return|RETURN|JUMP|TAIL|CALL_|NO_INTERRUPT|SPACE_FOR|POLL|_LEFT')     # four lines of five do not: that saves half of the time
 LEAVES = re.compile(r'(goto|return|RETURN\w*|JUMP\w*|TAIL\w*|CALL_\w*)\b')       # CALL_2 is a JUMP2: see vm.h
 GOTO = re.compile(r'\bgoto (\w+);')
 
