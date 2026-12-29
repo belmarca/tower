@@ -1,6 +1,6 @@
 ;; The definitions of Tower's own library, expanded when somebody asks for their values. docs/COMPILE-TIME.md, "The library on demand".
 ;;
-;; A small program needs a third of the library or less.
+;; A small program needs a fifth of the library or less. To read and expand all of it took half of the time that `tower run' needs for such a program.
 ;; So here a definition is an item as always, (define name value), but its value may be a `later': the place of its text. `item-value' and
 ;; `global-value' ask for the value; whoever only needs names does not. What this file has to know about a definition before that:
 ;;
@@ -46,12 +46,12 @@
 
 (define (end-of-name text i)
   (let loop ((i i)) (if (or (>= i (string-length text)) (memv (byte-ref text i) '(32 40 41 10 34 39 59))) i (loop (+ i 1)))))
-;; The name that the form at i defines, if it can wait; else #f. split: where the next case-lambda is, or #f.
-(define (waiting-name text i end split)
+;; The name that the form at i defines, if it can wait; else #f.
+(define (waiting-name text i end)
   (and (< (+ i 9) end) (string=? (substring text i (+ i 8)) "(define ")
        (let* ((start (if (eq? (byte-ref text (+ i 8)) 40) (+ i 9) (+ i 8))) (stop (end-of-name text start)))
          (and (> stop start)
-              (let ((name (string->symbol (substring text start stop))))
+              (let ((name (string->symbol (substring text start stop))) (split (string-search text "case-lambda" i)))
                 (and (not (and split (< split end))) (not (primitive name)) (not (find-low-procedure name)) (not (eq? name 'apply)) name))))))
 
 (define assigned-in-library (make-table))     ; after (set! in the files of the library that we have read
@@ -79,11 +79,10 @@
       (let ((l (make-later (lambda () (as-this-library macros globals name path (lambda () (caddr (car (expand-at text path i line include)))))) #f (list defined))))
         (set! those-that-wait (cons l those-that-wait))
         (list 'define defined l)))
-    (let loop ((i (next-library-form text 0)) (seen 0) (line 1) (split (string-search text "case-lambda")) (items '()))
+    (let loop ((i (next-library-form text 0)) (seen 0) (line 1) (items '()))
       (if (not i) (begin (set! source-lines '()) (append-map (lambda (l) l) (reverse items)))
-          (let* ((line (+ line (lines-between text seen i))) (next (next-library-form text (+ i 1))) (end (or next (string-length text)))
-                 (split (if (and split (< split i)) (string-search text "case-lambda" i) split)) (defined (waiting-name text i end split)))
-            (loop next i line split
+          (let* ((line (+ line (lines-between text seen i))) (next (next-library-form text (+ i 1))) (end (or next (string-length text))) (defined (waiting-name text i end)))
+            (loop next i line
                   (cons (if defined (list (wait defined i line))
                             (begin (set! source-file name) (set! path-being-read path) (expand-at text path i line include)))
                         items)))))))
