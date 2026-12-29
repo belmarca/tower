@@ -106,8 +106,11 @@
           ((_ file ...) #'(r7:include file ...)))))
     (define-syntax |##namespace| (syntax-rules () ((_ . any) (begin))))
     (define-syntax namespace (syntax-rules () ((_ . any) (begin))))
-    ;; The C interface. In what `eval' gets, (tower host) makes procedures that fail when called, as Gambit for JavaScript does.
-    (r7:include "gambit-c.scm")
+    )
+  ;; The C interface. In what `eval' gets, (tower host) makes procedures that fail when called, as Gambit for JavaScript does. A declaration
+  ;; of the library, so that the file is read now: the program that evaluates has its forms, and needs no file.
+  (include "gambit-c.scm")
+  (begin
     (define-syntax define-cond-expand-feature (syntax-rules () ((_ . any) (begin))))
     (define-syntax define-type-of-thread (syntax-rules () ((_ . any) (begin))))       ; (gambit) has what it would define
     (define-syntax |##meta-info| (syntax-rules () ((_ . any) (begin))))
