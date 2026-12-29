@@ -158,13 +158,15 @@
 
 ;; --small: smaller code, and where it does not run often, a little slower (docs/BACKENDS.md). All that it changes is here:
 ;;   clauses.scm: a procedure with optional arguments gets no copy of its body for each number of them;
+;;   optimize.scm: a procedure gets a version for what it is given only where the call is in a loop;
 ;;   improve.scm: no loop has its first round apart, and only in loops is code made twice for numbers that turn out to be flonums.
 (define small-code? #f)
 (define (use-small-code!)
   (set! small-code? #t)
   (set! clauses-limit 0)
   (set! peel-limit 0)
-  (set! split-only-in-loops? #t))
+  (set! split-only-in-loops? #t)
+  (set! specialize-only-in-loops? #t))
 (define names-to-keep '())               ; --keep file: full names of variables that must be there, and be found by name, whether or not the program uses them
 
 ;; A program with this top-level form keeps everything (see lib/base.scm), also of what it includes.
