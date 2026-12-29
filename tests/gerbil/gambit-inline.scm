@@ -62,7 +62,7 @@
    (define-host (text-double (f int) (x double)) void (js "globalThis.tower$text.arg(f, new globalThis.tower$text.names.Flonum(x));"))
    (define-host (text-bool (f int) (x bool)) void (js "globalThis.tower$text.arg(f, x);"))
    (define-host (text-string (f int) (x string)) void (js "globalThis.tower$text.string(f, x);"))
-   (define-host (text-object (f int) (x int)) void (js "globalThis.tower$text.object(f, x);"))
+   (define-host (text-object (f int) (x js)) void (js "globalThis.tower$text.object(f, x);"))
    (define-host (text-stored (f int) (x int)) void (js "globalThis.tower$text.arg(f, globalThis.tower$text.stored(x));"))
    (define-host (text-bytes (f int) (i int) (p uint32) (n uint32)) void (js "globalThis.tower$text.bytes(f, i, p, n);"))
    (define-host (text-kind (f int)) int (js "return globalThis.tower$text.kind(f);"))
@@ -73,7 +73,8 @@
 
    (define (simple? x) (or (and (fixnum? x) (<= -2147483648 x 2147483647)) (flonum? x) (boolean? x) (string? x) (bytevector? x) (js-foreign? x)))
    (define (all-simple? l) (or (null? l) (and (simple? (car l)) (all-simple? (cdr l)))))
-   (define (js-run-text call . arguments)
+   ;; call-back: the same body with the flag calls-back, for when JavaScript may call us during it
+   (define (js-run-text call call-back . arguments)
      (let ((stored (if (all-simple? arguments) '() (map (lambda (x) (and (not (simple? x)) (js-send (vector #t 0 x)))) arguments)))
            (f (text-open))
            (bytes? #f))
@@ -84,9 +85,9 @@
                  ((flonum? x) (text-double f x))
                  ((boolean? x) (text-bool f x))
                  ((string? x) (text-string f x))
-                 ((js-foreign? x) (text-object f (foreign-id x)))
+                 ((js-foreign? x) (text-object f x))
                  (else (set! bytes? #t) (text-int f 0)))))   ; bytes, below: their place is taken
-       (run-frame call f (if bytes? arguments '()))))
+       (run-frame (if (and js-sync-used (not bytes?)) call-back call) f (if bytes? arguments '()))))
    ;; Addresses of bytes last, and then nothing may be allocated, by any thread, until the text has run: the collector moves objects
    (define (run-frame call f arguments)
      (declare (not interrupts-enabled))
@@ -101,5 +102,12 @@
              ((= kind 5) (|##void|))
              ((= kind 6) (text-string-result f))
              ((= kind 7) (error (string-append "JavaScript: " (text-string-result f))))
+             ((= kind 8) (js-send (vector #t 2 (text-result f))))      ; a function of (js ...) gave a promise: we wait
              (else (js-send (vector #t 1 (text-result f))))))))
-  (else (define (js-run-text call . arguments) (error "there is no JavaScript here"))))
+  (else (define (js-run-text call call-back . arguments) (error "there is no JavaScript here"))))
+
+;; std/js: js-sync. Its bridge is made of Gambit's insides: we have our own, and recognize the two texts.
+(define |%js:sync-marker| (list 'js-sync))
+(define (|%js:sync-bridge| text . ignored) |%js:sync-marker|)
+(define (|%js:apply-foreign| text f x)
+  (if (eq? f |%js:sync-marker|) (js-make-sync x) (js-inline-expression text f x)))

@@ -1,0 +1,13 @@
+#!/bin/sh
+# The forms of :std/js, in node, and the tutorial's web app in a page of chromium. Needs make, GERBIL, a built checkout of Gerbil, and GERBIL_DOC, one of
+# gerbil-doc; chromium for the page. Without one of the two it does nothing.
+here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../.." && pwd)
+[ -n "$GERBIL" ] && [ -d "$GERBIL_DOC" ] || { echo "Web app of Gerbil's tutorial: not tested, set GERBIL and GERBIL_DOC"; exit 0; }
+work=$(mktemp -d) || exit 1
+trap 'rm -rf "$work"' EXIT; trap 'exit 1' HUP INT TERM
+GERBIL=$(cd "$GERBIL" && pwd) sh "$here/build.sh" "$GERBIL_DOC" "$work" > "$work/log" 2>&1 || { grep -v ': warning' "$work/log" | tail -30; exit 1; }
+if timeout 60 node "$root/runtime/wasm/tower.js" "$work/forms.wasm" | cmp -s - "$here/forms.out"; then echo "the forms of std/js: ok"
+else echo "the forms of std/js: FAILED"; timeout 60 node "$root/runtime/wasm/tower.js" "$work/forms.wasm"; exit 1; fi
+if command -v chromium > /dev/null; then
+    python3 -I "$here/page.py" "$root/runtime/wasm/tower.js" "$work" > "$work/page" && echo "the web app in chromium: ok" || { echo "the web app in chromium: FAILED"; cat "$work/page"; exit 1; }
+fi
