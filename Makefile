@@ -9,7 +9,7 @@
 # one compiles the compiler again, giving stage2.c, which must be the same.
 
 CC      = gcc
-CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
+CFLAGS  = -std=gnu23 -O2 -ffp-contract=off -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
 unexport TOWER_GC                       # the compiler itself uses the copying collector, unless we say otherwise
 RUNTIME = heap control scheduler poll module system files inspect host r7rs replay
 
