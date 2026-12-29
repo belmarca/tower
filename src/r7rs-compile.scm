@@ -8,16 +8,43 @@
 
 (set! literal
   (lambda (x)
-    (if (and (not (circular? x)) (static? x))
-        (list 'quote x)
+    (cond
+      ((and (not (circular? x)) (static? x)) (list 'quote x))
+      ((and gambit-program? (%gambit-holds-box? x)) (%gambit-late-literal x))
+      (else
         (let ((name (string->symbol (string-append literal-prefix (number->string literal-count)))))
           (set! literal-count (+ literal-count 1))
           (set-symbol-value! name x)     ; for libraries that run while we expand
           (set! literal-items (cons (list 'define name (literal-code x)) literal-items))
-          (list 'global name)))))
+          (list 'global name))))))
+
+;; A box of a program for Gambit, which the reader has as (|#&| x): the (gambit) library makes it, so its constant is made where it is
+;; first used, not when the program starts, before the library's definitions.
+(define (%gambit-late-literal x)
+  (let ((name (string->symbol (string-append literal-prefix (number->string literal-count)))))
+    (set! literal-count (+ literal-count 1))
+    (set-symbol-value! name x)
+    (set! literal-items (cons (list 'define name ''#f) literal-items))
+    (list 'if (list 'global name) (list 'global name)
+          (list 'begin (list 'set-global! name (literal-code x)) (list 'global name)))))
+(define (%gambit-box-datum? x)
+  (and gambit-program? (pair? x) (eq? (car x) '|#&|) (pair? (cdr x)) (null? (cddr x)) (%gambit-box-maker)))
+(define (%gambit-box-maker)             ; the global of `box', or #f without the library
+  (let ((e (assq 'box (table-ref library-exports '(gambit) '()))))
+    (and e (pair? (cdr e)) (eq? (cadr e) 'global) (cddr e))))
+(define (%gambit-holds-box? x)
+  (let ((seen (make-identities)))
+    (let search ((x x))
+      (and (or (pair? x) (vector? x))
+           (not (identity-ref seen x #f))
+           (begin (identity-set! seen x #t)
+                  (cond ((%gambit-box-datum? x) #t)
+                        ((pair? x) (or (search (car x)) (search (cdr x))))
+                        (else (any search (vector->list x)))))))))
 
 (define (static? x)
-  (cond ((pair? x) (and (static? (car x)) (static? (cdr x))))
+  (cond ((%gambit-box-datum? x) (static? (cadr x)) #f)      ; what is in it may need complex numbers
+        ((pair? x) (and (static? (car x)) (static? (cdr x))))
         ((vector? x) (every static? (vector->list x)))
         ((%complex? x) (set! complex-numbers 'used) (if (%flcomplex? x) (set! makes-complex? #t)) (%flcomplex? x))
         (else (not (or (record? x) (f64vector? x))))))
@@ -47,7 +74,8 @@
   (define made 0)
   (define (plain? x)                      ; can it be static data, as it is?
     (and (not (labelled? x))
-         (cond ((pair? x) (and (plain? (car x)) (plain? (cdr x))))
+         (cond ((%gambit-box-datum? x) #f)
+               ((pair? x) (and (plain? (car x)) (plain? (cdr x))))
                ((vector? x) (every plain? (vector->list x)))
                (else (static? x)))))
   (define (text! t) (step! 0 (text->utf8 t) 1 (constructor 'utf8->text)))
@@ -62,6 +90,7 @@
           ((plain? x) (step! 0 x))
           ((text? x) (text! x))
           ((%keyword? x) (text! (%keyword-text x)) (step! 1 (constructor '%string->keyword)))
+          ((%gambit-box-datum? x) (walk (cadr x)) (step! 1 (constructor (%gambit-box-maker))))
           ((pair? x) (walk (car x)) (walk (cdr x)) (step! 2))
           ((vector? x) (vector-for-each walk x) (step! 3 (vector-length x)))
           ((%complex? x) (walk (r7:real-part x)) (walk (r7:imag-part x)) (step! 4 (constructor 'r7:make-rectangular)))

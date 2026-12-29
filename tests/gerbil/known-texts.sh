@@ -62,3 +62,9 @@ cp heartbeat.scm "$tmp"
 for said in "$(timeout 60 "$tmp/heartbeat")" "$(timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/heartbeat.wasm")"; do
     if [ "$said" = "$(cat heartbeat.out)" ]; then echo "##thread-heartbeat!: ok"; else echo "##thread-heartbeat!: FAILED"; echo "$said" | diff heartbeat.out -; exit 1; fi
 done
+# Quoted boxes, natively and in WebAssembly: what Gambit prints
+cp box-literal.scm "$tmp"
+(cd "$tmp" && "$root/bin/tower" --gambit box-literal.scm -o box-literal 2>warnings && "$root/build/tower-r7rs" --gambit box-literal.scm --library "$root/lib/" --wasm -o box-literal.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+for said in "$(timeout 60 "$tmp/box-literal")" "$(timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/box-literal.wasm")"; do
+    if [ "$said" = "$(cat box-literal.out)" ]; then echo "quoted boxes: ok"; else echo "quoted boxes: FAILED"; echo "$said" | diff box-literal.out -; exit 1; fi
+done
