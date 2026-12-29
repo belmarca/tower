@@ -156,6 +156,8 @@
 ;; work with, and whoever calls them gets an error. Only the compiler for R7RS programs: src/r7rs-compile.scm.
 (define no-eval? #f)
 
+(define names-to-keep '())               ; --keep file: full names of variables that must be there, and be found by name, whether or not the program uses them
+
 ;; A program with this top-level form keeps everything (see lib/base.scm), also of what it includes.
 (define (exports-library? items) (member '(call (global export-library)) items))
 

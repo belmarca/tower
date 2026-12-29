@@ -41,7 +41,6 @@
 (define (eval x . environment) (|##eval| x))
 ;; A module may use a procedure before its definition: `implement' refers to methods that come later. Gambit compiles a module as a whole, (declare (block)),
 ;; where its procedures and constants are there from the beginning. So if a form that is evaluated at once mentions a later one, that is defined first.
-(define (load path . settings) (load-with (if (object-file? path) evaluate |##eval|) path))
 (define (load-with eval-form path)
   (let* ((port (open-input-file path))
          (forms (let loop ((l '())) (let ((x (read port))) (if (eof-object? x) (begin (close-port port) (reverse l)) (loop (add-parts x l))))))
@@ -61,7 +60,12 @@
   (if (and (pair? x) (eq? (car x) 'begin) (list? x)) (fold add-parts l (cdr x)) (cons x l)))
 ;; An "object file", x.o1, x.o2 and so on, is the Scheme that Gerbil's compiler made: see gsc.sh. No hook of the expander is for it.
 (define (object-file? path) (let ((e (path-extension path))) (and (prefix? ".o" e) (string->number (substring e 2 (string-length e))) #t)))
-(define (|##load| path . settings) (load-with evaluate path))
+;; With --no-eval no form of a file can be evaluated, so loading one only raises the error that says that: nothing that reads and sorts forms is needed.
+(cond-expand
+  (no-eval (define (load path . settings) (r7:load path))
+           (define (|##load| path . settings) (r7:load path)))
+  (else (define (load path . settings) (load-with (if (object-file? path) evaluate |##eval|) path))
+        (define (|##load| path . settings) (load-with evaluate path))))
 
 ;; ---- Files. A path may be a list of settings, as (path: "x" permissions: 420).
 (define path: (string->keyword "path"))

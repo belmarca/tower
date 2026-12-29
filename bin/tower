@@ -429,6 +429,7 @@ while [ $# -gt 0 ]; do
         --core|--r7rs|--tower) language=${1#--} ;;
         --gambit) gambit=1 ;;
         --gc=*) set_collector "${1#--gc=}" ;;
+        --keep) [ $# -gt 1 ] || fail "--keep needs the name of a file"; options="$options --keep $2"; shift ;;
         --steps) steps=--steps; only_copying "tower explore" ;;
         -*) fail "unknown option $1 (tower --help shows them all)" ;;
         *)  [ -z "$input" ] || fail "one program at a time: $input or $1? (To run a program with arguments: tower run)"
