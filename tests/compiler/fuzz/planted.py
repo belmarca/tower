@@ -257,7 +257,7 @@ def plant(bug):
         return None, 'cannot be planted: ' + (out + err).decode('utf-8', 'replace')[-300:]
     if status != 0:
         return None, 'caught: the compiler does not compile itself: ' + (out + err).decode('utf-8', 'replace').split('\n')[0][:100]
-    for c in ([ROOT + '/build/tower-compiler', 'src/main.scm', '--library', 'lib/', '-o', 'build/compiler.c'],
+    for c in ([ROOT + '/build/tower-compiler', '--small', 'src/main.scm', '--library', 'lib/', '-o', 'build/compiler.c'],
               ['bin/tower', 'build/compiler.c', '-o', 'build/tower-compiler']):
         status, out, err = command(*c)
         if status != 0:

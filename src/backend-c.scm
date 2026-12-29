@@ -727,8 +727,11 @@
 (define credit #f)                       ; what is left for segments that are returned to; #f: this one has tested
 (define (credit-behind t)                ; for the call t. Slow arithmetic always tests.
   (let ((frame (+ 1 (length (list-ref t 5)))))
-    (if (or (not credit) (rarely-called? (caddr t))) frame (min frame credit))))
-(define (credit-at-label) (or credit usual-frame))       ; for a jump to one in another segment
+    (cond ((or (not credit) (rarely-called? (caddr t))) frame)
+          (compact? 0)
+          (else (min frame credit)))))
+;; For a jump to one in another segment. If all that differs is how much credit there is, --small has no second segment.
+(define (credit-at-label) (if compact? 0 (or credit usual-frame)))
 
 (define (new-segment suffix) (new-named (unique-name (string-append this-procedure "_" suffix)) #f))
 (define (new-segment-name suffix) (need! (new-segment suffix)))      ; a procedure is never divided: it needs a declaration only here
@@ -896,21 +899,30 @@
 
 ;; Does going around a loop use space? What it takes to leave it does not count:
 ;; the test at the start of the segment has made sure of that. targets: the labels
-;; from this loop inwards, with their parameters. A double that is passed to one
+;; from this loop inwards that lead back to its start, with their parameters. A double that is passed to one
 ;; that is a word may need a box.
 (define (iteration-allocates? t targets)
+  (define (around? t)                    ; can t get there, without a call?
+    (case (car t)
+      ((let) (around? (cadddr t)))
+      ((do) (around? (caddr t)))
+      ((if) (or (around? (caddr t)) (around? (cadddr t))))
+      ((goto) (and (assq (cadr t) targets) #t))
+      ((join) (or (around? (cadddr t)) (around? (list-ref t 4))))
+      ((loop) (around? (list-ref t 4)))
+      (else #f)))
   (define (allocates? t) (iteration-allocates? t targets))
   (define (boxes-for? params args)
     (any (lambda (m) (and (not (flonum-var? (car m))) (> (boxes (cdr m)) 0))) (map list params args)))
   (case (car t)
-    ((let) (or (> (operation-cost (cadr t) (caddr t)) 0) (allocates? (cadddr t))))
-    ((do) (or (> (operation-cost #f (cadr t)) 0) (allocates? (caddr t))))
-    ((if) (or (> (operation-cost #f (cadr t)) 0) (allocates? (caddr t)) (allocates? (cadddr t))))
+    ((let) (or (and (> (operation-cost (cadr t) (caddr t)) 0) (around? (cadddr t))) (allocates? (cadddr t))))
+    ((do) (or (and (> (operation-cost #f (cadr t)) 0) (around? (caddr t))) (allocates? (caddr t))))
+    ((if) (or (and (> (operation-cost #f (cadr t)) 0) (around? t)) (allocates? (caddr t)) (allocates? (cadddr t))))
     ((goto) (let ((target (assq (cadr t) targets))) (and target (boxes-for? (cdr target) (cddr t)))))
     ((join) (or (allocates? (cadddr t))
-                (iteration-allocates? (list-ref t 4) (cons (cons (cadr t) (caddr t)) targets))))
-    ((loop) (or (boxes-for? (caddr t) (cadddr t))
-                (iteration-allocates? (list-ref t 4) (cons (cons (cadr t) (caddr t)) targets))))
+                (iteration-allocates? (list-ref t 4) (if (around? (cadddr t)) (cons (cons (cadr t) (caddr t)) targets) targets))))
+    ((loop) (or (and (boxes-for? (caddr t) (cadddr t)) (around? t))
+                (iteration-allocates? (list-ref t 4) (if (around? t) (cons (cons (cadr t) (caddr t)) targets) targets))))
     (else #f)))
 
 (define (enter-with vars)                ; variables arrive in argument registers
@@ -951,6 +963,12 @@
 ;; something would take n^2 / 2 times the code of one. But a little code is less than the jump. (docs/LOWER-IR.md has the measurements.)
 (define little 15)                       ; operations
 (define little-loop 30)
+;; With --small, only what costs nothing: for programs, like this compiler, of which the time in gcc matters more than the last percents.
+(define compact? #f)
+(define (compact!)
+  (set! compact? #t)
+  (set! little 3) (set! little-loop 0) (set! freely-copied 0) (set! freely-copied-in-library 0)
+  (set! leaf-repeated 10) (set! leaf-repeated-in-loops 18) (set! rounds-per-test 1))
 (define in-entry? #f)                    ; is this the first segment of a procedure?
 (define in-loop? #f)                     ; are we in the body of a loop?
 (define (in-place-of-jump? j after body)          ; for (join j params after body)
@@ -990,14 +1008,16 @@
   (define (forget! x) (set-var-mentioned?! x #f))
   (set! frame-before frame)
   (set! still-saved (unchanged-in t (remove hole? frame)))
+  (set! space-used (+ (segment-cost t) (length frame)))
   (for-each (lambda (x) (cond ((pack? x) (for-each (lambda (e) (forget! (car e))) (pack-vars x))) ((var? x) (forget! x)))) frame)
   (let ((code (emitted f)))
     (emit-loads place frame)
     (if (and frame-again? (not still-saved)) (emit "    word returned_to = sp[0];\n"))
     (cond ((string=? place "SAVED") (emit "    POP_FRAME(" (length frame) ");\n"))
           ((pair? frame) (emit "    POP(" (length frame) ");\n")))
-    (emit (test-with-homes test))
-    (if poll-at-start? (poll))
+    (cond (polled? (emit (test-with-homes test)))
+          ((pair? homes) (emit (test-with-homes (emitted poll))))
+          (else (emit test) (if poll-at-start? (poll))))
     (emit code))
   (set! still-saved #f))
 
@@ -1024,6 +1044,7 @@
               (enter-with vars) (set! polled? #t)          ; only the first segment is a loop's: see `self-label'
               (set-extra-space! (segment-cost body))
               (set! credit 0)            ; until there is a test
+              (set! space-used (segment-cost body))
               (set! emit-test! (lambda () (set! credit #f) (emit-entry-poll name vars) (set! known-entry name)))
               (if (or (eq? kind 'tested-entry) (and (eq? (car body) 'do) (equal? (cadr body) '(%test))))
                   (let ((test (emitted (lambda () (emit-test!)))) (rest (if (eq? kind 'tested-entry) body (caddr body))))
@@ -1034,17 +1055,19 @@
               (if (car vars)
                   (emit "    " (declare-c (car vars)) " = " (if (flonum-var? (car vars)) "flonum_value(a1)" "a1") ";\n"))
               (set! known-procedures (cadr body))
+              (homes-possible! (list (car vars)))
               (let* ((popped (+ 1 (length (cdr vars))))
                      (test (emitted (lambda ()
                                       (test-with-credit! (car body) (cddr body) popped
-                                                         (lambda () (set! polled? #t) (homes-possible! (list (car vars))) (emit "    POLL_RETURN_POPPED(" extra-space ", " popped ");\n")))))))
-                (emit-in-frame "SAVED" (cdr vars) (cddr body) test (lambda () (emit "    POLL_INTERRUPT_RETURN(" popped ");\n"))
+                                                         (lambda () (set! polled? #t) (emit "    POLL_RETURN_POPPED(" extra-space ", " popped ");\n")))))))
+                (emit-in-frame "SAVED" (cdr vars) (cddr body) test (lambda () (emit "    " (if (pair? homes) "POLL_RETURN_POPPED(0, " "POLL_INTERRUPT_RETURN(") popped ");\n"))
                                (lambda () (emit-with-copies vars (cddr body))))))
              ((join)                     ; vars: (parameters . frame), body: (credit . code)
               (enter-with (car vars))
+              (homes-possible! (car vars))
               (let ((test (emitted (lambda ()
                                      (test-with-credit! (car body) (cdr body) (length (cdr vars))
-                                                        (lambda () (set! polled? #t) (homes-possible! (car vars)) (emit-label-poll name vars #f (length (cdr vars)))))))))
+                                                        (lambda () (set! polled? #t) (emit-label-poll name vars #f (length (cdr vars)))))))))
                 (emit-in-frame "PUSHED" (cdr vars) (cdr body) test (lambda () (set! extra-space 0) (emit-label-poll name vars #f (length (cdr vars))))
                                (lambda () (emit-with-copies (append (car vars) (cdr vars)) (cdr body))))))
              ((loop)                     ; the same; body: (label . code)
@@ -1078,7 +1101,8 @@
   (let ((left (size-left left-to-copy code)))
     (and copies? (>= left 0)
          (begin (set! left-to-copy left) #t))))
-;; Can a copy of this body do without a test for space?
+;; Can a copy of this body do without a test for space? Also if the test at the start allowed for it, and we get here only once after that.
+(define space-used 0)                    ; at most, on all ways that we have written since the start of the segment, but for what follows tests
 (define (needs-no-space? body loop?)
   (let ((cost (segment-cost body)))
     (and (= (segment-heap body) 0) (<= cost usual-frame) (or (not credit) (and (<= cost credit) (or (not loop?) (= credit given-credit)))))))
@@ -1142,7 +1166,9 @@
 (define (emit-copy l code)               ; code: (loop? params . body)
   (define body (cddr code))
   (define cost (segment-cost body))
-  (define free? (needs-no-space? body (car code)))
+  (define free?
+    (or (needs-no-space? body (car code))
+        (and (not credit) (<= (+ space-used cost usual-frame) free-space) (once-in-segment? l) (begin (set! space-used (+ space-used cost)) #t))))
   (set-extra-space! cost)
   (if (not free?) (set! credit #f))
   (if (and (car code) (not (and free? (once-in-segment? l)))) (home-of! l (cadr code) #f))
@@ -1312,7 +1338,7 @@
 (define most-homes 7)
 (define resumed-segments '())            ; ((label . name) ...), of the procedure
 (define (homes-possible! vars)           ; those that arrive in registers
-  (set! homes (and (not count-tests?) (not (any (lambda (v) (and (var? v) (flonum-var? v))) vars)) '())))
+  (set! homes (and compact? (not count-tests?) (not (any (lambda (v) (and (var? v) (flonum-var? v))) vars)) '())))
 (define (test-with-homes test)           ; the C of a test, which ends with ");\n"
   (if (or (not homes) (null? homes)) test
       (string-append (substring test 0 (- (string-length test) 3))
