@@ -237,8 +237,8 @@
 
 (define (flonum-word? w) `(i32.and (i32.shr_u (i -926365496) ,(address w)) (i 1)))        ; bit w & 31 of #xC8C8C8C8
 (define (flonum-tree? w) `(choose i ,(flonum-word? w) (i 1) ,(kind? w 17)))
-(define (decoded w) `(f64.reinterpret_i64 (i64.rotr (i64.sub ,w (l 3)) (l 4))))
-(define (flonum-value w) `(choose D ,(flonum-word? w) ,(decoded w) (f64.load 6 ,(address w))))
+(define (unboxed w) `(f64.reinterpret_i64 (i64.rotr (i64.sub ,w (l 3)) (l 4))))
+(define (flonum-value w) `(choose D ,(flonum-word? w) ,(unboxed w) (f64.load 6 ,(address w))))
 (define (number-value w) `(choose D ,(tag? w 0) (f64.convert_i64_s ,(unfix w)) ,(flonum-value w)))
 (define (number-word? w) `(choose i ,(tag? w 0) (i 1) ,(flonum-tree? w)))
 (define (boxed x)                        ; the word of a double; it may need a box, if its exponent is extreme
@@ -289,7 +289,7 @@
 (define (operand-double a failed)
   (if (double-atom? a) (double-of a)
       (let ((w (word-of a)) (x (new-local 'D)))
-        (out! `(if ,(flonum-word? w) ,(collected (lambda () (set-local! x (decoded w))))
+        (out! `(if ,(flonum-word? w) ,(collected (lambda () (set-local! x (unboxed w))))
                    ,(collected (lambda () (check! (number-word? w) failed) (set-local! x (number-value w))))))
         x)))
 
