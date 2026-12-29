@@ -69,7 +69,9 @@
 enum { WOKEN, FRESH, SPENT, NOBODY };
 
 /* The unit of time for all this, and what a thread may use at once: see `ticks'. */
-#define TICK        1000000                             /* nanoseconds */
+#ifndef TICK                                            /* tests/smp: much less, to interrupt threads everywhere */
+# define TICK       1000000                             /* nanoseconds */
+#endif
 #define SLICE       5                                   /* ticks */
 
 /*
@@ -92,7 +94,9 @@ struct queue {
 
 static struct queue (*queues)[2];                       /* for each processor: WOKEN, FRESH */
 
-#define FIRST_SIZE 256
+#ifndef FIRST_SIZE                                       /* tests/smp: 4, so that queues grow all the time */
+# define FIRST_SIZE 256
+#endif
 #define AT_MOST    256                                  /* threads that are moved at once */
 
 static struct ring *new_ring(size_t size, struct ring *older)
@@ -939,7 +943,8 @@ static void look_at(struct processor *P, unsigned now, int waits)
     static size_t seen[MAX_PROCESSORS];                 /* the head of the queue of WOKEN threads at the last tick */
     struct queue *woken = &queues[P->id][WOKEN], *fresh = &queues[P->id][FRESH];
     size_t head = __atomic_load_n(&woken->head, __ATOMIC_RELAXED);
-    int some_woken = occupied(woken), stuck = some_woken && head == seen[P->id], some_ready = __atomic_load_n(&P->ready, __ATOMIC_RELAXED) != NULL;
+    int some_woken = occupied(woken), some_ready = __atomic_load_n(&P->ready, __ATOMIC_RELAXED) != NULL;
+    [[maybe_unused]] int stuck = some_woken && head == seen[P->id];
     seen[P->id] = head;
     if (RANKED()) {
         double rank, boosted, theirs;
@@ -950,7 +955,10 @@ static void look_at(struct processor *P, unsigned now, int waits)
     } else if ((some_woken || some_ready) && gives_way(P)) take_away(P);
     else if (now - __atomic_load_n(&P->since, __ATOMIC_RELAXED) >= SLICE) {
         if (waits || some_woken || some_ready || occupied(fresh) || __atomic_load_n(&shared_count, __ATOMIC_RELAXED)) take_away(P);
-    } else if (stuck) tell_somebody(now);               /* who will find it: see others_woken */
+    }
+#ifndef NO_SECOND_LOOK                                  /* see the ticker */
+    else if (stuck) tell_somebody(now);                 /* who will find it: see others_woken */
+#endif
     /* Those that have nothing else to do only go on, but have to read all variables and objects from memory again: GCC may keep
     ** what a loop reads in a register, so without this, a thread that waits for another one to change a variable might
     ** never see it. */
