@@ -163,6 +163,57 @@
   0.715087890625 0.3353498198916102 1.1407018471979137e-17 0.713134765625 0.33808486433160273 1.8938448269534354e-17
   0.711181640625 0.3408274097599091 4.649890914722966e-18 0.709228515625 0.3435774974333321 7.919211682338359e-18
   0.707275390625 0.34633516894999333 -1.8806256043746212e-17))
+;; sin and cos of j/64, j = 0 .. 50, each in two flonums
+(define %sincos-table
+  '#(0. 0. 1.0 0. 0.015624364224883372 -1.2650937552759816e-19 0.9998779321710066 3.216122229972341e-17
+  0.03124491398532608 -1.562781562225433e-18 0.9995117584851364 -3.418806487972947e-17 0.04685783574813424
+  -2.3419368365610254e-18 0.9989015683384429 -2.1425557800399754e-17 0.0624593178423802 -2.040259504585711e-18
+  0.9980475107000991 3.3232291674141346e-17 0.07804555138996731 -5.449443782005793e-18 0.9969497940760287
+  -1.2467075728553626e-17 0.09361273123551289 1.4628632005878733e-18 0.9956086864580017 3.312922430932991e-17
+  0.10915705687532236 6.6284699502736666e-18 0.9940245152582091 1.3287985046260087e-17 0.12467473338522769
+  -2.925947496057858e-18 0.992197667229329 4.754870575189364e-17 0.1401619723470637 -9.946847113883478e-18
+  0.9901285883701071 -4.589906353553811e-18 0.15561499277355603 8.886053372342288e-18 0.9878177838164719
+  4.91917302237681e-17 0.17103002203139503 -9.954774726452923e-18 0.9852658177182139 -4.925721262944555e-17
+  0.18640329676226988 2.3493796901281573e-18 0.9824733131012553 -3.919920375420088e-17 0.2017310638016388
+  5.587232815460113e-18 0.9794409517155483 1.3108769521526758e-17 0.21700958109501015 1.1170071073364376e-17
+  0.9761694738686353 -7.850690609285027e-18 0.23223511861151147 -8.318080852687206e-18 0.9726596782449127
+  2.3920264546490165e-17 0.24740395925452294 -7.53102495590706e-18 0.9689124217106447 5.071436662403936e-17
+  0.2625123997691533 -2.2534597527902125e-17 0.964928619104771 -3.0345542681018625e-18 0.2775567516463363
+  1.7674070262791822e-17 0.9607092430155619 -2.807827063516729e-17 0.29253334202332754 7.516944930327352e-18
+  0.9562553235431753 -3.148450868841629e-17 0.30743851458038085 1.1004366442765296e-19 0.9515679480481722
+  -3.8614834675674123e-17 0.3222686304333866 2.093773358126606e-17 0.9466482608860534 -3.911683334934152e-17
+  0.33702006902225307 1.0312279860787216e-17 0.9414974631278811 -4.8523830236797095e-18 0.3516892289948141
+  -2.5616208736069942e-17 0.9361168122670553 -5.2350302039683216e-17 0.36627252908604757 -9.938814562106524e-18
+  0.9305076219123143 4.488760003328074e-18 0.38076640899239017 2.1372528646211374e-17 0.924671261467036
+  5.5444125388034563e-17 0.39516733024093426 -1.9613487871414228e-17 0.9186091557949183 -4.0564150104514996e-17
+  0.40947177705329507 -5.679403000091266e-18 0.9123227848721178 2.6349040211413332e-17 0.42367625720393803
+  -2.331800700068871e-17 0.9058136834259364 4.2864666490805214e-17 0.4377773028727551 7.64345629962023e-18
+  0.8990834405601384 9.076951775075616e-18 0.4517714714916838 -8.234073942098903e-18 0.8921336993669944
+  2.3160655211380166e-17 0.46565534658516017 1.459870391051426e-17 0.8849661565261433 -7.690557775987357e-18
+  0.479425538604203 -5.103969860556013e-18 0.8775825618903728 -4.2623149864279997e-17 0.49307868575392305
+  5.605083973871755e-18 0.8699847180584174 1.657385110740923e-17 0.5066114548142574 -3.269413423618168e-17
+  0.8621744799348805 4.4132427578105805e-18 0.520020541953727 -3.983266745698455e-17 0.8541537542773854
+  5.420565102675286e-18 0.5333026735360201 5.129318115032044e-17 0.8459244992310679 1.549506647350329e-17
+  0.5464546069192036 8.399754840929507e-18 0.8374887238505236 4.3337026043948396e-17 0.5594731312473669
+  1.575565514488728e-17 0.8288484876093257 1.1163935406617444e-17 0.5723550682345072 2.6575872357215316e-17
+  0.820005899897234 -3.912431748209128e-17 0.5850972729404622 -5.4883972461161805e-17 0.8109631195052179
+  -3.091333486122179e-17 0.5976966345387015 5.450323593054385e-17 0.8017223540984184 4.0134533311087014e-17
+  0.6101500770757914 -1.479826990758988e-17 0.7922858596771786 -2.9049779312834576e-17 0.6224545602223437
+  -6.049035765709707e-18 0.7826559400262728 -1.474071641211487e-17 0.6346070800152693 -3.4568582392624965e-17
+  0.7728349461524715 4.231014921891023e-17 0.6466046695911524 4.567647714393289e-19 0.7628252757105762
+  1.6672995021546628e-17 0.6584443999105676 -3.7736386700306717e-17 0.7526293724180665 -1.2970993013150526e-17
+  0.6701233804731629 6.183536725574959e-18 0.7422497254585013 -1.2339303604869521e-17 0.6816387600233341
+  4.410467313197903e-17 0.7316888688738209 -1.0475824306512768e-17 0.692987727246318 -5.3543290798909455e-17
+  0.7209493809456964 3.494986701478816e-17 0.7041675114545337 -3.94095700584825e-17 0.7100338835660797
+  1.505272211891291e-17))
+;; The first 1296 bits of 2/pi, 24 in each, the most significant first
+(define %2/pi
+  '#(10680707 7228996 1387004 2578385 16069853 12639074 9804092 4427841 16666979
+     11263675 12935607 2387514 4345298 14681673 3074569 13734428 16653803 1880361
+     10960616 8533493 3062596 8710556 7349940 6258241 3772886 3769171 3798172
+     8675211 12450088 3874808 9961438 366607 15675153 9132554 7151469 3571407
+     2607881 12013382 4155038 6285869 7677882 13102053 15825725 473591 9065106
+     15363067 6271263 9264392 5636912 4652155 7056368 13614112 10155062 1944035))
 
 ;;; ---------------------------------------------------------------- exp
 
@@ -314,3 +365,137 @@
 (define (%flonum-integer-power-by-log x n)
   (let ((r (%flonum-power (if (%negative-sign? x) (- x) x) (fixnum->flonum n))))
     (if (and (%negative-sign? x) (odd? n)) (- r) r)))
+
+;;; ---------------------------------------------------------------- sin, cos, tan
+
+;; x = n pi/2 + rh + rl for |x| < 2^20: pi/2 is cut in pieces of 33 bits, so that the products with n are exact, and
+;; the differences lose nothing.
+(define-macro (%with-reduced x n rh rl . body)
+  `(let ((%y (- ,x (* ,n 1.5707963267341256))))
+     (%with-sum %u %v %y (* -6.077100506303966e-11 ,n)
+       (%with-sum %c %d %u (* -2.0222662487111665e-21 ,n)
+         (%with-sum ,rh ,rl %c (- (+ %v %d) (* ,n 8.478427660368931e-32)) ,@body)))))
+(define-primitive (%reduced-high (x double) (n double)) double (%with-reduced x n rh rl rh))
+(define-primitive (%reduced-low (x double) (n double)) double (%with-reduced x n rh rl rl))
+
+;; (h + l) * pi/2
+(define-primitive (%times-half-pi (h double) (l double)) double
+  (%with-product p e h 1.5707963267948966
+    (+ p (+ e (+ (* h 6.123233995736766e-17) (* l 1.5707963267948966))))))
+(define-primitive (%times-half-pi-low (h double) (l double)) double
+  (%with-product p e h 1.5707963267948966
+    (let* ((low (+ e (+ (* h 6.123233995736766e-17) (* l 1.5707963267948966)))) (s (+ p low)))
+      (- low (- s p)))))
+
+;; Large x = m 2^e: x 2/pi modulo 4 = m times the bits of 2/pi that matter, in digits of 24 bits. Those before
+;; them only add multiples of 4; after 240 bits, the rest is below 2^-160. No double is closer than 2^-61 to a
+;; multiple of pi/2.
+(define (%reduce-large x which)
+  (let* ((high (bitwise-and (flonum-high x) #x7FFFFFFF))
+         (e (- (shift-right high 20) 1075))
+         (top (+ (bitwise-and high #xFFFFF) #x100000)) (low (flonum-low x))
+         (m (vector (bitwise-and low #xFFFFFF) ; three digits of 24 bits
+                    (+ (shift-right low 24) (* (bitwise-and top #xFFFF) 256))
+                    (shift-right top 16)))
+         (first (max 0 (quotient (- e 2) 24)))
+         (p (make-vector 14 0)))
+    (define (chunk i) (vector-ref %2/pi (+ first (- 9 i)))) ; digit i of the ten, the least significant first
+    (do ((a 0 (+ a 1))) ((= a 3))
+      (do ((b 0 (+ b 1))) ((= b 10))
+        (vector-set! p (+ a b) (+ (vector-ref p (+ a b)) (* (vector-ref m a) (chunk b))))))
+    (do ((i 0 (+ i 1))) ((= i 13))
+      (let ((d (vector-ref p i)))
+        (vector-set! p i (bitwise-and d #xFFFFFF))
+        (vector-set! p (+ i 1) (+ (vector-ref p (+ i 1)) (shift-right d 24)))))
+    ;; The point is `point' bits from the right.
+    (%reduced-product p (- (* 24 (+ first 10)) e) x which)))
+
+(define (%reduced-product p point x which)
+  (define (bit i) (bitwise-and (shift-right (vector-ref p (quotient i 24)) (remainder i 24)) 1))
+  (let ((q (+ (bit point) (* 2 (bit (+ point 1)))))
+        (up? (= (bit (- point 1)) 1))   ; nearer to the next multiple: the fraction is then negative
+        (w (quotient point 24))
+        (mask (- (shift-left 1 (remainder point 24)) 1)))
+    (vector-set! p w (bitwise-and (vector-ref p w) mask))
+    (if up?                             ; 2^point - fraction
+        (let loop ((i 0) (borrow 0))
+          (if (<= i w)
+              (let* ((size (if (= i w) (+ mask 1) 16777216))
+                     (d (- 0 (vector-ref p i) borrow)))
+                (vector-set! p i (bitwise-and d (- size 1)))
+                (loop (+ i 1) (if (< d 0) 1 0))))))
+    ;; The sum of the digits, from the most significant one, as two flonums
+    (let loop ((i w) (h 0.) (l 0.))
+      (if (< i 0)
+          (let* ((q (if up? (bitwise-and (+ q 1) 3) q))
+                 (h (if up? (- h) h)) (l (if up? (- l) l))
+                 (rh (%times-half-pi h l)) (rl (%times-half-pi-low h l)))
+            (if (< x 0)
+                (%circular which (bitwise-and (- q) 3) (- rh) (- rl))
+                (%circular which q rh rl)))
+          (let ((t (* (fixnum->flonum (vector-ref p i)) (%exp2 (- (* 24 i) point)))))
+            (let* ((s (+ h t)) (low (+ l (- t (- s h)))) (s2 (+ s low)))
+              (loop (- i 1) s2 (- low (- s2 s)))))))))
+
+;; r = rh + rl, |r| <= pi/4 or so; a = j/64 the nearest to rh, with sin a = sh + sl and cos a = ch + cl. d = r - a.
+;; (name s e low): the sine or cosine of r, as a sum.
+(define-macro (%with-series . body)
+  `(let* ((d (- rh a)) (z (* d d))
+          (sd (* (* d z) (+ -0.16666666666666666 (* z (+ 0.008333333333333333 (* z (+ -0.0001984126984126984 (* z 2.7557319223985893e-06)))))))) ; sin d - d
+          (cd (* z (+ -0.5 (* z (+ 0.041666666666666664 (* z (+ -0.001388888888888889 (* z 2.48015873015873e-05)))))))))  ; cos d - 1
+     ,@body))
+(define-macro (%with-sine sn sl0 . body)
+  `(%with-product %p %pe ch d
+     (%with-ordered-sum %s %e sh %p
+       (%with-ordered-sum ,sn ,sl0 %s (+ (+ %e %pe) (+ (+ sl (* cl d)) (+ (+ (* sh cd) (* ch sd)) (* rl (- ch (* sh d))))))
+         ,@body))))
+(define-macro (%with-cosine cs cl0 . body)
+  `(%with-product %q %qe sh d
+     (%with-ordered-sum %t %f ch (- %q)
+       (%with-ordered-sum ,cs ,cl0 %t (+ (- %f %qe) (+ (- cl (* sl d)) (- (- (* ch cd) (* sh sd)) (* rl (+ sh (* ch d))))))
+         ,@body))))
+
+(define-primitive (%sine (rh double) (rl double) (a double) (sh double) (sl double) (ch double) (cl double)) double
+  (%with-series (%with-sine s l s)))
+(define-primitive (%cosine (rh double) (rl double) (a double) (sh double) (sl double) (ch double) (cl double)) double
+  (%with-series (%with-cosine c l c)))
+;; sin/cos, or -cos/sin when `odd' is 1
+(define-primitive (%tangent (rh double) (rl double) (a double) (sh double) (sl double) (ch double) (cl double) (odd double)) double
+  (%with-series
+    (%with-sine s0 s1
+      (%with-cosine c0 c1
+        (let* ((nh (if (= odd 0.) s0 (- c0))) (nl (if (= odd 0.) s1 (- c1)))
+               (dh (if (= odd 0.) c0 s0)) (dl (if (= odd 0.) c1 s1))
+               (q (/ nh dh)))
+          (%with-product p e q dh
+            (+ q (/ (+ (- (- nh p) e) (- nl (* q dl))) dh))))))))
+
+;; which: 0 sin, 1 cos, 2 tan; of q pi/2 + rh + rl
+(define (%circular which q rh rl)
+  (let* ((j (flonum->fixnum (flfloor (+ (* (abs rh) 64.) 0.5))))
+         (i (* 4 j))
+         (negative? (< rh 0.))
+         (a (/ (fixnum->flonum (if negative? (- j) j)) 64.))
+         (sh (vector-ref %sincos-table i)) (sl (vector-ref %sincos-table (+ i 1)))
+         (ch (vector-ref %sincos-table (+ i 2))) (cl (vector-ref %sincos-table (+ i 3)))
+         (sh (if negative? (- sh) sh)) (sl (if negative? (- sl) sl)))
+    (if (eq? which 2)
+        (%tangent rh rl a sh sl ch cl (if (odd? q) 1. 0.))
+        (let ((q (bitwise-and (+ q which) 3)))
+          (cond ((eq? q 0) (%sine rh rl a sh sl ch cl))
+                ((eq? q 1) (%cosine rh rl a sh sl ch cl))
+                ((eq? q 2) (- (%sine rh rl a sh sl ch cl)))
+                (else (- (%cosine rh rl a sh sl ch cl))))))))
+
+(define (%trigonometric which x)
+  (cond ((< (abs x) 0.7853981633974483) (%circular which 0 x 0.))
+        ((< (abs x) 1048576.)
+         (let ((n (flfloor (+ (* x 0.6366197723675814) 0.5))))
+           (%circular which (bitwise-and (flonum->fixnum n) 3) (%reduced-high x n) (%reduced-low x n))))
+        ((< (abs x) +inf.0) (%reduce-large x which))
+        (else +nan.0)))
+
+;; sin and tan keep the sign of -0.
+(define (sin x) (let ((x (exact->inexact x))) (if (= x 0) x (%trigonometric 0 x))))
+(define (cos x) (%trigonometric 1 (exact->inexact x)))
+(define (tan x) (let ((x (exact->inexact x))) (if (= x 0) x (%trigonometric 2 x))))
