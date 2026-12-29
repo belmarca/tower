@@ -313,6 +313,10 @@
     class Raw { constructor(val) { this.val = val; } }
     const raws = new WeakMap(), raw = x => { let r = raws.get(x); if (!r) raws.set(x, r = new Raw(x)); return r; };
     const unraw = x => x instanceof Raw ? x.val : x;
+    // Typed arrays that are vectors of numbers in the program, by the program's number for their kind, as Gambit has them: none of 64 bits.
+    // Uint8Array is its bytevector (Bytes).
+    const typed = { 20: G.Int8Array, 22: G.Int16Array, 23: G.Uint16Array, 24: G.Int32Array, 25: G.Uint32Array, 26: G.Float32Array, 29: G.Float64Array };
+    const kindOf = x => ArrayBuffer.isView(x) && Object.keys(typed).find(k => typed[k] && x instanceof typed[k]);
     const NULL = new List([]), ABSENT = Object.freeze({ absent: true });
     const compiled = [], objects = new Map();                 // objects: on their way, from here to the program or back
     const answers = new Map();                    // by number, until they are fetched: other threads may ask before that
@@ -334,6 +338,7 @@
         if (x === null) return ABSENT;
         if (Array.isArray(x)) return x.map(fromHost);
         if (x instanceof Uint8Array) return new Bytes(x);
+        if (kindOf(x)) return x;
         return [Flonum, Text, Foreign, Bytes, List].some(c => x instanceof c) || x === ABSENT ? x : new Foreign(x);
     };
     const interned = kind => new Proxy({}, {
@@ -379,6 +384,7 @@
                 case "0": return NULL;
                 case "(": return new List(many());
                 case "#": return many();
+                case "T": { const k = size(), n = size(); at += n; return new typed[k](bytes.slice(at - n, at).buffer); }
                 case "o": return unraw(objects.get(size()));
                 case "g": { const n = size(), x = objects.get(n); objects.delete(n); return unraw(x); }     // given for this request only
                 case "S": return new Foreign(texts.ref(size()));
@@ -400,6 +406,7 @@
             else if (x instanceof Flonum) put("d", utf8(x.val === Infinity ? "+inf.0" : x.val === -Infinity ? "-inf.0" : x.val !== x.val ? "+nan.0" : Object.is(x.val, -0) ? "-0.0" : String(x.val)));
             else if (x instanceof Text) put(x.kind, utf8(x.text));
             else if (x instanceof Bytes) put("b", x.elems);
+            else if (kindOf(x)) { out.push(84); number(+kindOf(x)); number(x.byteLength); for (const b of new Uint8Array(x.buffer, x.byteOffset, x.byteLength)) out.push(b); }
             else if (ours(x)) { referred.push(x); out.push(113); number(ours(x)); }
             else if (typeof x === "function") object("p", raw(x));
             else if (x instanceof Foreign) { if (ours(x.val)) value(x.val); else object("o", x); }
@@ -475,7 +482,7 @@
                 }
             },
             frame: id => frames[id],
-            fail: (f, e) => put(f, new Failure(String(e && e.message || e))),
+            fail: (f, e) => put(f, new Failure(String(e))),
             kind: id => {
                 const r = frames[id].result;
                 if (frames[id].then) { frames[id].then = false; return 8; }
@@ -578,7 +585,7 @@
             }
             answer = result instanceof Promised ? Uint8Array.from([119, result.id & 255, result.id >> 8 & 255, result.id >> 16 & 255, 0]) : encode(result);
         } catch (e) {
-            const message = utf8(String(e && e.message || e));
+            const message = utf8(String(e));                  // with the name of the error, as in Gambit
             answer = Uint8Array.from([33, message.length & 255, message.length >> 8 & 255, message.length >> 16 & 255, 0, ...message]);
         }
         for (const [w, copy] of copies) bytesAt(w + 6, copy.length).set(copy);

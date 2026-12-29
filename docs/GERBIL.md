@@ -113,7 +113,8 @@ is compiled has three kinds of these:
 **`:std/js`** works as with Gambit: `(js "...")` and `(js! "...")` are functions of `prog.js`; a procedure that goes to JavaScript is a function that gives a promise,
 also deep in lists; `(js-sync p)` is one that runs at once. `(scheme x)` passes `x` as it is, and in JavaScript `foreign(x)` gives `x` as it is. An object of
 JavaScript is a `js` value of `(tower host)`, the same object the same value, and the collector releases it. Functions are released as well, both ways: as
-in Gambit, a function from JavaScript is a new procedure each time. The limits:
+in Gambit, a function from JavaScript is a new procedure each time. Values are converted as Gambit does it: a character is its code, a vector of numbers
+a typed array (not those of 64 bits, which pass as they are), and an error of JavaScript is raised with its name and message. The limits:
 
 - A `(js-sync p)` procedure can only be called during a call that the program makes, not from an event while it waits.
 - Nor during a call that has a bytevector among its arguments, which JavaScript gets without a copy: the error says that a define-host needs the flag
@@ -121,6 +122,8 @@ in Gambit, a function from JavaScript is a new procedure each time. The limits:
 - A program that JavaScript holds a procedure of does not end by itself.
 - Under `eval`, and for functions with `await` or `...`, each call is some microseconds.
 - `import-js` needs a bundler, and there is none here.
+- A table is not made into an object of JavaScript, as Gambit does; it passes as it is.
+- A typed array from JavaScript is a copy, and so is one that JavaScript gets, except that of a `u8vector`.
 - The modules are compiled by `gxc` for its target `js`, with `std/js` and `six-expand` built for it (`tests/gerbil/webapp/build.sh`).
 - `tower --gambit` reads `#&x`, which is in what `gxc` leaves.
 `tests/gerbil/webapp/test.sh` compiles the web app of Gerbil's tutorial and uses it in a browser.
