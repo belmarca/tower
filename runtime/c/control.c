@@ -161,6 +161,16 @@ SEGMENT(rt_retry)
     RETURN(VOID);
 }
 
+/* Where to cut a stack that was left behind: a frame ends where the next return address is. */
+static inline word *whole_frames(word *to, word *end)
+{
+    while (to < end && TAG_OF(*to) != TAG_CODE) to++;
+    /* The last frame can lead on to another continuation. Take it along: if we led to it, a loop that
+    ** captures its stack each time would make a chain. */
+    if (to < end && *to == CODE(rt_underflow)) to = end;
+    return to;
+}
+
 #if !defined(REPLAY) && !defined(EXPLORE)
 /* The test was one of quiet code (vm.h), so it is space that was lacking. What else waits for the thread goes on waiting: the next
 ** test of other code finds `reserve` huge again. Only that there is no memory is said at once, as that is no matter of another thread. */
@@ -181,8 +191,7 @@ static void fetch_stack(struct processor *P)
     while (wanted && P->sp[0] == CODE(rt_underflow)) {
         word *sp = P->sp, k = SAVED(1), *image = STACK_IMAGE(k), *end = image + IMAGE_WORDS(k), *from = image + UNFIX(SAVED(2));
         word *to = (size_t)(end - from) > wanted ? from + wanted : end;
-        for (; to < end && TAG_OF(*to) != TAG_CODE; to++) {}            /* whole frames, and with the last one */
-        if (to < end && *to == CODE(rt_underflow)) to = end;            /* what it leads to: as in rt_underflow */
+        to = whole_frames(to, end);
         size_t n = to - from;
         if ((size_t)(sp - P->hp) < n + RESERVE) return;
         if (to < end) SAVED(2) = FIX(to - image);                       /* the frame stays, for what is left */
@@ -422,10 +431,7 @@ SEGMENT(rt_underflow)
         to = from + (from - image < 32 ? from - image : 32);
         if (to > end) to = end;
     }
-    while (to < end && TAG_OF(*to) != TAG_CODE) to++;
-    /* The last frame can lead on to another continuation. Take it along: if we led to it, a loop that
-    ** captures its stack each time would make a chain. */
-    if (to < end && *to == CODE(rt_underflow)) to = end;
+    to = whole_frames(to, end);
     /* Those who are returned to next rely on this test: see UNTESTED_RETURN. */
     POLL_RETURN(to - from);
     if (to < end) SAVED(2) = FIX(to - image);               /* our frame stays, for what is left */
