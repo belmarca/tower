@@ -945,7 +945,7 @@
             (entry-points (lambda () (append (list (list "_start" 0 (wasm-function-index start)) (list "_resume" 0 (wasm-function-index resume)) (list "memory" 2 0))
                                              (if back (list (list "_back" 0 (wasm-function-index back))) '())))))
       (if split
-          (wasm-write-split split port (wasm-cold-file-name wasm-output-name) data pages entry-points)
+          (wasm-write-split split port data pages entry-points)
       (wasm-write port wasm-base data pages
                   (cond (wasm-with-modules? (wasm-program-exports))
                         (wasm-cold-record? (cons (list "wasm-profile" 3 (wasm-global-index 'wasm-profile)) (entry-points)))

@@ -611,9 +611,16 @@
     // The cold file of a program that is split (--cold): beside it, with the same imports and what the program exports. A stub asks for it (-4):
     // if it can be had at once it is loaded, else the thread waits (-5), while it comes.
     let cold, coldThere = false;                  // cold: { id, module, error }
-    const coldPath = () => host.cold || host.args[0].replace(/\.wasm$/, "") + ".cold.wasm";      // as the program was named to us
+    // A split program's two files say what build they are: the digest, and in the first "name" if the second has it in its name (--cold-digest-name)
+    const build = module => { const [s] = WebAssembly.Module.customSections(module, "cold"); return s ? text(new Uint8Array(s)).split(" ") : [""]; };
+    const otherBuild = new Error("it is of another build than the program");
+    const coldPath = () => {                                                        // as the program was named to us
+        const path = host.cold || host.args[0].replace(/\.wasm$/, "") + ".cold.wasm", [digest, named] = build(program.module);
+        return named ? path.replace(/\.wasm$/, "." + digest + ".wasm") : path;
+    };
     const coldLater = G.process && G.process.env && G.process.env.TOWER_COLD_ASYNC;    // for tests: as if it could not be had at once
     const coldFill = module => {
+        if (build(module)[0] !== build(program.module)[0]) throw otherBuild;
         new WebAssembly.Instance(module, Object.assign({}, imported, { main: exports }));
         coldThere = true;
     };
@@ -622,19 +629,24 @@
         if (!(cold && cold.module) && coldLater) return 0;
         let module;
         try { module = cold && cold.module || new WebAssembly.Module(host.load(coldPath())); } catch (e) { return 0; }
-        coldFill(module);
+        try { coldFill(module); } catch (e) { cold = { id: 0, error: e }; return 0; }
         return 1;
     }
     function coldWait() {
         if (coldThere) return 0;
+        if (cold && cold.module) try { coldFill(cold.module); return 0; } catch (e) { cold = { id: 0, error: e }; }
         if (cold) {
             if (cold.error) {
                 // Once an error of the program, which it can catch. To report it may itself need the file: then we end here.
-                if (cold.told) { host.write(2, utf8("tower: the cold part of the program cannot be loaded: " + messageOf(cold.error) + "\n")); exit(70); }
+                const other = cold.error === otherBuild;
+                if (cold.told) {
+                    host.write(2, utf8("tower: " + (other ? "the cold part is of another build than the program"
+                        : "the cold part of the program cannot be loaded: " + messageOf(cold.error)) + "\n"));
+                    exit(70);
+                }
                 cold.told = true;
-                return -1;
+                return other ? -2 : -1;
             }
-            if (cold.module) { coldFill(cold.module); return 0; }
             return cold.id;
         }
         const c = cold = { id: 0 };

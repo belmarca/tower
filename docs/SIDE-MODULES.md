@@ -184,6 +184,10 @@ One program in two files. `--cold-record` makes a program that notes which proce
 that cannot load it at once waits, and the others run. A line `-name` makes a procedure cold though it ran; a name that the program does not
 have means a stale list, and is an error.
 
+Both files carry a digest of the two, so that a second file of another build is refused ("the cold part is of another build"): an open or cached
+page would else link a new second file to an old first. With `--cold-digest-name` the second is `p.cold.DIGEST.wasm`, so a deploy can keep both
+and caches can keep them for ever (the option `cold` of tower.js is the name without the digest).
+
 Never cold: the runtime, low-level procedures, what dispatches on the number of arguments, raising errors, and everything that the wait for the
 file refers to. A procedure that JavaScript calls during a call cannot wait. Where the file can be had at once (node; a page that has it already)
 it is loaded then; else the call raises an error that names the procedure. So the glue of each define-host that calls back, and what takes an

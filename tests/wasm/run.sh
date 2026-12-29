@@ -231,6 +231,24 @@ command -v node >/dev/null && (
     timeout 60 node "$loader" "$tmp/cold/split.wasm" all >"$tmp/cold/got" 2>&1
     [ $? = 70 ] && grep -q "cold part of the program cannot be loaded" "$tmp/cold/got" || exit 1
 ) && echo "tests/wasm/cold.scm, split: ok" || { echo "tests/wasm/cold.scm, split: FAILED"; tail -n 5 "$tmp/cold.log"; : >"$tmp/failed"; }
+# The two files say what build they are: a second file of another build is refused, though it would link. With the digest in its name too.
+command -v node >/dev/null && (
+    unset TOWER_LANGUAGE
+    d=$tmp/cold-build; mkdir -p "$d" && sed 's/(+ x n)/(+ x n 1)/' tests/wasm/cold.scm >"$d/changed.scm" && ! cmp -s tests/wasm/cold.scm "$d/changed.scm" &&
+        build/tower-r7rs "$d/changed.scm" --library lib/ --wasm --cold "$tmp/cold/profile" -o "$d/changed.wasm" 2>"$d/log" &&
+        cp "$tmp/cold/split.wasm" "$d/split.wasm" && cp "$d/changed.cold.wasm" "$d/split.cold.wasm" || exit 1
+    for how in "node $loader" "node tests/wasm/page.js $loader"; do
+        timeout 60 $how "$d/split.wasm" all >"$d/got" 2>&1
+        [ $? = 70 ] && grep -q "cold part is of another build" "$d/got" || exit 1
+    done
+    build/tower-r7rs tests/wasm/cold.scm --library lib/ --wasm --cold "$tmp/cold/profile" --cold-digest-name -o "$d/named.wasm" 2>>"$d/log" &&
+        [ "$(ls "$d" | grep -c '^named\.cold\.[0-9a-f]*\.wasm$')" = 1 ] || exit 1
+    node "$loader" "$tmp/cold/one.wasm" all >"$d/want" 2>&1; want=$?
+    for how in "node $loader" "node tests/wasm/page.js $loader"; do
+        timeout 60 $how "$d/named.wasm" all >"$d/got" 2>&1
+        [ $? = $want ] && cmp -s "$d/want" "$d/got" || exit 1
+    done
+) && echo "tests/wasm/cold.scm, builds of the two files: ok" || { echo "tests/wasm/cold.scm, builds of the two files: FAILED"; : >"$tmp/failed"; }
 # A call from JavaScript cannot wait for the second file: loaded at once it gives what one file gives, else an error that names what is needed.
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE

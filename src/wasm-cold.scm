@@ -170,8 +170,9 @@
             calls))
 
 ;; The second file is beside the first: name.wasm, name.cold.wasm.
-(define (wasm-cold-file-name output)
-  (if (string-suffix? ".wasm" output) (string-append (substring output 0 (- (string-length output) 5)) ".cold.wasm") (string-append output ".cold")))
+(define (wasm-cold-file-name output digest)
+  (let ((end (if wasm-cold-digest-name? (string-append ".cold." digest) ".cold")))
+    (if (string-suffix? ".wasm" output) (string-append (substring output 0 (- (string-length output) 5)) end ".wasm") (string-append output end))))
 
 (define (wasm-run-todo!)
   (let loop () (when (pair? wasm-todo) (let ((write! (car wasm-todo))) (set! wasm-todo (cdr wasm-todo)) (write!) (loop)))))
@@ -203,8 +204,9 @@
     (wasm-run-todo!)
     (list bodies in-cold needs-stub)))
 
-;; Writes the first file to port and the second to the file cold-name. exports: of the first, but functions, given when it is numbered.
-(define (wasm-write-split split port cold-name data pages exports)
+;; Writes the first file to port and the second beside it. exports: of the first, but functions, given when it is numbered.
+(define (wasm-write-split split port data pages exports)
+  (define first-bytes #f)
   (define bodies (car split))
   (define in-cold (cadr split))
   (define needs-stub (caddr split))
@@ -239,13 +241,13 @@
     (set-wasm-function-index! absent (+ first (length main)))
     (let ((slots (make-vector wasm-slot-count absent)))
       (for-each (lambda (f) (if (wasm-function-slot f) (vector-set! slots (wasm-function-slot f) f))) main)
-      (wasm-write-sections port wasi (append main (list absent)) wasm-slot-count pages
+      (set! first-bytes (wasm-written (lambda (port) (wasm-write-sections port wasi (append main (list absent)) wasm-slot-count pages
         (map (lambda (g) (list (car g) (cadr g) (caddr g) #t)) wasm-globals)
         (append (exports)
                 (map (lambda (g i) (list (symbol->string (car g)) 3 i)) wasm-globals (iota (length wasm-globals)))
                 (list (list "funcref" 1 0))
                 (map (lambda (f) (list (string-append "f:" (wasm-function-name f)) 0 (wasm-function-index f))) wanted))
-        '(i 1) (cdr (vector->list slots)) (list 'i wasm-base) data '()))
+        '(i 1) (cdr (vector->list slots)) (list 'i wasm-base) data '())))))
     ;; The second file
     (let* ((imports (append wasi
                             (list (list "main" "memory" 2 #f) (list "main" "funcref" 1 #f))
@@ -264,10 +266,31 @@
                       (wasm-patch-calls! (list (car calls)) (lambda (to) (table-ref new (car olds) #f)))
                       (loop (cdr calls) (cdr olds)))))
                 bodies targets)
-      (let ((out (open-output-file cold-name)))
-        (wasm-write-sections out imports defined #f #f '() '()
-                             #f (wasm-segments defined) #f #f '())
+      (let* ((second-bytes (wasm-written (lambda (port)
+                                           (wasm-write-sections port imports defined #f #f '() '() #f (wasm-segments defined) #f #f '()))))
+             (digest (wasm-cold-digest first-bytes second-bytes))
+             (out (open-output-file (wasm-cold-file-name wasm-output-name digest))))
+        (write-string first-bytes port)
+        (write-string (wasm-cold-section (if wasm-cold-digest-name? (string-append digest " name") digest)) port)
+        (write-string second-bytes out)
+        (write-string (wasm-cold-section digest) out)
         (close-output-port out))))))
+
+;; Both files carry the digest of what they are, in a custom section "cold": tower.js refuses a second file of another build, as imports by name
+;; would link it, and its slots and data would be wrong. Of both, not only of the first: a change that leaves the first as it is gives a new name
+;; with --cold-digest-name too, under which the second may be kept for ever. No time goes into it, so a build can be repeated.
+(define (wasm-cold-digest first second)
+  (number->string (bitwise-and (content-hash (string-append first second)) #xffffffffffff) 16))
+(define (wasm-cold-section text)
+  (let ((body (wasm-new-bytes)) (out (wasm-new-bytes)))
+    (wasm-put-name! body "cold")
+    (wasm-put-string! body text)
+    (wasm-put-byte! out 0)
+    (wasm-put-unsigned! out (wasm-bytes-fill body))
+    (wasm-put-bytes! out body)
+    (substring (wasm-bytes-string out) 0 (wasm-bytes-fill out))))
+(define (wasm-written write!)
+  (let ((port (open-output-string))) (write! port) (get-output-string port)))
 
 ;; The elements of a table that is not ours: a segment for each run of slots.
 (define (wasm-segments functions)
