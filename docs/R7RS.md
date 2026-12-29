@@ -175,7 +175,7 @@ below. All else in the run-time library is made for several threads: output of o
 call to `write` stays together, and `eval` expands for one thread at a time.
 
 **Constants** containing strings or cycles are made when the program
-starts, by calls and not by reading them as text, so a program that reads nothing needs no reader; others are static data.
+starts, in WebAssembly and in Gambit mode by calls and not by reading them as text, so a program that reads nothing needs no reader; others are static data.
 
 ## Messages about mistakes
 

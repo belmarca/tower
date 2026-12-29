@@ -56,11 +56,19 @@
 ;; circles -- so that no reader is needed. A string or keyword alone is a call; anything else is made by %build-literal, lib/r7rs/data.scm,
 ;; which gets the constant as a list of steps. What the core can write as it is stays static data.
 (define (literal-code x)
-  (cond ((text? x) (text-code x))
+  (cond ((not (or wasm? gambit-program?)) (literal-code-read x))     ; for C as it was: a reader costs little there
+        ((text? x) (text-code x))
         ((not (eq? x (strip x))) ''#f)   ; syntax: only used while we expand
         ((%keyword? x) (list 'call '(global %literal-keyword) (list 'quote (text->utf8 (%keyword-text x)))))
         (else (built-literal x))))
 (define (text-code x) (list 'call '(global %literal-text) (list 'quote (text->utf8 x))))
+(define (literal-code-read x)
+  (cond ((text? x) (list 'call '(global utf8->text) (list 'quote (text->utf8 x))))
+        ((not (eq? x (strip x))) ''#f)
+        (else
+         (let ((port (open-output-string)))
+           (%print-datum x port #t (%find-labels x #t -1))
+           (list 'call '(global %read-literal) (list 'quote (get-output-string port)))))))
 
 (define (built-literal x)
   (define labels (%find-labels x #t -1))  ; the pairs and vectors that are there twice, or in a circle
