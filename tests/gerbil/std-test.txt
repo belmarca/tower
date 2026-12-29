@@ -15,30 +15,28 @@ js skip (ffi|shell)\b.*  want C or processes
 js skip os/(?!socket|sockaddr).*  the same
 js skip net/(ssl|smtp|repl)\b.*  the same
 js skip ensemble/(network/tls|keystore/persistent)\b.*  the same
-js fail cli/getopt-test  processes
-js fail ensemble/agent-test  owners and permissions of files, for the key store
-js fail ensemble/client-test  the same
-js fail ensemble/client/shell-test  pseudo-terminals
+js fail cli/getopt-test  std/os/pid and signal are C
+js fail ensemble/agent-test  write-ahead logs in SQLite
+js fail ensemble/client-test  write-ahead logs in SQLite
+js fail ensemble/client/shell-test  pseudo-terminals, and write-ahead logs in SQLite
 js fail ensemble/host/addrbook/db-test  write-ahead logs in SQLite
-js fail ensemble/host/components-test  the same
-js fail ensemble/host/resolver/resolver-test  the same
-js fail ensemble/server/runner-test  the key store, as above
-js fail ensemble/server/server-test  processes
+js fail ensemble/host/components-test  write-ahead logs in SQLite
+js fail ensemble/host/resolver/resolver-test  write-ahead logs in SQLite
+js fail ensemble/server/runner-test  write-ahead logs in SQLite
+js fail ensemble/server/server-test  write-ahead logs in SQLite
 js fail ensemble/server/util-test  write-ahead logs in SQLite
-js fail ensemble/svc/sys/cap-test  processes
+js fail ensemble/svc/sys/cap-test  write-ahead logs in SQLite
 js fail ensemble/svc/sys/exec-test  signals
-js fail ensemble/svc/sys/fs-test  processes
-js fail ensemble/svc/sys/inspect-test  the key store, as above
+js fail ensemble/svc/sys/fs-test  write-ahead logs in SQLite
+js fail ensemble/svc/sys/inspect-test  write-ahead logs in SQLite
 js fail ensemble/svc/sys/loader-test  processes
 js fail ensemble/svc/sys/resolver-test  write-ahead logs in SQLite
-js fail misc/process-test  processes
-js fail string/path-test  wants a directory that only Gerbil's own runner has
 # And what fails only here
-js fail crypto/cipher-test  C of OpenSSL
-js fail crypto/libcrypto-test  C of OpenSSL
+js fail crypto/cipher-test  its AEAD is only there for C, so upstream cannot either
+js fail crypto/libcrypto-test  C of OpenSSL, so upstream cannot either
 js fail net/http/server/ban-test  shared memory, in C
 js fail net/http/server/rate-limit-test  shared memory, in C
-js fail net/http/server/proxy-tls-test  another error of TLS than OpenSSL's
+js fail net/http/server/proxy-tls-test  a broken pipe of TLS is a text in JavaScript, not the number of OpenSSL
 both slow cli/multicall-test 400
 both slow ensemble/host/host-test 400
 both slow ensemble/host/outbound-test 400
