@@ -54,14 +54,17 @@
   (set! %js-pumping #t)
   (%js-set-dispatcher! %js-back)
   (if (not %js-release-hooked)
-      (let ((release host-release!) (signal %signal-trap))
+      (let ((signal %signal-trap))
         (set! %js-release-hooked #t)
         ;; What the runtime refuses in callbacks says all in its text
-        (set! %signal-trap (lambda (op a b) (if (and (string? op) (string-prefix? "a " op)) (raise (make-condition 'declaration op '())) (signal op a b))))
-        (set! host-release! (lambda (x) (if (procedure? x) (begin (%js-forget x) (if #f #f)) (release x))))))
+        (set! %signal-trap (lambda (op a b) (if (and (string? op) (string-prefix? "a " op)) (raise (make-condition 'declaration op '())) (signal op a b))))))
   (set! %js-finished (new-channel 1))
   (spawn %js-pump))
 (define %js-release-hooked #f)
+;; What host-release! is in a program that may give JavaScript a procedure. The program assigns it (see js-preparing in src/host-js.scm): what the
+;; library assigns itself, the compiler does not see, and calls of the program would go to the old one.
+(define (%js-releasing release)
+  (lambda (x) (if (procedure? x) (begin (%js-forget x) (if #f #f)) (release x))))
 
 ;; The end of a program that may have given JavaScript a procedure: it goes on while JavaScript holds one, until (exit).
 (define %js-finished #f)
@@ -94,11 +97,14 @@
     (let ((id (%js-event)))
       (cond ((< id 0) (set! %js-pumping #f) (channel-send! %js-finished #t))
             ((= id 0) (%js-pump))
-            (else (%js-run-event id) (next))))))
-(define (%js-run-event id)
-  (let* ((call (%js-frame))
-         (failed (lambda (c) (if (not (%js-rejected call (condition->string c))) (raise c)))))
+            (else
+             ;; Taken at once: host-release! by another thread would empty the table's entry
+             (let* ((invoker (%js-invoker id)) (procedure (%js-held id)) (call (%js-frame)))
+               (%js-run-event invoker procedure call))
+             (next))))))
+(define (%js-run-event invoker procedure call)
+  (let* ((failed (lambda (c) (if (not (%js-rejected call (condition->string c))) (raise c)))))
     (try (lambda ()                       ; the arguments are converted here, the procedure runs in its thread
-           (let ((run ((%js-invoker id) (%js-held id) call)))
+           (let ((run (invoker procedure call)))
              (spawn (lambda () (try run failed)))))
          failed)))

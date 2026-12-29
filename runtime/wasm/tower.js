@@ -502,11 +502,12 @@
             const f = functions.get(id);
             if (f && f.ref && !f.ref.deref()) { forget(id); dropped.push(id); }
         }) : null;
-        const make = (id, result) => (...args) => {
+        // The record of a call holds the function until the call is over: so it is not collected while the call waits
+        const make = (id, result) => { const self = (...args) => {
             const f = functions.get(id);
             if (!f) throw new Error("this procedure of Scheme has been released");
             if (running && !allowed) throw new Error("a procedure of Scheme is called while the program runs: its define-host needs the flag calls-back");
-            const n = called = called % 0x40000000 + 1, c = { args, value: undefined, error: null };
+            const n = called = called % 0x40000000 + 1, c = { args, self, value: undefined, error: null };
             calls.set(n, c);
             if (running) {
                 const outer = frame, may = allowed;
@@ -517,10 +518,11 @@
                 return c.value;
             }
             const promise = result ? new Promise((done, failed) => { c.done = done; c.failed = failed; }) : undefined;
+            c.event = true;
             incoming.push({ id, n });
             wake();
             return promise;
-        };
+        }; return self; };
         const keyed = (address, kind) => address + ":" + kind;
         // Objects that the program holds: it knows the number of their slot, 0 being null. The same object of the same type has the same slot.
         const objects = [null], types = [], free = [], slots = [], releases = [];
@@ -533,6 +535,7 @@
             return n;
         };
         G.towerObjects = () => objects.length - 1 - free.length;        // how many slots are in use: for tests and debugging
+        G.towerFunctions = () => functions.size;
         const wrong = (type, x) => Object.assign(new TypeError("the result is not of type " + type + ": " + shown(x)), { ours: true });
         const none = x => x === null || x === undefined;
         const largest = 1n << 60n;                  // fixnums are of 61 bits
@@ -553,7 +556,7 @@
                 },
                 during: f => { allowed++; try { return f(); } finally { allowed--; } },
                 answered: (value, buffers) => {
-                    const n = promised = (promised + 1) % 0x1000000 || 1;
+                    const n = promised = next(promises, promised, 0x1000000);
                     promises.set(n, { done: true, failed: false, value, buffers });
                     return n;
                 },
@@ -561,7 +564,8 @@
                 result: (n, x) => {
                     const c = calls.get(n);
                     c.value = x;
-                    if (c.done) { c.done(x); calls.delete(n); } else if (!c.failed && !running) calls.delete(n);
+                    if (c.done) c.done(x);
+                    if (c.event) calls.delete(n);
                 },
                 promise: (x, buffers) => {
                     const n = promised = next(promises, promised, 0x1000000), p = { done: false, failed: false, value: undefined, error: undefined, buffers };
@@ -632,10 +636,13 @@
                 dropped: () => dropped.pop() || 0,
                 frame: () => frame,
                 event: () => {
-                    const e = incoming.shift();
-                    if (!e) return functions.size ? 0 : -1;
-                    frame = e.n;
-                    return functions.has(e.id) ? e.id : 0;
+                    for (let e; e = incoming.shift();) {
+                        if (functions.has(e.id)) { frame = e.n; return e.id; }
+                        const c = calls.get(e.n);              // released while it waited
+                        calls.delete(e.n);
+                        if (c.failed) c.failed(new Error("this procedure of Scheme has been released"));
+                    }
+                    return functions.size ? 0 : -1;
                 },
                 threw: (n, p, length) => {
                     const c = calls.get(frame);

@@ -112,6 +112,12 @@ for test in js js-r7rs js-objects js-promise js-callbacks; do
         else echo "tests/wasm/$test.scm, as in a page: FAILED"; : >"$tmp/failed"; fi
     done
 done
+# Calls that wait while their functions are collected
+for engine; do
+    [ "$engine" = node ] || continue
+    if build/tower-compiler tests/wasm/js-events.scm --library lib/ --wasm -o "$tmp/events.wasm" && { timeout 60 node --expose-gc "$loader" "$tmp/events.wasm" 2>&1; echo "status $?"; } | cmp -s - tests/wasm/js-events.out
+    then echo "tests/wasm/js-events.scm, node: ok"; else echo "tests/wasm/js-events.scm, node: FAILED"; : >"$tmp/failed"; fi
+done
 # cond-expand (compilation-target ...): one program, both targets
 for engine; do
     [ "$engine" = node ] || continue

@@ -86,7 +86,8 @@ wait and others are ready, the program lets JavaScript have a turn about every 1
 The same procedure gives the same function, so `removeEventListener` works. It is kept until JavaScript drops the function (`FinalizationRegistry`), or `(host-release! f)`. The types `T` and `R` are those of the table without `buffer`,
 `promise` and `function`.
 
-- **During a call**, as by `array.sort(f)`: the procedure runs at once, on top of the call. The `define-host` needs the flag `calls-back`, as for C; without it such a call is an error. Inside, no thread switch happens, so waiting (`sleep`,
+- **During a call**, as by `array.sort(f)`: the procedure runs at once, on top of the call. The `define-host` needs the flag `calls-back`, as for C; without it the function throws in JavaScript.
+  That is so also for a handler that the body sets off without meaning to call it, as `el.click()` or `focus()` do: a page reports the exception and goes on, and the handler has not run. Inside, no thread switch happens, so waiting (`sleep`,
   a channel, a promise) is an error; leaving by a continuation made outside is one, too, and so is calling a continuation again. An error that is not handled inside is thrown in JavaScript; if it comes out of the call, it is raised
   again in Scheme as it was.
 - **Later**, as by an event or a timer: a new thread runs the procedure, which may wait; JavaScript gets a promise of the result if it is not `void`, and the promise is rejected by an error.

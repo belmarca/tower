@@ -614,3 +614,6 @@ And three pieces of advice, if there is room for only three:
 - *Later*: the loader queues the call and wakes the program, whose thread `%js-pump` waits for it as for a file.
 - *The end*: `then-exit` calls `%js-linger` before `exit` in programs with such parameters. An earlier attempt let `main` return and the loader decide; the implicit `(exit 0)` ended the program first.
 - A variable in `tower.js` must not be called `events`: `poll_oneoff` has a parameter of that name, and shadowed the queue of calls. It looked like a program that just ends.
+- *What we got wrong*, found by review and by `tests/wasm/js-events.scm`: a queued call must hold the function, or it is collected while it waits. `set!` of a library procedure inside the library does not reach the program's calls, which
+  are compiled to the procedure itself: the program assigns `host-release!`. A runtime operation that returns a word is dropped when nobody uses it: one with an effect must return nothing. And a thread that is alone in being ready must
+  still go through `$schedule` when the loader asks for a turn, or nothing that waits for JavaScript ever happens.

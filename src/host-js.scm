@@ -86,9 +86,12 @@
       (check-js-value-type type result? form)))
 (define (js-base type) (if (type-is? type 'maybe) (cadr type) type))
 (define (js-function-type? type) (type-is? (js-base type) 'function))
-;; What comes before the exit at the end of the program
-(define (js-lingering)
-  (if (any (lambda (f) (any (lambda (p) (js-function-type? (cdr p))) (js-function-params f))) js-functions) '((call (global %js-linger))) '()))
+;; A program that may give JavaScript a procedure: what comes before it, and before the exit at its end
+(define (js-gives-procedures?)
+  (any (lambda (f) (any (lambda (p) (js-function-type? (cdr p))) (js-function-params f))) js-functions))
+(define (js-preparing)
+  (if (js-gives-procedures?) '((set-global! host-release! (call (global %js-releasing) (global host-release!)))) '()))
+(define (js-lingering) (if (js-gives-procedures?) '((call (global %js-linger))) '()))
 (define (js-buffer-type? type) (eq? (js-base type) 'buffer))
 (define (check-js-value-type type result? form)
   (let* ((type (if result? (js-settled-type type) type)) (base (if (type-is? type 'maybe) (cadr type) type)))
@@ -359,7 +362,7 @@
                                         (i32.wrap_i64 (i64.shr_u (i64.load 0 (i32.sub (i32.wrap_i64 $2) (i 2))) (l 16)))) '(seq))
          (runtime '%js-rejected 't `(call ,(js-op "rejected") (i32.wrap_i64 ,(unfix '$1)) (i32.add (i32.wrap_i64 $2) (i 6))
                                           (i32.wrap_i64 (i64.shr_u (i64.load 0 (i32.sub (i32.wrap_i64 $2) (i 2))) (l 16)))) '(i 0))
-         (runtime '%js-forget 'w (fix `(i64.extend_i32_u (call $js-forget $1))) '(l 5))
+         (runtime '%js-forget 'n '(call $js-forget $1) '(seq))
          (runtime '%js-dropped 'w (fix `(i64.extend_i32_u (call $js-dropped))) '(l 5))
          ;; Has this record a field 4?
          (list '%js-carries? 't #f '(i64.gt_u (i64.shr_u (i64.load 0 (i32.sub (i32.wrap_i64 $1) (i 2))) (l 16)) (l 4))))))
@@ -383,7 +386,7 @@
 (add-primitive! '%js-own 1 'fix)
 (add-primitive! '%js-threw 2 'none)
 (add-primitive! '%js-rejected 2 'bool)
-(add-primitive! '%js-forget 1 'fix)
+(add-primitive! '%js-forget 1 'none)
 (add-primitive! '%js-dropped 0 'fix)
 
 ;; A procedure of ours that runs for JavaScript, during a call: it must come back the way it was called. So it must not wait; and a continuation
@@ -449,10 +452,13 @@
       (set n (call ,(js-op "procedure") (i32.wrap_i64 procedure) kind))
       (call $js-store n procedure invoker)
       (return ,(fix '(i64.extend_i32_u n))))
-    ($js-forget ((procedure L)) "i" ((n i))                                 ; host-release!: was it held?
-      (set n (call ,(js-op "forget") (i32.wrap_i64 procedure)))
-      (if n ((call $js-store n (l 0) (l 0))))
-      (return n))
+    ($js-forget ((procedure L)) "" ((n i))                                  ; host-release!, under every signature it was given with
+      (block done (loop again
+        (set n (call ,(js-op "forget") (i32.wrap_i64 procedure)))
+        (if (i32.eqz n) ((br done)))
+        (call $js-store n (l 0) (l 0))
+        (br again)))
+      (return))
     ($js-dropped () "i" ((n i))                                              ; JavaScript has dropped the function of this number: 0 if none
       (set n (call ,(js-op "dropped")))
       (if n ((call $js-store n (l 0) (l 0))))
