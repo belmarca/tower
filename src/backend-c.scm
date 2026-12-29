@@ -1414,7 +1414,7 @@
   (define (tiny? t)
     (and (not (more-than? tiny-loop t (+ tiny-loop 1)))
          (not (some-part? (lambda (t) (memq (car t) '(join loop call))) t))
-         (some-part? (lambda (t) (eq? (car t) 'goto)) t)))
+         (some-part? (lambda (t) (and (eq? (car t) 'goto) (eq? (cadr t) l))) t)))       ; there may be no list to go through
   (if (and (not low-level?) (not count-tests?) (not rare?) (tiny? body)
            (not (iteration-allocates? body (list (cons l params)))))
       (do ((k 2 (+ k 1))) ((> k rounds-per-test))

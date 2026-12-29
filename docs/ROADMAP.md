@@ -357,6 +357,8 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
 - [x] `data->ir`, the inverse of `--ir`
 - [x] Variables keep their place in the frames of a procedure; what follows a join is shared, with copies for a reason: a third less C, faster programs (docs/LOWER-IR.md)
 - [ ] The lower IR as data: blocks that can be printed and checked, for a second back end, and to test for space once for several blocks (docs/LOWER-IR.md)
+- [ ] Loops in loops that call something: the segment behind the call has a copy of both, but the outer one enters the inner one by a jump to another segment. It could go to the copy, if a variable that is bound
+      again is assigned and not declared once more (nbody: +2% now, and probably less than before then)
 - [ ] A small loop is there four times (`rounds-per-test`), and all of that again in the segment that goes on after an interrupt. That one could enter the first, if it can pass the variables
 - [ ] Some 5,000 places in the C of the compiler ask whether a global variable is bound, though it always is by then: that needs a proof in the upper IR
 - [ ] A procedure that calls itself behind a call and has captured variables (`uploop` in ecraven's quicksort) is only a loop if gcc inlines it there; `know-self!` could make that certain
