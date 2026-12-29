@@ -172,6 +172,7 @@
   (let ((meaning (if (identifier? (car x)) (lookup (car x) set) #f)))
     (cond ((special? meaning) ((special-expander meaning) (plain-form x) set))
           ((macro? meaning) (use-macro meaning x set))
+          ((and (not meaning) (identifier? (car x)) (of-expansion? (car x) 'compilation-target?)) (compilation-target-test (plain-form x)))
           (else (expand-application (plain-form x) set)))))
 (define mark-form #f)                    ; for the debugger: (x expand) gives the core form of x, perhaps with a mark
 (define (use-macro macro x set) (within x (lambda () (expand-r7rs (apply-macro macro x set) '()))))
@@ -190,6 +191,7 @@
              (if (of-the-system? g) (list 'global g) (without-test (list 'global g)))))
           ((and (macro? meaning) (macro-value meaning)) (use-macro meaning x set))
           ((and (symbol? x) (null? set)) (r7rs-error "a macro returned a symbol without scopes, see datum->syntax:" x))
+          ((and (not meaning) (of-expansion? x 'current-compilation-target)) (list 'global 'current-compilation-target))
           ((not meaning) (list 'global (unbound-global (bare x))))
           (else (r7rs-error "this is syntax, not a variable:" x)))))
 
@@ -859,18 +861,47 @@
     (if (and (> n 2) (string-prefix? "<" s) (string-suffix? ">" s)) (string->symbol (substring s 1 (- n 1))) type)))
 
 ;; (cond-expand (requirement form ...) ... [(else form ...)])
+;; Two extensions of requirements, to work with sources of Gambit and Gerbil:
+;; ,e                          e is computed while we expand: any expression, which may use (compilation-target? name)
+;; (compilation-target t ...)  Gambit's. A name asks what the code is compiled for; a list (x), or (_) for any, asks
+;;                             whether it is interpreted: by `eval', or by us while we expand, and then on x.
 (define-r7rs-macro 'cond-expand
-  (lambda (x) (cons (base 'begin) (cond-expand-forms x))))
+  (lambda (x) (cons (base 'begin) (cond-expand-forms x (lambda (e) (computed-at-the-next-phase e '()))))))
 
-(define (cond-expand-forms x)
+(define compiled-targets #f)             ; while we compile a program, its targets
+(define interpreter-targets '(C))        ; where `eval' runs
+(define (current-targets) (or compiled-targets interpreter-targets))
+(define (target? t)
+  (let ((interpreted? (or (> current-phase 0) (not compiled-targets))) (t (plain t)))
+    (if (pair? t)
+        (and interpreted? (null? (cdr t)) (let ((x (bare (car t)))) (if (or (eq? x '_) (memq x interpreter-targets)) #t #f)))
+        (and (not interpreted?) (if (memq (bare t) compiled-targets) #t #f)))))
+
+;; (compilation-target? name) and (current-compilation-target) are there at expansion time without an import, unless
+;; the program defines the name itself.
+(define (of-expansion? id name) (and (> current-phase 0) (eq? (bare id) name) (not (refused-extension? '(tower syntax)))))
+(define (compilation-target-test x)
+  (check-form (and (list? x) (= (length x) 2) (identifier? (cadr x))) x)
+  (constant (if (memq (bare (cadr x)) (current-targets)) #t #f)))
+(set-symbol-value! 'current-compilation-target (lambda () (car (current-targets))))
+
+(define (computed-at-the-next-phase e set)
+  (at-phase (+ current-phase 1)
+    (lambda () (let ((code (expand-r7rs e set))) (note-evaluated code) (eval-core code)))))
+
+(define (cond-expand-forms x evaluate)
+  (define (extension)
+    (if (refused-extension? '(tower syntax)) (r7rs-error "an extension of Tower, which programs in pure R7RS (--r7rs) do not have:" x)))
   (define (true? r)
     (let* ((r (plain r)) (op (if (pair? r) (bare (car r)) #f)))
       (check-form (or (identifier? r) (list? r)) x)
-      (case op
+      (case (if (and op (standard? (car r) 'unquote '())) 'unquote op)
+        ((unquote) (extension) (check-length r 2) (if (evaluate (cadr r)) #t #f))
         ((#f) (let ((s (bare r))) (or (eq? s 'else) (if (memq s (r7:features)) #t #f))))
         ((and) (every true? (cdr r)))
         ((or) (any true? (cdr r)))
         ((not) (not (true? (cadr r))))
+        ((compilation-target) (extension) (any target? (cdr r)))
         ((library) (let ((name (strip (cadr r)))) (and (not (refused-extension? name)) (library-exists? name))))
         (else (r7rs-error "bad requirement:" x)))))
   (let ((clause (find (lambda (c) (check-length c 1) (true? (car c))) (map plain (cdr x)))))
@@ -1112,7 +1143,9 @@
         ((include include-ci)
          (set! body (append-reverse (included-forms (cdr d) (eq? (car d) 'include-ci) d) body)))
         ((include-library-declarations) (for-each declaration (included-forms (cdr d) #f d)))
-        ((cond-expand) (for-each declaration (cond-expand-forms d)))
+        ((cond-expand)
+         (for-each declaration
+                   (cond-expand-forms d (lambda (e) (in-module module (lambda () (computed-at-the-next-phase e (module-scopes module))))))))
         (else (r7rs-error "bad library declaration:" d))))
     (set-module-library! module library)
     (for-each declaration (cddr x))

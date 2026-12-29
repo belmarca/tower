@@ -115,6 +115,16 @@ for test in js js-r7rs js-objects js-promise; do
         else echo "tests/wasm/$test.scm, as in a page: FAILED"; : >"$tmp/failed"; fi
     done
 done
+# cond-expand (compilation-target ...): one program, both targets
+for engine; do
+    [ "$engine" = node ] || continue
+    if build/tower-r7rs tests/wasm/cond-expand.scm --library lib/ --wasm -o "$tmp/ce.wasm" && { timeout 60 node "$loader" "$tmp/ce.wasm" 2>&1; echo "status $?"; } | cmp -s - tests/wasm/cond-expand.out
+    then echo "tests/wasm/cond-expand.scm, WebAssembly: ok"; else echo "tests/wasm/cond-expand.scm, WebAssembly: FAILED"; : >"$tmp/failed"; fi
+    if bin/tower tests/wasm/cond-expand.scm -o "$tmp/ce" && { "$tmp/ce" 2>&1; echo "status $?"; } | cmp -s - tests/wasm/cond-expand.c.out
+    then echo "tests/wasm/cond-expand.scm, C: ok"; else echo "tests/wasm/cond-expand.scm, C: FAILED"; : >"$tmp/failed"; fi
+    printf '(import (scheme base))\n(cond-expand (,#t 1))\n' >"$tmp/pure.scm"
+    case $(bin/tower --r7rs "$tmp/pure.scm" -o "$tmp/pure" 2>&1) in *"an extension of Tower"*) echo "cond-expand with a comma, --r7rs: refused: ok" ;; *) echo "cond-expand with a comma, --r7rs: FAILED"; : >"$tmp/failed" ;; esac
+done
 # Bodies of another program are refused; and a program without them has no .js
 for engine; do
     [ "$engine" = node ] && [ -s "$tmp/js.js" ] && [ -s "$tmp/js-r7rs.js" ] || continue
