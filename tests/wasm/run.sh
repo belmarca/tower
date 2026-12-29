@@ -333,7 +333,7 @@ command -v node >/dev/null && (
         done
     done
 ) && echo "tests/wasm/cold-data.scm: ok" || { echo "tests/wasm/cold-data.scm: FAILED"; tail -n 5 "$tmp/cold-data/log"; : >"$tmp/failed"; }
-# A fetch of the second file that fails once: an error, and the next call fetches again. With coldAtIdle, the idle fetch that fails is no error.
+# A fetch of the second file that fails once: an error, and the next call fetches again. A page fetches it at once: a failure that nobody waits for is no error. With TOWER_LAZY it fetches when needed.
 command -v node >/dev/null && (
     unset TOWER_LANGUAGE
     d=$tmp/cold-retry; mkdir -p "$d" &&
@@ -342,8 +342,12 @@ command -v node >/dev/null && (
         build/tower-r7rs tests/wasm/cold-retry.scm --library lib/ --wasm --cold "$d/profile" -o "$d/split.wasm" 2>>"$d/log" || exit 1
     [ "$(TOWER_FAIL_FETCH=1 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" go 2>&1)" = "the cold part of the program cannot be loaded
 8" ] || exit 1
-    [ "$(TOWER_IDLE=1 TOWER_FAIL_FETCH=1 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" idle 2>&1)" = "42
+    [ "$(TOWER_FAIL_FETCH=1 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" idle 2>&1)" = "42
 8" ] || exit 1
+    [ "$(TOWER_LAZY=1 TOWER_FAIL_FETCH=1 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" go 2>&1)" = "the cold part of the program cannot be loaded
+8" ] || exit 1
+    TOWER_TRACE=1 timeout 60 node tests/wasm/page.js "$loader" "$d/split.wasm" go >/dev/null 2>"$d/trace" && grep -q '^cold: wait .*cold-one' "$d/trace" &&
+        [ "$(grep -c '^cold: fetch' "$d/trace")" = 1 ] || exit 1
     # the second file of a changed build, with the same procedures: an error that can be caught, each time
     sed 's/(+ a 2)/(+ a 3)/' tests/wasm/cold-retry.scm >"$d/changed.scm" && ! cmp -s tests/wasm/cold-retry.scm "$d/changed.scm" &&
         build/tower-r7rs "$d/changed.scm" --library lib/ --wasm --cold "$d/profile" -o "$d/changed.wasm" 2>>"$d/log" &&
