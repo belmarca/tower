@@ -405,7 +405,7 @@
     const turns = { needed: !!host.failed, last: 0, just: false, wait: 0, settled: null };        // needed: from the first promise on, or always
     let lastPromise = 0;
     const expect = promise => {
-        const p = new Promised(lastPromise = lastPromise % (promised - 1) + 1), settle = failed => value => { p.done = true; p.failed = failed; p.value = value; if (turns.settled) turns.settled(); };
+        const p = new Promised(lastPromise = lastPromise % (promised - 1) + 1), settle = failed => value => { p.done = true; p.failed = failed; p.value = value; if (failed) p.error = value; if (turns.settled) turns.settled(); };
         promises.set(p.id, p);
         turns.needed = true;
         promise.then(settle(false), settle(true));
@@ -600,7 +600,7 @@
     // What program.js needs of us, to read and to answer in the memory of the program. No body ever sees that memory: it moves. See src/host-js.scm.
     const RAISED = 2132;                            // the program looks here after a call
     const decoder = G.TextDecoder ? new TextDecoder("utf-8", { ignoreBOM: true }) : null, encoder = G.TextEncoder ? new TextEncoder() : null;
-    const encode = s => encoder ? encoder.encode(s) : utf8(s);
+    const encodeText = s => encoder ? encoder.encode(s) : utf8(s);
     const shown = x => { try { return typeof x === "string" ? JSON.stringify(x) : String(x); } catch (e) { return typeof x; } };
     const messageOf = e => { try { return e && typeof e.message === "string" ? e.message : String(e); } catch (x) { return "something without a message was thrown"; } };
     // Short strings of ASCII, the usual case, are copied byte by byte: that is several times faster than TextDecoder and TextEncoder, and a new view costs as much.
@@ -621,7 +621,7 @@
         const answers = new Map();                  // strings and bytes on their way to the program: a string of ASCII, or bytes
         let last = 0, thrown, pending = "";
         const keep = x => { last = (last + 1) % 0x40000000 || 1; answers.set(last, x); return last; };
-        const keepText = s => keep(ascii(s) ? s : encode(s));
+        const keepText = s => keep(ascii(s) ? s : encodeText(s));
         // Objects that the program holds: it knows the number of their slot, 0 being null. The same object of the same type has the same slot.
         const objects = [null], types = [], free = [], slots = [], releases = [];
         const fill = (x, type) => {
@@ -638,6 +638,9 @@
             rt: {
                 string: readString,
                 object: n => objects[n],
+                // The same promises as those of %javascript, below: one table and one row of numbers
+                promise: (x, buffers) => { const p = expect(Promise.resolve(x)); p.buffers = buffers; return p.id; },
+                settled: n => { const p = promises.get(n); promises.delete(n); return p; },
                 release: (type, f) => { releases[type] = f; },
                 keep: (x, type, isOne, maybe, name) => {
                     if (none(x)) { if (maybe) return 0; if (type) throw wrong(name, x); }
@@ -678,6 +681,7 @@
                 },
             },
             imports: {
+                settled: n => { const p = promises.get(n); return !p || p.done ? 1 : 0; },
                 length: number => answers.get(number).length,
                 take: (number, p) => {
                     const x = answers.get(number), m = all();

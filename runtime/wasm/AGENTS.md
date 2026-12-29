@@ -412,6 +412,8 @@ writes `prog.js`, which exports `module` (that name) and as default a function: 
 - **Objects** are records whose address is a slot in the loader's table. Our table from slot to record, at `handles`, is one the collector does not look at; `$js-sweep` follows the forwarding words after copying, and tells the loader
   what has died. The record for a result is allocated *before* the call, and `$js-adopt` stores it in the same segment: so no thread and no collection can come between, and no count of hand-outs is needed.
 - **A collection can be asked for** by failing the next test for space (`alarm`), with the global `crowded`. Setting `limit` to the largest number does not work: threaded code adds to it.
+- **A promise** is waited for as a file is: `wait-for-input` of `0x1000000 + number`, and `poll_oneoff` of the loader knows those. While one is pending the program must *leave* also in node, not sleep: nothing is settled while WebAssembly
+  runs. A settled promise cancels the timer of a program that has left for a sleeper. gjs needs a main loop for that (`host.hold`). The answer is fetched by a second import, `Nw`, which converts it as for any call.
 - None of this is in a program without `js` bodies: `$pause`, `$collect` and the globals are as before.
 
 ## 18. Calling JavaScript, and promises

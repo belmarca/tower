@@ -1,6 +1,6 @@
 # JavaScript as a host
 
-**Language: Tower Scheme and core.** For programs compiled to WebAssembly, which run inside a JavaScript engine. Numbers, strings, bytes, objects and errors work; promises, callbacks and `(tower js)` are still [a design](#the-design-of-the-rest).
+**Language: Tower Scheme and core.** For programs compiled to WebAssembly, which run inside a JavaScript engine. Numbers, strings, bytes, objects, promises and errors work; callbacks and `(tower js)` are still [a design](#the-design-of-the-rest).
 
 Tower already has an interface to the language of its host: [HOST.md](HOST.md). A body is tagged with its target, `(c "hypot")`, and nothing else in the forms is about C. So JavaScript gets no interface of its own. It gets a tag, `js`,
 and what we know about types and errors stays true.
@@ -51,6 +51,19 @@ finds that nobody has it any more, the slot is emptied, and the `release` of the
 
 **JavaScript never gets a view of our memory.** The collector moves objects, and memory can grow, which detaches all views.
 
+**Waiting.** A result of type `(promise T)` makes the *thread* wait, not the program, and the body is an `async` function:
+
+```scheme
+(define-host (fetch-text (url string)) (promise string)
+  (js "const r = await fetch(url);"
+      "if (!r.ok) throw new Error(url + ': ' + r.status);"
+      "return r.text();"))
+(parallel (fetch-text "a.txt") (fetch-text "b.txt"))       ; both at once
+```
+
+So there is no `async` in Scheme, and no function has a colour. A rejected promise is an error like any other. A `buffer` is copied back when the promise is settled; a thread that has been terminated by then gets nothing back. While threads
+wait and others are ready, the program lets JavaScript have a turn about every 10 ms. A promise that is never settled keeps its thread waiting, and the program running.
+
 **Errors.** An exception is an error in Scheme at the place of the call, with the procedure's name and the message: `boom: bang`. `(js-error-object e)`, of `(tower host)`, is what was thrown, a `js` object. A result of the wrong type is an error, too.
 
 **Two files.** The compiler writes the bodies as ordinary functions into `prog.js`, next to `prog.wasm`; no `new Function`, which many pages forbid (Content-Security-Policy). `prog.wasm` imports them with the types of their parameters, from a module
@@ -68,11 +81,6 @@ A design of 29 December 2026.
 
 ```scheme
 (define-host (on-click! (e element) (f (function () void))) void (js "e.addEventListener('click', f);"))
-
-(define-host (fetch-text (url string)) (promise string)                                  ; the only new type
-  (js "const r = await fetch(url);"
-      "if (!r.ok) throw new Error(url + ': ' + r.status);"
-      "return r.text();"))
 ```
 
 **A second layer**, `(tower js)`, is a library for code that is known only at run time, a REPL, or exploring. It is written with the first.
@@ -102,17 +110,13 @@ A procedure that JavaScript holds is kept until it drops the function (`Finaliza
 - **During a call**, as by `array.sort(f)`: it runs at once, and may do anything but wait.
 - **Later**, as by an event: a new thread of Tower runs the procedure, and JavaScript gets a promise if the result is not `void`.
 
-## Waiting
-
-A result of type `(promise T)` makes the *thread* wait, not the program: `(fetch-text url)` returns the string. `(parallel (fetch-text a) (fetch-text b))` loads both at once. So there is no `async` in Scheme, and no function has a colour.
-
 ## More about errors
 
-A promise that is rejected is an error at the place of the call, too. An error in a procedure of ours that JavaScript has called is thrown there.
+An error in a procedure of ours that JavaScript has called is thrown there.
 
 ## Order
 
-1. Numbers, strings, `bytes`, `buffer`, errors (built). 2. Objects, with release (built). 3. `(promise T)`. 4. `function`. 5. `(tower js)`.
+1. Numbers, strings, `bytes`, `buffer`, errors (built). 2. Objects, with release (built). 3. `(promise T)` (built). 4. `function`. 5. `(tower js)`.
 
 ## Open
 

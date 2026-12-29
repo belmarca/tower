@@ -103,7 +103,7 @@ for name in memory javascript; do
         else echo "tests/wasm/$name.scm, $engine: FAILED"; : >"$tmp/failed"; fi
     done
 # Programs with js bodies, which C cannot run: their output is in a file. Node, and node as a page, and the others that import modules.
-for test in js js-r7rs js-objects; do
+for test in js js-r7rs js-objects js-promise; do
     compiler=tower-compiler; [ $test = js-r7rs ] && compiler=tower-r7rs
     build/$compiler tests/wasm/$test.scm --library lib/ --wasm -o "$tmp/$test.wasm" && [ -s "$tmp/$test.js" ] || { echo "tests/wasm/$test.scm: does not compile"; : >"$tmp/failed"; continue; }
     for engine; do
