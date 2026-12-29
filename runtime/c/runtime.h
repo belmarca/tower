@@ -135,6 +135,7 @@ void remove_directories(void);                              /* those of %tempora
 /* ---- System ---- */
 
 word  clock_ns(void);
+word  about_now(void);
 void  print_statistics(void);                           /* about the collector; at exit if TOWER_STATS is set */
 
 word  intern_static(word symbol);       /* the symbol with the same name; this one from now on, if there was none */

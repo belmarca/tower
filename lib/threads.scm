@@ -214,17 +214,20 @@
                        value)))))
       (%cancel-sleep timer)
       woken)))
-(define (%late? until) (and until (>= (%clock) until)))
+;; To read the clock can take longer than the rest of the operation: see %deadline in runtime/c/system.c. So first we try, and look at the clock only
+;; if we have to wait. 0 is a time long ago, for limits that are over at once.
+(define (%late? until) (%in-order!) (and until (or (eq? until 0) (%passed? until))))
 (define (%until limit) (if (and (pair? limit) (car limit)) (%from-now (car limit)) #f))    ; limit: the rest of the arguments
 
 ;; In a loop that waits for a change made by another thread; and any of 0 ... n - 1.
 ;; When schedules are explored (explore.scm), these are other procedures.
 (define (%spin) (thread-yield))
-(define (%any n) (remainder (quotient (%clock) 64) n))
+(define (%any n) (%any-of n))
 
-(define (%from-now seconds) (+ (%clock) (inexact->exact (floor (* seconds 1000000000)))))
+(define (%from-now seconds)             ; at most 15 years
+  (if (> seconds 0) (%deadline (inexact->exact (floor (* (min seconds 500000000) 1000000000)))) 0))
 
-(define (sleep seconds) (%sleep (%from-now seconds)))
+(define (sleep seconds) (if (> seconds 0) (%sleep (%from-now seconds)) (begin (thread-yield) (void))))
 (define (%sleep until)
   (let loop () (if (eq? (%wait 'time (lambda (me) (%sleep-until me until) #t)) 'again) (loop))))
 
@@ -345,7 +348,10 @@
           (else (%enter-mutex! m me)))))
 
 ;; #t once we have it, or #f if the time is over. Without a limit it is `%lock!', so that programs which only print do not contain time limits.
-(define (mutex-lock! m . limit) (if (null? limit) (%lock! m) (%lock-until! m (%until limit))))
+(define (mutex-lock! m . limit)
+  (cond ((null? limit) (%lock! m))
+        ((%record-word-cas! m 1 #f (or (%thread) #t)) #t)
+        (else (%lock-until! m (%until limit)))))
 (define (%lock! m) (or (%record-word-cas! m 1 #f (or (%thread) #t)) (%lock-later! m)))
 (define (%lock-later! m)
   (or (not (eq? (%wait m (lambda (me) (%lock-or-enter! m me))) 'again))
@@ -572,7 +578,8 @@
           (else (%enter-senders! c w)))))
 
 ;; #t, or #f if the time is over: then x has not been sent.
-(define (channel-send! c x . limit) (if (null? limit) (%send! c x) (%send-until! c x (%until limit))))
+(define (channel-send! c x . limit)
+  (cond ((null? limit) (%send! c x)) ((%try-send c x) #t) (else (%send-until! c x (%until limit)))))
 (define (%send! c x)
   (define (enter me) (set-thread-slot! me x) (or (%enter-senders! c me) 'again))
   (cond ((%try-send c x) #t)
@@ -639,7 +646,9 @@
 ;; The next value; the end-of-file object if the channel is closed and empty. (channel-receive! c seconds x): x if none
 ;; comes in time; without x, #f.
 (define (channel-receive! c . limit)
-  (if (null? limit) (%receive! c) (%receive-until! c (%until limit) (if (pair? (cdr limit)) (cadr limit) #f))))
+  (cond ((null? limit) (%receive! c))
+        ((%try-receive c (current-thread)) (%received (current-thread)))
+        (else (%receive-until! c (%until limit) (if (pair? (cdr limit)) (cadr limit) #f)))))
 (define (%receive! c)
   (define (enter me) (or (%enter-receivers! c me) 'again))
   (let ((me (current-thread)))
@@ -703,7 +712,7 @@
 (define (%select operations seconds else?)
   (define me (current-thread))
   (define n (vector-length operations))
-  (define until (if seconds (%from-now seconds) #f))
+  (define until #f)                     ; known when we have to wait
 
   (define (try-one i)
     (let* ((o (vector-ref operations i)) (c (car o)))
@@ -751,9 +760,10 @@
   (define (go)
     (cond ((if (= n 0) #f (try-all (%any n) n)))
           (else? '(else))
-          ((and until (>= (%clock) until)) '(timeout))
+          ((%late? until) '(timeout))
           (else (wait))))
-  (go))
+  (or (if (= n 0) #f (try-all (%any n) n))
+      (begin (if seconds (set! until (%from-now seconds))) (go))))
 
 ;; Remove offers that are dead, now that their choice is made.
 (define (%withdraw! c choice)

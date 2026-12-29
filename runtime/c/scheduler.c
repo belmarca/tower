@@ -511,14 +511,6 @@ void sleep_until(word when, word thread, int fd)
     else if (when < tick_until) tick_until = 0, wake_ticker();
 }
 
-/* The exact time can take microseconds to read. This is somewhat later, by less than 20 ms. */
-[[maybe_unused]] static word about_now(void)
-{
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC_COARSE, &t);
-    return (word)t.tv_sec * 1000000000 + t.tv_nsec + 20000000;
-}
-
 /* The first sleeper goes to our queue. If it waits for a file as well, `%wait` shall not return the number of that file: that would
 ** say that the file is ready. Perhaps it is, and nobody had time to look: if all processors are busy, or the program was stopped for a
 ** while, the time is over for many whose input came long ago. So we ask, or a server under load would drop its clients. */

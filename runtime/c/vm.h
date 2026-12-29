@@ -89,6 +89,10 @@ struct processor {
     struct host_call *parked;   /* those whose callback waits, each on a C stack of its own */
     struct host_call *ready;    /* among them, those that can go on; others add to this list */
     struct host_call *ready_first;      /* the same, oldest first; our own */
+    word random;                /* see rt_any_of */
+    int  wakes;                 /* how often it may still wake another one for its threads: see wake_for_ours */
+    struct processor *helped;   /* whose threads it has taken, and when; or NULL */
+    word helping_since;
     int  interrupted;           /* the last thread did not stop by itself: its time was over */
     unsigned turn;              /* counts threads run. For what follows see own_thread in scheduler.c */
     int  class;                 /* of the thread that runs */
