@@ -83,7 +83,7 @@
            (%r7-read-prefixed r 2 'unquote-splicing)
            (%r7-read-prefixed r 1 'unquote)))
       ((34) (%bytes->text (%read-quoted r 34 %in-string)))
-      ((124) (%read-barred r))
+      ((124) (%read-bar-symbol r))
       ((35) (%r7-read-hash r))
       ((41) (%syntax-error port (%position port) "unexpected )"))
       ((93) (%syntax-error port (%position port) "unexpected ]"))
@@ -118,7 +118,7 @@
         (%string->keyword (utf8->text (%folded r (substring token 0 n))))
         (%make-symbol r token))))
 ;; |symbol|. Gambit takes |foo|: for a keyword, and |foo:| for a symbol.
-(define (%read-barred r)
+(define (%read-bar-symbol r)
   (let ((name (%read-quoted r 124 %in-symbol)) (port (reader-port r)))
     (cond ((and (eq? (reader-gambit? r) #t) (eq? (%peek port 0) 58))
            (%skip! port)
