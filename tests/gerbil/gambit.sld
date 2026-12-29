@@ -9,7 +9,7 @@
 ;;; Tower does not use): a vector for which `vector?' is false.
 
 (define-library (gambit)
-  (export define-values let-values let*-values (rename n:make-vector make-vector) (rename n:make-list make-list) (rename n:make-string make-string) |##string<?| iota last list-sort list-sort! cons* missing-argument macro-number-dispatch |#!unbound2| fixnum? macro-max-fixnum32 |##greatest-fixnum| path-normalize |##delete-file| |##rename-file|
+  (export void define-values let-values let*-values (rename n:make-vector make-vector) (rename n:make-list make-list) (rename n:make-string make-string) |##string<?| iota last list-sort list-sort! cons* missing-argument macro-number-dispatch |#!unbound2| fixnum? macro-max-fixnum32 |##greatest-fixnum| path-normalize |##delete-file| |##rename-file|
     |##car| |##cdr| |##set-car!| |##set-cdr!| |##cadr| |##eq?| |##pair?| |##null?| |##vector?| |##procedure?| |##memq| |##length| |##apply| |##list| |##cons| |##not|
     |##append| |##void| |##eof| |##vector-ref| |##vector-set!| |##vector-length| |##vector->list| |##make-vector| |##vector| |##list-tail| |##equal?| |##eqv?|
     |##number?| |##string?| |##symbol?| (rename |n:##fx+| |##fx+|) (rename |n:##fx-| |##fx-|) (rename |n:##fx*| |##fx*|) (rename |n:##fx=| |##fx=|) (rename |n:##fx<| |##fx<|) (rename |n:##fx>| |##fx>|) (rename |n:##fx<=| |##fx<=|) (rename |n:##fx>=| |##fx>=|) (rename |n:##fxand| |##fxand|) (rename |n:##fxior| |##fxior|) |##fxzero?| |##fxmodulo|
@@ -285,6 +285,7 @@
                   (%record-word |##vector-ref|) (%set-record-word! |##vector-set!|)
                   (%wrap+ |##fx+|) (%wrap- |##fx-|) (%wrap* |##fx*|) (%fx= |##fx=|) (%fx< |##fx<|) (%fx> |##fx>|) (%fx<= |##fx<=|) (%fx>= |##fx>=|) (%fxand |##fxand|) (%fxor |##fxior|) (%fxxor |##fxxor|)                   (%fx+ fx+) (%fx- fx-) (%fx* fx*) (record? tower:record?) (symbol-hash tower:symbol-hash) (%keyword? keyword?) (table-ref tower:table-ref) (make-symbol tower:make-symbol)
 ))
+  (begin (define (void) (|##void|)))
   (begin                                 ; several values of Gambit are one object: these forms take them apart as R7RS's take apart several
     (define (several thunk) (let ((x (thunk))) (if (|##values?| x) (apply r7:values (|##vector->list| x)) x)))
     (define-syntax define-values (syntax-rules () ((_ formals e) (r7:define-values formals (several (lambda () e))))))

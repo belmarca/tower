@@ -147,9 +147,6 @@
 
 ; Defined by Gerbil's runtime, which is not in this program
 (raise-continuable 5) => exception: This object was raised: 5
-(##dynamic-wind void void void) => exception: Gambit's procedure is not there: void
-(void) => exception: Gambit's procedure is not there: void
-(void 1) => exception: Gambit's procedure is not there: void
 
 ; Tower cannot look for a symbol without making it
 (##find-interned-symbol "no-such-symbol-was-ever-made") => no-such-symbol-was-ever-made
