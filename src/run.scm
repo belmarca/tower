@@ -493,7 +493,7 @@
              (set! program-units (map unit-name units))
              (set! unit-of-file unit-from-interface)     ; for those that are used later
              (compile-module library (then-exit (append modules program))))
-            (else (compile-module (append library modules) (then-exit program)))))))
+            (else (stage 'core program (lambda (program) (compile-module (append library modules) (then-exit program)))))))))
 
 (define (on-start) #f)                  ; called when the program is compiled and loaded
 

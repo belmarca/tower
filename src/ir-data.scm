@@ -37,6 +37,13 @@
   (cond ((string=? s ".t") temporary-t)
         ((string=? s ".v") temporary-v)
         (else (string->symbol (if (string-prefix? "." s) (substring s 1 (string-length s)) s)))))
+(define (numbered-name name)              ; x.12 -> (x . 12), or #f
+  (let* ((s (symbol-name name)) (n (string-length s)))
+    (let loop ((i (- n 1)))
+      (cond ((< i 0) #f)
+            ((char=? (string-ref s i) #\.)
+             (let ((id (string->number (substring s (+ i 1) n)))) (and (fixnum? id) (cons (name-from-text (substring s 0 i)) id))))
+            (else (loop (- i 1)))))))
 (define (ir-name x) (if (var? x) (name-of-record (var-name x) (var-id x)) (name-of-record (label-name x) (label-id x))))
 (define (has-identity? d) (or (pair? d) (vector? d)))          ; as in `shared-constant' of backend-c.scm
 
@@ -121,23 +128,16 @@
   (define inlined (list->vector (map (lambda (d) (make-inlinee d #f)) (cadddr header))))
   (define records #f)                    ; name -> variable or label, in this procedure
   (define origins '())
-  (define (numbered name)                ; x.12 -> (x . 12)
-    (let* ((s (symbol-name name)) (n (string-length s)))
-      (let loop ((i (- n 1)))
-        (cond ((< i 0) #f)
-              ((char=? (string-ref s i) #\.)
-               (let ((id (string->number (substring s (+ i 1) n)))) (and (fixnum? id) (cons (name-from-text (substring s 0 i)) id))))
-              (else (loop (- i 1)))))))
-  (define (id-of name) (let ((n (numbered name))) (set! var-counter (max var-counter (cdr n))) (cdr n)))
+  (define (id-of name) (let ((n (numbered-name name))) (set! var-counter (max var-counter (cdr n))) (cdr n)))
   (define (bind name make)
     (cond ((not name) #f)
-          ((not (and (symbol? name) (numbered name))) (wrong "a name without a number:" name))
+          ((not (and (symbol? name) (numbered-name name))) (wrong "a name without a number:" name))
           ((table-ref records name #f) (wrong "bound twice:" name))
           (else (let ((x (make name))) (table-set! records name x) x))))
-  (define (variable name) (bind name (lambda (name) (make-var (car (numbered name)) (id-of name) 0 0 #f #f #f #f))))
+  (define (variable name) (bind name (lambda (name) (make-var (car (numbered-name name)) (id-of name) 0 0 #f #f #f #f))))
   (define (label l)
     (let ((name (if (pair? l) (car l) l)) (line (if (pair? l) (cadr l) #f)))
-      (bind name (lambda (name) (make-label (car (numbered name)) (id-of name) 0 #f line)))))
+      (bind name (lambda (name) (make-label (car (numbered-name name)) (id-of name) 0 #f line)))))
   (define (bound name) (or (and (symbol? name) (table-ref records name #f)) (wrong "used where it is not bound:" name)))
   (define (constant x)
     (case (car x)
@@ -192,11 +192,22 @@
   (set! shared (list->vector (map constant (caddr header))))
   (cons 'program (cons (map (lambda (s) (cons (car s) (if (pair? (cdr s)) (constant (cdr s)) (cdr s)))) statics) (map item (cdr data)))))
 
-(define (write-ir program port) (for-each (lambda (x) (write x port) (newline port)) (ir->data program)))
+(define (write-ir program port) (write-data (ir->data program) port))
 ;; It has exact numbers of any size, also if the source files that the compiler reads have none.
-(define (read-ir port)
+(define (read-ir port) (data->ir (read-data port)))
+(define (read-data port)
   (let ((before %exact-syntax?))
     (set! %exact-syntax? #t)
     (let ((data (let next () (let ((x (read port))) (if (eof-object? x) '() (cons x (next)))))))
       (set! %exact-syntax? before)
-      (data->ir data))))
+      data)))
+
+;; What there is after a stage (src/compile.scm), as a list of data
+(define (stage->data name x)
+  (case name
+    ((core optimized) (map core->data x))
+    ((lowered) (ir->data (cons 'program (cons '() (map with-flonum-variables x)))))
+    (else (ir->data x))))
+(define (with-flonum-variables proc)     ; the last pass has not said yet which they are
+  (let ((info (list-ref proc 6))) (if (= (length info) 4) (append (list-head proc 6) (list (append info '(())))) proc)))
+(define (write-data l port) (for-each (lambda (x) (write x port) (newline port)) l))

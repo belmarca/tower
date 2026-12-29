@@ -61,9 +61,11 @@
   (expand-r7rs-file path #t
     (lambda (library literals program exported)
       ;; Literals come with the library: they are there before the program starts.
-      (compile-items (append library literals)
-                     (then-exit (set-uncaught (if steps? (announce-variables (map announce-accesses program)) program)))
-                     exported))))
+      (stage 'core program
+        (lambda (program)
+          (compile-items (append library literals)
+                         (then-exit (set-uncaught (if steps? (announce-variables (map announce-accesses program)) program)))
+                         exported))))))
 (define (set-uncaught program) (cons '(set-global! %uncaught (global r7:uncaught)) program))
 
 (define (r7rs-library-file name library?) (split-clauses (expand-file (string-append library-directory "r7rs/" name) library?)))
@@ -90,7 +92,7 @@
   (expand-r7rs-file path #t
     (lambda (library literals program exported)
       (note-library-symbols! library)
-      (compile-module library (then-exit (append literals (set-uncaught program)))))))
+      (stage 'core (append literals program) (lambda (program) (compile-module library (then-exit (set-uncaught program))))))))
 (define (compile-r7rs-library)
   (set! complex-numbers 'possible)
   (compile-library-items (r7rs-library (expand-library #t))))

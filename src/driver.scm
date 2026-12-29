@@ -45,12 +45,21 @@
       (write-file (string-append path ".leaves")     ; for `program-linker'
                   (with-output-to-string (lambda () (write (leaves-for-programs (remove low? (cddr program))))))))))
 
-;; The IR of a main program as its executable gets it, when the library is compiled separately: to see, and to test, what
-;; the passes have found out.
-(define (separate-ir compile-program report)
-  (lambda (path rest)
+;; --to STAGE program.scm [-o file]: what there is after this stage of `stage' in src/compile.scm, without the library: as the executable gets it.
+(define (stage-writer compile-program report)
+  (lambda (wanted arguments)
+    (define name (find (lambda (s) (string=? (symbol->string s) wanted)) stages))
+    (define path (and (pair? arguments) (car arguments)))
+    (define file (match arguments ((_ "-o" file) file) (_ #f)))
+    (define (write-and-exit x)
+      (let ((port (if file (or-exit report (lambda () (open-output-file file))) stdout)))
+        (write-data (stage->data name x) port)
+        (close-output-port port)
+        (exit 0)))
+    (if (not (and name path (or file (null? (cdr arguments))))) (begin (write-string "usage: --to core|optimized|lowered|ir program.scm [-o file]\n" stderr) (exit 64)))
     (set! for-executable? #t)
-    (write-ir (compile path compile-program report) stdout)))
+    (set! stage (lambda (s x rest) (if (and (eq? s name) (not (eq? s 'ir))) (write-and-exit x) (rest x))))
+    (write-and-exit (compile path compile-program report))))
 
 ;; compile-file: path -> IR; report: writes the message of a condition to stderr;
 ;; start-repl: gets the files to load first; commands: ((option . f) ...), where f
