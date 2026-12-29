@@ -110,8 +110,13 @@ is compiled has three kinds of these:
 - Texts that are **made when the program runs**, those of modules that `eval` loads, and those that want insides of Gambit's JavaScript (`@stack@`) or have `await` (except a file of `include-js`, where it is in `async` functions) are
   compiled by JavaScript when they run, some microseconds a call.
 
-An object of JavaScript that a text gives is an object of this bridge, whichever of the last two ways it came, and the same one is `eq?` to itself when it is passed in and
-given back. An object that `define-host` of `(tower host)` gives, a `js` value, is of another table: it is not `eq?` to these, and a text does not get the object for it.
+**`:std/js`** works as with Gambit: `(js "...")` and `(js! "...")` are functions of `prog.js`; a procedure that goes to JavaScript is a function that gives a promise,
+also deep in lists; `(js-sync p)` is one that runs at once, but only during a call that the program makes, not from an event while it waits. `(scheme x)` passes `x`
+as it is, and in JavaScript `foreign(x)` gives `x` as it is. A program that JavaScript holds a procedure of does not end by itself. An object of JavaScript is a `js`
+value of `(tower host)`, the same object the same value, and the collector releases it. A function from JavaScript, and a procedure given to `(js-sync)`, stay.
+Under `eval`, and for functions with `await` or `...`, each call is some microseconds. `import-js` needs a bundler, and there is none here.
+`tests/gerbil/webapp/test.sh` compiles the web app of Gerbil's tutorial and uses it in a browser.
+
 `tests/gerbil/known-texts.sh` asks the old way and the new the same questions.
 
 ## How it works
