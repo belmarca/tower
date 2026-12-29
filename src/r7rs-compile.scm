@@ -86,6 +86,7 @@
         (for-each (lambda (i) (note-assignments! (if (eq? (car i) 'define) (caddr i) i))) (append library items))
         (set! program-assigned (table-keys names))
         (set! program-own-names (filter global-name? (defined-names items)))
+        (set! library-entries (remove (lambda (name) (table-ref names name #f)) (delete-duplicates (append (defined-names library) (defined-names module-theirs)))))
         (set! program-libraries (map (lambda (name) (cons name (library-hash name))) (table-keys library-forms)))
         (compile-items (append library literals) (then-exit items)
                        (delete-duplicates (append (defined-names library) (defined-names items) exported)))))))
@@ -93,6 +94,7 @@
 ;; A module for such a program. The library, and the libraries that the program contains, are its: we only need to know them.
 (define (compile-r7rs-module path)
   (set! module-interface (read-interface side-module))
+  (for-each (lambda (e) (table-set! base-entries (string->symbol (car e)) (cdr e))) (list-ref module-interface 4))
   (set! warn-unbound (lambda (symbol where) (void)))      ; what is not ours is the program's, or another module's
   (set! module-mark (string-append (number->string (content-hash (read-file path))) "."))
   (set! literal-prefix (string-append "literal:" module-mark))
@@ -246,8 +248,8 @@
         (if (and with-eval? no-eval?) (set! evaluates? #f))
         (set! optional-names (if evaluates? '() (defined-names (if (and with-eval? no-eval?) (append theirs items) theirs))))
         (set! kept-names (if evaluates? (delete-duplicates (defined-names (append theirs items))) '()))
+        (set! module-theirs theirs)
         (when side-module
-          (set! module-theirs theirs)
           (set! module-items (split-clauses (at-run-time items))))
         (f library
            (reverse literal-items)

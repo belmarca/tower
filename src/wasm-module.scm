@@ -30,15 +30,21 @@
                                 (map (lambda (name) (function-signature (runtime-function name))) (runtime-names))
                                 (list more-base wasm-base modules-table)
                                 program-assigned program-libraries program-own-names))))))
+;; (name . number of parameters) of the procedures of the library that have code here: modules call them as what they import.
+(define (exported-entries)
+  (map (lambda (name) (cons name (table-ref parameter-counts name #f)))
+       (filter (lambda (name) (and (table-ref wasm-entries name #f) (table-ref parameter-counts name #f))) library-entries)))
 (define (program-exports)
-  (append (list (list "memory" 2 0) (list "funcref" 1 0))
+  (append (map (lambda (e) (list (string-append "entry:" (symbol->string (car e))) 0 (function-index (entry-function (car e))))) (exported-entries))
+          (list (list "memory" 2 0) (list "funcref" 1 0))
           (map (lambda (g i) (list (symbol->string (car g)) 3 i)) wasm-globals (iota (length wasm-globals)))
           (map (lambda (name) (list (symbol->string name) 0 (function-index (runtime-function name)))) (runtime-names))))
 (define (program-sections)
   (list (cons "tower" (with-output-to-string
-                       (lambda () (write (list 'tower-base (interface-hash) program-assigned program-libraries program-own-names)))))))
+                       (lambda () (write (list 'tower-base (interface-hash) program-assigned program-libraries program-own-names
+                                      (map (lambda (e) (cons (symbol->string (car e)) (cdr e))) (exported-entries)))))))))
 
-;; The section "tower" of a program, as a datum.
+;; The section "tower" of a program, as a datum. Names of entries are strings: one may start with ##.
 (define (read-interface path)
   (define bytes (read-file path))
   (define position 8)

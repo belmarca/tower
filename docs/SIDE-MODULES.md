@@ -39,9 +39,10 @@ and 100 ms in a module. A loop that calls a small procedure through a variable: 
 
 ## What a module may assume
 
-The library is the program's, and the program keeps all of it: a module's compiler reads the same library and may inline its procedures, but calls those it
-does not inline through their variables, as all else of the program and of other modules. Variables that the program assigns are in the interface, and the
-module takes them as variables. Direct calls are inside of a module only.
+The library is the program's, and the program keeps all of it: a module's compiler reads the same library and may inline its procedures. Those it does
+not inline it calls as imports of the program (`entry:NAME`), if neither the program nor the module assigns them: a direct call, and WebAssembly checks that both
+sides take as many arguments. All else of the program and of other modules is a variable, and so the program may change it. Direct calls are into the library and
+inside of a module only.
 
 ## Which pairs fit, and names
 
@@ -133,6 +134,38 @@ Transfers and loads are as small as they can be, **as long as loading on demand 
 
 Numbers to give: the bytes and files before the first form of the program runs, and the time to it; the delay of the first use of a piece on demand, split into
 fetch, compile, instantiate and run; also with a simulated network (40 ms there and back, 20 Mbit/s), as node on a local disk hides the cost.
+
+## Split by use (design, not built)
+
+Measured on the application with one file for each module (node, local disk, the benchmark of the ECM): more bytes, a later start and a slower run than one
+file. Calls into another file go through a variable and nothing is inlined across files; and the program must keep every name of the library. So one file per
+module is not the default for an application in production, whose modules we know when we build it.
+
+**What a web application is** (Gerbil's tutorial of web applications, and `gerbil-loader`): JavaScript that imports `.ss` files, compiled by a plugin of the
+bundler. `import './counter.ss'` is there from the start; `import('./editor.ss')` is a part for later, and that is where the program says itself where to split.
+Exports are JavaScript names; a procedure that JavaScript calls returns a promise, a value is there directly. The plugin is a later step; the output is planned
+so that one can produce it:
+
+| file | holds | compiled |
+|:--|:--|:--|
+| the main one | the runtime, what is used of the library, and all that the static imports reach | as one program: direct calls and inlining across modules, trimmed |
+| one for each `import()` | what only it uses | a side module of the main file, with the list of all that it needs |
+| shared parts | what several `import()` use | in the main file, or one common file |
+| reader, evaluator, expander | see step 6 | on demand |
+
+Without a plugin, or with a profile (a list of names), the files for later are grouped by the graph of imports and by what the profile shows to be used together.
+One file for each module stays for development, and for code that is loaded at run time and shared by applications.
+
+What it needs, in this order:
+
+1. The build takes a list of the modules of the main file; else all, which is the one file of today.
+2. The names that the other files ask for are kept in the main one, and nothing else (`--keep`): the build reads them from those files before it makes the main one.
+3. Where JavaScript or the profile may ask early, the main file holds a stub, which fetches the file and calls again (*Minimal transfer*).
+4. `(preload-module ...)`.
+
+To pass before this is used: with 40 ms there and back and 20 Mbit/s, the first load of the ECM's benchmark takes fewer bytes than the one trimmed file, starts
+no later, and open+render is within 5 % of it. A second benchmark is the application of the tutorial, small and public: with Gambit's JavaScript, untrimmed, one
+file of 7,166,053 bytes, 936 KB after brotli. It needs procedures as JavaScript functions, which are being built; until then only the sizes of its modules compare.
 
 ## What the JavaScript bridge needs (with step 3)
 

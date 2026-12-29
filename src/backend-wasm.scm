@@ -30,6 +30,10 @@
 
 (define (entry-function label)
   (or (table-ref wasm-entries label #f)
+      (and side-module (table-ref base-entries label #f)      ; the program's: imported; WebAssembly checks that it takes as many
+           (let ((f (new-import (string-append "entry:" (symbol->string label)) (procedure-signature (table-ref base-entries label #f)))))
+             (table-set! wasm-entries label f)
+             f))
       (if (table-has? parameter-counts label)
           (let ((f (new-function (symbol->string label) (procedure-signature (table-ref parameter-counts label #f)))))
             (table-set! wasm-entries label f)

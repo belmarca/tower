@@ -412,6 +412,11 @@
   (define roots (names-of-others library items))
   (note-library-types! library)
   (for-each (lambda (i) (check-calls i #f)) items)
+  (if side-module                       ; what the program has and nobody here assigns is called as in one file
+      (for-each (lambda (name) (let ((g (global-info name))) (if (and (global-procedure? g) (= (global-sets g) 0)
+                                                                     (eqv? (length (caddr (global-value g))) (table-ref base-entries name #f)))
+                                                                (set-global-linked?! g #t))))
+                (defined-names library)))
   (if (not (or open-calls? interactive?))
       (for-each (lambda (n) (let ((g (global-info n))) (if (global-procedure? g) (set-global-linked?! g #t)))) library-procedures))
   ;; Except for %trap, which every target provides: `lower-call' knows that it does not return.

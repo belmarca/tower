@@ -30,6 +30,8 @@
 ;; Side modules (wasm-module.scm, docs/SIDE-MODULES.md). Both #f: the program is one file.
 (define with-modules? #f)                ; --with-modules: modules can be loaded into the program
 (define side-module #f)                  ; --base file: this is a module for that program
+(define library-entries '())             ; a program for modules: names of the library that it never assigns, so that modules can call them directly
+(define base-entries (make-table))       ; a module: those of its program that have code there, name -> number of parameters
 
 (define wasm-system-calls
   '((fd_write . "iiii>i") (fd_read . "iiii>i") (proc_exit . "i>") (args_sizes_get . "ii>i") (args_get . "ii>i") (clock_time_get . "iLi>i") (poll_oneoff . "iiii>i")
