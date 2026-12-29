@@ -77,14 +77,14 @@
 (define (%new-thread thunk name leave report)
   (let* ((parent (current-thread))      ; from now on there are threads
          (t (make-thread #f #f '() #f #f (if (pair? name) (car name) #f) 'closed #f #f))
-         (handlers (letrec ((failed (lambda (c) (%fail-thread t c leave report)))) (list failed)))   ; a name for %without-threads
+         (handlers (letrec ((failed (lambda (c) (%fail-thread c leave report)))) (list failed)))     ; a name for %without-threads
          (dynamic (cons (cons 'handlers handlers) (%dynamic))))
     (set-cdr! handlers handlers)        ; see %fail-thread
     (if (pair? name) (begin (%register! parent) (%register! t)))
     (letrec ((start (lambda ()          ; has a name for %without-threads
                       (%set-dynamic! dynamic)
                       (set-thread-pending! t #f) ; now it can handle interruptions
-                      (%end-thread t #t (thunk)))))
+                      (let ((result (thunk))) (%end-thread (%thread) #t result)))))      ; perhaps not t: see %end-thread
       (set-thread-resume! t start))
     (if %ranking ((%ranking-ref 3) t parent))
     t))
@@ -113,7 +113,9 @@
 (define (%without-threads frames)
   (filter (lambda (f) (or (eq? (or (frame-name f) 'lambda) 'lambda) (not (%frame-from? f '("lib/threads.scm" "lib/r7rs/threads.scm"))))) frames))
 
-;; The three that follow are for our own thread, t, and do not return.
+;; The three that follow are for our own thread, t, and do not return. That is the one that comes to its end here, and not always the one
+;; that has begun there: a continuation captured in one thread may be called in another one, also if the first has ended. What
+;; remains to be done is then done by the one that calls it, also to end.
 ;; An interruption that has arrived comes first; none can come later.
 (define (%end-thread t ok? result)
   (let loop ()
@@ -127,7 +129,8 @@
 ;; wrong here, or is raised by an interruption, comes back here, and not to the program. The
 ;; latest error counts. While (leave) waits, we can still be told of things: it cleans up, so errors
 ;; are kept until it is done.
-(define (%fail-thread t c leave report)
+(define (%fail-thread c leave report)
+  (define t (%thread))
   (if (eq? (thread-pending t) 'reported) (%finish-thread t #f c))
   (leave)
   (let close ()
