@@ -92,7 +92,7 @@ finish() { wait; for n in $said; do cat "$tmp/said.$n"; failed=$((failed + $(gre
 running=0 said=
 sources $all
 races="-O1 -g -fsanitize=thread -DTICK=20000 $eager" strict="-O1 $eager" tiny="-O1 -DBLOCK_BYTES=32768 $eager" hurried="-O1 -DTICK=20000 $eager"
-no_mistake waking-3 waking "$strict" 3 50; no_mistake waking-16 waking "$strict" 16 50; no_mistake waking-hurried waking "$hurried" 3 10
+no_mistake waking-3 waking "$strict" 3 50; no_mistake waking-16 waking "$strict" 16 50; no_mistake waking-hurried waking "$hurried" 3 40
 no_mistake parking-3 parking "$strict" 3 2; no_mistake parking-16 parking "$strict" 16 2; no_mistake parking-tiny parking "$tiny" 3 2
 no_mistake parking-hurried parking "$hurried" 16 2; no_mistake parking-races parking "$races" 16 1; no_mistake objects-races objects "$races" 16 1; no_mistake histories-3 histories "$strict" 3 2
 no_mistake states-16 states "$strict" 16 8; no_mistake control-3 control "$strict" 3 2; no_mistake timers-3 timers -O1 3 2
@@ -103,7 +103,7 @@ mistake looks-too-early waking "$strict" 3 50 scheduler.c '/^SEGMENT(rt_readyX)/
 mistake no-last-look waking "$strict" 3 50 scheduler.c 's/__atomic_load_n(&vm.ready, __ATOMIC_ACQUIRE) || some_wait();/__atomic_load_n(\&vm.ready, __ATOMIC_ACQUIRE) != NULL;/'
 mistake nobody-woken waking "$strict" 3 50 scheduler.c 's/^        wake_for_ours(&vm);$/        ;/'
 mistake last-searcher-silent waking "$strict" 16 50 scheduler.c 's/^    if (thread && !others) wake_for_ours(P);.*$//'
-mistake silent-after-the-last-look waking "$hurried" 3 10 scheduler.c 's/if (thread && again && some_wait()) wake_for_ours(P);//'
+mistake silent-after-the-last-look waking "$hurried" 3 40 scheduler.c 's/if (thread && again && some_wait()) wake_for_ours(P);//'
 mistake watchman-not-told parking "$strict" 3 2 scheduler.c 's/if (when < watch_until) wake_watchman();/;/'
 # The queues.
 mistake taken-twice parking "$strict" 16 2 scheduler.c 's/if (__atomic_compare_exchange_n(&q->head, &head, head + 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))/if (__atomic_store_n(\&q->head, head + 1, __ATOMIC_RELEASE), 1)/'
