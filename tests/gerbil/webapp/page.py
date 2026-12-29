@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""page.py tower.js work [browser]: the web app that build.sh has made, in a page of a browser without a window, where drive.js uses it as a user does.
-Prints what drive.js reports; status 0 if it says `done'."""
+"""page.py tower.js work [browser [page]]: the web app that build.sh has made, in a page of a browser without a window, where drive.js uses it as a user
+does. Prints what drive.js reports; status 0 if it says `done'. With the page `imports': the program of imports/, under a policy that forbids code made
+from strings; status 0 once it has written its last line, `done'."""
 import http.server, os, signal, subprocess, sys, tempfile, threading
 
 loader, work = sys.argv[1], sys.argv[2]
@@ -9,6 +10,13 @@ here = os.path.dirname(os.path.abspath(__file__))
 FILES = {"/tower.js": (loader, "text/javascript"), "/drive.js": (here + "/drive.js", "text/javascript"), "/app.wasm": (work + "/app.wasm", "application/wasm"),
          "/app.js": (work + "/app.js", "text/javascript"), "/tips.json": (work + "/tips.json", "application/json"), "/": (here + "/index.html", "text/html")}
 finished, ok = threading.Event(), [False]
+last, policy = "done", None
+if sys.argv[4:] == ["imports"]:
+    last, policy = "done", "script-src 'self' 'wasm-unsafe-eval'"
+    FILES = {"/tower.js": FILES["/tower.js"], "/": (here + "/imports.html", "text/html"), "/imports-page.js": (here + "/imports-page.js", "text/javascript"),
+             "/imports.wasm": (work + "/imports.wasm", "application/wasm")}
+    for name in ["imports.js", "imports.imports.js", "imports/plain.js", "imports/side.js", "imports/word.js", "imports/pages/word.js"]:
+        FILES["/" + name] = (work + "/" + name, "text/javascript")
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -23,6 +31,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path, kind = FILES[self.path]
         self.send_response(200)
         self.send_header("Content-Type", kind)
+        if policy:
+            self.send_header("Content-Security-Policy", policy)
         self.end_headers()
         with open(path, "rb") as f:
             self.wfile.write(f.read())
@@ -32,8 +42,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         print(line, flush=True)
         self.send_response(200)
         self.end_headers()
-        if line == "done" or line.startswith("FAILED"):
-            ok[0] = line == "done"
+        if line.rstrip() == last or line.startswith("FAILED"):
+            ok[0] = line.rstrip() == last
             finished.set()
 
 
