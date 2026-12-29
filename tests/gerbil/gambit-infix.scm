@@ -192,7 +192,12 @@
           (else `(lambda ,names (let () ,@(cdr body) (if #f #f)))))))
 (define-syntax six-macros
   (syntax-rules () ((_ (name parameters body) ...) (list (cons 'name (lambda parameters body)) ...))))
-(define six-table
+;; Made at the first use, so that a program that never expands six has neither the table nor its procedures.
+(define six-made #f)
+(define (six-table)
+  (or six-made
+      (begin
+        (set! six-made
   (append
     (map (lambda (p) (let ((name (car p)) (operator (cdr p))) (cons name (lambda (x y) (list operator x y)))))
          '((six.x+y . +) (six.x-y . -) (six.x*y . *) (six.x/y . /) (six.x%y . modulo) (six.x**y . expt) (six.x//y . floor-quotient) (six.x@y . @) (six.x<<y . arithmetic-shift)
@@ -224,7 +229,8 @@
       (six.label (name body) `(let ,name () ,body))
       (six.define-procedure (name value) `(define ,(six-name name) ,value))
       (six.procedure (type parameters body) (six-procedure parameters body)))))
-(define (six-expander name) (let ((p (and (symbol? name) (assq name six-table)))) (and p (cdr p))))
+        six-made)))
+(define (six-expander name) (let ((p (and (symbol? name) (assq name (six-table))))) (and p (cdr p))))
 (define (six-expand-all form)             ; a tree without places, as Scheme
   (cond ((not (pair? form)) form)
         ((eq? (car form) 'quote) form)
